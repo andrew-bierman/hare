@@ -43,6 +43,7 @@ export function mcpAnnotationsForOperation(op: Pick<Operation, 'name' | 'mutates
 		op.http.method === 'PATCH' ||
 		op.http.method === 'DELETE'
 	return {
+		title: op.name,
 		readOnlyHint: !op.mutates,
 		destructiveHint: destructive,
 		idempotentHint: idempotent,
