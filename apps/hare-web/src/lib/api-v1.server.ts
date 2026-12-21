@@ -6,7 +6,7 @@
 import { type Db, type ModelKind, offeredModels } from '@hare/data'
 import { member, organization, user } from '@hare/data/auth-schema'
 import { readJwks } from '@hare/data/connect'
-import { PUBLISHED_SCHEMAS } from '@hare/definition'
+import { buildSettingsSpec, type CatalogModel, PUBLISHED_SCHEMAS } from '@hare/definition'
 import type { ModelSearch } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { and, asc, eq } from 'drizzle-orm'
@@ -20,6 +20,18 @@ import { ensureCatalogFresh } from './catalog.server'
 import { signConnectToken } from './connect-token'
 
 const CATALOG_KINDS = new Set<ModelKind>(['chat', 'tts', 'stt'])
+
+function toCatalogModel(m: Awaited<ReturnType<typeof offeredModels>>[number]): CatalogModel {
+	return {
+		id: m.id,
+		label: m.label,
+		price: m.price as Record<string, number>,
+		contextWindow: m.contextWindow,
+		efforts: m.efforts ?? [],
+		voices: m.voices ?? [],
+		deprecationDate: m.deprecationDate,
+	}
+}
 
 export interface ApiCtx {
 	auth: Auth
@@ -116,15 +128,7 @@ const ROUTES: Route[] = [
 			const models = await offeredModels(ctx.db, kind as ModelKind)
 			return {
 				kind: kind as ModelKind,
-				models: models.map((m) => ({
-					id: m.id,
-					label: m.label,
-					price: m.price as Record<string, number>,
-					contextWindow: m.contextWindow,
-					efforts: m.efforts ?? [],
-					voices: m.voices ?? [],
-					deprecationDate: m.deprecationDate,
-				})),
+				models: models.map(toCatalogModel),
 			}
 		},
 	},
@@ -134,6 +138,29 @@ const ROUTES: Route[] = [
 		run: async (ctx, [orgId, agentId]) => {
 			const { role } = await requireApiMember({ ...ctx, orgId })
 			return readAgentDefinition({ db: ctx.db, organizationId: orgId, agentId, role })
+		},
+	},
+	{
+		method: 'GET',
+		pattern: /^\/orgs\/([^/]+)\/agents\/([^/]+)\/settings-spec$/,
+		run: async (ctx, [orgId, agentId]) => {
+			const { role } = await requireApiMember({ ...ctx, orgId })
+			const { agent, canEdit, definition, sent } = await readAgentDefinition({
+				db: ctx.db,
+				organizationId: orgId,
+				agentId,
+				role,
+			})
+			await ensureCatalogFresh(ctx.db, ctx.ai)
+			const [chat, tts, stt] = await Promise.all(
+				(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(ctx.db, kind)),
+			)
+			const catalog = {
+				chat: chat.map(toCatalogModel),
+				tts: tts.map(toCatalogModel),
+				stt: stt.map(toCatalogModel),
+			}
+			return { agent, canEdit, spec: buildSettingsSpec({ definition, canEdit, sent, catalog }) }
 		},
 	},
 	{

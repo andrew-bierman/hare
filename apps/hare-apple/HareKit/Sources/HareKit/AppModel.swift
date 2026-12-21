@@ -70,9 +70,9 @@ public final class AppModel {
 		}
 	}
 
-	public func agentSettings(for agent: Agent) -> AgentSettingsModel? {
+	public func agentSettings(for agent: Agent) -> SpecSettingsModel? {
 		guard let orgID = selectedOrgID else { return nil }
-		return AgentSettingsModel(client: client, orgID: orgID, agentID: agent.id)
+		return SpecSettingsModel(client: client, orgID: orgID, agentID: agent.id)
 	}
 
 	/// On launch: resume a sign-in stored in the Keychain.

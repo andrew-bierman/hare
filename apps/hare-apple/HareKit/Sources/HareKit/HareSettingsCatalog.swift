@@ -1,0 +1,338 @@
+import JSONRenderCore
+import JSONRenderSwiftUI
+import SwiftUI
+
+/// The hare catalog for the settings spec (J1), mapped to stock SwiftUI controls: `Form`, `Section`, `Toggle`,
+/// `Stepper`, `Picker`, `TextField` (vertical axis when multiline) and a list editor. A type the app doesn't
+/// know renders as a read-only row, so a newer server layout never breaks an older app.
+public enum HareSettingsCatalog {
+	public typealias Context = ComponentRenderContext<AnyView>
+	typealias Value = JSONRenderCore.JSONValue
+
+	/// The types this app renders natively; anything else falls back to a read-only row.
+	public static let types = ["Form", "Page", "Section", "Toggle", "Stepper", "Picker", "TextField", "ListEditor", "Notice"]
+
+	public static func registry() -> RendererRegistry<AnyView> {
+		let registry = RendererRegistry<AnyView>(fallback: ComponentDefinition { AnyView(UnknownRow(ctx: $0)) })
+		registry.register("Form", ComponentDefinition { AnyView(FormRoot(ctx: $0)) })
+		registry.register("Page", ComponentDefinition { ctx in AnyView(ForEach(ctx.identifiedChildren) { $0.content }) })
+		registry.register("Section", ComponentDefinition { AnyView(SectionView(ctx: $0)) })
+		registry.register("Toggle", ComponentDefinition { AnyView(ToggleRow(ctx: $0)) })
+		registry.register("Stepper", ComponentDefinition { AnyView(StepperRow(ctx: $0)) })
+		registry.register("Picker", ComponentDefinition { AnyView(PickerRow(ctx: $0)) })
+		registry.register("TextField", ComponentDefinition { AnyView(TextRow(ctx: $0)) })
+		registry.register("ListEditor", ComponentDefinition { AnyView(ListEditorRow(ctx: $0)) })
+		registry.register("Notice", ComponentDefinition { AnyView(NoticeRow(ctx: $0)) })
+		return registry
+	}
+}
+
+private typealias Value = JSONRenderCore.JSONValue
+private typealias Context = HareSettingsCatalog.Context
+
+extension ComponentRenderContext {
+	fileprivate func string(_ name: String) -> String? { prop(name)?.stringValue }
+	fileprivate var label: String { string("label") ?? element.type }
+	fileprivate var hint: String? { string("hint") }
+	fileprivate var isDisabled: Bool { prop("disabled")?.boolValue ?? false }
+
+	/// The value the field's `$bindState` points at.
+	fileprivate var boundValue: Value? {
+		if let path = binding("value") { return stateValue(at: path) }
+		return prop("value")
+	}
+
+	fileprivate func bound<T>(_ read: @escaping (Value?) -> T, _ write: @escaping (T) -> Value) -> Binding<T> {
+		let path = binding("value")
+		nonisolated(unsafe) let ctx = self
+		return Binding(
+			get: { read(path.flatMap { ctx.stateValue(at: $0) } ?? ctx.prop("value")) },
+			set: { if let path { ctx.setState(at: path, to: write($0)) } }
+		)
+	}
+}
+
+/// The field's hint under its control, as the settings form has always shown it.
+private struct Hinted<Content: View>: View {
+	let hint: String?
+	@ViewBuilder let content: Content
+
+	var body: some View {
+		VStack(alignment: .leading) {
+			content
+			if let hint {
+				Text(hint).font(.caption).foregroundStyle(.secondary)
+			}
+		}
+	}
+}
+
+/// The root: a segmented picker of the spec's pages over a grouped `Form`.
+private struct FormRoot: View {
+	let ctx: Context
+	@State private var page: String?
+
+	private var pages: [(id: String, title: String)] {
+		(ctx.prop("pages")?.arrayValue ?? []).compactMap { item in
+			guard let id = item.objectValue?["id"]?.stringValue else { return nil }
+			return (id, item.objectValue?["title"]?.stringValue ?? id)
+		}
+	}
+
+	var body: some View {
+		let pages = pages
+		let selected = page ?? pages.first?.id
+		Form {
+			if pages.count > 1 {
+				Picker("Section", selection: Binding(get: { selected ?? "" }, set: { page = $0 })) {
+					ForEach(pages, id: \.id) { Text($0.title).tag($0.id) }
+				}
+				.pickerStyle(.segmented)
+				.labelsHidden()
+			}
+			ForEach(ctx.identifiedChildren) { child in
+				// Pages show one at a time; anything else (a notice) always shows.
+				if !pages.contains(where: { $0.id == child.id }) || child.id == selected {
+					child.content
+				}
+			}
+		}
+		.formStyle(.grouped)
+	}
+}
+
+private struct SectionView: View {
+	let ctx: Context
+
+	var body: some View {
+		Section {
+			ForEach(ctx.identifiedChildren) { $0.content }
+		} header: {
+			if let title = ctx.string("title") { Text(title) }
+		} footer: {
+			if let footer = ctx.string("footer") { Text(footer) }
+		}
+	}
+}
+
+private struct ToggleRow: View {
+	let ctx: Context
+
+	var body: some View {
+		Toggle(isOn: ctx.bound({ $0?.boolValue ?? false }, { .bool($0) })) {
+			Text(ctx.label)
+			if let hint = ctx.hint { Text(hint) }
+		}
+		.disabled(ctx.isDisabled)
+	}
+}
+
+private struct StepperRow: View {
+	let ctx: Context
+
+	var body: some View {
+		let scale = ctx.prop("scale")?.doubleValue ?? 1
+		let step = ctx.prop("step")?.doubleValue ?? 1
+		let integer = ctx.prop("integer")?.boolValue ?? false
+		let lower = ctx.prop("min")?.doubleValue.map { $0 / scale } ?? -Double.greatestFiniteMagnitude
+		let upper = ctx.prop("max")?.doubleValue.map { $0 / scale } ?? Double.greatestFiniteMagnitude
+		let value = ctx.bound(
+			{ ($0?.doubleValue ?? 0) / scale },
+			{ shown in
+				let stored = shown * scale
+				return .number(integer ? stored.rounded() : stored)
+			}
+		)
+		Hinted(hint: ctx.hint) {
+			Stepper(value: value, in: lower...upper, step: step) {
+				LabeledContent(ctx.label, value: value.wrappedValue.formatted())
+			}
+		}
+		.disabled(ctx.isDisabled)
+	}
+}
+
+private struct PickerRow: View {
+	let ctx: Context
+
+	private struct Option: Identifiable {
+		let value: String
+		let label: String
+		let detail: String?
+		var id: String { value }
+	}
+
+	private func options(_ list: Value?) -> [Option] {
+		(list?.arrayValue ?? []).compactMap { item in
+			let object = item.objectValue
+			guard let value = object?["value"]?.stringValue else { return nil }
+			return Option(
+				value: value, label: object?["label"]?.stringValue ?? value, detail: object?["detail"]?.stringValue)
+		}
+	}
+
+	/// Options that depend on another field (efforts for the chat model, speakers for the voice model).
+	private var shown: [Option] {
+		if let by = ctx.prop("optionsBy")?.objectValue, let path = by["path"]?.stringValue,
+			let key = ctx.stateValue(at: path)?.stringValue, let list = by["options"]?.objectValue?[key]
+		{
+			return options(list)
+		}
+		return options(ctx.prop("options"))
+	}
+
+	var body: some View {
+		let selection = ctx.bound({ $0?.stringValue ?? "" }, { .string($0) })
+		var shown = shown
+		let current = selection.wrappedValue
+		if !current.isEmpty, !shown.contains(where: { $0.value == current }) {
+			shown.append(Option(value: current, label: current, detail: nil))
+		}
+		let sent = ctx.string("sentValue").map { "Sent: \($0)" }
+		return Hinted(hint: [ctx.hint, sent].compactMap(\.self).joined(separator: " ").nilIfEmpty) {
+			Picker(ctx.label, selection: selection) {
+				ForEach(shown) { option in
+					if let detail = option.detail {
+						Text(option.label).tag(option.value)
+						+ Text(" · \(detail)").foregroundStyle(.secondary)
+					} else {
+						Text(option.label).tag(option.value)
+					}
+				}
+			}
+		}
+		.disabled(ctx.isDisabled)
+	}
+}
+
+private struct TextRow: View {
+	let ctx: Context
+
+	var body: some View {
+		let text = ctx.bound({ $0?.stringValue ?? "" }, { .string($0) })
+		Hinted(hint: ctx.hint) {
+			if ctx.prop("multiline")?.boolValue == true {
+				TextField(ctx.label, text: text, axis: .vertical)
+					.lineLimit(3...12)
+			} else {
+				TextField(ctx.label, text: text)
+			}
+		}
+		.disabled(ctx.isDisabled)
+	}
+}
+
+/// An array of objects (MCP servers): one group of fields per item, add and delete.
+private struct ListEditorRow: View {
+	let ctx: Context
+
+	private struct ItemField: Identifiable {
+		let key: String
+		let label: String
+		let kind: String
+		let options: [String]
+		var id: String { key }
+	}
+
+	private var fields: [ItemField] {
+		(ctx.prop("itemFields")?.arrayValue ?? []).compactMap { item in
+			let object = item.objectValue
+			guard let key = object?["key"]?.stringValue else { return nil }
+			return ItemField(
+				key: key, label: object?["label"]?.stringValue ?? key, kind: object?["kind"]?.stringValue ?? "text",
+				options: object?["options"]?.arrayValue?.compactMap(\.stringValue) ?? [])
+		}
+	}
+
+	var body: some View {
+		let items = ctx.bound({ $0?.arrayValue ?? [] }, { .array($0) })
+		let maxItems = ctx.prop("maxItems")?.intValue
+		let fields = fields
+		ForEach(items.wrappedValue.indices, id: \.self) { index in
+			VStack(alignment: .leading) {
+				ForEach(fields) { field in
+					itemControl(field, index: index, items: items)
+				}
+			}
+			.swipeActions {
+				Button("Delete", systemImage: "trash", role: .destructive) {
+					items.wrappedValue.remove(at: index)
+				}
+			}
+			.contextMenu {
+				Button("Delete", systemImage: "trash", role: .destructive) {
+					items.wrappedValue.remove(at: index)
+				}
+			}
+		}
+		.disabled(ctx.isDisabled)
+		if items.wrappedValue.isEmpty {
+			Text("None").foregroundStyle(.secondary)
+		}
+		if !ctx.isDisabled, maxItems.map({ items.wrappedValue.count < $0 }) ?? true {
+			Button("Add \(ctx.label.singular)", systemImage: "plus") {
+				var item: [String: Value] = [:]
+				for field in fields {
+					switch field.kind {
+					case "toggle": item[field.key] = .bool(false)
+					case "choice": item[field.key] = field.options.first.map(Value.string) ?? .null
+					default: item[field.key] = .string("")
+					}
+				}
+				items.wrappedValue.append(.object(item))
+			}
+		}
+	}
+
+	@ViewBuilder
+	private func itemControl(_ field: ItemField, index: Int, items: Binding<[Value]>) -> some View {
+		let value = Binding<Value?>(
+			get: { items.wrappedValue.indices.contains(index) ? items.wrappedValue[index].objectValue?[field.key] : nil },
+			set: { newValue in
+				guard items.wrappedValue.indices.contains(index) else { return }
+				var object = items.wrappedValue[index].objectValue ?? [:]
+				object[field.key] = newValue
+				items.wrappedValue[index] = .object(object)
+			}
+		)
+		switch field.kind {
+		case "toggle":
+			Toggle(field.label, isOn: Binding(get: { value.wrappedValue??.boolValue ?? false }, set: { value.wrappedValue = .bool($0) }))
+		case "choice":
+			Picker(field.label, selection: Binding(get: { value.wrappedValue??.stringValue ?? "" }, set: { value.wrappedValue = .string($0) })) {
+				ForEach(field.options, id: \.self) { Text($0).tag($0) }
+			}
+		default:
+			TextField(field.label, text: Binding(get: { value.wrappedValue??.stringValue ?? "" }, set: { value.wrappedValue = .string($0) }))
+		}
+	}
+}
+
+private struct NoticeRow: View {
+	let ctx: Context
+
+	var body: some View {
+		Section {
+			Label(ctx.string("text") ?? "", systemImage: ctx.string("tone") == "warning" ? "exclamationmark.triangle" : "info.circle")
+				.foregroundStyle(.secondary)
+		}
+	}
+}
+
+/// A component this app version doesn't know: shown, never dropped, and not editable here.
+private struct UnknownRow: View {
+	let ctx: Context
+
+	var body: some View {
+		LabeledContent(ctx.label) {
+			Text("Edit on the web")
+		}
+		.foregroundStyle(.secondary)
+	}
+}
+
+extension String {
+	fileprivate var nilIfEmpty: String? { isEmpty ? nil : self }
+	/// "Servers" → "Server", for the list editor's Add button.
+	fileprivate var singular: String { hasSuffix("s") ? String(dropLast()) : self }
+}

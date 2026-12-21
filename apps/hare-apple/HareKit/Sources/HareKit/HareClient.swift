@@ -23,12 +23,17 @@ public protocol HareClient: Sendable {
 	/// The published definition JSON Schema (input) that the settings form is built from.
 	func definitionSchema() async throws -> JSONValue
 	func agentDefinition(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentDefinitionResponse
+	/// The settings screen as a json-render spec (J1), with the effective values as its state.
+	func settingsSpec(orgId: Org.ID, agentId: Agent.ID) async throws -> SettingsSpecResponse
 	/// Saves `definition` as the agent's new active version; the server validates it as web settings do.
 	func saveVersion(orgId: Org.ID, agentId: Agent.ID, definition: JSONValue) async throws -> SaveVersionResponse
 }
 
 extension HareClient {
 	public func currentUser() async throws -> Me.User? { nil }
+	public func settingsSpec(orgId: Org.ID, agentId: Agent.ID) async throws -> SettingsSpecResponse {
+		throw URLError(.unsupportedURL)
+	}
 }
 
 /// Fixed data for previews and tests.
@@ -124,6 +129,50 @@ public actor StubHareClient: HareClient {
 		return AgentDefinitionResponse(
 			agent: .init(id: agentId, name: agent?.name ?? agentId, version: version), canEdit: canEdit,
 			definition: definition, sent: .init(model: "low", fallback: "provider-default"))
+	}
+
+	/// A small spec in the hare catalog's shape, over the stub definition, for previews and tests.
+	public func settingsSpec(orgId: Org.ID, agentId: Agent.ID) async throws -> SettingsSpecResponse {
+		let read = try await agentDefinition(orgId: orgId, agentId: agentId)
+		func field(_ type: String, _ path: String, _ label: String, _ extra: [String: JSONValue] = [:]) -> JSONValue {
+			var props: [String: JSONValue] = [
+				"label": .string(label), "hint": .null, "disabled": .bool(!read.canEdit),
+				"value": ["$bindState": .string("/definition/" + path.replacingOccurrences(of: ".", with: "/"))],
+			]
+			props.merge(extra) { $1 }
+			return ["type": .string(type), "props": .object(props)]
+		}
+		let chat: [JSONValue] = (Self.sampleCatalog[.chat] ?? []).map {
+			["value": .string($0.id), "label": .string($0.label), "detail": .string(Price.chat($0))]
+		}
+		let spec: JSONValue = [
+			"root": "settings",
+			"elements": [
+				"settings": ["type": "Form", "props": ["title": "Settings", "canEdit": .bool(read.canEdit),
+					"pages": [["id": "page-model", "title": "Model"], ["id": "page-tools", "title": "Tools"]]],
+					"children": ["page-model", "page-tools"]],
+				"page-model": ["type": "Page", "props": ["title": "Model"], "children": ["section-model-0", "section-model-1"]],
+				"section-model-0": ["type": "Section", "props": ["title": "Model", "footer": "Priced from the live catalog."],
+					"children": ["model.id", "model.requestTimeoutMs", "model.sessionAffinity"]],
+				"model.id": field("Picker", "model.id", "Chat model", ["options": .array(chat)]),
+				"model.requestTimeoutMs": field("Stepper", "model.requestTimeoutMs", "Request timeout (seconds)",
+					["min": 1000, "max": 300_000, "step": 5, "scale": 1000, "integer": true]),
+				"model.sessionAffinity": field("Toggle", "model.sessionAffinity", "Session affinity"),
+				"section-model-1": ["type": "Section", "props": ["title": "Agent", "footer": .null],
+					"children": ["name", "description"]],
+				"name": field("TextField", "name", "Name", ["multiline": false]),
+				"description": field("TextField", "description", "Description", ["multiline": true]),
+				"page-tools": ["type": "Page", "props": ["title": "Tools"], "children": ["section-tools-0"]],
+				"section-tools-0": ["type": "Section", "props": ["title": "Tools", "footer": .null],
+					"children": ["tools.webSearch", "tools.future"]],
+				"tools.webSearch": field("Toggle", "tools.webSearch", "Web search"),
+				"tools.future": ["type": "FutureWidget", "props": ["label": "Something newer"]],
+			],
+			"state": ["definition": read.definition],
+		]
+		return SettingsSpecResponse(
+			agent: .init(id: agentId, name: read.agent.name, versionNumber: read.agent.versionNumber), canEdit: read.canEdit,
+			spec: spec)
 	}
 
 	public func saveVersion(orgId: Org.ID, agentId: Agent.ID, definition: JSONValue) async throws -> SaveVersionResponse {
