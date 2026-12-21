@@ -76,7 +76,7 @@ Each place where a missing or hosted-only config currently blocks a self-hoster:
 | `AI_GATEWAY_ID` passed unconditionally | `apps/hare-agents/src/hare-chat.ts:501,527,1181` | Model calls and `web_search` fail if the named gateway doesn't exist in the self-hoster's account. | When `AI_GATEWAY_ID` is unset, call Workers AI directly without a gateway ID (and hide gateway reconcile UI with a hint). |
 | `HARE_WEB_ORIGIN` unguarded in `new URL(...)` | `apps/hare-agents/src/hare-chat.ts:864` | Throws `TypeError` when validating MCP server URLs if `HARE_WEB_ORIGIN` is unset or invalid. | Guard and return a clear config error (or validate at startup). |
 | `HARE_WEB_SEARCH_MICRO_USD` yields `NaN` if unset | `apps/hare-agents/src/hare-chat.ts:1189` | `Number(undefined)` produces `NaN` during web-search charging. | Default to `0` (or `250`) when unset, and skip charging when metering is disabled. |
-| Hardcoded hosted values in `wrangler.jsonc` | `apps/hare-web/wrangler.jsonc:11,13,15,23`, `apps/hare-agents/wrangler.jsonc:12,14,24` | Forkers get `hare.biermancollective.com`, Andrew's `database_id`, `GITHUB_CLIENT_ID`, and `HARE_ALLOWED_GITHUB_IDS`. | Provide a `bun run setup` script that creates D1, writes IDs/origins, applies migrations, and generates secrets. |
+| Hardcoded hosted values in `wrangler.jsonc` | `apps/hare-web/wrangler.jsonc:11,13,15,23`, `apps/hare-agents/wrangler.jsonc:12,14,24` | Forkers get `hare.biermancollective.com`, Andrew's `database_id`, `GITHUB_CLIENT_ID`, and `HARE_ALLOWED_GITHUB_IDS`. | Document the fork-and-deploy steps in this guide: replace the `database_id`, origins, and optional GitHub vars directly in `wrangler.jsonc`. |
 
 ### Proposed Better Auth fallback (for H1)
 
@@ -137,21 +137,4 @@ Self-hosting today (using `wrangler deploy` or Cloudflare Workers Builds):
      Then open `/admin` and grant credits to your personal org so `connectToken` allows chatting.
    - *After H1:* the first account created on an empty `user` table automatically receives the `admin` role, and self-host mode skips (or pre-seeds) the zero-balance gate.
 
-## "Deploy to Cloudflare" Button Evaluation
-
-Checked against Cloudflare's docs (`https://developers.cloudflare.com/workers/platform/deploy-buttons/`, verified via `index.md`):
-
-**Verdict: Viable via a combined single-Worker self-host entry (unverified until tried).**
-
-What the button supports:
-- D1, Durable Objects, Workers AI, Queues, KV, R2, Secrets Store, Worker vars and secrets prompts (secrets listed in `.dev.vars.example` / `.env.example`), automatic resource provisioning, and Workers Builds CI/CD.
-- Repos using the new `cf` CLI (`cloudflare.config.ts`, no wrangler config) are also supported, still one Worker.
-
-Limits:
-1. **One Worker per button:** a monorepo with several Workers is not deployed together.
-2. **Subdirectories must be self-contained:** a subdirectory URL treats that directory as the repo root, so workspace package dependencies (`@hare/data`, `@hare/definition`, `@hare/kit`, `@hare/templates`) aren't resolved.
-3. **Public repo required:** must be hosted publicly on `github.com` or `gitlab.com`.
-
-**Viable path (H1, part 3 — unverified until tried):**
-- Add a root-URL Deploy to Cloudflare button targeting **one** combined self-host Worker (`hare-web` plus the `HareChat` Durable Object exported from the same Worker, no `HARE_AGENTS` service binding, one `wrangler.jsonc` at the repo root with no hardcoded resource IDs and defaults for every binding).
-- Keep the two-Worker split (`hare-web` + `hare-agents`) for hosted production.
+Deploy button skipped: it supports one Worker per button, so forking is the path.
