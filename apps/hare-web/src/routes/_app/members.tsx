@@ -1,0 +1,180 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { createFileRoute } from '@tanstack/react-router'
+import { CopyIcon, LinkIcon, Trash2Icon, UserIcon } from 'lucide-react'
+import { toast } from 'sonner'
+import { SiteHeader } from '@/components/site-header'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
+import {
+	Item,
+	ItemActions,
+	ItemContent,
+	ItemDescription,
+	ItemGroup,
+	ItemMedia,
+	ItemTitle,
+} from '@/components/ui/item'
+import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
+import { AGENT_ADMIN_ROLES } from '@/lib/agent-schema'
+import { createInviteLink, membersQuery, revokeInvite } from '@/lib/invites'
+
+export const Route = createFileRoute('/_app/members')({ component: MembersPage })
+
+function inviteUrl(invitationId: string) {
+	return `${window.location.origin}/invite/${invitationId}`
+}
+
+async function copyInviteLink(invitationId: string) {
+	const url = inviteUrl(invitationId)
+	await navigator.clipboard.writeText(url)
+	toast.success('Invite link copied to clipboard')
+}
+
+function MembersPage() {
+	const queryClient = useQueryClient()
+	const { data, isPending, isError, error } = useQuery(membersQuery)
+	const canManage = data ? AGENT_ADMIN_ROLES.includes(data.role) : false
+
+	const createMutation = useMutation({
+		mutationFn: () => createInviteLink(),
+		onSuccess: async (inv) => {
+			await queryClient.invalidateQueries({ queryKey: membersQuery.queryKey })
+			try {
+				await copyInviteLink(inv.id)
+			} catch {
+				toast.success('Invite link created')
+			}
+		},
+		onError: (err) => {
+			toast.error(err.message || 'Could not create invite link')
+		},
+	})
+
+	const revokeMutation = useMutation({
+		mutationFn: (invitationId: string) => revokeInvite({ data: { invitationId } }),
+		onSuccess: async () => {
+			await queryClient.invalidateQueries({ queryKey: membersQuery.queryKey })
+			toast.success('Invite revoked')
+		},
+		onError: (err) => {
+			toast.error(err.message || 'Could not revoke invite')
+		},
+	})
+
+	return (
+		<>
+			<SiteHeader title="Members">
+				{canManage ? (
+					<Button
+						size="sm"
+						disabled={createMutation.isPending}
+						onClick={() => createMutation.mutate()}
+					>
+						<LinkIcon />
+						Create invite link
+					</Button>
+				) : null}
+			</SiteHeader>
+			<div className="flex flex-1 flex-col gap-6 p-4 lg:p-6">
+				{isPending ? (
+					<ItemGroup>
+						{[0, 1, 2].map((i) => (
+							<Skeleton key={i} className="h-16 w-full" />
+						))}
+					</ItemGroup>
+				) : isError ? (
+					<Empty>
+						<EmptyHeader>
+							<EmptyTitle>Could not load members</EmptyTitle>
+							<EmptyDescription>{error.message}</EmptyDescription>
+						</EmptyHeader>
+					</Empty>
+				) : (
+					<>
+						<div className="flex flex-col gap-3">
+							<h2 className="text-sm font-medium text-muted-foreground">Members</h2>
+							<ItemGroup>
+								{data.members.map((m) => (
+									<Item key={m.id} variant="outline">
+										<ItemMedia>
+											<Avatar className="size-8">
+												<AvatarImage src={m.image ?? undefined} alt={m.name} />
+												<AvatarFallback>
+													<UserIcon className="size-4" />
+												</AvatarFallback>
+											</Avatar>
+										</ItemMedia>
+										<ItemContent>
+											<ItemTitle>{m.name}</ItemTitle>
+											<ItemDescription>{m.email}</ItemDescription>
+										</ItemContent>
+										<ItemActions>
+											<Badge variant={m.role === 'member' ? 'secondary' : 'default'}>
+												{m.role}
+											</Badge>
+										</ItemActions>
+									</Item>
+								))}
+							</ItemGroup>
+						</div>
+
+						{canManage || data.invitations.length > 0 ? (
+							<>
+								<Separator />
+								<div className="flex flex-col gap-3">
+									<h2 className="text-sm font-medium text-muted-foreground">Pending invites</h2>
+									{data.invitations.length === 0 ? (
+										<p className="text-sm text-muted-foreground">
+											No pending invites. Create an invite link to add a member.
+										</p>
+									) : (
+										<ItemGroup>
+											{data.invitations.map((inv) => (
+												<Item key={inv.id} variant="outline">
+													<ItemMedia variant="icon">
+														<LinkIcon />
+													</ItemMedia>
+													<ItemContent>
+														<ItemTitle>Member invite</ItemTitle>
+														<ItemDescription>
+															Expires {new Date(inv.expiresAt).toLocaleString()}
+														</ItemDescription>
+													</ItemContent>
+													<ItemActions>
+														<Badge variant="outline">{inv.role}</Badge>
+														<Button
+															variant="outline"
+															size="sm"
+															onClick={() => copyInviteLink(inv.id)}
+														>
+															<CopyIcon />
+															Copy
+														</Button>
+														{canManage ? (
+															<Button
+																variant="outline"
+																size="sm"
+																disabled={revokeMutation.isPending}
+																onClick={() => revokeMutation.mutate(inv.id)}
+															>
+																<Trash2Icon />
+																Revoke
+															</Button>
+														) : null}
+													</ItemActions>
+												</Item>
+											))}
+										</ItemGroup>
+									)}
+								</div>
+							</>
+						) : null}
+					</>
+				)}
+			</div>
+		</>
+	)
+}

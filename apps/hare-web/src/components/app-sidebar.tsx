@@ -1,6 +1,6 @@
 // shadcn block sidebar-07: org switcher in the header, navigation, the user in the footer.
 import { Link, useLocation } from '@tanstack/react-router'
-import { BotIcon } from 'lucide-react'
+import { BotIcon, UsersIcon } from 'lucide-react'
 import type * as React from 'react'
 import { NavUser } from '@/components/nav-user'
 import { OrgSwitcher } from '@/components/org-switcher'
@@ -17,7 +17,10 @@ import {
 	SidebarRail,
 } from '@/components/ui/sidebar'
 
-const nav = [{ title: 'Agents', to: '/', icon: BotIcon }] as const
+const nav = [
+	{ title: 'Agents', to: '/', icon: BotIcon },
+	{ title: 'Members', to: '/members', icon: UsersIcon },
+] as const
 
 export function AppSidebar({
 	user,
@@ -40,7 +43,11 @@ export function AppSidebar({
 								<SidebarMenuButton
 									asChild
 									tooltip={item.title}
-									isActive={pathname === item.to || pathname.startsWith('/chat/')}
+									isActive={
+										item.to === '/'
+											? pathname === '/' || pathname.startsWith('/chat/')
+											: pathname.startsWith(item.to)
+									}
 								>
 									<Link to={item.to}>
 										<item.icon />
