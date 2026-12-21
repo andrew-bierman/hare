@@ -1,0 +1,89 @@
+import { type Tool, tool } from 'ai'
+import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
+import { createToolSearchTools, rankTools, SEARCH_TOOL_NAMES } from '../src/tool-search'
+
+const registry: Record<string, Tool> = {
+	web_search: tool({
+		description: 'Search the web for current information',
+		inputSchema: z.object({ query: z.string() }),
+		execute: async ({ query }) => `results for ${query}`,
+		toModelOutput: ({ output }) => ({ type: 'text', value: `trimmed: ${output}` }),
+	}),
+	web_fetch: tool({
+		description: 'Read a web page as Markdown',
+		inputSchema: z.object({ url: z.string() }),
+		execute: async ({ url }) => ({ url, markdown: '# hi' }),
+	}),
+	list_reminders: tool({
+		description: 'List the reminders that are set',
+		inputSchema: z.object({}),
+	}),
+}
+
+const options = { toolCallId: 'c1', messages: [], context: {} }
+
+function searchTools(catalog = registry) {
+	const tools = createToolSearchTools(
+		() => catalog,
+		(name) => catalog[name],
+	)
+	const run = (name: (typeof SEARCH_TOOL_NAMES)[number], input: unknown) =>
+		// biome-ignore lint/style/noNonNullAssertion: both tools always execute
+		tools[name]!.execute!(input as never, options)
+	return { tools, run }
+}
+
+describe('tool search', () => {
+	it('gives the model the same two tools whatever the registry holds', () => {
+		expect(Object.keys(searchTools().tools)).toEqual([...SEARCH_TOOL_NAMES])
+		expect(Object.keys(searchTools({}).tools)).toEqual([...SEARCH_TOOL_NAMES])
+	})
+
+	it('ranks name matches over description matches and ignores stop words', () => {
+		expect(rankTools('web', registry).map(([name]) => name)).toEqual(['web_search', 'web_fetch'])
+		expect(rankTools('read a page', registry).map(([name]) => name)).toEqual(['web_fetch'])
+		expect(rankTools('the and for', registry)).toEqual([])
+	})
+
+	it('returns matches with their input schema', async () => {
+		const found = (await searchTools().run('search_tools', { query: 'reminders' })) as {
+			tools: Array<{ name: string; description?: string; inputSchema: { type?: string } }>
+		}
+		expect(found.tools).toEqual([
+			expect.objectContaining({
+				name: 'list_reminders',
+				description: 'List the reminders that are set',
+				inputSchema: expect.objectContaining({ type: 'object' }),
+			}),
+		])
+	})
+
+	it('runs a found tool with validated input', async () => {
+		const { run } = searchTools()
+		expect(await run('call_tool', { name: 'web_search', input: { query: 'hare' } })).toBe(
+			'results for hare',
+		)
+		await expect(run('call_tool', { name: 'web_search', input: { query: 1 } })).rejects.toThrow(
+			'Invalid input for web_search',
+		)
+	})
+
+	it('refuses a tool the registry does not hold now, or one without an executor', async () => {
+		const { run } = searchTools()
+		await expect(run('call_tool', { name: 'run_code', input: {} })).rejects.toThrow(
+			'no tool named run_code',
+		)
+		await expect(run('call_tool', { name: 'list_reminders', input: {} })).rejects.toThrow(
+			'cannot run on the server',
+		)
+	})
+
+	it("shows the model the found tool's own output rendering", async () => {
+		const { tools } = searchTools()
+		const render = (name: string, output: unknown) =>
+			tools.call_tool?.toModelOutput?.({ toolCallId: 'c1', input: { name, input: {} }, output })
+		expect(await render('web_search', 'raw')).toEqual({ type: 'text', value: 'trimmed: raw' })
+		expect(await render('web_fetch', { url: 'u' })).toEqual({ type: 'json', value: { url: 'u' } })
+	})
+})

@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest'
+import { REDACTED, redact } from '../src/redact'
+
+describe('redact', () => {
+	it.each([
+		['an Anthropic key', `key sk-ant-api03-${'x'.repeat(24)} end`],
+		['an OpenAI project key', `sk-proj-${'Ab1'.repeat(8)}`],
+		['a Slack bot token', 'xoxb-1234567890-abcdefghij'],
+		['a classic GitHub token', `ghp_${'a'.repeat(36)}`],
+		['a fine-grained GitHub token', `github_pat_${'A1_'.repeat(10)}`],
+		['an AWS access key id', 'AKIAABCDEFGHIJKLMNOP'],
+		['a PEM block', '-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END RSA PRIVATE KEY-----'],
+		['a JSON-escaped PEM block', '-----BEGIN PRIVATE KEY-----\\nMIIB\\n-----END PRIVATE KEY-----'],
+	])('masks %s', (_name, text) => {
+		const out = redact(text)
+		expect(out).toContain(REDACTED)
+		expect(out).not.toMatch(/sk-|xoxb-|ghp_|github_pat_|AKIA|MIIB/)
+	})
+
+	it('keeps the Bearer scheme and masks the token', () => {
+		expect(redact('Authorization: Bearer abc.def-ghi_jkl')).toBe(
+			`Authorization: Bearer ${REDACTED}`,
+		)
+	})
+
+	it('masks configured secret values, also as they appear inside JSON', () => {
+		const secret = 'pa"ss\\word-123'
+		const json = JSON.stringify({ value: secret })
+		expect(redact(`raw ${secret}`, [secret])).toBe(`raw ${REDACTED}`)
+		expect(redact(json, [secret])).toBe(JSON.stringify({ value: REDACTED }))
+	})
+
+	it('ignores missing and very short configured values and leaves plain text alone', () => {
+		const text = 'The build on main failed at step 3.'
+		expect(redact(text, [undefined, '', 'a'])).toBe(text)
+	})
+})

@@ -1,0 +1,126 @@
+/**
+ * Tool search: the model gets two fixed tools, `search_tools` and `call_tool`,
+ * in place of the whole tool registry. Their definitions never change, so the
+ * model's tool list stays the same every turn (providers cache the start of
+ * each request, tool definitions first); what they reach is decided per turn
+ * by the registry the caller passes. Ported from Tern `src/agent/tools.ts`.
+ */
+import { asSchema, type Tool, type ToolSet, tool } from 'ai'
+import { z } from 'zod'
+
+/** The two tools the model gets in place of the catalog. */
+export const SEARCH_TOOL_NAMES = ['search_tools', 'call_tool'] as const
+
+const MAX_RESULTS = 5
+
+/**
+ * `search_tools` and `call_tool` over the catalog `catalog()` returns when
+ * they run. Their definitions never change, so the model's tool list does not
+ * either. `call_tool` shows the model what the found tool itself would have:
+ * its own `toModelOutput` (web search and fetch trim for the model) applies,
+ * looked up through `renderer`.
+ */
+export function createToolSearchTools(
+	catalog: () => Record<string, Tool>,
+	renderer: (name: string) => Tool | undefined,
+): ToolSet {
+	return {
+		search_tools: tool({
+			description:
+				"Search the tools you can use now: web search and fetch, reminders, the user's connected apps (MCP servers), and any others this agent has turned on. " +
+				'Returns up to five matches with their input schema; run one with call_tool. ' +
+				'The tools can change between messages, so search again rather than relying on an earlier result.',
+			inputSchema: z.object({
+				query: z.string().describe('What you want to do, in a few words'),
+			}),
+			execute: async ({ query }) => ({
+				tools: await Promise.all(
+					rankTools(query, catalog()).map(async ([name, found]) => ({
+						name,
+						description: descriptionOf(found),
+						inputSchema: await asSchema(found.inputSchema).jsonSchema,
+					})),
+				),
+			}),
+		}),
+		call_tool: tool({
+			description:
+				'Run a tool that search_tools returned. Pass its exact name and an input that matches its input schema.',
+			inputSchema: z.object({
+				name: z.string().describe("The tool's name, from search_tools"),
+				input: z
+					.record(z.string(), z.unknown())
+					.describe("The tool's input, matching its input schema"),
+			}),
+			execute: async ({ name, input }, options) => {
+				const found = catalog()[name]
+				if (!found) {
+					throw new Error(`There is no tool named ${name} now. Use search_tools to find one.`)
+				}
+				const schema = asSchema(found.inputSchema)
+				const parsed = schema.validate
+					? await schema.validate(input)
+					: { success: true as const, value: input }
+				if (!parsed.success) {
+					throw new Error(`Invalid input for ${name}: ${parsed.error.message}`)
+				}
+				if (!found.execute) throw new Error(`${name} cannot run on the server.`)
+				return found.execute(parsed.value, options)
+			},
+			toModelOutput: async ({ toolCallId, input, output }) => {
+				const own = renderer(input.name)?.toModelOutput
+				if (own) return own({ toolCallId, input: input.input, output } as never)
+				return typeof output === 'string'
+					? { type: 'text', value: output }
+					: { type: 'json', value: (output ?? null) as never }
+			},
+		}),
+	}
+}
+
+function descriptionOf(found: Tool): string | undefined {
+	return typeof found.description === 'string' ? found.description : undefined
+}
+
+/** Catalog entries ranked by how many words of `query` their name and description share. */
+export function rankTools(query: string, entries: Record<string, Tool>): Array<[string, Tool]> {
+	const words = tokens(query).filter((word) => word.length > 2 && !STOP_WORDS.has(word))
+	return Object.entries(entries)
+		.map(([name, entry]) => {
+			const nameWords = tokens(name)
+			const descriptionWords = tokens(descriptionOf(entry) ?? '')
+			const score = words.reduce(
+				(sum, word) =>
+					sum +
+					(nameWords.some((w) => w.startsWith(word)) ? 2 : 0) +
+					(descriptionWords.some((w) => w.startsWith(word)) ? 1 : 0),
+				0,
+			)
+			return { name, entry, score }
+		})
+		.filter((match) => match.score > 0)
+		.sort((a, b) => b.score - a.score)
+		.slice(0, MAX_RESULTS)
+		.map(({ name, entry }) => [name, entry])
+}
+
+const STOP_WORDS = new Set([
+	'the',
+	'and',
+	'for',
+	'with',
+	'from',
+	'that',
+	'this',
+	'what',
+	'any',
+	'all',
+	'can',
+	'you',
+	'are',
+	'our',
+])
+
+function tokens(text: string): string[] {
+	return text.toLowerCase().match(/[a-z0-9]+/g) ?? []
+}

@@ -1,0 +1,380 @@
+[
+	{
+		"id": "c185e0ab-b416-486e-aa94-ad8bddc67080",
+		"source": 1,
+		"name": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+		"description": "We introduce DeepSeek-V4.1-Flash, a multimodal Mixture-of-Experts (MoE) model",
+		"task": {
+			"id": "c329a1f9-323d-4e91-b2aa-582dd4188d34",
+			"name": "Text Generation",
+			"description": ""
+		},
+		"tags": [],
+		"properties": [
+			{ "property_id": "require_workers_paid", "value": "true" },
+			{ "property_id": "context_window", "value": "1048576" },
+			{ "property_id": "function_calling", "value": "true" },
+			{ "property_id": "reasoning", "value": "true" },
+			{
+				"property_id": "reasoning_effort",
+				"value": {
+					"supported_efforts": ["max", "high", "low", "none"],
+					"default_effort": "high",
+					"default_enabled": true,
+					"mandatory": false,
+					"normalizes_to": {
+						"null": "high",
+						"auto": "high",
+						"minimal": "none",
+						"medium": "high",
+						"xhigh": "max"
+					}
+				}
+			},
+			{
+				"property_id": "price",
+				"value": [
+					{ "unit": "per M input tokens", "price": 0.3, "currency": "USD" },
+					{ "unit": "per M output tokens", "price": 1.2, "currency": "USD" },
+					{ "unit": "per M cached input tokens", "price": 0.006, "currency": "USD" }
+				]
+			}
+		]
+	},
+	{
+		"id": "215ee9cf-aaa0-48bd-a084-00da8da2fbeb",
+		"source": 1,
+		"name": "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+		"description": "We introduce DeepSeek-V4.1-Flash, a multimodal Mixture-of-Experts (MoE) model",
+		"task": {
+			"id": "c329a1f9-323d-4e91-b2aa-582dd4188d34",
+			"name": "Text Generation",
+			"description": ""
+		},
+		"tags": [],
+		"properties": [
+			{ "property_id": "require_workers_paid", "value": "true" },
+			{ "property_id": "context_window", "value": "1048576" },
+			{ "property_id": "function_calling", "value": "true" },
+			{ "property_id": "planned_deprecation_date", "value": "2026-12-28" },
+			{ "property_id": "reasoning", "value": "true" },
+			{
+				"property_id": "reasoning_effort",
+				"value": {
+					"supported_efforts": ["max", "high", "low", "none"],
+					"default_effort": "high",
+					"default_enabled": true,
+					"mandatory": false
+				}
+			},
+			{
+				"property_id": "price",
+				"value": [
+					{ "unit": "per M input tokens", "price": 0.3, "currency": "USD" },
+					{ "unit": "per M output tokens", "price": 1.2, "currency": "USD" },
+					{ "unit": "per M cached input tokens", "price": 0.006, "currency": "USD" }
+				]
+			}
+		]
+	},
+	{
+		"id": "f9f2250b-1048-4a52-9910-d0bf976616a1",
+		"source": 1,
+		"name": "@cf/openai/gpt-oss-120b",
+		"description": "OpenAI's open-weight models designed for powerful reasoning, agentic tasks",
+		"task": {
+			"id": "c329a1f9-323d-4e91-b2aa-582dd4188d34",
+			"name": "Text Generation",
+			"description": ""
+		},
+		"tags": [],
+		"properties": [
+			{ "property_id": "async_queue", "value": "true" },
+			{ "property_id": "context_window", "value": "128000" },
+			{
+				"property_id": "price",
+				"value": [
+					{ "unit": "per M input tokens", "price": 0.35, "currency": "USD" },
+					{ "unit": "per M output tokens", "price": 0.75, "currency": "USD" }
+				]
+			},
+			{ "property_id": "function_calling", "value": "true" },
+			{ "property_id": "reasoning", "value": "true" },
+			{
+				"property_id": "reasoning_effort",
+				"value": {
+					"supported_efforts": ["high", "medium", "low"],
+					"default_effort": "medium",
+					"mandatory": true,
+					"default_enabled": true
+				}
+			}
+		]
+	},
+	{
+		"id": "c05fea67-c5a9-49ca-a7ab-446a0d62cb7a",
+		"source": 1,
+		"name": "@cf/zai-org/glm-5.3",
+		"description": "GLM-5.3 is Z.ai's flagship agentic coding model",
+		"task": {
+			"id": "c329a1f9-323d-4e91-b2aa-582dd4188d34",
+			"name": "Text Generation",
+			"description": ""
+		},
+		"tags": [],
+		"properties": [
+			{ "property_id": "require_workers_paid", "value": "true" },
+			{ "property_id": "context_window", "value": "1048576" },
+			{ "property_id": "function_calling", "value": "true" },
+			{ "property_id": "reasoning", "value": "true" },
+			{
+				"property_id": "reasoning_effort",
+				"value": {
+					"supported_efforts": ["max", "high", "low"],
+					"default_effort": "max",
+					"mandatory": true,
+					"default_enabled": true
+				}
+			},
+			{
+				"property_id": "price",
+				"value": [
+					{ "unit": "per M input tokens", "price": 1.4, "currency": "USD" },
+					{ "unit": "per M output tokens", "price": 4.4, "currency": "USD" },
+					{ "unit": "per M cached input tokens", "price": 0.26, "currency": "USD" }
+				]
+			}
+		]
+	},
+	{
+		"id": "328adb49-4a7d-43e3-a2d5-802ae8100fe7",
+		"source": 1,
+		"name": "@cf/google/gemma-4-26b-a4b-it",
+		"description": "Gemma 4 is Google's most intelligent family of open models",
+		"task": {
+			"id": "c329a1f9-323d-4e91-b2aa-582dd4188d34",
+			"name": "Text Generation",
+			"description": ""
+		},
+		"tags": [],
+		"properties": [
+			{ "property_id": "context_window", "value": "256000" },
+			{ "property_id": "function_calling", "value": "true" },
+			{ "property_id": "reasoning", "value": "true" },
+			{
+				"property_id": "reasoning_effort",
+				"value": { "mandatory": false, "default_enabled": true }
+			},
+			{
+				"property_id": "price",
+				"value": [
+					{ "unit": "per M input tokens", "price": 0.1, "currency": "USD" },
+					{ "unit": "per M output tokens", "price": 0.3, "currency": "USD" },
+					{ "unit": "per M cached input tokens", "price": 0.05, "currency": "USD" }
+				]
+			}
+		]
+	},
+	{
+		"id": "06455e78-19f7-487b-93cd-c05a3dd07813",
+		"source": 1,
+		"name": "@cf/meta/llama-4-scout-17b-16e-instruct",
+		"description": "Meta's Llama 4 Scout is a 17 billion parameter model with 16 experts",
+		"task": {
+			"id": "c329a1f9-323d-4e91-b2aa-582dd4188d34",
+			"name": "Text Generation",
+			"description": ""
+		},
+		"tags": [],
+		"properties": [
+			{
+				"property_id": "price",
+				"value": [
+					{ "unit": "per M input tokens", "price": 0.27, "currency": "USD" },
+					{ "unit": "per M output tokens", "price": 0.85, "currency": "USD" }
+				]
+			},
+			{ "property_id": "context_window", "value": "131000" },
+			{ "property_id": "function_calling", "value": "true" }
+		]
+	},
+	{
+		"id": "bf419b23-844f-4a2c-8111-89dbd63152eb",
+		"source": 1,
+		"name": "@cf/utter-project/eurollm-9b-it",
+		"description": "EuroLLM-9B is a 9B parameter model",
+		"task": {
+			"id": "c329a1f9-323d-4e91-b2aa-582dd4188d34",
+			"name": "Text Generation",
+			"description": ""
+		},
+		"tags": [],
+		"properties": [
+			{ "property_id": "context_window", "value": "32000" },
+			{ "property_id": "function_calling", "value": "true" }
+		]
+	},
+	{
+		"id": "d27e5c9c-9bbb-41b7-9ef9-6beceeeb07ef",
+		"source": 1,
+		"name": "@cf/cloudflare/clairic-flash",
+		"description": "Clairic is a System One-style model",
+		"task": {
+			"id": "c329a1f9-323d-4e91-b2aa-582dd4188d34",
+			"name": "Text Generation",
+			"description": ""
+		},
+		"tags": [],
+		"properties": [
+			{ "property_id": "context_window", "value": "65536" },
+			{
+				"property_id": "price",
+				"value": [{ "unit": "per M input tokens", "price": 0.1, "currency": "USD" }]
+			}
+		]
+	},
+	{
+		"id": "cc80437b-9a8d-4f1a-9c77-9aaf0d226922",
+		"source": 1,
+		"name": "@cf/meta/llama-guard-3-8b",
+		"description": "Llama Guard 3 is a Llama-3.1-8B pretrained model, fine-tuned for content safety",
+		"task": {
+			"id": "c329a1f9-323d-4e91-b2aa-582dd4188d34",
+			"name": "Text Generation",
+			"description": ""
+		},
+		"tags": ["moderation", "safety", "content-filtering", "guardrails"],
+		"properties": [
+			{ "property_id": "context_window", "value": "131072" },
+			{
+				"property_id": "price",
+				"value": [
+					{ "unit": "per M input tokens", "price": 0.484, "currency": "USD" },
+					{ "unit": "per M output tokens", "price": 0.03, "currency": "USD" }
+				]
+			}
+		]
+	},
+	{
+		"id": "@cf/deepgram/aura-2-es",
+		"source": 1,
+		"name": "@cf/deepgram/aura-2-es",
+		"description": "",
+		"task": { "id": "Text-to-Speech", "name": "Text-to-Speech", "description": "" },
+		"tags": [],
+		"properties": [
+			{
+				"property_id": "price",
+				"value": [{ "unit": "per 1k characters", "price": 0.03, "currency": "USD" }]
+			},
+			{ "property_id": "partner", "value": "true" },
+			{ "property_id": "realtime", "value": "true" }
+		]
+	},
+	{
+		"id": "@cf/deepgram/aura-1",
+		"source": 1,
+		"name": "@cf/deepgram/aura-1",
+		"description": "",
+		"task": { "id": "Text-to-Speech", "name": "Text-to-Speech", "description": "" },
+		"tags": [],
+		"properties": [
+			{
+				"property_id": "price",
+				"value": [{ "unit": "per 1k characters", "price": 0.015, "currency": "USD" }]
+			},
+			{ "property_id": "partner", "value": "true" },
+			{ "property_id": "realtime", "value": "true" }
+		]
+	},
+	{
+		"id": "@cf/deepgram/aura-2-en",
+		"source": 1,
+		"name": "@cf/deepgram/aura-2-en",
+		"description": "",
+		"task": { "id": "Text-to-Speech", "name": "Text-to-Speech", "description": "" },
+		"tags": [],
+		"properties": [
+			{
+				"property_id": "price",
+				"value": [{ "unit": "per 1k characters", "price": 0.03, "currency": "USD" }]
+			},
+			{ "property_id": "partner", "value": "true" },
+			{ "property_id": "realtime", "value": "true" }
+		]
+	},
+	{
+		"id": "@cf/openai/whisper",
+		"source": 1,
+		"name": "@cf/openai/whisper",
+		"description": "",
+		"task": {
+			"id": "Automatic Speech Recognition",
+			"name": "Automatic Speech Recognition",
+			"description": ""
+		},
+		"tags": [],
+		"properties": []
+	},
+	{
+		"id": "@cf/deepgram/flux",
+		"source": 1,
+		"name": "@cf/deepgram/flux",
+		"description": "",
+		"task": {
+			"id": "Automatic Speech Recognition",
+			"name": "Automatic Speech Recognition",
+			"description": ""
+		},
+		"tags": [],
+		"properties": [
+			{
+				"property_id": "price",
+				"value": [{ "unit": "per audio minute (websocket)", "price": 0.0077, "currency": "USD" }]
+			},
+			{ "property_id": "partner", "value": "true" },
+			{ "property_id": "realtime", "value": "true" }
+		]
+	},
+	{
+		"id": "@cf/deepgram/nova-3",
+		"source": 1,
+		"name": "@cf/deepgram/nova-3",
+		"description": "",
+		"task": {
+			"id": "Automatic Speech Recognition",
+			"name": "Automatic Speech Recognition",
+			"description": ""
+		},
+		"tags": [],
+		"properties": [
+			{
+				"property_id": "price",
+				"value": [
+					{ "unit": "per audio minute", "price": 0.0052, "currency": "USD" },
+					{ "unit": "per audio minute (websocket)", "price": 0.0092, "currency": "USD" }
+				]
+			},
+			{ "property_id": "partner", "value": "true" },
+			{ "property_id": "realtime", "value": "true" }
+		]
+	},
+	{
+		"id": "@cf/openai/whisper-large-v3-turbo",
+		"source": 1,
+		"name": "@cf/openai/whisper-large-v3-turbo",
+		"description": "",
+		"task": {
+			"id": "Automatic Speech Recognition",
+			"name": "Automatic Speech Recognition",
+			"description": ""
+		},
+		"tags": [],
+		"properties": [
+			{
+				"property_id": "price",
+				"value": [{ "unit": "per audio minute", "price": 0.000513, "currency": "USD" }]
+			}
+		]
+	}
+]
