@@ -1,0 +1,7 @@
+// Test-only Worker: the TanStack Start server entry on its own, without the auxiliary agents Worker.
+{
+	"name": "hare-web-test",
+	"main": "worker.ts",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": ["nodejs_compat"]
+}

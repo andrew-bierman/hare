@@ -1,0 +1,12 @@
+{
+	"name": "@hare/kit",
+	"private": true,
+	"type": "module",
+	"description": "Agent helpers as plain functions, shared by the hare Workers",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit"
+	}
+}

@@ -1,0 +1,16 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "hare-agents",
+	"main": "src/server.ts",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": ["nodejs_compat"],
+	"observability": { "enabled": true },
+	"ai": { "binding": "AI", "remote": true },
+	"durable_objects": {
+		"bindings": [{ "class_name": "HareChat", "name": "HareChat" }],
+		// A deploy lets a busy agent finish its turn and adopt the new code when it next
+		// hibernates, for up to five minutes, keeping clients' sockets open (as Tern does).
+		"code_update_strategy": { "mode": "deferred", "max_delay": 300 }
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["HareChat"] }]
+}

@@ -1,0 +1,12 @@
+{
+	"name": "@hare/definition",
+	"private": true,
+	"type": "module",
+	"description": "Agent definition v1: zod schema, templates, resolve()",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit"
+	}
+}

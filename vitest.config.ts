@@ -2,6 +2,10 @@ import path from 'node:path'
 import { cloudflareTest } from '@cloudflare/vitest-plugin'
 import { defineConfig } from 'vitest/config'
 
+// The revamp's new workspaces run as their own projects, each with its own Workers config.
+const revampApps = ['apps/hare-web', 'apps/hare-agents']
+const revampPackages = ['packages/definition', 'packages/kit', 'packages/data']
+
 export default defineConfig({
 	resolve: {
 		alias: {
@@ -76,6 +80,22 @@ export default defineConfig({
 				test: {
 					name: 'workers',
 					include: ['apps/**/*.test.ts', 'packages/**/*.test.ts'],
+					exclude: [...revampApps, ...revampPackages].map((dir) => `${dir}/**`),
+				},
+			},
+			...revampApps,
+			{
+				// Pure packages test in workerd too, with no bindings.
+				plugins: [
+					cloudflareTest({
+						miniflare: { compatibilityDate: '2026-12-01', compatibilityFlags: ['nodejs_compat'] },
+					}),
+				],
+				test: {
+					name: 'hare-packages',
+					include: revampPackages.map((dir) => `${dir}/**/*.test.ts`),
+					maxWorkers: 3,
+					sequence: { groupOrder: 3 },
 				},
 			},
 		],

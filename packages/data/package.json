@@ -1,0 +1,12 @@
+{
+	"name": "@hare/data",
+	"private": true,
+	"type": "module",
+	"description": "Drizzle schema, migrations and queries for the hare D1 database",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit"
+	}
+}
