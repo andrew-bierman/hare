@@ -102,3 +102,23 @@ describe('check-conventions rules', () => {
 		expect(warnings).toEqual([{ rel: 'apps/hare-web/src/big.ts', lines: 506 }])
 	})
 })
+
+describe('browser-safe kit imports', () => {
+	it('flags the full @hare/kit in templates and components, allows the browser entry and types', () => {
+		const hits = checkImportBoundaries([
+			{ rel: 'packages/templates/src/a/template.ts', source: "import { X } from '@hare/kit'\n" },
+			{ rel: 'apps/hare-web/src/components/a.tsx', source: "import { X } from '@hare/kit'\n" },
+			{
+				rel: 'packages/templates/src/b/template.ts',
+				source: "import { X } from '@hare/kit/browser'\n",
+			},
+			{
+				rel: 'packages/templates/src/c/template.ts',
+				source: "import type { X } from '@hare/kit'\n",
+			},
+			{ rel: 'packages/data/src/ledger.ts', source: "import { X } from '@hare/kit'\n" },
+		])
+		expect(hits).toHaveLength(2)
+		expect(hits[0]).toContain("'@hare/kit/browser'")
+	})
+})

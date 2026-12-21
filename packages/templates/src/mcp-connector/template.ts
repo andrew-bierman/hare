@@ -1,4 +1,4 @@
-import { DEFAULT_CHAT_MODEL_ID, DEFAULT_FALLBACK_CHAT_MODEL_ID } from '@hare/kit'
+import { DEFAULT_CHAT_MODEL_ID, DEFAULT_FALLBACK_CHAT_MODEL_ID } from '@hare/kit/browser'
 import type { Template } from '../types'
 
 /** MCP connector hub: uses tools from connected MCP servers (`04-templates.md` §3). */

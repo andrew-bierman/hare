@@ -1,4 +1,4 @@
-import { DEFAULT_CHAT_MODEL_ID, DEFAULT_FALLBACK_CHAT_MODEL_ID } from '@hare/kit'
+import { DEFAULT_CHAT_MODEL_ID, DEFAULT_FALLBACK_CHAT_MODEL_ID } from '@hare/kit/browser'
 import type { Template } from '../types'
 
 /** Web researcher: search, fetch, and cite every claim with its URL (`04-templates.md` §3). */

@@ -174,6 +174,20 @@ export function checkImportBoundaries(files: Array<{ rel: string; source: string
 				}
 			}
 		}
+		// Code that runs in the browser must use '@hare/kit/browser': the full '@hare/kit' reaches
+		// 'agents/chat', which constructs AsyncLocalStorage on import and crashes the page.
+		if (
+			/^packages\/(?:templates|definition)\/src\//.test(rel) ||
+			rel.startsWith('apps/hare-web/src/components/')
+		) {
+			for (const imp of imports) {
+				if (imp.specifier === '@hare/kit' && !imp.isType && !/\.test\.tsx?$/.test(rel)) {
+					violations.push(
+						`${rel}:${imp.line} browser-reachable code must import '@hare/kit/browser', not '@hare/kit' (it loads agents/chat).`,
+					)
+				}
+			}
+		}
 		if (rel.startsWith('packages/')) {
 			for (const imp of imports) {
 				if (/(?:^|\/)apps\//.test(imp.specifier)) {
