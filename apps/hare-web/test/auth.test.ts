@@ -1,6 +1,7 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { createDb } from '@hare/data'
+import { member as memberTable } from '@hare/data/auth-schema'
 import { ledgerEntries, orgBilling } from '@hare/data/schema'
 import { makeSignature } from 'better-auth/crypto'
 import { eq } from 'drizzle-orm'
@@ -40,6 +41,21 @@ describe('sign-up', () => {
 			.from(orgBilling)
 			.where(eq(orgBilling.organizationId, organizationId))
 		expect(billing).toMatchObject({ balanceMicroUsd: 0, status: 'active' })
+	})
+
+	it('creates a missing personal org on the next sign-in', async () => {
+		const ctx = await auth.$context
+		// A user row written without hooks stands in for a sign-up whose org creation failed.
+		const user = await ctx.adapter.create<{ id: string }>({
+			model: 'user',
+			data: { email: 'orphan@example.com', name: 'Orphan', emailVerified: true },
+		})
+		const session = await ctx.internalAdapter.createSession(user.id)
+		const [member] = await db.select().from(memberTable).where(eq(memberTable.userId, user.id))
+		expect(member?.role).toBe('owner')
+		expect((session as { activeOrganizationId?: string }).activeOrganizationId).toBe(
+			member?.organizationId,
+		)
 	})
 
 	it('admits only allowlisted GitHub ids', () => {

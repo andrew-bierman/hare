@@ -33,6 +33,17 @@ export function createAuth(env: AuthEnv) {
 	const db = createDb(env.DB)
 	const { GITHUB_CLIENT_ID: clientId, GITHUB_CLIENT_SECRET: clientSecret } = env
 
+	const createPersonalOrg = async (user: { id: string; name: string }) => {
+		await auth.api.createOrganization({
+			body: {
+				userId: user.id,
+				name: user.name || 'Personal',
+				slug: `personal-${user.id.toLowerCase()}`,
+				metadata: { personal: true },
+			},
+		})
+	}
+
 	const auth = betterAuth({
 		appName: 'Hare',
 		basePath: AUTH_BASE_PATH,
@@ -74,26 +85,27 @@ export function createAuth(env: AuthEnv) {
 			user: {
 				create: {
 					// Every user gets a personal org; afterCreateOrganization adds its billing row.
-					after: async (user) => {
-						await auth.api.createOrganization({
-							body: {
-								userId: user.id,
-								name: user.name || 'Personal',
-								slug: `personal-${user.id.toLowerCase()}`,
-								metadata: { personal: true },
-							},
-						})
-					},
+					after: (user) => createPersonalOrg(user),
 				},
 			},
 			session: {
 				create: {
-					// Land a new session in the user's oldest org.
+					// Land a new session in the user's oldest org. D1 has no transactions, so a user whose
+					// personal org failed to create at sign-up gets it here instead of a dead end.
 					before: async (session) => {
-						const first = await db.query.member.findFirst({
-							where: (m, { eq }) => eq(m.userId, session.userId),
-							orderBy: (m, { asc }) => asc(m.createdAt),
-						})
+						const oldestMembership = () =>
+							db.query.member.findFirst({
+								where: (m, { eq }) => eq(m.userId, session.userId),
+								orderBy: (m, { asc }) => asc(m.createdAt),
+							})
+						let first = await oldestMembership()
+						if (!first) {
+							const user = await db.query.user.findFirst({
+								where: (u, { eq }) => eq(u.id, session.userId),
+							})
+							if (user) await createPersonalOrg(user)
+							first = await oldestMembership()
+						}
 						return { data: { ...session, activeOrganizationId: first?.organizationId ?? null } }
 					},
 				},
