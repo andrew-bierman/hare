@@ -51,7 +51,7 @@ const ICONS = {
 
 function LandingPage() {
 	const { data: session, isPending, error } = useAuth()
-	const { hero, features, steps, stats, badges, cta, codeExample } = LANDING_PAGE
+	const { hero, features, steps, stats, badges, cta } = LANDING_PAGE
 
 	return (
 		<div className="flex min-h-screen flex-col">
@@ -155,23 +155,6 @@ function LandingPage() {
 								</div>
 							)
 						})}
-					</div>
-				</div>
-			</section>
-
-			{/* Code Preview */}
-			<section className="px-4 pb-12 sm:pb-16 md:pb-24">
-				<div className="container max-w-3xl mx-auto">
-					<div className="rounded-lg border bg-card overflow-hidden">
-						<div className="flex items-center gap-1.5 px-3 py-2 border-b bg-muted/50">
-							<div className="h-2.5 w-2.5 rounded-full bg-red-500" />
-							<div className="h-2.5 w-2.5 rounded-full bg-yellow-500" />
-							<div className="h-2.5 w-2.5 rounded-full bg-green-500" />
-							<span className="ml-2 text-xs text-muted-foreground font-mono">agent.ts</span>
-						</div>
-						<pre className="p-4 overflow-x-auto text-xs sm:text-sm">
-							<code className="text-muted-foreground">{codeExample}</code>
-						</pre>
 					</div>
 				</div>
 			</section>

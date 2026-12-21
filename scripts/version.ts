@@ -19,7 +19,7 @@
  *   --dry-run       Show what would change without writing
  */
 
-import { readdir, stat, readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const ROOT = process.cwd()
@@ -213,10 +213,8 @@ async function main(): Promise<void> {
 		// Specific version provided
 		newVersion = bumpType
 	} else if (['major', 'minor', 'patch', 'prerelease'].includes(bumpType)) {
-		// Get current version from a publishable package (prefer 'hare' SDK)
-		const sdkPkg = packages.find((p) => p.name === 'hareai' && !p.isPrivate)
-		const publishable = packages.filter((p) => !p.isPrivate)
-		const reference = sdkPkg || publishable[0]
+		// Get current version from the first publishable package
+		const reference = packages.find((p) => !p.isPrivate)
 
 		if (!reference) {
 			console.error('❌ No publishable packages found')
