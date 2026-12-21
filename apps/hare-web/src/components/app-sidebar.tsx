@@ -37,7 +37,11 @@ export function AppSidebar({
 					<SidebarMenu>
 						{nav.map((item) => (
 							<SidebarMenuItem key={item.title}>
-								<SidebarMenuButton asChild tooltip={item.title} isActive={pathname === item.to}>
+								<SidebarMenuButton
+									asChild
+									tooltip={item.title}
+									isActive={pathname === item.to || pathname.startsWith('/chat/')}
+								>
 									<Link to={item.to}>
 										<item.icon />
 										<span>{item.title}</span>

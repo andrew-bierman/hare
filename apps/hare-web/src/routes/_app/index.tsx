@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { BotIcon } from 'lucide-react'
 import { NewAgentDialog } from '@/components/new-agent-dialog'
 import { SiteHeader } from '@/components/site-header'
@@ -74,21 +74,23 @@ function AgentsPage() {
 				) : (
 					<ItemGroup>
 						{data.agents.map((agent) => (
-							<Item key={agent.id} variant="outline">
-								<ItemMedia variant="icon">
-									<BotIcon />
-								</ItemMedia>
-								<ItemContent>
-									<ItemTitle>{agent.name}</ItemTitle>
-									<ItemDescription>
-										{templateTitle(agent.templateId)} · {modelLabel(agent.modelId)}
-									</ItemDescription>
-								</ItemContent>
-								<ItemActions>
-									<Badge variant={agent.status === 'active' ? 'secondary' : 'destructive'}>
-										{agent.status === 'active' ? 'Active' : 'Suspended'}
-									</Badge>
-								</ItemActions>
+							<Item key={agent.id} variant="outline" asChild>
+								<Link to="/chat/$agentId" params={{ agentId: agent.id }}>
+									<ItemMedia variant="icon">
+										<BotIcon />
+									</ItemMedia>
+									<ItemContent>
+										<ItemTitle>{agent.name}</ItemTitle>
+										<ItemDescription>
+											{templateTitle(agent.templateId)} · {modelLabel(agent.modelId)}
+										</ItemDescription>
+									</ItemContent>
+									<ItemActions>
+										<Badge variant={agent.status === 'active' ? 'secondary' : 'destructive'}>
+											{agent.status === 'active' ? 'Active' : 'Suspended'}
+										</Badge>
+									</ItemActions>
+								</Link>
 							</Item>
 						))}
 					</ItemGroup>

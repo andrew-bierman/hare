@@ -1,0 +1,97 @@
+import { useQuery } from '@tanstack/react-query'
+import { ClientOnly, createFileRoute, type ErrorComponentProps } from '@tanstack/react-router'
+import { TriangleAlertIcon } from 'lucide-react'
+import { Suspense } from 'react'
+import { Chat } from '@/components/chat'
+import { SiteHeader } from '@/components/site-header'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+	Empty,
+	EmptyContent,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyMedia,
+	EmptyTitle,
+} from '@/components/ui/empty'
+import { Spinner } from '@/components/ui/spinner'
+import { agentsQuery } from '@/lib/agent-queries'
+import type { ConnectionStatus } from '@/lib/chat-view'
+import { HareAgentProvider, useConnectionStatus } from '@/lib/hare-chat'
+
+// Not under /agents/: hare-web passes that prefix to hare-agents (src/server.ts).
+export const Route = createFileRoute('/_app/chat/$agentId')({
+	component: AgentChatPage,
+	errorComponent: ChatError,
+})
+
+function useAgentName() {
+	const { agentId } = Route.useParams()
+	const { data } = useQuery(agentsQuery)
+	return data?.agents.find((a) => a.id === agentId)?.name ?? 'Agent'
+}
+
+function AgentChatPage() {
+	const { agentId } = Route.useParams()
+	const { session } = Route.useRouteContext()
+	const name = useAgentName()
+	const loading = <Spinner className="m-auto" />
+	return (
+		// The chat fills the inset and scrolls inside it (the inset variant has a 0.5rem margin from md up).
+		<div className="flex h-svh flex-col md:h-[calc(100svh-1rem)]">
+			<ClientOnly fallback={<SiteHeader title={name}>{loading}</SiteHeader>}>
+				{/* The connect token is fetched before the socket opens; the agent's errors reach errorComponent. */}
+				<Suspense fallback={<SiteHeader title={name}>{loading}</SiteHeader>}>
+					<HareAgentProvider key={agentId} agentId={agentId} userId={session.user.id}>
+						<SiteHeader title={name}>
+							<ConnectionBadge />
+						</SiteHeader>
+						<Chat agentName={name} />
+					</HareAgentProvider>
+				</Suspense>
+			</ClientOnly>
+		</div>
+	)
+}
+
+const STATUS_LABEL: Record<ConnectionStatus, string> = {
+	connected: 'Connected',
+	connecting: 'Connecting',
+	reconnecting: 'Reconnecting',
+	offline: 'Offline',
+}
+
+function ConnectionBadge() {
+	const status = useConnectionStatus()
+	return (
+		<Badge variant={status === 'connected' ? 'secondary' : 'outline'}>
+			{status === 'connecting' || status === 'reconnecting' ? <Spinner /> : null}
+			{STATUS_LABEL[status]}
+		</Badge>
+	)
+}
+
+function ChatError({ error, reset }: ErrorComponentProps) {
+	const name = useAgentName()
+	return (
+		<>
+			<SiteHeader title={name} />
+			<Empty>
+				<EmptyHeader>
+					<EmptyMedia variant="icon">
+						<TriangleAlertIcon />
+					</EmptyMedia>
+					<EmptyTitle>Could not open this chat</EmptyTitle>
+					<EmptyDescription>
+						{error instanceof Error ? error.message : String(error)}
+					</EmptyDescription>
+				</EmptyHeader>
+				<EmptyContent>
+					<Button variant="outline" onClick={reset}>
+						Try again
+					</Button>
+				</EmptyContent>
+			</Empty>
+		</>
+	)
+}
