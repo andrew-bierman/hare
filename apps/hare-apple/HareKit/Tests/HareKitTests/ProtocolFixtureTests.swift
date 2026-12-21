@@ -7,7 +7,7 @@ import Testing
 /// (`apps/hare-agents/test/fixtures/protocol`, see `docs/revamp/05-client-protocol.md`).
 struct ProtocolFixtureTests {
 	static let directory = ContractTests.repoRoot.appending(path: "apps/hare-agents/test/fixtures/protocol")
-	static let scenarios = ["text", "tool-call", "reasoning", "error", "regenerate", "queue", "stop", "resume", "history", "voice"]
+	static let scenarios = ["text", "tool-call", "reasoning", "error", "regenerate", "queue", "stop", "resume", "history", "voice", "approval"]
 
 	static func fixture(_ name: String) throws -> JSONValue {
 		try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: directory.appending(path: "\(name).json")))
