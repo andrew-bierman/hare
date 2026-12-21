@@ -17,7 +17,6 @@
  *   --check-deps    Check monorepo dependency consistency
  *   --check-catalog Check shared deps use bun catalog
  *   --sort-pkg      Check package.json files are sorted
- *   --sync-tauri Sync Tauri routes with web app
  *   --lint       Run linting and formatting
  *   --typecheck  Run TypeScript type checking
  *   --build      Run production build
@@ -70,12 +69,6 @@ const AVAILABLE_CHECKS: CheckConfig[] = [
 		description: 'Check package.json files are sorted',
 	},
 	{
-		id: 'sync-tauri',
-		name: 'Sync Tauri Routes',
-		command: 'bun run tauri:sync-routes',
-		description: 'Sync Tauri routes with web app',
-	},
-	{
 		id: 'lint',
 		name: 'Lint',
 		command: 'bun run check:fix',
@@ -111,7 +104,6 @@ const DEFAULT_CHECK_IDS = [
 	'check-deps',
 	'check-catalog',
 	'sort-pkg',
-	'sync-tauri',
 	'lint',
 	'lint-custom',
 	'typecheck',

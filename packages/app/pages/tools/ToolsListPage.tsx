@@ -64,7 +64,6 @@ export interface ToolsListPageProps {
 	/**
 	 * Base path for tool detail pages.
 	 * Default: '/dashboard/tools' (will navigate to '/dashboard/tools/:id')
-	 * For Tauri: '/tools' (will navigate to '/tools/:id')
 	 */
 	toolDetailBasePath?: string
 }

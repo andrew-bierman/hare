@@ -165,7 +165,6 @@ hare/
 │   │   ├── vite.config.ts            # Vite configuration
 │   │   ├── wrangler.jsonc            # Cloudflare Workers config
 │   │   └── package.json
-│   └── tauri/                  # Tauri desktop app
 │
 ├── packages/                   # Shared packages
 │   ├── agent/                  # Agent runtime
