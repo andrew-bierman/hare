@@ -58,3 +58,6 @@ test-results
 
 # Wrangler and Miniflare local state
 .wrangler
+
+# db:check scratch copies
+packages/data/.db-check-*

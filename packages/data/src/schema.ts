@@ -1,0 +1,156 @@
+// hare's own tables in the D1 `hare-db` (binding DB). Better Auth's tables are generated into auth-schema.ts
+// (`bun run auth:schema`). Migrations: `bun run db:generate`, checked by `db:check`.
+// Every money column is an integer in micro-USD (1 USD = 1 000 000).
+import { sql } from 'drizzle-orm'
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { organization, user } from './auth-schema'
+
+const now = sql`(cast(unixepoch('subsecond') * 1000 as integer))`
+const createdAt = () => integer('created_at', { mode: 'timestamp_ms' }).default(now).notNull()
+const updatedAt = () =>
+	integer('updated_at', { mode: 'timestamp_ms' })
+		.default(now)
+		.$onUpdate(() => new Date())
+		.notNull()
+
+export const agentStatuses = ['active', 'suspended'] as const
+export const meters = ['tokens', 'web_search', 'voice_sec', 'compaction'] as const
+export const modelKinds = ['chat', 'tts', 'stt'] as const
+
+/** Registry row. The definition itself lives in immutable `agent_versions`. */
+export const agents = sqliteTable(
+	'agents',
+	{
+		id: text('id').primaryKey(),
+		organizationId: text('organization_id')
+			.notNull()
+			.references(() => organization.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		templateId: text('template_id').notNull(),
+		host: text('host', { enum: ['chat'] })
+			.default('chat')
+			.notNull(),
+		// No FK: agent_versions references agents, and the pointer is set after the first version exists.
+		activeVersionId: text('active_version_id'),
+		status: text('status', { enum: agentStatuses }).default('active').notNull(),
+		createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(t) => [index('agents_organization_id_idx').on(t.organizationId)],
+)
+
+/** Immutable: every save is a new version (a trigger in migration 0000 aborts UPDATE). */
+export const agentVersions = sqliteTable(
+	'agent_versions',
+	{
+		id: text('id').primaryKey(),
+		agentId: text('agent_id')
+			.notNull()
+			.references(() => agents.id, { onDelete: 'cascade' }),
+		number: integer('number').notNull(),
+		schema: text('schema').default('hare.agent/v1').notNull(),
+		definition: text('definition', { mode: 'json' }).$type<unknown>().notNull(),
+		// No FK: a `set null` on user delete would be an UPDATE, which the immutability trigger aborts.
+		createdBy: text('created_by'),
+		createdAt: createdAt(),
+	},
+	(t) => [uniqueIndex('agent_versions_agent_id_number_uidx').on(t.agentId, t.number)],
+)
+
+/**
+ * One row per org, created with the org. `balance_micro_usd` caches Σ ledger_entries.micro_usd and is
+ * written only in the same batch as a ledger entry.
+ */
+export const orgBilling = sqliteTable('org_billing', {
+	organizationId: text('organization_id')
+		.primaryKey()
+		.references(() => organization.id, { onDelete: 'cascade' }),
+	balanceMicroUsd: integer('balance_micro_usd').default(0).notNull(),
+	/** Null means no org-level daily cap. */
+	dailyCapMicroUsd: integer('daily_cap_micro_usd'),
+	/** Integer basis points: 12 500 = 1.25×. */
+	markupBps: integer('markup_bps').default(12_500).notNull(),
+	voiceEnabled: integer('voice_enabled', { mode: 'boolean' }).default(false).notNull(),
+	status: text('status', { enum: agentStatuses }).default('active').notNull(),
+	createdAt: createdAt(),
+	updatedAt: updatedAt(),
+})
+
+/**
+ * Append-only journal (triggers in migration 0000 abort UPDATE and DELETE; corrections are `adjust`
+ * entries). `ref` is the idempotency key, e.g. `{orgId}:{turnId}:{step}:{meter}`.
+ * The org FK has no cascade on purpose: an org with money history cannot be hard-deleted.
+ */
+export const ledgerEntries = sqliteTable(
+	'ledger_entries',
+	{
+		id: text('id').primaryKey(),
+		organizationId: text('organization_id')
+			.notNull()
+			.references(() => organization.id),
+		kind: text('kind', { enum: ['grant', 'charge', 'adjust'] }).notNull(),
+		/** Signed: grants positive, charges negative. */
+		microUsd: integer('micro_usd').notNull(),
+		/** Cost before markup; null for grants. */
+		baseMicroUsd: integer('base_micro_usd'),
+		ref: text('ref').notNull().unique(),
+		agentId: text('agent_id'),
+		userId: text('user_id'),
+		turnId: text('turn_id'),
+		step: integer('step'),
+		meter: text('meter', { enum: meters }),
+		/** The model that actually answered. */
+		model: text('model'),
+		fallback: integer('fallback', { mode: 'boolean' }).default(false).notNull(),
+		credential: text('credential', { enum: ['credits'] }),
+		costSource: text('cost_source', { enum: ['catalog', 'gateway'] }),
+		gatewayLogId: text('gateway_log_id'),
+		qty: text('qty', { mode: 'json' }).$type<Record<string, number>>(),
+		/** For `adjust`: the entry it corrects. */
+		adjusts: text('adjusts'),
+		createdBy: text('created_by'),
+		at: integer('at', { mode: 'timestamp_ms' }).default(now).notNull(),
+	},
+	(t) => [
+		index('ledger_entries_organization_id_at_idx').on(t.organizationId, t.at),
+		index('ledger_entries_agent_id_at_idx').on(t.agentId, t.at),
+	],
+)
+
+/** One row per org per run of the reconcile cron; a re-run over the same window is a no-op. */
+export const reconcileRuns = sqliteTable(
+	'reconcile_runs',
+	{
+		id: text('id').primaryKey(),
+		windowStart: integer('window_start', { mode: 'timestamp_ms' }).notNull(),
+		windowEnd: integer('window_end', { mode: 'timestamp_ms' }).notNull(),
+		organizationId: text('organization_id')
+			.notNull()
+			.references(() => organization.id),
+		ledgerBaseMicroUsd: integer('ledger_base_micro_usd').notNull(),
+		gatewayMicroUsd: integer('gateway_micro_usd').notNull(),
+		balanceDriftMicroUsd: integer('balance_drift_micro_usd').notNull(),
+		status: text('status', { enum: ['ok', 'drift'] }).notNull(),
+		at: integer('at', { mode: 'timestamp_ms' }).default(now).notNull(),
+	},
+	(t) => [
+		uniqueIndex('reconcile_runs_org_window_uidx').on(t.organizationId, t.windowStart, t.windowEnd),
+	],
+)
+
+/** Refreshed by the hare-agents cron; the only source for every model picker. */
+export const modelCatalog = sqliteTable('model_catalog', {
+	id: text('id').primaryKey(),
+	kind: text('kind', { enum: modelKinds }).notNull(),
+	source: text('source', { enum: ['workers-ai', 'gateway'] }).notNull(),
+	label: text('label').notNull(),
+	/** Integers in micro-USD per million tokens (per minute or second for voice); null when unpriced. */
+	price: text('price', { mode: 'json' }).$type<Record<string, number>>(),
+	contextWindow: integer('context_window'),
+	functionCalling: integer('function_calling', { mode: 'boolean' }).default(false).notNull(),
+	efforts: text('efforts', { mode: 'json' }).$type<string[]>(),
+	voices: text('voices', { mode: 'json' }).$type<string[]>(),
+	deprecationDate: text('deprecation_date'),
+	fetchedAt: integer('fetched_at', { mode: 'timestamp_ms' }).notNull(),
+})

@@ -4,5 +4,13 @@
 	"main": "@tanstack/react-start/server-entry",
 	"compatibility_date": "2026-12-01",
 	"compatibility_flags": ["nodejs_compat"],
-	"observability": { "enabled": true }
+	"observability": { "enabled": true },
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "hare-db",
+			"database_id": "ddeb776f-4f19-4be2-8178-0dbd8e216c5a",
+			"migrations_dir": "../../packages/data/migrations"
+		}
+	]
 }

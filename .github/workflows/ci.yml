@@ -32,6 +32,12 @@ jobs:
       - name: Check formatting
         run: bun run fmt:check
 
+      - name: Check D1 migrations match the schema
+        run: bun run db:check
+
+      - name: Check raw D1 SQL ratchet
+        run: bun run db:sql-ratchet
+
   typecheck:
     name: Type Check
     runs-on: ubuntu-latest

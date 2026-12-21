@@ -1,0 +1,15 @@
+// Migration-only config: `wrangler d1 migrations` reads the database and migrations_dir from here.
+// The Workers (hare-web, hare-agents) bind the same database as DB.
+{
+	"$schema": "../../node_modules/wrangler/config-schema.json",
+	"name": "hare-data",
+	"compatibility_date": "2026-12-01",
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "hare-db",
+			"database_id": "ddeb776f-4f19-4be2-8178-0dbd8e216c5a",
+			"migrations_dir": "migrations"
+		}
+	]
+}
