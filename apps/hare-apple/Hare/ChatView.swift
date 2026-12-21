@@ -96,6 +96,7 @@ private struct ChatThread: View {
 		.safeAreaInset(edge: .bottom) {
 			Composer(session: session)
 		}
+		.environment(session)
 		.toolbar {
 			ToolbarItem {
 				switch session.status {
@@ -188,6 +189,49 @@ private struct MessageRow: View {
 	}
 }
 
+/// A tool call: its input and output, and Approve / Deny while it waits for the member.
+private struct ToolRow: View {
+	let tool: UIPart.ToolPart
+	@Environment(ChatSession.self) private var session: ChatSession?
+	@State private var answered = false
+
+	var body: some View {
+		VStack(alignment: .leading) {
+			DisclosureGroup {
+				if let input = tool.input { JSONBlock(title: "Input", value: input) }
+				if let output = tool.output { JSONBlock(title: "Output", value: output) }
+				if let error = tool.errorText { Text(error).foregroundStyle(.red) }
+			} label: {
+				Label(UIPart.toolTitle(tool.name), systemImage: icon)
+			}
+			if tool.needsApproval {
+				Text("\(UIPart.toolTitle(tool.name)) needs your approval to run.")
+					.font(.callout)
+				HStack {
+					Button("Deny", systemImage: "xmark", role: .destructive) { answer(false) }
+					Button("Approve", systemImage: "checkmark") { answer(true) }
+						.buttonStyle(.borderedProminent)
+				}
+				.disabled(answered || session == nil)
+			} else if let approved = tool.approved {
+				Label(approved ? "Approved" : "Denied", systemImage: approved ? "checkmark.circle" : "xmark.circle")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+			}
+		}
+	}
+
+	private var icon: String {
+		if tool.needsApproval { return "hand.raised" }
+		return tool.isFinished ? "wrench.and.screwdriver" : "hourglass"
+	}
+
+	private func answer(_ approved: Bool) {
+		answered = true
+		Task { await session?.answerApproval(tool, approved: approved) }
+	}
+}
+
 private struct PartView: View {
 	let part: UIPart
 
@@ -203,13 +247,7 @@ private struct PartView: View {
 					.textSelection(.enabled)
 			}
 		case .tool(let tool):
-			DisclosureGroup {
-				if let input = tool.input { JSONBlock(title: "Input", value: input) }
-				if let output = tool.output { JSONBlock(title: "Output", value: output) }
-				if let error = tool.errorText { Text(error).foregroundStyle(.red) }
-			} label: {
-				Label(UIPart.toolTitle(tool.name), systemImage: tool.isFinished ? "wrench.and.screwdriver" : "hourglass")
-			}
+			ToolRow(tool: tool)
 		case .stepStart:
 			EmptyView()
 		case .data(let name, let data):

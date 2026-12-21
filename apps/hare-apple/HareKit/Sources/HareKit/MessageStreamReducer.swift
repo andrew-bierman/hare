@@ -27,6 +27,12 @@ public struct MessageStreamReducer: Sendable {
 		message = UIMessage(id: messageId, role: .assistant, parts: [])
 	}
 
+	/// Continues `message`, as the AI SDK does for a continuation turn (after a tool approval, say): new
+	/// chunks extend the last assistant message instead of starting another.
+	public init(continuing message: UIMessage) {
+		self.message = message
+	}
+
 	/// Applies one chunk. Chunks it doesn't know are ignored, as the AI SDK does; a chunk that refers to a
 	/// part that never started is skipped rather than failing the stream.
 	public mutating func apply(_ chunk: JSONValue) {

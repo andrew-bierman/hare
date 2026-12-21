@@ -180,6 +180,21 @@ public final class ChatSession {
 
 	/// Withdraws a queued message; false once its turn has started.
 	@discardableResult
+	/// Answers a tool call waiting in `approval-requested`. Approving runs the tool and the agent continues
+	/// the turn; denying tells the model the member said no.
+	public func answerApproval(_ tool: UIPart.ToolPart, approved: Bool) async {
+		var frame: JSONValue = [
+			"type": "cf_agent_tool_approval", "toolCallId": .string(tool.toolCallId),
+			"approved": .bool(approved), "autoContinue": true,
+		]
+		if let approvalId = tool.approval?["id"], approvalId != .null { frame["approvalId"] = approvalId }
+		do {
+			try await socket?.send(Self.encode(frame))
+		} catch {
+			errorText = error.localizedDescription
+		}
+	}
+
 	public func cancelQueued(_ messageID: String) async throws -> Bool {
 		guard try await call("cancelQueued", [.string(messageID)]) == .bool(true) else { return false }
 		messages.removeAll { $0.id == messageID }
@@ -277,6 +292,14 @@ public final class ChatSession {
 		case "cf_agent_use_chat_response":
 			guard let id = frame["id"]?.string else { return }
 			handleResponse(id: id, frame: frame)
+		case "cf_agent_message_updated":
+			// The agent changed a stored message in place, such as a tool part after an approval.
+			guard let raw = frame["message"], let updated = try? Self.decode(UIMessage.self, from: raw) else { return }
+			if let index = messages.firstIndex(where: { $0.id == updated.id }) {
+				messages[index] = updated
+			} else {
+				messages.append(updated)
+			}
 		case "cf_agent_stream_resuming":
 			guard let id = frame["id"]?.string else { return }
 			// The agent replays the stream from its first chunk.
@@ -308,6 +331,12 @@ public final class ChatSession {
 		if !body.isEmpty, let chunk = JSONValue.parse(body) {
 			if frame["replay"]?.bool == true, frame["seq"]?.number == 0 { reducers[id] = MessageStreamReducer() }
 			var reducer = reducers[id] ?? MessageStreamReducer()
+			// A continuation turn extends the last assistant message rather than starting a new one.
+			if frame["continuation"]?.bool == true, reducer.message.parts.isEmpty,
+				let last = messages.last(where: { $0.role == .assistant })
+			{
+				reducer = MessageStreamReducer(continuing: last)
+			}
 			reducer.apply(chunk)
 			reducers[id] = reducer
 			activeRequestID = id
@@ -319,8 +348,12 @@ public final class ChatSession {
 
 	/// A request ended: its reply stays in the thread until the agent sends the stored one.
 	private func finish(_ id: String) {
-		if let reply = reducers.removeValue(forKey: id)?.message, !reply.parts.isEmpty, !messages.contains(where: { $0.id == reply.id }) {
-			messages.insert(reply, at: messages.firstIndex { queuedIDs.contains($0.id) } ?? messages.endIndex)
+		if let reply = reducers.removeValue(forKey: id)?.message, !reply.parts.isEmpty {
+			if let index = messages.firstIndex(where: { $0.id == reply.id }) {
+				messages[index] = reply
+			} else {
+				messages.insert(reply, at: messages.firstIndex { queuedIDs.contains($0.id) } ?? messages.endIndex)
+			}
 		}
 		if activeRequestID == id {
 			activeRequestID = nil

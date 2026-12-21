@@ -63,6 +63,17 @@ public enum UIPart: Hashable, Sendable {
 		public let input: JSONValue?
 		public let output: JSONValue?
 		public let errorText: String?
+		/// `part.approval`: `id` to answer with, and `approved` once answered.
+		public var approval: JSONValue? = nil
+
+		/// Waiting for the member to approve or deny the call.
+		public var needsApproval: Bool { state == "approval-requested" }
+
+		/// The member's answer, once given: true approved, false denied.
+		public var approved: Bool? {
+			if state == "output-denied" { return false }
+			return approval?["approved"]?.bool
+		}
 
 		public var isFinished: Bool {
 			["output-available", "output-error", "output-denied"].contains(state)
@@ -88,7 +99,7 @@ public enum UIPart: Hashable, Sendable {
 			let name = type == "dynamic-tool" ? json["toolName"]?.string ?? "tool" : String(type.dropFirst(5))
 			self = .tool(ToolPart(
 				name: name, toolCallId: id, state: state, input: json["input"], output: json["output"],
-				errorText: json["errorText"]?.string
+				errorText: json["errorText"]?.string, approval: json["approval"]
 			))
 		case _ where type.hasPrefix("data-"):
 			self = .data(name: String(type.dropFirst(5)), data: json["data"] ?? .null)
