@@ -6,7 +6,7 @@ Hare is an AI agent platform deployed on Cloudflare's edge network.
 
 - Runtime: Bun 1.3.5 (use `bun` for all package management)
 - Frontend: Vite 7, React 19, TanStack Router, shadcn/ui, Tailwind CSS
-- API: Hono with OpenAPI/Zod validation
+- API: Elysia (with Eden Treaty client) and Zod validation
 - Database: Cloudflare D1 (SQLite) + Drizzle ORM
 - AI: Vercel AI SDK + Workers AI (Llama, Mistral, etc.)
 - Auth: Better Auth
@@ -39,13 +39,8 @@ packages/
 │   ├── factory.ts          # Agent factory helpers
 │   ├── providers/          # AI providers (workers-ai.ts)
 │   └── tools/              # Agent control tools
-├── api/src/routes/         # Hono API routes
-│   ├── agents/             # Agent routes (crud, deployment, validation, helpers)
-│   ├── agent-ws.ts         # WebSocket agent routes
-│   ├── auth.ts             # Authentication routes
-│   ├── billing.ts          # Billing routes
-│   ├── dev.ts              # Development/debug routes
-│   └── mcp.ts              # MCP routing
+├── api/src/elysia/         # Elysia API (app.ts, client.ts, context.ts plugins)
+│   └── routes/             # One Elysia instance per feature (agents, chat, billing, mcp…)
 ├── config/src/             # Centralized configuration
 │   ├── config.ts, models.ts, templates.ts, enums.ts, content.ts
 │   ├── constants.ts, env.ts, navigation.ts, tools.ts, zod.ts
@@ -71,18 +66,17 @@ Run `bun run check:fix` before committing.
 
 ## Patterns
 
-### API Routes (Hono)
+### API Routes (Elysia)
 ```ts
-// packages/api/src/routes/example.ts
-import { Hono } from 'hono'
+// packages/api/src/elysia/routes/example.ts
+import { Elysia } from 'elysia'
 import { z } from 'zod'
+import { writePlugin } from '../context'
 
-const schema = z.object({ name: z.string() })
-
-export const exampleRoutes = new Hono()
-  .post('/example', zValidator('json', schema), async (c) => {
-    const { name } = c.req.valid('json')
-    return c.json({ message: `Hello ${name}` })
+export const exampleRoutes = new Elysia({ prefix: '/example', name: 'example-routes' })
+  .use(writePlugin)
+  .post('/', ({ body }) => ({ message: `Hello ${body.name}` }), {
+    body: z.object({ name: z.string() }),
   })
 ```
 
@@ -156,7 +150,7 @@ Use gitmoji spec:
 ## Key Conventions
 
 1. Type Safety: Use Zod for runtime validation, TypeScript for compile-time
-2. Error Handling: Use Hono's built-in error handling, throw HTTPException
+2. Error Handling: Return `status(code, body)` from Elysia handlers
 3. State: TanStack Query for server state, React state for UI
 4. Styling: Tailwind CSS + shadcn/ui, use `cn()` for conditional classes
 5. Paths: Use `@/` alias for imports from `src/`

@@ -118,7 +118,7 @@ function getMessageContent(message: { parts?: Array<{ type: string; text?: strin
  * Provides streaming chat functionality with automatic message management.
  *
  * Note: This uses direct fetch() to the streaming endpoint rather than oRPC,
- * as the AI SDK has its own streaming protocol that works best with the Hono endpoint.
+ * as the AI SDK has its own streaming protocol that works best with the Elysia endpoint.
  */
 export function useChat(agentId: string | undefined) {
 	const [sessionId, setSessionId] = useState<string | null>(null)

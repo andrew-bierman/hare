@@ -8,11 +8,16 @@ alwaysApply: true
 
 Hare is an AI agent platform deployed on Cloudflare's edge network. This guide ensures consistent, high-quality contributions.
 
+> **Revamp in progress.** Hare is being rebuilt as a lean, hosted builder on the Cloudflare Agents SDK.
+> Read [`docs/revamp/`](docs/revamp/) first: `01-audit.md` (what exists and what goes),
+> `02-architecture.md` (target design) and `03-m1-plan.md` (the units being shipped). This guide
+> describes the current app in `apps/web` and `packages/*`, which the revamp replaces.
+
 ## Tech Stack
 
 - **Runtime**: Bun 1.5 (use `bun` for all package management and scripts)
 - **Frontend**: Vite 7, React 19, TanStack Router, shadcn/ui, Tailwind CSS
-- **API**: Hono with OpenAPI/Zod validation
+- **API**: Elysia (with Eden Treaty client) and Zod validation
 - **Database**: Cloudflare D1 (SQLite) + Drizzle ORM
 - **AI**: Vercel AI SDK + Workers AI (Llama, Mistral, etc.)
 - **Auth**: Better Auth
@@ -60,17 +65,11 @@ packages/
 │   ├── factory.ts          # Agent factory helpers
 │   ├── providers/          # AI providers (workers-ai.ts)
 │   └── tools/              # Agent control tools
-├── api/src/routes/         # Hono API routes
-│   ├── agents/             # Agent routes (split by feature)
-│   │   ├── crud.ts         # CRUD operations
-│   │   ├── deployment.ts   # Deploy/undeploy/rollback
-│   │   ├── validation.ts   # Config validation
-│   │   └── helpers.ts      # Shared helpers
-│   ├── agent-ws.ts         # WebSocket agent routes
-│   ├── auth.ts             # Authentication routes
-│   ├── billing.ts          # Billing routes
-│   ├── dev.ts              # Development/debug routes
-│   └── mcp.ts              # MCP routing
+├── api/src/elysia/         # Elysia API
+│   ├── app.ts              # App root (mounted at /api), exports `App` type
+│   ├── client.ts           # Eden Treaty client (`@hare/api/client`)
+│   ├── context.ts          # Auth/workspace plugins (authPlugin, writePlugin, adminPlugin…)
+│   └── routes/             # One Elysia instance per feature (agents, chat, billing, mcp…)
 ├── config/src/             # Centralized configuration
 │   ├── config.ts           # Unified config object
 │   ├── models.ts           # AI model definitions
@@ -104,20 +103,23 @@ Run `bun run check:fix` before committing, and `bun check` before pushing.
 
 ## Patterns
 
-### API Routes (Hono)
+### API Routes (Elysia)
 ```ts
-// packages/api/src/routes/example.ts
-import { Hono } from 'hono'
+// packages/api/src/elysia/routes/example.ts
+import { Elysia, status } from 'elysia'
 import { z } from 'zod'
+import { writePlugin } from '../context'
 
-const schema = z.object({ name: z.string() })
+const CreateSchema = z.object({ name: z.string() })
 
-export const exampleRoutes = new Hono()
-  .post('/example', zValidator('json', schema), async (c) => {
-    const { name } = c.req.valid('json')
-    return c.json({ message: `Hello ${name}` })
-  })
+export const exampleRoutes = new Elysia({ prefix: '/example', name: 'example-routes' })
+  .use(writePlugin)
+  .post('/', ({ body }) => ({ message: `Hello ${body.name}` }), { body: CreateSchema })
+  .get('/:id', ({ params }) => status(404, { error: `No item ${params.id}` }))
 ```
+
+Register the instance in `packages/api/src/elysia/app.ts`. Clients call it through Eden Treaty
+(`client.api.example.post({ name })`), so route types flow to the frontend.
 
 ### Database (Drizzle)
 ```ts
@@ -174,9 +176,7 @@ hare/
 ├── packages/
 │   ├── agent/src/__tests__/          # Agent package unit tests
 │   ├── api/src/
-│   │   ├── __tests__/                # API package unit tests
-│   │   ├── middleware/__tests__/     # Middleware tests
-│   │   └── routes/__tests__/         # Route handler tests
+│   │   └── __tests__/                # API package tests
 │   └── testing/src/                  # Shared test utilities
 │       ├── factories/                # Test data factories
 │       ├── mocks/                    # Mock implementations
@@ -295,7 +295,7 @@ Use gitmoji spec:
 ## Key Conventions
 
 1. **Type Safety**: Use Zod for runtime validation, TypeScript for compile-time
-2. **Error Handling**: Use Hono's built-in error handling, throw HTTPException
+2. **Error Handling**: Return `status(code, body)` from Elysia handlers
 3. **State**: TanStack Query for server state, React state for UI
 4. **Styling**: Tailwind CSS + shadcn/ui, use `cn()` for conditional classes
 5. **Paths**: Use `@/` alias for imports from `src/`

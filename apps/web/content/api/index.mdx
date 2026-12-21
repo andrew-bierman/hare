@@ -113,12 +113,11 @@ Common HTTP status codes:
 For TypeScript/JavaScript, use the type-safe RPC client:
 
 ```ts
-import { hc } from 'hono/client'
-import type { AppType } from '@hare/api'
+import { treaty } from '@elysiajs/eden'
+import type { App } from '@hare/api'
 
-const client = hc<AppType>('https://your-instance.com')
+const client = treaty<App>('https://your-instance.com')
 
 // Fully typed API calls
-const agents = await client.api.agents.$get()
-const data = await agents.json()
+const { data, error } = await client.api.agents.get()
 ```

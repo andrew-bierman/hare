@@ -98,7 +98,6 @@ const RULES: LintRule[] = [
 			'packages/agent/**/*.ts',
 			'packages/tools/**/*.ts',
 			'packages/email/**/*.ts',
-			'packages/security/**/*.ts',
 		],
 		exclude: ['**/__tests__/**', '**/*.test.ts', '**/node_modules/**', '**/checks/**'],
 	},
@@ -112,7 +111,6 @@ const RULES: LintRule[] = [
 			'packages/agent/**/*.ts',
 			'packages/tools/**/*.ts',
 			'packages/email/**/*.ts',
-			'packages/security/**/*.ts',
 		],
 		exclude: ['**/__tests__/**', '**/*.test.ts', '**/node_modules/**', '**/checks/**'],
 	},
@@ -126,7 +124,6 @@ const RULES: LintRule[] = [
 			'packages/agent/**/*.ts',
 			'packages/tools/**/*.ts',
 			'packages/email/**/*.ts',
-			'packages/security/**/*.ts',
 			'packages/app/**/*.ts',
 		],
 		exclude: [

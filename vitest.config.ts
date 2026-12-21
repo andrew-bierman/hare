@@ -2,10 +2,6 @@ import path from 'node:path'
 import { cloudflareTest } from '@cloudflare/vitest-plugin'
 import { defineConfig } from 'vitest/config'
 
-// Packages whose code runs in Node (build-time CLIs), not in a Worker.
-// They test in plain Node; everything else tests inside workerd.
-const nodeOnlyTests = ['packages/docs/**/*.test.ts']
-
 export default defineConfig({
 	resolve: {
 		alias: {
@@ -24,7 +20,6 @@ export default defineConfig({
 			'@hare/types': path.resolve(__dirname, './packages/types/src/index.ts'),
 			'@hare/ui': path.resolve(__dirname, './packages/ui/src/index.ts'),
 			'@hare/agent': path.resolve(__dirname, './packages/agent/src/index.ts'),
-			'@hare/security': path.resolve(__dirname, './packages/security/src/index.ts'),
 			'@hare/testing': path.resolve(__dirname, './packages/testing/src/index.ts'),
 			'@hare/app/shared/lib': path.resolve(__dirname, './packages/app/shared/lib/index.ts'),
 			'@hare/app': path.resolve(__dirname, './packages/app/index.ts'),
@@ -81,15 +76,6 @@ export default defineConfig({
 				test: {
 					name: 'workers',
 					include: ['apps/**/*.test.ts', 'packages/**/*.test.ts'],
-					exclude: nodeOnlyTests,
-				},
-			},
-			{
-				extends: true,
-				test: {
-					name: 'node',
-					include: nodeOnlyTests,
-					environment: 'node',
 				},
 			},
 		],
