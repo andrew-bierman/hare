@@ -41,7 +41,7 @@ describe('AgentDefinitionV1', () => {
 		expect(def.loop.messageConcurrency).toBe('queue')
 		expect(def.tools.maxResultChars).toBe(8_000)
 		expect(def.voice).toMatchObject({
-			enabled: false,
+			enabled: true,
 			stt: { model: '@cf/deepgram/flux' },
 			tts: { model: '@cf/deepgram/aura-1', speaker: 'asteria' },
 			turnInstructions: VOICE_TURN_INSTRUCTIONS,

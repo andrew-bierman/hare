@@ -151,8 +151,9 @@ function AdminPage() {
 					<CardHeader>
 						<CardTitle>Organizations</CardTitle>
 						<CardDescription>
-							Manage org balances, daily caps, markup, voice access, and suspension. All amounts are
-							in USD (stored as integer micro-USD).
+							Manage org balances, daily caps, markup, voice kill switch (on by default; off blocks
+							voice calls for that org), and suspension. All amounts are in USD (stored as integer
+							micro-USD).
 						</CardDescription>
 					</CardHeader>
 					<CardContent>
@@ -180,7 +181,7 @@ function AdminPage() {
 										<TableHead className="text-right">Balance (USD)</TableHead>
 										<TableHead className="text-right">Daily cap (USD)</TableHead>
 										<TableHead>Markup</TableHead>
-										<TableHead>Voice</TableHead>
+										<TableHead>Voice (on by default)</TableHead>
 										<TableHead className="text-right">Actions</TableHead>
 									</TableRow>
 								</TableHeader>
@@ -209,7 +210,7 @@ function AdminPage() {
 												<Switch
 													checked={org.voiceEnabled}
 													disabled={voiceMutation.isPending}
-													aria-label={`Toggle voice for ${org.name}`}
+													aria-label={`Allow voice calls for ${org.name} (on by default; off blocks voice calls)`}
 													onCheckedChange={(enabled) =>
 														voiceMutation.mutate({ orgId: org.id, enabled })
 													}

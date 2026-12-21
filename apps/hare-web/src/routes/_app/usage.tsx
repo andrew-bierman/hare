@@ -179,7 +179,9 @@ function UsagePage() {
 									</Badge>
 									{summary.data.voiceEnabled ? (
 										<Badge variant="outline">Voice enabled</Badge>
-									) : null}
+									) : (
+										<Badge variant="secondary">Voice disabled by admin</Badge>
+									)}
 								</CardContent>
 							</Card>
 

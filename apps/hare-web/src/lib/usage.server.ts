@@ -58,7 +58,7 @@ export async function getOrgUsageSummary(ctx: Ctx & { now?: number }) {
 		balanceMicroUsd: billing?.balanceMicroUsd ?? 0,
 		dailyCapMicroUsd: billing?.dailyCapMicroUsd ?? null,
 		markupBps: billing?.markupBps ?? DEFAULT_MARKUP_BPS,
-		voiceEnabled: billing?.voiceEnabled ?? false,
+		voiceEnabled: billing?.voiceEnabled ?? true,
 		status: billing?.status ?? ('active' as const),
 		todayStartMs: sinceMs,
 		todayOrgSpendMicroUsd: -Number(todayTotal?.spent ?? 0),

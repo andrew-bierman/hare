@@ -57,7 +57,11 @@ export function stripSql(source: string): string {
 
 /** DML statements found outside `CREATE TRIGGER … END` bodies. */
 export function findDml(source: string): string[] {
-	const outsideTriggers = stripSql(source).replace(/CREATE\s+TRIGGER[\s\S]*?\bEND\b/gi, ' ')
+	const outsideTriggers = stripSql(source)
+		.replace(/CREATE\s+TRIGGER[\s\S]*?\bEND\b/gi, ' ')
+		// drizzle-kit's table rebuild (column default/constraint changes) copies rows into
+		// `__new_<table>` from `<table>`: a schema change, not a data write.
+		.replace(/INSERT\s+INTO\s+`__new_(\w+)`[^;]*?\bFROM\s+`\1`/gi, ' ')
 	const dml =
 		/\b(INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|DELETE\s+FROM|UPDATE\s+(?:OR\s+\w+\s+)?[`"\w]+\s+SET)\b/gi
 	return [...outsideTriggers.matchAll(dml)].map(
