@@ -8,6 +8,8 @@ public final class AppModel {
 	public private(set) var isSignedIn = false
 	public private(set) var isSigningIn = false
 	public private(set) var orgs: [Org] = []
+	/// The signed-in user, for the Account screen; nil until loaded.
+	public private(set) var user: Me.User?
 	public private(set) var agents: [Agent] = []
 	public var selectedOrgID: Org.ID?
 	public var selectedAgentID: Agent.ID?
@@ -17,12 +19,37 @@ public final class AppModel {
 	/// Bumped on sign-out, so a load that started before it drops its result.
 	private var session = 0
 
-	public init(client: any HareClient) {
+	public init(client: any HareClient, webURL: URL = URL(string: "https://hare.biermancollective.com")!) {
 		self.client = client
+		self.webURL = webURL
 	}
 
 	public var selectedAgent: Agent? {
 		agents.first { $0.id == selectedAgentID }
+	}
+
+	public var selectedOrg: Org? {
+		orgs.first { $0.id == selectedOrgID }
+	}
+
+	/// The web app, for what `/api/v1` doesn't serve yet (members, usage).
+	public let webURL: URL
+
+	/// Pull to refresh: orgs, then the selected org's agents.
+	public func refresh() async {
+		await loadOrgs()
+		await loadUser()
+	}
+
+	public func loadUser() async {
+		let session = session
+		do {
+			let user = try await client.currentUser()
+			guard isSignedIn, session == self.session else { return }
+			self.user = user
+		} catch {
+			handle(error, session: session)
+		}
 	}
 
 	/// A chat session with an agent in the selected org; it opens its socket when run.
@@ -53,6 +80,7 @@ public final class AppModel {
 		guard !isSignedIn, await client.hasSession() else { return }
 		isSignedIn = true
 		await loadOrgs()
+		await loadUser()
 	}
 
 	/// GitHub sign-in through hare-web (`ASWebAuthenticationSession` via `authenticate`).
@@ -68,6 +96,7 @@ public final class AppModel {
 		errorMessage = nil
 		isSignedIn = true
 		await loadOrgs()
+		await loadUser()
 	}
 
 	public func signOut() async {
@@ -112,6 +141,7 @@ public final class AppModel {
 		session += 1
 		isSignedIn = false
 		orgs = []
+		user = nil
 		agents = []
 		selectedOrgID = nil
 		selectedAgentID = nil

@@ -8,6 +8,8 @@ struct AgentSettingsView: View {
 	let agent: Agent
 	/// The open chat, for the member's memory callables.
 	let session: ChatSession?
+	/// Closes the inspector; a sheet dismisses itself.
+	var close: (() -> Void)?
 	@Environment(AppModel.self) private var app
 	@Environment(\.dismiss) private var dismiss
 	@State private var model: AgentSettingsModel?
@@ -34,7 +36,7 @@ struct AgentSettingsView: View {
 			.navigationTitle("\(agent.name) Settings")
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Done") { dismiss() }
+					Button("Done") { if let close { close() } else { dismiss() } }
 				}
 			}
 		}

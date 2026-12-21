@@ -64,6 +64,10 @@ public actor APIClient: HareClient {
 		try await get(Me.self, "me").orgs
 	}
 
+	public func currentUser() async throws -> Me.User? {
+		try await me().user
+	}
+
 	public func me() async throws -> Me {
 		try await get(Me.self, "me")
 	}
