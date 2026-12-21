@@ -22,6 +22,7 @@ import {
 	loadSubAgentSummaries,
 	type Meter,
 	markupBps,
+	memberRoleForOrg,
 	notifyUser,
 	offeredModels,
 	type Refusal,
@@ -45,6 +46,9 @@ import {
 	capToolResult,
 	chargeMicroUsd,
 	checkReminderLimit,
+	checkScheduleCron,
+	nextCronRun,
+	isTimeZone,
 	compactionDue,
 	createToolSearchTools,
 	defaultVapidSubject,
@@ -1482,6 +1486,297 @@ export class HareChat extends VoiceThink<Env> {
 				throw error
 			}
 		}
+	}
+
+	#ensureSchedulesTable() {
+		this.sql`CREATE TABLE IF NOT EXISTS hare_schedules (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			prompt TEXT NOT NULL,
+			cron TEXT NOT NULL,
+			timezone TEXT NOT NULL,
+			enabled INTEGER NOT NULL DEFAULT 1,
+			sdk_id TEXT,
+			next_run_at INTEGER,
+			last_run_at INTEGER,
+			last_error TEXT,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		)`
+	}
+
+	/** The caller's org role for this agent, or null when not a member. */
+	async #scheduleRole(loaded: Loaded): Promise<string | null> {
+		const { userId } = this.#identity()
+		return memberRoleForOrg(createDb(this.env.DB), {
+			organizationId: loaded.row.organizationId,
+			userId,
+		})
+	}
+
+	/** Validates a cron expression against the agent's schedule settings; returns the error or null. */
+	#validateScheduleCron(cron: string, def: AgentDefinition): string | null {
+		if (!def.schedules.enabled) return 'Scheduled tasks are turned off for this agent.'
+		return checkScheduleCron(cron, def.schedules.minIntervalMinutes)
+	}
+
+	/** Arms the next occurrence of a scheduled task and persists its SDK id (or error). */
+	async #rearmScheduledTask(
+		payload: {
+			id: string
+			name: string
+			prompt: string
+			cron: string
+			timezone: string
+		},
+		next: number | null,
+	) {
+		if (next === null) return
+		try {
+			const created = await this.schedule(new Date(next), 'runScheduledTask', payload)
+			this.sql`UPDATE hare_schedules SET sdk_id = ${created.id} WHERE id = ${payload.id}`
+		} catch (scheduleError) {
+			const scheduleMessage =
+				scheduleError instanceof Error ? scheduleError.message : String(scheduleError)
+			this
+				.sql`UPDATE hare_schedules SET last_error = ${scheduleMessage}, next_run_at = NULL WHERE id = ${payload.id}`
+		}
+	}
+
+	@callable()
+	async listScheduledTasks() {
+		const loaded = await this.#load()
+		const role = await this.#scheduleRole(loaded)
+		if (!role) throw new AgentUnavailableError('Not a member of this organization.')
+		this.#ensureSchedulesTable()
+		const rows = this.sql<{
+			id: string
+			name: string
+			prompt: string
+			cron: string
+			timezone: string
+			enabled: number
+			nextRunAt: number | null
+			lastRunAt: number | null
+			lastError: string | null
+		}>`SELECT id, name, prompt, cron, timezone, enabled, next_run_at AS nextRunAt,
+			last_run_at AS lastRunAt, last_error AS lastError FROM hare_schedules
+			ORDER BY next_run_at IS NULL, next_run_at ASC, created_at ASC`
+		return rows.map((r) => ({
+			...r,
+			enabled: r.enabled === 1,
+		}))
+	}
+
+	@callable()
+	async createScheduledTask(input: {
+		name: string
+		prompt: string
+		cron: string
+		timezone?: string
+	}) {
+		const loaded = await this.#load()
+		const def = loaded.def
+		const role = await this.#scheduleRole(loaded)
+		if (role !== 'owner') throw new Error('Only the organization owner can add scheduled tasks.')
+		const name = input.name.trim()
+		const prompt = input.prompt.trim()
+		if (!name || name.length > 80)
+			throw new Error('A schedule needs a name of at most 80 characters.')
+		if (!prompt || prompt.length > 2000)
+			throw new Error('A schedule needs a prompt of at most 2000 characters.')
+		const timezone = input.timezone?.trim() || def.timezone
+		const problem = this.#validateScheduleCron(input.cron, def)
+		if (problem) throw new Error(problem)
+		if (!isTimeZone(timezone)) throw new Error(`Not an IANA time zone: ${timezone}`)
+		const next = nextCronRun(input.cron, timezone, Date.now())
+		if (next === null) throw new Error('No next run within 62 days for that cron expression.')
+		this.#ensureSchedulesTable()
+		const count = this.sql<{ n: number }>`SELECT COUNT(*) AS n FROM hare_schedules`.at(0)?.n ?? 0
+		if (count >= def.schedules.maxPerAgent)
+			throw new Error(`This agent already has ${def.schedules.maxPerAgent} scheduled tasks.`)
+		const id = crypto.randomUUID()
+		const now = Date.now()
+		this
+			.sql`INSERT INTO hare_schedules (id, name, prompt, cron, timezone, enabled, next_run_at, created_at, updated_at)
+			VALUES (${id}, ${name}, ${prompt}, ${input.cron}, ${timezone}, 1, ${next}, ${now}, ${now})`
+		try {
+			const created = await this.schedule(new Date(next), 'runScheduledTask', {
+				id,
+				name,
+				prompt,
+				cron: input.cron,
+				timezone,
+			})
+			this.sql`UPDATE hare_schedules SET sdk_id = ${created.id} WHERE id = ${id}`
+		} catch (error) {
+			this.sql`DELETE FROM hare_schedules WHERE id = ${id}`
+			throw error
+		}
+		return {
+			id,
+			name,
+			prompt,
+			cron: input.cron,
+			timezone,
+			enabled: true,
+			nextRunAt: next,
+			lastRunAt: null,
+			lastError: null,
+		}
+	}
+
+	@callable()
+	async updateScheduledTask(input: {
+		id: string
+		name?: string
+		prompt?: string
+		cron?: string
+		timezone?: string
+		enabled?: boolean
+	}) {
+		const loaded = await this.#load()
+		const def = loaded.def
+		const role = await this.#scheduleRole(loaded)
+		if (role !== 'owner') throw new Error('Only the organization owner can edit scheduled tasks.')
+		this.#ensureSchedulesTable()
+		const [row] = this.sql<{
+			id: string
+			name: string
+			prompt: string
+			cron: string
+			timezone: string
+			enabled: number
+			sdkId: string | null
+			nextRunAt: number | null
+			lastRunAt: number | null
+			lastError: string | null
+		}>`SELECT id, name, prompt, cron, timezone, enabled, sdk_id AS sdkId,
+			next_run_at AS nextRunAt, last_run_at AS lastRunAt, last_error AS lastError
+			FROM hare_schedules WHERE id = ${input.id}`
+		if (!row) throw new Error('No such scheduled task.')
+		const name = input.name?.trim() ?? row.name
+		const prompt = input.prompt?.trim() ?? row.prompt
+		const cron = input.cron ?? row.cron
+		const timezone = input.timezone?.trim() || row.timezone
+		const enabled = input.enabled ?? row.enabled === 1
+		if (!name || name.length > 80)
+			throw new Error('A schedule needs a name of at least 1 and at most 80 characters.')
+		if (!prompt || prompt.length > 2000)
+			throw new Error('A schedule needs a prompt of at most 2000 characters.')
+		if (!isTimeZone(timezone)) throw new Error(`Not an IANA time zone: ${timezone}`)
+		// Any change re-arms: the SDK schedule carries the payload, so a name/prompt-only
+		// edit would otherwise keep firing the old prompt.
+		const rearm =
+			name !== row.name ||
+			prompt !== row.prompt ||
+			cron !== row.cron ||
+			timezone !== row.timezone ||
+			enabled !== (row.enabled === 1)
+		if (enabled) {
+			const problem = this.#validateScheduleCron(cron, def)
+			if (problem) throw new Error(problem)
+		}
+		const next = enabled ? nextCronRun(cron, timezone, Date.now()) : null
+		if (enabled && next === null)
+			throw new Error('No next run within 62 days for that cron expression.')
+		const now = Date.now()
+		let sdkId: string | null = null
+		if (rearm && enabled && next !== null) {
+			// Arm the new schedule before cancelling the old one, so a failure
+			// leaves the previous schedule still firing.
+			const created = await this.schedule(new Date(next), 'runScheduledTask', {
+				id: row.id,
+				name,
+				prompt,
+				cron,
+				timezone,
+			})
+			sdkId = created.id
+			if (row.sdkId) await this.cancelSchedule(row.sdkId)
+		} else if (!rearm) {
+			sdkId = row.sdkId
+		} else if (!enabled && row.sdkId) {
+			await this.cancelSchedule(row.sdkId)
+		}
+		this.sql`UPDATE hare_schedules SET name = ${name}, prompt = ${prompt}, cron = ${cron},
+			timezone = ${timezone}, enabled = ${enabled ? 1 : 0},
+			next_run_at = ${enabled ? next : null}, sdk_id = ${sdkId},
+			updated_at = ${now} WHERE id = ${row.id}`
+		return {
+			id: row.id,
+			name,
+			prompt,
+			cron,
+			timezone,
+			enabled,
+			nextRunAt: enabled ? next : null,
+			lastRunAt: row.lastRunAt,
+			lastError: row.lastError,
+		}
+	}
+
+	@callable()
+	async deleteScheduledTask(input: { id: string }) {
+		const loaded = await this.#load()
+		const role = await this.#scheduleRole(loaded)
+		if (role !== 'owner') throw new Error('Only the organization owner can delete scheduled tasks.')
+		this.#ensureSchedulesTable()
+		const [row] = this.sql<{
+			id: string
+			sdkId: string | null
+		}>`SELECT id, sdk_id AS sdkId FROM hare_schedules WHERE id = ${input.id}`
+		if (!row) throw new Error('No such scheduled task.')
+		if (row.sdkId) await this.cancelSchedule(row.sdkId)
+		this.sql`DELETE FROM hare_schedules WHERE id = ${row.id}`
+		return { deleted: true }
+	}
+
+	/** Fires one scheduled task: a gated, metered turn in the agent's timezone. */
+	async runScheduledTask(payload: {
+		id: string
+		name: string
+		prompt: string
+		cron: string
+		timezone: string
+	}) {
+		this.#ensureSchedulesTable()
+		const [row] = this.sql<{
+			enabled: number
+		}>`SELECT enabled FROM hare_schedules WHERE id = ${payload.id}`
+		if (!row || row.enabled !== 1) return
+		const firedAt = Date.now()
+		const next = nextCronRun(payload.cron, payload.timezone, firedAt)
+		let lastError: string | null = null
+		try {
+			const loaded = await this.#load()
+			if (!loaded.def.schedules.enabled) {
+				lastError = 'Scheduled tasks are turned off for this agent.'
+			} else {
+				const message = {
+					id: crypto.randomUUID(),
+					role: 'user' as const,
+					parts: [{ type: 'text' as const, text: payload.prompt }],
+					metadata: {
+						source: 'schedule',
+						scheduleId: payload.id,
+						scheduleName: payload.name,
+						firedAt,
+					},
+				}
+				await this.runTurn({
+					mode: 'submit',
+					input: message,
+					idempotencyKey: `schedule:${payload.id}:${firedAt}`,
+					metadata: { source: 'schedule', scheduleId: payload.id },
+				})
+			}
+		} catch (error) {
+			lastError = error instanceof Error ? error.message : String(error)
+		}
+		this
+			.sql`UPDATE hare_schedules SET last_run_at = ${firedAt}, last_error = ${lastError}, next_run_at = ${next} WHERE id = ${payload.id}`
+		await this.#rearmScheduledTask(payload, next)
 	}
 
 	/** Reloads the definition and refuses the turn when the agent may not run. Runs for every attempt. */

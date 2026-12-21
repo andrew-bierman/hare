@@ -23,6 +23,7 @@ import { Suspense, useId, useState } from 'react'
 import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
 import { AgentWebhooks } from '@/components/agent-webhooks'
+import { SchedulesSection } from '@/components/schedules-section'
 import { useAppForm } from '@/components/settings-fields'
 import { useCapResetText } from '@/components/local-time'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -509,6 +510,7 @@ export function AgentSettingsForm({
 						<TabsTrigger value="voice">Voice</TabsTrigger>
 						<TabsTrigger value="mcp">MCP</TabsTrigger>
 						<TabsTrigger value="sub-agents">Sub-agents</TabsTrigger>
+						<TabsTrigger value="schedules">Schedules</TabsTrigger>
 						<TabsTrigger value="memory">Memory</TabsTrigger>
 						<TabsTrigger value="webhooks">Webhooks</TabsTrigger>
 					</TabsList>
@@ -734,6 +736,45 @@ export function AgentSettingsForm({
 								/>
 							)}
 						</form.Subscribe>
+					</TabsContent>
+
+					<TabsContent value="schedules">
+						<FieldGroup>
+							<form.AppField name="schedules.enabled">
+								{(f) => (
+									<f.SwitchField
+										label="Scheduled tasks"
+										hint="Allow recurring cron tasks to run as metered event turns."
+									/>
+								)}
+							</form.AppField>
+							<form.AppField name="schedules.maxPerAgent">
+								{(f) => (
+									<f.NumberField
+										label="Max schedules per agent"
+										hint="Maximum number of scheduled tasks on this agent (1–50)."
+									/>
+								)}
+							</form.AppField>
+							<form.AppField name="schedules.minIntervalMinutes">
+								{(f) => (
+									<f.NumberField
+										label="Minimum interval (minutes)"
+										hint="Shortest gap allowed between scheduled runs (1–60)."
+									/>
+								)}
+							</form.AppField>
+							<FieldSeparator />
+							<SchedulesSection
+								agentId={agent.id}
+								userId={userId}
+								enabled={definition.schedules.enabled}
+								canEdit={canEdit}
+								maxPerAgent={definition.schedules.maxPerAgent}
+								minIntervalMinutes={definition.schedules.minIntervalMinutes}
+								defaultTimezone={definition.timezone}
+							/>
+						</FieldGroup>
 					</TabsContent>
 
 					<TabsContent value="memory">

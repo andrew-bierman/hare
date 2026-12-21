@@ -1,0 +1,165 @@
+/**
+ * Cron expressions for scheduled tasks. A schedule is five fields
+ * (`minute hour day-of-month month day-of-week`) evaluated in the schedule's
+ * IANA timezone, so a daily 08:00 task fires at 08:00 local time even across
+ * DST transitions. The Agents SDK `schedule()` takes a UTC instant, so the
+ * DO re-arms each schedule from the next local occurrence computed here.
+ */
+import { isTimeZone } from './spend'
+
+export const SCHEDULE_MIN_INTERVAL_MINUTES = 5
+
+/** Field bounds: [min, max] for minute, hour, day-of-month, month, day-of-week (0 = Sunday). */
+const FIELD_BOUNDS: ReadonlyArray<readonly [number, number]> = [
+	[0, 59],
+	[0, 23],
+	[1, 31],
+	[1, 12],
+	[0, 7],
+]
+
+function parseField(field: string, min: number, max: number): Set<number> | null {
+	const values = new Set<number>()
+	for (const part of field.split(',')) {
+		if (!part) return null
+		const slashParts = part.split('/')
+		if (slashParts.length > 2) return null
+		const [range, stepText] = slashParts
+		if (stepText !== undefined && !/^\d+$/.test(stepText)) return null
+		const step = stepText === undefined ? 1 : Number(stepText)
+		if (!Number.isInteger(step) || step < 1) return null
+		let start = min
+		let end = max
+		if (range !== '*') {
+			const dashParts = range.split('-')
+			if (dashParts.length > 2) return null
+			const [a, b] = dashParts
+			if (!a || !/^\d+$/.test(a)) return null
+			const lo = Number(a)
+			if (!Number.isInteger(lo) || lo < min || lo > max) return null
+			if (b === undefined) {
+				if (stepText === undefined) {
+					start = end = lo
+				} else {
+					start = lo
+					end = max
+				}
+			} else {
+				if (!/^\d+$/.test(b)) return null
+				const hi = Number(b)
+				if (!Number.isInteger(hi) || hi < min || hi > max || hi < lo) return null
+				start = lo
+				end = hi
+			}
+		}
+		for (let v = start; v <= end; v += step)
+			values.add(v % 7 === 0 && min === 0 && max === 7 ? 0 : v)
+	}
+	return values.size > 0 ? values : null
+}
+
+/** Parses a 5-field cron expression into per-field value sets, or null when invalid. */
+export function parseCronExpression(cron: string): Set<number>[] | null {
+	const fields = cron.trim().split(/\s+/)
+	if (fields.length !== 5) return null
+	const parsed: Set<number>[] = []
+	for (let i = 0; i < 5; i++) {
+		const [min, max] = FIELD_BOUNDS[i]!
+		const values = parseField(fields[i]!, min, max)
+		if (!values) return null
+		// Day-of-week 7 is Sunday, same as 0.
+		if (i === 4 && values.has(7)) {
+			values.delete(7)
+			values.add(0)
+		}
+		parsed.push(values)
+	}
+	return parsed
+}
+
+export function isValidCron(cron: string): boolean {
+	return parseCronExpression(cron) !== null
+}
+
+/** Smallest gap in minutes between fires of the minute field, or null when unparsable. */
+export function minCronGap(cron: string): number | null {
+	const parsed = parseCronExpression(cron)
+	if (!parsed) return null
+	const minutes = [...parsed[0]!].sort((a, b) => a - b)
+	if (minutes.length === 1) return 60
+	let smallest = 60
+	for (let i = 1; i < minutes.length; i++)
+		smallest = Math.min(smallest, minutes[i]! - minutes[i - 1]!)
+	return Math.min(smallest, 60 - minutes[minutes.length - 1]! + minutes[0]!)
+}
+
+/** Local wall-clock parts of `at` in `timeZone`, via Intl (no hardcoded offsets). */
+function localParts(at: number, timeZone: string) {
+	const parts = new Intl.DateTimeFormat('en-US', {
+		timeZone,
+		hourCycle: 'h23',
+		year: 'numeric',
+		month: 'numeric',
+		day: 'numeric',
+		hour: 'numeric',
+		minute: 'numeric',
+		second: 'numeric',
+		weekday: 'short',
+	}).formatToParts(at)
+	const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
+	const weekday = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[get('weekday')] ?? 0
+	return {
+		year: Number(get('year')),
+		month: Number(get('month')),
+		day: Number(get('day')),
+		hour: Number(get('hour')),
+		minute: Number(get('minute')),
+		second: Number(get('second')),
+		weekday,
+	}
+}
+
+function matches(fields: Set<number>[], parts: ReturnType<typeof localParts>): boolean {
+	if (!fields[0].has(parts.minute) || !fields[1].has(parts.hour)) return false
+	if (!fields[3].has(parts.month)) return false
+	const domMatch = fields[2].has(parts.day)
+	const dowMatch = fields[4].has(parts.weekday)
+	// Standard cron: when both day fields are restricted, either may match.
+	const domRestricted = fields[2].size !== 31
+	const dowRestricted = fields[4].size !== 7
+	if (domRestricted && dowRestricted) return domMatch || dowMatch
+	return domMatch && dowMatch
+}
+
+/**
+ * The next instant strictly after `fromMs` matching `cron` in `timeZone`.
+ * Iterates minute by minute in UTC and tests the local wall clock, so DST
+ * spring-forward gaps never fire and fall-back repeats fire once (the first
+ * occurrence). Returns null for an invalid cron or timezone, or when no
+ * occurrence exists within 62 days (e.g. February 30).
+ */
+export function nextCronRun(cron: string, timeZone: string, fromMs: number): number | null {
+	if (!isTimeZone(timeZone)) return null
+	const fields = parseCronExpression(cron)
+	if (!fields) return null
+	let candidate = Math.floor(fromMs / 60_000) * 60_000 + 60_000
+	const limit = candidate + 62 * 24 * 60 * 60_000
+	while (candidate <= limit) {
+		const parts = localParts(candidate, timeZone)
+		if (parts.second === 0 && matches(fields, parts)) return candidate
+		candidate += 60_000
+	}
+	return null
+}
+
+/** Whether a cron expression is valid and its minimum gap is at least `minMinutes`. */
+export function checkScheduleCron(
+	cron: string,
+	minMinutes: number = SCHEDULE_MIN_INTERVAL_MINUTES,
+): string | null {
+	const gap = minCronGap(cron)
+	if (gap === null)
+		return 'Not a valid five-field cron expression (minute hour day-of-month month day-of-week).'
+	if (gap < minMinutes) return `Scheduled tasks must run at least every ${minMinutes} minutes.`
+	return null
+}

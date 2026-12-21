@@ -33,6 +33,35 @@ export interface HareChatCallables {
 	cancelQueued(messageId: string): Promise<boolean>
 	getMcpStatus(): Promise<McpServerStatus[]>
 	connectMcpServer(name: string): Promise<McpServerStatus>
+	listScheduledTasks(): Promise<ScheduledTaskRow[]>
+	createScheduledTask(input: {
+		name: string
+		prompt: string
+		cron: string
+		timezone?: string
+	}): Promise<ScheduledTaskRow>
+	updateScheduledTask(input: {
+		id: string
+		name?: string
+		prompt?: string
+		cron?: string
+		timezone?: string
+		enabled?: boolean
+	}): Promise<ScheduledTaskRow>
+	deleteScheduledTask(input: { id: string }): Promise<{ deleted: boolean }>
+}
+
+/** One recurring scheduled task as stored on the agent's Durable Object. */
+export interface ScheduledTaskRow {
+	id: string
+	name: string
+	prompt: string
+	cron: string
+	timezone: string
+	enabled: boolean
+	nextRunAt: number | null
+	lastRunAt: number | null
+	lastError: string | null
 }
 
 /** One of the definition's MCP servers as the member's instance sees it (HareChat `McpServerStatus`). */

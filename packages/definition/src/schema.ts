@@ -217,6 +217,14 @@ export const AgentDefinitionV1 = z
 			.prefault({}),
 		/** IANA zone; "today" for the daily cap is computed in it. */
 		timezone: z.string().refine(isTimeZone, 'Not an IANA time zone').default('UTC'),
+		/** Recurring scheduled tasks (cron, evaluated in `timezone`). On by default; the cap is per agent. */
+		schedules: z
+			.strictObject({
+				enabled: z.boolean().default(true),
+				maxPerAgent: z.number().int().min(1).max(50).default(10),
+				minIntervalMinutes: z.number().int().min(1).max(60).default(5),
+			})
+			.prefault({}),
 	})
 	.meta({ title: 'Hare agent definition v1', description: 'hare.agent/v1' })
 

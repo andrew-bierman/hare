@@ -1,5 +1,6 @@
 import type { ReasoningEffort } from '@hare/kit'
-import { eq, inArray, max } from 'drizzle-orm'
+import { and, eq, inArray, max } from 'drizzle-orm'
+import { member } from './auth-schema'
 import type { Db } from './index'
 import { agents, agentVersions, modelCatalog, orgBilling } from './schema'
 
@@ -97,6 +98,21 @@ export async function catalogEfforts(db: Db, ids: readonly string[]) {
 		.from(modelCatalog)
 		.where(inArray(modelCatalog.id, [...ids]))
 	return rows.map((r) => ({ id: r.id, efforts: (r.efforts ?? []) as ReasoningEffort[] }))
+}
+
+/** The user's role in the organization, or null when not a member. */
+export async function memberRoleForOrg(
+	db: Db,
+	options: { organizationId: string; userId: string },
+): Promise<string | null> {
+	const [row] = await db
+		.select({ role: member.role })
+		.from(member)
+		.where(
+			and(eq(member.organizationId, options.organizationId), eq(member.userId, options.userId)),
+		)
+		.limit(1)
+	return row?.role ?? null
 }
 
 /** When the catalog was last refreshed, or null before the first refresh. */

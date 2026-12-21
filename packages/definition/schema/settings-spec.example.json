@@ -901,7 +901,12 @@
 					"noProgressBudgetMs": 600000,
 					"maxConcurrent": 2
 				},
-				"timezone": "UTC"
+				"timezone": "UTC",
+				"schedules": {
+					"enabled": true,
+					"maxPerAgent": 10,
+					"minIntervalMinutes": 5
+				}
 			}
 		}
 	}
