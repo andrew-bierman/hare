@@ -13,6 +13,14 @@ import {
 	CardHeader,
 	CardTitle,
 } from '@/components/ui/card'
+import { Label } from '@/components/ui/label'
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@/components/ui/select'
 import { apiClient, unwrap } from '@/lib/api-client'
 import { authClient } from '@/lib/auth-client'
 import { getSession } from '@/lib/session'
@@ -40,6 +48,7 @@ function ConsentPage() {
 	const { session } = Route.useRouteContext()
 	const [submitting, setSubmitting] = useState(false)
 	const [error, setError] = useState<string | null>(null)
+	const [selectedOrgId, setSelectedOrgId] = useState<string | undefined>(undefined)
 
 	const requestedScopes = (search.scope ?? '')
 		.split(/\s+/)
@@ -63,11 +72,16 @@ function ConsentPage() {
 		},
 	})
 
-	const activeOrgId = session.session.activeOrganizationId ?? meQuery.data?.activeOrganizationId
-	const activeOrg = meQuery.data?.orgs.find((o) => o.id === activeOrgId)
+	const orgs = meQuery.data?.orgs ?? []
+	const initialOrgId = session.session.activeOrganizationId ?? meQuery.data?.activeOrganizationId
+	const activeOrgId = selectedOrgId ?? initialOrgId ?? orgs[0]?.id ?? undefined
+	const activeOrg = orgs.find((o) => o.id === activeOrgId)
+	const needsOrgSelection = !initialOrgId && orgs.length > 0
+	const requestsMcpScope = requestedScopes.some((s) => s.startsWith('hare:'))
 	const isPlatformAdmin = Boolean(meQuery.data?.isPlatformAdmin)
 	const requestsAdminScope = requestedScopes.includes('hare:admin')
 	const adminBlocked = requestsAdminScope && !isPlatformAdmin
+	const orgMissing = requestsMcpScope && !activeOrgId
 
 	const clientName =
 		(clientQuery.data as { client_name?: string } | null)?.client_name ??
@@ -78,6 +92,18 @@ function ConsentPage() {
 		setError(null)
 		setSubmitting(true)
 		try {
+			if (
+				accept &&
+				requestsMcpScope &&
+				activeOrgId &&
+				activeOrgId !== session.session.activeOrganizationId
+			) {
+				const setRes = await authClient.organization.setActive({ organizationId: activeOrgId })
+				if (setRes.error) {
+					setError(setRes.error.message ?? 'Could not select organization.')
+					return
+				}
+			}
 			const res = await authClient.oauth2.consent({
 				accept,
 				...(accept && requestedScopes.length > 0 ? { scope: requestedScopes.join(' ') } : {}),
@@ -114,7 +140,23 @@ function ConsentPage() {
 					</CardDescription>
 				</CardHeader>
 				<CardContent className="space-y-4">
-					{activeOrg ? (
+					{needsOrgSelection ? (
+						<div className="space-y-1.5">
+							<Label htmlFor="consent-org">Organization</Label>
+							<Select value={activeOrgId} onValueChange={setSelectedOrgId}>
+								<SelectTrigger id="consent-org" className="w-full">
+									<SelectValue placeholder="Select an organization" />
+								</SelectTrigger>
+								<SelectContent>
+									{orgs.map((org) => (
+										<SelectItem key={org.id} value={org.id}>
+											{org.name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+					) : activeOrg ? (
 						<div className="rounded-md border bg-muted/50 px-3 py-2 text-sm">
 							<span className="text-muted-foreground">Organization: </span>
 							<span className="font-medium">{activeOrg.name}</span>
@@ -165,7 +207,7 @@ function ConsentPage() {
 					<Button variant="outline" disabled={submitting} onClick={() => decide(false)}>
 						Deny
 					</Button>
-					<Button disabled={submitting || adminBlocked} onClick={() => decide(true)}>
+					<Button disabled={submitting || adminBlocked || orgMissing} onClick={() => decide(true)}>
 						Allow
 					</Button>
 				</CardFooter>

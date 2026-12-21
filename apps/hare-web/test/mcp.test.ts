@@ -10,8 +10,9 @@ import { createDb } from '@hare/data'
 import { user } from '@hare/data/auth-schema'
 import { agents, modelCatalog, orgBilling } from '@hare/data/schema'
 import { eq } from 'drizzle-orm'
+import { SignJWT } from 'jose'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { NATIVE_CLIENT } from '../src/lib/auth'
+import { apiAudience, NATIVE_CLIENT } from '../src/lib/auth'
 import { requireMember } from '../src/lib/auth-guards'
 import { auth, signUp } from './helpers'
 
@@ -468,7 +469,7 @@ describe('/mcp auth, audience binding, scopes, and annotations', () => {
 			body: { name: 'Second Org', slug: `second-${crypto.randomUUID().slice(0, 8)}` },
 		})
 		expect(orgB?.id).toBeTruthy()
-		const orgBId = orgB?.id as string
+		const orgBId = orgB?.id
 
 		// Ensure active org is Org A when authorizing the MCP client
 		await auth.api.setActiveOrganization({
@@ -601,5 +602,164 @@ describe('/mcp auth, audience binding, scopes, and annotations', () => {
 		expect(res.status).toBe(200)
 		const rpc = await parseJsonRpc<{ isError?: boolean }>(res)
 		expect(rpc.result?.isError).not.toBe(true)
+	})
+
+	it('rejects a DCR MCP client requesting resource=/api/v1 at /oauth2/token', async () => {
+		const owner = await signUp('mcp-api-aud@example.com')
+		const clientId = await registerMcpClient({ scope: 'hare:read' })
+		const { verifier, challenge } = await pkcePair()
+		let cookie = owner.headers.get('cookie') ?? ''
+
+		const authorizeUrl = `${BASE}/api/auth/oauth2/authorize?${new URLSearchParams({
+			client_id: clientId,
+			response_type: 'code',
+			redirect_uri: REDIRECT_URI,
+			scope: 'hare:read',
+			state: 'mcp-api-aud',
+			code_challenge: challenge,
+			code_challenge_method: 'S256',
+		})}`
+		const authRes = await exports.default.fetch(authorizeUrl, {
+			headers: { cookie },
+			redirect: 'manual',
+		})
+		cookie = mergeCookies(cookie, authRes)
+		const location = authRes.headers.get('location') ?? ''
+		const oauthQuery = new URL(location, BASE).search.slice(1)
+		const consentRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/consent`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', origin: BASE, cookie },
+			body: JSON.stringify({ accept: true, scope: 'hare:read', oauth_query: oauthQuery }),
+		})
+		expect(consentRes.status).toBe(200)
+		const consentJson = await consentRes.json<{ redirect_uri?: string; url?: string }>()
+		const code =
+			new URL(consentJson.redirect_uri ?? consentJson.url ?? '', BASE).searchParams.get('code') ??
+			''
+		expect(code).toBeTruthy()
+
+		const tokensRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/token`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: new URLSearchParams({
+				client_id: clientId,
+				grant_type: 'authorization_code',
+				code,
+				redirect_uri: REDIRECT_URI,
+				code_verifier: verifier,
+				resource: apiAudience(BASE),
+			}),
+		})
+		expect(tokensRes.status).toBeGreaterThanOrEqual(400)
+	})
+
+	it('rejects a JWT with /api/v1 audience from a non-native client at /api/v1', async () => {
+		const owner = await signUp('mcp-non-native-v1@example.com')
+		const { organizationId } = await requireMember({ auth, headers: owner.headers })
+
+		// Ensure JWKS has an active EdDSA keypair
+		await nativeBearer(owner.headers)
+		const authContext = await auth.$context
+		const jwkRows = await db.query.jwks.findMany({ limit: 1 })
+		const jwkRow = jwkRows[0]
+		expect(jwkRow).toBeDefined()
+		const { symmetricDecrypt } = await import('better-auth/crypto')
+		const { importJWK } = await import('jose')
+		const privateWebKey = await symmetricDecrypt({
+			key: authContext.secret,
+			data: JSON.parse(jwkRow?.privateKey),
+		})
+		const privateJwk = JSON.parse(privateWebKey) as JsonWebKey & { kid?: string }
+		const publicJwk = JSON.parse(jwkRow?.publicKey) as JsonWebKey & { kid?: string }
+		const kid = privateJwk.kid ?? publicJwk.kid ?? jwkRow?.id
+		const privateKey = await importJWK(privateJwk, 'EdDSA')
+		const forgedNonNativeToken = await new SignJWT({
+			sub: owner.user.id,
+			azp: 'some-dcr-mcp-client',
+			scope: 'hare:read',
+			org_id: organizationId,
+		})
+			.setProtectedHeader({ alg: 'EdDSA', ...(kid ? { kid } : {}) })
+			.setIssuer(authContext.baseURL)
+			.setAudience(apiAudience(BASE))
+			.setIssuedAt()
+			.setExpirationTime('5m')
+			.sign(privateKey)
+
+		// /api/v1 catalog (requireBearer)
+		const catalogRes = await exports.default.fetch(`${BASE}/api/v1/catalog/chat`, {
+			headers: { authorization: `Bearer ${forgedNonNativeToken}` },
+		})
+		expect(catalogRes.status).toBe(401)
+
+		// /api/v1/me (resolveApiPrincipal)
+		const meRes = await exports.default.fetch(`${BASE}/api/v1/me`, {
+			headers: { authorization: `Bearer ${forgedNonNativeToken}` },
+		})
+		expect(meRes.status).toBe(401)
+	})
+
+	it('blocks hare:admin consent for a non-admin when scope is omitted', async () => {
+		const target = await signUp('mcp-nonadmin-omit@example.com')
+		// Temporarily promote so /oauth2/authorize redirects to /oauth/consent with a signed oauth_query
+		await db.update(user).set({ role: 'admin' }).where(eq(user.id, target.user.id))
+		const clientId = await registerMcpClient({ scope: 'hare:read hare:admin' })
+		const { challenge } = await pkcePair()
+		let cookie = target.headers.get('cookie') ?? ''
+
+		const authorizeUrl = `${BASE}/api/auth/oauth2/authorize?${new URLSearchParams({
+			client_id: clientId,
+			response_type: 'code',
+			redirect_uri: REDIRECT_URI,
+			scope: 'hare:read hare:admin',
+			state: 'mcp-omit',
+			code_challenge: challenge,
+			code_challenge_method: 'S256',
+		})}`
+		const authRes = await exports.default.fetch(authorizeUrl, {
+			headers: { cookie },
+			redirect: 'manual',
+		})
+		cookie = mergeCookies(cookie, authRes)
+		const location = authRes.headers.get('location') ?? ''
+		expect(location).toContain('/oauth/consent')
+		const oauthQuery = new URL(location, BASE).search.slice(1)
+
+		// Demote before submitting consent without `scope`
+		await db.update(user).set({ role: 'user' }).where(eq(user.id, target.user.id))
+
+		const consentRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/consent`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', origin: BASE, cookie },
+			body: JSON.stringify({ accept: true, oauth_query: oauthQuery }),
+		})
+		expect(consentRes.status).toBe(403)
+	})
+
+	it('returns HTTP 403 insufficient_scope for JSON-RPC batch tool calls outside granted scopes', async () => {
+		const owner = await signUp('mcp-batch-scope@example.com')
+		const issued = await mcpBearer({ headers: owner.headers, scope: 'hare:read' })
+		expect(issued.ok).toBe(true)
+		if (!issued.ok) return
+
+		const res = await exports.default.fetch(`${BASE}/mcp`, {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				accept: 'application/json, text/event-stream',
+				authorization: `Bearer ${issued.token}`,
+			},
+			body: JSON.stringify([
+				{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'getMe', arguments: {} } },
+				{
+					jsonrpc: '2.0',
+					id: 2,
+					method: 'tools/call',
+					params: { name: 'createAgent', arguments: {} },
+				},
+			]),
+		})
+		expect(res.status).toBe(403)
+		expect(res.headers.get('www-authenticate')).toContain('error="insufficient_scope"')
 	})
 })

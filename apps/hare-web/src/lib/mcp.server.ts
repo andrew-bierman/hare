@@ -354,23 +354,24 @@ async function resolveMcpPrincipal(options: {
 	}
 }
 
-async function peekToolCall(request: Request): Promise<{ name: string; id?: unknown } | null> {
-	if (request.method.toUpperCase() !== 'POST') return null
+async function peekToolCalls(request: Request): Promise<Array<{ name: string; id?: unknown }>> {
+	if (request.method.toUpperCase() !== 'POST') return []
 	const contentType = request.headers.get('content-type') ?? ''
-	if (!contentType.includes('application/json')) return null
+	if (!contentType.includes('application/json')) return []
 	try {
-		const body = (await request.clone().json()) as {
-			method?: unknown
-			params?: { name?: unknown }
-			id?: unknown
+		const body = await request.clone().json()
+		const items = Array.isArray(body) ? body : [body]
+		const calls: Array<{ name: string; id?: unknown }> = []
+		for (const item of items) {
+			const msg = item as { method?: unknown; params?: { name?: unknown }; id?: unknown } | null
+			if (msg?.method === 'tools/call' && typeof msg.params?.name === 'string') {
+				calls.push({ name: msg.params.name, id: msg.id })
+			}
 		}
-		if (body?.method === 'tools/call' && typeof body.params?.name === 'string') {
-			return { name: body.params.name, id: body.id }
-		}
+		return calls
 	} catch {
-		return null
+		return []
 	}
-	return null
 }
 
 export function createHareMcpServer(options: { deps: OperationDeps; principal: Principal }) {
@@ -485,8 +486,8 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
 	// Return HTTP 403 insufficient_scope with WWW-Authenticate before MCP dispatch when a
 	// scoped bearer token calls a tool outside its granted scopes (RFC 6750 §3.1 / RFC 9728).
 	if (principal.scopes) {
-		const call = await peekToolCall(request)
-		if (call) {
+		const calls = await peekToolCalls(request)
+		for (const call of calls) {
 			const requiredScope = MCP_TOOL_SCOPES.get(call.name)
 			if (requiredScope && !principal.scopes.has(requiredScope)) {
 				return insufficientScopeResponse({

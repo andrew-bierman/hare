@@ -2,7 +2,7 @@
 // adapter on D1, trusted origins, cookie attributes, account linking, jwt()); the organization plugin
 // replaces openmemory's workspace tables.
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { oauthProvider } from '@better-auth/oauth-provider'
+import { getOAuthProviderState, oauthProvider } from '@better-auth/oauth-provider'
 import { MCP_SCOPES } from '@hare/core'
 import { createDb, type Db, schema } from '@hare/data'
 import { account, invitation, oauthClient } from '@hare/data/auth-schema'
@@ -191,6 +191,56 @@ export function createAuth(env: AuthEnv) {
 		hooks: {
 			before: createAuthMiddleware(async (ctx) => {
 				if (ctx.path.startsWith('/oauth2/')) await ensureNativeClient(db)
+				if (ctx.path === '/oauth2/token' && baseURL) {
+					const body = ctx.body as
+						| {
+								client_id?: string
+								resource?: string | string[]
+						  }
+						| undefined
+					let clientId = typeof body?.client_id === 'string' ? body.client_id : undefined
+					if (!clientId) {
+						const authHeader = ctx.headers?.get('authorization') ?? ''
+						const basicMatch = /^Basic\s+(\S+)$/i.exec(authHeader)
+						if (basicMatch?.[1]) {
+							try {
+								const decoded = atob(basicMatch[1])
+								const colon = decoded.indexOf(':')
+								clientId = decodeURIComponent(colon >= 0 ? decoded.slice(0, colon) : decoded)
+							} catch {
+								clientId = undefined
+							}
+						}
+					}
+					const rawResources =
+						typeof body?.resource === 'string'
+							? [body.resource]
+							: Array.isArray(body?.resource)
+								? body.resource
+								: []
+					const normalizedBase = baseURL.replace(/\/+$/, '')
+					const normalizedApiAud = apiAudience(normalizedBase)
+					const normalizedMcpAud = mcpAudience(normalizedBase)
+					const requestedNormalized = rawResources.map((r) => r.replace(/\/+$/, ''))
+					if (
+						clientId !== NATIVE_CLIENT.clientId &&
+						requestedNormalized.includes(normalizedApiAud)
+					) {
+						throw new APIError('BAD_REQUEST', {
+							error: 'invalid_target',
+							error_description: 'This client cannot request an access token for /api/v1.',
+						})
+					}
+					if (
+						clientId === NATIVE_CLIENT.clientId &&
+						requestedNormalized.includes(normalizedMcpAud)
+					) {
+						throw new APIError('BAD_REQUEST', {
+							error: 'invalid_target',
+							error_description: 'The native client cannot request an access token for /mcp.',
+						})
+					}
+				}
 				if (ctx.path === '/oauth2/consent' || ctx.path === '/oauth2/update-consent') {
 					const body = ctx.body as
 						| {
@@ -201,16 +251,21 @@ export function createAuth(env: AuthEnv) {
 						  }
 						| undefined
 					if (ctx.path === '/oauth2/consent' && body?.accept !== true) return
-					const scopesFromBody =
-						ctx.path === '/oauth2/update-consent'
-							? (body?.update?.scopes ?? [])
-							: typeof body?.scope === 'string'
-								? body.scope.split(/\s+/).filter(Boolean)
-								: typeof body?.oauth_query === 'string'
-									? (new URLSearchParams(body.oauth_query).get('scope') ?? '')
-											.split(/\s+/)
-											.filter(Boolean)
-									: []
+					const parseScopes = (raw: string | null | undefined) =>
+						(raw ?? '').split(/\s+/).filter(Boolean)
+					let scopesFromBody: string[]
+					if (ctx.path === '/oauth2/update-consent') {
+						scopesFromBody = body?.update?.scopes ?? []
+					} else if (typeof body?.scope === 'string' && body.scope.trim()) {
+						scopesFromBody = parseScopes(body.scope)
+					} else if (typeof body?.oauth_query === 'string' && body.oauth_query.trim()) {
+						scopesFromBody = parseScopes(new URLSearchParams(body.oauth_query).get('scope'))
+					} else {
+						const oauthState = await getOAuthProviderState()
+						scopesFromBody = parseScopes(
+							oauthState?.query ? new URLSearchParams(oauthState.query).get('scope') : null,
+						)
+					}
 					if (scopesFromBody.includes('hare:admin')) {
 						const session = await auth.api.getSession({ headers: ctx.headers ?? new Headers() })
 						const allowed =
