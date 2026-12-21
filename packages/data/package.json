@@ -1,12 +1,27 @@
 {
 	"name": "@hare/data",
 	"private": true,
-	"type": "module",
 	"description": "Drizzle schema, migrations and queries for the hare D1 database",
+	"type": "module",
 	"exports": {
-		".": "./src/index.ts"
+		".": "./src/index.ts",
+		"./auth-schema": "./src/auth-schema.ts",
+		"./schema": "./src/schema.ts"
 	},
 	"scripts": {
-		"typecheck": "tsc --noEmit"
+		"auth:schema": "auth generate --config better-auth.schema.ts --output src/auth-schema.ts --yes",
+		"db:generate": "drizzle-kit generate",
+		"typecheck": "tsc --noEmit && tsc --noEmit -p test"
+	},
+	"dependencies": {
+		"drizzle-orm": "0.45.4"
+	},
+	"devDependencies": {
+		"@cloudflare/vitest-plugin": "1.13.0",
+		"auth": "1.6.35",
+		"better-auth": "1.6.35",
+		"drizzle-kit": "0.31.11",
+		"vitest": "5.1.2",
+		"wrangler": "4.176.0"
 	}
 }

@@ -5,6 +5,8 @@ import { defineConfig } from 'vitest/config'
 // The revamp's new workspaces run as their own projects, each with its own Workers config.
 const revampApps = ['apps/hare-web', 'apps/hare-agents']
 const revampPackages = ['packages/definition', 'packages/kit', 'packages/data']
+// Pure packages share one project with no bindings; packages/data has its own (D1 + migrations).
+const purePackages = revampPackages.filter((dir) => dir !== 'packages/data')
 
 export default defineConfig({
 	resolve: {
@@ -84,6 +86,16 @@ export default defineConfig({
 				},
 			},
 			...revampApps,
+			'packages/data',
+			{
+				// The D1 tooling (db:check) runs bun and drizzle-kit, so it tests in Node.
+				test: {
+					name: 'hare-scripts',
+					include: ['scripts/db/*.test.ts'],
+					environment: 'node',
+					testTimeout: 60_000,
+				},
+			},
 			{
 				// Pure packages test in workerd too, with no bindings.
 				plugins: [
@@ -93,7 +105,7 @@ export default defineConfig({
 				],
 				test: {
 					name: 'hare-packages',
-					include: revampPackages.map((dir) => `${dir}/**/*.test.ts`),
+					include: purePackages.map((dir) => `${dir}/**/*.test.ts`),
 					maxWorkers: 3,
 					sequence: { groupOrder: 3 },
 				},
