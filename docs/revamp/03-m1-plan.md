@@ -1,16 +1,18 @@
 # Hare revamp 03: M1 plan ("hare is up")
 
-Status: plan, 2026-12-20. It builds on `01-audit.md` and `02-architecture.md` and records the decisions Andrew
-made after them. Where this doc and 02 disagree, this doc wins for M1.
+Status: plan, 2026-12-20; decisions recorded 2026-12-21 (§12). It builds on `01-audit.md` and
+`02-architecture.md` and records the decisions Andrew made after them. Where this doc and 02 disagree, this doc wins
+for M1. Templates are planned in `04-templates.md`.
 
 ## M1 in one paragraph
 
 A person signs in with GitHub and gets a personal org; they can also create more orgs. An org admin creates a
-hosted chat agent from one template, picks its model from the live catalog, and chats with it on the web (AI
-Elements). The agent is Tern's core, generalized per tenant: role and memory blocks, compaction keyed off reported
-tokens, tool search over web search, web fetch and reminders, MCP servers with OAuth, and optional voice. Every
-model call goes through the named AI Gateway with tenant tags. Each call is charged to the org's ledger, which
-holds credits an admin grants, and caps stop spend. Two Workers deploy through Workers Builds:
+hosted chat agent from a template (the `assistant` plus the cheap templates M1's capabilities already cover, see
+`04-templates.md`), picks its model from the live Workers AI catalog, and chats with it on the web (AI Elements).
+Every org member can chat with the org's agents, each in their own thread. The agent is Tern's core, generalized per tenant: role and memory blocks, compaction keyed off reported
+tokens, tool search over web search, web fetch and reminders, MCP servers with OAuth, and metered voice. Every
+model call goes through the named AI Gateway with tenant tags. Each step is charged to the org's append-only ledger,
+which holds credits an admin grants, and caps stop spend. Two Workers deploy through Workers Builds:
 `hare.biermancollective.com` (web) and `hare-agents.biermancollective.com` (agents).
 
 **Exit criterion:** Andrew signs in on the production hostnames, creates an org and an agent, and chats by text,
@@ -24,10 +26,12 @@ debited. With a zero balance or a reached cap, the next turn is refused with a n
 | Tenancy | tenant = user, org plugin deferred | Better Auth `organization` plugin from day one. Each user gets a personal org on sign-up | Andrew's decision. The plugin ships members, roles, invitations and the active org on the session |
 | BYO agents, web push | in M1 | out (M2) | M1 is hosted agents only |
 | Publish fan-out | Queue fan-out to live DOs | The DO reads `agents.active_version_id` from D1 once per turn and caches the definition by version id | Simpler and self-healing. It costs one D1 read per turn |
-| Ledger | `HareLedger` DO with reserve/hold | D1 `ledger_entries` plus a balance row, updated in one `db.batch`. Turns are gated before they start and charged per step | Fewer moving parts, and the web reads it directly. Overdraft is bounded to one turn plus the gateway Policy backstop. See decision 2 |
+| Ledger | `HareLedger` DO with reserve/hold | D1 append-only `ledger_entries` plus a derived, checked balance row, updated in one `db.batch`. Turns are gated before they start and before each step, and charged after each step | Fewer moving parts, and the web reads it directly. D1 already serializes writes, so a per-org DO adds nothing. Overdraft is at most one step per in-flight turn, plus the gateway Policy backstop. Decision 2 |
+| Models | Workers AI and gateway catalog | Workers AI only at launch. Gateway catalog models and per-org BYOK arrive together in A9, after A5 | Decision 3 |
+| Templates | one template (`assistant`) | `assistant` plus every template M1's capabilities already cover; the rest are queued as T units behind the capability they need | Andrew: "pretty much everything buildable on CF agents via their templates we need to have ready to go". `04-templates.md` |
 | Config UI | generated from JSON Schema | A TanStack Form laid out by hand, validated by the zod definition | One template does not justify a form generator |
 | Web API | Elysia or Hono | TanStack Start server functions, with Better Auth mounted at `/api/auth/*` | TanStack for everything. No second router |
-| D1 | reshape `hare-db` in place | A fresh D1 database `hare` for new hare. Old `hare-db` is left alone, then exported and deleted at cutover | No `DROP` migrations against a live DB, and no 37-table data copy. See decision 1 |
+| D1 | reshape `hare-db` in place | Keep the one D1 database `hare-db` (same name, binding `DB`) and **reset it cleanly**: bookmark and export, take the old Worker down, drop every old table, apply the new migration `0000` (unit R1). No data is migrated | Production holds no one to carry over (6 email/password test or one-visit users, no credits, no Stripe customers), and the old Better Auth tables share names with the new ones, so coexisting is worse than a reset. Decision 1 |
 
 ## Code bar
 
@@ -42,8 +46,8 @@ debited. With a zero balance or a reached cap, the next turn is refused with a n
 
 ## 1. Layout
 
-New code goes in new directories next to the old app. The old app keeps building and deploying until cutover, and
-then it is deleted wholesale (D4).
+New code goes in new directories next to the old app. The old app keeps building in CI until it is deleted
+wholesale (D4), but its Worker is taken down at the `hare-db` reset (R1), because it cannot run on the new schema.
 
 ```
 apps/
@@ -70,7 +74,7 @@ packages/
 - **Not in M1:** no service binding between the Workers. The browser talks to the agent DO over WebSocket, and
   callables cover per-user state (memory, MCP status, history), as in Tern.
 
-## 2. Data (D1 `hare`, Drizzle)
+## 2. Data (D1 `hare-db`, Drizzle)
 
 The schema lives in `packages/data/src/schema.ts`, and migrations in `packages/data/migrations` (drizzle-kit
 generate). Both wrangler configs bind `DB` with `migrations_dir` pointing there.
@@ -82,9 +86,10 @@ generate). Both wrangler configs bind `DB` with `migrations_dir` pointing there.
 | `jwks` | jwt plugin | hare-agents reads this table to verify connect tokens |
 | `agents` | `id`, `organization_id`, `name`, `template_id`, `host` (`chat`), `active_version_id`, `status` (`active`/`suspended`), `created_by`, timestamps | Registry row |
 | `agent_versions` | `id`, `agent_id`, `number`, `schema` (`hare.agent/v1`), `definition` JSON, `created_by`, `created_at` | Immutable. Every save is a new version |
-| `org_billing` | `organization_id` PK, `balance_micro_usd`, `daily_cap_micro_usd`, `markup_bps`, `voice_enabled`, `status` | One row per org, created with the org |
-| `ledger_entries` | `id`, `organization_id`, `kind` (`grant`/`charge`/`adjust`), `micro_usd`, `ref` UNIQUE, `agent_id`, `user_id`, `turn_id`, `meter` (`tokens`/`web_search`/`voice_sec`/`compaction`), `model` (the model that actually answered), `fallback` bool, `cost_source` (`catalog`/`gateway`), `gateway_log_id`, `qty` JSON, `created_by`, `at` | `ref` makes charges idempotent (`{turnId}:{step}`). Indexes on (`organization_id`, `at`) and (`agent_id`, `at`) |
-| `model_catalog` | `id` PK, `kind` (`chat`/`tts`/`stt`), `source` (`workers-ai`/`gateway`), `label`, `price` JSON (nullable), `context_window`, `function_calling`, `efforts` JSON, `voices` JSON (TTS speakers), `deprecation_date`, `fetched_at` | Refreshed by the hare-agents cron. It is the only source for every picker |
+| `org_billing` | `organization_id` PK, `balance_micro_usd` INTEGER, `daily_cap_micro_usd` INTEGER, `markup_bps` INTEGER (12 500 = 1.25×), `voice_enabled`, `status` | One row per org, created with the org. The balance is a cache of `Σ ledger_entries.micro_usd`, written only in the same batch as an entry, and checked by reconciliation (§6) |
+| `ledger_entries` | `id`, `organization_id`, `kind` (`grant`/`charge`/`adjust`), `micro_usd` INTEGER signed (grants +, charges −), `base_micro_usd` INTEGER (cost before markup), `ref` UNIQUE, `agent_id`, `user_id`, `turn_id`, `step`, `meter` (`tokens`/`web_search`/`voice_sec`/`compaction`, later `byok_fee`), `model` (the model that actually answered), `fallback` bool, `credential` (`credits`, later `byok`), `cost_source` (`catalog`/`gateway`), `gateway_log_id`, `qty` JSON, `adjusts` (entry id, for `adjust`), `created_by`, `at` | Append-only: SQLite triggers `RAISE(ABORT)` on `UPDATE` and `DELETE`, and corrections are `adjust` entries. `ref` is the idempotency key (§6). Indexes on (`organization_id`, `at`) and (`agent_id`, `at`) |
+| `reconcile_runs` | `id`, `window_start`, `window_end`, `organization_id`, `ledger_base_micro_usd`, `gateway_micro_usd`, `balance_drift_micro_usd`, `status` (`ok`/`drift`), `at` | One row per org per run of the reconcile cron (§6) |
+| `model_catalog` | `id` PK, `kind` (`chat`/`tts`/`stt`), `source` (`workers-ai`; `gateway` from A9), `label`, `price` JSON of integers in micro-USD per million tokens (or per minute/second for voice; nullable), `context_window`, `function_calling`, `efforts` JSON, `voices` JSON (TTS speakers), `deprecation_date`, `fetched_at` | Refreshed by the hare-agents cron. It is the only source for every picker |
 
 No conversations table: DO names are deterministic (`{agentId}.{userId}`).
 
@@ -95,11 +100,11 @@ No conversations table: DO names are deterministic (`{agentId}.{userId}`).
 2. CI runs `db:check` (generated SQL matches the schema, no data statements) and `db:sql-ratchet` (no raw SQL
    outside allowed files). Both are adapted from openmemory.
 3. Applying migrations to remote D1 is manual: `.github/workflows/db-migrate.yml` (`workflow_dispatch`, already
-   manual since #342) is repointed to `hare`. Before it applies, it verifies a D1 Time Travel recovery point, as
+   manual since #342) keeps targeting `hare-db` and the new `migrations_dir`. Before it applies, it verifies a D1 Time Travel recovery point, as
    openmemory's `apply-d1-migrations-remote.sh` does. The script refuses to run outside Actions without a
    break-glass variable.
 4. **Deploy gate.** Each Workers Builds deploy command first runs `scripts/check-pending-migrations.sh` (`wrangler
-   d1 migrations list hare --remote`). If any migration is unapplied, the deploy fails. Andrew dispatches the
+   d1 migrations list hare-db --remote`). If any migration is unapplied, the deploy fails. Andrew dispatches the
    migrate workflow, then retries the build. Code never runs against a schema that hasn't been migrated, and
    nothing migrates by itself.
 
@@ -184,11 +189,11 @@ export const AgentDefinitionV1 = z.object({
 export type AgentDefinition = z.infer<typeof AgentDefinitionV1>
 ```
 
-- **The one template.** `assistant` is a general personal assistant. Its instructions are Tern's role with the
+- **Templates.** M1 ships seven definition-only templates from the `@hare/templates` registry (T0–T2,
+  `04-templates.md` §3). The first, `assistant`, is a general personal assistant. Its instructions are Tern's role with the
   personal parts removed, plus the tone of the old `general-assistant` template (`packages/config/src/templates.ts`).
   Its default model is the cheapest priced tool-calling Workers AI model, with fallback Gemma.
-  `resolve(template, overrides)` deep-merges the overrides and parses the result. Locked paths wait for a second
-  template.
+  `resolve(template, overrides)` deep-merges the overrides, rejects overrides on locked paths, and parses the result.
 - **Withheld (set by hare, never in the definition):**
   - the gateway id and its metadata;
   - `getAIBinding`, provider keys, and `LanguageModel` objects;
@@ -261,32 +266,159 @@ Left in Tern and out of M1: code execution, browser, skills, sub-agents, events 
 
 ## 6. Spend: ledger, caps, catalog
 
-- **Prices.**
-  - Workers AI prices come from `model_catalog`, refreshed daily by the hare-agents cron (Tern's `refreshCatalog`
-    writes to D1 instead of DO SQLite).
-  - Gateway catalog models (typed `<author>/<model>` ids) are offered too. Their cost is the **gateway-reported cost**
-    whenever the catalog has no price **[verify: per-request cost from the response or the logs API by
-    `cf-aig-log-id`]**.
-  - A step whose cost is not known yet is recorded as a pending charge at the catalog estimate (or the model's
-    recent average). It settles to the gateway cost in `onChatResponse`. Caps count pending charges. Nothing is
-    ever "unknown" in the ledger (lesson 3).
-- **Gate (`beforeTurn`).** The turn is refused if the org or the agent is suspended, if `balance ≤ 0`, if today's
-  org spend ≥ the org cap, or if today's agent spend ≥ `limits.dailyCapUsd`.
-  - Refusal is a `data-hare-notice` part with fallback text, so the client shows why.
-  - Today is computed in the definition's timezone.
-- **Charge.** Each step is charged as `cost × markup`. One `db.batch` inserts the entry (idempotent on `ref`) and
-  decrements the balance.
-  - The meters: `tokens` per step; `compaction` (summary `generateText` usage); `web_search` per call at a flat
-    platform price; `voice_sec` at call end.
-  - Reminder turns are ordinary turns.
-- **DO detail.** Tern's `spend.ts` turn table stays in each DO, for per-turn cost in the chat UI.
-- **Backstop.** An AI Gateway Policy on `hare-prod` with a per-`org` daily budget (split by metadata value) and a
-  global daily budget. `classifyChatError` treats a budget 429 as fatal, not retryable.
-- **Admin.**
-  - Grant (a `grant` entry plus the balance in one batch).
-  - Set the org cap and markup.
-  - Suspend an org or an agent.
-  - Toggle voice for an org.
+Andrew's bar (2026-12-21): charge-after-step is fine, as long as the ledger is tested like money. The design below
+follows the usual rules for prepaid credit ledgers (double-entry and payments practice: Stripe's idempotency keys,
+append-only journals, integer minor units) cut down to what one D1 database gives for free.
+
+### Money
+
+- Every amount is an **integer in micro-USD** (1 USD = 1 000 000). No floats are stored, summed or compared.
+  JavaScript numbers are exact integers up to 2^53, about 9 billion USD in micro-USD, so plain `number` is safe; the
+  helpers assert `Number.isSafeInteger` on every result.
+- Prices are integers too: micro-USD per million tokens (so `$0.011/M` is `11 000`), per web search call, and per
+  voice second. Cost of a step is `ceil(tokens × price / 1 000 000)` per token class, summed.
+- Markup is integer basis points: `charge = ceil(base × markup_bps / 10 000)`.
+- **Rounding**: one `ceil` per entry, never per token and never on a running total, so hare never undercharges and
+  the error is under 1 micro-USD per entry. Shown amounts round half-even only at display time.
+- Floats appear only at boundaries and are converted once by parsing the decimal string, not by multiplying a float:
+  gateway-reported USD costs (A9) and Unified Billing cents (×10 000, L9).
+
+### Entries and balance
+
+- `ledger_entries` is **append-only** (§2 triggers). Nothing is edited; a mistake is fixed by an `adjust` entry that
+  names the entry it corrects.
+- The **balance is derived**: `org_billing.balance_micro_usd` is a cache of `Σ micro_usd` for the org. It is written
+  only inside the same `db.batch` as the entry that changes it, and the reconcile job asserts the invariant.
+- **Idempotency key per step.** `ref = {orgId}:{turnId}:{step}:{meter}` where `turnId` is Think's request id for
+  the turn (reminder turns use the schedule id plus fire time). Grants use `grant:{uuid}` minted by the admin form,
+  so a double-submitted form grants once.
+- **Charge** is one `db.batch` (a D1 batch is a single transaction):
+
+  ```sql
+  INSERT INTO ledger_entries (id, ref, organization_id, micro_usd, …) VALUES (:id, :ref, :org, -:amt, …)
+    ON CONFLICT (ref) DO NOTHING;
+  UPDATE org_billing SET balance_micro_usd = balance_micro_usd - :amt
+    WHERE organization_id = :org AND EXISTS (SELECT 1 FROM ledger_entries WHERE id = :id);
+  ```
+
+  A replayed step finds its `ref` taken, the insert does nothing, the new `:id` never exists, and the balance is not
+  touched. No read-then-write race exists, because both statements run in one transaction.
+- **Concurrency.** Every member has their own thread (DO), so one org can have several turns running. D1 runs each
+  database in a single writer, and a batch is atomic, so per-org serialization comes free; a `HareLedger` DO would
+  add a hop and a second source of truth for nothing.
+
+### Gates and the overdraft bound
+
+- **Turn gate (`beforeTurn`).** Refuse if the org or agent is suspended, `balance ≤ 0`, today's org spend ≥ the org
+  cap, or today's agent spend ≥ `limits.dailyCapUsd`. "Today" is computed in the definition's timezone. Refusal is a
+  `data-hare-notice` part with fallback text.
+- **Step gate.** The loop's stop condition re-reads the balance and caps after each charged step and ends the turn
+  with a notice when either is exhausted **[verify: Think 0.26 exposes the AI SDK `stopWhen`/`prepareStep` to
+  subclasses; else abort the turn from `onStepEnd`]**.
+- **Bound.** A step starts only with a positive balance, so the overdraft is at most **one step per in-flight turn
+  in the org**, and each step is bounded by `maxSteps`' per-step token ceiling (context window × input price + max
+  output × output price). The AI Gateway Policy per-org daily budget is the hard backstop above that.
+- Caps are read from the ledger (`Σ` over today's entries, index on (`organization_id`, `at`)), so a cap and the
+  balance can never disagree.
+
+### Meters
+
+- `tokens` per step, priced from `model_catalog`; the entry records the model that answered and the fallback flag
+  (L4).
+- `compaction` for the summary `generateText` usage.
+- `web_search` per call at a flat platform price.
+- `voice_sec` at call end (A8), priced per second from the catalog's STT/TTS prices.
+- Reminder turns are ordinary turns. Tern's `spend.ts` turn table stays in each DO, for per-turn cost in the chat UI.
+- **Workers AI only at launch** (decision 3), so every M1 price comes from the catalog and no charge is ever
+  "pending" or "unknown" (L3). Models without a catalog price are not offered. Gateway-priced models, with
+  pending→settled charges, arrive in A9.
+
+### Reconciliation
+
+An hourly cron in hare-agents, for each org with entries in the window:
+
+1. **Balance invariant.** `balance_micro_usd = Σ micro_usd`. Any drift is a bug: the run records `drift`, alerts, and
+   does not auto-correct.
+2. **Gateway check.** Sum `base_micro_usd` of `tokens` and `compaction` entries and compare with AI Gateway's cost for
+   the same window grouped by `metadataValue(key: "org")` (GraphQL analytics, as in 02 §8). Drift above
+   `max(2 %, 10 000 µ$)` records `drift` and alerts. An admin settles it with an `adjust` entry; nothing is
+   auto-adjusted in M1.
+3. Each run writes `reconcile_runs` rows, shown on the admin page (W4).
+
+### Backstop and admin
+
+- An AI Gateway Policy on `hare-prod`: per-`org` daily budget (split by metadata value) and a global daily budget.
+  `classifyChatError` treats a budget 429 as fatal, not retryable.
+- Admin functions in `@hare/data`: grant (entry + balance in one batch), set the org cap and markup, suspend an org or
+  agent, toggle voice for an org.
+
+### A5 test list
+
+Every item is a test in A5's PR, in workerd against miniflare D1. A5 is not done until each one passes.
+
+| Area | Test |
+|---|---|
+| Idempotent replay | The same step charged twice (sequentially, and twice in one `Promise.all`) yields one entry and one decrement. A replayed grant `ref` grants once. A retried `onStepEnd` after a thrown error does not double-charge |
+| Concurrent steps | 20 charges for one org from 5 simulated threads in parallel: entries = 20, balance = start − Σ, no lost update. Charges for two orgs in parallel never touch each other's balance |
+| Cap boundaries | Spend exactly at the cap refuses; one micro-USD below allows. Org cap and agent cap each block on their own. The day boundary follows the definition's timezone, including a DST change day |
+| Overdraft bound | With a balance smaller than one step, the step runs, the balance goes negative by at most that step's cost, and the next step and the next turn are refused. With N threads running, the overdraft is ≤ N steps |
+| Rounding | `ceil` per entry: a 1-token step at `$0.011/M` costs 1 µ$, never 0. Markup of 12 500 bps on 3 µ$ is 4 µ$. Every result is a safe integer; a float input throws |
+| Append-only | `UPDATE` or `DELETE` on `ledger_entries` aborts. An `adjust` entry corrects a charge and the balance follows |
+| Balance invariant | After every test, `balance_micro_usd = Σ micro_usd` per org (a shared `afterEach` helper) |
+| Reconciliation job | With gateway costs stubbed at the analytics boundary: equal sums → `ok`; a 5 % gap → `drift` and an alert; a corrupted balance → `drift` on the invariant; a re-run over the same window writes no duplicate rows |
+| Gates | Zero balance, suspended org, suspended agent, and each cap refuse with a `data-hare-notice`; a reminder turn is gated and charged like a user turn |
+| Meters | Compaction charged; web search charged per call; a fallback turn charged at the fallback model's price with `fallback = true` |
+| Property-based (fast-check) | For any sequence of grants, charges, replays and adjusts in any order and interleaving: (1) the balance equals the sum of entries; (2) each `ref` appears at most once; (3) every amount is an integer; (4) the charged total is ≥ the exact rational cost and < it + 1 µ$ per entry; (5) markup is monotonic in base cost; (6) the balance never drops below −(in-flight turns × max step cost) |
+
+## 6a. Gateway models and BYOK (unit A9)
+
+Andrew: "any reason we could not let them BYOK?" No blocker. It comes after A5 for two reasons: a BYOK turn still
+has to be metered (the platform fee) and capped, so the ledger has to exist first; and BYOK only matters for the
+gateway catalog providers (Anthropic, OpenAI, Google, …), which also wait for A9, because launch is Workers AI only.
+Workers AI models (`@cf/…`) are Cloudflare's own and cannot take a customer key.
+
+### Where an org's key can live
+
+| Option | How | Verdict |
+|---|---|---|
+| A. One gateway per org, key stored on it | Create a gateway per org through the API and store the org's key on it (BYOK "Provider Keys") | **No.** An account has at most 20 gateways (paid plan), and we keep one named gateway per project |
+| B. Stored keys on `hare-prod`, one alias per org | Secrets Store secret `hare-prod_{provider}_{orgId}`; requests send `byokAlias` (`cf-aig-byok-alias`) | **No, except maybe for a few large orgs later.** Secrets Store allows 100 secrets in one store per account, so about 100 org keys in total. Cloudflare's docs say the alias header is read only on provider-passthrough requests, and that Unified Billing endpoints consult only the `default` alias, then fall through to credits, so a missing alias could silently bill hare. Hare would also need a Worker token with account-wide Secrets Store write. And a key under `default` would take precedence over credits for every org (L9) |
+| C. **Key sent per request (recommended)** | Hare stores the key encrypted and builds the model as an AI SDK provider object (`createAnthropic({ apiKey })`, `createOpenAI`, `createGoogleGenerativeAI`), wrapped as `ai(model, { vendorKey: "request", metadata })`. The request still goes through `hare-prod`, so logs, metadata, Policy budgets and spend limits apply | **Yes.** No per-account limits; one code path. A key on the request comes first in AI Gateway's credential order, so a BYOK turn never falls through to Unified Billing |
+
+### Storage (option C)
+
+- Table `org_provider_keys`: `organization_id`, `provider`, `ciphertext`, `iv`, `last4`, `status`, `created_by`,
+  `verified_at`, `rotated_at`. One active key per org and provider.
+- Envelope encryption with WebCrypto AES-256-GCM: a random 96-bit IV per row, additional data `{orgId}:{provider}`
+  (so a row copied to another org fails to decrypt), under a key-encryption key `BYOK_KEK` held as one Secrets Store
+  secret bound to both Workers (a Worker secret works too). The KEK never touches D1. Rotating it re-wraps every row
+  in a script.
+- Plaintext exists only in hare-web while saving (a test call against the provider, then encrypt) and in `HareChat`
+  memory for the turn. It is never returned to a client (the UI shows `last4`), never logged (`redact` patterns for
+  `sk-…`, `sk-ant-…`, `AIza…`), never in the definition, and never reachable from extension code.
+- Owner and admin can add, test, rotate and delete. Deleting the org deletes its keys.
+
+### Billing
+
+- A BYOK step is charged a `byok_fee`, not token markup: `max(floor, fee_bps × gateway-estimated cost)`, with the
+  floor and rate set per org by the platform admin **[Andrew to set values]**. The gateway still estimates cost for
+  known models, so the fee and the reconcile job have a number to use.
+- The org still needs a positive balance (the fee is debited), and caps apply to the fees. Entries record
+  `credential = byok`.
+- `vendorKey` belongs to the model it is set on, so a fallback leg without a key (for example Workers AI) is charged
+  as an ordinary credits step with `fallback = true`. The UI says which credential paid each step (L9).
+
+### Risks
+
+1. **Key custody.** A D1 leak alone exposes nothing; a D1 leak plus the KEK exposes every key. Mitigations: the KEK
+   lives only in Secrets Store, keys are decrypted only in `HareChat`, and nothing renders plaintext.
+2. **Silent platform billing** if a key is dropped on the way. Mitigated by option C's credential order and an A9 test
+   that a missing or invalid key fails the turn with a notice.
+3. **Caps mean different things.** Hare's caps limit fees, not the org's provider bill. The settings page says so,
+   and an org can add a gateway spend limit on its own metadata value later.
+4. **Support load.** Provider quota and auth errors become `data-hare-notice` parts that name the provider and say
+   "your key".
+5. **Cross-tenant cache.** Gateway caching stays off on `hare-prod`, so a cached response never crosses orgs.
 
 ## Lessons from Tern (2026-12-21)
 
@@ -307,13 +439,17 @@ Verified in Tern production. Each lesson is a requirement of the units named, an
 ## 7. Units
 
 Each unit is one PR, merged to `main` one at a time. Every PR passes `bun check` and `bun run test`, ships its
-tests, and keeps the old app building. Unit IDs:
+tests, and keeps the old app building. Every unit runs the Compound Engineering loop: `ce-work` to build it,
+`ce-simplify-code`, then `ce-code-review` with its receipt in the PR body, and `ce-compound` when the unit taught a
+lesson worth keeping. Unit IDs:
 
 - `D` delete
 - `F` foundation
 - `A` agent
 - `W` web
 - `P` deploy
+- `R` production reset
+- `T` templates (`04-templates.md`)
 
 | Unit | Scope | Tests | Depends on |
 |---|---|---|---|
@@ -321,33 +457,61 @@ tests, and keeps the old app building. Unit IDs:
 | **D2** 🔥 Tauri | Delete `apps/tauri`, the `tauri:*`/`build:tauri` scripts, `scripts/sync-tauri-routes.ts`, and the `sync-tauri` check | Existing suite | D1 |
 | **D3** 🔥 SDK | Delete `packages/sdk`, `apps/web/content/sdk`, and the docs routes importing `hareai`. Andrew runs `npm deprecate hareai` | Existing suite | D2 |
 | **F1** 🏗️ Scaffold | Empty `apps/hare-web` (Start + Tailwind 4 + shadcn init + AI Elements registry) and `apps/hare-agents` (Worker, `HareChat` stub, DO migration `v1`); `packages/{definition,kit,data}` skeletons; pins, check-catalog exception, vitest projects, turbo tasks; auxiliary-worker dev | One workerd smoke test per app; `bun check` green | — |
-| **F2** 🗃️ Data | `@hare/data` schema (§2) incl. Better Auth tables generated for the plugins; migration `0000`; `db:check` + `db:sql-ratchet`; `db-migrate.yml` → `hare` with recovery-point check; `scripts/check-pending-migrations.sh` | `applyD1Migrations` in vitest; `ref` uniqueness; `db:check` passes on a clean tree and fails on drift | F1 |
+| **F2** 🗃️ Data | `@hare/data` schema (§2) incl. Better Auth tables generated for the plugins; migration `0000`; `db:check` + `db:sql-ratchet`; `db-migrate.yml` → the new `migrations_dir` with recovery-point check; `scripts/check-pending-migrations.sh` | `applyD1Migrations` in vitest; `ref` uniqueness; `db:check` passes on a clean tree and fails on drift | F1 |
 | **A1** 📦 Definition | `@hare/definition` (§3), the `assistant` template, `resolve()`; `effectiveEffort(def, catalog)` → an effort or `provider-default` (L1); `messageConcurrency` (L6); `requestTimeoutMs`/fallback (L4); voice and STT ids from the catalog, no enums (L5) | Defaults parse; bounds; compaction refine; template resolves and round-trips; withheld keys rejected; `effectiveEffort` never returns "none" for a model whose effort is unknown or unsettable (L1) | F1 |
 | **A2** 📦 Kit | Port Tern helpers (§5) as plain functions, with Tern's tests and `test/fixtures/workers-ai-models.json` | Ported `catalog`, `spend`, `history`, `search`, `redact`, `voice-bridge`, `tools` tests | F1 |
-| **P1** 🚀 Deploy | Workers Builds for both Workers (§9); custom domains; secrets; `hare-prod` gateway + Policy; Unified Billing credits. No BYOK key under alias `default` unless intended, because it takes precedence over credits (L9). Runbook `docs/revamp/runbook.md`. First deploy of the skeletons | Build passes; deploy gate fails with a pending migration, passes after dispatch | F2 |
-| **F3** 🔐 Auth + orgs | Better Auth in hare-web (§4); sign-in page; org switcher + create org; personal org + `org_billing` hook; auth middleware for server functions | Sign-up creates personal org and billing row; non-member denied; admin-only guard; JWKS served | F2 |
+| **R1** 💥 Reset `hare-db` (**destructive; stops for Andrew's explicit go-ahead in-session right before step 3; no agent runs it unattended**) | The PR adds `scripts/reset-hare-db.sh` and its runbook section; running it is a separate, attended step. 1. Record a D1 Time Travel bookmark (`wrangler d1 time-travel info hare-db`) and export the database (`wrangler d1 export hare-db --remote`) to `~/.cache/hare-revamp/hare-db-<date>.sql`, outside the repo. 2. Take the old `hare` Worker down at the same moment (remove its routes and custom domain, disable its deploy pipeline), since it cannot run on the new schema. 3. Drop every old table, `d1_migrations` included, from a list read from `sqlite_master` (skipping `_cf_KV` and `sqlite_*`). 4. Dispatch `db-migrate.yml` to apply the new `0000` through the manual migration gate (§2). The script refuses to run without the bookmark and export files, a typed confirmation of the database name, and the break-glass variable | On a local D1 with the old migrations `0000`–`0008` applied and seeded: the script drops all 25 old tables, keeps `_cf_KV`, and the new `0000` then applies cleanly; it refuses without the confirmation, without the export file, or outside the break-glass variable; `check-pending-migrations.sh` fails before step 4 and passes after | F2 |
+| **P1** 🚀 Deploy | Workers Builds for both Workers (§9); custom domains; secrets; `hare-prod` gateway + Policy; Unified Billing credits. No BYOK key under alias `default` unless intended, because it takes precedence over credits (L9). Runbook `docs/revamp/runbook.md`. First deploy of the skeletons | Build passes; deploy gate fails with a pending migration, passes after dispatch | F2, R1 |
+| **F3** 🔐 Auth + orgs | Better Auth in hare-web (§4); sign-in page; org switcher + create org; personal org + `org_billing` hook; auth middleware for server functions; platform admin bootstrapped through the admin plugin's `adminUserIds` (Andrew signs in with GitHub after R1 and is made admin; nothing is imported) | Sign-up creates personal org and billing row; non-member denied; admin-only guard; JWKS served | F2 |
 | **F4** 🔑 Connect token | `connectToken` server function; hare-agents `authorize` hooks; header stripping | Valid token connects; wrong `do`/`cls`, expired, missing, or wrong-origin token gets 403; spoofed `x-hare-*` dropped | F3 |
-| **A3** 📈 Catalog | Cron refresh into `model_catalog` for chat, TTS (with speakers: aura-1, aura-2-en/es, gateway `elevenlabs/*`, `inworld/tts-2`) and STT models, with prices (L5); gateway catalog ids **[verify: list endpoint; else typed ids accepted through the combobox and priced by the gateway]**; `offeredModels(kind)` (tool-calling for chat, not deprecated) | Refresh from fixture; failure keeps last good; TTS speakers parsed; unpriced gateway models offered and flagged "priced by gateway" | F2, A2 |
-| **A4** 🤖 HareChat core | §5 hooks without tools or voice: definition load per turn, string model + `getGateway` metadata, effective reasoning effort, request timeout + `createAI` `fallback` (L4), `messageConcurrency` (L6), context blocks, compaction, runtime settings, history pager and search callables, suspended refusal | Stub-model chat round-trip (Tern `test/worker.ts` pattern); new version applies next turn; gateway metadata present; **the outgoing request carries `reasoning` for a Workers AI id and for each gateway catalog id prefix (`google/*`, `anthropic/*`, `openai/*`) (L2)**; a hung model times out and the fallback answers (L4); a second message while busy queues; compaction fires from reported usage; suspended agent refused | A1, A2, F4 |
-| **A5** 💰 Ledger + caps | §6: gate, per-step charge, compaction charge, notices, DO turn table; gateway-reported cost for unpriced models with pending→settled charges (L3); records the answering model and the fallback flag (L4); `grant`/`setCaps`/`suspend` functions in `@hare/data` | Zero balance blocks the next turn; replayed step charged once; org and agent caps block; markup math; compaction charged; an unpriced gateway turn settles to the gateway cost and is never 0 or "unknown"; pending charges count toward caps; a fallback turn is charged at the fallback model's price | A4, A3 |
+| **A3** 📈 Catalog | Cron refresh into `model_catalog` of the **Workers AI** chat, TTS (with speakers: aura-1, aura-2-en/es) and STT models, with integer prices (L5, §6); `offeredModels(kind)` (priced, tool-calling for chat, not deprecated). Gateway catalog models wait for A9 | Refresh from fixture; failure keeps last good; TTS speakers parsed; prices parsed to integers exactly; an unpriced model is not offered | F2, A2 |
+| **A4** 🤖 HareChat core | §5 hooks without tools or voice: definition load per turn, string model + `getGateway` metadata, effective reasoning effort, request timeout + `createAI` `fallback` (L4), `messageConcurrency` (L6), context blocks, compaction, runtime settings, history pager and search callables, suspended refusal | Stub-model chat round-trip (Tern `test/worker.ts` pattern); new version applies next turn; gateway metadata present; **the outgoing request carries `reasoning` for each Workers AI model whose catalog lists efforts (L2; gateway prefixes are proved in A9)**; a hung model times out and the fallback answers (L4); a second message while busy queues; compaction fires from reported usage; suspended agent refused | A1, A2, F4 |
+| **A5** 💰 Ledger + caps | §6: integer micro-USD money helpers; append-only `ledger_entries` (triggers) with a derived, checked balance; turn gate and step gate; per-step charge with `ref` idempotency in one `db.batch`; compaction charge; notices; DO turn table; records the answering model and the fallback flag (L4); hourly reconcile cron (balance invariant + AI Gateway cost by `org`) into `reconcile_runs`; `grant`/`adjust`/`setCaps`/`suspend` in `@hare/data` | See "A5 test list" below. All of it runs in workerd against real D1 (miniflare), never a mocked database | A4, A3 |
 | **A6** 🧰 Tools | Definition-driven `#turnTools`: tool search, web search (metered per call), web fetch, reminders (limits), history search, workspace toggle, result cap | Disabled tools unreachable through search; cap applied; reminder fires a turn that is charged; reminder limits enforced; web search charged | A5 |
 | **A7** 🔌 MCP + OAuth | Reconcile `def.mcp.servers` per DO (`addMcpServer`/`removeMcpServer`); OAuth callback route; status and connect callables; URL host checks on save; MCP section in settings UI | Tern `test/mcp-server.ts`: tools reachable via search; removed server disconnects; callback allowed, other unauthenticated paths 403; private and hare hosts rejected | A6, W3 |
-| **A8** 🎙️ Voice | `onCallStart` gate; STT and TTS model and speaker from the definition, resolved against the catalog including gateway TTS (L5); `speakable` + turn instructions; `voice_sec` charge at the catalog price; voice button in chat | Disabled agent or org rejects the call; transcriber and TTS provider chosen from the definition ids; an unknown speaker is rejected on save; seconds charged once | A5, W2 |
-| **W1** 🧱 Web shell | Layout (shadcn Sidebar block), org switcher, agents list (Item), "New agent" (template + name + model combobox from `offeredModels` showing prices, accepting typed gateway ids), server functions with TanStack Query. shadcn components and blocks at defaults; no custom CSS (L7) | Create requires admin role; unoffered model rejected; list scoped to the active org | F3, A1, A3 |
+| **A8** 🎙️ Voice (in M1, metered) | `onCallStart` gate; STT and TTS model and speaker from the definition, resolved against the Workers AI catalog (L5; gateway TTS such as `elevenlabs/*` and `inworld/tts-2` arrives with A9); `speakable` + turn instructions; `voice_sec` charge at the catalog price; voice button in chat | Disabled agent or org rejects the call; transcriber and TTS provider chosen from the definition ids; an unknown speaker is rejected on save; seconds charged once | A5, W2 |
+| **W1** 🧱 Web shell | Layout (shadcn Sidebar block), org switcher, agents list (Item), "New agent" (template picker over the T0 registry + name + model combobox from `offeredModels` showing prices; typed gateway ids arrive with A9), server functions with TanStack Query. shadcn components and blocks at defaults; no custom CSS (L7) | Create requires admin role; unoffered model rejected; list scoped to the active org; only live templates listed | F3, A1, A3, T0 |
 | **W2** 💬 Chat | AI Elements over `useAgentChat` with `hare_token`, reconnect refresh, history pager, tool rows (`Tool`, `CodeBlock`), reasoning, notices, per-turn cost and the model that answered. Sending while a reply runs, with queued messages shown and cancelable (L6). Basic chat UX is in scope (L8): stop, retry a failed reply, edit and resend, copy, visible error states, draft persistence, mobile layout. Port `tern/src/client/chat.tsx`, `tools.tsx` | Token refresh on reconnect; unknown-part fallback renders; send while busy queues and cancel removes; retry and edit resend; draft survives reload; manual smoke on prod, desktop and mobile | W1, A4 |
-| **W3** ⚙️ Settings | TanStack Form over `AgentDefinitionV1` sections with shadcn Field, Tabs and Separator (L7). Every picker comes from the live catalog with prices: chat model combobox, fallback, effort, TTS model and speaker, STT model (L5). Every field shows the value actually sent: effective effort or "provider default", never an implied default (L1). Also compaction thresholds and message concurrency. Save creates a version; memory editor through a callable (port `tern/src/client/settings.tsx`) | Save validates and creates an immutable version; member cannot edit; invalid model, speaker or URL rejected server-side; the effort shown equals what A4 sends, for a catalog model, a gateway id and a model with no settable effort | W1, A6 |
-| **W4** 💳 Usage + admin | Org usage page (balance, TanStack Table ledger with model, fallback and cost source, today per agent, org cap); admin page (orgs, grant, caps, markup, suspend, voice toggle, and the platform's Unified Billing balance). Every amount is labeled with its unit; Unified Billing API amounts are cents. Each charge shows which credential paid: Unified Billing credits or a stored BYOK key (alias `default` wins) (L9). shadcn components at defaults (L7) | Admin-only functions; grant writes entry + balance; suspend blocks `connectToken`; cents↔micro-USD conversion is tested both ways | W1, A5 |
-| **W5** ✉️ Invites (optional) | Org invite by link through the org plugin (no email) | Invitee joins with member role; expired link refused | F3, W1 |
+| **W3** ⚙️ Settings | TanStack Form over `AgentDefinitionV1` sections with shadcn Field, Tabs and Separator (L7). Every picker comes from the live catalog with prices: chat model combobox, fallback, effort, TTS model and speaker, STT model (L5). Every field shows the value actually sent: effective effort or "provider default", never an implied default (L1). Also compaction thresholds and message concurrency. Save creates a version; memory editor through a callable (port `tern/src/client/settings.tsx`) | Save validates and creates an immutable version; member cannot edit; invalid model, speaker or URL rejected server-side; the effort shown equals what A4 sends, for a catalog model and a model with no settable effort (gateway ids in A9) | W1, A6 |
+| **W4** 💳 Usage + admin | Org usage page (balance, TanStack Table ledger with model, fallback and cost source, today per agent, org cap); admin page (orgs, grant, caps, markup, suspend, voice toggle, and the platform's Unified Billing balance). Every amount is labeled with its unit; Unified Billing API amounts are cents. Each charge shows which credential paid (`credential`: credits now, `byok` from A9) (L9). Reconcile runs and drift are listed. shadcn components at defaults (L7) | Admin-only functions; grant writes entry + balance; suspend blocks `connectToken`; cents↔micro-USD conversion is tested both ways | W1, A5 |
+| **A9** 🔑 Gateway models + BYOK | Turn on AI Gateway catalog models (`anthropic/*`, `openai/*`, `google/*`, …) on credits, and per-org BYOK, as designed in §6a: catalog refresh of gateway models; gateway-reported cost with pending→settled charges (L3); reasoning effort through `createAI` for each prefix (L2); `org_provider_keys` (envelope-encrypted) with add, test, rotate and delete; BYOK turns as model objects with `vendorKey: "request"`; `byok_fee` meter; gateway TTS voices; settings and usage UI for keys and the paying credential | An unpriced gateway turn settles to the gateway cost and is never 0 or "unknown"; pending charges count toward caps; the outgoing request carries `reasoning` for `google/*`, `anthropic/*`, `openai/*`; a BYOK turn sends the org's key, is charged only `byok_fee`, and records `credential = byok`; a fallback leg without a key is charged as credits; a revoked or invalid key fails the turn with a notice and never falls through to Unified Billing; key plaintext never appears in logs, errors, D1 or the definition; one org cannot use another org's key; deleting the org deletes its keys | A5, W3, W4 |
+| **T0** 🧩 Template system | `@hare/templates` (`04-templates.md` §2): `Template` type, registry, `LIVE_CAPABILITIES`, locks in `resolve()`, `template_version` on `agents`, `scripts/check-template-coverage.ts` with `templates/upstream.json`; `assistant` moves into the registry; the W1 picker reads it | The registry test file (`04-templates.md` §2, tests 1–5) over every template; a template with a non-live capability is not offered; a new upstream example dir fails the coverage check | A1; W1 builds on it |
+| **T1** 🧩 M1 templates, batch 1 | `web-researcher`, `notes`, `planner`, `support` (`04-templates.md` §3) | Registry tests; stub-model turn per template; `planner` reminder fires and is charged; `support` `product` block is read-only to the model | T0, A6 |
+| **T2** 🧩 M1 templates, batch 2 | `mcp-connector`, `voice-assistant` | Registry tests; `mcp-connector` setup adds a server through A7 OAuth; `voice-assistant` refuses to unlock `voice.enabled` and its call is gated and metered | T1, A7, A8 |
+| **W5** ✉️ Invites (low priority, last) | Org invite by link through the org plugin (no email) | Invitee joins with member role; expired link refused | F3, W1; scheduled after every other M1 unit |
 | **D4** 🔥 Retire old hare | After M1 acceptance and Andrew's sign-off, delete `apps/web` and every old package (§1); move pins into the catalog; drop old vitest aliases and e2e job; rewrite `CLAUDE.md`/`README.md` | `bun check` green on new code only | M1 accepted |
-| **D5** (Andrew, no PR) | Old Worker `hare` down; export then delete `hare-db`; delete Vectorize `hare-memory`, KV, R2 `hare-storage`; archive Stripe products | — | D4 |
+| **D5** (Andrew, no PR) | Delete the old Vectorize `hare-memory`, KV, R2 `hare-storage` and the old `hare` Worker script; archive Stripe products. `hare-db` stays: it is the new app's database since R1 | — | D4 |
 
 **Critical path:** F1 → F2 → F3 → F4 → A4 → A5 → A6 → W3 → A7.
 
 **Parallel lanes:**
 
 - after F1: A1, A2, D1–D3;
-- after F2: P1, A3;
-- after A5: W4, A8.
+- after F2: R1 (attended), then P1; A3;
+- after A5: W4, A8, then A9;
+- template units (T) as their capabilities land (§7a);
+- W5 last.
+
+### 7a. Template units after M1
+
+Later template units wait on a capability unit, each planned when its milestone starts. Details are in
+`04-templates.md` §4.
+
+| Unit | Templates | Waits on |
+|---|---|---|
+| T3 | `coder`, `project-manager`, `worker-builder` | C-code (extension tier, `LOADER`, skills) |
+| T4 | `browser-agent` | C-browser |
+| T5 | `research-team` | C-subagents |
+| T6 | `intake-forms`, `approval-report` | C-workflows, C-approvals |
+| T7 | `email-agent` | C-email |
+| T8 | `slack-bot`, `telegram-bot` | C-channels, credential vault |
+| T9 | `github-webhooks` | C-task (`HareTask`, webhooks) |
+| T10 | `knowledge-base` | C-ai-search |
+| T11 | `mcp-server`, `openapi-mcp`, `mcp-app` | C-mcp-server (M3); `openapi-mcp` also C-code |
+| T12 | `phone-agent` | C-telephony |
+| T13 | `media-studio` | A9, R2 files |
+| T14 | `coding-sandbox`, `github-issue-bot` | C-containers |
+| T15 | `paid-tools` | C-payments (not planned until there is demand) |
 
 **Audit steps 4–8 are skipped on purpose.** They would refactor old features (workflows, guardrails, deployments,
 the tool zoo, billing) inside code that D4 deletes wholesale. The safety items landed in #342.
@@ -385,7 +549,7 @@ Two Workers Builds projects on `andrew-bierman/hare`, both with root directory `
 
 Andrew's dashboard steps, which are not code:
 
-- Create D1 `hare`.
+- Approve and watch the `hare-db` reset (R1); no new database is created.
 - Connect both Workers Builds projects, with build variables `BUN_VERSION=1.5.x` **[verify the image honors it]**.
 - Set secrets: `BETTER_AUTH_SECRET`, `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET` (a new GitHub OAuth app for the new
   hostname), and `AI_GATEWAY_ID=hare-prod`.
@@ -398,16 +562,17 @@ hare-agents keeps the default DO code-update behavior. Gradual deploys come afte
 1. **Think is experimental and its storage is forward-only.** Pin exact versions. A Think bump is its own PR,
    tested with the stub-model suite before deploy. Rollback means fix-forward.
 2. **Unverified SDK paths:** a string `getModel` with `getGateway` metadata, reasoning effort for string ids (a
-   tested A4 requirement, L2), how the gateway reports per-request cost (A5, L3), and jwt-plugin custom claims. A4,
-   A5 and F4 prove each one first, and the fallbacks are named in §4/§5/§6.
+   tested A4 requirement, L2), the step-level stop condition (A5), how the gateway reports per-request cost (A9, L3),
+   and jwt-plugin custom claims. A4, A5, A9 and F4 prove each one first, and the fallbacks are named in §4–§6a.
 3. **Unmetered spend:** compaction, web search, voice, and reminder loops. Each has a meter or limit in A5/A6/A8.
-   The gateway Policy is the hard backstop. Overdraft is at most one turn per DO.
+   The gateway Policy is the hard backstop. Overdraft is at most one step per in-flight turn (§6).
 4. **Lockfile and catalog churn** while two dependency worlds coexist. Mitigations: direct pins plus the exception
    list, PRs merged one at a time, and rebase before merge.
 5. **MCP OAuth and SSRF.** The callback route is the only unauthenticated path. User-supplied MCP URLs are
    https-only, with IP literals, `*.biermancollective.com` and Cloudflare API hosts rejected.
-6. **A fresh D1 leaves any real old users behind.** Before D4, Andrew runs a read-only count on `hare-db` (users,
-   `creditsBalance > 0`, Stripe payments). Owed balances get a manual grant or a refund.
+6. **The `hare-db` reset is destructive.** It is safe only because production holds nothing to keep (§12.1: no
+   credits, no Stripe customers, no returning users). R1 takes a Time Travel bookmark and an export first, and an
+   agent never runs it without Andrew's go-ahead in the session.
 7. **A Workers Builds monorepo with bun 1.5** may need build image settings. P1 proves it on the skeletons before
    any feature lands.
 
@@ -417,21 +582,71 @@ hare-agents keeps the default DO code-update behavior. Gradual deploys come afte
 - The BYO-agent tier (`hare-connect`) and the agent directory.
 - Extensions (Dynamic Workers), code execution, browser, skills, and sub-agents.
 - Stripe, purchases, and the free tier.
-- The no-code builder and more than one template.
+- The no-code builder, and templates whose capabilities are not in M1 (`04-templates.md` lists them).
 - The task host, webhooks and events intake, messenger channels, and the credential vault.
 - MCP server exposure (`createMcpHandler`) and the OAuth provider for third-party clients.
 - Multi-thread conversations, version rollback UI, gradual deploys, and the upgrade sweeper.
-- Per-tenant analytics (Tail Worker/AE), nightly gateway reconcile, and email.
+- Per-tenant analytics (Tail Worker/AE) and email. (Gateway reconciliation is now in A5.)
 
-## 12. Open decisions for Andrew
+## 12. Decisions (Andrew, 2026-12-21)
 
-1. **A fresh D1 `hare` plus new hostnames**, with old hare left running until D4 (recommended), or migrating the old
-   `hare-db` in place.
-2. **A D1 ledger with charge-after-step** (overdraft ≤ one turn, recommended for M1), or 02's `HareLedger` DO with
-   reserve/hold.
-3. **Markup and default model.** Every live catalog model is offered (L5), gateway ones priced by the gateway.
-   Which markup (e.g. 1.25×), which default and fallback models, and should any gateway authors be hidden at
-   launch?
-4. **Who chats with an org's agent.** All members, each with their own thread and the org paying (recommended), or
-   owner and admins only. Also, is W5 (invite links) in M1?
-5. **Voice in M1** behind the admin org flag with `voice_sec` metering (A8), or moved to M2 with native.
+The questions this section used to hold, with Andrew's answers and what changed.
+
+### 1. Database: keep `hare-db`, reset it cleanly (R1)
+
+Andrew asked "why not just migrate it?", then decided: "i would keep same db, i don't want like db 2, or do it
+cleanly idc."
+
+**Why not migrate the data.** A read-only check of production `hare-db` (2026-12-21) found:
+
+| What | Count |
+|---|---|
+| Users | 6, all email + password (`credential` provider), none email-verified, no GitHub sign-ins |
+| Who they are | 3 are Andrew's own (his account and two `+alias` test accounts); 3 are outside sign-ups (one in Jun 2026, two in Nov 2026) whose only session is the sign-up itself |
+| Workspaces / members | 7 / 4 |
+| Agents / versions / deployments | 4 / 1 / 1 |
+| Conversations / messages | 0 / 0 |
+| Usage rows | 6 |
+| Credits / Stripe | no `creditsBalance` column (that migration never applied); 0 Stripe customers; every workspace on plan `free` |
+| Migrations | 9 of the repo's migrations applied (`0000`–`0008`, last on 2026-04-06); 27 tables |
+
+What each path would cost:
+
+| Path | Cost | What it buys |
+|---|---|---|
+| In-place schema migration | A chain of `DROP`/rewrite migrations on production across 25 tables, past the M1 additive-only rule, plus tests that rebuild the old schema; the old `user`/`account`/`session`/`verification` tables have the same names as Better Auth 1.6's but a different shape | Nothing: no row in them is worth keeping |
+| Import users and accounts | An import script with tests | Nothing: all 6 users signed up with email + password and new hare is GitHub-only, so an imported `account` row cannot sign anyone in. A GitHub sign-in with the same email would create a fresh user anyway |
+| **Reset in place (decided)** | R1: bookmark, export, old Worker down, drop all old tables, apply new `0000`. One attended run | Same database name and binding, a clean schema, nothing to keep compatible. Andrew signs in with GitHub and gets a new personal org; the old agents' settings do not map to the new definition and are not carried over |
+
+R1 is destructive on production and stops for Andrew's explicit go-ahead in-session right before the drop. The
+export stays in `~/.cache/hare-revamp/`, and D1 Time Travel can restore the bookmark for 30 days on the paid plan.
+
+### 2. Ledger: D1, charge-after-step, tested like money
+
+Yes, with the bar in §6: integer micro-USD, append-only entries, a `ref` idempotency key per step, a derived and
+checked balance, a step gate that bounds overdraft to one step per in-flight turn, hourly reconciliation against AI
+Gateway, and A5's explicit test list including fast-check properties.
+
+### 3. Models: Workers AI only at launch; BYOK after A5
+
+- Launch offers only priced Workers AI models from the live catalog (A3). Default model: the cheapest priced
+  tool-calling Workers AI model, fallback Gemma (unchanged).
+- Gateway catalog models and per-org BYOK arrive together in A9, after A5 (§6a). BYOK pays a platform fee instead of
+  token markup.
+- **Still open:** the markup value (`markup_bps`; 1.25× is the placeholder) and the BYOK fee floor and rate.
+
+### 4. Who chats with an org's agents
+
+Every member chats with the org's agents, each in their own thread, and the org pays. Invite links (W5) are low
+priority: W5 stays in M1 but is scheduled last.
+
+### 5. Voice
+
+In M1: A8 stays, behind the admin org flag, metered as `voice_sec`, on Workers AI STT and TTS until A9 adds gateway
+voices.
+
+### 6. Templates (new requirement)
+
+"Pretty much everything buildable on CF agents via their templates we need to have ready to go." `04-templates.md`
+inventories Cloudflare's agent templates and examples, designs the template system, marks the M1 set, and adds the
+T units to §7.
