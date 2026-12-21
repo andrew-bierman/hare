@@ -17,6 +17,26 @@ export const AGENT_HEADER = 'x-hare-agent'
 
 const forbidden = () => new Response('Forbidden', { status: 403 })
 
+/** Drops every client-sent `x-hare-*` header. */
+function withoutHareHeaders(request: Request) {
+	const headers = new Headers(request.headers)
+	for (const key of [...headers.keys()]) if (key.startsWith('x-hare-')) headers.delete(key)
+	return headers
+}
+
+/**
+ * The MCP OAuth callback: a provider's redirect back to `/agents/hare-chat/{name}/callback` with a `state`.
+ * It is the one route without a connect token (the browser arrives from the provider, not from hare-web);
+ * the SDK redeems `state` only for a sign-in this instance started, and answers anything else with an error.
+ */
+function isOAuthCallback(request: Request, route: { className: string; name: string }) {
+	if (request.method !== 'GET' || request.headers.get('upgrade')) return false
+	const url = new URL(request.url)
+	if (!url.searchParams.get('state')) return false
+	const cls = Object.entries(CONNECT_CLASSES).find(([, name]) => name === route.className)?.[0]
+	return !!cls && url.pathname === `/agents/${cls}/${encodeURIComponent(route.name)}/callback`
+}
+
 /**
  * Verifies the connect token for a matched agent route and returns the request to forward, with
  * hare's identity headers set from the token, or a 403.
@@ -28,6 +48,9 @@ export async function authorize(
 ): Promise<Request | Response> {
 	const issuer = env.HARE_WEB_ORIGIN
 	if (!issuer) return forbidden()
+	// No identity headers: the callback acts for whoever started the sign-in, which `state` already names.
+	if (isOAuthCallback(request, route))
+		return new Request(request, { headers: withoutHareHeaders(request) })
 	// Browsers always send Origin on a WebSocket upgrade; native clients and same-origin GETs may not.
 	const origin = request.headers.get('origin')
 	if (origin && origin !== issuer) return forbidden()
@@ -53,8 +76,7 @@ export async function authorize(
 	if (CONNECT_CLASSES[claims.cls] !== route.className || claims.do !== route.name)
 		return forbidden()
 
-	const headers = new Headers(request.headers)
-	for (const key of [...headers.keys()]) if (key.startsWith('x-hare-')) headers.delete(key)
+	const headers = withoutHareHeaders(request)
 	headers.set(USER_HEADER, claims.sub)
 	headers.set(ORG_HEADER, claims.oid)
 	headers.set(AGENT_HEADER, claims.aid)

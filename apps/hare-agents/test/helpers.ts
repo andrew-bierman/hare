@@ -2,7 +2,7 @@ import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { CONNECT_AUDIENCE, type ConnectClaims, connectInstanceName } from '@hare/data/connect'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
-import { expect, vi } from 'vitest'
+import { afterAll, beforeAll, expect, vi } from 'vitest'
 
 export const ORIGIN = 'https://hare.test'
 
@@ -217,4 +217,25 @@ export async function ask(agentId: string, text: string) {
 	const reply = await streamedText(frames, sendChat(ws, text).request)
 	ws.close()
 	return reply
+}
+
+/**
+ * Answers the agent's fetches to each server's origin with that server, for the current test file. The
+ * agent and the tests share one isolate, so the agent's outbound fetches reach the stand-in too.
+ */
+export function serveFakes(
+	servers: Array<{ origin: string; fetch(request: Request): Promise<Response> }>,
+) {
+	let spy: ReturnType<typeof vi.spyOn> | undefined
+	beforeAll(() => {
+		const realFetch = globalThis.fetch
+		spy = vi
+			.spyOn(globalThis, 'fetch')
+			.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+				const url = input instanceof Request ? input.url : String(input)
+				const fake = servers.find((s) => s.origin === new URL(url).origin)
+				return fake ? fake.fetch(new Request(input, init)) : realFetch(input, init)
+			})
+	})
+	afterAll(() => spy?.mockRestore())
 }

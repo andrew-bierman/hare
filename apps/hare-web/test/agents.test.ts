@@ -2,10 +2,11 @@ import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { createDb } from '@hare/data'
 import { agentVersions, modelCatalog } from '@hare/data/schema'
+import { mcpUrlProblem } from '@hare/definition'
 import { LIVE_CAPABILITIES, offeredTemplates } from '@hare/templates'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { agentSettings, mcpUrlProblem, saveAgentSettings } from '../src/lib/agent-settings.server'
+import { agentSettings, saveAgentSettings } from '../src/lib/agent-settings.server'
 import { createOrgAgent, listOrgAgents, newAgentOptions } from '../src/lib/agents.server'
 import { requireMember } from '../src/lib/auth-guards'
 import { auth, signUp } from './helpers'
@@ -220,5 +221,8 @@ describe('agent settings', () => {
 		expect(mcpUrlProblem('https://localhost/x', 'hare.example.com')).toMatch('public')
 		expect(mcpUrlProblem('http://mcp.example.org/x', 'hare.example.com')).toMatch('https')
 		expect(mcpUrlProblem('https://mcp.example.org/sse', 'hare.example.com')).toBeNull()
+		expect(mcpUrlProblem('https://other.biermancollective.com/mcp', 'hare.test')).toMatch('hare')
+		expect(mcpUrlProblem('https://api.cloudflare.com/client/v4', 'hare.test')).toMatch('hare')
+		expect(mcpUrlProblem('https://[::1]/mcp', 'hare.test')).toMatch('IP')
 	})
 })

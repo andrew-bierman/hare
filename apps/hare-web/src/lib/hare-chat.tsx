@@ -24,6 +24,28 @@ export interface HareChatCallables {
 	setMemory(text: string): Promise<string>
 	stopReply(): Promise<boolean>
 	cancelQueued(messageId: string): Promise<boolean>
+	getMcpStatus(): Promise<McpServerStatus[]>
+	connectMcpServer(name: string): Promise<McpServerStatus>
+}
+
+/** One of the definition's MCP servers as the member's instance sees it (HareChat `McpServerStatus`). */
+export interface McpServerStatus {
+	name: string
+	url: string
+	/** `ready`, `authenticating`, `connecting`, `discovering`, `failed`, or `rejected` when hare refuses the URL. */
+	state: string
+	authUrl: string | null
+	/** May hold provider text: render as plain text only. */
+	error: string | null
+}
+
+/** The URL when it is https, else null; MCP sign-in URLs come from the server's own metadata. */
+export function httpsUrl(url: string | null) {
+	try {
+		return url && new URL(url).protocol === 'https:' ? url : null
+	} catch {
+		return null
+	}
 }
 
 type HareAgentSocket = ReturnType<typeof useAgent>
@@ -59,6 +81,22 @@ export function HareAgentProvider({
 		queryDeps: [agentId],
 		cacheTtl: TOKEN_CACHE_MS,
 		onOpen: () => void queryClient.invalidateQueries({ queryKey: ['hare-chat', agentId] }),
+		// Connection changes (a sign-in finishing in its popup, a server failing) arrive as broadcasts.
+		onMcpUpdate: ({ servers }) =>
+			queryClient.setQueryData<McpServerStatus[]>(
+				['hare-chat', agentId, 'getMcpStatus'],
+				(statuses) =>
+					statuses?.map((status) => {
+						const server = servers[status.name]
+						if (!server || status.state === 'rejected') return status
+						return {
+							...status,
+							state: server.state,
+							authUrl: server.state === 'authenticating' ? httpsUrl(server.auth_url) : null,
+							error: server.error,
+						}
+					}),
+			),
 	}) as unknown as HareAgent
 	return <HareAgentContext value={{ agent, agentId }}>{children}</HareAgentContext>
 }

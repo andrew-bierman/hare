@@ -7,6 +7,7 @@ import {
 	AgentDefinitionV1,
 	type EffortSetting,
 	effectiveEffort,
+	mcpUrlProblem,
 } from '@hare/definition'
 import { APIError } from 'better-auth/api'
 import { and, eq, max } from 'drizzle-orm'
@@ -79,27 +80,6 @@ export async function agentSettings(ctx: Ctx & { agentId: string }) {
 	}
 }
 export type AgentSettings = Awaited<ReturnType<typeof agentSettings>>
-
-const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/
-const PRIVATE_SUFFIXES = ['.local', '.internal', '.localhost', '.lan', '.home.arpa']
-
-/** An MCP server URL hare may call: https to a public DNS name, never an IP, localhost, or hare itself. */
-export function mcpUrlProblem(url: string, hareHost: string): string | null {
-	let parsed: URL
-	try {
-		parsed = new URL(url)
-	} catch {
-		return 'Not a URL'
-	}
-	if (parsed.protocol !== 'https:') return 'Use https'
-	const host = parsed.hostname.toLowerCase()
-	if (IPV4.test(host) || host.startsWith('[')) return 'Use a host name, not an IP address'
-	if (!host.includes('.') || host === 'localhost' || PRIVATE_SUFFIXES.some((s) => host.endsWith(s)))
-		return 'Use a public host name'
-	const apex = hareHost.toLowerCase()
-	if (host === apex || host.endsWith(`.${apex}`)) return 'An MCP server cannot be hare itself'
-	return null
-}
 
 /**
  * Saves a definition as the agent's next version and makes it active. Owners and admins only. Rejects a

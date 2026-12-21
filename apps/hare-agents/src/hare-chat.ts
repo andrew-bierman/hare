@@ -24,6 +24,7 @@ import {
 	type EffortSetting,
 	effectiveEffort,
 	type hareSettingsResponse,
+	mcpUrlProblem,
 	PROVIDER_DEFAULT,
 	parseDefinition,
 } from '@hare/definition'
@@ -75,6 +76,31 @@ const REMINDER_CALLBACK = 'runReminder'
 const VOICE_CHANNEL = 'voice'
 
 type ReminderPayload = { description: string }
+
+/** The OAuth popup closes itself; the settings page learns the outcome from the MCP update broadcast. */
+const OAUTH_DONE_PAGE =
+	'<!doctype html><meta charset="utf-8"><title>Connected</title><p>Connected. You can close this window.</p><script>window.close()</script>'
+
+/** The sign-in URL comes from the MCP server's own metadata: pass on https URLs only, never `javascript:`. */
+function httpsOnly(url: string | null) {
+	try {
+		return url && new URL(url).protocol === 'https:' ? url : null
+	} catch {
+		return null
+	}
+}
+
+/** One of the definition's MCP servers as this member's instance sees it. */
+export interface McpServerStatus {
+	name: string
+	url: string
+	/** The SDK's connection state, or `rejected` when hare refuses the URL. */
+	state: string
+	/** Where this member signs in, while the server is authenticating. */
+	authUrl: string | null
+	/** May hold provider text: render as plain text only. */
+	error: string | null
+}
 
 /** Tool names Think adds for the workspace sandbox. */
 const WORKSPACE_TOOL_NAMES = new Set([
@@ -160,6 +186,8 @@ export class HareChat extends VoiceThink<Env> {
 	#reachable: Record<string, Tool> = {}
 	/** The last tool built under each name, so call_tool renders its output as that tool would. */
 	#renderers = new Map<string, Tool>()
+	/** The MCP reconcile in progress; the next one waits for it. */
+	#mcpSync: Promise<void> = Promise.resolve()
 
 	/** `{agentId}.{userId}`: the route guard only admits a token whose agent and user name this instance. */
 	#identity() {
@@ -430,6 +458,84 @@ export class HareChat extends VoiceThink<Env> {
 			.compactAfter(def.session.compactAfterTokens)
 	}
 
+	override async onStart() {
+		await super.onStart()
+		this.mcp.configureOAuthCallback({
+			customHandler: (result) =>
+				result.authSuccess
+					? new Response(OAUTH_DONE_PAGE, {
+							headers: { 'content-type': 'text/html; charset=utf-8' },
+						})
+					: // The provider's error text is untrusted: send it as plain text only.
+						new Response(`Sign-in failed: ${result.authError}`, {
+							status: 400,
+							headers: { 'content-type': 'text/plain; charset=utf-8' },
+						}),
+		})
+	}
+
+	/** Why hare refuses a server's URL, or null; the hare-web host is hare's own. */
+	#mcpProblem(url: string) {
+		return mcpUrlProblem(url, new URL(this.env.HARE_WEB_ORIGIN).hostname)
+	}
+
+	/**
+	 * Makes this instance's MCP connections match the definition: a server whose name or URL left it is
+	 * removed (its tools and stored token with it), and a new one is added under its name as id. Adding waits
+	 * at most `mcp.connectTimeoutMs`; a server still connecting or waiting for sign-in finishes later. The
+	 * OAuth callback returns to hare-web's origin, which passes `/agents/*` here.
+	 */
+	async #reconcileMcp(def: AgentDefinition) {
+		// One at a time, so a turn and the settings page never add the same server twice.
+		const run = this.#mcpSync.then(() => this.#syncMcp(def))
+		this.#mcpSync = run.catch(() => undefined)
+		await run
+	}
+
+	async #syncMcp(def: AgentDefinition) {
+		const wanted = new Map(
+			def.mcp.servers
+				.filter((s) => !this.#mcpProblem(s.url))
+				.map((s) => [s.name, new URL(s.url).href]),
+		)
+		for (const [id, server] of Object.entries(this.getMcpServers().servers)) {
+			if (wanted.get(id) !== new URL(server.server_url).href) await this.removeMcpServer(id)
+		}
+		const current = this.getMcpServers().servers
+		const adds = [...wanted]
+			.filter(([name]) => !current[name])
+			.map(([name, url]) =>
+				this.addMcpServer(name, url, { id: name, callbackHost: this.env.HARE_WEB_ORIGIN }).catch(
+					(error: unknown) => console.error(`MCP server ${name} did not connect`, error),
+				),
+			)
+		if (adds.length === 0) return
+		let timer: ReturnType<typeof setTimeout> | undefined
+		await Promise.race([
+			Promise.all(adds),
+			new Promise((r) => {
+				timer = setTimeout(r, def.mcp.connectTimeoutMs)
+			}),
+		])
+		clearTimeout(timer)
+	}
+
+	/** The definition's servers with this member's connection state. */
+	#mcpStatus(def: AgentDefinition): McpServerStatus[] {
+		const servers = this.getMcpServers().servers
+		return def.mcp.servers.map(({ name, url }) => {
+			const problem = this.#mcpProblem(url)
+			const server = problem ? undefined : servers[name]
+			return {
+				name,
+				url,
+				state: problem ? 'rejected' : (server?.state ?? 'connecting'),
+				authUrl: server?.state === 'authenticating' ? httpsOnly(server.auth_url) : null,
+				error: problem ?? server?.error ?? null,
+			}
+		})
+	}
+
 	/** Loads the active definition (throwing when the agent may not run) and builds the turn's model. */
 	protected async turnModel(turn: string | null) {
 		const loaded = await this.#load()
@@ -481,7 +587,9 @@ export class HareChat extends VoiceThink<Env> {
 		activeTools: string[] | undefined,
 	): Pick<TurnConfig, 'tools' | 'activeTools' | 'instructions'> {
 		const own = this.#definitionTools(def)
-		const all: ToolSet = { ...ctx.tools, ...own }
+		// Read after reconciling, so a server the definition dropped offers nothing this turn.
+		const mcp = this.mcp.getAITools()
+		const all: ToolSet = { ...ctx.tools, ...mcp, ...own }
 		const enabledMap: Record<string, boolean> = {
 			web_search: def.tools.webSearch,
 			web_fetch: def.tools.webFetch,
@@ -497,12 +605,15 @@ export class HareChat extends VoiceThink<Env> {
 		const candidateNames = new Set([
 			...(activeTools ?? Object.keys(ctx.tools)),
 			...Object.keys(own),
+			...Object.keys(mcp),
 		])
 		for (const name of candidateNames) {
 			const found = all[name]
 			if (!found || (SEARCH_TOOL_NAMES as readonly string[]).includes(name)) continue
 			if (name in enabledMap && !enabledMap[name]) continue
-			if (CATALOG_TOOL_NAMES.has(name)) {
+			// MCP tools are named `tool_{serverId}_{tool}`; one not in the current set is from a removed server.
+			if (name.startsWith('tool_') && !(name in mcp)) continue
+			if (CATALOG_TOOL_NAMES.has(name) || name in mcp) {
 				catalog[name] = found
 			} else {
 				direct.push(name)
@@ -647,6 +758,9 @@ export class HareChat extends VoiceThink<Env> {
 			this.sql`INSERT OR IGNORE INTO hare_turns (request_id, version_id, model, started_at)
 				VALUES (${turn}, ${row.versionId}, ${def.model.id}, ${Date.now()})`
 		}
+		await this.#reconcileMcp(def)
+		if (def.mcp.connectTimeoutMs > 0 && def.mcp.servers.length > 0)
+			await this.mcp.waitForConnections({ timeout: def.mcp.connectTimeoutMs })
 		const config = await super.beforeTurn(ctx)
 		const tools = this.#turnTools(ctx, def, config?.activeTools)
 		return {
@@ -776,6 +890,34 @@ export class HareChat extends VoiceThink<Env> {
 				voiceEnabled: loaded.def.voice.enabled && loaded.row.voiceEnabled,
 			},
 		}
+	}
+
+	/** The definition's MCP servers and this member's connection to each, after reconciling. */
+	@callable()
+	async getMcpStatus(): Promise<McpServerStatus[]> {
+		const { def } = await this.#load()
+		await this.#reconcileMcp(def)
+		return this.#mcpStatus(def)
+	}
+
+	/**
+	 * Connects one of the definition's servers for this member: the sign-in URL while it needs one, else a
+	 * fresh connection attempt. The OAuth callback finishes the sign-in; every open socket hears the result
+	 * through the MCP update broadcast.
+	 */
+	@callable()
+	async connectMcpServer(name: string): Promise<McpServerStatus> {
+		const { def } = await this.#load()
+		await this.#reconcileMcp(def)
+		const status = this.#mcpStatus(def).find((s) => s.name === name)
+		if (!status) throw new Error(`No MCP server named ${name}`)
+		if (status.state === 'rejected' || status.authUrl) return status
+		if (this.getMcpServers().servers[name]) {
+			await this.reconnectMcpServer(name).catch((error: unknown) =>
+				console.error(`MCP server ${name} did not reconnect`, error),
+			)
+		}
+		return this.#mcpStatus(def).find((s) => s.name === name) ?? status
 	}
 
 	/** Stored messages newest first, including those a compaction summary covers. */
