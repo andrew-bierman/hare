@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 import { AppShell } from '@/components/app-shell'
+import { VoiceCallProvider } from '@/components/voice-call'
 import { getIsPlatformAdmin } from '@/lib/admin'
 import { getSession } from '@/lib/session'
 
@@ -17,8 +18,10 @@ export const Route = createFileRoute('/_app')({
 function AppLayout() {
 	const { session, isPlatformAdmin } = Route.useRouteContext()
 	return (
-		<AppShell user={session.user} isPlatformAdmin={isPlatformAdmin}>
-			<Outlet />
-		</AppShell>
+		<VoiceCallProvider>
+			<AppShell user={session.user} isPlatformAdmin={isPlatformAdmin}>
+				<Outlet />
+			</AppShell>
+		</VoiceCallProvider>
 	)
 }

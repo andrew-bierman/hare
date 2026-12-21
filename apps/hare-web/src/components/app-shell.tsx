@@ -1,5 +1,6 @@
 import type * as React from 'react'
 import { AppSidebar } from '@/components/app-sidebar'
+import { ActiveCallBar } from '@/components/voice-call'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 
 export function AppShell({
@@ -21,7 +22,10 @@ export function AppShell({
 			}
 		>
 			<AppSidebar user={user} isPlatformAdmin={isPlatformAdmin} variant="inset" />
-			<SidebarInset>{children}</SidebarInset>
+			<SidebarInset>
+				<ActiveCallBar />
+				{children}
+			</SidebarInset>
 		</SidebarProvider>
 	)
 }
