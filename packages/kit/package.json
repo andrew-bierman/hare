@@ -10,6 +10,7 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
+		"agents": "0.37.1",
 		"ai": "7.1.16",
 		"emoji-regex": "^10.6.0",
 		"remove-markdown": "0.8.4",

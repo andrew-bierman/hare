@@ -1,6 +1,7 @@
 // The test Worker: the production entry with HareChat's models and AI binding swapped for stubs
 // (Tern `test/worker.ts` pattern). Tests and agents share one isolate, so module state is visible to both.
-import type { LanguageModel } from 'ai'
+import { type LanguageModel, tool } from 'ai'
+import { z } from 'zod'
 import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
 import {
 	BIG_INPUT_WORD,
@@ -9,6 +10,7 @@ import {
 	SLOW_WORD,
 	STUB_REPLY,
 	STUB_SUMMARY,
+	TOOL_CALL_PREFIX,
 	WHICH_MODEL,
 } from './stub'
 
@@ -16,6 +18,9 @@ export { default } from '../src/server'
 
 /** Calls the stub models received. */
 const stubCalls = { stream: 0, summaries: 0 }
+
+/** Captured tool metadata from the most recent stub stream call, keyed by agent instance name. */
+const lastTurnTools = new Map<string, { tools: string[]; system: string }>()
 
 type PromptMessage = { role: string; content: unknown }
 
@@ -25,6 +30,19 @@ function textOf(message: PromptMessage | undefined) {
 	return (message.content as Array<{ text?: string }>).map((p) => p.text ?? '').join('')
 }
 
+function toolResultText(message: PromptMessage): string {
+	if (!Array.isArray(message.content)) return ''
+	return message.content
+		.map((part) => {
+			const p = part as { type?: string; output?: { type?: string; value?: unknown } }
+			if (p.type !== 'tool-result' || !p.output) return ''
+			return typeof p.output.value === 'string'
+				? p.output.value
+				: JSON.stringify(p.output.value ?? null)
+		})
+		.join('')
+}
+
 function usage(input: number) {
 	return {
 		inputTokens: { total: input, noCache: input, cacheRead: 0, cacheWrite: 0 },
@@ -32,7 +50,7 @@ function usage(input: number) {
 	}
 }
 
-function stubModel(spec: ModelSpec): LanguageModel {
+function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
 	return {
 		specificationVersion: 'v3',
 		provider: 'test',
@@ -47,9 +65,69 @@ function stubModel(spec: ModelSpec): LanguageModel {
 				warnings: [],
 			}
 		},
-		doStream(options: { prompt: PromptMessage[]; abortSignal?: AbortSignal }) {
+		doStream(options: {
+			prompt: PromptMessage[]
+			tools?: Array<{ name: string }>
+			abortSignal?: AbortSignal
+		}) {
 			stubCalls.stream++
-			const text = textOf(options.prompt.at(-1))
+			const system = options.prompt
+				.filter((m) => m.role === 'system')
+				.map((m) => textOf(m))
+				.join('\n')
+			lastTurnTools.set(instanceName, {
+				tools: (options.tools ?? []).map((t) => t.name),
+				system,
+			})
+
+			const last = options.prompt.at(-1)
+			if (last?.role === 'tool') {
+				const body = toolResultText(last)
+				const stream = new ReadableStream({
+					start(controller) {
+						controller.enqueue({ type: 'stream-start', warnings: [] })
+						controller.enqueue({ type: 'text-start', id: 't' })
+						controller.enqueue({ type: 'text-delta', id: 't', delta: body })
+						controller.enqueue({ type: 'text-end', id: 't' })
+						controller.enqueue({
+							type: 'finish',
+							finishReason: { unified: 'stop', raw: 'stop' },
+							usage: usage(10),
+							providerMetadata: { cloudflare: { model: spec.id } },
+						})
+						controller.close()
+					},
+				})
+				return Promise.resolve({ stream })
+			}
+
+			const text = textOf(last)
+			if (text.startsWith(TOOL_CALL_PREFIX)) {
+				const rest = text.slice(TOOL_CALL_PREFIX.length)
+				const sep = rest.indexOf(':')
+				const toolName = rest.slice(0, sep)
+				const input = rest.slice(sep + 1)
+				const stream = new ReadableStream({
+					start(controller) {
+						controller.enqueue({ type: 'stream-start', warnings: [] })
+						controller.enqueue({
+							type: 'tool-call',
+							toolCallId: `tc-${crypto.randomUUID()}`,
+							toolName,
+							input,
+						})
+						controller.enqueue({
+							type: 'finish',
+							finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+							usage: usage(10),
+							providerMetadata: { cloudflare: { model: spec.id } },
+						})
+						controller.close()
+					},
+				})
+				return Promise.resolve({ stream })
+			}
+
 			const down = text.includes(PRIMARY_DOWN)
 			const answeredBy = down ? spec.fallbackId : spec.id
 			if (!answeredBy) return Promise.reject(new Error('stub model failure: primary is down'))
@@ -153,12 +231,28 @@ export class HareChat extends ProductionHareChat {
 		return { ...stubCalls }
 	}
 
+	/** The tool names and system prompt the stub model saw on the last turn for this instance. */
+	lastTurnToolsForTest() {
+		return lastTurnTools.get(this.name) ?? { tools: [], system: '' }
+	}
+
+	override getTools() {
+		return {
+			...super.getTools(),
+			huge_tool: tool({
+				description: 'Returns a large string to exercise the tool-result size cap',
+				inputSchema: z.object({}),
+				execute: async () => 'x'.repeat(2_000),
+			}),
+		}
+	}
+
 	override getAIBinding() {
 		return fakeAiBinding(this.#runs) as unknown as Ai
 	}
 
 	protected override languageModel(spec: ModelSpec) {
-		return this.#production ? super.languageModel(spec) : stubModel(spec)
+		return this.#production ? super.languageModel(spec) : stubModel(spec, this.name)
 	}
 
 	/**
