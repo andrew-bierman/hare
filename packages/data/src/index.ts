@@ -13,7 +13,14 @@ export function createDb(d1: D1Database) {
 
 export type Db = ReturnType<typeof createDb>
 
-export { type AgentTurnRow, catalogEfforts, catalogFetchedAt, loadAgentTurn } from './agents'
+export {
+	type AgentTurnRow,
+	catalogEfforts,
+	catalogFetchedAt,
+	loadAgentTurn,
+	loadSubAgentSummaries,
+	type SubAgentSummary,
+} from './agents'
 export {
 	ensureFreshCatalog,
 	type ModelKind,

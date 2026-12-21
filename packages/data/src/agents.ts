@@ -48,6 +48,47 @@ export async function loadAgentTurn(db: Db, agentId: string): Promise<AgentTurnR
 	}
 }
 
+/** Summary of an agent used by a parent agent when building sub-agent delegation tools. */
+export interface SubAgentSummary {
+	agentId: string
+	organizationId: string
+	name: string
+	status: 'active' | 'suspended'
+	description: string
+}
+
+/** Loads summaries for the given sub-agent ids in one query. */
+export async function loadSubAgentSummaries(
+	db: Db,
+	agentIds: readonly string[],
+): Promise<SubAgentSummary[]> {
+	if (agentIds.length === 0) return []
+	const rows = await db
+		.select({
+			agentId: agents.id,
+			organizationId: agents.organizationId,
+			name: agents.name,
+			status: agents.status,
+			orgStatus: orgBilling.status,
+			definition: agentVersions.definition,
+		})
+		.from(agents)
+		.leftJoin(agentVersions, eq(agentVersions.id, agents.activeVersionId))
+		.leftJoin(orgBilling, eq(orgBilling.organizationId, agents.organizationId))
+		.where(inArray(agents.id, [...agentIds]))
+	return rows.map((row) => {
+		const def = row.definition as { description?: unknown } | null
+		const suspended = row.status === 'suspended' || row.orgStatus === 'suspended'
+		return {
+			agentId: row.agentId,
+			organizationId: row.organizationId,
+			name: row.name,
+			status: suspended ? 'suspended' : 'active',
+			description: typeof def?.description === 'string' ? def.description : '',
+		}
+	})
+}
+
 /** The catalog's reasoning efforts for the given model ids; unknown ids are absent. */
 export async function catalogEfforts(db: Db, ids: readonly string[]) {
 	if (ids.length === 0) return []

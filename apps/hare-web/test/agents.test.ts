@@ -1,7 +1,7 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { createDb } from '@hare/data'
-import { agentVersions, modelCatalog } from '@hare/data/schema'
+import { agents, agentVersions, modelCatalog } from '@hare/data/schema'
 import { mcpUrlProblem } from '@hare/definition'
 import { LIVE_CAPABILITIES, offeredTemplates } from '@hare/templates'
 import { eq } from 'drizzle-orm'
@@ -245,5 +245,64 @@ describe('agent settings', () => {
 		expect(mcpUrlProblem('https://other.biermancollective.com/mcp', 'hare.test')).toMatch('hare')
 		expect(mcpUrlProblem('https://api.cloudflare.com/client/v4', 'hare.test')).toMatch('hare')
 		expect(mcpUrlProblem('https://[::1]/mcp', 'hare.test')).toMatch('IP')
+	})
+
+	it('rejects self, unknown, other-org, suspended and duplicate sub-agent ids on save', async () => {
+		const { headers, organizationId, id, def, save } = await seeded('settings-sub@example.com')
+		const other = await seeded('settings-sub-other@example.com')
+		const buddy = await createOrgAgent({
+			auth,
+			headers,
+			db,
+			input: { templateId: 'assistant', name: 'Buddy', modelId: MODEL },
+		})
+		const suspended = await createOrgAgent({
+			auth,
+			headers,
+			db,
+			input: { templateId: 'assistant', name: 'Paused', modelId: MODEL },
+		})
+		await db.update(agents).set({ status: 'suspended' }).where(eq(agents.id, suspended.id))
+
+		await expect(
+			save({ ...def, subAgents: { ...def.subAgents, agents: [{ agentId: id, mode: 'wait' }] } }),
+		).rejects.toThrow('cannot delegate to itself')
+		await expect(
+			save({
+				...def,
+				subAgents: { ...def.subAgents, agents: [{ agentId: 'missing-id', mode: 'wait' }] },
+			}),
+		).rejects.toThrow('not an agent in this organization')
+		await expect(
+			save({
+				...def,
+				subAgents: { ...def.subAgents, agents: [{ agentId: other.id, mode: 'wait' }] },
+			}),
+		).rejects.toThrow('not an agent in this organization')
+		await expect(
+			save({
+				...def,
+				subAgents: { ...def.subAgents, agents: [{ agentId: suspended.id, mode: 'wait' }] },
+			}),
+		).rejects.toThrow('suspended')
+		await expect(
+			save({
+				...def,
+				subAgents: {
+					...def.subAgents,
+					agents: [
+						{ agentId: buddy.id, mode: 'wait' },
+						{ agentId: buddy.id, mode: 'background' },
+					],
+				},
+			}),
+		).rejects.toThrow('only be added once')
+
+		const saved = await save({
+			...def,
+			subAgents: { ...def.subAgents, agents: [{ agentId: buddy.id, mode: 'background' }] },
+		})
+		expect(saved.versionNumber).toBe(2)
+		expect(organizationId).toBeTruthy()
 	})
 })

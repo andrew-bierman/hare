@@ -11,7 +11,7 @@ import {
 } from '@hare/definition'
 import { isTimeZone, type ModelSearch } from '@hare/kit'
 import { APIError } from 'better-auth/api'
-import { and, eq, max } from 'drizzle-orm'
+import { and, eq, inArray, max } from 'drizzle-orm'
 import { AGENT_ADMIN_ROLES, SaveAgentInput } from './agent-schema'
 import type { Ctx } from './agents.server'
 import type { OrgRole } from './auth-guards'
@@ -149,6 +149,33 @@ export async function saveAgentVersion(options: {
 	for (const server of def.mcp.servers) {
 		const problem = mcpUrlProblem(server.url, options.hareHost)
 		if (problem) throw bad(`MCP server ${server.name}: ${problem}.`)
+	}
+	if (def.subAgents.agents.length > 0) {
+		const seen = new Set<string>()
+		for (const sub of def.subAgents.agents) {
+			if (sub.agentId === options.agentId) throw bad('An agent cannot delegate to itself.')
+			if (seen.has(sub.agentId)) throw bad('Each sub-agent may only be added once.')
+			seen.add(sub.agentId)
+		}
+		const found = await options.db
+			.select({
+				id: agents.id,
+				organizationId: agents.organizationId,
+				name: agents.name,
+				status: agents.status,
+			})
+			.from(agents)
+			.where(inArray(agents.id, [...seen]))
+		const byId = new Map(found.map((r) => [r.id, r]))
+		for (const sub of def.subAgents.agents) {
+			const row = byId.get(sub.agentId)
+			if (!row || row.organizationId !== options.organizationId) {
+				throw bad(`Sub-agent "${sub.agentId}" is not an agent in this organization.`)
+			}
+			if (row.status === 'suspended') {
+				throw bad(`Sub-agent "${row.name}" is suspended.`)
+			}
+		}
 	}
 
 	const [last] = await options.db

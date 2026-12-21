@@ -21,6 +21,10 @@ export type BuiltinApprovalMode = (typeof BUILTIN_APPROVAL_MODES)[number]
 export const MCP_APPROVAL_MODES = ['auto', 'always', 'ask', 'never'] as const
 export type McpApprovalMode = (typeof MCP_APPROVAL_MODES)[number]
 
+/** How a declared sub-agent runs: inline inside the turn (`wait`) or detached in the background. */
+export const SUB_AGENT_MODES = ['wait', 'background'] as const
+export type SubAgentMode = (typeof SUB_AGENT_MODES)[number]
+
 /** Built-in tool groups that carry an approval mode. */
 export const TOOL_APPROVAL_GROUPS = [
 	'webSearch',
@@ -172,6 +176,29 @@ export const AgentDefinitionV1 = z
 			})
 			.prefault({}),
 		limits: z.strictObject({ dailyCapUsd: z.number().min(0).max(1_000).default(5) }).prefault({}),
+		/** Org agents this agent may delegate to (depth 1). */
+		subAgents: z
+			.strictObject({
+				agents: z
+					.array(
+						z.strictObject({
+							agentId: z.string().min(1),
+							/** `wait` returns the answer inside the turn; `background` runs detached and notifies on finish. */
+							mode: z.enum(SUB_AGENT_MODES).default('wait'),
+						}),
+					)
+					.max(5)
+					.default([]),
+				/** Absolute safety ceiling (ms) for detached runs. */
+				maxBudgetMs: z.number().int().min(60_000).max(86_400_000).default(1_800_000),
+				/** Resetting no-progress window (ms) for detached runs; 0 disables it. */
+				noProgressBudgetMs: z
+					.union([z.literal(0), z.number().int().min(60_000).max(86_400_000)])
+					.default(600_000),
+				/** Max concurrent sub-agent runs from one parent thread. */
+				maxConcurrent: z.number().int().min(1).max(5).default(2),
+			})
+			.prefault({}),
 		/** IANA zone; "today" for the daily cap is computed in it. */
 		timezone: z.string().refine(isTimeZone, 'Not an IANA time zone').default('UTC'),
 	})

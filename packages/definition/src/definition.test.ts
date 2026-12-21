@@ -55,6 +55,12 @@ describe('AgentDefinitionV1', () => {
 			turnInstructions: VOICE_TURN_INSTRUCTIONS,
 		})
 		expect(def.mcp.servers).toEqual([])
+		expect(def.subAgents).toEqual({
+			agents: [],
+			maxBudgetMs: 1_800_000,
+			noProgressBudgetMs: 600_000,
+			maxConcurrent: 2,
+		})
 		expect(def.timezone).toBe('UTC')
 	})
 
@@ -62,6 +68,19 @@ describe('AgentDefinitionV1', () => {
 		const def = parseDefinition({ ...minimal, voice: { enabled: true, tts: { speaker: 'luna' } } })
 		expect(def.voice.tts).toEqual({ model: '@cf/deepgram/aura-1', speaker: 'luna' })
 		expect(def.voice.plainSpeech).toBe(true)
+	})
+
+	it('keeps defaults inside subAgents entries and budgets', () => {
+		const def = parseDefinition({
+			...minimal,
+			subAgents: { agents: [{ agentId: 'ag_1' }], noProgressBudgetMs: 0 },
+		})
+		expect(def.subAgents).toEqual({
+			agents: [{ agentId: 'ag_1', mode: 'wait' }],
+			maxBudgetMs: 1_800_000,
+			noProgressBudgetMs: 0,
+			maxConcurrent: 2,
+		})
 	})
 
 	it.each([
@@ -76,6 +95,18 @@ describe('AgentDefinitionV1', () => {
 			'mcp approval mode',
 			{ mcp: { servers: [{ name: 'x', url: 'https://example.com', approval: 'maybe' }] } },
 		],
+		['sub-agent mode', { subAgents: { agents: [{ agentId: 'ag_1', mode: 'sync' }] } }],
+		['sub-agent empty id', { subAgents: { agents: [{ agentId: '' }] } }],
+		[
+			'six sub-agents',
+			{ subAgents: { agents: Array.from({ length: 6 }, (_, i) => ({ agentId: `ag_${i}` })) } },
+		],
+		['sub-agent maxBudgetMs below min', { subAgents: { maxBudgetMs: 30_000 } }],
+		['sub-agent maxBudgetMs above max', { subAgents: { maxBudgetMs: 90_000_000 } }],
+		['sub-agent noProgressBudgetMs in the gap', { subAgents: { noProgressBudgetMs: 30_000 } }],
+		['sub-agent maxConcurrent below min', { subAgents: { maxConcurrent: 0 } }],
+		['sub-agent maxConcurrent above max', { subAgents: { maxConcurrent: 6 } }],
+		['sub-agent unknown field', { subAgents: { extra: true } }],
 		[
 			'five blocks',
 			{ blocks: Array.from({ length: 5 }, (_, i) => ({ label: `b${i}`, description: '' })) },

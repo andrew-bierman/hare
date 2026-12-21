@@ -465,7 +465,7 @@ function normalizeFixture(raw: ProtocolFixture) {
 /** An agent's ledger charges, oldest first. */
 export async function chargesOf(agentId: string) {
 	const { results } = await env.DB.prepare(
-		"select micro_usd as microUsd, base_micro_usd as baseMicroUsd, meter, model, fallback, turn_id as turnId, qty from ledger_entries where agent_id = ? and kind = 'charge' order by at, rowid",
+		"select micro_usd as microUsd, base_micro_usd as baseMicroUsd, meter, model, fallback, turn_id as turnId, parent_agent_id as parentAgentId, user_id as userId, qty from ledger_entries where agent_id = ? and kind = 'charge' order by at, rowid",
 	)
 		.bind(agentId)
 		.all<{
@@ -475,6 +475,8 @@ export async function chargesOf(agentId: string) {
 			model: string | null
 			fallback: number
 			turnId: string | null
+			parentAgentId: string | null
+			userId: string | null
 			qty: string | null
 		}>()
 	return results

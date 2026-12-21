@@ -379,4 +379,25 @@ describe('properties (fast-check)', () => {
 			{ numRuns: 15 },
 		)
 	})
+
+	it('records parent_agent_id on sub-agent charges', async () => {
+		const { orgId, agentId: parentId } = await newOrg(1_000)
+		const childId = `agent-${crypto.randomUUID()}`
+		await db
+			.insert(agents)
+			.values({ id: childId, organizationId: orgId, name: 'Child', templateId: 'assistant' })
+		await charge(db, {
+			orgId,
+			agentId: childId,
+			parentAgentId: parentId,
+			userId: 'user-1',
+			ref: `${orgId}:sub:${childId}:0:tokens`,
+			chargeMicroUsd: 25,
+			baseMicroUsd: 20,
+			meter: 'tokens',
+		})
+		const [entry] = await entriesOf(orgId).then((rows) => rows.filter((r) => r.kind === 'charge'))
+		expect(entry?.agentId).toBe(childId)
+		expect(entry?.parentAgentId).toBe(parentId)
+	})
 })

@@ -171,13 +171,13 @@ Audit of the installed SDK surface against `AgentDefinitionV1` (`packages/defini
 | `addMcpServer options.transport.type` | `mcp.servers[].transport` (proposed) | — | planned A11 (`"auto" \| "sse" \| "streamable-http"`, currently SDK default `"auto"`) |
 | `addMcpServer options.transport.skipIssuerMetadataValidation` | — | — | excluded (security-weakening escape hatch; never exposed to tenants) |
 | `addMcpServer options.retry` | — | — | platform (connection retry policy owned by hare) |
-| `agentTool` | `subAgents.agents[]` (proposed) | — | planned A13 (delegate to another org agent by `agentId`) |
-| `RunAgentToolOptions.detached` | `subAgents.agents[].detached` (proposed) | — | planned A13 (run sub-agent detached in background) |
+| `agentTool` | `subAgents.agents[]` (`agentId`, `mode: wait`) | Sub-agents tab | exposed (A13; one `ask_{name}` tool per sub-agent, target bound by the parent) |
+| `RunAgentToolOptions.detached` | `subAgents.agents[].mode: background` | Sub-agents tab → Wait / Background | exposed (A13) |
 | `RunAgentToolOptions.eventDelivery` | — | — | planned A13 (`"full" \| "terminal"`, platform-chosen by host/UI) |
 | `DetachedAgentToolConfig.onFinish` | — | — | planned A13 (platform method name `_cfDetachedNotifyFinish` via `notify`) |
-| `DetachedAgentToolConfig.maxBudgetMs` | `subAgents.detached.maxBudgetMs` (proposed) | — | planned A13 (per-run override of absolute safety ceiling) |
-| `DetachedAgentToolConfig.noProgressBudgetMs` | `subAgents.detached.noProgressBudgetMs` (proposed) | — | planned A13 (per-run override of resetting no-progress window) |
-| `DetachedAgentToolConfig.notify` | `subAgents.agents[].notify` (proposed) | — | planned A13 (inject completion turn back into chat when detached run ends) |
+| `DetachedAgentToolConfig.maxBudgetMs` | `subAgents.maxBudgetMs` | Sub-agents tab | exposed (A13) |
+| `DetachedAgentToolConfig.noProgressBudgetMs` | `subAgents.noProgressBudgetMs` | Sub-agents tab | exposed (A13) |
+| `DetachedAgentToolConfig.notify` | — | — | platform (A13: always on for background runs; `formatDetachedCompletion` overridden) |
 | `DetachedAgentToolConfig.onMilestones` | `subAgents.agents[].milestones` (proposed) | — | planned A13 (`"narrate" \| "react"` milestone surfacing) |
 | `withVoice` (`VoiceAgentOptions.historyLimit`) | — | — | excluded (Think's session is the only history; voice stores nothing) |
 | `withVoice` (`VoiceAgentOptions.audioFormat`) | — | — | platform (audio wire format fixed for web + SwiftUI clients) |

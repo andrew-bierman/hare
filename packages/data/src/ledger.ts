@@ -25,6 +25,7 @@ interface Posting {
 	microUsd: number
 	baseMicroUsd?: number | null
 	agentId?: string | null
+	parentAgentId?: string | null
 	userId?: string | null
 	turnId?: string | null
 	step?: number | null
@@ -54,6 +55,7 @@ async function post(db: Db, p: Posting): Promise<boolean> {
 				baseMicroUsd: p.baseMicroUsd ?? null,
 				ref: p.ref,
 				agentId: p.agentId ?? null,
+				parentAgentId: p.parentAgentId ?? null,
 				userId: p.userId ?? null,
 				turnId: p.turnId ?? null,
 				step: p.step ?? null,
@@ -92,6 +94,7 @@ export async function charge(
 		baseMicroUsd: number
 		meter: Meter
 		agentId?: string
+		parentAgentId?: string
 		userId?: string
 		turnId?: string
 		step?: number

@@ -117,6 +117,8 @@ export const ledgerEntries = sqliteTable(
 		adjusts: text('adjusts'),
 		createdBy: text('created_by'),
 		at: integer('at', { mode: 'timestamp_ms' }).default(now).notNull(),
+		/** Set when this charge was incurred by a sub-agent running on behalf of a parent agent. */
+		parentAgentId: text('parent_agent_id'),
 	},
 	(t) => [
 		index('ledger_entries_organization_id_at_idx').on(t.organizationId, t.at),

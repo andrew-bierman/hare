@@ -18,10 +18,12 @@ import {
 	charge,
 	createDb,
 	loadAgentTurn,
+	loadSubAgentSummaries,
 	type Meter,
 	markupBps,
 	offeredModels,
 	type Refusal,
+	type SubAgentSummary,
 	spendGate,
 } from '@hare/data'
 import {
@@ -64,6 +66,13 @@ import {
 	VOICE_TURN_INSTRUCTIONS,
 } from '@hare/kit'
 import { type Connection, callable, type Schedule } from 'agents'
+import {
+	type AgentToolLifecycleResult,
+	type AgentToolRunInfo,
+	type AgentToolRunInspection,
+	agentTool,
+	type ChatCapableAgentClass,
+} from 'agents/agent-tools'
 import type { ContextConfig } from 'agents/context'
 import { createAI, type FallbackLeg, type ModelOptions } from 'agents/models/ai-sdk'
 import { scheduleSchema } from 'agents/schedule'
@@ -79,7 +88,7 @@ import {
 } from 'agents/voice'
 import { webFetchTool } from 'agents/webfetch/ai-sdk'
 import { webSearchTool } from 'agents/websearch/ai-sdk'
-import { generateText, type LanguageModel, type Tool, type ToolSet, tool } from 'ai'
+import { generateText, type LanguageModel, type Tool, type ToolSet, tool, type UIMessage } from 'ai'
 import { z } from 'zod'
 
 /** A turn the agent may not run: unknown agent, no saved version, or the agent or its org suspended. */
@@ -214,6 +223,46 @@ interface Loaded {
 	efforts: Record<string, EffortSetting>
 }
 
+/** Trusted identity persisted inside a sub-agent child facet's own SQLite table. */
+interface SubAgentIdentity {
+	subAgentId: string
+	parentAgentId: string
+	userId: string
+	orgId: string
+}
+
+/** Envelope sent from parent to child on `runAgentTool`; never part of the model's `inputSchema`. */
+interface SubAgentInput {
+	__hareSubAgent: true
+	task: string
+	subAgentId: string
+	parentAgentId: string
+	userId: string
+	orgId: string
+}
+
+function isSubAgentInput(value: unknown): value is SubAgentInput {
+	if (!value || typeof value !== 'object') return false
+	const v = value as Record<string, unknown>
+	return (
+		v.__hareSubAgent === true &&
+		typeof v.task === 'string' &&
+		typeof v.subAgentId === 'string' &&
+		typeof v.parentAgentId === 'string' &&
+		typeof v.userId === 'string' &&
+		typeof v.orgId === 'string'
+	)
+}
+
+function subAgentSlug(name: string, fallback: string) {
+	const slug = name
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '_')
+		.replace(/^_+|_+$/g, '')
+		.slice(0, 40)
+	return slug || fallback.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 24)
+}
+
 const VoiceThink = withVoice(Think)
 
 export class HareChat extends VoiceThink<Env> {
@@ -254,19 +303,113 @@ export class HareChat extends VoiceThink<Env> {
 	#renderers = new Map<string, Tool>()
 	/** The MCP reconcile in progress; the next one waits for it. */
 	#mcpSync: Promise<void> = Promise.resolve()
+	/** Cached identity when this instance runs as a sub-agent child facet. */
+	#subAgentIdentity: SubAgentIdentity | undefined
+	#subAgentTableReady = false
+	/** Loaded summaries of declared sub-agents for a top-level parent. */
+	#subAgents = new Map<string, SubAgentSummary>()
 
-	/** `{agentId}.{userId}`: the route guard only admits a token whose agent and user name this instance. */
-	#identity() {
+	#ensureSubAgentTable() {
+		if (this.#subAgentTableReady) return
+		this.sql`CREATE TABLE IF NOT EXISTS hare_sub_agent (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			sub_agent_id TEXT NOT NULL,
+			parent_agent_id TEXT NOT NULL,
+			user_id TEXT NOT NULL,
+			org_id TEXT NOT NULL)`
+		this.#subAgentTableReady = true
+	}
+
+	#readSubAgentIdentity(): SubAgentIdentity | undefined {
+		if (this.#subAgentIdentity) return this.#subAgentIdentity
+		if (this.parentPath.length === 0) return undefined
+		this.#ensureSubAgentTable()
+		const [row] = this.sql<SubAgentIdentity>`SELECT sub_agent_id AS subAgentId,
+			parent_agent_id AS parentAgentId, user_id AS userId, org_id AS orgId
+			FROM hare_sub_agent WHERE id = 1`
+		if (row) this.#subAgentIdentity = row
+		return row
+	}
+
+	/**
+	 * Top-level instances are `{agentId}.{userId}`. Sub-agent child facets read the trusted identity
+	 * persisted on `startAgentToolRun`, so every turn still resolves the sub-agent, parent, user and org.
+	 */
+	#identity(): { agentId: string; userId: string; parentAgentId?: string; orgId?: string } {
+		const sub = this.#readSubAgentIdentity()
+		if (sub) {
+			return {
+				agentId: sub.subAgentId,
+				userId: sub.userId,
+				parentAgentId: sub.parentAgentId,
+				orgId: sub.orgId,
+			}
+		}
 		const dot = this.name.lastIndexOf('.')
 		if (dot <= 0) throw new AgentUnavailableError('Not a HareChat instance name')
 		return { agentId: this.name.slice(0, dot), userId: this.name.slice(dot + 1) }
 	}
 
+	/** Captures the parent-bound identity before starting a sub-agent run. */
+	override async startAgentToolRun(
+		input: unknown,
+		options: { runId: string; signal?: AbortSignal; eventDelivery?: 'full' | 'terminal' },
+	): Promise<AgentToolRunInspection> {
+		if (isSubAgentInput(input)) {
+			this.#ensureSubAgentTable()
+			this
+				.sql`INSERT OR REPLACE INTO hare_sub_agent (id, sub_agent_id, parent_agent_id, user_id, org_id)
+				VALUES (1, ${input.subAgentId}, ${input.parentAgentId}, ${input.userId}, ${input.orgId})`
+			this.#subAgentIdentity = {
+				subAgentId: input.subAgentId,
+				parentAgentId: input.parentAgentId,
+				userId: input.userId,
+				orgId: input.orgId,
+			}
+		}
+		return super.startAgentToolRun(input, options)
+	}
+
+	/** Unwraps the parent's sub-agent envelope so the child model sees only the delegated task text. */
+	protected override formatAgentToolInput(input: unknown): UIMessage {
+		if (isSubAgentInput(input)) {
+			return {
+				id: crypto.randomUUID(),
+				role: 'user',
+				parts: [{ type: 'text', text: input.task }],
+			}
+		}
+		return super.formatAgentToolInput(input)
+	}
+
+	/** Clear completion and budget give-up notices injected into the parent thread by `detached.notify`. */
+	protected override formatDetachedCompletion(
+		run: AgentToolRunInfo,
+		result: AgentToolLifecycleResult,
+	): string {
+		const name = run.display?.name ?? run.agentType
+		if (result.status === 'interrupted' && result.reason === 'budget-exceeded') {
+			return `Background sub-agent "${name}" (run ${run.runId}) gave up after reaching its time budget and was stopped.`
+		}
+		if (result.status === 'completed') {
+			return result.summary
+				? `Background sub-agent "${name}" (run ${run.runId}) finished:\n\n${result.summary}`
+				: `Background sub-agent "${name}" (run ${run.runId}) finished successfully.`
+		}
+		if (result.status === 'error') {
+			return `Background sub-agent "${name}" (run ${run.runId}) failed${result.error ? `: ${result.error}` : '.'}`
+		}
+		return super.formatDetachedCompletion(run, result)
+	}
+
 	/** Reads the active version from D1; parses the definition only when the version changed. */
 	async #load(): Promise<Loaded> {
 		const db = createDb(this.env.DB)
-		const row = await loadAgentTurn(db, this.#identity().agentId)
+		const identity = this.#identity()
+		const row = await loadAgentTurn(db, identity.agentId)
 		if (!row) throw new AgentUnavailableError('This agent does not exist')
+		if (identity.orgId && row.organizationId !== identity.orgId)
+			throw new AgentUnavailableError('Sub-agent belongs to a different organization')
 		if (row.status === 'suspended') throw new AgentUnavailableError('This agent is suspended')
 		if (!row.versionId || row.versionNumber === null)
 			throw new AgentUnavailableError('This agent has no saved version')
@@ -282,6 +425,15 @@ export class HareChat extends VoiceThink<Env> {
 			row: { ...row, versionId: row.versionId, versionNumber: row.versionNumber },
 			def,
 			efforts: { [fallbackId]: effortOf(fallbackId), [id]: effortOf(id) },
+		}
+		if (!identity.parentAgentId && def.subAgents.agents.length > 0) {
+			const summaries = await loadSubAgentSummaries(
+				db,
+				def.subAgents.agents.map((a) => a.agentId),
+			)
+			this.#subAgents = new Map(summaries.map((s) => [s.agentId, s]))
+		} else {
+			this.#subAgents.clear()
 		}
 		this.#applyRuntimeSettings(def)
 		return this.#loaded
@@ -303,6 +455,7 @@ export class HareChat extends VoiceThink<Env> {
 		this.messageConcurrency = concurrency === 'debounce' ? { strategy: 'debounce' } : concurrency
 		this.maxSteps = def.loop.maxSteps
 		this.chatStreamStallTimeoutMs = def.loop.stallTimeoutMs
+		this.maxConcurrentAgentTools = def.subAgents.maxConcurrent
 		this.contextOverflow = {
 			reactive: true,
 			...(def.session.overflowGuardTokens > 0 && {
@@ -398,8 +551,9 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
-	/** Refuses the call before STT starts when the agent/org may not run or voice is disabled. */
+	/** Refuses the call before STT starts when the agent/org may not run, is a sub-agent, or voice is disabled. */
 	override async beforeCallStart(_connection: Connection): Promise<boolean> {
+		if (this.#readSubAgentIdentity()) return false
 		try {
 			const loaded = await this.#load()
 			return loaded.def.voice.enabled && loaded.row.voiceEnabled
@@ -410,9 +564,13 @@ export class HareChat extends VoiceThink<Env> {
 
 	/**
 	 * Guards direct calls and records call start. Refuses when the definition has
-	 * voice disabled, the org has voice disabled, or the agent/org may not run.
+	 * voice disabled, the org has voice disabled, this is a sub-agent, or the agent/org may not run.
 	 */
 	override async onCallStart(connection: Connection) {
+		if (this.#readSubAgentIdentity()) {
+			this.forceEndCall(connection)
+			throw new AgentUnavailableError('Voice is disabled for sub-agents')
+		}
 		const loaded = await this.#load()
 		if (!loaded.def.voice.enabled) {
 			this.forceEndCall(connection)
@@ -503,20 +661,40 @@ export class HareChat extends VoiceThink<Env> {
 		return { markupBps: bps, prices }
 	}
 
-	/** The ledger gate for this agent now (plan §6); null when it may run. */
-	#gate(loaded: Loaded, pendingMicroUsd = 0) {
-		return spendGate(createDb(this.env.DB), {
+	/** The ledger gate for this agent now (plan §6); for sub-agents, checks the parent agent's gate too. */
+	async #gate(loaded: Loaded, pendingMicroUsd = 0): Promise<Refusal | null> {
+		const db = createDb(this.env.DB)
+		const selfRefused = await spendGate(db, {
 			pendingMicroUsd,
 			orgId: loaded.row.organizationId,
 			agentId: loaded.row.agentId,
 			// The definition allows any decimal; round to the nearest micro-USD rather than refuse every turn.
 			agentCapMicroUsd: estimateToMicroUsd(loaded.def.limits.dailyCapUsd),
 		})
+		if (selfRefused) return selfRefused
+		const sub = this.#readSubAgentIdentity()
+		if (!sub) return null
+		const parent = await loadAgentTurn(db, sub.parentAgentId)
+		if (!parent || parent.status === 'suspended' || !parent.versionId) {
+			return { code: 'agent_suspended', message: 'The parent agent is suspended or unavailable.' }
+		}
+		if (parent.organizationId !== loaded.row.organizationId) {
+			return { code: 'agent_suspended', message: 'Sub-agent belongs to a different organization.' }
+		}
+		const parentDef = parseDefinition(parent.definition)
+		return spendGate(db, {
+			pendingMicroUsd,
+			orgId: parent.organizationId,
+			agentId: parent.agentId,
+			agentCapMicroUsd: estimateToMicroUsd(parentDef.limits.dailyCapUsd),
+			timeZone: parentDef.timezone,
+		})
 	}
 
 	/**
 	 * Posts one charge to the org ledger, keyed `{orgId}:{ref}` so a replay charges nothing, and adds it to the
-	 * turn's cost shown in chat. Returns the micro-USD charged (0 on a replay).
+	 * turn's cost shown in chat. Child charges include a `sub:{subAgentId}:` ref prefix and `parentAgentId`.
+	 * Returns the micro-USD charged (0 on a replay).
 	 */
 	async #charge(
 		loaded: Loaded,
@@ -532,12 +710,16 @@ export class HareChat extends VoiceThink<Env> {
 			qty?: Record<string, number>
 		},
 	) {
+		const identity = this.#identity()
+		// Stable across eviction, so a replayed child charge keeps its ref; turn and tool-call ids keep refs unique.
+		const childPrefix = identity.parentAgentId ? `sub:${loaded.row.agentId}:` : ''
 		const amount = chargeMicroUsd(input.cost, input.billing.markupBps)
 		const charged = await charge(createDb(this.env.DB), {
 			orgId: loaded.row.organizationId,
 			agentId: loaded.row.agentId,
-			userId: this.#identity().userId,
-			ref: `${loaded.row.organizationId}:${input.ref}`,
+			userId: identity.userId,
+			...(identity.parentAgentId && { parentAgentId: identity.parentAgentId }),
+			ref: `${loaded.row.organizationId}:${childPrefix}${input.ref}`,
 			chargeMicroUsd: amount,
 			baseMicroUsd: baseMicroUsd(input.cost),
 			meter: input.meter,
@@ -904,6 +1086,93 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		if (def.tools.reminders) {
 			Object.assign(tools, this.#reminderTools(def))
+		}
+		if (!this.#readSubAgentIdentity() && def.subAgents.agents.length > 0) {
+			Object.assign(tools, this.#subAgentTools(def))
+		}
+		return tools
+	}
+
+	/**
+	 * One tool per declared sub-agent (depth 1). The target id, parent id, user id, and org id are bound
+	 * from the parent's loaded definition and identity — never taken from model input.
+	 */
+	#subAgentTools(def: AgentDefinition): ToolSet {
+		const loaded = this.#loaded
+		if (!loaded) return {}
+		const identity = this.#identity()
+		const ChildClass = this.constructor as ChatCapableAgentClass
+		const inputSchema = z.object({
+			task: z.string().min(1).describe('The task to delegate to this sub-agent'),
+		})
+		const tools: ToolSet = {}
+		const used = new Set<string>()
+		for (const entry of def.subAgents.agents) {
+			if (entry.agentId === loaded.row.agentId) continue
+			const summary = this.#subAgents.get(entry.agentId)
+			if (
+				!summary ||
+				summary.organizationId !== loaded.row.organizationId ||
+				summary.status === 'suspended'
+			) {
+				continue
+			}
+			const baseName = `ask_${subAgentSlug(summary.name, summary.agentId)}`
+			let toolName = baseName
+			for (let n = 2; used.has(toolName); n++) toolName = `${baseName}_${n}`
+			used.add(toolName)
+			const description = [
+				`Delegate a task to ${summary.name}.`,
+				summary.description,
+				entry.mode === 'background'
+					? 'Runs in the background and posts its result back here when finished.'
+					: '',
+			]
+				.filter(Boolean)
+				.join(' ')
+			const wrapInput = (task: string): SubAgentInput => ({
+				__hareSubAgent: true,
+				task,
+				subAgentId: summary.agentId,
+				parentAgentId: loaded.row.agentId,
+				userId: identity.userId,
+				orgId: loaded.row.organizationId,
+			})
+			if (entry.mode === 'wait') {
+				const base = agentTool(ChildClass, {
+					description,
+					displayName: summary.name,
+					inputSchema,
+				})
+				tools[toolName] = {
+					...base,
+					execute: async (
+						input: { task: string },
+						execOptions: Parameters<NonNullable<typeof base.execute>>[1],
+					) => base.execute!(wrapInput(input.task) as never, execOptions),
+				} as Tool
+			} else {
+				tools[toolName] = tool({
+					description,
+					inputSchema,
+					execute: async (input: { task: string }, execOptions) => {
+						const runId = execOptions.toolCallId
+							? `agent-tool:${execOptions.toolCallId}`
+							: undefined
+						return this.runAgentTool(ChildClass, {
+							input: wrapInput(input.task),
+							runId,
+							parentToolCallId: execOptions.toolCallId,
+							display: { name: summary.name },
+							detached: {
+								notify: true,
+								maxBudgetMs: def.subAgents.maxBudgetMs,
+								noProgressBudgetMs: def.subAgents.noProgressBudgetMs,
+							},
+						})
+					},
+				}) as Tool
+			}
 		}
 		return tools
 	}
