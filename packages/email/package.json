@@ -9,7 +9,7 @@
 		"resend",
 		"templates"
 	],
-	"license": "MIT",
+	"license": "AGPL-3.0-or-later",
 	"type": "module",
 	"exports": {
 		".": {

@@ -1,6 +1,7 @@
 {
 	"name": "@hare/data",
 	"private": true,
+	"license": "AGPL-3.0-or-later",
 	"description": "Drizzle schema, migrations and queries for the hare D1 database",
 	"type": "module",
 	"exports": {
