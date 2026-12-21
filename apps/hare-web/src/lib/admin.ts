@@ -1,6 +1,6 @@
 // Server functions and TanStack Query options for platform admin.
 import { queryOptions } from '@tanstack/react-query'
-import { createServerFn } from '@tanstack/react-start'
+import { createIsomorphicFn, createServerFn } from '@tanstack/react-start'
 import {
 	adminGrantCredits,
 	adminSetOrgCaps,
@@ -18,9 +18,13 @@ import {
 	SetOrgVoiceInput,
 } from './billing-schema'
 
-export const getIsPlatformAdmin = createServerFn({ method: 'GET' }).handler(() =>
+export const getIsPlatformAdminServerFn = createServerFn({ method: 'GET' }).handler(() =>
 	checkIsPlatformAdmin(requestCtx()),
 )
+
+export const getIsPlatformAdmin = createIsomorphicFn()
+	.server(() => checkIsPlatformAdmin(requestCtx()))
+	.client(() => getIsPlatformAdminServerFn())
 
 export const getAdminOrgs = createServerFn({ method: 'GET' }).handler(() =>
 	listAdminOrgs(requestCtx()),
