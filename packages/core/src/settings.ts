@@ -1,0 +1,338 @@
+// Agent settings and versions operations: read active definition, settings screen data, native
+// settings-spec, and save a validated new immutable version.
+import { catalogEfforts, type Db, offeredModels } from '@hare/data'
+import { agents, agentVersions, orgBilling } from '@hare/data/schema'
+import {
+	type AgentDefinition,
+	AgentDefinitionV1,
+	apiV1AgentDefinition,
+	apiV1SaveVersion,
+	apiV1SettingsSpec,
+	buildSettingsSpec,
+	type CatalogModel,
+	effectiveEffort,
+	mcpUrlProblem,
+} from '@hare/definition'
+import { isTimeZone, type ModelSearch } from '@hare/kit'
+import { REASONING_EFFORTS } from '@hare/kit/browser'
+import { getTemplate, SETUP_STEPS } from '@hare/templates'
+import { and, eq, inArray, max } from 'drizzle-orm'
+import { z } from 'zod'
+import { ensureCatalogFresh } from './agents'
+import { defineOperation, type OperationDeps, OperationError, type OrgRole } from './operation'
+import { AGENT_ADMIN_ROLES, AgentIdInput, SaveAgentInput } from './schemas'
+
+const VoiceModelOptionOutput = z.object({
+	id: z.string(),
+	label: z.string(),
+	/** `{ [unit]: micro-USD }`, e.g. `{ "per 1k characters": 15000 }`. */
+	price: z.record(z.string(), z.number()),
+	speakers: z.array(z.string()),
+})
+
+const ChatModelOptionOutput = z.object({
+	id: z.string(),
+	label: z.string(),
+	/** micro-USD per million tokens. */
+	price: z.object({
+		input: z.number(),
+		output: z.number(),
+		cachedInput: z.number().optional(),
+	}),
+	contextWindow: z.number().nullable(),
+	efforts: z.array(z.enum(REASONING_EFFORTS)),
+	deprecationDate: z.string().nullable(),
+})
+
+export const AgentSettingsOutput = apiV1AgentDefinition.extend({
+	options: z.object({
+		chat: z.array(ChatModelOptionOutput),
+		tts: z.array(VoiceModelOptionOutput),
+		stt: z.array(VoiceModelOptionOutput),
+	}),
+	orgTimezone: z.string(),
+	setup: z.array(z.enum(SETUP_STEPS)),
+})
+export type AgentSettings = z.infer<typeof AgentSettingsOutput>
+
+function toCatalogModel(m: Awaited<ReturnType<typeof offeredModels>>[number]): CatalogModel {
+	return {
+		id: m.id,
+		label: m.label,
+		price: m.price as Record<string, number>,
+		contextWindow: m.contextWindow,
+		efforts: m.efforts ?? [],
+		voices: m.voices ?? [],
+		deprecationDate: m.deprecationDate,
+	}
+}
+
+async function getAgentInOrg(options: { db: Db; organizationId: string; agentId: string }) {
+	const [row] = await options.db
+		.select({ id: agents.id, name: agents.name, definition: agentVersions.definition })
+		.from(agents)
+		.leftJoin(agentVersions, eq(agentVersions.id, agents.activeVersionId))
+		.where(and(eq(agents.id, options.agentId), eq(agents.organizationId, options.organizationId)))
+		.limit(1)
+	if (!row) throw new OperationError('NOT_FOUND', 'No such agent in this organization.')
+	return row
+}
+
+/** The offered chat, TTS and STT models, with prices (micro-USD) and the efforts and speakers each takes. */
+async function catalogOptions(deps: Pick<OperationDeps, 'db' | 'ai' | 'background'>) {
+	await ensureCatalogFresh(deps)
+	const [chat, tts, stt] = await Promise.all(
+		(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(deps.db, kind)),
+	)
+	const voiceModel = (m: (typeof tts)[number]) => ({
+		id: m.id,
+		label: m.label,
+		price: (m.price ?? {}) as Record<string, number>,
+		speakers: m.voices ?? [],
+	})
+	return {
+		chat: chat.map((m) => ({
+			id: m.id,
+			label: m.label,
+			price: m.price as { input: number; output: number; cachedInput?: number },
+			contextWindow: m.contextWindow,
+			efforts: (m.efforts ?? []) as (typeof REASONING_EFFORTS)[number][],
+			deprecationDate: m.deprecationDate,
+		})),
+		tts: tts.map(voiceModel),
+		stt: stt.map(voiceModel),
+	}
+}
+
+/** The effort each of the definition's models is sent, computed exactly as HareChat computes it (L1). */
+export async function sentEfforts(ctx: { db: Db }, def: AgentDefinition) {
+	const catalog = await catalogEfforts(ctx.db, [def.model.id, def.model.fallbackId])
+	const of = (id: string) =>
+		effectiveEffort({ model: { id, reasoningEffort: def.model.reasoningEffort } }, catalog)
+	return { model: of(def.model.id), fallback: of(def.model.fallbackId) }
+}
+
+/** An agent's active version and effective settings; the caller has checked membership. */
+export async function readAgentDefinition(options: {
+	db: Db
+	organizationId: string
+	agentId: string
+	role: OrgRole
+}) {
+	const row = await getAgentInOrg(options)
+	const [version] = await options.db
+		.select({ number: max(agentVersions.number) })
+		.from(agentVersions)
+		.where(eq(agentVersions.agentId, row.id))
+	const definition = AgentDefinitionV1.parse(row.definition)
+	return {
+		agent: { id: row.id, name: row.name, versionNumber: version?.number ?? null },
+		canEdit: AGENT_ADMIN_ROLES.includes(options.role),
+		definition,
+		sent: await sentEfforts({ db: options.db }, definition),
+	}
+}
+
+/**
+ * Validates a definition against the live catalog and MCP host rules, then saves it as the agent's
+ * next active version. The caller has checked owner/admin membership.
+ */
+export async function saveAgentVersion(options: {
+	db: Db
+	ai?: ModelSearch
+	background?: (promise: Promise<unknown>) => void
+	organizationId: string
+	agentId: string
+	userId: string
+	definition: unknown
+	hareHost: string
+}) {
+	await getAgentInOrg(options)
+	const parsed = AgentDefinitionV1.safeParse(options.definition)
+	if (!parsed.success) {
+		const issue = parsed.error.issues[0]
+		throw new OperationError(
+			'BAD_REQUEST',
+			`${issue?.path.join('.') || 'definition'}: ${issue?.message ?? 'invalid'}`,
+		)
+	}
+	const def = parsed.data
+	const catalog = await catalogOptions(options)
+	const bad = (message: string) => new OperationError('BAD_REQUEST', message)
+
+	const chat = catalog.chat.find((m) => m.id === def.model.id)
+	if (!chat) throw bad('That chat model is not offered.')
+	if (!catalog.chat.some((m) => m.id === def.model.fallbackId))
+		throw bad('That fallback model is not offered.')
+	const effort = def.model.reasoningEffort
+	if (effort !== 'provider-default' && !chat.efforts.includes(effort))
+		throw bad(`${chat.label} does not take reasoning effort "${effort}".`)
+	const tts = catalog.tts.find((m) => m.id === def.voice.tts.model)
+	if (!tts) throw bad('That text-to-speech model is not offered.')
+	if (!tts.speakers.includes(def.voice.tts.speaker))
+		throw bad(`${tts.label} has no voice "${def.voice.tts.speaker}".`)
+	if (!catalog.stt.some((m) => m.id === def.voice.stt.model))
+		throw bad('That speech-to-text model is not offered.')
+	for (const server of def.mcp.servers) {
+		const problem = mcpUrlProblem(server.url, options.hareHost)
+		if (problem) throw bad(`MCP server ${server.name}: ${problem}.`)
+	}
+	if (def.subAgents.agents.length > 0) {
+		const seen = new Set<string>()
+		for (const sub of def.subAgents.agents) {
+			if (sub.agentId === options.agentId) throw bad('An agent cannot delegate to itself.')
+			if (seen.has(sub.agentId)) throw bad('Each sub-agent may only be added once.')
+			seen.add(sub.agentId)
+		}
+		const found = await options.db
+			.select({
+				id: agents.id,
+				organizationId: agents.organizationId,
+				name: agents.name,
+				status: agents.status,
+			})
+			.from(agents)
+			.where(inArray(agents.id, [...seen]))
+		const byId = new Map(found.map((r) => [r.id, r]))
+		for (const sub of def.subAgents.agents) {
+			const row = byId.get(sub.agentId)
+			if (!row || row.organizationId !== options.organizationId) {
+				throw bad(`Sub-agent "${sub.agentId}" is not an agent in this organization.`)
+			}
+			if (row.status === 'suspended') {
+				throw bad(`Sub-agent "${row.name}" is suspended.`)
+			}
+		}
+	}
+
+	const [last] = await options.db
+		.select({ number: max(agentVersions.number) })
+		.from(agentVersions)
+		.where(eq(agentVersions.agentId, options.agentId))
+	const number = (last?.number ?? 0) + 1
+	const versionId = `agv_${crypto.randomUUID()}`
+	// The (agent, number) unique index makes a concurrent save fail here instead of writing a duplicate.
+	try {
+		await options.db.batch([
+			options.db.insert(agentVersions).values({
+				id: versionId,
+				agentId: options.agentId,
+				number,
+				definition: def,
+				createdBy: options.userId,
+			}),
+			options.db
+				.update(agents)
+				.set({ activeVersionId: versionId, name: def.name })
+				.where(eq(agents.id, options.agentId)),
+		])
+	} catch {
+		throw new OperationError(
+			'CONFLICT',
+			'Someone else saved this agent at the same time. Reload and try again.',
+		)
+	}
+	return { versionId, versionNumber: number }
+}
+
+export const getAgentSettingsOp = defineOperation({
+	name: 'getAgentSettings',
+	summary: 'Get an agent active definition, live catalog options, and setup checklist',
+	permission: { kind: 'org' },
+	input: AgentIdInput,
+	output: AgentSettingsOutput,
+	run: async (ctx, input) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		const [data, options, [billing], [templateRow]] = await Promise.all([
+			readAgentDefinition({
+				db: ctx.db,
+				organizationId: org.id,
+				agentId: input.agentId,
+				role: org.role,
+			}),
+			catalogOptions(ctx),
+			ctx.db
+				.select({ timezone: orgBilling.timezone })
+				.from(orgBilling)
+				.where(eq(orgBilling.organizationId, org.id))
+				.limit(1),
+			ctx.db
+				.select({ templateId: agents.templateId })
+				.from(agents)
+				.where(and(eq(agents.id, input.agentId), eq(agents.organizationId, org.id)))
+				.limit(1),
+		])
+		const orgTimezone = billing?.timezone && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
+		const setup = templateRow ? (getTemplate(templateRow.templateId)?.setup ?? []) : []
+		return { ...data, options, orgTimezone, setup: [...setup] }
+	},
+})
+
+export const getAgentDefinitionOp = defineOperation({
+	name: 'getAgentDefinition',
+	summary: 'Get an agent active definition and effective reasoning efforts',
+	permission: { kind: 'org' },
+	input: AgentIdInput,
+	output: apiV1AgentDefinition,
+	run: async (ctx, input) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		return readAgentDefinition({
+			db: ctx.db,
+			organizationId: org.id,
+			agentId: input.agentId,
+			role: org.role,
+		})
+	},
+})
+
+export const getAgentSettingsSpecOp = defineOperation({
+	name: 'getAgentSettingsSpec',
+	summary: 'Get the server-built json-render settings form spec for an agent',
+	permission: { kind: 'org' },
+	input: AgentIdInput,
+	output: apiV1SettingsSpec,
+	run: async (ctx, input) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		const { agent, canEdit, definition, sent } = await readAgentDefinition({
+			db: ctx.db,
+			organizationId: org.id,
+			agentId: input.agentId,
+			role: org.role,
+		})
+		await ensureCatalogFresh(ctx)
+		const [chat, tts, stt] = await Promise.all(
+			(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(ctx.db, kind)),
+		)
+		const catalog = {
+			chat: chat.map(toCatalogModel),
+			tts: tts.map(toCatalogModel),
+			stt: stt.map(toCatalogModel),
+		}
+		return { agent, canEdit, spec: buildSettingsSpec({ definition, canEdit, sent, catalog }) }
+	},
+})
+
+export const saveAgentVersionOp = defineOperation({
+	name: 'saveAgentVersion',
+	summary: 'Validate and save a new active version of an agent definition',
+	permission: { kind: 'org', roles: AGENT_ADMIN_ROLES },
+	input: SaveAgentInput,
+	output: apiV1SaveVersion,
+	run: async (ctx, input) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		return saveAgentVersion({
+			db: ctx.db,
+			ai: ctx.ai,
+			background: ctx.background,
+			organizationId: org.id,
+			agentId: input.agentId,
+			userId: ctx.principal.user.id,
+			definition: input.definition,
+			hareHost: ctx.hareHost ?? '',
+		})
+	},
+})

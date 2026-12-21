@@ -47,6 +47,8 @@ export interface OperationDeps {
 	ai?: ModelSearch
 	background?: (promise: Promise<unknown>) => void
 	live?: ReadonlySet<Capability>
+	/** Request hostname for blocking MCP URLs pointing back at hare itself. */
+	hareHost?: string
 }
 
 export interface OperationContext extends OperationDeps {

@@ -65,8 +65,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { agentsQuery } from '@/lib/agent-queries'
-import { saveAgent } from '@/lib/agent-settings'
-import type { AgentSettings as Settings } from '@/lib/agent-settings.server'
+import { saveAgentRequest } from '@/lib/agent-settings'
+import type { AgentSettings as Settings } from '@hare/core'
 import { formatMicroUsd, formatTokenPrice } from '@/lib/format'
 import {
 	callQuery,
@@ -123,15 +123,16 @@ export function AgentSettingsForm({
 	mode?: 'full' | 'compact'
 }) {
 	const { agent, definition, options, canEdit } = settings
+	const { session } = useRouteContext({ from: '/_app' })
+	const orgId = session.session.activeOrganizationId ?? ''
 	const queryClient = useQueryClient()
 	const save = useMutation({
-		mutationFn: (def: AgentDefinition) =>
-			saveAgent({ data: { agentId: agent.id, definition: def } }),
+		mutationFn: (def: AgentDefinition) => saveAgentRequest(orgId, agent.id, def),
 		onSuccess: async ({ versionNumber }) => {
 			toast.success(`Saved version ${versionNumber}`)
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: ['agents'] }),
-				queryClient.invalidateQueries({ queryKey: ['agents', agent.id, 'settings'] }),
+				queryClient.invalidateQueries({ queryKey: ['agents', orgId, agent.id, 'settings'] }),
 			])
 		},
 	})

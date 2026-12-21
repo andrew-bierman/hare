@@ -4,16 +4,14 @@
 // sessions are not accepted: the web app uses server functions. Response shapes live in @hare/definition
 // (`apiV1*`) and are published as JSON Schema.
 
-import { AGENT_ADMIN_ROLES } from '@hare/core'
 import { type Db, type ModelKind, offeredModels } from '@hare/data'
 import { member, organization, user } from '@hare/data/auth-schema'
 import { readJwks } from '@hare/data/connect'
-import { buildSettingsSpec, type CatalogModel, PUBLISHED_SCHEMAS } from '@hare/definition'
+import { type CatalogModel, PUBLISHED_SCHEMAS } from '@hare/definition'
 import type { HareMode, ModelSearch } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { and, asc, eq } from 'drizzle-orm'
 import { createLocalJWKSet, jwtVerify } from 'jose'
-import { readAgentDefinition, saveAgentVersion } from './agent-settings.server'
 import { type Auth, apiAudience } from './auth'
 import type { OrgRole } from './auth-guards'
 import { ensureCatalogFresh } from './catalog.server'
@@ -122,63 +120,6 @@ const ROUTES: Route[] = [
 				kind: kind as ModelKind,
 				models: models.map(toCatalogModel),
 			}
-		},
-	},
-	{
-		method: 'GET',
-		pattern: /^\/orgs\/([^/]+)\/agents\/([^/]+)\/definition$/,
-		run: async (ctx, [orgId, agentId]) => {
-			const { role } = await requireApiMember({ ...ctx, orgId })
-			return readAgentDefinition({ db: ctx.db, organizationId: orgId, agentId, role })
-		},
-	},
-	{
-		method: 'GET',
-		pattern: /^\/orgs\/([^/]+)\/agents\/([^/]+)\/settings-spec$/,
-		run: async (ctx, [orgId, agentId]) => {
-			const { role } = await requireApiMember({ ...ctx, orgId })
-			const { agent, canEdit, definition, sent } = await readAgentDefinition({
-				db: ctx.db,
-				organizationId: orgId,
-				agentId,
-				role,
-			})
-			await ensureCatalogFresh(ctx.db, ctx.ai)
-			const [chat, tts, stt] = await Promise.all(
-				(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(ctx.db, kind)),
-			)
-			const catalog = {
-				chat: chat.map(toCatalogModel),
-				tts: tts.map(toCatalogModel),
-				stt: stt.map(toCatalogModel),
-			}
-			return { agent, canEdit, spec: buildSettingsSpec({ definition, canEdit, sent, catalog }) }
-		},
-	},
-	{
-		method: 'POST',
-		pattern: /^\/orgs\/([^/]+)\/agents\/([^/]+)\/versions$/,
-		run: async (ctx, [orgId, agentId]) => {
-			const { user: caller } = await requireApiMember({ ...ctx, orgId, roles: AGENT_ADMIN_ROLES })
-			let body: unknown
-			try {
-				body = await ctx.request.json()
-			} catch {
-				throw new APIError('BAD_REQUEST', { message: 'Expected a JSON body.' })
-			}
-			const definition =
-				body && typeof body === 'object' && 'definition' in body
-					? (body as { definition: unknown }).definition
-					: undefined
-			return saveAgentVersion({
-				db: ctx.db,
-				ai: ctx.ai,
-				organizationId: orgId,
-				agentId,
-				userId: caller.id,
-				definition,
-				hareHost: new URL(ctx.request.url).hostname,
-			})
 		},
 	},
 	{

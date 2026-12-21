@@ -19,6 +19,13 @@ import {
 	OperationError,
 	type Principal,
 } from './operation'
+import { SaveAgentBodyInput } from './schemas'
+import {
+	getAgentDefinitionOp,
+	getAgentSettingsOp,
+	getAgentSettingsSpecOp,
+	saveAgentVersionOp,
+} from './settings'
 
 export interface ApiDeps extends OperationDeps {
 	principal: (request: Request) => Promise<Principal | null>
@@ -37,13 +44,14 @@ function opRoute<TInput extends z.ZodTypeAny, TOutput extends z.ZodTypeAny, TRes
 	op: Operation<TInput, TOutput, TResult>,
 	opts: {
 		hasBody: boolean
+		body?: z.ZodTypeAny
 		input?: (params: Record<string, string | undefined>, body: unknown) => unknown
 	},
 ) {
 	return {
 		handler: async (ctx: {
 			request: Request
-			params: { orgId?: string; invitationId?: string }
+			params: { orgId?: string; agentId?: string; invitationId?: string }
 			body?: unknown
 			set: { headers: Record<string, string | number | undefined> }
 		}) => {
@@ -54,10 +62,12 @@ function opRoute<TInput extends z.ZodTypeAny, TOutput extends z.ZodTypeAny, TRes
 				: opts.hasBody
 					? ctx.body
 					: undefined
-			return invoke(op, deps, principal, rawInput, ctx.params.orgId)
+			const hareHost =
+				(ctx.request.headers.get('host') ?? '').split(':')[0] || new URL(ctx.request.url).hostname
+			return invoke(op, { ...deps, hareHost }, principal, rawInput, ctx.params.orgId)
 		},
 		hook: {
-			...(opts.hasBody ? { body: op.input } : {}),
+			...(opts.hasBody ? { body: opts.body ?? op.input } : {}),
 			...(op.output ? { response: op.output } : {}),
 			detail: { summary: op.summary, operationId: op.name },
 		},
@@ -72,6 +82,29 @@ export function createApi(deps: ApiDeps) {
 	const list = opRoute(deps, listAgentsOp, { hasBody: false })
 	const options = opRoute(deps, newAgentOptionsOp, { hasBody: false })
 	const create = opRoute(deps, createAgentOp, { hasBody: true })
+	const agentSettings = opRoute(deps, getAgentSettingsOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId }),
+	})
+	const agentDefinition = opRoute(deps, getAgentDefinitionOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId }),
+	})
+	const agentSettingsSpec = opRoute(deps, getAgentSettingsSpecOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId }),
+	})
+	const saveVersion = opRoute(deps, saveAgentVersionOp, {
+		hasBody: true,
+		body: SaveAgentBodyInput,
+		input: (params, body) => ({
+			agentId: params.agentId,
+			definition:
+				body && typeof body === 'object' && 'definition' in body
+					? (body as { definition: unknown }).definition
+					: undefined,
+		}),
+	})
 	const listMembers = opRoute(deps, listMembersAndInvitesOp, { hasBody: false })
 	const createInvite = opRoute(deps, createInviteLinkOp, { hasBody: false })
 	const revokeInvite = opRoute(deps, revokeInviteOp, {
@@ -118,6 +151,14 @@ export function createApi(deps: ApiDeps) {
 		.get('/orgs/:orgId/agents', list.handler, list.hook)
 		.get('/orgs/:orgId/agents/options', options.handler, options.hook)
 		.post('/orgs/:orgId/agents', create.handler, create.hook)
+		.get('/orgs/:orgId/agents/:agentId/settings', agentSettings.handler, agentSettings.hook)
+		.get('/orgs/:orgId/agents/:agentId/definition', agentDefinition.handler, agentDefinition.hook)
+		.get(
+			'/orgs/:orgId/agents/:agentId/settings-spec',
+			agentSettingsSpec.handler,
+			agentSettingsSpec.hook,
+		)
+		.post('/orgs/:orgId/agents/:agentId/versions', saveVersion.handler, saveVersion.hook)
 		.get('/orgs/:orgId/members', listMembers.handler, listMembers.hook)
 		.post('/orgs/:orgId/invites', createInvite.handler, createInvite.hook)
 		.delete('/orgs/:orgId/invites/:invitationId', revokeInvite.handler, revokeInvite.hook)

@@ -3,7 +3,7 @@
 import type { AgentDefinition } from '@hare/definition'
 import type { SetupStep } from '@hare/templates'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useRouteContext } from '@tanstack/react-router'
 import {
 	CheckCircle2Icon,
 	ChevronDownIcon,
@@ -42,7 +42,9 @@ export function AgentConfigurePane({
 	showSetup?: boolean
 	onSetupComplete?: () => void
 }) {
-	const { data, isPending, isError, error } = useQuery(agentSettingsQuery(agentId))
+	const { session } = useRouteContext({ from: '/_app' })
+	const orgId = session.session.activeOrganizationId ?? ''
+	const { data, isPending, isError, error } = useQuery(agentSettingsQuery(orgId, agentId))
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
