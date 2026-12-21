@@ -1,0 +1,249 @@
+// "New agent": a template from the offered registry, a name, and a chat model from the priced catalog.
+import { useForm } from '@tanstack/react-form'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CheckIcon, ChevronsUpDownIcon, PlusIcon } from 'lucide-react'
+import { useState } from 'react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import {
+	Command,
+	CommandEmpty,
+	CommandGroup,
+	CommandInput,
+	CommandItem,
+	CommandList,
+} from '@/components/ui/command'
+import {
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+	DialogTrigger,
+} from '@/components/ui/dialog'
+import {
+	Field,
+	FieldContent,
+	FieldDescription,
+	FieldError,
+	FieldGroup,
+	FieldLabel,
+	FieldLegend,
+	FieldSet,
+	FieldTitle,
+} from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
+import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
+import { CreateAgentInput } from '@/lib/agent-schema'
+import { createAgent } from '@/lib/agents'
+import { formatTokenPrice } from '@/lib/format'
+
+export function NewAgentDialog() {
+	const [open, setOpen] = useState(false)
+	return (
+		<Dialog open={open} onOpenChange={setOpen}>
+			<DialogTrigger asChild>
+				<Button size="sm">
+					<PlusIcon />
+					New agent
+				</Button>
+			</DialogTrigger>
+			<DialogContent className="sm:max-w-lg">
+				<DialogHeader>
+					<DialogTitle>New agent</DialogTitle>
+					<DialogDescription>
+						Start from a template. You can change everything but locked settings later.
+					</DialogDescription>
+				</DialogHeader>
+				{open ? <NewAgentForm onCreated={() => setOpen(false)} /> : null}
+			</DialogContent>
+		</Dialog>
+	)
+}
+
+function NewAgentForm({ onCreated }: { onCreated: () => void }) {
+	const queryClient = useQueryClient()
+	const options = useQuery(newAgentOptionsQuery)
+	const create = useMutation({
+		mutationFn: (data: CreateAgentInput) => createAgent({ data }),
+		onSuccess: async (_, data) => {
+			await queryClient.invalidateQueries({ queryKey: agentsQuery.queryKey })
+			toast.success(`Created ${data.name}`)
+			onCreated()
+		},
+	})
+	const templates = options.data?.templates ?? []
+	const models = options.data?.models ?? []
+	const first = templates[0]
+
+	const form = useForm({
+		defaultValues: {
+			templateId: first?.id ?? '',
+			name: first?.title ?? '',
+			modelId: first?.modelId ?? '',
+		} satisfies CreateAgentInput as CreateAgentInput,
+		validators: { onSubmit: CreateAgentInput },
+		onSubmit: ({ value }) => create.mutateAsync(value).catch(() => undefined),
+	})
+
+	if (options.isPending)
+		return (
+			<FieldGroup>
+				<Skeleton className="h-20 w-full" />
+				<Skeleton className="h-9 w-full" />
+				<Skeleton className="h-9 w-full" />
+			</FieldGroup>
+		)
+	if (options.isError)
+		return <FieldError>Could not load templates and models: {options.error.message}</FieldError>
+
+	return (
+		<form
+			id="new-agent"
+			onSubmit={(event) => {
+				event.preventDefault()
+				form.handleSubmit()
+			}}
+		>
+			<FieldGroup>
+				<form.Field name="templateId">
+					{(field) => (
+						<FieldSet>
+							<FieldLegend variant="label">Template</FieldLegend>
+							<RadioGroup
+								value={field.state.value}
+								onValueChange={(id) => {
+									field.handleChange(id)
+									const template = templates.find((t) => t.id === id)
+									if (template?.modelId) form.setFieldValue('modelId', template.modelId)
+								}}
+							>
+								{templates.map((template) => (
+									<FieldLabel key={template.id} htmlFor={`template-${template.id}`}>
+										<Field orientation="horizontal">
+											<FieldContent>
+												<FieldTitle>{template.title}</FieldTitle>
+												<FieldDescription>{template.description}</FieldDescription>
+											</FieldContent>
+											<RadioGroupItem value={template.id} id={`template-${template.id}`} />
+										</Field>
+									</FieldLabel>
+								))}
+							</RadioGroup>
+							<FieldError errors={field.state.meta.errors} />
+						</FieldSet>
+					)}
+				</form.Field>
+				<form.Field name="name">
+					{(field) => (
+						<Field data-invalid={!field.state.meta.isValid || undefined}>
+							<FieldLabel htmlFor="agent-name">Name</FieldLabel>
+							<Input
+								id="agent-name"
+								value={field.state.value}
+								onBlur={field.handleBlur}
+								onChange={(event) => field.handleChange(event.target.value)}
+								aria-invalid={!field.state.meta.isValid}
+								maxLength={80}
+								autoComplete="off"
+							/>
+							<FieldError errors={field.state.meta.errors} />
+						</Field>
+					)}
+				</form.Field>
+				<form.Field name="modelId">
+					{(field) => (
+						<Field data-invalid={!field.state.meta.isValid || undefined}>
+							<FieldLabel htmlFor="agent-model">Model</FieldLabel>
+							<ModelCombobox
+								models={models}
+								value={field.state.value}
+								onChange={field.handleChange}
+							/>
+							<FieldDescription>
+								Priced Workers AI models with tool calling. Usage is charged at these rates.
+							</FieldDescription>
+							<FieldError errors={field.state.meta.errors} />
+						</Field>
+					)}
+				</form.Field>
+				{create.isError ? <FieldError>{create.error.message}</FieldError> : null}
+			</FieldGroup>
+			<DialogFooter className="mt-6">
+				<DialogClose asChild>
+					<Button variant="outline" type="button">
+						Cancel
+					</Button>
+				</DialogClose>
+				<form.Subscribe selector={(state) => state.isSubmitting}>
+					{(submitting) => (
+						<Button type="submit" disabled={submitting}>
+							{submitting ? <Spinner /> : null}
+							Create agent
+						</Button>
+					)}
+				</form.Subscribe>
+			</DialogFooter>
+		</form>
+	)
+}
+
+type Model = { id: string; label: string; price: { input: number; output: number } }
+
+// shadcn Combobox: Popover + Command.
+function ModelCombobox(props: { models: Model[]; value: string; onChange: (id: string) => void }) {
+	const [open, setOpen] = useState(false)
+	const selected = props.models.find((m) => m.id === props.value)
+	return (
+		<Popover open={open} onOpenChange={setOpen} modal>
+			<PopoverTrigger asChild>
+				<Button
+					id="agent-model"
+					variant="outline"
+					role="combobox"
+					aria-expanded={open}
+					className="w-full justify-between font-normal"
+				>
+					<span className="truncate">{selected ? selected.label : 'Select a model'}</span>
+					<ChevronsUpDownIcon className="opacity-50" />
+				</Button>
+			</PopoverTrigger>
+			<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
+				<Command>
+					<CommandInput placeholder="Search models..." />
+					<CommandList>
+						<CommandEmpty>No model found.</CommandEmpty>
+						<CommandGroup>
+							{props.models.map((model) => (
+								<CommandItem
+									key={model.id}
+									value={`${model.label} ${model.id}`}
+									onSelect={() => {
+										props.onChange(model.id)
+										setOpen(false)
+									}}
+								>
+									<div className="flex min-w-0 flex-col">
+										<span className="truncate">{model.label}</span>
+										<span className="truncate text-xs text-muted-foreground">
+											{formatTokenPrice(model.price)}
+										</span>
+									</div>
+									<CheckIcon
+										className={model.id === props.value ? 'ml-auto' : 'ml-auto opacity-0'}
+									/>
+								</CommandItem>
+							))}
+						</CommandGroup>
+					</CommandList>
+				</Command>
+			</PopoverContent>
+		</Popover>
+	)
+}
