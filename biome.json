@@ -86,7 +86,7 @@
 			}
 		},
 		{
-			"includes": ["scripts/**/*.ts", "apps/tauri/scripts/**/*.ts", "apps/web/e2e/**/*.ts"],
+			"includes": ["scripts/**/*.ts", "apps/web/e2e/**/*.ts"],
 			"linter": {
 				"rules": {
 					"suspicious": {

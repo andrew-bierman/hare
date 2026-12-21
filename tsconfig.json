@@ -39,13 +39,5 @@
 		"packages/**/*.tsx",
 		"packages/**/*.d.ts"
 	],
-	"exclude": [
-		"node_modules",
-		".next",
-		"dist",
-		"apps/tauri",
-		"**/__tests__/**",
-		"**/*.test.ts",
-		"**/*.test.tsx"
-	]
+	"exclude": ["node_modules", ".next", "dist", "**/__tests__/**", "**/*.test.ts", "**/*.test.tsx"]
 }

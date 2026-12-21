@@ -21,7 +21,7 @@ export function createHareAuthClient(options?: CreateAuthClientOptions) {
 
 // Get base URL from environment or window.location.origin
 function getDefaultBaseURL() {
-	// Check for Vite environment variable (used by Tauri and other Vite apps)
+	// Check for Vite environment variable (set when the API runs on another origin)
 	if (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) {
 		return import.meta.env.VITE_API_URL as string
 	}

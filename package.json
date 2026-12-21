@@ -9,7 +9,6 @@
 	],
 	"scripts": {
 		"build": "turbo build",
-		"build:tauri": "turbo build --filter=hare-tauri",
 		"build:web": "turbo build --filter=web-app",
 		"cf:typegen": "bun run --cwd apps/web cf-typegen",
 		"check": "bun run typecheck && bun run lint && bun run fmt:check && bun run test",
@@ -45,9 +44,6 @@
 		"sort-packages": "bun run scripts/sort-packages.ts",
 		"sort-packages:check": "bun run scripts/sort-packages.ts --check",
 		"start": "bun run --cwd apps/web start",
-		"tauri:build": "bun run --cwd apps/tauri tauri:build",
-		"tauri:dev": "bun run --cwd apps/tauri tauri:dev",
-		"tauri:sync-routes": "bun run scripts/sync-tauri-routes.ts",
 		"test": "NODE_ENV=test vitest run",
 		"test:coverage": "NODE_ENV=test vitest run --coverage",
 		"test:e2e": "bun run --cwd apps/web test:e2e",

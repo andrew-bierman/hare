@@ -9,8 +9,7 @@
 		"deps": "bun run deps.ts",
 		"env": "bun run env.ts",
 		"fix-deps": "manypkg fix",
-		"sort-packages": "bun run sort-packages.ts",
-		"sync-tauri": "bun run sync-tauri.ts"
+		"sort-packages": "bun run sort-packages.ts"
 	},
 	"dependencies": {
 		"@manypkg/cli": "^0.25.1",
