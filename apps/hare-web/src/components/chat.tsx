@@ -16,6 +16,7 @@ import {
 	RefreshCwIcon,
 	SquareIcon,
 	TriangleAlertIcon,
+	WifiOffIcon,
 	XIcon,
 } from 'lucide-react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
@@ -50,6 +51,7 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Kbd } from '@/components/ui/kbd'
+import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
 	awaitingOutput,
@@ -76,7 +78,8 @@ export function Chat({ agentName }: { agentName: string }) {
 	const { messages, sendMessage, regenerate, status, error } = useAgentChat({ agent })
 	// A ledger refusal (out of credits, cap reached, suspended) is shown as-is, not as a server fault.
 	const refusal = refusalFromMessage(error?.message)
-	const connected = useConnectionStatus() === 'connected'
+	const connection = useConnectionStatus()
+	const connected = connection === 'connected'
 	const queued = useQueuedMessageIds(agent)
 	const models = useHareSettings()?.models ?? []
 	// The unsent message survives a reload, per agent.
@@ -145,6 +148,21 @@ export function Chat({ agentName }: { agentName: string }) {
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
+			{(connection === 'reconnecting' || connection === 'offline') && (
+				<div className="mx-auto w-full max-w-3xl px-4 pt-3">
+					<Alert>
+						{connection === 'reconnecting' ? <Spinner /> : <WifiOffIcon />}
+						<AlertTitle>
+							{connection === 'offline' ? 'You are offline' : 'Reconnecting…'}
+						</AlertTitle>
+						<AlertDescription>
+							{connection === 'offline'
+								? 'Showing your last messages. Reconnection will resume when you are back online.'
+								: 'Showing your last messages while reconnecting to the agent.'}
+						</AlertDescription>
+					</Alert>
+				</div>
+			)}
 			<Conversation contextRef={conversation} className="min-h-0">
 				<ConversationContent className="mx-auto w-full max-w-3xl px-4">
 					{history.isFetching && <Note>Loading earlier messages…</Note>}

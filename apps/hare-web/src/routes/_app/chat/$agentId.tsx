@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ClientOnly, createFileRoute, type ErrorComponentProps, Link } from '@tanstack/react-router'
 import { SettingsIcon, TriangleAlertIcon } from 'lucide-react'
-import { Suspense } from 'react'
 import { Chat } from '@/components/chat'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
@@ -41,21 +40,24 @@ function AgentChatPage() {
 		// The chat fills the inset and scrolls inside it (the inset variant has a 0.5rem margin from md up).
 		<div className="flex h-svh flex-col md:h-[calc(100svh-1rem)]">
 			<ClientOnly fallback={<SiteHeader title={name}>{loading}</SiteHeader>}>
-				{/* The connect token is fetched before the socket opens; the agent's errors reach errorComponent. */}
-				<Suspense fallback={<SiteHeader title={name}>{loading}</SiteHeader>}>
-					<HareAgentProvider key={agentId} agentId={agentId} userId={session.user.id}>
-						<SiteHeader title={name}>
-							<VoiceCall agentId={agentId} userId={session.user.id} agentName={name} />
-							<ConnectionBadge />
-							<Button variant="ghost" size="icon-sm" asChild>
-								<Link to="/settings/$agentId" params={{ agentId }} aria-label="Settings">
-									<SettingsIcon />
-								</Link>
-							</Button>
-						</SiteHeader>
-						<Chat agentName={name} />
-					</HareAgentProvider>
-				</Suspense>
+				{/* The connect token is fetched before the socket opens; first-load errors reach errorComponent. */}
+				<HareAgentProvider
+					key={agentId}
+					agentId={agentId}
+					userId={session.user.id}
+					fallback={<SiteHeader title={name}>{loading}</SiteHeader>}
+				>
+					<SiteHeader title={name}>
+						<VoiceCall agentId={agentId} userId={session.user.id} agentName={name} />
+						<ConnectionBadge />
+						<Button variant="ghost" size="icon-sm" asChild>
+							<Link to="/settings/$agentId" params={{ agentId }} aria-label="Settings">
+								<SettingsIcon />
+							</Link>
+						</Button>
+					</SiteHeader>
+					<Chat agentName={name} />
+				</HareAgentProvider>
 			</ClientOnly>
 		</div>
 	)
