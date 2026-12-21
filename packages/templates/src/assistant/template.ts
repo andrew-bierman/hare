@@ -1,4 +1,4 @@
-import type { TemplateDefinition } from '../resolve'
+import type { Template } from '../types'
 
 /** General personal assistant: Tern's role without the personal parts, in the old `general-assistant` tone. */
 export const ASSISTANT_INSTRUCTIONS = `You are a helpful personal assistant. You hold one continuous conversation with the person you work for, by text and by voice.
@@ -23,6 +23,8 @@ export const assistantTemplate = {
 	version: 1,
 	title: 'Assistant',
 	description: 'A general personal assistant with memory, web search and reminders',
+	category: 'general',
+	host: 'chat',
 	requires: ['chat', 'web', 'reminders'],
 	definition: {
 		name: 'Assistant',
@@ -36,13 +38,11 @@ export const assistantTemplate = {
 		instructions: ASSISTANT_INSTRUCTIONS,
 	},
 	locked: [],
+	setup: [],
 	starters: [
 		'What can you help me with?',
 		'Remind me tomorrow at 9 to follow up',
 		'What is in the news today?',
 	],
-} as const satisfies TemplateDefinition & {
-	title: string
-	description: string
-	starters: readonly string[]
-}
+	secrets: [],
+} as const satisfies Template

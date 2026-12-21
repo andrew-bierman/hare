@@ -380,6 +380,13 @@
         "zod": "4.6.7",
       },
     },
+    "packages/templates": {
+      "name": "@hare/templates",
+      "dependencies": {
+        "@hare/definition": "workspace:*",
+        "@hare/kit": "workspace:*",
+      },
+    },
     "packages/testing": {
       "name": "@hare/testing",
       "version": "0.1.0",
@@ -889,6 +896,8 @@
     "@hare/kit": ["@hare/kit@workspace:packages/kit"],
 
     "@hare/scripts": ["@hare/scripts@workspace:scripts"],
+
+    "@hare/templates": ["@hare/templates@workspace:packages/templates"],
 
     "@hare/testing": ["@hare/testing@workspace:packages/testing"],
 

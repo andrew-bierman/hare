@@ -1,16 +1,12 @@
 import { VOICE_TURN_INSTRUCTIONS } from '@hare/kit'
 import { describe, expect, it } from 'vitest'
-import { ZodError } from 'zod'
 import inputSchemaFile from '../schema/agent-definition.v1.input.schema.json'
 import outputSchemaFile from '../schema/agent-definition.v1.schema.json'
 import {
 	AgentDefinitionV1,
 	agentDefinitionJsonSchema,
-	assistantTemplate,
-	capabilitiesOf,
 	effectiveEffort,
 	LockedOverrideError,
-	liveCapabilities,
 	parseDefinition,
 	resolve,
 	type TemplateDefinition,
@@ -98,26 +94,6 @@ describe('AgentDefinitionV1', () => {
 		expect(
 			AgentDefinitionV1.safeParse({ ...minimal, model: { ...minimal.model, [key]: 'x' } }).success,
 		).toBe(false)
-	})
-})
-
-describe('assistant template', () => {
-	it('resolves with no overrides and round-trips', () => {
-		const def = resolve(assistantTemplate)
-		expect(parseDefinition(JSON.parse(JSON.stringify(def)))).toEqual(def)
-		expect([...capabilitiesOf(def)].sort()).toEqual([...assistantTemplate.requires].sort())
-		expect(assistantTemplate.requires.every((c) => liveCapabilities().has(c))).toBe(true)
-	})
-
-	it('applies overrides by deep merge', () => {
-		const def = resolve(assistantTemplate, { name: 'Mine', tools: { webSearch: false } })
-		expect(def.name).toBe('Mine')
-		expect(def.tools).toMatchObject({ webSearch: false, webFetch: true })
-		expect(def.model.id).toBe(assistantTemplate.definition.model.id)
-	})
-
-	it('throws a ZodError when the merged result is invalid', () => {
-		expect(() => resolve(assistantTemplate, { model: { id: 'nope' as '@cf/x' } })).toThrow(ZodError)
 	})
 })
 

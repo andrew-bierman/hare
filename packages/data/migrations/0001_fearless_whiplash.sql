@@ -1,0 +1,1 @@
+ALTER TABLE `agents` ADD `template_version` integer DEFAULT 1 NOT NULL;

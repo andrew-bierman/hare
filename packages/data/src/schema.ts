@@ -36,6 +36,7 @@ export const agents = sqliteTable(
 		createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
+		templateVersion: integer('template_version').default(1).notNull(),
 	},
 	(t) => [index('agents_organization_id_idx').on(t.organizationId)],
 )
