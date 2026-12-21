@@ -16,6 +16,7 @@ import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppAgentsRouteImport } from './routes/_app/agents'
 import { Route as AppMembersRouteImport } from './routes/_app/members'
 import { Route as AppUsageRouteImport } from './routes/_app/usage'
+import { Route as ApiVersionRouteImport } from './routes/api/version'
 import { Route as InviteInvitationIdRouteImport } from './routes/invite/$invitationId'
 import { Route as AppChatAgentIdRouteImport } from './routes/_app/chat/$agentId'
 import { Route as AppSettingsAgentIdRouteImport } from './routes/_app/settings/$agentId'
@@ -56,6 +57,11 @@ const AppUsageRoute = AppUsageRouteImport.update({
   path: '/usage',
   getParentRoute: () => AppRoute,
 } as any)
+const ApiVersionRoute = ApiVersionRouteImport.update({
+  id: '/api/version',
+  path: '/api/version',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const InviteInvitationIdRoute = InviteInvitationIdRouteImport.update({
   id: '/invite/$invitationId',
   path: '/invite/$invitationId',
@@ -89,6 +95,7 @@ export interface FileRoutesByFullPath {
   '/agents': typeof AppAgentsRoute
   '/members': typeof AppMembersRoute
   '/usage': typeof AppUsageRoute
+  '/api/version': typeof ApiVersionRoute
   '/invite/$invitationId': typeof InviteInvitationIdRoute
   '/chat/$agentId': typeof AppChatAgentIdRoute
   '/settings/$agentId': typeof AppSettingsAgentIdRoute
@@ -102,6 +109,7 @@ export interface FileRoutesByTo {
   '/agents': typeof AppAgentsRoute
   '/members': typeof AppMembersRoute
   '/usage': typeof AppUsageRoute
+  '/api/version': typeof ApiVersionRoute
   '/invite/$invitationId': typeof InviteInvitationIdRoute
   '/chat/$agentId': typeof AppChatAgentIdRoute
   '/settings/$agentId': typeof AppSettingsAgentIdRoute
@@ -117,6 +125,7 @@ export interface FileRoutesById {
   '/_app/agents': typeof AppAgentsRoute
   '/_app/members': typeof AppMembersRoute
   '/_app/usage': typeof AppUsageRoute
+  '/api/version': typeof ApiVersionRoute
   '/invite/$invitationId': typeof InviteInvitationIdRoute
   '/_app/chat/$agentId': typeof AppChatAgentIdRoute
   '/_app/settings/$agentId': typeof AppSettingsAgentIdRoute
@@ -132,6 +141,7 @@ export interface FileRouteTypes {
     | '/agents'
     | '/members'
     | '/usage'
+    | '/api/version'
     | '/invite/$invitationId'
     | '/chat/$agentId'
     | '/settings/$agentId'
@@ -145,6 +155,7 @@ export interface FileRouteTypes {
     | '/agents'
     | '/members'
     | '/usage'
+    | '/api/version'
     | '/invite/$invitationId'
     | '/chat/$agentId'
     | '/settings/$agentId'
@@ -159,6 +170,7 @@ export interface FileRouteTypes {
     | '/_app/agents'
     | '/_app/members'
     | '/_app/usage'
+    | '/api/version'
     | '/invite/$invitationId'
     | '/_app/chat/$agentId'
     | '/_app/settings/$agentId'
@@ -170,6 +182,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
   SignInRoute: typeof SignInRoute
+  ApiVersionRoute: typeof ApiVersionRoute
   InviteInvitationIdRoute: typeof InviteInvitationIdRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
@@ -225,6 +238,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/usage'
       preLoaderRoute: typeof AppUsageRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/api/version': {
+      id: '/api/version'
+      path: '/api/version'
+      fullPath: '/api/version'
+      preLoaderRoute: typeof ApiVersionRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/invite/$invitationId': {
       id: '/invite/$invitationId'
@@ -288,6 +308,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   SignInRoute: SignInRoute,
+  ApiVersionRoute: ApiVersionRoute,
   InviteInvitationIdRoute: InviteInvitationIdRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,

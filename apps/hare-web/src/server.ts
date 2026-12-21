@@ -3,10 +3,26 @@
 // hare-agents checks the connect token, so this hop adds no trust.
 import { env } from 'cloudflare:workers'
 import handler, { createServerEntry } from '@tanstack/react-start/server-entry'
+import { isStaleServerFnMessage, STALE_HEADER } from './lib/app-version'
+
+const SERVER_FN_PREFIX = '/_serverFn/'
 
 export default createServerEntry({
-	fetch(request) {
-		if (new URL(request.url).pathname.startsWith('/agents/')) return env.HARE_AGENTS.fetch(request)
-		return handler.fetch(request)
+	async fetch(request) {
+		const { pathname } = new URL(request.url)
+		if (pathname.startsWith('/agents/')) return env.HARE_AGENTS.fetch(request)
+		const response = await handler.fetch(request)
+		// When a tab calls a server function ID from an older deploy, TanStack Start answers 500 with
+		// a Seroval-serialized error. Keep the body and x-tss-serialized header so serverFnFetcher
+		// still throws the Error client-side, while marking the response 410 + x-hare-stale: 1.
+		if (response.status === 500 && pathname.startsWith(SERVER_FN_PREFIX)) {
+			const body = await response.clone().text()
+			if (isStaleServerFnMessage(body)) {
+				const headers = new Headers(response.headers)
+				headers.set(STALE_HEADER, '1')
+				return new Response(body, { status: 410, statusText: 'Gone', headers })
+			}
+		}
+		return response
 	},
 })

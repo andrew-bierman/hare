@@ -4,6 +4,7 @@ import { ThemeProvider } from 'next-themes'
 import type { ReactNode } from 'react'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { useAppVersionCheck } from '@/lib/app-version-client'
 import appCss from '../styles.css?url'
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -23,10 +24,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 	component: RootComponent,
 })
 
+function AppVersionWatcher() {
+	useAppVersionCheck()
+	return null
+}
+
 function RootComponent() {
 	const { queryClient } = Route.useRouteContext()
 	return (
 		<QueryClientProvider client={queryClient}>
+			<AppVersionWatcher />
 			<Outlet />
 		</QueryClientProvider>
 	)

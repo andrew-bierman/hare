@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { ClientOnly, createFileRoute, type ErrorComponentProps, Link } from '@tanstack/react-router'
 import { SettingsIcon, TriangleAlertIcon } from 'lucide-react'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AgentConfigurePane } from '@/components/agent-configure-pane'
 import { Chat } from '@/components/chat'
+import { StaleUpdateFallback } from '@/components/route-fallbacks'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -21,6 +22,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { VoiceCall } from '@/components/voice-call'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { agentsQuery } from '@/lib/agent-queries'
+import { isStaleDeployError } from '@/lib/app-version'
+import { handleStaleDeployError } from '@/lib/app-version-client'
 import type { ConnectionStatus } from '@/lib/chat-view'
 import { HareAgentProvider, useConnectionStatus } from '@/lib/hare-chat'
 
@@ -159,6 +162,23 @@ function ConnectionBadge() {
 
 function ChatError({ error, reset }: ErrorComponentProps) {
 	const { name } = useAgentInfo()
+	const stale = isStaleDeployError(error)
+	const [reloadBlocked, setReloadBlocked] = useState(false)
+
+	useEffect(() => {
+		if (!stale) return
+		if (!handleStaleDeployError()) setReloadBlocked(true)
+	}, [stale])
+
+	if (stale) {
+		return (
+			<>
+				<SiteHeader title={name} />
+				<StaleUpdateFallback blocked={reloadBlocked} />
+			</>
+		)
+	}
+
 	return (
 		<>
 			<SiteHeader title={name} />
@@ -169,7 +189,11 @@ function ChatError({ error, reset }: ErrorComponentProps) {
 					</EmptyMedia>
 					<EmptyTitle>Could not open this chat</EmptyTitle>
 					<EmptyDescription>
-						{error instanceof Error ? error.message : String(error)}
+						{import.meta.env.DEV
+							? error instanceof Error
+								? error.message
+								: String(error)
+							: 'Try again in a moment.'}
 					</EmptyDescription>
 				</EmptyHeader>
 				<EmptyContent>

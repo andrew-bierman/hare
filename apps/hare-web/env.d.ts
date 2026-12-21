@@ -1,3 +1,6 @@
+/** Build identifier injected at compile time by Vite (vite.config.ts). */
+declare const __HARE_BUILD__: string
+
 // hare-web bindings and vars (wrangler.jsonc) and secrets (docs/revamp/auth-setup.md).
 declare namespace Cloudflare {
 	interface Env {
