@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/item'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
-import { createInviteLink, membersQuery, revokeInvite } from '@/lib/invites'
+import { createInviteLinkRequest, membersQuery, revokeInviteRequest } from '@/lib/member-queries'
 
 /** Org roles as people read them. Better Auth's `admin` org role is shown as Manager so it isn't
  * confused with the hare platform super admin. */
@@ -47,13 +47,16 @@ async function copyInviteLink(invitationId: string) {
 
 function MembersPage() {
 	const queryClient = useQueryClient()
-	const { data, isPending, isError, error } = useQuery(membersQuery)
+	const { session } = Route.useRouteContext()
+	const orgId = session.session.activeOrganizationId ?? ''
+	const query = membersQuery(orgId)
+	const { data, isPending, isError, error } = useQuery(query)
 	const canManage = data ? AGENT_ADMIN_ROLES.includes(data.role) : false
 
 	const createMutation = useMutation({
-		mutationFn: () => createInviteLink(),
+		mutationFn: () => createInviteLinkRequest(orgId),
 		onSuccess: async (inv) => {
-			await queryClient.invalidateQueries({ queryKey: membersQuery.queryKey })
+			await queryClient.invalidateQueries({ queryKey: query.queryKey })
 			try {
 				await copyInviteLink(inv.id)
 			} catch {
@@ -66,9 +69,9 @@ function MembersPage() {
 	})
 
 	const revokeMutation = useMutation({
-		mutationFn: (invitationId: string) => revokeInvite({ data: { invitationId } }),
+		mutationFn: (invitationId: string) => revokeInviteRequest(orgId, invitationId),
 		onSuccess: async () => {
-			await queryClient.invalidateQueries({ queryKey: membersQuery.queryKey })
+			await queryClient.invalidateQueries({ queryKey: query.queryKey })
 			toast.success('Invite revoked')
 		},
 		onError: (err) => {

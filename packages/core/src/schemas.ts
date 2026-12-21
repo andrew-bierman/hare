@@ -15,3 +15,6 @@ export const CreateAgentInput = z.object({
 	timezone: z.string().refine(isTimeZone, 'Not an IANA time zone').optional(),
 })
 export type CreateAgentInput = z.infer<typeof CreateAgentInput>
+
+export const InviteIdInput = z.object({ invitationId: z.string().min(1) })
+export type InviteIdInput = z.infer<typeof InviteIdInput>
