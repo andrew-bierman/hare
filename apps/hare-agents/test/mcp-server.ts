@@ -1,0 +1,172 @@
+// Ported from Tern `test/mcp-server.ts`.
+/**
+ * A tiny MCP server over Streamable HTTP (JSON responses only), optionally
+ * behind a minimal OAuth 2.1 authorization server: protected-resource and
+ * authorization-server metadata, dynamic client registration, and a token
+ * endpoint. Tests serve it with serveFakes(), so nothing touches the network.
+ */
+
+type JsonRpc = {
+	jsonrpc: '2.0'
+	id?: string | number
+	method: string
+	params?: { protocolVersion?: string }
+}
+
+export interface FakeMcpServer {
+	origin: string
+	url: string
+	/** Handles a request to this server's origin. */
+	fetch(request: Request): Promise<Response>
+	/** How many times each OAuth endpoint was called. */
+	calls: { register: number; token: number }
+	/** Delays every MCP response by this many milliseconds, like a slow network. */
+	latencyMs: number
+}
+
+/** A tool definition the size of a typical real MCP server's. */
+function sizedTool(prefix: string, index: number) {
+	return {
+		name: `${prefix}_op_${index}`,
+		description: `Operation ${index} of the ${prefix} server: looks up, filters and returns records about sessions, rigs, beads and dispatch queues, with paging. Use it when the user asks about item ${index}.`,
+		inputSchema: {
+			type: 'object',
+			properties: {
+				id: { type: 'string', description: 'The record id' },
+				limit: { type: 'integer', description: 'Most records to return', minimum: 1, maximum: 100 },
+				cursor: { type: 'string', description: 'Paging cursor from an earlier call' },
+				status: { type: 'string', enum: ['open', 'closed', 'all'], description: 'Which records' },
+			},
+			required: ['id'],
+		},
+	}
+}
+
+export function fakeMcpServer(options: {
+	origin: string
+	toolName: string
+	oauth?: boolean
+	/** Text the tool answers with; `<toolName> ok` by default. */
+	outputText?: string
+	/**
+	 * More tools listed beside `toolName`, shaped like a real server's (a
+	 * paragraph of description, a few typed parameters), for measuring what a
+	 * large server adds to each request.
+	 */
+	extraTools?: number
+}): FakeMcpServer {
+	const { origin, toolName } = options
+	const url = `${origin}/mcp`
+	const issued = new Set<string>()
+	const calls = { register: 0, token: 0 }
+
+	function rpc(message: JsonRpc) {
+		switch (message.method) {
+			case 'initialize':
+				return {
+					protocolVersion: message.params?.protocolVersion,
+					capabilities: { tools: {} },
+					serverInfo: { name: `fake-${toolName}`, version: '1.0.0' },
+				}
+			case 'tools/list':
+				return {
+					tools: [
+						{
+							name: toolName,
+							description: `Test tool ${toolName}`,
+							inputSchema: { type: 'object', properties: {} },
+						},
+						...Array.from({ length: options.extraTools ?? 0 }, (_, i) =>
+							sizedTool(toolName, i + 1),
+						),
+					],
+				}
+			case 'tools/call':
+				return { content: [{ type: 'text', text: options.outputText ?? `${toolName} ok` }] }
+			case 'ping':
+				return {}
+			default:
+				return undefined
+		}
+	}
+
+	async function mcp(request: Request) {
+		if (server.latencyMs > 0) {
+			await new Promise((resolve) => setTimeout(resolve, server.latencyMs))
+		}
+		if (options.oauth) {
+			const token = request.headers.get('Authorization')?.replace(/^Bearer /, '')
+			if (!token || !issued.has(token)) {
+				return new Response('Unauthorized', {
+					status: 401,
+					headers: {
+						'WWW-Authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+					},
+				})
+			}
+		}
+		if (request.method !== 'POST') return new Response(null, { status: 405 })
+		const body = (await request.json()) as JsonRpc | JsonRpc[]
+		const messages = Array.isArray(body) ? body : [body]
+		const replies = messages
+			.filter((m) => m.id !== undefined)
+			.map((m) => {
+				const result = rpc(m)
+				return result === undefined
+					? { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } }
+					: { jsonrpc: '2.0', id: m.id, result }
+			})
+		if (replies.length === 0) return new Response(null, { status: 202 })
+		return Response.json(Array.isArray(body) ? replies : replies[0])
+	}
+
+	async function fetch(request: Request): Promise<Response> {
+		const { pathname } = new URL(request.url)
+		if (pathname === '/mcp') return mcp(request)
+		if (!options.oauth) return new Response('Not found', { status: 404 })
+
+		if (pathname.startsWith('/.well-known/oauth-protected-resource')) {
+			return Response.json({ resource: url, authorization_servers: [origin] })
+		}
+		if (pathname.startsWith('/.well-known/oauth-authorization-server')) {
+			return Response.json({
+				issuer: origin,
+				authorization_endpoint: `${origin}/authorize`,
+				token_endpoint: `${origin}/token`,
+				registration_endpoint: `${origin}/register`,
+				response_types_supported: ['code'],
+				grant_types_supported: ['authorization_code', 'refresh_token'],
+				code_challenge_methods_supported: ['S256'],
+				token_endpoint_auth_methods_supported: ['none'],
+			})
+		}
+		if (pathname === '/register' && request.method === 'POST') {
+			calls.register++
+			const metadata = (await request.json()) as Record<string, unknown>
+			return Response.json(
+				{
+					...metadata,
+					client_id: `client-${crypto.randomUUID()}`,
+					client_id_issued_at: Math.floor(Date.now() / 1000),
+					token_endpoint_auth_method: 'none',
+				},
+				{ status: 201 },
+			)
+		}
+		if (pathname === '/token' && request.method === 'POST') {
+			calls.token++
+			const token = `token-${crypto.randomUUID()}`
+			issued.add(token)
+			return Response.json({
+				access_token: token,
+				token_type: 'Bearer',
+				expires_in: 3600,
+				refresh_token: `refresh-${crypto.randomUUID()}`,
+			})
+		}
+		return new Response('Not found', { status: 404 })
+	}
+
+	const server: FakeMcpServer = { origin, url, fetch, calls, latencyMs: 0 }
+	return server
+}

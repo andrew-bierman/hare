@@ -2,9 +2,16 @@
 // catalog with prices (L5) and every effort shown is the one actually sent (L1). Save creates a version.
 // Ported from Tern `src/client/settings/*` onto shadcn Tabs and Field.
 import { type AgentDefinition, AgentDefinitionV1, effectiveEffort } from '@hare/definition'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CheckIcon, ChevronsUpDownIcon, TriangleAlertIcon } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ClientOnly } from '@tanstack/react-router'
+import {
+	CheckIcon,
+	ChevronsUpDownIcon,
+	PlusIcon,
+	Trash2Icon,
+	TriangleAlertIcon,
+} from 'lucide-react'
+import { Suspense, useId, useState } from 'react'
 import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
 import { useAppForm } from '@/components/settings-fields'
@@ -29,6 +36,15 @@ import {
 	FieldSeparator,
 	FieldSet,
 } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import {
+	Item,
+	ItemActions,
+	ItemContent,
+	ItemDescription,
+	ItemGroup,
+	ItemTitle,
+} from '@/components/ui/item'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
 	Select,
@@ -37,11 +53,13 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { AgentSettings as Settings } from '@/lib/agent-settings.server'
 import { saveAgent } from '@/lib/agent-settings'
 import { formatMicroUsd, formatTokenPrice } from '@/lib/format'
+import { callQuery, HareAgentProvider, type McpServerStatus, useHareAgent } from '@/lib/hare-chat'
 
 type ChatModel = Settings['options']['chat'][number]
 type VoiceModel = Settings['options']['tts'][number]
@@ -123,6 +141,7 @@ export function AgentSettingsForm({ settings, userId }: { settings: Settings; us
 					<TabsTrigger value="chat">Chat</TabsTrigger>
 					<TabsTrigger value="tools">Tools</TabsTrigger>
 					<TabsTrigger value="voice">Voice</TabsTrigger>
+					<TabsTrigger value="mcp">MCP</TabsTrigger>
 					<TabsTrigger value="memory">Memory</TabsTrigger>
 				</TabsList>
 
@@ -434,6 +453,43 @@ export function AgentSettingsForm({ settings, userId }: { settings: Settings; us
 					</FieldSet>
 				</TabsContent>
 
+				<TabsContent value="mcp">
+					<FieldSet disabled={disabled}>
+						<FieldLegend>MCP servers</FieldLegend>
+						<FieldDescription>
+							Tools from remote MCP servers, found through tool search. Each member signs in for
+							themselves where a server asks. Changes apply once saved.
+						</FieldDescription>
+						<form.Field name="mcp.servers" mode="array">
+							{(field) => (
+								<FieldGroup>
+									{field.state.value.length > 0 && (
+										<ClientOnly fallback={<Skeleton className="h-16 w-full" />}>
+											<Suspense fallback={<Skeleton className="h-16 w-full" />}>
+												<HareAgentProvider agentId={agent.id} userId={userId}>
+													<McpServerList
+														servers={field.state.value}
+														saved={definition.mcp.servers}
+														disabled={disabled}
+														onRemove={(i) => field.removeValue(i)}
+													/>
+												</HareAgentProvider>
+											</Suspense>
+										</ClientOnly>
+									)}
+									{field.state.value.length < MAX_MCP_SERVERS && (
+										<AddMcpServer
+											taken={field.state.value.map((s) => s.name)}
+											disabled={disabled}
+											onAdd={(server) => field.pushValue(server)}
+										/>
+									)}
+								</FieldGroup>
+							)}
+						</form.Field>
+					</FieldSet>
+				</TabsContent>
+
 				<TabsContent value="memory">
 					<AgentMemory agentId={agent.id} userId={userId} enabled={definition.memory.enabled} />
 				</TabsContent>
@@ -468,6 +524,186 @@ export function AgentSettingsForm({ settings, userId }: { settings: Settings; us
 				</Alert>
 			)}
 		</form>
+	)
+}
+
+type McpServer = AgentDefinition['mcp']['servers'][number]
+
+const MAX_MCP_SERVERS = 10
+const MCP_NAME = /^[a-z][a-z0-9-]{0,31}$/
+
+/** The form's servers, each with this member's connection to it once saved. */
+function McpServerList({
+	servers,
+	saved,
+	disabled,
+	onRemove,
+}: {
+	servers: McpServer[]
+	saved: McpServer[]
+	disabled: boolean
+	onRemove: (index: number) => void
+}) {
+	const hare = useHareAgent()
+	const statuses = useQuery(callQuery(hare, 'getMcpStatus'))
+	return (
+		<ItemGroup className="gap-2">
+			{servers.map((server, i) => {
+				const isSaved = saved.some((s) => s.name === server.name && s.url === server.url)
+				const status = isSaved ? statuses.data?.find((s) => s.name === server.name) : undefined
+				return (
+					<Item key={server.name} variant="outline" size="sm">
+						<ItemContent className="min-w-0">
+							<ItemTitle>{server.name}</ItemTitle>
+							<ItemDescription className="truncate">{status?.error ?? server.url}</ItemDescription>
+						</ItemContent>
+						<ItemActions>
+							{!isSaved ? (
+								<Badge variant="outline">Not saved</Badge>
+							) : status ? (
+								<McpConnection status={status} />
+							) : (
+								<Spinner />
+							)}
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon"
+								disabled={disabled}
+								aria-label={`Remove ${server.name}`}
+								onClick={() => onRemove(i)}
+							>
+								<Trash2Icon />
+							</Button>
+						</ItemActions>
+					</Item>
+				)
+			})}
+		</ItemGroup>
+	)
+}
+
+/**
+ * A saved server's state for this member, with Connect while it waits for sign-in. The sign-in opens in a
+ * popup that closes itself; the result arrives as an MCP update broadcast.
+ */
+function McpConnection({ status }: { status: McpServerStatus }) {
+	const hare = useHareAgent()
+	const queryClient = useQueryClient()
+	const retry = useMutation({
+		mutationFn: () => hare.agent.stub.connectMcpServer(status.name),
+		onSuccess: (next) =>
+			queryClient.setQueryData<McpServerStatus[]>(callQuery(hare, 'getMcpStatus').queryKey, (all) =>
+				all?.map((s) => (s.name === next.name ? next : s)),
+			),
+		onError: (error) => toast.error(error.message),
+	})
+	switch (status.state) {
+		case 'ready':
+			return <Badge variant="secondary">Connected</Badge>
+		case 'rejected':
+			return <Badge variant="destructive">Refused</Badge>
+		case 'authenticating':
+			return (
+				<Button
+					type="button"
+					size="sm"
+					disabled={!status.authUrl}
+					onClick={() =>
+						status.authUrl &&
+						window.open(status.authUrl, 'hare-mcp-sign-in', 'popup,width=520,height=720')
+					}
+				>
+					Connect
+				</Button>
+			)
+		case 'failed':
+			return (
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					disabled={retry.isPending}
+					onClick={() => retry.mutate()}
+				>
+					{retry.isPending && <Spinner />}
+					Retry
+				</Button>
+			)
+		default:
+			return (
+				<Badge variant="outline">
+					<Spinner />
+					Connecting
+				</Badge>
+			)
+	}
+}
+
+/** Name and URL for a new server; the URL's host is checked again on save. */
+function AddMcpServer({
+	taken,
+	disabled,
+	onAdd,
+}: {
+	taken: string[]
+	disabled: boolean
+	onAdd: (server: McpServer) => void
+}) {
+	const id = useId()
+	const [name, setName] = useState('')
+	const [url, setUrl] = useState('')
+	const nameProblem =
+		name && !MCP_NAME.test(name)
+			? 'Lowercase letters, digits and dashes, starting with a letter.'
+			: taken.includes(name)
+				? 'Another server has this name.'
+				: null
+	const urlProblem = url && !/^https:\/\/[^/\s]+/.test(url) ? 'Use an https URL.' : null
+	const ready = name && url && !nameProblem && !urlProblem
+	const add = () => {
+		if (!ready) return
+		onAdd({ name, url } as McpServer)
+		setName('')
+		setUrl('')
+	}
+	return (
+		<FieldGroup className="gap-3">
+			<Field data-invalid={!!nameProblem}>
+				<FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
+				<Input
+					id={`${id}-name`}
+					value={name}
+					placeholder="github"
+					aria-invalid={!!nameProblem}
+					onChange={(e) => setName(e.target.value)}
+				/>
+				{nameProblem && <FieldError>{nameProblem}</FieldError>}
+			</Field>
+			<Field data-invalid={!!urlProblem}>
+				<FieldLabel htmlFor={`${id}-url`}>URL</FieldLabel>
+				<Input
+					id={`${id}-url`}
+					type="url"
+					value={url}
+					placeholder="https://mcp.example.com/mcp"
+					aria-invalid={!!urlProblem}
+					onChange={(e) => setUrl(e.target.value)}
+					onKeyDown={(e) => {
+						if (e.key !== 'Enter') return
+						e.preventDefault()
+						add()
+					}}
+				/>
+				{urlProblem && <FieldError>{urlProblem}</FieldError>}
+			</Field>
+			<Field orientation="horizontal">
+				<Button type="button" variant="outline" disabled={disabled || !ready} onClick={add}>
+					<PlusIcon />
+					Add server
+				</Button>
+			</Field>
+		</FieldGroup>
 	)
 }
 

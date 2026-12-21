@@ -239,6 +239,11 @@ export class HareChat extends ProductionHareChat {
 		return { ...stubCalls }
 	}
 
+	/** The MCP servers this instance has stored, by id. */
+	mcpServerIdsForTest() {
+		return Object.keys(this.getMcpServers().servers)
+	}
+
 	/** The tool names and system prompt the stub model saw on the last turn for this instance. */
 	lastTurnToolsForTest() {
 		return lastTurnTools.get(this.name) ?? { tools: [], system: '' }

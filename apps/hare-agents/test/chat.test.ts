@@ -10,6 +10,7 @@ import {
 	supportTemplate,
 	webResearcherTemplate,
 } from '../../../packages/templates/src'
+import type { McpServerStatus } from '../src/hare-chat'
 import {
 	ask,
 	CATALOG,
@@ -21,8 +22,10 @@ import {
 	seedAgent,
 	seedOrg,
 	sendChat,
+	serveFakes,
 	streamedText,
 } from './helpers'
+import { fakeMcpServer } from './mcp-server'
 import {
 	BIG_INPUT_WORD,
 	HUNG_MODEL,
@@ -536,5 +539,121 @@ describe('HareChat', () => {
 				.bind('org-1')
 				.run()
 		}
+	})
+})
+
+const open = fakeMcpServer({ origin: 'https://open-mcp.test', toolName: 'open_ping' })
+const secured = fakeMcpServer({
+	origin: 'https://oauth-mcp.test',
+	toolName: 'secure_ping',
+	oauth: true,
+})
+serveFakes([open, secured])
+
+/** One callable on a fresh socket to the agent's instance for user-1. */
+async function callOnce<T>(agentId: string, method: string, args: unknown[] = []) {
+	const { ws } = await connect(agentId)
+	try {
+		return await call<T>(ws, method, args)
+	} finally {
+		ws.close()
+	}
+}
+
+/** The tool names tool search finds for `query` on a fresh turn. */
+async function found(agentId: string, query: string) {
+	const reply = await ask(agentId, `${TOOL_CALL_PREFIX}search_tools:${JSON.stringify({ query })}`)
+	return (JSON.parse(reply) as { tools: Array<{ name: string }> }).tools.map((t) => t.name)
+}
+
+const mcp = (...servers: Array<{ name: string; url: string }>) => definition({ mcp: { servers } })
+
+describe('MCP servers', () => {
+	it("connects the definition's servers and reaches their tools through tool search", async () => {
+		const agentId = await seedAgent(mcp({ name: 'open', url: open.url }))
+		const names = await found(agentId, 'ping')
+		const name = names.find((n) => n.endsWith('open_ping'))
+		expect(name).toBeDefined()
+		const reply = await ask(
+			agentId,
+			`${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({ name, input: {} })}`,
+		)
+		expect(reply).toContain('open_ping ok')
+		expect(await callOnce<McpServerStatus[]>(agentId, 'getMcpStatus')).toEqual([
+			{ name: 'open', url: open.url, state: 'ready', authUrl: null, error: null },
+		])
+	})
+
+	it('disconnects a server a newer version removed, and its tools leave the next turn', async () => {
+		const agentId = await seedAgent(mcp({ name: 'open', url: open.url }))
+		expect((await found(agentId, 'ping')).some((n) => n.endsWith('open_ping'))).toBe(true)
+
+		await publish(agentId, mcp())
+		expect((await found(agentId, 'ping')).some((n) => n.endsWith('open_ping'))).toBe(false)
+		expect(await (await agent(agentId)).mcpServerIdsForTest()).toEqual([])
+	})
+
+	it('signs in over OAuth: the callback is the one path allowed without a token', async () => {
+		const agentId = await seedAgent(mcp({ name: 'secure', url: secured.url }))
+		const name = connectInstanceName(agentId, 'user-1')
+		const [status] = await callOnce<McpServerStatus[]>(agentId, 'getMcpStatus')
+		expect(status?.state).toBe('authenticating')
+		const authUrl = new URL(status!.authUrl!)
+		expect(`${authUrl.origin}${authUrl.pathname}`).toBe(`${secured.origin}/authorize`)
+		// The sign-in returns to hare-web's origin, which passes /agents/* to hare-agents.
+		const callback = new URL(authUrl.searchParams.get('redirect_uri')!)
+		expect(callback.href).toBe(`https://hare.test/agents/hare-chat/${name}/callback`)
+		expect((await callOnce<McpServerStatus>(agentId, 'connectMcpServer', ['secure'])).authUrl).toBe(
+			status!.authUrl,
+		)
+
+		const base = `https://hare.test/agents/hare-chat/${name}`
+		// Every other unauthenticated request is refused before it reaches the agent.
+		for (const [path, init] of [
+			['/callback', {}],
+			['/callback?state=x', { method: 'POST' }],
+			['/other?state=x', {}],
+			['?state=x', {}],
+		] as const)
+			expect((await exports.default.fetch(`${base}${path}`, init)).status).toBe(403)
+		// A forged state reaches the agent and is refused there.
+		const forged = await exports.default.fetch(`${base}/callback?code=c&state=forged`)
+		expect(forged.status).not.toBe(200)
+		expect(secured.calls.token).toBe(0)
+
+		callback.searchParams.set('code', 'test-code')
+		callback.searchParams.set('state', authUrl.searchParams.get('state')!)
+		const res = await exports.default.fetch(callback, {
+			headers: { 'x-hare-user': 'spoofed' },
+		})
+		expect(res.status).toBe(200)
+		expect(await res.text()).toContain('Connected')
+		expect(secured.calls.token).toBe(1)
+
+		await vi.waitFor(
+			async () =>
+				expect((await callOnce<McpServerStatus[]>(agentId, 'getMcpStatus'))[0]?.state).toBe(
+					'ready',
+				),
+			{ timeout: 5000 },
+		)
+		expect((await found(agentId, 'ping')).some((n) => n.endsWith('secure_ping'))).toBe(true)
+	})
+
+	it('refuses private and hare hosts without calling them', async () => {
+		// serveFakes' stand-in is already a spy; this returns it, so nothing is restored here.
+		const fetches = vi.spyOn(globalThis, 'fetch')
+		const from = fetches.mock.calls.length
+		const hosts = ['10.0.0.1', 'mcp.internal', 'mcp.hare.test', 'x.biermancollective.com']
+		const agentId = await seedAgent(
+			mcp(...hosts.map((host, i) => ({ name: `s${i}`, url: `https://${host}/mcp` }))),
+		)
+		const status = await callOnce<McpServerStatus[]>(agentId, 'getMcpStatus')
+		expect(status.map((s) => s.state)).toEqual(hosts.map(() => 'rejected'))
+		expect(await (await agent(agentId)).mcpServerIdsForTest()).toEqual([])
+		const called = fetches.mock.calls
+			.slice(from)
+			.map(([input]) => new URL(input instanceof Request ? input.url : String(input)).hostname)
+		expect(called.filter((h) => hosts.includes(h))).toEqual([])
 	})
 })
