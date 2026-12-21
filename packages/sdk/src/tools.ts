@@ -13,12 +13,11 @@
  *   failure,
  *
  *   // Get tools by category
- *   getKVTools,
  *   getAITools,
  *   getSystemTools,
  *
  *   // Individual tools
- *   kvGetTool,
+ *   httpGetTool,
  *   summarizeTool,
  * } from 'hareai/tools'
  *

@@ -18,18 +18,6 @@ import { type AnyTool, createTool, failure, success, type ToolContext } from './
  */
 const KNOWN_SYSTEM_TOOL_IDS = new Set([
 	// Cloudflare native
-	'kv_get',
-	'kv_put',
-	'kv_delete',
-	'kv_list',
-	'r2_get',
-	'r2_put',
-	'r2_delete',
-	'r2_list',
-	'r2_head',
-	'sql_query',
-	'sql_execute',
-	'sql_batch',
 	'http_request',
 	'http_get',
 	'http_post',
@@ -65,10 +53,6 @@ const KNOWN_SYSTEM_TOOL_IDS = new Set([
 	'json_schema',
 	'csv',
 	'template',
-	// Sandbox
-	'code_execute',
-	'code_validate',
-	'sandbox_file',
 	// Validation
 	'validate_email',
 	'validate_phone',
@@ -482,11 +466,13 @@ const TOOL_SUGGESTIONS: Record<string, { tools: string[]; category: string; reas
 			category: 'http',
 			reason: 'Fetch customer data from APIs',
 		},
-		{ tools: ['sql_query'], category: 'database', reason: 'Look up orders, tickets, user info' },
-		{ tools: ['kv_get', 'kv_put'], category: 'storage', reason: 'Store session data, preferences' },
+		{
+			tools: ['recall_memory', 'store_memory'],
+			category: 'memory',
+			reason: 'Remember customer context',
+		},
 	],
 	'help desk': [
-		{ tools: ['sql_query'], category: 'database', reason: 'Query ticket database' },
 		{ tools: ['http_request'], category: 'http', reason: 'Integrate with ticketing systems' },
 		{ tools: ['sentiment'], category: 'ai', reason: 'Detect customer frustration' },
 	],
@@ -497,7 +483,6 @@ const TOOL_SUGGESTIONS: Record<string, { tools: string[]; category: string; reas
 			category: 'search',
 			reason: 'Search documentation',
 		},
-		{ tools: ['r2_get'], category: 'storage', reason: 'Retrieve document content' },
 		{ tools: ['summarize'], category: 'ai', reason: 'Summarize long documents' },
 	],
 	documentation: [
@@ -506,13 +491,11 @@ const TOOL_SUGGESTIONS: Record<string, { tools: string[]; category: string; reas
 	],
 	// Data analysis keywords
 	'data analysis': [
-		{ tools: ['sql_query', 'sql_execute'], category: 'database', reason: 'Query and analyze data' },
 		{ tools: ['csv'], category: 'data', reason: 'Parse and generate CSV reports' },
 		{ tools: ['json'], category: 'utility', reason: 'Transform data structures' },
 		{ tools: ['math'], category: 'utility', reason: 'Perform calculations' },
 	],
 	analytics: [
-		{ tools: ['sql_query'], category: 'database', reason: 'Query metrics database' },
 		{ tools: ['http_request'], category: 'http', reason: 'Fetch from analytics APIs' },
 		{ tools: ['template'], category: 'data', reason: 'Generate reports' },
 	],
@@ -524,7 +507,6 @@ const TOOL_SUGGESTIONS: Record<string, { tools: string[]; category: string; reas
 			reason: 'Connect to external services',
 		},
 		{ tools: ['http_request'], category: 'http', reason: 'Call APIs' },
-		{ tools: ['code_execute'], category: 'sandbox', reason: 'Run custom logic' },
 	],
 	workflow: [
 		{ tools: ['zapier'], category: 'integrations', reason: 'Trigger workflow automations' },
@@ -546,7 +528,6 @@ const TOOL_SUGGESTIONS: Record<string, { tools: string[]; category: string; reas
 	// Sales keywords
 	sales: [
 		{ tools: ['http_request'], category: 'http', reason: 'CRM integration' },
-		{ tools: ['sql_query'], category: 'database', reason: 'Query customer/product data' },
 		{ tools: ['validate_email'], category: 'validation', reason: 'Validate lead emails' },
 	],
 	// Research keywords
@@ -558,16 +539,10 @@ const TOOL_SUGGESTIONS: Record<string, { tools: string[]; category: string; reas
 	],
 	// Code/dev keywords
 	code: [
-		{
-			tools: ['code_execute', 'code_validate'],
-			category: 'sandbox',
-			reason: 'Execute and validate code',
-		},
 		{ tools: ['diff'], category: 'transform', reason: 'Compare code versions' },
 		{ tools: ['regex'], category: 'data', reason: 'Pattern matching' },
 	],
 	developer: [
-		{ tools: ['code_execute'], category: 'sandbox', reason: 'Run code snippets' },
 		{ tools: ['http_request'], category: 'http', reason: 'Test APIs' },
 		{ tools: ['json'], category: 'utility', reason: 'Parse/format JSON' },
 	],
@@ -633,10 +608,10 @@ export const agentSuggestToolsTool = createTool({
 						reason: 'General-purpose API integration',
 					},
 					{
-						id: 'kv_get',
-						name: 'KV Get',
-						category: 'storage',
-						reason: 'Store and retrieve data',
+						id: 'recall_memory',
+						name: 'Recall Memory',
+						category: 'memory',
+						reason: 'Store and retrieve context',
 					},
 					{
 						id: 'json',
@@ -646,7 +621,7 @@ export const agentSuggestToolsTool = createTool({
 					},
 				)
 				categories.add('http')
-				categories.add('storage')
+				categories.add('memory')
 				categories.add('utility')
 			}
 

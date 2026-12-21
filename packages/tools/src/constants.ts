@@ -75,23 +75,10 @@ export const ContentTypes = {
 // ==========================================
 
 export const StoragePrefixes = {
-	/** Workspace prefix for KV/R2 scoping */
+	/** Workspace prefix for KV scoping */
 	WORKSPACE: 'ws/',
 	/** Zapier integration prefix in KV */
 	ZAPIER: 'zapier',
-} as const
-
-// ==========================================
-// Sandbox Configuration
-// ==========================================
-
-export const SandboxLimits = {
-	/** Maximum code size in bytes (25KB) */
-	MAX_CODE_SIZE_BYTES: 25_000,
-	/** Maximum code executions per hour */
-	MAX_EXECUTIONS_PER_HOUR: 50,
-	/** Sandbox working directory */
-	WORK_DIR: '/workspace',
 } as const
 
 // ==========================================

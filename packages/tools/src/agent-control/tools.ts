@@ -174,10 +174,6 @@ export const listAgentToolsTool = createTool({
 
 			// Also include system tools that are always available
 			const systemTools = [
-				{ id: 'kv_get', type: 'storage', description: 'Get value from KV store' },
-				{ id: 'kv_put', type: 'storage', description: 'Store value in KV store' },
-				{ id: 'kv_delete', type: 'storage', description: 'Delete value from KV store' },
-				{ id: 'sql_query', type: 'database', description: 'Execute SQL queries' },
 				{ id: 'http_request', type: 'http', description: 'Make HTTP requests' },
 				{ id: 'sentiment', type: 'ai', description: 'Analyze text sentiment' },
 				{ id: 'summarize', type: 'ai', description: 'Summarize text' },
