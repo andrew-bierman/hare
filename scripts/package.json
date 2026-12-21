@@ -7,7 +7,6 @@
 		"check-deps": "manypkg check",
 		"checks": "bun run checks.ts",
 		"deps": "bun run deps.ts",
-		"env": "bun run env.ts",
 		"fix-deps": "manypkg fix",
 		"sort-packages": "bun run sort-packages.ts"
 	},

@@ -202,30 +202,6 @@ if (envContent.includes('VITE_APP_URL=')) {
 writeFileSync(envLocalPath, envContent)
 console.log('✅ Updated port configuration\n')
 
-// Step 4: Regenerate environment files
-console.log('🔄 Regenerating environment files...')
-try {
-	execSync('bun run scripts/env.ts', { cwd: rootDir, stdio: 'inherit' })
-	console.log('')
-} catch (_error) {
-	console.error('❌ Failed to regenerate environment files')
-	process.exit(1)
-}
-
-// Step 5: Run database migrations
-if (!skipDb) {
-	console.log('🗄️  Running local database migrations...')
-	try {
-		execSync('bun run db:migrate:local', { cwd: rootDir, stdio: 'inherit' })
-		console.log('✅ Database migrations complete\n')
-	} catch (_error) {
-		console.log('⚠️  Database migration failed. You may need to run manually:')
-		console.log('   bun run db:migrate:local\n')
-	}
-} else {
-	console.log('⏭️  Skipping database migration (--skip-db)\n')
-}
-
 // Summary
 console.log('='.repeat(50))
 console.log('\n🎉 Setup Complete!\n')

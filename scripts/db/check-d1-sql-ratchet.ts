@@ -6,7 +6,7 @@ import path from 'node:path'
 
 const repoRoot = path.resolve(import.meta.dirname, '../..')
 
-/** The revamp's code. The old app (apps/web, packages/db, …) is deleted in D4 and not scanned. */
+/** The revamp's code. */
 export const SCANNED_DIRS = [
 	'apps/hare-web/src',
 	'apps/hare-agents/src',
@@ -16,11 +16,7 @@ export const SCANNED_DIRS = [
 ]
 
 /** Files allowed to run `wrangler d1 … --remote` mutations. */
-export const REMOTE_WRANGLER_D1_ALLOWLIST = new Set([
-	'scripts/db/apply-d1-migrations-remote.sh',
-	// Old app, deleted in D4. It must not be run against hare-db after the reset (R1).
-	'apps/web/package.json',
-])
+export const REMOTE_WRANGLER_D1_ALLOWLIST = new Set(['scripts/db/apply-d1-migrations-remote.sh'])
 
 const REMOTE_WRANGLER_D1 =
 	/wrangler(?:\s+\S+)*\s+d1\s+(?:--remote\s+(?:migrations\s+apply|execute)|(?:migrations\s+apply|execute)[^\n]*--remote)/g

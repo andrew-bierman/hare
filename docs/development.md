@@ -28,7 +28,7 @@ bun run db:sql-ratchet                # check the raw D1 SQL ratchet (also runs 
 
 ## Database
 
-Migrations live in `packages/data/migrations` and are generated from the Drizzle schema. The root `db:generate`, `db:migrate:*` and `db:push` scripts still point at the legacy `apps/web`.
+Migrations live in `packages/data/migrations` and are generated from the Drizzle schema with `bun run db:generate`.
 
 ## Deploying
 
@@ -57,9 +57,8 @@ Each `hare-web` build embeds a build ID (`WORKERS_CI_COMMIT_SHA`, `GITHUB_SHA`, 
 | `apps/hare-web` | TanStack Start web app, Better Auth, OAuth provider, `/api/v1` |
 | `apps/hare-agents` | Durable Object host (`HareChat`: Think and `agents/voice`) and cron triggers |
 | `apps/hare-apple` | Universal SwiftUI app for iOS, iPadOS and macOS, plus `HareKit` |
+| `packages/core` | `@hare/core`: operations layer and Elysia `/api/v1` API |
 | `packages/data` | `@hare/data`: Drizzle schema, migrations and queries |
 | `packages/definition` | `@hare/definition`: the agent definition schema, templates and `resolve()` |
 | `packages/kit` | `@hare/kit`: shared agent helpers |
 | `packages/templates` | `@hare/templates`: template registry, capability gating and locks |
-
-`apps/web` and the packages `agent`, `api`, `app`, `auth`, `checks`, `config`, `db`, `email`, `testing`, `tools`, `types`, `typescript-config` and `ui` belong to the previous app and are being removed (see `D4` in the [roadmap](ROADMAP.md)).
