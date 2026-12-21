@@ -1,20 +1,32 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
+import {
+	acceptInviteOp,
+	createInviteLinkOp,
+	invoke,
+	listMembersAndInvitesOp,
+	type Principal,
+	revokeInviteOp,
+} from '@hare/core'
 import { createDb, DEFAULT_MARKUP_BPS } from '@hare/data'
 import { invitation as invitationTable, member as memberTable } from '@hare/data/auth-schema'
 import { ledgerEntries, modelCatalog, orgBilling } from '@hare/data/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { canSignInWithGithub, isAllowedGithubId } from '../src/lib/auth'
 import { requireMember, requirePlatformAdmin, requireSession } from '../src/lib/auth-guards'
-import {
-	acceptOrgInvite,
-	createOrgInviteLink,
-	listOrgMembersAndInvites,
-	revokeOrgInvite,
-} from '../src/lib/invites.server'
 import { applyMarkup, loadLandingData } from '../src/lib/landing.server'
 import { auth, signUp } from './helpers'
+
+const asPrincipal = (user: {
+	id: string
+	name: string
+	email: string
+	image?: string | null
+}): Principal => ({
+	user: { id: user.id, name: user.name, email: user.email, image: user.image ?? null },
+	isPlatformAdmin: async () => false,
+})
 
 const db = createDb(env.DB)
 
@@ -130,29 +142,45 @@ describe('organizations', () => {
 })
 
 describe('invites', () => {
-	it('lets an invitee join with the member role and activates the invited org', async () => {
+	it('lets an invitee join with the member role', async () => {
 		const owner = await signUp('inv-owner@example.com')
 		const { organizationId } = await requireMember({ auth, headers: owner.headers })
-		const invite = await createOrgInviteLink({ auth, headers: owner.headers, db })
+		const invite = await invoke(
+			createInviteLinkOp,
+			{ db },
+			asPrincipal(owner.user),
+			undefined,
+			organizationId,
+		)
 		expect(invite.role).toBe('member')
 
 		const invitee = await signUp('inv-joiner@example.com')
-		const joined = await acceptOrgInvite({
-			auth,
-			headers: invitee.headers,
-			db,
+		const joined = await invoke(acceptInviteOp, { db }, asPrincipal(invitee.user), {
 			invitationId: invite.id,
 		})
 		expect(joined).toEqual({ organizationId, role: 'member' })
 
-		const membership = await requireMember({ auth, headers: invitee.headers })
-		expect(membership.organizationId).toBe(organizationId)
-		expect(membership.member.role).toBe('member')
+		const [membership] = await db
+			.select()
+			.from(memberTable)
+			.where(
+				and(
+					eq(memberTable.organizationId, organizationId),
+					eq(memberTable.userId, invitee.user.id),
+				),
+			)
+		expect(membership?.role).toBe('member')
 
 		const [row] = await db.select().from(invitationTable).where(eq(invitationTable.id, invite.id))
 		expect(row?.status).toBe('accepted')
 
-		const listing = await listOrgMembersAndInvites({ auth, headers: owner.headers, db })
+		const listing = await invoke(
+			listMembersAndInvitesOp,
+			{ db },
+			asPrincipal(owner.user),
+			undefined,
+			organizationId,
+		)
 		expect(listing.members.some((m) => m.userId === invitee.user.id && m.role === 'member')).toBe(
 			true,
 		)
@@ -161,7 +189,14 @@ describe('invites', () => {
 
 	it('refuses an expired invite link for both acceptance and sign-in', async () => {
 		const owner = await signUp('exp-owner@example.com')
-		const invite = await createOrgInviteLink({ auth, headers: owner.headers, db })
+		const { organizationId } = await requireMember({ auth, headers: owner.headers })
+		const invite = await invoke(
+			createInviteLinkOp,
+			{ db },
+			asPrincipal(owner.user),
+			undefined,
+			organizationId,
+		)
 		await db
 			.update(invitationTable)
 			.set({ expiresAt: new Date(Date.now() - 60_000) })
@@ -173,14 +208,27 @@ describe('invites', () => {
 
 		const invitee = await signUp('exp-joiner@example.com')
 		await expect(
-			acceptOrgInvite({ auth, headers: invitee.headers, db, invitationId: invite.id }),
+			invoke(acceptInviteOp, { db }, asPrincipal(invitee.user), { invitationId: invite.id }),
 		).rejects.toThrow(/expired/i)
 	})
 
 	it('refuses a revoked invite link for both acceptance and sign-in', async () => {
 		const owner = await signUp('rev-owner@example.com')
-		const invite = await createOrgInviteLink({ auth, headers: owner.headers, db })
-		await revokeOrgInvite({ auth, headers: owner.headers, db, invitationId: invite.id })
+		const { organizationId } = await requireMember({ auth, headers: owner.headers })
+		const invite = await invoke(
+			createInviteLinkOp,
+			{ db },
+			asPrincipal(owner.user),
+			undefined,
+			organizationId,
+		)
+		await invoke(
+			revokeInviteOp,
+			{ db },
+			asPrincipal(owner.user),
+			{ invitationId: invite.id },
+			organizationId,
+		)
 
 		expect(await canSignInWithGithub({ env, githubId: '99999902', invitationId: invite.id })).toBe(
 			false,
@@ -188,31 +236,49 @@ describe('invites', () => {
 
 		const invitee = await signUp('rev-joiner@example.com')
 		await expect(
-			acceptOrgInvite({ auth, headers: invitee.headers, db, invitationId: invite.id }),
+			invoke(acceptInviteOp, { db }, asPrincipal(invitee.user), { invitationId: invite.id }),
 		).rejects.toThrow(/revoked/i)
 	})
 
 	it('refuses non-admins from creating or revoking invites', async () => {
 		const owner = await signUp('na-owner@example.com')
 		const { organizationId } = await requireMember({ auth, headers: owner.headers })
-		const invite = await createOrgInviteLink({ auth, headers: owner.headers, db })
+		const invite = await invoke(
+			createInviteLinkOp,
+			{ db },
+			asPrincipal(owner.user),
+			undefined,
+			organizationId,
+		)
 		const member = await signUp('na-member@example.com')
 		await auth.api.addMember({ body: { organizationId, userId: member.user.id, role: 'member' } })
-		await auth.api.setActiveOrganization({ headers: member.headers, body: { organizationId } })
 
-		await expect(createOrgInviteLink({ auth, headers: member.headers, db })).rejects.toMatchObject({
-			statusCode: 403,
-		})
 		await expect(
-			revokeOrgInvite({ auth, headers: member.headers, db, invitationId: invite.id }),
-		).rejects.toMatchObject({ statusCode: 403 })
+			invoke(createInviteLinkOp, { db }, asPrincipal(member.user), undefined, organizationId),
+		).rejects.toMatchObject({ httpStatus: 403 })
+		await expect(
+			invoke(
+				revokeInviteOp,
+				{ db },
+				asPrincipal(member.user),
+				{ invitationId: invite.id },
+				organizationId,
+			),
+		).rejects.toMatchObject({ httpStatus: 403 })
 	})
 
 	it('keeps the GitHub allowlist without an invite and admits a valid pending invite', async () => {
 		expect(await canSignInWithGithub({ env, githubId: '99999903' })).toBe(false)
 
 		const owner = await signUp('allow-owner@example.com')
-		const invite = await createOrgInviteLink({ auth, headers: owner.headers, db })
+		const { organizationId } = await requireMember({ auth, headers: owner.headers })
+		const invite = await invoke(
+			createInviteLinkOp,
+			{ db },
+			asPrincipal(owner.user),
+			undefined,
+			organizationId,
+		)
 		expect(await canSignInWithGithub({ env, githubId: '99999903', invitationId: invite.id })).toBe(
 			true,
 		)

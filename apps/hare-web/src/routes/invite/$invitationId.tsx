@@ -6,7 +6,12 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldDescription, FieldGroup } from '@/components/ui/field'
 import { authClient } from '@/lib/auth-client'
-import { acceptInvite, clearInviteCookie, fetchInviteInfo, setInviteCookie } from '@/lib/invites'
+import {
+	acceptInviteRequest,
+	clearInviteCookieRequest,
+	fetchInviteInfoRequest,
+	setInviteCookieRequest,
+} from '@/lib/member-queries'
 import { getSession } from '@/lib/session'
 
 export const Route = createFileRoute('/invite/$invitationId')({
@@ -15,7 +20,7 @@ export const Route = createFileRoute('/invite/$invitationId')({
 	}),
 	loader: async ({ params }) => {
 		const [invite, session] = await Promise.all([
-			fetchInviteInfo({ data: { invitationId: params.invitationId } }),
+			fetchInviteInfoRequest(params.invitationId),
 			getSession(),
 		])
 		return { invite, session }
@@ -36,7 +41,7 @@ function AcceptInvitePage() {
 		setPending(true)
 		setAcceptError(undefined)
 		try {
-			await setInviteCookie({ data: { invitationId } })
+			await setInviteCookieRequest(invitationId)
 			await authClient.signIn.social({
 				provider: 'github',
 				callbackURL: `/invite/${invitationId}`,
@@ -53,8 +58,9 @@ function AcceptInvitePage() {
 		setPending(true)
 		setAcceptError(undefined)
 		try {
-			await acceptInvite({ data: { invitationId } })
-			await clearInviteCookie()
+			const joined = await acceptInviteRequest(invitationId)
+			await authClient.organization.setActive({ organizationId: joined.organizationId })
+			await clearInviteCookieRequest()
 			await queryClient.invalidateQueries()
 			toast.success(`Joined ${invite?.organizationName ?? 'organization'}`)
 			await navigate({ to: '/' })

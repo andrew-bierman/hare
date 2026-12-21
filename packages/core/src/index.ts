@@ -9,6 +9,18 @@ export {
 } from './agents'
 export { type Api, type ApiDeps, createApi } from './api'
 export {
+	AcceptedInviteOutput,
+	acceptInviteOp,
+	CreatedInviteOutput,
+	createInviteLinkOp,
+	getInviteInfo,
+	InviteInfoOutput,
+	listMembersAndInvitesOp,
+	MembersAndInvitesOutput,
+	RevokedInviteOutput,
+	revokeInviteOp,
+} from './members'
+export {
 	authorize,
 	defineOperation,
 	invoke,
@@ -22,4 +34,4 @@ export {
 	type Permission,
 	type Principal,
 } from './operation'
-export { AGENT_ADMIN_ROLES, CreateAgentInput } from './schemas'
+export { AGENT_ADMIN_ROLES, CreateAgentInput, InviteIdInput } from './schemas'

@@ -5,6 +5,14 @@ import { CloudflareAdapter } from 'elysia/adapter/cloudflare-worker'
 import * as z from 'zod'
 import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
 import {
+	acceptInviteOp,
+	createInviteLinkOp,
+	getInviteInfo,
+	InviteInfoOutput,
+	listMembersAndInvitesOp,
+	revokeInviteOp,
+} from './members'
+import {
 	invoke,
 	type Operation,
 	type OperationDeps,
@@ -16,21 +24,37 @@ export interface ApiDeps extends OperationDeps {
 	principal: (request: Request) => Promise<Principal | null>
 }
 
+const INVITE_COOKIE = 'hare_invite'
+const OkOutput = z.object({ ok: z.boolean() })
+
+function inviteCookieHeader(request: Request, value: string, maxAge: number) {
+	const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : ''
+	return `${INVITE_COOKIE}=${value}; HttpOnly; Path=/; Max-Age=${maxAge}; SameSite=Lax${secure}`
+}
+
 function opRoute<TInput extends z.ZodTypeAny, TOutput extends z.ZodTypeAny, TResult>(
 	deps: ApiDeps,
 	op: Operation<TInput, TOutput, TResult>,
-	opts: { hasBody: boolean },
+	opts: {
+		hasBody: boolean
+		input?: (params: Record<string, string | undefined>, body: unknown) => unknown
+	},
 ) {
 	return {
 		handler: async (ctx: {
 			request: Request
-			params: { orgId?: string }
+			params: { orgId?: string; invitationId?: string }
 			body?: unknown
 			set: { headers: Record<string, string | number | undefined> }
 		}) => {
 			ctx.set.headers['cache-control'] = 'no-store'
 			const principal = await deps.principal(ctx.request)
-			return invoke(op, deps, principal, opts.hasBody ? ctx.body : undefined, ctx.params.orgId)
+			const rawInput = opts.input
+				? opts.input(ctx.params, ctx.body)
+				: opts.hasBody
+					? ctx.body
+					: undefined
+			return invoke(op, deps, principal, rawInput, ctx.params.orgId)
 		},
 		hook: {
 			...(opts.hasBody ? { body: op.input } : {}),
@@ -48,6 +72,16 @@ export function createApi(deps: ApiDeps) {
 	const list = opRoute(deps, listAgentsOp, { hasBody: false })
 	const options = opRoute(deps, newAgentOptionsOp, { hasBody: false })
 	const create = opRoute(deps, createAgentOp, { hasBody: true })
+	const listMembers = opRoute(deps, listMembersAndInvitesOp, { hasBody: false })
+	const createInvite = opRoute(deps, createInviteLinkOp, { hasBody: false })
+	const revokeInvite = opRoute(deps, revokeInviteOp, {
+		hasBody: false,
+		input: (params) => ({ invitationId: params.invitationId }),
+	})
+	const acceptInvite = opRoute(deps, acceptInviteOp, {
+		hasBody: false,
+		input: (params) => ({ invitationId: params.invitationId }),
+	})
 
 	return new Elysia({ prefix: '/api/v1', aot: false, adapter: CloudflareAdapter })
 		.use(
@@ -84,6 +118,56 @@ export function createApi(deps: ApiDeps) {
 		.get('/orgs/:orgId/agents', list.handler, list.hook)
 		.get('/orgs/:orgId/agents/options', options.handler, options.hook)
 		.post('/orgs/:orgId/agents', create.handler, create.hook)
+		.get('/orgs/:orgId/members', listMembers.handler, listMembers.hook)
+		.post('/orgs/:orgId/invites', createInvite.handler, createInvite.hook)
+		.delete('/orgs/:orgId/invites/:invitationId', revokeInvite.handler, revokeInvite.hook)
+		.get(
+			'/invites/:invitationId',
+			async ({ params, set }) => {
+				set.headers['cache-control'] = 'no-store'
+				const info = await getInviteInfo({ db: deps.db, invitationId: params.invitationId })
+				if (!info) throw new OperationError('NOT_FOUND', 'Invitation not found.')
+				return info
+			},
+			{
+				response: InviteInfoOutput,
+				detail: { summary: 'Look up invite link status', operationId: 'getInviteInfo' },
+			},
+		)
+		.post('/invites/:invitationId/accept', acceptInvite.handler, acceptInvite.hook)
+		.post(
+			'/invites/:invitationId/cookie',
+			async ({ params, request, set }) => {
+				set.headers['cache-control'] = 'no-store'
+				const info = await getInviteInfo({ db: deps.db, invitationId: params.invitationId })
+				if (!info?.valid) throw new OperationError('BAD_REQUEST', 'This invite link is not valid.')
+				set.headers['set-cookie'] = inviteCookieHeader(
+					request,
+					encodeURIComponent(params.invitationId),
+					900,
+				)
+				return { ok: true }
+			},
+			{
+				response: OkOutput,
+				detail: {
+					summary: 'Store invite id in an HttpOnly cookie for sign-in',
+					operationId: 'setInviteCookie',
+				},
+			},
+		)
+		.delete(
+			'/invites/cookie',
+			({ request, set }) => {
+				set.headers['cache-control'] = 'no-store'
+				set.headers['set-cookie'] = inviteCookieHeader(request, '', 0)
+				return { ok: true }
+			},
+			{
+				response: OkOutput,
+				detail: { summary: 'Clear the invite HttpOnly cookie', operationId: 'clearInviteCookie' },
+			},
+		)
 }
 
 export type Api = ReturnType<typeof createApi>

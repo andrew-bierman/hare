@@ -519,7 +519,18 @@ describe('/api/v1', () => {
 				.filter((id): id is string => Boolean(id)),
 		)
 		expect(operationIds).toEqual(
-			expect.arrayContaining(['listAgents', 'newAgentOptions', 'createAgent']),
+			expect.arrayContaining([
+				'listAgents',
+				'newAgentOptions',
+				'createAgent',
+				'listMembersAndInvites',
+				'createInviteLink',
+				'revokeInvite',
+				'acceptInvite',
+				'getInviteInfo',
+				'setInviteCookie',
+				'clearInviteCookie',
+			]),
 		)
 	})
 
