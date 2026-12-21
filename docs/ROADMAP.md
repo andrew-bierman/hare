@@ -75,7 +75,7 @@ From the plan's "Order from here" (`docs/revamp/03-m1-plan.md`), skipping units 
 1. **S4** — APNs push notifications for fired reminders and background replies when no client is connected
 2. **H1** — Easy self-host: optional features auto-hide, minimum config (D1 + Workers AI + auth secret), email/password fallback when no GitHub app, first-user admin, `bun run setup`, combined single-Worker self-host entry + Deploy to Cloudflare button (root URL), `docs/self-hosting.md`
 3. **K1** — Move business logic into `@hare/core` operations behind one Elysia `/api/v1` + OpenAPI contract
-4. **W6** — TanStack Start loaders + SSR query hydration + TanStack DB local-first persistence (IndexedDB)
+4. **W6** — TanStack DB as the web data layer (collections and live queries over the API), route loaders on `ensureQueryData`, SSR query hydration, and `keepPreviousData` so pages never show spinners
 5. **K2** — Hare MCP server (`/mcp`), CLI (`hare`), and TS SDK (`hareai`) over K1's operations registry; OAuth scopes per connection, agents also exposed as MCP servers
 6. **A13** — Sub-agents and detached background runs with progress streaming and metered spend
 7. **A15** — File and image attachments in chat (R2, org-scoped, vision/text extraction)
