@@ -7,7 +7,8 @@ struct ChatView: View {
 	let agent: Agent
 	@Environment(AppModel.self) private var model
 	@State private var session: ChatSession?
-	@State private var showsSettings = false
+	/// Debug screenshots: `-HareShowSettings YES` opens the settings inspector.
+	@State private var showsSettings = UserDefaults.standard.bool(forKey: "HareShowSettings")
 
 	var body: some View {
 		Group {

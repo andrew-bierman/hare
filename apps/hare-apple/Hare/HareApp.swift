@@ -25,7 +25,13 @@ struct HareApp: App {
 		WindowGroup {
 			RootView()
 				.environment(model)
-				.task { await model.restore() }
+				.task {
+					await model.restore()
+					#if DEBUG
+						// Screenshots: `-HareSelectAgent <id>` opens that agent's chat.
+						if let id = UserDefaults.standard.string(forKey: "HareSelectAgent") { model.selectedAgentID = id }
+					#endif
+				}
 		}
 		.commands {
 			SidebarCommands()
