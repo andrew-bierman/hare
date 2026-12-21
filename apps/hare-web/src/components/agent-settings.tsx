@@ -499,7 +499,7 @@ export function AgentSettingsForm({
 				</div>
 			) : (
 				<Tabs defaultValue="model" className="gap-6">
-					<TabsList className="w-full">
+					<TabsList className="w-full justify-start overflow-x-auto">
 						<TabsTrigger value="model">Model</TabsTrigger>
 						<TabsTrigger value="chat">Chat</TabsTrigger>
 						<TabsTrigger value="tools">Tools</TabsTrigger>
