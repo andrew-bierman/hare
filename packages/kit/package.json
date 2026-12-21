@@ -8,5 +8,11 @@
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"ai": "7.1.16",
+		"emoji-regex": "^10.6.0",
+		"remove-markdown": "0.8.4",
+		"zod": "4.6.7"
 	}
 }

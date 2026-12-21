@@ -1,0 +1,78 @@
+/**
+ * Spend arithmetic for one model step: token counts from the AI SDK's usage
+ * record, an estimated cost from a price table, the model AI Gateway says
+ * answered, and the calendar day a turn belongs to. The ledger that stores
+ * them lives in `@hare/data` (A5). Ported from Tern `src/agent/spend.ts`.
+ */
+import type { ModelPrice } from './catalog'
+
+/** Tokens one model step used. Cached input is part of `input`. */
+export interface StepUsage {
+	input: number
+	cachedInput: number
+	output: number
+}
+
+const TOKENS_PER_PRICE_UNIT = 1_000_000
+
+/**
+ * Token counts from the AI SDK's usage record. A provider that reports no
+ * cache reads counts all input as uncached.
+ */
+export function usageOf(usage: unknown): StepUsage {
+	const given = (usage ?? {}) as {
+		inputTokens?: number
+		outputTokens?: number
+		cachedInputTokens?: number
+		inputTokenDetails?: { cacheReadTokens?: number }
+	}
+	const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0)
+	const input = count(given.inputTokens)
+	const cachedInput = Math.min(
+		input,
+		count(given.inputTokenDetails?.cacheReadTokens ?? given.cachedInputTokens),
+	)
+	return { input, cachedInput, output: count(given.outputTokens) }
+}
+
+/** Estimated US dollars for a step, or null without a price. */
+export function stepCost(usage: StepUsage, price: ModelPrice | undefined): number | null {
+	if (!price) return null
+	const uncached = usage.input - usage.cachedInput
+	return (
+		(uncached * price.input + usage.cachedInput * price.cachedInput + usage.output * price.output) /
+		TOKENS_PER_PRICE_UNIT
+	)
+}
+
+/** Whether `timeZone` is an IANA timezone this runtime knows. */
+export function isTimeZone(timeZone: string) {
+	try {
+		new Intl.DateTimeFormat('en-US', { timeZone })
+		return true
+	} catch {
+		return false
+	}
+}
+
+/** The calendar day (`YYYY-MM-DD`) that `at` falls on in `timeZone`. */
+export function dayKey(at: number, timeZone: string) {
+	const parts = new Intl.DateTimeFormat('en-US', {
+		timeZone,
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit',
+	}).formatToParts(at)
+	const part = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
+	return `${part('year')}-${part('month')}-${part('day')}`
+}
+
+/**
+ * The model that answered a step, as AI Gateway reports it in the step's
+ * provider metadata; undefined when the step does not say.
+ */
+export function answeringModel(providerMetadata: unknown): string | undefined {
+	const model = (providerMetadata as { cloudflare?: { model?: unknown } } | undefined)?.cloudflare
+		?.model
+	return typeof model === 'string' && model ? model : undefined
+}

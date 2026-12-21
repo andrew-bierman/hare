@@ -1,2 +1,11 @@
-// @hare/kit: Tern helpers as plain functions land in unit A2.
-export {}
+// @hare/kit: Tern's agent helpers as plain functions, composed by HareChat.
+export * from './catalog'
+export * from './history'
+export * from './redact'
+export * from './search'
+export * from './settings-response'
+export * from './spend'
+export type { Sql } from './sql'
+export * from './tool-search'
+export * from './version'
+export * from './voice'
