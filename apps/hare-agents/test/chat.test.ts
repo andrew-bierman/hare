@@ -1602,33 +1602,50 @@ describe('turnOriginFor and soft_events cap mode', () => {
 		expect((await ledgerOf(orgId)).charges).toEqual([])
 	})
 
-	it('debits the ledger at the gateway model catalog price with markup', async () => {
+	it('debits the ledger at the gateway model catalog price with markup and routes through createAI', async () => {
 		const orgId = await seedBillingOrg({ balance: 1_000_000 })
 		// Stub reports 10 input, 0 cached, 5 output tokens.
 		// At 3_000_000 µ$/M input and 15_000_000 µ$/M output:
 		// base = 10*3 + 5*15 = 105 µ$; × 1.25 markup = 131.25 → rounded up once to 132 µ$.
 		await env.DB.prepare(
 			`insert or replace into model_catalog (id, kind, source, label, price, function_calling, efforts, fetched_at)
-			values (?, 'chat', 'gateway', ?, ?, 1, '[]', ?)`,
+			values (?, 'chat', 'gateway', ?, ?, 1, ?, ?)`,
 		)
 			.bind(
-				'anthropic/test-priced',
-				'test-priced',
+				'google/gemini-test',
+				'gemini-test',
 				JSON.stringify({ input: 3_000_000, cachedInput: 300_000, output: 15_000_000 }),
+				JSON.stringify(['low', 'medium', 'high']),
 				Date.now(),
 			)
 			.run()
 		const agentId = await seedAgent(
-			definition({ model: { id: 'anthropic/test-priced', fallbackId: '@cf/test/fallback' } }),
+			definition({
+				model: {
+					id: 'google/gemini-test',
+					fallbackId: '@cf/test/fallback',
+					reasoningEffort: 'high',
+				},
+			}),
 			'active',
 			orgId,
 		)
+		const prod = await (await agent(agentId)).productionTurnRequestForTest('turn-gw')
+		expect(prod).toMatchObject({
+			text: 'model:google/gemini-test',
+			answeredBy: 'google/gemini-test',
+		})
+		expect(prod.runs[0]).toMatchObject({
+			model: 'google/gemini-test',
+			reasoningEffort: 'high',
+			gateway: expect.objectContaining({ id: 'hare-test' }),
+		})
 		await ask(agentId, 'hello gateway')
 		const { charges, balance } = await ledgerOf(orgId)
 		expect(charges).toEqual([
 			expect.objectContaining({
 				meter: 'tokens',
-				model: 'anthropic/test-priced',
+				model: 'google/gemini-test',
 				baseMicroUsd: 105,
 				microUsd: -132,
 				fallback: 0,

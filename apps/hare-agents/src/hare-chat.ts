@@ -82,7 +82,12 @@ import {
 	type ChatCapableAgentClass,
 } from 'agents/agent-tools'
 import type { ContextConfig } from 'agents/context'
-import { createAI, type FallbackLeg, type ModelOptions } from 'agents/models/ai-sdk'
+import {
+	type CloudflareLanguageModelId,
+	createAI,
+	type FallbackLeg,
+	type ModelOptions,
+} from 'agents/models/ai-sdk'
 import { scheduleSchema } from 'agents/schedule'
 import { createCompactFunction } from 'agents/sessions'
 import {
@@ -538,7 +543,7 @@ export class HareChat extends VoiceThink<Env> {
 		)
 		const model = (id: string, fallback?: FallbackLeg[]) => {
 			const effort = spec.efforts[id] ?? PROVIDER_DEFAULT
-			return ai(id as `@cf/${string}`, {
+			return ai(id as CloudflareLanguageModelId, {
 				...(fallback && { fallback }),
 				...(spec.sessionAffinity && { sessionAffinity: spec.sessionAffinity }),
 				// The option's type lists low, medium and high, but any level is sent as `reasoning_effort`.

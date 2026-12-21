@@ -217,6 +217,7 @@ describe('AI Gateway catalog', () => {
 				},
 				{
 					id: 'openai/test-unpriced',
+					pricing: { prompt: 0.000002 },
 					context_length: 128_000,
 				},
 				{

@@ -517,8 +517,8 @@ export function AgentSettingsForm({
 						<FieldSet disabled={disabled}>
 							<FieldLegend>Model</FieldLegend>
 							<FieldDescription>
-								Workers AI models that call tools, priced from Cloudflare's live catalog. Changes
-								apply from the next turn.
+								Workers AI and AI Gateway catalog models that call tools, priced from the live
+								catalog. Changes apply from the next turn.
 							</FieldDescription>
 							{modelFields}
 						</FieldSet>

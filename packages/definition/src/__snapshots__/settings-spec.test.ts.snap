@@ -486,7 +486,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "model.sessionAffinity",
       ],
       "props": {
-        "footer": "Workers AI models that call tools, priced from Cloudflare's live catalog. Changes apply from the next turn.",
+        "footer": "Workers AI and AI Gateway catalog models that call tools, priced from the live catalog. Changes apply from the next turn.",
         "title": "Model",
       },
       "type": "Section",
