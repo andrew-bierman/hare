@@ -7,9 +7,11 @@ import {
 	dayStart,
 	estimateToMicroUsd,
 	exactCost,
+	formatCapReset,
 	formatMicroUsd,
 	microUsdToCents,
 	microUsdToUsd,
+	nextDayStart,
 	tokenCost,
 	usdToMicroUsd,
 } from '../src'
@@ -99,6 +101,23 @@ describe('dayStart', () => {
 		)
 		expect(dayStart(Date.parse('2026-12-21T12:00:00Z'), 'Asia/Kolkata')).toBe(
 			Date.parse('2026-12-20T18:30:00Z'),
+		)
+	})
+})
+
+describe('nextDayStart and formatCapReset', () => {
+	it('computes the next local midnight across DST and formats the countdown', () => {
+		const ny = 'America/New_York'
+		// On spring-forward day 2026-03-08 (23h long), next midnight is 2026-03-09T04:00:00Z.
+		expect(nextDayStart(Date.parse('2026-03-08T12:00:00Z'), ny)).toBe(
+			Date.parse('2026-03-09T04:00:00Z'),
+		)
+		// On fall-back day 2026-11-01 (25h long), next midnight is 2026-11-02T05:00:00Z.
+		expect(nextDayStart(Date.parse('2026-11-01T12:00:00Z'), ny)).toBe(
+			Date.parse('2026-11-02T05:00:00Z'),
+		)
+		expect(formatCapReset(ny, Date.parse('2026-12-21T23:45:00Z'))).toBe(
+			'Resets at midnight America/New_York (in 5h 15m)',
 		)
 	})
 })

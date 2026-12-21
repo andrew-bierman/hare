@@ -34,6 +34,7 @@ export {
 	type RefusalCode,
 	reconcile,
 	setCaps,
+	setOrgTimezone,
 	setVoice,
 	spendGate,
 	suspend,

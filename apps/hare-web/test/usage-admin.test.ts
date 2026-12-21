@@ -16,7 +16,11 @@ import {
 } from '../src/lib/admin.server'
 import { requireMember } from '../src/lib/auth-guards'
 import { issueConnectToken } from '../src/lib/connect-token'
-import { getOrgUsageSummary, listOrgLedgerEntries } from '../src/lib/usage.server'
+import {
+	getOrgUsageSummary,
+	listOrgLedgerEntries,
+	updateOrgTimezone,
+} from '../src/lib/usage.server'
 import { auth, signUp } from './helpers'
 
 const db = createDb(env.DB)
@@ -292,5 +296,58 @@ describe('usage scoping and pagination', () => {
 			credential: 'credits',
 			costSource: 'catalog',
 		})
+	})
+
+	it('scopes usage summary to the org timezone and auto-detects from default UTC', async () => {
+		const org = await setupUser('tz-owner@example.com')
+		const ny = 'America/New_York'
+		// 2026-03-09T03:30:00Z is 2026-03-08 23:30 EDT; NY midnight was 2026-03-08T05:00:00Z.
+		const now = Date.parse('2026-03-09T03:30:00Z')
+		await charge(db, {
+			orgId: org.organizationId,
+			ref: `${org.organizationId}:before-ny:0:tokens`,
+			chargeMicroUsd: 400,
+			baseMicroUsd: 320,
+			meter: 'tokens',
+			at: new Date('2026-03-08T04:59:59Z'),
+		})
+		await charge(db, {
+			orgId: org.organizationId,
+			ref: `${org.organizationId}:after-ny:0:tokens`,
+			chargeMicroUsd: 600,
+			baseMicroUsd: 480,
+			meter: 'tokens',
+			at: new Date('2026-03-08T05:00:00Z'),
+		})
+
+		// First load with detectedTimezone adopts NY for the owner when org timezone is still UTC.
+		const detected = await getOrgUsageSummary({
+			auth,
+			headers: org.headers,
+			db,
+			now,
+			input: { detectedTimezone: ny },
+		})
+		expect(detected.timezone).toBe(ny)
+		expect(detected.canManageTimezone).toBe(true)
+		expect(detected.todayStartMs).toBe(Date.parse('2026-03-08T05:00:00Z'))
+		expect(detected.todayOrgSpendMicroUsd).toBe(600)
+
+		// Explicit change to UTC sticks and is not overwritten by a subsequent load? Note: UTC is default,
+		// so test changing to Tokyo and confirming detectedTimezone does not overwrite a non-UTC zone.
+		await updateOrgTimezone({
+			auth,
+			headers: org.headers,
+			db,
+			input: { timezone: 'Asia/Tokyo' },
+		})
+		const tokyo = await getOrgUsageSummary({
+			auth,
+			headers: org.headers,
+			db,
+			now,
+			input: { detectedTimezone: ny },
+		})
+		expect(tokyo.timezone).toBe('Asia/Tokyo')
 	})
 })

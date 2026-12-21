@@ -1,7 +1,7 @@
 // An agent's settings, server side: the active definition with the live catalog it is edited against, and
 // save, which checks every model, speaker and URL against that catalog and writes a new immutable version.
 import { catalogEfforts, type Db, offeredModels } from '@hare/data'
-import { agents, agentVersions } from '@hare/data/schema'
+import { agents, agentVersions, orgBilling } from '@hare/data/schema'
 import {
 	type AgentDefinition,
 	AgentDefinitionV1,
@@ -9,7 +9,7 @@ import {
 	effectiveEffort,
 	mcpUrlProblem,
 } from '@hare/definition'
-import type { ModelSearch } from '@hare/kit'
+import { isTimeZone, type ModelSearch } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { and, eq, max } from 'drizzle-orm'
 import { AGENT_ADMIN_ROLES, SaveAgentInput } from './agent-schema'
@@ -89,7 +89,7 @@ export async function readAgentDefinition(options: {
 /** The settings screen's data. Every member may read it; `canEdit` is true for owners and admins. */
 export async function agentSettings(ctx: Ctx & { agentId: string }) {
 	const caller = await requireMember(ctx)
-	const [data, options] = await Promise.all([
+	const [data, options, [billing]] = await Promise.all([
 		readAgentDefinition({
 			db: ctx.db,
 			organizationId: caller.organizationId,
@@ -97,8 +97,14 @@ export async function agentSettings(ctx: Ctx & { agentId: string }) {
 			role: caller.member.role as OrgRole,
 		}),
 		catalogOptions(ctx.db, ctx.ai),
+		ctx.db
+			.select({ timezone: orgBilling.timezone })
+			.from(orgBilling)
+			.where(eq(orgBilling.organizationId, caller.organizationId))
+			.limit(1),
 	])
-	return { ...data, options }
+	const orgTimezone = billing?.timezone && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
+	return { ...data, options, orgTimezone }
 }
 export type AgentSettings = Awaited<ReturnType<typeof agentSettings>>
 

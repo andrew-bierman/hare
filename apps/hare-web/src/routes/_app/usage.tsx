@@ -1,14 +1,17 @@
-import { formatMicroUsd, microUsdToUsd } from '@hare/kit/browser'
-import { useQuery } from '@tanstack/react-query'
+import { formatCapReset, formatMicroUsd, microUsdToUsd } from '@hare/kit/browser'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { type ColumnDef, flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table'
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
 import { SiteHeader } from '@/components/site-header'
+import { TimeZoneCombobox } from '@/components/timezone-combobox'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
 	Table,
@@ -18,7 +21,7 @@ import {
 	TableHeader,
 	TableRow,
 } from '@/components/ui/table'
-import { ledgerEntriesQuery, usageSummaryQuery } from '@/lib/usage'
+import { ledgerEntriesQuery, saveOrgTimezone, usageSummaryQuery } from '@/lib/usage'
 
 export const Route = createFileRoute('/_app/usage')({ component: UsagePage })
 
@@ -54,8 +57,17 @@ function Money({ microUsd }: { microUsd: number | null }) {
 
 function UsagePage() {
 	const [page, setPage] = useState(0)
+	const queryClient = useQueryClient()
 	const summary = useQuery(usageSummaryQuery)
 	const ledger = useQuery(ledgerEntriesQuery({ page, pageSize: PAGE_SIZE }))
+	const updateTimezone = useMutation({
+		mutationFn: (timezone: string) => saveOrgTimezone({ data: { timezone } }),
+		onSuccess: async (_, timezone) => {
+			await queryClient.invalidateQueries({ queryKey: usageSummaryQuery.queryKey })
+			toast.success(`Spend-day timezone set to ${timezone}`)
+		},
+		onError: (error) => toast.error(error.message),
+	})
 
 	const columns = useMemo<ColumnDef<LedgerRow>[]>(
 		() => [
@@ -187,31 +199,59 @@ function UsagePage() {
 
 							<Card>
 								<CardHeader>
-									<CardDescription>Today&apos;s org spend (UTC, USD)</CardDescription>
+									<CardDescription>
+										Today&apos;s org spend ({summary.data.timezone}, USD)
+									</CardDescription>
 									<CardTitle className="text-2xl tabular-nums">
 										<Money microUsd={summary.data.todayOrgSpendMicroUsd} />
 									</CardTitle>
 								</CardHeader>
-								<CardContent className="text-muted-foreground text-xs">
+								<CardContent className="flex flex-col gap-1 text-muted-foreground text-xs">
 									{summary.data.dailyCapMicroUsd !== null ? (
-										<>
+										<span>
 											Daily cap: <Money microUsd={summary.data.dailyCapMicroUsd} />
-										</>
+										</span>
 									) : (
-										'No org daily cap'
+										<span>No org daily cap</span>
 									)}
+									<span>{formatCapReset(summary.data.timezone)}</span>
 								</CardContent>
 							</Card>
 
 							<Card>
 								<CardHeader>
-									<CardDescription>Agents active today (UTC)</CardDescription>
+									<CardDescription>Agents active today ({summary.data.timezone})</CardDescription>
 									<CardTitle className="text-2xl tabular-nums">
 										{summary.data.todayByAgent.length}
 									</CardTitle>
 								</CardHeader>
-								<CardContent className="text-muted-foreground text-xs">
-									Since {new Date(summary.data.todayStartMs).toISOString().slice(0, 16)}Z
+								<CardContent className="flex flex-col gap-2 text-muted-foreground text-xs">
+									<span>
+										Since{' '}
+										{new Date(summary.data.todayStartMs).toLocaleString(undefined, {
+											timeZone: summary.data.timezone,
+											dateStyle: 'short',
+											timeStyle: 'short',
+										})}{' '}
+										({summary.data.timezone})
+									</span>
+									<div className="flex flex-col gap-1 pt-1">
+										<Label htmlFor="org-timezone" className="text-xs text-foreground">
+											Spend-day timezone
+										</Label>
+										{summary.data.canManageTimezone ? (
+											<TimeZoneCombobox
+												id="org-timezone"
+												value={summary.data.timezone}
+												disabled={updateTimezone.isPending}
+												onChange={(tz) => {
+													if (tz !== summary.data.timezone) updateTimezone.mutate(tz)
+												}}
+											/>
+										) : (
+											<span className="text-foreground">{summary.data.timezone}</span>
+										)}
+									</div>
 								</CardContent>
 							</Card>
 						</div>
@@ -219,7 +259,9 @@ function UsagePage() {
 						<Card>
 							<CardHeader>
 								<CardTitle>Today&apos;s spend by agent</CardTitle>
-								<CardDescription>Charges recorded since 00:00 UTC in USD.</CardDescription>
+								<CardDescription>
+									Charges recorded since midnight in {summary.data.timezone} (USD).
+								</CardDescription>
 							</CardHeader>
 							<CardContent>
 								{summary.data.todayByAgent.length === 0 ? (

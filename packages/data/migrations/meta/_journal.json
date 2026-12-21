@@ -36,6 +36,13 @@
 			"when": 1797867294528,
 			"tag": "0004_jittery_quicksilver",
 			"breakpoints": true
+		},
+		{
+			"idx": 5,
+			"version": "6",
+			"when": 1797870941559,
+			"tag": "0005_curvy_killmonger",
+			"breakpoints": true
 		}
 	]
 }

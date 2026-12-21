@@ -1,7 +1,7 @@
 // The org ledger (plan §6): an append-only journal of integer micro-USD entries with a cached balance that is
 // only ever written in the same D1 batch (one transaction) as the entry that changes it. `ref` is the
 // idempotency key, so a replayed charge or grant inserts nothing and leaves the balance alone.
-import { assertMicro, dayStart } from '@hare/kit'
+import { assertMicro, dayStart, isTimeZone } from '@hare/kit'
 import { and, eq, exists, gte, inArray, lt, sql, sum } from 'drizzle-orm'
 import type { Db } from './index'
 import { REFUSALS, type Refusal, type RefusalCode } from './refusals'
@@ -183,6 +183,18 @@ export async function setVoice(db: Db, input: { orgId: string; enabled: boolean 
 		})
 }
 
+/** Sets the org's spend-day timezone (validated as an IANA name). */
+export async function setOrgTimezone(db: Db, input: { orgId: string; timezone: string }) {
+	if (!isTimeZone(input.timezone)) throw new RangeError('Not an IANA time zone')
+	await db
+		.insert(orgBilling)
+		.values({ organizationId: input.orgId, timezone: input.timezone })
+		.onConflictDoUpdate({
+			target: orgBilling.organizationId,
+			set: { timezone: input.timezone },
+		})
+}
+
 export type { Refusal, RefusalCode } from './refusals'
 
 /** What the org has been charged since `since` (positive micro-USD), optionally for one agent. */
@@ -204,7 +216,7 @@ async function spentSince(db: Db, input: { orgId: string; agentId?: string; sinc
 /**
  * The turn and step gate. Refuses when the org or agent is suspended, the balance is not positive, or today's
  * org or agent spend has reached its cap. Caps are read from the ledger itself, so a cap and the balance never
- * disagree; "today" starts at midnight in `timeZone`.
+ * disagree; "today" starts at midnight in the org's timezone for both caps.
  */
 export async function spendGate(
 	db: Db,
@@ -213,25 +225,27 @@ export async function spendGate(
 		agentId: string
 		/** The agent's daily cap; null for none. */
 		agentCapMicroUsd: number | null
-		timeZone: string
 		now?: number
 		/** A cost already incurred but not yet posted (the step that just ran), counted as spent. */
 		pendingMicroUsd?: number
 	},
 ): Promise<Refusal | null> {
-	const { orgId, agentId, agentCapMicroUsd, timeZone, now = Date.now() } = input
+	const { orgId, agentId, agentCapMicroUsd, now = Date.now() } = input
 	const pending = assertMicro(input.pendingMicroUsd ?? 0, 'pending cost')
-	const since = dayStart(now, timeZone)
-	const [[org], [agent], orgSpent, agentSpent] = await Promise.all([
+	const [[org], [agent]] = await Promise.all([
 		db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId)),
 		db.select({ status: agents.status }).from(agents).where(eq(agents.id, agentId)),
-		spentSince(db, { orgId, since }),
-		spentSince(db, { orgId, agentId, since }),
 	])
 	const refuse = (code: RefusalCode): Refusal => ({ code, message: REFUSALS[code] })
 	if (org?.status === 'suspended') return refuse('org_suspended')
 	if (agent?.status === 'suspended') return refuse('agent_suspended')
 	if (!org || org.balanceMicroUsd - pending <= 0) return refuse('no_balance')
+	const timeZone = isTimeZone(org.timezone) ? org.timezone : 'UTC'
+	const since = dayStart(now, timeZone)
+	const [orgSpent, agentSpent] = await Promise.all([
+		spentSince(db, { orgId, since }),
+		spentSince(db, { orgId, agentId, since }),
+	])
 	if (org.dailyCapMicroUsd !== null && orgSpent + pending >= org.dailyCapMicroUsd)
 		return refuse('org_cap')
 	if (agentCapMicroUsd !== null && agentSpent + pending >= agentCapMicroUsd)

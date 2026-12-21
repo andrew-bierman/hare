@@ -44,6 +44,7 @@ import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
 import { CreateAgentInput } from '@/lib/agent-schema'
 import { createAgent } from '@/lib/agents'
 import { formatTokenPrice } from '@/lib/format'
+import { browserTimeZone } from '@/lib/usage'
 
 export function NewAgentDialog() {
 	const [open, setOpen] = useState(false)
@@ -88,6 +89,7 @@ function NewAgentForm({ onCreated }: { onCreated: () => void }) {
 			templateId: first?.id ?? '',
 			name: first?.title ?? '',
 			modelId: first?.modelId ?? '',
+			timezone: browserTimeZone(),
 		} satisfies CreateAgentInput as CreateAgentInput,
 		validators: { onSubmit: CreateAgentInput },
 		onSubmit: ({ value }) => create.mutateAsync(value).catch(() => undefined),
