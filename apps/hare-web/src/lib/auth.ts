@@ -1,7 +1,9 @@
 // Better Auth for hare-web. Adapted from openmemory apps/api/src/better-auth.ts (factory, drizzle
 // adapter on D1, trusted origins, cookie attributes, account linking, jwt()); the organization plugin
 // replaces openmemory's workspace tables.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { createDb, schema } from '@hare/data'
+import { account, invitation } from '@hare/data/auth-schema'
 import { ledgerEntries, orgBilling } from '@hare/data/schema'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError } from 'better-auth/api'
@@ -9,11 +11,19 @@ import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
 import { admin, jwt, organization } from 'better-auth/plugins'
 import { github } from 'better-auth/social-providers'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
-import { eq } from 'drizzle-orm'
+import { and, eq, gt } from 'drizzle-orm'
 
 export type AuthEnv = Cloudflare.Env
 
 export const AUTH_BASE_PATH = '/api/auth'
+export const INVITE_COOKIE = 'hare_invite'
+
+const inviteContext = new AsyncLocalStorage<string | undefined>()
+
+/** Runs an auth handler with the request's invite id available to GitHub sign-in checks. */
+export function withInviteContext<T>(invitationId: string | undefined, fn: () => T): T {
+	return inviteContext.run(invitationId, fn)
+}
 
 const list = (value: string | undefined) =>
 	(value ?? '')
@@ -24,6 +34,38 @@ const list = (value: string | undefined) =>
 /** Sign-up is closed until billing lands: only allowlisted GitHub accounts get in. */
 export function isAllowedGithubId(env: AuthEnv, githubId: string | number) {
 	return list(env.HARE_ALLOWED_GITHUB_IDS).includes(String(githubId))
+}
+
+/**
+ * Whether a GitHub account may sign in: allowlisted, returning user who already has a GitHub
+ * account row, or holding a valid, unexpired pending invite.
+ */
+export async function canSignInWithGithub(options: {
+	env: AuthEnv
+	githubId: string | number
+	invitationId?: string | null
+}) {
+	if (isAllowedGithubId(options.env, options.githubId)) return true
+	const db = createDb(options.env.DB)
+	const [existing] = await db
+		.select({ id: account.id })
+		.from(account)
+		.where(and(eq(account.providerId, 'github'), eq(account.accountId, String(options.githubId))))
+		.limit(1)
+	if (existing) return true
+	if (!options.invitationId) return false
+	const [invite] = await db
+		.select({ id: invitation.id })
+		.from(invitation)
+		.where(
+			and(
+				eq(invitation.id, options.invitationId),
+				eq(invitation.status, 'pending'),
+				gt(invitation.expiresAt, new Date()),
+			),
+		)
+		.limit(1)
+	return Boolean(invite)
 }
 
 export function createAuth(env: AuthEnv) {
@@ -70,7 +112,13 @@ export function createAuth(env: AuthEnv) {
 							// Returning null refuses the sign-in before any user or session is written.
 							getUserInfo: async (token) => {
 								const info = await github({ clientId, clientSecret }).getUserInfo(token)
-								return info && isAllowedGithubId(env, info.user.id) ? info : null
+								if (!info) return null
+								const allowed = await canSignInWithGithub({
+									env,
+									githubId: info.user.id,
+									invitationId: inviteContext.getStore(),
+								})
+								return allowed ? info : null
 							},
 						},
 					}
