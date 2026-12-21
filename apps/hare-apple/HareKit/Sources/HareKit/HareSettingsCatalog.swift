@@ -192,12 +192,8 @@ private struct PickerRow: View {
 		return Hinted(hint: [ctx.hint, sent].compactMap(\.self).joined(separator: " ").nilIfEmpty) {
 			Picker(ctx.label, selection: selection) {
 				ForEach(shown) { option in
-					if let detail = option.detail {
-						Text(option.label).tag(option.value)
-						+ Text(" · \(detail)").foregroundStyle(.secondary)
-					} else {
-						Text(option.label).tag(option.value)
-					}
+					(Text(option.label) + Text(option.detail.map { " · \($0)" } ?? "").foregroundStyle(.secondary))
+						.tag(option.value)
 				}
 			}
 		}
@@ -297,13 +293,13 @@ private struct ListEditorRow: View {
 		)
 		switch field.kind {
 		case "toggle":
-			Toggle(field.label, isOn: Binding(get: { value.wrappedValue??.boolValue ?? false }, set: { value.wrappedValue = .bool($0) }))
+			Toggle(field.label, isOn: Binding(get: { value.wrappedValue?.boolValue ?? false }, set: { value.wrappedValue = .bool($0) }))
 		case "choice":
-			Picker(field.label, selection: Binding(get: { value.wrappedValue??.stringValue ?? "" }, set: { value.wrappedValue = .string($0) })) {
+			Picker(field.label, selection: Binding(get: { value.wrappedValue?.stringValue ?? "" }, set: { value.wrappedValue = .string($0) })) {
 				ForEach(field.options, id: \.self) { Text($0).tag($0) }
 			}
 		default:
-			TextField(field.label, text: Binding(get: { value.wrappedValue??.stringValue ?? "" }, set: { value.wrappedValue = .string($0) }))
+			TextField(field.label, text: Binding(get: { value.wrappedValue?.stringValue ?? "" }, set: { value.wrappedValue = .string($0) }))
 		}
 	}
 }
