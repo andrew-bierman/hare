@@ -17,9 +17,16 @@ export interface HareChatCallables {
 		limit?: number
 	}): Promise<{ messages: UIMessage[]; nextBefore: string | null }>
 	getMessageTimes(messageIds: string[]): Promise<Record<string, number>>
-	getTurns(
-		limit?: number,
-	): Promise<{ requestId: string; model: string; answeredBy: string | null; fallback: boolean }[]>
+	getTurns(limit?: number): Promise<
+		{
+			requestId: string
+			model: string
+			answeredBy: string | null
+			fallback: boolean
+			/** What the turn was charged, markup included, in integer micro-USD. */
+			costMicroUsd: number
+		}[]
+	>
 	getMemory(): Promise<string>
 	setMemory(text: string): Promise<string>
 	stopReply(): Promise<boolean>

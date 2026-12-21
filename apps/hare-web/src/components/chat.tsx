@@ -5,6 +5,7 @@
 // keeps the old reply under the edited question and appends a new one (Tern issue #11). Retry of the
 // newest reply works and is offered.
 import { useAgentChat } from '@cloudflare/think/react'
+import { formatMicroUsd } from '@hare/kit/browser'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
 import {
@@ -129,6 +130,7 @@ export function Chat({ agentName }: { agentName: string }) {
 	const times = useMessageTimes(shown, busy)
 	const { data: turns } = useQuery({ ...callQuery(hare, 'getTurns', 1), enabled: !busy })
 	const answeredBy = turns?.[0]?.answeredBy
+	const charged = turns?.[0]?.costMicroUsd
 	const modelLabel = (id: string) => models.find((m) => m.id === id)?.label ?? id
 	const retry = () => void regenerate()
 	const stop = () => void agent.stub.stopReply()
@@ -174,6 +176,9 @@ export function Chat({ agentName }: { agentName: string }) {
 									!busy && message === last && message.role === 'assistant' && answeredBy
 										? modelLabel(answeredBy)
 										: undefined
+								}
+								charged={
+									!busy && message === last && message.role === 'assistant' ? charged : undefined
 								}
 								onRetry={
 									!busy && message === last && message.role === 'assistant' ? retry : undefined
@@ -287,6 +292,7 @@ function ChatMessage({
 	queued,
 	time,
 	answeredBy,
+	charged,
 	onRetry,
 }: {
 	message: UIMessage
@@ -298,6 +304,8 @@ function ChatMessage({
 	time?: number
 	/** The model that answered, on the newest reply. */
 	answeredBy?: string
+	/** What the newest reply's turn was charged, in micro-USD (markup included). */
+	charged?: number
 	/** Answers the question again; offered on the newest reply once it is done. */
 	onRetry?: () => void
 }) {
@@ -363,6 +371,11 @@ function ChatMessage({
 					)}
 					{time !== undefined && <MessageTime time={time} />}
 					{answeredBy && <span className="px-1 text-muted-foreground text-xs">{answeredBy}</span>}
+					{charged !== undefined && (
+						<span className="px-1 text-muted-foreground text-xs" title="Charged for this turn">
+							{formatMicroUsd(charged)}
+						</span>
+					)}
 				</MessageActions>
 			)}
 		</Message>

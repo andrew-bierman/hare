@@ -76,3 +76,33 @@ export function answeringModel(providerMetadata: unknown): string | undefined {
 		?.model
 	return typeof model === 'string' && model ? model : undefined
 }
+
+/** Milliseconds `timeZone` is ahead of UTC at the instant `at`. */
+function zoneOffsetMs(at: number, timeZone: string) {
+	const parts = new Intl.DateTimeFormat('en-US', {
+		timeZone,
+		hourCycle: 'h23',
+		year: 'numeric',
+		month: 'numeric',
+		day: 'numeric',
+		hour: 'numeric',
+		minute: 'numeric',
+		second: 'numeric',
+	}).formatToParts(at)
+	const n = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0)
+	const local = Date.UTC(n('year'), n('month') - 1, n('day'), n('hour'), n('minute'), n('second'))
+	return local - (at - (at % 1000))
+}
+
+/**
+ * The instant (epoch ms) the calendar day containing `at` began in `timeZone`. On a DST change day the day is
+ * 23 or 25 hours long, so the start is found from the zone's offset at midnight, not at `at`.
+ */
+export function dayStart(at: number, timeZone: string) {
+	const [y, m, d] = dayKey(at, timeZone).split('-').map(Number) as [number, number, number]
+	const midnightUtc = Date.UTC(y, m - 1, d)
+	let start = midnightUtc - zoneOffsetMs(midnightUtc, timeZone)
+	// The offset at the first guess can differ from the one at local midnight; one correction settles it.
+	start = midnightUtc - zoneOffsetMs(start, timeZone)
+	return start
+}
