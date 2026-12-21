@@ -1,10 +1,11 @@
+import type { Page } from '@playwright/test'
 import { createAgent, expect, scrollUntilVisible, test } from './fixtures'
 
 // hare-agents' test Worker answers with stub models (apps/hare-agents/test/stub.ts): "Hello from Hare."
 // by default, and 30 words at 50 ms each for a message containing "slowly".
 const REPLY = 'Hello from Hare.'
 
-async function send(page: import('@playwright/test').Page, text: string) {
+async function send(page: Page, text: string) {
 	const box = page.getByRole('textbox', { name: 'Message' })
 	await box.fill(text)
 	await box.press('Enter')

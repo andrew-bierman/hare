@@ -1,3 +1,4 @@
+import { DEFAULT_CHAT_MODEL_ID, DEFAULT_FALLBACK_CHAT_MODEL_ID } from '@hare/kit'
 import type { Template } from '../types'
 
 /** Notes assistant: keeps notes as files in the workspace (`04-templates.md` §3). */
@@ -28,8 +29,8 @@ export const notesTemplate = {
 		name: 'Notes',
 		description: 'Keeps notes as files and reads them before answering',
 		model: {
-			id: '@cf/google/gemma-4-26b-a4b-it',
-			fallbackId: '@cf/meta/llama-4-scout-17b-16e-instruct',
+			id: DEFAULT_CHAT_MODEL_ID,
+			fallbackId: DEFAULT_FALLBACK_CHAT_MODEL_ID,
 		},
 		instructions: NOTES_INSTRUCTIONS,
 		tools: {

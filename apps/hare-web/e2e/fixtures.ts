@@ -3,14 +3,50 @@ import { claimMember, type Member } from './seed'
 
 export { expect }
 
-export const test = base.extend<{ member: Member }>({
+const CONSOLE_ERROR_PATTERNS = [
+	/hydration/i,
+	/did not match/i,
+	/Warning:/,
+	/Failed to load resource/i,
+	/unique "key" prop/i,
+	/Each child in a list should have a unique/i,
+]
+
+export const test = base.extend<{ member: Member; allowConsoleErrors: boolean }>({
+	allowConsoleErrors: [false, { option: true }],
 	// Navigations wait for the network to settle: a click before hydration does nothing.
-	page: async ({ page }, use) => {
+	// Also fails the test on uncaught page errors, hydration mismatches, or React warnings.
+	page: async ({ page, allowConsoleErrors }, use) => {
+		const problems: string[] = []
+		const onPageError = (error: Error) => {
+			problems.push(`pageerror: ${error.message}`)
+		}
+		const onConsole = (msg: { type: () => string; text: () => string }) => {
+			const type = msg.type()
+			if (type !== 'error' && type !== 'warning') return
+			const text = msg.text()
+			if (CONSOLE_ERROR_PATTERNS.some((re) => re.test(text))) {
+				// Ignore optional 404 assets (e.g. favicon) unless they are JS/CSS/API failures.
+				if (/Failed to load resource: the server responded with a status of 404/i.test(text)) {
+					return
+				}
+				problems.push(`console.${type}: ${text}`)
+			}
+		}
+		page.on('pageerror', onPageError)
+		page.on('console', onConsole)
+
 		const goto = page.goto.bind(page)
 		const reload = page.reload.bind(page)
 		page.goto = (url, options) => goto(url, { waitUntil: 'networkidle', ...options })
 		page.reload = (options) => reload({ waitUntil: 'networkidle', ...options })
 		await use(page)
+
+		page.off('pageerror', onPageError)
+		page.off('console', onConsole)
+		if (!allowConsoleErrors && problems.length > 0) {
+			throw new Error(`Console/hydration errors during test:\n- ${problems.join('\n- ')}`)
+		}
 	},
 	// A fresh signed-in member (own org, credit) per test, with the session cookie set.
 	member: async ({ context }, use) => {
@@ -51,7 +87,12 @@ export async function scrollUntilVisible(page: Page, target: Locator, from?: Loc
 	)
 	for (let i = 0; i < 40 && !(await isInViewport(target)); i++) {
 		await page.mouse.wheel(0, step)
-		await page.waitForTimeout(50)
+		await page.evaluate(
+			() =>
+				new Promise<void>((resolve) =>
+					requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+				),
+		)
 	}
 	await expect(target).toBeInViewport()
 }

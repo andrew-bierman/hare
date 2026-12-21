@@ -24,7 +24,7 @@ export default defineConfig({
 				// The D1 tooling (db:check) runs bun and drizzle-kit, so it tests in Node.
 				test: {
 					name: 'hare-scripts',
-					include: ['scripts/db/*.test.ts'],
+					include: ['scripts/*.test.ts', 'scripts/db/*.test.ts'],
 					environment: 'node',
 					testTimeout: 60_000,
 				},

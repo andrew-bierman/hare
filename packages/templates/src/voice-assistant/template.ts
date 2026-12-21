@@ -1,3 +1,4 @@
+import { DEFAULT_CHAT_MODEL_ID, DEFAULT_FALLBACK_CHAT_MODEL_ID } from '@hare/kit'
 import type { Template } from '../types'
 
 /** Voice assistant: real-time voice with plain speech and reminders (`04-templates.md` §3). */
@@ -30,8 +31,8 @@ export const voiceAssistantTemplate = {
 		name: 'Voice Assistant',
 		description: 'Real-time voice assistant with spoken replies and reminders',
 		model: {
-			id: '@cf/google/gemma-4-26b-a4b-it',
-			fallbackId: '@cf/meta/llama-4-scout-17b-16e-instruct',
+			id: DEFAULT_CHAT_MODEL_ID,
+			fallbackId: DEFAULT_FALLBACK_CHAT_MODEL_ID,
 		},
 		instructions: VOICE_ASSISTANT_INSTRUCTIONS,
 		tools: {

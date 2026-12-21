@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { LocalDateTime } from '@/components/local-time'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -303,7 +304,9 @@ function AdminPage() {
 									<TableBody>
 										{reconciles.data.map((run) => (
 											<TableRow key={run.id}>
-												<TableCell>{new Date(run.at).toLocaleString()}</TableCell>
+												<TableCell>
+													<LocalDateTime value={run.at} />
+												</TableCell>
 												<TableCell>{run.organizationName}</TableCell>
 												<TableCell className="text-xs text-muted-foreground">
 													{new Date(run.windowStart).toISOString().slice(0, 16)}Z →{' '}

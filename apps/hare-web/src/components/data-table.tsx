@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { type ColumnDef, flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table'
 import { BotIcon } from 'lucide-react'
 import * as React from 'react'
+import { LocalDateTime } from '@/components/local-time'
 import { NewAgentDialog } from '@/components/new-agent-dialog'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -73,9 +74,11 @@ export function DataTable({
 				header: () => <div className="text-right">Last activity</div>,
 				cell: ({ row }) => (
 					<div className="text-right text-muted-foreground tabular-nums">
-						{row.original.lastActivityMs
-							? new Date(row.original.lastActivityMs).toLocaleString()
-							: '—'}
+						{row.original.lastActivityMs ? (
+							<LocalDateTime value={row.original.lastActivityMs} />
+						) : (
+							'—'
+						)}
 					</div>
 				),
 			},
