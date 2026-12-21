@@ -70,7 +70,7 @@ struct AgentSettingsView: View {
 					Form {
 						MemoryEditor(
 							session: session,
-							enabled: model?.draft.value(at: ["memory", "enabled"])?.bool ?? true)
+							enabled: model?.draft["memory"]?["enabled"]?.bool ?? true)
 					}
 					.formStyle(.grouped)
 					.navigationTitle("Your Memory")

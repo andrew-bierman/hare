@@ -62,7 +62,7 @@ struct SettingsSpecTests {
 		#expect(model.canSave)
 		await model.save()
 		let sent = try #require(await client.saved)
-		#expect(sent.value(at: ["tools", "webSearch"]) == .bool(false))
+		#expect(sent["tools"]?["webSearch"] == .bool(false))
 		#expect(model.saveError == nil)
 		#expect(model.versionNumber == 2)
 	}
