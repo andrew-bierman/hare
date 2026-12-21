@@ -379,12 +379,12 @@ export function useDeleteWebhookMutation() {
 export function useRegenerateWebhookSecretMutation() {
 	const queryClient = useQueryClient()
 	return useMutation({
-		mutationFn: (input: { agentId: string; webhookId: string }) =>
-			unwrap(
-				client.api
-					.webhooks({ agentId: input.agentId })({ webhookId: input.webhookId })
-					['regenerate-secret'].post({}),
-			),
+		mutationFn: (input: { agentId: string; webhookId: string }) => {
+			const webhook = client.api.webhooks({ agentId: input.agentId })({
+				webhookId: input.webhookId,
+			})
+			return unwrap(webhook['regenerate-secret'].post({}))
+		},
 		onSuccess: () => {
 			queryClient.invalidateQueries({ queryKey: ['webhooks'] })
 		},
