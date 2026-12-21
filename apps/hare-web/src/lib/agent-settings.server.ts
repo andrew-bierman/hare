@@ -85,12 +85,14 @@ const PRIVATE_SUFFIXES = ['.local', '.internal', '.localhost', '.lan', '.home.ar
 
 /** An MCP server URL hare may call: https to a public DNS name, never an IP, localhost, or hare itself. */
 export function mcpUrlProblem(url: string, hareHost: string): string | null {
-	let host: string
+	let parsed: URL
 	try {
-		host = new URL(url).hostname.toLowerCase()
+		parsed = new URL(url)
 	} catch {
 		return 'Not a URL'
 	}
+	if (parsed.protocol !== 'https:') return 'Use https'
+	const host = parsed.hostname.toLowerCase()
 	if (IPV4.test(host) || host.startsWith('[')) return 'Use a host name, not an IP address'
 	if (!host.includes('.') || host === 'localhost' || PRIVATE_SUFFIXES.some((s) => host.endsWith(s)))
 		return 'Use a public host name'
@@ -142,18 +144,25 @@ export async function saveAgentSettings(ctx: Ctx & { input: SaveAgentInput; hare
 		.where(eq(agentVersions.agentId, agentId))
 	const number = (last?.number ?? 0) + 1
 	const versionId = `agv_${crypto.randomUUID()}`
-	await ctx.db.batch([
-		ctx.db.insert(agentVersions).values({
-			id: versionId,
-			agentId,
-			number,
-			definition: def,
-			createdBy: caller.user.id,
-		}),
-		ctx.db
-			.update(agents)
-			.set({ activeVersionId: versionId, name: def.name })
-			.where(eq(agents.id, agentId)),
-	])
+	// The (agent, number) unique index makes a concurrent save fail here instead of writing a duplicate.
+	try {
+		await ctx.db.batch([
+			ctx.db.insert(agentVersions).values({
+				id: versionId,
+				agentId,
+				number,
+				definition: def,
+				createdBy: caller.user.id,
+			}),
+			ctx.db
+				.update(agents)
+				.set({ activeVersionId: versionId, name: def.name })
+				.where(eq(agents.id, agentId)),
+		])
+	} catch {
+		throw new APIError('CONFLICT', {
+			message: 'Someone else saved this agent at the same time. Reload and try again.',
+		})
+	}
 	return { versionId, versionNumber: number }
 }

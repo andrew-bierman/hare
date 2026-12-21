@@ -218,6 +218,7 @@ describe('agent settings', () => {
 		for (const [definition, message] of bad) await expect(save(definition)).rejects.toThrow(message)
 		expect(mcpUrlProblem('https://mcp.hare.example.com/x', 'hare.example.com')).toMatch('hare')
 		expect(mcpUrlProblem('https://localhost/x', 'hare.example.com')).toMatch('public')
+		expect(mcpUrlProblem('http://mcp.example.org/x', 'hare.example.com')).toMatch('https')
 		expect(mcpUrlProblem('https://mcp.example.org/sse', 'hare.example.com')).toBeNull()
 	})
 })
