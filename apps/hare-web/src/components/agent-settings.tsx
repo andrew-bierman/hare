@@ -218,15 +218,7 @@ export function AgentSettingsForm({ settings, userId }: { settings: Settings; us
 							<form.AppField name="description">
 								{(f) => <f.TextField label="Description" multiline rows={2} />}
 							</form.AppField>
-							<form.AppField name="limits.dailyCapUsd">
-								{(f) => (
-									<f.NumberField
-										label="Daily spend cap (USD)"
-										hint="The most this agent may spend in a day, in its time zone."
-										step={0.5}
-									/>
-								)}
-							</form.AppField>
+							{/* The daily spend cap field returns with the ledger (A5); nothing enforces it until then. */}
 							<form.AppField name="timezone">
 								{(f) => <f.TextField label="Time zone" hint="IANA name, e.g. America/New_York." />}
 							</form.AppField>
