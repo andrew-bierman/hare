@@ -1,0 +1,49 @@
+name: Hare Apple TestFlight
+
+# Archives apps/hare-apple and uploads it to TestFlight through the shared reusable workflow.
+# The build number is this workflow's run number. Secrets: APP_STORE_CONNECT_API_KEY_ID,
+# APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_API_KEY_BASE64 (base64 of the .p8).
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platforms to upload
+        type: choice
+        default: both
+        options: [both, ios, macos]
+
+concurrency:
+  group: hare-apple-testflight
+  cancel-in-progress: false
+
+jobs:
+  ios:
+    if: inputs.platform != 'macos'
+    uses: andrew-bierman/.github/.github/workflows/apple-testflight.yml@main
+    with:
+      platform: ios
+      project: apps/hare-apple/Hare.xcodeproj
+      scheme: Hare
+      export_options_plist: apps/hare-apple/ExportOptions-AppStore.plist
+      team_id: 666HGMV2LU
+      runner: macos-26
+      pre_archive_cmd: >-
+        sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ github.run_number }};/'
+        apps/hare-apple/Hare.xcodeproj/project.pbxproj
+    secrets: inherit
+
+  macos:
+    if: inputs.platform != 'ios'
+    uses: andrew-bierman/.github/.github/workflows/apple-testflight.yml@main
+    with:
+      platform: macos
+      project: apps/hare-apple/Hare.xcodeproj
+      scheme: Hare
+      export_options_plist: apps/hare-apple/ExportOptions-AppStore.plist
+      team_id: 666HGMV2LU
+      runner: macos-26
+      pre_archive_cmd: >-
+        sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ github.run_number }};/'
+        apps/hare-apple/Hare.xcodeproj/project.pbxproj
+    secrets: inherit
