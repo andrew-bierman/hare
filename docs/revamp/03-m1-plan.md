@@ -83,8 +83,8 @@ generate). Both wrangler configs bind `DB` with `migrations_dir` pointing there.
 | `agents` | `id`, `organization_id`, `name`, `template_id`, `host` (`chat`), `active_version_id`, `status` (`active`/`suspended`), `created_by`, timestamps | Registry row |
 | `agent_versions` | `id`, `agent_id`, `number`, `schema` (`hare.agent/v1`), `definition` JSON, `created_by`, `created_at` | Immutable. Every save is a new version |
 | `org_billing` | `organization_id` PK, `balance_micro_usd`, `daily_cap_micro_usd`, `markup_bps`, `voice_enabled`, `status` | One row per org, created with the org |
-| `ledger_entries` | `id`, `organization_id`, `kind` (`grant`/`charge`/`adjust`), `micro_usd`, `ref` UNIQUE, `agent_id`, `user_id`, `turn_id`, `meter` (`tokens`/`web_search`/`voice_sec`/`compaction`), `model`, `qty` JSON, `created_by`, `at` | `ref` makes charges idempotent (`{turnId}:{step}`). Indexes on (`organization_id`, `at`) and (`agent_id`, `at`) |
-| `model_catalog` | `id` PK, `source` (`workers-ai`/`gateway`), `label`, `price` JSON, `context_window`, `function_calling`, `efforts` JSON, `deprecation_date`, `fetched_at` | Refreshed by the hare-agents cron |
+| `ledger_entries` | `id`, `organization_id`, `kind` (`grant`/`charge`/`adjust`), `micro_usd`, `ref` UNIQUE, `agent_id`, `user_id`, `turn_id`, `meter` (`tokens`/`web_search`/`voice_sec`/`compaction`), `model` (the model that actually answered), `fallback` bool, `cost_source` (`catalog`/`gateway`), `gateway_log_id`, `qty` JSON, `created_by`, `at` | `ref` makes charges idempotent (`{turnId}:{step}`). Indexes on (`organization_id`, `at`) and (`agent_id`, `at`) |
+| `model_catalog` | `id` PK, `kind` (`chat`/`tts`/`stt`), `source` (`workers-ai`/`gateway`), `label`, `price` JSON (nullable), `context_window`, `function_calling`, `efforts` JSON, `voices` JSON (TTS speakers), `deprecation_date`, `fetched_at` | Refreshed by the hare-agents cron. It is the only source for every picker |
 
 No conversations table: DO names are deterministic (`{agentId}.{userId}`).
 
@@ -112,7 +112,7 @@ migrate-on-read function.
 ```ts
 import type { CloudflareLanguageModelId } from 'agents/models/ai-sdk'
 import { z } from 'zod'
-import { REASONING_EFFORTS, STT_MODELS, TTS_SPEAKERS, VOICE_TURN_INSTRUCTIONS, isModelId, isTimeZone } from '@hare/kit'
+import { REASONING_EFFORTS, VOICE_TURN_INSTRUCTIONS, isModelId, isTimeZone } from '@hare/kit'
 
 // Typed: "@cf/…" Workers AI ids or "<author>/<model>" gateway catalog ids. Whether the platform
 // offers the model (in model_catalog, priced, not deprecated) is checked on save, not here.
@@ -126,8 +126,10 @@ export const AgentDefinitionV1 = z.object({
   description: z.string().max(500).default(''),
   model: z.object({
     id: ModelId,
-    fallbackId: ModelId,                                   // compaction summaries
-    reasoningEffort: z.enum(REASONING_EFFORTS).optional(), // ignored if the model does not take it; else its lowest
+    fallbackId: ModelId,                                   // compaction summaries + automatic fallback (createAI `fallback`)
+    // 'provider-default' is explicit: the UI shows it as such, never as "no reasoning" (lesson 1)
+    reasoningEffort: z.enum([...REASONING_EFFORTS, 'provider-default']).default('provider-default'),
+    requestTimeoutMs: z.number().int().min(10_000).max(300_000).default(60_000), // then fall back (lesson 4)
     sessionAffinity: z.boolean().default(true),            // helper: prefix-cache reuse on Workers AI
   }),
   instructions: z.string().max(32_000),                    // read-only "role" context block
@@ -148,6 +150,7 @@ export const AgentDefinitionV1 = z.object({
   loop: z.object({
     maxSteps: z.number().int().min(1).max(25).default(10),
     stallTimeoutMs: z.number().int().min(10_000).max(300_000).default(120_000),
+    messageConcurrency: z.enum(['queue', 'latest', 'merge', 'debounce']).default('queue'), // Think (lesson 6)
   }),
   tools: z.object({
     toolSearch: z.boolean().default(true),
@@ -167,8 +170,9 @@ export const AgentDefinitionV1 = z.object({
   }),
   voice: z.object({
     enabled: z.boolean().default(false),                    // also needs org_billing.voice_enabled
-    stt: z.enum(STT_MODELS).default('flux'),
-    speaker: z.enum(TTS_SPEAKERS).default('asteria'),
+    // Ids from model_catalog (kind stt/tts), checked on save; no hardcoded lists (lesson 5)
+    stt: z.object({ model: z.string() }),
+    tts: z.object({ model: z.string(), speaker: z.string() }), // aura-1, aura-2-en/es, elevenlabs/*, inworld/tts-2, …
     keyterms: z.array(z.string().min(1).max(50)).max(100).default([]),
     minTranscriptChars: z.number().int().min(0).max(50).default(2),
     plainSpeech: z.boolean().default(true),                 // helper: speakable()
@@ -188,7 +192,7 @@ export type AgentDefinition = z.infer<typeof AgentDefinitionV1>
 - **Withheld (set by hare, never in the definition):**
   - the gateway id and its metadata;
   - `getAIBinding`, provider keys, and `LanguageModel` objects;
-  - `hookTimeout`, `chatRecovery`, `hydrationByteBudget`, `messageConcurrency`;
+  - `hookTimeout`, `chatRecovery`, `hydrationByteBudget`;
   - `extensionLoader`, `LOADER`/`BROWSER`, routes, compat flags, DO classes, and raw `env`.
 - **Clamps.** `maxSteps` and the caps are clamped to platform maxima at runtime, as well as in the schema.
 
@@ -226,7 +230,7 @@ cached definition:
 
 | Hook | From |
 |---|---|
-| `getModel()` | `def.model.id` as a **string** **[verify: Think 0.26 accepts a string id; else `createAI` with gateway metadata]** |
+| `getModel()` | `def.model.id` as a **string** **[verify: Think 0.26 accepts a string id; else `createAI` with gateway metadata]**. It gets the effective reasoning effort, `requestTimeoutMs`, and `fallback: [def.model.fallbackId]` through `createAI` options (lessons 2 and 4) |
 | `getGateway()` | `{ id: env.AI_GATEWAY_ID, metadata: { org, agent, user, turn, env } }`. The gateway is always named, never `default` |
 | `configureContext()` | `role` (instructions, read-only), `memory`, and `blocks` |
 | `configureSession()` | Tern's `createCompactFunction` on `fallbackId`, with `compactAfter` |
@@ -260,8 +264,12 @@ Left in Tern and out of M1: code execution, browser, skills, sub-agents, events 
 - **Prices.**
   - Workers AI prices come from `model_catalog`, refreshed daily by the hare-agents cron (Tern's `refreshCatalog`
     writes to D1 instead of DO SQLite).
-  - Gateway catalog models come from a short curated list in `@hare/data` with prices (decision 3).
-  - A model without a price is never offered or accepted.
+  - Gateway catalog models (typed `<author>/<model>` ids) are offered too. Their cost is the **gateway-reported cost**
+    whenever the catalog has no price **[verify: per-request cost from the response or the logs API by
+    `cf-aig-log-id`]**.
+  - A step whose cost is not known yet is recorded as a pending charge at the catalog estimate (or the model's
+    recent average). It settles to the gateway cost in `onChatResponse`. Caps count pending charges. Nothing is
+    ever "unknown" in the ledger (lesson 3).
 - **Gate (`beforeTurn`).** The turn is refused if the org or the agent is suspended, if `balance ≤ 0`, if today's
   org spend ≥ the org cap, or if today's agent spend ≥ `limits.dailyCapUsd`.
   - Refusal is a `data-hare-notice` part with fallback text, so the client shows why.
@@ -279,6 +287,22 @@ Left in Tern and out of M1: code execution, browser, skills, sub-agents, events 
   - Set the org cap and markup.
   - Suspend an org or an agent.
   - Toggle voice for an org.
+
+## Lessons from Tern (2026-12-21)
+
+Verified in Tern production. Each lesson is a requirement of the units named, and is cited as L1–L9 in §7.
+
+| # | Lesson | Owner units |
+|---|---|---|
+| L1 | Settings show what is actually sent and spent, and never imply a default that isn't real. Tern hid the effort picker for models added by id. It looked like "no reasoning" while Gemini thought at its heavy default (40 s–3 min calls, 503s). Every model shows its effective effort, or "provider default" when it can't be set | A1, A4, W3 |
+| L2 | Reasoning effort for gateway catalog ids (`google/*`, `anthropic/*`, `openai/*`) must be proven to reach the provider through `createAI` for string ids. This was risk 2; it is now a tested requirement | A4 |
+| L3 | With no catalog price, spend comes from the gateway-reported cost, or the ledger and caps undercount. Tern showed "unknown" while the gateway logged 0.5–2.6¢ per Gemini turn | A5 (A3 flags unpriced models) |
+| L4 | Model calls get a request timeout and an automatic fallback model through `createAI`'s `fallback`. Tern hung about 3 min on Google 503s, which looked like "messages don't send". The ledger records which model answered | A1, A4, A5 |
+| L5 | Everything configurable comes from live catalogs with prices shown, never hardcoded lists: chat models (Workers AI catalog + typed gateway ids in a combobox), TTS model and speakers (aura-1, aura-2-en/es, gateway `elevenlabs/*`, `inworld/tts-2`), STT model, reasoning effort, compaction thresholds, message concurrency | A1, A3, A8, W3 |
+| L6 | Message queueing. Think's `messageConcurrency` (queue/latest/merge/debounce) queues on the server by default, but Tern's client blocked sending while busy. Allow sending while a reply runs, show queued messages with cancel, and make concurrency a definition setting | A1, A4, W2 |
+| L7 | UI: shadcn components and blocks at defaults for everything that isn't AI Elements. No custom CSS or hand-styled divs, lists or pre blocks. Use Item, Field, Separator, Tabs and the Sidebar/settings blocks, and AI Elements `CodeBlock`/`Tool` | W1–W4 |
+| L8 | Basic chat UX is W2 scope, not polish: retry a failed reply, edit and resend, copy, stop, visible error states, draft persistence, mobile layout | W2 |
+| L9 | Unified Billing amounts are in cents (the balance and invoice API amounts). A stored BYOK key under alias `default` takes precedence over credits. Label units, and say which credential paid | W4, P1 |
 
 ## 7. Units
 
@@ -298,21 +322,21 @@ tests, and keeps the old app building. Unit IDs:
 | **D3** 🔥 SDK | Delete `packages/sdk`, `apps/web/content/sdk`, and the docs routes importing `hareai`. Andrew runs `npm deprecate hareai` | Existing suite | D2 |
 | **F1** 🏗️ Scaffold | Empty `apps/hare-web` (Start + Tailwind 4 + shadcn init + AI Elements registry) and `apps/hare-agents` (Worker, `HareChat` stub, DO migration `v1`); `packages/{definition,kit,data}` skeletons; pins, check-catalog exception, vitest projects, turbo tasks; auxiliary-worker dev | One workerd smoke test per app; `bun check` green | — |
 | **F2** 🗃️ Data | `@hare/data` schema (§2) incl. Better Auth tables generated for the plugins; migration `0000`; `db:check` + `db:sql-ratchet`; `db-migrate.yml` → `hare` with recovery-point check; `scripts/check-pending-migrations.sh` | `applyD1Migrations` in vitest; `ref` uniqueness; `db:check` passes on a clean tree and fails on drift | F1 |
-| **A1** 📦 Definition | `@hare/definition` (§3), the `assistant` template, `resolve()` | Defaults parse; bounds; compaction refine; template resolves and round-trips; withheld keys rejected | F1 |
+| **A1** 📦 Definition | `@hare/definition` (§3), the `assistant` template, `resolve()`; `effectiveEffort(def, catalog)` → an effort or `provider-default` (L1); `messageConcurrency` (L6); `requestTimeoutMs`/fallback (L4); voice and STT ids from the catalog, no enums (L5) | Defaults parse; bounds; compaction refine; template resolves and round-trips; withheld keys rejected; `effectiveEffort` never returns "none" for a model whose effort is unknown or unsettable (L1) | F1 |
 | **A2** 📦 Kit | Port Tern helpers (§5) as plain functions, with Tern's tests and `test/fixtures/workers-ai-models.json` | Ported `catalog`, `spend`, `history`, `search`, `redact`, `voice-bridge`, `tools` tests | F1 |
-| **P1** 🚀 Deploy | Workers Builds for both Workers (§9); custom domains; secrets; `hare-prod` gateway + Policy; runbook `docs/revamp/runbook.md`. First deploy of the skeletons | Build passes; deploy gate fails with a pending migration, passes after dispatch | F2 |
+| **P1** 🚀 Deploy | Workers Builds for both Workers (§9); custom domains; secrets; `hare-prod` gateway + Policy; Unified Billing credits. No BYOK key under alias `default` unless intended, because it takes precedence over credits (L9). Runbook `docs/revamp/runbook.md`. First deploy of the skeletons | Build passes; deploy gate fails with a pending migration, passes after dispatch | F2 |
 | **F3** 🔐 Auth + orgs | Better Auth in hare-web (§4); sign-in page; org switcher + create org; personal org + `org_billing` hook; auth middleware for server functions | Sign-up creates personal org and billing row; non-member denied; admin-only guard; JWKS served | F2 |
 | **F4** 🔑 Connect token | `connectToken` server function; hare-agents `authorize` hooks; header stripping | Valid token connects; wrong `do`/`cls`, expired, missing, or wrong-origin token gets 403; spoofed `x-hare-*` dropped | F3 |
-| **A3** 📈 Catalog | Cron refresh into `model_catalog`; curated gateway list; `offeredModels()` (priced, tool-calling, not deprecated) | Refresh from fixture; failure keeps last good; unpriced excluded | F2, A2 |
-| **A4** 🤖 HareChat core | §5 hooks without tools or voice: definition load per turn, string model + `getGateway` metadata, context blocks, compaction, runtime settings, history pager and search callables, suspended refusal | Stub-model chat round-trip (Tern `test/worker.ts` pattern); new version applies next turn; gateway metadata present; compaction fires from reported usage; suspended agent refused | A1, A2, F4 |
-| **A5** 💰 Ledger + caps | §6: gate, per-step charge, compaction charge, notices, DO turn table; `grant`/`setCaps`/`suspend` functions in `@hare/data` | Zero balance blocks the next turn; replayed step charged once; org and agent caps block; markup math; compaction charged | A4, A3 |
+| **A3** 📈 Catalog | Cron refresh into `model_catalog` for chat, TTS (with speakers: aura-1, aura-2-en/es, gateway `elevenlabs/*`, `inworld/tts-2`) and STT models, with prices (L5); gateway catalog ids **[verify: list endpoint; else typed ids accepted through the combobox and priced by the gateway]**; `offeredModels(kind)` (tool-calling for chat, not deprecated) | Refresh from fixture; failure keeps last good; TTS speakers parsed; unpriced gateway models offered and flagged "priced by gateway" | F2, A2 |
+| **A4** 🤖 HareChat core | §5 hooks without tools or voice: definition load per turn, string model + `getGateway` metadata, effective reasoning effort, request timeout + `createAI` `fallback` (L4), `messageConcurrency` (L6), context blocks, compaction, runtime settings, history pager and search callables, suspended refusal | Stub-model chat round-trip (Tern `test/worker.ts` pattern); new version applies next turn; gateway metadata present; **the outgoing request carries `reasoning` for a Workers AI id and for each gateway catalog id prefix (`google/*`, `anthropic/*`, `openai/*`) (L2)**; a hung model times out and the fallback answers (L4); a second message while busy queues; compaction fires from reported usage; suspended agent refused | A1, A2, F4 |
+| **A5** 💰 Ledger + caps | §6: gate, per-step charge, compaction charge, notices, DO turn table; gateway-reported cost for unpriced models with pending→settled charges (L3); records the answering model and the fallback flag (L4); `grant`/`setCaps`/`suspend` functions in `@hare/data` | Zero balance blocks the next turn; replayed step charged once; org and agent caps block; markup math; compaction charged; an unpriced gateway turn settles to the gateway cost and is never 0 or "unknown"; pending charges count toward caps; a fallback turn is charged at the fallback model's price | A4, A3 |
 | **A6** 🧰 Tools | Definition-driven `#turnTools`: tool search, web search (metered per call), web fetch, reminders (limits), history search, workspace toggle, result cap | Disabled tools unreachable through search; cap applied; reminder fires a turn that is charged; reminder limits enforced; web search charged | A5 |
 | **A7** 🔌 MCP + OAuth | Reconcile `def.mcp.servers` per DO (`addMcpServer`/`removeMcpServer`); OAuth callback route; status and connect callables; URL host checks on save; MCP section in settings UI | Tern `test/mcp-server.ts`: tools reachable via search; removed server disconnects; callback allowed, other unauthenticated paths 403; private and hare hosts rejected | A6, W3 |
-| **A8** 🎙️ Voice | `onCallStart` gate; STT/TTS from the definition; `speakable` + turn instructions; `voice_sec` charge; voice button in chat | Disabled agent or org rejects the call; transcriber choice; seconds charged once | A5, W2 |
-| **W1** 🧱 Web shell | Layout, org switcher, agents list, "New agent" (template + name + model picker from `offeredModels`), server functions with TanStack Query | Create requires admin role; unoffered model rejected; list scoped to the active org | F3, A1, A3 |
-| **W2** 💬 Chat | AI Elements over `useAgentChat` with `hare_token`, reconnect refresh, history pager, tool rows, reasoning, notices, per-turn cost (port `tern/src/client/chat.tsx`, `tools.tsx`) | Token refresh on reconnect; unknown-part fallback renders; manual smoke on prod | W1, A4 |
-| **W3** ⚙️ Settings | TanStack Form over `AgentDefinitionV1` sections; save creates a version; memory editor through a callable (port `tern/src/client/settings.tsx`) | Save validates and creates an immutable version; member cannot edit; invalid model or URL rejected server-side | W1, A6 |
-| **W4** 💳 Usage + admin | Org usage page (balance, TanStack Table ledger, today per agent, org cap); admin page (orgs, grant, caps, markup, suspend, voice toggle) | Admin-only functions; grant writes entry + balance; suspend blocks `connectToken` | W1, A5 |
+| **A8** 🎙️ Voice | `onCallStart` gate; STT and TTS model and speaker from the definition, resolved against the catalog including gateway TTS (L5); `speakable` + turn instructions; `voice_sec` charge at the catalog price; voice button in chat | Disabled agent or org rejects the call; transcriber and TTS provider chosen from the definition ids; an unknown speaker is rejected on save; seconds charged once | A5, W2 |
+| **W1** 🧱 Web shell | Layout (shadcn Sidebar block), org switcher, agents list (Item), "New agent" (template + name + model combobox from `offeredModels` showing prices, accepting typed gateway ids), server functions with TanStack Query. shadcn components and blocks at defaults; no custom CSS (L7) | Create requires admin role; unoffered model rejected; list scoped to the active org | F3, A1, A3 |
+| **W2** 💬 Chat | AI Elements over `useAgentChat` with `hare_token`, reconnect refresh, history pager, tool rows (`Tool`, `CodeBlock`), reasoning, notices, per-turn cost and the model that answered. Sending while a reply runs, with queued messages shown and cancelable (L6). Basic chat UX is in scope (L8): stop, retry a failed reply, edit and resend, copy, visible error states, draft persistence, mobile layout. Port `tern/src/client/chat.tsx`, `tools.tsx` | Token refresh on reconnect; unknown-part fallback renders; send while busy queues and cancel removes; retry and edit resend; draft survives reload; manual smoke on prod, desktop and mobile | W1, A4 |
+| **W3** ⚙️ Settings | TanStack Form over `AgentDefinitionV1` sections with shadcn Field, Tabs and Separator (L7). Every picker comes from the live catalog with prices: chat model combobox, fallback, effort, TTS model and speaker, STT model (L5). Every field shows the value actually sent: effective effort or "provider default", never an implied default (L1). Also compaction thresholds and message concurrency. Save creates a version; memory editor through a callable (port `tern/src/client/settings.tsx`) | Save validates and creates an immutable version; member cannot edit; invalid model, speaker or URL rejected server-side; the effort shown equals what A4 sends, for a catalog model, a gateway id and a model with no settable effort | W1, A6 |
+| **W4** 💳 Usage + admin | Org usage page (balance, TanStack Table ledger with model, fallback and cost source, today per agent, org cap); admin page (orgs, grant, caps, markup, suspend, voice toggle, and the platform's Unified Billing balance). Every amount is labeled with its unit; Unified Billing API amounts are cents. Each charge shows which credential paid: Unified Billing credits or a stored BYOK key (alias `default` wins) (L9). shadcn components at defaults (L7) | Admin-only functions; grant writes entry + balance; suspend blocks `connectToken`; cents↔micro-USD conversion is tested both ways | W1, A5 |
 | **W5** ✉️ Invites (optional) | Org invite by link through the org plugin (no email) | Invitee joins with member role; expired link refused | F3, W1 |
 | **D4** 🔥 Retire old hare | After M1 acceptance and Andrew's sign-off, delete `apps/web` and every old package (§1); move pins into the catalog; drop old vitest aliases and e2e job; rewrite `CLAUDE.md`/`README.md` | `bun check` green on new code only | M1 accepted |
 | **D5** (Andrew, no PR) | Old Worker `hare` down; export then delete `hare-db`; delete Vectorize `hare-memory`, KV, R2 `hare-storage`; archive Stripe products | — | D4 |
@@ -373,8 +397,9 @@ hare-agents keeps the default DO code-update behavior. Gradual deploys come afte
 
 1. **Think is experimental and its storage is forward-only.** Pin exact versions. A Think bump is its own PR,
    tested with the stub-model suite before deploy. Rollback means fix-forward.
-2. **Unverified SDK paths:** a string `getModel` with `getGateway` metadata, reasoning effort for string ids, and
-   jwt-plugin custom claims. A4 and F4 prove each one first, and the fallbacks are named in §4/§5.
+2. **Unverified SDK paths:** a string `getModel` with `getGateway` metadata, reasoning effort for string ids (a
+   tested A4 requirement, L2), how the gateway reports per-request cost (A5, L3), and jwt-plugin custom claims. A4,
+   A5 and F4 prove each one first, and the fallbacks are named in §4/§5/§6.
 3. **Unmetered spend:** compaction, web search, voice, and reminder loops. Each has a meter or limit in A5/A6/A8.
    The gateway Policy is the hard backstop. Overdraft is at most one turn per DO.
 4. **Lockfile and catalog churn** while two dependency worlds coexist. Mitigations: direct pins plus the exception
@@ -404,8 +429,9 @@ hare-agents keeps the default DO code-update behavior. Gradual deploys come afte
    `hare-db` in place.
 2. **A D1 ledger with charge-after-step** (overdraft ≤ one turn, recommended for M1), or 02's `HareLedger` DO with
    reserve/hold.
-3. **Launch models and markup.** Workers AI only, or also curated gateway catalog models (Anthropic/OpenAI through
-   Unified Billing)? Which markup (e.g. 1.25×), and which default model?
+3. **Markup and default model.** Every live catalog model is offered (L5), gateway ones priced by the gateway.
+   Which markup (e.g. 1.25×), which default and fallback models, and should any gateway authors be hidden at
+   launch?
 4. **Who chats with an org's agent.** All members, each with their own thread and the org paying (recommended), or
    owner and admins only. Also, is W5 (invite links) in M1?
 5. **Voice in M1** behind the admin org flag with `voice_sec` metering (A8), or moved to M2 with native.
