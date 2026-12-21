@@ -55,6 +55,8 @@ describe('public permission kind', () => {
 		name: 'publicPing',
 		summary: 'Public ping',
 		permission: { kind: 'public' },
+		mutates: false,
+		http: { method: 'GET', path: '/ping' },
 		input: z.void().or(z.undefined()),
 		output: z.object({ ok: z.boolean(), signedIn: z.boolean() }),
 		run: async (ctx) => ({ ok: true, signedIn: ctx.principal !== null }),

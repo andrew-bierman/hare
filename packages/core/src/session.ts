@@ -87,6 +87,8 @@ export const getMeOp = defineOperation({
 	name: 'getMe',
 	summary: 'Get the signed-in user, organizations, active org, and platform admin flag',
 	permission: { kind: 'user' },
+	mutates: false,
+	http: { method: 'GET', path: '/me' },
 	input: EmptyInput,
 	output: MeOutput,
 	run: async (ctx) => {
@@ -117,6 +119,8 @@ export const createConnectTokenOp = defineOperation({
 	name: 'createConnectToken',
 	summary: 'Issue a five-minute connect token for an agent thread',
 	permission: { kind: 'user' },
+	mutates: true,
+	http: { method: 'POST', path: '/agents/:agentId/connect-token' },
 	input: AgentIdInput,
 	output: apiV1ConnectToken,
 	run: async (ctx, input) => {
@@ -166,6 +170,8 @@ export const getLandingDataOp = defineOperation({
 	name: 'getLandingData',
 	summary: 'Get public landing page pricing data',
 	permission: { kind: 'public' },
+	mutates: false,
+	http: { method: 'GET', path: '/landing' },
 	input: EmptyInput,
 	output: LandingDataOutput,
 	run: async (ctx) => loadLandingData({ launched: Boolean(ctx.launched), db: ctx.db }),
@@ -175,6 +181,8 @@ export const getSignInConfigOp = defineOperation({
 	name: 'getSignInConfig',
 	summary: 'Get public non-secret sign-in configuration flags',
 	permission: { kind: 'public' },
+	mutates: false,
+	http: { method: 'GET', path: '/sign-in-config' },
 	input: EmptyInput,
 	output: SignInConfigOutput,
 	run: async (ctx) => {

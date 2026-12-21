@@ -96,6 +96,8 @@ export const listMembersAndInvitesOp = defineOperation({
 	name: 'listMembersAndInvites',
 	summary: 'List members and pending invitations in an organization',
 	permission: { kind: 'org' },
+	mutates: false,
+	http: { method: 'GET', path: '/orgs/:orgId/members' },
 	input: EmptyInput,
 	output: MembersAndInvitesOutput,
 	run: async (ctx) => {
@@ -155,6 +157,8 @@ export const createInviteLinkOp = defineOperation({
 	name: 'createInviteLink',
 	summary: 'Create a member invite link for an organization',
 	permission: { kind: 'org', roles: AGENT_ADMIN_ROLES },
+	mutates: true,
+	http: { method: 'POST', path: '/orgs/:orgId/invites' },
 	input: EmptyInput,
 	output: CreatedInviteOutput,
 	run: async (ctx) => {
@@ -185,6 +189,8 @@ export const revokeInviteOp = defineOperation({
 	name: 'revokeInvite',
 	summary: 'Revoke a pending organization invite link',
 	permission: { kind: 'org', roles: AGENT_ADMIN_ROLES },
+	mutates: true,
+	http: { method: 'DELETE', path: '/orgs/:orgId/invites/:invitationId' },
 	input: InviteIdInput,
 	output: RevokedInviteOutput,
 	run: async (ctx, input) => {
@@ -204,6 +210,8 @@ export const acceptInviteOp = defineOperation({
 	name: 'acceptInvite',
 	summary: 'Accept a pending invite link and join its organization',
 	permission: { kind: 'user' },
+	mutates: true,
+	http: { method: 'POST', path: '/invites/:invitationId/accept' },
 	input: InviteIdInput,
 	output: AcceptedInviteOutput,
 	run: async (ctx, input) => {

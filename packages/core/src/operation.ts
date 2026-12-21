@@ -88,6 +88,13 @@ export type ContextFor<TPermission extends Permission> = TPermission extends { k
 	? PublicOperationContext
 	: OperationContext
 
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+
+export interface OperationHttp {
+	method: HttpMethod
+	path: string
+}
+
 export interface Operation<
 	TInput extends z.ZodTypeAny = z.ZodTypeAny,
 	TOutput extends z.ZodTypeAny = z.ZodTypeAny,
@@ -97,6 +104,10 @@ export interface Operation<
 	name: string
 	summary: string
 	permission: TPermission
+	/** Whether the operation mutates state or mints credentials. */
+	mutates: boolean
+	/** HTTP method and path under `/api/v1`. */
+	http: OperationHttp
 	input: TInput
 	output?: TOutput
 	run: (ctx: ContextFor<TPermission>, input: z.infer<TInput>) => Promise<TResult>

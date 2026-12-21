@@ -1,0 +1,62 @@
+// Single registry of every @hare/core operation. Surfaces (HTTP/OpenAPI, MCP, CLI, SDK) read
+// from here so new operations stay visible across all of them.
+import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
+import {
+	acceptInviteOp,
+	createInviteLinkOp,
+	listMembersAndInvitesOp,
+	revokeInviteOp,
+} from './members'
+import type { Operation } from './operation'
+import { createConnectTokenOp, getLandingDataOp, getMeOp, getSignInConfigOp } from './session'
+import {
+	getAgentDefinitionOp,
+	getAgentSettingsOp,
+	getAgentSettingsSpecOp,
+	saveAgentVersionOp,
+} from './settings'
+import {
+	getDailySpendOp,
+	getUsageSummaryOp,
+	grantCreditsOp,
+	listAdminOrgsOp,
+	listAdminReconcileRunsOp,
+	listLedgerEntriesOp,
+	setOrgCapsOp,
+	setOrgSuspendedOp,
+	setOrgTimezoneOp,
+	setOrgVoiceOp,
+} from './usage-admin'
+
+export const operations: readonly Operation[] = [
+	// Session & public
+	getMeOp,
+	createConnectTokenOp,
+	getLandingDataOp,
+	getSignInConfigOp,
+	// Agents
+	listAgentsOp,
+	newAgentOptionsOp,
+	createAgentOp,
+	// Settings & versions
+	getAgentSettingsOp,
+	getAgentDefinitionOp,
+	getAgentSettingsSpecOp,
+	saveAgentVersionOp,
+	// Members & invites
+	listMembersAndInvitesOp,
+	createInviteLinkOp,
+	revokeInviteOp,
+	acceptInviteOp,
+	// Usage & platform admin
+	getUsageSummaryOp,
+	setOrgTimezoneOp,
+	getDailySpendOp,
+	listLedgerEntriesOp,
+	listAdminOrgsOp,
+	listAdminReconcileRunsOp,
+	grantCreditsOp,
+	setOrgCapsOp,
+	setOrgSuspendedOp,
+	setOrgVoiceOp,
+]
