@@ -201,7 +201,7 @@ Audit of the installed SDK surface against `AgentDefinitionV1` (`packages/defini
 | `codemode` (`@cloudflare/codemode`) | `tools.codeExecution` (proposed) | — | planned C-code (Dynamic Worker code execution out of M1) |
 | `AgentWorkflow` (`agents/workflows`) | `workflows` (proposed) | — | planned C-workflows (long-running approval workflows out of M1) |
 | `browserTool` (`BrowserToolOptions`) | `tools.browser` (proposed) | — | planned C-browser (Browser Rendering + Dynamic Worker out of M1) |
-| `ai` `tool.needsApproval` | `tools.approvals` (proposed) | — | planned A14 (per built-in tool & per MCP server approval mode) |
+| `ai` `tool.needsApproval` | `tools.approval.*`, `mcp.servers[].approval` | Tools tab → Off / Ask / Always per group; MCP tab → Auto / Always / Ask / Never per server | exposed (A14; `call_tool` asks when its target would) |
 
 ## Proposed definition fields for A13 and A14
 
