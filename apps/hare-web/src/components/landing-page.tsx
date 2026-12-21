@@ -3,10 +3,13 @@ import { Link } from '@tanstack/react-router'
 import {
 	AudioLinesIcon,
 	BrainIcon,
+	CpuIcon,
 	LayoutTemplateIcon,
 	PlugIcon,
 	ReceiptIcon,
+	SlidersHorizontalIcon,
 	UsersIcon,
+	WorkflowIcon,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -17,36 +20,64 @@ import type { LandingData } from '@/lib/landing.server'
 
 const FEATURES = [
 	{
+		title: 'Agents as config',
+		description:
+			'Instructions, model, tools, voice and approval rules live in one versioned definition.',
+		icon: SlidersHorizontalIcon,
+	},
+	{
 		title: 'Templates',
 		description:
-			'Start from opinionated templates with tools, instructions, and defaults wired up.',
+			'Start from an assistant, researcher, notes, planner, support, MCP or voice agent.',
 		icon: LayoutTemplateIcon,
 	},
 	{
+		title: 'Live model catalog',
+		description: 'Models, reasoning effort and prices come straight from Cloudflare.',
+		icon: CpuIcon,
+	},
+	{
 		title: 'Chat and voice',
-		description: 'Talk to agents over streaming chat or real-time voice sessions.',
+		description: 'Streaming chat and live voice calls on web, iPhone, iPad and Mac.',
 		icon: AudioLinesIcon,
 	},
 	{
 		title: 'Tools and MCP',
-		description: 'Connect remote MCP servers with OAuth and call their tools safely.',
+		description:
+			'Built-in web search, fetch, reminders and history search, plus remote MCP servers with OAuth and per-tool approval.',
 		icon: PlugIcon,
 	},
 	{
+		title: 'Sub-agents and background runs',
+		description:
+			'Hand work to other agents in your org in the background, with progress streamed back.',
+		icon: WorkflowIcon,
+	},
+	{
 		title: 'Memory and reminders',
-		description: 'Persistent agent memory and scheduled reminders that carry across sessions.',
+		description: 'Persistent agent memory and reminders that carry across sessions.',
 		icon: BrainIcon,
 	},
 	{
 		title: 'Spend you can see',
-		description: 'Per-turn cost shown right in chat, backed by daily caps per agent and per org.',
+		description:
+			'Per-turn cost shown in chat, daily caps per agent and per org, and an append-only ledger.',
 		icon: ReceiptIcon,
 	},
 	{
 		title: 'Teams',
-		description: 'Organizations, role-based access, and shareable invite links for your team.',
+		description: 'Organizations with Owner, Manager and Member roles, and invite links.',
 		icon: UsersIcon,
 	},
+] as const
+
+const OVERVIEW_ROWS = [
+	{ label: 'Config', value: 'Versioned definitions' },
+	{ label: 'Runtime', value: 'Cloudflare Durable Objects' },
+	{ label: 'Models', value: 'Live catalog' },
+	{ label: 'Tools', value: 'Built-in + remote MCP (OAuth)' },
+	{ label: 'Billing', value: 'Per-turn cost and daily caps' },
+	{ label: 'Roles', value: 'Owner, Manager, Member' },
 ] as const
 
 export function LandingPage({ data }: { data: LandingData }) {
@@ -68,31 +99,54 @@ export function LandingPage({ data }: { data: LandingData }) {
 			<Separator />
 
 			<main className="mx-auto flex max-w-5xl flex-col gap-16 px-4 py-12 sm:px-6 sm:py-20">
-				<section className="flex flex-col items-start gap-6">
-					<h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Hare</h1>
-					<p className="max-w-2xl text-lg text-muted-foreground sm:text-xl">
-						Build and run AI agents on Cloudflare: chat, voice, tools, MCP, memory and reminders,
-						with per-turn cost you can see.
-					</p>
-					<div className="flex flex-col items-start gap-3">
-						<Button asChild size="lg">
-							<Link to="/sign-in" search={{ error: undefined }}>
-								{ctaLabel}
-							</Link>
-						</Button>
-						{data.launched ? null : (
-							<p className="text-sm text-muted-foreground">
-								Hare is invite-only for invited users while billing is being built.
-							</p>
-						)}
+				<section className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:items-center">
+					<div className="flex flex-col items-start gap-6 lg:col-span-7">
+						<div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+							<span>iPhone, iPad and Mac</span>
+							<Badge variant="secondary">In TestFlight beta</Badge>
+						</div>
+						<h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Hare</h1>
+						<p className="max-w-xl text-lg text-muted-foreground sm:text-xl">
+							Build AI agents as config: models, tools, MCP, voice and sub-agents. Run them on
+							Cloudflare with per-turn cost you can see.
+						</p>
+						<div className="flex flex-col items-start gap-3">
+							<Button asChild size="lg">
+								<Link to="/sign-in" search={{ error: undefined }}>
+									{ctaLabel}
+								</Link>
+							</Button>
+							{data.launched ? null : (
+								<p className="text-sm text-muted-foreground">
+									Hare is invite-only while billing is being built.
+								</p>
+							)}
+						</div>
 					</div>
+					<Card className="lg:col-span-5">
+						<CardHeader>
+							<CardTitle>At a glance</CardTitle>
+							<CardDescription>Idle agents cost nothing on Cloudflare Agents.</CardDescription>
+						</CardHeader>
+						<CardContent className="flex flex-col gap-3">
+							{OVERVIEW_ROWS.map((row, index) => (
+								<div key={row.label} className="flex flex-col gap-3">
+									{index > 0 ? <Separator /> : null}
+									<div className="flex items-center justify-between gap-4 text-sm">
+										<span className="text-muted-foreground">{row.label}</span>
+										<span className="text-right font-medium">{row.value}</span>
+									</div>
+								</div>
+							))}
+						</CardContent>
+					</Card>
 				</section>
 
 				<section className="flex flex-col gap-6">
 					<div className="flex flex-col gap-2">
 						<h2 className="text-2xl font-semibold tracking-tight">What you get</h2>
 						<p className="text-sm text-muted-foreground">
-							Everything needed to build, run, and budget agents on Cloudflare.
+							Every setting shows the value that is actually used. Every turn shows what it cost.
 						</p>
 					</div>
 					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -108,7 +162,7 @@ export function LandingPage({ data }: { data: LandingData }) {
 					</div>
 					<div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
 						<span>Native apps for iPhone, iPad and Mac</span>
-						<Badge variant="secondary">Coming</Badge>
+						<Badge variant="secondary">In TestFlight beta</Badge>
 					</div>
 				</section>
 
@@ -116,7 +170,7 @@ export function LandingPage({ data }: { data: LandingData }) {
 					<div className="flex flex-col gap-2">
 						<h2 className="text-2xl font-semibold tracking-tight">Templates</h2>
 						<p className="text-sm text-muted-foreground">
-							Real starting points loaded from the template registry.
+							Pick a starting point and adjust the settings later.
 						</p>
 					</div>
 					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
