@@ -53,10 +53,7 @@ export {
 	useConversationsQuery,
 	useMessagesQuery,
 } from './use-chat'
-export type {
-	ConversationPage,
-	UseInfiniteMessagesOptions,
-} from './use-infinite-conversations'
+export type { ConversationPage, UseInfiniteMessagesOptions } from './use-infinite-conversations'
 // Infinite conversations hooks
 export {
 	useAddMessageToCache,

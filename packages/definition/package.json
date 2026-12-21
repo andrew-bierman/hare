@@ -9,7 +9,7 @@
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit",
-		"schema": "bun run scripts/write-json-schema.ts && biome format --write schema"
+		"schema": "bun run scripts/write-json-schema.ts && bun fmt --no-script schema"
 	},
 	"dependencies": {
 		"@hare/kit": "workspace:*",

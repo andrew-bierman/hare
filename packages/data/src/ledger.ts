@@ -77,7 +77,12 @@ async function post(db: Db, p: Posting): Promise<boolean> {
 			.where(
 				and(
 					eq(orgBilling.organizationId, p.orgId),
-					exists(db.select({ one: sql`1` }).from(ledgerEntries).where(eq(ledgerEntries.id, id))),
+					exists(
+						db
+							.select({ one: sql`1` })
+							.from(ledgerEntries)
+							.where(eq(ledgerEntries.id, id)),
+					),
 				),
 			),
 	])

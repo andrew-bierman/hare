@@ -23,13 +23,12 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string
 }
 declare namespace NodeJS {
-	interface ProcessEnv
-		extends StringifyValues<
-			Pick<
-				Cloudflare.Env,
-				'HARE_WEB_ORIGIN' | 'AI_GATEWAY_ID' | 'HARE_ENV' | 'HARE_WEB_SEARCH_MICRO_USD'
-			>
-		> {}
+	interface ProcessEnv extends StringifyValues<
+		Pick<
+			Cloudflare.Env,
+			'HARE_WEB_ORIGIN' | 'AI_GATEWAY_ID' | 'HARE_ENV' | 'HARE_WEB_SEARCH_MICRO_USD'
+		>
+	> {}
 }
 declare module '*.txt' {
 	const value: string

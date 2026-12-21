@@ -3,3 +3,9 @@
 # pointer to `bun run test`.
 [test]
 preload = ["./scripts/bun-test-guard.ts"]
+
+[fmt]
+useTabs = true
+singleQuote = true
+semi = false
+printWidth = 100

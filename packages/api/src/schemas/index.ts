@@ -40,13 +40,7 @@ export {
 	UpdateApiKeySchema,
 } from './api-keys'
 // Auth schemas
-export {
-	AuthResponseSchema,
-	SessionSchema,
-	SignInSchema,
-	SignUpSchema,
-	UserSchema,
-} from './auth'
+export { AuthResponseSchema, SessionSchema, SignInSchema, SignUpSchema, UserSchema } from './auth'
 // Billing schemas
 export {
 	BillingStatusSchema,

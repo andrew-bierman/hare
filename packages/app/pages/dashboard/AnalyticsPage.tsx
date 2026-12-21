@@ -428,8 +428,7 @@ export function AnalyticsPage() {
 								]}
 								labelFormatter={(label, payload) => {
 									const data = payload?.[0]?.payload as
-										| { agentName: string; cost: number }
-										| undefined
+										{ agentName: string; cost: number } | undefined
 									return data ? `${data.agentName} (${formatCurrency(data.cost)})` : label
 								}}
 							/>
