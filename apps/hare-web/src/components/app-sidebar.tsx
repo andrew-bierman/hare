@@ -31,7 +31,7 @@ const groups = [
 ] as const
 const platformGroup = {
 	label: 'Hare platform',
-	items: [{ title: 'Platform console', to: '/admin', icon: ShieldIcon }],
+	items: [{ title: 'Admin', to: '/admin', icon: ShieldIcon }],
 } as const
 
 export function AppSidebar({

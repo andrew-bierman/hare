@@ -145,7 +145,7 @@ function AdminPage() {
 
 	return (
 		<>
-			<SiteHeader title="Platform console" />
+			<SiteHeader title="Admin" />
 			<div className="flex flex-1 flex-col gap-6 p-4 lg:p-6">
 				<Card>
 					<CardHeader>
