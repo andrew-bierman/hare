@@ -1,6 +1,5 @@
 // Connect tokens: what the browser presents to hare-agents to open its thread with an agent.
-import { env } from 'cloudflare:workers'
-import { createDb } from '@hare/data'
+import type { createDb } from '@hare/data'
 import {
 	CONNECT_AUDIENCE,
 	CONNECT_TOKEN_TTL,
@@ -8,12 +7,10 @@ import {
 	connectInstanceName,
 } from '@hare/data/connect'
 import { agents, orgBilling } from '@hare/data/schema'
-import { createServerFn } from '@tanstack/react-start'
-import { getRequestHeaders } from '@tanstack/react-start/server'
 import { APIError } from 'better-auth/api'
 import { and, eq } from 'drizzle-orm'
 import type { Auth } from './auth'
-import { getAuth, requireMember } from './auth-guards'
+import { requireMember } from './auth-guards'
 
 /**
  * Signs a connect token for the caller's own thread with an agent in their active org. Refuses a
@@ -57,18 +54,3 @@ export async function issueConnectToken(options: {
 	})
 	return { token, agent: claims.cls, name: claims.do }
 }
-
-/** `connectToken({ agentId })`: call it before every (re)connect; tokens last five minutes. */
-export const connectToken = createServerFn({ method: 'POST' })
-	.validator((input: { agentId: string }) => {
-		if (typeof input?.agentId !== 'string' || !input.agentId) throw new Error('agentId is required')
-		return { agentId: input.agentId }
-	})
-	.handler(({ data }) =>
-		issueConnectToken({
-			auth: getAuth(),
-			headers: new Headers(getRequestHeaders()),
-			db: createDb(env.DB),
-			agentId: data.agentId,
-		}),
-	)

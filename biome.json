@@ -68,7 +68,10 @@
 	},
 	"overrides": [
 		{
-			"includes": ["apps/hare-web/src/components/ui/**"],
+			"includes": [
+				"apps/hare-web/src/components/ui/**",
+				"apps/hare-web/src/components/ai-elements/**"
+			],
 			"linter": { "enabled": false }
 		},
 		{

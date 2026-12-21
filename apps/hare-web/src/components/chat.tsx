@@ -1,0 +1,415 @@
+// A member's thread with an agent. Ported from Tern `src/client/chat.tsx` (Tern PR #15: queue, retry, copy,
+// times, draft), on stock AI Elements over Think's `useAgentChat`.
+//
+// Edit and resend is left out: Think 0.26 does not set the chat lane's `editRestarts`, so a resent edit
+// keeps the old reply under the edited question and appends a new one (Tern issue #11). Retry of the
+// newest reply works and is offered.
+import { useAgentChat } from '@cloudflare/think/react'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
+import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
+import {
+	CheckIcon,
+	CopyIcon,
+	MessageSquareIcon,
+	RefreshCwIcon,
+	SquareIcon,
+	TriangleAlertIcon,
+	XIcon,
+} from 'lucide-react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
+import type { StickToBottomContext } from 'use-stick-to-bottom'
+import { useCopyToClipboard, useLocalStorage } from 'usehooks-ts'
+import {
+	Conversation,
+	ConversationContent,
+	ConversationScrollButton,
+} from '@/components/ai-elements/conversation'
+import {
+	Message,
+	MessageAction,
+	MessageActions,
+	MessageContent,
+	MessageResponse,
+} from '@/components/ai-elements/message'
+import {
+	PromptInput,
+	PromptInputButton,
+	PromptInputFooter,
+	PromptInputSubmit,
+	PromptInputTextarea,
+} from '@/components/ai-elements/prompt-input'
+import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning'
+import { Shimmer } from '@/components/ai-elements/shimmer'
+import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool'
+import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { Kbd } from '@/components/ui/kbd'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import {
+	awaitingOutput,
+	messageText,
+	queuedIdsFromFrame,
+	recentWindow,
+	SUMMARY_ID_PREFIX,
+	shownMessages,
+	toolTitle,
+} from '@/lib/chat-view'
+import {
+	callQuery,
+	type HareAgent,
+	useConnectionStatus,
+	useHareAgent,
+	useHareSettings,
+} from '@/lib/hare-chat'
+
+const PAGE_SIZE = 50
+
+export function Chat({ agentName }: { agentName: string }) {
+	const hare = useHareAgent()
+	const { agent, agentId } = hare
+	const { messages, sendMessage, regenerate, status, error } = useAgentChat({ agent })
+	const connected = useConnectionStatus() === 'connected'
+	const queued = useQueuedMessageIds(agent)
+	const models = useHareSettings()?.models ?? []
+	// The unsent message survives a reload, per agent.
+	const [input, setInput, clearInput] = useLocalStorage(`hare:draft:${agentId}`, '')
+	const conversation = useRef<StickToBottomContext>(null)
+	const keepOffset = useRef<number | null>(null)
+
+	// Messages after the newest summary are verbatim; older ones come from the pager, keyed by the
+	// window's start so a compaction that moves it pages again from there.
+	const recent = recentWindow(messages)
+	const windowStart = recent[0]?.id
+	const history = useInfiniteQuery({
+		queryKey: ['hare-chat', agentId, 'getHistoryPage', windowStart],
+		queryFn: ({ pageParam }) => agent.stub.getHistoryPage({ before: pageParam, limit: PAGE_SIZE }),
+		initialPageParam: windowStart,
+		getNextPageParam: (page) => page.nextBefore ?? undefined,
+		enabled: false,
+	})
+	const older = history.data?.pages.flatMap((page) => page.messages).reverse() ?? []
+	const atStart = history.data !== undefined && !history.hasNextPage
+	const shown = shownMessages(messages, recent, older)
+
+	// After prepending a page, keep the reader where they were.
+	useLayoutEffect(() => {
+		const el = conversation.current?.scrollRef.current
+		if (!el || keepOffset.current === null || !history.data) return
+		el.scrollTop = el.scrollHeight - keepOffset.current
+		keepOffset.current = null
+	}, [history.data])
+
+	async function loadOlder() {
+		if (!windowStart || history.isFetching || atStart) return
+		const el = conversation.current?.scrollRef.current
+		if (el) keepOffset.current = el.scrollHeight - el.scrollTop
+		const result = await history.fetchNextPage({ cancelRefetch: false })
+		if (result.isError) keepOffset.current = null
+	}
+
+	// Reaching the top of the thread pages older messages in.
+	const onReachTop = useEffectEvent(() => void loadOlder())
+	useEffect(() => {
+		const el = conversation.current?.scrollRef.current
+		if (!el) return
+		const onScroll = () => {
+			if (el.scrollTop === 0) onReachTop()
+		}
+		el.addEventListener('scroll', onScroll, { passive: true })
+		return () => el.removeEventListener('scroll', onScroll)
+	}, [])
+
+	const busy = status === 'submitted' || status === 'streaming'
+	// Queued messages are drawn after the reply in progress; that reply is still the turn's last message.
+	const last = shown.filter((m) => !queued.has(m.id)).at(-1)
+	const times = useMessageTimes(shown, busy)
+	const { data: turns } = useQuery({ ...callQuery(hare, 'getTurns', 1), enabled: !busy })
+	const answeredBy = turns?.[0]?.answeredBy
+	const modelLabel = (id: string) => models.find((m) => m.id === id)?.label ?? id
+	const retry = () => void regenerate()
+	const stop = () => void agent.stub.stopReply()
+
+	return (
+		<div className="flex min-h-0 flex-1 flex-col">
+			<Conversation contextRef={conversation} className="min-h-0">
+				<ConversationContent className="mx-auto w-full max-w-3xl px-4">
+					{history.isFetching && <Note>Loading earlier messages…</Note>}
+					{atStart && <Note>Start of the conversation</Note>}
+					{shown.length === 0 && connected && status === 'ready' && !error && (
+						<Empty>
+							<EmptyHeader>
+								<EmptyMedia variant="icon">
+									<MessageSquareIcon />
+								</EmptyMedia>
+								<EmptyTitle>Start talking to {agentName}</EmptyTitle>
+								<EmptyDescription>Type a message below.</EmptyDescription>
+							</EmptyHeader>
+						</Empty>
+					)}
+					{shown.map((message) =>
+						message.id.startsWith(SUMMARY_ID_PREFIX) ? (
+							<Note key={message.id}>
+								Earlier messages are summarized for the model.{' '}
+								<Button
+									variant="link"
+									size="xs"
+									className="h-auto p-0"
+									onClick={() => void loadOlder()}
+								>
+									Show them
+								</Button>
+							</Note>
+						) : (
+							<ChatMessage
+								key={message.id}
+								message={message}
+								streaming={status === 'streaming' && message === last}
+								queued={queued.has(message.id)}
+								time={times[message.id]}
+								answeredBy={
+									!busy && message === last && message.role === 'assistant' && answeredBy
+										? modelLabel(answeredBy)
+										: undefined
+								}
+								onRetry={
+									!busy && message === last && message.role === 'assistant' ? retry : undefined
+								}
+							/>
+						),
+					)}
+					{error && !busy && (
+						<Alert variant="destructive">
+							<TriangleAlertIcon />
+							<AlertDescription>
+								{agentName} could not answer: {error.message}
+							</AlertDescription>
+							<AlertAction>
+								<Button size="xs" variant="outline" onClick={retry}>
+									Retry
+								</Button>
+							</AlertAction>
+						</Alert>
+					)}
+					{busy && awaitingOutput(last) && (
+						<Shimmer className="text-sm" duration={1.5}>
+							{last?.role === 'assistant' ? 'Working…' : 'Thinking…'}
+						</Shimmer>
+					)}
+				</ConversationContent>
+				<ConversationScrollButton />
+			</Conversation>
+			<div className="mx-auto w-full max-w-3xl px-4 pb-4">
+				<PromptInput
+					onSubmit={({ text }) => {
+						const trimmed = text.trim()
+						if (!trimmed) return
+						// Sending stays open mid-reply: the agent queues the message behind it (L6).
+						void sendMessage({ text: trimmed })
+						clearInput()
+					}}
+				>
+					<PromptInputTextarea
+						value={input}
+						onChange={(e) => setInput(e.target.value)}
+						// Enter sends, Shift+Enter starts a new line, Esc stops the reply.
+						onKeyDown={(e) => {
+							if (e.key === 'Escape' && busy) {
+								e.preventDefault()
+								stop()
+							}
+						}}
+						placeholder={`Message ${agentName}`}
+						aria-label="Message"
+					/>
+					<PromptInputFooter className="justify-end">
+						{busy && (
+							// Stops the reply in progress only; queued messages keep their turns.
+							<PromptInputButton onClick={stop}>
+								<SquareIcon /> Stop <Kbd className="hidden sm:inline-flex">Esc</Kbd>
+							</PromptInputButton>
+						)}
+						<PromptInputSubmit disabled={!input.trim() || !connected} />
+					</PromptInputFooter>
+				</PromptInput>
+			</div>
+		</div>
+	)
+}
+
+/** Ids of the messages waiting behind the reply in progress, as the agent's message frames name them. */
+function useQueuedMessageIds(agent: HareAgent) {
+	const [ids, setIds] = useState<ReadonlySet<string>>(new Set())
+	useEffect(() => {
+		const onMessage = (event: MessageEvent) => {
+			const queued = queuedIdsFromFrame(event.data)
+			if (queued) setIds(new Set(queued))
+		}
+		agent.addEventListener('message', onMessage)
+		return () => agent.removeEventListener('message', onMessage)
+	}, [agent])
+	return ids
+}
+
+/** When the shown messages were written, by id; refreshed whenever no reply is streaming. */
+function useMessageTimes(shown: readonly UIMessage[], busy: boolean) {
+	const ids = shown.map((m) => m.id)
+	const { data = {} } = useQuery({
+		...callQuery(useHareAgent(), 'getMessageTimes', ids),
+		enabled: !busy && ids.length > 0,
+		placeholderData: keepPreviousData,
+	})
+	return data
+}
+
+function Note({ children }: { children: React.ReactNode }) {
+	return <p className="text-center text-muted-foreground text-xs">{children}</p>
+}
+
+/** A turn: text, the model's reasoning, its tool calls, and a line for any part the chat does not know. */
+function ChatMessage({
+	message,
+	streaming,
+	queued,
+	time,
+	answeredBy,
+	onRetry,
+}: {
+	message: UIMessage
+	/** The newest message while the model is still writing it. */
+	streaming: boolean
+	/** Sent mid-reply and still waiting for its turn. */
+	queued: boolean
+	/** When it was stored, in epoch milliseconds; unknown while it streams. */
+	time?: number
+	/** The model that answered, on the newest reply. */
+	answeredBy?: string
+	/** Answers the question again; offered on the newest reply once it is done. */
+	onRetry?: () => void
+}) {
+	const text = messageText(message)
+	return (
+		<Message from={message.role}>
+			<MessageContent>
+				{message.parts.map((part, i) => {
+					const key = `${message.id}-${i}`
+					if (part.type === 'text') {
+						return message.role === 'user' ? (
+							<p key={key} className="whitespace-pre-wrap break-words">
+								{part.text}
+							</p>
+						) : (
+							<MessageResponse key={key}>{part.text}</MessageResponse>
+						)
+					}
+					if (isReasoningUIPart(part)) {
+						return (
+							<Reasoning key={key} isStreaming={streaming && i === message.parts.length - 1}>
+								<ReasoningTrigger />
+								<ReasoningContent>{part.text}</ReasoningContent>
+							</Reasoning>
+						)
+					}
+					if (isToolUIPart(part)) {
+						return (
+							<Tool key={key}>
+								{part.type === 'dynamic-tool' ? (
+									<ToolHeader
+										type={part.type}
+										state={part.state}
+										toolName={part.toolName}
+										title={toolTitle(part.toolName)}
+									/>
+								) : (
+									<ToolHeader type={part.type} state={part.state} title={toolTitle(part.type)} />
+								)}
+								<ToolContent>
+									<ToolInput input={part.input} />
+									<ToolOutput output={part.output} errorText={part.errorText} />
+								</ToolContent>
+							</Tool>
+						)
+					}
+					if (part.type === 'step-start') return null
+					return (
+						<p key={key} className="text-muted-foreground text-xs">
+							Not shown here: {part.type}
+						</p>
+					)
+				})}
+			</MessageContent>
+			{queued && <QueuedNote messageId={message.id} />}
+			{!streaming && !queued && (
+				<MessageActions className={message.role === 'user' ? 'justify-end' : undefined}>
+					{text && <CopyAction text={text} />}
+					{onRetry && (
+						<MessageAction tooltip="Retry" onClick={onRetry}>
+							<RefreshCwIcon />
+						</MessageAction>
+					)}
+					{time !== undefined && <MessageTime time={time} />}
+					{answeredBy && <span className="px-1 text-muted-foreground text-xs">{answeredBy}</span>}
+				</MessageActions>
+			)}
+		</Message>
+	)
+}
+
+/** Marks a message as waiting for its turn, with a way to withdraw it. */
+function QueuedNote({ messageId }: { messageId: string }) {
+	const { agent } = useHareAgent()
+	const cancel = useMutation({
+		mutationFn: () => agent.stub.cancelQueued(messageId),
+		onSuccess: (cancelled) => {
+			if (!cancelled) toast.info('That message has already started')
+		},
+		onError: (error) => toast.error(error.message),
+	})
+	return (
+		<div className="flex items-center justify-end gap-1">
+			<Badge variant="outline">Queued</Badge>
+			<Button
+				variant="ghost"
+				size="xs"
+				disabled={cancel.isPending}
+				onClick={() => cancel.mutate()}
+				aria-label="Cancel queued message"
+			>
+				<XIcon /> Cancel
+			</Button>
+		</div>
+	)
+}
+
+function CopyAction({ text }: { text: string }) {
+	const [copied, copy] = useCopyToClipboard()
+	return (
+		<MessageAction
+			tooltip="Copy"
+			onClick={() =>
+				void copy(text).then((ok) => {
+					if (!ok) toast.error('Could not copy the message')
+				})
+			}
+		>
+			{copied === text ? <CheckIcon /> : <CopyIcon />}
+		</MessageAction>
+	)
+}
+
+/** The time a message was written; the full date on hover. */
+function MessageTime({ time }: { time: number }) {
+	const date = new Date(time)
+	return (
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<time className="px-1 text-muted-foreground text-xs" dateTime={date.toISOString()}>
+					{date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+				</time>
+			</TooltipTrigger>
+			<TooltipContent>{date.toLocaleString()}</TooltipContent>
+		</Tooltip>
+	)
+}
