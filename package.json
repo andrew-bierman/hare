@@ -61,6 +61,7 @@
 		"esbuild": "^0.25.0"
 	},
 	"devDependencies": {
+		"@babel/plugin-proposal-decorators": "^8.0.2",
 		"@biomejs/biome": "^2.6.11",
 		"@cloudflare/vitest-plugin": "^1.13.0",
 		"@cloudflare/workers-types": "catalog:",
@@ -70,7 +71,7 @@
 		"@vitest/coverage-v8": "^5.1.2",
 		"turbo": "^2.11.17",
 		"typescript": "catalog:",
-		"vite": "catalog:",
+		"vite": "8.4.4",
 		"vitest": "catalog:"
 	},
 	"packageManager": "bun@1.5.0",

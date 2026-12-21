@@ -74,7 +74,10 @@
 				"packages/tools/src/*/index.ts",
 				"packages/agent/src/tools/*.ts",
 				"packages/ui/src/components/instructions-editor/index.ts",
-				"apps/web/src/lib/onboarding/index.ts"
+				"apps/web/src/lib/onboarding/index.ts",
+				"apps/hare-agents/src/server.ts",
+				"apps/hare-web/src/lib/utils.ts",
+				"apps/hare-web/test/worker.ts"
 			],
 			"linter": {
 				"rules": {
