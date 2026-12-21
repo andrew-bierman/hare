@@ -80,22 +80,17 @@ jobs:
       - name: Run unit tests
         run: bun run test
 
-  e2e-tests:
-    name: E2E Tests
-    # Playwright cannot install Chromium's system deps on ubuntu-latest (26.04) yet
+  e2e-hare-web:
+    name: E2E (hare-web)
+    # Not required for merge. Playwright cannot install Chromium's system deps on ubuntu-latest (26.04) yet.
     runs-on: ubuntu-24.04
     env:
-      BETTER_AUTH_SECRET: test-secret-for-ci-must-be-at-least-32-characters
-      BETTER_AUTH_URL: http://localhost:3000
-      VITE_APP_URL: http://localhost:3000
-      CLOUDFLARE_ENVIRONMENT: local
       WRANGLER_SEND_METRICS: false
-      E2E: 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Vitest, Miniflare, Wrangler and Playwright run on Node
+      # Wrangler, Miniflare and Playwright run on Node
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -110,37 +105,51 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Install Playwright with dependencies
-        working-directory: apps/web
+        working-directory: apps/hare-web
         run: bunx playwright install --with-deps chromium
 
-      - name: Setup E2E database
-        working-directory: apps/web
-        run: bunx wrangler d1 migrations apply hare-db --local --config wrangler.e2e.jsonc
+      # Local-only values: the dev server and the seed read the same .dev.vars.
+      - name: Write .dev.vars
+        working-directory: apps/hare-web
+        run: |
+          {
+            echo "BETTER_AUTH_SECRET=ci-e2e-secret-$(openssl rand -hex 16)"
+            echo "BETTER_AUTH_URL=http://localhost:5173"
+            echo "GITHUB_CLIENT_SECRET=ci-e2e-not-a-real-secret"
+          } > .dev.vars
 
       - name: Run E2E tests
-        working-directory: apps/web
+        working-directory: apps/hare-web
         run: bunx playwright test
+
+      # The landing page again with sign-up open (the dev server restarts with the flag).
+      - name: Run landing E2E with HARE_LAUNCHED=true
+        if: ${{ !cancelled() }}
+        working-directory: apps/hare-web
+        env:
+          HARE_LAUNCHED: 'true'
+        run: bunx playwright test landing --output test-results/launched --reporter=list
 
       - name: Upload Playwright report
         uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: playwright-report
-          path: apps/web/playwright-report/
-          retention-days: 30
+          path: apps/hare-web/playwright-report/
+          retention-days: 14
 
       - name: Upload Playwright traces
         uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: playwright-traces
-          path: apps/web/test-results/
+          path: apps/hare-web/test-results/
           retention-days: 7
 
   test-notify:
     name: Test Status
     runs-on: ubuntu-latest
-    needs: [unit-tests, e2e-tests]
+    needs: [unit-tests, e2e-hare-web]
     if: always()
     steps:
       - name: Check test results
@@ -149,7 +158,7 @@ jobs:
             echo "::error::Unit tests failed!"
             exit 1
           fi
-          if [[ "${{ needs.e2e-tests.result }}" == "failure" ]]; then
-            echo "::warning::E2E tests had failures (may be flaky). Check the e2e-tests job for details."
+          if [[ "${{ needs.e2e-hare-web.result }}" == "failure" ]]; then
+            echo "::warning::E2E tests had failures (may be flaky). Check the E2E (hare-web) job for details."
           fi
           echo "Tests check complete."

@@ -1,0 +1,50 @@
+import { createAgent, expect, scrollUntilVisible, test } from './fixtures'
+
+const TABS = ['Model', 'Chat', 'Tools', 'Voice', 'MCP', 'Memory']
+
+test('every settings tab opens, and a save shows the effective values', async ({
+	page,
+	member: _,
+}) => {
+	const agentId = await createAgent(page)
+	await page.goto(`/settings/${agentId}`)
+	for (const tab of TABS) {
+		await page.getByRole('tab', { name: tab }).click()
+		await expect(page.getByRole('tabpanel')).toBeVisible()
+		// Each tab's end, and the Save under it, can be scrolled to.
+		await scrollUntilVisible(page, page.getByRole('button', { name: 'Save' }))
+	}
+
+	await page.getByRole('tab', { name: 'Model' }).click()
+	await page.getByLabel('Name').fill('Renamed')
+	await page.getByLabel('Daily spend cap (USD)').fill('2.5')
+	const save = page.getByRole('button', { name: 'Save' })
+	await scrollUntilVisible(page, save)
+	await save.click()
+	await expect(page.getByText('Saved version 2')).toBeVisible()
+
+	await page.reload()
+	await expect(page.getByRole('heading', { name: 'Renamed settings' })).toBeVisible()
+	await expect(page.getByLabel('Name')).toHaveValue('Renamed')
+	await expect(page.getByLabel('Daily spend cap (USD)')).toHaveValue('2.5')
+})
+
+test('a zero spend cap stops the next turn', async ({ page, member: _ }) => {
+	const agentId = await createAgent(page)
+	await page.goto(`/settings/${agentId}`)
+	await page.getByLabel('Daily spend cap (USD)').fill('0')
+	const save = page.getByRole('button', { name: 'Save' })
+	await scrollUntilVisible(page, save)
+	await save.click()
+	await expect(page.getByText('Saved version 2')).toBeVisible()
+
+	await page.goto(`/chat/${agentId}`)
+	await expect(page.getByText('Connected')).toBeVisible()
+	const box = page.getByRole('textbox', { name: 'Message' })
+	await box.fill('hi')
+	await box.press('Enter')
+	await expect(page.getByText('could not answer')).toBeVisible()
+	await expect(page.getByText('Hello from Hare.')).toBeHidden()
+	await page.getByRole('button', { name: 'Details' }).click()
+	await expect(page.getByText("This agent's daily spend cap is reached.")).toBeVisible()
+})
