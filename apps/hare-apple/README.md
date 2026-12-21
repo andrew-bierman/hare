@@ -34,5 +34,20 @@ xcodebuild -project Hare.xcodeproj -scheme Hare -jobs 3 -derivedDataPath ~/.cach
   -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build
 ```
 
-Open `Hare.xcodeproj` in Xcode to run it. The project carries no signing team; pick your own in Xcode to run on a
-device. The app is not in CI yet (S1 adds a macOS job).
+Open `Hare.xcodeproj` in Xcode to run it. Signing is automatic with the Bierman Collective team (`666HGMV2LU`);
+bundle id `com.biermancollective.hare`.
+
+## TestFlight
+
+Run the **Hare Apple TestFlight** workflow (`.github/workflows/hare-apple-testflight.yml`, Actions → Run
+workflow, or `gh workflow run hare-apple-testflight.yml -f platform=both`). It calls the shared
+`andrew-bierman/.github/.github/workflows/apple-testflight.yml`, archives iOS and macOS, and uploads with
+cloud-managed signing using `ExportOptions-AppStore.plist`. The build number is the workflow's run number;
+bump `MARKETING_VERSION` in the project for a new version. Repo secrets: `APP_STORE_CONNECT_API_KEY_ID`,
+`APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY_BASE64` (base64 of the App Store Connect API
+`.p8`, Admin or App Manager role).
+
+The app icon comes from `scripts/make-icon.swift` (white `hare.fill` on orange); rerun it on a Mac and resize
+the macOS sizes with `sips` to change it. `Hare/PrivacyInfo.xcprivacy` declares user content and user id
+(app functionality, not tracking) and the `UserDefaults` reason; `Config/Info.plist` sets
+`ITSAppUsesNonExemptEncryption = NO`.
