@@ -15,11 +15,16 @@ export const Route = createFileRoute('/')({
 	},
 	loader: async ({ context }) => {
 		if (context.session) {
+			const orgId = context.session.session.activeOrganizationId
 			await Promise.all([
 				context.queryClient.ensureQueryData(usageSummaryQuery),
 				context.queryClient.ensureQueryData(dailySpendQuery),
-				context.queryClient.ensureQueryData(agentsQuery),
-				context.queryClient.ensureQueryData(newAgentOptionsQuery),
+				...(orgId
+					? [
+							context.queryClient.ensureQueryData(agentsQuery(orgId)),
+							context.queryClient.ensureQueryData(newAgentOptionsQuery(orgId)),
+						]
+					: []),
 			])
 			return null
 		}
@@ -35,7 +40,7 @@ function HomeRoute() {
 	if (session) {
 		return (
 			<AppShell user={session.user} isPlatformAdmin={isPlatformAdmin}>
-				<HomeDashboard />
+				<HomeDashboard orgId={session.session.activeOrganizationId ?? ''} />
 			</AppShell>
 		)
 	}

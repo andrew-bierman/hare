@@ -1,5 +1,6 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
+import { createAgentOp, invoke, listAgentsOp, newAgentOptionsOp, type Principal } from '@hare/core'
 import { createDb } from '@hare/data'
 import { agents, agentVersions, modelCatalog } from '@hare/data/schema'
 import { mcpUrlProblem } from '@hare/definition'
@@ -8,7 +9,6 @@ import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import fixture from '../../../packages/kit/test/fixtures/workers-ai-models.json'
 import { agentSettings, saveAgentSettings } from '../src/lib/agent-settings.server'
-import { createOrgAgent, listOrgAgents, newAgentOptions } from '../src/lib/agents.server'
 import { requireMember } from '../src/lib/auth-guards'
 import { auth, signUp } from './helpers'
 
@@ -80,16 +80,35 @@ beforeAll(async () => {
 async function owner(email: string) {
 	const user = await signUp(email)
 	const { organizationId } = await requireMember({ auth, headers: user.headers })
-	return { ...user, organizationId }
+	const principal: Principal = {
+		user: {
+			id: user.user.id,
+			name: user.user.name,
+			email: user.user.email,
+			image: user.user.image ?? null,
+		},
+		isPlatformAdmin: async () => false,
+	}
+	return { ...user, organizationId, principal }
 }
+
+const asPrincipal = (user: {
+	id: string
+	name: string
+	email: string
+	image?: string | null
+}): Principal => ({
+	user: { id: user.id, name: user.name, email: user.email, image: user.image ?? null },
+	isPlatformAdmin: async () => false,
+})
 
 const input = (modelId = MODEL) => ({ templateId: 'assistant', name: 'Helper', modelId })
 
 describe('agents', () => {
 	it('creates an agent with its first version from the template and lists it', async () => {
-		const { headers, user } = await owner('create@example.com')
-		const { id } = await createOrgAgent({ auth, headers, db, input: input() })
-		const listed = await listOrgAgents({ auth, headers, db })
+		const { principal, organizationId, user } = await owner('create@example.com')
+		const { id } = await invoke(createAgentOp, { db }, principal, input(), organizationId)
+		const listed = await invoke(listAgentsOp, { db }, principal, undefined, organizationId)
 		expect(listed.role).toBe('owner')
 		expect(listed.agents).toEqual([
 			expect.objectContaining({
@@ -109,58 +128,95 @@ describe('agents', () => {
 		const { organizationId } = await owner('boss@example.com')
 		const joiner = await signUp('joiner@example.com')
 		await auth.api.addMember({ body: { organizationId, userId: joiner.user.id, role: 'member' } })
-		await auth.api.setActiveOrganization({ headers: joiner.headers, body: { organizationId } })
+		const joinerPrincipal = asPrincipal(joiner.user)
 		await expect(
-			createOrgAgent({ auth, headers: joiner.headers, db, input: input() }),
+			invoke(createAgentOp, { db }, joinerPrincipal, input(), organizationId),
 		).rejects.toThrow('Your role cannot do this.')
 		// Members still see the list.
-		expect((await listOrgAgents({ auth, headers: joiner.headers, db })).role).toBe('member')
+		expect(
+			(await invoke(listAgentsOp, { db }, joinerPrincipal, undefined, organizationId)).role,
+		).toBe('member')
+	})
+
+	it('denies non-members and missing principals', async () => {
+		const { organizationId } = await owner('guarded-org@example.com')
+		const outsider = await signUp('non-member@example.com')
+		const outsiderPrincipal = asPrincipal(outsider.user)
+		await expect(
+			invoke(listAgentsOp, { db }, outsiderPrincipal, undefined, organizationId),
+		).rejects.toThrow('Not a member of this organization.')
+		await expect(
+			invoke(createAgentOp, { db }, outsiderPrincipal, input(), organizationId),
+		).rejects.toThrow('Not a member of this organization.')
+		await expect(invoke(listAgentsOp, { db }, null, undefined, organizationId)).rejects.toThrow(
+			'Sign in first.',
+		)
+		await expect(invoke(createAgentOp, { db }, null, input(), organizationId)).rejects.toThrow(
+			'Sign in first.',
+		)
 	})
 
 	it('rejects a model that is not offered', async () => {
-		const { headers } = await owner('model@example.com')
+		const { principal, organizationId } = await owner('model@example.com')
 		for (const modelId of ['@cf/test/unpriced', '@cf/test/no-tools', '@cf/test/missing'])
-			await expect(createOrgAgent({ auth, headers, db, input: input(modelId) })).rejects.toThrow(
-				'That model is not offered.',
-			)
+			await expect(
+				invoke(createAgentOp, { db }, principal, input(modelId), organizationId),
+			).rejects.toThrow('That model is not offered.')
 	})
 
 	it('scopes the list to the active org', async () => {
 		const a = await owner('org-a@example.com')
 		const b = await owner('org-b@example.com')
-		await createOrgAgent({ auth, headers: a.headers, db, input: { ...input(), name: 'Only A' } })
-		const names = (await listOrgAgents({ auth, headers: b.headers, db })).agents.map((x) => x.name)
+		await invoke(
+			createAgentOp,
+			{ db },
+			a.principal,
+			{ ...input(), name: 'Only A' },
+			a.organizationId,
+		)
+		const names = (
+			await invoke(listAgentsOp, { db }, b.principal, undefined, b.organizationId)
+		).agents.map((x) => x.name)
 		expect(names).not.toContain('Only A')
 	})
 
 	it('offers only templates whose capabilities are live, and refuses the rest', async () => {
-		const { headers } = await owner('templates@example.com')
-		const options = await newAgentOptions({ auth, headers, db })
+		const { principal, organizationId } = await owner('templates@example.com')
+		const options = await invoke(newAgentOptionsOp, { db }, principal, undefined, organizationId)
 		expect(options.templates.map((t) => t.id)).toEqual(
 			offeredTemplates(LIVE_CAPABILITIES).map((t) => t.id),
 		)
 		expect(options.models.map((m) => m.id)).toEqual([MODEL, EFFORT_MODEL])
 
 		const live = new Set(['chat'] as const)
-		expect((await newAgentOptions({ auth, headers, db, live })).templates).toEqual([])
-		await expect(createOrgAgent({ auth, headers, db, input: input(), live })).rejects.toThrow(
-			'That template is not offered.',
-		)
+		expect(
+			(await invoke(newAgentOptionsOp, { db, live }, principal, undefined, organizationId))
+				.templates,
+		).toEqual([])
+		await expect(
+			invoke(createAgentOp, { db, live }, principal, input(), organizationId),
+		).rejects.toThrow('That template is not offered.')
 	})
 
 	it('refreshes an empty catalog on demand when reading new agent options', async () => {
-		const { headers } = await owner('catalog-on-demand@example.com')
+		const { principal, organizationId } = await owner('catalog-on-demand@example.com')
 		const savedRows = await db.select().from(modelCatalog)
 		await db.delete(modelCatalog)
 		const models = vi.fn(async ({ task }: { task: string }) =>
 			(fixture as Array<{ task?: { name?: string } }>).filter((e) => e.task?.name === task),
 		)
 		try {
-			const options = await newAgentOptions({ auth, headers, db, ai: { models } })
+			const options = await invoke(
+				newAgentOptionsOp,
+				{ db, ai: { models } },
+				principal,
+				undefined,
+				organizationId,
+			)
 			expect(models).toHaveBeenCalledTimes(3) // chat, tts, stt
 			expect(options.models.length).toBeGreaterThan(0)
 			// Second read hits the fresh catalog without fetching again.
-			await newAgentOptions({ auth, headers, db, ai: { models } })
+			await invoke(newAgentOptionsOp, { db, ai: { models } }, principal, undefined, organizationId)
 			expect(models).toHaveBeenCalledTimes(3)
 		} finally {
 			await db.delete(modelCatalog)
@@ -173,7 +229,7 @@ describe('agent settings', () => {
 	/** An owner's new agent, and its definition edited onto the test catalog. */
 	async function seeded(email: string) {
 		const o = await owner(email)
-		const { id } = await createOrgAgent({ auth, headers: o.headers, db, input: input() })
+		const { id } = await invoke(createAgentOp, { db }, o.principal, input(), o.organizationId)
 		const { definition } = await agentSettings({ auth, headers: o.headers, db, agentId: id })
 		const def = {
 			...definition,
@@ -248,20 +304,22 @@ describe('agent settings', () => {
 	})
 
 	it('rejects self, unknown, other-org, suspended and duplicate sub-agent ids on save', async () => {
-		const { headers, organizationId, id, def, save } = await seeded('settings-sub@example.com')
+		const { principal, organizationId, id, def, save } = await seeded('settings-sub@example.com')
 		const other = await seeded('settings-sub-other@example.com')
-		const buddy = await createOrgAgent({
-			auth,
-			headers,
-			db,
-			input: { templateId: 'assistant', name: 'Buddy', modelId: MODEL },
-		})
-		const suspended = await createOrgAgent({
-			auth,
-			headers,
-			db,
-			input: { templateId: 'assistant', name: 'Paused', modelId: MODEL },
-		})
+		const buddy = await invoke(
+			createAgentOp,
+			{ db },
+			principal,
+			{ templateId: 'assistant', name: 'Buddy', modelId: MODEL },
+			organizationId,
+		)
+		const suspended = await invoke(
+			createAgentOp,
+			{ db },
+			principal,
+			{ templateId: 'assistant', name: 'Paused', modelId: MODEL },
+			organizationId,
+		)
 		await db.update(agents).set({ status: 'suspended' }).where(eq(agents.id, suspended.id))
 
 		await expect(

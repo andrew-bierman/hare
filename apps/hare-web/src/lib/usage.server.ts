@@ -1,9 +1,9 @@
 // Org usage queries scoped to the caller's active organization.
+import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { setOrgTimezone } from '@hare/data'
 import { agents, DEFAULT_MARKUP_BPS, ledgerEntries, orgBilling } from '@hare/data/schema'
 import { dayKey, dayStart, isTimeZone } from '@hare/kit/browser'
 import { and, count, countDistinct, desc, eq, gte, isNotNull, max, sql, sum } from 'drizzle-orm'
-import { AGENT_ADMIN_ROLES } from './agent-schema'
 import type { Ctx } from './agents.server'
 import { type OrgRole, requireMember } from './auth-guards'
 import { SetOrgTimezoneInput, UsageEntriesInput, UsageSummaryInput } from './billing-schema'

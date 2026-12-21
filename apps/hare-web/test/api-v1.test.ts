@@ -1,5 +1,6 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
+import { createAgentOp, invoke } from '@hare/core'
 import { createDb } from '@hare/data'
 import { member, user as userTable } from '@hare/data/auth-schema'
 import { agents, agentVersions, modelCatalog, orgBilling } from '@hare/data/schema'
@@ -15,7 +16,6 @@ import {
 import { eq } from 'drizzle-orm'
 import { decodeJwt } from 'jose'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { createOrgAgent } from '../src/lib/agents.server'
 import { NATIVE_CLIENT } from '../src/lib/auth'
 import { requireMember } from '../src/lib/auth-guards'
 import { issueConnectToken } from '../src/lib/connect-token'
@@ -405,12 +405,21 @@ describe('/api/v1', () => {
 	it('reads the active definition and saves validated versions', async () => {
 		const owner = await signUp('def-owner@example.com')
 		const { organizationId } = await requireMember({ auth, headers: owner.headers })
-		const { id: agentId } = await createOrgAgent({
-			auth,
-			headers: owner.headers,
-			db,
-			input: { templateId: 'assistant', name: 'Helper', modelId: CHAT_MODEL },
-		})
+		const { id: agentId } = await invoke(
+			createAgentOp,
+			{ db },
+			{
+				user: {
+					id: owner.user.id,
+					name: owner.user.name,
+					email: owner.user.email,
+					image: owner.user.image ?? null,
+				},
+				isPlatformAdmin: async () => false,
+			},
+			{ templateId: 'assistant', name: 'Helper', modelId: CHAT_MODEL },
+			organizationId,
+		)
 		const { access_token } = await nativeSignIn(owner.headers)
 
 		const readRes = await api(`/orgs/${organizationId}/agents/${agentId}/definition`, access_token)
@@ -496,5 +505,69 @@ describe('/api/v1', () => {
 				})
 			).status,
 		).toBe(404)
+	})
+
+	it('serves OpenAPI JSON with the core operationIds', async () => {
+		const res = await api('/openapi/json')
+		expect(res.status).toBe(200)
+		const doc = await res.json<{
+			paths: Record<string, Record<string, { operationId?: string }>>
+		}>()
+		const operationIds = Object.values(doc.paths).flatMap((methods) =>
+			Object.values(methods)
+				.map((op) => op.operationId)
+				.filter((id): id is string => Boolean(id)),
+		)
+		expect(operationIds).toEqual(
+			expect.arrayContaining(['listAgents', 'newAgentOptions', 'createAgent']),
+		)
+	})
+
+	it('refuses cookie POST without a matching Origin (CSRF) and allows matching Origin', async () => {
+		const owner = await signUp('csrf-owner@example.com')
+		const { organizationId } = await requireMember({ auth, headers: owner.headers })
+		const body = JSON.stringify({
+			templateId: 'assistant',
+			name: 'Cookie Agent',
+			modelId: CHAT_MODEL,
+		})
+		const missingOrigin = await exports.default.fetch(
+			`${BASE}/api/v1/orgs/${organizationId}/agents`,
+			{
+				method: 'POST',
+				headers: {
+					...Object.fromEntries(owner.headers),
+					'content-type': 'application/json',
+				},
+				body,
+			},
+		)
+		expect(missingOrigin.status).toBe(403)
+
+		const wrongOrigin = await exports.default.fetch(
+			`${BASE}/api/v1/orgs/${organizationId}/agents`,
+			{
+				method: 'POST',
+				headers: {
+					...Object.fromEntries(owner.headers),
+					'content-type': 'application/json',
+					origin: 'https://evil.example',
+				},
+				body,
+			},
+		)
+		expect(wrongOrigin.status).toBe(403)
+
+		const ok = await exports.default.fetch(`${BASE}/api/v1/orgs/${organizationId}/agents`, {
+			method: 'POST',
+			headers: {
+				...Object.fromEntries(owner.headers),
+				'content-type': 'application/json',
+				origin: BASE,
+			},
+			body,
+		})
+		expect(ok.status).toBe(200)
+		expect(await ok.json<{ id: string }>()).toEqual({ id: expect.stringMatching(/^agent_/) })
 	})
 })

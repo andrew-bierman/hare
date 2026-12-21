@@ -1,5 +1,6 @@
+import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useRouteContext } from '@tanstack/react-router'
 import { BotIcon } from 'lucide-react'
 import { NewAgentDialog } from '@/components/new-agent-dialog'
 import { SiteHeader } from '@/components/site-header'
@@ -23,11 +24,12 @@ import {
 } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
 import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
-import { AGENT_ADMIN_ROLES } from '@/lib/agent-schema'
 
 export function AgentsPage() {
-	const { data, isPending, isError, error } = useQuery(agentsQuery)
-	const { data: options } = useQuery(newAgentOptionsQuery)
+	const { session } = useRouteContext({ from: '/_app/agents' })
+	const orgId = session.session.activeOrganizationId ?? ''
+	const { data, isPending, isError, error } = useQuery(agentsQuery(orgId))
+	const { data: options } = useQuery(newAgentOptionsQuery(orgId))
 	const canCreate = data ? AGENT_ADMIN_ROLES.includes(data.role) : false
 	const templateTitle = (id: string) => options?.templates.find((t) => t.id === id)?.title ?? id
 	const modelLabel = (id: string | null) =>
@@ -35,7 +37,7 @@ export function AgentsPage() {
 
 	return (
 		<>
-			<SiteHeader title="Agents">{canCreate ? <NewAgentDialog /> : null}</SiteHeader>
+			<SiteHeader title="Agents">{canCreate ? <NewAgentDialog orgId={orgId} /> : null}</SiteHeader>
 			<div className="flex flex-1 flex-col gap-4 p-4 lg:p-6">
 				{isPending ? (
 					<ItemGroup>
@@ -65,7 +67,7 @@ export function AgentsPage() {
 						</EmptyHeader>
 						{canCreate ? (
 							<EmptyContent>
-								<NewAgentDialog />
+								<NewAgentDialog orgId={orgId} />
 							</EmptyContent>
 						) : null}
 					</Empty>

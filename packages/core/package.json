@@ -1,0 +1,27 @@
+{
+	"name": "@hare/core",
+	"private": true,
+	"description": "Operations layer and Elysia API for hare",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./schemas": "./src/schemas.ts"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@elysiajs/openapi": "1.4.14",
+		"@hare/data": "workspace:*",
+		"@hare/definition": "workspace:*",
+		"@hare/kit": "workspace:*",
+		"@hare/templates": "workspace:*",
+		"drizzle-orm": "0.45.4",
+		"elysia": "1.4.28",
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@cloudflare/workers-types": "catalog:",
+		"typescript": "catalog:"
+	}
+}

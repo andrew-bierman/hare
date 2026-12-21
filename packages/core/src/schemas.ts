@@ -1,0 +1,17 @@
+// Input schemas and role lists safe for the browser bundle (no db, no Elysia).
+import { isTimeZone } from '@hare/kit/browser'
+import { z } from 'zod'
+
+export type OrgRole = 'owner' | 'admin' | 'member'
+
+/** Who may create and edit agents (every member chats). */
+export const AGENT_ADMIN_ROLES: OrgRole[] = ['owner', 'admin']
+
+export const CreateAgentInput = z.object({
+	templateId: z.string().min(1),
+	name: z.string().trim().min(1, 'Name is required').max(80),
+	modelId: z.string().min(1, 'Pick a model'),
+	/** Creator's browser IANA timezone; defaults to UTC when omitted. */
+	timezone: z.string().refine(isTimeZone, 'Not an IANA time zone').optional(),
+})
+export type CreateAgentInput = z.infer<typeof CreateAgentInput>
