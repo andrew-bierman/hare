@@ -19,5 +19,13 @@
 		"noFallthroughCasesInSwitch": true,
 		"noUncheckedSideEffectImports": true
 	},
-	"include": ["env.d.ts", "src", "test", "vite.config.ts", "vitest.config.ts"]
+	"include": [
+		"env.d.ts",
+		"src",
+		"test",
+		"e2e",
+		"playwright.config.ts",
+		"vite.config.ts",
+		"vitest.config.ts"
+	]
 }

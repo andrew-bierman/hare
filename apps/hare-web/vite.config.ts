@@ -5,6 +5,9 @@ import react from '@vitejs/plugin-react'
 import agents from 'agents/vite'
 import { defineConfig } from 'vite'
 
+// Playwright E2E (e2e/): hare-agents' test Worker with stub models, and a database of its own.
+const e2e = Boolean(process.env.HARE_E2E)
+
 export default defineConfig({
 	resolve: { tsconfigPaths: true },
 	plugins: [
@@ -13,7 +16,22 @@ export default defineConfig({
 		cloudflare({
 			viteEnvironment: { name: 'ssr' },
 			// One `vite dev` serves both Workers; hare-agents deploys on its own.
-			auxiliaryWorkers: [{ configPath: '../hare-agents/wrangler.jsonc' }],
+			auxiliaryWorkers: [
+				{
+					configPath: e2e
+						? '../hare-agents/test/wrangler.e2e.jsonc'
+						: '../hare-agents/wrangler.jsonc',
+				},
+			],
+			...(e2e && {
+				persistState: { path: '.wrangler/e2e' },
+				// Offline: no Cloudflare login, so hare-web's Workers AI binding stays unbound.
+				remoteBindings: false,
+				// The landing page is checked both ways: HARE_LAUNCHED=true bunx playwright test landing.
+				config: (config) => ({
+					vars: { ...config.vars, HARE_LAUNCHED: process.env.HARE_LAUNCHED ?? 'false' },
+				}),
+			}),
 		}),
 		tailwindcss(),
 		tanstackStart(),

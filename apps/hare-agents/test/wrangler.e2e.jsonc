@@ -1,0 +1,21 @@
+// hare-web's Playwright E2E runs this in place of hare-agents (apps/hare-web/vite.config.ts, HARE_E2E=1):
+// the test Worker with stub models, so chat streams offline. Local only, never deployed.
+{
+	"name": "hare-agents",
+	"main": "worker.ts",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": ["nodejs_compat"],
+	"vars": {
+		"HARE_WEB_ORIGIN": "http://localhost:5173",
+		"AI_GATEWAY_ID": "hare-e2e",
+		"HARE_ENV": "e2e",
+		"HARE_WEB_SEARCH_MICRO_USD": "250"
+	},
+	"version_metadata": { "binding": "CF_VERSION_METADATA" },
+	// Same id as hare-web's DB, so both Workers share the local E2E database.
+	"d1_databases": [
+		{ "binding": "DB", "database_name": "hare-db", "database_id": "ddeb776f-4f19-4be2-8178-0dbd8e216c5a" }
+	],
+	"durable_objects": { "bindings": [{ "class_name": "HareChat", "name": "HareChat" }] },
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["HareChat"] }]
+}
