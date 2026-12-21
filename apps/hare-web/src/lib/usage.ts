@@ -4,7 +4,12 @@ import { queryOptions } from '@tanstack/react-query'
 import { createServerFn } from '@tanstack/react-start'
 import { requestCtx } from './agents.server'
 import { SetOrgTimezoneInput, UsageEntriesInput, UsageSummaryInput } from './billing-schema'
-import { getOrgUsageSummary, listOrgLedgerEntries, updateOrgTimezone } from './usage.server'
+import {
+	getOrgDailySpend,
+	getOrgUsageSummary,
+	listOrgLedgerEntries,
+	updateOrgTimezone,
+} from './usage.server'
 
 /** The browser's IANA timezone, or undefined when unavailable (e.g. SSR). */
 export function browserTimeZone(): string | undefined {
@@ -21,6 +26,10 @@ export const saveOrgTimezone = createServerFn({ method: 'POST' })
 	.validator(SetOrgTimezoneInput)
 	.handler(({ data }) => updateOrgTimezone({ ...requestCtx(), input: data }))
 
+export const getDailySpend = createServerFn({ method: 'GET' }).handler(() =>
+	getOrgDailySpend(requestCtx()),
+)
+
 export const listLedgerEntries = createServerFn({ method: 'GET' })
 	.validator(UsageEntriesInput)
 	.handler(({ data }) => listOrgLedgerEntries({ ...requestCtx(), input: data }))
@@ -31,6 +40,11 @@ export const usageSummaryQuery = queryOptions({
 		const detectedTimezone = browserTimeZone()
 		return getUsageSummary({ data: detectedTimezone ? { detectedTimezone } : undefined })
 	},
+})
+
+export const dailySpendQuery = queryOptions({
+	queryKey: ['usage', 'daily-spend'],
+	queryFn: () => getDailySpend(),
 })
 
 export const ledgerEntriesQuery = (options: { page: number; pageSize: number }) =>

@@ -1,8 +1,8 @@
 // Org usage queries scoped to the caller's active organization.
 import { setOrgTimezone } from '@hare/data'
 import { agents, DEFAULT_MARKUP_BPS, ledgerEntries, orgBilling } from '@hare/data/schema'
-import { dayStart, isTimeZone } from '@hare/kit/browser'
-import { and, count, desc, eq, gte, sum } from 'drizzle-orm'
+import { dayKey, dayStart, isTimeZone } from '@hare/kit/browser'
+import { and, count, countDistinct, desc, eq, gte, isNotNull, max, sql, sum } from 'drizzle-orm'
 import { AGENT_ADMIN_ROLES } from './agent-schema'
 import type { Ctx } from './agents.server'
 import { type OrgRole, requireMember } from './auth-guards'
@@ -109,6 +109,97 @@ export async function updateOrgTimezone(ctx: Ctx & { input: SetOrgTimezoneInput 
 	const { timezone } = SetOrgTimezoneInput.parse(ctx.input)
 	await setOrgTimezone(ctx.db, { orgId: organizationId, timezone })
 	return { timezone }
+}
+
+/** Daily charge spend for the last `days` days (default 30), distinct turns today, and agent activity. */
+export async function getOrgDailySpend(ctx: Ctx & { now?: number; days?: number }) {
+	const { organizationId } = await requireMember(ctx)
+	const now = ctx.now ?? Date.now()
+	const daysCount = Math.max(1, Math.min(90, ctx.days ?? 30))
+	const [billing] = await ctx.db
+		.select({ timezone: orgBilling.timezone })
+		.from(orgBilling)
+		.where(eq(orgBilling.organizationId, organizationId))
+		.limit(1)
+	const timeZone = billing && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
+
+	const todayStartMs = dayStart(now, timeZone)
+	const todayStart = new Date(todayStartMs)
+
+	// Build contiguous day keys from oldest to today in `timeZone`.
+	const dayKeys: string[] = []
+	let cursorMs = todayStartMs
+	for (let i = 0; i < daysCount; i++) {
+		dayKeys.unshift(dayKey(cursorMs, timeZone))
+		if (i + 1 < daysCount) {
+			// Step back safely inside the previous local calendar day (handles 23h/25h DST days).
+			cursorMs = dayStart(cursorMs - 12 * 3_600_000, timeZone)
+		}
+	}
+	const windowStart = new Date(cursorMs)
+
+	// 15-minute buckets keep row counts bounded while preserving exact local day boundaries for all IANA zones.
+	const bucketExpr = sql<number>`cast(${ledgerEntries.at} / 900000 as integer)`
+
+	const [bucketRows, [turnsRow], activityRows] = await Promise.all([
+		ctx.db
+			.select({
+				bucket: bucketExpr,
+				spent: sum(ledgerEntries.microUsd),
+			})
+			.from(ledgerEntries)
+			.where(
+				and(
+					eq(ledgerEntries.organizationId, organizationId),
+					eq(ledgerEntries.kind, 'charge'),
+					gte(ledgerEntries.at, windowStart),
+				),
+			)
+			.groupBy(bucketExpr),
+		ctx.db
+			.select({ turns: countDistinct(ledgerEntries.turnId) })
+			.from(ledgerEntries)
+			.where(
+				and(
+					eq(ledgerEntries.organizationId, organizationId),
+					eq(ledgerEntries.kind, 'charge'),
+					gte(ledgerEntries.at, todayStart),
+				),
+			),
+		ctx.db
+			.select({
+				agentId: ledgerEntries.agentId,
+				lastAt: max(ledgerEntries.at),
+			})
+			.from(ledgerEntries)
+			.where(
+				and(eq(ledgerEntries.organizationId, organizationId), isNotNull(ledgerEntries.agentId)),
+			)
+			.groupBy(ledgerEntries.agentId),
+	])
+
+	const spendByDay = new Map<string, number>()
+	for (const row of bucketRows) {
+		const key = dayKey(Number(row.bucket) * 900_000, timeZone)
+		spendByDay.set(key, (spendByDay.get(key) ?? 0) + -Number(row.spent ?? 0))
+	}
+
+	const lastActivityByAgent: Record<string, number> = {}
+	for (const row of activityRows) {
+		if (!row.agentId || !row.lastAt) continue
+		const ms = row.lastAt instanceof Date ? row.lastAt.getTime() : Number(row.lastAt)
+		if (Number.isFinite(ms)) lastActivityByAgent[row.agentId] = ms
+	}
+
+	return {
+		timeZone,
+		days: dayKeys.map((date) => ({
+			date,
+			spendMicroUsd: spendByDay.get(date) ?? 0,
+		})),
+		turnsToday: Number(turnsRow?.turns ?? 0),
+		lastActivityByAgent,
+	}
 }
 
 /** Paginated ledger entries for the active org, newest first. */
