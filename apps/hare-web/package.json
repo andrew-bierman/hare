@@ -12,6 +12,7 @@
 		"types": "wrangler types env.d.ts --include-runtime false"
 	},
 	"dependencies": {
+		"@ai-sdk/react": "^4.0.0",
 		"@better-auth/oauth-provider": "1.6.35",
 		"@cloudflare/think": "0.26.0",
 		"@elysiajs/eden": "1.4.9",
@@ -46,8 +47,8 @@
 		"radix-ui": "^1.9.1",
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
-		"recharts": "3.8.0",
 		"react-resizable-panels": "^4.27.7",
+		"recharts": "3.8.0",
 		"shadcn": "4.24.1",
 		"shiki": "^3.20.0",
 		"sonner": "catalog:",
