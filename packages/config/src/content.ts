@@ -75,15 +75,6 @@ export const LANDING_PAGE = {
 		primaryCta: 'Get Started Free',
 		secondaryCta: 'GitHub',
 	},
-	codeExample: `import { Agent } from 'hareai'
-
-const agent = new Agent({
-  name: 'Support Bot',
-  model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-  tools: ['sql', 'kv', 'r2', 'http', 'memory'],
-})
-
-await agent.deploy()`,
 } as const
 
 // =============================================================================

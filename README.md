@@ -174,7 +174,6 @@ hare/
 │   ├── config/                 # Centralized configuration
 │   ├── db/                     # Database schema & client
 │   ├── email/                  # Email services
-│   ├── sdk/                    # Hare SDK
 │   ├── testing/                # Test utilities
 │   ├── tools/                  # Agent tool implementations
 │   ├── types/                  # Shared TypeScript types

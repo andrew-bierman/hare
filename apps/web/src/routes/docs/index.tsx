@@ -3,17 +3,7 @@ import { config } from '@hare/config'
 import { Badge } from '@hare/ui/components/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@hare/ui/components/card'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import {
-	ArrowRight,
-	Book,
-	Bot,
-	Code,
-	ExternalLink,
-	GitBranch,
-	Rocket,
-	Terminal,
-	Wrench,
-} from 'lucide-react'
+import { ArrowRight, Book, Bot, Code, ExternalLink, GitBranch } from 'lucide-react'
 
 // Local references for cleaner code
 const APP_CONFIG = config.app
@@ -28,88 +18,14 @@ export const Route = createFileRoute('/docs/')({
 
 const DOCS_SECTIONS = [
 	{
-		title: 'Getting Started',
-		description: 'Learn the basics of creating your first AI agent',
-		icon: Rocket,
-		href: '/docs/guides/getting-started',
-		links: [
-			{ label: 'Quick Start Guide', href: '/docs/guides/getting-started' },
-			{ label: 'Installation', href: '/docs/guides/installation' },
-			{ label: 'HareEdgeAgent', href: '/docs/sdk/edge-agent' },
-		],
-	},
-	{
-		title: 'SDK Reference',
-		description: 'Complete hareai SDK documentation',
-		icon: Code,
-		href: '/docs/sdk',
-		links: [
-			{ label: 'HareAgent', href: '/docs/sdk/hare-agent' },
-			{ label: 'Memory Store', href: '/docs/sdk/memory' },
-			{ label: 'Workers AI Provider', href: '/docs/sdk/providers' },
-		],
-	},
-	{
-		title: 'Tools Reference',
-		description: 'Explore the 59+ built-in tools',
-		icon: Wrench,
-		href: '/docs/sdk/tools',
-		links: [
-			{ label: 'Storage Tools', href: '/docs/sdk/tools#storage-tools' },
-			{ label: 'HTTP Tools', href: '/docs/sdk/tools#http-tools' },
-			{ label: 'AI Tools', href: '/docs/sdk/tools#ai-tools' },
-		],
-	},
-	{
 		title: 'API Reference',
 		description: 'REST API & MCP documentation',
 		icon: Book,
-		href: '/api/docs',
+		href: '/docs/api',
 		links: [
-			{ label: 'REST API', href: '/api/docs' },
-			{ label: 'MCP Agent', href: '/docs/sdk/mcp-agent' },
-			{ label: 'Integrations', href: '/docs/sdk/tools#integration-tools' },
+			{ label: 'API Guide', href: '/docs/api' },
+			{ label: 'OpenAPI Reference', href: '/api/docs' },
 		],
-	},
-]
-
-const QUICK_START_STEPS = [
-	{
-		step: 1,
-		title: 'Install the SDK',
-		description: 'Add hareai to your Cloudflare Workers project.',
-		code: `npm install hareai ai zod agents`,
-	},
-	{
-		step: 2,
-		title: 'Create Your Agent',
-		description: 'Use HareEdgeAgent for a simple, universal agent.',
-		code: `import { HareEdgeAgent } from 'hareai'
-
-const agent = new HareEdgeAgent({
-  name: 'My Agent',
-  instructions: 'You are a helpful assistant.',
-  model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-  ai: env.AI,
-})`,
-	},
-	{
-		step: 3,
-		title: 'Stream Responses',
-		description: 'Get streaming responses from your agent.',
-		code: `const response = await agent.stream([
-  { role: 'user', content: 'Hello!' }
-])
-
-for await (const chunk of response.textStream) {
-  console.log(chunk)
-}`,
-	},
-	{
-		step: 4,
-		title: 'Deploy',
-		description: "Your agent runs on Cloudflare's edge network.",
-		code: `wrangler deploy`,
 	},
 ]
 
@@ -169,38 +85,6 @@ function DocsPage() {
 									</ul>
 								</CardContent>
 							</Card>
-						))}
-					</div>
-				</div>
-			</section>
-
-			{/* Quick Start */}
-			<section id="quick-start" className="px-4 py-12 sm:py-16 bg-muted/50">
-				<div className="container max-w-4xl mx-auto">
-					<div className="text-center mb-8">
-						<Badge variant="outline" className="mb-3">
-							<Terminal className="h-3 w-3 mr-1" />
-							Quick Start
-						</Badge>
-						<h2 className="text-2xl font-bold sm:text-3xl">Get started in minutes</h2>
-					</div>
-
-					<div className="space-y-6">
-						{QUICK_START_STEPS.map((step) => (
-							<div key={step.step} className="flex gap-4">
-								<div className="flex-shrink-0 flex h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-foreground font-semibold text-sm">
-									{step.step}
-								</div>
-								<div className="flex-1">
-									<h3 className="font-semibold">{step.title}</h3>
-									<p className="text-sm text-muted-foreground mt-1">{step.description}</p>
-									{step.code && (
-										<pre className="mt-3 p-4 rounded-lg bg-card border text-xs overflow-x-auto">
-											<code>{step.code}</code>
-										</pre>
-									)}
-								</div>
-							</div>
 						))}
 					</div>
 				</div>

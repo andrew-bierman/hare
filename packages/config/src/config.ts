@@ -981,15 +981,6 @@ Be helpful, patient, and educational. Explain your recommendations. Make the pro
 				primaryCta: 'Get Started Free',
 				secondaryCta: 'GitHub',
 			},
-			codeExample: `import { Agent } from '@hare/sdk'
-
-const agent = new Agent({
-  name: 'Support Bot',
-  model: 'claude-3-sonnet',
-  tools: ['database', 'email'],
-})
-
-await agent.deploy()`,
 		},
 		auth: {
 			signIn: {
