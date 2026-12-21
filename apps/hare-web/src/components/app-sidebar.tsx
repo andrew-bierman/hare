@@ -17,11 +17,22 @@ import {
 	SidebarRail,
 } from '@/components/ui/sidebar'
 
-const nav = [
-	{ title: 'Agents', to: '/', icon: BotIcon },
-	{ title: 'Members', to: '/members', icon: UsersIcon },
-	{ title: 'Usage', to: '/usage', icon: ReceiptTextIcon },
+// Three groups so "org owner" and "hare super admin" can't be confused: the workspace's agents, the
+// organization's own settings (any org), and the hare platform console (super admins only).
+const groups = [
+	{ label: null, items: [{ title: 'Agents', to: '/', icon: BotIcon }] },
+	{
+		label: 'Organization',
+		items: [
+			{ title: 'Members', to: '/members', icon: UsersIcon },
+			{ title: 'Usage', to: '/usage', icon: ReceiptTextIcon },
+		],
+	},
 ] as const
+const platformGroup = {
+	label: 'Hare platform',
+	items: [{ title: 'Platform console', to: '/admin', icon: ShieldIcon }],
+} as const
 
 export function AppSidebar({
 	user,
@@ -32,38 +43,38 @@ export function AppSidebar({
 	isPlatformAdmin?: boolean
 }) {
 	const pathname = useLocation({ select: (location) => location.pathname })
-	const items = isPlatformAdmin
-		? [...nav, { title: 'Admin', to: '/admin' as const, icon: ShieldIcon }]
-		: nav
+	const visible = isPlatformAdmin ? [...groups, platformGroup] : groups
 	return (
 		<Sidebar collapsible="icon" {...props}>
 			<SidebarHeader>
 				<OrgSwitcher />
 			</SidebarHeader>
 			<SidebarContent>
-				<SidebarGroup>
-					<SidebarGroupLabel>Platform</SidebarGroupLabel>
-					<SidebarMenu>
-						{items.map((item) => (
-							<SidebarMenuItem key={item.title}>
-								<SidebarMenuButton
-									asChild
-									tooltip={item.title}
-									isActive={
-										item.to === '/'
-											? pathname === '/' || pathname.startsWith('/chat/')
-											: pathname.startsWith(item.to)
-									}
-								>
-									<Link to={item.to}>
-										<item.icon />
-										<span>{item.title}</span>
-									</Link>
-								</SidebarMenuButton>
-							</SidebarMenuItem>
-						))}
-					</SidebarMenu>
-				</SidebarGroup>
+				{visible.map((group) => (
+					<SidebarGroup key={group.label ?? 'main'}>
+						{group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}
+						<SidebarMenu>
+							{group.items.map((item) => (
+								<SidebarMenuItem key={item.title}>
+									<SidebarMenuButton
+										asChild
+										tooltip={item.title}
+										isActive={
+											item.to === '/'
+												? pathname === '/' || pathname.startsWith('/chat/')
+												: pathname.startsWith(item.to)
+										}
+									>
+										<Link to={item.to}>
+											<item.icon />
+											<span>{item.title}</span>
+										</Link>
+									</SidebarMenuButton>
+								</SidebarMenuItem>
+							))}
+						</SidebarMenu>
+					</SidebarGroup>
+				))}
 			</SidebarContent>
 			<SidebarFooter>
 				<NavUser user={user} />

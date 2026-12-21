@@ -21,6 +21,18 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { AGENT_ADMIN_ROLES } from '@/lib/agent-schema'
 import { createInviteLink, membersQuery, revokeInvite } from '@/lib/invites'
 
+/** Org roles as people read them. Better Auth's `admin` org role is shown as Manager so it isn't
+ * confused with the hare platform super admin. */
+function roleLabel(role: string) {
+	return role === 'owner'
+		? 'Owner'
+		: role === 'admin'
+			? 'Manager'
+			: role === 'member'
+				? 'Member'
+				: role
+}
+
 export const Route = createFileRoute('/_app/members')({ component: MembersPage })
 
 function inviteUrl(invitationId: string) {
@@ -113,7 +125,7 @@ function MembersPage() {
 										</ItemContent>
 										<ItemActions>
 											<Badge variant={m.role === 'member' ? 'secondary' : 'default'}>
-												{m.role}
+												{roleLabel(m.role)}
 											</Badge>
 										</ItemActions>
 									</Item>
@@ -144,7 +156,7 @@ function MembersPage() {
 														</ItemDescription>
 													</ItemContent>
 													<ItemActions>
-														<Badge variant="outline">{inv.role}</Badge>
+														<Badge variant="outline">{roleLabel(inv.role)}</Badge>
 														<Button
 															variant="outline"
 															size="sm"
