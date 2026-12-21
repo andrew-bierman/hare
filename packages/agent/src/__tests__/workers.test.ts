@@ -29,21 +29,25 @@ vi.mock('agents/mcp', () => ({
 
 // Mock MCP server SDK
 vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => ({
-	McpServer: vi.fn().mockImplementation(() => ({
-		tool: vi.fn(),
-		resource: vi.fn(),
-	})),
+	McpServer: vi.fn(function () {
+		return {
+			tool: vi.fn(),
+			resource: vi.fn(),
+		}
+	}),
 }))
 
 // Mock @hare/tools
 vi.mock('@hare/tools', () => ({
 	getSystemTools: vi.fn().mockReturnValue([]),
-	ToolRegistry: vi.fn().mockImplementation(() => ({
-		registerAll: vi.fn(),
-		list: vi.fn().mockReturnValue([]),
-		has: vi.fn().mockReturnValue(false),
-		execute: vi.fn().mockResolvedValue({ success: true, data: 'result' }),
-	})),
+	ToolRegistry: vi.fn(function () {
+		return {
+			registerAll: vi.fn(),
+			list: vi.fn().mockReturnValue([]),
+			has: vi.fn().mockReturnValue(false),
+			execute: vi.fn().mockResolvedValue({ success: true, data: 'result' }),
+		}
+	}),
 	getAgentControlTools: vi.fn().mockReturnValue([]),
 	AGENT_CONTROL_TOOL_IDS: [],
 	agentControlTools: [],

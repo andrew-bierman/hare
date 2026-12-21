@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import { getMemoryTools, recallMemoryTool, storeMemoryTool } from '../memory'
 import type { ToolContext } from '../types'
 import { expectResultData, ResultSchemas } from './test-utils'
@@ -180,9 +180,9 @@ describe('Memory Tools', () => {
 
 			it('handles no results', async () => {
 				const emptyContext = createMockContext()
-				;(
-					emptyContext.env.VECTORIZE as unknown as { query: ReturnType<typeof vi.fn> }
-				).query.mockResolvedValueOnce({ matches: [] })
+				;(emptyContext.env.VECTORIZE as unknown as { query: Mock }).query.mockResolvedValueOnce({
+					matches: [],
+				})
 
 				const result = await recallMemoryTool.execute(
 					{ query: 'nonexistent topic', topK: 5 },

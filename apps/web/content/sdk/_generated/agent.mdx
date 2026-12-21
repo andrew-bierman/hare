@@ -9,6 +9,133 @@ description: Auto-generated API documentation for @hare/agent
 
 ## Classes
 
+## HareEdgeAgent
+
+Edge-compatible AI Agent.
+
+### Example
+
+```ts
+```ts
+import { HareEdgeAgent } from 'hare'
+
+const agent = new HareEdgeAgent({
+  name: 'My Agent',
+  instructions: 'You are a helpful assistant.',
+  model: 'llama-3.3-70b',
+  ai: env.AI,
+})
+
+const response = await agent.stream([
+  { role: 'user', content: 'Hello!' }
+])
+
+for await (const chunk of response.textStream) {
+  console.log(chunk)
+}
+```
+```
+
+### Properties
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `name` | `string` | - |
+| `instructions` | `string` | - |
+| `model` | `LanguageModel` | - |
+| `tools` | `Map<string, AgentTool>` | - |
+
+### Methods
+
+#### `stream(messages: ModelMessage[]): Promise<AgentStreamResponse>`
+
+Stream a response from the agent.
+
+#### `generate(messages: ModelMessage[]): Promise<string>`
+
+Generate a non-streaming response.
+
+#### `streamRaw(messages: ModelMessage[]): void`
+
+Stream with raw AI SDK result for use with toDataStreamResponse().
+Returns the streamText result directly for maximum flexibility.
+
+## HareAgent
+
+HareAgent - A Cloudflare Agents SDK implementation.
+
+This class extends the Agent base class to provide:
+- Stateful conversations with persistence
+- Real-time WebSocket communication
+- Tool execution
+- Scheduled tasks
+
+### Example
+
+```ts
+```ts
+import { HareAgent } from '@hare/agent/workers'
+
+export { HareAgent }
+
+export default {
+  async fetch(request: Request, env: Env) {
+    const id = env.HARE_AGENT.idFromName('default')
+    return env.HARE_AGENT.get(id).fetch(request)
+  }
+}
+```
+```
+
+### Properties
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `toolRegistry` | `ToolRegistry` | - |
+| `connectionUserMap` | `Map<Connection, string>` | - |
+| `initialState` | `HareAgentState` | Initialize the agent with default state. |
+
+### Methods
+
+#### `onStart(): Promise<void>`
+
+Called when the agent is created or loaded.
+
+#### `onRequest(request: Request): Promise<Response>`
+
+Handle HTTP requests to the agent.
+
+#### `onConnect(connection: Connection, ctx: ConnectionContext): Promise<void>`
+
+Handle new WebSocket connection.
+
+#### `onMessage(connection: Connection, message: WSMessage): Promise<void>`
+
+Handle WebSocket message from client.
+
+#### `onClose(connection: Connection): Promise<void>`
+
+Handle WebSocket disconnection.
+
+#### `onStateUpdate(state: HareAgentState): void`
+
+Called when state is updated (for custom logic).
+
+#### `configure(config: Partial<HareAgentState>): Promise<void>`
+
+Configure the agent with new settings.
+
+#### `executeScheduledTask(data: { action: string; [key: string]: unknown }): Promise<void>`
+
+Dispatcher for scheduled tasks.
+Routes to the appropriate handler based on the action in the payload.
+
+#### `sendReminder(data: { message: string; userId: string }): Promise<void>`
+
+Scheduled task handlers.
+
+#### `runMaintenance(_data: Record<string, unknown>): Promise<void>`
+
 ## HareMcpAgent
 
 HareMcpAgent - Exposes Hare tools via Model Context Protocol.
@@ -89,134 +216,105 @@ Search messages using text search.
 
 Delete a conversation and all its messages.
 
-## HareAgent
+## Types
 
-HareAgent - A Cloudflare Agents SDK implementation.
+### AgentTool
 
-This class extends the Agent base class to provide:
-- Stateful conversations with persistence
-- Real-time WebSocket communication
-- Tool execution
-- Scheduled tasks
-
-### Example
-
-```ts
-```ts
-import { HareAgent } from '@hare/agent/workers'
-
-export { HareAgent }
-
-export default {
-  async fetch(request: Request, env: Env) {
-    const id = env.HARE_AGENT.idFromName('default')
-    return env.HARE_AGENT.get(id).fetch(request)
-  }
-}
-```
-```
-
-### Properties
+Tool definition for the agent.
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `toolRegistry` | `ToolRegistry` | - |
-| `connectionUserMap` | `Map<Connection, string>` | - |
-| `initialState` | `HareAgentState` | Initialize the agent with default state. |
+| `id` | `string` | - |
+| `description` | `string` | - |
+| `inputSchema` | `Record<string, unknown>` | - |
+| `execute` | `(params: Record<string, unknown>) => Promise<unknown>` | - |
 
-### Methods
+### AgentOptions
 
-#### `onStart(): Promise<void>`
-
-Called when the agent is created or loaded.
-
-#### `onRequest(request: Request): Promise<Response>`
-
-Handle HTTP requests to the agent.
-
-#### `onConnect(connection: Connection, ctx: ConnectionContext): Promise<void>`
-
-Handle new WebSocket connection.
-
-#### `onMessage(connection: Connection, message: WSMessage): Promise<void>`
-
-Handle WebSocket message from client.
-
-#### `onClose(connection: Connection): Promise<void>`
-
-Handle WebSocket disconnection.
-
-#### `onStateUpdate(state: HareAgentState): void`
-
-Called when state is updated (for custom logic).
-
-#### `configure(config: Partial<HareAgentState>): Promise<void>`
-
-Configure the agent with new settings.
-
-#### `executeScheduledTask(data: { action: string; [key: string]: unknown }): Promise<void>`
-
-Dispatcher for scheduled tasks.
-Routes to the appropriate handler based on the action in the payload.
-
-#### `sendReminder(data: { message: string; userId: string }): Promise<void>`
-
-Scheduled task handlers.
-
-#### `runMaintenance(_data: Record<string, unknown>): Promise<void>`
-
-## HareEdgeAgent
-
-Edge-compatible AI Agent.
-
-### Example
-
-```ts
-```ts
-import { HareEdgeAgent } from 'hare'
-
-const agent = new HareEdgeAgent({
-  name: 'My Agent',
-  instructions: 'You are a helpful assistant.',
-  model: 'llama-3.3-70b',
-  ai: env.AI,
-})
-
-const response = await agent.stream([
-  { role: 'user', content: 'Hello!' }
-])
-
-for await (const chunk of response.textStream) {
-  console.log(chunk)
-}
-```
-```
-
-### Properties
+Agent configuration.
 
 | Property | Type | Description |
 |----------|------|-------------|
 | `name` | `string` | - |
 | `instructions` | `string` | - |
-| `model` | `LanguageModel` | - |
-| `tools` | `Map<string, AgentTool>` | - |
+| `model` | `string` | - |
+| `ai` | `Ai` | - |
+| `tools` (optional) | `AgentTool[]` | - |
 
-### Methods
+### AgentStreamResponse
 
-#### `stream(messages: ModelMessage[]): Promise<AgentStreamResponse>`
+Streaming response from the agent.
 
-Stream a response from the agent.
+| Property | Type | Description |
+|----------|------|-------------|
+| `textStream` | `AsyncIterable<string>` | - |
+| `text` | `Promise<string>` | - |
+| `usage` | `PromiseLike<LanguageModelUsage>` | - |
 
-#### `generate(messages: ModelMessage[]): Promise<string>`
+### AgentConfig
 
-Generate a non-streaming response.
+Agent configuration from database.
 
-#### `streamRaw(messages: ModelMessage[]): void`
+| Property | Type | Description |
+|----------|------|-------------|
+| `id` | `string` | - |
+| `workspaceId` | `string` | - |
+| `name` | `string` | - |
+| `description` | `string \| null` | - |
+| `instructions` | `string \| null` | - |
+| `model` | `string` | - |
+| `status` | `'draft' \| 'deployed' \| 'archived'` | - |
+| `config` | `{
+		temperature?: number
+		maxTokens?: number
+		topP?: number
+		topK?: number
+		stopSequences?: string[]
+	} \| null` | - |
 
-Stream with raw AI SDK result for use with toDataStreamResponse().
-Returns the streamText result directly for maximum flexibility.
+### CreateAgentFromConfigInput
 
-## Types
+Input for creating an agent from config.
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `agentConfig` | `AgentConfig` | Agent configuration from database |
+| `db` | `Database` | Database instance |
+| `env` | `CloudflareEnv` | Cloudflare environment |
+| `includeSystemTools` (optional) | `boolean` | Include system tools (KV, R2, Vectorize, etc.) |
+| `userId` (optional) | `string \| null` | User ID for tool context (optional for anonymous sessions) |
+
+### LoadAgentToolsInput
+
+Input for loading agent tools.
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `agentId` | `string` | - |
+| `db` | `Database` | - |
+| `context` | `ToolContext` | - |
+
+### CreateSimpleAgentInput
+
+Input for creating a simple agent.
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `name` | `string` | Agent name |
+| `instructions` | `string` | Agent instructions |
+| `model` | `string` | Model to use |
+| `env` | `CloudflareEnv` | Cloudflare environment |
+| `tools` (optional) | `AgentTool[]` | Optional tools |
+
+### HareAgentEnv
+
+Environment interface for HareAgent.
+SDK users should extend this with their own bindings.
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `AI` | `Ai` | - |
+| `AI_GATEWAY_ID` (optional) | `string` | - |
 
 ### McpAgentEnv
 
@@ -284,71 +382,6 @@ Input for searching messages.
 
 Memory store interface for conversation history.
 
-### AgentConfig
-
-Agent configuration from database.
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `id` | `string` | - |
-| `workspaceId` | `string` | - |
-| `name` | `string` | - |
-| `description` | `string \| null` | - |
-| `instructions` | `string \| null` | - |
-| `model` | `string` | - |
-| `status` | `'draft' \| 'deployed' \| 'archived'` | - |
-| `config` | `{
-		temperature?: number
-		maxTokens?: number
-		topP?: number
-		topK?: number
-		stopSequences?: string[]
-	} \| null` | - |
-
-### CreateAgentFromConfigInput
-
-Input for creating an agent from config.
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `agentConfig` | `AgentConfig` | Agent configuration from database |
-| `db` | `Database` | Database instance |
-| `env` | `CloudflareEnv` | Cloudflare environment |
-| `includeSystemTools` (optional) | `boolean` | Include system tools (KV, R2, Vectorize, etc.) |
-| `userId` (optional) | `string \| null` | User ID for tool context (optional for anonymous sessions) |
-
-### LoadAgentToolsInput
-
-Input for loading agent tools.
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `agentId` | `string` | - |
-| `db` | `Database` | - |
-| `context` | `ToolContext` | - |
-
-### CreateSimpleAgentInput
-
-Input for creating a simple agent.
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `name` | `string` | Agent name |
-| `instructions` | `string` | Agent instructions |
-| `model` | `string` | Model to use |
-| `env` | `CloudflareEnv` | Cloudflare environment |
-| `tools` (optional) | `AgentTool[]` | Optional tools |
-
-### HareAgentEnv
-
-Environment interface for HareAgent.
-SDK users should extend this with their own bindings.
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `AI` | `Ai` | - |
-| `AI_GATEWAY_ID` (optional) | `string` | - |
-
 ### HareAgentEnv
 
 Extended environment with Durable Object bindings.
@@ -408,39 +441,6 @@ Input for routing to the MCP agent.
 | `request` | `Request` | - |
 | `env` | `HareAgentEnv` | - |
 | `workspaceId` | `string` | - |
-
-### AgentTool
-
-Tool definition for the agent.
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `id` | `string` | - |
-| `description` | `string` | - |
-| `inputSchema` | `Record<string, unknown>` | - |
-| `execute` | `(params: Record<string, unknown>) => Promise<unknown>` | - |
-
-### AgentOptions
-
-Agent configuration.
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `name` | `string` | - |
-| `instructions` | `string` | - |
-| `model` | `string` | - |
-| `ai` | `Ai` | - |
-| `tools` (optional) | `AgentTool[]` | - |
-
-### AgentStreamResponse
-
-Streaming response from the agent.
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `textStream` | `AsyncIterable<string>` | - |
-| `text` | `Promise<string>` | - |
-| `usage` | `PromiseLike<LanguageModelUsage>` | - |
 
 ### HareAgentState
 
@@ -536,26 +536,9 @@ MCP Agent state.
 
 ## Functions
 
-### `toAISDKTools(opts: {
-	// biome-ignore lint/suspicious/noExplicitAny: Required for heterogeneous Hare tool arrays
-	hareTools: Tool<any, any>[]
-	context: ToolContext<HareEnv>
-}): ToolSet`
+### `createHareEdgeAgent(options: AgentOptions): HareEdgeAgent`
 
-Convert Hare tools (Tool<TInput, TOutput>) to the Vercel AI SDK tool format
-expected by streamText/generateText.
-
-AI SDK v6 tools are a Record<string, Tool> with `inputSchema` and `execute`.
-Hare tools have a different type hierarchy (AnyTool for metadata, Tool for execution).
-This adapter bridges them by closing over the ToolContext.
-
-### `createMemoryStore(db: Database, workspaceId: string): MemoryStore`
-
-Create a memory store instance.
-
-### `toAgentMessages(messages: ConversationMessage[]): ModelMessage[]`
-
-Convert conversation messages to the format expected by AI SDK agents.
+Create a new Edge-compatible agent.
 
 ### `loadAgentTools(input: LoadAgentToolsInput): Promise<AnyTool[]>`
 
@@ -568,6 +551,14 @@ Create an Edge-compatible Agent from a database configuration.
 ### `createSimpleAgent(input: CreateSimpleAgentInput): HareEdgeAgent`
 
 Create a simple agent without database tools.
+
+### `createMemoryStore(db: Database, workspaceId: string): MemoryStore`
+
+Create a memory store instance.
+
+### `toAgentMessages(messages: ConversationMessage[]): ModelMessage[]`
+
+Convert conversation messages to the format expected by AI SDK agents.
 
 ### `routeToHareAgent(input: RouteToHareAgentInput): Promise<Response>`
 
@@ -597,7 +588,16 @@ Get agent ID from request (from headers or URL).
 
 Create headers for agent context.
 
-### `createHareEdgeAgent(options: AgentOptions): HareEdgeAgent`
+### `toAISDKTools(opts: {
+	// biome-ignore lint/suspicious/noExplicitAny: Required for heterogeneous Hare tool arrays
+	hareTools: Tool<any, any>[]
+	context: ToolContext<HareEnv>
+}): ToolSet`
 
-Create a new Edge-compatible agent.
+Convert Hare tools (Tool<TInput, TOutput>) to the Vercel AI SDK tool format
+expected by streamText/generateText.
+
+AI SDK v6 tools are a Record<string, Tool> with `inputSchema` and `execute`.
+Hare tools have a different type hierarchy (AnyTool for metadata, Tool for execution).
+This adapter bridges them by closing over the ToolContext.
 

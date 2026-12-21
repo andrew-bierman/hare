@@ -2,7 +2,7 @@
  * Tests for memory.ts - D1MemoryStore and memory utilities
  */
 
-import { env } from 'cloudflare:test'
+import { env as testEnv } from 'cloudflare:test'
 import { createDb, type Database } from '@hare/db'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -12,12 +12,8 @@ import {
 	toAgentMessages,
 } from '../memory'
 
-// Augment the cloudflare:test module to include our env bindings
-declare module 'cloudflare:test' {
-	interface ProvidedEnv {
-		DB: D1Database
-	}
-}
+// The D1 binding configured in vitest.config.ts
+const env = testEnv as typeof testEnv & { DB: D1Database }
 
 /**
  * SQL statements for setting up test database schema.

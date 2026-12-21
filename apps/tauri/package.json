@@ -6,7 +6,6 @@
 	"scripts": {
 		"build": "vite build && bun run scripts/generate-html.ts",
 		"dev": "vite",
-		"lint": "biome check .",
 		"preview": "vite preview",
 		"tauri:build": "tauri build",
 		"tauri:dev": "tauri dev",

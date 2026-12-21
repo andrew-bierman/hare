@@ -21,13 +21,16 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: package.json
 
       - name: Install dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Run linter
         run: bun run lint
+
+      - name: Check formatting
+        run: bun run fmt:check
 
   typecheck:
     name: Type Check
@@ -39,10 +42,10 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: package.json
 
       - name: Install dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Run type check
         run: bun run typecheck
@@ -54,29 +57,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Vitest, Miniflare, Wrangler and Playwright run on Node
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: package.json
 
       - name: Install dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Run unit tests
-        run: |
-          # Run without coverage to avoid node:inspector module issues with Cloudflare workers
-          bun run test:unit || bun run test
+        run: bun run test
 
   e2e-tests:
     name: E2E Tests
-    runs-on: ubuntu-latest
-    # Using bunx playwright (matches local setup)
-    if: true
+    # Playwright cannot install Chromium's system deps on ubuntu-latest (26.04) yet
+    runs-on: ubuntu-24.04
     env:
       BETTER_AUTH_SECRET: test-secret-for-ci-must-be-at-least-32-characters
       BETTER_AUTH_URL: http://localhost:3000
@@ -88,30 +89,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Vitest, Miniflare, Wrangler and Playwright run on Node
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: package.json
 
       - name: Install dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Install Playwright with dependencies
         working-directory: apps/web
-        run: npx playwright install --with-deps chromium
+        run: bunx playwright install --with-deps chromium
 
       - name: Setup E2E database
         working-directory: apps/web
-        run: npx wrangler d1 migrations apply hare-db --local --config wrangler.e2e.jsonc
+        run: bunx wrangler d1 migrations apply hare-db --local --config wrangler.e2e.jsonc
 
       - name: Run E2E tests
         working-directory: apps/web
-        run: npx playwright test
+        run: bunx playwright test
 
       - name: Upload Playwright report
         uses: actions/upload-artifact@v4

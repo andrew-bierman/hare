@@ -1,0 +1,5 @@
+# `bun test` starts Bun's built-in test runner, not Vitest. Hare's tests use
+# Vitest with @cloudflare/vitest-plugin, so this preload stops `bun test` with a
+# pointer to `bun run test`.
+[test]
+preload = ["./scripts/bun-test-guard.ts"]

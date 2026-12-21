@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import { getHTTPTools, httpGetTool, httpPostTool, httpRequestTool } from '../http'
 import type { ToolContext } from '../types'
 import { createFetchMock } from './test-utils'
@@ -14,7 +14,7 @@ const createMockContext = (): ToolContext => ({
 
 describe('HTTP Tools', () => {
 	let context: ToolContext
-	let mockFetch: ReturnType<typeof vi.fn>
+	let mockFetch: Mock
 
 	beforeEach(() => {
 		context = createMockContext()

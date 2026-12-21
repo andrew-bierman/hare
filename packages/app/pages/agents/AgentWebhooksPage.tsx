@@ -74,11 +74,7 @@ export interface AgentWebhooksPageProps {
 // =============================================================================
 
 type WebhookEventType =
-	| 'message.received'
-	| 'message.sent'
-	| 'tool.called'
-	| 'error'
-	| 'agent.deployed'
+	'message.received' | 'message.sent' | 'tool.called' | 'error' | 'agent.deployed'
 
 const WEBHOOK_EVENTS: { value: WebhookEventType; label: string; description: string }[] = [
 	{

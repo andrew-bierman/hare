@@ -69,11 +69,7 @@ export function getResponseStyleFromConfig(temperature: number): ResponseStyle {
 // =============================================================================
 
 export type AgentTemplateId =
-	| 'customer-support'
-	| 'knowledge-base'
-	| 'sales-assistant'
-	| 'general-assistant'
-	| 'agent-builder'
+	'customer-support' | 'knowledge-base' | 'sales-assistant' | 'general-assistant' | 'agent-builder'
 
 export interface AgentTemplate {
 	id: AgentTemplateId

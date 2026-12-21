@@ -28,7 +28,6 @@
 		"README.md"
 	],
 	"scripts": {
-		"lint": "biome check .",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {

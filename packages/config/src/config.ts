@@ -17,11 +17,7 @@ type CostTier = 'free' | 'low' | 'medium' | 'high'
 type ResponseStyle = 'precise' | 'balanced' | 'creative'
 type SystemToolType = 'http' | 'sql' | 'kv' | 'r2' | 'search' | 'browser'
 type AgentTemplateId =
-	| 'customer-support'
-	| 'knowledge-base'
-	| 'sales-assistant'
-	| 'general-assistant'
-	| 'agent-builder'
+	'customer-support' | 'knowledge-base' | 'sales-assistant' | 'general-assistant' | 'agent-builder'
 
 interface AIModel {
 	id: string

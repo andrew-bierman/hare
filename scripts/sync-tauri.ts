@@ -19,7 +19,7 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'fs'
-import { basename, dirname, join, relative } from 'path'
+import { dirname, join, relative } from 'path'
 
 // =============================================================================
 // Configuration
@@ -62,11 +62,6 @@ const SYNC_COMPONENT_PATTERNS = [
 	'router/', // Router components (error, not-found, pending)
 ]
 
-// Components to skip
-const SKIP_COMPONENT_PATTERNS = [
-	'ui/', // UI components come from @hare/ui
-]
-
 // =============================================================================
 // CLI Args
 // =============================================================================
@@ -78,7 +73,8 @@ const force = args.includes('--force')
 const syncRoutesOnly = args.includes('--routes')
 const syncComponentsOnly = args.includes('--components')
 const syncConfigOnly = args.includes('--config')
-const syncAll = args.includes('--all') || (!syncRoutesOnly && !syncComponentsOnly && !syncConfigOnly)
+const syncAll =
+	args.includes('--all') || (!syncRoutesOnly && !syncComponentsOnly && !syncConfigOnly)
 
 // =============================================================================
 // Utilities
@@ -131,14 +127,14 @@ function transformRouteContent(content: string, webRelPath: string): string {
 	// Remove SSR-specific imports (createServerFn from @tanstack/react-start/server)
 	result = result.replace(
 		/import\s*{\s*createServerFn\s*}\s*from\s*['"]@tanstack\/react-start\/server['"]\s*;?\n?/g,
-		''
+		'',
 	)
 
 	// Comment out createServerFn declarations instead of removing them
 	// This is safer than trying to match the entire multi-line function body
 	result = result.replace(
 		/^(const\s+\w+\s*=\s*createServerFn)/gm,
-		'// TODO: Server function not available in SPA mode\n// $1'
+		'// TODO: Server function not available in SPA mode\n// $1',
 	)
 
 	return result
@@ -279,7 +275,7 @@ function syncViteConfig() {
 
 	// Read current Tauri config
 	const tauriConfigPath = join(TAURI_DIR, 'vite.config.ts')
-	let tauriConfig = readFileSync(tauriConfigPath, 'utf-8')
+	const tauriConfig = readFileSync(tauriConfigPath, 'utf-8')
 
 	// Extract current Tauri aliases section
 	const tauriAliasMatch = tauriConfig.match(/(resolve:\s*{\s*alias:\s*{)([\s\S]*?)(},?\s*},)/m)
@@ -295,8 +291,10 @@ function syncViteConfig() {
 			'web-app': path.resolve(__dirname, './src'),`
 
 	// Transform web-app alias to point to Tauri's src
-	let mergedAliases = webAliases
-		.replace(/'web-app':\s*path\.resolve\(__dirname,\s*'\.\/src'\)/, "'web-app': path.resolve(__dirname, './src')")
+	let mergedAliases = webAliases.replace(
+		/'web-app':\s*path\.resolve\(__dirname,\s*'\.\/src'\)/,
+		"'web-app': path.resolve(__dirname, './src')",
+	)
 
 	// Add Tauri-specific @ alias if not present
 	if (!mergedAliases.includes("'@':")) {
@@ -306,7 +304,7 @@ function syncViteConfig() {
 	// Replace aliases in Tauri config
 	const newTauriConfig = tauriConfig.replace(
 		/(resolve:\s*{\s*alias:\s*{)([\s\S]*?)(}\s*},)/m,
-		`$1${mergedAliases}$3`
+		`$1${mergedAliases}$3`,
 	)
 
 	if (newTauriConfig !== tauriConfig) {

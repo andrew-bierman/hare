@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import {
 	getIntegrationTools,
 	webhookTool,
@@ -54,7 +54,7 @@ const originalFetch = globalThis.fetch
 describe('Integration Tools', () => {
 	let context: ToolContext
 	let mockKV: ReturnType<typeof createMockKV>
-	let mockFetch: ReturnType<typeof vi.fn>
+	let mockFetch: Mock
 
 	beforeEach(() => {
 		mockKV = createMockKV()

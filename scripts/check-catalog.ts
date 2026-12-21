@@ -50,7 +50,8 @@ for (const pkgPath of pkgPaths) {
 		if (!deps) continue
 
 		for (const [name, version] of Object.entries(deps) as [string, string][]) {
-			if (version.startsWith('workspace:') || version === 'latest' || version === 'catalog:') continue
+			if (version.startsWith('workspace:') || version === 'latest' || version === 'catalog:')
+				continue
 
 			const existing = depMap.get(name)
 			if (existing) {
@@ -63,7 +64,11 @@ for (const pkgPath of pkgPaths) {
 }
 
 // Find deps in 2+ packages that aren't using catalog:
-const violations: { name: string; version: string; locations: { path: string; section: string }[] }[] = []
+const violations: {
+	name: string
+	version: string
+	locations: { path: string; section: string }[]
+}[] = []
 
 for (const [name, info] of depMap) {
 	if (info.locations.length >= 2) {
@@ -86,7 +91,7 @@ if (fix) {
 
 	// Sort and write catalog
 	rootPkg.catalog = Object.fromEntries(
-		Object.entries(catalog).sort((a, b) => a[0].localeCompare(b[0]))
+		Object.entries(catalog).sort((a, b) => a[0].localeCompare(b[0])),
 	)
 	writeFileSync(rootPkgPath, JSON.stringify(rootPkg, null, '\t') + '\n')
 
@@ -98,7 +103,11 @@ if (fix) {
 		for (const section of ['dependencies', 'devDependencies'] as const) {
 			if (!pkg[section]) continue
 			for (const name of Object.keys(pkg[section])) {
-				if (rootPkg.catalog[name] && !pkg[section][name].startsWith('workspace:') && pkg[section][name] !== 'catalog:') {
+				if (
+					rootPkg.catalog[name] &&
+					!pkg[section][name].startsWith('workspace:') &&
+					pkg[section][name] !== 'catalog:'
+				) {
 					pkg[section][name] = 'catalog:'
 					changed = true
 				}

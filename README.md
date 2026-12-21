@@ -910,13 +910,13 @@ bun run upload           # Build and upload to Cloudflare (without deploy)
 ### ✅ Quality & Testing
 
 ```bash
-bun run lint             # Run Biome linter
+bun check                # Local CI gate: typecheck + lint + fmt:check + test
+bun lint                 # Run Biome linter
 bun run lint:fix         # Auto-fix lint issues
-bun run format           # Format code with Biome
-bun run check            # Run all checks (lint + format)
-bun run check:fix        # Auto-fix all issues
-bun run typecheck        # Run TypeScript type checking
-bun run test             # Run tests with Vitest
+bun fmt                  # Format code with Biome (`bun fmt:check` to verify)
+bun run check:fix        # Auto-fix lint + format issues
+bun typecheck            # Run TypeScript type checking
+bun run test             # Run tests with Vitest (not `bun test`, Bun's own runner)
 bun run test:watch       # Run tests in watch mode
 bun run test:ui          # Open Vitest UI
 ```
@@ -1017,9 +1017,6 @@ bun run test:watch
 # Run tests with UI (visual test runner)
 bun run test:ui
 
-# Run unit tests only
-bun run test:unit
-
 # Run E2E tests (Playwright)
 bun run test:e2e
 
@@ -1028,7 +1025,7 @@ bun run test:coverage
 ```
 
 ### 📊 Test Coverage
-
+Hare uses **Vitest** with the v8 coverage provider. No coverage thresholds are enforced: tests run inside workerd via `@cloudflare/vitest-plugin`, where v8 coverage is limited.
 Hare uses **Vitest** with v8 coverage provider. Coverage is configured with **90% thresholds** for lines, functions, branches, and statements.
 
 Coverage reports are generated in multiple formats:
@@ -1481,7 +1478,7 @@ The roadmap above represents the planned direction, but we welcome community inp
 2. 💬 **Comment**: Let us know you're working on it
 3. 🍴 **Fork & Clone**: Set up your local environment
 4. 🛠️ **Build**: Follow the [Quick Start](#quick-start) guide
-5. ✅ **Test**: Run `bun run test && bun run check`
+5. ✅ **Test**: Run `bun check`
 6. 🚀 **Submit PR**: We review PRs quickly!
 
 **High-Impact Areas for Contributors:**
@@ -1567,9 +1564,7 @@ We welcome contributions! Whether you're fixing a bug, adding a feature, or impr
 5. **Make your changes** (write tests if applicable!)
 6. **Run tests and checks**: 
    ```bash
-   bun run test
-   bun run check
-   bun run typecheck
+   bun check   # typecheck + lint + fmt:check + test
    ```
 7. **Commit with gitmoji**: 
    ```bash

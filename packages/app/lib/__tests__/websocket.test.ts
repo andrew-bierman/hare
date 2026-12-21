@@ -4,7 +4,7 @@
  * Tests the useAgentWebSocket hook and its WebSocket connection handling.
  * Uses mock WebSocket for unit testing without actual network connections.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 
 // =============================================================================
 // Types
@@ -17,8 +17,8 @@ interface MockWebSocketInstance {
 	onmessage: ((event: MessageEvent) => void) | null
 	onerror: ((event: Event) => void) | null
 	onclose: ((event: CloseEvent) => void) | null
-	send: ReturnType<typeof vi.fn>
-	close: ReturnType<typeof vi.fn>
+	send: Mock
+	close: Mock
 }
 
 interface ServerMessage {

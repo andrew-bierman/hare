@@ -92,10 +92,6 @@ const dryRun = args.includes('--dry-run')
 const verbose = args.includes('--verbose')
 const force = args.includes('--force')
 
-function log(message: string) {
-	console.log(message)
-}
-
 function logVerbose(message: string) {
 	if (verbose) console.log(`  ${message}`)
 }

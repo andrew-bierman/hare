@@ -49,7 +49,6 @@
 		"src/cloudflare-test.d.ts"
 	],
 	"scripts": {
-		"lint": "biome check .",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
