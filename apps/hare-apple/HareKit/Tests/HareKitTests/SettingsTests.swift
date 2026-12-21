@@ -199,6 +199,7 @@ private actor RefusingClient: HareClient {
 	func agents(orgId: Org.ID) async throws -> [Agent] { try await base.agents(orgId: orgId) }
 	func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken { throw CancellationError() }
 	func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket { throw CancellationError() }
+	func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket { throw CancellationError() }
 	func catalog(_ kind: CatalogKind) async throws -> [CatalogModel] { try await base.catalog(kind) }
 	func definitionSchema() async throws -> JSONValue { try await base.definitionSchema() }
 
