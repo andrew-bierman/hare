@@ -90,6 +90,10 @@ private actor GatedClient: HareClient {
 	func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket {
 		throw CancellationError()
 	}
+
+	func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket {
+		throw CancellationError()
+	}
 }
 
 @MainActor

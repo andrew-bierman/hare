@@ -925,6 +925,44 @@ describe('client protocol fixtures', () => {
 			expect(frames.some((f) => f.id === id && typeof f.body === 'string' && f.body)).toBe(true),
 		)
 
+	// The voice socket (`agents/voice` protocol v1) as the native app drives it: a call, one spoken turn
+	// through the scripted transcriber, a barge-in and the hang-up. Audio frames are binary and not logged.
+	it('a voice call', async () => {
+		await seedOrg()
+		const voiceOn = (on: number) =>
+			env.DB.prepare('update org_billing set voice_enabled = ? where organization_id = ?')
+				.bind(on, 'org-1')
+				.run()
+		await voiceOn(1)
+		try {
+			const { ws, frames, log } = await connect(
+				await seedAgent(definition({ voice: { enabled: true } })),
+			)
+			const seen = (type: string, status?: string) =>
+				vi.waitFor(() =>
+					expect(
+						frames.some((f) => f.type === type && (status === undefined || f.status === status)),
+					).toBe(true),
+				)
+			ws.send(JSON.stringify({ type: 'hello', protocol_version: 1 }))
+			ws.send(JSON.stringify({ type: 'start_call', preferred_format: 'pcm16' }))
+			await seen('status', 'listening')
+			ws.send(JSON.stringify({ type: 'start_of_speech' }))
+			ws.send(new Uint8Array(3200).buffer)
+			ws.send(JSON.stringify({ type: 'end_of_speech' }))
+			await seen('turn_metrics')
+			ws.send(JSON.stringify({ type: 'interrupt' }))
+			ws.send(JSON.stringify({ type: 'end_call' }))
+			await vi.waitFor(() =>
+				expect(frames.filter((f) => f.type === 'status' && f.status === 'idle')).toHaveLength(2),
+			)
+			ws.close()
+			await record('voice', log)
+		} finally {
+			await voiceOn(0)
+		}
+	})
+
 	it('text streaming', async () => {
 		const { ws, frames, log } = await connect(await seedAgent())
 		await done(frames, request(ws, [user('hello')]))

@@ -17,6 +17,14 @@ turns the streamed AI SDK chunks into `UIMessage` parts, as `ai`'s `processUIMes
 doesn't know render as raw JSON. `ProtocolFixtureTests` replays the frames recorded from real HareChat turns
 in `apps/hare-agents/test/fixtures/protocol`.
 
+Voice (S3) is `agents/voice` protocol v1 on a second socket to the same agent, with its own connect token.
+The call button shows only when `getSettings` says the agent's voice is on. `VoiceSession` sends the
+microphone as PCM16 mono 16 kHz (`AVAudioEngine` with voice processing for echo cancellation, and the
+`voiceChat` audio session mode on iOS, resampled by `LinearResampler`), plays the agent's speech through
+`AVAudioPlayerNode` in the format `audio_config` names (pcm16 directly; mp3, which HareChat sends today,
+through `AVAudioFile`), and interrupts the agent when you talk over it. `VoiceFixtureTests` replays the
+recorded call in `fixtures/protocol/voice.json`.
+
 ## Build and test (headless, Xcode 16+)
 
 ```sh

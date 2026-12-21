@@ -34,6 +34,15 @@ public final class AppModel {
 		}
 	}
 
+	/// A voice call with an agent in the selected org; it opens its socket when called.
+	public func voiceSession(for agent: Agent) -> VoiceSession? {
+		guard let orgID = selectedOrgID else { return nil }
+		let client = client
+		return VoiceSession {
+			try await client.openVoice(orgId: orgID, agentId: agent.id)
+		}
+	}
+
 	/// On launch: resume a sign-in stored in the Keychain.
 	public func restore() async {
 		guard !isSignedIn, await client.hasSession() else { return }

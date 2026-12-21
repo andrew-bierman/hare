@@ -1,0 +1,223 @@
+import Foundation
+import Observation
+
+/// One voice call with an agent over `agents/voice` protocol v1, on its own socket to the same DO as chat.
+/// Spoken turns run in the same thread as typed ones, so the chat shows them too; this drives the call:
+/// microphone up, speech down, barge-in, and the live transcript. Ported from the web `VoiceClient`.
+@MainActor
+@Observable
+public final class VoiceSession: Identifiable {
+	public enum Phase: Equatable, Sendable {
+		case idle, requestingMicrophone, connecting, inCall
+	}
+
+	public struct Line: Identifiable, Equatable, Sendable {
+		public let id: Int
+		public let role: VoiceRole
+		public var text: String
+	}
+
+	public private(set) var phase: Phase = .idle
+	/// What the agent is doing: listening, thinking or speaking.
+	public private(set) var status: VoiceStatus = .idle
+	/// This call's turns, as the agent heard and spoke them.
+	public private(set) var transcript: [Line] = []
+	/// What the transcriber has heard of the turn in progress.
+	public private(set) var interim: String?
+	public private(set) var isMuted = false
+	/// Why the last call couldn't start or ended on its own.
+	public private(set) var errorText: String?
+
+	public static let microphoneDenied =
+		"Microphone access is off. Allow the microphone for Hare in Settings, then call again."
+	public static let dropped = "Call dropped. Everything said so far is in the thread."
+
+	private let connector: VoiceConnector
+	private let makeAudio: @Sendable () -> any VoiceAudio
+	private let permission: MicrophonePermission
+	private let clock: @Sendable () -> TimeInterval
+	private var socket: (any VoiceSocket)?
+	private var audio: (any VoiceAudio)?
+	private var detector = SpeechDetector()
+	private var format = VoiceAudioFormat.mp3
+	private var sampleRate = 16_000
+	/// The agent answered `start_call` (`audio_config` or a non-idle status).
+	private var acknowledged = false
+	private var hungUp = false
+	private var nextLine = 0
+
+	public init(
+		connector: @escaping VoiceConnector, makeAudio: @escaping @Sendable () -> any VoiceAudio = { EngineVoiceAudio() },
+		permission: @escaping MicrophonePermission = VoicePermission.request,
+		clock: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+	) {
+		self.connector = connector
+		self.makeAudio = makeAudio
+		self.permission = permission
+		self.clock = clock
+	}
+
+	/// Places a call and returns when it ends: hung up, dropped, or refused.
+	public func call() async {
+		guard phase == .idle else { return }
+		reset()
+		phase = .requestingMicrophone
+		guard await permission() else {
+			errorText = Self.microphoneDenied
+			phase = .idle
+			return
+		}
+		guard !hungUp else { return finish() }
+		phase = .connecting
+		do {
+			let socket = try await connector()
+			self.socket = socket
+			guard !hungUp else {
+				socket.close()
+				return finish()
+			}
+			send(.hello)
+			// The agent picks the format (`audio_config`); pcm16 skips decoding when it can.
+			send(.startCall(preferredFormat: .pcm16))
+			let audio = makeAudio()
+			self.audio = audio
+			let chunks = try audio.start()
+			await withTaskGroup(of: Void.self) { group in
+				group.addTask { await self.receive(from: socket) }
+				group.addTask { await self.capture(chunks) }
+				await group.next()
+				socket.close()
+				audio.stop()
+				group.cancelAll()
+			}
+		} catch {
+			errorText = error.localizedDescription
+		}
+		finish()
+	}
+
+	/// Ends the call.
+	public func hangUp() {
+		hungUp = true
+		send(.endCall)
+		socket?.close()
+		audio?.stop()
+		if phase == .requestingMicrophone { phase = .idle }
+	}
+
+	public func toggleMute() {
+		isMuted.toggle()
+		if isMuted, detector.reset() { send(.endOfSpeech) }
+	}
+
+	// MARK: - Frames
+
+	private func receive(from socket: any VoiceSocket) async {
+		while true {
+			guard let frame = try? await socket.receive() else { return }
+			switch frame {
+			case .text(let text):
+				if let message = VoiceServerMessage(text) { handle(message) }
+			case .data(let data):
+				if acknowledged { audio?.play(data, format: format, sampleRate: sampleRate) }
+			}
+			if phase == .idle { return }
+		}
+	}
+
+	/// Applies one message from the agent.
+	public func handle(_ message: VoiceServerMessage) {
+		switch message {
+		case .welcome(let version):
+			if version != VoiceClientMessage.protocolVersion {
+				print("Voice protocol mismatch: app \(VoiceClientMessage.protocolVersion), agent \(version)")
+			}
+		case .audioConfig(let format, let sampleRate):
+			self.format = format
+			self.sampleRate = sampleRate
+			acknowledge()
+		case .status(let status):
+			self.status = status
+			if status != .idle {
+				acknowledge()
+				if status == .listening { errorText = nil }
+			} else if acknowledged {
+				// The agent ended the call.
+				phase = .idle
+			}
+		case .transcriptInterim(let text):
+			interim = text.isEmpty ? nil : text
+		case .transcript(let role, let text):
+			interim = nil
+			if role == .user, audio?.isPlaying == true { audio?.stopPlayback() }
+			append(role, text)
+		case .transcriptStart(let role):
+			append(role, "")
+		case .transcriptDelta(let text):
+			if let last = transcript.indices.last, transcript[last].role == .assistant { transcript[last].text += text }
+		case .transcriptEnd(let text):
+			if let last = transcript.indices.last, transcript[last].role == .assistant { transcript[last].text = text }
+		case .playbackInterrupt:
+			audio?.stopPlayback()
+		case .error(let message, _):
+			errorText = message
+			// A call that never started is over; during a call the agent says so with `status: idle`.
+			if !acknowledged { phase = .idle }
+		case .completionOutcome, .other:
+			break
+		}
+	}
+
+	private func acknowledge() {
+		acknowledged = true
+		if phase == .connecting { phase = .inCall }
+	}
+
+	private func append(_ role: VoiceRole, _ text: String) {
+		nextLine += 1
+		transcript.append(Line(id: nextLine, role: role, text: text))
+	}
+
+	// MARK: - Microphone
+
+	private func capture(_ chunks: AsyncStream<VoiceChunk>) async {
+		for await chunk in chunks {
+			if phase == .idle { return }
+			guard !isMuted else { continue }
+			socket?.send(.data(chunk.pcm))
+			for event in detector.process(level: chunk.level, playing: audio?.isPlaying == true, now: clock()) {
+				switch event {
+				case .startOfSpeech: send(.startOfSpeech)
+				case .endOfSpeech: send(.endOfSpeech)
+				case .interrupt:
+					audio?.stopPlayback()
+					send(.interrupt)
+				}
+			}
+		}
+	}
+
+	private func send(_ message: VoiceClientMessage) {
+		socket?.send(.text(message.json.jsonString))
+	}
+
+	private func reset() {
+		transcript = []
+		interim = nil
+		errorText = nil
+		isMuted = false
+		status = .idle
+		acknowledged = false
+		hungUp = false
+		_ = detector.reset()
+	}
+
+	private func finish() {
+		if !hungUp, errorText == nil { errorText = Self.dropped }
+		socket = nil
+		audio = nil
+		interim = nil
+		status = .idle
+		phase = .idle
+	}
+}

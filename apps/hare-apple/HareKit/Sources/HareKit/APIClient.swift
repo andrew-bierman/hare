@@ -82,6 +82,11 @@ public actor APIClient: HareClient {
 		return URLSessionChatSocket(url: URLSessionChatSocket.url(baseURL: baseURL, token: token))
 	}
 
+	public func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket {
+		let token = try await connectToken(orgId: orgId, agentId: agentId)
+		return URLSessionVoiceSocket(url: URLSessionChatSocket.url(baseURL: baseURL, token: token))
+	}
+
 	// MARK: - Internals
 
 	private func escape(_ segment: String) -> String {

@@ -1,0 +1,183 @@
+@preconcurrency import AVFoundation
+import Foundation
+
+/// One microphone chunk: PCM16 mono 16 kHz, and its level before encoding.
+public struct VoiceChunk: Sendable {
+	public let pcm: Data
+	public let level: Float
+
+	public init(pcm: Data, level: Float) {
+		self.pcm = pcm
+		self.level = level
+	}
+}
+
+/// The audio side of a call (`EngineVoiceAudio` in the app, a fake in tests). One instance per call.
+public protocol VoiceAudio: AnyObject, Sendable {
+	/// Starts the microphone and the speaker. Chunks arrive in order until `stop`.
+	func start() throws -> AsyncStream<VoiceChunk>
+	/// Queues speech from the agent, in the format `audio_config` named.
+	func play(_ audio: Data, format: VoiceAudioFormat, sampleRate: Int)
+	/// Drops queued and playing speech at once (barge-in, `playback_interrupt`).
+	func stopPlayback()
+	/// Whether agent speech is queued or playing.
+	var isPlaying: Bool { get }
+	func stop()
+}
+
+/// Asks for the microphone; false when the person refused it before or now.
+public typealias MicrophonePermission = @Sendable () async -> Bool
+
+public enum VoicePermission {
+	public static let request: MicrophonePermission = { await AVAudioApplication.requestRecordPermission() }
+}
+
+/// `AVAudioEngine` capture and `AVAudioPlayerNode` playback. Voice processing (echo cancellation) is on, and
+/// on iOS the session is in voice-chat mode, so the agent's speech from the speaker doesn't reach the
+/// microphone and barge-in works without headphones.
+public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
+	private let engine = AVAudioEngine()
+	private let player = AVAudioPlayerNode()
+	private let playbackFormat = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
+	/// Decodes speech off the main thread, in arrival order.
+	private let queue = DispatchQueue(label: "hare.voice.playback")
+	private let lock = NSLock()
+	private var pending = 0
+	/// Bumped by `stopPlayback`, so speech decoded or finishing after it is dropped.
+	private var generation = 0
+	private var continuation: AsyncStream<VoiceChunk>.Continuation?
+
+	public init() {}
+
+	public var isPlaying: Bool {
+		lock.withLock { pending > 0 }
+	}
+
+	public func start() throws -> AsyncStream<VoiceChunk> {
+		#if os(iOS)
+		let session = AVAudioSession.sharedInstance()
+		try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP])
+		try session.setActive(true)
+		#endif
+		let input = engine.inputNode
+		try input.setVoiceProcessingEnabled(true)
+		let format = input.outputFormat(forBus: 0)
+		engine.attach(player)
+		engine.connect(player, to: engine.mainMixerNode, format: playbackFormat)
+
+		let (stream, continuation) = AsyncStream.makeStream(of: VoiceChunk.self, bufferingPolicy: .bufferingNewest(100))
+		self.continuation = continuation
+		let capture = CaptureState(resampler: LinearResampler(from: format.sampleRate))
+		// About 100 ms per chunk at 48 kHz, as the web client sends.
+		input.installTap(onBus: 0, bufferSize: 4_800, format: format) { buffer, _ in
+			guard let channel = buffer.floatChannelData?[0] else { return }
+			let samples = capture.resample(Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))))
+			continuation.yield(VoiceChunk(pcm: LinearResampler.pcm16(samples), level: LinearResampler.level(samples)))
+		}
+		engine.prepare()
+		try engine.start()
+		player.play()
+		return stream
+	}
+
+	public func play(_ audio: Data, format: VoiceAudioFormat, sampleRate: Int) {
+		let generation = lock.withLock {
+			pending += 1
+			return self.generation
+		}
+		queue.async { [self] in
+			guard let buffer = Self.decode(audio, format: format, sampleRate: sampleRate).flatMap(convert) else {
+				finished(generation)
+				return
+			}
+			guard lock.withLock({ generation == self.generation }), engine.isRunning else { return }
+			player.scheduleBuffer(buffer) { [weak self] in self?.finished(generation) }
+			if !player.isPlaying { player.play() }
+		}
+	}
+
+	public func stopPlayback() {
+		lock.withLock {
+			generation += 1
+			pending = 0
+		}
+		player.stop()
+		if engine.isRunning { player.play() }
+	}
+
+	public func stop() {
+		stopPlayback()
+		engine.inputNode.removeTap(onBus: 0)
+		engine.stop()
+		continuation?.finish()
+		continuation = nil
+		#if os(iOS)
+		try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+		#endif
+	}
+
+	private func finished(_ generation: Int) {
+		lock.withLock {
+			if generation == self.generation { pending = max(0, pending - 1) }
+		}
+	}
+
+	/// pcm16 is read directly; mp3, wav and opus go through `AVAudioFile`.
+	static func decode(_ audio: Data, format: VoiceAudioFormat, sampleRate: Int) -> AVAudioPCMBuffer? {
+		if format == .pcm16 {
+			let count = audio.count / 2
+			guard count > 0,
+				let pcmFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate), channels: 1, interleaved: false),
+				let buffer = AVAudioPCMBuffer(pcmFormat: pcmFormat, frameCapacity: AVAudioFrameCount(count)),
+				let channel = buffer.floatChannelData?[0]
+			else { return nil }
+			audio.withUnsafeBytes { raw in
+				for i in 0..<count {
+					channel[i] = Float(Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))) / 32_768
+				}
+			}
+			buffer.frameLength = AVAudioFrameCount(count)
+			return buffer
+		}
+		let url = FileManager.default.temporaryDirectory.appending(path: "hare-voice-\(UUID().uuidString).\(format.rawValue)")
+		defer { try? FileManager.default.removeItem(at: url) }
+		guard (try? audio.write(to: url)) != nil, let file = try? AVAudioFile(forReading: url),
+			let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+			(try? file.read(into: buffer)) != nil
+		else { return nil }
+		return buffer
+	}
+
+	private func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+		if buffer.format == playbackFormat { return buffer }
+		guard let converter = AVAudioConverter(from: buffer.format, to: playbackFormat) else { return nil }
+		converter.downmix = true
+		let capacity = AVAudioFrameCount(Double(buffer.frameLength) * playbackFormat.sampleRate / buffer.format.sampleRate) + 1
+		guard let output = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: capacity) else { return nil }
+		nonisolated(unsafe) var fed = false
+		var error: NSError?
+		converter.convert(to: output, error: &error) { _, status in
+			if fed {
+				status.pointee = .endOfStream
+				return nil
+			}
+			fed = true
+			status.pointee = .haveData
+			return buffer
+		}
+		return error == nil ? output : nil
+	}
+}
+
+/// The resampler's state, touched only by the input tap, which runs serially.
+private final class CaptureState: @unchecked Sendable {
+	private var resampler: LinearResampler
+
+	init(resampler: LinearResampler) {
+		self.resampler = resampler
+	}
+
+	func resample(_ samples: [Float]) -> [Float] {
+		resampler.process(samples)
+	}
+}

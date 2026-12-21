@@ -11,7 +11,7 @@ struct ChatView: View {
 	var body: some View {
 		Group {
 			if let session {
-				ChatThread(session: session, agentName: agent.name)
+				ChatThread(session: session, agent: agent)
 			} else {
 				ProgressView()
 			}
@@ -27,7 +27,8 @@ struct ChatView: View {
 
 private struct ChatThread: View {
 	@Bindable var session: ChatSession
-	let agentName: String
+	let agent: Agent
+	private var agentName: String { agent.name }
 
 	var body: some View {
 		let shown = session.shown
@@ -85,6 +86,12 @@ private struct ChatThread: View {
 				case .connected: EmptyView()
 				case .connecting: ProgressView()
 				case .reconnecting: Label("Reconnecting", systemImage: "wifi.exclamationmark")
+				}
+			}
+			// Only agents with voice on (definition and org) take calls.
+			if session.voiceEnabled {
+				ToolbarItem {
+					CallButton(agent: agent)
 				}
 			}
 		}
