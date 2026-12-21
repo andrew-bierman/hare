@@ -570,7 +570,13 @@ const secured = fakeMcpServer({
 	toolName: 'secure_ping',
 	oauth: true,
 })
-serveFakes([open, secured])
+const annotated = fakeMcpServer({
+	origin: 'https://annotated-mcp.test',
+	toolName: 'read_item',
+	annotations: { readOnlyHint: true },
+	customTools: [{ name: 'delete_item', description: 'Deletes an item' }],
+})
+serveFakes([open, secured, annotated])
 
 /** One callable on a fresh socket to the agent's instance for user-1. */
 async function callOnce<T>(agentId: string, method: string, args: unknown[] = []) {
@@ -588,7 +594,9 @@ async function found(agentId: string, query: string) {
 	return (JSON.parse(reply) as { tools: Array<{ name: string }> }).tools.map((t) => t.name)
 }
 
-const mcp = (...servers: Array<{ name: string; url: string }>) => definition({ mcp: { servers } })
+const mcp = (
+	...servers: Array<{ name: string; url: string; approval?: 'auto' | 'always' | 'ask' | 'never' }>
+) => definition({ mcp: { servers } })
 
 describe('Ledger', () => {
 	/** 10 input and 5 output tokens at 0.1 and 0.4 $/M is 3 µ$; × 1.25 markup is 3.75, rounded up once to 4. */
@@ -711,7 +719,7 @@ describe('Ledger', () => {
 
 describe('MCP servers', () => {
 	it("connects the definition's servers and reaches their tools through tool search", async () => {
-		const agentId = await seedAgent(mcp({ name: 'open', url: open.url }))
+		const agentId = await seedAgent(mcp({ name: 'open', url: open.url, approval: 'always' }))
 		const names = await found(agentId, 'ping')
 		const name = names.find((n) => n.endsWith('open_ping'))
 		expect(name).toBeDefined()
@@ -879,6 +887,249 @@ describe('MCP servers', () => {
 	})
 })
 
+describe('Tool approval', () => {
+	type MsgPart = {
+		type: string
+		state?: string
+		toolCallId?: string
+		approval?: { id: string; approved?: boolean }
+		output?: unknown
+		text?: string
+	}
+	type StoredMsg = { id: string; role: string; parts: MsgPart[] }
+
+	const findApproval = (frames: Frame[]) => {
+		for (const f of frames) {
+			if (f.type !== 'cf_agent_use_chat_response' || typeof f.body !== 'string' || !f.body) continue
+			const chunk = JSON.parse(f.body) as {
+				type?: string
+				approvalId?: string
+				toolCallId?: string
+			}
+			if (chunk.type === 'tool-approval-request' && chunk.approvalId && chunk.toolCallId) {
+				return { approvalId: chunk.approvalId, toolCallId: chunk.toolCallId }
+			}
+		}
+		return null
+	}
+
+	const sendApproval = (
+		ws: WebSocket,
+		req: { toolCallId: string; approvalId: string; approved: boolean },
+	) => {
+		ws.send(
+			JSON.stringify({
+				type: 'cf_agent_tool_approval',
+				toolCallId: req.toolCallId,
+				approvalId: req.approvalId,
+				approved: req.approved,
+				autoContinue: true,
+			}),
+		)
+	}
+
+	it('pauses on an ask tool, approves to run once, and denies without executing', async () => {
+		const def = definition({
+			tools: { toolSearch: false, webSearch: true, approval: { webSearch: 'ask' } },
+		})
+		const approveAgent = await seedAgent(def)
+		const stub = await agent(approveAgent)
+		const beforeApprove = (await stub.stubCallsForTest()).webSearch
+
+		const a = await connect(approveAgent)
+		const req = sendChat(a.ws, `${TOOL_CALL_PREFIX}web_search:${JSON.stringify({ query: 'hare' })}`)
+		await done(a.frames, req.request)
+		const approval = findApproval(a.frames)
+		expect(approval).not.toBeNull()
+		expect((await stub.stubCallsForTest()).webSearch).toBe(beforeApprove)
+
+		const page = await call<{ messages: StoredMsg[] }>(a.ws, 'getHistoryPage')
+		const assistant = page.messages.find((m) => m.role === 'assistant')
+		expect(assistant?.parts.some((p) => p.state === 'approval-requested')).toBe(true)
+
+		sendApproval(a.ws, { ...approval!, approved: true })
+		await vi.waitFor(
+			async () => expect((await stub.stubCallsForTest()).webSearch).toBe(beforeApprove + 1),
+			{ timeout: 5000 },
+		)
+		await vi.waitFor(async () => {
+			const updated = await call<{ messages: StoredMsg[] }>(a.ws, 'getHistoryPage')
+			expect(
+				updated.messages.some((m) =>
+					m.parts.some((p) => p.type === 'text' && p.text?.includes('result for hare')),
+				),
+			).toBe(true)
+		})
+		a.ws.close()
+
+		// Deny: tool never runs
+		const denyAgent = await seedAgent(def)
+		const denyStub = await agent(denyAgent)
+		const beforeDeny = (await denyStub.stubCallsForTest()).webSearch
+		const d = await connect(denyAgent)
+		const denyReq = sendChat(
+			d.ws,
+			`${TOOL_CALL_PREFIX}web_search:${JSON.stringify({ query: 'secret' })}`,
+		)
+		await done(d.frames, denyReq.request)
+		const denyApproval = findApproval(d.frames)
+		expect(denyApproval).not.toBeNull()
+
+		sendApproval(d.ws, { ...denyApproval!, approved: false })
+		await vi.waitFor(async () => {
+			const updated = await call<{ messages: StoredMsg[] }>(d.ws, 'getHistoryPage')
+			expect(updated.messages.some((m) => m.parts.some((p) => p.state === 'output-denied'))).toBe(
+				true,
+			)
+		})
+		expect((await denyStub.stubCallsForTest()).webSearch).toBe(beforeDeny)
+		d.ws.close()
+	})
+
+	it('keeps a pending approval across reconnect and resumes from the new socket', async () => {
+		const agentId = await seedAgent(
+			definition({
+				tools: { toolSearch: false, webSearch: true, approval: { webSearch: 'ask' } },
+			}),
+		)
+		const stub = await agent(agentId)
+		const before = (await stub.stubCallsForTest()).webSearch
+
+		const a = await connect(agentId)
+		const req = sendChat(
+			a.ws,
+			`${TOOL_CALL_PREFIX}web_search:${JSON.stringify({ query: 'reconnect' })}`,
+		)
+		await done(a.frames, req.request)
+		const approval = findApproval(a.frames)
+		expect(approval).not.toBeNull()
+		a.ws.close()
+
+		const b = await connect(agentId)
+		const sent = await vi.waitFor(() => {
+			const frame = b.frames.find((f) => f.type === 'cf_agent_chat_messages')
+			expect(frame).toBeDefined()
+			return frame!.messages as StoredMsg[]
+		})
+		const pendingPart = sent
+			.flatMap((m) => m.parts)
+			.find((p) => p.state === 'approval-requested' && p.approval?.id === approval!.approvalId)
+		expect(pendingPart).toBeDefined()
+
+		sendApproval(b.ws, { ...approval!, approved: true })
+		await vi.waitFor(
+			async () => expect((await stub.stubCallsForTest()).webSearch).toBe(before + 1),
+			{ timeout: 5000 },
+		)
+		b.ws.close()
+	})
+
+	it('handles MCP auto (asks unannotated, runs readOnlyHint) and never (hides tools)', async () => {
+		annotated.toolCalls.length = 0
+		const autoAgent = await seedAgent(
+			definition({
+				tools: { toolSearch: false },
+				mcp: { servers: [{ name: 'ann', url: annotated.url, approval: 'auto' }] },
+			}),
+		)
+		// readOnlyHint: true runs directly without approval
+		const readReply = await ask(autoAgent, `${TOOL_CALL_PREFIX}tool_ann_read_item:{}`)
+		expect(readReply).toContain('read_item ok')
+		expect(annotated.toolCalls).toContain('read_item')
+
+		// Unannotated tool asks for approval (MCP presumes destructive)
+		const beforeDelete = annotated.toolCalls.filter((n) => n === 'delete_item').length
+		const a = await connect(autoAgent)
+		const req = sendChat(a.ws, `${TOOL_CALL_PREFIX}tool_ann_delete_item:{}`)
+		await done(a.frames, req.request)
+		const approval = findApproval(a.frames)
+		expect(approval).not.toBeNull()
+		expect(annotated.toolCalls.filter((n) => n === 'delete_item').length).toBe(beforeDelete)
+		a.ws.close()
+
+		// never hides the server's tools completely
+		const neverAgent = await seedAgent(
+			definition({
+				tools: { toolSearch: true },
+				mcp: { servers: [{ name: 'ann', url: annotated.url, approval: 'never' }] },
+			}),
+		)
+		expect((await found(neverAgent, 'read_item')).some((t) => t.startsWith('tool_ann_'))).toBe(
+			false,
+		)
+		expect((await found(neverAgent, 'delete_item')).some((t) => t.startsWith('tool_ann_'))).toBe(
+			false,
+		)
+		const seen = await (await agent(neverAgent)).lastTurnToolsForTest()
+		expect(seen.tools.some((t) => t.startsWith('tool_ann_'))).toBe(false)
+	})
+
+	it('requires approval through tool search call_tool when the target tool needs approval', async () => {
+		const agentId = await seedAgent(
+			definition({
+				tools: { toolSearch: true, webSearch: true, approval: { webSearch: 'ask' } },
+			}),
+		)
+		const stub = await agent(agentId)
+		const before = (await stub.stubCallsForTest()).webSearch
+
+		const a = await connect(agentId)
+		const req = sendChat(
+			a.ws,
+			`${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({ name: 'web_search', input: { query: 'via-search' } })}`,
+		)
+		await done(a.frames, req.request)
+		const approval = findApproval(a.frames)
+		expect(approval).not.toBeNull()
+		expect((await stub.stubCallsForTest()).webSearch).toBe(before)
+
+		sendApproval(a.ws, { ...approval!, approved: true })
+		await vi.waitFor(
+			async () => expect((await stub.stubCallsForTest()).webSearch).toBe(before + 1),
+			{ timeout: 5000 },
+		)
+		a.ws.close()
+	})
+
+	it('gates the continuation turn after approval when the ledger refuses', async () => {
+		const orgId = await seedBillingOrg({ balance: 4 })
+		const agentId = await seedAgent(
+			definition({
+				tools: { toolSearch: false, webSearch: true, approval: { webSearch: 'ask' } },
+			}),
+			'active',
+			orgId,
+		)
+		const stub = await agent(agentId)
+		const a = await connect(agentId)
+		const req = sendChat(
+			a.ws,
+			`${TOOL_CALL_PREFIX}web_search:${JSON.stringify({ query: 'gated' })}`,
+		)
+		await done(a.frames, req.request)
+		const approval = findApproval(a.frames)
+		expect(approval).not.toBeNull()
+
+		// Exhaust balance after the first step; wait until balance <= 0
+		await vi.waitFor(async () => expect((await ledgerOf(orgId)).balance).toBeLessThanOrEqual(0))
+		const streamBefore = (await stub.stubCallsForTest()).stream
+
+		sendApproval(a.ws, { ...approval!, approved: true })
+		await vi.waitFor(() =>
+			expect(
+				a.frames.some(
+					(f) =>
+						f.type === 'cf_agent_use_chat_response' &&
+						f.error === true &&
+						String(f.body).match(/credit|balance|out of/i),
+				),
+			).toBe(true),
+		)
+		expect((await stub.stubCallsForTest()).stream).toBe(streamBefore)
+		a.ws.close()
+	})
+})
+
 // The client protocol fixtures (docs/revamp/05-client-protocol.md): each scenario records one socket's frames
 // from a real HareChat turn into test/fixtures/protocol/<scenario>.json, which HareKit's Swift tests replay.
 // A change to the frames (an `agents` or `ai` bump) fails here; `vitest -u` records them again.
@@ -976,6 +1227,48 @@ describe('client protocol fixtures', () => {
 		await done(frames, request(ws, [user(ask)]))
 		ws.close()
 		await record('tool-call', log)
+	})
+
+	it('approval', async () => {
+		const agentId = await seedAgent(
+			definition({
+				tools: { toolSearch: false, webSearch: true, approval: { webSearch: 'ask' } },
+			}),
+		)
+		const { ws, frames, log } = await connect(agentId)
+		const prompt = `${TOOL_CALL_PREFIX}web_search:${JSON.stringify({ query: 'hare' })}`
+		await done(frames, request(ws, [user(prompt)]))
+		const approval = frames
+			.filter(
+				(f) => f.type === 'cf_agent_use_chat_response' && typeof f.body === 'string' && f.body,
+			)
+			.map(
+				(f) =>
+					JSON.parse(String(f.body)) as { type?: string; approvalId?: string; toolCallId?: string },
+			)
+			.find((c) => c.type === 'tool-approval-request')
+		expect(approval?.approvalId).toBeTruthy()
+		ws.send(
+			JSON.stringify({
+				type: 'cf_agent_tool_approval',
+				toolCallId: approval!.toolCallId,
+				approvalId: approval!.approvalId,
+				approved: true,
+				autoContinue: true,
+			}),
+		)
+		await vi.waitFor(() =>
+			expect(
+				frames.some(
+					(f) =>
+						f.type === 'cf_agent_use_chat_response' &&
+						typeof f.body === 'string' &&
+						f.body.includes('result for hare'),
+				),
+			).toBe(true),
+		)
+		ws.close()
+		await record('approval', log)
 	})
 
 	it('reasoning', async () => {

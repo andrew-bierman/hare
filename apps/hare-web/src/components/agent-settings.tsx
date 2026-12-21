@@ -1,7 +1,14 @@
 // An agent's settings: one TanStack Form over its AgentDefinitionV1, in tabs. Every picker lists the live
 // catalog with prices (L5) and every effort shown is the one actually sent (L1). Save creates a version.
 // Ported from Tern `src/client/settings/*` onto shadcn Tabs and Field.
-import { type AgentDefinition, AgentDefinitionV1, effectiveEffort } from '@hare/definition'
+import {
+	type AgentDefinition,
+	AgentDefinitionV1,
+	effectiveEffort,
+	type McpApprovalMode,
+	mcpApprovalHint,
+	type ToolApprovalGroup,
+} from '@hare/definition'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly } from '@tanstack/react-router'
 import {
@@ -367,10 +374,54 @@ export function AgentSettingsForm({ settings, userId }: { settings: Settings; us
 							What the agent may use. Hidden tools can't be searched either.
 						</FieldDescription>
 						<FieldGroup>
-							{TOOL_SWITCHES.map(([name, label, hint]) => (
-								<form.AppField key={name} name={`tools.${name}`}>
-									{(f) => <f.SwitchField label={label} hint={hint} />}
-								</form.AppField>
+							<form.AppField name="tools.toolSearch">
+								{(f) => (
+									<f.SwitchField
+										label="Tool search"
+										hint="Find and call tools by description instead of listing them all."
+									/>
+								)}
+							</form.AppField>
+							{TOOL_GROUPS.map(([name, label, hint]) => (
+								<form.Subscribe
+									key={name}
+									selector={(s) => ({
+										enabled: s.values.tools[name],
+										mode: s.values.tools.approval[name],
+									})}
+								>
+									{({ enabled, mode }) => {
+										const value: ToolGroupSetting = enabled ? mode : 'off'
+										return (
+											<Field>
+												<FieldLabel>{label}</FieldLabel>
+												<Select
+													value={value}
+													onValueChange={(next) => {
+														if (next === 'off') {
+															form.setFieldValue(`tools.${name}`, false)
+														} else {
+															form.setFieldValue(`tools.${name}`, true)
+															form.setFieldValue(`tools.approval.${name}`, next as 'always' | 'ask')
+														}
+													}}
+												>
+													<SelectTrigger className="w-full">
+														<SelectValue />
+													</SelectTrigger>
+													<SelectContent>
+														<SelectItem value="off">Off</SelectItem>
+														<SelectItem value="ask">Ask</SelectItem>
+														<SelectItem value="always">Always</SelectItem>
+													</SelectContent>
+												</Select>
+												<FieldDescription>
+													{hint} {TOOL_GROUP_EFFECT[value]}.
+												</FieldDescription>
+											</Field>
+										)
+									}}
+								</form.Subscribe>
 							))}
 							<form.AppField name="tools.maxResultChars">
 								{(f) => (
@@ -477,6 +528,9 @@ export function AgentSettingsForm({ settings, userId }: { settings: Settings; us
 														servers={field.state.value}
 														saved={definition.mcp.servers}
 														disabled={disabled}
+														onApprovalChange={(i, approval) =>
+															form.setFieldValue(`mcp.servers[${i}].approval`, approval)
+														}
 														onRemove={(i) => field.removeValue(i)}
 													/>
 												</HareAgentProvider>
@@ -543,11 +597,13 @@ function McpServerList({
 	servers,
 	saved,
 	disabled,
+	onApprovalChange,
 	onRemove,
 }: {
 	servers: McpServer[]
 	saved: McpServer[]
 	disabled: boolean
+	onApprovalChange: (index: number, approval: McpApprovalMode) => void
 	onRemove: (index: number) => void
 }) {
 	const hare = useHareAgent()
@@ -557,13 +613,30 @@ function McpServerList({
 			{servers.map((server, i) => {
 				const isSaved = saved.some((s) => s.name === server.name && s.url === server.url)
 				const status = isSaved ? statuses.data?.find((s) => s.name === server.name) : undefined
+				const approval = server.approval ?? 'auto'
 				return (
 					<Item key={server.name} variant="outline" size="sm">
 						<ItemContent className="min-w-0">
 							<ItemTitle>{server.name}</ItemTitle>
 							<ItemDescription className="truncate">{status?.error ?? server.url}</ItemDescription>
+							<ItemDescription className="text-xs">{mcpApprovalHint(approval)}</ItemDescription>
 						</ItemContent>
 						<ItemActions>
+							<Select
+								disabled={disabled}
+								value={approval}
+								onValueChange={(value) => onApprovalChange(i, value as McpApprovalMode)}
+							>
+								<SelectTrigger className="w-28" aria-label={`Approval for ${server.name}`}>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="auto">Auto</SelectItem>
+									<SelectItem value="always">Always</SelectItem>
+									<SelectItem value="ask">Ask</SelectItem>
+									<SelectItem value="never">Never</SelectItem>
+								</SelectContent>
+							</Select>
 							{!isSaved ? (
 								<Badge variant="outline">Not saved</Badge>
 							) : status ? (
@@ -671,7 +744,7 @@ function AddMcpServer({
 	const ready = name && url && !nameProblem && !urlProblem
 	const add = () => {
 		if (!ready) return
-		onAdd({ name, url } as McpServer)
+		onAdd({ name, url, approval: 'auto' } as McpServer)
 		setName('')
 		setUrl('')
 	}
@@ -715,14 +788,21 @@ function AddMcpServer({
 	)
 }
 
-const TOOL_SWITCHES = [
-	['toolSearch', 'Tool search', 'Find and call tools by description instead of listing them all.'],
+type ToolGroupSetting = 'off' | 'ask' | 'always'
+
+const TOOL_GROUP_EFFECT: Record<ToolGroupSetting, string> = {
+	off: 'Off: hidden from the model',
+	ask: 'Ask: waits for approval before running',
+	always: 'Always: runs without asking',
+}
+
+const TOOL_GROUPS: ReadonlyArray<readonly [ToolApprovalGroup, string, string]> = [
 	['webSearch', 'Web search', 'Search the web. Each search is charged.'],
 	['webFetch', 'Web fetch', 'Read a web page.'],
 	['reminders', 'Reminders', 'Schedule a message for later.'],
 	['historySearch', 'History search', 'Search this thread, including compacted messages.'],
 	['workspace', 'Workspace', 'Read and write files in a per-thread workspace.'],
-] as const
+]
 
 /**
  * The reasoning effort the chat model is sent. A model whose catalog row lists efforts gets a picker showing

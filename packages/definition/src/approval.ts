@@ -1,0 +1,97 @@
+import type { AgentDefinition, McpApprovalMode, ToolApprovalGroup } from './schema'
+
+/** Effective approval decision for a tool call. */
+export type EffectiveApprovalMode = 'always' | 'ask' | 'never'
+
+/** Relevant MCP tool annotation hints (per MCP spec, unannotated tools are presumed destructive). */
+export interface McpToolAnnotations {
+	readOnlyHint?: boolean
+	destructiveHint?: boolean
+}
+
+const WORKSPACE_TOOLS = new Set([
+	'read',
+	'ls',
+	'find',
+	'grep',
+	'write',
+	'edit',
+	'delete',
+	'exec',
+	'publish',
+])
+
+/** Maps a built-in tool name to its definition tool group, or null if not a grouped built-in tool. */
+export function toolGroupFor(toolName: string): ToolApprovalGroup | null {
+	if (toolName === 'web_search') return 'webSearch'
+	if (toolName === 'web_fetch') return 'webFetch'
+	if (
+		toolName === 'schedule_reminder' ||
+		toolName === 'list_reminders' ||
+		toolName === 'cancel_reminder'
+	) {
+		return 'reminders'
+	}
+	if (toolName === 'search_history') return 'historySearch'
+	if (WORKSPACE_TOOLS.has(toolName)) return 'workspace'
+	return null
+}
+
+/**
+ * Resolves the effective approval mode for a tool against an agent definition.
+ * - Built-in tools: disabled boolean toggle → `'never'`, otherwise `def.tools.approval[group]`.
+ * - MCP tools: matched by `mcpServerId` or `tool_{serverId}_{tool}` prefix (`agents` strips hyphens
+ *   from server ids in AI SDK tool keys). `auto` asks unless `readOnlyHint: true` or
+ *   `destructiveHint: false` (MCP spec: unannotated tools are presumed destructive).
+ * - Other tools (e.g. `search_tools`, `call_tool`): `'always'`.
+ */
+export function approvalFor(options: {
+	def: Pick<AgentDefinition, 'tools' | 'mcp'>
+	toolName: string
+	mcpServerId?: string
+	mcpAnnotations?: McpToolAnnotations
+}): EffectiveApprovalMode {
+	const { def, toolName, mcpServerId, mcpAnnotations } = options
+	const group = toolGroupFor(toolName)
+	if (group) {
+		return def.tools[group] ? def.tools.approval[group] : 'never'
+	}
+
+	const server =
+		mcpServerId !== undefined
+			? def.mcp.servers.find((s) => s.name === mcpServerId)
+			: toolName.startsWith('tool_')
+				? def.mcp.servers.find(
+						(s) =>
+							toolName.startsWith(`tool_${s.name}_`) ||
+							toolName.startsWith(`tool_${s.name.replace(/-/g, '')}_`),
+					)
+				: undefined
+
+	if (!server) return 'always'
+	return mcpApprovalDecision(server.approval, mcpAnnotations)
+}
+
+/** Resolves an MCP server's configured mode for a single tool given its annotations. */
+export function mcpApprovalDecision(
+	mode: McpApprovalMode,
+	annotations?: McpToolAnnotations,
+): EffectiveApprovalMode {
+	if (mode === 'always' || mode === 'ask' || mode === 'never') return mode
+	if (annotations?.readOnlyHint === true || annotations?.destructiveHint === false) return 'always'
+	return 'ask'
+}
+
+/** Human-readable explanation of an MCP server's approval mode for the settings UI. */
+export function mcpApprovalHint(mode: McpApprovalMode): string {
+	switch (mode) {
+		case 'auto':
+			return "Auto: asks before tools that aren't marked read-only"
+		case 'always':
+			return 'Always: runs every tool on this server without asking'
+		case 'ask':
+			return 'Ask: waits for approval before every tool on this server'
+		case 'never':
+			return 'Never: hides all tools on this server from the model'
+	}
+}

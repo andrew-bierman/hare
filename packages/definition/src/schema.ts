@@ -13,6 +13,24 @@ export type EffortSetting = ReasoningEffort | typeof PROVIDER_DEFAULT
 /** Think's `messageConcurrency`: what a message sent while a reply runs does. */
 export const MESSAGE_CONCURRENCY = ['queue', 'latest', 'merge', 'debounce'] as const
 
+/** Approval mode for a built-in tool group; "never" stays the group's boolean toggle. */
+export const BUILTIN_APPROVAL_MODES = ['always', 'ask'] as const
+export type BuiltinApprovalMode = (typeof BUILTIN_APPROVAL_MODES)[number]
+
+/** Approval mode for an MCP server's tools. */
+export const MCP_APPROVAL_MODES = ['auto', 'always', 'ask', 'never'] as const
+export type McpApprovalMode = (typeof MCP_APPROVAL_MODES)[number]
+
+/** Built-in tool groups that carry an approval mode. */
+export const TOOL_APPROVAL_GROUPS = [
+	'webSearch',
+	'webFetch',
+	'reminders',
+	'historySearch',
+	'workspace',
+] as const
+export type ToolApprovalGroup = (typeof TOOL_APPROVAL_GROUPS)[number]
+
 // Defaults that let a definition stored before a field existed still parse. Whether the platform offers a
 // model (in model_catalog, priced, not deprecated) is checked on save against the live catalog, not here.
 export const DEFAULT_FALLBACK_MODEL = '@cf/google/gemma-4-26b-a4b-it'
@@ -106,6 +124,15 @@ export const AgentDefinitionV1 = z
 				historySearch: z.boolean().default(true),
 				workspace: z.boolean().default(false),
 				maxResultChars: tokens(500, 64_000, 8_000),
+				approval: z
+					.strictObject({
+						webSearch: z.enum(BUILTIN_APPROVAL_MODES).default('always'),
+						webFetch: z.enum(BUILTIN_APPROVAL_MODES).default('always'),
+						reminders: z.enum(BUILTIN_APPROVAL_MODES).default('always'),
+						historySearch: z.enum(BUILTIN_APPROVAL_MODES).default('always'),
+						workspace: z.enum(BUILTIN_APPROVAL_MODES).default('ask'),
+					})
+					.prefault({}),
 			})
 			.prefault({}),
 		mcp: z
@@ -116,6 +143,8 @@ export const AgentDefinitionV1 = z
 							name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
 							// Host checks (no IPs, no hare hosts) happen on save.
 							url: z.url({ protocol: /^https$/ }),
+							/** `auto` asks unless MCP annotations mark the tool read-only or non-destructive. */
+							approval: z.enum(MCP_APPROVAL_MODES).default('auto'),
 						}),
 					)
 					.max(10)

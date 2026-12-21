@@ -52,6 +52,14 @@ export function createToolSearchTools(
 					.record(z.string(), z.unknown())
 					.describe("The tool's input, matching its input schema"),
 			}),
+			needsApproval: async ({ name, input }, options) => {
+				const found = catalog()[name]
+				if (!found) return false
+				if (typeof found.needsApproval === 'function') {
+					return Boolean(await found.needsApproval(input as never, options))
+				}
+				return Boolean(found.needsApproval)
+			},
 			execute: async ({ name, input }, options) => {
 				const found = catalog()[name]
 				if (!found) {

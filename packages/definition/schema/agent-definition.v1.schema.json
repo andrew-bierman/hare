@@ -203,6 +203,38 @@
 					"type": "integer",
 					"minimum": 500,
 					"maximum": 64000
+				},
+				"approval": {
+					"type": "object",
+					"properties": {
+						"webSearch": {
+							"default": "always",
+							"type": "string",
+							"enum": ["always", "ask"]
+						},
+						"webFetch": {
+							"default": "always",
+							"type": "string",
+							"enum": ["always", "ask"]
+						},
+						"reminders": {
+							"default": "always",
+							"type": "string",
+							"enum": ["always", "ask"]
+						},
+						"historySearch": {
+							"default": "always",
+							"type": "string",
+							"enum": ["always", "ask"]
+						},
+						"workspace": {
+							"default": "ask",
+							"type": "string",
+							"enum": ["always", "ask"]
+						}
+					},
+					"required": ["webSearch", "webFetch", "reminders", "historySearch", "workspace"],
+					"additionalProperties": false
 				}
 			},
 			"required": [
@@ -212,7 +244,8 @@
 				"reminders",
 				"historySearch",
 				"workspace",
-				"maxResultChars"
+				"maxResultChars",
+				"approval"
 			],
 			"additionalProperties": false
 		},
@@ -233,9 +266,14 @@
 							"url": {
 								"type": "string",
 								"format": "uri"
+							},
+							"approval": {
+								"default": "auto",
+								"type": "string",
+								"enum": ["auto", "always", "ask", "never"]
 							}
 						},
-						"required": ["name", "url"],
+						"required": ["name", "url", "approval"],
 						"additionalProperties": false
 					}
 				},

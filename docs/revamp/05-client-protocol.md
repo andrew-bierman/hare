@@ -14,6 +14,7 @@ models in `apps/hare-agents/test`, one socket per file:
 | `text` | Connect frames, a submitted message, a streamed text reply |
 | `reasoning` | Reasoning parts ahead of the text |
 | `tool-call` | A tool call (`search_tools`) with its input and output, then the text after it |
+| `approval` | A tool call needing approval (`web_search`): `approval-requested`, `cf_agent_tool_approval` approve frame, and continuation turn |
 | `error` | A turn the model fails: `error: true` with the message as the body |
 | `regenerate` | A reply, then retry (`trigger: "regenerate-message"`) replacing it |
 | `queue` | Two messages sent while a reply runs, both queued; one withdrawn with `cancelQueued` |
@@ -51,6 +52,7 @@ progress it sends `cf_agent_stream_resuming` instead of the thread.
 | Frame | Shape | Use |
 |---|---|---|
 | `cf_agent_use_chat_request` | `{ id, init: { method: "POST", body } }`, `body` a JSON string `{ messages, trigger }` | Send (`trigger: "submit-message"`, the thread the client holds plus the new user message) or retry (`"regenerate-message"`, the thread up to the last user message) |
+| `cf_agent_tool_approval` | `{ toolCallId, approvalId?, approved, autoContinue? }` | Answer a tool part in `approval-requested` state (`approvalId` is `part.approval.id`); `approved: true` executes the tool and `autoContinue: true` resumes with a continuation turn |
 | `cf_agent_chat_request_cancel` | `{ id }` | Stop the reply for request `id` |
 | `cf_agent_stream_resume_request` | `{}` | After connecting: ask for a reply in progress |
 | `cf_agent_stream_resume_ack` | `{ id }` | Answer `cf_agent_stream_resuming`; the agent then replays the stream |
@@ -83,8 +85,12 @@ A request withdrawn with `cancelQueued` never gets a response frame; the client 
 Messages are AI SDK `UIMessage`s (`{ id, role, metadata?, parts }`). Clients reduce chunks to parts the way
 `processUIMessageStream` does (`ai` 7.1): `start` sets the message id, `start-step` adds a `step-start` part,
 `text-*`/`reasoning-*` build `text`/`reasoning` parts with `state` `streaming` then `done`, `tool-*` build
-`tool-{name}` (or `dynamic-tool`) parts through `input-streaming`, `input-available`, `output-available` or
-`output-error`, and `data-*` chunks add or replace typed custom data parts by `id`. Hare's own notices are
+`tool-{name}` (or `dynamic-tool`) parts through `input-streaming`, `input-available`, `approval-requested`,
+`approval-responded`, `output-available`, `output-denied`, or `output-error`, and `data-*` chunks add or replace typed custom data parts by `id`. Hare's own notices are
 `data-*` parts. **Unknown chunks are ignored and unknown parts are kept and shown with their raw JSON, never
 dropped.** A message whose id starts with `compaction_` is a compaction summary standing in for older
 messages, which `getHistoryPage` serves.
+
+**Native (Swift) todo:** render `approval-requested` tool parts with Approve / Deny actions that send the
+`cf_agent_tool_approval` frame (`toolCallId`, `approvalId: part.approval.id`, `approved`, `autoContinue: true`),
+and show accepted/denied outcomes for `approval-responded`, `output-denied`, and approved `output-available` parts.

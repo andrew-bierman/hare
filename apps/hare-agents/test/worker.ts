@@ -23,7 +23,7 @@ export { default } from '../src/server'
 const VOICE_UTTERANCE = 'hello there'
 
 /** Calls the stub models received. */
-const stubCalls = { stream: 0, summaries: 0 }
+const stubCalls = { stream: 0, summaries: 0, webSearch: 0 }
 
 /** Captured tool metadata from the most recent stub stream call, keyed by agent instance name. */
 const lastTurnTools = new Map<string, { tools: string[]; system: string }>()
@@ -277,7 +277,10 @@ export class HareChat extends ProductionHareChat {
 		return tool({
 			description: 'Search the web',
 			inputSchema: z.object({ query: z.string() }),
-			execute: async ({ query }) => ({ results: [`result for ${query}`] }),
+			execute: async ({ query }) => {
+				stubCalls.webSearch++
+				return { results: [`result for ${query}`] }
+			},
 		})
 	}
 
