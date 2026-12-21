@@ -138,3 +138,13 @@ Self-hosting today (using `wrangler deploy` or Cloudflare Workers Builds):
    - *After H1:* the first account created on an empty `user` table automatically receives the `admin` role, and self-host mode skips (or pre-seeds) the zero-balance gate.
 
 Deploy button skipped: it supports one Worker per button, so forking is the path.
+
+## Deployment mode (`HARE_MODE`)
+
+Set `HARE_MODE="self"` in the `vars` of both Workers to self-host. Unset (or anything else) means `hosted`, so a missing variable can never open sign-up or skip billing. In `self` mode:
+
+- Email and password sign-in is enabled (GitHub still works if you configure it), and the invite allowlist is skipped.
+- With `HARE_ADMIN_USER_IDS` empty, the first user to sign up becomes the platform admin.
+- No credit balance is required to chat. Daily spend caps and suspension still apply.
+- `AI_GATEWAY_ID` is optional; without it, Workers AI is called directly.
+- `HARE_WEB_SEARCH_MICRO_USD` defaults to the hosted price when unset.

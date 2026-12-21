@@ -7,6 +7,7 @@ import {
 	connectInstanceName,
 } from '@hare/data/connect'
 import { agents, orgBilling } from '@hare/data/schema'
+import type { HareMode } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { and, eq } from 'drizzle-orm'
 import type { Auth } from './auth'
@@ -21,6 +22,7 @@ export async function issueConnectToken(options: {
 	headers: Headers
 	db: ReturnType<typeof createDb>
 	agentId: string
+	mode?: HareMode
 }) {
 	const { user, organizationId } = await requireMember(options)
 	return signConnectToken({ ...options, userId: user.id, organizationId })
@@ -36,8 +38,9 @@ export async function signConnectToken(options: {
 	userId: string
 	organizationId: string
 	agentId: string
+	mode?: HareMode
 }) {
-	const { auth, db, userId, organizationId, agentId } = options
+	const { auth, db, userId, organizationId, agentId, mode } = options
 	const [row] = await db
 		.select({ agentStatus: agents.status, billing: orgBilling })
 		.from(agents)
@@ -49,7 +52,7 @@ export async function signConnectToken(options: {
 		throw new APIError('FORBIDDEN', { message: 'This agent is suspended.' })
 	if (row.billing?.status !== 'active')
 		throw new APIError('FORBIDDEN', { message: 'This organization is suspended.' })
-	if (row.billing.balanceMicroUsd <= 0)
+	if (mode !== 'self' && row.billing.balanceMicroUsd <= 0)
 		throw new APIError('PAYMENT_REQUIRED', { message: 'This organization is out of credit.' })
 
 	const claims: ConnectClaims = {

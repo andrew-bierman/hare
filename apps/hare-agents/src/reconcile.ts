@@ -2,6 +2,7 @@
 // Gateway's cost for the same window grouped by the `org` metadata key, through the GraphQL Analytics API.
 import { createDb, reconcile } from '@hare/data'
 import { estimateToMicroUsd } from '@hare/kit'
+import { resolveGatewayId } from './gateway'
 
 /** Secrets the gateway check needs; without them only the balance invariant runs. */
 export interface AnalyticsSecrets {
@@ -77,15 +78,18 @@ export async function reconcileLastHour(env: Env & AnalyticsSecrets, scheduledTi
 	const hour = 3_600_000
 	const windowEnd = new Date(Math.floor(scheduledTime / hour) * hour)
 	const windowStart = new Date(windowEnd.getTime() - hour)
+	const gatewayId = resolveGatewayId(env)
 	return reconcile(createDb(env.DB), {
 		windowStart,
 		windowEnd,
 		gatewayCosts: () =>
-			gatewayCostsByOrg({
-				secrets: env,
-				gatewayId: env.AI_GATEWAY_ID,
-				start: windowStart,
-				end: windowEnd,
-			}),
+			gatewayId
+				? gatewayCostsByOrg({
+						secrets: env,
+						gatewayId,
+						start: windowStart,
+						end: windowEnd,
+					})
+				: Promise.resolve(null),
 	})
 }

@@ -15,6 +15,8 @@ declare namespace Cloudflare {
 		HARE_ALLOWED_GITHUB_IDS?: string
 		/** Set to "true" at launch to open GitHub sign-up and show pricing on the landing page. */
 		HARE_LAUNCHED?: string
+		/** Deployment mode: "hosted" enforces billing & allowlist; "self" (default) relaxes them. */
+		HARE_MODE?: string
 		/** Comma-separated Better Auth user ids that are platform admins. */
 		HARE_ADMIN_USER_IDS?: string
 	}

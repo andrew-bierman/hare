@@ -5,6 +5,7 @@
 	"compatibility_date": "2026-12-01",
 	"compatibility_flags": ["nodejs_compat"],
 	"vars": {
+		"HARE_MODE": "hosted",
 		"BETTER_AUTH_SECRET": "test-secret-at-least-32-characters-long",
 		"BETTER_AUTH_URL": "https://hare.test",
 		"HARE_ALLOWED_GITHUB_IDS": "94939237"
