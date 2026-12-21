@@ -1,7 +1,7 @@
 // "New agent": a template from the offered registry, a name, and a chat model from the priced catalog.
 import { useForm } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckIcon, ChevronsUpDownIcon, PlusIcon } from 'lucide-react'
+import { BotOffIcon, CheckIcon, ChevronsUpDownIcon, PlusIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -34,6 +34,7 @@ import {
 	FieldSet,
 	FieldTitle,
 } from '@/components/ui/field'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -102,6 +103,21 @@ function NewAgentForm({ onCreated }: { onCreated: () => void }) {
 		)
 	if (options.isError)
 		return <FieldError>Could not load templates and models: {options.error.message}</FieldError>
+	// The catalog fills from Workers AI on a schedule; an empty one has nothing to pick yet.
+	if (models.length === 0)
+		return (
+			<Empty>
+				<EmptyHeader>
+					<EmptyMedia variant="icon">
+						<BotOffIcon />
+					</EmptyMedia>
+					<EmptyTitle>No models available yet</EmptyTitle>
+					<EmptyDescription>
+						Hare is still loading its model catalog. Try again in a few minutes.
+					</EmptyDescription>
+				</EmptyHeader>
+			</Empty>
+		)
 
 	return (
 		<form
