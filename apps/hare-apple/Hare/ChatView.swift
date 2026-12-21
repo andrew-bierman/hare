@@ -7,6 +7,7 @@ struct ChatView: View {
 	let agent: Agent
 	@Environment(AppModel.self) private var model
 	@State private var session: ChatSession?
+	@State private var showsSettings = false
 
 	var body: some View {
 		Group {
@@ -17,6 +18,17 @@ struct ChatView: View {
 			}
 		}
 		.navigationTitle(agent.name)
+		.toolbar {
+			ToolbarItem(placement: .primaryAction) {
+				Button("Settings", systemImage: "gearshape") { showsSettings = true }
+			}
+		}
+		.sheet(isPresented: $showsSettings) {
+			AgentSettingsView(agent: agent, session: session)
+				#if os(macOS)
+					.frame(minWidth: 560, minHeight: 640)
+				#endif
+		}
 		.task(id: agent.id) {
 			let session = model.chatSession(for: agent)
 			self.session = session

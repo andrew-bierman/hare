@@ -34,6 +34,11 @@ public final class AppModel {
 		}
 	}
 
+	public func agentSettings(for agent: Agent) -> AgentSettingsModel? {
+		guard let orgID = selectedOrgID else { return nil }
+		return AgentSettingsModel(client: client, orgID: orgID, agentID: agent.id)
+	}
+
 	/// On launch: resume a sign-in stored in the Keychain.
 	public func restore() async {
 		guard !isSignedIn, await client.hasSession() else { return }

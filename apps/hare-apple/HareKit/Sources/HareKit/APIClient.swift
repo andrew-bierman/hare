@@ -82,6 +82,25 @@ public actor APIClient: HareClient {
 		return URLSessionChatSocket(url: URLSessionChatSocket.url(baseURL: baseURL, token: token))
 	}
 
+	public func catalog(_ kind: CatalogKind) async throws -> [CatalogModel] {
+		try await get(CatalogResponse.self, "catalog/\(kind.rawValue)").models
+	}
+
+	public func definitionSchema() async throws -> JSONValue {
+		try await get(JSONValue.self, "schemas/agent-definition.v1.input.schema.json")
+	}
+
+	public func agentDefinition(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentDefinitionResponse {
+		try await get(AgentDefinitionResponse.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/definition")
+	}
+
+	public func saveVersion(orgId: Org.ID, agentId: Agent.ID, definition: JSONValue) async throws -> SaveVersionResponse {
+		let body: JSONValue = ["definition": definition]
+		return try await call(
+			SaveVersionResponse.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/versions", method: "POST",
+			body: try JSONEncoder().encode(body))
+	}
+
 	// MARK: - Internals
 
 	private func escape(_ segment: String) -> String {
@@ -92,22 +111,26 @@ public actor APIClient: HareClient {
 		try await call(type, path, method: "GET")
 	}
 
-	private func call<T: Decodable>(_ type: T.Type, _ path: String, method: String) async throws -> T {
+	private func call<T: Decodable>(_ type: T.Type, _ path: String, method: String, body: Data? = nil) async throws -> T {
 		var tokens = try await validTokens()
-		var (data, response) = try await transport.send(apiRequest(path, method: method, token: tokens.accessToken))
+		var (data, response) = try await transport.send(apiRequest(path, method: method, token: tokens.accessToken, body: body))
 		if response.statusCode == 401 {
 			tokens = try await refresh(from: tokens)
-			(data, response) = try await transport.send(apiRequest(path, method: method, token: tokens.accessToken))
+			(data, response) = try await transport.send(apiRequest(path, method: method, token: tokens.accessToken, body: body))
 		}
 		guard (200..<300).contains(response.statusCode) else { throw Self.apiError(data, response) }
 		return try JSONDecoder().decode(T.self, from: data)
 	}
 
-	private func apiRequest(_ path: String, method: String, token: String) -> URLRequest {
+	private func apiRequest(_ path: String, method: String, token: String, body: Data? = nil) -> URLRequest {
 		var request = URLRequest(url: URL(string: "api/v1/\(path)", relativeTo: baseURL.appending(path: "/"))!.absoluteURL)
 		request.httpMethod = method
 		request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 		request.setValue("application/json", forHTTPHeaderField: "Accept")
+		if let body {
+			request.httpBody = body
+			request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+		}
 		return request
 	}
 
