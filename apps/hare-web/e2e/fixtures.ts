@@ -29,9 +29,12 @@ export async function createAgent(page: Page, template = 'Assistant', name = tem
 	await dialog.getByLabel('Name').fill(name)
 	await dialog.getByRole('button', { name: 'Create agent' }).click()
 	await expect(dialog).toBeHidden()
-	await page.getByRole('link', { name }).first().click()
 	await page.waitForURL(/\/chat\/agent_/)
-	return page.url().split('/').pop() as string
+	const viewport = page.viewportSize()
+	if (viewport && viewport.width < 768) {
+		await page.getByRole('tab', { name: 'Chat' }).click()
+	}
+	return new URL(page.url()).pathname.split('/').pop() as string
 }
 
 /**

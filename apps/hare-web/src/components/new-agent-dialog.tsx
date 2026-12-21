@@ -1,6 +1,7 @@
 // "New agent": a template from the offered registry, a name, and a chat model from the priced catalog.
 import { useForm } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { BotOffIcon, CheckIcon, ChevronsUpDownIcon, PlusIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -71,13 +72,15 @@ export function NewAgentDialog() {
 
 function NewAgentForm({ onCreated }: { onCreated: () => void }) {
 	const queryClient = useQueryClient()
+	const navigate = useNavigate()
 	const options = useQuery(newAgentOptionsQuery)
 	const create = useMutation({
 		mutationFn: (data: CreateAgentInput) => createAgent({ data }),
-		onSuccess: async (_, data) => {
+		onSuccess: async (created, data) => {
 			await queryClient.invalidateQueries({ queryKey: agentsQuery.queryKey })
 			toast.success(`Created ${data.name}`)
 			onCreated()
+			void navigate({ to: '/chat/$agentId', params: { agentId: created.id }, search: { setup: 1 } })
 		},
 	})
 	const templates = options.data?.templates ?? []

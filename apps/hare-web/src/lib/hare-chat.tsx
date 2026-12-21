@@ -77,6 +77,26 @@ export function HareAgentProvider({
 	fallback?: React.ReactNode
 	children: React.ReactNode
 }) {
+	// Inside the chat page the socket is already open (the Configure pane): share it, don't open another.
+	if (use(HareAgentContext)?.agentId === agentId) return children
+	return (
+		<HareAgentTokenProvider agentId={agentId} userId={userId} fallback={fallback}>
+			{children}
+		</HareAgentTokenProvider>
+	)
+}
+
+function HareAgentTokenProvider({
+	agentId,
+	userId,
+	fallback,
+	children,
+}: {
+	agentId: string
+	userId: string
+	fallback: React.ReactNode
+	children: React.ReactNode
+}) {
 	const queryClient = useQueryClient()
 	const tokenQuery = useQuery({
 		queryKey: ['connect-token', agentId],

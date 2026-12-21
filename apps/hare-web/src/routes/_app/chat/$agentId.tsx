@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { ClientOnly, createFileRoute, type ErrorComponentProps, Link } from '@tanstack/react-router'
 import { SettingsIcon, TriangleAlertIcon } from 'lucide-react'
+import { useCallback, useRef, useState } from 'react'
+import { AgentConfigurePane } from '@/components/agent-configure-pane'
 import { Chat } from '@/components/chat'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
@@ -13,14 +15,20 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from '@/components/ui/empty'
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Spinner } from '@/components/ui/spinner'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { VoiceCall } from '@/components/voice-call'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { agentsQuery } from '@/lib/agent-queries'
 import type { ConnectionStatus } from '@/lib/chat-view'
 import { HareAgentProvider, useConnectionStatus } from '@/lib/hare-chat'
 
 // Not under /agents/: hare-web passes that prefix to hare-agents (src/server.ts).
 export const Route = createFileRoute('/_app/chat/$agentId')({
+	validateSearch: (search: Record<string, unknown>): { setup?: 1 } => ({
+		setup: search.setup === 1 || search.setup === '1' || search.setup === true ? 1 : undefined,
+	}),
 	component: AgentChatPage,
 	errorComponent: ChatError,
 })
@@ -34,9 +42,39 @@ function useAgentInfo() {
 
 function AgentChatPage() {
 	const { agentId } = Route.useParams()
+	const search = Route.useSearch()
 	const { session } = Route.useRouteContext()
 	const { name, timezone } = useAgentInfo()
+	const isMobile = useIsMobile()
+	const [mobileTab, setMobileTab] = useState<'chat' | 'configure'>(
+		search.setup === 1 ? 'configure' : 'chat',
+	)
+	const chatContainerRef = useRef<HTMLDivElement>(null)
+	const focusChat = useCallback(() => {
+		chatContainerRef.current?.querySelector('textarea')?.focus()
+	}, [])
+	const handleSetupComplete = useCallback(() => {
+		if (isMobile) {
+			setMobileTab('chat')
+			requestAnimationFrame(focusChat)
+			return
+		}
+		focusChat()
+	}, [isMobile, focusChat])
 	const loading = <Spinner className="m-auto" />
+	const configurePane = (
+		<AgentConfigurePane
+			agentId={agentId}
+			userId={session.user.id}
+			showSetup={search.setup === 1}
+			onSetupComplete={handleSetupComplete}
+		/>
+	)
+	const chatPane = (
+		<div ref={chatContainerRef} className="flex h-full min-h-0 flex-col">
+			<Chat agentName={name} agentTimezone={timezone} />
+		</div>
+	)
 	return (
 		// The chat fills the inset and scrolls inside it (the inset variant has a 0.5rem margin from md up).
 		<div className="flex h-svh flex-col md:h-[calc(100svh-1rem)]">
@@ -52,12 +90,49 @@ function AgentChatPage() {
 						<VoiceCall agentId={agentId} userId={session.user.id} agentName={name} />
 						<ConnectionBadge />
 						<Button variant="ghost" size="icon-sm" asChild>
-							<Link to="/settings/$agentId" params={{ agentId }} aria-label="Settings">
+							<Link to="/settings/$agentId" params={{ agentId }} aria-label="All settings">
 								<SettingsIcon />
 							</Link>
 						</Button>
 					</SiteHeader>
-					<Chat agentName={name} agentTimezone={timezone} />
+					{isMobile ? (
+						<Tabs
+							value={mobileTab}
+							onValueChange={(value) => setMobileTab(value as 'chat' | 'configure')}
+							className="flex min-h-0 flex-1 flex-col gap-0"
+						>
+							<div className="shrink-0 border-b px-4 py-2">
+								<TabsList className="w-full">
+									<TabsTrigger value="chat">Chat</TabsTrigger>
+									<TabsTrigger value="configure">Configure</TabsTrigger>
+								</TabsList>
+							</div>
+							<TabsContent
+								value="chat"
+								forceMount
+								className="min-h-0 flex-1 data-[state=inactive]:hidden"
+							>
+								{chatPane}
+							</TabsContent>
+							<TabsContent
+								value="configure"
+								forceMount
+								className="min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden"
+							>
+								{configurePane}
+							</TabsContent>
+						</Tabs>
+					) : (
+						<ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
+							<ResizablePanel defaultSize="38%" minSize="25%" maxSize="60%">
+								{configurePane}
+							</ResizablePanel>
+							<ResizableHandle withHandle />
+							<ResizablePanel defaultSize="62%" minSize="35%">
+								{chatPane}
+							</ResizablePanel>
+						</ResizablePanelGroup>
+					)}
 				</HareAgentProvider>
 			</ClientOnly>
 		</div>
