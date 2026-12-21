@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { ClientOnly, createFileRoute, type ErrorComponentProps } from '@tanstack/react-router'
-import { TriangleAlertIcon } from 'lucide-react'
+import { ClientOnly, createFileRoute, type ErrorComponentProps, Link } from '@tanstack/react-router'
+import { SettingsIcon, TriangleAlertIcon } from 'lucide-react'
 import { Suspense } from 'react'
 import { Chat } from '@/components/chat'
 import { SiteHeader } from '@/components/site-header'
@@ -45,6 +45,11 @@ function AgentChatPage() {
 					<HareAgentProvider key={agentId} agentId={agentId} userId={session.user.id}>
 						<SiteHeader title={name}>
 							<ConnectionBadge />
+							<Button variant="ghost" size="icon-sm" asChild>
+								<Link to="/settings/$agentId" params={{ agentId }} aria-label="Settings">
+									<SettingsIcon />
+								</Link>
+							</Button>
 						</SiteHeader>
 						<Chat agentName={name} />
 					</HareAgentProvider>

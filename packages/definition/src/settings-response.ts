@@ -1,4 +1,4 @@
-import { baseSettingsResponse, REASONING_EFFORTS } from '@hare/kit'
+import { baseSettingsResponse, REASONING_EFFORTS } from '@hare/kit/browser'
 import { z } from 'zod'
 import { MESSAGE_CONCURRENCY, PROVIDER_DEFAULT } from './schema'
 

@@ -42,7 +42,8 @@ import {
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool'
-import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
@@ -183,8 +184,19 @@ export function Chat({ agentName }: { agentName: string }) {
 					{error && !busy && (
 						<Alert variant="destructive">
 							<TriangleAlertIcon />
+							<AlertTitle>{agentName} could not answer</AlertTitle>
 							<AlertDescription>
-								{agentName} could not answer: {error.message}
+								<p>Something went wrong on our side. Try again in a moment.</p>
+								<Collapsible>
+									<CollapsibleTrigger asChild>
+										<Button size="xs" variant="link" className="px-0">
+											Details
+										</Button>
+									</CollapsibleTrigger>
+									<CollapsibleContent>
+										<p className="break-words">{error.message}</p>
+									</CollapsibleContent>
+								</Collapsible>
 							</AlertDescription>
 							<AlertAction>
 								<Button size="xs" variant="outline" onClick={retry}>

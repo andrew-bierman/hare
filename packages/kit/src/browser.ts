@@ -1,0 +1,6 @@
+// The parts of @hare/kit with no Workers or Agents SDK dependency, safe in a browser bundle. `@hare/definition`
+// imports these, so hare-web's client never loads `agents/chat` (it constructs AsyncLocalStorage on import).
+export * from './catalog'
+export * from './settings-response'
+export * from './spend'
+export * from './voice'

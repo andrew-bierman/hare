@@ -1,0 +1,143 @@
+// TanStack Form composition for the settings forms: labelled shadcn Field controls that show their hint and
+// validation message. Ported from Tern `src/client/settings/form.tsx`.
+import { createFormHook, createFormHookContexts } from '@tanstack/react-form'
+import { useId } from 'react'
+import {
+	Field,
+	FieldContent,
+	FieldDescription,
+	FieldError,
+	FieldLabel,
+} from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
+
+const { fieldContext, formContext, useFieldContext } = createFormHookContexts()
+
+function useFieldState<T>() {
+	const field = useFieldContext<T>()
+	const invalid = !field.state.meta.isValid
+	const errors = field.state.meta.errors.map((e) => (typeof e === 'string' ? { message: e } : e))
+	return { field, invalid, errors: errors as Array<{ message?: string }> }
+}
+
+interface Labelled {
+	label: string
+	hint?: React.ReactNode
+}
+
+function TextField({
+	label,
+	hint,
+	multiline,
+	...input
+}: Labelled & { multiline?: boolean; placeholder?: string; rows?: number }) {
+	const { field, invalid, errors } = useFieldState<string>()
+	const id = useId()
+	const props = {
+		id,
+		value: field.state.value,
+		'aria-invalid': invalid,
+		onBlur: field.handleBlur,
+		...input,
+	}
+	return (
+		<Field data-invalid={invalid}>
+			<FieldLabel htmlFor={id}>{label}</FieldLabel>
+			{multiline ? (
+				<Textarea {...props} onChange={(e) => field.handleChange(e.target.value)} />
+			) : (
+				<Input {...props} onChange={(e) => field.handleChange(e.target.value)} />
+			)}
+			{hint && <FieldDescription>{hint}</FieldDescription>}
+			{invalid && <FieldError errors={errors} />}
+		</Field>
+	)
+}
+
+/** A whole number; `scale` shows it in larger units (1000 shows milliseconds as seconds). */
+function NumberField({
+	label,
+	hint,
+	scale = 1,
+	step,
+}: Labelled & { scale?: number; step?: number }) {
+	const { field, invalid, errors } = useFieldState<number>()
+	const id = useId()
+	return (
+		<Field data-invalid={invalid}>
+			<FieldLabel htmlFor={id}>{label}</FieldLabel>
+			<Input
+				id={id}
+				type="number"
+				inputMode="numeric"
+				step={step}
+				value={Number.isNaN(field.state.value) ? '' : field.state.value / scale}
+				aria-invalid={invalid}
+				onBlur={field.handleBlur}
+				onChange={(e) =>
+					field.handleChange(e.target.value === '' ? Number.NaN : Number(e.target.value) * scale)
+				}
+			/>
+			{hint && <FieldDescription>{hint}</FieldDescription>}
+			{invalid && <FieldError errors={errors} />}
+		</Field>
+	)
+}
+
+function SwitchField({ label, hint }: Labelled) {
+	const { field } = useFieldState<boolean>()
+	const id = useId()
+	return (
+		<Field orientation="horizontal">
+			<FieldContent>
+				<FieldLabel htmlFor={id}>{label}</FieldLabel>
+				{hint && <FieldDescription>{hint}</FieldDescription>}
+			</FieldContent>
+			<Switch id={id} checked={field.state.value} onCheckedChange={field.handleChange} />
+		</Field>
+	)
+}
+
+function SelectField({
+	label,
+	hint,
+	options,
+}: Labelled & { options: ReadonlyArray<{ value: string; label: string }> }) {
+	const { field, invalid, errors } = useFieldState<string>()
+	const id = useId()
+	return (
+		<Field data-invalid={invalid}>
+			<FieldLabel htmlFor={id}>{label}</FieldLabel>
+			<Select value={field.state.value} onValueChange={field.handleChange}>
+				<SelectTrigger id={id} className="w-full" aria-invalid={invalid}>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{options.map((o) => (
+						<SelectItem key={o.value} value={o.value}>
+							{o.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+			{hint && <FieldDescription>{hint}</FieldDescription>}
+			{invalid && <FieldError errors={errors} />}
+		</Field>
+	)
+}
+
+export const { useAppForm } = createFormHook({
+	fieldContext,
+	formContext,
+	fieldComponents: { TextField, NumberField, SwitchField, SelectField },
+	formComponents: {},
+})

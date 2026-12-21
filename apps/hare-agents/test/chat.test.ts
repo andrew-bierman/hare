@@ -61,6 +61,17 @@ describe('hare-agents', () => {
 })
 
 describe('HareChat', () => {
+	it("reads and replaces a member's memory through callables", async () => {
+		const agentId = await seedAgent()
+		const { ws } = await connect(agentId)
+		expect(await call<string>(ws, 'getMemory')).toBe('')
+		expect(await call<string>(ws, 'setMemory', ['Prefers short answers'])).toBe(
+			'Prefers short answers',
+		)
+		expect(await call<string>(ws, 'getMemory')).toBe('Prefers short answers')
+		ws.close()
+	})
+
 	it('answers a chat message through the stub model', async () => {
 		const agentId = await seedAgent()
 		expect(await ask(agentId, 'hello pelican')).toBe(STUB_REPLY.join(''))

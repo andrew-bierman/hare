@@ -1,4 +1,4 @@
-import { type CatalogModel, defaultEffort } from '@hare/kit'
+import { type CatalogModel, defaultEffort } from '@hare/kit/browser'
 import { type EffortSetting, PROVIDER_DEFAULT } from './schema'
 
 /**
