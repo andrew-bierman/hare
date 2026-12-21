@@ -687,7 +687,6 @@ export class HareChat extends VoiceThink<Env> {
 			orgId: parent.organizationId,
 			agentId: parent.agentId,
 			agentCapMicroUsd: estimateToMicroUsd(parentDef.limits.dailyCapUsd),
-			timeZone: parentDef.timezone,
 		})
 	}
 

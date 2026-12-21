@@ -2,7 +2,7 @@
 // only ever written in the same D1 batch (one transaction) as the entry that changes it. `ref` is the
 // idempotency key, so a replayed charge or grant inserts nothing and leaves the balance alone.
 import { assertMicro, dayStart, isTimeZone } from '@hare/kit'
-import { and, eq, exists, gte, inArray, lt, sql, sum } from 'drizzle-orm'
+import { and, eq, exists, gte, inArray, lt, or, sql, sum } from 'drizzle-orm'
 import type { Db } from './index'
 import { REFUSALS, type Refusal, type RefusalCode } from './refusals'
 import {
@@ -200,7 +200,10 @@ export async function setOrgTimezone(db: Db, input: { orgId: string; timezone: s
 
 export type { Refusal, RefusalCode } from './refusals'
 
-/** What the org has been charged since `since` (positive micro-USD), optionally for one agent. */
+/**
+ * What the org has been charged since `since` (positive micro-USD), optionally for one agent: its own charges
+ * plus those of the sub-agent runs it started, so a parent's cap covers its sub-agents' spend.
+ */
 async function spentSince(db: Db, input: { orgId: string; agentId?: string; since: number }) {
 	const [row] = await db
 		.select({ spent: sum(ledgerEntries.microUsd) })
@@ -210,7 +213,12 @@ async function spentSince(db: Db, input: { orgId: string; agentId?: string; sinc
 				eq(ledgerEntries.organizationId, input.orgId),
 				eq(ledgerEntries.kind, 'charge'),
 				gte(ledgerEntries.at, new Date(input.since)),
-				input.agentId ? eq(ledgerEntries.agentId, input.agentId) : undefined,
+				input.agentId
+					? or(
+							eq(ledgerEntries.agentId, input.agentId),
+							eq(ledgerEntries.parentAgentId, input.agentId),
+						)
+					: undefined,
 			),
 		)
 	return -Number(row?.spent ?? 0)
