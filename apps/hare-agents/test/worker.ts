@@ -1,0 +1,189 @@
+// The test Worker: the production entry with HareChat's models and AI binding swapped for stubs
+// (Tern `test/worker.ts` pattern). Tests and agents share one isolate, so module state is visible to both.
+import type { LanguageModel } from 'ai'
+import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
+import {
+	BIG_INPUT_WORD,
+	HUNG_MODEL,
+	PRIMARY_DOWN,
+	SLOW_WORD,
+	STUB_REPLY,
+	STUB_SUMMARY,
+	WHICH_MODEL,
+} from './stub'
+
+export { default } from '../src/server'
+
+/** Calls the stub models received. */
+const stubCalls = { stream: 0, summaries: 0 }
+
+type PromptMessage = { role: string; content: unknown }
+
+function textOf(message: PromptMessage | undefined) {
+	if (!message) return ''
+	if (typeof message.content === 'string') return message.content
+	return (message.content as Array<{ text?: string }>).map((p) => p.text ?? '').join('')
+}
+
+function usage(input: number) {
+	return {
+		inputTokens: { total: input, noCache: input, cacheRead: 0, cacheWrite: 0 },
+		outputTokens: { total: 5, text: 5, reasoning: 0 },
+	}
+}
+
+function stubModel(spec: ModelSpec): LanguageModel {
+	return {
+		specificationVersion: 'v3',
+		provider: 'test',
+		modelId: spec.id,
+		supportedUrls: {},
+		async doGenerate() {
+			stubCalls.summaries++
+			return {
+				content: [{ type: 'text', text: STUB_SUMMARY }],
+				finishReason: { unified: 'stop', raw: 'stop' },
+				usage: usage(10),
+				warnings: [],
+			}
+		},
+		doStream(options: { prompt: PromptMessage[]; abortSignal?: AbortSignal }) {
+			stubCalls.stream++
+			const text = textOf(options.prompt.at(-1))
+			const down = text.includes(PRIMARY_DOWN)
+			const answeredBy = down ? spec.fallbackId : spec.id
+			if (!answeredBy) return Promise.reject(new Error('stub model failure: primary is down'))
+			const slow = text.includes(SLOW_WORD)
+			const deltas = slow
+				? Array.from({ length: 30 }, () => 'word ')
+				: text.includes(WHICH_MODEL) || down
+					? [`model:${answeredBy}`]
+					: STUB_REPLY
+			const stream = new ReadableStream({
+				async start(controller) {
+					controller.enqueue({ type: 'stream-start', warnings: [] })
+					controller.enqueue({ type: 'text-start', id: 't' })
+					for (const delta of deltas) {
+						if (slow) await new Promise((r) => setTimeout(r, 50))
+						if (options.abortSignal?.aborted) return
+						controller.enqueue({ type: 'text-delta', id: 't', delta })
+					}
+					controller.enqueue({ type: 'text-end', id: 't' })
+					controller.enqueue({
+						type: 'finish',
+						finishReason: { unified: 'stop', raw: 'stop' },
+						usage: usage(text.includes(BIG_INPUT_WORD) ? 200_000 : 10),
+						providerMetadata: { cloudflare: { model: answeredBy } },
+					})
+					controller.close()
+				},
+			})
+			return Promise.resolve({ stream })
+		},
+	} as unknown as LanguageModel
+}
+
+/** A call the agent made on its Workers AI binding. */
+export type AiRun = {
+	model: string
+	reasoningEffort?: string | null
+	gateway?: {
+		id?: string
+		requestTimeoutMs?: number
+		metadata?: Record<string, string | number | boolean | null>
+	}
+}
+
+/**
+ * Workers AI binding stand-in. HUNG_MODEL answers a gateway timeout once the request carries one (and
+ * never answers without one); any other model answers `model:<id>` as a chat completion.
+ */
+function fakeAiBinding(runs: AiRun[]) {
+	return {
+		aiGatewayLogId: null,
+		async run(
+			model: string,
+			inputs: Record<string, unknown>,
+			options: {
+				gateway?: AiRun['gateway']
+				signal?: AbortSignal
+			} = {},
+		) {
+			runs.push({
+				model,
+				...('reasoning_effort' in inputs && {
+					reasoningEffort: inputs.reasoning_effort as string | null,
+				}),
+				gateway: options.gateway,
+			})
+			if (model === HUNG_MODEL) {
+				if (!options.gateway?.requestTimeoutMs) {
+					await new Promise((_, reject) =>
+						options.signal?.addEventListener('abort', () => reject(options.signal?.reason)),
+					)
+				}
+				return Response.json(
+					{ errors: [{ message: 'Request timed out' }] },
+					{ status: 504, statusText: 'Gateway Timeout' },
+				)
+			}
+			return Response.json({
+				id: 'chatcmpl-test',
+				object: 'chat.completion',
+				model,
+				choices: [
+					{
+						index: 0,
+						message: { role: 'assistant', content: `model:${model}` },
+						finish_reason: 'stop',
+					},
+				],
+				usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
+			})
+		},
+	}
+}
+
+export class HareChat extends ProductionHareChat {
+	#runs: AiRun[] = []
+	#production = false
+
+	/** How often the stub models were called, across every instance in this isolate. */
+	stubCallsForTest() {
+		return { ...stubCalls }
+	}
+
+	override getAIBinding() {
+		return fakeAiBinding(this.#runs) as unknown as Ai
+	}
+
+	protected override languageModel(spec: ModelSpec) {
+		return this.#production ? super.languageModel(spec) : stubModel(spec)
+	}
+
+	/**
+	 * Sends one request through the production model provider for this agent's turn model, and returns the
+	 * binding calls it made with the text and answering model it ended in (or the error).
+	 */
+	async productionTurnRequestForTest(turn = 'turn-test') {
+		const from = this.#runs.length
+		this.#production = true
+		try {
+			const { model } = await this.turnModel(turn)
+			const result = await (model as Exclude<LanguageModel, string>)
+				.doGenerate({
+					prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+				} as never)
+				.then(
+					(r) => ({
+						text: r.content.map((c) => ('text' in c ? c.text : '')).join(''),
+						answeredBy: (r.providerMetadata?.cloudflare as { model?: string } | undefined)?.model,
+					}),
+					(e: unknown) => ({ error: String((e as Error).message) }),
+				)
+			return { runs: this.#runs.slice(from), ...result }
+		} finally {
+			this.#production = false
+		}
+	}
+}

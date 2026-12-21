@@ -1,7 +1,8 @@
 import { applyD1Migrations } from 'cloudflare:test'
-import { env } from 'cloudflare:workers'
+import { env, exports } from 'cloudflare:workers'
 import { CONNECT_AUDIENCE, type ConnectClaims, connectInstanceName } from '@hare/data/connect'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
+import { expect, vi } from 'vitest'
 
 export const ORIGIN = 'https://hare.test'
 
@@ -43,4 +44,177 @@ export async function connectToken(
 		.setAudience(aud)
 		.setExpirationTime(exp ?? '5m')
 	return jwt.sign(signWith ?? privateKey)
+}
+
+const ORG = 'org-1'
+let seeded: Promise<void> | undefined
+
+/** The org, its billing row, and the model catalog the chat tests use. */
+export function seedOrg() {
+	seeded ??= (async () => {
+		await key()
+		await env.DB.batch([
+			env.DB.prepare(
+				'insert or ignore into organization (id, name, slug, created_at) values (?, ?, ?, ?)',
+			).bind(ORG, 'Org', 'org', Date.now()),
+			env.DB.prepare('insert or ignore into org_billing (organization_id) values (?)').bind(ORG),
+			...CATALOG.map((m) =>
+				env.DB.prepare(
+					`insert or ignore into model_catalog (id, kind, source, label, price, function_calling, efforts, fetched_at)
+					values (?, 'chat', 'workers-ai', ?, ?, 1, ?, ?)`,
+				).bind(
+					m.id,
+					m.id.split('/').at(-1)!,
+					JSON.stringify({ input: 100_000, cachedInput: 10_000, output: 400_000 }),
+					JSON.stringify(m.efforts),
+					Date.now(),
+				),
+			),
+		])
+	})()
+	return seeded
+}
+
+/** Chat models in the test catalog. */
+export const CATALOG = [
+	{ id: '@cf/test/thinker', efforts: ['none', 'low', 'high'] },
+	{ id: '@cf/test/deep', efforts: ['low', 'medium', 'high', 'max'] },
+	{ id: '@cf/test/plain', efforts: [] },
+	{ id: '@cf/test/fallback', efforts: [] },
+] as const
+
+/** A valid definition input over the defaults. */
+export function definition(
+	overrides: { model?: Record<string, unknown> } & Record<string, unknown> = {},
+) {
+	const { model, ...rest } = overrides
+	return {
+		name: 'Test agent',
+		instructions: 'Be brief.',
+		model: { id: '@cf/test/plain', fallbackId: '@cf/test/fallback', ...model },
+		...rest,
+	}
+}
+
+/** Saves a new immutable version and points the agent at it. */
+export async function publish(agentId: string, def: unknown) {
+	const [{ n }] = (
+		await env.DB.prepare(
+			'select coalesce(max(number), 0) + 1 as n from agent_versions where agent_id = ?',
+		)
+			.bind(agentId)
+			.all<{ n: number }>()
+	).results as [{ n: number }]
+	const id = `${agentId}-v${n}`
+	await env.DB.batch([
+		env.DB.prepare(
+			'insert into agent_versions (id, agent_id, number, definition) values (?, ?, ?, ?)',
+		).bind(id, agentId, n, JSON.stringify(def)),
+		env.DB.prepare('update agents set active_version_id = ? where id = ?').bind(id, agentId),
+	])
+	return id
+}
+
+/** A new agent in org-1 with one version; each gets its own HareChat instance. */
+export async function seedAgent(
+	def: unknown = definition(),
+	status: 'active' | 'suspended' = 'active',
+) {
+	await seedOrg()
+	const agentId = `agent-${crypto.randomUUID()}`
+	await env.DB.prepare(
+		'insert into agents (id, organization_id, name, template_id, status) values (?, ?, ?, ?, ?)',
+	)
+		.bind(agentId, ORG, 'Test agent', 'assistant', status)
+		.run()
+	await publish(agentId, def)
+	return agentId
+}
+
+export type Frame = Record<string, unknown>
+
+/** An open, accepted socket to the agent's HareChat for user-1, recording its JSON frames. */
+export async function connect(agentId: string) {
+	const name = connectInstanceName(agentId, 'user-1')
+	const token = await connectToken({ aid: agentId, do: name })
+	const res = await exports.default.fetch(
+		`https://hare-agents.test/agents/hare-chat/${name}?hare_token=${token}`,
+		{ headers: { Upgrade: 'websocket', Origin: ORIGIN } },
+	)
+	const ws = res.webSocket as WebSocket
+	const frames: Frame[] = []
+	ws.addEventListener('message', (e) => {
+		if (typeof e.data === 'string') frames.push(JSON.parse(e.data) as Frame)
+	})
+	ws.accept()
+	return { ws, frames, name }
+}
+
+/** Sends a chat message the way the stock chat hook does; returns the request and message ids. */
+export function sendChat(ws: WebSocket, text: string) {
+	const request = crypto.randomUUID()
+	const message = crypto.randomUUID()
+	ws.send(
+		JSON.stringify({
+			type: 'cf_agent_use_chat_request',
+			id: request,
+			init: {
+				method: 'POST',
+				body: JSON.stringify({
+					messages: [{ id: message, role: 'user', parts: [{ type: 'text', text }] }],
+				}),
+			},
+		}),
+	)
+	return { request, message }
+}
+
+const responses = (frames: Frame[], id: string) =>
+	frames.filter((f) => f.type === 'cf_agent_use_chat_response' && f.id === id)
+
+/** Index of a request's last frame once its stream is done. */
+export async function done(frames: Frame[], id: string) {
+	await vi.waitFor(() => expect(responses(frames, id).some((f) => f.done)).toBe(true), {
+		timeout: 5000,
+	})
+	return frames.findIndex((f) => f.type === 'cf_agent_use_chat_response' && f.id === id && f.done)
+}
+
+/** Text streamed for one request, once done. */
+export async function streamedText(frames: Frame[], id: string) {
+	await done(frames, id)
+	return responses(frames, id)
+		.flatMap((f) => {
+			if (typeof f.body !== 'string' || !f.body) return []
+			const chunk = JSON.parse(f.body) as { type?: string; delta?: string }
+			return chunk.type === 'text-delta' && chunk.delta ? [chunk.delta] : []
+		})
+		.join('')
+}
+
+/** Calls a callable over the socket, as the app does. */
+export function call<T = unknown>(ws: WebSocket, method: string, args: unknown[] = []) {
+	const id = crypto.randomUUID()
+	return new Promise<T>((resolve, reject) => {
+		const timer = setTimeout(() => reject(new Error(`${method} timed out`)), 5000)
+		const onMessage = (e: MessageEvent) => {
+			if (typeof e.data !== 'string') return
+			const frame = JSON.parse(e.data) as Frame
+			if (frame.type !== 'rpc' || frame.id !== id) return
+			clearTimeout(timer)
+			ws.removeEventListener('message', onMessage)
+			if (frame.success) resolve(frame.result as T)
+			else reject(new Error(String(frame.error)))
+		}
+		ws.addEventListener('message', onMessage)
+		ws.send(JSON.stringify({ type: 'rpc', id, method, args }))
+	})
+}
+
+/** Sends one message on a fresh socket and returns the reply text. */
+export async function ask(agentId: string, text: string) {
+	const { ws, frames } = await connect(agentId)
+	const reply = await streamedText(frames, sendChat(ws, text).request)
+	ws.close()
+	return reply
 }
