@@ -60,17 +60,7 @@ function getToolIcon(type: ToolType) {
 	return TOOL_TYPE_ICONS[type] || Wrench
 }
 
-export interface ToolsListPageProps {
-	/**
-	 * Base path for tool detail pages.
-	 * Default: '/dashboard/tools' (will navigate to '/dashboard/tools/:id')
-	 */
-	toolDetailBasePath?: string
-}
-
-export function ToolsListPage({
-	toolDetailBasePath = '/dashboard/tools',
-}: ToolsListPageProps = {}) {
+export function ToolsListPage() {
 	const { activeWorkspace } = useWorkspace()
 	const { data, isLoading, error } = useToolsQuery()
 
@@ -251,7 +241,7 @@ export function ToolsListPage({
 															<TableCell>
 																<div className="flex items-center gap-1">
 																	<Button variant="ghost" size="sm" className="h-8 w-8 p-0" asChild>
-																		<a href={`${toolDetailBasePath}/${tool.id}`}>
+																		<a href={`/dashboard/tools/${tool.id}`}>
 																			<Pencil className="h-4 w-4" />
 																		</a>
 																	</Button>
