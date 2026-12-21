@@ -1,10 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { AgentsPage } from '@/components/agents-page'
 import { AppShell } from '@/components/app-shell'
+import { HomeDashboard } from '@/components/home-dashboard'
 import { LandingPage } from '@/components/landing-page'
 import { getIsPlatformAdmin } from '@/lib/admin'
+import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
 import { getLandingData } from '@/lib/landing'
 import { getSession } from '@/lib/session'
+import { dailySpendQuery, usageSummaryQuery } from '@/lib/usage'
 
 export const Route = createFileRoute('/')({
 	beforeLoad: async () => {
@@ -12,7 +14,15 @@ export const Route = createFileRoute('/')({
 		return { session, isPlatformAdmin: session ? await getIsPlatformAdmin() : false }
 	},
 	loader: async ({ context }) => {
-		if (context.session) return null
+		if (context.session) {
+			await Promise.all([
+				context.queryClient.ensureQueryData(usageSummaryQuery),
+				context.queryClient.ensureQueryData(dailySpendQuery),
+				context.queryClient.ensureQueryData(agentsQuery),
+				context.queryClient.ensureQueryData(newAgentOptionsQuery),
+			])
+			return null
+		}
 		return getLandingData()
 	},
 	component: HomeRoute,
@@ -25,7 +35,7 @@ function HomeRoute() {
 	if (session) {
 		return (
 			<AppShell user={session.user} isPlatformAdmin={isPlatformAdmin}>
-				<AgentsPage />
+				<HomeDashboard />
 			</AppShell>
 		)
 	}

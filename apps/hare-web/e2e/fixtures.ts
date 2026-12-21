@@ -22,7 +22,7 @@ export const test = base.extend<{ member: Member }>({
 
 /** Creates an agent from a template through the New agent dialog and opens its chat. */
 export async function createAgent(page: Page, template = 'Assistant', name = template) {
-	await page.goto('/')
+	await page.goto('/agents')
 	await page.getByRole('button', { name: 'New agent' }).first().click()
 	const dialog = page.getByRole('dialog')
 	await dialog.getByText(template, { exact: true }).click()

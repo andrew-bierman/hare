@@ -1,6 +1,6 @@
 // shadcn block sidebar-07: org switcher in the header, navigation, the user in the footer.
 import { Link, useLocation } from '@tanstack/react-router'
-import { BotIcon, ReceiptTextIcon, ShieldIcon, UsersIcon } from 'lucide-react'
+import { BotIcon, HomeIcon, ReceiptTextIcon, ShieldIcon, UsersIcon } from 'lucide-react'
 import type * as React from 'react'
 import { NavUser } from '@/components/nav-user'
 import { OrgSwitcher } from '@/components/org-switcher'
@@ -17,10 +17,16 @@ import {
 	SidebarRail,
 } from '@/components/ui/sidebar'
 
-// Three groups so "org owner" and "hare super admin" can't be confused: the workspace's agents, the
-// organization's own settings (any org), and the hare platform console (super admins only).
+// Three groups so "org owner" and "hare super admin" can't be confused: home and the workspace's
+// agents, the organization's own settings (any org), and the hare platform console (super admins only).
 const groups = [
-	{ label: null, items: [{ title: 'Agents', to: '/', icon: BotIcon }] },
+	{
+		label: null,
+		items: [
+			{ title: 'Home', to: '/', icon: HomeIcon },
+			{ title: 'Agents', to: '/agents', icon: BotIcon },
+		],
+	},
 	{
 		label: 'Organization',
 		items: [
@@ -61,8 +67,10 @@ export function AppSidebar({
 										tooltip={item.title}
 										isActive={
 											item.to === '/'
-												? pathname === '/' || pathname.startsWith('/chat/')
-												: pathname.startsWith(item.to)
+												? pathname === '/'
+												: item.to === '/agents'
+													? pathname === '/agents' || pathname.startsWith('/chat/')
+													: pathname.startsWith(item.to)
 										}
 									>
 										<Link to={item.to}>

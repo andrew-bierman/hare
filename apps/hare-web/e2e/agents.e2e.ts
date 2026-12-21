@@ -4,7 +4,7 @@ test('every template creates an agent, and the dialog works on a phone', async (
 	page,
 	member: _,
 }) => {
-	await page.goto('/')
+	await page.goto('/agents')
 	await page.getByRole('button', { name: 'New agent' }).first().click()
 	const dialog = page.getByRole('dialog')
 	const options = dialog.getByRole('radio')
