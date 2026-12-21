@@ -4,10 +4,13 @@ import type { HareSettingsResponse } from '@hare/definition'
 import { getAgentByName } from 'agents'
 import { describe, expect, it, vi } from 'vitest'
 import {
+	LockedOverrideError,
+	mcpConnectorTemplate,
 	notesTemplate,
 	plannerTemplate,
 	resolve,
 	supportTemplate,
+	voiceAssistantTemplate,
 	webResearcherTemplate,
 } from '../../../packages/templates/src'
 import type { McpServerStatus } from '../src/hare-chat'
@@ -655,5 +658,77 @@ describe('MCP servers', () => {
 			.slice(from)
 			.map(([input]) => new URL(input instanceof Request ? input.url : String(input)).hostname)
 		expect(called.filter((h) => hosts.includes(h))).toEqual([])
+	})
+
+	it('sets up mcp-connector by adding an OAuth MCP server', async () => {
+		const stubModel = { id: '@cf/test/plain', fallbackId: '@cf/test/fallback' } as const
+		const initial = resolve(mcpConnectorTemplate, { model: stubModel })
+		expect(initial.mcp.servers).toEqual([])
+		const agentId = await seedAgent(initial)
+		expect(await callOnce<McpServerStatus[]>(agentId, 'getMcpStatus')).toEqual([])
+
+		// Setup adds an OAuth server via a new definition version.
+		const withServer = resolve(mcpConnectorTemplate, {
+			model: stubModel,
+			mcp: { servers: [{ name: 'connector', url: secured.url }] },
+		})
+		await publish(agentId, withServer)
+
+		const name = connectInstanceName(agentId, 'user-1')
+		const [status] = await callOnce<McpServerStatus[]>(agentId, 'getMcpStatus')
+		expect(status?.state).toBe('authenticating')
+		const authUrl = new URL(status!.authUrl!)
+		const callback = new URL(authUrl.searchParams.get('redirect_uri')!)
+		expect(callback.href).toBe(`https://hare.test/agents/hare-chat/${name}/callback`)
+
+		const tokenCallsBefore = secured.calls.token
+		callback.searchParams.set('code', 'connector-code')
+		callback.searchParams.set('state', authUrl.searchParams.get('state')!)
+		const res = await exports.default.fetch(callback)
+		expect(res.status).toBe(200)
+		expect(secured.calls.token).toBe(tokenCallsBefore + 1)
+
+		await vi.waitFor(
+			async () =>
+				expect((await callOnce<McpServerStatus[]>(agentId, 'getMcpStatus'))[0]?.state).toBe(
+					'ready',
+				),
+			{ timeout: 5000 },
+		)
+		expect((await found(agentId, 'ping')).some((n) => n.endsWith('secure_ping'))).toBe(true)
+	})
+
+	it('locks voice.enabled on voice-assistant and gates its calls by voice checks', async () => {
+		// A5: assert voice_sec is charged to the org ledger when a call ends once A5 lands.
+		const stubModel = { id: '@cf/test/plain', fallbackId: '@cf/test/fallback' } as const
+		expect(() => resolve(voiceAssistantTemplate, { voice: { enabled: false } })).toThrow(
+			LockedOverrideError,
+		)
+
+		const def = resolve(voiceAssistantTemplate, { model: stubModel })
+		await seedOrg()
+		const agentId = await seedAgent(def)
+		try {
+			// Org voice off refuses even though voice-assistant locks voice.enabled on.
+			await env.DB.prepare('update org_billing set voice_enabled = 0 where organization_id = ?')
+				.bind('org-1')
+				.run()
+			const blocked = await (await agent(agentId)).voiceCheckForTest()
+			expect(blocked.allowed).toBe(false)
+			expect(blocked.onCallStartError).toMatch(/disabled for this organization/i)
+
+			// Org voice on allows the call with the template's voice settings.
+			await env.DB.prepare('update org_billing set voice_enabled = 1 where organization_id = ?')
+				.bind('org-1')
+				.run()
+			const allowed = await (await agent(agentId)).voiceCheckForTest()
+			expect(allowed.allowed).toBe(true)
+			expect(allowed.onCallStartError).toBeNull()
+			expect(allowed.spoken).toBe('Hello world link')
+		} finally {
+			await env.DB.prepare('update org_billing set voice_enabled = 0 where organization_id = ?')
+				.bind('org-1')
+				.run()
+		}
 	})
 })

@@ -7,6 +7,7 @@ import {
 	getTemplate,
 	LockedOverrideError,
 	liveCapabilities,
+	mcpConnectorTemplate,
 	notesTemplate,
 	offeredTemplates,
 	plannerTemplate,
@@ -15,6 +16,7 @@ import {
 	supportTemplate,
 	TEMPLATES,
 	type Template,
+	voiceAssistantTemplate,
 	webResearcherTemplate,
 } from '../src'
 
@@ -37,6 +39,8 @@ describe('template registry', () => {
 		expect(getTemplate('notes')).toBe(notesTemplate)
 		expect(getTemplate('planner')).toBe(plannerTemplate)
 		expect(getTemplate('support')).toBe(supportTemplate)
+		expect(getTemplate('mcp-connector')).toBe(mcpConnectorTemplate)
+		expect(getTemplate('voice-assistant')).toBe(voiceAssistantTemplate)
 		expect(getTemplate('does-not-exist')).toBeUndefined()
 	})
 
@@ -80,10 +84,12 @@ describe('template registry', () => {
 			}
 		})
 
-		// Test 3: requires equals the capabilities the resolved definition uses.
+		// Test 3: requires equals the capabilities the resolved definition uses (plus setup-time MCP client).
 		it('declares requires equal to the capabilities its definition uses', () => {
 			const def = resolve(template)
-			expect([...capabilitiesOf(def)].sort()).toEqual([...template.requires].sort())
+			const used = capabilitiesOf(def)
+			if (template.setup.includes('add-mcp-server')) used.add('mcp-client')
+			expect([...used].sort()).toEqual([...template.requires].sort())
 		})
 
 		// Test 4: default model is in offered chat models from the catalog fixture.
@@ -124,6 +130,8 @@ describe('template registry', () => {
 		expect(offeredTemplates()).toContain(notesTemplate)
 		expect(offeredTemplates()).toContain(plannerTemplate)
 		expect(offeredTemplates()).toContain(supportTemplate)
+		expect(offeredTemplates()).toContain(mcpConnectorTemplate)
+		expect(offeredTemplates()).toContain(voiceAssistantTemplate)
 
 		const noWeb = offeredTemplates(liveCapabilities({ web: false }))
 		expect(noWeb).not.toContain(assistantTemplate)
@@ -131,17 +139,29 @@ describe('template registry', () => {
 		expect(noWeb).not.toContain(supportTemplate)
 		expect(noWeb).toContain(notesTemplate)
 		expect(noWeb).toContain(plannerTemplate)
+		expect(noWeb).toContain(mcpConnectorTemplate)
+		expect(noWeb).toContain(voiceAssistantTemplate)
 
 		const noReminders = offeredTemplates(liveCapabilities({ reminders: false }))
 		expect(noReminders).not.toContain(assistantTemplate)
 		expect(noReminders).not.toContain(plannerTemplate)
+		expect(noReminders).not.toContain(voiceAssistantTemplate)
 		expect(noReminders).toContain(webResearcherTemplate)
 		expect(noReminders).toContain(notesTemplate)
 		expect(noReminders).toContain(supportTemplate)
+		expect(noReminders).toContain(mcpConnectorTemplate)
 
 		const noWorkspace = offeredTemplates(liveCapabilities({ workspace: false }))
 		expect(noWorkspace).not.toContain(notesTemplate)
 		expect(noWorkspace).toContain(assistantTemplate)
+
+		const noMcp = offeredTemplates(liveCapabilities({ 'mcp-client': false }))
+		expect(noMcp).not.toContain(mcpConnectorTemplate)
+		expect(noMcp).toContain(assistantTemplate)
+
+		const noVoice = offeredTemplates(liveCapabilities({ voice: false }))
+		expect(noVoice).not.toContain(voiceAssistantTemplate)
+		expect(noVoice).toContain(assistantTemplate)
 	})
 
 	it('matches the M1 batch 1 template specs', () => {
@@ -175,5 +195,27 @@ describe('template registry', () => {
 			{ label: 'product', maxTokens: 8_000, writable: false, initial: '' },
 		])
 		expect(supportTemplate.setup).toEqual(['fill-block:product'])
+	})
+
+	it('matches the M1 batch 2 template specs', () => {
+		const mcpConnector = resolve(mcpConnectorTemplate)
+		expect(mcpConnector.tools.toolSearch).toBe(true)
+		expect(mcpConnector.tools.webSearch).toBe(false)
+		expect(mcpConnector.tools.webFetch).toBe(false)
+		expect(mcpConnector.tools.reminders).toBe(false)
+		expect(mcpConnector.mcp.servers).toEqual([])
+		expect(mcpConnectorTemplate.setup).toEqual(['add-mcp-server'])
+
+		const voiceAssistant = resolve(voiceAssistantTemplate)
+		expect(voiceAssistant.voice.enabled).toBe(true)
+		expect(voiceAssistant.voice.plainSpeech).toBe(true)
+		expect(voiceAssistant.tools.reminders).toBe(true)
+		expect(voiceAssistant.tools.webSearch).toBe(false)
+		expect(voiceAssistant.tools.webFetch).toBe(false)
+		expect(voiceAssistantTemplate.locked).toEqual(['/voice/enabled'])
+		expect(voiceAssistantTemplate.setup).toEqual(['enable-voice'])
+		expect(() => resolve(voiceAssistantTemplate, { voice: { enabled: false } })).toThrow(
+			LockedOverrideError,
+		)
 	})
 })
