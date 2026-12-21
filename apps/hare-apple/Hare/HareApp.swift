@@ -3,7 +3,15 @@ import SwiftUI
 
 @main
 struct HareApp: App {
-	@State private var model = AppModel(client: APIClient(baseURL: HareApp.baseURL), webURL: HareApp.baseURL)
+	@State private var model = AppModel(client: HareApp.client, webURL: HareApp.baseURL)
+
+	/// `-HareStubData YES` (Debug only) runs on `StubHareClient`'s sample data, for screenshots and UI work.
+	static var client: any HareClient {
+		#if DEBUG
+			if UserDefaults.standard.bool(forKey: "HareStubData") { return StubHareClient(signedIn: true) }
+		#endif
+		return APIClient(baseURL: baseURL)
+	}
 
 	/// hare-web's origin. Override with the `HARE_BASE_URL` environment variable (Xcode scheme) or user
 	/// default to sign in against a local hare-web; it must equal that server's `BETTER_AUTH_URL`.
