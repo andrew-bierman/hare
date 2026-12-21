@@ -1,5 +1,6 @@
 // The test Worker: the production entry with HareChat's models and AI binding swapped for stubs
 // (Tern `test/worker.ts` pattern). Tests and agents share one isolate, so module state is visible to both.
+import { WorkersAINova3STT } from 'agents/voice'
 import { type LanguageModel, tool } from 'ai'
 import { z } from 'zod'
 import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
@@ -164,6 +165,7 @@ function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
 /** A call the agent made on its Workers AI binding. */
 export type AiRun = {
 	model: string
+	speaker?: string
 	reasoningEffort?: string | null
 	gateway?: {
 		id?: string
@@ -204,6 +206,12 @@ function fakeAiBinding(runs: AiRun[]) {
 					{ errors: [{ message: 'Request timed out' }] },
 					{ status: 504, statusText: 'Gateway Timeout' },
 				)
+			}
+			if (model.includes('aura')) {
+				runs.push({ model, speaker: inputs.speaker as string | undefined })
+				return new Response(new Uint8Array([1, 2, 3]), {
+					headers: { 'content-type': 'audio/mpeg' },
+				})
 			}
 			return Response.json({
 				id: 'chatcmpl-test',
@@ -278,6 +286,69 @@ export class HareChat extends ProductionHareChat {
 			return { runs: this.#runs.slice(from), ...result }
 		} finally {
 			this.#production = false
+		}
+	}
+
+	/** Exercises voice gating, transcriber selection, TTS model/speaker selection, and voice turn bridge. */
+	async voiceCheckForTest() {
+		const noop = () => undefined
+		const fakeConn = {
+			id: 'conn-voice-test',
+			send: noop,
+			close: noop,
+		} as never
+		const allowed = await this.beforeCallStart(fakeConn)
+		let transcriberKind: 'flux' | 'nova-3' | null = null
+		let ttsModel: string | null = null
+		let ttsSpeaker: string | null = null
+		let audioBytes = 0
+		let spoken: string | null = null
+		if (allowed) {
+			const transcriber = this.createTranscriber()
+			transcriberKind = transcriber instanceof WorkersAINova3STT ? 'nova-3' : 'flux'
+			const from = this.#runs.length
+			const audio = await this.tts.synthesize('Hello **world**')
+			const ttsCall = this.#runs
+				.slice(from)
+				.filter((r) => r.model.includes('aura'))
+				.at(-1)
+			ttsModel = ttsCall?.model ?? null
+			ttsSpeaker = ttsCall?.speaker ?? null
+			audioBytes = audio ? audio.byteLength : 0
+			spoken = this.beforeSynthesize('Hello **world** 😀 https://example.com')
+		}
+		let onCallStartError: string | null = null
+		try {
+			await this.onCallStart(fakeConn)
+			await this.onCallEnd(fakeConn)
+		} catch (error) {
+			onCallStartError = error instanceof Error ? error.message : String(error)
+		}
+		return {
+			allowed,
+			onCallStartError,
+			transcriberKind,
+			ttsModel,
+			ttsSpeaker,
+			audioBytes,
+			spoken,
+		}
+	}
+
+	/** Runs one spoken turn through `onTurn` and returns the streamed text and captured system prompt. */
+	async voiceTurnForTest(transcript: string) {
+		const noop = () => undefined
+		const controller = new AbortController()
+		const stream = await this.onTurn(transcript, {
+			connection: { id: 'conn-turn-test', send: noop, close: noop } as never,
+			messages: [],
+			signal: controller.signal,
+		})
+		const chunks: string[] = []
+		for await (const chunk of stream as AsyncIterable<string>) chunks.push(chunk)
+		return {
+			text: chunks.join(''),
+			system: this.lastTurnToolsForTest().system,
 		}
 	}
 }

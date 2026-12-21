@@ -6,6 +6,7 @@ import { Chat } from '@/components/chat'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { VoiceCall } from '@/components/voice-call'
 import {
 	Empty,
 	EmptyContent,
@@ -44,6 +45,7 @@ function AgentChatPage() {
 				<Suspense fallback={<SiteHeader title={name}>{loading}</SiteHeader>}>
 					<HareAgentProvider key={agentId} agentId={agentId} userId={session.user.id}>
 						<SiteHeader title={name}>
+							<VoiceCall agentId={agentId} userId={session.user.id} agentName={name} />
 							<ConnectionBadge />
 						</SiteHeader>
 						<Chat agentName={name} />

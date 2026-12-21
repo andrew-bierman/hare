@@ -20,6 +20,7 @@ export const hareSettingsResponse = baseSettingsResponse.extend({
 			fallbackEffort: z.enum([...REASONING_EFFORTS, PROVIDER_DEFAULT]),
 			requestTimeoutMs: z.number(),
 			messageConcurrency: z.enum(MESSAGE_CONCURRENCY),
+			voiceEnabled: z.boolean().default(false),
 		})
 		.nullable()
 		.default(null),

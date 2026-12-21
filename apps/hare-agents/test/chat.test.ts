@@ -19,6 +19,7 @@ import {
 	done,
 	publish,
 	seedAgent,
+	seedOrg,
 	sendChat,
 	streamedText,
 } from './helpers'
@@ -450,5 +451,79 @@ describe('HareChat', () => {
 		expect(seen.system).toContain('[readonly]')
 		expect(seen.system).toContain('Refunds are honored within 30 days.')
 		expect(seen.tools).not.toContain('set_context')
+	})
+
+	it('refuses voice calls when voice is off on the definition, off on the org, or the agent is suspended', async () => {
+		await seedOrg()
+		// Voice off on definition (default) even if org allows voice
+		await env.DB.prepare('update org_billing set voice_enabled = 1 where organization_id = ?')
+			.bind('org-1')
+			.run()
+		const defOff = await seedAgent(definition({ voice: { enabled: false } }))
+		const resDefOff = await (await agent(defOff)).voiceCheckForTest()
+		expect(resDefOff.allowed).toBe(false)
+		expect(resDefOff.onCallStartError).toMatch(/disabled for this agent/i)
+
+		// Suspended agent refuses even with voice enabled on both definition and org
+		const suspended = await seedAgent(definition({ voice: { enabled: true } }), 'suspended')
+		const resSuspended = await (await agent(suspended)).voiceCheckForTest()
+		expect(resSuspended.allowed).toBe(false)
+		expect(resSuspended.onCallStartError).toMatch(/suspended/i)
+
+		// Org voice off refuses even when definition has voice enabled
+		await env.DB.prepare('update org_billing set voice_enabled = 0 where organization_id = ?')
+			.bind('org-1')
+			.run()
+		const orgOff = await seedAgent(definition({ voice: { enabled: true } }))
+		const resOrgOff = await (await agent(orgOff)).voiceCheckForTest()
+		expect(resOrgOff.allowed).toBe(false)
+		expect(resOrgOff.onCallStartError).toMatch(/disabled for this organization/i)
+	})
+
+	it('chooses transcriber and TTS model/speaker from the definition and speaks through Think', async () => {
+		await seedOrg()
+		await env.DB.prepare('update org_billing set voice_enabled = 1 where organization_id = ?')
+			.bind('org-1')
+			.run()
+		try {
+			const agentId = await seedAgent(
+				definition({
+					voice: {
+						enabled: true,
+						stt: { model: '@cf/deepgram/nova-3' },
+						tts: { model: '@cf/deepgram/aura-2-es', speaker: 'aquila' },
+						plainSpeech: true,
+					},
+				}),
+			)
+			const check = await (await agent(agentId)).voiceCheckForTest()
+			expect(check.allowed).toBe(true)
+			expect(check.onCallStartError).toBeNull()
+			expect(check.transcriberKind).toBe('nova-3')
+			expect(check.ttsModel).toBe('@cf/deepgram/aura-2-es')
+			expect(check.ttsSpeaker).toBe('aquila')
+			expect(check.audioBytes).toBe(3)
+			expect(check.spoken).toBe('Hello world link')
+
+			// Default STT (flux) and TTS (aura-1 / asteria)
+			const fluxAgent = await seedAgent(
+				definition({
+					voice: { enabled: true },
+				}),
+			)
+			const fluxCheck = await (await agent(fluxAgent)).voiceCheckForTest()
+			expect(fluxCheck.transcriberKind).toBe('flux')
+			expect(fluxCheck.ttsModel).toBe('@cf/deepgram/aura-1')
+			expect(fluxCheck.ttsSpeaker).toBe('asteria')
+
+			// Voice turn runs through Think's session with voice instructions
+			const turn = await (await agent(agentId)).voiceTurnForTest('Hello voice')
+			expect(turn.text).toBe(STUB_REPLY.join(''))
+			expect(turn.system).toContain('This turn is a voice call')
+		} finally {
+			await env.DB.prepare('update org_billing set voice_enabled = 0 where organization_id = ?')
+				.bind('org-1')
+				.run()
+		}
 	})
 })

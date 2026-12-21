@@ -5,6 +5,7 @@ import {
 	defaultContextOverflowClassifier,
 	type StepContext,
 	Think,
+	type ThinkChannels,
 	type ThinkSession,
 	type TurnConfig,
 	type TurnContext,
@@ -40,13 +41,25 @@ import {
 	reminderPrompt,
 	SEARCH_TOOL_NAMES,
 	searchThread,
+	speakable,
 	sqlHistoryStore,
+	streamTurnText,
+	VOICE_TURN_INSTRUCTIONS,
 } from '@hare/kit'
-import { callable, type Schedule } from 'agents'
+import { type Connection, callable, type Schedule } from 'agents'
 import type { ContextConfig } from 'agents/context'
 import { createAI, type FallbackLeg, type ModelOptions } from 'agents/models/ai-sdk'
 import { scheduleSchema } from 'agents/schedule'
 import { createCompactFunction } from 'agents/sessions'
+import {
+	type Transcriber,
+	type TTSProvider,
+	type VoiceTurnContext,
+	WorkersAIFluxSTT,
+	WorkersAINova3STT,
+	WorkersAITTS,
+	withVoice,
+} from 'agents/voice'
 import { webFetchTool } from 'agents/webfetch/ai-sdk'
 import { webSearchTool } from 'agents/websearch/ai-sdk'
 import { generateText, type LanguageModel, type Tool, type ToolSet, tool } from 'ai'
@@ -59,6 +72,7 @@ export class AgentUnavailableError extends Error {
 
 /** The schedule callback reminders run; platform schedules use others and stay out of the model's reach. */
 const REMINDER_CALLBACK = 'runReminder'
+const VOICE_CHANNEL = 'voice'
 
 type ReminderPayload = { description: string }
 
@@ -119,14 +133,29 @@ interface Loaded {
 	efforts: Record<string, EffortSetting>
 }
 
-export class HareChat extends Think<Env> {
+const VoiceThink = withVoice(Think)
+
+export class HareChat extends VoiceThink<Env> {
 	// A provider's context-window rejection compacts the thread and retries the turn.
 	override classifyChatError = defaultContextOverflowClassifier
 	// An interrupted turn (deploy, eviction) is retried within Think's default budget.
 	override chatRecovery = true as const
 
+	// Built per spoken reply, so a definition change applies from the next reply.
+	override tts: TTSProvider = {
+		synthesize: async (text, signal) => {
+			const loaded = this.#loaded ?? (await this.#load())
+			return new WorkersAITTS(this.getAIBinding(), {
+				model: loaded.def.voice.tts.model,
+				speaker: loaded.def.voice.tts.speaker,
+			}).synthesize(text, signal)
+		},
+	}
+
 	#loaded: Loaded | undefined
 	#compactDue = false
+	/** Active voice calls, keyed by connection id, storing call start time (ms). */
+	#calls = new Map<string, number>()
 	/** What tool search reaches this turn; replaced in beforeTurn before any tool runs. */
 	#reachable: Record<string, Tool> = {}
 	/** The last tool built under each name, so call_tool renders its output as that tool would. */
@@ -249,6 +278,106 @@ export class HareChat extends Think<Env> {
 
 	override getGateway() {
 		return { id: this.env.AI_GATEWAY_ID, metadata: this.#gatewayMetadata(null) }
+	}
+
+	/** Speech-to-text for a new call, chosen from the agent's active definition. */
+	override createTranscriber(): Transcriber | null {
+		const def = this.#loaded?.def ?? DEFAULTS
+		const ai = this.getAIBinding()
+		const options = { keyterms: [...def.voice.keyterms] }
+		return def.voice.stt.model === '@cf/deepgram/nova-3'
+			? new WorkersAINova3STT(ai, options)
+			: new WorkersAIFluxSTT(ai, options)
+	}
+
+	/**
+	 * Spoken turns run on a voice channel whose instructions ask for a short,
+	 * plain spoken reply. Ordinary chat and reminder turns are not on it.
+	 */
+	override configureChannels(): ThinkChannels {
+		return {
+			[VOICE_CHANNEL]: {
+				kind: 'voice',
+				ingress: { transport: 'voice' },
+				instructions: this.#loaded?.def.voice.turnInstructions ?? VOICE_TURN_INSTRUCTIONS,
+			},
+		}
+	}
+
+	/** Refuses the call before STT starts when the agent/org may not run or voice is disabled. */
+	override async beforeCallStart(_connection: Connection): Promise<boolean> {
+		try {
+			const loaded = await this.#load()
+			return loaded.def.voice.enabled && loaded.row.voiceEnabled
+		} catch {
+			return false
+		}
+	}
+
+	/**
+	 * Guards direct calls and records call start. Refuses when the definition has
+	 * voice disabled, the org has voice disabled, or the agent/org may not run.
+	 */
+	override async onCallStart(connection: Connection) {
+		const loaded = await this.#load()
+		if (!loaded.def.voice.enabled) {
+			this.forceEndCall(connection)
+			throw new AgentUnavailableError('Voice is disabled for this agent')
+		}
+		if (!loaded.row.voiceEnabled) {
+			this.forceEndCall(connection)
+			throw new AgentUnavailableError('Voice is disabled for this organization')
+		}
+		// A5: record call start timestamp to charge voice_sec on call end.
+		this.#calls.set(connection.id, Date.now())
+	}
+
+	override async onCallEnd(connection: Connection) {
+		const startedAt = this.#calls.get(connection.id)
+		this.#calls.delete(connection.id)
+		if (startedAt !== undefined) {
+			// A5: charge voice_sec for Math.ceil((Date.now() - startedAt) / 1000) at catalog STT/TTS price.
+		}
+	}
+
+	// A dropped socket ends its call without onCallEnd.
+	override async onClose(connection: Connection, code: number, reason: string, wasClean: boolean) {
+		await super.onClose(connection, code, reason, wasClean)
+		const startedAt = this.#calls.get(connection.id)
+		if (startedAt !== undefined) {
+			this.#calls.delete(connection.id)
+			// A5: charge voice_sec for elapsed duration when a dropped socket ends an active call.
+		}
+	}
+
+	/** Speaks replies without markdown or emoji when `voice.plainSpeech` is on. */
+	override beforeSynthesize(text: string) {
+		return this.#loaded?.def.voice.plainSpeech === false ? text : speakable(text)
+	}
+
+	/** A spoken turn is a Think turn; its streamed reply text is what gets spoken. */
+	override async onTurn(transcript: string, context: VoiceTurnContext) {
+		return streamTurnText((callback) =>
+			this.runTurn({
+				mode: 'stream',
+				input: transcript,
+				channel: VOICE_CHANNEL,
+				callback,
+				signal: context.signal,
+			}),
+		)
+	}
+
+	override afterTranscribe(transcript: string) {
+		const min = this.#loaded?.def.voice.minTranscriptChars ?? DEFAULTS.voice.minTranscriptChars
+		return transcript.trim().length < min ? null : transcript
+	}
+
+	// Think's session is the only history: voice stores nothing of its own.
+	override saveMessage() {}
+
+	override getConversationHistory() {
+		return []
 	}
 
 	override async configureContext(): Promise<ContextConfig[]> {
@@ -644,6 +773,7 @@ export class HareChat extends Think<Env> {
 				fallbackEffort: loaded.efforts[loaded.def.model.fallbackId] ?? PROVIDER_DEFAULT,
 				requestTimeoutMs: loaded.def.model.requestTimeoutMs,
 				messageConcurrency: loaded.def.loop.messageConcurrency,
+				voiceEnabled: loaded.def.voice.enabled && loaded.row.voiceEnabled,
 			},
 		}
 	}
