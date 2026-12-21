@@ -12,6 +12,11 @@ Hare is a SaaS platform for creating, deploying, and managing AI agents on Cloud
 
 Built as a **Cloudflare-native** platform using Workers AI, D1, KV, R2, and Vectorize, Hare eliminates the infrastructure complexity of traditional AI agent platforms. No more waiting for slow cold starts or dealing with complex deployment pipelines—your agents hop from development to production in seconds.
 
+> **Revamp in progress.** Hare is being rebuilt as a lean, hosted agent builder on the Cloudflare
+> Agents SDK. See [`docs/revamp/`](docs/revamp/): the [audit](docs/revamp/01-audit.md), the
+> [architecture](docs/revamp/02-architecture.md) and the [M1 plan](docs/revamp/03-m1-plan.md). The
+> rest of this README describes the current app, which the revamp replaces.
+
 ---
 
 ## Table of Contents
@@ -128,7 +133,7 @@ Hare provides a **visual builder** for AI agents that deploy instantly to Cloudf
 | **💳 Payments** | Stripe | Subscriptions, usage billing |
 | **⚛️ Frontend** | Vite 7 + TanStack | React 19, TanStack Router, TanStack Query |
 | **🎨 UI** | shadcn/ui + Tailwind | Accessible, customizable components |
-| **🔌 API** | Hono | Lightweight, Workers-native framework |
+| **🔌 API** | Elysia + Eden Treaty | Type-safe routes and client, runs on Workers |
 | **📚 API Docs** | Scalar | Beautiful OpenAPI documentation |
 | **🔗 MCP** | Model Context Protocol | External AI client integration |
 | **🏃 Runtime** | Bun 1.3.5 | Fast, native TypeScript runtime |
@@ -167,13 +172,10 @@ hare/
 │   ├── api/                    # API layer
 │   ├── app/                    # App components & widgets
 │   ├── auth/                   # Authentication
-│   ├── cli/                    # CLI tooling
 │   ├── config/                 # Centralized configuration
 │   ├── db/                     # Database schema & client
-│   ├── docs/                   # Documentation
 │   ├── email/                  # Email services
 │   ├── sdk/                    # Hare SDK
-│   ├── security/               # Security utilities
 │   ├── testing/                # Test utilities
 │   ├── tools/                  # Agent tool implementations
 │   ├── types/                  # Shared TypeScript types
@@ -363,14 +365,14 @@ The entire app runs as a single Vite + TanStack application deployed to Cloudfla
 │  │                 ⚛️ React Frontend                        │   │
 │  │  • Dashboard pages (TanStack Router)                     │   │
 │  │  • shadcn/ui components                                  │   │
-│  │  • Hono RPC client for type-safe API calls               │   │
+│  │  • Eden Treaty client for type-safe API calls            │   │
 │  │  • TanStack Query for data fetching                      │   │
 │  └─────────────────────────────────────────────────────────┘   │
 │                              │                                  │
 │                              ▼                                  │
 │  ┌─────────────────────────────────────────────────────────┐   │
-│  │           🔌 /api/[[...route]] (Hono)                    │   │
-│  │  • REST endpoints with OpenAPI/Scalar docs               │   │
+│  │           🔌 /api/* (Elysia)                             │   │
+│  │  • REST endpoints with OpenAPI docs                      │   │
 │  │  • Better Auth handlers                                  │   │
 │  │  • Zod validation                                        │   │
 │  │  • Type-safe RPC exports                                 │   │
@@ -389,9 +391,9 @@ The entire app runs as a single Vite + TanStack application deployed to Cloudfla
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-### 🔌 Hono API
+### 🔌 Elysia API
 
-The API is built with Hono and runs directly on Cloudflare Workers via the Vite plugin:
+The API is built with Elysia (`packages/api/src/elysia`) and runs directly on Cloudflare Workers via the Vite plugin:
 
 ```typescript
 // apps/web/src/server.ts
@@ -400,18 +402,18 @@ import { app } from '@hare/api'
 export default app
 ```
 
-### 🎯 oRPC Type-Safe Client
+### 🎯 Eden Treaty Client
 
-Type-safe API calls from React components using oRPC:
+Type-safe API calls from React components using Eden Treaty:
 
 ```typescript
-// packages/api/src/orpc/client.ts
-import { createORPCClient } from '@orpc/client'
-import type { AppRouter } from './routers'
+// packages/api/src/elysia/client.ts
+import { treaty } from '@elysiajs/eden'
+import type { App } from './app'
 
-export const orpc = createORPCClient<AppRouter>(/* ... */)
+export const client = treaty<App>(getBaseURL())
 
-// Usage via React Query hooks in packages/app/shared/api/orpc-hooks.ts
+// Usage via React Query hooks in packages/app/shared/api/eden-hooks.ts
 ```
 
 ### 🔄 Data Flow
@@ -423,10 +425,10 @@ User Request (Browser)
 ⚛️ React Page (TanStack Router)
     │
     ▼
-🔌 oRPC Client (Type-safe)
+🔌 Eden Treaty Client (Type-safe)
     │
     ▼
-🛣️ Hono API Route
+🛣️ Elysia API Route
     │
     ├──▶ 🔐 Better Auth (session validation)
     ├──▶ 💾 Drizzle ORM (D1 queries)
@@ -934,36 +936,32 @@ bun run clean:cache      # Remove build caches (.turbo)
 
 ### Adding a New API Route
 
-1. Create route file in `packages/api/src/routes/` (for Hono routes) or `packages/api/src/orpc/routers/` (for oRPC routes):
+1. Create a route file in `packages/api/src/elysia/routes/`:
 
 ```typescript
-// packages/api/src/routes/example.ts
-import { Hono } from 'hono'
-import { zValidator } from '@hono/zod-validator'
+// packages/api/src/elysia/routes/example.ts
+import { Elysia } from 'elysia'
 import { z } from 'zod'
+import { writePlugin } from '../context'
 
-const app = new Hono()
-  .get('/', async (c) => {
-    return c.json({ items: [] })
+export const exampleRoutes = new Elysia({ prefix: '/example', name: 'example-routes' })
+  .use(writePlugin)
+  .get('/', () => ({ items: [] }))
+  .post('/', ({ body }) => ({ id: 'xxx', name: body.name }), {
+    body: z.object({ name: z.string() }),
   })
-  .post('/', zValidator('json', z.object({ name: z.string() })), async (c) => {
-    const { name } = c.req.valid('json')
-    return c.json({ id: 'xxx', name })
-  })
-
-export default app
 ```
 
-2. Mount in main app:
+2. Mount it in the main app:
 
 ```typescript
-// packages/api/src/index.ts
-import example from './routes/example'
+// packages/api/src/elysia/app.ts
+import { exampleRoutes } from './routes/example'
 
-app.route('/example', example)
+app.use(exampleRoutes)
 ```
 
-3. Use with oRPC client hooks in `packages/app/shared/api/orpc-hooks.ts`
+3. Call it through the Eden Treaty client and the hooks in `packages/app/shared/api/eden-hooks.ts`
 
 ### Adding a shadcn Component
 
@@ -1230,7 +1228,7 @@ All core infrastructure is in place and production-ready:
   - [x] Tool registry and agent-tool associations
   - [x] Conversation history and message storage
   - [x] Deployment tracking and usage metrics
-- [x] 🔌 **Type-Safe API** - Hono with OpenAPI + RPC client
+- [x] 🔌 **Type-Safe API** - Elysia with OpenAPI + Eden Treaty client
   - [x] 11 complete route modules: agents, workspaces, tools, chat, usage, auth, analytics, health, mcp, agent-ws, dev
   - [x] Zod validation on all endpoints
   - [x] Middleware for auth and workspace context
@@ -1448,7 +1446,7 @@ Key architecture choices and the reasoning behind them:
 | **State** | Durable Objects | Persistent agent state, hibernation, real-time sync |
 | **Database** | D1 (SQLite) | Co-located with Workers, zero network latency, familiar SQL |
 | **ORM** | Drizzle | Type-safe, SQLite-compatible, excellent DX |
-| **API Framework** | Hono | Ultrafast, Workers-native, OpenAPI support, RPC client |
+| **API Framework** | Elysia | Workers-compatible, OpenAPI support, end-to-end types via Eden Treaty |
 | **Auth** | Better Auth | Open source, self-hosted, TypeScript-first |
 | **AI SDK** | Vercel AI SDK | Streaming primitives, tool calling, provider-agnostic |
 | **MCP** | Model Context Protocol | Standard for AI client integration (Claude, Cursor) |
@@ -1458,10 +1456,10 @@ Key architecture choices and the reasoning behind them:
 
 **Why not X?**
 
-- **Why not Express/Fastify?** Hono is 10x smaller and designed for edge runtimes
+- **Why not Express/Fastify?** Elysia runs on Workers and is built for Web-standard runtimes
 - **Why not Prisma?** Drizzle has better SQLite/D1 support and smaller bundle size
 - **Why not Clerk/Auth0?** Better Auth is self-hosted (no vendor lock-in) and free
-- **Why not tRPC?** Hono RPC provides similar type-safety with OpenAPI compatibility
+- **Why not tRPC?** Eden Treaty provides similar type-safety with OpenAPI compatibility
 - **Why not Postgres?** D1 offers zero-latency from Workers; Postgres would add network hops
 - **Why Cloudflare Agents SDK?** Native Durable Object integration, WebSocket hibernation, built-in scheduling
 - **Why MCP?** Industry standard for AI tool sharing, works with Claude Desktop, Cursor, and more
@@ -1658,7 +1656,7 @@ MIT License - see [LICENSE](LICENSE) for details.
 - 💾 [Drizzle ORM](https://orm.drizzle.team/) - TypeScript ORM for SQL databases
 - 🔐 [Better Auth](https://www.better-auth.com/) - Modern authentication for TypeScript
 - 🎨 [shadcn/ui](https://ui.shadcn.com/) - Beautifully designed components
-- 🔌 [Hono](https://hono.dev/) - Ultrafast web framework for the edge
+- 🔌 [Elysia](https://elysiajs.com/) - Ergonomic, type-safe web framework
 - 🐇 [Bun](https://bun.sh/) - Fast all-in-one JavaScript runtime
 
 ---

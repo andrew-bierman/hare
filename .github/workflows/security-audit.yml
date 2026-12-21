@@ -116,33 +116,6 @@ jobs:
           # This prevents failures when Code Scanning isn't configured
         continue-on-error: true
 
-  security-tests:
-    name: Security Unit Tests
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Run security tests
-        run: |
-          echo "🧪 Running security-specific tests..."
-          bun run test packages/security
-
   security-headers-check:
     name: Security Headers Check
     runs-on: ubuntu-latest
@@ -163,32 +136,12 @@ jobs:
             exit 1
           fi
 
-      - name: Check CSRF protection
-        run: |
-          echo "🛡️ Checking CSRF protection..."
-          if [ -f "packages/security/src/csrf.ts" ]; then
-            echo "✅ CSRF protection module exists"
-          else
-            echo "❌ CSRF protection module missing"
-            exit 1
-          fi
-
-      - name: Check password validation
-        run: |
-          echo "🔑 Checking password validation..."
-          if [ -f "packages/security/src/password.ts" ]; then
-            echo "✅ Password validation module exists"
-          else
-            echo "❌ Password validation module missing"
-            exit 1
-          fi
-
   summary:
     name: Security Audit Summary
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [dependency-audit, secret-scanning, codeql-analysis, security-tests, security-headers-check]
+    needs: [dependency-audit, secret-scanning, codeql-analysis, security-headers-check]
     if: always()
     steps:
       - name: Generate summary
@@ -201,9 +154,6 @@ jobs:
 
           # Check if any critical jobs failed (excluding expected failures)
           if [[ "${{ needs.dependency-audit.result }}" == "failure" ]]; then
-            OVERALL_STATUS="failure"
-          fi
-          if [[ "${{ needs.security-tests.result }}" == "failure" ]]; then
             OVERALL_STATUS="failure"
           fi
 
@@ -224,5 +174,4 @@ jobs:
           echo "- Dependency audit: ${{ needs.dependency-audit.result }}" >> $GITHUB_STEP_SUMMARY
           echo "- Secret scanning: ${{ needs.secret-scanning.result }} (⚠️ may fail if no new commits)" >> $GITHUB_STEP_SUMMARY
           echo "- CodeQL analysis: ${{ needs.codeql-analysis.result }} (⚠️ requires code scanning to be enabled)" >> $GITHUB_STEP_SUMMARY
-          echo "- Security tests: ${{ needs.security-tests.result }}" >> $GITHUB_STEP_SUMMARY
           echo "- Security headers check: ${{ needs.security-headers-check.result }} (⚠️ only runs on PRs)" >> $GITHUB_STEP_SUMMARY

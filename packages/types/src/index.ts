@@ -56,7 +56,6 @@ export {
 	// API response types
 	ApiErrorSchema,
 	type ApiKey,
-	type ApiKeyEnv,
 	type ApiKeyInfo,
 	ApiKeyInfoSchema,
 	type ApiKeyPermissions,
@@ -69,7 +68,6 @@ export {
 	ApiKeyWithSecretSchema,
 	type ApiSuccess,
 	ApiSuccessSchema,
-	type AuthEnv,
 	type AuthSession,
 	AuthSessionSchema,
 	type AuthUser,
@@ -104,7 +102,6 @@ export {
 	ExecutionResultSchema,
 	type ExecutionStatus,
 	ExecutionStatusSchema,
-	type HonoEnv,
 	type InvitationStatus,
 	InvitationStatusSchema,
 	isMessageRole,
@@ -116,8 +113,6 @@ export {
 	MessageRoleSchema,
 	// OAuth types
 	type OAuthProviders,
-	type OptionalAuthEnv,
-	type OrpcEnv,
 	type Schedule,
 	type ScheduleExecution,
 	ScheduleExecutionSchema,
@@ -144,7 +139,6 @@ export {
 	// Usage types
 	UsageSummarySchema,
 	type Workspace,
-	type WorkspaceEnv,
 	type WorkspaceInfo,
 	WorkspaceInfoSchema,
 	type WorkspaceInvitation,
@@ -156,7 +150,6 @@ export {
 	WorkspaceRoleSchema,
 	// Workspace types
 	WorkspaceSchema,
-	// Hono env types
 	type WorkspaceVariables,
 } from './api'
 // Database types

@@ -5,8 +5,6 @@
  * Keep in sync with wrangler.jsonc bindings.
  */
 
-import type { RateLimitBinding } from '@elithrar/workers-hono-rate-limit'
-
 /**
  * Cloudflare environment bindings interface.
  * Defines all bindings available in the Workers runtime.
@@ -32,9 +30,9 @@ export interface CloudflareEnv {
 	HARE_AGENT: DurableObjectNamespace
 	MCP_AGENT: DurableObjectNamespace
 	// Rate Limiters
-	RATE_LIMITER: RateLimitBinding
-	RATE_LIMITER_STRICT: RateLimitBinding
-	RATE_LIMITER_CHAT: RateLimitBinding
+	RATE_LIMITER: RateLimit
+	RATE_LIMITER_STRICT: RateLimit
+	RATE_LIMITER_CHAT: RateLimit
 	// AI Gateway ID
 	AI_GATEWAY_ID?: string
 	// Environment variables

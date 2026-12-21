@@ -100,9 +100,6 @@ export {
 	writePlugin,
 } from './context'
 
-// Note: Hono-specific helpers (accepts, cookie, permissions, responses, testing)
-// were removed during the Elysia migration. Use Elysia's built-in equivalents.
-
 // Re-export services (excluding MemoryMetadataSchema which conflicts with schemas)
 export {
 	type BillingUsageStats,

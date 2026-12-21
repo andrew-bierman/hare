@@ -75,12 +75,10 @@
 		"@testing-library/react": "^16.0.0",
 		"@types/react": "catalog:",
 		"@types/react-dom": "catalog:",
-		"hono": "catalog:",
 		"typescript": "catalog:",
 		"vitest": "catalog:"
 	},
 	"peerDependencies": {
-		"@tanstack/react-router": "^1.120.5",
-		"hono": "^4.11.3"
+		"@tanstack/react-router": "^1.120.5"
 	}
 }

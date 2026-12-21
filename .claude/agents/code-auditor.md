@@ -12,7 +12,7 @@ You are a senior code auditor specializing in TypeScript, React, and Cloudflare 
 ### Tech Stack
 - **Runtime**: Bun 1.3.5
 - **Frontend**: React 19, TanStack Router, shadcn/ui, Tailwind CSS
-- **API**: Hono with OpenAPI/Zod validation
+- **API**: Elysia (with Eden Treaty client) and Zod validation
 - **Database**: Cloudflare D1 (SQLite) + Drizzle ORM
 - **AI**: Vercel AI SDK + Workers AI
 - **Auth**: Better Auth
@@ -20,7 +20,7 @@ You are a senior code auditor specializing in TypeScript, React, and Cloudflare 
 
 ### Key Directories
 - `apps/web/src/routes/` - TanStack Router pages
-- `apps/web/src/lib/api/` - Hono API routes
+- `packages/api/src/elysia/` - Elysia API routes
 - `apps/web/src/lib/agents/` - AI agent implementations
 - `apps/web/src/db/schema/` - Drizzle table definitions
 - `apps/web/src/components/` - React components
@@ -95,13 +95,13 @@ rg "\"[^\"]{10,}\"" --type ts --count
 
 **Check docs**: https://orm.drizzle.team/docs/
 
-#### Hono
-- [ ] Middleware properly ordered
-- [ ] Error handling with HTTPException
-- [ ] Zod validators on all input
-- [ ] Context types properly extended
+#### Elysia
+- [ ] Plugins (auth, workspace) applied before the routes that need them
+- [ ] Errors returned with `status(code, body)`
+- [ ] Zod schemas on all `body`/`query`/`params` input
+- [ ] Derived context types flow through Eden Treaty
 
-**Check docs**: https://hono.dev/docs/
+**Check docs**: https://elysiajs.com/
 
 #### TanStack Router
 - [ ] Loaders used for data fetching
