@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest'
+import { mcpUrlProblem, normalizeMcpHost } from './mcp-url'
+
+describe('normalizeMcpHost', () => {
+	it('extracts lowercased hostnames from bare hosts and URL origins', () => {
+		expect(normalizeMcpHost('Hare.Example.COM.')).toBe('hare.example.com')
+		expect(normalizeMcpHost('https://Hare-Agents.Example.COM:8443/path')).toBe(
+			'hare-agents.example.com',
+		)
+		expect(normalizeMcpHost('hare.example.com:8787')).toBe('hare.example.com')
+		expect(normalizeMcpHost('   ')).toBe('')
+		expect(normalizeMcpHost('https://[invalid')).toBe('')
+	})
+})
+
+describe('mcpUrlProblem', () => {
+	const hosted = {
+		hareHosts: ['hare.biermancollective.com', 'hare-agents.biermancollective.com'],
+	}
+
+	it('allows sibling subdomains and the apex of biermancollective.com', () => {
+		expect(mcpUrlProblem('https://pigeon.biermancollective.com/mcp', hosted)).toBeNull()
+		expect(mcpUrlProblem('https://biermancollective.com/mcp', hosted)).toBeNull()
+	})
+
+	it('refuses configured hare hosts, their subdomains, and api.cloudflare.com', () => {
+		expect(mcpUrlProblem('https://hare.biermancollective.com/mcp', hosted)).toMatch('hare')
+		expect(mcpUrlProblem('https://mcp.hare.biermancollective.com/mcp', hosted)).toMatch('hare')
+		expect(mcpUrlProblem('https://hare-agents.biermancollective.com/mcp', hosted)).toMatch('hare')
+		expect(mcpUrlProblem('https://sub.hare-agents.biermancollective.com/mcp', hosted)).toMatch(
+			'hare',
+		)
+		expect(mcpUrlProblem('https://api.cloudflare.com/client/v4', hosted)).toMatch('hare')
+		expect(mcpUrlProblem('https://sub.api.cloudflare.com/mcp', hosted)).toMatch('hare')
+	})
+
+	it('supports self-hosted deployments with other domains', () => {
+		const selfHost = {
+			hareHosts: ['https://hare.acme.dev', 'https://agents.acme.dev:8443'],
+		}
+		expect(mcpUrlProblem('https://hare.acme.dev/mcp', selfHost)).toMatch('hare')
+		expect(mcpUrlProblem('https://agents.acme.dev/mcp', selfHost)).toMatch('hare')
+		expect(mcpUrlProblem('https://api.cloudflare.com/client/v4', selfHost)).toMatch('hare')
+		expect(mcpUrlProblem('https://pigeon.acme.dev/mcp', selfHost)).toBeNull()
+		expect(mcpUrlProblem('https://hare.biermancollective.com/mcp', selfHost)).toBeNull()
+	})
+
+	it('keeps existing https, IP, and private hostname checks', () => {
+		expect(mcpUrlProblem('not a url', hosted)).toMatch('Not a URL')
+		expect(mcpUrlProblem('http://mcp.example.org/mcp', hosted)).toMatch('https')
+		expect(mcpUrlProblem('https://10.0.0.1/mcp', hosted)).toMatch('IP')
+		expect(mcpUrlProblem('https://[::1]/mcp', hosted)).toMatch('IP')
+		expect(mcpUrlProblem('https://localhost/mcp', hosted)).toMatch('public')
+		expect(mcpUrlProblem('https://mcp.internal/mcp', hosted)).toMatch('public')
+		expect(mcpUrlProblem('https://mcp.local/mcp', hosted)).toMatch('public')
+		expect(mcpUrlProblem('https://intranet/mcp', hosted)).toMatch('public')
+	})
+})

@@ -12,6 +12,8 @@ declare namespace Cloudflare {
 		BETTER_AUTH_SECRET?: string
 		/** Public origin of hare-web, e.g. https://hare.biermancollective.com. */
 		BETTER_AUTH_URL?: string
+		/** Public origin of hare-agents, e.g. https://hare-agents.biermancollective.com. */
+		HARE_AGENTS_ORIGIN?: string
 		GITHUB_CLIENT_ID?: string
 		GITHUB_CLIENT_SECRET?: string
 		/** Comma-separated numeric GitHub user ids allowed to sign in. Empty means nobody. */

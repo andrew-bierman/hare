@@ -869,7 +869,7 @@ export class HareChat extends VoiceThink<Env> {
 		})
 	}
 
-	/** Why hare refuses a server's URL, or null; the hare-web host is hare's own. */
+	/** Why hare refuses a server's URL, or null; hare-web and hare-agents hosts are hare's own. */
 	#mcpProblem(url: string) {
 		const origin = this.env.HARE_WEB_ORIGIN?.trim()
 		if (!origin) return 'HARE_WEB_ORIGIN is not configured on hare-agents.'
@@ -879,7 +879,9 @@ export class HareChat extends VoiceThink<Env> {
 		} catch {
 			return `HARE_WEB_ORIGIN is not a valid URL: ${origin}`
 		}
-		return mcpUrlProblem(url, hostname)
+		const agentsOrigin = this.env.HARE_AGENTS_ORIGIN?.trim()
+		const hareHosts = agentsOrigin ? [hostname, agentsOrigin] : [hostname]
+		return mcpUrlProblem(url, { hareHosts })
 	}
 
 	/**

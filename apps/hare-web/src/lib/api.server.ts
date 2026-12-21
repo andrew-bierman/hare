@@ -26,10 +26,14 @@ export function getApi() {
 		const auth = getAuth()
 		const db = createDb(env.DB)
 		const mode = parseHareMode(env.HARE_MODE)
+		const hareHosts = [env.BETTER_AUTH_URL, env.HARE_AGENTS_ORIGIN].filter((v): v is string =>
+			Boolean(v?.trim()),
+		)
 		cachedApi = createApi({
 			db,
 			ai: env.AI,
 			background: waitUntil,
+			hareHosts,
 			mode,
 			launched: isLaunched(env),
 			signInConfig: {
