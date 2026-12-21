@@ -3,32 +3,15 @@ import { env, exports } from 'cloudflare:workers'
 import { createDb } from '@hare/data'
 import { member as memberTable } from '@hare/data/auth-schema'
 import { ledgerEntries, orgBilling } from '@hare/data/schema'
-import { makeSignature } from 'better-auth/crypto'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { createAuth, isAllowedGithubId } from '../src/lib/auth'
+import { isAllowedGithubId } from '../src/lib/auth'
 import { requireMember, requirePlatformAdmin, requireSession } from '../src/lib/auth-guards'
+import { auth, signUp } from './helpers'
 
-const auth = createAuth(env)
 const db = createDb(env.DB)
 
 beforeAll(() => applyD1Migrations(env.DB, env.TEST_MIGRATIONS))
-
-/** Creates a user through Better Auth (so the user hooks run), plus a signed session cookie. */
-async function signUp(email: string, extra: Record<string, unknown> = {}) {
-	const ctx = await auth.$context
-	const user = await ctx.internalAdapter.createUser({
-		email,
-		name: email,
-		emailVerified: true,
-		...extra,
-	})
-	const session = await ctx.internalAdapter.createSession(user.id)
-	const headers = new Headers({
-		cookie: `${ctx.authCookies.sessionToken.name}=${session.token}.${await makeSignature(session.token, ctx.secret)}`,
-	})
-	return { user, session, headers }
-}
 
 describe('sign-up', () => {
 	it('creates a personal org with its billing row, owned by the user and active on the session', async () => {

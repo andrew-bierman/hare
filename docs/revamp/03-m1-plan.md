@@ -71,8 +71,12 @@ packages/
   `maxWorkers: 3`, as Tern does. Pure packages test in workerd too.
 - **Local dev.** hare-web runs hare-agents as an auxiliary Worker through `@cloudflare/vite-plugin`, so one
   `bun run dev` serves both Workers.
-- **Not in M1:** no service binding between the Workers. The browser talks to the agent DO over WebSocket, and
-  callables cover per-user state (memory, MCP status, history), as in Tern.
+- **How the browser reaches hare-agents (decided in F4).** hare-web's entry (`apps/hare-web/src/server.ts`) passes
+  `/agents/*` to hare-agents over a service binding (`HARE_AGENTS`), so the browser opens the agent WebSocket on
+  hare-web's own origin. The same path works in `vite dev`, where the binding resolves to the auxiliary Worker and
+  nothing else can reach it, and in prod, where no second hostname, CORS or cookie scope is needed. The hop adds no
+  trust: hare-agents verifies the connect token itself. hare-agents must be deployed before the first hare-web
+  deploy that carries the binding. Per-user state still goes over the socket as callables, as in Tern.
 
 ## 2. Data (D1 `hare-db`, Drizzle)
 
@@ -224,7 +228,9 @@ export type AgentDefinition = z.infer<typeof AgentDefinitionV1>
   - `routeAgentRequest` uses `onBeforeConnect`/`onBeforeRequest` to verify the token. The verification copies
     openmemory's `readJwks` (`apps/api/src/mcp.ts`), which reads the `jwks` table from the shared D1, so there is
     no HTTP hop.
-  - The resolved `{className, name}` must equal `cls`/`do`. The `Origin` must be hare-web.
+  - The resolved `{className, name}` must equal `cls`/`do`. The token's `aud` is `hare-agents` and its `iss` is
+    hare-web's origin (`HARE_WEB_ORIGIN` in hare-agents, equal to `BETTER_AUTH_URL`). An `Origin` header, when
+    present, must be hare-web; native clients and same-origin GETs send none, so the token is the credential.
   - The hook strips client-sent `x-hare-*` headers and sets `x-hare-user`/`x-hare-org` for the DO.
   - The MCP OAuth callback path is the one unauthenticated route. The SDK validates its `state`.
 
@@ -550,6 +556,7 @@ Two Workers Builds projects on `andrew-bierman/hare`, both with root directory `
 Andrew's dashboard steps, which are not code:
 
 - Approve and watch the `hare-db` reset (R1); no new database is created.
+- Deploy hare-agents before hare-web (hare-web's `HARE_AGENTS` service binding needs it to exist).
 - Connect both Workers Builds projects, with build variables `BUN_VERSION=1.5.x` **[verify the image honors it]**.
 - Set secrets: `BETTER_AUTH_SECRET`, `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET` (a new GitHub OAuth app for the new
   hostname), and `AI_GATEWAY_ID=hare-prod`.

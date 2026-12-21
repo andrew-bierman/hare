@@ -2,6 +2,8 @@
 declare namespace Cloudflare {
 	interface Env {
 		DB: D1Database
+		/** hare-agents, which serves /agents/* for the browser (src/server.ts). */
+		HARE_AGENTS: Fetcher
 		BETTER_AUTH_SECRET?: string
 		/** Public origin of hare-web, e.g. https://hare.biermancollective.com. */
 		BETTER_AUTH_URL?: string

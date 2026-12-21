@@ -13,7 +13,14 @@ export default defineConfig(async () => {
 		plugins: [
 			cloudflareTest({
 				wrangler: { configPath: path.join(import.meta.dirname, 'test/wrangler.jsonc') },
-				miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+				miniflare: {
+					bindings: { TEST_MIGRATIONS: migrations },
+					// Stands in for hare-agents: echoes what reached it.
+					serviceBindings: {
+						HARE_AGENTS: (request: Request) =>
+							Response.json({ agents: new URL(request.url).pathname }),
+					},
+				},
 			}),
 			tanstackStart(),
 			react(),
