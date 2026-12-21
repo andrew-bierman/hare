@@ -1,7 +1,14 @@
 // The org ledger (plan §6): an append-only journal of integer micro-USD entries with a cached balance that is
 // only ever written in the same D1 batch (one transaction) as the entry that changes it. `ref` is the
 // idempotency key, so a replayed charge or grant inserts nothing and leaves the balance alone.
-import { assertMicro, dayStart, type HareMode, isTimeZone } from '@hare/kit'
+import {
+	assertMicro,
+	type CapMode,
+	dayStart,
+	type HareMode,
+	isTimeZone,
+	type TurnOrigin,
+} from '@hare/kit'
 import { and, eq, exists, gte, inArray, lt, or, sql, sum } from 'drizzle-orm'
 import type { Db } from './index'
 import { REFUSALS, type Refusal, type RefusalCode } from './refusals'
@@ -235,31 +242,64 @@ async function spentSince(db: Db, input: { orgId: string; agentId?: string; sinc
 }
 
 /**
- * The turn and step gate. Refuses when the org or agent is suspended, the balance is not positive, or today's
- * org or agent spend has reached its cap. Caps are read from the ledger itself, so a cap and the balance never
- * disagree; "today" starts at midnight in the org's timezone for both caps.
+ * Outcome of evaluating the ledger spend gate. `downgraded` is true in `soft_events` mode when an event turn
+ * has reached the agent's daily cap (so it runs on the cheaper fallback model) but is still below the hard
+ * ceiling.
  */
-export async function spendGate(
+export type SpendGateDecision =
+	{ action: 'allow'; downgraded: boolean } | { action: 'refuse'; refusal: Refusal }
+
+/**
+ * Evaluates the turn and step gate. Refuses when the org or agent is suspended, the balance is not positive,
+ * or today's org spend has reached the org cap.
+ *
+ * For the agent's own cap:
+ * - In `hard` mode (default), stops every turn once today's agent spend reaches `agentCapMicroUsd`.
+ * - In `soft_events` mode, `user` turns are never blocked by the agent's daily cap; `event` turns downgrade
+ *   to the fallback model once `agentCapMicroUsd` is reached and stop only at `eventCeilingMicroUsd`.
+ *
+ * Caps are read from the ledger itself, so a cap and the balance never disagree; "today" starts at midnight
+ * in the org's timezone for both caps.
+ */
+export async function evaluateSpendGate(
 	db: Db,
 	input: {
 		orgId: string
 		agentId: string
 		/** The agent's daily cap; null for none. */
 		agentCapMicroUsd: number | null
+		/** How the agent's daily cap applies (`hard` by default). */
+		capMode?: CapMode
+		/** Hard ceiling for event turns in `soft_events` mode; null for no separate ceiling. */
+		eventCeilingMicroUsd?: number | null
+		/** Who started the turn (`user` by default). */
+		origin?: TurnOrigin
 		now?: number
 		/** A cost already incurred but not yet posted (the step that just ran), counted as spent. */
 		pendingMicroUsd?: number
 		/** In `"self"` mode, skips the `no_balance` check while keeping suspension and daily caps. */
 		mode?: HareMode
 	},
-): Promise<Refusal | null> {
-	const { orgId, agentId, agentCapMicroUsd, now = Date.now(), mode } = input
+): Promise<SpendGateDecision> {
+	const {
+		orgId,
+		agentId,
+		agentCapMicroUsd,
+		capMode = 'hard',
+		eventCeilingMicroUsd = null,
+		origin = 'user',
+		now = Date.now(),
+		mode,
+	} = input
 	const pending = assertMicro(input.pendingMicroUsd ?? 0, 'pending cost')
 	const [[org], [agent]] = await Promise.all([
 		db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId)),
 		db.select({ status: agents.status }).from(agents).where(eq(agents.id, agentId)),
 	])
-	const refuse = (code: RefusalCode): Refusal => ({ code, message: REFUSALS[code] })
+	const refuse = (code: RefusalCode): SpendGateDecision => ({
+		action: 'refuse',
+		refusal: { code, message: REFUSALS[code] },
+	})
 	if (org?.status === 'suspended') return refuse('org_suspended')
 	if (agent?.status === 'suspended') return refuse('agent_suspended')
 	if (mode !== 'self' && (!org || org.balanceMicroUsd - pending <= 0)) return refuse('no_balance')
@@ -271,9 +311,30 @@ export async function spendGate(
 	])
 	if (org && org.dailyCapMicroUsd !== null && orgSpent + pending >= org.dailyCapMicroUsd)
 		return refuse('org_cap')
-	if (agentCapMicroUsd !== null && agentSpent + pending >= agentCapMicroUsd)
-		return refuse('agent_cap')
-	return null
+	const totalAgent = agentSpent + pending
+	if (capMode === 'soft_events') {
+		if (origin === 'user') return { action: 'allow', downgraded: false }
+		if (eventCeilingMicroUsd !== null && totalAgent >= eventCeilingMicroUsd)
+			return refuse('agent_cap')
+		return {
+			action: 'allow',
+			downgraded: agentCapMicroUsd !== null && totalAgent >= agentCapMicroUsd,
+		}
+	}
+	if (agentCapMicroUsd !== null && totalAgent >= agentCapMicroUsd) return refuse('agent_cap')
+	return { action: 'allow', downgraded: false }
+}
+
+/**
+ * The turn and step gate returning a `Refusal` when blocked, or `null` when allowed. See `evaluateSpendGate`
+ * when the caller also needs the `downgraded` flag for `soft_events` mode.
+ */
+export async function spendGate(
+	db: Db,
+	input: Parameters<typeof evaluateSpendGate>[1],
+): Promise<Refusal | null> {
+	const decision = await evaluateSpendGate(db, input)
+	return decision.action === 'refuse' ? decision.refusal : null
 }
 
 /** The org's markup in basis points. */

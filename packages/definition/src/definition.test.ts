@@ -1,4 +1,4 @@
-import { VOICE_TURN_INSTRUCTIONS } from '@hare/kit'
+import { effectiveEventCeilingUsd, VOICE_TURN_INSTRUCTIONS } from '@hare/kit'
 import { describe, expect, it } from 'vitest'
 import inputSchemaFile from '../schema/agent-definition.v1.input.schema.json'
 import outputSchemaFile from '../schema/agent-definition.v1.schema.json'
@@ -61,6 +61,12 @@ describe('AgentDefinitionV1', () => {
 			noProgressBudgetMs: 600_000,
 			maxConcurrent: 2,
 		})
+		expect(def.limits).toEqual({
+			dailyCapUsd: 5,
+			capMode: 'hard',
+			eventHardCeilingUsd: null,
+		})
+		expect(effectiveEventCeilingUsd(def.limits)).toBe(10)
 		expect(def.timezone).toBe('UTC')
 	})
 
@@ -113,6 +119,8 @@ describe('AgentDefinitionV1', () => {
 		],
 		['time zone', { timezone: 'Mars/Olympus' }],
 		['daily cap', { limits: { dailyCapUsd: -1 } }],
+		['cap mode', { limits: { capMode: 'always_free' } }],
+		['event hard ceiling', { limits: { eventHardCeilingUsd: -1 } }],
 	])('rejects an out-of-bounds %s', (_, patch) => {
 		expect(AgentDefinitionV1.safeParse({ ...minimal, ...patch }).success).toBe(false)
 	})
@@ -126,6 +134,19 @@ describe('AgentDefinitionV1', () => {
 		})
 		expect(def.loop.maxSteps).toBe(25)
 		expect(def.session.overflowGuardTokens).toBe(0)
+	})
+
+	it('accepts soft_events cap mode and computes the effective event ceiling', () => {
+		const def = parseDefinition({
+			...minimal,
+			limits: { dailyCapUsd: 4, capMode: 'soft_events', eventHardCeilingUsd: 12 },
+		})
+		expect(def.limits).toEqual({
+			dailyCapUsd: 4,
+			capMode: 'soft_events',
+			eventHardCeilingUsd: 12,
+		})
+		expect(effectiveEventCeilingUsd(def.limits)).toBe(12)
 	})
 
 	it('requires fewer recent tokens than the compaction trigger', () => {

@@ -353,6 +353,24 @@
 					"type": "number",
 					"minimum": 0,
 					"maximum": 1000
+				},
+				"capMode": {
+					"default": "hard",
+					"type": "string",
+					"enum": ["hard", "soft_events"]
+				},
+				"eventHardCeilingUsd": {
+					"default": null,
+					"anyOf": [
+						{
+							"type": "number",
+							"minimum": 0,
+							"maximum": 10000
+						},
+						{
+							"type": "null"
+						}
+					]
 				}
 			},
 			"additionalProperties": false

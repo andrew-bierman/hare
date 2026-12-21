@@ -96,6 +96,21 @@ const SETTINGS_LAYOUT: LayoutTab[] = [
 						hint: 'The most this agent may be charged in a day, in its time zone, as billed (markup included). A turn stops after the step that reaches it; 0 stops every turn.',
 						step: 0.5,
 					},
+					{
+						path: 'limits.capMode',
+						label: 'Cap mode',
+						hint: 'Hard stops every turn at the daily cap. Soft events never blocks user turns and downgrades event/schedule turns to the fallback model until the event hard ceiling.',
+						options: {
+							hard: 'Hard: stop every turn at the daily cap',
+							soft_events: 'Soft events: spare user turns; downgrade events until ceiling',
+						},
+					},
+					{
+						path: 'limits.eventHardCeilingUsd',
+						label: 'Event hard ceiling (USD)',
+						hint: 'Hard daily ceiling for event/schedule turns in soft events mode. Leave empty to use 2× the daily cap.',
+						step: 0.5,
+					},
 					{ path: 'timezone', label: 'Time zone', hint: 'IANA name, e.g. America/New_York.' },
 				],
 			},
@@ -363,6 +378,8 @@ function parseNumberSchema(
 				constants.push(branch.const)
 			} else if (branch.type === 'integer' || branch.type === 'number') {
 				ranges.push(branch)
+			} else if (branch.type === 'null') {
+				// Nullable numeric field (e.g. limits.eventHardCeilingUsd).
 			} else {
 				return null
 			}

@@ -223,6 +223,45 @@
 					"integer": false
 				}
 			},
+			"limits.capMode": {
+				"type": "Picker",
+				"props": {
+					"label": "Cap mode",
+					"hint": "Hard stops every turn at the daily cap. Soft events never blocks user turns and downgrades event/schedule turns to the fallback model until the event hard ceiling.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/limits/capMode"
+					},
+					"options": [
+						{
+							"value": "hard",
+							"label": "Hard: stop every turn at the daily cap",
+							"detail": null
+						},
+						{
+							"value": "soft_events",
+							"label": "Soft events: spare user turns; downgrade events until ceiling",
+							"detail": null
+						}
+					]
+				}
+			},
+			"limits.eventHardCeilingUsd": {
+				"type": "Stepper",
+				"props": {
+					"label": "Event hard ceiling (USD)",
+					"hint": "Hard daily ceiling for event/schedule turns in soft events mode. Leave empty to use 2× the daily cap.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/limits/eventHardCeilingUsd"
+					},
+					"min": 0,
+					"max": 10000,
+					"step": 0.5,
+					"scale": 1,
+					"integer": false
+				}
+			},
 			"timezone": {
 				"type": "TextField",
 				"props": {
@@ -241,7 +280,14 @@
 					"title": "Agent",
 					"footer": null
 				},
-				"children": ["name", "description", "limits.dailyCapUsd", "timezone"]
+				"children": [
+					"name",
+					"description",
+					"limits.dailyCapUsd",
+					"limits.capMode",
+					"limits.eventHardCeilingUsd",
+					"timezone"
+				]
 			},
 			"page-model": {
 				"type": "Page",
@@ -845,7 +891,9 @@
 					"turnInstructions": "This turn is a voice call: your reply is spoken aloud. Answer in a few short, plain sentences, as you would say them. Use no markdown, lists, tables, code, links or emoji. If the answer needs any of those, say so briefly and offer to put the details in the chat instead."
 				},
 				"limits": {
-					"dailyCapUsd": 5
+					"dailyCapUsd": 5,
+					"capMode": "hard",
+					"eventHardCeilingUsd": null
 				},
 				"subAgents": {
 					"agents": [],
