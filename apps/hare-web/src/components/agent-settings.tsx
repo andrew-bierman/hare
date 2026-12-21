@@ -11,7 +11,7 @@ import {
 } from '@hare/definition'
 import { formatCapReset } from '@hare/kit/browser'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ClientOnly } from '@tanstack/react-router'
+import { ClientOnly, useRouteContext } from '@tanstack/react-router'
 import {
 	CheckIcon,
 	ChevronsUpDownIcon,
@@ -64,9 +64,9 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { agentsQuery } from '@/lib/agent-queries'
 import { saveAgent } from '@/lib/agent-settings'
 import type { AgentSettings as Settings } from '@/lib/agent-settings.server'
-import { agentsQuery } from '@/lib/agent-queries'
 import { formatMicroUsd, formatTokenPrice } from '@/lib/format'
 import {
 	callQuery,
@@ -994,7 +994,8 @@ function SubAgentsSection({
 	value: AgentDefinition['subAgents']
 	onChange: (next: AgentDefinition['subAgents']) => void
 }) {
-	const { data: orgAgents } = useQuery(agentsQuery)
+	const { session } = useRouteContext({ from: '/_app' })
+	const { data: orgAgents } = useQuery(agentsQuery(session.session.activeOrganizationId ?? ''))
 	const [selectedId, setSelectedId] = useState('')
 	const agentsList = (orgAgents?.agents ?? []).filter(
 		(a) => a.id !== currentAgentId && a.status === 'active',

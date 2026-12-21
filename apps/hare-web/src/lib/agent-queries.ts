@@ -1,13 +1,22 @@
+import type { CreateAgentInput } from '@hare/core/schemas'
 import { queryOptions } from '@tanstack/react-query'
-import { getNewAgentOptions, listAgents } from './agents'
+import { apiClient, unwrap } from './api-client'
 
-export const agentsQuery = queryOptions({
-	queryKey: ['agents'],
-	queryFn: () => listAgents(),
-})
+export const agentsQuery = (orgId: string) =>
+	queryOptions({
+		queryKey: ['agents', orgId] as const,
+		queryFn: async () => unwrap(await (await apiClient()).orgs({ orgId }).agents.get()),
+		enabled: Boolean(orgId),
+	})
 
-export const newAgentOptionsQuery = queryOptions({
-	queryKey: ['agents', 'new-options'],
-	queryFn: () => getNewAgentOptions(),
-	staleTime: 5 * 60_000,
-})
+export const newAgentOptionsQuery = (orgId: string) =>
+	queryOptions({
+		queryKey: ['agents', orgId, 'new-options'] as const,
+		queryFn: async () => unwrap(await (await apiClient()).orgs({ orgId }).agents.options.get()),
+		staleTime: 5 * 60_000,
+		enabled: Boolean(orgId),
+	})
+
+export async function createAgentRequest(orgId: string, input: CreateAgentInput) {
+	return unwrap(await (await apiClient()).orgs({ orgId }).agents.post(input))
+}

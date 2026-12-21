@@ -1,3 +1,4 @@
+import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { CopyIcon, LinkIcon, Trash2Icon, UserIcon } from 'lucide-react'
@@ -18,7 +19,6 @@ import {
 } from '@/components/ui/item'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
-import { AGENT_ADMIN_ROLES } from '@/lib/agent-schema'
 import { createInviteLink, membersQuery, revokeInvite } from '@/lib/invites'
 
 /** Org roles as people read them. Better Auth's `admin` org role is shown as Manager so it isn't

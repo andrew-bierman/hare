@@ -1,5 +1,7 @@
 // An agent's settings, server side: the active definition with the live catalog it is edited against, and
 // save, which checks every model, speaker and URL against that catalog and writes a new immutable version.
+
+import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { catalogEfforts, type Db, offeredModels } from '@hare/data'
 import { agents, agentVersions, orgBilling } from '@hare/data/schema'
 import {
@@ -13,7 +15,7 @@ import { isTimeZone, type ModelSearch } from '@hare/kit'
 import { getTemplate } from '@hare/templates'
 import { APIError } from 'better-auth/api'
 import { and, eq, inArray, max } from 'drizzle-orm'
-import { AGENT_ADMIN_ROLES, SaveAgentInput } from './agent-schema'
+import { SaveAgentInput } from './agent-schema'
 import type { Ctx } from './agents.server'
 import type { OrgRole } from './auth-guards'
 import { requireMember } from './auth-guards'

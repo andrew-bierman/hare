@@ -1,0 +1,35 @@
+// Isomorphic Eden treaty client for `/api/v1`: over HTTP in the browser, in-process during SSR.
+import { treaty } from '@elysiajs/eden'
+import type { Api } from '@hare/core'
+import { createIsomorphicFn } from '@tanstack/react-start'
+
+/** Returns an Eden treaty client for `/api/v1`, forwarding the session cookie for in-process SSR GETs. */
+export const apiClient = createIsomorphicFn()
+	.client(async () => treaty<Api>(window.location.origin).api.v1)
+	.server(async () => {
+		const { getApi } = await import('./api.server')
+		const { getRequestHeaders } = await import('@tanstack/react-start/server')
+		const cookie = getRequestHeaders().get('cookie')
+		return treaty<Api>(getApi() as unknown as Api, {
+			headers: cookie ? { cookie } : undefined,
+		}).api.v1
+	})
+
+/** Unwraps an Eden `{ data, error }` response, throwing an Error with the server's message on failure. */
+export function unwrap<T>(result: {
+	data: T
+	error: unknown
+}): Exclude<T, null | { error: string; message: string }> {
+	if (result.error) {
+		const value =
+			typeof result.error === 'object' && 'value' in result.error ? result.error.value : undefined
+		const message =
+			value && typeof value === 'object' && 'message' in value && typeof value.message === 'string'
+				? value.message
+				: result.error instanceof Error
+					? result.error.message
+					: 'Request failed.'
+		throw new Error(message)
+	}
+	return result.data as Exclude<T, null | { error: string; message: string }>
+}

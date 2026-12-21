@@ -24,6 +24,7 @@ const PINNED_WORKSPACES = [
 	'packages/kit',
 	'packages/data',
 	'packages/templates',
+	'packages/core',
 ]
 
 function findPackageJsons(dir: string): string[] {

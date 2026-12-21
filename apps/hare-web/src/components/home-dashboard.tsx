@@ -1,3 +1,4 @@
+import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { useQuery } from '@tanstack/react-query'
 import { ChartAreaInteractive } from '@/components/chart-area-interactive'
 import { DataTable } from '@/components/data-table'
@@ -6,14 +7,13 @@ import { SectionCards } from '@/components/section-cards'
 import { SiteHeader } from '@/components/site-header'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
-import { AGENT_ADMIN_ROLES } from '@/lib/agent-schema'
 import { dailySpendQuery, usageSummaryQuery } from '@/lib/usage'
 
-export function HomeDashboard() {
+export function HomeDashboard({ orgId }: { orgId: string }) {
 	const summary = useQuery(usageSummaryQuery)
 	const daily = useQuery(dailySpendQuery)
-	const agents = useQuery(agentsQuery)
-	const options = useQuery(newAgentOptionsQuery)
+	const agents = useQuery(agentsQuery(orgId))
+	const options = useQuery(newAgentOptionsQuery(orgId))
 
 	const canCreate = agents.data ? AGENT_ADMIN_ROLES.includes(agents.data.role) : false
 	const error = summary.error ?? daily.error ?? agents.error
@@ -21,7 +21,7 @@ export function HomeDashboard() {
 	if (error) {
 		return (
 			<>
-				<SiteHeader title="Home">{canCreate ? <NewAgentDialog /> : null}</SiteHeader>
+				<SiteHeader title="Home">{canCreate ? <NewAgentDialog orgId={orgId} /> : null}</SiteHeader>
 				<div className="flex flex-1 flex-col gap-4 p-4 lg:p-6">
 					<Empty>
 						<EmptyHeader>
@@ -59,7 +59,7 @@ export function HomeDashboard() {
 
 	return (
 		<>
-			<SiteHeader title="Home">{canCreate ? <NewAgentDialog /> : null}</SiteHeader>
+			<SiteHeader title="Home">{canCreate ? <NewAgentDialog orgId={orgId} /> : null}</SiteHeader>
 			<div className="@container/main flex flex-1 flex-col gap-2">
 				<div className="flex flex-col gap-4 py-4 md:gap-6 md:py-6">
 					<SectionCards
@@ -75,7 +75,7 @@ export function HomeDashboard() {
 					<div className="px-4 lg:px-6">
 						<ChartAreaInteractive data={dailyData.days} timeZone={dailyData.timeZone} />
 					</div>
-					<DataTable data={tableRows} canCreate={canCreate} />
+					<DataTable data={tableRows} canCreate={canCreate} orgId={orgId} />
 				</div>
 			</div>
 		</>

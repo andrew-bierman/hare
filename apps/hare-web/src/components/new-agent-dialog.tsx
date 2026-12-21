@@ -1,4 +1,5 @@
 // "New agent": a template from the offered registry, a name, and a chat model from the priced catalog.
+import { CreateAgentInput } from '@hare/core/schemas'
 import { useForm } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -24,6 +25,7 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from '@/components/ui/dialog'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import {
 	Field,
 	FieldContent,
@@ -35,19 +37,16 @@ import {
 	FieldSet,
 	FieldTitle,
 } from '@/components/ui/field'
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
-import { CreateAgentInput } from '@/lib/agent-schema'
-import { createAgent } from '@/lib/agents'
+import { agentsQuery, createAgentRequest, newAgentOptionsQuery } from '@/lib/agent-queries'
 import { formatTokenPrice } from '@/lib/format'
 import { browserTimeZone } from '@/lib/usage'
 
-export function NewAgentDialog() {
+export function NewAgentDialog({ orgId }: { orgId: string }) {
 	const [open, setOpen] = useState(false)
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
@@ -64,20 +63,20 @@ export function NewAgentDialog() {
 						Start from a template. You can change everything but locked settings later.
 					</DialogDescription>
 				</DialogHeader>
-				{open ? <NewAgentForm onCreated={() => setOpen(false)} /> : null}
+				{open ? <NewAgentForm orgId={orgId} onCreated={() => setOpen(false)} /> : null}
 			</DialogContent>
 		</Dialog>
 	)
 }
 
-function NewAgentForm({ onCreated }: { onCreated: () => void }) {
+function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => void }) {
 	const queryClient = useQueryClient()
 	const navigate = useNavigate()
-	const options = useQuery(newAgentOptionsQuery)
+	const options = useQuery(newAgentOptionsQuery(orgId))
 	const create = useMutation({
-		mutationFn: (data: CreateAgentInput) => createAgent({ data }),
+		mutationFn: (data: CreateAgentInput) => createAgentRequest(orgId, data),
 		onSuccess: async (created, data) => {
-			await queryClient.invalidateQueries({ queryKey: agentsQuery.queryKey })
+			await queryClient.invalidateQueries({ queryKey: agentsQuery(orgId).queryKey })
 			toast.success(`Created ${data.name}`)
 			onCreated()
 			void navigate({ to: '/chat/$agentId', params: { agentId: created.id }, search: { setup: 1 } })

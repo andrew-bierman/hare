@@ -30,7 +30,15 @@ export interface DashboardAgentRow {
 	lastActivityMs: number | null
 }
 
-export function DataTable({ data, canCreate }: { data: DashboardAgentRow[]; canCreate: boolean }) {
+export function DataTable({
+	data,
+	canCreate,
+	orgId,
+}: {
+	data: DashboardAgentRow[]
+	canCreate: boolean
+	orgId: string
+}) {
 	const columns = React.useMemo<ColumnDef<DashboardAgentRow>[]>(
 		() => [
 			{
@@ -98,7 +106,7 @@ export function DataTable({ data, canCreate }: { data: DashboardAgentRow[]; canC
 					</EmptyHeader>
 					{canCreate ? (
 						<EmptyContent>
-							<NewAgentDialog />
+							<NewAgentDialog orgId={orgId} />
 						</EmptyContent>
 					) : null}
 				</Empty>

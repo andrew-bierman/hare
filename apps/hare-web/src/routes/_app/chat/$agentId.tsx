@@ -35,7 +35,8 @@ export const Route = createFileRoute('/_app/chat/$agentId')({
 
 function useAgentInfo() {
 	const { agentId } = Route.useParams()
-	const { data } = useQuery(agentsQuery)
+	const { session } = Route.useRouteContext()
+	const { data } = useQuery(agentsQuery(session.session.activeOrganizationId ?? ''))
 	const agent = data?.agents.find((a) => a.id === agentId)
 	return { name: agent?.name ?? 'Agent', timezone: agent?.timezone }
 }

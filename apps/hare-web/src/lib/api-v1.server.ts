@@ -3,6 +3,8 @@
 // jwt plugin signed with `aud` = apiAudience, verified here against the `jwks` table (no HTTP hop). Browser
 // sessions are not accepted: the web app uses server functions. Response shapes live in @hare/definition
 // (`apiV1*`) and are published as JSON Schema.
+
+import { AGENT_ADMIN_ROLES } from '@hare/core'
 import { type Db, type ModelKind, offeredModels } from '@hare/data'
 import { member, organization, user } from '@hare/data/auth-schema'
 import { readJwks } from '@hare/data/connect'
@@ -11,9 +13,7 @@ import type { ModelSearch } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { and, asc, eq } from 'drizzle-orm'
 import { createLocalJWKSet, jwtVerify } from 'jose'
-import { AGENT_ADMIN_ROLES } from './agent-schema'
 import { readAgentDefinition, saveAgentVersion } from './agent-settings.server'
-import { listAgentsIn } from './agents.server'
 import { type Auth, apiAudience } from './auth'
 import type { OrgRole } from './auth-guards'
 import { ensureCatalogFresh } from './catalog.server'
@@ -96,15 +96,6 @@ type Route = {
 
 const ROUTES: Route[] = [
 	{ method: 'GET', pattern: /^\/me$/, run: (ctx) => me(ctx) },
-	{
-		method: 'GET',
-		pattern: /^\/orgs\/([^/]+)\/agents$/,
-		run: async (ctx, [orgId]) => {
-			const { role } = await requireApiMember({ ...ctx, orgId })
-			const agents = await listAgentsIn(ctx.db, orgId)
-			return { role, agents: agents.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() })) }
-		},
-	},
 	{
 		method: 'GET',
 		pattern: /^\/catalog\/([^/]+)$/,
