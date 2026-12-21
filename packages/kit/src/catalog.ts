@@ -210,6 +210,14 @@ export function defaultEffort(model: Pick<CatalogModel, 'efforts'>): ReasoningEf
 	return model.efforts.find((effort) => effort !== 'none') ?? model.efforts[0] ?? null
 }
 
+/** Default chat model and fallback for new agents/templates (cheapest priced tool-calling pair). */
+export const DEFAULT_CHAT_MODEL_ID = '@cf/google/gemma-4-26b-a4b-it'
+export const DEFAULT_FALLBACK_CHAT_MODEL_ID = '@cf/meta/llama-4-scout-17b-16e-instruct'
+/** Placeholder model id used before an agent definition has loaded. */
+export const UNSET_MODEL_ID = '@cf/hare/unset'
+/** Speech-to-text model id that selects the Nova-3 transcriber over Flux. */
+export const NOVA3_STT_MODEL_ID = '@cf/deepgram/nova-3'
+
 /**
  * Built-in catalog used only until the first successful refresh: the models
  * Tern shipped with, at their Workers AI list prices when this was written.
@@ -376,7 +384,7 @@ async function search(ai: ModelSearch, task: string) {
 	for (let page = 1; page <= MAX_PAGES; page++) {
 		const batch = await ai.models({ task, per_page: PAGE_SIZE, page })
 		if (!Array.isArray(batch)) throw new Error('The model search returned no list')
-		raw.push(...batch)
+		raw.push(...(batch as unknown[]))
 		if (batch.length < PAGE_SIZE) break
 	}
 	return raw

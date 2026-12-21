@@ -1,3 +1,4 @@
+import { DEFAULT_CHAT_MODEL_ID, DEFAULT_FALLBACK_CHAT_MODEL_ID } from '@hare/kit/browser'
 import type { Template } from '../types'
 
 /** MCP connector hub: uses tools from connected MCP servers (`04-templates.md` §3). */
@@ -28,8 +29,8 @@ export const mcpConnectorTemplate = {
 		name: 'MCP Connector',
 		description: 'Uses tools from connected MCP servers and explains what each can do',
 		model: {
-			id: '@cf/google/gemma-4-26b-a4b-it',
-			fallbackId: '@cf/meta/llama-4-scout-17b-16e-instruct',
+			id: DEFAULT_CHAT_MODEL_ID,
+			fallbackId: DEFAULT_FALLBACK_CHAT_MODEL_ID,
 		},
 		instructions: MCP_CONNECTOR_INSTRUCTIONS,
 		tools: {

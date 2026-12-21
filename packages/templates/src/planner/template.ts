@@ -1,3 +1,4 @@
+import { DEFAULT_CHAT_MODEL_ID, DEFAULT_FALLBACK_CHAT_MODEL_ID } from '@hare/kit/browser'
 import type { Template } from '../types'
 
 /** Planner: tracks tasks in a writable block and sets reminders (`04-templates.md` §3). */
@@ -28,8 +29,8 @@ export const plannerTemplate = {
 		name: 'Planner',
 		description: 'Tracks tasks and sets reminders',
 		model: {
-			id: '@cf/google/gemma-4-26b-a4b-it',
-			fallbackId: '@cf/meta/llama-4-scout-17b-16e-instruct',
+			id: DEFAULT_CHAT_MODEL_ID,
+			fallbackId: DEFAULT_FALLBACK_CHAT_MODEL_ID,
 		},
 		instructions: PLANNER_INSTRUCTIONS,
 		blocks: [

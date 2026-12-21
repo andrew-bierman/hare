@@ -1,10 +1,11 @@
-import { formatCapReset, formatMicroUsd, microUsdToUsd } from '@hare/kit/browser'
+import { formatMicroUsd, microUsdToUsd } from '@hare/kit/browser'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { type ColumnDef, flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table'
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { CapReset, LocalDateTime } from '@/components/local-time'
 import { SiteHeader } from '@/components/site-header'
 import { TimeZoneCombobox } from '@/components/timezone-combobox'
 import { Badge } from '@/components/ui/badge'
@@ -76,7 +77,7 @@ function UsagePage() {
 			{
 				accessorKey: 'at',
 				header: 'Time',
-				cell: ({ row }) => new Date(row.original.at).toLocaleString(),
+				cell: ({ row }) => <LocalDateTime value={row.original.at} />,
 			},
 			{
 				accessorKey: 'agentName',
@@ -229,7 +230,9 @@ function UsagePage() {
 									) : (
 										<span>No org daily cap</span>
 									)}
-									<span>{formatCapReset(summary.data.timezone)}</span>
+									<span>
+										<CapReset timeZone={summary.data.timezone} />
+									</span>
 								</CardContent>
 							</Card>
 
@@ -243,11 +246,14 @@ function UsagePage() {
 								<CardContent className="flex flex-col gap-2 text-muted-foreground text-xs">
 									<span>
 										Since{' '}
-										{new Date(summary.data.todayStartMs).toLocaleString(undefined, {
-											timeZone: summary.data.timezone,
-											dateStyle: 'short',
-											timeStyle: 'short',
-										})}{' '}
+										<LocalDateTime
+											value={summary.data.todayStartMs}
+											options={{
+												timeZone: summary.data.timezone,
+												dateStyle: 'short',
+												timeStyle: 'short',
+											}}
+										/>{' '}
 										({summary.data.timezone})
 									</span>
 									<div className="flex flex-col gap-1 pt-1">

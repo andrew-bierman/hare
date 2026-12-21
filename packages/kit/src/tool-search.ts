@@ -77,7 +77,7 @@ export function createToolSearchTools(
 			},
 			toModelOutput: async ({ toolCallId, input, output }) => {
 				const own = renderer(input.name)?.toModelOutput
-				if (own) return own({ toolCallId, input: input.input, output } as never)
+				if (own) return own({ toolCallId, input: input.input as never, output: output as never })
 				return typeof output === 'string'
 					? { type: 'text', value: output }
 					: { type: 'json', value: (output ?? null) as never }

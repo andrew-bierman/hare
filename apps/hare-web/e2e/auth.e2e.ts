@@ -19,13 +19,18 @@ test('a GitHub account off the allowlist is told so', async ({ page }) => {
 	await expect(page.getByText('not on the allowlist')).toBeVisible()
 })
 
-test('sign out ends the session', async ({ page, member, isMobile }) => {
-	await page.goto('/')
-	await openSidebar(page, isMobile)
-	await page.getByRole('button', { name: new RegExp(member.user.email) }).click()
-	await page.getByRole('menuitem', { name: 'Sign out' }).click()
-	// Signed out, / is the public landing page.
-	await expect(page.getByRole('heading', { name: 'Hare', level: 1 })).toBeVisible()
-	await page.goto('/members')
-	await expect(page).toHaveURL(/\/sign-in/)
+test.describe('sign out', () => {
+	// Signing out ends the session mid-page, so requests that were in flight come back 401.
+	test.use({ allowConsoleErrors: true })
+
+	test('ends the session', async ({ page, member, isMobile }) => {
+		await page.goto('/')
+		await openSidebar(page, isMobile)
+		await page.getByRole('button', { name: new RegExp(member.user.email) }).click()
+		await page.getByRole('menuitem', { name: 'Sign out' }).click()
+		// Signed out, / is the public landing page.
+		await expect(page.getByRole('heading', { name: 'Hare', level: 1 })).toBeVisible()
+		await page.goto('/members')
+		await expect(page).toHaveURL(/\/sign-in/)
+	})
 })

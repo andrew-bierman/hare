@@ -1,3 +1,4 @@
+import { DEFAULT_CHAT_MODEL_ID, DEFAULT_FALLBACK_CHAT_MODEL_ID } from '@hare/kit/browser'
 import type { Template } from '../types'
 
 /** Support assistant: internal team support backed by a read-only `product` block (`04-templates.md` §3). */
@@ -29,8 +30,8 @@ export const supportTemplate = {
 		name: 'Support',
 		description: 'Internal support assistant backed by a read-only product block',
 		model: {
-			id: '@cf/google/gemma-4-26b-a4b-it',
-			fallbackId: '@cf/meta/llama-4-scout-17b-16e-instruct',
+			id: DEFAULT_CHAT_MODEL_ID,
+			fallbackId: DEFAULT_FALLBACK_CHAT_MODEL_ID,
 		},
 		instructions: SUPPORT_INSTRUCTIONS,
 		memory: {

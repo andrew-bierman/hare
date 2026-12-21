@@ -41,7 +41,8 @@ interface Posting {
 /** Writes an entry and moves the balance in one batch; false when the `ref` was already posted. */
 async function post(db: Db, p: Posting): Promise<boolean> {
 	assertMicro(p.microUsd)
-	if (p.baseMicroUsd != null) assertMicro(p.baseMicroUsd, 'base cost')
+	if (p.baseMicroUsd !== null && p.baseMicroUsd !== undefined)
+		assertMicro(p.baseMicroUsd, 'base cost')
 	const id = crypto.randomUUID()
 	const [, inserted] = await db.batch([
 		db.insert(orgBilling).values({ organizationId: p.orgId }).onConflictDoNothing(),
@@ -144,7 +145,11 @@ export async function setCaps(
 	input: { orgId: string; dailyCapMicroUsd?: number | null; markupBps?: number },
 ) {
 	const { orgId, dailyCapMicroUsd, markupBps } = input
-	if (dailyCapMicroUsd != null && assertMicro(dailyCapMicroUsd, 'daily cap') < 0)
+	if (
+		dailyCapMicroUsd !== null &&
+		dailyCapMicroUsd !== undefined &&
+		assertMicro(dailyCapMicroUsd, 'daily cap') < 0
+	)
 		throw new RangeError('A daily cap must not be negative')
 	if (markupBps !== undefined && assertMicro(markupBps, 'markup') < 0)
 		throw new RangeError('Markup must not be negative')

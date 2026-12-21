@@ -9,3 +9,24 @@ useTabs = true
 singleQuote = true
 semi = false
 printWidth = 100
+
+[lint]
+typeAware = true
+inlineConfig = false
+
+[lint.rules]
+# Server/DO code uses console.error / console.warn for runtime diagnostics; disallow console.log/debug/info.
+"no-console" = ["error", { allow = ["warn", "error"] }]
+"eqeqeq" = "error"
+"no-param-reassign" = "error"
+"no-empty" = "error"
+"no-eval" = "error"
+"prefer-const" = "error"
+"no-unused-vars" = "error"
+"@typescript-eslint/consistent-type-imports" = "error"
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/no-floating-promises" = "error"
+"@typescript-eslint/no-misused-promises" = "error"
+"@typescript-eslint/await-thenable" = "error"
+# TanStack Router uses `throw redirect(...)` in beforeLoad guards.
+"@typescript-eslint/only-throw-error" = "off"

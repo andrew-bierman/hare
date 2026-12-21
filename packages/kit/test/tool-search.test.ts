@@ -28,9 +28,11 @@ function searchTools(catalog = registry) {
 		() => catalog,
 		(name) => catalog[name],
 	)
-	const run = (name: (typeof SEARCH_TOOL_NAMES)[number], input: unknown) =>
-		// biome-ignore lint/style/noNonNullAssertion: both tools always execute
-		tools[name]!.execute!(input as never, options)
+	const run = (name: (typeof SEARCH_TOOL_NAMES)[number], input: unknown) => {
+		const execute = tools[name]?.execute
+		if (!execute) throw new Error(`Expected ${name} to have an execute handler`)
+		return execute(input as never, options)
+	}
 	return { tools, run }
 }
 

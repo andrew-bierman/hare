@@ -51,6 +51,7 @@ import {
 	type HistoryPageRequest,
 	MAX_SEARCH_LIMIT,
 	messageTimes,
+	NOVA3_STT_MODEL_ID,
 	pageRawHistory,
 	parseHareMode,
 	parseWebSearchMicroUsd,
@@ -63,6 +64,7 @@ import {
 	sqlHistoryStore,
 	streamTurnText,
 	type TokenPrice,
+	UNSET_MODEL_ID,
 	tokenCost,
 	usageOf,
 	VOICE_TURN_INSTRUCTIONS,
@@ -203,7 +205,7 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
 /** Schema defaults, for the moments before the agent's own definition has been read. */
 const DEFAULTS = AgentDefinitionV1.parse({
 	name: 'default',
-	model: { id: '@cf/hare/unset' },
+	model: { id: UNSET_MODEL_ID },
 	instructions: '',
 })
 
@@ -537,7 +539,7 @@ export class HareChat extends VoiceThink<Env> {
 		const def = this.#loaded?.def ?? DEFAULTS
 		const ai = this.getAIBinding()
 		const options = { keyterms: [...def.voice.keyterms] }
-		return def.voice.stt.model === '@cf/deepgram/nova-3'
+		return def.voice.stt.model === NOVA3_STT_MODEL_ID
 			? new WorkersAINova3STT(ai, options)
 			: new WorkersAIFluxSTT(ai, options)
 	}
@@ -1061,7 +1063,7 @@ export class HareChat extends VoiceThink<Env> {
 				...found,
 				...(needsApproval !== undefined && { needsApproval }),
 				execute: async (input: unknown, options: Parameters<typeof execute>[1]) => {
-					const output = await execute(input as never, options)
+					const output: unknown = await execute(input as never, options)
 					return isAsyncIterable(output) ? output : capToolResult(output, max)
 				},
 			} as typeof found
@@ -1089,7 +1091,7 @@ export class HareChat extends VoiceThink<Env> {
 				...(execute && {
 					// Charged per call that returns, at the platform price (HARE_WEB_SEARCH_MICRO_USD) plus markup.
 					execute: async (input: unknown, options: Parameters<typeof execute>[1]) => {
-						const output = await execute(input as never, options)
+						const output: unknown = await execute(input as never, options)
 						await this.#chargeWebSearch(options.toolCallId)
 						return output
 					},
@@ -1159,12 +1161,14 @@ export class HareChat extends VoiceThink<Env> {
 					displayName: summary.name,
 					inputSchema,
 				})
+				const baseExecute = base.execute
+				if (!baseExecute) throw new Error(`Sub-agent tool ${toolName} has no execute handler`)
 				tools[toolName] = {
 					...base,
 					execute: async (
 						input: { task: string },
-						execOptions: Parameters<NonNullable<typeof base.execute>>[1],
-					) => base.execute!(wrapInput(input.task) as never, execOptions),
+						execOptions: Parameters<typeof baseExecute>[1],
+					) => baseExecute(wrapInput(input.task) as never, execOptions),
 				} as Tool
 			} else {
 				tools[toolName] = tool({

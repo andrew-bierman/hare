@@ -128,7 +128,7 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 			id="new-agent"
 			onSubmit={(event) => {
 				event.preventDefault()
-				form.handleSubmit()
+				void form.handleSubmit()
 			}}
 		>
 			{/* shadcn's scrollable dialog: the fields scroll, the header and footer stay put (phones). */}

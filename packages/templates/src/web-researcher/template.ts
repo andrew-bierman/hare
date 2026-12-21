@@ -1,3 +1,4 @@
+import { DEFAULT_CHAT_MODEL_ID, DEFAULT_FALLBACK_CHAT_MODEL_ID } from '@hare/kit/browser'
 import type { Template } from '../types'
 
 /** Web researcher: search, fetch, and cite every claim with its URL (`04-templates.md` §3). */
@@ -28,8 +29,8 @@ export const webResearcherTemplate = {
 		name: 'Web Researcher',
 		description: 'Answers questions from the live web with citations',
 		model: {
-			id: '@cf/google/gemma-4-26b-a4b-it',
-			fallbackId: '@cf/meta/llama-4-scout-17b-16e-instruct',
+			id: DEFAULT_CHAT_MODEL_ID,
+			fallbackId: DEFAULT_FALLBACK_CHAT_MODEL_ID,
 		},
 		instructions: WEB_RESEARCHER_INSTRUCTIONS,
 		loop: {

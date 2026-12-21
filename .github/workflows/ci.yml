@@ -32,6 +32,9 @@ jobs:
       - name: Check formatting
         run: bun run fmt:check
 
+      - name: Check repo conventions
+        run: bun run check:conventions
+
       - name: Check D1 migrations match the schema
         run: bun run db:check
 
@@ -55,6 +58,11 @@ jobs:
 
       - name: Run type check
         run: bun run typecheck
+
+      - name: Build hare-web and check client bundle
+        run: |
+          cd apps/hare-web && bun run build
+          cd ../.. && bun run check:client-bundle
 
   unit-tests:
     name: Unit Tests

@@ -23,6 +23,7 @@ import {
 	WifiOffIcon,
 	XIcon,
 } from 'lucide-react'
+import { formatUtcDateTime, formatUtcTime, useHydrated } from '@/components/local-time'
 import {
 	useCallback,
 	useEffect,
@@ -115,7 +116,11 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 	const connection = useConnectionStatus()
 	const connected = connection === 'connected'
 	const queued = useQueuedMessageIds(agent)
-	const { getRunsForToolCall } = useAgentToolEvents({ agent })
+	const toolEvents = useAgentToolEvents({ agent })
+	const getRunsForToolCall = useCallback(
+		(toolCallId: string) => toolEvents.getRunsForToolCall(toolCallId),
+		[toolEvents],
+	)
 	const models = useHareSettings()?.models ?? []
 	// The unsent message survives a reload, per agent.
 	const draftKey = `hare:draft:${agentId}`
@@ -783,8 +788,9 @@ function CopyAction({ text }: { text: string }) {
 
 /** The time a message was written in the viewer's local time; full date (and agent time if different) on hover. */
 function MessageTime({ time, agentTimezone }: { time: number; agentTimezone?: string }) {
+	const hydrated = useHydrated()
 	const date = new Date(time)
-	const viewerTimezone = browserTimeZone()
+	const viewerTimezone = hydrated ? browserTimeZone() : undefined
 	const showAgentTime =
 		agentTimezone &&
 		isTimeZone(agentTimezone) &&
@@ -794,11 +800,13 @@ function MessageTime({ time, agentTimezone }: { time: number; agentTimezone?: st
 		<Tooltip>
 			<TooltipTrigger asChild>
 				<time className="px-1 text-muted-foreground text-xs" dateTime={date.toISOString()}>
-					{date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+					{hydrated
+						? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+						: formatUtcTime(date)}
 				</time>
 			</TooltipTrigger>
 			<TooltipContent>
-				<div>{date.toLocaleString()}</div>
+				<div>{hydrated ? date.toLocaleString() : formatUtcDateTime(date)}</div>
 				{showAgentTime && (
 					<div>
 						{date.toLocaleTimeString([], {

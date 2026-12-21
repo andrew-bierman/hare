@@ -1,5 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 import { createRouter } from '@tanstack/react-router'
+import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import { ErrorPage, NotFoundPage, PendingPage } from './components/route-fallbacks'
 import { installStaleDeployListeners, isUpdatePending, reloadApp } from './lib/app-version-client'
 import { routeTree } from './routeTree.gen'
@@ -21,6 +22,9 @@ export function getRouter() {
 		defaultPendingMs: 300,
 		defaultPendingMinMs: 200,
 	})
+	// Ships the server's query cache to the browser, so the first client render has the same data
+	// the server rendered (no hydration mismatch) and the loaders' prefetches are not refetched.
+	setupRouterSsrQueryIntegration({ router, queryClient })
 	if (typeof window !== 'undefined') {
 		// Once a newer deploy is known, turn the next navigation into a full document load so the
 		// browser fetches the new bundle and never hits a stale chunk or server-function ID.

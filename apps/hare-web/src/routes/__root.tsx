@@ -1,4 +1,4 @@
-import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from '@tanstack/react-router'
 import { ThemeProvider } from 'next-themes'
 import type { ReactNode } from 'react'
@@ -31,15 +31,15 @@ function AppVersionWatcher() {
 }
 
 function RootComponent() {
-	const { queryClient } = Route.useRouteContext()
+	// The query client provider comes from setupRouterSsrQueryIntegration (src/router.tsx).
 	return (
-		<QueryClientProvider client={queryClient}>
+		<>
 			<AppVersionWatcher />
 			{/* One provider for the whole app, so a call survives moving between pages. */}
 			<VoiceCallProvider>
 				<Outlet />
 			</VoiceCallProvider>
-		</QueryClientProvider>
+		</>
 	)
 }
 

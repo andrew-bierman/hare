@@ -336,8 +336,8 @@ describe('properties (fast-check)', () => {
 		)
 	})
 
-	it('markup is monotonic in base cost', () => {
-		fc.assert(
+	it('markup is monotonic in base cost', async () => {
+		await fc.assert(
 			fc.property(
 				fc.integer({ min: 0, max: 1e9 }),
 				fc.integer({ min: 0, max: 1e9 }),

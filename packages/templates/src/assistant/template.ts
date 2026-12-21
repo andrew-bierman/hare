@@ -1,3 +1,4 @@
+import { DEFAULT_CHAT_MODEL_ID, DEFAULT_FALLBACK_CHAT_MODEL_ID } from '@hare/kit/browser'
 import type { Template } from '../types'
 
 /** General personal assistant: Tern's role without the personal parts, in the old `general-assistant` tone. */
@@ -32,8 +33,8 @@ export const assistantTemplate = {
 		// Cheapest priced tool-calling Workers AI chat model; the fallback is the next cheapest, a different model
 		// so a failing primary has somewhere to go.
 		model: {
-			id: '@cf/google/gemma-4-26b-a4b-it',
-			fallbackId: '@cf/meta/llama-4-scout-17b-16e-instruct',
+			id: DEFAULT_CHAT_MODEL_ID,
+			fallbackId: DEFAULT_FALLBACK_CHAT_MODEL_ID,
 		},
 		instructions: ASSISTANT_INSTRUCTIONS,
 	},

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { CopyIcon, LinkIcon, Trash2Icon, UserIcon } from 'lucide-react'
 import { toast } from 'sonner'
+import { LocalDateTime } from '@/components/local-time'
 import { SiteHeader } from '@/components/site-header'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -155,7 +156,7 @@ function MembersPage() {
 													<ItemContent>
 														<ItemTitle>Member invite</ItemTitle>
 														<ItemDescription>
-															Expires {new Date(inv.expiresAt).toLocaleString()}
+															Expires <LocalDateTime value={inv.expiresAt} />
 														</ItemDescription>
 													</ItemContent>
 													<ItemActions>
