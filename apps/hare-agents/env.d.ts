@@ -4,10 +4,11 @@ interface __BaseEnv_Env {
 	DB: D1Database
 	AI: Ai
 	CF_VERSION_METADATA: WorkerVersionMetadata
-	HARE_WEB_ORIGIN: 'https://hare.biermancollective.com'
-	AI_GATEWAY_ID: 'hare'
+	HARE_MODE?: string
+	HARE_WEB_ORIGIN?: string
+	AI_GATEWAY_ID?: string
 	HARE_ENV: 'production'
-	HARE_WEB_SEARCH_MICRO_USD: '5000'
+	HARE_WEB_SEARCH_MICRO_USD?: string
 	HareChat: DurableObjectNamespace<import('./src/server').HareChat>
 }
 declare namespace Cloudflare {

@@ -9,7 +9,7 @@ import { type Db, type ModelKind, offeredModels } from '@hare/data'
 import { member, organization, user } from '@hare/data/auth-schema'
 import { readJwks } from '@hare/data/connect'
 import { buildSettingsSpec, type CatalogModel, PUBLISHED_SCHEMAS } from '@hare/definition'
-import type { ModelSearch } from '@hare/kit'
+import type { HareMode, ModelSearch } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { and, asc, eq } from 'drizzle-orm'
 import { createLocalJWKSet, jwtVerify } from 'jose'
@@ -37,6 +37,7 @@ export interface ApiCtx {
 	auth: Auth
 	db: Db
 	ai?: ModelSearch
+	mode?: HareMode
 }
 
 const unauthorized = (message: string) => new APIError('UNAUTHORIZED', { message })

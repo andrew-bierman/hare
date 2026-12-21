@@ -2,6 +2,7 @@
 import { env, waitUntil } from 'cloudflare:workers'
 import { createApi } from '@hare/core'
 import { createDb } from '@hare/data'
+import { parseHareMode } from '@hare/kit'
 import { resolveApiPrincipal } from './api-principal.server'
 import { handleApiV1 } from './api-v1.server'
 import { getAuth } from './auth-guards'
@@ -27,7 +28,7 @@ export function getApi() {
 							body: JSON.stringify(body),
 						})
 					: request
-			return handleApiV1({ auth, db, request: forwarded })
+			return handleApiV1({ auth, db, request: forwarded, mode: parseHareMode(env.HARE_MODE) })
 		})
 	}
 	return cachedApi

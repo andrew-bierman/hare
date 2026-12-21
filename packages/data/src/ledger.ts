@@ -1,7 +1,7 @@
 // The org ledger (plan §6): an append-only journal of integer micro-USD entries with a cached balance that is
 // only ever written in the same D1 batch (one transaction) as the entry that changes it. `ref` is the
 // idempotency key, so a replayed charge or grant inserts nothing and leaves the balance alone.
-import { assertMicro, dayStart, isTimeZone } from '@hare/kit'
+import { assertMicro, dayStart, type HareMode, isTimeZone } from '@hare/kit'
 import { and, eq, exists, gte, inArray, lt, or, sql, sum } from 'drizzle-orm'
 import type { Db } from './index'
 import { REFUSALS, type Refusal, type RefusalCode } from './refusals'
@@ -239,9 +239,11 @@ export async function spendGate(
 		now?: number
 		/** A cost already incurred but not yet posted (the step that just ran), counted as spent. */
 		pendingMicroUsd?: number
+		/** In `"self"` mode, skips the `no_balance` check while keeping suspension and daily caps. */
+		mode?: HareMode
 	},
 ): Promise<Refusal | null> {
-	const { orgId, agentId, agentCapMicroUsd, now = Date.now() } = input
+	const { orgId, agentId, agentCapMicroUsd, now = Date.now(), mode } = input
 	const pending = assertMicro(input.pendingMicroUsd ?? 0, 'pending cost')
 	const [[org], [agent]] = await Promise.all([
 		db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId)),
@@ -250,14 +252,14 @@ export async function spendGate(
 	const refuse = (code: RefusalCode): Refusal => ({ code, message: REFUSALS[code] })
 	if (org?.status === 'suspended') return refuse('org_suspended')
 	if (agent?.status === 'suspended') return refuse('agent_suspended')
-	if (!org || org.balanceMicroUsd - pending <= 0) return refuse('no_balance')
-	const timeZone = isTimeZone(org.timezone) ? org.timezone : 'UTC'
+	if (mode !== 'self' && (!org || org.balanceMicroUsd - pending <= 0)) return refuse('no_balance')
+	const timeZone = org && isTimeZone(org.timezone) ? org.timezone : 'UTC'
 	const since = dayStart(now, timeZone)
 	const [orgSpent, agentSpent] = await Promise.all([
 		spentSince(db, { orgId, since }),
 		spentSince(db, { orgId, agentId, since }),
 	])
-	if (org.dailyCapMicroUsd !== null && orgSpent + pending >= org.dailyCapMicroUsd)
+	if (org && org.dailyCapMicroUsd !== null && orgSpent + pending >= org.dailyCapMicroUsd)
 		return refuse('org_cap')
 	if (agentCapMicroUsd !== null && agentSpent + pending >= agentCapMicroUsd)
 		return refuse('agent_cap')

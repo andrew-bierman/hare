@@ -180,20 +180,33 @@ function UsagePage() {
 						<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
 							<Card>
 								<CardHeader>
-									<CardDescription>Balance (USD)</CardDescription>
+									<CardDescription>
+										{summary.data.mode === 'self' ? 'Billing mode' : 'Balance (USD)'}
+									</CardDescription>
 									<CardTitle className="text-2xl tabular-nums">
-										<Money microUsd={summary.data.balanceMicroUsd} />
+										{summary.data.mode === 'self' ? (
+											'Self-hosted'
+										) : (
+											<Money microUsd={summary.data.balanceMicroUsd} />
+										)}
 									</CardTitle>
 								</CardHeader>
-								<CardContent className="flex flex-wrap gap-2">
-									<Badge variant={summary.data.status === 'active' ? 'secondary' : 'destructive'}>
-										{summary.data.status === 'active' ? 'Active' : 'Suspended'}
-									</Badge>
-									{summary.data.voiceEnabled ? (
-										<Badge variant="outline">Voice enabled</Badge>
-									) : (
-										<Badge variant="secondary">Voice disabled by admin</Badge>
-									)}
+								<CardContent className="flex flex-col gap-2">
+									{summary.data.mode === 'self' ? (
+										<p className="text-muted-foreground text-xs">
+											Self-hosted: no credit balance required. Usage is still recorded below.
+										</p>
+									) : null}
+									<div className="flex flex-wrap gap-2">
+										<Badge variant={summary.data.status === 'active' ? 'secondary' : 'destructive'}>
+											{summary.data.status === 'active' ? 'Active' : 'Suspended'}
+										</Badge>
+										{summary.data.voiceEnabled ? (
+											<Badge variant="outline">Voice enabled</Badge>
+										) : (
+											<Badge variant="secondary">Voice disabled by admin</Badge>
+										)}
+									</div>
 								</CardContent>
 							</Card>
 

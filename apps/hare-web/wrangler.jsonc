@@ -8,6 +8,7 @@
 	// Secrets (wrangler secret put / .dev.vars): BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET, HARE_ADMIN_USER_IDS.
 	// HARE_ADMIN_USER_IDS is a secret, never a var here, so platform admin can't be granted through a PR.
 	"vars": {
+		"HARE_MODE": "hosted",
 		"BETTER_AUTH_URL": "https://hare.biermancollective.com",
 		// Public client id of the "Hare" GitHub OAuth app in the Bierman-Collective org; .dev.vars overrides it for local dev.
 		"GITHUB_CLIENT_ID": "Ov23liI0fQGoxTDwT68B",

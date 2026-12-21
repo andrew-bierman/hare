@@ -6,13 +6,14 @@ import { oauthProvider } from '@better-auth/oauth-provider'
 import { createDb, type Db, schema } from '@hare/data'
 import { account, invitation, oauthClient } from '@hare/data/auth-schema'
 import { ledgerEntries, orgBilling } from '@hare/data/schema'
+import { isSelfHosted } from '@hare/kit'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
 import { admin, jwt, organization } from 'better-auth/plugins'
 import { github } from 'better-auth/social-providers'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
-import { and, eq, gt } from 'drizzle-orm'
+import { and, count, eq, gt } from 'drizzle-orm'
 
 export type AuthEnv = Cloudflare.Env
 
@@ -94,6 +95,7 @@ export async function canSignInWithGithub(options: {
 	githubId: string | number
 	invitationId?: string | null
 }) {
+	if (isSelfHosted(options.env.HARE_MODE)) return true
 	if (isLaunched(options.env)) return true
 	if (isAllowedGithubId(options.env, options.githubId)) return true
 	const db = createDb(options.env.DB)
@@ -123,17 +125,40 @@ export function createAuth(env: AuthEnv) {
 	if (!secret) throw new Error('BETTER_AUTH_SECRET is not configured')
 	const baseURL = env.BETTER_AUTH_URL?.replace(/\/+$/, '')
 	const db = createDb(env.DB)
+	const selfHosted = isSelfHosted(env.HARE_MODE)
+	const adminUserIds = list(env.HARE_ADMIN_USER_IDS)
 	const { GITHUB_CLIENT_ID: clientId, GITHUB_CLIENT_SECRET: clientSecret } = env
 
+	const personalOrgsInFlight = new Map<string, Promise<void>>()
 	const createPersonalOrg = async (user: { id: string; name: string }) => {
-		await auth.api.createOrganization({
-			body: {
-				userId: user.id,
-				name: user.name || 'Personal',
-				slug: `personal-${user.id.toLowerCase()}`,
-				metadata: { personal: true },
-			},
-		})
+		const existing = personalOrgsInFlight.get(user.id)
+		if (existing) return existing
+		const run = (async () => {
+			try {
+				await auth.api.createOrganization({
+					body: {
+						userId: user.id,
+						name: user.name || 'Personal',
+						slug: `personal-${user.id.toLowerCase()}`,
+						metadata: { personal: true },
+					},
+				})
+			} catch (error) {
+				if (
+					error instanceof APIError &&
+					error.body &&
+					'code' in error.body &&
+					error.body.code === 'ORGANIZATION_ALREADY_EXISTS'
+				) {
+					return
+				}
+				throw error
+			} finally {
+				personalOrgsInFlight.delete(user.id)
+			}
+		})()
+		personalOrgsInFlight.set(user.id, run)
+		return run
 	}
 
 	const auth = betterAuth({
@@ -148,7 +173,7 @@ export function createAuth(env: AuthEnv) {
 			}),
 		},
 		database: drizzleAdapter(db, { provider: 'sqlite', schema, transaction: false }),
-		emailAndPassword: { enabled: false },
+		emailAndPassword: { enabled: selfHosted },
 		account: {
 			accountLinking: {
 				enabled: true,
@@ -187,6 +212,16 @@ export function createAuth(env: AuthEnv) {
 		databaseHooks: {
 			user: {
 				create: {
+					// In self-host mode with no HARE_ADMIN_USER_IDS configured, the first user created becomes admin.
+					before: async (user) => {
+						if (selfHosted && adminUserIds.length === 0) {
+							const [existing] = await db.select({ total: count() }).from(schema.user)
+							if (Number(existing?.total ?? 0) === 0) {
+								return { data: { ...user, role: 'admin' } }
+							}
+						}
+						return { data: user }
+					},
 					// Every user gets a personal org; afterCreateOrganization adds its billing row.
 					after: (user) => createPersonalOrg(user),
 				},
@@ -238,7 +273,7 @@ export function createAuth(env: AuthEnv) {
 					},
 				},
 			}),
-			admin({ adminUserIds: list(env.HARE_ADMIN_USER_IDS) }),
+			admin({ adminUserIds }),
 			jwt(),
 			// The native app signs in here (S0): authorization code + PKCE, then a JWT access token for
 			// `/api/v1` (resource = apiAudience) and a refresh token. hare-web runs the GitHub step on

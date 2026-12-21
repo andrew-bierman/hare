@@ -1,5 +1,6 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { LoginForm } from '@/components/login-form'
+import { getSignInConfig } from '@/lib/auth-config'
 import { getSession } from '@/lib/session'
 
 export const Route = createFileRoute('/sign-in')({
@@ -12,16 +13,22 @@ export const Route = createFileRoute('/sign-in')({
 	beforeLoad: async ({ search }) => {
 		if (!('client_id' in search) && (await getSession())) throw redirect({ to: '/' })
 	},
+	loader: () => getSignInConfig(),
 	component: SignIn,
 })
 
 // shadcn block login-03 layout.
 function SignIn() {
 	const { error } = Route.useSearch()
+	const config = Route.useLoaderData()
 	return (
 		<div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-6 md:p-10">
 			<div className="flex w-full max-w-sm flex-col gap-6">
-				<LoginForm error={error} />
+				<LoginForm
+					error={error}
+					githubConfigured={config.githubConfigured}
+					emailPasswordEnabled={config.emailPasswordEnabled}
+				/>
 			</div>
 		</div>
 	)

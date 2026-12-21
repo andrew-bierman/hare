@@ -1,20 +1,43 @@
-// shadcn block login-03, cut down to the one provider hare offers (GitHub).
+// shadcn block login-03: GitHub OAuth always when configured; email/password enabled in self-host mode.
+import { useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Field, FieldDescription, FieldGroup } from '@/components/ui/field'
+import {
+	Field,
+	FieldDescription,
+	FieldGroup,
+	FieldLabel,
+	FieldSeparator,
+} from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import { authClient } from '@/lib/auth-client'
+
+export interface LoginFormProps extends React.ComponentProps<'div'> {
+	error?: string
+	githubConfigured?: boolean
+	emailPasswordEnabled?: boolean
+}
 
 export function LoginForm({
 	className,
 	error,
+	githubConfigured = true,
+	emailPasswordEnabled = false,
 	...props
-}: React.ComponentProps<'div'> & { error?: string }) {
+}: LoginFormProps) {
+	const navigate = useNavigate()
 	const [pending, setPending] = useState(false)
+	const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in')
+	const [name, setName] = useState('')
+	const [email, setEmail] = useState('')
+	const [password, setPassword] = useState('')
+	const [formError, setFormError] = useState<string | null>(null)
 
-	async function signIn() {
+	async function signInWithGithub() {
 		setPending(true)
+		setFormError(null)
 		await authClient.signIn.social({
 			provider: 'github',
 			callbackURL: '/',
@@ -23,31 +46,144 @@ export function LoginForm({
 		setPending(false)
 	}
 
+	async function submitEmailPassword(event: React.FormEvent<HTMLFormElement>) {
+		event.preventDefault()
+		setPending(true)
+		setFormError(null)
+		const result =
+			mode === 'sign-up'
+				? await authClient.signUp.email({
+						name: name.trim() || email.trim(),
+						email: email.trim(),
+						password,
+						callbackURL: '/',
+					})
+				: await authClient.signIn.email({
+						email: email.trim(),
+						password,
+						callbackURL: '/',
+					})
+		setPending(false)
+		if (result.error) {
+			setFormError(result.error.message || 'Authentication failed.')
+			return
+		}
+		await navigate({ to: '/' })
+	}
+
+	const description = emailPasswordEnabled
+		? 'Sign in to your self-hosted Hare instance.'
+		: 'Hare is invite-only while billing is being built.'
+
+	const showGithub = githubConfigured || !emailPasswordEnabled
+
+	const displayedError =
+		formError ??
+		(error
+			? emailPasswordEnabled
+				? 'Sign-in failed. Please try again.'
+				: 'Sign-in failed or this GitHub account is not on the allowlist.'
+			: null)
+
 	return (
 		<div className={cn('flex flex-col gap-6', className)} {...props}>
 			<Card>
 				<CardHeader className="text-center">
 					<CardTitle className="text-xl">Sign in to Hare</CardTitle>
-					<CardDescription>Hare is invite-only while billing is being built.</CardDescription>
+					<CardDescription>{description}</CardDescription>
 				</CardHeader>
 				<CardContent>
 					<FieldGroup>
-						<Field>
-							<Button variant="outline" type="button" disabled={pending} onClick={signIn}>
-								<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
-									<path
-										d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"
-										fill="currentColor"
-									/>
-								</svg>
-								Continue with GitHub
-							</Button>
-							{error ? (
-								<FieldDescription className="text-center text-destructive">
-									Sign-in failed or this GitHub account is not on the allowlist.
-								</FieldDescription>
-							) : null}
-						</Field>
+						{emailPasswordEnabled ? (
+							<form onSubmit={submitEmailPassword}>
+								<FieldGroup>
+									{mode === 'sign-up' ? (
+										<Field>
+											<FieldLabel htmlFor="name">Name</FieldLabel>
+											<Input
+												id="name"
+												type="text"
+												autoComplete="name"
+												placeholder="Ada Lovelace"
+												value={name}
+												onChange={(e) => setName(e.target.value)}
+												disabled={pending}
+											/>
+										</Field>
+									) : null}
+									<Field>
+										<FieldLabel htmlFor="email">Email</FieldLabel>
+										<Input
+											id="email"
+											type="email"
+											autoComplete="email"
+											placeholder="you@example.com"
+											required
+											value={email}
+											onChange={(e) => setEmail(e.target.value)}
+											disabled={pending}
+										/>
+									</Field>
+									<Field>
+										<FieldLabel htmlFor="password">Password</FieldLabel>
+										<Input
+											id="password"
+											type="password"
+											autoComplete={mode === 'sign-up' ? 'new-password' : 'current-password'}
+											required
+											minLength={8}
+											value={password}
+											onChange={(e) => setPassword(e.target.value)}
+											disabled={pending}
+										/>
+									</Field>
+									<Field>
+										<Button type="submit" disabled={pending}>
+											{mode === 'sign-up' ? 'Create account' : 'Sign in'}
+										</Button>
+										<FieldDescription className="text-center">
+											{mode === 'sign-up' ? 'Already have an account?' : "Don't have an account?"}{' '}
+											<button
+												type="button"
+												className="underline underline-offset-4 hover:text-foreground"
+												onClick={() => {
+													setFormError(null)
+													setMode(mode === 'sign-up' ? 'sign-in' : 'sign-up')
+												}}
+											>
+												{mode === 'sign-up' ? 'Sign in' : 'Create one'}
+											</button>
+										</FieldDescription>
+									</Field>
+								</FieldGroup>
+							</form>
+						) : null}
+						{emailPasswordEnabled && showGithub ? (
+							<FieldSeparator>Or continue with</FieldSeparator>
+						) : null}
+						{showGithub ? (
+							<Field>
+								<Button
+									variant="outline"
+									type="button"
+									disabled={pending}
+									onClick={signInWithGithub}
+								>
+									<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
+										<path
+											d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"
+											fill="currentColor"
+										/>
+									</svg>
+									Continue with GitHub
+								</Button>
+							</Field>
+						) : null}
+						{displayedError ? (
+							<FieldDescription className="text-center text-destructive">
+								{displayedError}
+							</FieldDescription>
+						) : null}
 					</FieldGroup>
 				</CardContent>
 			</Card>

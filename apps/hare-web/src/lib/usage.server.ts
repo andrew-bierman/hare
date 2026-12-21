@@ -90,6 +90,7 @@ export async function getOrgUsageSummary(ctx: Ctx & { now?: number; input?: Usag
 
 	return {
 		organizationId,
+		mode: ctx.mode ?? ('hosted' as const),
 		balanceMicroUsd: billing?.balanceMicroUsd ?? 0,
 		dailyCapMicroUsd: billing?.dailyCapMicroUsd ?? null,
 		markupBps: billing?.markupBps ?? DEFAULT_MARKUP_BPS,

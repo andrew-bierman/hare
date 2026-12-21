@@ -422,4 +422,32 @@ describe('properties (fast-check)', () => {
 			(await spendGate(db, { orgId: o.orgId, agentId: childId, agentCapMicroUsd: 500 }))?.code,
 		).toBe('agent_cap')
 	})
+
+	it('skips no_balance in self mode while keeping hosted refusal, daily caps, and suspension', async () => {
+		const o = await newOrg(0)
+		expect((await spendGate(db, { ...o, agentCapMicroUsd: null, mode: 'hosted' }))?.code).toBe(
+			'no_balance',
+		)
+		expect((await spendGate(db, { ...o, agentCapMicroUsd: null }))?.code).toBe('no_balance')
+		expect(await spendGate(db, { ...o, agentCapMicroUsd: null, mode: 'self' })).toBeNull()
+
+		// Daily caps still apply in self mode.
+		await charge(db, {
+			orgId: o.orgId,
+			agentId: o.agentId,
+			ref: `${o.orgId}:self-cap:tokens`,
+			chargeMicroUsd: 100,
+			baseMicroUsd: 100,
+			meter: 'tokens',
+		})
+		expect((await spendGate(db, { ...o, agentCapMicroUsd: 100, mode: 'self' }))?.code).toBe(
+			'agent_cap',
+		)
+
+		// Suspension still applies in self mode.
+		await suspend(db, { orgId: o.orgId, suspended: true })
+		expect((await spendGate(db, { ...o, agentCapMicroUsd: null, mode: 'self' }))?.code).toBe(
+			'org_suspended',
+		)
+	})
 })

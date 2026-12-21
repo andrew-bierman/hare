@@ -52,6 +52,8 @@ import {
 	MAX_SEARCH_LIMIT,
 	messageTimes,
 	pageRawHistory,
+	parseHareMode,
+	parseWebSearchMicroUsd,
 	type ReasoningEffort,
 	reminderPrompt,
 	baseMicroUsd,
@@ -90,6 +92,7 @@ import { webFetchTool } from 'agents/webfetch/ai-sdk'
 import { webSearchTool } from 'agents/websearch/ai-sdk'
 import { generateText, type LanguageModel, type Tool, type ToolSet, tool, type UIMessage } from 'ai'
 import { z } from 'zod'
+import { buildAIOptions, resolveGatewayId } from './gateway'
 
 /** A turn the agent may not run: unknown agent, no saved version, or the agent or its org suspended. */
 export class AgentUnavailableError extends Error {
@@ -495,14 +498,14 @@ export class HareChat extends VoiceThink<Env> {
 	 * fallback model (L4). Each model is sent its own effective effort; `provider-default` sends none (L1, L2).
 	 */
 	protected languageModel(spec: ModelSpec): LanguageModel {
-		const ai = createAI({
-			binding: this.getAIBinding(),
-			gateway: {
-				id: this.env.AI_GATEWAY_ID,
+		const ai = createAI(
+			buildAIOptions({
+				binding: this.getAIBinding(),
+				env: this.env,
 				requestTimeoutMs: spec.requestTimeoutMs,
 				metadata: spec.metadata,
-			},
-		})
+			}),
+		)
 		const model = (id: string, fallback?: FallbackLeg[]) => {
 			const effort = spec.efforts[id] ?? PROVIDER_DEFAULT
 			return ai(id as `@cf/${string}`, {
@@ -524,7 +527,9 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	override getGateway() {
-		return { id: this.env.AI_GATEWAY_ID, metadata: this.#gatewayMetadata(null) }
+		const gatewayId = resolveGatewayId(this.env)
+		if (!gatewayId) return undefined
+		return { id: gatewayId, metadata: this.#gatewayMetadata(null) }
 	}
 
 	/** Speech-to-text for a new call, chosen from the agent's active definition. */
@@ -664,12 +669,14 @@ export class HareChat extends VoiceThink<Env> {
 	/** The ledger gate for this agent now (plan §6); for sub-agents, checks the parent agent's gate too. */
 	async #gate(loaded: Loaded, pendingMicroUsd = 0): Promise<Refusal | null> {
 		const db = createDb(this.env.DB)
+		const mode = parseHareMode(this.env.HARE_MODE)
 		const selfRefused = await spendGate(db, {
 			pendingMicroUsd,
 			orgId: loaded.row.organizationId,
 			agentId: loaded.row.agentId,
 			// The definition allows any decimal; round to the nearest micro-USD rather than refuse every turn.
 			agentCapMicroUsd: estimateToMicroUsd(loaded.def.limits.dailyCapUsd),
+			mode,
 		})
 		if (selfRefused) return selfRefused
 		const sub = this.#readSubAgentIdentity()
@@ -687,6 +694,7 @@ export class HareChat extends VoiceThink<Env> {
 			orgId: parent.organizationId,
 			agentId: parent.agentId,
 			agentCapMicroUsd: estimateToMicroUsd(parentDef.limits.dailyCapUsd),
+			mode,
 		})
 	}
 
@@ -861,7 +869,15 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** Why hare refuses a server's URL, or null; the hare-web host is hare's own. */
 	#mcpProblem(url: string) {
-		return mcpUrlProblem(url, new URL(this.env.HARE_WEB_ORIGIN).hostname)
+		const origin = this.env.HARE_WEB_ORIGIN?.trim()
+		if (!origin) return 'HARE_WEB_ORIGIN is not configured on hare-agents.'
+		let hostname: string
+		try {
+			hostname = new URL(origin).hostname
+		} catch {
+			return `HARE_WEB_ORIGIN is not a valid URL: ${origin}`
+		}
+		return mcpUrlProblem(url, hostname)
 	}
 
 	/**
@@ -1176,9 +1192,13 @@ export class HareChat extends VoiceThink<Env> {
 		return tools
 	}
 
-	/** The web search tool, through the named gateway. */
+	/** The web search tool, through the named gateway when configured. */
 	protected webSearchTool(): Tool {
-		return webSearchTool({ binding: this.getAIBinding(), gateway: this.env.AI_GATEWAY_ID }) as Tool
+		const gateway = resolveGatewayId(this.env)
+		return webSearchTool({
+			binding: this.getAIBinding(),
+			...(gateway && { gateway }),
+		}) as Tool
 	}
 
 	async #chargeWebSearch(toolCallId: string) {
@@ -1186,7 +1206,7 @@ export class HareChat extends VoiceThink<Env> {
 		if (!loaded) return
 		const turn = this.activeTurn?.requestId
 		const billing = (turn && this.#billing.get(turn)) || (await this.#billingFor(loaded, []))
-		const price = Number(this.env.HARE_WEB_SEARCH_MICRO_USD)
+		const price = parseWebSearchMicroUsd(this.env.HARE_WEB_SEARCH_MICRO_USD)
 		await this.#charge(loaded, {
 			meter: 'web_search',
 			ref: `${turn ?? 'no-turn'}:${toolCallId}:web_search`,
