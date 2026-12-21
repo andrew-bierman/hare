@@ -113,7 +113,7 @@ async function main(): Promise<void> {
 					} catch {
 						unsorted.push(file.replace(ROOT + '/', ''))
 					}
-				})
+				}),
 			)
 			for (const file of unsorted.sort()) {
 				console.log(`   ${file}`)

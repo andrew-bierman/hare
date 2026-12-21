@@ -12,7 +12,6 @@ import {
 	toAgentMessages,
 } from '../memory'
 
-
 // The D1 binding configured in vitest.config.ts
 const env = testEnv as typeof testEnv & { DB: D1Database }
 

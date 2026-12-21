@@ -131,13 +131,11 @@ function toMountainTime(timestamp: number): { hour: number; dayOfWeek: number; f
 	// Parse hour from the locale string
 	const hour = Number.parseInt(
 		date.toLocaleString('en-US', { timeZone: CONFIG.timezone, hour: 'numeric', hour12: false }),
-		10
+		10,
 	)
 
 	// Get day of week (0 = Sunday, 6 = Saturday)
-	const dayOfWeek = new Date(
-		date.toLocaleString('en-US', { timeZone: CONFIG.timezone })
-	).getDay()
+	const dayOfWeek = new Date(date.toLocaleString('en-US', { timeZone: CONFIG.timezone })).getDay()
 
 	return { hour, dayOfWeek, formatted: fullFormatted }
 }
@@ -260,7 +258,7 @@ ${Array.from(dateMap.entries())
 		([hash, ts]) => `if [[ "$GIT_COMMIT" == "${hash}"* ]]; then
   export GIT_AUTHOR_DATE="@${ts}"
   export GIT_COMMITTER_DATE="@${ts}"
-fi`
+fi`,
 	)
 	.join('\n')}
 `
@@ -301,7 +299,7 @@ fi`
 function displayCommits(commits: CommitInfo[]): void {
 	console.log('')
 	console.log(
-		`${'COMMIT'.padEnd(10)} ${'ORIGINAL (MT)'.padEnd(18)} ${'STATUS'.padEnd(8)} ${'NEW (MT)'.padEnd(18)} MESSAGE`
+		`${'COMMIT'.padEnd(10)} ${'ORIGINAL (MT)'.padEnd(18)} ${'STATUS'.padEnd(8)} ${'NEW (MT)'.padEnd(18)} MESSAGE`,
 	)
 	console.log('─'.repeat(90))
 
@@ -312,7 +310,7 @@ function displayCommits(commits: CommitInfo[]): void {
 		const msg = commit.message.slice(0, 30)
 
 		console.log(
-			`${commit.shortHash.padEnd(10)} ${original.padEnd(18)} ${status.padEnd(17)} ${newTime.padEnd(18)} ${msg}`
+			`${commit.shortHash.padEnd(10)} ${original.padEnd(18)} ${status.padEnd(17)} ${newTime.padEnd(18)} ${msg}`,
 		)
 	}
 

@@ -100,12 +100,7 @@ const RULES: LintRule[] = [
 			'packages/email/**/*.ts',
 			'packages/security/**/*.ts',
 		],
-		exclude: [
-			'**/__tests__/**',
-			'**/*.test.ts',
-			'**/node_modules/**',
-			'**/checks/**',
-		],
+		exclude: ['**/__tests__/**', '**/*.test.ts', '**/node_modules/**', '**/checks/**'],
 	},
 	{
 		id: 'no-typeof',
@@ -119,12 +114,7 @@ const RULES: LintRule[] = [
 			'packages/email/**/*.ts',
 			'packages/security/**/*.ts',
 		],
-		exclude: [
-			'**/__tests__/**',
-			'**/*.test.ts',
-			'**/node_modules/**',
-			'**/checks/**',
-		],
+		exclude: ['**/__tests__/**', '**/*.test.ts', '**/node_modules/**', '**/checks/**'],
 	},
 	{
 		id: 'no-multi-param-function',

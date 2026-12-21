@@ -117,7 +117,12 @@ function parseVersion(version: string): {
 	}
 }
 
-function formatVersion(v: { major: number; minor: number; patch: number; prerelease: string[] }): string {
+function formatVersion(v: {
+	major: number
+	minor: number
+	patch: number
+	prerelease: string[]
+}): string {
 	const base = `${v.major}.${v.minor}.${v.patch}`
 	return v.prerelease.length > 0 ? `${base}-${v.prerelease.join('.')}` : base
 }
@@ -222,7 +227,9 @@ async function main(): Promise<void> {
 		newVersion = bumpVersion(reference.version, bumpType as BumpType, PREID)
 	} else {
 		console.error(`❌ Invalid bump type: ${bumpType}`)
-		console.error('   Valid options: major, minor, patch, prerelease, or a specific version (e.g., 1.0.0)')
+		console.error(
+			'   Valid options: major, minor, patch, prerelease, or a specific version (e.g., 1.0.0)',
+		)
 		process.exit(1)
 	}
 

@@ -63,7 +63,10 @@ function checkWorktree(): { isWorktree: boolean; mainWorktree: string | null } {
 		const isWorktree =
 			worktrees.length > 1 ||
 			!rootDir.includes(worktrees[0]?.split('\n')[0]?.replace('worktree ', '') || '')
-		return { isWorktree, mainWorktree: worktrees[0]?.split('\n')[0]?.replace('worktree ', '') || null }
+		return {
+			isWorktree,
+			mainWorktree: worktrees[0]?.split('\n')[0]?.replace('worktree ', '') || null,
+		}
 	} catch {
 		return { isWorktree: false, mainWorktree: null }
 	}
@@ -159,7 +162,7 @@ if (!existsSync(envLocalPath)) {
 BETTER_AUTH_SECRET=${secret}
 BETTER_AUTH_URL=http://localhost:${port}
 VITE_APP_URL=http://localhost:${port}
-`
+`,
 			)
 			console.log('✅ Created minimal .env.local')
 		} catch {
@@ -180,7 +183,7 @@ let envContent = readFileSync(envLocalPath, 'utf-8')
 if (envContent.includes('BETTER_AUTH_URL=')) {
 	envContent = envContent.replace(
 		/BETTER_AUTH_URL=http:\/\/localhost:\d+/,
-		`BETTER_AUTH_URL=http://localhost:${port}`
+		`BETTER_AUTH_URL=http://localhost:${port}`,
 	)
 } else {
 	envContent += `\nBETTER_AUTH_URL=http://localhost:${port}`
@@ -190,7 +193,7 @@ if (envContent.includes('BETTER_AUTH_URL=')) {
 if (envContent.includes('VITE_APP_URL=')) {
 	envContent = envContent.replace(
 		/VITE_APP_URL=http:\/\/localhost:\d+/,
-		`VITE_APP_URL=http://localhost:${port}`
+		`VITE_APP_URL=http://localhost:${port}`,
 	)
 } else {
 	envContent += `\nVITE_APP_URL=http://localhost:${port}`
@@ -242,6 +245,6 @@ PORT=${port}
 
 # Start command:
 # PORT=${port} bun run dev
-`
+`,
 )
 console.log('💾 Saved configuration to .worktree-config\n')

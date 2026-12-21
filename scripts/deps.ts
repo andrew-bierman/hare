@@ -119,7 +119,9 @@ async function listOutdated(majorOnly: boolean = false): Promise<void> {
 		console.log(`   bun run deps update --all          # Update ${safe.length} safe packages`)
 	}
 	if (major.length > 0) {
-		console.log(`   bun run deps update --major        # Update all including ${major.length} major`)
+		console.log(
+			`   bun run deps update --major        # Update all including ${major.length} major`,
+		)
 	}
 	console.log('   bun run deps update <package>      # Update specific package')
 }
@@ -158,7 +160,9 @@ async function updatePackages(options: {
 	}
 
 	console.log('\n✅ package.json files updated!')
-	console.log('💡 Run `bun install` to update lockfile, then `bun run typecheck && bun run build` to verify.')
+	console.log(
+		'💡 Run `bun install` to update lockfile, then `bun run typecheck && bun run build` to verify.',
+	)
 }
 
 async function syncVersions(): Promise<void> {

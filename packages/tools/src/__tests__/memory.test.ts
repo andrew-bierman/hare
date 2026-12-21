@@ -180,9 +180,9 @@ describe('Memory Tools', () => {
 
 			it('handles no results', async () => {
 				const emptyContext = createMockContext()
-				;(
-					emptyContext.env.VECTORIZE as unknown as { query: Mock }
-				).query.mockResolvedValueOnce({ matches: [] })
+				;(emptyContext.env.VECTORIZE as unknown as { query: Mock }).query.mockResolvedValueOnce({
+					matches: [],
+				})
 
 				const result = await recallMemoryTool.execute(
 					{ query: 'nonexistent topic', topK: 5 },
