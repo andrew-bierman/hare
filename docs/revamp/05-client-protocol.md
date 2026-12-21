@@ -21,6 +21,7 @@ models in `apps/hare-agents/test`, one socket per file:
 | `stop` | `cf_agent_chat_request_cancel` mid-reply; the partial reply is kept |
 | `resume` | A second socket joining a reply in progress through the stream resume frames |
 | `history` | `getHistoryPage` twice (newest page, then `before`), and `getMessageTimes` |
+| `sub-agent` | A `wait` sub-agent call (`ask_helper`), `agent-tool-event` frames, and the returned answer |
 
 Each file holds `frames` (`{ dir: "out" | "in", frame }` in the order they crossed) and `replies` (the
 `UIMessage` each request streamed, built by the AI SDK's own `readUIMessageStream`). Random ids become
@@ -67,6 +68,7 @@ progress it sends `cf_agent_stream_resuming` instead of the thread.
 | `cf_agent_stream_resuming` | `{ id }` | A reply is in progress; ack it to receive it |
 | `cf_agent_stream_resume_none`, `cf_agent_stream_pending` | `{}` | No reply in progress; one accepted but not started |
 | `rpc` | `{ id, success, result?, error?, done }` | A callable's answer; only `done: true` frames are final |
+| `agent-tool-event` | `{ type: "agent-tool-event", runId, event }` | Lifecycle and progress updates for a sub-agent run (`started`, `chunk`, `progress`, `completed`, `error`, `aborted`, `interrupted`). Ephemeral progress uses `data-agent-progress` parts (`phase`, `message`, `fraction`). |
 
 A request withdrawn with `cancelQueued` never gets a response frame; the client drops it itself.
 
@@ -94,3 +96,5 @@ messages, which `getHistoryPage` serves.
 **Native (Swift) todo:** render `approval-requested` tool parts with Approve / Deny actions that send the
 `cf_agent_tool_approval` frame (`toolCallId`, `approvalId: part.approval.id`, `approved`, `autoContinue: true`),
 and show accepted/denied outcomes for `approval-responded`, `output-denied`, and approved `output-available` parts.
+Also decode `agent-tool-event` frames and `data-agent-progress` parts to render sub-agent running state, progress
+(phase/message/fraction), and terminal outcome (summary, error, or interrupted reason) inside tool rows.

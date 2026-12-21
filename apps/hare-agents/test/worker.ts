@@ -403,4 +403,12 @@ export class HareChat extends ProductionHareChat {
 			system: this.lastTurnToolsForTest().system,
 		}
 	}
+
+	/** Delivers a detached run finish event through the SDK notify hook, for idempotency and give-up tests. */
+	async triggerDetachedNotifyForTest(
+		run: Parameters<ProductionHareChat['_cfDetachedNotifyFinish']>[0],
+		result: Parameters<ProductionHareChat['_cfDetachedNotifyFinish']>[1],
+	) {
+		await this._cfDetachedNotifyFinish(run, result)
+	}
 }

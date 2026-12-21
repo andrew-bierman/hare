@@ -66,6 +66,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { saveAgent } from '@/lib/agent-settings'
 import type { AgentSettings as Settings } from '@/lib/agent-settings.server'
+import { agentsQuery } from '@/lib/agent-queries'
 import { formatMicroUsd, formatTokenPrice } from '@/lib/format'
 import {
 	callQuery,
@@ -156,6 +157,7 @@ export function AgentSettingsForm({ settings, userId }: { settings: Settings; us
 					<TabsTrigger value="tools">Tools</TabsTrigger>
 					<TabsTrigger value="voice">Voice</TabsTrigger>
 					<TabsTrigger value="mcp">MCP</TabsTrigger>
+					<TabsTrigger value="sub-agents">Sub-agents</TabsTrigger>
 					<TabsTrigger value="memory">Memory</TabsTrigger>
 				</TabsList>
 
@@ -556,6 +558,19 @@ export function AgentSettingsForm({ settings, userId }: { settings: Settings; us
 					</FieldSet>
 				</TabsContent>
 
+				<TabsContent value="sub-agents">
+					<form.Subscribe selector={(s) => s.values.subAgents}>
+						{(subAgents) => (
+							<SubAgentsSection
+								currentAgentId={agent.id}
+								disabled={disabled}
+								value={subAgents}
+								onChange={(next) => form.setFieldValue('subAgents', next)}
+							/>
+						)}
+					</form.Subscribe>
+				</TabsContent>
+
 				<TabsContent value="memory">
 					<AgentMemory agentId={agent.id} userId={userId} enabled={definition.memory.enabled} />
 				</TabsContent>
@@ -856,6 +871,199 @@ function EffortField({
 				</FieldDescription>
 			)}
 		</Field>
+	)
+}
+
+const SUB_AGENT_MODES = [
+	{ value: 'wait', label: 'Wait (in turn)' },
+	{ value: 'background', label: 'Background (detached)' },
+] as const
+
+function minutesLabel(ms: number) {
+	return `${Math.round(ms / 60_000)} min`
+}
+
+/**
+ * Sub-agents settings: pick other org agents to delegate to (up to 5), choose Wait or Background mode,
+ * and configure detached budgets with their effective values shown.
+ */
+function SubAgentsSection({
+	currentAgentId,
+	disabled,
+	value,
+	onChange,
+}: {
+	currentAgentId: string
+	disabled: boolean
+	value: AgentDefinition['subAgents']
+	onChange: (next: AgentDefinition['subAgents']) => void
+}) {
+	const { data: orgAgents } = useQuery(agentsQuery)
+	const [selectedId, setSelectedId] = useState('')
+	const agentsList = (orgAgents?.agents ?? []).filter(
+		(a) => a.id !== currentAgentId && a.status === 'active',
+	)
+	const nameById = new Map((orgAgents?.agents ?? []).map((a) => [a.id, a.name]))
+	const entries = value.agents
+	const taken = new Set(entries.map((e) => e.agentId))
+	const available = agentsList.filter((a) => !taken.has(a.id))
+	const add = () => {
+		if (!selectedId || taken.has(selectedId) || entries.length >= 5) return
+		onChange({ ...value, agents: [...entries, { agentId: selectedId, mode: 'wait' as const }] })
+		setSelectedId('')
+	}
+
+	return (
+		<FieldSet disabled={disabled}>
+			<FieldLegend>Sub-agents</FieldLegend>
+			<FieldDescription>
+				Other agents in this organization this agent can delegate tasks to (depth 1). Each sub-agent
+				runs its own definition and is gated and billed under both agents.
+			</FieldDescription>
+			<FieldGroup>
+				<div className="flex flex-col gap-3">
+					{entries.length > 0 && (
+						<ItemGroup>
+							{entries.map((entry, idx) => (
+								<Item key={entry.agentId} variant="outline" size="sm">
+									<ItemContent>
+										<ItemTitle>{nameById.get(entry.agentId) ?? entry.agentId}</ItemTitle>
+										<ItemDescription>
+											{entry.mode === 'background'
+												? 'Runs detached in the background and posts back when done.'
+												: 'Returns its answer inside the current turn.'}
+										</ItemDescription>
+									</ItemContent>
+									<ItemActions>
+										<Select
+											value={entry.mode}
+											onValueChange={(mode) => {
+												const next = [...entries]
+												next[idx] = {
+													...entry,
+													mode: mode as 'wait' | 'background',
+												}
+												onChange({ ...value, agents: next })
+											}}
+											disabled={disabled}
+										>
+											<SelectTrigger className="w-44">
+												<SelectValue />
+											</SelectTrigger>
+											<SelectContent>
+												{SUB_AGENT_MODES.map((m) => (
+													<SelectItem key={m.value} value={m.value}>
+														{m.label}
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon-sm"
+											disabled={disabled}
+											aria-label={`Remove ${nameById.get(entry.agentId) ?? entry.agentId}`}
+											onClick={() =>
+												onChange({
+													...value,
+													agents: entries.filter((e) => e.agentId !== entry.agentId),
+												})
+											}
+										>
+											<Trash2Icon />
+										</Button>
+									</ItemActions>
+								</Item>
+							))}
+						</ItemGroup>
+					)}
+					{entries.length < 5 && (
+						<Field orientation="horizontal">
+							<Select
+								value={selectedId}
+								onValueChange={setSelectedId}
+								disabled={disabled || available.length === 0}
+							>
+								<SelectTrigger className="w-64">
+									<SelectValue
+										placeholder={
+											available.length === 0 ? 'No other active agents' : 'Select an agent to add'
+										}
+									/>
+								</SelectTrigger>
+								<SelectContent>
+									{available.map((a) => (
+										<SelectItem key={a.id} value={a.id}>
+											{a.name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+							<Button
+								type="button"
+								variant="outline"
+								disabled={disabled || !selectedId}
+								onClick={add}
+							>
+								<PlusIcon />
+								Add sub-agent
+							</Button>
+						</Field>
+					)}
+				</div>
+				<FieldSeparator />
+				<FieldDescription>
+					Give up after {minutesLabel(value.maxBudgetMs)};{' '}
+					{value.noProgressBudgetMs === 0
+						? 'no-progress limit off'
+						: `after ${minutesLabel(value.noProgressBudgetMs)} without progress`}
+					. Up to {value.maxConcurrent} running at once.
+				</FieldDescription>
+				<Field>
+					<FieldLabel>Detached time limit (ms)</FieldLabel>
+					<Input
+						type="number"
+						min={60_000}
+						max={86_400_000}
+						step={60_000}
+						value={value.maxBudgetMs}
+						onChange={(e) => onChange({ ...value, maxBudgetMs: Number(e.target.value) })}
+					/>
+					<FieldDescription>
+						Effective: {minutesLabel(value.maxBudgetMs)} (1–1,440 min)
+					</FieldDescription>
+				</Field>
+				<Field>
+					<FieldLabel>Detached no-progress limit (ms)</FieldLabel>
+					<Input
+						type="number"
+						min={0}
+						max={86_400_000}
+						step={60_000}
+						value={value.noProgressBudgetMs}
+						onChange={(e) => onChange({ ...value, noProgressBudgetMs: Number(e.target.value) })}
+					/>
+					<FieldDescription>
+						{value.noProgressBudgetMs === 0
+							? 'Effective: off (rely on time limit)'
+							: `Effective: ${minutesLabel(value.noProgressBudgetMs)} without progress (0 = off, else 1–1,440 min)`}
+					</FieldDescription>
+				</Field>
+				<Field>
+					<FieldLabel>Max concurrent sub-agent runs</FieldLabel>
+					<Input
+						type="number"
+						min={1}
+						max={5}
+						step={1}
+						value={value.maxConcurrent}
+						onChange={(e) => onChange({ ...value, maxConcurrent: Number(e.target.value) })}
+					/>
+					<FieldDescription>Effective: {value.maxConcurrent} at a time (1–5)</FieldDescription>
+				</Field>
+			</FieldGroup>
+		</FieldSet>
 	)
 }
 

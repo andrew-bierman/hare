@@ -8,6 +8,7 @@ import { useAgentChat } from '@cloudflare/think/react'
 import { REFUSALS, refusalFromMessage } from '@hare/data/refusals'
 import { formatMicroUsd, isTimeZone } from '@hare/kit/browser'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
+import { useAgentToolEvents } from 'agents/react'
 import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
 import {
 	CheckIcon,
@@ -80,6 +81,8 @@ import {
 } from '@/lib/hare-chat'
 import { browserTimeZone } from '@/lib/usage'
 
+type AgentToolRun = ReturnType<ReturnType<typeof useAgentToolEvents>['getRunsForToolCall']>[number]
+
 const PAGE_SIZE = 50
 
 export function Chat({ agentName, agentTimezone }: { agentName: string; agentTimezone?: string }) {
@@ -92,6 +95,7 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 	const connection = useConnectionStatus()
 	const connected = connection === 'connected'
 	const queued = useQueuedMessageIds(agent)
+	const { getRunsForToolCall } = useAgentToolEvents({ agent })
 	const models = useHareSettings()?.models ?? []
 	// The unsent message survives a reload, per agent.
 	const [input, setInput, clearInput] = useLocalStorage(`hare:draft:${agentId}`, '')
@@ -222,6 +226,7 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 									!busy && message === last && message.role === 'assistant' ? retry : undefined
 								}
 								onApprovalResponse={addToolApprovalResponse}
+								getRunsForToolCall={getRunsForToolCall}
 							/>
 						),
 					)}
@@ -339,6 +344,7 @@ function ChatMessage({
 	charged,
 	onRetry,
 	onApprovalResponse,
+	getRunsForToolCall,
 }: {
 	message: UIMessage
 	/** The newest message while the model is still writing it. */
@@ -357,6 +363,8 @@ function ChatMessage({
 	onRetry?: () => void
 	/** Responds to a pending tool approval request. */
 	onApprovalResponse: (response: { id: string; approved: boolean }) => void
+	/** Live/retained sub-agent runs keyed by parent tool call id. */
+	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
 }) {
 	const text = messageText(message)
 	return (
@@ -385,8 +393,14 @@ function ChatMessage({
 						const title =
 							part.type === 'dynamic-tool' ? toolTitle(part.toolName) : toolTitle(part.type)
 						const approval = part.approval
+						const runs = getRunsForToolCall(part.toolCallId)
 						return (
-							<Tool key={key} defaultOpen={part.state === 'approval-requested'}>
+							<Tool
+								key={key}
+								defaultOpen={
+									part.state === 'approval-requested' || runs.some((r) => r.status === 'running')
+								}
+							>
 								{part.type === 'dynamic-tool' ? (
 									<ToolHeader
 										type={part.type}
@@ -399,6 +413,9 @@ function ChatMessage({
 								)}
 								<ToolContent>
 									<ToolInput input={part.input} />
+									{runs.map((run) => (
+										<SubAgentRunRow key={run.runId} run={run} />
+									))}
 									{approval && (
 										<Confirmation approval={approval} state={part.state}>
 											<ConfirmationTitle>
@@ -425,6 +442,27 @@ function ChatMessage({
 									<ToolOutput output={part.output} errorText={part.errorText} />
 								</ToolContent>
 							</Tool>
+						)
+					}
+					if (part.type === 'data-agent-progress') {
+						const data = (
+							part as { data?: { message?: string; phase?: string; fraction?: number } }
+						).data
+						return (
+							<div key={key} className="flex items-center gap-2 text-muted-foreground text-xs">
+								<Spinner className="size-3" />
+								<span>
+									{[
+										data?.phase,
+										data?.message,
+										typeof data?.fraction === 'number'
+											? `${Math.round(data.fraction * 100)}%`
+											: undefined,
+									]
+										.filter(Boolean)
+										.join(' · ') || 'Working…'}
+								</span>
+							</div>
 						)
 					}
 					if (part.type === 'step-start') return null
@@ -454,6 +492,41 @@ function ChatMessage({
 				</MessageActions>
 			)}
 		</Message>
+	)
+}
+
+/** Status, live progress, and outcome of a sub-agent run attached to a parent tool call. */
+function SubAgentRunRow({ run }: { run: AgentToolRun }) {
+	const name = typeof run.display?.name === 'string' ? run.display.name : run.agentType
+	const progressText = [
+		run.progress?.phase,
+		run.progress?.message,
+		typeof run.progress?.fraction === 'number'
+			? `${Math.round(run.progress.fraction * 100)}%`
+			: undefined,
+	]
+		.filter(Boolean)
+		.join(' · ')
+	return (
+		<div className="space-y-1 border-t pt-2 text-xs">
+			<div className="flex items-center gap-2">
+				<span className="font-medium">{name}</span>
+				<Badge
+					variant={
+						run.status === 'error' || run.status === 'interrupted' ? 'destructive' : 'secondary'
+					}
+				>
+					{run.status === 'running' && <Spinner className="mr-1 size-3" />}
+					{run.status}
+					{run.reason ? ` (${run.reason})` : ''}
+				</Badge>
+			</div>
+			{progressText && <p className="text-muted-foreground">{progressText}</p>}
+			{run.error && <p className="break-words text-destructive">{run.error}</p>}
+			{run.status === 'completed' && run.summary && (
+				<p className="whitespace-pre-wrap break-words text-muted-foreground">{run.summary}</p>
+			)}
+		</div>
 	)
 }
 

@@ -379,4 +379,47 @@ describe('properties (fast-check)', () => {
 			{ numRuns: 15 },
 		)
 	})
+
+	it('records parent_agent_id on sub-agent charges', async () => {
+		const { orgId, agentId: parentId } = await newOrg(1_000)
+		const childId = `agent-${crypto.randomUUID()}`
+		await db
+			.insert(agents)
+			.values({ id: childId, organizationId: orgId, name: 'Child', templateId: 'assistant' })
+		await charge(db, {
+			orgId,
+			agentId: childId,
+			parentAgentId: parentId,
+			userId: 'user-1',
+			ref: `${orgId}:sub:${childId}:0:tokens`,
+			chargeMicroUsd: 25,
+			baseMicroUsd: 20,
+			meter: 'tokens',
+		})
+		const [entry] = await entriesOf(orgId).then((rows) => rows.filter((r) => r.kind === 'charge'))
+		expect(entry?.agentId).toBe(childId)
+		expect(entry?.parentAgentId).toBe(parentId)
+	})
+
+	it("counts a parent's sub-agent spend against the parent's cap, not a sibling's", async () => {
+		const o = await newOrg(1_000_000)
+		const childId = `agent-${crypto.randomUUID()}`
+		await db
+			.insert(agents)
+			.values({ id: childId, organizationId: o.orgId, name: 'Child', templateId: 'assistant' })
+		await charge(db, {
+			orgId: o.orgId,
+			agentId: childId,
+			parentAgentId: o.agentId,
+			ref: `${o.orgId}:sub:${childId}:cap:tokens`,
+			chargeMicroUsd: 500,
+			baseMicroUsd: 500,
+			meter: 'tokens',
+		})
+		expect((await spendGate(db, { ...o, agentCapMicroUsd: 500 }))?.code).toBe('agent_cap')
+		expect(await spendGate(db, { ...o, agentCapMicroUsd: 501 })).toBeNull()
+		expect(
+			(await spendGate(db, { orgId: o.orgId, agentId: childId, agentCapMicroUsd: 500 }))?.code,
+		).toBe('agent_cap')
+	})
 })

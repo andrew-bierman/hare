@@ -43,6 +43,13 @@
 			"when": 1797870941559,
 			"tag": "0005_curvy_killmonger",
 			"breakpoints": true
+		},
+		{
+			"idx": 6,
+			"version": "6",
+			"when": 1797872089139,
+			"tag": "0006_puzzling_ink",
+			"breakpoints": true
 		}
 	]
 }

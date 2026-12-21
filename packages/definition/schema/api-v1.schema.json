@@ -607,6 +607,60 @@
 							"required": ["dailyCapUsd"],
 							"additionalProperties": false
 						},
+						"subAgents": {
+							"type": "object",
+							"properties": {
+								"agents": {
+									"default": [],
+									"maxItems": 5,
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"agentId": {
+												"type": "string",
+												"minLength": 1
+											},
+											"mode": {
+												"default": "wait",
+												"type": "string",
+												"enum": ["wait", "background"]
+											}
+										},
+										"required": ["agentId", "mode"],
+										"additionalProperties": false
+									}
+								},
+								"maxBudgetMs": {
+									"default": 1800000,
+									"type": "integer",
+									"minimum": 60000,
+									"maximum": 86400000
+								},
+								"noProgressBudgetMs": {
+									"default": 600000,
+									"anyOf": [
+										{
+											"type": "number",
+											"const": 0
+										},
+										{
+											"type": "integer",
+											"minimum": 60000,
+											"maximum": 86400000
+										}
+									]
+								},
+								"maxConcurrent": {
+									"default": 2,
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 5
+								}
+							},
+							"required": ["agents", "maxBudgetMs", "noProgressBudgetMs", "maxConcurrent"],
+							"additionalProperties": false
+						},
 						"timezone": {
 							"default": "UTC",
 							"type": "string"
@@ -627,6 +681,7 @@
 						"mcp",
 						"voice",
 						"limits",
+						"subAgents",
 						"timezone"
 					],
 					"additionalProperties": false,

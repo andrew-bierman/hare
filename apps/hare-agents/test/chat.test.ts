@@ -1378,4 +1378,158 @@ describe('client protocol fixtures', () => {
 		ws.close()
 		await record('history', log)
 	})
+
+	it('sub-agent', async () => {
+		const childId = await seedAgent(definition({ name: 'Helper', instructions: 'Be helpful.' }))
+		await env.DB.prepare('update agents set name = ? where id = ?').bind('Helper', childId).run()
+		const parentId = await seedAgent(
+			definition({
+				name: 'Parent',
+				subAgents: { agents: [{ agentId: childId, mode: 'wait' }] },
+			}),
+		)
+		const { ws, frames, log } = await connect(parentId)
+		const id = request(ws, [
+			user(`${TOOL_CALL_PREFIX}ask_helper:${JSON.stringify({ task: 'hi' })}`),
+		])
+		await done(frames, id)
+		ws.close()
+		await record('sub-agent', log)
+	})
+})
+
+describe('Sub-agents', () => {
+	async function seedNamed(
+		name: string,
+		defOverrides: Record<string, unknown> = {},
+		orgId = 'org-1',
+	) {
+		const id = await seedAgent(definition({ name, ...defOverrides }), 'active', orgId)
+		await env.DB.prepare('update agents set name = ? where id = ?').bind(name, id).run()
+		return id
+	}
+
+	it('answers inline for a wait sub-agent and bills the child with parent_agent_id', async () => {
+		const childId = await seedNamed('Helper')
+		const parentId = await seedNamed('Parent', {
+			subAgents: { agents: [{ agentId: childId, mode: 'wait' }] },
+		})
+
+		const reply = await ask(
+			parentId,
+			`${TOOL_CALL_PREFIX}ask_helper:${JSON.stringify({ task: 'say hello' })}`,
+		)
+		expect(reply).toContain(STUB_REPLY.join(''))
+
+		const childCharges = await chargesOf(childId)
+		expect(childCharges.length).toBeGreaterThan(0)
+		expect(childCharges[0]).toMatchObject({
+			meter: 'tokens',
+			parentAgentId: parentId,
+			userId: 'user-1',
+		})
+		const parentCharges = await chargesOf(parentId)
+		expect(parentCharges.length).toBeGreaterThan(0)
+		expect(parentCharges[0]!.parentAgentId).toBeNull()
+	})
+
+	it('dispatches a background sub-agent, finishes parent turn first, and posts completion once', async () => {
+		const childId = await seedNamed('Worker')
+		const parentId = await seedNamed('Boss', {
+			subAgents: { agents: [{ agentId: childId, mode: 'background' }] },
+		})
+
+		const { ws, frames } = await connect(parentId)
+		const req = sendChat(
+			ws,
+			`${TOOL_CALL_PREFIX}ask_worker:${JSON.stringify({ task: 'do background work' })}`,
+		)
+		const parentReply = await streamedText(frames, req.request)
+		expect(parentReply).toContain('"status":"running"')
+
+		await vi.waitFor(
+			async () => {
+				const page = await call<{
+					messages: Array<{ role: string; parts: Array<{ text?: string }> }>
+				}>(ws, 'getHistoryPage', [{ limit: 20 }])
+				const notices = page.messages.filter(
+					(m) =>
+						m.role === 'user' &&
+						m.parts.some((p) => p.text?.includes('Background sub-agent "Worker"')),
+				)
+				expect(notices.length).toBe(1)
+			},
+			{ timeout: 10_000 },
+		)
+		ws.close()
+
+		const childCharges = await chargesOf(childId)
+		expect(childCharges.length).toBeGreaterThan(0)
+		expect(childCharges[0]).toMatchObject({
+			meter: 'tokens',
+			parentAgentId: parentId,
+			userId: 'user-1',
+		})
+	})
+
+	it('posts one give-up notice when a detached run hits budget-exceeded', async () => {
+		const parentId = await seedNamed('Supervisor')
+		const stub = await agent(parentId)
+		const run = {
+			runId: 'agent-tool:stuck-1',
+			agentType: 'hare-chat',
+			status: 'interrupted' as const,
+			display: { name: 'SlowWorker' },
+			displayOrder: 0,
+			startedAt: Date.now() - 60_000,
+		}
+		const result = {
+			status: 'interrupted' as const,
+			reason: 'budget-exceeded' as const,
+			error: 'maxBudgetMs exceeded',
+		}
+		// Fire twice to prove idempotency.
+		await stub.triggerDetachedNotifyForTest(run, result)
+		await stub.triggerDetachedNotifyForTest(run, result)
+
+		const { ws } = await connect(parentId)
+		await vi.waitFor(
+			async () => {
+				const page = await call<{
+					messages: Array<{ role: string; parts: Array<{ text?: string }> }>
+				}>(ws, 'getHistoryPage', [{ limit: 20 }])
+				const notices = page.messages.filter(
+					(m) =>
+						m.role === 'user' &&
+						m.parts.some(
+							(p) =>
+								p.text?.includes('SlowWorker') &&
+								p.text?.includes('gave up after reaching its time budget'),
+						),
+				)
+				expect(notices.length).toBe(1)
+			},
+			{ timeout: 5_000 },
+		)
+		ws.close()
+	})
+
+	it('refuses a child run when the ledger refuses and charges nothing for the child', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		// Child daily cap of 0 forces the ledger gate to refuse the child turn.
+		const childId = await seedNamed('Capped', { limits: { dailyCapUsd: 0 } }, orgId)
+		const parentId = await seedNamed(
+			'Caller',
+			{ subAgents: { agents: [{ agentId: childId, mode: 'wait' }] } },
+			orgId,
+		)
+
+		const reply = await ask(
+			parentId,
+			`${TOOL_CALL_PREFIX}ask_capped:${JSON.stringify({ task: 'should be refused' })}`,
+		)
+		expect(reply).toContain('"ok":false')
+		expect(reply.toLowerCase()).toMatch(/daily spend cap/)
+		expect(await chargesOf(childId)).toEqual([])
+	})
 })
