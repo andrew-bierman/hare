@@ -29,3 +29,73 @@ export type SaveAgentBodyInput = z.infer<typeof SaveAgentBodyInput>
 /** Save takes the whole definition; the server parses it with `AgentDefinitionV1` and checks the catalog. */
 export const SaveAgentInput = z.object({ agentId: z.string().min(1), definition: z.unknown() })
 export type SaveAgentInput = z.infer<typeof SaveAgentInput>
+export const UsageSummaryInput = z.object({
+	detectedTimezone: z.string().refine(isTimeZone, 'Not an IANA time zone').optional(),
+})
+export type UsageSummaryInput = z.infer<typeof UsageSummaryInput>
+
+export const DailySpendInput = z.object({
+	days: z.coerce.number().int().min(1).max(90).optional(),
+})
+export type DailySpendInput = z.infer<typeof DailySpendInput>
+
+export const SetOrgTimezoneInput = z.object({
+	timezone: z.string().refine(isTimeZone, 'Not an IANA time zone'),
+})
+export type SetOrgTimezoneInput = z.infer<typeof SetOrgTimezoneInput>
+
+export const UsageEntriesInput = z.object({
+	page: z.coerce.number().int().min(0).default(0),
+	pageSize: z.coerce.number().int().min(1).max(100).default(25),
+})
+export type UsageEntriesInput = z.infer<typeof UsageEntriesInput>
+
+export const GrantCreditsBody = z.object({
+	/** Positive decimal USD string, e.g. "10" or "2.50" (parsed strictly to integer micro-USD server-side). */
+	amountUsd: z.string().trim().min(1, 'Enter an amount in USD.'),
+	/** Optional idempotency key minted by the form (`grant:<uuid>`). */
+	ref: z
+		.string()
+		.regex(/^grant:[A-Za-z0-9-]+$/, 'Invalid grant reference.')
+		.optional(),
+})
+export type GrantCreditsBody = z.infer<typeof GrantCreditsBody>
+
+export const GrantCreditsInput = GrantCreditsBody.extend({
+	orgId: z.string().min(1),
+})
+export type GrantCreditsInput = z.infer<typeof GrantCreditsInput>
+
+export const SetOrgCapsBody = z.object({
+	/** Decimal USD string, or null / empty string to remove the cap. */
+	dailyCapUsd: z.string().trim().nullable(),
+	/** Integer basis points (10 000 = 1.00×, 12 500 = 1.25×). */
+	// At least 1× so an org is never billed below cost; comp usage with a credit grant instead.
+	markupBps: z.number().int().min(10_000).max(1_000_000),
+})
+export type SetOrgCapsBody = z.infer<typeof SetOrgCapsBody>
+
+export const SetOrgCapsInput = SetOrgCapsBody.extend({
+	orgId: z.string().min(1),
+})
+export type SetOrgCapsInput = z.infer<typeof SetOrgCapsInput>
+
+export const SetOrgSuspendedBody = z.object({
+	suspended: z.boolean(),
+})
+export type SetOrgSuspendedBody = z.infer<typeof SetOrgSuspendedBody>
+
+export const SetOrgSuspendedInput = SetOrgSuspendedBody.extend({
+	orgId: z.string().min(1),
+})
+export type SetOrgSuspendedInput = z.infer<typeof SetOrgSuspendedInput>
+
+export const SetOrgVoiceBody = z.object({
+	enabled: z.boolean(),
+})
+export type SetOrgVoiceBody = z.infer<typeof SetOrgVoiceBody>
+
+export const SetOrgVoiceInput = SetOrgVoiceBody.extend({
+	orgId: z.string().min(1),
+})
+export type SetOrgVoiceInput = z.infer<typeof SetOrgVoiceInput>

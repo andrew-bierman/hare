@@ -10,8 +10,8 @@ import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
 import { dailySpendQuery, usageSummaryQuery } from '@/lib/usage'
 
 export function HomeDashboard({ orgId }: { orgId: string }) {
-	const summary = useQuery(usageSummaryQuery)
-	const daily = useQuery(dailySpendQuery)
+	const summary = useQuery(usageSummaryQuery(orgId))
+	const daily = useQuery(dailySpendQuery(orgId))
 	const agents = useQuery(agentsQuery(orgId))
 	const options = useQuery(newAgentOptionsQuery(orgId))
 

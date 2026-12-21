@@ -1,15 +1,8 @@
-// Server functions and TanStack Query options for org usage.
+// Browser-safe TanStack Query options and Eden API calls for org usage.
+import type { SetOrgTimezoneInput } from '@hare/core/schemas'
 import { isTimeZone } from '@hare/kit/browser'
 import { queryOptions } from '@tanstack/react-query'
-import { createIsomorphicFn, createServerFn } from '@tanstack/react-start'
-import { requestCtx } from './agents.server'
-import { SetOrgTimezoneInput, UsageEntriesInput, UsageSummaryInput } from './billing-schema'
-import {
-	getOrgDailySpend,
-	getOrgUsageSummary,
-	listOrgLedgerEntries,
-	updateOrgTimezone,
-} from './usage.server'
+import { apiClient, unwrap } from './api-client'
 
 /** The browser's IANA timezone, or undefined when unavailable (e.g. SSR). */
 export function browserTimeZone(): string | undefined {
@@ -18,47 +11,40 @@ export function browserTimeZone(): string | undefined {
 	return tz && isTimeZone(tz) ? tz : undefined
 }
 
-export const getUsageSummaryServerFn = createServerFn({ method: 'GET' })
-	.validator(UsageSummaryInput.optional())
-	.handler(({ data }) => getOrgUsageSummary({ ...requestCtx(), input: data }))
-
-export const getUsageSummary = createIsomorphicFn()
-	.server((args?: { data?: { detectedTimezone?: string } }) =>
-		getOrgUsageSummary({ ...requestCtx(), input: args?.data }),
-	)
-	.client((args?: { data?: { detectedTimezone?: string } }) => getUsageSummaryServerFn(args))
-
-export const saveOrgTimezone = createServerFn({ method: 'POST' })
-	.validator(SetOrgTimezoneInput)
-	.handler(({ data }) => updateOrgTimezone({ ...requestCtx(), input: data }))
-
-export const getDailySpendServerFn = createServerFn({ method: 'GET' }).handler(() =>
-	getOrgDailySpend(requestCtx()),
-)
-
-export const getDailySpend = createIsomorphicFn()
-	.server(() => getOrgDailySpend(requestCtx()))
-	.client(() => getDailySpendServerFn())
-
-export const listLedgerEntries = createServerFn({ method: 'GET' })
-	.validator(UsageEntriesInput)
-	.handler(({ data }) => listOrgLedgerEntries({ ...requestCtx(), input: data }))
-
-export const usageSummaryQuery = queryOptions({
-	queryKey: ['usage', 'summary'],
-	queryFn: () => {
-		const detectedTimezone = browserTimeZone()
-		return getUsageSummary({ data: detectedTimezone ? { detectedTimezone } : undefined })
-	},
-})
-
-export const dailySpendQuery = queryOptions({
-	queryKey: ['usage', 'daily-spend'],
-	queryFn: () => getDailySpend(),
-})
-
-export const ledgerEntriesQuery = (options: { page: number; pageSize: number }) =>
+export const usageSummaryQuery = (orgId: string) =>
 	queryOptions({
-		queryKey: ['usage', 'ledger', options.page, options.pageSize],
-		queryFn: () => listLedgerEntries({ data: options }),
+		queryKey: ['usage', orgId, 'summary'] as const,
+		queryFn: async () => {
+			const detectedTimezone = browserTimeZone()
+			return unwrap(
+				await (await apiClient()).v1.orgs({ orgId }).usage.get({
+					query: detectedTimezone ? { detectedTimezone } : {},
+				}),
+			)
+		},
+		enabled: Boolean(orgId),
 	})
+
+export const dailySpendQuery = (orgId: string) =>
+	queryOptions({
+		queryKey: ['usage', orgId, 'daily-spend'] as const,
+		queryFn: async () =>
+			unwrap(await (await apiClient()).v1.orgs({ orgId }).usage.daily.get({ query: {} })),
+		enabled: Boolean(orgId),
+	})
+
+export const ledgerEntriesQuery = (orgId: string, options: { page: number; pageSize: number }) =>
+	queryOptions({
+		queryKey: ['usage', orgId, 'ledger', options.page, options.pageSize] as const,
+		queryFn: async () =>
+			unwrap(
+				await (await apiClient()).v1.orgs({ orgId }).usage.ledger.get({
+					query: { page: options.page, pageSize: options.pageSize },
+				}),
+			),
+		enabled: Boolean(orgId),
+	})
+
+export async function saveOrgTimezoneRequest(orgId: string, input: SetOrgTimezoneInput) {
+	return unwrap(await (await apiClient()).v1.orgs({ orgId }).usage.timezone.patch(input))
+}

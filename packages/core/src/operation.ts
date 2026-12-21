@@ -2,7 +2,7 @@
 import type { Db } from '@hare/data'
 import { member } from '@hare/data/auth-schema'
 import type { Capability } from '@hare/definition'
-import type { ModelSearch } from '@hare/kit'
+import type { HareMode, ModelSearch } from '@hare/kit'
 import { and, eq } from 'drizzle-orm'
 import type { z } from 'zod'
 
@@ -49,6 +49,8 @@ export interface OperationDeps {
 	live?: ReadonlySet<Capability>
 	/** Request hostname for blocking MCP URLs pointing back at hare itself. */
 	hareHost?: string
+	mode?: HareMode
+	now?: () => number
 }
 
 export interface OperationContext extends OperationDeps {

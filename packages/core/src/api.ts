@@ -26,6 +26,28 @@ import {
 	getAgentSettingsSpecOp,
 	saveAgentVersionOp,
 } from './settings'
+import {
+	DailySpendInput,
+	GrantCreditsBody,
+	SetOrgCapsBody,
+	SetOrgSuspendedBody,
+	SetOrgVoiceBody,
+	UsageEntriesInput,
+	UsageSummaryInput,
+} from './schemas'
+import {
+	getDailySpendOp,
+	getUsageSummaryOp,
+	grantCreditsOp,
+	IsPlatformAdminOutput,
+	listAdminOrgsOp,
+	listAdminReconcileRunsOp,
+	listLedgerEntriesOp,
+	setOrgCapsOp,
+	setOrgSuspendedOp,
+	setOrgTimezoneOp,
+	setOrgVoiceOp,
+} from './usage-admin'
 
 export interface ApiDeps extends OperationDeps {
 	principal: (request: Request) => Promise<Principal | null>
@@ -44,8 +66,13 @@ function opRoute<TInput extends z.ZodTypeAny, TOutput extends z.ZodTypeAny, TRes
 	op: Operation<TInput, TOutput, TResult>,
 	opts: {
 		hasBody: boolean
-		body?: z.ZodTypeAny
-		input?: (params: Record<string, string | undefined>, body: unknown) => unknown
+		bodySchema?: z.ZodTypeAny
+		querySchema?: z.ZodTypeAny
+		input?: (
+			params: Record<string, string | undefined>,
+			body: unknown,
+			query: Record<string, unknown>,
+		) => unknown
 	},
 ) {
 	return {
@@ -53,12 +80,13 @@ function opRoute<TInput extends z.ZodTypeAny, TOutput extends z.ZodTypeAny, TRes
 			request: Request
 			params: { orgId?: string; agentId?: string; invitationId?: string }
 			body?: unknown
+			query?: Record<string, unknown>
 			set: { headers: Record<string, string | number | undefined> }
 		}) => {
 			ctx.set.headers['cache-control'] = 'no-store'
 			const principal = await deps.principal(ctx.request)
 			const rawInput = opts.input
-				? opts.input(ctx.params, ctx.body)
+				? opts.input(ctx.params, ctx.body, ctx.query ?? {})
 				: opts.hasBody
 					? ctx.body
 					: undefined
@@ -67,7 +95,8 @@ function opRoute<TInput extends z.ZodTypeAny, TOutput extends z.ZodTypeAny, TRes
 			return invoke(op, { ...deps, hareHost }, principal, rawInput, ctx.params.orgId)
 		},
 		hook: {
-			...(opts.hasBody ? { body: opts.body ?? op.input } : {}),
+			...(opts.hasBody ? { body: opts.bodySchema ?? op.input } : {}),
+			...(opts.querySchema ? { query: opts.querySchema } : {}),
 			...(op.output ? { response: op.output } : {}),
 			detail: { summary: op.summary, operationId: op.name },
 		},
@@ -96,7 +125,7 @@ export function createApi(deps: ApiDeps) {
 	})
 	const saveVersion = opRoute(deps, saveAgentVersionOp, {
 		hasBody: true,
-		body: SaveAgentBodyInput,
+		bodySchema: SaveAgentBodyInput,
 		input: (params, body) => ({
 			agentId: params.agentId,
 			definition:
@@ -114,6 +143,56 @@ export function createApi(deps: ApiDeps) {
 	const acceptInvite = opRoute(deps, acceptInviteOp, {
 		hasBody: false,
 		input: (params) => ({ invitationId: params.invitationId }),
+	})
+	const usageSummary = opRoute(deps, getUsageSummaryOp, {
+		hasBody: false,
+		querySchema: UsageSummaryInput,
+		input: (_params, _body, query) => query,
+	})
+	const setOrgTimezone = opRoute(deps, setOrgTimezoneOp, { hasBody: true })
+	const dailySpend = opRoute(deps, getDailySpendOp, {
+		hasBody: false,
+		querySchema: DailySpendInput,
+		input: (_params, _body, query) => query,
+	})
+	const ledgerEntries = opRoute(deps, listLedgerEntriesOp, {
+		hasBody: false,
+		querySchema: UsageEntriesInput,
+		input: (_params, _body, query) => query,
+	})
+	const adminOrgs = opRoute(deps, listAdminOrgsOp, { hasBody: false })
+	const adminReconcileRuns = opRoute(deps, listAdminReconcileRunsOp, { hasBody: false })
+	const grantCredits = opRoute(deps, grantCreditsOp, {
+		hasBody: true,
+		bodySchema: GrantCreditsBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			orgId: params.orgId,
+		}),
+	})
+	const setOrgCaps = opRoute(deps, setOrgCapsOp, {
+		hasBody: true,
+		bodySchema: SetOrgCapsBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			orgId: params.orgId,
+		}),
+	})
+	const setOrgSuspended = opRoute(deps, setOrgSuspendedOp, {
+		hasBody: true,
+		bodySchema: SetOrgSuspendedBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			orgId: params.orgId,
+		}),
+	})
+	const setOrgVoice = opRoute(deps, setOrgVoiceOp, {
+		hasBody: true,
+		bodySchema: SetOrgVoiceBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			orgId: params.orgId,
+		}),
 	})
 
 	return new Elysia({ prefix: '/api/v1', aot: false, adapter: CloudflareAdapter })
@@ -160,6 +239,32 @@ export function createApi(deps: ApiDeps) {
 		)
 		.post('/orgs/:orgId/agents/:agentId/versions', saveVersion.handler, saveVersion.hook)
 		.get('/orgs/:orgId/members', listMembers.handler, listMembers.hook)
+		.get('/orgs/:orgId/usage', usageSummary.handler, usageSummary.hook)
+		.patch('/orgs/:orgId/usage/timezone', setOrgTimezone.handler, setOrgTimezone.hook)
+		.get('/orgs/:orgId/usage/daily', dailySpend.handler, dailySpend.hook)
+		.get('/orgs/:orgId/usage/ledger', ledgerEntries.handler, ledgerEntries.hook)
+		.get(
+			'/admin/me',
+			async ({ request, set }) => {
+				set.headers['cache-control'] = 'no-store'
+				const principal = await deps.principal(request)
+				if (!principal) return { isPlatformAdmin: false }
+				return { isPlatformAdmin: await principal.isPlatformAdmin() }
+			},
+			{
+				response: IsPlatformAdminOutput,
+				detail: {
+					summary: 'Check whether the caller is a platform admin',
+					operationId: 'isPlatformAdmin',
+				},
+			},
+		)
+		.get('/admin/orgs', adminOrgs.handler, adminOrgs.hook)
+		.get('/admin/reconcile-runs', adminReconcileRuns.handler, adminReconcileRuns.hook)
+		.post('/admin/orgs/:orgId/grant', grantCredits.handler, grantCredits.hook)
+		.patch('/admin/orgs/:orgId/caps', setOrgCaps.handler, setOrgCaps.hook)
+		.patch('/admin/orgs/:orgId/status', setOrgSuspended.handler, setOrgSuspended.hook)
+		.patch('/admin/orgs/:orgId/voice', setOrgVoice.handler, setOrgVoice.hook)
 		.post('/orgs/:orgId/invites', createInvite.handler, createInvite.hook)
 		.delete('/orgs/:orgId/invites/:invitationId', revokeInvite.handler, revokeInvite.hook)
 		.get(

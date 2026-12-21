@@ -31,10 +31,10 @@ import {
 import {
 	adminOrgsQuery,
 	adminReconcileRunsQuery,
-	grantOrgCredits,
-	setOrgCaps,
-	setOrgSuspended,
-	setOrgVoice,
+	grantOrgCreditsRequest,
+	setOrgCapsRequest,
+	setOrgSuspendedRequest,
+	setOrgVoiceRequest,
 } from '@/lib/admin'
 
 export const Route = createFileRoute('/_app/admin')({
@@ -90,7 +90,7 @@ function AdminPage() {
 
 	const grantMutation = useMutation({
 		mutationFn: (input: { orgId: string; amountUsd: string; ref: string }) =>
-			grantOrgCredits({ data: input }),
+			grantOrgCreditsRequest(input.orgId, { amountUsd: input.amountUsd, ref: input.ref }),
 		onSuccess: async (res) => {
 			await invalidateAdmin()
 			toast.success(
@@ -105,7 +105,10 @@ function AdminPage() {
 
 	const capsMutation = useMutation({
 		mutationFn: (input: { orgId: string; dailyCapUsd: string | null; markupBps: number }) =>
-			setOrgCaps({ data: input }),
+			setOrgCapsRequest(input.orgId, {
+				dailyCapUsd: input.dailyCapUsd,
+				markupBps: input.markupBps,
+			}),
 		onSuccess: async () => {
 			await invalidateAdmin()
 			toast.success('Updated caps and markup')
@@ -115,7 +118,8 @@ function AdminPage() {
 	})
 
 	const suspendMutation = useMutation({
-		mutationFn: (input: { orgId: string; suspended: boolean }) => setOrgSuspended({ data: input }),
+		mutationFn: (input: { orgId: string; suspended: boolean }) =>
+			setOrgSuspendedRequest(input.orgId, { suspended: input.suspended }),
 		onSuccess: async (res) => {
 			await invalidateAdmin()
 			toast.success(res.status === 'suspended' ? 'Organization suspended' : 'Organization restored')
@@ -124,7 +128,8 @@ function AdminPage() {
 	})
 
 	const voiceMutation = useMutation({
-		mutationFn: (input: { orgId: string; enabled: boolean }) => setOrgVoice({ data: input }),
+		mutationFn: (input: { orgId: string; enabled: boolean }) =>
+			setOrgVoiceRequest(input.orgId, { enabled: input.enabled }),
 		onSuccess: async (res) => {
 			await invalidateAdmin()
 			toast.success(res.voiceEnabled ? 'Voice enabled' : 'Voice disabled')
