@@ -33,7 +33,7 @@ interface UpgradeInfo {
 	location: string
 }
 
-const WORKSPACE_PATHS = [ROOT, join(ROOT, 'apps/web'), join(ROOT, 'packages/ui')]
+const WORKSPACE_PATHS = [ROOT, join(ROOT, 'apps/hare-web'), join(ROOT, 'apps/hare-agents')]
 
 function isMajorUpgrade(current: string, latest: string): boolean {
 	const currentMajor = current.replace(/^[\^~]/, '').split('.')[0]

@@ -1,7 +1,0 @@
-{
-	"extends": "@hare/typescript-config/base.json",
-	"compilerOptions": {
-		"noEmit": true
-	},
-	"include": ["src"]
-}

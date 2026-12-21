@@ -53,7 +53,7 @@ Hare is a hosted AI agent platform on Cloudflare Workers, Durable Objects, and t
 - TestFlight readiness and upload workflow (#382)
 
 ### Platform & ops
-- Removed dead packages, stale plans, and leftover Hono deps — D1 (#346); Tauri app — D2 (#348); `hareai` SDK — D3 (#349)
+- Removed dead packages, stale plans, and leftover Hono deps — D1 (#346); Tauri app — D2 (#348); `hareai` SDK — D3 (#349); legacy `apps/web` and old packages — D4
 - Bun-native toolchain (`bun check` / `lint` / `fmt` / `test`, Vitest 5 + `@cloudflare/vitest-plugin`) (#343)
 - `@hare/data` Drizzle schema, migration `0000`, and D1 checks — F2 (#353)
 - Locked down legacy agent tools, public embed chat, and manual D1 migration gate (#342)
@@ -89,7 +89,7 @@ From the plan's "Order from here" (`docs/revamp/03-m1-plan.md`), skipping units 
 15. **B1** — Stripe prepaid credit purchases, idempotent webhooks, and card-on-file gate
 16. **T3–T15** — Additional templates as their underlying capabilities land
 17. **X2** — Public shared-agent gallery built on X1's export format
-18. **D4 / D5** — Retire legacy `apps/web` and old packages, then remove old Cloudflare resources
+18. **D5** — Remove old Cloudflare resources (legacy `hare` Worker)
 
 ## Later / ideas
 

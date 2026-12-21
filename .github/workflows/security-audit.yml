@@ -116,32 +116,12 @@ jobs:
           # This prevents failures when Code Scanning isn't configured
         continue-on-error: true
 
-  security-headers-check:
-    name: Security Headers Check
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    if: github.event_name == 'pull_request'
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Check security headers configuration
-        run: |
-          echo "🔒 Checking security headers..."
-          if grep -r "Content-Security-Policy\|Strict-Transport-Security\|X-Frame-Options" packages/api/src/middleware/security.ts; then
-            echo "✅ Security headers configured"
-          else
-            echo "❌ Security headers missing"
-            exit 1
-          fi
-
   summary:
     name: Security Audit Summary
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [dependency-audit, secret-scanning, codeql-analysis, security-headers-check]
+    needs: [dependency-audit, secret-scanning, codeql-analysis]
     if: always()
     steps:
       - name: Generate summary
@@ -157,12 +137,6 @@ jobs:
             OVERALL_STATUS="failure"
           fi
 
-          # Security headers check only runs on PRs - don't fail if skipped
-          SECURITY_HEADERS_STATUS="${{ needs.security-headers-check.result }}"
-          if [[ "$SECURITY_HEADERS_STATUS" == "failure" ]]; then
-            OVERALL_STATUS="failure"
-          fi
-
           if [ "$OVERALL_STATUS" == "success" ]; then
             echo "✅ Security audit completed successfully" >> $GITHUB_STEP_SUMMARY
           else
@@ -174,4 +148,3 @@ jobs:
           echo "- Dependency audit: ${{ needs.dependency-audit.result }}" >> $GITHUB_STEP_SUMMARY
           echo "- Secret scanning: ${{ needs.secret-scanning.result }} (⚠️ may fail if no new commits)" >> $GITHUB_STEP_SUMMARY
           echo "- CodeQL analysis: ${{ needs.codeql-analysis.result }} (⚠️ requires code scanning to be enabled)" >> $GITHUB_STEP_SUMMARY
-          echo "- Security headers check: ${{ needs.security-headers-check.result }} (⚠️ only runs on PRs)" >> $GITHUB_STEP_SUMMARY

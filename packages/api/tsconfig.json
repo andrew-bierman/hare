@@ -1,9 +1,0 @@
-{
-	"extends": "@hare/typescript-config/cloudflare.json",
-	"compilerOptions": {
-		"declaration": false,
-		"declarationMap": false
-	},
-	"include": ["src/**/*.ts"],
-	"exclude": ["node_modules", "dist"]
-}
