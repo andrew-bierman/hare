@@ -7,9 +7,7 @@ import Testing
 /// (`apps/hare-agents/test/fixtures/protocol`, see `docs/revamp/05-client-protocol.md`).
 struct ProtocolFixtureTests {
 	static let directory = ContractTests.repoRoot.appending(path: "apps/hare-agents/test/fixtures/protocol")
-	static let scenarios = ["text", "tool-call", "reasoning", "error", "regenerate", "queue", "stop", "resume", "history", "voice"]
-	/// Recorded but not replayed yet: the tool-approval continuation (`cf_agent_tool_approval`) has no native UI.
-	static let notYetReplayed = ["approval"]
+	static let scenarios = ["text", "tool-call", "reasoning", "error", "regenerate", "queue", "stop", "resume", "history", "voice", "approval"]
 
 	static func fixture(_ name: String) throws -> JSONValue {
 		try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: directory.appending(path: "\(name).json")))
@@ -22,7 +20,7 @@ struct ProtocolFixtureTests {
 
 	@Test func everyScenarioIsRecorded() throws {
 		let files = try FileManager.default.contentsOfDirectory(atPath: Self.directory.path())
-		#expect(Set(files.filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }) == Set(Self.scenarios + Self.notYetReplayed))
+		#expect(Set(files.filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }) == Set(Self.scenarios))
 	}
 
 	/// The Swift reducer builds the same `UIMessage` JSON the AI SDK's reducer built from the same frames.
@@ -31,7 +29,10 @@ struct ProtocolFixtureTests {
 		let fixture = try Self.fixture(scenario)
 		var reducers: [String: MessageStreamReducer] = [:]
 		var order: [String] = []
-		for frame in Self.incoming(fixture) where frame["type"] == "cf_agent_use_chat_response" && frame["error"] != true {
+		for frame in Self.incoming(fixture) where frame["type"] == "cf_agent_use_chat_response" && frame["error"] != true
+			// `replies` are per request; a continuation extends the stored message (see the session test).
+			&& frame["continuation"] != true
+		{
 			guard let id = frame["id"]?.string, let body = frame["body"]?.string, let chunk = JSONValue.parse(body) else { continue }
 			if reducers[id] == nil { order.append(id) }
 			reducers[id, default: MessageStreamReducer()].apply(chunk)
@@ -67,7 +68,7 @@ struct ProtocolFixtureTests {
 
 	/// Feeding a recorded socket's frames to a session ends with the thread the agent last sent.
 	@MainActor
-	@Test(arguments: ["text", "tool-call", "reasoning", "regenerate", "queue", "stop", "resume"])
+	@Test(arguments: ["text", "tool-call", "reasoning", "regenerate", "queue", "stop", "resume", "approval"])
 	func aSessionEndsWithTheAgentsThread(_ scenario: String) throws {
 		let fixture = try Self.fixture(scenario)
 		let session = ChatSession(agentID: "fixture-\(scenario)", connector: { throw CancellationError() }, defaults: TestDefaults.make())
@@ -77,6 +78,23 @@ struct ProtocolFixtureTests {
 		#expect(session.shown.map(\.json) == last.array)
 		#expect(session.streaming == nil)
 		#expect(session.errorText == nil)
+	}
+
+	/// The approval turn: the tool waits, the member approves, and the continuation completes the same message.
+	@MainActor
+	@Test func approvingAToolContinuesTheSameMessage() throws {
+		let fixture = try Self.fixture("approval")
+		let session = ChatSession(agentID: "fixture-approval-2", connector: { throw CancellationError() }, defaults: TestDefaults.make())
+		let frames = Self.incoming(fixture)
+		let waiting = try #require(frames.firstIndex { $0["type"] == "cf_agent_message_updated" })
+		for frame in frames[..<waiting] { session.handle(frame.jsonString) }
+		let tools = session.shown.flatMap(\.uiParts).compactMap { if case .tool(let t) = $0 { t } else { nil } }
+		#expect(tools.contains { $0.needsApproval && $0.approval?["id"] != nil })
+		for frame in frames[waiting...] { session.handle(frame.jsonString) }
+		let assistants = session.shown.filter { $0.role == .assistant }
+		#expect(assistants.count == 1)
+		let done = assistants.flatMap(\.uiParts).compactMap { if case .tool(let t) = $0 { t } else { nil } }
+		#expect(done.contains { $0.approved == true && $0.state == "output-available" })
 	}
 
 	@MainActor
