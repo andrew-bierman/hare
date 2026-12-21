@@ -45,6 +45,7 @@ export async function listAgentsIn(db: Db, organizationId: string) {
 	return rows.map(({ definition, ...row }) => ({
 		...row,
 		modelId: (definition as { model?: { id?: string } } | null)?.model?.id ?? null,
+		timezone: (definition as { timezone?: string } | null)?.timezone ?? 'UTC',
 	}))
 }
 
@@ -87,7 +88,11 @@ export async function createOrgAgent(
 	if (!models.some((m) => m.id === input.modelId))
 		throw new APIError('BAD_REQUEST', { message: 'That model is not offered.' })
 
-	const definition = resolve(template, { name: input.name, model: { id: input.modelId } })
+	const definition = resolve(template, {
+		name: input.name,
+		model: { id: input.modelId },
+		...(input.timezone && { timezone: input.timezone }),
+	})
 	const agentId = `agent_${crypto.randomUUID()}`
 	const versionId = `agv_${crypto.randomUUID()}`
 	await ctx.db.batch([

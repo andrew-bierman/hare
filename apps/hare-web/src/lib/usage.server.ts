@@ -1,19 +1,54 @@
 // Org usage queries scoped to the caller's active organization.
+import { setOrgTimezone } from '@hare/data'
 import { agents, DEFAULT_MARKUP_BPS, ledgerEntries, orgBilling } from '@hare/data/schema'
-import { dayStart } from '@hare/kit/browser'
+import { dayStart, isTimeZone } from '@hare/kit/browser'
 import { and, count, desc, eq, gte, sum } from 'drizzle-orm'
+import { AGENT_ADMIN_ROLES } from './agent-schema'
 import type { Ctx } from './agents.server'
-import { requireMember } from './auth-guards'
-import { UsageEntriesInput } from './billing-schema'
+import { type OrgRole, requireMember } from './auth-guards'
+import { SetOrgTimezoneInput, UsageEntriesInput, UsageSummaryInput } from './billing-schema'
 
-/** Summary for the active org: balance, cap, status, and today's UTC spend per agent. */
-export async function getOrgUsageSummary(ctx: Ctx & { now?: number }) {
-	const { organizationId } = await requireMember(ctx)
-	const sinceMs = dayStart(ctx.now ?? Date.now(), 'UTC')
+/**
+ * Summary for the active org: balance, cap, status, timezone, and today's spend per agent in the org's
+ * timezone. When the caller is an owner/admin and the org timezone is still default UTC, adopts the browser's
+ * detected timezone.
+ */
+export async function getOrgUsageSummary(ctx: Ctx & { now?: number; input?: UsageSummaryInput }) {
+	const { organizationId, member } = await requireMember(ctx)
+	const { detectedTimezone } = UsageSummaryInput.parse(ctx.input ?? {})
+	const canManageTimezone = AGENT_ADMIN_ROLES.includes(member.role as OrgRole)
+
+	let [billing] = await ctx.db
+		.select()
+		.from(orgBilling)
+		.where(eq(orgBilling.organizationId, organizationId))
+		.limit(1)
+
+	if (canManageTimezone && detectedTimezone && detectedTimezone !== 'UTC') {
+		if (!billing) {
+			await ctx.db
+				.insert(orgBilling)
+				.values({ organizationId, timezone: detectedTimezone })
+				.onConflictDoNothing()
+			;[billing] = await ctx.db
+				.select()
+				.from(orgBilling)
+				.where(eq(orgBilling.organizationId, organizationId))
+				.limit(1)
+		} else if (billing.timezone === 'UTC') {
+			await ctx.db
+				.update(orgBilling)
+				.set({ timezone: detectedTimezone })
+				.where(and(eq(orgBilling.organizationId, organizationId), eq(orgBilling.timezone, 'UTC')))
+			billing = { ...billing, timezone: detectedTimezone }
+		}
+	}
+
+	const timeZone = billing?.timezone && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
+	const sinceMs = dayStart(ctx.now ?? Date.now(), timeZone)
 	const since = new Date(sinceMs)
 
-	const [[billing], orgAgents, [todayTotal], perAgent] = await Promise.all([
-		ctx.db.select().from(orgBilling).where(eq(orgBilling.organizationId, organizationId)).limit(1),
+	const [orgAgents, [todayTotal], perAgent] = await Promise.all([
 		ctx.db
 			.select({ id: agents.id, name: agents.name })
 			.from(agents)
@@ -60,10 +95,20 @@ export async function getOrgUsageSummary(ctx: Ctx & { now?: number }) {
 		markupBps: billing?.markupBps ?? DEFAULT_MARKUP_BPS,
 		voiceEnabled: billing?.voiceEnabled ?? true,
 		status: billing?.status ?? ('active' as const),
+		timezone: timeZone,
+		canManageTimezone,
 		todayStartMs: sinceMs,
 		todayOrgSpendMicroUsd: -Number(todayTotal?.spent ?? 0),
 		todayByAgent,
 	}
+}
+
+/** Updates the active org's spend-day timezone. Owners and admins only. */
+export async function updateOrgTimezone(ctx: Ctx & { input: SetOrgTimezoneInput }) {
+	const { organizationId } = await requireMember({ ...ctx, roles: AGENT_ADMIN_ROLES })
+	const { timezone } = SetOrgTimezoneInput.parse(ctx.input)
+	await setOrgTimezone(ctx.db, { orgId: organizationId, timezone })
+	return { timezone }
 }
 
 /** Paginated ledger entries for the active org, newest first. */

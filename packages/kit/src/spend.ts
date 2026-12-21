@@ -106,3 +106,19 @@ export function dayStart(at: number, timeZone: string) {
 	start = midnightUtc - zoneOffsetMs(start, timeZone)
 	return start
 }
+
+/** The instant (epoch ms) the next calendar day begins in `timeZone` after `at`. */
+export function nextDayStart(at: number, timeZone: string) {
+	// Jump 26 hours past today's start so a 25-hour fall-back DST day still lands on tomorrow.
+	return dayStart(dayStart(at, timeZone) + 26 * 60 * 60 * 1000, timeZone)
+}
+
+/** Human-readable reset countdown for a daily spend cap. */
+export function formatCapReset(timeZone: string, now = Date.now()) {
+	const safeTz = isTimeZone(timeZone) ? timeZone : 'UTC'
+	const ms = Math.max(0, nextDayStart(now, safeTz) - now)
+	const totalMinutes = Math.ceil(ms / 60_000)
+	const hours = Math.floor(totalMinutes / 60)
+	const minutes = totalMinutes % 60
+	return `Resets at midnight ${safeTz} (in ${hours}h ${minutes}m)`
+}

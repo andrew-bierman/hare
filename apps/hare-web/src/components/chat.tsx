@@ -6,7 +6,7 @@
 // newest reply works and is offered.
 import { useAgentChat } from '@cloudflare/think/react'
 import { REFUSALS, refusalFromMessage } from '@hare/data/refusals'
-import { formatMicroUsd } from '@hare/kit/browser'
+import { formatMicroUsd, isTimeZone } from '@hare/kit/browser'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
 import {
@@ -78,10 +78,11 @@ import {
 	useHareAgent,
 	useHareSettings,
 } from '@/lib/hare-chat'
+import { browserTimeZone } from '@/lib/usage'
 
 const PAGE_SIZE = 50
 
-export function Chat({ agentName }: { agentName: string }) {
+export function Chat({ agentName, agentTimezone }: { agentName: string; agentTimezone?: string }) {
 	const hare = useHareAgent()
 	const { agent, agentId } = hare
 	const { messages, sendMessage, regenerate, status, error, addToolApprovalResponse } =
@@ -208,6 +209,7 @@ export function Chat({ agentName }: { agentName: string }) {
 								streaming={status === 'streaming' && message === last}
 								queued={queued.has(message.id)}
 								time={times[message.id]}
+								agentTimezone={agentTimezone}
 								answeredBy={
 									!busy && message === last && message.role === 'assistant' && answeredBy
 										? modelLabel(answeredBy)
@@ -332,6 +334,7 @@ function ChatMessage({
 	streaming,
 	queued,
 	time,
+	agentTimezone,
 	answeredBy,
 	charged,
 	onRetry,
@@ -344,6 +347,8 @@ function ChatMessage({
 	queued: boolean
 	/** When it was stored, in epoch milliseconds; unknown while it streams. */
 	time?: number
+	/** The agent's configured IANA timezone, shown in the time tooltip when it differs from the viewer's. */
+	agentTimezone?: string
 	/** The model that answered, on the newest reply. */
 	answeredBy?: string
 	/** What the newest reply's turn was charged, in micro-USD (markup included). */
@@ -439,7 +444,7 @@ function ChatMessage({
 							<RefreshCwIcon />
 						</MessageAction>
 					)}
-					{time !== undefined && <MessageTime time={time} />}
+					{time !== undefined && <MessageTime time={time} agentTimezone={agentTimezone} />}
 					{answeredBy && <span className="px-1 text-muted-foreground text-xs">{answeredBy}</span>}
 					{charged !== undefined && (
 						<span className="px-1 text-muted-foreground text-xs" title="Charged for this turn">
@@ -494,9 +499,15 @@ function CopyAction({ text }: { text: string }) {
 	)
 }
 
-/** The time a message was written; the full date on hover. */
-function MessageTime({ time }: { time: number }) {
+/** The time a message was written in the viewer's local time; full date (and agent time if different) on hover. */
+function MessageTime({ time, agentTimezone }: { time: number; agentTimezone?: string }) {
 	const date = new Date(time)
+	const viewerTimezone = browserTimeZone()
+	const showAgentTime =
+		agentTimezone &&
+		isTimeZone(agentTimezone) &&
+		viewerTimezone !== undefined &&
+		agentTimezone !== viewerTimezone
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
@@ -504,7 +515,19 @@ function MessageTime({ time }: { time: number }) {
 					{date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
 				</time>
 			</TooltipTrigger>
-			<TooltipContent>{date.toLocaleString()}</TooltipContent>
+			<TooltipContent>
+				<div>{date.toLocaleString()}</div>
+				{showAgentTime && (
+					<div>
+						{date.toLocaleTimeString([], {
+							hour: 'numeric',
+							minute: '2-digit',
+							timeZone: agentTimezone,
+						})}{' '}
+						agent time
+					</div>
+				)}
+			</TooltipContent>
 		</Tooltip>
 	)
 }

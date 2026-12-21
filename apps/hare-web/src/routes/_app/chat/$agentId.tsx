@@ -25,16 +25,17 @@ export const Route = createFileRoute('/_app/chat/$agentId')({
 	errorComponent: ChatError,
 })
 
-function useAgentName() {
+function useAgentInfo() {
 	const { agentId } = Route.useParams()
 	const { data } = useQuery(agentsQuery)
-	return data?.agents.find((a) => a.id === agentId)?.name ?? 'Agent'
+	const agent = data?.agents.find((a) => a.id === agentId)
+	return { name: agent?.name ?? 'Agent', timezone: agent?.timezone }
 }
 
 function AgentChatPage() {
 	const { agentId } = Route.useParams()
 	const { session } = Route.useRouteContext()
-	const name = useAgentName()
+	const { name, timezone } = useAgentInfo()
 	const loading = <Spinner className="m-auto" />
 	return (
 		// The chat fills the inset and scrolls inside it (the inset variant has a 0.5rem margin from md up).
@@ -56,7 +57,7 @@ function AgentChatPage() {
 							</Link>
 						</Button>
 					</SiteHeader>
-					<Chat agentName={name} />
+					<Chat agentName={name} agentTimezone={timezone} />
 				</HareAgentProvider>
 			</ClientOnly>
 		</div>
@@ -81,7 +82,7 @@ function ConnectionBadge() {
 }
 
 function ChatError({ error, reset }: ErrorComponentProps) {
-	const name = useAgentName()
+	const { name } = useAgentInfo()
 	return (
 		<>
 			<SiteHeader title={name} />

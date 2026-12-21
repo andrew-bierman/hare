@@ -5,7 +5,17 @@ import { chargeMicroUsd, exactCost } from '@hare/kit'
 import { eq } from 'drizzle-orm'
 import * as fc from 'fast-check'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { adjust, charge, createDb, grant, reconcile, setCaps, spendGate, suspend } from '../src'
+import {
+	adjust,
+	charge,
+	createDb,
+	grant,
+	reconcile,
+	setCaps,
+	setOrgTimezone,
+	spendGate,
+	suspend,
+} from '../src'
 import { organization } from '../src/auth-schema'
 import { agents, ledgerEntries, orgBilling, reconcileRuns } from '../src/schema'
 
@@ -122,8 +132,8 @@ describe('append-only', () => {
 
 describe('gate and caps', () => {
 	const at = Date.parse('2026-12-21T15:00:00Z')
-	const gate = (o: { orgId: string; agentId: string }, cap: number | null = null, tz = 'UTC') =>
-		spendGate(db, { ...o, agentCapMicroUsd: cap, timeZone: tz, now: at })
+	const gate = (o: { orgId: string; agentId: string }, cap: number | null = null) =>
+		spendGate(db, { ...o, agentCapMicroUsd: cap, now: at })
 	const spend = (o: { orgId: string; agentId: string }, amount: number, when = at - 1000) =>
 		charge(db, {
 			orgId: o.orgId,
@@ -163,27 +173,35 @@ describe('gate and caps', () => {
 		expect(await gate(other, 1)).toBeNull()
 	})
 
-	it("counts only today's spend, with the day starting at midnight in the definition's zone", async () => {
+	it("counts only today's spend, with the day starting at midnight in the org's timezone for both caps", async () => {
 		const o = await newOrg(1_000_000)
 		const ny = 'America/New_York'
+		await setOrgTimezone(db, { orgId: o.orgId, timezone: ny })
 		// 2026-03-08 is 23 hours long in New York (DST starts); local midnight is 05:00Z.
 		const now = Date.parse('2026-03-09T03:30:00Z')
 		await spend(o, 500, Date.parse('2026-03-08T04:59:59Z'))
-		const g = (cap: number) => spendGate(db, { ...o, agentCapMicroUsd: cap, timeZone: ny, now })
+		const g = (cap: number) => spendGate(db, { ...o, agentCapMicroUsd: cap, now })
 		expect(await g(500)).toBeNull()
 		await spend(o, 500, Date.parse('2026-03-08T05:00:00Z'))
 		expect((await g(500))?.code).toBe('agent_cap')
-		// The same instants are one UTC day: both count.
+		// Org cap uses the exact same org timezone boundary.
+		await setCaps(db, { orgId: o.orgId, dailyCapMicroUsd: 500 })
+		expect((await g(10_000))?.code).toBe('org_cap')
+		// In UTC the same two instants fall on one day: both count.
+		await setCaps(db, { orgId: o.orgId, dailyCapMicroUsd: null })
+		await setOrgTimezone(db, { orgId: o.orgId, timezone: 'UTC' })
 		expect(
 			(
 				await spendGate(db, {
 					...o,
 					agentCapMicroUsd: 1_000,
-					timeZone: 'UTC',
 					now: Date.parse('2026-03-08T12:00:00Z'),
 				})
 			)?.code,
 		).toBe('agent_cap')
+		await expect(
+			setOrgTimezone(db, { orgId: o.orgId, timezone: 'Mars/Olympus_Mons' }),
+		).rejects.toThrow(RangeError)
 	})
 })
 
@@ -349,7 +367,6 @@ describe('properties (fast-check)', () => {
 									orgId,
 									agentId,
 									agentCapMicroUsd: null,
-									timeZone: 'UTC',
 								})
 								if (refused) return
 								await step(orgId, `${orgId}:${t}:${s}:tokens`, maxStep)

@@ -9,6 +9,7 @@ import {
 	mcpApprovalHint,
 	type ToolApprovalGroup,
 } from '@hare/definition'
+import { formatCapReset } from '@hare/kit/browser'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly } from '@tanstack/react-router'
 import {
@@ -254,13 +255,18 @@ export function AgentSettingsForm({ settings, userId }: { settings: Settings; us
 								{(f) => (
 									<f.NumberField
 										label="Daily spend cap (USD)"
-										hint="The most this agent may be charged in a day, in its time zone, as billed (markup included). A turn stops after the step that reaches it; 0 stops every turn."
+										hint={`The most this agent may be charged in a day, as billed (markup included). A turn stops after the step that reaches it; 0 stops every turn. ${formatCapReset(settings.orgTimezone)}`}
 										step={0.5}
 									/>
 								)}
 							</form.AppField>
 							<form.AppField name="timezone">
-								{(f) => <f.TextField label="Time zone" hint="IANA name, e.g. America/New_York." />}
+								{(f) => (
+									<f.TextField
+										label="Agent's timezone: used for reminders and what 'today' means to the agent"
+										hint="IANA name, e.g. America/New_York. Recurring cron schedules run in UTC."
+									/>
+								)}
 							</form.AppField>
 						</FieldGroup>
 					</FieldSet>

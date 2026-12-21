@@ -1,13 +1,25 @@
 // Server functions and TanStack Query options for org usage.
+import { isTimeZone } from '@hare/kit/browser'
 import { queryOptions } from '@tanstack/react-query'
 import { createServerFn } from '@tanstack/react-start'
 import { requestCtx } from './agents.server'
-import { UsageEntriesInput } from './billing-schema'
-import { getOrgUsageSummary, listOrgLedgerEntries } from './usage.server'
+import { SetOrgTimezoneInput, UsageEntriesInput, UsageSummaryInput } from './billing-schema'
+import { getOrgUsageSummary, listOrgLedgerEntries, updateOrgTimezone } from './usage.server'
 
-export const getUsageSummary = createServerFn({ method: 'GET' }).handler(() =>
-	getOrgUsageSummary(requestCtx()),
-)
+/** The browser's IANA timezone, or undefined when unavailable (e.g. SSR). */
+export function browserTimeZone(): string | undefined {
+	if (typeof window === 'undefined') return undefined
+	const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+	return tz && isTimeZone(tz) ? tz : undefined
+}
+
+export const getUsageSummary = createServerFn({ method: 'GET' })
+	.validator(UsageSummaryInput.optional())
+	.handler(({ data }) => getOrgUsageSummary({ ...requestCtx(), input: data }))
+
+export const saveOrgTimezone = createServerFn({ method: 'POST' })
+	.validator(SetOrgTimezoneInput)
+	.handler(({ data }) => updateOrgTimezone({ ...requestCtx(), input: data }))
 
 export const listLedgerEntries = createServerFn({ method: 'GET' })
 	.validator(UsageEntriesInput)
@@ -15,7 +27,10 @@ export const listLedgerEntries = createServerFn({ method: 'GET' })
 
 export const usageSummaryQuery = queryOptions({
 	queryKey: ['usage', 'summary'],
-	queryFn: () => getUsageSummary(),
+	queryFn: () => {
+		const detectedTimezone = browserTimeZone()
+		return getUsageSummary({ data: detectedTimezone ? { detectedTimezone } : undefined })
+	},
 })
 
 export const ledgerEntriesQuery = (options: { page: number; pageSize: number }) =>

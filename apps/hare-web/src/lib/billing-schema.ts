@@ -1,4 +1,15 @@
+import { isTimeZone } from '@hare/kit/browser'
 import { z } from 'zod'
+
+export const UsageSummaryInput = z.object({
+	detectedTimezone: z.string().refine(isTimeZone, 'Not an IANA time zone').optional(),
+})
+export type UsageSummaryInput = z.infer<typeof UsageSummaryInput>
+
+export const SetOrgTimezoneInput = z.object({
+	timezone: z.string().refine(isTimeZone, 'Not an IANA time zone'),
+})
+export type SetOrgTimezoneInput = z.infer<typeof SetOrgTimezoneInput>
 
 export const UsageEntriesInput = z.object({
 	page: z.number().int().min(0).default(0),

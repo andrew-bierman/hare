@@ -511,7 +511,6 @@ export class HareChat extends VoiceThink<Env> {
 			agentId: loaded.row.agentId,
 			// The definition allows any decimal; round to the nearest micro-USD rather than refuse every turn.
 			agentCapMicroUsd: estimateToMicroUsd(loaded.def.limits.dailyCapUsd),
-			timeZone: loaded.def.timezone,
 		})
 	}
 
@@ -944,7 +943,7 @@ export class HareChat extends VoiceThink<Env> {
 			schedule_reminder: tool({
 				description:
 					'Set a reminder or a recurring check-in. When it comes due it wakes you as a new turn carrying its description. ' +
-					'Use `delayed` for a relative time (in 20 minutes), `scheduled` for a date and time (ISO 8601 with an offset; list_reminders gives the current time and timezone), or `cron` for a recurring one (five fields, UTC).',
+					'Use `delayed` for a relative time (in 20 minutes), `scheduled` for a date and time (ISO 8601 with an offset; list_reminders gives the current time and agent timezone), or `cron` for a recurring one (five fields, always UTC — convert from the agent timezone first).',
 				inputSchema: scheduleSchema,
 				execute: async ({ description, when }) => {
 					checkReminderLimit({ existingCount: reminders().length, when })

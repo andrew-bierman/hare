@@ -79,6 +79,8 @@ export const orgBilling = sqliteTable('org_billing', {
 	status: text('status', { enum: agentStatuses }).default('active').notNull(),
 	createdAt: createdAt(),
 	updatedAt: updatedAt(),
+	/** IANA timezone for the org's daily spend boundary (both org and agent caps). */
+	timezone: text('timezone').default('UTC').notNull(),
 })
 
 /**

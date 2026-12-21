@@ -1,0 +1,1 @@
+ALTER TABLE `org_billing` ADD `timezone` text DEFAULT 'UTC' NOT NULL;
