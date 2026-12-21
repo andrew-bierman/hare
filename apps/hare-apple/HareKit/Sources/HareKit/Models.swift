@@ -83,3 +83,102 @@ public struct APIErrorBody: Codable, Hashable, Sendable {
 	public let error: String
 	public let message: String
 }
+
+/// The three model catalogs: chat models, text to speech and speech to text.
+public enum CatalogKind: String, Codable, Sendable, CaseIterable {
+	case chat, tts, stt
+}
+
+/// `GET /api/v1/catalog/{kind}`: the models hare offers, priced from the live Workers AI catalog.
+public struct CatalogResponse: Codable, Hashable, Sendable {
+	public let kind: CatalogKind
+	public let models: [CatalogModel]
+
+	public init(kind: CatalogKind, models: [CatalogModel]) {
+		self.kind = kind
+		self.models = models
+	}
+}
+
+/// One offered model. Prices are integer micro-USD per unit: `input`/`output` per million tokens for chat
+/// models, and the catalog's own unit names (e.g. "per 1k characters") for speech models.
+public struct CatalogModel: Codable, Hashable, Sendable, Identifiable {
+	public let id: String
+	public let label: String
+	public let price: [String: Int]
+	public let contextWindow: Int?
+	/// The reasoning efforts the model takes, lowest first; empty when it takes none hare can set.
+	public let efforts: [String]
+	/// Text-to-speech speakers.
+	public let voices: [String]
+	public let deprecationDate: String?
+
+	public init(
+		id: String, label: String, price: [String: Int] = [:], contextWindow: Int? = nil, efforts: [String] = [],
+		voices: [String] = [], deprecationDate: String? = nil
+	) {
+		self.id = id
+		self.label = label
+		self.price = price
+		self.contextWindow = contextWindow
+		self.efforts = efforts
+		self.voices = voices
+		self.deprecationDate = deprecationDate
+	}
+}
+
+/// `GET /api/v1/orgs/{orgId}/agents/{agentId}/definition`: the active definition (every default filled in),
+/// whether the caller may edit it, and the reasoning effort each model is actually sent.
+public struct AgentDefinitionResponse: Codable, Hashable, Sendable {
+	public struct AgentRef: Codable, Hashable, Sendable {
+		public let id: String
+		public let name: String
+		/// nil before the first version.
+		public let versionNumber: Int?
+	}
+
+	public struct Sent: Codable, Hashable, Sendable {
+		public let model: String
+		public let fallback: String
+	}
+
+	public let agent: AgentRef
+	public let canEdit: Bool
+	/// An `AgentDefinitionV1`, kept as JSON: the settings form reads and writes it by schema path.
+	public let definition: JSONValue
+	public let sent: Sent
+
+	public init(agent: AgentRef, canEdit: Bool, definition: JSONValue, sent: Sent) {
+		self.agent = agent
+		self.canEdit = canEdit
+		self.definition = definition
+		self.sent = sent
+	}
+}
+
+extension AgentDefinitionResponse.AgentRef {
+	public init(id: String, name: String, version: Int?) {
+		self.id = id
+		self.name = name
+		versionNumber = version
+	}
+
+	/// `versionNumber` is required and nullable: encode nil as null, not as a missing key.
+	public func encode(to encoder: any Encoder) throws {
+		var container = encoder.container(keyedBy: CodingKeys.self)
+		try container.encode(id, forKey: .id)
+		try container.encode(name, forKey: .name)
+		try container.encode(versionNumber, forKey: .versionNumber)
+	}
+}
+
+/// `POST /api/v1/orgs/{orgId}/agents/{agentId}/versions` with `{ "definition": … }`.
+public struct SaveVersionResponse: Codable, Hashable, Sendable {
+	public let versionId: String
+	public let versionNumber: Int
+
+	public init(versionId: String, versionNumber: Int) {
+		self.versionId = versionId
+		self.versionNumber = versionNumber
+	}
+}
