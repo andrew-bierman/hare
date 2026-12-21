@@ -13,10 +13,12 @@ export function getApi() {
 	if (!cachedApi) {
 		const auth = getAuth()
 		const db = createDb(env.DB)
+		const mode = parseHareMode(env.HARE_MODE)
 		cachedApi = createApi({
 			db,
 			ai: env.AI,
 			background: waitUntil,
+			mode,
 			principal: (request) => resolveApiPrincipal({ auth, db, request }),
 		}).all('/*', ({ request, body }) => {
 			// Elysia's dynamic handler (aot: false) ignores `parse: 'none'` and consumes JSON bodies.
@@ -28,7 +30,7 @@ export function getApi() {
 							body: JSON.stringify(body),
 						})
 					: request
-			return handleApiV1({ auth, db, request: forwarded, mode: parseHareMode(env.HARE_MODE) })
+			return handleApiV1({ auth, db, request: forwarded, mode })
 		})
 	}
 	return cachedApi

@@ -21,7 +21,7 @@ import {
 	TableHeader,
 	TableRow,
 } from '@/components/ui/table'
-import { ledgerEntriesQuery, saveOrgTimezone, usageSummaryQuery } from '@/lib/usage'
+import { ledgerEntriesQuery, saveOrgTimezoneRequest, usageSummaryQuery } from '@/lib/usage'
 
 export const Route = createFileRoute('/_app/usage')({ component: UsagePage })
 
@@ -56,14 +56,16 @@ function Money({ microUsd }: { microUsd: number | null }) {
 }
 
 function UsagePage() {
+	const { session } = Route.useRouteContext()
+	const orgId = session.session.activeOrganizationId ?? ''
 	const [page, setPage] = useState(0)
 	const queryClient = useQueryClient()
-	const summary = useQuery(usageSummaryQuery)
-	const ledger = useQuery(ledgerEntriesQuery({ page, pageSize: PAGE_SIZE }))
+	const summary = useQuery(usageSummaryQuery(orgId))
+	const ledger = useQuery(ledgerEntriesQuery(orgId, { page, pageSize: PAGE_SIZE }))
 	const updateTimezone = useMutation({
-		mutationFn: (timezone: string) => saveOrgTimezone({ data: { timezone } }),
+		mutationFn: (timezone: string) => saveOrgTimezoneRequest(orgId, { timezone }),
 		onSuccess: async (_, timezone) => {
-			await queryClient.invalidateQueries({ queryKey: usageSummaryQuery.queryKey })
+			await queryClient.invalidateQueries({ queryKey: usageSummaryQuery(orgId).queryKey })
 			toast.success(`Spend-day timezone set to ${timezone}`)
 		},
 		onError: (error) => toast.error(error.message),

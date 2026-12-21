@@ -1,67 +1,46 @@
-// Server functions and TanStack Query options for platform admin.
+// Browser-safe TanStack Query options and Eden API calls for platform admin.
+import type {
+	GrantCreditsBody,
+	SetOrgCapsBody,
+	SetOrgSuspendedBody,
+	SetOrgVoiceBody,
+} from '@hare/core/schemas'
 import { queryOptions } from '@tanstack/react-query'
-import { createIsomorphicFn, createServerFn } from '@tanstack/react-start'
-import {
-	adminGrantCredits,
-	adminSetOrgCaps,
-	adminSetOrgSuspended,
-	adminSetOrgVoice,
-	checkIsPlatformAdmin,
-	listAdminOrgs,
-	listAdminReconcileRuns,
-} from './admin.server'
-import { requestCtx } from './agents.server'
-import {
-	GrantCreditsInput,
-	SetOrgCapsInput,
-	SetOrgSuspendedInput,
-	SetOrgVoiceInput,
-} from './billing-schema'
+import { apiClient, unwrap } from './api-client'
 
-export const getIsPlatformAdminServerFn = createServerFn({ method: 'GET' }).handler(() =>
-	checkIsPlatformAdmin(requestCtx()),
-)
-
-export const getIsPlatformAdmin = createIsomorphicFn()
-	.server(() => checkIsPlatformAdmin(requestCtx()))
-	.client(() => getIsPlatformAdminServerFn())
-
-export const getAdminOrgs = createServerFn({ method: 'GET' }).handler(() =>
-	listAdminOrgs(requestCtx()),
-)
-
-export const getAdminReconcileRuns = createServerFn({ method: 'GET' }).handler(() =>
-	listAdminReconcileRuns(requestCtx()),
-)
-
-export const grantOrgCredits = createServerFn({ method: 'POST' })
-	.validator(GrantCreditsInput)
-	.handler(({ data }) => adminGrantCredits({ ...requestCtx(), input: data }))
-
-export const setOrgCaps = createServerFn({ method: 'POST' })
-	.validator(SetOrgCapsInput)
-	.handler(({ data }) => adminSetOrgCaps({ ...requestCtx(), input: data }))
-
-export const setOrgSuspended = createServerFn({ method: 'POST' })
-	.validator(SetOrgSuspendedInput)
-	.handler(({ data }) => adminSetOrgSuspended({ ...requestCtx(), input: data }))
-
-export const setOrgVoice = createServerFn({ method: 'POST' })
-	.validator(SetOrgVoiceInput)
-	.handler(({ data }) => adminSetOrgVoice({ ...requestCtx(), input: data }))
+export async function getIsPlatformAdmin(): Promise<boolean> {
+	const res = unwrap(await (await apiClient()).v1.admin.me.get())
+	return res.isPlatformAdmin
+}
 
 export const isPlatformAdminQuery = queryOptions({
-	queryKey: ['admin', 'me'],
+	queryKey: ['admin', 'me'] as const,
 	queryFn: () => getIsPlatformAdmin(),
 	staleTime: 60_000,
 })
 
 export const adminOrgsQuery = queryOptions({
-	queryKey: ['admin', 'orgs'],
-	queryFn: () => getAdminOrgs(),
+	queryKey: ['admin', 'orgs'] as const,
+	queryFn: async () => unwrap(await (await apiClient()).v1.admin.orgs.get()),
 })
 
 export const adminReconcileRunsQuery = queryOptions({
-	queryKey: ['admin', 'reconcile-runs'],
-	queryFn: () => getAdminReconcileRuns(),
+	queryKey: ['admin', 'reconcile-runs'] as const,
+	queryFn: async () => unwrap(await (await apiClient()).v1.admin['reconcile-runs'].get()),
 })
+
+export async function grantOrgCreditsRequest(orgId: string, input: GrantCreditsBody) {
+	return unwrap(await (await apiClient()).v1.admin.orgs({ orgId }).grant.post(input))
+}
+
+export async function setOrgCapsRequest(orgId: string, input: SetOrgCapsBody) {
+	return unwrap(await (await apiClient()).v1.admin.orgs({ orgId }).caps.patch(input))
+}
+
+export async function setOrgSuspendedRequest(orgId: string, input: SetOrgSuspendedBody) {
+	return unwrap(await (await apiClient()).v1.admin.orgs({ orgId }).status.patch(input))
+}
+
+export async function setOrgVoiceRequest(orgId: string, input: SetOrgVoiceBody) {
+	return unwrap(await (await apiClient()).v1.admin.orgs({ orgId }).voice.patch(input))
+}

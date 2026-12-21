@@ -1,36 +1,49 @@
 import { applyD1Migrations } from 'cloudflare:test'
-import { env } from 'cloudflare:workers'
+import { env, exports } from 'cloudflare:workers'
+import {
+	getDailySpendOp,
+	getUsageSummaryOp,
+	grantCreditsOp,
+	invoke,
+	listAdminOrgsOp,
+	listAdminReconcileRunsOp,
+	listLedgerEntriesOp,
+	OperationError,
+	type Principal,
+	setOrgCapsOp,
+	setOrgSuspendedOp,
+	setOrgTimezoneOp,
+	setOrgVoiceOp,
+} from '@hare/core'
 import { charge, createDb } from '@hare/data'
 import { agents, ledgerEntries, orgBilling, reconcileRuns } from '@hare/data/schema'
 import { formatMicroUsd, microUsdToUsd, usdToMicroUsd } from '@hare/kit/browser'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
-import {
-	adminGrantCredits,
-	adminSetOrgCaps,
-	adminSetOrgSuspended,
-	adminSetOrgVoice,
-	checkIsPlatformAdmin,
-	listAdminOrgs,
-	listAdminReconcileRuns,
-} from '../src/lib/admin.server'
 import { requireMember } from '../src/lib/auth-guards'
 import { issueConnectToken } from '../src/lib/connect-token'
-import {
-	getOrgUsageSummary,
-	listOrgLedgerEntries,
-	updateOrgTimezone,
-} from '../src/lib/usage.server'
 import { auth, signUp } from './helpers'
 
 const db = createDb(env.DB)
+const BASE = 'https://hare.test'
 
 beforeAll(() => applyD1Migrations(env.DB, env.TEST_MIGRATIONS))
+
+function asPrincipal(
+	user: { id: string; name: string; email: string; image?: string | null },
+	isAdmin = false,
+): Principal {
+	return {
+		user: { id: user.id, name: user.name, email: user.email, image: user.image ?? null },
+		isPlatformAdmin: async () => isAdmin,
+	}
+}
 
 async function setupUser(email: string, extra: Record<string, unknown> = {}) {
 	const user = await signUp(email, extra)
 	const { organizationId } = await requireMember({ auth, headers: user.headers })
-	return { ...user, organizationId }
+	const principal = asPrincipal(user.user, extra.role === 'admin')
+	return { ...user, organizationId, principal }
 }
 
 describe('micro-USD formatting', () => {
@@ -47,37 +60,141 @@ describe('micro-USD formatting', () => {
 	})
 })
 
-describe('admin authorization', () => {
-	it('returns FORBIDDEN on every admin server function for non-admins', async () => {
+describe('admin and usage authorization', () => {
+	it('returns FORBIDDEN on every admin operation for non-admins', async () => {
 		const plain = await setupUser('non-admin@example.com')
-		const ctx = { auth, headers: plain.headers, db }
 
-		expect(await checkIsPlatformAdmin(ctx)).toBe(false)
-		await expect(listAdminOrgs(ctx)).rejects.toMatchObject({ statusCode: 403 })
-		await expect(listAdminReconcileRuns(ctx)).rejects.toMatchObject({ statusCode: 403 })
+		await expect(invoke(listAdminOrgsOp, { db }, plain.principal, undefined)).rejects.toMatchObject(
+			{ httpStatus: 403 },
+		)
 		await expect(
-			adminGrantCredits({ ...ctx, input: { orgId: plain.organizationId, amountUsd: '5' } }),
-		).rejects.toMatchObject({ statusCode: 403 })
+			invoke(listAdminReconcileRunsOp, { db }, plain.principal, undefined),
+		).rejects.toMatchObject({ httpStatus: 403 })
 		await expect(
-			adminSetOrgCaps({
-				...ctx,
-				input: { orgId: plain.organizationId, dailyCapUsd: '10', markupBps: 12_500 },
+			invoke(grantCreditsOp, { db }, plain.principal, {
+				orgId: plain.organizationId,
+				amountUsd: '5',
 			}),
-		).rejects.toMatchObject({ statusCode: 403 })
+		).rejects.toMatchObject({ httpStatus: 403 })
 		await expect(
-			adminSetOrgSuspended({ ...ctx, input: { orgId: plain.organizationId, suspended: true } }),
-		).rejects.toMatchObject({ statusCode: 403 })
+			invoke(setOrgCapsOp, { db }, plain.principal, {
+				orgId: plain.organizationId,
+				dailyCapUsd: '10',
+				markupBps: 12_500,
+			}),
+		).rejects.toMatchObject({ httpStatus: 403 })
 		await expect(
-			adminSetOrgVoice({ ...ctx, input: { orgId: plain.organizationId, enabled: true } }),
-		).rejects.toMatchObject({ statusCode: 403 })
+			invoke(setOrgSuspendedOp, { db }, plain.principal, {
+				orgId: plain.organizationId,
+				suspended: true,
+			}),
+		).rejects.toMatchObject({ httpStatus: 403 })
+		await expect(
+			invoke(setOrgVoiceOp, { db }, plain.principal, {
+				orgId: plain.organizationId,
+				enabled: true,
+			}),
+		).rejects.toMatchObject({ httpStatus: 403 })
 	})
 
-	it('returns UNAUTHORIZED for signed-out callers', async () => {
-		const ctx = { auth, headers: new Headers(), db }
-		expect(await checkIsPlatformAdmin(ctx)).toBe(false)
-		await expect(listAdminOrgs(ctx)).rejects.toMatchObject({ statusCode: 401 })
-		await expect(getOrgUsageSummary(ctx)).rejects.toMatchObject({ statusCode: 401 })
-		await expect(listOrgLedgerEntries(ctx)).rejects.toMatchObject({ statusCode: 401 })
+	it('returns UNAUTHORIZED for signed-out callers on every operation', async () => {
+		const orgId = 'any-org'
+		for (const call of [
+			() => invoke(listAdminOrgsOp, { db }, null, undefined),
+			() => invoke(listAdminReconcileRunsOp, { db }, null, undefined),
+			() => invoke(grantCreditsOp, { db }, null, { orgId, amountUsd: '5' }),
+			() => invoke(setOrgCapsOp, { db }, null, { orgId, dailyCapUsd: '10', markupBps: 12_500 }),
+			() => invoke(setOrgSuspendedOp, { db }, null, { orgId, suspended: true }),
+			() => invoke(setOrgVoiceOp, { db }, null, { orgId, enabled: true }),
+			() => invoke(getUsageSummaryOp, { db }, null, {}, orgId),
+			() => invoke(setOrgTimezoneOp, { db }, null, { timezone: 'UTC' }, orgId),
+			() => invoke(getDailySpendOp, { db }, null, {}, orgId),
+			() => invoke(listLedgerEntriesOp, { db }, null, { page: 0, pageSize: 25 }, orgId),
+		]) {
+			await expect(call()).rejects.toMatchObject({ httpStatus: 401 })
+		}
+	})
+
+	it('returns FORBIDDEN for non-members on org usage operations and for members on setOrgTimezone', async () => {
+		const owner = await setupUser('usage-auth-owner@example.com')
+		const outsider = await setupUser('usage-auth-outsider@example.com')
+		const memberUser = await signUp('usage-auth-member@example.com')
+		await auth.api.addMember({
+			body: { organizationId: owner.organizationId, userId: memberUser.user.id, role: 'member' },
+		})
+		const memberPrincipal = asPrincipal(memberUser.user, false)
+
+		for (const call of [
+			() => invoke(getUsageSummaryOp, { db }, outsider.principal, {}, owner.organizationId),
+			() =>
+				invoke(
+					setOrgTimezoneOp,
+					{ db },
+					outsider.principal,
+					{ timezone: 'Asia/Tokyo' },
+					owner.organizationId,
+				),
+			() => invoke(getDailySpendOp, { db }, outsider.principal, {}, owner.organizationId),
+			() =>
+				invoke(
+					listLedgerEntriesOp,
+					{ db },
+					outsider.principal,
+					{ page: 0, pageSize: 25 },
+					owner.organizationId,
+				),
+		]) {
+			await expect(call()).rejects.toMatchObject({ httpStatus: 403 })
+		}
+
+		// Members can read usage, daily spend, and ledger, but cannot update org timezone.
+		expect(
+			(await invoke(getUsageSummaryOp, { db }, memberPrincipal, {}, owner.organizationId))
+				.canManageTimezone,
+		).toBe(false)
+		expect(
+			(await invoke(getDailySpendOp, { db }, memberPrincipal, {}, owner.organizationId)).days,
+		).toHaveLength(30)
+		expect(
+			(
+				await invoke(
+					listLedgerEntriesOp,
+					{ db },
+					memberPrincipal,
+					{ page: 0, pageSize: 10 },
+					owner.organizationId,
+				)
+			).page,
+		).toBe(0)
+		await expect(
+			invoke(
+				setOrgTimezoneOp,
+				{ db },
+				memberPrincipal,
+				{ timezone: 'Asia/Tokyo' },
+				owner.organizationId,
+			),
+		).rejects.toMatchObject({ httpStatus: 403 })
+	})
+
+	it('serves /api/v1/admin/me safely without throwing for signed-out or non-admin callers', async () => {
+		const signedOut = await exports.default.fetch(`${BASE}/api/v1/admin/me`)
+		expect(signedOut.status).toBe(200)
+		expect(await signedOut.json()).toEqual({ isPlatformAdmin: false })
+
+		const plain = await setupUser('admin-me-plain@example.com')
+		const plainRes = await exports.default.fetch(`${BASE}/api/v1/admin/me`, {
+			headers: plain.headers,
+		})
+		expect(plainRes.status).toBe(200)
+		expect(await plainRes.json()).toEqual({ isPlatformAdmin: false })
+
+		const admin = await setupUser('admin-me-admin@example.com', { role: 'admin' })
+		const adminRes = await exports.default.fetch(`${BASE}/api/v1/admin/me`, {
+			headers: admin.headers,
+		})
+		expect(adminRes.status).toBe(200)
+		expect(await adminRes.json()).toEqual({ isPlatformAdmin: true })
 	})
 })
 
@@ -85,23 +202,37 @@ describe('admin operations', () => {
 	it('grants credits once per ref, writes a ledger entry, and moves the balance', async () => {
 		const admin = await setupUser('admin-grant@example.com', { role: 'admin' })
 		const target = await setupUser('target-grant@example.com')
-		const ctx = { auth, headers: admin.headers, db }
 
-		expect(await checkIsPlatformAdmin(ctx)).toBe(true)
 		const ref = `grant:${crypto.randomUUID()}`
 
-		const first = await adminGrantCredits({
-			...ctx,
-			input: { orgId: target.organizationId, amountUsd: '12.50', ref },
+		const first = await invoke(grantCreditsOp, { db }, admin.principal, {
+			orgId: target.organizationId,
+			amountUsd: '12.50',
+			ref,
 		})
 		expect(first).toEqual({ posted: true, microUsd: 12_500_000, ref })
 
 		// Replaying the same ref is idempotent.
-		const second = await adminGrantCredits({
-			...ctx,
-			input: { orgId: target.organizationId, amountUsd: '12.50', ref },
+		const second = await invoke(grantCreditsOp, { db }, admin.principal, {
+			orgId: target.organizationId,
+			amountUsd: '12.50',
+			ref,
 		})
 		expect(second.posted).toBe(false)
+
+		// Zero or invalid USD amounts fail with OperationError BAD_REQUEST.
+		await expect(
+			invoke(grantCreditsOp, { db }, admin.principal, {
+				orgId: target.organizationId,
+				amountUsd: '0',
+			}),
+		).rejects.toBeInstanceOf(OperationError)
+		await expect(
+			invoke(grantCreditsOp, { db }, admin.principal, {
+				orgId: target.organizationId,
+				amountUsd: 'not-a-number',
+			}),
+		).rejects.toMatchObject({ httpStatus: 400 })
 
 		const [billing] = await db
 			.select()
@@ -125,30 +256,34 @@ describe('admin operations', () => {
 	it('updates caps/markup, toggles voice, and lists reconcile runs', async () => {
 		const admin = await setupUser('admin-ops@example.com', { role: 'admin' })
 		const target = await setupUser('target-ops@example.com')
-		const ctx = { auth, headers: admin.headers, db }
 
-		await adminSetOrgCaps({
-			...ctx,
-			input: { orgId: target.organizationId, dailyCapUsd: '25.00', markupBps: 15_000 },
+		const capsRes = await invoke(setOrgCapsOp, { db }, admin.principal, {
+			orgId: target.organizationId,
+			dailyCapUsd: '25.00',
+			markupBps: 15_000,
 		})
-		await adminSetOrgVoice({
-			...ctx,
-			input: { orgId: target.organizationId, enabled: true },
-		})
+		expect(capsRes).toEqual({ ok: true, dailyCapMicroUsd: 25_000_000, markupBps: 15_000 })
 
-		const orgs = await listAdminOrgs(ctx)
+		const voiceRes = await invoke(setOrgVoiceOp, { db }, admin.principal, {
+			orgId: target.organizationId,
+			enabled: false,
+		})
+		expect(voiceRes).toEqual({ ok: true, voiceEnabled: false })
+
+		const orgs = await invoke(listAdminOrgsOp, { db }, admin.principal, undefined)
 		const row = orgs.find((o) => o.id === target.organizationId)
 		expect(row).toMatchObject({
 			dailyCapMicroUsd: 25_000_000,
 			markupBps: 15_000,
-			voiceEnabled: true,
+			voiceEnabled: false,
 			status: 'active',
 		})
 
 		// Clearing the daily cap sets it to null.
-		await adminSetOrgCaps({
-			...ctx,
-			input: { orgId: target.organizationId, dailyCapUsd: null, markupBps: 12_500 },
+		await invoke(setOrgCapsOp, { db }, admin.principal, {
+			orgId: target.organizationId,
+			dailyCapUsd: null,
+			markupBps: 12_500,
 		})
 		const [billing] = await db
 			.select()
@@ -168,7 +303,7 @@ describe('admin operations', () => {
 			balanceDriftMicroUsd: 0,
 			status: 'drift',
 		})
-		const runs = await listAdminReconcileRuns(ctx)
+		const runs = await invoke(listAdminReconcileRunsOp, { db }, admin.principal, undefined)
 		expect(
 			runs.some((r) => r.organizationId === target.organizationId && r.status === 'drift'),
 		).toBe(true)
@@ -177,7 +312,6 @@ describe('admin operations', () => {
 	it('suspends an org and blocks connectToken until unsuspended', async () => {
 		const admin = await setupUser('admin-suspend@example.com', { role: 'admin' })
 		const target = await setupUser('target-suspend@example.com')
-		const ctx = { auth, headers: admin.headers, db }
 
 		const agentId = `agent_${crypto.randomUUID()}`
 		await db.insert(agents).values({
@@ -186,9 +320,9 @@ describe('admin operations', () => {
 			name: 'Helper',
 			templateId: 'assistant',
 		})
-		await adminGrantCredits({
-			...ctx,
-			input: { orgId: target.organizationId, amountUsd: '5' },
+		await invoke(grantCreditsOp, { db }, admin.principal, {
+			orgId: target.organizationId,
+			amountUsd: '5',
 		})
 
 		// Active org gets a connect token.
@@ -201,19 +335,21 @@ describe('admin operations', () => {
 		expect(tokenBefore.token).toBeTruthy()
 
 		// Suspended org is blocked.
-		await adminSetOrgSuspended({
-			...ctx,
-			input: { orgId: target.organizationId, suspended: true },
+		const suspended = await invoke(setOrgSuspendedOp, { db }, admin.principal, {
+			orgId: target.organizationId,
+			suspended: true,
 		})
+		expect(suspended).toEqual({ ok: true, status: 'suspended' })
 		await expect(
 			issueConnectToken({ auth, headers: target.headers, db, agentId }),
 		).rejects.toMatchObject({ statusCode: 403 })
 
 		// Unsuspended org works again.
-		await adminSetOrgSuspended({
-			...ctx,
-			input: { orgId: target.organizationId, suspended: false },
+		const restored = await invoke(setOrgSuspendedOp, { db }, admin.principal, {
+			orgId: target.organizationId,
+			suspended: false,
 		})
+		expect(restored).toEqual({ ok: true, status: 'active' })
 		const tokenAfter = await issueConnectToken({
 			auth,
 			headers: target.headers,
@@ -224,12 +360,11 @@ describe('admin operations', () => {
 	})
 })
 
-describe('usage scoping and pagination', () => {
-	it('scopes summary and ledger entries strictly to the active org', async () => {
+describe('usage scoping, daily spend, and pagination', () => {
+	it('scopes summary, daily spend, and ledger entries strictly to the active org', async () => {
 		const admin = await setupUser('admin-scope@example.com', { role: 'admin' })
 		const orgA = await setupUser('org-a@example.com')
 		const orgB = await setupUser('org-b@example.com')
-		const adminCtx = { auth, headers: admin.headers, db }
 
 		const agentA = `agent_${crypto.randomUUID()}`
 		const agentB = `agent_${crypto.randomUUID()}`
@@ -238,13 +373,13 @@ describe('usage scoping and pagination', () => {
 			{ id: agentB, organizationId: orgB.organizationId, name: 'Beta', templateId: 'assistant' },
 		])
 
-		await adminGrantCredits({
-			...adminCtx,
-			input: { orgId: orgA.organizationId, amountUsd: '10' },
+		await invoke(grantCreditsOp, { db }, admin.principal, {
+			orgId: orgA.organizationId,
+			amountUsd: '10',
 		})
-		await adminGrantCredits({
-			...adminCtx,
-			input: { orgId: orgB.organizationId, amountUsd: '20' },
+		await invoke(grantCreditsOp, { db }, admin.principal, {
+			orgId: orgB.organizationId,
+			amountUsd: '20',
 		})
 
 		const now = Date.now()
@@ -255,6 +390,7 @@ describe('usage scoping and pagination', () => {
 			baseMicroUsd: 1_000,
 			meter: 'tokens',
 			agentId: agentA,
+			turnId: 'turn-1',
 			model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
 			fallback: true,
 			at: new Date(now),
@@ -266,11 +402,18 @@ describe('usage scoping and pagination', () => {
 			baseMicroUsd: 7_200,
 			meter: 'tokens',
 			agentId: agentB,
+			turnId: 'turn-2',
 			model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
 			at: new Date(now),
 		})
 
-		const summaryA = await getOrgUsageSummary({ auth, headers: orgA.headers, db, now })
+		const summaryA = await invoke(
+			getUsageSummaryOp,
+			{ db, now: () => now },
+			orgA.principal,
+			{},
+			orgA.organizationId,
+		)
 		expect(summaryA.organizationId).toBe(orgA.organizationId)
 		expect(summaryA.balanceMicroUsd).toBe(10_000_000 - 1_250)
 		expect(summaryA.todayOrgSpendMicroUsd).toBe(1_250)
@@ -278,12 +421,26 @@ describe('usage scoping and pagination', () => {
 			{ agentId: agentA, agentName: 'Alpha', spendMicroUsd: 1_250 },
 		])
 
-		const pageA = await listOrgLedgerEntries({
-			auth,
-			headers: orgA.headers,
-			db,
-			input: { page: 0, pageSize: 10 },
-		})
+		const dailyA = await invoke(
+			getDailySpendOp,
+			{ db, now: () => now },
+			orgA.principal,
+			{ days: 7 },
+			orgA.organizationId,
+		)
+		expect(dailyA.days).toHaveLength(7)
+		expect(dailyA.days.at(-1)?.spendMicroUsd).toBe(1_250)
+		expect(dailyA.turnsToday).toBe(1)
+		expect(dailyA.lastActivityByAgent[agentA]).toBe(now)
+		expect(dailyA.lastActivityByAgent[agentB]).toBeUndefined()
+
+		const pageA = await invoke(
+			listLedgerEntriesOp,
+			{ db },
+			orgA.principal,
+			{ page: 0, pageSize: 10 },
+			orgA.organizationId,
+		)
 		expect(pageA.total).toBe(2) // 1 grant + 1 charge
 		expect(pageA.items.every((i) => i.agentId === null || i.agentId === agentA)).toBe(true)
 		const chargeRow = pageA.items.find((i) => i.kind === 'charge')
@@ -321,33 +478,33 @@ describe('usage scoping and pagination', () => {
 		})
 
 		// First load with detectedTimezone adopts NY for the owner when org timezone is still UTC.
-		const detected = await getOrgUsageSummary({
-			auth,
-			headers: org.headers,
-			db,
-			now,
-			input: { detectedTimezone: ny },
-		})
+		const detected = await invoke(
+			getUsageSummaryOp,
+			{ db, now: () => now },
+			org.principal,
+			{ detectedTimezone: ny },
+			org.organizationId,
+		)
 		expect(detected.timezone).toBe(ny)
 		expect(detected.canManageTimezone).toBe(true)
 		expect(detected.todayStartMs).toBe(Date.parse('2026-03-08T05:00:00Z'))
 		expect(detected.todayOrgSpendMicroUsd).toBe(600)
 
-		// Explicit change to UTC sticks and is not overwritten by a subsequent load? Note: UTC is default,
-		// so test changing to Tokyo and confirming detectedTimezone does not overwrite a non-UTC zone.
-		await updateOrgTimezone({
-			auth,
-			headers: org.headers,
-			db,
-			input: { timezone: 'Asia/Tokyo' },
-		})
-		const tokyo = await getOrgUsageSummary({
-			auth,
-			headers: org.headers,
-			db,
-			now,
-			input: { detectedTimezone: ny },
-		})
+		// Explicit change to Tokyo is not overwritten by a subsequent detectedTimezone load.
+		await invoke(
+			setOrgTimezoneOp,
+			{ db },
+			org.principal,
+			{ timezone: 'Asia/Tokyo' },
+			org.organizationId,
+		)
+		const tokyo = await invoke(
+			getUsageSummaryOp,
+			{ db, now: () => now },
+			org.principal,
+			{ detectedTimezone: ny },
+			org.organizationId,
+		)
 		expect(tokyo.timezone).toBe('Asia/Tokyo')
 	})
 })

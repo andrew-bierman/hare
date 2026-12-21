@@ -534,6 +534,17 @@ describe('/api/v1', () => {
 				'getInviteInfo',
 				'setInviteCookie',
 				'clearInviteCookie',
+				'getUsageSummary',
+				'setOrgTimezone',
+				'getDailySpend',
+				'listLedgerEntries',
+				'isPlatformAdmin',
+				'listAdminOrgs',
+				'listAdminReconcileRuns',
+				'grantCredits',
+				'setOrgCaps',
+				'setOrgSuspended',
+				'setOrgVoice',
 			]),
 		)
 	})

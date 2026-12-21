@@ -16,16 +16,14 @@ export const Route = createFileRoute('/')({
 	loader: async ({ context }) => {
 		if (context.session) {
 			const orgId = context.session.session.activeOrganizationId
-			await Promise.all([
-				context.queryClient.ensureQueryData(usageSummaryQuery),
-				context.queryClient.ensureQueryData(dailySpendQuery),
-				...(orgId
-					? [
-							context.queryClient.ensureQueryData(agentsQuery(orgId)),
-							context.queryClient.ensureQueryData(newAgentOptionsQuery(orgId)),
-						]
-					: []),
-			])
+			if (orgId) {
+				await Promise.all([
+					context.queryClient.ensureQueryData(usageSummaryQuery(orgId)),
+					context.queryClient.ensureQueryData(dailySpendQuery(orgId)),
+					context.queryClient.ensureQueryData(agentsQuery(orgId)),
+					context.queryClient.ensureQueryData(newAgentOptionsQuery(orgId)),
+				])
+			}
 			return null
 		}
 		return getLandingData()
