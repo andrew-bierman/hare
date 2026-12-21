@@ -10,6 +10,7 @@ import {
 	mcpUrlProblem,
 } from '@hare/definition'
 import { isTimeZone, type ModelSearch } from '@hare/kit'
+import { getTemplate } from '@hare/templates'
 import { APIError } from 'better-auth/api'
 import { and, eq, inArray, max } from 'drizzle-orm'
 import { AGENT_ADMIN_ROLES, SaveAgentInput } from './agent-schema'
@@ -89,7 +90,7 @@ export async function readAgentDefinition(options: {
 /** The settings screen's data. Every member may read it; `canEdit` is true for owners and admins. */
 export async function agentSettings(ctx: Ctx & { agentId: string }) {
 	const caller = await requireMember(ctx)
-	const [data, options, [billing]] = await Promise.all([
+	const [data, options, [billing], [templateRow]] = await Promise.all([
 		readAgentDefinition({
 			db: ctx.db,
 			organizationId: caller.organizationId,
@@ -102,9 +103,15 @@ export async function agentSettings(ctx: Ctx & { agentId: string }) {
 			.from(orgBilling)
 			.where(eq(orgBilling.organizationId, caller.organizationId))
 			.limit(1),
+		ctx.db
+			.select({ templateId: agents.templateId })
+			.from(agents)
+			.where(and(eq(agents.id, ctx.agentId), eq(agents.organizationId, caller.organizationId)))
+			.limit(1),
 	])
 	const orgTimezone = billing?.timezone && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
-	return { ...data, options, orgTimezone }
+	const setup = templateRow ? (getTemplate(templateRow.templateId)?.setup ?? []) : []
+	return { ...data, options, orgTimezone, setup }
 }
 export type AgentSettings = Awaited<ReturnType<typeof agentSettings>>
 
