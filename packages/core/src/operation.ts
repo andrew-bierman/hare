@@ -7,11 +7,12 @@ import { and, eq } from 'drizzle-orm'
 import type { z } from 'zod'
 
 export type OperationErrorStatus =
-	'BAD_REQUEST' | 'UNAUTHORIZED' | 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT'
+	'BAD_REQUEST' | 'UNAUTHORIZED' | 'PAYMENT_REQUIRED' | 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT'
 
 export const OPERATION_ERROR_HTTP: Record<OperationErrorStatus, number> = {
 	BAD_REQUEST: 400,
 	UNAUTHORIZED: 401,
+	PAYMENT_REQUIRED: 402,
 	FORBIDDEN: 403,
 	NOT_FOUND: 404,
 	CONFLICT: 409,
@@ -35,12 +36,17 @@ export type { OrgRole }
 
 export interface Principal {
 	user: { id: string; name: string; email: string; image: string | null }
+	/** Active organization from the session, when available (omitted for user-scoped bearer tokens). */
+	activeOrganizationId?: string | null
 	/** Asked only by platform-admin operations, so other requests skip the lookup. */
 	isPlatformAdmin: () => Promise<boolean>
 }
 
 export type Permission =
-	{ kind: 'user' } | { kind: 'org'; roles?: OrgRole[] } | { kind: 'platformAdmin' }
+	| { kind: 'public' }
+	| { kind: 'user' }
+	| { kind: 'org'; roles?: OrgRole[] }
+	| { kind: 'platformAdmin' }
 
 export interface OperationDeps {
 	db: Db
@@ -50,7 +56,27 @@ export interface OperationDeps {
 	/** Request hostname for blocking MCP URLs pointing back at hare itself. */
 	hareHost?: string
 	mode?: HareMode
+	/** Whether the public landing page shows pricing (env.HARE_LAUNCHED === 'true'). */
+	launched?: boolean
+	/** Non-secret sign-in configuration flags. */
+	signInConfig?: {
+		mode: 'hosted' | 'self'
+		githubConfigured: boolean
+		emailPasswordEnabled: boolean
+	}
+	/** Signs a connect token for a verified org member (implemented by hare-web using Better Auth). */
+	signConnectToken?: (options: {
+		userId: string
+		organizationId: string
+		agentId: string
+		mode?: HareMode
+	}) => Promise<{ token: string; agent: 'hare-chat'; name: string }>
 	now?: () => number
+}
+
+export interface PublicOperationContext extends OperationDeps {
+	principal: Principal | null
+	org?: { id: string; role: OrgRole }
 }
 
 export interface OperationContext extends OperationDeps {
@@ -58,24 +84,30 @@ export interface OperationContext extends OperationDeps {
 	org?: { id: string; role: OrgRole }
 }
 
+export type ContextFor<TPermission extends Permission> = TPermission extends { kind: 'public' }
+	? PublicOperationContext
+	: OperationContext
+
 export interface Operation<
 	TInput extends z.ZodTypeAny = z.ZodTypeAny,
 	TOutput extends z.ZodTypeAny = z.ZodTypeAny,
 	TResult = z.infer<TOutput>,
+	TPermission extends Permission = Permission,
 > {
 	name: string
 	summary: string
-	permission: Permission
+	permission: TPermission
 	input: TInput
 	output?: TOutput
-	run: (ctx: OperationContext, input: z.infer<TInput>) => Promise<TResult>
+	run: (ctx: ContextFor<TPermission>, input: z.infer<TInput>) => Promise<TResult>
 }
 
 export function defineOperation<
 	TInput extends z.ZodTypeAny,
 	TOutput extends z.ZodTypeAny = z.ZodTypeAny,
 	TResult = z.infer<TOutput>,
->(op: Operation<TInput, TOutput, TResult>) {
+	TPermission extends Permission = Permission,
+>(op: Operation<TInput, TOutput, TResult, TPermission>) {
 	return op
 }
 
@@ -84,7 +116,8 @@ export async function authorize(
 	principal: Principal | null,
 	permission: Permission,
 	orgId?: string,
-): Promise<{ principal: Principal; org?: { id: string; role: OrgRole } }> {
+): Promise<{ principal: Principal | null; org?: { id: string; role: OrgRole } }> {
+	if (permission.kind === 'public') return { principal }
 	if (!principal) throw new OperationError('UNAUTHORIZED', 'Sign in first.')
 	if (permission.kind === 'user') return { principal }
 	if (permission.kind === 'platformAdmin') {
@@ -105,8 +138,13 @@ export async function authorize(
 	return { principal, org: { id: orgId, role } }
 }
 
-export async function invoke<TInput extends z.ZodTypeAny, TOutput extends z.ZodTypeAny, TResult>(
-	op: Operation<TInput, TOutput, TResult>,
+export async function invoke<
+	TInput extends z.ZodTypeAny,
+	TOutput extends z.ZodTypeAny,
+	TResult,
+	TPermission extends Permission = Permission,
+>(
+	op: Operation<TInput, TOutput, TResult, TPermission>,
 	deps: OperationDeps,
 	principal: Principal | null,
 	rawInput: unknown,
@@ -119,5 +157,5 @@ export async function invoke<TInput extends z.ZodTypeAny, TOutput extends z.ZodT
 		const message = parsed.error.issues.map((i) => i.message).join('; ') || 'Invalid input.'
 		throw new OperationError('BAD_REQUEST', message)
 	}
-	return op.run({ ...deps, ...auth }, parsed.data)
+	return op.run({ ...deps, ...auth } as ContextFor<TPermission>, parsed.data)
 }

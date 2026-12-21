@@ -8,9 +8,16 @@ import {
 	checkServerFnAndImports,
 	checkTodoIssueRefs,
 	findOversizedFiles,
+	SERVER_FN_ALLOWLIST,
+	SERVER_IMPORT_ALLOWLIST,
 } from './check-conventions'
 
 describe('check-conventions rules', () => {
+	it('keeps SERVER_FN_ALLOWLIST empty and SERVER_IMPORT_ALLOWLIST minimal', () => {
+		expect(SERVER_FN_ALLOWLIST.size).toBe(0)
+		expect([...SERVER_IMPORT_ALLOWLIST]).toEqual(['apps/hare-web/src/routes/api/v1/$.ts'])
+	})
+
 	it('flags createServerFn and runtime *.server imports outside allowlists', () => {
 		const hits = checkServerFnAndImports([
 			{

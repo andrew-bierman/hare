@@ -75,6 +75,7 @@ export async function resolveApiPrincipal(options: {
 			email: session.user.email,
 			image: session.user.image ?? null,
 		},
+		activeOrganizationId: session.session.activeOrganizationId ?? null,
 		isPlatformAdmin: () => isPlatformAdmin(auth, session.user.id),
 	}
 }

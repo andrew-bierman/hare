@@ -97,7 +97,7 @@ export function VoiceCallProvider({ children }: { children: ReactNode }) {
 			return
 		}
 		try {
-			const issued = await connectToken({ data: { agentId: target.agentId } })
+			const issued = await connectToken({ agentId: target.agentId })
 			dispatch({ type: 'token-issued', token: issued.token })
 		} catch (error) {
 			const message = error instanceof Error ? error.message : 'Could not start call'

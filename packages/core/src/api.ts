@@ -17,8 +17,10 @@ import {
 	type Operation,
 	type OperationDeps,
 	OperationError,
+	type Permission,
 	type Principal,
 } from './operation'
+import { createConnectTokenOp, getLandingDataOp, getMeOp, getSignInConfigOp } from './session'
 import { SaveAgentBodyInput } from './schemas'
 import {
 	getAgentDefinitionOp,
@@ -61,9 +63,14 @@ function inviteCookieHeader(request: Request, value: string, maxAge: number) {
 	return `${INVITE_COOKIE}=${value}; HttpOnly; Path=/; Max-Age=${maxAge}; SameSite=Lax${secure}`
 }
 
-function opRoute<TInput extends z.ZodTypeAny, TOutput extends z.ZodTypeAny, TResult>(
+function opRoute<
+	TInput extends z.ZodTypeAny,
+	TOutput extends z.ZodTypeAny,
+	TResult,
+	TPermission extends Permission = Permission,
+>(
 	deps: ApiDeps,
-	op: Operation<TInput, TOutput, TResult>,
+	op: Operation<TInput, TOutput, TResult, TPermission>,
 	opts: {
 		hasBody: boolean
 		bodySchema?: z.ZodTypeAny
@@ -84,7 +91,8 @@ function opRoute<TInput extends z.ZodTypeAny, TOutput extends z.ZodTypeAny, TRes
 			set: { headers: Record<string, string | number | undefined> }
 		}) => {
 			ctx.set.headers['cache-control'] = 'no-store'
-			const principal = await deps.principal(ctx.request)
+			// Public operations never require a session or run auth checks.
+			const principal = op.permission.kind === 'public' ? null : await deps.principal(ctx.request)
 			const rawInput = opts.input
 				? opts.input(ctx.params, ctx.body, ctx.query ?? {})
 				: opts.hasBody
@@ -108,6 +116,13 @@ function opRoute<TInput extends z.ZodTypeAny, TOutput extends z.ZodTypeAny, TRes
  * compiles routes with `new Function`, which workerd forbids even when `aot: false`.
  */
 export function createApi(deps: ApiDeps) {
+	const me = opRoute(deps, getMeOp, { hasBody: false })
+	const landing = opRoute(deps, getLandingDataOp, { hasBody: false })
+	const signInConfig = opRoute(deps, getSignInConfigOp, { hasBody: false })
+	const connectToken = opRoute(deps, createConnectTokenOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId }),
+	})
 	const list = opRoute(deps, listAgentsOp, { hasBody: false })
 	const options = opRoute(deps, newAgentOptionsOp, { hasBody: false })
 	const create = opRoute(deps, createAgentOp, { hasBody: true })
@@ -227,6 +242,10 @@ export function createApi(deps: ApiDeps) {
 			set.status = 500
 			return { error: 'INTERNAL_SERVER_ERROR', message: 'Something went wrong.' }
 		})
+		.get('/me', me.handler, me.hook)
+		.get('/landing', landing.handler, landing.hook)
+		.get('/sign-in-config', signInConfig.handler, signInConfig.hook)
+		.post('/agents/:agentId/connect-token', connectToken.handler, connectToken.hook)
 		.get('/orgs/:orgId/agents', list.handler, list.hook)
 		.get('/orgs/:orgId/agents/options', options.handler, options.hook)
 		.post('/orgs/:orgId/agents', create.handler, create.hook)

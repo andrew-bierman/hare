@@ -1,25 +1,9 @@
-// The connect-token server function; the logic lives in connect-token.ts, so the browser bundle
-// never imports its server modules.
-import { env } from 'cloudflare:workers'
-import { createDb } from '@hare/data'
-import { parseHareMode } from '@hare/kit'
-import { createServerFn } from '@tanstack/react-start'
-import { getRequestHeaders } from '@tanstack/react-start/server'
-import { getAuth } from './auth-guards'
-import { issueConnectToken } from './connect-token'
+// Browser-safe Eden API call for connect tokens; signing stays in connect-token.ts.
+import { apiClient, unwrap } from './api-client'
 
 /** `connectToken({ agentId })`: call it before every (re)connect; tokens last five minutes. */
-export const connectToken = createServerFn({ method: 'POST' })
-	.validator((input: { agentId: string }) => {
-		if (typeof input?.agentId !== 'string' || !input.agentId) throw new Error('agentId is required')
-		return { agentId: input.agentId }
-	})
-	.handler(({ data }) =>
-		issueConnectToken({
-			auth: getAuth(),
-			headers: new Headers(getRequestHeaders()),
-			db: createDb(env.DB),
-			agentId: data.agentId,
-			mode: parseHareMode(env.HARE_MODE),
-		}),
+export async function connectToken(input: { agentId: string }) {
+	return unwrap(
+		await (await apiClient()).v1.agents({ agentId: input.agentId })['connect-token'].post(),
 	)
+}

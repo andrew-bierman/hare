@@ -1,11 +1,23 @@
 // Per-isolate Elysia `/api/v1` app shared by the HTTP route and in-process SSR loaders.
 import { env, waitUntil } from 'cloudflare:workers'
-import { createApi } from '@hare/core'
+import { createApi, OperationError, type OperationErrorStatus } from '@hare/core'
 import { createDb } from '@hare/data'
-import { parseHareMode } from '@hare/kit'
+import { isSelfHosted, parseHareMode } from '@hare/kit'
+import { APIError } from 'better-auth/api'
 import { resolveApiPrincipal } from './api-principal.server'
 import { handleApiV1 } from './api-v1.server'
+import { isLaunched } from './auth'
 import { getAuth } from './auth-guards'
+import { signConnectToken } from './connect-token'
+
+const STATUS_MAP: Partial<Record<number, OperationErrorStatus>> = {
+	400: 'BAD_REQUEST',
+	401: 'UNAUTHORIZED',
+	402: 'PAYMENT_REQUIRED',
+	403: 'FORBIDDEN',
+	404: 'NOT_FOUND',
+	409: 'CONFLICT',
+}
 
 let cachedApi: { fetch: (request: Request) => Promise<Response> | Response } | undefined
 
@@ -19,6 +31,23 @@ export function getApi() {
 			ai: env.AI,
 			background: waitUntil,
 			mode,
+			launched: isLaunched(env),
+			signInConfig: {
+				mode,
+				githubConfigured: Boolean(env.GITHUB_CLIENT_ID?.trim() && env.GITHUB_CLIENT_SECRET?.trim()),
+				emailPasswordEnabled: isSelfHosted(env.HARE_MODE),
+			},
+			signConnectToken: async (options) => {
+				try {
+					return await signConnectToken({ auth, db, ...options })
+				} catch (error) {
+					if (error instanceof APIError) {
+						const status = STATUS_MAP[error.statusCode] ?? 'BAD_REQUEST'
+						throw new OperationError(status, error.body?.message ?? status)
+					}
+					throw error
+				}
+			},
 			principal: (request) => resolveApiPrincipal({ auth, db, request }),
 		}).all('/*', ({ request, body }) => {
 			// Elysia's dynamic handler (aot: false) ignores `parse: 'none'` and consumes JSON bodies.

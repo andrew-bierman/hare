@@ -1,13 +1,8 @@
-// Server function for the public landing page; logic lives in landing.server.ts.
-import { env } from 'cloudflare:workers'
-import { createDb } from '@hare/data'
-import { createIsomorphicFn, createServerFn } from '@tanstack/react-start'
-import { loadLandingData } from './landing.server'
+// Browser-safe Eden API call for the public landing page.
+import { apiClient, unwrap } from './api-client'
 
-export const getLandingDataServerFn = createServerFn({ method: 'GET' }).handler(() =>
-	loadLandingData({ env, db: createDb(env.DB) }),
-)
+export type { LandingData, PricedChatModel, PricedVoiceModel } from '@hare/core/schemas'
 
-export const getLandingData = createIsomorphicFn()
-	.server(() => loadLandingData({ env, db: createDb(env.DB) }))
-	.client(() => getLandingDataServerFn())
+export async function getLandingData() {
+	return unwrap(await (await apiClient()).v1.landing.get())
+}

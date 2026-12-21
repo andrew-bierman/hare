@@ -41,9 +41,13 @@ export function LocalDateTime({
 	)
 }
 
-/** "Resets at midnight <zone>", with the live "(in 3h 12m)" countdown added after hydration (it changes every minute). */
-export function CapReset({ timeZone }: { timeZone: string }) {
+/** "Resets at midnight <zone>", plus the live "(in 3h 12m)" countdown once hydrated (it changes every minute). */
+export function useCapResetText(timeZone: string): string {
 	const hydrated = useHydrated()
 	const text = formatCapReset({ timeZone })
-	return <>{hydrated ? text : text.replace(/ \(in [^)]*\)$/, '')}</>
+	return hydrated ? text : text.replace(/ \(in [^)]*\)$/, '')
+}
+
+export function CapReset({ timeZone }: { timeZone: string }) {
+	return <>{useCapResetText(timeZone)}</>
 }
