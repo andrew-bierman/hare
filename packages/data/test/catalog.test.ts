@@ -1,0 +1,186 @@
+import { applyD1Migrations } from 'cloudflare:test'
+import { env } from 'cloudflare:workers'
+import { parseCatalog, parseVoiceCatalog, ttsSpeakers } from '@hare/kit'
+import { eq } from 'drizzle-orm'
+import { beforeAll, describe, expect, it } from 'vitest'
+import fixture from '../../kit/test/fixtures/workers-ai-models.json'
+import { createDb, offeredModels, refreshCatalog, toMicroUsd } from '../src'
+import { modelCatalog } from '../src/schema'
+
+const db = createDb(env.DB)
+
+type FixtureEntry = { task?: { name?: string } }
+const byTask = (task: string) =>
+	(fixture as FixtureEntry[]).filter((entry) => entry.task?.name === task)
+
+const fetchedFixture = {
+	models: parseCatalog(byTask('Text Generation')),
+	tts: parseVoiceCatalog(byTask('Text-to-Speech')),
+	stt: parseVoiceCatalog(byTask('Automatic Speech Recognition')),
+}
+
+const fetchedAt = new Date('2026-12-20T00:00:00.000Z')
+
+beforeAll(async () => {
+	await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
+})
+
+describe('toMicroUsd', () => {
+	it('converts decimal USD amounts to exact integer micro-USD without float drift', () => {
+		expect(toMicroUsd(0)).toBe(0)
+		expect(toMicroUsd(-0)).toBe(0)
+		expect(toMicroUsd(0.0077)).toBe(7_700)
+		expect(toMicroUsd(0.3)).toBe(300_000)
+		expect(toMicroUsd(0.006)).toBe(6_000)
+		expect(toMicroUsd(0.484)).toBe(484_000)
+		expect(toMicroUsd(0.000513)).toBe(513)
+		expect(toMicroUsd(1.4)).toBe(1_400_000)
+		expect(toMicroUsd(0.0000005)).toBe(1)
+		expect(toMicroUsd(0.0000004)).toBe(0)
+		expect(toMicroUsd(0.0000015)).toBe(2)
+	})
+
+	it('throws on non-finite inputs', () => {
+		expect(() => toMicroUsd(Number.NaN)).toThrow(RangeError)
+		expect(() => toMicroUsd(Number.POSITIVE_INFINITY)).toThrow(RangeError)
+	})
+})
+
+describe('refreshCatalog', () => {
+	it('fills model_catalog from the Workers AI fixture with exact integer prices and TTS speakers', async () => {
+		const count = await refreshCatalog(db, fetchedFixture, fetchedAt)
+		expect(count).toBe(16)
+
+		const rows = await db.select().from(modelCatalog)
+		expect(rows).toHaveLength(16)
+		expect(rows.every((r) => r.source === 'workers-ai')).toBe(true)
+		expect(rows.every((r) => r.fetchedAt.getTime() === fetchedAt.getTime())).toBe(true)
+
+		const [deepseek] = await db
+			.select()
+			.from(modelCatalog)
+			.where(eq(modelCatalog.id, '@cf/deepseek-ai/deepseek-v4.1-flash-1214'))
+		expect(deepseek?.price).toEqual({
+			input: 300_000,
+			cachedInput: 6_000,
+			output: 1_200_000,
+		})
+		expect(deepseek?.efforts).toEqual(['none', 'low', 'high', 'max'])
+		expect(deepseek?.functionCalling).toBe(true)
+
+		const [llamaGuard] = await db
+			.select()
+			.from(modelCatalog)
+			.where(eq(modelCatalog.id, '@cf/meta/llama-guard-3-8b'))
+		expect(llamaGuard?.price).toEqual({
+			input: 484_000,
+			cachedInput: 484_000,
+			output: 30_000,
+		})
+		expect(llamaGuard?.functionCalling).toBe(false)
+
+		const [aura] = await db
+			.select()
+			.from(modelCatalog)
+			.where(eq(modelCatalog.id, '@cf/deepgram/aura-1'))
+		expect(aura?.price).toEqual({ 'per 1k characters': 15_000 })
+		expect(aura?.voices).toEqual([...ttsSpeakers('@cf/deepgram/aura-1')])
+
+		const [auraEs] = await db
+			.select()
+			.from(modelCatalog)
+			.where(eq(modelCatalog.id, '@cf/deepgram/aura-2-es'))
+		expect(auraEs?.voices).toEqual([...ttsSpeakers('@cf/deepgram/aura-2-es')])
+
+		const [flux] = await db
+			.select()
+			.from(modelCatalog)
+			.where(eq(modelCatalog.id, '@cf/deepgram/flux'))
+		expect(flux?.price).toEqual({ 'per audio minute (websocket)': 7_700 })
+
+		const [nova] = await db
+			.select()
+			.from(modelCatalog)
+			.where(eq(modelCatalog.id, '@cf/deepgram/nova-3'))
+		expect(nova?.price).toEqual({ 'per audio minute (websocket)': 9_200 })
+
+		const [whisperTurbo] = await db
+			.select()
+			.from(modelCatalog)
+			.where(eq(modelCatalog.id, '@cf/openai/whisper-large-v3-turbo'))
+		expect(whisperTurbo?.price).toEqual({ 'per audio minute': 513 })
+	})
+
+	it('removes models the fetch no longer lists', async () => {
+		const later = new Date('2026-12-20T06:00:00.000Z')
+		const withoutAura = {
+			...fetchedFixture,
+			tts: fetchedFixture.tts.filter((m) => m.id !== '@cf/deepgram/aura-1'),
+		}
+		await refreshCatalog(db, withoutAura, later)
+		const ids = (await db.select().from(modelCatalog)).map((r) => r.id)
+		expect(ids).not.toContain('@cf/deepgram/aura-1')
+		expect(ids).toHaveLength(15)
+		await refreshCatalog(db, fetchedFixture, fetchedAt)
+	})
+
+	it('keeps the last good rows when a fetch fails or returns zero models', async () => {
+		const before = await db.select().from(modelCatalog)
+		expect(before).toHaveLength(16)
+
+		expect(await refreshCatalog(db, null, new Date('2026-12-21T00:00:00.000Z'))).toBe(0)
+		expect(
+			await refreshCatalog(
+				db,
+				{ models: [], tts: [], stt: [] },
+				new Date('2026-12-21T00:00:00.000Z'),
+			),
+		).toBe(0)
+
+		const after = await db.select().from(modelCatalog)
+		expect(after).toEqual(before)
+	})
+})
+
+describe('offeredModels', () => {
+	it('excludes unpriced models and chat models without function calling', async () => {
+		const chat = await offeredModels(db, 'chat', new Date('2026-12-20T00:00:00.000Z'))
+		const chatIds = chat.map((m) => m.id)
+
+		// Unpriced models excluded
+		expect(chatIds).not.toContain('@cf/utter-project/eurollm-9b-it')
+		expect(chatIds).not.toContain('@cf/cloudflare/clairic-flash')
+		// Chat model without function calling excluded
+		expect(chatIds).not.toContain('@cf/meta/llama-guard-3-8b')
+		// Not yet deprecated model included
+		expect(chatIds).toContain('@cf/deepseek-ai/deepseek-v4.1-flash-1017')
+		expect(chatIds).toContain('@cf/deepseek-ai/deepseek-v4.1-flash-1214')
+
+		const stt = await offeredModels(db, 'stt', new Date('2026-12-20T00:00:00.000Z'))
+		const sttIds = stt.map((m) => m.id)
+		expect(sttIds).not.toContain('@cf/openai/whisper')
+		expect(sttIds).toEqual([
+			'@cf/deepgram/flux',
+			'@cf/deepgram/nova-3',
+			'@cf/openai/whisper-large-v3-turbo',
+		])
+
+		const tts = await offeredModels(db, 'tts', new Date('2026-12-20T00:00:00.000Z'))
+		expect(tts.map((m) => m.id)).toEqual([
+			'@cf/deepgram/aura-1',
+			'@cf/deepgram/aura-2-en',
+			'@cf/deepgram/aura-2-es',
+		])
+	})
+
+	it('excludes models past their deprecation date', async () => {
+		// On the deprecation date itself it is still offered
+		const onDay = await offeredModels(db, 'chat', new Date('2026-12-28T12:00:00.000Z'))
+		expect(onDay.map((m) => m.id)).toContain('@cf/deepseek-ai/deepseek-v4.1-flash-1017')
+
+		// The day after it is excluded
+		const afterDay = await offeredModels(db, 'chat', new Date('2026-12-29T00:00:00.000Z'))
+		expect(afterDay.map((m) => m.id)).not.toContain('@cf/deepseek-ai/deepseek-v4.1-flash-1017')
+		expect(afterDay.map((m) => m.id)).toContain('@cf/deepseek-ai/deepseek-v4.1-flash-1214')
+	})
+})

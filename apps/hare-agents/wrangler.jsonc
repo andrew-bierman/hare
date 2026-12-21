@@ -20,5 +20,6 @@
 		// hibernates, for up to five minutes, keeping clients' sockets open (as Tern does).
 		"code_update_strategy": { "mode": "deferred", "max_delay": 300 }
 	},
-	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["HareChat"] }]
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["HareChat"] }],
+	"triggers": { "crons": ["0 */6 * * *"] }
 }
