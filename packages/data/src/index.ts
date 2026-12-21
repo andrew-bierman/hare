@@ -15,6 +15,7 @@ export type Db = ReturnType<typeof createDb>
 
 export { type AgentTurnRow, catalogEfforts, catalogFetchedAt, loadAgentTurn } from './agents'
 export {
+	ensureFreshCatalog,
 	type ModelKind,
 	offeredModels,
 	refreshCatalog,

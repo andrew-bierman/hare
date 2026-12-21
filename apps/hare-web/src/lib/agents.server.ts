@@ -4,6 +4,7 @@ import { env } from 'cloudflare:workers'
 import { createDb, type Db, offeredModels } from '@hare/data'
 import { agents, agentVersions } from '@hare/data/schema'
 import type { Capability } from '@hare/definition'
+import type { ModelSearch } from '@hare/kit'
 import { offeredTemplates, resolve } from '@hare/templates'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import { APIError } from 'better-auth/api'
@@ -11,11 +12,13 @@ import { desc, eq } from 'drizzle-orm'
 import { AGENT_ADMIN_ROLES, CreateAgentInput } from './agent-schema'
 import type { Auth } from './auth'
 import { getAuth, type OrgRole, requireMember } from './auth-guards'
+import { ensureCatalogFresh } from './catalog.server'
 
 export interface Ctx {
 	auth: Auth
 	headers: Headers
 	db: Db
+	ai?: ModelSearch
 }
 
 /** The active org's agents, newest first, with the chat model of each active version. */
@@ -48,6 +51,7 @@ export async function listAgentsIn(db: Db, organizationId: string) {
 /** Templates whose capabilities are all live, and the priced chat models on offer. */
 export async function newAgentOptions(ctx: Ctx & { live?: ReadonlySet<Capability> }) {
 	await requireMember(ctx)
+	await ensureCatalogFresh(ctx.db, ctx.ai)
 	const models = await offeredModels(ctx.db, 'chat')
 	return {
 		templates: offeredTemplates(ctx.live).map((t) => ({
@@ -78,6 +82,7 @@ export async function createOrgAgent(
 	const input = CreateAgentInput.parse(ctx.input)
 	const template = offeredTemplates(ctx.live).find((t) => t.id === input.templateId)
 	if (!template) throw new APIError('BAD_REQUEST', { message: 'That template is not offered.' })
+	await ensureCatalogFresh(ctx.db, ctx.ai)
 	const models = await offeredModels(ctx.db, 'chat')
 	if (!models.some((m) => m.id === input.modelId))
 		throw new APIError('BAD_REQUEST', { message: 'That model is not offered.' })

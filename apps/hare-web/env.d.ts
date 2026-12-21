@@ -2,6 +2,8 @@
 declare namespace Cloudflare {
 	interface Env {
 		DB: D1Database
+		/** Workers AI binding, used to refresh the model catalog on demand. */
+		AI: Ai
 		/** hare-agents, which serves /agents/* for the browser (src/server.ts). */
 		HARE_AGENTS: Fetcher
 		BETTER_AUTH_SECRET?: string

@@ -5,7 +5,8 @@ import { agentVersions, modelCatalog } from '@hare/data/schema'
 import { mcpUrlProblem } from '@hare/definition'
 import { LIVE_CAPABILITIES, offeredTemplates } from '@hare/templates'
 import { eq } from 'drizzle-orm'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import fixture from '../../../packages/kit/test/fixtures/workers-ai-models.json'
 import { agentSettings, saveAgentSettings } from '../src/lib/agent-settings.server'
 import { createOrgAgent, listOrgAgents, newAgentOptions } from '../src/lib/agents.server'
 import { requireMember } from '../src/lib/auth-guards'
@@ -145,6 +146,26 @@ describe('agents', () => {
 		await expect(createOrgAgent({ auth, headers, db, input: input(), live })).rejects.toThrow(
 			'That template is not offered.',
 		)
+	})
+
+	it('refreshes an empty catalog on demand when reading new agent options', async () => {
+		const { headers } = await owner('catalog-on-demand@example.com')
+		const savedRows = await db.select().from(modelCatalog)
+		await db.delete(modelCatalog)
+		const models = vi.fn(async ({ task }: { task: string }) =>
+			(fixture as Array<{ task?: { name?: string } }>).filter((e) => e.task?.name === task),
+		)
+		try {
+			const options = await newAgentOptions({ auth, headers, db, ai: { models } })
+			expect(models).toHaveBeenCalledTimes(3) // chat, tts, stt
+			expect(options.models.length).toBeGreaterThan(0)
+			// Second read hits the fresh catalog without fetching again.
+			await newAgentOptions({ auth, headers, db, ai: { models } })
+			expect(models).toHaveBeenCalledTimes(3)
+		} finally {
+			await db.delete(modelCatalog)
+			await db.insert(modelCatalog).values(savedRows)
+		}
 	})
 })
 

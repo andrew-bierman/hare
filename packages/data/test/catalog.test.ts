@@ -2,9 +2,16 @@ import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { parseCatalog, parseVoiceCatalog, ttsSpeakers } from '@hare/kit'
 import { eq } from 'drizzle-orm'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import fixture from '../../kit/test/fixtures/workers-ai-models.json'
-import { createDb, offeredModels, refreshCatalog, toMicroUsd, validateVoiceConfig } from '../src'
+import {
+	createDb,
+	ensureFreshCatalog,
+	offeredModels,
+	refreshCatalog,
+	toMicroUsd,
+	validateVoiceConfig,
+} from '../src'
 import { modelCatalog } from '../src/schema'
 
 const db = createDb(env.DB)
@@ -237,5 +244,81 @@ describe('offeredModels', () => {
 				now,
 			}),
 		).toMatch(/stt/i)
+	})
+})
+
+describe('ensureFreshCatalog', () => {
+	it('fetches once and populates an empty catalog', async () => {
+		await db.delete(modelCatalog)
+		const fetch = vi.fn(async () => fetchedFixture)
+		await ensureFreshCatalog(db, fetch, { now: fetchedAt })
+		expect(fetch).toHaveBeenCalledTimes(1)
+		const rows = await db.select().from(modelCatalog)
+		expect(rows).toHaveLength(16)
+		const chat = await offeredModels(db, 'chat', fetchedAt)
+		expect(chat.length).toBeGreaterThan(0)
+	})
+
+	it('skips fetching when the stored catalog is fresh', async () => {
+		const fetch = vi.fn(async () => fetchedFixture)
+		const withinFiveMinutes = new Date(fetchedAt.getTime() + 4 * 60 * 1000)
+		await ensureFreshCatalog(db, fetch, { now: withinFiveMinutes })
+		expect(fetch).not.toHaveBeenCalled()
+	})
+
+	it('returns the last good rows when fetch throws on a stale catalog', async () => {
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const before = await db.select().from(modelCatalog)
+		expect(before).toHaveLength(16)
+		const fetch = vi.fn(async () => {
+			throw new Error('upstream boom')
+		})
+		const stale = new Date(fetchedAt.getTime() + 6 * 60 * 1000)
+		await ensureFreshCatalog(db, fetch, { now: stale })
+		expect(fetch).toHaveBeenCalledTimes(1)
+		expect(errorSpy).toHaveBeenCalledTimes(1)
+		expect(await db.select().from(modelCatalog)).toEqual(before)
+		errorSpy.mockRestore()
+	})
+
+	it('deduplicates concurrent refreshes into one fetch', async () => {
+		await db.delete(modelCatalog)
+		let resolveFetch!: (value: typeof fetchedFixture) => void
+		const fetch = vi.fn(
+			() =>
+				new Promise<typeof fetchedFixture>((resolve) => {
+					resolveFetch = resolve
+				}),
+		)
+		const p1 = ensureFreshCatalog(db, fetch, { now: fetchedAt })
+		const p2 = ensureFreshCatalog(db, fetch, { now: fetchedAt })
+		// Let both readers pass catalogFetchedAt before resolving the single fetch.
+		await new Promise((r) => setTimeout(r, 10))
+		resolveFetch(fetchedFixture)
+		await Promise.all([p1, p2])
+		expect(fetch).toHaveBeenCalledTimes(1)
+		expect(await offeredModels(db, 'chat', fetchedAt)).not.toHaveLength(0)
+	})
+
+	it('serves a stale catalog immediately and refreshes it in the background', async () => {
+		const before = await db.select().from(modelCatalog)
+		expect(before.length).toBeGreaterThan(0)
+		let resolveFetch!: (value: typeof fetchedFixture) => void
+		const fetch = vi.fn(
+			() =>
+				new Promise<typeof fetchedFixture>((resolve) => {
+					resolveFetch = resolve
+				}),
+		)
+		const background: Promise<number>[] = []
+		const stale = new Date(fetchedAt.getTime() + 6 * 60 * 1000)
+		await ensureFreshCatalog(db, fetch, { now: stale, background: (p) => background.push(p) })
+		// The reader returned before the fetch finished; the refresh was handed off.
+		expect(background).toHaveLength(1)
+		expect(fetch).toHaveBeenCalledTimes(1)
+		resolveFetch(fetchedFixture)
+		await background[0]
+		const [row] = await db.select().from(modelCatalog).limit(1)
+		expect(row?.fetchedAt.getTime()).toBe(stale.getTime())
 	})
 })
