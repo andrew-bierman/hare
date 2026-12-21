@@ -1,0 +1,14 @@
+// What the test Worker's stub models answer to. Kept apart from worker.ts: a test file that imports the
+// agent's module graph overflows the vitest pool's socket, so tests reach the stub through the agent.
+export const STUB_REPLY = ['Hello ', 'from Hare.']
+/** Replies `model:<id>` of the model that answered. */
+export const WHICH_MODEL = 'which model'
+/** The chat model fails before answering; the fallback answers, as the gateway provider does. */
+export const PRIMARY_DOWN = 'primary model is down'
+/** A long reply, one delta every 50 ms, so a second message arrives while it runs. */
+export const SLOW_WORD = 'slowly'
+/** The step reports a huge input, as a JSON-heavy thread does in production. */
+export const BIG_INPUT_WORD = 'hugeprompt'
+export const STUB_SUMMARY = 'Summary of the earlier conversation.'
+/** A model the fake binding never answers in time: it fails once the gateway's request timeout passes. */
+export const HUNG_MODEL = '@cf/test/hung'

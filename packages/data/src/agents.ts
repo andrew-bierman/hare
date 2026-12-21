@@ -1,0 +1,61 @@
+import type { ReasoningEffort } from '@hare/kit'
+import { eq, inArray, max } from 'drizzle-orm'
+import type { Db } from './index'
+import { agents, agentVersions, modelCatalog, orgBilling } from './schema'
+
+/** What a HareChat turn reads from D1: the agent's active version and whether it may run. */
+export interface AgentTurnRow {
+	agentId: string
+	organizationId: string
+	/** `suspended` when either the agent or its org is suspended. */
+	status: 'active' | 'suspended'
+	versionId: string | null
+	versionNumber: number | null
+	/** Unparsed; the caller validates it against the definition schema. */
+	definition: unknown
+}
+
+/** One read per turn. Null when the agent does not exist. */
+export async function loadAgentTurn(db: Db, agentId: string): Promise<AgentTurnRow | null> {
+	const [row] = await db
+		.select({
+			agentId: agents.id,
+			organizationId: agents.organizationId,
+			agentStatus: agents.status,
+			orgStatus: orgBilling.status,
+			versionId: agentVersions.id,
+			versionNumber: agentVersions.number,
+			definition: agentVersions.definition,
+		})
+		.from(agents)
+		.leftJoin(agentVersions, eq(agentVersions.id, agents.activeVersionId))
+		.leftJoin(orgBilling, eq(orgBilling.organizationId, agents.organizationId))
+		.where(eq(agents.id, agentId))
+		.limit(1)
+	if (!row) return null
+	const suspended = row.agentStatus === 'suspended' || row.orgStatus === 'suspended'
+	return {
+		agentId: row.agentId,
+		organizationId: row.organizationId,
+		status: suspended ? 'suspended' : 'active',
+		versionId: row.versionId,
+		versionNumber: row.versionNumber,
+		definition: row.definition,
+	}
+}
+
+/** The catalog's reasoning efforts for the given model ids; unknown ids are absent. */
+export async function catalogEfforts(db: Db, ids: readonly string[]) {
+	if (ids.length === 0) return []
+	const rows = await db
+		.select({ id: modelCatalog.id, efforts: modelCatalog.efforts })
+		.from(modelCatalog)
+		.where(inArray(modelCatalog.id, [...ids]))
+	return rows.map((r) => ({ id: r.id, efforts: (r.efforts ?? []) as ReasoningEffort[] }))
+}
+
+/** When the catalog was last refreshed, or null before the first refresh. */
+export async function catalogFetchedAt(db: Db): Promise<Date | null> {
+	const [row] = await db.select({ at: max(modelCatalog.fetchedAt) }).from(modelCatalog)
+	return row?.at ?? null
+}
