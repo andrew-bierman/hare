@@ -14,7 +14,7 @@ Better Auth 1.6 runs in hare-web at `/api/auth/*` with GitHub sign-in and the `o
 | Name | Kind | Value |
 |---|---|---|
 | `BETTER_AUTH_SECRET` | secret | 32+ random bytes (`openssl rand -hex 32`) |
-| `GITHUB_CLIENT_ID` | secret | from the OAuth app |
+| `GITHUB_CLIENT_ID` | var (`wrangler.jsonc`) | `Ov23liI0fQGoxTDwT68B`, the "Hare" OAuth app in the Bierman-Collective org (public; `.dev.vars` overrides it locally) |
 | `GITHUB_CLIENT_SECRET` | secret | from the OAuth app |
 | `BETTER_AUTH_URL` | var (`wrangler.jsonc`) | `https://hare.biermancollective.com` |
 | `HARE_ALLOWED_GITHUB_IDS` | var | comma-separated numeric GitHub user ids that may sign in; `94939237` (andrew-bierman) |
