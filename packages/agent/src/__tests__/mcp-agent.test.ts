@@ -6,7 +6,7 @@
  * we mock the SDK dependencies and test the business logic.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import { z } from 'zod'
 
 // Mock the agents/mcp SDK
@@ -24,10 +24,12 @@ vi.mock('agents/mcp', () => ({
 
 // Mock MCP server SDK
 vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => ({
-	McpServer: vi.fn().mockImplementation(() => ({
-		tool: vi.fn(),
-		resource: vi.fn(),
-	})),
+	McpServer: vi.fn(function () {
+		return {
+			tool: vi.fn(),
+			resource: vi.fn(),
+		}
+	}),
 }))
 
 // Mock zod/v4 toJSONSchema
@@ -54,7 +56,7 @@ vi.mock('@hare/tools', () => ({
 			execute: vi.fn().mockResolvedValue({ success: true }),
 		},
 	]),
-	ToolRegistry: vi.fn().mockImplementation(() => {
+	ToolRegistry: vi.fn(function () {
 		const tools = new Map()
 		return {
 			registerAll: vi.fn().mockImplementation((toolList) => {
@@ -455,7 +457,7 @@ describe('HareMcpAgent workspace resource', () => {
 		await agent.init()
 
 		// Get the resource handler
-		const resourceCall = (agent.server.resource as ReturnType<typeof vi.fn>).mock.calls[0]
+		const resourceCall = (agent.server.resource as Mock).mock.calls[0]
 		const resourceHandler = resourceCall?.[2] as
 			| (() => Promise<{
 					contents: Array<{ uri: string; mimeType: string; text: string }>

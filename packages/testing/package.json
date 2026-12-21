@@ -39,7 +39,6 @@
 		"src"
 	],
 	"scripts": {
-		"lint": "biome check .",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {

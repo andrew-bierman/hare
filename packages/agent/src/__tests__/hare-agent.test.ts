@@ -55,12 +55,14 @@ vi.mock('@hare/tools', () => ({
 			execute: vi.fn().mockResolvedValue({ success: true, data: 'value' }),
 		},
 	]),
-	ToolRegistry: vi.fn().mockImplementation(() => ({
-		registerAll: vi.fn(),
-		list: vi.fn().mockReturnValue([]),
-		has: vi.fn().mockReturnValue(false),
-		execute: vi.fn().mockResolvedValue({ success: true, data: 'result' }),
-	})),
+	ToolRegistry: vi.fn(function () {
+		return {
+			registerAll: vi.fn(),
+			list: vi.fn().mockReturnValue([]),
+			has: vi.fn().mockReturnValue(false),
+			execute: vi.fn().mockResolvedValue({ success: true, data: 'result' }),
+		}
+	}),
 }))
 
 // Mock @hare/types

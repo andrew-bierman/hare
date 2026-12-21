@@ -11,17 +11,10 @@
 			"cache": false,
 			"persistent": true
 		},
-		"lint": {
-			"outputs": []
-		},
 		"typecheck": {
 			"dependsOn": ["^typecheck"],
 			"inputs": ["$TURBO_DEFAULT$", "tsconfig.json"],
 			"outputs": []
-		},
-		"test": {
-			"dependsOn": ["^build"],
-			"cache": false
 		}
 	}
 }

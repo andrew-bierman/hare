@@ -1,7 +1,6 @@
 {
 	"extends": "@hare/typescript-config/react-library.json",
 	"compilerOptions": {
-		"baseUrl": ".",
 		"paths": {
 			"@hare/ui/*": ["./src/*"]
 		}

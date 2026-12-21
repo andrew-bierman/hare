@@ -1,7 +1,6 @@
 {
 	"extends": "@hare/typescript-config/vite.json",
 	"compilerOptions": {
-		"baseUrl": ".",
 		"paths": {
 			"web-app/*": ["./src/*"],
 			"@hare/ui/*": ["../../packages/ui/src/*"],

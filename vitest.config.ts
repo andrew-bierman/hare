@@ -1,7 +1,12 @@
 import path from "node:path";
-import { defineWorkersConfig } from "@cloudflare/vitest-pool-workers/config";
+import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import { defineConfig } from "vitest/config";
 
-export default defineWorkersConfig({
+// Packages whose code runs in Node (build-time CLIs), not in a Worker.
+// They test in plain Node; everything else tests inside workerd.
+const nodeOnlyTests = ["packages/docs/**/*.test.ts"];
+
+export default defineConfig({
   resolve: {
     alias: {
       // Mock cuid2 to avoid CF Workers global scope random generation error
@@ -46,7 +51,6 @@ export default defineWorkersConfig({
       NODE_ENV: "test",
       VITE_APP_URL: "http://localhost:3000",
     },
-    include: ["apps/**/*.test.ts", "packages/**/*.test.ts"],
     exclude: [
       "node_modules/**",
       "**/node_modules/**",
@@ -54,27 +58,44 @@ export default defineWorkersConfig({
       "**/e2e/**",
       "**/*.spec.ts",
     ],
-    poolOptions: {
-      workers: {
-        singleWorker: true,
-        isolatedStorage: true,
-        miniflare: {
-          compatibilityDate: "2025-12-01",
-          compatibilityFlags: ["nodejs_compat"],
-          bindings: {
-            ENVIRONMENT: "test",
-            NODE_ENV: "test",
-            BETTER_AUTH_SECRET: "test-secret-must-be-at-least-32-characters-long",
-            BETTER_AUTH_URL: "http://localhost:3000",
-            VITE_APP_URL: "http://localhost:3000",
-          },
-          d1Databases: ["DB"],
-          d1Persist: process.env.VITEST ? '.vitest' : false,
-          kvNamespaces: ["KV"],
-          r2Buckets: ["R2"],
+    projects: [
+      {
+        extends: true,
+        plugins: [
+          // Runs tests inside the Workers runtime (workerd via Miniflare).
+          cloudflareTest({
+            miniflare: {
+              compatibilityDate: "2025-12-01",
+              compatibilityFlags: ["nodejs_compat"],
+              bindings: {
+                ENVIRONMENT: "test",
+                NODE_ENV: "test",
+                BETTER_AUTH_SECRET: "test-secret-must-be-at-least-32-characters-long",
+                BETTER_AUTH_URL: "http://localhost:3000",
+                VITE_APP_URL: "http://localhost:3000",
+              },
+              d1Databases: ["DB"],
+              d1Persist: process.env.VITEST ? ".vitest" : false,
+              kvNamespaces: ["KV"],
+              r2Buckets: ["R2"],
+            },
+          }),
+        ],
+        test: {
+          name: "workers",
+          include: ["apps/**/*.test.ts", "packages/**/*.test.ts"],
+          exclude: nodeOnlyTests,
         },
       },
-    },
+      {
+        extends: true,
+        test: {
+          name: "node",
+          include: nodeOnlyTests,
+          environment: "node",
+        },
+      },
+    ],
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html", "lcov"],
@@ -96,11 +117,6 @@ export default defineWorkersConfig({
         "**/db/client.ts",
         "**/db/index.ts",
       ],
-      all: true,
-      lines: 90,
-      functions: 90,
-      branches: 90,
-      statements: 90,
     },
   },
 });

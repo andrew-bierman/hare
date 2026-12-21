@@ -18,9 +18,10 @@ Hare is an AI agent platform deployed on Cloudflare's edge network.
 bun install              # Install dependencies
 bun run dev              # Start dev server (Turbo)
 bun run build            # Build for production
+bun check                # Typecheck + lint + fmt:check + test (local CI gate)
 bun run check:fix        # Lint + format with Biome
-bun run typecheck        # TypeScript check
-bun run test             # Run Vitest tests
+bun typecheck            # TypeScript check
+bun run test             # Run Vitest tests (not `bun test`)
 bun run test:e2e         # Playwright E2E tests
 bun run db:generate      # Generate migrations from schema
 bun run db:migrate:local # Apply to local D1

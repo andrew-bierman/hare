@@ -1,7 +1,7 @@
 {
 	"mcpServers": {
 		"playwright-test": {
-			"command": "npx",
+			"command": "bunx",
 			"args": ["playwright", "run-test-mcp-server"]
 		}
 	}

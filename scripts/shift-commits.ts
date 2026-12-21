@@ -129,7 +129,7 @@ function toMountainTime(timestamp: number): { hour: number; dayOfWeek: number; f
 	})
 
 	// Parse hour from the locale string
-	const hour = parseInt(
+	const hour = Number.parseInt(
 		date.toLocaleString('en-US', { timeZone: CONFIG.timezone, hour: 'numeric', hour12: false }),
 		10
 	)
@@ -205,7 +205,7 @@ async function getCommits(range: string): Promise<CommitInfo[]> {
 		.split('\n')
 		.map((line) => {
 			const [hash, dateStr, message] = line.split('|')
-			const authorDate = parseInt(dateStr, 10)
+			const authorDate = Number.parseInt(dateStr, 10)
 			const isBizHours = isBusinessHours(authorDate)
 
 			return {

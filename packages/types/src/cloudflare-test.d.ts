@@ -1,6 +1,6 @@
 /**
  * Type declarations for cloudflare:test module
- * Used by @cloudflare/vitest-pool-workers
+ * Used by @cloudflare/vitest-plugin
  */
 import type { CloudflareEnv } from './cloudflare'
 

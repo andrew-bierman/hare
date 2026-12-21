@@ -50,7 +50,6 @@
 	],
 	"scripts": {
 		"build": "tsup",
-		"lint": "biome check .",
 		"prepublishOnly": "bun run build",
 		"typecheck": "tsc --noEmit"
 	},

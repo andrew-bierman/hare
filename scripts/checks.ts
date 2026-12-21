@@ -241,7 +241,6 @@ function printSummary(options: {
   wallTime: number;
 }): void {
   const { results, wallTime } = options;
-  const passed = results.filter((r) => r.success).length;
   const failed = results.filter((r) => !r.success).length;
   const total = results.length;
 

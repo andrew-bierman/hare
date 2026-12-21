@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import { aiSearchAnswerTool, aiSearchTool, getSearchTools } from '../search'
 import type { ToolContext } from '../types'
 
 // Mock AutoRAG interface
 interface MockAutoRAG {
-	search: ReturnType<typeof vi.fn>
-	aiSearch: ReturnType<typeof vi.fn>
+	search: Mock
+	aiSearch: Mock
 }
 
 // Mock AI binding with autorag

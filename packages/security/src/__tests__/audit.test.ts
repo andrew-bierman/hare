@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 
 // Mock the logger from @hare/config
 vi.mock('@hare/config', () => ({
@@ -21,8 +21,8 @@ import {
 
 describe('Audit Logging', () => {
 	const loggerSpy = {
-		info: logger.info as unknown as ReturnType<typeof vi.fn>,
-		warn: logger.warn as unknown as ReturnType<typeof vi.fn>,
+		info: logger.info as unknown as Mock,
+		warn: logger.warn as unknown as Mock,
 	}
 
 	beforeEach(() => {

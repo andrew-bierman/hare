@@ -10,7 +10,7 @@ Hare is an AI agent platform deployed on Cloudflare's edge network. This guide e
 
 ## Tech Stack
 
-- **Runtime**: Bun 1.3.5 (use `bun` for all package management)
+- **Runtime**: Bun 1.5 (use `bun` for all package management and scripts)
 - **Frontend**: Vite 7, React 19, TanStack Router, shadcn/ui, Tailwind CSS
 - **API**: Hono with OpenAPI/Zod validation
 - **Database**: Cloudflare D1 (SQLite) + Drizzle ORM
@@ -28,12 +28,16 @@ bun run build            # Build for production
 bun run preview          # Test on local Cloudflare runtime
 
 # Code Quality
-bun run checks           # Run all checks (deps, sort-pkg, lint, typecheck, build)
-bun run check:fix        # Lint + format with Biome only
-bun run typecheck        # TypeScript check only
+bun check                # Local CI gate: typecheck + lint + fmt:check + test
+bun lint                 # Biome lint
+bun fmt                  # Biome format (write); `bun fmt:check` to verify only
+bun typecheck            # TypeScript check (turbo, per package)
+bun run check:fix        # Biome lint + format with auto-fix
+bun run checks           # Broader checks (deps, sort-pkg, lint, typecheck, build)
 
-# Testing
-bun run test             # Run Vitest tests
+# Testing (Vitest + @cloudflare/vitest-plugin; tests run inside workerd)
+bun run test             # NOT `bun test` — that is Bun's own runner (guarded by bunfig.toml)
+bun run test <path>      # A subset
 bun run test:watch       # Watch mode
 bun run test:coverage    # Coverage report
 bun run test:e2e         # Playwright E2E tests
@@ -96,7 +100,7 @@ packages/
 - **Line width**: 100 characters
 - **Imports**: No unused imports/variables (error)
 
-Run `bun run check:fix` before committing.
+Run `bun run check:fix` before committing, and `bun check` before pushing.
 
 ## Patterns
 
@@ -421,7 +425,7 @@ bun run db:migrate:remote # Apply to production D1
 
 ### Pre-deploy Checklist
 1. `bun run checks` - All checks pass (runs deps, sort-pkg, lint with auto-fix, typecheck, build)
-2. `bun run test` - All tests pass
+2. `bun check` - Typecheck, lint, format and tests pass
 3. Database migrations applied if schema changed
 
 ---

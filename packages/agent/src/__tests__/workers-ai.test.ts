@@ -2,7 +2,7 @@
  * Tests for providers/workers-ai.ts - Workers AI provider
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 
 // Mock the workers-ai-provider
 vi.mock('workers-ai-provider', () => ({
@@ -31,7 +31,7 @@ function createMockAi() {
 		run: vi.fn().mockResolvedValue({
 			data: [[0.1, 0.2, 0.3, 0.4, 0.5]],
 		}),
-	} as Ai & { run: ReturnType<typeof vi.fn> }
+	} as Ai & { run: Mock }
 }
 
 describe('WORKERS_AI_MODELS', () => {

@@ -152,7 +152,7 @@ async function updatePackages(options: {
 					console.log(`    • ${name} → ${version}`)
 				}
 			}
-		} catch (error) {
+		} catch (_error) {
 			// Skip if package.json doesn't exist
 		}
 	}

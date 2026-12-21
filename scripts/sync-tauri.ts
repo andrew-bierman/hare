@@ -19,7 +19,7 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'fs'
-import { basename, dirname, join, relative } from 'path'
+import { dirname, join, relative } from 'path'
 
 // =============================================================================
 // Configuration
@@ -60,11 +60,6 @@ const SKIP_ROUTE_PATTERNS = [
 // Components to sync (whitelist - only sync these)
 const SYNC_COMPONENT_PATTERNS = [
 	'router/', // Router components (error, not-found, pending)
-]
-
-// Components to skip
-const SKIP_COMPONENT_PATTERNS = [
-	'ui/', // UI components come from @hare/ui
 ]
 
 // =============================================================================
@@ -279,7 +274,7 @@ function syncViteConfig() {
 
 	// Read current Tauri config
 	const tauriConfigPath = join(TAURI_DIR, 'vite.config.ts')
-	let tauriConfig = readFileSync(tauriConfigPath, 'utf-8')
+	const tauriConfig = readFileSync(tauriConfigPath, 'utf-8')
 
 	// Extract current Tauri aliases section
 	const tauriAliasMatch = tauriConfig.match(/(resolve:\s*{\s*alias:\s*{)([\s\S]*?)(},?\s*},)/m)

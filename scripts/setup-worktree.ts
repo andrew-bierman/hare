@@ -114,7 +114,7 @@ if (!skipDeps) {
 	try {
 		execSync('bun install', { cwd: rootDir, stdio: 'inherit' })
 		console.log('✅ Dependencies installed\n')
-	} catch (error) {
+	} catch (_error) {
 		console.error('❌ Failed to install dependencies')
 		process.exit(1)
 	}
@@ -204,7 +204,7 @@ console.log('🔄 Regenerating environment files...')
 try {
 	execSync('bun run scripts/env.ts', { cwd: rootDir, stdio: 'inherit' })
 	console.log('')
-} catch (error) {
+} catch (_error) {
 	console.error('❌ Failed to regenerate environment files')
 	process.exit(1)
 }
@@ -215,7 +215,7 @@ if (!skipDb) {
 	try {
 		execSync('bun run db:migrate:local', { cwd: rootDir, stdio: 'inherit' })
 		console.log('✅ Database migrations complete\n')
-	} catch (error) {
+	} catch (_error) {
 		console.log('⚠️  Database migration failed. You may need to run manually:')
 		console.log('   bun run db:migrate:local\n')
 	}

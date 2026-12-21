@@ -15,7 +15,7 @@
  * - Unique constraints are enforced
  */
 
-import { env } from 'cloudflare:test'
+import { env as testEnv } from 'cloudflare:test'
 import type { MessageMetadata } from '@hare/types'
 import { count, eq, sum } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -39,12 +39,9 @@ import {
 } from '../schema'
 import { insertAgentSchema, insertUserSchema, insertWorkspaceSchema } from '../schema/zod'
 
-// Augment the cloudflare:test module with the bindings we use
-declare module 'cloudflare:test' {
-	interface ProvidedEnv {
-		DB: D1Database
-	}
-}
+
+// The D1 binding configured in vitest.config.ts
+const env = testEnv as typeof testEnv & { DB: D1Database }
 
 /**
  * SQL migration statements for test database setup.
