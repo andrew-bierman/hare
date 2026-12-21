@@ -1,7 +1,7 @@
 /**
  * @hare/tools - AI agent tools for Cloudflare Workers
  *
- * A comprehensive library of 59 tools for building AI agents on Cloudflare's edge network.
+ * A library of agent tools for building AI agents on Cloudflare's edge network.
  *
  * @example
  * ```ts
@@ -53,14 +53,8 @@ export {
 	httpPostTool,
 	httpRequestTool,
 } from './http'
-// KV tools
-export { getKVTools, kvDeleteTool, kvGetTool, kvListTool, kvPutTool } from './kv'
-// R2 tools
-export { getR2Tools, r2DeleteTool, r2GetTool, r2HeadTool, r2ListTool, r2PutTool } from './r2'
 // Search tools (AutoRAG/AI Search)
 export { aiSearchAnswerTool, aiSearchTool, getSearchTools } from './search'
-// SQL tools
-export { getSQLTools, sqlBatchTool, sqlExecuteTool, sqlQueryTool } from './sql'
 
 // ==========================================
 // UTILITY TOOLS
@@ -113,7 +107,6 @@ export {
 	ImageGeneration,
 	ListLimits,
 	Radix,
-	SandboxLimits,
 	ScrapeLimits,
 	StoragePrefixes,
 	Timeouts,
@@ -161,18 +154,6 @@ export {
 	scrapeTool,
 	templateTool,
 } from './data'
-
-// ==========================================
-// SANDBOX TOOLS
-// ==========================================
-
-export {
-	codeExecuteTool,
-	codeValidateTool,
-	executeSandboxed,
-	getSandboxTools,
-	sandboxFileTool,
-} from './sandbox'
 
 // ==========================================
 // VALIDATION TOOLS
@@ -272,12 +253,8 @@ import { getAITools } from './ai'
 import { getDataTools } from './data'
 import { getHTTPTools } from './http'
 import { getIntegrationTools } from './integrations'
-import { getKVTools } from './kv'
 import { getMemoryTools } from './memory'
-import { getR2Tools } from './r2'
-import { getSandboxTools } from './sandbox'
 import { getSearchTools } from './search'
-import { getSQLTools } from './sql'
 import { getTransformTools } from './transform'
 import type { AnyTool, ToolContext } from './types'
 import { getUtilityTools } from './utility'
@@ -287,15 +264,12 @@ import { getValidationTools } from './validation'
  * Tool categories for organization and filtering.
  */
 export type ToolCategory =
-	| 'storage'
-	| 'database'
 	| 'search'
 	| 'http'
 	| 'utility'
 	| 'integrations'
 	| 'ai'
 	| 'data'
-	| 'sandbox'
 	| 'validation'
 	| 'transform'
 	| 'memory'
@@ -309,7 +283,7 @@ export type ToolCategory =
  * @example
  * ```ts
  * const tools = getSystemTools({
- *   env: { AI: env.AI, KV: env.KV },
+ *   env: { AI: env.AI },
  *   workspaceId: 'my-workspace',
  *   userId: 'user-123'
  * })
@@ -318,9 +292,6 @@ export type ToolCategory =
 export function getSystemTools(context: ToolContext): AnyTool[] {
 	return [
 		// Cloudflare native tools
-		...getKVTools(context),
-		...getR2Tools(context),
-		...getSQLTools(context),
 		...getHTTPTools(context),
 		...getSearchTools(context),
 		// Utility tools
@@ -331,8 +302,6 @@ export function getSystemTools(context: ToolContext): AnyTool[] {
 		...getAITools(context),
 		// Data tools
 		...getDataTools(context),
-		// Sandbox tools
-		...getSandboxTools(context),
 		// Validation tools
 		...getValidationTools(context),
 		// Transform tools
@@ -350,7 +319,7 @@ export function getSystemTools(context: ToolContext): AnyTool[] {
  * @example
  * ```ts
  * const aiTools = getToolsByCategory('ai', context)
- * const storageTools = getToolsByCategory('storage', context)
+ * const httpTools = getToolsByCategory('http', context)
  * ```
  */
 export function getToolsByCategory({
@@ -361,10 +330,6 @@ export function getToolsByCategory({
 	context: ToolContext
 }): AnyTool[] {
 	switch (category) {
-		case 'storage':
-			return [...getKVTools(context), ...getR2Tools(context)]
-		case 'database':
-			return getSQLTools(context)
 		case 'search':
 			return getSearchTools(context)
 		case 'http':
@@ -377,8 +342,6 @@ export function getToolsByCategory({
 			return getAITools(context)
 		case 'data':
 			return getDataTools(context)
-		case 'sandbox':
-			return getSandboxTools(context)
 		case 'validation':
 			return getValidationTools(context)
 		case 'transform':
@@ -406,18 +369,6 @@ export function getSystemToolsMap(context: ToolContext): Map<string, AnyTool> {
  */
 export const SYSTEM_TOOL_IDS = [
 	// Cloudflare native
-	'kv_get',
-	'kv_put',
-	'kv_delete',
-	'kv_list',
-	'r2_get',
-	'r2_put',
-	'r2_delete',
-	'r2_list',
-	'r2_head',
-	'sql_query',
-	'sql_execute',
-	'sql_batch',
 	'http_request',
 	'http_get',
 	'http_post',
@@ -453,10 +404,6 @@ export const SYSTEM_TOOL_IDS = [
 	'json_schema',
 	'csv',
 	'template',
-	// Sandbox (Cloudflare Sandbox SDK)
-	'code_execute',
-	'code_validate',
-	'sandbox_file',
 	// Validation
 	'validate_email',
 	'validate_phone',
@@ -491,15 +438,14 @@ export function isSystemTool(toolId: string): toolId is SystemToolId {
  * Tool count by category (for documentation)
  */
 export const TOOL_COUNTS = {
-	cloudflare: 17, // KV(4), R2(5), SQL(3), HTTP(3), Search(2)
+	cloudflare: 5, // HTTP(3), Search(2)
 	utility: 9,
 	integrations: 2, // Zapier (all externals) + generic webhook
 	ai: 8,
 	data: 7,
-	sandbox: 3,
 	validation: 6,
 	transform: 5,
 	memory: 2, // recall_memory, store_memory
 	browser: 2, // browse_url, screenshot
-	total: 61,
+	total: 45,
 } as const

@@ -271,7 +271,7 @@ describe('Agent Builder Tools', () => {
 					instructions: 'You are a helpful assistant.',
 					model: 'claude-3-5-sonnet-20241022',
 					config: { temperature: 0.7, maxTokens: 4096 },
-					toolIds: ['kv_get', 'http_request'],
+					toolIds: ['json', 'http_request'],
 				})
 				expect(result.success).toBe(true)
 			})
@@ -312,7 +312,7 @@ describe('Agent Builder Tools', () => {
 						name: 'My Agent',
 						instructions: 'You are a helpful assistant that helps users with their questions.',
 						model: 'claude-3-5-sonnet-20241022',
-						toolIds: ['kv_get', 'http_request'],
+						toolIds: ['json', 'http_request'],
 					},
 					context,
 				)
@@ -357,7 +357,7 @@ describe('Agent Builder Tools', () => {
 						name: 'My Agent',
 						instructions: 'You are a helpful assistant.',
 						model: 'claude-3-5-sonnet-20241022',
-						toolIds: ['kv_get', 'custom_unknown_tool'],
+						toolIds: ['json', 'custom_unknown_tool'],
 					},
 					context,
 				)
@@ -404,7 +404,7 @@ describe('Agent Builder Tools', () => {
 						description: 'A helpful agent',
 						instructions: 'You are a helpful assistant.',
 						model: 'claude-3-5-sonnet-20241022',
-						toolIds: ['kv_get', 'http_request'],
+						toolIds: ['json', 'http_request'],
 					},
 					context,
 				)
@@ -487,7 +487,7 @@ describe('Agent Builder Tools', () => {
 							description: 'A helpful agent',
 							instructions: 'Help users',
 							model: 'claude-3-5-sonnet-20241022',
-							toolIds: ['kv_get'],
+							toolIds: ['json'],
 						},
 						format: 'json',
 					},
@@ -602,7 +602,7 @@ describe('Agent Builder Tools', () => {
 				const result = await agentSuggestToolsTool.execute({ useCase: 'data analysis' }, context)
 
 				expect(result.success).toBe(true)
-				expect(result.data?.suggestedTools.some((t) => t.id === 'sql_query')).toBe(true)
+				expect(result.data?.suggestedTools.some((t) => t.id === 'csv')).toBe(true)
 			})
 
 			it('suggests tools for automation use case', async () => {
@@ -622,7 +622,7 @@ describe('Agent Builder Tools', () => {
 				)
 
 				expect(result.success).toBe(true)
-				expect(result.data?.suggestedTools.some((t) => t.id === 'code_execute')).toBe(true)
+				expect(result.data?.suggestedTools.some((t) => t.id === 'diff')).toBe(true)
 			})
 
 			it('provides default suggestions for unknown use case', async () => {

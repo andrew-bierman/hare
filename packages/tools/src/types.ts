@@ -42,7 +42,7 @@ export type ToolResult<T = unknown> = {
  * @example
  * ```ts
  * // Get tool metadata from registry
- * const tool = registry.get('kv_get')
+ * const tool = registry.get('http_get')
  * console.log(tool?.id, tool?.description)
  *
  * // Execute via registry (validates input and output)
@@ -180,12 +180,12 @@ type InternalTool = Tool<any, any>
  * @example
  * ```ts
  * const registry = new ToolRegistry()
- *   .register(kvGetTool)
+ *   .register(httpGetTool)
  *   .register(httpRequestTool)
- *   .register(sqlQueryTool)
+ *   .register(summarizeTool)
  *
  * // Get tool metadata
- * const tool = registry.get('kv_get')
+ * const tool = registry.get('http_get')
  *
  * // Execute with validation
  * const result = await registry.execute({ id: 'kv_get', params: { key: 'foo' }, context })
@@ -282,7 +282,7 @@ export class ToolRegistry {
  *
  * @example
  * ```ts
- * const registry = createRegistry([kvGetTool, httpRequestTool])
+ * const registry = createRegistry([httpGetTool, httpRequestTool])
  * ```
  */
 export function createRegistry(tools: AnyTool[] = []): ToolRegistry {

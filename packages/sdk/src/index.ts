@@ -19,7 +19,7 @@
  * import { HareAgent, HareMcpAgent } from 'hareai/workers'
  *
  * // Tool-specific imports
- * import { getKVTools, getAITools } from 'hareai/tools'
+ * import { getAITools, getHTTPTools } from 'hareai/tools'
  *
  * // Type imports
  * import type { HareAgentState, ToolContext } from 'hareai/types'
