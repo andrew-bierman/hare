@@ -5,6 +5,7 @@
 // keeps the old reply under the edited question and appends a new one (Tern issue #11). Retry of the
 // newest reply works and is offered.
 import { useAgentChat } from '@cloudflare/think/react'
+import { REFUSALS, refusalFromMessage } from '@hare/data/refusals'
 import { formatMicroUsd } from '@hare/kit/browser'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
@@ -73,6 +74,8 @@ export function Chat({ agentName }: { agentName: string }) {
 	const hare = useHareAgent()
 	const { agent, agentId } = hare
 	const { messages, sendMessage, regenerate, status, error } = useAgentChat({ agent })
+	// A ledger refusal (out of credits, cap reached, suspended) is shown as-is, not as a server fault.
+	const refusal = refusalFromMessage(error?.message)
 	const connected = useConnectionStatus() === 'connected'
 	const queued = useQueuedMessageIds(agent)
 	const models = useHareSettings()?.models ?? []
@@ -196,7 +199,11 @@ export function Chat({ agentName }: { agentName: string }) {
 							<TriangleAlertIcon />
 							<AlertTitle>{agentName} could not answer</AlertTitle>
 							<AlertDescription>
-								<p>Something went wrong on our side. Try again in a moment.</p>
+								<p>
+									{refusal
+										? REFUSALS[refusal]
+										: 'Something went wrong on our side. Try again in a moment.'}
+								</p>
 								<Collapsible>
 									<CollapsibleTrigger asChild>
 										<Button size="xs" variant="link" className="px-0">

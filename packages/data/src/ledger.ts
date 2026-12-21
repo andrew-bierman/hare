@@ -4,6 +4,7 @@
 import { assertMicro, dayStart } from '@hare/kit'
 import { and, eq, exists, gte, inArray, lt, sql, sum } from 'drizzle-orm'
 import type { Db } from './index'
+import { REFUSALS, type Refusal, type RefusalCode } from './refusals'
 import {
 	agents,
 	DEFAULT_MARKUP_BPS,
@@ -182,22 +183,7 @@ export async function setVoice(db: Db, input: { orgId: string; enabled: boolean 
 		})
 }
 
-export type RefusalCode =
-	'org_suspended' | 'agent_suspended' | 'no_balance' | 'org_cap' | 'agent_cap'
-
-export interface Refusal {
-	code: RefusalCode
-	/** Fallback text for a client that does not know the code. */
-	message: string
-}
-
-const REFUSALS: Record<RefusalCode, string> = {
-	org_suspended: 'This organization is suspended.',
-	agent_suspended: 'This agent is suspended.',
-	no_balance: 'Out of credits: add credits to keep chatting.',
-	org_cap: "The organization's daily spend cap is reached. It resets at midnight.",
-	agent_cap: "This agent's daily spend cap is reached. It resets at midnight.",
-}
+export type { Refusal, RefusalCode } from './refusals'
 
 /** What the org has been charged since `since` (positive micro-USD), optionally for one agent. */
 async function spentSince(db: Db, input: { orgId: string; agentId?: string; since: number }) {
