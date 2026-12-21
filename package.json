@@ -11,8 +11,8 @@
 	"scripts": {
 		"build": "turbo build",
 		"check": "bun run typecheck && bun run lint && bun run fmt:check && bun run check:conventions && bun run test",
-		"check:conventions": "bun scripts/check-conventions.ts",
 		"check:client-bundle": "bun scripts/check-client-bundle.ts",
+		"check:conventions": "bun scripts/check-conventions.ts",
 		"check:fix": "bun run lint:fix && bun run fmt",
 		"check:templates": "bun run scripts/check-template-coverage.ts",
 		"check-catalog": "bun run scripts/check-catalog.ts",
