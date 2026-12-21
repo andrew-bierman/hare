@@ -6,6 +6,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./auth-schema": "./src/auth-schema.ts",
+		"./connect": "./src/connect.ts",
 		"./schema": "./src/schema.ts"
 	},
 	"scripts": {

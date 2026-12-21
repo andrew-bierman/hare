@@ -1,7 +1,7 @@
 {
 	"$schema": "./node_modules/wrangler/config-schema.json",
 	"name": "hare-web",
-	"main": "@tanstack/react-start/server-entry",
+	"main": "src/server.ts",
 	"compatibility_date": "2026-12-01",
 	"compatibility_flags": ["nodejs_compat"],
 	"observability": { "enabled": true },
@@ -20,5 +20,8 @@
 			"database_id": "ddeb776f-4f19-4be2-8178-0dbd8e216c5a",
 			"migrations_dir": "../../packages/data/migrations"
 		}
-	]
+	],
+	// The browser reaches agents through hare-web: /agents/* is passed to hare-agents (src/server.ts).
+	// In `vite dev` the binding resolves to the auxiliary Worker; in prod hare-agents must be deployed first.
+	"services": [{ "binding": "HARE_AGENTS", "service": "hare-agents" }]
 }

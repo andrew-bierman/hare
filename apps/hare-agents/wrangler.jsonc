@@ -5,6 +5,11 @@
 	"compatibility_date": "2026-12-01",
 	"compatibility_flags": ["nodejs_compat"],
 	"observability": { "enabled": true },
+	"vars": {
+		// hare-web's origin: the connect-token issuer and the only browser Origin allowed.
+		// Local dev overrides it in .dev.vars (see .dev.vars.example).
+		"HARE_WEB_ORIGIN": "https://hare.biermancollective.com"
+	},
 	"d1_databases": [
 		{
 			"binding": "DB",

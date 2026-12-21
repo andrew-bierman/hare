@@ -4,6 +4,10 @@
 	"main": "../src/server.ts",
 	"compatibility_date": "2026-12-01",
 	"compatibility_flags": ["nodejs_compat"],
+	"vars": { "HARE_WEB_ORIGIN": "https://hare.test" },
+	"d1_databases": [
+		{ "binding": "DB", "database_name": "hare-db-test", "database_id": "hare-db-test" }
+	],
 	"durable_objects": {
 		"bindings": [{ "class_name": "HareChat", "name": "HareChat" }]
 	},
