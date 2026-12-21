@@ -11,6 +11,12 @@ public struct SettingsSpecResponse: Decodable, Sendable {
 		public let id: String
 		public let name: String
 		public let versionNumber: Int?
+
+		public init(id: String, name: String, versionNumber: Int?) {
+			self.id = id
+			self.name = name
+			self.versionNumber = versionNumber
+		}
 	}
 
 	public let agent: AgentInfo
@@ -24,13 +30,6 @@ public struct SettingsSpecResponse: Decodable, Sendable {
 	}
 }
 
-extension SettingsSpecResponse.AgentInfo {
-	public init(id: String, name: String, versionNumber: Int?) {
-		self.id = id
-		self.name = name
-		self.versionNumber = versionNumber
-	}
-}
 
 /// Loads the spec, holds the json-render state the form edits, and saves `/definition` as a new version.
 @MainActor
