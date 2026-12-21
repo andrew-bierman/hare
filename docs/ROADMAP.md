@@ -24,6 +24,7 @@ Hare is a hosted AI agent platform on Cloudflare Workers, Durable Objects, and t
 - Voice calls in `HareChat` with definition-chosen Workers AI STT and TTS — A8 (#364)
 - Voice enabled by default for orgs and agents, with idle call hangup (#395)
 - Native voice calls over `agents/voice` protocol v1 — S3 (#385)
+- Web: dictation into the composer, read-aloud on replies, and a call that stays up while you move between pages (browser speech APIs, no server cost) (#434)
 
 ### Billing & spend
 - Ledger and spend caps: integer micro-USD, append-only entries, turn/step gates, hourly reconciliation — A5 (#374)
@@ -44,6 +45,11 @@ Hare is a hosted AI agent platform on Cloudflare Workers, Durable Objects, and t
 - Orange shadcn preset (#379), neutral focus rings (#400), separate Organization vs Hare platform sidebar (#399)
 - Mobile New agent dialog scrolling (#380), reload once on stale route chunks (#394), keep chat visible when socket drops (#402)
 - Playwright E2E suite for `hare-web`, dropping `apps/web`'s E2E job (#396, #397)
+- Chat takes the whole screen; Configure opens in a sheet, and creation keeps the side-by-side setup (#431)
+- Deploy resilience: a toast offers Reload when a new version is out, stale chunks and server-function IDs reload once, drafts are saved first; branded not-found, error and pending pages (#432)
+- Landing refresh: TestFlight badge, sub-agents, live model catalog (#433)
+- Server query cache is sent to the browser, fixing hydration mismatches on every prefetched page (#438)
+- Layout test at phone, tablet and desktop widths, and fixes for the overflows it found (#439)
 
 ### Native app (iOS/macOS)
 - Scaffolded universal SwiftUI app (`apps/hare-apple`) and `HareKit` — S1 (#370)
@@ -54,6 +60,9 @@ Hare is a hosted AI agent platform on Cloudflare Workers, Durable Objects, and t
 
 ### Platform & ops
 - Removed dead packages, stale plans, and leftover Hono deps — D1 (#346); Tauri app — D2 (#348); `hareai` SDK — D3 (#349); legacy `apps/web` and old packages — D4
+- `@hare/core` operations layer behind one Elysia `/api/v1` + OpenAPI contract, with agents, members and invites, settings and versions, usage and platform admin, connect token, me, landing and sign-in config all as operations; no `createServerFn` left in `hare-web` — K1 (#408, #428, #429, #430, #440); easy self-host basics — H1 (#425)
+- Quality ratchet: strict lint with inline suppressions ignored, `check:conventions` (server-function ban, model ids from the catalog, import boundaries, browser-safe kit imports, E2E hygiene), a client-bundle leak check, and an E2E guard that fails on hydration and console errors (#438)
+- AGPL-3.0-or-later (#420); README with screenshots and `docs/development.md`; Biome replaced by Bun lint/fmt (#427)
 - Bun-native toolchain (`bun check` / `lint` / `fmt` / `test`, Vitest 5 + `@cloudflare/vitest-plugin`) (#343)
 - `@hare/data` Drizzle schema, migration `0000`, and D1 checks — F2 (#353)
 - Locked down legacy agent tools, public embed chat, and manual D1 migration gate (#342)
@@ -62,34 +71,29 @@ Hare is a hosted AI agent platform on Cloudflare Workers, Durable Objects, and t
 
 ## In progress
 
-Open pull requests:
-- **#408** — `K1` spike: `@hare/core` operations and Elysia `/api/v1`, starting with agents (`k1-elysia-spike`)
-- **#406** — Reset spend caps at midnight in the org's timezone and show when (`spend-day-timezones`)
-- Home dashboard (shadcn `dashboard-01`): balance, today's spend, 30-day chart, agents table
-- **#405** — `W7`: Configure and try an agent side by side (`w7-configure-and-chat`)
+- **#435** — Run dev servers under portless (waiting on a decision: port-443 proxy, local CA, OAuth callback)
+- **D5** — Delete the legacy `hare` Worker (manual, after confirming nothing points at it)
 
 ## Next
 
 From the plan's "Order from here" (`docs/revamp/03-m1-plan.md`), skipping units already merged above (`S2`, `S3`, `S5`, `A12`, `A14`, `W4`):
 
 1. **S4** — APNs push notifications for fired reminders and background replies when no client is connected
-2. **H1** — Easy self-host: optional features stay optional (email/password sign-in when no GitHub app, no credit gate in self mode, AI Gateway optional, first user becomes admin, safe defaults for unset vars) and `docs/self-hosting.md` fork-and-deploy guide. Deploy button skipped: it supports one Worker per button, so forking is the path.
-3. **K1** — Move business logic into `@hare/core` operations behind one Elysia `/api/v1` + OpenAPI contract
-4. **W6** — TanStack DB as the web data layer (collections and live queries over the API), route loaders on `ensureQueryData`, SSR query hydration, and `keepPreviousData` so pages never show spinners
-5. **K2** — Hare MCP server (`/mcp`), CLI (`hare`), and TS SDK (`hareai`) over K1's operations registry; OAuth scopes per connection, agents also exposed as MCP servers
-6. **A13** — Sub-agents and detached background runs with progress streaming and metered spend
-7. **A15** — File and image attachments in chat (R2, org-scoped, vision/text extraction)
-8. **A16** — Scheduled recurring tasks on cron in the agent's timezone
-9. **X1** — Agent definition export/import (JSON file, capability preview, model swap notice)
-10. **A10** — MCP Events (SEP-3415) and generic Standard Webhooks inbound triggers
-11. **A11** — Modern MCP client features (elicitation, MCP Tasks, resource subscriptions, structured output, MCP Apps UI)
-12. **J1** — Settings UI rendered from one shared `json-render` spec across web and SwiftUI
-13. **J2** — Generative UI in chat (`data-hare-ui` parts validated against Hare's catalog)
-14. **A9** — AI Gateway catalog models (`anthropic/*`, `openai/*`, `google/*`) + per-org BYOK (envelope-encrypted, per-request key)
-15. **B1** — Stripe prepaid credit purchases, idempotent webhooks, and card-on-file gate
-16. **T3–T15** — Additional templates as their underlying capabilities land
-17. **X2** — Public shared-agent gallery built on X1's export format
-18. **D5** — Remove old Cloudflare resources (legacy `hare` Worker)
+2. **W6** — TanStack DB as the web data layer (collections and live queries over the API), route loaders on `ensureQueryData`, and `keepPreviousData` so pages never show spinners
+3. **V1** — Voice on real devices: test and polish call mode (non-blocking call bar, interruptions, wake lock, audio routing), decide mp3 vs pcm16 for replies, and offer higher-quality server-side STT/TTS for paying users
+4. **K2** — Hare MCP server (`/mcp`), CLI (`hare`), and TS SDK (`hareai`) over K1's operations registry; OAuth scopes per connection, agents also exposed as MCP servers
+5. **A13** — Sub-agents and detached background runs with progress streaming and metered spend
+6. **A15** — File and image attachments in chat (R2, org-scoped, vision/text extraction)
+7. **A16** — Scheduled recurring tasks on cron in the agent's timezone
+8. **X1** — Agent definition export/import (JSON file, capability preview, model swap notice)
+9. **A10** — MCP Events (SEP-3415) and generic Standard Webhooks inbound triggers
+10. **A11** — Modern MCP client features (elicitation, MCP Tasks, resource subscriptions, structured output, MCP Apps UI)
+11. **J1** — Settings UI rendered from one shared `json-render` spec across web and SwiftUI
+12. **J2** — Generative UI in chat (`data-hare-ui` parts validated against Hare's catalog)
+13. **A9** — AI Gateway catalog models (`anthropic/*`, `openai/*`, `google/*`) + per-org BYOK (envelope-encrypted, per-request key)
+14. **B1** — Stripe prepaid credit purchases, idempotent webhooks, and card-on-file gate
+15. **T3–T15** — Additional templates as their underlying capabilities land
+16. **X2** — Public shared-agent gallery built on X1's export format
 
 ## Later / ideas
 
