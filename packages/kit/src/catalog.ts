@@ -394,6 +394,148 @@ export interface FetchedCatalog {
 	models: CatalogModel[]
 	tts: VoiceModel[]
 	stt: VoiceModel[]
+	/** AI Gateway catalog chat models from the named gateway (`source: 'gateway'`). */
+	gatewayModels?: CatalogModel[]
+}
+
+const GATEWAY_MODEL_ID_PATTERN = /^(?!dynamic\/)[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.:@-]*$/
+
+/** Whether `id` is an AI Gateway catalog model id (`<author>/<model>`, never `@...` or `dynamic/...`). */
+export function isGatewayModelId(id: string): boolean {
+	return GATEWAY_MODEL_ID_PATTERN.test(id)
+}
+
+type RawGatewayModel = {
+	id?: unknown
+	name?: unknown
+	label?: unknown
+	properties?: unknown
+	price?: unknown
+	pricing?: unknown
+	context_window?: unknown
+	context_length?: unknown
+	function_calling?: unknown
+	capabilities?: unknown
+	reasoning_effort?: unknown
+	planned_deprecation_date?: unknown
+	deprecation_date?: unknown
+}
+
+/**
+ * USD per million tokens from a gateway catalog entry. Accepts either the
+ * Workers AI `properties` price array or an OpenAI-style `pricing` object
+ * (`prompt` / `completion` / `input_cache_read` in USD per token). Missing or
+ * incomplete prices return `null` so unpriced models are never selectable.
+ */
+function gatewayPriceOf(entry: RawGatewayModel, props: Map<string, unknown>): ModelPrice | null {
+	const fromProps = priceOf(props.get('price') ?? entry.price)
+	if (fromProps) return fromProps
+	const pricing = structured(entry.pricing) as {
+		prompt?: unknown
+		completion?: unknown
+		input?: unknown
+		output?: unknown
+		input_cache_read?: unknown
+		cached_input?: unknown
+	} | null
+	if (!pricing || typeof pricing !== 'object') return null
+	const perTokenInput = amount(pricing.prompt)
+	const perTokenOutput = amount(pricing.completion)
+	if (perTokenInput !== undefined && perTokenOutput !== undefined) {
+		const perTokenCached = amount(pricing.input_cache_read)
+		return {
+			input: perTokenInput * 1_000_000,
+			cachedInput: (perTokenCached ?? perTokenInput) * 1_000_000,
+			output: perTokenOutput * 1_000_000,
+		}
+	}
+	const perMInput = amount(pricing.input)
+	const perMOutput = amount(pricing.output)
+	if (perMInput !== undefined && perMOutput !== undefined) {
+		const perMCached = amount(pricing.cached_input)
+		return { input: perMInput, cachedInput: perMCached ?? perMInput, output: perMOutput }
+	}
+	return null
+}
+
+/**
+ * Parses AI Gateway catalog model entries into `CatalogModel[]`. Entries that
+ * are not valid `<author>/<model>` ids (including `@cf/*`, `dynamic/*`, and
+ * bare ids) are skipped. Models without a price keep `price: null` so
+ * `offeredModels` excludes them (no unmetered spend).
+ */
+export function parseGatewayCatalog(raw: unknown): CatalogModel[] {
+	const list = Array.isArray(raw)
+		? raw
+		: raw && typeof raw === 'object' && Array.isArray((raw as { result?: unknown }).result)
+			? (raw as { result: unknown[] }).result
+			: raw && typeof raw === 'object' && Array.isArray((raw as { data?: unknown }).data)
+				? (raw as { data: unknown[] }).data
+				: []
+	const models: CatalogModel[] = []
+	for (const entry of list as RawGatewayModel[]) {
+		const id =
+			typeof entry?.id === 'string' ? entry.id : typeof entry?.name === 'string' ? entry.name : ''
+		if (!isGatewayModelId(id)) continue
+		const props = new Map<string, unknown>()
+		for (const p of (Array.isArray(entry.properties) ? entry.properties : []) as RawProperty[]) {
+			if (typeof p?.property_id === 'string') props.set(p.property_id, p.value)
+		}
+		const contextWindow = amount(
+			props.get('context_window') ?? entry.context_window ?? entry.context_length,
+		)
+		const deprecation =
+			props.get('planned_deprecation_date') ??
+			entry.planned_deprecation_date ??
+			entry.deprecation_date
+		const parsedEfforts = effortsOf(props.get('reasoning_effort') ?? entry.reasoning_effort)
+		const efforts =
+			parsedEfforts.efforts.length > 0 ? parsedEfforts.efforts : gatewayModelEfforts(id)
+		const fcProp = props.get('function_calling') ?? entry.function_calling
+		const caps = Array.isArray(entry.capabilities) ? entry.capabilities : null
+		const functionCalling =
+			fcProp !== undefined ? flag(fcProp) : caps ? caps.includes('function_calling') : true
+		models.push({
+			id,
+			label: typeof entry.label === 'string' && entry.label ? entry.label : labelFor(id),
+			price: gatewayPriceOf(entry, props),
+			contextWindow: contextWindow === undefined ? null : Math.floor(contextWindow),
+			functionCalling,
+			efforts,
+			effortMandatory: parsedEfforts.mandatory,
+			deprecationDate:
+				typeof deprecation === 'string' && /^\d{4}-\d{2}-\d{2}/.test(deprecation)
+					? deprecation.slice(0, 10)
+					: null,
+			requiresWorkersPaid: false,
+		})
+	}
+	return models
+}
+
+/**
+ * Fetches live chat models for a single named AI Gateway. Refuses blank or
+ * `default` gateway ids so the catch-all gateway is never queried.
+ */
+export async function fetchGatewayCatalog(options: {
+	accountId: string
+	apiToken: string
+	gatewayId: string
+	fetch?: typeof fetch
+}): Promise<CatalogModel[]> {
+	const gatewayId = options.gatewayId.trim()
+	if (!gatewayId || gatewayId.toLowerCase() === 'default') {
+		throw new RangeError('AI Gateway id must be a named gateway, never "default".')
+	}
+	const send = options.fetch ?? fetch
+	const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(options.accountId)}/ai-gateway/gateways/${encodeURIComponent(gatewayId)}/models`
+	const res = await send(url, {
+		headers: { authorization: `Bearer ${options.apiToken}` },
+	})
+	if (!res.ok) {
+		throw new Error(`AI Gateway catalog request failed with status ${res.status}`)
+	}
+	return parseGatewayCatalog(await res.json())
 }
 
 /**

@@ -137,10 +137,11 @@ export function turnOriginFor(input: {
 	return 'user'
 }
 
-/** Prices and markup for one turn, read in beforeTurn; every charge in the turn uses them. */
+/** Prices, markup, and selected model for one turn, read in beforeTurn; every charge in the turn uses them. */
 interface TurnBilling {
 	markupBps: number
 	prices: Map<string, Record<string, number>>
+	modelId: string
 }
 
 /** Idle timeout after which an inactive voice call is ended automatically. */
@@ -691,7 +692,10 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/** The org's markup and the catalog prices of `models`, read fresh so a changed price applies. */
-	async #billingFor(loaded: Loaded, models: string[]): Promise<TurnBilling> {
+	async #billingFor(
+		loaded: Loaded,
+		models: string[],
+	): Promise<{ markupBps: number; prices: Map<string, Record<string, number>> }> {
 		const db = createDb(this.env.DB)
 		const [bps, prices] = await Promise.all([
 			markupBps(db, loaded.row.organizationId),
@@ -766,7 +770,7 @@ export class HareChat extends VoiceThink<Env> {
 			meter: Meter
 			ref: string
 			cost: ExactCost
-			billing: TurnBilling
+			billing: { markupBps: number }
 			turn?: string
 			step?: number
 			model?: string
@@ -872,7 +876,16 @@ export class HareChat extends VoiceThink<Env> {
 				// Built per compaction, so a changed keep-recent size applies to the next one.
 				createCompactFunction({
 					summarize: async (prompt) => {
-						const fallback = (this.#loaded?.def ?? DEFAULTS).model.fallbackId
+						const loaded = this.#loaded
+						const fallback = (loaded?.def ?? DEFAULTS).model.fallbackId
+						if (loaded) {
+							const prices = await catalogPrices(createDb(this.env.DB), [fallback])
+							if (!prices.has(fallback)) {
+								throw new AgentUnavailableError(
+									`Model ${fallback} has no catalog price and cannot run compaction.`,
+								)
+							}
+						}
 						const result = await generateText({
 							model: this.languageModel(this.#spec(fallback, null, false)),
 							prompt,
@@ -1477,8 +1490,22 @@ export class HareChat extends VoiceThink<Env> {
 		const decision = await this.#gate(loaded, origin)
 		if (decision.action === 'refuse') throw new SpendRefusedError(decision.refusal)
 		const turnModelId = decision.downgraded ? def.model.fallbackId : def.model.id
-		const model = this.languageModel(this.#spec(turnModelId, turn, !decision.downgraded))
-		const billing = await this.#billingFor(loaded, [def.model.id, def.model.fallbackId])
+		const { markupBps: bps, prices } = await this.#billingFor(loaded, [
+			def.model.id,
+			def.model.fallbackId,
+		])
+		// No unmetered spend: refuse the turn if the selected model has no catalog price.
+		if (!prices.has(turnModelId)) {
+			throw new AgentUnavailableError(
+				`Model ${turnModelId} has no catalog price and cannot run turns.`,
+			)
+		}
+		const billing: TurnBilling = { markupBps: bps, prices, modelId: turnModelId }
+		const allowFallback =
+			!decision.downgraded &&
+			def.model.fallbackId !== turnModelId &&
+			prices.has(def.model.fallbackId)
+		const model = this.languageModel(this.#spec(turnModelId, turn, allowFallback))
 		if (turn) {
 			this.#billing.set(turn, billing)
 			this.#ensureTurnTable()
@@ -1535,7 +1562,7 @@ export class HareChat extends VoiceThink<Env> {
 		const billing = turn ? this.#billing.get(turn) : undefined
 		const step = (ctx as { stepNumber?: number }).stepNumber ?? 0
 		if (turn && loaded && billing) {
-			const model = answeredBy ?? loaded.def.model.id
+			const model = answeredBy ?? billing.modelId
 			const price = billing.prices.get(model) as TokenPrice | undefined
 			if (price) {
 				const charged = this.#charge(loaded, {

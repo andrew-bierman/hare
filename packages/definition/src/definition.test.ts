@@ -11,6 +11,7 @@ import {
 	approvalFor,
 	effectiveEffort,
 	hareSettingsResponseJsonSchema,
+	isModelId,
 	LockedOverrideError,
 	parseDefinition,
 	resolve,
@@ -134,6 +135,34 @@ describe('AgentDefinitionV1', () => {
 		})
 		expect(def.loop.maxSteps).toBe(25)
 		expect(def.session.overflowGuardTokens).toBe(0)
+	})
+
+	it('accepts Workers AI and AI Gateway catalog model ids only', () => {
+		for (const id of [
+			'@cf/google/gemma-4-26b-a4b-it',
+			'@hf/meta/llama-3.1-8b',
+			'anthropic/claude-sonnet-4-5',
+			'openai/gpt-4o',
+			'google/gemini-2.5-pro',
+			'openai/gpt-5:free',
+		]) {
+			expect(isModelId(id), id).toBe(true)
+			expect(AgentDefinitionV1.safeParse({ ...minimal, model: { id } }).success, id).toBe(true)
+		}
+		for (const id of [
+			'gpt-4o',
+			'default',
+			'dynamic/my-route',
+			'@other/vendor/model',
+			'@cf/only-one',
+			'a/b/c',
+			'a/',
+			'/b',
+			'',
+		]) {
+			expect(isModelId(id), id).toBe(false)
+			expect(AgentDefinitionV1.safeParse({ ...minimal, model: { id } }).success, id).toBe(false)
+		}
 	})
 
 	it('accepts soft_events cap mode and computes the effective event ceiling', () => {

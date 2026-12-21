@@ -60,7 +60,7 @@ const SETTINGS_LAYOUT: LayoutTab[] = [
 			{
 				title: 'Model',
 				footer:
-					"Workers AI models that call tools, priced from Cloudflare's live catalog. Changes apply from the next turn.",
+					'Workers AI and AI Gateway catalog models that call tools, priced from the live catalog. Changes apply from the next turn.',
 				fields: [
 					{ path: 'model.id', label: 'Chat model', source: { kind: 'catalog', catalog: 'chat' } },
 					{ path: 'model.reasoningEffort', label: 'Reasoning effort', source: { kind: 'effort' } },

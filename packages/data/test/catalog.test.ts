@@ -322,3 +322,61 @@ describe('ensureFreshCatalog', () => {
 		expect(row?.fetchedAt.getTime()).toBe(stale.getTime())
 	})
 })
+
+describe('gateway catalog refresh', () => {
+	it('stores priced and unpriced gateway models, hides unpriced ones, and prunes per source', async () => {
+		const t1 = new Date('2026-12-21T00:00:00.000Z')
+		await refreshCatalog(
+			db,
+			{
+				...fetchedFixture,
+				gatewayModels: [
+					{
+						id: 'anthropic/test-priced',
+						label: 'test-priced',
+						price: { input: 3, cachedInput: 0.3, output: 15 },
+						contextWindow: 200_000,
+						functionCalling: true,
+						efforts: [],
+						effortMandatory: false,
+						deprecationDate: null,
+						requiresWorkersPaid: false,
+					},
+					{
+						id: 'openai/test-unpriced',
+						label: 'test-unpriced',
+						price: null,
+						contextWindow: 128_000,
+						functionCalling: true,
+						efforts: [],
+						effortMandatory: false,
+						deprecationDate: null,
+						requiresWorkersPaid: false,
+					},
+				],
+			},
+			t1,
+		)
+
+		const offered = await offeredModels(db, 'chat', t1)
+		const offeredIds = offered.map((m) => m.id)
+		expect(offeredIds).toContain('anthropic/test-priced')
+		expect(offeredIds).not.toContain('openai/test-unpriced')
+		expect(offered.find((m) => m.id === 'anthropic/test-priced')).toMatchObject({
+			source: 'gateway',
+			price: { input: 3_000_000, cachedInput: 300_000, output: 15_000_000 },
+		})
+
+		// A Workers-AI-only refresh preserves existing gateway rows.
+		const t2 = new Date('2026-12-21T01:00:00.000Z')
+		await refreshCatalog(db, fetchedFixture, t2)
+		const afterWorkersOnly = await offeredModels(db, 'chat', t2)
+		expect(afterWorkersOnly.map((m) => m.id)).toContain('anthropic/test-priced')
+
+		// An explicit gateway refresh prunes removed gateway rows.
+		const t3 = new Date('2026-12-21T02:00:00.000Z')
+		await refreshCatalog(db, { ...fetchedFixture, gatewayModels: [] }, t3)
+		const afterPrune = await offeredModels(db, 'chat', t3)
+		expect(afterPrune.map((m) => m.id)).not.toContain('anthropic/test-priced')
+	})
+})

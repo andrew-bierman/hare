@@ -1575,4 +1575,113 @@ describe('turnOriginFor and soft_events cap mode', () => {
 		expect(turn?.origin).toBe('user')
 		ws.close()
 	})
+
+	it('rejects an unpriced model at turn time without calling the model or charging', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		await env.DB.prepare(
+			`insert or replace into model_catalog (id, kind, source, label, price, function_calling, efforts, fetched_at)
+			values (?, 'chat', 'gateway', ?, NULL, 1, '[]', ?)`,
+		)
+			.bind('openai/test-unpriced', 'test-unpriced', Date.now())
+			.run()
+		const agentId = await seedAgent(
+			definition({ model: { id: 'openai/test-unpriced', fallbackId: '@cf/test/fallback' } }),
+			'active',
+			orgId,
+		)
+		const stub = await agent(agentId)
+		const before = (await stub.stubCallsForTest()).stream
+		const { ws, frames } = await connect(agentId)
+		const { request } = sendChat(ws, 'hello')
+		await done(frames, request)
+		ws.close()
+		const last = frames.filter((f) => f.id === request).at(-1)!
+		expect(last.error).toBeTruthy()
+		expect(String(last.body)).toMatch(/no catalog price/i)
+		expect((await stub.stubCallsForTest()).stream).toBe(before)
+		expect((await ledgerOf(orgId)).charges).toEqual([])
+	})
+
+	it('debits the ledger at the gateway model catalog price with markup', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		// Stub reports 10 input, 0 cached, 5 output tokens.
+		// At 3_000_000 µ$/M input and 15_000_000 µ$/M output:
+		// base = 10*3 + 5*15 = 105 µ$; × 1.25 markup = 131.25 → rounded up once to 132 µ$.
+		await env.DB.prepare(
+			`insert or replace into model_catalog (id, kind, source, label, price, function_calling, efforts, fetched_at)
+			values (?, 'chat', 'gateway', ?, ?, 1, '[]', ?)`,
+		)
+			.bind(
+				'anthropic/test-priced',
+				'test-priced',
+				JSON.stringify({ input: 3_000_000, cachedInput: 300_000, output: 15_000_000 }),
+				Date.now(),
+			)
+			.run()
+		const agentId = await seedAgent(
+			definition({ model: { id: 'anthropic/test-priced', fallbackId: '@cf/test/fallback' } }),
+			'active',
+			orgId,
+		)
+		await ask(agentId, 'hello gateway')
+		const { charges, balance } = await ledgerOf(orgId)
+		expect(charges).toEqual([
+			expect.objectContaining({
+				meter: 'tokens',
+				model: 'anthropic/test-priced',
+				baseMicroUsd: 105,
+				microUsd: -132,
+				fallback: 0,
+			}),
+		])
+		expect(balance).toBe(1_000_000 - 132)
+	})
+
+	it('downgrades scheduled event turns past daily cap to the fallback model and charges at its price', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		await env.DB.prepare(
+			`insert or replace into model_catalog (id, kind, source, label, price, function_calling, efforts, fetched_at)
+			values (?, 'chat', 'gateway', ?, ?, 1, '[]', ?)`,
+		)
+			.bind(
+				'anthropic/test-expensive',
+				'test-expensive',
+				JSON.stringify({ input: 3_000_000, cachedInput: 300_000, output: 15_000_000 }),
+				Date.now(),
+			)
+			.run()
+		const agentId = await seedAgent(
+			definition({
+				model: { id: 'anthropic/test-expensive', fallbackId: '@cf/test/fallback' },
+				limits: { dailyCapUsd: 0, capMode: 'soft_events', eventHardCeilingUsd: 1 },
+			}),
+			'active',
+			orgId,
+		)
+		const stub = await agent(agentId)
+		await stub.runReminder(
+			{ description: 'check in' },
+			{
+				id: 'sched-1',
+				type: 'delayed',
+				delayInSeconds: 0,
+				time: Math.floor(Date.now() / 1000),
+				callback: 'runReminder',
+				payload: { description: 'check in' },
+			},
+		)
+		await vi.waitFor(async () => {
+			const { charges } = await ledgerOf(orgId)
+			// Fallback catalog price is 100_000 / 400_000 µ$/M → base 3 µ$, charged 4 µ$ with fallback=1.
+			expect(charges).toEqual([
+				expect.objectContaining({
+					meter: 'tokens',
+					model: '@cf/test/fallback',
+					baseMicroUsd: 3,
+					microUsd: -4,
+					fallback: 1,
+				}),
+			])
+		})
+	})
 })
