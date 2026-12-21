@@ -10,14 +10,17 @@ import { agentSettingsQuery } from '@/lib/agent-settings'
 // Not under /agents/: hare-web passes that prefix to hare-agents (src/server.ts).
 export const Route = createFileRoute('/_app/settings/$agentId')({
 	loader: ({ context, params }) =>
-		context.queryClient.ensureQueryData(agentSettingsQuery(params.agentId)),
+		context.queryClient.ensureQueryData(
+			agentSettingsQuery(context.session.session.activeOrganizationId ?? '', params.agentId),
+		),
 	component: AgentSettingsPage,
 })
 
 function AgentSettingsPage() {
 	const { agentId } = Route.useParams()
 	const { session } = Route.useRouteContext()
-	const { data } = useQuery(agentSettingsQuery(agentId))
+	const orgId = session.session.activeOrganizationId ?? ''
+	const { data } = useQuery(agentSettingsQuery(orgId, agentId))
 	return (
 		<>
 			<SiteHeader title={data ? `${data.agent.name} settings` : 'Settings'}>

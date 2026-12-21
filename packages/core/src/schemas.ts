@@ -18,3 +18,14 @@ export type CreateAgentInput = z.infer<typeof CreateAgentInput>
 
 export const InviteIdInput = z.object({ invitationId: z.string().min(1) })
 export type InviteIdInput = z.infer<typeof InviteIdInput>
+
+export const AgentIdInput = z.object({ agentId: z.string().min(1) })
+export type AgentIdInput = z.infer<typeof AgentIdInput>
+
+/** Body for saving an agent version (`agentId` comes from the route path). */
+export const SaveAgentBodyInput = z.object({ definition: z.unknown() })
+export type SaveAgentBodyInput = z.infer<typeof SaveAgentBodyInput>
+
+/** Save takes the whole definition; the server parses it with `AgentDefinitionV1` and checks the catalog. */
+export const SaveAgentInput = z.object({ agentId: z.string().min(1), definition: z.unknown() })
+export type SaveAgentInput = z.infer<typeof SaveAgentInput>

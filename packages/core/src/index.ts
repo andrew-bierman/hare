@@ -34,4 +34,22 @@ export {
 	type Permission,
 	type Principal,
 } from './operation'
-export { AGENT_ADMIN_ROLES, CreateAgentInput, InviteIdInput } from './schemas'
+export {
+	AGENT_ADMIN_ROLES,
+	AgentIdInput,
+	CreateAgentInput,
+	InviteIdInput,
+	SaveAgentBodyInput,
+	SaveAgentInput,
+} from './schemas'
+export {
+	type AgentSettings,
+	AgentSettingsOutput,
+	getAgentDefinitionOp,
+	getAgentSettingsOp,
+	getAgentSettingsSpecOp,
+	readAgentDefinition,
+	saveAgentVersion,
+	saveAgentVersionOp,
+	sentEfforts,
+} from './settings'

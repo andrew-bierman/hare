@@ -1,6 +1,16 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { createAgentOp, invoke, listAgentsOp, newAgentOptionsOp, type Principal } from '@hare/core'
+import {
+	createAgentOp,
+	getAgentDefinitionOp,
+	getAgentSettingsOp,
+	getAgentSettingsSpecOp,
+	invoke,
+	listAgentsOp,
+	newAgentOptionsOp,
+	type Principal,
+	saveAgentVersionOp,
+} from '@hare/core'
 import { createDb } from '@hare/data'
 import { agents, agentVersions, modelCatalog } from '@hare/data/schema'
 import { mcpUrlProblem } from '@hare/definition'
@@ -8,7 +18,6 @@ import { LIVE_CAPABILITIES, offeredTemplates } from '@hare/templates'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import fixture from '../../../packages/kit/test/fixtures/workers-ai-models.json'
-import { agentSettings, saveAgentSettings } from '../src/lib/agent-settings.server'
 import { requireMember } from '../src/lib/auth-guards'
 import { auth, signUp } from './helpers'
 
@@ -230,7 +239,13 @@ describe('agent settings', () => {
 	async function seeded(email: string) {
 		const o = await owner(email)
 		const { id } = await invoke(createAgentOp, { db }, o.principal, input(), o.organizationId)
-		const { definition } = await agentSettings({ auth, headers: o.headers, db, agentId: id })
+		const { definition } = await invoke(
+			getAgentSettingsOp,
+			{ db },
+			o.principal,
+			{ agentId: id },
+			o.organizationId,
+		)
 		const def = {
 			...definition,
 			model: { ...definition.model, fallbackId: MODEL },
@@ -240,40 +255,126 @@ describe('agent settings', () => {
 				tts: { model: '@cf/test/aura', speaker: 'luna' },
 			},
 		}
-		const save = (definition: unknown, headers = o.headers) =>
-			saveAgentSettings({
-				auth,
-				headers,
-				db,
-				hareHost: 'hare.example.com',
-				input: { agentId: id, definition },
-			})
-		return { ...o, id, def, save }
+		const save = (definition: unknown, principal = o.principal, orgId = o.organizationId) =>
+			invoke(
+				saveAgentVersionOp,
+				{ db, hareHost: 'hare.example.com' },
+				principal,
+				{ agentId: id, definition },
+				orgId,
+			)
+		const readSettings = (principal = o.principal, orgId = o.organizationId) =>
+			invoke(getAgentSettingsOp, { db }, principal, { agentId: id }, orgId)
+		return { ...o, id, def, save, readSettings }
 	}
 
 	it('saves a new immutable version, makes it active and shows the effort actually sent', async () => {
-		const { headers, id, def, save } = await seeded('settings@example.com')
+		const { id, def, save, readSettings } = await seeded('settings@example.com')
 		const saved = await save({ ...def, name: 'Renamed', model: { ...def.model, id: EFFORT_MODEL } })
 		expect(saved.versionNumber).toBe(2)
 		const versions = await db.select().from(agentVersions).where(eq(agentVersions.agentId, id))
 		expect(versions.map((v) => v.number).sort()).toEqual([1, 2])
-		const after = await agentSettings({ auth, headers, db, agentId: id })
+		const after = await readSettings()
 		expect(after.agent).toMatchObject({ name: 'Renamed', versionNumber: 2 })
 		expect(after.canEdit).toBe(true)
 		// A model that lists efforts is sent an explicit level; one that lists none sends nothing (L1).
 		expect(after.sent).toEqual({ model: 'low', fallback: 'provider-default' })
 		await save({ ...def, model: { ...def.model, id: EFFORT_MODEL, reasoningEffort: 'high' } })
-		expect((await agentSettings({ auth, headers, db, agentId: id })).sent.model).toBe('high')
+		expect((await readSettings()).sent.model).toBe('high')
+	})
+
+	it('reads active definition and server-built settings spec for an agent', async () => {
+		const { principal, organizationId, id } = await seeded('settings-spec@example.com')
+		const definition = await invoke(
+			getAgentDefinitionOp,
+			{ db },
+			principal,
+			{ agentId: id },
+			organizationId,
+		)
+		expect(definition.agent).toMatchObject({ id, name: 'Helper', versionNumber: 1 })
+		expect(definition.canEdit).toBe(true)
+
+		const spec = await invoke(
+			getAgentSettingsSpecOp,
+			{ db },
+			principal,
+			{ agentId: id },
+			organizationId,
+		)
+		expect(spec.agent).toMatchObject({ id, name: 'Helper', versionNumber: 1 })
+		expect(spec.canEdit).toBe(true)
+		expect(spec.spec.root).toBeTruthy()
+		expect(spec.spec.state.definition).toEqual(definition.definition)
 	})
 
 	it('lets members read but not save', async () => {
-		const { organizationId, id, def, save } = await seeded('settings-boss@example.com')
+		const { organizationId, id, def, save, readSettings } = await seeded(
+			'settings-boss@example.com',
+		)
 		const joiner = await signUp('settings-member@example.com')
 		await auth.api.addMember({ body: { organizationId, userId: joiner.user.id, role: 'member' } })
-		await auth.api.setActiveOrganization({ headers: joiner.headers, body: { organizationId } })
-		const read = await agentSettings({ auth, headers: joiner.headers, db, agentId: id })
+		const joinerPrincipal = asPrincipal(joiner.user)
+		const read = await readSettings(joinerPrincipal)
 		expect(read.canEdit).toBe(false)
-		await expect(save(def, joiner.headers)).rejects.toThrow('Your role cannot do this.')
+		expect(
+			(await invoke(getAgentDefinitionOp, { db }, joinerPrincipal, { agentId: id }, organizationId))
+				.canEdit,
+		).toBe(false)
+		expect(
+			(
+				await invoke(
+					getAgentSettingsSpecOp,
+					{ db },
+					joinerPrincipal,
+					{ agentId: id },
+					organizationId,
+				)
+			).canEdit,
+		).toBe(false)
+		await expect(save(def, joinerPrincipal)).rejects.toThrow('Your role cannot do this.')
+	})
+
+	it('denies non-members and missing principals across settings operations', async () => {
+		const { organizationId, id, def } = await seeded('settings-guard@example.com')
+		const outsider = await signUp('settings-outsider@example.com')
+		const outsiderPrincipal = asPrincipal(outsider.user)
+		const readCases = [
+			() => invoke(getAgentSettingsOp, { db }, outsiderPrincipal, { agentId: id }, organizationId),
+			() =>
+				invoke(getAgentDefinitionOp, { db }, outsiderPrincipal, { agentId: id }, organizationId),
+			() =>
+				invoke(getAgentSettingsSpecOp, { db }, outsiderPrincipal, { agentId: id }, organizationId),
+		]
+		for (const call of readCases) {
+			await expect(call()).rejects.toThrow('Not a member of this organization.')
+		}
+		const anonCases = [
+			() => invoke(getAgentSettingsOp, { db }, null, { agentId: id }, organizationId),
+			() => invoke(getAgentDefinitionOp, { db }, null, { agentId: id }, organizationId),
+			() => invoke(getAgentSettingsSpecOp, { db }, null, { agentId: id }, organizationId),
+		]
+		for (const call of anonCases) {
+			await expect(call()).rejects.toThrow('Sign in first.')
+		}
+		await expect(
+			invoke(
+				saveAgentVersionOp,
+				{ db, hareHost: 'hare.example.com' },
+				outsiderPrincipal,
+				{ agentId: id, definition: def },
+				organizationId,
+			),
+		).rejects.toThrow('Not a member of this organization.')
+		await expect(
+			invoke(
+				saveAgentVersionOp,
+				{ db, hareHost: 'hare.example.com' },
+				null,
+				{ agentId: id, definition: def },
+				organizationId,
+			),
+		).rejects.toThrow('Sign in first.')
 	})
 
 	it('rejects models, efforts, speakers and MCP URLs the platform does not offer', async () => {
