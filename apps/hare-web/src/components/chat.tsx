@@ -24,6 +24,15 @@ import { toast } from 'sonner'
 import type { StickToBottomContext } from 'use-stick-to-bottom'
 import { useCopyToClipboard, useLocalStorage } from 'usehooks-ts'
 import {
+	Confirmation,
+	ConfirmationAccepted,
+	ConfirmationAction,
+	ConfirmationActions,
+	ConfirmationRejected,
+	ConfirmationRequest,
+	ConfirmationTitle,
+} from '@/components/ai-elements/confirmation'
+import {
 	Conversation,
 	ConversationContent,
 	ConversationScrollButton,
@@ -75,7 +84,8 @@ const PAGE_SIZE = 50
 export function Chat({ agentName }: { agentName: string }) {
 	const hare = useHareAgent()
 	const { agent, agentId } = hare
-	const { messages, sendMessage, regenerate, status, error } = useAgentChat({ agent })
+	const { messages, sendMessage, regenerate, status, error, addToolApprovalResponse } =
+		useAgentChat({ agent })
 	// A ledger refusal (out of credits, cap reached, suspended) is shown as-is, not as a server fault.
 	const refusal = refusalFromMessage(error?.message)
 	const connection = useConnectionStatus()
@@ -209,6 +219,7 @@ export function Chat({ agentName }: { agentName: string }) {
 								onRetry={
 									!busy && message === last && message.role === 'assistant' ? retry : undefined
 								}
+								onApprovalResponse={addToolApprovalResponse}
 							/>
 						),
 					)}
@@ -324,6 +335,7 @@ function ChatMessage({
 	answeredBy,
 	charged,
 	onRetry,
+	onApprovalResponse,
 }: {
 	message: UIMessage
 	/** The newest message while the model is still writing it. */
@@ -338,6 +350,8 @@ function ChatMessage({
 	charged?: number
 	/** Answers the question again; offered on the newest reply once it is done. */
 	onRetry?: () => void
+	/** Responds to a pending tool approval request. */
+	onApprovalResponse: (response: { id: string; approved: boolean }) => void
 }) {
 	const text = messageText(message)
 	return (
@@ -363,20 +377,46 @@ function ChatMessage({
 						)
 					}
 					if (isToolUIPart(part)) {
+						const title =
+							part.type === 'dynamic-tool' ? toolTitle(part.toolName) : toolTitle(part.type)
+						const approval = part.approval
 						return (
-							<Tool key={key}>
+							<Tool key={key} defaultOpen={part.state === 'approval-requested'}>
 								{part.type === 'dynamic-tool' ? (
 									<ToolHeader
 										type={part.type}
 										state={part.state}
 										toolName={part.toolName}
-										title={toolTitle(part.toolName)}
+										title={title}
 									/>
 								) : (
-									<ToolHeader type={part.type} state={part.state} title={toolTitle(part.type)} />
+									<ToolHeader type={part.type} state={part.state} title={title} />
 								)}
 								<ToolContent>
 									<ToolInput input={part.input} />
+									{approval && (
+										<Confirmation approval={approval} state={part.state}>
+											<ConfirmationTitle>
+												<ConfirmationRequest>Allow {title} to run?</ConfirmationRequest>
+												<ConfirmationAccepted>Approved</ConfirmationAccepted>
+												<ConfirmationRejected>Denied</ConfirmationRejected>
+											</ConfirmationTitle>
+											<ConfirmationActions>
+												<ConfirmationAction
+													variant="outline"
+													onClick={() => onApprovalResponse({ id: approval.id, approved: false })}
+												>
+													Deny
+												</ConfirmationAction>
+												<ConfirmationAction
+													variant="default"
+													onClick={() => onApprovalResponse({ id: approval.id, approved: true })}
+												>
+													Approve
+												</ConfirmationAction>
+											</ConfirmationActions>
+										</Confirmation>
+									)}
 									<ToolOutput output={part.output} errorText={part.errorText} />
 								</ToolContent>
 							</Tool>

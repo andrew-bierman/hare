@@ -1,4 +1,5 @@
 export * from './api-v1'
+export * from './approval'
 export * from './capabilities'
 export * from './effort'
 export * from './json-schema'

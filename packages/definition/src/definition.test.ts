@@ -8,6 +8,7 @@ import {
 	AgentDefinitionV1,
 	agentDefinitionJsonSchema,
 	apiV1JsonSchema,
+	approvalFor,
 	effectiveEffort,
 	hareSettingsResponseJsonSchema,
 	LockedOverrideError,
@@ -40,6 +41,13 @@ describe('AgentDefinitionV1', () => {
 		})
 		expect(def.loop.messageConcurrency).toBe('queue')
 		expect(def.tools.maxResultChars).toBe(8_000)
+		expect(def.tools.approval).toEqual({
+			webSearch: 'always',
+			webFetch: 'always',
+			reminders: 'always',
+			historySearch: 'always',
+			workspace: 'ask',
+		})
 		expect(def.voice).toMatchObject({
 			enabled: true,
 			stt: { model: '@cf/deepgram/flux' },
@@ -63,6 +71,11 @@ describe('AgentDefinitionV1', () => {
 		['concurrency', { loop: { messageConcurrency: 'drop' } }],
 		['overflow guard in the gap', { session: { overflowGuardTokens: 500 } }],
 		['http MCP url', { mcp: { servers: [{ name: 'x', url: 'http://example.com' }] } }],
+		['tool approval mode', { tools: { approval: { webSearch: 'never' } } }],
+		[
+			'mcp approval mode',
+			{ mcp: { servers: [{ name: 'x', url: 'https://example.com', approval: 'maybe' }] } },
+		],
 		[
 			'five blocks',
 			{ blocks: Array.from({ length: 5 }, (_, i) => ({ label: `b${i}`, description: '' })) },
@@ -166,6 +179,101 @@ describe('effectiveEffort', () => {
 		expect(effectiveEffort(def('@cf/google/gemma-4-26b-a4b-it', 'high'), catalog)).toBe(
 			'provider-default',
 		)
+	})
+})
+
+describe('approvalFor', () => {
+	it('maps built-in tool groups and respects disabled toggles', () => {
+		const def = parseDefinition({
+			...minimal,
+			tools: {
+				webSearch: true,
+				webFetch: false,
+				reminders: true,
+				historySearch: true,
+				workspace: true,
+				approval: {
+					webSearch: 'ask',
+					webFetch: 'always',
+					reminders: 'always',
+					historySearch: 'ask',
+					workspace: 'ask',
+				},
+			},
+		})
+		expect(approvalFor({ def, toolName: 'web_search' })).toBe('ask')
+		expect(approvalFor({ def, toolName: 'web_fetch' })).toBe('never')
+		expect(approvalFor({ def, toolName: 'schedule_reminder' })).toBe('always')
+		expect(approvalFor({ def, toolName: 'list_reminders' })).toBe('always')
+		expect(approvalFor({ def, toolName: 'cancel_reminder' })).toBe('always')
+		expect(approvalFor({ def, toolName: 'search_history' })).toBe('ask')
+		expect(approvalFor({ def, toolName: 'write' })).toBe('ask')
+		expect(approvalFor({ def, toolName: 'read' })).toBe('ask')
+		expect(approvalFor({ def, toolName: 'search_tools' })).toBe('always')
+		expect(approvalFor({ def, toolName: 'call_tool' })).toBe('always')
+	})
+
+	it('resolves MCP server approval modes and annotations', () => {
+		const def = parseDefinition({
+			...minimal,
+			mcp: {
+				servers: [
+					{ name: 'auto-srv', url: 'https://a.example.com/mcp' },
+					{ name: 'ask-srv', url: 'https://b.example.com/mcp', approval: 'ask' },
+					{ name: 'always-srv', url: 'https://c.example.com/mcp', approval: 'always' },
+					{ name: 'never-srv', url: 'https://d.example.com/mcp', approval: 'never' },
+				],
+			},
+		})
+		// Default is auto: unannotated or destructive tools ask; readOnly or non-destructive run.
+		expect(def.mcp.servers[0]?.approval).toBe('auto')
+		expect(approvalFor({ def, toolName: 'tool_autosrv_op' })).toBe('ask')
+		expect(
+			approvalFor({
+				def,
+				toolName: 'tool_autosrv_op',
+				mcpAnnotations: { destructiveHint: true },
+			}),
+		).toBe('ask')
+		expect(
+			approvalFor({
+				def,
+				toolName: 'tool_autosrv_op',
+				mcpAnnotations: { readOnlyHint: true },
+			}),
+		).toBe('always')
+		expect(
+			approvalFor({
+				def,
+				toolName: 'tool_autosrv_op',
+				mcpAnnotations: { destructiveHint: false },
+			}),
+		).toBe('always')
+
+		// Explicit server overrides
+		expect(
+			approvalFor({
+				def,
+				toolName: 'tool_asksrv_read',
+				mcpAnnotations: { readOnlyHint: true },
+			}),
+		).toBe('ask')
+		expect(
+			approvalFor({
+				def,
+				toolName: 'tool_alwayssrv_delete',
+				mcpAnnotations: { destructiveHint: true },
+			}),
+		).toBe('always')
+		expect(approvalFor({ def, toolName: 'tool_neversrv_read' })).toBe('never')
+		// Explicit mcpServerId works even when tool name differs
+		expect(
+			approvalFor({
+				def,
+				toolName: 'custom',
+				mcpServerId: 'never-srv',
+			}),
+		).toBe('never')
 	})
 })
 

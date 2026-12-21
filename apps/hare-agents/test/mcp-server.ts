@@ -20,6 +20,8 @@ export interface FakeMcpServer {
 	fetch(request: Request): Promise<Response>
 	/** How many times each OAuth endpoint was called. */
 	calls: { register: number; token: number }
+	/** Names of tools invoked via `tools/call`. */
+	toolCalls: string[]
 	/** Delays every MCP response by this many milliseconds, like a slow network. */
 	latencyMs: number
 }
@@ -48,6 +50,14 @@ export function fakeMcpServer(options: {
 	oauth?: boolean
 	/** Text the tool answers with; `<toolName> ok` by default. */
 	outputText?: string
+	/** Optional MCP annotations attached to the primary `toolName`. */
+	annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }
+	/** Additional custom tools to expose alongside `toolName`. */
+	customTools?: Array<{
+		name: string
+		description?: string
+		annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }
+	}>
 	/**
 	 * More tools listed beside `toolName`, shaped like a real server's (a
 	 * paragraph of description, a few typed parameters), for measuring what a
@@ -59,8 +69,9 @@ export function fakeMcpServer(options: {
 	const url = `${origin}/mcp`
 	const issued = new Set<string>()
 	const calls = { register: 0, token: 0 }
+	const toolCalls: string[] = []
 
-	function rpc(message: JsonRpc) {
+	function rpc(message: JsonRpc & { params?: { protocolVersion?: string; name?: string } }) {
 		switch (message.method) {
 			case 'initialize':
 				return {
@@ -75,14 +86,24 @@ export function fakeMcpServer(options: {
 							name: toolName,
 							description: `Test tool ${toolName}`,
 							inputSchema: { type: 'object', properties: {} },
+							...(options.annotations && { annotations: options.annotations }),
 						},
+						...(options.customTools ?? []).map((t) => ({
+							name: t.name,
+							description: t.description ?? `Test tool ${t.name}`,
+							inputSchema: { type: 'object', properties: {} },
+							...(t.annotations && { annotations: t.annotations }),
+						})),
 						...Array.from({ length: options.extraTools ?? 0 }, (_, i) =>
 							sizedTool(toolName, i + 1),
 						),
 					],
 				}
-			case 'tools/call':
-				return { content: [{ type: 'text', text: options.outputText ?? `${toolName} ok` }] }
+			case 'tools/call': {
+				const called = message.params?.name ?? toolName
+				toolCalls.push(called)
+				return { content: [{ type: 'text', text: options.outputText ?? `${called} ok` }] }
+			}
 			case 'ping':
 				return {}
 			default:
@@ -167,6 +188,6 @@ export function fakeMcpServer(options: {
 		return new Response('Not found', { status: 404 })
 	}
 
-	const server: FakeMcpServer = { origin, url, fetch, calls, latencyMs: 0 }
+	const server: FakeMcpServer = { origin, url, fetch, calls, toolCalls, latencyMs: 0 }
 	return server
 }

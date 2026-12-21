@@ -27,9 +27,11 @@ import {
 import {
 	type AgentDefinition,
 	AgentDefinitionV1,
+	approvalFor,
 	type EffortSetting,
 	effectiveEffort,
 	type hareSettingsResponse,
+	type McpToolAnnotations,
 	mcpUrlProblem,
 	PROVIDER_DEFAULT,
 	parseDefinition,
@@ -792,6 +794,14 @@ export class HareChat extends VoiceThink<Env> {
 		const own = this.#definitionTools(def)
 		// Read after reconciling, so a server the definition dropped offers nothing this turn.
 		const mcp = this.mcp.getAITools()
+		const mcpMeta = new Map<string, { serverId: string; annotations?: McpToolAnnotations }>()
+		for (const entry of this.mcp.listTools()) {
+			const key = `tool_${entry.serverId.replace(/-/g, '')}_${entry.name}`
+			mcpMeta.set(key, {
+				serverId: entry.serverId,
+				annotations: entry.annotations as McpToolAnnotations | undefined,
+			})
+		}
 		const all: ToolSet = { ...ctx.tools, ...mcp, ...own }
 		const enabledMap: Record<string, boolean> = {
 			web_search: def.tools.webSearch,
@@ -802,6 +812,16 @@ export class HareChat extends VoiceThink<Env> {
 			search_history: def.tools.historySearch,
 		}
 		for (const name of WORKSPACE_TOOL_NAMES) enabledMap[name] = def.tools.workspace
+
+		const approvalOf = (name: string) => {
+			const meta = mcpMeta.get(name)
+			return approvalFor({
+				def,
+				toolName: name,
+				mcpServerId: meta?.serverId,
+				mcpAnnotations: meta?.annotations,
+			})
+		}
 
 		const catalog: Record<string, Tool> = {}
 		const direct: string[] = []
@@ -816,8 +836,10 @@ export class HareChat extends VoiceThink<Env> {
 			if (name in enabledMap && !enabledMap[name]) continue
 			// MCP tools are named `tool_{serverId}_{tool}`; one not in the current set is from a removed server.
 			if (name.startsWith('tool_') && !(name in mcp)) continue
+			const mode = approvalOf(name)
+			if (mode === 'never') continue
 			if (CATALOG_TOOL_NAMES.has(name) || name in mcp) {
-				catalog[name] = found
+				catalog[name] = mode === 'ask' ? ({ ...found, needsApproval: true } as Tool) : found
 			} else {
 				direct.push(name)
 			}
@@ -835,9 +857,13 @@ export class HareChat extends VoiceThink<Env> {
 		for (const name of exposed) {
 			const found = all[name]
 			if (!found?.execute) continue
+			const mode = approvalOf(name)
+			if (mode === 'never') continue
 			const execute = found.execute
+			const needsApproval = mode === 'ask' ? true : found.needsApproval
 			capped[name] = {
 				...found,
+				...(needsApproval !== undefined && { needsApproval }),
 				execute: async (input: unknown, options: Parameters<typeof execute>[1]) => {
 					const output = await execute(input as never, options)
 					return isAsyncIterable(output) ? output : capToolResult(output, max)
