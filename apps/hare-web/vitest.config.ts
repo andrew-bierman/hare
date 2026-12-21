@@ -9,6 +9,9 @@ export default defineConfig(async () => {
 		path.join(import.meta.dirname, '../../packages/data/migrations'),
 	)
 	return {
+		define: {
+			__HARE_BUILD__: JSON.stringify('test-build'),
+		},
 		resolve: { tsconfigPaths: true },
 		plugins: [
 			cloudflareTest({

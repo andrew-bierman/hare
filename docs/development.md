@@ -42,6 +42,14 @@ Native builds are uploaded to TestFlight by `.github/workflows/hare-apple-testfl
 
 `hare-agents` uses a 300 second deferred code update, so agents that are mid-turn finish before they pick up new code.
 
+### Deploys and open tabs
+
+Each `hare-web` build embeds a build ID (`WORKERS_CI_COMMIT_SHA`, `GITHUB_SHA`, or a timestamp in local builds) and serves it from `GET /api/version` with `Cache-Control: no-store`.
+
+- Open tabs check `/api/version` on window focus/visibility change and every 5 minutes. When a new build is live, a single persistent toast offers **Reload** without closing live chat WebSockets.
+- Once an update is known, navigating to another route triggers a full document load after flushing in-progress chat drafts to `localStorage`, so the browser fetches the new bundle cleanly.
+- If a tab hits a stale chunk (`vite:preloadError` / dynamic import failure) or a server-function ID from a previous deploy (marked `410` with `x-hare-stale: 1` by `src/server.ts`), it flushes drafts and reloads once per 60 seconds; if the guard blocks a repeat reload, it shows the update toast instead of an error screen.
+
 ## Repo layout
 
 | Path | What it is |

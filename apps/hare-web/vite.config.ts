@@ -7,8 +7,12 @@ import { defineConfig } from 'vite'
 
 // Playwright E2E (e2e/): hare-agents' test Worker with stub models, and a database of its own.
 const e2e = Boolean(process.env.HARE_E2E)
+const buildId = process.env.WORKERS_CI_COMMIT_SHA ?? process.env.GITHUB_SHA ?? Date.now().toString()
 
 export default defineConfig({
+	define: {
+		__HARE_BUILD__: JSON.stringify(buildId),
+	},
 	resolve: { tsconfigPaths: true },
 	plugins: [
 		// Transforms the agent classes' decorators in the auxiliary hare-agents Worker.

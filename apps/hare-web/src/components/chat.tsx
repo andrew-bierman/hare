@@ -63,6 +63,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { Kbd } from '@/components/ui/kbd'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { registerDraftFlush } from '@/lib/app-version-client'
 import {
 	awaitingOutput,
 	messageText,
@@ -98,7 +99,18 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 	const { getRunsForToolCall } = useAgentToolEvents({ agent })
 	const models = useHareSettings()?.models ?? []
 	// The unsent message survives a reload, per agent.
-	const [input, setInput, clearInput] = useLocalStorage(`hare:draft:${agentId}`, '')
+	const draftKey = `hare:draft:${agentId}`
+	const [input, setInput, clearInput] = useLocalStorage(draftKey, '')
+	const inputRef = useRef(input)
+	inputRef.current = input
+	useEffect(
+		() =>
+			registerDraftFlush(() => {
+				if (inputRef.current) localStorage.setItem(draftKey, JSON.stringify(inputRef.current))
+				else localStorage.removeItem(draftKey)
+			}),
+		[draftKey],
+	)
 	const conversation = useRef<StickToBottomContext>(null)
 	const keepOffset = useRef<number | null>(null)
 
