@@ -5,7 +5,7 @@ import { type HareSettingsResponse, hareSettingsResponse } from '@hare/definitio
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAgent } from 'agents/react'
 import type { UIMessage } from 'ai'
-import { createContext, use, useCallback, useState, useSyncExternalStore } from 'react'
+import { createContext, use, useRef, useState, useSyncExternalStore } from 'react'
 import { connectionStatus } from './chat-view'
 import { connectToken } from './connect'
 
@@ -58,36 +58,73 @@ export function httpsUrl(url: string | null) {
 type HareAgentSocket = ReturnType<typeof useAgent>
 export type HareAgent = Omit<HareAgentSocket, 'stub'> & { stub: HareChatCallables }
 
-/** Tokens last five minutes; the socket fetches a new one before that and on every reconnect. */
-const TOKEN_CACHE_MS = 4 * 60_000
-
 const HareAgentContext = createContext<{ agent: HareAgent; agentId: string } | null>(null)
 
 /**
- * Opens the socket to the signed-in member's thread with an agent. The connect token is fetched for
- * each (re)connect; every reconnect refetches the agent's queries.
+ * Fetches a connect token and opens the socket to the signed-in member's thread with an agent.
+ * The token is kept under its own query key so `onOpen`'s invalidation of `['hare-chat', agentId]`
+ * does not refetch it in a loop; it stays cached across refetches and failures so network trouble
+ * never suspends or unmounts the chat.
  */
 export function HareAgentProvider({
 	agentId,
 	userId,
+	fallback = null,
 	children,
 }: {
 	agentId: string
 	userId: string
+	fallback?: React.ReactNode
 	children: React.ReactNode
 }) {
 	const queryClient = useQueryClient()
-	const query = useCallback(
-		async () => ({ hare_token: (await connectToken({ data: { agentId } })).token }),
-		[agentId],
+	const tokenQuery = useQuery({
+		queryKey: ['connect-token', agentId],
+		queryFn: async () => (await connectToken({ data: { agentId } })).token,
+		staleTime: Number.POSITIVE_INFINITY,
+		refetchOnWindowFocus: false,
+		refetchInterval: false,
+		networkMode: 'online',
+	})
+	if (tokenQuery.error && !tokenQuery.data) throw tokenQuery.error
+	if (!tokenQuery.data) return fallback
+	return (
+		<HareAgentSocketProvider
+			agentId={agentId}
+			userId={userId}
+			token={tokenQuery.data}
+			onClose={() => void queryClient.invalidateQueries({ queryKey: ['connect-token', agentId] })}
+		>
+			{children}
+		</HareAgentSocketProvider>
 	)
+}
+
+function HareAgentSocketProvider({
+	agentId,
+	userId,
+	token,
+	onClose,
+	children,
+}: {
+	agentId: string
+	userId: string
+	token: string
+	onClose: () => void
+	children: React.ReactNode
+}) {
+	const queryClient = useQueryClient()
+	const socketRef = useRef<HareAgent | null>(null)
 	const agent = useAgent({
 		agent: 'hare-chat',
 		name: connectInstanceName(agentId, userId),
-		query,
-		queryDeps: [agentId],
-		cacheTtl: TOKEN_CACHE_MS,
+		query: { hare_token: token },
 		onOpen: () => void queryClient.invalidateQueries({ queryKey: ['hare-chat', agentId] }),
+		onClose: (event) => {
+			// Skip the close emitted when usePartySocket replaces an old socket after the token updates.
+			if (event.target && socketRef.current && event.target !== socketRef.current) return
+			onClose()
+		},
 		// Connection changes (a sign-in finishing in its popup, a server failing) arrive as broadcasts.
 		onMcpUpdate: ({ servers }) =>
 			queryClient.setQueryData<McpServerStatus[]>(
@@ -105,6 +142,7 @@ export function HareAgentProvider({
 					}),
 			),
 	}) as unknown as HareAgent
+	socketRef.current = agent
 	return <HareAgentContext value={{ agent, agentId }}>{children}</HareAgentContext>
 }
 
