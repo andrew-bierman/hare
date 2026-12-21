@@ -13,7 +13,6 @@
  * Options:
  *   --port N          Use a specific port (default: auto-generated 3001-3099)
  *   --skip-deps       Skip dependency installation
- *   --skip-db         Skip database migration
  *   --help            Show this help message
  */
 
@@ -28,7 +27,6 @@ const args = process.argv.slice(2)
 // Parse arguments
 const showHelp = args.includes('--help') || args.includes('-h')
 const skipDeps = args.includes('--skip-deps')
-const skipDb = args.includes('--skip-db')
 const portArg = args.find((_, i) => args[i - 1] === '--port')
 
 if (showHelp) {
@@ -41,7 +39,6 @@ Usage:
 Options:
   --port N          Use a specific port (default: auto-generated 3001-3099)
   --skip-deps       Skip dependency installation
-  --skip-db         Skip database migration
   --help            Show this help message
 
 Examples:

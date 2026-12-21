@@ -153,7 +153,7 @@ function bumpVersion(currentVersion: string, type: BumpType, preid?: string): st
 			})
 		}
 		default:
-			throw new Error(`Unknown bump type: ${type}`)
+			throw new Error(`Unknown bump type: ${String(type)}`)
 	}
 }
 
