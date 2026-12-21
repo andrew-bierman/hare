@@ -122,3 +122,17 @@ describe('browser-safe kit imports', () => {
 		expect(hits[0]).toContain("'@hare/kit/browser'")
 	})
 })
+
+describe('e2e skip reasons', () => {
+	it('accepts a reason anywhere in the call and flags a bare skip', () => {
+		const hits = checkE2eHygiene([
+			{
+				rel: 'apps/hare-web/e2e/a.e2e.ts',
+				source:
+					"test.skip(({ isMobile }) => isMobile, 'desktop only')\ntest.skip('later', async () => {})\ntest.skip()\n",
+			},
+		])
+		expect(hits).toHaveLength(1)
+		expect(hits[0]).toContain('a.e2e.ts:3')
+	})
+})

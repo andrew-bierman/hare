@@ -105,7 +105,7 @@ function AgentChatPage() {
 						{settingUp ? null : (
 							<Button variant="outline" size="sm" onClick={() => setConfigureOpen(true)}>
 								<SlidersHorizontalIcon />
-								Configure
+								<span className="sr-only sm:not-sr-only">Configure</span>
 							</Button>
 						)}
 					</SiteHeader>

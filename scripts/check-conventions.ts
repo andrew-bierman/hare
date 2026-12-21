@@ -40,7 +40,6 @@ const TMP_LITERAL = /(['"`])\/tmp(?:\/|\1)|os\.tmpdir\s*\(/
 const TODO_NO_ISSUE = /\b(?:TODO|FIXME|HACK)\b(?!\s*\([^)]*#\d+\)|\s*#\d+|\s+[^\n]*#\d+)/
 const E2E_WAIT_TIMEOUT = /\bwaitForTimeout\s*\(/
 const E2E_ONLY = /\b(?:test|describe)\s*\.\s*only\s*\(/
-const E2E_SKIP_NO_REASON = /\b(?:test|describe)\s*\.\s*skip\s*\(\s*(?:[^)'"`\s]|['"`]\s*['"`])/
 
 function walk(dir: string, keep: (rel: string) => boolean, root = repoRoot): string[] {
 	if (!existsSync(dir)) return []
@@ -232,6 +231,28 @@ export function checkRawApiFetch(
 	return violations
 }
 
+/** Lines where `test.skip(...)`/`describe.skip(...)` carries no non-empty string reason anywhere in its arguments. */
+function findSkipsWithoutReason(code: string): number[] {
+	const lines: number[] = []
+	for (const m of code.matchAll(/\b(?:test|describe)\s*\.\s*skip\s*\(/g)) {
+		const start = m.index ?? 0
+		const open = start + m[0].length
+		// Only the arguments of this call: stop at its matching closing parenthesis.
+		let depth = 1
+		let end = open
+		while (end < code.length && depth > 0) {
+			const ch = code[end]
+			if (ch === '(') depth++
+			else if (ch === ')') depth--
+			end++
+		}
+		if (!/(['"`])[^'"`\n]+\1/.test(code.slice(open, end))) {
+			lines.push(code.slice(0, start).split('\n').length)
+		}
+	}
+	return lines
+}
+
 /** Rule 6: E2E hygiene (no waitForTimeout, no .only, no .skip without a reason). */
 export function checkE2eHygiene(files: Array<{ rel: string; source: string }>): string[] {
 	const violations: string[] = []
@@ -246,7 +267,7 @@ export function checkE2eHygiene(files: Array<{ rel: string; source: string }>): 
 		for (const line of findLines(code, E2E_ONLY)) {
 			violations.push(`${rel}:${line} leaves .only in E2E tests; remove it before committing.`)
 		}
-		for (const line of findLines(code, E2E_SKIP_NO_REASON)) {
+		for (const line of findSkipsWithoutReason(code)) {
 			violations.push(
 				`${rel}:${line} uses .skip without a reason string; pass a reason or delete the test.`,
 			)
