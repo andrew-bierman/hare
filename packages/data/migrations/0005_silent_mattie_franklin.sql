@@ -1,1 +1,0 @@
-ALTER TABLE `ledger_entries` ADD `parent_agent_id` text;
