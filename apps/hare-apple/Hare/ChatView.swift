@@ -1,20 +1,254 @@
 import HareKit
 import SwiftUI
 
-/// Placeholder until S2 renders `UIMessage` parts over the agent WebSocket.
+/// The thread with an agent: messages rendered from `UIMessage` parts, streaming, send while busy with
+/// queued messages, stop, retry, copy, timestamps and the history pager. Stock SwiftUI only.
 struct ChatView: View {
 	let agent: Agent
+	@Environment(AppModel.self) private var model
+	@State private var session: ChatSession?
 
 	var body: some View {
-		ContentUnavailableView(
-			agent.name,
-			systemImage: "bubble.left.and.text.bubble.right",
-			description: Text("Chat arrives in S2.")
-		)
+		Group {
+			if let session {
+				ChatThread(session: session, agentName: agent.name)
+			} else {
+				ProgressView()
+			}
+		}
 		.navigationTitle(agent.name)
+		.task(id: agent.id) {
+			let session = model.chatSession(for: agent)
+			self.session = session
+			await session?.run()
+		}
+	}
+}
+
+private struct ChatThread: View {
+	@Bindable var session: ChatSession
+	let agentName: String
+
+	var body: some View {
+		let shown = session.shown
+		ScrollViewReader { proxy in
+			List {
+				if session.hasOlder, !shown.isEmpty {
+					Button(session.isLoadingOlder ? "Loading Earlier Messages…" : "Load Earlier Messages") {
+						Task { await session.loadOlder() }
+					}
+					.disabled(session.isLoadingOlder)
+					.onAppear { Task { await session.loadOlder() } }
+				} else if !shown.isEmpty {
+					Text("Start of the conversation")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
+				ForEach(shown) { message in
+					MessageRow(
+						message: message,
+						time: session.times[message.id],
+						queued: session.queuedIDs.contains(message.id),
+						streaming: session.streaming?.id == message.id,
+						onCancel: { Task { try? await session.cancelQueued(message.id) } }
+					)
+					.id(message.id)
+				}
+				if let error = session.errorText {
+					Label(error, systemImage: "exclamationmark.triangle")
+						.foregroundStyle(.red)
+				}
+				if session.canRetry {
+					Button("Retry", systemImage: "arrow.clockwise") {
+						Task { await session.retry() }
+					}
+				}
+			}
+			.overlay {
+				if shown.isEmpty, session.status == .connected, !session.isBusy {
+					ContentUnavailableView(
+						"Start Talking to \(agentName)", systemImage: "bubble.left.and.text.bubble.right",
+						description: Text("Type a message below.")
+					)
+				}
+			}
+			.onChange(of: shown.last?.parts.count) {
+				if let last = shown.last { proxy.scrollTo(last.id, anchor: .bottom) }
+			}
+		}
+		.safeAreaInset(edge: .bottom) {
+			Composer(session: session)
+		}
+		.toolbar {
+			ToolbarItem {
+				switch session.status {
+				case .connected: EmptyView()
+				case .connecting: ProgressView()
+				case .reconnecting: Label("Reconnecting", systemImage: "wifi.exclamationmark")
+				}
+			}
+		}
+	}
+}
+
+private struct Composer: View {
+	@Bindable var session: ChatSession
+
+	var body: some View {
+		HStack(alignment: .bottom) {
+			TextField("Message", text: $session.draft, axis: .vertical)
+				.lineLimit(1...8)
+				.textFieldStyle(.roundedBorder)
+				.onSubmit(send)
+			if session.isBusy {
+				Button("Stop", systemImage: "stop.circle") {
+					Task { await session.stop() }
+				}
+				.keyboardShortcut(.escape, modifiers: [])
+			}
+			// Sending while a reply runs queues the message.
+			Button("Send", systemImage: "arrow.up.circle.fill", action: send)
+				.disabled(session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.status != .connected)
+		}
+		.labelStyle(.iconOnly)
+		.padding()
+		.background(.bar)
+	}
+
+	private func send() {
+		Task { await session.send() }
+	}
+}
+
+private struct MessageRow: View {
+	let message: UIMessage
+	let time: Date?
+	let queued: Bool
+	let streaming: Bool
+	let onCancel: () -> Void
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 6) {
+			HStack {
+				Text(message.role == .user ? "You" : "Agent")
+					.font(.headline)
+				if let time {
+					Text(time, format: .dateTime.hour().minute())
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
+				if streaming { ProgressView().controlSize(.small) }
+			}
+			if message.id.hasPrefix(ChatSession.summaryPrefix) {
+				DisclosureGroup("Earlier conversation, summarized") {
+					Text(message.text)
+				}
+			} else {
+				ForEach(Array(message.uiParts.enumerated()), id: \.offset) { _, part in
+					PartView(part: part)
+				}
+			}
+			if queued {
+				HStack {
+					Label("Queued", systemImage: "clock")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+					Button("Cancel", role: .cancel, action: onCancel)
+						.font(.caption)
+				}
+			}
+		}
+		.contextMenu {
+			Button("Copy", systemImage: "doc.on.doc") { Pasteboard.copy(message.text) }
+				.disabled(message.text.isEmpty)
+		}
+	}
+}
+
+private struct PartView: View {
+	let part: UIPart
+
+	var body: some View {
+		switch part {
+		case .text(let text, _):
+			Text(Self.markdown(text))
+				.textSelection(.enabled)
+		case .reasoning(let text, let streaming):
+			DisclosureGroup(streaming ? "Thinking…" : "Reasoning") {
+				Text(text)
+					.foregroundStyle(.secondary)
+					.textSelection(.enabled)
+			}
+		case .tool(let tool):
+			DisclosureGroup {
+				if let input = tool.input { JSONBlock(title: "Input", value: input) }
+				if let output = tool.output { JSONBlock(title: "Output", value: output) }
+				if let error = tool.errorText { Text(error).foregroundStyle(.red) }
+			} label: {
+				Label(UIPart.toolTitle(tool.name), systemImage: tool.isFinished ? "wrench.and.screwdriver" : "hourglass")
+			}
+		case .stepStart:
+			EmptyView()
+		case .data(let name, let data):
+			Label(data["text"]?.string ?? data["message"]?.string ?? name, systemImage: "info.circle")
+				.foregroundStyle(.secondary)
+		case .file(let url, let mediaType, let filename):
+			if let link = URL(string: url), !url.hasPrefix("data:") {
+				Link(filename ?? mediaType, destination: link)
+			} else {
+				Label(filename ?? mediaType, systemImage: "doc")
+			}
+		case .source(let url, let title):
+			if let url, let link = URL(string: url) {
+				Link(title ?? url, destination: link)
+			} else {
+				Text(title ?? "Source")
+			}
+		case .unknown(let type, let raw):
+			DisclosureGroup("Unsupported content (\(type.isEmpty ? "untyped" : type))") {
+				JSONBlock(title: nil, value: raw)
+			}
+		}
+	}
+
+	static func markdown(_ text: String) -> AttributedString {
+		(try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+			?? AttributedString(text)
+	}
+}
+
+private struct JSONBlock: View {
+	let title: String?
+	let value: JSONValue
+
+	var body: some View {
+		VStack(alignment: .leading) {
+			if let title {
+				Text(title).font(.caption).foregroundStyle(.secondary)
+			}
+			Text(value.string ?? value.prettyString)
+				.font(.caption.monospaced())
+				.textSelection(.enabled)
+		}
+	}
+}
+
+enum Pasteboard {
+	static func copy(_ text: String) {
+		#if os(macOS)
+			NSPasteboard.general.clearContents()
+			NSPasteboard.general.setString(text, forType: .string)
+		#else
+			UIPasteboard.general.string = text
+		#endif
 	}
 }
 
 #Preview {
-	ChatView(agent: StubHareClient.sampleAgents["org_personal"]![0])
+	let model = AppModel(client: StubHareClient(signedIn: true))
+	return NavigationStack {
+		ChatView(agent: StubHareClient.sampleAgents["org_personal"]![0])
+	}
+	.environment(model)
+	.task { await model.restore() }
 }

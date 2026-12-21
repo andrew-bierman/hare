@@ -1,6 +1,7 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { CONNECT_AUDIENCE, type ConnectClaims, connectInstanceName } from '@hare/data/connect'
+import { readUIMessageStream, type UIMessage, type UIMessageChunk } from 'ai'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { afterAll, beforeAll, expect, vi } from 'vitest'
 
@@ -133,7 +134,13 @@ export async function seedAgent(
 
 export type Frame = Record<string, unknown>
 
-/** An open, accepted socket to the agent's HareChat for user-1, recording its JSON frames. */
+/** One frame on the socket, in the order it crossed: `out` from the client, `in` from the agent. */
+export type LoggedFrame = { dir: 'in' | 'out'; frame: Frame }
+
+/**
+ * An open, accepted socket to the agent's HareChat for user-1, recording its JSON frames (`frames`) and
+ * both directions in order (`log`).
+ */
 export async function connect(agentId: string) {
 	const name = connectInstanceName(agentId, 'user-1')
 	const token = await connectToken({ aid: agentId, do: name })
@@ -143,11 +150,20 @@ export async function connect(agentId: string) {
 	)
 	const ws = res.webSocket as WebSocket
 	const frames: Frame[] = []
+	const log: LoggedFrame[] = []
 	ws.addEventListener('message', (e) => {
-		if (typeof e.data === 'string') frames.push(JSON.parse(e.data) as Frame)
+		if (typeof e.data !== 'string') return
+		const frame = JSON.parse(e.data) as Frame
+		frames.push(frame)
+		log.push({ dir: 'in', frame })
 	})
+	const send = ws.send.bind(ws)
+	ws.send = ((data: string) => {
+		if (typeof data === 'string') log.push({ dir: 'out', frame: JSON.parse(data) as Frame })
+		send(data)
+	}) as WebSocket['send']
 	ws.accept()
-	return { ws, frames, name }
+	return { ws, frames, log, name }
 }
 
 /** Sends a chat message the way the stock chat hook does; returns the request and message ids. */
@@ -238,4 +254,137 @@ export function serveFakes(
 			})
 	})
 	afterAll(() => spy?.mockRestore())
+}
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
+const ID_KEYS = new Set(['id', 'messageId', 'toolCallId'])
+const ISO_TIME = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g
+const FIXED_TIME = 1_800_000_000_000
+
+/** Maps every value in a JSON tree, depth first; `key` is the property it sits under. */
+function mapJson(
+	value: unknown,
+	fn: (v: unknown, key?: string) => unknown,
+	key?: string,
+	mapKey: (k: string) => string = (k) => k,
+): unknown {
+	if (Array.isArray(value)) return value.map((v) => mapJson(v, fn, key, mapKey))
+	if (value && typeof value === 'object')
+		return Object.fromEntries(
+			Object.entries(value).map(([k, v]) => [mapKey(k), mapJson(v, fn, k, mapKey)]),
+		)
+	return fn(value, key)
+}
+
+/**
+ * The message each chat request streamed, built from its `cf_agent_use_chat_response` bodies by the AI
+ * SDK's own reducer (`readUIMessageStream`, as `useAgentChat` does), keyed by request id.
+ */
+async function replies(log: readonly LoggedFrame[]) {
+	const chunks = new Map<string, UIMessageChunk[]>()
+	for (const { dir, frame } of log) {
+		if (dir !== 'in' || frame.type !== 'cf_agent_use_chat_response' || frame.error) continue
+		const body = typeof frame.body === 'string' ? frame.body.trim() : ''
+		if (!body) continue
+		const id = String(frame.id)
+		chunks.set(id, [...(chunks.get(id) ?? []), JSON.parse(body) as UIMessageChunk])
+	}
+	const out: Array<{ request: string; message: UIMessage }> = []
+	for (const [request, list] of chunks) {
+		const stream = new ReadableStream<UIMessageChunk>({
+			start(controller) {
+				for (const chunk of list) controller.enqueue(chunk)
+				controller.close()
+			},
+		})
+		let last: UIMessage | undefined
+		for await (const message of readUIMessageStream({ stream })) last = message
+		if (last) out.push({ request, message: last })
+	}
+	return out
+}
+
+/**
+ * A client protocol fixture (`docs/revamp/05-client-protocol.md`): the frames of one socket in order, and
+ * the message each request streamed. Random ids become `id-NN` in order of appearance, and times a fixed
+ * value, so a re-recording only differs when the protocol does. Frame bodies stay JSON strings, as sent.
+ */
+export async function protocolFixture(scenario: string, log: readonly LoggedFrame[]) {
+	return normalizeFixture({ scenario, agents: '0.37.1', frames: log, replies: await replies(log) })
+}
+
+/** What a fixture holds: one socket's frames and the message each request streamed. */
+export type ProtocolFixture = {
+	scenario: string
+	agents: string
+	frames: readonly LoggedFrame[]
+	replies: Array<{ request: string; message: UIMessage }>
+}
+
+/**
+ * Every frame shape in a fixture: direction, frame type and keys, and for chat chunks the chunk type and
+ * keys. A frame or chunk the agent sends that no recorded fixture has means the protocol moved.
+ */
+export function frameShapes(fixture: Pick<ProtocolFixture, 'frames'>) {
+	const shapes = new Set<string>()
+	const keys = (o: object) => Object.keys(o).sort().join(',')
+	for (const { dir, frame } of fixture.frames) {
+		shapes.add(`${dir} ${String(frame.type)} {${keys(frame)}}`)
+		if (frame.type !== 'cf_agent_use_chat_response' || frame.error) continue
+		const body = typeof frame.body === 'string' ? frame.body.trim() : ''
+		if (!body) continue
+		const chunk = JSON.parse(body) as Record<string, unknown>
+		shapes.add(`chunk ${String(chunk.type)} {${keys(chunk)}}`)
+	}
+	return shapes
+}
+
+/** Replays a fixture's frames through the AI SDK reducer, as `protocolFixture` did when it was recorded. */
+export const fixtureReplies = (fixture: Pick<ProtocolFixture, 'frames'>) => replies(fixture.frames)
+
+function normalizeFixture(raw: ProtocolFixture) {
+	// Bodies are parsed for the rewrite and encoded again after it.
+	const parsed = mapJson(raw, (v, key) => {
+		if (key !== 'body' || typeof v !== 'string' || !v.trim()) return v
+		try {
+			return { __body: JSON.parse(v) as unknown }
+		} catch {
+			return v
+		}
+	})
+	const ids: string[] = []
+	const add = (id: string) => {
+		if (!ids.includes(id)) ids.push(id)
+	}
+	mapJson(parsed, (v, key) => {
+		if (typeof v !== 'string') return v
+		for (const match of v.match(UUID) ?? []) add(match)
+		if (key && ID_KEYS.has(key) && v.length >= 8 && !/^id-\d+$/.test(v)) add(v)
+		return v
+	})
+	const placeholders = new Map(ids.map((id, i) => [id, `id-${String(i + 1).padStart(2, '0')}`]))
+	const longestFirst = [...ids].sort((a, b) => b.length - a.length)
+	const rename = (v: string) => {
+		let s = v.replace(ISO_TIME, new Date(FIXED_TIME).toISOString())
+		for (const id of longestFirst) s = s.split(id).join(placeholders.get(id)!)
+		return s
+	}
+	const normalized = mapJson(
+		parsed,
+		(v) => {
+			if (typeof v === 'number' && v > 1_600_000_000_000 && v < 2_500_000_000_000) return FIXED_TIME
+			return typeof v === 'string' ? rename(v) : v
+		},
+		undefined,
+		rename,
+	)
+	const encoded = (function encode(value: unknown): unknown {
+		if (Array.isArray(value)) return value.map(encode)
+		if (value && typeof value === 'object') {
+			if ('__body' in value) return JSON.stringify(value.__body)
+			return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, encode(v)]))
+		}
+		return value
+	})(normalized)
+	return `${JSON.stringify(encoded, null, '\t')}\n`
 }

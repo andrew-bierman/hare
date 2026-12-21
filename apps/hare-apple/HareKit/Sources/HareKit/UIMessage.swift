@@ -1,0 +1,112 @@
+import Foundation
+
+/// An AI SDK `UIMessage`: what the agent stores and streams. Parts stay JSON so nothing the app doesn't
+/// know is dropped; `UIPart` reads them for display.
+public struct UIMessage: Identifiable, Hashable, Sendable, Codable {
+	public enum Role: String, Codable, Sendable {
+		case system, user, assistant
+	}
+
+	public var id: String
+	public var role: Role
+	public var metadata: JSONValue?
+	public var parts: [JSONValue]
+
+	public init(id: String, role: Role, metadata: JSONValue? = nil, parts: [JSONValue]) {
+		self.id = id
+		self.role = role
+		self.metadata = metadata
+		self.parts = parts
+	}
+
+	/// A user message with one text part, as the chat sends it.
+	public static func user(_ text: String, id: String = UUID().uuidString.lowercased()) -> UIMessage {
+		UIMessage(id: id, role: .user, parts: [["type": "text", "text": .string(text)]])
+	}
+
+	/// The message as JSON, keys absent where the AI SDK leaves them undefined.
+	public var json: JSONValue {
+		var object: [String: JSONValue] = ["id": .string(id), "role": .string(role.rawValue), "parts": .array(parts)]
+		object["metadata"] = metadata
+		return .object(object)
+	}
+
+	/// The message's text parts joined, for copying.
+	public var text: String {
+		uiParts.compactMap { part in
+			if case .text(let text, _) = part { return text }
+			return nil
+		}.joined(separator: "\n\n")
+	}
+
+	public var uiParts: [UIPart] {
+		parts.map(UIPart.init)
+	}
+}
+
+/// A message part as the chat shows it. Anything unrecognized is `.unknown` with its raw JSON, never dropped.
+public enum UIPart: Hashable, Sendable {
+	case text(String, streaming: Bool)
+	case reasoning(String, streaming: Bool)
+	case tool(ToolPart)
+	case stepStart
+	/// A `data-*` part: hare notices and other typed custom data.
+	case data(name: String, data: JSONValue)
+	case file(url: String, mediaType: String, filename: String?)
+	case source(url: String?, title: String?)
+	case unknown(type: String, raw: JSONValue)
+
+	public struct ToolPart: Hashable, Sendable {
+		public let name: String
+		public let toolCallId: String
+		public let state: String
+		public let input: JSONValue?
+		public let output: JSONValue?
+		public let errorText: String?
+
+		public var isFinished: Bool {
+			["output-available", "output-error", "output-denied"].contains(state)
+		}
+	}
+
+	public init(_ json: JSONValue) {
+		let type = json["type"]?.string ?? ""
+		switch type {
+		case "text":
+			guard let text = json["text"]?.string else { self = .unknown(type: type, raw: json); return }
+			self = .text(text, streaming: json["state"]?.string == "streaming")
+		case "reasoning":
+			guard let text = json["text"]?.string else { self = .unknown(type: type, raw: json); return }
+			self = .reasoning(text, streaming: json["state"]?.string == "streaming")
+		case "step-start":
+			self = .stepStart
+		case _ where type == "dynamic-tool" || type.hasPrefix("tool-"):
+			guard let id = json["toolCallId"]?.string, let state = json["state"]?.string else {
+				self = .unknown(type: type, raw: json)
+				return
+			}
+			let name = type == "dynamic-tool" ? json["toolName"]?.string ?? "tool" : String(type.dropFirst(5))
+			self = .tool(ToolPart(
+				name: name, toolCallId: id, state: state, input: json["input"], output: json["output"],
+				errorText: json["errorText"]?.string
+			))
+		case _ where type.hasPrefix("data-"):
+			self = .data(name: String(type.dropFirst(5)), data: json["data"] ?? .null)
+		case "file":
+			guard let url = json["url"]?.string, let mediaType = json["mediaType"]?.string else {
+				self = .unknown(type: type, raw: json)
+				return
+			}
+			self = .file(url: url, mediaType: mediaType, filename: json["filename"]?.string)
+		case "source-url", "source-document":
+			self = .source(url: json["url"]?.string, title: json["title"]?.string)
+		default:
+			self = .unknown(type: type, raw: json)
+		}
+	}
+
+	/// A tool's display name: no `tool_<server id>_` MCP prefix, spaces for underscores (as the web chat).
+	public static func toolTitle(_ name: String) -> String {
+		name.replacing(/^tool_[A-Za-z0-9]+_/, with: "").replacingOccurrences(of: "_", with: " ")
+	}
+}

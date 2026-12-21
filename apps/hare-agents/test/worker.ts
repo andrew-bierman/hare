@@ -6,8 +6,10 @@ import { z } from 'zod'
 import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
 import {
 	BIG_INPUT_WORD,
+	FAIL_WORD,
 	HUNG_MODEL,
 	PRIMARY_DOWN,
+	REASONING_WORD,
 	SLOW_WORD,
 	STUB_REPLY,
 	STUB_SUMMARY,
@@ -129,6 +131,7 @@ function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
 				return Promise.resolve({ stream })
 			}
 
+			if (text.includes(FAIL_WORD)) return Promise.reject(new Error('stub model failure'))
 			const down = text.includes(PRIMARY_DOWN)
 			const answeredBy = down ? spec.fallbackId : spec.id
 			if (!answeredBy) return Promise.reject(new Error('stub model failure: primary is down'))
@@ -141,6 +144,12 @@ function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
 			const stream = new ReadableStream({
 				async start(controller) {
 					controller.enqueue({ type: 'stream-start', warnings: [] })
+					if (text.includes(REASONING_WORD)) {
+						controller.enqueue({ type: 'reasoning-start', id: 'r' })
+						for (const delta of ['Thinking ', 'it over.'])
+							controller.enqueue({ type: 'reasoning-delta', id: 'r', delta })
+						controller.enqueue({ type: 'reasoning-end', id: 'r' })
+					}
 					controller.enqueue({ type: 'text-start', id: 't' })
 					for (const delta of deltas) {
 						if (slow) await new Promise((r) => setTimeout(r, 50))
