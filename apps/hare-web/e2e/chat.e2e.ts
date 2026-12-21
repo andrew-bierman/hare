@@ -40,9 +40,11 @@ test('stop a reply mid-stream, and queue a message behind one', async ({ page, m
 
 	await send(page, 'slowly again')
 	await send(page, 'and then this')
-	await expect(page.getByText('Queued')).toBeVisible()
+	// Both may queue when the stopped reply is still winding down on a slow runner.
+	const queued = page.getByText('Queued', { exact: true })
+	await expect(queued.first()).toBeVisible()
 	await expect(page.getByText(REPLY)).toBeVisible()
-	await expect(page.getByText('Queued')).toBeHidden()
+	await expect(queued).toHaveCount(0)
 })
 
 test('a long thread scrolls back to its first message and down to its last', async ({
