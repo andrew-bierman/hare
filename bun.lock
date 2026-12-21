@@ -23,6 +23,8 @@
       "name": "hare-agents",
       "dependencies": {
         "@cloudflare/think": "0.26.0",
+        "@hare/data": "workspace:*",
+        "@hare/kit": "workspace:*",
         "agents": "0.37.1",
         "ai": "7.1.16",
         "zod": "4.6.7",
@@ -310,6 +312,7 @@
     "packages/data": {
       "name": "@hare/data",
       "dependencies": {
+        "@hare/kit": "workspace:*",
         "drizzle-orm": "0.45.4",
       },
       "devDependencies": {
