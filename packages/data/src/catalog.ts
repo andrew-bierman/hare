@@ -1,7 +1,12 @@
 import { type FetchedCatalog, ttsSpeakers } from '@hare/kit'
 import { and, asc, eq, gte, isNotNull, isNull, lt, or } from 'drizzle-orm'
+import { catalogFetchedAt } from './agents'
 import type { Db } from './index'
 import { modelCatalog, type modelKinds } from './schema'
+
+/** How stale the stored catalog may get before a reader triggers a background refresh. */
+const DEFAULT_CATALOG_MAX_AGE_MS = 5 * 60 * 1000
+let inflightRefresh: Promise<number> | null = null
 
 export type ModelKind = (typeof modelKinds)[number]
 type CatalogRow = typeof modelCatalog.$inferInsert
@@ -92,6 +97,35 @@ export async function refreshCatalog(
 	const [first, ...rest] = stmts
 	await db.batch([first!, ...rest, prune])
 	return rows.length
+}
+
+/**
+ * Keeps `model_catalog` fresh for readers (stale-while-revalidate). Empty: refreshes and waits, so a
+ * fresh database never shows an empty picker. Older than `maxAgeMs`: starts a refresh and hands it to
+ * `background` (e.g. `waitUntil`) so the reader gets the stored copy immediately; without
+ * `background` it waits. At most one refresh runs per isolate; failures are logged and readers keep
+ * the last good catalog.
+ */
+export async function ensureFreshCatalog(
+	db: Db,
+	fetch: () => Promise<FetchedCatalog | null>,
+	options: { now?: Date; maxAgeMs?: number; background?: (refresh: Promise<number>) => void } = {},
+): Promise<void> {
+	const { now = new Date(), maxAgeMs = DEFAULT_CATALOG_MAX_AGE_MS, background } = options
+	const fetchedAt = await catalogFetchedAt(db)
+	if (fetchedAt !== null && now.getTime() - fetchedAt.getTime() <= maxAgeMs) return
+	inflightRefresh ??= (async () => {
+		try {
+			return await refreshCatalog(db, await fetch(), now)
+		} catch (error) {
+			console.error('catalog refresh failed', error)
+			return 0
+		} finally {
+			inflightRefresh = null
+		}
+	})()
+	if (fetchedAt !== null && background) background(inflightRefresh)
+	else await inflightRefresh
 }
 
 /**

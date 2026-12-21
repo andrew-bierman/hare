@@ -9,12 +9,14 @@ import {
 	effectiveEffort,
 	mcpUrlProblem,
 } from '@hare/definition'
+import type { ModelSearch } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { and, eq, max } from 'drizzle-orm'
 import { AGENT_ADMIN_ROLES, SaveAgentInput } from './agent-schema'
 import type { Ctx } from './agents.server'
 import type { OrgRole } from './auth-guards'
 import { requireMember } from './auth-guards'
+import { ensureCatalogFresh } from './catalog.server'
 
 async function getAgentInOrg(options: { db: Db; organizationId: string; agentId: string }) {
 	const [row] = await options.db
@@ -28,7 +30,8 @@ async function getAgentInOrg(options: { db: Db; organizationId: string; agentId:
 }
 
 /** The offered chat, TTS and STT models, with prices (micro-USD) and the efforts and speakers each takes. */
-async function catalogOptions(db: Db) {
+async function catalogOptions(db: Db, ai?: ModelSearch) {
+	await ensureCatalogFresh(db, ai)
 	const [chat, tts, stt] = await Promise.all(
 		(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(db, kind)),
 	)
@@ -93,7 +96,7 @@ export async function agentSettings(ctx: Ctx & { agentId: string }) {
 			agentId: ctx.agentId,
 			role: caller.member.role as OrgRole,
 		}),
-		catalogOptions(ctx.db),
+		catalogOptions(ctx.db, ctx.ai),
 	])
 	return { ...data, options }
 }
@@ -105,6 +108,7 @@ export type AgentSettings = Awaited<ReturnType<typeof agentSettings>>
  */
 export async function saveAgentVersion(options: {
 	db: Db
+	ai?: ModelSearch
 	organizationId: string
 	agentId: string
 	userId: string
@@ -120,7 +124,7 @@ export async function saveAgentVersion(options: {
 		})
 	}
 	const def = parsed.data
-	const catalog = await catalogOptions(options.db)
+	const catalog = await catalogOptions(options.db, options.ai)
 	const bad = (message: string) => new APIError('BAD_REQUEST', { message })
 
 	const chat = catalog.chat.find((m) => m.id === def.model.id)
@@ -180,6 +184,7 @@ export async function saveAgentSettings(ctx: Ctx & { input: SaveAgentInput; hare
 	const caller = await requireMember({ ...ctx, roles: AGENT_ADMIN_ROLES })
 	return saveAgentVersion({
 		db: ctx.db,
+		ai: ctx.ai,
 		organizationId: caller.organizationId,
 		agentId,
 		userId: caller.user.id,

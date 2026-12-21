@@ -7,6 +7,7 @@ import { type Db, type ModelKind, offeredModels } from '@hare/data'
 import { member, organization, user } from '@hare/data/auth-schema'
 import { readJwks } from '@hare/data/connect'
 import { PUBLISHED_SCHEMAS } from '@hare/definition'
+import type { ModelSearch } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { and, asc, eq } from 'drizzle-orm'
 import { createLocalJWKSet, jwtVerify } from 'jose'
@@ -15,6 +16,7 @@ import { readAgentDefinition, saveAgentVersion } from './agent-settings.server'
 import { listAgentsIn } from './agents.server'
 import { type Auth, apiAudience } from './auth'
 import type { OrgRole } from './auth-guards'
+import { ensureCatalogFresh } from './catalog.server'
 import { signConnectToken } from './connect-token'
 
 const CATALOG_KINDS = new Set<ModelKind>(['chat', 'tts', 'stt'])
@@ -22,6 +24,7 @@ const CATALOG_KINDS = new Set<ModelKind>(['chat', 'tts', 'stt'])
 export interface ApiCtx {
 	auth: Auth
 	db: Db
+	ai?: ModelSearch
 }
 
 const unauthorized = (message: string) => new APIError('UNAUTHORIZED', { message })
@@ -109,6 +112,7 @@ const ROUTES: Route[] = [
 			await requireBearer(ctx)
 			if (!CATALOG_KINDS.has(kind as ModelKind))
 				throw new APIError('NOT_FOUND', { message: 'No such catalog kind.' })
+			await ensureCatalogFresh(ctx.db, ctx.ai)
 			const models = await offeredModels(ctx.db, kind as ModelKind)
 			return {
 				kind: kind as ModelKind,
@@ -149,6 +153,7 @@ const ROUTES: Route[] = [
 					: undefined
 			return saveAgentVersion({
 				db: ctx.db,
+				ai: ctx.ai,
 				organizationId: orgId,
 				agentId,
 				userId: caller.id,

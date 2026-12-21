@@ -24,6 +24,7 @@
 			"migrations_dir": "../../packages/data/migrations"
 		}
 	],
+	"ai": { "binding": "AI" },
 	// The browser reaches agents through hare-web: /agents/* is passed to hare-agents (src/server.ts).
 	// In `vite dev` the binding resolves to the auxiliary Worker; in prod hare-agents must be deployed first.
 	"services": [{ "binding": "HARE_AGENTS", "service": "hare-agents" }]
