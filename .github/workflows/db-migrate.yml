@@ -1,10 +1,9 @@
 name: Database Migration
 
+# Manual only: production D1 migrations run when someone dispatches this workflow,
+# never automatically on push.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'apps/web/migrations/**'
+  workflow_dispatch:
 
 jobs:
   migrate:
@@ -32,7 +31,6 @@ jobs:
 
       - name: Apply migrations to D1
         run: bun run db:migrate:remote
-        continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
