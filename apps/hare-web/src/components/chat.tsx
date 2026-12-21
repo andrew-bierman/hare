@@ -128,7 +128,12 @@ export function Chat({ agentName }: { agentName: string }) {
 	// Queued messages are drawn after the reply in progress; that reply is still the turn's last message.
 	const last = shown.filter((m) => !queued.has(m.id)).at(-1)
 	const times = useMessageTimes(shown, busy)
-	const { data: turns } = useQuery({ ...callQuery(hare, 'getTurns', 1), enabled: !busy })
+	// Refetched each time a turn ends (always stale), so the newest reply's cost and model show at once.
+	const { data: turns } = useQuery({
+		...callQuery(hare, 'getTurns', 1),
+		enabled: !busy,
+		staleTime: 0,
+	})
 	const answeredBy = turns?.[0]?.answeredBy
 	const charged = turns?.[0]?.costMicroUsd
 	const modelLabel = (id: string) => models.find((m) => m.id === id)?.label ?? id

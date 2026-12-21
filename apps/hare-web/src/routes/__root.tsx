@@ -13,7 +13,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 			{ name: 'viewport', content: 'width=device-width, initial-scale=1' },
 			{ title: 'Hare' },
 		],
-		links: [{ rel: 'stylesheet', href: appCss }],
+		links: [
+			{ rel: 'stylesheet', href: appCss },
+			{ rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
+			{ rel: 'icon', href: '/favicon.ico', sizes: '32x32' },
+		],
 	}),
 	shellComponent: RootDocument,
 	component: RootComponent,
