@@ -779,6 +779,20 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/** Stored messages newest first, including those a compaction summary covers. */
+	/** This member's memory block; empty when the agent keeps no memory. */
+	@callable()
+	getMemory() {
+		return this.context.getBlock('memory')?.content ?? ''
+	}
+
+	/** Replaces this member's memory; the next turn reads the new text. */
+	@callable()
+	async setMemory(text: string) {
+		if (typeof text !== 'string') throw new Error('Expected text')
+		if (!this.context.getBlock('memory')) throw new Error('This agent keeps no memory')
+		return (await this.context.setBlock('memory', text)).content
+	}
+
 	@callable()
 	getHistoryPage(request: HistoryPageRequest = {}) {
 		return pageRawHistory(this.#historyStore(), request)

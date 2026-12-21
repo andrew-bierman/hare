@@ -1,0 +1,644 @@
+// An agent's settings: one TanStack Form over its AgentDefinitionV1, in tabs. Every picker lists the live
+// catalog with prices (L5) and every effort shown is the one actually sent (L1). Save creates a version.
+// Ported from Tern `src/client/settings/*` onto shadcn Tabs and Field.
+import { type AgentDefinition, AgentDefinitionV1, effectiveEffort } from '@hare/definition'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { CheckIcon, ChevronsUpDownIcon, TriangleAlertIcon } from 'lucide-react'
+import { useId, useState } from 'react'
+import { toast } from 'sonner'
+import { AgentMemory } from '@/components/agent-memory'
+import { useAppForm } from '@/components/settings-fields'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+	Command,
+	CommandEmpty,
+	CommandGroup,
+	CommandInput,
+	CommandItem,
+	CommandList,
+} from '@/components/ui/command'
+import {
+	Field,
+	FieldDescription,
+	FieldError,
+	FieldGroup,
+	FieldLabel,
+	FieldLegend,
+	FieldSeparator,
+	FieldSet,
+} from '@/components/ui/field'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@/components/ui/select'
+import { Spinner } from '@/components/ui/spinner'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import type { AgentSettings as Settings } from '@/lib/agent-settings.server'
+import { saveAgent } from '@/lib/agent-settings'
+import { formatMicroUsd, formatTokenPrice } from '@/lib/format'
+
+type ChatModel = Settings['options']['chat'][number]
+type VoiceModel = Settings['options']['tts'][number]
+
+export const PROVIDER_DEFAULT_TEXT = "Provider default (hare can't set this)"
+
+/** How an effort reads in the UI; `provider-default` is never shown as "off" (L1). */
+export function effortLabel(effort: string) {
+	if (effort === 'provider-default') return PROVIDER_DEFAULT_TEXT
+	if (effort === 'none') return 'Off'
+	return effort.charAt(0).toUpperCase() + effort.slice(1)
+}
+
+function contextText(tokens: number | null) {
+	if (!tokens) return null
+	return tokens >= 1_000_000
+		? `${Number((tokens / 1_000_000).toFixed(1))}M context`
+		: `${Math.round(tokens / 1000)}K context`
+}
+
+const chatDetails = (m: ChatModel) =>
+	[formatTokenPrice(m.price), contextText(m.contextWindow)].filter(Boolean).join(' · ')
+
+/** "$0.015 per 1k characters", or "Price not listed". */
+const voicePrice = (m: VoiceModel) =>
+	Object.entries(m.price)
+		.map(([unit, micro]) => `${formatMicroUsd(micro)} ${unit}`)
+		.join(', ') || 'Price not listed'
+
+/** Field errors keyed by path, from the same schema the server parses with. */
+function validate({ value }: { value: AgentDefinition }) {
+	const parsed = AgentDefinitionV1.safeParse(value)
+	if (parsed.success) return undefined
+	return {
+		fields: Object.fromEntries(parsed.error.issues.map((i) => [i.path.join('.'), i.message])),
+	}
+}
+
+export function AgentSettingsForm({ settings, userId }: { settings: Settings; userId: string }) {
+	const { agent, definition, options, canEdit } = settings
+	const queryClient = useQueryClient()
+	const save = useMutation({
+		mutationFn: (def: AgentDefinition) =>
+			saveAgent({ data: { agentId: agent.id, definition: def } }),
+		onSuccess: async ({ versionNumber }) => {
+			toast.success(`Saved version ${versionNumber}`)
+			await queryClient.invalidateQueries({ queryKey: ['agents'] })
+		},
+	})
+	const form = useAppForm({
+		defaultValues: definition,
+		validators: { onChange: validate },
+		onSubmit: async ({ value, formApi }) => {
+			await save.mutateAsync(value)
+			formApi.reset(value)
+		},
+	})
+	const disabled = !canEdit || save.isPending
+
+	return (
+		<form
+			className="flex flex-col gap-6"
+			onSubmit={(e) => {
+				e.preventDefault()
+				void form.handleSubmit()
+			}}
+		>
+			{!canEdit && (
+				<Alert>
+					<TriangleAlertIcon />
+					<AlertDescription>
+						Only owners and admins can change this agent. You can still edit your own memory.
+					</AlertDescription>
+				</Alert>
+			)}
+			<Tabs defaultValue="model" className="gap-6">
+				<TabsList className="w-full">
+					<TabsTrigger value="model">Model</TabsTrigger>
+					<TabsTrigger value="chat">Chat</TabsTrigger>
+					<TabsTrigger value="tools">Tools</TabsTrigger>
+					<TabsTrigger value="voice">Voice</TabsTrigger>
+					<TabsTrigger value="memory">Memory</TabsTrigger>
+				</TabsList>
+
+				<TabsContent value="model">
+					<FieldSet disabled={disabled}>
+						<FieldLegend>Model</FieldLegend>
+						<FieldDescription>
+							Workers AI models that call tools, priced from Cloudflare's live catalog. Changes
+							apply from the next turn.
+						</FieldDescription>
+						<FieldGroup>
+							<form.Field name="model.id">
+								{(field) => (
+									<form.Subscribe selector={(s) => s.values.model.reasoningEffort}>
+										{(chosen) => (
+											<ModelPicker
+												label="Chat model"
+												value={field.state.value}
+												models={options.chat}
+												onChange={(id) => {
+													field.handleChange(id as AgentDefinition['model']['id'])
+													// An effort the new model doesn't take can't be saved; fall back to its own default.
+													const takes = options.chat.find((m) => m.id === id)?.efforts ?? []
+													if (chosen !== 'provider-default' && !takes.includes(chosen))
+														form.setFieldValue('model.reasoningEffort', 'provider-default')
+												}}
+											/>
+										)}
+									</form.Subscribe>
+								)}
+							</form.Field>
+							<form.Subscribe selector={(s) => s.values.model}>
+								{(model) => (
+									<EffortField
+										model={model}
+										models={options.chat}
+										onChange={(e) => form.setFieldValue('model.reasoningEffort', e)}
+									/>
+								)}
+							</form.Subscribe>
+							<FieldSeparator />
+							<form.Field name="model.fallbackId">
+								{(field) => (
+									<form.Subscribe selector={(s) => s.values.model}>
+										{(model) => (
+											<ModelPicker
+												label="Fallback model"
+												hint={`Answers when the chat model fails or times out, and writes compaction summaries. Reasoning effort sent: ${effortLabel(
+													effectiveEffort(
+														{
+															model: {
+																id: model.fallbackId,
+																reasoningEffort: model.reasoningEffort,
+															},
+														},
+														options.chat,
+													),
+												)}.`}
+												value={field.state.value}
+												models={options.chat}
+												onChange={(id) =>
+													field.handleChange(id as AgentDefinition['model']['fallbackId'])
+												}
+											/>
+										)}
+									</form.Subscribe>
+								)}
+							</form.Field>
+							<form.AppField name="model.requestTimeoutMs">
+								{(f) => (
+									<f.NumberField
+										label="Request timeout (seconds)"
+										hint="After this the call is abandoned and the fallback model answers."
+										scale={1000}
+									/>
+								)}
+							</form.AppField>
+							<form.AppField name="model.sessionAffinity">
+								{(f) => (
+									<f.SwitchField
+										label="Session affinity"
+										hint="Route a thread's turns to the same replica so its prompt prefix stays cached."
+									/>
+								)}
+							</form.AppField>
+						</FieldGroup>
+					</FieldSet>
+					<FieldSeparator className="my-6" />
+					<FieldSet disabled={disabled}>
+						<FieldLegend>Agent</FieldLegend>
+						<FieldGroup>
+							<form.AppField name="name">{(f) => <f.TextField label="Name" />}</form.AppField>
+							<form.AppField name="description">
+								{(f) => <f.TextField label="Description" multiline rows={2} />}
+							</form.AppField>
+							<form.AppField name="limits.dailyCapUsd">
+								{(f) => (
+									<f.NumberField
+										label="Daily spend cap (USD)"
+										hint="The most this agent may spend in a day, in its time zone."
+										step={0.5}
+									/>
+								)}
+							</form.AppField>
+							<form.AppField name="timezone">
+								{(f) => <f.TextField label="Time zone" hint="IANA name, e.g. America/New_York." />}
+							</form.AppField>
+						</FieldGroup>
+					</FieldSet>
+				</TabsContent>
+
+				<TabsContent value="chat">
+					<FieldSet disabled={disabled}>
+						<FieldLegend>Instructions</FieldLegend>
+						<FieldGroup>
+							<form.AppField name="instructions">
+								{(f) => (
+									<f.TextField
+										label="Standing instructions"
+										hint="Followed in every turn. Changes apply from the next message."
+										multiline
+										rows={10}
+									/>
+								)}
+							</form.AppField>
+							<form.AppField name="memory.enabled">
+								{(f) => (
+									<f.SwitchField
+										label="Memory"
+										hint="Keep durable facts about each member across conversations."
+									/>
+								)}
+							</form.AppField>
+							<form.AppField name="memory.maxTokens">
+								{(f) => <f.NumberField label="Memory size (tokens)" />}
+							</form.AppField>
+						</FieldGroup>
+					</FieldSet>
+					<FieldSeparator className="my-6" />
+					<FieldSet disabled={disabled}>
+						<FieldLegend>Conversation</FieldLegend>
+						<FieldGroup>
+							<form.AppField name="loop.messageConcurrency">
+								{(f) => (
+									<f.SelectField
+										label="Messages sent during a reply"
+										options={[
+											{ value: 'queue', label: 'Queue: answer each in turn' },
+											{ value: 'latest', label: 'Latest: answer only the newest' },
+											{ value: 'merge', label: 'Merge: answer them together' },
+											{ value: 'debounce', label: 'Debounce: wait for a pause, then answer' },
+										]}
+									/>
+								)}
+							</form.AppField>
+							<form.AppField name="loop.maxSteps">
+								{(f) => (
+									<f.NumberField label="Steps per turn" hint="Model calls and tool rounds, 1–25." />
+								)}
+							</form.AppField>
+							<form.AppField name="loop.stallTimeoutMs">
+								{(f) => (
+									<f.NumberField
+										label="Stall timeout (seconds)"
+										hint="A turn with no progress for this long is stopped."
+										scale={1000}
+									/>
+								)}
+							</form.AppField>
+						</FieldGroup>
+					</FieldSet>
+					<FieldSeparator className="my-6" />
+					<FieldSet disabled={disabled}>
+						<FieldLegend>Compaction</FieldLegend>
+						<FieldDescription>
+							Long threads are summarized by the fallback model so they fit the context window.
+						</FieldDescription>
+						<FieldGroup>
+							<form.AppField name="session.compactAfterTokens">
+								{(f) => <f.NumberField label="Compact after (tokens)" />}
+							</form.AppField>
+							<form.AppField name="session.keepRecentTokens">
+								{(f) => (
+									<f.NumberField
+										label="Keep recent (tokens)"
+										hint="Left verbatim after a compaction; fewer than the trigger."
+									/>
+								)}
+							</form.AppField>
+							<form.AppField name="session.trigger">
+								{(f) => (
+									<f.SelectField
+										label="Measure by"
+										options={[
+											{ value: 'reported', label: "The model's reported input tokens" },
+											{ value: 'estimate', label: 'An estimate from the text' },
+										]}
+									/>
+								)}
+							</form.AppField>
+							<form.AppField name="session.overflowGuardTokens">
+								{(f) => (
+									<f.NumberField
+										label="Overflow guard (tokens)"
+										hint="Compact before a turn whose input would pass this. 0 turns it off."
+									/>
+								)}
+							</form.AppField>
+						</FieldGroup>
+					</FieldSet>
+				</TabsContent>
+
+				<TabsContent value="tools">
+					<FieldSet disabled={disabled}>
+						<FieldLegend>Tools</FieldLegend>
+						<FieldDescription>
+							What the agent may use. Hidden tools can't be searched either.
+						</FieldDescription>
+						<FieldGroup>
+							{TOOL_SWITCHES.map(([name, label, hint]) => (
+								<form.AppField key={name} name={`tools.${name}`}>
+									{(f) => <f.SwitchField label={label} hint={hint} />}
+								</form.AppField>
+							))}
+							<form.AppField name="tools.maxResultChars">
+								{(f) => (
+									<f.NumberField
+										label="Tool result cap (characters)"
+										hint="Longer results are cut before the model reads them."
+									/>
+								)}
+							</form.AppField>
+						</FieldGroup>
+					</FieldSet>
+				</TabsContent>
+
+				<TabsContent value="voice">
+					<FieldSet disabled={disabled}>
+						<FieldLegend>Voice</FieldLegend>
+						<FieldDescription>
+							Speech models from Workers AI's catalog with their prices. Calls also need voice
+							turned on for the organization.
+						</FieldDescription>
+						<FieldGroup>
+							<form.AppField name="voice.enabled">
+								{(f) => <f.SwitchField label="Voice calls" />}
+							</form.AppField>
+							<form.Field name="voice.tts.model">
+								{(field) => (
+									<VoiceModelField
+										label="Text to speech"
+										value={field.state.value}
+										models={options.tts}
+										onChange={(id) => {
+											field.handleChange(id as AgentDefinition['voice']['tts']['model'])
+											const speakers = options.tts.find((m) => m.id === id)?.speakers ?? []
+											if (!speakers.includes(form.getFieldValue('voice.tts.speaker')))
+												form.setFieldValue('voice.tts.speaker', speakers[0] ?? '')
+										}}
+									/>
+								)}
+							</form.Field>
+							<form.Subscribe selector={(s) => s.values.voice.tts.model}>
+								{(tts) => (
+									<form.AppField name="voice.tts.speaker">
+										{(f) => (
+											<f.SelectField
+												label="Speaker"
+												options={(options.tts.find((m) => m.id === tts)?.speakers ?? []).map(
+													(s) => ({ value: s, label: s.charAt(0).toUpperCase() + s.slice(1) }),
+												)}
+											/>
+										)}
+									</form.AppField>
+								)}
+							</form.Subscribe>
+							<form.Field name="voice.stt.model">
+								{(field) => (
+									<VoiceModelField
+										label="Speech to text"
+										value={field.state.value}
+										models={options.stt}
+										onChange={(id) =>
+											field.handleChange(id as AgentDefinition['voice']['stt']['model'])
+										}
+									/>
+								)}
+							</form.Field>
+							<form.AppField name="voice.plainSpeech">
+								{(f) => (
+									<f.SwitchField
+										label="Plain speech"
+										hint="Strip markdown and emoji before speaking."
+									/>
+								)}
+							</form.AppField>
+							<form.AppField name="voice.minTranscriptChars">
+								{(f) => (
+									<f.NumberField
+										label="Shortest transcript (characters)"
+										hint="Shorter utterances are ignored as noise."
+									/>
+								)}
+							</form.AppField>
+							<form.AppField name="voice.turnInstructions">
+								{(f) => <f.TextField label="Voice instructions" multiline rows={4} />}
+							</form.AppField>
+						</FieldGroup>
+					</FieldSet>
+				</TabsContent>
+
+				<TabsContent value="memory">
+					<AgentMemory agentId={agent.id} userId={userId} enabled={definition.memory.enabled} />
+				</TabsContent>
+			</Tabs>
+
+			<FieldSeparator />
+			<form.Subscribe selector={(s) => [s.canSubmit, s.isDefaultValue, s.isSubmitting] as const}>
+				{([canSubmit, unchanged, submitting]) => (
+					<Field orientation="horizontal">
+						<Button type="submit" disabled={!canEdit || !canSubmit || unchanged || submitting}>
+							{submitting && <Spinner />}
+							Save
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={unchanged || submitting}
+							onClick={() => form.reset()}
+						>
+							Discard
+						</Button>
+						{agent.versionNumber !== null && (
+							<Badge variant="secondary">Version {agent.versionNumber}</Badge>
+						)}
+					</Field>
+				)}
+			</form.Subscribe>
+			{save.error && (
+				<Alert variant="destructive">
+					<TriangleAlertIcon />
+					<AlertDescription>{save.error.message}</AlertDescription>
+				</Alert>
+			)}
+		</form>
+	)
+}
+
+const TOOL_SWITCHES = [
+	['toolSearch', 'Tool search', 'Find and call tools by description instead of listing them all.'],
+	['webSearch', 'Web search', 'Search the web. Each search is charged.'],
+	['webFetch', 'Web fetch', 'Read a web page.'],
+	['reminders', 'Reminders', 'Schedule a message for later.'],
+	['historySearch', 'History search', 'Search this thread, including compacted messages.'],
+	['workspace', 'Workspace', 'Read and write files in a per-thread workspace.'],
+] as const
+
+/**
+ * The reasoning effort the chat model is sent. A model whose catalog row lists efforts gets a picker showing
+ * the level actually sent; one that lists none says the provider's default applies (L1).
+ */
+function EffortField({
+	model,
+	models,
+	onChange,
+}: {
+	model: AgentDefinition['model']
+	models: ChatModel[]
+	onChange: (effort: AgentDefinition['model']['reasoningEffort']) => void
+}) {
+	const id = useId()
+	const takes = models.find((m) => m.id === model.id)?.efforts ?? []
+	if (takes.length === 0)
+		return (
+			<Field>
+				<FieldLabel>Reasoning effort</FieldLabel>
+				<FieldDescription>{PROVIDER_DEFAULT_TEXT}</FieldDescription>
+			</Field>
+		)
+	return (
+		<Field>
+			<FieldLabel htmlFor={id}>Reasoning effort</FieldLabel>
+			<Select
+				value={effectiveEffort({ model }, models)}
+				onValueChange={(e) => onChange(e as AgentDefinition['model']['reasoningEffort'])}
+			>
+				<SelectTrigger id={id} className="w-full">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{takes.map((e) => (
+						<SelectItem key={e} value={e}>
+							{effortLabel(e)}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+			{model.reasoningEffort === 'provider-default' && (
+				<FieldDescription>
+					Hare sends the model's lowest level unless you pick another.
+				</FieldDescription>
+			)}
+		</Field>
+	)
+}
+
+/** A searchable chat model picker with each model's price and context window. */
+function ModelPicker({
+	label,
+	hint,
+	value,
+	models,
+	onChange,
+}: {
+	label: string
+	hint?: string
+	value: string
+	models: ChatModel[]
+	onChange: (id: string) => void
+}) {
+	const id = useId()
+	const [open, setOpen] = useState(false)
+	const selected = models.find((m) => m.id === value)
+	return (
+		<Field data-invalid={!selected}>
+			<FieldLabel htmlFor={id}>{label}</FieldLabel>
+			<Popover open={open} onOpenChange={setOpen}>
+				<PopoverTrigger asChild>
+					<Button
+						id={id}
+						variant="outline"
+						role="combobox"
+						aria-expanded={open}
+						className="w-full justify-between font-normal"
+					>
+						<span className="truncate">{selected?.label ?? value}</span>
+						<ChevronsUpDownIcon className="opacity-50" />
+					</Button>
+				</PopoverTrigger>
+				<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
+					<Command>
+						<CommandInput placeholder="Search models" />
+						<CommandList>
+							<CommandEmpty>No offered model matches.</CommandEmpty>
+							<CommandGroup>
+								{models.map((m) => (
+									<CommandItem
+										key={m.id}
+										value={m.id}
+										keywords={[m.label]}
+										onSelect={() => {
+											setOpen(false)
+											onChange(m.id)
+										}}
+									>
+										<CheckIcon className={m.id === value ? 'opacity-100' : 'opacity-0'} />
+										<div className="flex min-w-0 flex-col">
+											<span>{m.label}</span>
+											<span className="text-muted-foreground text-xs">{chatDetails(m)}</span>
+										</div>
+									</CommandItem>
+								))}
+							</CommandGroup>
+						</CommandList>
+					</Command>
+				</PopoverContent>
+			</Popover>
+			{selected ? (
+				<FieldDescription>{chatDetails(selected)}</FieldDescription>
+			) : (
+				<FieldError>{value} is no longer offered. Pick another model.</FieldError>
+			)}
+			{selected?.deprecationDate && (
+				<FieldDescription>
+					Cloudflare retires {selected.label} on {selected.deprecationDate}.
+				</FieldDescription>
+			)}
+			{hint && <FieldDescription>{hint}</FieldDescription>}
+		</Field>
+	)
+}
+
+/** A speech model from the catalog, each with its price. */
+function VoiceModelField({
+	label,
+	value,
+	models,
+	onChange,
+}: {
+	label: string
+	value: string
+	models: VoiceModel[]
+	onChange: (id: string) => void
+}) {
+	const id = useId()
+	const selected = models.find((m) => m.id === value)
+	return (
+		<Field data-invalid={!selected}>
+			<FieldLabel htmlFor={id}>{label}</FieldLabel>
+			<Select value={value} onValueChange={onChange}>
+				<SelectTrigger id={id} className="w-full">
+					<SelectValue placeholder={value} />
+				</SelectTrigger>
+				<SelectContent>
+					{models.map((m) => (
+						<SelectItem key={m.id} value={m.id}>
+							{m.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+			{selected ? (
+				<FieldDescription>{voicePrice(selected)}</FieldDescription>
+			) : (
+				<FieldError>{value} is not offered. Pick another model.</FieldError>
+			)}
+		</Field>
+	)
+}

@@ -5,12 +5,14 @@ import { agentVersions, modelCatalog } from '@hare/data/schema'
 import { LIVE_CAPABILITIES, offeredTemplates } from '@hare/templates'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { agentSettings, mcpUrlProblem, saveAgentSettings } from '../src/lib/agent-settings.server'
 import { createOrgAgent, listOrgAgents, newAgentOptions } from '../src/lib/agents.server'
 import { requireMember } from '../src/lib/auth-guards'
 import { auth, signUp } from './helpers'
 
 const db = createDb(env.DB)
 const MODEL = '@cf/test/priced-tools'
+const EFFORT_MODEL = '@cf/test/thinks'
 
 beforeAll(async () => {
 	await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
@@ -33,6 +35,33 @@ beforeAll(async () => {
 			source: 'workers-ai',
 			label: 'Unpriced',
 			functionCalling: true,
+			fetchedAt,
+		},
+		{
+			id: EFFORT_MODEL,
+			kind: 'chat',
+			source: 'workers-ai',
+			label: 'Thinks',
+			price,
+			functionCalling: true,
+			efforts: ['none', 'low', 'high'],
+			fetchedAt,
+		},
+		{
+			id: '@cf/test/aura',
+			kind: 'tts',
+			source: 'workers-ai',
+			label: 'Aura',
+			price: { 'per 1k characters': 15_000 },
+			voices: ['asteria', 'luna'],
+			fetchedAt,
+		},
+		{
+			id: '@cf/test/flux',
+			kind: 'stt',
+			source: 'workers-ai',
+			label: 'Flux',
+			price: { 'per audio minute': 7_700 },
 			fetchedAt,
 		},
 		{
@@ -108,12 +137,88 @@ describe('agents', () => {
 		expect(options.templates.map((t) => t.id)).toEqual(
 			offeredTemplates(LIVE_CAPABILITIES).map((t) => t.id),
 		)
-		expect(options.models.map((m) => m.id)).toEqual([MODEL])
+		expect(options.models.map((m) => m.id)).toEqual([MODEL, EFFORT_MODEL])
 
 		const live = new Set(['chat'] as const)
 		expect((await newAgentOptions({ auth, headers, db, live })).templates).toEqual([])
 		await expect(createOrgAgent({ auth, headers, db, input: input(), live })).rejects.toThrow(
 			'That template is not offered.',
 		)
+	})
+})
+
+describe('agent settings', () => {
+	/** An owner's new agent, and its definition edited onto the test catalog. */
+	async function seeded(email: string) {
+		const o = await owner(email)
+		const { id } = await createOrgAgent({ auth, headers: o.headers, db, input: input() })
+		const { definition } = await agentSettings({ auth, headers: o.headers, db, agentId: id })
+		const def = {
+			...definition,
+			model: { ...definition.model, fallbackId: MODEL },
+			voice: {
+				...definition.voice,
+				stt: { model: '@cf/test/flux' },
+				tts: { model: '@cf/test/aura', speaker: 'luna' },
+			},
+		}
+		const save = (definition: unknown, headers = o.headers) =>
+			saveAgentSettings({
+				auth,
+				headers,
+				db,
+				hareHost: 'hare.example.com',
+				input: { agentId: id, definition },
+			})
+		return { ...o, id, def, save }
+	}
+
+	it('saves a new immutable version, makes it active and shows the effort actually sent', async () => {
+		const { headers, id, def, save } = await seeded('settings@example.com')
+		const saved = await save({ ...def, name: 'Renamed', model: { ...def.model, id: EFFORT_MODEL } })
+		expect(saved.versionNumber).toBe(2)
+		const versions = await db.select().from(agentVersions).where(eq(agentVersions.agentId, id))
+		expect(versions.map((v) => v.number).sort()).toEqual([1, 2])
+		const after = await agentSettings({ auth, headers, db, agentId: id })
+		expect(after.agent).toMatchObject({ name: 'Renamed', versionNumber: 2 })
+		expect(after.canEdit).toBe(true)
+		// A model that lists efforts is sent an explicit level; one that lists none sends nothing (L1).
+		expect(after.sent).toEqual({ model: 'low', fallback: 'provider-default' })
+		await save({ ...def, model: { ...def.model, id: EFFORT_MODEL, reasoningEffort: 'high' } })
+		expect((await agentSettings({ auth, headers, db, agentId: id })).sent.model).toBe('high')
+	})
+
+	it('lets members read but not save', async () => {
+		const { organizationId, id, def, save } = await seeded('settings-boss@example.com')
+		const joiner = await signUp('settings-member@example.com')
+		await auth.api.addMember({ body: { organizationId, userId: joiner.user.id, role: 'member' } })
+		await auth.api.setActiveOrganization({ headers: joiner.headers, body: { organizationId } })
+		const read = await agentSettings({ auth, headers: joiner.headers, db, agentId: id })
+		expect(read.canEdit).toBe(false)
+		await expect(save(def, joiner.headers)).rejects.toThrow('Your role cannot do this.')
+	})
+
+	it('rejects models, efforts, speakers and MCP URLs the platform does not offer', async () => {
+		const { def, save } = await seeded('settings-bad@example.com')
+		const bad: [unknown, string][] = [
+			[{ ...def, model: { ...def.model, id: '@cf/test/unpriced' } }, 'chat model is not offered'],
+			[{ ...def, model: { ...def.model, fallbackId: '@cf/test/no-tools' } }, 'fallback model'],
+			[{ ...def, model: { ...def.model, reasoningEffort: 'high' } }, 'does not take reasoning'],
+			[
+				{ ...def, voice: { ...def.voice, tts: { model: '@cf/test/aura', speaker: 'zeus' } } },
+				'no voice',
+			],
+			[{ ...def, voice: { ...def.voice, stt: { model: '@cf/test/aura' } } }, 'speech-to-text'],
+			[
+				{ ...def, mcp: { ...def.mcp, servers: [{ name: 'x', url: 'https://10.0.0.1/mcp' }] } },
+				'IP',
+			],
+			[{ ...def, unknownKey: 1 }, 'Unrecognized key'],
+		]
+		for (const [definition, message] of bad) await expect(save(definition)).rejects.toThrow(message)
+		expect(mcpUrlProblem('https://mcp.hare.example.com/x', 'hare.example.com')).toMatch('hare')
+		expect(mcpUrlProblem('https://localhost/x', 'hare.example.com')).toMatch('public')
+		expect(mcpUrlProblem('http://mcp.example.org/x', 'hare.example.com')).toMatch('https')
+		expect(mcpUrlProblem('https://mcp.example.org/sse', 'hare.example.com')).toBeNull()
 	})
 })

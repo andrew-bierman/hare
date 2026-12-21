@@ -20,6 +20,8 @@ export interface HareChatCallables {
 	getTurns(
 		limit?: number,
 	): Promise<{ requestId: string; model: string; answeredBy: string | null; fallback: boolean }[]>
+	getMemory(): Promise<string>
+	setMemory(text: string): Promise<string>
 	stopReply(): Promise<boolean>
 	cancelQueued(messageId: string): Promise<boolean>
 }

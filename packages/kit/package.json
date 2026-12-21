@@ -4,7 +4,8 @@
 	"type": "module",
 	"description": "Agent helpers as plain functions, shared by the hare Workers",
 	"exports": {
-		".": "./src/index.ts"
+		".": "./src/index.ts",
+		"./browser": "./src/browser.ts"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit"

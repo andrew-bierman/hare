@@ -13,6 +13,7 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppChatAgentIdRouteImport } from './routes/_app/chat/$agentId'
+import { Route as AppSettingsAgentIdRouteImport } from './routes/_app/settings/$agentId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const AppRoute = AppRouteImport.update({
@@ -34,6 +35,11 @@ const AppChatAgentIdRoute = AppChatAgentIdRouteImport.update({
   path: '/chat/$agentId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSettingsAgentIdRoute = AppSettingsAgentIdRouteImport.update({
+  id: '/settings/$agentId',
+  path: '/settings/$agentId',
+  getParentRoute: () => AppRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -44,12 +50,14 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/sign-in': typeof SignInRoute
   '/chat/$agentId': typeof AppChatAgentIdRoute
+  '/settings/$agentId': typeof AppSettingsAgentIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/': typeof AppIndexRoute
   '/chat/$agentId': typeof AppChatAgentIdRoute
+  '/settings/$agentId': typeof AppSettingsAgentIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesById {
@@ -58,19 +66,22 @@ export interface FileRoutesById {
   '/sign-in': typeof SignInRoute
   '/_app/': typeof AppIndexRoute
   '/_app/chat/$agentId': typeof AppChatAgentIdRoute
+  '/_app/settings/$agentId': typeof AppSettingsAgentIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/sign-in' | '/chat/$agentId' | '/api/auth/$'
+  fullPaths:
+    '/' | '/sign-in' | '/chat/$agentId' | '/settings/$agentId' | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/sign-in' | '/' | '/chat/$agentId' | '/api/auth/$'
+  to: '/sign-in' | '/' | '/chat/$agentId' | '/settings/$agentId' | '/api/auth/$'
   id:
     | '__root__'
     | '/_app'
     | '/sign-in'
     | '/_app/'
     | '/_app/chat/$agentId'
+    | '/_app/settings/$agentId'
     | '/api/auth/$'
   fileRoutesById: FileRoutesById
 }
@@ -110,6 +121,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppChatAgentIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/settings/$agentId': {
+      id: '/_app/settings/$agentId'
+      path: '/settings/$agentId'
+      fullPath: '/settings/$agentId'
+      preLoaderRoute: typeof AppSettingsAgentIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -123,11 +141,13 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppIndexRoute: typeof AppIndexRoute
   AppChatAgentIdRoute: typeof AppChatAgentIdRoute
+  AppSettingsAgentIdRoute: typeof AppSettingsAgentIdRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppIndexRoute: AppIndexRoute,
   AppChatAgentIdRoute: AppChatAgentIdRoute,
+  AppSettingsAgentIdRoute: AppSettingsAgentIdRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

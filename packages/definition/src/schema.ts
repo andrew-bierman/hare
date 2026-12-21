@@ -3,7 +3,7 @@ import {
 	REASONING_EFFORTS,
 	type ReasoningEffort,
 	VOICE_TURN_INSTRUCTIONS,
-} from '@hare/kit'
+} from '@hare/kit/browser'
 import { z } from 'zod'
 
 /** The setting value for "send no effort; the provider's own default applies". Never shown as "no reasoning". */

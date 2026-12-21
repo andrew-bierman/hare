@@ -12,7 +12,7 @@ import { AGENT_ADMIN_ROLES, CreateAgentInput } from './agent-schema'
 import type { Auth } from './auth'
 import { getAuth, type OrgRole, requireMember } from './auth-guards'
 
-interface Ctx {
+export interface Ctx {
 	auth: Auth
 	headers: Headers
 	db: Db
