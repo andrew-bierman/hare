@@ -4,6 +4,13 @@ import type { HareSettingsResponse } from '@hare/definition'
 import { getAgentByName } from 'agents'
 import { describe, expect, it, vi } from 'vitest'
 import {
+	notesTemplate,
+	plannerTemplate,
+	resolve,
+	supportTemplate,
+	webResearcherTemplate,
+} from '../../../packages/templates/src'
+import {
 	ask,
 	CATALOG,
 	call,
@@ -341,5 +348,107 @@ describe('HareChat', () => {
 			})}`,
 		)
 		expect(overflow).toContain('at most 10')
+	})
+
+	it('runs a stub-model turn for each M1 batch 1 template with its expected tools', async () => {
+		const stubModel = { id: '@cf/test/plain', fallbackId: '@cf/test/fallback' } as const
+		const cases = [
+			{
+				template: webResearcherTemplate,
+				query: 'web',
+				expectFound: ['web_search', 'web_fetch'],
+				expectMissing: ['schedule_reminder'],
+			},
+			{
+				template: notesTemplate,
+				query: 'reminder',
+				expectFound: [],
+				expectMissing: ['web_search', 'schedule_reminder'],
+			},
+			{
+				template: plannerTemplate,
+				query: 'reminder',
+				expectFound: ['schedule_reminder', 'list_reminders', 'cancel_reminder'],
+				expectMissing: ['web_search', 'web_fetch'],
+			},
+			{
+				template: supportTemplate,
+				query: 'web',
+				expectFound: ['web_fetch'],
+				expectMissing: ['web_search', 'schedule_reminder'],
+			},
+		] as const
+
+		for (const c of cases) {
+			const def = resolve(c.template, { model: stubModel })
+			const agentId = await seedAgent(def)
+			expect(await ask(agentId, `hello ${c.template.id}`)).toBe(STUB_REPLY.join(''))
+			const found = JSON.parse(
+				await ask(agentId, `${TOOL_CALL_PREFIX}search_tools:${JSON.stringify({ query: c.query })}`),
+			) as { tools: Array<{ name: string }> }
+			const names = found.tools.map((t) => t.name)
+			for (const name of c.expectFound) expect(names).toContain(name)
+			for (const name of c.expectMissing) expect(names).not.toContain(name)
+		}
+	})
+
+	it('lets planner schedule a reminder that fires a turn', async () => {
+		// A5: assert the fired reminder turn is charged to the org ledger once A5 lands.
+		const def = resolve(plannerTemplate, {
+			model: { id: '@cf/test/plain', fallbackId: '@cf/test/fallback' },
+		})
+		const agentId = await seedAgent(def)
+		const scheduled = JSON.parse(
+			await ask(
+				agentId,
+				`${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({
+					name: 'schedule_reminder',
+					input: { description: 'Review roadmap', when: { type: 'delayed', delayInSeconds: 300 } },
+				})}`,
+			),
+		) as { id: string; description: string }
+		expect(scheduled.description).toBe('Review roadmap')
+
+		const stub = await agent(agentId)
+		await stub.runReminder({ description: 'Review roadmap' }, {
+			id: scheduled.id,
+			callback: 'runReminder',
+			payload: { description: 'Review roadmap' },
+			type: 'delayed',
+			time: Math.floor(Date.now() / 1000) + 300,
+		} as never)
+
+		const { ws } = await connect(agentId)
+		await vi.waitFor(async () => {
+			const page = await call<{
+				messages: Array<{ role: string; parts: Array<{ text?: string }> }>
+			}>(ws, 'getHistoryPage')
+			const texts = page.messages.flatMap((m) => m.parts.map((p) => p.text ?? ''))
+			expect(texts.some((t) => t.includes('Review roadmap') && t.includes('due now'))).toBe(true)
+			expect(texts.some((t) => t === STUB_REPLY.join(''))).toBe(true)
+		})
+		ws.close()
+	})
+
+	it('keeps support product block read-only to the model', async () => {
+		const def = resolve(supportTemplate, {
+			model: { id: '@cf/test/plain', fallbackId: '@cf/test/fallback' },
+			blocks: [
+				{
+					label: 'product',
+					description: 'Read-only product details, FAQs and policies filled in by an admin',
+					maxTokens: 8_000,
+					writable: false,
+					initial: 'Refunds are honored within 30 days.',
+				},
+			],
+		})
+		const agentId = await seedAgent(def)
+		await ask(agentId, 'What is our refund policy?')
+		const seen = await (await agent(agentId)).lastTurnToolsForTest()
+		expect(seen.system).toContain('product')
+		expect(seen.system).toContain('[readonly]')
+		expect(seen.system).toContain('Refunds are honored within 30 days.')
+		expect(seen.tools).not.toContain('set_context')
 	})
 })
