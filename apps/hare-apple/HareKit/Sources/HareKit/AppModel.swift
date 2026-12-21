@@ -13,6 +13,8 @@ public final class AppModel {
 	public private(set) var errorMessage: String?
 
 	private let client: any HareClient
+	/// Bumped on sign-out, so a load that started before it drops its result.
+	private var session = 0
 
 	public init(client: any HareClient) {
 		self.client = client
@@ -29,6 +31,7 @@ public final class AppModel {
 	}
 
 	public func signOut() {
+		session += 1
 		isSignedIn = false
 		orgs = []
 		agents = []
@@ -37,8 +40,11 @@ public final class AppModel {
 	}
 
 	public func loadOrgs() async {
+		let session = session
 		do {
-			orgs = try await client.orgs()
+			let orgs = try await client.orgs()
+			guard isSignedIn, session == self.session else { return }
+			self.orgs = orgs
 			if selectedOrgID == nil || !orgs.contains(where: { $0.id == selectedOrgID }) {
 				selectedOrgID = orgs.first?.id
 			}
@@ -54,8 +60,12 @@ public final class AppModel {
 			selectedAgentID = nil
 			return
 		}
+		let session = session
 		do {
-			agents = try await client.agents(orgId: orgID)
+			let agents = try await client.agents(orgId: orgID)
+			// A slower response for an org that is no longer selected, or from before sign-out, is stale.
+			guard isSignedIn, session == self.session, selectedOrgID == orgID else { return }
+			self.agents = agents
 			if !agents.contains(where: { $0.id == selectedAgentID }) { selectedAgentID = nil }
 		} catch {
 			errorMessage = error.localizedDescription
