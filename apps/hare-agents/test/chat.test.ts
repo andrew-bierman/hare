@@ -21,6 +21,7 @@ import {
 	PRIMARY_DOWN,
 	SLOW_WORD,
 	STUB_REPLY,
+	TOOL_CALL_PREFIX,
 	WHICH_MODEL,
 } from './stub'
 import type { HareChat as TestHareChat } from './worker'
@@ -212,5 +213,133 @@ describe('HareChat', () => {
 		await done(frames, request)
 		expect(String(frames.filter((f) => f.id === request).at(-1)!.body)).toMatch(/suspended/)
 		ws.close()
+	})
+
+	it('hides disabled tools from both the active list and tool search', async () => {
+		const agentId = await seedAgent(
+			definition({
+				tools: {
+					toolSearch: true,
+					webSearch: false,
+					webFetch: false,
+					reminders: true,
+					historySearch: false,
+					workspace: false,
+				},
+			}),
+		)
+		const foundWeb = JSON.parse(
+			await ask(agentId, `${TOOL_CALL_PREFIX}search_tools:${JSON.stringify({ query: 'web' })}`),
+		) as { tools: Array<{ name: string }> }
+		expect(foundWeb.tools).toEqual([])
+
+		const calledDisabled = await ask(
+			agentId,
+			`${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({ name: 'web_search', input: { query: 'hare' } })}`,
+		)
+		expect(calledDisabled).toContain('no tool named web_search')
+
+		const foundReminders = JSON.parse(
+			await ask(
+				agentId,
+				`${TOOL_CALL_PREFIX}search_tools:${JSON.stringify({ query: 'reminder' })}`,
+			),
+		) as { tools: Array<{ name: string }> }
+		expect(foundReminders.tools.map((t) => t.name)).toContain('schedule_reminder')
+
+		const seen = await (await agent(agentId)).lastTurnToolsForTest()
+		expect(seen.tools).toContain('search_tools')
+		expect(seen.tools).toContain('call_tool')
+		expect(seen.tools).not.toContain('web_search')
+		expect(seen.tools).not.toContain('web_fetch')
+		expect(seen.tools).not.toContain('search_history')
+		expect(seen.system).not.toContain('available file tools')
+	})
+
+	it('caps tool results at tools.maxResultChars', async () => {
+		const agentId = await seedAgent(definition({ tools: { maxResultChars: 500 } }))
+		const result = await ask(agentId, `${TOOL_CALL_PREFIX}huge_tool:{}`)
+		expect(result.length).toBeLessThanOrEqual(500)
+		expect(result).toContain('[truncated 2000 chars]')
+	})
+
+	it('fires a reminder as a new turn', async () => {
+		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
+		const scheduled = JSON.parse(
+			await ask(
+				agentId,
+				`${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({
+					name: 'schedule_reminder',
+					input: { description: 'Check deploys', when: { type: 'delayed', delayInSeconds: 300 } },
+				})}`,
+			),
+		) as { id: string; description: string }
+		expect(scheduled.description).toBe('Check deploys')
+
+		const stub = await agent(agentId)
+		await stub.runReminder({ description: 'Check deploys' }, {
+			id: scheduled.id,
+			callback: 'runReminder',
+			payload: { description: 'Check deploys' },
+			type: 'delayed',
+			time: Math.floor(Date.now() / 1000) + 300,
+		} as never)
+
+		const { ws } = await connect(agentId)
+		await vi.waitFor(async () => {
+			const page = await call<{
+				messages: Array<{ role: string; parts: Array<{ text?: string }> }>
+			}>(ws, 'getHistoryPage')
+			const texts = page.messages.flatMap((m) => m.parts.map((p) => p.text ?? ''))
+			expect(texts.some((t) => t.includes('Check deploys') && t.includes('due now'))).toBe(true)
+			expect(texts.some((t) => t === STUB_REPLY.join(''))).toBe(true)
+		})
+		ws.close()
+	})
+
+	it('enforces reminder interval and per-agent count limits', async () => {
+		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
+		const tooSoon = await ask(
+			agentId,
+			`${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({
+				name: 'schedule_reminder',
+				input: { description: 'Too soon', when: { type: 'delayed', delayInSeconds: 60 } },
+			})}`,
+		)
+		expect(tooSoon).toContain('5 minutes')
+
+		const badCron = await ask(
+			agentId,
+			`${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({
+				name: 'schedule_reminder',
+				input: { description: 'Too frequent', when: { type: 'cron', cron: '*/2 * * * *' } },
+			})}`,
+		)
+		expect(badCron).toContain('every 5 minutes')
+
+		for (let i = 0; i < 10; i++) {
+			const created = JSON.parse(
+				await ask(
+					agentId,
+					`${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({
+						name: 'schedule_reminder',
+						input: {
+							description: `Reminder ${i}`,
+							when: { type: 'delayed', delayInSeconds: 300 + i },
+						},
+					})}`,
+				),
+			) as { id?: string }
+			expect(created.id).toBeTruthy()
+		}
+
+		const overflow = await ask(
+			agentId,
+			`${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({
+				name: 'schedule_reminder',
+				input: { description: 'Eleventh', when: { type: 'delayed', delayInSeconds: 600 } },
+			})}`,
+		)
+		expect(overflow).toContain('at most 10')
 	})
 })

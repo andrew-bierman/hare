@@ -28,24 +28,69 @@ import {
 } from '@hare/definition'
 import {
 	answeringModel,
+	capToolResult,
+	checkReminderLimit,
 	compactionDue,
+	createToolSearchTools,
 	type HistoryPageRequest,
+	MAX_SEARCH_LIMIT,
 	messageTimes,
 	pageRawHistory,
 	type ReasoningEffort,
+	reminderPrompt,
+	SEARCH_TOOL_NAMES,
 	searchThread,
 	sqlHistoryStore,
 } from '@hare/kit'
-import { callable } from 'agents'
+import { callable, type Schedule } from 'agents'
 import type { ContextConfig } from 'agents/context'
 import { createAI, type FallbackLeg, type ModelOptions } from 'agents/models/ai-sdk'
+import { scheduleSchema } from 'agents/schedule'
 import { createCompactFunction } from 'agents/sessions'
-import { generateText, type LanguageModel } from 'ai'
-import type { z } from 'zod'
+import { webFetchTool } from 'agents/webfetch/ai-sdk'
+import { webSearchTool } from 'agents/websearch/ai-sdk'
+import { generateText, type LanguageModel, type Tool, type ToolSet, tool } from 'ai'
+import { z } from 'zod'
 
 /** A turn the agent may not run: unknown agent, no saved version, or the agent or its org suspended. */
 export class AgentUnavailableError extends Error {
 	override name = 'AgentUnavailableError'
+}
+
+/** The schedule callback reminders run; platform schedules use others and stay out of the model's reach. */
+const REMINDER_CALLBACK = 'runReminder'
+
+type ReminderPayload = { description: string }
+
+/** Tool names Think adds for the workspace sandbox. */
+const WORKSPACE_TOOL_NAMES = new Set([
+	'read',
+	'ls',
+	'find',
+	'grep',
+	'write',
+	'edit',
+	'delete',
+	'exec',
+	'publish',
+])
+
+/** The line Think's capability block adds when workspace tools are in the turn's tool set. */
+const WORKSPACE_CAPABILITY_LINE =
+	'- You can inspect and edit the agent workspace using the available file tools.\n'
+
+/** Switchable tools that go into the tool-search catalog when enabled. */
+const CATALOG_TOOL_NAMES = new Set([
+	'web_search',
+	'web_fetch',
+	'schedule_reminder',
+	'list_reminders',
+	'cancel_reminder',
+	...WORKSPACE_TOOL_NAMES,
+])
+
+function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+	return typeof (value as AsyncIterable<unknown> | null)?.[Symbol.asyncIterator] === 'function'
 }
 
 /** Schema defaults, for the moments before the agent's own definition has been read. */
@@ -82,6 +127,10 @@ export class HareChat extends Think<Env> {
 
 	#loaded: Loaded | undefined
 	#compactDue = false
+	/** What tool search reaches this turn; replaced in beforeTurn before any tool runs. */
+	#reachable: Record<string, Tool> = {}
+	/** The last tool built under each name, so call_tool renders its output as that tool would. */
+	#renderers = new Map<string, Tool>()
 
 	/** `{agentId}.{userId}`: the route guard only admits a token whose agent and user name this instance. */
 	#identity() {
@@ -258,6 +307,207 @@ export class HareChat extends Think<Env> {
 		return { loaded, model: this.languageModel(this.#spec(loaded.def.model.id, turn, true)) }
 	}
 
+	/**
+	 * Tools of the agent's own, alongside Think's. Their definitions never change;
+	 * which ones are enabled and reachable is decided per turn in beforeTurn.
+	 */
+	override getTools(): ToolSet {
+		return {
+			...createToolSearchTools(
+				() => this.#reachable,
+				(name) => this.#renderers.get(name),
+			),
+			search_history: tool({
+				description:
+					'Full-text search over the whole conversation with the user, including earlier parts no longer in your context. Matches the query as a phrase; use a distinctive word or two. Returns matching messages, best first, with a short snippet and when each was written.',
+				inputSchema: z.object({
+					query: z.string().describe('Word or phrase to find'),
+					limit: z
+						.number()
+						.int()
+						.min(1)
+						.max(MAX_SEARCH_LIMIT)
+						.optional()
+						.describe('Most matches to return; default 10'),
+				}),
+				execute: async ({ query, limit }) => ({
+					query: query.trim(),
+					matches: (await this.searchHistory(query, limit)).map((match) => ({
+						...match,
+						createdAt: match.createdAt === null ? null : new Date(match.createdAt).toISOString(),
+					})),
+				}),
+			}),
+		}
+	}
+
+	/**
+	 * Definition-driven turn tools (plan §5, ported from Tern `#turnTools`).
+	 * Disabled tools are omitted from both `activeTools` and tool search, and
+	 * every enabled tool's result is capped at `def.tools.maxResultChars`.
+	 */
+	#turnTools(
+		ctx: TurnContext,
+		def: AgentDefinition,
+		activeTools: string[] | undefined,
+	): Pick<TurnConfig, 'tools' | 'activeTools' | 'instructions'> {
+		const own = this.#definitionTools(def)
+		const all: ToolSet = { ...ctx.tools, ...own }
+		const enabledMap: Record<string, boolean> = {
+			web_search: def.tools.webSearch,
+			web_fetch: def.tools.webFetch,
+			schedule_reminder: def.tools.reminders,
+			list_reminders: def.tools.reminders,
+			cancel_reminder: def.tools.reminders,
+			search_history: def.tools.historySearch,
+		}
+		for (const name of WORKSPACE_TOOL_NAMES) enabledMap[name] = def.tools.workspace
+
+		const catalog: Record<string, Tool> = {}
+		const direct: string[] = []
+		const candidateNames = new Set([
+			...(activeTools ?? Object.keys(ctx.tools)),
+			...Object.keys(own),
+		])
+		for (const name of candidateNames) {
+			const found = all[name]
+			if (!found || (SEARCH_TOOL_NAMES as readonly string[]).includes(name)) continue
+			if (name in enabledMap && !enabledMap[name]) continue
+			if (CATALOG_TOOL_NAMES.has(name)) {
+				catalog[name] = found
+			} else {
+				direct.push(name)
+			}
+		}
+
+		this.#reachable = catalog
+		for (const [name, found] of Object.entries(catalog)) this.#renderers.set(name, found)
+
+		const active = def.tools.toolSearch
+			? [...direct, ...SEARCH_TOOL_NAMES]
+			: [...direct, ...Object.keys(catalog)]
+		const exposed = new Set([...active, ...Object.keys(catalog)])
+		const max = def.tools.maxResultChars
+		const capped: ToolSet = {}
+		for (const name of exposed) {
+			const found = all[name]
+			if (!found?.execute) continue
+			const execute = found.execute
+			capped[name] = {
+				...found,
+				execute: async (input: unknown, options: Parameters<typeof execute>[1]) => {
+					const output = await execute(input as never, options)
+					return isAsyncIterable(output) ? output : capToolResult(output, max)
+				},
+			} as typeof found
+		}
+
+		return {
+			tools: capped,
+			activeTools: active,
+			// Think describes the workspace tools whenever they are in the tool set; drop that line when they are off.
+			...(!def.tools.workspace &&
+				ctx.system.includes(WORKSPACE_CAPABILITY_LINE) && {
+					instructions: ctx.system.replace(WORKSPACE_CAPABILITY_LINE, ''),
+				}),
+		}
+	}
+
+	/** Switchable tools built per turn according to the agent definition. */
+	#definitionTools(def: AgentDefinition): ToolSet {
+		const tools: ToolSet = {}
+		if (def.tools.webSearch) {
+			// A5: charge web_search per call against the org ledger.
+			tools.web_search = webSearchTool({
+				binding: this.getAIBinding(),
+				gateway: this.env.AI_GATEWAY_ID,
+			})
+		}
+		if (def.tools.webFetch) {
+			tools.web_fetch = webFetchTool({ binding: this.getAIBinding() })
+		}
+		if (def.tools.reminders) {
+			Object.assign(tools, this.#reminderTools(def))
+		}
+		return tools
+	}
+
+	#reminderTools(def: AgentDefinition): ToolSet {
+		const view = (s: Schedule<ReminderPayload>) => ({
+			id: s.id,
+			description: s.payload.description,
+			type: s.type,
+			nextAt: new Date(s.time * 1000).toISOString(),
+			...(s.type === 'cron' && { cron: s.cron }),
+		})
+		const reminders = () =>
+			this.getSchedules<ReminderPayload>().filter((s) => s.callback === REMINDER_CALLBACK)
+		return {
+			schedule_reminder: tool({
+				description:
+					'Set a reminder or a recurring check-in. When it comes due it wakes you as a new turn carrying its description. ' +
+					'Use `delayed` for a relative time (in 20 minutes), `scheduled` for a date and time (ISO 8601 with an offset; list_reminders gives the current time and timezone), or `cron` for a recurring one (five fields, UTC).',
+				inputSchema: scheduleSchema,
+				execute: async ({ description, when }) => {
+					checkReminderLimit({ existingCount: reminders().length, when })
+					let at: Date | string | number
+					if (when.type === 'scheduled') at = new Date(when.date)
+					else if (when.type === 'delayed') at = when.delayInSeconds
+					else if (when.type === 'cron') at = when.cron
+					else throw new Error('Say when the reminder should come due')
+					return view(await this.schedule<ReminderPayload>(at, REMINDER_CALLBACK, { description }))
+				},
+			}),
+			list_reminders: tool({
+				description:
+					'List the reminders and recurring check-ins you have set, with the current time and timezone.',
+				inputSchema: z.object({}),
+				execute: async () => ({
+					now: new Date().toISOString(),
+					timezone: def.timezone,
+					reminders: reminders().map(view),
+				}),
+			}),
+			cancel_reminder: tool({
+				description: 'Cancel a reminder or recurring check-in by its id, from list_reminders.',
+				inputSchema: z.object({ id: z.string() }),
+				execute: async ({ id }) => {
+					if (!reminders().some((s) => s.id === id)) throw new Error(`No reminder with id ${id}`)
+					return { cancelled: await this.cancelSchedule(id) }
+				},
+			}),
+		}
+	}
+
+	/** A reminder came due: submit it as a new turn, idempotent on the schedule id and fire time. */
+	async runReminder(payload: ReminderPayload, schedule: Schedule<ReminderPayload>) {
+		// A5: gate and charge reminder turns through the ledger (keyed by schedule id + fire time).
+		const message = {
+			id: crypto.randomUUID(),
+			role: 'user' as const,
+			parts: [
+				{
+					type: 'text' as const,
+					text: reminderPrompt({
+						description: payload.description,
+						recurring: schedule.type === 'cron' || schedule.type === 'interval',
+					}),
+				},
+			],
+			metadata: {
+				source: 'schedule',
+				scheduleId: schedule.id,
+				firedAt: Date.now(),
+			},
+		}
+		await this.runTurn({
+			mode: 'submit',
+			input: message,
+			idempotencyKey: `schedule:${schedule.id}:${schedule.time}`,
+			metadata: { source: 'schedule', scheduleId: schedule.id },
+		})
+	}
+
 	/** Reloads the definition and refuses the turn when the agent may not run. Runs for every attempt. */
 	override async beforeTurn(ctx: TurnContext): Promise<TurnConfig | void> {
 		const turn = ctx.requestId ?? null
@@ -269,8 +519,10 @@ export class HareChat extends Think<Env> {
 				VALUES (${turn}, ${row.versionId}, ${def.model.id}, ${Date.now()})`
 		}
 		const config = await super.beforeTurn(ctx)
+		const tools = this.#turnTools(ctx, def, config?.activeTools)
 		return {
 			...config,
+			...tools,
 			model,
 			maxSteps: def.loop.maxSteps,
 		}

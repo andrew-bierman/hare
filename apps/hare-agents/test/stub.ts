@@ -12,3 +12,5 @@ export const BIG_INPUT_WORD = 'hugeprompt'
 export const STUB_SUMMARY = 'Summary of the earlier conversation.'
 /** A model the fake binding never answers in time: it fails once the gateway's request timeout passes. */
 export const HUNG_MODEL = '@cf/test/hung'
+/** Prefix that asks the stub model to invoke a tool (`call:<name>:<json>`) and then echo its result. */
+export const TOOL_CALL_PREFIX = 'call:'
