@@ -5,12 +5,12 @@
 // (`apiV1*`) and are published as JSON Schema.
 
 import { type Db, type ModelKind, offeredModels } from '@hare/data'
-import { member, organization, user } from '@hare/data/auth-schema'
+import { member, user } from '@hare/data/auth-schema'
 import { readJwks } from '@hare/data/connect'
 import { type CatalogModel, PUBLISHED_SCHEMAS } from '@hare/definition'
 import type { HareMode, ModelSearch } from '@hare/kit'
 import { APIError } from 'better-auth/api'
-import { and, asc, eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { createLocalJWKSet, jwtVerify } from 'jose'
 import { type Auth, apiAudience } from './auth'
 import type { OrgRole } from './auth-guards'
@@ -80,25 +80,6 @@ async function requireApiMember(
 	return { user: caller, role }
 }
 
-async function me(ctx: ApiCtx & { request: Request }) {
-	const caller = await requireBearer(ctx)
-	const orgs = await ctx.db
-		.select({
-			id: organization.id,
-			name: organization.name,
-			slug: organization.slug,
-			role: member.role,
-		})
-		.from(member)
-		.innerJoin(organization, eq(organization.id, member.organizationId))
-		.where(eq(member.userId, caller.id))
-		.orderBy(asc(member.createdAt))
-	return {
-		user: { id: caller.id, name: caller.name, email: caller.email, image: caller.image ?? null },
-		orgs,
-	}
-}
-
 type Route = {
 	method: 'GET' | 'POST'
 	pattern: RegExp
@@ -106,7 +87,6 @@ type Route = {
 }
 
 const ROUTES: Route[] = [
-	{ method: 'GET', pattern: /^\/me$/, run: (ctx) => me(ctx) },
 	{
 		method: 'GET',
 		pattern: /^\/catalog\/([^/]+)$/,

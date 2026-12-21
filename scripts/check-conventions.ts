@@ -5,20 +5,11 @@ import path from 'node:path'
 
 const repoRoot = path.resolve(import.meta.dirname, '..')
 
-/** Files currently allowed to call `createServerFn`. This list may only shrink. */
-export const SERVER_FN_ALLOWLIST = new Set([
-	'apps/hare-web/src/lib/admin.ts',
-	'apps/hare-web/src/lib/auth-config.ts',
-	'apps/hare-web/src/lib/connect.ts',
-	'apps/hare-web/src/lib/landing.ts',
-	'apps/hare-web/src/lib/usage.ts',
-])
+/** Files currently allowed to call `createServerFn`. Empty: all ops live in @hare/core. */
+export const SERVER_FN_ALLOWLIST = new Set<string>()
 
 /** Files allowed to import `*.server.ts` at runtime (server-only modules and API routes). */
-export const SERVER_IMPORT_ALLOWLIST = new Set([
-	...SERVER_FN_ALLOWLIST,
-	'apps/hare-web/src/routes/api/v1/$.ts',
-])
+export const SERVER_IMPORT_ALLOWLIST = new Set(['apps/hare-web/src/routes/api/v1/$.ts'])
 
 /** Single catalog/fallback module allowed to contain hardcoded model ID string literals. */
 export const MODEL_ID_ALLOWLIST = new Set(['packages/kit/src/catalog.ts'])

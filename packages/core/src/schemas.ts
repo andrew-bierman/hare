@@ -99,3 +99,43 @@ export const SetOrgVoiceInput = SetOrgVoiceBody.extend({
 	orgId: z.string().min(1),
 })
 export type SetOrgVoiceInput = z.infer<typeof SetOrgVoiceInput>
+
+export const SignInConfigOutput = z.object({
+	mode: z.enum(['hosted', 'self']),
+	githubConfigured: z.boolean(),
+	emailPasswordEnabled: z.boolean(),
+})
+export type SignInConfig = z.infer<typeof SignInConfigOutput>
+
+export const PricedChatModelSchema = z.object({
+	id: z.string(),
+	label: z.string(),
+	kind: z.literal('chat'),
+	price: z.object({
+		input: z.number(),
+		cachedInput: z.number().optional(),
+		output: z.number(),
+	}),
+})
+export type PricedChatModel = z.infer<typeof PricedChatModelSchema>
+
+export const PricedVoiceModelSchema = z.object({
+	id: z.string(),
+	label: z.string(),
+	kind: z.enum(['tts', 'stt']),
+	/** Marked-up integer micro-USD keyed by the catalog's exact unit string. */
+	price: z.record(z.string(), z.number()),
+})
+export type PricedVoiceModel = z.infer<typeof PricedVoiceModelSchema>
+
+export const LandingDataOutput = z.discriminatedUnion('launched', [
+	z.object({ launched: z.literal(false) }),
+	z.object({
+		launched: z.literal(true),
+		markupBps: z.number(),
+		chat: z.array(PricedChatModelSchema),
+		tts: z.array(PricedVoiceModelSchema),
+		stt: z.array(PricedVoiceModelSchema),
+	}),
+])
+export type LandingData = z.infer<typeof LandingDataOutput>

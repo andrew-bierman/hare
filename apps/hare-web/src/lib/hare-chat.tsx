@@ -100,7 +100,7 @@ function HareAgentTokenProvider({
 	const queryClient = useQueryClient()
 	const tokenQuery = useQuery({
 		queryKey: ['connect-token', agentId],
-		queryFn: async () => (await connectToken({ data: { agentId } })).token,
+		queryFn: async () => (await connectToken({ agentId })).token,
 		staleTime: Number.POSITIVE_INFINITY,
 		refetchOnWindowFocus: false,
 		refetchInterval: false,
