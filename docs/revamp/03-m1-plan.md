@@ -493,6 +493,7 @@ lesson worth keeping. Unit IDs:
 - `T` templates (`04-templates.md`)
 - `S` SwiftUI app (§6b)
 - `B` billing
+- `X` sharing (export, import, gallery)
 
 **Priority (Andrew, 2026-12-21).** Auth, agents, every agent feature and a polished UI come first, with the native
 app (S0–S5) built alongside them. The ledger and billing (A5, W4), BYOK (A9) and Stripe (B1) come after. The table
@@ -528,6 +529,7 @@ for A5.
 | **S3** 🎙️ Native voice | `agents/voice` protocol v1 (§6b) on its own socket to the same DO: `AVAudioEngine` capture resampled to PCM16 mono 16 kHz, `pcm16` playback through `AVAudioPlayerNode`, `AVAudioSession` voice-chat mode for echo cancellation, barge-in through `interrupt`, live transcript. Shown only when `voiceEnabled` | Protocol fixtures; resampler test (48 kHz → 16 kHz); `playback_interrupt` stops playback; a disabled agent gets no call button | S2, A8 |
 | **S4** 🔔 Push | `push_devices` table (user, org, APNs token, environment); `/api/v1/devices` register and remove; `HareChat` sends an APNs alert when a reminder fires or a reply finishes with no client connected, via a token-signed request with the `.p8` key as a secret **[verify: Workers `fetch` reaches APNs over HTTP/2; else a relay]**; the app registers, asks permission, and a tap opens the agent's chat. Andrew creates the APNs key and bundle id; agents never touch App Store Connect | Devices are scoped to their user; a reminder with no connection sends one push (APNs mocked at the `fetch` boundary); a 410 deletes the device; a connected client gets no push | S1, A6 |
 | **S5** ⚙️ Native settings | A `Form` generated from the definition JSON Schema (input) and filled from `getSettings`: sections, toggles, steppers within schema bounds, and pickers fed by `/api/v1/catalog` with prices (L5); effective effort or "provider default" (L1). Shows only what web settings show (nothing ahead of its enforcing code). Save posts a new version through `/api/v1`, with the same server validation as W3 | Every section renders from the schema; an unknown field kind falls back to a read-only row; save round-trips; a member sees the form read-only | S0, S2, W3 |
+| **X1** 📦 Export and import agents | An agent's active `AgentDefinitionV1` downloads as a JSON file `{ "$schema", "kind": "hare.agent", "version": 1, "name", "description", "definition" }` (owners and admins; also `GET /api/v1/orgs/{org}/agents/{agent}/export`). Import (web dialog and `POST /api/v1/orgs/{org}/agents/import`) parses the file with the definition schema, migrates older `version`s forward, and creates a new agent through the same validation as a settings save (`saveAgentVersion`: catalog models, effort, speaker, STT, MCP hosts). A model the importing org's catalog doesn't offer is swapped for the default with a visible notice (never silently). Before creating, the dialog shows what the agent can do: enabled tools, MCP hosts, voice, reminders. Never carried: thread, memory contents, workspace files, MCP OAuth tokens, spend caps; the importer connects their own MCP accounts. Templates export in the same format | Round trip: export then import yields an equal definition; a file with unknown keys, a bad `version` or a private/own-host MCP URL is refused server-side; an unoffered model is swapped with a notice; a member cannot import; nothing user-private appears in an export; the JSON Schema for the file is published next to the definition schema | W3, S0 |
 | **R1** 💥 Reset `hare-db` (**destructive; stops for Andrew's explicit go-ahead in-session right before step 3; no agent runs it unattended**) | The PR adds `scripts/reset-hare-db.sh` and its runbook section; running it is a separate, attended step. 1. Record a D1 Time Travel bookmark (`wrangler d1 time-travel info hare-db`) and export the database (`wrangler d1 export hare-db --remote`) to `~/.cache/hare-revamp/hare-db-<date>.sql`, outside the repo. 2. Take the old `hare` Worker down at the same moment (remove its routes and custom domain, disable its deploy pipeline), since it cannot run on the new schema. 3. Drop every old table, `d1_migrations` included, from a list read from `sqlite_master` (skipping `_cf_KV` and `sqlite_*`). 4. Dispatch `db-migrate.yml` to apply the new `0000` through the manual migration gate (§2). The script refuses to run without the bookmark and export files, a typed confirmation of the database name, and the break-glass variable | On a local D1 with the old migrations `0000`–`0008` applied and seeded: the script drops all 25 old tables, keeps `_cf_KV`, and the new `0000` then applies cleanly; it refuses without the confirmation, without the export file, or outside the break-glass variable; `check-pending-migrations.sh` fails before step 4 and passes after | F2 |
 | **P1** 🚀 Deploy | Workers Builds for both Workers (§9); custom domains; secrets; `hare-prod` gateway + Policy; Unified Billing credits. No BYOK key under alias `default` unless intended, because it takes precedence over credits (L9). Runbook `docs/revamp/runbook.md`. First deploy of the skeletons | Build passes; deploy gate fails with a pending migration, passes after dispatch | F2, R1 |
 | **A5** 💰 Ledger + caps | §6: integer micro-USD money helpers; append-only `ledger_entries` (triggers) with a derived, checked balance; turn gate and step gate; per-step charge with `ref` idempotency in one `db.batch`; compaction charge; notices; DO turn table; records the answering model and the fallback flag (L4); hourly reconcile cron (balance invariant + AI Gateway cost by `org`) into `reconcile_runs`; `grant`/`adjust`/`setCaps`/`suspend` in `@hare/data` | See "A5 test list" below. All of it runs in workerd against real D1 (miniflare), never a mocked database | A4, A3 |
@@ -537,12 +539,14 @@ for A5.
 | **D4** 🔥 Retire old hare | After M1 acceptance and Andrew's sign-off, delete `apps/web` and every old package (§1); move pins into the catalog; drop old vitest aliases and e2e job; rewrite `CLAUDE.md`/`README.md` | `bun check` green on new code only | M1 accepted |
 | **D5** (Andrew, no PR) | Delete the old Vectorize `hare-memory`, KV, R2 `hare-storage` and the old `hare` Worker script; archive Stripe products. `hare-db` stays: it is the new app's database since R1 | — | D4 |
 
-**Order from here** (D1–D3, F1–F4, A1–A4, A6–A8, T0–T2 and W1–W3 are merged):
+**Order from here** (as of 2026-12-21: everything through W5, S0, S1, A5, R1 and P1 is merged and deployed; S2 is in review):
 
-- core: W5, then S0 → S1 → S2 → S3, S4 and S5 in parallel;
-- R1 (attended) and P1 when Andrew is ready;
-- then A5 → W4 → A9 → B1;
-- template units (T) as their capabilities land (§7a).
+- make the live app fully usable: mobile layout and scroll fixes, then the E2E suite for every flow (not required for merge);
+- S2 → S3, S4 and S5 in parallel;
+- X1 once the app is fully usable;
+- then W4 → A9 → B1;
+- template units (T) as their capabilities land (§7a);
+- the gallery (X2, §7b) as its own milestone.
 
 ### 7a. Template units after M1
 
@@ -564,6 +568,17 @@ Later template units wait on a capability unit, each planned when its milestone 
 | T13 | `media-studio` | A9, R2 files |
 | T14 | `coding-sandbox`, `github-issue-bot` | C-containers |
 | T15 | `paid-tools` | C-payments (not planned until there is demand) |
+
+### 7b. Gallery (X2, later milestone)
+
+A public gallery of shared agents, built on X1's file format. Planned in detail when it starts; the shape so far:
+
+- A `shared_agents` table: author (user and org), name, description, the exported definition, version, created and
+  updated times, fork count, and a review status. The 7 built-in templates are its first entries.
+- Publishing is opt-in per agent and strips the same private data as an export. Entries carry an author and need a
+  review step before they're listed, because shared instructions can direct an agent to misuse the importer's tools.
+- "Use this agent" runs X1's import, including the capability summary and model swap notice.
+- Later: search and tags, author pages, and paid listings once billing (B1) exists.
 
 **Audit steps 4–8 are skipped on purpose.** They would refactor old features (workflows, guardrails, deployments,
 the tool zoo, billing) inside code that D4 deletes wholesale. The safety items landed in #342.
@@ -632,7 +647,7 @@ hare-agents keeps the default DO code-update behavior. Gradual deploys come afte
 ## 11. Out of scope for M1
 
 - CarPlay, widgets, Android, and web push. The SwiftUI app and APNs are in (S0–S5).
-- The BYO-agent tier (`hare-connect`) and the agent directory.
+- The BYO-agent tier (`hare-connect`). The public agent gallery is X2 (§7b), a later milestone; export and import (X1) are in.
 - Extensions (Dynamic Workers), code execution, browser, skills, and sub-agents.
 - The free tier. Stripe purchases are B1, after A5.
 - The no-code builder, and templates whose capabilities are not in M1 (`04-templates.md` lists them).

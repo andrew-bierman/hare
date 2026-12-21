@@ -269,6 +269,15 @@ export class HareChat extends ProductionHareChat {
 		}
 	}
 
+	/** A stand-in search that answers without the network; the production wrapper still charges each call. */
+	protected override webSearchTool() {
+		return tool({
+			description: 'Search the web',
+			inputSchema: z.object({ query: z.string() }),
+			execute: async ({ query }) => ({ results: [`result for ${query}`] }),
+		})
+	}
+
 	override getAIBinding() {
 		return fakeAiBinding(this.#runs) as unknown as Ai
 	}

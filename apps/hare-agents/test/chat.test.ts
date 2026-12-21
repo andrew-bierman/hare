@@ -18,6 +18,7 @@ import {
 	ask,
 	CATALOG,
 	call,
+	chargesOf,
 	connect,
 	definition,
 	done,
@@ -27,8 +28,10 @@ import {
 	type LoggedFrame,
 	type ProtocolFixture,
 	protocolFixture,
+	ledgerOf,
 	publish,
 	seedAgent,
+	seedBillingOrg,
 	seedOrg,
 	sendChat,
 	serveFakes,
@@ -213,6 +216,12 @@ describe('HareChat', () => {
 		await done(frames, sendChat(ws, BIG_INPUT_WORD).request)
 		await vi.waitFor(async () =>
 			expect((await stub.stubCallsForTest()).summaries).toBeGreaterThan(before),
+		)
+		// The summary is charged on its own meter at the summarizing (fallback) model's price.
+		await vi.waitFor(async () =>
+			expect((await chargesOf(agentId)).filter((c) => c.meter === 'compaction')).toEqual([
+				expect.objectContaining({ model: '@cf/test/fallback', microUsd: -4 }),
+			]),
 		)
 		ws.close()
 	})
@@ -418,8 +427,7 @@ describe('HareChat', () => {
 		}
 	})
 
-	it('lets planner schedule a reminder that fires a turn', async () => {
-		// A5: assert the fired reminder turn is charged to the org ledger once A5 lands.
+	it('lets planner schedule a reminder that fires a turn, charged like any turn', async () => {
 		const def = resolve(plannerTemplate, {
 			model: { id: '@cf/test/plain', fallbackId: '@cf/test/fallback' },
 		})
@@ -434,6 +442,7 @@ describe('HareChat', () => {
 			),
 		) as { id: string; description: string }
 		expect(scheduled.description).toBe('Review roadmap')
+		const chargedBefore = (await chargesOf(agentId)).length
 
 		const stub = await agent(agentId)
 		await stub.runReminder({ description: 'Review roadmap' }, {
@@ -453,6 +462,8 @@ describe('HareChat', () => {
 			expect(texts.some((t) => t.includes('Review roadmap') && t.includes('due now'))).toBe(true)
 			expect(texts.some((t) => t === STUB_REPLY.join(''))).toBe(true)
 		})
+		await vi.waitFor(async () => expect((await chargesOf(agentId)).length).toBe(chargedBefore + 1))
+		expect((await chargesOf(agentId)).at(-1)).toMatchObject({ meter: 'tokens', microUsd: -4 })
 		ws.close()
 	})
 
@@ -578,6 +589,125 @@ async function found(agentId: string, query: string) {
 }
 
 const mcp = (...servers: Array<{ name: string; url: string }>) => definition({ mcp: { servers } })
+
+describe('Ledger', () => {
+	/** 10 input and 5 output tokens at 0.1 and 0.4 $/M is 3 µ$; × 1.25 markup is 3.75, rounded up once to 4. */
+	const STEP_MICRO_USD = 4
+
+	const refusal = async (agentId: string) => {
+		const { ws, frames } = await connect(agentId)
+		const { request } = sendChat(ws, 'hello')
+		await done(frames, request)
+		ws.close()
+		const last = frames.filter((f) => f.id === request).at(-1)!
+		return last.error ? String(last.body) : null
+	}
+
+	it('charges each step at the answering model price and shows the turn cost and model', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		const agentId = await seedAgent(definition(), 'active', orgId)
+		await ask(agentId, 'hello')
+		const { charges, balance } = await ledgerOf(orgId)
+		expect(charges).toEqual([
+			expect.objectContaining({
+				meter: 'tokens',
+				microUsd: -STEP_MICRO_USD,
+				baseMicroUsd: 3,
+				model: '@cf/test/plain',
+				fallback: 0,
+			}),
+		])
+		expect(balance).toBe(1_000_000 - STEP_MICRO_USD)
+		const { ws } = await connect(agentId)
+		const [turn] = await call<Array<{ costMicroUsd: number; answeredBy: string }>>(
+			ws,
+			'getTurns',
+			[1],
+		)
+		expect(turn).toMatchObject({ costMicroUsd: STEP_MICRO_USD, answeredBy: '@cf/test/plain' })
+		ws.close()
+	})
+
+	it('charges a fallback turn at the fallback model price and flags it', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		const agentId = await seedAgent(definition(), 'active', orgId)
+		await ask(agentId, PRIMARY_DOWN)
+		expect((await ledgerOf(orgId)).charges).toEqual([
+			expect.objectContaining({
+				model: '@cf/test/fallback',
+				fallback: 1,
+				microUsd: -STEP_MICRO_USD,
+			}),
+		])
+	})
+
+	it('refuses with a notice at zero balance, at the agent cap and at the org cap, without calling the model', async () => {
+		const broke = await seedAgent(definition(), 'active', await seedBillingOrg({ balance: 0 }))
+		const stub = await agent(broke)
+		const before = (await stub.stubCallsForTest()).stream
+		expect(await refusal(broke)).toMatch(/Out of credits/)
+		expect((await stub.stubCallsForTest()).stream).toBe(before)
+
+		const capped = await seedAgent(
+			definition({ limits: { dailyCapUsd: 0 } }),
+			'active',
+			await seedBillingOrg({ balance: 1_000_000 }),
+		)
+		expect(await refusal(capped)).toMatch(/agent's daily spend cap/)
+
+		// The org cap is one step: the first turn spends it, the next is refused.
+		const orgId = await seedBillingOrg({ balance: 1_000_000, dailyCap: STEP_MICRO_USD })
+		const agentId = await seedAgent(definition(), 'active', orgId)
+		expect(await refusal(agentId)).toBeNull()
+		expect(await refusal(agentId)).toMatch(/organization's daily spend cap/)
+	})
+
+	it('lets one step overdraw a small balance, then stops the turn and refuses the next', async () => {
+		const orgId = await seedBillingOrg({ balance: 1 })
+		const agentId = await seedAgent(definition(), 'active', orgId)
+		const stub = await agent(agentId)
+		const before = (await stub.stubCallsForTest()).stream
+		// A tool call wants a second step; the step gate stops the turn after the first.
+		await ask(agentId, `${TOOL_CALL_PREFIX}huge_tool:{}`)
+		expect((await stub.stubCallsForTest()).stream).toBe(before + 1)
+		const { charges, balance } = await ledgerOf(orgId)
+		expect(charges).toHaveLength(1)
+		expect(balance).toBe(1 - STEP_MICRO_USD)
+		expect(balance).toBeGreaterThanOrEqual(-STEP_MICRO_USD)
+		expect(await refusal(agentId)).toMatch(/Out of credits/)
+	})
+
+	it('charges web search per call on top of the steps around it', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		const agentId = await seedAgent(definition({ tools: { webSearch: true } }), 'active', orgId)
+		await ask(
+			agentId,
+			`${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({ name: 'web_search', input: { query: 'hare' } })}`,
+		)
+		const { charges } = await ledgerOf(orgId)
+		// 5 000 µ$ platform price × 1.25 markup.
+		expect(charges.filter((c) => c.meter === 'web_search')).toEqual([
+			expect.objectContaining({ microUsd: -6_250, baseMicroUsd: 5_000 }),
+		])
+		expect(charges.filter((c) => c.meter === 'tokens')).toHaveLength(2)
+	})
+
+	it('gates a reminder turn like a user turn', async () => {
+		const orgId = await seedBillingOrg({ balance: 0 })
+		const agentId = await seedAgent(definition({ tools: { reminders: true } }), 'active', orgId)
+		const stub = await agent(agentId)
+		const before = (await stub.stubCallsForTest()).stream
+		await stub.runReminder({ description: 'Check deploys' }, {
+			id: 'reminder-1',
+			callback: 'runReminder',
+			payload: { description: 'Check deploys' },
+			type: 'delayed',
+			time: Math.floor(Date.now() / 1000),
+		} as never)
+		expect((await stub.stubCallsForTest()).stream).toBe(before)
+		expect((await ledgerOf(orgId)).charges).toHaveLength(0)
+	})
+})
 
 describe('MCP servers', () => {
 	it("connects the definition's servers and reaches their tools through tool search", async () => {
@@ -706,8 +836,7 @@ describe('MCP servers', () => {
 		expect((await found(agentId, 'ping')).some((n) => n.endsWith('secure_ping'))).toBe(true)
 	})
 
-	it('locks voice.enabled on voice-assistant and gates its calls by voice checks', async () => {
-		// A5: assert voice_sec is charged to the org ledger when a call ends once A5 lands.
+	it('locks voice.enabled on voice-assistant, gates its calls, and charges call seconds once', async () => {
 		const stubModel = { id: '@cf/test/plain', fallbackId: '@cf/test/fallback' } as const
 		expect(() => resolve(voiceAssistantTemplate, { voice: { enabled: false } })).toThrow(
 			LockedOverrideError,
@@ -733,6 +862,15 @@ describe('MCP servers', () => {
 			expect(allowed.allowed).toBe(true)
 			expect(allowed.onCallStartError).toBeNull()
 			expect(allowed.spoken).toBe('Hello world link')
+			// One second at 7 700 µ$/min is 128.3 µ$ base; × 1.25 markup rounds up once to 161 µ$.
+			const voice = (await chargesOf(agentId)).filter((c) => c.meter === 'voice_sec')
+			expect(voice).toHaveLength(1)
+			expect(voice[0]).toMatchObject({
+				microUsd: -161,
+				baseMicroUsd: 129,
+				model: '@cf/deepgram/flux',
+			})
+			expect(JSON.parse(voice[0]!.qty!)).toEqual({ seconds: 1, ttsChars: 0 })
 		} finally {
 			await env.DB.prepare('update org_billing set voice_enabled = 0 where organization_id = ?')
 				.bind('org-1')

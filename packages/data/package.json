@@ -24,6 +24,7 @@
 		"auth": "1.6.35",
 		"better-auth": "1.6.35",
 		"drizzle-kit": "0.31.11",
+		"fast-check": "5.0.1",
 		"vitest": "5.1.2",
 		"wrangler": "4.176.0"
 	}

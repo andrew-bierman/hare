@@ -14,11 +14,11 @@ Better Auth 1.6 runs in hare-web at `/api/auth/*` with GitHub sign-in and the `o
 | Name | Kind | Value |
 |---|---|---|
 | `BETTER_AUTH_SECRET` | secret | 32+ random bytes (`openssl rand -hex 32`) |
-| `GITHUB_CLIENT_ID` | secret | from the OAuth app |
+| `GITHUB_CLIENT_ID` | var (`wrangler.jsonc`) | `Ov23liI0fQGoxTDwT68B`, the "Hare" OAuth app in the Bierman-Collective org (public; `.dev.vars` overrides it locally) |
 | `GITHUB_CLIENT_SECRET` | secret | from the OAuth app |
 | `BETTER_AUTH_URL` | var (`wrangler.jsonc`) | `https://hare.biermancollective.com` |
 | `HARE_ALLOWED_GITHUB_IDS` | var | comma-separated numeric GitHub user ids that may sign in; `94939237` (andrew-bierman) |
-| `HARE_ADMIN_USER_IDS` | var | comma-separated Better Auth user ids of platform admins |
+| `HARE_ADMIN_USER_IDS` | secret | comma-separated Better Auth user ids of platform admins; a secret (not in `wrangler.jsonc`) so admin can't be granted through a PR, and deploys don't reset it |
 
 Set secrets with `wrangler secret put <NAME>` in `apps/hare-web`; for local dev put them in
 `apps/hare-web/.dev.vars` (gitignored) along with `BETTER_AUTH_URL=http://localhost:5173`.
@@ -32,7 +32,7 @@ Set secrets with `wrangler secret put <NAME>` in `apps/hare-web`; for local dev 
 - **No hard delete with money history.** Deleting an org that has `ledger_entries` is refused; suspend it through
   `org_billing.status` instead (the ledger FK has no cascade either).
 - **Platform admin bootstrap.** After R1, Andrew signs in with GitHub once, reads his user id from the `user`
-  table, and sets it in `HARE_ADMIN_USER_IDS`.
+  table, and sets it as the `HARE_ADMIN_USER_IDS` secret on hare-web (dashboard or `wrangler secret put`).
 
 Server functions use the middlewares in `apps/hare-web/src/lib/auth-guards.ts`: `authMiddleware` (signed in),
 `memberMiddleware` (member of the active org), `orgAdminMiddleware` (owner or admin) and

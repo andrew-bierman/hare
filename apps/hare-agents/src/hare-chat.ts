@@ -14,9 +14,15 @@ import {
 	type AgentTurnRow,
 	catalogEfforts,
 	catalogFetchedAt,
+	catalogPrices,
+	charge,
 	createDb,
 	loadAgentTurn,
+	type Meter,
+	markupBps,
 	offeredModels,
+	type Refusal,
+	spendGate,
 } from '@hare/data'
 import {
 	type AgentDefinition,
@@ -31,20 +37,28 @@ import {
 import {
 	answeringModel,
 	capToolResult,
+	chargeMicroUsd,
 	checkReminderLimit,
 	compactionDue,
 	createToolSearchTools,
+	type ExactCost,
+	estimateToMicroUsd,
+	exactCost,
 	type HistoryPageRequest,
 	MAX_SEARCH_LIMIT,
 	messageTimes,
 	pageRawHistory,
 	type ReasoningEffort,
 	reminderPrompt,
+	baseMicroUsd,
 	SEARCH_TOOL_NAMES,
 	searchThread,
 	speakable,
 	sqlHistoryStore,
 	streamTurnText,
+	type TokenPrice,
+	tokenCost,
+	usageOf,
 	VOICE_TURN_INSTRUCTIONS,
 } from '@hare/kit'
 import { type Connection, callable, type Schedule } from 'agents'
@@ -69,6 +83,39 @@ import { z } from 'zod'
 /** A turn the agent may not run: unknown agent, no saved version, or the agent or its org suspended. */
 export class AgentUnavailableError extends Error {
 	override name = 'AgentUnavailableError'
+}
+
+/** The ledger refused the turn: suspended, out of credits, or a daily cap reached. The message is the notice. */
+export class SpendRefusedError extends AgentUnavailableError {
+	override name = 'SpendRefusedError'
+	readonly code: Refusal['code']
+	constructor(refusal: Refusal) {
+		super(refusal.message)
+		this.code = refusal.code
+	}
+}
+
+/** Prices and markup for one turn, read in beforeTurn; every charge in the turn uses them. */
+interface TurnBilling {
+	markupBps: number
+	prices: Map<string, Record<string, number>>
+}
+
+/** A voice call in progress: when it started and the characters spoken in it so far. */
+interface CallMeter {
+	startedAt: number
+	ttsChars: number
+}
+
+/** The catalog's voice price as micro-USD per `per` units of the meter, from its unit text. */
+function voiceRate(price: Record<string, number> | undefined, kind: 'stt' | 'tts') {
+	for (const [unit, micro] of Object.entries(price ?? {})) {
+		if (kind === 'stt' && /minute/i.test(unit)) return { price: micro, per: 60 }
+		if (kind === 'stt' && /second/i.test(unit)) return { price: micro, per: 1 }
+		if (kind === 'tts' && /1k char/i.test(unit)) return { price: micro, per: 1_000 }
+		if (kind === 'tts' && /char/i.test(unit)) return { price: micro, per: 1 }
+	}
+	return undefined
 }
 
 /** The schedule callback reminders run; platform schedules use others and stay out of the model's reach. */
@@ -171,6 +218,9 @@ export class HareChat extends VoiceThink<Env> {
 	override tts: TTSProvider = {
 		synthesize: async (text, signal) => {
 			const loaded = this.#loaded ?? (await this.#load())
+			// Spoken characters are metered with the call they were spoken in (voice_sec).
+			const call = [...this.#calls.values()].at(-1)
+			if (call) call.ttsChars += text.length
 			return new WorkersAITTS(this.getAIBinding(), {
 				model: loaded.def.voice.tts.model,
 				speaker: loaded.def.voice.tts.speaker,
@@ -180,8 +230,13 @@ export class HareChat extends VoiceThink<Env> {
 
 	#loaded: Loaded | undefined
 	#compactDue = false
-	/** Active voice calls, keyed by connection id, storing call start time (ms). */
-	#calls = new Map<string, number>()
+	/** Active voice calls, keyed by connection id. */
+	#calls = new Map<string, CallMeter>()
+	/** Prices and markup of each running turn, by request id. */
+	#billing = new Map<string, TurnBilling>()
+	/** Steps already charged, by `{turn}:{step}`, so the step gate does not count one twice. */
+	#chargedSteps = new Set<string>()
+	#turnTableReady = false
 	/** What tool search reaches this turn; replaced in beforeTurn before any tool runs. */
 	#reachable: Record<string, Tool> = {}
 	/** The last tool built under each name, so call_tool renders its output as that tool would. */
@@ -356,26 +411,112 @@ export class HareChat extends VoiceThink<Env> {
 			this.forceEndCall(connection)
 			throw new AgentUnavailableError('Voice is disabled for this organization')
 		}
-		// A5: record call start timestamp to charge voice_sec on call end.
-		this.#calls.set(connection.id, Date.now())
+		this.#calls.set(connection.id, { startedAt: Date.now(), ttsChars: 0 })
 	}
 
 	override async onCallEnd(connection: Connection) {
-		const startedAt = this.#calls.get(connection.id)
-		this.#calls.delete(connection.id)
-		if (startedAt !== undefined) {
-			// A5: charge voice_sec for Math.ceil((Date.now() - startedAt) / 1000) at catalog STT/TTS price.
-		}
+		await this.#endCall(connection.id)
 	}
 
 	// A dropped socket ends its call without onCallEnd.
 	override async onClose(connection: Connection, code: number, reason: string, wasClean: boolean) {
 		await super.onClose(connection, code, reason, wasClean)
-		const startedAt = this.#calls.get(connection.id)
-		if (startedAt !== undefined) {
-			this.#calls.delete(connection.id)
-			// A5: charge voice_sec for elapsed duration when a dropped socket ends an active call.
+		await this.#endCall(connection.id).catch((error: unknown) =>
+			console.error('Charging a dropped voice call failed', error),
+		)
+	}
+
+	/**
+	 * Charges a finished call once (voice_sec): its seconds at the STT model's catalog price plus the characters
+	 * spoken at the TTS model's, both from the definition the call ran with.
+	 */
+	async #endCall(connectionId: string) {
+		const call = this.#calls.get(connectionId)
+		this.#calls.delete(connectionId)
+		const loaded = this.#loaded
+		if (!call || !loaded) return
+		const { stt, tts } = loaded.def.voice
+		const billing = await this.#billingFor(loaded, [stt.model, tts.model])
+		const seconds = Math.max(1, Math.ceil((Date.now() - call.startedAt) / 1000))
+		const sttRate = voiceRate(billing.prices.get(stt.model), 'stt')
+		const ttsRate = voiceRate(billing.prices.get(tts.model), 'tts')
+		if (!sttRate)
+			console.error(`No catalog price for STT model ${stt.model}; call seconds not charged`)
+		if (!ttsRate) console.error(`No catalog price for TTS model ${tts.model}; speech not charged`)
+		await this.#charge(loaded, {
+			meter: 'voice_sec',
+			ref: `call:${connectionId}:${call.startedAt}:voice_sec`,
+			cost: exactCost([
+				...(sttRate ? [{ qty: seconds, ...sttRate }] : []),
+				...(ttsRate ? [{ qty: call.ttsChars, ...ttsRate }] : []),
+			]),
+			billing,
+			model: stt.model,
+			qty: { seconds, ttsChars: call.ttsChars },
+		})
+	}
+
+	/** The org's markup and the catalog prices of `models`, read fresh so a changed price applies. */
+	async #billingFor(loaded: Loaded, models: string[]): Promise<TurnBilling> {
+		const db = createDb(this.env.DB)
+		const [bps, prices] = await Promise.all([
+			markupBps(db, loaded.row.organizationId),
+			catalogPrices(db, models),
+		])
+		return { markupBps: bps, prices }
+	}
+
+	/** The ledger gate for this agent now (plan §6); null when it may run. */
+	#gate(loaded: Loaded, pendingMicroUsd = 0) {
+		return spendGate(createDb(this.env.DB), {
+			pendingMicroUsd,
+			orgId: loaded.row.organizationId,
+			agentId: loaded.row.agentId,
+			// The definition allows any decimal; round to the nearest micro-USD rather than refuse every turn.
+			agentCapMicroUsd: estimateToMicroUsd(loaded.def.limits.dailyCapUsd),
+			timeZone: loaded.def.timezone,
+		})
+	}
+
+	/**
+	 * Posts one charge to the org ledger, keyed `{orgId}:{ref}` so a replay charges nothing, and adds it to the
+	 * turn's cost shown in chat. Returns the micro-USD charged (0 on a replay).
+	 */
+	async #charge(
+		loaded: Loaded,
+		input: {
+			meter: Meter
+			ref: string
+			cost: ExactCost
+			billing: TurnBilling
+			turn?: string
+			step?: number
+			model?: string
+			fallback?: boolean
+			qty?: Record<string, number>
+		},
+	) {
+		const amount = chargeMicroUsd(input.cost, input.billing.markupBps)
+		const charged = await charge(createDb(this.env.DB), {
+			orgId: loaded.row.organizationId,
+			agentId: loaded.row.agentId,
+			userId: this.#identity().userId,
+			ref: `${loaded.row.organizationId}:${input.ref}`,
+			chargeMicroUsd: amount,
+			baseMicroUsd: baseMicroUsd(input.cost),
+			meter: input.meter,
+			fallback: input.fallback ?? false,
+			...(input.turn && { turnId: input.turn }),
+			...(input.step !== undefined && { step: input.step }),
+			...(input.model && { model: input.model }),
+			...(input.qty && { qty: input.qty }),
+		})
+		if (charged && input.turn) {
+			this.#ensureTurnTable()
+			this.sql`UPDATE hare_turns SET cost_micro_usd = cost_micro_usd + ${amount}
+				WHERE request_id = ${input.turn}`
 		}
+		return charged ? amount : 0
 	}
 
 	/** Speaks replies without markdown or emoji when `voice.plainSpeech` is on. */
@@ -446,16 +587,39 @@ export class HareChat extends VoiceThink<Env> {
 				createCompactFunction({
 					summarize: async (prompt) => {
 						const fallback = (this.#loaded?.def ?? DEFAULTS).model.fallbackId
-						const { text } = await generateText({
+						const result = await generateText({
 							model: this.languageModel(this.#spec(fallback, null, false)),
 							prompt,
 						})
-						return text
+						await this.#chargeCompaction(fallback, result)
+						return result.text
 					},
 					keepRecentTokens: (this.#loaded?.def ?? DEFAULTS).session.keepRecentTokens,
 				})(...args),
 			)
 			.compactAfter(def.session.compactAfterTokens)
+	}
+
+	/** Charges a compaction summary (meter `compaction`) at the summarizing model's catalog price. */
+	async #chargeCompaction(model: string, result: { usage: unknown; providerMetadata?: unknown }) {
+		const loaded = this.#loaded
+		if (!loaded) return
+		const answeredBy = answeringModel(result.providerMetadata) ?? model
+		const billing = await this.#billingFor(loaded, [answeredBy])
+		const price = billing.prices.get(answeredBy) as TokenPrice | undefined
+		if (!price) {
+			console.error(`No catalog price for ${answeredBy}; compaction not charged`)
+			return
+		}
+		const turn = this.activeTurn?.requestId
+		await this.#charge(loaded, {
+			meter: 'compaction',
+			ref: `compaction:${crypto.randomUUID()}:0:compaction`,
+			cost: tokenCost(usageOf(result.usage), price),
+			billing,
+			model: answeredBy,
+			...(turn && { turn }),
+		})
 	}
 
 	override async onStart() {
@@ -657,11 +821,19 @@ export class HareChat extends VoiceThink<Env> {
 	#definitionTools(def: AgentDefinition): ToolSet {
 		const tools: ToolSet = {}
 		if (def.tools.webSearch) {
-			// A5: charge web_search per call against the org ledger.
-			tools.web_search = webSearchTool({
-				binding: this.getAIBinding(),
-				gateway: this.env.AI_GATEWAY_ID,
-			})
+			const search = this.webSearchTool()
+			const execute = search.execute
+			tools.web_search = {
+				...search,
+				...(execute && {
+					// Charged per call that returns, at the platform price (HARE_WEB_SEARCH_MICRO_USD) plus markup.
+					execute: async (input: unknown, options: Parameters<typeof execute>[1]) => {
+						const output = await execute(input as never, options)
+						await this.#chargeWebSearch(options.toolCallId)
+						return output
+					},
+				}),
+			} as Tool
 		}
 		if (def.tools.webFetch) {
 			tools.web_fetch = webFetchTool({ binding: this.getAIBinding() })
@@ -670,6 +842,27 @@ export class HareChat extends VoiceThink<Env> {
 			Object.assign(tools, this.#reminderTools(def))
 		}
 		return tools
+	}
+
+	/** The web search tool, through the named gateway. */
+	protected webSearchTool(): Tool {
+		return webSearchTool({ binding: this.getAIBinding(), gateway: this.env.AI_GATEWAY_ID }) as Tool
+	}
+
+	async #chargeWebSearch(toolCallId: string) {
+		const loaded = this.#loaded
+		if (!loaded) return
+		const turn = this.activeTurn?.requestId
+		const billing = (turn && this.#billing.get(turn)) || (await this.#billingFor(loaded, []))
+		const price = Number(this.env.HARE_WEB_SEARCH_MICRO_USD)
+		await this.#charge(loaded, {
+			meter: 'web_search',
+			ref: `${turn ?? 'no-turn'}:${toolCallId}:web_search`,
+			cost: exactCost([{ qty: 1, price, per: 1 }]),
+			billing,
+			qty: { calls: 1 },
+			...(turn && { turn }),
+		})
 	}
 
 	#reminderTools(def: AgentDefinition): ToolSet {
@@ -721,7 +914,7 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** A reminder came due: submit it as a new turn, idempotent on the schedule id and fire time. */
 	async runReminder(payload: ReminderPayload, schedule: Schedule<ReminderPayload>) {
-		// A5: gate and charge reminder turns through the ledger (keyed by schedule id + fire time).
+		// The turn is gated and charged in beforeTurn and onStepEnd like any other.
 		const message = {
 			id: crypto.randomUUID(),
 			role: 'user' as const,
@@ -740,12 +933,17 @@ export class HareChat extends VoiceThink<Env> {
 				firedAt: Date.now(),
 			},
 		}
-		await this.runTurn({
-			mode: 'submit',
-			input: message,
-			idempotencyKey: `schedule:${schedule.id}:${schedule.time}`,
-			metadata: { source: 'schedule', scheduleId: schedule.id },
-		})
+		try {
+			await this.runTurn({
+				mode: 'submit',
+				input: message,
+				idempotencyKey: `schedule:${schedule.id}:${schedule.time}`,
+				metadata: { source: 'schedule', scheduleId: schedule.id },
+			})
+		} catch (error) {
+			if (!(error instanceof AgentUnavailableError)) throw error
+			console.warn(`Reminder ${schedule.id} not run: ${error.message}`)
+		}
 	}
 
 	/** Reloads the definition and refuses the turn when the agent may not run. Runs for every attempt. */
@@ -753,7 +951,11 @@ export class HareChat extends VoiceThink<Env> {
 		const turn = ctx.requestId ?? null
 		const { loaded, model } = await this.turnModel(turn)
 		const { def, row } = loaded
+		const refused = await this.#gate(loaded)
+		if (refused) throw new SpendRefusedError(refused)
+		const billing = await this.#billingFor(loaded, [def.model.id, def.model.fallbackId])
 		if (turn) {
+			this.#billing.set(turn, billing)
 			this.#ensureTurnTable()
 			this.sql`INSERT OR IGNORE INTO hare_turns (request_id, version_id, model, started_at)
 				VALUES (${turn}, ${row.versionId}, ${def.model.id}, ${Date.now()})`
@@ -763,11 +965,32 @@ export class HareChat extends VoiceThink<Env> {
 			await this.mcp.waitForConnections({ timeout: def.mcp.connectTimeoutMs })
 		const config = await super.beforeTurn(ctx)
 		const tools = this.#turnTools(ctx, def, config?.activeTools)
+		// Step gate: after each charged step, stop when the balance or a cap is exhausted. A step starts only with
+		// a positive balance, so the overdraft is at most one step per turn in flight.
+		// Think checks stop conditions as a step settles, before onStepEnd charges it, so the gate counts that
+		// step's cost as pending, at the dearer of the two models that may have answered it.
+		const stepGate = async ({ steps }: { steps: ReadonlyArray<{ usage?: unknown }> }) => {
+			const last = steps.at(-1)
+			const charged = this.#chargedSteps.has(`${turn}:${steps.length - 1}`)
+			const pending =
+				last && !charged
+					? Math.max(
+							...[def.model.id, def.model.fallbackId].map((id) => {
+								const price = billing.prices.get(id) as TokenPrice | undefined
+								return price
+									? chargeMicroUsd(tokenCost(usageOf(last.usage), price), billing.markupBps)
+									: 0
+							}),
+						)
+					: 0
+			return (await this.#gate(loaded, pending)) !== null
+		}
 		return {
 			...config,
 			...tools,
 			model,
 			maxSteps: def.loop.maxSteps,
+			stopWhen: [...(config?.stopWhen ? [config.stopWhen].flat() : []), stepGate],
 		}
 	}
 
@@ -783,12 +1006,38 @@ export class HareChat extends VoiceThink<Env> {
 				fallback = CASE WHEN model = ${answeredBy} THEN 0 ELSE 1 END
 				WHERE request_id = ${turn}`
 		}
-		if (this.#loaded && compactionDue(ctx.usage, this.#loaded.def.session)) this.#compactDue = true
+		const loaded = this.#loaded
+		const billing = turn ? this.#billing.get(turn) : undefined
+		const step = (ctx as { stepNumber?: number }).stepNumber ?? 0
+		if (turn && loaded && billing) {
+			const model = answeredBy ?? loaded.def.model.id
+			const price = billing.prices.get(model) as TokenPrice | undefined
+			if (price) {
+				const charged = this.#charge(loaded, {
+					meter: 'tokens',
+					ref: `${turn}:${step}:tokens`,
+					cost: tokenCost(usageOf(ctx.usage), price),
+					billing,
+					turn,
+					step,
+					model,
+					fallback: model !== loaded.def.model.id,
+				})
+				await charged
+				this.#chargedSteps.add(`${turn}:${step}`)
+			} else {
+				console.error(`No catalog price for ${model}; step not charged`)
+			}
+		}
+		if (loaded && compactionDue(ctx.usage, loaded.def.session)) this.#compactDue = true
 	}
 
 	override async onChatResponse(result: ChatResponseResult) {
 		try {
 			await super.onChatResponse(result)
+			this.#billing.delete(result.requestId)
+			for (const key of this.#chargedSteps)
+				if (key.startsWith(`${result.requestId}:`)) this.#chargedSteps.delete(key)
 			this.#ensureTurnTable()
 			this.sql`UPDATE hare_turns SET status = ${result.status}, ended_at = ${Date.now()}
 				WHERE request_id = ${result.requestId}`
@@ -809,13 +1058,22 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	#ensureTurnTable() {
+		if (this.#turnTableReady) return
 		this.sql`CREATE TABLE IF NOT EXISTS hare_turns (
 			request_id TEXT PRIMARY KEY, version_id TEXT NOT NULL, model TEXT NOT NULL,
 			answered_by TEXT, fallback INTEGER NOT NULL DEFAULT 0, status TEXT,
-			started_at INTEGER NOT NULL, ended_at INTEGER)`
+			started_at INTEGER NOT NULL, ended_at INTEGER, cost_micro_usd INTEGER NOT NULL DEFAULT 0)`
+		// Tables made before the ledger lack the cost column.
+		const columns = this.sql<{ name: string }>`PRAGMA table_info(hare_turns)`
+		if (!columns.some((c) => c.name === 'cost_micro_usd'))
+			this.sql`ALTER TABLE hare_turns ADD COLUMN cost_micro_usd INTEGER NOT NULL DEFAULT 0`
+		this.#turnTableReady = true
 	}
 
-	/** Recent turns, newest first: the model asked, the model that answered, and whether it was the fallback. */
+	/**
+	 * Recent turns, newest first: the model asked, the model that answered, whether it was the fallback, and
+	 * what the turn was charged in micro-USD (markup included).
+	 */
 	@callable()
 	getTurns(limit = 20) {
 		this.#ensureTurnTable()
@@ -829,8 +1087,9 @@ export class HareChat extends VoiceThink<Env> {
 			status: string | null
 			startedAt: number
 			endedAt: number | null
+			costMicroUsd: number
 		}>`SELECT request_id AS requestId, version_id AS versionId, model, answered_by AS answeredBy,
-			fallback, status, started_at AS startedAt, ended_at AS endedAt
+			fallback, status, started_at AS startedAt, ended_at AS endedAt, cost_micro_usd AS costMicroUsd
 			FROM hare_turns ORDER BY started_at DESC LIMIT ${n}`.map((t) => ({
 			...t,
 			fallback: t.fallback === 1,

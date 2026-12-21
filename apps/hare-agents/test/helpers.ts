@@ -59,6 +59,13 @@ export function seedOrg() {
 				'insert or ignore into organization (id, name, slug, created_at) values (?, ?, ?, ?)',
 			).bind(ORG, 'Org', 'org', Date.now()),
 			env.DB.prepare('insert or ignore into org_billing (organization_id) values (?)').bind(ORG),
+			...grantStatements(ORG, 1_000_000_000),
+			...VOICE_CATALOG.map((m) =>
+				env.DB.prepare(
+					`insert or ignore into model_catalog (id, kind, source, label, price, fetched_at)
+					values (?, ?, 'workers-ai', ?, ?, ?)`,
+				).bind(m.id, m.kind, m.id, JSON.stringify(m.price), Date.now()),
+			),
 			...CATALOG.map((m) =>
 				env.DB.prepare(
 					`insert or ignore into model_catalog (id, kind, source, label, price, function_calling, efforts, fetched_at)
@@ -75,6 +82,71 @@ export function seedOrg() {
 	})()
 	return seeded
 }
+
+/** A grant entry and the balance move it makes, as the ledger writes them. */
+function grantStatements(orgId: string, microUsd: number) {
+	const id = crypto.randomUUID()
+	return [
+		env.DB.prepare(
+			"insert into ledger_entries (id, organization_id, kind, micro_usd, ref) values (?, ?, 'grant', ?, ?)",
+		).bind(id, orgId, microUsd, `grant:${id}`),
+		env.DB.prepare(
+			'update org_billing set balance_micro_usd = balance_micro_usd + ? where organization_id = ?',
+		).bind(microUsd, orgId),
+	]
+}
+
+/** A new org with its own billing row and balance, for tests that change billing state. */
+export async function seedBillingOrg(options: { balance: number; dailyCap?: number | null }) {
+	await seedOrg()
+	const orgId = `org-${crypto.randomUUID()}`
+	await env.DB.batch([
+		env.DB.prepare(
+			'insert into organization (id, name, slug, created_at) values (?, ?, ?, ?)',
+		).bind(orgId, 'Billing org', orgId, Date.now()),
+		env.DB.prepare(
+			'insert into org_billing (organization_id, daily_cap_micro_usd) values (?, ?)',
+		).bind(orgId, options.dailyCap ?? null),
+		...(options.balance > 0 ? grantStatements(orgId, options.balance) : []),
+	])
+	return orgId
+}
+
+/** The org's ledger entries, oldest first, and its cached balance. */
+export async function ledgerOf(orgId: string) {
+	const { results } = await env.DB.prepare(
+		'select kind, micro_usd as microUsd, base_micro_usd as baseMicroUsd, meter, model, fallback, turn_id as turnId, step, qty, ref from ledger_entries where organization_id = ? order by at, rowid',
+	)
+		.bind(orgId)
+		.all<{
+			kind: string
+			microUsd: number
+			baseMicroUsd: number | null
+			meter: string | null
+			model: string | null
+			fallback: number
+			turnId: string | null
+			step: number | null
+			qty: string | null
+			ref: string
+		}>()
+	const balance = await env.DB.prepare(
+		'select balance_micro_usd as b from org_billing where organization_id = ?',
+	)
+		.bind(orgId)
+		.first<number>('b')
+	return {
+		entries: results,
+		charges: results.filter((e) => e.kind === 'charge'),
+		balance: balance!,
+	}
+}
+
+/** The default STT and TTS models at their catalog prices (integer micro-USD per the catalog's unit). */
+export const VOICE_CATALOG = [
+	{ id: '@cf/deepgram/flux', kind: 'stt', price: { 'per audio minute (websocket)': 7_700 } },
+	{ id: '@cf/deepgram/aura-1', kind: 'tts', price: { 'per 1k characters': 15_000 } },
+] as const
 
 /** Chat models in the test catalog. */
 export const CATALOG = [
@@ -120,13 +192,14 @@ export async function publish(agentId: string, def: unknown) {
 export async function seedAgent(
 	def: unknown = definition(),
 	status: 'active' | 'suspended' = 'active',
+	orgId = ORG,
 ) {
 	await seedOrg()
 	const agentId = `agent-${crypto.randomUUID()}`
 	await env.DB.prepare(
 		'insert into agents (id, organization_id, name, template_id, status) values (?, ?, ?, ?, ?)',
 	)
-		.bind(agentId, ORG, 'Test agent', 'assistant', status)
+		.bind(agentId, orgId, 'Test agent', 'assistant', status)
 		.run()
 	await publish(agentId, def)
 	return agentId
@@ -387,4 +460,22 @@ function normalizeFixture(raw: ProtocolFixture) {
 		return value
 	})(normalized)
 	return `${JSON.stringify(encoded, null, '\t')}\n`
+}
+
+/** An agent's ledger charges, oldest first. */
+export async function chargesOf(agentId: string) {
+	const { results } = await env.DB.prepare(
+		"select micro_usd as microUsd, base_micro_usd as baseMicroUsd, meter, model, fallback, turn_id as turnId, qty from ledger_entries where agent_id = ? and kind = 'charge' order by at, rowid",
+	)
+		.bind(agentId)
+		.all<{
+			microUsd: number
+			baseMicroUsd: number
+			meter: string
+			model: string | null
+			fallback: number
+			turnId: string | null
+			qty: string | null
+		}>()
+	return results
 }

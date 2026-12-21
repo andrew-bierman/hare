@@ -130,10 +130,13 @@ export const reconcileRuns = sqliteTable(
 			.notNull()
 			.references(() => organization.id),
 		ledgerBaseMicroUsd: integer('ledger_base_micro_usd').notNull(),
+		/** Meaningful only when `gatewayChecked`. */
 		gatewayMicroUsd: integer('gateway_micro_usd').notNull(),
 		balanceDriftMicroUsd: integer('balance_drift_micro_usd').notNull(),
 		status: text('status', { enum: ['ok', 'drift'] }).notNull(),
 		at: integer('at', { mode: 'timestamp_ms' }).default(now).notNull(),
+		/** False when the gateway check could not run (analytics not configured or unreachable). */
+		gatewayChecked: integer('gateway_checked', { mode: 'boolean' }).default(true).notNull(),
 	},
 	(t) => [
 		uniqueIndex('reconcile_runs_org_window_uidx').on(t.organizationId, t.windowStart, t.windowEnd),

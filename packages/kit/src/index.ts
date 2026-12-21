@@ -2,6 +2,7 @@
 export * from './catalog'
 export * from './compaction'
 export * from './history'
+export * from './money'
 export * from './redact'
 export * from './reminders'
 export * from './search'

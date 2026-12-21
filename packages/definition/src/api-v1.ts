@@ -1,4 +1,6 @@
+import { REASONING_EFFORTS } from '@hare/kit/browser'
 import { z } from 'zod'
+import { AgentDefinitionV1, PROVIDER_DEFAULT } from './schema'
 
 /**
  * Response bodies of hare-web's `/api/v1`, the JSON API native clients call with an OAuth bearer (S0, plan
@@ -45,6 +47,45 @@ export const apiV1ConnectToken = z.object({
 	name: z.string(),
 })
 
+/** `GET /api/v1/catalog/{kind}`: offered models with integer micro-USD prices, efforts and voices. */
+export const apiV1Catalog = z.object({
+	kind: z.enum(['chat', 'tts', 'stt']),
+	models: z.array(
+		z.object({
+			id: z.string(),
+			label: z.string(),
+			/** Integer micro-USD: per million tokens for chat, or `{ [unit]: micro-USD }` for voice. */
+			price: z.record(z.string(), z.number().int()),
+			contextWindow: z.number().int().nullable(),
+			efforts: z.array(z.string()),
+			voices: z.array(z.string()),
+			deprecationDate: z.string().nullable(),
+		}),
+	),
+})
+
+/** `GET /api/v1/orgs/{orgId}/agents/{agentId}/definition`: the active version and effective settings. */
+export const apiV1AgentDefinition = z.object({
+	agent: z.object({
+		id: z.string(),
+		name: z.string(),
+		versionNumber: z.number().int().nullable(),
+	}),
+	canEdit: z.boolean(),
+	definition: AgentDefinitionV1,
+	/** The effort each of the definition's models is sent, computed as HareChat computes it (L1). */
+	sent: z.object({
+		model: z.enum([...REASONING_EFFORTS, PROVIDER_DEFAULT]),
+		fallback: z.enum([...REASONING_EFFORTS, PROVIDER_DEFAULT]),
+	}),
+})
+
+/** `POST /api/v1/orgs/{orgId}/agents/{agentId}/versions`: the newly created active version. */
+export const apiV1SaveVersion = z.object({
+	versionId: z.string(),
+	versionNumber: z.number().int(),
+})
+
 /** Every non-2xx `/api/v1` response. */
 export const apiV1Error = z.object({ error: z.string(), message: z.string() })
 
@@ -52,5 +93,8 @@ export const API_V1_SCHEMAS = {
 	me: apiV1Me,
 	agents: apiV1Agents,
 	connectToken: apiV1ConnectToken,
+	catalog: apiV1Catalog,
+	agentDefinition: apiV1AgentDefinition,
+	saveVersion: apiV1SaveVersion,
 	error: apiV1Error,
 } as const
