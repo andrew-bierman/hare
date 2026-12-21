@@ -18,6 +18,7 @@ Better Auth 1.6 runs in hare-web at `/api/auth/*` with GitHub sign-in and the `o
 | `GITHUB_CLIENT_SECRET` | secret | from the OAuth app |
 | `BETTER_AUTH_URL` | var (`wrangler.jsonc`) | `https://hare.biermancollective.com` |
 | `HARE_ALLOWED_GITHUB_IDS` | var | comma-separated numeric GitHub user ids that may sign in; `94939237` (andrew-bierman) |
+| `HARE_LAUNCHED` | var (`wrangler.jsonc`) | `"false"` (default) keeps sign-up closed and hides pricing; `"true"` opens GitHub sign-up to any account and shows the pricing section on `/` |
 | `HARE_ADMIN_USER_IDS` | secret | comma-separated Better Auth user ids of platform admins; a secret (not in `wrangler.jsonc`) so admin can't be granted through a PR, and deploys don't reset it |
 
 Set secrets with `wrangler secret put <NAME>` in `apps/hare-web`; for local dev put them in
@@ -25,8 +26,10 @@ Set secrets with `wrangler secret put <NAME>` in `apps/hare-web`; for local dev 
 
 ## Rules the config enforces
 
-- **Sign-up is closed** until billing lands. A GitHub account whose id is not in `HARE_ALLOWED_GITHUB_IDS` is
-  refused before any user or session row is written. Email and password are off.
+- **Sign-up is closed** while `HARE_LAUNCHED` is `"false"` (default). A GitHub account whose id is not in
+  `HARE_ALLOWED_GITHUB_IDS` (and without an existing account row or valid pending invite) is refused before
+  any user or session row is written. When `HARE_LAUNCHED` is `"true"`, any GitHub account may sign in.
+  Email and password are off.
 - **Personal org.** Creating a user creates an org the user owns; every org gets its `org_billing` row when it is
   created. A new session starts in the user's oldest org.
 - **No hard delete with money history.** Deleting an org that has `ledger_entries` is refused; suspend it through
