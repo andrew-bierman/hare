@@ -119,10 +119,6 @@ function safeChallengeValue(value: string) {
 	return value.replace(/["\\\r\n]/g, ' ').trim()
 }
 
-function resourceMetadataUrlFor(baseURL: string) {
-	return `${baseURL.replace(/\/+$/, '')}/.well-known/oauth-protected-resource`
-}
-
 export function buildProtectedResourceMetadata(baseURL: string) {
 	const clean = baseURL.replace(/\/+$/, '')
 	return {

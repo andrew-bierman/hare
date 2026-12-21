@@ -431,7 +431,9 @@ describe('/mcp auth, audience binding, scopes, and annotations', () => {
 		const challenge = res.headers.get('www-authenticate') ?? ''
 		expect(challenge).toContain('error="insufficient_scope"')
 		expect(challenge).toContain('scope="hare:write"')
-		expect(challenge).toContain(`resource_metadata="${BASE}/.well-known/oauth-protected-resource"`)
+		expect(challenge).toContain(
+			`resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`,
+		)
 
 		// Also verify write-only token calling platform-admin tool gets 403 insufficient_scope hare:admin
 		const writeIssued = await mcpBearer({ headers: owner.headers, scope: 'hare:read hare:write' })
