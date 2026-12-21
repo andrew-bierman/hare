@@ -1,0 +1,394 @@
+// The org ledger (plan §6): an append-only journal of integer micro-USD entries with a cached balance that is
+// only ever written in the same D1 batch (one transaction) as the entry that changes it. `ref` is the
+// idempotency key, so a replayed charge or grant inserts nothing and leaves the balance alone.
+import { assertMicro, dayStart } from '@hare/kit'
+import { and, eq, exists, gte, inArray, lt, sql, sum } from 'drizzle-orm'
+import type { Db } from './index'
+import {
+	agents,
+	ledgerEntries,
+	type meters,
+	modelCatalog,
+	orgBilling,
+	reconcileRuns,
+} from './schema'
+
+export type Meter = (typeof meters)[number]
+
+interface Posting {
+	orgId: string
+	ref: string
+	kind: 'grant' | 'charge' | 'adjust'
+	/** Signed: positive adds to the balance. */
+	microUsd: number
+	baseMicroUsd?: number | null
+	agentId?: string | null
+	userId?: string | null
+	turnId?: string | null
+	step?: number | null
+	meter?: Meter | null
+	model?: string | null
+	fallback?: boolean
+	qty?: Record<string, number> | null
+	adjusts?: string | null
+	createdBy?: string | null
+	at?: Date
+}
+
+/** Writes an entry and moves the balance in one batch; false when the `ref` was already posted. */
+async function post(db: Db, p: Posting): Promise<boolean> {
+	assertMicro(p.microUsd)
+	if (p.baseMicroUsd != null) assertMicro(p.baseMicroUsd, 'base cost')
+	const id = crypto.randomUUID()
+	const [, inserted] = await db.batch([
+		db.insert(orgBilling).values({ organizationId: p.orgId }).onConflictDoNothing(),
+		db
+			.insert(ledgerEntries)
+			.values({
+				id,
+				organizationId: p.orgId,
+				kind: p.kind,
+				microUsd: p.microUsd,
+				baseMicroUsd: p.baseMicroUsd ?? null,
+				ref: p.ref,
+				agentId: p.agentId ?? null,
+				userId: p.userId ?? null,
+				turnId: p.turnId ?? null,
+				step: p.step ?? null,
+				meter: p.meter ?? null,
+				model: p.model ?? null,
+				fallback: p.fallback ?? false,
+				credential: p.kind === 'charge' ? 'credits' : null,
+				costSource: p.kind === 'charge' ? 'catalog' : null,
+				qty: p.qty ?? null,
+				adjusts: p.adjusts ?? null,
+				createdBy: p.createdBy ?? null,
+				...(p.at && { at: p.at }),
+			})
+			.onConflictDoNothing({ target: ledgerEntries.ref }),
+		// Moves only when this batch's entry exists: a replayed ref inserted nothing, so the new id is absent.
+		db
+			.update(orgBilling)
+			.set({ balanceMicroUsd: sql`${orgBilling.balanceMicroUsd} + ${p.microUsd}` })
+			.where(
+				and(
+					eq(orgBilling.organizationId, p.orgId),
+					exists(db.select({ one: sql`1` }).from(ledgerEntries).where(eq(ledgerEntries.id, id))),
+				),
+			),
+	])
+	return (inserted as unknown as D1Result).meta.changes === 1
+}
+
+/** A metered charge: `chargeMicroUsd` is what the org pays (after markup), `baseMicroUsd` the cost before it. */
+export async function charge(
+	db: Db,
+	input: {
+		orgId: string
+		ref: string
+		chargeMicroUsd: number
+		baseMicroUsd: number
+		meter: Meter
+		agentId?: string
+		userId?: string
+		turnId?: string
+		step?: number
+		model?: string
+		fallback?: boolean
+		qty?: Record<string, number>
+		at?: Date
+	},
+): Promise<boolean> {
+	const { chargeMicroUsd, ...rest } = input
+	if (assertMicro(chargeMicroUsd) < 0) throw new RangeError('A charge must not be negative')
+	return post(db, { ...rest, kind: 'charge', microUsd: -chargeMicroUsd })
+}
+
+/** Adds credits. `ref` is `grant:{uuid}` minted by the admin form, so a double submit grants once. */
+export async function grant(
+	db: Db,
+	input: { orgId: string; ref: string; microUsd: number; createdBy?: string; at?: Date },
+): Promise<boolean> {
+	if (assertMicro(input.microUsd) <= 0) throw new RangeError('A grant must be positive')
+	return post(db, { ...input, kind: 'grant' })
+}
+
+/** Corrects an earlier entry with a signed amount; the entry it corrects is named, never edited. */
+export async function adjust(
+	db: Db,
+	input: {
+		orgId: string
+		ref: string
+		microUsd: number
+		adjusts: string
+		createdBy?: string
+		at?: Date
+	},
+): Promise<boolean> {
+	return post(db, { ...input, kind: 'adjust' })
+}
+
+/** Sets the org's daily cap (null removes it) and markup. */
+export async function setCaps(
+	db: Db,
+	input: { orgId: string; dailyCapMicroUsd?: number | null; markupBps?: number },
+) {
+	const { orgId, dailyCapMicroUsd, markupBps } = input
+	if (dailyCapMicroUsd != null && assertMicro(dailyCapMicroUsd, 'daily cap') < 0)
+		throw new RangeError('A daily cap must not be negative')
+	if (markupBps !== undefined && assertMicro(markupBps, 'markup') < 0)
+		throw new RangeError('Markup must not be negative')
+	await db
+		.insert(orgBilling)
+		.values({
+			organizationId: orgId,
+			dailyCapMicroUsd,
+			...(markupBps !== undefined && { markupBps }),
+		})
+		.onConflictDoUpdate({
+			target: orgBilling.organizationId,
+			set: {
+				...(dailyCapMicroUsd !== undefined && { dailyCapMicroUsd }),
+				...(markupBps !== undefined && { markupBps }),
+			},
+		})
+}
+
+/** Suspends or restores an org or one agent; a suspended one runs no turns. */
+export async function suspend(
+	db: Db,
+	input: ({ orgId: string } | { agentId: string }) & { suspended: boolean },
+) {
+	const status = input.suspended ? 'suspended' : 'active'
+	if ('orgId' in input) {
+		await db
+			.insert(orgBilling)
+			.values({ organizationId: input.orgId, status })
+			.onConflictDoUpdate({ target: orgBilling.organizationId, set: { status } })
+	} else {
+		await db.update(agents).set({ status }).where(eq(agents.id, input.agentId))
+	}
+}
+
+/** Allows or blocks voice calls for an org. */
+export async function setVoice(db: Db, input: { orgId: string; enabled: boolean }) {
+	await db
+		.insert(orgBilling)
+		.values({ organizationId: input.orgId, voiceEnabled: input.enabled })
+		.onConflictDoUpdate({
+			target: orgBilling.organizationId,
+			set: { voiceEnabled: input.enabled },
+		})
+}
+
+export type RefusalCode =
+	'org_suspended' | 'agent_suspended' | 'no_balance' | 'org_cap' | 'agent_cap'
+
+export interface Refusal {
+	code: RefusalCode
+	/** Fallback text for a client that does not know the code. */
+	message: string
+}
+
+const REFUSALS: Record<RefusalCode, string> = {
+	org_suspended: 'This organization is suspended.',
+	agent_suspended: 'This agent is suspended.',
+	no_balance: 'Out of credits: add credits to keep chatting.',
+	org_cap: "The organization's daily spend cap is reached. It resets at midnight.",
+	agent_cap: "This agent's daily spend cap is reached. It resets at midnight.",
+}
+
+/** What the org has been charged since `since` (positive micro-USD), optionally for one agent. */
+async function spentSince(db: Db, input: { orgId: string; agentId?: string; since: number }) {
+	const [row] = await db
+		.select({ spent: sum(ledgerEntries.microUsd) })
+		.from(ledgerEntries)
+		.where(
+			and(
+				eq(ledgerEntries.organizationId, input.orgId),
+				eq(ledgerEntries.kind, 'charge'),
+				gte(ledgerEntries.at, new Date(input.since)),
+				input.agentId ? eq(ledgerEntries.agentId, input.agentId) : undefined,
+			),
+		)
+	return -Number(row?.spent ?? 0)
+}
+
+/**
+ * The turn and step gate. Refuses when the org or agent is suspended, the balance is not positive, or today's
+ * org or agent spend has reached its cap. Caps are read from the ledger itself, so a cap and the balance never
+ * disagree; "today" starts at midnight in `timeZone`.
+ */
+export async function spendGate(
+	db: Db,
+	input: {
+		orgId: string
+		agentId: string
+		/** The agent's daily cap; null for none. */
+		agentCapMicroUsd: number | null
+		timeZone: string
+		now?: number
+		/** A cost already incurred but not yet posted (the step that just ran), counted as spent. */
+		pendingMicroUsd?: number
+	},
+): Promise<Refusal | null> {
+	const { orgId, agentId, agentCapMicroUsd, timeZone, now = Date.now() } = input
+	const pending = assertMicro(input.pendingMicroUsd ?? 0, 'pending cost')
+	const since = dayStart(now, timeZone)
+	const [[org], [agent], orgSpent, agentSpent] = await Promise.all([
+		db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId)),
+		db.select({ status: agents.status }).from(agents).where(eq(agents.id, agentId)),
+		spentSince(db, { orgId, since }),
+		spentSince(db, { orgId, agentId, since }),
+	])
+	const refuse = (code: RefusalCode): Refusal => ({ code, message: REFUSALS[code] })
+	if (org?.status === 'suspended') return refuse('org_suspended')
+	if (agent?.status === 'suspended') return refuse('agent_suspended')
+	if (!org || org.balanceMicroUsd - pending <= 0) return refuse('no_balance')
+	if (org.dailyCapMicroUsd !== null && orgSpent + pending >= org.dailyCapMicroUsd)
+		return refuse('org_cap')
+	if (agentCapMicroUsd !== null && agentSpent + pending >= agentCapMicroUsd)
+		return refuse('agent_cap')
+	return null
+}
+
+/** The org's markup in basis points. */
+export async function markupBps(db: Db, orgId: string): Promise<number> {
+	const [row] = await db
+		.select({ bps: orgBilling.markupBps })
+		.from(orgBilling)
+		.where(eq(orgBilling.organizationId, orgId))
+	return row?.bps ?? 12_500
+}
+
+export interface ReconcileResult {
+	organizationId: string
+	ledgerBaseMicroUsd: number
+	gatewayMicroUsd: number | null
+	balanceDriftMicroUsd: number
+	status: 'ok' | 'drift'
+	/** False when a run over the same window already recorded this org. */
+	written: boolean
+}
+
+const RECONCILE_CHUNK = 50
+
+/** Gateway drift tolerance: max(2 %, 10 000 µ$). */
+function gatewayDrifts(ledger: number, gateway: number) {
+	const gap = Math.abs(ledger - gateway)
+	return gap > 10_000 && gap * 100 > 2 * Math.max(ledger, gateway)
+}
+
+/**
+ * One reconcile run over [windowStart, windowEnd) for each org with entries in it: the balance invariant
+ * (balance = Σ entries) and the model cost the ledger recorded against AI Gateway's cost for the same orgs.
+ * `gatewayCosts` returns base micro-USD by org, or null when the gateway cannot be asked. Drift is recorded,
+ * never corrected. A re-run over the same window writes nothing new.
+ */
+export async function reconcile(
+	db: Db,
+	input: {
+		windowStart: Date
+		windowEnd: Date
+		gatewayCosts: (orgIds: string[]) => Promise<Map<string, number> | null>
+	},
+): Promise<ReconcileResult[]> {
+	const { windowStart, windowEnd } = input
+	const inWindow = and(gte(ledgerEntries.at, windowStart), lt(ledgerEntries.at, windowEnd))
+	const active = await db
+		.selectDistinct({ orgId: ledgerEntries.organizationId })
+		.from(ledgerEntries)
+		.where(inWindow)
+	const orgIds = active.map((r) => r.orgId)
+	if (orgIds.length === 0) return []
+	const gateway = await input.gatewayCosts(orgIds).catch((error: unknown) => {
+		console.error('Reconcile: AI Gateway analytics unavailable', error)
+		return null
+	})
+	const bases: Array<{ orgId: string; base: string | null }> = []
+	const drifts: Array<{ orgId: string; drift: number }> = []
+	// D1 binds at most 100 parameters per statement.
+	for (let i = 0; i < orgIds.length; i += RECONCILE_CHUNK) {
+		const chunk = orgIds.slice(i, i + RECONCILE_CHUNK)
+		const [chunkBases, chunkDrifts] = await Promise.all([
+			db
+				.select({ orgId: ledgerEntries.organizationId, base: sum(ledgerEntries.baseMicroUsd) })
+				.from(ledgerEntries)
+				.where(
+					and(
+						inWindow,
+						eq(ledgerEntries.kind, 'charge'),
+						inArray(ledgerEntries.meter, ['tokens', 'compaction']),
+						inArray(ledgerEntries.organizationId, chunk),
+					),
+				)
+				.groupBy(ledgerEntries.organizationId),
+			// One statement reads the balance and Σ entries from the same snapshot, so a charge posted meanwhile
+			// cannot show as drift.
+			db
+				.select({
+					orgId: orgBilling.organizationId,
+					drift: sql<number>`"org_billing"."balance_micro_usd" - coalesce((select sum(le.micro_usd) from ledger_entries le where le.organization_id = "org_billing"."organization_id"), 0)`,
+				})
+				.from(orgBilling)
+				.where(inArray(orgBilling.organizationId, chunk)),
+		])
+		bases.push(...chunkBases)
+		drifts.push(...chunkDrifts)
+	}
+	const by = <T extends { orgId: string }>(rows: T[]) => new Map(rows.map((r) => [r.orgId, r]))
+	const [baseBy, driftBy] = [by(bases), by(drifts)]
+	const results: ReconcileResult[] = orgIds.map((orgId) => {
+		const ledgerBase = Number(baseBy.get(orgId)?.base ?? 0)
+		// An org with entries but no billing row has no cached balance at all: that is drift too.
+		const missing = !driftBy.has(orgId)
+		const drift = Number(driftBy.get(orgId)?.drift ?? 0)
+		const gatewayCost = gateway ? (gateway.get(orgId) ?? 0) : null
+		const bad =
+			missing || drift !== 0 || (gatewayCost !== null && gatewayDrifts(ledgerBase, gatewayCost))
+		return {
+			organizationId: orgId,
+			ledgerBaseMicroUsd: ledgerBase,
+			gatewayMicroUsd: gatewayCost,
+			balanceDriftMicroUsd: drift,
+			status: bad ? 'drift' : 'ok',
+			written: false,
+		}
+	})
+	const writes = await db.batch(
+		results.map((r) =>
+			db
+				.insert(reconcileRuns)
+				.values({
+					id: crypto.randomUUID(),
+					windowStart,
+					windowEnd,
+					organizationId: r.organizationId,
+					ledgerBaseMicroUsd: r.ledgerBaseMicroUsd,
+					gatewayMicroUsd: r.gatewayMicroUsd ?? 0,
+					gatewayChecked: r.gatewayMicroUsd !== null,
+					balanceDriftMicroUsd: r.balanceDriftMicroUsd,
+					status: r.status,
+				})
+				.onConflictDoNothing(),
+		) as [never, ...never[]],
+	)
+	results.forEach((r, i) => {
+		r.written = (writes[i] as unknown as D1Result).meta.changes === 1
+		if (r.written && r.status === 'drift')
+			console.error(
+				`Reconcile drift for org ${r.organizationId}: balance off by ${r.balanceDriftMicroUsd} µ$, ledger ${r.ledgerBaseMicroUsd} µ$ vs gateway ${r.gatewayMicroUsd ?? 'unchecked'} µ$`,
+			)
+	})
+	return results
+}
+
+/** Catalog prices for the given model ids (integer micro-USD per the catalog's unit); unpriced ids are absent. */
+export async function catalogPrices(db: Db, ids: readonly string[]) {
+	if (ids.length === 0) return new Map<string, Record<string, number>>()
+	const rows = await db
+		.select({ id: modelCatalog.id, price: modelCatalog.price })
+		.from(modelCatalog)
+		.where(inArray(modelCatalog.id, [...ids]))
+	return new Map(rows.flatMap((r) => (r.price ? [[r.id, r.price] as const] : [])))
+}

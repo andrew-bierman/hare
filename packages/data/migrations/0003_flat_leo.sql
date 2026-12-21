@@ -1,0 +1,1 @@
+ALTER TABLE `reconcile_runs` ADD `gateway_checked` integer DEFAULT true NOT NULL;

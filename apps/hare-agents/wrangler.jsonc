@@ -12,7 +12,9 @@
 		// Every model call goes through this named gateway, never the catch-all `default`.
 		"AI_GATEWAY_ID": "hare",
 		// Tags each gateway log entry, so production and preview spend can be told apart.
-		"HARE_ENV": "production"
+		"HARE_ENV": "production",
+		// Base cost of one web_search tool call in integer micro-USD, before the org's markup.
+		"HARE_WEB_SEARCH_MICRO_USD": "5000"
 	},
 	"version_metadata": { "binding": "CF_VERSION_METADATA" },
 	"d1_databases": [
@@ -31,5 +33,7 @@
 		"code_update_strategy": { "mode": "deferred", "max_delay": 300 }
 	},
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["HareChat"] }],
-	"triggers": { "crons": ["0 */6 * * *"] }
+	// Catalog refresh every 6 hours; ledger reconcile hourly (src/server.ts RECONCILE_CRON). The reconcile's
+	// gateway check needs the CF_ACCOUNT_ID and CF_ANALYTICS_TOKEN secrets; without them it checks only the balance.
+	"triggers": { "crons": ["0 */6 * * *", "5 * * * *"] }
 }
