@@ -1,9 +1,11 @@
 import { type Capability, LIVE_CAPABILITIES } from '@hare/definition'
 import { assistantTemplate } from './assistant/template'
+import { mcpConnectorTemplate } from './mcp-connector/template'
 import { notesTemplate } from './notes/template'
 import { plannerTemplate } from './planner/template'
 import { supportTemplate } from './support/template'
 import type { Template } from './types'
+import { voiceAssistantTemplate } from './voice-assistant/template'
 import { webResearcherTemplate } from './web-researcher/template'
 
 export const TEMPLATES: readonly Template[] = [
@@ -12,6 +14,8 @@ export const TEMPLATES: readonly Template[] = [
 	notesTemplate,
 	plannerTemplate,
 	supportTemplate,
+	mcpConnectorTemplate,
+	voiceAssistantTemplate,
 ]
 
 export function getTemplate(id: string): Template | undefined {
