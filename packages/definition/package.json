@@ -4,9 +4,15 @@
 	"type": "module",
 	"description": "Agent definition v1: zod schema, templates, resolve()",
 	"exports": {
-		".": "./src/index.ts"
+		".": "./src/index.ts",
+		"./agent-definition.v1.schema.json": "./schema/agent-definition.v1.schema.json"
 	},
 	"scripts": {
-		"typecheck": "tsc --noEmit"
+		"typecheck": "tsc --noEmit",
+		"schema": "bun run scripts/write-json-schema.ts && biome format --write schema"
+	},
+	"dependencies": {
+		"@hare/kit": "workspace:*",
+		"zod": "catalog:"
 	}
 }
