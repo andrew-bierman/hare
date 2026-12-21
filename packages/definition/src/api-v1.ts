@@ -86,6 +86,28 @@ export const apiV1SaveVersion = z.object({
 	versionNumber: z.number().int(),
 })
 
+/** `GET /api/v1/orgs/{orgId}/agents/{agentId}/settings-spec`: the server-built json-render settings form. */
+export const apiV1SettingsSpec = z.object({
+	agent: z.object({
+		id: z.string(),
+		name: z.string(),
+		versionNumber: z.number().int().nullable(),
+	}),
+	canEdit: z.boolean(),
+	spec: z.object({
+		root: z.string(),
+		elements: z.record(
+			z.string(),
+			z.object({
+				type: z.string(),
+				props: z.record(z.string(), z.unknown()),
+				children: z.array(z.string()).optional(),
+			}),
+		),
+		state: z.object({ definition: AgentDefinitionV1 }),
+	}),
+})
+
 /** Every non-2xx `/api/v1` response. */
 export const apiV1Error = z.object({ error: z.string(), message: z.string() })
 
@@ -96,5 +118,6 @@ export const API_V1_SCHEMAS = {
 	catalog: apiV1Catalog,
 	agentDefinition: apiV1AgentDefinition,
 	saveVersion: apiV1SaveVersion,
+	settingsSpec: apiV1SettingsSpec,
 	error: apiV1Error,
 } as const

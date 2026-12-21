@@ -1,0 +1,895 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
+{
+  "elements": {
+    "description": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Description",
+        "multiline": true,
+        "value": {
+          "$bindState": "/definition/description",
+        },
+      },
+      "type": "TextField",
+    },
+    "instructions": {
+      "props": {
+        "disabled": false,
+        "hint": "Followed in every turn. Changes apply from the next message.",
+        "label": "Standing instructions",
+        "multiline": true,
+        "value": {
+          "$bindState": "/definition/instructions",
+        },
+      },
+      "type": "TextField",
+    },
+    "limits.dailyCapUsd": {
+      "props": {
+        "disabled": false,
+        "hint": "The most this agent may be charged in a day, in its time zone, as billed (markup included). A turn stops after the step that reaches it; 0 stops every turn.",
+        "integer": false,
+        "label": "Daily spend cap (USD)",
+        "max": 1000,
+        "min": 0,
+        "scale": 1,
+        "step": 0.5,
+        "value": {
+          "$bindState": "/definition/limits/dailyCapUsd",
+        },
+      },
+      "type": "Stepper",
+    },
+    "loop.maxSteps": {
+      "props": {
+        "disabled": false,
+        "hint": "Model calls and tool rounds, 1–25.",
+        "integer": true,
+        "label": "Steps per turn",
+        "max": 25,
+        "min": 1,
+        "scale": 1,
+        "step": 1,
+        "value": {
+          "$bindState": "/definition/loop/maxSteps",
+        },
+      },
+      "type": "Stepper",
+    },
+    "loop.messageConcurrency": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Messages sent during a reply",
+        "options": [
+          {
+            "detail": null,
+            "label": "Queue: answer each in turn",
+            "value": "queue",
+          },
+          {
+            "detail": null,
+            "label": "Latest: answer only the newest",
+            "value": "latest",
+          },
+          {
+            "detail": null,
+            "label": "Merge: answer them together",
+            "value": "merge",
+          },
+          {
+            "detail": null,
+            "label": "Debounce: wait for a pause, then answer",
+            "value": "debounce",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/loop/messageConcurrency",
+        },
+      },
+      "type": "Picker",
+    },
+    "loop.stallTimeoutMs": {
+      "props": {
+        "disabled": false,
+        "hint": "A turn with no progress for this long is stopped.",
+        "integer": true,
+        "label": "Stall timeout (seconds)",
+        "max": 300000,
+        "min": 10000,
+        "scale": 1000,
+        "step": 5,
+        "value": {
+          "$bindState": "/definition/loop/stallTimeoutMs",
+        },
+      },
+      "type": "Stepper",
+    },
+    "mcp.servers": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "itemFields": [
+          {
+            "key": "name",
+            "kind": "text",
+            "label": "Name",
+          },
+          {
+            "key": "url",
+            "kind": "text",
+            "label": "Url",
+          },
+          {
+            "key": "approval",
+            "kind": "choice",
+            "label": "Approval",
+            "options": [
+              "auto",
+              "always",
+              "ask",
+              "never",
+            ],
+          },
+        ],
+        "label": "Servers",
+        "maxItems": 10,
+        "value": {
+          "$bindState": "/definition/mcp/servers",
+        },
+      },
+      "type": "ListEditor",
+    },
+    "memory.enabled": {
+      "props": {
+        "disabled": false,
+        "hint": "Keep durable facts about each member across conversations.",
+        "label": "Memory",
+        "value": {
+          "$bindState": "/definition/memory/enabled",
+        },
+      },
+      "type": "Toggle",
+    },
+    "memory.maxTokens": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "integer": true,
+        "label": "Memory size (tokens)",
+        "max": 16000,
+        "min": 100,
+        "scale": 1,
+        "step": 100,
+        "value": {
+          "$bindState": "/definition/memory/maxTokens",
+        },
+      },
+      "type": "Stepper",
+    },
+    "model.fallbackId": {
+      "props": {
+        "disabled": false,
+        "hint": "Answers when the chat model fails or times out, and writes compaction summaries.",
+        "label": "Fallback model",
+        "options": [
+          {
+            "detail": "$0.50 in · $1.20 out per M tokens",
+            "label": "Gemma 4 26B",
+            "value": "@cf/google/gemma-4-26b-a4b-it",
+          },
+          {
+            "detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens",
+            "label": "GPT-OSS 120B",
+            "value": "@cf/openai/gpt-oss-120b",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/model/fallbackId",
+        },
+      },
+      "type": "Picker",
+    },
+    "model.id": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Chat model",
+        "options": [
+          {
+            "detail": "$0.50 in · $1.20 out per M tokens",
+            "label": "Gemma 4 26B",
+            "value": "@cf/google/gemma-4-26b-a4b-it",
+          },
+          {
+            "detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens",
+            "label": "GPT-OSS 120B",
+            "value": "@cf/openai/gpt-oss-120b",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/model/id",
+        },
+      },
+      "type": "Picker",
+    },
+    "model.reasoningEffort": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Reasoning effort",
+        "options": [
+          {
+            "detail": null,
+            "label": "none",
+            "value": "none",
+          },
+          {
+            "detail": null,
+            "label": "minimal",
+            "value": "minimal",
+          },
+          {
+            "detail": null,
+            "label": "low",
+            "value": "low",
+          },
+          {
+            "detail": null,
+            "label": "medium",
+            "value": "medium",
+          },
+          {
+            "detail": null,
+            "label": "high",
+            "value": "high",
+          },
+          {
+            "detail": null,
+            "label": "xhigh",
+            "value": "xhigh",
+          },
+          {
+            "detail": null,
+            "label": "max",
+            "value": "max",
+          },
+          {
+            "detail": null,
+            "label": "provider-default",
+            "value": "provider-default",
+          },
+        ],
+        "optionsBy": {
+          "options": {
+            "@cf/google/gemma-4-26b-a4b-it": [
+              {
+                "detail": null,
+                "label": "low",
+                "value": "low",
+              },
+              {
+                "detail": null,
+                "label": "medium",
+                "value": "medium",
+              },
+              {
+                "detail": null,
+                "label": "high",
+                "value": "high",
+              },
+            ],
+            "@cf/openai/gpt-oss-120b": [
+              {
+                "detail": null,
+                "label": "low",
+                "value": "low",
+              },
+              {
+                "detail": null,
+                "label": "high",
+                "value": "high",
+              },
+            ],
+          },
+          "path": "/definition/model/id",
+        },
+        "sentValue": "low",
+        "value": {
+          "$bindState": "/definition/model/reasoningEffort",
+        },
+      },
+      "type": "Picker",
+    },
+    "model.requestTimeoutMs": {
+      "props": {
+        "disabled": false,
+        "hint": "After this the call is abandoned and the fallback model answers.",
+        "integer": true,
+        "label": "Request timeout (seconds)",
+        "max": 300000,
+        "min": 10000,
+        "scale": 1000,
+        "step": 5,
+        "value": {
+          "$bindState": "/definition/model/requestTimeoutMs",
+        },
+      },
+      "type": "Stepper",
+    },
+    "model.sessionAffinity": {
+      "props": {
+        "disabled": false,
+        "hint": "Route a thread's turns to the same replica so its prompt prefix stays cached.",
+        "label": "Session affinity",
+        "value": {
+          "$bindState": "/definition/model/sessionAffinity",
+        },
+      },
+      "type": "Toggle",
+    },
+    "name": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Name",
+        "multiline": false,
+        "value": {
+          "$bindState": "/definition/name",
+        },
+      },
+      "type": "TextField",
+    },
+    "page-chat": {
+      "children": [
+        "section-chat-0",
+        "section-chat-1",
+        "section-chat-2",
+      ],
+      "props": {
+        "title": "Chat",
+      },
+      "type": "Page",
+    },
+    "page-mcp": {
+      "children": [
+        "section-mcp-0",
+      ],
+      "props": {
+        "title": "MCP",
+      },
+      "type": "Page",
+    },
+    "page-model": {
+      "children": [
+        "section-model-0",
+        "section-model-1",
+      ],
+      "props": {
+        "title": "Model",
+      },
+      "type": "Page",
+    },
+    "page-tools": {
+      "children": [
+        "section-tools-0",
+      ],
+      "props": {
+        "title": "Tools",
+      },
+      "type": "Page",
+    },
+    "page-voice": {
+      "children": [
+        "section-voice-0",
+      ],
+      "props": {
+        "title": "Voice",
+      },
+      "type": "Page",
+    },
+    "section-chat-0": {
+      "children": [
+        "instructions",
+        "memory.enabled",
+        "memory.maxTokens",
+      ],
+      "props": {
+        "footer": null,
+        "title": "Instructions",
+      },
+      "type": "Section",
+    },
+    "section-chat-1": {
+      "children": [
+        "loop.messageConcurrency",
+        "loop.maxSteps",
+        "loop.stallTimeoutMs",
+      ],
+      "props": {
+        "footer": null,
+        "title": "Conversation",
+      },
+      "type": "Section",
+    },
+    "section-chat-2": {
+      "children": [
+        "session.compactAfterTokens",
+        "session.keepRecentTokens",
+        "session.trigger",
+        "session.overflowGuardTokens",
+      ],
+      "props": {
+        "footer": "Long threads are summarized by the fallback model so they fit the context window.",
+        "title": "Compaction",
+      },
+      "type": "Section",
+    },
+    "section-mcp-0": {
+      "children": [
+        "mcp.servers",
+      ],
+      "props": {
+        "footer": "Tools from remote MCP servers, found through tool search. Each member signs in for themselves where a server asks. Changes apply once saved.",
+        "title": "MCP servers",
+      },
+      "type": "Section",
+    },
+    "section-model-0": {
+      "children": [
+        "model.id",
+        "model.reasoningEffort",
+        "model.fallbackId",
+        "model.requestTimeoutMs",
+        "model.sessionAffinity",
+      ],
+      "props": {
+        "footer": "Workers AI models that call tools, priced from Cloudflare's live catalog. Changes apply from the next turn.",
+        "title": "Model",
+      },
+      "type": "Section",
+    },
+    "section-model-1": {
+      "children": [
+        "name",
+        "description",
+        "limits.dailyCapUsd",
+        "timezone",
+      ],
+      "props": {
+        "footer": null,
+        "title": "Agent",
+      },
+      "type": "Section",
+    },
+    "section-tools-0": {
+      "children": [
+        "tools.toolSearch",
+        "tools.webSearch",
+        "tools.webFetch",
+        "tools.reminders",
+        "tools.historySearch",
+        "tools.workspace",
+        "tools.maxResultChars",
+      ],
+      "props": {
+        "footer": "What the agent may use. Hidden tools can't be searched either.",
+        "title": "Tools",
+      },
+      "type": "Section",
+    },
+    "section-voice-0": {
+      "children": [
+        "voice.enabled",
+        "voice.tts.model",
+        "voice.tts.speaker",
+        "voice.stt.model",
+        "voice.plainSpeech",
+        "voice.minTranscriptChars",
+        "voice.turnInstructions",
+      ],
+      "props": {
+        "footer": "Speech models from Workers AI's catalog with their prices. Calls also need voice turned on for the organization.",
+        "title": "Voice",
+      },
+      "type": "Section",
+    },
+    "session.compactAfterTokens": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "integer": true,
+        "label": "Compact after (tokens)",
+        "max": 2000000,
+        "min": 4000,
+        "scale": 1,
+        "step": 1000,
+        "value": {
+          "$bindState": "/definition/session/compactAfterTokens",
+        },
+      },
+      "type": "Stepper",
+    },
+    "session.keepRecentTokens": {
+      "props": {
+        "disabled": false,
+        "hint": "Left verbatim after a compaction; fewer than the trigger.",
+        "integer": true,
+        "label": "Keep recent (tokens)",
+        "max": 1000000,
+        "min": 1000,
+        "scale": 1,
+        "step": 1000,
+        "value": {
+          "$bindState": "/definition/session/keepRecentTokens",
+        },
+      },
+      "type": "Stepper",
+    },
+    "session.overflowGuardTokens": {
+      "props": {
+        "disabled": false,
+        "hint": "Compact before a turn whose input would pass this. 0 turns it off.",
+        "integer": true,
+        "label": "Overflow guard (tokens)",
+        "max": 2000000,
+        "min": 0,
+        "scale": 1,
+        "step": 1000,
+        "value": {
+          "$bindState": "/definition/session/overflowGuardTokens",
+        },
+      },
+      "type": "Stepper",
+    },
+    "session.trigger": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Measure by",
+        "options": [
+          {
+            "detail": null,
+            "label": "The model's reported input tokens",
+            "value": "reported",
+          },
+          {
+            "detail": null,
+            "label": "An estimate from the text",
+            "value": "estimate",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/session/trigger",
+        },
+      },
+      "type": "Picker",
+    },
+    "settings": {
+      "children": [
+        "page-model",
+        "page-chat",
+        "page-tools",
+        "page-voice",
+        "page-mcp",
+      ],
+      "props": {
+        "canEdit": true,
+        "pages": [
+          {
+            "id": "page-model",
+            "title": "Model",
+          },
+          {
+            "id": "page-chat",
+            "title": "Chat",
+          },
+          {
+            "id": "page-tools",
+            "title": "Tools",
+          },
+          {
+            "id": "page-voice",
+            "title": "Voice",
+          },
+          {
+            "id": "page-mcp",
+            "title": "MCP",
+          },
+        ],
+        "title": "Settings",
+      },
+      "type": "Form",
+    },
+    "timezone": {
+      "props": {
+        "disabled": false,
+        "hint": "IANA name, e.g. America/New_York.",
+        "label": "Time zone",
+        "multiline": false,
+        "value": {
+          "$bindState": "/definition/timezone",
+        },
+      },
+      "type": "TextField",
+    },
+    "tools.historySearch": {
+      "props": {
+        "disabled": false,
+        "hint": "Search this thread, including compacted messages.",
+        "label": "History search",
+        "value": {
+          "$bindState": "/definition/tools/historySearch",
+        },
+      },
+      "type": "Toggle",
+    },
+    "tools.maxResultChars": {
+      "props": {
+        "disabled": false,
+        "hint": "Longer results are cut before the model reads them.",
+        "integer": true,
+        "label": "Tool result cap (characters)",
+        "max": 64000,
+        "min": 500,
+        "scale": 1,
+        "step": 500,
+        "value": {
+          "$bindState": "/definition/tools/maxResultChars",
+        },
+      },
+      "type": "Stepper",
+    },
+    "tools.reminders": {
+      "props": {
+        "disabled": false,
+        "hint": "Schedule a message for later.",
+        "label": "Reminders",
+        "value": {
+          "$bindState": "/definition/tools/reminders",
+        },
+      },
+      "type": "Toggle",
+    },
+    "tools.toolSearch": {
+      "props": {
+        "disabled": false,
+        "hint": "Find and call tools by description instead of listing them all.",
+        "label": "Tool search",
+        "value": {
+          "$bindState": "/definition/tools/toolSearch",
+        },
+      },
+      "type": "Toggle",
+    },
+    "tools.webFetch": {
+      "props": {
+        "disabled": false,
+        "hint": "Read a web page.",
+        "label": "Web fetch",
+        "value": {
+          "$bindState": "/definition/tools/webFetch",
+        },
+      },
+      "type": "Toggle",
+    },
+    "tools.webSearch": {
+      "props": {
+        "disabled": false,
+        "hint": "Search the web. Each search is charged.",
+        "label": "Web search",
+        "value": {
+          "$bindState": "/definition/tools/webSearch",
+        },
+      },
+      "type": "Toggle",
+    },
+    "tools.workspace": {
+      "props": {
+        "disabled": false,
+        "hint": "Read and write files in a per-thread workspace.",
+        "label": "Workspace",
+        "value": {
+          "$bindState": "/definition/tools/workspace",
+        },
+      },
+      "type": "Toggle",
+    },
+    "voice.enabled": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Voice calls",
+        "value": {
+          "$bindState": "/definition/voice/enabled",
+        },
+      },
+      "type": "Toggle",
+    },
+    "voice.minTranscriptChars": {
+      "props": {
+        "disabled": false,
+        "hint": "Shorter utterances are ignored as noise.",
+        "integer": true,
+        "label": "Shortest transcript (characters)",
+        "max": 50,
+        "min": 0,
+        "scale": 1,
+        "step": 1,
+        "value": {
+          "$bindState": "/definition/voice/minTranscriptChars",
+        },
+      },
+      "type": "Stepper",
+    },
+    "voice.plainSpeech": {
+      "props": {
+        "disabled": false,
+        "hint": "Strip markdown and emoji before speaking.",
+        "label": "Plain speech",
+        "value": {
+          "$bindState": "/definition/voice/plainSpeech",
+        },
+      },
+      "type": "Toggle",
+    },
+    "voice.stt.model": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Speech to text",
+        "options": [
+          {
+            "detail": "$0.00 per minute",
+            "label": "Flux",
+            "value": "@cf/deepgram/flux",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/voice/stt/model",
+        },
+      },
+      "type": "Picker",
+    },
+    "voice.tts.model": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Text to speech",
+        "options": [
+          {
+            "detail": "$0.01 per 1k characters",
+            "label": "Aura 1",
+            "value": "@cf/deepgram/aura-1",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/voice/tts/model",
+        },
+      },
+      "type": "Picker",
+    },
+    "voice.tts.speaker": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Speaker",
+        "options": [],
+        "optionsBy": {
+          "options": {
+            "@cf/deepgram/aura-1": [
+              {
+                "detail": null,
+                "label": "asteria",
+                "value": "asteria",
+              },
+              {
+                "detail": null,
+                "label": "luna",
+                "value": "luna",
+              },
+            ],
+          },
+          "path": "/definition/voice/tts/model",
+        },
+        "value": {
+          "$bindState": "/definition/voice/tts/speaker",
+        },
+      },
+      "type": "Picker",
+    },
+    "voice.turnInstructions": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Voice instructions",
+        "multiline": true,
+        "value": {
+          "$bindState": "/definition/voice/turnInstructions",
+        },
+      },
+      "type": "TextField",
+    },
+  },
+  "root": "settings",
+  "state": {
+    "definition": {
+      "blocks": [],
+      "description": "",
+      "host": "chat",
+      "instructions": "Be helpful.",
+      "limits": {
+        "dailyCapUsd": 5,
+      },
+      "loop": {
+        "maxSteps": 10,
+        "messageConcurrency": "queue",
+        "stallTimeoutMs": 120000,
+      },
+      "mcp": {
+        "connectTimeoutMs": 5000,
+        "servers": [],
+      },
+      "memory": {
+        "enabled": true,
+        "maxTokens": 4000,
+      },
+      "model": {
+        "fallbackId": "@cf/google/gemma-4-26b-a4b-it",
+        "id": "@cf/google/gemma-4-26b-a4b-it",
+        "reasoningEffort": "provider-default",
+        "requestTimeoutMs": 60000,
+        "sessionAffinity": true,
+      },
+      "name": "A",
+      "schema": "hare.agent/v1",
+      "session": {
+        "compactAfterTokens": 80000,
+        "keepRecentTokens": 20000,
+        "overflowGuardTokens": 100000,
+        "trigger": "reported",
+      },
+      "subAgents": {
+        "agents": [],
+        "maxBudgetMs": 1800000,
+        "maxConcurrent": 2,
+        "noProgressBudgetMs": 600000,
+      },
+      "timezone": "UTC",
+      "tools": {
+        "approval": {
+          "historySearch": "always",
+          "reminders": "always",
+          "webFetch": "always",
+          "webSearch": "always",
+          "workspace": "ask",
+        },
+        "historySearch": true,
+        "maxResultChars": 8000,
+        "reminders": true,
+        "toolSearch": true,
+        "webFetch": true,
+        "webSearch": true,
+        "workspace": false,
+      },
+      "voice": {
+        "enabled": true,
+        "keyterms": [],
+        "minTranscriptChars": 2,
+        "plainSpeech": true,
+        "stt": {
+          "model": "@cf/deepgram/flux",
+        },
+        "tts": {
+          "model": "@cf/deepgram/aura-1",
+          "speaker": "asteria",
+        },
+        "turnInstructions": "This turn is a voice call: your reply is spoken aloud. Answer in a few short, plain sentences, as you would say them. Use no markdown, lists, tables, code, links or emoji. If the answer needs any of those, say so briefly and offer to put the details in the chat instead.",
+      },
+    },
+  },
+}
+`;

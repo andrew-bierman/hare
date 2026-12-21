@@ -103,6 +103,10 @@ public actor APIClient: HareClient {
 		try await get(AgentDefinitionResponse.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/definition")
 	}
 
+	public func settingsSpec(orgId: Org.ID, agentId: Agent.ID) async throws -> SettingsSpecResponse {
+		try await get(SettingsSpecResponse.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/settings-spec")
+	}
+
 	public func saveVersion(orgId: Org.ID, agentId: Agent.ID, definition: JSONValue) async throws -> SaveVersionResponse {
 		let body: JSONValue = ["definition": definition]
 		return try await call(
