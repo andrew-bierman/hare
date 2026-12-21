@@ -24,5 +24,7 @@ declare namespace Cloudflare {
 		HARE_MODE?: string
 		/** Comma-separated Better Auth user ids that are platform admins. */
 		HARE_ADMIN_USER_IDS?: string
+		/** Base64-encoded 32-byte AES-256-GCM key used to envelope-encrypt inbound webhook secrets. */
+		WEBHOOK_KEK?: string
 	}
 }

@@ -1,8 +1,9 @@
-import { createDb, ensureFreshCatalog } from '@hare/data'
-import { fetchCatalog } from '@hare/kit'
+import { createDb, ensureFreshCatalog, pruneWebhookDeliveries } from '@hare/data'
+import { fetchCatalog, WEBHOOK_REPLAY_RETENTION_MS } from '@hare/kit'
 import { routeAgentRequest } from 'agents'
 import { authorize } from './authorize'
 import { type AnalyticsSecrets, reconcileLastHour } from './reconcile'
+import { handleWebhookRequest, type WebhookSecrets } from './webhooks'
 
 export { HareChat } from './hare-chat'
 
@@ -16,6 +17,8 @@ function refreshModels(env: Env, now: Date) {
 
 export default {
 	async fetch(request, env) {
+		const webhookResponse = await handleWebhookRequest(request, env)
+		if (webhookResponse) return webhookResponse
 		const guard = (req: Request, route: { className: string; name: string }) =>
 			authorize(req, route, env)
 		return (
@@ -28,6 +31,12 @@ export default {
 	async scheduled(controller, env) {
 		const now = new Date(controller.scheduledTime)
 		await refreshModels(env, now)
-		if (controller.cron === RECONCILE_CRON) await reconcileLastHour(env, controller.scheduledTime)
+		if (controller.cron === RECONCILE_CRON) {
+			await reconcileLastHour(env, controller.scheduledTime)
+			await pruneWebhookDeliveries(
+				createDb(env.DB),
+				new Date(controller.scheduledTime - WEBHOOK_REPLAY_RETENTION_MS),
+			)
+		}
 	},
-} satisfies ExportedHandler<Env & AnalyticsSecrets>
+} satisfies ExportedHandler<Env & AnalyticsSecrets & WebhookSecrets>

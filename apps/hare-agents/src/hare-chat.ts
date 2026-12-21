@@ -50,6 +50,7 @@ import {
 	effectiveEventCeilingUsd,
 	estimateToMicroUsd,
 	exactCost,
+	formatEventPrompt,
 	type HistoryPageRequest,
 	MAX_SEARCH_LIMIT,
 	messageTimes,
@@ -327,6 +328,7 @@ export class HareChat extends VoiceThink<Env> {
 	/** Steps already charged, by `{turn}:{step}`, so the step gate does not count one twice. */
 	#chargedSteps = new Set<string>()
 	#turnTableReady = false
+	#pendingEventsReady = false
 	/** What tool search reaches this turn; replaced in beforeTurn before any tool runs. */
 	#reachable: Record<string, Tool> = {}
 	/** The last tool built under each name, so call_tool renders its output as that tool would. */
@@ -660,6 +662,11 @@ export class HareChat extends VoiceThink<Env> {
 			clearTimeout(call.idleTimer)
 			call.idleTimer = undefined
 		}
+		if (this.#calls.size === 0) {
+			this.#flushPendingEvents().catch((error: unknown) =>
+				console.error('Delivering held webhook events failed', error),
+			)
+		}
 		const loaded = this.#loaded
 		if (!call || !loaded) return
 		const { stt, tts } = loaded.def.voice
@@ -915,6 +922,11 @@ export class HareChat extends VoiceThink<Env> {
 							headers: { 'content-type': 'text/plain; charset=utf-8' },
 						}),
 		})
+		if (this.#calls.size === 0) {
+			await this.#flushPendingEvents().catch((error: unknown) =>
+				console.error('Delivering held webhook events on start failed', error),
+			)
+		}
 	}
 
 	/** Why hare refuses a server's URL, or null; hare-web and hare-agents hosts are hare's own. */
@@ -1349,6 +1361,106 @@ export class HareChat extends VoiceThink<Env> {
 		} catch (error) {
 			if (!(error instanceof AgentUnavailableError)) throw error
 			console.warn(`Reminder ${schedule.id} not run: ${error.message}`)
+		}
+	}
+
+	/**
+	 * Accepts a verified Standard Webhooks event for this agent's main thread.
+	 * Verifies `orgId` matches D1 before running or holding. While a voice call is active,
+	 * events are persisted in `hare_pending_events` and delivered after hangup.
+	 */
+	async handleEvent(event: {
+		webhookId: string
+		timestamp: number
+		body: string
+		orgId: string
+	}): Promise<{ status: 'queued' | 'held' }> {
+		const loaded = await this.#load()
+		if (loaded.row.organizationId !== event.orgId) {
+			throw new AgentUnavailableError('Webhook event organization does not match agent')
+		}
+		const receivedAt = Date.now()
+		const prompt = formatEventPrompt({
+			webhookId: event.webhookId,
+			timestamp: event.timestamp,
+			body: event.body,
+		})
+		const metadata = {
+			origin: 'event' as const,
+			webhookId: event.webhookId,
+			receivedAt,
+		}
+		if (this.#calls.size > 0) {
+			this.#ensurePendingEventsTable()
+			this.sql`INSERT OR IGNORE INTO hare_pending_events (webhook_id, prompt, metadata, received_at)
+				VALUES (${event.webhookId}, ${prompt}, ${JSON.stringify(metadata)}, ${receivedAt})`
+			return { status: 'held' }
+		}
+		await this.#submitEventTurn({ webhookId: event.webhookId, prompt, metadata })
+		return { status: 'queued' }
+	}
+
+	async #submitEventTurn(event: {
+		webhookId: string
+		prompt: string
+		metadata: { origin: 'event'; webhookId: string; receivedAt: number }
+	}) {
+		await this.runTurn({
+			mode: 'submit',
+			input: {
+				id: crypto.randomUUID(),
+				role: 'user' as const,
+				parts: [{ type: 'text' as const, text: event.prompt }],
+				metadata: event.metadata,
+			},
+			idempotencyKey: `webhook:${event.webhookId}`,
+			metadata: { origin: 'event', webhookId: event.webhookId },
+		})
+	}
+
+	#ensurePendingEventsTable() {
+		if (this.#pendingEventsReady) return
+		this.sql`CREATE TABLE IF NOT EXISTS hare_pending_events (
+			webhook_id TEXT PRIMARY KEY,
+			prompt TEXT NOT NULL,
+			metadata TEXT NOT NULL,
+			received_at INTEGER NOT NULL)`
+		this.#pendingEventsReady = true
+	}
+
+	async #flushPendingEvents() {
+		if (this.#calls.size > 0) return
+		this.#ensurePendingEventsTable()
+		const rows = this.sql<{
+			webhookId: string
+			prompt: string
+			metadata: string
+			receivedAt: number
+		}>`SELECT webhook_id AS webhookId, prompt, metadata, received_at AS receivedAt
+			FROM hare_pending_events ORDER BY received_at ASC`
+		for (const row of rows) {
+			if (this.#calls.size > 0) return
+			let metadata: { origin: 'event'; webhookId: string; receivedAt: number }
+			try {
+				metadata = JSON.parse(row.metadata) as typeof metadata
+			} catch {
+				metadata = { origin: 'event', webhookId: row.webhookId, receivedAt: row.receivedAt }
+			}
+			try {
+				await this.#submitEventTurn({
+					webhookId: row.webhookId,
+					prompt: row.prompt,
+					metadata,
+				})
+				this.sql`DELETE FROM hare_pending_events WHERE webhook_id = ${row.webhookId}`
+			} catch (error) {
+				if (error instanceof AgentUnavailableError) {
+					console.warn(`Held webhook event ${row.webhookId} not run: ${error.message}`)
+					this.sql`DELETE FROM hare_pending_events WHERE webhook_id = ${row.webhookId}`
+					continue
+				}
+				throw error
+			}
 		}
 	}
 

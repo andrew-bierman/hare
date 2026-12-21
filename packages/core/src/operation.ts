@@ -55,6 +55,10 @@ export interface OperationDeps {
 	live?: ReadonlySet<Capability>
 	/** Configured hosts (or URL origins) hare owns, plus request host, blocked as MCP URLs. */
 	hareHosts?: readonly string[]
+	/** Base64-encoded 32-byte AES-256-GCM key used to envelope-encrypt inbound webhook secrets. */
+	webhookKek?: string
+	/** Public origin used to construct displayed inbound webhook URLs. */
+	webhookBaseUrl?: string
 	mode?: HareMode
 	/** Whether the public landing page shows pricing (env.HARE_LAUNCHED === 'true'). */
 	launched?: boolean

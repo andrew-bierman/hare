@@ -22,6 +22,7 @@ import {
 import { Suspense, useId, useState } from 'react'
 import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
+import { AgentWebhooks } from '@/components/agent-webhooks'
 import { useAppForm } from '@/components/settings-fields'
 import { useCapResetText } from '@/components/local-time'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -509,6 +510,7 @@ export function AgentSettingsForm({
 						<TabsTrigger value="mcp">MCP</TabsTrigger>
 						<TabsTrigger value="sub-agents">Sub-agents</TabsTrigger>
 						<TabsTrigger value="memory">Memory</TabsTrigger>
+						<TabsTrigger value="webhooks">Webhooks</TabsTrigger>
 					</TabsList>
 
 					<TabsContent value="model">
@@ -735,6 +737,10 @@ export function AgentSettingsForm({
 
 					<TabsContent value="memory">
 						<AgentMemory agentId={agent.id} userId={userId} enabled={definition.memory.enabled} />
+					</TabsContent>
+
+					<TabsContent value="webhooks">
+						<AgentWebhooks orgId={orgId} agentId={agent.id} canEdit={canEdit} />
 					</TabsContent>
 				</Tabs>
 			)}
