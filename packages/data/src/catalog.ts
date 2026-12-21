@@ -114,3 +114,29 @@ export async function offeredModels(db: Db, kind: ModelKind, now: Date = new Dat
 		.where(and(...conditions))
 		.orderBy(asc(modelCatalog.id))
 }
+
+/**
+ * Validates a definition's voice settings against the live catalog and the TTS
+ * model's supported speakers (kit `ttsSpeakers`). Returns an error message, or
+ * null when valid.
+ */
+export async function validateVoiceConfig(options: {
+	db: Db
+	sttModel: string
+	ttsModel: string
+	ttsSpeaker: string
+	now?: Date
+}): Promise<string | null> {
+	const { db, sttModel, ttsModel, ttsSpeaker, now } = options
+	const [stt, tts] = await Promise.all([
+		offeredModels(db, 'stt', now),
+		offeredModels(db, 'tts', now),
+	])
+	if (!stt.some((m) => m.id === sttModel)) return `STT model ${sttModel} is not offered.`
+	if (!tts.some((m) => m.id === ttsModel)) return `TTS model ${ttsModel} is not offered.`
+	const speakers = ttsSpeakers(ttsModel)
+	if (!speakers.includes(ttsSpeaker)) {
+		return `Speaker ${ttsSpeaker} is not supported for TTS model ${ttsModel}.`
+	}
+	return null
+}

@@ -9,6 +9,8 @@ export interface AgentTurnRow {
 	organizationId: string
 	/** `suspended` when either the agent or its org is suspended. */
 	status: 'active' | 'suspended'
+	/** Whether the agent's org allows voice calls (`org_billing.voice_enabled`). */
+	voiceEnabled: boolean
 	versionId: string | null
 	versionNumber: number | null
 	/** Unparsed; the caller validates it against the definition schema. */
@@ -23,6 +25,7 @@ export async function loadAgentTurn(db: Db, agentId: string): Promise<AgentTurnR
 			organizationId: agents.organizationId,
 			agentStatus: agents.status,
 			orgStatus: orgBilling.status,
+			voiceEnabled: orgBilling.voiceEnabled,
 			versionId: agentVersions.id,
 			versionNumber: agentVersions.number,
 			definition: agentVersions.definition,
@@ -38,6 +41,7 @@ export async function loadAgentTurn(db: Db, agentId: string): Promise<AgentTurnR
 		agentId: row.agentId,
 		organizationId: row.organizationId,
 		status: suspended ? 'suspended' : 'active',
+		voiceEnabled: Boolean(row.voiceEnabled),
 		versionId: row.versionId,
 		versionNumber: row.versionNumber,
 		definition: row.definition,

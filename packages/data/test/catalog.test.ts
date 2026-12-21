@@ -4,7 +4,7 @@ import { parseCatalog, parseVoiceCatalog, ttsSpeakers } from '@hare/kit'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import fixture from '../../kit/test/fixtures/workers-ai-models.json'
-import { createDb, offeredModels, refreshCatalog, toMicroUsd } from '../src'
+import { createDb, offeredModels, refreshCatalog, toMicroUsd, validateVoiceConfig } from '../src'
 import { modelCatalog } from '../src/schema'
 
 const db = createDb(env.DB)
@@ -182,5 +182,60 @@ describe('offeredModels', () => {
 		const afterDay = await offeredModels(db, 'chat', new Date('2026-12-29T00:00:00.000Z'))
 		expect(afterDay.map((m) => m.id)).not.toContain('@cf/deepseek-ai/deepseek-v4.1-flash-1017')
 		expect(afterDay.map((m) => m.id)).toContain('@cf/deepseek-ai/deepseek-v4.1-flash-1214')
+	})
+
+	it('validates voice models against the catalog and speakers against ttsSpeakers', async () => {
+		const now = new Date('2026-12-20T00:00:00.000Z')
+		expect(
+			await validateVoiceConfig({
+				db,
+				sttModel: '@cf/deepgram/flux',
+				ttsModel: '@cf/deepgram/aura-1',
+				ttsSpeaker: 'asteria',
+				now,
+			}),
+		).toBeNull()
+		expect(
+			await validateVoiceConfig({
+				db,
+				sttModel: '@cf/deepgram/nova-3',
+				ttsModel: '@cf/deepgram/aura-2-es',
+				ttsSpeaker: 'aquila',
+				now,
+			}),
+		).toBeNull()
+
+		// Unknown speaker for the chosen TTS model
+		expect(
+			await validateVoiceConfig({
+				db,
+				sttModel: '@cf/deepgram/flux',
+				ttsModel: '@cf/deepgram/aura-1',
+				ttsSpeaker: 'aquila',
+				now,
+			}),
+		).toMatch(/speaker/i)
+
+		// Unoffered TTS model
+		expect(
+			await validateVoiceConfig({
+				db,
+				sttModel: '@cf/deepgram/flux',
+				ttsModel: '@cf/deepgram/not-real',
+				ttsSpeaker: 'asteria',
+				now,
+			}),
+		).toMatch(/tts/i)
+
+		// Unoffered / unpriced STT model
+		expect(
+			await validateVoiceConfig({
+				db,
+				sttModel: '@cf/openai/whisper',
+				ttsModel: '@cf/deepgram/aura-1',
+				ttsSpeaker: 'asteria',
+				now,
+			}),
+		).toMatch(/stt/i)
 	})
 })
