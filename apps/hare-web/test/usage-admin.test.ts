@@ -1,6 +1,8 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
+import { treaty } from '@elysiajs/eden'
 import {
+	type Api,
 	getDailySpendOp,
 	getUsageSummaryOp,
 	grantCreditsOp,
@@ -20,6 +22,8 @@ import { agents, ledgerEntries, orgBilling, reconcileRuns } from '@hare/data/sch
 import { formatMicroUsd, microUsdToUsd, usdToMicroUsd } from '@hare/kit/browser'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { EDEN_TREATY_OPTIONS, unwrap } from '../src/lib/api-client'
+import { getApi } from '../src/lib/api.server'
 import { requireMember } from '../src/lib/auth-guards'
 import { issueConnectToken } from '../src/lib/connect-token'
 import { auth, signUp } from './helpers'
@@ -506,5 +510,33 @@ describe('usage scoping, daily spend, and pagination', () => {
 			org.organizationId,
 		)
 		expect(tokyo.timezone).toBe('Asia/Tokyo')
+	})
+})
+
+describe('usage Eden client', () => {
+	it('keeps daily spend YYYY-MM-DD dates as strings through Eden treaty', async () => {
+		const org = await setupUser('eden-daily-date@example.com')
+		const cookie = org.headers.get('cookie') ?? ''
+		const v1 = treaty<Api>(getApi() as unknown as Api, {
+			...EDEN_TREATY_OPTIONS,
+			headers: { cookie },
+		}).api.v1
+
+		const summary = unwrap(await v1.orgs({ orgId: org.organizationId }).usage.get({ query: {} }))
+		expect(summary.organizationId).toBe(org.organizationId)
+
+		const daily = unwrap(
+			await v1.orgs({ orgId: org.organizationId }).usage.daily.get({ query: {} }),
+		)
+		expect(daily.days.length).toBeGreaterThan(0)
+		expect(typeof daily.days[0]?.date).toBe('string')
+		expect(daily.days[0]?.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+
+		const ledger = unwrap(
+			await v1
+				.orgs({ orgId: org.organizationId })
+				.usage.ledger.get({ query: { page: 0, pageSize: 25 } }),
+		)
+		expect(ledger.page).toBe(0)
 	})
 })

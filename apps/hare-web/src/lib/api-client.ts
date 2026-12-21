@@ -3,16 +3,22 @@ import { treaty } from '@elysiajs/eden'
 import type { Api } from '@hare/core'
 import { createIsomorphicFn } from '@tanstack/react-start'
 
+/** Disable Eden's implicit Date reviver so YYYY-MM-DD strings match the JSON/Zod contract. */
+export const EDEN_TREATY_OPTIONS = { parseDate: false } as const
+
 /** Returns a non-thenable wrapper around the Eden treaty client for `/api/v1`,
  * because awaiting a treaty Proxy directly triggers JS thenable assimilation on `.then`. */
 export const apiClient = createIsomorphicFn()
-	.client(async () => ({ v1: treaty<Api>(window.location.origin).api.v1 }))
+	.client(async () => ({
+		v1: treaty<Api>(window.location.origin, EDEN_TREATY_OPTIONS).api.v1,
+	}))
 	.server(async () => {
 		const { getApi } = await import('./api.server')
 		const { getRequestHeaders } = await import('@tanstack/react-start/server')
 		const cookie = getRequestHeaders().get('cookie')
 		return {
 			v1: treaty<Api>(getApi() as unknown as Api, {
+				...EDEN_TREATY_OPTIONS,
 				headers: cookie ? { cookie } : undefined,
 			}).api.v1,
 		}
