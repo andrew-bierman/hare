@@ -36,6 +36,8 @@ export function getApi() {
 			hareHosts,
 			mode,
 			launched: isLaunched(env),
+			webhookKek: env.WEBHOOK_KEK,
+			webhookBaseUrl: env.BETTER_AUTH_URL,
 			signInConfig: {
 				mode,
 				githubConfigured: Boolean(env.GITHUB_CLIENT_ID?.trim() && env.GITHUB_CLIENT_SECRET?.trim()),

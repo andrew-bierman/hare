@@ -50,6 +50,13 @@ import {
 	setOrgTimezoneOp,
 	setOrgVoiceOp,
 } from './usage-admin'
+import {
+	createOrRotateWebhookEndpointOp,
+	deleteWebhookEndpointOp,
+	getWebhookEndpointOp,
+	SetWebhookEnabledBody,
+	setWebhookEndpointEnabledOp,
+} from './webhooks'
 
 export interface ApiDeps extends OperationDeps {
 	principal: (request: Request) => Promise<Principal | null>
@@ -149,6 +156,29 @@ export function createApi(deps: ApiDeps) {
 					? (body as { definition: unknown }).definition
 					: undefined,
 		}),
+	})
+	const getWebhook = opRoute(deps, getWebhookEndpointOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId }),
+	})
+	const rotateWebhook = opRoute(deps, createOrRotateWebhookEndpointOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId }),
+	})
+	const setWebhookEnabled = opRoute(deps, setWebhookEndpointEnabledOp, {
+		hasBody: true,
+		bodySchema: SetWebhookEnabledBody,
+		input: (params, body) => ({
+			agentId: params.agentId,
+			enabled:
+				body && typeof body === 'object' && 'enabled' in body
+					? (body as { enabled: unknown }).enabled
+					: undefined,
+		}),
+	})
+	const deleteWebhook = opRoute(deps, deleteWebhookEndpointOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId }),
 	})
 	const listMembers = opRoute(deps, listMembersAndInvitesOp, { hasBody: false })
 	const createInvite = opRoute(deps, createInviteLinkOp, { hasBody: false })
@@ -258,6 +288,14 @@ export function createApi(deps: ApiDeps) {
 			agentSettingsSpec.hook,
 		)
 		.post('/orgs/:orgId/agents/:agentId/versions', saveVersion.handler, saveVersion.hook)
+		.get('/orgs/:orgId/agents/:agentId/webhook', getWebhook.handler, getWebhook.hook)
+		.post('/orgs/:orgId/agents/:agentId/webhook', rotateWebhook.handler, rotateWebhook.hook)
+		.patch(
+			'/orgs/:orgId/agents/:agentId/webhook',
+			setWebhookEnabled.handler,
+			setWebhookEnabled.hook,
+		)
+		.delete('/orgs/:orgId/agents/:agentId/webhook', deleteWebhook.handler, deleteWebhook.hook)
 		.get('/orgs/:orgId/members', listMembers.handler, listMembers.hook)
 		.get('/orgs/:orgId/usage', usageSummary.handler, usageSummary.hook)
 		.patch('/orgs/:orgId/usage/timezone', setOrgTimezone.handler, setOrgTimezone.hook)

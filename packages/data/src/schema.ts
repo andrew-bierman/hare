@@ -2,7 +2,7 @@
 // (`bun run auth:schema`). Migrations: `bun run db:generate`, checked by `db:check`.
 // Every money column is an integer in micro-USD (1 USD = 1 000 000).
 import { sql } from 'drizzle-orm'
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { organization, user } from './auth-schema'
 
 const now = sql`(cast(unixepoch('subsecond') * 1000 as integer))`
@@ -165,3 +165,53 @@ export const modelCatalog = sqliteTable('model_catalog', {
 	deprecationDate: text('deprecation_date'),
 	fetchedAt: integer('fetched_at', { mode: 'timestamp_ms' }).notNull(),
 })
+
+export const webhookDeliveryStatuses = ['accepted', 'duplicate', 'rejected'] as const
+
+/**
+ * Per-agent inbound webhook endpoint (Standard Webhooks). Secret is AES-256-GCM encrypted under `WEBHOOK_KEK`
+ * with AAD `{organizationId}:{agentId}:{id}`; plaintext is never stored or logged and is returned once on creation/rotation.
+ */
+export const agentWebhookEndpoints = sqliteTable(
+	'agent_webhook_endpoints',
+	{
+		id: text('id').primaryKey(),
+		agentId: text('agent_id')
+			.notNull()
+			.references(() => agents.id, { onDelete: 'cascade' }),
+		organizationId: text('organization_id')
+			.notNull()
+			.references(() => organization.id, { onDelete: 'cascade' }),
+		targetUserId: text('target_user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		secretCiphertext: text('secret_ciphertext').notNull(),
+		secretIv: text('secret_iv').notNull(),
+		enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
+		createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+		lastReceivedAt: integer('last_received_at', { mode: 'timestamp_ms' }),
+		lastStatus: text('last_status', { enum: webhookDeliveryStatuses }),
+	},
+	(t) => [
+		uniqueIndex('agent_webhook_endpoints_agent_id_uidx').on(t.agentId),
+		index('agent_webhook_endpoints_organization_id_idx').on(t.organizationId),
+	],
+)
+
+/** Replay protection table keyed by (endpoint_id, webhook_id). Pruned by `received_at` on the hourly cron. */
+export const webhookDeliveries = sqliteTable(
+	'webhook_deliveries',
+	{
+		endpointId: text('endpoint_id')
+			.notNull()
+			.references(() => agentWebhookEndpoints.id, { onDelete: 'cascade' }),
+		webhookId: text('webhook_id').notNull(),
+		receivedAt: integer('received_at', { mode: 'timestamp_ms' }).default(now).notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.endpointId, t.webhookId] }),
+		index('webhook_deliveries_received_at_idx').on(t.receivedAt),
+	],
+)

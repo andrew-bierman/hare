@@ -10,7 +10,8 @@ const SERVER_FN_PREFIX = '/_serverFn/'
 export default createServerEntry({
 	async fetch(request) {
 		const { pathname } = new URL(request.url)
-		if (pathname.startsWith('/agents/')) return env.HARE_AGENTS.fetch(request)
+		if (pathname.startsWith('/agents/') || pathname.startsWith('/hooks/'))
+			return env.HARE_AGENTS.fetch(request)
 		const response = await handler.fetch(request)
 		// When a tab calls a server function ID from an older deploy, TanStack Start answers 500 with
 		// a Seroval-serialized error. Keep the body and x-tss-serialized header so serverFnFetcher
