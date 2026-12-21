@@ -141,18 +141,17 @@ Self-hosting today (using `wrangler deploy` or Cloudflare Workers Builds):
 
 Checked against Cloudflare's docs (`https://developers.cloudflare.com/workers/platform/deploy-buttons/`, verified via `index.md`):
 
-**Verdict: Not viable as-is for this monorepo.**
+**Verdict: Viable via a combined single-Worker self-host entry (unverified until tried).**
 
-What works:
-- Automatic provisioning of D1, Durable Objects, and Workers AI from `wrangler.jsonc`.
-- Secret prompts read from `.dev.vars.example` / `.env.example` and binding descriptions from `package.json` (`"cloudflare": { "bindings": { ... } }`).
-- Running D1 migrations in a `deploy` script using the binding name (`wrangler d1 migrations apply DB --remote`).
+What the button supports:
+- D1, Durable Objects, Workers AI, Queues, KV, R2, Secrets Store, Worker vars and secrets prompts (secrets listed in `.dev.vars.example` / `.env.example`), automatic resource provisioning, and Workers Builds CI/CD.
+- Repos using the new `cf` CLI (`cloudflare.config.ts`, no wrangler config) are also supported, still one Worker.
 
-Why it doesn't work for Hare today (documented limitations):
-1. **Multi-worker monorepos aren't deployed together:** Cloudflare's docs explicitly state that a monorepo with multiple Workers will not be deployed together—you need a separate button per Worker, and users must manually create each Worker.
-2. **Subdirectories must be self-contained:** Using a URL pointing to `apps/hare-web` or `apps/hare-agents` treats that directory as the root of the cloned repo. Builds fail because both apps depend on workspace packages (`@hare/data`, `@hare/definition`, `@hare/kit`, `@hare/templates`).
-3. **Cross-worker ordering & shared D1:** `hare-web` has a service binding (`HARE_AGENTS`) requiring `hare-agents` to exist first, and both Workers must bind the **same** D1 database ID (not two separate auto-provisioned databases).
+Limits:
+1. **One Worker per button:** a monorepo with several Workers is not deployed together.
+2. **Subdirectories must be self-contained:** a subdirectory URL treats that directory as the repo root, so workspace package dependencies (`@hare/data`, `@hare/definition`, `@hare/kit`, `@hare/templates`) aren't resolved.
+3. **Public repo required:** must be hosted publicly on `github.com` or `gitlab.com`.
 
-**What would be needed to make a button work:**
-- Either wait for Cloudflare to support multi-worker monorepos in Deploy to Cloudflare buttons, **or**
-- Publish a separate, flattened single-Worker self-host template repo (bundling `hare-web`, `HareChat`, and workspace packages into one Worker with one `wrangler.jsonc` and no hardcoded `database_id`), keeping the two-Worker split for hosted production.
+**Viable path (H1, part 3 — unverified until tried):**
+- Add a root-URL Deploy to Cloudflare button targeting **one** combined self-host Worker (`hare-web` plus the `HareChat` Durable Object exported from the same Worker, no `HARE_AGENTS` service binding, one `wrangler.jsonc` at the repo root with no hardcoded resource IDs and defaults for every binding).
+- Keep the two-Worker split (`hare-web` + `hare-agents`) for hosted production.
