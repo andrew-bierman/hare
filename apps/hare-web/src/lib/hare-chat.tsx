@@ -39,6 +39,15 @@ export interface McpServerStatus {
 	error: string | null
 }
 
+/** The URL when it is https, else null; MCP sign-in URLs come from the server's own metadata. */
+export function httpsUrl(url: string | null) {
+	try {
+		return url && new URL(url).protocol === 'https:' ? url : null
+	} catch {
+		return null
+	}
+}
+
 type HareAgentSocket = ReturnType<typeof useAgent>
 export type HareAgent = Omit<HareAgentSocket, 'stub'> & { stub: HareChatCallables }
 
@@ -83,7 +92,7 @@ export function HareAgentProvider({
 						return {
 							...status,
 							state: server.state,
-							authUrl: server.state === 'authenticating' ? server.auth_url : null,
+							authUrl: server.state === 'authenticating' ? httpsUrl(server.auth_url) : null,
 							error: server.error,
 						}
 					}),

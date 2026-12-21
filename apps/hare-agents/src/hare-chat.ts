@@ -81,6 +81,15 @@ type ReminderPayload = { description: string }
 const OAUTH_DONE_PAGE =
 	'<!doctype html><meta charset="utf-8"><title>Connected</title><p>Connected. You can close this window.</p><script>window.close()</script>'
 
+/** The sign-in URL comes from the MCP server's own metadata: pass on https URLs only, never `javascript:`. */
+function httpsOnly(url: string | null) {
+	try {
+		return url && new URL(url).protocol === 'https:' ? url : null
+	} catch {
+		return null
+	}
+}
+
 /** One of the definition's MCP servers as this member's instance sees it. */
 export interface McpServerStatus {
 	name: string
@@ -521,7 +530,7 @@ export class HareChat extends VoiceThink<Env> {
 				name,
 				url,
 				state: problem ? 'rejected' : (server?.state ?? 'connecting'),
-				authUrl: server?.state === 'authenticating' ? server.auth_url : null,
+				authUrl: server?.state === 'authenticating' ? httpsOnly(server.auth_url) : null,
 				error: problem ?? server?.error ?? null,
 			}
 		})

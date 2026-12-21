@@ -59,7 +59,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { AgentSettings as Settings } from '@/lib/agent-settings.server'
 import { saveAgent } from '@/lib/agent-settings'
 import { formatMicroUsd, formatTokenPrice } from '@/lib/format'
-import { callQuery, HareAgentProvider, type McpServerStatus, useHareAgent } from '@/lib/hare-chat'
+import {
+	callQuery,
+	HareAgentProvider,
+	httpsUrl,
+	type McpServerStatus,
+	useHareAgent,
+} from '@/lib/hare-chat'
 
 type ChatModel = Settings['options']['chat'][number]
 type VoiceModel = Settings['options']['tts'][number]
@@ -603,20 +609,22 @@ function McpConnection({ status }: { status: McpServerStatus }) {
 			return <Badge variant="secondary">Connected</Badge>
 		case 'rejected':
 			return <Badge variant="destructive">Refused</Badge>
-		case 'authenticating':
+		case 'authenticating': {
+			const authUrl = httpsUrl(status.authUrl)
 			return (
 				<Button
 					type="button"
 					size="sm"
-					disabled={!status.authUrl}
+					disabled={!authUrl}
 					onClick={() =>
-						status.authUrl &&
-						window.open(status.authUrl, 'hare-mcp-sign-in', 'popup,width=520,height=720')
+						authUrl &&
+						window.open(authUrl, 'hare-mcp-sign-in', 'popup,noopener,width=520,height=720')
 					}
 				>
 					Connect
 				</Button>
 			)
+		}
 		case 'failed':
 			return (
 				<Button
