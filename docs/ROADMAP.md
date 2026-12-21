@@ -73,7 +73,7 @@ Open pull requests:
 From the plan's "Order from here" (`docs/revamp/03-m1-plan.md`), skipping units already merged above (`S2`, `S3`, `S5`, `A12`, `A14`, `W4`):
 
 1. **S4** — APNs push notifications for fired reminders and background replies when no client is connected
-2. **H1** — Easy self-host: optional features auto-hide, minimum config (D1 + Workers AI + auth secret), email/password fallback when no GitHub app, first-user admin, `bun run setup`, combined single-Worker self-host entry + Deploy to Cloudflare button (root URL), `docs/self-hosting.md`
+2. **H1** — Easy self-host: optional features stay optional (email/password sign-in when no GitHub app, no credit gate in self mode, AI Gateway optional, first user becomes admin, safe defaults for unset vars) and `docs/self-hosting.md` fork-and-deploy guide. Deploy button skipped: it supports one Worker per button, so forking is the path.
 3. **K1** — Move business logic into `@hare/core` operations behind one Elysia `/api/v1` + OpenAPI contract
 4. **W6** — TanStack DB as the web data layer (collections and live queries over the API), route loaders on `ensureQueryData`, SSR query hydration, and `keepPreviousData` so pages never show spinners
 5. **K2** — Hare MCP server (`/mcp`), CLI (`hare`), and TS SDK (`hareai`) over K1's operations registry; OAuth scopes per connection, agents also exposed as MCP servers
