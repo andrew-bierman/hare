@@ -125,8 +125,8 @@ export const AgentDefinitionV1 = z
 			.prefault({}),
 		voice: z
 			.strictObject({
-				/** Calls also need the org's `voice_enabled`. */
-				enabled: z.boolean().default(false),
+				/** On by default; calls also need the org's `voice_enabled` (on unless a platform admin turns it off). */
+				enabled: z.boolean().default(true),
 				// Ids come from model_catalog (kind stt/tts) and are checked on save: no hardcoded lists (L5).
 				stt: z.strictObject({ model: ModelId.default(DEFAULT_STT_MODEL) }).prefault({}),
 				tts: z

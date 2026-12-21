@@ -101,10 +101,16 @@ interface TurnBilling {
 	prices: Map<string, Record<string, number>>
 }
 
-/** A voice call in progress: when it started and the characters spoken in it so far. */
+/** Idle timeout after which an inactive voice call is ended automatically. */
+export const VOICE_IDLE_MS = 2 * 60 * 1000
+
+/** A voice call in progress: timing, idle timer, socket reference, and spoken characters. */
 interface CallMeter {
 	startedAt: number
+	lastActivity: number
 	ttsChars: number
+	connection: Connection
+	idleTimer: ReturnType<typeof setTimeout> | undefined
 }
 
 /** The catalog's voice price as micro-USD per `per` units of the meter, from its unit text. */
@@ -220,7 +226,10 @@ export class HareChat extends VoiceThink<Env> {
 			const loaded = this.#loaded ?? (await this.#load())
 			// Spoken characters are metered with the call they were spoken in (voice_sec).
 			const call = [...this.#calls.values()].at(-1)
-			if (call) call.ttsChars += text.length
+			if (call) {
+				call.ttsChars += text.length
+				this.#touchCall(call)
+			}
 			return new WorkersAITTS(this.getAIBinding(), {
 				model: loaded.def.voice.tts.model,
 				speaker: loaded.def.voice.tts.speaker,
@@ -411,7 +420,29 @@ export class HareChat extends VoiceThink<Env> {
 			this.forceEndCall(connection)
 			throw new AgentUnavailableError('Voice is disabled for this organization')
 		}
-		this.#calls.set(connection.id, { startedAt: Date.now(), ttsChars: 0 })
+		const call: CallMeter = {
+			startedAt: Date.now(),
+			lastActivity: Date.now(),
+			ttsChars: 0,
+			connection,
+			idleTimer: undefined,
+		}
+		this.#calls.set(connection.id, call)
+		this.#touchCall(call)
+	}
+
+	/** Refreshes a call's idle timer; hangs up via `forceEndCall` after `VOICE_IDLE_MS` of silence. */
+	#touchCall(call: CallMeter) {
+		call.lastActivity = Date.now()
+		if (call.idleTimer !== undefined) clearTimeout(call.idleTimer)
+		call.idleTimer = setTimeout(() => {
+			try {
+				if (!this.#calls.has(call.connection.id)) return
+				this.forceEndCall(call.connection)
+			} catch (error) {
+				console.error('Ending an idle voice call failed', error)
+			}
+		}, VOICE_IDLE_MS)
 	}
 
 	override async onCallEnd(connection: Connection) {
@@ -433,6 +464,10 @@ export class HareChat extends VoiceThink<Env> {
 	async #endCall(connectionId: string) {
 		const call = this.#calls.get(connectionId)
 		this.#calls.delete(connectionId)
+		if (call?.idleTimer !== undefined) {
+			clearTimeout(call.idleTimer)
+			call.idleTimer = undefined
+		}
 		const loaded = this.#loaded
 		if (!call || !loaded) return
 		const { stt, tts } = loaded.def.voice
@@ -526,6 +561,8 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** A spoken turn is a Think turn; its streamed reply text is what gets spoken. */
 	override async onTurn(transcript: string, context: VoiceTurnContext) {
+		const call = [...this.#calls.values()].at(-1)
+		if (call) this.#touchCall(call)
 		return streamTurnText((callback) =>
 			this.runTurn({
 				mode: 'stream',
@@ -538,6 +575,8 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	override afterTranscribe(transcript: string) {
+		const call = [...this.#calls.values()].at(-1)
+		if (call) this.#touchCall(call)
 		const min = this.#loaded?.def.voice.minTranscriptChars ?? DEFAULTS.voice.minTranscriptChars
 		return transcript.trim().length < min ? null : transcript
 	}

@@ -89,6 +89,8 @@ describe('template registry', () => {
 			const def = resolve(template)
 			const used = capabilitiesOf(def)
 			if (template.setup.includes('add-mcp-server')) used.add('mcp-client')
+			// Voice is on by default but optional: only a template that locks it on requires it.
+			if (!template.locked.includes('/voice/enabled')) used.delete('voice')
 			expect([...used].sort()).toEqual([...template.requires].sort())
 		})
 

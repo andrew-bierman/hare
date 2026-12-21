@@ -75,7 +75,7 @@ export const orgBilling = sqliteTable('org_billing', {
 	dailyCapMicroUsd: integer('daily_cap_micro_usd'),
 	/** Integer basis points: 12 500 = 1.25×. */
 	markupBps: integer('markup_bps').default(DEFAULT_MARKUP_BPS).notNull(),
-	voiceEnabled: integer('voice_enabled', { mode: 'boolean' }).default(false).notNull(),
+	voiceEnabled: integer('voice_enabled', { mode: 'boolean' }).default(true).notNull(),
 	status: text('status', { enum: agentStatuses }).default('active').notNull(),
 	createdAt: createdAt(),
 	updatedAt: updatedAt(),

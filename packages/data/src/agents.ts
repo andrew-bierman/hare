@@ -41,7 +41,7 @@ export async function loadAgentTurn(db: Db, agentId: string): Promise<AgentTurnR
 		agentId: row.agentId,
 		organizationId: row.organizationId,
 		status: suspended ? 'suspended' : 'active',
-		voiceEnabled: Boolean(row.voiceEnabled),
+		voiceEnabled: row.voiceEnabled ?? true,
 		versionId: row.versionId,
 		versionNumber: row.versionNumber,
 		definition: row.definition,

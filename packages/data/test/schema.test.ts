@@ -2,7 +2,7 @@ import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { createDb } from '../src'
+import { createDb, loadAgentTurn } from '../src'
 import { organization, user } from '../src/auth-schema'
 import { agents, agentVersions, ledgerEntries, orgBilling } from '../src/schema'
 
@@ -55,14 +55,29 @@ describe('migrations', () => {
 		])
 	})
 
-	it('defaults a new org to a zero balance and 1.25× markup', async () => {
+	it('defaults a new org to a zero balance, 1.25× markup, and voice enabled', async () => {
 		const [row] = await db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId))
 		expect(row).toMatchObject({
 			balanceMicroUsd: 0,
 			markupBps: 12_500,
-			voiceEnabled: false,
+			voiceEnabled: true,
 			status: 'active',
 		})
+	})
+
+	it('treats a missing org_billing row as voiceEnabled: true in loadAgentTurn', async () => {
+		const orgNoBilling = 'org_no_billing'
+		await db
+			.insert(organization)
+			.values({ id: orgNoBilling, name: 'No Billing', slug: 'no-billing', createdAt: new Date() })
+		await db.insert(agents).values({
+			id: 'agent_no_billing',
+			organizationId: orgNoBilling,
+			name: 'Helper',
+			templateId: 'assistant',
+		})
+		const row = await loadAgentTurn(db, 'agent_no_billing')
+		expect(row?.voiceEnabled).toBe(true)
 	})
 })
 

@@ -52,7 +52,7 @@ export async function listAdminOrgs(ctx: Ctx) {
 		balanceMicroUsd: row.balanceMicroUsd ?? 0,
 		dailyCapMicroUsd: row.dailyCapMicroUsd ?? null,
 		markupBps: row.markupBps ?? DEFAULT_MARKUP_BPS,
-		voiceEnabled: row.voiceEnabled ?? false,
+		voiceEnabled: row.voiceEnabled ?? true,
 		status: row.status ?? ('active' as const),
 	}))
 }
