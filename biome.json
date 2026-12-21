@@ -63,7 +63,8 @@
 			"scripts/**/*.ts",
 			"*.ts",
 			"**/*.json",
-			"!**/routeTree.gen.ts"
+			"!**/routeTree.gen.ts",
+			"!apps/hare-agents/test/fixtures/**"
 		]
 	},
 	"overrides": [

@@ -25,6 +25,15 @@ public final class AppModel {
 		agents.first { $0.id == selectedAgentID }
 	}
 
+	/// A chat session with an agent in the selected org; it opens its socket when run.
+	public func chatSession(for agent: Agent) -> ChatSession? {
+		guard let orgID = selectedOrgID else { return nil }
+		let client = client
+		return ChatSession(agentID: agent.id) {
+			try await client.openChat(orgId: orgID, agentId: agent.id)
+		}
+	}
+
 	/// On launch: resume a sign-in stored in the Keychain.
 	public func restore() async {
 		guard !isSignedIn, await client.hasSession() else { return }

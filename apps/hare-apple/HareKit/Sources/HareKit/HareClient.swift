@@ -13,6 +13,8 @@ public protocol HareClient: Sendable {
 	func orgs() async throws -> [Org]
 	func agents(orgId: Org.ID) async throws -> [Agent]
 	func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken
+	/// Opens the agent WebSocket for the signed-in member, with a fresh connect token.
+	func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket
 }
 
 /// Fixed data for previews and tests.
@@ -48,5 +50,61 @@ public actor StubHareClient: HareClient {
 
 	public func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken {
 		ConnectToken(token: "stub", agent: "hare-chat", name: "\(agentId).stub")
+	}
+
+	public func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket {
+		StubChatSocket()
+	}
+}
+
+/// A socket that answers every message with a short canned reply, for previews.
+public actor StubChatSocket: ChatSocket {
+	private var inbox: [String] = []
+	private var waiter: CheckedContinuation<String, any Error>?
+	private var closed = false
+
+	public init() {
+		inbox = [
+			#"{"type":"cf_agent_identity","name":"stub","agent":"hare-chat"}"#,
+			#"{"type":"cf_agent_chat_messages","messages":[]}"#,
+		]
+	}
+
+	public func send(_ text: String) async throws {
+		guard let frame = JSONValue.parse(text), frame["type"] == "cf_agent_use_chat_request", let id = frame["id"] else { return }
+		let chunks: [JSONValue] = [
+			["type": "start", "messageId": .string(UUID().uuidString)], ["type": "start-step"],
+			["type": "text-start", "id": "t"], ["type": "text-delta", "id": "t", "delta": "Hello from the **stub** agent."],
+			["type": "text-end", "id": "t"], ["type": "finish-step"], ["type": "finish", "finishReason": "stop"],
+		]
+		for chunk in chunks {
+			deliver(JSONValue.object(["type": "cf_agent_use_chat_response", "id": id, "body": .string(chunk.jsonString), "done": false]).jsonString)
+		}
+		deliver(JSONValue.object(["type": "cf_agent_use_chat_response", "id": id, "body": "", "done": true]).jsonString)
+	}
+
+	public func receive() async throws -> String {
+		if !inbox.isEmpty { return inbox.removeFirst() }
+		if closed { throw URLError(.networkConnectionLost) }
+		return try await withCheckedThrowingContinuation { waiter = $0 }
+	}
+
+	public nonisolated func close() {
+		Task { await shut() }
+	}
+
+	private func shut() {
+		closed = true
+		waiter?.resume(throwing: URLError(.networkConnectionLost))
+		waiter = nil
+	}
+
+	private func deliver(_ text: String) {
+		if let waiter {
+			self.waiter = nil
+			waiter.resume(returning: text)
+		} else {
+			inbox.append(text)
+		}
 	}
 }

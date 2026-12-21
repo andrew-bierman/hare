@@ -1,0 +1,107 @@
+import Foundation
+import Testing
+
+@testable import HareKit
+
+/// Replays the client protocol fixtures recorded from real HareChat turns
+/// (`apps/hare-agents/test/fixtures/protocol`, see `docs/revamp/05-client-protocol.md`).
+struct ProtocolFixtureTests {
+	static let directory = ContractTests.repoRoot.appending(path: "apps/hare-agents/test/fixtures/protocol")
+	static let scenarios = ["text", "tool-call", "reasoning", "error", "regenerate", "queue", "stop", "resume", "history"]
+
+	static func fixture(_ name: String) throws -> JSONValue {
+		try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: directory.appending(path: "\(name).json")))
+	}
+
+	/// The frames the agent sent, in order.
+	static func incoming(_ fixture: JSONValue) -> [JSONValue] {
+		(fixture["frames"]?.array ?? []).filter { $0["dir"] == "in" }.compactMap { $0["frame"] }
+	}
+
+	@Test func everyScenarioIsRecorded() throws {
+		let files = try FileManager.default.contentsOfDirectory(atPath: Self.directory.path())
+		#expect(Set(files.filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }) == Set(Self.scenarios))
+	}
+
+	/// The Swift reducer builds the same `UIMessage` JSON the AI SDK's reducer built from the same frames.
+	@Test(arguments: scenarios)
+	func reducerMatchesTheAISDK(_ scenario: String) throws {
+		let fixture = try Self.fixture(scenario)
+		var reducers: [String: MessageStreamReducer] = [:]
+		var order: [String] = []
+		for frame in Self.incoming(fixture) where frame["type"] == "cf_agent_use_chat_response" && frame["error"] != true {
+			guard let id = frame["id"]?.string, let body = frame["body"]?.string, let chunk = JSONValue.parse(body) else { continue }
+			if reducers[id] == nil { order.append(id) }
+			reducers[id, default: MessageStreamReducer()].apply(chunk)
+		}
+		let expected = fixture["replies"]?.array ?? []
+		#expect(order == expected.compactMap { $0["request"]?.string })
+		for reply in expected {
+			let request = try #require(reply["request"]?.string)
+			#expect(reducers[request]?.message.json == reply["message"], "\(scenario) \(request)")
+		}
+	}
+
+	/// Every part the agent sends in these turns has a native row; none falls back to raw JSON.
+	@Test(arguments: scenarios)
+	func everyRecordedPartIsKnown(_ scenario: String) throws {
+		let fixture = try Self.fixture(scenario)
+		var parts = (fixture["replies"]?.array ?? []).flatMap { $0["message"]?["parts"]?.array ?? [] }
+		for frame in Self.incoming(fixture) {
+			let lists = [frame["messages"], frame["result"]?["messages"]].compactMap { $0?.array }
+			parts += lists.flatMap { $0 }.flatMap { $0["parts"]?.array ?? [] }
+		}
+		for part in parts {
+			if case .unknown(let type, _) = UIPart(part) { Issue.record("\(scenario): unknown part \(type)") }
+		}
+	}
+
+	@Test func anUnknownPartKeepsItsRawJSON() {
+		let part: JSONValue = ["type": "future-widget", "spec": ["rows": 3]]
+		#expect(UIPart(part) == .unknown(type: "future-widget", raw: part))
+		#expect(UIPart(["type": "text"]) == .unknown(type: "text", raw: ["type": "text"]))
+		#expect(UIPart(["type": "data-notice", "data": ["text": "Low credit"]]) == .data(name: "notice", data: ["text": "Low credit"]))
+	}
+
+	/// Feeding a recorded socket's frames to a session ends with the thread the agent last sent.
+	@MainActor
+	@Test(arguments: ["text", "tool-call", "reasoning", "regenerate", "queue", "stop", "resume"])
+	func aSessionEndsWithTheAgentsThread(_ scenario: String) throws {
+		let fixture = try Self.fixture(scenario)
+		let session = ChatSession(agentID: "fixture-\(scenario)", connector: { throw CancellationError() }, defaults: TestDefaults.make())
+		let frames = Self.incoming(fixture)
+		for frame in frames { session.handle(frame.jsonString) }
+		let last = try #require(frames.last { $0["type"] == "cf_agent_chat_messages" }?["messages"])
+		#expect(session.shown.map(\.json) == last.array)
+		#expect(session.streaming == nil)
+		#expect(session.errorText == nil)
+	}
+
+	@MainActor
+	@Test func anErrorFrameEndsTheTurnWithItsMessage() throws {
+		let session = ChatSession(agentID: "fixture-error", connector: { throw CancellationError() }, defaults: TestDefaults.make())
+		for frame in Self.incoming(try Self.fixture("error")) { session.handle(frame.jsonString) }
+		#expect(session.errorText == "stub model failure")
+		#expect(!session.isBusy)
+		#expect(session.streaming == nil)
+	}
+
+	@MainActor
+	@Test func aStreamShowsWhileItRuns() throws {
+		let session = ChatSession(agentID: "fixture-stream", connector: { throw CancellationError() }, defaults: TestDefaults.make())
+		let frames = Self.incoming(try Self.fixture("reasoning"))
+		let firstText = try #require(frames.firstIndex { $0["body"]?.string?.contains("text-delta") == true })
+		for frame in frames[...firstText] { session.handle(frame.jsonString) }
+		let parts = try #require(session.streaming?.uiParts)
+		#expect(parts == [.stepStart, .reasoning("Thinking it over.", streaming: false), .text("Hello ", streaming: true)])
+	}
+}
+
+enum TestDefaults {
+	static func make() -> UserDefaults {
+		let name = "hare-tests-\(UUID().uuidString)"
+		let defaults = UserDefaults(suiteName: name)!
+		defaults.removePersistentDomain(forName: name)
+		return defaults
+	}
+}

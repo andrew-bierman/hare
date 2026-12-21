@@ -14,3 +14,7 @@ export const STUB_SUMMARY = 'Summary of the earlier conversation.'
 export const HUNG_MODEL = '@cf/test/hung'
 /** Prefix that asks the stub model to invoke a tool (`call:<name>:<json>`) and then echo its result. */
 export const TOOL_CALL_PREFIX = 'call:'
+/** The stub model thinks out loud (reasoning parts) before answering. */
+export const REASONING_WORD = 'think first'
+/** The stub model fails mid-turn with no fallback, so the turn ends in an error frame. */
+export const FAIL_WORD = 'fail this turn'

@@ -11,6 +11,12 @@ is exchanged for a JWT access token and a refresh token, and both live in the Ke
 `ContractTests` checks them against that file. To sign in against a local hare-web, set `HARE_BASE_URL` in the
 scheme's environment to its `BETTER_AUTH_URL`.
 
+Chat (S2) talks to the agent WebSocket directly (`docs/revamp/05-client-protocol.md`): `ChatSession` opens
+`URLSessionChatSocket` with a fresh connect token on every connect and reconnect, and `MessageStreamReducer`
+turns the streamed AI SDK chunks into `UIMessage` parts, as `ai`'s `processUIMessageStream` does. Parts the app
+doesn't know render as raw JSON. `ProtocolFixtureTests` replays the frames recorded from real HareChat turns
+in `apps/hare-agents/test/fixtures/protocol`.
+
 ## Build and test (headless, Xcode 16+)
 
 ```sh

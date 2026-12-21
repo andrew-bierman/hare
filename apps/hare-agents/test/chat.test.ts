@@ -22,6 +22,12 @@ import {
 	connect,
 	definition,
 	done,
+	type Frame,
+	fixtureReplies,
+	frameShapes,
+	type LoggedFrame,
+	type ProtocolFixture,
+	protocolFixture,
 	ledgerOf,
 	publish,
 	seedAgent,
@@ -34,8 +40,10 @@ import {
 import { fakeMcpServer } from './mcp-server'
 import {
 	BIG_INPUT_WORD,
+	FAIL_WORD,
 	HUNG_MODEL,
 	PRIMARY_DOWN,
+	REASONING_WORD,
 	SLOW_WORD,
 	STUB_REPLY,
 	TOOL_CALL_PREFIX,
@@ -868,5 +876,175 @@ describe('MCP servers', () => {
 				.bind('org-1')
 				.run()
 		}
+	})
+})
+
+// The client protocol fixtures (docs/revamp/05-client-protocol.md): each scenario records one socket's frames
+// from a real HareChat turn into test/fixtures/protocol/<scenario>.json, which HareKit's Swift tests replay.
+// A change to the frames (an `agents` or `ai` bump) fails here; `vitest -u` records them again.
+describe('client protocol fixtures', () => {
+	const committed = import.meta.glob<ProtocolFixture>('./fixtures/protocol/*.json', {
+		eager: true,
+		import: 'default',
+	})
+	const record = async (scenario: string, log: LoggedFrame[]) => {
+		const json = await protocolFixture(scenario, log)
+		const path = `./fixtures/protocol/${scenario}.json`
+		if (env.RECORD_PROTOCOL_FIXTURES) return expect(json).toMatchFileSnapshot(path)
+		// Timing moves frames around between runs, so a run is checked against the recording, not diffed:
+		// every frame and chunk shape it saw is recorded, and the AI SDK reducer still builds the recorded
+		// messages from the recorded frames.
+		const fixture = committed[path]
+		expect(fixture, `record ${scenario} with RECORD_PROTOCOL_FIXTURES=1 vitest -u`).toBeDefined()
+		const known = frameShapes(fixture!)
+		expect(
+			[...frameShapes(JSON.parse(json) as ProtocolFixture)].filter((s) => !known.has(s)),
+		).toEqual([])
+		expect(await fixtureReplies(fixture!)).toEqual(fixture!.replies)
+	}
+
+	/** A chat request as `useAgentChat` sends it: the thread so far plus the trigger. */
+	const request = (ws: WebSocket, messages: unknown[], trigger = 'submit-message') => {
+		const id = crypto.randomUUID()
+		ws.send(
+			JSON.stringify({
+				type: 'cf_agent_use_chat_request',
+				id,
+				init: { method: 'POST', body: JSON.stringify({ messages, trigger }) },
+			}),
+		)
+		return id
+	}
+	const user = (text: string) => ({
+		id: crypto.randomUUID(),
+		role: 'user',
+		parts: [{ type: 'text', text }],
+	})
+	const streaming = (frames: Frame[], id: string) =>
+		vi.waitFor(() =>
+			expect(frames.some((f) => f.id === id && typeof f.body === 'string' && f.body)).toBe(true),
+		)
+
+	it('text streaming', async () => {
+		const { ws, frames, log } = await connect(await seedAgent())
+		await done(frames, request(ws, [user('hello')]))
+		ws.close()
+		await record('text', log)
+	})
+
+	it('a tool call', async () => {
+		const { ws, frames, log } = await connect(await seedAgent())
+		const ask = `${TOOL_CALL_PREFIX}search_tools:${JSON.stringify({ query: 'web' })}`
+		await done(frames, request(ws, [user(ask)]))
+		ws.close()
+		await record('tool-call', log)
+	})
+
+	it('reasoning', async () => {
+		const { ws, frames, log } = await connect(await seedAgent())
+		await done(frames, request(ws, [user(REASONING_WORD)]))
+		ws.close()
+		await record('reasoning', log)
+	})
+
+	it('an error', async () => {
+		const { ws, frames, log } = await connect(await seedAgent())
+		await done(frames, request(ws, [user(FAIL_WORD)]))
+		ws.close()
+		await record('error', log)
+	})
+
+	it('retry (regenerate)', async () => {
+		const { ws, frames, log } = await connect(await seedAgent())
+		const hello = user('hello')
+		await done(frames, request(ws, [hello]))
+		await done(frames, request(ws, [hello], 'regenerate-message'))
+		ws.close()
+		await record('regenerate', log)
+	})
+
+	it('queued messages, one cancelled', async () => {
+		const agentId = await seedAgent(definition({ loop: { messageConcurrency: 'queue' } }))
+		const { ws, frames, log } = await connect(agentId)
+		const first = user(`answer ${SLOW_WORD}`)
+		const firstRequest = request(ws, [first])
+		await streaming(frames, firstRequest)
+		const second = user('and then this')
+		const secondRequest = request(ws, [first, second])
+		const third = user('never mind this one')
+		request(ws, [first, second, third])
+		await vi.waitFor(() =>
+			expect(
+				frames.some(
+					(f) =>
+						f.type === 'cf_agent_chat_messages' &&
+						Array.isArray(f.queuedMessageIds) &&
+						f.queuedMessageIds.includes(third.id),
+				),
+			).toBe(true),
+		)
+		expect(await call(ws, 'cancelQueued', [third.id])).toBe(true)
+		await done(frames, firstRequest)
+		await done(frames, secondRequest)
+		ws.close()
+		await record('queue', log)
+	})
+
+	it('stop', async () => {
+		const { ws, frames, log } = await connect(await seedAgent())
+		const id = request(ws, [user(`answer ${SLOW_WORD}`)])
+		await vi.waitFor(() =>
+			expect(frames.some((f) => f.id === id && String(f.body).includes('text-delta'))).toBe(true),
+		)
+		ws.send(JSON.stringify({ type: 'cf_agent_chat_request_cancel', id }))
+		await done(frames, id)
+		ws.close()
+		await record('stop', log)
+	})
+
+	it('stream resume on a second socket', async () => {
+		const agentId = await seedAgent()
+		const a = await connect(agentId)
+		const id = request(a.ws, [user(`answer ${SLOW_WORD}`)])
+		await streaming(a.frames, id)
+		const b = await connect(agentId)
+		b.ws.send(JSON.stringify({ type: 'cf_agent_stream_resume_request' }))
+		await vi.waitFor(() =>
+			expect(b.frames.some((f) => f.type === 'cf_agent_stream_resuming' && f.id === id)).toBe(true),
+		)
+		b.ws.send(JSON.stringify({ type: 'cf_agent_stream_resume_ack', id }))
+		await done(b.frames, id)
+		a.ws.close()
+		b.ws.close()
+		await record('resume', b.log)
+	})
+
+	it('the history pager', async () => {
+		const agentId = await seedAgent()
+		const a = await connect(agentId)
+		await done(a.frames, request(a.ws, [user('first question')]))
+		a.ws.close()
+		// A client sends the whole thread it holds, as the agent sent it on connect.
+		const b = await connect(agentId)
+		const thread = await vi.waitFor(() => {
+			const sent = b.frames.find((f) => f.type === 'cf_agent_chat_messages')
+			expect(sent).toBeDefined()
+			return sent!.messages as unknown[]
+		})
+		await done(b.frames, request(b.ws, [...thread, user('second question')]))
+		b.ws.close()
+		const { ws, log } = await connect(agentId)
+		const page = await call<{ messages: Array<{ id: string }>; nextBefore: string | null }>(
+			ws,
+			'getHistoryPage',
+			[{ limit: 2 }],
+		)
+		const older = await call<{ nextBefore: string | null }>(ws, 'getHistoryPage', [
+			{ before: page.nextBefore, limit: 2 },
+		])
+		expect(older.nextBefore).toBeNull()
+		await call(ws, 'getMessageTimes', [page.messages.map((m) => m.id)])
+		ws.close()
+		await record('history', log)
 	})
 })

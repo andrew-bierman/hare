@@ -12,7 +12,13 @@ export default defineConfig(async () => {
 			agents(),
 			cloudflareTest({
 				wrangler: { configPath: path.join(import.meta.dirname, 'test/wrangler.jsonc') },
-				miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+				miniflare: {
+					bindings: {
+						TEST_MIGRATIONS: migrations,
+						// Set to re-record the client protocol fixtures (with `vitest -u`).
+						RECORD_PROTOCOL_FIXTURES: process.env.RECORD_PROTOCOL_FIXTURES ?? '',
+					},
+				},
 			}),
 		],
 		test: {

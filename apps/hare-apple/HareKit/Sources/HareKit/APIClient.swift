@@ -76,6 +76,12 @@ public actor APIClient: HareClient {
 		try await call(ConnectToken.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/connect-token", method: "POST")
 	}
 
+	/// A fresh connect token per call, so every reconnect presents a live one.
+	public func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket {
+		let token = try await connectToken(orgId: orgId, agentId: agentId)
+		return URLSessionChatSocket(url: URLSessionChatSocket.url(baseURL: baseURL, token: token))
+	}
+
 	// MARK: - Internals
 
 	private func escape(_ segment: String) -> String {

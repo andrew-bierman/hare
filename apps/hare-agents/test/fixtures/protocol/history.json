@@ -1,0 +1,240 @@
+{
+	"scenario": "history",
+	"agents": "0.37.1",
+	"frames": [
+		{
+			"dir": "out",
+			"frame": {
+				"type": "rpc",
+				"id": "id-01",
+				"method": "getHistoryPage",
+				"args": [
+					{
+						"limit": 2
+					}
+				]
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_chat_messages",
+				"messages": [
+					{
+						"id": "id-02",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "first question"
+							}
+						],
+						"metadata": {
+							"channel": "web"
+						}
+					},
+					{
+						"id": "id-03",
+						"role": "assistant",
+						"parts": [
+							{
+								"type": "step-start"
+							},
+							{
+								"type": "text",
+								"text": "Hello from Hare.",
+								"state": "done"
+							}
+						]
+					},
+					{
+						"id": "id-04",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "second question"
+							}
+						],
+						"metadata": {
+							"channel": "web"
+						}
+					},
+					{
+						"id": "id-05",
+						"role": "assistant",
+						"parts": [
+							{
+								"type": "step-start"
+							},
+							{
+								"type": "text",
+								"text": "Hello from Hare.",
+								"state": "done"
+							}
+						]
+					}
+				],
+				"connect": true
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "welcome",
+				"protocol_version": 1
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "status",
+				"status": "idle"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_identity",
+				"name": "agent-id-06.user-1",
+				"agent": "hare-chat"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"mcp": {
+					"prompts": [],
+					"resources": [],
+					"servers": {},
+					"tools": []
+				},
+				"type": "cf_agent_mcp_servers"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"done": true,
+				"id": "id-01",
+				"result": {
+					"messages": [
+						{
+							"id": "id-05",
+							"role": "assistant",
+							"parts": [
+								{
+									"type": "step-start"
+								},
+								{
+									"type": "text",
+									"text": "Hello from Hare.",
+									"state": "done"
+								}
+							]
+						},
+						{
+							"id": "id-04",
+							"role": "user",
+							"parts": [
+								{
+									"type": "text",
+									"text": "second question"
+								}
+							],
+							"metadata": {
+								"channel": "web"
+							}
+						}
+					],
+					"nextBefore": "id-04"
+				},
+				"success": true,
+				"type": "rpc"
+			}
+		},
+		{
+			"dir": "out",
+			"frame": {
+				"type": "rpc",
+				"id": "id-07",
+				"method": "getHistoryPage",
+				"args": [
+					{
+						"before": "id-04",
+						"limit": 2
+					}
+				]
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"done": true,
+				"id": "id-07",
+				"result": {
+					"messages": [
+						{
+							"id": "id-03",
+							"role": "assistant",
+							"parts": [
+								{
+									"type": "step-start"
+								},
+								{
+									"type": "text",
+									"text": "Hello from Hare.",
+									"state": "done"
+								}
+							]
+						},
+						{
+							"id": "id-02",
+							"role": "user",
+							"parts": [
+								{
+									"type": "text",
+									"text": "first question"
+								}
+							],
+							"metadata": {
+								"channel": "web"
+							}
+						}
+					],
+					"nextBefore": null
+				},
+				"success": true,
+				"type": "rpc"
+			}
+		},
+		{
+			"dir": "out",
+			"frame": {
+				"type": "rpc",
+				"id": "id-08",
+				"method": "getMessageTimes",
+				"args": [
+					[
+						"id-05",
+						"id-04"
+					]
+				]
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"done": true,
+				"id": "id-08",
+				"result": {
+					"id-05": 1800000000000,
+					"id-04": 1800000000000
+				},
+				"success": true,
+				"type": "rpc"
+			}
+		}
+	],
+	"replies": []
+}

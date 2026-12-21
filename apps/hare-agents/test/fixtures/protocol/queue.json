@@ -1,0 +1,794 @@
+{
+	"scenario": "queue",
+	"agents": "0.37.1",
+	"frames": [
+		{
+			"dir": "out",
+			"frame": {
+				"type": "cf_agent_use_chat_request",
+				"id": "id-01",
+				"init": {
+					"method": "POST",
+					"body": "{\"messages\":[{\"id\":\"id-02\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"answer slowly\"}]}],\"trigger\":\"submit-message\"}"
+				}
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_chat_messages",
+				"messages": [],
+				"connect": true
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "welcome",
+				"protocol_version": 1
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "status",
+				"status": "idle"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_identity",
+				"name": "agent-id-03.user-1",
+				"agent": "hare-chat"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"mcp": {
+					"prompts": [],
+					"resources": [],
+					"servers": {},
+					"tools": []
+				},
+				"type": "cf_agent_mcp_servers"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"start\",\"messageId\":\"id-04\"}",
+				"done": false,
+				"seq": 0
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"start-step\"}",
+				"done": false,
+				"seq": 1
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-start\",\"id\":\"t\"}",
+				"done": false,
+				"seq": 2
+			}
+		},
+		{
+			"dir": "out",
+			"frame": {
+				"type": "cf_agent_use_chat_request",
+				"id": "id-05",
+				"init": {
+					"method": "POST",
+					"body": "{\"messages\":[{\"id\":\"id-02\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"answer slowly\"}]},{\"id\":\"id-06\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"and then this\"}]}],\"trigger\":\"submit-message\"}"
+				}
+			}
+		},
+		{
+			"dir": "out",
+			"frame": {
+				"type": "cf_agent_use_chat_request",
+				"id": "id-07",
+				"init": {
+					"method": "POST",
+					"body": "{\"messages\":[{\"id\":\"id-02\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"answer slowly\"}]},{\"id\":\"id-06\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"and then this\"}]},{\"id\":\"id-08\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"never mind this one\"}]}],\"trigger\":\"submit-message\"}"
+				}
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_chat_messages",
+				"messages": [
+					{
+						"id": "id-02",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "answer slowly"
+							}
+						],
+						"metadata": {
+							"channel": "web"
+						}
+					},
+					{
+						"id": "id-06",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "and then this"
+							}
+						]
+					}
+				],
+				"queuedMessageIds": [
+					"id-06"
+				]
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_chat_messages",
+				"messages": [
+					{
+						"id": "id-02",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "answer slowly"
+							}
+						],
+						"metadata": {
+							"channel": "web"
+						}
+					},
+					{
+						"id": "id-06",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "and then this"
+							}
+						]
+					},
+					{
+						"id": "id-08",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "never mind this one"
+							}
+						]
+					}
+				],
+				"queuedMessageIds": [
+					"id-06",
+					"id-08"
+				]
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 3
+			}
+		},
+		{
+			"dir": "out",
+			"frame": {
+				"type": "rpc",
+				"id": "id-09",
+				"method": "cancelQueued",
+				"args": [
+					"id-08"
+				]
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"done": true,
+				"id": "id-09",
+				"result": true,
+				"success": true,
+				"type": "rpc"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 4
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 5
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 6
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 7
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 8
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 9
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 10
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 11
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 12
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 13
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 14
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 15
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 16
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 17
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 18
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 19
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 20
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 21
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 22
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 23
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 24
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 25
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 26
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 27
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 28
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 29
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 30
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 31
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"word \"}",
+				"done": false,
+				"seq": 32
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"text-end\",\"id\":\"t\"}",
+				"done": false,
+				"seq": 33
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"finish-step\"}",
+				"done": false,
+				"seq": 34
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "{\"type\":\"finish\",\"finishReason\":\"stop\"}",
+				"done": false,
+				"seq": 35
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_chat_messages",
+				"messages": [
+					{
+						"id": "id-02",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "answer slowly"
+							}
+						],
+						"metadata": {
+							"channel": "web"
+						}
+					},
+					{
+						"id": "id-04",
+						"role": "assistant",
+						"parts": [
+							{
+								"type": "step-start"
+							},
+							{
+								"type": "text",
+								"text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+								"state": "done"
+							}
+						]
+					},
+					{
+						"id": "id-06",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "and then this"
+							}
+						]
+					}
+				],
+				"queuedMessageIds": [
+					"id-06"
+				]
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-01",
+				"body": "",
+				"done": true,
+				"outcome": "completed",
+				"messageIds": [
+					"id-02"
+				]
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-05",
+				"body": "{\"type\":\"start\",\"messageId\":\"id-10\"}",
+				"done": false,
+				"seq": 0
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-05",
+				"body": "{\"type\":\"start-step\"}",
+				"done": false,
+				"seq": 1
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-05",
+				"body": "{\"type\":\"text-start\",\"id\":\"t\"}",
+				"done": false,
+				"seq": 2
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-05",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"Hello \"}",
+				"done": false,
+				"seq": 3
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-05",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"from Hare.\"}",
+				"done": false,
+				"seq": 4
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-05",
+				"body": "{\"type\":\"text-end\",\"id\":\"t\"}",
+				"done": false,
+				"seq": 5
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-05",
+				"body": "{\"type\":\"finish-step\"}",
+				"done": false,
+				"seq": 6
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-05",
+				"body": "{\"type\":\"finish\",\"finishReason\":\"stop\"}",
+				"done": false,
+				"seq": 7
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_chat_messages",
+				"messages": [
+					{
+						"id": "id-02",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "answer slowly"
+							}
+						],
+						"metadata": {
+							"channel": "web"
+						}
+					},
+					{
+						"id": "id-04",
+						"role": "assistant",
+						"parts": [
+							{
+								"type": "step-start"
+							},
+							{
+								"type": "text",
+								"text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+								"state": "done"
+							}
+						]
+					},
+					{
+						"id": "id-06",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "and then this"
+							}
+						],
+						"metadata": {
+							"channel": "web"
+						}
+					},
+					{
+						"id": "id-10",
+						"role": "assistant",
+						"parts": [
+							{
+								"type": "step-start"
+							},
+							{
+								"type": "text",
+								"text": "Hello from Hare.",
+								"state": "done"
+							}
+						]
+					}
+				]
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-05",
+				"body": "",
+				"done": true,
+				"outcome": "completed",
+				"messageIds": [
+					"id-02",
+					"id-06"
+				]
+			}
+		}
+	],
+	"replies": [
+		{
+			"request": "id-01",
+			"message": {
+				"id": "id-04",
+				"role": "assistant",
+				"parts": [
+					{
+						"type": "step-start"
+					},
+					{
+						"type": "text",
+						"text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+						"state": "done"
+					}
+				]
+			}
+		},
+		{
+			"request": "id-05",
+			"message": {
+				"id": "id-10",
+				"role": "assistant",
+				"parts": [
+					{
+						"type": "step-start"
+					},
+					{
+						"type": "text",
+						"text": "Hello from Hare.",
+						"state": "done"
+					}
+				]
+			}
+		}
+	]
+}

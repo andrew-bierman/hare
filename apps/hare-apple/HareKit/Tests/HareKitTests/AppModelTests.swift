@@ -86,6 +86,10 @@ private actor GatedClient: HareClient {
 	func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken {
 		throw CancellationError()
 	}
+
+	func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket {
+		throw CancellationError()
+	}
 }
 
 @MainActor
