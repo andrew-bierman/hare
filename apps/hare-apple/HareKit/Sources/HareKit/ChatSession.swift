@@ -276,7 +276,8 @@ public final class ChatSession {
 			activeRequestID = id
 			Task { try? await socket?.send(Self.encode(["type": "cf_agent_stream_resume_ack", "id": .string(id)])) }
 		case "cf_agent_stream_resume_none":
-			if let id = activeRequestID { finish(id) }
+			// Nothing runs or waits: a request lost with an earlier socket will never answer.
+			for id in [activeRequestID].compactMap(\.self) + openRequests.map(\.request) { finish(id) }
 		case "rpc":
 			guard let id = frame["id"]?.string, frame["done"]?.bool != false, let call = calls.removeValue(forKey: id) else { return }
 			if frame["success"]?.bool == true {

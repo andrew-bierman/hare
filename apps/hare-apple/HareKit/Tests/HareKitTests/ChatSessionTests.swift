@@ -192,6 +192,19 @@ struct ChatSessionTests {
 		task.cancel()
 	}
 
+	@Test func aRequestLostWithTheSocketStopsBeingBusy() async throws {
+		let session = session()
+		let (first, task) = try await connected(session)
+		session.draft = "hello"
+		await session.send()
+		#expect(session.isBusy)
+		await first.drop()
+		await eventually { await agent.sockets.count == 2 }
+		await agent.latest?.push(["type": "cf_agent_stream_resume_none"])
+		await eventually { !session.isBusy }
+		task.cancel()
+	}
+
 	@Test func theHistoryPagerPrependsOlderMessages() async throws {
 		let session = session()
 		let (socket, task) = try await connected(session, thread: [UIMessage.user("c", id: "c").json, UIMessage.user("d", id: "d").json])
