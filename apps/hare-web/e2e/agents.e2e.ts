@@ -1,5 +1,7 @@
 import { expect, scrollUntilVisible, test } from './fixtures'
 
+const SETUP_TEMPLATES = new Set(['Support', 'Voice Assistant', 'MCP Connector'])
+
 test('every template creates an agent, and the dialog works on a phone', async ({
 	page,
 	member: _,
@@ -29,6 +31,24 @@ test('every template creates an agent, and the dialog works on a phone', async (
 		await dialog.getByLabel('Name').fill(`My ${template}`)
 		await dialog.getByRole('button', { name: 'Create agent' }).click()
 		await expect(dialog).toBeHidden()
-		await expect(page.getByRole('link', { name: new RegExp(`My ${template}`) })).toBeVisible()
+		await page.waitForURL(/\/chat\/agent_/)
+		const isPhone = (page.viewportSize()?.width ?? 800) < 768
+		if (isPhone) {
+			// Voice Assistant ships with voice enabled, so Setup finishes immediately and switches to Chat.
+			if (template === 'Voice Assistant') {
+				await expect(page.getByRole('tab', { name: 'Chat' })).toHaveAttribute(
+					'aria-selected',
+					'true',
+				)
+			}
+			await page.getByRole('tab', { name: 'Configure' }).click()
+		}
+		await expect(page.getByRole('group', { name: 'Agent' }).getByLabel('Name')).toHaveValue(
+			`My ${template}`,
+		)
+		if (SETUP_TEMPLATES.has(template)) {
+			await expect(page.getByText('Setup', { exact: true })).toBeVisible()
+		}
+		await page.goto('/')
 	}
 })

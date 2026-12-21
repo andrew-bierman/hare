@@ -12,13 +12,13 @@ test('every settings tab opens, and a save shows the effective values', async ({
 		await page.getByRole('tab', { name: tab }).click()
 		await expect(page.getByRole('tabpanel')).toBeVisible()
 		// Each tab's end, and the Save under it, can be scrolled to.
-		await scrollUntilVisible(page, page.getByRole('button', { name: 'Save' }))
+		await scrollUntilVisible(page, page.getByRole('button', { name: 'Save', exact: true }))
 	}
 
 	await page.getByRole('tab', { name: 'Model' }).click()
 	await page.getByLabel('Name').fill('Renamed')
 	await page.getByLabel('Daily spend cap (USD)').fill('2.5')
-	const save = page.getByRole('button', { name: 'Save' })
+	const save = page.getByRole('button', { name: 'Save', exact: true })
 	await scrollUntilVisible(page, save)
 	await save.click()
 	await expect(page.getByText('Saved version 2')).toBeVisible()

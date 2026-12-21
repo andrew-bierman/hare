@@ -114,7 +114,11 @@ function AgentChatPage() {
 							>
 								{chatPane}
 							</TabsContent>
-							<TabsContent value="configure" className="min-h-0 flex-1 overflow-hidden">
+							<TabsContent
+								value="configure"
+								forceMount
+								className="min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden"
+							>
 								{configurePane}
 							</TabsContent>
 						</Tabs>
