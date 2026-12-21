@@ -255,6 +255,7 @@ describe('/api/v1', () => {
 		expect(res.status).toBe(200)
 		expect(await res.json()).toMatchObject({ properties: { me: { type: 'object' } } })
 		expect((await api('/schemas/nope.json')).status).toBe(404)
+		expect((await api('/schemas/%E0')).status).toBe(400)
 	})
 
 	it('keeps member roles in the agents response', async () => {

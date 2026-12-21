@@ -125,8 +125,13 @@ export async function handleApiV1(ctx: ApiCtx & { request: Request }) {
 	if (matches.length === 0) return errorResponse(404, 'NOT_FOUND', 'No such route.')
 	const hit = matches.find((m) => m.route.method === ctx.request.method)
 	if (!hit?.match) return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Method not allowed.')
+	let params: string[]
 	try {
-		const params = hit.match.slice(1).map(decodeURIComponent)
+		params = hit.match.slice(1).map(decodeURIComponent)
+	} catch {
+		return errorResponse(400, 'BAD_REQUEST', 'Malformed path.')
+	}
+	try {
 		const body = await hit.route.run(ctx, params)
 		return Response.json(body, { headers: { 'cache-control': 'no-store' } })
 	} catch (error) {
