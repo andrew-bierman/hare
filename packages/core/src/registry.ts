@@ -27,6 +27,12 @@ import {
 	setOrgTimezoneOp,
 	setOrgVoiceOp,
 } from './usage-admin'
+import {
+	createOrRotateWebhookEndpointOp,
+	deleteWebhookEndpointOp,
+	getWebhookEndpointOp,
+	setWebhookEndpointEnabledOp,
+} from './webhooks'
 
 export const operations: readonly Operation[] = [
 	// Session & public
@@ -43,6 +49,11 @@ export const operations: readonly Operation[] = [
 	getAgentDefinitionOp,
 	getAgentSettingsSpecOp,
 	saveAgentVersionOp,
+	// Webhooks
+	getWebhookEndpointOp,
+	createOrRotateWebhookEndpointOp,
+	setWebhookEndpointEnabledOp,
+	deleteWebhookEndpointOp,
 	// Members & invites
 	listMembersAndInvitesOp,
 	createInviteLinkOp,

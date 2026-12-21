@@ -97,6 +97,8 @@ export const getWebhookEndpointOp = defineOperation({
 	name: 'getWebhookEndpoint',
 	summary: "Get an agent's inbound webhook endpoint status (never returns the secret)",
 	permission: { kind: 'org' },
+	mutates: false,
+	http: { method: 'GET', path: '/orgs/:orgId/agents/:agentId/webhook' },
 	input: AgentIdInput,
 	output: WebhookEndpointOutput,
 	run: async (ctx, input) => {
@@ -112,6 +114,8 @@ export const createOrRotateWebhookEndpointOp = defineOperation({
 	name: 'createOrRotateWebhookEndpoint',
 	summary: "Create an agent's inbound webhook endpoint or rotate its signing secret",
 	permission: { kind: 'org', roles: [...AGENT_ADMIN_ROLES] },
+	mutates: true,
+	http: { method: 'POST', path: '/orgs/:orgId/agents/:agentId/webhook' },
 	input: AgentIdInput,
 	output: WebhookEndpointCreatedOutput,
 	run: async (ctx, input) => {
@@ -175,6 +179,8 @@ export const setWebhookEndpointEnabledOp = defineOperation({
 	name: 'setWebhookEndpointEnabled',
 	summary: "Enable or disable an agent's inbound webhook endpoint",
 	permission: { kind: 'org', roles: [...AGENT_ADMIN_ROLES] },
+	mutates: true,
+	http: { method: 'PATCH', path: '/orgs/:orgId/agents/:agentId/webhook' },
 	input: SetWebhookEnabledInput,
 	output: WebhookEndpointOutput,
 	run: async (ctx, input) => {
@@ -202,6 +208,8 @@ export const deleteWebhookEndpointOp = defineOperation({
 	name: 'deleteWebhookEndpoint',
 	summary: "Delete an agent's inbound webhook endpoint and its replay history",
 	permission: { kind: 'org', roles: [...AGENT_ADMIN_ROLES] },
+	mutates: true,
+	http: { method: 'DELETE', path: '/orgs/:orgId/agents/:agentId/webhook' },
 	input: AgentIdInput,
 	output: DeleteWebhookOutput,
 	run: async (ctx, input) => {

@@ -254,6 +254,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
 		background: waitUntil,
 		mode,
 		hareHosts,
+		webhookBaseUrl: env.BETTER_AUTH_URL,
 		launched: isLaunched(env),
 		signInConfig: {
 			mode,
