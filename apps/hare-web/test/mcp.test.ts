@@ -157,7 +157,12 @@ describe('read-only /mcp server', () => {
 	it('rejects unauthenticated requests with 401 and a Bearer WWW-Authenticate challenge', async () => {
 		const res = await mcpRpc({ method: 'tools/list' })
 		expect(res.status).toBe(401)
-		expect(res.headers.get('www-authenticate')).toBe('Bearer realm="hare"')
+		const challenge = res.headers.get('www-authenticate') ?? ''
+		expect(challenge).toContain('Bearer realm="hare"')
+		expect(challenge).toContain('scope="openid profile email"')
+		expect(challenge).toContain(
+			`resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`,
+		)
 		expect(res.headers.get('cache-control')).toBe('no-store')
 	})
 
@@ -167,6 +172,10 @@ describe('read-only /mcp server', () => {
 		const challenge = res.headers.get('www-authenticate') ?? ''
 		expect(challenge).toContain('Bearer realm="hare"')
 		expect(challenge).toContain('error="invalid_token"')
+		expect(challenge).toContain('scope="openid profile email"')
+		expect(challenge).toContain(
+			`resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`,
+		)
 	})
 
 	it('rejects cookie POST without a matching Origin (CSRF)', async () => {

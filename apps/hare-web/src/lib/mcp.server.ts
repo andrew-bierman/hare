@@ -12,12 +12,81 @@ import {
 } from '@hare/core'
 import { createDb } from '@hare/data'
 import { isSelfHosted, parseHareMode } from '@hare/kit'
-import { McpServer } from '@modelcontextprotocol/server'
+import { getOAuthProtectedResourceMetadataUrl, McpServer } from '@modelcontextprotocol/server'
 import { createMcpHandler } from 'agents/mcp/server'
 import { z } from 'zod'
 import { resolveApiPrincipal } from './api-principal.server'
-import { isLaunched } from './auth'
+import { isLaunched, NATIVE_CLIENT } from './auth'
 import { getAuth } from './auth-guards'
+
+const MCP_ROUTE = '/mcp'
+// Advertise scopes currently configured on the authorization server (excluding offline_access).
+const MCP_AUTH_SCOPES = NATIVE_CLIENT.scopes.filter((scope) => scope !== 'offline_access')
+
+function configuredBaseOrigin(): string | null {
+	const raw = env.BETTER_AUTH_URL?.trim()
+	if (!raw) return null
+	try {
+		return new URL(raw).origin
+	} catch {
+		return null
+	}
+}
+
+function allowedMcpOrigins(): string[] {
+	const base = configuredBaseOrigin()
+	return base ? [base] : []
+}
+
+function jsonRpcErrorResponse(options: {
+	httpStatus: number
+	code: number
+	message: string
+	data?: unknown
+	headers?: HeadersInit
+}) {
+	return Response.json(
+		{
+			jsonrpc: '2.0',
+			error: {
+				code: options.code,
+				message: options.message,
+				...(options.data !== undefined ? { data: options.data } : {}),
+			},
+			id: null,
+		},
+		{
+			status: options.httpStatus,
+			headers: { 'cache-control': 'no-store', ...options.headers },
+		},
+	)
+}
+
+function validateMcpOrigin(request: Request, allowedOrigins: string[]): Response | null {
+	const originHeader = request.headers.get('origin')
+	if (originHeader === null) return null
+
+	let origin: string
+	try {
+		origin = new URL(originHeader).origin
+	} catch {
+		return jsonRpcErrorResponse({
+			httpStatus: 403,
+			code: -32000,
+			message: 'Invalid Origin header.',
+		})
+	}
+
+	if (origin === 'null' || !allowedOrigins.includes(origin)) {
+		return jsonRpcErrorResponse({
+			httpStatus: 403,
+			code: -32000,
+			message: 'Invalid Origin.',
+		})
+	}
+
+	return null
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -32,20 +101,50 @@ function buildMcpInputSchema(op: Operation) {
 	return z.object(shape)
 }
 
-function unauthorizedChallenge(errorDescription?: string) {
-	if (!errorDescription) return 'Bearer realm="hare"'
-	const safe = errorDescription.replace(/["\\\r\n]/g, ' ').trim()
-	return `Bearer realm="hare", error="invalid_token", error_description="${safe}"`
+function safeHeaderValue(value: string) {
+	return value.replace(/["\\\r\n]/g, ' ').trim()
 }
 
-function unauthorizedResponse(message: string, invalidToken: boolean) {
+function protectedResourceMetadataUrl(request: Request): string {
+	const base = configuredBaseOrigin()
+	const resourceUrl = new URL(MCP_ROUTE, base ?? request.url)
+	return getOAuthProtectedResourceMetadataUrl(resourceUrl)
+}
+
+function unauthorizedChallenge(options: {
+	resourceMetadataUrl: string
+	errorDescription?: string
+}) {
+	const parts = ['realm="hare"']
+	if (options.errorDescription) {
+		parts.push('error="invalid_token"')
+		parts.push(`error_description="${safeHeaderValue(options.errorDescription)}"`)
+	}
+	if (MCP_AUTH_SCOPES.length > 0) {
+		parts.push(`scope="${safeHeaderValue(MCP_AUTH_SCOPES.join(' '))}"`)
+	}
+	parts.push(`resource_metadata="${safeHeaderValue(options.resourceMetadataUrl)}"`)
+	return `Bearer ${parts.join(', ')}`
+}
+
+function unauthorizedResponse(options: {
+	request: Request
+	message: string
+	invalidToken: boolean
+}) {
 	return Response.json(
-		{ error: 'UNAUTHORIZED', message },
+		{
+			error: options.invalidToken ? 'invalid_token' : 'UNAUTHORIZED',
+			message: options.message,
+		},
 		{
 			status: 401,
 			headers: {
 				'cache-control': 'no-store',
-				'www-authenticate': unauthorizedChallenge(invalidToken ? message : undefined),
+				'www-authenticate': unauthorizedChallenge({
+					resourceMetadataUrl: protectedResourceMetadataUrl(options.request),
+					errorDescription: options.invalidToken ? options.message : undefined,
+				}),
 			},
 		},
 	)
@@ -68,6 +167,7 @@ export function createHareMcpServer(options: { deps: OperationDeps; principal: P
 				description: op.summary,
 				inputSchema,
 				annotations: {
+					title: op.name,
 					readOnlyHint: true,
 					destructiveHint: false,
 					idempotentHint: true,
@@ -111,11 +211,16 @@ export function createHareMcpServer(options: { deps: OperationDeps; principal: P
 }
 
 export async function handleMcpRequest(request: Request): Promise<Response> {
+	const allowedOrigins = allowedMcpOrigins()
+	const originRejection = validateMcpOrigin(request, allowedOrigins)
+	if (originRejection) return originRejection
+
 	const auth = getAuth()
 	const db = createDb(env.DB)
 	const mode = parseHareMode(env.HARE_MODE)
-	const hareHost =
-		(request.headers.get('host') ?? '').split(':')[0] || new URL(request.url).hostname
+	const hareHosts = [env.BETTER_AUTH_URL, env.HARE_AGENTS_ORIGIN].filter((v): v is string =>
+		Boolean(v?.trim()),
+	)
 
 	let principal: Principal | null
 	try {
@@ -123,18 +228,24 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
 	} catch (error) {
 		if (error instanceof OperationError) {
 			if (error.httpStatus === 401) {
-				return unauthorizedResponse(error.message, true)
+				return unauthorizedResponse({ request, message: error.message, invalidToken: true })
 			}
-			return Response.json(
-				{ error: error.status, message: error.message },
-				{ status: error.httpStatus, headers: { 'cache-control': 'no-store' } },
-			)
+			return jsonRpcErrorResponse({
+				httpStatus: error.httpStatus,
+				code: -32000,
+				message: error.message,
+				data: { status: error.status },
+			})
 		}
 		throw error
 	}
 
 	if (!principal) {
-		return unauthorizedResponse('Sign in or send an access token as Authorization: Bearer.', false)
+		return unauthorizedResponse({
+			request,
+			message: 'Sign in or send an access token as Authorization: Bearer.',
+			invalidToken: false,
+		})
 	}
 
 	const deps: OperationDeps = {
@@ -142,7 +253,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
 		ai: env.AI,
 		background: waitUntil,
 		mode,
-		hareHost,
+		hareHosts,
 		launched: isLaunched(env),
 		signInConfig: {
 			mode,
@@ -151,11 +262,11 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
 		},
 	}
 
+	const allowedOriginHostnames = allowedOrigins.map((origin) => new URL(origin).hostname)
 	const handler = createMcpHandler(() => createHareMcpServer({ deps, principal }), {
-		route: '/mcp',
+		route: MCP_ROUTE,
 		corsOptions: false,
-		// Origin checks for cookie sessions already ran in resolveApiPrincipal; bearer clients are non-browser.
-		allowedOriginHostnames: '*',
+		allowedOriginHostnames,
 	})
 
 	const response = await handler.fetch(request)
