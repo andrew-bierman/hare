@@ -20,6 +20,14 @@ export interface FakeMcpServer {
 	fetch(request: Request): Promise<Response>
 	/** How many times each OAuth endpoint was called. */
 	calls: { register: number; token: number }
+	/** The `grant_type`, `resource`, `scope`, `code` and `code_verifier` of each token request, in order. */
+	tokenRequests: Array<{
+		grant_type?: string
+		resource?: string
+		scope?: string
+		code?: string
+		code_verifier?: string
+	}>
 	/** Names of tools invoked via `tools/call`. */
 	toolCalls: string[]
 	/** Delays every MCP response by this many milliseconds, like a slow network. */
@@ -58,6 +66,8 @@ export function fakeMcpServer(options: {
 		description?: string
 		annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }
 	}>
+	/** The single scope an OAuth server advertises; defaults to `mcp:tools`. */
+	oauthScope?: string
 	/**
 	 * More tools listed beside `toolName`, shaped like a real server's (a
 	 * paragraph of description, a few typed parameters), for measuring what a
@@ -67,8 +77,10 @@ export function fakeMcpServer(options: {
 }): FakeMcpServer {
 	const { origin, toolName } = options
 	const url = `${origin}/mcp`
+	const oauthScope = options.oauthScope ?? 'mcp:tools'
 	const issued = new Set<string>()
 	const calls = { register: 0, token: 0 }
+	const tokenRequests: FakeMcpServer['tokenRequests'] = []
 	const toolCalls: string[] = []
 
 	function rpc(message: JsonRpc & { params?: { protocolVersion?: string; name?: string } }) {
@@ -121,7 +133,7 @@ export function fakeMcpServer(options: {
 				return new Response('Unauthorized', {
 					status: 401,
 					headers: {
-						'WWW-Authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+						'WWW-Authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="${oauthScope}"`,
 					},
 				})
 			}
@@ -147,7 +159,11 @@ export function fakeMcpServer(options: {
 		if (!options.oauth) return new Response('Not found', { status: 404 })
 
 		if (pathname.startsWith('/.well-known/oauth-protected-resource')) {
-			return Response.json({ resource: url, authorization_servers: [origin] })
+			return Response.json({
+				resource: url,
+				authorization_servers: [origin],
+				scopes_supported: [oauthScope],
+			})
 		}
 		if (pathname.startsWith('/.well-known/oauth-authorization-server')) {
 			return Response.json({
@@ -176,6 +192,14 @@ export function fakeMcpServer(options: {
 		}
 		if (pathname === '/token' && request.method === 'POST') {
 			calls.token++
+			const params = new URLSearchParams(await request.text())
+			tokenRequests.push({
+				grant_type: params.get('grant_type') ?? undefined,
+				resource: params.get('resource') ?? undefined,
+				scope: params.get('scope') ?? undefined,
+				code: params.get('code') ?? undefined,
+				code_verifier: params.get('code_verifier') ?? undefined,
+			})
 			const token = `token-${crypto.randomUUID()}`
 			issued.add(token)
 			return Response.json({
@@ -188,6 +212,14 @@ export function fakeMcpServer(options: {
 		return new Response('Not found', { status: 404 })
 	}
 
-	const server: FakeMcpServer = { origin, url, fetch, calls, toolCalls, latencyMs: 0 }
+	const server: FakeMcpServer = {
+		origin,
+		url,
+		fetch,
+		calls,
+		tokenRequests,
+		toolCalls,
+		latencyMs: 0,
+	}
 	return server
 }

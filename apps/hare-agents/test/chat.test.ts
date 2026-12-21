@@ -749,6 +749,10 @@ describe('MCP servers', () => {
 		expect(status?.state).toBe('authenticating')
 		const authUrl = new URL(status!.authUrl!)
 		expect(`${authUrl.origin}${authUrl.pathname}`).toBe(`${secured.origin}/authorize`)
+		// RFC 8707: the authorization request is bound to this server's canonical URL,
+		// and only the scope the 401 challenge advertised (least privilege).
+		expect(authUrl.searchParams.get('resource')).toBe(secured.url)
+		expect(authUrl.searchParams.get('scope')).toBe('mcp:tools')
 		// The sign-in returns to hare-web's origin, which passes /agents/* to hare-agents.
 		const callback = new URL(authUrl.searchParams.get('redirect_uri')!)
 		expect(callback.href).toBe(`https://hare.test/agents/hare-chat/${name}/callback`)
@@ -778,6 +782,17 @@ describe('MCP servers', () => {
 		expect(res.status).toBe(200)
 		expect(await res.text()).toContain('Connected')
 		expect(secured.calls.token).toBe(1)
+		// The code exchange carries the same RFC 8707 resource, plus the real auth code and PKCE verifier.
+		// Per RFC 6749 §4.1.3, scope is bound at /authorize and not re-sent on the authorization_code exchange.
+		expect(secured.tokenRequests.at(-1)).toMatchObject({
+			grant_type: 'authorization_code',
+			resource: secured.url,
+			code: 'test-code',
+			code_verifier: expect.any(String),
+			scope: undefined,
+		})
+		expect(secured.tokenRequests.at(-1)?.code_verifier).not.toBe('')
+		expect(secured.tokenRequests.at(-1)?.code_verifier).not.toBe('test-code')
 
 		await vi.waitFor(
 			async () =>
