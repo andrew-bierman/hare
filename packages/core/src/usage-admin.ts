@@ -161,6 +161,8 @@ export const getUsageSummaryOp = defineOperation({
 	name: 'getUsageSummary',
 	summary: 'Get usage summary and today’s spend per agent for an organization',
 	permission: { kind: 'org' },
+	mutates: false,
+	http: { method: 'GET', path: '/orgs/:orgId/usage' },
 	input: UsageSummaryInput,
 	output: UsageSummaryOutput,
 	run: async (ctx, input) => {
@@ -261,6 +263,8 @@ export const setOrgTimezoneOp = defineOperation({
 	name: 'setOrgTimezone',
 	summary: 'Update an organization’s spend-day timezone',
 	permission: { kind: 'org', roles: AGENT_ADMIN_ROLES },
+	mutates: true,
+	http: { method: 'PATCH', path: '/orgs/:orgId/usage/timezone' },
 	input: SetOrgTimezoneInput,
 	output: SetOrgTimezoneOutput,
 	run: async (ctx, input) => {
@@ -276,6 +280,8 @@ export const getDailySpendOp = defineOperation({
 	name: 'getDailySpend',
 	summary: 'Get daily spend, turns today, and agent activity for an organization',
 	permission: { kind: 'org' },
+	mutates: false,
+	http: { method: 'GET', path: '/orgs/:orgId/usage/daily' },
 	input: DailySpendInput,
 	output: DailySpendOutput,
 	run: async (ctx, input) => {
@@ -373,6 +379,8 @@ export const listLedgerEntriesOp = defineOperation({
 	name: 'listLedgerEntries',
 	summary: 'List paginated ledger entries for an organization',
 	permission: { kind: 'org' },
+	mutates: false,
+	http: { method: 'GET', path: '/orgs/:orgId/usage/ledger' },
 	input: UsageEntriesInput,
 	output: LedgerEntriesOutput,
 	run: async (ctx, input) => {
@@ -434,6 +442,8 @@ export const listAdminOrgsOp = defineOperation({
 	name: 'listAdminOrgs',
 	summary: 'List all organizations and their billing settings (platform admin)',
 	permission: { kind: 'platformAdmin' },
+	mutates: false,
+	http: { method: 'GET', path: '/admin/orgs' },
 	input: EmptyInput,
 	output: AdminOrgsOutput,
 	run: async (ctx) => {
@@ -472,6 +482,8 @@ export const listAdminReconcileRunsOp = defineOperation({
 	name: 'listAdminReconcileRuns',
 	summary: 'List recent reconcile runs across all organizations (platform admin)',
 	permission: { kind: 'platformAdmin' },
+	mutates: false,
+	http: { method: 'GET', path: '/admin/reconcile-runs' },
 	input: EmptyInput,
 	output: AdminReconcileRunsOutput,
 	run: async (ctx) => {
@@ -509,6 +521,8 @@ export const grantCreditsOp = defineOperation({
 	name: 'grantCredits',
 	summary: 'Grant prepaid credits to an organization (platform admin)',
 	permission: { kind: 'platformAdmin' },
+	mutates: true,
+	http: { method: 'POST', path: '/admin/orgs/:orgId/grant' },
 	input: GrantCreditsInput,
 	output: GrantCreditsOutput,
 	run: async (ctx, input) => {
@@ -532,6 +546,8 @@ export const setOrgCapsOp = defineOperation({
 	name: 'setOrgCaps',
 	summary: 'Set an organization’s daily spend cap and markup basis points (platform admin)',
 	permission: { kind: 'platformAdmin' },
+	mutates: true,
+	http: { method: 'PATCH', path: '/admin/orgs/:orgId/caps' },
 	input: SetOrgCapsInput,
 	output: SetOrgCapsOutput,
 	run: async (ctx, input) => {
@@ -556,6 +572,8 @@ export const setOrgSuspendedOp = defineOperation({
 	name: 'setOrgSuspended',
 	summary: 'Suspend or unsuspend an organization (platform admin)',
 	permission: { kind: 'platformAdmin' },
+	mutates: true,
+	http: { method: 'PATCH', path: '/admin/orgs/:orgId/status' },
 	input: SetOrgSuspendedInput,
 	output: SetOrgSuspendedOutput,
 	run: async (ctx, input) => {
@@ -572,6 +590,8 @@ export const setOrgVoiceOp = defineOperation({
 	name: 'setOrgVoice',
 	summary: 'Toggle voice calls for an organization (platform admin)',
 	permission: { kind: 'platformAdmin' },
+	mutates: true,
+	http: { method: 'PATCH', path: '/admin/orgs/:orgId/voice' },
 	input: SetOrgVoiceInput,
 	output: SetOrgVoiceOutput,
 	run: async (ctx, input) => {

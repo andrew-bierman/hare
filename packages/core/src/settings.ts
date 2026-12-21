@@ -239,6 +239,8 @@ export const getAgentSettingsOp = defineOperation({
 	name: 'getAgentSettings',
 	summary: 'Get an agent active definition, live catalog options, and setup checklist',
 	permission: { kind: 'org' },
+	mutates: false,
+	http: { method: 'GET', path: '/orgs/:orgId/agents/:agentId/settings' },
 	input: AgentIdInput,
 	output: AgentSettingsOutput,
 	run: async (ctx, input) => {
@@ -273,6 +275,8 @@ export const getAgentDefinitionOp = defineOperation({
 	name: 'getAgentDefinition',
 	summary: 'Get an agent active definition and effective reasoning efforts',
 	permission: { kind: 'org' },
+	mutates: false,
+	http: { method: 'GET', path: '/orgs/:orgId/agents/:agentId/definition' },
 	input: AgentIdInput,
 	output: apiV1AgentDefinition,
 	run: async (ctx, input) => {
@@ -291,6 +295,8 @@ export const getAgentSettingsSpecOp = defineOperation({
 	name: 'getAgentSettingsSpec',
 	summary: 'Get the server-built json-render settings form spec for an agent',
 	permission: { kind: 'org' },
+	mutates: false,
+	http: { method: 'GET', path: '/orgs/:orgId/agents/:agentId/settings-spec' },
 	input: AgentIdInput,
 	output: apiV1SettingsSpec,
 	run: async (ctx, input) => {
@@ -319,6 +325,8 @@ export const saveAgentVersionOp = defineOperation({
 	name: 'saveAgentVersion',
 	summary: 'Validate and save a new active version of an agent definition',
 	permission: { kind: 'org', roles: AGENT_ADMIN_ROLES },
+	mutates: true,
+	http: { method: 'POST', path: '/orgs/:orgId/agents/:agentId/versions' },
 	input: SaveAgentInput,
 	output: apiV1SaveVersion,
 	run: async (ctx, input) => {

@@ -71,6 +71,8 @@ export const listAgentsOp = defineOperation({
 	name: 'listAgents',
 	summary: 'List agents in an organization',
 	permission: { kind: 'org' },
+	mutates: false,
+	http: { method: 'GET', path: '/orgs/:orgId/agents' },
 	input: EmptyInput,
 	output: apiV1Agents,
 	run: async (ctx) => {
@@ -84,6 +86,8 @@ export const newAgentOptionsOp = defineOperation({
 	name: 'newAgentOptions',
 	summary: 'List offered templates and priced chat models for creating an agent',
 	permission: { kind: 'org' },
+	mutates: false,
+	http: { method: 'GET', path: '/orgs/:orgId/agents/options' },
 	input: EmptyInput,
 	output: NewAgentOptionsOutput,
 	run: async (ctx) => {
@@ -111,6 +115,8 @@ export const createAgentOp = defineOperation({
 	name: 'createAgent',
 	summary: 'Create an agent and its first version from an offered template',
 	permission: { kind: 'org', roles: AGENT_ADMIN_ROLES },
+	mutates: true,
+	http: { method: 'POST', path: '/orgs/:orgId/agents' },
 	input: CreateAgentInput,
 	output: CreateAgentOutput,
 	run: async (ctx, input) => {

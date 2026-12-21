@@ -9,7 +9,10 @@ const repoRoot = path.resolve(import.meta.dirname, '..')
 export const SERVER_FN_ALLOWLIST = new Set<string>()
 
 /** Files allowed to import `*.server.ts` at runtime (server-only modules and API routes). */
-export const SERVER_IMPORT_ALLOWLIST = new Set(['apps/hare-web/src/routes/api/v1/$.ts'])
+export const SERVER_IMPORT_ALLOWLIST = new Set([
+	'apps/hare-web/src/routes/api/v1/$.ts',
+	'apps/hare-web/src/routes/mcp.ts',
+])
 
 /** Single catalog/fallback module allowed to contain hardcoded model ID string literals. */
 export const MODEL_ID_ALLOWLIST = new Set(['packages/kit/src/catalog.ts'])

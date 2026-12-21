@@ -61,6 +61,7 @@ Hare is a hosted AI agent platform on Cloudflare Workers, Durable Objects, and t
 ### Platform & ops
 - Removed dead packages, stale plans, and leftover Hono deps — D1 (#346); Tauri app — D2 (#348); `hareai` SDK — D3 (#349); legacy `apps/web` and old packages — D4
 - `@hare/core` operations layer behind one Elysia `/api/v1` + OpenAPI contract, with agents, members and invites, settings and versions, usage and platform admin, connect token, me, landing and sign-in config all as operations; no `createServerFn` left in `hare-web` — K1 (#408, #428, #429, #430, #440); easy self-host basics — H1 (#425)
+- Read-only MCP server at `/mcp` generated from the `@hare/core` `operations` registry via `createMcpHandler` (`docs/mcp.md`) — K2 slice 1
 - Quality ratchet: strict lint with inline suppressions ignored, `check:conventions` (server-function ban, model ids from the catalog, import boundaries, browser-safe kit imports, E2E hygiene), a client-bundle leak check, and an E2E guard that fails on hydration and console errors (#438)
 - AGPL-3.0-or-later (#420); README with screenshots and `docs/development.md`; Biome replaced by Bun lint/fmt (#427)
 - Bun-native toolchain (`bun check` / `lint` / `fmt` / `test`, Vitest 5 + `@cloudflare/vitest-plugin`) (#343)
@@ -81,7 +82,7 @@ From the plan's "Order from here" (`docs/revamp/03-m1-plan.md`), skipping units 
 1. **S4** — APNs push notifications for fired reminders and background replies when no client is connected
 2. **W6** — TanStack DB as the web data layer (collections and live queries over the API), route loaders on `ensureQueryData`, and `keepPreviousData` so pages never show spinners
 3. **V1** — Voice on real devices: test and polish call mode (non-blocking call bar, interruptions, wake lock, audio routing), decide mp3 vs pcm16 for replies, and offer higher-quality server-side STT/TTS for paying users
-4. **K2** — Hare MCP server (`/mcp`), CLI (`hare`), and TS SDK (`hareai`) over K1's operations registry; OAuth scopes per connection, agents also exposed as MCP servers
+4. **K2 slice 2** — OAuth scopes and `/.well-known/oauth-protected-resource` for `/mcp`, mutating operations, per-agent MCP servers, CLI (`hare`), and TS SDK (`hareai`)
 5. **A13** — Sub-agents and detached background runs with progress streaming and metered spend
 6. **A15** — File and image attachments in chat (R2, org-scoped, vision/text extraction)
 7. **A16** — Scheduled recurring tasks on cron in the agent's timezone

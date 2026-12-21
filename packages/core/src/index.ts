@@ -23,6 +23,7 @@ export {
 export {
 	authorize,
 	defineOperation,
+	type HttpMethod,
 	invoke,
 	OPERATION_ERROR_HTTP,
 	type Operation,
@@ -30,10 +31,12 @@ export {
 	type OperationDeps,
 	OperationError,
 	type OperationErrorStatus,
+	type OperationHttp,
 	type OrgRole,
 	type Permission,
 	type Principal,
 } from './operation'
+export { operations } from './registry'
 export {
 	type AgentSettings,
 	AgentSettingsOutput,
