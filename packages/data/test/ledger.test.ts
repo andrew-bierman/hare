@@ -9,6 +9,7 @@ import {
 	adjust,
 	charge,
 	createDb,
+	evaluateSpendGate,
 	grant,
 	reconcile,
 	setCaps,
@@ -449,5 +450,104 @@ describe('properties (fast-check)', () => {
 		expect((await spendGate(db, { ...o, agentCapMicroUsd: null, mode: 'self' }))?.code).toBe(
 			'org_suspended',
 		)
+	})
+
+	it('hard mode stops both user and event turns at the agent daily cap', async () => {
+		const o = await newOrg(1_000_000)
+		await charge(db, {
+			orgId: o.orgId,
+			agentId: o.agentId,
+			ref: `${o.orgId}:hard-mode:tokens`,
+			chargeMicroUsd: 500,
+			baseMicroUsd: 500,
+			meter: 'tokens',
+		})
+
+		expect(
+			await evaluateSpendGate(db, {
+				...o,
+				agentCapMicroUsd: 501,
+				capMode: 'hard',
+				origin: 'user',
+			}),
+		).toEqual({ action: 'allow', downgraded: false })
+
+		expect(
+			await evaluateSpendGate(db, {
+				...o,
+				agentCapMicroUsd: 500,
+				capMode: 'hard',
+				origin: 'user',
+			}),
+		).toMatchObject({ action: 'refuse', refusal: { code: 'agent_cap' } })
+
+		expect(
+			await evaluateSpendGate(db, {
+				...o,
+				agentCapMicroUsd: 500,
+				capMode: 'hard',
+				origin: 'event',
+			}),
+		).toMatchObject({ action: 'refuse', refusal: { code: 'agent_cap' } })
+	})
+
+	it('soft_events spares user turns, downgrades event turns past the daily cap, and stops events at the hard ceiling', async () => {
+		const o = await newOrg(1_000_000)
+		const gate = (origin: 'user' | 'event', pendingMicroUsd = 0) =>
+			evaluateSpendGate(db, {
+				...o,
+				agentCapMicroUsd: 500,
+				capMode: 'soft_events',
+				eventCeilingMicroUsd: 1_000,
+				origin,
+				pendingMicroUsd,
+			})
+
+		// Below daily cap: both user and event run normally.
+		expect(await gate('user')).toEqual({ action: 'allow', downgraded: false })
+		expect(await gate('event')).toEqual({ action: 'allow', downgraded: false })
+
+		// Spend hits daily cap (500), still below event ceiling (1000).
+		await charge(db, {
+			orgId: o.orgId,
+			agentId: o.agentId,
+			ref: `${o.orgId}:soft-1:tokens`,
+			chargeMicroUsd: 500,
+			baseMicroUsd: 500,
+			meter: 'tokens',
+		})
+		expect(await gate('user')).toEqual({ action: 'allow', downgraded: false })
+		expect(await gate('event')).toEqual({ action: 'allow', downgraded: true })
+		// Pending cost that crosses the ceiling stops the event turn, not the user turn.
+		expect(await gate('event', 500)).toMatchObject({
+			action: 'refuse',
+			refusal: { code: 'agent_cap' },
+		})
+		expect(await gate('user', 500)).toEqual({ action: 'allow', downgraded: false })
+
+		// Spend reaches event ceiling (1000): user still runs, event is refused.
+		await charge(db, {
+			orgId: o.orgId,
+			agentId: o.agentId,
+			ref: `${o.orgId}:soft-2:tokens`,
+			chargeMicroUsd: 500,
+			baseMicroUsd: 500,
+			meter: 'tokens',
+		})
+		expect(await gate('user')).toEqual({ action: 'allow', downgraded: false })
+		expect(await gate('event')).toMatchObject({
+			action: 'refuse',
+			refusal: { code: 'agent_cap' },
+		})
+
+		// Org cap and suspension still stop user turns in soft_events mode.
+		await setCaps(db, { orgId: o.orgId, dailyCapMicroUsd: 1_000 })
+		expect(await gate('user')).toMatchObject({ action: 'refuse', refusal: { code: 'org_cap' } })
+		await setCaps(db, { orgId: o.orgId, dailyCapMicroUsd: null })
+		await suspend(db, { agentId: o.agentId, suspended: true })
+		expect(await gate('user')).toMatchObject({
+			action: 'refuse',
+			refusal: { code: 'agent_suspended' },
+		})
 	})
 })

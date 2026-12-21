@@ -27,6 +27,29 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "type": "TextField",
     },
+    "limits.capMode": {
+      "props": {
+        "disabled": false,
+        "hint": "Hard stops every turn at the daily cap. Soft events never blocks user turns and downgrades event/schedule turns to the fallback model until the event hard ceiling.",
+        "label": "Cap mode",
+        "options": [
+          {
+            "detail": null,
+            "label": "Hard: stop every turn at the daily cap",
+            "value": "hard",
+          },
+          {
+            "detail": null,
+            "label": "Soft events: spare user turns; downgrade events until ceiling",
+            "value": "soft_events",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/limits/capMode",
+        },
+      },
+      "type": "Picker",
+    },
     "limits.dailyCapUsd": {
       "props": {
         "disabled": false,
@@ -39,6 +62,22 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "step": 0.5,
         "value": {
           "$bindState": "/definition/limits/dailyCapUsd",
+        },
+      },
+      "type": "Stepper",
+    },
+    "limits.eventHardCeilingUsd": {
+      "props": {
+        "disabled": false,
+        "hint": "Hard daily ceiling for event/schedule turns in soft events mode. Leave empty to use 2× the daily cap.",
+        "integer": false,
+        "label": "Event hard ceiling (USD)",
+        "max": 10000,
+        "min": 0,
+        "scale": 1,
+        "step": 0.5,
+        "value": {
+          "$bindState": "/definition/limits/eventHardCeilingUsd",
         },
       },
       "type": "Stepper",
@@ -457,6 +496,8 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "name",
         "description",
         "limits.dailyCapUsd",
+        "limits.capMode",
+        "limits.eventHardCeilingUsd",
         "timezone",
       ],
       "props": {
@@ -822,7 +863,9 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       "host": "chat",
       "instructions": "Be helpful.",
       "limits": {
+        "capMode": "hard",
         "dailyCapUsd": 5,
+        "eventHardCeilingUsd": null,
       },
       "loop": {
         "maxSteps": 10,

@@ -9,6 +9,7 @@ import {
 	mcpApprovalHint,
 	type ToolApprovalGroup,
 } from '@hare/definition'
+import { effectiveEventCeilingUsd } from '@hare/kit/browser'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly, useRouteContext } from '@tanstack/react-router'
 import {
@@ -536,6 +537,70 @@ export function AgentSettingsForm({
 										/>
 									)}
 								</form.AppField>
+								<form.AppField name="limits.capMode">
+									{(f) => (
+										<f.SelectField
+											label="Cap mode"
+											hint="Hard stops every turn at the daily cap. Soft events never blocks user turns and downgrades event/schedule turns to the fallback model until the event hard ceiling."
+											options={[
+												{ value: 'hard', label: 'Hard: stop every turn at the daily cap' },
+												{
+													value: 'soft_events',
+													label: 'Soft events: spare user turns; downgrade events until ceiling',
+												},
+											]}
+										/>
+									)}
+								</form.AppField>
+								<form.Subscribe selector={(s) => s.values.limits}>
+									{(limits) => {
+										const effective = effectiveEventCeilingUsd(limits)
+										const sourceNote =
+											limits.eventHardCeilingUsd === null ? ' (default: 2× daily cap)' : ''
+										const modeNote =
+											limits.capMode === 'soft_events'
+												? `Effective ceiling: $${effective.toFixed(2)}/day${sourceNote}.`
+												: `Applies when cap mode is soft events. Currently $${effective.toFixed(2)}/day${sourceNote}.`
+										return (
+											<form.Field name="limits.eventHardCeilingUsd">
+												{(field) => {
+													const id = `event-hard-ceiling-${field.name}`
+													const invalid = !field.state.meta.isValid
+													const errors = field.state.meta.errors.map((e) =>
+														typeof e === 'string' ? { message: e } : e,
+													) as Array<{ message?: string }>
+													return (
+														<Field data-invalid={invalid}>
+															<FieldLabel htmlFor={id}>Event hard ceiling (USD)</FieldLabel>
+															<Input
+																id={id}
+																type="number"
+																inputMode="decimal"
+																min={0}
+																max={10_000}
+																step={0.5}
+																placeholder={effective.toFixed(2)}
+																value={field.state.value === null ? '' : field.state.value}
+																aria-invalid={invalid}
+																onBlur={field.handleBlur}
+																onChange={(e) =>
+																	field.handleChange(
+																		e.target.value === '' ? null : Number(e.target.value),
+																	)
+																}
+															/>
+															<FieldDescription>
+																Hard daily ceiling for event/schedule turns in soft events mode.{' '}
+																{modeNote}
+															</FieldDescription>
+															{invalid && <FieldError errors={errors} />}
+														</Field>
+													)
+												}}
+											</form.Field>
+										)
+									}}
+								</form.Subscribe>
 								<form.AppField name="timezone">
 									{(f) => (
 										<f.TextField

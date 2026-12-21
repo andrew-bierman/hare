@@ -13,7 +13,7 @@ import {
 	voiceAssistantTemplate,
 	webResearcherTemplate,
 } from '../../../packages/templates/src'
-import type { McpServerStatus } from '../src/hare-chat'
+import { type McpServerStatus, turnOriginFor } from '../src/hare-chat'
 import {
 	ask,
 	CATALOG,
@@ -1531,5 +1531,33 @@ describe('Sub-agents', () => {
 		expect(reply).toContain('"ok":false')
 		expect(reply.toLowerCase()).toMatch(/daily spend cap/)
 		expect(await chargesOf(childId)).toEqual([])
+	})
+})
+
+describe('turnOriginFor and soft_events cap mode', () => {
+	it('tags user chat and voice turns as user and non-interactive triggers as event', () => {
+		expect(turnOriginFor({ trigger: 'ws-chat' })).toBe('user')
+		expect(turnOriginFor({ trigger: 'rpc' })).toBe('user')
+		expect(
+			turnOriginFor({ trigger: 'programmatic', channel: 'voice', voiceChannel: 'voice' }),
+		).toBe('user')
+		expect(turnOriginFor({ trigger: 'scheduled' })).toBe('event')
+		expect(turnOriginFor({ trigger: 'submission' })).toBe('event')
+		expect(turnOriginFor({ trigger: 'agent-tool' })).toBe('event')
+	})
+
+	it('never blocks user turns at the daily cap in soft_events mode', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		const agentId = await seedAgent(
+			definition({ limits: { dailyCapUsd: 0, capMode: 'soft_events' } }),
+			'active',
+			orgId,
+		)
+		const reply = await ask(agentId, 'hello past cap')
+		expect(reply).not.toMatch(/daily spend cap/i)
+		const { ws } = await connect(agentId)
+		const [turn] = await call<Array<{ origin: string }>>(ws, 'getTurns', [1])
+		expect(turn?.origin).toBe('user')
+		ws.close()
 	})
 })

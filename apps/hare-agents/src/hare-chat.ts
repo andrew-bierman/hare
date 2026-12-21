@@ -17,14 +17,15 @@ import {
 	catalogPrices,
 	charge,
 	createDb,
+	evaluateSpendGate,
 	loadAgentTurn,
 	loadSubAgentSummaries,
 	type Meter,
 	markupBps,
 	offeredModels,
 	type Refusal,
+	type SpendGateDecision,
 	type SubAgentSummary,
-	spendGate,
 } from '@hare/data'
 import {
 	type AgentDefinition,
@@ -46,6 +47,7 @@ import {
 	compactionDue,
 	createToolSearchTools,
 	type ExactCost,
+	effectiveEventCeilingUsd,
 	estimateToMicroUsd,
 	exactCost,
 	type HistoryPageRequest,
@@ -64,6 +66,7 @@ import {
 	sqlHistoryStore,
 	streamTurnText,
 	type TokenPrice,
+	type TurnOrigin,
 	UNSET_MODEL_ID,
 	tokenCost,
 	usageOf,
@@ -109,6 +112,28 @@ export class SpendRefusedError extends AgentUnavailableError {
 		super(refusal.message)
 		this.code = refusal.code
 	}
+}
+
+/**
+ * Classifies whether a turn was started directly by a user (typed or spoken) or by a non-interactive
+ * trigger (schedule, submission, sub-agent tool call).
+ */
+export function turnOriginFor(input: {
+	trigger?: string
+	channel?: string
+	voiceChannel?: string
+}): TurnOrigin {
+	if (
+		input.trigger === 'scheduled' ||
+		input.trigger === 'submission' ||
+		input.trigger === 'agent-tool'
+	) {
+		return 'event'
+	}
+	if (input.channel && input.voiceChannel && input.channel === input.voiceChannel) {
+		return 'user'
+	}
+	return 'user'
 }
 
 /** Prices and markup for one turn, read in beforeTurn; every charge in the turn uses them. */
@@ -669,35 +694,58 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/** The ledger gate for this agent now (plan §6); for sub-agents, checks the parent agent's gate too. */
-	async #gate(loaded: Loaded, pendingMicroUsd = 0): Promise<Refusal | null> {
+	async #gate(loaded: Loaded, origin: TurnOrigin, pendingMicroUsd = 0): Promise<SpendGateDecision> {
 		const db = createDb(this.env.DB)
 		const mode = parseHareMode(this.env.HARE_MODE)
-		const selfRefused = await spendGate(db, {
+		const selfDecision = await evaluateSpendGate(db, {
 			pendingMicroUsd,
 			orgId: loaded.row.organizationId,
 			agentId: loaded.row.agentId,
 			// The definition allows any decimal; round to the nearest micro-USD rather than refuse every turn.
 			agentCapMicroUsd: estimateToMicroUsd(loaded.def.limits.dailyCapUsd),
+			capMode: loaded.def.limits.capMode,
+			eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(loaded.def.limits)),
+			origin,
 			mode,
 		})
-		if (selfRefused) return selfRefused
+		if (selfDecision.action === 'refuse') return selfDecision
 		const sub = this.#readSubAgentIdentity()
-		if (!sub) return null
+		if (!sub) return selfDecision
 		const parent = await loadAgentTurn(db, sub.parentAgentId)
 		if (!parent || parent.status === 'suspended' || !parent.versionId) {
-			return { code: 'agent_suspended', message: 'The parent agent is suspended or unavailable.' }
+			return {
+				action: 'refuse',
+				refusal: {
+					code: 'agent_suspended',
+					message: 'The parent agent is suspended or unavailable.',
+				},
+			}
 		}
 		if (parent.organizationId !== loaded.row.organizationId) {
-			return { code: 'agent_suspended', message: 'Sub-agent belongs to a different organization.' }
+			return {
+				action: 'refuse',
+				refusal: {
+					code: 'agent_suspended',
+					message: 'Sub-agent belongs to a different organization.',
+				},
+			}
 		}
 		const parentDef = parseDefinition(parent.definition)
-		return spendGate(db, {
+		const parentDecision = await evaluateSpendGate(db, {
 			pendingMicroUsd,
 			orgId: parent.organizationId,
 			agentId: parent.agentId,
 			agentCapMicroUsd: estimateToMicroUsd(parentDef.limits.dailyCapUsd),
+			capMode: parentDef.limits.capMode,
+			eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(parentDef.limits)),
+			origin,
 			mode,
 		})
+		if (parentDecision.action === 'refuse') return parentDecision
+		return {
+			action: 'allow',
+			downgraded: selfDecision.downgraded || parentDecision.downgraded,
+		}
 	}
 
 	/**
@@ -1307,16 +1355,23 @@ export class HareChat extends VoiceThink<Env> {
 	/** Reloads the definition and refuses the turn when the agent may not run. Runs for every attempt. */
 	override async beforeTurn(ctx: TurnContext): Promise<TurnConfig | void> {
 		const turn = ctx.requestId ?? null
-		const { loaded, model } = await this.turnModel(turn)
+		const origin = turnOriginFor({
+			trigger: ctx.trigger,
+			channel: this.activeTurn?.channel,
+			voiceChannel: VOICE_CHANNEL,
+		})
+		const loaded = await this.#load()
 		const { def, row } = loaded
-		const refused = await this.#gate(loaded)
-		if (refused) throw new SpendRefusedError(refused)
+		const decision = await this.#gate(loaded, origin)
+		if (decision.action === 'refuse') throw new SpendRefusedError(decision.refusal)
+		const turnModelId = decision.downgraded ? def.model.fallbackId : def.model.id
+		const model = this.languageModel(this.#spec(turnModelId, turn, !decision.downgraded))
 		const billing = await this.#billingFor(loaded, [def.model.id, def.model.fallbackId])
 		if (turn) {
 			this.#billing.set(turn, billing)
 			this.#ensureTurnTable()
-			this.sql`INSERT OR IGNORE INTO hare_turns (request_id, version_id, model, started_at)
-				VALUES (${turn}, ${row.versionId}, ${def.model.id}, ${Date.now()})`
+			this.sql`INSERT OR IGNORE INTO hare_turns (request_id, version_id, model, origin, started_at)
+				VALUES (${turn}, ${row.versionId}, ${turnModelId}, ${origin}, ${Date.now()})`
 		}
 		await this.#reconcileMcp(def)
 		if (def.mcp.connectTimeoutMs > 0 && def.mcp.servers.length > 0)
@@ -1341,7 +1396,7 @@ export class HareChat extends VoiceThink<Env> {
 							}),
 						)
 					: 0
-			return (await this.#gate(loaded, pending)) !== null
+			return (await this.#gate(loaded, origin, pending)).action === 'refuse'
 		}
 		return {
 			...config,
@@ -1420,11 +1475,14 @@ export class HareChat extends VoiceThink<Env> {
 		this.sql`CREATE TABLE IF NOT EXISTS hare_turns (
 			request_id TEXT PRIMARY KEY, version_id TEXT NOT NULL, model TEXT NOT NULL,
 			answered_by TEXT, fallback INTEGER NOT NULL DEFAULT 0, status TEXT,
-			started_at INTEGER NOT NULL, ended_at INTEGER, cost_micro_usd INTEGER NOT NULL DEFAULT 0)`
+			started_at INTEGER NOT NULL, ended_at INTEGER, cost_micro_usd INTEGER NOT NULL DEFAULT 0,
+			origin TEXT NOT NULL DEFAULT 'user')`
 		// Tables made before the ledger lack the cost column.
 		const columns = this.sql<{ name: string }>`PRAGMA table_info(hare_turns)`
 		if (!columns.some((c) => c.name === 'cost_micro_usd'))
 			this.sql`ALTER TABLE hare_turns ADD COLUMN cost_micro_usd INTEGER NOT NULL DEFAULT 0`
+		if (!columns.some((c) => c.name === 'origin'))
+			this.sql`ALTER TABLE hare_turns ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'`
 		this.#turnTableReady = true
 	}
 
@@ -1446,8 +1504,9 @@ export class HareChat extends VoiceThink<Env> {
 			startedAt: number
 			endedAt: number | null
 			costMicroUsd: number
+			origin: TurnOrigin
 		}>`SELECT request_id AS requestId, version_id AS versionId, model, answered_by AS answeredBy,
-			fallback, status, started_at AS startedAt, ended_at AS endedAt, cost_micro_usd AS costMicroUsd
+			fallback, status, started_at AS startedAt, ended_at AS endedAt, cost_micro_usd AS costMicroUsd, origin
 			FROM hare_turns ORDER BY started_at DESC LIMIT ${n}`.map((t) => ({
 			...t,
 			fallback: t.fallback === 1,

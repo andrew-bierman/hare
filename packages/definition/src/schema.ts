@@ -1,10 +1,14 @@
 import {
+	CAP_MODES,
+	type CapMode,
 	isTimeZone,
 	REASONING_EFFORTS,
 	type ReasoningEffort,
 	VOICE_TURN_INSTRUCTIONS,
 } from '@hare/kit/browser'
 import { z } from 'zod'
+
+export { CAP_MODES, type CapMode }
 
 /** The setting value for "send no effort; the provider's own default applies". Never shown as "no reasoning". */
 export const PROVIDER_DEFAULT = 'provider-default' as const
@@ -175,7 +179,14 @@ export const AgentDefinitionV1 = z
 				turnInstructions: z.string().max(2_000).default(VOICE_TURN_INSTRUCTIONS),
 			})
 			.prefault({}),
-		limits: z.strictObject({ dailyCapUsd: z.number().min(0).max(1_000).default(5) }).prefault({}),
+		limits: z
+			.strictObject({
+				dailyCapUsd: z.number().min(0).max(1_000).default(5),
+				capMode: z.enum(CAP_MODES).default('hard'),
+				/** Hard ceiling (USD/day) for event/schedule turns in `soft_events` mode; null uses 2× dailyCapUsd. */
+				eventHardCeilingUsd: z.number().min(0).max(10_000).nullable().default(null),
+			})
+			.prefault({}),
 		/** Org agents this agent may delegate to (depth 1). */
 		subAgents: z
 			.strictObject({

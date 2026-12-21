@@ -6,6 +6,27 @@
  */
 import type { ModelPrice } from './catalog'
 
+/** Who started a turn: a person typing/speaking (`user`) or a non-interactive trigger (`event`). */
+export const TURN_ORIGINS = ['user', 'event'] as const
+export type TurnOrigin = (typeof TURN_ORIGINS)[number]
+
+/**
+ * How an agent's daily spend cap is enforced:
+ * - `hard` stops every turn once today's spend reaches `dailyCapUsd`.
+ * - `soft_events` never blocks user turns at the daily cap; event/schedule turns downgrade to
+ *   `model.fallbackId` after `dailyCapUsd` and stop only at `eventHardCeilingUsd`.
+ */
+export const CAP_MODES = ['hard', 'soft_events'] as const
+export type CapMode = (typeof CAP_MODES)[number]
+
+/** Effective daily hard ceiling (USD) for event turns in `soft_events` mode: explicit value, or 2× daily cap. */
+export function effectiveEventCeilingUsd(limits: {
+	dailyCapUsd: number
+	eventHardCeilingUsd: number | null
+}): number {
+	return limits.eventHardCeilingUsd ?? limits.dailyCapUsd * 2
+}
+
 /** Tokens one model step used. Cached input is part of `input`. */
 export interface StepUsage {
 	input: number

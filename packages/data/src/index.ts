@@ -33,6 +33,7 @@ export {
 	adjust,
 	catalogPrices,
 	charge,
+	evaluateSpendGate,
 	grant,
 	type Meter,
 	markupBps,
@@ -43,6 +44,7 @@ export {
 	setCaps,
 	setOrgTimezone,
 	setVoice,
+	type SpendGateDecision,
 	spendGate,
 	suspend,
 } from './ledger'
