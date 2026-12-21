@@ -847,6 +847,12 @@
 				"limits": {
 					"dailyCapUsd": 5
 				},
+				"subAgents": {
+					"agents": [],
+					"maxBudgetMs": 1800000,
+					"noProgressBudgetMs": 600000,
+					"maxConcurrent": 2
+				},
 				"timezone": "UTC"
 			}
 		}

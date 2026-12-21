@@ -852,6 +852,12 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "overflowGuardTokens": 100000,
         "trigger": "reported",
       },
+      "subAgents": {
+        "agents": [],
+        "maxBudgetMs": 1800000,
+        "maxConcurrent": 2,
+        "noProgressBudgetMs": 600000,
+      },
       "timezone": "UTC",
       "tools": {
         "approval": {
