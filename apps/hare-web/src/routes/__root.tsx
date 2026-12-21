@@ -3,6 +3,7 @@ import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from '@tanst
 import { ThemeProvider } from 'next-themes'
 import type { ReactNode } from 'react'
 import { Toaster } from '@/components/ui/sonner'
+import { VoiceCallProvider } from '@/components/voice-call'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useAppVersionCheck } from '@/lib/app-version-client'
 import appCss from '../styles.css?url'
@@ -34,7 +35,10 @@ function RootComponent() {
 	return (
 		<QueryClientProvider client={queryClient}>
 			<AppVersionWatcher />
-			<Outlet />
+			{/* One provider for the whole app, so a call survives moving between pages. */}
+			<VoiceCallProvider>
+				<Outlet />
+			</VoiceCallProvider>
 		</QueryClientProvider>
 	)
 }

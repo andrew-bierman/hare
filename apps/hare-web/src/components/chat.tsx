@@ -14,13 +14,24 @@ import {
 	CheckIcon,
 	CopyIcon,
 	MessageSquareIcon,
+	MicIcon,
+	MicOffIcon,
 	RefreshCwIcon,
 	SquareIcon,
 	TriangleAlertIcon,
+	Volume2Icon,
 	WifiOffIcon,
 	XIcon,
 } from 'lucide-react'
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import {
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useLayoutEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from 'react'
 import { toast } from 'sonner'
 import type { StickToBottomContext } from 'use-stick-to-bottom'
 import { useCopyToClipboard, useLocalStorage } from 'usehooks-ts'
@@ -64,6 +75,14 @@ import { Kbd } from '@/components/ui/kbd'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { registerDraftFlush } from '@/lib/app-version-client'
+import {
+	extractRecognitionTranscript,
+	getSpeechRecognitionCtor,
+	isSpeechRecognitionSupported,
+	isSpeechSynthesisSupported,
+	joinTranscript,
+	type SpeechRecognitionLike,
+} from '@/lib/browser-speech'
 import {
 	awaitingOutput,
 	messageText,
@@ -173,6 +192,12 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 	const retry = () => void regenerate()
 	const stop = () => void agent.stub.stopReply()
 
+	const dictation = useDictation({
+		getValue: () => inputRef.current,
+		setValue: setInput,
+	})
+	const speech = useReadAloud()
+
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			{(connection === 'reconnecting' || connection === 'offline') && (
@@ -237,6 +262,14 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 								onRetry={
 									!busy && message === last && message.role === 'assistant' ? retry : undefined
 								}
+								speech={
+									speech.supported && message.role === 'assistant'
+										? {
+												speaking: speech.speakingId === message.id,
+												onToggle: (text: string) => speech.toggle(message.id, text),
+											}
+										: undefined
+								}
 								onApprovalResponse={addToolApprovalResponse}
 								getRunsForToolCall={getRunsForToolCall}
 							/>
@@ -283,6 +316,7 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 					onSubmit={({ text }) => {
 						const trimmed = text.trim()
 						if (!trimmed) return
+						dictation.stop()
 						// Sending stays open mid-reply: the agent queues the message behind it (L6).
 						void sendMessage({ text: trimmed })
 						clearInput()
@@ -298,10 +332,22 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 								stop()
 							}
 						}}
-						placeholder={`Message ${agentName}`}
+						placeholder={dictation.listening ? 'Listening…' : `Message ${agentName}`}
 						aria-label="Message"
 					/>
 					<PromptInputFooter className="justify-end">
+						{dictation.supported && (
+							<PromptInputButton
+								tooltip={dictation.listening ? 'Stop dictating' : 'Dictate message'}
+								variant={dictation.listening ? 'destructive' : 'ghost'}
+								aria-label={dictation.listening ? 'Stop dictating' : 'Dictate message'}
+								aria-pressed={dictation.listening}
+								onClick={dictation.toggle}
+							>
+								{dictation.listening ? <MicOffIcon /> : <MicIcon />}
+								{dictation.listening && <span className="text-xs">Listening…</span>}
+							</PromptInputButton>
+						)}
 						{busy && (
 							// Stops the reply in progress only; queued messages keep their turns.
 							<PromptInputButton onClick={stop}>
@@ -314,6 +360,145 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 			</div>
 		</div>
 	)
+}
+
+const noopSubscribe = () => () => {}
+
+/** Free browser SpeechRecognition dictation that fills the composer without auto-sending. */
+function useDictation({
+	getValue,
+	setValue,
+}: {
+	getValue: () => string
+	setValue: (next: string) => void
+}) {
+	const supported = useSyncExternalStore(noopSubscribe, isSpeechRecognitionSupported, () => false)
+	const [listening, setListening] = useState(false)
+	const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
+	const prefixRef = useRef('')
+
+	const stop = useCallback(() => {
+		const recognition = recognitionRef.current
+		recognitionRef.current = null
+		if (recognition) {
+			try {
+				recognition.stop()
+			} catch {
+				// Already stopped.
+			}
+		}
+		setListening(false)
+	}, [])
+
+	const start = useCallback(() => {
+		const Ctor = getSpeechRecognitionCtor()
+		if (!Ctor) return
+		stop()
+		const recognition = new Ctor()
+		recognition.continuous = true
+		recognition.interimResults = true
+		recognition.lang = navigator.language || 'en-US'
+		prefixRef.current = getValue()
+		recognition.onresult = (event) => {
+			const transcript = extractRecognitionTranscript(event.results)
+			setValue(joinTranscript(prefixRef.current, transcript))
+		}
+		recognition.onerror = (event) => {
+			if (event.error === 'aborted') return
+			if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+				toast.error('Microphone access is blocked. Allow it in your browser settings to dictate.')
+			} else if (event.error !== 'no-speech') {
+				toast.error(`Dictation error: ${event.error}`)
+			}
+			recognitionRef.current = null
+			setListening(false)
+		}
+		recognition.onend = () => {
+			if (recognitionRef.current === recognition) {
+				recognitionRef.current = null
+				setListening(false)
+			}
+		}
+		recognitionRef.current = recognition
+		try {
+			recognition.start()
+			setListening(true)
+		} catch {
+			recognitionRef.current = null
+			setListening(false)
+			toast.error('Could not start dictation')
+		}
+	}, [getValue, setValue, stop])
+
+	const toggle = useCallback(() => {
+		if (listening) stop()
+		else start()
+	}, [listening, start, stop])
+
+	useEffect(() => {
+		return () => {
+			const recognition = recognitionRef.current
+			recognitionRef.current = null
+			if (recognition) {
+				try {
+					recognition.abort()
+				} catch {
+					// Already stopped.
+				}
+			}
+		}
+	}, [])
+
+	return { supported, listening, toggle, stop }
+}
+
+/** Free browser speechSynthesis reader; speaks one assistant message at a time. */
+function useReadAloud() {
+	const supported = useSyncExternalStore(noopSubscribe, isSpeechSynthesisSupported, () => false)
+	const [speakingId, setSpeakingId] = useState<string | null>(null)
+	const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null)
+
+	const stop = useCallback(() => {
+		if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+			window.speechSynthesis.cancel()
+		}
+		utteranceRef.current = null
+		setSpeakingId(null)
+	}, [])
+
+	const toggle = useCallback(
+		(messageId: string, text: string) => {
+			if (!supported) return
+			if (speakingId === messageId) {
+				stop()
+				return
+			}
+			const trimmed = text.trim()
+			if (!trimmed) return
+			window.speechSynthesis.cancel()
+			const utterance = new SpeechSynthesisUtterance(trimmed)
+			utterance.onend = () => {
+				if (utteranceRef.current === utterance) {
+					utteranceRef.current = null
+					setSpeakingId(null)
+				}
+			}
+			utterance.onerror = () => {
+				if (utteranceRef.current === utterance) {
+					utteranceRef.current = null
+					setSpeakingId(null)
+				}
+			}
+			utteranceRef.current = utterance
+			setSpeakingId(messageId)
+			window.speechSynthesis.speak(utterance)
+		},
+		[supported, speakingId, stop],
+	)
+
+	useEffect(() => stop, [stop])
+
+	return { supported, speakingId, toggle }
 }
 
 /** Ids of the messages waiting behind the reply in progress, as the agent's message frames name them. */
@@ -355,6 +540,7 @@ function ChatMessage({
 	answeredBy,
 	charged,
 	onRetry,
+	speech,
 	onApprovalResponse,
 	getRunsForToolCall,
 }: {
@@ -373,6 +559,8 @@ function ChatMessage({
 	charged?: number
 	/** Answers the question again; offered on the newest reply once it is done. */
 	onRetry?: () => void
+	/** Browser speechSynthesis toggle for assistant messages when supported. */
+	speech?: { speaking: boolean; onToggle: (text: string) => void }
 	/** Responds to a pending tool approval request. */
 	onApprovalResponse: (response: { id: string; approved: boolean }) => void
 	/** Live/retained sub-agent runs keyed by parent tool call id. */
@@ -489,6 +677,15 @@ function ChatMessage({
 			{!streaming && !queued && (
 				<MessageActions className={message.role === 'user' ? 'justify-end' : undefined}>
 					{text && <CopyAction text={text} />}
+					{text && speech && (
+						<MessageAction
+							tooltip={speech.speaking ? 'Stop reading' : 'Read aloud'}
+							aria-pressed={speech.speaking}
+							onClick={() => speech.onToggle(text)}
+						>
+							{speech.speaking ? <SquareIcon /> : <Volume2Icon />}
+						</MessageAction>
+					)}
 					{onRetry && (
 						<MessageAction tooltip="Retry" onClick={onRetry}>
 							<RefreshCwIcon />

@@ -1,22 +1,323 @@
-// Call button and live call status badge, ported from Tern `src/client/voice.tsx`.
+// Non-blocking voice call state, persistent call bar, and chat header call button.
 // Spoken turns run in the same Think thread as typed ones; this only drives the call.
 import { connectInstanceName } from '@hare/data/connect'
+import { Link, useMatchRoute } from '@tanstack/react-router'
 import { useVoiceAgent } from 'agents/voice/react'
-import { MicIcon, MicOffIcon, PhoneIcon, PhoneOffIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ArrowLeftIcon, MicIcon, MicOffIcon, PhoneIcon, PhoneOffIcon } from 'lucide-react'
+import {
+	createContext,
+	type ReactNode,
+	use,
+	useCallback,
+	useEffect,
+	useMemo,
+	useReducer,
+	useRef,
+	useState,
+} from 'react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { connectToken } from '@/lib/connect'
 import { useHareSettings } from '@/lib/hare-chat'
+import {
+	type ActiveCallTarget,
+	type CallEvent,
+	type CallState,
+	callReducer,
+	callStatusLabel,
+	formatCallDuration,
+	INITIAL_CALL_STATE,
+	isCallLive,
+	MIC_DENIED_MESSAGE,
+	type VoiceAgentStatus,
+} from '@/lib/voice-call'
 
-type Phase =
-	'idle' | 'requesting-mic' | 'mic-denied' | 'connecting' | 'in-call' | 'dropped' | 'error'
-
-const MIC_DENIED =
-	'Microphone access is blocked. Allow the microphone for this site in your browser settings, then call again.'
-const DROPPED = 'Call dropped. Everything said so far is in the thread.'
 const PROBLEM_TOAST = { id: 'call-problem', duration: Number.POSITIVE_INFINITY, closeButton: true }
+
+interface LiveVoiceSnapshot {
+	status: VoiceAgentStatus
+	isMuted: boolean
+	interimTranscript: string | null
+	connected: boolean
+}
+
+const IDLE_VOICE_SNAPSHOT: LiveVoiceSnapshot = {
+	status: 'idle',
+	isMuted: false,
+	interimTranscript: null,
+	connected: false,
+}
+
+interface VoiceControls {
+	endCall: () => void
+	toggleMute: () => void
+}
+
+interface VoiceCallContextValue {
+	state: CallState
+	voice: LiveVoiceSnapshot
+	startCall: (target: ActiveCallTarget) => Promise<void>
+	endCall: () => void
+	toggleMute: () => void
+}
+
+const VoiceCallContext = createContext<VoiceCallContextValue | null>(null)
+
+function useVoiceCall() {
+	const value = use(VoiceCallContext)
+	if (!value) throw new Error('useVoiceCall needs a VoiceCallProvider')
+	return value
+}
+
+/** Mounted in `_app` so an active call survives route navigation across the app. */
+export function VoiceCallProvider({ children }: { children: ReactNode }) {
+	const [state, dispatch] = useReducer(callReducer, INITIAL_CALL_STATE)
+	const [voice, setVoice] = useState<LiveVoiceSnapshot>(IDLE_VOICE_SNAPSHOT)
+	const stateRef = useRef(state)
+	stateRef.current = state
+	const controlsRef = useRef<VoiceControls | null>(null)
+
+	const startCall = useCallback(async (target: ActiveCallTarget) => {
+		const current = stateRef.current
+		if (isCallLive(current.phase)) {
+			if (current.target && current.target.agentId !== target.agentId) {
+				toast.info(`End your call with ${current.target.agentName} before starting another call.`)
+			}
+			return
+		}
+		toast.dismiss(PROBLEM_TOAST.id)
+		dispatch({ type: 'request-mic', target })
+		try {
+			const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+			for (const track of stream.getTracks()) track.stop()
+		} catch {
+			toast.error(MIC_DENIED_MESSAGE, PROBLEM_TOAST)
+			dispatch({ type: 'mic-denied' })
+			return
+		}
+		try {
+			const issued = await connectToken({ data: { agentId: target.agentId } })
+			dispatch({ type: 'token-issued', token: issued.token })
+		} catch (error) {
+			const message = error instanceof Error ? error.message : 'Could not start call'
+			toast.error(message, PROBLEM_TOAST)
+			dispatch({ type: 'start-failed', message })
+		}
+	}, [])
+
+	const endCall = useCallback(() => {
+		controlsRef.current?.endCall()
+		controlsRef.current = null
+		setVoice(IDLE_VOICE_SNAPSHOT)
+		toast.dismiss(PROBLEM_TOAST.id)
+		dispatch({ type: 'end' })
+	}, [])
+
+	const toggleMute = useCallback(() => {
+		controlsRef.current?.toggleMute()
+	}, [])
+
+	const value = useMemo<VoiceCallContextValue>(
+		() => ({ state, voice, startCall, endCall, toggleMute }),
+		[state, voice, startCall, endCall, toggleMute],
+	)
+
+	const socketActive =
+		(state.phase === 'connecting' || state.phase === 'in-call') &&
+		state.token !== null &&
+		state.target !== null
+
+	return (
+		<VoiceCallContext value={value}>
+			{socketActive && state.target && state.token && (
+				<VoiceSocketBridge
+					target={state.target}
+					token={state.token}
+					phase={state.phase}
+					dispatch={dispatch}
+					controlsRef={controlsRef}
+					onSnapshot={setVoice}
+				/>
+			)}
+			{children}
+		</VoiceCallContext>
+	)
+}
+
+function VoiceSocketBridge({
+	target,
+	token,
+	phase,
+	dispatch,
+	controlsRef,
+	onSnapshot,
+}: {
+	target: ActiveCallTarget
+	token: string
+	phase: CallState['phase']
+	dispatch: React.Dispatch<CallEvent>
+	controlsRef: React.RefObject<VoiceControls | null>
+	onSnapshot: (snapshot: LiveVoiceSnapshot) => void
+}) {
+	const started = useRef(false)
+	const voice = useVoiceAgent({
+		agent: 'hare-chat',
+		name: connectInstanceName(target.agentId, target.userId),
+		query: { hare_token: token },
+		enabled: true,
+	})
+
+	useEffect(() => {
+		controlsRef.current = { endCall: voice.endCall, toggleMute: voice.toggleMute }
+		return () => {
+			controlsRef.current = null
+		}
+	}, [controlsRef, voice.endCall, voice.toggleMute])
+
+	useEffect(() => {
+		onSnapshot({
+			status: voice.status,
+			isMuted: voice.isMuted,
+			interimTranscript: voice.interimTranscript,
+			connected: voice.connected,
+		})
+	}, [onSnapshot, voice.status, voice.isMuted, voice.interimTranscript, voice.connected])
+
+	useEffect(() => {
+		if (phase !== 'connecting' || !voice.connected || started.current) return
+		started.current = true
+		void voice.startCall()
+	}, [phase, voice.connected, voice.startCall])
+
+	useEffect(() => {
+		const next = callReducer(
+			{ phase, target, token, startedAt: null, error: null },
+			{
+				type: 'voice-state',
+				status: voice.status,
+				connected: voice.connected,
+				error: phase === 'connecting' && !started.current ? null : voice.error,
+				now: Date.now(),
+			},
+		)
+		if (next.phase === phase) return
+		if (next.phase === 'error' || next.phase === 'dropped') {
+			voice.endCall()
+			started.current = false
+			onSnapshot(IDLE_VOICE_SNAPSHOT)
+			if (next.error) toast.error(next.error, PROBLEM_TOAST)
+		}
+		dispatch({
+			type: 'voice-state',
+			status: voice.status,
+			connected: voice.connected,
+			error: phase === 'connecting' && !started.current ? null : voice.error,
+			now: Date.now(),
+		})
+	}, [
+		phase,
+		target,
+		token,
+		voice.status,
+		voice.connected,
+		voice.error,
+		voice.endCall,
+		dispatch,
+		onSnapshot,
+	])
+
+	return null
+}
+
+function useCallElapsed(startedAt: number | null): string | null {
+	const [now, setNow] = useState(() => Date.now())
+	useEffect(() => {
+		if (startedAt === null) return
+		setNow(Date.now())
+		const id = window.setInterval(() => setNow(Date.now()), 1000)
+		return () => window.clearInterval(id)
+	}, [startedAt])
+	if (startedAt === null) return null
+	return formatCallDuration(now - startedAt)
+}
+
+/** Compact persistent bar shown across the app while a call is live outside its chat route. */
+export function ActiveCallBar() {
+	const { state, voice, endCall, toggleMute } = useVoiceCall()
+	const matchRoute = useMatchRoute()
+	const elapsed = useCallElapsed(state.startedAt)
+
+	if (!isCallLive(state.phase) || !state.target) return null
+	const onCallChat = Boolean(
+		matchRoute({ to: '/chat/$agentId', params: { agentId: state.target.agentId } }),
+	)
+	if (onCallChat) return null
+
+	const inCall = state.phase === 'in-call'
+	const label = callStatusLabel({
+		phase: state.phase,
+		status: voice.status,
+		muted: voice.isMuted,
+		agentName: state.target.agentName,
+	})
+
+	return (
+		<div
+			role="region"
+			aria-label="Active call"
+			className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b bg-background/95 px-3 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80"
+		>
+			<div className="flex min-w-0 items-center gap-2">
+				<span
+					className="size-2 shrink-0 rounded-full bg-emerald-500 motion-safe:animate-pulse"
+					aria-hidden="true"
+				/>
+				<Link
+					to="/chat/$agentId"
+					params={{ agentId: state.target.agentId }}
+					className="truncate font-medium text-sm hover:underline"
+				>
+					{state.target.agentName}
+				</Link>
+				<Badge
+					variant={inCall ? 'secondary' : 'outline'}
+					className="hidden shrink-0 sm:inline-flex"
+				>
+					{label}
+				</Badge>
+				{elapsed && (
+					<span className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">
+						{elapsed}
+					</span>
+				)}
+			</div>
+			<div className="flex shrink-0 items-center gap-1.5">
+				<Button variant="ghost" size="sm" asChild>
+					<Link to="/chat/$agentId" params={{ agentId: state.target.agentId }}>
+						<ArrowLeftIcon data-icon="inline-start" />
+						<span className="hidden sm:inline">Back to chat</span>
+					</Link>
+				</Button>
+				{inCall && (
+					<Button
+						variant="outline"
+						size="icon-sm"
+						onClick={toggleMute}
+						aria-label={voice.isMuted ? 'Unmute' : 'Mute'}
+						aria-pressed={voice.isMuted}
+					>
+						{voice.isMuted ? <MicOffIcon /> : <MicIcon />}
+					</Button>
+				)}
+				<Button variant="destructive" size="sm" onClick={endCall}>
+					<PhoneOffIcon data-icon="inline-start" />
+					End
+				</Button>
+			</div>
+		</div>
+	)
+}
 
 /** Shown in the chat header only when the agent's definition has voice enabled. */
 export function VoiceCall({
@@ -42,100 +343,40 @@ function CallControl({
 	userId: string
 	agentName: string
 }) {
-	const [phase, setPhase] = useState<Phase>('idle')
-	const [token, setToken] = useState<string | null>(null)
-	const started = useRef(false)
+	const { state, voice, startCall, endCall, toggleMute } = useVoiceCall()
+	const isThisCall = isCallLive(state.phase) && state.target?.agentId === agentId
+	const isOtherCall = isCallLive(state.phase) && state.target?.agentId !== agentId
+	const elapsed = useCallElapsed(isThisCall ? state.startedAt : null)
 
-	// Open the voice socket only while placing or holding a call, with a fresh connect token.
-	const live = (phase === 'connecting' || phase === 'in-call') && token !== null
-	const voice = useVoiceAgent({
-		agent: 'hare-chat',
-		name: connectInstanceName(agentId, userId),
-		query: token ? { hare_token: token } : undefined,
-		enabled: live,
-	})
-
-	useEffect(() => {
-		if (phase !== 'connecting' || !voice.connected || started.current) return
-		started.current = true
-		void voice.startCall()
-	}, [phase, voice.connected, voice.startCall])
-
-	useEffect(() => {
-		const fail = (next: Phase, message: string) => {
-			voice.endCall()
-			started.current = false
-			setToken(null)
-			toast.error(message, PROBLEM_TOAST)
-			setPhase(next)
-		}
-		if (phase === 'connecting') {
-			if (voice.status !== 'idle') {
-				setPhase('in-call')
-			} else if (started.current && voice.error) {
-				fail('error', voice.error)
-			}
-			return
-		}
-		if (phase !== 'in-call') return
-		if (!voice.connected) {
-			fail('dropped', DROPPED)
-		} else if (voice.status === 'idle') {
-			fail(voice.error ? 'error' : 'dropped', voice.error ?? DROPPED)
-		}
-	}, [phase, voice.status, voice.connected, voice.error, voice.endCall])
-
-	async function call() {
-		toast.dismiss(PROBLEM_TOAST.id)
-		setPhase('requesting-mic')
-		try {
-			const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-			for (const track of stream.getTracks()) track.stop()
-		} catch {
-			toast.error(MIC_DENIED, PROBLEM_TOAST)
-			setPhase('mic-denied')
-			return
-		}
-		try {
-			const issued = await connectToken({ data: { agentId } })
-			started.current = false
-			setToken(issued.token)
-			setPhase('connecting')
-		} catch (error) {
-			toast.error(error instanceof Error ? error.message : 'Could not start call', PROBLEM_TOAST)
-			setPhase('error')
-		}
-	}
-
-	function hangUp() {
-		voice.endCall()
-		started.current = false
-		setToken(null)
-		toast.dismiss(PROBLEM_TOAST.id)
-		setPhase('idle')
-	}
-
-	const inCall = phase === 'in-call'
-	const label = statusLabel({ phase, status: voice.status, muted: voice.isMuted, agentName })
-
-	if (phase === 'requesting-mic' || phase === 'connecting' || inCall) {
+	if (isThisCall) {
+		const inCall = state.phase === 'in-call'
+		const label = callStatusLabel({
+			phase: state.phase,
+			status: voice.status,
+			muted: voice.isMuted,
+			agentName,
+		})
 		return (
 			<>
 				<Badge variant={inCall ? 'default' : 'secondary'} role="status" aria-live="polite">
-					{inCall && voice.interimTranscript ? voice.interimTranscript : label}
+					{inCall && voice.interimTranscript
+						? voice.interimTranscript
+						: elapsed
+							? `${label} · ${elapsed}`
+							: label}
 				</Badge>
 				{inCall && (
 					<Button
 						variant="outline"
 						size="icon"
-						onClick={voice.toggleMute}
+						onClick={toggleMute}
 						aria-label={voice.isMuted ? 'Unmute' : 'Mute'}
 						aria-pressed={voice.isMuted}
 					>
 						{voice.isMuted ? <MicOffIcon /> : <MicIcon />}
 					</Button>
 				)}
-				<Button variant="destructive" size="sm" onClick={hangUp}>
+				<Button variant="destructive" size="sm" onClick={endCall}>
 					<PhoneOffIcon data-icon="inline-start" />
 					End
 				</Button>
@@ -144,24 +385,15 @@ function CallControl({
 	}
 
 	return (
-		<Button variant="outline" size="sm" onClick={call}>
+		<Button
+			variant="outline"
+			size="sm"
+			disabled={isOtherCall}
+			title={isOtherCall && state.target ? `In a call with ${state.target.agentName}` : undefined}
+			onClick={() => void startCall({ agentId, userId, agentName })}
+		>
 			<PhoneIcon data-icon="inline-start" />
 			Call
 		</Button>
 	)
-}
-
-function statusLabel(options: {
-	phase: Phase
-	status: 'idle' | 'listening' | 'thinking' | 'speaking'
-	muted: boolean
-	agentName: string
-}) {
-	const { phase, status, muted, agentName } = options
-	if (phase === 'requesting-mic') return 'Allow microphone…'
-	if (phase === 'connecting') return 'Connecting…'
-	if (muted) return 'Muted'
-	if (status === 'speaking') return `${agentName} is speaking`
-	if (status === 'thinking') return 'Thinking…'
-	return 'Listening'
 }
