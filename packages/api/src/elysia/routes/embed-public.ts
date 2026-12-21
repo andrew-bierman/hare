@@ -2,8 +2,10 @@
  * Embed Routes (Public)
  *
  * Public HTTP endpoints for embedded agent widgets.
- * No authentication required. Supports SSE streaming for chat.
- * Uses Elysia's generator pattern for streaming.
+ * No user authentication: the widget runs for anonymous site visitors, so chat is
+ * guarded instead by the agent's domain allowlist (fails closed when the request has no
+ * Origin/Referer), a per-visitor rate limit, the workspace credit balance (the agent owner
+ * pays, as in authenticated chat), and no system tools for anonymous visitors.
  */
 
 import { cors } from '@elysiajs/cors'
@@ -15,10 +17,11 @@ import {
 } from '@hare/agent'
 import { getErrorMessage } from '@hare/checks'
 import { config } from '@hare/config'
-import { agents, usage } from '@hare/db/schema'
+import { agents, conversations, usage } from '@hare/db/schema'
 import type { ModelMessage } from 'ai'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { Elysia, status } from 'elysia'
+import { deductCredits, hasCredits } from '../../services/credits'
 import { cfContext } from '../context'
 
 const CHAT_HISTORY_LIMIT = 20
@@ -29,7 +32,8 @@ function isDomainAllowed(options: {
 }): boolean {
 	const { allowedDomains, origin } = options
 	if (!allowedDomains || allowedDomains.length === 0) return true
-	if (!origin) return true
+	// Fail closed — an allowlist cannot be checked without an Origin or Referer
+	if (!origin) return false
 
 	try {
 		const originHost = new URL(origin).hostname
@@ -105,6 +109,34 @@ export const embedPublicRoutes = new Elysia({ prefix: '/embed', name: 'embed-pub
 		}
 		if (!cfEnv.AI) return status(503, { error: 'AI service not available' })
 
+		// Per-visitor rate limit (fail closed if the binding is missing)
+		if (!cfEnv.RATE_LIMITER_CHAT?.limit) return status(503, { error: 'Chat unavailable' })
+		const clientIp = request.headers.get('cf-connecting-ip') ?? 'unknown'
+		const { success: withinLimit } = await cfEnv.RATE_LIMITER_CHAT.limit({
+			key: `embed:${agent.id}:${clientIp}`,
+		})
+		if (!withinLimit) return status(429, { error: 'Too many requests' })
+
+		// The agent's workspace pays for embed chat, same as authenticated chat
+		const canProceed = await hasCredits({ db, workspaceId: agent.workspaceId })
+		if (!canProceed) return status(402, { error: 'This agent is unavailable right now' })
+
+		// A visitor may only continue an anonymous conversation that belongs to this agent
+		if (existingSessionId) {
+			if (typeof existingSessionId !== 'string') return status(400, { error: 'Invalid session' })
+			const [conversation] = await db
+				.select({ id: conversations.id })
+				.from(conversations)
+				.where(
+					and(
+						eq(conversations.id, existingSessionId),
+						eq(conversations.agentId, agent.id),
+						isNull(conversations.userId),
+					),
+				)
+			if (!conversation) return status(404, { error: 'Session not found' })
+		}
+
 		// Build SSE stream using ReadableStream (same as original)
 		const encoder = new TextEncoder()
 		const stream = new ReadableStream({
@@ -128,7 +160,8 @@ export const embedPublicRoutes = new Elysia({ prefix: '/embed', name: 'embed-pub
 						db,
 						env: cfEnv,
 						userId: null,
-						includeSystemTools: true,
+						// Anonymous visitors never get system tools
+						includeSystemTools: false,
 					})
 
 					const historyMessages = await memory.getMessages({
@@ -176,14 +209,20 @@ export const embedPublicRoutes = new Elysia({ prefix: '/embed', name: 'embed-pub
 						metadata: { model: agent.model, duration: latencyMs },
 					})
 
+					if (tokensIn + tokensOut > 0) {
+						await deductCredits({
+							db,
+							workspaceId: agent.workspaceId,
+							amount: tokensIn + tokensOut,
+						})
+					}
+
 					sendEvent({ type: 'done', sessionId: conversationId })
 				} catch (err) {
 					// biome-ignore lint/suspicious/noConsole: error reporting
-					console.error('Embed chat error:', err)
-					sendEvent({
-						type: 'error',
-						message: getErrorMessage(err),
-					})
+					console.error('Embed chat error:', getErrorMessage(err))
+					// Do not leak internal error details to anonymous visitors
+					sendEvent({ type: 'error', message: 'Something went wrong' })
 				} finally {
 					controller.close()
 				}
