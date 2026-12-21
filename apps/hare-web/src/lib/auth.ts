@@ -244,6 +244,9 @@ export function createAuth(env: AuthEnv) {
 				validAudiences: baseURL ? [apiAudience(baseURL)] : [],
 				cachedTrustedClients: new Set([NATIVE_CLIENT.clientId]),
 				allowDynamicClientRegistration: false,
+				// Nobody manages clients over HTTP: without this, any signed-in user could create a client
+				// that skips consent and phish other users' tokens with it.
+				clientPrivileges: () => false,
 				silenceWarnings: { oauthAuthServerConfig: true, openidConfig: true },
 			}),
 			tanstackStartCookies(),

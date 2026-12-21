@@ -121,6 +121,21 @@ describe('native sign-in (oauthProvider + PKCE)', () => {
 		expect(foreign.headers.get('location') ?? '').not.toContain('evil.example')
 	})
 
+	it('refuses OAuth client management to a signed-in user', async () => {
+		const owner = await signUp('clients@example.com')
+		const res = await exports.default.fetch(`${BASE}/api/auth/oauth2/create-client`, {
+			method: 'POST',
+			headers: {
+				...Object.fromEntries(owner.headers),
+				'content-type': 'application/json',
+				origin: BASE,
+			},
+			body: JSON.stringify({ redirect_uris: ['https://evil.example/cb'], skip_consent: true }),
+		})
+		expect(res.ok).toBe(false)
+		expect(res.status).toBe(401)
+	})
+
 	it('exchanges the code only with the right verifier', async () => {
 		const owner = await signUp('verifier@example.com')
 		const { challenge } = await pkce()
