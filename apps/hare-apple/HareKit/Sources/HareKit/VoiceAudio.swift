@@ -60,7 +60,9 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 		try session.setActive(true)
 		#endif
 		let input = engine.inputNode
-		try input.setVoiceProcessingEnabled(true)
+		// Some Mac input devices refuse voice processing; a call without echo cancellation still works with
+		// headphones, so that isn't fatal.
+		try? input.setVoiceProcessingEnabled(true)
 		let format = input.outputFormat(forBus: 0)
 		engine.attach(player)
 		engine.connect(player, to: engine.mainMixerNode, format: playbackFormat)
