@@ -54,6 +54,7 @@ export {
 	type Principal,
 } from './operation'
 export { operations } from './registry'
+export { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 export {
 	type AgentSettings,
 	AgentSettingsOutput,

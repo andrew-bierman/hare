@@ -4,6 +4,7 @@ import { Elysia } from 'elysia'
 import { CloudflareAdapter } from 'elysia/adapter/cloudflare-worker'
 import * as z from 'zod'
 import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
+import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 import {
 	acceptInviteOp,
 	createInviteLinkOp,
@@ -181,6 +182,12 @@ export function createApi(deps: ApiDeps) {
 		hasBody: false,
 		input: (params) => ({ agentId: params.agentId }),
 	})
+	const exportAgent = opRoute(deps, exportAgentOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId }),
+	})
+	const previewImport = opRoute(deps, previewImportOp, { hasBody: true })
+	const importAgent = opRoute(deps, importAgentOp, { hasBody: true })
 	const listMembers = opRoute(deps, listMembersAndInvitesOp, { hasBody: false })
 	const createInvite = opRoute(deps, createInviteLinkOp, { hasBody: false })
 	const revokeInvite = opRoute(deps, revokeInviteOp, {
@@ -302,6 +309,9 @@ export function createApi(deps: ApiDeps) {
 			setWebhookEnabled.hook,
 		)
 		.delete('/orgs/:orgId/agents/:agentId/webhook', deleteWebhook.handler, deleteWebhook.hook)
+		.get('/orgs/:orgId/agents/:agentId/export', exportAgent.handler, exportAgent.hook)
+		.post('/orgs/:orgId/agents/import/preview', previewImport.handler, previewImport.hook)
+		.post('/orgs/:orgId/agents/import', importAgent.handler, importAgent.hook)
 		.get('/orgs/:orgId/members', listMembers.handler, listMembers.hook)
 		.get('/orgs/:orgId/usage', usageSummary.handler, usageSummary.hook)
 		.patch('/orgs/:orgId/usage/timezone', setOrgTimezone.handler, setOrgTimezone.hook)
