@@ -1,0 +1,16 @@
+{
+	"name": "@hare/templates",
+	"private": true,
+	"type": "module",
+	"description": "Agent templates: Template type, registry, capability filtering",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@hare/definition": "workspace:*",
+		"@hare/kit": "workspace:*"
+	}
+}

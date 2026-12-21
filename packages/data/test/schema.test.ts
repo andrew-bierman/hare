@@ -96,6 +96,8 @@ describe('agent_versions', () => {
 		await db
 			.insert(agents)
 			.values({ id: 'a1', organizationId: orgId, name: 'Helper', templateId: 'assistant' })
+		const [agent] = await db.select().from(agents).where(eq(agents.id, 'a1'))
+		expect(agent?.templateVersion).toBe(1)
 		const version = { agentId: 'a1', number: 1, definition: { schema: 'hare.agent/v1' } }
 		await db.insert(agentVersions).values({ id: 'v1', ...version })
 		await expect(db.insert(agentVersions).values({ id: 'v2', ...version })).rejects.toThrow()

@@ -4,7 +4,12 @@ import { defineConfig } from 'vitest/config'
 
 // The revamp's new workspaces run as their own projects, each with its own Workers config.
 const revampApps = ['apps/hare-web', 'apps/hare-agents']
-const revampPackages = ['packages/definition', 'packages/kit', 'packages/data']
+const revampPackages = [
+	'packages/definition',
+	'packages/kit',
+	'packages/data',
+	'packages/templates',
+]
 // Pure packages share one project with no bindings; packages/data has its own (D1 + migrations).
 const purePackages = revampPackages.filter((dir) => dir !== 'packages/data')
 
