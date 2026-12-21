@@ -12,9 +12,7 @@ import { parseCatalog, parseVoiceCatalog } from '@hare/kit'
 import { offeredTemplates, resolve } from '@hare/templates'
 import { makeSignature } from 'better-auth/crypto'
 import { getPlatformProxy } from 'wrangler'
-import fixture from '../../../packages/kit/test/fixtures/workers-ai-models.json' with {
-	type: 'json',
-}
+import fixture from '../../../packages/kit/test/fixtures/workers-ai-models.json' with { type: 'json' }
 import { createAuth } from '../src/lib/auth'
 
 /** Where `vite dev` keeps local state under HARE_E2E (vite.config.ts). */

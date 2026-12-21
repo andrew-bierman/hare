@@ -1,0 +1,11 @@
+# Bun's formatter reads this file (same format as .gitignore).
+# Code and JSON are formatted; prose and styles are not.
+*.md
+*.mdx
+*.css
+*.js
+routeTree.gen.ts
+apps/hare-agents/test/fixtures/
+apps/hare-apple/
+**/migrations/meta/
+*.jsonc

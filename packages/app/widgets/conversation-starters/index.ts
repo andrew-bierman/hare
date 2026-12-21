@@ -1,4 +1,1 @@
-export {
-	ConversationStarters,
-	type ConversationStartersProps,
-} from './ui/conversation-starters'
+export { ConversationStarters, type ConversationStartersProps } from './ui/conversation-starters'

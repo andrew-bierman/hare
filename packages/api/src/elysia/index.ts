@@ -77,12 +77,7 @@ export { type App, app } from './app'
 // Audit logging
 export { type LogAuditInput, logAudit } from './audit'
 // Client (Eden Treaty)
-export {
-	client,
-	createApiClient,
-	getWorkspaceId,
-	setWorkspaceId,
-} from './client'
+export { client, createApiClient, getWorkspaceId, setWorkspaceId } from './client'
 // Context plugins
 export {
 	type AuthUserContext,
