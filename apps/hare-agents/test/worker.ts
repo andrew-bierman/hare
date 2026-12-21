@@ -1,6 +1,6 @@
 // The test Worker: the production entry with HareChat's models and AI binding swapped for stubs
 // (Tern `test/worker.ts` pattern). Tests and agents share one isolate, so module state is visible to both.
-import { WorkersAINova3STT } from 'agents/voice'
+import { type Transcriber, WorkersAINova3STT } from 'agents/voice'
 import { type LanguageModel, tool } from 'ai'
 import { z } from 'zod'
 import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
@@ -18,6 +18,9 @@ import {
 } from './stub'
 
 export { default } from '../src/server'
+
+/** What the scripted transcriber hears on a real call. */
+const VOICE_UTTERANCE = 'hello there'
 
 /** Calls the stub models received. */
 const stubCalls = { stream: 0, summaries: 0 }
@@ -309,6 +312,29 @@ export class HareChat extends ProductionHareChat {
 			return { runs: this.#runs.slice(from), ...result }
 		} finally {
 			this.#production = false
+		}
+	}
+
+	/**
+	 * A real call (`start_call` on a socket) hears VOICE_UTTERANCE in the first audio it gets: an interim
+	 * transcript, then the utterance. `voiceCheckForTest` (no connection) still sees the production choice.
+	 */
+	override createTranscriber(connection?: unknown): Transcriber | null {
+		if (!connection) return super.createTranscriber()
+		return {
+			createSession: (options) => {
+				let heard = false
+				return {
+					feed() {
+						if (heard) return
+						heard = true
+						options?.onSpeechStart?.()
+						options?.onInterim?.(VOICE_UTTERANCE.slice(0, 4))
+						options?.onUtterance?.(VOICE_UTTERANCE)
+					},
+					close() {},
+				}
+			},
 		}
 	}
 

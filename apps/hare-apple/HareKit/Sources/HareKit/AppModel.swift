@@ -34,6 +34,15 @@ public final class AppModel {
 		}
 	}
 
+	/// A voice call with an agent in the selected org; it opens its socket when called.
+	public func voiceSession(for agent: Agent) -> VoiceSession? {
+		guard let orgID = selectedOrgID else { return nil }
+		let client = client
+		return VoiceSession {
+			try await client.openVoice(orgId: orgID, agentId: agent.id)
+		}
+	}
+
 	public func agentSettings(for agent: Agent) -> AgentSettingsModel? {
 		guard let orgID = selectedOrgID else { return nil }
 		return AgentSettingsModel(client: client, orgID: orgID, agentID: agent.id)

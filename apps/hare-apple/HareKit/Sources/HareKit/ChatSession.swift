@@ -38,6 +38,8 @@ public final class ChatSession {
 	public private(set) var isLoadingOlder = false
 	/// When each shown message was written.
 	public private(set) var times: [String: Date] = [:]
+	/// Whether the agent takes calls: voice on in its definition and for the org (`getSettings`).
+	public private(set) var voiceEnabled = false
 	/// The unsent message, kept per agent across launches.
 	public var draft: String {
 		didSet { defaults.set(draft, forKey: draftKey) }
@@ -243,6 +245,11 @@ public final class ChatSession {
 		}
 	}
 
+	private func loadSettings() async {
+		guard let settings = try? await call("getSettings") else { return }
+		voiceEnabled = settings["agent"]?["voiceEnabled"]?.bool ?? false
+	}
+
 	private func loadTimes() async {
 		let ids = shown.map(\.id).filter { times[$0] == nil }
 		guard !ids.isEmpty, let result = try? await call("getMessageTimes", [.array(ids.map { .string($0) })]).object else { return }
@@ -260,6 +267,7 @@ public final class ChatSession {
 		case "cf_agent_identity":
 			status = .connected
 			connectedBefore = true
+			Task { await loadSettings() }
 		case "cf_agent_chat_messages":
 			if let list = frame["messages"], let decoded = try? Self.decode([UIMessage].self, from: list) {
 				messages = decoded

@@ -91,6 +91,10 @@ private actor GatedClient: HareClient {
 		throw CancellationError()
 	}
 
+	func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket {
+		throw CancellationError()
+	}
+
 	func catalog(_ kind: CatalogKind) async throws -> [CatalogModel] { [] }
 	func definitionSchema() async throws -> JSONValue { [:] }
 

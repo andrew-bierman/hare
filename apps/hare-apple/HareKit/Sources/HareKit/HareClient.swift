@@ -15,6 +15,8 @@ public protocol HareClient: Sendable {
 	func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken
 	/// Opens the agent WebSocket for the signed-in member, with a fresh connect token.
 	func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket
+	/// Opens a second socket to the same agent for a voice call, with its own fresh connect token.
+	func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket
 	func catalog(_ kind: CatalogKind) async throws -> [CatalogModel]
 	/// The published definition JSON Schema (input) that the settings form is built from.
 	func definitionSchema() async throws -> JSONValue
@@ -63,6 +65,10 @@ public actor StubHareClient: HareClient {
 
 	public func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket {
 		StubChatSocket()
+	}
+
+	public func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket {
+		throw URLError(.unsupportedURL)
 	}
 
 	public static let sampleCatalog: [CatalogKind: [CatalogModel]] = [

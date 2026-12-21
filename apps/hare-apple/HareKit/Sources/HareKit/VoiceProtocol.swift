@@ -1,0 +1,147 @@
+import Foundation
+
+// `agents/voice` protocol v1, pinned to agents 0.37.1 (`VoiceClientMessage` and `VoiceServerMessage` in
+// `agents/dist/voice/types`), as the web `VoiceClient` speaks it to `withVoice(Think)`: JSON control frames
+// both ways, PCM16 mono 16 kHz binary frames up, and binary speech down in the format `audio_config` names.
+
+public enum VoiceStatus: String, Sendable, Equatable {
+	case idle, listening, thinking, speaking
+}
+
+public enum VoiceAudioFormat: String, Sendable, Equatable {
+	case mp3, pcm16, wav, opus
+}
+
+public enum VoiceRole: String, Sendable, Equatable {
+	case user, assistant
+}
+
+/// What the app sends.
+public enum VoiceClientMessage: Equatable, Sendable {
+	public static let protocolVersion = 1
+
+	case hello
+	case startCall(preferredFormat: VoiceAudioFormat?)
+	case endCall
+	case startOfSpeech
+	case endOfSpeech
+	case interrupt
+	case textMessage(String)
+
+	public var json: JSONValue {
+		switch self {
+		case .hello: ["type": "hello", "protocol_version": .number(Double(Self.protocolVersion))]
+		case .startCall(let format?): ["type": "start_call", "preferred_format": .string(format.rawValue)]
+		case .startCall(nil): ["type": "start_call"]
+		case .endCall: ["type": "end_call"]
+		case .startOfSpeech: ["type": "start_of_speech"]
+		case .endOfSpeech: ["type": "end_of_speech"]
+		case .interrupt: ["type": "interrupt"]
+		case .textMessage(let text): ["type": "text_message", "text": .string(text)]
+		}
+	}
+}
+
+/// What the agent sends on the voice socket. The socket is a full agent connection, so chat frames
+/// (`cf_agent_*`) arrive too; those, `diagnostic`, `metrics` and anything newer are `.other`.
+public enum VoiceServerMessage: Equatable, Sendable {
+	case welcome(protocolVersion: Int)
+	case status(VoiceStatus)
+	case audioConfig(format: VoiceAudioFormat, sampleRate: Int)
+	case transcript(role: VoiceRole, text: String)
+	case transcriptStart(role: VoiceRole)
+	case transcriptDelta(String)
+	case transcriptEnd(String)
+	case transcriptInterim(String)
+	case playbackInterrupt
+	case completionOutcome(code: String, partialOutput: Bool)
+	case error(message: String, retryable: Bool)
+	case other(type: String)
+
+	/// The types defined by protocol v1 that the app reads; `metrics`, `turn_metrics` and `diagnostic` are
+	/// part of v1 too, and only informational.
+	public static let voiceTypes: Set<String> = [
+		"welcome", "status", "audio_config", "transcript", "transcript_start", "transcript_delta", "transcript_end",
+		"transcript_interim", "playback_interrupt", "completion_outcome", "error", "metrics", "turn_metrics", "diagnostic",
+	]
+
+	public init?(_ text: String) {
+		guard let frame = JSONValue.parse(text), let type = frame["type"]?.string else { return nil }
+		self.init(type: type, frame: frame)
+	}
+
+	init(type: String, frame: JSONValue) {
+		let text = frame["text"]?.string ?? ""
+		let role = frame["role"]?.string.flatMap(VoiceRole.init) ?? .assistant
+		switch type {
+		case "welcome":
+			self = .welcome(protocolVersion: Int(frame["protocol_version"]?.number ?? 0))
+		case "status":
+			self = frame["status"]?.string.flatMap(VoiceStatus.init).map(Self.status) ?? .other(type: type)
+		case "audio_config":
+			let rate = frame["sampleRate"]?.number.map(Int.init) ?? 16_000
+			self = .audioConfig(format: frame["format"]?.string.flatMap(VoiceAudioFormat.init) ?? .mp3, sampleRate: rate > 0 ? rate : 16_000)
+		case "transcript": self = .transcript(role: role, text: text)
+		case "transcript_start": self = .transcriptStart(role: role)
+		case "transcript_delta": self = .transcriptDelta(text)
+		case "transcript_end": self = .transcriptEnd(text)
+		case "transcript_interim": self = .transcriptInterim(text)
+		case "playback_interrupt": self = .playbackInterrupt
+		case "completion_outcome":
+			self = .completionOutcome(code: frame["code"]?.string ?? "", partialOutput: frame["partialOutput"]?.bool ?? false)
+		case "error":
+			self = .error(message: frame["message"]?.string ?? "The call failed.", retryable: frame["retryable"]?.bool ?? false)
+		default: self = .other(type: type)
+		}
+	}
+}
+
+/// A frame on the voice socket: JSON text or binary audio.
+public enum VoiceFrame: Sendable, Equatable {
+	case text(String)
+	case data(Data)
+}
+
+/// The voice WebSocket: a second connection to the same agent DO as chat (`URLSessionWebSocketTask` in the
+/// app, a fake in tests).
+public protocol VoiceSocket: Sendable {
+	/// Queues a frame; frames go out in the order queued. A failed send surfaces as `receive` throwing.
+	func send(_ frame: VoiceFrame)
+	/// The next frame; throws once the socket closes.
+	func receive() async throws -> VoiceFrame
+	func close()
+}
+
+/// Opens a voice socket with a fresh connect token.
+public typealias VoiceConnector = @Sendable () async throws -> any VoiceSocket
+
+public struct URLSessionVoiceSocket: VoiceSocket, @unchecked Sendable {
+	private let task: URLSessionWebSocketTask
+
+	public init(url: URL, session: URLSession = .shared) {
+		task = session.webSocketTask(with: url)
+		// The agent sends the thread on connect, as on the chat socket.
+		task.maximumMessageSize = 16 * 1024 * 1024
+		task.resume()
+	}
+
+	public func send(_ frame: VoiceFrame) {
+		let message: URLSessionWebSocketTask.Message = switch frame {
+		case .text(let text): .string(text)
+		case .data(let data): .data(data)
+		}
+		task.send(message) { _ in }
+	}
+
+	public func receive() async throws -> VoiceFrame {
+		switch try await task.receive() {
+		case .string(let text): return .text(text)
+		case .data(let data): return .data(data)
+		@unknown default: return .text("")
+		}
+	}
+
+	public func close() {
+		task.cancel(with: .normalClosure, reason: nil)
+	}
+}

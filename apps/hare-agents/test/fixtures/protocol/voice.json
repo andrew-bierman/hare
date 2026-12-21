@@ -1,0 +1,380 @@
+{
+	"scenario": "voice",
+	"agents": "0.37.1",
+	"frames": [
+		{
+			"dir": "out",
+			"frame": {
+				"type": "hello",
+				"protocol_version": 1
+			}
+		},
+		{
+			"dir": "out",
+			"frame": {
+				"type": "start_call",
+				"preferred_format": "pcm16"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_chat_messages",
+				"messages": [],
+				"connect": true
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "welcome",
+				"protocol_version": 1
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "status",
+				"status": "idle"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_identity",
+				"name": "agent-id-01.user-1",
+				"agent": "hare-chat"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"mcp": {
+					"prompts": [],
+					"resources": [],
+					"servers": {},
+					"tools": []
+				},
+				"type": "cf_agent_mcp_servers"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "audio_config",
+				"format": "mp3",
+				"sampleRate": 16000
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "status",
+				"status": "listening"
+			}
+		},
+		{
+			"dir": "out",
+			"frame": {
+				"type": "start_of_speech"
+			}
+		},
+		{
+			"dir": "out",
+			"frame": {
+				"type": "end_of_speech"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "transcript_interim",
+				"text": "hell"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "transcript_interim",
+				"text": ""
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "transcript",
+				"role": "user",
+				"text": "hello there"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "status",
+				"status": "thinking"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_chat_messages",
+				"messages": [
+					{
+						"id": "id-02",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "hello there"
+							}
+						],
+						"metadata": {
+							"channel": "voice"
+						}
+					}
+				]
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-03",
+				"body": "{\"type\":\"start\",\"messageId\":\"id-04\"}",
+				"done": false,
+				"seq": 0
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-03",
+				"body": "{\"type\":\"start-step\"}",
+				"done": false,
+				"seq": 1
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-03",
+				"body": "{\"type\":\"text-start\",\"id\":\"t\"}",
+				"done": false,
+				"seq": 2
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-03",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"Hello \"}",
+				"done": false,
+				"seq": 3
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "transcript_start",
+				"role": "assistant"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "transcript_delta",
+				"text": "Hello "
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-03",
+				"body": "{\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"from Hare.\"}",
+				"done": false,
+				"seq": 4
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "transcript_delta",
+				"text": "from Hare."
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-03",
+				"body": "{\"type\":\"text-end\",\"id\":\"t\"}",
+				"done": false,
+				"seq": 5
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-03",
+				"body": "{\"type\":\"finish-step\"}",
+				"done": false,
+				"seq": 6
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-03",
+				"body": "{\"type\":\"finish\",\"finishReason\":\"stop\"}",
+				"done": false,
+				"seq": 7
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_chat_messages",
+				"messages": [
+					{
+						"id": "id-02",
+						"role": "user",
+						"parts": [
+							{
+								"type": "text",
+								"text": "hello there"
+							}
+						],
+						"metadata": {
+							"channel": "voice"
+						}
+					},
+					{
+						"id": "id-04",
+						"role": "assistant",
+						"parts": [
+							{
+								"type": "step-start"
+							},
+							{
+								"type": "text",
+								"text": "Hello from Hare.",
+								"state": "done"
+							}
+						]
+					}
+				]
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "cf_agent_use_chat_response",
+				"id": "id-03",
+				"body": "",
+				"done": true,
+				"outcome": "completed"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "transcript_end",
+				"text": "Hello from Hare."
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "status",
+				"status": "speaking"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "metrics",
+				"llm_ms": 137,
+				"tts_ms": 2,
+				"first_audio_ms": 140,
+				"total_ms": 140
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "status",
+				"status": "listening"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "turn_metrics",
+				"turnId": "turn_1",
+				"source": "speech",
+				"outcome": "completed",
+				"turnTotalMs": 141,
+				"speechStartToFirstInterimMs": 0,
+				"speechStartToFinalMs": 1,
+				"afterTranscribeMs": 0,
+				"modelToFirstTextMs": 91,
+				"modelStreamConsumptionMs": 137,
+				"ttsWorkMs": 2,
+				"finalInputToFirstAudioMs": 140,
+				"ttsToFirstAudioMs": 1,
+				"ttsWallMs": 1
+			}
+		},
+		{
+			"dir": "out",
+			"frame": {
+				"type": "interrupt"
+			}
+		},
+		{
+			"dir": "out",
+			"frame": {
+				"type": "end_call"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "status",
+				"status": "listening"
+			}
+		},
+		{
+			"dir": "in",
+			"frame": {
+				"type": "status",
+				"status": "idle"
+			}
+		}
+	],
+	"replies": [
+		{
+			"request": "id-03",
+			"message": {
+				"id": "id-04",
+				"role": "assistant",
+				"parts": [
+					{
+						"type": "step-start"
+					},
+					{
+						"type": "text",
+						"text": "Hello from Hare.",
+						"state": "done"
+					}
+				]
+			}
+		}
+	]
+}

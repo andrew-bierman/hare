@@ -101,6 +101,19 @@ struct ChatSessionTests {
 		return call
 	}
 
+	/// The call button shows only for an agent whose settings say voice is on; a disabled agent gets none.
+	@Test(arguments: [false, true])
+	func voiceFollowsTheAgentSettings(enabled: Bool) async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+		#expect(!session.voiceEnabled)
+		_ = try await answer(socket, "getSettings", with: ["agent": ["id": "agent-1", "voiceEnabled": .bool(enabled)]])
+		if enabled { await eventually { session.voiceEnabled } }
+		try? await Task.sleep(for: .milliseconds(20))
+		#expect(session.voiceEnabled == enabled)
+		task.cancel()
+	}
+
 	@Test func connectingAsksForAStreamInProgress() async throws {
 		let session = session()
 		let (socket, task) = try await connected(session)
