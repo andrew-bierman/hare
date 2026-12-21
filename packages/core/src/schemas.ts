@@ -139,3 +139,37 @@ export const LandingDataOutput = z.discriminatedUnion('launched', [
 	}),
 ])
 export type LandingData = z.infer<typeof LandingDataOutput>
+
+export const MCP_SCOPES = ['hare:read', 'hare:write', 'hare:admin'] as const
+export type McpScope = (typeof MCP_SCOPES)[number]
+
+export interface McpScopeInfo {
+	scope: McpScope
+	label: string
+	description: string
+	adminOnly?: boolean
+}
+
+export const MCP_SCOPE_CATALOG: Record<McpScope, McpScopeInfo> = {
+	'hare:read': {
+		scope: 'hare:read',
+		label: 'Read your workspace',
+		description: 'View agents, settings, members, usage summaries, and ledger entries.',
+	},
+	'hare:write': {
+		scope: 'hare:write',
+		label: 'Make changes',
+		description: 'Create and update agents, change organization timezone, and manage invite links.',
+	},
+	'hare:admin': {
+		scope: 'hare:admin',
+		label: 'Platform administration',
+		description:
+			'View all organizations, grant credits, set spend caps, suspend orgs, and toggle voice.',
+		adminOnly: true,
+	},
+}
+
+export function isMcpScope(value: string): value is McpScope {
+	return (MCP_SCOPES as readonly string[]).includes(value)
+}

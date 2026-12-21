@@ -12,6 +12,7 @@ import {
 	listMembersAndInvitesOp,
 	revokeInviteOp,
 } from './members'
+import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
 import {
 	invoke,
 	type Operation,
@@ -92,7 +93,7 @@ function opRoute<
 	return {
 		handler: async (ctx: {
 			request: Request
-			params: { orgId?: string; agentId?: string; invitationId?: string }
+			params: { orgId?: string; agentId?: string; invitationId?: string; consentId?: string }
 			body?: unknown
 			query?: Record<string, unknown>
 			set: { headers: Record<string, string | number | undefined> }
@@ -240,6 +241,11 @@ export function createApi(deps: ApiDeps) {
 			orgId: params.orgId,
 		}),
 	})
+	const connectedApps = opRoute(deps, listConnectedAppsOp, { hasBody: false })
+	const revokeConnectedApp = opRoute(deps, revokeConnectedAppOp, {
+		hasBody: false,
+		input: (params) => ({ consentId: params.consentId }),
+	})
 
 	return new Elysia({ prefix: '/api/v1', aot: false, adapter: CloudflareAdapter })
 		.use(
@@ -317,6 +323,8 @@ export function createApi(deps: ApiDeps) {
 				},
 			},
 		)
+		.get('/me/connected-apps', connectedApps.handler, connectedApps.hook)
+		.delete('/me/connected-apps/:consentId', revokeConnectedApp.handler, revokeConnectedApp.hook)
 		.get('/admin/orgs', adminOrgs.handler, adminOrgs.hook)
 		.get('/admin/reconcile-runs', adminReconcileRuns.handler, adminReconcileRuns.hook)
 		.post('/admin/orgs/:orgId/grant', grantCredits.handler, grantCredits.hook)

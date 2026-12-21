@@ -1,54 +1,72 @@
-# Hare MCP Server (K2 slice 1)
+# Hare MCP Server (K2 slice 2)
 
-`hare-web` serves a stateless, **read-only** MCP endpoint at `/mcp`, generated from the
-`@hare/core` `operations` registry (`packages/core/src/registry.ts`). It uses the Cloudflare
-Agents SDK's `createMcpHandler` (`agents/mcp/server`).
+`hare-web` serves a stateless MCP endpoint at `/mcp`, generated from the `@hare/core` `operations`
+registry (`packages/core/src/registry.ts`). It uses the Cloudflare Agents SDK's `createMcpHandler`
+(`agents/mcp/server`).
 
-## Connecting
+## OAuth 2.1 Discovery & Client Registration
 
-Send MCP Streamable HTTP requests (`POST /mcp`) with the same credentials accepted by `/api/v1`:
+Better Auth's `oauthProvider` handles authorization, PKCE (`S256`), dynamic client registration,
+and JWT access tokens bound to the target resource (RFC 8707):
 
-- **OAuth bearer token** (`Authorization: Bearer <access_token>`), issued via Better Auth's
-  existing `oauthProvider` PKCE flow.
-- **Session cookie** from a signed-in browser session (requires a matching `Origin` header on
-  `POST`, matching `/api/v1`'s CSRF check).
+- **Protected-resource metadata (RFC 9728):**
+  `/.well-known/oauth-protected-resource` (and `/.well-known/oauth-protected-resource/mcp`)
+- **Authorization-server metadata (RFC 8414):**
+  `/.well-known/oauth-authorization-server`
+- **Dynamic client registration (RFC 7591):**
+  `POST /api/auth/oauth2/register` (public PKCE clients; `skip_consent` is rejected)
+- **Consent screen:** `/oauth/consent` shows requested scopes in plain words alongside the
+  organization the token will be restricted to.
+- **Connected apps settings:** `/connected-apps` lists authorized OAuth clients and revokes them
+  via `DELETE /api/v1/me/connected-apps/:consentId` (deleting consent, revoking refresh tokens,
+  and deleting access tokens).
 
-Unauthenticated requests receive `401` with `WWW-Authenticate: Bearer realm="hare"`. Invalid or
-expired bearer tokens receive `401` with `WWW-Authenticate: Bearer realm="hare", error="invalid_token", ...`.
+## Connecting & Audience Binding
 
-Every tool call runs through `@hare/core`'s `invoke()`, reusing the exact same authentication,
-organization membership, role, platform-admin, and Zod input validation checks as `/api/v1`.
-Authorization or validation failures return an MCP tool error (`isError: true`).
+Send MCP Streamable HTTP requests (`POST /mcp`) with either:
 
-## What is exposed (read-only operations)
+- **MCP OAuth bearer token** (`Authorization: Bearer <access_token>`), issued with
+  `resource=<origin>/mcp` (`aud=<origin>/mcp`). Tokens minted for `/api/v1` are rejected at `/mcp`,
+  and tokens minted for `/mcp` are rejected at `/api/v1`.
+- **Browser session cookie** (requires a matching `Origin` header on `POST`, matching `/api/v1`'s
+  CSRF check).
 
-Every operation with `mutates: false` in `operations` is registered as an MCP tool with
-`readOnlyHint: true`. Organization-scoped tools (`permission.kind === 'org'`) add a required
-`orgId` input parameter (replacing the `:orgId` path param used by `/api/v1`).
+On every bearer request, `/mcp` verifies the JWT signature against D1's `jwks`, checks the user is
+not banned, checks the OAuth client exists and is not disabled, and (for non-first-party clients)
+checks that the user's `oauth_consent` row still exists. Revoking a connected app invalidates
+previously minted JWTs immediately.
 
-- Session & public: `getMe`, `getLandingData`, `getSignInConfig`
-- Agents: `listAgents`, `newAgentOptions`
-- Settings: `getAgentSettings`, `getAgentDefinition`, `getAgentSettingsSpec`
-- Members: `listMembersAndInvites`
-- Usage: `getUsageSummary`¹, `getDailySpend`, `listLedgerEntries`
-- Platform admin: `listAdminOrgs`, `listAdminReconcileRuns`
+Error challenges follow RFC 6750 / RFC 9728:
+
+- Unauthenticated: `401` with `WWW-Authenticate: Bearer realm="hare", resource_metadata="..."`
+- Invalid/expired/revoked/wrong-audience token: `401` with `error="invalid_token"`
+- Missing required scope: `403` with `error="insufficient_scope", scope="<required>"`
+
+## Scopes & Exposed Tools
+
+| Scope | Meaning | Tools |
+|-------|---------|-------|
+| `hare:read` | Read your workspace | `getMe`, `listConnectedApps`, `getLandingData`, `getSignInConfig`, `listAgents`, `newAgentOptions`, `getAgentSettings`, `getAgentDefinition`, `getAgentSettingsSpec`, `listMembersAndInvites`, `getUsageSummary`¹, `getDailySpend`, `listLedgerEntries` |
+| `hare:write` | Make changes | `createAgent`, `saveAgentVersion`, `createInviteLink`, `revokeInvite`, `acceptInvite`, `setOrgTimezone` |
+| `hare:admin` | Platform administration (platform admins only) | `listAdminOrgs`, `listAdminReconcileRuns`, `grantCredits`, `setOrgCaps`, `setOrgSuspended`, `setOrgVoice` |
+
+Mutating tools carry `readOnlyHint: false`, and destructive tools (`revokeInvite`,
+`setOrgSuspended`) carry `destructiveHint: true`.
+
+Every tool call still runs through `@hare/core`'s `invoke()`, enforcing organization membership,
+role checks, platform-admin checks, and input validation. A token scoped to an organization via
+consent (`org_id` claim) cannot read or write any other organization, even if the user belongs to
+both.
+
+`hare:admin` cannot be granted to non-admin users during consent or consent updates.
 
 > ¹ **Note:** `getUsageSummary` accepts an optional `detectedTimezone` parameter; if omitted it is
 > strictly read-only. If an org owner/admin supplies a non-UTC `detectedTimezone` while the org's
 > timezone is still default `UTC`, it persists that timezone (matching `/api/v1`).
 
-## What is NOT exposed yet (slice 2)
+## Excluded Operations
 
-Mutating operations (`mutates: true`) are skipped in slice 1 (and asserted in
-`apps/hare-web/test/mcp.test.ts`):
+Credential-minting and consent-management operations are intentionally excluded from `/mcp`:
 
-`createConnectToken`, `createAgent`, `saveAgentVersion`, `createInviteLink`, `revokeInvite`,
-`acceptInvite`, `setOrgTimezone`, `grantCredits`, `setOrgCaps`, `setOrgSuspended`, `setOrgVoice`.
-
-K2 slice 2 will add:
-
-- Dedicated MCP OAuth client registration and `oauthProvider` consent flow
-- Per-connection OAuth scopes (`read`, `write`, `admin`) and protected-resource metadata
-  (`/.well-known/oauth-protected-resource`)
-- Mutating operations gated by scope
-- Per-agent MCP servers (chat with an agent as a tool, plus MCP Events via A10)
+- `createConnectToken` (mints WebSocket connect tokens)
+- `revokeConnectedApp` (revoking connected apps is performed from Settings, not by an MCP token)

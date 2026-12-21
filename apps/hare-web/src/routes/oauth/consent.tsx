@@ -1,0 +1,175 @@
+import { isMcpScope, MCP_SCOPE_CATALOG } from '@hare/core/schemas'
+import { useQuery } from '@tanstack/react-query'
+import { createFileRoute, redirect } from '@tanstack/react-router'
+import { ShieldAlertIcon, ShieldCheckIcon } from 'lucide-react'
+import { useState } from 'react'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardFooter,
+	CardHeader,
+	CardTitle,
+} from '@/components/ui/card'
+import { apiClient, unwrap } from '@/lib/api-client'
+import { authClient } from '@/lib/auth-client'
+import { getSession } from '@/lib/session'
+
+export const Route = createFileRoute('/oauth/consent')({
+	validateSearch: (search: Record<string, unknown>) => ({
+		client_id: typeof search.client_id === 'string' ? search.client_id : undefined,
+		scope: typeof search.scope === 'string' ? search.scope : undefined,
+	}),
+	beforeLoad: async ({ location }) => {
+		const session = await getSession()
+		if (!session) {
+			throw redirect({
+				to: '/sign-in',
+				search: { ...(location.search as Record<string, unknown>), error: undefined },
+			})
+		}
+		return { session }
+	},
+	component: ConsentPage,
+})
+
+function ConsentPage() {
+	const search = Route.useSearch()
+	const { session } = Route.useRouteContext()
+	const [submitting, setSubmitting] = useState(false)
+	const [error, setError] = useState<string | null>(null)
+
+	const requestedScopes = (search.scope ?? '')
+		.split(/\s+/)
+		.map((s) => s.trim())
+		.filter(Boolean)
+
+	const meQuery = useQuery({
+		queryKey: ['me'],
+		queryFn: async () => unwrap(await (await apiClient()).v1.me.get()),
+	})
+
+	const clientQuery = useQuery({
+		queryKey: ['oauth-public-client', search.client_id],
+		enabled: Boolean(search.client_id),
+		queryFn: async () => {
+			if (!search.client_id) return null
+			const res = await authClient.oauth2.publicClient({
+				query: { client_id: search.client_id },
+			})
+			return res.data ?? null
+		},
+	})
+
+	const activeOrgId = session.session.activeOrganizationId ?? meQuery.data?.activeOrganizationId
+	const activeOrg = meQuery.data?.orgs.find((o) => o.id === activeOrgId)
+	const isPlatformAdmin = Boolean(meQuery.data?.isPlatformAdmin)
+	const requestsAdminScope = requestedScopes.includes('hare:admin')
+	const adminBlocked = requestsAdminScope && !isPlatformAdmin
+
+	const clientName =
+		(clientQuery.data as { client_name?: string } | null)?.client_name ??
+		search.client_id ??
+		'An application'
+
+	async function decide(accept: boolean) {
+		setError(null)
+		setSubmitting(true)
+		try {
+			const res = await authClient.oauth2.consent({
+				accept,
+				...(accept && requestedScopes.length > 0 ? { scope: requestedScopes.join(' ') } : {}),
+			})
+			if (res.error) {
+				setError(res.error.message ?? 'Could not complete authorization.')
+				return
+			}
+			const url = (res.data as { url?: string; redirect_uri?: string } | null)?.url
+			const redirectUri = (res.data as { redirect_uri?: string } | null)?.redirect_uri
+			const target = url ?? redirectUri
+			if (target) {
+				window.location.href = target
+			}
+		} catch (err) {
+			setError(err instanceof Error ? err.message : 'Could not complete authorization.')
+		} finally {
+			setSubmitting(false)
+		}
+	}
+
+	return (
+		<div className="flex min-h-svh flex-col items-center justify-center bg-muted p-6 md:p-10">
+			<Card className="w-full max-w-md">
+				<CardHeader>
+					<CardTitle className="flex items-center gap-2 text-lg">
+						<ShieldCheckIcon className="size-5 text-primary" />
+						Authorize {clientName}
+					</CardTitle>
+					<CardDescription>
+						{activeOrg
+							? `This will grant access restricted to the "${activeOrg.name}" organization.`
+							: 'Review the permissions requested by this application.'}
+					</CardDescription>
+				</CardHeader>
+				<CardContent className="space-y-4">
+					{activeOrg ? (
+						<div className="rounded-md border bg-muted/50 px-3 py-2 text-sm">
+							<span className="text-muted-foreground">Organization: </span>
+							<span className="font-medium">{activeOrg.name}</span>
+						</div>
+					) : null}
+
+					<div className="space-y-2.5">
+						<p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+							Requested permissions
+						</p>
+						{requestedScopes.length === 0 ? (
+							<p className="text-sm text-muted-foreground">Basic account access</p>
+						) : (
+							<ul className="space-y-2">
+								{requestedScopes.map((scope) => {
+									const info = isMcpScope(scope) ? MCP_SCOPE_CATALOG[scope] : null
+									return (
+										<li key={scope} className="rounded-md border p-3 text-sm">
+											<div className="font-medium">{info ? info.label : scope}</div>
+											{info ? (
+												<p className="mt-0.5 text-xs text-muted-foreground">{info.description}</p>
+											) : null}
+										</li>
+									)
+								})}
+							</ul>
+						)}
+					</div>
+
+					{adminBlocked ? (
+						<Alert variant="destructive">
+							<ShieldAlertIcon className="size-4" />
+							<AlertTitle>Platform admin scope unavailable</AlertTitle>
+							<AlertDescription>
+								This application requested platform administration access, which can only be granted
+								to platform admins.
+							</AlertDescription>
+						</Alert>
+					) : null}
+
+					{error ? (
+						<Alert variant="destructive">
+							<AlertDescription>{error}</AlertDescription>
+						</Alert>
+					) : null}
+				</CardContent>
+				<CardFooter className="flex justify-end gap-2">
+					<Button variant="outline" disabled={submitting} onClick={() => decide(false)}>
+						Deny
+					</Button>
+					<Button disabled={submitting || adminBlocked} onClick={() => decide(true)}>
+						Allow
+					</Button>
+				</CardFooter>
+			</Card>
+		</div>
+	)
+}
