@@ -68,6 +68,10 @@
 	},
 	"overrides": [
 		{
+			"includes": ["apps/hare-web/src/components/ui/**"],
+			"linter": { "enabled": false }
+		},
+		{
 			"includes": [
 				"packages/*/src/index.ts",
 				"packages/*/src/workers.ts",

@@ -3,5 +3,13 @@
 	"name": "hare-web-test",
 	"main": "worker.ts",
 	"compatibility_date": "2026-12-01",
-	"compatibility_flags": ["nodejs_compat"]
+	"compatibility_flags": ["nodejs_compat"],
+	"vars": {
+		"BETTER_AUTH_SECRET": "test-secret-at-least-32-characters-long",
+		"BETTER_AUTH_URL": "https://hare.test",
+		"HARE_ALLOWED_GITHUB_IDS": "94939237"
+	},
+	"d1_databases": [
+		{ "binding": "DB", "database_name": "hare-db-test", "database_id": "hare-db-test" }
+	]
 }
