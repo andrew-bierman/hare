@@ -2,13 +2,16 @@ import Testing
 
 @testable import HareKit
 
+/// The stub signs in without a browser.
+let neverCalled: WebAuthenticate = { _, _ in throw CancellationError() }
+
 @MainActor
 struct AppModelTests {
 	@Test func signInLoadsOrgsAndTheFirstOrgsAgents() async {
 		let model = AppModel(client: StubHareClient())
 		#expect(!model.isSignedIn)
 
-		await model.signIn()
+		await model.signIn(using: neverCalled)
 
 		#expect(model.isSignedIn)
 		#expect(model.orgs.map(\.id) == ["org_personal", "org_team"])
@@ -18,7 +21,7 @@ struct AppModelTests {
 
 	@Test func switchingOrgsScopesAgentsAndClearsAStaleSelection() async {
 		let model = AppModel(client: StubHareClient())
-		await model.signIn()
+		await model.signIn(using: neverCalled)
 		model.selectedAgentID = "agent_assistant"
 
 		model.selectedOrgID = "org_team"
@@ -28,10 +31,23 @@ struct AppModelTests {
 		#expect(model.selectedAgentID == nil)
 	}
 
+	@Test func restoreResumesAStoredSignIn() async {
+		let model = AppModel(client: StubHareClient(signedIn: true))
+		await model.restore()
+		#expect(model.isSignedIn)
+		#expect(model.agents.map(\.name) == ["Assistant", "Notes"])
+	}
+
+	@Test func restoreWithoutAStoredSignInStaysSignedOut() async {
+		let model = AppModel(client: StubHareClient())
+		await model.restore()
+		#expect(!model.isSignedIn)
+	}
+
 	@Test func signOutClearsState() async {
 		let model = AppModel(client: StubHareClient())
-		await model.signIn()
-		model.signOut()
+		await model.signIn(using: neverCalled)
+		await model.signOut()
 
 		#expect(!model.isSignedIn)
 		#expect(model.orgs.isEmpty && model.agents.isEmpty)
@@ -53,6 +69,10 @@ private actor GatedClient: HareClient {
 		await withCheckedContinuation { waiters.append($0) }
 	}
 
+	func hasSession() async -> Bool { true }
+	func signIn(using authenticate: WebAuthenticate) async throws {}
+	func signOut() async {}
+
 	func orgs() async throws -> [Org] {
 		await gate()
 		return StubHareClient.sampleOrgs
@@ -60,7 +80,11 @@ private actor GatedClient: HareClient {
 
 	func agents(orgId: Org.ID) async throws -> [Agent] {
 		await gate()
-		return StubHareClient.sampleAgents.filter { $0.orgId == orgId }
+		return StubHareClient.sampleAgents[orgId] ?? []
+	}
+
+	func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken {
+		throw CancellationError()
 	}
 }
 
@@ -69,10 +93,10 @@ struct StaleLoadTests {
 	@Test func aLoadInFlightAtSignOutIsDropped() async {
 		let client = GatedClient()
 		let model = AppModel(client: client)
-		let signIn = Task { await model.signIn() }
+		let signIn = Task { await model.signIn(using: neverCalled) }
 		while await client.pending == 0 { await Task.yield() }
 
-		model.signOut()
+		await model.signOut()
 		await client.release()
 		await signIn.value
 
@@ -82,7 +106,7 @@ struct StaleLoadTests {
 	@Test func agentsForAnOrgNoLongerSelectedAreDropped() async {
 		let client = GatedClient()
 		let gated = AppModel(client: client)
-		let signIn = Task { await gated.signIn() }
+		let signIn = Task { await gated.signIn(using: neverCalled) }
 		while await client.pending == 0 { await Task.yield() }
 		await client.release()
 		while await client.pending == 0 { await Task.yield() }  // agents for org_personal in flight

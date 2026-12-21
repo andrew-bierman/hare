@@ -2,7 +2,14 @@
 
 One SwiftUI app for iOS, iPadOS and macOS (`docs/revamp/03-m1-plan.md` §6b, units S0–S5). Stock SwiftUI at
 defaults, no custom styling. `Hare/` holds the views; `HareKit/` (a local Swift package) holds models, the client
-and app state, with the tests. The app runs on `StubHareClient` until S0 lands the real client.
+and app state, with the tests.
+
+Sign-in is GitHub through hare-web's OAuth provider: `ASWebAuthenticationSession` opens
+`/api/auth/oauth2/authorize` (public client `hare-apple`, PKCE S256, callback `hare://oauth/callback`), the code
+is exchanged for a JWT access token and a refresh token, and both live in the Keychain. `APIClient` calls
+`/api/v1` with the access token as bearer. Its types mirror `packages/definition/schema/api-v1.schema.json`;
+`ContractTests` checks them against that file. To sign in against a local hare-web, set `HARE_BASE_URL` in the
+scheme's environment to its `BETTER_AUTH_URL`.
 
 ## Build and test (headless, Xcode 16+)
 
@@ -13,11 +20,11 @@ cd apps/hare-apple
 swift test --package-path HareKit
 
 # iOS Simulator
-xcodebuild -project Hare.xcodeproj -scheme Hare -jobs 3 \
+xcodebuild -project Hare.xcodeproj -scheme Hare -jobs 3 -derivedDataPath ~/.cache/hare-apple/DerivedData \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 
 # macOS
-xcodebuild -project Hare.xcodeproj -scheme Hare -jobs 3 \
+xcodebuild -project Hare.xcodeproj -scheme Hare -jobs 3 -derivedDataPath ~/.cache/hare-apple/DerivedData \
   -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build
 ```
 

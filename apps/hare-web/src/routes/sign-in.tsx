@@ -3,11 +3,14 @@ import { LoginForm } from '@/components/login-form'
 import { getSession } from '@/lib/session'
 
 export const Route = createFileRoute('/sign-in')({
+	// The native app's authorization lands here with a signed query (client_id, sig, ...); it is kept
+	// as-is so the sign-in can carry it on.
 	validateSearch: (search: Record<string, unknown>) => ({
+		...search,
 		error: typeof search.error === 'string' ? search.error : undefined,
 	}),
-	beforeLoad: async () => {
-		if (await getSession()) throw redirect({ to: '/' })
+	beforeLoad: async ({ search }) => {
+		if (!('client_id' in search) && (await getSession())) throw redirect({ to: '/' })
 	},
 	component: SignIn,
 })

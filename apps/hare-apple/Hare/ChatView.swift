@@ -16,5 +16,5 @@ struct ChatView: View {
 }
 
 #Preview {
-	ChatView(agent: StubHareClient.sampleAgents[0])
+	ChatView(agent: StubHareClient.sampleAgents["org_personal"]![0])
 }

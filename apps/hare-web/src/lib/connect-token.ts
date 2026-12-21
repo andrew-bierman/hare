@@ -22,8 +22,22 @@ export async function issueConnectToken(options: {
 	db: ReturnType<typeof createDb>
 	agentId: string
 }) {
-	const { auth, headers, db, agentId } = options
-	const { user, organizationId } = await requireMember({ auth, headers })
+	const { user, organizationId } = await requireMember(options)
+	return signConnectToken({ ...options, userId: user.id, organizationId })
+}
+
+/**
+ * The checks and signing behind `issueConnectToken`, for a caller whose membership in `organizationId`
+ * is already established (the session guard, or the `/api/v1` bearer).
+ */
+export async function signConnectToken(options: {
+	auth: Auth
+	db: ReturnType<typeof createDb>
+	userId: string
+	organizationId: string
+	agentId: string
+}) {
+	const { auth, db, userId, organizationId, agentId } = options
 	const [row] = await db
 		.select({ agentStatus: agents.status, billing: orgBilling })
 		.from(agents)
@@ -39,11 +53,11 @@ export async function issueConnectToken(options: {
 		throw new APIError('PAYMENT_REQUIRED', { message: 'This organization is out of credit.' })
 
 	const claims: ConnectClaims = {
-		sub: user.id,
+		sub: userId,
 		oid: organizationId,
 		aid: agentId,
 		cls: 'hare-chat',
-		do: connectInstanceName(agentId, user.id),
+		do: connectInstanceName(agentId, userId),
 	}
 	const { token } = await auth.api.signJWT({
 		body: {

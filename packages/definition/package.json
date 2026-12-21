@@ -5,7 +5,7 @@
 	"description": "Agent definition v1: zod schema, templates, resolve()",
 	"exports": {
 		".": "./src/index.ts",
-		"./agent-definition.v1.schema.json": "./schema/agent-definition.v1.schema.json"
+		"./schema/*": "./schema/*"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit",

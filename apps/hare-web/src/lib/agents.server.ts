@@ -21,7 +21,12 @@ export interface Ctx {
 /** The active org's agents, newest first, with the chat model of each active version. */
 export async function listOrgAgents(ctx: Ctx) {
 	const { organizationId, member } = await requireMember(ctx)
-	const rows = await ctx.db
+	return { role: member.role as OrgRole, agents: await listAgentsIn(ctx.db, organizationId) }
+}
+
+/** An org's agents, newest first; the caller has checked membership. */
+export async function listAgentsIn(db: Db, organizationId: string) {
+	const rows = await db
 		.select({
 			id: agents.id,
 			name: agents.name,
@@ -34,13 +39,10 @@ export async function listOrgAgents(ctx: Ctx) {
 		.leftJoin(agentVersions, eq(agentVersions.id, agents.activeVersionId))
 		.where(eq(agents.organizationId, organizationId))
 		.orderBy(desc(agents.createdAt))
-	return {
-		role: member.role as OrgRole,
-		agents: rows.map(({ definition, ...row }) => ({
-			...row,
-			modelId: (definition as { model?: { id?: string } } | null)?.model?.id ?? null,
-		})),
-	}
+	return rows.map(({ definition, ...row }) => ({
+		...row,
+		modelId: (definition as { model?: { id?: string } } | null)?.model?.id ?? null,
+	}))
 }
 
 /** Templates whose capabilities are all live, and the priced chat models on offer. */

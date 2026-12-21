@@ -440,8 +440,12 @@ only for agent-generated UI, later.
 - **Auth.** GitHub sign-in through `ASWebAuthenticationSession`: Better Auth `oauthProvider` with a public PKCE
   client `hare-apple` and callback scheme `hare`; hare-web runs the GitHub step. Tokens live in the Keychain. The
   access token is the bearer for `/api/v1`, which issues the same five-minute connect token as `connectToken`.
-  Native clients send no `Origin`, which `authorize` already allows. **[verify: `oauthProvider` in Better Auth
-  1.6 issues tokens that the `/api/v1` session check accepts; else the `bearer` plugin with a one-time code]**
+  Native clients send no `Origin`, which `authorize` already allows. **Verified in S0:** `oauthProvider`
+  (`@better-auth/oauth-provider` 1.6.35) tokens are not Better Auth sessions, so `/api/v1` does not use the
+  session check. The app passes `resource={BETTER_AUTH_URL}/api/v1` to the token endpoint, gets a JWT access
+  token (1 h) plus a refresh token (`offline_access`), and `/api/v1` verifies the JWT against the `jwks` table
+  (`aud` must be the API, so a connect token is not a bearer) and refuses banned users. No `bearer` plugin.
+  The `hare-apple` client row is written on first `/oauth2/*` use, since migrations carry no data.
 - **Contract (S0).** The definition JSON Schema from `agentDefinitionJsonSchema` (draft 2020-12, `input` for the
   settings form, `output` for reads) and `hareSettingsResponse` as JSON Schema. Each changes only with a snapshot
   update.

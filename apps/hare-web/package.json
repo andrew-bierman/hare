@@ -10,6 +10,7 @@
 		"types": "wrangler types env.d.ts --include-runtime false"
 	},
 	"dependencies": {
+		"@better-auth/oauth-provider": "1.6.35",
 		"@cloudflare/think": "0.26.0",
 		"@fontsource-variable/geist": "^5.3.1",
 		"@hare/data": "workspace:*",
@@ -31,6 +32,7 @@
 		"cmdk": "^1.1.1",
 		"cn": "^0.5.2",
 		"drizzle-orm": "0.45.4",
+		"jose": "6.1.3",
 		"lucide-react": "^1.94.0",
 		"motion": "^15.0.3",
 		"nanoid": "^6.0.2",
@@ -54,7 +56,6 @@
 		"@types/react": "^19.2.17",
 		"@types/react-dom": "^19.2.3",
 		"@vitejs/plugin-react": "6.3.1",
-		"jose": "6.1.3",
 		"tailwindcss": "4.3.5",
 		"vite": "8.4.4",
 		"vitest": "5.1.2",

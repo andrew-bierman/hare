@@ -1,0 +1,282 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"type": "object",
+	"properties": {
+		"models": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"label": {
+						"type": "string"
+					},
+					"price": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"input": {
+										"type": "number"
+									},
+									"cachedInput": {
+										"type": "number"
+									},
+									"output": {
+										"type": "number"
+									}
+								},
+								"required": ["input", "cachedInput", "output"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"contextWindow": {
+						"type": ["number", "null"]
+					},
+					"deprecationDate": {
+						"type": ["string", "null"]
+					},
+					"efforts": {
+						"default": [],
+						"type": "array",
+						"items": {
+							"type": "string",
+							"enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+						}
+					},
+					"effort": {
+						"default": null,
+						"anyOf": [
+							{
+								"type": "string",
+								"enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": [
+					"id",
+					"label",
+					"price",
+					"contextWindow",
+					"deprecationDate",
+					"efforts",
+					"effort"
+				],
+				"additionalProperties": false
+			}
+		},
+		"catalog": {
+			"type": "object",
+			"properties": {
+				"source": {
+					"type": "string",
+					"enum": ["live", "seed"]
+				},
+				"fetchedAt": {
+					"type": ["number", "null"]
+				},
+				"lastError": {
+					"type": ["string", "null"]
+				},
+				"lastAttemptAt": {
+					"type": ["number", "null"]
+				}
+			},
+			"required": ["source", "fetchedAt", "lastError", "lastAttemptAt"],
+			"additionalProperties": false
+		},
+		"ttsModels": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"label": {
+						"type": "string"
+					},
+					"price": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"usd": {
+										"type": "number"
+									},
+									"unit": {
+										"type": "string"
+									}
+								},
+								"required": ["usd", "unit"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"speakers": {
+						"readOnly": true,
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				},
+				"required": ["id", "label", "price", "speakers"],
+				"additionalProperties": false
+			}
+		},
+		"sttModels": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"label": {
+						"type": "string"
+					},
+					"price": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"usd": {
+										"type": "number"
+									},
+									"unit": {
+										"type": "string"
+									}
+								},
+								"required": ["usd", "unit"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": ["id", "label", "price"],
+				"additionalProperties": false
+			}
+		},
+		"version": {
+			"default": null,
+			"anyOf": [
+				{
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						},
+						"tag": {
+							"type": "string"
+						},
+						"timestamp": {
+							"type": "string"
+						}
+					},
+					"required": ["id", "tag", "timestamp"],
+					"additionalProperties": false
+				},
+				{
+					"type": "null"
+				}
+			]
+		},
+		"agent": {
+			"default": null,
+			"anyOf": [
+				{
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						},
+						"versionId": {
+							"type": "string"
+						},
+						"versionNumber": {
+							"type": "number"
+						},
+						"model": {
+							"type": "string"
+						},
+						"fallbackModel": {
+							"type": "string"
+						},
+						"effort": {
+							"type": "string",
+							"enum": [
+								"none",
+								"minimal",
+								"low",
+								"medium",
+								"high",
+								"xhigh",
+								"max",
+								"provider-default"
+							]
+						},
+						"fallbackEffort": {
+							"type": "string",
+							"enum": [
+								"none",
+								"minimal",
+								"low",
+								"medium",
+								"high",
+								"xhigh",
+								"max",
+								"provider-default"
+							]
+						},
+						"requestTimeoutMs": {
+							"type": "number"
+						},
+						"messageConcurrency": {
+							"type": "string",
+							"enum": ["queue", "latest", "merge", "debounce"]
+						},
+						"voiceEnabled": {
+							"default": false,
+							"type": "boolean"
+						}
+					},
+					"required": [
+						"id",
+						"versionId",
+						"versionNumber",
+						"model",
+						"fallbackModel",
+						"effort",
+						"fallbackEffort",
+						"requestTimeoutMs",
+						"messageConcurrency",
+						"voiceEnabled"
+					],
+					"additionalProperties": false
+				},
+				{
+					"type": "null"
+				}
+			]
+		}
+	},
+	"required": ["models", "catalog", "ttsModels", "sttModels", "version", "agent"],
+	"additionalProperties": false
+}

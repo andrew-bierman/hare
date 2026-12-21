@@ -1,0 +1,154 @@
+import Foundation
+
+public enum APIError: LocalizedError, Equatable {
+	/// A non-2xx response with hare's `{ error, message }` body (or the status alone).
+	case server(status: Int, error: String, message: String)
+
+	public var errorDescription: String? {
+		switch self {
+		case .server(_, _, let message): message
+		}
+	}
+}
+
+/// Sends HTTP requests; `URLSession` in the app, a fake in tests.
+public protocol HTTPTransport: Sendable {
+	func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
+}
+
+extension URLSession: HTTPTransport {
+	public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+		let (data, response) = try await data(for: request)
+		guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+		return (data, http)
+	}
+}
+
+/// The real client: GitHub sign-in through hare-web's OAuth provider (authorization code + PKCE), tokens in a
+/// `TokenStore` (the Keychain), and `/api/v1` with the access token as bearer. It refreshes a stale access
+/// token before a call and once more after a 401; a refused refresh signs out.
+public actor APIClient: HareClient {
+	public let baseURL: URL
+	private let flow: OAuthFlow
+	private let transport: any HTTPTransport
+	private let store: any TokenStore
+	private var refreshing: Task<TokenSet, any Error>?
+
+	public init(baseURL: URL, store: any TokenStore = KeychainTokenStore(), transport: any HTTPTransport = URLSession.shared) {
+		self.baseURL = baseURL
+		flow = OAuthFlow(baseURL: baseURL)
+		self.store = store
+		self.transport = transport
+	}
+
+	public func hasSession() async -> Bool {
+		(try? store.load()) != nil
+	}
+
+	public func signIn(using authenticate: WebAuthenticate) async throws {
+		let pkce = PKCE()
+		let state = PKCE.randomURLSafe(byteCount: 16)
+		let callback = try await authenticate(flow.authorizeURL(pkce: pkce, state: state), OAuthClient.callbackScheme)
+		let code = try flow.code(from: callback, expectedState: state)
+		let tokens = try await tokenRequest(flow.codeExchangeRequest(code: code, pkce: pkce))
+		try store.save(tokens)
+	}
+
+	public func signOut() async {
+		refreshing?.cancel()
+		refreshing = nil
+		try? store.clear()
+	}
+
+	public func orgs() async throws -> [Org] {
+		try await get(Me.self, "me").orgs
+	}
+
+	public func me() async throws -> Me {
+		try await get(Me.self, "me")
+	}
+
+	public func agents(orgId: Org.ID) async throws -> [Agent] {
+		try await get(AgentsResponse.self, "orgs/\(escape(orgId))/agents").agents
+	}
+
+	public func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken {
+		try await call(ConnectToken.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/connect-token", method: "POST")
+	}
+
+	// MARK: - Internals
+
+	private func escape(_ segment: String) -> String {
+		segment.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? segment
+	}
+
+	private func get<T: Decodable>(_ type: T.Type, _ path: String) async throws -> T {
+		try await call(type, path, method: "GET")
+	}
+
+	private func call<T: Decodable>(_ type: T.Type, _ path: String, method: String) async throws -> T {
+		var tokens = try await validTokens()
+		var (data, response) = try await transport.send(apiRequest(path, method: method, token: tokens.accessToken))
+		if response.statusCode == 401 {
+			tokens = try await refresh(from: tokens)
+			(data, response) = try await transport.send(apiRequest(path, method: method, token: tokens.accessToken))
+		}
+		guard (200..<300).contains(response.statusCode) else { throw Self.apiError(data, response) }
+		return try JSONDecoder().decode(T.self, from: data)
+	}
+
+	private func apiRequest(_ path: String, method: String, token: String) -> URLRequest {
+		var request = URLRequest(url: URL(string: "api/v1/\(path)", relativeTo: baseURL.appending(path: "/"))!.absoluteURL)
+		request.httpMethod = method
+		request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+		request.setValue("application/json", forHTTPHeaderField: "Accept")
+		return request
+	}
+
+	private func validTokens() async throws -> TokenSet {
+		guard let tokens = try store.load() else { throw SignInError.notSignedIn }
+		return tokens.isStale() ? try await refresh(from: tokens) : tokens
+	}
+
+	/// One refresh at a time; concurrent callers share it.
+	private func refresh(from tokens: TokenSet) async throws -> TokenSet {
+		if let refreshing { return try await refreshing.value }
+		guard let refreshToken = tokens.refreshToken else {
+			try? store.clear()
+			throw SignInError.notSignedIn
+		}
+		let task = Task { try await tokenRequest(flow.refreshRequest(refreshToken: refreshToken)) }
+		refreshing = task
+		defer { refreshing = nil }
+		do {
+			let renewed = try await task.value
+			try store.save(renewed)
+			return renewed
+		} catch let error as SignInError {
+			// The refresh token was refused: the sign-in is over.
+			try? store.clear()
+			throw error == .notSignedIn ? error : SignInError.notSignedIn
+		}
+	}
+
+	private func tokenRequest(_ request: URLRequest) async throws -> TokenSet {
+		let (data, response) = try await transport.send(request)
+		guard response.statusCode == 200 else {
+			// A server error is not a refusal: keep the sign-in and let the caller retry.
+			if response.statusCode >= 500 { throw Self.apiError(data, response) }
+			struct OAuthErrorBody: Decodable { let error: String }
+			let reason = (try? JSONDecoder().decode(OAuthErrorBody.self, from: data))?.error ?? "HTTP \(response.statusCode)"
+			throw SignInError.tokenRequestFailed(reason)
+		}
+		return try OAuthFlow.tokens(from: data)
+	}
+
+	private static func apiError(_ data: Data, _ response: HTTPURLResponse) -> APIError {
+		let body = try? JSONDecoder().decode(APIErrorBody.self, from: data)
+		return .server(
+			status: response.statusCode,
+			error: body?.error ?? "HTTP_\(response.statusCode)",
+			message: body?.message ?? HTTPURLResponse.localizedString(forStatusCode: response.statusCode)
+		)
+	}
+}

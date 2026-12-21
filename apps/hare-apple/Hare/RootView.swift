@@ -27,7 +27,7 @@ struct MainSplitView: View {
 			.toolbar {
 				ToolbarItem {
 					Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") {
-						model.signOut()
+						Task { await model.signOut() }
 					}
 				}
 			}
@@ -43,12 +43,23 @@ struct MainSplitView: View {
 		.task(id: model.selectedOrgID) {
 			await model.loadAgents()
 		}
+		.alert(
+			"Something Went Wrong",
+			isPresented: Binding(
+				get: { model.errorMessage != nil },
+				set: { if !$0 { model.errorMessage = nil } }
+			)
+		) {
+			Button("OK") {}
+		} message: {
+			Text(model.errorMessage ?? "")
+		}
 	}
 }
 
 #Preview {
-	let model = AppModel(client: StubHareClient())
+	let model = AppModel(client: StubHareClient(signedIn: true))
 	return MainSplitView()
 		.environment(model)
-		.task { await model.signIn() }
+		.task { await model.restore() }
 }

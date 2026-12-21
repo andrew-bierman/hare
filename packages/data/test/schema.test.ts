@@ -28,8 +28,8 @@ const entry = (id: string, ref: string) => ({
 	meter: 'tokens' as const,
 })
 
-describe('migration 0000', () => {
-	it('creates every table', async () => {
+describe('migrations', () => {
+	it('create every table', async () => {
 		const { results } = await env.DB.prepare(
 			"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('d1_migrations', '_cf_KV') ORDER BY name",
 		).all<{ name: string }>()
@@ -42,6 +42,10 @@ describe('migration 0000', () => {
 			'ledger_entries',
 			'member',
 			'model_catalog',
+			'oauth_access_token',
+			'oauth_client',
+			'oauth_consent',
+			'oauth_refresh_token',
 			'org_billing',
 			'organization',
 			'reconcile_runs',
