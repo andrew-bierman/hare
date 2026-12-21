@@ -8,7 +8,7 @@ import {
 	CardHeader,
 	CardTitle,
 } from '@/components/ui/card'
-import { formatCapReset } from '@/lib/format'
+import { CapReset } from '@/components/local-time'
 
 export interface SectionCardsProps {
 	mode: HareMode
@@ -82,7 +82,9 @@ export function SectionCards({
 				</CardHeader>
 				<CardFooter className="flex-col items-start gap-1.5 text-sm">
 					<div className="line-clamp-1 font-medium">{capLabel}</div>
-					<div className="text-muted-foreground">{formatCapReset({ timeZone })}</div>
+					<div className="text-muted-foreground">
+						<CapReset timeZone={timeZone} />
+					</div>
 				</CardFooter>
 			</Card>
 			<Card className="@container/card">

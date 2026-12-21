@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { formatCapReset } from '@/lib/format'
 
 const noopSubscribe = () => () => {}
 
@@ -38,4 +39,11 @@ export function LocalDateTime({
 				: formatUtcDateTime(date)}
 		</time>
 	)
+}
+
+/** "Resets at midnight <zone>", with the live "(in 3h 12m)" countdown added after hydration (it changes every minute). */
+export function CapReset({ timeZone }: { timeZone: string }) {
+	const hydrated = useHydrated()
+	const text = formatCapReset({ timeZone })
+	return <>{hydrated ? text : text.replace(/ \(in [^)]*\)$/, '')}</>
 }

@@ -1,11 +1,11 @@
-import { formatCapReset, formatMicroUsd, microUsdToUsd } from '@hare/kit/browser'
+import { formatMicroUsd, microUsdToUsd } from '@hare/kit/browser'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { type ColumnDef, flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table'
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { LocalDateTime } from '@/components/local-time'
+import { CapReset, LocalDateTime } from '@/components/local-time'
 import { SiteHeader } from '@/components/site-header'
 import { TimeZoneCombobox } from '@/components/timezone-combobox'
 import { Badge } from '@/components/ui/badge'
@@ -230,7 +230,9 @@ function UsagePage() {
 									) : (
 										<span>No org daily cap</span>
 									)}
-									<span>{formatCapReset(summary.data.timezone)}</span>
+									<span>
+										<CapReset timeZone={summary.data.timezone} />
+									</span>
 								</CardContent>
 							</Card>
 
