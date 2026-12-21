@@ -111,70 +111,73 @@ function NewAgentForm({ onCreated }: { onCreated: () => void }) {
 				form.handleSubmit()
 			}}
 		>
-			<FieldGroup>
-				<form.Field name="templateId">
-					{(field) => (
-						<FieldSet>
-							<FieldLegend variant="label">Template</FieldLegend>
-							<RadioGroup
-								value={field.state.value}
-								onValueChange={(id) => {
-									field.handleChange(id)
-									const template = templates.find((t) => t.id === id)
-									if (template?.modelId) form.setFieldValue('modelId', template.modelId)
-								}}
-							>
-								{templates.map((template) => (
-									<FieldLabel key={template.id} htmlFor={`template-${template.id}`}>
-										<Field orientation="horizontal">
-											<FieldContent>
-												<FieldTitle>{template.title}</FieldTitle>
-												<FieldDescription>{template.description}</FieldDescription>
-											</FieldContent>
-											<RadioGroupItem value={template.id} id={`template-${template.id}`} />
-										</Field>
-									</FieldLabel>
-								))}
-							</RadioGroup>
-							<FieldError errors={field.state.meta.errors} />
-						</FieldSet>
-					)}
-				</form.Field>
-				<form.Field name="name">
-					{(field) => (
-						<Field data-invalid={!field.state.meta.isValid || undefined}>
-							<FieldLabel htmlFor="agent-name">Name</FieldLabel>
-							<Input
-								id="agent-name"
-								value={field.state.value}
-								onBlur={field.handleBlur}
-								onChange={(event) => field.handleChange(event.target.value)}
-								aria-invalid={!field.state.meta.isValid}
-								maxLength={80}
-								autoComplete="off"
-							/>
-							<FieldError errors={field.state.meta.errors} />
-						</Field>
-					)}
-				</form.Field>
-				<form.Field name="modelId">
-					{(field) => (
-						<Field data-invalid={!field.state.meta.isValid || undefined}>
-							<FieldLabel htmlFor="agent-model">Model</FieldLabel>
-							<ModelCombobox
-								models={models}
-								value={field.state.value}
-								onChange={field.handleChange}
-							/>
-							<FieldDescription>
-								Priced Workers AI models with tool calling. Usage is charged at these rates.
-							</FieldDescription>
-							<FieldError errors={field.state.meta.errors} />
-						</Field>
-					)}
-				</form.Field>
-				{create.isError ? <FieldError>{create.error.message}</FieldError> : null}
-			</FieldGroup>
+			{/* shadcn's scrollable dialog: the fields scroll, the header and footer stay put (phones). */}
+			<div className="-mx-4 max-h-[50vh] overflow-y-auto px-4">
+				<FieldGroup>
+					<form.Field name="templateId">
+						{(field) => (
+							<FieldSet>
+								<FieldLegend variant="label">Template</FieldLegend>
+								<RadioGroup
+									value={field.state.value}
+									onValueChange={(id) => {
+										field.handleChange(id)
+										const template = templates.find((t) => t.id === id)
+										if (template?.modelId) form.setFieldValue('modelId', template.modelId)
+									}}
+								>
+									{templates.map((template) => (
+										<FieldLabel key={template.id} htmlFor={`template-${template.id}`}>
+											<Field orientation="horizontal">
+												<FieldContent>
+													<FieldTitle>{template.title}</FieldTitle>
+													<FieldDescription>{template.description}</FieldDescription>
+												</FieldContent>
+												<RadioGroupItem value={template.id} id={`template-${template.id}`} />
+											</Field>
+										</FieldLabel>
+									))}
+								</RadioGroup>
+								<FieldError errors={field.state.meta.errors} />
+							</FieldSet>
+						)}
+					</form.Field>
+					<form.Field name="name">
+						{(field) => (
+							<Field data-invalid={!field.state.meta.isValid || undefined}>
+								<FieldLabel htmlFor="agent-name">Name</FieldLabel>
+								<Input
+									id="agent-name"
+									value={field.state.value}
+									onBlur={field.handleBlur}
+									onChange={(event) => field.handleChange(event.target.value)}
+									aria-invalid={!field.state.meta.isValid}
+									maxLength={80}
+									autoComplete="off"
+								/>
+								<FieldError errors={field.state.meta.errors} />
+							</Field>
+						)}
+					</form.Field>
+					<form.Field name="modelId">
+						{(field) => (
+							<Field data-invalid={!field.state.meta.isValid || undefined}>
+								<FieldLabel htmlFor="agent-model">Model</FieldLabel>
+								<ModelCombobox
+									models={models}
+									value={field.state.value}
+									onChange={field.handleChange}
+								/>
+								<FieldDescription>
+									Priced Workers AI models with tool calling. Usage is charged at these rates.
+								</FieldDescription>
+								<FieldError errors={field.state.meta.errors} />
+							</Field>
+						)}
+					</form.Field>
+					{create.isError ? <FieldError>{create.error.message}</FieldError> : null}
+				</FieldGroup>
+			</div>
 			<DialogFooter className="mt-6">
 				<DialogClose asChild>
 					<Button variant="outline" type="button">
