@@ -1,2 +1,6 @@
-// @hare/definition: the zod AgentDefinition v1, its templates and resolve() land in unit A1.
-export {}
+export * from './capabilities'
+export * from './effort'
+export * from './json-schema'
+export * from './resolve'
+export * from './schema'
+export { ASSISTANT_INSTRUCTIONS, assistantTemplate } from './templates/assistant'

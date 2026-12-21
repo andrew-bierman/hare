@@ -1,0 +1,189 @@
+import { z } from 'zod'
+
+/** Reasoning efforts in increasing order, as the AI SDK's `reasoning` call option spells them. */
+export const REASONING_EFFORTS = [
+	'none',
+	'minimal',
+	'low',
+	'medium',
+	'high',
+	'xhigh',
+	'max',
+] as const
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
+/** The setting value for "send no effort; the provider's own default applies". Never shown as "no reasoning". */
+export const PROVIDER_DEFAULT = 'provider-default' as const
+export type EffortSetting = ReasoningEffort | typeof PROVIDER_DEFAULT
+
+/** Think's `messageConcurrency`: what a message sent while a reply runs does. */
+export const MESSAGE_CONCURRENCY = ['queue', 'latest', 'merge', 'debounce'] as const
+
+/** Added to the system prompt of a spoken turn only (from Tern `voice-bridge.ts`). */
+export const VOICE_TURN_INSTRUCTIONS =
+	'This turn is a voice call: your reply is spoken aloud. Answer in a few short, plain sentences, as you would say them. Use no markdown, lists, tables, code, links or emoji. If the answer needs any of those, say so briefly and offer to put the details in the chat instead.'
+
+// Defaults that let a definition stored before a field existed still parse. Whether the platform offers a
+// model (in model_catalog, priced, not deprecated) is checked on save against the live catalog, not here.
+export const DEFAULT_FALLBACK_MODEL = '@cf/google/gemma-4-26b-a4b-it'
+export const DEFAULT_STT_MODEL = '@cf/deepgram/flux'
+export const DEFAULT_TTS_MODEL = '@cf/deepgram/aura-1'
+export const DEFAULT_TTS_SPEAKER = 'asteria'
+
+/** Workers AI model id, `@cf/<author>/<model>` (or `@hf/…`). Gateway catalog ids (`<author>/<model>`) arrive with A9. */
+export type WorkersAiModelId = `@cf/${string}` | `@hf/${string}`
+// No regex flags: the pattern is copied verbatim into the JSON Schema native clients validate with.
+const MODEL_ID_PATTERN = /^@(cf|hf)\/[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.:@-]*$/
+export function isModelId(value: unknown): value is WorkersAiModelId {
+	return typeof value === 'string' && MODEL_ID_PATTERN.test(value)
+}
+const ModelId = z
+	.string()
+	.regex(
+		MODEL_ID_PATTERN,
+		'Not a Workers AI model id (@cf/<author>/<model>)',
+	) as unknown as z.ZodType<WorkersAiModelId, string>
+
+export function isTimeZone(value: string): boolean {
+	try {
+		new Intl.DateTimeFormat('en-US', { timeZone: value })
+		return true
+	} catch {
+		return false
+	}
+}
+
+const tokens = (min: number, max: number, dflt: number) =>
+	z.number().int().min(min).max(max).default(dflt)
+
+// Every object is strict: keys hare withholds (gateway id, env, provider keys, hook timeouts) are rejected,
+// never silently stored. Objects with only defaulted fields use prefault({}) so a missing section parses.
+export const AgentDefinitionV1 = z
+	.strictObject({
+		schema: z.literal('hare.agent/v1').default('hare.agent/v1'),
+		host: z.literal('chat').default('chat'),
+		name: z.string().min(1).max(80),
+		description: z.string().max(500).default(''),
+		model: z.strictObject({
+			id: ModelId,
+			/** Compaction summaries and the automatic fallback when `id` fails or times out (L4). */
+			fallbackId: ModelId.default(DEFAULT_FALLBACK_MODEL),
+			/** `provider-default` is explicit: shown as such, never as "no reasoning" (L1). */
+			reasoningEffort: z.enum([...REASONING_EFFORTS, PROVIDER_DEFAULT]).default(PROVIDER_DEFAULT),
+			/** After this the call is abandoned and `fallbackId` answers (L4). */
+			requestTimeoutMs: z.number().int().min(10_000).max(300_000).default(60_000),
+			/** Prefix-cache reuse on Workers AI across replicas. */
+			sessionAffinity: z.boolean().default(true),
+		}),
+		/** The read-only `role` context block. */
+		instructions: z.string().max(32_000),
+		memory: z
+			.strictObject({ enabled: z.boolean().default(true), maxTokens: tokens(100, 16_000, 4_000) })
+			.prefault({}),
+		blocks: z
+			.array(
+				z.strictObject({
+					label: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),
+					description: z.string().max(200),
+					maxTokens: tokens(100, 8_000, 1_000),
+					writable: z.boolean().default(true),
+					initial: z.string().max(8_000).default(''),
+				}),
+			)
+			.max(4)
+			.default([]),
+		session: z
+			.strictObject({
+				compactAfterTokens: tokens(4_000, 2_000_000, 80_000),
+				keepRecentTokens: tokens(1_000, 1_000_000, 20_000),
+				/** `reported`: compaction keys off the model's reported input tokens, not a char/4 estimate. */
+				trigger: z.enum(['reported', 'estimate']).default('reported'),
+				/** 0 turns the guard off. */
+				overflowGuardTokens: z
+					.union([z.literal(0), z.number().int().min(8_000).max(2_000_000)])
+					.default(100_000),
+			})
+			.prefault({})
+			.refine((s) => s.keepRecentTokens < s.compactAfterTokens, {
+				message: 'Keep fewer recent tokens than the compaction trigger',
+				path: ['keepRecentTokens'],
+			}),
+		loop: z
+			.strictObject({
+				maxSteps: z.number().int().min(1).max(25).default(10),
+				stallTimeoutMs: z.number().int().min(10_000).max(300_000).default(120_000),
+				/** Think's server-side queueing; the client may send while a reply runs (L6). */
+				messageConcurrency: z.enum(MESSAGE_CONCURRENCY).default('queue'),
+			})
+			.prefault({}),
+		tools: z
+			.strictObject({
+				toolSearch: z.boolean().default(true),
+				webSearch: z.boolean().default(true),
+				webFetch: z.boolean().default(true),
+				reminders: z.boolean().default(true),
+				historySearch: z.boolean().default(true),
+				workspace: z.boolean().default(false),
+				maxResultChars: tokens(500, 64_000, 8_000),
+			})
+			.prefault({}),
+		mcp: z
+			.strictObject({
+				servers: z
+					.array(
+						z.strictObject({
+							name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+							// Host checks (no IPs, no hare hosts) happen on save.
+							url: z.url({ protocol: /^https$/ }),
+						}),
+					)
+					.max(10)
+					.default([]),
+				connectTimeoutMs: z.number().int().min(0).max(15_000).default(5_000),
+			})
+			.prefault({}),
+		voice: z
+			.strictObject({
+				/** Calls also need the org's `voice_enabled`. */
+				enabled: z.boolean().default(false),
+				// Ids come from model_catalog (kind stt/tts) and are checked on save: no hardcoded lists (L5).
+				stt: z.strictObject({ model: ModelId.default(DEFAULT_STT_MODEL) }).prefault({}),
+				tts: z
+					.strictObject({
+						model: ModelId.default(DEFAULT_TTS_MODEL),
+						speaker: z.string().min(1).max(64).default(DEFAULT_TTS_SPEAKER),
+					})
+					.prefault({}),
+				keyterms: z.array(z.string().min(1).max(50)).max(100).default([]),
+				minTranscriptChars: z.number().int().min(0).max(50).default(2),
+				/** Strip markdown and emoji before speaking. */
+				plainSpeech: z.boolean().default(true),
+				turnInstructions: z.string().max(2_000).default(VOICE_TURN_INSTRUCTIONS),
+			})
+			.prefault({}),
+		limits: z.strictObject({ dailyCapUsd: z.number().min(0).max(1_000).default(5) }).prefault({}),
+		/** IANA zone; "today" for the daily cap is computed in it. */
+		timezone: z.string().refine(isTimeZone, 'Not an IANA time zone').default('UTC'),
+	})
+	.meta({ title: 'Hare agent definition v1', description: 'hare.agent/v1' })
+
+/** A stored, fully resolved definition (every default filled in). */
+export type AgentDefinition = z.output<typeof AgentDefinitionV1>
+/** What a client may send: defaulted fields are optional. */
+export type AgentDefinitionInput = z.input<typeof AgentDefinitionV1>
+
+/** Settings hare sets itself and never stores in a definition. Strict parsing rejects them. */
+export const WITHHELD_KEYS = [
+	'gatewayId',
+	'gateway',
+	'env',
+	'apiKey',
+	'getAIBinding',
+	'hookTimeout',
+	'chatRecovery',
+	'hydrationByteBudget',
+	'extensionLoader',
+] as const
+
+export function parseDefinition(value: unknown): AgentDefinition {
+	return AgentDefinitionV1.parse(value)
+}
