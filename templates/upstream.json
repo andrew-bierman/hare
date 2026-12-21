@@ -27,7 +27,10 @@
 		"mcp": { "kind": "demo", "hare": "deprecated demo" },
 		"mcp-client": { "kind": "template", "hare": "mcp-connector (T2)" },
 		"mcp-elicitation": { "kind": "demo", "hare": "demo" },
-		"mcp-elicitation-mrtr": { "kind": "demo", "hare": "demo (elicitation joins mcp-connector later)" },
+		"mcp-elicitation-mrtr": {
+			"kind": "demo",
+			"hare": "demo (elicitation joins mcp-connector later)"
+		},
 		"mcp-rpc-transport": { "kind": "demo", "hare": "demo" },
 		"mcp-server": { "kind": "demo", "hare": "demo" },
 		"mcp-worker": { "kind": "template", "hare": "mcp-server (T11)" },
