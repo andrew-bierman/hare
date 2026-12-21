@@ -1,55 +1,91 @@
-# Hare
+<p align="center">
+  <img src="docs/assets/logo.svg" width="96" alt="" />
+</p>
 
-A hosted builder for AI agents on the Cloudflare Agents SDK.
+<h1 align="center">Hare</h1>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![CI](https://github.com/andrew-bierman/hare/actions/workflows/ci.yml/badge.svg)](https://github.com/andrew-bierman/hare/actions/workflows/ci.yml)
+<p align="center">Build AI agents as config: models, tools, MCP, voice and sub-agents. Chat with them on the web, iPhone, iPad and Mac.</p>
 
-Hare lets you configure AI agents as versioned JSON definitions—instructions, models from a live catalog, tools, MCP servers, voice, approval rules, and spend caps—and chat with them by text or voice on the web, iPhone, iPad, and Mac. Every agent turn is metered against an append-only ledger with org and agent daily caps. The design goal is for every action to be reachable from every interface (web, native, API, MCP, CLI, and SDK) through one operations layer.
+<p align="center">
+  <a href="https://github.com/andrew-bierman/hare/actions/workflows/ci.yml"><img src="https://github.com/andrew-bierman/hare/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-18181b" alt="License: AGPL-3.0" /></a>
+</p>
 
-Live site: [hare.biermancollective.com](https://hare.biermancollective.com)
+<p align="center">
+  <a href="https://hare.biermancollective.com">Hosted app</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="docs/ROADMAP.md">Roadmap</a>
+</p>
 
-## What you can do today
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.webp" />
+  <img src="docs/assets/hero-light.webp" width="100%" alt="The Hare landing page" />
+</picture>
 
-- **Versioned agent configs (`hare.agent/v1`)** — Define instructions, model selection from a synced Workers AI catalog, effective reasoning effort, timeout/fallback behavior, compaction, and editable memory; save changes as immutable versions.
-- **Templates** — Start from built-in templates (`assistant`, `web-researcher`, `notes`, `planner`, `support`, `mcp-connector`, `voice-assistant`) with capability gating and locked fields.
-- **Tools & approvals** — Toggle built-in tools (tool search, web search, web fetch, reminders, history search, workspace) with result caps and per-tool / per-MCP-server approval rules (`always` / `ask` / `never` / `auto`).
-- **MCP client servers** — Connect agents to external MCP servers with per-member OAuth reconciliation.
-- **Voice calls** — Chat by voice on web and native apps using definition-selected Workers AI STT and TTS over `agents/voice` protocol v1, with idle call hangup.
-- **Metered spend & caps** — Track usage in an append-only integer micro-USD ledger with pre-turn and step gates, immediate per-turn cost display, `web_search` pricing, hourly reconciliation, and real refusal reasons for credits, caps, and suspension.
-- **Web app (`hare-web`)** — GitHub sign-in via Better Auth, orgs with invite links and members, chat with message queueing/retry/draft persistence, live-catalog settings, Home dashboard, org Usage page, and platform Admin page.
-- **Native SwiftUI app (`apps/hare-apple`)** — Universal iOS, iPadOS, and macOS app with OAuth PKCE sign-in, WebSocket chat, voice calls, and settings generated from the definition JSON Schema.
-- **Sub-agents & background runs** — Hand work to other agents in the org, inline or in the background with streamed progress, budgets, and spend rolled up to the parent's cap.
-- **Coming next** — One operations layer behind Elysia `/api/v1` + OpenAPI, MCP server, CLI & SDK (K1/K2), APNs push (S4), attachments (A15), scheduled tasks (A16), AI Gateway frontier models + BYOK (A9), and Stripe billing (B1). See [docs/ROADMAP.md](docs/ROADMAP.md).
+## What it is
+
+Hare turns an agent into a settings page. Pick a template, choose a model from a live catalog, switch on the tools you want, connect MCP servers, and start chatting. There is no code to write or deploy per agent.
+
+Every setting shows the value that is actually used, and every turn shows what it cost. Agents run on [Cloudflare's Agents SDK](https://developers.cloudflare.com/agents/), so an idle agent costs nothing.
+
+## Features
+
+- **Agents as config.** Instructions, model, tools, voice and approval rules live in one versioned definition. Every save is a new version you can go back to.
+- **Templates.** Start from an assistant, web researcher, notes keeper, planner, support agent, MCP connector or voice assistant.
+- **Live model catalog.** Models, reasoning effort and prices come from Cloudflare's catalog, not a hardcoded list.
+- **Tools and MCP.** Built-in web search, web fetch, reminders and history search, plus any remote MCP server with OAuth. Choose per tool whether the agent asks first.
+- **Voice.** Talk to an agent in a live call on web or native.
+- **Sub-agents.** An agent can hand work to other agents in your org, in the background, with progress streamed back.
+- **Spend you can see.** Per-turn cost in the chat, daily caps per agent and per org, and an append-only ledger behind it.
+- **Teams.** Organizations with Owner, Manager and Member roles, and invite links.
+
+<p align="center">
+  <img src="docs/assets/ios-home.webp" height="420" alt="Hare on iPhone: home with balance and agents" />
+  &nbsp;
+  <img src="docs/assets/ipad-agents.webp" height="420" alt="Hare on iPad: sidebar and agents list" />
+</p>
+
+## Quick start
+
+### Hosted
+
+Sign in at [hare.biermancollective.com](https://hare.biermancollective.com). Access is invite-only while billing is built.
+
+### Self-host
+
+Hare runs in your own Cloudflare account with GitHub or email sign-in, and nothing hosted-only is required. Fork the repo, then follow [docs/self-hosting.md](docs/self-hosting.md).
+
+### Develop
+
+```sh
+bun install
+bun run dev
+```
+
+Requires [Bun](https://bun.sh/). See [docs/development.md](docs/development.md) for tests, migrations and deploys.
 
 ## How it works
 
-Hare runs as two Cloudflare Workers plus a native SwiftUI client, so frequent web deploys do not restart live agent Durable Objects:
+Two Workers and a native client:
 
-- **`hare-web`** — TanStack Start SSR app on Workers handling the UI, Better Auth (with GitHub sign-in, orgs, and OAuth PKCE for native clients), `/api/v1` routes, and connect-token minting. Proxies `/agents/*` to `hare-agents` over a service binding.
-- **`hare-agents`** — Durable Object host running `HareChat` (`Think` + `agents/voice`), reading the active agent definition per turn, enforcing ledger gates, reconciling MCP servers, and running scheduled catalog refreshes (`0 */6 * * *`) and ledger reconciliation (`5 * * * *`).
-- **D1 (`hare-db`)** — Registry, auth tables, model catalog, and ledger entries accessed via Drizzle ORM (`@hare/data`).
-- **AI Gateway (`hare`)** — All model requests route through a named gateway with per-org and per-agent metadata for logging and budget tracking.
-- **`apps/hare-apple`** — Universal SwiftUI app powered by `HareKit`, connecting to `hare-web` for OAuth/REST and to `HareChat` over WebSocket.
-
-Key architectural constraints:
-
-- **One definition format** — Agent configs are validated against `hare.agent/v1` (`@hare/definition`) and stored as immutable versions. Both web and native settings derive from the same schema.
-- **Layered spend protection** — Pre-turn reservations and per-step charges run against an append-only micro-USD ledger with org and agent daily caps, backed by hourly reconciliation and AI Gateway metadata.
-- **Deferred DO updates** — `hare-agents` uses a 300s deferred code update strategy so busy agents finish in-flight turns before adopting new code.
-- **Auth & connect tokens** — Clients authenticate with `hare-web` (cookie session or OAuth PKCE) and exchange a short-lived EdDSA connect token before opening a WebSocket to `HareChat`.
+- **`hare-web`** is a TanStack Start app: the UI, sign-in, organizations and the `/api/v1` API.
+- **`hare-agents`** hosts each agent as a Durable Object, built on `Think` and `agents/voice`. It reads the current definition on every turn and checks spend caps before running.
+- **`apps/hare-apple`** is a SwiftUI app for iOS, iPadOS and macOS that talks to the same API.
+- **D1** stores agents, auth, the model catalog and the ledger. **AI Gateway** and **Workers AI** serve the models.
 
 ```mermaid
 flowchart LR
   Web["Browser"] --> HareWeb
-  Apple["iPhone / iPad / Mac<br/>(SwiftUI + HareKit)"] --> HareWeb
+  Apple["iPhone / iPad / Mac"] --> HareWeb
   Apple -- "WebSocket" --> HareAgents
 
   subgraph CF["Cloudflare"]
-    HareWeb["hare-web<br/>(TanStack Start + Better Auth)"]
-    HareAgents["hare-agents<br/>(HareChat: Think + agents/voice)"]
-    D1[("D1 hare-db<br/>(Drizzle)")]
-    AIG["AI Gateway<br/>(hare)"]
+    HareWeb["hare-web"]
+    HareAgents["hare-agents<br/>(Durable Objects)"]
+    D1[("D1")]
+    AIG["AI Gateway"]
     WAI["Workers AI"]
 
     HareWeb -- "service binding" --> HareAgents
@@ -59,72 +95,15 @@ flowchart LR
   end
 ```
 
-## Repo layout
+## Docs
 
-### Apps
-
-| Path | Description |
+| | |
 | --- | --- |
-| `apps/hare-web` | TanStack Start web app, Better Auth, OAuth provider, and API routes (Workers) |
-| `apps/hare-agents` | Durable Object host (`HareChat`: Think + `agents/voice`), cron triggers (Workers) |
-| `apps/hare-apple` | Universal SwiftUI app for iOS, iPadOS, and macOS plus `HareKit` |
-| `apps/web` | Legacy web app (being removed — see `D4` in [docs/ROADMAP.md](docs/ROADMAP.md)) |
-
-### Packages
-
-| Path | Description |
-| --- | --- |
-| `packages/data` | `@hare/data` — Drizzle schema, migrations, and queries for `hare-db` |
-| `packages/definition` | `@hare/definition` — Agent definition v1 Zod schema, templates, and `resolve()` |
-| `packages/kit` | `@hare/kit` — Shared agent helpers as plain functions |
-| `packages/templates` | `@hare/templates` — Template registry, capability gating, and locks |
-
-Legacy packages from the old app (being removed alongside `apps/web`): `agent`, `api`, `app`, `auth`, `checks`, `config`, `db`, `email`, `testing`, `tools`, `types`, `typescript-config`, `ui`.
-
-## Development
-
-Requires [Bun](https://bun.sh/) (`1.5.0` pinned in `package.json`).
-
-```sh
-bun install          # Install workspace dependencies
-bun run dev          # Start dev servers (Turbo)
-bun run typecheck    # TypeScript check across workspaces (Turbo)
-bun run lint         # Biome lint
-bun run fmt          # Biome format (write); use `bun run fmt:check` to verify
-bun run test         # Vitest unit/integration tests (workerd)
-bun run db:check     # Verify D1 migrations match the Drizzle schema
-```
-
-Run `bun run check` to execute `typecheck`, `lint`, `fmt:check`, and `test` together (mirrors CI). Use `bun run test` rather than `bun test` so tests run under Vitest + `@cloudflare/vitest-plugin`.
-
-Useful app-specific commands:
-
-```sh
-bun run --cwd apps/hare-web dev       # Run only hare-web locally
-bun run --cwd apps/hare-web test:e2e  # Run Playwright E2E tests for hare-web
-bun run db:sql-ratchet                # Check raw D1 SQL ratchet (run in CI)
-```
-
-Note: root `db:generate`, `db:migrate:*`, and `db:push` scripts still point at legacy `apps/web`. For the revamp schema, migrations live in `packages/data/migrations`.
-
-## Deploying
-
-Production deploys are automated through pull requests:
-
-1. Open a PR → CI (`.github/workflows/ci.yml`) runs lint, format check, `db:check`, raw SQL ratchet, typecheck, and unit tests.
-2. If the change includes D1 schema migrations (`packages/data/migrations`), apply them manually **before** merging by dispatching the **Database Migration** workflow (`.github/workflows/db-migrate.yml`).
-3. Merge to `main` → Cloudflare Workers Builds deploys automatically. Do **not** run `wrangler deploy` from a local shell.
-
-Native builds are uploaded to TestFlight via `.github/workflows/hare-apple-testflight.yml`.
-
-Self-hosting: see [docs/self-hosting.md](docs/self-hosting.md).
-
-## Roadmap
-
-Hare tracks merged work, open PRs, and upcoming units in [docs/ROADMAP.md](docs/ROADMAP.md).
-The target architecture and revamp specs live in [docs/revamp/](docs/revamp/), starting with [02-architecture.md](docs/revamp/02-architecture.md).
-Design changes prioritize one shared operations layer (`@hare/core`) across web, native, API, MCP, CLI, and SDK.
+| [Architecture](docs/revamp/02-architecture.md) | How the pieces fit and why |
+| [Self-hosting](docs/self-hosting.md) | Run Hare in your own Cloudflare account |
+| [Development](docs/development.md) | Local setup, tests, migrations and deploys |
+| [Roadmap](docs/ROADMAP.md) | What has shipped and what is next |
 
 ## License
 
-MIT License.
+[AGPL-3.0-or-later](LICENSE). If you run a modified Hare as a service, you share your changes under the same license.
