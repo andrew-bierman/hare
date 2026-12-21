@@ -48,3 +48,17 @@ test('a zero spend cap stops the next turn', async ({ page, member: _ }) => {
 	await page.getByRole('button', { name: 'Details' }).click()
 	await expect(page.getByText("This agent's daily spend cap is reached.")).toBeVisible()
 })
+
+test('an existing agent opens as a full chat, and Configure opens in a sheet', async ({
+	page,
+	member: _,
+}) => {
+	const agentId = await createAgent(page)
+	await page.goto(`/chat/${agentId}`)
+	await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+	await expect(page.getByRole('group', { name: 'Agent' })).toBeHidden()
+
+	await page.getByRole('button', { name: 'Configure' }).click()
+	const sheet = page.getByRole('dialog')
+	await expect(sheet.getByRole('group', { name: 'Agent' }).getByLabel('Name')).toBeVisible()
+})

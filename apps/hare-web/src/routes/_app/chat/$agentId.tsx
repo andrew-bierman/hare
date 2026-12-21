@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ClientOnly, createFileRoute, type ErrorComponentProps, Link } from '@tanstack/react-router'
-import { SettingsIcon, TriangleAlertIcon } from 'lucide-react'
+import { SlidersHorizontalIcon, TriangleAlertIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AgentConfigurePane } from '@/components/agent-configure-pane'
 import { Chat } from '@/components/chat'
@@ -17,6 +17,13 @@ import {
 	EmptyTitle,
 } from '@/components/ui/empty'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
+import {
+	Sheet,
+	SheetContent,
+	SheetDescription,
+	SheetHeader,
+	SheetTitle,
+} from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { VoiceCall } from '@/components/voice-call'
@@ -50,9 +57,11 @@ function AgentChatPage() {
 	const { session } = Route.useRouteContext()
 	const { name, timezone } = useAgentInfo()
 	const isMobile = useIsMobile()
-	const [mobileTab, setMobileTab] = useState<'chat' | 'configure'>(
-		search.setup === 1 ? 'configure' : 'chat',
-	)
+	// A just-created agent (?setup=1) shows configure and chat together for that visit. Every other
+	// time the chat has the whole screen and configuration opens in a sheet.
+	const settingUp = search.setup === 1
+	const [configureOpen, setConfigureOpen] = useState(false)
+	const [mobileTab, setMobileTab] = useState<'chat' | 'configure'>(settingUp ? 'configure' : 'chat')
 	const chatContainerRef = useRef<HTMLDivElement>(null)
 	const focusChat = useCallback(() => {
 		chatContainerRef.current?.querySelector('textarea')?.focus()
@@ -70,7 +79,7 @@ function AgentChatPage() {
 		<AgentConfigurePane
 			agentId={agentId}
 			userId={session.user.id}
-			showSetup={search.setup === 1}
+			showSetup={settingUp}
 			onSetupComplete={handleSetupComplete}
 		/>
 	)
@@ -93,13 +102,36 @@ function AgentChatPage() {
 					<SiteHeader title={name}>
 						<VoiceCall agentId={agentId} userId={session.user.id} agentName={name} />
 						<ConnectionBadge />
-						<Button variant="ghost" size="icon-sm" asChild>
-							<Link to="/settings/$agentId" params={{ agentId }} aria-label="All settings">
-								<SettingsIcon />
-							</Link>
-						</Button>
+						{settingUp ? null : (
+							<Button variant="outline" size="sm" onClick={() => setConfigureOpen(true)}>
+								<SlidersHorizontalIcon />
+								Configure
+							</Button>
+						)}
 					</SiteHeader>
-					{isMobile ? (
+					{!settingUp ? (
+						<>
+							{chatPane}
+							<Sheet open={configureOpen} onOpenChange={setConfigureOpen}>
+								<SheetContent className="w-full gap-0 sm:max-w-xl">
+									<SheetHeader className="border-b">
+										<SheetTitle>Configure {name}</SheetTitle>
+										<SheetDescription>
+											Changes apply to the next message.{' '}
+											<Link
+												to="/settings/$agentId"
+												params={{ agentId }}
+												className="underline underline-offset-4"
+											>
+												All settings
+											</Link>
+										</SheetDescription>
+									</SheetHeader>
+									<div className="min-h-0 flex-1">{configurePane}</div>
+								</SheetContent>
+							</Sheet>
+						</>
+					) : isMobile ? (
 						<Tabs
 							value={mobileTab}
 							onValueChange={(value) => setMobileTab(value as 'chat' | 'configure')}
