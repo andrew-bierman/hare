@@ -5,6 +5,14 @@
 	"compatibility_date": "2026-12-01",
 	"compatibility_flags": ["nodejs_compat"],
 	"observability": { "enabled": true },
+	// Secrets (wrangler secret put / .dev.vars): BETTER_AUTH_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET.
+	"vars": {
+		"BETTER_AUTH_URL": "https://hare.biermancollective.com",
+		// Sign-up is closed until billing lands: numeric GitHub user ids that may sign in (andrew-bierman).
+		"HARE_ALLOWED_GITHUB_IDS": "94939237",
+		// Better Auth user ids of platform admins; set after the first GitHub sign-in.
+		"HARE_ADMIN_USER_IDS": ""
+	},
 	"d1_databases": [
 		{
 			"binding": "DB",

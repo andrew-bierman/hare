@@ -1,0 +1,15 @@
+// hare-web bindings and vars (wrangler.jsonc) and secrets (docs/revamp/auth-setup.md).
+declare namespace Cloudflare {
+	interface Env {
+		DB: D1Database
+		BETTER_AUTH_SECRET?: string
+		/** Public origin of hare-web, e.g. https://hare.biermancollective.com. */
+		BETTER_AUTH_URL?: string
+		GITHUB_CLIENT_ID?: string
+		GITHUB_CLIENT_SECRET?: string
+		/** Comma-separated numeric GitHub user ids allowed to sign in. Empty means nobody. */
+		HARE_ALLOWED_GITHUB_IDS?: string
+		/** Comma-separated Better Auth user ids that are platform admins. */
+		HARE_ADMIN_USER_IDS?: string
+	}
+}
