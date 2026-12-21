@@ -177,6 +177,19 @@ struct APIClientTests {
 		#expect(request.url?.path == "/api/v1/orgs/o1/agents/a1/connect-token")
 	}
 
+	@Test func saveVersionPostsTheDefinition() async throws {
+		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: nil, expiresAt: .distantFuture))
+		let transport = FakeTransport { _ in (200, #"{"versionId":"v","versionNumber":3}"#) }
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		let saved = try await client.saveVersion(orgId: "o1", agentId: "a1", definition: ["name": "N"])
+		#expect(saved.versionNumber == 3)
+		let request = try #require(await transport.requests.first)
+		#expect(request.httpMethod == "POST")
+		#expect(request.url?.path == "/api/v1/orgs/o1/agents/a1/versions")
+		#expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+		#expect(try JSONDecoder().decode(JSONValue.self, from: #require(request.httpBody)) == ["definition": ["name": "N"]])
+	}
+
 	@Test func signOutClearsTheStore() async throws {
 		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: "rt", expiresAt: .distantFuture))
 		let client = APIClient(baseURL: base, store: store, transport: FakeTransport { _ in (200, "{}") })

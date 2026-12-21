@@ -17,6 +17,12 @@ public protocol HareClient: Sendable {
 	func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket
 	/// Opens a second socket to the same agent for a voice call, with its own fresh connect token.
 	func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket
+	func catalog(_ kind: CatalogKind) async throws -> [CatalogModel]
+	/// The published definition JSON Schema (input) that the settings form is built from.
+	func definitionSchema() async throws -> JSONValue
+	func agentDefinition(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentDefinitionResponse
+	/// Saves `definition` as the agent's new active version; the server validates it as web settings do.
+	func saveVersion(orgId: Org.ID, agentId: Agent.ID, definition: JSONValue) async throws -> SaveVersionResponse
 }
 
 /// Fixed data for previews and tests.
@@ -37,8 +43,11 @@ public actor StubHareClient: HareClient {
 
 	private var signedIn: Bool
 
-	public init(signedIn: Bool = false) {
+	private let schema: JSONValue
+
+	public init(signedIn: Bool = false, schema: JSONValue = [:]) {
 		self.signedIn = signedIn
+		self.schema = schema
 	}
 
 	public func hasSession() async -> Bool { signedIn }
@@ -60,6 +69,58 @@ public actor StubHareClient: HareClient {
 
 	public func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket {
 		throw URLError(.unsupportedURL)
+	}
+
+	public static let sampleCatalog: [CatalogKind: [CatalogModel]] = [
+		.chat: [
+			CatalogModel(
+				id: "@cf/moonshotai/kimi-k2.6", label: "kimi-k2.6", price: ["input": 600_000, "output": 2_500_000],
+				contextWindow: 256_000, efforts: ["low", "medium", "high"]),
+			CatalogModel(
+				id: "@cf/google/gemma-4-26b-a4b-it", label: "gemma-4-26b-a4b-it",
+				price: ["input": 100_000, "output": 300_000], contextWindow: 128_000),
+		],
+		.tts: [
+			CatalogModel(
+				id: "@cf/deepgram/aura-1", label: "aura-1", price: ["per 1k characters": 15000],
+				voices: ["asteria", "luna"]),
+		],
+		.stt: [CatalogModel(id: "@cf/deepgram/flux", label: "flux", price: ["per audio minute": 5200])],
+	]
+
+	private var versions: [Agent.ID: (Int, JSONValue)] = [:]
+
+	public func catalog(_ kind: CatalogKind) async throws -> [CatalogModel] {
+		Self.sampleCatalog[kind] ?? []
+	}
+
+	/// The definition schema to build the form from; empty (every row read-only) unless one is given.
+	public func definitionSchema() async throws -> JSONValue { schema }
+
+	public func agentDefinition(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentDefinitionResponse {
+		let agent = Self.sampleAgents[orgId]?.first { $0.id == agentId }
+		let (version, definition) = versions[agentId] ?? (1, [
+			"schema": "hare.agent/v1", "host": "chat", "name": .string(agent?.name ?? agentId), "description": "",
+			"model": [
+				"id": .string(agent?.modelId ?? "@cf/moonshotai/kimi-k2.6"), "fallbackId": "@cf/google/gemma-4-26b-a4b-it",
+				"reasoningEffort": "provider-default", "requestTimeoutMs": 60000, "sessionAffinity": true,
+			],
+			"instructions": "You are a helpful assistant.",
+			"memory": ["enabled": true, "maxTokens": 4000],
+			"tools": ["toolSearch": true, "webSearch": true, "webFetch": true, "reminders": true, "historySearch": true,
+				"workspace": false, "maxResultChars": 8000],
+			"limits": ["dailyCapUsd": 5], "timezone": "UTC",
+		])
+		let canEdit = Self.sampleOrgs.first { $0.id == orgId }?.role != .member
+		return AgentDefinitionResponse(
+			agent: .init(id: agentId, name: agent?.name ?? agentId, version: version), canEdit: canEdit,
+			definition: definition, sent: .init(model: "low", fallback: "provider-default"))
+	}
+
+	public func saveVersion(orgId: Org.ID, agentId: Agent.ID, definition: JSONValue) async throws -> SaveVersionResponse {
+		let next = (versions[agentId]?.0 ?? 1) + 1
+		versions[agentId] = (next, definition)
+		return SaveVersionResponse(versionId: "v\(next)", versionNumber: next)
 	}
 }
 
