@@ -13,8 +13,10 @@
 		"AI_GATEWAY_ID": "hare",
 		// Tags each gateway log entry, so production and preview spend can be told apart.
 		"HARE_ENV": "production",
-		// Base cost of one web_search tool call in integer micro-USD, before the org's markup.
-		"HARE_WEB_SEARCH_MICRO_USD": "5000"
+		// Base cost of one web_search tool call in integer micro-USD, before the org's markup. agents/websearch
+		// defaults to Ceramic, billed through AI Gateway at its list price, $0.25 per 1,000 requests
+		// (https://developers.cloudflare.com/web-search/providers/). Change this if the provider changes.
+		"HARE_WEB_SEARCH_MICRO_USD": "250"
 	},
 	"version_metadata": { "binding": "CF_VERSION_METADATA" },
 	"d1_databases": [
