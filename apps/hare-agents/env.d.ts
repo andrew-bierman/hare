@@ -6,6 +6,7 @@ interface __BaseEnv_Env {
 	CF_VERSION_METADATA: WorkerVersionMetadata
 	HARE_MODE?: string
 	HARE_WEB_ORIGIN?: string
+	HARE_AGENTS_ORIGIN?: string
 	AI_GATEWAY_ID?: string
 	HARE_ENV: 'production'
 	HARE_WEB_SEARCH_MICRO_USD?: string
@@ -26,7 +27,11 @@ declare namespace NodeJS {
 	interface ProcessEnv extends StringifyValues<
 		Pick<
 			Cloudflare.Env,
-			'HARE_WEB_ORIGIN' | 'AI_GATEWAY_ID' | 'HARE_ENV' | 'HARE_WEB_SEARCH_MICRO_USD'
+			| 'HARE_WEB_ORIGIN'
+			| 'HARE_AGENTS_ORIGIN'
+			| 'AI_GATEWAY_ID'
+			| 'HARE_ENV'
+			| 'HARE_WEB_SEARCH_MICRO_USD'
 		>
 	> {}
 }

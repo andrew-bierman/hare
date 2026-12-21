@@ -98,9 +98,10 @@ function opRoute<
 				: opts.hasBody
 					? ctx.body
 					: undefined
-			const hareHost =
+			const requestHost =
 				(ctx.request.headers.get('host') ?? '').split(':')[0] || new URL(ctx.request.url).hostname
-			return invoke(op, { ...deps, hareHost }, principal, rawInput, ctx.params.orgId)
+			const hareHosts = [...(deps.hareHosts ?? []), requestHost].filter(Boolean)
+			return invoke(op, { ...deps, hareHosts }, principal, rawInput, ctx.params.orgId)
 		},
 		hook: {
 			...(opts.hasBody ? { body: opts.bodySchema ?? op.input } : {}),

@@ -145,7 +145,7 @@ export async function saveAgentVersion(options: {
 	agentId: string
 	userId: string
 	definition: unknown
-	hareHost: string
+	hareHosts: readonly string[]
 }) {
 	await getAgentInOrg(options)
 	const parsed = AgentDefinitionV1.safeParse(options.definition)
@@ -174,7 +174,7 @@ export async function saveAgentVersion(options: {
 	if (!catalog.stt.some((m) => m.id === def.voice.stt.model))
 		throw bad('That speech-to-text model is not offered.')
 	for (const server of def.mcp.servers) {
-		const problem = mcpUrlProblem(server.url, options.hareHost)
+		const problem = mcpUrlProblem(server.url, { hareHosts: options.hareHosts })
 		if (problem) throw bad(`MCP server ${server.name}: ${problem}.`)
 	}
 	if (def.subAgents.agents.length > 0) {
@@ -332,7 +332,7 @@ export const saveAgentVersionOp = defineOperation({
 			agentId: input.agentId,
 			userId: ctx.principal.user.id,
 			definition: input.definition,
-			hareHost: ctx.hareHost ?? '',
+			hareHosts: ctx.hareHosts ?? [],
 		})
 	},
 })

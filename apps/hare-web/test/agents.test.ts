@@ -258,7 +258,7 @@ describe('agent settings', () => {
 		const save = (definition: unknown, principal = o.principal, orgId = o.organizationId) =>
 			invoke(
 				saveAgentVersionOp,
-				{ db, hareHost: 'hare.example.com' },
+				{ db, hareHosts: ['hare.example.com'] },
 				principal,
 				{ agentId: id, definition },
 				orgId,
@@ -360,7 +360,7 @@ describe('agent settings', () => {
 		await expect(
 			invoke(
 				saveAgentVersionOp,
-				{ db, hareHost: 'hare.example.com' },
+				{ db, hareHosts: ['hare.example.com'] },
 				outsiderPrincipal,
 				{ agentId: id, definition: def },
 				organizationId,
@@ -369,7 +369,7 @@ describe('agent settings', () => {
 		await expect(
 			invoke(
 				saveAgentVersionOp,
-				{ db, hareHost: 'hare.example.com' },
+				{ db, hareHosts: ['hare.example.com'] },
 				null,
 				{ agentId: id, definition: def },
 				organizationId,
@@ -395,13 +395,28 @@ describe('agent settings', () => {
 			[{ ...def, unknownKey: 1 }, 'Unrecognized key'],
 		]
 		for (const [definition, message] of bad) await expect(save(definition)).rejects.toThrow(message)
-		expect(mcpUrlProblem('https://mcp.hare.example.com/x', 'hare.example.com')).toMatch('hare')
-		expect(mcpUrlProblem('https://localhost/x', 'hare.example.com')).toMatch('public')
-		expect(mcpUrlProblem('http://mcp.example.org/x', 'hare.example.com')).toMatch('https')
-		expect(mcpUrlProblem('https://mcp.example.org/sse', 'hare.example.com')).toBeNull()
-		expect(mcpUrlProblem('https://other.biermancollective.com/mcp', 'hare.test')).toMatch('hare')
-		expect(mcpUrlProblem('https://api.cloudflare.com/client/v4', 'hare.test')).toMatch('hare')
-		expect(mcpUrlProblem('https://[::1]/mcp', 'hare.test')).toMatch('IP')
+		const hosted = {
+			hareHosts: ['hare.biermancollective.com', 'hare-agents.biermancollective.com'],
+		}
+		expect(
+			mcpUrlProblem('https://mcp.hare.example.com/x', { hareHosts: ['hare.example.com'] }),
+		).toMatch('hare')
+		expect(mcpUrlProblem('https://localhost/x', { hareHosts: ['hare.example.com'] })).toMatch(
+			'public',
+		)
+		expect(mcpUrlProblem('http://mcp.example.org/x', { hareHosts: ['hare.example.com'] })).toMatch(
+			'https',
+		)
+		expect(
+			mcpUrlProblem('https://mcp.example.org/sse', { hareHosts: ['hare.example.com'] }),
+		).toBeNull()
+		expect(mcpUrlProblem('https://pigeon.biermancollective.com/mcp', hosted)).toBeNull()
+		expect(mcpUrlProblem('https://hare.biermancollective.com/mcp', hosted)).toMatch('hare')
+		expect(mcpUrlProblem('https://hare-agents.biermancollective.com/mcp', hosted)).toMatch('hare')
+		expect(
+			mcpUrlProblem('https://api.cloudflare.com/client/v4', { hareHosts: ['hare.test'] }),
+		).toMatch('hare')
+		expect(mcpUrlProblem('https://[::1]/mcp', { hareHosts: ['hare.test'] })).toMatch('IP')
 	})
 
 	it('rejects self, unknown, other-org, suspended and duplicate sub-agent ids on save', async () => {

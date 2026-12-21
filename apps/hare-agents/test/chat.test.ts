@@ -793,7 +793,7 @@ describe('MCP servers', () => {
 		// serveFakes' stand-in is already a spy; this returns it, so nothing is restored here.
 		const fetches = vi.spyOn(globalThis, 'fetch')
 		const from = fetches.mock.calls.length
-		const hosts = ['10.0.0.1', 'mcp.internal', 'mcp.hare.test', 'x.biermancollective.com']
+		const hosts = ['10.0.0.1', 'mcp.internal', 'mcp.hare.test', 'api.cloudflare.com']
 		const agentId = await seedAgent(
 			mcp(...hosts.map((host, i) => ({ name: `s${i}`, url: `https://${host}/mcp` }))),
 		)

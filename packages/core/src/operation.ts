@@ -53,8 +53,8 @@ export interface OperationDeps {
 	ai?: ModelSearch
 	background?: (promise: Promise<unknown>) => void
 	live?: ReadonlySet<Capability>
-	/** Request hostname for blocking MCP URLs pointing back at hare itself. */
-	hareHost?: string
+	/** Configured hosts (or URL origins) hare owns, plus request host, blocked as MCP URLs. */
+	hareHosts?: readonly string[]
 	mode?: HareMode
 	/** Whether the public landing page shows pricing (env.HARE_LAUNCHED === 'true'). */
 	launched?: boolean
