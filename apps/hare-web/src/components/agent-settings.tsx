@@ -9,7 +9,6 @@ import {
 	mcpApprovalHint,
 	type ToolApprovalGroup,
 } from '@hare/definition'
-import { formatCapReset } from '@hare/kit/browser'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly, useRouteContext } from '@tanstack/react-router'
 import {
@@ -23,6 +22,7 @@ import { Suspense, useId, useState } from 'react'
 import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
 import { useAppForm } from '@/components/settings-fields'
+import { useCapResetText } from '@/components/local-time'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -125,6 +125,7 @@ export function AgentSettingsForm({
 	const { agent, definition, options, canEdit } = settings
 	const { session } = useRouteContext({ from: '/_app' })
 	const orgId = session.session.activeOrganizationId ?? ''
+	const capResetText = useCapResetText(settings.orgTimezone)
 	const queryClient = useQueryClient()
 	const save = useMutation({
 		mutationFn: (def: AgentDefinition) => saveAgentRequest(orgId, agent.id, def),
@@ -530,7 +531,7 @@ export function AgentSettingsForm({
 									{(f) => (
 										<f.NumberField
 											label="Daily spend cap (USD)"
-											hint={`The most this agent may be charged in a day, as billed (markup included). A turn stops after the step that reaches it; 0 stops every turn. ${formatCapReset(settings.orgTimezone)}`}
+											hint={`The most this agent may be charged in a day, as billed (markup included). A turn stops after the step that reaches it; 0 stops every turn. ${capResetText}`}
 											step={0.5}
 										/>
 									)}
