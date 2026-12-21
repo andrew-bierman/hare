@@ -15,6 +15,13 @@ public struct Me: Codable, Hashable, Sendable {
 		public let name: String
 		public let email: String
 		public let image: String?
+
+		public init(id: String, name: String, email: String, image: String?) {
+			self.id = id
+			self.name = name
+			self.email = email
+			self.image = image
+		}
 	}
 
 	public let user: User

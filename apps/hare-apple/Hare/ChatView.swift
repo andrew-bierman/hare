@@ -18,16 +18,20 @@ struct ChatView: View {
 			}
 		}
 		.navigationTitle(agent.name)
+		#if os(iOS)
+			.navigationBarTitleDisplayMode(.inline)
+		#endif
 		.toolbar {
 			ToolbarItem(placement: .primaryAction) {
-				Button("Settings", systemImage: "gearshape") { showsSettings = true }
+				Button("Settings", systemImage: "gearshape") { showsSettings.toggle() }
+					.keyboardShortcut("i", modifiers: [.command, .option])
+					.help("Agent Settings")
 			}
 		}
-		.sheet(isPresented: $showsSettings) {
-			AgentSettingsView(agent: agent, session: session)
-				#if os(macOS)
-					.frame(minWidth: 560, minHeight: 640)
-				#endif
+		// A sheet on iPhone, an inspector column on iPad and Mac.
+		.inspector(isPresented: $showsSettings) {
+			AgentSettingsView(agent: agent, session: session) { showsSettings = false }
+				.inspectorColumnWidth(min: 320, ideal: 380, max: 520)
 		}
 		.task(id: agent.id) {
 			let session = model.chatSession(for: agent)

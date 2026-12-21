@@ -3,7 +3,15 @@ import SwiftUI
 
 @main
 struct HareApp: App {
-	@State private var model = AppModel(client: APIClient(baseURL: HareApp.baseURL))
+	@State private var model = AppModel(client: HareApp.client, webURL: HareApp.baseURL)
+
+	/// `-HareStubData YES` (Debug only) runs on `StubHareClient`'s sample data, for screenshots and UI work.
+	static var client: any HareClient {
+		#if DEBUG
+			if UserDefaults.standard.bool(forKey: "HareStubData") { return StubHareClient(signedIn: true) }
+		#endif
+		return APIClient(baseURL: baseURL)
+	}
 
 	/// hare-web's origin. Override with the `HARE_BASE_URL` environment variable (Xcode scheme) or user
 	/// default to sign in against a local hare-web; it must equal that server's `BETTER_AUTH_URL`.
@@ -18,6 +26,48 @@ struct HareApp: App {
 			RootView()
 				.environment(model)
 				.task { await model.restore() }
+		}
+		.commands {
+			SidebarCommands()
+			InspectorCommands()
+			HareCommands(model: model)
+		}
+		#if os(macOS)
+			Settings {
+				if model.isSignedIn {
+					AccountView()
+						.frame(width: 420)
+						.environment(model)
+				} else {
+					ContentUnavailableView("Not Signed In", systemImage: "person.crop.circle")
+						.frame(width: 420, height: 240)
+				}
+			}
+		#endif
+	}
+}
+
+/// Menu bar and keyboard shortcuts: refresh, and switching organizations.
+private struct HareCommands: Commands {
+	let model: AppModel
+
+	var body: some Commands {
+		CommandGroup(after: .sidebar) {
+			Button("Refresh") { Task { await model.refresh() } }
+				.keyboardShortcut("r")
+				.disabled(!model.isSignedIn)
+		}
+		CommandMenu("Organization") {
+			ForEach(Array(model.orgs.prefix(9).enumerated()), id: \.element.id) { index, org in
+				Toggle(org.name, isOn: Binding(
+					get: { model.selectedOrgID == org.id },
+					set: { if $0 { model.selectedOrgID = org.id } }
+				))
+				.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command, .control])
+			}
+			if !model.orgs.isEmpty { Divider() }
+			Button("Sign Out") { Task { await model.signOut() } }
+				.disabled(!model.isSignedIn)
 		}
 	}
 }

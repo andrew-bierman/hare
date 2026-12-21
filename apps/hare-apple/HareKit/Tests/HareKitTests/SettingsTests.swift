@@ -43,7 +43,7 @@ struct SettingsFormTests {
 			Issue.record("mcp.servers is not a list")
 			return
 		}
-		#expect(servers.keys == ["name", "url"])
+		#expect(servers.keys == ["name", "url", "approval"])
 		#expect(servers.maxItems == 10)
 	}
 

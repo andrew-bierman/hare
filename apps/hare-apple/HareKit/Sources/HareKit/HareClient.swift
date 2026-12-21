@@ -11,6 +11,8 @@ public protocol HareClient: Sendable {
 	func signIn(using authenticate: WebAuthenticate) async throws
 	func signOut() async
 	func orgs() async throws -> [Org]
+	/// The signed-in user (`GET /api/v1/me`), for the Account screen.
+	func currentUser() async throws -> Me.User?
 	func agents(orgId: Org.ID) async throws -> [Agent]
 	func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken
 	/// Opens the agent WebSocket for the signed-in member, with a fresh connect token.
@@ -23,6 +25,10 @@ public protocol HareClient: Sendable {
 	func agentDefinition(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentDefinitionResponse
 	/// Saves `definition` as the agent's new active version; the server validates it as web settings do.
 	func saveVersion(orgId: Org.ID, agentId: Agent.ID, definition: JSONValue) async throws -> SaveVersionResponse
+}
+
+extension HareClient {
+	public func currentUser() async throws -> Me.User? { nil }
 }
 
 /// Fixed data for previews and tests.
@@ -54,6 +60,9 @@ public actor StubHareClient: HareClient {
 	public func signIn(using authenticate: WebAuthenticate) async throws { signedIn = true }
 	public func signOut() async { signedIn = false }
 	public func orgs() async throws -> [Org] { Self.sampleOrgs }
+	public func currentUser() async throws -> Me.User? {
+		Me.User(id: "user_stub", name: "Ada Lovelace", email: "ada@example.com", image: nil)
+	}
 
 	public func agents(orgId: Org.ID) async throws -> [Agent] {
 		Self.sampleAgents[orgId] ?? []

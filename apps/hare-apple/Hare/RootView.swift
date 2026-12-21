@@ -1,44 +1,61 @@
 import HareKit
 import SwiftUI
 
-/// Sign-in until there is a session, then orgs → agents → chat.
+/// Sign-in until there is a session, then the app: tabs on iPhone, a split view on iPad and Mac.
 struct RootView: View {
 	@Environment(AppModel.self) private var model
 
 	var body: some View {
 		if model.isSignedIn {
-			MainSplitView()
+			MainView()
 		} else {
 			SignInView()
 		}
 	}
 }
 
-struct MainSplitView: View {
+/// The top-level destinations, shared by the iPhone tabs and the iPad and Mac sidebar.
+enum AppSection: String, Hashable, CaseIterable {
+	case home, agents, members, usage, account
+
+	var title: LocalizedStringKey {
+		switch self {
+		case .home: "Home"
+		case .agents: "Agents"
+		case .members: "Members"
+		case .usage: "Usage"
+		case .account: "Account"
+		}
+	}
+
+	var systemImage: String {
+		switch self {
+		case .home: "house"
+		case .agents: "person.2"
+		case .members: "person.3"
+		case .usage: "chart.bar"
+		case .account: "person.crop.circle"
+		}
+	}
+}
+
+struct MainView: View {
 	@Environment(AppModel.self) private var model
+	#if os(iOS)
+		@Environment(\.horizontalSizeClass) private var sizeClass
+	#endif
 
 	var body: some View {
-		@Bindable var model = model
-		NavigationSplitView {
-			List(model.orgs, selection: $model.selectedOrgID) { org in
-				Text(org.name)
-			}
-			.navigationTitle("Organizations")
-			.toolbar {
-				ToolbarItem {
-					Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") {
-						Task { await model.signOut() }
-					}
+		Group {
+			#if os(iOS)
+				if sizeClass == .compact {
+					AppTabView()
+				} else {
+					AppSplitView()
 				}
-			}
-		} content: {
-			AgentsList()
-		} detail: {
-			if let agent = model.selectedAgent {
-				ChatView(agent: agent)
-			} else {
-				ContentUnavailableView("Select an Agent", systemImage: "bubble.left.and.bubble.right")
-			}
+			#else
+				AppSplitView()
+			#endif
 		}
 		.task(id: model.selectedOrgID) {
 			await model.loadAgents()
@@ -57,9 +74,25 @@ struct MainSplitView: View {
 	}
 }
 
+/// Switches the organization everything else shows. Hidden with a single org.
+struct OrgPicker: View {
+	@Environment(AppModel.self) private var model
+
+	var body: some View {
+		@Bindable var model = model
+		if model.orgs.count > 1 {
+			Picker("Organization", systemImage: "building.2", selection: $model.selectedOrgID) {
+				ForEach(model.orgs) { org in
+					Text(org.name).tag(Optional(org.id))
+				}
+			}
+		}
+	}
+}
+
 #Preview {
 	let model = AppModel(client: StubHareClient(signedIn: true))
-	return MainSplitView()
+	return MainView()
 		.environment(model)
 		.task { await model.restore() }
 }

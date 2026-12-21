@@ -8,6 +8,8 @@ import Testing
 struct ProtocolFixtureTests {
 	static let directory = ContractTests.repoRoot.appending(path: "apps/hare-agents/test/fixtures/protocol")
 	static let scenarios = ["text", "tool-call", "reasoning", "error", "regenerate", "queue", "stop", "resume", "history", "voice"]
+	/// Recorded but not replayed yet: the tool-approval continuation (`cf_agent_tool_approval`) has no native UI.
+	static let notYetReplayed = ["approval"]
 
 	static func fixture(_ name: String) throws -> JSONValue {
 		try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: directory.appending(path: "\(name).json")))
@@ -20,7 +22,7 @@ struct ProtocolFixtureTests {
 
 	@Test func everyScenarioIsRecorded() throws {
 		let files = try FileManager.default.contentsOfDirectory(atPath: Self.directory.path())
-		#expect(Set(files.filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }) == Set(Self.scenarios))
+		#expect(Set(files.filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }) == Set(Self.scenarios + Self.notYetReplayed))
 	}
 
 	/// The Swift reducer builds the same `UIMessage` JSON the AI SDK's reducer built from the same frames.
