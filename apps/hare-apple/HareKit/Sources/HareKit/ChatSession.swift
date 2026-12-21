@@ -30,6 +30,8 @@ public final class ChatSession {
 	public private(set) var older: [UIMessage] = []
 	/// Messages waiting behind the reply in progress.
 	public private(set) var queuedIDs: Set<String> = []
+	/// Sub-agent runs under this thread's tool calls (`agent-tool-event`), live while this socket is open.
+	public private(set) var subAgents = SubAgentRuns()
 	/// The reply streaming now, as the chunks so far describe it.
 	public private(set) var streaming: UIMessage?
 	/// The last turn's error, until the next send or retry.
@@ -292,6 +294,8 @@ public final class ChatSession {
 		case "cf_agent_use_chat_response":
 			guard let id = frame["id"]?.string else { return }
 			handleResponse(id: id, frame: frame)
+		case "agent-tool-event":
+			subAgents.apply(frame)
 		case "cf_agent_message_updated":
 			// The agent changed a stored message in place, such as a tool part after an approval.
 			guard let raw = frame["message"], let updated = try? Self.decode(UIMessage.self, from: raw) else { return }

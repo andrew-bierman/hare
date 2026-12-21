@@ -204,6 +204,9 @@ private struct ToolRow: View {
 			} label: {
 				Label(UIPart.toolTitle(tool.name), systemImage: icon)
 			}
+			ForEach(session?.subAgents.runs(forToolCall: tool.toolCallId) ?? []) { run in
+				SubAgentRow(run: run)
+			}
 			if tool.needsApproval {
 				Text("\(UIPart.toolTitle(tool.name)) needs your approval to run.")
 					.font(.callout)
@@ -232,6 +235,64 @@ private struct ToolRow: View {
 	}
 }
 
+/// A sub-agent working for a tool call: its status, progress and live text, then its answer or error.
+private struct SubAgentRow: View {
+	let run: SubAgentRun
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 4) {
+			Label {
+				Text(run.name)
+				Text(statusText)
+			} icon: {
+				if run.status == .running {
+					ProgressView().controlSize(.small)
+				} else {
+					Image(systemName: icon)
+				}
+			}
+			if run.status == .running {
+				if let progress = run.progress {
+					if let fraction = progress.fraction {
+						ProgressView(progress.text, value: fraction)
+					} else {
+						Text(progress.text).font(.caption).foregroundStyle(.secondary)
+					}
+				}
+				if !run.text.isEmpty {
+					Text(run.text).font(.callout).foregroundStyle(.secondary).lineLimit(4)
+				}
+			}
+			if let error = run.error {
+				Text(error).font(.callout).foregroundStyle(.red)
+			}
+			if run.status == .completed, let summary = run.summary {
+				Text(summary).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+			}
+		}
+	}
+
+	private var statusText: String {
+		let status = switch run.status {
+		case .running: "Working"
+		case .completed: "Done"
+		case .error: "Failed"
+		case .aborted: "Stopped"
+		case .interrupted: "Interrupted"
+		}
+		return run.reason.map { "\(status) (\($0))" } ?? status
+	}
+
+	private var icon: String {
+		switch run.status {
+		case .running: "hourglass"
+		case .completed: "checkmark.circle"
+		case .error, .interrupted: "exclamationmark.triangle"
+		case .aborted: "stop.circle"
+		}
+	}
+}
+
 private struct PartView: View {
 	let part: UIPart
 
@@ -250,6 +311,13 @@ private struct PartView: View {
 			ToolRow(tool: tool)
 		case .stepStart:
 			EmptyView()
+		case .data("agent-progress", let data):
+			let progress = AgentProgress(data)
+			if let fraction = progress.fraction {
+				ProgressView(progress.text, value: fraction)
+			} else {
+				Label(progress.text, systemImage: "hourglass").foregroundStyle(.secondary)
+			}
 		case .data(let name, let data):
 			Label(data["text"]?.string ?? data["message"]?.string ?? name, systemImage: "info.circle")
 				.foregroundStyle(.secondary)

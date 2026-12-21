@@ -7,7 +7,7 @@ import Testing
 /// (`apps/hare-agents/test/fixtures/protocol`, see `docs/revamp/05-client-protocol.md`).
 struct ProtocolFixtureTests {
 	static let directory = ContractTests.repoRoot.appending(path: "apps/hare-agents/test/fixtures/protocol")
-	static let scenarios = ["text", "tool-call", "reasoning", "error", "regenerate", "queue", "stop", "resume", "history", "voice", "approval"]
+	static let scenarios = ["text", "tool-call", "reasoning", "error", "regenerate", "queue", "stop", "resume", "history", "voice", "approval", "sub-agent"]
 
 	static func fixture(_ name: String) throws -> JSONValue {
 		try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: directory.appending(path: "\(name).json")))
@@ -68,7 +68,7 @@ struct ProtocolFixtureTests {
 
 	/// Feeding a recorded socket's frames to a session ends with the thread the agent last sent.
 	@MainActor
-	@Test(arguments: ["text", "tool-call", "reasoning", "regenerate", "queue", "stop", "resume", "approval"])
+	@Test(arguments: ["text", "tool-call", "reasoning", "regenerate", "queue", "stop", "resume", "approval", "sub-agent"])
 	func aSessionEndsWithTheAgentsThread(_ scenario: String) throws {
 		let fixture = try Self.fixture(scenario)
 		let session = ChatSession(agentID: "fixture-\(scenario)", connector: { throw CancellationError() }, defaults: TestDefaults.make())
@@ -95,6 +95,28 @@ struct ProtocolFixtureTests {
 		#expect(assistants.count == 1)
 		let done = assistants.flatMap(\.uiParts).compactMap { if case .tool(let t) = $0 { t } else { nil } }
 		#expect(done.contains { $0.approved == true && $0.state == "output-available" })
+	}
+
+	/// A sub-agent run streams its own reply under the parent tool call and ends with its summary.
+	@MainActor
+	@Test func aSubAgentRunShowsProgressAndItsAnswer() throws {
+		let session = ChatSession(agentID: "fixture-sub-agent-2", connector: { throw CancellationError() }, defaults: TestDefaults.make())
+		let frames = Self.incoming(try Self.fixture("sub-agent"))
+		let finished = try #require(frames.firstIndex { $0["event"]?["kind"] == "finished" })
+		for frame in frames[..<finished] { session.handle(frame.jsonString) }
+		let toolCallId = try #require(frames[finished]["parentToolCallId"]?.string)
+		let running = try #require(session.subAgents.runs(forToolCall: toolCallId).first)
+		#expect(running.status == .running)
+		#expect(running.text == "Hello from Hare.")
+		for frame in frames[finished...] { session.handle(frame.jsonString) }
+		let done = try #require(session.subAgents.runs(forToolCall: toolCallId).first)
+		#expect(done.status == .completed)
+		#expect(done.summary == "Hello from Hare.")
+	}
+
+	@Test func agentProgressReadsLikeTheWebChat() {
+		#expect(AgentProgress(["phase": "Searching", "message": "3 of 5", "fraction": 0.6]).text == "Searching · 3 of 5 · 60%")
+		#expect(AgentProgress([:]).text == "Working…")
 	}
 
 	@MainActor
