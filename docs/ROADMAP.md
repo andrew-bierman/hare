@@ -73,22 +73,23 @@ Open pull requests:
 From the plan's "Order from here" (`docs/revamp/03-m1-plan.md`), skipping units already merged above (`S2`, `S3`, `S5`, `A12`, `A14`, `W4`):
 
 1. **S4** — APNs push notifications for fired reminders and background replies when no client is connected
-2. **K1** — Move business logic into `@hare/core` operations behind one Elysia `/api/v1` + OpenAPI contract
-3. **W6** — TanStack Start loaders + SSR query hydration + TanStack DB local-first persistence (IndexedDB)
-4. **K2** — Hare MCP server (`/mcp`), CLI (`hare`), and TS SDK (`hareai`) over K1's operations registry; OAuth scopes per connection, agents also exposed as MCP servers
-5. **A13** — Sub-agents and detached background runs with progress streaming and metered spend
-6. **A15** — File and image attachments in chat (R2, org-scoped, vision/text extraction)
-7. **A16** — Scheduled recurring tasks on cron in the agent's timezone
-8. **X1** — Agent definition export/import (JSON file, capability preview, model swap notice)
-9. **A10** — MCP Events (SEP-3415) and generic Standard Webhooks inbound triggers
-10. **A11** — Modern MCP client features (elicitation, MCP Tasks, resource subscriptions, structured output, MCP Apps UI)
-11. **J1** — Settings UI rendered from one shared `json-render` spec across web and SwiftUI
-12. **J2** — Generative UI in chat (`data-hare-ui` parts validated against Hare's catalog)
-13. **A9** — AI Gateway catalog models (`anthropic/*`, `openai/*`, `google/*`) + per-org BYOK (envelope-encrypted, per-request key)
-14. **B1** — Stripe prepaid credit purchases, idempotent webhooks, and card-on-file gate
-15. **T3–T15** — Additional templates as their underlying capabilities land
-16. **X2** — Public shared-agent gallery built on X1's export format
-17. **D4 / D5** — Retire legacy `apps/web` and old packages, then remove old Cloudflare resources
+2. **H1** — Easy self-host: optional features auto-hide, minimum config (D1 + Workers AI + auth secret), email/password fallback when no GitHub app, first-user admin, `bun run setup`, `docs/self-hosting.md`
+3. **K1** — Move business logic into `@hare/core` operations behind one Elysia `/api/v1` + OpenAPI contract
+4. **W6** — TanStack Start loaders + SSR query hydration + TanStack DB local-first persistence (IndexedDB)
+5. **K2** — Hare MCP server (`/mcp`), CLI (`hare`), and TS SDK (`hareai`) over K1's operations registry; OAuth scopes per connection, agents also exposed as MCP servers
+6. **A13** — Sub-agents and detached background runs with progress streaming and metered spend
+7. **A15** — File and image attachments in chat (R2, org-scoped, vision/text extraction)
+8. **A16** — Scheduled recurring tasks on cron in the agent's timezone
+9. **X1** — Agent definition export/import (JSON file, capability preview, model swap notice)
+10. **A10** — MCP Events (SEP-3415) and generic Standard Webhooks inbound triggers
+11. **A11** — Modern MCP client features (elicitation, MCP Tasks, resource subscriptions, structured output, MCP Apps UI)
+12. **J1** — Settings UI rendered from one shared `json-render` spec across web and SwiftUI
+13. **J2** — Generative UI in chat (`data-hare-ui` parts validated against Hare's catalog)
+14. **A9** — AI Gateway catalog models (`anthropic/*`, `openai/*`, `google/*`) + per-org BYOK (envelope-encrypted, per-request key)
+15. **B1** — Stripe prepaid credit purchases, idempotent webhooks, and card-on-file gate
+16. **T3–T15** — Additional templates as their underlying capabilities land
+17. **X2** — Public shared-agent gallery built on X1's export format
+18. **D4 / D5** — Retire legacy `apps/web` and old packages, then remove old Cloudflare resources
 
 ## Later / ideas
 

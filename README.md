@@ -117,6 +117,8 @@ Production deploys are automated through pull requests:
 
 Native builds are uploaded to TestFlight via `.github/workflows/hare-apple-testflight.yml`.
 
+Self-hosting: see [docs/self-hosting.md](docs/self-hosting.md).
+
 ## Roadmap
 
 Hare tracks merged work, open PRs, and upcoming units in [docs/ROADMAP.md](docs/ROADMAP.md).
