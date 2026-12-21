@@ -73,7 +73,7 @@ Open pull requests:
 From the plan's "Order from here" (`docs/revamp/03-m1-plan.md`), skipping units already merged above (`S2`, `S3`, `S5`, `A12`, `A14`, `W4`):
 
 1. **S4** — APNs push notifications for fired reminders and background replies when no client is connected
-2. **H1** — Easy self-host: optional features auto-hide, minimum config (D1 + Workers AI + auth secret), email/password fallback when no GitHub app, first-user admin, `bun run setup`, `docs/self-hosting.md`
+2. **H1** — Easy self-host: optional features auto-hide, minimum config (D1 + Workers AI + auth secret), email/password fallback when no GitHub app, first-user admin, `bun run setup`, combined single-Worker self-host entry + Deploy to Cloudflare button (root URL), `docs/self-hosting.md`
 3. **K1** — Move business logic into `@hare/core` operations behind one Elysia `/api/v1` + OpenAPI contract
 4. **W6** — TanStack Start loaders + SSR query hydration + TanStack DB local-first persistence (IndexedDB)
 5. **K2** — Hare MCP server (`/mcp`), CLI (`hare`), and TS SDK (`hareai`) over K1's operations registry; OAuth scopes per connection, agents also exposed as MCP servers
@@ -93,7 +93,7 @@ From the plan's "Order from here" (`docs/revamp/03-m1-plan.md`), skipping units 
 
 ## Later / ideas
 
-- **Workflows** — Durable multi-step automations on Cloudflare Workflows, JSON-defined, with MCP tools as steps
+- **Workflows** — Durable multi-step automations. Cloudflare now runs Workflows inside Dynamic Workers (`@cloudflare/dynamic-workflows`), so each agent or org can have its own workflow without a deploy per workflow: steps are durable (`step.do`, sleep, wait for an approval or webhook). Two ways to define them: a JSON definition run by one fixed engine (safe), or agent-written code in a sandboxed Dynamic Worker (powerful). MCP tools and agent turns are the step types.
 - **AI-drafted agents** — Generate an agent draft from a natural-language description (paying users only)
 - **Stripe billing + free tier** — Prepaid credits via Stripe Checkout and a free tier gated after Stripe (B1)
 - **Super admin behind Cloudflare Access** — Isolate platform operator routes behind Cloudflare Access
