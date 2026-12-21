@@ -1,0 +1,261 @@
+import { applyD1Migrations } from 'cloudflare:test'
+import { env, exports } from 'cloudflare:workers'
+import { createDb } from '@hare/data'
+import { member, user as userTable } from '@hare/data/auth-schema'
+import { agents, orgBilling } from '@hare/data/schema'
+import { apiV1Agents, apiV1ConnectToken, apiV1Error, apiV1Me } from '@hare/definition'
+import { eq } from 'drizzle-orm'
+import { decodeJwt } from 'jose'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { NATIVE_CLIENT } from '../src/lib/auth'
+import { requireMember } from '../src/lib/auth-guards'
+import { issueConnectToken } from '../src/lib/connect-token'
+import { auth, signUp } from './helpers'
+
+const db = createDb(env.DB)
+const BASE = 'https://hare.test'
+
+beforeAll(() => applyD1Migrations(env.DB, env.TEST_MIGRATIONS))
+
+const base64url = (bytes: ArrayBuffer | Uint8Array) =>
+	btoa(String.fromCharCode(...new Uint8Array(bytes)))
+		.replace(/\+/g, '-')
+		.replace(/\//g, '_')
+		.replace(/=+$/, '')
+
+async function pkce() {
+	const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
+	const challenge = base64url(
+		await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)),
+	)
+	return { verifier, challenge }
+}
+
+function authorizeURL(challenge: string, extra: Record<string, string> = {}) {
+	return `${BASE}/api/auth/oauth2/authorize?${new URLSearchParams({
+		client_id: NATIVE_CLIENT.clientId,
+		response_type: 'code',
+		redirect_uri: NATIVE_CLIENT.redirectUri,
+		scope: NATIVE_CLIENT.scopes.join(' '),
+		state: 'state-1',
+		code_challenge: challenge,
+		code_challenge_method: 'S256',
+		...extra,
+	})}`
+}
+
+const tokenRequest = (body: Record<string, string>) =>
+	exports.default.fetch(`${BASE}/api/auth/oauth2/token`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/x-www-form-urlencoded' },
+		body: new URLSearchParams({ client_id: NATIVE_CLIENT.clientId, ...body }),
+	})
+
+/** The native app's sign-in, run against the Worker: authorize (signed in) → code → tokens. */
+async function nativeSignIn(headers: Headers) {
+	const { verifier, challenge } = await pkce()
+	const res = await exports.default.fetch(authorizeURL(challenge), { headers, redirect: 'manual' })
+	const location = new URL(res.headers.get('location') ?? '')
+	expect(`${location.protocol}//${location.host}${location.pathname}`).toBe(
+		NATIVE_CLIENT.redirectUri,
+	)
+	expect(location.searchParams.get('state')).toBe('state-1')
+	const code = location.searchParams.get('code') ?? ''
+	const tokens = await tokenRequest({
+		grant_type: 'authorization_code',
+		code,
+		redirect_uri: NATIVE_CLIENT.redirectUri,
+		code_verifier: verifier,
+		resource: `${BASE}/api/v1`,
+	})
+	expect(tokens.status).toBe(200)
+	return tokens.json<{ access_token: string; refresh_token: string; expires_in: number }>()
+}
+
+const api = (path: string, token?: string, init: RequestInit = {}) =>
+	exports.default.fetch(`${BASE}/api/v1${path}`, {
+		...init,
+		headers: token ? { authorization: `Bearer ${token}` } : {},
+	})
+
+async function ownerWithAgent(email: string) {
+	const owner = await signUp(email)
+	const { organizationId } = await requireMember({ auth, headers: owner.headers })
+	const agentId = `agent-${crypto.randomUUID()}`
+	await db
+		.insert(agents)
+		.values({ id: agentId, organizationId, name: 'Helper', templateId: 'assistant' })
+	await db
+		.update(orgBilling)
+		.set({ balanceMicroUsd: 1_000_000 })
+		.where(eq(orgBilling.organizationId, organizationId))
+	return { ...owner, organizationId, agentId }
+}
+
+describe('native sign-in (oauthProvider + PKCE)', () => {
+	it('sends a signed-out user to /sign-in with the signed authorization query', async () => {
+		const { challenge } = await pkce()
+		const res = await exports.default.fetch(authorizeURL(challenge), { redirect: 'manual' })
+		const location = new URL(res.headers.get('location') ?? '', BASE)
+		expect(location.pathname).toBe('/sign-in')
+		expect(location.searchParams.get('client_id')).toBe(NATIVE_CLIENT.clientId)
+		expect(location.searchParams.get('sig')).toBeTruthy()
+		// The sign-in page renders for it (it would redirect a plain signed-in visit to /).
+		expect((await exports.default.fetch(location)).status).toBe(200)
+	})
+
+	it('refuses an authorization without PKCE and a foreign redirect', async () => {
+		const owner = await signUp('nopkce@example.com')
+		const { challenge } = await pkce()
+		const noPkce = await exports.default.fetch(
+			authorizeURL(challenge).replace(/&code_challenge[^&]*/g, ''),
+			{ headers: owner.headers, redirect: 'manual' },
+		)
+		expect(new URL(noPkce.headers.get('location') ?? '').searchParams.get('error')).toBe(
+			'invalid_request',
+		)
+		const foreign = await exports.default.fetch(
+			authorizeURL(challenge, { redirect_uri: 'https://evil.example/cb' }),
+			{ headers: owner.headers, redirect: 'manual' },
+		)
+		expect(foreign.headers.get('location') ?? '').not.toContain('evil.example')
+	})
+
+	it('exchanges the code only with the right verifier', async () => {
+		const owner = await signUp('verifier@example.com')
+		const { challenge } = await pkce()
+		const res = await exports.default.fetch(authorizeURL(challenge), {
+			headers: owner.headers,
+			redirect: 'manual',
+		})
+		const code = new URL(res.headers.get('location') ?? '').searchParams.get('code') ?? ''
+		const wrong = await tokenRequest({
+			grant_type: 'authorization_code',
+			code,
+			redirect_uri: NATIVE_CLIENT.redirectUri,
+			code_verifier: (await pkce()).verifier,
+			resource: `${BASE}/api/v1`,
+		})
+		expect(wrong.ok).toBe(false)
+		expect(await wrong.json()).toMatchObject({ error_description: 'code verification failed' })
+	})
+
+	it('issues a JWT access token for /api/v1 and a refresh token that renews it', async () => {
+		const owner = await signUp('tokens@example.com')
+		const tokens = await nativeSignIn(owner.headers)
+		const claims = decodeJwt(tokens.access_token)
+		expect(claims).toMatchObject({ sub: owner.user.id, azp: NATIVE_CLIENT.clientId })
+		expect(claims.aud).toContain(`${BASE}/api/v1`)
+		expect(tokens.refresh_token).toBeTruthy()
+		const renewed = await tokenRequest({
+			grant_type: 'refresh_token',
+			refresh_token: tokens.refresh_token,
+			resource: `${BASE}/api/v1`,
+		})
+		expect(renewed.status).toBe(200)
+		const { access_token } = await renewed.json<{ access_token: string }>()
+		expect((await api('/me', access_token)).status).toBe(200)
+	})
+})
+
+describe('/api/v1', () => {
+	it('refuses a missing, malformed or foreign bearer', async () => {
+		const missing = await api('/me')
+		expect(missing.status).toBe(401)
+		expect(apiV1Error.parse(await missing.json()).error).toBe('UNAUTHORIZED')
+		expect((await api('/me', 'not-a-jwt')).status).toBe(401)
+		// A connect token is signed by the same key but for hare-agents, so it is not an API bearer.
+		const { headers, agentId } = await ownerWithAgent('foreign@example.com')
+		const { token } = await issueConnectToken({ auth, headers, db, agentId })
+		expect((await api('/me', token)).status).toBe(401)
+	})
+
+	it('refuses an expired bearer', async () => {
+		const owner = await signUp('expired@example.com')
+		const { token } = await auth.api.signJWT({
+			body: {
+				payload: {
+					sub: owner.user.id,
+					aud: `${BASE}/api/v1`,
+					iss: `${BASE}/api/auth`,
+					iat: Math.floor(Date.now() / 1000) - 7200,
+					exp: Math.floor(Date.now() / 1000) - 3600,
+				},
+			},
+		})
+		expect((await api('/me', token)).status).toBe(401)
+	})
+
+	it('refuses a banned user’s bearer', async () => {
+		const owner = await signUp('banned@example.com')
+		const { access_token } = await nativeSignIn(owner.headers)
+		await db.update(userTable).set({ banned: true }).where(eq(userTable.id, owner.user.id))
+		expect((await api('/me', access_token)).status).toBe(401)
+	})
+
+	it('returns the user and their orgs, then the org’s agents', async () => {
+		const { headers, user, organizationId, agentId } = await ownerWithAgent('me@example.com')
+		const { access_token } = await nativeSignIn(headers)
+		const me = apiV1Me.parse(await (await api('/me', access_token)).json())
+		expect(me.user.id).toBe(user.id)
+		expect(me.orgs).toEqual([expect.objectContaining({ id: organizationId, role: 'owner' })])
+		const list = apiV1Agents.parse(
+			await (await api(`/orgs/${organizationId}/agents`, access_token)).json(),
+		)
+		expect(list.role).toBe('owner')
+		expect(list.agents.map((a) => a.id)).toEqual([agentId])
+	})
+
+	it('refuses a non-member’s bearer for another org', async () => {
+		const other = await ownerWithAgent('other-org@example.com')
+		const outsider = await signUp('outsider@example.com')
+		const { access_token } = await nativeSignIn(outsider.headers)
+		const res = await api(`/orgs/${other.organizationId}/agents`, access_token)
+		expect(res.status).toBe(403)
+		const token = await api(
+			`/orgs/${other.organizationId}/agents/${other.agentId}/connect-token`,
+			access_token,
+			{ method: 'POST' },
+		)
+		expect(token.status).toBe(403)
+	})
+
+	it('issues the same connect token as the connectToken server function', async () => {
+		const { headers, organizationId, agentId } = await ownerWithAgent('same@example.com')
+		const { access_token } = await nativeSignIn(headers)
+		const res = await api(`/orgs/${organizationId}/agents/${agentId}/connect-token`, access_token, {
+			method: 'POST',
+		})
+		expect(res.status).toBe(200)
+		const viaApi = apiV1ConnectToken.parse(await res.json())
+		const viaSession = await issueConnectToken({ auth, headers, db, agentId })
+		expect(viaApi.name).toBe(viaSession.name)
+		expect(viaApi.agent).toBe(viaSession.agent)
+		const strip = ({ iat: _i, exp: _e, ...claims }: Record<string, unknown>) => claims
+		expect(strip(decodeJwt(viaApi.token))).toEqual(strip(decodeJwt(viaSession.token)))
+	})
+
+	it('serves the published schemas without a bearer', async () => {
+		const res = await api('/schemas/api-v1.schema.json')
+		expect(res.status).toBe(200)
+		expect(await res.json()).toMatchObject({ properties: { me: { type: 'object' } } })
+		expect((await api('/schemas/nope.json')).status).toBe(404)
+	})
+
+	it('keeps member roles in the agents response', async () => {
+		const { organizationId } = await ownerWithAgent('roles-owner@example.com')
+		const guest = await signUp('roles-member@example.com')
+		await db.insert(member).values({
+			id: crypto.randomUUID(),
+			organizationId,
+			userId: guest.user.id,
+			role: 'member',
+			createdAt: new Date(),
+		})
+		const { access_token } = await nativeSignIn(guest.headers)
+		const list = apiV1Agents.parse(
+			await (await api(`/orgs/${organizationId}/agents`, access_token)).json(),
+		)
+		expect(list.role).toBe('member')
+	})
+})

@@ -9,7 +9,7 @@ struct AgentsList: View {
 		List(model.agents, selection: $model.selectedAgentID) { agent in
 			VStack(alignment: .leading) {
 				Text(agent.name)
-				Text(agent.model)
+				Text(agent.modelId ?? "No version yet")
 					.font(.caption)
 					.foregroundStyle(.secondary)
 			}

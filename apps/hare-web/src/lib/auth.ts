@@ -2,11 +2,12 @@
 // adapter on D1, trusted origins, cookie attributes, account linking, jwt()); the organization plugin
 // replaces openmemory's workspace tables.
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { createDb, schema } from '@hare/data'
-import { account, invitation } from '@hare/data/auth-schema'
+import { oauthProvider } from '@better-auth/oauth-provider'
+import { createDb, type Db, schema } from '@hare/data'
+import { account, invitation, oauthClient } from '@hare/data/auth-schema'
 import { ledgerEntries, orgBilling } from '@hare/data/schema'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { APIError } from 'better-auth/api'
+import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
 import { admin, jwt, organization } from 'better-auth/plugins'
 import { github } from 'better-auth/social-providers'
@@ -14,6 +15,48 @@ import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { and, eq, gt } from 'drizzle-orm'
 
 export type AuthEnv = Cloudflare.Env
+
+/**
+ * The native app's OAuth client (§6b): public, PKCE required, first party so it skips consent. It is
+ * written on first use rather than in a migration, which may only change the schema.
+ */
+export const NATIVE_CLIENT = {
+	clientId: 'hare-apple',
+	redirectUri: 'hare://oauth/callback',
+	scopes: ['openid', 'profile', 'email', 'offline_access'],
+} as const
+
+/** The audience (`resource`) of access tokens for `/api/v1`. */
+export const apiAudience = (baseURL: string) => `${baseURL}/api/v1`
+
+let nativeClientReady: Promise<unknown> | undefined
+/** Inserts the native client row if it is missing; idempotent, once per isolate. */
+export function ensureNativeClient(db: Db) {
+	nativeClientReady ??= db
+		.insert(oauthClient)
+		.values({
+			id: NATIVE_CLIENT.clientId,
+			clientId: NATIVE_CLIENT.clientId,
+			name: 'Hare for iPhone, iPad and Mac',
+			public: true,
+			type: 'native',
+			tokenEndpointAuthMethod: 'none',
+			redirectUris: [NATIVE_CLIENT.redirectUri],
+			grantTypes: ['authorization_code', 'refresh_token'],
+			responseTypes: ['code'],
+			scopes: [...NATIVE_CLIENT.scopes],
+			requirePKCE: true,
+			skipConsent: true,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		})
+		.onConflictDoNothing()
+		.catch((error) => {
+			nativeClientReady = undefined
+			throw error
+		})
+	return nativeClientReady
+}
 
 export const AUTH_BASE_PATH = '/api/auth'
 export const INVITE_COOKIE = 'hare_invite'
@@ -92,6 +135,11 @@ export function createAuth(env: AuthEnv) {
 		baseURL,
 		secret,
 		trustedOrigins: baseURL ? [baseURL] : [],
+		hooks: {
+			before: createAuthMiddleware(async (ctx) => {
+				if (ctx.path.startsWith('/oauth2/')) await ensureNativeClient(db)
+			}),
+		},
 		database: drizzleAdapter(db, { provider: 'sqlite', schema, transaction: false }),
 		emailAndPassword: { enabled: false },
 		account: {
@@ -185,6 +233,19 @@ export function createAuth(env: AuthEnv) {
 			}),
 			admin({ adminUserIds: list(env.HARE_ADMIN_USER_IDS) }),
 			jwt(),
+			// The native app signs in here (S0): authorization code + PKCE, then a JWT access token for
+			// `/api/v1` (resource = apiAudience) and a refresh token. hare-web runs the GitHub step on
+			// /sign-in, which continues the authorization once the session exists.
+			oauthProvider({
+				loginPage: '/sign-in',
+				// No third-party clients yet; the native client skips consent.
+				consentPage: '/sign-in',
+				scopes: [...NATIVE_CLIENT.scopes],
+				validAudiences: baseURL ? [apiAudience(baseURL)] : [],
+				cachedTrustedClients: new Set([NATIVE_CLIENT.clientId]),
+				allowDynamicClientRegistration: false,
+				silenceWarnings: { oauthAuthServerConfig: true, openidConfig: true },
+			}),
 			tanstackStartCookies(),
 		],
 	} satisfies BetterAuthOptions)

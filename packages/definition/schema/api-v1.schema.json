@@ -1,0 +1,127 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"type": "object",
+	"properties": {
+		"me": {
+			"type": "object",
+			"properties": {
+				"user": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						},
+						"name": {
+							"type": "string"
+						},
+						"email": {
+							"type": "string"
+						},
+						"image": {
+							"type": ["string", "null"]
+						}
+					},
+					"required": ["id", "name", "email", "image"],
+					"additionalProperties": false
+				},
+				"orgs": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"name": {
+								"type": "string"
+							},
+							"slug": {
+								"type": "string"
+							},
+							"role": {
+								"type": "string",
+								"enum": ["owner", "admin", "member"]
+							}
+						},
+						"required": ["id", "name", "slug", "role"],
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": ["user", "orgs"],
+			"additionalProperties": false
+		},
+		"agents": {
+			"type": "object",
+			"properties": {
+				"role": {
+					"type": "string",
+					"enum": ["owner", "admin", "member"]
+				},
+				"agents": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"name": {
+								"type": "string"
+							},
+							"templateId": {
+								"type": "string"
+							},
+							"status": {
+								"type": "string",
+								"enum": ["active", "suspended"]
+							},
+							"createdAt": {
+								"type": "string"
+							},
+							"modelId": {
+								"type": ["string", "null"]
+							}
+						},
+						"required": ["id", "name", "templateId", "status", "createdAt", "modelId"],
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": ["role", "agents"],
+			"additionalProperties": false
+		},
+		"connectToken": {
+			"type": "object",
+			"properties": {
+				"token": {
+					"type": "string"
+				},
+				"agent": {
+					"type": "string",
+					"const": "hare-chat"
+				},
+				"name": {
+					"type": "string"
+				}
+			},
+			"required": ["token", "agent", "name"],
+			"additionalProperties": false
+		},
+		"error": {
+			"type": "object",
+			"properties": {
+				"error": {
+					"type": "string"
+				},
+				"message": {
+					"type": "string"
+				}
+			},
+			"required": ["error", "message"],
+			"additionalProperties": false
+		}
+	},
+	"required": ["me", "agents", "connectToken", "error"],
+	"additionalProperties": false
+}

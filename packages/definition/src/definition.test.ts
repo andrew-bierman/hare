@@ -2,10 +2,14 @@ import { VOICE_TURN_INSTRUCTIONS } from '@hare/kit'
 import { describe, expect, it } from 'vitest'
 import inputSchemaFile from '../schema/agent-definition.v1.input.schema.json'
 import outputSchemaFile from '../schema/agent-definition.v1.schema.json'
+import apiV1SchemaFile from '../schema/api-v1.schema.json'
+import settingsSchemaFile from '../schema/hare-settings-response.schema.json'
 import {
 	AgentDefinitionV1,
 	agentDefinitionJsonSchema,
+	apiV1JsonSchema,
 	effectiveEffort,
+	hareSettingsResponseJsonSchema,
 	LockedOverrideError,
 	parseDefinition,
 	resolve,
@@ -169,6 +173,8 @@ describe('JSON Schema', () => {
 	it('matches the committed files (run `bun run schema` in packages/definition)', () => {
 		expect(agentDefinitionJsonSchema('output')).toEqual(outputSchemaFile)
 		expect(agentDefinitionJsonSchema('input')).toEqual(inputSchemaFile)
+		expect(hareSettingsResponseJsonSchema()).toEqual(settingsSchemaFile)
+		expect(apiV1JsonSchema()).toEqual(apiV1SchemaFile)
 	})
 
 	it('makes defaulted fields optional for input and required for output', () => {

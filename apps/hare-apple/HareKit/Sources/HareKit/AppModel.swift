@@ -6,11 +6,12 @@ import Observation
 @Observable
 public final class AppModel {
 	public private(set) var isSignedIn = false
+	public private(set) var isSigningIn = false
 	public private(set) var orgs: [Org] = []
 	public private(set) var agents: [Agent] = []
 	public var selectedOrgID: Org.ID?
 	public var selectedAgentID: Agent.ID?
-	public private(set) var errorMessage: String?
+	public var errorMessage: String?
 
 	private let client: any HareClient
 	/// Bumped on sign-out, so a load that started before it drops its result.
@@ -24,19 +25,31 @@ public final class AppModel {
 		agents.first { $0.id == selectedAgentID }
 	}
 
-	/// Placeholder until S0 lands GitHub sign-in through `ASWebAuthenticationSession`.
-	public func signIn() async {
+	/// On launch: resume a sign-in stored in the Keychain.
+	public func restore() async {
+		guard !isSignedIn, await client.hasSession() else { return }
 		isSignedIn = true
 		await loadOrgs()
 	}
 
-	public func signOut() {
-		session += 1
-		isSignedIn = false
-		orgs = []
-		agents = []
-		selectedOrgID = nil
-		selectedAgentID = nil
+	/// GitHub sign-in through hare-web (`ASWebAuthenticationSession` via `authenticate`).
+	public func signIn(using authenticate: @escaping WebAuthenticate) async {
+		isSigningIn = true
+		defer { isSigningIn = false }
+		do {
+			try await client.signIn(using: authenticate)
+		} catch {
+			if !Self.isCancellation(error) { errorMessage = error.localizedDescription }
+			return
+		}
+		errorMessage = nil
+		isSignedIn = true
+		await loadOrgs()
+	}
+
+	public func signOut() async {
+		clear()
+		await client.signOut()
 	}
 
 	public func loadOrgs() async {
@@ -50,7 +63,7 @@ public final class AppModel {
 			}
 			await loadAgents()
 		} catch {
-			errorMessage = error.localizedDescription
+			handle(error, session: session)
 		}
 	}
 
@@ -68,7 +81,34 @@ public final class AppModel {
 			self.agents = agents
 			if !agents.contains(where: { $0.id == selectedAgentID }) { selectedAgentID = nil }
 		} catch {
-			errorMessage = error.localizedDescription
+			handle(error, session: session)
 		}
+	}
+
+	private func clear() {
+		session += 1
+		isSignedIn = false
+		orgs = []
+		agents = []
+		selectedOrgID = nil
+		selectedAgentID = nil
+	}
+
+	private func handle(_ error: any Error, session: Int) {
+		guard session == self.session, !Self.isCancellation(error) else { return }
+		// The stored sign-in is gone or was refused: back to the sign-in screen.
+		if error as? SignInError == .notSignedIn {
+			clear()
+			return
+		}
+		errorMessage = error.localizedDescription
+	}
+
+	private static func isCancellation(_ error: any Error) -> Bool {
+		if error is CancellationError { return true }
+		if (error as? URLError)?.code == .cancelled { return true }
+		let ns = error as NSError
+		// ASWebAuthenticationSessionError.canceledLogin
+		return ns.domain == "com.apple.AuthenticationServices.WebAuthenticationSession" && ns.code == 1
 	}
 }
