@@ -13,7 +13,7 @@ import { invitation as invitationTable, member as memberTable } from '@hare/data
 import { ledgerEntries, modelCatalog, orgBilling } from '@hare/data/schema'
 import { and, eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { canSignInWithGithub, isAllowedGithubId } from '../src/lib/auth'
+import { canSignInWithGithub, createAuth, isAllowedGithubId } from '../src/lib/auth'
 import { requireMember, requirePlatformAdmin, requireSession } from '../src/lib/auth-guards'
 import { applyMarkup, loadLandingData } from '../src/lib/landing.server'
 import { auth, signUp } from './helpers'
@@ -376,5 +376,31 @@ describe('routes', () => {
 		const res = await exports.default.fetch('https://hare.test/sign-in')
 		expect(res.status).toBe(200)
 		expect(await res.text()).toContain('Continue with GitHub')
+	})
+
+	it('derives auth baseURL, trustedOrigins, and GitHub callback from a portless origin', async () => {
+		const origin = 'https://portless-dev.hare-web.localhost'
+		const portlessAuth = createAuth({
+			...env,
+			BETTER_AUTH_URL: `${origin}/`,
+			GITHUB_CLIENT_ID: 'local-client-id',
+			GITHUB_CLIENT_SECRET: 'local-client-secret',
+		})
+		expect(portlessAuth.options.baseURL).toBe(origin)
+		expect(portlessAuth.options.trustedOrigins).toEqual([origin])
+		expect(portlessAuth.options.advanced?.defaultCookieAttributes?.secure).toBe(true)
+
+		const res = await portlessAuth.handler(
+			new Request(`${origin}/api/auth/sign-in/social`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', origin },
+				body: JSON.stringify({ provider: 'github', callbackURL: `${origin}/` }),
+			}),
+		)
+		expect(res.status).toBe(200)
+		const data = await res.json<{ url: string }>()
+		const redirect = new URL(data.url)
+		expect(redirect.origin).toBe('https://github.com')
+		expect(redirect.searchParams.get('redirect_uri')).toBe(`${origin}/api/auth/callback/github`)
 	})
 })

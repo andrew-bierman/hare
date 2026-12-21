@@ -6,7 +6,8 @@ Requires [Bun](https://bun.sh/) (the version is pinned in `package.json`).
 
 ```sh
 bun install          # install workspace dependencies
-bun run dev          # start dev servers (Turbo)
+bun run dev          # start dev servers (Turbo + portless)
+bun run dev:raw      # start dev servers without portless (PORTLESS=0)
 bun run typecheck    # TypeScript across workspaces (Turbo)
 bun run lint         # bun lint
 bun run fmt          # bun fmt (write); `bun run fmt:check` to verify
@@ -21,10 +22,31 @@ Linting and formatting use Bun's built-ins. Formatting settings live in `bunfig.
 App-specific commands:
 
 ```sh
-bun run --cwd apps/hare-web dev       # run only hare-web
+bun run --cwd apps/hare-web dev       # run only hare-web (under portless)
+bun run --cwd apps/hare-web dev:app   # run only hare-web without portless
 bun run --cwd apps/hare-web test:e2e  # Playwright end-to-end tests
 bun run db:sql-ratchet                # check the raw D1 SQL ratchet (also runs in CI)
 ```
+
+## Local dev URLs (portless)
+
+`bun run dev` runs `hare-web` under [portless](https://github.com/vercel-labs/portless), giving each checkout a stable `.localhost` URL instead of guessing ports. `hare-agents` runs inside `hare-web`'s Vite dev server as an auxiliary Worker, so it shares the same origin and has no separate dev server or URL.
+
+- **Main checkout:** `https://hare-web.localhost`
+- **Linked git worktree:** `https://<branch>.hare-web.localhost` (portless prefixes the last `/` segment of the branch name; e.g. branch `portless-dev` serves at `https://portless-dev.hare-web.localhost`)
+- **Find the active URL (for scripts and agents):**
+  ```sh
+  bunx portless list             # list all active routes
+  bunx portless get hare-web     # print this checkout's URL
+  ```
+- **Escape hatch (no proxy):** `bun run dev:raw` (sets `PORTLESS=0`, passed through by `turbo.json`), or `bun run --cwd apps/hare-web dev:app`.
+- **Without HTTPS / port 443:** the first default run starts an HTTPS proxy on port 443 and installs a local CA (may prompt for `sudo`). To run plain HTTP on an unprivileged port instead, set `PORTLESS_HTTPS=0 PORTLESS_PORT=1355`.
+
+### Auth and origin config
+
+In `apps/hare-web/vite.config.ts`, `command === 'serve'` (outside `HARE_E2E`) passes `PORTLESS_URL` into both Workers as `BETTER_AUTH_URL` (`hare-web`) and `HARE_WEB_ORIGIN` (`hare-agents`). That keeps Better Auth's `baseURL`, `trustedOrigins`, GitHub OAuth `redirect_uri`, and `hare-agents`' connect-token issuer and `Origin` checks aligned with the active portless URL.
+
+Leave `BETTER_AUTH_URL` and `HARE_WEB_ORIGIN` commented out in `.dev.vars` (see `.dev.vars.example`); Wrangler's `.dev.vars` overrides `vite.config.ts` vars. Only set them when running `bun run dev:raw`, Playwright E2E (`http://localhost:5173`), or a custom origin. Your local GitHub OAuth app's callback URL must match `<origin>/api/auth/callback/github`.
 
 ## Database
 
