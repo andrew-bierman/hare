@@ -1,6 +1,6 @@
 // shadcn block sidebar-07: org switcher in the header, navigation, the user in the footer.
 import { Link, useLocation } from '@tanstack/react-router'
-import { BotIcon, UsersIcon } from 'lucide-react'
+import { BotIcon, ReceiptTextIcon, ShieldIcon, UsersIcon } from 'lucide-react'
 import type * as React from 'react'
 import { NavUser } from '@/components/nav-user'
 import { OrgSwitcher } from '@/components/org-switcher'
@@ -20,15 +20,21 @@ import {
 const nav = [
 	{ title: 'Agents', to: '/', icon: BotIcon },
 	{ title: 'Members', to: '/members', icon: UsersIcon },
+	{ title: 'Usage', to: '/usage', icon: ReceiptTextIcon },
 ] as const
 
 export function AppSidebar({
 	user,
+	isPlatformAdmin = false,
 	...props
 }: React.ComponentProps<typeof Sidebar> & {
 	user: { name: string; email: string; image?: string | null }
+	isPlatformAdmin?: boolean
 }) {
 	const pathname = useLocation({ select: (location) => location.pathname })
+	const items = isPlatformAdmin
+		? [...nav, { title: 'Admin', to: '/admin' as const, icon: ShieldIcon }]
+		: nav
 	return (
 		<Sidebar collapsible="icon" {...props}>
 			<SidebarHeader>
@@ -38,7 +44,7 @@ export function AppSidebar({
 				<SidebarGroup>
 					<SidebarGroupLabel>Platform</SidebarGroupLabel>
 					<SidebarMenu>
-						{nav.map((item) => (
+						{items.map((item) => (
 							<SidebarMenuItem key={item.title}>
 								<SidebarMenuButton
 									asChild

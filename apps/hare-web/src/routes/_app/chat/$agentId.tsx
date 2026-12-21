@@ -6,7 +6,6 @@ import { Chat } from '@/components/chat'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { VoiceCall } from '@/components/voice-call'
 import {
 	Empty,
 	EmptyContent,
@@ -16,6 +15,7 @@ import {
 	EmptyTitle,
 } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
+import { VoiceCall } from '@/components/voice-call'
 import { agentsQuery } from '@/lib/agent-queries'
 import type { ConnectionStatus } from '@/lib/chat-view'
 import { HareAgentProvider, useConnectionStatus } from '@/lib/hare-chat'
