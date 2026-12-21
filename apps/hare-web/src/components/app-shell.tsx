@@ -4,9 +4,11 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 
 export function AppShell({
 	user,
+	isPlatformAdmin,
 	children,
 }: {
 	user: { name: string; email: string; image?: string | null }
+	isPlatformAdmin: boolean
 	children: React.ReactNode
 }) {
 	return (
@@ -18,7 +20,7 @@ export function AppShell({
 				} as React.CSSProperties
 			}
 		>
-			<AppSidebar user={user} variant="inset" />
+			<AppSidebar user={user} isPlatformAdmin={isPlatformAdmin} variant="inset" />
 			<SidebarInset>{children}</SidebarInset>
 		</SidebarProvider>
 	)

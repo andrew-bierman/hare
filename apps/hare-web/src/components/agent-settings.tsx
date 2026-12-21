@@ -56,8 +56,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import type { AgentSettings as Settings } from '@/lib/agent-settings.server'
 import { saveAgent } from '@/lib/agent-settings'
+import type { AgentSettings as Settings } from '@/lib/agent-settings.server'
 import { formatMicroUsd, formatTokenPrice } from '@/lib/format'
 import {
 	callQuery,
