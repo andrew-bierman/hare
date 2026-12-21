@@ -3,16 +3,19 @@ import { treaty } from '@elysiajs/eden'
 import type { Api } from '@hare/core'
 import { createIsomorphicFn } from '@tanstack/react-start'
 
-/** Returns an Eden treaty client for `/api/v1`, forwarding the session cookie for in-process SSR GETs. */
+/** Returns a non-thenable wrapper around the Eden treaty client for `/api/v1`,
+ * because awaiting a treaty Proxy directly triggers JS thenable assimilation on `.then`. */
 export const apiClient = createIsomorphicFn()
-	.client(async () => treaty<Api>(window.location.origin).api.v1)
+	.client(async () => ({ v1: treaty<Api>(window.location.origin).api.v1 }))
 	.server(async () => {
 		const { getApi } = await import('./api.server')
 		const { getRequestHeaders } = await import('@tanstack/react-start/server')
 		const cookie = getRequestHeaders().get('cookie')
-		return treaty<Api>(getApi() as unknown as Api, {
-			headers: cookie ? { cookie } : undefined,
-		}).api.v1
+		return {
+			v1: treaty<Api>(getApi() as unknown as Api, {
+				headers: cookie ? { cookie } : undefined,
+			}).api.v1,
+		}
 	})
 
 /** Unwraps an Eden `{ data, error }` response, throwing an Error with the server's message on failure. */

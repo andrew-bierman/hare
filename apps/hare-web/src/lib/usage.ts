@@ -1,7 +1,7 @@
 // Server functions and TanStack Query options for org usage.
 import { isTimeZone } from '@hare/kit/browser'
 import { queryOptions } from '@tanstack/react-query'
-import { createServerFn } from '@tanstack/react-start'
+import { createIsomorphicFn, createServerFn } from '@tanstack/react-start'
 import { requestCtx } from './agents.server'
 import { SetOrgTimezoneInput, UsageEntriesInput, UsageSummaryInput } from './billing-schema'
 import {
@@ -18,17 +18,27 @@ export function browserTimeZone(): string | undefined {
 	return tz && isTimeZone(tz) ? tz : undefined
 }
 
-export const getUsageSummary = createServerFn({ method: 'GET' })
+export const getUsageSummaryServerFn = createServerFn({ method: 'GET' })
 	.validator(UsageSummaryInput.optional())
 	.handler(({ data }) => getOrgUsageSummary({ ...requestCtx(), input: data }))
+
+export const getUsageSummary = createIsomorphicFn()
+	.server((args?: { data?: { detectedTimezone?: string } }) =>
+		getOrgUsageSummary({ ...requestCtx(), input: args?.data }),
+	)
+	.client((args?: { data?: { detectedTimezone?: string } }) => getUsageSummaryServerFn(args))
 
 export const saveOrgTimezone = createServerFn({ method: 'POST' })
 	.validator(SetOrgTimezoneInput)
 	.handler(({ data }) => updateOrgTimezone({ ...requestCtx(), input: data }))
 
-export const getDailySpend = createServerFn({ method: 'GET' }).handler(() =>
+export const getDailySpendServerFn = createServerFn({ method: 'GET' }).handler(() =>
 	getOrgDailySpend(requestCtx()),
 )
+
+export const getDailySpend = createIsomorphicFn()
+	.server(() => getOrgDailySpend(requestCtx()))
+	.client(() => getDailySpendServerFn())
 
 export const listLedgerEntries = createServerFn({ method: 'GET' })
 	.validator(UsageEntriesInput)
