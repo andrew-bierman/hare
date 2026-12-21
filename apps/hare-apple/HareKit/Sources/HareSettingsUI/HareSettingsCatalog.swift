@@ -2,6 +2,9 @@ import JSONRenderCore
 import JSONRenderSwiftUI
 import SwiftUI
 
+/// Swift 5 language mode: json-render's render context isn't `Sendable`, and its renderers run on the main
+/// actor that SwiftUI views assume.
+///
 /// The hare catalog for the settings spec (J1), mapped to stock SwiftUI controls: `Form`, `Section`, `Toggle`,
 /// `Stepper`, `Picker`, `TextField` (vertical axis when multiline) and a list editor. A type the app doesn't
 /// know renders as a read-only row, so a newer server layout never breaks an older app.
@@ -44,7 +47,7 @@ extension ComponentRenderContext {
 
 	fileprivate func bound<T>(_ read: @escaping (Value?) -> T, _ write: @escaping (T) -> Value) -> Binding<T> {
 		let path = binding("value")
-		nonisolated(unsafe) let ctx = self
+		let ctx = self
 		return Binding(
 			get: { read(path.flatMap { ctx.stateValue(at: $0) } ?? ctx.prop("value")) },
 			set: { if let path { ctx.setState(at: path, to: write($0)) } }
@@ -331,4 +334,19 @@ extension String {
 	fileprivate var nilIfEmpty: String? { isEmpty ? nil : self }
 	/// "Servers" → "Server", for the list editor's Add button.
 	fileprivate var singular: String { hasSuffix("s") ? String(dropLast()) : self }
+}
+
+/// Renders a loaded settings spec with `HareSettingsCatalog`.
+public struct SettingsSpecForm: View {
+	@ObservedObject var model: JSONRenderModel
+
+	public init(model: JSONRenderModel) {
+		self.model = model
+	}
+
+	public var body: some View {
+		if let tree = model.tree() {
+			tree.content
+		}
+	}
 }

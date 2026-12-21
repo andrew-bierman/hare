@@ -13,9 +13,20 @@ let package = Package(
 		.target(
 			name: "HareKit",
 			dependencies: [
+				"HareSettingsUI",
 				.product(name: "JSONRenderCore", package: "json-render"),
 				.product(name: "JSONRenderSwiftUI", package: "json-render"),
 			]
+		),
+		// The settings spec's native catalog. Swift 5 mode, like json-render's own SwiftUI target: its render
+		// context isn't Sendable.
+		.target(
+			name: "HareSettingsUI",
+			dependencies: [
+				.product(name: "JSONRenderCore", package: "json-render"),
+				.product(name: "JSONRenderSwiftUI", package: "json-render"),
+			],
+			swiftSettings: [.swiftLanguageMode(.v5)]
 		),
 		.testTarget(
 			name: "HareKitTests",

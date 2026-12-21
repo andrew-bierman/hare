@@ -1,4 +1,5 @@
 import Foundation
+@_exported import HareSettingsUI
 import JSONRenderCore
 import JSONRenderSwiftUI
 import Observation
@@ -124,22 +125,3 @@ public final class SpecSettingsModel {
 		return try? JSONDecoder().decode(T.self, from: data)
 	}
 }
-
-#if canImport(SwiftUI)
-	import SwiftUI
-
-	/// Renders the loaded settings spec with `HareSettingsCatalog`.
-	public struct SettingsSpecForm: View {
-		@ObservedObject var model: JSONRenderModel
-
-		public init(model: JSONRenderModel) {
-			self.model = model
-		}
-
-		public var body: some View {
-			if let tree = model.tree() {
-				tree.content
-			}
-		}
-	}
-#endif
