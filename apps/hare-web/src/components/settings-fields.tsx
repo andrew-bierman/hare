@@ -83,6 +83,7 @@ function NumberField({
 				value={Number.isNaN(field.state.value) ? '' : field.state.value / scale}
 				aria-invalid={invalid}
 				onBlur={field.handleBlur}
+				onWheel={(e) => e.currentTarget.blur()}
 				onChange={(e) =>
 					field.handleChange(e.target.value === '' ? Number.NaN : Number(e.target.value) * scale)
 				}

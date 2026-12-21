@@ -583,6 +583,7 @@ export function AgentSettingsForm({
 																value={field.state.value === null ? '' : field.state.value}
 																aria-invalid={invalid}
 																onBlur={field.handleBlur}
+																onWheel={(e) => e.currentTarget.blur()}
 																onChange={(e) =>
 																	field.handleChange(
 																		e.target.value === '' ? null : Number(e.target.value),

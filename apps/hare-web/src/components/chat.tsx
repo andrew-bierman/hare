@@ -113,6 +113,9 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 		useAgentChat({ agent })
 	// A ledger refusal (out of credits, cap reached, suspended) is shown as-is, not as a server fault.
 	const refusal = refusalFromMessage(error?.message)
+	const errorText = refusal
+		? REFUSALS[refusal]
+		: 'Something went wrong on our side. Try again in a moment.'
 	const connection = useConnectionStatus()
 	const connected = connection === 'connected'
 	const queued = useQueuedMessageIds(agent)
@@ -285,21 +288,19 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 							<TriangleAlertIcon />
 							<AlertTitle>{agentName} could not answer</AlertTitle>
 							<AlertDescription>
-								<p>
-									{refusal
-										? REFUSALS[refusal]
-										: 'Something went wrong on our side. Try again in a moment.'}
-								</p>
-								<Collapsible>
-									<CollapsibleTrigger asChild>
-										<Button size="xs" variant="link" className="px-0">
-											Details
-										</Button>
-									</CollapsibleTrigger>
-									<CollapsibleContent>
-										<p className="break-words">{error.message}</p>
-									</CollapsibleContent>
-								</Collapsible>
+								<p>{errorText}</p>
+								{error.message !== errorText && (
+									<Collapsible>
+										<CollapsibleTrigger asChild>
+											<Button size="xs" variant="link" className="px-0">
+												Details
+											</Button>
+										</CollapsibleTrigger>
+										<CollapsibleContent>
+											<p className="break-words">{error.message}</p>
+										</CollapsibleContent>
+									</Collapsible>
+								)}
 							</AlertDescription>
 							<AlertAction>
 								<Button size="xs" variant="outline" onClick={retry}>
