@@ -241,22 +241,14 @@
 					"title": "Agent",
 					"footer": null
 				},
-				"children": [
-					"name",
-					"description",
-					"limits.dailyCapUsd",
-					"timezone"
-				]
+				"children": ["name", "description", "limits.dailyCapUsd", "timezone"]
 			},
 			"page-model": {
 				"type": "Page",
 				"props": {
 					"title": "Model"
 				},
-				"children": [
-					"section-model-0",
-					"section-model-1"
-				]
+				"children": ["section-model-0", "section-model-1"]
 			},
 			"instructions": {
 				"type": "TextField",
@@ -303,11 +295,7 @@
 					"title": "Instructions",
 					"footer": null
 				},
-				"children": [
-					"instructions",
-					"memory.enabled",
-					"memory.maxTokens"
-				]
+				"children": ["instructions", "memory.enabled", "memory.maxTokens"]
 			},
 			"loop.messageConcurrency": {
 				"type": "Picker",
@@ -380,11 +368,7 @@
 					"title": "Conversation",
 					"footer": null
 				},
-				"children": [
-					"loop.messageConcurrency",
-					"loop.maxSteps",
-					"loop.stallTimeoutMs"
-				]
+				"children": ["loop.messageConcurrency", "loop.maxSteps", "loop.stallTimeoutMs"]
 			},
 			"session.compactAfterTokens": {
 				"type": "Stepper",
@@ -475,11 +459,7 @@
 				"props": {
 					"title": "Chat"
 				},
-				"children": [
-					"section-chat-0",
-					"section-chat-1",
-					"section-chat-2"
-				]
+				"children": ["section-chat-0", "section-chat-1", "section-chat-2"]
 			},
 			"tools.toolSearch": {
 				"type": "Toggle",
@@ -584,9 +564,7 @@
 				"props": {
 					"title": "Tools"
 				},
-				"children": [
-					"section-tools-0"
-				]
+				"children": ["section-tools-0"]
 			},
 			"voice.enabled": {
 				"type": "Toggle",
@@ -724,9 +702,7 @@
 				"props": {
 					"title": "Voice"
 				},
-				"children": [
-					"section-voice-0"
-				]
+				"children": ["section-voice-0"]
 			},
 			"mcp.servers": {
 				"type": "ListEditor",
@@ -753,12 +729,7 @@
 							"key": "approval",
 							"label": "Approval",
 							"kind": "choice",
-							"options": [
-								"auto",
-								"always",
-								"ask",
-								"never"
-							]
+							"options": ["auto", "always", "ask", "never"]
 						}
 					]
 				}
@@ -769,18 +740,14 @@
 					"title": "MCP servers",
 					"footer": "Tools from remote MCP servers, found through tool search. Each member signs in for themselves where a server asks. Changes apply once saved."
 				},
-				"children": [
-					"mcp.servers"
-				]
+				"children": ["mcp.servers"]
 			},
 			"page-mcp": {
 				"type": "Page",
 				"props": {
 					"title": "MCP"
 				},
-				"children": [
-					"section-mcp-0"
-				]
+				"children": ["section-mcp-0"]
 			},
 			"settings": {
 				"type": "Form",
@@ -810,13 +777,7 @@
 						}
 					]
 				},
-				"children": [
-					"page-model",
-					"page-chat",
-					"page-tools",
-					"page-voice",
-					"page-mcp"
-				]
+				"children": ["page-model", "page-chat", "page-tools", "page-voice", "page-mcp"]
 			}
 		},
 		"state": {

@@ -1,58 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { buildSettingsSpec, type CatalogModel, parseDefinition } from './index'
-
-const defaultDefinition = parseDefinition({
-	name: 'A',
-	model: { id: '@cf/google/gemma-4-26b-a4b-it' },
-	instructions: 'Be helpful.',
-})
-
-const fakeCatalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: CatalogModel[] } = {
-	chat: [
-		{
-			id: '@cf/google/gemma-4-26b-a4b-it',
-			label: 'Gemma 4 26B',
-			price: { input: 500_000, output: 1_200_000 },
-			contextWindow: 128_000,
-			efforts: ['low', 'medium', 'high'],
-			voices: [],
-			deprecationDate: null,
-		},
-		{
-			id: '@cf/openai/gpt-oss-120b',
-			label: 'GPT-OSS 120B',
-			price: { input: 2_000_000, output: 6_000_000, cachedInput: 250_000 },
-			contextWindow: 200_000,
-			efforts: ['low', 'high'],
-			voices: [],
-			deprecationDate: null,
-		},
-	],
-	tts: [
-		{
-			id: '@cf/deepgram/aura-1',
-			label: 'Aura 1',
-			price: { '1k characters': 15_000 },
-			contextWindow: null,
-			efforts: [],
-			voices: ['asteria', 'luna'],
-			deprecationDate: null,
-		},
-	],
-	stt: [
-		{
-			id: '@cf/deepgram/flux',
-			label: 'Flux',
-			price: { 'per minute': 4_300 },
-			contextWindow: null,
-			efforts: [],
-			voices: [],
-			deprecationDate: null,
-		},
-	],
-}
-
-const sent = { model: 'low', fallback: 'provider-default' }
+import exampleFile from '../schema/settings-spec.example.json'
+import { buildSettingsSpec, parseDefinition } from './index'
+import { defaultDefinition, fakeCatalog, sent, settingsSpecExample } from './settings-spec.example'
 
 describe('buildSettingsSpec', () => {
 	it('builds a valid flat json-render spec with 5 pages in order', () => {
@@ -67,7 +16,7 @@ describe('buildSettingsSpec', () => {
 		const root = spec.elements[spec.root]
 		expect(root?.type).toBe('Form')
 		expect(root?.props).toMatchObject({ title: 'Settings', canEdit: true })
-		expect((root?.props.pages as { title: string }[]).map((p) => p.title)).toEqual([
+		expect(((root?.props.pages ?? []) as { title: string }[]).map((p) => p.title)).toEqual([
 			'Model',
 			'Chat',
 			'Tools',
@@ -174,7 +123,7 @@ describe('buildSettingsSpec', () => {
 		expect(spec.elements.name?.props.disabled).toBe(true)
 	})
 
-	it('matches the settings spec snapshot', async () => {
+	it('matches the settings spec snapshot', () => {
 		const spec = buildSettingsSpec({
 			definition: defaultDefinition,
 			canEdit: true,
@@ -182,9 +131,9 @@ describe('buildSettingsSpec', () => {
 			catalog: fakeCatalog,
 		})
 		expect(spec).toMatchSnapshot()
-		// The same spec as a file: the SwiftUI app's tests render it (HareKit SettingsSpecTests).
-		await expect(
-			`${JSON.stringify({ agent: { id: 'agent_a', name: 'A', versionNumber: 1 }, canEdit: true, spec }, null, '\t')}\n`,
-		).toMatchFileSnapshot('../schema/settings-spec.example.json')
+	})
+
+	it('matches the committed example the SwiftUI tests render (bun run schema)', () => {
+		expect(exampleFile).toEqual(settingsSpecExample())
 	})
 })
