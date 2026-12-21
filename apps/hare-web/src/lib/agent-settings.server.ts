@@ -1,6 +1,6 @@
 // An agent's settings, server side: the active definition with the live catalog it is edited against, and
 // save, which checks every model, speaker and URL against that catalog and writes a new immutable version.
-import { catalogEfforts, offeredModels } from '@hare/data'
+import { catalogEfforts, type Db, offeredModels } from '@hare/data'
 import { agents, agentVersions } from '@hare/data/schema'
 import {
 	type AgentDefinition,
@@ -16,22 +16,21 @@ import type { Ctx } from './agents.server'
 import type { OrgRole } from './auth-guards'
 import { requireMember } from './auth-guards'
 
-async function orgAgent(ctx: Ctx, agentId: string, roles?: OrgRole[]) {
-	const caller = await requireMember({ ...ctx, roles })
-	const [row] = await ctx.db
+async function getAgentInOrg(options: { db: Db; organizationId: string; agentId: string }) {
+	const [row] = await options.db
 		.select({ id: agents.id, name: agents.name, definition: agentVersions.definition })
 		.from(agents)
 		.leftJoin(agentVersions, eq(agentVersions.id, agents.activeVersionId))
-		.where(and(eq(agents.id, agentId), eq(agents.organizationId, caller.organizationId)))
+		.where(and(eq(agents.id, options.agentId), eq(agents.organizationId, options.organizationId)))
 		.limit(1)
 	if (!row) throw new APIError('NOT_FOUND', { message: 'No such agent in this organization.' })
-	return { caller, row }
+	return row
 }
 
 /** The offered chat, TTS and STT models, with prices (micro-USD) and the efforts and speakers each takes. */
-async function catalogOptions(ctx: Ctx) {
+async function catalogOptions(db: Db) {
 	const [chat, tts, stt] = await Promise.all(
-		(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(ctx.db, kind)),
+		(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(db, kind)),
 	)
 	const voiceModel = (m: (typeof tts)[number]) => ({
 		id: m.id,
@@ -56,40 +55,64 @@ async function catalogOptions(ctx: Ctx) {
 }
 
 /** The effort each of the definition's models is sent, computed exactly as HareChat computes it (L1). */
-export async function sentEfforts(ctx: Pick<Ctx, 'db'>, def: AgentDefinition) {
+export async function sentEfforts(ctx: { db: Db }, def: AgentDefinition) {
 	const catalog = await catalogEfforts(ctx.db, [def.model.id, def.model.fallbackId])
 	const of = (id: string) =>
 		effectiveEffort({ model: { id, reasoningEffort: def.model.reasoningEffort } }, catalog)
 	return { model: of(def.model.id), fallback: of(def.model.fallbackId) }
 }
 
-/** The settings screen's data. Every member may read it; `canEdit` is true for owners and admins. */
-export async function agentSettings(ctx: Ctx & { agentId: string }) {
-	const { caller, row } = await orgAgent(ctx, ctx.agentId)
-	const [version] = await ctx.db
+/** An agent's active version and effective settings; the caller has checked membership. */
+export async function readAgentDefinition(options: {
+	db: Db
+	organizationId: string
+	agentId: string
+	role: OrgRole
+}) {
+	const row = await getAgentInOrg(options)
+	const [version] = await options.db
 		.select({ number: max(agentVersions.number) })
 		.from(agentVersions)
 		.where(eq(agentVersions.agentId, row.id))
 	const definition = AgentDefinitionV1.parse(row.definition)
 	return {
 		agent: { id: row.id, name: row.name, versionNumber: version?.number ?? null },
-		canEdit: AGENT_ADMIN_ROLES.includes(caller.member.role as OrgRole),
+		canEdit: AGENT_ADMIN_ROLES.includes(options.role),
 		definition,
-		sent: await sentEfforts(ctx, definition),
-		options: await catalogOptions(ctx),
+		sent: await sentEfforts({ db: options.db }, definition),
 	}
+}
+
+/** The settings screen's data. Every member may read it; `canEdit` is true for owners and admins. */
+export async function agentSettings(ctx: Ctx & { agentId: string }) {
+	const caller = await requireMember(ctx)
+	const [data, options] = await Promise.all([
+		readAgentDefinition({
+			db: ctx.db,
+			organizationId: caller.organizationId,
+			agentId: ctx.agentId,
+			role: caller.member.role as OrgRole,
+		}),
+		catalogOptions(ctx.db),
+	])
+	return { ...data, options }
 }
 export type AgentSettings = Awaited<ReturnType<typeof agentSettings>>
 
 /**
- * Saves a definition as the agent's next version and makes it active. Owners and admins only. Rejects a
- * chat or fallback model, effort, TTS model, speaker or STT model the live catalog doesn't offer, and an
- * MCP URL that is private or hare's own.
+ * Validates a definition against the live catalog and MCP host rules, then saves it as the agent's
+ * next active version. The caller has checked owner/admin membership.
  */
-export async function saveAgentSettings(ctx: Ctx & { input: SaveAgentInput; hareHost: string }) {
-	const { agentId, definition: raw } = SaveAgentInput.parse(ctx.input)
-	const { caller } = await orgAgent(ctx, agentId, AGENT_ADMIN_ROLES)
-	const parsed = AgentDefinitionV1.safeParse(raw)
+export async function saveAgentVersion(options: {
+	db: Db
+	organizationId: string
+	agentId: string
+	userId: string
+	definition: unknown
+	hareHost: string
+}) {
+	await getAgentInOrg(options)
+	const parsed = AgentDefinitionV1.safeParse(options.definition)
 	if (!parsed.success) {
 		const issue = parsed.error.issues[0]
 		throw new APIError('BAD_REQUEST', {
@@ -97,47 +120,47 @@ export async function saveAgentSettings(ctx: Ctx & { input: SaveAgentInput; hare
 		})
 	}
 	const def = parsed.data
-	const options = await catalogOptions(ctx)
+	const catalog = await catalogOptions(options.db)
 	const bad = (message: string) => new APIError('BAD_REQUEST', { message })
 
-	const chat = options.chat.find((m) => m.id === def.model.id)
+	const chat = catalog.chat.find((m) => m.id === def.model.id)
 	if (!chat) throw bad('That chat model is not offered.')
-	if (!options.chat.some((m) => m.id === def.model.fallbackId))
+	if (!catalog.chat.some((m) => m.id === def.model.fallbackId))
 		throw bad('That fallback model is not offered.')
 	const effort = def.model.reasoningEffort
 	if (effort !== 'provider-default' && !chat.efforts.includes(effort))
 		throw bad(`${chat.label} does not take reasoning effort "${effort}".`)
-	const tts = options.tts.find((m) => m.id === def.voice.tts.model)
+	const tts = catalog.tts.find((m) => m.id === def.voice.tts.model)
 	if (!tts) throw bad('That text-to-speech model is not offered.')
 	if (!tts.speakers.includes(def.voice.tts.speaker))
 		throw bad(`${tts.label} has no voice "${def.voice.tts.speaker}".`)
-	if (!options.stt.some((m) => m.id === def.voice.stt.model))
+	if (!catalog.stt.some((m) => m.id === def.voice.stt.model))
 		throw bad('That speech-to-text model is not offered.')
 	for (const server of def.mcp.servers) {
-		const problem = mcpUrlProblem(server.url, ctx.hareHost)
+		const problem = mcpUrlProblem(server.url, options.hareHost)
 		if (problem) throw bad(`MCP server ${server.name}: ${problem}.`)
 	}
 
-	const [last] = await ctx.db
+	const [last] = await options.db
 		.select({ number: max(agentVersions.number) })
 		.from(agentVersions)
-		.where(eq(agentVersions.agentId, agentId))
+		.where(eq(agentVersions.agentId, options.agentId))
 	const number = (last?.number ?? 0) + 1
 	const versionId = `agv_${crypto.randomUUID()}`
 	// The (agent, number) unique index makes a concurrent save fail here instead of writing a duplicate.
 	try {
-		await ctx.db.batch([
-			ctx.db.insert(agentVersions).values({
+		await options.db.batch([
+			options.db.insert(agentVersions).values({
 				id: versionId,
-				agentId,
+				agentId: options.agentId,
 				number,
 				definition: def,
-				createdBy: caller.user.id,
+				createdBy: options.userId,
 			}),
-			ctx.db
+			options.db
 				.update(agents)
 				.set({ activeVersionId: versionId, name: def.name })
-				.where(eq(agents.id, agentId)),
+				.where(eq(agents.id, options.agentId)),
 		])
 	} catch {
 		throw new APIError('CONFLICT', {
@@ -145,4 +168,22 @@ export async function saveAgentSettings(ctx: Ctx & { input: SaveAgentInput; hare
 		})
 	}
 	return { versionId, versionNumber: number }
+}
+
+/**
+ * Saves a definition as the agent's next version and makes it active. Owners and admins only. Rejects a
+ * chat or fallback model, effort, TTS model, speaker or STT model the live catalog doesn't offer, and an
+ * MCP URL that is private or hare's own.
+ */
+export async function saveAgentSettings(ctx: Ctx & { input: SaveAgentInput; hareHost: string }) {
+	const { agentId, definition } = SaveAgentInput.parse(ctx.input)
+	const caller = await requireMember({ ...ctx, roles: AGENT_ADMIN_ROLES })
+	return saveAgentVersion({
+		db: ctx.db,
+		organizationId: caller.organizationId,
+		agentId,
+		userId: caller.user.id,
+		definition,
+		hareHost: ctx.hareHost,
+	})
 }

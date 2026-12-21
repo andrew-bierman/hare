@@ -2,11 +2,20 @@ import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { createDb } from '@hare/data'
 import { member, user as userTable } from '@hare/data/auth-schema'
-import { agents, orgBilling } from '@hare/data/schema'
-import { apiV1Agents, apiV1ConnectToken, apiV1Error, apiV1Me } from '@hare/definition'
+import { agents, agentVersions, modelCatalog, orgBilling } from '@hare/data/schema'
+import {
+	apiV1AgentDefinition,
+	apiV1Agents,
+	apiV1Catalog,
+	apiV1ConnectToken,
+	apiV1Error,
+	apiV1Me,
+	apiV1SaveVersion,
+} from '@hare/definition'
 import { eq } from 'drizzle-orm'
 import { decodeJwt } from 'jose'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { createOrgAgent } from '../src/lib/agents.server'
 import { NATIVE_CLIENT } from '../src/lib/auth'
 import { requireMember } from '../src/lib/auth-guards'
 import { issueConnectToken } from '../src/lib/connect-token'
@@ -14,8 +23,72 @@ import { auth, signUp } from './helpers'
 
 const db = createDb(env.DB)
 const BASE = 'https://hare.test'
+const CHAT_MODEL = '@cf/test/priced-tools'
+const EFFORT_MODEL = '@cf/test/thinks'
+const TTS_MODEL = '@cf/test/aura'
+const STT_MODEL = '@cf/test/flux'
 
-beforeAll(() => applyD1Migrations(env.DB, env.TEST_MIGRATIONS))
+beforeAll(async () => {
+	await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
+	const fetchedAt = new Date()
+	const price = { input: 100_000, cachedInput: 10_000, output: 300_000 }
+	await db.insert(modelCatalog).values([
+		{
+			id: CHAT_MODEL,
+			kind: 'chat',
+			source: 'workers-ai',
+			label: 'Priced',
+			price,
+			contextWindow: 128_000,
+			functionCalling: true,
+			fetchedAt,
+		},
+		{
+			id: EFFORT_MODEL,
+			kind: 'chat',
+			source: 'workers-ai',
+			label: 'Thinks',
+			price,
+			contextWindow: 128_000,
+			functionCalling: true,
+			efforts: ['none', 'low', 'high'],
+			fetchedAt,
+		},
+		{
+			id: '@cf/test/unpriced',
+			kind: 'chat',
+			source: 'workers-ai',
+			label: 'Unpriced',
+			functionCalling: true,
+			fetchedAt,
+		},
+		{
+			id: '@cf/test/no-tools',
+			kind: 'chat',
+			source: 'workers-ai',
+			label: 'No tools',
+			price,
+			fetchedAt,
+		},
+		{
+			id: TTS_MODEL,
+			kind: 'tts',
+			source: 'workers-ai',
+			label: 'Aura',
+			price: { 'per 1k characters': 15_000 },
+			voices: ['asteria', 'luna'],
+			fetchedAt,
+		},
+		{
+			id: STT_MODEL,
+			kind: 'stt',
+			source: 'workers-ai',
+			label: 'Flux',
+			price: { 'per audio minute': 7_700 },
+			fetchedAt,
+		},
+	])
+})
 
 const base64url = (bytes: ArrayBuffer | Uint8Array) =>
 	btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -75,7 +148,10 @@ async function nativeSignIn(headers: Headers) {
 const api = (path: string, token?: string, init: RequestInit = {}) =>
 	exports.default.fetch(`${BASE}/api/v1${path}`, {
 		...init,
-		headers: token ? { authorization: `Bearer ${token}` } : {},
+		headers: {
+			...(token ? { authorization: `Bearer ${token}` } : {}),
+			...init.headers,
+		},
 	})
 
 async function ownerWithAgent(email: string) {
@@ -273,5 +349,152 @@ describe('/api/v1', () => {
 			await (await api(`/orgs/${organizationId}/agents`, access_token)).json(),
 		)
 		expect(list.role).toBe('member')
+	})
+
+	it('requires a bearer for catalog, definition and version routes', async () => {
+		expect((await api('/catalog/chat')).status).toBe(401)
+		expect((await api('/orgs/o/agents/a/definition')).status).toBe(401)
+		expect(
+			(
+				await api('/orgs/o/agents/a/versions', undefined, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ definition: {} }),
+				})
+			).status,
+		).toBe(401)
+	})
+
+	it('returns offered catalog models with integer prices, efforts and voices', async () => {
+		const owner = await signUp('catalog-api@example.com')
+		const { access_token } = await nativeSignIn(owner.headers)
+
+		const chat = apiV1Catalog.parse(await (await api('/catalog/chat', access_token)).json())
+		expect(chat.kind).toBe('chat')
+		expect(chat.models.map((m) => m.id)).toEqual([CHAT_MODEL, EFFORT_MODEL])
+		expect(chat.models[0]).toMatchObject({
+			id: CHAT_MODEL,
+			price: { input: 100_000, cachedInput: 10_000, output: 300_000 },
+			contextWindow: 128_000,
+			efforts: [],
+			voices: [],
+		})
+		expect(chat.models[1]?.efforts).toEqual(['none', 'low', 'high'])
+
+		const tts = apiV1Catalog.parse(await (await api('/catalog/tts', access_token)).json())
+		expect(tts.models).toEqual([
+			expect.objectContaining({
+				id: TTS_MODEL,
+				price: { 'per 1k characters': 15_000 },
+				voices: ['asteria', 'luna'],
+			}),
+		])
+
+		const stt = apiV1Catalog.parse(await (await api('/catalog/stt', access_token)).json())
+		expect(stt.models).toEqual([
+			expect.objectContaining({
+				id: STT_MODEL,
+				price: { 'per audio minute': 7_700 },
+				voices: [],
+			}),
+		])
+
+		expect((await api('/catalog/unknown', access_token)).status).toBe(404)
+	})
+
+	it('reads the active definition and saves validated versions', async () => {
+		const owner = await signUp('def-owner@example.com')
+		const { organizationId } = await requireMember({ auth, headers: owner.headers })
+		const { id: agentId } = await createOrgAgent({
+			auth,
+			headers: owner.headers,
+			db,
+			input: { templateId: 'assistant', name: 'Helper', modelId: CHAT_MODEL },
+		})
+		const { access_token } = await nativeSignIn(owner.headers)
+
+		const readRes = await api(`/orgs/${organizationId}/agents/${agentId}/definition`, access_token)
+		expect(readRes.status).toBe(200)
+		const current = apiV1AgentDefinition.parse(await readRes.json())
+		expect(current.agent).toEqual({ id: agentId, name: 'Helper', versionNumber: 1 })
+		expect(current.canEdit).toBe(true)
+		expect(current.sent).toEqual({ model: 'provider-default', fallback: 'provider-default' })
+
+		const nextDef = {
+			...current.definition,
+			name: 'Renamed',
+			model: { ...current.definition.model, id: EFFORT_MODEL, fallbackId: CHAT_MODEL },
+			voice: {
+				...current.definition.voice,
+				stt: { model: STT_MODEL },
+				tts: { model: TTS_MODEL, speaker: 'luna' },
+			},
+		}
+		const postVersion = (definition: unknown, token = access_token) =>
+			api(`/orgs/${organizationId}/agents/${agentId}/versions`, token, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ definition }),
+			})
+
+		const saveRes = await postVersion(nextDef)
+		expect(saveRes.status).toBe(200)
+		const saved = apiV1SaveVersion.parse(await saveRes.json())
+		expect(saved.versionNumber).toBe(2)
+
+		const versions = await db.select().from(agentVersions).where(eq(agentVersions.agentId, agentId))
+		expect(versions.map((v) => v.number).sort()).toEqual([1, 2])
+
+		const after = apiV1AgentDefinition.parse(
+			await (
+				await api(`/orgs/${organizationId}/agents/${agentId}/definition`, access_token)
+			).json(),
+		)
+		expect(after.agent).toEqual({ id: agentId, name: 'Renamed', versionNumber: 2 })
+		expect(after.sent).toEqual({ model: 'low', fallback: 'provider-default' })
+
+		// Invalid model rejected by the same server-side validation as web settings save.
+		const badModel = await postVersion({
+			...nextDef,
+			model: { ...nextDef.model, id: '@cf/test/unpriced' },
+		})
+		expect(badModel.status).toBe(400)
+		expect(apiV1Error.parse(await badModel.json()).message).toMatch('chat model is not offered')
+
+		// Member can read definition (canEdit: false) but cannot save.
+		const guest = await signUp('def-member@example.com')
+		await db.insert(member).values({
+			id: crypto.randomUUID(),
+			organizationId,
+			userId: guest.user.id,
+			role: 'member',
+			createdAt: new Date(),
+		})
+		const guestToken = (await nativeSignIn(guest.headers)).access_token
+		const guestRead = apiV1AgentDefinition.parse(
+			await (await api(`/orgs/${organizationId}/agents/${agentId}/definition`, guestToken)).json(),
+		)
+		expect(guestRead.canEdit).toBe(false)
+		expect((await postVersion(nextDef, guestToken)).status).toBe(403)
+
+		// Wrong org returns 404 when the caller owns another org and requests this agent under it.
+		const otherOwner = await signUp('def-other-org@example.com')
+		const { organizationId: otherOrgId } = await requireMember({
+			auth,
+			headers: otherOwner.headers,
+		})
+		const otherToken = (await nativeSignIn(otherOwner.headers)).access_token
+		expect((await api(`/orgs/${otherOrgId}/agents/${agentId}/definition`, otherToken)).status).toBe(
+			404,
+		)
+		expect(
+			(
+				await api(`/orgs/${otherOrgId}/agents/${agentId}/versions`, otherToken, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ definition: nextDef }),
+				})
+			).status,
+		).toBe(404)
 	})
 })
