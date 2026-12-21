@@ -12,13 +12,14 @@ struct AgentSettingsView: View {
 	@Environment(\.dismiss) private var dismiss
 	@State private var model: AgentSettingsModel?
 	@State private var tab = SettingsTab.model
+	@State private var noOrg = false
 
 	var body: some View {
 		NavigationStack {
 			Group {
 				if let model, model.response != nil {
 					SettingsForm(model: model, session: session, tab: $tab)
-				} else if let error = model?.loadError {
+				} else if let error = model?.loadError ?? (noOrg ? "No organization is selected." : nil) {
 					ContentUnavailableView {
 						Label("Couldn't Load Settings", systemImage: "exclamationmark.triangle")
 					} description: {
@@ -40,6 +41,7 @@ struct AgentSettingsView: View {
 		.task(id: agent.id) {
 			let model = app.agentSettings(for: agent)
 			self.model = model
+			noOrg = model == nil
 			await model?.load()
 		}
 	}

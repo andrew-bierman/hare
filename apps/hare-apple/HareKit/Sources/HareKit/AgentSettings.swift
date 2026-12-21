@@ -42,7 +42,7 @@ public final class AgentSettingsModel {
 	public var canEdit: Bool { response?.canEdit ?? false }
 	public var isDirty: Bool { draft != saved }
 	public var canSave: Bool { canEdit && isDirty && !isSaving && problems.isEmpty }
-	public var versionNumber: Int? { response?.agent.versionNumber }
+	public var versionNumber: Int? { [savedVersion, response?.agent.versionNumber].compactMap(\.self).max() }
 
 	public func load() async {
 		isLoading = true
@@ -175,14 +175,17 @@ public final class AgentSettingsModel {
 		guard canSave else { return }
 		isSaving = true
 		defer { isSaving = false }
+		let sent = draft
 		do {
-			let result = try await client.saveVersion(orgId: orgID, agentId: agentID, definition: draft)
-			saveError = nil
-			savedVersion = result.versionNumber
-			apply(try await client.agentDefinition(orgId: orgID, agentId: agentID))
+			savedVersion = try await client.saveVersion(orgId: orgID, agentId: agentID, definition: sent).versionNumber
 		} catch {
 			saveError = error.localizedDescription
+			return
 		}
+		// The version exists now: the form is clean even if the reload below fails, so Save can't repeat it.
+		saveError = nil
+		saved = sent
+		if let reloaded = try? await client.agentDefinition(orgId: orgID, agentId: agentID) { apply(reloaded) }
 	}
 }
 

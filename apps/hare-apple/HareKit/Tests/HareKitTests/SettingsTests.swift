@@ -111,6 +111,17 @@ struct SettingsFormTests {
 		#expect(model.isDirty)
 	}
 
+	@Test func aFailedReloadAfterSaveDoesNotInviteADuplicateSave() async throws {
+		let client = RefusingClient(base: StubHareClient(signedIn: true, schema: try inputSchema()), refuseSave: false)
+		let model = try await loaded(client: client)
+		await client.failReloads()
+		model.set("Renamed", for: try field("name"))
+		await model.save()
+		#expect(model.saveError == nil)
+		#expect(!model.isDirty && !model.canSave)
+		#expect(model.versionNumber == 2)
+	}
+
 	@Test func anOutOfBoundsValueBlocksSave() async throws {
 		let model = try await loaded()
 		model.set(.number(1), for: try field("loop.maxSteps"))
@@ -172,7 +183,14 @@ private struct Failure: Error, CustomStringConvertible {
 /// Serves the stub, but refuses every save the way `/api/v1` does.
 private actor RefusingClient: HareClient {
 	let base: StubHareClient
-	init(base: StubHareClient) { self.base = base }
+	let refuseSave: Bool
+	private var reloadFails = false
+	init(base: StubHareClient, refuseSave: Bool = true) {
+		self.base = base
+		self.refuseSave = refuseSave
+	}
+
+	func failReloads() { reloadFails = true }
 
 	func hasSession() async -> Bool { true }
 	func signIn(using authenticate: WebAuthenticate) async throws {}
@@ -185,10 +203,12 @@ private actor RefusingClient: HareClient {
 	func definitionSchema() async throws -> JSONValue { try await base.definitionSchema() }
 
 	func agentDefinition(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentDefinitionResponse {
-		try await base.agentDefinition(orgId: orgId, agentId: agentId)
+		if reloadFails { throw URLError(.notConnectedToInternet) }
+		return try await base.agentDefinition(orgId: orgId, agentId: agentId)
 	}
 
 	func saveVersion(orgId: Org.ID, agentId: Agent.ID, definition: JSONValue) async throws -> SaveVersionResponse {
+		if !refuseSave { return try await base.saveVersion(orgId: orgId, agentId: agentId, definition: definition) }
 		throw APIError.server(status: 400, error: "BAD_REQUEST", message: "Model @cf/x/y is not offered.")
 	}
 }
