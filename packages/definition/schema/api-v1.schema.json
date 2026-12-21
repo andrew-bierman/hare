@@ -108,6 +108,545 @@
 			"required": ["token", "agent", "name"],
 			"additionalProperties": false
 		},
+		"catalog": {
+			"type": "object",
+			"properties": {
+				"kind": {
+					"type": "string",
+					"enum": ["chat", "tts", "stt"]
+				},
+				"models": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"label": {
+								"type": "string"
+							},
+							"price": {
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {
+									"type": "integer",
+									"minimum": -9007199254740991,
+									"maximum": 9007199254740991
+								}
+							},
+							"contextWindow": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"efforts": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"voices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"deprecationDate": {
+								"type": ["string", "null"]
+							}
+						},
+						"required": [
+							"id",
+							"label",
+							"price",
+							"contextWindow",
+							"efforts",
+							"voices",
+							"deprecationDate"
+						],
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": ["kind", "models"],
+			"additionalProperties": false
+		},
+		"agentDefinition": {
+			"type": "object",
+			"properties": {
+				"agent": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						},
+						"name": {
+							"type": "string"
+						},
+						"versionNumber": {
+							"anyOf": [
+								{
+									"type": "integer",
+									"minimum": -9007199254740991,
+									"maximum": 9007199254740991
+								},
+								{
+									"type": "null"
+								}
+							]
+						}
+					},
+					"required": ["id", "name", "versionNumber"],
+					"additionalProperties": false
+				},
+				"canEdit": {
+					"type": "boolean"
+				},
+				"definition": {
+					"type": "object",
+					"properties": {
+						"schema": {
+							"default": "hare.agent/v1",
+							"type": "string",
+							"const": "hare.agent/v1"
+						},
+						"host": {
+							"default": "chat",
+							"type": "string",
+							"const": "chat"
+						},
+						"name": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 80
+						},
+						"description": {
+							"default": "",
+							"type": "string",
+							"maxLength": 500
+						},
+						"model": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string",
+									"pattern": "^@(cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*$"
+								},
+								"fallbackId": {
+									"default": "@cf/google/gemma-4-26b-a4b-it",
+									"type": "string",
+									"pattern": "^@(cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*$"
+								},
+								"reasoningEffort": {
+									"default": "provider-default",
+									"type": "string",
+									"enum": [
+										"none",
+										"minimal",
+										"low",
+										"medium",
+										"high",
+										"xhigh",
+										"max",
+										"provider-default"
+									]
+								},
+								"requestTimeoutMs": {
+									"default": 60000,
+									"type": "integer",
+									"minimum": 10000,
+									"maximum": 300000
+								},
+								"sessionAffinity": {
+									"default": true,
+									"type": "boolean"
+								}
+							},
+							"required": [
+								"id",
+								"fallbackId",
+								"reasoningEffort",
+								"requestTimeoutMs",
+								"sessionAffinity"
+							],
+							"additionalProperties": false
+						},
+						"instructions": {
+							"type": "string",
+							"maxLength": 32000
+						},
+						"memory": {
+							"type": "object",
+							"properties": {
+								"enabled": {
+									"default": true,
+									"type": "boolean"
+								},
+								"maxTokens": {
+									"default": 4000,
+									"type": "integer",
+									"minimum": 100,
+									"maximum": 16000
+								}
+							},
+							"required": ["enabled", "maxTokens"],
+							"additionalProperties": false
+						},
+						"blocks": {
+							"default": [],
+							"maxItems": 4,
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"label": {
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]{0,31}$"
+									},
+									"description": {
+										"type": "string",
+										"maxLength": 200
+									},
+									"maxTokens": {
+										"default": 1000,
+										"type": "integer",
+										"minimum": 100,
+										"maximum": 8000
+									},
+									"writable": {
+										"default": true,
+										"type": "boolean"
+									},
+									"initial": {
+										"default": "",
+										"type": "string",
+										"maxLength": 8000
+									}
+								},
+								"required": ["label", "description", "maxTokens", "writable", "initial"],
+								"additionalProperties": false
+							}
+						},
+						"session": {
+							"type": "object",
+							"properties": {
+								"compactAfterTokens": {
+									"default": 80000,
+									"type": "integer",
+									"minimum": 4000,
+									"maximum": 2000000
+								},
+								"keepRecentTokens": {
+									"default": 20000,
+									"type": "integer",
+									"minimum": 1000,
+									"maximum": 1000000
+								},
+								"trigger": {
+									"default": "reported",
+									"type": "string",
+									"enum": ["reported", "estimate"]
+								},
+								"overflowGuardTokens": {
+									"default": 100000,
+									"anyOf": [
+										{
+											"type": "number",
+											"const": 0
+										},
+										{
+											"type": "integer",
+											"minimum": 8000,
+											"maximum": 2000000
+										}
+									]
+								}
+							},
+							"required": [
+								"compactAfterTokens",
+								"keepRecentTokens",
+								"trigger",
+								"overflowGuardTokens"
+							],
+							"additionalProperties": false
+						},
+						"loop": {
+							"type": "object",
+							"properties": {
+								"maxSteps": {
+									"default": 10,
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 25
+								},
+								"stallTimeoutMs": {
+									"default": 120000,
+									"type": "integer",
+									"minimum": 10000,
+									"maximum": 300000
+								},
+								"messageConcurrency": {
+									"default": "queue",
+									"type": "string",
+									"enum": ["queue", "latest", "merge", "debounce"]
+								}
+							},
+							"required": ["maxSteps", "stallTimeoutMs", "messageConcurrency"],
+							"additionalProperties": false
+						},
+						"tools": {
+							"type": "object",
+							"properties": {
+								"toolSearch": {
+									"default": true,
+									"type": "boolean"
+								},
+								"webSearch": {
+									"default": true,
+									"type": "boolean"
+								},
+								"webFetch": {
+									"default": true,
+									"type": "boolean"
+								},
+								"reminders": {
+									"default": true,
+									"type": "boolean"
+								},
+								"historySearch": {
+									"default": true,
+									"type": "boolean"
+								},
+								"workspace": {
+									"default": false,
+									"type": "boolean"
+								},
+								"maxResultChars": {
+									"default": 8000,
+									"type": "integer",
+									"minimum": 500,
+									"maximum": 64000
+								}
+							},
+							"required": [
+								"toolSearch",
+								"webSearch",
+								"webFetch",
+								"reminders",
+								"historySearch",
+								"workspace",
+								"maxResultChars"
+							],
+							"additionalProperties": false
+						},
+						"mcp": {
+							"type": "object",
+							"properties": {
+								"servers": {
+									"default": [],
+									"maxItems": 10,
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"name": {
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9-]{0,31}$"
+											},
+											"url": {
+												"type": "string",
+												"format": "uri"
+											}
+										},
+										"required": ["name", "url"],
+										"additionalProperties": false
+									}
+								},
+								"connectTimeoutMs": {
+									"default": 5000,
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 15000
+								}
+							},
+							"required": ["servers", "connectTimeoutMs"],
+							"additionalProperties": false
+						},
+						"voice": {
+							"type": "object",
+							"properties": {
+								"enabled": {
+									"default": false,
+									"type": "boolean"
+								},
+								"stt": {
+									"type": "object",
+									"properties": {
+										"model": {
+											"default": "@cf/deepgram/flux",
+											"type": "string",
+											"pattern": "^@(cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*$"
+										}
+									},
+									"required": ["model"],
+									"additionalProperties": false
+								},
+								"tts": {
+									"type": "object",
+									"properties": {
+										"model": {
+											"default": "@cf/deepgram/aura-1",
+											"type": "string",
+											"pattern": "^@(cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*$"
+										},
+										"speaker": {
+											"default": "asteria",
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 64
+										}
+									},
+									"required": ["model", "speaker"],
+									"additionalProperties": false
+								},
+								"keyterms": {
+									"default": [],
+									"maxItems": 100,
+									"type": "array",
+									"items": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 50
+									}
+								},
+								"minTranscriptChars": {
+									"default": 2,
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 50
+								},
+								"plainSpeech": {
+									"default": true,
+									"type": "boolean"
+								},
+								"turnInstructions": {
+									"default": "This turn is a voice call: your reply is spoken aloud. Answer in a few short, plain sentences, as you would say them. Use no markdown, lists, tables, code, links or emoji. If the answer needs any of those, say so briefly and offer to put the details in the chat instead.",
+									"type": "string",
+									"maxLength": 2000
+								}
+							},
+							"required": [
+								"enabled",
+								"stt",
+								"tts",
+								"keyterms",
+								"minTranscriptChars",
+								"plainSpeech",
+								"turnInstructions"
+							],
+							"additionalProperties": false
+						},
+						"limits": {
+							"type": "object",
+							"properties": {
+								"dailyCapUsd": {
+									"default": 5,
+									"type": "number",
+									"minimum": 0,
+									"maximum": 1000
+								}
+							},
+							"required": ["dailyCapUsd"],
+							"additionalProperties": false
+						},
+						"timezone": {
+							"default": "UTC",
+							"type": "string"
+						}
+					},
+					"required": [
+						"schema",
+						"host",
+						"name",
+						"description",
+						"model",
+						"instructions",
+						"memory",
+						"blocks",
+						"session",
+						"loop",
+						"tools",
+						"mcp",
+						"voice",
+						"limits",
+						"timezone"
+					],
+					"additionalProperties": false,
+					"title": "Hare agent definition v1",
+					"description": "hare.agent/v1"
+				},
+				"sent": {
+					"type": "object",
+					"properties": {
+						"model": {
+							"type": "string",
+							"enum": [
+								"none",
+								"minimal",
+								"low",
+								"medium",
+								"high",
+								"xhigh",
+								"max",
+								"provider-default"
+							]
+						},
+						"fallback": {
+							"type": "string",
+							"enum": [
+								"none",
+								"minimal",
+								"low",
+								"medium",
+								"high",
+								"xhigh",
+								"max",
+								"provider-default"
+							]
+						}
+					},
+					"required": ["model", "fallback"],
+					"additionalProperties": false
+				}
+			},
+			"required": ["agent", "canEdit", "definition", "sent"],
+			"additionalProperties": false
+		},
+		"saveVersion": {
+			"type": "object",
+			"properties": {
+				"versionId": {
+					"type": "string"
+				},
+				"versionNumber": {
+					"type": "integer",
+					"minimum": -9007199254740991,
+					"maximum": 9007199254740991
+				}
+			},
+			"required": ["versionId", "versionNumber"],
+			"additionalProperties": false
+		},
 		"error": {
 			"type": "object",
 			"properties": {
@@ -122,6 +661,14 @@
 			"additionalProperties": false
 		}
 	},
-	"required": ["me", "agents", "connectToken", "error"],
+	"required": [
+		"me",
+		"agents",
+		"connectToken",
+		"catalog",
+		"agentDefinition",
+		"saveVersion",
+		"error"
+	],
 	"additionalProperties": false
 }

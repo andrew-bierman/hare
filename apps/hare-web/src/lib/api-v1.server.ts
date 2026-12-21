@@ -3,17 +3,21 @@
 // jwt plugin signed with `aud` = apiAudience, verified here against the `jwks` table (no HTTP hop). Browser
 // sessions are not accepted: the web app uses server functions. Response shapes live in @hare/definition
 // (`apiV1*`) and are published as JSON Schema.
-import type { Db } from '@hare/data'
+import { type Db, type ModelKind, offeredModels } from '@hare/data'
 import { member, organization, user } from '@hare/data/auth-schema'
 import { readJwks } from '@hare/data/connect'
 import { PUBLISHED_SCHEMAS } from '@hare/definition'
 import { APIError } from 'better-auth/api'
 import { and, asc, eq } from 'drizzle-orm'
 import { createLocalJWKSet, jwtVerify } from 'jose'
+import { AGENT_ADMIN_ROLES } from './agent-schema'
+import { readAgentDefinition, saveAgentVersion } from './agent-settings.server'
 import { listAgentsIn } from './agents.server'
 import { type Auth, apiAudience } from './auth'
 import type { OrgRole } from './auth-guards'
 import { signConnectToken } from './connect-token'
+
+const CATALOG_KINDS = new Set<ModelKind>(['chat', 'tts', 'stt'])
 
 export interface ApiCtx {
 	auth: Auth
@@ -46,7 +50,9 @@ export async function requireBearer(ctx: ApiCtx & { request: Request }) {
 }
 
 /** The bearer's membership in `orgId`, or 403. */
-async function requireApiMember(ctx: ApiCtx & { request: Request; orgId: string }) {
+async function requireApiMember(
+	ctx: ApiCtx & { request: Request; orgId: string; roles?: OrgRole[] },
+) {
 	const caller = await requireBearer(ctx)
 	const [row] = await ctx.db
 		.select({ role: member.role })
@@ -54,7 +60,10 @@ async function requireApiMember(ctx: ApiCtx & { request: Request; orgId: string 
 		.where(and(eq(member.userId, caller.id), eq(member.organizationId, ctx.orgId)))
 		.limit(1)
 	if (!row) throw new APIError('FORBIDDEN', { message: 'Not a member of this organization.' })
-	return { user: caller, role: row.role as OrgRole }
+	const role = row.role as OrgRole
+	if (ctx.roles && !ctx.roles.includes(role))
+		throw new APIError('FORBIDDEN', { message: 'Your role cannot do this.' })
+	return { user: caller, role }
 }
 
 async function me(ctx: ApiCtx & { request: Request }) {
@@ -91,6 +100,61 @@ const ROUTES: Route[] = [
 			const { role } = await requireApiMember({ ...ctx, orgId })
 			const agents = await listAgentsIn(ctx.db, orgId)
 			return { role, agents: agents.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() })) }
+		},
+	},
+	{
+		method: 'GET',
+		pattern: /^\/catalog\/([^/]+)$/,
+		run: async (ctx, [kind]) => {
+			await requireBearer(ctx)
+			if (!CATALOG_KINDS.has(kind as ModelKind))
+				throw new APIError('NOT_FOUND', { message: 'No such catalog kind.' })
+			const models = await offeredModels(ctx.db, kind as ModelKind)
+			return {
+				kind: kind as ModelKind,
+				models: models.map((m) => ({
+					id: m.id,
+					label: m.label,
+					price: m.price as Record<string, number>,
+					contextWindow: m.contextWindow,
+					efforts: m.efforts ?? [],
+					voices: m.voices ?? [],
+					deprecationDate: m.deprecationDate,
+				})),
+			}
+		},
+	},
+	{
+		method: 'GET',
+		pattern: /^\/orgs\/([^/]+)\/agents\/([^/]+)\/definition$/,
+		run: async (ctx, [orgId, agentId]) => {
+			const { role } = await requireApiMember({ ...ctx, orgId })
+			return readAgentDefinition({ db: ctx.db, organizationId: orgId, agentId, role })
+		},
+	},
+	{
+		method: 'POST',
+		pattern: /^\/orgs\/([^/]+)\/agents\/([^/]+)\/versions$/,
+		run: async (ctx, [orgId, agentId]) => {
+			const { user: caller } = await requireApiMember({ ...ctx, orgId, roles: AGENT_ADMIN_ROLES })
+			let body: unknown
+			try {
+				body = await ctx.request.json()
+			} catch {
+				throw new APIError('BAD_REQUEST', { message: 'Expected a JSON body.' })
+			}
+			const definition =
+				body && typeof body === 'object' && 'definition' in body
+					? (body as { definition: unknown }).definition
+					: undefined
+			return saveAgentVersion({
+				db: ctx.db,
+				organizationId: orgId,
+				agentId,
+				userId: caller.id,
+				definition,
+				hareHost: new URL(ctx.request.url).hostname,
+			})
 		},
 	},
 	{
