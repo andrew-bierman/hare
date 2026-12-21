@@ -271,6 +271,8 @@ export interface ReconcileResult {
 	written: boolean
 }
 
+const RECONCILE_CHUNK = 50
+
 /** Gateway drift tolerance: max(2 %, 10 000 µ$). */
 function gatewayDrifts(ledger: number, gateway: number) {
 	const gap = Math.abs(ledger - gateway)
@@ -299,40 +301,51 @@ export async function reconcile(
 		.where(inWindow)
 	const orgIds = active.map((r) => r.orgId)
 	if (orgIds.length === 0) return []
-	const [bases, totals, balances, gateway] = await Promise.all([
-		db
-			.select({ orgId: ledgerEntries.organizationId, base: sum(ledgerEntries.baseMicroUsd) })
-			.from(ledgerEntries)
-			.where(
-				and(
-					inWindow,
-					eq(ledgerEntries.kind, 'charge'),
-					inArray(ledgerEntries.meter, ['tokens', 'compaction']),
-					inArray(ledgerEntries.organizationId, orgIds),
-				),
-			)
-			.groupBy(ledgerEntries.organizationId),
-		db
-			.select({ orgId: ledgerEntries.organizationId, total: sum(ledgerEntries.microUsd) })
-			.from(ledgerEntries)
-			.where(inArray(ledgerEntries.organizationId, orgIds))
-			.groupBy(ledgerEntries.organizationId),
-		db
-			.select({ orgId: orgBilling.organizationId, balance: orgBilling.balanceMicroUsd })
-			.from(orgBilling)
-			.where(inArray(orgBilling.organizationId, orgIds)),
-		input.gatewayCosts(orgIds).catch((error: unknown) => {
-			console.error('Reconcile: AI Gateway analytics unavailable', error)
-			return null
-		}),
-	])
+	const gateway = await input.gatewayCosts(orgIds).catch((error: unknown) => {
+		console.error('Reconcile: AI Gateway analytics unavailable', error)
+		return null
+	})
+	const bases: Array<{ orgId: string; base: string | null }> = []
+	const drifts: Array<{ orgId: string; drift: number }> = []
+	// D1 binds at most 100 parameters per statement.
+	for (let i = 0; i < orgIds.length; i += RECONCILE_CHUNK) {
+		const chunk = orgIds.slice(i, i + RECONCILE_CHUNK)
+		const [chunkBases, chunkDrifts] = await Promise.all([
+			db
+				.select({ orgId: ledgerEntries.organizationId, base: sum(ledgerEntries.baseMicroUsd) })
+				.from(ledgerEntries)
+				.where(
+					and(
+						inWindow,
+						eq(ledgerEntries.kind, 'charge'),
+						inArray(ledgerEntries.meter, ['tokens', 'compaction']),
+						inArray(ledgerEntries.organizationId, chunk),
+					),
+				)
+				.groupBy(ledgerEntries.organizationId),
+			// One statement reads the balance and Σ entries from the same snapshot, so a charge posted meanwhile
+			// cannot show as drift.
+			db
+				.select({
+					orgId: orgBilling.organizationId,
+					drift: sql<number>`"org_billing"."balance_micro_usd" - coalesce((select sum(le.micro_usd) from ledger_entries le where le.organization_id = "org_billing"."organization_id"), 0)`,
+				})
+				.from(orgBilling)
+				.where(inArray(orgBilling.organizationId, chunk)),
+		])
+		bases.push(...chunkBases)
+		drifts.push(...chunkDrifts)
+	}
 	const by = <T extends { orgId: string }>(rows: T[]) => new Map(rows.map((r) => [r.orgId, r]))
-	const [baseBy, totalBy, balanceBy] = [by(bases), by(totals), by(balances)]
+	const [baseBy, driftBy] = [by(bases), by(drifts)]
 	const results: ReconcileResult[] = orgIds.map((orgId) => {
 		const ledgerBase = Number(baseBy.get(orgId)?.base ?? 0)
-		const drift = (balanceBy.get(orgId)?.balance ?? 0) - Number(totalBy.get(orgId)?.total ?? 0)
+		// An org with entries but no billing row has no cached balance at all: that is drift too.
+		const missing = !driftBy.has(orgId)
+		const drift = Number(driftBy.get(orgId)?.drift ?? 0)
 		const gatewayCost = gateway ? (gateway.get(orgId) ?? 0) : null
-		const bad = drift !== 0 || (gatewayCost !== null && gatewayDrifts(ledgerBase, gatewayCost))
+		const bad =
+			missing || drift !== 0 || (gatewayCost !== null && gatewayDrifts(ledgerBase, gatewayCost))
 		return {
 			organizationId: orgId,
 			ledgerBaseMicroUsd: ledgerBase,

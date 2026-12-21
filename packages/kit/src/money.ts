@@ -123,8 +123,8 @@ export function usdToMicroUsd(usd: string | number): number {
 }
 
 /**
- * An estimated USD cost reported by AI Gateway analytics, rounded to the nearest micro-USD. Only for
- * comparison (reconcile), never for a charge.
+ * A USD amount of any precision rounded to the nearest micro-USD: AI Gateway cost estimates and caps. Only for
+ * comparison (reconcile, caps), never for a charge.
  */
 export function estimateToMicroUsd(usd: string | number): number {
 	return parseDecimal(usd, 6, 'USD estimate', true)

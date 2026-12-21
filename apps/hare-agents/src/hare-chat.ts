@@ -42,6 +42,7 @@ import {
 	compactionDue,
 	createToolSearchTools,
 	type ExactCost,
+	estimateToMicroUsd,
 	exactCost,
 	type HistoryPageRequest,
 	MAX_SEARCH_LIMIT,
@@ -58,7 +59,6 @@ import {
 	type TokenPrice,
 	tokenCost,
 	usageOf,
-	usdToMicroUsd,
 	VOICE_TURN_INSTRUCTIONS,
 } from '@hare/kit'
 import { type Connection, callable, type Schedule } from 'agents'
@@ -421,7 +421,9 @@ export class HareChat extends VoiceThink<Env> {
 	// A dropped socket ends its call without onCallEnd.
 	override async onClose(connection: Connection, code: number, reason: string, wasClean: boolean) {
 		await super.onClose(connection, code, reason, wasClean)
-		await this.#endCall(connection.id)
+		await this.#endCall(connection.id).catch((error: unknown) =>
+			console.error('Charging a dropped voice call failed', error),
+		)
 	}
 
 	/**
@@ -470,7 +472,8 @@ export class HareChat extends VoiceThink<Env> {
 			pendingMicroUsd,
 			orgId: loaded.row.organizationId,
 			agentId: loaded.row.agentId,
-			agentCapMicroUsd: usdToMicroUsd(loaded.def.limits.dailyCapUsd),
+			// The definition allows any decimal; round to the nearest micro-USD rather than refuse every turn.
+			agentCapMicroUsd: estimateToMicroUsd(loaded.def.limits.dailyCapUsd),
 			timeZone: loaded.def.timezone,
 		})
 	}

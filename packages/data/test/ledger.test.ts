@@ -241,6 +241,13 @@ describe('reconcile', () => {
 			.where(eq(orgBilling.organizationId, orgId))
 	})
 
+	it('reconciles more orgs than one D1 statement can bind', async () => {
+		const orgIds = await Promise.all(Array.from({ length: 120 }, () => orgWithSpend(10)))
+		const results = await run(Object.fromEntries(orgIds.map((id) => [id, 10])))
+		for (const orgId of orgIds)
+			expect(mine(results, orgId)).toMatchObject({ status: 'ok', written: true })
+	})
+
 	it('marks the gateway unchecked when analytics are unavailable', async () => {
 		const orgId = await orgWithSpend(1_000)
 		const result = mine(await run(null), orgId)
