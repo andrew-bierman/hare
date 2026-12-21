@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import { BotIcon } from 'lucide-react'
 import { NewAgentDialog } from '@/components/new-agent-dialog'
 import { SiteHeader } from '@/components/site-header'
@@ -25,9 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
 import { AGENT_ADMIN_ROLES } from '@/lib/agent-schema'
 
-export const Route = createFileRoute('/_app/')({ component: AgentsPage })
-
-function AgentsPage() {
+export function AgentsPage() {
 	const { data, isPending, isError, error } = useQuery(agentsQuery)
 	const { data: options } = useQuery(newAgentOptionsQuery)
 	const canCreate = data ? AGENT_ADMIN_ROLES.includes(data.role) : false

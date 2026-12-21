@@ -13,6 +13,9 @@ const updatedAt = () =>
 		.$onUpdate(() => new Date())
 		.notNull()
 
+/** Default org markup in basis points: 12 500 = 1.25×. */
+export const DEFAULT_MARKUP_BPS = 12_500
+
 export const agentStatuses = ['active', 'suspended'] as const
 export const meters = ['tokens', 'web_search', 'voice_sec', 'compaction'] as const
 export const modelKinds = ['chat', 'tts', 'stt'] as const
@@ -71,7 +74,7 @@ export const orgBilling = sqliteTable('org_billing', {
 	/** Null means no org-level daily cap. */
 	dailyCapMicroUsd: integer('daily_cap_micro_usd'),
 	/** Integer basis points: 12 500 = 1.25×. */
-	markupBps: integer('markup_bps').default(12_500).notNull(),
+	markupBps: integer('markup_bps').default(DEFAULT_MARKUP_BPS).notNull(),
 	voiceEnabled: integer('voice_enabled', { mode: 'boolean' }).default(false).notNull(),
 	status: text('status', { enum: agentStatuses }).default('active').notNull(),
 	createdAt: createdAt(),

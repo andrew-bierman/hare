@@ -37,3 +37,4 @@ export {
 	spendGate,
 	suspend,
 } from './ledger'
+export { DEFAULT_MARKUP_BPS } from './schema'

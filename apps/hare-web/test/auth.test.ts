@@ -1,8 +1,8 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
-import { createDb } from '@hare/data'
+import { createDb, DEFAULT_MARKUP_BPS } from '@hare/data'
 import { invitation as invitationTable, member as memberTable } from '@hare/data/auth-schema'
-import { ledgerEntries, orgBilling } from '@hare/data/schema'
+import { ledgerEntries, modelCatalog, orgBilling } from '@hare/data/schema'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { canSignInWithGithub, isAllowedGithubId } from '../src/lib/auth'
@@ -13,6 +13,7 @@ import {
 	listOrgMembersAndInvites,
 	revokeOrgInvite,
 } from '../src/lib/invites.server'
+import { applyMarkup, loadLandingData } from '../src/lib/landing.server'
 import { auth, signUp } from './helpers'
 
 const db = createDb(env.DB)
@@ -216,6 +217,64 @@ describe('invites', () => {
 			true,
 		)
 	})
+
+	it('admits any GitHub user without an invite when HARE_LAUNCHED is true', async () => {
+		expect(
+			await canSignInWithGithub({
+				env: { ...env, HARE_LAUNCHED: 'true' },
+				githubId: '99999904',
+			}),
+		).toBe(true)
+	})
+})
+
+describe('landing data', () => {
+	it('hides pricing when HARE_LAUNCHED is false and marks up live catalog prices when true', async () => {
+		const fetchedAt = new Date()
+		await db
+			.insert(modelCatalog)
+			.values([
+				{
+					id: '@cf/test/landing-chat',
+					kind: 'chat',
+					source: 'workers-ai',
+					label: 'Landing Chat',
+					price: { input: 100_000, cachedInput: 50_000, output: 300_000 },
+					functionCalling: true,
+					fetchedAt,
+				},
+				{
+					id: '@cf/test/landing-tts',
+					kind: 'tts',
+					source: 'workers-ai',
+					label: 'Landing TTS',
+					price: { 'per 1k characters': 15_000 },
+					functionCalling: false,
+					fetchedAt,
+				},
+			])
+			.onConflictDoNothing()
+
+		expect(await loadLandingData({ env: { HARE_LAUNCHED: 'false' }, db })).toEqual({
+			launched: false,
+		})
+
+		const data = await loadLandingData({ env: { HARE_LAUNCHED: 'true' }, db })
+		expect(data.launched).toBe(true)
+		if (!data.launched) throw new Error('expected launched data')
+		expect(data.markupBps).toBe(DEFAULT_MARKUP_BPS)
+
+		const chat = data.chat.find((m) => m.id === '@cf/test/landing-chat')
+		expect(chat?.price).toEqual({
+			input: applyMarkup(100_000, DEFAULT_MARKUP_BPS),
+			cachedInput: applyMarkup(50_000, DEFAULT_MARKUP_BPS),
+			output: applyMarkup(300_000, DEFAULT_MARKUP_BPS),
+		})
+		const tts = data.tts.find((m) => m.id === '@cf/test/landing-tts')
+		expect(tts?.price).toEqual({
+			'per 1k characters': applyMarkup(15_000, DEFAULT_MARKUP_BPS),
+		})
+	})
 })
 
 describe('routes', () => {
@@ -226,10 +285,25 @@ describe('routes', () => {
 		expect(keys.length).toBeGreaterThan(0)
 	})
 
-	it('redirects a signed-out visitor from / to the sign-in page', async () => {
+	it('serves the invite-only landing page to a signed-out visitor at /', async () => {
 		const res = await exports.default.fetch('https://hare.test/', { redirect: 'manual' })
-		expect(res.status).toBe(307)
-		expect(res.headers.get('location')).toContain('/sign-in')
+		expect(res.status).toBe(200)
+		const html = await res.text()
+		expect(html).toContain('invite-only')
+		expect(html).toContain('Built on Cloudflare Agents')
+		expect(html).not.toContain('id="pricing"')
+	})
+
+	it('renders the app shell for a signed-in visitor at /', async () => {
+		const { headers } = await signUp('home-user@example.com')
+		const res = await exports.default.fetch('https://hare.test/', {
+			headers,
+			redirect: 'manual',
+		})
+		expect(res.status).toBe(200)
+		const html = await res.text()
+		expect(html).toContain('Agents')
+		expect(html).not.toContain('invite-only')
 	})
 
 	it('server-renders the sign-in page', async () => {

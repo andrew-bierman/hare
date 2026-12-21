@@ -12,7 +12,9 @@
 		// Public client id of the "Hare" GitHub OAuth app in the Bierman-Collective org; .dev.vars overrides it for local dev.
 		"GITHUB_CLIENT_ID": "Ov23liI0fQGoxTDwT68B",
 		// Sign-up is closed until billing lands: numeric GitHub user ids that may sign in (andrew-bierman).
-		"HARE_ALLOWED_GITHUB_IDS": "94939237"
+		"HARE_ALLOWED_GITHUB_IDS": "94939237",
+		// Set to "true" at launch to open GitHub sign-up and show the pricing section on /.
+		"HARE_LAUNCHED": "false"
 	},
 	"d1_databases": [
 		{

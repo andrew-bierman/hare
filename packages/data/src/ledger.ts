@@ -6,6 +6,7 @@ import { and, eq, exists, gte, inArray, lt, sql, sum } from 'drizzle-orm'
 import type { Db } from './index'
 import {
 	agents,
+	DEFAULT_MARKUP_BPS,
 	ledgerEntries,
 	type meters,
 	modelCatalog,
@@ -258,7 +259,7 @@ export async function markupBps(db: Db, orgId: string): Promise<number> {
 		.select({ bps: orgBilling.markupBps })
 		.from(orgBilling)
 		.where(eq(orgBilling.organizationId, orgId))
-	return row?.bps ?? 12_500
+	return row?.bps ?? DEFAULT_MARKUP_BPS
 }
 
 export interface ReconcileResult {

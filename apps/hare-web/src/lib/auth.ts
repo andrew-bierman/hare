@@ -74,20 +74,27 @@ const list = (value: string | undefined) =>
 		.map((v) => v.trim())
 		.filter(Boolean)
 
+/** Whether public sign-up and launch pricing are enabled (`HARE_LAUNCHED === 'true'`). */
+export function isLaunched(env: Pick<AuthEnv, 'HARE_LAUNCHED'>) {
+	return env.HARE_LAUNCHED?.trim() === 'true'
+}
+
 /** Sign-up is closed until billing lands: only allowlisted GitHub accounts get in. */
 export function isAllowedGithubId(env: AuthEnv, githubId: string | number) {
 	return list(env.HARE_ALLOWED_GITHUB_IDS).includes(String(githubId))
 }
 
 /**
- * Whether a GitHub account may sign in: allowlisted, returning user who already has a GitHub
- * account row, or holding a valid, unexpired pending invite.
+ * Whether a GitHub account may sign in: when launched any GitHub user may sign up; otherwise
+ * allowlisted, returning user who already has a GitHub account row, or holding a valid, unexpired
+ * pending invite.
  */
 export async function canSignInWithGithub(options: {
 	env: AuthEnv
 	githubId: string | number
 	invitationId?: string | null
 }) {
+	if (isLaunched(options.env)) return true
 	if (isAllowedGithubId(options.env, options.githubId)) return true
 	const db = createDb(options.env.DB)
 	const [existing] = await db

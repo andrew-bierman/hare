@@ -11,6 +11,8 @@ declare namespace Cloudflare {
 		GITHUB_CLIENT_SECRET?: string
 		/** Comma-separated numeric GitHub user ids allowed to sign in. Empty means nobody. */
 		HARE_ALLOWED_GITHUB_IDS?: string
+		/** Set to "true" at launch to open GitHub sign-up and show pricing on the landing page. */
+		HARE_LAUNCHED?: string
 		/** Comma-separated Better Auth user ids that are platform admins. */
 		HARE_ADMIN_USER_IDS?: string
 	}
