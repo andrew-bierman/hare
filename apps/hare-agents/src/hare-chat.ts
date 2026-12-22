@@ -36,11 +36,15 @@ import {
 	approvalFor,
 	type EffortSetting,
 	effectiveEffort,
+	effectivePromptCaching,
+	effectiveSampling,
 	type hareSettingsResponse,
 	type McpToolAnnotations,
+	type ModelSampling,
 	mcpUrlProblem,
 	PROVIDER_DEFAULT,
 	parseDefinition,
+	SAMPLING_SETTING_KEYS,
 } from '@hare/definition'
 import {
 	API_CHANNEL,
@@ -119,7 +123,17 @@ import {
 } from 'agents/voice'
 import { webFetchTool } from 'agents/webfetch/ai-sdk'
 import { webSearchTool } from 'agents/websearch/ai-sdk'
-import { generateText, type LanguageModel, type Tool, type ToolSet, tool, type UIMessage } from 'ai'
+import {
+	defaultSettingsMiddleware,
+	generateText,
+	type LanguageModel,
+	type LanguageModelMiddleware,
+	type Tool,
+	type ToolSet,
+	tool,
+	type UIMessage,
+	wrapLanguageModel,
+} from 'ai'
 import { z } from 'zod'
 import {
 	buildAIOptions,
@@ -269,11 +283,28 @@ export interface ModelSpec {
 	id: string
 	fallbackId?: string
 	efforts: Record<string, EffortSetting>
+	contextWindows?: Record<string, number | null>
+	sampling?: ModelSampling
 	requestTimeoutMs: number
 	metadata: GatewayMetadata
 	eventId?: string
 	maxAttempts?: 1 | 2 | 3 | 4 | 5
 	sessionAffinity?: string
+}
+
+/**
+ * Strips sampling keys inherited from an outer `defaultSettingsMiddleware` wrapper on the primary
+ * leg before the fallback leg's own `defaultSettingsMiddleware` applies its clamped settings.
+ */
+const stripInheritedSamplingMiddleware: LanguageModelMiddleware = {
+	specificationVersion: 'v4',
+	transformParams: async ({ params }) => {
+		const next = { ...params }
+		for (const key of SAMPLING_SETTING_KEYS) {
+			delete next[key]
+		}
+		return next
+	},
 }
 
 /** Disarms Think's char/4 estimate trigger when Hare triggers compaction on reported input tokens. */
@@ -288,6 +319,8 @@ interface Loaded {
 	def: AgentDefinition
 	/** The effort each of the definition's models is sent (L1, L2). */
 	efforts: Record<string, EffortSetting>
+	/** Context windows from `model_catalog` for clamping `maxOutputTokens` per leg. */
+	contextWindows: Record<string, number | null>
 }
 
 /** Trusted identity persisted inside a sub-agent child facet's own SQLite table. */
@@ -492,10 +525,12 @@ export class HareChat extends VoiceThink<Env> {
 		const catalog = await catalogEfforts(db, [id, fallbackId])
 		const effortOf = (model: string) =>
 			effectiveEffort({ model: { id: model, reasoningEffort: def.model.reasoningEffort } }, catalog)
+		const windowOf = (model: string) => catalog.find((c) => c.id === model)?.contextWindow ?? null
 		this.#loaded = {
 			row: { ...row, versionId: row.versionId, versionNumber: row.versionNumber },
 			def,
 			efforts: { [fallbackId]: effortOf(fallbackId), [id]: effortOf(id) },
+			contextWindows: { [fallbackId]: windowOf(fallbackId), [id]: windowOf(id) },
 		}
 		if (!identity.parentAgentId && def.subAgents.agents.length > 0) {
 			const summaries = await loadSubAgentSummaries(
@@ -559,6 +594,8 @@ export class HareChat extends VoiceThink<Env> {
 			id: model,
 			...(fallbackId && { fallbackId }),
 			efforts: this.#loaded?.efforts ?? {},
+			contextWindows: this.#loaded?.contextWindows ?? {},
+			sampling: def.model.sampling,
 			requestTimeoutMs: def.model.requestTimeoutMs,
 			metadata: this.#gatewayMetadata(turn, origin),
 			...(turn && { eventId: turn }),
@@ -597,7 +634,39 @@ export class HareChat extends VoiceThink<Env> {
 			})
 		}
 		const { id, fallbackId } = spec
-		return model(id, fallbackId && fallbackId !== id ? [model(fallbackId)] : undefined)
+		const primaryEff = effectiveSampling({
+			modelId: id,
+			contextWindow: spec.contextWindows?.[id] ?? null,
+			sampling: spec.sampling,
+		})
+		const hasPrimarySettings = Object.keys(primaryEff.settings).length > 0
+		const fallbackLeg = (() => {
+			if (!fallbackId || fallbackId === id) return undefined
+			const rawFallback = model(fallbackId)
+			const fallbackEff = effectiveSampling({
+				modelId: fallbackId,
+				contextWindow: spec.contextWindows?.[fallbackId] ?? null,
+				sampling: spec.sampling,
+			})
+			const hasFallbackSettings = Object.keys(fallbackEff.settings).length > 0
+			if (!hasPrimarySettings && !hasFallbackSettings) return rawFallback
+			return wrapLanguageModel({
+				model: rawFallback,
+				middleware: [
+					...(hasPrimarySettings ? [stripInheritedSamplingMiddleware] : []),
+					...(hasFallbackSettings
+						? [defaultSettingsMiddleware({ settings: fallbackEff.settings })]
+						: []),
+				],
+			})
+		})()
+		const primaryModel = model(id, fallbackLeg ? [fallbackLeg] : undefined)
+		return hasPrimarySettings
+			? wrapLanguageModel({
+					model: primaryModel,
+					middleware: defaultSettingsMiddleware({ settings: primaryEff.settings }),
+				})
+			: primaryModel
 	}
 
 	override getModel(): LanguageModel {
@@ -2218,6 +2287,22 @@ export class HareChat extends VoiceThink<Env> {
 						? 1
 						: null,
 				hasResponseSchema: loaded.def.responseSchema !== null,
+				promptCaching: effectivePromptCaching({
+					modelId: loaded.def.model.id,
+					sessionAffinity: loaded.def.model.sessionAffinity,
+				}),
+				sampling: {
+					primary: effectiveSampling({
+						modelId: loaded.def.model.id,
+						contextWindow: loaded.contextWindows[loaded.def.model.id] ?? null,
+						sampling: loaded.def.model.sampling,
+					}).effective,
+					fallback: effectiveSampling({
+						modelId: loaded.def.model.fallbackId,
+						contextWindow: loaded.contextWindows[loaded.def.model.fallbackId] ?? null,
+						sampling: loaded.def.model.sampling,
+					}).effective,
+				},
 			},
 		}
 	}

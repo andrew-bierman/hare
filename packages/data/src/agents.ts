@@ -90,14 +90,22 @@ export async function loadSubAgentSummaries(
 	})
 }
 
-/** The catalog's reasoning efforts for the given model ids; unknown ids are absent. */
+/** The catalog's reasoning efforts and context window for the given model ids; unknown ids are absent. */
 export async function catalogEfforts(db: Db, ids: readonly string[]) {
 	if (ids.length === 0) return []
 	const rows = await db
-		.select({ id: modelCatalog.id, efforts: modelCatalog.efforts })
+		.select({
+			id: modelCatalog.id,
+			efforts: modelCatalog.efforts,
+			contextWindow: modelCatalog.contextWindow,
+		})
 		.from(modelCatalog)
 		.where(inArray(modelCatalog.id, [...ids]))
-	return rows.map((r) => ({ id: r.id, efforts: (r.efforts ?? []) as ReasoningEffort[] }))
+	return rows.map((r) => ({
+		id: r.id,
+		efforts: (r.efforts ?? []) as ReasoningEffort[],
+		contextWindow: r.contextWindow,
+	}))
 }
 
 /** The user's role in the organization, or null when not a member. */

@@ -85,6 +85,19 @@ const SETTINGS_LAYOUT: LayoutTab[] = [
 				],
 			},
 			{
+				title: 'Sampling',
+				footer:
+					'Leave blank to use the provider default. Applied per leg (primary and fallback) with fallback clamping when the fallback model belongs to a different provider.',
+				fields: [
+					{ path: 'model.sampling.temperature', label: 'Temperature', step: 0.1 },
+					{ path: 'model.sampling.topP', label: 'Top P', step: 0.05 },
+					{ path: 'model.sampling.maxOutputTokens', label: 'Max output tokens', step: 64 },
+					{ path: 'model.sampling.presencePenalty', label: 'Presence penalty', step: 0.1 },
+					{ path: 'model.sampling.frequencyPenalty', label: 'Frequency penalty', step: 0.1 },
+					{ path: 'model.sampling.seed', label: 'Seed' },
+				],
+			},
+			{
 				title: 'Agent',
 				footer: null,
 				fields: [
