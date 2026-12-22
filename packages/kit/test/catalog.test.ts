@@ -305,14 +305,22 @@ describe('AI Gateway custom providers', () => {
 		})
 		expect(isCustomProviderModelId('custom-minimax/MiniMax-Text-01')).toBe(true)
 		expect(isCustomProviderModelId('custom-a/b.c:d@e-f')).toBe(true)
+		// Cloudflare's slug schema allows underscores as well as letters, digits and hyphens.
+		expect(parseCustomProviderModelId('custom-my_provider/model')).toEqual({
+			providerSlug: 'my_provider',
+			model: 'model',
+		})
+		expect(isCustomProviderModelId('custom-a_b-c/model')).toBe(true)
+		expect(isCustomProviderModelId('custom-_provider_/model')).toBe(true)
 		// Not a custom provider id, or a slug or model that could carry a path, query or fragment.
 		for (const id of [
 			'custom-minimax',
 			'custom-minimax/',
 			'custom-/model',
 			'custom-minimax/a/b',
-			'custom--minimax/model',
-			'custom-minimax-/model',
+			'custom-../model',
+			'custom-a..b/model',
+			'custom-my/provider/model',
 			'custom-minimax/../secret',
 			'custom-minimax/model?x=1',
 			'custom-minimax/model#f',

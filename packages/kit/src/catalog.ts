@@ -419,8 +419,11 @@ export function isGatewayModelId(id: string): boolean {
  */
 export const CUSTOM_PROVIDER_PREFIX = 'custom-'
 
-/** A custom provider slug: alphanumeric groups joined by single hyphens, as the custom-providers API takes. */
-const CUSTOM_PROVIDER_SLUG_PATTERN = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/
+/**
+ * A custom provider slug: Cloudflare's `[a-zA-Z0-9_-]+` charset, bounded in length
+ * so `custom-<slug>/<model>` can never carry a path, query or fragment.
+ */
+const CUSTOM_PROVIDER_SLUG_PATTERN = /^[A-Za-z0-9_-]+$/
 /** The model name after the slash: the shape the definition schema allows for a gateway model id. */
 const CUSTOM_PROVIDER_MODEL_PATTERN = /^[A-Za-z0-9][\w.:@-]*$/
 const MAX_CUSTOM_PROVIDER_SLUG_LENGTH = 64
