@@ -14,6 +14,7 @@ import { parseDefinition } from '@hare/definition'
 import { createMcpHandler } from 'agents/mcp/server'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createHareMcpServer } from '../src/lib/mcp.server'
+import { runAgentViaBinding } from '../src/lib/run-agent.server'
 
 const db = createDb(env.DB)
 const BASE = 'https://hare.test'
@@ -362,5 +363,79 @@ describe('runAgent MCP tool', () => {
 		})
 		expect(called.result?.isError).toBeFalsy()
 		expect(called.result?.structuredContent).toEqual(stubResult)
+	})
+})
+
+describe('runAgentViaBinding RPC error mapping', () => {
+	it('forwards RPC results and maps 4xx/402/429 errors without turning unexpected errors into 400', async () => {
+		const fx = await seedFixture()
+		const stubResult: RunAgentResult = {
+			requestId: 'req_rpc',
+			status: 'completed',
+			text: '{"ok":true}',
+			output: { ok: true },
+			model: MODEL,
+			answeredBy: MODEL,
+			fallback: false,
+			costMicroUsd: 12,
+		}
+
+		const runAgentRpc = vi.fn()
+		const binding = env.HARE_AGENTS as unknown as { runAgent?: typeof runAgentRpc }
+		const originalRunAgent = binding.runAgent
+		binding.runAgent = runAgentRpc
+		try {
+			const api = createApi({
+				db,
+				mode: 'hosted',
+				principal: async () => makePrincipal(fx.userId),
+				runAgent: runAgentViaBinding,
+			})
+
+			runAgentRpc.mockResolvedValueOnce({
+				ok: true,
+				result: {
+					requestId: stubResult.requestId,
+					status: stubResult.status,
+					text: stubResult.text,
+					outputJson: JSON.stringify(stubResult.output),
+					model: stubResult.model,
+					answeredBy: stubResult.answeredBy,
+					fallback: stubResult.fallback,
+					costMicroUsd: stubResult.costMicroUsd,
+				},
+			})
+			const okRes = await postRun(api, fx.orgId, fx.agentId, { prompt: 'hello' })
+			expect(okRes.status).toBe(200)
+			expect(await okRes.json()).toEqual(stubResult)
+
+			const cases = [
+				['PAYMENT_REQUIRED', 402],
+				['TOO_MANY_REQUESTS', 429],
+				['FORBIDDEN', 403],
+				['NOT_FOUND', 404],
+				['BAD_REQUEST', 400],
+			] as const
+			for (const [rpcStatus, httpStatus] of cases) {
+				runAgentRpc.mockResolvedValueOnce({
+					ok: false,
+					status: rpcStatus,
+					message: `refused:${rpcStatus}`,
+				})
+				const res = await postRun(api, fx.orgId, fx.agentId, { prompt: 'hello' })
+				expect(res.status).toBe(httpStatus)
+			}
+
+			// Unexpected RPC failures must surface as 500, never coerced to 400 BAD_REQUEST.
+			runAgentRpc.mockRejectedValueOnce(new Error('DO crashed'))
+			const errRes = await postRun(api, fx.orgId, fx.agentId, { prompt: 'hello' })
+			expect(errRes.status).toBe(500)
+		} finally {
+			if (originalRunAgent === undefined) {
+				delete binding.runAgent
+			} else {
+				binding.runAgent = originalRunAgent
+			}
+		}
 	})
 })
