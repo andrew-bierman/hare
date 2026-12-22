@@ -60,8 +60,7 @@ export function ensureNativeClient(db: Db) {
 			id: NATIVE_CLIENT.clientId,
 			clientId: NATIVE_CLIENT.clientId,
 			name: 'Hare for iPhone, iPad and Mac',
-			public: true,
-			type: 'native',
+			applicationType: 'native',
 			tokenEndpointAuthMethod: 'none',
 			redirectUris: [NATIVE_CLIENT.redirectUri],
 			grantTypes: ['authorization_code', 'refresh_token'],
@@ -305,7 +304,7 @@ export function createAuth(env: AuthEnv) {
 							// Returning null refuses the sign-in before any user or session is written.
 							getUserInfo: async (token) => {
 								const info = await github({ clientId, clientSecret }).getUserInfo(token)
-								if (!info) return null
+								if (!info?.user.id) return null
 								const allowed = await canSignInWithGithub({
 									env,
 									githubId: info.user.id,
@@ -395,9 +394,12 @@ export function createAuth(env: AuthEnv) {
 				consentPage: '/oauth/consent',
 				scopes: [...ALL_OAUTH_SCOPES],
 				validAudiences: baseURL ? [apiAudience(baseURL), mcpAudience(baseURL)] : [],
+				resources: baseURL ? [apiAudience(baseURL), mcpAudience(baseURL)] : [],
+				enforcePerClientResources: false,
 				cachedTrustedClients: new Set([NATIVE_CLIENT.clientId]),
 				allowDynamicClientRegistration: true,
 				allowUnauthenticatedClientRegistration: true,
+				clientRegistrationDefaultApplicationType: 'infer',
 				clientRegistrationDefaultScopes: ['hare:read'],
 				clientRegistrationAllowedScopes: [
 					'hare:read',

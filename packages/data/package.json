@@ -18,16 +18,16 @@
 	},
 	"dependencies": {
 		"@hare/kit": "workspace:*",
-		"drizzle-orm": "0.45.4"
+		"drizzle-orm": "catalog:"
 	},
 	"devDependencies": {
-		"@better-auth/oauth-provider": "1.6.35",
-		"@cloudflare/vitest-plugin": "1.13.0",
-		"auth": "1.6.35",
-		"better-auth": "1.6.35",
+		"@better-auth/oauth-provider": "catalog:",
+		"@cloudflare/vitest-plugin": "catalog:",
+		"auth": "1.7.31",
+		"better-auth": "catalog:",
 		"drizzle-kit": "0.31.11",
 		"fast-check": "5.0.1",
-		"vitest": "5.1.2",
-		"wrangler": "4.176.0"
+		"vitest": "catalog:",
+		"wrangler": "catalog:"
 	}
 }

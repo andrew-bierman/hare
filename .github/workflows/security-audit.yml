@@ -27,10 +27,12 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Check for outdated dependencies
+      - name: Run security audit
         run: |
-          echo "📦 Checking for outdated packages..."
-          bun outdated || true
+          # Narrow ignore list for advisories with no semver-compatible fix available:
+          # - GHSA-wp8c-jm64-5g84 (parse5@7.3.0, high): transitive via hare-web > streamdown / @streamdown/math
+          #   (hast-util-from-html@2.0.3 and hast-util-raw@9.1.0 pin parse5@^7.0.0; fix is in major 8.1.1).
+          bun audit --audit-level=high --ignore=GHSA-wp8c-jm64-5g84
 
   secret-scanning:
     name: Secret Scanning
@@ -148,3 +150,7 @@ jobs:
           echo "- Dependency audit: ${{ needs.dependency-audit.result }}" >> $GITHUB_STEP_SUMMARY
           echo "- Secret scanning: ${{ needs.secret-scanning.result }} (⚠️ may fail if no new commits)" >> $GITHUB_STEP_SUMMARY
           echo "- CodeQL analysis: ${{ needs.codeql-analysis.result }} (⚠️ requires code scanning to be enabled)" >> $GITHUB_STEP_SUMMARY
+
+          if [ "$OVERALL_STATUS" != "success" ]; then
+            exit 1
+          fi

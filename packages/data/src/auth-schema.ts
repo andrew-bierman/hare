@@ -1,5 +1,5 @@
 import { relations, sql } from 'drizzle-orm'
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, text, integer, index, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 export const user = sqliteTable('user', {
 	id: text('id').primaryKey(),
@@ -149,6 +149,8 @@ export const jwks = sqliteTable('jwks', {
 	privateKey: text('private_key').notNull(),
 	createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 	expiresAt: integer('expires_at', { mode: 'timestamp_ms' }),
+	alg: text('alg'),
+	crv: text('crv'),
 })
 
 export const oauthClient = sqliteTable(
@@ -179,13 +181,68 @@ export const oauthClient = sqliteTable(
 		tokenEndpointAuthMethod: text('token_endpoint_auth_method'),
 		grantTypes: text('grant_types', { mode: 'json' }),
 		responseTypes: text('response_types', { mode: 'json' }),
-		public: integer('public', { mode: 'boolean' }),
-		type: text('type'),
 		requirePKCE: integer('require_pkce', { mode: 'boolean' }),
 		referenceId: text('reference_id'),
 		metadata: text('metadata', { mode: 'json' }),
+		clientDiscoveryId: text('client_discovery_id'),
+		clientCredentialsScopes: text('client_credentials_scopes', {
+			mode: 'json',
+		}).default([]),
+		backchannelLogoutUri: text('backchannel_logout_uri'),
+		backchannelLogoutSessionRequired: integer('backchannel_logout_session_required', {
+			mode: 'boolean',
+		}),
+		applicationType: text('application_type'),
+		jwks: text('jwks'),
+		jwksUri: text('jwks_uri'),
+		dpopBoundAccessTokens: integer('dpop_bound_access_tokens', {
+			mode: 'boolean',
+		}).default(false),
 	},
 	(table) => [index('oauthClient_userId_idx').on(table.userId)],
+)
+
+export const oauthResource = sqliteTable('oauth_resource', {
+	id: text('id').primaryKey(),
+	identifier: text('identifier').notNull().unique(),
+	name: text('name').notNull(),
+	accessTokenTtl: integer('access_token_ttl'),
+	refreshTokenTtl: integer('refresh_token_ttl'),
+	signingAlgorithm: text('signing_algorithm'),
+	signingKeyId: text('signing_key_id'),
+	allowedScopes: text('allowed_scopes', { mode: 'json' }),
+	customClaims: text('custom_claims', { mode: 'json' }),
+	dpopBoundAccessTokensRequired: integer('dpop_bound_access_tokens_required', {
+		mode: 'boolean',
+	}).default(false),
+	disabled: integer('disabled', { mode: 'boolean' }).default(false),
+	createdAt: integer('created_at', { mode: 'timestamp_ms' }),
+	updatedAt: integer('updated_at', { mode: 'timestamp_ms' }),
+	policyVersion: integer('policy_version').default(1),
+	metadata: text('metadata', { mode: 'json' }),
+})
+
+export const oauthClientResource = sqliteTable(
+	'oauth_client_resource',
+	{
+		id: text('id').primaryKey(),
+		clientId: text('client_id')
+			.notNull()
+			.references(() => oauthClient.clientId, { onDelete: 'cascade' }),
+		resourceId: text('resource_id')
+			.notNull()
+			.references(() => oauthResource.identifier, { onDelete: 'cascade' }),
+		metadata: text('metadata', { mode: 'json' }),
+		createdAt: integer('created_at', { mode: 'timestamp_ms' }),
+	},
+	(table) => [
+		uniqueIndex('oauthClientResource_clientId_resourceId_uidx').on(
+			table.clientId,
+			table.resourceId,
+		),
+		index('oauthClientResource_clientId_idx').on(table.clientId),
+		index('oauthClientResource_resourceId_idx').on(table.resourceId),
+	],
 )
 
 export const oauthRefreshToken = sqliteTable(
@@ -208,11 +265,23 @@ export const oauthRefreshToken = sqliteTable(
 		revoked: integer('revoked', { mode: 'timestamp_ms' }),
 		authTime: integer('auth_time', { mode: 'timestamp_ms' }),
 		scopes: text('scopes', { mode: 'json' }).notNull(),
+		authorizationCodeId: text('authorization_code_id'),
+		resources: text('resources', { mode: 'json' }),
+		requestedUserInfoClaims: text('requested_user_info_claims', {
+			mode: 'json',
+		}),
+		rotatedAt: integer('rotated_at', { mode: 'timestamp_ms' }),
+		rotationReplayResponse: text('rotation_replay_response'),
+		rotationReplayExpiresAt: integer('rotation_replay_expires_at', {
+			mode: 'timestamp_ms',
+		}),
+		confirmation: text('confirmation', { mode: 'json' }),
 	},
 	(table) => [
 		index('oauthRefreshToken_clientId_idx').on(table.clientId),
 		index('oauthRefreshToken_sessionId_idx').on(table.sessionId),
 		index('oauthRefreshToken_userId_idx').on(table.userId),
+		index('oauthRefreshToken_authorizationCodeId_idx').on(table.authorizationCodeId),
 	],
 )
 
@@ -235,12 +304,20 @@ export const oauthAccessToken = sqliteTable(
 		expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
 		createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 		scopes: text('scopes', { mode: 'json' }).notNull(),
+		authorizationCodeId: text('authorization_code_id'),
+		resources: text('resources', { mode: 'json' }),
+		requestedUserInfoClaims: text('requested_user_info_claims', {
+			mode: 'json',
+		}),
+		revoked: integer('revoked', { mode: 'timestamp_ms' }),
+		confirmation: text('confirmation', { mode: 'json' }),
 	},
 	(table) => [
 		index('oauthAccessToken_clientId_idx').on(table.clientId),
 		index('oauthAccessToken_sessionId_idx').on(table.sessionId),
 		index('oauthAccessToken_userId_idx').on(table.userId),
 		index('oauthAccessToken_refreshId_idx').on(table.refreshId),
+		index('oauthAccessToken_authorizationCodeId_idx').on(table.authorizationCodeId),
 	],
 )
 
@@ -256,12 +333,21 @@ export const oauthConsent = sqliteTable(
 		scopes: text('scopes', { mode: 'json' }).notNull(),
 		createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 		updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+		resources: text('resources', { mode: 'json' }),
+		requestedUserInfoClaims: text('requested_user_info_claims', {
+			mode: 'json',
+		}),
 	},
 	(table) => [
 		index('oauthConsent_clientId_idx').on(table.clientId),
 		index('oauthConsent_userId_idx').on(table.userId),
 	],
 )
+
+export const oauthClientAssertion = sqliteTable('oauth_client_assertion', {
+	id: text('id').primaryKey(),
+	expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+})
 
 export const userRelations = relations(user, ({ many }) => ({
 	sessions: many(session),
@@ -322,9 +408,25 @@ export const oauthClientRelations = relations(oauthClient, ({ one, many }) => ({
 		fields: [oauthClient.userId],
 		references: [user.id],
 	}),
+	oauthClientResources: many(oauthClientResource),
 	oauthRefreshTokens: many(oauthRefreshToken),
 	oauthAccessTokens: many(oauthAccessToken),
 	oauthConsents: many(oauthConsent),
+}))
+
+export const oauthResourceRelations = relations(oauthResource, ({ many }) => ({
+	oauthClientResources: many(oauthClientResource),
+}))
+
+export const oauthClientResourceRelations = relations(oauthClientResource, ({ one }) => ({
+	oauthClient: one(oauthClient, {
+		fields: [oauthClientResource.clientId],
+		references: [oauthClient.clientId],
+	}),
+	oauthResource: one(oauthResource, {
+		fields: [oauthClientResource.resourceId],
+		references: [oauthResource.identifier],
+	}),
 }))
 
 export const oauthRefreshTokenRelations = relations(oauthRefreshToken, ({ one, many }) => ({

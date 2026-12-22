@@ -15,18 +15,6 @@ const ROOT = import.meta.dir.replace('/scripts', '')
 const rootPkgPath = join(ROOT, 'package.json')
 const fix = process.argv.includes('--fix')
 
-// The revamp's new workspaces pin agents@0.37, @cloudflare/think, ai@7 and Vite 8 directly, while the
-// old packages still need agents@0.3 and ai@6. Unit D4 moves the pins into the catalog and deletes this.
-const PINNED_WORKSPACES = [
-	'apps/hare-web',
-	'apps/hare-agents',
-	'packages/definition',
-	'packages/kit',
-	'packages/data',
-	'packages/templates',
-	'packages/core',
-]
-
 function findPackageJsons(dir: string): string[] {
 	const results: string[] = []
 	const pkgPath = join(dir, 'package.json')
@@ -46,9 +34,7 @@ interface DepInfo {
 	locations: { path: string; section: string }[]
 }
 
-const pkgPaths = findPackageJsons(ROOT).filter(
-	(path) => !PINNED_WORKSPACES.some((dir) => relative(ROOT, path).startsWith(`${dir}/`)),
-)
+const pkgPaths = findPackageJsons(ROOT)
 const rootPkg = JSON.parse(readFileSync(rootPkgPath, 'utf-8'))
 const catalog: Record<string, string> = rootPkg.catalog || {}
 

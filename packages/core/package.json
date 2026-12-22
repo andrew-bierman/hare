@@ -16,8 +16,8 @@
 		"@hare/definition": "workspace:*",
 		"@hare/kit": "workspace:*",
 		"@hare/templates": "workspace:*",
-		"drizzle-orm": "0.45.4",
-		"elysia": "1.4.28",
+		"drizzle-orm": "catalog:",
+		"elysia": "1.4.34",
 		"zod": "catalog:"
 	},
 	"devDependencies": {

@@ -23,7 +23,6 @@ let cachedApi: { fetch: (request: Request) => Promise<Response> | Response } | u
 
 export function getApi() {
 	if (!cachedApi) {
-		const auth = getAuth()
 		const db = createDb(env.DB)
 		const mode = parseHareMode(env.HARE_MODE)
 		const hareHosts = [env.BETTER_AUTH_URL, env.HARE_AGENTS_ORIGIN].filter((v): v is string =>
@@ -46,7 +45,7 @@ export function getApi() {
 			vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim() || undefined,
 			signConnectToken: async (options) => {
 				try {
-					return await signConnectToken({ auth, db, ...options })
+					return await signConnectToken({ auth: getAuth(), db, ...options })
 				} catch (error) {
 					if (error instanceof APIError) {
 						const status = STATUS_MAP[error.statusCode] ?? 'BAD_REQUEST'
@@ -56,7 +55,7 @@ export function getApi() {
 				}
 			},
 			principal: async (request) => {
-				const principal = await resolveApiPrincipal({ auth, db, request })
+				const principal = await resolveApiPrincipal({ auth: getAuth(), db, request })
 				if (principal) {
 					const limited = await enforceRateLimit({ request, env, userId: principal.user.id })
 					if (limited) {
@@ -84,7 +83,7 @@ export function getApi() {
 								body: JSON.stringify(body),
 							})
 						: request
-				return handleApiV1({ auth, db, request: forwarded, mode, rateLimitEnv: env })
+				return handleApiV1({ auth: getAuth(), db, request: forwarded, mode, rateLimitEnv: env })
 			})
 	}
 	return cachedApi

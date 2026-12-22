@@ -67,7 +67,10 @@ async function seedMember(env: Cloudflare.Env, name = 'E2E Member'): Promise<Mem
 	const auth = createAuth(env)
 	const ctx = await auth.$context
 	const email = `e2e-${crypto.randomUUID()}@hare.test`
-	const user = await ctx.internalAdapter.createUser({ email, name, emailVerified: true })
+	const user = await ctx.internalAdapter.createUser(
+		{ email, name, emailVerified: true },
+		{ method: 'email-password' },
+	)
 	const session = await ctx.internalAdapter.createSession(user.id)
 	// The session hook sets the org plugin's field, which the core session type doesn't list.
 	const { activeOrganizationId: orgId } = session as typeof session & {
