@@ -18,6 +18,8 @@ export default defineConfig(async () => {
 		test: {
 			name: 'hare-data',
 			include: ['test/**/*.test.ts'],
+			// Avoid fetchWarmModules inlining the module graph into one WebSocket frame (workerd 1009, #392).
+			fsModuleCache: false,
 			maxWorkers: 3,
 			sequence: { groupOrder: 4 },
 		},

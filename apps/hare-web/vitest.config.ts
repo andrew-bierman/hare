@@ -31,6 +31,8 @@ export default defineConfig(async () => {
 		test: {
 			name: 'hare-web',
 			include: ['test/**/*.test.ts'],
+			// Avoid fetchWarmModules inlining the module graph into one WebSocket frame (workerd 1009, #392).
+			fsModuleCache: false,
 			maxWorkers: 3,
 			// Projects with their own maxWorkers run as separate groups.
 			sequence: { groupOrder: 1 },
