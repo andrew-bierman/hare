@@ -12,6 +12,11 @@ export default defineConfig({
 	},
 	test: {
 		globals: true,
+		// Vitest 5 enables fsModuleCache by default, causing fetchWarmModules to return
+		// every transitive module's cache path. @cloudflare/vitest-plugin inlines all of
+		// them into a single WebSocket RPC frame, which exceeds workerd's message size
+		// limit (status 1009) and crashes the pool (#392).
+		fsModuleCache: false,
 		env: {
 			NODE_ENV: 'test',
 			VITE_APP_URL: 'http://localhost:3000',
