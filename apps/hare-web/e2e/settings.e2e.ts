@@ -39,7 +39,7 @@ test('a zero spend cap stops the next turn', async ({ page, member: _ }) => {
 	await expect(page.getByText('Saved version 2')).toBeVisible()
 
 	await page.goto(`/chat/${agentId}`)
-	await expect(page.getByText('Connected')).toBeVisible()
+	await expect(page.getByText('Connected', { exact: true })).toBeVisible()
 	const box = page.getByRole('textbox', { name: 'Message' })
 	await box.fill('hi')
 	await box.press('Enter')

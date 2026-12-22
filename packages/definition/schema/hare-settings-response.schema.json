@@ -255,6 +255,27 @@
 						"voiceEnabled": {
 							"default": false,
 							"type": "boolean"
+						},
+						"gatewayEnabled": {
+							"default": false,
+							"type": "boolean"
+						},
+						"gatewayLogPayloads": {
+							"default": false,
+							"type": "boolean"
+						},
+						"gatewayMaxAttempts": {
+							"default": null,
+							"anyOf": [
+								{
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 5
+								},
+								{
+									"type": "null"
+								}
+							]
 						}
 					},
 					"required": [
@@ -267,7 +288,10 @@
 						"fallbackEffort",
 						"requestTimeoutMs",
 						"messageConcurrency",
-						"voiceEnabled"
+						"voiceEnabled",
+						"gatewayEnabled",
+						"gatewayLogPayloads",
+						"gatewayMaxAttempts"
 					],
 					"additionalProperties": false
 				},
