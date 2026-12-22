@@ -1,6 +1,12 @@
 import { env, exports } from 'cloudflare:workers'
 import { connectInstanceName } from '@hare/data/connect'
 import type { HareSettingsResponse } from '@hare/definition'
+import {
+	base64UrlDecode,
+	decryptPushPayload,
+	generatePushSubscriptionKeys,
+	generateVapidKeys,
+} from '@hare/kit'
 import { getAgentByName } from 'agents'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -1574,5 +1580,120 @@ describe('turnOriginFor and soft_events cap mode', () => {
 		const [turn] = await call<Array<{ origin: string }>>(ws, 'getTurns', [1])
 		expect(turn?.origin).toBe('user')
 		ws.close()
+	})
+})
+
+describe('HareChat Web Push notifications', () => {
+	it('sends Web Push only when no client is connected, respects preview opt-in, and prunes 410 endpoints', async () => {
+		const agentId = await seedAgent(definition({ name: 'Night Watch', tools: { reminders: true } }))
+		await env.DB.prepare(
+			'insert or ignore into user (id, name, email, email_verified, created_at, updated_at) values (?, ?, ?, 1, ?, ?)',
+		)
+			.bind('user-1', 'User One', 'user1-push@example.com', Date.now(), Date.now())
+			.run()
+		await env.DB.prepare('delete from push_subscriptions where user_id = ?').bind('user-1').run()
+
+		const vapid = await generateVapidKeys()
+		const defaultSub = await generatePushSubscriptionKeys()
+		const previewSub = await generatePushSubscriptionKeys()
+		const expiredSub = await generatePushSubscriptionKeys()
+		const epDefault = `https://push.example.com/sub/default-${crypto.randomUUID()}`
+		const epPreview = `https://push.example.com/sub/preview-${crypto.randomUUID()}`
+		const epExpired = `https://push.example.com/sub/expired-${crypto.randomUUID()}`
+
+		const insertSub = (endpoint: string, sub: { p256dh: string; auth: string }, preview: number) =>
+			env.DB.prepare(
+				'insert into push_subscriptions (id, user_id, endpoint, p256dh, auth, enabled, preview, created_at, updated_at) values (?, ?, ?, ?, ?, 1, ?, ?, ?)',
+			).bind(
+				crypto.randomUUID(),
+				'user-1',
+				endpoint,
+				sub.p256dh,
+				sub.auth,
+				preview,
+				Date.now(),
+				Date.now(),
+			)
+		await env.DB.batch([
+			insertSub(epDefault, defaultSub, 0),
+			insertSub(epPreview, previewSub, 1),
+			insertSub(epExpired, expiredSub, 0),
+		])
+
+		const stub = await agent(agentId)
+		await stub.configurePushForTest({
+			publicKey: vapid.publicKey,
+			privateKey: vapid.privateKey,
+			statuses: { [epExpired]: 410 },
+		})
+
+		// 1. While a WebSocket client is connected, finishing a turn sends zero pushes.
+		const { ws, frames } = await connect(agentId)
+		const { request } = sendChat(ws, 'hello while connected')
+		await done(frames, request)
+		await vi.waitFor(async () => {
+			const [turn] = await call<Array<{ endedAt: number | null }>>(ws, 'getTurns', [1])
+			expect(turn?.endedAt).not.toBeNull()
+		})
+		expect(await stub.pushRequestsForTest()).toEqual([])
+		ws.close()
+
+		// Wait until the Durable Object observes 0 connections before firing the background reminder.
+		await new Promise((r) => setTimeout(r, 50))
+
+		// 2. A background reminder turn with no connected client delivers encrypted Web Push and prunes 410.
+		await stub.runReminder({ description: 'Check overnight deploy' }, {
+			id: `rem-${crypto.randomUUID()}`,
+			callback: 'runReminder',
+			payload: { description: 'Check overnight deploy' },
+			type: 'delayed',
+			time: Math.floor(Date.now() / 1000) + 300,
+		} as never)
+
+		await vi.waitFor(async () => {
+			const reqs = await stub.pushRequestsForTest()
+			expect(reqs).toHaveLength(3)
+		})
+
+		const reqs = await stub.pushRequestsForTest()
+		const byUrl = new Map(reqs.map((r) => [r.url, r]))
+
+		const defaultDelivered = JSON.parse(
+			await decryptPushPayload({
+				body: base64UrlDecode(byUrl.get(epDefault)!.bodyB64),
+				p256dh: defaultSub.p256dh,
+				auth: defaultSub.auth,
+				privateJwk: defaultSub.privateJwk,
+			}),
+		) as Record<string, unknown>
+		expect(defaultDelivered).toEqual({
+			title: 'Night Watch',
+			url: `/chat/${encodeURIComponent(agentId)}`,
+		})
+		expect(defaultDelivered).not.toHaveProperty('body')
+
+		const previewDelivered = JSON.parse(
+			await decryptPushPayload({
+				body: base64UrlDecode(byUrl.get(epPreview)!.bodyB64),
+				p256dh: previewSub.p256dh,
+				auth: previewSub.auth,
+				privateJwk: previewSub.privateJwk,
+			}),
+		) as Record<string, unknown>
+		expect(previewDelivered).toEqual({
+			title: 'Night Watch',
+			body: STUB_REPLY.join(''),
+			url: `/chat/${encodeURIComponent(agentId)}`,
+		})
+
+		const { results: remaining } = await env.DB.prepare(
+			'select endpoint from push_subscriptions where user_id = ?',
+		)
+			.bind('user-1')
+			.all<{ endpoint: string }>()
+		expect(remaining.map((r) => r.endpoint).sort()).toEqual([epDefault, epPreview].sort())
+
+		await stub.configurePushForTest(null)
+		await env.DB.prepare('delete from push_subscriptions where user_id = ?').bind('user-1').run()
 	})
 })

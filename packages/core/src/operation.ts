@@ -66,6 +66,8 @@ export interface OperationDeps {
 	mode?: HareMode
 	/** Whether the public landing page shows pricing (env.HARE_LAUNCHED === 'true'). */
 	launched?: boolean
+	/** VAPID public key (base64url) for Web Push; absent when push is not configured. */
+	vapidPublicKey?: string
 	/** Non-secret sign-in configuration flags. */
 	signInConfig?: {
 		mode: 'hosted' | 'self'

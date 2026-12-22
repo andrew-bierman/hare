@@ -215,3 +215,27 @@ export const webhookDeliveries = sqliteTable(
 		index('webhook_deliveries_received_at_idx').on(t.receivedAt),
 	],
 )
+
+/**
+ * One Web Push subscription per browser/device. `endpoint` is unique: re-subscribing the same
+ * endpoint refreshes the keys instead of duplicating the row. `p256dh`/`auth` are the browser's
+ * RFC 8291 keys; `preview` is the per-user opt-in that lets a notification carry a short
+ * text excerpt (default off: notifications carry no message content).
+ */
+export const pushSubscriptions = sqliteTable(
+	'push_subscriptions',
+	{
+		id: text('id').primaryKey(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		endpoint: text('endpoint').notNull().unique(),
+		p256dh: text('p256dh').notNull(),
+		auth: text('auth').notNull(),
+		enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
+		preview: integer('preview', { mode: 'boolean' }).default(false).notNull(),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(t) => [index('push_subscriptions_user_id_idx').on(t.userId)],
+)

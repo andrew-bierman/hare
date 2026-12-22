@@ -9,6 +9,7 @@ import {
 } from './members'
 import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
 import type { Operation } from './operation'
+import { getPushStatusOp, setPushPreferenceOp, subscribePushOp, unsubscribePushOp } from './push'
 import { createConnectTokenOp, getLandingDataOp, getMeOp, getSignInConfigOp } from './session'
 import {
 	getAgentDefinitionOp,
@@ -73,4 +74,9 @@ export const operations: readonly Operation[] = [
 	setOrgCapsOp,
 	setOrgSuspendedOp,
 	setOrgVoiceOp,
+	// Web Push
+	getPushStatusOp,
+	subscribePushOp,
+	unsubscribePushOp,
+	setPushPreferenceOp,
 ]
