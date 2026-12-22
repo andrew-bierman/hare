@@ -13,7 +13,7 @@ async function send(page: Page, text: string) {
 
 test('send, stream a reply, see its cost, and retry it', async ({ page, member: _ }) => {
 	await createAgent(page)
-	await expect(page.getByText('Connected')).toBeVisible()
+	await expect(page.getByText('Connected', { exact: true })).toBeVisible()
 	await send(page, 'hi there')
 	await expect(page.getByText('hi there')).toBeVisible()
 	await expect(page.getByText(REPLY)).toBeVisible()
@@ -27,7 +27,7 @@ test('send, stream a reply, see its cost, and retry it', async ({ page, member: 
 
 test('stop a reply mid-stream, and queue a message behind one', async ({ page, member: _ }) => {
 	await createAgent(page)
-	await expect(page.getByText('Connected')).toBeVisible()
+	await expect(page.getByText('Connected', { exact: true })).toBeVisible()
 
 	await send(page, 'answer slowly')
 	const stop = page.getByRole('button', { name: /Stop/ })
@@ -53,7 +53,7 @@ test('a long thread scrolls back to its first message and down to its last', asy
 	member: _,
 }) => {
 	await createAgent(page)
-	await expect(page.getByText('Connected')).toBeVisible()
+	await expect(page.getByText('Connected', { exact: true })).toBeVisible()
 	const long = 'lorem ipsum '.repeat(60)
 	for (let i = 1; i <= 4; i++) {
 		await send(page, `message ${i} ${long}`)
