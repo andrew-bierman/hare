@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { answeringModel, dayKey, isTimeZone, stepCost, usageOf } from '../src/spend'
+import { answeringModel, dayKey, gatewayLogIdOf, isTimeZone, stepCost, usageOf } from '../src/spend'
 
 describe('step usage', () => {
 	it("reads the AI SDK's usage, preferring cache-read details", () => {
@@ -36,6 +36,12 @@ describe('step usage', () => {
 		)
 		expect(answeringModel({ cloudflare: { model: '' } })).toBeUndefined()
 		expect(answeringModel(undefined)).toBeUndefined()
+	})
+
+	it('reads the AI Gateway log id from provider metadata', () => {
+		expect(gatewayLogIdOf({ cloudflare: { logId: 'log-abc-123' } })).toBe('log-abc-123')
+		expect(gatewayLogIdOf({ cloudflare: { logId: '' } })).toBeUndefined()
+		expect(gatewayLogIdOf(undefined)).toBeUndefined()
 	})
 })
 
