@@ -280,10 +280,7 @@ export function effectiveSampling(options: {
 	if (sampling.maxOutputTokens !== null) {
 		const cap =
 			options.maxOutputTokens !== null && options.maxOutputTokens !== undefined
-				? Math.min(
-						options.maxOutputTokens,
-						options.contextWindow ?? Number.POSITIVE_INFINITY,
-					)
+				? Math.min(options.maxOutputTokens, options.contextWindow ?? Number.POSITIVE_INFINITY)
 				: options.contextWindow
 		if (cap !== null && cap !== undefined && sampling.maxOutputTokens > cap) {
 			clamped.push(`maxOutputTokens ${sampling.maxOutputTokens} → ${cap}`)

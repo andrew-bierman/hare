@@ -613,7 +613,7 @@ function customProviderPrice(rule: GatewayCustomProviderPrice): ModelPrice | nul
 	const cachedInput =
 		rule.cachedInputPerToken === null ? input : perMillion(rule.cachedInputPerToken)
 	const priced = [input, cachedInput, output].every((usd) => Number.isFinite(usd) && usd >= 1e-6)
-	return priced ? { input, cachedInput, output } : null
+	return priced ? { input, cachedInput, output, cacheWrite: null } : null
 }
 
 /**
@@ -651,6 +651,11 @@ export function customProviderModels(options: {
 			functionCalling: true,
 			efforts: [],
 			effortMandatory: false,
+			maxOutputTokens: null,
+			supportsVision: false,
+			supportsStructuredOutput: false,
+			supportsReasoning: false,
+			cacheWrite: null,
 			deprecationDate: null,
 			requiresWorkersPaid: false,
 		})

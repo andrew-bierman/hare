@@ -524,22 +524,32 @@ describe('AI Gateway custom providers', () => {
 			{
 				id: 'custom-minimax/abab6.5s-chat',
 				label: 'MiniMax · abab6.5s-chat',
-				price: { input: 0.3, cachedInput: 0.3, output: 1.2 },
+				price: { input: 0.3, cachedInput: 0.3, output: 1.2, cacheWrite: null },
 				contextWindow: null,
 				functionCalling: true,
 				efforts: [],
 				effortMandatory: false,
+				maxOutputTokens: null,
+				supportsVision: false,
+				supportsStructuredOutput: false,
+				supportsReasoning: false,
+				cacheWrite: null,
 				deprecationDate: null,
 				requiresWorkersPaid: false,
 			},
 			{
 				id: 'custom-minimax/cached',
 				label: 'MiniMax · cached',
-				price: { input: 2, cachedInput: 0.2, output: 8 },
+				price: { input: 2, cachedInput: 0.2, output: 8, cacheWrite: null },
 				contextWindow: null,
 				functionCalling: true,
 				efforts: [],
 				effortMandatory: false,
+				maxOutputTokens: null,
+				supportsVision: false,
+				supportsStructuredOutput: false,
+				supportsReasoning: false,
+				cacheWrite: null,
 				deprecationDate: null,
 				requiresWorkersPaid: false,
 			},
@@ -581,9 +591,9 @@ describe('AI Gateway custom providers', () => {
 		})
 		const merged = withCustomProviderModels(catalog, custom)
 		expect(merged.map((m) => [m.id, m.price])).toEqual([
-			['custom-minimax/priced', { input: 1, cachedInput: 1, output: 2 }],
-			['custom-minimax/unpriced', { input: 0.3, cachedInput: 0.3, output: 1.2 }],
-			['custom-minimax/rule-only', { input: 0.5, cachedInput: 0.5, output: 1.5 }],
+			['custom-minimax/priced', { input: 1, cachedInput: 1, output: 2, cacheWrite: null }],
+			['custom-minimax/unpriced', { input: 0.3, cachedInput: 0.3, output: 1.2, cacheWrite: null }],
+			['custom-minimax/rule-only', { input: 0.5, cachedInput: 0.5, output: 1.5, cacheWrite: null }],
 		])
 	})
 

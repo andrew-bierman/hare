@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "cff4c38a-b273-4f7a-a3ab-fe46d0e5118c",
+  "id": "1051fe24-a8c5-40ac-a621-94450ace851f",
   "prevId": "2f083568-4d71-4a2c-91aa-c56b70064f6b",
   "tables": {
     "account": {
@@ -2419,6 +2419,34 @@
           "autoincrement": false,
           "default": false
         },
+        "efforts": {
+          "name": "efforts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "voices": {
+          "name": "voices",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "deprecation_date": {
+          "name": "deprecation_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "fetched_at": {
+          "name": "fetched_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "max_output_tokens": {
           "name": "max_output_tokens",
           "type": "integer",
@@ -2455,34 +2483,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false,
-          "autoincrement": false
-        },
-        "efforts": {
-          "name": "efforts",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "voices": {
-          "name": "voices",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "deprecation_date": {
-          "name": "deprecation_date",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "fetched_at": {
-          "name": "fetched_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
           "autoincrement": false
         }
       },

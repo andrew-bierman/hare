@@ -160,6 +160,10 @@ export const modelCatalog = sqliteTable('model_catalog', {
 	price: text('price', { mode: 'json' }).$type<Record<string, number>>(),
 	contextWindow: integer('context_window'),
 	functionCalling: integer('function_calling', { mode: 'boolean' }).default(false).notNull(),
+	efforts: text('efforts', { mode: 'json' }).$type<string[]>(),
+	voices: text('voices', { mode: 'json' }).$type<string[]>(),
+	deprecationDate: text('deprecation_date'),
+	fetchedAt: integer('fetched_at', { mode: 'timestamp_ms' }).notNull(),
 	/** Max output tokens the provider reports; null when the catalog does not say. */
 	maxOutputTokens: integer('max_output_tokens'),
 	/** Whether the model accepts image input. */
@@ -172,10 +176,6 @@ export const modelCatalog = sqliteTable('model_catalog', {
 	supportsReasoning: integer('supports_reasoning', { mode: 'boolean' }).default(false).notNull(),
 	/** Micro-USD per million cache-write tokens; null when cache writes bill at the cached-input rate. */
 	cacheWrite: integer('cache_write'),
-	efforts: text('efforts', { mode: 'json' }).$type<string[]>(),
-	voices: text('voices', { mode: 'json' }).$type<string[]>(),
-	deprecationDate: text('deprecation_date'),
-	fetchedAt: integer('fetched_at', { mode: 'timestamp_ms' }).notNull(),
 })
 
 export const webhookDeliveryStatuses = ['accepted', 'duplicate', 'rejected'] as const
