@@ -1,6 +1,7 @@
 // Single registry of every @hare/core operation. Surfaces (HTTP/OpenAPI, MCP, CLI, SDK) read
 // from here so new operations stay visible across all of them.
 import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
+import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 import {
 	acceptInviteOp,
 	createInviteLinkOp,
@@ -57,6 +58,10 @@ export const operations: readonly Operation[] = [
 	createOrRotateWebhookEndpointOp,
 	setWebhookEndpointEnabledOp,
 	deleteWebhookEndpointOp,
+	// Export / import
+	exportAgentOp,
+	previewImportOp,
+	importAgentOp,
 	// Members & invites
 	listMembersAndInvitesOp,
 	createInviteLinkOp,

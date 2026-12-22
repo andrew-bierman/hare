@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest'
+import {
+	buildExport,
+	droppedSubAgentCount,
+	importCapabilities,
+	importMcpProblems,
+	parseExportFile,
+	previewImport,
+	type ImportCatalog,
+} from './export-import'
+import { parseDefinition } from './schema'
+
+const base = parseDefinition({
+	name: 'Helper',
+	model: { id: '@cf/test/chat' },
+	instructions: 'Be helpful.',
+})
+
+const catalog: ImportCatalog = {
+	chat: [{ id: '@cf/test/chat', label: 'Chat' }],
+	tts: [{ id: '@cf/test/tts', label: 'TTS' }],
+	stt: [{ id: '@cf/test/stt', label: 'STT' }],
+}
+
+describe('export/import', () => {
+	it('round-trips a definition through the export envelope', () => {
+		const envelope = buildExport(base, { now: new Date('2026-01-01T00:00:00Z') })
+		expect(envelope.format).toBe('hare.agent-export')
+		expect(envelope.version).toBe(1)
+		expect(envelope.exportedAt).toBe('2026-01-01T00:00:00.000Z')
+		expect(parseExportFile(envelope)).toEqual(base)
+	})
+
+	it('rejects malformed files', () => {
+		expect(() => parseExportFile(null)).toThrow('Not a hare agent export')
+		expect(() =>
+			parseExportFile({ format: 'other', version: 1, exportedAt: 'x', definition: {} }),
+		).toThrow('Not a hare agent export')
+		expect(() =>
+			parseExportFile({
+				format: 'hare.agent-export',
+				version: 1,
+				exportedAt: 'x',
+				definition: { name: 'x' },
+			}),
+		).toThrow('Exported definition is invalid')
+	})
+
+	it('drops org-specific sub-agent links on export', () => {
+		const withSubs = parseDefinition({
+			...base,
+			subAgents: { agents: [{ agentId: 'agent_abc', mode: 'wait' }] },
+		})
+		expect(droppedSubAgentCount(withSubs)).toBe(1)
+		const envelope = buildExport(withSubs)
+		expect(envelope.definition.subAgents.agents).toEqual([])
+		expect(JSON.stringify(envelope)).not.toContain('agent_abc')
+	})
+
+	it('swaps models not in the live catalog for the catalog default', () => {
+		const def = parseDefinition({
+			...base,
+			model: { id: '@cf/other/chat', fallbackId: '@cf/other/fallback' },
+			voice: { tts: { model: '@cf/other/tts', speaker: 'x' }, stt: { model: '@cf/other/stt' } },
+		})
+		const { definition, notices } = previewImport(def, catalog)
+		expect(definition.model.id).toBe('@cf/test/chat')
+		expect(definition.model.fallbackId).toBe('@cf/test/chat')
+		expect(definition.voice.tts.model).toBe('@cf/test/tts')
+		expect(definition.voice.stt.model).toBe('@cf/test/stt')
+		expect(notices).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					kind: 'model-swapped',
+					field: 'model.id',
+					from: '@cf/other/chat',
+				}),
+				expect.objectContaining({ kind: 'model-swapped', field: 'voice.tts.model' }),
+			]),
+		)
+	})
+
+	it('keeps offered models and reports capabilities', () => {
+		const def = parseDefinition({
+			...base,
+			model: { id: '@cf/test/chat', fallbackId: '@cf/test/chat' },
+			voice: { tts: { model: '@cf/test/tts', speaker: 'asteria' }, stt: { model: '@cf/test/stt' } },
+		})
+		const { definition, notices } = previewImport(def, catalog)
+		expect(definition.model.id).toBe('@cf/test/chat')
+		expect(notices).toEqual([])
+		expect(importCapabilities(definition)).toContain('chat')
+	})
+
+	it('flags MCP URLs that are not public https hosts', () => {
+		const def = parseDefinition({
+			...base,
+			mcp: { servers: [{ name: 'bad', url: 'https://10.0.0.1/mcp' }] },
+		})
+		expect(importMcpProblems(def, { hareHosts: ['hare.example.com'] })).toHaveLength(1)
+		expect(importMcpProblems(def, { hareHosts: ['hare.example.com'] })[0]).toContain('bad')
+	})
+})

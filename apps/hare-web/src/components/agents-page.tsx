@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
 import { BotIcon } from 'lucide-react'
 import { NewAgentDialog } from '@/components/new-agent-dialog'
+import { ImportAgentDialog } from '@/components/agent-export-import'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -37,7 +38,14 @@ export function AgentsPage() {
 
 	return (
 		<>
-			<SiteHeader title="Agents">{canCreate ? <NewAgentDialog orgId={orgId} /> : null}</SiteHeader>
+			<SiteHeader title="Agents">
+				{canCreate ? (
+					<>
+						<ImportAgentDialog orgId={orgId} />
+						<NewAgentDialog orgId={orgId} />
+					</>
+				) : null}
+			</SiteHeader>
 			<div className="flex flex-1 flex-col gap-4 p-4 lg:p-6">
 				{isPending ? (
 					<ItemGroup>

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { MessageSquareIcon } from 'lucide-react'
 import { AgentSettingsForm } from '@/components/agent-settings'
+import { ExportAgentButton, ImportAgentDialog } from '@/components/agent-export-import'
 import { SiteHeader } from '@/components/site-header'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -24,6 +25,8 @@ function AgentSettingsPage() {
 	return (
 		<>
 			<SiteHeader title={data ? `${data.agent.name} settings` : 'Settings'}>
+				{orgId ? <ExportAgentButton orgId={orgId} agentId={agentId} /> : null}
+				{orgId ? <ImportAgentDialog orgId={orgId} /> : null}
 				<Button variant="outline" size="sm" asChild>
 					<Link to="/chat/$agentId" params={{ agentId }}>
 						<MessageSquareIcon />

@@ -1,0 +1,192 @@
+import { z } from 'zod'
+import { capabilitiesOf, type Capability } from './capabilities'
+import { mcpUrlProblem } from './mcp-url'
+import { AgentDefinitionV1, type AgentDefinition } from './schema'
+
+/** The file format an exported agent definition is written in. */
+export const EXPORT_FORMAT = 'hare.agent-export'
+export const EXPORT_VERSION = 1
+
+export interface ExportEnvelope {
+	format: typeof EXPORT_FORMAT
+	version: typeof EXPORT_VERSION
+	exportedAt: string
+	definition: AgentDefinition
+}
+
+const ExportEnvelopeSchema = z.strictObject({
+	format: z.literal(EXPORT_FORMAT),
+	version: z.literal(EXPORT_VERSION),
+	exportedAt: z.string(),
+	definition: z.unknown(),
+})
+
+/**
+ * The definition as it leaves an organization: fully resolved (defaults filled in by the
+ * schema), with org-specific references removed. Sub-agent links point at other agents in the
+ * same org, so they are dropped on export and re-added by hand after import.
+ */
+export function buildExport(
+	definition: AgentDefinition,
+	options: { now?: Date } = {},
+): ExportEnvelope {
+	const def = AgentDefinitionV1.parse({
+		...definition,
+		subAgents: { ...definition.subAgents, agents: [] },
+	})
+	return {
+		format: EXPORT_FORMAT,
+		version: EXPORT_VERSION,
+		exportedAt: (options.now ?? new Date()).toISOString(),
+		definition: def,
+	}
+}
+
+/** How many sub-agent links an export drops (they are org-specific). */
+export function droppedSubAgentCount(definition: AgentDefinition): number {
+	return definition.subAgents.agents.length
+}
+
+/** Parses an exported file (already JSON-parsed). Throws an Error with a readable message. */
+export function parseExportFile(value: unknown): AgentDefinition {
+	const parsed = ExportEnvelopeSchema.safeParse(value)
+	if (!parsed.success) {
+		const issue = parsed.error.issues[0]
+		throw new Error(
+			`Not a hare agent export: ${issue?.path.join('.') || 'file'}: ${issue?.message ?? 'invalid'}`,
+		)
+	}
+	try {
+		return AgentDefinitionV1.parse(parsed.data.definition)
+	} catch (error) {
+		if (error instanceof z.ZodError) {
+			const issue = error.issues[0]
+			throw new Error(
+				`Exported definition is invalid: ${issue?.path.join('.') || 'definition'}: ${issue?.message ?? 'invalid'}`,
+			)
+		}
+		throw error
+	}
+}
+
+/** The live catalog entries an import is resolved against. First entry of each kind is the default. */
+export interface ImportCatalog {
+	chat: readonly { id: string; label: string }[]
+	tts: readonly { id: string; label: string }[]
+	stt: readonly { id: string; label: string }[]
+}
+
+export type ImportNotice =
+	| { kind: 'model-swapped'; field: string; from: string; to: string }
+	| { kind: 'subagents-dropped'; count: number }
+
+/**
+ * Resolves an imported definition against the live catalog: a model the deployment does not
+ * offer is swapped for the catalog default of its kind, and org-specific sub-agent links are
+ * dropped. Returns the resolved definition and the notices a preview should show.
+ */
+export function previewImport(
+	definition: AgentDefinition,
+	catalog: ImportCatalog,
+): { definition: AgentDefinition; notices: ImportNotice[] } {
+	const notices: ImportNotice[] = []
+	const swap = (field: string, current: string, offered: readonly { id: string }[]) => {
+		if (offered.length === 0 || offered.some((m) => m.id === current)) return current
+		notices.push({ kind: 'model-swapped', field, from: current, to: offered[0].id })
+		return offered[0].id
+	}
+	const def: AgentDefinition = {
+		...definition,
+		model: {
+			...definition.model,
+			id: swap('model.id', definition.model.id, catalog.chat) as AgentDefinition['model']['id'],
+			fallbackId: swap(
+				'model.fallbackId',
+				definition.model.fallbackId,
+				catalog.chat,
+			) as AgentDefinition['model']['fallbackId'],
+		},
+		voice: {
+			...definition.voice,
+			tts: {
+				...definition.voice.tts,
+				model: swap(
+					'voice.tts.model',
+					definition.voice.tts.model,
+					catalog.tts,
+				) as AgentDefinition['voice']['tts']['model'],
+			},
+			stt: {
+				...definition.voice.stt,
+				model: swap(
+					'voice.stt.model',
+					definition.voice.stt.model,
+					catalog.stt,
+				) as AgentDefinition['voice']['stt']['model'],
+			},
+		},
+	}
+	if (def.subAgents.agents.length > 0) {
+		notices.push({ kind: 'subagents-dropped', count: def.subAgents.agents.length })
+		def.subAgents = { ...def.subAgents, agents: [] }
+	}
+	return { definition: def, notices }
+}
+
+/** Capabilities an imported definition switches on, for the import preview. */
+export function importCapabilities(definition: AgentDefinition): Capability[] {
+	return [...capabilitiesOf(definition)]
+}
+
+/** What an import will enable, in plain terms, for the capability preview. */
+export interface ImportPreviewSummary {
+	name: string
+	model: { id: string; fallbackId: string; reasoningEffort: string }
+	voice: { enabled: boolean; ttsModel: string; sttModel: string; speaker: string }
+	tools: string[]
+	mcpServers: { name: string; url: string; approval: string }[]
+	capabilities: Capability[]
+}
+
+/** Summarizes a resolved definition for the import preview (tools, MCP servers, voice, model). */
+export function importPreviewSummary(definition: AgentDefinition): ImportPreviewSummary {
+	const tools: string[] = []
+	if (definition.tools.toolSearch) tools.push('tool-search')
+	if (definition.tools.webSearch) tools.push('web-search')
+	if (definition.tools.webFetch) tools.push('web-fetch')
+	if (definition.tools.reminders) tools.push('reminders')
+	if (definition.tools.historySearch) tools.push('history-search')
+	if (definition.tools.workspace) tools.push('workspace')
+	return {
+		name: definition.name,
+		model: {
+			id: definition.model.id,
+			fallbackId: definition.model.fallbackId,
+			reasoningEffort: definition.model.reasoningEffort,
+		},
+		voice: {
+			enabled: definition.voice.enabled,
+			ttsModel: definition.voice.tts.model,
+			sttModel: definition.voice.stt.model,
+			speaker: definition.voice.tts.speaker,
+		},
+		tools,
+		mcpServers: definition.mcp.servers.map((server) => ({
+			name: server.name,
+			url: server.url,
+			approval: server.approval ?? 'auto',
+		})),
+		capabilities: importCapabilities(definition),
+	}
+}
+
+/** MCP URL problems for an imported definition, using the same rules as a save. */
+export function importMcpProblems(
+	definition: AgentDefinition,
+	options: { hareHosts: readonly string[] },
+): string[] {
+	return definition.mcp.servers.flatMap((server) => {
+		const problem = mcpUrlProblem(server.url, options)
+		return problem ? [`MCP server ${server.name}: ${problem}.`] : []
+	})
+}
