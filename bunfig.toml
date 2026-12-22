@@ -30,3 +30,232 @@ inlineConfig = false
 "@typescript-eslint/await-thenable" = "error"
 # TanStack Router uses `throw redirect(...)` in beforeLoad guards.
 "@typescript-eslint/only-throw-error" = "off"
+# Rule 9 (check-conventions): advisory warning for non-generated source files > 500 lines.
+"eslint/max-lines" = ["warn", { max = 500 }]
+# Rule 8 (check-conventions): no TODO/FIXME/HACK without an issue reference (#123).
+"bun/no-restricted-text" = ["error", {
+	patterns = [
+		{ pattern = "\\b(?:TODO|FIXME|HACK)\\b(?!\\s*\\([^)]*#\\d+\\)|\\s*#\\d+|\\s+[^\\n]*#\\d+)", in = ["comments"], message = "TODO/FIXME/HACK without an issue reference; add (#123) or resolve it." },
+	],
+}]
+# Rule 4 (check-conventions): package and cross-app import boundaries.
+"import/no-restricted-paths" = ["error", {
+	zones = [
+		{ target = "./packages", from = "./apps", message = "packages/* must not import from apps/*." },
+		{ target = "./apps/hare-web", from = "./apps/hare-agents", message = "app 'hare-web' must not import from app 'hare-agents'." },
+		{ target = "./apps/hare-agents", from = "./apps/hare-web", message = "app 'hare-agents' must not import from app 'hare-web'." },
+		{ target = "./apps/hare-web/src/lib", from = ["./apps/hare-web/src/components", "./apps/hare-web/src/routes"], message = "lib must not import components/routes; keep components/routes above lib." },
+	],
+}]
+
+# --- Directory-scoped convention & D1 SQL ratchet rules ---
+
+# D1 raw SQL ban (d1-raw-sql-ratchet ceiling = 0) for packages/data, packages/definition.
+[[lint.overrides]]
+files = ["packages/data/src/**", "packages/definition/src/**"]
+[lint.overrides.rules]
+"eslint/no-restricted-syntax" = [
+	"error",
+	{ selector = "CallExpression[callee.property.name='prepare']", message = "Raw D1 .prepare() is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.object.name='DB'][callee.property.name=/^(exec|batch|raw)$/]", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+]
+
+# Browser-reachable packages: ban full @hare/kit runtime import.
+[[lint.overrides]]
+files = ["packages/templates/src/**", "packages/definition/src/**"]
+[lint.overrides.rules]
+"no-restricted-imports" = ["error", {
+	paths = [
+		{ name = "@hare/kit", allowTypeImports = true, message = "browser-reachable code must import '@hare/kit/browser', not '@hare/kit' (it loads agents/chat)." },
+	],
+}]
+
+# packages/templates/src & packages/kit/src: hardcoded model IDs + TODO.
+[[lint.overrides]]
+files = ["packages/templates/src/**", "packages/kit/src/**"]
+[lint.overrides.rules]
+"bun/no-restricted-text" = ["error", {
+	patterns = [
+		{ pattern = "\\b(?:TODO|FIXME|HACK)\\b(?!\\s*\\([^)]*#\\d+\\)|\\s*#\\d+|\\s+[^\\n]*#\\d+)", in = ["comments"], message = "TODO/FIXME/HACK without an issue reference; add (#123) or resolve it." },
+		{ pattern = "(?:@cf\\/(?!\\$\\{)|claude-|gpt-|gemini-|deepseek|kimi|glm|qwen|llama)", in = ["strings", "templates"], message = "hardcodes a model id literal; read from the live catalog or import a default from @hare/kit." },
+	],
+}]
+
+# packages/kit/src: D1 raw SQL ban.
+[[lint.overrides]]
+files = ["packages/kit/src/**"]
+[lint.overrides.rules]
+"eslint/no-restricted-syntax" = [
+	"error",
+	{ selector = "CallExpression[callee.property.name='prepare']", message = "Raw D1 .prepare() is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.object.name='DB'][callee.property.name=/^(exec|batch|raw)$/]", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+]
+
+# packages/kit/src/catalog.ts is the single allowlisted fallback module for model IDs.
+[[lint.overrides]]
+files = ["packages/kit/src/catalog.ts"]
+[lint.overrides.rules]
+"bun/no-restricted-text" = ["error", {
+	patterns = [
+		{ pattern = "\\b(?:TODO|FIXME|HACK)\\b(?!\\s*\\([^)]*#\\d+\\)|\\s*#\\d+|\\s+[^\\n]*#\\d+)", in = ["comments"], message = "TODO/FIXME/HACK without an issue reference; add (#123) or resolve it." },
+	],
+}]
+
+# scripts/ and apps/ (non-src): /tmp + os.tmpdir() + TODO.
+[[lint.overrides]]
+files = ["scripts/**", "apps/**"]
+[lint.overrides.rules]
+"bun/no-restricted-text" = ["error", {
+	patterns = [
+		{ pattern = "\\b(?:TODO|FIXME|HACK)\\b(?!\\s*\\([^)]*#\\d+\\)|\\s*#\\d+|\\s+[^\\n]*#\\d+)", in = ["comments"], message = "TODO/FIXME/HACK without an issue reference; add (#123) or resolve it." },
+		{ pattern = "^/tmp(?:/|$)", in = ["strings", "templates"], message = "references /tmp; use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
+	],
+}]
+"eslint/no-restricted-syntax" = [
+	"error",
+	{ selector = "CallExpression[callee.object.name='os'][callee.property.name='tmpdir']", message = "references os.tmpdir(); use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
+]
+
+# Allowlist /tmp in check-drizzle-migrations.ts (guard rejecting /tmp).
+[[lint.overrides]]
+files = ["scripts/db/check-drizzle-migrations.ts"]
+[lint.overrides.rules]
+"bun/no-restricted-text" = ["error", {
+	patterns = [
+		{ pattern = "\\b(?:TODO|FIXME|HACK)\\b(?!\\s*\\([^)]*#\\d+\\)|\\s*#\\d+|\\s+[^\\n]*#\\d+)", in = ["comments"], message = "TODO/FIXME/HACK without an issue reference; add (#123) or resolve it." },
+	],
+}]
+
+# apps/hare-agents/src: D1 raw SQL + os.tmpdir() + model IDs + /tmp + TODO.
+[[lint.overrides]]
+files = ["apps/hare-agents/src/**"]
+[lint.overrides.rules]
+"bun/no-restricted-text" = ["error", {
+	patterns = [
+		{ pattern = "\\b(?:TODO|FIXME|HACK)\\b(?!\\s*\\([^)]*#\\d+\\)|\\s*#\\d+|\\s+[^\\n]*#\\d+)", in = ["comments"], message = "TODO/FIXME/HACK without an issue reference; add (#123) or resolve it." },
+		{ pattern = "^/tmp(?:/|$)", in = ["strings", "templates"], message = "references /tmp; use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
+		{ pattern = "(?:@cf\\/(?!\\$\\{)|claude-|gpt-|gemini-|deepseek|kimi|glm|qwen|llama)", in = ["strings", "templates"], message = "hardcodes a model id literal; read from the live catalog or import a default from @hare/kit." },
+	],
+}]
+"eslint/no-restricted-syntax" = [
+	"error",
+	{ selector = "CallExpression[callee.property.name='prepare']", message = "Raw D1 .prepare() is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.object.name='DB'][callee.property.name=/^(exec|batch|raw)$/]", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.object.name='os'][callee.property.name='tmpdir']", message = "references os.tmpdir(); use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
+]
+
+# apps/hare-web/src: D1 raw SQL + createServerFn + raw fetch('/api/...') + os.tmpdir() + *.server imports + model IDs + /tmp + TODO.
+[[lint.overrides]]
+files = ["apps/hare-web/src/**"]
+[lint.overrides.rules]
+"bun/no-restricted-text" = ["error", {
+	patterns = [
+		{ pattern = "\\b(?:TODO|FIXME|HACK)\\b(?!\\s*\\([^)]*#\\d+\\)|\\s*#\\d+|\\s+[^\\n]*#\\d+)", in = ["comments"], message = "TODO/FIXME/HACK without an issue reference; add (#123) or resolve it." },
+		{ pattern = "^/tmp(?:/|$)", in = ["strings", "templates"], message = "references /tmp; use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
+		{ pattern = "(?:@cf\\/(?!\\$\\{)|claude-|gpt-|gemini-|deepseek|kimi|glm|qwen|llama)", in = ["strings", "templates"], message = "hardcodes a model id literal; read from the live catalog or import a default from @hare/kit." },
+	],
+}]
+"eslint/no-restricted-syntax" = [
+	"error",
+	{ selector = "CallExpression[callee.property.name='prepare']", message = "Raw D1 .prepare() is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.object.name='DB'][callee.property.name=/^(exec|batch|raw)$/]", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "Identifier[name='createServerFn']", message = "uses createServerFn outside the allowlist; add an operation in @hare/core instead." },
+	{ selector = "CallExpression[callee.name='fetch'][arguments.0.value=/^\\/api\\//]", message = "calls raw fetch('/api/...'); use the typed Eden client from @/lib/api-client." },
+	{ selector = "CallExpression[callee.name='fetch'][arguments.0.quasis.0.value.raw=/^\\/api\\//]", message = "calls raw fetch('/api/...'); use the typed Eden client from @/lib/api-client." },
+	{ selector = "CallExpression[callee.object.name='os'][callee.property.name='tmpdir']", message = "references os.tmpdir(); use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
+]
+"no-restricted-imports" = ["error", {
+	patterns = [
+		{ regex = "\\.server$", allowTypeImports = true, message = "imports server module at runtime; use @hare/core or import type instead." },
+	],
+}]
+
+# apps/hare-web/src/lib: also enforce FSD boundary (no @/components or @/routes) via no-restricted-imports.
+[[lint.overrides]]
+files = ["apps/hare-web/src/lib/**"]
+[lint.overrides.rules]
+"no-restricted-imports" = ["error", {
+	patterns = [
+		{ regex = "\\.server$", allowTypeImports = true, message = "imports server module at runtime; use @hare/core or import type instead." },
+		{ regex = "^(?:@/|\\.\\./)(?:components|routes)(?:/|$)", message = "lib must not import components/routes; keep components/routes above lib." },
+	],
+}]
+
+# apps/hare-web/src/lib/api-client*.ts & app-version-client.ts: allow raw fetch('/api/...').
+[[lint.overrides]]
+files = ["apps/hare-web/src/lib/api-client*.ts", "apps/hare-web/src/lib/app-version-client.ts"]
+[lint.overrides.rules]
+"eslint/no-restricted-syntax" = [
+	"error",
+	{ selector = "CallExpression[callee.property.name='prepare']", message = "Raw D1 .prepare() is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.object.name='DB'][callee.property.name=/^(exec|batch|raw)$/]", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "Identifier[name='createServerFn']", message = "uses createServerFn outside the allowlist; add an operation in @hare/core instead." },
+	{ selector = "CallExpression[callee.object.name='os'][callee.property.name='tmpdir']", message = "references os.tmpdir(); use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
+]
+
+# apps/hare-web/src/components: also ban full @hare/kit runtime import.
+[[lint.overrides]]
+files = ["apps/hare-web/src/components/**"]
+[lint.overrides.rules]
+"no-restricted-imports" = ["error", {
+	paths = [
+		{ name = "@hare/kit", allowTypeImports = true, message = "browser-reachable code must import '@hare/kit/browser', not '@hare/kit' (it loads agents/chat)." },
+	],
+	patterns = [
+		{ regex = "\\.server$", allowTypeImports = true, message = "imports server module at runtime; use @hare/core or import type instead." },
+	],
+}]
+
+# Allowlist *.server.ts and server route files to import *.server modules at runtime.
+[[lint.overrides]]
+files = [
+	"apps/hare-web/src/**/*.server.ts",
+	"apps/hare-web/src/routes/api/v1/$.ts",
+	"apps/hare-web/src/routes/mcp.ts",
+	"apps/hare-web/src/routes/[.]well-known/oauth-protected-resource.ts",
+	"apps/hare-web/src/routes/[.]well-known/oauth-protected-resource/mcp.ts",
+	"apps/hare-web/src/routes/*well-known/oauth-protected-resource.ts",
+	"apps/hare-web/src/routes/*well-known/oauth-protected-resource/mcp.ts",
+]
+[lint.overrides.rules]
+"no-restricted-imports" = "off"
+
+# Test files in packages/templates, packages/definition, apps/hare-web/src/components may import @hare/kit.
+[[lint.overrides]]
+files = [
+	"packages/templates/src/**/*.test.ts",
+	"packages/templates/src/**/*.test.tsx",
+	"packages/definition/src/**/*.test.ts",
+	"apps/hare-web/src/components/**/*.test.ts",
+	"apps/hare-web/src/components/**/*.test.tsx",
+]
+[lint.overrides.rules]
+"no-restricted-imports" = "off"
+
+# apps/hare-web/e2e: waitForTimeout, .only, .skip without reason, os.tmpdir().
+[[lint.overrides]]
+files = ["apps/hare-web/e2e/**"]
+[lint.overrides.rules]
+"eslint/no-restricted-syntax" = [
+	"error",
+	{ selector = "CallExpression[callee.property.name='waitForTimeout']", message = "uses waitForTimeout; wait for an observable condition or animation frame instead." },
+	{ selector = "CallExpression[callee.object.name=/^(test|describe)$/][callee.property.name='only']", message = "leaves .only in E2E tests; remove it before committing." },
+	{ selector = "CallExpression[callee.object.name=/^(test|describe)$/][callee.property.name='skip']:not(:has(Literal[value=/\\S/]))", message = "uses .skip without a reason string; pass a reason or delete the test." },
+	{ selector = "CallExpression[callee.object.name='os'][callee.property.name='tmpdir']", message = "references os.tmpdir(); use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
+]
+
+# Exempt test, e2e, and scripts directories from the 500-line advisory warning.
+[[lint.overrides]]
+files = ["**/test/**", "**/e2e/**", "scripts/**"]
+[lint.overrides.rules]
+"eslint/max-lines" = "off"
