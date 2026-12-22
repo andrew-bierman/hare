@@ -101,6 +101,14 @@ function flag(value: unknown) {
 	return value === true || value === 'true'
 }
 
+/**
+ * Custom provider list responses do not require `enable`; an absent flag means
+ * enabled, while an explicit false (boolean or string) disables the entry.
+ */
+function enabledUnlessDisabled(value: unknown) {
+	return value === undefined || flag(value)
+}
+
 function amount(value: unknown) {
 	const n = typeof value === 'string' ? Number(value) : value
 	return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined
@@ -480,15 +488,17 @@ type RawCustomProvider = { id?: unknown; slug?: unknown; name?: unknown; enable?
 
 /**
  * Enabled custom providers from `GET /accounts/{id}/ai-gateway/custom-providers`.
- * Reads only the id, slug and name: the answer also carries each provider's base
- * URL and custom headers, whose values may hold credentials, so neither is kept.
+ * Cloudflare's schema does not require `enable`, so a missing flag is enabled and
+ * only an explicit false is skipped. Reads only the id, slug and name: the answer
+ * also carries each provider's base URL and custom headers, whose values may hold
+ * credentials, so neither is kept.
  */
 export function parseGatewayCustomProviders(raw: unknown): GatewayCustomProvider[] {
 	const providers: GatewayCustomProvider[] = []
 	for (const entry of resultList(raw) as RawCustomProvider[]) {
 		const id = typeof entry?.id === 'string' ? entry.id : ''
 		const slug = typeof entry?.slug === 'string' ? entry.slug : ''
-		if (!id || !isCustomProviderSlug(slug) || !flag(entry.enable)) continue
+		if (!id || !isCustomProviderSlug(slug) || !enabledUnlessDisabled(entry.enable)) continue
 		const name = typeof entry.name === 'string' && entry.name ? entry.name : slug
 		providers.push({ id, slug, name })
 	}
@@ -526,8 +536,9 @@ function positiveAmount(value: unknown): number | undefined {
  * AI Gateway documents as per-token costs (`cost_in` / `cost_out`, or the
  * `token_pricing` breakdown). Only enabled rules that name one exact model are
  * kept: a `starts-with` or `contains` rule matches ids Hare would have to guess,
- * so it prices nothing here. A rule missing either price is dropped, so an
- * unpriced model is never offered rather than billed at nothing.
+ * so it prices nothing here. As with providers, a missing `enable` flag means
+ * enabled and only an explicit false is skipped. A rule missing either price is
+ * dropped, so an unpriced model is never offered rather than billed at nothing.
  */
 export function parseGatewayCustomProviderCosts(raw: unknown): GatewayCustomProviderPrice[] {
 	const prices: GatewayCustomProviderPrice[] = []
@@ -536,7 +547,8 @@ export function parseGatewayCustomProviderCosts(raw: unknown): GatewayCustomProv
 			typeof entry?.account_provider_id === 'string' ? entry.account_provider_id : ''
 		const model = typeof entry?.model === 'string' ? entry.model : ''
 		if (!providerId || !isCustomProviderModelName(model)) continue
-		if ((entry.model_rule ?? 'equals') !== 'equals' || !flag(entry.enable)) continue
+		if ((entry.model_rule ?? 'equals') !== 'equals' || !enabledUnlessDisabled(entry.enable))
+			continue
 		const breakdown = structured(entry.token_pricing) as Record<string, unknown> | null
 		const input = positiveAmount(entry.cost_in) ?? positiveAmount(breakdown?.input_tokens)
 		const output = positiveAmount(entry.cost_out) ?? positiveAmount(breakdown?.output_tokens)

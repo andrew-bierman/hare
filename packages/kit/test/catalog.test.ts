@@ -409,6 +409,75 @@ describe('AI Gateway custom providers', () => {
 		])
 	})
 
+	it('treats a missing enable flag as enabled and still skips explicit false', () => {
+		const providers = parseGatewayCustomProviders({
+			result: [
+				{ id: 'prov-1', name: 'MiniMax', slug: 'minimax' },
+				{ id: 'prov-2', name: 'Off', slug: 'off', enable: false },
+				{ id: 'prov-3', name: 'Off string', slug: 'off-string', enable: 'false' },
+			],
+		})
+		expect(providers).toEqual([{ id: 'prov-1', slug: 'minimax', name: 'MiniMax' }])
+		const prices = parseGatewayCustomProviderCosts({
+			result: [
+				{
+					account_provider_id: 'prov-1',
+					model: 'abab6.5s-chat',
+					cost_in: 0.0000003,
+					cost_out: 0.0000012,
+				},
+				{
+					account_provider_id: 'prov-1',
+					model: 'off',
+					cost_in: 1,
+					cost_out: 2,
+					enable: false,
+				},
+				{
+					account_provider_id: 'prov-1',
+					model: 'off-string',
+					cost_in: 1,
+					cost_out: 2,
+					enable: 'false',
+				},
+			],
+		})
+		expect(prices.map((p) => p.model)).toEqual(['abab6.5s-chat'])
+	})
+
+	it('offers custom models when providers and costs omit enable', async () => {
+		const models = await fetchGatewayCatalog({
+			accountId: 'acc-1',
+			apiToken: 'tok-1',
+			gatewayId: 'hare',
+			fetch: (input) => {
+				const url = urlOf(input)
+				if (url.includes('/custom-providers/costs')) {
+					return json({
+						result: [
+							{
+								account_provider_id: 'prov-1',
+								model: 'abab6.5s-chat',
+								cost_in: 0.0000003,
+								cost_out: 0.0000012,
+							},
+						],
+					})
+				}
+				if (url.includes('/custom-providers')) {
+					return json({
+						result: [{ id: 'prov-1', name: 'MiniMax', slug: 'minimax' }],
+					})
+				}
+				return json({ result: [{ id: 'anthropic/test-model', pricing: { input: 3, output: 15 } }] })
+			},
+		})
+		expect(models.map((m) => m.id)).toEqual([
+			'anthropic/test-model',
+			'custom-minimax/abab6.5s-chat',
+		])
+	})
+
 	it('prices custom provider models per million tokens and skips anything it cannot price', () => {
 		const providers = [{ id: 'prov-1', slug: 'minimax', name: 'MiniMax' }]
 		const models = customProviderModels({
