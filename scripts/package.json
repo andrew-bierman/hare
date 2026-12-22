@@ -5,18 +5,10 @@
 	"type": "module",
 	"scripts": {
 		"check-deps": "manypkg check",
-		"checks": "bun run checks.ts",
-		"deps": "bun run deps.ts",
-		"fix-deps": "manypkg fix",
-		"sort-packages": "bun run sort-packages.ts"
+		"fix-deps": "manypkg fix"
 	},
 	"dependencies": {
 		"@manypkg/cli": "^0.25.1",
-		"fs-extra": "^11.2.0",
-		"npm-check-updates": "^17.1.13",
 		"sort-package-json": "^3.6.0"
-	},
-	"devDependencies": {
-		"@types/fs-extra": "^11.0.4"
 	}
 }
