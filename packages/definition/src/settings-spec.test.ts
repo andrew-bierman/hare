@@ -102,6 +102,49 @@ describe('buildSettingsSpec', () => {
 		})
 	})
 
+	it('shows an AI Gateway custom provider model with its price, and says why an unpriced one is not offered', () => {
+		const custom = {
+			id: 'custom-minimax/abab6.5s-chat',
+			label: 'MiniMax · abab6.5s-chat',
+			price: { input: 300_000, output: 1_200_000 },
+			contextWindow: null,
+			efforts: [],
+			voices: [],
+			deprecationDate: null,
+		}
+		const def = parseDefinition({
+			name: 'A',
+			model: { id: 'custom-minimax/abab6.5s-chat', fallbackId: 'custom-minimax/unpriced' },
+			instructions: 'Be helpful.',
+		})
+		const spec = buildSettingsSpec({
+			definition: def,
+			canEdit: true,
+			sent,
+			catalog: { ...fakeCatalog, chat: [...fakeCatalog.chat, custom] },
+		})
+		const options = spec.elements['model.id']?.props.options as Array<{
+			value: string
+			label: string
+			detail: string | null
+		}>
+		expect(options.at(-1)).toEqual({
+			value: 'custom-minimax/abab6.5s-chat',
+			label: 'MiniMax · abab6.5s-chat',
+			detail: '$0.30 in · $1.20 out per M tokens · AI Gateway custom provider',
+		})
+		const fallback = spec.elements['model.fallbackId']?.props.options as Array<{
+			value: string
+			label: string
+			detail: string | null
+		}>
+		expect(fallback.at(-1)).toEqual({
+			value: 'custom-minimax/unpriced',
+			label: 'custom-minimax/unpriced (not offered)',
+			detail: 'No AI Gateway pricing rule for this model',
+		})
+	})
+
 	it('adds a Notice as the first root child and disables fields when canEdit is false', () => {
 		const spec = buildSettingsSpec({
 			definition: defaultDefinition,

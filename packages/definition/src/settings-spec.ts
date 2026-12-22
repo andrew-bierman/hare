@@ -1,3 +1,4 @@
+import { isCustomProviderModelId } from '@hare/kit/browser'
 import type { z } from 'zod'
 import type { apiV1Catalog } from './api-v1'
 import { agentDefinitionJsonSchema } from './json-schema'
@@ -60,7 +61,7 @@ const SETTINGS_LAYOUT: LayoutTab[] = [
 			{
 				title: 'Model',
 				footer:
-					'Workers AI and AI Gateway catalog models that call tools, priced from the live catalog. Changes apply from the next turn.',
+					'Workers AI and AI Gateway catalog models that call tools, priced from the live catalog. AI Gateway custom provider models (custom-<provider>/<model>) appear once the gateway account has a pricing rule for them; a model with no price is never offered. Changes apply from the next turn.',
 				fields: [
 					{ path: 'model.id', label: 'Chat model', source: { kind: 'catalog', catalog: 'chat' } },
 					{ path: 'model.reasoningEffort', label: 'Reasoning effort', source: { kind: 'effort' } },
@@ -446,14 +447,27 @@ function buildFieldElement(options: {
 
 	if (source.kind === 'catalog') {
 		const models = catalog[source.catalog]
-		const pickerOptions: PickerOption[] = models.map((m) => ({
-			value: m.id,
-			label: m.label,
-			detail: formatPrice(source.catalog, m.price),
-		}))
+		const pickerOptions: PickerOption[] = models.map((m) => {
+			const price = formatPrice(source.catalog, m.price)
+			// A custom provider model is priced by the gateway account's own pricing rules, not
+			// by a public catalog: say so next to the price the agent is actually charged.
+			const detail =
+				source.catalog === 'chat' && isCustomProviderModelId(m.id)
+					? [price, 'AI Gateway custom provider'].filter(Boolean).join(' · ')
+					: price
+			return { value: m.id, label: m.label, detail: detail || null }
+		})
 		const current = valueAt(definition, field.path)
 		if (typeof current === 'string' && !models.some((m) => m.id === current)) {
-			pickerOptions.push({ value: current, label: `${current} (not offered)`, detail: null })
+			const why =
+				source.catalog === 'chat' && isCustomProviderModelId(current)
+					? 'No AI Gateway pricing rule for this model'
+					: null
+			pickerOptions.push({
+				value: current,
+				label: `${current} (not offered)`,
+				detail: why,
+			})
 		}
 		return { type: 'Picker', props: { ...baseProps, options: pickerOptions } }
 	}
