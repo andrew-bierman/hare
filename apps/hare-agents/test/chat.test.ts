@@ -1,6 +1,6 @@
 import { env, exports } from 'cloudflare:workers'
 import { connectInstanceName } from '@hare/data/connect'
-import type { HareSettingsResponse } from '@hare/definition'
+import type { HareSettingsResponse, McpServerStatus } from '@hare/definition'
 import {
 	base64UrlDecode,
 	decryptPushPayload,
@@ -19,7 +19,7 @@ import {
 	voiceAssistantTemplate,
 	webResearcherTemplate,
 } from '../../../packages/templates/src'
-import { type McpServerStatus, turnOriginFor } from '../src/hare-chat'
+import { turnOriginFor } from '../src/hare-chat'
 import {
 	ask,
 	CATALOG,

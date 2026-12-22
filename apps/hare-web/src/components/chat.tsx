@@ -67,6 +67,7 @@ import {
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool'
+import { McpConnectionsNotice } from '@/components/mcp-connections'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -223,6 +224,7 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 					</Alert>
 				</div>
 			)}
+			<McpConnectionsNotice />
 			<Conversation contextRef={conversation} className="min-h-0">
 				<ConversationContent className="mx-auto w-full max-w-3xl px-4">
 					{history.isFetching && <Note>Loading earlier messages…</Note>}

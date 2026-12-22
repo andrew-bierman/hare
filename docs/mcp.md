@@ -46,7 +46,7 @@ Error challenges follow RFC 6750 / RFC 9728:
 
 | Scope | Meaning | Tools |
 |-------|---------|-------|
-| `hare:read` | Read your workspace | `getMe`, `listConnectedApps`, `getLandingData`, `getSignInConfig`, `listAgents`, `newAgentOptions`, `getAgentSettings`, `getAgentDefinition`, `getAgentSettingsSpec`, `listMembersAndInvites`, `getUsageSummary`¹, `getDailySpend`, `listLedgerEntries` |
+| `hare:read` | Read your workspace | `getMe`, `listConnectedApps`, `getLandingData`, `getSignInConfig`, `listAgents`, `newAgentOptions`, `getAgentSettings`, `getAgentDefinition`, `getAgentSettingsSpec`, `getMcpConnections`², `listMembersAndInvites`, `getUsageSummary`¹, `getDailySpend`, `listLedgerEntries` |
 | `hare:write` | Make changes | `createAgent`, `saveAgentVersion`, `createInviteLink`, `revokeInvite`, `acceptInvite`, `setOrgTimezone` |
 | `hare:admin` | Platform administration (platform admins only) | `listAdminOrgs`, `listAdminReconcileRuns`, `grantCredits`, `setOrgCaps`, `setOrgSuspended`, `setOrgVoice` |
 
@@ -63,6 +63,10 @@ both.
 > ¹ **Note:** `getUsageSummary` accepts an optional `detectedTimezone` parameter; if omitted it is
 > strictly read-only. If an org owner/admin supplies a non-UTC `detectedTimezone` while the org's
 > timezone is still default `UTC`, it persists that timezone (matching `/api/v1`).
+
+> ² **Note:** `getMcpConnections` returns the signed-in member's connection state for each of an
+> agent's MCP servers (`state`, `needsSignIn`, `error`) — never a token, and never the sign-in URL,
+> which stays on the member's own chat socket.
 
 ## Excluded Operations
 

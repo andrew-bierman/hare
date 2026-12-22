@@ -4,6 +4,11 @@ import { fetchCatalog, fetchGatewayCatalog, WEBHOOK_REPLAY_RETENTION_MS } from '
 import { routeAgentRequest } from 'agents'
 import { authorize } from './authorize'
 import { resolveGatewayId } from './gateway'
+import {
+	type McpConnectionsRpcInput,
+	type McpConnectionsRpcResponse,
+	readMcpConnections,
+} from './mcp'
 import { type AnalyticsSecrets, reconcileLastHour } from './reconcile'
 import { executeAgentRun, type RunAgentRpcInput, type RunAgentRpcResponse } from './runs'
 import { handleWebhookRequest, type WebhookSecrets } from './webhooks'
@@ -70,6 +75,11 @@ export class HareAgents extends WorkerEntrypoint<Env & AnalyticsSecrets & Webhoo
 	/** Workers RPC entrypoint for hare-web's `HARE_AGENTS` service binding (unreachable over HTTP). */
 	runAgent(input: RunAgentRpcInput): Promise<RunAgentRpcResponse> {
 		return executeAgentRun(input, this.env)
+	}
+
+	/** Workers RPC entrypoint: one member's MCP connection states (unreachable over HTTP). */
+	getMcpConnections(input: McpConnectionsRpcInput): Promise<McpConnectionsRpcResponse> {
+		return readMcpConnections(input, this.env)
 	}
 }
 

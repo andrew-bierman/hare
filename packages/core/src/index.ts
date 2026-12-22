@@ -8,6 +8,7 @@ export {
 	newAgentOptionsOp,
 } from './agents'
 export { type Api, type ApiDeps, createApi } from './api'
+export { getMcpConnectionsOp, McpConnectionSchema, McpConnectionsOutput } from './mcp'
 export {
 	AcceptedInviteOutput,
 	acceptInviteOp,

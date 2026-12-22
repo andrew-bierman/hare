@@ -1,7 +1,11 @@
 // The browser's socket to a member's HareChat thread, and its callables as TanStack Query options.
 // Ported from Tern `src/client/agent.tsx` and `src/client/tern.ts`, with the connect token added.
 import { connectInstanceName } from '@hare/data/connect'
-import { type HareSettingsResponse, hareSettingsResponse } from '@hare/definition'
+import {
+	type HareSettingsResponse,
+	hareSettingsResponse,
+	type McpServerStatus,
+} from '@hare/definition'
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAgent } from 'agents/react'
 import type { UIMessage } from 'ai'
@@ -62,17 +66,6 @@ export interface ScheduledTaskRow {
 	nextRunAt: number | null
 	lastRunAt: number | null
 	lastError: string | null
-}
-
-/** One of the definition's MCP servers as the member's instance sees it (HareChat `McpServerStatus`). */
-export interface McpServerStatus {
-	name: string
-	url: string
-	/** `ready`, `authenticating`, `connecting`, `discovering`, `failed`, or `rejected` when hare refuses the URL. */
-	state: string
-	authUrl: string | null
-	/** May hold provider text: render as plain text only. */
-	error: string | null
 }
 
 /** The URL when it is https, else null; MCP sign-in URLs come from the server's own metadata. */
