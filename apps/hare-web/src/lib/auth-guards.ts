@@ -2,6 +2,12 @@
 // TanStack Start middlewares below wrap them for server functions.
 
 import { env } from 'cloudflare:workers'
+import {
+	classifyRateLimitBucket,
+	enforceRateLimit,
+	isRateLimitActive,
+	type RateLimitEnv,
+} from '@hare/kit'
 import { createMiddleware } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import { APIError } from 'better-auth/api'
@@ -12,6 +18,37 @@ let cached: Auth | undefined
 export function getAuth() {
 	cached ??= createAuth(env)
 	return cached
+}
+
+/** Enforces IP and (when signed in) per-user rate limits on `/api/auth/*` and `/api/auth/oauth2/*`. */
+export async function enforceAuthRateLimit(options: {
+	request: Request
+	auth?: Auth
+	rateLimitEnv?: RateLimitEnv
+}): Promise<Response | null> {
+	const rlEnv = options.rateLimitEnv ?? env
+	const bucket = classifyRateLimitBucket(options.request)
+	if (!bucket || !isRateLimitActive({ env: rlEnv, bucket })) return null
+
+	const ipLimited = await enforceRateLimit({ request: options.request, env: rlEnv, bucket })
+	if (ipLimited) return ipLimited
+
+	if (options.request.headers.get('cookie')) {
+		const auth = options.auth ?? getAuth()
+		const session = await auth.api
+			.getSession({ headers: options.request.headers })
+			.catch(() => null)
+		if (session?.user?.id) {
+			return enforceRateLimit({
+				request: options.request,
+				env: rlEnv,
+				bucket,
+				userId: session.user.id,
+			})
+		}
+	}
+
+	return null
 }
 
 export type OrgRole = 'owner' | 'admin' | 'member'

@@ -28,6 +28,21 @@ declare namespace Cloudflare {
 		WEBHOOK_KEK?: string
 		/** VAPID public key (base64url) for Web Push; the private key lives on hare-agents only. */
 		VAPID_PUBLIC_KEY?: string
+		/** Native Workers Rate Limiting bindings (optional so self-host without them fails open). */
+		RL_AUTH?: RateLimit
+		RL_OAUTH?: RateLimit
+		RL_MCP?: RateLimit
+		RL_API_WRITE?: RateLimit
+		RL_CONNECT_TOKEN?: RateLimit
+		/** Kill switch for edge rate limiting; enabled by default unless set to "false". */
+		HARE_RL_ENABLED?: string
+		/** Optional global Retry-After override (seconds) for 429 responses. */
+		HARE_RL_RETRY_AFTER?: string
+		HARE_RL_AUTH_RETRY_AFTER?: string
+		HARE_RL_OAUTH_RETRY_AFTER?: string
+		HARE_RL_MCP_RETRY_AFTER?: string
+		HARE_RL_API_WRITE_RETRY_AFTER?: string
+		HARE_RL_CONNECT_TOKEN_RETRY_AFTER?: string
 	}
 }
 

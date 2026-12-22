@@ -2,7 +2,7 @@
 import { env, waitUntil } from 'cloudflare:workers'
 import { createApi, OperationError, type OperationErrorStatus } from '@hare/core'
 import { createDb } from '@hare/data'
-import { isSelfHosted, parseHareMode } from '@hare/kit'
+import { enforceRateLimit, isSelfHosted, parseHareMode, RATE_LIMIT_MESSAGE } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { resolveApiPrincipal } from './api-principal.server'
 import { handleApiV1 } from './api-v1.server'
@@ -55,19 +55,37 @@ export function getApi() {
 					throw error
 				}
 			},
-			principal: (request) => resolveApiPrincipal({ auth, db, request }),
-		}).all('/*', ({ request, body }) => {
-			// Elysia's dynamic handler (aot: false) ignores `parse: 'none'` and consumes JSON bodies.
-			const forwarded =
-				request.bodyUsed && body !== undefined
-					? new Request(request.url, {
-							method: request.method,
-							headers: request.headers,
-							body: JSON.stringify(body),
-						})
-					: request
-			return handleApiV1({ auth, db, request: forwarded, mode })
+			principal: async (request) => {
+				const principal = await resolveApiPrincipal({ auth, db, request })
+				if (principal) {
+					const limited = await enforceRateLimit({ request, env, userId: principal.user.id })
+					if (limited) {
+						const retryAfter = limited.headers.get('retry-after')
+						throw new OperationError(
+							'TOO_MANY_REQUESTS',
+							RATE_LIMIT_MESSAGE,
+							retryAfter ? { 'retry-after': retryAfter } : undefined,
+						)
+					}
+				}
+				return principal
+			},
 		})
+			.onBeforeHandle(
+				async ({ request }) => (await enforceRateLimit({ request, env })) ?? undefined,
+			)
+			.all('/*', ({ request, body }) => {
+				// Elysia's dynamic handler (aot: false) ignores `parse: 'none'` and consumes JSON bodies.
+				const forwarded =
+					request.bodyUsed && body !== undefined
+						? new Request(request.url, {
+								method: request.method,
+								headers: request.headers,
+								body: JSON.stringify(body),
+							})
+						: request
+				return handleApiV1({ auth, db, request: forwarded, mode, rateLimitEnv: env })
+			})
 	}
 	return cachedApi
 }

@@ -8,7 +8,7 @@ import { type Db, type ModelKind, offeredModels } from '@hare/data'
 import { member, user } from '@hare/data/auth-schema'
 import { readJwks } from '@hare/data/connect'
 import { type CatalogModel, PUBLISHED_SCHEMAS } from '@hare/definition'
-import type { HareMode, ModelSearch } from '@hare/kit'
+import { enforceRateLimit, type HareMode, type ModelSearch, type RateLimitEnv } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { and, eq } from 'drizzle-orm'
 import { createLocalJWKSet, jwtVerify } from 'jose'
@@ -36,6 +36,7 @@ export interface ApiCtx {
 	db: Db
 	ai?: ModelSearch
 	mode?: HareMode
+	rateLimitEnv?: RateLimitEnv
 }
 
 const unauthorized = (message: string) => new APIError('UNAUTHORIZED', { message })
@@ -119,6 +120,15 @@ const ROUTES: Route[] = [
 		pattern: /^\/orgs\/([^/]+)\/agents\/([^/]+)\/connect-token$/,
 		run: async (ctx, [orgId, agentId]) => {
 			const { user: caller } = await requireApiMember({ ...ctx, orgId })
+			if (ctx.rateLimitEnv) {
+				const limited = await enforceRateLimit({
+					request: ctx.request,
+					env: ctx.rateLimitEnv,
+					bucket: 'connect_token',
+					userId: caller.id,
+				})
+				if (limited) return limited
+			}
 			return signConnectToken({ ...ctx, userId: caller.id, organizationId: orgId, agentId })
 		},
 	},
@@ -152,8 +162,13 @@ export async function handleApiV1(ctx: ApiCtx & { request: Request }) {
 	} catch {
 		return errorResponse(400, 'BAD_REQUEST', 'Malformed path.')
 	}
+	if (ctx.rateLimitEnv) {
+		const ipLimited = await enforceRateLimit({ request: ctx.request, env: ctx.rateLimitEnv })
+		if (ipLimited) return ipLimited
+	}
 	try {
 		const body = await hit.route.run(ctx, params)
+		if (body instanceof Response) return body
 		return Response.json(body, { headers: { 'cache-control': 'no-store' } })
 	} catch (error) {
 		if (error instanceof APIError) {

@@ -288,6 +288,11 @@ export function createApi(deps: ApiDeps) {
 			set.headers['cache-control'] = 'no-store'
 			if (error instanceof OperationError) {
 				set.status = error.httpStatus
+				if (error.headers) {
+					for (const [k, v] of Object.entries(error.headers)) {
+						set.headers[k] = v
+					}
+				}
 				return { error: error.status, message: error.message }
 			}
 			if (code === 'VALIDATION') {

@@ -14,6 +14,12 @@ interface __BaseEnv_Env {
 	VAPID_PUBLIC_KEY?: string
 	VAPID_PRIVATE_KEY?: string
 	VAPID_SUBJECT?: string
+	/** Native Workers Rate Limiting binding for inbound webhooks (optional for self-host). */
+	RL_WEBHOOK?: RateLimit
+	/** Kill switch for edge rate limiting; enabled by default unless set to "false". */
+	HARE_RL_ENABLED?: string
+	HARE_RL_RETRY_AFTER?: string
+	HARE_RL_WEBHOOK_RETRY_AFTER?: string
 	HareChat: DurableObjectNamespace<import('./src/server').HareChat>
 }
 declare namespace Cloudflare {

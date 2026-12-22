@@ -2,6 +2,7 @@
 // The browser reaches agents on hare-web's own origin in dev (auxiliary Worker) and prod alike;
 // hare-agents checks the connect token, so this hop adds no trust.
 import { env } from 'cloudflare:workers'
+import { enforceRateLimit } from '@hare/kit'
 import handler, { createServerEntry } from '@tanstack/react-start/server-entry'
 import { isStaleServerFnMessage, STALE_HEADER } from './lib/app-version'
 
@@ -12,6 +13,8 @@ export default createServerEntry({
 		const { pathname } = new URL(request.url)
 		if (pathname.startsWith('/agents/') || pathname.startsWith('/hooks/'))
 			return env.HARE_AGENTS.fetch(request)
+		const rateLimited = await enforceRateLimit({ request, env })
+		if (rateLimited) return rateLimited
 		const response = await handler.fetch(request)
 		// When a tab calls a server function ID from an older deploy, TanStack Start answers 500 with
 		// a Seroval-serialized error. Keep the body and x-tss-serialized header so serverFnFetcher

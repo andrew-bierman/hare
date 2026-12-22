@@ -7,7 +7,13 @@ import { and, eq } from 'drizzle-orm'
 import type { z } from 'zod'
 
 export type OperationErrorStatus =
-	'BAD_REQUEST' | 'UNAUTHORIZED' | 'PAYMENT_REQUIRED' | 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT'
+	| 'BAD_REQUEST'
+	| 'UNAUTHORIZED'
+	| 'PAYMENT_REQUIRED'
+	| 'FORBIDDEN'
+	| 'NOT_FOUND'
+	| 'CONFLICT'
+	| 'TOO_MANY_REQUESTS'
 
 export const OPERATION_ERROR_HTTP: Record<OperationErrorStatus, number> = {
 	BAD_REQUEST: 400,
@@ -16,17 +22,24 @@ export const OPERATION_ERROR_HTTP: Record<OperationErrorStatus, number> = {
 	FORBIDDEN: 403,
 	NOT_FOUND: 404,
 	CONFLICT: 409,
+	TOO_MANY_REQUESTS: 429,
 }
 
 export class OperationError extends Error {
 	readonly status: OperationErrorStatus
 	readonly httpStatus: number
+	readonly headers?: Readonly<Record<string, string>>
 
-	constructor(status: OperationErrorStatus, message: string) {
+	constructor(
+		status: OperationErrorStatus,
+		message: string,
+		headers?: Readonly<Record<string, string>>,
+	) {
 		super(message)
 		this.name = 'OperationError'
 		this.status = status
 		this.httpStatus = OPERATION_ERROR_HTTP[status]
+		this.headers = headers
 	}
 }
 

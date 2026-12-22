@@ -326,4 +326,65 @@ describe('handleWebhookRequest', () => {
 			.all<{ webhook_id: string }>()
 		expect(remaining.results.map((r) => r.webhook_id)).toEqual(['recent'])
 	})
+
+	it('returns 429 with Retry-After when RL_WEBHOOK rejects by IP or endpoint', async () => {
+		const f = await seedFixture()
+		const handleEvent = vi.fn().mockResolvedValue({ status: 'accepted' })
+		const calls: string[] = []
+		const counts = new Map<string, number>()
+		const limiter: RateLimit = {
+			async limit({ key }) {
+				calls.push(key)
+				const count = counts.get(key) ?? 0
+				if (count >= 1) return { success: false }
+				counts.set(key, count + 1)
+				return { success: true }
+			},
+		}
+		const rlEnv = { ...makeMockEnv(f.kek, handleEvent), RL_WEBHOOK: limiter }
+
+		const req1 = await makeSignedRequest({
+			agentId: f.agentId,
+			endpointId: f.endpointId,
+			secret: f.secret,
+			webhookId: 'msg_rl_1',
+			timestamp: nowSec,
+			body: '{}',
+		})
+		const first = await handleWebhookRequest(
+			new Request(req1, {
+				headers: new Headers({
+					...Object.fromEntries(req1.headers.entries()),
+					'cf-connecting-ip': '203.0.113.88',
+				}),
+			}),
+			rlEnv,
+			{ nowMs },
+		)
+		expect(first?.status).toBe(202)
+		expect(calls).toEqual([`ip:webhook:203.0.113.88`, `resource:webhook:${f.endpointId}`])
+
+		// Second request from a different IP still hits the per-endpoint limit.
+		const req2 = await makeSignedRequest({
+			agentId: f.agentId,
+			endpointId: f.endpointId,
+			secret: f.secret,
+			webhookId: 'msg_rl_2',
+			timestamp: nowSec,
+			body: '{}',
+		})
+		const second = await handleWebhookRequest(
+			new Request(req2, {
+				headers: new Headers({
+					...Object.fromEntries(req2.headers.entries()),
+					'cf-connecting-ip': '203.0.113.89',
+				}),
+			}),
+			rlEnv,
+			{ nowMs },
+		)
+		expect(second?.status).toBe(429)
+		expect(second?.headers.get('retry-after')).toBe('60')
+		expect(handleEvent).toHaveBeenCalledTimes(1)
+	})
 })
