@@ -6,14 +6,48 @@ import SwiftUI
 struct ChatView: View {
 	let agent: Agent
 	@Environment(AppModel.self) private var model
+	#if os(iOS)
+		@Environment(\.horizontalSizeClass) private var sizeClass
+	#endif
 	@State private var session: ChatSession?
+	@State private var noOrganization = false
 	/// Debug screenshots: `-HareShowSettings YES` opens the settings inspector.
 	@State private var showsSettings = UserDefaults.standard.bool(forKey: "HareShowSettings")
 
 	var body: some View {
+		#if os(iOS)
+			if sizeClass == .compact {
+				// A sheet, not an inspector: on iOS a compact inspector is always
+				// installed and can hang the navigation transition.
+				chatContent
+					.sheet(isPresented: $showsSettings) {
+						AgentSettingsView(agent: agent, session: session) { showsSettings = false }
+					}
+			} else {
+				chatContent
+					.inspector(isPresented: $showsSettings) {
+						AgentSettingsView(agent: agent, session: session) { showsSettings = false }
+							.inspectorColumnWidth(min: 320, ideal: 380, max: 520)
+					}
+			}
+		#else
+			chatContent
+				.inspector(isPresented: $showsSettings) {
+					AgentSettingsView(agent: agent, session: session) { showsSettings = false }
+						.inspectorColumnWidth(min: 320, ideal: 380, max: 520)
+				}
+		#endif
+	}
+
+	private var chatContent: some View {
 		Group {
 			if let session {
 				ChatThread(session: session, agent: agent)
+			} else if noOrganization {
+				ContentUnavailableView(
+					"No Organization Selected", systemImage: "building.2",
+					description: Text("Select an organization to open this agent.")
+				)
 			} else {
 				ProgressView()
 			}
@@ -29,15 +63,15 @@ struct ChatView: View {
 					.help("Agent Settings")
 			}
 		}
-		// A sheet on iPhone, an inspector column on iPad and Mac.
-		.inspector(isPresented: $showsSettings) {
-			AgentSettingsView(agent: agent, session: session) { showsSettings = false }
-				.inspectorColumnWidth(min: 320, ideal: 380, max: 520)
-		}
 		.task(id: agent.id) {
 			let session = model.chatSession(for: agent)
-			self.session = session
-			await session?.run()
+			if let session {
+				noOrganization = false
+				self.session = session
+				await session.run()
+			} else {
+				noOrganization = true
+			}
 		}
 	}
 }
@@ -88,6 +122,11 @@ private struct ChatThread: View {
 						"Start Talking to \(agentName)", systemImage: "bubble.left.and.text.bubble.right",
 						description: Text("Type a message below.")
 					)
+				} else if shown.isEmpty, session.status != .connected, let error = session.connectionError {
+					Label("Can't reach the agent yet: \(error). Retrying…", systemImage: "wifi.exclamationmark")
+						.font(.callout)
+						.foregroundStyle(.secondary)
+						.padding()
 				}
 			}
 			.onChange(of: shown.last?.parts.count) {

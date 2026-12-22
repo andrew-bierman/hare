@@ -36,6 +36,8 @@ public final class ChatSession {
 	public private(set) var streaming: UIMessage?
 	/// The last turn's error, until the next send or retry.
 	public private(set) var errorText: String?
+	/// Why the socket is not connected yet, until the agent answers; shown instead of a bare spinner.
+	public private(set) var connectionError: String?
 	public private(set) var hasOlder = true
 	public private(set) var isLoadingOlder = false
 	/// When each shown message was written.
@@ -134,6 +136,7 @@ public final class ChatSession {
 				}
 			} catch {
 				if Task.isCancelled { break }
+				connectionError = error.localizedDescription
 				if case SignInError.notSignedIn = error {
 					errorText = error.localizedDescription
 				}
@@ -284,6 +287,7 @@ public final class ChatSession {
 		case "cf_agent_identity":
 			status = .connected
 			connectedBefore = true
+			connectionError = nil
 			Task { await loadSettings() }
 		case "cf_agent_chat_messages":
 			if let list = frame["messages"], let decoded = try? Self.decode([UIMessage].self, from: list) {

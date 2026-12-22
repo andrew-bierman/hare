@@ -49,7 +49,6 @@ private struct AgentDestination: ViewModifier {
 		content.navigationDestination(for: Agent.ID.self) { id in
 			if let agent = model.agents.first(where: { $0.id == id }) {
 				ChatView(agent: agent)
-					.onAppear { model.selectedAgentID = id }
 			} else {
 				ContentUnavailableView("Agent Not Found", systemImage: "person.crop.circle.badge.questionmark")
 			}
