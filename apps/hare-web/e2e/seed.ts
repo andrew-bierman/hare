@@ -55,15 +55,20 @@ export async function seedAll() {
 		for (let i = 0; i < POOL_SIZE; i++) members.push(await seedMember(env))
 		const crowded = await seedMember(env, 'Crowded Member')
 		await seedAgents(env, crowded, CROWDED_AGENTS)
+		const admin = await seedMember(env, 'Admin Member', true)
 		await mkdir(CLAIMS, { recursive: true })
-		await writeFile(POOL, JSON.stringify({ members, crowded }))
+		await writeFile(POOL, JSON.stringify({ members, crowded, admin }))
 	} finally {
 		await dispose()
 	}
 }
 
 /** A member with a personal org holding $10 of credit, and their signed session cookie. */
-async function seedMember(env: Cloudflare.Env, name = 'E2E Member'): Promise<Member> {
+async function seedMember(
+	env: Cloudflare.Env,
+	name = 'E2E Member',
+	asPlatformAdmin = false,
+): Promise<Member> {
 	const auth = createAuth(env)
 	const ctx = await auth.$context
 	const email = `e2e-${crypto.randomUUID()}@hare.test`
@@ -71,6 +76,9 @@ async function seedMember(env: Cloudflare.Env, name = 'E2E Member'): Promise<Mem
 		{ email, name, emailVerified: true },
 		{ method: 'email-password' },
 	)
+	if (asPlatformAdmin) {
+		await env.DB.prepare('UPDATE user SET role = ? WHERE id = ?').bind('admin', user.id).run()
+	}
 	const session = await ctx.internalAdapter.createSession(user.id)
 	// The session hook sets the org plugin's field, which the core session type doesn't list.
 	const { activeOrganizationId: orgId } = session as typeof session & {
@@ -126,7 +134,11 @@ async function seedAgents(env: Cloudflare.Env, member: Member, count: number) {
 }
 
 async function readPool() {
-	return JSON.parse(await readFile(POOL, 'utf8')) as { members: Member[]; crowded: Member }
+	return JSON.parse(await readFile(POOL, 'utf8')) as {
+		members: Member[]
+		crowded: Member
+		admin: Member
+	}
 }
 
 /** The next unclaimed pool member; mkdir makes the claim atomic across Playwright workers. */
@@ -143,6 +155,11 @@ export async function claimMember(): Promise<Member> {
 	throw new Error(
 		`All ${members.length} seeded members are claimed; raise POOL_SIZE in e2e/seed.ts`,
 	)
+}
+
+/** A member with platform admin role, for the admin console. */
+export async function adminMember() {
+	return (await readPool()).admin
 }
 
 /** The member whose org already holds CROWDED_AGENTS agents. */

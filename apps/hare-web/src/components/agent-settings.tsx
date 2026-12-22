@@ -241,6 +241,7 @@ export function AgentSettingsForm({
 	})
 	const disabled = !canEdit || save.isPending
 	const compact = mode === 'compact'
+	const toolsId = useId()
 
 	const modelFields = (
 		<FieldGroup>
@@ -510,9 +511,10 @@ export function AgentSettingsForm({
 					>
 						{({ enabled, mode }) => {
 							const value: ToolGroupSetting = enabled ? mode : 'off'
+							const fieldId = `${toolsId}-${name}`
 							return (
 								<Field>
-									<FieldLabel>{label}</FieldLabel>
+									<FieldLabel htmlFor={fieldId}>{label}</FieldLabel>
 									<Select
 										value={value}
 										onValueChange={(next) => {
@@ -524,7 +526,7 @@ export function AgentSettingsForm({
 											}
 										}}
 									>
-										<SelectTrigger className="w-full">
+										<SelectTrigger id={fieldId} className="w-full">
 											<SelectValue />
 										</SelectTrigger>
 										<SelectContent>
@@ -1440,7 +1442,10 @@ function SubAgentsSection({
 											}}
 											disabled={disabled}
 										>
-											<SelectTrigger className="w-44">
+											<SelectTrigger
+												className="w-44"
+												aria-label={`Mode for ${nameById.get(entry.agentId) ?? entry.agentId}`}
+											>
 												<SelectValue />
 											</SelectTrigger>
 											<SelectContent>
@@ -1478,7 +1483,7 @@ function SubAgentsSection({
 								onValueChange={setSelectedId}
 								disabled={disabled || available.length === 0}
 							>
-								<SelectTrigger className="w-64">
+								<SelectTrigger className="w-64" aria-label="Agent to add">
 									<SelectValue
 										placeholder={
 											available.length === 0 ? 'No other active agents' : 'Select an agent to add'
