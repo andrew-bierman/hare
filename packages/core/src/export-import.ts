@@ -9,6 +9,7 @@ import {
 	importPreviewSummary,
 	parseExportFile,
 	previewImport,
+	samplingProblem,
 	type AgentDefinition,
 	type ExportEnvelope,
 } from '@hare/definition'
@@ -127,6 +128,16 @@ async function resolveImport(options: {
 		stt: stt.map((m) => ({ id: m.id, label: m.label })),
 	}
 	const { definition, notices } = previewImport(def, catalog)
+	const chatModel = chat.find((m) => m.id === definition.model.id)
+	if (!chatModel) throw new OperationError('BAD_REQUEST', 'That chat model is not offered.')
+	const samplingIssue = samplingProblem({
+		modelId: definition.model.id,
+		label: chatModel.label,
+		contextWindow: chatModel.contextWindow,
+		sampling: definition.model.sampling,
+		providerOptions: definition.model.providerOptions,
+	})
+	if (samplingIssue) throw new OperationError('BAD_REQUEST', samplingIssue)
 	const problems = importMcpProblems(definition, { hareHosts: options.hareHosts })
 	if (problems.length > 0) throw new OperationError('BAD_REQUEST', problems[0])
 	return {

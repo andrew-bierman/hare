@@ -6,7 +6,9 @@ import {
 	importAgentOp,
 	invoke,
 	listAgentsOp,
+	OperationError,
 	previewImportOp,
+	saveAgentVersionOp,
 	type Principal,
 } from '@hare/core'
 import { createDb } from '@hare/data'
@@ -241,5 +243,89 @@ describe('agent export/import', () => {
 		const [row] = await db.select().from(agents).where(eq(agents.id, imported.id))
 		expect(row?.organizationId).toBe(target.organizationId)
 		expect(row?.templateId).toBe('imported')
+	})
+
+	it('accepts valid sampling and rejects out-of-range sampling and cloudflare providerOptions with the same messages as save', async () => {
+		const { organizationId, principal } = await owner('export-sampling@example.com')
+		const { id: agentId } = await createAgent(organizationId, principal, 'Save Baseline')
+
+		const valid = {
+			name: 'Valid Sampling',
+			model: {
+				id: CHAT_MODEL,
+				fallbackId: CHAT_MODEL,
+				sampling: { temperature: 0.7, maxOutputTokens: 2048 },
+			},
+			instructions: 'Be helpful.',
+			voice: {
+				tts: { model: TTS_MODEL, speaker: 'asteria' },
+				stt: { model: STT_MODEL },
+			},
+		}
+		const imported = await invoke(
+			importAgentOp,
+			{ db },
+			principal,
+			{ definition: valid },
+			organizationId,
+		)
+		expect(imported.definition).toMatchObject({
+			name: 'Valid Sampling',
+			model: { sampling: { temperature: 0.7, maxOutputTokens: 2048 } },
+		})
+
+		const invalidCases = [
+			{
+				name: 'Exceeds context window',
+				sampling: { maxOutputTokens: 200_000 },
+			},
+			{
+				name: 'Unsupported topK',
+				sampling: { topK: 40 },
+			},
+			{
+				name: 'Out of schema range temperature',
+				sampling: { temperature: 3 },
+			},
+			{
+				name: 'Spoofed cloudflare providerOptions',
+				providerOptions: { cloudflare: { metadata: { org: 'spoof' } } },
+			},
+		]
+
+		for (const bad of invalidCases) {
+			const definition = {
+				name: bad.name,
+				model: {
+					id: CHAT_MODEL,
+					fallbackId: CHAT_MODEL,
+					...(bad.sampling ? { sampling: bad.sampling } : {}),
+					...(bad.providerOptions ? { providerOptions: bad.providerOptions } : {}),
+				},
+				instructions: 'Be helpful.',
+				voice: {
+					tts: { model: TTS_MODEL, speaker: 'asteria' },
+					stt: { model: STT_MODEL },
+				},
+			}
+
+			let saveError: unknown
+			try {
+				await invoke(saveAgentVersionOp, { db }, principal, { agentId, definition }, organizationId)
+			} catch (err) {
+				saveError = err
+			}
+			expect(saveError).toBeInstanceOf(OperationError)
+
+			let importError: unknown
+			try {
+				await invoke(importAgentOp, { db }, principal, { definition }, organizationId)
+			} catch (err) {
+				importError = err
+			}
+			expect(importError).toBeInstanceOf(OperationError)
+			expect((importError as OperationError).status).toBe((saveError as OperationError).status)
+			expect((importError as OperationError).message).toBe((saveError as OperationError).message)
+		}
 	})
 })
