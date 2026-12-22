@@ -1,7 +1,12 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { buildAIOptions, resolveGatewayId } from '../src/gateway'
+import {
+	buildAIOptions,
+	compactGatewayMetadata,
+	DEFAULT_GATEWAY_HEADERS,
+	resolveGatewayId,
+} from '../src/gateway'
 import { reconcileLastHour } from '../src/reconcile'
 
 beforeAll(() => applyD1Migrations(env.DB, env.TEST_MIGRATIONS))
@@ -16,7 +21,7 @@ describe('AI_GATEWAY_ID optional', () => {
 		expect(resolveGatewayId({ AI_GATEWAY_ID: ' hare ' })).toBe('hare')
 	})
 
-	it('buildAIOptions omits gateway when AI_GATEWAY_ID is unset and includes it when set', () => {
+	it('buildAIOptions omits gateway when AI_GATEWAY_ID is unset and sets hygiene options when set', () => {
 		const binding = {} as Ai
 		const metadata = { org: 'org-1', agent: 'a-1', user: 'u-1', turn: null, env: 'test' }
 
@@ -25,6 +30,8 @@ describe('AI_GATEWAY_ID optional', () => {
 			env: { AI_GATEWAY_ID: undefined },
 			requestTimeoutMs: 10_000,
 			metadata,
+			eventId: 'turn-1',
+			maxAttempts: 1,
 		})
 		expect(withoutGateway).toEqual({ binding })
 		expect('gateway' in withoutGateway).toBe(false)
@@ -34,10 +41,24 @@ describe('AI_GATEWAY_ID optional', () => {
 			env: { AI_GATEWAY_ID: 'hare' },
 			requestTimeoutMs: 10_000,
 			metadata,
+			eventId: 'turn-1',
+			maxAttempts: 1,
 		})
 		expect(withGateway).toEqual({
 			binding,
-			gateway: { id: 'hare', requestTimeoutMs: 10_000, metadata },
+			gateway: {
+				id: 'hare',
+				requestTimeoutMs: 10_000,
+				metadata: { org: 'org-1', agent: 'a-1', user: 'u-1', env: 'test' },
+				eventId: 'turn-1',
+				retries: { maxAttempts: 1 },
+			},
+		})
+		expect(DEFAULT_GATEWAY_HEADERS).toEqual({ 'cf-aig-collect-log-payload': 'false' })
+		expect(compactGatewayMetadata({ a: 'x', b: null, c: undefined, d: 1, e: false })).toEqual({
+			a: 'x',
+			d: 1,
+			e: false,
 		})
 	})
 

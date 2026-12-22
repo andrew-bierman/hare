@@ -55,6 +55,7 @@ import {
 	estimateToMicroUsd,
 	exactCost,
 	formatEventPrompt,
+	gatewayLogIdOf,
 	type HistoryPageRequest,
 	hasInlineTimezone,
 	isIntervalScheduleExpression,
@@ -116,7 +117,12 @@ import { webFetchTool } from 'agents/webfetch/ai-sdk'
 import { webSearchTool } from 'agents/websearch/ai-sdk'
 import { generateText, type LanguageModel, type Tool, type ToolSet, tool, type UIMessage } from 'ai'
 import { z } from 'zod'
-import { buildAIOptions, resolveGatewayId } from './gateway'
+import {
+	buildAIOptions,
+	DEFAULT_GATEWAY_HEADERS,
+	type GatewayMetadata,
+	resolveGatewayId,
+} from './gateway'
 
 /** A turn the agent may not run: unknown agent, no saved version, or the agent or its org suspended. */
 export class AgentUnavailableError extends Error {
@@ -254,8 +260,6 @@ const DEFAULTS = AgentDefinitionV1.parse({
 	instructions: '',
 })
 
-type GatewayMetadata = Record<string, string | number | boolean | null>
-
 /** One model call's routing: the model, its fallback, the effort each is sent, and the gateway metadata. */
 export interface ModelSpec {
 	id: string
@@ -263,7 +267,16 @@ export interface ModelSpec {
 	efforts: Record<string, EffortSetting>
 	requestTimeoutMs: number
 	metadata: GatewayMetadata
+	eventId?: string
+	maxAttempts?: 1 | 2 | 3 | 4 | 5
 	sessionAffinity?: string
+}
+
+/** Disarms Think's char/4 estimate trigger when Hare triggers compaction on reported input tokens. */
+function sessionCompactThreshold(def: AgentDefinition): number {
+	return def.session.trigger === 'estimate'
+		? def.session.compactAfterTokens
+		: Number.POSITIVE_INFINITY
 }
 
 interface Loaded {
@@ -513,29 +526,37 @@ export class HareChat extends VoiceThink<Env> {
 				proactive: { maxInputTokens: def.session.overflowGuardTokens },
 			}),
 		}
-		this.session?.compactAfter(def.session.compactAfterTokens)
+		this.session?.compactAfter(sessionCompactThreshold(def))
 	}
 
-	/** Attached to every gateway log entry; the gateway is always the named one, never `default`. */
-	#gatewayMetadata(turn: string | null): GatewayMetadata {
+	/** Attached to every gateway log entry; omits null keys and stays within the 10-key limit. */
+	#gatewayMetadata(turn: string | null, origin?: TurnOrigin): GatewayMetadata {
 		const { agentId, userId } = this.#identity()
+		const org = this.#loaded?.row.organizationId
 		return {
-			org: this.#loaded?.row.organizationId ?? null,
+			...(org && { org }),
 			agent: agentId,
 			user: userId,
-			turn,
+			...(turn && { turn }),
 			env: this.env.HARE_ENV,
+			...(origin && { origin }),
+			credential: 'credits',
 		}
 	}
 
-	#spec(model: string, turn: string | null, withFallback: boolean): ModelSpec {
+	#spec(model: string, turn: string | null, withFallback: boolean, origin?: TurnOrigin): ModelSpec {
 		const def = this.#loaded?.def ?? DEFAULTS
+		const fallbackId = withFallback ? def.model.fallbackId : undefined
+		const hasFallback = Boolean(fallbackId && fallbackId !== model)
 		return {
 			id: model,
-			...(withFallback && { fallbackId: def.model.fallbackId }),
+			...(fallbackId && { fallbackId }),
 			efforts: this.#loaded?.efforts ?? {},
 			requestTimeoutMs: def.model.requestTimeoutMs,
-			metadata: this.#gatewayMetadata(turn),
+			metadata: this.#gatewayMetadata(turn, origin),
+			...(turn && { eventId: turn }),
+			// Pin gateway retries to 1 attempt when Hare's fallback chain handles failover.
+			...(hasFallback && { maxAttempts: 1 }),
 			...(def.model.sessionAffinity && { sessionAffinity: this.sessionAffinity }),
 		}
 	}
@@ -552,12 +573,15 @@ export class HareChat extends VoiceThink<Env> {
 				env: this.env,
 				requestTimeoutMs: spec.requestTimeoutMs,
 				metadata: spec.metadata,
+				eventId: spec.eventId,
+				maxAttempts: spec.maxAttempts,
 			}),
 		)
 		const model = (id: string, fallback?: FallbackLeg[]) => {
 			const effort = spec.efforts[id] ?? PROVIDER_DEFAULT
 			return ai(id as CloudflareLanguageModelId, {
 				...(fallback && { fallback }),
+				headers: DEFAULT_GATEWAY_HEADERS,
 				...(spec.sessionAffinity && { sessionAffinity: spec.sessionAffinity }),
 				// The option's type lists low, medium and high, but any level is sent as `reasoning_effort`.
 				...(effort !== PROVIDER_DEFAULT && {
@@ -793,6 +817,7 @@ export class HareChat extends VoiceThink<Env> {
 			step?: number
 			model?: string
 			fallback?: boolean
+			gatewayLogId?: string
 			qty?: Record<string, number>
 		},
 	) {
@@ -810,6 +835,7 @@ export class HareChat extends VoiceThink<Env> {
 			baseMicroUsd: baseMicroUsd(input.cost),
 			meter: input.meter,
 			fallback: input.fallback ?? false,
+			...(input.gatewayLogId && { gatewayLogId: input.gatewayLogId }),
 			...(input.turn && { turnId: input.turn }),
 			...(input.step !== undefined && { step: input.step }),
 			...(input.model && { model: input.model }),
@@ -914,7 +940,7 @@ export class HareChat extends VoiceThink<Env> {
 					keepRecentTokens: (this.#loaded?.def ?? DEFAULTS).session.keepRecentTokens,
 				})(...args),
 			)
-			.compactAfter(def.session.compactAfterTokens)
+			.compactAfter(sessionCompactThreshold(def))
 	}
 
 	/** Charges a compaction summary (meter `compaction`) at the summarizing model's catalog price. */
@@ -922,6 +948,7 @@ export class HareChat extends VoiceThink<Env> {
 		const loaded = this.#loaded
 		if (!loaded) return
 		const answeredBy = answeringModel(result.providerMetadata) ?? model
+		const gatewayLogId = gatewayLogIdOf(result.providerMetadata)
 		const billing = await this.#billingFor(loaded, [answeredBy])
 		const price = billing.prices.get(answeredBy) as TokenPrice | undefined
 		if (!price) {
@@ -935,6 +962,7 @@ export class HareChat extends VoiceThink<Env> {
 			cost: tokenCost(usageOf(result.usage), price),
 			billing,
 			model: answeredBy,
+			...(gatewayLogId && { gatewayLogId }),
 			...(turn && { turn }),
 		})
 	}
@@ -1844,7 +1872,7 @@ export class HareChat extends VoiceThink<Env> {
 			!decision.downgraded &&
 			def.model.fallbackId !== turnModelId &&
 			prices.has(def.model.fallbackId)
-		const model = this.languageModel(this.#spec(turnModelId, turn, allowFallback))
+		const model = this.languageModel(this.#spec(turnModelId, turn, allowFallback, origin))
 		if (turn) {
 			this.#billing.set(turn, billing)
 			this.#ensureTurnTable()
@@ -1881,6 +1909,8 @@ export class HareChat extends VoiceThink<Env> {
 			...tools,
 			model,
 			maxSteps: def.loop.maxSteps,
+			// Mirror requestTimeoutMs onto AI SDK timeout when no AI Gateway is configured (self-host parity).
+			...(!resolveGatewayId(this.env) && { timeout: { firstChunkMs: def.model.requestTimeoutMs } }),
 			stopWhen: [...(config?.stopWhen ? [config.stopWhen].flat() : []), stepGate],
 		}
 	}
@@ -1891,6 +1921,7 @@ export class HareChat extends VoiceThink<Env> {
 		const turn =
 			(ctx as StepContext & { requestId?: string }).requestId ?? this.activeTurn?.requestId
 		const answeredBy = answeringModel(ctx.providerMetadata)
+		const gatewayLogId = gatewayLogIdOf(ctx.providerMetadata)
 		if (turn && answeredBy) {
 			this.#ensureTurnTable()
 			this.sql`UPDATE hare_turns SET answered_by = ${answeredBy},
@@ -1913,6 +1944,7 @@ export class HareChat extends VoiceThink<Env> {
 					step,
 					model,
 					fallback: model !== loaded.def.model.id,
+					...(gatewayLogId && { gatewayLogId }),
 				})
 				await charged
 				this.#chargedSteps.add(`${turn}:${step}`)
@@ -2095,6 +2127,12 @@ export class HareChat extends VoiceThink<Env> {
 				requestTimeoutMs: loaded.def.model.requestTimeoutMs,
 				messageConcurrency: loaded.def.loop.messageConcurrency,
 				voiceEnabled: loaded.def.voice.enabled && loaded.row.voiceEnabled,
+				gatewayEnabled: Boolean(resolveGatewayId(this.env)),
+				gatewayLogPayloads: false,
+				gatewayMaxAttempts:
+					resolveGatewayId(this.env) && loaded.def.model.fallbackId !== loaded.def.model.id
+						? 1
+						: null,
 			},
 		}
 	}

@@ -116,13 +116,22 @@ describe('HareChat', () => {
 		expect(await ask(agentId, WHICH_MODEL)).toBe('model:@cf/test/thinker')
 	})
 
-	it('routes model calls through the named gateway with org, agent, user, turn and env metadata', async () => {
+	it('routes model calls through the named gateway with org, agent, user, turn, env, credential metadata and eventId', async () => {
 		const agentId = await seedAgent(definition({ model: { requestTimeoutMs: 20_000 } }))
 		const { runs } = await (await agent(agentId)).productionTurnRequestForTest('turn-42')
 		expect(runs[0]!.gateway).toEqual({
 			id: 'hare-test',
 			requestTimeoutMs: 20_000,
-			metadata: { org: 'org-1', agent: agentId, user: 'user-1', turn: 'turn-42', env: 'test' },
+			metadata: {
+				org: 'org-1',
+				agent: agentId,
+				user: 'user-1',
+				turn: 'turn-42',
+				env: 'test',
+				credential: 'credits',
+			},
+			eventId: 'turn-42',
+			retries: { maxAttempts: 1 },
 		})
 	})
 

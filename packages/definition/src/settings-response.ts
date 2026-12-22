@@ -21,6 +21,9 @@ export const hareSettingsResponse = baseSettingsResponse.extend({
 			requestTimeoutMs: z.number(),
 			messageConcurrency: z.enum(MESSAGE_CONCURRENCY),
 			voiceEnabled: z.boolean().default(false),
+			gatewayEnabled: z.boolean().default(false),
+			gatewayLogPayloads: z.boolean().default(false),
+			gatewayMaxAttempts: z.number().int().min(1).max(5).nullable().default(null),
 		})
 		.nullable()
 		.default(null),

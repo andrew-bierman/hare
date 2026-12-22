@@ -98,6 +98,16 @@ export function answeringModel(providerMetadata: unknown): string | undefined {
 	return typeof model === 'string' && model ? model : undefined
 }
 
+/**
+ * The AI Gateway log ID (`cf-aig-log-id`) reported in the step's provider
+ * metadata; undefined when absent.
+ */
+export function gatewayLogIdOf(providerMetadata: unknown): string | undefined {
+	const logId = (providerMetadata as { cloudflare?: { logId?: unknown } } | undefined)?.cloudflare
+		?.logId
+	return typeof logId === 'string' && logId ? logId : undefined
+}
+
 /** Milliseconds `timeZone` is ahead of UTC at the instant `at`. */
 function zoneOffsetMs(at: number, timeZone: string) {
 	const parts = new Intl.DateTimeFormat('en-US', {
