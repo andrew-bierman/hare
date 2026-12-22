@@ -1567,12 +1567,13 @@ describe('Sub-agents', () => {
 })
 
 describe('turnOriginFor and soft_events cap mode', () => {
-	it('tags user chat and voice turns as user and non-interactive triggers as event', () => {
+	it('tags user chat and voice turns as user, api channel as api, and non-interactive triggers as event', () => {
 		expect(turnOriginFor({ trigger: 'ws-chat' })).toBe('user')
 		expect(turnOriginFor({ trigger: 'rpc' })).toBe('user')
 		expect(
 			turnOriginFor({ trigger: 'programmatic', channel: 'voice', voiceChannel: 'voice' }),
 		).toBe('user')
+		expect(turnOriginFor({ trigger: 'programmatic', channel: 'api' })).toBe('api')
 		expect(turnOriginFor({ trigger: 'scheduled' })).toBe('event')
 		expect(turnOriginFor({ trigger: 'submission' })).toBe('event')
 		expect(turnOriginFor({ trigger: 'agent-tool' })).toBe('event')

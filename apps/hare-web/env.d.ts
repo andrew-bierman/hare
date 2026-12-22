@@ -7,8 +7,25 @@ declare namespace Cloudflare {
 		DB: D1Database
 		/** Workers AI binding, used to refresh the model catalog on demand. */
 		AI: Ai
-		/** hare-agents, which serves /agents/* for the browser (src/server.ts). */
-		HARE_AGENTS: Fetcher
+		/** hare-agents, which serves /agents/* and Workers RPC `runAgent` (src/server.ts). */
+		HARE_AGENTS: Fetcher & {
+			runAgent(input: {
+				orgId: string
+				agentId: string
+				userId: string
+				prompt: string
+				thread?: 'isolated' | 'main'
+				idempotencyKey?: string
+			}): Promise<
+				| {
+						ok: true
+						result: Omit<import('@hare/core').RunAgentResult, 'output'> & {
+							outputJson: string | null
+						}
+				  }
+				| { ok: false; status: import('@hare/core').OperationErrorStatus; message: string }
+			>
+		}
 		BETTER_AUTH_SECRET?: string
 		/** Public origin of hare-web, e.g. https://hare.biermancollective.com. */
 		BETTER_AUTH_URL?: string

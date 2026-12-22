@@ -1,9 +1,11 @@
+import { WorkerEntrypoint } from 'cloudflare:workers'
 import { createDb, ensureFreshCatalog, pruneWebhookDeliveries } from '@hare/data'
 import { fetchCatalog, fetchGatewayCatalog, WEBHOOK_REPLAY_RETENTION_MS } from '@hare/kit'
 import { routeAgentRequest } from 'agents'
 import { authorize } from './authorize'
 import { resolveGatewayId } from './gateway'
 import { type AnalyticsSecrets, reconcileLastHour } from './reconcile'
+import { executeAgentRun, type RunAgentRpcInput, type RunAgentRpcResponse } from './runs'
 import { handleWebhookRequest, type WebhookSecrets } from './webhooks'
 
 export { HareChat } from './hare-chat'
@@ -39,28 +41,36 @@ function refreshModels(env: Env & AnalyticsSecrets, now: Date) {
 	)
 }
 
-export default {
-	async fetch(request, env) {
-		const webhookResponse = await handleWebhookRequest(request, env)
+export class HareAgents extends WorkerEntrypoint<Env & AnalyticsSecrets & WebhookSecrets> {
+	override async fetch(request: Request): Promise<Response> {
+		const webhookResponse = await handleWebhookRequest(request, this.env)
 		if (webhookResponse) return webhookResponse
 		const guard = (req: Request, route: { className: string; name: string }) =>
-			authorize(req, route, env)
+			authorize(req, route, this.env)
 		return (
-			(await routeAgentRequest(request, env, {
+			(await routeAgentRequest(request, this.env, {
 				onBeforeConnect: guard,
 				onBeforeRequest: guard,
 			})) ?? new Response('Not found', { status: 404 })
 		)
-	},
-	async scheduled(controller, env) {
+	}
+
+	override async scheduled(controller: ScheduledController): Promise<void> {
 		const now = new Date(controller.scheduledTime)
-		await refreshModels(env, now)
+		await refreshModels(this.env, now)
 		if (controller.cron === RECONCILE_CRON) {
-			await reconcileLastHour(env, controller.scheduledTime)
+			await reconcileLastHour(this.env, controller.scheduledTime)
 			await pruneWebhookDeliveries(
-				createDb(env.DB),
+				createDb(this.env.DB),
 				new Date(controller.scheduledTime - WEBHOOK_REPLAY_RETENTION_MS),
 			)
 		}
-	},
-} satisfies ExportedHandler<Env & AnalyticsSecrets & WebhookSecrets>
+	}
+
+	/** Workers RPC entrypoint for hare-web's `HARE_AGENTS` service binding (unreachable over HTTP). */
+	runAgent(input: RunAgentRpcInput): Promise<RunAgentRpcResponse> {
+		return executeAgentRun(input, this.env)
+	}
+}
+
+export default HareAgents

@@ -11,6 +11,7 @@ import {
 import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
 import type { Operation } from './operation'
 import { getPushStatusOp, setPushPreferenceOp, subscribePushOp, unsubscribePushOp } from './push'
+import { runAgentOp } from './runs'
 import { createConnectTokenOp, getLandingDataOp, getMeOp, getSignInConfigOp } from './session'
 import {
 	getAgentDefinitionOp,
@@ -49,6 +50,7 @@ export const operations: readonly Operation[] = [
 	listAgentsOp,
 	newAgentOptionsOp,
 	createAgentOp,
+	runAgentOp,
 	// Settings & versions
 	getAgentSettingsOp,
 	getAgentDefinitionOp,

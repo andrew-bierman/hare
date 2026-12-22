@@ -9,6 +9,7 @@ import { handleApiV1 } from './api-v1.server'
 import { isLaunched } from './auth'
 import { getAuth } from './auth-guards'
 import { signConnectToken } from './connect-token'
+import { runAgentViaBinding } from './run-agent.server'
 
 const STATUS_MAP: Partial<Record<number, OperationErrorStatus>> = {
 	400: 'BAD_REQUEST',
@@ -43,6 +44,7 @@ export function getApi() {
 				emailPasswordEnabled: isSelfHosted(env.HARE_MODE),
 			},
 			vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim() || undefined,
+			runAgent: runAgentViaBinding,
 			signConnectToken: async (options) => {
 				try {
 					return await signConnectToken({ auth: getAuth(), db, ...options })

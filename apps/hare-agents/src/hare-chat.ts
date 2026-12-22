@@ -146,9 +146,16 @@ import {
 	resolveGatewayId,
 } from './gateway'
 
+export type AgentUnavailableStatus = 'NOT_FOUND' | 'FORBIDDEN' | 'BAD_REQUEST'
+
 /** A turn the agent may not run: unknown agent, no saved version, or the agent or its org suspended. */
 export class AgentUnavailableError extends Error {
 	override name = 'AgentUnavailableError'
+	readonly status: AgentUnavailableStatus
+	constructor(message: string, status: AgentUnavailableStatus = 'BAD_REQUEST') {
+		super(message)
+		this.status = status
+	}
 }
 
 /** The ledger refused the turn: suspended, out of credits, or a daily cap reached. The message is the notice. */
@@ -156,20 +163,28 @@ export class SpendRefusedError extends AgentUnavailableError {
 	override name = 'SpendRefusedError'
 	readonly code: Refusal['code']
 	constructor(refusal: Refusal) {
-		super(refusal.message)
+		super(
+			refusal.message,
+			refusal.code === 'org_suspended' || refusal.code === 'agent_suspended'
+				? 'FORBIDDEN'
+				: 'BAD_REQUEST',
+		)
 		this.code = refusal.code
 	}
 }
 
 /**
- * Classifies whether a turn was started directly by a user (typed or spoken) or by a non-interactive
- * trigger (schedule, submission, sub-agent tool call).
+ * Classifies whether a turn was started directly by a user (typed or spoken), by an API/MCP run,
+ * or by a non-interactive trigger (schedule, submission, sub-agent tool call).
  */
 export function turnOriginFor(input: {
 	trigger?: string
 	channel?: string
 	voiceChannel?: string
 }): TurnOrigin {
+	if (input.channel === API_CHANNEL) {
+		return 'api'
+	}
 	if (
 		input.trigger === 'scheduled' ||
 		input.trigger === 'submission' ||
@@ -419,6 +434,10 @@ export class HareChat extends VoiceThink<Env> {
 	/** Cached OTLP tracing instance and its config key, recreated only when tracing settings change. */
 	#tracingKey: string | null = null
 	#tracingInstance: OTLPTracing | undefined = undefined
+	#waitTurnError:
+		| { kind: 'refused'; code: Refusal['code']; message: string }
+		| { kind: 'unavailable'; status: AgentUnavailableStatus; message: string }
+		| null = null
 
 	#ensureSubAgentTable() {
 		if (this.#subAgentTableReady) return
@@ -458,7 +477,11 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		const dot = this.name.lastIndexOf('.')
 		if (dot <= 0) throw new AgentUnavailableError('Not a HareChat instance name')
-		return { agentId: this.name.slice(0, dot), userId: this.name.slice(dot + 1) }
+		const left = this.name.slice(0, dot)
+		const userId = this.name.slice(dot + 1)
+		const apiMarker = left.indexOf('.api:')
+		const agentId = apiMarker > 0 ? left.slice(0, apiMarker) : left
+		return { agentId, userId }
 	}
 
 	/** Captures the parent-bound identity before starting a sub-agent run. */
@@ -518,10 +541,11 @@ export class HareChat extends VoiceThink<Env> {
 		const db = createDb(this.env.DB)
 		const identity = this.#identity()
 		const row = await loadAgentTurn(db, identity.agentId)
-		if (!row) throw new AgentUnavailableError('This agent does not exist')
+		if (!row) throw new AgentUnavailableError('This agent does not exist', 'NOT_FOUND')
 		if (identity.orgId && row.organizationId !== identity.orgId)
-			throw new AgentUnavailableError('Sub-agent belongs to a different organization')
-		if (row.status === 'suspended') throw new AgentUnavailableError('This agent is suspended')
+			throw new AgentUnavailableError('Sub-agent belongs to a different organization', 'NOT_FOUND')
+		if (row.status === 'suspended')
+			throw new AgentUnavailableError('This agent is suspended', 'FORBIDDEN')
 		if (!row.versionId || row.versionNumber === null)
 			throw new AgentUnavailableError('This agent has no saved version')
 		const def =
@@ -2015,6 +2039,25 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** Reloads the definition and refuses the turn when the agent may not run. Runs for every attempt. */
 	override async beforeTurn(ctx: TurnContext): Promise<TurnConfig | void> {
+		try {
+			return await this.#beforeTurnInner(ctx)
+		} catch (error) {
+			if (this.#waitTurn) {
+				if (error instanceof SpendRefusedError) {
+					this.#waitTurnError = { kind: 'refused', code: error.code, message: error.message }
+				} else if (error instanceof AgentUnavailableError) {
+					this.#waitTurnError = {
+						kind: 'unavailable',
+						status: error.status,
+						message: error.message,
+					}
+				}
+			}
+			throw error
+		}
+	}
+
+	async #beforeTurnInner(ctx: TurnContext): Promise<TurnConfig | void> {
 		const turn = ctx.requestId ?? null
 		const origin = turnOriginFor({
 			trigger: ctx.trigger,
@@ -2279,8 +2322,41 @@ export class HareChat extends VoiceThink<Env> {
 	 * Runs a non-chat API turn (`channel: 'api'`), enforcing `def.responseSchema` when defined.
 	 * Invalid model output surfaces as `status: 'error'` rather than being silently coerced.
 	 */
-	async runAgentTurn(input: { prompt: string; idempotencyKey?: string }) {
+	#consumeWaitTurnError() {
+		const err = this.#waitTurnError
+		this.#waitTurnError = null
+		return err
+	}
+
+	async runAgentTurn(input: { prompt: string; idempotencyKey?: string }): Promise<
+		| {
+				ok: true
+				result: {
+					requestId: string
+					status: string
+					text: string
+					outputJson: string | null
+					model: string | null
+					answeredBy: string | null
+					fallback: boolean
+					costMicroUsd: number
+				}
+		  }
+		| {
+				ok: false
+				kind: 'refused'
+				code: Refusal['code']
+				message: string
+		  }
+		| {
+				ok: false
+				kind: 'unavailable'
+				status: AgentUnavailableStatus
+				message: string
+		  }
+	> {
 		this.#waitTurn = true
+		this.#waitTurnError = null
 		let waitResult: TurnResult
 		try {
 			waitResult = await this.runTurn({
@@ -2289,12 +2365,29 @@ export class HareChat extends VoiceThink<Env> {
 				channel: API_CHANNEL,
 				...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
 			})
+			if (waitResult.status === 'error') {
+				const turnErr = this.#consumeWaitTurnError()
+				if (turnErr) {
+					return { ok: false, ...turnErr }
+				}
+				throw new Error('Agent turn failed.')
+			}
+		} catch (error) {
+			if (error instanceof SpendRefusedError) {
+				return { ok: false, kind: 'refused', code: error.code, message: error.message }
+			}
+			if (error instanceof AgentUnavailableError) {
+				return { ok: false, kind: 'unavailable', status: error.status, message: error.message }
+			}
+			throw error
 		} finally {
 			this.#waitTurn = false
+			this.#waitTurnError = null
 		}
-		if (waitResult.status === 'completed' && waitResult.output !== undefined) {
+		const outputJson = waitResult.output !== undefined ? JSON.stringify(waitResult.output) : null
+		if (waitResult.status === 'completed' && outputJson !== null) {
 			this.#ensureTurnTable()
-			this.sql`UPDATE hare_turns SET structured_output = ${JSON.stringify(waitResult.output)}
+			this.sql`UPDATE hare_turns SET structured_output = ${outputJson}
 				WHERE request_id = ${waitResult.requestId}`
 		}
 		this.#ensureTurnTable()
@@ -2311,14 +2404,17 @@ export class HareChat extends VoiceThink<Env> {
 				.map((p) => p.text)
 				.join('') ?? ''
 		return {
-			requestId: waitResult.requestId,
-			status: waitResult.status,
-			text,
-			output: waitResult.output ?? null,
-			model: turnRow?.model ?? null,
-			answeredBy: turnRow?.answeredBy ?? null,
-			fallback: turnRow ? turnRow.fallback === 1 : false,
-			costMicroUsd: turnRow?.costMicroUsd ?? 0,
+			ok: true,
+			result: {
+				requestId: waitResult.requestId,
+				status: waitResult.status,
+				text,
+				outputJson,
+				model: turnRow?.model ?? null,
+				answeredBy: turnRow?.answeredBy ?? null,
+				fallback: turnRow ? turnRow.fallback === 1 : false,
+				costMicroUsd: turnRow?.costMicroUsd ?? 0,
+			},
 		}
 	}
 

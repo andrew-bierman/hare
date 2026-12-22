@@ -1,0 +1,92 @@
+// Non-chat agent run operation (`POST /orgs/:orgId/agents/:agentId/runs`).
+// Reuses the spend gate with origin `'api'` (obeys daily caps, credit balance, and suspension)
+// before invoking the configured agent runner.
+import { evaluateSpendGate, loadAgentTurn, type RefusalCode } from '@hare/data'
+import { parseDefinition } from '@hare/definition'
+import { effectiveEventCeilingUsd, estimateToMicroUsd } from '@hare/kit'
+import { z } from 'zod'
+import { defineOperation, OperationError, type OperationErrorStatus } from './operation'
+
+export const RunAgentBodyInput = z.object({
+	prompt: z.string().min(1).max(32_000),
+	thread: z.enum(['isolated', 'main']).optional().default('isolated'),
+	idempotencyKey: z.string().min(1).max(128).optional(),
+})
+
+export const RunAgentInput = RunAgentBodyInput.extend({
+	agentId: z.string().min(1),
+})
+
+export const RunAgentOutput = z.object({
+	requestId: z.string(),
+	status: z.string(),
+	text: z.string(),
+	output: z.unknown().nullable(),
+	model: z.string().nullable(),
+	answeredBy: z.string().nullable(),
+	fallback: z.boolean(),
+	costMicroUsd: z.number().int().nonnegative(),
+})
+
+export type RunAgentResult = z.infer<typeof RunAgentOutput>
+
+const REFUSAL_STATUS: Record<RefusalCode, OperationErrorStatus> = {
+	no_balance: 'PAYMENT_REQUIRED',
+	org_cap: 'TOO_MANY_REQUESTS',
+	agent_cap: 'TOO_MANY_REQUESTS',
+	org_suspended: 'FORBIDDEN',
+	agent_suspended: 'FORBIDDEN',
+}
+
+export const runAgentOp = defineOperation({
+	name: 'runAgent',
+	summary: 'Run one non-chat turn on an agent and return its result',
+	permission: { kind: 'org' },
+	mutates: true,
+	http: { method: 'POST', path: '/orgs/:orgId/agents/:agentId/runs' },
+	input: RunAgentInput,
+	output: RunAgentOutput,
+	run: async (ctx, input) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+
+		const row = await loadAgentTurn(ctx.db, input.agentId)
+		if (!row || row.organizationId !== org.id) {
+			throw new OperationError('NOT_FOUND', 'Agent not found.')
+		}
+		if (row.status === 'suspended') {
+			throw new OperationError('FORBIDDEN', 'This agent is suspended.')
+		}
+		if (!row.versionId || row.versionNumber === null) {
+			throw new OperationError('BAD_REQUEST', 'This agent has no saved version.')
+		}
+
+		const def = parseDefinition(row.definition)
+		const decision = await evaluateSpendGate(ctx.db, {
+			orgId: org.id,
+			agentId: row.agentId,
+			agentCapMicroUsd: estimateToMicroUsd(def.limits.dailyCapUsd),
+			capMode: def.limits.capMode,
+			eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(def.limits)),
+			origin: 'api',
+			mode: ctx.mode,
+			...(ctx.now ? { now: ctx.now() } : {}),
+		})
+		if (decision.action === 'refuse') {
+			throw new OperationError(REFUSAL_STATUS[decision.refusal.code], decision.refusal.message)
+		}
+
+		if (!ctx.runAgent) {
+			throw new OperationError('BAD_REQUEST', 'Agent runner is not configured.')
+		}
+
+		return ctx.runAgent({
+			orgId: org.id,
+			agentId: row.agentId,
+			userId: ctx.principal.user.id,
+			prompt: input.prompt,
+			thread: input.thread,
+			...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+		})
+	},
+})

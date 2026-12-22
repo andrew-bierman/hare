@@ -54,6 +54,13 @@ export {
 	type Principal,
 } from './operation'
 export { operations } from './registry'
+export {
+	RunAgentBodyInput,
+	RunAgentInput,
+	RunAgentOutput,
+	type RunAgentResult,
+	runAgentOp,
+} from './runs'
 export { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 export {
 	type AgentSettings,
