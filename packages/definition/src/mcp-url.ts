@@ -1,8 +1,10 @@
+import { isPrivateOrLocalHost } from 'agents/webfetch'
+
 // Which MCP server URLs hare may call. hare-web checks on save and HareChat checks again before connecting,
 // so a definition written some other way still cannot point the agent at a private or hare-owned host.
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/
-const PRIVATE_SUFFIXES = ['.local', '.internal', '.localhost', '.lan', '.home.arpa']
+const EXTRA_PRIVATE_SUFFIXES = ['.local', '.lan', '.home.arpa']
 /** Hosts hare calls with its own credentials; never a user's MCP server (plan §13 risk 5). */
 const CLOUDFLARE_API_HOSTS = ['api.cloudflare.com']
 
@@ -39,7 +41,11 @@ export function mcpUrlProblem(
 	if (parsed.protocol !== 'https:') return 'Use https'
 	const host = parsed.hostname.toLowerCase().replace(/\.$/, '')
 	if (IPV4.test(host) || host.startsWith('[')) return 'Use a host name, not an IP address'
-	if (!host.includes('.') || host === 'localhost' || PRIVATE_SUFFIXES.some((s) => host.endsWith(s)))
+	if (
+		!host.includes('.') ||
+		isPrivateOrLocalHost(host) ||
+		EXTRA_PRIVATE_SUFFIXES.some((s) => host.endsWith(s))
+	)
 		return 'Use a public host name'
 	const owned = [
 		...CLOUDFLARE_API_HOSTS,
