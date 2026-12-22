@@ -173,7 +173,7 @@
 				"type": "Section",
 				"props": {
 					"title": "Model",
-					"footer": "Workers AI and AI Gateway catalog models that call tools, priced from the live catalog. Changes apply from the next turn."
+					"footer": "Workers AI and AI Gateway catalog models that call tools, priced from the live catalog. AI Gateway custom provider models (custom-<provider>/<model>) appear once the gateway account has a pricing rule for them; a model with no price is never offered. Changes apply from the next turn."
 				},
 				"children": [
 					"model.id",
