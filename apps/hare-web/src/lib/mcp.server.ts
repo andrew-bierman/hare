@@ -103,10 +103,6 @@ function validateMcpOrigin(request: Request, allowedOrigins: string[]): Response
 	return null
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function originOf(url: string | undefined | null) {
 	if (!url) return null
 	try {
@@ -130,6 +126,15 @@ export function buildProtectedResourceMetadata(baseURL: string) {
 		resource_name: 'Hare MCP',
 		resource_documentation: `${clean}/docs/mcp`,
 	}
+}
+
+/**
+ * The tool output schema `/mcp` advertises for an operation, or `undefined` when it declares none.
+ * Every operation in the registry declares one, so every tool advertises structured output; array and
+ * union roots are wrapped by the SDK for 2025-era clients (SEP-2106).
+ */
+export function mcpOutputSchemaFor(op: Operation) {
+	return op.output
 }
 
 function buildMcpInputSchema(op: Operation) {
@@ -380,7 +385,7 @@ export function createHareMcpServer(options: { deps: OperationDeps; principal: P
 
 		const isObjectInput = op.input instanceof z.ZodObject
 		const inputSchema = buildMcpInputSchema(op)
-		const outputSchema = op.output instanceof z.ZodObject ? op.output : undefined
+		const outputSchema = mcpOutputSchemaFor(op)
 		const requiredScope = mcpScopeForOperation(op)
 
 		server.registerTool(
@@ -422,7 +427,7 @@ export function createHareMcpServer(options: { deps: OperationDeps; principal: P
 					const result = await invoke(op, deps, principal, rawInput, orgId)
 					return {
 						content: [{ type: 'text' as const, text: JSON.stringify(result) }],
-						...(isPlainObject(result) ? { structuredContent: result } : {}),
+						...(outputSchema ? { structuredContent: result } : {}),
 					}
 				} catch (error) {
 					if (error instanceof OperationError) {

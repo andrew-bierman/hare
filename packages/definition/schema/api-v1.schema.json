@@ -81,9 +81,12 @@
 							},
 							"modelId": {
 								"type": ["string", "null"]
+							},
+							"timezone": {
+								"type": "string"
 							}
 						},
-						"required": ["id", "name", "templateId", "status", "createdAt", "modelId"],
+						"required": ["id", "name", "templateId", "status", "createdAt", "modelId", "timezone"],
 						"additionalProperties": false
 					}
 				}
