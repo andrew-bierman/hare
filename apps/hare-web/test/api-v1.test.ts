@@ -365,6 +365,44 @@ describe('/api/v1', () => {
 		).toBe(401)
 	})
 
+	it('rejects session-cookie-only requests to bearer-only routes', async () => {
+		const { headers, organizationId, agentId } = await ownerWithAgent('cookie-only@example.com')
+		const cookieHeaders = Object.fromEntries(headers)
+		const catalogRes = await exports.default.fetch(`${BASE}/api/v1/catalog/chat`, {
+			headers: cookieHeaders,
+		})
+		expect(catalogRes.status).toBe(401)
+		const connectRes = await exports.default.fetch(
+			`${BASE}/api/v1/orgs/${organizationId}/agents/${agentId}/connect-token`,
+			{
+				method: 'POST',
+				headers: { ...cookieHeaders, origin: BASE },
+			},
+		)
+		expect(connectRes.status).toBe(401)
+	})
+
+	it('decodes route params once and returns 405 for wrong method', async () => {
+		const { headers, organizationId } = await ownerWithAgent('single-decode@example.com')
+		const encodedId = 'agent%20encoded'
+		await db
+			.insert(agents)
+			.values({ id: encodedId, organizationId, name: 'Encoded', templateId: 'assistant' })
+		const { access_token } = await nativeSignIn(headers)
+		const tokenRes = await api(
+			`/orgs/${organizationId}/agents/agent%2520encoded/connect-token`,
+			access_token,
+			{ method: 'POST' },
+		)
+		expect(tokenRes.status).toBe(200)
+		const viaApi = apiV1ConnectToken.parse(await tokenRes.json())
+		expect(decodeJwt(viaApi.token).aid).toBe(encodedId)
+
+		expect((await api('/catalog/a%25', access_token)).status).toBe(404)
+		expect((await api('/schemas/a%25')).status).toBe(404)
+		expect((await api('/catalog/chat', access_token, { method: 'POST' })).status).toBe(405)
+	})
+
 	it('returns offered catalog models with integer prices, efforts and voices', async () => {
 		const owner = await signUp('catalog-api@example.com')
 		const { access_token } = await nativeSignIn(owner.headers)

@@ -31,7 +31,7 @@ describe('check-conventions rules', () => {
 			},
 			{
 				rel: 'apps/hare-web/src/components/card.tsx',
-				source: "import type { LandingData } from '@/lib/landing.server'",
+				source: "import type { Example } from '@/lib/example.server'",
 			},
 		])
 		expect(hits).toHaveLength(2)

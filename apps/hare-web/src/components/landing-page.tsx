@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { formatMicroUsd } from '@/lib/format'
-import type { LandingData } from '@/lib/landing.server'
+import type { LandingData } from '@hare/core/schemas'
 
 const FEATURES = [
 	{

@@ -1,5 +1,4 @@
-// Server-side access checks. The guards take request headers so tests can call them directly; the
-// TanStack Start middlewares below wrap them for server functions.
+// Server-side access checks. The guards take request headers so tests can call them directly.
 
 import { env } from 'cloudflare:workers'
 import {
@@ -8,8 +7,6 @@ import {
 	isRateLimitActive,
 	type RateLimitEnv,
 } from '@hare/kit'
-import { createMiddleware } from '@tanstack/react-start'
-import { getRequestHeaders } from '@tanstack/react-start/server'
 import { APIError } from 'better-auth/api'
 import { type Auth, createAuth } from './auth'
 
@@ -87,28 +84,3 @@ export async function requirePlatformAdmin(options: { auth: Auth; headers: Heade
 	if (!allowed.success) throw new APIError('FORBIDDEN', { message: 'Platform admins only.' })
 	return session
 }
-
-const headers = () => new Headers(getRequestHeaders())
-
-export const authMiddleware = createMiddleware({ type: 'function' }).server(async ({ next }) =>
-	next({ context: await requireSession({ auth: getAuth(), headers: headers() }) }),
-)
-
-export const memberMiddleware = createMiddleware({ type: 'function' }).server(async ({ next }) =>
-	next({ context: await requireMember({ auth: getAuth(), headers: headers() }) }),
-)
-
-export const orgAdminMiddleware = createMiddleware({ type: 'function' }).server(async ({ next }) =>
-	next({
-		context: await requireMember({
-			auth: getAuth(),
-			headers: headers(),
-			roles: ['owner', 'admin'],
-		}),
-	}),
-)
-
-export const platformAdminMiddleware = createMiddleware({ type: 'function' }).server(
-	async ({ next }) =>
-		next({ context: await requirePlatformAdmin({ auth: getAuth(), headers: headers() }) }),
-)
