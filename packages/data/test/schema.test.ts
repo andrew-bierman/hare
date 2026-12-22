@@ -36,6 +36,7 @@ describe('migrations', () => {
 		expect(results.map((r) => r.name)).toEqual([
 			'account',
 			'agent_versions',
+			'agent_webhook_endpoints',
 			'agents',
 			'invitation',
 			'jwks',
@@ -48,10 +49,12 @@ describe('migrations', () => {
 			'oauth_refresh_token',
 			'org_billing',
 			'organization',
+			'push_subscriptions',
 			'reconcile_runs',
 			'session',
 			'user',
 			'verification',
+			'webhook_deliveries',
 		])
 	})
 

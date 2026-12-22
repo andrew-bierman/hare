@@ -23,6 +23,15 @@ import {
 	type Principal,
 } from './operation'
 import { createConnectTokenOp, getLandingDataOp, getMeOp, getSignInConfigOp } from './session'
+import {
+	getPushStatusOp,
+	PushPreferenceInput,
+	PushSubscriptionInput,
+	setPushPreferenceOp,
+	subscribePushOp,
+	UnsubscribePushInput,
+	unsubscribePushOp,
+} from './push'
 import { SaveAgentBodyInput } from './schemas'
 import {
 	getAgentDefinitionOp,
@@ -254,6 +263,20 @@ export function createApi(deps: ApiDeps) {
 		input: (params) => ({ consentId: params.consentId }),
 	})
 
+	const pushStatus = opRoute(deps, getPushStatusOp, { hasBody: false })
+	const pushSubscribe = opRoute(deps, subscribePushOp, {
+		hasBody: true,
+		bodySchema: PushSubscriptionInput,
+	})
+	const pushUnsubscribe = opRoute(deps, unsubscribePushOp, {
+		hasBody: true,
+		bodySchema: UnsubscribePushInput,
+	})
+	const pushPreference = opRoute(deps, setPushPreferenceOp, {
+		hasBody: true,
+		bodySchema: PushPreferenceInput,
+	})
+
 	return new Elysia({ prefix: '/api/v1', aot: false, adapter: CloudflareAdapter })
 		.use(
 			openapi({
@@ -341,6 +364,10 @@ export function createApi(deps: ApiDeps) {
 		.patch('/admin/orgs/:orgId/caps', setOrgCaps.handler, setOrgCaps.hook)
 		.patch('/admin/orgs/:orgId/status', setOrgSuspended.handler, setOrgSuspended.hook)
 		.patch('/admin/orgs/:orgId/voice', setOrgVoice.handler, setOrgVoice.hook)
+		.get('/push', pushStatus.handler, pushStatus.hook)
+		.post('/push/subscriptions', pushSubscribe.handler, pushSubscribe.hook)
+		.delete('/push/subscriptions', pushUnsubscribe.handler, pushUnsubscribe.hook)
+		.patch('/push/preferences', pushPreference.handler, pushPreference.hook)
 		.post('/orgs/:orgId/invites', createInvite.handler, createInvite.hook)
 		.delete('/orgs/:orgId/invites/:invitationId', revokeInvite.handler, revokeInvite.hook)
 		.get(

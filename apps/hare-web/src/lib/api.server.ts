@@ -43,6 +43,7 @@ export function getApi() {
 				githubConfigured: Boolean(env.GITHUB_CLIENT_ID?.trim() && env.GITHUB_CLIENT_SECRET?.trim()),
 				emailPasswordEnabled: isSelfHosted(env.HARE_MODE),
 			},
+			vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim() || undefined,
 			signConnectToken: async (options) => {
 				try {
 					return await signConnectToken({ auth, db, ...options })

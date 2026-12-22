@@ -26,5 +26,9 @@ declare namespace Cloudflare {
 		HARE_ADMIN_USER_IDS?: string
 		/** Base64-encoded 32-byte AES-256-GCM key used to envelope-encrypt inbound webhook secrets. */
 		WEBHOOK_KEK?: string
+		/** VAPID public key (base64url) for Web Push; the private key lives on hare-agents only. */
+		VAPID_PUBLIC_KEY?: string
 	}
 }
+
+declare module '*/public/push-sw.js' {}

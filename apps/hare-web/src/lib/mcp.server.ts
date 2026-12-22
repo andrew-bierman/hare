@@ -506,6 +506,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
 		hareHosts,
 		webhookBaseUrl: env.BETTER_AUTH_URL,
 		launched: isLaunched(env),
+		vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim() || undefined,
 		signInConfig: {
 			mode,
 			githubConfigured: Boolean(env.GITHUB_CLIENT_ID?.trim() && env.GITHUB_CLIENT_SECRET?.trim()),

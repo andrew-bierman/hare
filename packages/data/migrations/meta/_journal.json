@@ -57,6 +57,13 @@
       "when": 1797891829355,
       "tag": "0007_nebulous_the_spike",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797898270371,
+      "tag": "0008_curious_ben_grimm",
+      "breakpoints": true
     }
   ]
 }

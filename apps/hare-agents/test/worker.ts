@@ -1,5 +1,6 @@
 // The test Worker: the production entry with HareChat's models and AI binding swapped for stubs
 // (Tern `test/worker.ts` pattern). Tests and agents share one isolate, so module state is visible to both.
+import { base64UrlEncode } from '@hare/kit'
 import { type Transcriber, WorkersAINova3STT } from 'agents/voice'
 import { type LanguageModel, tool } from 'ai'
 import { z } from 'zod'
@@ -245,6 +246,9 @@ function fakeAiBinding(runs: AiRun[]) {
 export class HareChat extends ProductionHareChat {
 	#runs: AiRun[] = []
 	#production = false
+	#vapidOverride: { publicKey: string; privateKey: string; subject?: string } | null = null
+	#pushStatuses: Record<string, number> = {}
+	#pushRequests: Array<{ url: string; headers: Record<string, string>; bodyB64: string }> = []
 
 	/** How often the stub models were called, across every instance in this isolate. */
 	stubCallsForTest() {
@@ -410,5 +414,59 @@ export class HareChat extends ProductionHareChat {
 		result: Parameters<ProductionHareChat['_cfDetachedNotifyFinish']>[1],
 	) {
 		await this._cfDetachedNotifyFinish(run, result)
+	}
+
+	/** Configures VAPID keys and per-endpoint HTTP response statuses for push delivery tests. */
+	configurePushForTest(
+		options: {
+			publicKey: string
+			privateKey: string
+			subject?: string
+			statuses?: Record<string, number>
+		} | null,
+	) {
+		this.#vapidOverride = options
+			? {
+					publicKey: options.publicKey,
+					privateKey: options.privateKey,
+					subject: options.subject,
+				}
+			: null
+		this.#pushStatuses = options?.statuses ?? {}
+		this.#pushRequests = []
+	}
+
+	/** Returns Web Push HTTP requests captured on this instance since `configurePushForTest`. */
+	pushRequestsForTest() {
+		return [...this.#pushRequests]
+	}
+
+	protected override vapidConfig() {
+		const base = super.vapidConfig()
+		if (!this.#vapidOverride) return base
+		return {
+			publicKey: this.#vapidOverride.publicKey,
+			privateKey: this.#vapidOverride.privateKey,
+			subject: this.#vapidOverride.subject ?? base.subject,
+		}
+	}
+
+	protected override async pushFetch(
+		input: RequestInfo | URL,
+		init?: RequestInit,
+	): Promise<Response> {
+		const url = String(input)
+		const headers: Record<string, string> = {}
+		new Headers(init?.headers).forEach((value, key) => {
+			headers[key] = value
+		})
+		const rawBody = init?.body instanceof Uint8Array ? init.body : new Uint8Array()
+		this.#pushRequests.push({
+			url,
+			headers,
+			bodyB64: base64UrlEncode(rawBody),
+		})
+		const status = this.#pushStatuses[url] ?? 201
+		return new Response(null, { status })
 	}
 }

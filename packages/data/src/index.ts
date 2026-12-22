@@ -48,6 +48,7 @@ export {
 	spendGate,
 	suspend,
 } from './ledger'
+export { deliverPushNotification, notifyUser, type PushDeliveryResult } from './push'
 export { DEFAULT_MARKUP_BPS } from './schema'
 export {
 	getWebhookEndpoint,

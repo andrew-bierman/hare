@@ -22,6 +22,7 @@ import {
 	loadSubAgentSummaries,
 	type Meter,
 	markupBps,
+	notifyUser,
 	offeredModels,
 	type Refusal,
 	type SpendGateDecision,
@@ -46,6 +47,7 @@ import {
 	checkReminderLimit,
 	compactionDue,
 	createToolSearchTools,
+	defaultVapidSubject,
 	type ExactCost,
 	effectiveEventCeilingUsd,
 	estimateToMicroUsd,
@@ -1569,6 +1571,59 @@ export class HareChat extends VoiceThink<Env> {
 		} finally {
 			await this.#compactIfDue()
 		}
+		// Single push trigger point: only when a top-level turn completes with no connected client
+		// (a connected client already sees the reply; sub-agent child facets never push directly).
+		if (
+			result.status === 'completed' &&
+			!this.#readSubAgentIdentity() &&
+			![...this.getConnections()].length
+		) {
+			const vapid = this.vapidConfig()
+			if (vapid.privateKey && vapid.publicKey && vapid.subject) {
+				try {
+					const { agentId, userId } = this.#identity()
+					const previewText = result.message.parts
+						.filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+						.map((part) => part.text)
+						.join(' ')
+					const hareHosts = [this.env.HARE_WEB_ORIGIN, this.env.HARE_AGENTS_ORIGIN].filter(
+						(v): v is string => Boolean(v?.trim()),
+					)
+					await notifyUser({
+						db: createDb(this.env.DB),
+						userId,
+						title: this.#loaded?.def.name || 'Hare',
+						previewText,
+						url: `/chat/${encodeURIComponent(agentId)}`,
+						vapidPublicKey: vapid.publicKey,
+						vapidPrivateKey: vapid.privateKey,
+						vapidSubject: vapid.subject,
+						allowEndpoint: (endpoint) => mcpUrlProblem(endpoint, { hareHosts }) === null,
+						fetch: (input, init) => this.pushFetch(input, init),
+					})
+				} catch (error) {
+					console.error('Push notification failed', error)
+				}
+			}
+		}
+	}
+
+	/** VAPID configuration from Worker env; no-op when unconfigured. */
+	protected vapidConfig(): {
+		publicKey?: string
+		privateKey?: string
+		subject?: string
+	} {
+		return {
+			publicKey: this.env.VAPID_PUBLIC_KEY?.trim() || undefined,
+			privateKey: this.env.VAPID_PRIVATE_KEY?.trim() || undefined,
+			subject: this.env.VAPID_SUBJECT?.trim() || defaultVapidSubject(this.env.HARE_WEB_ORIGIN),
+		}
+	}
+
+	/** Outgoing fetch seam for Web Push delivery so tests can mock push endpoints at the boundary. */
+	protected pushFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+		return fetch(input, init)
 	}
 
 	/** Compacts once after a turn whose reported input crossed the trigger. */

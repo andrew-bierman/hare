@@ -6,6 +6,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { CapReset, LocalDateTime } from '@/components/local-time'
+import { PushNotificationsCard } from '@/components/push-notifications'
 import { SiteHeader } from '@/components/site-header'
 import { TimeZoneCombobox } from '@/components/timezone-combobox'
 import { Badge } from '@/components/ui/badge'
@@ -311,6 +312,8 @@ function UsagePage() {
 						</Card>
 					</>
 				)}
+
+				<PushNotificationsCard />
 
 				<Card>
 					<CardHeader>

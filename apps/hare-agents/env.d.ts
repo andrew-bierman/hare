@@ -10,6 +10,10 @@ interface __BaseEnv_Env {
 	AI_GATEWAY_ID?: string
 	HARE_ENV: 'production'
 	HARE_WEB_SEARCH_MICRO_USD?: string
+	/** VAPID public key (base64url) for Web Push; the private key is a secret, never a var. */
+	VAPID_PUBLIC_KEY?: string
+	VAPID_PRIVATE_KEY?: string
+	VAPID_SUBJECT?: string
 	HareChat: DurableObjectNamespace<import('./src/server').HareChat>
 }
 declare namespace Cloudflare {
