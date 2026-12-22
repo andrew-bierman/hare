@@ -160,6 +160,18 @@ export const modelCatalog = sqliteTable('model_catalog', {
 	price: text('price', { mode: 'json' }).$type<Record<string, number>>(),
 	contextWindow: integer('context_window'),
 	functionCalling: integer('function_calling', { mode: 'boolean' }).default(false).notNull(),
+	/** Max output tokens the provider reports; null when the catalog does not say. */
+	maxOutputTokens: integer('max_output_tokens'),
+	/** Whether the model accepts image input. */
+	supportsVision: integer('supports_vision', { mode: 'boolean' }).default(false).notNull(),
+	/** Whether the model takes a JSON Schema `response_format`. */
+	supportsStructuredOutput: integer('supports_structured_output', { mode: 'boolean' })
+		.default(false)
+		.notNull(),
+	/** Whether the model reasons (efforts or a `reasoning` catalog flag). */
+	supportsReasoning: integer('supports_reasoning', { mode: 'boolean' }).default(false).notNull(),
+	/** Micro-USD per million cache-write tokens; null when cache writes bill at the cached-input rate. */
+	cacheWrite: integer('cache_write'),
 	efforts: text('efforts', { mode: 'json' }).$type<string[]>(),
 	voices: text('voices', { mode: 'json' }).$type<string[]>(),
 	deprecationDate: text('deprecation_date'),

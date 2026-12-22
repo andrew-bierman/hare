@@ -59,6 +59,11 @@ export const apiV1Catalog = z.object({
 			/** Integer micro-USD: per million tokens for chat, or `{ [unit]: micro-USD }` for voice. */
 			price: z.record(z.string(), z.number().int()),
 			contextWindow: z.number().int().nullable(),
+			maxOutputTokens: z.number().int().nullable().optional(),
+			supportsVision: z.boolean().optional(),
+			supportsStructuredOutput: z.boolean().optional(),
+			supportsReasoning: z.boolean().optional(),
+			cacheWrite: z.number().int().nullable().optional(),
 			efforts: z.array(z.string()),
 			voices: z.array(z.string()),
 			deprecationDate: z.string().nullable(),

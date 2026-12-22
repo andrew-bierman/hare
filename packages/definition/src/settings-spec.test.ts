@@ -166,6 +166,28 @@ describe('buildSettingsSpec', () => {
 		expect(spec.elements.name?.props.disabled).toBe(true)
 	})
 
+	it('disables the response schema and caps max output for a model without those capabilities', () => {
+		const catalog = {
+			...fakeCatalog,
+			chat: fakeCatalog.chat.map((m) =>
+				m.id === '@cf/google/gemma-4-26b-a4b-it'
+					? { ...m, supportsStructuredOutput: false, maxOutputTokens: 4096 }
+					: m,
+			),
+		}
+		const spec = buildSettingsSpec({
+			definition: defaultDefinition,
+			canEdit: true,
+			sent,
+			catalog,
+		})
+		expect(spec.elements['responseSchema']?.props.disabled).toBe(true)
+		expect(spec.elements['responseSchema']?.props.hint).toMatch(
+			/does not support structured output/,
+		)
+		expect(spec.elements['model.sampling.maxOutputTokens']?.props.max).toBe(4096)
+	})
+
 	it('matches the settings spec snapshot', () => {
 		const spec = buildSettingsSpec({
 			definition: defaultDefinition,
