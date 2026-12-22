@@ -134,6 +134,26 @@ describe('MCP output schemas', () => {
 					fallback: false,
 					costMicroUsd: 1_234,
 				}),
+			readMcpConnections: () =>
+				Promise.resolve({
+					// A member's instance carries the sign-in URL while authenticating; the operation must
+					// never return it.
+					servers: [
+						{
+							name: 'pigeon',
+							url: 'https://pigeon.example.com/mcp',
+							state: 'authenticating',
+							authUrl: 'https://pigeon.example.com/authorize',
+							error: null,
+						},
+						{
+							name: 'notes',
+							url: 'https://notes.example.com/mcp',
+							state: 'ready',
+							error: null,
+						},
+					],
+				}) as unknown as ReturnType<NonNullable<OperationDeps['readMcpConnections']>>,
 		}
 
 		const samples = new Map<string, unknown>()
@@ -199,6 +219,7 @@ describe('MCP output schemas', () => {
 		await sample('listAgents', undefined, organizationId)
 		await sample('newAgentOptions', undefined, organizationId)
 		await sample('runAgent', { agentId, prompt: 'Say hello.' }, organizationId)
+		await sample('getMcpConnections', { agentId }, organizationId)
 
 		// Settings & versions.
 		await sample('getAgentSettings', { agentId }, organizationId)
