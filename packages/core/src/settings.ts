@@ -377,7 +377,17 @@ export const getAgentSettingsSpecOp = defineOperation({
 			tts: tts.map(toCatalogModel),
 			stt: stt.map(toCatalogModel),
 		}
-		return { agent, canEdit, spec: buildSettingsSpec({ definition, canEdit, sent, catalog }) }
+		const [billing] = await ctx.db
+			.select({ timezone: orgBilling.timezone })
+			.from(orgBilling)
+			.where(eq(orgBilling.organizationId, org.id))
+			.limit(1)
+		const orgTimezone = billing?.timezone && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
+		return {
+			agent,
+			canEdit,
+			spec: buildSettingsSpec({ definition, canEdit, sent, catalog, orgTimezone }),
+		}
 	},
 })
 

@@ -82,21 +82,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { agentsQuery } from '@/lib/agent-queries'
 import { saveAgentRequest } from '@/lib/agent-settings'
+import { effortLabel, PROVIDER_DEFAULT_TEXT } from '@hare/definition'
 import type { AgentSettings as Settings } from '@hare/core'
 import { formatMicroUsd, formatTokenPrice } from '@/lib/format'
 import { callQuery, HareAgentProvider, useHareAgent } from '@/lib/hare-chat'
 
 type ChatModel = Settings['options']['chat'][number]
 type VoiceModel = Settings['options']['tts'][number]
-
-const PROVIDER_DEFAULT_TEXT = "Provider default (hare can't set this)"
-
-/** How an effort reads in the UI; `provider-default` is never shown as "off" (L1). */
-function effortLabel(effort: string) {
-	if (effort === 'provider-default') return PROVIDER_DEFAULT_TEXT
-	if (effort === 'none') return 'Off'
-	return effort.charAt(0).toUpperCase() + effort.slice(1)
-}
 
 function contextText(tokens: number | null) {
 	if (!tokens) return null
@@ -293,7 +285,7 @@ export function AgentSettingsForm({
 												},
 												options.chat,
 											),
-										)}.`}
+										)}.${model.fallbackId === model.id ? ' Same as the chat model, so no fallback leg runs.' : ''}`}
 										value={field.state.value}
 										models={options.chat}
 										onChange={(id) =>
@@ -308,7 +300,7 @@ export function AgentSettingsForm({
 						{(f) => (
 							<f.NumberField
 								label="Request timeout (seconds)"
-								hint="After this the call is abandoned and the fallback model answers."
+								hint="A model call that has not answered within this time is abandoned; the fallback model answers when the call failed before it produced output."
 								scale={1000}
 							/>
 						)}
@@ -331,6 +323,12 @@ export function AgentSettingsForm({
 					>
 						{({ modelId, fallbackId, sessionAffinity, sampling }) => {
 							const caching = effectivePromptCaching({ modelId, sessionAffinity })
+							const chatModel = options.chat.find((m) => m.id === modelId)
+							const chatEff = effectiveSampling({
+								modelId,
+								contextWindow: chatModel?.contextWindow ?? null,
+								sampling,
+							}).effective
 							const fallbackModel = options.chat.find((m) => m.id === fallbackId)
 							const fallbackEff = effectiveSampling({
 								modelId: fallbackId,
@@ -435,6 +433,11 @@ export function AgentSettingsForm({
 												</form.Field>
 											))}
 										</div>
+										{chatEff.clamped.length > 0 && (
+											<p className="mt-2 text-amber-700 text-xs dark:text-amber-400">
+												Clamped on the chat model ({modelId}): {chatEff.clamped.join(', ')}
+											</p>
+										)}
 										{fallbackEff.clamped.length > 0 && (
 											<p className="mt-2 text-amber-700 text-xs dark:text-amber-400">
 												Clamped on fallback ({fallbackId}): {fallbackEff.clamped.join(', ')}

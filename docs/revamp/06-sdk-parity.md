@@ -242,7 +242,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `withX402` / `withX402Client` (`agents/x402`) | — | — | planned C-payments (x402 paid MCP tools, T15; deferred until demand) |
 | `agents/experimental/channels` (`slack`, `telegram`, `email`, `web`) | — | — | planned C-channels (experimental multi-channel ingress/delivery adapters, T8) |
 | `agents/experimental/webmcp` | — | — | excluded (browser-side experimental WebMCP; hare exposes server-side `/mcp` #444/#447 and `json-render` UI) |
-| `ai` `tool.needsApproval` | `tools.approval.*`, `mcp.servers[].approval` | Tools tab → Off / Ask / Always per group; MCP tab → Auto / Always / Ask / Never per server | exposed (A14 #407 + native #414; `call_tool` asks when its target would; `tools.approval.*` not yet in `settings-spec.ts`) |
+| `ai` `tool.needsApproval` | `tools.approval.*`, `mcp.servers[].approval` | Tools tab → Off / Ask / Always per group; MCP tab → Auto / Always / Ask / Never per server | exposed (A14 #407 + native #414; `call_tool` asks when its target would; `tools.approval.*` in `settings-spec.ts` since the settings truth audit) |
 
 ## Escape hatches
 
@@ -423,7 +423,7 @@ Tracked from `docs/revamp/03-m1-plan.md` §"Lessons from Tern" (L1–L9).
 
 | # | Lesson | Where it lives now | Status |
 |---|---|---|---|
-| L1 | Truthful settings / effective reasoning effort (never show "no reasoning" when provider default applies) | `packages/definition/src/effort.ts` (`effectiveEffort`), `apps/hare-agents/src/hare-chat.ts` (`getSettings`, `languageModel`), `apps/hare-web/src/components/agent-settings.tsx` (`EffortField`), `packages/definition/src/settings-spec.ts` (`buildSettingsSpec`, J1 #415) | done (Workers AI + AI Gateway catalog IDs, A9 slice 1 #448) |
+| L1 | Truthful settings / effective reasoning effort (never show "no reasoning" when provider default applies) | `packages/definition/src/effort.ts` (`effectiveEffort`), `apps/hare-agents/src/hare-chat.ts` (`getSettings`, `languageModel`), `apps/hare-web/src/components/agent-settings.tsx` (`EffortField`), `packages/definition/src/settings-spec.ts` (`buildSettingsSpec`, J1 #415), `packages/definition/src/settings-layout.ts` | done (Workers AI + AI Gateway catalog IDs, A9 slice 1 #448; the native spec states the fallback leg's effort, the per-leg sampling clamps, the effective prompt caching and the org's billing time zone — settings truth audit) |
 | L2 | Reasoning effort proven to reach provider through `createAI` for string ids | `apps/hare-agents/src/hare-chat.ts` (`languageModel` → `ModelOptions.reasoningEffort`), tested in `apps/hare-agents/test/chat.test.ts` | done (Workers AI + AI Gateway catalog IDs e.g. `google/*` #448; BYOK in A9 slice 2) |
 | L3 | No "unknown" spend; unpriced models either excluded or settled from gateway cost | `apps/hare-agents/src/hare-chat.ts` (`beforeTurn` price check, `#charge`, `#billingFor`), `@hare/data` (`offeredModels`), `@hare/kit` (`parseGatewayCatalog`) | done (unpriced Workers AI & AI Gateway models excluded at save and turn time, unpriced fallback omitted #448) |
 | L4 | Request timeout + automatic model fallback via `createAI` `fallback`; record answering model | `model.requestTimeoutMs`, `model.fallbackId` in `schema.ts`, applied in `languageModel()`, recorded in `hare_turns.answered_by`/`fallback` and `ledger_entries`; also used for `soft_events` event-turn downgrade (#443) | exposed |

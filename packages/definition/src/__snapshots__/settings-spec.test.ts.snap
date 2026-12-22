@@ -53,7 +53,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "limits.dailyCapUsd": {
       "props": {
         "disabled": false,
-        "hint": "The most this agent may be charged in a day, in its time zone, as billed (markup included). A turn stops after the step that reaches it; 0 stops every turn.",
+        "hint": "The most this agent may be charged in a day, as billed (markup included). The day starts at midnight in the organization's billing time zone (UTC). A turn stops after the step that reaches it; 0 stops every turn.",
         "integer": false,
         "label": "Daily spend cap (USD)",
         "max": 1000,
@@ -212,7 +212,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "model.fallbackId": {
       "props": {
         "disabled": false,
-        "hint": "Answers when the chat model fails or times out, and writes compaction summaries.",
+        "hint": "Answers when the chat model fails or times out, and writes compaction summaries. Reasoning effort sent: Low.",
         "label": "Fallback model",
         "options": [
           {
@@ -222,8 +222,8 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
           },
           {
             "detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens",
-            "label": "GPT-OSS 120B",
-            "value": "@cf/openai/gpt-oss-120b",
+            "label": "llama-4-scout-17b-16e-instruct",
+            "value": "@cf/meta/llama-4-scout-17b-16e-instruct",
           },
         ],
         "value": {
@@ -245,8 +245,8 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
           },
           {
             "detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens",
-            "label": "GPT-OSS 120B",
-            "value": "@cf/openai/gpt-oss-120b",
+            "label": "llama-4-scout-17b-16e-instruct",
+            "value": "@cf/meta/llama-4-scout-17b-16e-instruct",
           },
         ],
         "value": {
@@ -321,7 +321,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
                 "value": "high",
               },
             ],
-            "@cf/openai/gpt-oss-120b": [
+            "@cf/meta/llama-4-scout-17b-16e-instruct": [
               {
                 "detail": null,
                 "label": "low",
@@ -346,7 +346,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "model.requestTimeoutMs": {
       "props": {
         "disabled": false,
-        "hint": "After this the call is abandoned and the fallback model answers.",
+        "hint": "A model call that has not answered within this time is abandoned; the fallback model answers when the call failed before it produced output.",
         "integer": true,
         "label": "Request timeout (seconds)",
         "max": 300000,
@@ -458,7 +458,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "model.sessionAffinity": {
       "props": {
         "disabled": false,
-        "hint": "Route a thread's turns to the same replica so its prompt prefix stays cached.",
+        "hint": "Route a thread's turns to the same replica so its prompt prefix stays cached. Effective: Replica affinity (x-session-affinity).",
         "label": "Session affinity",
         "value": {
           "$bindState": "/definition/model/sessionAffinity",
@@ -530,10 +530,10 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     },
     "responseSchema": {
       "props": {
-        "hint": "Optional draft 2020-12 or draft-07 JSON Schema (root object or array, max 16 KiB) enforced on scheduled, webhook event, API, and sub-agent runs.",
-        "label": "Response schema (JSON Schema)",
+        "text": "No response schema: non-chat turns answer with plain text. Edit it on the web.",
+        "tone": "info",
       },
-      "type": "Unknown",
+      "type": "Notice",
     },
     "section-chat-0": {
       "children": [
@@ -645,6 +645,11 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "tools.historySearch",
         "tools.workspace",
         "tools.maxResultChars",
+        "tools.approval.webSearch",
+        "tools.approval.webFetch",
+        "tools.approval.reminders",
+        "tools.approval.historySearch",
+        "tools.approval.workspace",
       ],
       "props": {
         "footer": "What the agent may use. Hidden tools can't be searched either.",
@@ -766,7 +771,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "timezone": {
       "props": {
         "disabled": false,
-        "hint": "IANA name, e.g. America/New_York.",
+        "hint": "IANA name, e.g. America/New_York. Reminders and scheduled tasks use it; the daily spend cap follows the organization's billing time zone.",
         "label": "Time zone",
         "multiline": false,
         "value": {
@@ -774,6 +779,121 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "TextField",
+    },
+    "tools.approval.historySearch": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "History search approval",
+        "options": [
+          {
+            "detail": null,
+            "label": "Always: runs without asking",
+            "value": "always",
+          },
+          {
+            "detail": null,
+            "label": "Ask: waits for approval before running",
+            "value": "ask",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/tools/approval/historySearch",
+        },
+      },
+      "type": "Picker",
+    },
+    "tools.approval.reminders": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Reminders approval",
+        "options": [
+          {
+            "detail": null,
+            "label": "Always: runs without asking",
+            "value": "always",
+          },
+          {
+            "detail": null,
+            "label": "Ask: waits for approval before running",
+            "value": "ask",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/tools/approval/reminders",
+        },
+      },
+      "type": "Picker",
+    },
+    "tools.approval.webFetch": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Web fetch approval",
+        "options": [
+          {
+            "detail": null,
+            "label": "Always: runs without asking",
+            "value": "always",
+          },
+          {
+            "detail": null,
+            "label": "Ask: waits for approval before running",
+            "value": "ask",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/tools/approval/webFetch",
+        },
+      },
+      "type": "Picker",
+    },
+    "tools.approval.webSearch": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Web search approval",
+        "options": [
+          {
+            "detail": null,
+            "label": "Always: runs without asking",
+            "value": "always",
+          },
+          {
+            "detail": null,
+            "label": "Ask: waits for approval before running",
+            "value": "ask",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/tools/approval/webSearch",
+        },
+      },
+      "type": "Picker",
+    },
+    "tools.approval.workspace": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Workspace approval",
+        "options": [
+          {
+            "detail": null,
+            "label": "Always: runs without asking",
+            "value": "always",
+          },
+          {
+            "detail": null,
+            "label": "Ask: waits for approval before running",
+            "value": "ask",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/tools/approval/workspace",
+        },
+      },
+      "type": "Picker",
     },
     "tools.historySearch": {
       "props": {
@@ -903,7 +1023,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "options": [
           {
             "detail": "$0.00 per minute",
-            "label": "Flux",
+            "label": "flux",
             "value": "@cf/deepgram/flux",
           },
         ],
@@ -921,7 +1041,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "options": [
           {
             "detail": "$0.01 per 1k characters",
-            "label": "Aura 1",
+            "label": "aura-1",
             "value": "@cf/deepgram/aura-1",
           },
         ],
@@ -947,8 +1067,8 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
               },
               {
                 "detail": null,
-                "label": "luna",
-                "value": "luna",
+                "label": "angus",
+                "value": "angus",
               },
             ],
           },
@@ -999,7 +1119,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "maxTokens": 4000,
       },
       "model": {
-        "fallbackId": "@cf/google/gemma-4-26b-a4b-it",
+        "fallbackId": "@cf/meta/llama-4-scout-17b-16e-instruct",
         "id": "@cf/google/gemma-4-26b-a4b-it",
         "providerOptions": {
           "anthropic": {

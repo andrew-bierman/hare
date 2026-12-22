@@ -1,11 +1,14 @@
 import { isCustomProviderModelId } from '@hare/kit/browser'
-import type { z } from 'zod'
-import type { apiV1Catalog } from './api-v1'
-import { compactionSummary, effectiveCompaction } from './compaction'
+import type { CatalogModel } from './api-v1'
 import { agentDefinitionJsonSchema } from './json-schema'
+import {
+	type CatalogKind,
+	SETTINGS_LAYOUT,
+	type LayoutContext,
+	type LayoutField,
+	type LayoutText,
+} from './settings-layout'
 import type { AgentDefinition } from './schema'
-
-export type CatalogModel = z.infer<typeof apiV1Catalog>['models'][number]
 
 export interface SettingsElement {
 	type: string
@@ -18,302 +21,6 @@ export interface SettingsSpec {
 	elements: Record<string, SettingsElement>
 	state: { definition: AgentDefinition }
 }
-
-type CatalogKind = 'chat' | 'tts' | 'stt'
-
-type FieldSource =
-	| { kind: 'schema' }
-	| { kind: 'catalog'; catalog: CatalogKind }
-	| { kind: 'speaker' }
-	| { kind: 'effort' }
-
-interface LayoutField {
-	path: string
-	label: string
-	hint?: string
-	source?: FieldSource
-	scale?: number
-	step?: number
-	multiline?: boolean
-	options?: Record<string, string>
-}
-
-interface LayoutSection {
-	title: string
-	/** Static copy, or a sentence computed from the definition so the section shows what the agent runs (L1). */
-	footer: string | null | ((definition: AgentDefinition) => string | null)
-	fields: LayoutField[]
-}
-
-interface LayoutTab {
-	id: 'model' | 'chat' | 'tools' | 'voice' | 'mcp'
-	title: string
-	sections: LayoutSection[]
-}
-
-/**
- * Ported from `apps/hare-apple/HareKit/Sources/HareKit/SettingsLayout.swift`
- * (tabs model, chat, tools, voice, mcp; memory is omitted because it is not part of the definition).
- */
-const SETTINGS_LAYOUT: LayoutTab[] = [
-	{
-		id: 'model',
-		title: 'Model',
-		sections: [
-			{
-				title: 'Model',
-				footer:
-					'Workers AI and AI Gateway catalog models that call tools, priced from the live catalog. AI Gateway custom provider models (custom-<provider>/<model>) appear once the gateway account has a pricing rule for them; a model with no price is never offered. Changes apply from the next turn.',
-				fields: [
-					{ path: 'model.id', label: 'Chat model', source: { kind: 'catalog', catalog: 'chat' } },
-					{ path: 'model.reasoningEffort', label: 'Reasoning effort', source: { kind: 'effort' } },
-					{
-						path: 'model.fallbackId',
-						label: 'Fallback model',
-						hint: 'Answers when the chat model fails or times out, and writes compaction summaries.',
-						source: { kind: 'catalog', catalog: 'chat' },
-					},
-					{
-						path: 'model.requestTimeoutMs',
-						label: 'Request timeout (seconds)',
-						hint: 'After this the call is abandoned and the fallback model answers.',
-						scale: 1000,
-						step: 5,
-					},
-					{
-						path: 'model.sessionAffinity',
-						label: 'Session affinity',
-						hint: "Route a thread's turns to the same replica so its prompt prefix stays cached.",
-					},
-				],
-			},
-			{
-				title: 'Sampling',
-				footer:
-					'Leave blank to use the provider default. Applied per leg (primary and fallback) with fallback clamping when the fallback model belongs to a different provider.',
-				fields: [
-					{ path: 'model.sampling.temperature', label: 'Temperature', step: 0.1 },
-					{ path: 'model.sampling.topP', label: 'Top P', step: 0.05 },
-					{ path: 'model.sampling.maxOutputTokens', label: 'Max output tokens', step: 64 },
-					{ path: 'model.sampling.presencePenalty', label: 'Presence penalty', step: 0.1 },
-					{ path: 'model.sampling.frequencyPenalty', label: 'Frequency penalty', step: 0.1 },
-					{ path: 'model.sampling.seed', label: 'Seed' },
-				],
-			},
-			{
-				title: 'Agent',
-				footer: null,
-				fields: [
-					{ path: 'name', label: 'Name' },
-					{ path: 'description', label: 'Description', multiline: true },
-					{
-						path: 'limits.dailyCapUsd',
-						label: 'Daily spend cap (USD)',
-						hint: 'The most this agent may be charged in a day, in its time zone, as billed (markup included). A turn stops after the step that reaches it; 0 stops every turn.',
-						step: 0.5,
-					},
-					{
-						path: 'limits.capMode',
-						label: 'Cap mode',
-						hint: 'Hard stops every turn at the daily cap. Soft events never blocks user turns and downgrades event/schedule turns to the fallback model until the event hard ceiling.',
-						options: {
-							hard: 'Hard: stop every turn at the daily cap',
-							soft_events: 'Soft events: spare user turns; downgrade events until ceiling',
-						},
-					},
-					{
-						path: 'limits.eventHardCeilingUsd',
-						label: 'Event hard ceiling (USD)',
-						hint: 'Hard daily ceiling for event/schedule turns in soft events mode. Leave empty to use 2× the daily cap.',
-						step: 0.5,
-					},
-					{ path: 'timezone', label: 'Time zone', hint: 'IANA name, e.g. America/New_York.' },
-				],
-			},
-		],
-	},
-	{
-		id: 'chat',
-		title: 'Chat',
-		sections: [
-			{
-				title: 'Instructions',
-				footer: null,
-				fields: [
-					{
-						path: 'instructions',
-						label: 'Standing instructions',
-						hint: 'Followed in every turn. Changes apply from the next message.',
-						multiline: true,
-					},
-					{
-						path: 'memory.enabled',
-						label: 'Memory',
-						hint: 'Keep durable facts about each member across conversations.',
-					},
-					{ path: 'memory.maxTokens', label: 'Memory size (tokens)', step: 100 },
-				],
-			},
-			{
-				title: 'Conversation',
-				footer: null,
-				fields: [
-					{
-						path: 'loop.messageConcurrency',
-						label: 'Messages sent during a reply',
-						options: {
-							queue: 'Queue: answer each in turn',
-							latest: 'Latest: answer only the newest',
-							merge: 'Merge: answer them together',
-							debounce: 'Debounce: wait for a pause, then answer',
-						},
-					},
-					{
-						path: 'loop.maxSteps',
-						label: 'Steps per turn',
-						hint: 'Model calls and tool rounds, 1–25.',
-					},
-					{
-						path: 'loop.stallTimeoutMs',
-						label: 'Stall timeout (seconds)',
-						hint: 'A turn with no progress for this long is stopped.',
-						scale: 1000,
-						step: 5,
-					},
-				],
-			},
-			{
-				title: 'Compaction',
-				footer: (definition) => compactionSummary(effectiveCompaction(definition.session)),
-				fields: [
-					{
-						path: 'session.compaction.enabled',
-						label: 'Compaction',
-						hint: 'Off keeps the whole history, so a long thread can overflow the model.',
-					},
-					{
-						path: 'session.compactAfterTokens',
-						label: 'Compact after (tokens)',
-						hint: "Measured by Think's own token estimate for the thread.",
-						step: 1000,
-					},
-					{
-						path: 'session.keepRecentTokens',
-						label: 'Keep recent (tokens)',
-						hint: 'Left verbatim after a compaction; fewer than the trigger.',
-						step: 1000,
-					},
-					{
-						path: 'session.overflowGuardTokens',
-						label: 'Overflow guard (tokens)',
-						hint: 'Compact before a step whose reported input would pass this. 0 turns it off.',
-						step: 1000,
-					},
-				],
-			},
-			{
-				title: 'Structured output',
-				footer: 'Interactive chat and voice replies always stay plain text.',
-				fields: [
-					{
-						path: 'responseSchema',
-						label: 'Response schema (JSON Schema)',
-						hint: 'Optional draft 2020-12 or draft-07 JSON Schema (root object or array, max 16 KiB) enforced on scheduled, webhook event, API, and sub-agent runs.',
-						multiline: true,
-					},
-				],
-			},
-		],
-	},
-	{
-		id: 'tools',
-		title: 'Tools',
-		sections: [
-			{
-				title: 'Tools',
-				footer: "What the agent may use. Hidden tools can't be searched either.",
-				fields: [
-					{
-						path: 'tools.toolSearch',
-						label: 'Tool search',
-						hint: 'Find and call tools by description instead of listing them all.',
-					},
-					{
-						path: 'tools.webSearch',
-						label: 'Web search',
-						hint: 'Search the web. Each search is charged.',
-					},
-					{ path: 'tools.webFetch', label: 'Web fetch', hint: 'Read a web page.' },
-					{ path: 'tools.reminders', label: 'Reminders', hint: 'Schedule a message for later.' },
-					{
-						path: 'tools.historySearch',
-						label: 'History search',
-						hint: 'Search this thread, including compacted messages.',
-					},
-					{
-						path: 'tools.workspace',
-						label: 'Workspace',
-						hint: 'Read and write files in a per-thread workspace.',
-					},
-					{
-						path: 'tools.maxResultChars',
-						label: 'Tool result cap (characters)',
-						hint: 'Longer results are cut before the model reads them.',
-						step: 500,
-					},
-				],
-			},
-		],
-	},
-	{
-		id: 'voice',
-		title: 'Voice',
-		sections: [
-			{
-				title: 'Voice',
-				footer:
-					"Speech models from Workers AI's catalog with their prices. Calls also need voice turned on for the organization.",
-				fields: [
-					{ path: 'voice.enabled', label: 'Voice calls' },
-					{
-						path: 'voice.tts.model',
-						label: 'Text to speech',
-						source: { kind: 'catalog', catalog: 'tts' },
-					},
-					{ path: 'voice.tts.speaker', label: 'Speaker', source: { kind: 'speaker' } },
-					{
-						path: 'voice.stt.model',
-						label: 'Speech to text',
-						source: { kind: 'catalog', catalog: 'stt' },
-					},
-					{
-						path: 'voice.plainSpeech',
-						label: 'Plain speech',
-						hint: 'Strip markdown and emoji before speaking.',
-					},
-					{
-						path: 'voice.minTranscriptChars',
-						label: 'Shortest transcript (characters)',
-						hint: 'Shorter utterances are ignored as noise.',
-					},
-					{ path: 'voice.turnInstructions', label: 'Voice instructions', multiline: true },
-				],
-			},
-		],
-	},
-	{
-		id: 'mcp',
-		title: 'MCP',
-		sections: [
-			{
-				title: 'MCP servers',
-				footer:
-					'Tools from remote MCP servers, found through tool search. Each member signs in for themselves where a server asks. Changes apply once saved.',
-				fields: [{ path: 'mcp.servers', label: 'Servers' }],
-			},
-		],
-	},
-]
 
 interface PickerOption {
 	value: string
@@ -387,6 +94,12 @@ function capitalize(key: string): string {
 	return key.length === 0 ? key : key[0].toUpperCase() + key.slice(1)
 }
 
+/** The text a layout field or section shows: fixed, or computed from the saved definition. */
+function resolveText(text: LayoutText | undefined, context: LayoutContext): string | null {
+	if (typeof text === 'function') return text(context)
+	return text ?? null
+}
+
 function parseNumberSchema(
 	node: JsonSchemaNode,
 ): { min: number | null; max: number | null; integer: boolean } | null {
@@ -438,10 +151,11 @@ function buildFieldElement(options: {
 	canEdit: boolean
 	sent: { model: string; fallback: string }
 	catalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: CatalogModel[] }
+	context: LayoutContext
 }): SettingsElement {
 	const { field, schema, definition, canEdit, sent, catalog } = options
 	const source = field.source ?? { kind: 'schema' }
-	const hint = field.hint ?? null
+	const hint = resolveText(field.hint, options.context)
 	const baseProps: Record<string, unknown> = {
 		label: field.label,
 		hint,
@@ -460,6 +174,13 @@ function buildFieldElement(options: {
 				hint: `${primary.label} does not support structured output.`,
 				multiline: true,
 			},
+		}
+	}
+
+	if (source.kind === 'notice') {
+		return {
+			type: 'Notice',
+			props: { text: resolveText(source.text, options.context), tone: 'info' },
 		}
 	}
 
@@ -597,10 +318,18 @@ export function buildSettingsSpec(input: {
 	canEdit: boolean
 	sent: { model: string; fallback: string }
 	catalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: CatalogModel[] }
+	/** The organization's billing time zone: the spend day the daily cap counts over. */
+	orgTimezone: string
 }): SettingsSpec {
 	const schema = agentDefinitionJsonSchema('input') as JsonSchemaNode
 	const elements: Record<string, SettingsElement> = {}
 	const rootChildren: string[] = []
+	const context: LayoutContext = {
+		definition: input.definition,
+		catalog: input.catalog,
+		sent: input.sent,
+		orgTimezone: input.orgTimezone,
+	}
 
 	if (!input.canEdit) {
 		elements['notice-readonly'] = {
@@ -629,19 +358,15 @@ export function buildSettingsSpec(input: {
 					canEdit: input.canEdit,
 					sent: input.sent,
 					catalog: input.catalog,
+					context,
 				})
 				fieldIds.push(field.path)
 			}
 
 			elements[sectionId] = {
 				type: 'Section',
-				props: {
-					title: section.title,
-					footer:
-						typeof section.footer === 'function'
-							? section.footer(input.definition)
-							: section.footer,
-				},
+
+				props: { title: section.title, footer: resolveText(section.footer, context) },
 				children: fieldIds,
 			}
 			sectionIds.push(sectionId)

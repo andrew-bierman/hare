@@ -1,0 +1,462 @@
+import type { CatalogModel } from './api-v1'
+import { compactionSummary, effectiveCompaction } from './compaction'
+import { effortLabel } from './effort'
+import { effectivePromptCaching, effectiveSampling, promptCachingLabel } from './sampling'
+import type { AgentDefinition } from './schema'
+
+/**
+ * The settings screen's layout: which fields exist, in which tab and section, and what each one says.
+ *
+ * A field's hint and a section's footer are either fixed text or text computed from the saved definition when
+ * the spec is built, so a field can state the value that is actually sent (the effective value) instead of the
+ * value that was asked for (L1).
+ */
+export interface LayoutContext {
+	definition: AgentDefinition
+	catalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: CatalogModel[] }
+	/** The reasoning effort each leg is sent, as `HareChat` computes it. */
+	sent: { model: string; fallback: string }
+	/** The organization's billing time zone: the spend day starts at midnight there. */
+	orgTimezone: string
+}
+
+/** Fixed text, or text computed from the saved definition when the spec is built. */
+export type LayoutText = string | null | ((context: LayoutContext) => string | null)
+
+export type CatalogKind = 'chat' | 'tts' | 'stt'
+
+type FieldSource =
+	| { kind: 'schema' }
+	| { kind: 'catalog'; catalog: CatalogKind }
+	| { kind: 'speaker' }
+	| { kind: 'effort' }
+	/** A read-only line: the value is not editable in this client, so it is stated, not bound. */
+	| { kind: 'notice'; text: LayoutText }
+
+export interface LayoutField {
+	path: string
+	label: string
+	hint?: LayoutText
+	source?: FieldSource
+	scale?: number
+	step?: number
+	multiline?: boolean
+	options?: Record<string, string>
+}
+
+export interface LayoutSection {
+	title: string
+	footer: LayoutText
+	fields: LayoutField[]
+}
+
+export interface LayoutTab {
+	id: 'model' | 'chat' | 'tools' | 'voice' | 'mcp'
+	title: string
+	sections: LayoutSection[]
+}
+
+/** The context window the catalog lists for a model, or null when it lists none. */
+function contextWindowOf(context: LayoutContext, modelId: string): number | null {
+	return context.catalog.chat.find((m) => m.id === modelId)?.contextWindow ?? null
+}
+
+/**
+ * The fallback model: the effort it is sent, and whether a fallback leg runs at all (it does not when the
+ * fallback is the chat model). The chat model's own effort is shown on the reasoning-effort field.
+ */
+function fallbackHint(context: LayoutContext): string {
+	const { definition, sent } = context
+	const same = definition.model.fallbackId === definition.model.id
+	return (
+		'Answers when the chat model fails or times out, and writes compaction summaries.' +
+		` Reasoning effort sent: ${effortLabel(sent.fallback)}.` +
+		(same ? ' Same as the chat model, so no fallback leg runs.' : '')
+	)
+}
+
+/** Session affinity: the prompt caching it actually buys, which depends on the model's provider. */
+function sessionAffinityHint(context: LayoutContext): string {
+	const { id, sessionAffinity } = context.definition.model
+	const mode = effectivePromptCaching({ modelId: id, sessionAffinity })
+	return (
+		"Route a thread's turns to the same replica so its prompt prefix stays cached." +
+		` Effective: ${promptCachingLabel(mode)}.`
+	)
+}
+
+/** What each leg's sampling is sent as, when the provider dropped or clamped the requested value. */
+function samplingNotes(context: LayoutContext): string[] {
+	const { definition } = context
+	const notes: string[] = []
+	const seen = new Set<string>()
+	for (const [role, modelId] of [
+		['chat model', definition.model.id],
+		['fallback model', definition.model.fallbackId],
+	] as const) {
+		if (seen.has(modelId)) continue
+		seen.add(modelId)
+		const { effective } = effectiveSampling({
+			modelId,
+			contextWindow: contextWindowOf(context, modelId),
+			sampling: definition.model.sampling,
+		})
+		if (effective.clamped.length > 0) {
+			notes.push(`${role} ${modelId}: ${effective.clamped.join(', ')}`)
+		}
+	}
+	return notes
+}
+
+/** The sampling section's footer: what is sent per leg, and what each provider dropped or clamped. */
+function samplingFooter(context: LayoutContext): string {
+	const base =
+		'Leave blank to use the provider default. Applied per leg (primary and fallback) with fallback clamping when the fallback model belongs to a different provider.'
+	const notes = samplingNotes(context)
+	return notes.length > 0 ? `${base} Effective now — ${notes.join('; ')}.` : base
+}
+
+/** The daily spend cap: what it covers, and when the day it counts over resets. */
+function dailyCapHint(context: LayoutContext): string {
+	return (
+		"The most this agent may be charged in a day, as billed (markup included). The day starts at midnight in the organization's billing time zone " +
+		`(${context.orgTimezone}). A turn stops after the step that reaches it; 0 stops every turn.`
+	)
+}
+
+/**
+ * The response schema: the structured output the agent answers with on non-chat turns. The native catalog has
+ * no JSON editor yet, so this is stated rather than bound (an unmapped element would break the catalog).
+ */
+function responseSchemaNotice(context: LayoutContext): string {
+	return context.definition.responseSchema
+		? 'Response schema (JSON Schema) is set: non-chat turns answer with it. Edit it on the web.'
+		: 'No response schema: non-chat turns answer with plain text. Edit it on the web.'
+}
+
+/** The compaction section's footer: what Think actually runs for this definition (L1). */
+function compactionFooter(context: LayoutContext): string {
+	return compactionSummary(effectiveCompaction(context.definition.session))
+}
+
+/**
+ * The element types the settings spec may use: the one hare catalog every renderer shares (J1). A type
+ * outside this list has no native control, so the spec must not emit it.
+ */
+export const NATIVE_ELEMENT_TYPES = [
+	'Form',
+	'Page',
+	'Section',
+	'Toggle',
+	'Stepper',
+	'Picker',
+	'TextField',
+	'ListEditor',
+	'Notice',
+] as const
+
+/**
+ * Ported from `apps/hare-apple/HareKit/Sources/HareKit/SettingsLayout.swift`
+ * (tabs model, chat, tools, voice, mcp; memory is omitted because it is not part of the definition).
+ */
+export const SETTINGS_LAYOUT: LayoutTab[] = [
+	{
+		id: 'model',
+		title: 'Model',
+		sections: [
+			{
+				title: 'Model',
+				footer:
+					'Workers AI and AI Gateway catalog models that call tools, priced from the live catalog. AI Gateway custom provider models (custom-<provider>/<model>) appear once the gateway account has a pricing rule for them; a model with no price is never offered. Changes apply from the next turn.',
+				fields: [
+					{ path: 'model.id', label: 'Chat model', source: { kind: 'catalog', catalog: 'chat' } },
+					{ path: 'model.reasoningEffort', label: 'Reasoning effort', source: { kind: 'effort' } },
+					{
+						path: 'model.fallbackId',
+						label: 'Fallback model',
+						hint: fallbackHint,
+						source: { kind: 'catalog', catalog: 'chat' },
+					},
+					{
+						path: 'model.requestTimeoutMs',
+						label: 'Request timeout (seconds)',
+						hint: 'A model call that has not answered within this time is abandoned; the fallback model answers when the call failed before it produced output.',
+						scale: 1000,
+						step: 5,
+					},
+					{
+						path: 'model.sessionAffinity',
+						label: 'Session affinity',
+						hint: sessionAffinityHint,
+					},
+				],
+			},
+			{
+				title: 'Sampling',
+				footer: samplingFooter,
+				fields: [
+					{ path: 'model.sampling.temperature', label: 'Temperature', step: 0.1 },
+					{ path: 'model.sampling.topP', label: 'Top P', step: 0.05 },
+					{ path: 'model.sampling.maxOutputTokens', label: 'Max output tokens', step: 64 },
+					{ path: 'model.sampling.presencePenalty', label: 'Presence penalty', step: 0.1 },
+					{ path: 'model.sampling.frequencyPenalty', label: 'Frequency penalty', step: 0.1 },
+					{ path: 'model.sampling.seed', label: 'Seed' },
+				],
+			},
+			{
+				title: 'Agent',
+				footer: null,
+				fields: [
+					{ path: 'name', label: 'Name' },
+					{ path: 'description', label: 'Description', multiline: true },
+					{
+						path: 'limits.dailyCapUsd',
+						label: 'Daily spend cap (USD)',
+						hint: dailyCapHint,
+						step: 0.5,
+					},
+					{
+						path: 'limits.capMode',
+						label: 'Cap mode',
+						hint: 'Hard stops every turn at the daily cap. Soft events never blocks user turns and downgrades event/schedule turns to the fallback model until the event hard ceiling.',
+						options: {
+							hard: 'Hard: stop every turn at the daily cap',
+							soft_events: 'Soft events: spare user turns; downgrade events until ceiling',
+						},
+					},
+					{
+						path: 'limits.eventHardCeilingUsd',
+						label: 'Event hard ceiling (USD)',
+						hint: 'Hard daily ceiling for event/schedule turns in soft events mode. Leave empty to use 2× the daily cap.',
+						step: 0.5,
+					},
+					{
+						path: 'timezone',
+						label: 'Time zone',
+						hint: "IANA name, e.g. America/New_York. Reminders and scheduled tasks use it; the daily spend cap follows the organization's billing time zone.",
+					},
+				],
+			},
+		],
+	},
+	{
+		id: 'chat',
+		title: 'Chat',
+		sections: [
+			{
+				title: 'Instructions',
+				footer: null,
+				fields: [
+					{
+						path: 'instructions',
+						label: 'Standing instructions',
+						hint: 'Followed in every turn. Changes apply from the next message.',
+						multiline: true,
+					},
+					{
+						path: 'memory.enabled',
+						label: 'Memory',
+						hint: 'Keep durable facts about each member across conversations.',
+					},
+					{ path: 'memory.maxTokens', label: 'Memory size (tokens)', step: 100 },
+				],
+			},
+			{
+				title: 'Conversation',
+				footer: null,
+				fields: [
+					{
+						path: 'loop.messageConcurrency',
+						label: 'Messages sent during a reply',
+						options: {
+							queue: 'Queue: answer each in turn',
+							latest: 'Latest: answer only the newest',
+							merge: 'Merge: answer them together',
+							debounce: 'Debounce: wait for a pause, then answer',
+						},
+					},
+					{
+						path: 'loop.maxSteps',
+						label: 'Steps per turn',
+						hint: 'Model calls and tool rounds, 1–25.',
+					},
+					{
+						path: 'loop.stallTimeoutMs',
+						label: 'Stall timeout (seconds)',
+						hint: 'A turn with no progress for this long is stopped.',
+						scale: 1000,
+						step: 5,
+					},
+				],
+			},
+			{
+				title: 'Compaction',
+				footer: compactionFooter,
+				fields: [
+					{
+						path: 'session.compaction.enabled',
+						label: 'Compaction',
+						hint: 'Off keeps the whole history, so a long thread can overflow the model.',
+					},
+					{
+						path: 'session.compactAfterTokens',
+						label: 'Compact after (tokens)',
+						hint: "Measured by Think's own token estimate for the thread.",
+						step: 1000,
+					},
+					{
+						path: 'session.keepRecentTokens',
+						label: 'Keep recent (tokens)',
+						hint: 'Left verbatim after a compaction; fewer than the trigger.',
+						step: 1000,
+					},
+					{
+						path: 'session.overflowGuardTokens',
+						label: 'Overflow guard (tokens)',
+						hint: 'Compact before a step whose reported input would pass this. 0 turns it off.',
+						step: 1000,
+					},
+				],
+			},
+			{
+				title: 'Structured output',
+				footer: 'Interactive chat and voice replies always stay plain text.',
+				fields: [
+					{
+						path: 'responseSchema',
+						label: 'Response schema (JSON Schema)',
+						source: { kind: 'notice', text: responseSchemaNotice },
+					},
+				],
+			},
+		],
+	},
+	{
+		id: 'tools',
+		title: 'Tools',
+		sections: [
+			{
+				title: 'Tools',
+				footer: "What the agent may use. Hidden tools can't be searched either.",
+				fields: [
+					{
+						path: 'tools.toolSearch',
+						label: 'Tool search',
+						hint: 'Find and call tools by description instead of listing them all.',
+					},
+					{
+						path: 'tools.webSearch',
+						label: 'Web search',
+						hint: 'Search the web. Each search is charged.',
+					},
+					{ path: 'tools.webFetch', label: 'Web fetch', hint: 'Read a web page.' },
+					{ path: 'tools.reminders', label: 'Reminders', hint: 'Schedule a message for later.' },
+					{
+						path: 'tools.historySearch',
+						label: 'History search',
+						hint: 'Search this thread, including compacted messages.',
+					},
+					{
+						path: 'tools.workspace',
+						label: 'Workspace',
+						hint: 'Read and write files in a per-thread workspace.',
+					},
+					{
+						path: 'tools.maxResultChars',
+						label: 'Tool result cap (characters)',
+						hint: 'Longer results are cut before the model reads them.',
+						step: 500,
+					},
+					{
+						path: 'tools.approval.webSearch',
+						label: 'Web search approval',
+						options: {
+							always: 'Always: runs without asking',
+							ask: 'Ask: waits for approval before running',
+						},
+					},
+					{
+						path: 'tools.approval.webFetch',
+						label: 'Web fetch approval',
+						options: {
+							always: 'Always: runs without asking',
+							ask: 'Ask: waits for approval before running',
+						},
+					},
+					{
+						path: 'tools.approval.reminders',
+						label: 'Reminders approval',
+						options: {
+							always: 'Always: runs without asking',
+							ask: 'Ask: waits for approval before running',
+						},
+					},
+					{
+						path: 'tools.approval.historySearch',
+						label: 'History search approval',
+						options: {
+							always: 'Always: runs without asking',
+							ask: 'Ask: waits for approval before running',
+						},
+					},
+					{
+						path: 'tools.approval.workspace',
+						label: 'Workspace approval',
+						options: {
+							always: 'Always: runs without asking',
+							ask: 'Ask: waits for approval before running',
+						},
+					},
+				],
+			},
+		],
+	},
+	{
+		id: 'voice',
+		title: 'Voice',
+		sections: [
+			{
+				title: 'Voice',
+				footer:
+					"Speech models from Workers AI's catalog with their prices. Calls also need voice turned on for the organization.",
+				fields: [
+					{ path: 'voice.enabled', label: 'Voice calls' },
+					{
+						path: 'voice.tts.model',
+						label: 'Text to speech',
+						source: { kind: 'catalog', catalog: 'tts' },
+					},
+					{ path: 'voice.tts.speaker', label: 'Speaker', source: { kind: 'speaker' } },
+					{
+						path: 'voice.stt.model',
+						label: 'Speech to text',
+						source: { kind: 'catalog', catalog: 'stt' },
+					},
+					{
+						path: 'voice.plainSpeech',
+						label: 'Plain speech',
+						hint: 'Strip markdown and emoji before speaking.',
+					},
+					{
+						path: 'voice.minTranscriptChars',
+						label: 'Shortest transcript (characters)',
+						hint: 'Shorter utterances are ignored as noise.',
+					},
+					{ path: 'voice.turnInstructions', label: 'Voice instructions', multiline: true },
+				],
+			},
+		],
+	},
+	{
+		id: 'mcp',
+		title: 'MCP',
+		sections: [
+			{
+				title: 'MCP servers',
+				footer:
+					'Tools from remote MCP servers, found through tool search. Each member signs in for themselves where a server asks. Changes apply once saved.',
+				fields: [{ path: 'mcp.servers', label: 'Servers' }],
+			},
+		],
+	},
+]

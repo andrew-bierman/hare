@@ -1,20 +1,30 @@
+import {
+	DEFAULT_CHAT_MODEL_ID,
+	DEFAULT_FALLBACK_CHAT_MODEL_ID,
+	DEFAULT_STT_MODEL_ID,
+	DEFAULT_TTS_MODEL_ID,
+	labelFor,
+	ttsSpeakers,
+} from '@hare/kit/browser'
+import type { CatalogModel } from './api-v1'
 import { parseDefinition } from './schema'
-import { buildSettingsSpec, type CatalogModel } from './settings-spec'
+import { buildSettingsSpec } from './settings-spec'
 
 /**
  * A fixed definition and catalog for the settings spec's tests and its committed example
- * (`schema/settings-spec.example.json`), which the SwiftUI app's tests render.
+ * (`schema/settings-spec.example.json`), which the SwiftUI app's tests render. The model and voice ids come
+ * from `@hare/kit`'s catalog; the prices and labels are the fixture's own.
  */
 export const defaultDefinition = parseDefinition({
 	name: 'A',
-	model: { id: '@cf/google/gemma-4-26b-a4b-it' },
+	model: { id: DEFAULT_CHAT_MODEL_ID, fallbackId: DEFAULT_FALLBACK_CHAT_MODEL_ID },
 	instructions: 'Be helpful.',
 })
 
 export const fakeCatalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: CatalogModel[] } = {
 	chat: [
 		{
-			id: '@cf/google/gemma-4-26b-a4b-it',
+			id: DEFAULT_CHAT_MODEL_ID,
 			label: 'Gemma 4 26B',
 			price: { input: 500_000, output: 1_200_000 },
 			contextWindow: 128_000,
@@ -23,8 +33,8 @@ export const fakeCatalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: Cata
 			deprecationDate: null,
 		},
 		{
-			id: '@cf/openai/gpt-oss-120b',
-			label: 'GPT-OSS 120B',
+			id: DEFAULT_FALLBACK_CHAT_MODEL_ID,
+			label: labelFor(DEFAULT_FALLBACK_CHAT_MODEL_ID),
 			price: { input: 2_000_000, output: 6_000_000, cachedInput: 250_000 },
 			contextWindow: 200_000,
 			efforts: ['low', 'high'],
@@ -34,19 +44,19 @@ export const fakeCatalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: Cata
 	],
 	tts: [
 		{
-			id: '@cf/deepgram/aura-1',
-			label: 'Aura 1',
+			id: DEFAULT_TTS_MODEL_ID,
+			label: labelFor(DEFAULT_TTS_MODEL_ID),
 			price: { '1k characters': 15_000 },
 			contextWindow: null,
 			efforts: [],
-			voices: ['asteria', 'luna'],
+			voices: [...ttsSpeakers(DEFAULT_TTS_MODEL_ID).slice(0, 2)],
 			deprecationDate: null,
 		},
 	],
 	stt: [
 		{
-			id: '@cf/deepgram/flux',
-			label: 'Flux',
+			id: DEFAULT_STT_MODEL_ID,
+			label: labelFor(DEFAULT_STT_MODEL_ID),
 			price: { 'per minute': 4_300 },
 			contextWindow: null,
 			efforts: [],
@@ -56,7 +66,10 @@ export const fakeCatalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: Cata
 	],
 }
 
-export const sent = { model: 'low', fallback: 'provider-default' }
+export const sent = { model: 'low', fallback: 'low' }
+
+/** The organization's billing time zone, as the settings spec reads it. */
+export const orgTimezone = 'UTC'
 
 /** The `/api/v1` settings-spec response for the example: what `bun run schema` writes. */
 export function settingsSpecExample() {
@@ -68,6 +81,7 @@ export function settingsSpecExample() {
 			canEdit: true,
 			sent,
 			catalog: fakeCatalog,
+			orgTimezone,
 		}),
 	}
 }
