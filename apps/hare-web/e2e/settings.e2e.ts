@@ -61,4 +61,8 @@ test('an existing agent opens as a full chat, and Configure opens in a sheet', a
 	await page.getByRole('button', { name: 'Configure' }).click()
 	const sheet = page.getByRole('dialog')
 	await expect(sheet.getByRole('group', { name: 'Agent' }).getByLabel('Name')).toBeVisible()
+	// Closing the sheet returns to the chat, which stays usable.
+	await page.keyboard.press('Escape')
+	await expect(sheet).toBeHidden()
+	await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
 })

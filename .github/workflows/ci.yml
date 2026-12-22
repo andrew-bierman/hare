@@ -90,7 +90,6 @@ jobs:
 
   e2e-hare-web:
     name: E2E (hare-web)
-    # Not required for merge. Playwright cannot install Chromium's system deps on ubuntu-latest (26.04) yet.
     runs-on: ubuntu-24.04
     env:
       WRANGLER_SEND_METRICS: false
@@ -157,16 +156,22 @@ jobs:
   test-notify:
     name: Test Status
     runs-on: ubuntu-latest
-    needs: [unit-tests, e2e-hare-web]
+    needs: [lint, typecheck, unit-tests, e2e-hare-web]
     if: always()
     steps:
-      - name: Check test results
+      - name: Check all required jobs succeeded
         run: |
-          if [[ "${{ needs.unit-tests.result }}" == "failure" ]]; then
-            echo "::error::Unit tests failed!"
+          failed=0
+          for entry in "lint:${{ needs.lint.result }}" "typecheck:${{ needs.typecheck.result }}" "unit-tests:${{ needs.unit-tests.result }}" "e2e-hare-web:${{ needs.e2e-hare-web.result }}"; do
+            name="${entry%%:*}"
+            result="${entry#*:}"
+            if [[ "$result" != "success" ]]; then
+              echo "::error::$name finished with result '$result' (expected 'success')."
+              failed=1
+            fi
+          done
+          if [[ "$failed" -ne 0 ]]; then
+            echo "::error::One or more required jobs did not succeed."
             exit 1
           fi
-          if [[ "${{ needs.e2e-hare-web.result }}" == "failure" ]]; then
-            echo "::warning::E2E tests had failures (may be flaky). Check the E2E (hare-web) job for details."
-          fi
-          echo "Tests check complete."
+          echo "All required jobs succeeded."
