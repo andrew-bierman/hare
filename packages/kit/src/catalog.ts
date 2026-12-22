@@ -213,6 +213,15 @@ export function defaultEffort(model: Pick<CatalogModel, 'efforts'>): ReasoningEf
 /** Default chat model and fallback for new agents/templates (cheapest priced tool-calling pair). */
 export const DEFAULT_CHAT_MODEL_ID = '@cf/google/gemma-4-26b-a4b-it'
 export const DEFAULT_FALLBACK_CHAT_MODEL_ID = '@cf/meta/llama-4-scout-17b-16e-instruct'
+/**
+ * The fallback a definition gets when it names none: the default chat model. A definition that wants a real
+ * failover leg names a different `model.fallbackId` (the two legs are the same model otherwise).
+ */
+export const DEFAULT_FALLBACK_MODEL_ID = DEFAULT_CHAT_MODEL_ID
+/** The speech-to-text model a definition gets when it names none. */
+export const DEFAULT_STT_MODEL_ID = '@cf/deepgram/flux'
+/** The text-to-speech model a definition gets when it names none. */
+export const DEFAULT_TTS_MODEL_ID = '@cf/deepgram/aura-1'
 /** Placeholder model id used before an agent definition has loaded. */
 export const UNSET_MODEL_ID = '@cf/hare/unset'
 /** Speech-to-text model id that selects the Nova-3 transcriber over Flux. */
@@ -367,6 +376,9 @@ export const TTS_SPEAKERS = {
 	],
 } as const satisfies Record<string, readonly string[]>
 export type TtsModelId = keyof typeof TTS_SPEAKERS
+
+/** The voice a definition starts on when it names none: the first voice of the default TTS model. */
+export const DEFAULT_TTS_SPEAKER = TTS_SPEAKERS[DEFAULT_TTS_MODEL_ID][0]
 
 /** The speakers a TTS model takes; empty for a model the voice pipeline does not drive. */
 export function ttsSpeakers(model: string): readonly string[] {

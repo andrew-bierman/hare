@@ -1,6 +1,10 @@
 import {
 	CAP_MODES,
 	type CapMode,
+	DEFAULT_FALLBACK_MODEL_ID,
+	DEFAULT_STT_MODEL_ID,
+	DEFAULT_TTS_MODEL_ID,
+	DEFAULT_TTS_SPEAKER,
 	isTimeZone,
 	REASONING_EFFORTS,
 	type ReasoningEffort,
@@ -43,10 +47,7 @@ export type ToolApprovalGroup = (typeof TOOL_APPROVAL_GROUPS)[number]
 
 // Defaults that let a definition stored before a field existed still parse. Whether the platform offers a
 // model (in model_catalog, priced, not deprecated) is checked on save against the live catalog, not here.
-export const DEFAULT_FALLBACK_MODEL = '@cf/google/gemma-4-26b-a4b-it'
-export const DEFAULT_STT_MODEL = '@cf/deepgram/flux'
-export const DEFAULT_TTS_MODEL = '@cf/deepgram/aura-1'
-export const DEFAULT_TTS_SPEAKER = 'asteria'
+// The default model and voice ids live in `@hare/kit`'s catalog: the one place a model id is written down (L5).
 
 /** Workers AI model id, `@cf/<author>/<model>` (or `@hf/…`). */
 export type WorkersAiModelId = `@cf/${string}` | `@hf/${string}`
@@ -86,7 +87,7 @@ export const AgentDefinitionV1 = z
 		model: z.strictObject({
 			id: ModelId,
 			/** Compaction summaries and the automatic fallback when `id` fails or times out (L4). */
-			fallbackId: ModelId.default(DEFAULT_FALLBACK_MODEL),
+			fallbackId: ModelId.default(DEFAULT_FALLBACK_MODEL_ID),
 			/** `provider-default` is explicit: shown as such, never as "no reasoning" (L1). */
 			reasoningEffort: z.enum([...REASONING_EFFORTS, PROVIDER_DEFAULT]).default(PROVIDER_DEFAULT),
 			/** After this the call is abandoned and `fallbackId` answers (L4). */
@@ -188,10 +189,10 @@ export const AgentDefinitionV1 = z
 				/** On by default; calls also need the org's `voice_enabled` (on unless a platform admin turns it off). */
 				enabled: z.boolean().default(true),
 				// Ids come from model_catalog (kind stt/tts) and are checked on save: no hardcoded lists (L5).
-				stt: z.strictObject({ model: ModelId.default(DEFAULT_STT_MODEL) }).prefault({}),
+				stt: z.strictObject({ model: ModelId.default(DEFAULT_STT_MODEL_ID) }).prefault({}),
 				tts: z
 					.strictObject({
-						model: ModelId.default(DEFAULT_TTS_MODEL),
+						model: ModelId.default(DEFAULT_TTS_MODEL_ID),
 						speaker: z.string().min(1).max(64).default(DEFAULT_TTS_SPEAKER),
 					})
 					.prefault({}),

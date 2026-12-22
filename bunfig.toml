@@ -87,6 +87,28 @@ files = ["packages/templates/src/**", "packages/kit/src/**"]
 	],
 }]
 
+# packages/definition/src: hardcoded model IDs + TODO. The rule matches a complete model id: the definition
+# package validates ids and names their prefixes, so a prefix alone is not a hardcoded id.
+[[lint.overrides]]
+files = ["packages/definition/src/**"]
+[lint.overrides.rules]
+"bun/no-restricted-text" = ["error", {
+	patterns = [
+		{ pattern = "\\b(?:TODO|FIXME|HACK)\\b(?!\\s*\\([^)]*#\\d+\\)|\\s*#\\d+|\\s+[^\\n]*#\\d+)", in = ["comments"], message = "TODO/FIXME/HACK without an issue reference; add (#123) or resolve it." },
+		{ pattern = "(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9]|claude-|gpt-|gemini-|deepseek|kimi|glm|qwen|llama)", in = ["strings", "templates"], message = "hardcodes a model id literal; read from the live catalog or import a default from @hare/kit." },
+	],
+}]
+
+# packages/definition/src tests name the models they exercise.
+[[lint.overrides]]
+files = ["packages/definition/src/**/*.test.ts"]
+[lint.overrides.rules]
+"bun/no-restricted-text" = ["error", {
+	patterns = [
+		{ pattern = "\\b(?:TODO|FIXME|HACK)\\b(?!\\s*\\([^)]*#\\d+\\)|\\s*#\\d+|\\s+[^\\n]*#\\d+)", in = ["comments"], message = "TODO/FIXME/HACK without an issue reference; add (#123) or resolve it." },
+	],
+}]
+
 # packages/kit/src: D1 raw SQL ban.
 [[lint.overrides]]
 files = ["packages/kit/src/**"]

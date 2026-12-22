@@ -66,6 +66,9 @@ export const apiV1Catalog = z.object({
 	),
 })
 
+/** One offered model, as the live catalog and the settings spec carry it. */
+export type CatalogModel = z.infer<typeof apiV1Catalog>['models'][number]
+
 /** `GET /api/v1/orgs/{orgId}/agents/{agentId}/definition`: the active version and effective settings. */
 export const apiV1AgentDefinition = z.object({
 	agent: z.object({

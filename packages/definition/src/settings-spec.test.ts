@@ -10,6 +10,7 @@ describe('buildSettingsSpec', () => {
 			canEdit: true,
 			sent,
 			catalog: fakeCatalog,
+			orgTimezone: 'UTC',
 		})
 
 		expect(spec.root).toBe('settings')
@@ -89,6 +90,7 @@ describe('buildSettingsSpec', () => {
 			canEdit: true,
 			sent,
 			catalog: fakeCatalog,
+			orgTimezone: 'UTC',
 		})
 		const options = spec.elements['model.id']?.props.options as Array<{
 			value: string
@@ -122,6 +124,7 @@ describe('buildSettingsSpec', () => {
 			canEdit: true,
 			sent,
 			catalog: { ...fakeCatalog, chat: [...fakeCatalog.chat, custom] },
+			orgTimezone: 'UTC',
 		})
 		const options = spec.elements['model.id']?.props.options as Array<{
 			value: string
@@ -151,6 +154,7 @@ describe('buildSettingsSpec', () => {
 			canEdit: false,
 			sent,
 			catalog: fakeCatalog,
+			orgTimezone: 'UTC',
 		})
 		const firstChildId = spec.elements.settings?.children?.[0]
 		expect(firstChildId).toBeDefined()
@@ -172,6 +176,7 @@ describe('buildSettingsSpec', () => {
 			canEdit: true,
 			sent,
 			catalog: fakeCatalog,
+			orgTimezone: 'UTC',
 		})
 		expect(spec).toMatchSnapshot()
 	})

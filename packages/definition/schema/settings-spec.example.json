@@ -24,8 +24,8 @@
 							"detail": "$0.50 in · $1.20 out per M tokens"
 						},
 						{
-							"value": "@cf/openai/gpt-oss-120b",
-							"label": "GPT-OSS 120B",
+							"value": "@cf/meta/llama-4-scout-17b-16e-instruct",
+							"label": "llama-4-scout-17b-16e-instruct",
 							"detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens"
 						}
 					]
@@ -102,7 +102,7 @@
 									"detail": null
 								}
 							],
-							"@cf/openai/gpt-oss-120b": [
+							"@cf/meta/llama-4-scout-17b-16e-instruct": [
 								{
 									"value": "low",
 									"label": "low",
@@ -123,7 +123,7 @@
 				"type": "Picker",
 				"props": {
 					"label": "Fallback model",
-					"hint": "Answers when the chat model fails or times out, and writes compaction summaries.",
+					"hint": "Answers when the chat model fails or times out, and writes compaction summaries. Reasoning effort sent: Low.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/model/fallbackId"
@@ -135,8 +135,8 @@
 							"detail": "$0.50 in · $1.20 out per M tokens"
 						},
 						{
-							"value": "@cf/openai/gpt-oss-120b",
-							"label": "GPT-OSS 120B",
+							"value": "@cf/meta/llama-4-scout-17b-16e-instruct",
+							"label": "llama-4-scout-17b-16e-instruct",
 							"detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens"
 						}
 					]
@@ -146,7 +146,7 @@
 				"type": "Stepper",
 				"props": {
 					"label": "Request timeout (seconds)",
-					"hint": "After this the call is abandoned and the fallback model answers.",
+					"hint": "A model call that has not answered within this time is abandoned; the fallback model answers when the call failed before it produced output.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/model/requestTimeoutMs"
@@ -162,7 +162,7 @@
 				"type": "Toggle",
 				"props": {
 					"label": "Session affinity",
-					"hint": "Route a thread's turns to the same replica so its prompt prefix stays cached.",
+					"hint": "Route a thread's turns to the same replica so its prompt prefix stays cached. Effective: Replica affinity (x-session-affinity).",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/model/sessionAffinity"
@@ -322,7 +322,7 @@
 				"type": "Stepper",
 				"props": {
 					"label": "Daily spend cap (USD)",
-					"hint": "The most this agent may be charged in a day, in its time zone, as billed (markup included). A turn stops after the step that reaches it; 0 stops every turn.",
+					"hint": "The most this agent may be charged in a day, as billed (markup included). The day starts at midnight in the organization's billing time zone (UTC). A turn stops after the step that reaches it; 0 stops every turn.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/limits/dailyCapUsd"
@@ -377,7 +377,7 @@
 				"type": "TextField",
 				"props": {
 					"label": "Time zone",
-					"hint": "IANA name, e.g. America/New_York.",
+					"hint": "IANA name, e.g. America/New_York. Reminders and scheduled tasks use it; the daily spend cap follows the organization's billing time zone.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/timezone"
@@ -600,10 +600,10 @@
 				]
 			},
 			"responseSchema": {
-				"type": "Unknown",
+				"type": "Notice",
 				"props": {
-					"label": "Response schema (JSON Schema)",
-					"hint": "Optional draft 2020-12 or draft-07 JSON Schema (root object or array, max 16 KiB) enforced on scheduled, webhook event, API, and sub-agent runs."
+					"text": "No response schema: non-chat turns answer with plain text. Edit it on the web.",
+					"tone": "info"
 				}
 			},
 			"section-chat-3": {
@@ -703,6 +703,121 @@
 					"integer": true
 				}
 			},
+			"tools.approval.webSearch": {
+				"type": "Picker",
+				"props": {
+					"label": "Web search approval",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/tools/approval/webSearch"
+					},
+					"options": [
+						{
+							"value": "always",
+							"label": "Always: runs without asking",
+							"detail": null
+						},
+						{
+							"value": "ask",
+							"label": "Ask: waits for approval before running",
+							"detail": null
+						}
+					]
+				}
+			},
+			"tools.approval.webFetch": {
+				"type": "Picker",
+				"props": {
+					"label": "Web fetch approval",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/tools/approval/webFetch"
+					},
+					"options": [
+						{
+							"value": "always",
+							"label": "Always: runs without asking",
+							"detail": null
+						},
+						{
+							"value": "ask",
+							"label": "Ask: waits for approval before running",
+							"detail": null
+						}
+					]
+				}
+			},
+			"tools.approval.reminders": {
+				"type": "Picker",
+				"props": {
+					"label": "Reminders approval",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/tools/approval/reminders"
+					},
+					"options": [
+						{
+							"value": "always",
+							"label": "Always: runs without asking",
+							"detail": null
+						},
+						{
+							"value": "ask",
+							"label": "Ask: waits for approval before running",
+							"detail": null
+						}
+					]
+				}
+			},
+			"tools.approval.historySearch": {
+				"type": "Picker",
+				"props": {
+					"label": "History search approval",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/tools/approval/historySearch"
+					},
+					"options": [
+						{
+							"value": "always",
+							"label": "Always: runs without asking",
+							"detail": null
+						},
+						{
+							"value": "ask",
+							"label": "Ask: waits for approval before running",
+							"detail": null
+						}
+					]
+				}
+			},
+			"tools.approval.workspace": {
+				"type": "Picker",
+				"props": {
+					"label": "Workspace approval",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/tools/approval/workspace"
+					},
+					"options": [
+						{
+							"value": "always",
+							"label": "Always: runs without asking",
+							"detail": null
+						},
+						{
+							"value": "ask",
+							"label": "Ask: waits for approval before running",
+							"detail": null
+						}
+					]
+				}
+			},
 			"section-tools-0": {
 				"type": "Section",
 				"props": {
@@ -716,7 +831,12 @@
 					"tools.reminders",
 					"tools.historySearch",
 					"tools.workspace",
-					"tools.maxResultChars"
+					"tools.maxResultChars",
+					"tools.approval.webSearch",
+					"tools.approval.webFetch",
+					"tools.approval.reminders",
+					"tools.approval.historySearch",
+					"tools.approval.workspace"
 				]
 			},
 			"page-tools": {
@@ -749,7 +869,7 @@
 					"options": [
 						{
 							"value": "@cf/deepgram/aura-1",
-							"label": "Aura 1",
+							"label": "aura-1",
 							"detail": "$0.01 per 1k characters"
 						}
 					]
@@ -775,8 +895,8 @@
 									"detail": null
 								},
 								{
-									"value": "luna",
-									"label": "luna",
+									"value": "angus",
+									"label": "angus",
 									"detail": null
 								}
 							]
@@ -796,7 +916,7 @@
 					"options": [
 						{
 							"value": "@cf/deepgram/flux",
-							"label": "Flux",
+							"label": "flux",
 							"detail": "$0.00 per minute"
 						}
 					]
@@ -948,7 +1068,7 @@
 				"description": "",
 				"model": {
 					"id": "@cf/google/gemma-4-26b-a4b-it",
-					"fallbackId": "@cf/google/gemma-4-26b-a4b-it",
+					"fallbackId": "@cf/meta/llama-4-scout-17b-16e-instruct",
 					"reasoningEffort": "provider-default",
 					"requestTimeoutMs": 60000,
 					"sessionAffinity": true,
