@@ -29,12 +29,47 @@ export function redactToolResult(
 	if (seen.has(output)) return output
 	seen.add(output)
 	if (Array.isArray(output)) return output.map((item) => redactToolResult(item, secrets, seen))
+	if (output instanceof URL) return redact(output.toString(), secrets)
+	if (output instanceof Headers) {
+		const lines: string[] = []
+		output.forEach((value, key) => {
+			lines.push(`${key}: ${redact(value, secrets)}`)
+		})
+		return lines.join('\n')
+	}
 	if (output instanceof Error) {
-		const copy = new Error(redact(output.message, secrets))
-		copy.name = output.name
-		if (output.stack) copy.stack = redact(output.stack, secrets)
+		const copy = Object.create(Object.getPrototypeOf(output)) as Error & Record<string, unknown>
+		Object.defineProperty(copy, 'name', {
+			value: output.name,
+			configurable: true,
+			writable: true,
+			enumerable: false,
+		})
+		Object.defineProperty(copy, 'message', {
+			value: redact(output.message, secrets),
+			configurable: true,
+			writable: true,
+			enumerable: false,
+		})
+		if (output.stack) {
+			Object.defineProperty(copy, 'stack', {
+				value: redact(output.stack, secrets),
+				configurable: true,
+				writable: true,
+				enumerable: false,
+			})
+		}
 		if ('cause' in output && output.cause !== undefined) {
-			copy.cause = redactToolResult(output.cause, secrets, seen)
+			Object.defineProperty(copy, 'cause', {
+				value: redactToolResult(output.cause, secrets, seen),
+				configurable: true,
+				writable: true,
+				enumerable: false,
+			})
+		}
+		for (const [key, value] of Object.entries(output)) {
+			if (key === 'name' || key === 'message' || key === 'stack' || key === 'cause') continue
+			copy[key] = redactToolResult(value, secrets, seen)
 		}
 		return copy
 	}

@@ -14,7 +14,9 @@ const SECRET_QUERY_KEY =
 function isSecretQueryParam(key: string, value: string): boolean {
 	return (
 		SECRET_QUERY_KEY.test(key) ||
-		/(?:token|secret|password|passwd|api_?key|credential)/i.test(key) ||
+		/(?:api[_-]?key|token|secret|password|passwd|credential|(?:^|[_-])auth(?:[_-]|$)|(?:^|[_-])sig(?:nature)?(?:[_-]|$))/i.test(
+			key,
+		) ||
 		redact(value) !== value
 	)
 }
@@ -78,6 +80,7 @@ export function otlpEndpointProblem(
 	const problem = mcpUrlProblem(url, options)
 	if (problem) return problem
 	const parsed = new URL(url)
+	if (parsed.hash || url.includes('#')) return 'Remove fragments from the OTLP endpoint URL'
 	for (const [key, value] of parsed.searchParams.entries()) {
 		if (isSecretQueryParam(key, value)) {
 			return 'Remove credentials from the OTLP endpoint URL query string'
@@ -99,6 +102,7 @@ export function maskEndpointCredentials(url: string): string {
 	}
 	if (parsed.username) parsed.username = '***'
 	if (parsed.password) parsed.password = '***'
+	parsed.hash = ''
 	for (const [key, value] of [...parsed.searchParams.entries()]) {
 		if (isSecretQueryParam(key, value)) {
 			parsed.searchParams.set(key, '***')

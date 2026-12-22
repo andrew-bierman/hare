@@ -98,16 +98,46 @@ describe('otlpEndpointProblem', () => {
 				hosted,
 			),
 		).toMatch('query string')
+		expect(
+			otlpEndpointProblem('https://otel.example.com/v1/traces?api-key=abc123', hosted),
+		).toMatch('query string')
+		expect(
+			otlpEndpointProblem('https://otel.example.com/v1/traces?x_api-key=abc123', hosted),
+		).toMatch('query string')
+		expect(otlpEndpointProblem('https://otel.example.com/v1/traces?x-auth=abc123', hosted)).toMatch(
+			'query string',
+		)
+		expect(
+			otlpEndpointProblem('https://otel.example.com/v1/traces?hmac_sig=abc123', hosted),
+		).toMatch('query string')
+		expect(
+			otlpEndpointProblem('https://otel.example.com/v1/traces?x-signature=abc123', hosted),
+		).toMatch('query string')
+		expect(
+			otlpEndpointProblem('https://otel.example.com/v1/traces?author=alice', hosted),
+		).toBeNull()
+	})
+
+	it('rejects URL fragments', () => {
+		expect(otlpEndpointProblem('https://otel.example.com/v1/traces#secret=abc123', hosted)).toMatch(
+			'fragment',
+		)
+		expect(otlpEndpointProblem('https://otel.example.com/v1/traces#', hosted)).toMatch('fragment')
 	})
 })
 
 describe('maskEndpointCredentials', () => {
-	it('masks userinfo and secret-looking query parameters', () => {
+	it('masks userinfo, secret-looking query parameters, and strips fragments', () => {
 		expect(
 			maskEndpointCredentials(
 				'https://user:pass@otel.example.com/v1/traces?token=supersecret&dataset=prod',
 			),
 		).toBe('https://***:***@otel.example.com/v1/traces?token=***&dataset=prod')
+		expect(
+			maskEndpointCredentials(
+				'https://otel.example.com/v1/traces?api-key=abc&x_auth=def&hmac_sig=ghi#secret=frag',
+			),
+		).toBe('https://otel.example.com/v1/traces?api-key=***&x_auth=***&hmac_sig=***')
 		expect(maskEndpointCredentials('https://otel.example.com/v1/traces')).toBe(
 			'https://otel.example.com/v1/traces',
 		)

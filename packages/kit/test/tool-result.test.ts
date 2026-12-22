@@ -75,4 +75,47 @@ describe('redactToolResult', () => {
 		expect(result.set.has(`key=${REDACTED}`)).toBe(true)
 		expect(result.set.has('safe')).toBe(true)
 	})
+
+	it('clones Error subclasses with custom enumerable props and renders URL/Headers as strings', () => {
+		class HttpError extends Error {
+			status: number
+			detail: string
+			constructor(message: string, status: number, detail: string) {
+				super(message)
+				this.name = 'HttpError'
+				this.status = status
+				this.detail = detail
+			}
+		}
+
+		const token = 'sk-proj-1234567890abcdef1234567890'
+		const err = new HttpError(`Oops ${token}`, 401, `bad key ${token}`)
+		const url = new URL(`https://api.example.com/v1/data?token=${token}`)
+		const headers = new Headers({
+			authorization: `Bearer ${token}`,
+			'x-request-id': 'req_123',
+		})
+
+		const result = redactToolResult({ err, url, headers }) as {
+			err: HttpError
+			url: string
+			headers: string
+		}
+
+		expect(result.err).toBeInstanceOf(HttpError)
+		expect(result.err).toBeInstanceOf(Error)
+		expect(result.err.name).toBe('HttpError')
+		expect(result.err.message).toBe(`Oops ${REDACTED}`)
+		expect(result.err.status).toBe(401)
+		expect(result.err.detail).toBe(`bad key ${REDACTED}`)
+		expect(Object.keys(result.err)).toEqual(['status', 'detail'])
+
+		expect(typeof result.url).toBe('string')
+		expect(result.url).toBe(`https://api.example.com/v1/data?token=${REDACTED}`)
+
+		expect(typeof result.headers).toBe('string')
+		expect(result.headers).toContain(`authorization: Bearer ${REDACTED}`)
+		expect(result.headers).toContain('x-request-id: req_123')
+		expect(result.headers).not.toContain(token)
+	})
 })
