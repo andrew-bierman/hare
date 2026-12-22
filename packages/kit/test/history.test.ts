@@ -1,7 +1,8 @@
 import type { UIMessage } from 'ai'
 import { describe, expect, it } from 'vitest'
-import { type HistoryStore, messageTimes, pageRawHistory } from '../src/history'
+import { type HistoryStore, messageTimes, pageRawHistory, sqlHistoryStore } from '../src/history'
 import { searchThread, snippet } from '../src/search'
+import type { Sql } from '../src/sql'
 
 const message = (id: string, text = id): UIMessage => ({
 	id,
@@ -104,5 +105,115 @@ describe('thread search', () => {
 		expect(around).toContain('deployment failed')
 		expect(snippet('We are deploying now', 'deployed')).toContain('deploying')
 		expect(snippet('nothing here', 'zzz')).toBe('nothing here')
+	})
+})
+
+describe('sqlHistoryStore', () => {
+	interface Row {
+		session_id: string
+		id: string
+		seq: number
+		parent_id: string | null
+		content: string
+		content_chunks: number
+		created_at: number
+	}
+	interface Chunk {
+		session_id: string
+		id: string
+		idx: number
+		content: string
+	}
+
+	function fakeSql(rows: Row[], chunks: Chunk[] = []): Sql {
+		return ((strings: TemplateStringsArray, ...values: unknown[]) => {
+			const query = strings.join('?').replace(/\s+/g, ' ').trim()
+			if (query.startsWith('SELECT id FROM cf_agents_session_messages')) {
+				const sessionId = values[0]
+				return rows
+					.filter((r) => r.session_id === sessionId)
+					.sort((a, b) => b.seq - a.seq)
+					.slice(0, 1)
+					.map((r) => ({ id: r.id }))
+			}
+			if (
+				query.startsWith(
+					'SELECT id, parent_id, content, content_chunks FROM cf_agents_session_messages',
+				)
+			) {
+				const [sessionId, id] = values
+				return rows.filter((r) => r.session_id === sessionId && r.id === id)
+			}
+			if (query.startsWith('SELECT content FROM cf_agents_session_message_chunks')) {
+				const [sessionId, id] = values
+				return chunks
+					.filter((c) => c.session_id === sessionId && c.id === id)
+					.sort((a, b) => a.idx - b.idx)
+					.map((c) => ({ content: c.content }))
+			}
+			if (query.startsWith('SELECT created_at FROM cf_agents_session_messages')) {
+				const [sessionId, id] = values
+				return rows
+					.filter((r) => r.session_id === sessionId && r.id === id)
+					.map((r) => ({ created_at: r.created_at }))
+			}
+			throw new Error(`Unexpected query: ${query}`)
+		}) as Sql
+	}
+
+	it('scopes leaf, row, chunk, and createdAt reads to the requested session', () => {
+		const part1 = '{"id":"m1","role":"user","parts":[{"type":"text","text":"hel'
+		const part2 = 'lo"},{"type":"text","text":" world"}]}'
+		const sql = fakeSql(
+			[
+				{
+					session_id: 's1',
+					id: 'm1',
+					seq: 1,
+					parent_id: null,
+					content: part1,
+					content_chunks: 1,
+					created_at: 1111,
+				},
+				{
+					session_id: 's2',
+					id: 'm1',
+					seq: 9,
+					parent_id: null,
+					content: JSON.stringify(message('m1', 'other-session')),
+					content_chunks: 0,
+					created_at: 9999,
+				},
+				{
+					session_id: 's2',
+					id: 's2-leaf',
+					seq: 10,
+					parent_id: 'm1',
+					content: JSON.stringify(message('s2-leaf', 'other')),
+					content_chunks: 0,
+					created_at: 10_000,
+				},
+			],
+			[
+				{ session_id: 's1', id: 'm1', idx: 0, content: part2 },
+				{ session_id: 's2', id: 'm1', idx: 0, content: 'LEAK' },
+			],
+		)
+
+		const store = sqlHistoryStore(sql, 's1')
+		expect(store.leaf()).toBe('m1')
+		expect(store.row('s2-leaf')).toBeUndefined()
+		expect(store.createdAt('s2-leaf')).toBeUndefined()
+		expect(store.createdAt('m1')).toBe(1111)
+		expect(pageRawHistory(store).messages).toEqual([
+			{
+				id: 'm1',
+				role: 'user',
+				parts: [
+					{ type: 'text', text: 'hello' },
+					{ type: 'text', text: ' world' },
+				],
+			},
+		])
 	})
 })

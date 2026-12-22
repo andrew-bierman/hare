@@ -85,7 +85,12 @@ export function messageTimes(store: HistoryStore, ids: readonly string[]) {
 	return times
 }
 
-/** The store over a Durable Object's session tables, for one session. */
+/**
+ * The store over a Durable Object's session tables, for one session.
+ * Upstream gap (agents 0.37.1 / @cloudflare/think 0.26.0): public Session reads apply compaction
+ * overlays (no Session.rawHistory() / includeCompacted option) and omit createdAt from
+ * SessionMessage, SessionRowStat, and runtime SessionsCore.search() rows (SearchResult types it optional).
+ */
 export function sqlHistoryStore(sql: Sql, sessionId: string): HistoryStore {
 	return {
 		leaf() {
