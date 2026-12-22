@@ -1,5 +1,5 @@
-// Scheduled tasks for an agent: cron prompts that fire as gated, metered turns.
-// Stored per agent instance (Durable Object); the owner edits them here.
+// Scheduled tasks for an agent: recurring prompts that fire as gated, metered turns.
+// Stored per agent instance (Durable Object) via the Agents SDK Scheduler; the owner edits them here.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly } from '@tanstack/react-router'
 import { Suspense, useState } from 'react'
@@ -87,7 +87,7 @@ function SchedulesEditor({
 	const schedules: ScheduleRow[] = query.data ?? []
 	const [name, setName] = useState('')
 	const [prompt, setPrompt] = useState('')
-	const [cron, setCron] = useState('')
+	const [scheduleExpr, setScheduleExpr] = useState('')
 	const [timezone, setTimezone] = useState(defaultTimezone)
 	const [editingId, setEditingId] = useState<string | null>(null)
 
@@ -95,16 +95,16 @@ function SchedulesEditor({
 		setEditingId(null)
 		setName('')
 		setPrompt('')
-		setCron('')
+		setScheduleExpr('')
 		setTimezone(defaultTimezone)
 	}
 
-	const startEdit = (schedule: ScheduleRow) => {
-		setEditingId(schedule.id)
-		setName(schedule.name)
-		setPrompt(schedule.prompt)
-		setCron(schedule.cron)
-		setTimezone(schedule.timezone)
+	const startEdit = (item: ScheduleRow) => {
+		setEditingId(item.id)
+		setName(item.name)
+		setPrompt(item.prompt)
+		setScheduleExpr(item.schedule)
+		setTimezone(item.timezone ?? defaultTimezone)
 	}
 
 	const refresh = () =>
@@ -115,7 +115,7 @@ function SchedulesEditor({
 			hare.agent.stub.createScheduledTask({
 				name,
 				prompt,
-				cron,
+				schedule: scheduleExpr,
 				timezone: timezone.trim() || undefined,
 			}),
 		onSuccess: () => {
@@ -132,7 +132,7 @@ function SchedulesEditor({
 			id: string
 			name?: string
 			prompt?: string
-			cron?: string
+			schedule?: string
 			timezone?: string
 			enabled?: boolean
 		}) => hare.agent.stub.updateScheduledTask({ ...input }),
@@ -163,7 +163,7 @@ function SchedulesEditor({
 				id: editingId,
 				name,
 				prompt,
-				cron,
+				schedule: scheduleExpr,
 				timezone: timezone.trim() || undefined,
 			})
 		} else {
@@ -189,7 +189,8 @@ function SchedulesEditor({
 								</span>
 							</div>
 							<p className="mt-1 text-sm text-muted-foreground">
-								{schedule.cron} · {schedule.timezone}
+								{schedule.schedule}
+								{schedule.timezone ? ` · ${schedule.timezone}` : ''}
 							</p>
 							{schedule.lastError && (
 								<p className="mt-1 text-sm text-destructive">
@@ -244,16 +245,18 @@ function SchedulesEditor({
 						/>
 					</Field>
 					<Field>
-						<FieldLabel htmlFor="schedule-cron">Cron expression</FieldLabel>
+						<FieldLabel htmlFor="schedule-expression">Schedule</FieldLabel>
 						<Input
-							id="schedule-cron"
-							value={cron}
-							onChange={(e) => setCron(e.target.value)}
-							placeholder="0 8 * * *"
+							id="schedule-expression"
+							value={scheduleExpr}
+							onChange={(e) => setScheduleExpr(e.target.value)}
+							placeholder="every day at 09:00"
 						/>
 						<FieldDescription>
-							Five fields, evaluated in the schedule&apos;s timezone. Minimum interval:{' '}
-							{minIntervalMinutes} minutes. At most {maxPerAgent} schedules per agent.
+							Supports &quot;every 15 minutes&quot;, &quot;every 2 hours&quot;, &quot;every day at
+							09:00&quot;, &quot;every weekday at 09:00&quot;, or &quot;every week on mon,thu at
+							18:30&quot;. Minimum interval: {minIntervalMinutes} minutes. At most {maxPerAgent}{' '}
+							schedules per agent.
 						</FieldDescription>
 					</Field>
 					<Field>
@@ -267,7 +270,7 @@ function SchedulesEditor({
 					</Field>
 					<div className="flex gap-2">
 						<Button
-							disabled={saving || !name.trim() || !prompt.trim() || !cron.trim()}
+							disabled={saving || !name.trim() || !prompt.trim() || !scheduleExpr.trim()}
 							onClick={submitForm}
 						>
 							{saving && <Spinner />}

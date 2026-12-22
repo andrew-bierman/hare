@@ -37,14 +37,14 @@ export interface HareChatCallables {
 	createScheduledTask(input: {
 		name: string
 		prompt: string
-		cron: string
+		schedule: string
 		timezone?: string
 	}): Promise<ScheduledTaskRow>
 	updateScheduledTask(input: {
 		id: string
 		name?: string
 		prompt?: string
-		cron?: string
+		schedule?: string
 		timezone?: string
 		enabled?: boolean
 	}): Promise<ScheduledTaskRow>
@@ -56,8 +56,8 @@ export interface ScheduledTaskRow {
 	id: string
 	name: string
 	prompt: string
-	cron: string
-	timezone: string
+	schedule: string
+	timezone: string | null
 	enabled: boolean
 	nextRunAt: number | null
 	lastRunAt: number | null

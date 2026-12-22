@@ -1830,8 +1830,8 @@ interface ScheduledTaskRow {
 	id: string
 	name: string
 	prompt: string
-	cron: string
-	timezone: string
+	schedule: string
+	timezone: string | null
 	enabled: boolean
 	nextRunAt: number | null
 	lastRunAt: number | null
@@ -1874,7 +1874,7 @@ async function connectAs(options: { agentId: string; userId: string; orgId: stri
 }
 
 describe('scheduled tasks', () => {
-	it('supports owner CRUD via DO RPCs and enforces org membership and owner-only writes', async () => {
+	it('supports owner CRUD via DO RPCs, validates via SDK, and enforces org membership and owner-only writes', async () => {
 		const orgA = await seedBillingOrg({ balance: 1_000_000 })
 		const orgB = await seedBillingOrg({ balance: 1_000_000 })
 		const ownerId = `owner-${crypto.randomUUID()}`
@@ -1891,7 +1891,7 @@ describe('scheduled tasks', () => {
 		await expect(call(outsider.ws, 'listScheduledTasks')).rejects.toThrow(/not a member/i)
 		await expect(
 			call(outsider.ws, 'createScheduledTask', [
-				{ name: 'Intrude', prompt: 'hi', cron: '0 9 * * *' },
+				{ name: 'Intrude', prompt: 'hi', schedule: 'every day at 09:00' },
 			]),
 		).rejects.toThrow(/owner/i)
 		outsider.ws.close()
@@ -1901,7 +1901,7 @@ describe('scheduled tasks', () => {
 		expect(await call<ScheduledTaskRow[]>(member.ws, 'listScheduledTasks')).toEqual([])
 		await expect(
 			call(member.ws, 'createScheduledTask', [
-				{ name: 'Member task', prompt: 'hi', cron: '0 9 * * *' },
+				{ name: 'Member task', prompt: 'hi', schedule: 'every day at 09:00' },
 			]),
 		).rejects.toThrow(/owner/i)
 		await expect(
@@ -1912,15 +1912,28 @@ describe('scheduled tasks', () => {
 		)
 		member.ws.close()
 
-		// Owner can create, list, update (pause/resume/edit), and delete.
+		// Owner: invalid expression or timezone is rejected by the SDK's own parser without persisting.
 		const owner = await connectAs({ agentId, userId: ownerId, orgId: orgA })
+		await expect(
+			call(owner.ws, 'createScheduledTask', [
+				{ name: 'Bad DSL', prompt: 'hi', schedule: 'not a valid schedule' },
+			]),
+		).rejects.toThrow(/unsupported schedule/i)
+		await expect(
+			call(owner.ws, 'createScheduledTask', [
+				{ name: 'Bad TZ', prompt: 'hi', schedule: 'every day at 09:00', timezone: 'Not/AZone' },
+			]),
+		).rejects.toThrow(/invalid timezone/i)
+		expect(await call<ScheduledTaskRow[]>(owner.ws, 'listScheduledTasks')).toEqual([])
+
+		// Owner can create, list, update (pause/resume/edit), and delete.
 		const created = await call<ScheduledTaskRow>(owner.ws, 'createScheduledTask', [
-			{ name: 'Morning brief', prompt: 'Summarize updates', cron: '0 9 * * *' },
+			{ name: 'Morning brief', prompt: 'Summarize updates', schedule: 'every day at 09:00' },
 		])
 		expect(created).toMatchObject({
 			name: 'Morning brief',
 			prompt: 'Summarize updates',
-			cron: '0 9 * * *',
+			schedule: 'every day at 09:00',
 			timezone: 'America/New_York',
 			enabled: true,
 			lastRunAt: null,
@@ -1931,6 +1944,7 @@ describe('scheduled tasks', () => {
 		const listed = await call<ScheduledTaskRow[]>(owner.ws, 'listScheduledTasks')
 		expect(listed).toHaveLength(1)
 		expect(listed[0]?.id).toBe(created.id)
+		expect(listed[0]?.nextRunAt).toBe(created.nextRunAt)
 
 		const paused = await call<ScheduledTaskRow>(owner.ws, 'updateScheduledTask', [
 			{ id: created.id, enabled: false },
@@ -1939,11 +1953,17 @@ describe('scheduled tasks', () => {
 		expect(paused.nextRunAt).toBeNull()
 
 		const resumed = await call<ScheduledTaskRow>(owner.ws, 'updateScheduledTask', [
-			{ id: created.id, enabled: true, name: 'Daily digest', cron: '30 8 * * *' },
+			{
+				id: created.id,
+				enabled: true,
+				name: 'Weekly digest',
+				schedule: 'every week on mon,thu at 18:30 in Europe/London',
+			},
 		])
 		expect(resumed.enabled).toBe(true)
-		expect(resumed.name).toBe('Daily digest')
-		expect(resumed.cron).toBe('30 8 * * *')
+		expect(resumed.name).toBe('Weekly digest')
+		expect(resumed.schedule).toBe('every week on mon,thu at 18:30 in Europe/London')
+		expect(resumed.timezone).toBe('Europe/London')
 		expect(resumed.nextRunAt).toBeGreaterThan(Date.now())
 
 		expect(await call(owner.ws, 'deleteScheduledTask', [{ id: created.id }])).toEqual({
@@ -1966,7 +1986,9 @@ describe('scheduled tasks', () => {
 		)
 		const offWs = await connectAs({ agentId: offAgent, userId: ownerId, orgId })
 		await expect(
-			call(offWs.ws, 'createScheduledTask', [{ name: 'Blocked', prompt: 'hi', cron: '0 9 * * *' }]),
+			call(offWs.ws, 'createScheduledTask', [
+				{ name: 'Blocked', prompt: 'hi', schedule: 'every day at 09:00' },
+			]),
 		).rejects.toThrow(/turned off/i)
 		offWs.ws.close()
 
@@ -1979,18 +2001,27 @@ describe('scheduled tasks', () => {
 		const { ws } = await connectAs({ agentId: limitedAgent, userId: ownerId, orgId })
 		await expect(
 			call(ws, 'createScheduledTask', [
-				{ name: 'Too frequent', prompt: 'hi', cron: '*/10 * * * *' },
+				{ name: 'Too frequent', prompt: 'hi', schedule: 'every 10 minutes' },
 			]),
 		).rejects.toThrow(/at least every 15 minutes/i)
 
 		const task = await call<ScheduledTaskRow>(ws, 'createScheduledTask', [
-			{ name: 'First', prompt: 'Check status', cron: '*/15 * * * *' },
+			{
+				name: 'First',
+				prompt: 'Check status',
+				schedule: 'every 15 minutes',
+				timezone: 'America/New_York',
+			},
 		])
+		expect(task.timezone).toBeNull()
+		expect(task.nextRunAt).toBeGreaterThan(Date.now())
 		await expect(
-			call(ws, 'createScheduledTask', [{ name: 'Second', prompt: 'Overflow', cron: '0 9 * * *' }]),
+			call(ws, 'createScheduledTask', [
+				{ name: 'Second', prompt: 'Overflow', schedule: 'every day at 09:00' },
+			]),
 		).rejects.toThrow(/already has 1 scheduled tasks/i)
 
-		// Turning the kill switch off after creation prevents runScheduledTask from running a turn.
+		// Turning the kill switch off after creation prevents runScheduledTaskForTest from running a turn.
 		await publish(
 			limitedAgent,
 			definition({ schedules: { enabled: false, maxPerAgent: 1, minIntervalMinutes: 15 } }),
@@ -1999,13 +2030,7 @@ describe('scheduled tasks', () => {
 			env.HareChat as unknown as DurableObjectNamespace<TestHareChat>,
 			connectInstanceName(limitedAgent, ownerId),
 		)
-		await stub.runScheduledTask({
-			id: task.id,
-			name: task.name,
-			prompt: task.prompt,
-			cron: task.cron,
-			timezone: task.timezone,
-		})
+		await stub.runScheduledTaskForTest(task.id)
 		const [afterOff] = await call<ScheduledTaskRow[]>(ws, 'listScheduledTasks')
 		expect(afterOff?.lastError).toMatch(/turned off/i)
 		expect(afterOff?.lastRunAt).not.toBeNull()
@@ -2021,19 +2046,13 @@ describe('scheduled tasks', () => {
 		const agentId = await seedAgent(definition(), 'active', orgId)
 		const { ws } = await connectAs({ agentId, userId: ownerId, orgId })
 		const task = await call<ScheduledTaskRow>(ws, 'createScheduledTask', [
-			{ name: 'Status check', prompt: 'Report status', cron: '0 9 * * *' },
+			{ name: 'Status check', prompt: 'Report status', schedule: 'every day at 09:00' },
 		])
 		const stub = await getAgentByName(
 			env.HareChat as unknown as DurableObjectNamespace<TestHareChat>,
 			connectInstanceName(agentId, ownerId),
 		)
-		await stub.runScheduledTask({
-			id: task.id,
-			name: task.name,
-			prompt: task.prompt,
-			cron: task.cron,
-			timezone: task.timezone,
-		})
+		await stub.runScheduledTaskForTest(task.id)
 
 		await vi.waitFor(async () => {
 			const turns = await call<Array<{ origin: string }>>(ws, 'getTurns', [5])
@@ -2043,7 +2062,7 @@ describe('scheduled tasks', () => {
 		const [afterRun] = await call<ScheduledTaskRow[]>(ws, 'listScheduledTasks')
 		expect(afterRun?.lastError).toBeNull()
 		expect(afterRun?.lastRunAt).not.toBeNull()
-		expect(afterRun?.nextRunAt).toBeGreaterThan(task.nextRunAt!)
+		expect(afterRun?.nextRunAt).toBe(task.nextRunAt)
 
 		// Now tighten the agent to soft_events with a $0 event hard ceiling: scheduled runs are refused
 		// and record lastError instead of throwing unhandled.
@@ -2053,16 +2072,44 @@ describe('scheduled tasks', () => {
 				limits: { dailyCapUsd: 0, capMode: 'soft_events', eventHardCeilingUsd: 0 },
 			}),
 		)
-		await stub.runScheduledTask({
-			id: task.id,
-			name: task.name,
-			prompt: task.prompt,
-			cron: task.cron,
-			timezone: task.timezone,
-		})
+		await stub.runScheduledTaskForTest(task.id, Date.now() + 1000)
 		const [afterCap] = await call<ScheduledTaskRow[]>(ws, 'listScheduledTasks')
 		expect(afterCap?.lastError).toMatch(/daily|cap|ceiling/i)
 		expect(await call<Array<{ origin: string }>>(ws, 'getTurns', [5])).toHaveLength(1)
+		ws.close()
+	})
+
+	it('computes wall-clock nextRunAt in the target timezone via the SDK Scheduler', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		const ownerId = `owner-${crypto.randomUUID()}`
+		await seedMember({ orgId, userId: ownerId, role: 'owner' })
+		const agentId = await seedAgent(definition({ timezone: 'America/New_York' }), 'active', orgId)
+		const { ws } = await connectAs({ agentId, userId: ownerId, orgId })
+
+		const ny = await call<ScheduledTaskRow>(ws, 'createScheduledTask', [
+			{ name: 'NY 02:30', prompt: 'Check NY', schedule: 'every day at 02:30' },
+		])
+		const lh = await call<ScheduledTaskRow>(ws, 'createScheduledTask', [
+			{
+				name: 'Lord Howe 01:45',
+				prompt: 'Check LH',
+				schedule: 'every day at 01:45',
+				timezone: 'Australia/Lord_Howe',
+			},
+		])
+
+		const formatHm = (ms: number, timeZone: string) =>
+			new Intl.DateTimeFormat('en-GB', {
+				timeZone,
+				hour: '2-digit',
+				minute: '2-digit',
+				hourCycle: 'h23',
+			}).format(ms)
+
+		expect(ny.timezone).toBe('America/New_York')
+		expect(formatHm(ny.nextRunAt!, 'America/New_York')).toBe('02:30')
+		expect(lh.timezone).toBe('Australia/Lord_Howe')
+		expect(formatHm(lh.nextRunAt!, 'Australia/Lord_Howe')).toBe('01:45')
 		ws.close()
 	})
 })

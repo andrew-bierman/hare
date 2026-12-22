@@ -744,7 +744,7 @@ export function AgentSettingsForm({
 								{(f) => (
 									<f.SwitchField
 										label="Scheduled tasks"
-										hint="Allow recurring cron tasks to run as metered event turns."
+										hint="Allow recurring scheduled tasks to run as metered event turns."
 									/>
 								)}
 							</form.AppField>

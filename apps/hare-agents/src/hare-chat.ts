@@ -46,9 +46,7 @@ import {
 	capToolResult,
 	chargeMicroUsd,
 	checkReminderLimit,
-	checkScheduleCron,
-	nextCronRun,
-	isTimeZone,
+	checkScheduleMinInterval,
 	compactionDue,
 	createToolSearchTools,
 	defaultVapidSubject,
@@ -58,6 +56,8 @@ import {
 	exactCost,
 	formatEventPrompt,
 	type HistoryPageRequest,
+	hasInlineTimezone,
+	isIntervalScheduleExpression,
 	MAX_SEARCH_LIMIT,
 	messageTimes,
 	NOVA3_STT_MODEL_ID,
@@ -88,6 +88,13 @@ import {
 	type ChatCapableAgentClass,
 } from 'agents/agent-tools'
 import type { ContextConfig } from 'agents/context'
+import {
+	type DeclaredScheduleContext,
+	type DeclaredScheduleExpression,
+	type DeclaredSchedules,
+	declareSchedules,
+	listDeclaredSchedules,
+} from 'agents/internal'
 import {
 	type CloudflareLanguageModelId,
 	createAI,
@@ -951,6 +958,7 @@ export class HareChat extends VoiceThink<Env> {
 				console.error('Delivering held webhook events on start failed', error),
 			)
 		}
+		await this.#reconcileSchedulesOnStart()
 	}
 
 	/** Why hare refuses a server's URL, or null; hare-web and hare-agents hosts are hare's own. */
@@ -1488,16 +1496,16 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
+	static readonly #SCHEDULE_GROUP = 'hare'
+
 	#ensureSchedulesTable() {
 		this.sql`CREATE TABLE IF NOT EXISTS hare_schedules (
 			id TEXT PRIMARY KEY,
 			name TEXT NOT NULL,
 			prompt TEXT NOT NULL,
-			cron TEXT NOT NULL,
-			timezone TEXT NOT NULL,
+			schedule TEXT NOT NULL,
+			timezone TEXT,
 			enabled INTEGER NOT NULL DEFAULT 1,
-			sdk_id TEXT,
-			next_run_at INTEGER,
 			last_run_at INTEGER,
 			last_error TEXT,
 			created_at INTEGER NOT NULL,
@@ -1514,33 +1522,50 @@ export class HareChat extends VoiceThink<Env> {
 		})
 	}
 
-	/** Validates a cron expression against the agent's schedule settings; returns the error or null. */
-	#validateScheduleCron(cron: string, def: AgentDefinition): string | null {
-		if (!def.schedules.enabled) return 'Scheduled tasks are turned off for this agent.'
-		return checkScheduleCron(cron, def.schedules.minIntervalMinutes)
+	#declaredSchedulesSource(): DeclaredSchedules {
+		this.#ensureSchedulesTable()
+		const rows = this.sql<{
+			id: string
+			schedule: string
+			timezone: string | null
+		}>`SELECT id, schedule, timezone FROM hare_schedules WHERE enabled = 1`
+		const declared: DeclaredSchedules = {}
+		for (const row of rows) {
+			declared[row.id] = {
+				schedule: row.schedule as DeclaredScheduleExpression,
+				...(row.timezone ? { timezone: row.timezone } : {}),
+				run: (ctx) => this.#runDeclaredSchedule(row.id, ctx),
+			}
+		}
+		return declared
 	}
 
-	/** Arms the next occurrence of a scheduled task and persists its SDK id (or error). */
-	async #rearmScheduledTask(
-		payload: {
-			id: string
-			name: string
-			prompt: string
-			cron: string
-			timezone: string
-		},
-		next: number | null,
-	) {
-		if (next === null) return
-		try {
-			const created = await this.schedule(new Date(next), 'runScheduledTask', payload)
-			this.sql`UPDATE hare_schedules SET sdk_id = ${created.id} WHERE id = ${payload.id}`
-		} catch (scheduleError) {
-			const scheduleMessage =
-				scheduleError instanceof Error ? scheduleError.message : String(scheduleError)
-			this
-				.sql`UPDATE hare_schedules SET last_error = ${scheduleMessage}, next_run_at = NULL WHERE id = ${payload.id}`
+	async #reconcileSchedules(def?: AgentDefinition) {
+		await declareSchedules(this.scheduler, () => this.#declaredSchedulesSource(), {
+			group: HareChat.#SCHEDULE_GROUP,
+			defaultTimezone: def ? def.timezone : () => this.#load().then((l) => l.def.timezone),
+		})
+	}
+
+	async #reconcileSchedulesOnStart() {
+		const [table] = this.sql<{ name: string }>`
+			SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'hare_schedules'
+		`
+		if (!table) return
+		const count =
+			this.sql<{ n: number }>`SELECT COUNT(*) AS n FROM hare_schedules WHERE enabled = 1`.at(0)
+				?.n ?? 0
+		if (count === 0) return
+		await this.#reconcileSchedules()
+	}
+
+	#armedSchedulesById() {
+		const map = new Map<string, { nextRunAt: number; timezone?: string }>()
+		for (const info of listDeclaredSchedules(this.scheduler)) {
+			if (info.group !== HareChat.#SCHEDULE_GROUP) continue
+			map.set(info.name, { nextRunAt: info.nextRunAt, timezone: info.timezone })
 		}
+		return map
 	}
 
 	@callable()
@@ -1549,48 +1574,73 @@ export class HareChat extends VoiceThink<Env> {
 		const role = await this.#scheduleRole(loaded)
 		if (!role) throw new AgentUnavailableError('Not a member of this organization.')
 		this.#ensureSchedulesTable()
+		const armedById = this.#armedSchedulesById()
 		const rows = this.sql<{
 			id: string
 			name: string
 			prompt: string
-			cron: string
-			timezone: string
+			schedule: string
+			timezone: string | null
 			enabled: number
-			nextRunAt: number | null
 			lastRunAt: number | null
 			lastError: string | null
-		}>`SELECT id, name, prompt, cron, timezone, enabled, next_run_at AS nextRunAt,
-			last_run_at AS lastRunAt, last_error AS lastError FROM hare_schedules
-			ORDER BY next_run_at IS NULL, next_run_at ASC, created_at ASC`
-		return rows.map((r) => ({
-			...r,
-			enabled: r.enabled === 1,
-		}))
+			createdAt: number
+		}>`SELECT id, name, prompt, schedule, timezone, enabled,
+			last_run_at AS lastRunAt, last_error AS lastError, created_at AS createdAt
+			FROM hare_schedules`
+		return rows
+			.map((r) => {
+				const armed = r.enabled === 1 ? armedById.get(r.id) : undefined
+				return {
+					id: r.id,
+					name: r.name,
+					prompt: r.prompt,
+					schedule: r.schedule,
+					timezone: armed?.timezone ?? r.timezone,
+					enabled: r.enabled === 1,
+					nextRunAt: armed?.nextRunAt ?? null,
+					lastRunAt: r.lastRunAt,
+					lastError: r.lastError,
+					_createdAt: r.createdAt,
+				}
+			})
+			.sort((a, b) => {
+				if (a.nextRunAt === null && b.nextRunAt !== null) return 1
+				if (a.nextRunAt !== null && b.nextRunAt === null) return -1
+				if (a.nextRunAt !== null && b.nextRunAt !== null && a.nextRunAt !== b.nextRunAt) {
+					return a.nextRunAt - b.nextRunAt
+				}
+				return a._createdAt - b._createdAt
+			})
+			.map(({ _createdAt: _, ...rest }) => rest)
 	}
 
 	@callable()
 	async createScheduledTask(input: {
 		name: string
 		prompt: string
-		cron: string
+		schedule: string
 		timezone?: string
 	}) {
 		const loaded = await this.#load()
 		const def = loaded.def
 		const role = await this.#scheduleRole(loaded)
 		if (role !== 'owner') throw new Error('Only the organization owner can add scheduled tasks.')
+		if (!def.schedules.enabled) throw new Error('Scheduled tasks are turned off for this agent.')
 		const name = input.name.trim()
 		const prompt = input.prompt.trim()
+		const schedule = input.schedule.trim()
 		if (!name || name.length > 80)
 			throw new Error('A schedule needs a name of at most 80 characters.')
 		if (!prompt || prompt.length > 2000)
 			throw new Error('A schedule needs a prompt of at most 2000 characters.')
-		const timezone = input.timezone?.trim() || def.timezone
-		const problem = this.#validateScheduleCron(input.cron, def)
-		if (problem) throw new Error(problem)
-		if (!isTimeZone(timezone)) throw new Error(`Not an IANA time zone: ${timezone}`)
-		const next = nextCronRun(input.cron, timezone, Date.now())
-		if (next === null) throw new Error('No next run within 62 days for that cron expression.')
+		if (!schedule) throw new Error('A schedule expression is required.')
+		const intervalProblem = checkScheduleMinInterval(schedule, def.schedules.minIntervalMinutes)
+		if (intervalProblem) throw new Error(intervalProblem)
+		const timezone =
+			isIntervalScheduleExpression(schedule) || hasInlineTimezone(schedule)
+				? null
+				: input.timezone?.trim() || def.timezone
 		this.#ensureSchedulesTable()
 		const count = this.sql<{ n: number }>`SELECT COUNT(*) AS n FROM hare_schedules`.at(0)?.n ?? 0
 		if (count >= def.schedules.maxPerAgent)
@@ -1598,29 +1648,23 @@ export class HareChat extends VoiceThink<Env> {
 		const id = crypto.randomUUID()
 		const now = Date.now()
 		this
-			.sql`INSERT INTO hare_schedules (id, name, prompt, cron, timezone, enabled, next_run_at, created_at, updated_at)
-			VALUES (${id}, ${name}, ${prompt}, ${input.cron}, ${timezone}, 1, ${next}, ${now}, ${now})`
+			.sql`INSERT INTO hare_schedules (id, name, prompt, schedule, timezone, enabled, created_at, updated_at)
+			VALUES (${id}, ${name}, ${prompt}, ${schedule}, ${timezone}, 1, ${now}, ${now})`
 		try {
-			const created = await this.schedule(new Date(next), 'runScheduledTask', {
-				id,
-				name,
-				prompt,
-				cron: input.cron,
-				timezone,
-			})
-			this.sql`UPDATE hare_schedules SET sdk_id = ${created.id} WHERE id = ${id}`
+			await this.#reconcileSchedules(def)
 		} catch (error) {
 			this.sql`DELETE FROM hare_schedules WHERE id = ${id}`
 			throw error
 		}
+		const armed = this.#armedSchedulesById().get(id)
 		return {
 			id,
 			name,
 			prompt,
-			cron: input.cron,
-			timezone,
+			schedule,
+			timezone: armed?.timezone ?? timezone,
 			enabled: true,
-			nextRunAt: next,
+			nextRunAt: armed?.nextRunAt ?? null,
 			lastRunAt: null,
 			lastError: null,
 		}
@@ -1631,7 +1675,7 @@ export class HareChat extends VoiceThink<Env> {
 		id: string
 		name?: string
 		prompt?: string
-		cron?: string
+		schedule?: string
 		timezone?: string
 		enabled?: boolean
 	}) {
@@ -1644,73 +1688,56 @@ export class HareChat extends VoiceThink<Env> {
 			id: string
 			name: string
 			prompt: string
-			cron: string
-			timezone: string
+			schedule: string
+			timezone: string | null
 			enabled: number
-			sdkId: string | null
-			nextRunAt: number | null
 			lastRunAt: number | null
 			lastError: string | null
-		}>`SELECT id, name, prompt, cron, timezone, enabled, sdk_id AS sdkId,
-			next_run_at AS nextRunAt, last_run_at AS lastRunAt, last_error AS lastError
+		}>`SELECT id, name, prompt, schedule, timezone, enabled,
+			last_run_at AS lastRunAt, last_error AS lastError
 			FROM hare_schedules WHERE id = ${input.id}`
 		if (!row) throw new Error('No such scheduled task.')
 		const name = input.name?.trim() ?? row.name
 		const prompt = input.prompt?.trim() ?? row.prompt
-		const cron = input.cron ?? row.cron
-		const timezone = input.timezone?.trim() || row.timezone
+		const schedule = input.schedule?.trim() ?? row.schedule
 		const enabled = input.enabled ?? row.enabled === 1
 		if (!name || name.length > 80)
 			throw new Error('A schedule needs a name of at least 1 and at most 80 characters.')
 		if (!prompt || prompt.length > 2000)
 			throw new Error('A schedule needs a prompt of at most 2000 characters.')
-		if (!isTimeZone(timezone)) throw new Error(`Not an IANA time zone: ${timezone}`)
-		// Any change re-arms: the SDK schedule carries the payload, so a name/prompt-only
-		// edit would otherwise keep firing the old prompt.
-		const rearm =
-			name !== row.name ||
-			prompt !== row.prompt ||
-			cron !== row.cron ||
-			timezone !== row.timezone ||
-			enabled !== (row.enabled === 1)
+		if (!schedule) throw new Error('A schedule expression is required.')
 		if (enabled) {
-			const problem = this.#validateScheduleCron(cron, def)
-			if (problem) throw new Error(problem)
+			if (!def.schedules.enabled) throw new Error('Scheduled tasks are turned off for this agent.')
+			const intervalProblem = checkScheduleMinInterval(schedule, def.schedules.minIntervalMinutes)
+			if (intervalProblem) throw new Error(intervalProblem)
 		}
-		const next = enabled ? nextCronRun(cron, timezone, Date.now()) : null
-		if (enabled && next === null)
-			throw new Error('No next run within 62 days for that cron expression.')
+		const timezone =
+			isIntervalScheduleExpression(schedule) || hasInlineTimezone(schedule)
+				? null
+				: input.timezone !== undefined
+					? input.timezone.trim() || def.timezone
+					: row.timezone || def.timezone
 		const now = Date.now()
-		let sdkId: string | null = null
-		if (rearm && enabled && next !== null) {
-			// Arm the new schedule before cancelling the old one, so a failure
-			// leaves the previous schedule still firing.
-			const created = await this.schedule(new Date(next), 'runScheduledTask', {
-				id: row.id,
-				name,
-				prompt,
-				cron,
-				timezone,
-			})
-			sdkId = created.id
-			if (row.sdkId) await this.cancelSchedule(row.sdkId)
-		} else if (!rearm) {
-			sdkId = row.sdkId
-		} else if (!enabled && row.sdkId) {
-			await this.cancelSchedule(row.sdkId)
+		this.sql`UPDATE hare_schedules SET name = ${name}, prompt = ${prompt}, schedule = ${schedule},
+			timezone = ${timezone}, enabled = ${enabled ? 1 : 0}, updated_at = ${now}
+			WHERE id = ${row.id}`
+		try {
+			await this.#reconcileSchedules(def)
+		} catch (error) {
+			this.sql`UPDATE hare_schedules SET name = ${row.name}, prompt = ${row.prompt},
+				schedule = ${row.schedule}, timezone = ${row.timezone}, enabled = ${row.enabled}
+				WHERE id = ${row.id}`
+			throw error
 		}
-		this.sql`UPDATE hare_schedules SET name = ${name}, prompt = ${prompt}, cron = ${cron},
-			timezone = ${timezone}, enabled = ${enabled ? 1 : 0},
-			next_run_at = ${enabled ? next : null}, sdk_id = ${sdkId},
-			updated_at = ${now} WHERE id = ${row.id}`
+		const armed = enabled ? this.#armedSchedulesById().get(row.id) : undefined
 		return {
 			id: row.id,
 			name,
 			prompt,
-			cron,
-			timezone,
+			schedule,
+			timezone: armed?.timezone ?? timezone,
 			enabled,
-			nextRunAt: enabled ? next : null,
+			nextRunAt: armed?.nextRunAt ?? null,
 			lastRunAt: row.lastRunAt,
 			lastError: row.lastError,
 		}
@@ -1722,33 +1749,23 @@ export class HareChat extends VoiceThink<Env> {
 		const role = await this.#scheduleRole(loaded)
 		if (role !== 'owner') throw new Error('Only the organization owner can delete scheduled tasks.')
 		this.#ensureSchedulesTable()
-		const [row] = this.sql<{
-			id: string
-			sdkId: string | null
-		}>`SELECT id, sdk_id AS sdkId FROM hare_schedules WHERE id = ${input.id}`
+		const [row] = this.sql<{ id: string }>`SELECT id FROM hare_schedules WHERE id = ${input.id}`
 		if (!row) throw new Error('No such scheduled task.')
-		if (row.sdkId) await this.cancelSchedule(row.sdkId)
 		this.sql`DELETE FROM hare_schedules WHERE id = ${row.id}`
+		await this.#reconcileSchedules(loaded.def)
 		return { deleted: true }
 	}
 
-	/** Fires one scheduled task: a gated, metered turn in the agent's timezone. */
-	async runScheduledTask(payload: {
-		id: string
-		name: string
-		prompt: string
-		cron: string
-		timezone: string
-	}) {
+	/** Fires one scheduled task via the Agents SDK Scheduler: a gated, metered turn. */
+	async #runDeclaredSchedule(id: string, ctx: DeclaredScheduleContext) {
 		this.#ensureSchedulesTable()
 		const [row] = this.sql<{
+			name: string
+			prompt: string
 			enabled: number
-			nextRunAt: number | null
-		}>`SELECT enabled, next_run_at AS nextRunAt FROM hare_schedules WHERE id = ${payload.id}`
+		}>`SELECT name, prompt, enabled FROM hare_schedules WHERE id = ${id}`
 		if (!row || row.enabled !== 1) return
 		const firedAt = Date.now()
-		const scheduledFor = row.nextRunAt ?? firedAt
-		const next = nextCronRun(payload.cron, payload.timezone, Math.max(firedAt, scheduledFor))
 		let lastError: string | null = null
 		try {
 			const loaded = await this.#load()
@@ -1762,20 +1779,20 @@ export class HareChat extends VoiceThink<Env> {
 					const message = {
 						id: crypto.randomUUID(),
 						role: 'user' as const,
-						parts: [{ type: 'text' as const, text: payload.prompt }],
+						parts: [{ type: 'text' as const, text: row.prompt }],
 						metadata: {
 							source: 'schedule',
-							scheduleId: payload.id,
-							scheduleName: payload.name,
+							scheduleId: id,
+							scheduleName: row.name,
 							firedAt,
-							scheduledFor,
+							scheduledFor: ctx.scheduledFor,
 						},
 					}
 					await this.runTurn({
 						mode: 'submit',
 						input: message,
-						idempotencyKey: `schedule:${payload.id}:${scheduledFor}`,
-						metadata: { source: 'schedule', scheduleId: payload.id },
+						idempotencyKey: ctx.idempotencyKey,
+						metadata: { source: 'schedule', scheduleId: id },
 					})
 				}
 			}
@@ -1783,8 +1800,20 @@ export class HareChat extends VoiceThink<Env> {
 			lastError = error instanceof Error ? error.message : String(error)
 		}
 		this
-			.sql`UPDATE hare_schedules SET last_run_at = ${firedAt}, last_error = ${lastError}, next_run_at = ${next} WHERE id = ${payload.id}`
-		await this.#rearmScheduledTask(payload, next)
+			.sql`UPDATE hare_schedules SET last_run_at = ${firedAt}, last_error = ${lastError} WHERE id = ${id}`
+	}
+
+	/** Test hook to invoke a declared schedule occurrence directly inside workerd. */
+	async runScheduledTaskForTest(id: string, scheduledFor = Date.now()) {
+		await this.#runDeclaredSchedule(id, {
+			name: id,
+			scheduledFor,
+			scheduledForDate: new Date(scheduledFor),
+			occurrenceKey: `${id}:${scheduledFor}`,
+			idempotencyKey: `schedule:test:${id}:${scheduledFor}`,
+			schedule: 'every day at 09:00',
+			scheduleKind: 'wall-clock',
+		})
 	}
 
 	/** Reloads the definition and refuses the turn when the agent may not run. Runs for every attempt. */
