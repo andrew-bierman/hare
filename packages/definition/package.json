@@ -14,7 +14,7 @@
 	},
 	"dependencies": {
 		"@hare/kit": "workspace:*",
-		"agents": "0.37.1",
+		"agents": "catalog:",
 		"zod": "catalog:"
 	}
 }
