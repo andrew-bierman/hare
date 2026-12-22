@@ -193,6 +193,18 @@ const SETTINGS_LAYOUT: LayoutTab[] = [
 					},
 				],
 			},
+			{
+				title: 'Structured output',
+				footer: 'Interactive chat and voice replies always stay plain text.',
+				fields: [
+					{
+						path: 'responseSchema',
+						label: 'Response schema (JSON Schema)',
+						hint: 'Optional draft 2020-12 or draft-07 JSON Schema (root object or array, max 16 KiB) enforced on scheduled, webhook event, API, and sub-agent runs.',
+						multiline: true,
+					},
+				],
+			},
 		],
 	},
 	{

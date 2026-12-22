@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 40 |
+| `exposed` | 41 |
 | `partial` | 4 |
 | `planned` | 31 |
 | `proposed` | 6 |
 | `platform` | 98 |
-| `excluded` | 22 |
+| `excluded` | 21 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **40 / 81 (49.4%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **41 / 82 (50.0%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -169,7 +169,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `TurnConfig.experimental_telemetry` | — | — | excluded (deprecated alias of `telemetry`) |
 | `TurnConfig.experimental_transform` | — | — | excluded (internal stream transformation hook; functions are not serializable in definitions) |
 | `TurnConfig.repairToolCall` | — | — | excluded (internal repair hook; functions cannot be serialized in definitions) |
-| `TurnConfig.output` | — | — | excluded (structured output schema is for task/workflow callers, not the chat host) |
+| `TurnConfig.output` | `responseSchema` | Chat tab → Structured output | exposed (non-chat turns via AI SDK `Output.object`/`Output.array`: scheduled, webhook event, API, sub-agent; chat and voice stay plain text) |
 | `AgentStaticOptions.sendIdentityOnConnect` | — | — | platform (clients rely on `cf_agent_identity` frame; see `05-client-protocol.md`) |
 | `AgentStaticOptions.hungScheduleTimeoutSeconds` | — | — | platform (DO scheduler safety bound) |
 | `AgentStaticOptions.keepAliveIntervalMs` | — | — | platform (DO alarm heartbeat cadence) |
@@ -361,7 +361,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `TurnConfig.experimental_telemetry` | `excluded` | `none yet` | Deprecated alias for `TurnConfig.telemetry`. |
 | `TurnConfig.experimental_transform` | `excluded` | `user's own worker via hare-connect` | Attach stream transforms in `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.repairToolCall` | `excluded` | `user's own worker via hare-connect` | Provide a `repairToolCall` function on a BYO `Think` Worker. |
-| `TurnConfig.output` | `excluded` | `user's own worker via hare-connect` | Use structured `output` schemas on a BYO Worker (or return structured JSON from a custom MCP tool). |
 | `AgentStaticOptions.sendIdentityOnConnect` | `platform` | `user's own worker via hare-connect` | Set `static options` on a BYO `Agent` class. |
 | `AgentStaticOptions.hungScheduleTimeoutSeconds` | `platform` | `user's own worker via hare-connect` | Set `static options.hungScheduleTimeoutSeconds` on a BYO `Agent` class. |
 | `AgentStaticOptions.keepAliveIntervalMs` | `platform` | `user's own worker via hare-connect` | Set `static options.keepAliveIntervalMs` on a BYO `Agent` class. |
