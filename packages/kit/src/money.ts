@@ -79,7 +79,7 @@ export interface TokenPrice {
 	input: number
 	cachedInput: number
 	output: number
-	/** USD per million cache-write tokens; falls back to `cachedInput` when absent. */
+	/** USD per million cache-write tokens; falls back to the input rate when absent. */
 	cacheWrite?: number
 }
 
@@ -94,7 +94,7 @@ export function tokenCost(
 	return exactCost([
 		{ qty: usage.input - cached - written, price: price.input, per },
 		{ qty: cached, price: price.cachedInput, per },
-		{ qty: written, price: price.cacheWrite ?? price.cachedInput, per },
+		{ qty: written, price: price.cacheWrite ?? price.input, per },
 		{ qty: usage.output, price: price.output, per },
 	])
 }

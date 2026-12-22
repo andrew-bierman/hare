@@ -42,13 +42,23 @@ describe('step usage', () => {
 		expect(stepCost({ input: 1, cachedInput: 0, output: 1, cacheWrite: 0 }, undefined)).toBeNull()
 	})
 
-	it('charges cache writes at the cache-write rate, falling back to cached input', () => {
+	it('charges cache writes at the cache-write rate when one is known', () => {
 		const price = { input: 1, cachedInput: 0.1, output: 1, cacheWrite: 0.5 }
 		const usage = { input: 1_000_000, cachedInput: 200_000, output: 0, cacheWrite: 300_000 }
 		expect(stepCost(usage, price)).toBeCloseTo(0.5 * 1 + 0.2 * 0.1 + 0.3 * 0.5, 12)
 		expect(
 			stepCost({ ...usage, cacheWrite: 0 }, { input: 1, cachedInput: 0.1, output: 1 }),
 		).toBeCloseTo(0.8 * 1 + 0.2 * 0.1, 12)
+	})
+
+	it('charges cache writes at the input rate when no cache-write rate is known', () => {
+		// No cacheWrite on the price: writes must not fall back to the cached-input
+		// rate (0.1), which would undercharge 10x vs the input rate (1).
+		const usage = { input: 1_000_000, cachedInput: 200_000, output: 0, cacheWrite: 300_000 }
+		expect(stepCost(usage, { input: 1, cachedInput: 0.1, output: 1 })).toBeCloseTo(
+			0.5 * 1 + 0.2 * 0.1 + 0.3 * 1,
+			12,
+		)
 	})
 
 	it('names the model AI Gateway says answered', () => {

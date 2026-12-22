@@ -145,6 +145,8 @@ export function samplingProblem(options: {
 	modelId: string
 	label: string
 	contextWindow: number | null
+	/** Catalog max output tokens for the model, when known; `null`/`undefined` means unknown. */
+	maxOutputTokens?: number | null
 	sampling: ModelSampling
 	providerOptions: ModelProviderOptions
 }): string | null {
@@ -169,6 +171,15 @@ export function samplingProblem(options: {
 		sampling.maxOutputTokens > contextWindow
 	) {
 		return `${label} maxOutputTokens (${sampling.maxOutputTokens}) exceeds its context window (${contextWindow}).`
+	}
+
+	if (
+		sampling.maxOutputTokens !== null &&
+		options.maxOutputTokens !== null &&
+		options.maxOutputTokens !== undefined &&
+		sampling.maxOutputTokens > options.maxOutputTokens
+	) {
+		return `${label} maxOutputTokens (${sampling.maxOutputTokens}) exceeds the model's maximum output tokens (${options.maxOutputTokens}).`
 	}
 
 	if (provider === 'anthropic') {
@@ -220,6 +231,8 @@ export type EffectiveLegSampling = z.output<typeof EffectiveLegSamplingSchema>
 export function effectiveSampling(options: {
 	modelId: string
 	contextWindow: number | null
+	/** Catalog max output tokens for the model, when known; clamps `maxOutputTokens` to it. */
+	maxOutputTokens?: number | null
 	sampling: ModelSampling | undefined
 }): { settings: SamplingCallSettings; effective: EffectiveLegSampling } {
 	const sampling = options.sampling
@@ -265,10 +278,17 @@ export function effectiveSampling(options: {
 	}
 
 	if (sampling.maxOutputTokens !== null) {
-		if (options.contextWindow !== null && sampling.maxOutputTokens > options.contextWindow) {
-			clamped.push(`maxOutputTokens ${sampling.maxOutputTokens} → ${options.contextWindow}`)
-			settings.maxOutputTokens = options.contextWindow
-			effective.maxOutputTokens = options.contextWindow
+		const cap =
+			options.maxOutputTokens !== null && options.maxOutputTokens !== undefined
+				? Math.min(
+						options.maxOutputTokens,
+						options.contextWindow ?? Number.POSITIVE_INFINITY,
+					)
+				: options.contextWindow
+		if (cap !== null && cap !== undefined && sampling.maxOutputTokens > cap) {
+			clamped.push(`maxOutputTokens ${sampling.maxOutputTokens} → ${cap}`)
+			settings.maxOutputTokens = cap
+			effective.maxOutputTokens = cap
 		} else {
 			settings.maxOutputTokens = sampling.maxOutputTokens
 			effective.maxOutputTokens = sampling.maxOutputTokens

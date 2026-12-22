@@ -63,7 +63,9 @@ export function usageOf(usage: unknown): StepUsage {
 	return { input, cachedInput, output: count(given.outputTokens), cacheWrite }
 }
 
-/** Estimated US dollars for a step, or null without a price. */
+/** Estimated US dollars for a step, or null without a price. Cache writes bill at the
+ *  cache-write rate when known, else at the input rate — never the cached-input rate,
+ *  which would undercharge by 10–50×. */
 export function stepCost(usage: StepUsage, price: ModelPrice | undefined): number | null {
 	if (!price) return null
 	const written = Math.min(usage.cacheWrite ?? 0, Math.max(0, usage.input - usage.cachedInput))
@@ -71,7 +73,7 @@ export function stepCost(usage: StepUsage, price: ModelPrice | undefined): numbe
 	return (
 		(uncached * price.input +
 			usage.cachedInput * price.cachedInput +
-			written * (price.cacheWrite ?? price.cachedInput) +
+			written * (price.cacheWrite ?? price.input) +
 			usage.output * price.output) /
 		TOKENS_PER_PRICE_UNIT
 	)

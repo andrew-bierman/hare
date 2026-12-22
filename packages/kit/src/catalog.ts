@@ -45,7 +45,7 @@ export interface CatalogModel {
 	maxOutputTokens: number | null
 	/** Whether the model accepts image input (Workers AI `vision` property). */
 	supportsVision: boolean
-	/** Whether the model takes a JSON Schema `response_format` (Workers AI `structured_output`). */
+	/** Whether the model takes a JSON Schema `response_format` (Workers AI `structured_output`); derived from the model id when the catalog omits it. */
 	supportsStructuredOutput: boolean
 	/** Whether the model reasons (Workers AI `reasoning` property or a non-empty effort list). */
 	supportsReasoning: boolean
@@ -179,9 +179,10 @@ export function parseCatalog(raw: unknown): CatalogModel[] {
 			effortMandatory: mandatory,
 			maxOutputTokens: maxOutput === undefined ? null : Math.floor(maxOutput),
 			supportsVision: flag(props.get('vision') ?? props.get('supports_vision')),
-			supportsStructuredOutput: flag(
-				props.get('structured_output') ?? props.get('supports_structured_output'),
-			),
+			supportsStructuredOutput:
+				(props.get('structured_output') ?? props.get('supports_structured_output')) !== undefined
+					? flag(props.get('structured_output') ?? props.get('supports_structured_output'))
+					: supportsStructuredOutput(id),
 			supportsReasoning: flag(props.get('reasoning')) || efforts.length > 0,
 			cacheWrite: price?.cacheWrite ?? null,
 			deprecationDate:
@@ -259,7 +260,7 @@ export const SEED_CATALOG: readonly CatalogModel[] = [
 		effortMandatory: false,
 		maxOutputTokens: null,
 		supportsVision: false,
-		supportsStructuredOutput: false,
+		supportsStructuredOutput: true,
 		supportsReasoning: true,
 		cacheWrite: null,
 		deprecationDate: null,
@@ -275,7 +276,7 @@ export const SEED_CATALOG: readonly CatalogModel[] = [
 		effortMandatory: false,
 		maxOutputTokens: null,
 		supportsVision: false,
-		supportsStructuredOutput: false,
+		supportsStructuredOutput: true,
 		supportsReasoning: true,
 		cacheWrite: null,
 		deprecationDate: null,
@@ -291,7 +292,7 @@ export const SEED_CATALOG: readonly CatalogModel[] = [
 		effortMandatory: true,
 		maxOutputTokens: null,
 		supportsVision: false,
-		supportsStructuredOutput: false,
+		supportsStructuredOutput: true,
 		supportsReasoning: true,
 		cacheWrite: null,
 		deprecationDate: null,
@@ -307,7 +308,7 @@ export const SEED_CATALOG: readonly CatalogModel[] = [
 		effortMandatory: true,
 		maxOutputTokens: null,
 		supportsVision: false,
-		supportsStructuredOutput: false,
+		supportsStructuredOutput: true,
 		supportsReasoning: true,
 		cacheWrite: null,
 		deprecationDate: null,
@@ -787,8 +788,9 @@ export function parseGatewayCatalog(raw: unknown): CatalogModel[] {
 			supportsVision:
 				flag(props.get('vision') ?? entry.vision) || (caps?.includes('vision') ?? false),
 			supportsStructuredOutput:
-				flag(props.get('structured_output') ?? entry.structured_output) ||
-				(caps?.includes('structured_output') ?? false),
+				(props.get('structured_output') ?? entry.structured_output) !== undefined
+					? flag(props.get('structured_output') ?? entry.structured_output)
+					: (caps?.includes('structured_output') ?? false) || supportsStructuredOutput(id),
 			supportsReasoning:
 				flag(props.get('reasoning') ?? entry.reasoning) ||
 				parsedEfforts.efforts.length > 0 ||

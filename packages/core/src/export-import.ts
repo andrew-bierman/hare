@@ -134,6 +134,7 @@ async function resolveImport(options: {
 		modelId: definition.model.id,
 		label: chatModel.label,
 		contextWindow: chatModel.contextWindow,
+		maxOutputTokens: chatModel.maxOutputTokens,
 		sampling: definition.model.sampling,
 		providerOptions: definition.model.providerOptions,
 	})

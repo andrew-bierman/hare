@@ -218,6 +218,7 @@ export async function saveAgentVersion(options: {
 		modelId: def.model.id,
 		label: chat.label,
 		contextWindow: chat.contextWindow,
+		maxOutputTokens: chat.maxOutputTokens,
 		sampling: def.model.sampling,
 		providerOptions: def.model.providerOptions,
 	})

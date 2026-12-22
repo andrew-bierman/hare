@@ -128,6 +128,28 @@ describe('samplingProblem', () => {
 		expect(problem).toContain('context window')
 	})
 
+	it('rejects maxOutputTokens exceeding the catalog max output', () => {
+		const problem = samplingProblem({
+			modelId: 'openai/example',
+			label: 'Example GPT',
+			contextWindow: 200_000,
+			maxOutputTokens: 8192,
+			sampling: ModelSampling.parse({ maxOutputTokens: 16_384 }),
+			providerOptions: EMPTY_PROVIDER_OPTIONS,
+		})
+		expect(problem).toContain('maximum output tokens')
+		expect(
+			samplingProblem({
+				modelId: 'openai/example',
+				label: 'Example GPT',
+				contextWindow: 200_000,
+				maxOutputTokens: 8192,
+				sampling: ModelSampling.parse({ maxOutputTokens: 8192 }),
+				providerOptions: EMPTY_PROVIDER_OPTIONS,
+			}),
+		).toBeNull()
+	})
+
 	it('enforces Anthropic temperature, temp+topP, penalties, and seed constraints', () => {
 		expect(
 			samplingProblem({
@@ -172,6 +194,18 @@ describe('samplingProblem', () => {
 })
 
 describe('effectiveSampling', () => {
+	it('clamps maxOutputTokens to the catalog maximum when known', () => {
+		const { settings, effective } = effectiveSampling({
+			modelId: 'openai/example',
+			contextWindow: 200_000,
+			maxOutputTokens: 8192,
+			sampling: ModelSampling.parse({ maxOutputTokens: 16_384 }),
+		})
+		expect(settings.maxOutputTokens).toBe(8192)
+		expect(effective.maxOutputTokens).toBe(8192)
+		expect(effective.clamped).toContain('maxOutputTokens 16384 → 8192')
+	})
+
 	it('clamps and strips unsupported parameters on an Anthropic fallback leg', () => {
 		const sampling = ModelSampling.parse({
 			temperature: 1.4,

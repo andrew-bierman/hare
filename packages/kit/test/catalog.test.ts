@@ -72,7 +72,7 @@ describe('catalog parsing', () => {
 			effortMandatory: false,
 			maxOutputTokens: null,
 			supportsVision: false,
-			supportsStructuredOutput: false,
+			supportsStructuredOutput: true,
 			supportsReasoning: true,
 			cacheWrite: null,
 			deprecationDate: null,
@@ -85,7 +85,7 @@ describe('catalog parsing', () => {
 			effortMandatory: true,
 			maxOutputTokens: null,
 			supportsVision: false,
-			supportsStructuredOutput: false,
+			supportsStructuredOutput: true,
 			supportsReasoning: true,
 			cacheWrite: null,
 		})
@@ -125,6 +125,22 @@ describe('catalog parsing', () => {
 			supportsReasoning: true,
 			cacheWrite: 1.25,
 		})
+	})
+
+	it('derives supportsStructuredOutput from the model id when the catalog omits it', () => {
+		const [plain] = parseCatalog([{ name: '@cf/acme/plain', properties: [] }])
+		expect(plain?.supportsStructuredOutput).toBe(true)
+		const [mistral] = parseCatalog([
+			{ name: '@cf/mistralai/mistral-small-3.1-24b-instruct', properties: [] },
+		])
+		expect(mistral?.supportsStructuredOutput).toBe(false)
+		const [explicit] = parseCatalog([
+			{
+				name: '@cf/acme/explicit',
+				properties: [{ property_id: 'structured_output', value: 'false' }],
+			},
+		])
+		expect(explicit?.supportsStructuredOutput).toBe(false)
 	})
 
 	it('matches the seed for the models Tern shipped with', () => {
@@ -300,7 +316,7 @@ describe('AI Gateway catalog', () => {
 			efforts: [],
 			maxOutputTokens: null,
 			supportsVision: false,
-			supportsStructuredOutput: false,
+			supportsStructuredOutput: true,
 			supportsReasoning: false,
 			cacheWrite: null,
 		})
