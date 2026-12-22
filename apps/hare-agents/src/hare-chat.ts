@@ -149,7 +149,7 @@ import {
 export type AgentUnavailableStatus = 'NOT_FOUND' | 'FORBIDDEN' | 'BAD_REQUEST'
 
 /** A turn the agent may not run: unknown agent, no saved version, or the agent or its org suspended. */
-export class AgentUnavailableError extends Error {
+class AgentUnavailableError extends Error {
 	override name = 'AgentUnavailableError'
 	readonly status: AgentUnavailableStatus
 	constructor(message: string, status: AgentUnavailableStatus = 'BAD_REQUEST') {
@@ -159,7 +159,7 @@ export class AgentUnavailableError extends Error {
 }
 
 /** The ledger refused the turn: suspended, out of credits, or a daily cap reached. The message is the notice. */
-export class SpendRefusedError extends AgentUnavailableError {
+class SpendRefusedError extends AgentUnavailableError {
 	override name = 'SpendRefusedError'
 	readonly code: Refusal['code']
 	constructor(refusal: Refusal) {
@@ -206,7 +206,7 @@ interface TurnBilling {
 }
 
 /** Idle timeout after which an inactive voice call is ended automatically. */
-export const VOICE_IDLE_MS = 2 * 60 * 1000
+const VOICE_IDLE_MS = 2 * 60 * 1000
 
 /** A voice call in progress: timing, idle timer, socket reference, and spoken characters. */
 interface CallMeter {

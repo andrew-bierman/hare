@@ -143,7 +143,7 @@ export async function ledgerOf(orgId: string) {
 }
 
 /** The default STT and TTS models at their catalog prices (integer micro-USD per the catalog's unit). */
-export const VOICE_CATALOG = [
+const VOICE_CATALOG = [
 	{ id: '@cf/deepgram/flux', kind: 'stt', price: { 'per audio minute (websocket)': 7_700 } },
 	{ id: '@cf/deepgram/aura-1', kind: 'tts', price: { 'per 1k characters': 15_000 } },
 ] as const

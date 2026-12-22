@@ -11,9 +11,9 @@ import {
 import { createLocalJWKSet, jwtVerify } from 'jose'
 
 /** Identity headers the DO trusts. Any client-sent `x-hare-*` header is dropped first. */
-export const USER_HEADER = 'x-hare-user'
-export const ORG_HEADER = 'x-hare-org'
-export const AGENT_HEADER = 'x-hare-agent'
+const USER_HEADER = 'x-hare-user'
+const ORG_HEADER = 'x-hare-org'
+const AGENT_HEADER = 'x-hare-agent'
 
 const forbidden = () => new Response('Forbidden', { status: 403 })
 

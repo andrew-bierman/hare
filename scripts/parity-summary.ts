@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-export const PARITY_STATUSES = [
+const PARITY_STATUSES = [
 	'exposed',
 	'partial',
 	'planned',
@@ -20,9 +20,9 @@ export const PARITY_STATUSES = [
 	'excluded',
 ] as const
 
-export type ParityStatus = (typeof PARITY_STATUSES)[number]
+type ParityStatus = (typeof PARITY_STATUSES)[number]
 
-export const ESCAPE_HATCH_TIERS = [
+const ESCAPE_HATCH_TIERS = [
 	'declarative',
 	'custom MCP or gateway',
 	'sandboxed code',
@@ -30,7 +30,7 @@ export const ESCAPE_HATCH_TIERS = [
 	'none yet',
 ] as const
 
-export type EscapeHatchTier = (typeof ESCAPE_HATCH_TIERS)[number]
+type EscapeHatchTier = (typeof ESCAPE_HATCH_TIERS)[number]
 
 export interface ParityRow {
 	line: number
