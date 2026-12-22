@@ -6,8 +6,8 @@
  */
 import type { ModelPrice } from './catalog'
 
-/** Who started a turn: a person typing/speaking (`user`) or a non-interactive trigger (`event`). */
-export const TURN_ORIGINS = ['user', 'event'] as const
+/** Who started a turn: a person typing/speaking (`user`), a non-interactive trigger (`event`), or an API/MCP run (`api`). */
+export const TURN_ORIGINS = ['user', 'event', 'api'] as const
 export type TurnOrigin = (typeof TURN_ORIGINS)[number]
 
 /**

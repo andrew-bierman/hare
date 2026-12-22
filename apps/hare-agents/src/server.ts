@@ -4,6 +4,7 @@ import { routeAgentRequest } from 'agents'
 import { authorize } from './authorize'
 import { resolveGatewayId } from './gateway'
 import { type AnalyticsSecrets, reconcileLastHour } from './reconcile'
+import { handleRunRequest } from './runs'
 import { handleWebhookRequest, type WebhookSecrets } from './webhooks'
 
 export { HareChat } from './hare-chat'
@@ -41,6 +42,8 @@ function refreshModels(env: Env & AnalyticsSecrets, now: Date) {
 
 export default {
 	async fetch(request, env) {
+		const runResponse = await handleRunRequest(request, env)
+		if (runResponse) return runResponse
 		const webhookResponse = await handleWebhookRequest(request, env)
 		if (webhookResponse) return webhookResponse
 		const guard = (req: Request, route: { className: string; name: string }) =>

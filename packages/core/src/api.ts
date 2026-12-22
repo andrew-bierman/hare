@@ -32,6 +32,7 @@ import {
 	UnsubscribePushInput,
 	unsubscribePushOp,
 } from './push'
+import { RunAgentBodyInput, runAgentOp } from './runs'
 import { SaveAgentBodyInput } from './schemas'
 import {
 	getAgentDefinitionOp,
@@ -166,6 +167,14 @@ export function createApi(deps: ApiDeps) {
 				body && typeof body === 'object' && 'definition' in body
 					? (body as { definition: unknown }).definition
 					: undefined,
+		}),
+	})
+	const runAgent = opRoute(deps, runAgentOp, {
+		hasBody: true,
+		bodySchema: RunAgentBodyInput,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			agentId: params.agentId,
 		}),
 	})
 	const getWebhook = opRoute(deps, getWebhookEndpointOp, {
@@ -329,6 +338,7 @@ export function createApi(deps: ApiDeps) {
 			agentSettingsSpec.hook,
 		)
 		.post('/orgs/:orgId/agents/:agentId/versions', saveVersion.handler, saveVersion.hook)
+		.post('/orgs/:orgId/agents/:agentId/runs', runAgent.handler, runAgent.hook)
 		.get('/orgs/:orgId/agents/:agentId/webhook', getWebhook.handler, getWebhook.hook)
 		.post('/orgs/:orgId/agents/:agentId/webhook', rotateWebhook.handler, rotateWebhook.hook)
 		.patch(

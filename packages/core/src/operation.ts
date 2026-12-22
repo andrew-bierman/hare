@@ -94,6 +94,24 @@ export interface OperationDeps {
 		agentId: string
 		mode?: HareMode
 	}) => Promise<{ token: string; agent: 'hare-chat'; name: string }>
+	/** Runs one non-chat turn on an agent (implemented by hare-web via HARE_AGENTS). */
+	runAgent?: (input: {
+		orgId: string
+		agentId: string
+		userId: string
+		prompt: string
+		thread?: 'isolated' | 'main'
+		idempotencyKey?: string
+	}) => Promise<{
+		requestId: string
+		status: string
+		text: string
+		output: unknown | null
+		model: string | null
+		answeredBy: string | null
+		fallback: boolean
+		costMicroUsd: number
+	}>
 	now?: () => number
 }
 

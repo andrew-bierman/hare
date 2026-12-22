@@ -27,6 +27,7 @@ import { createLocalJWKSet, jwtVerify } from 'jose'
 import { z } from 'zod'
 import { type Auth, isLaunched, mcpAudience } from './auth'
 import { getAuth } from './auth-guards'
+import { runAgentViaBinding } from './run-agent.server'
 
 const MCP_ROUTE = '/mcp'
 const SAFE_METHODS = new Set(['GET', 'HEAD'])
@@ -379,6 +380,7 @@ export function createHareMcpServer(options: { deps: OperationDeps; principal: P
 
 		const isObjectInput = op.input instanceof z.ZodObject
 		const inputSchema = buildMcpInputSchema(op)
+		const outputSchema = op.output instanceof z.ZodObject ? op.output : undefined
 		const requiredScope = mcpScopeForOperation(op)
 
 		server.registerTool(
@@ -387,6 +389,7 @@ export function createHareMcpServer(options: { deps: OperationDeps; principal: P
 				title: op.name,
 				description: op.summary,
 				inputSchema,
+				...(outputSchema ? { outputSchema } : {}),
 				annotations: mcpAnnotationsForOperation(op),
 			},
 			async (args: Record<string, unknown>) => {
@@ -522,6 +525,7 @@ export async function handleMcpRequest(
 		webhookBaseUrl: env.BETTER_AUTH_URL,
 		launched: isLaunched(env),
 		vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim() || undefined,
+		runAgent: runAgentViaBinding,
 		signInConfig: {
 			mode,
 			githubConfigured: Boolean(env.GITHUB_CLIENT_ID?.trim() && env.GITHUB_CLIENT_SECRET?.trim()),

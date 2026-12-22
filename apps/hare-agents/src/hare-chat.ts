@@ -162,14 +162,17 @@ export class SpendRefusedError extends AgentUnavailableError {
 }
 
 /**
- * Classifies whether a turn was started directly by a user (typed or spoken) or by a non-interactive
- * trigger (schedule, submission, sub-agent tool call).
+ * Classifies whether a turn was started directly by a user (typed or spoken), by an API/MCP run,
+ * or by a non-interactive trigger (schedule, submission, sub-agent tool call).
  */
 export function turnOriginFor(input: {
 	trigger?: string
 	channel?: string
 	voiceChannel?: string
 }): TurnOrigin {
+	if (input.channel === API_CHANNEL) {
+		return 'api'
+	}
 	if (
 		input.trigger === 'scheduled' ||
 		input.trigger === 'submission' ||
@@ -458,7 +461,11 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		const dot = this.name.lastIndexOf('.')
 		if (dot <= 0) throw new AgentUnavailableError('Not a HareChat instance name')
-		return { agentId: this.name.slice(0, dot), userId: this.name.slice(dot + 1) }
+		const left = this.name.slice(0, dot)
+		const userId = this.name.slice(dot + 1)
+		const apiMarker = left.indexOf('.api:')
+		const agentId = apiMarker > 0 ? left.slice(0, apiMarker) : left
+		return { agentId, userId }
 	}
 
 	/** Captures the parent-bound identity before starting a sub-agent run. */
