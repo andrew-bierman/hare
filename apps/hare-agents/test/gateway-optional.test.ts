@@ -7,10 +7,12 @@ import { reconcileLastHour } from '../src/reconcile'
 beforeAll(() => applyD1Migrations(env.DB, env.TEST_MIGRATIONS))
 
 describe('AI_GATEWAY_ID optional', () => {
-	it('resolveGatewayId returns undefined when unset or blank and trims when set', () => {
+	it('resolveGatewayId returns undefined when unset, blank, or default and trims when set', () => {
 		expect(resolveGatewayId({ AI_GATEWAY_ID: undefined })).toBeUndefined()
 		expect(resolveGatewayId({ AI_GATEWAY_ID: '' })).toBeUndefined()
 		expect(resolveGatewayId({ AI_GATEWAY_ID: '   ' })).toBeUndefined()
+		expect(resolveGatewayId({ AI_GATEWAY_ID: 'default' })).toBeUndefined()
+		expect(resolveGatewayId({ AI_GATEWAY_ID: 'DEFAULT' })).toBeUndefined()
 		expect(resolveGatewayId({ AI_GATEWAY_ID: ' hare ' })).toBe('hare')
 	})
 

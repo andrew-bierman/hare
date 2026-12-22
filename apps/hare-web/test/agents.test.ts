@@ -479,4 +479,61 @@ describe('agent settings', () => {
 		expect(saved.versionNumber).toBe(2)
 		expect(organizationId).toBeTruthy()
 	})
+
+	it('accepts a priced AI Gateway model on save and rejects an unpriced one', async () => {
+		const fetchedAt = new Date()
+		await db.insert(modelCatalog).values([
+			{
+				id: 'anthropic/test-priced',
+				kind: 'chat',
+				source: 'gateway',
+				label: 'Test Priced',
+				price: { input: 3_000_000, cachedInput: 300_000, output: 15_000_000 },
+				functionCalling: true,
+				fetchedAt,
+			},
+			{
+				id: 'openai/test-unpriced',
+				kind: 'chat',
+				source: 'gateway',
+				label: 'Test Unpriced',
+				price: null,
+				functionCalling: true,
+				fetchedAt,
+			},
+		])
+
+		const { principal, organizationId } = await seeded('gateway-save@example.com')
+		const { id } = await invoke(
+			createAgentOp,
+			{ db },
+			principal,
+			{ templateId: 'assistant', name: 'GW', modelId: 'anthropic/test-priced' },
+			organizationId,
+		)
+		const current = await invoke(
+			getAgentDefinitionOp,
+			{ db },
+			principal,
+			{ agentId: id },
+			organizationId,
+		)
+		expect(current.definition.model.id).toBe('anthropic/test-priced')
+
+		await expect(
+			invoke(
+				saveAgentVersionOp,
+				{ db },
+				principal,
+				{
+					agentId: id,
+					definition: {
+						...current.definition,
+						model: { ...current.definition.model, id: 'openai/test-unpriced' },
+					},
+				},
+				organizationId,
+			),
+		).rejects.toThrow('not offered')
+	})
 })

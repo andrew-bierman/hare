@@ -46,19 +46,24 @@ export const DEFAULT_STT_MODEL = '@cf/deepgram/flux'
 export const DEFAULT_TTS_MODEL = '@cf/deepgram/aura-1'
 export const DEFAULT_TTS_SPEAKER = 'asteria'
 
-/** Workers AI model id, `@cf/<author>/<model>` (or `@hf/…`). Gateway catalog ids (`<author>/<model>`) arrive with A9. */
+/** Workers AI model id, `@cf/<author>/<model>` (or `@hf/…`). */
 export type WorkersAiModelId = `@cf/${string}` | `@hf/${string}`
+/** AI Gateway catalog model id, `<author>/<model>` (e.g. `anthropic/*`, `openai/*`, `google/*`). */
+export type GatewayModelId = `${string}/${string}`
+/** Any selectable model id: Workers AI or AI Gateway catalog. */
+export type ModelIdString = WorkersAiModelId | GatewayModelId
 // No regex flags: the pattern is copied verbatim into the JSON Schema native clients validate with.
-const MODEL_ID_PATTERN = /^@(cf|hf)\/[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.:@-]*$/
-export function isModelId(value: unknown): value is WorkersAiModelId {
+const MODEL_ID_PATTERN =
+	/^(?:@(?:cf|hf)\/[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.:@-]*|(?!dynamic\/)[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.:@-]*)$/
+export function isModelId(value: unknown): value is ModelIdString {
 	return typeof value === 'string' && MODEL_ID_PATTERN.test(value)
 }
 const ModelId = z
 	.string()
 	.regex(
 		MODEL_ID_PATTERN,
-		'Not a Workers AI model id (@cf/<author>/<model>)',
-	) as unknown as z.ZodType<WorkersAiModelId, string>
+		'Not a Workers AI (@cf/<author>/<model>) or AI Gateway catalog (<author>/<model>) model id',
+	) as unknown as z.ZodType<ModelIdString, string>
 
 const tokens = (min: number, max: number, dflt: number) =>
 	z.number().int().min(min).max(max).default(dflt)

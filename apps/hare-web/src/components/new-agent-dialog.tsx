@@ -189,7 +189,8 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 									onChange={field.handleChange}
 								/>
 								<FieldDescription>
-									Priced Workers AI models with tool calling. Usage is charged at these rates.
+									Priced Workers AI and AI Gateway catalog models with tool calling. Usage is
+									charged at these rates.
 								</FieldDescription>
 								<FieldError errors={field.state.meta.errors} />
 							</Field>

@@ -4,9 +4,12 @@ import {
 	catalogIsStale,
 	defaultEffort,
 	fetchCatalog,
+	fetchGatewayCatalog,
 	gatewayModelEfforts,
+	isGatewayModelId,
 	type ModelSearch,
 	parseCatalog,
+	parseGatewayCatalog,
 	parseVoiceCatalog,
 	SEED_CATALOG,
 	ttsSpeakers,
@@ -193,5 +196,89 @@ describe('fetchCatalog', () => {
 		expect(catalogIsStale(null, now)).toBe(true)
 		expect(catalogIsStale(now - CATALOG_MAX_AGE_MS, now)).toBe(false)
 		expect(catalogIsStale(now - CATALOG_MAX_AGE_MS - 1, now)).toBe(true)
+	})
+})
+
+describe('AI Gateway catalog', () => {
+	it('parses priced and unpriced gateway entries and rejects non-gateway ids', () => {
+		expect(isGatewayModelId('anthropic/test-model')).toBe(true)
+		expect(isGatewayModelId('openai/test-model')).toBe(true)
+		expect(isGatewayModelId('google/test-model')).toBe(true)
+		expect(isGatewayModelId('@cf/google/test-model')).toBe(false)
+		expect(isGatewayModelId('dynamic/my-route')).toBe(false)
+		expect(isGatewayModelId('bare-model')).toBe(false)
+
+		const parsed = parseGatewayCatalog({
+			result: [
+				{
+					id: 'anthropic/test-priced',
+					pricing: { prompt: 0.000003, completion: 0.000015, input_cache_read: 0.0000003 },
+					context_length: 200_000,
+				},
+				{
+					id: 'openai/test-unpriced',
+					pricing: { prompt: 0.000002 },
+					context_length: 128_000,
+				},
+				{
+					id: 'google/gemini-test',
+					pricing: { input: 1.25, output: 10 },
+				},
+				{ id: '@cf/acme/skip', pricing: { input: 1, output: 2 } },
+				{ id: 'dynamic/skip', pricing: { input: 1, output: 2 } },
+				{ id: 'bare', pricing: { input: 1, output: 2 } },
+			],
+		})
+
+		expect(parsed.map((m) => m.id)).toEqual([
+			'anthropic/test-priced',
+			'openai/test-unpriced',
+			'google/gemini-test',
+		])
+		expect(parsed[0]).toMatchObject({
+			price: { input: 3, cachedInput: 0.3, output: 15 },
+			contextWindow: 200_000,
+			functionCalling: true,
+			efforts: [],
+		})
+		// Unpriced gateway models keep price: null so offeredModels excludes them.
+		expect(parsed[1]?.price).toBeNull()
+		expect(parsed[2]).toMatchObject({
+			price: { input: 1.25, cachedInput: 1.25, output: 10 },
+			efforts: ['low', 'medium', 'high'],
+		})
+	})
+
+	it('refuses blank or default gateway ids and calls the named gateway endpoint', async () => {
+		await expect(
+			fetchGatewayCatalog({ accountId: 'acc', apiToken: 'tok', gatewayId: 'default' }),
+		).rejects.toThrow(/named gateway/)
+		await expect(
+			fetchGatewayCatalog({ accountId: 'acc', apiToken: 'tok', gatewayId: '  DEFAULT  ' }),
+		).rejects.toThrow(/named gateway/)
+		await expect(
+			fetchGatewayCatalog({ accountId: 'acc', apiToken: 'tok', gatewayId: '   ' }),
+		).rejects.toThrow(/named gateway/)
+
+		let requestedUrl = ''
+		const models = await fetchGatewayCatalog({
+			accountId: 'acc-1',
+			apiToken: 'tok-1',
+			gatewayId: 'hare',
+			fetch: async (input) => {
+				requestedUrl = String(input)
+				return new Response(
+					JSON.stringify({
+						result: [{ id: 'anthropic/test-model', pricing: { input: 3, output: 15 } }],
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } },
+				)
+			},
+		})
+		expect(requestedUrl).toBe(
+			'https://api.cloudflare.com/client/v4/accounts/acc-1/ai-gateway/gateways/hare/models',
+		)
+		expect(models).toHaveLength(1)
+		expect(models[0]?.id).toBe('anthropic/test-model')
 	})
 })

@@ -17,11 +17,15 @@ export function toMicroUsd(usd: number): number {
 	return Math.round(Number((usd * 1_000_000).toPrecision(15))) || 0
 }
 
-function toRows(fetched: FetchedCatalog, fetchedAt: Date): CatalogRow[] {
-	const chat: CatalogRow[] = fetched.models.map((m) => ({
+function toChatRow(
+	m: FetchedCatalog['models'][number],
+	source: 'workers-ai' | 'gateway',
+	fetchedAt: Date,
+): CatalogRow {
+	return {
 		id: m.id,
 		kind: 'chat',
-		source: 'workers-ai',
+		source,
 		label: m.label,
 		price: m.price
 			? {
@@ -36,7 +40,14 @@ function toRows(fetched: FetchedCatalog, fetchedAt: Date): CatalogRow[] {
 		voices: null,
 		deprecationDate: m.deprecationDate,
 		fetchedAt,
-	}))
+	}
+}
+
+function toRows(fetched: FetchedCatalog, fetchedAt: Date): CatalogRow[] {
+	const chat: CatalogRow[] = fetched.models.map((m) => toChatRow(m, 'workers-ai', fetchedAt))
+	const gateway: CatalogRow[] = (fetched.gatewayModels ?? []).map((m) =>
+		toChatRow(m, 'gateway', fetchedAt),
+	)
 	const voice = (kind: 'tts' | 'stt', list: FetchedCatalog['tts']): CatalogRow[] =>
 		list.map((m) => {
 			const speakers = kind === 'tts' ? ttsSpeakers(m.id) : []
@@ -54,12 +65,13 @@ function toRows(fetched: FetchedCatalog, fetchedAt: Date): CatalogRow[] {
 				fetchedAt,
 			}
 		})
-	return [...chat, ...voice('tts', fetched.tts), ...voice('stt', fetched.stt)]
+	return [...chat, ...gateway, ...voice('tts', fetched.tts), ...voice('stt', fetched.stt)]
 }
 
 /**
- * Upsert every chat, TTS and STT model from a `fetchCatalog` result in one D1 batch.
- * Workers AI rows the fetch no longer lists are removed in the same batch.
+ * Upsert every chat (Workers AI and optional AI Gateway), TTS and STT model from a `fetchCatalog` result
+ * in one D1 batch. Rows for a fetched source that the fetch no longer lists are removed in the same batch;
+ * when `gatewayModels` is omitted (`undefined`), existing gateway rows are preserved.
  * If `fetched` is missing or contains no models, nothing is written so the last good catalog stays.
  */
 export async function refreshCatalog(
@@ -90,12 +102,21 @@ export async function refreshCatalog(
 				},
 			}),
 	)
-	const prune = db
-		.delete(modelCatalog)
-		.where(and(eq(modelCatalog.source, 'workers-ai'), lt(modelCatalog.fetchedAt, now)))
+	const prunes = [
+		db
+			.delete(modelCatalog)
+			.where(and(eq(modelCatalog.source, 'workers-ai'), lt(modelCatalog.fetchedAt, now))),
+	]
+	if (fetched.gatewayModels !== undefined) {
+		prunes.push(
+			db
+				.delete(modelCatalog)
+				.where(and(eq(modelCatalog.source, 'gateway'), lt(modelCatalog.fetchedAt, now))),
+		)
+	}
 	// Upserts stamp fetchedAt = now first, so the prune only hits rows this fetch did not list.
 	const [first, ...rest] = stmts
-	await db.batch([first!, ...rest, prune])
+	await db.batch([first!, ...rest, ...prunes])
 	return rows.length
 }
 

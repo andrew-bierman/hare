@@ -1,6 +1,8 @@
-/** Returns the trimmed AI Gateway id, or undefined when unset/blank. */
+/** Returns the trimmed AI Gateway id, or undefined when unset, blank, or the catch-all `default`. */
 export function resolveGatewayId(env: { AI_GATEWAY_ID?: string }): string | undefined {
-	return env.AI_GATEWAY_ID?.trim() || undefined
+	const id = env.AI_GATEWAY_ID?.trim()
+	if (!id || id.toLowerCase() === 'default') return undefined
+	return id
 }
 
 /** Builds the `createAI` options object, omitting `gateway` when `AI_GATEWAY_ID` is unset. */
