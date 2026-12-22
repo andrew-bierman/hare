@@ -60,7 +60,7 @@ async function nativeBearer(headers: Headers) {
 			scope: 'hare:read',
 		}),
 	})
-	expect(regRes.status).toBe(200)
+	expect(regRes.status).toBe(201)
 	const { client_id: clientId } = await regRes.json<{ client_id: string }>()
 
 	const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))

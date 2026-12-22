@@ -118,7 +118,7 @@ async function registerMcpClient(options: { name?: string; scope?: string } = {}
 			scope: options.scope ?? 'hare:read hare:write hare:admin offline_access',
 		}),
 	})
-	expect(res.status).toBe(200)
+	expect(res.status).toBe(201)
 	const body = await res.json<{ client_id: string }>()
 	return body.client_id
 }

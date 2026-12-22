@@ -23,7 +23,7 @@
 	"devDependencies": {
 		"@better-auth/oauth-provider": "catalog:",
 		"@cloudflare/vitest-plugin": "catalog:",
-		"auth": "1.6.35",
+		"auth": "1.7.31",
 		"better-auth": "catalog:",
 		"drizzle-kit": "0.31.11",
 		"fast-check": "5.0.1",
