@@ -38,6 +38,10 @@ export interface Principal {
 	user: { id: string; name: string; email: string; image: string | null }
 	/** Active organization from the session, when available (omitted for user-scoped bearer tokens). */
 	activeOrganizationId?: string | null
+	/** When a token is bound to a single organization (e.g. MCP OAuth consent), org ops must match it. */
+	scopedOrganizationId?: string | null
+	/** Granted OAuth scopes when authenticated via a scoped bearer token. */
+	scopes?: ReadonlySet<string>
 	/** Asked only by platform-admin operations, so other requests skip the lookup. */
 	isPlatformAdmin: () => Promise<boolean>
 }
@@ -141,6 +145,12 @@ export async function authorize(
 		return { principal }
 	}
 	if (!orgId) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+	if (principal.scopedOrganizationId && orgId !== principal.scopedOrganizationId) {
+		throw new OperationError(
+			'FORBIDDEN',
+			'This token is restricted to its authorized organization.',
+		)
+	}
 	const [row] = await deps.db
 		.select({ role: member.role })
 		.from(member)

@@ -1,35 +1,25 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
-import { operations } from '@hare/core'
+import {
+	isMcpExcludedOperation,
+	MCP_EXCLUDED_OPERATIONS,
+	mcpScopeForOperation,
+	operations,
+} from '@hare/core'
 import { createDb } from '@hare/data'
+import { user } from '@hare/data/auth-schema'
 import { agents, modelCatalog, orgBilling } from '@hare/data/schema'
 import { eq } from 'drizzle-orm'
+import { SignJWT } from 'jose'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { NATIVE_CLIENT } from '../src/lib/auth'
+import { apiAudience, NATIVE_CLIENT } from '../src/lib/auth'
 import { requireMember } from '../src/lib/auth-guards'
 import { auth, signUp } from './helpers'
 
 const db = createDb(env.DB)
 const BASE = 'https://hare.test'
 const CHAT_MODEL = '@cf/test/mcp-priced'
-
-/** Mutating operations intentionally omitted from the read-only `/mcp` server in K2 slice 1. */
-const SKIPPED_MUTATING_OPS = [
-	'createConnectToken',
-	'createAgent',
-	'saveAgentVersion',
-	'createOrRotateWebhookEndpoint',
-	'setWebhookEndpointEnabled',
-	'deleteWebhookEndpoint',
-	'createInviteLink',
-	'revokeInvite',
-	'acceptInvite',
-	'setOrgTimezone',
-	'grantCredits',
-	'setOrgCaps',
-	'setOrgSuspended',
-	'setOrgVoice',
-].sort()
+const REDIRECT_URI = 'http://127.0.0.1:43123/callback'
 
 beforeAll(async () => {
 	await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
@@ -54,17 +44,45 @@ const base64url = (bytes: ArrayBuffer | Uint8Array) =>
 		.replace(/\//g, '_')
 		.replace(/=+$/, '')
 
-async function nativeBearer(headers: Headers) {
+function mergeCookies(existing: string | null, res: Response): string {
+	const map = new Map<string, string>()
+	for (const part of (existing ?? '').split(';')) {
+		const trimmed = part.trim()
+		if (!trimmed) continue
+		const eqIdx = trimmed.indexOf('=')
+		if (eqIdx > 0) map.set(trimmed.slice(0, eqIdx), trimmed)
+	}
+	const setCookies =
+		typeof res.headers.getSetCookie === 'function'
+			? res.headers.getSetCookie()
+			: res.headers.get('set-cookie')
+				? [res.headers.get('set-cookie') as string]
+				: []
+	for (const sc of setCookies) {
+		const first = sc.split(';')[0]?.trim()
+		if (!first) continue
+		const eqIdx = first.indexOf('=')
+		if (eqIdx > 0) map.set(first.slice(0, eqIdx), first)
+	}
+	return [...map.values()].join('; ')
+}
+
+async function pkcePair() {
 	const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
 	const challenge = base64url(
 		await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)),
 	)
+	return { verifier, challenge }
+}
+
+async function nativeBearer(headers: Headers) {
+	const { verifier, challenge } = await pkcePair()
 	const authorizeUrl = `${BASE}/api/auth/oauth2/authorize?${new URLSearchParams({
 		client_id: NATIVE_CLIENT.clientId,
 		response_type: 'code',
 		redirect_uri: NATIVE_CLIENT.redirectUri,
 		scope: NATIVE_CLIENT.scopes.join(' '),
-		state: 'mcp-test',
+		state: 'native-test',
 		code_challenge: challenge,
 		code_challenge_method: 'S256',
 	})}`
@@ -87,11 +105,106 @@ async function nativeBearer(headers: Headers) {
 	return tokens.access_token
 }
 
+async function registerMcpClient(options: { name?: string; scope?: string } = {}) {
+	const res = await exports.default.fetch(`${BASE}/api/auth/oauth2/register`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({
+			client_name: options.name ?? 'Test MCP Client',
+			redirect_uris: [REDIRECT_URI],
+			token_endpoint_auth_method: 'none',
+			grant_types: ['authorization_code', 'refresh_token'],
+			response_types: ['code'],
+			scope: options.scope ?? 'hare:read hare:write hare:admin offline_access',
+		}),
+	})
+	expect(res.status).toBe(200)
+	const body = await res.json<{ client_id: string }>()
+	return body.client_id
+}
+
+async function mcpBearer(options: {
+	headers: Headers
+	clientId?: string
+	scope: string
+	resource?: string
+}) {
+	const clientId = options.clientId ?? (await registerMcpClient({ scope: options.scope }))
+	const { verifier, challenge } = await pkcePair()
+	let cookie = options.headers.get('cookie') ?? ''
+
+	const authorizeUrl = `${BASE}/api/auth/oauth2/authorize?${new URLSearchParams({
+		client_id: clientId,
+		response_type: 'code',
+		redirect_uri: REDIRECT_URI,
+		scope: options.scope,
+		state: 'mcp-test',
+		code_challenge: challenge,
+		code_challenge_method: 'S256',
+	})}`
+
+	const authRes = await exports.default.fetch(authorizeUrl, {
+		headers: { cookie },
+		redirect: 'manual',
+	})
+	cookie = mergeCookies(cookie, authRes)
+	const location = authRes.headers.get('location') ?? ''
+
+	let code = new URL(location, BASE).searchParams.get('code') ?? ''
+	if (!code) {
+		if (authRes.status === 403) {
+			return { ok: false as const, consentRes: authRes, clientId }
+		}
+		expect(location).toContain('/oauth/consent')
+		const oauthQuery = new URL(location, BASE).search.slice(1)
+		const consentRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/consent`, {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				origin: BASE,
+				cookie,
+			},
+			body: JSON.stringify({
+				accept: true,
+				scope: options.scope,
+				oauth_query: oauthQuery,
+			}),
+		})
+		if (consentRes.status !== 200) {
+			return { ok: false as const, consentRes, clientId }
+		}
+		const consentJson = await consentRes.json<{ redirect_uri?: string; url?: string }>()
+		const redirectTarget = consentJson.redirect_uri ?? consentJson.url ?? ''
+		code = new URL(redirectTarget, BASE).searchParams.get('code') ?? ''
+	}
+
+	expect(code).toBeTruthy()
+	const tokensRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/token`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/x-www-form-urlencoded' },
+		body: new URLSearchParams({
+			client_id: clientId,
+			grant_type: 'authorization_code',
+			code,
+			redirect_uri: REDIRECT_URI,
+			code_verifier: verifier,
+			resource: options.resource ?? `${BASE}/mcp`,
+		}),
+	})
+	expect(tokensRes.status).toBe(200)
+	const tokens = await tokensRes.json<{
+		access_token: string
+		refresh_token?: string
+		scope?: string
+	}>()
+	return { ok: true as const, token: tokens.access_token, scope: tokens.scope, clientId }
+}
+
 async function mcpRpc(
 	body: Record<string, unknown>,
 	opts: { token?: string; headers?: HeadersInit } = {},
 ) {
-	const res = await exports.default.fetch(`${BASE}/mcp`, {
+	return exports.default.fetch(`${BASE}/mcp`, {
 		method: 'POST',
 		headers: {
 			'content-type': 'application/json',
@@ -102,12 +215,11 @@ async function mcpRpc(
 		},
 		body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...body }),
 	})
-	return res
 }
 
 async function parseJsonRpc<T>(
 	res: Response,
-): Promise<{ result?: T; error?: { message: string } }> {
+): Promise<{ result?: T; error?: { code?: number; message: string } }> {
 	const contentType = res.headers.get('content-type') ?? ''
 	if (contentType.includes('text/event-stream')) {
 		const text = await res.text()
@@ -147,38 +259,107 @@ describe('operations registry', () => {
 		}
 	})
 
-	it('explicitly lists the mutating operations skipped in K2 slice 1', () => {
-		const mutating = operations
-			.filter((op) => op.mutates)
-			.map((op) => op.name)
-			.sort()
-		expect(mutating).toEqual(SKIPPED_MUTATING_OPS)
+	it('maps every non-excluded operation to an MCP scope', () => {
+		for (const op of operations) {
+			const scope = mcpScopeForOperation(op)
+			if (op.permission.kind === 'platformAdmin') {
+				expect(scope).toBe('hare:admin')
+			} else if (op.mutates) {
+				expect(scope).toBe('hare:write')
+			} else {
+				expect(scope).toBe('hare:read')
+			}
+		}
 	})
 })
 
-describe('read-only /mcp server', () => {
-	it('rejects unauthenticated requests with 401 and a Bearer WWW-Authenticate challenge', async () => {
+describe('OAuth discovery & dynamic client registration', () => {
+	it('serves RFC 9728 protected-resource metadata at root and /mcp suffix', async () => {
+		for (const path of [
+			'/.well-known/oauth-protected-resource',
+			'/.well-known/oauth-protected-resource/mcp',
+		]) {
+			const res = await exports.default.fetch(`${BASE}${path}`)
+			expect(res.status).toBe(200)
+			const meta = await res.json<{
+				resource: string
+				authorization_servers: string[]
+				scopes_supported: string[]
+				bearer_methods_supported: string[]
+			}>()
+			expect(meta.resource).toBe(`${BASE}/mcp`)
+			expect(meta.authorization_servers).toEqual([`${BASE}/api/auth`])
+			expect(meta.scopes_supported).toEqual(['hare:read', 'hare:write', 'hare:admin'])
+			expect(meta.bearer_methods_supported).toContain('header')
+		}
+	})
+
+	it('serves RFC 8414 authorization-server metadata with PKCE and DCR', async () => {
+		const res = await exports.default.fetch(`${BASE}/.well-known/oauth-authorization-server`)
+		expect(res.status).toBe(200)
+		const meta = await res.json<{
+			issuer: string
+			authorization_endpoint: string
+			token_endpoint: string
+			registration_endpoint: string
+			code_challenge_methods_supported: string[]
+			scopes_supported: string[]
+		}>()
+		expect(meta.issuer).toBe(`${BASE}/api/auth`)
+		expect(meta.authorization_endpoint).toContain('/oauth2/authorize')
+		expect(meta.token_endpoint).toContain('/oauth2/token')
+		expect(meta.registration_endpoint).toContain('/oauth2/register')
+		expect(meta.code_challenge_methods_supported).toContain('S256')
+		expect(meta.scopes_supported).toContain('hare:read')
+		expect(meta.scopes_supported).toContain('hare:write')
+		expect(meta.scopes_supported).toContain('hare:admin')
+	})
+
+	it('rejects dynamic client registration trying to set skip_consent', async () => {
+		const res = await exports.default.fetch(`${BASE}/api/auth/oauth2/register`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				client_name: 'Evil Client',
+				redirect_uris: [REDIRECT_URI],
+				token_endpoint_auth_method: 'none',
+				skip_consent: true,
+			}),
+		})
+		expect(res.status).toBeGreaterThanOrEqual(400)
+	})
+})
+
+describe('/mcp auth, audience binding, scopes, and annotations', () => {
+	it('rejects unauthenticated requests with 401 and resource_metadata', async () => {
 		const res = await mcpRpc({ method: 'tools/list' })
 		expect(res.status).toBe(401)
 		const challenge = res.headers.get('www-authenticate') ?? ''
 		expect(challenge).toContain('Bearer realm="hare"')
-		expect(challenge).toContain('scope="openid profile email"')
+		expect(challenge).toContain('scope="hare:read hare:write hare:admin"')
 		expect(challenge).toContain(
 			`resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`,
 		)
 		expect(res.headers.get('cache-control')).toBe('no-store')
 	})
 
-	it('rejects an invalid bearer token with 401 invalid_token challenge', async () => {
-		const res = await mcpRpc({ method: 'tools/list' }, { token: 'not-a-valid-jwt' })
-		expect(res.status).toBe(401)
-		const challenge = res.headers.get('www-authenticate') ?? ''
-		expect(challenge).toContain('Bearer realm="hare"')
-		expect(challenge).toContain('error="invalid_token"')
-		expect(challenge).toContain('scope="openid profile email"')
-		expect(challenge).toContain(
-			`resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`,
-		)
+	it('rejects wrong audience tokens in both directions (/api/v1 vs /mcp)', async () => {
+		const owner = await signUp('mcp-aud@example.com')
+		const apiToken = await nativeBearer(owner.headers)
+		const mcpResult = await mcpBearer({ headers: owner.headers, scope: 'hare:read' })
+		expect(mcpResult.ok).toBe(true)
+		if (!mcpResult.ok) return
+
+		// /api/v1 token MUST be rejected at /mcp
+		const wrongAtMcp = await mcpRpc({ method: 'tools/list' }, { token: apiToken })
+		expect(wrongAtMcp.status).toBe(401)
+		expect(wrongAtMcp.headers.get('www-authenticate')).toContain('error="invalid_token"')
+
+		// /mcp token MUST be rejected at /api/v1
+		const wrongAtApi = await exports.default.fetch(`${BASE}/api/v1/me`, {
+			headers: { authorization: `Bearer ${mcpResult.token}` },
+		})
+		expect(wrongAtApi.status).toBe(401)
 	})
 
 	it('rejects cookie POST without a matching Origin (CSRF)', async () => {
@@ -190,145 +371,397 @@ describe('read-only /mcp server', () => {
 		expect(res.status).toBe(403)
 	})
 
-	it('exposes only non-mutating operations in tools/list with read-only annotations', async () => {
+	it('exposes read & write tools with accurate annotations and excludes credential ops', async () => {
 		const owner = await signUp('mcp-list@example.com')
-		const token = await nativeBearer(owner.headers)
+		const issued = await mcpBearer({ headers: owner.headers, scope: 'hare:read' })
+		expect(issued.ok).toBe(true)
+		if (!issued.ok) return
 
-		const res = await mcpRpc({ method: 'tools/list' }, { token })
+		const res = await mcpRpc({ method: 'tools/list' }, { token: issued.token })
 		expect(res.status).toBe(200)
-		expect(res.headers.get('cache-control')).toBe('no-store')
-
 		const rpc = await parseJsonRpc<{
 			tools: Array<{
 				name: string
-				inputSchema: { required?: string[]; properties?: Record<string, unknown> }
-				annotations?: { readOnlyHint?: boolean }
+				annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }
 			}>
 		}>(res)
-		expect(rpc.error).toBeUndefined()
 		const tools = rpc.result?.tools ?? []
-		const toolNames = tools.map((t) => t.name).sort()
-		const expectedReadOps = operations
-			.filter((op) => !op.mutates)
+		const names = tools.map((t) => t.name).sort()
+		const expected = operations
+			.filter((op) => !isMcpExcludedOperation(op))
 			.map((op) => op.name)
 			.sort()
-		expect(toolNames).toEqual(expectedReadOps)
+		expect(names).toEqual(expected)
 
-		for (const skipped of SKIPPED_MUTATING_OPS) {
-			expect(toolNames).not.toContain(skipped)
+		for (const excluded of MCP_EXCLUDED_OPERATIONS) {
+			expect(names).not.toContain(excluded)
 		}
 
-		for (const tool of tools) {
-			expect(tool.annotations?.readOnlyHint).toBe(true)
-			const op = operations.find((o) => o.name === tool.name)
-			if (op?.permission.kind === 'org') {
-				expect(tool.inputSchema.properties).toHaveProperty('orgId')
-				expect(tool.inputSchema.required).toContain('orgId')
-			}
-		}
+		const byName = new Map(tools.map((t) => [t.name, t]))
+		expect(byName.get('listAgents')?.annotations?.readOnlyHint).toBe(true)
+		expect(byName.get('createAgent')?.annotations?.readOnlyHint).toBe(false)
+		expect(byName.get('revokeInvite')?.annotations?.readOnlyHint).toBe(false)
+		expect(byName.get('revokeInvite')?.annotations?.destructiveHint).toBe(true)
+		expect(byName.get('setOrgSuspended')?.annotations?.destructiveHint).toBe(true)
 	})
 
-	it('executes a read tool call for a member via bearer and via cookie with Origin', async () => {
-		const owner = await signUp('mcp-member@example.com')
+	it('returns 403 insufficient_scope with WWW-Authenticate when read token calls write tool', async () => {
+		const owner = await signUp('mcp-scope@example.com')
 		const { organizationId } = await requireMember({ auth, headers: owner.headers })
-		const agentId = `agent-${crypto.randomUUID()}`
-		await db.insert(agents).values({
-			id: agentId,
-			organizationId,
-			name: 'MCP Helper',
-			templateId: 'assistant',
-		})
-		await db
-			.update(orgBilling)
-			.set({ balanceMicroUsd: 500_000 })
-			.where(eq(orgBilling.organizationId, organizationId))
+		const issued = await mcpBearer({ headers: owner.headers, scope: 'hare:read' })
+		expect(issued.ok).toBe(true)
+		if (!issued.ok) return
 
-		const token = await nativeBearer(owner.headers)
-		const listRes = await mcpRpc(
+		const res = await mcpRpc(
 			{
 				method: 'tools/call',
-				params: { name: 'listAgents', arguments: { orgId: organizationId } },
+				params: {
+					name: 'createAgent',
+					arguments: {
+						orgId: organizationId,
+						templateId: 'assistant',
+						name: 'Should Fail',
+						modelId: CHAT_MODEL,
+					},
+				},
 			},
-			{ token },
+			{ token: issued.token },
 		)
-		expect(listRes.status).toBe(200)
-		const listRpc = await parseJsonRpc<{
-			isError?: boolean
-			content: Array<{ type: string; text: string }>
-			structuredContent?: { agents: Array<{ id: string; name: string }> }
-		}>(listRes)
-		expect(listRpc.result?.isError).not.toBe(true)
-		expect(listRpc.result?.structuredContent?.agents.map((a) => a.name)).toContain('MCP Helper')
-
-		const meRes = await mcpRpc(
-			{ method: 'tools/call', params: { name: 'getMe', arguments: {} } },
-			{ headers: { ...Object.fromEntries(owner.headers), origin: BASE } },
+		expect(res.status).toBe(403)
+		const challenge = res.headers.get('www-authenticate') ?? ''
+		expect(challenge).toContain('error="insufficient_scope"')
+		expect(challenge).toContain('scope="hare:write"')
+		expect(challenge).toContain(
+			`resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`,
 		)
-		expect(meRes.status).toBe(200)
-		const meRpc = await parseJsonRpc<{
-			isError?: boolean
-			structuredContent?: { user: { email: string } }
-		}>(meRes)
-		expect(meRpc.result?.isError).not.toBe(true)
-		expect(meRpc.result?.structuredContent?.user.email).toBe('mcp-member@example.com')
-	})
 
-	it('forbids reading another org’s data and platform-admin tools for non-admins', async () => {
-		const orgA = await signUp('mcp-orga@example.com')
-		const orgB = await signUp('mcp-orgb@example.com')
-		const { organizationId: orgBId } = await requireMember({ auth, headers: orgB.headers })
-		const tokenA = await nativeBearer(orgA.headers)
-
-		const crossOrgRes = await mcpRpc(
-			{
-				method: 'tools/call',
-				params: { name: 'listAgents', arguments: { orgId: orgBId } },
-			},
-			{ token: tokenA },
-		)
-		expect(crossOrgRes.status).toBe(200)
-		const crossOrgRpc = await parseJsonRpc<{
-			isError?: boolean
-			content: Array<{ type: string; text: string }>
-		}>(crossOrgRes)
-		expect(crossOrgRpc.result?.isError).toBe(true)
-		expect(crossOrgRpc.result?.content[0]?.text).toContain('FORBIDDEN')
+		// Also verify write-only token calling platform-admin tool gets 403 insufficient_scope hare:admin
+		const writeIssued = await mcpBearer({ headers: owner.headers, scope: 'hare:read hare:write' })
+		expect(writeIssued.ok).toBe(true)
+		if (!writeIssued.ok) return
 
 		const adminRes = await mcpRpc(
 			{
 				method: 'tools/call',
 				params: { name: 'listAdminOrgs', arguments: {} },
 			},
-			{ token: tokenA },
+			{ token: writeIssued.token },
 		)
-		expect(adminRes.status).toBe(200)
-		const adminRpc = await parseJsonRpc<{
-			isError?: boolean
-			content: Array<{ type: string; text: string }>
-		}>(adminRes)
-		expect(adminRpc.result?.isError).toBe(true)
-		expect(adminRpc.result?.content[0]?.text).toContain('FORBIDDEN')
+		expect(adminRes.status).toBe(403)
+		expect(adminRes.headers.get('www-authenticate')).toContain('error="insufficient_scope"')
+		expect(adminRes.headers.get('www-authenticate')).toContain('scope="hare:admin"')
 	})
 
-	it('rejects calling a skipped mutating operation', async () => {
-		const owner = await signUp('mcp-nomut@example.com')
-		const token = await nativeBearer(owner.headers)
-		const res = await mcpRpc(
+	it('blocks scope escalation: non-admin cannot be granted hare:admin', async () => {
+		const nonAdmin = await signUp('mcp-nonadmin@example.com')
+		const attempt = await mcpBearer({
+			headers: nonAdmin.headers,
+			scope: 'hare:read hare:admin',
+		})
+		expect(attempt.ok).toBe(false)
+		if (attempt.ok) return
+		expect(attempt.consentRes.status).toBe(403)
+	})
+
+	it('allows hare:write to create an agent and blocks cross-org writes even for multi-org owner', async () => {
+		const owner = await signUp('mcp-write@example.com')
+		const { organizationId: orgAId } = await requireMember({ auth, headers: owner.headers })
+		const orgB = await auth.api.createOrganization({
+			headers: owner.headers,
+			body: { name: 'Second Org', slug: `second-${crypto.randomUUID().slice(0, 8)}` },
+		})
+		expect(orgB?.id).toBeTruthy()
+		const orgBId = orgB?.id
+
+		// Ensure active org is Org A when authorizing the MCP client
+		await auth.api.setActiveOrganization({
+			headers: owner.headers,
+			body: { organizationId: orgAId },
+		})
+		await db
+			.update(orgBilling)
+			.set({ balanceMicroUsd: 500_000 })
+			.where(eq(orgBilling.organizationId, orgAId))
+
+		const issued = await mcpBearer({ headers: owner.headers, scope: 'hare:read hare:write' })
+		expect(issued.ok).toBe(true)
+		if (!issued.ok) return
+
+		// Authorized write to Org A succeeds
+		const okRes = await mcpRpc(
 			{
 				method: 'tools/call',
 				params: {
 					name: 'createAgent',
-					arguments: { templateId: 'assistant', name: 'Nope', modelId: CHAT_MODEL },
+					arguments: {
+						orgId: orgAId,
+						templateId: 'assistant',
+						name: 'MCP Created',
+						modelId: CHAT_MODEL,
+					},
 				},
 			},
-			{ token },
+			{ token: issued.token },
+		)
+		expect(okRes.status).toBe(200)
+		const okRpc = await parseJsonRpc<{
+			isError?: boolean
+			structuredContent?: { id: string }
+		}>(okRes)
+		expect(okRpc.result?.isError).not.toBe(true)
+		const createdId = okRpc.result?.structuredContent?.id
+		expect(createdId).toBeTruthy()
+		const [agentRow] = await db
+			.select()
+			.from(agents)
+			.where(eq(agents.id, createdId as string))
+		expect(agentRow?.organizationId).toBe(orgAId)
+
+		// Cross-org write to Org B MUST fail even though user owns Org B too
+		const crossRes = await mcpRpc(
+			{
+				method: 'tools/call',
+				params: {
+					name: 'setOrgTimezone',
+					arguments: { orgId: orgBId, timezone: 'America/New_York' },
+				},
+			},
+			{ token: issued.token },
+		)
+		expect(crossRes.status).toBe(200)
+		const crossRpc = await parseJsonRpc<{
+			isError?: boolean
+			content: Array<{ type: string; text: string }>
+		}>(crossRes)
+		expect(crossRpc.result?.isError).toBe(true)
+		expect(crossRpc.result?.content[0]?.text).toContain('FORBIDDEN')
+	})
+
+	it('immediately rejects a previously minted JWT after the connected client is revoked', async () => {
+		const owner = await signUp('mcp-revoke@example.com')
+		const issued = await mcpBearer({
+			headers: owner.headers,
+			scope: 'hare:read',
+		})
+		expect(issued.ok).toBe(true)
+		if (!issued.ok) return
+
+		// Works before revocation
+		const before = await mcpRpc(
+			{ method: 'tools/call', params: { name: 'getMe', arguments: {} } },
+			{ token: issued.token },
+		)
+		expect(before.status).toBe(200)
+
+		// List connected apps via /api/v1
+		const listRes = await exports.default.fetch(`${BASE}/api/v1/me/connected-apps`, {
+			headers: owner.headers,
+		})
+		expect(listRes.status).toBe(200)
+		const { apps } = await listRes.json<{
+			apps: Array<{ consentId: string; clientId: string; scopes: string[] }>
+		}>()
+		const match = apps.find((a) => a.clientId === issued.clientId)
+		expect(match).toBeDefined()
+		expect(match?.scopes).toContain('hare:read')
+
+		// Revoke it
+		const revokeRes = await exports.default.fetch(
+			`${BASE}/api/v1/me/connected-apps/${match?.consentId}`,
+			{
+				method: 'DELETE',
+				headers: { ...Object.fromEntries(owner.headers), origin: BASE },
+			},
+		)
+		expect(revokeRes.status).toBe(200)
+
+		// Same JWT is now immediately rejected at /mcp
+		const after = await mcpRpc(
+			{ method: 'tools/call', params: { name: 'getMe', arguments: {} } },
+			{ token: issued.token },
+		)
+		expect(after.status).toBe(401)
+		expect(after.headers.get('www-authenticate')).toContain('error="invalid_token"')
+	})
+
+	it('allows a platform admin with hare:admin scope to call platform admin tools', async () => {
+		const adminUser = await signUp('mcp-admin@example.com')
+		const meRes = await exports.default.fetch(`${BASE}/api/v1/me`, { headers: adminUser.headers })
+		const me = await meRes.json<{ user: { id: string } }>()
+		await db.update(user).set({ role: 'admin' }).where(eq(user.id, me.user.id))
+
+		const issued = await mcpBearer({
+			headers: adminUser.headers,
+			scope: 'hare:read hare:admin',
+		})
+		expect(issued.ok).toBe(true)
+		if (!issued.ok) return
+
+		const res = await mcpRpc(
+			{ method: 'tools/call', params: { name: 'listAdminOrgs', arguments: {} } },
+			{ token: issued.token },
 		)
 		expect(res.status).toBe(200)
-		const rpc = await parseJsonRpc<{
-			isError?: boolean
-			error?: { message: string }
-			content?: Array<{ type: string; text: string }>
-		}>(res)
-		expect(rpc.error !== undefined || rpc.result?.isError === true).toBe(true)
+		const rpc = await parseJsonRpc<{ isError?: boolean }>(res)
+		expect(rpc.result?.isError).not.toBe(true)
+	})
+
+	it('rejects a DCR MCP client requesting resource=/api/v1 at /oauth2/token', async () => {
+		const owner = await signUp('mcp-api-aud@example.com')
+		const clientId = await registerMcpClient({ scope: 'hare:read' })
+		const { verifier, challenge } = await pkcePair()
+		let cookie = owner.headers.get('cookie') ?? ''
+
+		const authorizeUrl = `${BASE}/api/auth/oauth2/authorize?${new URLSearchParams({
+			client_id: clientId,
+			response_type: 'code',
+			redirect_uri: REDIRECT_URI,
+			scope: 'hare:read',
+			state: 'mcp-api-aud',
+			code_challenge: challenge,
+			code_challenge_method: 'S256',
+		})}`
+		const authRes = await exports.default.fetch(authorizeUrl, {
+			headers: { cookie },
+			redirect: 'manual',
+		})
+		cookie = mergeCookies(cookie, authRes)
+		const location = authRes.headers.get('location') ?? ''
+		const oauthQuery = new URL(location, BASE).search.slice(1)
+		const consentRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/consent`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', origin: BASE, cookie },
+			body: JSON.stringify({ accept: true, scope: 'hare:read', oauth_query: oauthQuery }),
+		})
+		expect(consentRes.status).toBe(200)
+		const consentJson = await consentRes.json<{ redirect_uri?: string; url?: string }>()
+		const code =
+			new URL(consentJson.redirect_uri ?? consentJson.url ?? '', BASE).searchParams.get('code') ??
+			''
+		expect(code).toBeTruthy()
+
+		const tokensRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/token`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: new URLSearchParams({
+				client_id: clientId,
+				grant_type: 'authorization_code',
+				code,
+				redirect_uri: REDIRECT_URI,
+				code_verifier: verifier,
+				resource: apiAudience(BASE),
+			}),
+		})
+		expect(tokensRes.status).toBeGreaterThanOrEqual(400)
+	})
+
+	it('rejects a JWT with /api/v1 audience from a non-native client at /api/v1', async () => {
+		const owner = await signUp('mcp-non-native-v1@example.com')
+		const { organizationId } = await requireMember({ auth, headers: owner.headers })
+
+		// Ensure JWKS has an active EdDSA keypair
+		await nativeBearer(owner.headers)
+		const authContext = await auth.$context
+		const jwkRows = await db.query.jwks.findMany({ limit: 1 })
+		const jwkRow = jwkRows[0]
+		expect(jwkRow).toBeDefined()
+		const { symmetricDecrypt } = await import('better-auth/crypto')
+		const { importJWK } = await import('jose')
+		const privateWebKey = await symmetricDecrypt({
+			key: authContext.secret,
+			data: JSON.parse(jwkRow?.privateKey),
+		})
+		const privateJwk = JSON.parse(privateWebKey) as JsonWebKey & { kid?: string }
+		const publicJwk = JSON.parse(jwkRow?.publicKey) as JsonWebKey & { kid?: string }
+		const kid = privateJwk.kid ?? publicJwk.kid ?? jwkRow?.id
+		const privateKey = await importJWK(privateJwk, 'EdDSA')
+		const forgedNonNativeToken = await new SignJWT({
+			sub: owner.user.id,
+			azp: 'some-dcr-mcp-client',
+			scope: 'hare:read',
+			org_id: organizationId,
+		})
+			.setProtectedHeader({ alg: 'EdDSA', ...(kid ? { kid } : {}) })
+			.setIssuer(authContext.baseURL)
+			.setAudience(apiAudience(BASE))
+			.setIssuedAt()
+			.setExpirationTime('5m')
+			.sign(privateKey)
+
+		// /api/v1 catalog (requireBearer)
+		const catalogRes = await exports.default.fetch(`${BASE}/api/v1/catalog/chat`, {
+			headers: { authorization: `Bearer ${forgedNonNativeToken}` },
+		})
+		expect(catalogRes.status).toBe(401)
+
+		// /api/v1/me (resolveApiPrincipal)
+		const meRes = await exports.default.fetch(`${BASE}/api/v1/me`, {
+			headers: { authorization: `Bearer ${forgedNonNativeToken}` },
+		})
+		expect(meRes.status).toBe(401)
+	})
+
+	it('blocks hare:admin consent for a non-admin when scope is omitted', async () => {
+		const target = await signUp('mcp-nonadmin-omit@example.com')
+		// Temporarily promote so /oauth2/authorize redirects to /oauth/consent with a signed oauth_query
+		await db.update(user).set({ role: 'admin' }).where(eq(user.id, target.user.id))
+		const clientId = await registerMcpClient({ scope: 'hare:read hare:admin' })
+		const { challenge } = await pkcePair()
+		let cookie = target.headers.get('cookie') ?? ''
+
+		const authorizeUrl = `${BASE}/api/auth/oauth2/authorize?${new URLSearchParams({
+			client_id: clientId,
+			response_type: 'code',
+			redirect_uri: REDIRECT_URI,
+			scope: 'hare:read hare:admin',
+			state: 'mcp-omit',
+			code_challenge: challenge,
+			code_challenge_method: 'S256',
+		})}`
+		const authRes = await exports.default.fetch(authorizeUrl, {
+			headers: { cookie },
+			redirect: 'manual',
+		})
+		cookie = mergeCookies(cookie, authRes)
+		const location = authRes.headers.get('location') ?? ''
+		expect(location).toContain('/oauth/consent')
+		const oauthQuery = new URL(location, BASE).search.slice(1)
+
+		// Demote before submitting consent without `scope`
+		await db.update(user).set({ role: 'user' }).where(eq(user.id, target.user.id))
+
+		const consentRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/consent`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', origin: BASE, cookie },
+			body: JSON.stringify({ accept: true, oauth_query: oauthQuery }),
+		})
+		expect(consentRes.status).toBe(403)
+	})
+
+	it('returns HTTP 403 insufficient_scope for JSON-RPC batch tool calls outside granted scopes', async () => {
+		const owner = await signUp('mcp-batch-scope@example.com')
+		const issued = await mcpBearer({ headers: owner.headers, scope: 'hare:read' })
+		expect(issued.ok).toBe(true)
+		if (!issued.ok) return
+
+		const res = await exports.default.fetch(`${BASE}/mcp`, {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				accept: 'application/json, text/event-stream',
+				authorization: `Bearer ${issued.token}`,
+			},
+			body: JSON.stringify([
+				{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'getMe', arguments: {} } },
+				{
+					jsonrpc: '2.0',
+					id: 2,
+					method: 'tools/call',
+					params: { name: 'createAgent', arguments: {} },
+				},
+			]),
+		})
+		expect(res.status).toBe(403)
+		expect(res.headers.get('www-authenticate')).toContain('error="insufficient_scope"')
 	})
 })

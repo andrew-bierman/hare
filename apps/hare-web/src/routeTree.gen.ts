@@ -13,12 +13,17 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as McpRouteImport } from './routes/mcp'
 import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as DotwellKnownOauthAuthorizationServerRouteImport } from './routes/[.]well-known/oauth-authorization-server'
+import { Route as DotwellKnownOauthProtectedResourceRouteImport } from './routes/[.]well-known/oauth-protected-resource'
 import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppAgentsRouteImport } from './routes/_app/agents'
+import { Route as AppConnectedAppsRouteImport } from './routes/_app/connected-apps'
 import { Route as AppMembersRouteImport } from './routes/_app/members'
 import { Route as AppUsageRouteImport } from './routes/_app/usage'
 import { Route as ApiVersionRouteImport } from './routes/api/version'
 import { Route as InviteInvitationIdRouteImport } from './routes/invite/$invitationId'
+import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
+import { Route as DotwellKnownOauthProtectedResourceMcpRouteImport } from './routes/[.]well-known/oauth-protected-resource/mcp'
 import { Route as AppChatAgentIdRouteImport } from './routes/_app/chat/$agentId'
 import { Route as AppSettingsAgentIdRouteImport } from './routes/_app/settings/$agentId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -43,6 +48,18 @@ const SignInRoute = SignInRouteImport.update({
   path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownOauthAuthorizationServerRoute =
+  DotwellKnownOauthAuthorizationServerRouteImport.update({
+    id: '/.well-known/oauth-authorization-server',
+    path: '/.well-known/oauth-authorization-server',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const DotwellKnownOauthProtectedResourceRoute =
+  DotwellKnownOauthProtectedResourceRouteImport.update({
+    id: '/.well-known/oauth-protected-resource',
+    path: '/.well-known/oauth-protected-resource',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AppAdminRoute = AppAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
@@ -51,6 +68,11 @@ const AppAdminRoute = AppAdminRouteImport.update({
 const AppAgentsRoute = AppAgentsRouteImport.update({
   id: '/agents',
   path: '/agents',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppConnectedAppsRoute = AppConnectedAppsRouteImport.update({
+  id: '/connected-apps',
+  path: '/connected-apps',
   getParentRoute: () => AppRoute,
 } as any)
 const AppMembersRoute = AppMembersRouteImport.update({
@@ -73,6 +95,17 @@ const InviteInvitationIdRoute = InviteInvitationIdRouteImport.update({
   path: '/invite/$invitationId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OauthConsentRoute = OauthConsentRouteImport.update({
+  id: '/oauth/consent',
+  path: '/oauth/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DotwellKnownOauthProtectedResourceMcpRoute =
+  DotwellKnownOauthProtectedResourceMcpRouteImport.update({
+    id: '/mcp',
+    path: '/mcp',
+    getParentRoute: () => DotwellKnownOauthProtectedResourceRoute,
+  } as any)
 const AppChatAgentIdRoute = AppChatAgentIdRouteImport.update({
   id: '/chat/$agentId',
   path: '/chat/$agentId',
@@ -98,12 +131,17 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/mcp': typeof McpRoute
   '/sign-in': typeof SignInRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   '/admin': typeof AppAdminRoute
   '/agents': typeof AppAgentsRoute
+  '/connected-apps': typeof AppConnectedAppsRoute
   '/members': typeof AppMembersRoute
   '/usage': typeof AppUsageRoute
   '/api/version': typeof ApiVersionRoute
   '/invite/$invitationId': typeof InviteInvitationIdRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/chat/$agentId': typeof AppChatAgentIdRoute
   '/settings/$agentId': typeof AppSettingsAgentIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -113,12 +151,17 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/mcp': typeof McpRoute
   '/sign-in': typeof SignInRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   '/admin': typeof AppAdminRoute
   '/agents': typeof AppAgentsRoute
+  '/connected-apps': typeof AppConnectedAppsRoute
   '/members': typeof AppMembersRoute
   '/usage': typeof AppUsageRoute
   '/api/version': typeof ApiVersionRoute
   '/invite/$invitationId': typeof InviteInvitationIdRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/chat/$agentId': typeof AppChatAgentIdRoute
   '/settings/$agentId': typeof AppSettingsAgentIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -130,12 +173,17 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/mcp': typeof McpRoute
   '/sign-in': typeof SignInRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   '/_app/admin': typeof AppAdminRoute
   '/_app/agents': typeof AppAgentsRoute
+  '/_app/connected-apps': typeof AppConnectedAppsRoute
   '/_app/members': typeof AppMembersRoute
   '/_app/usage': typeof AppUsageRoute
   '/api/version': typeof ApiVersionRoute
   '/invite/$invitationId': typeof InviteInvitationIdRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/_app/chat/$agentId': typeof AppChatAgentIdRoute
   '/_app/settings/$agentId': typeof AppSettingsAgentIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -147,12 +195,17 @@ export interface FileRouteTypes {
     | '/'
     | '/mcp'
     | '/sign-in'
+    | '/.well-known/oauth-authorization-server'
+    | '/.well-known/oauth-protected-resource'
     | '/admin'
     | '/agents'
+    | '/connected-apps'
     | '/members'
     | '/usage'
     | '/api/version'
     | '/invite/$invitationId'
+    | '/oauth/consent'
+    | '/.well-known/oauth-protected-resource/mcp'
     | '/chat/$agentId'
     | '/settings/$agentId'
     | '/api/auth/$'
@@ -162,12 +215,17 @@ export interface FileRouteTypes {
     | '/'
     | '/mcp'
     | '/sign-in'
+    | '/.well-known/oauth-authorization-server'
+    | '/.well-known/oauth-protected-resource'
     | '/admin'
     | '/agents'
+    | '/connected-apps'
     | '/members'
     | '/usage'
     | '/api/version'
     | '/invite/$invitationId'
+    | '/oauth/consent'
+    | '/.well-known/oauth-protected-resource/mcp'
     | '/chat/$agentId'
     | '/settings/$agentId'
     | '/api/auth/$'
@@ -178,12 +236,17 @@ export interface FileRouteTypes {
     | '/_app'
     | '/mcp'
     | '/sign-in'
+    | '/.well-known/oauth-authorization-server'
+    | '/.well-known/oauth-protected-resource'
     | '/_app/admin'
     | '/_app/agents'
+    | '/_app/connected-apps'
     | '/_app/members'
     | '/_app/usage'
     | '/api/version'
     | '/invite/$invitationId'
+    | '/oauth/consent'
+    | '/.well-known/oauth-protected-resource/mcp'
     | '/_app/chat/$agentId'
     | '/_app/settings/$agentId'
     | '/api/auth/$'
@@ -195,8 +258,11 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   McpRoute: typeof McpRoute
   SignInRoute: typeof SignInRoute
+  DotwellKnownOauthAuthorizationServerRoute: typeof DotwellKnownOauthAuthorizationServerRoute
+  DotwellKnownOauthProtectedResourceRoute: typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   ApiVersionRoute: typeof ApiVersionRoute
   InviteInvitationIdRoute: typeof InviteInvitationIdRoute
+  OauthConsentRoute: typeof OauthConsentRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
 }
@@ -231,6 +297,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/.well-known/oauth-authorization-server': {
+      id: '/.well-known/oauth-authorization-server'
+      path: '/.well-known/oauth-authorization-server'
+      fullPath: '/.well-known/oauth-authorization-server'
+      preLoaderRoute: typeof DotwellKnownOauthAuthorizationServerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/oauth-protected-resource': {
+      id: '/.well-known/oauth-protected-resource'
+      path: '/.well-known/oauth-protected-resource'
+      fullPath: '/.well-known/oauth-protected-resource'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/admin': {
       id: '/_app/admin'
       path: '/admin'
@@ -243,6 +323,13 @@ declare module '@tanstack/react-router' {
       path: '/agents'
       fullPath: '/agents'
       preLoaderRoute: typeof AppAgentsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/connected-apps': {
+      id: '/_app/connected-apps'
+      path: '/connected-apps'
+      fullPath: '/connected-apps'
+      preLoaderRoute: typeof AppConnectedAppsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/members': {
@@ -272,6 +359,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/invite/$invitationId'
       preLoaderRoute: typeof InviteInvitationIdRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/oauth/consent': {
+      id: '/oauth/consent'
+      path: '/oauth/consent'
+      fullPath: '/oauth/consent'
+      preLoaderRoute: typeof OauthConsentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/oauth-protected-resource/mcp': {
+      id: '/.well-known/oauth-protected-resource/mcp'
+      path: '/mcp'
+      fullPath: '/.well-known/oauth-protected-resource/mcp'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceMcpRouteImport
+      parentRoute: typeof DotwellKnownOauthProtectedResourceRoute
     }
     '/_app/chat/$agentId': {
       id: '/_app/chat/$agentId'
@@ -307,6 +408,7 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppAdminRoute: typeof AppAdminRoute
   AppAgentsRoute: typeof AppAgentsRoute
+  AppConnectedAppsRoute: typeof AppConnectedAppsRoute
   AppMembersRoute: typeof AppMembersRoute
   AppUsageRoute: typeof AppUsageRoute
   AppChatAgentIdRoute: typeof AppChatAgentIdRoute
@@ -316,6 +418,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppAdminRoute: AppAdminRoute,
   AppAgentsRoute: AppAgentsRoute,
+  AppConnectedAppsRoute: AppConnectedAppsRoute,
   AppMembersRoute: AppMembersRoute,
   AppUsageRoute: AppUsageRoute,
   AppChatAgentIdRoute: AppChatAgentIdRoute,
@@ -324,13 +427,33 @@ const AppRouteChildren: AppRouteChildren = {
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
+interface DotwellKnownOauthProtectedResourceRouteChildren {
+  DotwellKnownOauthProtectedResourceMcpRoute: typeof DotwellKnownOauthProtectedResourceMcpRoute
+}
+
+const DotwellKnownOauthProtectedResourceRouteChildren: DotwellKnownOauthProtectedResourceRouteChildren =
+  {
+    DotwellKnownOauthProtectedResourceMcpRoute:
+      DotwellKnownOauthProtectedResourceMcpRoute,
+  }
+
+const DotwellKnownOauthProtectedResourceRouteWithChildren =
+  DotwellKnownOauthProtectedResourceRoute._addFileChildren(
+    DotwellKnownOauthProtectedResourceRouteChildren,
+  )
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   McpRoute: McpRoute,
   SignInRoute: SignInRoute,
+  DotwellKnownOauthAuthorizationServerRoute:
+    DotwellKnownOauthAuthorizationServerRoute,
+  DotwellKnownOauthProtectedResourceRoute:
+    DotwellKnownOauthProtectedResourceRouteWithChildren,
   ApiVersionRoute: ApiVersionRoute,
   InviteInvitationIdRoute: InviteInvitationIdRoute,
+  OauthConsentRoute: OauthConsentRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
 }

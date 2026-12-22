@@ -12,7 +12,7 @@ import type { HareMode, ModelSearch } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { and, eq } from 'drizzle-orm'
 import { createLocalJWKSet, jwtVerify } from 'jose'
-import { type Auth, apiAudience } from './auth'
+import { type Auth, apiAudience, NATIVE_CLIENT } from './auth'
 import type { OrgRole } from './auth-guards'
 import { ensureCatalogFresh } from './catalog.server'
 import { signConnectToken } from './connect-token'
@@ -48,6 +48,9 @@ export async function requireBearer(ctx: ApiCtx & { request: Request }) {
 	const baseURL = authContext.options.baseURL
 	if (typeof baseURL !== 'string') throw new APIError('INTERNAL_SERVER_ERROR')
 	let userId: string | undefined
+	let azp: string | undefined
+	let hasMcpScope = false
+	let hasOrgBinding = false
 	try {
 		const { payload } = await jwtVerify(token, createLocalJWKSet(await readJwks(ctx.db)), {
 			issuer: authContext.baseURL,
@@ -55,7 +58,16 @@ export async function requireBearer(ctx: ApiCtx & { request: Request }) {
 			algorithms: ['EdDSA'],
 		})
 		userId = payload.sub
+		azp = typeof payload.azp === 'string' ? payload.azp : undefined
+		const scopes = (typeof payload.scope === 'string' ? payload.scope : '')
+			.split(/\s+/)
+			.filter(Boolean)
+		hasMcpScope = scopes.some((s) => s.startsWith('hare:'))
+		hasOrgBinding = typeof payload.org_id === 'string' && payload.org_id.length > 0
 	} catch {
+		throw unauthorized('The access token is invalid or expired.')
+	}
+	if (azp !== NATIVE_CLIENT.clientId || hasMcpScope || hasOrgBinding) {
 		throw unauthorized('The access token is invalid or expired.')
 	}
 	const [row] = userId ? await ctx.db.select().from(user).where(eq(user.id, userId)).limit(1) : []

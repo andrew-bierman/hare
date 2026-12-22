@@ -15,7 +15,12 @@ import {
 describe('check-conventions rules', () => {
 	it('keeps SERVER_FN_ALLOWLIST empty and SERVER_IMPORT_ALLOWLIST minimal', () => {
 		expect(SERVER_FN_ALLOWLIST.size).toBe(0)
-		expect([...SERVER_IMPORT_ALLOWLIST]).toEqual(['apps/hare-web/src/routes/api/v1/$.ts'])
+		expect([...SERVER_IMPORT_ALLOWLIST]).toEqual([
+			'apps/hare-web/src/routes/api/v1/$.ts',
+			'apps/hare-web/src/routes/mcp.ts',
+			'apps/hare-web/src/routes/[.]well-known/oauth-protected-resource.ts',
+			'apps/hare-web/src/routes/[.]well-known/oauth-protected-resource/mcp.ts',
+		])
 	})
 
 	it('flags createServerFn and runtime *.server imports outside allowlists', () => {

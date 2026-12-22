@@ -2,7 +2,8 @@
 // adapter on D1, trusted origins, cookie attributes, account linking, jwt()); the organization plugin
 // replaces openmemory's workspace tables.
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { oauthProvider } from '@better-auth/oauth-provider'
+import { getOAuthProviderState, oauthProvider } from '@better-auth/oauth-provider'
+import { MCP_SCOPES } from '@hare/core'
 import { createDb, type Db, schema } from '@hare/data'
 import { account, invitation, oauthClient } from '@hare/data/auth-schema'
 import { ledgerEntries, orgBilling } from '@hare/data/schema'
@@ -29,6 +30,26 @@ export const NATIVE_CLIENT = {
 
 /** The audience (`resource`) of access tokens for `/api/v1`. */
 export const apiAudience = (baseURL: string) => `${baseURL}/api/v1`
+
+/** The audience (`resource`) of access tokens for `/mcp` (RFC 8707 binding). */
+export const mcpAudience = (baseURL: string) => `${baseURL}/mcp`
+
+/** All OAuth scopes accepted by the authorization server (native OIDC + MCP scopes). */
+export const ALL_OAUTH_SCOPES = [...NATIVE_CLIENT.scopes, ...MCP_SCOPES] as const
+
+/** Plain helper for checking whether a user row holds platform-admin privileges. */
+export function isPlatformAdminUser(options: {
+	userId: string
+	role?: string | null
+	adminUserIds: readonly string[]
+}): boolean {
+	if (options.adminUserIds.includes(options.userId)) return true
+	const roles = (options.role ?? '')
+		.split(',')
+		.map((r) => r.trim())
+		.filter(Boolean)
+	return roles.includes('admin')
+}
 
 let nativeClientReady: Promise<unknown> | undefined
 /** Inserts the native client row if it is missing; idempotent, once per isolate. */
@@ -170,6 +191,98 @@ export function createAuth(env: AuthEnv) {
 		hooks: {
 			before: createAuthMiddleware(async (ctx) => {
 				if (ctx.path.startsWith('/oauth2/')) await ensureNativeClient(db)
+				if (ctx.path === '/oauth2/token' && baseURL) {
+					const body = ctx.body as
+						| {
+								client_id?: string
+								resource?: string | string[]
+						  }
+						| undefined
+					let clientId = typeof body?.client_id === 'string' ? body.client_id : undefined
+					if (!clientId) {
+						const authHeader = ctx.headers?.get('authorization') ?? ''
+						const basicMatch = /^Basic\s+(\S+)$/i.exec(authHeader)
+						if (basicMatch?.[1]) {
+							try {
+								const decoded = atob(basicMatch[1])
+								const colon = decoded.indexOf(':')
+								clientId = decodeURIComponent(colon >= 0 ? decoded.slice(0, colon) : decoded)
+							} catch {
+								clientId = undefined
+							}
+						}
+					}
+					const rawResources =
+						typeof body?.resource === 'string'
+							? [body.resource]
+							: Array.isArray(body?.resource)
+								? body.resource
+								: []
+					const normalizedBase = baseURL.replace(/\/+$/, '')
+					const normalizedApiAud = apiAudience(normalizedBase)
+					const normalizedMcpAud = mcpAudience(normalizedBase)
+					const requestedNormalized = rawResources.map((r) => r.replace(/\/+$/, ''))
+					if (
+						clientId !== NATIVE_CLIENT.clientId &&
+						requestedNormalized.includes(normalizedApiAud)
+					) {
+						throw new APIError('BAD_REQUEST', {
+							error: 'invalid_target',
+							error_description: 'This client cannot request an access token for /api/v1.',
+						})
+					}
+					if (
+						clientId === NATIVE_CLIENT.clientId &&
+						requestedNormalized.includes(normalizedMcpAud)
+					) {
+						throw new APIError('BAD_REQUEST', {
+							error: 'invalid_target',
+							error_description: 'The native client cannot request an access token for /mcp.',
+						})
+					}
+				}
+				if (ctx.path === '/oauth2/consent' || ctx.path === '/oauth2/update-consent') {
+					const body = ctx.body as
+						| {
+								accept?: boolean
+								scope?: string
+								oauth_query?: string
+								update?: { scopes?: string[] }
+						  }
+						| undefined
+					if (ctx.path === '/oauth2/consent' && body?.accept !== true) return
+					const parseScopes = (raw: string | null | undefined) =>
+						(raw ?? '').split(/\s+/).filter(Boolean)
+					let scopesFromBody: string[]
+					if (ctx.path === '/oauth2/update-consent') {
+						scopesFromBody = body?.update?.scopes ?? []
+					} else if (typeof body?.scope === 'string' && body.scope.trim()) {
+						scopesFromBody = parseScopes(body.scope)
+					} else if (typeof body?.oauth_query === 'string' && body.oauth_query.trim()) {
+						scopesFromBody = parseScopes(new URLSearchParams(body.oauth_query).get('scope'))
+					} else {
+						const oauthState = await getOAuthProviderState()
+						scopesFromBody = parseScopes(
+							oauthState?.query ? new URLSearchParams(oauthState.query).get('scope') : null,
+						)
+					}
+					if (scopesFromBody.includes('hare:admin')) {
+						const session = await auth.api.getSession({ headers: ctx.headers ?? new Headers() })
+						const allowed =
+							session &&
+							isPlatformAdminUser({
+								userId: session.user.id,
+								role: (session.user as { role?: string | null }).role,
+								adminUserIds,
+							})
+						if (!allowed) {
+							throw new APIError('FORBIDDEN', {
+								error: 'insufficient_scope',
+								message: 'The hare:admin scope can only be granted to platform admins.',
+							})
+						}
+					}
+				}
 			}),
 		},
 		database: drizzleAdapter(db, { provider: 'sqlite', schema, transaction: false }),
@@ -275,20 +388,58 @@ export function createAuth(env: AuthEnv) {
 			}),
 			admin({ adminUserIds }),
 			jwt(),
-			// The native app signs in here (S0): authorization code + PKCE, then a JWT access token for
-			// `/api/v1` (resource = apiAudience) and a refresh token. hare-web runs the GitHub step on
-			// /sign-in, which continues the authorization once the session exists.
+			// Native app (S0) and MCP clients (K2 slice 2): authorization code + PKCE, JWT access tokens
+			// bound to `resource` (RFC 8707): `/api/v1` for native, `/mcp` for MCP.
 			oauthProvider({
 				loginPage: '/sign-in',
-				// No third-party clients yet; the native client skips consent.
-				consentPage: '/sign-in',
-				scopes: [...NATIVE_CLIENT.scopes],
-				validAudiences: baseURL ? [apiAudience(baseURL)] : [],
+				consentPage: '/oauth/consent',
+				scopes: [...ALL_OAUTH_SCOPES],
+				validAudiences: baseURL ? [apiAudience(baseURL), mcpAudience(baseURL)] : [],
 				cachedTrustedClients: new Set([NATIVE_CLIENT.clientId]),
-				allowDynamicClientRegistration: false,
-				// Nobody manages clients over HTTP: without this, any signed-in user could create a client
-				// that skips consent and phish other users' tokens with it.
+				allowDynamicClientRegistration: true,
+				allowUnauthenticatedClientRegistration: true,
+				clientRegistrationDefaultScopes: ['hare:read'],
+				clientRegistrationAllowedScopes: [
+					'hare:read',
+					'hare:write',
+					'hare:admin',
+					'offline_access',
+				],
+				// Nobody manages privileged/skip-consent clients over HTTP: without this, any signed-in
+				// user could create a client that skips consent and phish other users' tokens with it.
 				clientPrivileges: () => false,
+				postLogin: {
+					page: '/oauth/consent',
+					shouldRedirect: ({ session }) => !session.activeOrganizationId,
+					consentReferenceId: ({ user: u, session, scopes }) => {
+						if (scopes.includes('hare:admin')) {
+							const allowed = isPlatformAdminUser({
+								userId: u.id,
+								role: (u as { role?: string | null }).role,
+								adminUserIds,
+							})
+							if (!allowed) {
+								throw new APIError('FORBIDDEN', {
+									error: 'insufficient_scope',
+									message: 'The hare:admin scope can only be granted to platform admins.',
+								})
+							}
+						}
+						const isMcp = scopes.some((s) => s.startsWith('hare:'))
+						if (!isMcp) return undefined
+						if (typeof session.activeOrganizationId !== 'string' || !session.activeOrganizationId) {
+							throw new APIError('BAD_REQUEST', {
+								error: 'invalid_request',
+								message: 'Select an organization before authorizing an MCP client.',
+							})
+						}
+						return session.activeOrganizationId
+					},
+				},
+				customAccessTokenClaims: ({ referenceId }) => {
+					if (!referenceId) return {}
+					return { org_id: referenceId }
+				},
 				silenceWarnings: { oauthAuthServerConfig: true, openidConfig: true },
 			}),
 			tanstackStartCookies(),

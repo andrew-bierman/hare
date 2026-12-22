@@ -21,6 +21,23 @@ export {
 	revokeInviteOp,
 } from './members'
 export {
+	ConnectedAppSchema,
+	ConnectedAppsOutput,
+	ConsentIdInput,
+	isMcpExcludedOperation,
+	isMcpScope,
+	listConnectedAppsOp,
+	MCP_EXCLUDED_OPERATIONS,
+	MCP_SCOPE_CATALOG,
+	MCP_SCOPES,
+	mcpAnnotationsForOperation,
+	mcpScopeForOperation,
+	type McpScope,
+	type McpScopeInfo,
+	RevokedConnectedAppOutput,
+	revokeConnectedAppOp,
+} from './oauth-clients'
+export {
 	authorize,
 	defineOperation,
 	type HttpMethod,

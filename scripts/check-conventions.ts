@@ -12,6 +12,8 @@ export const SERVER_FN_ALLOWLIST = new Set<string>()
 export const SERVER_IMPORT_ALLOWLIST = new Set([
 	'apps/hare-web/src/routes/api/v1/$.ts',
 	'apps/hare-web/src/routes/mcp.ts',
+	'apps/hare-web/src/routes/[.]well-known/oauth-protected-resource.ts',
+	'apps/hare-web/src/routes/[.]well-known/oauth-protected-resource/mcp.ts',
 ])
 
 /** Single catalog/fallback module allowed to contain hardcoded model ID string literals. */

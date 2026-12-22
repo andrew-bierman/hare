@@ -1,12 +1,18 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
+import {
+	isMcpExcludedOperation,
+	MCP_SCOPES,
+	mcpAnnotationsForOperation,
+	operations,
+} from '@hare/core'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { NATIVE_CLIENT } from '../src/lib/auth'
 import { signUp } from './helpers'
 
 const BASE = 'https://hare.test'
+const REDIRECT_URI = 'http://127.0.0.1:43124/callback'
 const EXPECTED_RESOURCE_METADATA = `${BASE}/.well-known/oauth-protected-resource/mcp`
-const EXPECTED_SCOPE = NATIVE_CLIENT.scopes.filter((s) => s !== 'offline_access').join(' ')
+const EXPECTED_SCOPE = MCP_SCOPES.join(' ')
 
 beforeAll(async () => {
 	await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
@@ -18,32 +24,86 @@ const base64url = (bytes: ArrayBuffer | Uint8Array) =>
 		.replace(/\//g, '_')
 		.replace(/=+$/, '')
 
+function mergeCookies(existing: string | null, res: Response): string {
+	const map = new Map<string, string>()
+	for (const part of (existing ?? '').split(';')) {
+		const trimmed = part.trim()
+		if (!trimmed) continue
+		const eqIdx = trimmed.indexOf('=')
+		if (eqIdx > 0) map.set(trimmed.slice(0, eqIdx), trimmed)
+	}
+	const setCookies =
+		typeof res.headers.getSetCookie === 'function'
+			? res.headers.getSetCookie()
+			: res.headers.get('set-cookie')
+				? [res.headers.get('set-cookie') as string]
+				: []
+	for (const sc of setCookies) {
+		const first = sc.split(';')[0]?.trim()
+		if (!first) continue
+		const eqIdx = first.indexOf('=')
+		if (eqIdx > 0) map.set(first.slice(0, eqIdx), first)
+	}
+	return [...map.values()].join('; ')
+}
+
 async function nativeBearer(headers: Headers) {
+	const regRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/register`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({
+			client_name: 'Conformance MCP Client',
+			redirect_uris: [REDIRECT_URI],
+			token_endpoint_auth_method: 'none',
+			grant_types: ['authorization_code', 'refresh_token'],
+			response_types: ['code'],
+			scope: 'hare:read',
+		}),
+	})
+	expect(regRes.status).toBe(200)
+	const { client_id: clientId } = await regRes.json<{ client_id: string }>()
+
 	const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
 	const challenge = base64url(
 		await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)),
 	)
+	let cookie = headers.get('cookie') ?? ''
 	const authorizeUrl = `${BASE}/api/auth/oauth2/authorize?${new URLSearchParams({
-		client_id: NATIVE_CLIENT.clientId,
+		client_id: clientId,
 		response_type: 'code',
-		redirect_uri: NATIVE_CLIENT.redirectUri,
-		scope: NATIVE_CLIENT.scopes.join(' '),
+		redirect_uri: REDIRECT_URI,
+		scope: 'hare:read',
 		state: 'mcp-conformance',
 		code_challenge: challenge,
 		code_challenge_method: 'S256',
 	})}`
-	const authRes = await exports.default.fetch(authorizeUrl, { headers, redirect: 'manual' })
-	const code = new URL(authRes.headers.get('location') ?? '').searchParams.get('code') ?? ''
+	const authRes = await exports.default.fetch(authorizeUrl, {
+		headers: { cookie },
+		redirect: 'manual',
+	})
+	cookie = mergeCookies(cookie, authRes)
+	const location = authRes.headers.get('location') ?? ''
+	const oauthQuery = new URL(location, BASE).search.slice(1)
+	const consentRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/consent`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json', origin: BASE, cookie },
+		body: JSON.stringify({ accept: true, scope: 'hare:read', oauth_query: oauthQuery }),
+	})
+	expect(consentRes.status).toBe(200)
+	const consentJson = await consentRes.json<{ redirect_uri?: string; url?: string }>()
+	const code =
+		new URL(consentJson.redirect_uri ?? consentJson.url ?? '', BASE).searchParams.get('code') ?? ''
+	expect(code).toBeTruthy()
 	const tokensRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/token`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/x-www-form-urlencoded' },
 		body: new URLSearchParams({
-			client_id: NATIVE_CLIENT.clientId,
+			client_id: clientId,
 			grant_type: 'authorization_code',
 			code,
-			redirect_uri: NATIVE_CLIENT.redirectUri,
+			redirect_uri: REDIRECT_URI,
 			code_verifier: verifier,
-			resource: `${BASE}/api/v1`,
+			resource: `${BASE}/mcp`,
 		}),
 	})
 	expect(tokensRes.status).toBe(200)
@@ -189,7 +249,7 @@ describe('/mcp server conformance (MCP 2025-11-25)', () => {
 			expect(rpc.result?.protocolVersion).toBe('2025-11-25')
 			expect(rpc.result?.capabilities.tools).toBeDefined()
 			expect(rpc.result?.serverInfo.name).toBe('hare')
-			expect(rpc.result?.serverInfo.version).toBe('1.0.0')
+			expect(rpc.result?.serverInfo.version).toBe('2.0.0')
 		})
 
 		it('accepts notifications/initialized with 202 Accepted', async () => {
@@ -243,13 +303,20 @@ describe('/mcp server conformance (MCP 2025-11-25)', () => {
 			}>(res)
 			const tools = rpc.result?.tools ?? []
 			expect(tools.length).toBeGreaterThan(0)
+			const opsByName = new Map(
+				operations.filter((op) => !isMcpExcludedOperation(op)).map((op) => [op.name, op]),
+			)
 			for (const tool of tools) {
+				const op = opsByName.get(tool.name)
+				expect(op).toBeDefined()
+				if (!op) continue
+				const expected = mcpAnnotationsForOperation(op)
 				expect(tool.title).toBe(tool.name)
-				expect(tool.annotations?.title).toBe(tool.name)
-				expect(tool.annotations?.readOnlyHint).toBe(true)
-				expect(tool.annotations?.destructiveHint).toBe(false)
-				expect(tool.annotations?.idempotentHint).toBe(true)
-				expect(tool.annotations?.openWorldHint).toBe(false)
+				expect(tool.annotations?.title).toBe(expected.title)
+				expect(tool.annotations?.readOnlyHint).toBe(expected.readOnlyHint)
+				expect(tool.annotations?.destructiveHint).toBe(expected.destructiveHint)
+				expect(tool.annotations?.idempotentHint).toBe(expected.idempotentHint)
+				expect(tool.annotations?.openWorldHint).toBe(expected.openWorldHint)
 			}
 		})
 	})

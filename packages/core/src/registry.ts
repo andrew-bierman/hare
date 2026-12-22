@@ -7,6 +7,7 @@ import {
 	listMembersAndInvitesOp,
 	revokeInviteOp,
 } from './members'
+import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
 import type { Operation } from './operation'
 import { createConnectTokenOp, getLandingDataOp, getMeOp, getSignInConfigOp } from './session'
 import {
@@ -38,6 +39,8 @@ export const operations: readonly Operation[] = [
 	// Session & public
 	getMeOp,
 	createConnectTokenOp,
+	listConnectedAppsOp,
+	revokeConnectedAppOp,
 	getLandingDataOp,
 	getSignInConfigOp,
 	// Agents

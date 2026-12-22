@@ -1,6 +1,6 @@
 // shadcn block sidebar-07: org switcher in the header, navigation, the user in the footer.
 import { Link, useLocation } from '@tanstack/react-router'
-import { BotIcon, HomeIcon, ReceiptTextIcon, ShieldIcon, UsersIcon } from 'lucide-react'
+import { BotIcon, HomeIcon, PlugIcon, ReceiptTextIcon, ShieldIcon, UsersIcon } from 'lucide-react'
 import type * as React from 'react'
 import { NavUser } from '@/components/nav-user'
 import { OrgSwitcher } from '@/components/org-switcher'
@@ -32,6 +32,7 @@ const groups = [
 		items: [
 			{ title: 'Members', to: '/members', icon: UsersIcon },
 			{ title: 'Usage', to: '/usage', icon: ReceiptTextIcon },
+			{ title: 'Connected apps', to: '/connected-apps', icon: PlugIcon },
 		],
 	},
 ] as const
