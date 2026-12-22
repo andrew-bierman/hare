@@ -1,5 +1,6 @@
-// Standard Webhooks signing/verification, AES-256-GCM envelope encryption for endpoint secrets,
-// and untrusted-data prompt framing for inbound webhook events. Pure WebCrypto (no Workers/Agents deps).
+// Standard Webhooks signing/verification (via standardwebhooks), AES-256-GCM envelope encryption for
+// endpoint secrets, and untrusted-data prompt framing for inbound webhook events.
+import { Webhook } from 'standardwebhooks'
 import { redact } from './redact'
 
 /** Standard Webhooks headers (https://www.standardwebhooks.com/). */
@@ -75,19 +76,11 @@ async function computeHmacBytes(options: {
 	timestamp: string
 	body: string
 }): Promise<Uint8Array> {
-	const key = await crypto.subtle.importKey(
-		'raw',
-		options.secretBytes,
-		{ name: 'HMAC', hash: 'SHA-256' },
-		false,
-		['sign'],
-	)
-	const signed = await crypto.subtle.sign(
-		'HMAC',
-		key,
-		encoder.encode(`${options.id}.${options.timestamp}.${options.body}`),
-	)
-	return new Uint8Array(signed)
+	const signer = new Webhook(options.secretBytes, { format: 'raw' })
+	const signed = signer.sign(options.id, new Date(Number(options.timestamp) * 1000), options.body)
+	const decoded = base64ToBytes(signed.slice('v1,'.length))
+	if (!decoded) throw new Error('Failed to encode Standard Webhooks signature.')
+	return decoded
 }
 
 /** Signs a payload using Standard Webhooks (`v1,<base64>` HMAC-SHA256 over `${id}.${timestamp}.${body}`). */
