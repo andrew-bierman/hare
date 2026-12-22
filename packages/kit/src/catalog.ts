@@ -101,6 +101,14 @@ function flag(value: unknown) {
 	return value === true || value === 'true'
 }
 
+/**
+ * Custom provider list responses do not require `enable`; an absent flag means
+ * enabled, while an explicit false (boolean or string) disables the entry.
+ */
+function enabledUnlessDisabled(value: unknown) {
+	return value === undefined || flag(value)
+}
+
 function amount(value: unknown) {
 	const n = typeof value === 'string' ? Number(value) : value
 	return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined
@@ -411,8 +419,11 @@ export function isGatewayModelId(id: string): boolean {
  */
 export const CUSTOM_PROVIDER_PREFIX = 'custom-'
 
-/** A custom provider slug: alphanumeric groups joined by single hyphens, as the custom-providers API takes. */
-const CUSTOM_PROVIDER_SLUG_PATTERN = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/
+/**
+ * A custom provider slug: Cloudflare's `[a-zA-Z0-9_-]+` charset, bounded in length
+ * so `custom-<slug>/<model>` can never carry a path, query or fragment.
+ */
+const CUSTOM_PROVIDER_SLUG_PATTERN = /^[A-Za-z0-9_-]+$/
 /** The model name after the slash: the shape the definition schema allows for a gateway model id. */
 const CUSTOM_PROVIDER_MODEL_PATTERN = /^[A-Za-z0-9][\w.:@-]*$/
 const MAX_CUSTOM_PROVIDER_SLUG_LENGTH = 64
@@ -480,15 +491,17 @@ type RawCustomProvider = { id?: unknown; slug?: unknown; name?: unknown; enable?
 
 /**
  * Enabled custom providers from `GET /accounts/{id}/ai-gateway/custom-providers`.
- * Reads only the id, slug and name: the answer also carries each provider's base
- * URL and custom headers, whose values may hold credentials, so neither is kept.
+ * Cloudflare's schema does not require `enable`, so a missing flag is enabled and
+ * only an explicit false is skipped. Reads only the id, slug and name: the answer
+ * also carries each provider's base URL and custom headers, whose values may hold
+ * credentials, so neither is kept.
  */
 export function parseGatewayCustomProviders(raw: unknown): GatewayCustomProvider[] {
 	const providers: GatewayCustomProvider[] = []
 	for (const entry of resultList(raw) as RawCustomProvider[]) {
 		const id = typeof entry?.id === 'string' ? entry.id : ''
 		const slug = typeof entry?.slug === 'string' ? entry.slug : ''
-		if (!id || !isCustomProviderSlug(slug) || !flag(entry.enable)) continue
+		if (!id || !isCustomProviderSlug(slug) || !enabledUnlessDisabled(entry.enable)) continue
 		const name = typeof entry.name === 'string' && entry.name ? entry.name : slug
 		providers.push({ id, slug, name })
 	}
@@ -526,8 +539,9 @@ function positiveAmount(value: unknown): number | undefined {
  * AI Gateway documents as per-token costs (`cost_in` / `cost_out`, or the
  * `token_pricing` breakdown). Only enabled rules that name one exact model are
  * kept: a `starts-with` or `contains` rule matches ids Hare would have to guess,
- * so it prices nothing here. A rule missing either price is dropped, so an
- * unpriced model is never offered rather than billed at nothing.
+ * so it prices nothing here. As with providers, a missing `enable` flag means
+ * enabled and only an explicit false is skipped. A rule missing either price is
+ * dropped, so an unpriced model is never offered rather than billed at nothing.
  */
 export function parseGatewayCustomProviderCosts(raw: unknown): GatewayCustomProviderPrice[] {
 	const prices: GatewayCustomProviderPrice[] = []
@@ -536,7 +550,8 @@ export function parseGatewayCustomProviderCosts(raw: unknown): GatewayCustomProv
 			typeof entry?.account_provider_id === 'string' ? entry.account_provider_id : ''
 		const model = typeof entry?.model === 'string' ? entry.model : ''
 		if (!providerId || !isCustomProviderModelName(model)) continue
-		if ((entry.model_rule ?? 'equals') !== 'equals' || !flag(entry.enable)) continue
+		if ((entry.model_rule ?? 'equals') !== 'equals' || !enabledUnlessDisabled(entry.enable))
+			continue
 		const breakdown = structured(entry.token_pricing) as Record<string, unknown> | null
 		const input = positiveAmount(entry.cost_in) ?? positiveAmount(breakdown?.input_tokens)
 		const output = positiveAmount(entry.cost_out) ?? positiveAmount(breakdown?.output_tokens)
@@ -736,6 +751,16 @@ const CUSTOM_PROVIDER_PAGE_SIZE = 100
 /** A guard against a listing that never stops paging. */
 const MAX_CUSTOM_PROVIDER_PAGES = 10
 
+/** A failed account-scoped AI Gateway listing; carries only the status, never a body or token. */
+class GatewayListingError extends Error {
+	constructor(
+		name: string,
+		readonly status: number,
+	) {
+		super(`AI Gateway ${name} request failed with status ${status}`)
+	}
+}
+
 /** Every page of an account-scoped AI Gateway listing, or a throw naming the failed request. */
 async function fetchGatewayListing(options: {
 	url: string
@@ -750,7 +775,7 @@ async function fetchGatewayListing(options: {
 			{ headers: { authorization: `Bearer ${options.apiToken}` } },
 		)
 		if (!res.ok) {
-			throw new Error(`AI Gateway ${options.name} request failed with status ${res.status}`)
+			throw new GatewayListingError(options.name, res.status)
 		}
 		const batch = resultList(await res.json())
 		list.push(...batch)
@@ -795,12 +820,31 @@ export async function fetchGatewayCustomProviderCosts(options: {
 	return parseGatewayCustomProviderCosts(list)
 }
 
+/** Runs an optional custom provider listing, logging only its status when it fails. */
+async function optionalGatewayListing<T>(options: {
+	name: string
+	load: () => Promise<T>
+	fallback: T
+}): Promise<T> {
+	try {
+		return await options.load()
+	} catch (error) {
+		const status = error instanceof GatewayListingError ? ` with status ${error.status}` : ''
+		console.warn(
+			`AI Gateway ${options.name} request failed${status}; continuing without custom provider models`,
+		)
+		return options.fallback
+	}
+}
+
 /**
  * Fetches live chat models for a single named AI Gateway: the gateway's catalog
  * models, plus the account's custom provider models, which the catalog endpoints
  * do not list because they publish only public models. Refuses blank or `default`
- * gateway ids so the catch-all gateway is never queried. Throws when any request
- * fails, so the caller keeps its last good gateway models and logs why.
+ * gateway ids so the catch-all gateway is never queried. Throws only when the
+ * gateway catalog request fails, so the caller keeps its last good gateway models
+ * and logs why; a failed custom provider listing logs its status and contributes
+ * no custom models while the public gateway catalog still refreshes.
  */
 export async function fetchGatewayCatalog(options: {
 	accountId: string
@@ -821,15 +865,25 @@ export async function fetchGatewayCatalog(options: {
 			}
 			return parseGatewayCatalog(await res.json())
 		}),
-		fetchGatewayCustomProviders({
-			accountId: options.accountId,
-			apiToken: options.apiToken,
-			fetch: send,
+		optionalGatewayListing({
+			name: 'custom providers',
+			load: () =>
+				fetchGatewayCustomProviders({
+					accountId: options.accountId,
+					apiToken: options.apiToken,
+					fetch: send,
+				}),
+			fallback: [] as GatewayCustomProvider[],
 		}),
-		fetchGatewayCustomProviderCosts({
-			accountId: options.accountId,
-			apiToken: options.apiToken,
-			fetch: send,
+		optionalGatewayListing({
+			name: 'custom provider pricing rules',
+			load: () =>
+				fetchGatewayCustomProviderCosts({
+					accountId: options.accountId,
+					apiToken: options.apiToken,
+					fetch: send,
+				}),
+			fallback: [] as GatewayCustomProviderPrice[],
 		}),
 	])
 	return withCustomProviderModels(catalog, customProviderModels({ providers, prices: costs }))

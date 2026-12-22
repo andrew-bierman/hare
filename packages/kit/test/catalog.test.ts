@@ -305,14 +305,22 @@ describe('AI Gateway custom providers', () => {
 		})
 		expect(isCustomProviderModelId('custom-minimax/MiniMax-Text-01')).toBe(true)
 		expect(isCustomProviderModelId('custom-a/b.c:d@e-f')).toBe(true)
+		// Cloudflare's slug schema allows underscores as well as letters, digits and hyphens.
+		expect(parseCustomProviderModelId('custom-my_provider/model')).toEqual({
+			providerSlug: 'my_provider',
+			model: 'model',
+		})
+		expect(isCustomProviderModelId('custom-a_b-c/model')).toBe(true)
+		expect(isCustomProviderModelId('custom-_provider_/model')).toBe(true)
 		// Not a custom provider id, or a slug or model that could carry a path, query or fragment.
 		for (const id of [
 			'custom-minimax',
 			'custom-minimax/',
 			'custom-/model',
 			'custom-minimax/a/b',
-			'custom--minimax/model',
-			'custom-minimax-/model',
+			'custom-../model',
+			'custom-a..b/model',
+			'custom-my/provider/model',
 			'custom-minimax/../secret',
 			'custom-minimax/model?x=1',
 			'custom-minimax/model#f',
@@ -406,6 +414,75 @@ describe('AI Gateway custom providers', () => {
 				cachedInputPerToken: 0.0000002,
 				outputPerToken: 0.000008,
 			},
+		])
+	})
+
+	it('treats a missing enable flag as enabled and still skips explicit false', () => {
+		const providers = parseGatewayCustomProviders({
+			result: [
+				{ id: 'prov-1', name: 'MiniMax', slug: 'minimax' },
+				{ id: 'prov-2', name: 'Off', slug: 'off', enable: false },
+				{ id: 'prov-3', name: 'Off string', slug: 'off-string', enable: 'false' },
+			],
+		})
+		expect(providers).toEqual([{ id: 'prov-1', slug: 'minimax', name: 'MiniMax' }])
+		const prices = parseGatewayCustomProviderCosts({
+			result: [
+				{
+					account_provider_id: 'prov-1',
+					model: 'abab6.5s-chat',
+					cost_in: 0.0000003,
+					cost_out: 0.0000012,
+				},
+				{
+					account_provider_id: 'prov-1',
+					model: 'off',
+					cost_in: 1,
+					cost_out: 2,
+					enable: false,
+				},
+				{
+					account_provider_id: 'prov-1',
+					model: 'off-string',
+					cost_in: 1,
+					cost_out: 2,
+					enable: 'false',
+				},
+			],
+		})
+		expect(prices.map((p) => p.model)).toEqual(['abab6.5s-chat'])
+	})
+
+	it('offers custom models when providers and costs omit enable', async () => {
+		const models = await fetchGatewayCatalog({
+			accountId: 'acc-1',
+			apiToken: 'tok-1',
+			gatewayId: 'hare',
+			fetch: (input) => {
+				const url = urlOf(input)
+				if (url.includes('/custom-providers/costs')) {
+					return json({
+						result: [
+							{
+								account_provider_id: 'prov-1',
+								model: 'abab6.5s-chat',
+								cost_in: 0.0000003,
+								cost_out: 0.0000012,
+							},
+						],
+					})
+				}
+				if (url.includes('/custom-providers')) {
+					return json({
+						result: [{ id: 'prov-1', name: 'MiniMax', slug: 'minimax' }],
+					})
+				}
+				return json({ result: [{ id: 'anthropic/test-model', pricing: { input: 3, output: 15 } }] })
+			},
+		})
+		expect(models.map((m) => m.id)).toEqual([
+			'anthropic/test-model',
+			'custom-minimax/abab6.5s-chat',
 		])
 	})
 
@@ -527,7 +604,7 @@ describe('AI Gateway custom providers', () => {
 		])
 	})
 
-	it('lists custom provider models with the gateway catalog and fails loudly when a listing does', async () => {
+	it('lists custom provider models with the gateway catalog', async () => {
 		const requested: string[] = []
 		const models = await fetchGatewayCatalog({
 			accountId: 'acc-1',
@@ -575,14 +652,54 @@ describe('AI Gateway custom providers', () => {
 			'custom-minimax/abab6.5s-chat',
 		])
 		expect(models[1]).toMatchObject({ price: { input: 0.3, cachedInput: 0.3, output: 1.2 } })
+	})
 
+	it('keeps the gateway catalog when the custom providers request returns 403', async () => {
+		const models = await fetchGatewayCatalog({
+			accountId: 'acc-1',
+			apiToken: 'tok-1',
+			gatewayId: 'hare',
+			fetch: (input) => {
+				const url = urlOf(input)
+				if (url.includes('/custom-providers')) return json({ success: false }, 403)
+				return json({ result: [{ id: 'anthropic/test-model', pricing: { input: 3, output: 15 } }] })
+			},
+		})
+		expect(models.map((m) => m.id)).toEqual(['anthropic/test-model'])
+	})
+
+	it('keeps the gateway catalog when the custom provider costs request returns 500', async () => {
+		const requested: string[] = []
+		const models = await fetchGatewayCatalog({
+			accountId: 'acc-1',
+			apiToken: 'tok-1',
+			gatewayId: 'hare',
+			fetch: (input) => {
+				const url = urlOf(input)
+				requested.push(url)
+				if (url.includes('/custom-providers/costs')) return json({ success: false }, 500)
+				if (url.includes('/custom-providers')) {
+					return json({
+						result: [{ id: 'prov-1', name: 'MiniMax', slug: 'minimax', enable: true }],
+					})
+				}
+				return json({ result: [{ id: 'anthropic/test-model', pricing: { input: 3, output: 15 } }] })
+			},
+		})
+		expect(models.map((m) => m.id)).toEqual(['anthropic/test-model'])
+		expect(requested).toContain(
+			'https://api.cloudflare.com/client/v4/accounts/acc-1/ai-gateway/custom-providers/costs?enable=true&per_page=100&page=1',
+		)
+	})
+
+	it('still throws when the gateway catalog request itself fails', async () => {
 		await expect(
 			fetchGatewayCatalog({
 				accountId: 'acc-1',
 				apiToken: 'tok-1',
 				gatewayId: 'hare',
-				fetch: (input) => json({}, urlOf(input).includes('/custom-providers') ? 403 : 200),
+				fetch: (input) => json({ success: false }, urlOf(input).includes('/models') ? 502 : 200),
 			}),
-		).rejects.toThrow(/custom providers request failed with status 403/)
+		).rejects.toThrow(/catalog request failed with status 502/)
 	})
 })
