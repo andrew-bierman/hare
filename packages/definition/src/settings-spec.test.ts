@@ -184,6 +184,7 @@ describe('buildSettingsSpec', () => {
 			canEdit: true,
 			sent,
 			catalog,
+			orgTimezone: 'UTC',
 		})
 		expect(spec.elements['responseSchema']?.props.disabled).toBe(true)
 		expect(spec.elements['responseSchema']?.props.hint).toMatch(
