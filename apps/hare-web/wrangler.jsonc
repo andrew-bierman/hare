@@ -28,5 +28,34 @@
 	"ai": { "binding": "AI" },
 	// The browser reaches agents through hare-web: /agents/* is passed to hare-agents (src/server.ts).
 	// In `vite dev` the binding resolves to the auxiliary Worker; in prod hare-agents must be deployed first.
-	"services": [{ "binding": "HARE_AGENTS", "service": "hare-agents" }]
+	"services": [{ "binding": "HARE_AGENTS", "service": "hare-agents" }],
+	// Native Workers Rate Limiting bindings (packages/kit/src/rate-limit.ts).
+	// Namespace IDs 2001-2006 are unique per bucket on this account (1001-1003 were used by legacy hare).
+	"ratelimits": [
+		{
+			"name": "RL_AUTH",
+			"namespace_id": "2001",
+			"simple": { "limit": 30, "period": 60 }
+		},
+		{
+			"name": "RL_OAUTH",
+			"namespace_id": "2002",
+			"simple": { "limit": 20, "period": 60 }
+		},
+		{
+			"name": "RL_MCP",
+			"namespace_id": "2003",
+			"simple": { "limit": 60, "period": 60 }
+		},
+		{
+			"name": "RL_API_WRITE",
+			"namespace_id": "2004",
+			"simple": { "limit": 60, "period": 60 }
+		},
+		{
+			"name": "RL_CONNECT_TOKEN",
+			"namespace_id": "2005",
+			"simple": { "limit": 30, "period": 60 }
+		}
+	]
 }

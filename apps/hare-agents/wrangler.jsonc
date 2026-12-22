@@ -38,5 +38,13 @@
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["HareChat"] }],
 	// Catalog refresh every 6 hours; ledger reconcile hourly (src/server.ts RECONCILE_CRON). The reconcile's
 	// gateway check needs the CF_ACCOUNT_ID and CF_ANALYTICS_TOKEN secrets; without them it checks only the balance.
-	"triggers": { "crons": ["0 */6 * * *", "5 * * * *"] }
+	"triggers": { "crons": ["0 */6 * * *", "5 * * * *"] },
+	// Native Workers Rate Limiting binding for inbound webhooks (packages/kit/src/rate-limit.ts).
+	"ratelimits": [
+		{
+			"name": "RL_WEBHOOK",
+			"namespace_id": "2006",
+			"simple": { "limit": 120, "period": 60 }
+		}
+	]
 }

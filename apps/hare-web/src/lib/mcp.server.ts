@@ -19,7 +19,7 @@ import {
 import { createDb, type Db } from '@hare/data'
 import { oauthClient, oauthConsent, user } from '@hare/data/auth-schema'
 import { readJwks } from '@hare/data/connect'
-import { isSelfHosted, parseHareMode } from '@hare/kit'
+import { enforceRateLimit, isSelfHosted, parseHareMode, type RateLimitEnv } from '@hare/kit'
 import { getOAuthProtectedResourceMetadataUrl, McpServer } from '@modelcontextprotocol/server'
 import { createMcpHandler } from 'agents/mcp/server'
 import { and, eq } from 'drizzle-orm'
@@ -437,7 +437,14 @@ export function createHareMcpServer(options: { deps: OperationDeps; principal: P
 	return server
 }
 
-export async function handleMcpRequest(request: Request): Promise<Response> {
+export async function handleMcpRequest(
+	request: Request,
+	options?: { rateLimitEnv?: RateLimitEnv },
+): Promise<Response> {
+	const rlEnv = options?.rateLimitEnv ?? env
+	const ipLimited = await enforceRateLimit({ request, env: rlEnv, bucket: 'mcp' })
+	if (ipLimited) return ipLimited
+
 	const allowedOrigins = allowedMcpOrigins()
 	const originRejection = validateMcpOrigin(request, allowedOrigins)
 	if (originRejection) return originRejection
@@ -478,6 +485,14 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
 			resourceMetadataUrl,
 		})
 	}
+
+	const userLimited = await enforceRateLimit({
+		request,
+		env: rlEnv,
+		bucket: 'mcp',
+		userId: principal.user.id,
+	})
+	if (userLimited) return userLimited
 
 	// Return HTTP 403 insufficient_scope with WWW-Authenticate before MCP dispatch when a
 	// scoped bearer token calls a tool outside its granted scopes (RFC 6750 §3.1 / RFC 9728).

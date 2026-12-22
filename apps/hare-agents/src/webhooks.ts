@@ -10,6 +10,7 @@ import {
 } from '@hare/data'
 import {
 	decryptWebhookSecret,
+	enforceRateLimit,
 	verifyStandardWebhook,
 	WEBHOOK_MAX_BODY_BYTES,
 	webhookSecretAad,
@@ -80,6 +81,9 @@ export async function handleWebhookRequest(
 		return json(405, { error: 'METHOD_NOT_ALLOWED', message: 'Use POST.' })
 	}
 
+	const ipLimited = await enforceRateLimit({ request, env, bucket: 'webhook' })
+	if (ipLimited) return ipLimited
+
 	const kek = env.WEBHOOK_KEK?.trim()
 	if (!kek) {
 		return json(503, { error: 'UNAVAILABLE', message: 'Webhooks are not configured.' })
@@ -107,6 +111,14 @@ export async function handleWebhookRequest(
 	if (!endpoint || !endpoint.enabled) {
 		return json(404, { error: 'NOT_FOUND', message: 'Webhook endpoint not found.' })
 	}
+
+	const endpointLimited = await enforceRateLimit({
+		request,
+		env,
+		bucket: 'webhook',
+		resourceId: endpoint.id,
+	})
+	if (endpointLimited) return endpointLimited
 
 	// Defense in depth: verify the agent still exists, is active, and belongs to the endpoint's org.
 	const agent = await loadAgentTurn(db, endpoint.agentId)
