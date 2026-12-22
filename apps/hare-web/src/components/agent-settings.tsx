@@ -92,10 +92,10 @@ import {
 type ChatModel = Settings['options']['chat'][number]
 type VoiceModel = Settings['options']['tts'][number]
 
-export const PROVIDER_DEFAULT_TEXT = "Provider default (hare can't set this)"
+const PROVIDER_DEFAULT_TEXT = "Provider default (hare can't set this)"
 
 /** How an effort reads in the UI; `provider-default` is never shown as "off" (L1). */
-export function effortLabel(effort: string) {
+function effortLabel(effort: string) {
 	if (effort === 'provider-default') return PROVIDER_DEFAULT_TEXT
 	if (effort === 'none') return 'Off'
 	return effort.charAt(0).toUpperCase() + effort.slice(1)

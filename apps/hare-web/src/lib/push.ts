@@ -8,7 +8,7 @@ function bytesToBase64Url(bytes: Uint8Array): string {
 	return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-export function urlBase64ToUint8Array(value: string): Uint8Array {
+function urlBase64ToUint8Array(value: string): Uint8Array {
 	const padding = '='.repeat((4 - (value.length % 4)) % 4)
 	const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/')
 	const raw = atob(base64)

@@ -13,7 +13,7 @@ const InternalRunBody = z.object({
 
 export type RunAgentRpcInput = z.input<typeof InternalRunBody>
 
-export type RunAgentRpcErrorStatus =
+type RunAgentRpcErrorStatus =
 	| 'BAD_REQUEST'
 	| 'UNAUTHORIZED'
 	| 'PAYMENT_REQUIRED'
@@ -22,7 +22,7 @@ export type RunAgentRpcErrorStatus =
 	| 'CONFLICT'
 	| 'TOO_MANY_REQUESTS'
 
-export type RunAgentRpcResult = {
+type RunAgentRpcResult = {
 	requestId: string
 	status: string
 	text: string

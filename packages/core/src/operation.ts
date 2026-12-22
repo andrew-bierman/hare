@@ -115,7 +115,7 @@ export interface OperationDeps {
 	now?: () => number
 }
 
-export interface PublicOperationContext extends OperationDeps {
+interface PublicOperationContext extends OperationDeps {
 	principal: Principal | null
 	org?: { id: string; role: OrgRole }
 }
@@ -125,7 +125,7 @@ export interface OperationContext extends OperationDeps {
 	org?: { id: string; role: OrgRole }
 }
 
-export type ContextFor<TPermission extends Permission> = TPermission extends { kind: 'public' }
+type ContextFor<TPermission extends Permission> = TPermission extends { kind: 'public' }
 	? PublicOperationContext
 	: OperationContext
 

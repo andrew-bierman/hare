@@ -35,10 +35,10 @@ export const apiAudience = (baseURL: string) => `${baseURL}/api/v1`
 export const mcpAudience = (baseURL: string) => `${baseURL}/mcp`
 
 /** All OAuth scopes accepted by the authorization server (native OIDC + MCP scopes). */
-export const ALL_OAUTH_SCOPES = [...NATIVE_CLIENT.scopes, ...MCP_SCOPES] as const
+const ALL_OAUTH_SCOPES = [...NATIVE_CLIENT.scopes, ...MCP_SCOPES] as const
 
 /** Plain helper for checking whether a user row holds platform-admin privileges. */
-export function isPlatformAdminUser(options: {
+function isPlatformAdminUser(options: {
 	userId: string
 	role?: string | null
 	adminUserIds: readonly string[]
@@ -53,7 +53,7 @@ export function isPlatformAdminUser(options: {
 
 let nativeClientReady: Promise<unknown> | undefined
 /** Inserts the native client row if it is missing; idempotent, once per isolate. */
-export function ensureNativeClient(db: Db) {
+function ensureNativeClient(db: Db) {
 	nativeClientReady ??= db
 		.insert(oauthClient)
 		.values({
@@ -79,7 +79,7 @@ export function ensureNativeClient(db: Db) {
 	return nativeClientReady
 }
 
-export const AUTH_BASE_PATH = '/api/auth'
+const AUTH_BASE_PATH = '/api/auth'
 export const INVITE_COOKIE = 'hare_invite'
 
 const inviteContext = new AsyncLocalStorage<string | undefined>()

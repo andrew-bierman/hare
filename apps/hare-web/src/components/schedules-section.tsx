@@ -20,8 +20,6 @@ import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { callQuery, HareAgentProvider, type ScheduledTaskRow, useHareAgent } from '@/lib/hare-chat'
 
-export type ScheduleRow = ScheduledTaskRow
-
 export function SchedulesSection({
 	agentId,
 	userId,
@@ -84,7 +82,7 @@ function SchedulesEditor({
 	const hare = useHareAgent()
 	const queryClient = useQueryClient()
 	const query = useQuery(callQuery(hare, 'listScheduledTasks'))
-	const schedules: ScheduleRow[] = query.data ?? []
+	const schedules: ScheduledTaskRow[] = query.data ?? []
 	const [name, setName] = useState('')
 	const [prompt, setPrompt] = useState('')
 	const [scheduleExpr, setScheduleExpr] = useState('')
@@ -99,7 +97,7 @@ function SchedulesEditor({
 		setTimezone(defaultTimezone)
 	}
 
-	const startEdit = (item: ScheduleRow) => {
+	const startEdit = (item: ScheduledTaskRow) => {
 		setEditingId(item.id)
 		setName(item.name)
 		setPrompt(item.prompt)

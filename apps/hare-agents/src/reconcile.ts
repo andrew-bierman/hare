@@ -24,7 +24,7 @@ const QUERY = `query ($accountTag: string!, $gateway: string!, $start: Time!, $e
  * AI Gateway's cost (USD, parsed exactly to micro-USD) per org for [start, end), or null when the secrets are
  * not set. Throws on an API error so the run records the gateway as unchecked.
  */
-export async function gatewayCostsByOrg(options: {
+async function gatewayCostsByOrg(options: {
 	secrets: AnalyticsSecrets
 	gatewayId: string
 	start: Date
