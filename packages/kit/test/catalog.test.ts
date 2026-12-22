@@ -65,11 +65,16 @@ describe('catalog parsing', () => {
 		expect(byId(DEEPSEEK)).toEqual({
 			id: DEEPSEEK,
 			label: 'deepseek-v4.1-flash-1214',
-			price: { input: 0.3, cachedInput: 0.006, output: 1.2 },
+			price: { input: 0.3, cachedInput: 0.006, output: 1.2, cacheWrite: null },
 			contextWindow: 1_048_576,
 			functionCalling: true,
 			efforts: ['none', 'low', 'high', 'max'],
 			effortMandatory: false,
+			maxOutputTokens: null,
+			supportsVision: false,
+			supportsStructuredOutput: true,
+			supportsReasoning: true,
+			cacheWrite: null,
 			deprecationDate: null,
 			requiresWorkersPaid: true,
 		})
@@ -78,6 +83,11 @@ describe('catalog parsing', () => {
 			price: { input: 0.35, cachedInput: 0.35, output: 0.75 },
 			efforts: ['low', 'medium', 'high'],
 			effortMandatory: true,
+			maxOutputTokens: null,
+			supportsVision: false,
+			supportsStructuredOutput: true,
+			supportsReasoning: true,
+			cacheWrite: null,
 		})
 		expect(byId('@cf/deepseek-ai/deepseek-v4.1-flash-1017')?.deprecationDate).toBe('2026-12-28')
 		// Input price only, and no tool calling.
@@ -86,6 +96,51 @@ describe('catalog parsing', () => {
 			functionCalling: false,
 		})
 		expect(byId(GEMMA)?.efforts).toEqual([])
+	})
+
+	it('reads capabilities: max output, vision, structured output, reasoning, cache-write price', () => {
+		const [model] = parseCatalog([
+			{
+				name: '@cf/acme/caps',
+				properties: [
+					{ property_id: 'max_output_tokens', value: '8192' },
+					{ property_id: 'vision', value: 'true' },
+					{ property_id: 'structured_output', value: 'true' },
+					{ property_id: 'reasoning', value: 'true' },
+					{
+						property_id: 'price',
+						value: [
+							{ unit: 'per M input tokens', price: 1, currency: 'USD' },
+							{ unit: 'per M output tokens', price: 2, currency: 'USD' },
+							{ unit: 'per M cache write tokens', price: 1.25, currency: 'USD' },
+						],
+					},
+				],
+			},
+		])
+		expect(model).toMatchObject({
+			maxOutputTokens: 8192,
+			supportsVision: true,
+			supportsStructuredOutput: true,
+			supportsReasoning: true,
+			cacheWrite: 1.25,
+		})
+	})
+
+	it('derives supportsStructuredOutput from the model id when the catalog omits it', () => {
+		const [plain] = parseCatalog([{ name: '@cf/acme/plain', properties: [] }])
+		expect(plain?.supportsStructuredOutput).toBe(true)
+		const [mistral] = parseCatalog([
+			{ name: '@cf/mistralai/mistral-small-3.1-24b-instruct', properties: [] },
+		])
+		expect(mistral?.supportsStructuredOutput).toBe(false)
+		const [explicit] = parseCatalog([
+			{
+				name: '@cf/acme/explicit',
+				properties: [{ property_id: 'structured_output', value: 'false' }],
+			},
+		])
+		expect(explicit?.supportsStructuredOutput).toBe(false)
 	})
 
 	it('matches the seed for the models Tern shipped with', () => {
@@ -255,10 +310,15 @@ describe('AI Gateway catalog', () => {
 			'google/gemini-test',
 		])
 		expect(parsed[0]).toMatchObject({
-			price: { input: 3, cachedInput: 0.3, output: 15 },
+			price: { input: 3, cachedInput: 0.3, output: 15, cacheWrite: null },
 			contextWindow: 200_000,
 			functionCalling: true,
 			efforts: [],
+			maxOutputTokens: null,
+			supportsVision: false,
+			supportsStructuredOutput: true,
+			supportsReasoning: false,
+			cacheWrite: null,
 		})
 		// Unpriced gateway models keep price: null so offeredModels excludes them.
 		expect(parsed[1]?.price).toBeNull()
@@ -541,22 +601,32 @@ describe('AI Gateway custom providers', () => {
 			{
 				id: 'custom-minimax/abab6.5s-chat',
 				label: 'MiniMax · abab6.5s-chat',
-				price: { input: 0.3, cachedInput: 0.3, output: 1.2 },
+				price: { input: 0.3, cachedInput: 0.3, output: 1.2, cacheWrite: null },
 				contextWindow: null,
 				functionCalling: true,
 				efforts: [],
 				effortMandatory: false,
+				maxOutputTokens: null,
+				supportsVision: false,
+				supportsStructuredOutput: false,
+				supportsReasoning: false,
+				cacheWrite: null,
 				deprecationDate: null,
 				requiresWorkersPaid: false,
 			},
 			{
 				id: 'custom-minimax/cached',
 				label: 'MiniMax · cached',
-				price: { input: 2, cachedInput: 0.2, output: 8 },
+				price: { input: 2, cachedInput: 0.2, output: 8, cacheWrite: null },
 				contextWindow: null,
 				functionCalling: true,
 				efforts: [],
 				effortMandatory: false,
+				maxOutputTokens: null,
+				supportsVision: false,
+				supportsStructuredOutput: false,
+				supportsReasoning: false,
+				cacheWrite: null,
 				deprecationDate: null,
 				requiresWorkersPaid: false,
 			},
@@ -598,9 +668,9 @@ describe('AI Gateway custom providers', () => {
 		})
 		const merged = withCustomProviderModels(catalog, custom)
 		expect(merged.map((m) => [m.id, m.price])).toEqual([
-			['custom-minimax/priced', { input: 1, cachedInput: 1, output: 2 }],
-			['custom-minimax/unpriced', { input: 0.3, cachedInput: 0.3, output: 1.2 }],
-			['custom-minimax/rule-only', { input: 0.5, cachedInput: 0.5, output: 1.5 }],
+			['custom-minimax/priced', { input: 1, cachedInput: 1, output: 2, cacheWrite: null }],
+			['custom-minimax/unpriced', { input: 0.3, cachedInput: 0.3, output: 1.2, cacheWrite: null }],
+			['custom-minimax/rule-only', { input: 0.5, cachedInput: 0.5, output: 1.5, cacheWrite: null }],
 		])
 	})
 

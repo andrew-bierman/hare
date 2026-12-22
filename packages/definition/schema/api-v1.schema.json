@@ -152,6 +152,39 @@
 									}
 								]
 							},
+							"maxOutputTokens": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"supportsVision": {
+								"type": "boolean"
+							},
+							"supportsStructuredOutput": {
+								"type": "boolean"
+							},
+							"supportsReasoning": {
+								"type": "boolean"
+							},
+							"cacheWrite": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"efforts": {
 								"type": "array",
 								"items": {

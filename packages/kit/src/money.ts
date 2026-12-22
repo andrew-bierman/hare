@@ -79,18 +79,22 @@ export interface TokenPrice {
 	input: number
 	cachedInput: number
 	output: number
+	/** USD per million cache-write tokens; falls back to the input rate when absent. */
+	cacheWrite?: number
 }
 
 /** A model step's exact cost. Cached input is part of `input`. */
 export function tokenCost(
-	usage: { input: number; cachedInput: number; output: number },
+	usage: { input: number; cachedInput: number; output: number; cacheWrite?: number },
 	price: TokenPrice,
 ): ExactCost {
 	const per = Number(PER_MILLION)
 	const cached = Math.min(usage.cachedInput, usage.input)
+	const written = Math.min(usage.cacheWrite ?? 0, Math.max(0, usage.input - cached))
 	return exactCost([
-		{ qty: usage.input - cached, price: price.input, per },
+		{ qty: usage.input - cached - written, price: price.input, per },
 		{ qty: cached, price: price.cachedInput, per },
+		{ qty: written, price: price.cacheWrite ?? price.input, per },
 		{ qty: usage.output, price: price.output, per },
 	])
 }

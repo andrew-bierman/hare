@@ -5,29 +5,60 @@ describe('step usage', () => {
 	it("reads the AI SDK's usage, preferring cache-read details", () => {
 		expect(
 			usageOf({ inputTokens: 1000, outputTokens: 50, inputTokenDetails: { cacheReadTokens: 400 } }),
-		).toEqual({ input: 1000, cachedInput: 400, output: 50 })
+		).toEqual({ input: 1000, cachedInput: 400, output: 50, cacheWrite: 0 })
+		expect(
+			usageOf({
+				inputTokens: 1000,
+				outputTokens: 10,
+				inputTokenDetails: { cacheReadTokens: 100, cacheWriteTokens: 250 },
+			}),
+		).toEqual({ input: 1000, cachedInput: 100, output: 10, cacheWrite: 250 })
 		expect(usageOf({ inputTokens: 10, cachedInputTokens: 4 })).toEqual({
 			input: 10,
 			cachedInput: 4,
 			output: 0,
+			cacheWrite: 0,
 		})
 	})
 
 	it('counts missing, negative or non-numeric values as 0 and never caches more than the input', () => {
-		expect(usageOf(undefined)).toEqual({ input: 0, cachedInput: 0, output: 0 })
+		expect(usageOf(undefined)).toEqual({ input: 0, cachedInput: 0, output: 0, cacheWrite: 0 })
 		expect(usageOf({ inputTokens: -5, outputTokens: Number.NaN })).toEqual({
 			input: 0,
 			cachedInput: 0,
 			output: 0,
+			cacheWrite: 0,
 		})
 		expect(usageOf({ inputTokens: 10, cachedInputTokens: 50 }).cachedInput).toBe(10)
 	})
 
 	it('prices uncached, cached and output tokens per million', () => {
 		const price = { input: 0.3, cachedInput: 0.006, output: 1.2 }
-		const cost = stepCost({ input: 1_000_000, cachedInput: 500_000, output: 100_000 }, price)
+		const cost = stepCost(
+			{ input: 1_000_000, cachedInput: 500_000, output: 100_000, cacheWrite: 0 },
+			price,
+		)
 		expect(cost).toBeCloseTo(0.5 * 0.3 + 0.5 * 0.006 + 0.1 * 1.2, 12)
-		expect(stepCost({ input: 1, cachedInput: 0, output: 1 }, undefined)).toBeNull()
+		expect(stepCost({ input: 1, cachedInput: 0, output: 1, cacheWrite: 0 }, undefined)).toBeNull()
+	})
+
+	it('charges cache writes at the cache-write rate when one is known', () => {
+		const price = { input: 1, cachedInput: 0.1, output: 1, cacheWrite: 0.5 }
+		const usage = { input: 1_000_000, cachedInput: 200_000, output: 0, cacheWrite: 300_000 }
+		expect(stepCost(usage, price)).toBeCloseTo(0.5 * 1 + 0.2 * 0.1 + 0.3 * 0.5, 12)
+		expect(
+			stepCost({ ...usage, cacheWrite: 0 }, { input: 1, cachedInput: 0.1, output: 1 }),
+		).toBeCloseTo(0.8 * 1 + 0.2 * 0.1, 12)
+	})
+
+	it('charges cache writes at the input rate when no cache-write rate is known', () => {
+		// No cacheWrite on the price: writes must not fall back to the cached-input
+		// rate (0.1), which would undercharge 10x vs the input rate (1).
+		const usage = { input: 1_000_000, cachedInput: 200_000, output: 0, cacheWrite: 300_000 }
+		expect(stepCost(usage, { input: 1, cachedInput: 0.1, output: 1 })).toBeCloseTo(
+			0.5 * 1 + 0.2 * 0.1 + 0.3 * 1,
+			12,
+		)
 	})
 
 	it('names the model AI Gateway says answered', () => {

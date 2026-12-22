@@ -46,8 +46,14 @@ const ChatModelOptionOutput = z.object({
 		input: z.number(),
 		output: z.number(),
 		cachedInput: z.number().optional(),
+		cacheWrite: z.number().optional(),
 	}),
 	contextWindow: z.number().nullable(),
+	maxOutputTokens: z.number().nullable(),
+	supportsVision: z.boolean(),
+	supportsStructuredOutput: z.boolean(),
+	supportsReasoning: z.boolean(),
+	cacheWrite: z.number().nullable(),
 	efforts: z.array(z.enum(REASONING_EFFORTS)),
 	deprecationDate: z.string().nullable(),
 })
@@ -69,6 +75,11 @@ function toCatalogModel(m: Awaited<ReturnType<typeof offeredModels>>[number]): C
 		label: m.label,
 		price: m.price as Record<string, number>,
 		contextWindow: m.contextWindow,
+		maxOutputTokens: m.maxOutputTokens ?? null,
+		supportsVision: m.supportsVision ?? false,
+		supportsStructuredOutput: m.supportsStructuredOutput ?? false,
+		supportsReasoning: m.supportsReasoning ?? false,
+		cacheWrite: m.cacheWrite ?? null,
 		efforts: m.efforts ?? [],
 		voices: m.voices ?? [],
 		deprecationDate: m.deprecationDate,
@@ -104,6 +115,11 @@ async function catalogOptions(deps: Pick<OperationDeps, 'db' | 'ai' | 'backgroun
 			label: m.label,
 			price: m.price as { input: number; output: number; cachedInput?: number },
 			contextWindow: m.contextWindow,
+			maxOutputTokens: m.maxOutputTokens ?? null,
+			supportsVision: m.supportsVision ?? false,
+			supportsStructuredOutput: m.supportsStructuredOutput ?? false,
+			supportsReasoning: m.supportsReasoning ?? false,
+			cacheWrite: m.cacheWrite ?? null,
 			efforts: (m.efforts ?? []) as (typeof REASONING_EFFORTS)[number][],
 			deprecationDate: m.deprecationDate,
 		})),
@@ -184,10 +200,12 @@ export async function saveAgentVersion(options: {
 	if (def.responseSchema !== null) {
 		const validated = validateResponseSchema(def.responseSchema)
 		if (!validated.ok) throw bad(`Response schema: ${validated.error}`)
-		if (!supportsStructuredOutput(def.model.id)) {
+		const structuredOk = (m: { supportsStructuredOutput?: boolean | null; id: string }) =>
+			m.supportsStructuredOutput === true || supportsStructuredOutput(m.id)
+		if (!structuredOk(chat)) {
 			throw bad(`${chat.label} does not support structured output (responseSchema).`)
 		}
-		if (!supportsStructuredOutput(def.model.fallbackId)) {
+		if (!structuredOk(fallback)) {
 			throw bad(
 				`Fallback model ${fallback.label} does not support structured output (responseSchema).`,
 			)
@@ -200,6 +218,7 @@ export async function saveAgentVersion(options: {
 		modelId: def.model.id,
 		label: chat.label,
 		contextWindow: chat.contextWindow,
+		maxOutputTokens: chat.maxOutputTokens,
 		sampling: def.model.sampling,
 		providerOptions: def.model.providerOptions,
 	})

@@ -448,6 +448,20 @@ function buildFieldElement(options: {
 		disabled: !canEdit,
 		value: { $bindState: `/definition/${field.path.replaceAll('.', '/')}` },
 	}
+	// Capabilities from the live catalog: a model that cannot do structured output
+	// disables the response schema; a known max output caps the stepper.
+	const primary = catalog.chat.find((m) => m.id === (definition.model as { id?: string }).id)
+	if (field.path === 'responseSchema' && primary?.supportsStructuredOutput === false) {
+		return {
+			type: 'TextField',
+			props: {
+				...baseProps,
+				disabled: true,
+				hint: `${primary.label} does not support structured output.`,
+				multiline: true,
+			},
+		}
+	}
 
 	if (source.kind === 'catalog') {
 		const models = catalog[source.catalog]
@@ -517,12 +531,18 @@ function buildFieldElement(options: {
 
 	const num = parseNumberSchema(node)
 	if (num) {
+		const max =
+			field.path === 'model.sampling.maxOutputTokens' &&
+			primary?.maxOutputTokens !== null &&
+			primary?.maxOutputTokens !== undefined
+				? Math.min(num.max ?? primary.maxOutputTokens, primary.maxOutputTokens)
+				: num.max
 		return {
 			type: 'Stepper',
 			props: {
 				...baseProps,
 				min: num.min,
-				max: num.max,
+				max,
 				step: field.step ?? 1,
 				scale: field.scale ?? 1,
 				integer: num.integer,

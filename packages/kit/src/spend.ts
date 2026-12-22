@@ -32,6 +32,8 @@ export interface StepUsage {
 	input: number
 	cachedInput: number
 	output: number
+	/** Tokens written to the prompt cache (AI SDK `cacheWriteTokens`); part of `input`. */
+	cacheWrite: number
 }
 
 const TOKENS_PER_PRICE_UNIT = 1_000_000
@@ -45,7 +47,8 @@ export function usageOf(usage: unknown): StepUsage {
 		inputTokens?: number
 		outputTokens?: number
 		cachedInputTokens?: number
-		inputTokenDetails?: { cacheReadTokens?: number }
+		cacheWriteTokens?: number
+		inputTokenDetails?: { cacheReadTokens?: number; cacheWriteTokens?: number }
 	}
 	const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0)
 	const input = count(given.inputTokens)
@@ -53,15 +56,25 @@ export function usageOf(usage: unknown): StepUsage {
 		input,
 		count(given.inputTokenDetails?.cacheReadTokens ?? given.cachedInputTokens),
 	)
-	return { input, cachedInput, output: count(given.outputTokens) }
+	const cacheWrite = Math.min(
+		Math.max(0, input - cachedInput),
+		count(given.inputTokenDetails?.cacheWriteTokens ?? given.cacheWriteTokens),
+	)
+	return { input, cachedInput, output: count(given.outputTokens), cacheWrite }
 }
 
-/** Estimated US dollars for a step, or null without a price. */
+/** Estimated US dollars for a step, or null without a price. Cache writes bill at the
+ *  cache-write rate when known, else at the input rate — never the cached-input rate,
+ *  which would undercharge by 10–50×. */
 export function stepCost(usage: StepUsage, price: ModelPrice | undefined): number | null {
 	if (!price) return null
-	const uncached = usage.input - usage.cachedInput
+	const written = Math.min(usage.cacheWrite ?? 0, Math.max(0, usage.input - usage.cachedInput))
+	const uncached = usage.input - usage.cachedInput - written
 	return (
-		(uncached * price.input + usage.cachedInput * price.cachedInput + usage.output * price.output) /
+		(uncached * price.input +
+			usage.cachedInput * price.cachedInput +
+			written * (price.cacheWrite ?? price.input) +
+			usage.output * price.output) /
 		TOKENS_PER_PRICE_UNIT
 	)
 }

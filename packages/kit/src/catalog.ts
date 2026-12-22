@@ -13,6 +13,8 @@ export interface ModelPrice {
 	input: number
 	cachedInput: number
 	output: number
+	/** USD per million cache-write tokens; null when cache writes bill at the cached-input rate. */
+	cacheWrite?: number | null
 }
 
 /** Reasoning efforts in increasing order, as the AI SDK's `reasoning` call option spells them. */
@@ -39,6 +41,16 @@ export interface CatalogModel {
 	efforts: ReasoningEffort[]
 	/** Whether reasoning stays on: "none" is never offered for such a model. */
 	effortMandatory: boolean
+	/** Max output tokens the provider reports, or null when the catalog does not say. */
+	maxOutputTokens: number | null
+	/** Whether the model accepts image input (Workers AI `vision` property). */
+	supportsVision: boolean
+	/** Whether the model takes a JSON Schema `response_format` (Workers AI `structured_output`); derived from the model id when the catalog omits it. */
+	supportsStructuredOutput: boolean
+	/** Whether the model reasons (Workers AI `reasoning` property or a non-empty effort list). */
+	supportsReasoning: boolean
+	/** USD per million cache-write tokens, when the catalog prices cache writes separately. */
+	cacheWrite: number | null
 	/** `YYYY-MM-DD` the model is due to be retired, if one is planned. */
 	deprecationDate: string | null
 	requiresWorkersPaid: boolean
@@ -126,7 +138,12 @@ function priceOf(value: unknown): ModelPrice | null {
 	const input = per('per M input tokens')
 	const output = per('per M output tokens')
 	if (input === undefined || output === undefined) return null
-	return { input, cachedInput: per('per M cached input tokens') ?? input, output }
+	return {
+		input,
+		cachedInput: per('per M cached input tokens') ?? input,
+		output,
+		cacheWrite: per('per M cache write tokens') ?? per('per M cache-write tokens') ?? null,
+	}
 }
 
 function effortsOf(value: unknown) {
@@ -158,14 +175,24 @@ export function parseCatalog(raw: unknown): CatalogModel[] {
 		const contextWindow = amount(props.get('context_window'))
 		const deprecation = props.get('planned_deprecation_date')
 		const { efforts, mandatory } = effortsOf(props.get('reasoning_effort'))
+		const price = priceOf(props.get('price'))
+		const maxOutput = amount(props.get('max_output_tokens') ?? props.get('max_tokens'))
 		models.push({
 			id,
 			label: labelFor(id),
-			price: priceOf(props.get('price')),
+			price,
 			contextWindow: contextWindow === undefined ? null : Math.floor(contextWindow),
 			functionCalling: flag(props.get('function_calling')),
 			efforts,
 			effortMandatory: mandatory,
+			maxOutputTokens: maxOutput === undefined ? null : Math.floor(maxOutput),
+			supportsVision: flag(props.get('vision') ?? props.get('supports_vision')),
+			supportsStructuredOutput:
+				(props.get('structured_output') ?? props.get('supports_structured_output')) !== undefined
+					? flag(props.get('structured_output') ?? props.get('supports_structured_output'))
+					: supportsStructuredOutput(id),
+			supportsReasoning: flag(props.get('reasoning')) || efforts.length > 0,
+			cacheWrite: price?.cacheWrite ?? null,
 			deprecationDate:
 				typeof deprecation === 'string' && /^\d{4}-\d{2}-\d{2}/.test(deprecation)
 					? deprecation.slice(0, 10)
@@ -234,44 +261,64 @@ export const SEED_CATALOG: readonly CatalogModel[] = [
 	{
 		id: '@cf/deepseek-ai/deepseek-v4.1-flash-1214',
 		label: 'deepseek-v4.1-flash-1214',
-		price: { input: 0.3, cachedInput: 0.006, output: 1.2 },
+		price: { input: 0.3, cachedInput: 0.006, output: 1.2, cacheWrite: null },
 		contextWindow: 1_048_576,
 		functionCalling: true,
 		efforts: ['none', 'low', 'high', 'max'],
 		effortMandatory: false,
+		maxOutputTokens: null,
+		supportsVision: false,
+		supportsStructuredOutput: true,
+		supportsReasoning: true,
+		cacheWrite: null,
 		deprecationDate: null,
 		requiresWorkersPaid: true,
 	},
 	{
 		id: '@cf/google/gemma-4-26b-a4b-it',
 		label: 'gemma-4-26b-a4b-it',
-		price: { input: 0.1, cachedInput: 0.05, output: 0.3 },
+		price: { input: 0.1, cachedInput: 0.05, output: 0.3, cacheWrite: null },
 		contextWindow: 256_000,
 		functionCalling: true,
 		efforts: [],
 		effortMandatory: false,
+		maxOutputTokens: null,
+		supportsVision: false,
+		supportsStructuredOutput: true,
+		supportsReasoning: true,
+		cacheWrite: null,
 		deprecationDate: null,
 		requiresWorkersPaid: false,
 	},
 	{
 		id: '@cf/openai/gpt-oss-120b',
 		label: 'gpt-oss-120b',
-		price: { input: 0.35, cachedInput: 0.35, output: 0.75 },
+		price: { input: 0.35, cachedInput: 0.35, output: 0.75, cacheWrite: null },
 		contextWindow: 128_000,
 		functionCalling: true,
 		efforts: ['low', 'medium', 'high'],
 		effortMandatory: true,
+		maxOutputTokens: null,
+		supportsVision: false,
+		supportsStructuredOutput: true,
+		supportsReasoning: true,
+		cacheWrite: null,
 		deprecationDate: null,
 		requiresWorkersPaid: false,
 	},
 	{
 		id: '@cf/zai-org/glm-5.3',
 		label: 'glm-5.3',
-		price: { input: 1.4, cachedInput: 0.26, output: 4.4 },
+		price: { input: 1.4, cachedInput: 0.26, output: 4.4, cacheWrite: null },
 		contextWindow: 1_048_576,
 		functionCalling: true,
 		efforts: ['low', 'high', 'max'],
 		effortMandatory: true,
+		maxOutputTokens: null,
+		supportsVision: false,
+		supportsStructuredOutput: true,
+		supportsReasoning: true,
+		cacheWrite: null,
 		deprecationDate: null,
 		requiresWorkersPaid: true,
 	},
@@ -581,7 +628,7 @@ function customProviderPrice(rule: GatewayCustomProviderPrice): ModelPrice | nul
 	const cachedInput =
 		rule.cachedInputPerToken === null ? input : perMillion(rule.cachedInputPerToken)
 	const priced = [input, cachedInput, output].every((usd) => Number.isFinite(usd) && usd >= 1e-6)
-	return priced ? { input, cachedInput, output } : null
+	return priced ? { input, cachedInput, output, cacheWrite: null } : null
 }
 
 /**
@@ -619,6 +666,11 @@ export function customProviderModels(options: {
 			functionCalling: true,
 			efforts: [],
 			effortMandatory: false,
+			maxOutputTokens: null,
+			supportsVision: false,
+			supportsStructuredOutput: false,
+			supportsReasoning: false,
+			cacheWrite: null,
 			deprecationDate: null,
 			requiresWorkersPaid: false,
 		})
@@ -657,6 +709,10 @@ type RawGatewayModel = {
 	function_calling?: unknown
 	capabilities?: unknown
 	reasoning_effort?: unknown
+	max_output_tokens?: unknown
+	vision?: unknown
+	structured_output?: unknown
+	reasoning?: unknown
 	planned_deprecation_date?: unknown
 	deprecation_date?: unknown
 }
@@ -676,24 +732,34 @@ function gatewayPriceOf(entry: RawGatewayModel, props: Map<string, unknown>): Mo
 		input?: unknown
 		output?: unknown
 		input_cache_read?: unknown
+		input_cache_write?: unknown
 		cached_input?: unknown
+		cache_write?: unknown
 	} | null
 	if (!pricing || typeof pricing !== 'object') return null
 	const perTokenInput = amount(pricing.prompt)
 	const perTokenOutput = amount(pricing.completion)
 	if (perTokenInput !== undefined && perTokenOutput !== undefined) {
 		const perTokenCached = amount(pricing.input_cache_read)
+		const perTokenWrite = amount(pricing.input_cache_write)
 		return {
 			input: perTokenInput * 1_000_000,
 			cachedInput: (perTokenCached ?? perTokenInput) * 1_000_000,
 			output: perTokenOutput * 1_000_000,
+			cacheWrite: perTokenWrite === undefined ? null : perTokenWrite * 1_000_000,
 		}
 	}
 	const perMInput = amount(pricing.input)
 	const perMOutput = amount(pricing.output)
 	if (perMInput !== undefined && perMOutput !== undefined) {
 		const perMCached = amount(pricing.cached_input)
-		return { input: perMInput, cachedInput: perMCached ?? perMInput, output: perMOutput }
+		const perMWrite = amount(pricing.cache_write)
+		return {
+			input: perMInput,
+			cachedInput: perMCached ?? perMInput,
+			output: perMOutput,
+			cacheWrite: perMWrite ?? null,
+		}
 	}
 	return null
 }
@@ -728,14 +794,28 @@ export function parseGatewayCatalog(raw: unknown): CatalogModel[] {
 		const caps = Array.isArray(entry.capabilities) ? entry.capabilities : null
 		const functionCalling =
 			fcProp !== undefined ? flag(fcProp) : caps ? caps.includes('function_calling') : true
+		const maxOutput = amount(props.get('max_output_tokens') ?? entry.max_output_tokens)
+		const price = gatewayPriceOf(entry, props)
 		models.push({
 			id,
 			label: typeof entry.label === 'string' && entry.label ? entry.label : labelFor(id),
-			price: gatewayPriceOf(entry, props),
+			price,
 			contextWindow: contextWindow === undefined ? null : Math.floor(contextWindow),
 			functionCalling,
 			efforts,
 			effortMandatory: parsedEfforts.mandatory,
+			maxOutputTokens: maxOutput === undefined ? null : Math.floor(maxOutput),
+			supportsVision:
+				flag(props.get('vision') ?? entry.vision) || (caps?.includes('vision') ?? false),
+			supportsStructuredOutput:
+				(props.get('structured_output') ?? entry.structured_output) !== undefined
+					? flag(props.get('structured_output') ?? entry.structured_output)
+					: (caps?.includes('structured_output') ?? false) || supportsStructuredOutput(id),
+			supportsReasoning:
+				flag(props.get('reasoning') ?? entry.reasoning) ||
+				parsedEfforts.efforts.length > 0 ||
+				(caps?.includes('reasoning') ?? false),
+			cacheWrite: price?.cacheWrite ?? null,
 			deprecationDate:
 				typeof deprecation === 'string' && /^\d{4}-\d{2}-\d{2}/.test(deprecation)
 					? deprecation.slice(0, 10)

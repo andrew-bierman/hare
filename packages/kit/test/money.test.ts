@@ -39,6 +39,16 @@ describe('money', () => {
 		expect(chargeMicroUsd(cost, 12_500)).toBe(58_000)
 	})
 
+	it('charges cache writes at the input rate when no cache-write rate is known', () => {
+		// 500k uncached at 100k µ$/M + 200k cached at 10k µ$/M + 300k written at
+		// the input rate (100k µ$/M, not the cached rate) = 50_000 + 2_000 + 30_000 µ$.
+		const cost = tokenCost(
+			{ input: 1_000_000, cachedInput: 200_000, output: 0, cacheWrite: 300_000 },
+			{ input: 100_000, cachedInput: 10_000, output: 1_000_000 },
+		)
+		expect(baseMicroUsd(cost)).toBe(82_000)
+	})
+
 	it('throws on a float or unsafe input', () => {
 		expect(() => assertMicro(1.5)).toThrow(RangeError)
 		expect(() => exactCost([{ qty: 0.5, price: 1, per: 1 }])).toThrow(RangeError)
