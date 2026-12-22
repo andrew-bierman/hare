@@ -43,6 +43,23 @@ describe('Standard Webhooks verification', () => {
 	const nowSec = 1_700_000_000
 	const body = JSON.stringify({ event: 'session.stalled', sessionId: 'abc' })
 
+	it('matches the Standard Webhooks specification test vector', async () => {
+		const secret = 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw'
+		const id = 'msg_p5jXN8AQM9LWM0D4loKWxJek'
+		const timestamp = 1_614_265_330
+		const body = '{"test": 2432232314}'
+		const signature = await signStandardWebhook({ secret, id, timestamp, body })
+		expect(signature).toBe('v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=')
+		const headers = new Headers({
+			[WEBHOOK_HEADERS.id]: id,
+			[WEBHOOK_HEADERS.timestamp]: String(timestamp),
+			[WEBHOOK_HEADERS.signature]: signature,
+		})
+		expect(
+			await verifyStandardWebhook({ headers, body, secrets: [secret], nowSec: timestamp }),
+		).toEqual({ ok: true, webhookId: id, timestamp })
+	})
+
 	it('accepts a valid v1 signature within the ±5 min window', async () => {
 		const secret = generateWebhookSecret()
 		const headers = await signedHeaders({

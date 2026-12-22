@@ -144,6 +144,63 @@ describe('Web Push RFC 8291 (aes128gcm) & RFC 8292 (VAPID)', () => {
 		).rejects.toThrow()
 	})
 
+	it('matches the RFC 8291 Appendix A known-answer vector byte-for-byte', async () => {
+		const receiverPublic = base64UrlDecode(
+			'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
+		)
+		const senderPublic = base64UrlDecode(
+			'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8',
+		)
+		const senderJwk: JsonWebKey = {
+			kty: 'EC',
+			crv: 'P-256',
+			x: base64UrlEncode(senderPublic.slice(1, 33)),
+			y: base64UrlEncode(senderPublic.slice(33, 65)),
+			d: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw',
+			ext: true,
+		}
+		const senderPrivateKey = await crypto.subtle.importKey(
+			'jwk',
+			senderJwk,
+			{ name: 'ECDH', namedCurve: 'P-256' },
+			true,
+			['deriveBits'],
+		)
+		const senderPublicKey = await crypto.subtle.importKey(
+			'raw',
+			senderPublic,
+			{ name: 'ECDH', namedCurve: 'P-256' },
+			true,
+			[],
+		)
+		const expectedBody = base64UrlDecode(
+			'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN',
+		)
+		const p256dh =
+			'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4'
+		const auth = 'BTBZMqHH6r4Tts7J_aSIgg'
+		const encrypted = await encryptPushPayload({
+			payload: 'When I grow up, I want to be a watermelon',
+			p256dh,
+			auth,
+			salt: base64UrlDecode('DGv6ra1nlYgDCS1FRnbzlw'),
+			ephemeralKeyPair: { privateKey: senderPrivateKey, publicKey: senderPublicKey },
+		})
+		expect(encrypted.body).toEqual(expectedBody)
+
+		const receiverJwk: JsonWebKey = {
+			kty: 'EC',
+			crv: 'P-256',
+			x: base64UrlEncode(receiverPublic.slice(1, 33)),
+			y: base64UrlEncode(receiverPublic.slice(33, 65)),
+			d: 'q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94',
+			ext: true,
+		}
+		expect(
+			await decryptPushPayload({ body: expectedBody, p256dh, auth, privateJwk: receiverJwk }),
+		).toBe('When I grow up, I want to be a watermelon')
+	})
+
 	it('generates standard 65-byte/32-byte VAPID keys and signs verifiable ES256 JWTs', async () => {
 		const vapid = await generateVapidKeys()
 		expect(base64UrlDecode(vapid.publicKey).byteLength).toBe(65)

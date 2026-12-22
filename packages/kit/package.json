@@ -12,12 +12,14 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
+		"@ayepi/push": "0.11.0",
 		"@cfworker/json-schema": "4.1.1",
 		"agents": "catalog:",
 		"ai": "catalog:",
 		"cron-schedule": "6.0.0",
 		"emoji-regex": "^10.6.0",
 		"remove-markdown": "0.8.4",
+		"standardwebhooks": "1.4.2",
 		"zod": "catalog:"
 	}
 }
