@@ -2,7 +2,7 @@
 // Uses OAuth 2.1 bearer JWTs bound to `resource = <baseURL>/mcp` (RFC 8707) with scope gating
 // (`hare:read`, `hare:write`, `hare:admin`) and live client/consent revocation checks.
 // Every tool call also authorizes and validates through `@hare/core`'s `invoke()`.
-import { env, waitUntil } from 'cloudflare:workers'
+import { env } from 'cloudflare:workers'
 import {
 	invoke,
 	isMcpExcludedOperation,
@@ -19,15 +19,15 @@ import {
 import { createDb, type Db } from '@hare/data'
 import { oauthClient, oauthConsent, user } from '@hare/data/auth-schema'
 import { readJwks } from '@hare/data/connect'
-import { enforceRateLimit, isSelfHosted, parseHareMode, type RateLimitEnv } from '@hare/kit'
+import { enforceRateLimit, type RateLimitEnv } from '@hare/kit'
 import { getOAuthProtectedResourceMetadataUrl, McpServer } from '@modelcontextprotocol/server'
 import { createMcpHandler } from 'agents/mcp/server'
 import { and, eq } from 'drizzle-orm'
 import { createLocalJWKSet, jwtVerify } from 'jose'
 import { z } from 'zod'
-import { type Auth, isLaunched, mcpAudience } from './auth'
+import { type Auth, mcpAudience } from './auth'
 import { getAuth } from './auth-guards'
-import { runAgentViaBinding } from './run-agent.server'
+import { buildOperationDeps } from './operation-deps.server'
 
 const MCP_ROUTE = '/mcp'
 const SAFE_METHODS = new Set(['GET', 'HEAD'])
@@ -454,10 +454,7 @@ export async function handleMcpRequest(
 
 	const auth = getAuth()
 	const db = createDb(env.DB)
-	const mode = parseHareMode(env.HARE_MODE)
 	const resourceMetadataUrl = protectedResourceMetadataUrl(request)
-	const hareHost =
-		(request.headers.get('host') ?? '').split(':')[0] || new URL(request.url).hostname
 
 	let principal: Principal | null
 	try {
@@ -513,25 +510,7 @@ export async function handleMcpRequest(
 		}
 	}
 
-	const hareHosts = [env.BETTER_AUTH_URL, env.HARE_AGENTS_ORIGIN, hareHost].filter(
-		(v): v is string => Boolean(v?.trim()),
-	)
-	const deps: OperationDeps = {
-		db,
-		ai: env.AI,
-		background: waitUntil,
-		mode,
-		hareHosts,
-		webhookBaseUrl: env.BETTER_AUTH_URL,
-		launched: isLaunched(env),
-		vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim() || undefined,
-		runAgent: runAgentViaBinding,
-		signInConfig: {
-			mode,
-			githubConfigured: Boolean(env.GITHUB_CLIENT_ID?.trim() && env.GITHUB_CLIENT_SECRET?.trim()),
-			emailPasswordEnabled: isSelfHosted(env.HARE_MODE),
-		},
-	}
+	const deps = buildOperationDeps({ request })
 
 	const allowedOriginHostnames = allowedOrigins.map((origin) => new URL(origin).hostname)
 	const handler = createMcpHandler(() => createHareMcpServer({ deps, principal }), {
