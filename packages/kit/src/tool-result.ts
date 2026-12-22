@@ -5,6 +5,28 @@
  * Ported from Tern `src/agent/tern.ts`.
  */
 import { truncateOlderMessages } from 'agents/chat'
+import { redact } from './redact'
+
+/**
+ * Recursively scrubs secrets from a tool output before it is capped or stored
+ * in DO SQLite session history. Preserves the shape of structured results.
+ */
+export function redactToolResult(
+	output: unknown,
+	secrets: readonly (string | undefined)[] = [],
+	seen = new WeakSet<object>(),
+): unknown {
+	if (typeof output === 'string') return redact(output, secrets)
+	if (output === null || typeof output !== 'object') return output
+	if (seen.has(output)) return output
+	seen.add(output)
+	if (Array.isArray(output)) return output.map((item) => redactToolResult(item, secrets, seen))
+	const out: Record<string, unknown> = {}
+	for (const [key, value] of Object.entries(output)) {
+		out[key] = redactToolResult(value, secrets, seen)
+	}
+	return out
+}
 
 export function capToolResult(output: unknown, maxChars: number): unknown {
 	const [message] = truncateOlderMessages(

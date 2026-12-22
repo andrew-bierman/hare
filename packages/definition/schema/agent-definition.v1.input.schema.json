@@ -648,6 +648,33 @@
 					"type": "null"
 				}
 			]
+		},
+		"tracing": {
+			"default": {},
+			"type": "object",
+			"properties": {
+				"enabled": {
+					"default": true,
+					"type": "boolean"
+				},
+				"endpoint": {
+					"default": null,
+					"anyOf": [
+						{
+							"type": "string",
+							"format": "uri"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"content": {
+					"default": false,
+					"type": "boolean"
+				}
+			},
+			"additionalProperties": false
 		}
 	},
 	"required": ["name", "model", "instructions"],

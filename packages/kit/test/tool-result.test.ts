@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { capToolResult } from '../src/tool-result'
+import { REDACTED } from '../src/redact'
+import { capToolResult, redactToolResult } from '../src/tool-result'
 
 describe('capToolResult', () => {
 	it('leaves results within the limit untouched', () => {
@@ -19,5 +20,32 @@ describe('capToolResult', () => {
 		const obj = { items: Array.from({ length: 50 }, (_, i) => `item-${i}-${'x'.repeat(20)}`) }
 		const output = capToolResult(obj, 200)
 		expect(JSON.stringify(output).length).toBeLessThanOrEqual(200)
+	})
+})
+
+describe('redactToolResult', () => {
+	it('scrubs secrets in strings, arrays, and nested objects', () => {
+		const token = 'sk-proj-1234567890abcdef1234567890'
+		const gh = 'ghp_1234567890abcdefghij1234567890'
+		const input = {
+			text: `Authorization: Bearer supersecret123 and ${token}`,
+			list: ['safe', `token=${gh}`],
+			count: 42,
+			ok: true,
+			empty: null,
+		}
+		expect(redactToolResult(input)).toEqual({
+			text: `Authorization: Bearer ${REDACTED} and ${REDACTED}`,
+			list: ['safe', `token=${REDACTED}`],
+			count: 42,
+			ok: true,
+			empty: null,
+		})
+	})
+
+	it('scrubs caller-supplied literal secrets', () => {
+		expect(redactToolResult({ body: 'key=my-secret-value' }, ['my-secret-value'])).toEqual({
+			body: `key=${REDACTED}`,
+		})
 	})
 })

@@ -93,7 +93,7 @@ async function catalogOptions(deps: Pick<OperationDeps, 'db' | 'ai' | 'backgroun
 	const voiceModel = (m: (typeof tts)[number]) => ({
 		id: m.id,
 		label: m.label,
-		price: (m.price ?? {}) as Record<string, number>,
+		price: m.price ?? {},
 		speakers: m.voices ?? [],
 	})
 	return {
@@ -202,6 +202,10 @@ export async function saveAgentVersion(options: {
 	for (const server of def.mcp.servers) {
 		const problem = mcpUrlProblem(server.url, { hareHosts: options.hareHosts })
 		if (problem) throw bad(`MCP server ${server.name}: ${problem}.`)
+	}
+	if (def.tracing.endpoint) {
+		const problem = mcpUrlProblem(def.tracing.endpoint, { hareHosts: options.hareHosts })
+		if (problem) throw bad(`OTLP endpoint: ${problem}.`)
 	}
 	if (def.subAgents.agents.length > 0) {
 		const seen = new Set<string>()

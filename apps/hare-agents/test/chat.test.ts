@@ -119,7 +119,7 @@ describe('HareChat', () => {
 	it('routes model calls through the named gateway with org, agent, user, turn, env, credential metadata and eventId', async () => {
 		const agentId = await seedAgent(definition({ model: { requestTimeoutMs: 20_000 } }))
 		const { runs } = await (await agent(agentId)).productionTurnRequestForTest('turn-42')
-		expect(runs[0]!.gateway).toEqual({
+		expect(runs[0].gateway).toEqual({
 			id: 'hare-test',
 			requestTimeoutMs: 20_000,
 			metadata: {
@@ -146,7 +146,7 @@ describe('HareChat', () => {
 				const shown = settings.agent!.effort
 				// A model with listed efforts always gets an explicit level: never the provider's hidden default (L1, L2).
 				expect(shown).not.toBe('provider-default')
-				expect(runs[0]!.reasoningEffort).toBe(shown === 'none' ? null : shown)
+				expect(runs[0].reasoningEffort).toBe(shown === 'none' ? null : shown)
 				expect(settings.models.find((m) => m.id === model.id)?.effort).toBe(shown)
 			}
 		}
@@ -764,7 +764,7 @@ describe('MCP servers', () => {
 		const name = connectInstanceName(agentId, 'user-1')
 		const [status] = await callOnce<McpServerStatus[]>(agentId, 'getMcpStatus')
 		expect(status?.state).toBe('authenticating')
-		const authUrl = new URL(status!.authUrl!)
+		const authUrl = new URL(status.authUrl!)
 		expect(`${authUrl.origin}${authUrl.pathname}`).toBe(`${secured.origin}/authorize`)
 		// RFC 8707: the authorization request is bound to this server's canonical URL,
 		// and only the scope the 401 challenge advertised (least privilege).
@@ -774,7 +774,7 @@ describe('MCP servers', () => {
 		const callback = new URL(authUrl.searchParams.get('redirect_uri')!)
 		expect(callback.href).toBe(`https://hare.test/agents/hare-chat/${name}/callback`)
 		expect((await callOnce<McpServerStatus>(agentId, 'connectMcpServer', ['secure'])).authUrl).toBe(
-			status!.authUrl,
+			status.authUrl,
 		)
 
 		const base = `https://hare.test/agents/hare-chat/${name}`
@@ -855,7 +855,7 @@ describe('MCP servers', () => {
 		const name = connectInstanceName(agentId, 'user-1')
 		const [status] = await callOnce<McpServerStatus[]>(agentId, 'getMcpStatus')
 		expect(status?.state).toBe('authenticating')
-		const authUrl = new URL(status!.authUrl!)
+		const authUrl = new URL(status.authUrl!)
 		const callback = new URL(authUrl.searchParams.get('redirect_uri')!)
 		expect(callback.href).toBe(`https://hare.test/agents/hare-chat/${name}/callback`)
 
@@ -910,7 +910,7 @@ describe('MCP servers', () => {
 				baseMicroUsd: 129,
 				model: '@cf/deepgram/flux',
 			})
-			expect(JSON.parse(voice[0]!.qty!)).toEqual({ seconds: 1, ttsChars: 0 })
+			expect(JSON.parse(voice[0].qty!)).toEqual({ seconds: 1, ttsChars: 0 })
 		} finally {
 			await env.DB.prepare('update org_billing set voice_enabled = 0 where organization_id = ?')
 				.bind('org-1')
@@ -1179,11 +1179,11 @@ describe('client protocol fixtures', () => {
 		// messages from the recorded frames.
 		const fixture = committed[path]
 		expect(fixture, `record ${scenario} with RECORD_PROTOCOL_FIXTURES=1 vitest -u`).toBeDefined()
-		const known = frameShapes(fixture!)
+		const known = frameShapes(fixture)
 		expect(
 			[...frameShapes(JSON.parse(json) as ProtocolFixture)].filter((s) => !known.has(s)),
 		).toEqual([])
-		expect(await fixtureReplies(fixture!)).toEqual(fixture!.replies)
+		expect(await fixtureReplies(fixture)).toEqual(fixture.replies)
 	}
 
 	/** A chat request as `useAgentChat` sends it: the thread so far plus the trigger. */
@@ -1462,7 +1462,7 @@ describe('Sub-agents', () => {
 		})
 		const parentCharges = await chargesOf(parentId)
 		expect(parentCharges.length).toBeGreaterThan(0)
-		expect(parentCharges[0]!.parentAgentId).toBeNull()
+		expect(parentCharges[0].parentAgentId).toBeNull()
 	})
 
 	it('dispatches a background sub-agent, finishes parent turn first, and posts completion once', async () => {
@@ -2120,5 +2120,46 @@ describe('scheduled tasks', () => {
 		expect(lh.timezone).toBe('Australia/Lord_Howe')
 		expect(formatHm(lh.nextRunAt!, 'Australia/Lord_Howe')).toBe('01:45')
 		ws.close()
+	})
+
+	it('exposes effective OTLP tracing settings and defaults to off when no endpoint is configured', async () => {
+		const noEndpointId = await seedAgent(definition())
+		const { ws: ws0 } = await connect(noEndpointId)
+		const s0 = await call<HareSettingsResponse>(ws0, 'getSettings')
+		ws0.close()
+		expect(s0.agent?.tracingEnabled).toBe(false)
+		expect(s0.agent?.tracingContent).toBe(false)
+		expect(s0.agent?.tracingSource).toBe('none')
+
+		const withEndpointId = await seedAgent(
+			definition({ tracing: { endpoint: 'https://otel.example.com/v1/traces' } }),
+		)
+		const { ws: ws1 } = await connect(withEndpointId)
+		const s1 = await call<HareSettingsResponse>(ws1, 'getSettings')
+		ws1.close()
+		expect(s1.agent?.tracingEnabled).toBe(true)
+		expect(s1.agent?.tracingContent).toBe(false)
+		expect(s1.agent?.tracingSource).toBe('endpoint')
+
+		const disabledId = await seedAgent(
+			definition({
+				tracing: { enabled: false, endpoint: 'https://otel.example.com/v1/traces', content: true },
+			}),
+		)
+		const { ws: ws2 } = await connect(disabledId)
+		const s2 = await call<HareSettingsResponse>(ws2, 'getSettings')
+		ws2.close()
+		expect(s2.agent?.tracingEnabled).toBe(false)
+		expect(s2.agent?.tracingContent).toBe(false)
+		expect(s2.agent?.tracingSource).toBe('none')
+
+		const unsafeEndpointId = await seedAgent(
+			definition({ tracing: { endpoint: 'https://localhost/v1/traces' } }),
+		)
+		const { ws: ws3 } = await connect(unsafeEndpointId)
+		const s3 = await call<HareSettingsResponse>(ws3, 'getSettings')
+		ws3.close()
+		expect(s3.agent?.tracingEnabled).toBe(false)
+		expect(s3.agent?.tracingSource).toBe('none')
 	})
 })

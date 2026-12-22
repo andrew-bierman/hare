@@ -1076,6 +1076,11 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "webSearch": true,
         "workspace": false,
       },
+      "tracing": {
+        "content": false,
+        "enabled": true,
+        "endpoint": null,
+      },
       "voice": {
         "enabled": true,
         "keyterms": [],

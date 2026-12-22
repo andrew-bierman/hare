@@ -74,6 +74,7 @@ import {
 	parseHareMode,
 	parseWebSearchMicroUsd,
 	type ReasoningEffort,
+	redactToolResult,
 	reminderPrompt,
 	baseMicroUsd,
 	SEARCH_TOOL_NAMES,
@@ -110,6 +111,8 @@ import {
 	type FallbackLeg,
 	type ModelOptions,
 } from 'agents/models/ai-sdk'
+import { type OTLPSink, type OTLPTracing, otlpTracing } from 'agents/observability'
+import { cloudflareTelemetry } from 'agents/observability/ai'
 import { scheduleSchema } from 'agents/schedule'
 import { createCompactFunction } from 'agents/sessions'
 import {
@@ -412,6 +415,9 @@ export class HareChat extends VoiceThink<Env> {
 	#subAgentTableReady = false
 	/** Loaded summaries of declared sub-agents for a top-level parent. */
 	#subAgents = new Map<string, SubAgentSummary>()
+	/** Cached OTLP tracing instance and its config key, recreated only when tracing settings change. */
+	#tracingKey: string | null = null
+	#tracingInstance: OTLPTracing | undefined = undefined
 
 	#ensureSubAgentTable() {
 		if (this.#subAgentTableReady) return
@@ -569,6 +575,59 @@ export class HareChat extends VoiceThink<Env> {
 			}),
 		}
 		this.session?.compactAfter(sessionCompactThreshold(def))
+		this.#applyTracing(def)
+	}
+
+	#tracingState(def: AgentDefinition): {
+		source: 'none' | 'endpoint' | 'binding'
+		exporter?: OTLPSink
+		target?: string
+	} {
+		if (!def.tracing.enabled) return { source: 'none' }
+		if (def.tracing.endpoint && this.#mcpProblem(def.tracing.endpoint) === null) {
+			const endpoint = def.tracing.endpoint
+			return {
+				source: 'endpoint',
+				target: endpoint,
+				exporter: {
+					ingest: (payload) =>
+						fetch(endpoint, {
+							method: 'POST',
+							headers: { 'content-type': 'application/json' },
+							body: JSON.stringify(payload),
+						}),
+				},
+			}
+		}
+		const binding = (this.env as Env & { OTLP?: OTLPSink }).OTLP
+		if (binding) return { source: 'binding', target: 'binding', exporter: binding }
+		return { source: 'none' }
+	}
+
+	#applyTracing(def: AgentDefinition) {
+		this.storeMessages = def.tracing.content
+		this.storeTools = def.tracing.content
+		const state = this.#tracingState(def)
+		if (state.source === 'none' || !state.exporter) {
+			this.#tracingKey = null
+			this.#tracingInstance = undefined
+			this.tracing = undefined
+			return
+		}
+		const { agentId } = this.#identity()
+		const conversationId = this.ctx.id.toString()
+		const key = `${state.source}:${state.target}:${def.tracing.content}:${agentId}:${def.name}:${conversationId}`
+		if (this.#tracingKey !== key) {
+			this.#tracingInstance = otlpTracing({
+				exporter: state.exporter,
+				content: def.tracing.content,
+				agentId,
+				agentName: def.name,
+				conversationId,
+			})
+			this.#tracingKey = key
+			this.tracing = this.#tracingInstance
+		}
 	}
 
 	/** Attached to every gateway log entry; omits null keys and stays within the 10-key limit. */
@@ -1006,9 +1065,19 @@ export class HareChat extends VoiceThink<Env> {
 								)
 							}
 						}
+						const tracing = this.#tracingInstance
 						const result = await generateText({
 							model: this.languageModel(this.#spec(fallback, null, false)),
 							prompt,
+							...(tracing && {
+								telemetry: {
+									isEnabled: true,
+									integrations: cloudflareTelemetry({
+										tracing,
+										content: (loaded?.def ?? DEFAULTS).tracing.content,
+									}),
+								},
+							}),
 						})
 						await this.#chargeCompaction(fallback, result)
 						return result.text
@@ -1195,7 +1264,7 @@ export class HareChat extends VoiceThink<Env> {
 			const key = `tool_${entry.serverId.replace(/-/g, '')}_${entry.name}`
 			mcpMeta.set(key, {
 				serverId: entry.serverId,
-				annotations: entry.annotations as McpToolAnnotations | undefined,
+				annotations: entry.annotations,
 			})
 		}
 		const all: ToolSet = { ...ctx.tools, ...mcp, ...own }
@@ -1235,7 +1304,7 @@ export class HareChat extends VoiceThink<Env> {
 			const mode = approvalOf(name)
 			if (mode === 'never') continue
 			if (CATALOG_TOOL_NAMES.has(name) || name in mcp) {
-				catalog[name] = mode === 'ask' ? ({ ...found, needsApproval: true } as Tool) : found
+				catalog[name] = mode === 'ask' ? { ...found, needsApproval: true } : found
 			} else {
 				direct.push(name)
 			}
@@ -1262,9 +1331,9 @@ export class HareChat extends VoiceThink<Env> {
 				...(needsApproval !== undefined && { needsApproval }),
 				execute: async (input: unknown, options: Parameters<typeof execute>[1]) => {
 					const output: unknown = await execute(input as never, options)
-					return isAsyncIterable(output) ? output : capToolResult(output, max)
+					return isAsyncIterable(output) ? output : capToolResult(redactToolResult(output), max)
 				},
-			} as typeof found
+			}
 		}
 
 		return {
@@ -1289,12 +1358,12 @@ export class HareChat extends VoiceThink<Env> {
 				...(execute && {
 					// Charged per call that returns, at the platform price (HARE_WEB_SEARCH_MICRO_USD) plus markup.
 					execute: async (input: unknown, options: Parameters<typeof execute>[1]) => {
-						const output: unknown = await execute(input as never, options)
+						const output: unknown = await execute(input, options)
 						await this.#chargeWebSearch(options.toolCallId)
 						return output
 					},
 				}),
-			} as Tool
+			}
 		}
 		if (def.tools.webFetch) {
 			tools.web_fetch = webFetchTool({ binding: this.getAIBinding() })
@@ -1366,8 +1435,8 @@ export class HareChat extends VoiceThink<Env> {
 					execute: async (
 						input: { task: string },
 						execOptions: Parameters<typeof baseExecute>[1],
-					) => baseExecute(wrapInput(input.task) as never, execOptions),
-				} as Tool
+					) => baseExecute(wrapInput(input.task), execOptions),
+				}
 			} else {
 				tools[toolName] = tool({
 					description,
@@ -1388,7 +1457,7 @@ export class HareChat extends VoiceThink<Env> {
 							},
 						})
 					},
-				}) as Tool
+				})
 			}
 		}
 		return tools
@@ -1400,7 +1469,7 @@ export class HareChat extends VoiceThink<Env> {
 		return webSearchTool({
 			binding: this.getAIBinding(),
 			...(gateway && { gateway }),
-		}) as Tool
+		})
 	}
 
 	async #chargeWebSearch(toolCallId: string) {
@@ -2303,6 +2372,14 @@ export class HareChat extends VoiceThink<Env> {
 						sampling: loaded.def.model.sampling,
 					}).effective,
 				},
+				...(() => {
+					const state = this.#tracingState(loaded.def)
+					return {
+						tracingEnabled: state.source !== 'none',
+						tracingContent: state.source !== 'none' && loaded.def.tracing.content,
+						tracingSource: state.source,
+					}
+				})(),
 			},
 		}
 	}

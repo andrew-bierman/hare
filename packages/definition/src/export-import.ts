@@ -180,13 +180,18 @@ export function importPreviewSummary(definition: AgentDefinition): ImportPreview
 	}
 }
 
-/** MCP URL problems for an imported definition, using the same rules as a save. */
+/** MCP and OTLP endpoint URL problems for an imported definition, using the same rules as a save. */
 export function importMcpProblems(
 	definition: AgentDefinition,
 	options: { hareHosts: readonly string[] },
 ): string[] {
-	return definition.mcp.servers.flatMap((server) => {
+	const problems = definition.mcp.servers.flatMap((server) => {
 		const problem = mcpUrlProblem(server.url, options)
 		return problem ? [`MCP server ${server.name}: ${problem}.`] : []
 	})
+	if (definition.tracing.endpoint) {
+		const problem = mcpUrlProblem(definition.tracing.endpoint, options)
+		if (problem) problems.push(`OTLP endpoint: ${problem}.`)
+	}
+	return problems
 }
