@@ -1,3 +1,4 @@
+import { redact } from '@hare/kit/browser'
 import { isPrivateOrLocalHost } from 'agents/webfetch'
 
 // Which MCP server URLs hare may call. hare-web checks on save and HareChat checks again before connecting,
@@ -7,6 +8,18 @@ const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/
 const EXTRA_PRIVATE_SUFFIXES = ['.local', '.lan', '.home.arpa']
 /** Hosts hare calls with its own credentials; never a user's MCP server (plan §13 risk 5). */
 const CLOUDFLARE_API_HOSTS = ['api.cloudflare.com']
+const SECRET_QUERY_KEY =
+	/^(?:api[_-]?key|apikey|access[_-]?token|auth(?:orization)?|bearer|credential(?:s)?|ingest[_-]?key|key|license[_-]?key|otlp[_-]?token|pass(?:wd|word)?|pwd|secret|sig(?:nature)?|token|x-api-key)$/i
+
+function isSecretQueryParam(key: string, value: string): boolean {
+	return (
+		SECRET_QUERY_KEY.test(key) ||
+		/(?:api[_-]?key|token|secret|password|passwd|credential|(?:^|[_-])auth(?:[_-]|$)|(?:^|[_-])sig(?:nature)?(?:[_-]|$))/i.test(
+			key,
+		) ||
+		redact(value) !== value
+	)
+}
 
 const within = (host: string, owned: string) => host === owned || host.endsWith(`.${owned}`)
 
@@ -39,6 +52,7 @@ export function mcpUrlProblem(
 		return 'Not a URL'
 	}
 	if (parsed.protocol !== 'https:') return 'Use https'
+	if (parsed.username || parsed.password) return 'URL cannot contain credentials'
 	const host = parsed.hostname.toLowerCase().replace(/\.$/, '')
 	if (IPV4.test(host) || host.startsWith('[')) return 'Use a host name, not an IP address'
 	if (
@@ -53,4 +67,46 @@ export function mcpUrlProblem(
 	]
 	if (owned.some((h) => within(host, h))) return 'An MCP server cannot be hare itself'
 	return null
+}
+
+/**
+ * Why an OTLP endpoint URL is refused, or null: all `mcpUrlProblem` rules (https, no userinfo,
+ * public DNS host, not hare itself) plus no secret-looking query parameters.
+ */
+export function otlpEndpointProblem(
+	url: string,
+	options: { hareHosts: readonly string[] },
+): string | null {
+	const problem = mcpUrlProblem(url, options)
+	if (problem) return problem
+	const parsed = new URL(url)
+	if (parsed.hash || url.includes('#')) return 'Remove fragments from the OTLP endpoint URL'
+	for (const [key, value] of parsed.searchParams.entries()) {
+		if (isSecretQueryParam(key, value)) {
+			return 'Remove credentials from the OTLP endpoint URL query string'
+		}
+	}
+	return null
+}
+
+/**
+ * Masks any userinfo (`user:pass@`) or secret-looking query parameter values in an endpoint URL
+ * so credentials are never echoed back in API responses or UI text.
+ */
+export function maskEndpointCredentials(url: string): string {
+	let parsed: URL
+	try {
+		parsed = new URL(url)
+	} catch {
+		return '***'
+	}
+	if (parsed.username) parsed.username = '***'
+	if (parsed.password) parsed.password = '***'
+	parsed.hash = ''
+	for (const [key, value] of [...parsed.searchParams.entries()]) {
+		if (isSecretQueryParam(key, value)) {
+			parsed.searchParams.set(key, '***')
+		}
+	}
+	return parsed.toString()
 }

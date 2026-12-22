@@ -7,8 +7,10 @@ import {
 	effectiveEffort,
 	effectivePromptCaching,
 	effectiveSampling,
+	maskEndpointCredentials,
 	type McpApprovalMode,
 	mcpApprovalHint,
+	otlpEndpointProblem,
 	promptCachingLabel,
 	type ToolApprovalGroup,
 } from '@hare/definition'
@@ -963,6 +965,92 @@ export function AgentSettingsForm({
 								</form.Subscribe>
 							</FieldGroup>
 						</FieldSet>
+						<FieldSeparator className="my-6" />
+						<FieldSet disabled={disabled}>
+							<FieldLegend>Tracing (OTLP)</FieldLegend>
+							<form.Subscribe selector={(s) => s.values.tracing}>
+								{(tracing) => {
+									const hareHosts = typeof window !== 'undefined' ? [window.location.host] : []
+									const endpointProblem = tracing.endpoint
+										? otlpEndpointProblem(tracing.endpoint, { hareHosts })
+										: null
+									const maskedEndpoint = tracing.endpoint
+										? maskEndpointCredentials(tracing.endpoint)
+										: null
+									const effective = !tracing.enabled
+										? 'Off (disabled for this agent)'
+										: endpointProblem
+											? `Off (endpoint rejected: ${endpointProblem})`
+											: maskedEndpoint
+												? `On (${tracing.content ? 'full content' : 'metadata only'}) → ${maskedEndpoint}`
+												: 'Platform OTLP binding if configured, otherwise Off (no endpoint set)'
+									return (
+										<FieldDescription>
+											Export OpenTelemetry GenAI spans for turns and tool calls via Think&apos;s
+											native OTLP tracer. Effective: {effective}.
+										</FieldDescription>
+									)
+								}}
+							</form.Subscribe>
+							<FieldGroup>
+								<form.AppField name="tracing.enabled">
+									{(f) => (
+										<f.SwitchField
+											label="Enable OTLP tracing"
+											hint="Active by default when an OTLP endpoint (or platform binding) is configured."
+										/>
+									)}
+								</form.AppField>
+								<form.Field
+									name="tracing.endpoint"
+									validators={{
+										onChange: ({ value }) => {
+											if (!value) return undefined
+											const hareHosts = typeof window !== 'undefined' ? [window.location.host] : []
+											return otlpEndpointProblem(value, { hareHosts }) ?? undefined
+										},
+									}}
+								>
+									{(field) => {
+										const id = `tracing-endpoint-${field.name}`
+										const invalid = !field.state.meta.isValid
+										const errors = field.state.meta.errors.map((e) =>
+											typeof e === 'string' ? { message: e } : e,
+										) as Array<{ message?: string }>
+										return (
+											<Field data-invalid={invalid}>
+												<FieldLabel htmlFor={id}>OTLP HTTP endpoint</FieldLabel>
+												<Input
+													id={id}
+													type="url"
+													placeholder="https://otel.example.com/v1/traces"
+													value={field.state.value ?? ''}
+													aria-invalid={invalid}
+													onBlur={field.handleBlur}
+													onChange={(e) => {
+														const v = e.target.value.trim()
+														field.handleChange(v === '' ? null : v)
+													}}
+												/>
+												<FieldDescription>
+													Self-host / BYO OTLP/JSON traces endpoint (HTTPS, public host). Leave
+													blank to use the platform OTLP binding if configured, or keep tracing off.
+												</FieldDescription>
+												{invalid ? <FieldError errors={errors} /> : null}
+											</Field>
+										)
+									}}
+								</form.Field>
+								<form.AppField name="tracing.content">
+									{(f) => (
+										<f.SwitchField
+											label="Record message & tool payloads"
+											hint="Off by default (metadata only: timings, usage, status, ids). Turn on only when debugging with a trusted collector."
+										/>
+									)}
+								</form.AppField>
+							</FieldGroup>
+						</FieldSet>
 					</TabsContent>
 
 					<TabsContent value="tools">{toolsSection}</TabsContent>
@@ -1222,7 +1310,7 @@ function AddMcpServer({
 	const ready = name && url && !nameProblem && !urlProblem
 	const add = () => {
 		if (!ready) return
-		onAdd({ name, url, approval: 'auto' } as McpServer)
+		onAdd({ name, url, approval: 'auto' })
 		setName('')
 		setUrl('')
 	}

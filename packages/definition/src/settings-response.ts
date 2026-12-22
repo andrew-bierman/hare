@@ -34,6 +34,9 @@ export const hareSettingsResponse = baseSettingsResponse.extend({
 				})
 				.nullable()
 				.default(null),
+			tracingEnabled: z.boolean().default(false),
+			tracingContent: z.boolean().default(false),
+			tracingSource: z.enum(['none', 'endpoint', 'binding']).default('none'),
 		})
 		.nullable()
 		.default(null),

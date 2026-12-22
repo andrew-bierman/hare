@@ -419,6 +419,74 @@ describe('agent settings', () => {
 		expect(mcpUrlProblem('https://[::1]/mcp', { hareHosts: ['hare.test'] })).toMatch('IP')
 	})
 
+	it('rejects OTLP endpoint credentials on save and masks any stored credentials in API responses', async () => {
+		const { principal, organizationId, id, def, save } = await seeded('settings-otlp@example.com')
+		await expect(
+			save({
+				...def,
+				tracing: {
+					enabled: true,
+					endpoint: 'https://user:pass@otel.example.com/v1/traces',
+					content: false,
+				},
+			}),
+		).rejects.toThrow('credentials')
+		await expect(
+			save({
+				...def,
+				tracing: {
+					enabled: true,
+					endpoint: 'https://otel.example.com/v1/traces?token=supersecret',
+					content: false,
+				},
+			}),
+		).rejects.toThrow('query string')
+
+		const [agentRow] = await db
+			.select({ createdBy: agents.createdBy })
+			.from(agents)
+			.where(eq(agents.id, id))
+			.limit(1)
+		const credentialed =
+			'https://user:my-pass@otel.example.com/v1/traces?token=supersecret&dataset=prod'
+		const legacyVersionId = `agv_${crypto.randomUUID()}`
+		await db.insert(agentVersions).values({
+			id: legacyVersionId,
+			agentId: id,
+			number: 99,
+			definition: {
+				...def,
+				tracing: { enabled: true, endpoint: credentialed, content: false },
+			},
+			createdBy: agentRow.createdBy,
+			createdAt: new Date(),
+		})
+		await db.update(agents).set({ activeVersionId: legacyVersionId }).where(eq(agents.id, id))
+
+		const settingsRes = await invoke(
+			getAgentSettingsOp,
+			{ db },
+			principal,
+			{ agentId: id },
+			organizationId,
+		)
+		const defRes = await invoke(
+			getAgentDefinitionOp,
+			{ db },
+			principal,
+			{ agentId: id },
+			organizationId,
+		)
+		expect(settingsRes.definition.tracing.endpoint).toBe(
+			'https://***:***@otel.example.com/v1/traces?token=***&dataset=prod',
+		)
+		expect(defRes.definition.tracing.endpoint).toBe(
+			'https://***:***@otel.example.com/v1/traces?token=***&dataset=prod',
+		)
+		expect(JSON.stringify(settingsRes.definition.tracing)).not.toContain('my-pass')
+		expect(JSON.stringify(settingsRes.definition.tracing)).not.toContain('supersecret')
+	})
+
 	it('rejects self, unknown, other-org, suspended and duplicate sub-agent ids on save', async () => {
 		const { principal, organizationId, id, def, save } = await seeded('settings-sub@example.com')
 		const other = await seeded('settings-sub-other@example.com')

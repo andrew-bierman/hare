@@ -242,6 +242,21 @@ export const AgentDefinitionV1 = z
 		 * Interactive chat and voice turns always stay plain text.
 		 */
 		responseSchema: ResponseJsonSchema.nullable().default(null),
+		/**
+		 * OpenTelemetry (OTLP) tracing via Think's native `otlpTracing`.
+		 * Enabled by default only when an OTLP endpoint (or platform `OTLP` binding) is configured;
+		 * `content: false` (metadata only) by default.
+		 */
+		tracing: z
+			.strictObject({
+				enabled: z.boolean().default(true),
+				endpoint: z
+					.url({ protocol: /^https$/ })
+					.nullable()
+					.default(null),
+				content: z.boolean().default(false),
+			})
+			.prefault({}),
 	})
 	.meta({ title: 'Hare agent definition v1', description: 'hare.agent/v1' })
 

@@ -1055,7 +1055,12 @@
 					"maxPerAgent": 10,
 					"minIntervalMinutes": 5
 				},
-				"responseSchema": null
+				"responseSchema": null,
+				"tracing": {
+					"enabled": true,
+					"endpoint": null,
+					"content": false
+				}
 			}
 		}
 	}

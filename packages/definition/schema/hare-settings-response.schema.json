@@ -398,6 +398,19 @@
 									"type": "null"
 								}
 							]
+						},
+						"tracingEnabled": {
+							"default": false,
+							"type": "boolean"
+						},
+						"tracingContent": {
+							"default": false,
+							"type": "boolean"
+						},
+						"tracingSource": {
+							"default": "none",
+							"type": "string",
+							"enum": ["none", "endpoint", "binding"]
 						}
 					},
 					"required": [
@@ -416,7 +429,10 @@
 						"gatewayMaxAttempts",
 						"hasResponseSchema",
 						"promptCaching",
-						"sampling"
+						"sampling",
+						"tracingEnabled",
+						"tracingContent",
+						"tracingSource"
 					],
 					"additionalProperties": false
 				},

@@ -682,6 +682,33 @@
 					"type": "null"
 				}
 			]
+		},
+		"tracing": {
+			"type": "object",
+			"properties": {
+				"enabled": {
+					"default": true,
+					"type": "boolean"
+				},
+				"endpoint": {
+					"default": null,
+					"anyOf": [
+						{
+							"type": "string",
+							"format": "uri"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"content": {
+					"default": false,
+					"type": "boolean"
+				}
+			},
+			"required": ["enabled", "endpoint", "content"],
+			"additionalProperties": false
 		}
 	},
 	"required": [
@@ -702,7 +729,8 @@
 		"subAgents",
 		"timezone",
 		"schedules",
-		"responseSchema"
+		"responseSchema",
+		"tracing"
 	],
 	"additionalProperties": false,
 	"title": "Hare agent definition v1",
