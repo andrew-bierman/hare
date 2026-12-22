@@ -93,9 +93,21 @@ export function minCronGap(cron: string): number | null {
 	return Math.min(smallest, 60 - minutes[minutes.length - 1]! + minutes[0]!)
 }
 
-/** Local wall-clock parts of `at` in `timeZone`, via Intl (no hardcoded offsets). */
-function localParts(at: number, timeZone: string) {
-	const parts = new Intl.DateTimeFormat('en-US', {
+const WEEKDAY_INDEX: Record<string, number> = {
+	Sun: 0,
+	Mon: 1,
+	Tue: 2,
+	Wed: 3,
+	Thu: 4,
+	Fri: 5,
+	Sat: 6,
+}
+
+/** Possible DST fall-back shifts in ms (30m Lord Howe, 60m standard, 120m historical). */
+const REPEAT_OFFSETS_MS = [30 * 60_000, 60 * 60_000, 120 * 60_000]
+
+function makeLocalFormatter(timeZone: string) {
+	return new Intl.DateTimeFormat('en-US', {
 		timeZone,
 		hourCycle: 'h23',
 		year: 'numeric',
@@ -105,23 +117,49 @@ function localParts(at: number, timeZone: string) {
 		minute: 'numeric',
 		second: 'numeric',
 		weekday: 'short',
-	}).formatToParts(at)
-	const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
-	const weekday = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[get('weekday')] ?? 0
-	return {
-		year: Number(get('year')),
-		month: Number(get('month')),
-		day: Number(get('day')),
-		hour: Number(get('hour')),
-		minute: Number(get('minute')),
-		second: Number(get('second')),
-		weekday,
-	}
+	})
 }
 
-function matches(fields: Set<number>[], parts: ReturnType<typeof localParts>): boolean {
-	if (!fields[0].has(parts.minute) || !fields[1].has(parts.hour)) return false
-	if (!fields[3].has(parts.month)) return false
+/** Local wall-clock parts of `at` using a hoisted formatter (no hardcoded offsets). */
+function localParts(at: number, fmt: Intl.DateTimeFormat) {
+	let year = 0
+	let month = 0
+	let day = 0
+	let hour = 0
+	let minute = 0
+	let second = 0
+	let weekday = 0
+	for (const p of fmt.formatToParts(at)) {
+		switch (p.type) {
+			case 'year':
+				year = Number(p.value)
+				break
+			case 'month':
+				month = Number(p.value)
+				break
+			case 'day':
+				day = Number(p.value)
+				break
+			case 'hour':
+				hour = Number(p.value)
+				break
+			case 'minute':
+				minute = Number(p.value)
+				break
+			case 'second':
+				second = Number(p.value)
+				break
+			case 'weekday':
+				weekday = WEEKDAY_INDEX[p.value] ?? 0
+				break
+		}
+	}
+	return { year, month, day, hour, minute, second, weekday }
+}
+
+type LocalParts = ReturnType<typeof localParts>
+
+function dayMatches(fields: Set<number>[], parts: LocalParts): boolean {
 	const domMatch = fields[2].has(parts.day)
 	const dowMatch = fields[4].has(parts.weekday)
 	// Standard cron: when both day fields are restricted, either may match.
@@ -131,10 +169,28 @@ function matches(fields: Set<number>[], parts: ReturnType<typeof localParts>): b
 	return domMatch && dowMatch
 }
 
+/** True when `at` is a repeated wall-clock minute during a DST fall-back transition. */
+function isRepeatedLocalMinute(at: number, parts: LocalParts, fmt: Intl.DateTimeFormat): boolean {
+	for (const delta of REPEAT_OFFSETS_MS) {
+		const prev = localParts(at - delta, fmt)
+		if (
+			prev.year === parts.year &&
+			prev.month === parts.month &&
+			prev.day === parts.day &&
+			prev.hour === parts.hour &&
+			prev.minute === parts.minute
+		) {
+			return true
+		}
+	}
+	return false
+}
+
 /**
  * The next instant strictly after `fromMs` matching `cron` in `timeZone`.
- * Iterates minute by minute in UTC and tests the local wall clock, so DST
- * spring-forward gaps never fire and fall-back repeats fire once (the first
+ * Evaluates against the local wall clock via a single hoisted Intl formatter,
+ * skipping non-matching days/hours so sparse or impossible crons stay fast.
+ * DST spring-forward gaps never fire and fall-back repeats fire once (the first
  * occurrence). Returns null for an invalid cron or timezone, or when no
  * occurrence exists within 62 days (e.g. February 30).
  */
@@ -142,11 +198,29 @@ export function nextCronRun(cron: string, timeZone: string, fromMs: number): num
 	if (!isTimeZone(timeZone)) return null
 	const fields = parseCronExpression(cron)
 	if (!fields) return null
+	const fmt = makeLocalFormatter(timeZone)
 	let candidate = Math.floor(fromMs / 60_000) * 60_000 + 60_000
 	const limit = candidate + 62 * 24 * 60 * 60_000
 	while (candidate <= limit) {
-		const parts = localParts(candidate, timeZone)
-		if (parts.second === 0 && matches(fields, parts)) return candidate
+		const parts = localParts(candidate, fmt)
+		if (!fields[3].has(parts.month) || !dayMatches(fields, parts)) {
+			// Leave a 2-hour margin before local midnight so a DST spring-forward never jumps into day+1.
+			const stepMinutes =
+				parts.hour < 22 ? (22 - parts.hour) * 60 - parts.minute : 60 - parts.minute
+			candidate += stepMinutes * 60_000
+			continue
+		}
+		if (!fields[1].has(parts.hour)) {
+			candidate += (60 - parts.minute) * 60_000
+			continue
+		}
+		if (
+			parts.second === 0 &&
+			fields[0].has(parts.minute) &&
+			!isRepeatedLocalMinute(candidate, parts, fmt)
+		) {
+			return candidate
+		}
 		candidate += 60_000
 	}
 	return null

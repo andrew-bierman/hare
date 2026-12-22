@@ -66,10 +66,21 @@ describe('nextCronRun', () => {
 			Date.UTC(2026, 2, 9, 6, 30, 0),
 		)
 	})
-	it('fires once on the fall-back repeated hour', () => {
-		// 2026-11-01 01:30 occurs twice in New York; the first (EDT, 05:30 UTC) wins.
-		expect(nextCronRun('30 1 * * *', NY, Date.UTC(2026, 10, 1, 0, 0, 0))).toBe(
-			Date.UTC(2026, 10, 1, 5, 30, 0),
+	it('fires once on the fall-back repeated hour and does not double-fire when re-armed', () => {
+		// 2026-11-01 01:30 occurs twice in New York: 05:30Z (EDT) and 06:30Z (EST).
+		const first = nextCronRun('30 1 * * *', NY, Date.UTC(2026, 10, 1, 0, 0, 0))
+		expect(first).toBe(Date.UTC(2026, 10, 1, 5, 30, 0))
+		// Re-arming from the fired instant must skip the repeated 01:30 EST (06:30Z) and jump to Nov 2.
+		expect(nextCronRun('30 1 * * *', NY, first!)).toBe(Date.UTC(2026, 10, 2, 6, 30, 0))
+		// Also skip when re-armed a few seconds after the first fire.
+		expect(nextCronRun('30 1 * * *', NY, first! + 5_000)).toBe(Date.UTC(2026, 10, 2, 6, 30, 0))
+	})
+	it('skips repeated 30-minute fall-back occurrences (Australia/Lord_Howe)', () => {
+		// 2026-04-05 01:45 occurs twice in Lord Howe: 2026-04-04T14:45Z (+11) and 15:15Z (+10:30).
+		const first = nextCronRun('45 1 * * *', 'Australia/Lord_Howe', Date.UTC(2026, 3, 4, 12, 0, 0))
+		expect(first).toBe(Date.UTC(2026, 3, 4, 14, 45, 0))
+		expect(nextCronRun('45 1 * * *', 'Australia/Lord_Howe', first!)).toBe(
+			Date.UTC(2026, 3, 5, 15, 15, 0),
 		)
 	})
 	it('honours day-of-week and day-of-month restrictions', () => {
@@ -81,9 +92,11 @@ describe('nextCronRun', () => {
 			Date.UTC(2026, 1, 1, 9, 0, 0),
 		)
 	})
-	it('returns null for invalid cron or timezone, and for impossible dates', () => {
+	it('returns null for invalid cron or timezone, and for impossible dates quickly', () => {
 		expect(nextCronRun('bad', 'UTC', 0)).toBeNull()
 		expect(nextCronRun('0 9 * * *', 'Not/AZone', 0)).toBeNull()
-		expect(nextCronRun('0 0 30 2 *', 'UTC', Date.UTC(2026, 0, 1))).toBeNull()
+		const start = performance.now()
+		expect(nextCronRun('0 0 30 2 *', NY, Date.UTC(2026, 0, 1))).toBeNull()
+		expect(performance.now() - start).toBeLessThan(50)
 	})
 })

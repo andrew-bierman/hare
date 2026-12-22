@@ -1743,33 +1743,41 @@ export class HareChat extends VoiceThink<Env> {
 		this.#ensureSchedulesTable()
 		const [row] = this.sql<{
 			enabled: number
-		}>`SELECT enabled FROM hare_schedules WHERE id = ${payload.id}`
+			nextRunAt: number | null
+		}>`SELECT enabled, next_run_at AS nextRunAt FROM hare_schedules WHERE id = ${payload.id}`
 		if (!row || row.enabled !== 1) return
 		const firedAt = Date.now()
-		const next = nextCronRun(payload.cron, payload.timezone, firedAt)
+		const scheduledFor = row.nextRunAt ?? firedAt
+		const next = nextCronRun(payload.cron, payload.timezone, Math.max(firedAt, scheduledFor))
 		let lastError: string | null = null
 		try {
 			const loaded = await this.#load()
 			if (!loaded.def.schedules.enabled) {
 				lastError = 'Scheduled tasks are turned off for this agent.'
 			} else {
-				const message = {
-					id: crypto.randomUUID(),
-					role: 'user' as const,
-					parts: [{ type: 'text' as const, text: payload.prompt }],
-					metadata: {
-						source: 'schedule',
-						scheduleId: payload.id,
-						scheduleName: payload.name,
-						firedAt,
-					},
+				const decision = await this.#gate(loaded, 'event')
+				if (decision.action === 'refuse') {
+					lastError = decision.refusal.message
+				} else {
+					const message = {
+						id: crypto.randomUUID(),
+						role: 'user' as const,
+						parts: [{ type: 'text' as const, text: payload.prompt }],
+						metadata: {
+							source: 'schedule',
+							scheduleId: payload.id,
+							scheduleName: payload.name,
+							firedAt,
+							scheduledFor,
+						},
+					}
+					await this.runTurn({
+						mode: 'submit',
+						input: message,
+						idempotencyKey: `schedule:${payload.id}:${scheduledFor}`,
+						metadata: { source: 'schedule', scheduleId: payload.id },
+					})
 				}
-				await this.runTurn({
-					mode: 'submit',
-					input: message,
-					idempotencyKey: `schedule:${payload.id}:${firedAt}`,
-					metadata: { source: 'schedule', scheduleId: payload.id },
-				})
 			}
 		} catch (error) {
 			lastError = error instanceof Error ? error.message : String(error)
