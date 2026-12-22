@@ -2,9 +2,11 @@ import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import {
 	acceptInviteOp,
+	applyMarkup,
 	createInviteLinkOp,
 	invoke,
 	listMembersAndInvitesOp,
+	loadLandingData,
 	type Principal,
 	revokeInviteOp,
 } from '@hare/core'
@@ -15,7 +17,6 @@ import { and, eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { canSignInWithGithub, isAllowedGithubId } from '../src/lib/auth'
 import { requireMember, requirePlatformAdmin, requireSession } from '../src/lib/auth-guards'
-import { applyMarkup, loadLandingData } from '../src/lib/landing.server'
 import { auth, signUp } from './helpers'
 
 const asPrincipal = (user: {
@@ -321,11 +322,11 @@ describe('landing data', () => {
 			])
 			.onConflictDoNothing()
 
-		expect(await loadLandingData({ env: { HARE_LAUNCHED: 'false' }, db })).toEqual({
+		expect(await loadLandingData({ launched: false, db })).toEqual({
 			launched: false,
 		})
 
-		const data = await loadLandingData({ env: { HARE_LAUNCHED: 'true' }, db })
+		const data = await loadLandingData({ launched: true, db })
 		expect(data.launched).toBe(true)
 		if (!data.launched) throw new Error('expected launched data')
 		expect(data.markupBps).toBe(DEFAULT_MARKUP_BPS)
