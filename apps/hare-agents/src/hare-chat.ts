@@ -42,6 +42,7 @@ import {
 	type McpToolAnnotations,
 	type ModelSampling,
 	mcpUrlProblem,
+	otlpEndpointProblem,
 	PROVIDER_DEFAULT,
 	parseDefinition,
 	SAMPLING_SETTING_KEYS,
@@ -584,7 +585,7 @@ export class HareChat extends VoiceThink<Env> {
 		target?: string
 	} {
 		if (!def.tracing.enabled) return { source: 'none' }
-		if (def.tracing.endpoint && this.#mcpProblem(def.tracing.endpoint) === null) {
+		if (def.tracing.endpoint && this.#otlpProblem(def.tracing.endpoint) === null) {
 			const endpoint = def.tracing.endpoint
 			return {
 				source: 'endpoint',
@@ -595,6 +596,7 @@ export class HareChat extends VoiceThink<Env> {
 							method: 'POST',
 							headers: { 'content-type': 'application/json' },
 							body: JSON.stringify(payload),
+							redirect: 'manual',
 						}),
 				},
 			}
@@ -1134,8 +1136,7 @@ export class HareChat extends VoiceThink<Env> {
 		await this.#reconcileSchedulesOnStart()
 	}
 
-	/** Why hare refuses a server's URL, or null; hare-web and hare-agents hosts are hare's own. */
-	#mcpProblem(url: string) {
+	#hareHosts(): { hareHosts: string[] } | string {
 		const origin = this.env.HARE_WEB_ORIGIN?.trim()
 		if (!origin) return 'HARE_WEB_ORIGIN is not configured on hare-agents.'
 		let hostname: string
@@ -1145,8 +1146,29 @@ export class HareChat extends VoiceThink<Env> {
 			return `HARE_WEB_ORIGIN is not a valid URL: ${origin}`
 		}
 		const agentsOrigin = this.env.HARE_AGENTS_ORIGIN?.trim()
-		const hareHosts = agentsOrigin ? [hostname, agentsOrigin] : [hostname]
-		return mcpUrlProblem(url, { hareHosts })
+		return { hareHosts: agentsOrigin ? [hostname, agentsOrigin] : [hostname] }
+	}
+
+	/** Why hare refuses a server's URL, or null; hare-web and hare-agents hosts are hare's own. */
+	#mcpProblem(url: string) {
+		const hosts = this.#hareHosts()
+		return typeof hosts === 'string' ? hosts : mcpUrlProblem(url, hosts)
+	}
+
+	/** Why hare refuses an OTLP endpoint URL, or null. */
+	#otlpProblem(url: string) {
+		const hosts = this.#hareHosts()
+		return typeof hosts === 'string' ? hosts : otlpEndpointProblem(url, hosts)
+	}
+
+	#runtimeSecrets(): string[] {
+		const env = this.env as Env & {
+			HARE_CONNECT_SECRET?: string
+			CF_ANALYTICS_TOKEN?: string
+		}
+		return [env.HARE_CONNECT_SECRET, env.VAPID_PRIVATE_KEY, env.CF_ANALYTICS_TOKEN].filter(
+			(s): s is string => typeof s === 'string' && s.length > 0,
+		)
 	}
 
 	/**
@@ -1331,7 +1353,9 @@ export class HareChat extends VoiceThink<Env> {
 				...(needsApproval !== undefined && { needsApproval }),
 				execute: async (input: unknown, options: Parameters<typeof execute>[1]) => {
 					const output: unknown = await execute(input as never, options)
-					return isAsyncIterable(output) ? output : capToolResult(redactToolResult(output), max)
+					return isAsyncIterable(output)
+						? output
+						: capToolResult(redactToolResult(output, this.#runtimeSecrets()), max)
 				},
 			}
 		}

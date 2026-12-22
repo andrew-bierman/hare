@@ -3,6 +3,7 @@
 export * from './catalog'
 export * from './mode'
 export * from './money'
+export * from './redact'
 export * from './settings-response'
 export * from './schedules'
 export * from './spend'

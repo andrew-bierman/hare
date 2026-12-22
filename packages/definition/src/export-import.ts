@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { capabilitiesOf, type Capability } from './capabilities'
-import { mcpUrlProblem } from './mcp-url'
+import { maskEndpointCredentials, mcpUrlProblem, otlpEndpointProblem } from './mcp-url'
 import { AgentDefinitionV1, type AgentDefinition } from './schema'
 
 /** The file format an exported agent definition is written in. */
@@ -30,10 +30,19 @@ export function buildExport(
 	definition: AgentDefinition,
 	options: { now?: Date } = {},
 ): ExportEnvelope {
-	const def = AgentDefinitionV1.parse({
+	const parsed = AgentDefinitionV1.parse({
 		...definition,
 		subAgents: { ...definition.subAgents, agents: [] },
 	})
+	const def = parsed.tracing.endpoint
+		? {
+				...parsed,
+				tracing: {
+					...parsed.tracing,
+					endpoint: maskEndpointCredentials(parsed.tracing.endpoint),
+				},
+			}
+		: parsed
 	return {
 		format: EXPORT_FORMAT,
 		version: EXPORT_VERSION,
@@ -190,7 +199,7 @@ export function importMcpProblems(
 		return problem ? [`MCP server ${server.name}: ${problem}.`] : []
 	})
 	if (definition.tracing.endpoint) {
-		const problem = mcpUrlProblem(definition.tracing.endpoint, options)
+		const problem = otlpEndpointProblem(definition.tracing.endpoint, options)
 		if (problem) problems.push(`OTLP endpoint: ${problem}.`)
 	}
 	return problems

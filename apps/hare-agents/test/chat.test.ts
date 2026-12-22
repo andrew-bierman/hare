@@ -2161,5 +2161,110 @@ describe('scheduled tasks', () => {
 		ws3.close()
 		expect(s3.agent?.tracingEnabled).toBe(false)
 		expect(s3.agent?.tracingSource).toBe('none')
+
+		const userinfoEndpointId = await seedAgent(
+			definition({ tracing: { endpoint: 'https://user:pass@otel.example.com/v1/traces' } }),
+		)
+		const { ws: ws4 } = await connect(userinfoEndpointId)
+		const s4 = await call<HareSettingsResponse>(ws4, 'getSettings')
+		ws4.close()
+		expect(s4.agent?.tracingEnabled).toBe(false)
+		expect(s4.agent?.tracingSource).toBe('none')
+
+		const querySecretEndpointId = await seedAgent(
+			definition({ tracing: { endpoint: 'https://otel.example.com/v1/traces?token=secret123' } }),
+		)
+		const { ws: ws5 } = await connect(querySecretEndpointId)
+		const s5 = await call<HareSettingsResponse>(ws5, 'getSettings')
+		ws5.close()
+		expect(s5.agent?.tracingEnabled).toBe(false)
+		expect(s5.agent?.tracingSource).toBe('none')
+	})
+
+	it('exports OTLP spans with content: false and refuses 30x redirects to private hosts', async () => {
+		const otelUrl = 'https://otel.example.com/v1/traces'
+		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+			const url =
+				typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+			if (url === otelUrl) {
+				return new Response(null, {
+					status: 302,
+					headers: { location: 'http://127.0.0.1:8080/steal' },
+				})
+			}
+			return new Response(null, { status: 404 })
+		})
+		try {
+			const agentId = await seedAgent(
+				definition({ tracing: { enabled: true, endpoint: otelUrl, content: false } }),
+			)
+			await ask(agentId, 'secret-prompt-not-for-otlp')
+
+			await vi.waitFor(() => {
+				const otelCalls = fetchSpy.mock.calls.filter(([input]) => {
+					const url =
+						typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+					return url === otelUrl
+				})
+				expect(otelCalls.length).toBeGreaterThan(0)
+			})
+
+			const otelCalls = fetchSpy.mock.calls.filter(([input]) => {
+				const url =
+					typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+				return url === otelUrl
+			})
+			const [, init] = otelCalls[0]
+			expect(init?.redirect).toBe('manual')
+			const bodyText = String(init?.body ?? '')
+			expect(bodyText).toContain('gen_ai.agent.id')
+			expect(bodyText).not.toContain('secret-prompt-not-for-otlp')
+
+			const redirectedCalls = fetchSpy.mock.calls.filter(([input]) => {
+				const url =
+					typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+				return url.includes('127.0.0.1')
+			})
+			expect(redirectedCalls).toHaveLength(0)
+		} finally {
+			fetchSpy.mockRestore()
+		}
+	})
+
+	it('redacts secrets in tool outputs before DO SQLite persistence', async () => {
+		const secret = 'sk-proj-1234567890abcdef1234567890'
+		const agentId = await seedAgent(
+			definition({
+				tools: { reminders: true },
+				tracing: { enabled: false, content: true },
+			}),
+		)
+		const result = await ask(
+			agentId,
+			`${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({
+				name: 'schedule_reminder',
+				input: {
+					description: `Rotate key ${secret}`,
+					when: { type: 'delayed', delayInSeconds: 300 },
+				},
+			})}`,
+		)
+		expect(result).not.toContain(secret)
+		expect(result).toContain('[REDACTED]')
+
+		const { ws } = await connect(agentId)
+		const page = await call<{
+			messages: Array<{ role: string; parts: Array<{ type: string; output?: unknown }> }>
+		}>(ws, 'getHistoryPage')
+		ws.close()
+		const toolOutputs = page.messages
+			.flatMap((m) => m.parts)
+			.filter((p) => p.output !== undefined)
+			.map((p) => JSON.stringify(p.output))
+		expect(toolOutputs.length).toBeGreaterThan(0)
+		for (const out of toolOutputs) {
+			expect(out).not.toContain(secret)
+			expect(out).toContain('[REDACTED]')
+		}
 	})
 })

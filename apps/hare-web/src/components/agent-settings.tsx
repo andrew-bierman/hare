@@ -7,8 +7,10 @@ import {
 	effectiveEffort,
 	effectivePromptCaching,
 	effectiveSampling,
+	maskEndpointCredentials,
 	type McpApprovalMode,
 	mcpApprovalHint,
+	otlpEndpointProblem,
 	promptCachingLabel,
 	type ToolApprovalGroup,
 } from '@hare/definition'
@@ -968,12 +970,20 @@ export function AgentSettingsForm({
 							<FieldLegend>Tracing (OTLP)</FieldLegend>
 							<form.Subscribe selector={(s) => s.values.tracing}>
 								{(tracing) => {
-									const hasEndpoint = Boolean(tracing.endpoint)
+									const hareHosts = typeof window !== 'undefined' ? [window.location.host] : []
+									const endpointProblem = tracing.endpoint
+										? otlpEndpointProblem(tracing.endpoint, { hareHosts })
+										: null
+									const maskedEndpoint = tracing.endpoint
+										? maskEndpointCredentials(tracing.endpoint)
+										: null
 									const effective = !tracing.enabled
 										? 'Off (disabled for this agent)'
-										: hasEndpoint
-											? `On (${tracing.content ? 'full content' : 'metadata only'}) → ${tracing.endpoint}`
-											: 'Off unless platform OTLP binding is configured (no endpoint set)'
+										: endpointProblem
+											? `Off (endpoint rejected: ${endpointProblem})`
+											: maskedEndpoint
+												? `On (${tracing.content ? 'full content' : 'metadata only'}) → ${maskedEndpoint}`
+												: 'Platform OTLP binding if configured, otherwise Off (no endpoint set)'
 									return (
 										<FieldDescription>
 											Export OpenTelemetry GenAI spans for turns and tool calls via Think&apos;s
@@ -991,7 +1001,16 @@ export function AgentSettingsForm({
 										/>
 									)}
 								</form.AppField>
-								<form.Field name="tracing.endpoint">
+								<form.Field
+									name="tracing.endpoint"
+									validators={{
+										onChange: ({ value }) => {
+											if (!value) return undefined
+											const hareHosts = typeof window !== 'undefined' ? [window.location.host] : []
+											return otlpEndpointProblem(value, { hareHosts }) ?? undefined
+										},
+									}}
+								>
 									{(field) => {
 										const id = `tracing-endpoint-${field.name}`
 										const invalid = !field.state.meta.isValid

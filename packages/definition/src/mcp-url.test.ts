@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { mcpUrlProblem, normalizeMcpHost } from './mcp-url'
+import {
+	maskEndpointCredentials,
+	mcpUrlProblem,
+	normalizeMcpHost,
+	otlpEndpointProblem,
+} from './mcp-url'
 
 describe('normalizeMcpHost', () => {
 	it('extracts lowercased hostnames from bare hosts and URL origins', () => {
@@ -57,5 +62,54 @@ describe('mcpUrlProblem', () => {
 		expect(mcpUrlProblem('https://mcp.lan/mcp', hosted)).toMatch('public')
 		expect(mcpUrlProblem('https://mcp.home.arpa/mcp', hosted)).toMatch('public')
 		expect(mcpUrlProblem('https://intranet/mcp', hosted)).toMatch('public')
+		expect(mcpUrlProblem('https://user:pass@mcp.example.org/mcp', hosted)).toMatch('credentials')
+		expect(mcpUrlProblem('https://token@mcp.example.org/mcp', hosted)).toMatch('credentials')
+	})
+})
+
+describe('otlpEndpointProblem', () => {
+	const hosted = {
+		hareHosts: ['hare.biermancollective.com', 'hare-agents.biermancollective.com'],
+	}
+
+	it('allows public https endpoints without credentials', () => {
+		expect(otlpEndpointProblem('https://otel.example.com/v1/traces', hosted)).toBeNull()
+		expect(
+			otlpEndpointProblem('https://otel.example.com/v1/traces?dataset=prod', hosted),
+		).toBeNull()
+	})
+
+	it('rejects userinfo and secret-looking query strings', () => {
+		expect(otlpEndpointProblem('https://user:pass@otel.example.com/v1/traces', hosted)).toMatch(
+			'credentials',
+		)
+		expect(
+			otlpEndpointProblem('https://otel.example.com/v1/traces?token=supersecret', hosted),
+		).toMatch('query string')
+		expect(
+			otlpEndpointProblem('https://otel.example.com/v1/traces?api_key=abc123', hosted),
+		).toMatch('query string')
+		expect(otlpEndpointProblem('https://otel.example.com/v1/traces?secret=xyz', hosted)).toMatch(
+			'query string',
+		)
+		expect(
+			otlpEndpointProblem(
+				'https://otel.example.com/v1/traces?foo=sk-proj-1234567890abcdef1234567890',
+				hosted,
+			),
+		).toMatch('query string')
+	})
+})
+
+describe('maskEndpointCredentials', () => {
+	it('masks userinfo and secret-looking query parameters', () => {
+		expect(
+			maskEndpointCredentials(
+				'https://user:pass@otel.example.com/v1/traces?token=supersecret&dataset=prod',
+			),
+		).toBe('https://***:***@otel.example.com/v1/traces?token=***&dataset=prod')
+		expect(maskEndpointCredentials('https://otel.example.com/v1/traces')).toBe(
+			'https://otel.example.com/v1/traces',
+		)
 	})
 })

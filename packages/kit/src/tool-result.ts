@@ -18,9 +18,37 @@ export function redactToolResult(
 ): unknown {
 	if (typeof output === 'string') return redact(output, secrets)
 	if (output === null || typeof output !== 'object') return output
+	if (
+		output instanceof Date ||
+		output instanceof RegExp ||
+		output instanceof ArrayBuffer ||
+		ArrayBuffer.isView(output)
+	) {
+		return output
+	}
 	if (seen.has(output)) return output
 	seen.add(output)
 	if (Array.isArray(output)) return output.map((item) => redactToolResult(item, secrets, seen))
+	if (output instanceof Error) {
+		const copy = new Error(redact(output.message, secrets))
+		copy.name = output.name
+		if (output.stack) copy.stack = redact(output.stack, secrets)
+		if ('cause' in output && output.cause !== undefined) {
+			copy.cause = redactToolResult(output.cause, secrets, seen)
+		}
+		return copy
+	}
+	if (output instanceof Map) {
+		return new Map(
+			Array.from(output.entries(), ([k, v]) => [
+				redactToolResult(k, secrets, seen),
+				redactToolResult(v, secrets, seen),
+			]),
+		)
+	}
+	if (output instanceof Set) {
+		return new Set(Array.from(output.values(), (v) => redactToolResult(v, secrets, seen)))
+	}
 	const out: Record<string, unknown> = {}
 	for (const [key, value] of Object.entries(output)) {
 		out[key] = redactToolResult(value, secrets, seen)

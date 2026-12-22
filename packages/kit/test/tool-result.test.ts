@@ -48,4 +48,31 @@ describe('redactToolResult', () => {
 			body: `key=${REDACTED}`,
 		})
 	})
+
+	it('preserves non-plain objects while redacting their contents', () => {
+		const token = 'sk-proj-1234567890abcdef1234567890'
+		const date = new Date('2026-01-01T00:00:00.000Z')
+		const bytes = new Uint8Array([1, 2, 3])
+		const err = new Error(`Failed with ${token}`)
+		const map = new Map([['auth', `Bearer secret-token-123`]])
+		const set = new Set([`key=${token}`, 'safe'])
+
+		const result = redactToolResult({ date, bytes, err, map, set }) as {
+			date: Date
+			bytes: Uint8Array
+			err: Error
+			map: Map<string, string>
+			set: Set<string>
+		}
+
+		expect(result.date).toBe(date)
+		expect(result.bytes).toBe(bytes)
+		expect(result.err).toBeInstanceOf(Error)
+		expect(result.err.message).toBe(`Failed with ${REDACTED}`)
+		expect(result.map).toBeInstanceOf(Map)
+		expect(result.map.get('auth')).toBe(`Bearer ${REDACTED}`)
+		expect(result.set).toBeInstanceOf(Set)
+		expect(result.set.has(`key=${REDACTED}`)).toBe(true)
+		expect(result.set.has('safe')).toBe(true)
+	})
 })

@@ -11,7 +11,9 @@ import {
 	buildSettingsSpec,
 	type CatalogModel,
 	effectiveEffort,
+	maskEndpointCredentials,
 	mcpUrlProblem,
+	otlpEndpointProblem,
 	samplingProblem,
 } from '@hare/definition'
 import {
@@ -130,7 +132,16 @@ export async function readAgentDefinition(options: {
 		.select({ number: max(agentVersions.number) })
 		.from(agentVersions)
 		.where(eq(agentVersions.agentId, row.id))
-	const definition = AgentDefinitionV1.parse(row.definition)
+	const parsed = AgentDefinitionV1.parse(row.definition)
+	const definition = parsed.tracing.endpoint
+		? {
+				...parsed,
+				tracing: {
+					...parsed.tracing,
+					endpoint: maskEndpointCredentials(parsed.tracing.endpoint),
+				},
+			}
+		: parsed
 	return {
 		agent: { id: row.id, name: row.name, versionNumber: version?.number ?? null },
 		canEdit: AGENT_ADMIN_ROLES.includes(options.role),
@@ -204,7 +215,7 @@ export async function saveAgentVersion(options: {
 		if (problem) throw bad(`MCP server ${server.name}: ${problem}.`)
 	}
 	if (def.tracing.endpoint) {
-		const problem = mcpUrlProblem(def.tracing.endpoint, { hareHosts: options.hareHosts })
+		const problem = otlpEndpointProblem(def.tracing.endpoint, { hareHosts: options.hareHosts })
 		if (problem) throw bad(`OTLP endpoint: ${problem}.`)
 	}
 	if (def.subAgents.agents.length > 0) {
