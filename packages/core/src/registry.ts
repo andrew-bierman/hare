@@ -2,6 +2,7 @@
 // from here so new operations stay visible across all of them.
 import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
+import { getMcpConnectionsOp } from './mcp'
 import {
 	acceptInviteOp,
 	createInviteLinkOp,
@@ -51,6 +52,7 @@ export const operations: readonly Operation[] = [
 	newAgentOptionsOp,
 	createAgentOp,
 	runAgentOp,
+	getMcpConnectionsOp,
 	// Settings & versions
 	getAgentSettingsOp,
 	getAgentDefinitionOp,

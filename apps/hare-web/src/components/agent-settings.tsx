@@ -32,6 +32,7 @@ import { Suspense, useId, useState } from 'react'
 import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
 import { AgentWebhooks } from '@/components/agent-webhooks'
+import { McpConnection } from '@/components/mcp-connections'
 import { SchedulesSection } from '@/components/schedules-section'
 import { useAppForm } from '@/components/settings-fields'
 import { useCapResetText } from '@/components/local-time'
@@ -81,13 +82,7 @@ import { agentsQuery } from '@/lib/agent-queries'
 import { saveAgentRequest } from '@/lib/agent-settings'
 import type { AgentSettings as Settings } from '@hare/core'
 import { formatMicroUsd, formatTokenPrice } from '@/lib/format'
-import {
-	callQuery,
-	HareAgentProvider,
-	httpsUrl,
-	type McpServerStatus,
-	useHareAgent,
-} from '@/lib/hare-chat'
+import { callQuery, HareAgentProvider, useHareAgent } from '@/lib/hare-chat'
 
 type ChatModel = Settings['options']['chat'][number]
 type VoiceModel = Settings['options']['tts'][number]
@@ -1226,65 +1221,6 @@ function McpServerList({
 			})}
 		</ItemGroup>
 	)
-}
-
-/**
- * A saved server's state for this member, with Connect while it waits for sign-in. The sign-in opens in a
- * popup that closes itself; the result arrives as an MCP update broadcast.
- */
-function McpConnection({ status }: { status: McpServerStatus }) {
-	const hare = useHareAgent()
-	const queryClient = useQueryClient()
-	const retry = useMutation({
-		mutationFn: () => hare.agent.stub.connectMcpServer(status.name),
-		onSuccess: (next) =>
-			queryClient.setQueryData<McpServerStatus[]>(callQuery(hare, 'getMcpStatus').queryKey, (all) =>
-				all?.map((s) => (s.name === next.name ? next : s)),
-			),
-		onError: (error) => toast.error(error.message),
-	})
-	switch (status.state) {
-		case 'ready':
-			return <Badge variant="secondary">Connected</Badge>
-		case 'rejected':
-			return <Badge variant="destructive">Refused</Badge>
-		case 'authenticating': {
-			const authUrl = httpsUrl(status.authUrl)
-			return (
-				<Button
-					type="button"
-					size="sm"
-					disabled={!authUrl}
-					onClick={() =>
-						authUrl &&
-						window.open(authUrl, 'hare-mcp-sign-in', 'popup,noopener,width=520,height=720')
-					}
-				>
-					Connect
-				</Button>
-			)
-		}
-		case 'failed':
-			return (
-				<Button
-					type="button"
-					size="sm"
-					variant="outline"
-					disabled={retry.isPending}
-					onClick={() => retry.mutate()}
-				>
-					{retry.isPending && <Spinner />}
-					Retry
-				</Button>
-			)
-		default:
-			return (
-				<Badge variant="outline">
-					<Spinner />
-					Connecting
-				</Badge>
-			)
-	}
 }
 
 /** Name and URL for a new server; the URL's host is checked again on save. */

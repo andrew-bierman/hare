@@ -39,6 +39,7 @@ import {
 	effectivePromptCaching,
 	effectiveSampling,
 	type hareSettingsResponse,
+	type McpServerStatus,
 	type McpToolAnnotations,
 	type ModelSampling,
 	mcpUrlProblem,
@@ -245,18 +246,6 @@ function httpsOnly(url: string | null) {
 	} catch {
 		return null
 	}
-}
-
-/** One of the definition's MCP servers as this member's instance sees it. */
-export interface McpServerStatus {
-	name: string
-	url: string
-	/** The SDK's connection state, or `rejected` when hare refuses the URL. */
-	state: string
-	/** Where this member signs in, while the server is authenticating. */
-	authUrl: string | null
-	/** May hold provider text: render as plain text only. */
-	error: string | null
 }
 
 /** Tool names Think adds for the workspace sandbox. */

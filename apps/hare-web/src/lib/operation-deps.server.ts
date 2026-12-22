@@ -6,6 +6,7 @@ import { APIError } from 'better-auth/api'
 import { isLaunched } from './auth'
 import { getAuth } from './auth-guards'
 import { signConnectToken } from './connect-token'
+import { readMcpConnectionsViaBinding } from './mcp-connections.server'
 import { runAgentViaBinding } from './run-agent.server'
 
 const STATUS_MAP: Partial<Record<number, OperationErrorStatus>> = {
@@ -54,6 +55,7 @@ export function buildOperationDeps(options: { request?: Request } = {}): Operati
 		},
 		vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim() || undefined,
 		runAgent: runAgentViaBinding,
+		readMcpConnections: readMcpConnectionsViaBinding,
 		signConnectToken: async (signOptions) => {
 			try {
 				return await signConnectToken({ auth: getAuth(), db, ...signOptions })

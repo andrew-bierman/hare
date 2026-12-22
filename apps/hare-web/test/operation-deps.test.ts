@@ -26,6 +26,7 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 			'hareHosts',
 			'launched',
 			'mode',
+			'readMcpConnections',
 			'runAgent',
 			'signConnectToken',
 			'signInConfig',
@@ -36,6 +37,7 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 		expect(deps.webhookKek).toBeTruthy()
 		expect(deps.webhookKek).toBe(env.WEBHOOK_KEK)
 		expect(typeof deps.runAgent).toBe('function')
+		expect(typeof deps.readMcpConnections).toBe('function')
 		expect(typeof deps.signConnectToken).toBe('function')
 		expect(deps.signInConfig).toBeDefined()
 		expect(deps.hareHosts).toContain('https://hare.test')

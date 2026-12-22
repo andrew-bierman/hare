@@ -1,7 +1,7 @@
 // Core operations layer: framework-agnostic authorization, validation, and typed errors.
 import type { Db } from '@hare/data'
 import { member } from '@hare/data/auth-schema'
-import type { Capability } from '@hare/definition'
+import type { Capability, McpServerConnection } from '@hare/definition'
 import type { HareMode, ModelSearch } from '@hare/kit'
 import { and, eq } from 'drizzle-orm'
 import type { z } from 'zod'
@@ -94,6 +94,15 @@ export interface OperationDeps {
 		agentId: string
 		mode?: HareMode
 	}) => Promise<{ token: string; agent: 'hare-chat'; name: string }>
+	/**
+	 * Reads one member's connection to each of an agent's MCP servers from that member's own agent
+	 * instance (implemented by hare-web via HARE_AGENTS).
+	 */
+	readMcpConnections?: (input: {
+		orgId: string
+		agentId: string
+		userId: string
+	}) => Promise<{ servers: McpServerConnection[] }>
 	/** Runs one non-chat turn on an agent (implemented by hare-web via HARE_AGENTS). */
 	runAgent?: (input: {
 		orgId: string

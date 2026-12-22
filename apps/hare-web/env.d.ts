@@ -7,7 +7,7 @@ declare namespace Cloudflare {
 		DB: D1Database
 		/** Workers AI binding, used to refresh the model catalog on demand. */
 		AI: Ai
-		/** hare-agents, which serves /agents/* and Workers RPC `runAgent` (src/server.ts). */
+		/** hare-agents, which serves /agents/* and Workers RPC `runAgent` / `getMcpConnections` (src/server.ts). */
 		HARE_AGENTS: Fetcher & {
 			runAgent(input: {
 				orgId: string
@@ -23,6 +23,14 @@ declare namespace Cloudflare {
 							outputJson: string | null
 						}
 				  }
+				| { ok: false; status: import('@hare/core').OperationErrorStatus; message: string }
+			>
+			getMcpConnections(input: {
+				orgId: string
+				agentId: string
+				userId: string
+			}): Promise<
+				| { ok: true; result: { servers: import('@hare/definition').McpServerConnection[] } }
 				| { ok: false; status: import('@hare/core').OperationErrorStatus; message: string }
 			>
 		}

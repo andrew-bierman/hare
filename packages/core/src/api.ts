@@ -13,6 +13,7 @@ import {
 	listMembersAndInvitesOp,
 	revokeInviteOp,
 } from './members'
+import { getMcpConnectionsOp } from './mcp'
 import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
 import {
 	invoke,
@@ -177,6 +178,10 @@ export function createApi(deps: ApiDeps) {
 			agentId: params.agentId,
 		}),
 	})
+	const mcpConnections = opRoute(deps, getMcpConnectionsOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId }),
+	})
 	const getWebhook = opRoute(deps, getWebhookEndpointOp, {
 		hasBody: false,
 		input: (params) => ({ agentId: params.agentId }),
@@ -339,6 +344,11 @@ export function createApi(deps: ApiDeps) {
 		)
 		.post('/orgs/:orgId/agents/:agentId/versions', saveVersion.handler, saveVersion.hook)
 		.post('/orgs/:orgId/agents/:agentId/runs', runAgent.handler, runAgent.hook)
+		.get(
+			'/orgs/:orgId/agents/:agentId/mcp-connections',
+			mcpConnections.handler,
+			mcpConnections.hook,
+		)
 		.get('/orgs/:orgId/agents/:agentId/webhook', getWebhook.handler, getWebhook.hook)
 		.post('/orgs/:orgId/agents/:agentId/webhook', rotateWebhook.handler, rotateWebhook.hook)
 		.patch(
