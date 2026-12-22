@@ -69,7 +69,7 @@ is a thin, multi-tenant app layer with native clients.
 | Unit | Verdict | Reason |
 |---|---|---|
 | `apps/web` (Worker + TanStack Start shell) | **Rewrite (keep the shell)** | The single-Worker layout and TanStack Start are right. The routes become a small set over a new API, the e2e suite (11.8k) gets deleted with the features it tests, and the SDK docs MDX goes. |
-| `apps/tauri` | **Delete** | The plan calls for native SwiftUI, and this is a webview wrapper. It also adds a `sync-tauri` step to `scripts/checks.ts:73`. |
+| `apps/tauri` | **Delete** | The plan calls for native SwiftUI, and this is a webview wrapper. It also added a `sync-tauri` step to the old `scripts/checks.ts` (since replaced by native Bun/Turbo checks). |
 | `packages/agent` | **Rewrite** | It reimplements what Think already provides: the loop, history (truncation at 100 messages in `state`), tool adapter, schedules, and three duplicate inference paths. It is also Workers-AI-only. Replace with `HareChatAgent extends withVoice(Think)` (Tern's core, per tenant), `HareTaskAgent extends Agent`, and `HareMcpAgent extends McpAgent`. Nothing in `hare-agent.ts`, `edge-agent.ts`, `factory.ts`, `router.ts`, `tool-adapter.ts` or `memory.ts` survives as code. |
 | `packages/agent/src/mcp-agent.ts` | **Rewrite (keep the idea)** | Exposing a workspace as an MCP server is a good idea, but the current one exposes the whole tool zoo, including platform-D1 SQL, and defaults `workspaceId` to `'default'` (`:190`). |
 | `packages/api` | **Rewrite (much smaller)** | The surface should be about 6 route groups: auth, tenants/members, agents + versions, the agent connect/directory for native apps, credits/ledger, and api-keys. Elysia vs Hono vs TanStack server functions is a separate decision. Elysia on Workers needed several runtime fixes (recent commits `c16a67c2` and earlier), so I lean towards Hono or Start server functions. |
@@ -303,7 +303,7 @@ CI and deploy:
 8. **Build coupling.**
    - `@hare/config`, `@hare/types` and `@hare/checks` are imported by 40-76 files each.
    - `@hare/app` is imported by `apps/tauri` and `apps/web`.
-   - `scripts/checks.ts` runs `tauri:sync-routes`.
+   - The old `scripts/checks.ts` ran `tauri:sync-routes` (since replaced by native Bun/Turbo checks).
    - `@hare/testing` seeds expect the full schema, so tests break as tables leave the Drizzle
      schema.
 

@@ -57,9 +57,13 @@ files = ["packages/data/src/**", "packages/definition/src/**"]
 "eslint/no-restricted-syntax" = [
 	"error",
 	{ selector = "CallExpression[callee.property.name='prepare']", message = "Raw D1 .prepare() is disallowed; use typed Drizzle queries." },
-	{ selector = "CallExpression[callee.object.name='DB'][callee.property.name=/^(exec|batch|raw)$/]", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(exec|batch|raw)$/][callee.object.name='DB']", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(exec|batch|raw)$/][callee.object.property.name='DB']", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
 	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
 	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.callee.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
 ]
 
 # Browser-reachable packages: ban full @hare/kit runtime import.
@@ -90,9 +94,13 @@ files = ["packages/kit/src/**"]
 "eslint/no-restricted-syntax" = [
 	"error",
 	{ selector = "CallExpression[callee.property.name='prepare']", message = "Raw D1 .prepare() is disallowed; use typed Drizzle queries." },
-	{ selector = "CallExpression[callee.object.name='DB'][callee.property.name=/^(exec|batch|raw)$/]", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(exec|batch|raw)$/][callee.object.name='DB']", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(exec|batch|raw)$/][callee.object.property.name='DB']", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
 	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
 	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.callee.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
 ]
 
 # packages/kit/src/catalog.ts is the single allowlisted fallback module for model IDs.
@@ -112,7 +120,7 @@ files = ["scripts/**", "apps/**"]
 "bun/no-restricted-text" = ["error", {
 	patterns = [
 		{ pattern = "\\b(?:TODO|FIXME|HACK)\\b(?!\\s*\\([^)]*#\\d+\\)|\\s*#\\d+|\\s+[^\\n]*#\\d+)", in = ["comments"], message = "TODO/FIXME/HACK without an issue reference; add (#123) or resolve it." },
-		{ pattern = "^/tmp(?:/|$)", in = ["strings", "templates"], message = "references /tmp; use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
+		{ pattern = "(?:^|[^a-zA-Z0-9_.-])/tmp(?:/|[^a-zA-Z0-9_.-]|$)", in = ["strings", "templates"], message = "references /tmp; use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
 	],
 }]
 "eslint/no-restricted-syntax" = [
@@ -137,16 +145,20 @@ files = ["apps/hare-agents/src/**"]
 "bun/no-restricted-text" = ["error", {
 	patterns = [
 		{ pattern = "\\b(?:TODO|FIXME|HACK)\\b(?!\\s*\\([^)]*#\\d+\\)|\\s*#\\d+|\\s+[^\\n]*#\\d+)", in = ["comments"], message = "TODO/FIXME/HACK without an issue reference; add (#123) or resolve it." },
-		{ pattern = "^/tmp(?:/|$)", in = ["strings", "templates"], message = "references /tmp; use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
+		{ pattern = "(?:^|[^a-zA-Z0-9_.-])/tmp(?:/|[^a-zA-Z0-9_.-]|$)", in = ["strings", "templates"], message = "references /tmp; use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
 		{ pattern = "(?:@cf\\/(?!\\$\\{)|claude-|gpt-|gemini-|deepseek|kimi|glm|qwen|llama)", in = ["strings", "templates"], message = "hardcodes a model id literal; read from the live catalog or import a default from @hare/kit." },
 	],
 }]
 "eslint/no-restricted-syntax" = [
 	"error",
 	{ selector = "CallExpression[callee.property.name='prepare']", message = "Raw D1 .prepare() is disallowed; use typed Drizzle queries." },
-	{ selector = "CallExpression[callee.object.name='DB'][callee.property.name=/^(exec|batch|raw)$/]", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(exec|batch|raw)$/][callee.object.name='DB']", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(exec|batch|raw)$/][callee.object.property.name='DB']", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
 	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
 	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.callee.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
 	{ selector = "CallExpression[callee.object.name='os'][callee.property.name='tmpdir']", message = "references os.tmpdir(); use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
 ]
 
@@ -157,16 +169,20 @@ files = ["apps/hare-web/src/**"]
 "bun/no-restricted-text" = ["error", {
 	patterns = [
 		{ pattern = "\\b(?:TODO|FIXME|HACK)\\b(?!\\s*\\([^)]*#\\d+\\)|\\s*#\\d+|\\s+[^\\n]*#\\d+)", in = ["comments"], message = "TODO/FIXME/HACK without an issue reference; add (#123) or resolve it." },
-		{ pattern = "^/tmp(?:/|$)", in = ["strings", "templates"], message = "references /tmp; use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
+		{ pattern = "(?:^|[^a-zA-Z0-9_.-])/tmp(?:/|[^a-zA-Z0-9_.-]|$)", in = ["strings", "templates"], message = "references /tmp; use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
 		{ pattern = "(?:@cf\\/(?!\\$\\{)|claude-|gpt-|gemini-|deepseek|kimi|glm|qwen|llama)", in = ["strings", "templates"], message = "hardcodes a model id literal; read from the live catalog or import a default from @hare/kit." },
 	],
 }]
 "eslint/no-restricted-syntax" = [
 	"error",
 	{ selector = "CallExpression[callee.property.name='prepare']", message = "Raw D1 .prepare() is disallowed; use typed Drizzle queries." },
-	{ selector = "CallExpression[callee.object.name='DB'][callee.property.name=/^(exec|batch|raw)$/]", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(exec|batch|raw)$/][callee.object.name='DB']", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(exec|batch|raw)$/][callee.object.property.name='DB']", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
 	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
 	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.callee.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
 	{ selector = "Identifier[name='createServerFn']", message = "uses createServerFn outside the allowlist; add an operation in @hare/core instead." },
 	{ selector = "CallExpression[callee.name='fetch'][arguments.0.value=/^\\/api\\//]", message = "calls raw fetch('/api/...'); use the typed Eden client from @/lib/api-client." },
 	{ selector = "CallExpression[callee.name='fetch'][arguments.0.quasis.0.value.raw=/^\\/api\\//]", message = "calls raw fetch('/api/...'); use the typed Eden client from @/lib/api-client." },
@@ -196,9 +212,13 @@ files = ["apps/hare-web/src/lib/api-client*.ts", "apps/hare-web/src/lib/app-vers
 "eslint/no-restricted-syntax" = [
 	"error",
 	{ selector = "CallExpression[callee.property.name='prepare']", message = "Raw D1 .prepare() is disallowed; use typed Drizzle queries." },
-	{ selector = "CallExpression[callee.object.name='DB'][callee.property.name=/^(exec|batch|raw)$/]", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(exec|batch|raw)$/][callee.object.name='DB']", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(exec|batch|raw)$/][callee.object.property.name='DB']", message = "Direct D1 DB.exec/batch/raw is disallowed; use typed Drizzle queries." },
 	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.tag.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
 	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.callee.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
+	{ selector = "CallExpression[callee.property.name=/^(run|all|get|values)$/][arguments.0.object.name='sql']", message = "Raw drizzle sql escape hatch is disallowed; use typed Drizzle queries." },
 	{ selector = "Identifier[name='createServerFn']", message = "uses createServerFn outside the allowlist; add an operation in @hare/core instead." },
 	{ selector = "CallExpression[callee.object.name='os'][callee.property.name='tmpdir']", message = "references os.tmpdir(); use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
 ]
@@ -229,6 +249,26 @@ files = [
 ]
 [lint.overrides.rules]
 "no-restricted-imports" = "off"
+
+# Re-enable the FSD boundary rule for server modules under apps/hare-web/src/lib/.
+[[lint.overrides]]
+files = ["apps/hare-web/src/lib/**/*.server.ts"]
+[lint.overrides.rules]
+"no-restricted-imports" = ["error", {
+	patterns = [
+		{ regex = "^(?:@/|\\.\\./)(?:components|routes)(?:/|$)", message = "lib must not import components/routes; keep components/routes above lib." },
+	],
+}]
+
+# Re-enable the @hare/kit runtime ban for server modules under apps/hare-web/src/components/.
+[[lint.overrides]]
+files = ["apps/hare-web/src/components/**/*.server.ts"]
+[lint.overrides.rules]
+"no-restricted-imports" = ["error", {
+	paths = [
+		{ name = "@hare/kit", allowTypeImports = true, message = "browser-reachable code must import '@hare/kit/browser', not '@hare/kit' (it loads agents/chat)." },
+	],
+}]
 
 # Test files in packages/templates, packages/definition, apps/hare-web/src/components may import @hare/kit.
 [[lint.overrides]]

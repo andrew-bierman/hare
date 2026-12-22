@@ -32,7 +32,7 @@
 		"fix-deps": "bun run --cwd scripts fix-deps",
 		"fmt": "bun fmt --no-script .",
 		"fmt:check": "bun fmt --no-script --check .",
-		"lint": "bun lint --no-script --no-inline-config --type-aware --quiet --ignore-pattern apps/hare-web/src/routeTree.gen.ts --ignore-pattern '**/*.d.ts' --ignore-pattern 'apps/hare-web/src/components/ui/**' --ignore-pattern 'apps/hare-web/src/components/ai-elements/**' --ignore-pattern 'scripts/**' . && bun lint --no-script --no-inline-config --type-aware --quiet --rule 'no-console: off' scripts",
+		"lint": "bun lint --no-script --no-inline-config --type-aware --ignore-pattern apps/hare-web/src/routeTree.gen.ts --ignore-pattern '**/*.d.ts' --ignore-pattern 'apps/hare-web/src/components/ui/**' --ignore-pattern 'apps/hare-web/src/components/ai-elements/**' --ignore-pattern 'scripts/**' . && bun lint --no-script --no-inline-config --type-aware --rule 'no-console: off' scripts",
 		"lint:fix": "bun lint --no-script --no-inline-config --type-aware --fix --ignore-pattern apps/hare-web/src/routeTree.gen.ts --ignore-pattern '**/*.d.ts' --ignore-pattern 'apps/hare-web/src/components/ui/**' --ignore-pattern 'apps/hare-web/src/components/ai-elements/**' --ignore-pattern 'scripts/**' . && bun lint --no-script --no-inline-config --type-aware --fix --rule 'no-console: off' scripts",
 		"setup:worktree": "bun run scripts/setup-worktree.ts",
 		"sort-packages": "bun run --cwd scripts sort-package-json \"../package.json\" \"../apps/*/package.json\" \"../packages/*/package.json\" \"package.json\"",
