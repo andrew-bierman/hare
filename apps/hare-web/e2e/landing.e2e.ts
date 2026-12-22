@@ -18,7 +18,7 @@ test('signed out, / is the landing page and leads to sign-in', async ({ page }) 
 	await expect(page).toHaveURL(/\/sign-in/)
 })
 
-test('signed in, / is the agents list in the app shell', async ({ page, member: _ }) => {
+test('signed in, / is the home dashboard in the app shell', async ({ page, member: _ }) => {
 	await page.goto('/')
-	await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible()
+	await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
 })
