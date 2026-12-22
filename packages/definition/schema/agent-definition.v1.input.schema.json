@@ -432,6 +432,29 @@
 		"timezone": {
 			"default": "UTC",
 			"type": "string"
+		},
+		"schedules": {
+			"default": {},
+			"type": "object",
+			"properties": {
+				"enabled": {
+					"default": true,
+					"type": "boolean"
+				},
+				"maxPerAgent": {
+					"default": 10,
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 50
+				},
+				"minIntervalMinutes": {
+					"default": 5,
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 60
+				}
+			},
+			"additionalProperties": false
 		}
 	},
 	"required": ["name", "model", "instructions"],

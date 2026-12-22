@@ -682,6 +682,29 @@
 						"timezone": {
 							"default": "UTC",
 							"type": "string"
+						},
+						"schedules": {
+							"type": "object",
+							"properties": {
+								"enabled": {
+									"default": true,
+									"type": "boolean"
+								},
+								"maxPerAgent": {
+									"default": 10,
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 50
+								},
+								"minIntervalMinutes": {
+									"default": 5,
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 60
+								}
+							},
+							"required": ["enabled", "maxPerAgent", "minIntervalMinutes"],
+							"additionalProperties": false
 						}
 					},
 					"required": [
@@ -700,7 +723,8 @@
 						"voice",
 						"limits",
 						"subAgents",
-						"timezone"
+						"timezone",
+						"schedules"
 					],
 					"additionalProperties": false,
 					"title": "Hare agent definition v1",
@@ -1303,6 +1327,29 @@
 										"timezone": {
 											"default": "UTC",
 											"type": "string"
+										},
+										"schedules": {
+											"type": "object",
+											"properties": {
+												"enabled": {
+													"default": true,
+													"type": "boolean"
+												},
+												"maxPerAgent": {
+													"default": 10,
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 50
+												},
+												"minIntervalMinutes": {
+													"default": 5,
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 60
+												}
+											},
+											"required": ["enabled", "maxPerAgent", "minIntervalMinutes"],
+											"additionalProperties": false
 										}
 									},
 									"required": [
@@ -1321,7 +1368,8 @@
 										"voice",
 										"limits",
 										"subAgents",
-										"timezone"
+										"timezone",
+										"schedules"
 									],
 									"additionalProperties": false,
 									"title": "Hare agent definition v1",

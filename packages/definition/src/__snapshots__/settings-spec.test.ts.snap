@@ -888,6 +888,11 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "sessionAffinity": true,
       },
       "name": "A",
+      "schedules": {
+        "enabled": true,
+        "maxPerAgent": 10,
+        "minIntervalMinutes": 5,
+      },
       "schema": "hare.agent/v1",
       "session": {
         "compactAfterTokens": 80000,

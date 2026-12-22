@@ -51,3 +51,26 @@ export function useCapResetText(timeZone: string): string {
 export function CapReset({ timeZone }: { timeZone: string }) {
 	return <>{useCapResetText(timeZone)}</>
 }
+
+/**
+ * Next-run time for a schedule: UTC on SSR/hydration (deterministic), then the
+ * viewer's local time. The schedule itself fires in the agent's timezone;
+ * this only changes how the instant is displayed.
+ */
+export function NextRunTime({ value }: { value: number | null }) {
+	const hydrated = useHydrated()
+	if (value === null) return <>—</>
+	const date = new Date(value)
+	return (
+		<time dateTime={date.toISOString()}>
+			{hydrated
+				? date.toLocaleString(undefined, {
+						month: 'short',
+						day: 'numeric',
+						hour: 'numeric',
+						minute: '2-digit',
+					})
+				: formatUtcDateTime(date)}
+		</time>
+	)
+}

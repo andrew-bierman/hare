@@ -22,6 +22,7 @@ import {
 	loadSubAgentSummaries,
 	type Meter,
 	markupBps,
+	memberRoleForOrg,
 	notifyUser,
 	offeredModels,
 	type Refusal,
@@ -45,6 +46,7 @@ import {
 	capToolResult,
 	chargeMicroUsd,
 	checkReminderLimit,
+	checkScheduleMinInterval,
 	compactionDue,
 	createToolSearchTools,
 	defaultVapidSubject,
@@ -54,6 +56,8 @@ import {
 	exactCost,
 	formatEventPrompt,
 	type HistoryPageRequest,
+	hasInlineTimezone,
+	isIntervalScheduleExpression,
 	MAX_SEARCH_LIMIT,
 	messageTimes,
 	NOVA3_STT_MODEL_ID,
@@ -84,6 +88,13 @@ import {
 	type ChatCapableAgentClass,
 } from 'agents/agent-tools'
 import type { ContextConfig } from 'agents/context'
+import {
+	type DeclaredScheduleContext,
+	type DeclaredScheduleExpression,
+	type DeclaredSchedules,
+	declareSchedules,
+	listDeclaredSchedules,
+} from 'agents/internal'
 import {
 	type CloudflareLanguageModelId,
 	createAI,
@@ -947,6 +958,7 @@ export class HareChat extends VoiceThink<Env> {
 				console.error('Delivering held webhook events on start failed', error),
 			)
 		}
+		await this.#reconcileSchedulesOnStart()
 	}
 
 	/** Why hare refuses a server's URL, or null; hare-web and hare-agents hosts are hare's own. */
@@ -1482,6 +1494,326 @@ export class HareChat extends VoiceThink<Env> {
 				throw error
 			}
 		}
+	}
+
+	static readonly #SCHEDULE_GROUP = 'hare'
+
+	#ensureSchedulesTable() {
+		this.sql`CREATE TABLE IF NOT EXISTS hare_schedules (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			prompt TEXT NOT NULL,
+			schedule TEXT NOT NULL,
+			timezone TEXT,
+			enabled INTEGER NOT NULL DEFAULT 1,
+			last_run_at INTEGER,
+			last_error TEXT,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		)`
+	}
+
+	/** The caller's org role for this agent, or null when not a member. */
+	async #scheduleRole(loaded: Loaded): Promise<string | null> {
+		const { userId } = this.#identity()
+		return memberRoleForOrg(createDb(this.env.DB), {
+			organizationId: loaded.row.organizationId,
+			userId,
+		})
+	}
+
+	#declaredSchedulesSource(): DeclaredSchedules {
+		this.#ensureSchedulesTable()
+		const rows = this.sql<{
+			id: string
+			schedule: string
+			timezone: string | null
+		}>`SELECT id, schedule, timezone FROM hare_schedules WHERE enabled = 1`
+		const declared: DeclaredSchedules = {}
+		for (const row of rows) {
+			declared[row.id] = {
+				schedule: row.schedule as DeclaredScheduleExpression,
+				...(row.timezone ? { timezone: row.timezone } : {}),
+				run: (ctx) => this.#runDeclaredSchedule(row.id, ctx),
+			}
+		}
+		return declared
+	}
+
+	async #reconcileSchedules(def?: AgentDefinition) {
+		await declareSchedules(this.scheduler, () => this.#declaredSchedulesSource(), {
+			group: HareChat.#SCHEDULE_GROUP,
+			defaultTimezone: def ? def.timezone : () => this.#load().then((l) => l.def.timezone),
+		})
+	}
+
+	async #reconcileSchedulesOnStart() {
+		const [table] = this.sql<{ name: string }>`
+			SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'hare_schedules'
+		`
+		if (!table) return
+		const count =
+			this.sql<{ n: number }>`SELECT COUNT(*) AS n FROM hare_schedules WHERE enabled = 1`.at(0)
+				?.n ?? 0
+		if (count === 0) return
+		await this.#reconcileSchedules()
+	}
+
+	#armedSchedulesById() {
+		const map = new Map<string, { nextRunAt: number; timezone?: string }>()
+		for (const info of listDeclaredSchedules(this.scheduler)) {
+			if (info.group !== HareChat.#SCHEDULE_GROUP) continue
+			map.set(info.name, { nextRunAt: info.nextRunAt, timezone: info.timezone })
+		}
+		return map
+	}
+
+	@callable()
+	async listScheduledTasks() {
+		const loaded = await this.#load()
+		const role = await this.#scheduleRole(loaded)
+		if (!role) throw new AgentUnavailableError('Not a member of this organization.')
+		this.#ensureSchedulesTable()
+		const armedById = this.#armedSchedulesById()
+		const rows = this.sql<{
+			id: string
+			name: string
+			prompt: string
+			schedule: string
+			timezone: string | null
+			enabled: number
+			lastRunAt: number | null
+			lastError: string | null
+			createdAt: number
+		}>`SELECT id, name, prompt, schedule, timezone, enabled,
+			last_run_at AS lastRunAt, last_error AS lastError, created_at AS createdAt
+			FROM hare_schedules`
+		return rows
+			.map((r) => {
+				const armed = r.enabled === 1 ? armedById.get(r.id) : undefined
+				return {
+					id: r.id,
+					name: r.name,
+					prompt: r.prompt,
+					schedule: r.schedule,
+					timezone: armed?.timezone ?? r.timezone,
+					enabled: r.enabled === 1,
+					nextRunAt: armed?.nextRunAt ?? null,
+					lastRunAt: r.lastRunAt,
+					lastError: r.lastError,
+					_createdAt: r.createdAt,
+				}
+			})
+			.sort((a, b) => {
+				if (a.nextRunAt === null && b.nextRunAt !== null) return 1
+				if (a.nextRunAt !== null && b.nextRunAt === null) return -1
+				if (a.nextRunAt !== null && b.nextRunAt !== null && a.nextRunAt !== b.nextRunAt) {
+					return a.nextRunAt - b.nextRunAt
+				}
+				return a._createdAt - b._createdAt
+			})
+			.map(({ _createdAt: _, ...rest }) => rest)
+	}
+
+	@callable()
+	async createScheduledTask(input: {
+		name: string
+		prompt: string
+		schedule: string
+		timezone?: string
+	}) {
+		const loaded = await this.#load()
+		const def = loaded.def
+		const role = await this.#scheduleRole(loaded)
+		if (role !== 'owner') throw new Error('Only the organization owner can add scheduled tasks.')
+		if (!def.schedules.enabled) throw new Error('Scheduled tasks are turned off for this agent.')
+		const name = input.name.trim()
+		const prompt = input.prompt.trim()
+		const schedule = input.schedule.trim()
+		if (!name || name.length > 80)
+			throw new Error('A schedule needs a name of at most 80 characters.')
+		if (!prompt || prompt.length > 2000)
+			throw new Error('A schedule needs a prompt of at most 2000 characters.')
+		if (!schedule) throw new Error('A schedule expression is required.')
+		const intervalProblem = checkScheduleMinInterval(schedule, def.schedules.minIntervalMinutes)
+		if (intervalProblem) throw new Error(intervalProblem)
+		const timezone =
+			isIntervalScheduleExpression(schedule) || hasInlineTimezone(schedule)
+				? null
+				: input.timezone?.trim() || def.timezone
+		this.#ensureSchedulesTable()
+		const count = this.sql<{ n: number }>`SELECT COUNT(*) AS n FROM hare_schedules`.at(0)?.n ?? 0
+		if (count >= def.schedules.maxPerAgent)
+			throw new Error(`This agent already has ${def.schedules.maxPerAgent} scheduled tasks.`)
+		const id = crypto.randomUUID()
+		const now = Date.now()
+		this
+			.sql`INSERT INTO hare_schedules (id, name, prompt, schedule, timezone, enabled, created_at, updated_at)
+			VALUES (${id}, ${name}, ${prompt}, ${schedule}, ${timezone}, 1, ${now}, ${now})`
+		try {
+			await this.#reconcileSchedules(def)
+		} catch (error) {
+			this.sql`DELETE FROM hare_schedules WHERE id = ${id}`
+			throw error
+		}
+		const armed = this.#armedSchedulesById().get(id)
+		return {
+			id,
+			name,
+			prompt,
+			schedule,
+			timezone: armed?.timezone ?? timezone,
+			enabled: true,
+			nextRunAt: armed?.nextRunAt ?? null,
+			lastRunAt: null,
+			lastError: null,
+		}
+	}
+
+	@callable()
+	async updateScheduledTask(input: {
+		id: string
+		name?: string
+		prompt?: string
+		schedule?: string
+		timezone?: string
+		enabled?: boolean
+	}) {
+		const loaded = await this.#load()
+		const def = loaded.def
+		const role = await this.#scheduleRole(loaded)
+		if (role !== 'owner') throw new Error('Only the organization owner can edit scheduled tasks.')
+		this.#ensureSchedulesTable()
+		const [row] = this.sql<{
+			id: string
+			name: string
+			prompt: string
+			schedule: string
+			timezone: string | null
+			enabled: number
+			lastRunAt: number | null
+			lastError: string | null
+		}>`SELECT id, name, prompt, schedule, timezone, enabled,
+			last_run_at AS lastRunAt, last_error AS lastError
+			FROM hare_schedules WHERE id = ${input.id}`
+		if (!row) throw new Error('No such scheduled task.')
+		const name = input.name?.trim() ?? row.name
+		const prompt = input.prompt?.trim() ?? row.prompt
+		const schedule = input.schedule?.trim() ?? row.schedule
+		const enabled = input.enabled ?? row.enabled === 1
+		if (!name || name.length > 80)
+			throw new Error('A schedule needs a name of at least 1 and at most 80 characters.')
+		if (!prompt || prompt.length > 2000)
+			throw new Error('A schedule needs a prompt of at most 2000 characters.')
+		if (!schedule) throw new Error('A schedule expression is required.')
+		if (enabled) {
+			if (!def.schedules.enabled) throw new Error('Scheduled tasks are turned off for this agent.')
+			const intervalProblem = checkScheduleMinInterval(schedule, def.schedules.minIntervalMinutes)
+			if (intervalProblem) throw new Error(intervalProblem)
+		}
+		const timezone =
+			isIntervalScheduleExpression(schedule) || hasInlineTimezone(schedule)
+				? null
+				: input.timezone !== undefined
+					? input.timezone.trim() || def.timezone
+					: row.timezone || def.timezone
+		const now = Date.now()
+		this.sql`UPDATE hare_schedules SET name = ${name}, prompt = ${prompt}, schedule = ${schedule},
+			timezone = ${timezone}, enabled = ${enabled ? 1 : 0}, updated_at = ${now}
+			WHERE id = ${row.id}`
+		try {
+			await this.#reconcileSchedules(def)
+		} catch (error) {
+			this.sql`UPDATE hare_schedules SET name = ${row.name}, prompt = ${row.prompt},
+				schedule = ${row.schedule}, timezone = ${row.timezone}, enabled = ${row.enabled}
+				WHERE id = ${row.id}`
+			throw error
+		}
+		const armed = enabled ? this.#armedSchedulesById().get(row.id) : undefined
+		return {
+			id: row.id,
+			name,
+			prompt,
+			schedule,
+			timezone: armed?.timezone ?? timezone,
+			enabled,
+			nextRunAt: armed?.nextRunAt ?? null,
+			lastRunAt: row.lastRunAt,
+			lastError: row.lastError,
+		}
+	}
+
+	@callable()
+	async deleteScheduledTask(input: { id: string }) {
+		const loaded = await this.#load()
+		const role = await this.#scheduleRole(loaded)
+		if (role !== 'owner') throw new Error('Only the organization owner can delete scheduled tasks.')
+		this.#ensureSchedulesTable()
+		const [row] = this.sql<{ id: string }>`SELECT id FROM hare_schedules WHERE id = ${input.id}`
+		if (!row) throw new Error('No such scheduled task.')
+		this.sql`DELETE FROM hare_schedules WHERE id = ${row.id}`
+		await this.#reconcileSchedules(loaded.def)
+		return { deleted: true }
+	}
+
+	/** Fires one scheduled task via the Agents SDK Scheduler: a gated, metered turn. */
+	async #runDeclaredSchedule(id: string, ctx: DeclaredScheduleContext) {
+		this.#ensureSchedulesTable()
+		const [row] = this.sql<{
+			name: string
+			prompt: string
+			enabled: number
+		}>`SELECT name, prompt, enabled FROM hare_schedules WHERE id = ${id}`
+		if (!row || row.enabled !== 1) return
+		const firedAt = Date.now()
+		let lastError: string | null = null
+		try {
+			const loaded = await this.#load()
+			if (!loaded.def.schedules.enabled) {
+				lastError = 'Scheduled tasks are turned off for this agent.'
+			} else {
+				const decision = await this.#gate(loaded, 'event')
+				if (decision.action === 'refuse') {
+					lastError = decision.refusal.message
+				} else {
+					const message = {
+						id: crypto.randomUUID(),
+						role: 'user' as const,
+						parts: [{ type: 'text' as const, text: row.prompt }],
+						metadata: {
+							source: 'schedule',
+							scheduleId: id,
+							scheduleName: row.name,
+							firedAt,
+							scheduledFor: ctx.scheduledFor,
+						},
+					}
+					await this.runTurn({
+						mode: 'submit',
+						input: message,
+						idempotencyKey: ctx.idempotencyKey,
+						metadata: { source: 'schedule', scheduleId: id },
+					})
+				}
+			}
+		} catch (error) {
+			lastError = error instanceof Error ? error.message : String(error)
+		}
+		this
+			.sql`UPDATE hare_schedules SET last_run_at = ${firedAt}, last_error = ${lastError} WHERE id = ${id}`
+	}
+
+	/** Test hook to invoke a declared schedule occurrence directly inside workerd. */
+	async runScheduledTaskForTest(id: string, scheduledFor = Date.now()) {
+		await this.#runDeclaredSchedule(id, {
+			name: id,
+			scheduledFor,
+			scheduledForDate: new Date(scheduledFor),
+			occurrenceKey: `${id}:${scheduledFor}`,
+			idempotencyKey: `schedule:test:${id}:${scheduledFor}`,
+			schedule: 'every day at 09:00',
+			scheduleKind: 'wall-clock',
+		})
 	}
 
 	/** Reloads the definition and refuses the turn when the agent may not run. Runs for every attempt. */

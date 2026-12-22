@@ -19,6 +19,7 @@ export {
 	catalogFetchedAt,
 	loadAgentTurn,
 	loadSubAgentSummaries,
+	memberRoleForOrg,
 	type SubAgentSummary,
 } from './agents'
 export {
