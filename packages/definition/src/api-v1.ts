@@ -33,6 +33,8 @@ export const apiV1Agents = z.object({
 			createdAt: z.string(),
 			/** The chat model of the active version; null before the first version. */
 			modelId: z.string().nullable(),
+			/** The active version's IANA timezone (`UTC` until one is set); reminders and "today" use it. */
+			timezone: z.string(),
 		}),
 	),
 })

@@ -63,10 +63,12 @@ public struct Agent: Identifiable, Hashable, Codable, Sendable {
 	public let createdAt: String
 	/// The chat model of the active version; nil before the first version.
 	public let modelId: String?
+	/// The active version's IANA timezone (`UTC` until one is set); reminders and "today" use it.
+	public let timezone: String
 
 	public init(
 		id: String, name: String, templateId: String, status: Status = .active,
-		createdAt: String = "2026-12-21T00:00:00.000Z", modelId: String?
+		createdAt: String = "2026-12-21T00:00:00.000Z", modelId: String?, timezone: String = "UTC"
 	) {
 		self.id = id
 		self.name = name
@@ -74,6 +76,7 @@ public struct Agent: Identifiable, Hashable, Codable, Sendable {
 		self.status = status
 		self.createdAt = createdAt
 		self.modelId = modelId
+		self.timezone = timezone
 	}
 }
 
