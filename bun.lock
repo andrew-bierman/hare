@@ -140,6 +140,7 @@
       "name": "@hare/definition",
       "dependencies": {
         "@hare/kit": "workspace:*",
+        "agents": "0.37.1",
         "zod": "catalog:",
       },
     },
@@ -148,6 +149,7 @@
       "dependencies": {
         "agents": "0.37.1",
         "ai": "7.1.16",
+        "cron-schedule": "6.0.0",
         "emoji-regex": "^10.6.0",
         "remove-markdown": "0.8.4",
         "zod": "4.6.7",
