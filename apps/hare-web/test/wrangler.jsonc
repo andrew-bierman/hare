@@ -8,6 +8,7 @@
 		"HARE_MODE": "hosted",
 		"BETTER_AUTH_SECRET": "test-secret-at-least-32-characters-long",
 		"BETTER_AUTH_URL": "https://hare.test",
+		"WEBHOOK_KEK": "dGVzdC1rZWstMzItYnl0ZXMtb25seS1mb3ItdGVzdHM=",
 		"HARE_ALLOWED_GITHUB_IDS": "94939237"
 	},
 	"d1_databases": [

@@ -1,0 +1,69 @@
+import { env, waitUntil } from 'cloudflare:workers'
+import { type OperationDeps, OperationError, type OperationErrorStatus } from '@hare/core'
+import { createDb } from '@hare/data'
+import { isSelfHosted, parseHareMode } from '@hare/kit'
+import { APIError } from 'better-auth/api'
+import { isLaunched } from './auth'
+import { getAuth } from './auth-guards'
+import { signConnectToken } from './connect-token'
+import { runAgentViaBinding } from './run-agent.server'
+
+const STATUS_MAP: Partial<Record<number, OperationErrorStatus>> = {
+	400: 'BAD_REQUEST',
+	401: 'UNAUTHORIZED',
+	402: 'PAYMENT_REQUIRED',
+	403: 'FORBIDDEN',
+	404: 'NOT_FOUND',
+	409: 'CONFLICT',
+}
+
+/**
+ * Single source of truth for the operation dependencies shared by every
+ * transport (REST via `getApi`, MCP via `handleMcpRequest`). Both entry
+ * points spread this result, so a field added here reaches every caller
+ * and can never drift between transports again.
+ *
+ * `hareHosts` includes the request host when a request is supplied, so
+ * per-request host checks stay identical on both paths.
+ */
+export function buildOperationDeps(options: { request?: Request } = {}): OperationDeps {
+	const db = createDb(env.DB)
+	const mode = parseHareMode(env.HARE_MODE)
+	const hareHosts = [env.BETTER_AUTH_URL, env.HARE_AGENTS_ORIGIN].filter((v): v is string =>
+		Boolean(v?.trim()),
+	)
+	if (options.request) {
+		const requestHost =
+			(options.request.headers.get('host') ?? '').split(':')[0] ||
+			new URL(options.request.url).hostname
+		if (requestHost && !hareHosts.includes(requestHost)) hareHosts.push(requestHost)
+	}
+	return {
+		db,
+		ai: env.AI,
+		background: waitUntil,
+		hareHosts,
+		mode,
+		launched: isLaunched(env),
+		webhookKek: env.WEBHOOK_KEK,
+		webhookBaseUrl: env.BETTER_AUTH_URL,
+		signInConfig: {
+			mode,
+			githubConfigured: Boolean(env.GITHUB_CLIENT_ID?.trim() && env.GITHUB_CLIENT_SECRET?.trim()),
+			emailPasswordEnabled: isSelfHosted(env.HARE_MODE),
+		},
+		vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim() || undefined,
+		runAgent: runAgentViaBinding,
+		signConnectToken: async (signOptions) => {
+			try {
+				return await signConnectToken({ auth: getAuth(), db, ...signOptions })
+			} catch (error) {
+				if (error instanceof APIError) {
+					const status = STATUS_MAP[error.statusCode] ?? 'BAD_REQUEST'
+					throw new OperationError(status, error.body?.message ?? status)
+				}
+				throw error
+			}
+		},
+	}
+}
