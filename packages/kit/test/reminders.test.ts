@@ -72,6 +72,10 @@ describe('reminders', () => {
 		expect(minCronMinuteGap('0,57 * * * *')).toBe(3)
 		expect(minCronMinuteGap('0,30 * * * *')).toBe(30)
 		expect(minCronMinuteGap('0 9 * * *')).toBe(60)
+		expect(minCronMinuteGap('0-30/10 * * * *')).toBe(10)
+		expect(minCronMinuteGap('@minutely')).toBe(1)
+		expect(minCronMinuteGap('@hourly')).toBe(60)
+		expect(minCronMinuteGap('*/10 * * * * *')).toBe(0)
 		expect(minCronMinuteGap('invalid')).toBeNull()
 		expect(() =>
 			checkReminderLimit({

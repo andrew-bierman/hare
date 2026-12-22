@@ -1,3 +1,5 @@
+import { parseCronExpression } from 'cron-schedule'
+
 /**
  * Reminder limits and prompt formatting for hosted agents (plan §5).
  * Reminders are capped at 10 per agent instance with a 5-minute minimum
@@ -58,15 +60,19 @@ export function checkReminderLimit(options: {
 }
 
 /**
- * Smallest gap in minutes between fires of a 5-field cron expression's minute
- * field (including wrap-around from 59 to 0). Returns `null` if the expression
- * does not have 5 fields (the scheduler validates syntax).
+ * Smallest gap in minutes between fires of a cron expression's minute field
+ * (including wrap-around from 59 to 0). Returns `null` if the expression cannot
+ * be parsed (the scheduler validates syntax).
  */
 export function minCronMinuteGap(cron: string): number | null {
-	const fields = cron.trim().split(/\s+/)
-	if (fields.length !== 5) return null
-	const minutes = expandMinutes(fields[0]!)
-	if (!minutes || minutes.length === 0) return null
+	let parsed: ReturnType<typeof parseCronExpression>
+	try {
+		parsed = parseCronExpression(cron.trim().replace(/\s+/g, ' '))
+	} catch {
+		return null
+	}
+	if (parsed.seconds.length > 1) return 0
+	const { minutes } = parsed
 	if (minutes.length === 1) return 60
 	let smallest = 60
 	for (let i = 1; i < minutes.length; i++) {
@@ -74,32 +80,6 @@ export function minCronMinuteGap(cron: string): number | null {
 	}
 	smallest = Math.min(smallest, 60 - minutes[minutes.length - 1]! + minutes[0]!)
 	return smallest
-}
-
-function expandMinutes(field: string): number[] | null {
-	const set = new Set<number>()
-	for (const part of field.split(',')) {
-		const [range, stepText] = part.split('/')
-		const step = stepText === undefined ? 1 : Number(stepText)
-		if (!Number.isInteger(step) || step < 1) return null
-		let start = 0
-		let end = 59
-		if (range !== '*') {
-			const [a, b] = range!.split('-')
-			start = Number(a)
-			end = b === undefined ? (stepText === undefined ? start : 59) : Number(b)
-			if (
-				!Number.isInteger(start) ||
-				!Number.isInteger(end) ||
-				start < 0 ||
-				end > 59 ||
-				start > end
-			)
-				return null
-		}
-		for (let m = start; m <= end; m += step) set.add(m)
-	}
-	return [...set].sort((a, b) => a - b)
 }
 
 /** The user-role message submitted when a scheduled reminder fires. Ported from Tern `src/agent/events.ts`. */
