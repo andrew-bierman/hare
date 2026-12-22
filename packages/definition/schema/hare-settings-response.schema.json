@@ -411,6 +411,38 @@
 							"default": "none",
 							"type": "string",
 							"enum": ["none", "endpoint", "binding"]
+						},
+						"compaction": {
+							"default": null,
+							"anyOf": [
+								{
+									"type": "object",
+									"properties": {
+										"enabled": {
+											"type": "boolean"
+										},
+										"compactAfterTokens": {
+											"type": ["number", "null"]
+										},
+										"keepRecentTokens": {
+											"type": ["number", "null"]
+										},
+										"overflowGuardTokens": {
+											"type": ["number", "null"]
+										}
+									},
+									"required": [
+										"enabled",
+										"compactAfterTokens",
+										"keepRecentTokens",
+										"overflowGuardTokens"
+									],
+									"additionalProperties": false
+								},
+								{
+									"type": "null"
+								}
+							]
 						}
 					},
 					"required": [
@@ -432,7 +464,8 @@
 						"sampling",
 						"tracingEnabled",
 						"tracingContent",
-						"tracingSource"
+						"tracingSource",
+						"compaction"
 					],
 					"additionalProperties": false
 				},

@@ -1,5 +1,6 @@
 import type { z } from 'zod'
 import type { apiV1Catalog } from './api-v1'
+import { compactionSummary, effectiveCompaction } from './compaction'
 import { agentDefinitionJsonSchema } from './json-schema'
 import type { AgentDefinition } from './schema'
 
@@ -38,7 +39,8 @@ interface LayoutField {
 
 interface LayoutSection {
 	title: string
-	footer: string | null
+	/** Static copy, or a sentence computed from the definition so the section shows what the agent runs (L1). */
+	footer: string | null | ((definition: AgentDefinition) => string | null)
 	fields: LayoutField[]
 }
 
@@ -181,9 +183,19 @@ const SETTINGS_LAYOUT: LayoutTab[] = [
 			},
 			{
 				title: 'Compaction',
-				footer: 'Long threads are summarized by the fallback model so they fit the context window.',
+				footer: (definition) => compactionSummary(effectiveCompaction(definition.session)),
 				fields: [
-					{ path: 'session.compactAfterTokens', label: 'Compact after (tokens)', step: 1000 },
+					{
+						path: 'session.compaction.enabled',
+						label: 'Compaction',
+						hint: 'Off keeps the whole history, so a long thread can overflow the model.',
+					},
+					{
+						path: 'session.compactAfterTokens',
+						label: 'Compact after (tokens)',
+						hint: "Measured by Think's own token estimate for the thread.",
+						step: 1000,
+					},
 					{
 						path: 'session.keepRecentTokens',
 						label: 'Keep recent (tokens)',
@@ -191,17 +203,9 @@ const SETTINGS_LAYOUT: LayoutTab[] = [
 						step: 1000,
 					},
 					{
-						path: 'session.trigger',
-						label: 'Measure by',
-						options: {
-							reported: "The model's reported input tokens",
-							estimate: 'An estimate from the text',
-						},
-					},
-					{
 						path: 'session.overflowGuardTokens',
 						label: 'Overflow guard (tokens)',
-						hint: 'Compact before a turn whose input would pass this. 0 turns it off.',
+						hint: 'Compact before a step whose reported input would pass this. 0 turns it off.',
 						step: 1000,
 					},
 				],
@@ -597,7 +601,13 @@ export function buildSettingsSpec(input: {
 
 			elements[sectionId] = {
 				type: 'Section',
-				props: { title: section.title, footer: section.footer },
+				props: {
+					title: section.title,
+					footer:
+						typeof section.footer === 'function'
+							? section.footer(input.definition)
+							: section.footer,
+				},
 				children: fieldIds,
 			}
 			sectionIds.push(sectionId)

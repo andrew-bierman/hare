@@ -561,13 +561,13 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     },
     "section-chat-2": {
       "children": [
+        "session.compaction.enabled",
         "session.compactAfterTokens",
         "session.keepRecentTokens",
-        "session.trigger",
         "session.overflowGuardTokens",
       ],
       "props": {
-        "footer": "Long threads are summarized by the fallback model so they fit the context window.",
+        "footer": "Effective: on. Summarizes after 80,000 tokens by Think's estimate, keeps the newest 20,000 tokens verbatim. A step whose input passes 100,000 tokens compacts first.",
         "title": "Compaction",
       },
       "type": "Section",
@@ -671,7 +671,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "session.compactAfterTokens": {
       "props": {
         "disabled": false,
-        "hint": null,
+        "hint": "Measured by Think's own token estimate for the thread.",
         "integer": true,
         "label": "Compact after (tokens)",
         "max": 2000000,
@@ -683,6 +683,17 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Stepper",
+    },
+    "session.compaction.enabled": {
+      "props": {
+        "disabled": false,
+        "hint": "Off keeps the whole history, so a long thread can overflow the model.",
+        "label": "Compaction",
+        "value": {
+          "$bindState": "/definition/session/compaction/enabled",
+        },
+      },
+      "type": "Toggle",
     },
     "session.keepRecentTokens": {
       "props": {
@@ -703,7 +714,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "session.overflowGuardTokens": {
       "props": {
         "disabled": false,
-        "hint": "Compact before a turn whose input would pass this. 0 turns it off.",
+        "hint": "Compact before a step whose reported input would pass this. 0 turns it off.",
         "integer": true,
         "label": "Overflow guard (tokens)",
         "max": 2000000,
@@ -715,29 +726,6 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Stepper",
-    },
-    "session.trigger": {
-      "props": {
-        "disabled": false,
-        "hint": null,
-        "label": "Measure by",
-        "options": [
-          {
-            "detail": null,
-            "label": "The model's reported input tokens",
-            "value": "reported",
-          },
-          {
-            "detail": null,
-            "label": "An estimate from the text",
-            "value": "estimate",
-          },
-        ],
-        "value": {
-          "$bindState": "/definition/session/trigger",
-        },
-      },
-      "type": "Picker",
     },
     "settings": {
       "children": [
@@ -1049,9 +1037,11 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       "schema": "hare.agent/v1",
       "session": {
         "compactAfterTokens": 80000,
+        "compaction": {
+          "enabled": true,
+        },
         "keepRecentTokens": 20000,
         "overflowGuardTokens": 100000,
-        "trigger": "reported",
       },
       "subAgents": {
         "agents": [],

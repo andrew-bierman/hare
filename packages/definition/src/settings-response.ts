@@ -3,6 +3,14 @@ import { z } from 'zod'
 import { EffectiveLegSamplingSchema, PROMPT_CACHING_MODES } from './sampling'
 import { MESSAGE_CONCURRENCY, PROVIDER_DEFAULT } from './schema'
 
+/** Effective compaction layer: a null threshold is one the session does not run (L1). */
+const EffectiveCompactionSchema = z.object({
+	enabled: z.boolean(),
+	compactAfterTokens: z.number().nullable(),
+	keepRecentTokens: z.number().nullable(),
+	overflowGuardTokens: z.number().nullable(),
+})
+
 /**
  * What HareChat's `getSettings` callable returns, shared by the agent and hare-web. Fields added later need a
  * `.default()`, so an agent still on the previous build answers in a shape the app parses.
@@ -37,6 +45,8 @@ export const hareSettingsResponse = baseSettingsResponse.extend({
 			tracingEnabled: z.boolean().default(false),
 			tracingContent: z.boolean().default(false),
 			tracingSource: z.enum(['none', 'endpoint', 'binding']).default('none'),
+			/** Native session compaction as the agent has armed it; nulls are layers that do not run (L1). */
+			compaction: EffectiveCompactionSchema.nullable().default(null),
 		})
 		.nullable()
 		.default(null),
