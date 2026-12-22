@@ -220,17 +220,27 @@ describe('HareChat', () => {
 		ws.close()
 	})
 
-	it('compacts after a turn whose reported input crossed the trigger', async () => {
+	it('registers Think native compaction with the configured threshold', async () => {
+		const agentId = await seedAgent(definition({ session: { compactAfterTokens: 64_000 } }))
+		const stub = await agent(agentId)
+		// Opening the agent runs Think's startup, which configures the session.
+		const { ws } = await connect(agentId)
+		await vi.waitFor(async () =>
+			expect(await stub.compactionForTest()).toEqual({ registered: true, threshold: 64_000 }),
+		)
+		ws.close()
+	})
+
+	it('compacts with Think own estimate once the thread passes the configured threshold', async () => {
 		const agentId = await seedAgent(
-			definition({ session: { compactAfterTokens: 100_000, keepRecentTokens: 1_000 } }),
+			definition({ session: { compactAfterTokens: 4_000, keepRecentTokens: 1_000 } }),
 		)
 		const { ws, frames } = await connect(agentId)
-		// Older messages past the keep-recent window, so there is something to summarize.
-		for (const n of [1, 2, 3])
-			await done(frames, sendChat(ws, `${n} ${'filler '.repeat(800)}`).request)
 		const stub = await agent(agentId)
 		const before = (await stub.stubCallsForTest()).summaries
-		await done(frames, sendChat(ws, BIG_INPUT_WORD).request)
+		// Every message reports 10 input tokens, so only Think's stamped estimate can cross the threshold.
+		for (const n of [1, 2, 3])
+			await done(frames, sendChat(ws, `${n} ${'filler '.repeat(800)}`).request)
 		await vi.waitFor(async () =>
 			expect((await stub.stubCallsForTest()).summaries).toBeGreaterThan(before),
 		)
@@ -240,6 +250,69 @@ describe('HareChat', () => {
 				expect.objectContaining({ model: '@cf/test/fallback', microUsd: -4 }),
 			]),
 		)
+		ws.close()
+	})
+
+	it('never compacts when the kill switch is off, and Settings says so', async () => {
+		const agentId = await seedAgent(
+			definition({
+				session: {
+					compaction: { enabled: false },
+					compactAfterTokens: 4_000,
+					keepRecentTokens: 1_000,
+					overflowGuardTokens: 8_000,
+				},
+			}),
+		)
+		const { ws, frames } = await connect(agentId)
+		const stub = await agent(agentId)
+		// The hook stays registered but summarizes nothing, and the threshold is one no estimate reaches.
+		await vi.waitFor(async () =>
+			expect(await stub.compactionForTest()).toEqual({
+				registered: true,
+				threshold: Number.POSITIVE_INFINITY,
+			}),
+		)
+		const before = (await stub.stubCallsForTest()).summaries
+		for (const n of [1, 2, 3])
+			await done(frames, sendChat(ws, `${n} ${'filler '.repeat(800)}`).request)
+		// A step whose reported input passes the overflow guard would compact too, and does not.
+		await done(frames, sendChat(ws, BIG_INPUT_WORD).request)
+		expect((await stub.stubCallsForTest()).summaries).toBe(before)
+		expect((await chargesOf(agentId)).filter((c) => c.meter === 'compaction')).toEqual([])
+		expect(await stub.registeredCompactionForTest([])).toBeNull()
+		expect((await stub.getSettings()).agent?.compaction).toEqual({
+			enabled: false,
+			compactAfterTokens: null,
+			keepRecentTokens: null,
+			overflowGuardTokens: null,
+		})
+		ws.close()
+	})
+
+	it('reports the compaction the agent runs in Settings, and re-arms when the definition changes', async () => {
+		const agentId = await seedAgent(
+			definition({ session: { compactAfterTokens: 64_000, keepRecentTokens: 1_000 } }),
+		)
+		const stub = await agent(agentId)
+		const { ws } = await connect(agentId)
+		await vi.waitFor(async () =>
+			expect((await stub.getSettings()).agent?.compaction).toEqual({
+				enabled: true,
+				compactAfterTokens: 64_000,
+				keepRecentTokens: 1_000,
+				overflowGuardTokens: 100_000,
+			}),
+		)
+		await publish(
+			agentId,
+			definition({ session: { compactAfterTokens: 12_000, keepRecentTokens: 1_000 } }),
+		)
+		// Reading settings reloads the active version, which re-arms the session.
+		await vi.waitFor(async () => {
+			expect((await stub.getSettings()).agent?.compaction?.compactAfterTokens).toBe(12_000)
+			expect(await stub.compactionForTest()).toEqual({ registered: true, threshold: 12_000 })
+		})
 		ws.close()
 	})
 

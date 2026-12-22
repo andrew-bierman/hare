@@ -1,7 +1,9 @@
 // The test Worker: the production entry with HareChat's models and AI binding swapped for stubs
 // (Tern `test/worker.ts` pattern). Tests and agents share one isolate, so module state is visible to both.
 import { base64UrlEncode } from '@hare/kit'
+import type { ThinkSession } from '@cloudflare/think'
 import { type Transcriber, WorkersAINova3STT } from 'agents/voice'
+import type { CompactionFunction } from 'agents/sessions'
 import { type LanguageModel, tool } from 'ai'
 import { z } from 'zod'
 import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
@@ -249,10 +251,43 @@ export class HareChat extends ProductionHareChat {
 	#vapidOverride: { publicKey: string; privateKey: string; subject?: string } | null = null
 	#pushStatuses: Record<string, number> = {}
 	#pushRequests: Array<{ url: string; headers: Record<string, string>; bodyB64: string }> = []
+	#compaction = {
+		registered: false,
+		threshold: null as number | null,
+		fn: null as CompactionFunction | null,
+	}
 
 	/** How often the stub models were called, across every instance in this isolate. */
 	stubCallsForTest() {
 		return { ...stubCalls }
+	}
+
+	/**
+	 * Wraps the session's compaction registration so tests can see what the agent armed: whether a
+	 * compaction function is registered and the threshold passed to `compactAfter()`.
+	 */
+	override async configureSession(session: ThinkSession) {
+		const onCompaction = session.onCompaction.bind(session)
+		const compactAfter = session.compactAfter.bind(session)
+		session.onCompaction = (fn: CompactionFunction) => {
+			this.#compaction = { ...this.#compaction, registered: true, fn }
+			return onCompaction(fn)
+		}
+		session.compactAfter = (threshold: number) => {
+			this.#compaction = { ...this.#compaction, threshold }
+			return compactAfter(threshold)
+		}
+		return await super.configureSession(session)
+	}
+
+	/** What the agent last registered on Think's session for compaction. */
+	compactionForTest() {
+		return { registered: this.#compaction.registered, threshold: this.#compaction.threshold }
+	}
+
+	/** Runs the registered compaction function over messages, as Think would when it decides to compact. */
+	async registeredCompactionForTest(messages: Parameters<CompactionFunction>[0]) {
+		return this.#compaction.fn ? await this.#compaction.fn(messages) : null
 	}
 
 	/** The MCP servers this instance has stored, by id. */

@@ -35,6 +35,7 @@ import {
 	AgentDefinitionV1,
 	approvalFor,
 	type EffortSetting,
+	effectiveCompaction,
 	effectiveEffort,
 	effectivePromptCaching,
 	effectiveSampling,
@@ -50,12 +51,12 @@ import {
 import {
 	API_CHANNEL,
 	answeringModel,
+	applySessionCompaction,
 	buildStructuredOutput,
 	capToolResult,
 	chargeMicroUsd,
 	checkReminderLimit,
 	checkScheduleMinInterval,
-	compactionDue,
 	createToolSearchTools,
 	defaultVapidSubject,
 	type ExactCost,
@@ -326,13 +327,6 @@ const stripInheritedSamplingMiddleware: LanguageModelMiddleware = {
 	},
 }
 
-/** Disarms Think's char/4 estimate trigger when Hare triggers compaction on reported input tokens. */
-function sessionCompactThreshold(def: AgentDefinition): number {
-	return def.session.trigger === 'estimate'
-		? def.session.compactAfterTokens
-		: Number.POSITIVE_INFINITY
-}
-
 interface Loaded {
 	row: AgentTurnRow & { versionId: string; versionNumber: number }
 	def: AgentDefinition
@@ -408,7 +402,6 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	#loaded: Loaded | undefined
-	#compactDue = false
 	/** Active voice calls, keyed by connection id. */
 	#calls = new Map<string, CallMeter>()
 	/** Prices and markup of each running turn, by request id. */
@@ -593,13 +586,18 @@ export class HareChat extends VoiceThink<Env> {
 		this.maxSteps = def.loop.maxSteps
 		this.chatStreamStallTimeoutMs = def.loop.stallTimeoutMs
 		this.maxConcurrentAgentTools = def.subAgents.maxConcurrent
-		this.contextOverflow = {
-			reactive: true,
-			...(def.session.overflowGuardTokens > 0 && {
-				proactive: { maxInputTokens: def.session.overflowGuardTokens },
-			}),
-		}
-		this.session?.compactAfter(sessionCompactThreshold(def))
+		// Both overflow layers compact through the session's compaction function, so the kill switch
+		// leaves them unset and a thread can then overflow the model.
+		const compaction = effectiveCompaction(def.session)
+		this.contextOverflow = compaction.enabled
+			? {
+					reactive: true,
+					...(compaction.overflowGuardTokens !== null && {
+						proactive: { maxInputTokens: compaction.overflowGuardTokens },
+					}),
+				}
+			: undefined
+		if (this.session) this.#applySessionCompaction(this.session, def)
 		this.#applyTracing(def)
 	}
 
@@ -1076,42 +1074,57 @@ export class HareChat extends VoiceThink<Env> {
 
 	override async configureSession(session: ThinkSession) {
 		const def = (await this.#peek()) ?? DEFAULTS
+		this.#applySessionCompaction(session, def)
 		return session
-			.onCompaction((...args) =>
+	}
+
+	/**
+	 * Arms Think's native session compaction for this definition, or disarms every layer when the agent's
+	 * kill switch is off. Called at start and again whenever the active version changes, so a saved setting
+	 * applies from the next message.
+	 */
+	#applySessionCompaction(session: ThinkSession, def: AgentDefinition) {
+		applySessionCompaction({
+			session,
+			compaction: effectiveCompaction(def.session),
+			compact: (messages) =>
 				// Built per compaction, so a changed keep-recent size applies to the next one.
 				createCompactFunction({
-					summarize: async (prompt) => {
-						const loaded = this.#loaded
-						const fallback = (loaded?.def ?? DEFAULTS).model.fallbackId
-						if (loaded) {
-							const prices = await catalogPrices(createDb(this.env.DB), [fallback])
-							if (!prices.has(fallback)) {
-								throw new AgentUnavailableError(
-									`Model ${fallback} has no catalog price and cannot run compaction.`,
-								)
-							}
-						}
-						const tracing = this.#tracingInstance
-						const result = await generateText({
-							model: this.languageModel(this.#spec(fallback, null, false)),
-							prompt,
-							...(tracing && {
-								telemetry: {
-									isEnabled: true,
-									integrations: cloudflareTelemetry({
-										tracing,
-										content: (loaded?.def ?? DEFAULTS).tracing.content,
-									}),
-								},
-							}),
-						})
-						await this.#chargeCompaction(fallback, result)
-						return result.text
-					},
+					summarize: (prompt) => this.#summarize(prompt),
 					keepRecentTokens: (this.#loaded?.def ?? DEFAULTS).session.keepRecentTokens,
-				})(...args),
-			)
-			.compactAfter(sessionCompactThreshold(def))
+				})(messages),
+			onError: (error) => console.error('Session compaction failed', error),
+		})
+	}
+
+	/** Writes a compaction summary with the fallback model and charges it on the `compaction` meter. */
+	async #summarize(prompt: string): Promise<string> {
+		const loaded = this.#loaded
+		const fallback = (loaded?.def ?? DEFAULTS).model.fallbackId
+		if (loaded) {
+			const prices = await catalogPrices(createDb(this.env.DB), [fallback])
+			if (!prices.has(fallback)) {
+				throw new AgentUnavailableError(
+					`Model ${fallback} has no catalog price and cannot run compaction.`,
+				)
+			}
+		}
+		const tracing = this.#tracingInstance
+		const result = await generateText({
+			model: this.languageModel(this.#spec(fallback, null, false)),
+			prompt,
+			...(tracing && {
+				telemetry: {
+					isEnabled: true,
+					integrations: cloudflareTelemetry({
+						tracing,
+						content: (loaded?.def ?? DEFAULTS).tracing.content,
+					}),
+				},
+			}),
+		})
+		await this.#chargeCompaction(fallback, result)
+		return result.text
 	}
 
 	/** Charges a compaction summary (meter `compaction`) at the summarizing model's catalog price. */
@@ -2138,7 +2151,7 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
-	/** Records the model that answered (the fallback when the chat model failed first) and marks compaction due. */
+	/** Records the model that answered (the fallback when the chat model failed first) and charges the step. */
 	override async onStepEnd(ctx: StepContext) {
 		await super.onStepEnd(ctx)
 		const turn =
@@ -2175,33 +2188,28 @@ export class HareChat extends VoiceThink<Env> {
 				console.error(`No catalog price for ${model}; step not charged`)
 			}
 		}
-		if (loaded && compactionDue(ctx.usage, loaded.def.session)) this.#compactDue = true
 	}
 
 	override async onChatResponse(result: ChatResponseResult) {
-		try {
-			await super.onChatResponse(result)
-			this.#billing.delete(result.requestId)
-			for (const key of this.#chargedSteps)
-				if (key.startsWith(`${result.requestId}:`)) this.#chargedSteps.delete(key)
-			const structured = this.#structuredTurns.get(result.requestId)
-			this.#structuredTurns.delete(result.requestId)
-			let structuredJson: string | null = null
-			if (structured && !structured.wait && result.status === 'completed') {
-				const output = this.harness.operationOutput(this.harness.session().id, result.requestId)
-				if (output !== undefined) structuredJson = JSON.stringify(output)
-			}
-			this.#ensureTurnTable()
-			if (structuredJson !== null) {
-				this.sql`UPDATE hare_turns SET status = ${result.status}, ended_at = ${Date.now()},
-					structured_output = ${structuredJson}
-					WHERE request_id = ${result.requestId}`
-			} else {
-				this.sql`UPDATE hare_turns SET status = ${result.status}, ended_at = ${Date.now()}
-					WHERE request_id = ${result.requestId}`
-			}
-		} finally {
-			await this.#compactIfDue()
+		await super.onChatResponse(result)
+		this.#billing.delete(result.requestId)
+		for (const key of this.#chargedSteps)
+			if (key.startsWith(`${result.requestId}:`)) this.#chargedSteps.delete(key)
+		const structured = this.#structuredTurns.get(result.requestId)
+		this.#structuredTurns.delete(result.requestId)
+		let structuredJson: string | null = null
+		if (structured && !structured.wait && result.status === 'completed') {
+			const output = this.harness.operationOutput(this.harness.session().id, result.requestId)
+			if (output !== undefined) structuredJson = JSON.stringify(output)
+		}
+		this.#ensureTurnTable()
+		if (structuredJson !== null) {
+			this.sql`UPDATE hare_turns SET status = ${result.status}, ended_at = ${Date.now()},
+				structured_output = ${structuredJson}
+				WHERE request_id = ${result.requestId}`
+		} else {
+			this.sql`UPDATE hare_turns SET status = ${result.status}, ended_at = ${Date.now()}
+				WHERE request_id = ${result.requestId}`
 		}
 		// Single push trigger point: only when a top-level turn completes with no connected client
 		// (a connected client already sees the reply; sub-agent child facets never push directly).
@@ -2256,17 +2264,6 @@ export class HareChat extends VoiceThink<Env> {
 	/** Outgoing fetch seam for Web Push delivery so tests can mock push endpoints at the boundary. */
 	protected pushFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
 		return fetch(input, init)
-	}
-
-	/** Compacts once after a turn whose reported input crossed the trigger. */
-	async #compactIfDue() {
-		if (!this.#compactDue) return
-		this.#compactDue = false
-		try {
-			await this.session.compact()
-		} catch (error) {
-			console.error('Compaction after an oversized turn failed', error)
-		}
 	}
 
 	#ensureTurnTable() {
@@ -2500,6 +2497,7 @@ export class HareChat extends VoiceThink<Env> {
 						tracingSource: state.source,
 					}
 				})(),
+				compaction: effectiveCompaction(loaded.def.session),
 			},
 		}
 	}

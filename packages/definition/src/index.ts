@@ -1,6 +1,7 @@
 export * from './api-v1'
 export * from './approval'
 export * from './capabilities'
+export * from './compaction'
 export * from './effort'
 export * from './export-import'
 export * from './json-schema'

@@ -291,6 +291,17 @@
 			"default": {},
 			"type": "object",
 			"properties": {
+				"compaction": {
+					"default": {},
+					"type": "object",
+					"properties": {
+						"enabled": {
+							"default": true,
+							"type": "boolean"
+						}
+					},
+					"additionalProperties": false
+				},
 				"compactAfterTokens": {
 					"default": 80000,
 					"type": "integer",
@@ -302,11 +313,6 @@
 					"type": "integer",
 					"minimum": 1000,
 					"maximum": 1000000
-				},
-				"trigger": {
-					"default": "reported",
-					"type": "string",
-					"enum": ["reported", "estimate"]
 				},
 				"overflowGuardTokens": {
 					"default": 100000,
@@ -321,6 +327,10 @@
 							"maximum": 2000000
 						}
 					]
+				},
+				"trigger": {
+					"type": "string",
+					"enum": ["reported", "estimate"]
 				}
 			},
 			"additionalProperties": false

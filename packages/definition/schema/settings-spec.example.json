@@ -527,11 +527,22 @@
 				},
 				"children": ["loop.messageConcurrency", "loop.maxSteps", "loop.stallTimeoutMs"]
 			},
+			"session.compaction.enabled": {
+				"type": "Toggle",
+				"props": {
+					"label": "Compaction",
+					"hint": "Off keeps the whole history, so a long thread can overflow the model.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/session/compaction/enabled"
+					}
+				}
+			},
 			"session.compactAfterTokens": {
 				"type": "Stepper",
 				"props": {
 					"label": "Compact after (tokens)",
-					"hint": null,
+					"hint": "Measured by Think's own token estimate for the thread.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/session/compactAfterTokens"
@@ -559,34 +570,11 @@
 					"integer": true
 				}
 			},
-			"session.trigger": {
-				"type": "Picker",
-				"props": {
-					"label": "Measure by",
-					"hint": null,
-					"disabled": false,
-					"value": {
-						"$bindState": "/definition/session/trigger"
-					},
-					"options": [
-						{
-							"value": "reported",
-							"label": "The model's reported input tokens",
-							"detail": null
-						},
-						{
-							"value": "estimate",
-							"label": "An estimate from the text",
-							"detail": null
-						}
-					]
-				}
-			},
 			"session.overflowGuardTokens": {
 				"type": "Stepper",
 				"props": {
 					"label": "Overflow guard (tokens)",
-					"hint": "Compact before a turn whose input would pass this. 0 turns it off.",
+					"hint": "Compact before a step whose reported input would pass this. 0 turns it off.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/session/overflowGuardTokens"
@@ -602,12 +590,12 @@
 				"type": "Section",
 				"props": {
 					"title": "Compaction",
-					"footer": "Long threads are summarized by the fallback model so they fit the context window."
+					"footer": "Effective: on. Summarizes after 80,000 tokens by Think's estimate, keeps the newest 20,000 tokens verbatim. A step whose input passes 100,000 tokens compacts first."
 				},
 				"children": [
+					"session.compaction.enabled",
 					"session.compactAfterTokens",
 					"session.keepRecentTokens",
-					"session.trigger",
 					"session.overflowGuardTokens"
 				]
 			},
@@ -994,9 +982,11 @@
 				},
 				"blocks": [],
 				"session": {
+					"compaction": {
+						"enabled": true
+					},
 					"compactAfterTokens": 80000,
 					"keepRecentTokens": 20000,
-					"trigger": "reported",
 					"overflowGuardTokens": 100000
 				},
 				"loop": {

@@ -117,14 +117,21 @@ export const AgentDefinitionV1 = z
 			.default([]),
 		session: z
 			.strictObject({
+				/** Think's native session compaction (`session.onCompaction()` + `compactAfter()`). */
+				compaction: z.strictObject({ enabled: z.boolean().default(true) }).prefault({}),
+				/** Think's own token estimate for the thread, checked after each stored message. */
 				compactAfterTokens: tokens(4_000, 2_000_000, 80_000),
 				keepRecentTokens: tokens(1_000, 1_000_000, 20_000),
-				/** `reported`: compaction keys off the model's reported input tokens, not a char/4 estimate. */
-				trigger: z.enum(['reported', 'estimate']).default('reported'),
-				/** 0 turns the guard off. */
+				/** Think's proactive guard on the model's reported input tokens. 0 turns the guard off. */
 				overflowGuardTokens: z
 					.union([z.literal(0), z.number().int().min(8_000).max(2_000_000)])
 					.default(100_000),
+				/**
+				 * Retired with the hand-rolled reported-token trigger. Definitions saved before native
+				 * compaction (and exported files from then) carry it, so it is still accepted; nothing reads
+				 * it and no settings screen shows it.
+				 */
+				trigger: z.enum(['reported', 'estimate']).optional(),
 			})
 			.prefault({})
 			.refine((s) => s.keepRecentTokens < s.compactAfterTokens, {

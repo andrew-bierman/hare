@@ -47,12 +47,12 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `Think.messageConcurrency` | `loop.messageConcurrency` | Chat tab → Messages sent during a reply | exposed |
 | `Think.messengerConcurrency` | — | — | planned C-channels (messenger threads out of scope until channel adapters land) |
 | `Think.messageMetadata` | — | — | platform (hare stamps turn/message metadata for reminders, Standard Webhooks `origin: "event"`, and `hare_turns`) |
-| `Think.contextOverflow` | `session.overflowGuardTokens` | Chat tab → Overflow guard (tokens) | exposed (`reactive: true` is platform; `proactive.maxInputTokens` is driven by `session.overflowGuardTokens`, `0` disables) |
+| `Think.contextOverflow` | `session.overflowGuardTokens`, `session.compaction.enabled` | Chat tab → Overflow guard (tokens) | exposed (`reactive: true` is platform; `proactive.maxInputTokens` is driven by `session.overflowGuardTokens`, `0` disables; both layers need `session.compaction.enabled`, which leaves `contextOverflow` unset) |
 | `Think.tracing` | — | — | platform (hare owns OTel/Workers tracing config) |
 | `Think.storeMessages` | — | — | platform (tracing payload policy, tenant privacy default) |
 | `Think.storeTools` | — | — | platform (tracing payload policy, tenant privacy default) |
 | `Think.harness` | — | — | platform (internal Think runtime handle; used by `cancelQueued` to inspect pending submissions) |
-| `Think.session` | `session.*` | Chat tab → Compaction | exposed (`compactAfterTokens`, `keepRecentTokens`, `trigger`, `overflowGuardTokens` via `configureSession` / `#applyRuntimeSettings`) |
+| `Think.session` | `session.*` | Chat tab → Compaction | exposed (`compaction.enabled`, `compactAfterTokens`, `keepRecentTokens`, `overflowGuardTokens` via `configureSession` / `#applyRuntimeSettings`; effective values in the section footer and in `getSettings().agent.compaction`) |
 | `Think.workspace` | `tools.workspace` | Tools tab → Workspace (Off / Ask / Always) | exposed (toggles workspace tools and approval mode in `#turnTools`; DO storage backend is platform) |
 | `Think.includeMcpTools` | — | — | platform (always true; per-server tools flow through `#turnTools`, tool search, and `mcp.servers[].approval`) |
 | `Think.waitForMcpConnections` | `mcp.connectTimeoutMs` | — | partial: field exists & `HareChat` waits via `this.mcp.waitForConnections` (`#syncMcp` + `beforeTurn`), **no Settings UI control** |
@@ -72,7 +72,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `Think.resolveModel` | — | — | platform (internal Think model resolution helper) |
 | `Think.getSystemPrompt` | `instructions` | Chat tab → Standing instructions | exposed (served via `role` context block in `configureContext`) |
 | `Think.getTools` | `tools.*` | Tools tab | exposed (returns tool-search tools + `search_history`; per-turn gating and `needsApproval` in `#turnTools`) |
-| `Think.configureSession` | `session.compactAfterTokens`, `session.keepRecentTokens`, `session.trigger` | Chat tab → Compaction | exposed (compaction summarizes with `model.fallbackId` and meters `compaction`) |
+| `Think.configureSession` | `session.compaction.enabled`, `session.compactAfterTokens`, `session.keepRecentTokens` | Chat tab → Compaction | exposed (arms Think 0.26 native compaction: `session.onCompaction(createCompactFunction(...))` + `session.compactAfter(compactAfterTokens)`; summaries come from `model.fallbackId` and meter `compaction`; the kill switch registers a no-op and disarms every layer) |
 | `Think.configure` | — | — | excluded (hare stores immutable versions in D1 `agent_versions`, not per-DO `configure()`) |
 | `Think.getConfig` | — | — | excluded (hare reads the active `AgentDefinitionV1` version from D1 each turn) |
 | `Think.getSkills` | `skills` (proposed) | — | planned C-code (skill catalog out of scope until extension tier) |
@@ -104,10 +104,10 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `Think.beforeToolCall` | — | — | platform (available for runtime tool interception; A14 tool approvals use AI SDK `needsApproval` in `#turnTools`) |
 | `Think.afterToolCall` | — | — | platform (available for runtime tool-result telemetry; output capping wraps `execute` in `#turnTools`) |
 | `Think.beforeStep` | — | — | platform (available for per-step preparation; spend step gate uses `TurnConfig.stopWhen`) |
-| `Think.onStepEnd` | — | — | platform (charges ledger `tokens` meter, records `answered_by` / `fallback`, marks compaction due) |
+| `Think.onStepEnd` | — | — | platform (charges ledger `tokens` meter, records `answered_by` / `fallback`) |
 | `Think.onStepFinish` | — | — | excluded (deprecated in Think; use `onStepEnd`) |
 | `Think.onChunk` | — | — | platform (internal streaming hook) |
-| `Think.onChatResponse` | — | — | platform (finalizes `hare_turns`, cleans billing maps, sends VAPID Web Push when no client is connected #454, runs `#compactIfDue`) |
+| `Think.onChatResponse` | — | — | platform (finalizes `hare_turns`, cleans billing maps, sends VAPID Web Push when no client is connected #454) |
 | `Think.onChatError` | — | — | platform (error shaping; client surfaces `SpendRefusedError` / `REFUSALS` notices) |
 | `Think.classifyChatError` | — | — | platform (`defaultContextOverflowClassifier`; A9 gateway budget-429 fatal classification hooks here) |
 | `Think.messages` | — | — | platform (runtime message view getter) |

@@ -35,9 +35,9 @@ describe('AgentDefinitionV1', () => {
 			requestTimeoutMs: 60_000,
 		})
 		expect(def.session).toEqual({
+			compaction: { enabled: true },
 			compactAfterTokens: 80_000,
 			keepRecentTokens: 20_000,
-			trigger: 'reported',
 			overflowGuardTokens: 100_000,
 		})
 		expect(def.loop.messageConcurrency).toBe('queue')

@@ -307,6 +307,17 @@
 		"session": {
 			"type": "object",
 			"properties": {
+				"compaction": {
+					"type": "object",
+					"properties": {
+						"enabled": {
+							"default": true,
+							"type": "boolean"
+						}
+					},
+					"required": ["enabled"],
+					"additionalProperties": false
+				},
 				"compactAfterTokens": {
 					"default": 80000,
 					"type": "integer",
@@ -318,11 +329,6 @@
 					"type": "integer",
 					"minimum": 1000,
 					"maximum": 1000000
-				},
-				"trigger": {
-					"default": "reported",
-					"type": "string",
-					"enum": ["reported", "estimate"]
 				},
 				"overflowGuardTokens": {
 					"default": 100000,
@@ -337,9 +343,13 @@
 							"maximum": 2000000
 						}
 					]
+				},
+				"trigger": {
+					"type": "string",
+					"enum": ["reported", "estimate"]
 				}
 			},
-			"required": ["compactAfterTokens", "keepRecentTokens", "trigger", "overflowGuardTokens"],
+			"required": ["compaction", "compactAfterTokens", "keepRecentTokens", "overflowGuardTokens"],
 			"additionalProperties": false
 		},
 		"loop": {

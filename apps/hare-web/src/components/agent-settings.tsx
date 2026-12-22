@@ -4,6 +4,8 @@
 import {
 	type AgentDefinition,
 	AgentDefinitionV1,
+	compactionSummary,
+	effectiveCompaction,
 	effectiveEffort,
 	effectivePromptCaching,
 	effectiveSampling,
@@ -903,8 +905,21 @@ export function AgentSettingsForm({
 								Long threads are summarized by the fallback model so they fit the context window.
 							</FieldDescription>
 							<FieldGroup>
+								<form.AppField name="session.compaction.enabled">
+									{(f) => (
+										<f.SwitchField
+											label="Compaction"
+											hint="Off keeps the whole history, so a long thread can overflow the model."
+										/>
+									)}
+								</form.AppField>
 								<form.AppField name="session.compactAfterTokens">
-									{(f) => <f.NumberField label="Compact after (tokens)" />}
+									{(f) => (
+										<f.NumberField
+											label="Compact after (tokens)"
+											hint="Measured by Think's own token estimate for the thread."
+										/>
+									)}
 								</form.AppField>
 								<form.AppField name="session.keepRecentTokens">
 									{(f) => (
@@ -914,25 +929,21 @@ export function AgentSettingsForm({
 										/>
 									)}
 								</form.AppField>
-								<form.AppField name="session.trigger">
-									{(f) => (
-										<f.SelectField
-											label="Measure by"
-											options={[
-												{ value: 'reported', label: "The model's reported input tokens" },
-												{ value: 'estimate', label: 'An estimate from the text' },
-											]}
-										/>
-									)}
-								</form.AppField>
 								<form.AppField name="session.overflowGuardTokens">
 									{(f) => (
 										<f.NumberField
 											label="Overflow guard (tokens)"
-											hint="Compact before a turn whose input would pass this. 0 turns it off."
+											hint="Compact before a step whose reported input would pass this. 0 turns it off."
 										/>
 									)}
 								</form.AppField>
+								<form.Subscribe selector={(s) => s.values.session}>
+									{(session) => (
+										<FieldDescription className="font-medium text-foreground/80">
+											{compactionSummary(effectiveCompaction(session))}
+										</FieldDescription>
+									)}
+								</form.Subscribe>
 							</FieldGroup>
 						</FieldSet>
 						<FieldSeparator className="my-6" />
