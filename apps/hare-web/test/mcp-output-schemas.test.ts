@@ -245,6 +245,9 @@ describe('MCP output schemas', () => {
 			organizationId,
 		)
 
+		// MCP connections.
+		await sample('getMcpConnections', { agentId }, organizationId)
+
 		// Webhooks.
 		await sample('getWebhookEndpoint', { agentId }, organizationId)
 		await sample('createOrRotateWebhookEndpoint', { agentId }, organizationId)
