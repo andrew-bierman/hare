@@ -2,9 +2,9 @@ import { usageOf } from './spend'
 
 /**
  * Whether a model step's reported input crossed the compaction trigger (Tern `tern.ts` `onStepEnd`).
- * The session's own trigger counts characters / 4 over stored messages, which undercounts JSON tool output
- * and ignores tool schemas; the model-reported input is the real size. Under `estimate` the session's own
- * trigger applies and this never fires.
+ * Kept because @cloudflare/think 0.26.0 `ThinkSession.compactAfter()` ignores `_options` (`tokenCounter`
+ * is deprecated) and only checks stamped per-row char/4 estimates, which undercount JSON tool output
+ * and ignore tool schemas. Under `estimate`, Think's own `compactAfter()` applies and this never fires.
  */
 export function compactionDue(
 	usage: unknown,
