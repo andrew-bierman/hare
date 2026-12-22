@@ -1,11 +1,11 @@
 // Browser SpeechRecognition (dictation) and speechSynthesis (read aloud) helpers.
 // Uses only free built-in browser APIs with SSR-safe feature detection.
 
-export interface SpeechRecognitionAlternativeLike {
+interface SpeechRecognitionAlternativeLike {
 	transcript: string
 }
 
-export interface SpeechRecognitionResultLike {
+interface SpeechRecognitionResultLike {
 	readonly length: number
 	readonly isFinal?: boolean
 	[index: number]: SpeechRecognitionAlternativeLike | undefined
@@ -16,11 +16,11 @@ export interface SpeechRecognitionResultListLike {
 	[index: number]: SpeechRecognitionResultLike | undefined
 }
 
-export interface SpeechRecognitionEventLike {
+interface SpeechRecognitionEventLike {
 	readonly results: SpeechRecognitionResultListLike
 }
 
-export interface SpeechRecognitionErrorEventLike {
+interface SpeechRecognitionErrorEventLike {
 	readonly error: string
 }
 

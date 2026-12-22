@@ -20,7 +20,7 @@ export function registerDraftFlush(flush: () => void): () => void {
 }
 
 /** Flush all registered drafts synchronously before a hard reload or document navigation. */
-export function flushDrafts(): void {
+function flushDrafts(): void {
 	for (const flush of draftFlushers) {
 		try {
 			flush()
@@ -36,7 +36,7 @@ export function isUpdatePending(): boolean {
 }
 
 /** Mark that a newer build is live. */
-export function markUpdateAvailable(): void {
+function markUpdateAvailable(): void {
 	updatePending = true
 }
 
@@ -51,7 +51,7 @@ export function reloadApp(href?: string): void {
 }
 
 /** Show one persistent toast offering to reload for the new build. */
-export function showUpdateToast(): void {
+function showUpdateToast(): void {
 	if (typeof window === 'undefined' || toastShown) return
 	toastShown = true
 	toast('A new version of Hare is available', {

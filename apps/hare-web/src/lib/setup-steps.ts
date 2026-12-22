@@ -19,7 +19,7 @@ export function isSetupStepSatisfied(
 	return false
 }
 
-export function describeSetupStep(step: SetupStep | (string & {})): {
+function describeSetupStep(step: SetupStep | (string & {})): {
 	title: string
 	description: string
 } {

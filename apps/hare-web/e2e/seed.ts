@@ -16,7 +16,7 @@ import fixture from '../../../packages/kit/test/fixtures/workers-ai-models.json'
 import { createAuth } from '../src/lib/auth'
 
 /** Where `vite dev` keeps local state under HARE_E2E (vite.config.ts). */
-export const E2E_STATE = '.wrangler/e2e'
+const E2E_STATE = '.wrangler/e2e'
 const POOL = `${E2E_STATE}/members.json`
 const CLAIMS = `${E2E_STATE}/claims`
 /** Members a run may claim: every test in both projects, retries and invitees, with room to spare. */
