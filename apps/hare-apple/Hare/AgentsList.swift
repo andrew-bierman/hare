@@ -58,6 +58,7 @@ struct AgentRow: View {
 		} icon: {
 			Image(systemName: agent.status == .active ? "person.crop.circle" : "pause.circle")
 		}
+		.accessibilityIdentifier("agent-row-\(agent.id)")
 	}
 }
 

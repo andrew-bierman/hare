@@ -40,6 +40,10 @@ xcodebuild -project Hare.xcodeproj -scheme Hare -jobs 3 -derivedDataPath ~/.cach
 # macOS
 xcodebuild -project Hare.xcodeproj -scheme Hare -jobs 3 -derivedDataPath ~/.cache/hare-apple/DerivedData \
   -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build
+
+# UI tests (HareUITests scheme; iPhone/iPad simulator or macOS)
+xcodebuild test -project Hare.xcodeproj -scheme HareUITests -configuration Debug \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGNING_ALLOWED=NO
 ```
 
 Open `Hare.xcodeproj` in Xcode to run it. Signing is automatic with the Bierman Collective team (`666HGMV2LU`);
