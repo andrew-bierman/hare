@@ -5,8 +5,11 @@ import {
 	type AgentDefinition,
 	AgentDefinitionV1,
 	effectiveEffort,
+	effectivePromptCaching,
+	effectiveSampling,
 	type McpApprovalMode,
 	mcpApprovalHint,
+	promptCachingLabel,
 	type ToolApprovalGroup,
 } from '@hare/definition'
 import {
@@ -318,6 +321,130 @@ export function AgentSettingsForm({
 							/>
 						)}
 					</form.AppField>
+					<form.Subscribe
+						selector={(s) => ({
+							modelId: s.values.model.id,
+							fallbackId: s.values.model.fallbackId,
+							sessionAffinity: s.values.model.sessionAffinity,
+							sampling: s.values.model.sampling,
+						})}
+					>
+						{({ modelId, fallbackId, sessionAffinity, sampling }) => {
+							const caching = effectivePromptCaching({ modelId, sessionAffinity })
+							const fallbackModel = options.chat.find((m) => m.id === fallbackId)
+							const fallbackEff = effectiveSampling({
+								modelId: fallbackId,
+								contextWindow: fallbackModel?.contextWindow ?? null,
+								sampling,
+							}).effective
+							return (
+								<>
+									<Field>
+										<FieldLabel>Effective prompt caching</FieldLabel>
+										<p className="text-muted-foreground text-xs">{promptCachingLabel(caching)}</p>
+									</Field>
+									<Field>
+										<FieldLabel>Sampling overrides</FieldLabel>
+										<p className="text-muted-foreground text-xs">
+											Leave blank for provider default. Applied per leg (primary and fallback) via
+											AI SDK defaultSettingsMiddleware.
+										</p>
+										<div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
+											{(
+												[
+													{
+														key: 'temperature',
+														label: 'Temperature',
+														min: 0,
+														max: 2,
+														step: 0.1,
+														placeholder: 'provider-default',
+													},
+													{
+														key: 'topP',
+														label: 'Top P',
+														min: 0,
+														max: 1,
+														step: 0.05,
+														placeholder: 'provider-default',
+													},
+													{
+														key: 'maxOutputTokens',
+														label: 'Max output tokens',
+														min: 64,
+														max: 131_072,
+														step: 64,
+														placeholder: 'provider-default',
+													},
+													{
+														key: 'presencePenalty',
+														label: 'Presence penalty',
+														min: -2,
+														max: 2,
+														step: 0.1,
+														placeholder: 'provider-default',
+													},
+													{
+														key: 'frequencyPenalty',
+														label: 'Frequency penalty',
+														min: -2,
+														max: 2,
+														step: 0.1,
+														placeholder: 'provider-default',
+													},
+													{
+														key: 'seed',
+														label: 'Seed',
+														min: 0,
+														max: 2_147_483_647,
+														step: 1,
+														placeholder: 'provider-default',
+													},
+												] as const
+											).map((item) => (
+												<form.Field key={item.key} name={`model.sampling.${item.key}`}>
+													{(field) => (
+														<div className="flex flex-col gap-1">
+															<label
+																htmlFor={`sampling-${item.key}`}
+																className="text-xs font-medium"
+															>
+																{item.label}
+															</label>
+															<Input
+																id={`sampling-${item.key}`}
+																type="number"
+																inputMode="decimal"
+																min={item.min}
+																max={item.max}
+																step={item.step}
+																placeholder={item.placeholder}
+																value={field.state.value === null ? '' : String(field.state.value)}
+																onChange={(e) => {
+																	const raw = e.target.value.trim()
+																	if (raw === '') {
+																		field.handleChange(null)
+																		return
+																	}
+																	const n = Number(raw)
+																	if (Number.isFinite(n)) field.handleChange(n)
+																}}
+															/>
+														</div>
+													)}
+												</form.Field>
+											))}
+										</div>
+										{fallbackEff.clamped.length > 0 && (
+											<p className="mt-2 text-amber-700 text-xs dark:text-amber-400">
+												Clamped on fallback ({fallbackId}): {fallbackEff.clamped.join(', ')}
+											</p>
+										)}
+									</Field>
+								</>
+							)
+						}}
+					</form.Subscribe>
 				</>
 			)}
 		</FieldGroup>

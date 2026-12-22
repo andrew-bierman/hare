@@ -280,6 +280,124 @@
 						"hasResponseSchema": {
 							"default": false,
 							"type": "boolean"
+						},
+						"promptCaching": {
+							"default": "unsupported",
+							"type": "string",
+							"enum": [
+								"replica-affinity",
+								"implicit-breakpoints",
+								"automatic",
+								"off",
+								"unsupported"
+							]
+						},
+						"sampling": {
+							"default": null,
+							"anyOf": [
+								{
+									"type": "object",
+									"properties": {
+										"primary": {
+											"type": "object",
+											"properties": {
+												"temperature": {
+													"type": ["number", "null"]
+												},
+												"topP": {
+													"type": ["number", "null"]
+												},
+												"maxOutputTokens": {
+													"type": ["number", "null"]
+												},
+												"presencePenalty": {
+													"type": ["number", "null"]
+												},
+												"frequencyPenalty": {
+													"type": ["number", "null"]
+												},
+												"seed": {
+													"type": ["number", "null"]
+												},
+												"stopSequences": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													}
+												},
+												"clamped": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													}
+												}
+											},
+											"required": [
+												"temperature",
+												"topP",
+												"maxOutputTokens",
+												"presencePenalty",
+												"frequencyPenalty",
+												"seed",
+												"stopSequences",
+												"clamped"
+											],
+											"additionalProperties": false
+										},
+										"fallback": {
+											"type": "object",
+											"properties": {
+												"temperature": {
+													"type": ["number", "null"]
+												},
+												"topP": {
+													"type": ["number", "null"]
+												},
+												"maxOutputTokens": {
+													"type": ["number", "null"]
+												},
+												"presencePenalty": {
+													"type": ["number", "null"]
+												},
+												"frequencyPenalty": {
+													"type": ["number", "null"]
+												},
+												"seed": {
+													"type": ["number", "null"]
+												},
+												"stopSequences": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													}
+												},
+												"clamped": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													}
+												}
+											},
+											"required": [
+												"temperature",
+												"topP",
+												"maxOutputTokens",
+												"presencePenalty",
+												"frequencyPenalty",
+												"seed",
+												"stopSequences",
+												"clamped"
+											],
+											"additionalProperties": false
+										}
+									},
+									"required": ["primary", "fallback"],
+									"additionalProperties": false
+								},
+								{
+									"type": "null"
+								}
+							]
 						}
 					},
 					"required": [
@@ -296,7 +414,9 @@
 						"gatewayEnabled",
 						"gatewayLogPayloads",
 						"gatewayMaxAttempts",
-						"hasResponseSchema"
+						"hasResponseSchema",
+						"promptCaching",
+						"sampling"
 					],
 					"additionalProperties": false
 				},

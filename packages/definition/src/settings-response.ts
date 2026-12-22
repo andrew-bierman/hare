@@ -1,5 +1,6 @@
 import { baseSettingsResponse, REASONING_EFFORTS } from '@hare/kit/browser'
 import { z } from 'zod'
+import { EffectiveLegSamplingSchema, PROMPT_CACHING_MODES } from './sampling'
 import { MESSAGE_CONCURRENCY, PROVIDER_DEFAULT } from './schema'
 
 /**
@@ -25,6 +26,14 @@ export const hareSettingsResponse = baseSettingsResponse.extend({
 			gatewayLogPayloads: z.boolean().default(false),
 			gatewayMaxAttempts: z.number().int().min(1).max(5).nullable().default(null),
 			hasResponseSchema: z.boolean().default(false),
+			promptCaching: z.enum(PROMPT_CACHING_MODES).default('unsupported'),
+			sampling: z
+				.object({
+					primary: EffectiveLegSamplingSchema,
+					fallback: EffectiveLegSamplingSchema,
+				})
+				.nullable()
+				.default(null),
 		})
 		.nullable()
 		.default(null),

@@ -48,9 +48,204 @@
 				"sessionAffinity": {
 					"default": true,
 					"type": "boolean"
+				},
+				"sampling": {
+					"type": "object",
+					"properties": {
+						"temperature": {
+							"default": null,
+							"anyOf": [
+								{
+									"type": "number",
+									"minimum": 0,
+									"maximum": 2
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"topP": {
+							"default": null,
+							"anyOf": [
+								{
+									"type": "number",
+									"minimum": 0,
+									"maximum": 1
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"topK": {
+							"default": null,
+							"anyOf": [
+								{
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 500
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"maxOutputTokens": {
+							"default": null,
+							"anyOf": [
+								{
+									"type": "integer",
+									"minimum": 64,
+									"maximum": 131072
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"presencePenalty": {
+							"default": null,
+							"anyOf": [
+								{
+									"type": "number",
+									"minimum": -2,
+									"maximum": 2
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"frequencyPenalty": {
+							"default": null,
+							"anyOf": [
+								{
+									"type": "number",
+									"minimum": -2,
+									"maximum": 2
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"seed": {
+							"default": null,
+							"anyOf": [
+								{
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 2147483647
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"stopSequences": {
+							"default": [],
+							"maxItems": 4,
+							"type": "array",
+							"items": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 64
+							}
+						}
+					},
+					"required": [
+						"temperature",
+						"topP",
+						"topK",
+						"maxOutputTokens",
+						"presencePenalty",
+						"frequencyPenalty",
+						"seed",
+						"stopSequences"
+					],
+					"additionalProperties": false
+				},
+				"providerOptions": {
+					"type": "object",
+					"properties": {
+						"anthropic": {
+							"type": "object",
+							"properties": {
+								"thinkingBudgetTokens": {
+									"default": null,
+									"anyOf": [
+										{
+											"type": "integer",
+											"minimum": 1024,
+											"maximum": 64000
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": ["thinkingBudgetTokens"],
+							"additionalProperties": false
+						},
+						"openai": {
+							"type": "object",
+							"properties": {
+								"parallelToolCalls": {
+									"default": null,
+									"type": ["boolean", "null"]
+								},
+								"textVerbosity": {
+									"default": null,
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": ["low", "medium", "high"]
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": ["parallelToolCalls", "textVerbosity"],
+							"additionalProperties": false
+						},
+						"google": {
+							"type": "object",
+							"properties": {
+								"thinkingBudget": {
+									"default": null,
+									"anyOf": [
+										{
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 32768
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": ["thinkingBudget"],
+							"additionalProperties": false
+						}
+					},
+					"required": ["anthropic", "openai", "google"],
+					"additionalProperties": false
 				}
 			},
-			"required": ["id", "fallbackId", "reasoningEffort", "requestTimeoutMs", "sessionAffinity"],
+			"required": [
+				"id",
+				"fallbackId",
+				"reasoningEffort",
+				"requestTimeoutMs",
+				"sessionAffinity",
+				"sampling",
+				"providerOptions"
+			],
 			"additionalProperties": false
 		},
 		"instructions": {

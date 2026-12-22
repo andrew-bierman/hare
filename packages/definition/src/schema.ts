@@ -8,6 +8,7 @@ import {
 	VOICE_TURN_INSTRUCTIONS,
 } from '@hare/kit/browser'
 import { z } from 'zod'
+import { ModelProviderOptions, ModelSampling } from './sampling'
 
 export { CAP_MODES, type CapMode }
 
@@ -92,6 +93,10 @@ export const AgentDefinitionV1 = z
 			requestTimeoutMs: z.number().int().min(10_000).max(300_000).default(60_000),
 			/** Prefix-cache reuse on Workers AI across replicas. */
 			sessionAffinity: z.boolean().default(true),
+			/** Optional per-agent sampling overrides, applied per leg via `defaultSettingsMiddleware`. */
+			sampling: ModelSampling,
+			/** Per-vendor provider options (`cloudflare` is intentionally withheld). */
+			providerOptions: ModelProviderOptions,
 		}),
 		/** The read-only `role` context block. */
 		instructions: z.string().max(32_000),

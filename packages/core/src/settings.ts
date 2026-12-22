@@ -12,6 +12,7 @@ import {
 	type CatalogModel,
 	effectiveEffort,
 	mcpUrlProblem,
+	samplingProblem,
 } from '@hare/definition'
 import {
 	isTimeZone,
@@ -184,6 +185,14 @@ export async function saveAgentVersion(options: {
 	const effort = def.model.reasoningEffort
 	if (effort !== 'provider-default' && !chat.efforts.includes(effort))
 		throw bad(`${chat.label} does not take reasoning effort "${effort}".`)
+	const samplingIssue = samplingProblem({
+		modelId: def.model.id,
+		label: chat.label,
+		contextWindow: chat.contextWindow,
+		sampling: def.model.sampling,
+		providerOptions: def.model.providerOptions,
+	})
+	if (samplingIssue) throw bad(samplingIssue)
 	const tts = catalog.tts.find((m) => m.id === def.voice.tts.model)
 	if (!tts) throw bad('That text-to-speech model is not offered.')
 	if (!tts.speakers.includes(def.voice.tts.speaker))
