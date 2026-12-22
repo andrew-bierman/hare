@@ -736,6 +736,16 @@ const CUSTOM_PROVIDER_PAGE_SIZE = 100
 /** A guard against a listing that never stops paging. */
 const MAX_CUSTOM_PROVIDER_PAGES = 10
 
+/** A failed account-scoped AI Gateway listing; carries only the status, never a body or token. */
+class GatewayListingError extends Error {
+	constructor(
+		name: string,
+		readonly status: number,
+	) {
+		super(`AI Gateway ${name} request failed with status ${status}`)
+	}
+}
+
 /** Every page of an account-scoped AI Gateway listing, or a throw naming the failed request. */
 async function fetchGatewayListing(options: {
 	url: string
@@ -750,7 +760,7 @@ async function fetchGatewayListing(options: {
 			{ headers: { authorization: `Bearer ${options.apiToken}` } },
 		)
 		if (!res.ok) {
-			throw new Error(`AI Gateway ${options.name} request failed with status ${res.status}`)
+			throw new GatewayListingError(options.name, res.status)
 		}
 		const batch = resultList(await res.json())
 		list.push(...batch)
@@ -795,12 +805,31 @@ export async function fetchGatewayCustomProviderCosts(options: {
 	return parseGatewayCustomProviderCosts(list)
 }
 
+/** Runs an optional custom provider listing, logging only its status when it fails. */
+async function optionalGatewayListing<T>(options: {
+	name: string
+	load: () => Promise<T>
+	fallback: T
+}): Promise<T> {
+	try {
+		return await options.load()
+	} catch (error) {
+		const status = error instanceof GatewayListingError ? ` with status ${error.status}` : ''
+		console.warn(
+			`AI Gateway ${options.name} request failed${status}; continuing without custom provider models`,
+		)
+		return options.fallback
+	}
+}
+
 /**
  * Fetches live chat models for a single named AI Gateway: the gateway's catalog
  * models, plus the account's custom provider models, which the catalog endpoints
  * do not list because they publish only public models. Refuses blank or `default`
- * gateway ids so the catch-all gateway is never queried. Throws when any request
- * fails, so the caller keeps its last good gateway models and logs why.
+ * gateway ids so the catch-all gateway is never queried. Throws only when the
+ * gateway catalog request fails, so the caller keeps its last good gateway models
+ * and logs why; a failed custom provider listing logs its status and contributes
+ * no custom models while the public gateway catalog still refreshes.
  */
 export async function fetchGatewayCatalog(options: {
 	accountId: string
@@ -821,15 +850,25 @@ export async function fetchGatewayCatalog(options: {
 			}
 			return parseGatewayCatalog(await res.json())
 		}),
-		fetchGatewayCustomProviders({
-			accountId: options.accountId,
-			apiToken: options.apiToken,
-			fetch: send,
+		optionalGatewayListing({
+			name: 'custom providers',
+			load: () =>
+				fetchGatewayCustomProviders({
+					accountId: options.accountId,
+					apiToken: options.apiToken,
+					fetch: send,
+				}),
+			fallback: [] as GatewayCustomProvider[],
 		}),
-		fetchGatewayCustomProviderCosts({
-			accountId: options.accountId,
-			apiToken: options.apiToken,
-			fetch: send,
+		optionalGatewayListing({
+			name: 'custom provider pricing rules',
+			load: () =>
+				fetchGatewayCustomProviderCosts({
+					accountId: options.accountId,
+					apiToken: options.apiToken,
+					fetch: send,
+				}),
+			fallback: [] as GatewayCustomProviderPrice[],
 		}),
 	])
 	return withCustomProviderModels(catalog, customProviderModels({ providers, prices: costs }))

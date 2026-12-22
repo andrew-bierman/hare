@@ -527,7 +527,7 @@ describe('AI Gateway custom providers', () => {
 		])
 	})
 
-	it('lists custom provider models with the gateway catalog and fails loudly when a listing does', async () => {
+	it('lists custom provider models with the gateway catalog', async () => {
 		const requested: string[] = []
 		const models = await fetchGatewayCatalog({
 			accountId: 'acc-1',
@@ -575,14 +575,54 @@ describe('AI Gateway custom providers', () => {
 			'custom-minimax/abab6.5s-chat',
 		])
 		expect(models[1]).toMatchObject({ price: { input: 0.3, cachedInput: 0.3, output: 1.2 } })
+	})
 
+	it('keeps the gateway catalog when the custom providers request returns 403', async () => {
+		const models = await fetchGatewayCatalog({
+			accountId: 'acc-1',
+			apiToken: 'tok-1',
+			gatewayId: 'hare',
+			fetch: (input) => {
+				const url = urlOf(input)
+				if (url.includes('/custom-providers')) return json({ success: false }, 403)
+				return json({ result: [{ id: 'anthropic/test-model', pricing: { input: 3, output: 15 } }] })
+			},
+		})
+		expect(models.map((m) => m.id)).toEqual(['anthropic/test-model'])
+	})
+
+	it('keeps the gateway catalog when the custom provider costs request returns 500', async () => {
+		const requested: string[] = []
+		const models = await fetchGatewayCatalog({
+			accountId: 'acc-1',
+			apiToken: 'tok-1',
+			gatewayId: 'hare',
+			fetch: (input) => {
+				const url = urlOf(input)
+				requested.push(url)
+				if (url.includes('/custom-providers/costs')) return json({ success: false }, 500)
+				if (url.includes('/custom-providers')) {
+					return json({
+						result: [{ id: 'prov-1', name: 'MiniMax', slug: 'minimax', enable: true }],
+					})
+				}
+				return json({ result: [{ id: 'anthropic/test-model', pricing: { input: 3, output: 15 } }] })
+			},
+		})
+		expect(models.map((m) => m.id)).toEqual(['anthropic/test-model'])
+		expect(requested).toContain(
+			'https://api.cloudflare.com/client/v4/accounts/acc-1/ai-gateway/custom-providers/costs?enable=true&per_page=100&page=1',
+		)
+	})
+
+	it('still throws when the gateway catalog request itself fails', async () => {
 		await expect(
 			fetchGatewayCatalog({
 				accountId: 'acc-1',
 				apiToken: 'tok-1',
 				gatewayId: 'hare',
-				fetch: (input) => json({}, urlOf(input).includes('/custom-providers') ? 403 : 200),
+				fetch: (input) => json({ success: false }, urlOf(input).includes('/models') ? 502 : 200),
 			}),
-		).rejects.toThrow(/custom providers request failed with status 403/)
+		).rejects.toThrow(/catalog request failed with status 502/)
 	})
 })
