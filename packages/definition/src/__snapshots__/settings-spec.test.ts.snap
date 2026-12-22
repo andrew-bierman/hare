@@ -387,6 +387,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "section-chat-0",
         "section-chat-1",
         "section-chat-2",
+        "section-chat-3",
       ],
       "props": {
         "title": "Chat",
@@ -430,6 +431,13 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "type": "Page",
     },
+    "responseSchema": {
+      "props": {
+        "hint": "Optional draft 2020-12 or draft-07 JSON Schema (root object or array, max 16 KiB) enforced on scheduled, webhook event, API, and sub-agent runs.",
+        "label": "Response schema (JSON Schema)",
+      },
+      "type": "Unknown",
+    },
     "section-chat-0": {
       "children": [
         "instructions",
@@ -464,6 +472,16 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       "props": {
         "footer": "Long threads are summarized by the fallback model so they fit the context window.",
         "title": "Compaction",
+      },
+      "type": "Section",
+    },
+    "section-chat-3": {
+      "children": [
+        "responseSchema",
+      ],
+      "props": {
+        "footer": "Interactive chat and voice replies always stay plain text.",
+        "title": "Structured output",
       },
       "type": "Section",
     },
@@ -888,6 +906,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "sessionAffinity": true,
       },
       "name": "A",
+      "responseSchema": null,
       "schedules": {
         "enabled": true,
         "maxPerAgent": 10,

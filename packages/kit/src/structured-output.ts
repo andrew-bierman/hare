@@ -1,0 +1,172 @@
+// Server-side responseSchema validation and AI SDK Output builder (workerd-safe via @cfworker/json-schema).
+import { type Schema, type SchemaDraft, Validator } from '@cfworker/json-schema'
+import { jsonSchema, Output } from 'ai'
+import { type ResponseJsonSchema, responseSchemaProblem } from './structured-output-schema'
+
+export * from './structured-output-schema'
+
+function draftFor(schema: ResponseJsonSchema): SchemaDraft {
+	const declared = schema.$schema
+	if (typeof declared === 'string') {
+		if (declared.includes('draft-07')) return '7'
+		if (declared.includes('2019-09')) return '2019-09'
+		if (declared.includes('draft-04')) return '4'
+	}
+	return '2020-12'
+}
+
+function unescapePointerToken(token: string): string {
+	return token.replace(/~1/g, '/').replace(/~0/g, '~')
+}
+
+function resolveLocalPointer(root: ResponseJsonSchema, ref: string): boolean {
+	if (ref === '#') return true
+	if (!ref.startsWith('#/')) return false
+	const parts = ref.slice(2).split('/').map(unescapePointerToken)
+	let cur: unknown = root
+	for (const part of parts) {
+		if (Array.isArray(cur)) {
+			const idx = Number(part)
+			if (!Number.isInteger(idx) || idx < 0 || idx >= cur.length) return false
+			cur = cur[idx]
+		} else if (typeof cur === 'object' && cur !== null && Object.hasOwn(cur, part)) {
+			cur = (cur as Record<string, unknown>)[part]
+		} else {
+			return false
+		}
+	}
+	return cur !== undefined
+}
+
+function findUnresolvedRef(root: ResponseJsonSchema, value: unknown): string | null {
+	if (Array.isArray(value)) {
+		for (const item of value) {
+			const bad = findUnresolvedRef(root, item)
+			if (bad) return bad
+		}
+		return null
+	}
+	if (typeof value !== 'object' || value === null) return null
+	const record = value as Record<string, unknown>
+	if (typeof record.$ref === 'string' && !resolveLocalPointer(root, record.$ref)) {
+		return record.$ref
+	}
+	for (const entry of Object.values(record)) {
+		const bad = findUnresolvedRef(root, entry)
+		if (bad) return bad
+	}
+	return null
+}
+
+function formatValidationError(
+	errors: ReadonlyArray<{ instanceLocation: string; error: string }>,
+	fallback: string,
+): Error {
+	const first = errors[0]
+	return new Error(first ? `${first.instanceLocation || '/'}: ${first.error}` : fallback)
+}
+
+/**
+ * Validates a `responseSchema` for save-time acceptance:
+ * structural limits (`responseSchemaProblem`), local JSON Pointer `$ref` resolution,
+ * and workerd-safe compilation with `@cfworker/json-schema`.
+ */
+export function validateResponseSchema(
+	raw: unknown,
+): { ok: true; schema: ResponseJsonSchema } | { ok: false; error: string } {
+	const problem = responseSchemaProblem(raw)
+	if (problem) return { ok: false, error: problem }
+	const schema = raw as ResponseJsonSchema
+
+	const missingRef = findUnresolvedRef(schema, schema)
+	if (missingRef) {
+		return { ok: false, error: `Unresolved local $ref "${missingRef}".` }
+	}
+
+	try {
+		const draft = draftFor(schema)
+		const validator = new Validator(schema as Schema, draft, false)
+		// Run a trivial probe so any lazily-compiled keyword/regex errors surface at save time.
+		validator.validate(schema.type === 'array' ? [] : {})
+	} catch (err) {
+		return {
+			ok: false,
+			error: `Invalid JSON Schema: ${err instanceof Error ? err.message : String(err)}`,
+		}
+	}
+
+	return { ok: true, schema }
+}
+
+/**
+ * Validates a runtime value against a `responseSchema` using `@cfworker/json-schema`.
+ */
+export function validateStructuredValue(
+	schema: ResponseJsonSchema,
+	value: unknown,
+): { valid: true } | { valid: false; error: string } {
+	const validator = new Validator(schema as Schema, draftFor(schema), false)
+	const result = validator.validate(value)
+	if (result.valid) return { valid: true }
+	const first = result.errors[0]
+	return {
+		valid: false,
+		error: first
+			? `${first.instanceLocation || '/'}: ${first.error}`
+			: 'Output does not match schema',
+	}
+}
+
+/**
+ * Builds an AI SDK `Output` spec for Think's `TurnConfig.output` from an agent's `responseSchema`.
+ * Root `type: "object"` maps to `Output.object`; root `type: "array"` maps to `Output.array`.
+ * Runtime validation runs via `@cfworker/json-schema` so invalid model output fails the turn
+ * instead of being silently coerced.
+ */
+export function buildStructuredOutput(schema: ResponseJsonSchema) {
+	const draft = draftFor(schema)
+	if (schema.type === 'array') {
+		const rawItems = (schema.items ?? {}) as Record<string, unknown>
+		const elementSchema: ResponseJsonSchema = {
+			...rawItems,
+			...(schema.$defs ? { $defs: schema.$defs } : {}),
+			...(schema.definitions ? { definitions: schema.definitions } : {}),
+		}
+		const elementValidator = new Validator(elementSchema as Schema, draft, false)
+		const minItems = typeof schema.minItems === 'number' ? schema.minItems : undefined
+		const maxItems = typeof schema.maxItems === 'number' ? schema.maxItems : undefined
+		return Output.array({
+			name: 'agent_response',
+			...(minItems !== undefined ? { minItems } : {}),
+			...(maxItems !== undefined ? { maxItems } : {}),
+			element: jsonSchema<unknown>(elementSchema as Parameters<typeof jsonSchema>[0], {
+				validate: (value) => {
+					const result = elementValidator.validate(value)
+					if (result.valid) return { success: true, value }
+					return {
+						success: false,
+						error: formatValidationError(
+							result.errors,
+							'Array element does not match response schema',
+						),
+					}
+				},
+			}),
+		})
+	}
+
+	const validator = new Validator(schema as Schema, draft, false)
+	return Output.object({
+		name: 'agent_response',
+		schema: jsonSchema<unknown>(schema as Parameters<typeof jsonSchema>[0], {
+			validate: (value) => {
+				const result = validator.validate(value)
+				if (result.valid) return { success: true, value }
+				return {
+					success: false,
+					error: formatValidationError(result.errors, 'Output does not match response schema'),
+				}
+			},
+		}),
+	})
+}

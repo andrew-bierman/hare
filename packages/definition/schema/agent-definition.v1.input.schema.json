@@ -455,6 +455,21 @@
 				}
 			},
 			"additionalProperties": false
+		},
+		"responseSchema": {
+			"default": null,
+			"anyOf": [
+				{
+					"type": "object",
+					"propertyNames": {
+						"type": "string"
+					},
+					"additionalProperties": {}
+				},
+				{
+					"type": "null"
+				}
+			]
 		}
 	},
 	"required": ["name", "model", "instructions"],

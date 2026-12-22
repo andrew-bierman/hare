@@ -12,6 +12,7 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
+		"@cfworker/json-schema": "4.1.1",
 		"agents": "catalog:",
 		"ai": "catalog:",
 		"cron-schedule": "6.0.0",

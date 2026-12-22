@@ -276,6 +276,10 @@
 									"type": "null"
 								}
 							]
+						},
+						"hasResponseSchema": {
+							"default": false,
+							"type": "boolean"
 						}
 					},
 					"required": [
@@ -291,7 +295,8 @@
 						"voiceEnabled",
 						"gatewayEnabled",
 						"gatewayLogPayloads",
-						"gatewayMaxAttempts"
+						"gatewayMaxAttempts",
+						"hasResponseSchema"
 					],
 					"additionalProperties": false
 				},

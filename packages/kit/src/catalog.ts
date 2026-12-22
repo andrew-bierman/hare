@@ -557,3 +557,15 @@ export async function fetchCatalog(ai: ModelSearch): Promise<FetchedCatalog> {
 export function catalogIsStale(fetchedAt: number | null, now = Date.now()) {
 	return fetchedAt === null || now - fetchedAt > CATALOG_MAX_AGE_MS
 }
+
+/**
+ * Model id prefixes known not to support JSON Schema `response_format`.
+ * Mirrors `agents@0.37.1` internal `quirksFor` (not exported from `agents`), where
+ * `@cf/mistralai/*` sets `jsonSchema: "unsupported"` and silently drops `response_format`.
+ */
+const UNSUPPORTED_STRUCTURED_OUTPUT_PREFIXES = ['@cf/mistralai/'] as const
+
+/** Whether the given model supports structured JSON Schema `response_format`. */
+export function supportsStructuredOutput(modelId: string): boolean {
+	return !UNSUPPORTED_STRUCTURED_OUTPUT_PREFIXES.some((prefix) => modelId.startsWith(prefix))
+}

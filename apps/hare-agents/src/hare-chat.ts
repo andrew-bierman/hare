@@ -9,6 +9,7 @@ import {
 	type ThinkSession,
 	type TurnConfig,
 	type TurnContext,
+	type TurnResult,
 } from '@cloudflare/think'
 import {
 	type AgentTurnRow,
@@ -42,7 +43,9 @@ import {
 	parseDefinition,
 } from '@hare/definition'
 import {
+	API_CHANNEL,
 	answeringModel,
+	buildStructuredOutput,
 	capToolResult,
 	chargeMicroUsd,
 	checkReminderLimit,
@@ -59,6 +62,7 @@ import {
 	type HistoryPageRequest,
 	hasInlineTimezone,
 	isIntervalScheduleExpression,
+	isNonChatTurn,
 	MAX_SEARCH_LIMIT,
 	messageTimes,
 	NOVA3_STT_MODEL_ID,
@@ -359,6 +363,9 @@ export class HareChat extends VoiceThink<Env> {
 	#billing = new Map<string, TurnBilling>()
 	/** Steps already charged, by `{turn}:{step}`, so the step gate does not count one twice. */
 	#chargedSteps = new Set<string>()
+	/** Turns that attached `TurnConfig.output`, keyed by requestId. */
+	#structuredTurns = new Map<string, { wait: boolean }>()
+	#waitTurn = false
 	#turnTableReady = false
 	#pendingEventsReady = false
 	/** What tool search reaches this turn; replaced in beforeTurn before any tool runs. */
@@ -1884,6 +1891,16 @@ export class HareChat extends VoiceThink<Env> {
 			await this.mcp.waitForConnections({ timeout: def.mcp.connectTimeoutMs })
 		const config = await super.beforeTurn(ctx)
 		const tools = this.#turnTools(ctx, def, config?.activeTools)
+		const nonChat = isNonChatTurn({
+			trigger: ctx.trigger,
+			channel: this.activeTurn?.channel,
+			voiceChannel: VOICE_CHANNEL,
+		})
+		const structuredOutput =
+			nonChat && def.responseSchema !== null ? buildStructuredOutput(def.responseSchema) : undefined
+		if (turn && structuredOutput) {
+			this.#structuredTurns.set(turn, { wait: this.#waitTurn })
+		}
 		// Step gate: after each charged step, stop when the balance or a cap is exhausted. A step starts only with
 		// a positive balance, so the overdraft is at most one step per turn in flight.
 		// Think checks stop conditions as a step settles, before onStepEnd charges it, so the gate counts that
@@ -1912,6 +1929,7 @@ export class HareChat extends VoiceThink<Env> {
 			// Mirror requestTimeoutMs onto AI SDK timeout when no AI Gateway is configured (self-host parity).
 			...(!resolveGatewayId(this.env) && { timeout: { firstChunkMs: def.model.requestTimeoutMs } }),
 			stopWhen: [...(config?.stopWhen ? [config.stopWhen].flat() : []), stepGate],
+			...(structuredOutput !== undefined ? { output: structuredOutput } : {}),
 		}
 	}
 
@@ -1961,9 +1979,22 @@ export class HareChat extends VoiceThink<Env> {
 			this.#billing.delete(result.requestId)
 			for (const key of this.#chargedSteps)
 				if (key.startsWith(`${result.requestId}:`)) this.#chargedSteps.delete(key)
+			const structured = this.#structuredTurns.get(result.requestId)
+			this.#structuredTurns.delete(result.requestId)
+			let structuredJson: string | null = null
+			if (structured && !structured.wait && result.status === 'completed') {
+				const output = this.harness.operationOutput(this.harness.session().id, result.requestId)
+				if (output !== undefined) structuredJson = JSON.stringify(output)
+			}
 			this.#ensureTurnTable()
-			this.sql`UPDATE hare_turns SET status = ${result.status}, ended_at = ${Date.now()}
-				WHERE request_id = ${result.requestId}`
+			if (structuredJson !== null) {
+				this.sql`UPDATE hare_turns SET status = ${result.status}, ended_at = ${Date.now()},
+					structured_output = ${structuredJson}
+					WHERE request_id = ${result.requestId}`
+			} else {
+				this.sql`UPDATE hare_turns SET status = ${result.status}, ended_at = ${Date.now()}
+					WHERE request_id = ${result.requestId}`
+			}
 		} finally {
 			await this.#compactIfDue()
 		}
@@ -2039,13 +2070,15 @@ export class HareChat extends VoiceThink<Env> {
 			request_id TEXT PRIMARY KEY, version_id TEXT NOT NULL, model TEXT NOT NULL,
 			answered_by TEXT, fallback INTEGER NOT NULL DEFAULT 0, status TEXT,
 			started_at INTEGER NOT NULL, ended_at INTEGER, cost_micro_usd INTEGER NOT NULL DEFAULT 0,
-			origin TEXT NOT NULL DEFAULT 'user')`
+			origin TEXT NOT NULL DEFAULT 'user', structured_output TEXT)`
 		// Tables made before the ledger lack the cost column.
 		const columns = this.sql<{ name: string }>`PRAGMA table_info(hare_turns)`
 		if (!columns.some((c) => c.name === 'cost_micro_usd'))
 			this.sql`ALTER TABLE hare_turns ADD COLUMN cost_micro_usd INTEGER NOT NULL DEFAULT 0`
 		if (!columns.some((c) => c.name === 'origin'))
 			this.sql`ALTER TABLE hare_turns ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'`
+		if (!columns.some((c) => c.name === 'structured_output'))
+			this.sql`ALTER TABLE hare_turns ADD COLUMN structured_output TEXT`
 		this.#turnTableReady = true
 	}
 
@@ -2068,12 +2101,63 @@ export class HareChat extends VoiceThink<Env> {
 			endedAt: number | null
 			costMicroUsd: number
 			origin: TurnOrigin
+			structuredOutput: string | null
 		}>`SELECT request_id AS requestId, version_id AS versionId, model, answered_by AS answeredBy,
-			fallback, status, started_at AS startedAt, ended_at AS endedAt, cost_micro_usd AS costMicroUsd, origin
+			fallback, status, started_at AS startedAt, ended_at AS endedAt, cost_micro_usd AS costMicroUsd,
+			origin, structured_output AS structuredOutput
 			FROM hare_turns ORDER BY started_at DESC LIMIT ${n}`.map((t) => ({
 			...t,
 			fallback: t.fallback === 1,
+			structuredOutput:
+				t.structuredOutput !== null ? (JSON.parse(t.structuredOutput) as unknown) : null,
 		}))
+	}
+
+	/**
+	 * Runs a non-chat API turn (`channel: 'api'`), enforcing `def.responseSchema` when defined.
+	 * Invalid model output surfaces as `status: 'error'` rather than being silently coerced.
+	 */
+	async runAgentTurn(input: { prompt: string; idempotencyKey?: string }) {
+		this.#waitTurn = true
+		let waitResult: TurnResult
+		try {
+			waitResult = await this.runTurn({
+				mode: 'wait',
+				input: input.prompt,
+				channel: API_CHANNEL,
+				...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+			})
+		} finally {
+			this.#waitTurn = false
+		}
+		if (waitResult.status === 'completed' && waitResult.output !== undefined) {
+			this.#ensureTurnTable()
+			this.sql`UPDATE hare_turns SET structured_output = ${JSON.stringify(waitResult.output)}
+				WHERE request_id = ${waitResult.requestId}`
+		}
+		this.#ensureTurnTable()
+		const [turnRow] = this.sql<{
+			model: string
+			answeredBy: string | null
+			fallback: number
+			costMicroUsd: number
+		}>`SELECT model, answered_by AS answeredBy, fallback, cost_micro_usd AS costMicroUsd
+			FROM hare_turns WHERE request_id = ${waitResult.requestId} LIMIT 1`
+		const text =
+			waitResult.message?.parts
+				.filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+				.map((p) => p.text)
+				.join('') ?? ''
+		return {
+			requestId: waitResult.requestId,
+			status: waitResult.status,
+			text,
+			output: waitResult.output ?? null,
+			model: turnRow?.model ?? null,
+			answeredBy: turnRow?.answeredBy ?? null,
+			fallback: turnRow ? turnRow.fallback === 1 : false,
+			costMicroUsd: turnRow?.costMicroUsd ?? 0,
+		}
 	}
 
 	/** The models offered, each with the effort actually sent, and the active definition as it runs (L1). */
@@ -2133,6 +2217,7 @@ export class HareChat extends VoiceThink<Env> {
 					resolveGatewayId(this.env) && loaded.def.model.fallbackId !== loaded.def.model.id
 						? 1
 						: null,
+				hasResponseSchema: loaded.def.responseSchema !== null,
 			},
 		}
 	}

@@ -13,7 +13,12 @@ import {
 	effectiveEffort,
 	mcpUrlProblem,
 } from '@hare/definition'
-import { isTimeZone, type ModelSearch } from '@hare/kit'
+import {
+	isTimeZone,
+	type ModelSearch,
+	supportsStructuredOutput,
+	validateResponseSchema,
+} from '@hare/kit'
 import { REASONING_EFFORTS } from '@hare/kit/browser'
 import { getTemplate, SETUP_STEPS } from '@hare/templates'
 import { and, eq, inArray, max } from 'drizzle-orm'
@@ -162,8 +167,20 @@ export async function saveAgentVersion(options: {
 
 	const chat = catalog.chat.find((m) => m.id === def.model.id)
 	if (!chat) throw bad('That chat model is not offered.')
-	if (!catalog.chat.some((m) => m.id === def.model.fallbackId))
-		throw bad('That fallback model is not offered.')
+	const fallback = catalog.chat.find((m) => m.id === def.model.fallbackId)
+	if (!fallback) throw bad('That fallback model is not offered.')
+	if (def.responseSchema !== null) {
+		const validated = validateResponseSchema(def.responseSchema)
+		if (!validated.ok) throw bad(`Response schema: ${validated.error}`)
+		if (!supportsStructuredOutput(def.model.id)) {
+			throw bad(`${chat.label} does not support structured output (responseSchema).`)
+		}
+		if (!supportsStructuredOutput(def.model.fallbackId)) {
+			throw bad(
+				`Fallback model ${fallback.label} does not support structured output (responseSchema).`,
+			)
+		}
+	}
 	const effort = def.model.reasoningEffort
 	if (effort !== 'provider-default' && !chat.efforts.includes(effort))
 		throw bad(`${chat.label} does not take reasoning effort "${effort}".`)

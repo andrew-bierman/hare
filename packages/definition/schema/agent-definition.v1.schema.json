@@ -472,6 +472,21 @@
 			},
 			"required": ["enabled", "maxPerAgent", "minIntervalMinutes"],
 			"additionalProperties": false
+		},
+		"responseSchema": {
+			"default": null,
+			"anyOf": [
+				{
+					"type": "object",
+					"propertyNames": {
+						"type": "string"
+					},
+					"additionalProperties": {}
+				},
+				{
+					"type": "null"
+				}
+			]
 		}
 	},
 	"required": [
@@ -491,7 +506,8 @@
 		"limits",
 		"subAgents",
 		"timezone",
-		"schedules"
+		"schedules",
+		"responseSchema"
 	],
 	"additionalProperties": false,
 	"title": "Hare agent definition v1",

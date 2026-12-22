@@ -4,6 +4,7 @@ import {
 	isTimeZone,
 	REASONING_EFFORTS,
 	type ReasoningEffort,
+	responseSchemaProblem,
 	VOICE_TURN_INSTRUCTIONS,
 } from '@hare/kit/browser'
 import { z } from 'zod'
@@ -67,6 +68,11 @@ const ModelId = z
 
 const tokens = (min: number, max: number, dflt: number) =>
 	z.number().int().min(min).max(max).default(dflt)
+
+export const ResponseJsonSchema = z.record(z.string(), z.unknown()).superRefine((value, ctx) => {
+	const problem = responseSchemaProblem(value)
+	if (problem) ctx.addIssue({ code: 'custom', message: problem })
+})
 
 // Every object is strict: keys hare withholds (gateway id, env, provider keys, hook timeouts) are rejected,
 // never silently stored. Objects with only defaulted fields use prefault({}) so a missing section parses.
@@ -225,6 +231,12 @@ export const AgentDefinitionV1 = z
 				minIntervalMinutes: z.number().int().min(1).max(60).default(5),
 			})
 			.prefault({}),
+		/**
+		 * Optional JSON Schema (draft 2020-12 or draft-07, root `object` or `array`) enforced via
+		 * Think `TurnConfig.output` on non-chat turns (scheduled, webhook event, API, sub-agent).
+		 * Interactive chat and voice turns always stay plain text.
+		 */
+		responseSchema: ResponseJsonSchema.nullable().default(null),
 	})
 	.meta({ title: 'Hare agent definition v1', description: 'hare.agent/v1' })
 
