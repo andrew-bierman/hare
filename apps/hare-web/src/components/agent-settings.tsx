@@ -90,7 +90,6 @@ import { callQuery, HareAgentProvider, useHareAgent } from '@/lib/hare-chat'
 type ChatModel = Settings['options']['chat'][number]
 type VoiceModel = Settings['options']['tts'][number]
 
-
 function contextText(tokens: number | null) {
 	if (!tokens) return null
 	return tokens >= 1_000_000

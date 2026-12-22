@@ -1,4 +1,3 @@
-
 import { isCustomProviderModelId } from '@hare/kit/browser'
 import type { CatalogModel } from './api-v1'
 import { agentDefinitionJsonSchema } from './json-schema'
@@ -22,7 +21,6 @@ export interface SettingsSpec {
 	elements: Record<string, SettingsElement>
 	state: { definition: AgentDefinition }
 }
-
 
 interface PickerOption {
 	value: string
