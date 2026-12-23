@@ -686,7 +686,7 @@ function ChatMessage({
 			</MessageContent>
 			{queued && <QueuedNote messageId={message.id} />}
 			{!streaming && !queued && (
-				<MessageActions className={message.role === 'user' ? 'justify-end' : undefined}>
+				<MessageActions className={message.role === 'user' ? 'flex-wrap justify-end' : 'flex-wrap'}>
 					{text && <CopyAction text={text} />}
 					{text && speech && (
 						<MessageAction
@@ -703,7 +703,11 @@ function ChatMessage({
 						</MessageAction>
 					)}
 					{time !== undefined && <MessageTime time={time} agentTimezone={agentTimezone} />}
-					{answeredBy && <span className="px-1 text-muted-foreground text-xs">{answeredBy}</span>}
+					{answeredBy && (
+						<span className="max-w-full truncate px-1 text-muted-foreground text-xs">
+							{answeredBy}
+						</span>
+					)}
 					{charged !== undefined && (
 						<span className="px-1 text-muted-foreground text-xs" title="Charged for this turn">
 							{formatMicroUsd(charged)}

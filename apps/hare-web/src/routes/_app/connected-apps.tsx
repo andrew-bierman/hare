@@ -12,7 +12,6 @@ import {
 	Item,
 	ItemActions,
 	ItemContent,
-	ItemDescription,
 	ItemGroup,
 	ItemMedia,
 	ItemTitle,
@@ -88,11 +87,11 @@ function ConnectedAppsPage() {
 									<PlugIcon className="size-4" />
 								</ItemMedia>
 								<ItemContent>
-									<ItemTitle>
-										{app.clientName ?? app.clientId}
+									<ItemTitle className="w-full">
+										<span className="truncate">{app.clientName ?? app.clientId}</span>
 										{app.clientDisabled ? <Badge variant="secondary">Disabled</Badge> : null}
 									</ItemTitle>
-									<ItemDescription className="space-y-1.5">
+									<div className="space-y-1.5">
 										<div className="flex flex-wrap gap-1.5">
 											{app.scopes.map((scope) => (
 												<Badge key={scope} variant="outline">
@@ -100,14 +99,14 @@ function ConnectedAppsPage() {
 												</Badge>
 											))}
 										</div>
-										<div className="text-xs text-muted-foreground">
+										<div className="break-words text-xs text-muted-foreground">
 											{app.organizationName
 												? `Organization: ${app.organizationName}`
 												: 'All organizations'}
 											{' · '}
 											Updated <LocalDateTime value={app.updatedAt} />
 										</div>
-									</ItemDescription>
+									</div>
 								</ItemContent>
 								<ItemActions>
 									<Button

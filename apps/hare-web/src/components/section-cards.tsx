@@ -111,7 +111,9 @@ export function SectionCards({
 						{turnsToday.toLocaleString('en-US')}
 					</CardTitle>
 					<CardAction>
-						<Badge variant="outline">{timeZone}</Badge>
+						<Badge variant="outline" className="max-w-full truncate">
+							{timeZone}
+						</Badge>
 					</CardAction>
 				</CardHeader>
 				<CardFooter className="flex-col items-start gap-1.5 text-sm">
