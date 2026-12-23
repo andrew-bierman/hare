@@ -4,6 +4,7 @@ import {
 	encryptMcpHeaderSecret,
 	mcpHeaderSecretAad,
 } from '../src/mcp-secrets'
+import * as kit from '../src'
 
 function base64Of(bytes: Uint8Array): string {
 	let binary = ''
@@ -28,6 +29,12 @@ function tamperBase64(value: string): string {
 }
 
 describe('MCP header secret envelope encryption', () => {
+	it('is re-exported from the package index', () => {
+		expect(kit.encryptMcpHeaderSecret).toBe(encryptMcpHeaderSecret)
+		expect(kit.decryptMcpHeaderSecret).toBe(decryptMcpHeaderSecret)
+		expect(kit.mcpHeaderSecretAad).toBe(mcpHeaderSecretAad)
+	})
+
 	const aad = mcpHeaderSecretAad({
 		organizationId: 'org_1',
 		agentId: 'agent_1',
