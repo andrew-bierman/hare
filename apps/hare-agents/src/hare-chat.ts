@@ -38,6 +38,12 @@ import {
 	approvalFor,
 	CODE_EXECUTION_TOOL_NAME,
 	type EffortSetting,
+	ELICITATION_ACTIONS,
+	ELICITATION_CLIENT_PARAM,
+	ELICITATION_FRAME,
+	ELICITATION_TIMEOUT_MS,
+	elicitationAllows,
+	elicitationCapability,
 	effectiveCompaction,
 	effectiveEffort,
 	effectiveFallbackEffort,
@@ -45,6 +51,7 @@ import {
 	effectiveSampling,
 	type hareSettingsResponse,
 	type McpServerStatus,
+	type McpElicitationMode,
 	type McpToolAnnotations,
 	type MilestoneMode,
 	type ModelProviderOptions,
@@ -52,6 +59,7 @@ import {
 	modelProviderOf,
 	type SubAgentMode,
 	mcpUrlProblem,
+	parseElicitation,
 	otlpEndpointProblem,
 	PROVIDER_DEFAULT,
 	parseDefinition,
@@ -101,7 +109,7 @@ import {
 	usageOf,
 	VOICE_TURN_INSTRUCTIONS,
 } from '@hare/kit'
-import { type Connection, callable, type Schedule } from 'agents'
+import { type Connection, type ConnectionContext, callable, type Schedule } from 'agents'
 import {
 	type AgentToolLifecycleResult,
 	type AgentToolRunInfo,
@@ -111,7 +119,7 @@ import {
 } from 'agents/agent-tools'
 import { Browser, browserRun } from 'agents/browser'
 import { browserTool } from 'agents/browser/ai-sdk'
-import type { ContextConfig } from 'agents/context'
+import { AgentContextProvider, type ContextConfig } from 'agents/context'
 import {
 	type DeclaredScheduleContext,
 	type DeclaredScheduleExpression,
@@ -147,6 +155,7 @@ import {
 } from 'ai'
 import { z } from 'zod'
 import { withoutScreenshots } from './browser'
+import { contextBlockKey, seededBlockProvider } from './context-blocks'
 import {
 	approvalProblem,
 	type CodeExecution,
@@ -159,6 +168,7 @@ import {
 	type GatewayMetadata,
 	resolveGatewayId,
 } from './gateway'
+import { type ElicitationAnswer, ElicitationBroker } from './elicitation'
 
 export type AgentUnavailableStatus = 'NOT_FOUND' | 'FORBIDDEN' | 'BAD_REQUEST'
 
@@ -628,6 +638,17 @@ export class HareChat extends VoiceThink<Env> {
 	/** The MCP reconcile in progress; the next one waits for it. */
 	#mcpSync: Promise<void> = Promise.resolve()
 	#mcpSecretStateReady = false
+	/** Each server's `elicitation` setting, as of the last MCP sync. */
+	#elicitationModes = new Map<string, McpElicitationMode>()
+	#elicitations = new ElicitationBroker({
+		canPrompt: () => !this.getConnections(ELICITATION_CLIENT_PARAM)[Symbol.iterator]().next().done,
+		publish: (pending) => {
+			const frame = JSON.stringify({ type: ELICITATION_FRAME, pending })
+			for (const connection of this.getConnections(ELICITATION_CLIENT_PARAM)) {
+				connection.send(frame)
+			}
+		},
+	})
 	/** Cached identity when this instance runs as a sub-agent child facet. */
 	#subAgentIdentity: SubAgentIdentity | undefined
 	#subAgentTableReady = false
@@ -813,7 +834,8 @@ export class HareChat extends VoiceThink<Env> {
 			? {
 					reactive: true,
 					...(compaction.overflowGuardTokens !== null && {
-						proactive: { maxInputTokens: compaction.overflowGuardTokens },
+						// Think fires at `headroom` (0.9 by default) of the limit; 1 makes it the number Settings shows.
+						proactive: { maxInputTokens: compaction.overflowGuardTokens, headroom: 1 },
 					}),
 				}
 			: undefined
@@ -1281,7 +1303,17 @@ export class HareChat extends VoiceThink<Env> {
 				label: block.label,
 				description: block.description,
 				maxTokens: block.maxTokens,
-				...(!block.writable && { provider: { get: async () => block.initial } }),
+				...(block.writable
+					? block.initial && {
+							provider: seededBlockProvider({
+								store: new AgentContextProvider(
+									this,
+									contextBlockKey({ label: block.label, sessionId: this.session.sessionId }),
+								),
+								initial: block.initial,
+							}),
+						}
+					: { provider: { get: async () => block.initial } }),
 			})
 		}
 		return blocks
@@ -1410,7 +1442,8 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		const tracing = this.#tracingInstance
 		const result = await generateText({
-			model: this.languageModel(this.#spec(fallback, null, false)),
+			// Sampling shapes the agent's replies. A summary must not end at a user's stop sequence or output cap.
+			model: this.languageModel({ ...this.#spec(fallback, null, false), sampling: undefined }),
 			prompt,
 			abortSignal: AbortSignal.timeout(COMPACTION_SUMMARY_TIMEOUT_MS),
 			...(tracing && {
@@ -1451,6 +1484,13 @@ export class HareChat extends VoiceThink<Env> {
 		})
 	}
 
+	override async getConnectionTags(connection: Connection, ctx: ConnectionContext) {
+		const tags = await super.getConnectionTags(connection, ctx)
+		return new URL(ctx.request.url).searchParams.has(ELICITATION_CLIENT_PARAM)
+			? [...tags, ELICITATION_CLIENT_PARAM]
+			: [...tags]
+	}
+
 	override async onStart() {
 		await super.onStart()
 		this.mcp.configureOAuthCallback({
@@ -1471,6 +1511,79 @@ export class HareChat extends VoiceThink<Env> {
 			)
 		}
 		await this.#reconcileSchedulesOnStart()
+	}
+
+	/**
+	 * Registers the chat prompt handlers while any server may prompt. Each server is told only the modes
+	 * its setting allows; the check here also declines a server that asks for more than it was told.
+	 */
+	#configureElicitation(def: AgentDefinition) {
+		this.#elicitationModes = new Map(def.mcp.servers.map((s) => [s.name, s.elicitation]))
+		if (def.mcp.servers.every((s) => s.elicitation === 'off')) {
+			this.mcp.configureElicitationHandlers(undefined)
+			return
+		}
+		const handler =
+			(kind: 'form' | 'url') =>
+			async (request: { params: unknown }, serverId: string, signal?: AbortSignal) => {
+				const mode = this.#elicitationModes.get(serverId) ?? 'off'
+				const parsed = elicitationAllows(mode, kind) ? parseElicitation(request.params) : null
+				if (!parsed) return { action: 'decline' as const }
+				return this.#elicitations.ask({ server: serverId, request: parsed, signal })
+			}
+		this.mcp.configureElicitationHandlers({ form: handler('form'), url: handler('url') })
+	}
+
+	/**
+	 * A tool call to a server that may stop to ask the member something. The SDK's own tool gives a call
+	 * 60 s and ignores the turn's abort; this one waits out the prompt, and Stop ends it, so a stopped
+	 * server cannot ask again.
+	 */
+	async #callElicitingTool({
+		serverId,
+		tool,
+		input,
+		signal,
+	}: {
+		serverId: string
+		tool: string
+		input: unknown
+		signal?: AbortSignal
+	}) {
+		const cancel = () => this.#elicitations.cancel(serverId)
+		signal?.addEventListener('abort', cancel)
+		try {
+			const result = await this.mcp.callTool(
+				{ serverId, name: tool, arguments: input as Record<string, unknown> },
+				{ signal, timeout: ELICITATION_TIMEOUT_MS + 60_000 },
+			)
+			if (result.isError) {
+				const [first] = result.content as Array<{ type: string; text?: string }>
+				throw new Error((first?.type === 'text' && first.text) || 'Tool call failed')
+			}
+			return result
+		} catch (error) {
+			// A call that ended (timed out, say) takes its prompt with it.
+			cancel()
+			throw error
+		} finally {
+			signal?.removeEventListener('abort', cancel)
+		}
+	}
+
+	/** The prompts MCP servers are waiting on, for a client that connects while one is open. */
+	@callable()
+	getElicitations() {
+		return this.#elicitations.list()
+	}
+
+	/** The member's answer; `content` is a form's values, checked against what the server asked for. */
+	@callable()
+	answerElicitation(id: string, answer: ElicitationAnswer) {
+		if (typeof id !== 'string' || !ELICITATION_ACTIONS.includes(answer?.action)) {
+			throw new Error('Expected a prompt id and accept, decline or cancel')
+		}
+		this.#elicitations.answer(id, answer)
 	}
 
 	#hareHosts(): { hareHosts: string[] } | string {
@@ -1526,21 +1639,21 @@ export class HareChat extends VoiceThink<Env> {
 		this.#mcpSecretStateReady = true
 	}
 
-	#mcpSecretFingerprint(serverId: string): string | null {
+	#mcpFingerprint(serverId: string): string | null {
 		this.#ensureMcpSecretStateTable()
 		const [row] = this.sql<{ fingerprint: string }>`SELECT fingerprint FROM hare_mcp_secret_state
 			WHERE server_id = ${serverId}`
 		return row?.fingerprint ?? null
 	}
 
-	#setMcpSecretFingerprint(serverId: string, fingerprint: string) {
+	#setMcpFingerprint(serverId: string, fingerprint: string) {
 		this.#ensureMcpSecretStateTable()
 		this
 			.sql`INSERT INTO hare_mcp_secret_state (server_id, fingerprint) VALUES (${serverId}, ${fingerprint})
 			ON CONFLICT(server_id) DO UPDATE SET fingerprint = excluded.fingerprint`
 	}
 
-	#clearMcpSecretFingerprint(serverId: string) {
+	#clearMcpFingerprint(serverId: string) {
 		this.#ensureMcpSecretStateTable()
 		this.sql`DELETE FROM hare_mcp_secret_state WHERE server_id = ${serverId}`
 	}
@@ -1572,12 +1685,14 @@ export class HareChat extends VoiceThink<Env> {
 		const db = createDb(this.env.DB)
 		const { agentId } = this.#identity()
 		const kek = this.env.MCP_SECRET_KEK?.trim() || this.env.WEBHOOK_KEK?.trim()
+		this.#configureElicitation(def)
 		const wanted = new Map<
 			string,
 			{
 				url: string
 				transport: AgentDefinition['mcp']['servers'][number]['transport']
 				headers?: Record<string, string>
+				elicitation: McpElicitationMode
 				fingerprint: string
 			}
 		>()
@@ -1612,7 +1727,10 @@ export class HareChat extends VoiceThink<Env> {
 					}
 				}
 			}
-			wanted.set(s.name, { url, transport: s.transport, headers, fingerprint })
+			// What a server is told it may ask is fixed at its handshake, so a changed setting reconnects it.
+			if (s.elicitation !== 'off') fingerprint += `|elicitation:${s.elicitation}`
+			const { transport, elicitation } = s
+			wanted.set(s.name, { url, transport, headers, elicitation, fingerprint })
 		}
 		const registered = new Map(this.mcp.listServers().map((server) => [server.id, server]))
 		for (const [id, server] of Object.entries(this.getMcpServers().servers)) {
@@ -1623,29 +1741,31 @@ export class HareChat extends VoiceThink<Env> {
 				new URL(server.server_url).href !== want.url ||
 				!row ||
 				this.#registeredMcpTransport(row.server_options) !== want.transport ||
-				(this.#mcpSecretFingerprint(id) ?? 'none') !== want.fingerprint
+				(this.#mcpFingerprint(id) ?? 'none') !== want.fingerprint
 			) {
 				await this.removeMcpServer(id)
-				this.#clearMcpSecretFingerprint(id)
+				this.#clearMcpFingerprint(id)
 			}
 		}
 		const current = this.getMcpServers().servers
 		const adds = [...wanted]
 			.filter(([name]) => !current[name])
-			.map(([name, want]) =>
-				this.addMcpServer(name, want.url, {
+			.map(([name, want]) => {
+				const capability = elicitationCapability(want.elicitation)
+				return this.addMcpServer(name, want.url, {
 					id: name,
 					callbackHost: this.env.HARE_WEB_ORIGIN,
 					transport: {
 						type: want.transport,
 						...(want.headers && { headers: want.headers }),
 					},
+					...(capability && { client: { capabilities: { elicitation: capability } } }),
 				}).catch((error: unknown) =>
 					console.error(
 						`MCP server ${name} did not connect: ${this.#redactMcpSecrets(error, Object.values(want.headers ?? {}))}`,
 					),
-				),
-			)
+				)
+			})
 		if (adds.length === 0) return
 		let timer: ReturnType<typeof setTimeout> | undefined
 		await Promise.race([
@@ -1657,8 +1777,8 @@ export class HareChat extends VoiceThink<Env> {
 		clearTimeout(timer)
 		const present = this.getMcpServers().servers
 		for (const [name, want] of wanted) {
-			if (present[name] && (this.#mcpSecretFingerprint(name) ?? 'none') !== want.fingerprint)
-				this.#setMcpSecretFingerprint(name, want.fingerprint)
+			if (present[name] && (this.#mcpFingerprint(name) ?? 'none') !== want.fingerprint)
+				this.#setMcpFingerprint(name, want.fingerprint)
 		}
 	}
 
@@ -1731,7 +1851,28 @@ export class HareChat extends VoiceThink<Env> {
 	): Pick<TurnConfig, 'tools' | 'activeTools' | 'instructions'> {
 		const own = this.#definitionTools(def)
 		// Read after reconciling, so a server the definition dropped offers nothing this turn.
-		const mcp = this.mcp.getAITools()
+		const mcp: ToolSet = this.mcp.getAITools()
+		const mcpMeta = new Map<
+			string,
+			{ serverId: string; tool: string; annotations?: McpToolAnnotations }
+		>()
+		for (const entry of this.mcp.listTools()) {
+			const key = `tool_${entry.serverId.replace(/-/g, '')}_${entry.name}`
+			mcpMeta.set(key, {
+				serverId: entry.serverId,
+				tool: entry.name,
+				annotations: entry.annotations,
+			})
+		}
+		for (const [name, meta] of mcpMeta) {
+			const found = mcp[name]
+			if (!found || (this.#elicitationModes.get(meta.serverId) ?? 'off') === 'off') continue
+			mcp[name] = {
+				...found,
+				execute: (input: unknown, options: { abortSignal?: AbortSignal }) =>
+					this.#callElicitingTool({ ...meta, input, signal: options.abortSignal }),
+			}
+		}
 		const all: ToolSet = { ...ctx.tools, ...mcp, ...own }
 		const enabledMap: Record<string, boolean> = {
 			web_search: def.tools.webSearch,

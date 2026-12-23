@@ -52,7 +52,7 @@ export function TimeZoneCombobox({
 			</PopoverTrigger>
 			<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
 				<Command>
-					<CommandInput placeholder="Search timezones..." />
+					<CommandInput placeholder="Search timezones..." className="text-base md:text-sm" />
 					<CommandList>
 						<CommandEmpty>No timezone found.</CommandEmpty>
 						<CommandGroup>

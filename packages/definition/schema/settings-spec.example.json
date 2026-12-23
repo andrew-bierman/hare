@@ -507,7 +507,7 @@
 				"type": "Stepper",
 				"props": {
 					"label": "Stall timeout (seconds)",
-					"hint": "A turn with no progress for 10–1800 seconds is stopped.",
+					"hint": "A reply that goes silent for 10–1800 seconds is cut off and retried.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/loop/stallTimeoutMs"
@@ -1135,6 +1135,12 @@
 							"label": "Approval",
 							"kind": "choice",
 							"options": ["auto", "always", "ask", "never"]
+						},
+						{
+							"key": "elicitation",
+							"label": "Elicitation",
+							"kind": "choice",
+							"options": ["off", "form", "url", "all"]
 						}
 					]
 				}

@@ -101,7 +101,7 @@ describe('agent settings loop fields', () => {
 
 		expect(LOOP_FIELDS.stallTimeoutMs).toMatchObject({
 			label: 'Stall timeout (seconds)',
-			hint: 'A turn with no progress for 10–1800 seconds is stopped.',
+			hint: 'A reply that goes silent for 10–1800 seconds is cut off and retried.',
 			min: 10_000,
 			max: 1_800_000,
 			scale: 1000,
@@ -445,6 +445,7 @@ describe('agent settings MCP transport control', () => {
 				url: 'https://mcp.example.com/mcp',
 				transport,
 				approval: 'auto',
+				elicitation: 'off',
 			})
 			const definition = parseDefinition(withMcpServers([server]))
 			expect(definition.mcp.servers[0]?.transport).toBe(transport)

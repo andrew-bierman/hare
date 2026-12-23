@@ -43,6 +43,19 @@ hare-agents. The token and `name` (`{agentId}.{userId}`) come from
 `POST /api/v1/orgs/{orgId}/agents/{agentId}/connect-token`; a token lives five minutes, so **every connect and
 reconnect fetches a new one**. Native clients send no `Origin`.
 
+A client that can show MCP prompts also connects with `&hare_elicitation=1`. Without such a socket the agent
+cancels a server's prompt at once. The web app sends it; the native app does not yet.
+
+## MCP prompts (elicitation)
+
+When a server with `mcp.servers[].elicitation` on asks for input mid-call, the agent sends
+`{ type: "hare_elicitations", pending }` to prompt-capable sockets, and again on every change; `pending` is the
+whole waiting list. Each entry is `{ id, server, message, expiresAt }` plus `{ mode: "form", fields }` or
+`{ mode: "url", url }` (`ElicitationPrompt` in `packages/definition/src/elicitation.ts`). `getElicitations` returns
+the list after a reconnect; `answerElicitation [id, { action, content? }]` answers, with `action` one of
+`accept`, `decline` or `cancel`, and `content` the form values. A value that does not fit its field is an error
+and the prompt stays open.
+
 On connect the agent sends, in no fixed order: `cf_agent_chat_messages` (`{ messages, connect: true }`, the
 stored thread's verbatim window), `cf_agent_identity` (`{ name, agent }`; the socket is accepted),
 `cf_agent_mcp_servers`, and the voice `welcome`/`status` frames (ignored by chat). When a reply is in
@@ -55,7 +68,7 @@ progress it sends `cf_agent_stream_resuming` instead of the thread.
 | `cf_agent_use_chat_request` | `{ id, init: { method: "POST", body } }`, `body` a JSON string `{ messages, trigger }` | Send (`trigger: "submit-message"`, the thread the client holds plus the new user message) or retry (`"regenerate-message"`, the thread up to the last user message) |
 | `cf_agent_tool_approval` | `{ toolCallId, approvalId?, approved, autoContinue? }` | Answer a tool part in `approval-requested` state (`approvalId` is `part.approval.id`); `approved: true` executes the tool and `autoContinue: true` resumes with a continuation turn |
 | `cf_agent_chat_request_cancel` | `{ id }` | Stop the reply for request `id` |
-| `cf_agent_stream_resume_request` | `{}` | After connecting: ask for a reply in progress |
+| `cf_agent_stream_resume_request` | `{ requestIds? }` | After connecting: ask for a reply in progress. `requestIds` lists requests still open from an earlier socket; the agent also reports the ones that have ended |
 | `cf_agent_stream_resume_ack` | `{ id }` | Answer `cf_agent_stream_resuming`; the agent then replays the stream |
 | `rpc` | `{ id, method, args }` | Callables, below |
 
@@ -64,7 +77,7 @@ progress it sends `cf_agent_stream_resuming` instead of the thread.
 | Frame | Shape | Meaning |
 |---|---|---|
 | `cf_agent_use_chat_response` | `{ id, body, done, seq?, error?, outcome?, replay?, replayComplete?, messageIds? }` | One AI SDK `UIMessageChunk` as a JSON string in `body` (empty on the closing frame). `done: true` ends the request with `outcome` `completed`, `aborted` or `error`; with `error: true` the body is the error text, not a chunk. `replay: true` frames re-send a stream from `seq` 0 on resume, then `replayComplete: true` |
-| `cf_agent_chat_messages` | `{ messages, queuedMessageIds?, connect? }` | The stored thread, replacing the client's. `queuedMessageIds` lists messages waiting behind the reply in progress; absent means none |
+| `cf_agent_chat_messages` | `{ messages, queuedMessageIds?, connect? }` | The stored thread, replacing the client's. Not sent on connect while a reply streams with nothing queued; page it with `getHistoryPage` then. `queuedMessageIds` lists messages waiting behind the reply in progress; absent means none |
 | `cf_agent_stream_resuming` | `{ id }` | A reply is in progress; ack it to receive it |
 | `cf_agent_stream_resume_none`, `cf_agent_stream_pending` | `{}` | No reply in progress; one accepted but not started |
 | `rpc` | `{ id, success, result?, error?, done }` | A callable's answer; only `done: true` frames are final |

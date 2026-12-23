@@ -93,12 +93,14 @@ export function messageText(message: UIMessage) {
 
 /** What kind of failure a failed-turn error message describes. */
 export type ChatErrorKind =
-	'connection' | 'timeout' | 'rate-limit' | 'provider' | 'refusal' | 'unknown'
+	'connection' | 'timeout' | 'rate-limit' | 'provider' | 'model-unavailable' | 'refusal' | 'unknown'
 
 /** Classifies a failed-turn error message so visibility and copy agree on its bucket. */
 export function chatErrorKind(message: string | undefined): ChatErrorKind {
 	if (refusalFromMessage(message)) return 'refusal'
 	if (!message?.trim()) return 'unknown'
+	// First, because the model id in this message may contain anything the patterns below look for.
+	if (/has no catalog price and cannot run turns/i.test(message)) return 'model-unavailable'
 	if (/websocket closed|closed mid-(?:stream|reply)|connection closed/i.test(message)) {
 		return 'connection'
 	}
@@ -211,6 +213,8 @@ export function chatErrorText(message: string | undefined): string {
 			return 'The model provider rate-limited this request. Try again in a moment.'
 		case 'provider':
 			return 'The upstream model provider returned an error. Try again in a moment.'
+		case 'model-unavailable':
+			return "This agent's model is no longer available. Choose another model in the agent's settings."
 		case 'unknown':
 			break
 	}

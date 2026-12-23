@@ -311,7 +311,7 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 					{
 						path: 'loop.stallTimeoutMs',
 						label: 'Stall timeout (seconds)',
-						hint: 'A turn with no progress for 10–1800 seconds is stopped.',
+						hint: 'A reply that goes silent for 10–1800 seconds is cut off and retried.',
 						scale: 1000,
 						step: 5,
 					},

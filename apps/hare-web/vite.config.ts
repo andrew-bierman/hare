@@ -5,11 +5,12 @@ import react from '@vitejs/plugin-react'
 import agents from 'agents/vite'
 import { defineConfig } from 'vite'
 
-// Playwright E2E (e2e/): hare-agents' test Worker with stub models, and a database of its own.
-const e2e = Boolean(process.env.HARE_E2E)
 const buildId = process.env.WORKERS_CI_COMMIT_SHA ?? process.env.GITHUB_SHA ?? Date.now().toString()
 
 export default defineConfig(({ command }) => {
+	// Playwright E2E (e2e/): hare-agents' test Worker with stub models, and a database of its own. Dev
+	// server only, so a build never carries its test key or its disabled rate limits.
+	const e2e = command === 'serve' && Boolean(process.env.HARE_E2E)
 	// Portless sets PORTLESS_URL (e.g. https://hare-web.localhost or https://<branch>.hare-web.localhost).
 	// Pass it to both Workers in dev so Better Auth, trustedOrigins, GitHub OAuth callbacks, and
 	// hare-agents' connect-token/Origin checks share the exact portless origin.
@@ -46,7 +47,14 @@ export default defineConfig(({ command }) => {
 					remoteBindings: false,
 					// The landing page is checked both ways: HARE_LAUNCHED=true bunx playwright test landing.
 					config: (config) => ({
-						vars: { ...config.vars, HARE_LAUNCHED: process.env.HARE_LAUNCHED ?? 'false' },
+						vars: {
+							...config.vars,
+							HARE_LAUNCHED: process.env.HARE_LAUNCHED ?? 'false',
+							// Every test shares one IP, so the per-IP limits would refuse a busy run.
+							HARE_RL_ENABLED: 'false',
+							// Public test key (test/wrangler.jsonc has the same one), so MCP header secrets can be saved.
+							MCP_SECRET_KEK: 'dGVzdC1rZWstMzItYnl0ZXMtb25seS1mb3ItdGVzdHM=',
+						},
 					}),
 				}),
 				...(devOrigin && {

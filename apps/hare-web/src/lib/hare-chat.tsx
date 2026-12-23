@@ -2,6 +2,9 @@
 // Ported from Tern `src/client/agent.tsx` and `src/client/tern.ts`, with the connect token added.
 import { connectInstanceName } from '@hare/data/connect'
 import {
+	ELICITATION_CLIENT_PARAM,
+	type ElicitationAction,
+	type ElicitationPrompt,
 	type HareSettingsResponse,
 	hareSettingsResponse,
 	type McpServerStatus,
@@ -12,6 +15,12 @@ import type { UIMessage } from 'ai'
 import { createContext, use, useRef, useState, useSyncExternalStore } from 'react'
 import { connectionStatus } from './chat-view'
 import { connectToken } from './connect'
+
+/** The member's answer to an MCP server's prompt. */
+export interface ElicitationAnswer {
+	action: ElicitationAction
+	content?: Record<string, unknown>
+}
 
 /** HareChat's callables the chat uses (`apps/hare-agents/src/hare-chat.ts`). */
 export interface HareChatCallables {
@@ -37,6 +46,8 @@ export interface HareChatCallables {
 	cancelQueued(messageId: string): Promise<boolean>
 	getMcpStatus(): Promise<McpServerStatus[]>
 	connectMcpServer(name: string): Promise<McpServerStatus>
+	getElicitations(): Promise<ElicitationPrompt[]>
+	answerElicitation(id: string, answer: ElicitationAnswer): Promise<void>
 	listScheduledTasks(): Promise<ScheduledTaskRow[]>
 	createScheduledTask(input: {
 		name: string
@@ -173,7 +184,8 @@ function HareAgentSocketProvider({
 	const agent = useAgent({
 		agent: 'hare-chat',
 		name: connectInstanceName(agentId, userId),
-		query: { hare_token: token },
+		// The second parameter says this client can show MCP prompts.
+		query: { hare_token: token, [ELICITATION_CLIENT_PARAM]: '1' },
 		onOpen: () => void queryClient.invalidateQueries({ queryKey: ['hare-chat', agentId] }),
 		onClose: (event) => {
 			// Skip the close emitted when usePartySocket replaces an old socket after the token updates.

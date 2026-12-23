@@ -523,9 +523,14 @@
 								"default": "auto",
 								"type": "string",
 								"enum": ["auto", "always", "ask", "never"]
+							},
+							"elicitation": {
+								"default": "off",
+								"type": "string",
+								"enum": ["off", "form", "url", "all"]
 							}
 						},
-						"required": ["name", "url", "transport", "approval"],
+						"required": ["name", "url", "transport", "approval", "elicitation"],
 						"additionalProperties": false
 					}
 				},
