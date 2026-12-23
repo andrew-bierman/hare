@@ -1,5 +1,9 @@
-import { type CatalogModel, defaultEffort } from '@hare/kit/browser'
+import { type CatalogModel, defaultEffort, REASONING_EFFORTS } from '@hare/kit/browser'
 import { type EffortSetting, PROVIDER_DEFAULT } from './schema'
+
+/** Maximum reasoning effort sent to a fallback leg so it can answer within `requestTimeoutMs`. */
+export const MAX_FALLBACK_EFFORT = 'medium' as const
+const MAX_FALLBACK_INDEX = REASONING_EFFORTS.indexOf(MAX_FALLBACK_EFFORT)
 
 /** How "the provider's own default" reads in a settings screen (L1). */
 export const PROVIDER_DEFAULT_TEXT = "Provider default (hare can't set this)"
@@ -33,4 +37,23 @@ export function effectiveEffort(
 	if (chosen !== PROVIDER_DEFAULT && efforts.includes(chosen)) return chosen
 	const fallback = defaultEffort({ efforts: [...efforts] })
 	return fallback && fallback !== 'none' ? fallback : PROVIDER_DEFAULT
+}
+
+/**
+ * The effort sent to a fallback leg: caps chosen levels above `medium` (`high`, `xhigh`, `max`) to
+ * `medium` (or the fallback model's default effort if it does not list `medium`) so a timed-out
+ * primary does not force slow max reasoning onto the fallback. No cap applies when `fallbackId === id`.
+ */
+export function effectiveFallbackEffort(
+	def: { model: { id: string; fallbackId: string; reasoningEffort: EffortSetting } },
+	catalog: Iterable<Pick<CatalogModel, 'id' | 'efforts'>>,
+): EffortSetting {
+	const chosen = def.model.reasoningEffort
+	const capped =
+		def.model.fallbackId !== def.model.id &&
+		chosen !== PROVIDER_DEFAULT &&
+		REASONING_EFFORTS.indexOf(chosen) > MAX_FALLBACK_INDEX
+			? MAX_FALLBACK_EFFORT
+			: chosen
+	return effectiveEffort({ model: { id: def.model.fallbackId, reasoningEffort: capped } }, catalog)
 }

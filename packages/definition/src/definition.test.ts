@@ -10,6 +10,7 @@ import {
 	apiV1JsonSchema,
 	approvalFor,
 	effectiveEffort,
+	effectiveFallbackEffort,
 	hareSettingsResponseJsonSchema,
 	isModelId,
 	LockedOverrideError,
@@ -32,7 +33,7 @@ describe('AgentDefinitionV1', () => {
 		expect(def.model).toMatchObject({
 			fallbackId: '@cf/google/gemma-4-26b-a4b-it',
 			reasoningEffort: 'provider-default',
-			requestTimeoutMs: 60_000,
+			requestTimeoutMs: 120_000,
 		})
 		expect(def.session).toEqual({
 			compaction: { enabled: true },
@@ -260,6 +261,59 @@ describe('effectiveEffort', () => {
 		expect(effectiveEffort(def('@cf/google/gemma-4-26b-a4b-it', 'high'), catalog)).toBe(
 			'provider-default',
 		)
+	})
+})
+
+describe('effectiveFallbackEffort', () => {
+	const catalog: Parameters<typeof effectiveFallbackEffort>[1] = [
+		{ id: '@cf/openai/gpt-oss-120b', efforts: ['low', 'medium', 'high'] },
+		{ id: '@cf/deepseek-ai/deepseek-v4.1-flash-1214', efforts: ['none', 'low', 'high', 'max'] },
+		{ id: '@cf/google/gemma-4-26b-a4b-it', efforts: [] },
+	]
+	const def = (
+		id: string,
+		fallbackId: string,
+		reasoningEffort: Parameters<typeof effectiveFallbackEffort>[0]['model']['reasoningEffort'],
+	) => ({ model: { id, fallbackId, reasoningEffort } })
+
+	it('caps fallback effort above medium to medium when supported, or lowest supported otherwise', () => {
+		expect(
+			effectiveFallbackEffort(
+				def('@cf/deepseek-ai/deepseek-v4.1-flash-1214', '@cf/openai/gpt-oss-120b', 'max'),
+				catalog,
+			),
+		).toBe('medium')
+		expect(
+			effectiveFallbackEffort(
+				def('@cf/openai/gpt-oss-120b', '@cf/deepseek-ai/deepseek-v4.1-flash-1214', 'high'),
+				catalog,
+			),
+		).toBe('low')
+	})
+
+	it('preserves low, medium, none, and same-model efforts without capping', () => {
+		expect(
+			effectiveFallbackEffort(
+				def('@cf/deepseek-ai/deepseek-v4.1-flash-1214', '@cf/openai/gpt-oss-120b', 'low'),
+				catalog,
+			),
+		).toBe('low')
+		expect(
+			effectiveFallbackEffort(
+				def('@cf/openai/gpt-oss-120b', '@cf/deepseek-ai/deepseek-v4.1-flash-1214', 'none'),
+				catalog,
+			),
+		).toBe('none')
+		expect(
+			effectiveFallbackEffort(
+				def(
+					'@cf/deepseek-ai/deepseek-v4.1-flash-1214',
+					'@cf/deepseek-ai/deepseek-v4.1-flash-1214',
+					'max',
+				),
+				catalog,
+			),
+		).toBe('max')
 	})
 })
 

@@ -19,7 +19,7 @@ import {
 	voiceAssistantTemplate,
 	webResearcherTemplate,
 } from '../../../packages/templates/src'
-import { turnOriginFor } from '../src/hare-chat'
+import { formatModelChatError, turnOriginFor, withReasoningFallback } from '../src/hare-chat'
 import {
 	ask,
 	CATALOG,
@@ -169,6 +169,101 @@ describe('HareChat', () => {
 			text: 'model:@cf/test/fallback',
 			answeredBy: '@cf/test/fallback',
 		})
+	})
+
+	it('caps fallback leg reasoning effort at medium when primary fails at max effort', async () => {
+		const agentId = await seedAgent(
+			definition({
+				model: {
+					id: HUNG_MODEL,
+					fallbackId: '@cf/test/deep',
+					reasoningEffort: 'max',
+					requestTimeoutMs: 10_000,
+				},
+			}),
+		)
+		const result = await (await agent(agentId)).productionTurnRequestForTest()
+		expect(result.runs.map((r) => r.model)).toEqual([HUNG_MODEL, '@cf/test/deep'])
+		expect(result.runs[1]?.reasoningEffort).toBe('medium')
+		const { ws } = await connect(agentId)
+		const settings = await call<HareSettingsResponse>(ws, 'getSettings')
+		ws.close()
+		expect(settings.agent?.fallbackEffort).toBe('medium')
+	})
+
+	it('withReasoningFallback falls back after reasoning-delta when primary errors before text-delta', async () => {
+		const streamOf = (chunks: unknown[]) =>
+			new ReadableStream({
+				start(controller) {
+					for (const chunk of chunks) controller.enqueue(chunk)
+					controller.close()
+				},
+			})
+		const primary = {
+			specificationVersion: 'v3',
+			provider: 'test',
+			modelId: 'primary',
+			supportedUrls: {},
+			async doGenerate() {
+				throw new Error('primary failed')
+			},
+			async doStream() {
+				return {
+					stream: streamOf([
+						{ type: 'stream-start', warnings: [] },
+						{ type: 'reasoning-start', id: 'r' },
+						{ type: 'reasoning-delta', id: 'r', delta: 'thinking...' },
+						{ type: 'error', error: new Error('cf-aig-request-timeout') },
+					]),
+				}
+			},
+		} as unknown as Parameters<typeof withReasoningFallback>[0]
+		const fallback = {
+			specificationVersion: 'v3',
+			provider: 'test',
+			modelId: 'fallback',
+			supportedUrls: {},
+			async doGenerate() {
+				return { content: [{ type: 'text', text: 'fallback' }] }
+			},
+			async doStream() {
+				return {
+					stream: streamOf([
+						{ type: 'stream-start', warnings: [] },
+						{ type: 'text-start', id: 't' },
+						{ type: 'text-delta', id: 't', delta: 'from fallback' },
+						{ type: 'text-end', id: 't' },
+					]),
+				}
+			},
+		} as unknown as Parameters<typeof withReasoningFallback>[1]
+
+		const wrapped = withReasoningFallback(primary, fallback)
+		const { stream } = await wrapped.doStream({} as never)
+		const reader = stream.getReader()
+		const parts: Array<{ type: string; delta?: string }> = []
+		for (;;) {
+			const { done: isDone, value } = await reader.read()
+			if (isDone) break
+			parts.push(value as { type: string; delta?: string })
+		}
+		expect(parts.some((p) => p.type === 'reasoning-delta')).toBe(false)
+		expect(parts.find((p) => p.type === 'text-delta')?.delta).toBe('from fallback')
+	})
+
+	it('formatModelChatError surfaces timeout, rate-limit, and gateway errors clearly', () => {
+		const timeoutErr = formatModelChatError(new Error('cf-aig-request-timeout (408)')) as Error
+		expect(timeoutErr.message).toContain('The model timed out before answering')
+		expect(timeoutErr.message).toContain('cf-aig-request-timeout')
+
+		const rateLimitErr = formatModelChatError(new Error('429 Too Many Requests')) as Error
+		expect(rateLimitErr.message).toContain('rate-limited')
+
+		const gatewayErr = formatModelChatError(new Error('502 Bad Gateway')) as Error
+		expect(gatewayErr.message).toContain('model provider returned an error')
+
+		const plainErr = new Error('stub model failure')
+		expect(formatModelChatError(plainErr)).toBe(plainErr)
 	})
 
 	it('records the model that answered a chat turn when the fallback took over', async () => {

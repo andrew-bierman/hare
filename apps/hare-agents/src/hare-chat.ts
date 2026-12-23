@@ -37,6 +37,7 @@ import {
 	type EffortSetting,
 	effectiveCompaction,
 	effectiveEffort,
+	effectiveFallbackEffort,
 	effectivePromptCaching,
 	effectiveSampling,
 	type hareSettingsResponse,
@@ -47,7 +48,6 @@ import {
 	otlpEndpointProblem,
 	PROVIDER_DEFAULT,
 	parseDefinition,
-	SAMPLING_SETTING_KEYS,
 } from '@hare/definition'
 import {
 	API_CHANNEL,
@@ -108,12 +108,7 @@ import {
 	declareSchedules,
 	listDeclaredSchedules,
 } from 'agents/internal'
-import {
-	type CloudflareLanguageModelId,
-	createAI,
-	type FallbackLeg,
-	type ModelOptions,
-} from 'agents/models/ai-sdk'
+import { type CloudflareLanguageModelId, createAI, type ModelOptions } from 'agents/models/ai-sdk'
 import { type OTLPSink, type OTLPTracing, otlpTracing } from 'agents/observability'
 import { cloudflareTelemetry } from 'agents/observability/ai'
 import { scheduleSchema } from 'agents/schedule'
@@ -133,7 +128,6 @@ import {
 	defaultSettingsMiddleware,
 	generateText,
 	type LanguageModel,
-	type LanguageModelMiddleware,
 	type Tool,
 	type ToolSet,
 	tool,
@@ -301,19 +295,137 @@ export interface ModelSpec {
 	sessionAffinity?: string
 }
 
+type FallbackModel = ReturnType<typeof wrapLanguageModel>
+
+const STREAM_PREAMBLE_PARTS = new Set([
+	'stream-start',
+	'response-metadata',
+	'text-start',
+	'reasoning-start',
+	'reasoning-delta',
+	'reasoning-end',
+	'raw',
+])
+
+function isAbortError(error: unknown): boolean {
+	return error instanceof Error && error.name === 'AbortError'
+}
+
 /**
- * Strips sampling keys inherited from an outer `defaultSettingsMiddleware` wrapper on the primary
- * leg before the fallback leg's own `defaultSettingsMiddleware` applies its clamped settings.
+ * Wraps a primary and fallback language model so that a primary stream failing or timing out
+ * after `reasoning-delta` (before any `text-delta`, `tool-input-start`, `tool-call`, or non-error
+ * `finish`) still falls back cleanly instead of committing on thinking tokens alone.
  */
-const stripInheritedSamplingMiddleware: LanguageModelMiddleware = {
-	specificationVersion: 'v4',
-	transformParams: async ({ params }) => {
-		const next = { ...params }
-		for (const key of SAMPLING_SETTING_KEYS) {
-			delete next[key]
-		}
-		return next
-	},
+export function withReasoningFallback(
+	primary: FallbackModel,
+	fallback: FallbackModel,
+): FallbackModel {
+	return {
+		specificationVersion: primary.specificationVersion,
+		provider: primary.provider,
+		modelId: primary.modelId,
+		supportedUrls: primary.supportedUrls,
+		doGenerate(options) {
+			return Promise.resolve(primary.doGenerate(options)).catch((error) => {
+				if (isAbortError(error) || options.abortSignal?.aborted) throw error
+				return fallback.doGenerate(options)
+			})
+		},
+		async doStream(options) {
+			let result: Awaited<ReturnType<FallbackModel['doStream']>>
+			try {
+				result = await primary.doStream(options)
+			} catch (error) {
+				if (isAbortError(error) || options.abortSignal?.aborted) throw error
+				return await fallback.doStream(options)
+			}
+			const reader = result.stream.getReader()
+			const preamble: unknown[] = []
+			let committed = false
+			try {
+				for (;;) {
+					const { done, value } = await reader.read()
+					if (done) {
+						committed = true
+						break
+					}
+					if (value.type === 'error') {
+						break
+					}
+					if (
+						value.type === 'finish' &&
+						(typeof value.finishReason === 'string'
+							? value.finishReason === 'error'
+							: value.finishReason.unified === 'error')
+					) {
+						break
+					}
+					preamble.push(value)
+					if (!STREAM_PREAMBLE_PARTS.has(value.type)) {
+						committed = true
+						break
+					}
+				}
+			} catch (error) {
+				if (isAbortError(error) || options.abortSignal?.aborted) {
+					await reader.cancel().catch(() => void 0)
+					throw error
+				}
+			}
+			if (!committed) {
+				await reader.cancel().catch(() => void 0)
+				if (options.abortSignal?.aborted) {
+					throw options.abortSignal.reason ?? new DOMException('Aborted', 'AbortError')
+				}
+				return await fallback.doStream(options)
+			}
+			return {
+				...result,
+				stream: new ReadableStream({
+					start(controller) {
+						for (const part of preamble) controller.enqueue(part as never)
+					},
+					async pull(controller) {
+						const { done, value } = await reader.read()
+						if (done) controller.close()
+						else controller.enqueue(value)
+					},
+					cancel(reason) {
+						return reader.cancel(reason)
+					},
+				}),
+			}
+		},
+	}
+}
+
+/** Formats timeout, rate-limit, and upstream gateway errors clearly while preserving other errors. */
+export function formatModelChatError(error: unknown): unknown {
+	if (error instanceof SpendRefusedError || error instanceof AgentUnavailableError) return error
+	const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+	if (!message) return error
+	if (/cf-aig-request-timeout|\b408\b|\b504\b|timed?\s*out|gateway timeout/i.test(message)) {
+		return message.startsWith('The model timed out')
+			? error
+			: new Error(
+					`The model timed out before answering (${message}). Try again or increase the request timeout.`,
+				)
+	}
+	if (/\b429\b|rate.?limit|too many requests/i.test(message)) {
+		return message.startsWith('The model provider rate-limited')
+			? error
+			: new Error(
+					`The model provider rate-limited this request (${message}). Try again in a moment.`,
+				)
+	}
+	if (
+		/\b50[023]\b|bad gateway|service unavailable|ai gateway|upstream|provider.?error/i.test(message)
+	) {
+		return message.startsWith('The model provider returned an error')
+			? error
+			: new Error(`The model provider returned an error (${message}). Try again in a moment.`)
+	}
+	return error
 }
 
 interface Loaded {
@@ -536,13 +648,22 @@ export class HareChat extends VoiceThink<Env> {
 				: parseDefinition(row.definition)
 		const { id, fallbackId } = def.model
 		const catalog = await catalogEfforts(db, [id, fallbackId])
-		const effortOf = (model: string) =>
-			effectiveEffort({ model: { id: model, reasoningEffort: def.model.reasoningEffort } }, catalog)
+		const primaryEffort = effectiveEffort(
+			{ model: { id, reasoningEffort: def.model.reasoningEffort } },
+			catalog,
+		)
+		const fallbackEffort =
+			fallbackId === id
+				? primaryEffort
+				: effectiveFallbackEffort(
+						{ model: { id, fallbackId, reasoningEffort: def.model.reasoningEffort } },
+						catalog,
+					)
 		const windowOf = (model: string) => catalog.find((c) => c.id === model)?.contextWindow ?? null
 		this.#loaded = {
 			row: { ...row, versionId: row.versionId, versionNumber: row.versionNumber },
 			def,
-			efforts: { [fallbackId]: effortOf(fallbackId), [id]: effortOf(id) },
+			efforts: { [fallbackId]: fallbackEffort, [id]: primaryEffort },
 			contextWindows: { [fallbackId]: windowOf(fallbackId), [id]: windowOf(id) },
 		}
 		if (!identity.parentAgentId && def.subAgents.agents.length > 0) {
@@ -693,10 +814,9 @@ export class HareChat extends VoiceThink<Env> {
 				maxAttempts: spec.maxAttempts,
 			}),
 		)
-		const model = (id: string, fallback?: FallbackLeg[]) => {
+		const model = (id: string) => {
 			const effort = spec.efforts[id] ?? PROVIDER_DEFAULT
 			return ai(id as CloudflareLanguageModelId, {
-				...(fallback && { fallback }),
 				headers: DEFAULT_GATEWAY_HEADERS,
 				...(spec.sessionAffinity && { sessionAffinity: spec.sessionAffinity }),
 				// The option's type lists low, medium and high, but any level is sent as `reasoning_effort`.
@@ -712,33 +832,28 @@ export class HareChat extends VoiceThink<Env> {
 			sampling: spec.sampling,
 		})
 		const hasPrimarySettings = Object.keys(primaryEff.settings).length > 0
-		const fallbackLeg = (() => {
-			if (!fallbackId || fallbackId === id) return undefined
-			const rawFallback = model(fallbackId)
-			const fallbackEff = effectiveSampling({
-				modelId: fallbackId,
-				contextWindow: spec.contextWindows?.[fallbackId] ?? null,
-				sampling: spec.sampling,
-			})
-			const hasFallbackSettings = Object.keys(fallbackEff.settings).length > 0
-			if (!hasPrimarySettings && !hasFallbackSettings) return rawFallback
-			return wrapLanguageModel({
-				model: rawFallback,
-				middleware: [
-					...(hasPrimarySettings ? [stripInheritedSamplingMiddleware] : []),
-					...(hasFallbackSettings
-						? [defaultSettingsMiddleware({ settings: fallbackEff.settings })]
-						: []),
-				],
-			})
-		})()
-		const primaryModel = model(id, fallbackLeg ? [fallbackLeg] : undefined)
-		return hasPrimarySettings
+		const primaryRaw = model(id)
+		const primaryModel = hasPrimarySettings
 			? wrapLanguageModel({
-					model: primaryModel,
+					model: primaryRaw,
 					middleware: defaultSettingsMiddleware({ settings: primaryEff.settings }),
 				})
-			: primaryModel
+			: primaryRaw
+		if (!fallbackId || fallbackId === id) return primaryModel
+		const fallbackRaw = model(fallbackId)
+		const fallbackEff = effectiveSampling({
+			modelId: fallbackId,
+			contextWindow: spec.contextWindows?.[fallbackId] ?? null,
+			sampling: spec.sampling,
+		})
+		const hasFallbackSettings = Object.keys(fallbackEff.settings).length > 0
+		const fallbackModel = hasFallbackSettings
+			? wrapLanguageModel({
+					model: fallbackRaw,
+					middleware: defaultSettingsMiddleware({ settings: fallbackEff.settings }),
+				})
+			: fallbackRaw
+		return withReasoningFallback(primaryModel, fallbackModel)
 	}
 
 	override getModel(): LanguageModel {
@@ -2182,6 +2297,10 @@ export class HareChat extends VoiceThink<Env> {
 				console.error(`No catalog price for ${model}; step not charged`)
 			}
 		}
+	}
+
+	override onChatError(error: unknown) {
+		return formatModelChatError(error)
 	}
 
 	override async onChatResponse(result: ChatResponseResult) {

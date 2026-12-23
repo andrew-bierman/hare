@@ -171,7 +171,7 @@ describe('template registry', () => {
 		expect(researcher.tools.webSearch).toBe(true)
 		expect(researcher.tools.webFetch).toBe(true)
 		expect(researcher.tools.reminders).toBe(false)
-		expect(researcher.loop.maxSteps).toBe(15)
+		expect(researcher.loop.maxSteps).toBe(25)
 		expect(researcher.tools.maxResultChars).toBe(12_000)
 
 		const notes = resolve(notesTemplate)

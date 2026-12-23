@@ -2,6 +2,7 @@ import type { UIMessage } from 'ai'
 import { describe, expect, it } from 'vitest'
 import {
 	awaitingOutput,
+	chatErrorText,
 	connectionStatus,
 	queuedIdsFromFrame,
 	recentWindow,
@@ -62,5 +63,21 @@ describe('chat view', () => {
 	it('titles tools without part or MCP prefixes', () => {
 		expect(toolTitle('tool-web_search')).toBe('web search')
 		expect(toolTitle('tool_abc123_get_page')).toBe('get page')
+	})
+
+	it('surfaces timeout, rate-limit, and gateway errors clearly instead of collapsing them', () => {
+		expect(chatErrorText('WebSocket closed mid-stream')).toContain('closed mid-reply')
+		expect(chatErrorText('cf-aig-request-timeout: 408 Request Timeout')).toContain('timed out')
+		expect(chatErrorText('The model timed out before answering (504 Gateway Timeout)')).toContain(
+			'timed out',
+		)
+		expect(chatErrorText('429 Too Many Requests')).toContain('rate-limited')
+		expect(chatErrorText('502 Bad Gateway from AI Gateway')).toContain('upstream model provider')
+		expect(chatErrorText('unexpected internal bug')).toBe(
+			'Something went wrong on our side. Try again in a moment.',
+		)
+		expect(chatErrorText(undefined)).toBe(
+			'Something went wrong on our side. Try again in a moment.',
+		)
 	})
 })

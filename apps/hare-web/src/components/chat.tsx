@@ -5,7 +5,6 @@
 // keeps the old reply under the edited question and appends a new one (Tern issue #11). Retry of the
 // newest reply works and is offered.
 import { useAgentChat } from '@cloudflare/think/react'
-import { REFUSALS, refusalFromMessage } from '@hare/data/refusals'
 import { formatMicroUsd, isTimeZone } from '@hare/kit/browser'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { useAgentToolEvents } from 'agents/react'
@@ -87,6 +86,7 @@ import {
 } from '@/lib/browser-speech'
 import {
 	awaitingOutput,
+	chatErrorText,
 	messageText,
 	queuedIdsFromFrame,
 	recentWindow,
@@ -110,13 +110,16 @@ const PAGE_SIZE = 50
 export function Chat({ agentName, agentTimezone }: { agentName: string; agentTimezone?: string }) {
 	const hare = useHareAgent()
 	const { agent, agentId } = hare
-	const { messages, sendMessage, regenerate, status, error, addToolApprovalResponse } =
-		useAgentChat({ agent })
-	// A ledger refusal (out of credits, cap reached, suspended) is shown as-is, not as a server fault.
-	const refusal = refusalFromMessage(error?.message)
-	const errorText = refusal
-		? REFUSALS[refusal]
-		: 'Something went wrong on our side. Try again in a moment.'
+	const {
+		messages,
+		sendMessage,
+		regenerate,
+		status,
+		error,
+		addToolApprovalResponse,
+		isRecovering,
+	} = useAgentChat({ agent })
+	const errorText = chatErrorText(error?.message)
 	const connection = useConnectionStatus()
 	const connected = connection === 'connected'
 	const queued = useQueuedMessageIds(agent)
@@ -185,7 +188,7 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 		return () => el.removeEventListener('scroll', onScroll)
 	}, [])
 
-	const busy = status === 'submitted' || status === 'streaming'
+	const busy = status === 'submitted' || status === 'streaming' || isRecovering
 	// Queued messages are drawn after the reply in progress; that reply is still the turn's last message.
 	const last = shown.filter((m) => !queued.has(m.id)).at(-1)
 	const times = useMessageTimes(shown, busy)
@@ -313,7 +316,7 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 					)}
 					{busy && awaitingOutput(last) && (
 						<Shimmer className="text-sm" duration={1.5}>
-							{last?.role === 'assistant' ? 'Working…' : 'Thinking…'}
+							{isRecovering ? 'Recovering…' : last?.role === 'assistant' ? 'Working…' : 'Thinking…'}
 						</Shimmer>
 					)}
 				</ConversationContent>

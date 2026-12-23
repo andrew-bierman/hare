@@ -1106,9 +1106,9 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "eventHardCeilingUsd": null,
       },
       "loop": {
-        "maxSteps": 10,
+        "maxSteps": 20,
         "messageConcurrency": "queue",
-        "stallTimeoutMs": 120000,
+        "stallTimeoutMs": 180000,
       },
       "mcp": {
         "connectTimeoutMs": 5000,
@@ -1134,7 +1134,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
           },
         },
         "reasoningEffort": "provider-default",
-        "requestTimeoutMs": 60000,
+        "requestTimeoutMs": 120000,
         "sampling": {
           "frequencyPenalty": null,
           "maxOutputTokens": null,

@@ -91,7 +91,7 @@ export const AgentDefinitionV1 = z
 			/** `provider-default` is explicit: shown as such, never as "no reasoning" (L1). */
 			reasoningEffort: z.enum([...REASONING_EFFORTS, PROVIDER_DEFAULT]).default(PROVIDER_DEFAULT),
 			/** After this the call is abandoned and `fallbackId` answers (L4). */
-			requestTimeoutMs: z.number().int().min(10_000).max(300_000).default(60_000),
+			requestTimeoutMs: z.number().int().min(10_000).max(300_000).default(120_000),
 			/** Prefix-cache reuse on Workers AI across replicas. */
 			sessionAffinity: z.boolean().default(true),
 			/** Optional per-agent sampling overrides, applied per leg via `defaultSettingsMiddleware`. */
@@ -141,8 +141,8 @@ export const AgentDefinitionV1 = z
 			}),
 		loop: z
 			.strictObject({
-				maxSteps: z.number().int().min(1).max(25).default(10),
-				stallTimeoutMs: z.number().int().min(10_000).max(300_000).default(120_000),
+				maxSteps: z.number().int().min(1).max(25).default(20),
+				stallTimeoutMs: z.number().int().min(10_000).max(300_000).default(180_000),
 				/** Think's server-side queueing; the client may send while a reply runs (L6). */
 				messageConcurrency: z.enum(MESSAGE_CONCURRENCY).default('queue'),
 			})
