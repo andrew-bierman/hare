@@ -165,6 +165,8 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 		isServerStreaming,
 		isRecovering,
 		isToolContinuation,
+		message: errorMessage,
+		connectionStatus: connection,
 	})
 	const errorVisibility = chatErrorVisibility({
 		status,
@@ -600,6 +602,7 @@ function useMessageTimes(shown: readonly UIMessage[], busy: boolean) {
 	const { data = {} } = useQuery({
 		...callQuery(useHareAgent(), 'getMessageTimes', ids),
 		enabled: !busy && ids.length > 0,
+		staleTime: 0,
 		placeholderData: keepPreviousData,
 	})
 	return data
