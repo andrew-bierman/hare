@@ -74,6 +74,7 @@ const APPROVAL_LABELS: Record<ToolApprovalGroup, string> = {
 	reminders: 'Reminders approval',
 	historySearch: 'History search approval',
 	workspace: 'Workspace approval',
+	browser: 'Browser approval',
 }
 
 const APPROVAL_FIELDS: LayoutField[] = TOOL_APPROVAL_GROUPS.map((group) => ({
@@ -391,6 +392,11 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						path: 'tools.workspace',
 						label: 'Workspace',
 						hint: 'Read and write files in a per-thread workspace.',
+					},
+					{
+						path: 'tools.browser',
+						label: 'Browser',
+						hint: 'Drive a real browser: open pages, click, type, and read what loads.',
 					},
 					{
 						path: 'tools.maxResultChars',

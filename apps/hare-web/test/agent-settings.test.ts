@@ -6,6 +6,7 @@ import {
 	ModelProviderOptions,
 	modelProviderOf,
 	parseDefinition,
+	TOOL_APPROVAL_GROUPS,
 } from '@hare/definition'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -20,6 +21,7 @@ import {
 	newMcpServer,
 	ProviderOptionsFieldView,
 	StopSequencesFieldView,
+	TOOL_GROUPS,
 } from '../src/components/agent-settings'
 import { SwitchFieldView } from '../src/components/settings-fields'
 import { LOOP_FIELDS, MEDIA_EVICTION_FIELD } from '../src/lib/agent-loop-settings'
@@ -231,6 +233,13 @@ describe('agent settings media eviction field', () => {
 		expect(html).toContain('data-invalid="true"')
 		expect(html).toContain('aria-invalid="true"')
 		expect(html).toContain('Invalid input: expected boolean, received string')
+	})
+})
+
+describe('agent settings tool groups', () => {
+	it('shows a control for every tool group in the schema, including the browser', () => {
+		expect(TOOL_GROUPS.map(([name]) => name)).toEqual([...TOOL_APPROVAL_GROUPS])
+		expect(TOOL_GROUPS.find(([name]) => name === 'browser')?.[1]).toBe('Browser')
 	})
 })
 

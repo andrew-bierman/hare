@@ -20,7 +20,7 @@ All of these come before the field is added to `AgentDefinitionV1`.
 | # | Gate | Today |
 |---|---|---|
 | 1 | Something executes: a container binding with an exec and file API | `apps/hare-agents/wrangler.jsonc` has no container |
-| 2 | The setting appears only where the binding exists | `liveCapabilities()` filters templates only; settings, save, import and `HareChat` never read it |
+| 2 | The setting appears only where the binding exists | `tools.browser` shows the runtime half: `HareChat` leaves the tool out when its bindings are missing. Its setting still shows, and save and import don't check. `liveCapabilities()` filters templates only |
 | 3 | Tool names are distinct and mapped to an approval group | `exec`, `read` and `write` belong to `workspace`. `approvalFor` returns `always` for an unmapped tool, so a missed mapping would run code **without asking** |
 | 4 | Time, output and concurrency are bounded, and stopping a turn kills the process | Undecided |
 | 5 | No network by default; an allowlist opens it | 02 §4 decides this for Dynamic Workers, not containers |
@@ -47,7 +47,8 @@ tools: {
 ## Order of work
 
 1. Decide gates 4, 5 and 7, and the price for 6.
-2. Wire the capability gate (2), which `tools.browser` and `tools.codeExecution` can share.
+2. Extend the capability gate (2) to settings, save and import, which `tools.browser` and `tools.codeExecution` can
+   share.
 3. Add the binding, tools and metering behind it.
 4. Add the definition field and controls last.
 

@@ -33,7 +33,11 @@ const stubCalls = {
 	summariesCompleted: 0,
 	summariesFailed: 0,
 	webSearch: 0,
+	browser: 0,
 }
+
+/** Whether the deployment has the browser bindings, set per test through the stub agent. */
+const browserStub = { bound: true }
 
 /** Controls the next compaction summary calls, set per test through the stub agent. */
 const summaryStub = { delayMs: 0, fail: false }
@@ -524,6 +528,28 @@ export class HareChat extends ProductionHareChat {
 			execute: async ({ query }) => {
 				stubCalls.webSearch++
 				return { results: [`result for ${query}`] }
+			},
+		})
+	}
+
+	setBrowserBoundForTest(bound: boolean) {
+		browserStub.bound = bound
+	}
+
+	/** What the production factory offers here: nothing, as the test Worker binds no BROWSER or LOADER. */
+	productionBrowserToolForTest() {
+		return super.browserTool() !== undefined
+	}
+
+	/** A stand-in browser that runs no code; undefined when a test plays a deployment without the bindings. */
+	protected override browserTool() {
+		if (!browserStub.bound) return undefined
+		return tool({
+			description: 'Drive a browser with JavaScript',
+			inputSchema: z.object({ code: z.string() }),
+			execute: async ({ code }) => {
+				stubCalls.browser++
+				return { status: 'completed', executionId: 'run-1', result: `ran ${code}` }
 			},
 		})
 	}

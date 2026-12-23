@@ -655,12 +655,14 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "tools.reminders",
         "tools.historySearch",
         "tools.workspace",
+        "tools.browser",
         "tools.maxResultChars",
         "tools.approval.webSearch",
         "tools.approval.webFetch",
         "tools.approval.reminders",
         "tools.approval.historySearch",
         "tools.approval.workspace",
+        "tools.approval.browser",
       ],
       "props": {
         "footer": "What the agent may use. Hidden tools can't be searched either.",
@@ -802,6 +804,34 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "type": "TextField",
     },
+    "tools.approval.browser": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Browser approval",
+        "options": [
+          {
+            "detail": null,
+            "label": "Off: hidden from the model",
+            "value": "off",
+          },
+          {
+            "detail": null,
+            "label": "Ask: waits for approval before running",
+            "value": "ask",
+          },
+          {
+            "detail": null,
+            "label": "Always: runs without asking",
+            "value": "always",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/tools/approval/browser",
+        },
+      },
+      "type": "Picker",
+    },
     "tools.approval.historySearch": {
       "props": {
         "disabled": false,
@@ -941,6 +971,17 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Picker",
+    },
+    "tools.browser": {
+      "props": {
+        "disabled": false,
+        "hint": "Drive a real browser: open pages, click, type, and read what loads.",
+        "label": "Browser",
+        "value": {
+          "$bindState": "/definition/tools/browser",
+        },
+      },
+      "type": "Toggle",
     },
     "tools.historySearch": {
       "props": {
@@ -1221,12 +1262,14 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       "timezone": "UTC",
       "tools": {
         "approval": {
+          "browser": "ask",
           "historySearch": "always",
           "reminders": "always",
           "webFetch": "always",
           "webSearch": "always",
           "workspace": "ask",
         },
+        "browser": false,
         "historySearch": true,
         "maxResultChars": 8000,
         "reminders": true,

@@ -5,7 +5,7 @@ import {
 	DEFAULT_TTS_MODEL_ID,
 } from '@hare/kit/browser'
 import { describe, expect, it } from 'vitest'
-import { parseDefinition } from './index'
+import { parseDefinition, TOOL_APPROVAL_GROUPS } from './index'
 import { effortLabel } from './effort'
 import { buildSettingsSpec } from './settings-spec'
 import { NATIVE_ELEMENT_TYPES } from './settings-layout'
@@ -91,7 +91,7 @@ describe('the settings spec tells the truth', () => {
 			catalog: fakeCatalog,
 			orgTimezone: 'UTC',
 		})
-		for (const tool of ['webSearch', 'webFetch', 'reminders', 'historySearch', 'workspace']) {
+		for (const tool of TOOL_APPROVAL_GROUPS) {
 			const element = spec.elements[`tools.approval.${tool}`]
 			expect(element?.type).toBe('Picker')
 			const options = element?.props.options as Array<{ value: string }>
