@@ -437,6 +437,11 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						source: { kind: 'catalog', catalog: 'stt' },
 					},
 					{
+						path: 'voice.keyterms',
+						label: 'Key terms',
+						hint: 'Names or jargon that bias speech-to-text recognition. Up to 100 terms, 1–50 characters each. Changes apply from the next call after saving.',
+					},
+					{
 						path: 'voice.plainSpeech',
 						label: 'Plain speech',
 						hint: 'Strip markdown and emoji before speaking.',

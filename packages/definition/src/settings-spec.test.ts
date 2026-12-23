@@ -130,6 +130,40 @@ describe('buildSettingsSpec', () => {
 			},
 		})
 		expect(spec.elements['mcp.connectTimeoutMs']?.props.hint).toContain('0–15 seconds')
+
+		expect(spec.elements['voice.keyterms']).toMatchObject({
+			type: 'ListEditor',
+			props: {
+				label: 'Key terms',
+				value: { $bindState: '/definition/voice/keyterms' },
+				disabled: false,
+				maxItems: 100,
+				itemKind: 'string',
+				minLength: 1,
+				maxLength: 50,
+			},
+		})
+		expect(spec.elements['voice.keyterms']?.props.hint).toContain(
+			'Up to 100 terms, 1–50 characters each',
+		)
+		expect(spec.state.definition.voice.keyterms).toEqual([])
+	})
+
+	it('enforces voice.keyterms length and count limits', () => {
+		const withKeyterms = (keyterms: string[]) =>
+			parseDefinition({
+				name: 'A',
+				model: { id: defaultDefinition.model.id },
+				instructions: 'Be helpful.',
+				voice: { keyterms },
+			})
+		expect(withKeyterms(['Hare', 'Nova-3']).voice.keyterms).toEqual(['Hare', 'Nova-3'])
+		expect(() => withKeyterms([''])).toThrow()
+		expect(() => withKeyterms(['x'.repeat(51)])).toThrow()
+		expect(() => withKeyterms(Array.from({ length: 101 }, (_, i) => `term-${i}`))).toThrow()
+		expect(
+			withKeyterms(Array.from({ length: 100 }, (_, i) => `term-${i}`)).voice.keyterms,
+		).toHaveLength(100)
 	})
 
 	it('appends a "(not offered)" option when a saved model id is missing from the catalog', () => {

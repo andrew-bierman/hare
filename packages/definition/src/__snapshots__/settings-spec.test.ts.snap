@@ -706,6 +706,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "voice.tts.model",
         "voice.tts.speaker",
         "voice.stt.model",
+        "voice.keyterms",
         "voice.plainSpeech",
         "voice.minTranscriptChars",
         "voice.turnInstructions",
@@ -1144,6 +1145,21 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Toggle",
+    },
+    "voice.keyterms": {
+      "props": {
+        "disabled": false,
+        "hint": "Names or jargon that bias speech-to-text recognition. Up to 100 terms, 1–50 characters each. Changes apply from the next call after saving.",
+        "itemKind": "string",
+        "label": "Key terms",
+        "maxItems": 100,
+        "maxLength": 50,
+        "minLength": 1,
+        "value": {
+          "$bindState": "/definition/voice/keyterms",
+        },
+      },
+      "type": "ListEditor",
     },
     "voice.minTranscriptChars": {
       "props": {

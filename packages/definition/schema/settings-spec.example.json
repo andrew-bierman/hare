@@ -1041,6 +1041,21 @@
 					]
 				}
 			},
+			"voice.keyterms": {
+				"type": "ListEditor",
+				"props": {
+					"label": "Key terms",
+					"hint": "Names or jargon that bias speech-to-text recognition. Up to 100 terms, 1–50 characters each. Changes apply from the next call after saving.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/voice/keyterms"
+					},
+					"maxItems": 100,
+					"itemKind": "string",
+					"minLength": 1,
+					"maxLength": 50
+				}
+			},
 			"voice.plainSpeech": {
 				"type": "Toggle",
 				"props": {
@@ -1091,6 +1106,7 @@
 					"voice.tts.model",
 					"voice.tts.speaker",
 					"voice.stt.model",
+					"voice.keyterms",
 					"voice.plainSpeech",
 					"voice.minTranscriptChars",
 					"voice.turnInstructions"

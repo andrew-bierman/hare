@@ -219,7 +219,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `withVoice` (`VoiceAgentOptions.diagnostics`) | — | — | platform (unstable diagnostic event stream, internal only) |
 | `withVoiceInput` (`VoiceInputOptions`) | — | — | excluded (hare uses full-duplex `withVoice` + client-side browser dictation #434, not the STT-only DO mixin) |
 | `WorkersAITTSOptions.model` / `speaker` | `voice.tts.model`, `voice.tts.speaker` | Voice tab → Text to speech, Speaker | exposed |
-| `WorkersAIFluxSTTOptions.keyterms` / `WorkersAINova3STTOptions.keyterms` | `voice.keyterms` | Voice tab → Key terms | exposed (passed to Flux/Nova-3 by `HareChat.createTranscriber`; form enforces up to 100 terms of 1–50 chars and shows the effective count; not yet in `settings-spec.ts`) |
+| `WorkersAIFluxSTTOptions.keyterms` / `WorkersAINova3STTOptions.keyterms` | `voice.keyterms` | Voice tab → Key terms | exposed (passed to Flux/Nova-3 by `HareChat.createTranscriber`; form enforces up to 100 terms of 1–50 chars, accepts comma- or newline-separated entry, and shows the effective count; also in `settings-spec.ts` as a string-list `ListEditor`) |
 | `WorkersAIFluxSTTOptions` / `WorkersAINova3STTOptions` (endpointing & formatting) | — | — | platform (uses SDK defaults for `eotThreshold`, `eagerEotThreshold`, `eotTimeoutMs`, `language`, `endpointingMs`, `utteranceEndMs`, `smartFormat`, `punctuate`) |
 | `createSFUSession` (`agents/voice/sfu`) | — | — | planned C-telephony (Cloudflare Realtime SFU / WebRTC telephony transport, T12) |
 | `createAI` (`settings.binding` / `accountId` / `apiToken`) | — | — | platform (withheld in `WITHHELD_KEYS`; always `env.AI` binding) |

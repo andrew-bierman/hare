@@ -298,6 +298,19 @@ function buildFieldElement(options: {
 		}
 	}
 
+	if (node.type === 'array' && isRecord(node.items) && node.items.type === 'string') {
+		return {
+			type: 'ListEditor',
+			props: {
+				...baseProps,
+				maxItems: typeof node.maxItems === 'number' ? node.maxItems : null,
+				itemKind: 'string',
+				minLength: typeof node.items.minLength === 'number' ? node.items.minLength : null,
+				maxLength: typeof node.items.maxLength === 'number' ? node.items.maxLength : null,
+			},
+		}
+	}
+
 	if (node.type === 'array' && isRecord(node.items) && node.items.type === 'object') {
 		const itemProps = isRecord(node.items.properties) ? node.items.properties : {}
 		const itemFields = Object.entries(itemProps).map(([key, propSchema]) => {

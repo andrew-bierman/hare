@@ -221,9 +221,12 @@ private struct TextRow: View {
 	}
 }
 
-/// An array of objects (MCP servers): one group of fields per item, add and delete.
+/// An array of strings (key terms) or objects (MCP servers): one row per item, add and delete.
 private struct ListEditorRow: View {
 	let ctx: Context
+
+	/// A list of plain strings rather than a list of objects with `itemFields`.
+	private var isStringList: Bool { ctx.string("itemKind") == "string" }
 
 	private struct ItemField: Identifiable {
 		let key: String
@@ -249,8 +252,12 @@ private struct ListEditorRow: View {
 		let fields = fields
 		ForEach(items.wrappedValue.indices, id: \.self) { index in
 			VStack(alignment: .leading) {
-				ForEach(fields) { field in
-					itemControl(field, index: index, items: items)
+				if isStringList {
+					stringItemControl(index: index, items: items)
+				} else {
+					ForEach(fields) { field in
+						itemControl(field, index: index, items: items)
+					}
 				}
 			}
 			.swipeActions {
@@ -270,17 +277,36 @@ private struct ListEditorRow: View {
 		}
 		if !ctx.isDisabled, maxItems.map({ items.wrappedValue.count < $0 }) ?? true {
 			Button("Add \(ctx.label.singular)", systemImage: "plus") {
-				var item: [String: Value] = [:]
-				for field in fields {
-					switch field.kind {
-					case "toggle": item[field.key] = .bool(false)
-					case "choice": item[field.key] = field.options.first.map(Value.string) ?? .null
-					default: item[field.key] = .string("")
+				if isStringList {
+					items.wrappedValue.append(.string(""))
+				} else {
+					var item: [String: Value] = [:]
+					for field in fields {
+						switch field.kind {
+						case "toggle": item[field.key] = .bool(false)
+						case "choice": item[field.key] = field.options.first.map(Value.string) ?? .null
+						default: item[field.key] = .string("")
+						}
 					}
+					items.wrappedValue.append(.object(item))
 				}
-				items.wrappedValue.append(.object(item))
 			}
 		}
+	}
+
+	@ViewBuilder
+	private func stringItemControl(index: Int, items: Binding<[Value]>) -> some View {
+		let value = Binding<String>(
+			get: {
+				items.wrappedValue.indices.contains(index)
+					? (items.wrappedValue[index].stringValue ?? "") : ""
+			},
+			set: { newValue in
+				guard items.wrappedValue.indices.contains(index) else { return }
+				items.wrappedValue[index] = .string(newValue)
+			}
+		)
+		TextField("\(ctx.label.singular) \(index + 1)", text: value)
 	}
 
 	@ViewBuilder
