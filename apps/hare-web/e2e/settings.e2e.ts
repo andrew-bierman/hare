@@ -72,7 +72,7 @@ test('mobile settings header collapses secondary actions and wraps all tabs with
 	member: _,
 }) => {
 	await page.setViewportSize({ width: 390, height: 844 })
-	const agentId = await createAgent(page, 'Tern', 'Mobile settings')
+	const agentId = await createAgent(page, 'Assistant', 'Tern')
 	await page.goto(`/settings/${agentId}`)
 
 	await expect(page.getByRole('heading', { name: 'Tern settings' })).toBeVisible()
