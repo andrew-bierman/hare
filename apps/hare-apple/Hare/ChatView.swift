@@ -1,3 +1,4 @@
+import Accessibility
 import HareKit
 import SwiftUI
 
@@ -79,6 +80,8 @@ struct ChatView: View {
 private struct ChatThread: View {
 	@Bindable var session: ChatSession
 	let agent: Agent
+	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
+	@State private var following = true
 	private var agentName: String { agent.name }
 
 	var body: some View {
@@ -110,6 +113,10 @@ private struct ChatThread: View {
 					Label(error, systemImage: "exclamationmark.triangle")
 						.foregroundStyle(.red)
 				}
+				if let notice = session.notice {
+					Label(notice, systemImage: "exclamationmark.circle")
+						.foregroundStyle(.secondary)
+				}
 				if session.canRetry {
 					Button("Retry", systemImage: "arrow.clockwise") {
 						Task { await session.retry() }
@@ -117,7 +124,7 @@ private struct ChatThread: View {
 				}
 			}
 			.overlay {
-				if shown.isEmpty, session.status == .connected, !session.isBusy {
+				if shown.isEmpty, session.status == .connected, session.hasThread, !session.isBusy {
 					ContentUnavailableView(
 						"Start Talking to \(agentName)", systemImage: "bubble.left.and.text.bubble.right",
 						description: Text("Type a message below.")
@@ -127,15 +134,44 @@ private struct ChatThread: View {
 						.font(.callout)
 						.foregroundStyle(.secondary)
 						.padding()
+				} else if shown.isEmpty, !session.isBusy {
+					ProgressView("Connecting…")
 				}
 			}
-			.onChange(of: shown.last?.parts.count) {
-				if let last = shown.last { proxy.scrollTo(last.id, anchor: .bottom) }
+			.onScrollPhaseChange { _, phase, context in
+				switch phase {
+				case .tracking, .interacting:
+					following = false
+				case .idle:
+					let geometry = context.geometry
+					following = geometry.contentSize.height - geometry.visibleRect.maxY < 80
+				default:
+					break
+				}
+			}
+			.onChange(of: session.streaming) { _, reply in
+				if following, let reply { proxy.scrollTo(reply.id, anchor: .bottom) }
+			}
+			.onChange(of: shown.last?.id) { previous, id in
+				guard let id else { return }
+				// The thread just loaded, or the member sent a message.
+				if previous == nil || shown.last?.role == .user { following = true }
+				if following { proxy.scrollTo(id, anchor: .bottom) }
 			}
 		}
 		.safeAreaInset(edge: .bottom) {
-			Composer(session: session)
+			VStack(spacing: 0) {
+				if session.status == .reconnecting {
+					Label("Reconnecting… You can keep typing.", systemImage: "wifi.exclamationmark")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+						.padding(.top, 8)
+				}
+				Composer(session: session)
+			}
+			.background(.bar)
 		}
+		.modifier(ChatAnnouncements(session: session, agentName: agentName))
 		.environment(session)
 		.toolbar {
 			ToolbarItem {
@@ -155,6 +191,49 @@ private struct ChatThread: View {
 	}
 }
 
+/// Tells VoiceOver what changes without the focus moving: finished replies, failures and the connection.
+private struct ChatAnnouncements: ViewModifier {
+	let session: ChatSession
+	let agentName: String
+
+	func body(content: Content) -> some View {
+		content
+			.onChange(of: session.streaming?.id) { ended, _ in announceReply(ended) }
+			.onChange(of: session.errorText) { _, error in announce(error) }
+			.onChange(of: session.notice) { _, notice in announce(notice) }
+			.onChange(of: session.status) { previous, status in
+				if status == .reconnecting {
+					announce("Connection lost. Reconnecting.")
+				} else if previous == .reconnecting, status == .connected {
+					announce("Connected")
+				}
+			}
+	}
+
+	/// Reads a finished reply, once and not chunk by chunk. A long one is only announced.
+	private func announceReply(_ id: String?) {
+		guard let id, let text = session.shown.first(where: { $0.id == id })?.text, !text.isEmpty else { return }
+		announce(text.count > 500 ? "\(agentName) replied." : "\(agentName): \(text)")
+	}
+
+	private func announce(_ text: String?) {
+		if let text { AccessibilityNotification.Announcement(text).post() }
+	}
+}
+
+/// Icon-only buttons with a full-size touch target, keeping the title for VoiceOver.
+private struct ComposerLabelStyle: LabelStyle {
+	func makeBody(configuration: Configuration) -> some View {
+		Label(configuration)
+			.labelStyle(.iconOnly)
+			#if os(iOS)
+				.imageScale(.large)
+				.frame(minWidth: 44, minHeight: 44)
+				.contentShape(.rect)
+			#endif
+	}
+}
+
 private struct Composer: View {
 	@Bindable var session: ChatSession
 
@@ -169,14 +248,14 @@ private struct Composer: View {
 					Task { await session.stop() }
 				}
 				.keyboardShortcut(.escape, modifiers: [])
+				.disabled(session.status != .connected)
 			}
 			// Sending while a reply runs queues the message.
 			Button("Send", systemImage: "arrow.up.circle.fill", action: send)
 				.disabled(session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.status != .connected)
 		}
-		.labelStyle(.iconOnly)
+		.labelStyle(ComposerLabelStyle())
 		.padding()
-		.background(.bar)
 	}
 
 	private func send() {
@@ -201,8 +280,10 @@ private struct MessageRow: View {
 						.font(.caption)
 						.foregroundStyle(.secondary)
 				}
-				if streaming { ProgressView().controlSize(.small) }
+				if streaming { ProgressView().controlSize(.small).accessibilityLabel("Replying") }
 			}
+			.accessibilityElement(children: .combine)
+			.accessibilityAddTraits(.isHeader)
 			if message.id.hasPrefix(ChatSession.summaryPrefix) {
 				DisclosureGroup("Earlier conversation, summarized") {
 					Text(message.text)
@@ -217,8 +298,11 @@ private struct MessageRow: View {
 					Label("Queued", systemImage: "clock")
 						.font(.caption)
 						.foregroundStyle(.secondary)
+					// An explicit style, so a tap elsewhere in the list row doesn't press it.
 					Button("Cancel", role: .cancel, action: onCancel)
+						.buttonStyle(.borderless)
 						.font(.caption)
+						.accessibilityLabel("Cancel Queued Message")
 				}
 			}
 		}
@@ -234,15 +318,17 @@ private struct ToolRow: View {
 	let tool: UIPart.ToolPart
 	@Environment(ChatSession.self) private var session: ChatSession?
 	@State private var answered = false
+	@State private var expanded = false
 
 	var body: some View {
 		VStack(alignment: .leading) {
-			DisclosureGroup {
+			DisclosureGroup(isExpanded: $expanded) {
 				if let input = tool.input { JSONBlock(title: "Input", value: input) }
 				if let output = tool.output { JSONBlock(title: "Output", value: output) }
 				if let error = tool.errorText { Text(error).foregroundStyle(.red) }
 			} label: {
 				Label(UIPart.toolTitle(tool.name), systemImage: icon)
+					.accessibilityValue(stateText)
 			}
 			ForEach(session?.subAgents.runs(forToolCall: tool.toolCallId) ?? []) { run in
 				SubAgentRow(run: run)
@@ -252,26 +338,54 @@ private struct ToolRow: View {
 					.font(.callout)
 				HStack {
 					Button("Deny", systemImage: "xmark", role: .destructive) { answer(false) }
+						// An explicit style, so a tap elsewhere in the list row doesn't press it.
+						.buttonStyle(.bordered)
 					Button("Approve", systemImage: "checkmark") { answer(true) }
 						.buttonStyle(.borderedProminent)
 				}
-				.disabled(answered || session == nil)
+				.disabled(answered || session?.status != .connected)
 			} else if let approved = tool.approved {
 				Label(approved ? "Approved" : "Denied", systemImage: approved ? "checkmark.circle" : "xmark.circle")
 					.font(.caption)
 					.foregroundStyle(.secondary)
 			}
 		}
+		.onChange(of: tool.needsApproval, initial: true) { before, needsApproval in
+			guard needsApproval else { return }
+			// Show what is being approved.
+			expanded = true
+			if !before {
+				AccessibilityNotification.Announcement("\(UIPart.toolTitle(tool.name)) needs your approval to run.").post()
+			}
+		}
 	}
 
 	private var icon: String {
-		if tool.needsApproval { return "hand.raised" }
-		return tool.isFinished ? "wrench.and.screwdriver" : "hourglass"
+		switch tool.state {
+		case "approval-requested": "hand.raised"
+		case "output-available": "wrench.and.screwdriver"
+		case "output-error": "exclamationmark.triangle"
+		case "output-denied": "xmark.circle"
+		default: "hourglass"
+		}
+	}
+
+	private var stateText: String {
+		switch tool.state {
+		case "approval-requested": "Needs approval"
+		case "output-available": "Done"
+		case "output-error": "Failed"
+		case "output-denied": "Denied"
+		default: "Running"
+		}
 	}
 
 	private func answer(_ approved: Bool) {
 		answered = true
-		Task { await session?.answerApproval(tool, approved: approved) }
+		Task {
+			// Offer the buttons again when the answer didn't go out.
+			if await session?.answerApproval(tool, approved: approved) != true { answered = false }
+		}
 	}
 }
 

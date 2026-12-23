@@ -110,6 +110,8 @@ import {
 	agentTool,
 	type ChatCapableAgentClass,
 } from 'agents/agent-tools'
+import { Browser, browserRun } from 'agents/browser'
+import { browserTool } from 'agents/browser/ai-sdk'
 import type { ContextConfig } from 'agents/context'
 import {
 	type DeclaredScheduleContext,
@@ -145,6 +147,7 @@ import {
 	wrapLanguageModel,
 } from 'ai'
 import { z } from 'zod'
+import { withoutScreenshots } from './browser'
 import {
 	buildVendorModel,
 	byokProviderOf,
@@ -286,6 +289,7 @@ const CATALOG_TOOL_NAMES = new Set([
 	'schedule_reminder',
 	'list_reminders',
 	'cancel_reminder',
+	'browser',
 	...WORKSPACE_TOOL_NAMES,
 ])
 
@@ -608,6 +612,7 @@ export class HareChat extends VoiceThink<Env> {
 		},
 	}
 
+	readonly #browser = this.#installBrowser()
 	#loaded: Loaded | undefined
 	/** Active voice calls, keyed by connection id. */
 	#calls = new Map<string, CallMeter>()
@@ -1870,6 +1875,7 @@ export class HareChat extends VoiceThink<Env> {
 			list_reminders: def.tools.reminders,
 			cancel_reminder: def.tools.reminders,
 			search_history: def.tools.historySearch,
+			browser: def.tools.browser,
 		}
 		for (const name of WORKSPACE_TOOL_NAMES) enabledMap[name] = def.tools.workspace
 
@@ -1964,6 +1970,10 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		if (def.tools.webFetch) {
 			tools.web_fetch = webFetchTool({ binding: this.getAIBinding() })
+		}
+		if (def.tools.browser) {
+			const browser = this.browserTool()
+			if (browser) tools.browser = browser
 		}
 		if (def.tools.reminders) {
 			Object.assign(tools, this.#reminderTools(def))
@@ -2063,6 +2073,25 @@ export class HareChat extends VoiceThink<Env> {
 			binding: this.getAIBinding(),
 			...(gateway && { gateway }),
 		})
+	}
+
+	/**
+	 * Registers this thread's browser, which keeps its tabs and logins between turns. It opens nothing until the
+	 * tool runs. Lifecycle capabilities can only be added at construction, before the definition is known.
+	 */
+	#installBrowser(): Browser | undefined {
+		if (!this.env.BROWSER || !this.env.LOADER) return undefined
+		const browser = new Browser({ provider: browserRun(this.env.BROWSER) })
+		this.lifecycle.use(browser)
+		return browser
+	}
+
+	/** The browser tool, or undefined on a deployment without the `BROWSER` and `LOADER` bindings. */
+	protected browserTool(): Tool | undefined {
+		const browser = this.#browser
+		const loader = this.env.LOADER
+		if (!browser || !loader) return undefined
+		return withoutScreenshots(browserTool({ browser, loader }))
 	}
 
 	async #chargeWebSearch(toolCallId: string) {

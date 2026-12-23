@@ -36,8 +36,12 @@ public final class ChatSession {
 	public private(set) var streaming: UIMessage?
 	/// The last turn's error, until the next send or retry.
 	public private(set) var errorText: String?
+	/// A failure outside a turn (sending, paging history, answering an approval). Not a reason to retry the reply.
+	public private(set) var notice: String?
 	/// Why the socket is not connected yet, until the agent answers; shown instead of a bare spinner.
 	public private(set) var connectionError: String?
+	/// Whether the agent has sent the thread, so an empty one is really empty.
+	public private(set) var hasThread = false
 	public private(set) var hasOlder = true
 	public private(set) var isLoadingOlder = false
 	/// When each shown message was written.
@@ -57,21 +61,26 @@ public final class ChatSession {
 	private let defaults: UserDefaults
 	private let draftKey: String
 	private let retryDelay: @Sendable (Int) -> Duration
+	private let pingInterval: Duration
 	private var socket: (any ChatSocket)?
 	private var connectedBefore = false
 	private var reducers: [String: MessageStreamReducer] = [:]
 	private var activeRequestID: String?
 	/// Requests sent and not yet done, in order, with the user message each carried.
 	private var openRequests: [(request: String, message: String?)] = []
+	/// The requests the last resume request asked about; `cf_agent_stream_resume_none` answers for these only.
+	private var probedRequests: [String] = []
 	private var calls: [String: CheckedContinuation<JSONValue, any Error>] = [:]
 
 	public init(
 		agentID: String, connector: @escaping ChatConnector, defaults: UserDefaults = .standard,
-		retryDelay: @escaping @Sendable (Int) -> Duration = { attempt in .seconds(min(1 << min(attempt, 4), 15)) }
+		retryDelay: @escaping @Sendable (Int) -> Duration = { attempt in .seconds(min(1 << min(attempt, 4), 15)) },
+		pingInterval: Duration = .seconds(30)
 	) {
 		self.connector = connector
 		self.defaults = defaults
 		self.retryDelay = retryDelay
+		self.pingInterval = pingInterval
 		draftKey = "hare.draft.\(agentID)"
 		draft = defaults.string(forKey: draftKey) ?? ""
 	}
@@ -110,7 +119,7 @@ public final class ChatSession {
 
 	/// The newest assistant message, when the last turn can be retried.
 	public var canRetry: Bool {
-		!isBusy && (errorText != nil || shown.last?.role == .assistant)
+		status == .connected && !isBusy && (errorText != nil || shown.last?.role == .assistant)
 	}
 
 	// MARK: - Connection
@@ -123,8 +132,9 @@ public final class ChatSession {
 			do {
 				let socket = try await connector()
 				self.socket = socket
-				// Ask for the reply in progress, if any (stream resume).
-				try await socket.send(Self.encode(["type": "cf_agent_stream_resume_request"]))
+				let heartbeat = Task { [pingInterval] in await Self.closeWhenDead(socket, every: pingInterval) }
+				defer { heartbeat.cancel() }
+				try await socket.send(resumeRequest())
 				try await withTaskCancellationHandler {
 					while true {
 						let text = try await socket.receive()
@@ -138,7 +148,7 @@ public final class ChatSession {
 				if Task.isCancelled { break }
 				connectionError = error.localizedDescription
 				if case SignInError.notSignedIn = error {
-					errorText = error.localizedDescription
+					notice = error.localizedDescription
 				}
 			}
 			dropSocket()
@@ -148,9 +158,33 @@ public final class ChatSession {
 		dropSocket()
 	}
 
+	/// Asks for the reply in progress, if any (stream resume). Naming the requests still open here makes the
+	/// agent also report the ones that ended while the socket was down.
+	private func resumeRequest() -> String {
+		probedRequests = openRequests.map(\.request)
+		if let activeRequestID, !probedRequests.contains(activeRequestID) { probedRequests.append(activeRequestID) }
+		var frame: JSONValue = ["type": "cf_agent_stream_resume_request"]
+		if !probedRequests.isEmpty { frame["requestIds"] = .array(probedRequests.map { .string($0) }) }
+		return Self.encode(frame)
+	}
+
+	/// Pings the socket until cancelled, closing it (which ends `receive` and reconnects) once it stops answering.
+	private static func closeWhenDead(_ socket: any ChatSocket, every interval: Duration) async {
+		while true {
+			try? await Task.sleep(for: interval)
+			if Task.isCancelled { return }
+			guard await socket.isAlive(timeout: .seconds(10)) else {
+				socket.close()
+				return
+			}
+		}
+	}
+
 	private func dropSocket() {
 		socket?.close()
 		socket = nil
+		// A resumed stream replays from its first chunk. `streaming` stays up until then.
+		reducers = [:]
 		for (_, call) in calls { call.resume(throwing: ChatError.notConnected) }
 		calls = [:]
 		if status == .connected { status = .reconnecting }
@@ -158,23 +192,33 @@ public final class ChatSession {
 
 	// MARK: - Actions
 
-	/// Sends the draft. Allowed while a reply runs: the agent queues it.
+	/// Sends the draft. Allowed while a reply runs: the agent queues it. A message that can't be sent goes
+	/// back to the draft.
 	public func send() async {
 		let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-		guard !text.isEmpty, socket != nil else { return }
+		guard !text.isEmpty, status == .connected else { return }
 		draft = ""
 		errorText = nil
+		notice = nil
 		let message = UIMessage.user(text)
 		messages.append(message)
-		await request(messages: messages, trigger: "submit-message", carrying: message.id)
+		guard await request(messages: messages, trigger: "submit-message", carrying: message.id) else {
+			messages.removeAll { $0.id == message.id }
+			if draft.isEmpty { draft = text }
+			return
+		}
 	}
 
 	/// Asks for a new answer to the last user message, replacing the reply after it.
 	public func retry() async {
-		guard !isBusy, let lastUser = messages.lastIndex(where: { $0.role == .user }) else { return }
+		guard status == .connected, !isBusy, let lastUser = messages.lastIndex(where: { $0.role == .user }) else { return }
 		errorText = nil
+		notice = nil
+		let replaced = Array(messages[(lastUser + 1)...])
 		messages.removeSubrange((lastUser + 1)...)
-		await request(messages: messages, trigger: "regenerate-message", carrying: nil)
+		if await !request(messages: messages, trigger: "regenerate-message", carrying: nil) {
+			messages += replaced
+		}
 	}
 
 	/// Stops the reply in progress; queued messages keep their turns.
@@ -183,23 +227,27 @@ public final class ChatSession {
 		try? await socket?.send(Self.encode(["type": "cf_agent_chat_request_cancel", "id": .string(id)]))
 	}
 
-	/// Withdraws a queued message; false once its turn has started.
-	@discardableResult
 	/// Answers a tool call waiting in `approval-requested`. Approving runs the tool and the agent continues
-	/// the turn; denying tells the model the member said no.
-	public func answerApproval(_ tool: UIPart.ToolPart, approved: Bool) async {
+	/// the turn; denying tells the model the member said no. False when the answer could not be sent.
+	public func answerApproval(_ tool: UIPart.ToolPart, approved: Bool) async -> Bool {
 		var frame: JSONValue = [
 			"type": "cf_agent_tool_approval", "toolCallId": .string(tool.toolCallId),
 			"approved": .bool(approved), "autoContinue": true,
 		]
 		if let approvalId = tool.approval?["id"], approvalId != .null { frame["approvalId"] = approvalId }
 		do {
-			try await socket?.send(Self.encode(frame))
+			guard let socket else { throw ChatError.notConnected }
+			try await socket.send(Self.encode(frame))
+			notice = nil
+			return true
 		} catch {
-			errorText = error.localizedDescription
+			notice = error.localizedDescription
+			return false
 		}
 	}
 
+	/// Withdraws a queued message; false once its turn has started.
+	@discardableResult
 	public func cancelQueued(_ messageID: String) async throws -> Bool {
 		guard try await call("cancelQueued", [.string(messageID)]) == .bool(true) else { return false }
 		messages.removeAll { $0.id == messageID }
@@ -223,10 +271,25 @@ public final class ChatSession {
 			let known = Set(shown.map(\.id))
 			older = decoded.reversed().filter { !known.contains($0.id) } + older
 			hasOlder = page["nextBefore"]?.string != nil
+			notice = nil
 			Task { await loadTimes() }
 		} catch {
-			errorText = error.localizedDescription
+			notice = error.localizedDescription
 		}
+	}
+
+	/// Loads the newest messages. The agent doesn't send the thread on connect while a reply streams, so
+	/// opening the chat then would show only that reply.
+	private func loadThread() async {
+		guard let page = try? await call("getHistoryPage", [["limit": .number(Double(Self.pageSize))]]),
+			let list = page["messages"]?.array, !hasThread
+		else { return }
+		let recent = Array(Self.messages(from: list).reversed())
+		let known = Set(recent.map(\.id))
+		messages = recent + messages.filter { !known.contains($0.id) }
+		hasThread = true
+		hasOlder = page["nextBefore"]?.string != nil
+		await loadTimes()
 	}
 
 	/// Calls one of the agent's callables.
@@ -246,10 +309,11 @@ public final class ChatSession {
 		}
 	}
 
-	private func request(messages: [UIMessage], trigger: String, carrying messageID: String?) async {
+	/// Starts a turn; false, with a notice, when it could not be sent.
+	private func request(messages: [UIMessage], trigger: String, carrying messageID: String?) async -> Bool {
 		guard let socket else {
-			errorText = ChatError.notConnected.localizedDescription
-			return
+			notice = ChatError.notConnected.localizedDescription
+			return false
 		}
 		let id = UUID().uuidString.lowercased()
 		let body: JSONValue = ["messages": .array(messages.map(\.json)), "trigger": .string(trigger)]
@@ -259,9 +323,11 @@ public final class ChatSession {
 				"type": "cf_agent_use_chat_request", "id": .string(id),
 				"init": ["method": "POST", "body": .string(body.jsonString)],
 			]))
+			return true
 		} catch {
 			openRequests.removeAll { $0.request == id }
-			errorText = error.localizedDescription
+			notice = error.localizedDescription
+			return false
 		}
 	}
 
@@ -288,10 +354,12 @@ public final class ChatSession {
 			status = .connected
 			connectedBefore = true
 			connectionError = nil
+			notice = nil
 			Task { await loadSettings() }
 		case "cf_agent_chat_messages":
-			if let list = frame["messages"], let decoded = try? Self.decode([UIMessage].self, from: list) {
-				messages = decoded
+			if let list = frame["messages"]?.array {
+				messages = Self.messages(from: list)
+				hasThread = true
 			}
 			queuedIDs = Set(frame["queuedMessageIds"]?.array?.compactMap(\.string) ?? [])
 			if !isBusy { Task { await loadTimes() } }
@@ -310,13 +378,19 @@ public final class ChatSession {
 			}
 		case "cf_agent_stream_resuming":
 			guard let id = frame["id"]?.string else { return }
+			// Turns run one at a time, so an earlier one still marked active has ended.
+			if let activeRequestID, activeRequestID != id { finish(activeRequestID) }
+			if !hasThread { Task { await loadThread() } }
 			// The agent replays the stream from its first chunk.
 			reducers[id] = MessageStreamReducer()
 			activeRequestID = id
 			Task { try? await socket?.send(Self.encode(["type": "cf_agent_stream_resume_ack", "id": .string(id)])) }
 		case "cf_agent_stream_resume_none":
-			// Nothing runs or waits: a request lost with an earlier socket will never answer.
-			for id in [activeRequestID].compactMap(\.self) + openRequests.map(\.request) { finish(id) }
+			// Nothing runs or waits: a request lost with an earlier socket will never answer. One sent since
+			// the resume request is not covered by this answer.
+			let ended = probedRequests
+			probedRequests = []
+			for id in ended { finish(id) }
 		case "rpc":
 			guard let id = frame["id"]?.string, frame["done"]?.bool != false, let call = calls.removeValue(forKey: id) else { return }
 			if frame["success"]?.bool == true {
@@ -354,11 +428,13 @@ public final class ChatSession {
 		if frame["done"]?.bool == true { finish(id) }
 	}
 
-	/// A request ended: its reply stays in the thread until the agent sends the stored one.
+	/// A request ended: its reply stays in the thread until the agent sends the stored one. A reply cut off
+	/// with an earlier socket (no reducer) may be partial, so it never replaces a stored one.
 	private func finish(_ id: String) {
-		if let reply = reducers.removeValue(forKey: id)?.message, !reply.parts.isEmpty {
+		let complete = reducers.removeValue(forKey: id)?.message
+		if let reply = complete ?? (activeRequestID == id ? streaming : nil), !reply.parts.isEmpty {
 			if let index = messages.firstIndex(where: { $0.id == reply.id }) {
-				messages[index] = reply
+				if complete != nil { messages[index] = reply }
 			} else {
 				messages.insert(reply, at: messages.firstIndex { queuedIDs.contains($0.id) } ?? messages.endIndex)
 			}
@@ -375,6 +451,11 @@ public final class ChatSession {
 
 	static func encode(_ value: JSONValue) -> String {
 		value.jsonString
+	}
+
+	/// The messages in `list` that decode, so one malformed message doesn't hide the thread.
+	private static func messages(from list: [JSONValue]) -> [UIMessage] {
+		list.compactMap { try? decode(UIMessage.self, from: $0) }
 	}
 
 	static func decode<T: Decodable>(_ type: T.Type, from value: JSONValue) throws -> T {

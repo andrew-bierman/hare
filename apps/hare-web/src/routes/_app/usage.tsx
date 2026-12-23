@@ -1,4 +1,3 @@
-import { formatMicroUsd, microUsdToUsd } from '@hare/kit/browser'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { type ColumnDef, flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table'
@@ -11,6 +10,7 @@ import {
 	byokFeeTotalMicroUsd,
 	isByokLedgerEntry,
 } from '@/components/byok-keys'
+import { type LedgerRow, LedgerList, Money } from '@/components/ledger-list'
 import { CapReset, LocalDateTime } from '@/components/local-time'
 import { PushNotificationsCard } from '@/components/push-notifications'
 import { SiteHeader } from '@/components/site-header'
@@ -29,39 +29,12 @@ import {
 	TableHeader,
 	TableRow,
 } from '@/components/ui/table'
+import { costSourceLabel, credentialLabel, ledgerEntryLabel } from '@/lib/ledger-labels'
 import { ledgerEntriesQuery, saveOrgTimezoneRequest, usageSummaryQuery } from '@/lib/usage'
 
 export const Route = createFileRoute('/_app/usage')({ component: UsagePage })
 
 const PAGE_SIZE = 25
-
-interface LedgerRow {
-	id: string
-	kind: 'grant' | 'charge' | 'adjust'
-	microUsd: number
-	baseMicroUsd: number | null
-	ref: string
-	agentId: string | null
-	agentName: string | null
-	turnId: string | null
-	step: number | null
-	meter: string | null
-	model: string | null
-	fallback: boolean
-	credential: string | null
-	costSource: string | null
-	adjusts: string | null
-	at: number
-}
-
-function Money({ microUsd }: { microUsd: number | null }) {
-	if (microUsd === null) return <span className="text-muted-foreground">—</span>
-	return (
-		<span title={`${microUsdToUsd(microUsd)} USD (${microUsd.toLocaleString('en-US')} µ$)`}>
-			{formatMicroUsd(microUsd)} USD
-		</span>
-	)
-}
 
 function UsagePage() {
 	const { session } = Route.useRouteContext()
@@ -70,6 +43,7 @@ function UsagePage() {
 	const queryClient = useQueryClient()
 	const summary = useQuery(usageSummaryQuery(orgId))
 	const ledger = useQuery(ledgerEntriesQuery(orgId, { page, pageSize: PAGE_SIZE }))
+	const mode = summary.data?.mode
 	const updateTimezone = useMutation({
 		mutationFn: (timezone: string) => saveOrgTimezoneRequest(orgId, { timezone }),
 		onSuccess: async (_, timezone) => {
@@ -94,13 +68,12 @@ function UsagePage() {
 			},
 			{
 				accessorKey: 'meter',
-				header: 'Meter',
-				cell: ({ row }) =>
-					row.original.meter ? (
-						<Badge variant="outline">{row.original.meter}</Badge>
-					) : (
-						<Badge variant="secondary">{row.original.kind}</Badge>
-					),
+				header: 'Type',
+				cell: ({ row }) => (
+					<Badge variant={row.original.meter ? 'outline' : 'secondary'}>
+						{ledgerEntryLabel(row.original)}
+					</Badge>
+				),
 			},
 			{
 				accessorKey: 'model',
@@ -138,22 +111,26 @@ function UsagePage() {
 			},
 			{
 				accessorKey: 'credential',
-				header: 'Credential',
-				cell: ({ row }) =>
-					row.original.credential ? (
-						<Badge variant="outline">{row.original.credential}</Badge>
+				header: 'Paid with',
+				cell: ({ row }) => {
+					const label = credentialLabel({ credential: row.original.credential, mode })
+					return label ? (
+						<Badge variant="outline">{label}</Badge>
 					) : (
 						<span className="text-muted-foreground">—</span>
-					),
+					)
+				},
 			},
 			{
 				accessorKey: 'costSource',
 				header: 'Cost source',
 				cell: ({ row }) =>
-					row.original.costSource ?? <span className="text-muted-foreground">—</span>,
+					costSourceLabel(row.original.costSource) ?? (
+						<span className="text-muted-foreground">—</span>
+					),
 			},
 		],
-		[],
+		[mode],
 	)
 
 	const total = ledger.data?.total ?? 0
@@ -365,32 +342,37 @@ function UsagePage() {
 							<p className="text-sm text-muted-foreground">No ledger entries yet.</p>
 						) : (
 							<>
-								<Table>
-									<TableHeader>
-										{table.getHeaderGroups().map((headerGroup) => (
-											<TableRow key={headerGroup.id}>
-												{headerGroup.headers.map((header) => (
-													<TableHead key={header.id}>
-														{header.isPlaceholder
-															? null
-															: flexRender(header.column.columnDef.header, header.getContext())}
-													</TableHead>
-												))}
-											</TableRow>
-										))}
-									</TableHeader>
-									<TableBody>
-										{table.getRowModel().rows.map((row) => (
-											<TableRow key={row.id}>
-												{row.getVisibleCells().map((cell) => (
-													<TableCell key={cell.id}>
-														{flexRender(cell.column.columnDef.cell, cell.getContext())}
-													</TableCell>
-												))}
-											</TableRow>
-										))}
-									</TableBody>
-								</Table>
+								<div className="md:hidden">
+									<LedgerList rows={ledger.data.items} mode={mode} />
+								</div>
+								<div className="hidden md:block">
+									<Table>
+										<TableHeader>
+											{table.getHeaderGroups().map((headerGroup) => (
+												<TableRow key={headerGroup.id}>
+													{headerGroup.headers.map((header) => (
+														<TableHead key={header.id}>
+															{header.isPlaceholder
+																? null
+																: flexRender(header.column.columnDef.header, header.getContext())}
+														</TableHead>
+													))}
+												</TableRow>
+											))}
+										</TableHeader>
+										<TableBody>
+											{table.getRowModel().rows.map((row) => (
+												<TableRow key={row.id}>
+													{row.getVisibleCells().map((cell) => (
+														<TableCell key={cell.id}>
+															{flexRender(cell.column.columnDef.cell, cell.getContext())}
+														</TableCell>
+													))}
+												</TableRow>
+											))}
+										</TableBody>
+									</Table>
+								</div>
 
 								<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
 									<p className="text-xs text-muted-foreground">
