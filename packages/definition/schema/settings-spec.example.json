@@ -519,13 +519,29 @@
 					"integer": true
 				}
 			},
+			"loop.sendReasoning": {
+				"type": "Toggle",
+				"props": {
+					"label": "Send reasoning",
+					"hint": "Stream the model's thinking to the chat while it works.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/loop/sendReasoning"
+					}
+				}
+			},
 			"section-chat-1": {
 				"type": "Section",
 				"props": {
 					"title": "Conversation",
 					"footer": null
 				},
-				"children": ["loop.messageConcurrency", "loop.maxSteps", "loop.stallTimeoutMs"]
+				"children": [
+					"loop.messageConcurrency",
+					"loop.maxSteps",
+					"loop.stallTimeoutMs",
+					"loop.sendReasoning"
+				]
 			},
 			"session.compaction.enabled": {
 				"type": "Toggle",

@@ -91,6 +91,17 @@ describe('buildSettingsSpec', () => {
 		})
 		expect(spec.elements['loop.stallTimeoutMs']?.props.hint).toContain('10–1800 seconds')
 
+		expect(spec.elements['loop.sendReasoning']).toMatchObject({
+			type: 'Toggle',
+			props: {
+				label: 'Send reasoning',
+				hint: "Stream the model's thinking to the chat while it works.",
+				value: { $bindState: '/definition/loop/sendReasoning' },
+				disabled: false,
+			},
+		})
+		expect(spec.state.definition.loop.sendReasoning).toBe(true)
+
 		expect(spec.elements['session.mediaEviction']).toMatchObject({
 			type: 'Toggle',
 			props: {
