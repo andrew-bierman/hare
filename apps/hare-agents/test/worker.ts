@@ -17,6 +17,7 @@ import {
 	STUB_REPLY,
 	STUB_SUMMARY,
 	TOOL_CALL_PREFIX,
+	TOOL_LOOP_WORD,
 	WHICH_MODEL,
 } from './stub'
 
@@ -26,10 +27,22 @@ export { default } from '../src/server'
 const VOICE_UTTERANCE = 'hello there'
 
 /** Calls the stub models received. */
-const stubCalls = { stream: 0, summaries: 0, webSearch: 0 }
+const stubCalls = {
+	stream: 0,
+	summaries: 0,
+	summariesCompleted: 0,
+	summariesFailed: 0,
+	webSearch: 0,
+}
+
+/** Controls the next compaction summary calls, set per test through the stub agent. */
+const summaryStub = { delayMs: 0, fail: false }
 
 /** Captured tool metadata from the most recent stub stream call, keyed by agent instance name. */
 const lastTurnTools = new Map<string, { tools: string[]; system: string }>()
+
+/** Every stub stream call for an agent, with the tool choice the provider was given. */
+const streamRequests = new Map<string, Array<{ toolChoiceType: string | null; tools: string[] }>>()
 
 type PromptMessage = { role: string; content: unknown }
 
@@ -67,6 +80,14 @@ function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
 		supportedUrls: {},
 		async doGenerate() {
 			stubCalls.summaries++
+			const delayMs = summaryStub.delayMs
+			const fail = summaryStub.fail
+			if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs))
+			if (fail) {
+				stubCalls.summariesFailed++
+				throw new Error('stub summary failure')
+			}
+			stubCalls.summariesCompleted++
 			return {
 				content: [{ type: 'text', text: STUB_SUMMARY }],
 				finishReason: { unified: 'stop', raw: 'stop' },
@@ -77,6 +98,7 @@ function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
 		doStream(options: {
 			prompt: PromptMessage[]
 			tools?: Array<{ name: string }>
+			toolChoice?: unknown
 			abortSignal?: AbortSignal
 		}) {
 			stubCalls.stream++
@@ -84,10 +106,52 @@ function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
 				.filter((m) => m.role === 'system')
 				.map((m) => textOf(m))
 				.join('\n')
-			lastTurnTools.set(instanceName, {
-				tools: (options.tools ?? []).map((t) => t.name),
-				system,
-			})
+			const tools = (options.tools ?? []).map((t) => t.name)
+			lastTurnTools.set(instanceName, { tools, system })
+			const choice = options.toolChoice
+			const toolChoiceType =
+				typeof choice === 'string' ? choice : (choice as { type?: string } | undefined)?.type
+			const requests = streamRequests.get(instanceName) ?? []
+			requests.push({ toolChoiceType: toolChoiceType ?? null, tools })
+			streamRequests.set(instanceName, requests)
+			const looping = options.prompt.some(
+				(m) => m.role === 'user' && textOf(m).includes(TOOL_LOOP_WORD),
+			)
+			if (looping) {
+				const stream = new ReadableStream({
+					start(controller) {
+						controller.enqueue({ type: 'stream-start', warnings: [] })
+						if (toolChoiceType !== 'none') {
+							controller.enqueue({
+								type: 'tool-call',
+								toolCallId: `tc-${crypto.randomUUID()}`,
+								toolName: 'huge_tool',
+								input: '{}',
+							})
+							controller.enqueue({
+								type: 'finish',
+								finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+								usage: usage(10),
+								providerMetadata: { cloudflare: { model: spec.id } },
+							})
+						} else {
+							controller.enqueue({ type: 'text-start', id: 't' })
+							for (const delta of STUB_REPLY) {
+								controller.enqueue({ type: 'text-delta', id: 't', delta })
+							}
+							controller.enqueue({ type: 'text-end', id: 't' })
+							controller.enqueue({
+								type: 'finish',
+								finishReason: { unified: 'stop', raw: 'stop' },
+								usage: usage(10),
+								providerMetadata: { cloudflare: { model: spec.id } },
+							})
+						}
+						controller.close()
+					},
+				})
+				return Promise.resolve({ stream })
+			}
 
 			const last = options.prompt.at(-1)
 			if (last?.role === 'tool') {
@@ -283,6 +347,17 @@ export class HareChat extends ProductionHareChat {
 	/** What the agent last registered on Think's session for compaction. */
 	compactionForTest() {
 		return { registered: this.#compaction.registered, threshold: this.#compaction.threshold }
+	}
+
+	/** Makes the next compaction summary slow or failing; call with null to restore. */
+	configureCompactionStubForTest(options: { delayMs?: number; fail?: boolean } | null) {
+		summaryStub.delayMs = options?.delayMs ?? 0
+		summaryStub.fail = options?.fail ?? false
+	}
+
+	/** Every stub stream call this instance made, with the tool choice passed to the provider. */
+	streamRequestsForTest(): Array<{ toolChoiceType: string | null; tools: string[] }> {
+		return [...(streamRequests.get(this.name) ?? [])]
 	}
 
 	/** Runs the registered compaction function over messages, as Think would when it decides to compact. */

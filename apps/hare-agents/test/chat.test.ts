@@ -55,6 +55,7 @@ import {
 	SLOW_WORD,
 	STUB_REPLY,
 	TOOL_CALL_PREFIX,
+	TOOL_LOOP_WORD,
 	WHICH_MODEL,
 } from './stub'
 import type { HareChat as TestHareChat } from './worker'
@@ -315,6 +316,21 @@ describe('HareChat', () => {
 		ws.close()
 	})
 
+	it('forces toolChoice none on the last allowed step so a tool-looping turn still replies', async () => {
+		const agentId = await seedAgent(definition({ loop: { maxSteps: 3 } }))
+		const stub = await agent(agentId)
+		const { ws, frames } = await connect(agentId)
+		const { request } = sendChat(ws, TOOL_LOOP_WORD)
+		const reply = await streamedText(frames, request)
+		expect(reply.trim().length).toBeGreaterThan(0)
+		expect(reply).toBe(STUB_REPLY.join(''))
+		const calls = await stub.streamRequestsForTest()
+		expect(calls).toHaveLength(3)
+		expect(calls.at(-1)?.toolChoiceType).toBe('none')
+		expect(calls.slice(0, -1).map((call) => call.toolChoiceType)).not.toContain('none')
+		ws.close()
+	})
+
 	it('registers Think native compaction with the configured threshold', async () => {
 		const agentId = await seedAgent(definition({ session: { compactAfterTokens: 64_000 } }))
 		const stub = await agent(agentId)
@@ -346,6 +362,112 @@ describe('HareChat', () => {
 			]),
 		)
 		ws.close()
+	})
+
+	it('does not block finalizing the reply on a slow post-turn compaction', async () => {
+		const agentId = await seedAgent(
+			definition({ session: { compactAfterTokens: 4_000, keepRecentTokens: 1_000 } }),
+		)
+		const stub = await agent(agentId)
+		const { ws, frames } = await connect(agentId)
+		try {
+			await stub.configureCompactionStubForTest({ delayMs: 1_200 })
+			// Cross the session's token threshold only on the third message, so its append triggers compaction.
+			for (const n of [1, 2])
+				await done(frames, sendChat(ws, `${n} ${'filler '.repeat(800)}`).request)
+			const before = (await stub.stubCallsForTest()).summariesCompleted
+			const { request } = sendChat(ws, `3 ${'filler '.repeat(800)}`)
+			await vi.waitFor(
+				() =>
+					expect(
+						frames.some(
+							(f) => f.type === 'cf_agent_use_chat_response' && f.id === request && f.done === true,
+						),
+					).toBe(true),
+				{ timeout: 750 },
+			)
+			expect(await streamedText(frames, request)).toBe(STUB_REPLY.join(''))
+			// The reply finalized while the delayed summary was still in flight.
+			expect((await stub.stubCallsForTest()).summariesCompleted).toBe(before)
+			// The compaction still completes after the reply is finalized.
+			await vi.waitFor(
+				async () =>
+					expect((await stub.stubCallsForTest()).summariesCompleted).toBeGreaterThan(before),
+				{ timeout: 5_000 },
+			)
+		} finally {
+			await stub.configureCompactionStubForTest(null)
+			ws.close()
+		}
+	})
+
+	it('reports a failed post-turn compaction without blocking or dropping the reply', async () => {
+		const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const agentId = await seedAgent(
+			definition({ session: { compactAfterTokens: 4_000, keepRecentTokens: 1_000 } }),
+		)
+		const stub = await agent(agentId)
+		const { ws, frames } = await connect(agentId)
+		try {
+			await stub.configureCompactionStubForTest({ delayMs: 1_200, fail: true })
+			for (const n of [1, 2])
+				await done(frames, sendChat(ws, `${n} ${'filler '.repeat(800)}`).request)
+			const beforeFailed = (await stub.stubCallsForTest()).summariesFailed
+			const { request } = sendChat(ws, `3 ${'filler '.repeat(800)}`)
+			await vi.waitFor(
+				() =>
+					expect(
+						frames.some(
+							(f) => f.type === 'cf_agent_use_chat_response' && f.id === request && f.done === true,
+						),
+					).toBe(true),
+				{ timeout: 750 },
+			)
+			expect(await streamedText(frames, request)).toBe(STUB_REPLY.join(''))
+			// The reply finalized before the delayed summary even failed.
+			expect((await stub.stubCallsForTest()).summariesFailed).toBe(beforeFailed)
+			// The failed compaction is reported with its cause, visibly and persistently, once it finishes.
+			await vi.waitFor(
+				() =>
+					expect(
+						errors.mock.calls.some((args) => args.some((arg) => /compaction/i.test(String(arg)))),
+					).toBe(true),
+				{ timeout: 5_000 },
+			)
+			expect(
+				errors.mock.calls.some((args) =>
+					args.some((arg) => /stub summary failure/i.test(String(arg))),
+				),
+			).toBe(true)
+			expect(
+				errors.mock.calls.some((args) =>
+					args.some((arg) => /Session compaction failed/.test(String(arg))),
+				),
+			).toBe(true)
+			expect((await stub.stubCallsForTest()).summariesFailed).toBeGreaterThan(beforeFailed)
+			await vi.waitFor(
+				async () => {
+					const postTurnErrors = await call<
+						Array<{ kind: string; message: string; createdAt: number }>
+					>(ws, 'getPostTurnErrors', [10])
+					expect(postTurnErrors[0]).toMatchObject({ kind: 'compaction' })
+					expect(postTurnErrors[0]?.message).toMatch(/stub summary failure/i)
+					expect(
+						frames.some(
+							(f) =>
+								f.type === 'hare_post_turn_error' &&
+								f.kind === 'compaction' &&
+								/stub summary failure/i.test(String(f.message)),
+						),
+					).toBe(true)
+				},
+				{ timeout: 5_000 },
+			)
+		} finally {
+			await stub.configureCompactionStubForTest(null)
+			ws.close()
+			errors.mockRestore()
+		}
 	})
 
 	it('never compacts when the kill switch is off, and Settings says so', async () => {

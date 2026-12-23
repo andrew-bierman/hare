@@ -3,6 +3,7 @@
 import {
 	type ChatResponseResult,
 	defaultContextOverflowClassifier,
+	type PrepareStepContext,
 	type StepContext,
 	Think,
 	type ThinkChannels,
@@ -297,6 +298,21 @@ export interface ModelSpec {
 
 type FallbackModel = ReturnType<typeof wrapLanguageModel>
 
+/** A post-turn failure the user should be able to see, not just a swallowed console warning. */
+type PostTurnErrorKind = 'compaction' | 'push' | 'hook'
+
+/** Per-session compaction control: explicit `compact()` calls run now; append-triggered auto-compaction defers. */
+interface CompactionControl {
+	rawCompact: ThinkSession['compact']
+	allowed: Set<symbol>
+	background?: Promise<void>
+}
+
+/** Compaction summary model calls are bounded so a stuck provider cannot hold a Durable Object open. */
+const COMPACTION_SUMMARY_TIMEOUT_MS = 25_000
+const POST_TURN_COMPACTION_TIMEOUT_MS = 30_000
+const POST_TURN_PUSH_TIMEOUT_MS = 10_000
+
 const STREAM_PREAMBLE_PARTS = new Set([
 	'stream-start',
 	'response-metadata',
@@ -514,6 +530,8 @@ export class HareChat extends VoiceThink<Env> {
 	#waitTurn = false
 	#turnTableReady = false
 	#pendingEventsReady = false
+	#compactionControls = new WeakMap<ThinkSession, CompactionControl>()
+	#postTurnErrorsReady = false
 	/** What tool search reaches this turn; replaced in beforeTurn before any tool runs. */
 	#reachable: Record<string, Tool> = {}
 	/** The last tool built under each name, so call_tool renders its output as that tool would. */
@@ -1188,22 +1206,106 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
+	 * Installs one wrapper per session: explicit `compact()` calls (overflow/proactive/background) are let
+	 * through to the compaction function; auto-compaction from an append is deferred instead.
+	 */
+	#compactionControlFor(session: ThinkSession): CompactionControl {
+		const existing = this.#compactionControls.get(session)
+		if (existing) return existing
+		const rawCompact = session.compact.bind(session)
+		const control: CompactionControl = { rawCompact, allowed: new Set<symbol>() }
+		this.#compactionControls.set(session, control)
+		session.compact = async (leafId?: string | null) => {
+			const token = Symbol('compact')
+			control.allowed.add(token)
+			try {
+				return await rawCompact(leafId)
+			} finally {
+				control.allowed.delete(token)
+			}
+		}
+		return control
+	}
+
+	/**
 	 * Arms Think's native session compaction for this definition, or disarms every layer when the agent's
 	 * kill switch is off. Called at start and again whenever the active version changes, so a saved setting
 	 * applies from the next message.
 	 */
 	#applySessionCompaction(session: ThinkSession, def: AgentDefinition) {
+		const control = this.#compactionControlFor(session)
 		applySessionCompaction({
 			session,
 			compaction: effectiveCompaction(def.session),
-			compact: (messages) =>
+			compact: (messages) => {
+				const allowed = control.allowed.values().next().value
+				if (allowed === undefined) {
+					// Auto-compaction runs inside Session.appendMessage before the reply commit settles. Returning
+					// null now and summarizing on waitUntil lets the reply finalize and its done frame go out first.
+					this.#scheduleBackgroundCompaction(session, control)
+					return Promise.resolve(null)
+				}
+				control.allowed.delete(allowed)
 				// Built per compaction, so a changed keep-recent size applies to the next one.
-				createCompactFunction({
+				return createCompactFunction({
 					summarize: (prompt) => this.#summarize(prompt),
 					keepRecentTokens: (this.#loaded?.def ?? DEFAULTS).session.keepRecentTokens,
-				})(messages),
-			onError: (error) => console.error('Session compaction failed', error),
+				})(messages)
+			},
+			onError: (error) => this.#reportPostTurnFailure('compaction', error),
 		})
+	}
+
+	/** Runs an append-triggered compaction after the turn's reply is committed, bounded and visibly reported. */
+	#scheduleBackgroundCompaction(session: ThinkSession, control: CompactionControl) {
+		if (control.background) return
+		const task = (async () => {
+			// Yield a task so the reply's commit and done frame settle before the summary model call starts.
+			await new Promise<void>((resolve) => setTimeout(resolve, 0))
+			const token = Symbol('background-compact')
+			control.allowed.add(token)
+			let run: Promise<unknown>
+			try {
+				run = control.rawCompact()
+			} catch (error) {
+				control.allowed.delete(token)
+				control.background = undefined
+				this.#reportPostTurnFailure('compaction', error)
+				return
+			}
+			const settled = run
+				.then(
+					() => undefined,
+					(error: unknown) => this.#reportPostTurnFailure('compaction', error),
+				)
+				.finally(() => {
+					control.allowed.delete(token)
+					if (control.background === settled) control.background = undefined
+				})
+			control.background = settled
+			let timer: ReturnType<typeof setTimeout> | undefined
+			try {
+				const timeout = new Promise<'timeout'>((resolve) => {
+					timer = setTimeout(() => resolve('timeout'), POST_TURN_COMPACTION_TIMEOUT_MS)
+				})
+				const outcome = await Promise.race([settled.then(() => 'done' as const), timeout])
+				if (outcome === 'timeout') {
+					control.allowed.delete(token)
+					this.#reportPostTurnFailure(
+						'compaction',
+						new Error(`Session compaction timed out after ${POST_TURN_COMPACTION_TIMEOUT_MS}ms`),
+					)
+				}
+			} finally {
+				if (timer !== undefined) clearTimeout(timer)
+			}
+		})()
+		control.background = task
+		try {
+			this.ctx.waitUntil(task)
+		} catch (error) {
+			this.#reportPostTurnFailure('hook', error)
+		}
 	}
 
 	/** Writes a compaction summary with the fallback model and charges it on the `compaction` meter. */
@@ -1222,6 +1324,7 @@ export class HareChat extends VoiceThink<Env> {
 		const result = await generateText({
 			model: this.languageModel(this.#spec(fallback, null, false)),
 			prompt,
+			abortSignal: AbortSignal.timeout(COMPACTION_SUMMARY_TIMEOUT_MS),
 			...(tracing && {
 				telemetry: {
 					isEnabled: true,
@@ -2260,6 +2363,16 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
+	/**
+	 * Force a final text answer on the last allowed step, instead of letting the model start another tool call
+	 * and hit maxSteps with no assistant text at all.
+	 */
+	override async beforeStep(ctx: PrepareStepContext) {
+		if (this.maxSteps > 0 && ctx.stepNumber >= this.maxSteps - 1) {
+			return { toolChoice: 'none' as const }
+		}
+	}
+
 	/** Records the model that answered (the fallback when the chat model failed first) and charges the step. */
 	override async onStepEnd(ctx: StepContext) {
 		await super.onStepEnd(ctx)
@@ -2304,25 +2417,33 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	override async onChatResponse(result: ChatResponseResult) {
-		await super.onChatResponse(result)
-		this.#billing.delete(result.requestId)
-		for (const key of this.#chargedSteps)
-			if (key.startsWith(`${result.requestId}:`)) this.#chargedSteps.delete(key)
-		const structured = this.#structuredTurns.get(result.requestId)
-		this.#structuredTurns.delete(result.requestId)
-		let structuredJson: string | null = null
-		if (structured && !structured.wait && result.status === 'completed') {
-			const output = this.harness.operationOutput(this.harness.session().id, result.requestId)
-			if (output !== undefined) structuredJson = JSON.stringify(output)
+		try {
+			await super.onChatResponse(result)
+		} catch (error) {
+			this.#reportPostTurnFailure('hook', error)
 		}
-		this.#ensureTurnTable()
-		if (structuredJson !== null) {
-			this.sql`UPDATE hare_turns SET status = ${result.status}, ended_at = ${Date.now()},
-				structured_output = ${structuredJson}
-				WHERE request_id = ${result.requestId}`
-		} else {
-			this.sql`UPDATE hare_turns SET status = ${result.status}, ended_at = ${Date.now()}
-				WHERE request_id = ${result.requestId}`
+		try {
+			this.#billing.delete(result.requestId)
+			for (const key of this.#chargedSteps)
+				if (key.startsWith(`${result.requestId}:`)) this.#chargedSteps.delete(key)
+			const structured = this.#structuredTurns.get(result.requestId)
+			this.#structuredTurns.delete(result.requestId)
+			let structuredJson: string | null = null
+			if (structured && !structured.wait && result.status === 'completed') {
+				const output = this.harness.operationOutput(this.harness.session().id, result.requestId)
+				if (output !== undefined) structuredJson = JSON.stringify(output)
+			}
+			this.#ensureTurnTable()
+			if (structuredJson !== null) {
+				this.sql`UPDATE hare_turns SET status = ${result.status}, ended_at = ${Date.now()},
+					structured_output = ${structuredJson}
+					WHERE request_id = ${result.requestId}`
+			} else {
+				this.sql`UPDATE hare_turns SET status = ${result.status}, ended_at = ${Date.now()}
+					WHERE request_id = ${result.requestId}`
+			}
+		} catch (error) {
+			this.#reportPostTurnFailure('hook', error)
 		}
 		// Single push trigger point: only when a top-level turn completes with no connected client
 		// (a connected client already sees the reply; sub-agent child facets never push directly).
@@ -2333,32 +2454,128 @@ export class HareChat extends VoiceThink<Env> {
 		) {
 			const vapid = this.vapidConfig()
 			if (vapid.privateKey && vapid.publicKey && vapid.subject) {
-				try {
-					const { agentId, userId } = this.#identity()
-					const previewText = result.message.parts
-						.filter((part): part is { type: 'text'; text: string } => part.type === 'text')
-						.map((part) => part.text)
-						.join(' ')
-					const hareHosts = [this.env.HARE_WEB_ORIGIN, this.env.HARE_AGENTS_ORIGIN].filter(
-						(v): v is string => Boolean(v?.trim()),
-					)
-					await notifyUser({
-						db: createDb(this.env.DB),
-						userId,
-						title: this.#loaded?.def.name || 'Hare',
-						previewText,
-						url: `/chat/${encodeURIComponent(agentId)}`,
-						vapidPublicKey: vapid.publicKey,
-						vapidPrivateKey: vapid.privateKey,
-						vapidSubject: vapid.subject,
-						allowEndpoint: (endpoint) => mcpUrlProblem(endpoint, { hareHosts }) === null,
-						fetch: (input, init) => this.pushFetch(input, init),
-					})
-				} catch (error) {
-					console.error('Push notification failed', error)
-				}
+				this.#runPostTurnTask('push', () => this.#notifyPush(result, vapid))
 			}
 		}
+	}
+
+	/**
+	 * Delivers Web Push after the reply hook returns; bounded per request and reports failures that the push
+	 * helper itself only logs as warnings.
+	 */
+	async #notifyPush(
+		result: ChatResponseResult,
+		vapid: { publicKey?: string; privateKey?: string; subject?: string },
+	) {
+		const failures: unknown[] = []
+		const boundedFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+			const controller = new AbortController()
+			const timeoutError = new Error(
+				`Push notification timed out after ${POST_TURN_PUSH_TIMEOUT_MS}ms`,
+			)
+			let timer: ReturnType<typeof setTimeout> | undefined
+			const timeout = new Promise<never>((_, reject) => {
+				timer = setTimeout(() => {
+					controller.abort(timeoutError)
+					reject(timeoutError)
+				}, POST_TURN_PUSH_TIMEOUT_MS)
+			})
+			try {
+				const response = await Promise.race([
+					this.pushFetch(input, { ...init, signal: controller.signal }),
+					timeout,
+				])
+				if (!response.ok && response.status !== 404 && response.status !== 410) {
+					failures.push(new Error(`Push endpoint returned ${response.status}`))
+				}
+				return response
+			} catch (error) {
+				failures.push(error)
+				throw error
+			} finally {
+				if (timer !== undefined) clearTimeout(timer)
+			}
+		}
+		try {
+			const { agentId, userId } = this.#identity()
+			const previewText = result.message.parts
+				.filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+				.map((part) => part.text)
+				.join(' ')
+			const hareHosts = [this.env.HARE_WEB_ORIGIN, this.env.HARE_AGENTS_ORIGIN].filter(
+				(v): v is string => Boolean(v?.trim()),
+			)
+			await notifyUser({
+				db: createDb(this.env.DB),
+				userId,
+				title: this.#loaded?.def.name || 'Hare',
+				previewText,
+				url: `/chat/${encodeURIComponent(agentId)}`,
+				vapidPublicKey: vapid.publicKey!,
+				vapidPrivateKey: vapid.privateKey!,
+				vapidSubject: vapid.subject!,
+				allowEndpoint: (endpoint) => mcpUrlProblem(endpoint, { hareHosts }) === null,
+				fetch: boundedFetch,
+			})
+		} catch (error) {
+			failures.push(error)
+		}
+		for (const failure of failures) this.#reportPostTurnFailure('push', failure)
+	}
+
+	/** Runs post-turn work on waitUntil so it never delays the reply or a following turn. */
+	#runPostTurnTask(kind: PostTurnErrorKind, task: () => Promise<void>) {
+		const run = (async () => {
+			try {
+				await task()
+			} catch (error) {
+				this.#reportPostTurnFailure(kind, error)
+			}
+		})()
+		try {
+			this.ctx.waitUntil(run)
+		} catch (error) {
+			this.#reportPostTurnFailure('hook', error)
+		}
+	}
+
+	/** Logs and records a post-turn failure and tells connected clients, never throwing into the turn path. */
+	#reportPostTurnFailure(kind: PostTurnErrorKind, error: unknown) {
+		const message = error instanceof Error ? error.message : String(error)
+		if (kind === 'compaction') console.error('Session compaction failed', error)
+		else if (kind === 'push') console.error('Push notification failed', error)
+		else console.error('Post-turn hook failed', error)
+		const createdAt = Date.now()
+		try {
+			this.#ensurePostTurnErrorsTable()
+			this.sql`INSERT INTO hare_post_turn_errors (kind, message, created_at)
+				VALUES (${kind}, ${message}, ${createdAt})`
+		} catch (recordError) {
+			console.error('Post-turn failure could not be recorded', recordError)
+		}
+		try {
+			this.broadcast(JSON.stringify({ type: 'hare_post_turn_error', kind, message, createdAt }))
+		} catch (broadcastError) {
+			console.error('Post-turn failure could not be broadcast', broadcastError)
+		}
+	}
+
+	#ensurePostTurnErrorsTable() {
+		if (this.#postTurnErrorsReady) return
+		this.sql`CREATE TABLE IF NOT EXISTS hare_post_turn_errors (
+			id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, message TEXT NOT NULL,
+			created_at INTEGER NOT NULL)`
+		this.#postTurnErrorsReady = true
+	}
+
+	/** Recent post-turn failures, newest first, so compaction/push errors are visible even with no client. */
+	@callable()
+	getPostTurnErrors(limit = 20) {
+		this.#ensurePostTurnErrorsTable()
+		const n = Math.min(Math.max(Math.trunc(Number(limit)) || 20, 1), 100)
+		return this.sql<{ kind: PostTurnErrorKind; message: string; createdAt: number }>`
+			SELECT kind, message, created_at AS createdAt FROM hare_post_turn_errors
+			ORDER BY id DESC LIMIT ${n}`
 	}
 
 	/** VAPID configuration from Worker env; no-op when unconfigured. */
