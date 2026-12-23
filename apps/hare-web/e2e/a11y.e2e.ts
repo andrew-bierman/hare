@@ -56,31 +56,35 @@ test.describe('accessibility', () => {
 		}
 	})
 
-	test('signed-in routes have no serious or critical violations', async ({ page, member: _ }) => {
-		await page.setViewportSize({ width: VIEWPORTS[0].width, height: VIEWPORTS[0].height })
-		const agentId = await createAgent(page, 'Assistant', 'Accessibility check')
-
-		await page.goto('/members')
-		await page.getByRole('button', { name: 'Create invite link' }).click()
-		await expect(page.getByText('Member invite')).toBeVisible()
-		const invitationId = await page.evaluate(async () => {
-			const res = await fetch('/api/auth/organization/list-invitations')
-			if (!res.ok) throw new Error(`list-invitations returned ${res.status}`)
-			const list = (await res.json()) as Array<{ id: string; status: string }>
-			return list.find((i) => i.status === 'pending')?.id
-		})
-		expect(typeof invitationId).toBe('string')
-		expect(invitationId).toMatch(/^[\w-]+$/)
-		// The id the UI just created is the pending one the API reports.
-		const pending = await page.evaluate(async () => {
-			const res = await fetch('/api/auth/organization/list-invitations')
-			const list = (await res.json()) as Array<{ id: string; status: string }>
-			return list.filter((i) => i.status === 'pending').map((i) => i.id)
-		})
-		expect(pending).toContain(invitationId)
-
-		for (const vp of VIEWPORTS) {
+	// One test per viewport: 10 networkidle navigations + axe scans per viewport
+	// exceeded the 60s test timeout when both viewports shared one test.
+	for (const vp of VIEWPORTS) {
+		test(`signed-in routes have no serious or critical violations (${vp.name})`, async ({
+			page,
+			member: _,
+		}) => {
 			await page.setViewportSize({ width: vp.width, height: vp.height })
+			const agentId = await createAgent(page, 'Assistant', 'Accessibility check')
+
+			await page.goto('/members')
+			await page.getByRole('button', { name: 'Create invite link' }).click()
+			await expect(page.getByText('Member invite')).toBeVisible()
+			const invitationId = await page.evaluate(async () => {
+				const res = await fetch('/api/auth/organization/list-invitations')
+				if (!res.ok) throw new Error(`list-invitations returned ${res.status}`)
+				const list = (await res.json()) as Array<{ id: string; status: string }>
+				return list.find((i) => i.status === 'pending')?.id
+			})
+			expect(typeof invitationId).toBe('string')
+			expect(invitationId).toMatch(/^[\w-]+$/)
+			// The id the UI just created is the pending one the API reports.
+			const pending = await page.evaluate(async () => {
+				const res = await fetch('/api/auth/organization/list-invitations')
+				const list = (await res.json()) as Array<{ id: string; status: string }>
+				return list.filter((i) => i.status === 'pending').map((i) => i.id)
+			})
+			expect(pending).toContain(invitationId)
+
 			const routes: [string, string][] = [
 				['home', '/'],
 				['agents', '/agents'],
@@ -100,8 +104,8 @@ test.describe('accessibility', () => {
 				}
 				await scan(page, `${name} ${vp.name}`)
 			}
-		}
-	})
+		})
+	}
 
 	test('admin route has no serious or critical violations', async ({ page, context }) => {
 		const admin = await adminMember()
