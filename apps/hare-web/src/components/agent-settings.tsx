@@ -738,7 +738,7 @@ export function AgentSettingsForm({
 				</div>
 			) : (
 				<Tabs defaultValue="model" className="gap-6">
-					<TabsList className="h-auto w-full flex-wrap justify-start gap-1 sm:h-8 sm:flex-nowrap sm:gap-0">
+					<TabsList className="h-auto w-full flex-wrap justify-start gap-1 lg:h-8 lg:flex-nowrap lg:gap-0">
 						{(
 							[
 								['model', 'Model'],
@@ -755,7 +755,7 @@ export function AgentSettingsForm({
 							<TabsTrigger
 								key={value}
 								value={value}
-								className="h-7 flex-none px-2.5 sm:h-[calc(100%-1px)] sm:flex-1 sm:px-1.5"
+								className="h-7 flex-none px-2.5 lg:h-[calc(100%-1px)] lg:flex-1 lg:px-1.5"
 							>
 								{label}
 							</TabsTrigger>
