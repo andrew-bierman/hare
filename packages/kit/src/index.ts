@@ -2,6 +2,7 @@
 export * from './catalog'
 export * from './compaction'
 export * from './history'
+export * from './mcp-secrets'
 export * from './mode'
 export * from './money'
 export * from './push-crypto'
