@@ -8,7 +8,7 @@ import {
 	type LayoutField,
 	type LayoutText,
 } from './settings-layout'
-import type { AgentDefinition } from './schema'
+import { TOOL_APPROVAL_GROUPS, type AgentDefinition, type ToolApprovalGroup } from './schema'
 
 export interface SettingsElement {
 	type: string
@@ -92,6 +92,14 @@ function enumOptions(node: JsonSchemaNode | null, labels?: Record<string, string
 
 function capitalize(key: string): string {
 	return key.length === 0 ? key : key[0].toUpperCase() + key.slice(1)
+}
+
+function approvalGroupFor(path: string): ToolApprovalGroup | null {
+	if (!path.startsWith('tools.approval.')) return null
+	const group = path.slice('tools.approval.'.length)
+	return TOOL_APPROVAL_GROUPS.includes(group as ToolApprovalGroup)
+		? (group as ToolApprovalGroup)
+		: null
 }
 
 /** The text a layout field or section shows: fixed, or computed from the saved definition. */
@@ -245,6 +253,12 @@ function buildFieldElement(options: {
 
 	const node = schemaNodeAt(schema, field.path)
 	if (!node) return { type: 'Unknown', props: { label: field.label, hint } }
+
+	if (approvalGroupFor(field.path)) {
+		// The schema is authoritative for the approval modes offered (Off / Ask / Always); the layout
+		// supplies their labels. The value stays bound to /definition/tools/approval/<group>.
+		return { type: 'Picker', props: { ...baseProps, options: enumOptions(node, field.options) } }
+	}
 
 	if (node.type === 'boolean') {
 		return { type: 'Toggle', props: baseProps }

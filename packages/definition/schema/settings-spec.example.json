@@ -726,13 +726,18 @@
 					},
 					"options": [
 						{
-							"value": "always",
-							"label": "Always: runs without asking",
+							"value": "off",
+							"label": "Off: hidden from the model",
 							"detail": null
 						},
 						{
 							"value": "ask",
 							"label": "Ask: waits for approval before running",
+							"detail": null
+						},
+						{
+							"value": "always",
+							"label": "Always: runs without asking",
 							"detail": null
 						}
 					]
@@ -749,13 +754,18 @@
 					},
 					"options": [
 						{
-							"value": "always",
-							"label": "Always: runs without asking",
+							"value": "off",
+							"label": "Off: hidden from the model",
 							"detail": null
 						},
 						{
 							"value": "ask",
 							"label": "Ask: waits for approval before running",
+							"detail": null
+						},
+						{
+							"value": "always",
+							"label": "Always: runs without asking",
 							"detail": null
 						}
 					]
@@ -772,13 +782,18 @@
 					},
 					"options": [
 						{
-							"value": "always",
-							"label": "Always: runs without asking",
+							"value": "off",
+							"label": "Off: hidden from the model",
 							"detail": null
 						},
 						{
 							"value": "ask",
 							"label": "Ask: waits for approval before running",
+							"detail": null
+						},
+						{
+							"value": "always",
+							"label": "Always: runs without asking",
 							"detail": null
 						}
 					]
@@ -795,13 +810,18 @@
 					},
 					"options": [
 						{
-							"value": "always",
-							"label": "Always: runs without asking",
+							"value": "off",
+							"label": "Off: hidden from the model",
 							"detail": null
 						},
 						{
 							"value": "ask",
 							"label": "Ask: waits for approval before running",
+							"detail": null
+						},
+						{
+							"value": "always",
+							"label": "Always: runs without asking",
 							"detail": null
 						}
 					]
@@ -818,13 +838,18 @@
 					},
 					"options": [
 						{
-							"value": "always",
-							"label": "Always: runs without asking",
+							"value": "off",
+							"label": "Off: hidden from the model",
 							"detail": null
 						},
 						{
 							"value": "ask",
 							"label": "Ask: waits for approval before running",
+							"detail": null
+						},
+						{
+							"value": "always",
+							"label": "Always: runs without asking",
 							"detail": null
 						}
 					]

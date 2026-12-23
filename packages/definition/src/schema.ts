@@ -23,8 +23,8 @@ export type EffortSetting = ReasoningEffort | typeof PROVIDER_DEFAULT
 /** Think's `messageConcurrency`: what a message sent while a reply runs does. */
 export const MESSAGE_CONCURRENCY = ['queue', 'latest', 'merge', 'debounce'] as const
 
-/** Approval mode for a built-in tool group; "never" stays the group's boolean toggle. */
-export const BUILTIN_APPROVAL_MODES = ['always', 'ask'] as const
+/** Approval mode for a built-in tool group; `off` hides the group's tools, as does its boolean toggle. */
+export const BUILTIN_APPROVAL_MODES = ['off', 'ask', 'always'] as const
 export type BuiltinApprovalMode = (typeof BUILTIN_APPROVAL_MODES)[number]
 
 /** Approval mode for an MCP server's tools. */

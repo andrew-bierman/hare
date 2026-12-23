@@ -39,7 +39,8 @@ export function toolGroupFor(toolName: string): ToolApprovalGroup | null {
 
 /**
  * Resolves the effective approval mode for a tool against an agent definition.
- * - Built-in tools: disabled boolean toggle → `'never'`, otherwise `def.tools.approval[group]`.
+ * - Built-in tools: disabled boolean toggle or `approval[group] === 'off'` → `'never'`, otherwise
+ *   `def.tools.approval[group]`.
  * - MCP tools: matched by `mcpServerId` or `tool_{serverId}_{tool}` prefix (`agents` strips hyphens
  *   from server ids in AI SDK tool keys). `auto` asks unless `readOnlyHint: true` or
  *   `destructiveHint: false` (MCP spec: unannotated tools are presumed destructive).
@@ -54,7 +55,8 @@ export function approvalFor(options: {
 	const { def, toolName, mcpServerId, mcpAnnotations } = options
 	const group = toolGroupFor(toolName)
 	if (group) {
-		return def.tools[group] ? def.tools.approval[group] : 'never'
+		const mode = def.tools.approval[group]
+		return !def.tools[group] || mode === 'off' ? 'never' : mode
 	}
 
 	const server =
