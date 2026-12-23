@@ -316,6 +316,11 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						hint: 'Compact before a step whose reported input would pass this. 0 turns it off.',
 						step: 1000,
 					},
+					{
+						path: 'session.mediaEviction',
+						label: 'Media eviction',
+						hint: 'Aged media leaves the conversation and is kept as a workspace file. Off keeps it in the conversation.',
+					},
 				],
 			},
 			{

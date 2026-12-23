@@ -328,6 +328,10 @@
 						}
 					]
 				},
+				"mediaEviction": {
+					"default": true,
+					"type": "boolean"
+				},
 				"trigger": {
 					"type": "string",
 					"enum": ["reported", "estimate"]
