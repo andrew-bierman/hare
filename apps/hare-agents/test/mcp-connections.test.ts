@@ -2,7 +2,7 @@ import { env, exports } from 'cloudflare:workers'
 import { connectInstanceName } from '@hare/data/connect'
 import { getAgentByName } from 'agents'
 import { describe, expect, it, vi } from 'vitest'
-import { definition, seedAgent, seedBillingOrg, serveFakes } from './helpers'
+import { definition, publish, seedAgent, seedBillingOrg, serveFakes } from './helpers'
 import { fakeMcpServer } from './mcp-server'
 import type { HareChat as TestHareChat } from './worker'
 
@@ -14,7 +14,9 @@ const secured = fakeMcpServer({
 })
 serveFakes([open, secured])
 
-const mcp = (...servers: Array<{ name: string; url: string }>) => definition({ mcp: { servers } })
+const mcp = (
+	...servers: Array<{ name: string; url: string; transport?: 'auto' | 'sse' | 'streamable-http' }>
+) => definition({ mcp: { servers } })
 
 /** One member's own instance for an agent, the way the RPC handler reaches it. */
 const agent = (agentId: string, userId: string) =>
@@ -22,6 +24,34 @@ const agent = (agentId: string, userId: string) =>
 		env.HareChat as unknown as DurableObjectNamespace<TestHareChat>,
 		connectInstanceName(agentId, userId),
 	)
+
+describe('HareChat MCP transport', () => {
+	it('registers a server with its definition transport and re-registers when it changes', async () => {
+		const agentId = await seedAgent(mcp({ name: 'open', url: open.url }))
+		const stub = await agent(agentId, 'user-1')
+		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+		expect(await stub.mcpServerTransportsForTest()).toEqual({ open: 'auto' })
+
+		// Explicit Streamable HTTP on the same server: re-registered with the new transport.
+		await publish(agentId, mcp({ name: 'open', url: open.url, transport: 'streamable-http' }))
+		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+		expect(await stub.mcpServerTransportsForTest()).toEqual({ open: 'streamable-http' })
+		expect(await stub.mcpServerIdsForTest()).toEqual(['open'])
+
+		// SSE against a server that only speaks Streamable HTTP fails: the changed transport took effect.
+		await publish(agentId, mcp({ name: 'open', url: open.url, transport: 'sse' }))
+		const sse = (await stub.getMcpStatus())[0]
+		expect(sse?.state).toBe('failed')
+		expect(sse?.error).toBeTruthy()
+		expect(await stub.mcpServerTransportsForTest()).toEqual({ open: 'sse' })
+		expect(await stub.mcpServerIdsForTest()).toEqual(['open'])
+
+		// Switching back re-registers and reconnects over Streamable HTTP.
+		await publish(agentId, mcp({ name: 'open', url: open.url, transport: 'streamable-http' }))
+		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+		expect(await stub.mcpServerTransportsForTest()).toEqual({ open: 'streamable-http' })
+	})
+})
 
 describe('HareAgents.getMcpConnections Workers RPC', () => {
 	it("reads the member's own connection to each server, without a token in the answer", async () => {

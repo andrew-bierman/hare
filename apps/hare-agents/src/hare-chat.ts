@@ -1453,11 +1453,23 @@ export class HareChat extends VoiceThink<Env> {
 		)
 	}
 
+	/** The transport a stored MCP server was registered with; the SDK default is `auto`. */
+	#registeredMcpTransport(serverOptions: string | null): string {
+		if (!serverOptions) return 'auto'
+		try {
+			const parsed = JSON.parse(serverOptions) as { transport?: { type?: unknown } }
+			return typeof parsed.transport?.type === 'string' ? parsed.transport.type : 'auto'
+		} catch {
+			return 'unknown'
+		}
+	}
+
 	/**
-	 * Makes this instance's MCP connections match the definition: a server whose name or URL left it is
-	 * removed (its tools and stored token with it), and a new one is added under its name as id. Adding waits
-	 * at most `mcp.connectTimeoutMs`; a server still connecting or waiting for sign-in finishes later. The
-	 * OAuth callback returns to hare-web's origin, which passes `/agents/*` here.
+	 * Makes this instance's MCP connections match the definition: a server whose name, URL or transport
+	 * left it is removed (its tools and stored token with it), and a server that is new or changed is
+	 * added under its name as id, so a changed transport takes effect. Adding waits at most
+	 * `mcp.connectTimeoutMs`; a server still connecting or waiting for sign-in finishes later. The OAuth
+	 * callback returns to hare-web's origin, which passes `/agents/*` here.
 	 */
 	async #reconcileMcp(def: AgentDefinition) {
 		// One at a time, so a turn and the settings page never add the same server twice.
@@ -1470,18 +1482,29 @@ export class HareChat extends VoiceThink<Env> {
 		const wanted = new Map(
 			def.mcp.servers
 				.filter((s) => !this.#mcpProblem(s.url))
-				.map((s) => [s.name, new URL(s.url).href]),
+				.map((s) => [s.name, { url: new URL(s.url).href, transport: s.transport }]),
 		)
+		const registered = new Map(this.mcp.listServers().map((server) => [server.id, server]))
 		for (const [id, server] of Object.entries(this.getMcpServers().servers)) {
-			if (wanted.get(id) !== new URL(server.server_url).href) await this.removeMcpServer(id)
+			const want = wanted.get(id)
+			const row = registered.get(id)
+			if (
+				!want ||
+				new URL(server.server_url).href !== want.url ||
+				!row ||
+				this.#registeredMcpTransport(row.server_options) !== want.transport
+			)
+				await this.removeMcpServer(id)
 		}
 		const current = this.getMcpServers().servers
 		const adds = [...wanted]
 			.filter(([name]) => !current[name])
-			.map(([name, url]) =>
-				this.addMcpServer(name, url, { id: name, callbackHost: this.env.HARE_WEB_ORIGIN }).catch(
-					(error: unknown) => console.error(`MCP server ${name} did not connect`, error),
-				),
+			.map(([name, { url, transport }]) =>
+				this.addMcpServer(name, url, {
+					id: name,
+					callbackHost: this.env.HARE_WEB_ORIGIN,
+					transport: { type: transport },
+				}).catch((error: unknown) => console.error(`MCP server ${name} did not connect`, error)),
 			)
 		if (adds.length === 0) return
 		let timer: ReturnType<typeof setTimeout> | undefined

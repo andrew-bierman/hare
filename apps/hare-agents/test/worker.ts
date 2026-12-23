@@ -370,6 +370,18 @@ export class HareChat extends ProductionHareChat {
 		return Object.keys(this.getMcpServers().servers)
 	}
 
+	/** The transport each stored MCP server was registered with, by id. */
+	mcpServerTransportsForTest() {
+		return Object.fromEntries(
+			this.mcp.listServers().map((server) => {
+				const options = server.server_options
+					? (JSON.parse(server.server_options) as { transport?: { type?: string } })
+					: undefined
+				return [server.id, options?.transport?.type ?? 'auto']
+			}),
+		)
+	}
+
 	/** The tool names and system prompt the stub model saw on the last turn for this instance. */
 	lastTurnToolsForTest() {
 		return lastTurnTools.get(this.name) ?? { tools: [], system: '' }
