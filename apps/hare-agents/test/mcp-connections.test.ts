@@ -192,18 +192,23 @@ describe('HareChat MCP static header secrets', () => {
 		expect(row?.ciphertext).not.toContain(secret)
 	})
 
-	it('re-registers when the secret updatedAt, header name, or cleared state changes', async () => {
-		const first = 'Bearer first-secret'
-		headerServer.requiredHeader = { name: 'Authorization', value: first }
+	it('re-registers when a secret is added, rotated, renamed, or cleared', async () => {
 		const agentId = await seedAgent(mcp({ name: 'protected', url: headerServer.url }))
 		const stub = await agent(agentId, 'user-1')
 
+		// Starts unauthenticated and ready; configuring a secret re-registers it with the header.
+		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+		expect(headerServer.requestHeaders.at(-1)?.authorization).toBeUndefined()
+		const beforeAdd = headerServer.requestHeaders.length
+		const first = 'Bearer first-secret'
+		headerServer.requiredHeader = { name: 'Authorization', value: first }
 		await storeMcpSecret(agentId, 'protected', {
 			headerName: 'Authorization',
 			secret: first,
 			updatedAt: '2026-12-23T10:00:00.000Z',
 		})
 		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+		expect(headerServer.requestHeaders.length).toBeGreaterThan(beforeAdd)
 		const beforeRotate = headerServer.requestHeaders.length
 		expect(headerServer.requestHeaders.at(-1)?.authorization).toBe(first)
 
