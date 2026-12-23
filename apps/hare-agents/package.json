@@ -20,6 +20,7 @@
 	},
 	"devDependencies": {
 		"@cloudflare/vitest-plugin": "catalog:",
+		"@modelcontextprotocol/server": "2.6.0",
 		"vitest": "catalog:",
 		"wrangler": "catalog:"
 	}

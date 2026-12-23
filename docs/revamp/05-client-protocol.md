@@ -43,6 +43,19 @@ hare-agents. The token and `name` (`{agentId}.{userId}`) come from
 `POST /api/v1/orgs/{orgId}/agents/{agentId}/connect-token`; a token lives five minutes, so **every connect and
 reconnect fetches a new one**. Native clients send no `Origin`.
 
+A client that can show MCP prompts also connects with `&hare_elicitation=1`. Without such a socket the agent
+cancels a server's prompt at once. The web app sends it; the native app does not yet.
+
+## MCP prompts (elicitation)
+
+When a server with `mcp.servers[].elicitation` on asks for input mid-call, the agent sends
+`{ type: "hare_elicitations", pending }` to prompt-capable sockets, and again on every change; `pending` is the
+whole waiting list. Each entry is `{ id, server, message, expiresAt }` plus `{ mode: "form", fields }` or
+`{ mode: "url", url }` (`ElicitationPrompt` in `packages/definition/src/elicitation.ts`). `getElicitations` returns
+the list after a reconnect; `answerElicitation [id, { action, content? }]` answers, with `action` one of
+`accept`, `decline` or `cancel`, and `content` the form values. A value that does not fit its field is an error
+and the prompt stays open.
+
 On connect the agent sends, in no fixed order: `cf_agent_chat_messages` (`{ messages, connect: true }`, the
 stored thread's verbatim window), `cf_agent_identity` (`{ name, agent }`; the socket is accepted),
 `cf_agent_mcp_servers`, and the voice `welcome`/`status` frames (ignored by chat). When a reply is in

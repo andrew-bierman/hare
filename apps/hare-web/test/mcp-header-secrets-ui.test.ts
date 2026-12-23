@@ -287,7 +287,13 @@ describe('MCP header secret stays out of AgentDefinitionV1', () => {
 			url: 'https://mcp.example.com/mcp',
 			transport: 'streamable-http',
 		})
-		expect(Object.keys(server).sort()).toEqual(['approval', 'name', 'transport', 'url'])
+		expect(Object.keys(server).sort()).toEqual([
+			'approval',
+			'elicitation',
+			'name',
+			'transport',
+			'url',
+		])
 		expect(JSON.stringify(server)).not.toContain('secret')
 	})
 

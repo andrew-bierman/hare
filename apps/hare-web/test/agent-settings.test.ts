@@ -445,6 +445,7 @@ describe('agent settings MCP transport control', () => {
 				url: 'https://mcp.example.com/mcp',
 				transport,
 				approval: 'auto',
+				elicitation: 'off',
 			})
 			const definition = parseDefinition(withMcpServers([server]))
 			expect(definition.mcp.servers[0]?.transport).toBe(transport)
