@@ -84,6 +84,64 @@ async function overflowing(page: Page) {
 	})
 }
 
+/** Interactive controls whose centre point is covered by some other element (occluded). */
+async function occluded(page: Page) {
+	return page.evaluate(() => {
+		const selectors =
+			'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [role="switch"], [role="combobox"], [role="tab"]'
+		const out: string[] = []
+		for (const el of document.body.querySelectorAll(selectors)) {
+			if (el.closest('[aria-hidden="true"], .sr-only')) continue
+			const style = getComputedStyle(el)
+			if (
+				style.display === 'none' ||
+				style.visibility === 'hidden' ||
+				style.opacity === '0' ||
+				style.pointerEvents === 'none'
+			)
+				continue
+			const r = el.getBoundingClientRect()
+			if (r.width <= 1 || r.height <= 1) continue
+			// Inline links wrap across lines, so sample each painted fragment (getClientRects)
+			// rather than the union rect: the control is occluded only if no fragment's centre
+			// lands on it (or one of its descendants).
+			const fragments = Array.from(el.getClientRects()).filter((f) => f.width > 1 && f.height > 1)
+			if (fragments.length === 0) continue
+			let coveredBy: Element | null = null
+			let hit = false
+			for (const f of fragments) {
+				for (const fx of [0.5, 0.25, 0.75]) {
+					const cx = f.left + f.width * fx
+					const cy = f.top + f.height / 2
+					if (cx < 0 || cy < 0 || cx > innerWidth || cy > innerHeight) continue
+					const top = document.elementFromPoint(cx, cy)
+					if (top && (top === el || el.contains(top))) {
+						hit = true
+						break
+					}
+					if (!coveredBy && top) coveredBy = top
+				}
+				if (hit) break
+			}
+			if (hit || !coveredBy) continue
+			const text = (el.textContent ?? '').trim().slice(0, 24)
+			const cover = (coveredBy.textContent ?? '').trim().slice(0, 24)
+			out.push(
+				`${el.tagName.toLowerCase()}(${text}) covered by ${coveredBy.tagName.toLowerCase()}(${cover})`,
+			)
+		}
+		return out.slice(0, 8)
+	})
+}
+
+/** The brief's overflow rule, on the scrolling element itself: no sideways scroll at all. */
+async function horizontalOverflow(page: Page) {
+	return page.evaluate(() => ({
+		scrollWidth: document.scrollingElement?.scrollWidth ?? document.documentElement.scrollWidth,
+		innerWidth,
+	}))
+}
+
 async function check(page: Page, testInfo: TestInfo, label: string) {
 	await page.waitForLoadState('networkidle')
 	const shot = await page.screenshot({ fullPage: false })
@@ -100,6 +158,13 @@ async function check(page: Page, testInfo: TestInfo, label: string) {
 		`${label}: page scrolls sideways (${result.scrollWidth} > ${result.clientWidth}). ${result.elements.join(' | ')}`,
 	).toBeLessThanOrEqual(result.clientWidth + 1)
 	expect(result.elements, `${label}: elements stick out of the viewport`).toEqual([])
+	const overflow = await horizontalOverflow(page)
+	expect(
+		overflow.scrollWidth,
+		`${label}: document.scrollingElement.scrollWidth (${overflow.scrollWidth}) exceeds innerWidth (${overflow.innerWidth})`,
+	).toBeLessThanOrEqual(overflow.innerWidth)
+	const covered = await occluded(page)
+	expect(covered, `${label}: interactive controls are occluded`).toEqual([])
 	const overlaps = await overlapping(page)
 	expect(overlaps, `${label}: elements overlap`).toEqual([])
 }
@@ -189,4 +254,138 @@ test.describe('layout fits every viewport', () => {
 		}
 		expect(failures, failures.join('\n')).toEqual([])
 	})
+})
+
+// Keyboard focus navigation: Tab must reach interactive controls in a sane order, the focused
+// control must show a visible focus indicator, and focus must survive navigation (not be
+// trapped on one element or lost to <body> with nothing reachable afterwards).
+type FocusStop = { name: string; role: string; visible: boolean }
+
+async function describeFocus(page: Page): Promise<FocusStop | null> {
+	return page.evaluate(() => {
+		const el = document.activeElement as HTMLElement | null
+		if (!el || el === document.body) return null
+		// Only interactive controls count: focusable chart wrappers etc. are not controls.
+		const interactive =
+			el.matches('a[href], button, input, select, textarea') ||
+			['switch', 'combobox', 'tab', 'menuitem', 'link', 'button'].includes(el.getAttribute('role') ?? '')
+		if (!interactive) return null
+		const style = getComputedStyle(el)
+		const name =
+			el.getAttribute('aria-label')?.trim() ||
+			el.textContent?.trim().slice(0, 40) ||
+			el.tagName.toLowerCase()
+		return {
+			name,
+			role: el.getAttribute('role') ?? el.tagName.toLowerCase(),
+			visible: style.outlineStyle !== 'none' || style.boxShadow !== 'none',
+		}
+	})
+}
+
+async function tabStops(page: Page, count: number): Promise<FocusStop[]> {
+	const stops: FocusStop[] = []
+	for (let i = 0; i < count; i++) {
+		await page.keyboard.press('Tab')
+		const stop = await describeFocus(page)
+		if (stop) stops.push(stop)
+	}
+	return stops
+}
+
+test.describe('keyboard focus navigation', () => {
+	test.skip(({ isMobile }) => isMobile, 'sets its own viewports; runs once, on the desktop project')
+
+	for (const vp of WIDTHS.filter((w) => w.name === 'phone' || w.name === 'mobile-390' || w.name === 'desktop')) {
+		test(`Tab reaches visible, ordered controls at ${vp.name} (${vp.width}px)`, async ({
+			page,
+			member: _,
+		}, testInfo) => {
+			await page.setViewportSize({ width: vp.width, height: vp.height })
+			await page.goto('/')
+			await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible()
+			await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+			const stops = await tabStops(page, 12)
+			const shot = await page.screenshot({ fullPage: false })
+			await testInfo.attach(`focus-${vp.name}`, { body: shot, contentType: 'image/png' })
+			const names = stops.map((s) => s.name)
+			expect(stops.length, 'Tab should reach at least 4 interactive controls').toBeGreaterThanOrEqual(4)
+			expect(
+				new Set(names).size,
+				`Tab should not be trapped on one control: ${names.join(' -> ')}`,
+			).toBeGreaterThanOrEqual(3)
+			for (let i = 1; i < names.length; i++) {
+				expect(names[i], `consecutive Tab stops must differ (${names.join(' -> ')})`).not.toBe(names[i - 1])
+			}
+			expect(
+				stops.every((s) => s.visible),
+				`every focused control must show a focus indicator: ${stops.map((s) => `${s.name}(${s.visible ? 'visible' : 'no indicator'})`).join(' -> ')}`,
+			).toBe(true)
+			expect(
+				names.some((n) => /Toggle Sidebar|Home|Agents|Members/.test(n)),
+				`Tab should reach a shell control (Toggle Sidebar / Home / Agents / Members): ${names.join(' -> ')}`,
+			).toBe(true)
+			// On phones the sidebar is closed, so its links are not in the Tab order yet: open it
+			// from the keyboard and confirm the nav links then appear in a sane order.
+			if (!names.some((n) => ['Home', 'Agents', 'Members'].includes(n))) {
+				await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+				let opened = false
+				for (let i = 0; i < 8 && !opened; i++) {
+					await page.keyboard.press('Tab')
+					const stop = await describeFocus(page)
+					if (stop?.name === 'Toggle Sidebar') {
+						await page.keyboard.press('Enter')
+						await expect(page.getByRole('dialog', { name: 'Sidebar' })).toBeVisible()
+						opened = true
+					}
+				}
+				expect(opened, 'Tab should reach Toggle Sidebar so the sidebar can be opened by keyboard').toBe(true)
+				const navStops = await tabStops(page, 12)
+				const navNames = navStops.map((s) => s.name)
+				const order = ['Home', 'Agents', 'Members'].map((n) => navNames.indexOf(n))
+				expect(
+					order.every((i) => i >= 0),
+					`opened sidebar should expose Home/Agents/Members: ${navNames.join(' -> ')}`,
+				).toBe(true)
+				expect(order[0]).toBeLessThan(order[1])
+				expect(order[1]).toBeLessThan(order[2])
+				expect(navStops.every((s) => s.visible), 'opened sidebar controls must show a focus indicator').toBe(true)
+			}
+		})
+
+		test(`focus survives keyboard navigation to Agents at ${vp.name} (${vp.width}px)`, async ({
+			page,
+			member: _,
+		}, testInfo) => {
+			await page.setViewportSize({ width: vp.width, height: vp.height })
+			await page.goto('/')
+			await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible()
+			await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+			// Walk Tab until the Agents link is focused, opening the sidebar first if needed.
+			let reachedAgents = false
+			for (let i = 0; i < 25 && !reachedAgents; i++) {
+				await page.keyboard.press('Tab')
+				const stop = await describeFocus(page)
+				if (!stop) continue
+				if (stop.name === 'Agents') {
+					reachedAgents = true
+				} else if (stop.name === 'Toggle Sidebar') {
+					await page.keyboard.press('Enter')
+					await expect(page.getByRole('dialog', { name: 'Sidebar' })).toBeVisible()
+				}
+			}
+			expect(reachedAgents, 'Tab should reach the Agents link (opening the sidebar first if needed)').toBe(true)
+			await page.keyboard.press('Enter')
+			await expect(page).toHaveURL(/\/agents$/)
+			await expect(page.getByRole('heading', { name: 'Agents' })).toBeVisible()
+			const shot = await page.screenshot({ fullPage: false })
+			await testInfo.attach(`focus-after-nav-${vp.name}`, { body: shot, contentType: 'image/png' })
+			// Focus is not lost: Tab from the new page reaches distinct, visible controls again.
+			await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+			const after = await tabStops(page, 6)
+			expect(after.length, 'Tab should still reach controls after navigation').toBeGreaterThanOrEqual(2)
+			expect(new Set(after.map((s) => s.name)).size).toBeGreaterThanOrEqual(2)
+			expect(after.every((s) => s.visible), 'focus indicator must be visible after navigation').toBe(true)
+		})
+	}
 })
