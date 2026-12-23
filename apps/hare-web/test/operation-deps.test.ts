@@ -22,6 +22,7 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 		expect(Object.keys(deps).sort()).toEqual([
 			'ai',
 			'background',
+			'byokKek',
 			'db',
 			'hareHosts',
 			'launched',
@@ -38,6 +39,7 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 		expect(deps.webhookKek).toBeTruthy()
 		expect(deps.webhookKek).toBe(env.WEBHOOK_KEK)
 		expect(deps.mcpSecretKek).toBe(env.MCP_SECRET_KEK)
+		expect(deps.byokKek).toBe(env.BYOK_KEK)
 		expect(typeof deps.runAgent).toBe('function')
 		expect(typeof deps.readMcpConnections).toBe('function')
 		expect(typeof deps.signConnectToken).toBe('function')
