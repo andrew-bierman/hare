@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 45 |
+| `exposed` | 47 |
 | `partial` | 0 |
 | `planned` | 31 |
-| `proposed` | 6 |
+| `proposed` | 4 |
 | `platform` | 98 |
 | `excluded` | 21 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **45 / 82 (54.9%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **47 / 82 (57.3%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -43,7 +43,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | SDK option | Definition field | Settings UI | Status |
 |---|---|---|---|
 | `Think.maxSteps` | `loop.maxSteps` | Chat tab → Steps per turn | exposed |
-| `Think.sendReasoning` | `loop.sendReasoning` (proposed) | — | proposed, no unit yet (default `true` in Think; no definition field or UI yet) |
+| `Think.sendReasoning` | `loop.sendReasoning` | Chat tab → Send reasoning | exposed (default `true`; assigned to `this.sendReasoning` in `#applyRuntimeSettings`; runtime tests cover default `true` and explicit `false`; not yet in `settings-spec.ts`) |
 | `Think.messageConcurrency` | `loop.messageConcurrency` | Chat tab → Messages sent during a reply | exposed |
 | `Think.messengerConcurrency` | — | — | planned C-channels (messenger threads out of scope until channel adapters land) |
 | `Think.messageMetadata` | — | — | platform (hare stamps turn/message metadata for reminders, Standard Webhooks `origin: "event"`, and `hare_turns`) |
@@ -150,7 +150,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `TurnConfig.toolChoice` | — | — | excluded (no per-agent override needed; model chooses tools) |
 | `TurnConfig.maxSteps` | `loop.maxSteps` | Chat tab → Steps per turn | exposed (passed in `beforeTurn`) |
 | `TurnConfig.stopWhen` | — | — | platform (ledger `stepGate` attached in `beforeTurn`, enforcing org balance/cap and `hard`/`soft_events` agent limits, #443) |
-| `TurnConfig.sendReasoning` | `loop.sendReasoning` (proposed) | — | proposed, no unit yet (per-turn override mirroring `Think.sendReasoning`) |
+| `TurnConfig.sendReasoning` | `loop.sendReasoning` | Chat tab → Send reasoning | exposed (per-turn setting mirrors `Think.sendReasoning`; the instance setting from `loop.sendReasoning` applies to every turn) |
 | `TurnConfig.messageMetadata` | — | — | platform (hare owns assistant message metadata) |
 | `TurnConfig.chatStreamStallTimeoutMs` | `loop.stallTimeoutMs` | Chat tab → Stall timeout (seconds) | exposed (applied at instance level via `#applyRuntimeSettings`) |
 | `TurnConfig.maxOutputTokens` | `model.maxOutputTokens` (proposed) | — | proposed, no unit yet (output token ceiling, clamped to platform max) |
@@ -256,7 +256,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 
 | SDK option | Status | Escape hatch | Notes |
 |---|---|---|---|
-| `Think.sendReasoning` | `proposed` | `user's own worker via hare-connect` | Set `sendReasoning` on a custom `Think` subclass connected via `hare-connect`. |
 | `Think.messengerConcurrency` | `planned` | `user's own worker via hare-connect` | Configure `messengerConcurrency` on a custom `Think` Worker hosting Slack/Telegram messengers. |
 | `Think.messageMetadata` | `platform` | `user's own worker via hare-connect` | Attach custom `messageMetadata` callbacks in a BYO `Think` Worker. |
 | `Think.tracing` | `platform` | `user's own worker via hare-connect` | Configure custom OTel `tracing` exporters on a BYO `Think` Worker. |
@@ -342,7 +341,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `TurnConfig.messages` | `platform` | `user's own worker via hare-connect` | Rewrite per-turn `messages` in `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.toolChoice` | `excluded` | `user's own worker via hare-connect` | Set `toolChoice` per turn in `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.stopWhen` | `platform` | `user's own worker via hare-connect` | Attach custom `StopCondition` predicates in `beforeTurn` on a BYO `Think` Worker. |
-| `TurnConfig.sendReasoning` | `proposed` | `user's own worker via hare-connect` | Return `sendReasoning` from `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.messageMetadata` | `platform` | `user's own worker via hare-connect` | Return custom `messageMetadata` from `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.maxOutputTokens` | `proposed` | `user's own worker via hare-connect` | Set `maxOutputTokens` in `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.temperature` | `proposed` | `user's own worker via hare-connect` | Set `temperature` in `beforeTurn` on a BYO `Think` Worker. |

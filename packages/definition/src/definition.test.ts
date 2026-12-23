@@ -41,7 +41,12 @@ describe('AgentDefinitionV1', () => {
 			keepRecentTokens: 20_000,
 			overflowGuardTokens: 100_000,
 		})
-		expect(def.loop).toEqual({ maxSteps: 20, stallTimeoutMs: 180_000, messageConcurrency: 'queue' })
+		expect(def.loop).toEqual({
+			maxSteps: 20,
+			stallTimeoutMs: 180_000,
+			messageConcurrency: 'queue',
+			sendReasoning: true,
+		})
 		expect(def.tools.maxResultChars).toBe(8_000)
 		expect(def.tools.approval).toEqual({
 			webSearch: 'always',
@@ -149,6 +154,16 @@ describe('AgentDefinitionV1', () => {
 		})
 		expect(def.loop.maxSteps).toBe(1)
 		expect(def.loop.stallTimeoutMs).toBe(10_000)
+	})
+
+	it('defaults loop.sendReasoning to true and accepts explicit false', () => {
+		expect(parseDefinition(minimal).loop.sendReasoning).toBe(true)
+		expect(parseDefinition({ ...minimal, loop: { sendReasoning: false } }).loop.sendReasoning).toBe(
+			false,
+		)
+		expect(
+			AgentDefinitionV1.safeParse({ ...minimal, loop: { sendReasoning: 'yes' } }).success,
+		).toBe(false)
 	})
 
 	it('accepts Workers AI and AI Gateway catalog model ids only', () => {

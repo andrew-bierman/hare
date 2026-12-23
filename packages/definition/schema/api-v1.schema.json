@@ -634,9 +634,13 @@
 									"default": "queue",
 									"type": "string",
 									"enum": ["queue", "latest", "merge", "debounce"]
+								},
+								"sendReasoning": {
+									"default": true,
+									"type": "boolean"
 								}
 							},
-							"required": ["maxSteps", "stallTimeoutMs", "messageConcurrency"],
+							"required": ["maxSteps", "stallTimeoutMs", "messageConcurrency", "sendReasoning"],
 							"additionalProperties": false
 						},
 						"tools": {
@@ -1516,9 +1520,18 @@
 													"default": "queue",
 													"type": "string",
 													"enum": ["queue", "latest", "merge", "debounce"]
+												},
+												"sendReasoning": {
+													"default": true,
+													"type": "boolean"
 												}
 											},
-											"required": ["maxSteps", "stallTimeoutMs", "messageConcurrency"],
+											"required": [
+												"maxSteps",
+												"stallTimeoutMs",
+												"messageConcurrency",
+												"sendReasoning"
+											],
 											"additionalProperties": false
 										},
 										"tools": {

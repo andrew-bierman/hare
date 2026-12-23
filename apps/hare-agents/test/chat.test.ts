@@ -1600,6 +1600,33 @@ describe('client protocol fixtures', () => {
 		await record('reasoning', log)
 	})
 
+	it('wires loop.sendReasoning: streams reasoning by default and suppresses it when explicit false', async () => {
+		const reasoningChunks = (frames: Frame[], requestId: string) =>
+			frames.filter(
+				(f) =>
+					f.type === 'cf_agent_use_chat_response' &&
+					f.id === requestId &&
+					typeof f.body === 'string' &&
+					f.body.includes('"type":"reasoning-'),
+			).length
+
+		const defaultAgent = await seedAgent()
+		const defaultSocket = await connect(defaultAgent)
+		const defaultRequest = sendChat(defaultSocket.ws, REASONING_WORD)
+		expect(await streamedText(defaultSocket.frames, defaultRequest.request)).toBe(
+			STUB_REPLY.join(''),
+		)
+		expect(reasoningChunks(defaultSocket.frames, defaultRequest.request)).toBeGreaterThan(0)
+		defaultSocket.ws.close()
+
+		const quietAgent = await seedAgent(definition({ loop: { sendReasoning: false } }))
+		const quietSocket = await connect(quietAgent)
+		const quietRequest = sendChat(quietSocket.ws, REASONING_WORD)
+		expect(await streamedText(quietSocket.frames, quietRequest.request)).toBe(STUB_REPLY.join(''))
+		expect(reasoningChunks(quietSocket.frames, quietRequest.request)).toBe(0)
+		quietSocket.ws.close()
+	})
+
 	it('an error', async () => {
 		const { ws, frames, log } = await connect(await seedAgent())
 		await done(frames, request(ws, [user(FAIL_WORD)]))

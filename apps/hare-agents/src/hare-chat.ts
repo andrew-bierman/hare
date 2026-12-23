@@ -712,6 +712,7 @@ export class HareChat extends VoiceThink<Env> {
 		const concurrency = def.loop.messageConcurrency
 		this.messageConcurrency = concurrency === 'debounce' ? { strategy: 'debounce' } : concurrency
 		this.maxSteps = def.loop.maxSteps
+		this.sendReasoning = def.loop.sendReasoning
 		this.chatStreamStallTimeoutMs = def.loop.stallTimeoutMs
 		this.maxConcurrentAgentTools = def.subAgents.maxConcurrent
 		// Both overflow layers compact through the session's compaction function, so the kill switch
