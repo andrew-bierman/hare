@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+	formatKeyterms,
 	keytermProblem,
 	keytermsEffectiveLabel,
+	keytermsLimitProblem,
 	MAX_KEYTERM_CHARS,
 	MAX_KEYTERMS,
+	parseKeyterms,
 } from '../src/lib/voice-keyterms'
 
 describe('voice key terms', () => {
@@ -17,6 +20,19 @@ describe('voice key terms', () => {
 		)
 		expect(MAX_KEYTERM_CHARS).toBe(50)
 		expect(MAX_KEYTERMS).toBe(100)
+	})
+
+	it('parses and formats comma- or newline-separated key terms', () => {
+		expect(parseKeyterms('Nova-3, Hare\nBierman')).toEqual(['Nova-3', 'Hare', 'Bierman'])
+		expect(parseKeyterms('  , \n  ')).toEqual([])
+		expect(formatKeyterms(['Nova-3', 'Hare'])).toBe('Nova-3, Hare')
+		expect(formatKeyterms([])).toBe('')
+		expect(formatKeyterms(undefined)).toBe('')
+	})
+
+	it('limits the key term list to 100 entries', () => {
+		expect(keytermsLimitProblem(MAX_KEYTERMS)).toBeNull()
+		expect(keytermsLimitProblem(MAX_KEYTERMS + 1)).toBe('Use 100 key terms or fewer.')
 	})
 
 	it('states the effective key terms speech recognition receives', () => {

@@ -223,4 +223,16 @@ describe('parity-summary', () => {
 		const row = rows.find((r) => r.option.includes('createSandboxTools'))
 		expect(row).toMatchObject({ definitionField: '`tools.sandbox` (proposed)', status: 'planned' })
 	})
+
+	it('should keep voice keyterms exposed in both the web settings and the settings spec', () => {
+		const rows = parseParityMatrix(readFileSync(parityDocPath, 'utf8'))
+		const row = rows.find((r) => r.option.includes('WorkersAIFluxSTTOptions.keyterms'))
+		expect(row).toMatchObject({
+			definitionField: '`voice.keyterms`',
+			settingsUi: 'Voice tab → Key terms',
+			status: 'exposed',
+		})
+		expect(row?.statusText).not.toMatch(/not yet in/i)
+		expect(row?.statusText).toContain('settings-spec.ts')
+	})
 })

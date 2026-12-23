@@ -126,8 +126,10 @@ import { callQuery, HareAgentProvider, useHareAgent } from '@/lib/hare-chat'
 import {
 	keytermProblem,
 	keytermsEffectiveLabel,
+	keytermsLimitProblem,
 	MAX_KEYTERM_CHARS,
 	MAX_KEYTERMS,
+	parseKeyterms,
 } from '@/lib/voice-keyterms'
 
 type ChatModel = Settings['options']['chat'][number]
@@ -1040,68 +1042,85 @@ export function AgentSettingsForm({
 							<FieldLabel>Key terms</FieldLabel>
 							<FieldDescription>
 								Names or jargon that bias speech-to-text recognition. Up to {MAX_KEYTERMS} terms,{' '}
-								{MAX_KEYTERM_CHARS} characters each. Changes apply from the next call after saving.
+								{MAX_KEYTERM_CHARS} characters each. Paste a comma- or newline-separated list to add
+								several at once. Changes apply from the next call after saving.
 							</FieldDescription>
 							<form.Field name="voice.keyterms" mode="array">
 								{(field) => (
 									// `mode="array"` only re-renders when the list length changes, so subscribe to the
 									// values themselves to keep each row's text and validation message in step.
 									<form.Subscribe selector={(s) => s.values.voice.keyterms}>
-										{(keyterms) => (
-											<div className="flex flex-col gap-2">
-												{keyterms.map((term, i) => {
-													const problem = keytermProblem(term)
-													const label = `Key term ${i + 1}`
-													const id = `${keytermsId}-${i}`
-													return (
-														<Field key={i} data-invalid={!!problem}>
-															<FieldLabel htmlFor={id} className="sr-only">
-																{label}
-															</FieldLabel>
-															<div className="flex items-center gap-2">
-																<Input
-																	id={id}
-																	value={term}
-																	placeholder="e.g. Bierman, Hare, Nova-3"
-																	aria-invalid={!!problem}
-																	disabled={disabled}
-																	onChange={(e) => field.replaceValue(i, e.target.value)}
-																	onBlur={(e) => {
-																		field.handleBlur()
-																		const trimmed = e.target.value.trim()
-																		if (trimmed !== term) {
-																			field.replaceValue(i, trimmed)
-																		}
-																	}}
-																/>
-																<Button
-																	type="button"
-																	variant="ghost"
-																	size="icon"
-																	disabled={disabled}
-																	aria-label={`Remove key term ${i + 1}`}
-																	onClick={() => field.removeValue(i)}
-																>
-																	<Trash2Icon />
-																</Button>
-															</div>
-															{problem && <FieldError>{problem}</FieldError>}
-														</Field>
-													)
-												})}
-												<Field orientation="horizontal">
-													<Button
-														type="button"
-														variant="outline"
-														disabled={disabled || keyterms.length >= MAX_KEYTERMS}
-														onClick={() => field.pushValue('')}
-													>
-														<PlusIcon />
-														Add key term
-													</Button>
-												</Field>
-											</div>
-										)}
+										{(keyterms) => {
+											const limitProblem = keytermsLimitProblem(keyterms.length)
+											return (
+												<div className="flex flex-col gap-2">
+													{keyterms.map((term, i) => {
+														const problem = keytermProblem(term)
+														const label = `Key term ${i + 1}`
+														const id = `${keytermsId}-${i}`
+														return (
+															<Field key={i} data-invalid={!!problem}>
+																<FieldLabel htmlFor={id} className="sr-only">
+																	{label}
+																</FieldLabel>
+																<div className="flex items-center gap-2">
+																	<Input
+																		id={id}
+																		value={term}
+																		placeholder="e.g. Bierman, Hare, Nova-3"
+																		aria-invalid={!!problem}
+																		disabled={disabled}
+																		onChange={(e) => field.replaceValue(i, e.target.value)}
+																		onBlur={(e) => {
+																			field.handleBlur()
+																			const parsed = parseKeyterms(e.target.value)
+																			if (parsed.length === 0) {
+																				if (e.target.value !== '') field.replaceValue(i, '')
+																				return
+																			}
+																			if (parsed.length === 1 && parsed[0] !== term) {
+																				field.replaceValue(i, parsed[0] ?? '')
+																				return
+																			}
+																			if (parsed.length > 1) {
+																				field.setValue([
+																					...keyterms.slice(0, i),
+																					...parsed,
+																					...keyterms.slice(i + 1),
+																				])
+																			}
+																		}}
+																	/>
+																	<Button
+																		type="button"
+																		variant="ghost"
+																		size="icon"
+																		disabled={disabled}
+																		aria-label={`Remove key term ${i + 1}`}
+																		onClick={() => field.removeValue(i)}
+																	>
+																		<Trash2Icon />
+																	</Button>
+																</div>
+																{problem && <FieldError>{problem}</FieldError>}
+															</Field>
+														)
+													})}
+													<Field orientation="horizontal">
+														<Button
+															type="button"
+															variant="outline"
+															disabled={disabled || keyterms.length >= MAX_KEYTERMS}
+															onClick={() => field.pushValue('')}
+														>
+															<PlusIcon />
+															Add key term
+														</Button>
+													</Field>
+													{limitProblem && <FieldError>{limitProblem}</FieldError>}
+												</div>
+											)
+										}}
 									</form.Subscribe>
 								)}
 							</form.Field>
