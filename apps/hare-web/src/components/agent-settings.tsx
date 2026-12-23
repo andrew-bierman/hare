@@ -1951,7 +1951,7 @@ export const TOOL_GROUPS: ReadonlyArray<readonly [ToolApprovalGroup, string, str
 	[
 		'codeExecution',
 		'Code execution',
-		'Run code the model writes in a sandbox with no network. The code can call the other tools here and MCP tools, but not Workspace or sub-agents; tools set to Ask still wait for approval.',
+		'Run code the model writes in a sandbox with no network. The code can call the other tools here and MCP tools, but not Workspace, Browser, or sub-agents; tools set to Ask still wait for approval.',
 	],
 	['browser', 'Browser', 'Drive a real browser: open pages, click, type, and read what loads.'],
 ]

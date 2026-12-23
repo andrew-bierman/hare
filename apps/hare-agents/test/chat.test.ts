@@ -1389,6 +1389,24 @@ describe('Tool approval', () => {
 		expect(await ask(agentId, runCode(offTool))).not.toContain('reached')
 	})
 
+	it('keeps the browser out of reach of code even when it is set to Always', async () => {
+		const agentId = await seedAgent(
+			definition({
+				tools: {
+					codeExecution: true,
+					browser: true,
+					approval: { codeExecution: 'always', browser: 'always' },
+				},
+			}),
+		)
+		const stub = await agent(agentId)
+		const before = (await stub.stubCallsForTest()).browser
+		const code =
+			"async () => { try { await tools.browser({ code: 'go()' }); return 'reached' } catch { return 'missing' } }"
+		expect(await ask(agentId, runCode(code))).not.toContain('reached')
+		expect((await stub.stubCallsForTest()).browser).toBe(before)
+	})
+
 	it('pauses code at an Ask tool and runs it once the action shown is approved', async () => {
 		const agentId = await seedAgent(
 			definition({

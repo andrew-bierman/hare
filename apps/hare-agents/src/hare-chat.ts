@@ -1873,6 +1873,8 @@ export class HareChat extends VoiceThink<Env> {
 		const tools: ToolSet = {}
 		for (const [name, found] of Object.entries(available)) {
 			if (!found.execute || (SEARCH_TOOL_NAMES as readonly string[]).includes(name)) continue
+			// The browser runs code of its own with the network open; from here it would undo the sandbox's isolation.
+			if (name === 'browser') continue
 			const mode = approvalOf(name)
 			if (mode === 'never') continue
 			tools[name] = sandboxTool({

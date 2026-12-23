@@ -158,7 +158,12 @@ describe('tools.approval.* settings controls', () => {
 					name: 'A',
 					model: { id: defaultDefinition.model.id },
 					instructions: 'Be helpful.',
-					tools: { workspace: true, codeExecution: true, browser: true, approval: { [group]: mode } },
+					tools: {
+						workspace: true,
+						codeExecution: true,
+						browser: true,
+						approval: { [group]: mode },
+					},
 				})
 				expect(approvalFor({ def: definition, toolName: toolNames[group] })).toBe(expected)
 			}

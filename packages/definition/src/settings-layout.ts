@@ -397,7 +397,7 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 					{
 						path: 'tools.codeExecution',
 						label: 'Code execution',
-						hint: 'Run code the model writes in a sandbox with no network. The code can call the other tools here and MCP tools, but not Workspace or sub-agents; tools set to Ask still wait for approval.',
+						hint: 'Run code the model writes in a sandbox with no network. The code can call the other tools here and MCP tools, but not Workspace, Browser, or sub-agents; tools set to Ask still wait for approval.',
 					},
 					{
 						path: 'tools.browser',
