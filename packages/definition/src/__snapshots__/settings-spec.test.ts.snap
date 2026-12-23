@@ -131,6 +131,17 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "type": "Picker",
     },
+    "loop.sendReasoning": {
+      "props": {
+        "disabled": false,
+        "hint": "Stream the model's thinking to the chat while it works.",
+        "label": "Send reasoning",
+        "value": {
+          "$bindState": "/definition/loop/sendReasoning",
+        },
+      },
+      "type": "Toggle",
+    },
     "loop.stallTimeoutMs": {
       "props": {
         "disabled": false,
@@ -589,6 +600,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "loop.messageConcurrency",
         "loop.maxSteps",
         "loop.stallTimeoutMs",
+        "loop.sendReasoning",
       ],
       "props": {
         "footer": null,

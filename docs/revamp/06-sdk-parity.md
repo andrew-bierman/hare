@@ -43,7 +43,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | SDK option | Definition field | Settings UI | Status |
 |---|---|---|---|
 | `Think.maxSteps` | `loop.maxSteps` | Chat tab → Steps per turn | exposed |
-| `Think.sendReasoning` | `loop.sendReasoning` | Chat tab → Send reasoning | exposed (default `true`; assigned to `this.sendReasoning` in `#applyRuntimeSettings`; runtime tests cover default `true` and explicit `false`; not yet in `settings-spec.ts`) |
+| `Think.sendReasoning` | `loop.sendReasoning` | Chat tab → Send reasoning | exposed (default `true`; assigned to `this.sendReasoning` in `#applyRuntimeSettings`; runtime tests cover default `true` and explicit `false`; also in `settings-layout.ts` and `settings-spec.ts` as a boolean under Chat tab → Conversation) |
 | `Think.messageConcurrency` | `loop.messageConcurrency` | Chat tab → Messages sent during a reply | exposed |
 | `Think.messengerConcurrency` | — | — | planned C-channels (messenger threads out of scope until channel adapters land) |
 | `Think.messageMetadata` | — | — | platform (hare stamps turn/message metadata for reminders, Standard Webhooks `origin: "event"`, and `hare_turns`) |

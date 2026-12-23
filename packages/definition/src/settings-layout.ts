@@ -315,6 +315,11 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						scale: 1000,
 						step: 5,
 					},
+					{
+						path: 'loop.sendReasoning',
+						label: 'Send reasoning',
+						hint: "Stream the model's thinking to the chat while it works.",
+					},
 				],
 			},
 			{

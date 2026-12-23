@@ -9,6 +9,7 @@
 		"./schema/*": "./schema/*"
 	},
 	"scripts": {
+		"check-types": "tsc --noEmit",
 		"schema": "bun run scripts/write-json-schema.ts && bun fmt --no-script schema",
 		"typecheck": "tsc --noEmit"
 	},
