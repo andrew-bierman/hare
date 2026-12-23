@@ -262,8 +262,7 @@ export function StopSequencesFieldView({
 
 	function blurEntry(index: number, raw: string) {
 		const next = blurStopSequenceEntry(value, index, raw)
-		const changed =
-			next.length !== value.length || next.some((entry, i) => entry !== value[i])
+		const changed = next.length !== value.length || next.some((entry, i) => entry !== value[i])
 		if (changed) onChange(next)
 	}
 

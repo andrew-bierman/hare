@@ -2,10 +2,7 @@ import { AgentDefinitionV1, type AgentDefinition, parseDefinition } from '@hare/
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import {
-	blurStopSequenceEntry,
-	StopSequencesFieldView,
-} from '../src/components/agent-settings'
+import { blurStopSequenceEntry, StopSequencesFieldView } from '../src/components/agent-settings'
 import { SwitchFieldView } from '../src/components/settings-fields'
 import { LOOP_FIELDS, MEDIA_EVICTION_FIELD } from '../src/lib/agent-loop-settings'
 import {
@@ -217,9 +214,7 @@ describe('agent settings stop sequences helper', () => {
 
 	it('rejects empty and whitespace-only entries with the schema message', () => {
 		expect(stopSequenceProblem('')).toBe('Too small: expected string to have >=1 characters')
-		expect(stopSequenceProblem('   ')).toBe(
-			'Too small: expected string to have >=1 characters',
-		)
+		expect(stopSequenceProblem('   ')).toBe('Too small: expected string to have >=1 characters')
 		expect(stopSequencesFieldErrors([''])).toEqual({
 			'model.sampling.stopSequences[0]': 'Too small: expected string to have >=1 characters',
 		})
@@ -249,7 +244,9 @@ describe('agent settings stop sequences schema', () => {
 		const value = withStopSequences(['STOP', 'END'])
 		expect(parseDefinition(value).model.sampling.stopSequences).toEqual(['STOP', 'END'])
 		expect(validateAgentDefinition({ value })).toBeUndefined()
-		expect(validateAgentDefinition({ value: withStopSequences(['a', 'b', 'c', 'd']) })).toBeUndefined()
+		expect(
+			validateAgentDefinition({ value: withStopSequences(['a', 'b', 'c', 'd']) }),
+		).toBeUndefined()
 	})
 
 	it('reports field errors identical to AgentDefinitionV1 for empty, >64, and >4 entries', () => {
@@ -320,8 +317,8 @@ describe('agent settings stop sequences UI', () => {
 			const label = html.indexOf('Add stop sequence')
 			return html.slice(html.lastIndexOf('<button', label), label)
 		}
-		expect(addButton(['a', 'b', 'c'])).not.toContain('disabled')
-		expect(addButton(['a', 'b', 'c', 'd'])).toContain('disabled')
+		expect(addButton(['a', 'b', 'c'])).not.toContain('disabled=""')
+		expect(addButton(['a', 'b', 'c', 'd'])).toContain('disabled=""')
 	})
 
 	it('renders per-entry and array-level validation errors', () => {
