@@ -2,7 +2,7 @@ import type { CatalogModel } from './api-v1'
 import { compactionSummary, effectiveCompaction } from './compaction'
 import { effortLabel } from './effort'
 import { effectivePromptCaching, effectiveSampling, promptCachingLabel } from './sampling'
-import type { AgentDefinition } from './schema'
+import { TOOL_APPROVAL_GROUPS, type AgentDefinition, type ToolApprovalGroup } from './schema'
 
 /**
  * The settings screen's layout: which fields exist, in which tab and section, and what each one says.
@@ -55,6 +55,27 @@ export interface LayoutTab {
 	title: string
 	sections: LayoutSection[]
 }
+
+/** Labels for each built-in approval choice, keyed by the modes AgentDefinitionV1 accepts. */
+const APPROVAL_OPTIONS: Record<string, string> = {
+	off: 'Off: hidden from the model',
+	ask: 'Ask: waits for approval before running',
+	always: 'Always: runs without asking',
+}
+
+const APPROVAL_LABELS: Record<ToolApprovalGroup, string> = {
+	webSearch: 'Web search approval',
+	webFetch: 'Web fetch approval',
+	reminders: 'Reminders approval',
+	historySearch: 'History search approval',
+	workspace: 'Workspace approval',
+}
+
+const APPROVAL_FIELDS: LayoutField[] = TOOL_APPROVAL_GROUPS.map((group) => ({
+	path: `tools.approval.${group}`,
+	label: APPROVAL_LABELS[group],
+	options: APPROVAL_OPTIONS,
+}))
 
 /** The context window the catalog lists for a model, or null when it lists none. */
 function contextWindowOf(context: LayoutContext, modelId: string): number | null {
@@ -372,46 +393,7 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						hint: 'Longer results are cut before the model reads them.',
 						step: 500,
 					},
-					{
-						path: 'tools.approval.webSearch',
-						label: 'Web search approval',
-						options: {
-							always: 'Always: runs without asking',
-							ask: 'Ask: waits for approval before running',
-						},
-					},
-					{
-						path: 'tools.approval.webFetch',
-						label: 'Web fetch approval',
-						options: {
-							always: 'Always: runs without asking',
-							ask: 'Ask: waits for approval before running',
-						},
-					},
-					{
-						path: 'tools.approval.reminders',
-						label: 'Reminders approval',
-						options: {
-							always: 'Always: runs without asking',
-							ask: 'Ask: waits for approval before running',
-						},
-					},
-					{
-						path: 'tools.approval.historySearch',
-						label: 'History search approval',
-						options: {
-							always: 'Always: runs without asking',
-							ask: 'Ask: waits for approval before running',
-						},
-					},
-					{
-						path: 'tools.approval.workspace',
-						label: 'Workspace approval',
-						options: {
-							always: 'Always: runs without asking',
-							ask: 'Ask: waits for approval before running',
-						},
-					},
+					...APPROVAL_FIELDS,
 				],
 			},
 		],
