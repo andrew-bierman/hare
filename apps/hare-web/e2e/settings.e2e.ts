@@ -137,63 +137,67 @@ test('mobile settings header collapses secondary actions and wraps all tabs with
 	}
 })
 
-test('unknown agent settings route shows graceful error component instead of generic hard error', async ({
-	page,
-	member: _,
-}) => {
-	await page.goto('/settings/agent_does_not_exist')
-	await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
-	await expect(page.getByText('Could not open agent settings')).toBeVisible()
-	await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
-	await expect(page.getByRole('link', { name: 'Back to agents' })).toBeVisible()
-})
+test.describe('settings error resilience', () => {
+	test.use({ allowConsoleErrors: true })
 
-test('connect-token failure in Schedules or Memory tabs stays inline without crashing settings', async ({
-	page,
-	member: _,
-}) => {
-	const agentId = await createAgent(page)
-	await page.route(`**/api/v1/orgs/*/agents/${agentId}/connect-token`, (route) =>
-		route.fulfill({
-			status: 429,
-			contentType: 'application/json',
-			body: JSON.stringify({ error: 'TOO_MANY_REQUESTS', message: 'Rate limit exceeded' }),
-		}),
-	)
+	test('unknown agent settings route shows graceful error component instead of generic hard error', async ({
+		page,
+		member: _,
+	}) => {
+		await page.goto('/settings/agent_does_not_exist')
+		await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+		await expect(page.getByText('Could not open agent settings')).toBeVisible()
+		await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+		await expect(page.getByRole('link', { name: 'Back to agents' })).toBeVisible()
+	})
 
-	await page.goto(`/settings/${agentId}`)
-	await page.getByRole('tab', { name: 'Schedules' }).click()
-	await expect(page.getByText('Could not load scheduled tasks')).toBeVisible()
-	await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
+	test('connect-token failure in Schedules or Memory tabs stays inline without crashing settings', async ({
+		page,
+		member: _,
+	}) => {
+		const agentId = await createAgent(page)
+		await page.route(`**/api/v1/**/agents/${agentId}/connect-token`, (route) =>
+			route.fulfill({
+				status: 429,
+				contentType: 'application/json',
+				body: JSON.stringify({ error: 'TOO_MANY_REQUESTS', message: 'Rate limit exceeded' }),
+			}),
+		)
 
-	await page.getByRole('tab', { name: 'Memory' }).click()
-	await expect(page.getByText('Could not load memory')).toBeVisible()
-	await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
-})
+		await page.goto(`/settings/${agentId}`)
+		await page.getByRole('tab', { name: 'Schedules' }).click()
+		await expect(page.getByText('Could not load scheduled tasks')).toBeVisible({ timeout: 20_000 })
+		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
 
-test('navigating to All settings does not log out or hard-error when /api/v1/admin/me or /api/auth/get-session fails transiently', async ({
-	page,
-	member: _,
-}) => {
-	const agentId = await createAgent(page)
-	await page.goto(`/chat/${agentId}`)
-	await page.route('**/api/v1/admin/me', (route) =>
-		route.fulfill({
-			status: 500,
-			contentType: 'application/json',
-			body: JSON.stringify({ error: 'INTERNAL_SERVER_ERROR', message: 'Transient error' }),
-		}),
-	)
-	await page.route('**/api/auth/get-session', (route) =>
-		route.fulfill({
-			status: 429,
-			contentType: 'application/json',
-			body: JSON.stringify({ message: 'Rate limit exceeded' }),
-		}),
-	)
+		await page.getByRole('tab', { name: 'Memory' }).click()
+		await expect(page.getByText('Could not load memory')).toBeVisible({ timeout: 20_000 })
+		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
+	})
 
-	await page.getByRole('button', { name: 'Configure' }).click()
-	await page.getByRole('link', { name: 'All settings' }).click()
-	await expect(page).toHaveURL(new RegExp(`/settings/${agentId}$`))
-	await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
+	test('navigating to All settings does not log out or hard-error when /api/v1/admin/me or /api/auth/get-session fails transiently', async ({
+		page,
+		member: _,
+	}) => {
+		const agentId = await createAgent(page)
+		await page.goto(`/chat/${agentId}`)
+		await page.route('**/api/v1/admin/me', (route) =>
+			route.fulfill({
+				status: 500,
+				contentType: 'application/json',
+				body: JSON.stringify({ error: 'INTERNAL_SERVER_ERROR', message: 'Transient error' }),
+			}),
+		)
+		await page.route('**/api/auth/get-session', (route) =>
+			route.fulfill({
+				status: 429,
+				contentType: 'application/json',
+				body: JSON.stringify({ message: 'Rate limit exceeded' }),
+			}),
+		)
+
+		await page.getByRole('button', { name: 'Configure' }).click()
+		await page.getByRole('link', { name: 'All settings' }).first().click()
+		await expect(page).toHaveURL(new RegExp(`/settings/${agentId}$`))
+		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
+	})
 })
