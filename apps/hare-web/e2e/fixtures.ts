@@ -1,7 +1,16 @@
-import { test as base, expect, type Locator, type Page } from '@playwright/test'
+import {
+	type APIRequestContext,
+	test as base,
+	expect,
+	type Locator,
+	type Page,
+} from '@playwright/test'
 import { claimMember, type Member } from './seed'
 
 export { expect }
+
+/** The dev server's origin (playwright.config.ts). */
+export const BASE_URL = 'http://localhost:5173'
 
 const CONSOLE_ERROR_PATTERNS = [
 	/hydration/i,
@@ -55,6 +64,84 @@ export const test = base.extend<{ member: Member; allowConsoleErrors: boolean }>
 		await use(member)
 	},
 })
+
+/**
+ * Calls hare's API with the context's cookies. Sends hare's own Origin, which Playwright leaves out:
+ * without it every cookie write is refused as cross-site, whatever the caller's role.
+ */
+export async function callApi<T = unknown>(options: {
+	request: APIRequestContext
+	path: string
+	method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+	data?: unknown
+}) {
+	const { request, path, method = 'GET', data } = options
+	const res = await request.fetch(path, { method, data, headers: { origin: BASE_URL } })
+	return { status: res.status(), body: (await res.json()) as T }
+}
+
+export interface SavedAgent {
+	agent: { versionNumber: number }
+	canEdit: boolean
+	definition: {
+		description: string
+		tools: Record<string, unknown> & { approval: Record<string, string> }
+		mcp: { servers: Array<Record<string, unknown>> }
+	}
+}
+
+/** Saves a version of the agent with one MCP server, without the settings page. */
+export async function saveMcpServer(options: {
+	request: APIRequestContext
+	agentPath: string
+	name: string
+}) {
+	const { request, agentPath, name } = options
+	const { body } = await callApi<SavedAgent>({ request, path: `${agentPath}/definition` })
+	const server = { name, url: 'https://mcp.example.com/mcp', transport: 'auto', approval: 'auto' }
+	const saved = await callApi({
+		request,
+		method: 'POST',
+		path: `${agentPath}/versions`,
+		data: {
+			definition: { ...body.definition, mcp: { ...body.definition.mcp, servers: [server] } },
+		},
+	})
+	expect(saved.status).toBe(200)
+}
+
+/** What the API answers a caller without a live session. */
+export const SIGN_IN_FIRST = { error: 'UNAUTHORIZED', message: 'Sign in first.' }
+
+/** For toHaveURL: the page itself, not a URL that only mentions it (say, in a query). */
+export const isSignInPage = (url: URL) => url.pathname === '/sign-in'
+
+/** Asks the API who holds the member's session cookie, whatever the browser's own jar now has. */
+export function getMe(options: { request: APIRequestContext; member: Member }) {
+	return options.request.get('/api/v1/me', { headers: { cookie: cookieHeader(options.member) } })
+}
+
+/**
+ * Ends the member's session as another device would, leaving the page its cookie. Pass Playwright's
+ * `request` fixture: page.request shares the page's jar, which sign-out clears. It goes through the
+ * server because writing D1 from here, while the dev server does, hits SQLITE_BUSY (see seed.ts).
+ */
+export async function revokeSession(options: { request: APIRequestContext; member: Member }) {
+	const { request, member } = options
+	const res = await request.post('/api/auth/sign-out', {
+		headers: { cookie: cookieHeader(member), origin: new URL(member.cookie.url).origin },
+		data: {},
+	})
+	expect(res.status()).toBe(200)
+	// Sign-out answers 200 even when it found no session to end, so check that this one is gone.
+	const me = await getMe(options)
+	expect(me.status()).toBe(401)
+	expect(await me.json()).toEqual(SIGN_IN_FIRST)
+}
+
+function cookieHeader({ cookie }: Member) {
+	return `${cookie.name}=${cookie.value}`
+}
 
 /** Creates an agent from a template through the New agent dialog and opens its chat. */
 export async function createAgent(page: Page, template = 'Assistant', name = template) {

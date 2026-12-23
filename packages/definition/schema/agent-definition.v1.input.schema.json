@@ -473,6 +473,11 @@
 								"default": "auto",
 								"type": "string",
 								"enum": ["auto", "always", "ask", "never"]
+							},
+							"elicitation": {
+								"default": "off",
+								"type": "string",
+								"enum": ["off", "form", "url", "all"]
 							}
 						},
 						"required": ["name", "url"],

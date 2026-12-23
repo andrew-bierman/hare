@@ -214,11 +214,11 @@ export type LoggedFrame = { dir: 'in' | 'out'; frame: Frame }
  * An open, accepted socket to the agent's HareChat for user-1, recording its JSON frames (`frames`) and
  * both directions in order (`log`).
  */
-export async function connect(agentId: string) {
+export async function connect(agentId: string, params: Record<string, string> = {}) {
 	const name = connectInstanceName(agentId, 'user-1')
 	const token = await connectToken({ aid: agentId, do: name })
 	const res = await exports.default.fetch(
-		`https://hare-agents.test/agents/hare-chat/${name}?hare_token=${token}`,
+		`https://hare-agents.test/agents/hare-chat/${name}?${new URLSearchParams({ hare_token: token, ...params })}`,
 		{ headers: { Upgrade: 'websocket', Origin: ORIGIN } },
 	)
 	const ws = res.webSocket as WebSocket
@@ -231,10 +231,10 @@ export async function connect(agentId: string) {
 		log.push({ dir: 'in', frame })
 	})
 	const send = ws.send.bind(ws)
-	ws.send = ((data: string) => {
+	ws.send = (data: string) => {
 		if (typeof data === 'string') log.push({ dir: 'out', frame: JSON.parse(data) as Frame })
 		send(data)
-	}) as WebSocket['send']
+	}
 	ws.accept()
 	return { ws, frames, log, name }
 }
@@ -439,7 +439,7 @@ function normalizeFixture(raw: ProtocolFixture) {
 	const longestFirst = [...ids].sort((a, b) => b.length - a.length)
 	const rename = (v: string) => {
 		let s = v.replace(ISO_TIME, new Date(FIXED_TIME).toISOString())
-		for (const id of longestFirst) s = s.split(id).join(placeholders.get(id)!)
+		for (const id of longestFirst) s = s.split(id).join(placeholders.get(id))
 		return s
 	}
 	const normalized = mapJson(
