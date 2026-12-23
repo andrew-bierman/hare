@@ -1,11 +1,11 @@
-// db:sql-ratchet: only scripts/db/apply-d1-migrations-remote.sh may run remote Wrangler D1 commands.
+// db:sql-ratchet: only scripts/check-pending-migrations.sh (the deploy gate) may run remote Wrangler D1 commands.
 // (Raw D1 SQL in TS/JS is enforced by `bun lint` via eslint/no-restricted-syntax in bunfig.toml.)
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 
 const repoRoot = path.resolve(import.meta.dirname, '../..')
 
-export const REMOTE_WRANGLER_D1_ALLOWLIST = new Set(['scripts/db/apply-d1-migrations-remote.sh'])
+export const REMOTE_WRANGLER_D1_ALLOWLIST = new Set(['scripts/check-pending-migrations.sh'])
 
 const REMOTE_WRANGLER_D1 =
 	/wrangler(?:\s+\S+)*\s+d1\s+(?:--remote\s+(?:migrations\s+apply|execute)|(?:migrations\s+apply|execute)[^\n]*--remote)/g
@@ -35,7 +35,7 @@ export function checkRemoteWranglerD1(
 		const hit = text.match(REMOTE_WRANGLER_D1)?.[0]
 		return hit
 			? [
-					`${rel} runs a remote Wrangler D1 command (${hit}). Use scripts/db/apply-d1-migrations-remote.sh.`,
+					`${rel} runs a remote Wrangler D1 command (${hit}). Use scripts/check-pending-migrations.sh.`,
 				]
 			: []
 	})
