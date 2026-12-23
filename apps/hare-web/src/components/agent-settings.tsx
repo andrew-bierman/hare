@@ -86,6 +86,15 @@ import { LOOP_FIELDS } from '@/lib/agent-loop-settings'
 import { saveAgentRequest } from '@/lib/agent-settings'
 import { validateAgentDefinition } from '@/lib/agent-settings-validation'
 import {
+	MILESTONE_MODE_OPTIONS,
+	milestoneMode,
+	milestoneNamesText,
+	type MilestoneMode,
+	setMilestoneMode,
+	setMilestoneNames,
+	type SubAgentEntry,
+} from '@/lib/sub-agent-milestones'
+import {
 	CONTEXT_BLOCK_LABEL_HINT,
 	MAX_CONTEXT_BLOCKS,
 	nextContextBlock,
@@ -1556,6 +1565,71 @@ function minutesLabel(ms: number) {
 	return `${Math.round(ms / 60_000)} min`
 }
 
+/** Per-entry controls for detached milestone progress reports. */
+function SubAgentMilestonesFields({
+	entry,
+	name,
+	disabled,
+	onChange,
+}: {
+	entry: SubAgentEntry
+	name: string
+	disabled: boolean
+	onChange: (next: SubAgentEntry) => void
+}) {
+	const namesId = useId()
+	const modeId = useId()
+	const hintId = useId()
+	// Keep the raw text while typing so separators and trailing spaces are not swallowed by parsing.
+	const [namesDraft, setNamesDraft] = useState(() => milestoneNamesText(entry))
+	return (
+		<div className="basis-full border-t pt-2.5">
+			<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_15rem]">
+				<Field>
+					<FieldLabel htmlFor={namesId}>Milestone names for {name}</FieldLabel>
+					<Input
+						id={namesId}
+						value={namesDraft}
+						placeholder="e.g. research, draft, done"
+						disabled={disabled}
+						aria-describedby={hintId}
+						onChange={(e) => {
+							setNamesDraft(e.target.value)
+							onChange(setMilestoneNames(entry, e.target.value))
+						}}
+					/>
+					<FieldDescription id={hintId}>
+						Comma or newline separated, up to 20. Leave empty to turn milestones off; used by
+						background runs.
+					</FieldDescription>
+				</Field>
+				<Field>
+					<FieldLabel htmlFor={modeId}>Milestone mode for {name}</FieldLabel>
+					<Select
+						value={milestoneMode(entry)}
+						onValueChange={(mode) => onChange(setMilestoneMode(entry, mode as MilestoneMode))}
+						disabled={disabled}
+					>
+						<SelectTrigger id={modeId} className="w-full">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{MILESTONE_MODE_OPTIONS.map((m) => (
+								<SelectItem key={m.value} value={m.value}>
+									{m.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					<FieldDescription>
+						Narrate as a status line or react as a new turn when a milestone is reported.
+					</FieldDescription>
+				</Field>
+			</div>
+		</div>
+	)
+}
+
 /**
  * Sub-agents settings: pick other org agents to delegate to (up to 5), choose Wait or Background mode,
  * and configure detached budgets with their effective values shown.
@@ -1651,6 +1725,16 @@ function SubAgentsSection({
 											<Trash2Icon />
 										</Button>
 									</ItemActions>
+									<SubAgentMilestonesFields
+										entry={entry}
+										name={nameById.get(entry.agentId) ?? entry.agentId}
+										disabled={disabled}
+										onChange={(next) => {
+											const nextEntries = [...entries]
+											nextEntries[idx] = next
+											onChange({ ...value, agents: nextEntries })
+										}}
+									/>
 								</Item>
 							))}
 						</ItemGroup>
