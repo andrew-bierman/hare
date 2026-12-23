@@ -3,10 +3,17 @@ import {
 	TOOL_APPROVAL_GROUPS,
 	type AgentDefinition,
 	agentDefinitionJsonSchema,
+	approvalFor,
 	buildSettingsSpec,
 	parseDefinition,
 } from '../src/index'
 import { defaultDefinition, fakeCatalog, sent } from '../src/settings-spec.example'
+
+const MODE = {
+	off: 'off',
+	ask: 'ask',
+	always: 'always',
+} as const
 
 const APPROVAL_LABELS: Record<(typeof TOOL_APPROVAL_GROUPS)[number], string> = {
 	webSearch: 'Web search approval',
@@ -15,6 +22,12 @@ const APPROVAL_LABELS: Record<(typeof TOOL_APPROVAL_GROUPS)[number], string> = {
 	historySearch: 'History search approval',
 	workspace: 'Workspace approval',
 }
+
+const EXPECTED_OPTIONS = [
+	{ value: 'off', label: 'Off: hidden from the model', detail: null },
+	{ value: 'ask', label: 'Ask: waits for approval before running', detail: null },
+	{ value: 'always', label: 'Always: runs without asking', detail: null },
+]
 
 function build(definition: AgentDefinition, canEdit = true) {
 	return buildSettingsSpec({
@@ -28,8 +41,7 @@ function build(definition: AgentDefinition, canEdit = true) {
 
 function optionsOf(spec: ReturnType<typeof build>, group: (typeof TOOL_APPROVAL_GROUPS)[number]) {
 	return spec.elements[`tools.approval.${group}`]?.props.options as
-		| Array<{ value: string; label: string; detail: string | null }>
-		| undefined
+		Array<{ value: string; label: string; detail: string | null }> | undefined
 }
 
 function valueAtPath(root: unknown, path: string): unknown {
@@ -70,7 +82,15 @@ describe('tools.approval.* settings controls', () => {
 		}
 	})
 
-	it('offers exactly the approval modes in the AgentDefinitionV1 schema', () => {
+	it('offers Off / Ask / Always with the expected labels for every group', () => {
+		const spec = build(defaultDefinition)
+
+		for (const group of TOOL_APPROVAL_GROUPS) {
+			expect(optionsOf(spec, group)).toEqual(EXPECTED_OPTIONS)
+		}
+	})
+
+	it('matches the AgentDefinitionV1 schema enum for tools.approval.*', () => {
 		const schema = agentDefinitionJsonSchema('input') as {
 			properties: {
 				tools: {
@@ -87,38 +107,21 @@ describe('tools.approval.* settings controls', () => {
 
 		expect(Object.keys(approvalProps).sort()).toEqual([...TOOL_APPROVAL_GROUPS].sort())
 		for (const group of TOOL_APPROVAL_GROUPS) {
-			const options = optionsOf(spec, group)
-			expect(options?.map((option) => option.value)).toEqual(approvalProps[group]?.enum)
-			for (const option of options ?? []) {
-				expect(option.detail).toBeNull()
-				expect(option.label.length).toBeGreaterThan(0)
-			}
+			expect(approvalProps[group]?.enum).toEqual(['off', 'ask', 'always'])
+			expect(optionsOf(spec, group)?.map((option) => option.value)).toEqual(
+				approvalProps[group]?.enum,
+			)
 		}
 	})
 
-	it('round-trips each schema-listed mode through the definition state', () => {
-		const schema = agentDefinitionJsonSchema('input') as {
-			properties: {
-				tools: {
-					properties: {
-						approval: {
-							properties: Record<string, { enum?: string[] }>
-						}
-					}
-				}
-			}
-		}
-		const approvalProps = schema.properties.tools.properties.approval.properties
-
-		for (const mode of approvalProps.webSearch?.enum ?? []) {
+	it('accepts each choice in a definition and exposes it in state at the bound path', () => {
+		for (const mode of [MODE.off, MODE.ask, MODE.always]) {
 			const definition = parseDefinition({
 				name: 'A',
 				model: { id: defaultDefinition.model.id },
 				instructions: 'Be helpful.',
 				tools: {
-					approval: Object.fromEntries(
-						TOOL_APPROVAL_GROUPS.map((group) => [group, mode]),
-					),
+					approval: Object.fromEntries(TOOL_APPROVAL_GROUPS.map((group) => [group, mode])),
 				},
 			})
 			const spec = build(definition)
@@ -132,16 +135,49 @@ describe('tools.approval.* settings controls', () => {
 		}
 	})
 
-	it('disables approval pickers when the viewer cannot edit', () => {
+	it('maps Off, Ask, and Always to the effective tool approval decision', () => {
+		const toolNames: Record<(typeof TOOL_APPROVAL_GROUPS)[number], string> = {
+			webSearch: 'web_search',
+			webFetch: 'web_fetch',
+			reminders: 'schedule_reminder',
+			historySearch: 'search_history',
+			workspace: 'read',
+		}
+
+		for (const group of TOOL_APPROVAL_GROUPS) {
+			for (const [mode, expected] of [
+				[MODE.off, 'never'],
+				[MODE.ask, 'ask'],
+				[MODE.always, 'always'],
+			] as const) {
+				const definition = parseDefinition({
+					name: 'A',
+					model: { id: defaultDefinition.model.id },
+					instructions: 'Be helpful.',
+					tools: { workspace: true, approval: { [group]: mode } },
+				})
+				expect(approvalFor({ def: definition, toolName: toolNames[group] })).toBe(expected)
+			}
+
+			// The group's own switch still hides its tools regardless of the approval mode.
+			const disabled = parseDefinition({
+				name: 'A',
+				model: { id: defaultDefinition.model.id },
+				instructions: 'Be helpful.',
+				tools: { [group]: false, approval: { [group]: MODE.always } },
+			})
+			expect(approvalFor({ def: disabled, toolName: toolNames[group] })).toBe('never')
+		}
+	})
+
+	it('disables approval pickers but keeps all choices when the viewer cannot edit', () => {
 		const spec = build(defaultDefinition, false)
 
 		for (const group of TOOL_APPROVAL_GROUPS) {
 			const element = spec.elements[`tools.approval.${group}`]
 			expect(element?.type).toBe('Picker')
 			expect(element?.props.disabled).toBe(true)
-			expect(element?.props.value).toEqual({
-				$bindState: `/definition/tools/approval/${group}`,
-			})
+			expect(optionsOf(spec, group)).toEqual(EXPECTED_OPTIONS)
 		}
 	})
 })
