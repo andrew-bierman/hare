@@ -25,6 +25,7 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 			'db',
 			'hareHosts',
 			'launched',
+			'mcpSecretKek',
 			'mode',
 			'readMcpConnections',
 			'runAgent',
@@ -36,6 +37,7 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 		])
 		expect(deps.webhookKek).toBeTruthy()
 		expect(deps.webhookKek).toBe(env.WEBHOOK_KEK)
+		expect(deps.mcpSecretKek).toBe(env.MCP_SECRET_KEK)
 		expect(typeof deps.runAgent).toBe('function')
 		expect(typeof deps.readMcpConnections).toBe('function')
 		expect(typeof deps.signConnectToken).toBe('function')

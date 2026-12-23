@@ -74,6 +74,8 @@ export interface OperationDeps {
 	hareHosts?: readonly string[]
 	/** Base64-encoded 32-byte AES-256-GCM key used to envelope-encrypt inbound webhook secrets. */
 	webhookKek?: string
+	/** Base64-encoded 32-byte AES-256-GCM key for MCP header secrets; falls back to `webhookKek`. */
+	mcpSecretKek?: string
 	/** Public origin used to construct displayed inbound webhook URLs. */
 	webhookBaseUrl?: string
 	mode?: HareMode
