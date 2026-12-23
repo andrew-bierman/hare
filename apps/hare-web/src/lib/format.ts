@@ -11,6 +11,13 @@ export function formatTokenPrice(price: { input: number; output: number }): stri
 	return `${formatMicroUsd(price.input)} in · ${formatMicroUsd(price.output)} out / 1M tokens`
 }
 
+/** Effective MCP connect timeout text shown beside the Settings field. */
+export function mcpConnectTimeoutEffective(ms: number): string {
+	if (!Number.isFinite(ms)) return 'Effective: enter a timeout (0–15,000 ms)'
+	if (ms === 0) return 'Effective: 0 ms — turns start without waiting for MCP servers'
+	return `Effective: ${ms} ms — turns wait up to ${ms / 1000} s for MCP servers to connect`
+}
+
 /** Human-readable cap reset string, e.g. "Resets at midnight UTC (in 5h 12m)". */
 export function formatCapReset(options: { now?: number; timeZone: string }): string {
 	const now = options.now ?? Date.now()
