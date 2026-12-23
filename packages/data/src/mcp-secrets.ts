@@ -10,6 +10,15 @@ export interface McpServerSecretStatus {
 	updatedAt: Date | null
 }
 
+/** Encrypted header-secret row for runtime decryption; callers must never return it to clients. */
+export interface McpServerSecretRecord {
+	organizationId: string
+	headerName: string
+	ciphertext: string
+	iv: string
+	updatedAt: Date
+}
+
 /**
  * Inserts or replaces the encrypted header secret for `(agentId, serverName)`.
  * Returns the safe status metadata for the stored row.
@@ -72,6 +81,33 @@ export async function getMcpServerSecretStatus(
 		.limit(1)
 	if (!row) return { configured: false, headerName: null, updatedAt: null }
 	return { configured: true, headerName: row.headerName, updatedAt: row.updatedAt }
+}
+
+/**
+ * Reads the encrypted header secret for `(agentId, serverName)` so the agent runtime can decrypt it.
+ * Returns null when no secret is configured; callers must never expose the returned fields.
+ */
+export async function getMcpServerSecret(
+	db: Db,
+	options: { agentId: string; serverName: string },
+): Promise<McpServerSecretRecord | null> {
+	const [row] = await db
+		.select({
+			organizationId: agentMcpServerSecrets.organizationId,
+			headerName: agentMcpServerSecrets.headerName,
+			ciphertext: agentMcpServerSecrets.ciphertext,
+			iv: agentMcpServerSecrets.iv,
+			updatedAt: agentMcpServerSecrets.updatedAt,
+		})
+		.from(agentMcpServerSecrets)
+		.where(
+			and(
+				eq(agentMcpServerSecrets.agentId, options.agentId),
+				eq(agentMcpServerSecrets.serverName, options.serverName),
+			),
+		)
+		.limit(1)
+	return row ?? null
 }
 
 /** Deletes the stored secret for `(agentId, serverName)`. Returns whether a row was removed. */
