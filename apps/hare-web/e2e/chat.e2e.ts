@@ -191,8 +191,11 @@ test('stop a reply mid-stream, and queue a message behind one', async ({ page, m
 	// One reply to "still there?" and one to "and then this".
 	await expect(said(page, REPLY)).toHaveCount(2)
 	await expect(queued).toHaveCount(0)
+	// Each message landed exactly once, and the thread settled without an error alert.
+	await expect(said(page, 'answer slowly')).toHaveCount(1)
 	await expect(said(page, 'slowly again')).toHaveCount(1)
 	await expect(said(page, 'and then this')).toHaveCount(1)
+	await expect(chatAlerts(page)).toHaveCount(0)
 })
 
 test('a long thread scrolls back to its first message and down to its last', async ({
@@ -350,4 +353,35 @@ test.describe('session ended elsewhere mid-reply', () => {
 		await page.reload()
 		await expect(page).toHaveURL(isSignInPage)
 	})
+})
+
+test('a WebSocket dropped mid-stream reconnects without losing or duplicating the reply', async ({
+	page,
+	member: _,
+}) => {
+	// Capture every socket the chat opens so the test can kill one mid-reply.
+	const sockets: { close: () => Promise<void> }[] = []
+	await page.routeWebSocket('**/agents/hare-chat/**', (ws) => {
+		sockets.push(ws)
+		ws.connectToServer()
+	})
+	await createAgent(page)
+	await expect(page.getByText('Connected', { exact: true })).toBeVisible()
+	await expect.poll(() => sockets.length).toBeGreaterThan(0)
+
+	await send(page, 'answer slowly')
+	await expect(page.getByRole('button', { name: /Stop/ })).toBeVisible()
+	const before = sockets.length
+	// Drop the live socket while the stub is still streaming its 30-word reply.
+	await sockets.at(-1)?.close()
+	// A new socket must open: the client reconnected rather than sitting on a dead one.
+	await expect.poll(() => sockets.length).toBeGreaterThan(before)
+	await expect(page.getByText('Connected', { exact: true })).toBeVisible()
+	// The reply still completes, exactly once, with the user message exactly once.
+	// The stub answers a "slowly" message with 30 words, one every 50 ms.
+	await expect(page.getByText(/word( word){29}/)).toHaveCount(1)
+	await expect(page.getByText('answer slowly')).toHaveCount(1)
+	await expect(page.getByRole('button', { name: /Stop/ })).toBeHidden()
+	await expect(page.getByText('could not answer')).toBeHidden()
+	await expect(page.getByTitle('Charged for this turn')).toBeVisible()
 })

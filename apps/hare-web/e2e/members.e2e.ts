@@ -102,6 +102,8 @@ test('an invitee accepts a link and joins the org', async ({ page, member, signI
 	await expect(page.getByText('Member invite')).toBeVisible()
 	const { invitations } = await orgMembers({ request: page.request, orgId: member.orgId })
 	expect(invitations).toHaveLength(1)
+	const inviteId = invitations[0].id
+	expect(inviteId).toMatch(/^[\w-]+$/)
 
 	const invitee = await claimMember()
 	const theirs = await (await signIn(invitee)).newPage()
@@ -119,6 +121,13 @@ test('an invitee accepts a link and joins the org', async ({ page, member, signI
 	const row = page.locator('[data-slot="item"]').filter({ hasText: invitee.user.email })
 	await expect(row.getByText('Member', { exact: true })).toBeVisible()
 	await expect(page.getByText('No pending invites')).toBeVisible()
+	// Accepting consumed the invitation: it is no longer pending server-side.
+	const stillPending = await page.evaluate(async () => {
+		const res = await fetch('/api/auth/organization/list-invitations')
+		const list = (await res.json()) as Array<{ id: string; status: string }>
+		return list.filter((i) => i.status === 'pending').map((i) => i.id)
+	})
+	expect(stillPending).not.toContain(inviteId)
 })
 
 test('a plain member reads the org but changes nothing until made an admin', async ({
