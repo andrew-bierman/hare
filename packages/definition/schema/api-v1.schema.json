@@ -687,27 +687,27 @@
 										"webSearch": {
 											"default": "always",
 											"type": "string",
-											"enum": ["always", "ask"]
+											"enum": ["off", "ask", "always"]
 										},
 										"webFetch": {
 											"default": "always",
 											"type": "string",
-											"enum": ["always", "ask"]
+											"enum": ["off", "ask", "always"]
 										},
 										"reminders": {
 											"default": "always",
 											"type": "string",
-											"enum": ["always", "ask"]
+											"enum": ["off", "ask", "always"]
 										},
 										"historySearch": {
 											"default": "always",
 											"type": "string",
-											"enum": ["always", "ask"]
+											"enum": ["off", "ask", "always"]
 										},
 										"workspace": {
 											"default": "ask",
 											"type": "string",
-											"enum": ["always", "ask"]
+											"enum": ["off", "ask", "always"]
 										}
 									},
 									"required": ["webSearch", "webFetch", "reminders", "historySearch", "workspace"],
@@ -1608,27 +1608,27 @@
 														"webSearch": {
 															"default": "always",
 															"type": "string",
-															"enum": ["always", "ask"]
+															"enum": ["off", "ask", "always"]
 														},
 														"webFetch": {
 															"default": "always",
 															"type": "string",
-															"enum": ["always", "ask"]
+															"enum": ["off", "ask", "always"]
 														},
 														"reminders": {
 															"default": "always",
 															"type": "string",
-															"enum": ["always", "ask"]
+															"enum": ["off", "ask", "always"]
 														},
 														"historySearch": {
 															"default": "always",
 															"type": "string",
-															"enum": ["always", "ask"]
+															"enum": ["off", "ask", "always"]
 														},
 														"workspace": {
 															"default": "ask",
 															"type": "string",
-															"enum": ["always", "ask"]
+															"enum": ["off", "ask", "always"]
 														}
 													},
 													"required": [

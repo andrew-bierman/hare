@@ -810,13 +810,18 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "options": [
           {
             "detail": null,
-            "label": "Always: runs without asking",
-            "value": "always",
+            "label": "Off: hidden from the model",
+            "value": "off",
           },
           {
             "detail": null,
             "label": "Ask: waits for approval before running",
             "value": "ask",
+          },
+          {
+            "detail": null,
+            "label": "Always: runs without asking",
+            "value": "always",
           },
         ],
         "value": {
@@ -833,13 +838,18 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "options": [
           {
             "detail": null,
-            "label": "Always: runs without asking",
-            "value": "always",
+            "label": "Off: hidden from the model",
+            "value": "off",
           },
           {
             "detail": null,
             "label": "Ask: waits for approval before running",
             "value": "ask",
+          },
+          {
+            "detail": null,
+            "label": "Always: runs without asking",
+            "value": "always",
           },
         ],
         "value": {
@@ -856,13 +866,18 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "options": [
           {
             "detail": null,
-            "label": "Always: runs without asking",
-            "value": "always",
+            "label": "Off: hidden from the model",
+            "value": "off",
           },
           {
             "detail": null,
             "label": "Ask: waits for approval before running",
             "value": "ask",
+          },
+          {
+            "detail": null,
+            "label": "Always: runs without asking",
+            "value": "always",
           },
         ],
         "value": {
@@ -879,13 +894,18 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "options": [
           {
             "detail": null,
-            "label": "Always: runs without asking",
-            "value": "always",
+            "label": "Off: hidden from the model",
+            "value": "off",
           },
           {
             "detail": null,
             "label": "Ask: waits for approval before running",
             "value": "ask",
+          },
+          {
+            "detail": null,
+            "label": "Always: runs without asking",
+            "value": "always",
           },
         ],
         "value": {
@@ -902,13 +922,18 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "options": [
           {
             "detail": null,
-            "label": "Always: runs without asking",
-            "value": "always",
+            "label": "Off: hidden from the model",
+            "value": "off",
           },
           {
             "detail": null,
             "label": "Ask: waits for approval before running",
             "value": "ask",
+          },
+          {
+            "detail": null,
+            "label": "Always: runs without asking",
+            "value": "always",
           },
         ],
         "value": {

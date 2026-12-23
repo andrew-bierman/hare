@@ -2,7 +2,12 @@ import type { CatalogModel } from './api-v1'
 import { compactionSummary, effectiveCompaction } from './compaction'
 import { effortLabel } from './effort'
 import { effectivePromptCaching, effectiveSampling, promptCachingLabel } from './sampling'
-import { TOOL_APPROVAL_GROUPS, type AgentDefinition, type ToolApprovalGroup } from './schema'
+import {
+	TOOL_APPROVAL_GROUPS,
+	type AgentDefinition,
+	type BuiltinApprovalMode,
+	type ToolApprovalGroup,
+} from './schema'
 
 /**
  * The settings screen's layout: which fields exist, in which tab and section, and what each one says.
@@ -57,7 +62,7 @@ export interface LayoutTab {
 }
 
 /** Labels for each built-in approval choice, keyed by the modes AgentDefinitionV1 accepts. */
-const APPROVAL_OPTIONS: Record<string, string> = {
+const APPROVAL_OPTIONS: Record<BuiltinApprovalMode, string> = {
 	off: 'Off: hidden from the model',
 	ask: 'Ask: waits for approval before running',
 	always: 'Always: runs without asking',

@@ -95,7 +95,7 @@ describe('the settings spec tells the truth', () => {
 			const element = spec.elements[`tools.approval.${tool}`]
 			expect(element?.type).toBe('Picker')
 			const options = element?.props.options as Array<{ value: string }>
-			expect(options.map((o) => o.value)).toEqual(['always', 'ask'])
+			expect(options.map((o) => o.value)).toEqual(['off', 'ask', 'always'])
 		}
 	})
 })
