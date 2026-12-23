@@ -66,6 +66,7 @@ import {
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool'
+import { ElicitationPrompts } from '@/components/elicitation-prompts'
 import { McpConnectionsNotice } from '@/components/mcp-connections'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -392,6 +393,7 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 				</ConversationContent>
 				<ConversationScrollButton />
 			</Conversation>
+			<ElicitationPrompts />
 			<div className="mx-auto w-full max-w-3xl px-4 pb-4">
 				<PromptInput
 					onSubmit={({ text }) => {

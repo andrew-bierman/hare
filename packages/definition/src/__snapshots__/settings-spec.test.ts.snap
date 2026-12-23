@@ -183,6 +183,17 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
               "never",
             ],
           },
+          {
+            "key": "elicitation",
+            "kind": "choice",
+            "label": "Elicitation",
+            "options": [
+              "off",
+              "form",
+              "url",
+              "all",
+            ],
+          },
         ],
         "label": "Servers",
         "maxItems": 10,

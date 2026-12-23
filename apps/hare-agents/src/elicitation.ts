@@ -1,0 +1,91 @@
+// Prompts an MCP server is waiting on in one member's thread. Held in memory only, like the SDK's
+// handlers: the tool call that asked is pending in this isolate, and answers are never stored or logged.
+import {
+	ELICITATION_TIMEOUT_MS,
+	type ElicitationAction,
+	type ElicitationContent,
+	type ElicitationPrompt,
+	type ElicitationRequest,
+	elicitationContent,
+} from '@hare/definition'
+
+/** One thread never has more prompts than this waiting; a server asking for more is refused. */
+const MAX_PENDING = 5
+
+// A type alias, not an interface: the SDK's result type has an index signature.
+export type ElicitationReply = {
+	action: ElicitationAction
+	content?: ElicitationContent
+}
+
+export interface ElicitationAnswer {
+	action: ElicitationAction
+	content?: unknown
+}
+
+export class ElicitationBroker {
+	#pending = new Map<string, { prompt: ElicitationPrompt; settle: (r: ElicitationReply) => void }>()
+
+	constructor(
+		private options: {
+			/** Whether a client that can show prompts is connected. */
+			canPrompt: () => boolean
+			publish: (pending: ElicitationPrompt[]) => void
+		},
+	) {}
+
+	list(): ElicitationPrompt[] {
+		return [...this.#pending.values()].map((entry) => entry.prompt)
+	}
+
+	/** Shows the prompt and resolves with the answer; `cancel` when nobody can or does answer. */
+	ask({
+		server,
+		request,
+		signal,
+	}: {
+		server: string
+		request: ElicitationRequest
+		signal?: AbortSignal
+	}): Promise<ElicitationReply> {
+		if (signal?.aborted || this.#pending.size >= MAX_PENDING || !this.options.canPrompt()) {
+			return Promise.resolve({ action: 'cancel' })
+		}
+		const id = crypto.randomUUID()
+		return new Promise((resolve) => {
+			const cancel = () => settle({ action: 'cancel' })
+			const timer = setTimeout(cancel, ELICITATION_TIMEOUT_MS)
+			const settle = (reply: ElicitationReply) => {
+				if (!this.#pending.delete(id)) return
+				clearTimeout(timer)
+				signal?.removeEventListener('abort', cancel)
+				this.options.publish(this.list())
+				resolve(reply)
+			}
+			signal?.addEventListener('abort', cancel)
+			const prompt = { ...request, id, server, expiresAt: Date.now() + ELICITATION_TIMEOUT_MS }
+			this.#pending.set(id, { prompt, settle })
+			this.options.publish(this.list())
+		})
+	}
+
+	/** Throws when the prompt is gone or a form answer doesn't fit what was asked. */
+	answer(id: string, { action, content }: ElicitationAnswer) {
+		const entry = this.#pending.get(id)
+		if (!entry) throw new Error('This request is no longer waiting for an answer')
+		if (action !== 'accept' || entry.prompt.mode === 'url') {
+			entry.settle({ action })
+			return
+		}
+		const checked = elicitationContent(entry.prompt.fields, content)
+		if (!checked.ok) throw new Error(checked.problem)
+		entry.settle({ action, content: checked.content })
+	}
+
+	/** Cancels what `server` is waiting on, e.g. when the call that asked is stopped. */
+	cancel(server: string) {
+		for (const { prompt, settle } of [...this.#pending.values()]) {
+			if (prompt.server === server) settle({ action: 'cancel' })
+		}
+	}
+}

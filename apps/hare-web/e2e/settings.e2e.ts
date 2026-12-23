@@ -1,6 +1,124 @@
-import { createAgent, expect, scrollUntilVisible, test } from './fixtures'
+import type { Locator, Page } from '@playwright/test'
+import {
+	BASE_URL,
+	callApi,
+	createAgent,
+	expect,
+	type SavedAgent,
+	saveMcpServer,
+	scrollUntilVisible,
+	test,
+} from './fixtures'
 
-const TABS = ['Model', 'Chat', 'Tools', 'Voice', 'MCP', 'Memory']
+const TABS = [
+	'Model',
+	'Chat',
+	'Tools',
+	'Voice',
+	'MCP',
+	'Sub-agents',
+	'Schedules',
+	'Memory',
+	'Webhooks',
+]
+
+const newSecret = () => `e2e-secret-${crypto.randomUUID()}`
+
+const secretControl = (page: Page, server: string) =>
+	page.locator(`[data-mcp-header-secret-for="${server}"]`)
+
+/** The control's status for a stored secret: a badge and the public header name, never a value. */
+async function expectConfigured(control: Locator, headerName: string) {
+	await expect(control.getByText('Configured', { exact: true })).toBeVisible()
+	await expect(control.locator('[data-mcp-header-secret-header-name]')).toHaveText(headerName)
+	await expect(control.getByLabel('Header name')).toHaveValue(headerName)
+	const input = control.getByLabel('Header secret')
+	await expect(input).toHaveValue('')
+	await expect(input).toHaveAttribute('type', 'password')
+	await expect(input).toHaveAttribute('placeholder', 'Enter a new secret to replace it')
+	await expect(control.getByRole('button', { name: 'Update secret' })).toBeEnabled()
+	await expect(control.getByRole('button', { name: 'Clear secret' })).toBeEnabled()
+}
+
+async function expectNotConfigured(control: Locator) {
+	await expect(control.getByText('Not configured', { exact: true })).toBeVisible()
+	await expect(control.locator('[data-mcp-header-secret-header-name]')).toHaveCount(0)
+	await expect(control.getByLabel('Header name')).toHaveValue('')
+	await expect(control.getByLabel('Header secret')).toHaveValue('')
+	await expect(control.getByRole('button', { name: 'Set secret' })).toBeEnabled()
+	await expect(control.getByRole('button', { name: 'Clear secret' })).toHaveCount(0)
+}
+
+/** Fails if a secret is anywhere in the page: markup, live field values or web storage. */
+async function expectNotInPage(page: Page, secrets: string[]) {
+	const places = await page.evaluate(() => ({
+		markup: document.documentElement.outerHTML,
+		fields: Array.from(
+			document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'),
+			(el) => el.value,
+		).join('\n'),
+		localStorage: JSON.stringify({ ...localStorage }),
+		sessionStorage: JSON.stringify({ ...sessionStorage }),
+	}))
+	const leaks = Object.entries(places).filter(([, text]) => secrets.some((s) => text.includes(s)))
+	expect(leaks.map(([place]) => place)).toEqual([])
+}
+
+/**
+ * Records what the page sends and receives, so a test can look for a secret in it. Scripts and styles
+ * are left out: they are build output. Event streams never end, so they are listed as unread.
+ */
+function recordTraffic(page: Page) {
+	const sent: { source: string; text: string }[] = []
+	const received: { source: string; text: string }[] = []
+	const reading = new Map<object, string>()
+	const unread: string[] = []
+
+	page.on('request', (request) => {
+		sent.push({
+			source: `${request.method()} ${new URL(request.url()).pathname}`,
+			text: `${request.url()}\n${request.postData() ?? ''}`,
+		})
+	})
+	page.on('response', async (response) => {
+		const request = response.request()
+		const url = new URL(response.url())
+		if (url.origin !== BASE_URL) return
+		if (!['document', 'fetch', 'xhr'].includes(request.resourceType())) return
+		const source = `${request.method()} ${url.pathname}`
+		const headers = response.headers()
+		if (headers['content-type']?.includes('text/event-stream')) {
+			unread.push(source)
+			return
+		}
+		reading.set(response, source)
+		try {
+			received.push({ source, text: `${JSON.stringify(headers)}\n${await response.text()}` })
+		} catch {
+			// A redirect, or a request a reload cut off.
+			unread.push(source)
+		} finally {
+			reading.delete(response)
+		}
+	})
+	page.on('websocket', (socket) => {
+		const source = `WS ${new URL(socket.url()).pathname}`
+		socket.on('framesent', ({ payload }) => sent.push({ source, text: payload.toString() }))
+		socket.on('framereceived', ({ payload }) => received.push({ source, text: payload.toString() }))
+	})
+	page.on('console', (message) => received.push({ source: 'console', text: message.text() }))
+
+	const sources = (log: typeof sent, secret: string) =>
+		log.filter(({ text }) => text.includes(secret)).map(({ source }) => source)
+	return {
+		unread,
+		received,
+		sentWith: (secret: string) => sources(sent, secret),
+		receivedWith: (secret: string) => sources(received, secret),
+		/** Waits until every response seen so far has been read. */
+		settled: () => expect.poll(() => [...reading.values()]).toEqual([]),
+	}
+}
 
 test('every settings tab opens, and a save shows the effective values', async ({
 	page,
@@ -11,7 +129,7 @@ test('every settings tab opens, and a save shows the effective values', async ({
 	for (const tab of TABS) {
 		await page.getByRole('tab', { name: tab }).click()
 		await expect(page.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
-		await expect(page.getByRole('tabpanel')).toBeVisible()
+		await expect(page.getByRole('tabpanel', { name: tab })).toBeVisible()
 		// Each tab's end, and the Save under it, can be scrolled to.
 		await scrollUntilVisible(page, page.getByRole('button', { name: 'Save', exact: true }))
 		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
@@ -38,7 +156,7 @@ test('a zero spend cap stops the next turn', async ({ page, member: _ }) => {
 	const agentId = await createAgent(page)
 	await page.goto(`/settings/${agentId}`)
 	await page.getByLabel('Daily spend cap (USD)').fill('0')
-	const save = page.getByRole('button', { name: 'Save' })
+	const save = page.getByRole('button', { name: 'Save', exact: true })
 	await scrollUntilVisible(page, save)
 	await save.click()
 	await expect(page.getByText('Saved version 2')).toBeVisible()
@@ -86,6 +204,228 @@ test('voice key terms are added, removed, and saved with the effective count sho
 	await expect(page.getByText('Effective: 1 key term sent to speech recognition.')).toBeVisible()
 })
 
+test('tool approval controls save Off, Ask and Always, and keep the mode of a tool that is off', async ({
+	page,
+	member,
+}) => {
+	const agentId = await createAgent(page)
+	await page.goto(`/settings/${agentId}`)
+	await page.getByRole('tab', { name: 'Tools' }).click()
+	const tool = (name: string) => page.getByRole('combobox', { name, exact: true })
+	const choose = async (name: string, mode: 'Off' | 'Ask' | 'Always') => {
+		await tool(name).click()
+		await expect(page.getByRole('option')).toHaveText(['Off', 'Ask', 'Always'])
+		await page.getByRole('option', { name: mode, exact: true }).click()
+		await expect(tool(name)).toHaveText(mode)
+	}
+	for (const name of ['Web search', 'Web fetch', 'Reminders', 'History search'])
+		await expect(tool(name)).toHaveText('Always')
+	await expect(tool('Workspace')).toHaveText('Off')
+	await expect(tool('Browser')).toHaveText('Off')
+
+	// Ask then Off: the tool is hidden, and Ask stays stored for when it is turned on again.
+	await choose('Web search', 'Ask')
+	const search = 'Search the web. Each search is charged.'
+	await expect(page.getByText(`${search} Ask: waits for approval before running.`)).toBeVisible()
+	await choose('Web search', 'Off')
+	await expect(page.getByText(`${search} Off: hidden from the model.`)).toBeVisible()
+	await choose('Web fetch', 'Ask')
+	await choose('Workspace', 'Always')
+	await expect(
+		page.getByText('Read and write files in a per-thread workspace. Always: runs without asking.'),
+	).toBeVisible()
+
+	await page.getByRole('button', { name: 'Save', exact: true }).click()
+	await expect(page.getByText('Saved version 2')).toBeVisible()
+
+	const saved = await callApi<SavedAgent>({
+		request: page.request,
+		path: `/api/v1/orgs/${member.orgId}/agents/${agentId}/definition`,
+	})
+	expect(saved.body.definition.tools).toMatchObject({
+		webSearch: false,
+		webFetch: true,
+		reminders: true,
+		historySearch: true,
+		workspace: true,
+		browser: false,
+	})
+	expect(saved.body.definition.tools.approval).toEqual({
+		webSearch: 'ask',
+		webFetch: 'ask',
+		reminders: 'always',
+		historySearch: 'always',
+		workspace: 'always',
+		browser: 'ask',
+	})
+
+	await page.reload()
+	await page.getByRole('tab', { name: 'Tools' }).click()
+	await expect(tool('Web search')).toHaveText('Off')
+	await expect(tool('Web fetch')).toHaveText('Ask')
+	await expect(tool('Reminders')).toHaveText('Always')
+	await expect(tool('History search')).toHaveText('Always')
+	await expect(tool('Workspace')).toHaveText('Always')
+	await expect(tool('Browser')).toHaveText('Off')
+})
+
+test('an MCP header secret is set, rotated and cleared without ever being shown again', async ({
+	page,
+	member,
+}) => {
+	const agentId = await createAgent(page)
+	const agentPath = `/api/v1/orgs/${member.orgId}/agents/${agentId}`
+	const secretPath = `${agentPath}/mcp-servers/docs/secret`
+	const [first, second] = [newSecret(), newSecret()]
+	const traffic = recordTraffic(page)
+	const control = secretControl(page, 'docs')
+	const feedback = control.locator('[data-mcp-header-secret-feedback="success"]')
+	const openMcpTab = () => page.getByRole('tab', { name: 'MCP' }).click()
+	const status = async () => {
+		const { body } = await callApi<{ updatedAt: string }>({
+			request: page.request,
+			path: secretPath,
+		})
+		return body
+	}
+
+	// The control appears once the server is saved.
+	await page.goto(`/settings/${agentId}`)
+	await openMcpTab()
+	await page.getByLabel('Name', { exact: true }).fill('docs')
+	await page.getByLabel('URL', { exact: true }).fill('https://mcp.example.com/mcp')
+	await page.getByRole('button', { name: 'Add server' }).click()
+	await expect(
+		page.getByText('Save this server to configure a static HTTP header secret.'),
+	).toBeVisible()
+	await expect(control).toHaveCount(0)
+	await page.getByRole('button', { name: 'Save', exact: true }).click()
+	await expect(page.getByText('Saved version 2')).toBeVisible()
+	await page.reload()
+	await openMcpTab()
+	await expectNotConfigured(control)
+
+	// Set.
+	await control.getByLabel('Header name').fill('Authorization')
+	await control.getByLabel('Header secret').fill(first)
+	await control.getByRole('button', { name: 'Set secret' }).click()
+	await expect(feedback).toHaveText('Saved static HTTP header secret for docs (Authorization).')
+	await expectConfigured(control, 'Authorization')
+	await expectNotInPage(page, [first])
+	const afterSet = await status()
+	expect(afterSet).toEqual({
+		configured: true,
+		headerName: 'Authorization',
+		updatedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/),
+	})
+	await page.reload()
+	await openMcpTab()
+	await expectConfigured(control, 'Authorization')
+
+	// Rotate, under another header.
+	await control.getByLabel('Header name').fill('X-Api-Key')
+	await control.getByLabel('Header secret').fill(second)
+	await control.getByRole('button', { name: 'Update secret' }).click()
+	await expect(feedback).toHaveText('Saved static HTTP header secret for docs (X-Api-Key).')
+	await expectConfigured(control, 'X-Api-Key')
+	await expectNotInPage(page, [first, second])
+	const afterRotate = await status()
+	expect(afterRotate).toEqual({
+		configured: true,
+		headerName: 'X-Api-Key',
+		updatedAt: expect.any(String),
+	})
+	expect(Date.parse(afterRotate.updatedAt)).toBeGreaterThan(Date.parse(afterSet.updatedAt))
+
+	// Nothing else about the agent holds either value, and a secret is not a new version.
+	for (const path of [
+		secretPath,
+		`${agentPath}/definition`,
+		`${agentPath}/settings`,
+		`${agentPath}/export`,
+	]) {
+		const { status: code, body } = await callApi({ request: page.request, path })
+		expect(code, path).toBe(200)
+		const text = JSON.stringify(body)
+		expect(text.includes(first) || text.includes(second), `${path} holds a secret`).toBe(false)
+	}
+	await expect(page.getByText('Version 2', { exact: true })).toBeVisible()
+
+	// Clear asks first: cancelling keeps the secret.
+	const confirm = page.getByRole('dialog', { name: 'Clear the secret for docs?' })
+	await control.getByRole('button', { name: 'Clear secret' }).click()
+	await expect(confirm).toContainText('Requests to this server will no longer send X-Api-Key.')
+	await confirm.getByRole('button', { name: 'Cancel' }).click()
+	await expect(confirm).toBeHidden()
+	await expectConfigured(control, 'X-Api-Key')
+	expect(await status()).toEqual(afterRotate)
+	await control.getByRole('button', { name: 'Clear secret' }).click()
+	await confirm.getByRole('button', { name: 'Clear secret' }).click()
+	await expect(feedback).toHaveText('Cleared static HTTP header secret for docs.')
+	await expectNotConfigured(control)
+	expect(await status()).toEqual({ configured: false, headerName: null, updatedAt: null })
+	await page.reload()
+	await openMcpTab()
+	await expectNotConfigured(control)
+	await expectNotInPage(page, [first, second])
+
+	// Each value left the browser once, in its own PUT, and never came back.
+	await traffic.settled()
+	const answered = traffic.received.map(({ source }) => source)
+	expect(answered.filter((source) => source === `PUT ${secretPath}`)).toHaveLength(2)
+	expect(answered).toContain(`GET ${secretPath}`)
+	expect(answered).toContain(`DELETE ${secretPath}`)
+	expect(answered).toContain(`GET /settings/${agentId}`)
+	expect(traffic.unread.filter((source) => source.endsWith(secretPath))).toEqual([])
+	for (const secret of [first, second]) {
+		expect(traffic.sentWith(secret)).toEqual([`PUT ${secretPath}`])
+		expect(traffic.receivedWith(secret)).toEqual([])
+	}
+})
+
+test.describe('MCP header secret refusals', () => {
+	// The refused save logs a failed request.
+	test.use({ allowConsoleErrors: true })
+
+	test('a refused MCP header secret is dropped and never echoed', async ({ page, member }) => {
+		const agentId = await createAgent(page)
+		const agentPath = `/api/v1/orgs/${member.orgId}/agents/${agentId}`
+		const secretPath = `${agentPath}/mcp-servers/docs/secret`
+		await saveMcpServer({ request: page.request, agentPath, name: 'docs' })
+		const secret = newSecret()
+		let puts = 0
+		// A server that quotes the value back is the worst case the control has to redact.
+		await page.route(`**${secretPath}`, async (route) => {
+			if (route.request().method() !== 'PUT') return route.continue()
+			puts++
+			await route.fulfill({
+				status: 400,
+				json: { error: 'BAD_REQUEST', message: `Rejected ${secret}.` },
+			})
+		})
+		await page.goto(`/settings/${agentId}`)
+		await page.getByRole('tab', { name: 'MCP' }).click()
+		const control = secretControl(page, 'docs')
+
+		await control.getByLabel('Header name').fill('Bad Header')
+		await control.getByLabel('Header secret').fill(secret)
+		await control.getByRole('button', { name: 'Set secret' }).click()
+		await expect(control.getByRole('alert')).toContainText('Use HTTP header name characters only')
+		await expect(control.getByRole('alert')).not.toContainText(secret)
+		expect(puts).toBe(0)
+
+		await control.getByLabel('Header name').fill('Authorization')
+		await control.getByRole('button', { name: 'Set secret' }).click()
+		await expect(control.locator('[data-mcp-header-secret-feedback="error"]')).toHaveText(
+			'Rejected [redacted].',
+		)
+		expect(puts).toBe(1)
+		await expect(control.getByLabel('Header secret')).toHaveValue('')
+		await expect(control.getByText('Not configured', { exact: true })).toBeVisible()
+		await expectNotInPage(page, [secret])
+	})
+})
+
 test('an existing agent opens as a full chat, and Configure opens in a sheet', async ({
 	page,
 	member: _,
@@ -126,21 +466,12 @@ test('mobile settings header collapses secondary actions and wraps all tabs with
 	await expect(page.getByRole('dialog', { name: 'Import agent' })).toBeVisible()
 	await page.keyboard.press('Escape')
 
-	for (const tab of [
-		'Model',
-		'Chat',
-		'Tools',
-		'Voice',
-		'MCP',
-		'Sub-agents',
-		'Schedules',
-		'Memory',
-		'Webhooks',
-	]) {
+	for (const tab of TABS) {
 		const tabEl = page.getByRole('tab', { name: tab })
 		await expect(tabEl).toBeVisible()
 		const box = await tabEl.boundingBox()
 		expect(box).not.toBeNull()
+		expect(box!.x).toBeGreaterThanOrEqual(0)
 		expect(box!.x + box!.width).toBeLessThanOrEqual(390)
 	}
 })
@@ -153,7 +484,7 @@ test.describe('settings error resilience', () => {
 		member: _,
 	}) => {
 		await page.goto('/settings/agent_does_not_exist')
-		await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+		await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
 		await expect(page.getByText('Could not open agent settings')).toBeVisible()
 		await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
 		await expect(page.getByRole('link', { name: 'Back to agents' })).toBeVisible()

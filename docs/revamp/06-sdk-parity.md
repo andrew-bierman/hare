@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 61 |
+| `exposed` | 62 |
 | `partial` | 0 |
-| `planned` | 28 |
+| `planned` | 27 |
 | `proposed` | 0 |
 | `platform` | 95 |
 | `excluded` | 17 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **61 / 89 (68.5%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **62 / 89 (69.7%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -196,7 +196,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `addMcpServer options.retry` | — | — | platform (connection retry policy owned by hare) |
 | `Agent.createMcpOAuthProvider` (`DurableObjectOAuthClientProvider`) | — | MCP tab → Connect (per-member OAuth 2.1 popup) | platform (#451: uses built-in `DurableObjectOAuthClientProvider` + `@modelcontextprotocol/client` 2.6.0 with PKCE `S256`, RFC 8707 `resource` on `/authorize` & `/token`, and least-privilege `scope` discovery) |
 | `MCPClientManager.configureOAuthCallback` | — | — | platform (`HareChat.onStart` sets `customHandler`: self-closing HTML on success, `text/plain` on error so untrusted provider text never renders as HTML) |
-| `MCPClientManager.configureElicitationHandlers` | — | — | planned A11 (server-initiated `elicitation/create` form and URL prompts in chat) |
+| `MCPClientManager.configureElicitationHandlers` | `mcp.servers[].elicitation` | MCP tab → Prompts (No prompts / Forms / Links / Both) | exposed (A11: default `off`; each server that is on is told only its modes via `addMcpServer` `client.capabilities`; the SDK has no per-server opt-out, so an `off` server beside one that is on may still send a prompt and gets `decline`; changing the setting reconnects the server, which needs OAuth sign-in again; form and URL prompts in web chat, cancelled after 5 min, on Stop, or at once when no prompt-capable client is connected; native chat prompts not built yet) |
 | `createMcpHandler` (`agents/mcp/server`, workspace `/mcp`) | — | Connected apps (`/connected-apps`) & OAuth consent (`/oauth/consent`) | platform (K2 slices 1–2 #444, #446, #447: stateless `/mcp` on `hare-web` from `@hare/core` `operations` via `McpServer`, RFC 9728/8414/7591 OAuth 2.1 PKCE, RFC 8707 `/mcp` audience binding, `hare:read`/`hare:write`/`hare:admin` scopes, `readOnlyHint`/`destructiveHint`, immediate revocation) |
 | `createMcpHandler` (`agents/mcp/server`, per-agent `/mcp/:agentId`) | — | — | planned K2 (expose an individual agent as an MCP server tool/events endpoint) |
 | `agentTool` | `subAgents.agents[]` (`agentId`, `mode: "wait"`) | Sub-agents tab → Add sub-agent, Wait (in turn) | exposed (A13 #411: one `ask_{name}` tool per declared org sub-agent, depth 1, target/org/user bound by parent; web + native chat #418; not yet in `settings-spec.ts`) |
@@ -367,7 +367,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `addMcpServer options.retry` | `platform` | `user's own worker via hare-connect` | Configure custom MCP `RetryOptions` on a BYO `Agent` Worker. |
 | `Agent.createMcpOAuthProvider` (`DurableObjectOAuthClientProvider`) | `platform` | `user's own worker via hare-connect` | Override `createMcpOAuthProvider` (e.g. custom `clientMetadataUrl`) on a BYO `Agent` Worker. |
 | `MCPClientManager.configureOAuthCallback` | `platform` | `user's own worker via hare-connect` | Configure custom OAuth callback redirects or handlers on a BYO `Agent` Worker. |
-| `MCPClientManager.configureElicitationHandlers` | `planned` | `custom MCP or gateway` | Have the MCP server ask via tool return prompts or OAuth consent until `A11` elicitation UI lands (or handle in `hare-connect`). |
 | `createMcpHandler` (`agents/mcp/server`, workspace `/mcp`) | `platform` | `user's own worker via hare-connect` | Mount custom `createMcpHandler` endpoints on the user's own Worker. |
 | `createMcpHandler` (`agents/mcp/server`, per-agent `/mcp/:agentId`) | `planned` | `user's own worker via hare-connect` | Expose a BYO agent's own MCP endpoint from a custom Worker (workspace management operations already live at `/mcp`, #444/#447). |
 | `RunAgentToolOptions.eventDelivery` | `platform` | `user's own worker via hare-connect` | Choose `"terminal"` event delivery for headless parent agents on a BYO Worker. |

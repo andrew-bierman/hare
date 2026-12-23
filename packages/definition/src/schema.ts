@@ -35,6 +35,10 @@ export type McpApprovalMode = (typeof MCP_APPROVAL_MODES)[number]
 export const MCP_TRANSPORT_TYPES = ['auto', 'sse', 'streamable-http'] as const
 export type McpTransportType = (typeof MCP_TRANSPORT_TYPES)[number]
 
+/** Which server-initiated prompts (`elicitation/create`) an MCP server may show in chat. */
+export const MCP_ELICITATION_MODES = ['off', 'form', 'url', 'all'] as const
+export type McpElicitationMode = (typeof MCP_ELICITATION_MODES)[number]
+
 /** How a declared sub-agent runs: inline inside the turn (`wait`) or detached in the background. */
 export const SUB_AGENT_MODES = ['wait', 'background'] as const
 export type SubAgentMode = (typeof SUB_AGENT_MODES)[number]
@@ -195,6 +199,8 @@ export const AgentDefinitionV1 = z
 							transport: z.enum(MCP_TRANSPORT_TYPES).default('auto'),
 							/** `auto` asks unless MCP annotations mark the tool read-only or non-destructive. */
 							approval: z.enum(MCP_APPROVAL_MODES).default('auto'),
+							/** Prompts the server may show the member mid-call; `off` advertises none. */
+							elicitation: z.enum(MCP_ELICITATION_MODES).default('off'),
 						}),
 					)
 					.max(10)
