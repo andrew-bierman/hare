@@ -69,9 +69,9 @@
 	"packageManager": "bun@1.5.0",
 	"catalog": {
 		"@ai-sdk/anthropic": "^4.0.0",
-	"@ai-sdk/google": "^4.0.0",
-	"@ai-sdk/openai": "^4.0.0",
-	"@better-auth/oauth-provider": "1.7.31",
+		"@ai-sdk/google": "^4.0.0",
+		"@ai-sdk/openai": "^4.0.0",
+		"@better-auth/oauth-provider": "1.7.31",
 		"@cloudflare/think": "0.26.0",
 		"@cloudflare/vitest-plugin": "1.13.0",
 		"@cloudflare/workers-types": "^4.20251224.0",

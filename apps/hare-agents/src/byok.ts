@@ -52,7 +52,10 @@ export class ByokError extends Error {
 	}
 }
 
-function byokMessage(provider: ByokProvider, status: Exclude<ByokKeyState['status'], 'ok'>): string {
+function byokMessage(
+	provider: ByokProvider,
+	status: Exclude<ByokKeyState['status'], 'ok'>,
+): string {
 	const label = provider[0].toUpperCase() + provider.slice(1)
 	switch (status) {
 		case 'missing':
@@ -65,18 +68,13 @@ function byokMessage(provider: ByokProvider, status: Exclude<ByokKeyState['statu
 }
 
 /** A resolved leg: credits (no key needed) or a BYOK leg carrying its plaintext key. */
-export type ByokLeg =
-	| { kind: 'credits' }
-	| { kind: 'byok'; provider: ByokProvider; apiKey: string }
+export type ByokLeg = { kind: 'credits' } | { kind: 'byok'; provider: ByokProvider; apiKey: string }
 
 /**
  * Resolves one model leg. Non-BYOK models are credits. A BYOK model fails closed: any state
  * other than `ok` throws a `ByokError`, so callers never build a credits leg by accident.
  */
-export async function resolveByokLeg(
-	modelId: string,
-	lookup: ByokKeyLookup,
-): Promise<ByokLeg> {
+export async function resolveByokLeg(modelId: string, lookup: ByokKeyLookup): Promise<ByokLeg> {
 	const provider = byokProviderOf(modelId)
 	if (!provider) return { kind: 'credits' }
 	const state = await lookup(provider)

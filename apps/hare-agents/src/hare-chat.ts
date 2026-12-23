@@ -1042,7 +1042,14 @@ export class HareChat extends VoiceThink<Env> {
 		// `beforeTurn` resolves BYOK legs first; this sync path only reuses that resolution.
 		// With no resolution yet, run on credits (the pre-BYOK default).
 		return this.languageModel(
-			this.#spec(def.model.id, null, true, undefined, this.#cachedByok(def.model.id), this.#cachedByok(def.model.fallbackId)),
+			this.#spec(
+				def.model.id,
+				null,
+				true,
+				undefined,
+				this.#cachedByok(def.model.id),
+				this.#cachedByok(def.model.fallbackId),
+			),
 		)
 	}
 
@@ -1789,13 +1796,13 @@ export class HareChat extends VoiceThink<Env> {
 			loaded,
 			model: this.languageModel(
 				this.#spec(
-						loaded.def.model.id,
-						turn,
-						true,
-						undefined,
-						byokOf(loaded.def.model.id),
-						byokOf(loaded.def.model.fallbackId),
-					),
+					loaded.def.model.id,
+					turn,
+					true,
+					undefined,
+					byokOf(loaded.def.model.id),
+					byokOf(loaded.def.model.fallbackId),
+				),
 			),
 		}
 	}

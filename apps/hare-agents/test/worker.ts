@@ -533,7 +533,11 @@ export class HareChat extends ProductionHareChat {
 				model = (await this.turnModel(turn)).model as Exclude<LanguageModel, string>
 			} catch (error) {
 				// Fail-closed BYOK resolution throws before any model call; surface it as the result.
-				return { runs: this.#runs.slice(from), error: String((error as Error).message), text: undefined }
+				return {
+					runs: this.#runs.slice(from),
+					error: String((error as Error).message),
+					text: undefined,
+				}
 			}
 			const result = await (model as Exclude<LanguageModel, string>)
 				.doGenerate({

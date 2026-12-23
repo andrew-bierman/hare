@@ -53,9 +53,10 @@ describe('resolveByokLeg', () => {
 	})
 
 	it('names the provider and the remedy in the error, without leaking a key', async () => {
-		const error = await resolveByokLeg('google/test-gemini', lookupFor({ status: 'missing' })).catch(
-			(e: unknown) => e,
-		)
+		const error = await resolveByokLeg(
+			'google/test-gemini',
+			lookupFor({ status: 'missing' }),
+		).catch((e: unknown) => e)
 		expect(error).toBeInstanceOf(ByokError)
 		expect((error as Error).message).toMatch(/Google/)
 		expect((error as Error).message).toMatch(/Settings/)
