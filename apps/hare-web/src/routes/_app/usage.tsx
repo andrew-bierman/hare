@@ -5,6 +5,12 @@ import { type ColumnDef, flexRender, getCoreRowModel, useReactTable } from '@tan
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import {
+	ByokKeysCard,
+	byokCredentialCount,
+	byokFeeTotalMicroUsd,
+	isByokLedgerEntry,
+} from '@/components/byok-keys'
 import { CapReset, LocalDateTime } from '@/components/local-time'
 import { PushNotificationsCard } from '@/components/push-notifications'
 import { SiteHeader } from '@/components/site-header'
@@ -312,6 +318,24 @@ function UsagePage() {
 						</Card>
 					</>
 				)}
+
+				{orgId ? <ByokKeysCard orgId={orgId} /> : null}
+				{ledger.data && ledger.data.items.some(isByokLedgerEntry) ? (
+					<Card>
+						<CardHeader>
+							<CardDescription>BYOK usage (this page)</CardDescription>
+							<CardTitle className="text-2xl tabular-nums">
+								<Money microUsd={byokFeeTotalMicroUsd(ledger.data.items)} />
+							</CardTitle>
+						</CardHeader>
+						<CardContent className="text-muted-foreground text-xs">
+							<span>
+								{byokCredentialCount(ledger.data.items)} BYOK-credential entries on this page
+								(byok_fee charges only; token cost is borne by the provider key).
+							</span>
+						</CardContent>
+					</Card>
+				) : null}
 
 				<PushNotificationsCard />
 

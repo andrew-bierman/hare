@@ -3,6 +3,14 @@ import { openapi } from '@elysiajs/openapi'
 import { Elysia } from 'elysia'
 import { CloudflareAdapter } from 'elysia/adapter/cloudflare-worker'
 import * as z from 'zod'
+import {
+	addOrgProviderKeyOp,
+	AddOrgProviderKeyBody,
+	deleteOrgProviderKeyOp,
+	listOrgProviderKeysOp,
+	rotateOrgProviderKeyOp,
+	testOrgProviderKeyOp,
+} from './byok'
 import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 import {
@@ -115,6 +123,7 @@ function opRoute<
 				orgId?: string
 				agentId?: string
 				serverName?: string
+				provider?: string
 				invitationId?: string
 				consentId?: string
 			}
@@ -219,6 +228,36 @@ export function createApi(deps: ApiDeps) {
 			agentId: params.agentId,
 			serverName: params.serverName,
 		}),
+	})
+	const byokList = opRoute(deps, listOrgProviderKeysOp, {
+		hasBody: false,
+		input: (params) => ({ orgId: params.orgId }),
+	})
+	const byokAdd = opRoute(deps, addOrgProviderKeyOp, {
+		hasBody: true,
+		bodySchema: AddOrgProviderKeyBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			orgId: params.orgId,
+			provider: params.provider,
+		}),
+	})
+	const byokRotate = opRoute(deps, rotateOrgProviderKeyOp, {
+		hasBody: true,
+		bodySchema: AddOrgProviderKeyBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			orgId: params.orgId,
+			provider: params.provider,
+		}),
+	})
+	const byokTest = opRoute(deps, testOrgProviderKeyOp, {
+		hasBody: false,
+		input: (params) => ({ orgId: params.orgId, provider: params.provider }),
+	})
+	const byokDelete = opRoute(deps, deleteOrgProviderKeyOp, {
+		hasBody: false,
+		input: (params) => ({ orgId: params.orgId, provider: params.provider }),
 	})
 	const getWebhook = opRoute(deps, getWebhookEndpointOp, {
 		hasBody: false,
@@ -402,6 +441,11 @@ export function createApi(deps: ApiDeps) {
 			clearMcpSecret.handler,
 			clearMcpSecret.hook,
 		)
+		.get('/orgs/:orgId/provider-keys', byokList.handler, byokList.hook)
+		.put('/orgs/:orgId/provider-keys/:provider', byokAdd.handler, byokAdd.hook)
+		.post('/orgs/:orgId/provider-keys/:provider/rotate', byokRotate.handler, byokRotate.hook)
+		.post('/orgs/:orgId/provider-keys/:provider/test', byokTest.handler, byokTest.hook)
+		.delete('/orgs/:orgId/provider-keys/:provider', byokDelete.handler, byokDelete.hook)
 		.get('/orgs/:orgId/agents/:agentId/webhook', getWebhook.handler, getWebhook.hook)
 		.post('/orgs/:orgId/agents/:agentId/webhook', rotateWebhook.handler, rotateWebhook.hook)
 		.patch(

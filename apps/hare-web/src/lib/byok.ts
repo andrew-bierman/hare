@@ -1,0 +1,71 @@
+// Browser-safe TanStack Query options and Eden API calls for org BYOK provider keys.
+// Keys are write-only: responses carry masked metadata (last4 + status) only, never plaintext.
+import { queryOptions } from '@tanstack/react-query'
+import { apiClient, unwrap } from './api-client'
+
+export type OrgProviderKeyMetadata = {
+	id: string
+	organizationId: string
+	provider: string
+	last4: string
+	status: 'active' | 'revoked'
+	verifiedAt: string | null
+	rotatedAt: string | null
+	createdBy: string | null
+	createdAt: string
+	updatedAt: string
+}
+
+export type ByokKeyTestResult = {
+	ok: boolean
+	reason?: 'missing' | 'revoked' | 'invalid' | 'decrypt_failed'
+}
+
+export const orgProviderKeysQueryKey = (orgId: string) => ['org-provider-keys', orgId] as const
+
+export const orgProviderKeysQuery = (orgId: string) =>
+	queryOptions({
+		queryKey: orgProviderKeysQueryKey(orgId),
+		queryFn: async () =>
+			unwrap(await (await apiClient()).v1.orgs({ orgId })['provider-keys'].get()),
+		enabled: Boolean(orgId),
+	})
+
+async function providerKeyTarget(orgId: string, provider: string) {
+	const { v1 } = await apiClient()
+	return v1.orgs({ orgId })['provider-keys']({ provider })
+}
+
+export async function addOrgProviderKey(
+	orgId: string,
+	provider: string,
+	apiKey: string,
+): Promise<OrgProviderKeyMetadata> {
+	const target = await providerKeyTarget(orgId, provider)
+	return unwrap(await target.put({ apiKey }))
+}
+
+export async function rotateOrgProviderKey(
+	orgId: string,
+	provider: string,
+	apiKey: string,
+): Promise<OrgProviderKeyMetadata> {
+	const target = await providerKeyTarget(orgId, provider)
+	return unwrap(await target.rotate.post({ apiKey }))
+}
+
+export async function testOrgProviderKey(
+	orgId: string,
+	provider: string,
+): Promise<ByokKeyTestResult> {
+	const target = await providerKeyTarget(orgId, provider)
+	return unwrap(await target.test.post())
+}
+
+export async function deleteOrgProviderKey(
+	orgId: string,
+	provider: string,
+): Promise<{ provider: string; deleted: boolean }> {
+	const target = await providerKeyTarget(orgId, provider)
+	return unwrap(await target.delete())
+}

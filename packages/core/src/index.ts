@@ -10,6 +10,21 @@ export {
 export { type Api, type ApiDeps, createApi } from './api'
 export { getMcpConnectionsOp, McpConnectionSchema, McpConnectionsOutput } from './mcp'
 export {
+	addOrgProviderKeyOp,
+	AddOrgProviderKeyBody,
+	AddOrgProviderKeyInput,
+	deleteOrgProviderKeyOp,
+	DeleteOrgProviderKeyOutput,
+	listOrgProviderKeysOp,
+	ListOrgProviderKeysOutput,
+	OrgProviderKeyMetadataOutput,
+	OrgProviderKeyTargetInput,
+	rotateOrgProviderKeyOp,
+	RotateOrgProviderKeyInput,
+	testOrgProviderKeyOp,
+	TestOrgProviderKeyOutput,
+} from './byok'
+export {
 	clearMcpServerSecretOp,
 	getMcpServerSecretStatusOp,
 	McpServerSecretStatusOutput,
