@@ -20,6 +20,7 @@ import {
 	charge,
 	createDb,
 	evaluateSpendGate,
+	getMcpServerSecret,
 	loadAgentTurn,
 	loadSubAgentSummaries,
 	type Meter,
@@ -64,6 +65,7 @@ import {
 	checkReminderLimit,
 	checkScheduleMinInterval,
 	createToolSearchTools,
+	decryptMcpHeaderSecret,
 	defaultVapidSubject,
 	type ExactCost,
 	effectiveEventCeilingUsd,
@@ -76,6 +78,7 @@ import {
 	isIntervalScheduleExpression,
 	isNonChatTurn,
 	MAX_SEARCH_LIMIT,
+	mcpHeaderSecretAad,
 	messageTimes,
 	NOVA3_STT_MODEL_ID,
 	pageRawHistory,
@@ -610,6 +613,7 @@ export class HareChat extends VoiceThink<Env> {
 	#renderers = new Map<string, Tool>()
 	/** The MCP reconcile in progress; the next one waits for it. */
 	#mcpSync: Promise<void> = Promise.resolve()
+	#mcpSecretStateReady = false
 	/** Cached identity when this instance runs as a sub-agent child facet. */
 	#subAgentIdentity: SubAgentIdentity | undefined
 	#subAgentTableReady = false
@@ -1501,26 +1505,101 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
+	#ensureMcpSecretStateTable() {
+		if (this.#mcpSecretStateReady) return
+		this.sql`CREATE TABLE IF NOT EXISTS hare_mcp_secret_state (
+			server_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL)`
+		this.#mcpSecretStateReady = true
+	}
+
+	#mcpSecretFingerprint(serverId: string): string | null {
+		this.#ensureMcpSecretStateTable()
+		const [row] = this.sql<{ fingerprint: string }>`SELECT fingerprint FROM hare_mcp_secret_state
+			WHERE server_id = ${serverId}`
+		return row?.fingerprint ?? null
+	}
+
+	#setMcpSecretFingerprint(serverId: string, fingerprint: string) {
+		this.#ensureMcpSecretStateTable()
+		this
+			.sql`INSERT INTO hare_mcp_secret_state (server_id, fingerprint) VALUES (${serverId}, ${fingerprint})
+			ON CONFLICT(server_id) DO UPDATE SET fingerprint = excluded.fingerprint`
+	}
+
+	#clearMcpSecretFingerprint(serverId: string) {
+		this.#ensureMcpSecretStateTable()
+		this.sql`DELETE FROM hare_mcp_secret_state WHERE server_id = ${serverId}`
+	}
+
+	/** Keeps secret values out of connection-error logs. */
+	#redactMcpSecrets(error: unknown, secrets: string[]): string {
+		let message = error instanceof Error ? error.message : String(error)
+		for (const secret of secrets) {
+			if (secret) message = message.split(secret).join('[redacted]')
+		}
+		return message
+	}
+
 	/**
-	 * Makes this instance's MCP connections match the definition: a server whose name, URL or transport
-	 * left it is removed (its tools and stored token with it), and a server that is new or changed is
-	 * added under its name as id, so a changed transport takes effect. Adding waits at most
-	 * `mcp.connectTimeoutMs`; a server still connecting or waiting for sign-in finishes later. The OAuth
-	 * callback returns to hare-web's origin, which passes `/agents/*` here.
+	 * Makes this instance's MCP connections match the definition: a server whose name, URL, transport,
+	 * or configured header secret left or changed is removed (its tools and stored token with it), and a
+	 * server that is new or changed is added under its name as id, so changes take effect. Adding waits
+	 * at most `mcp.connectTimeoutMs`; a server still connecting or waiting for sign-in finishes later.
+	 * The OAuth callback returns to hare-web's origin, which passes `/agents/*` here.
 	 */
-	async #reconcileMcp(def: AgentDefinition) {
+	async #reconcileMcp(def: AgentDefinition, organizationId: string) {
 		// One at a time, so a turn and the settings page never add the same server twice.
-		const run = this.#mcpSync.then(() => this.#syncMcp(def))
+		const run = this.#mcpSync.then(() => this.#syncMcp(def, organizationId))
 		this.#mcpSync = run.catch(() => undefined)
 		await run
 	}
 
-	async #syncMcp(def: AgentDefinition) {
-		const wanted = new Map(
-			def.mcp.servers
-				.filter((s) => !this.#mcpProblem(s.url))
-				.map((s) => [s.name, { url: new URL(s.url).href, transport: s.transport }]),
-		)
+	async #syncMcp(def: AgentDefinition, organizationId: string) {
+		const db = createDb(this.env.DB)
+		const { agentId } = this.#identity()
+		const kek = this.env.MCP_SECRET_KEK?.trim() || this.env.WEBHOOK_KEK?.trim()
+		const wanted = new Map<
+			string,
+			{
+				url: string
+				transport: AgentDefinition['mcp']['servers'][number]['transport']
+				headers?: Record<string, string>
+				fingerprint: string
+			}
+		>()
+		for (const s of def.mcp.servers) {
+			if (this.#mcpProblem(s.url)) continue
+			const url = new URL(s.url).href
+			const secret = await getMcpServerSecret(db, { agentId, serverName: s.name })
+			let headers: Record<string, string> | undefined
+			let fingerprint = 'none'
+			if (secret) {
+				const stamp = secret.updatedAt.toISOString()
+				if (!kek) {
+					console.error(
+						`MCP server ${s.name} header secret is unavailable: missing MCP_SECRET_KEK or WEBHOOK_KEK`,
+					)
+					fingerprint = `secret:${secret.headerName}:${stamp}:unavailable`
+				} else {
+					try {
+						const value = await decryptMcpHeaderSecret({
+							kek,
+							ciphertext: secret.ciphertext,
+							iv: secret.iv,
+							aad: mcpHeaderSecretAad({ organizationId, agentId, serverName: s.name }),
+						})
+						headers = { [secret.headerName]: value }
+						fingerprint = `secret:${secret.headerName}:${stamp}:ok`
+					} catch {
+						console.error(
+							`MCP server ${s.name} header secret could not be decrypted; connecting without it`,
+						)
+						fingerprint = `secret:${secret.headerName}:${stamp}:unavailable`
+					}
+				}
+			}
+			wanted.set(s.name, { url, transport: s.transport, headers, fingerprint })
+		}
 		const registered = new Map(this.mcp.listServers().map((server) => [server.id, server]))
 		for (const [id, server] of Object.entries(this.getMcpServers().servers)) {
 			const want = wanted.get(id)
@@ -1529,19 +1608,29 @@ export class HareChat extends VoiceThink<Env> {
 				!want ||
 				new URL(server.server_url).href !== want.url ||
 				!row ||
-				this.#registeredMcpTransport(row.server_options) !== want.transport
-			)
+				this.#registeredMcpTransport(row.server_options) !== want.transport ||
+				(this.#mcpSecretFingerprint(id) ?? 'none') !== want.fingerprint
+			) {
 				await this.removeMcpServer(id)
+				this.#clearMcpSecretFingerprint(id)
+			}
 		}
 		const current = this.getMcpServers().servers
 		const adds = [...wanted]
 			.filter(([name]) => !current[name])
-			.map(([name, { url, transport }]) =>
-				this.addMcpServer(name, url, {
+			.map(([name, want]) =>
+				this.addMcpServer(name, want.url, {
 					id: name,
 					callbackHost: this.env.HARE_WEB_ORIGIN,
-					transport: { type: transport },
-				}).catch((error: unknown) => console.error(`MCP server ${name} did not connect`, error)),
+					transport: {
+						type: want.transport,
+						...(want.headers && { headers: want.headers }),
+					},
+				}).catch((error: unknown) =>
+					console.error(
+						`MCP server ${name} did not connect: ${this.#redactMcpSecrets(error, Object.values(want.headers ?? {}))}`,
+					),
+				),
 			)
 		if (adds.length === 0) return
 		let timer: ReturnType<typeof setTimeout> | undefined
@@ -1552,6 +1641,11 @@ export class HareChat extends VoiceThink<Env> {
 			}),
 		])
 		clearTimeout(timer)
+		const present = this.getMcpServers().servers
+		for (const [name, want] of wanted) {
+			if (present[name] && (this.#mcpSecretFingerprint(name) ?? 'none') !== want.fingerprint)
+				this.#setMcpSecretFingerprint(name, want.fingerprint)
+		}
 	}
 
 	/** The definition's servers with this member's connection state. */
@@ -2405,7 +2499,7 @@ export class HareChat extends VoiceThink<Env> {
 			this.sql`INSERT OR IGNORE INTO hare_turns (request_id, version_id, model, origin, started_at)
 				VALUES (${turn}, ${row.versionId}, ${turnModelId}, ${origin}, ${Date.now()})`
 		}
-		await this.#reconcileMcp(def)
+		await this.#reconcileMcp(def, row.organizationId)
 		if (def.mcp.connectTimeoutMs > 0 && def.mcp.servers.length > 0)
 			await this.mcp.waitForConnections({ timeout: def.mcp.connectTimeoutMs })
 		const config = await super.beforeTurn(ctx)
@@ -2924,8 +3018,8 @@ export class HareChat extends VoiceThink<Env> {
 	/** The definition's MCP servers and this member's connection to each, after reconciling. */
 	@callable()
 	async getMcpStatus(): Promise<McpServerStatus[]> {
-		const { def } = await this.#load()
-		await this.#reconcileMcp(def)
+		const { def, row } = await this.#load()
+		await this.#reconcileMcp(def, row.organizationId)
 		return this.#mcpStatus(def)
 	}
 
@@ -2936,8 +3030,8 @@ export class HareChat extends VoiceThink<Env> {
 	 */
 	@callable()
 	async connectMcpServer(name: string): Promise<McpServerStatus> {
-		const { def } = await this.#load()
-		await this.#reconcileMcp(def)
+		const { def, row } = await this.#load()
+		await this.#reconcileMcp(def, row.organizationId)
 		const status = this.#mcpStatus(def).find((s) => s.name === name)
 		if (!status) throw new Error(`No MCP server named ${name}`)
 		if (status.state === 'rejected' || status.authUrl) return status

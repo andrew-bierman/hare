@@ -51,7 +51,9 @@ export {
 } from './ledger'
 export {
 	clearMcpServerSecret,
+	getMcpServerSecret,
 	getMcpServerSecretStatus,
+	type McpServerSecretRecord,
 	type McpServerSecretStatus,
 	setMcpServerSecret,
 } from './mcp-secrets'

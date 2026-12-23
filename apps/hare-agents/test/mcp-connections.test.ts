@@ -1,7 +1,8 @@
 import { env, exports } from 'cloudflare:workers'
 import { connectInstanceName } from '@hare/data/connect'
+import { encryptMcpHeaderSecret, mcpHeaderSecretAad } from '@hare/kit'
 import { getAgentByName } from 'agents'
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { definition, publish, seedAgent, seedBillingOrg, serveFakes } from './helpers'
 import { fakeMcpServer } from './mcp-server'
 import type { HareChat as TestHareChat } from './worker'
@@ -12,7 +13,122 @@ const secured = fakeMcpServer({
 	toolName: 'secure_ping',
 	oauth: true,
 })
-serveFakes([open, secured])
+const headerServer = fakeMcpServer({ origin: 'https://header-mcp.test', toolName: 'header_ping' })
+const headerAltServer = fakeMcpServer({
+	origin: 'https://header-alt-mcp.test',
+	toolName: 'header_alt_ping',
+})
+serveFakes([open, secured, headerServer, headerAltServer])
+
+const ORG = 'org-1'
+
+function randomKek() {
+	const bytes = new Uint8Array(32)
+	crypto.getRandomValues(bytes)
+	let binary = ''
+	for (const byte of bytes) binary += String.fromCharCode(byte)
+	return btoa(binary)
+}
+
+const MCP_KEK = randomKek()
+const WEBHOOK_KEK = randomKek()
+const OTHER_KEK = randomKek()
+
+function setKeks(options: { mcp?: string; webhook?: string }) {
+	const record = env as unknown as Record<string, unknown>
+	if (options.mcp === undefined) delete record.MCP_SECRET_KEK
+	else record.MCP_SECRET_KEK = options.mcp
+	if (options.webhook === undefined) delete record.WEBHOOK_KEK
+	else record.WEBHOOK_KEK = options.webhook
+}
+
+beforeAll(() => {
+	setKeks({ mcp: MCP_KEK, webhook: WEBHOOK_KEK })
+})
+
+afterAll(() => {
+	setKeks({})
+})
+
+beforeEach(() => {
+	headerServer.requiredHeader = null
+	headerServer.requestHeaders.length = 0
+	headerAltServer.requiredHeader = null
+	headerAltServer.requestHeaders.length = 0
+})
+
+/** Stores (or rotates) an encrypted MCP header secret row for an agent's server. */
+async function storeMcpSecret(
+	agentId: string,
+	serverName: string,
+	options: {
+		headerName: string
+		secret: string
+		kek?: string
+		updatedAt?: string
+		corrupt?: boolean
+	},
+) {
+	const { ciphertext, iv } = await encryptMcpHeaderSecret({
+		kek: options.kek ?? MCP_KEK,
+		plaintext: options.secret,
+		aad: mcpHeaderSecretAad({ organizationId: ORG, agentId, serverName }),
+	})
+	const updatedAt = new Date(options.updatedAt ?? '2026-12-23T10:00:00.000Z').getTime()
+	await env.DB.prepare(
+		`insert into agent_mcp_server_secrets
+		(agent_id, server_name, organization_id, header_name, ciphertext, iv, created_at, updated_at)
+	 values (?, ?, ?, ?, ?, ?, ?, ?)
+	 on conflict(agent_id, server_name) do update set
+		organization_id = excluded.organization_id,
+		header_name = excluded.header_name,
+		ciphertext = excluded.ciphertext,
+		iv = excluded.iv,
+		updated_at = excluded.updated_at`,
+	)
+		.bind(
+			agentId,
+			serverName,
+			ORG,
+			options.headerName,
+			options.corrupt ? 'corrupted-ciphertext' : ciphertext,
+			iv,
+			updatedAt,
+			updatedAt,
+		)
+		.run()
+}
+
+async function clearMcpSecret(agentId: string, serverName: string) {
+	await env.DB.prepare(
+		'delete from agent_mcp_server_secrets where agent_id = ? and server_name = ?',
+	)
+		.bind(agentId, serverName)
+		.run()
+}
+
+/** Captures console output so tests can assert secrets are never logged. */
+function captureConsole(sink: string[]) {
+	const methods = ['log', 'info', 'warn', 'error', 'debug'] as const
+	const spies = methods.map((method) =>
+		vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+			sink.push(
+				args
+					.map((arg) =>
+						arg instanceof Error
+							? `${arg.message} ${arg.stack ?? ''}`
+							: typeof arg === 'string'
+								? arg
+								: JSON.stringify(arg),
+					)
+					.join(' '),
+			)
+		}),
+	)
+	return () => {
+		for (const spy of spies) spy.mockRestore()
+	}
+}
 
 const mcp = (
 	...servers: Array<{ name: string; url: string; transport?: 'auto' | 'sse' | 'streamable-http' }>
@@ -50,6 +166,237 @@ describe('HareChat MCP transport', () => {
 		await publish(agentId, mcp({ name: 'open', url: open.url, transport: 'streamable-http' }))
 		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
 		expect(await stub.mcpServerTransportsForTest()).toEqual({ open: 'streamable-http' })
+	})
+})
+
+describe('HareChat MCP static header secrets', () => {
+	it('sends the decrypted header secret to an MCP server that requires it', async () => {
+		const secret = 'Bearer header-secret-one'
+		headerServer.requiredHeader = { name: 'Authorization', value: secret }
+		const agentId = await seedAgent(mcp({ name: 'protected', url: headerServer.url }))
+		await storeMcpSecret(agentId, 'protected', { headerName: 'Authorization', secret })
+
+		const stub = await agent(agentId, 'user-1')
+		const status = await stub.getMcpStatus()
+		expect(status).toMatchObject([{ name: 'protected', state: 'ready', error: null }])
+		expect(headerServer.requestHeaders.at(-1)?.authorization).toBe(secret)
+		expect(await stub.mcpServerIdsForTest()).toEqual(['protected'])
+
+		// The database row holds ciphertext only, never the plaintext header value.
+		const row = await env.DB.prepare(
+			'select ciphertext from agent_mcp_server_secrets where agent_id = ? and server_name = ?',
+		)
+			.bind(agentId, 'protected')
+			.first<{ ciphertext: string }>()
+		expect(row?.ciphertext).toBeTruthy()
+		expect(row?.ciphertext).not.toContain(secret)
+	})
+
+	it('re-registers when a secret is added, rotated, renamed, or cleared', async () => {
+		const agentId = await seedAgent(mcp({ name: 'protected', url: headerServer.url }))
+		const stub = await agent(agentId, 'user-1')
+
+		// Starts unauthenticated and ready; configuring a secret re-registers it with the header.
+		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+		expect(headerServer.requestHeaders.at(-1)?.authorization).toBeUndefined()
+		const beforeAdd = headerServer.requestHeaders.length
+		const first = 'Bearer first-secret'
+		headerServer.requiredHeader = { name: 'Authorization', value: first }
+		await storeMcpSecret(agentId, 'protected', {
+			headerName: 'Authorization',
+			secret: first,
+			updatedAt: '2026-12-23T10:00:00.000Z',
+		})
+		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+		expect(headerServer.requestHeaders.length).toBeGreaterThan(beforeAdd)
+		const beforeRotate = headerServer.requestHeaders.length
+		expect(headerServer.requestHeaders.at(-1)?.authorization).toBe(first)
+
+		// Rotate the secret with the same header name: re-registered with the new value.
+		const second = 'Bearer second-secret'
+		headerServer.requiredHeader = { name: 'Authorization', value: second }
+		await storeMcpSecret(agentId, 'protected', {
+			headerName: 'Authorization',
+			secret: second,
+			updatedAt: '2026-12-23T10:01:00.000Z',
+		})
+		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+		expect(headerServer.requestHeaders.length).toBeGreaterThan(beforeRotate)
+		expect(headerServer.requestHeaders.at(-1)?.authorization).toBe(second)
+
+		// A newer updatedAt alone (same header and value) also forces a fresh registration.
+		const beforeTimestampOnly = headerServer.requestHeaders.length
+		await storeMcpSecret(agentId, 'protected', {
+			headerName: 'Authorization',
+			secret: second,
+			updatedAt: '2026-12-23T10:02:00.000Z',
+		})
+		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+		expect(headerServer.requestHeaders.length).toBeGreaterThan(beforeTimestampOnly)
+		expect(headerServer.requestHeaders.at(-1)?.authorization).toBe(second)
+
+		// Rotate the header name: the old header is gone and the new one carries the secret.
+		const third = 'api-key-three'
+		headerServer.requiredHeader = { name: 'X-Api-Key', value: third }
+		await storeMcpSecret(agentId, 'protected', {
+			headerName: 'X-Api-Key',
+			secret: third,
+			updatedAt: '2026-12-23T10:03:00.000Z',
+		})
+		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+		const rotatedHeaders = headerServer.requestHeaders.at(-1)
+		expect(rotatedHeaders?.['x-api-key']).toBe(third)
+		expect(rotatedHeaders?.authorization).toBeUndefined()
+
+		// Clearing the secret re-registers without any configured header.
+		headerServer.requiredHeader = null
+		await clearMcpSecret(agentId, 'protected')
+		const beforeClear = headerServer.requestHeaders.length
+		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+		expect(headerServer.requestHeaders.length).toBeGreaterThan(beforeClear)
+		const clearedHeaders = headerServer.requestHeaders.at(-1)
+		expect(clearedHeaders?.['x-api-key']).toBeUndefined()
+		expect(clearedHeaders?.authorization).toBeUndefined()
+		expect(await stub.mcpServerIdsForTest()).toEqual(['protected'])
+	})
+
+	it('reconciles URL and transport changes while preserving id, callbackHost, and transport.type', async () => {
+		const secret = 'Bearer reconcile-secret'
+		headerServer.requiredHeader = { name: 'Authorization', value: secret }
+		headerAltServer.requiredHeader = { name: 'Authorization', value: secret }
+		const agentId = await seedAgent(
+			mcp({ name: 'protected', url: headerServer.url, transport: 'streamable-http' }),
+		)
+		await storeMcpSecret(agentId, 'protected', { headerName: 'Authorization', secret })
+		const stub = await agent(agentId, 'user-1')
+		const callbackUrl = `https://hare.test/agents/hare-chat/${connectInstanceName(agentId, 'user-1')}/callback`
+
+		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+		expect(await stub.mcpServerRegistrationsForTest()).toEqual([
+			{
+				id: 'protected',
+				name: 'protected',
+				url: headerServer.url,
+				callbackUrl,
+				transportType: 'streamable-http',
+			},
+		])
+		expect(headerServer.requestHeaders.at(-1)?.authorization).toBe(secret)
+
+		// Change the URL: re-registered under the same id, callbackHost, and transport type, with the header.
+		await publish(
+			agentId,
+			mcp({ name: 'protected', url: headerAltServer.url, transport: 'streamable-http' }),
+		)
+		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+		expect(await stub.mcpServerRegistrationsForTest()).toEqual([
+			{
+				id: 'protected',
+				name: 'protected',
+				url: headerAltServer.url,
+				callbackUrl,
+				transportType: 'streamable-http',
+			},
+		])
+		expect(headerAltServer.requestHeaders.at(-1)?.authorization).toBe(secret)
+
+		// Change the transport type: same id and callbackHost, new transport type, header still sent.
+		await publish(agentId, mcp({ name: 'protected', url: headerAltServer.url, transport: 'auto' }))
+		expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+		expect(await stub.mcpServerRegistrationsForTest()).toEqual([
+			{
+				id: 'protected',
+				name: 'protected',
+				url: headerAltServer.url,
+				callbackUrl,
+				transportType: 'auto',
+			},
+		])
+		expect(headerAltServer.requestHeaders.at(-1)?.authorization).toBe(secret)
+	})
+
+	it('falls back to WEBHOOK_KEK when MCP_SECRET_KEK is not configured', async () => {
+		const secret = 'Bearer fallback-secret'
+		headerServer.requiredHeader = { name: 'X-Api-Key', value: secret }
+		setKeks({ webhook: WEBHOOK_KEK })
+		try {
+			const agentId = await seedAgent(mcp({ name: 'protected', url: headerServer.url }))
+			await storeMcpSecret(agentId, 'protected', {
+				headerName: 'X-Api-Key',
+				secret,
+				kek: WEBHOOK_KEK,
+			})
+			const stub = await agent(agentId, 'user-1')
+			expect((await stub.getMcpStatus())[0]?.state).toBe('ready')
+			expect(headerServer.requestHeaders.at(-1)?.['x-api-key']).toBe(secret)
+		} finally {
+			setKeks({ mcp: MCP_KEK, webhook: WEBHOOK_KEK })
+		}
+	})
+
+	it('never logs or returns the plaintext secret when the server rejects it', async () => {
+		const secret = 'Bearer rejected-secret-value'
+		headerServer.requiredHeader = { name: 'Authorization', value: 'Bearer expected-other' }
+		const agentId = await seedAgent(mcp({ name: 'protected', url: headerServer.url }))
+		await storeMcpSecret(agentId, 'protected', { headerName: 'Authorization', secret })
+		const stub = await agent(agentId, 'user-1')
+		const logged: string[] = []
+		const restore = captureConsole(logged)
+		try {
+			const status = await stub.getMcpStatus()
+			expect(status[0]?.state).not.toBe('ready')
+			expect(status[0]?.error).toBeTruthy()
+			expect(JSON.stringify(status)).not.toContain(secret)
+			expect(logged.join('\n')).not.toContain(secret)
+			// The spy really saw the connection failure before checking it was redacted.
+			expect(logged.join('\n')).toContain('MCP server protected')
+			// The decrypted value really was sent; the server rejected it.
+			expect(headerServer.requestHeaders.at(-1)?.authorization).toBe(secret)
+		} finally {
+			restore()
+		}
+	})
+
+	it('handles missing KEK, invalid KEK, and decryption failures safely without leaking plaintext', async () => {
+		const secret = 'Bearer decrypt-failure-secret'
+		const cases = [
+			{ name: 'missing both KEKs', mcp: undefined, webhook: undefined, kek: MCP_KEK },
+			{ name: 'invalid MCP_SECRET_KEK', mcp: 'not-a-valid-kek', webhook: undefined, kek: MCP_KEK },
+			{ name: 'wrong MCP_SECRET_KEK', mcp: OTHER_KEK, webhook: undefined, kek: MCP_KEK },
+			{
+				name: 'corrupted ciphertext',
+				mcp: MCP_KEK,
+				webhook: undefined,
+				kek: MCP_KEK,
+				corrupt: true,
+			},
+		] as const
+		for (const testCase of cases) {
+			setKeks({ mcp: testCase.mcp, webhook: testCase.webhook })
+			headerServer.requiredHeader = { name: 'Authorization', value: secret }
+			headerServer.requestHeaders.length = 0
+			const name = 'protected'
+			const agentId = await seedAgent(mcp({ name, url: headerServer.url }))
+			await storeMcpSecret(agentId, name, {
+				headerName: 'Authorization',
+				secret,
+				kek: testCase.kek,
+				corrupt: 'corrupt' in testCase && testCase.corrupt,
+			})
+			const stub = await agent(agentId, 'user-1')
+			const logged: string[] = []
+			const restore = captureConsole(logged)
+			try {
+				const status = await stub.getMcpStatus()
+				expect(status[0]?.state, testCase.name).not.toBe('ready')
+				expect(JSON.stringify(status), testCase.name).not.toContain(secret)
+				expect(logged.join('\n'), testCase.name).not.toContain(secret)
+				expect(logged.join('\n'), testCase.name).toContain('MCP server protected')
+			} finally {
+				restore()
+			}
+		}
+		setKeks({ mcp: MCP_KEK, webhook: WEBHOOK_KEK })
 	})
 })
 

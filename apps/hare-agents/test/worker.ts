@@ -418,6 +418,22 @@ export class HareChat extends ProductionHareChat {
 		)
 	}
 
+	/** The stored MCP server registrations: id, URL, callback URL, and transport type. */
+	mcpServerRegistrationsForTest() {
+		return this.mcp.listServers().map((server) => {
+			const options = server.server_options
+				? (JSON.parse(server.server_options) as { transport?: { type?: string } })
+				: undefined
+			return {
+				id: server.id,
+				name: server.name,
+				url: server.server_url,
+				callbackUrl: server.callback_url,
+				transportType: options?.transport?.type ?? 'auto',
+			}
+		})
+	}
+
 	/** The tool names and system prompt the stub model saw on the last turn for this instance. */
 	lastTurnToolsForTest() {
 		return lastTurnTools.get(this.name) ?? { tools: [], system: '' }
