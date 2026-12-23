@@ -115,6 +115,21 @@ describe('buildSettingsSpec', () => {
 			kind: 'choice',
 			options: ['auto', 'sse', 'streamable-http'],
 		})
+
+		expect(spec.elements['mcp.connectTimeoutMs']).toMatchObject({
+			type: 'Stepper',
+			props: {
+				min: 0,
+				max: 15_000,
+				scale: 1000,
+				step: 1,
+				integer: true,
+				label: 'Connect timeout (seconds)',
+				value: { $bindState: '/definition/mcp/connectTimeoutMs' },
+				disabled: false,
+			},
+		})
+		expect(spec.elements['mcp.connectTimeoutMs']?.props.hint).toContain('0–15 seconds')
 	})
 
 	it('appends a "(not offered)" option when a saved model id is missing from the catalog', () => {
