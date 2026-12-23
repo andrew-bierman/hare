@@ -164,7 +164,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `TurnConfig.maxRetries` | — | — | platform (retry policy owned by hare + `createAI` fallback) |
 | `TurnConfig.timeout` | `model.requestTimeoutMs` | Model tab → Request timeout (seconds) | exposed (applied via `createAI` gateway `requestTimeoutMs` when gateway is configured) |
 | `TurnConfig.headers` | — | — | platform (auth/gateway headers owned by hare; never user-editable) |
-| `TurnConfig.providerOptions` | `model.reasoningEffort`, `model.sessionAffinity` | Model tab → Reasoning effort, Session affinity | exposed (applied via `createAI` `ModelOptions` rather than raw `providerOptions`) |
+| `TurnConfig.providerOptions` | `model.reasoningEffort`, `model.sessionAffinity`, `model.providerOptions` | Model tab → Reasoning effort, Session affinity, Provider options (Anthropic `thinkingBudgetTokens`, OpenAI `parallelToolCalls` / `textVerbosity`, Google `thinkingBudget`) | exposed (`reasoningEffort` and `sessionAffinity` pass via `createAI` `ModelOptions`; `model.providerOptions` (`cloudflare` withheld) is validated at save via `validateAgentDefinition` and applied per active leg (primary and fallback) as vendor-matched AI SDK `providerOptions` in `HareChat`, omitting mismatched vendor keys and null fields; controls gated by `modelProviderOf`) |
 | `TurnConfig.telemetry` | — | — | platform (OTel tracing config owned by hare) |
 | `TurnConfig.experimental_telemetry` | — | — | excluded (deprecated alias of `telemetry`) |
 | `TurnConfig.experimental_transform` | — | — | excluded (internal stream transformation hook; functions are not serializable in definitions) |
