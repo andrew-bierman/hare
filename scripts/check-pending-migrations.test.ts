@@ -10,6 +10,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -17,9 +18,7 @@ const repoRoot = path.resolve(import.meta.dirname, '..')
 const tempDirs: string[] = []
 
 function scratchRoot(): string {
-	const fromEnv = process.env.TMPDIR?.trim()
-	if (fromEnv && !path.resolve(fromEnv).startsWith('/tmp')) return fromEnv
-	return path.join(repoRoot, '.cache', 'tmp')
+	return path.join(os.homedir(), '.cache', 'hare', 'tmp')
 }
 
 function tempDir(): string {
@@ -225,9 +224,10 @@ describe('check-pending-migrations.sh deploy gate', () => {
 		expect(recoveryIdx).toBeGreaterThanOrEqual(0)
 		expect(applyIdx).toBeGreaterThan(checkIdx)
 		expect(applyIdx).toBeGreaterThan(recoveryIdx)
-		const lastListIdx = res.log.findLastIndex(
-			(line) => line.startsWith('wrangler:') && line.includes('d1 migrations list'),
-		)
+		let lastListIdx = -1
+		res.log.forEach((line, index) => {
+			if (line.startsWith('wrangler:') && line.includes('d1 migrations list')) lastListIdx = index
+		})
 		expect(lastListIdx).toBeGreaterThan(applyIdx)
 	})
 
