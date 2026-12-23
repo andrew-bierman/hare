@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 47 |
+| `exposed` | 48 |
 | `partial` | 0 |
 | `planned` | 31 |
-| `proposed` | 4 |
+| `proposed` | 3 |
 | `platform` | 98 |
 | `excluded` | 21 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **47 / 82 (57.3%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **48 / 82 (58.5%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -207,7 +207,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `DetachedAgentToolConfig.maxBudgetMs` | `subAgents.maxBudgetMs` | Sub-agents tab → Detached time limit (ms) | exposed (A13 #411: 1–1,440 min absolute ceiling with effective minutes shown) |
 | `DetachedAgentToolConfig.noProgressBudgetMs` | `subAgents.noProgressBudgetMs` | Sub-agents tab → Detached no-progress limit (ms) | exposed (A13 #411: 0 disables, else 1–1,440 min resetting window) |
 | `DetachedAgentToolConfig.notify` | — | — | platform (A13 #411: always `true` for background runs; `formatDetachedCompletion` overridden) |
-| `DetachedAgentToolConfig.onMilestones` | `subAgents.agents[].milestones` (proposed) | — | proposed, no unit yet (`"narrate" \| "react"` milestone surfacing; omitted from A13) |
+| `DetachedAgentToolConfig.onMilestones` | `subAgents.agents[].milestones` (`names`, `mode`) | Sub-agents tab → Milestone names, Milestone mode (Narrate / React) | exposed (background sub-agents with non-empty `names` pass `onMilestones: { names, mode }` to `runAgentTool`, `mode` defaulting to `"narrate"`; `wait` entries and empty `names` omit it; up to 20 non-empty names) |
 | `withVoice` (`beforeCallStart` / `onCallStart`) | `voice.enabled` | Voice tab → Voice calls | exposed (also requires org `voice_enabled`, refuses sub-agent facets, and enforces `VOICE_IDLE_MS` + `voice_sec` metering; web call bar #434 + native S3) |
 | `withVoice` (`createTranscriber`) | `voice.stt.model` | Voice tab → Speech to text | exposed (selects `WorkersAIFluxSTT` or `WorkersAINova3STT` from live catalog) |
 | `withVoice` (`beforeSynthesize`) | `voice.plainSpeech` | Voice tab → Plain speech | exposed (strips markdown and emoji via `speakable()` when enabled) |
@@ -385,7 +385,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `RunAgentToolOptions.eventDelivery` | `platform` | `user's own worker via hare-connect` | Choose `"terminal"` event delivery for headless parent agents on a BYO Worker. |
 | `DetachedAgentToolConfig.onFinish` | `platform` | `user's own worker via hare-connect` | Supply a custom `onFinish` callback method on a BYO `Agent` Worker. |
 | `DetachedAgentToolConfig.notify` | `platform` | `user's own worker via hare-connect` | Set `notify: false` for silent fire-and-forget runs on a BYO `Think` Worker. |
-| `DetachedAgentToolConfig.onMilestones` | `proposed` | `user's own worker via hare-connect` | Configure `onMilestones` and emit `reportProgress` milestones on a BYO `Think` Worker. |
 | `withVoice` (`VoiceAgentOptions.historyLimit`) | `excluded` | `user's own worker via hare-connect` | Use standalone `withVoice(Agent)` history in a BYO Worker. |
 | `withVoice` (`VoiceAgentOptions.audioFormat`) | `platform` | `user's own worker via hare-connect` | Configure custom `audioFormat` on a BYO `withVoice` Worker. |
 | `withVoice` (`VoiceAgentOptions.sampleRate`) | `platform` | `user's own worker via hare-connect` | Configure custom `sampleRate` on a BYO `withVoice` Worker. |

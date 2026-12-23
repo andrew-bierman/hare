@@ -882,6 +882,26 @@
 												"default": "wait",
 												"type": "string",
 												"enum": ["wait", "background"]
+											},
+											"milestones": {
+												"type": "object",
+												"properties": {
+													"names": {
+														"maxItems": 20,
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1
+														}
+													},
+													"mode": {
+														"default": "narrate",
+														"type": "string",
+														"enum": ["narrate", "react"]
+													}
+												},
+												"required": ["names", "mode"],
+												"additionalProperties": false
 											}
 										},
 										"required": ["agentId", "mode"],
@@ -1779,6 +1799,26 @@
 																"default": "wait",
 																"type": "string",
 																"enum": ["wait", "background"]
+															},
+															"milestones": {
+																"type": "object",
+																"properties": {
+																	"names": {
+																		"maxItems": 20,
+																		"type": "array",
+																		"items": {
+																			"type": "string",
+																			"minLength": 1
+																		}
+																	},
+																	"mode": {
+																		"default": "narrate",
+																		"type": "string",
+																		"enum": ["narrate", "react"]
+																	}
+																},
+																"required": ["names", "mode"],
+																"additionalProperties": false
 															}
 														},
 														"required": ["agentId", "mode"],

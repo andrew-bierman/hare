@@ -96,6 +96,58 @@ describe('AgentDefinitionV1', () => {
 		})
 	})
 
+	it('defaults sub-agent milestones mode to narrate and accepts both modes', () => {
+		const defaults = parseDefinition({
+			...minimal,
+			subAgents: {
+				agents: [
+					{ agentId: 'ag_1', mode: 'background', milestones: { names: ['plan', 'report'] } },
+				],
+			},
+		})
+		expect(defaults.subAgents.agents[0]?.milestones).toEqual({
+			names: ['plan', 'report'],
+			mode: 'narrate',
+		})
+		for (const mode of ['narrate', 'react'] as const) {
+			const def = parseDefinition({
+				...minimal,
+				subAgents: {
+					agents: [{ agentId: 'ag_1', mode: 'background', milestones: { names: ['plan'], mode } }],
+				},
+			})
+			expect(def.subAgents.agents[0]?.milestones).toEqual({ names: ['plan'], mode })
+		}
+	})
+
+	it('leaves sub-agent milestones off when omitted or names are empty', () => {
+		const omitted = parseDefinition({ ...minimal, subAgents: { agents: [{ agentId: 'ag_1' }] } })
+		expect(omitted.subAgents.agents[0]).toEqual({ agentId: 'ag_1', mode: 'wait' })
+		expect(omitted.subAgents.agents[0]?.milestones).toBeUndefined()
+		const empty = parseDefinition({
+			...minimal,
+			subAgents: { agents: [{ agentId: 'ag_1', milestones: { names: [] } }] },
+		})
+		expect(empty.subAgents.agents[0]?.milestones).toEqual({ names: [], mode: 'narrate' })
+	})
+
+	it('accepts 20 sub-agent milestone names and rejects 21', () => {
+		const names = Array.from({ length: 20 }, (_, i) => `m${i}`)
+		const def = parseDefinition({
+			...minimal,
+			subAgents: { agents: [{ agentId: 'ag_1', milestones: { names } }] },
+		})
+		expect(def.subAgents.agents[0]?.milestones?.names).toEqual(names)
+		expect(
+			AgentDefinitionV1.safeParse({
+				...minimal,
+				subAgents: {
+					agents: [{ agentId: 'ag_1', milestones: { names: [...names, 'm20'] } }],
+				},
+			}).success,
+		).toBe(false)
+	})
+
 	it.each([
 		['model id', { model: { id: 'gpt-4o' } }],
 		['effort', { model: { id: '@cf/a/b', reasoningEffort: 'turbo' } }],
@@ -123,6 +175,38 @@ describe('AgentDefinitionV1', () => {
 		['sub-agent maxConcurrent below min', { subAgents: { maxConcurrent: 0 } }],
 		['sub-agent maxConcurrent above max', { subAgents: { maxConcurrent: 6 } }],
 		['sub-agent unknown field', { subAgents: { extra: true } }],
+		[
+			'sub-agent entry unknown field',
+			{ subAgents: { agents: [{ agentId: 'ag_1', extra: true }] } },
+		],
+		[
+			'sub-agent milestone unknown field',
+			{
+				subAgents: {
+					agents: [{ agentId: 'ag_1', milestones: { names: ['plan'], extra: true } }],
+				},
+			},
+		],
+		[
+			'sub-agent milestone mode',
+			{
+				subAgents: {
+					agents: [{ agentId: 'ag_1', milestones: { names: ['plan'], mode: 'silent' } }],
+				},
+			},
+		],
+		[
+			'sub-agent empty milestone name',
+			{ subAgents: { agents: [{ agentId: 'ag_1', milestones: { names: [''] } }] } },
+		],
+		[
+			'sub-agent missing milestone names',
+			{ subAgents: { agents: [{ agentId: 'ag_1', milestones: { mode: 'react' } }] } },
+		],
+		[
+			'sub-agent non-string milestone name',
+			{ subAgents: { agents: [{ agentId: 'ag_1', milestones: { names: [1] } }] } },
+		],
 		[
 			'five blocks',
 			{ blocks: Array.from({ length: 5 }, (_, i) => ({ label: `b${i}`, description: '' })) },
