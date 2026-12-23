@@ -83,6 +83,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { agentsQuery } from '@/lib/agent-queries'
 import { LOOP_FIELDS, MEDIA_EVICTION_FIELD } from '@/lib/agent-loop-settings'
+import {
+	MAX_STOP_SEQUENCES,
+	normalizeStopSequences,
+	STOP_SEQUENCES_HINT,
+	stopSequenceProblem,
+} from '@/lib/agent-sampling'
 import { saveAgentRequest } from '@/lib/agent-settings'
 import { validateAgentDefinition } from '@/lib/agent-settings-validation'
 import {
@@ -210,6 +216,108 @@ function ResponseSchemaField({
 				</Alert>
 			)}
 		</Field>
+	)
+}
+
+export interface StopSequencesFieldViewProps {
+	idPrefix: string
+	value: readonly string[]
+	disabled?: boolean
+	errors?: Array<{ message?: string }>
+	onChange: (next: string[]) => void
+}
+
+/** Applies one entry's blur: trims it, or rejects (removes) it when blank after trimming. */
+export function blurStopSequenceEntry(
+	entries: readonly string[],
+	index: number,
+	raw: string,
+): string[] {
+	const normalized = normalizeStopSequences([raw])
+	const next = [...entries]
+	if (normalized.length === 0) next.splice(index, 1)
+	else next[index] = normalized[0]
+	return next
+}
+
+/** Presentational Stop sequences control, exported so its rendered markup can be tested without a form. */
+export function StopSequencesFieldView({
+	idPrefix,
+	value,
+	disabled = false,
+	errors,
+	onChange,
+}: StopSequencesFieldViewProps) {
+	const problems = value.map((sequence) => stopSequenceProblem(sequence))
+
+	function replaceEntry(index: number, next: string) {
+		const copy = [...value]
+		copy[index] = next
+		onChange(copy)
+	}
+
+	function removeEntry(index: number) {
+		onChange(value.filter((_, i) => i !== index))
+	}
+
+	function blurEntry(index: number, raw: string) {
+		const next = blurStopSequenceEntry(value, index, raw)
+		const changed = next.length !== value.length || next.some((entry, i) => entry !== value[i])
+		if (changed) onChange(next)
+	}
+
+	return (
+		<div className="mt-3 flex flex-col gap-2">
+			<FieldLabel htmlFor={value.length > 0 ? `${idPrefix}-0` : undefined}>
+				Stop sequences
+			</FieldLabel>
+			<FieldDescription>{STOP_SEQUENCES_HINT}</FieldDescription>
+			{value.map((sequence, i) => {
+				const problem = problems[i]
+				const id = `${idPrefix}-${i}`
+				return (
+					<Field key={i} data-invalid={!!problem}>
+						<FieldLabel htmlFor={id} className="sr-only">
+							Stop sequence {i + 1}
+						</FieldLabel>
+						<div className="flex items-center gap-2">
+							<Input
+								id={id}
+								value={sequence}
+								placeholder={i === 0 ? 'e.g. STOP' : undefined}
+								aria-invalid={!!problem}
+								disabled={disabled}
+								onChange={(e) => replaceEntry(i, e.target.value)}
+								onBlur={(e) => blurEntry(i, e.target.value)}
+							/>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon"
+								disabled={disabled}
+								aria-label={`Remove stop sequence ${i + 1}`}
+								onClick={() => removeEntry(i)}
+							>
+								<Trash2Icon />
+							</Button>
+						</div>
+						{problem && <FieldError>{problem}</FieldError>}
+					</Field>
+				)
+			})}
+			<Field orientation="horizontal">
+				<Button
+					type="button"
+					variant="outline"
+					disabled={disabled || value.length >= MAX_STOP_SEQUENCES}
+					onClick={() => onChange([...value, ''])}
+				>
+					<PlusIcon />
+					Add stop sequence
+				</Button>
+			</Field>
+			{errors && errors.length > 0 && <FieldError errors={errors} />}
+		</div>
 	)
 }
 
@@ -448,6 +556,22 @@ export function AgentSettingsForm({
 												</form.Field>
 											))}
 										</div>
+										<form.Field name="model.sampling.stopSequences">
+											{(field) => {
+												const errors = field.state.meta.errors.map((e) =>
+													typeof e === 'string' ? { message: e } : e,
+												) as Array<{ message?: string }>
+												return (
+													<StopSequencesFieldView
+														idPrefix="sampling-stopSequences"
+														value={field.state.value}
+														disabled={disabled}
+														errors={errors}
+														onChange={field.handleChange}
+													/>
+												)
+											}}
+										</form.Field>
 										{chatEff.clamped.length > 0 && (
 											<p className="mt-2 text-amber-700 text-xs dark:text-amber-400">
 												Clamped on the chat model ({modelId}): {chatEff.clamped.join(', ')}
