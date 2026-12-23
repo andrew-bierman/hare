@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 41 |
-| `partial` | 4 |
+| `exposed` | 42 |
+| `partial` | 3 |
 | `planned` | 31 |
 | `proposed` | 6 |
 | `platform` | 98 |
 | `excluded` | 21 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **41 / 82 (50.0%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **42 / 82 (51.2%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -55,7 +55,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `Think.session` | `session.*` | Chat tab → Compaction | exposed (`compaction.enabled`, `compactAfterTokens`, `keepRecentTokens`, `overflowGuardTokens` via `configureSession` / `#applyRuntimeSettings`; effective values in the section footer and in `getSettings().agent.compaction`) |
 | `Think.workspace` | `tools.workspace` | Tools tab → Workspace (Off / Ask / Always) | exposed (toggles workspace tools and approval mode in `#turnTools`; DO storage backend is platform) |
 | `Think.includeMcpTools` | — | — | platform (always true; per-server tools flow through `#turnTools`, tool search, and `mcp.servers[].approval`) |
-| `Think.waitForMcpConnections` | `mcp.connectTimeoutMs` | — | partial: field exists & `HareChat` waits via `this.mcp.waitForConnections` (`#syncMcp` + `beforeTurn`), **no Settings UI control** |
+| `Think.waitForMcpConnections` | `mcp.connectTimeoutMs` | MCP tab → Connect timeout (ms) | exposed (`HareChat` waits via `this.mcp.waitForConnections` in `#syncMcp` + `beforeTurn`; Settings shows the effective value; `mcp.connectTimeoutMs` not yet in `settings-spec.ts`) |
 | `Think.extensionLoader` | — | — | platform (withheld in `WITHHELD_KEYS`; C-code `LimitedLoader` wraps `env.LOADER`) |
 | `Think.extensionManager` | — | — | platform (internal Think manager created when `extensionLoader` is set) |
 | `Think.hookTimeout` | — | — | platform (withheld in `WITHHELD_KEYS`; fixed safety bound for extension hooks) |
@@ -264,7 +264,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `Think.storeTools` | `platform` | `user's own worker via hare-connect` | Control tool-payload tracing in a BYO `Think` Worker on the user's account. |
 | `Think.harness` | `platform` | `none yet` | Internal `ThinkHarness` runtime handle; not a configuration surface. |
 | `Think.includeMcpTools` | `platform` | `user's own worker via hare-connect` | Override `includeMcpTools` directly in a BYO `Think` Worker. |
-| `Think.waitForMcpConnections` | `partial` | `declarative` | Set `mcp.connectTimeoutMs` (0–15,000 ms) in `AgentDefinitionV1` via `/api/v1` or `/mcp` `saveAgentVersion`. |
 | `Think.extensionLoader` | `platform` | `sandboxed code` | Platform `LimitedLoader` backs sandboxed Dynamic Worker extensions in `C-code`. |
 | `Think.extensionManager` | `platform` | `none yet` | Internal `ExtensionManager` handle constructed by Think. |
 | `Think.hookTimeout` | `platform` | `user's own worker via hare-connect` | Set custom `hookTimeout` bounds on a BYO `Think` Worker. |
