@@ -52,6 +52,25 @@ type ProviderOptionCall = {
 	providerOptions: LegProviderOptions | null
 }
 
+type SamplingCall = {
+	modelId: string
+	call: 'generate' | 'stream'
+	sampling: Record<string, number | string[]>
+}
+
+/** Sampling settings each stub model call received, per agent instance; unset ones are left out. */
+const samplingCalls = new Map<string, SamplingCall[]>()
+
+const SAMPLING_CALL_KEYS = [
+	'temperature',
+	'topP',
+	'maxOutputTokens',
+	'presencePenalty',
+	'frequencyPenalty',
+	'seed',
+	'stopSequences',
+] as const
+
 /** Provider options each stub model call received, per agent instance. */
 const providerOptionCalls = new Map<string, ProviderOptionCall[]>()
 
@@ -94,6 +113,23 @@ function recordProviderOptions(
 	providerOptionCalls.set(instanceName, calls)
 }
 
+function recordSampling(options: {
+	instanceName: string
+	call: SamplingCall['call']
+	modelId: string
+	settings: Record<string, unknown>
+}) {
+	const { instanceName, call, modelId, settings } = options
+	const sampling: SamplingCall['sampling'] = {}
+	for (const key of SAMPLING_CALL_KEYS) {
+		const value = settings[key]
+		if (value !== undefined) sampling[key] = value as number | string[]
+	}
+	const calls = samplingCalls.get(instanceName) ?? []
+	calls.push({ modelId, call, sampling })
+	samplingCalls.set(instanceName, calls)
+}
+
 function stubModel(
 	spec: ModelSpec,
 	instanceName: string,
@@ -107,6 +143,7 @@ function stubModel(
 		supportedUrls: {},
 		async doGenerate(options: { providerOptions?: LegProviderOptions }) {
 			recordProviderOptions(instanceName, 'generate', legId, options?.providerOptions)
+			recordSampling({ instanceName, call: 'generate', modelId: legId, settings: { ...options } })
 			stubCalls.summaries++
 			const delayMs = summaryStub.delayMs
 			const fail = summaryStub.fail
@@ -131,6 +168,7 @@ function stubModel(
 			providerOptions?: LegProviderOptions
 		}) {
 			recordProviderOptions(instanceName, 'stream', legId, options.providerOptions)
+			recordSampling({ instanceName, call: 'stream', modelId: legId, settings: { ...options } })
 			stubCalls.stream++
 			const system = options.prompt
 				.filter((m) => m.role === 'system')
@@ -394,6 +432,34 @@ export class HareChat extends ProductionHareChat {
 	/** Every stub model call this instance made, with the provider options the provider received. */
 	providerOptionCallsForTest(): ProviderOptionCall[] {
 		return [...(providerOptionCalls.get(this.name) ?? [])]
+	}
+
+	/** Every stub model call this instance made, with the sampling settings the provider received. */
+	samplingCallsForTest(): SamplingCall[] {
+		return [...(samplingCalls.get(this.name) ?? [])]
+	}
+
+	/** The loop settings Think reads from this instance. */
+	loopSettingsForTest() {
+		return {
+			maxSteps: this.maxSteps,
+			stallTimeoutMs: this.chatStreamStallTimeoutMs,
+			messageConcurrency: this.messageConcurrency,
+			contextOverflow: this.contextOverflow ?? null,
+		}
+	}
+
+	/** A context block as the model's next turn reads it, or null when the agent has no such block. */
+	contextBlockForTest(label: string) {
+		const block = this.context.getBlock(label)
+		return block && { content: block.content, writable: block.writable }
+	}
+
+	/** The stored context block rows, without the prompt snapshots Think keeps beside them. */
+	contextBlockRowsForTest() {
+		return this.sql<{ label: string; content: string }>`
+			select label, content from cf_agents_context_blocks order by label
+		`.filter((row) => !row.label.startsWith('_system_prompt'))
 	}
 
 	/** Runs the registered compaction function over messages, as Think would when it decides to compact. */
