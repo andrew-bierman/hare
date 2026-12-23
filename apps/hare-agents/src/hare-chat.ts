@@ -110,7 +110,7 @@ import {
 } from 'agents/agent-tools'
 import { Browser, browserRun } from 'agents/browser'
 import { browserTool } from 'agents/browser/ai-sdk'
-import type { ContextConfig } from 'agents/context'
+import { AgentContextProvider, type ContextConfig } from 'agents/context'
 import {
 	type DeclaredScheduleContext,
 	type DeclaredScheduleExpression,
@@ -146,6 +146,7 @@ import {
 } from 'ai'
 import { z } from 'zod'
 import { withoutScreenshots } from './browser'
+import { contextBlockKey, seededBlockProvider } from './context-blocks'
 import {
 	buildAIOptions,
 	DEFAULT_GATEWAY_HEADERS,
@@ -804,7 +805,8 @@ export class HareChat extends VoiceThink<Env> {
 			? {
 					reactive: true,
 					...(compaction.overflowGuardTokens !== null && {
-						proactive: { maxInputTokens: compaction.overflowGuardTokens },
+						// Think fires at `headroom` (0.9 by default) of the limit; 1 makes it the number Settings shows.
+						proactive: { maxInputTokens: compaction.overflowGuardTokens, headroom: 1 },
 					}),
 				}
 			: undefined
@@ -1272,7 +1274,17 @@ export class HareChat extends VoiceThink<Env> {
 				label: block.label,
 				description: block.description,
 				maxTokens: block.maxTokens,
-				...(!block.writable && { provider: { get: async () => block.initial } }),
+				...(block.writable
+					? block.initial && {
+							provider: seededBlockProvider({
+								store: new AgentContextProvider(
+									this,
+									contextBlockKey({ label: block.label, sessionId: this.session.sessionId }),
+								),
+								initial: block.initial,
+							}),
+						}
+					: { provider: { get: async () => block.initial } }),
 			})
 		}
 		return blocks
@@ -1401,7 +1413,8 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		const tracing = this.#tracingInstance
 		const result = await generateText({
-			model: this.languageModel(this.#spec(fallback, null, false)),
+			// Sampling shapes the agent's replies. A summary must not end at a user's stop sequence or output cap.
+			model: this.languageModel({ ...this.#spec(fallback, null, false), sampling: undefined }),
 			prompt,
 			abortSignal: AbortSignal.timeout(COMPACTION_SUMMARY_TIMEOUT_MS),
 			...(tracing && {
