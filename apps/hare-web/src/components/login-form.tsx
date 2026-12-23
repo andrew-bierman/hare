@@ -17,6 +17,7 @@ import { authClient } from '@/lib/auth-client'
 export interface LoginFormProps extends React.ComponentProps<'div'> {
 	error?: string
 	githubConfigured?: boolean
+	appleConfigured?: boolean
 	emailPasswordEnabled?: boolean
 }
 
@@ -24,6 +25,7 @@ export function LoginForm({
 	className,
 	error,
 	githubConfigured = true,
+	appleConfigured = false,
 	emailPasswordEnabled = false,
 	...props
 }: LoginFormProps) {
@@ -35,11 +37,11 @@ export function LoginForm({
 	const [password, setPassword] = useState('')
 	const [formError, setFormError] = useState<string | null>(null)
 
-	async function signInWithGithub() {
+	async function signInWithSocial(provider: 'github' | 'apple') {
 		setPending(true)
 		setFormError(null)
 		await authClient.signIn.social({
-			provider: 'github',
+			provider,
 			callbackURL: '/',
 			errorCallbackURL: '/sign-in',
 		})
@@ -76,6 +78,7 @@ export function LoginForm({
 		: 'Hare is invite-only while billing is being built.'
 
 	const showGithub = githubConfigured || !emailPasswordEnabled
+	const showApple = appleConfigured
 
 	const displayedError =
 		formError ??
@@ -158,7 +161,7 @@ export function LoginForm({
 								</FieldGroup>
 							</form>
 						) : null}
-						{emailPasswordEnabled && showGithub ? (
+						{emailPasswordEnabled && (showGithub || showApple) ? (
 							<FieldSeparator>Or continue with</FieldSeparator>
 						) : null}
 						{showGithub ? (
@@ -167,7 +170,7 @@ export function LoginForm({
 									variant="outline"
 									type="button"
 									disabled={pending}
-									onClick={signInWithGithub}
+									onClick={() => signInWithSocial('github')}
 								>
 									<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
 										<path
@@ -176,6 +179,24 @@ export function LoginForm({
 										/>
 									</svg>
 									Continue with GitHub
+								</Button>
+							</Field>
+						) : null}
+						{showApple ? (
+							<Field>
+								<Button
+									variant="outline"
+									type="button"
+									disabled={pending}
+									onClick={() => signInWithSocial('apple')}
+								>
+									<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
+										<path
+											d="M16.365 1.43c0 1.14-.42 2.2-1.26 3.02-.84.83-1.86 1.3-2.98 1.22-.02-1.12.44-2.18 1.26-3 .82-.82 1.88-1.28 2.98-1.24zM20.6 17.15c-.54 1.24-.8 1.8-1.5 2.9-.98 1.5-2.36 3.37-4.07 3.38-1.52.02-1.9-.98-3.95-.96-2.05.01-2.47.99-3.98.97-1.71-.02-3.02-1.7-4-3.2-2.74-4.2-3.03-9.13-1.34-11.75 1.2-1.86 3.1-2.95 4.88-2.95 1.82 0 2.96.99 4.46.99 1.46 0 2.35-.99 4.45-.99 1.59 0 3.27.86 4.47 2.36-3.93 2.15-3.3 7.76.58 9.25z"
+											fill="currentColor"
+										/>
+									</svg>
+									Continue with Apple
 								</Button>
 							</Field>
 						) : null}

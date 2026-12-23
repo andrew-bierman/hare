@@ -27,6 +27,7 @@ function SignIn() {
 				<LoginForm
 					error={error}
 					githubConfigured={config.githubConfigured}
+					appleConfigured={config.appleConfigured}
 					emailPasswordEnabled={config.emailPasswordEnabled}
 				/>
 			</div>

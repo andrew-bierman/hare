@@ -85,6 +85,7 @@ export interface OperationDeps {
 	signInConfig?: {
 		mode: 'hosted' | 'self'
 		githubConfigured: boolean
+		appleConfigured: boolean
 		emailPasswordEnabled: boolean
 	}
 	/** Signs a connect token for a verified org member (implemented by hare-web using Better Auth). */

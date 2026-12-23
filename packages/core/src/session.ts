@@ -190,6 +190,7 @@ export const getSignInConfigOp = defineOperation({
 		return {
 			mode: ctx.mode ?? 'hosted',
 			githubConfigured: false,
+			appleConfigured: false,
 			emailPasswordEnabled: ctx.mode === 'self',
 		}
 	},

@@ -103,6 +103,7 @@ export type SetOrgVoiceInput = z.infer<typeof SetOrgVoiceInput>
 export const SignInConfigOutput = z.object({
 	mode: z.enum(['hosted', 'self']),
 	githubConfigured: z.boolean(),
+	appleConfigured: z.boolean(),
 	emailPasswordEnabled: z.boolean(),
 })
 export type SignInConfig = z.infer<typeof SignInConfigOutput>
