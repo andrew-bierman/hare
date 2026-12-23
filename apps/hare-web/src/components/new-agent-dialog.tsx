@@ -44,6 +44,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { agentsQuery, createAgentRequest, newAgentOptionsQuery } from '@/lib/agent-queries'
 import { formatTokenPrice } from '@/lib/format'
+import { modelSourceLabel } from '@/lib/model-source'
 import { browserTimeZone } from '@/lib/usage'
 
 export function NewAgentDialog({ orgId }: { orgId: string }) {
@@ -189,8 +190,8 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 									onChange={field.handleChange}
 								/>
 								<FieldDescription>
-									Priced Workers AI and AI Gateway catalog models with tool calling. Usage is
-									charged at these rates.
+									Workers AI and AI Gateway models that call tools. Prices are catalog rates, before
+									any markup your organization is charged.
 								</FieldDescription>
 								<FieldError errors={field.state.meta.errors} />
 							</Field>
@@ -240,7 +241,7 @@ function ModelCombobox(props: { models: Model[]; value: string; onChange: (id: s
 			</PopoverTrigger>
 			<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
 				<Command>
-					<CommandInput placeholder="Search models..." />
+					<CommandInput placeholder="Search models..." className="text-base md:text-sm" />
 					<CommandList>
 						<CommandEmpty>No model found.</CommandEmpty>
 						<CommandGroup>
@@ -256,7 +257,9 @@ function ModelCombobox(props: { models: Model[]; value: string; onChange: (id: s
 									<div className="flex min-w-0 flex-1 flex-col">
 										<span className="truncate">{model.label}</span>
 										<span className="truncate text-xs text-muted-foreground">
-											{formatTokenPrice(model.price)}
+											{[modelSourceLabel(model.id), formatTokenPrice(model.price)]
+												.filter(Boolean)
+												.join(' · ')}
 										</span>
 									</div>
 									<CheckIcon

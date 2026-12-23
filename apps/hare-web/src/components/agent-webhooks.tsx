@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckIcon, CopyIcon, RefreshCwIcon, Trash2Icon, WebhookIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { ConfirmButton } from '@/components/confirm-button'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { LocalDateTime } from '@/components/local-time'
 import { Badge } from '@/components/ui/badge'
@@ -129,9 +130,16 @@ export function AgentWebhooks({
 					<WebhookIcon />
 					<AlertTitle>Copy your signing secret now</AlertTitle>
 					<AlertDescription className="space-y-2">
-						<p>This secret is shown only once and cannot be retrieved again.</p>
+						<p>This secret is shown only once. Leaving this tab hides it for good.</p>
 						<div className="flex items-center gap-2">
-							<Input readOnly value={revealedSecret} className="font-mono text-xs" />
+							<Input
+								readOnly
+								value={revealedSecret}
+								aria-label="Signing secret"
+								autoComplete="off"
+								spellCheck={false}
+								className="font-mono md:text-xs"
+							/>
 							<Button
 								type="button"
 								variant="outline"
@@ -142,6 +150,14 @@ export function AgentWebhooks({
 								{copied === 'secret' ? <CheckIcon /> : <CopyIcon />}
 							</Button>
 						</div>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={() => setRevealedSecret(null)}
+						>
+							I&apos;ve saved it
+						</Button>
 					</AlertDescription>
 				</Alert>
 			)}
@@ -163,7 +179,7 @@ export function AgentWebhooks({
 					<Field>
 						<FieldLabel>Endpoint URL</FieldLabel>
 						<div className="flex items-center gap-2">
-							<Input readOnly value={endpoint.url ?? ''} className="font-mono text-xs" />
+							<Input readOnly value={endpoint.url ?? ''} className="font-mono md:text-xs" />
 							<Button
 								type="button"
 								variant="outline"
@@ -196,24 +212,23 @@ export function AgentWebhooks({
 
 					{canEdit && (
 						<div className="flex flex-wrap items-center gap-2">
-							<Button
-								type="button"
+							<ConfirmButton
+								label="Rotate secret"
+								icon={<RefreshCwIcon />}
 								variant="outline"
-								disabled={rotate.isPending}
-								onClick={() => rotate.mutate()}
-							>
-								{rotate.isPending ? <Spinner /> : <RefreshCwIcon />}
-								Rotate secret
-							</Button>
-							<Button
-								type="button"
-								variant="destructive"
-								disabled={remove.isPending}
-								onClick={() => remove.mutate()}
-							>
-								{remove.isPending ? <Spinner /> : <Trash2Icon />}
-								Delete endpoint
-							</Button>
+								title="Rotate the signing secret?"
+								description="The current secret stops working right away. Senders are rejected until you give them the new one."
+								pending={rotate.isPending}
+								onConfirm={() => rotate.mutate()}
+							/>
+							<ConfirmButton
+								label="Delete endpoint"
+								icon={<Trash2Icon />}
+								title="Delete this webhook endpoint?"
+								description="Its URL and signing secret stop working right away. This cannot be undone."
+								pending={remove.isPending}
+								onConfirm={() => remove.mutate()}
+							/>
 						</div>
 					)}
 				</FieldGroup>

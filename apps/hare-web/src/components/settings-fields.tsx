@@ -40,7 +40,14 @@ function TextField({
 	hint,
 	multiline,
 	...input
-}: Labelled & { multiline?: boolean; placeholder?: string; rows?: number }) {
+}: Labelled & {
+	multiline?: boolean
+	placeholder?: string
+	rows?: number
+	autoCapitalize?: 'none'
+	autoCorrect?: 'off'
+	spellCheck?: boolean
+}) {
 	const { field, invalid, errors } = useFieldState<string>()
 	const id = useId()
 	const props = {
@@ -75,7 +82,15 @@ function NumberField({
 	step,
 	min,
 	max,
-}: Labelled & { scale?: number; step?: number; min?: number; max?: number }) {
+	inputMode = 'numeric',
+}: Labelled & {
+	scale?: number
+	step?: number
+	min?: number
+	max?: number
+	/** `decimal` for a field that takes fractions: the iPhone `numeric` keypad has no decimal key. */
+	inputMode?: 'numeric' | 'decimal'
+}) {
 	const { field, invalid, errors } = useFieldState<number>()
 	const id = useId()
 	return (
@@ -84,7 +99,7 @@ function NumberField({
 			<Input
 				id={id}
 				type="number"
-				inputMode="numeric"
+				inputMode={inputMode}
 				{...scaledNumberInput({ min, max, step, scale })}
 				value={Number.isNaN(field.state.value) ? '' : field.state.value / scale}
 				aria-invalid={invalid}
