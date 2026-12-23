@@ -170,3 +170,30 @@ test('connect-token failure in Schedules or Memory tabs stays inline without cra
 	await expect(page.getByText('Could not load memory')).toBeVisible()
 	await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
 })
+
+test('navigating to All settings does not log out or hard-error when /api/v1/admin/me or /api/auth/get-session fails transiently', async ({
+	page,
+	member: _,
+}) => {
+	const agentId = await createAgent(page)
+	await page.goto(`/chat/${agentId}`)
+	await page.route('**/api/v1/admin/me', (route) =>
+		route.fulfill({
+			status: 500,
+			contentType: 'application/json',
+			body: JSON.stringify({ error: 'INTERNAL_SERVER_ERROR', message: 'Transient error' }),
+		}),
+	)
+	await page.route('**/api/auth/get-session', (route) =>
+		route.fulfill({
+			status: 429,
+			contentType: 'application/json',
+			body: JSON.stringify({ message: 'Rate limit exceeded' }),
+		}),
+	)
+
+	await page.getByRole('button', { name: 'Configure' }).click()
+	await page.getByRole('link', { name: 'All settings' }).click()
+	await expect(page).toHaveURL(new RegExp(`/settings/${agentId}$`))
+	await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
+})

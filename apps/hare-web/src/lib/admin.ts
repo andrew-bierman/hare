@@ -13,6 +13,12 @@ export async function getIsPlatformAdmin(): Promise<boolean> {
 	return res.isPlatformAdmin
 }
 
+export const isPlatformAdminQuery = queryOptions({
+	queryKey: ['admin', 'me'] as const,
+	queryFn: getIsPlatformAdmin,
+	staleTime: 5 * 60_000,
+})
+
 export const adminOrgsQuery = queryOptions({
 	queryKey: ['admin', 'orgs'] as const,
 	queryFn: async () => unwrap(await (await apiClient()).v1.admin.orgs.get()),

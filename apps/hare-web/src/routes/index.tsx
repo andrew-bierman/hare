@@ -2,16 +2,19 @@ import { createFileRoute } from '@tanstack/react-router'
 import { AppShell } from '@/components/app-shell'
 import { HomeDashboard } from '@/components/home-dashboard'
 import { LandingPage } from '@/components/landing-page'
-import { getIsPlatformAdmin } from '@/lib/admin'
+import { isPlatformAdminQuery } from '@/lib/admin'
 import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
 import { getLandingData } from '@/lib/landing'
-import { getSession } from '@/lib/session'
+import { sessionQuery } from '@/lib/session'
 import { dailySpendQuery, usageSummaryQuery } from '@/lib/usage'
 
 export const Route = createFileRoute('/')({
-	beforeLoad: async () => {
-		const session = await getSession()
-		return { session, isPlatformAdmin: session ? await getIsPlatformAdmin() : false }
+	beforeLoad: async ({ context }) => {
+		const session = await context.queryClient.ensureQueryData(sessionQuery)
+		const isPlatformAdmin = session
+			? await context.queryClient.ensureQueryData(isPlatformAdminQuery).catch(() => false)
+			: false
+		return { session, isPlatformAdmin }
 	},
 	loader: async ({ context }) => {
 		if (context.session) {

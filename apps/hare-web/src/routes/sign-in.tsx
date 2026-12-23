@@ -11,7 +11,10 @@ export const Route = createFileRoute('/sign-in')({
 		error: typeof search.error === 'string' ? search.error : undefined,
 	}),
 	beforeLoad: async ({ search }) => {
-		if (!('client_id' in search) && (await getSession())) throw redirect({ to: '/' })
+		if (!('client_id' in search)) {
+			const session = await getSession().catch(() => null)
+			if (session) throw redirect({ to: '/' })
+		}
 	},
 	loader: () => getSignInConfig(),
 	component: SignIn,
