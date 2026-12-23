@@ -1062,6 +1062,14 @@ export function AgentSettingsForm({
 								<form.AppField name="loop.stallTimeoutMs">
 									{(f) => <f.NumberField {...LOOP_FIELDS.stallTimeoutMs} />}
 								</form.AppField>
+								<form.AppField name="loop.sendReasoning">
+									{(f) => (
+										<f.SwitchField
+											label="Send reasoning"
+											hint="Stream the model's thinking to the chat while it works."
+										/>
+									)}
+								</form.AppField>
 							</FieldGroup>
 						</FieldSet>
 						<FieldSeparator className="my-6" />
