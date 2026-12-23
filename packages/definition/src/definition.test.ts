@@ -41,7 +41,7 @@ describe('AgentDefinitionV1', () => {
 			keepRecentTokens: 20_000,
 			overflowGuardTokens: 100_000,
 		})
-		expect(def.loop.messageConcurrency).toBe('queue')
+		expect(def.loop).toEqual({ maxSteps: 20, stallTimeoutMs: 180_000, messageConcurrency: 'queue' })
 		expect(def.tools.maxResultChars).toBe(8_000)
 		expect(def.tools.approval).toEqual({
 			webSearch: 'always',
@@ -94,7 +94,10 @@ describe('AgentDefinitionV1', () => {
 	it.each([
 		['model id', { model: { id: 'gpt-4o' } }],
 		['effort', { model: { id: '@cf/a/b', reasoningEffort: 'turbo' } }],
-		['maxSteps', { loop: { maxSteps: 26 } }],
+		['maxSteps above max', { loop: { maxSteps: 201 } }],
+		['maxSteps below min', { loop: { maxSteps: 0 } }],
+		['stallTimeoutMs below min', { loop: { stallTimeoutMs: 9_999 } }],
+		['stallTimeoutMs above max', { loop: { stallTimeoutMs: 1_800_001 } }],
 		['concurrency', { loop: { messageConcurrency: 'drop' } }],
 		['overflow guard in the gap', { session: { overflowGuardTokens: 500 } }],
 		['http MCP url', { mcp: { servers: [{ name: 'x', url: 'http://example.com' }] } }],
@@ -127,15 +130,25 @@ describe('AgentDefinitionV1', () => {
 		expect(AgentDefinitionV1.safeParse({ ...minimal, ...patch }).success).toBe(false)
 	})
 
-	it('accepts the bounds and a disabled overflow guard', () => {
+	it('accepts the upper loop bounds and a disabled overflow guard', () => {
 		const def = parseDefinition({
 			...minimal,
-			loop: { maxSteps: 25 },
+			loop: { maxSteps: 200, stallTimeoutMs: 1_800_000 },
 			session: { overflowGuardTokens: 0 },
 			timezone: 'America/New_York',
 		})
-		expect(def.loop.maxSteps).toBe(25)
+		expect(def.loop.maxSteps).toBe(200)
+		expect(def.loop.stallTimeoutMs).toBe(1_800_000)
 		expect(def.session.overflowGuardTokens).toBe(0)
+	})
+
+	it('accepts the lower loop bounds', () => {
+		const def = parseDefinition({
+			...minimal,
+			loop: { maxSteps: 1, stallTimeoutMs: 10_000 },
+		})
+		expect(def.loop.maxSteps).toBe(1)
+		expect(def.loop.stallTimeoutMs).toBe(10_000)
 	})
 
 	it('accepts Workers AI and AI Gateway catalog model ids only', () => {

@@ -85,10 +85,10 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "loop.maxSteps": {
       "props": {
         "disabled": false,
-        "hint": "Model calls and tool rounds, 1–25.",
+        "hint": "Model calls and tool rounds, 1–200.",
         "integer": true,
         "label": "Steps per turn",
-        "max": 25,
+        "max": 200,
         "min": 1,
         "scale": 1,
         "step": 1,
@@ -134,10 +134,10 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "loop.stallTimeoutMs": {
       "props": {
         "disabled": false,
-        "hint": "A turn with no progress for this long is stopped.",
+        "hint": "A turn with no progress for 10–1800 seconds is stopped.",
         "integer": true,
         "label": "Stall timeout (seconds)",
-        "max": 300000,
+        "max": 1800000,
         "min": 10000,
         "scale": 1000,
         "step": 5,

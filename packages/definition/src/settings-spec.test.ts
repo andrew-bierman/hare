@@ -72,6 +72,25 @@ describe('buildSettingsSpec', () => {
 			props: { scale: 1000, step: 5, integer: true },
 		})
 
+		expect(spec.elements['loop.maxSteps']).toMatchObject({
+			type: 'Stepper',
+			props: { min: 1, max: 200, scale: 1, step: 1, integer: true, label: 'Steps per turn' },
+		})
+		expect(spec.elements['loop.maxSteps']?.props.hint).toContain('1–200')
+
+		expect(spec.elements['loop.stallTimeoutMs']).toMatchObject({
+			type: 'Stepper',
+			props: {
+				min: 10_000,
+				max: 1_800_000,
+				scale: 1000,
+				step: 5,
+				integer: true,
+				label: 'Stall timeout (seconds)',
+			},
+		})
+		expect(spec.elements['loop.stallTimeoutMs']?.props.hint).toContain('10–1800 seconds')
+
 		const mcpServers = spec.elements['mcp.servers']
 		expect(mcpServers?.type).toBe('ListEditor')
 		const itemFields = mcpServers?.props.itemFields as Array<{ key: string; kind: string }>

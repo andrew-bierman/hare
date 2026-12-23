@@ -141,8 +141,8 @@ export const AgentDefinitionV1 = z
 			}),
 		loop: z
 			.strictObject({
-				maxSteps: z.number().int().min(1).max(25).default(20),
-				stallTimeoutMs: z.number().int().min(10_000).max(300_000).default(180_000),
+				maxSteps: z.number().int().min(1).max(200).default(20),
+				stallTimeoutMs: z.number().int().min(10_000).max(1_800_000).default(180_000),
 				/** Think's server-side queueing; the client may send while a reply runs (L6). */
 				messageConcurrency: z.enum(MESSAGE_CONCURRENCY).default('queue'),
 			})

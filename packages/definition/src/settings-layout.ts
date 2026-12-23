@@ -278,12 +278,12 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 					{
 						path: 'loop.maxSteps',
 						label: 'Steps per turn',
-						hint: 'Model calls and tool rounds, 1–25.',
+						hint: 'Model calls and tool rounds, 1–200.',
 					},
 					{
 						path: 'loop.stallTimeoutMs',
 						label: 'Stall timeout (seconds)',
-						hint: 'A turn with no progress for this long is stopped.',
+						hint: 'A turn with no progress for 10–1800 seconds is stopped.',
 						scale: 1000,
 						step: 5,
 					},
