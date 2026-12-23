@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly } from '@tanstack/react-router'
 import { Suspense, useState } from 'react'
 import { toast } from 'sonner'
+import { ConfirmButton } from '@/components/confirm-button'
 import { NextRunTime } from '@/components/local-time'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -165,6 +166,7 @@ function SchedulesEditor({
 	})
 
 	const saving = create.isPending || update.isPending
+	const canSubmit = Boolean(!saving && name.trim() && prompt.trim() && scheduleExpr.trim())
 	const submitForm = () => {
 		if (editingId) {
 			update.mutate({
@@ -214,10 +216,16 @@ function SchedulesEditor({
 							)}
 							{canEdit && (
 								<div className="mt-2 flex flex-wrap gap-2">
-									<Button size="sm" variant="outline" onClick={() => startEdit(schedule)}>
+									<Button
+										type="button"
+										size="sm"
+										variant="outline"
+										onClick={() => startEdit(schedule)}
+									>
 										Edit
 									</Button>
 									<Button
+										type="button"
 										size="sm"
 										variant="outline"
 										disabled={update.isPending}
@@ -225,14 +233,14 @@ function SchedulesEditor({
 									>
 										{schedule.enabled ? 'Pause' : 'Resume'}
 									</Button>
-									<Button
+									<ConfirmButton
+										label="Delete"
 										size="sm"
-										variant="destructive"
+										title={`Delete ${schedule.name}?`}
+										description="It will not run again. This cannot be undone."
 										disabled={remove.isPending}
-										onClick={() => remove.mutate(schedule.id)}
-									>
-										Delete
-									</Button>
+										onConfirm={() => remove.mutate(schedule.id)}
+									/>
 								</div>
 							)}
 						</li>
@@ -240,7 +248,14 @@ function SchedulesEditor({
 				</ul>
 			)}
 			{canEdit && (
-				<FieldGroup>
+				<FieldGroup
+					onKeyDown={(e) => {
+						// Inside the agent settings form, Enter in an input would save the agent instead.
+						if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return
+						e.preventDefault()
+						if (canSubmit) submitForm()
+					}}
+				>
 					<Field>
 						<FieldLabel htmlFor="schedule-name">Name</FieldLabel>
 						<Input
@@ -266,6 +281,9 @@ function SchedulesEditor({
 							value={scheduleExpr}
 							onChange={(e) => setScheduleExpr(e.target.value)}
 							placeholder="every day at 09:00"
+							autoCapitalize="none"
+							autoCorrect="off"
+							spellCheck={false}
 						/>
 						<FieldDescription>
 							Supports &quot;every 15 minutes&quot;, &quot;every 2 hours&quot;, &quot;every day at
@@ -281,18 +299,18 @@ function SchedulesEditor({
 							value={timezone}
 							onChange={(e) => setTimezone(e.target.value)}
 							placeholder={defaultTimezone}
+							autoCapitalize="none"
+							autoCorrect="off"
+							spellCheck={false}
 						/>
 					</Field>
 					<div className="flex flex-wrap gap-2">
-						<Button
-							disabled={saving || !name.trim() || !prompt.trim() || !scheduleExpr.trim()}
-							onClick={submitForm}
-						>
+						<Button type="button" disabled={!canSubmit} onClick={submitForm}>
 							{saving && <Spinner />}
 							{editingId ? 'Save schedule' : 'Add schedule'}
 						</Button>
 						{editingId && (
-							<Button variant="outline" disabled={saving} onClick={resetForm}>
+							<Button type="button" variant="outline" disabled={saving} onClick={resetForm}>
 								Cancel
 							</Button>
 						)}

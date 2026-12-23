@@ -90,6 +90,15 @@ describe('chat view', () => {
 		expect(chatErrorKind('unexpected internal bug')).toBe('unknown')
 	})
 
+	it('points to settings when the model can no longer run, whatever its id contains', () => {
+		for (const id of ['@cf/meta/llama-4', 'openai/gpt-502', 'custom-upstream/model']) {
+			const message = `Model ${id} has no catalog price and cannot run turns.`
+			expect(chatErrorKind(message)).toBe('model-unavailable')
+			expect(chatErrorText(message)).toContain('Choose another model')
+			expect(chatErrorText(message)).not.toContain('Try again')
+		}
+	})
+
 	it('keeps busy while server stream, tool continuation, or recovery is active even when status is a stale socket error', () => {
 		expect(chatBusy({ status: 'error', isStreaming: true })).toBe(true)
 		expect(chatBusy({ status: 'error', isServerStreaming: true })).toBe(true)

@@ -103,6 +103,7 @@ import {
 } from '@/lib/agent-sampling'
 import { saveAgentRequest } from '@/lib/agent-settings'
 import { validateAgentDefinition } from '@/lib/agent-settings-validation'
+import { modelSourceLabel } from '@/lib/model-source'
 import {
 	MILESTONE_MODE_OPTIONS,
 	milestoneMode,
@@ -139,7 +140,9 @@ function contextText(tokens: number | null) {
 }
 
 const chatDetails = (m: ChatModel) =>
-	[formatTokenPrice(m.price), contextText(m.contextWindow)].filter(Boolean).join(' · ')
+	[modelSourceLabel(m.id), formatTokenPrice(m.price), contextText(m.contextWindow)]
+		.filter(Boolean)
+		.join(' · ')
 
 /** "$0.015 per 1k characters", or "Price not listed". */
 const voicePrice = (m: VoiceModel) =>
@@ -205,7 +208,7 @@ function ResponseSchemaField({
 				onChange={(e) => handleChange(e.target.value)}
 				disabled={disabled}
 				rows={6}
-				className="font-mono text-xs"
+				className="font-mono md:text-xs"
 				placeholder='{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}'
 			/>
 			<FieldDescription>
@@ -297,6 +300,9 @@ export function StopSequencesFieldView({
 								id={id}
 								value={sequence}
 								placeholder={i === 0 ? 'e.g. STOP' : undefined}
+								autoCapitalize="none"
+								autoCorrect="off"
+								spellCheck={false}
 								aria-invalid={!!problem}
 								disabled={disabled}
 								onChange={(e) => replaceEntry(i, e.target.value)}
@@ -721,7 +727,8 @@ export function AgentSettingsForm({
 															<Input
 																id={`sampling-${item.key}`}
 																type="number"
-																inputMode="decimal"
+																// The iPhone decimal keypad has no minus key.
+																inputMode={item.min < 0 ? undefined : 'decimal'}
 																min={item.min}
 																max={item.max}
 																step={item.step}
@@ -1251,8 +1258,8 @@ export function AgentSettingsForm({
 						<FieldSet disabled={disabled}>
 							<FieldLegend>Model</FieldLegend>
 							<FieldDescription>
-								Workers AI and AI Gateway catalog models that call tools, priced from the live
-								catalog. Changes apply from the next turn.
+								Workers AI and AI Gateway models that call tools. Prices are catalog rates, before
+								any markup your organization is charged. Changes apply from the next turn.
 							</FieldDescription>
 							{modelFields}
 						</FieldSet>
@@ -1270,6 +1277,7 @@ export function AgentSettingsForm({
 											label="Daily spend cap (USD)"
 											hint={`The most this agent may be charged in a day, as billed (markup included). A turn stops after the step that reaches it; 0 stops every turn. ${capResetText}`}
 											step={0.5}
+											inputMode="decimal"
 										/>
 									)}
 								</form.AppField>
@@ -1343,6 +1351,9 @@ export function AgentSettingsForm({
 										<f.TextField
 											label="Agent's timezone: used for reminders and what 'today' means to the agent"
 											hint="IANA name, e.g. America/New_York. Recurring cron schedules run in UTC."
+											autoCapitalize="none"
+											autoCorrect="off"
+											spellCheck={false}
 										/>
 									)}
 								</form.AppField>
@@ -1786,7 +1797,7 @@ function McpServerList({
 						<Item variant="outline" size="sm">
 							<ItemContent className="min-w-0">
 								<ItemTitle>{server.name}</ItemTitle>
-								<ItemDescription className="truncate">
+								<ItemDescription className={status?.error ? 'line-clamp-none' : 'truncate'}>
 									{status?.error ?? server.url}
 								</ItemDescription>
 								<ItemDescription className="text-xs">{mcpApprovalHint(approval)}</ItemDescription>
@@ -1891,6 +1902,9 @@ export function AddMcpServer({
 					id={`${id}-name`}
 					value={name}
 					placeholder="github"
+					autoCapitalize="none"
+					autoCorrect="off"
+					spellCheck={false}
 					aria-invalid={!!nameProblem}
 					onChange={(e) => setName(e.target.value)}
 				/>
@@ -2310,7 +2324,7 @@ function ModelPicker({
 				</PopoverTrigger>
 				<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
 					<Command>
-						<CommandInput placeholder="Search models" />
+						<CommandInput placeholder="Search models" className="text-base md:text-sm" />
 						<CommandList>
 							<CommandEmpty>No offered model matches.</CommandEmpty>
 							<CommandGroup>
@@ -2349,7 +2363,7 @@ function ModelPicker({
 			)}
 			{selected?.deprecationDate && (
 				<FieldDescription>
-					Cloudflare retires {selected.label} on {selected.deprecationDate}.
+					{selected.label} is due to be retired on {selected.deprecationDate}.
 				</FieldDescription>
 			)}
 			{hint && <FieldDescription>{hint}</FieldDescription>}

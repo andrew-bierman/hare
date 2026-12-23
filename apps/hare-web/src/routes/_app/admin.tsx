@@ -430,7 +430,10 @@ function AdminPage() {
 								onChange={(e) => setCapUsd(e.target.value)}
 								placeholder="Leave empty for no cap"
 							/>
-							<FieldDescription>Org-wide daily spend cap in USD (UTC).</FieldDescription>
+							<FieldDescription>
+								Org-wide daily spend cap in USD. Resets at midnight in the organization&apos;s
+								timezone.
+							</FieldDescription>
 						</Field>
 						<Field>
 							<FieldLabel htmlFor="markup-bps">Markup (basis points)</FieldLabel>

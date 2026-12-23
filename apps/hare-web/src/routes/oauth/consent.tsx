@@ -130,8 +130,8 @@ function ConsentPage() {
 			<Card className="w-full max-w-md">
 				<CardHeader>
 					<CardTitle className="flex items-center gap-2 text-lg">
-						<ShieldCheckIcon className="size-5 text-primary" />
-						Authorize {clientName}
+						<ShieldCheckIcon className="size-5 shrink-0 text-primary" />
+						<span className="min-w-0 break-words">Authorize {clientName}</span>
 					</CardTitle>
 					<CardDescription>
 						{activeOrg
