@@ -28,6 +28,8 @@ import {
 	memberRoleForOrg,
 	notifyUser,
 	offeredModels,
+	getOrgProviderKey,
+	getOrgProviderKeyForRequest,
 	type Refusal,
 	type SpendGateDecision,
 	type SubAgentSummary,
@@ -157,6 +159,13 @@ import { z } from 'zod'
 import { withoutScreenshots } from './browser'
 import { contextBlockKey, seededBlockProvider } from './context-blocks'
 import {
+	buildVendorModel,
+	type ByokLeg,
+	type ByokProvider,
+	byokProviderOf,
+	resolveByokLeg,
+} from './byok'
+import {
 	approvalProblem,
 	type CodeExecution,
 	createCodeExecution,
@@ -227,6 +236,8 @@ interface TurnBilling {
 	markupBps: number
 	prices: Map<string, Record<string, number>>
 	modelId: string
+	/** Model ids resolved as BYOK legs this turn; their steps charge `byok_fee` with credential `byok`. */
+	byokModelIds: Set<string>
 }
 
 /** Idle timeout after which an inactive voice call is ended automatically. */
@@ -323,6 +334,10 @@ export interface ModelSpec {
 	eventId?: string
 	maxAttempts?: 1 | 2 | 3 | 4 | 5
 	sessionAffinity?: string
+	/** BYOK leg for the primary model, resolved fail-closed before the turn. */
+	byok?: { provider: ByokProvider; apiKey: string }
+	/** BYOK leg for the fallback model, resolved fail-closed before the turn. */
+	fallbackByok?: { provider: ByokProvider; apiKey: string }
 }
 
 /**
@@ -620,6 +635,8 @@ export class HareChat extends VoiceThink<Env> {
 	#calls = new Map<string, CallMeter>()
 	/** Prices and markup of each running turn, by request id. */
 	#billing = new Map<string, TurnBilling>()
+	/** Last BYOK resolution per model id, so the synchronous `getModel()` can fail closed. */
+	#byokCache = new Map<string, ByokLeg>()
 	/** Steps already charged, by `{turn}:{step}`, so the step gate does not count one twice. */
 	#chargedSteps = new Set<string>()
 	/** Turns that attached `TurnConfig.output`, keyed by requestId. */
@@ -897,7 +914,11 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/** Attached to every gateway log entry; omits null keys and stays within the 10-key limit. */
-	#gatewayMetadata(turn: string | null, origin?: TurnOrigin): GatewayMetadata {
+	#gatewayMetadata(
+		turn: string | null,
+		origin?: TurnOrigin,
+		credential: 'credits' | 'byok' = 'credits',
+	): GatewayMetadata {
 		const { agentId, userId } = this.#identity()
 		const org = this.#loaded?.row.organizationId
 		return {
@@ -907,11 +928,63 @@ export class HareChat extends VoiceThink<Env> {
 			...(turn && { turn }),
 			env: this.env.HARE_ENV,
 			...(origin && { origin }),
-			credential: 'credits',
+			credential,
 		}
 	}
 
-	#spec(model: string, turn: string | null, withFallback: boolean, origin?: TurnOrigin): ModelSpec {
+	/**
+	 * Resolves BYOK legs for `modelIds` against the org's stored keys, fail-closed: once an org
+	 * has a key for a provider, a missing, revoked, or invalid key throws a `ByokError` before
+	 * any model call, so the turn never falls through to Unified Billing credits. An org with
+	 * no stored key for a provider runs on credits, as before.
+	 */
+	async #resolveByokLegs(
+		orgId: string,
+		modelIds: readonly string[],
+	): Promise<Map<string, ByokLeg>> {
+		const db = createDb(this.env.DB)
+		const kek = this.env.BYOK_KEK ?? this.env.WEBHOOK_KEK
+		const resolved = new Map<string, ByokLeg>()
+		for (const id of modelIds) {
+			const provider = byokProviderOf(id)
+			if (!provider) {
+				resolved.set(id, { kind: 'credits' })
+				this.#byokCache.set(id, { kind: 'credits' })
+				continue
+			}
+			const stored = await getOrgProviderKey(db, { organizationId: orgId, provider })
+			if (!stored) {
+				resolved.set(id, { kind: 'credits' })
+				this.#byokCache.set(id, { kind: 'credits' })
+				continue
+			}
+			const leg = await resolveByokLeg(id, async () =>
+				getOrgProviderKeyForRequest(db, {
+					organizationId: orgId,
+					provider,
+					kek: kek ?? '',
+				}),
+			)
+			resolved.set(id, leg)
+			this.#byokCache.set(id, leg)
+		}
+		return resolved
+	}
+
+	/** The BYOK leg for `id` from the last async resolution, or undefined when not resolved. */
+	#cachedByok(id: string): { provider: ByokProvider; apiKey: string } | undefined {
+		const leg = this.#byokCache.get(id)
+		return leg?.kind === 'byok' ? { provider: leg.provider, apiKey: leg.apiKey } : undefined
+	}
+
+	#spec(
+		model: string,
+		turn: string | null,
+		withFallback: boolean,
+		origin?: TurnOrigin,
+		byok?: { provider: ByokProvider; apiKey: string },
+		fallbackByok?: { provider: ByokProvider; apiKey: string },
+	): ModelSpec {
 		const def = this.#loaded?.def ?? DEFAULTS
 		const fallbackId = withFallback ? def.model.fallbackId : undefined
 		const hasFallback = Boolean(fallbackId && fallbackId !== model)
@@ -923,11 +996,13 @@ export class HareChat extends VoiceThink<Env> {
 			sampling: def.model.sampling,
 			providerOptions: def.model.providerOptions,
 			requestTimeoutMs: def.model.requestTimeoutMs,
-			metadata: this.#gatewayMetadata(turn, origin),
+			metadata: this.#gatewayMetadata(turn, origin, byok ? 'byok' : 'credits'),
 			...(turn && { eventId: turn }),
 			// Pin gateway retries to 1 attempt when Hare's fallback chain handles failover.
 			...(hasFallback && { maxAttempts: 1 }),
 			...(def.model.sessionAffinity && { sessionAffinity: this.sessionAffinity }),
+			...(byok && { byok }),
+			...(fallbackByok && { fallbackByok }),
 		}
 	}
 
@@ -943,6 +1018,17 @@ export class HareChat extends VoiceThink<Env> {
 				maxAttempts: spec.maxAttempts,
 			}),
 		)
+		const byok = id === spec.id ? spec.byok : spec.fallbackByok
+		if (byok) {
+			// BYOK legs are vendor model objects with `vendorKey: "request"`: the org's key
+			// rides the request itself, ahead of Unified Billing in the gateway's credential order.
+			const vendor = buildVendorModel(byok.provider, id, byok.apiKey)
+			return ai(vendor, {
+				headers: DEFAULT_GATEWAY_HEADERS,
+				vendorKey: 'request',
+				...(spec.sessionAffinity && { sessionAffinity: spec.sessionAffinity }),
+			})
+		}
 		const effort = spec.efforts[id] ?? PROVIDER_DEFAULT
 		return ai(id as CloudflareLanguageModelId, {
 			headers: DEFAULT_GATEWAY_HEADERS,
@@ -981,12 +1067,26 @@ export class HareChat extends VoiceThink<Env> {
 		const primaryModel = legModel(spec.id)
 		const { id, fallbackId } = spec
 		if (!fallbackId || fallbackId === id) return primaryModel
+		// A BYOK primary fails closed: a missing/revoked/invalid key already threw at resolution,
+		// and a provider failure surfaces instead of silently billing Unified Billing credits.
+		if (spec.byok) return primaryModel
 		return withReasoningFallback(primaryModel, legModel(fallbackId))
 	}
 
 	override getModel(): LanguageModel {
 		const def = this.#loaded?.def ?? DEFAULTS
-		return this.languageModel(this.#spec(def.model.id, null, true))
+		// `beforeTurn` resolves BYOK legs first; this sync path only reuses that resolution.
+		// With no resolution yet, run on credits (the pre-BYOK default).
+		return this.languageModel(
+			this.#spec(
+				def.model.id,
+				null,
+				true,
+				undefined,
+				this.#cachedByok(def.model.id),
+				this.#cachedByok(def.model.fallbackId),
+			),
+		)
 	}
 
 	override getGateway() {
@@ -1215,6 +1315,8 @@ export class HareChat extends VoiceThink<Env> {
 			fallback?: boolean
 			gatewayLogId?: string
 			qty?: Record<string, number>
+			/** `byok` for a BYOK leg (charged as `byok_fee`); defaults to `credits`. */
+			credential?: 'credits' | 'byok'
 		},
 	) {
 		const identity = this.#identity()
@@ -1236,6 +1338,7 @@ export class HareChat extends VoiceThink<Env> {
 			...(input.step !== undefined && { step: input.step }),
 			...(input.model && { model: input.model }),
 			...(input.qty && { qty: input.qty }),
+			...(input.credential && { credential: input.credential }),
 		})
 		if (charged && input.turn) {
 			this.#ensureTurnTable()
@@ -1441,9 +1544,24 @@ export class HareChat extends VoiceThink<Env> {
 			}
 		}
 		const tracing = this.#tracingInstance
+		const byokLegs = loaded
+			? await this.#resolveByokLegs(loaded.row.organizationId, [fallback])
+			: new Map()
+		const fallbackByok = byokLegs.get(fallback)
 		const result = await generateText({
 			// Sampling shapes the agent's replies. A summary must not end at a user's stop sequence or output cap.
-			model: this.languageModel({ ...this.#spec(fallback, null, false), sampling: undefined }),
+			model: this.languageModel({
+				...this.#spec(
+					fallback,
+					null,
+					false,
+					undefined,
+					fallbackByok?.kind === 'byok'
+						? { provider: fallbackByok.provider, apiKey: fallbackByok.apiKey }
+						: undefined,
+				),
+				sampling: undefined,
+			}),
 			prompt,
 			abortSignal: AbortSignal.timeout(COMPACTION_SUMMARY_TIMEOUT_MS),
 			...(tracing && {
@@ -1801,7 +1919,27 @@ export class HareChat extends VoiceThink<Env> {
 	/** Loads the active definition (throwing when the agent may not run) and builds the turn's model. */
 	protected async turnModel(turn: string | null) {
 		const loaded = await this.#load()
-		return { loaded, model: this.languageModel(this.#spec(loaded.def.model.id, turn, true)) }
+		const byokLegs = await this.#resolveByokLegs(loaded.row.organizationId, [
+			loaded.def.model.id,
+			loaded.def.model.fallbackId,
+		])
+		const byokOf = (id: string) => {
+			const leg = byokLegs.get(id)
+			return leg?.kind === 'byok' ? { provider: leg.provider, apiKey: leg.apiKey } : undefined
+		}
+		return {
+			loaded,
+			model: this.languageModel(
+				this.#spec(
+					loaded.def.model.id,
+					turn,
+					true,
+					undefined,
+					byokOf(loaded.def.model.id),
+					byokOf(loaded.def.model.fallbackId),
+				),
+			),
+		}
 	}
 
 	/**
@@ -2804,12 +2942,37 @@ export class HareChat extends VoiceThink<Env> {
 				`Model ${turnModelId} has no catalog price and cannot run turns.`,
 			)
 		}
-		const billing: TurnBilling = { markupBps: bps, prices, modelId: turnModelId }
+		const billing: TurnBilling = {
+			markupBps: bps,
+			prices,
+			modelId: turnModelId,
+			byokModelIds: new Set(),
+		}
 		const allowFallback =
 			!decision.downgraded &&
 			def.model.fallbackId !== turnModelId &&
 			prices.has(def.model.fallbackId)
-		const model = this.languageModel(this.#spec(turnModelId, turn, allowFallback, origin))
+		// Resolve BYOK legs fail-closed before any model call: a missing, revoked, or invalid
+		// key throws here, so the turn never falls through to Unified Billing credits.
+		const byokLegs = await this.#resolveByokLegs(row.organizationId, [
+			turnModelId,
+			...(allowFallback ? [def.model.fallbackId] : []),
+		])
+		const byokOf = (id: string) => {
+			const leg = byokLegs.get(id)
+			return leg?.kind === 'byok' ? { provider: leg.provider, apiKey: leg.apiKey } : undefined
+		}
+		for (const [id, leg] of byokLegs) if (leg.kind === 'byok') billing.byokModelIds.add(id)
+		const model = this.languageModel(
+			this.#spec(
+				turnModelId,
+				turn,
+				allowFallback,
+				origin,
+				byokOf(turnModelId),
+				allowFallback ? byokOf(def.model.fallbackId) : undefined,
+			),
+		)
 		if (turn) {
 			this.#billing.set(turn, billing)
 			this.#ensureTurnTable()
@@ -2893,9 +3056,11 @@ export class HareChat extends VoiceThink<Env> {
 			const model = answeredBy ?? billing.modelId
 			const price = billing.prices.get(model) as TokenPrice | undefined
 			if (price) {
+				const byok = billing.byokModelIds.has(model)
 				const charged = this.#charge(loaded, {
-					meter: 'tokens',
-					ref: `${turn}:${step}:tokens`,
+					// BYOK steps pay the platform fee, not token markup.
+					meter: byok ? 'byok_fee' : 'tokens',
+					ref: `${turn}:${step}:${byok ? 'byok_fee' : 'tokens'}`,
 					cost: tokenCost(usageOf(ctx.usage), price),
 					billing,
 					turn,
@@ -2903,6 +3068,7 @@ export class HareChat extends VoiceThink<Env> {
 					model,
 					fallback: model !== loaded.def.model.id,
 					...(gatewayLogId && { gatewayLogId }),
+					...(byok && { credential: 'byok' as const }),
 				})
 				await charged
 				this.#chargedSteps.add(`${turn}:${step}`)

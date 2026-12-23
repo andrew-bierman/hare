@@ -32,8 +32,12 @@ export {
 } from './catalog'
 export {
 	adjust,
+	byokFeeMicroUsd,
 	catalogPrices,
 	charge,
+	chargeByokFee,
+	DEFAULT_BYOK_FEE_BPS,
+	DEFAULT_BYOK_FEE_FLOOR_MICRO_USD,
 	evaluateSpendGate,
 	grant,
 	type Meter,
@@ -49,6 +53,22 @@ export {
 	spendGate,
 	suspend,
 } from './ledger'
+export {
+	addOrgProviderKey,
+	byokKeyAad,
+	ByokKeyError,
+	deleteOrgProviderKey,
+	getOrgProviderKey,
+	getOrgProviderKeyForRequest,
+	listOrgProviderKeys,
+	type ByokKeyResolution,
+	type ByokKeyTestResult,
+	type OrgProviderKeyMetadata,
+	resolveByokKey,
+	revokeOrgProviderKey,
+	rotateOrgProviderKey,
+	testOrgProviderKey,
+} from './org-provider-keys'
 export {
 	clearMcpServerSecret,
 	getMcpServerSecret,

@@ -1,0 +1,204 @@
+// Core operations for per-org BYOK provider keys (plan §6a). Keys are envelope-encrypted at
+// rest under BYOK_KEK (falling back to WEBHOOK_KEK); plaintext is accepted only in a request
+// body, is never stored, and is never returned — every output is masked metadata (last4 + status).
+import {
+	addOrgProviderKey,
+	deleteOrgProviderKey,
+	type OrgProviderKeyMetadata,
+	rotateOrgProviderKey,
+	testOrgProviderKey,
+	listOrgProviderKeys,
+} from '@hare/data'
+import * as z from 'zod'
+import { defineOperation, OperationError } from './operation'
+import { AGENT_ADMIN_ROLES } from './schemas'
+
+export const OrgProviderKeyMetadataOutput = z.object({
+	id: z.string(),
+	organizationId: z.string(),
+	provider: z.string(),
+	last4: z.string(),
+	status: z.enum(['active', 'revoked']),
+	verifiedAt: z.string().nullable(),
+	rotatedAt: z.string().nullable(),
+	createdBy: z.string().nullable(),
+	createdAt: z.string(),
+	updatedAt: z.string(),
+})
+export type OrgProviderKeyMetadataOutput = z.infer<typeof OrgProviderKeyMetadataOutput>
+
+export const OrgProviderKeyTargetInput = z.object({
+	orgId: z.string().min(1),
+	provider: z.string().trim().min(1).max(64),
+})
+export type OrgProviderKeyTargetInput = z.infer<typeof OrgProviderKeyTargetInput>
+
+export const AddOrgProviderKeyBody = z.object({
+	/** Plaintext provider key; encrypted before storage and never returned. */
+	apiKey: z
+		.string()
+		.trim()
+		.min(1)
+		.refine((value) => !/[\r\n]/.test(value), 'Provider key must be a single line.'),
+})
+export type AddOrgProviderKeyBody = z.infer<typeof AddOrgProviderKeyBody>
+
+export const AddOrgProviderKeyInput = OrgProviderKeyTargetInput.extend(AddOrgProviderKeyBody.shape)
+export type AddOrgProviderKeyInput = z.infer<typeof AddOrgProviderKeyInput>
+
+export const RotateOrgProviderKeyInput = AddOrgProviderKeyInput
+export type RotateOrgProviderKeyInput = z.infer<typeof RotateOrgProviderKeyInput>
+
+export const ListOrgProviderKeysOutput = z.array(OrgProviderKeyMetadataOutput)
+export type ListOrgProviderKeysOutput = z.infer<typeof ListOrgProviderKeysOutput>
+
+export const TestOrgProviderKeyOutput = z.object({
+	ok: z.boolean(),
+	reason: z.enum(['missing', 'revoked', 'invalid', 'decrypt_failed']).optional(),
+})
+export type TestOrgProviderKeyOutput = z.infer<typeof TestOrgProviderKeyOutput>
+
+export const DeleteOrgProviderKeyOutput = z.object({
+	provider: z.string(),
+	deleted: z.boolean(),
+})
+export type DeleteOrgProviderKeyOutput = z.infer<typeof DeleteOrgProviderKeyOutput>
+
+function toOutput(meta: OrgProviderKeyMetadata): OrgProviderKeyMetadataOutput {
+	return {
+		id: meta.id,
+		organizationId: meta.organizationId,
+		provider: meta.provider,
+		last4: meta.last4,
+		status: meta.status,
+		verifiedAt: meta.verifiedAt ? meta.verifiedAt.toISOString() : null,
+		rotatedAt: meta.rotatedAt ? meta.rotatedAt.toISOString() : null,
+		createdBy: meta.createdBy,
+		createdAt: meta.createdAt.toISOString(),
+		updatedAt: meta.updatedAt.toISOString(),
+	}
+}
+
+function requireKek(ctx: { byokKek?: string; webhookKek?: string }): string {
+	const kek = ctx.byokKek?.trim() || ctx.webhookKek?.trim()
+	if (!kek)
+		throw new OperationError(
+			'BAD_REQUEST',
+			'BYOK keys are not configured on this deployment (missing BYOK_KEK).',
+		)
+	return kek
+}
+
+function requireOrg(ctx: { org?: { id: string } }): string {
+	const orgId = ctx.org?.id
+	if (!orgId) throw new OperationError('FORBIDDEN', 'Organization required.')
+	return orgId
+}
+
+export const listOrgProviderKeysOp = defineOperation({
+	name: 'listOrgProviderKeys',
+	summary: 'List an org’s BYOK provider keys (masked metadata only, never plaintext)',
+	permission: { kind: 'org' },
+	mutates: false,
+	http: { method: 'GET', path: '/orgs/:orgId/provider-keys' },
+	input: z.object({ orgId: z.string().min(1) }),
+	output: ListOrgProviderKeysOutput,
+	run: async (ctx, input) => {
+		const orgId = requireOrg(ctx)
+		if (input.orgId !== orgId) throw new OperationError('FORBIDDEN', 'Organization mismatch.')
+		return (await listOrgProviderKeys(ctx.db, { organizationId: orgId })).map(toOutput)
+	},
+})
+
+export const addOrgProviderKeyOp = defineOperation({
+	name: 'addOrgProviderKey',
+	summary: 'Add (or replace) an org’s BYOK key for a provider; plaintext is never returned',
+	permission: { kind: 'org', roles: [...AGENT_ADMIN_ROLES] },
+	mutates: true,
+	http: { method: 'PUT', path: '/orgs/:orgId/provider-keys/:provider' },
+	input: AddOrgProviderKeyInput,
+	output: OrgProviderKeyMetadataOutput,
+	run: async (ctx, input) => {
+		const orgId = requireOrg(ctx)
+		if (input.orgId !== orgId) throw new OperationError('FORBIDDEN', 'Organization mismatch.')
+		return toOutput(
+			await addOrgProviderKey(ctx.db, {
+				organizationId: orgId,
+				provider: input.provider,
+				plaintext: input.apiKey,
+				kek: requireKek(ctx),
+				createdBy: ctx.principal.user.id,
+			}),
+		)
+	},
+})
+
+export const rotateOrgProviderKeyOp = defineOperation({
+	name: 'rotateOrgProviderKey',
+	summary: 'Replace an org’s BYOK key for a provider with a new key; plaintext is never returned',
+	permission: { kind: 'org', roles: [...AGENT_ADMIN_ROLES] },
+	mutates: true,
+	http: { method: 'POST', path: '/orgs/:orgId/provider-keys/:provider/rotate' },
+	input: RotateOrgProviderKeyInput,
+	output: OrgProviderKeyMetadataOutput,
+	run: async (ctx, input) => {
+		const orgId = requireOrg(ctx)
+		if (input.orgId !== orgId) throw new OperationError('FORBIDDEN', 'Organization mismatch.')
+		try {
+			return toOutput(
+				await rotateOrgProviderKey(ctx.db, {
+					organizationId: orgId,
+					provider: input.provider,
+					plaintext: input.apiKey,
+					kek: requireKek(ctx),
+				}),
+			)
+		} catch (error) {
+			if (error instanceof Error && /No BYOK key/.test(error.message))
+				throw new OperationError('NOT_FOUND', error.message)
+			throw error
+		}
+	},
+})
+
+export const testOrgProviderKeyOp = defineOperation({
+	name: 'testOrgProviderKey',
+	summary: 'Validate an org’s stored BYOK key (decrypts in memory, never returns plaintext)',
+	permission: { kind: 'org', roles: [...AGENT_ADMIN_ROLES] },
+	mutates: true,
+	http: { method: 'POST', path: '/orgs/:orgId/provider-keys/:provider/test' },
+	input: OrgProviderKeyTargetInput,
+	output: TestOrgProviderKeyOutput,
+	run: async (ctx, input) => {
+		const orgId = requireOrg(ctx)
+		if (input.orgId !== orgId) throw new OperationError('FORBIDDEN', 'Organization mismatch.')
+		// No provider ping is wired in core yet: a decryptable, non-trivial key is "valid";
+		// routing still fails closed on missing/revoked/undecryptable keys.
+		const result = await testOrgProviderKey(ctx.db, {
+			organizationId: orgId,
+			provider: input.provider,
+			kek: requireKek(ctx),
+			validate: (apiKey) => apiKey.trim().length >= 8,
+		})
+		return result.ok ? { ok: true } : { ok: false, reason: result.reason }
+	},
+})
+
+export const deleteOrgProviderKeyOp = defineOperation({
+	name: 'deleteOrgProviderKey',
+	summary: 'Delete an org’s BYOK key for a provider',
+	permission: { kind: 'org', roles: [...AGENT_ADMIN_ROLES] },
+	mutates: true,
+	http: { method: 'DELETE', path: '/orgs/:orgId/provider-keys/:provider' },
+	input: OrgProviderKeyTargetInput,
+	output: DeleteOrgProviderKeyOutput,
+	run: async (ctx, input) => {
+		const orgId = requireOrg(ctx)
+		if (input.orgId !== orgId) throw new OperationError('FORBIDDEN', 'Organization mismatch.')
+		const deleted = await deleteOrgProviderKey(ctx.db, {
+			organizationId: orgId,
+			provider: input.provider,
+		})
+		return { provider: input.provider, deleted }
+	},
+})

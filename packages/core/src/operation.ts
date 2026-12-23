@@ -76,6 +76,8 @@ export interface OperationDeps {
 	webhookKek?: string
 	/** Base64-encoded 32-byte AES-256-GCM key for MCP header secrets; falls back to `webhookKek`. */
 	mcpSecretKek?: string
+	/** Base64-encoded 32-byte AES-256-GCM key for BYOK provider keys; falls back to `webhookKek`. */
+	byokKek?: string
 	/** Public origin used to construct displayed inbound webhook URLs. */
 	webhookBaseUrl?: string
 	mode?: HareMode
