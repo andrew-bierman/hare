@@ -49,6 +49,38 @@ test('a zero spend cap stops the next turn', async ({ page, member: _ }) => {
 	await expect(page.getByRole('button', { name: 'Details' })).toHaveCount(0)
 })
 
+test('voice key terms are added, removed, and saved with the effective count shown', async ({
+	page,
+	member: _,
+}) => {
+	const agentId = await createAgent(page)
+	await page.goto(`/settings/${agentId}`)
+	await page.getByRole('tab', { name: 'Voice' }).click()
+	const save = page.getByRole('button', { name: 'Save', exact: true })
+	await scrollUntilVisible(page, save)
+	await expect(
+		page.getByText('Effective: no key terms — default speech recognition.'),
+	).toBeVisible()
+
+	await page.getByRole('button', { name: 'Add key term' }).click()
+	await expect(page.getByText('Key term cannot be empty.')).toBeVisible()
+	await expect(save).toBeDisabled()
+	await page.getByLabel('Key term 1', { exact: true }).fill('Nova-3')
+	await page.getByRole('button', { name: 'Add key term' }).click()
+	await page.getByLabel('Key term 2', { exact: true }).fill('Hare')
+	await expect(page.getByText('Effective: 2 key terms sent to speech recognition.')).toBeVisible()
+
+	await page.getByRole('button', { name: 'Remove key term 2' }).click()
+	await expect(page.getByText('Effective: 1 key term sent to speech recognition.')).toBeVisible()
+	await save.click()
+	await expect(page.getByText('Saved version 2')).toBeVisible()
+
+	await page.reload()
+	await page.getByRole('tab', { name: 'Voice' }).click()
+	await expect(page.getByLabel('Key term 1', { exact: true })).toHaveValue('Nova-3')
+	await expect(page.getByText('Effective: 1 key term sent to speech recognition.')).toBeVisible()
+})
+
 test('an existing agent opens as a full chat, and Configure opens in a sheet', async ({
 	page,
 	member: _,
