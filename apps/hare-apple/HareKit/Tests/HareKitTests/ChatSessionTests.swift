@@ -9,8 +9,19 @@ actor FakeSocket: ChatSocket {
 	private var inbox: [String] = []
 	private var waiter: CheckedContinuation<String, any Error>?
 	private var closed = false
+	private var refusesSends = false
+	private var silent = false
+
+	/// Makes every later send throw, as a socket that just broke does.
+	func refuseSends() { refusesSends = true }
+
+	/// Stops answering pings, as a half-open connection does.
+	func goSilent() { silent = true }
+
+	func isAlive(timeout: Duration) async -> Bool { !silent }
 
 	func send(_ text: String) async throws {
+		if refusesSends { throw URLError(.networkConnectionLost) }
 		sent.append(try #require(JSONValue.parse(text)))
 	}
 
@@ -72,9 +83,12 @@ struct ChatSessionTests {
 	let agent = FakeAgent()
 	let defaults = TestDefaults.make()
 
-	func session() -> ChatSession {
+	func session(pingInterval: Duration = .seconds(30)) -> ChatSession {
 		let agent = agent
-		return ChatSession(agentID: "agent-1", connector: { await agent.connect() }, defaults: defaults, retryDelay: { _ in .milliseconds(1) })
+		return ChatSession(
+			agentID: "agent-1", connector: { await agent.connect() }, defaults: defaults,
+			retryDelay: { _ in .milliseconds(1) }, pingInterval: pingInterval
+		)
 	}
 
 	/// Starts the session and waits until it is connected with the given thread.
@@ -215,6 +229,152 @@ struct ChatSessionTests {
 		await eventually { await agent.sockets.count == 2 }
 		await agent.latest?.push(["type": "cf_agent_stream_resume_none"])
 		await eventually { !session.isBusy }
+		task.cancel()
+	}
+
+	/// Sends "hello" and streams the start of its reply, `reply-1`.
+	func streamPartialReply(_ session: ChatSession, _ socket: FakeSocket) async throws -> String {
+		session.draft = "hello"
+		await session.send()
+		let request = try #require(await socket.sent("cf_agent_use_chat_request").last?["id"]?.string)
+		await socket.push(chunk(request, ["type": "start", "messageId": "reply-1"]))
+		await socket.push(chunk(request, ["type": "text-start", "id": "t"]))
+		await socket.push(chunk(request, ["type": "text-delta", "id": "t", "delta": "Half"]))
+		await eventually { session.streaming?.text == "Half" }
+		return request
+	}
+
+	func reply(_ text: String) -> JSONValue {
+		["id": "reply-1", "role": "assistant", "parts": [["type": "text", "text": .string(text), "state": "done"]]]
+	}
+
+	/// Drops `socket` and waits for the next one's resume request.
+	func reconnect(_ socket: FakeSocket) async throws -> (FakeSocket, JSONValue) {
+		let count = await agent.sockets.count
+		await socket.drop()
+		await eventually { await agent.sockets.count == count + 1 }
+		let next = try #require(await agent.latest)
+		await eventually { await !next.sent("cf_agent_stream_resume_request").isEmpty }
+		return (next, try #require(await next.sent("cf_agent_stream_resume_request").first))
+	}
+
+	@Test func aReplyFinishedWhileOfflineIsNotCutShort() async throws {
+		let session = session()
+		let (first, task) = try await connected(session)
+		let request = try await streamPartialReply(session, first)
+		let (second, resume) = try await reconnect(first)
+		#expect(resume["requestIds"] == [.string(request)])
+		// The partial reply stays up until the agent answers.
+		#expect(session.shown.last?.text == "Half")
+
+		let user = try #require(session.messages.first)
+		await second.push(["type": "cf_agent_chat_messages", "messages": [user.json, reply("Half and the rest")]])
+		await second.push(["type": "cf_agent_stream_resume_none"])
+		await eventually { !session.isBusy }
+		#expect(session.shown.map(\.text) == ["hello", "Half and the rest"])
+		task.cancel()
+	}
+
+	@Test func aResumedReplyReplaysWithoutRepeatingItsText() async throws {
+		let session = session()
+		let (first, task) = try await connected(session)
+		let request = try await streamPartialReply(session, first)
+		let (second, _) = try await reconnect(first)
+
+		await second.push(["type": "cf_agent_stream_resuming", "id": .string(request)])
+		await second.push(chunk(request, ["type": "start", "messageId": "reply-1"]))
+		await second.push(chunk(request, ["type": "text-start", "id": "t"]))
+		await second.push(chunk(request, ["type": "text-delta", "id": "t", "delta": "Half"]))
+		await second.push(chunk(request, ["type": "text-delta", "id": "t", "delta": " and the rest"], done: true))
+		await eventually { !session.isBusy }
+		#expect(session.shown.map(\.text) == ["hello", "Half and the rest"])
+		task.cancel()
+	}
+
+	@Test func aTurnThatEndedWhileOfflineClosesWhenTheNextOneIsRunning() async throws {
+		let session = session()
+		let (first, task) = try await connected(session)
+		_ = try await streamPartialReply(session, first)
+		session.draft = "second"
+		await session.send()
+		let queued = try #require(await first.sent("cf_agent_use_chat_request").last?["id"]?.string)
+		let (second, resume) = try await reconnect(first)
+		#expect(resume["requestIds"]?.array?.count == 2)
+
+		await second.push(["type": "cf_agent_stream_resuming", "id": .string(queued)])
+		await second.push(chunk(queued, ["type": "start", "messageId": "reply-2"]))
+		await second.push(chunk(queued, "", done: true))
+		await eventually { !session.isBusy }
+		#expect(session.shown.contains { $0.id == "reply-1" })
+		task.cancel()
+	}
+
+	@Test func openingDuringAReplyLoadsTheThread() async throws {
+		let session = session()
+		let task = Task { await session.run() }
+		await eventually { await agent.latest != nil }
+		let socket = try #require(await agent.latest)
+		await socket.push(["type": "cf_agent_identity", "name": "agent-1.user-1", "agent": "hare-chat"])
+		await socket.push(["type": "cf_agent_stream_resuming", "id": "req-1"])
+		let call = try await answer(socket, "getHistoryPage", with: [
+			"messages": [UIMessage.user("b", id: "b").json, UIMessage.user("a", id: "a").json], "nextBefore": "a",
+		])
+		#expect(call["args"] == [["limit": 50]])
+		await eventually { session.hasThread }
+		#expect(session.shown.map(\.id) == ["a", "b"])
+		#expect(session.hasOlder)
+		task.cancel()
+	}
+
+	@Test func aMessageThatCannotBeSentReturnsToTheDraft() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+		await socket.refuseSends()
+		session.draft = "keep me"
+		await session.send()
+		#expect(session.draft == "keep me")
+		#expect(session.messages.isEmpty)
+		#expect(session.notice != nil)
+		#expect(!session.isBusy)
+		task.cancel()
+	}
+
+	@Test func aRetryThatCannotBeSentKeepsTheReply() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session, thread: [UIMessage.user("hello", id: "u1").json, reply("Hi.")])
+		await socket.refuseSends()
+		await session.retry()
+		#expect(session.messages.map(\.id) == ["u1", "reply-1"])
+		task.cancel()
+	}
+
+	@Test func anApprovalReportsWhetherItWasSent() async throws {
+		let session = session()
+		let part = UIPart(["type": "tool-send", "toolCallId": "c1", "state": "approval-requested", "approval": ["id": "ap1"]])
+		guard case .tool(let tool) = part else { Issue.record("not a tool part"); return }
+		#expect(await !session.answerApproval(tool, approved: true))
+		#expect(session.notice != nil)
+		// A failed answer is not a failed reply.
+		#expect(session.errorText == nil)
+
+		let (socket, task) = try await connected(session)
+		#expect(await session.answerApproval(tool, approved: true))
+		#expect(await socket.sent("cf_agent_tool_approval").first?["approvalId"] == "ap1")
+		task.cancel()
+	}
+
+	@Test func aSilentConnectionIsReplaced() async throws {
+		let session = session(pingInterval: .milliseconds(10))
+		let (socket, task) = try await connected(session)
+		await socket.goSilent()
+		await eventually { await agent.sockets.count == 2 }
+		task.cancel()
+	}
+
+	@Test func aMalformedMessageDoesNotHideTheThread() async throws {
+		let session = session()
+		let (_, task) = try await connected(session, thread: [["id": 7], UIMessage.user("fine", id: "u1").json])
+		#expect(session.messages.map(\.id) == ["u1"])
 		task.cancel()
 	}
 

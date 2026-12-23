@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 51 |
+| `exposed` | 52 |
 | `partial` | 0 |
-| `planned` | 29 |
+| `planned` | 28 |
 | `proposed` | 3 |
 | `platform` | 98 |
 | `excluded` | 20 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **51 / 83 (61.4%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **52 / 83 (62.7%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -236,7 +236,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `webFetchTool` | `tools.webFetch` | Tools tab → Web fetch (Off / Ask / Always) | exposed (uses `agents/webfetch/ai-sdk` with result capped at `tools.maxResultChars` and A14 approval mode) |
 | `codemode` (`@cloudflare/codemode`) | `tools.codeExecution` (proposed) | — | planned C-code (Dynamic Worker code execution) |
 | `AgentWorkflow` (`agents/workflows` / `@cloudflare/think/workflows`) | `workflows` (proposed) | — | planned C-workflows (durable multi-step Workflows / Dynamic Workflows) |
-| `browserTool` (`agents/browser` / `@cloudflare/think/tools/browser`) | `tools.browser` (proposed) | — | planned C-browser (Browser Rendering + Dynamic Worker tools, T4) |
+| `browserTool` (`agents/browser` / `agents/browser/ai-sdk`) | `tools.browser` | Tools tab → Browser (Off / Ask / Always) | exposed (off by default, `ask` approval; needs the `BROWSER` and `LOADER` bindings, and is not offered without them; screenshots dropped; browser time is not metered yet) |
 | `createSandboxTools` (`@cloudflare/think/tools/sandbox` / `agents/harness/container`) | `tools.sandbox` (proposed) | — | planned C-containers (container sandbox execution, T14; `@cloudflare/think/tools/sandbox` is still a stub upstream in 0.26.0) |
 | `routeAgentEmail` / `Agent.onEmail` (`agents/email`) | — | — | planned C-email (inbound/outbound Cloudflare Email Routing for agents, T7) |
 | `withX402` / `withX402Client` (`agents/x402`) | — | — | planned C-payments (x402 paid MCP tools, T15; deferred until demand) |
@@ -400,7 +400,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `webSearchTool` (`options.byokAlias`) | `excluded` | `custom MCP or gateway` | Hold search API keys inside a user's remote MCP server in `mcp.servers[]`. |
 | `codemode` (`@cloudflare/codemode`) | `planned` | `sandboxed code` | Sandboxed Dynamic Worker `codemode` execution lands in `C-code`. |
 | `AgentWorkflow` (`agents/workflows` / `@cloudflare/think/workflows`) | `planned` | `custom MCP or gateway` | Trigger a Cloudflare Workflow from a custom MCP tool and post results back via signed Standard Webhooks (`Webhooks` tab, #445). |
-| `browserTool` (`agents/browser` / `@cloudflare/think/tools/browser`) | `planned` | `custom MCP or gateway` | Expose Browser Rendering / Playwright tools from a user's remote MCP server in `mcp.servers[]`. |
 | `createSandboxTools` (`@cloudflare/think/tools/sandbox` / `agents/harness/container`) | `planned` | `user's own worker via hare-connect` | Run Cloudflare Containers on a BYO Worker (or expose a remote container sandbox via custom MCP). |
 | `routeAgentEmail` / `Agent.onEmail` (`agents/email`) | `planned` | `user's own worker via hare-connect` | Handle `routeAgentEmail` on a BYO Worker (or forward parsed inbound emails into hosted Hare via signed Standard Webhooks, #445). |
 | `withX402` / `withX402Client` (`agents/x402`) | `planned` | `custom MCP or gateway` | Terminate or wrap x402 payment flows inside a user's remote MCP server. |
