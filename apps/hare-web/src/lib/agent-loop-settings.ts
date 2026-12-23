@@ -11,7 +11,7 @@ export const LOOP_FIELDS = {
 	},
 	stallTimeoutMs: {
 		label: 'Stall timeout (seconds)',
-		hint: 'A turn with no progress for 10–1800 seconds is stopped.',
+		hint: 'A reply that goes silent for 10–1800 seconds is cut off and retried.',
 		min: 10_000,
 		max: 1_800_000,
 		step: 5_000,
