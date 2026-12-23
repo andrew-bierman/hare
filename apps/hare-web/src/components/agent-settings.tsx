@@ -82,7 +82,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { agentsQuery } from '@/lib/agent-queries'
-import { LOOP_FIELDS } from '@/lib/agent-loop-settings'
+import { LOOP_FIELDS, MEDIA_EVICTION_FIELD } from '@/lib/agent-loop-settings'
 import { saveAgentRequest } from '@/lib/agent-settings'
 import { validateAgentDefinition } from '@/lib/agent-settings-validation'
 import {
@@ -1108,6 +1108,14 @@ export function AgentSettingsForm({
 										<f.NumberField
 											label="Overflow guard (tokens)"
 											hint="Compact before a step whose reported input would pass this. 0 turns it off."
+										/>
+									)}
+								</form.AppField>
+								<form.AppField name={MEDIA_EVICTION_FIELD.name}>
+									{(f) => (
+										<f.SwitchField
+											label={MEDIA_EVICTION_FIELD.label}
+											hint={MEDIA_EVICTION_FIELD.hint}
 										/>
 									)}
 								</form.AppField>
