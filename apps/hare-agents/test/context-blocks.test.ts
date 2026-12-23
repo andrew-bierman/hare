@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { contextBlockKey, seededBlockProvider } from '../src/context-blocks'
 
 /** A store with the default provider's contract: `null` until the first write. */
-function memoryStore(stored: string | null = null) {
+function memoryStore(initiallyStored: string | null = null) {
+	let stored = initiallyStored
 	const writes: string[] = []
 	return {
 		writes,

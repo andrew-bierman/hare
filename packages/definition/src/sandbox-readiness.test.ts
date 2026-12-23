@@ -35,7 +35,7 @@ describe('tools.sandbox readiness', () => {
 
 	it('should publish no sandbox property to native clients', () => {
 		for (const io of ['input', 'output'] as const) {
-			const schema = agentDefinitionJsonSchema(io) as {
+			const schema = agentDefinitionJsonSchema(io) as unknown as {
 				properties: { tools: { properties: Record<string, unknown> } }
 			}
 			expect(Object.keys(schema.properties.tools.properties)).not.toContain('sandbox')
