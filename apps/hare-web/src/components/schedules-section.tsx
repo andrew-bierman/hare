@@ -179,24 +179,24 @@ function SchedulesEditor({
 				<ul className="space-y-3">
 					{schedules.map((schedule) => (
 						<li key={schedule.id} className="rounded-lg border p-3">
-							<div className="flex items-center justify-between gap-2">
-								<span className="font-medium">{schedule.name}</span>
+							<div className="flex flex-wrap items-center justify-between gap-2">
+								<span className="min-w-0 break-words font-medium">{schedule.name}</span>
 								<span className="text-sm text-muted-foreground">
 									{schedule.enabled ? 'On' : 'Off'} · next:{' '}
 									<NextRunTime value={schedule.nextRunAt} />
 								</span>
 							</div>
-							<p className="mt-1 text-sm text-muted-foreground">
+							<p className="mt-1 break-words text-sm text-muted-foreground">
 								{schedule.schedule}
 								{schedule.timezone ? ` · ${schedule.timezone}` : ''}
 							</p>
 							{schedule.lastError && (
-								<p className="mt-1 text-sm text-destructive">
+								<p className="mt-1 break-words text-sm text-destructive">
 									Last run failed: {schedule.lastError}
 								</p>
 							)}
 							{canEdit && (
-								<div className="mt-2 flex gap-2">
+								<div className="mt-2 flex flex-wrap gap-2">
 									<Button size="sm" variant="outline" onClick={() => startEdit(schedule)}>
 										Edit
 									</Button>
@@ -266,7 +266,7 @@ function SchedulesEditor({
 							placeholder={defaultTimezone}
 						/>
 					</Field>
-					<div className="flex gap-2">
+					<div className="flex flex-wrap gap-2">
 						<Button
 							disabled={saving || !name.trim() || !prompt.trim() || !scheduleExpr.trim()}
 							onClick={submitForm}

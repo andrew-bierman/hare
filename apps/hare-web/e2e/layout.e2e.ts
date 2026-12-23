@@ -6,9 +6,55 @@ import { createAgent, expect, test } from './fixtures'
 // saves a screenshot per screen and width (attached to the report) so layouts can be looked at.
 const WIDTHS = [
 	{ name: 'phone', width: 375, height: 740 },
+	{ name: 'mobile-390', width: 390, height: 844 },
 	{ name: 'tablet', width: 820, height: 1100 },
 	{ name: 'desktop', width: 1280, height: 800 },
 ]
+
+/** Visible interactive/text elements whose bounding boxes overlap each other (excluding ancestor/descendant and intentional overlays). */
+async function overlapping(page: Page) {
+	return page.evaluate(() => {
+		const selectors =
+			'a, button, input, select, textarea, [role="switch"], [role="combobox"], [data-slot="badge"], h1, h2, h3, label'
+		const els = Array.from(document.body.querySelectorAll(selectors)).filter((el) => {
+			if (
+				el.closest(
+					'[aria-hidden="true"], .sr-only, [data-slot="sheet-content"], [data-slot="dialog-content"]',
+				)
+			) {
+				return false
+			}
+			const style = getComputedStyle(el)
+			if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0')
+				return false
+			if (style.position === 'fixed' || style.position === 'absolute') return false
+			const r = el.getBoundingClientRect()
+			return r.width > 1 && r.height > 1
+		})
+		const boxes = els.map((el) => ({ el, r: el.getBoundingClientRect() }))
+		const hits: string[] = []
+		const describe = (el: Element) => {
+			const tag = el.tagName.toLowerCase()
+			const text = (el.textContent ?? '').trim().slice(0, 24)
+			return text ? `${tag}("${text}")` : tag
+		}
+		for (let i = 0; i < boxes.length && hits.length < 8; i++) {
+			const a = boxes[i]
+			for (let j = i + 1; j < boxes.length && hits.length < 8; j++) {
+				const b = boxes[j]
+				if (a.el.contains(b.el) || b.el.contains(a.el)) continue
+				const ox = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left)
+				const oy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top)
+				if (ox > 2 && oy > 2) {
+					hits.push(
+						`${describe(a.el)} overlaps ${describe(b.el)} (${Math.round(ox)}x${Math.round(oy)}px)`,
+					)
+				}
+			}
+		}
+		return hits
+	})
+}
 
 /** Elements whose box extends past the right edge of the viewport (excluding intentional scrollers). */
 async function overflowing(page: Page) {
@@ -54,6 +100,8 @@ async function check(page: Page, testInfo: TestInfo, label: string) {
 		`${label}: page scrolls sideways (${result.scrollWidth} > ${result.clientWidth}). ${result.elements.join(' | ')}`,
 	).toBeLessThanOrEqual(result.clientWidth + 1)
 	expect(result.elements, `${label}: elements stick out of the viewport`).toEqual([])
+	const overlaps = await overlapping(page)
+	expect(overlaps, `${label}: elements overlap`).toEqual([])
 }
 
 test.describe('layout fits every viewport', () => {
@@ -72,6 +120,8 @@ test.describe('layout fits every viewport', () => {
 				['agents', '/agents'],
 				['members', '/members'],
 				['usage', '/usage'],
+				['connected-apps', '/connected-apps'],
+				['account', '/account'],
 				['chat', `/chat/${agentId}`],
 				['setup', `/chat/${agentId}?setup=1`],
 				['settings', `/settings/${agentId}`],
@@ -82,7 +132,7 @@ test.describe('layout fits every viewport', () => {
 				try {
 					await check(page, testInfo, `${name}-${vp.name}`)
 				} catch (error) {
-					failures.push((error as Error).message.split('\n')[0] ?? name)
+					failures.push((error as Error).message ?? name)
 				}
 			}
 			// The configure sheet over a chat.
@@ -93,10 +143,40 @@ test.describe('layout fits every viewport', () => {
 				try {
 					await check(page, testInfo, `configure-sheet-${vp.name}`)
 				} catch (error) {
-					failures.push((error as Error).message.split('\n')[0] ?? 'configure sheet')
+					failures.push((error as Error).message ?? 'configure sheet')
 				}
 			}
 			expect(failures, failures.join('\n')).toEqual([])
 		})
 	}
+
+	test('settings tabs do not overflow or overlap at 390px', async ({
+		page,
+		member: _,
+	}, testInfo) => {
+		await page.setViewportSize({ width: 390, height: 844 })
+		const agentId = await createAgent(page, 'Assistant', 'Settings tabs check')
+		await page.goto(`/settings/${agentId}`)
+		const tabNames = [
+			'Model',
+			'Chat',
+			'Tools',
+			'Voice',
+			'MCP',
+			'Sub-agents',
+			'Schedules',
+			'Memory',
+			'Webhooks',
+		]
+		const failures: string[] = []
+		for (const name of tabNames) {
+			await page.getByRole('tab', { name, exact: true }).click()
+			try {
+				await check(page, testInfo, `settings-${name.toLowerCase()}-390`)
+			} catch (error) {
+				failures.push((error as Error).message ?? name)
+			}
+		}
+		expect(failures, failures.join('\n')).toEqual([])
+	})
 })

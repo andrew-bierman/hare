@@ -358,7 +358,12 @@ function CallControl({
 		})
 		return (
 			<>
-				<Badge variant={inCall ? 'default' : 'secondary'} role="status" aria-live="polite">
+				<Badge
+					variant={inCall ? 'default' : 'secondary'}
+					role="status"
+					aria-live="polite"
+					className="max-w-36 truncate sm:max-w-60"
+				>
 					{inCall && voice.interimTranscript
 						? voice.interimTranscript
 						: elapsed

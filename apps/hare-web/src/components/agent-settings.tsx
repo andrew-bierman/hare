@@ -910,7 +910,7 @@ export function AgentSettingsForm({
 				</div>
 			) : (
 				<Tabs defaultValue="model" className="gap-6">
-					<TabsList className="h-auto w-full flex-wrap justify-start gap-1 lg:h-8 lg:flex-nowrap lg:gap-0">
+					<TabsList className="w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto lg:flex-nowrap lg:gap-0 lg:group-data-horizontal/tabs:h-8">
 						{(
 							[
 								['model', 'Model'],
@@ -1330,7 +1330,7 @@ export function AgentSettingsForm({
 			<FieldSeparator />
 			<form.Subscribe selector={(s) => [s.canSubmit, s.isDefaultValue, s.isSubmitting] as const}>
 				{([canSubmit, unchanged, submitting]) => (
-					<Field orientation="horizontal">
+					<Field orientation="horizontal" className="flex-wrap">
 						<Button type="submit" disabled={!canEdit || !canSubmit || unchanged || submitting}>
 							{submitting && <Spinner />}
 							Save
@@ -1641,7 +1641,7 @@ function SubAgentsSection({
 											disabled={disabled}
 										>
 											<SelectTrigger
-												className="w-44"
+												className="w-full sm:w-44"
 												aria-label={`Mode for ${nameById.get(entry.agentId) ?? entry.agentId}`}
 											>
 												<SelectValue />
@@ -1675,13 +1675,16 @@ function SubAgentsSection({
 						</ItemGroup>
 					)}
 					{entries.length < 5 && (
-						<Field orientation="horizontal">
+						<Field orientation="horizontal" className="flex-wrap">
 							<Select
 								value={selectedId}
 								onValueChange={setSelectedId}
 								disabled={disabled || available.length === 0}
 							>
-								<SelectTrigger className="w-64" aria-label="Agent to add">
+								<SelectTrigger
+									className="min-w-0 flex-1 sm:w-64 sm:flex-none"
+									aria-label="Agent to add"
+								>
 									<SelectValue
 										placeholder={
 											available.length === 0 ? 'No other active agents' : 'Select an agent to add'
@@ -1793,7 +1796,7 @@ function ModelPicker({
 						className="w-full justify-between font-normal"
 					>
 						<span className="truncate">{selected?.label ?? value}</span>
-						<ChevronsUpDownIcon className="opacity-50" />
+						<ChevronsUpDownIcon className="shrink-0 opacity-50" />
 					</Button>
 				</PopoverTrigger>
 				<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
@@ -1812,10 +1815,14 @@ function ModelPicker({
 											onChange(m.id)
 										}}
 									>
-										<CheckIcon className={m.id === value ? 'opacity-100' : 'opacity-0'} />
-										<div className="flex min-w-0 flex-col">
-											<span>{m.label}</span>
-											<span className="text-muted-foreground text-xs">{chatDetails(m)}</span>
+										<CheckIcon
+											className={m.id === value ? 'shrink-0 opacity-100' : 'shrink-0 opacity-0'}
+										/>
+										<div className="flex min-w-0 flex-1 flex-col">
+											<span className="truncate">{m.label}</span>
+											<span className="truncate text-muted-foreground text-xs">
+												{chatDetails(m)}
+											</span>
 										</div>
 									</CommandItem>
 								))}
@@ -1827,7 +1834,9 @@ function ModelPicker({
 			{selected ? (
 				<FieldDescription>{chatDetails(selected)}</FieldDescription>
 			) : (
-				<FieldError>{value} is no longer offered. Pick another model.</FieldError>
+				<FieldError className="break-words">
+					{value} is no longer offered. Pick another model.
+				</FieldError>
 			)}
 			{selected?.deprecationDate && (
 				<FieldDescription>

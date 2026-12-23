@@ -235,7 +235,7 @@ function ModelCombobox(props: { models: Model[]; value: string; onChange: (id: s
 					className="w-full justify-between font-normal"
 				>
 					<span className="truncate">{selected ? selected.label : 'Select a model'}</span>
-					<ChevronsUpDownIcon className="opacity-50" />
+					<ChevronsUpDownIcon className="shrink-0 opacity-50" />
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
@@ -253,14 +253,16 @@ function ModelCombobox(props: { models: Model[]; value: string; onChange: (id: s
 										setOpen(false)
 									}}
 								>
-									<div className="flex min-w-0 flex-col">
+									<div className="flex min-w-0 flex-1 flex-col">
 										<span className="truncate">{model.label}</span>
 										<span className="truncate text-xs text-muted-foreground">
 											{formatTokenPrice(model.price)}
 										</span>
 									</div>
 									<CheckIcon
-										className={model.id === props.value ? 'ml-auto' : 'ml-auto opacity-0'}
+										className={
+											model.id === props.value ? 'ml-auto shrink-0' : 'ml-auto shrink-0 opacity-0'
+										}
 									/>
 								</CommandItem>
 							))}
