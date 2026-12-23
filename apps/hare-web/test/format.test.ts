@@ -18,8 +18,6 @@ describe('mcp connect timeout effective label', () => {
 	})
 
 	it('asks for a value when the input is empty', () => {
-		expect(mcpConnectTimeoutEffective(Number.NaN)).toBe(
-			'Effective: enter a timeout (0–15,000 ms)',
-		)
+		expect(mcpConnectTimeoutEffective(Number.NaN)).toBe('Effective: enter a timeout (0–15,000 ms)')
 	})
 })
