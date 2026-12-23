@@ -15,7 +15,7 @@ import { admin, jwt, organization } from 'better-auth/plugins'
 import { github } from 'better-auth/social-providers'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { and, count, eq, gt } from 'drizzle-orm'
-import { createAppleClientSecret } from './apple-client-secret.server'
+import { createAppleClientSecret } from './apple-client-secret'
 
 export type AuthEnv = Cloudflare.Env
 

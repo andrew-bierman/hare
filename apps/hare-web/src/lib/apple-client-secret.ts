@@ -41,8 +41,7 @@ export function createAppleClientSecret(options: AppleClientSecretOptions): stri
 		aud: APPLE_CLIENT_SECRET_AUDIENCE,
 		sub: options.clientId,
 	}
-	const encode = (value: unknown) =>
-		Buffer.from(JSON.stringify(value)).toString('base64url')
+	const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
 	const signingInput = `${encode(header)}.${encode(payload)}`
 	const signature = sign('sha256', Buffer.from(signingInput), {
 		key: normalizePrivateKey(options.privateKey),
