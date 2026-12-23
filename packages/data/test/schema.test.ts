@@ -35,6 +35,7 @@ describe('migrations', () => {
 		).all<{ name: string }>()
 		expect(results.map((r) => r.name)).toEqual([
 			'account',
+			'agent_mcp_server_secrets',
 			'agent_versions',
 			'agent_webhook_endpoints',
 			'agents',

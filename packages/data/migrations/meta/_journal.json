@@ -78,6 +78,13 @@
       "when": 1797921605893,
       "tag": "0010_true_roxanne_simpson",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1798048286502,
+      "tag": "0011_mcp_server_secrets",
+      "breakpoints": true
     }
   ]
 }
