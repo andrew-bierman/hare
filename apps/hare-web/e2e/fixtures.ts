@@ -9,6 +9,9 @@ import { claimMember, type Member } from './seed'
 
 export { expect }
 
+/** The dev server's origin (playwright.config.ts). */
+export const BASE_URL = 'http://localhost:5173'
+
 const CONSOLE_ERROR_PATTERNS = [
 	/hydration/i,
 	/did not match/i,
@@ -61,6 +64,51 @@ export const test = base.extend<{ member: Member; allowConsoleErrors: boolean }>
 		await use(member)
 	},
 })
+
+/**
+ * Calls hare's API with the context's cookies. Sends hare's own Origin, which Playwright leaves out:
+ * without it every cookie write is refused as cross-site, whatever the caller's role.
+ */
+export async function callApi<T = unknown>(options: {
+	request: APIRequestContext
+	path: string
+	method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+	data?: unknown
+}) {
+	const { request, path, method = 'GET', data } = options
+	const res = await request.fetch(path, { method, data, headers: { origin: BASE_URL } })
+	return { status: res.status(), body: (await res.json()) as T }
+}
+
+export interface SavedAgent {
+	agent: { versionNumber: number }
+	canEdit: boolean
+	definition: {
+		description: string
+		tools: Record<string, unknown> & { approval: Record<string, string> }
+		mcp: { servers: Array<Record<string, unknown>> }
+	}
+}
+
+/** Saves a version of the agent with one MCP server, without the settings page. */
+export async function saveMcpServer(options: {
+	request: APIRequestContext
+	agentPath: string
+	name: string
+}) {
+	const { request, agentPath, name } = options
+	const { body } = await callApi<SavedAgent>({ request, path: `${agentPath}/definition` })
+	const server = { name, url: 'https://mcp.example.com/mcp', transport: 'auto', approval: 'auto' }
+	const saved = await callApi({
+		request,
+		method: 'POST',
+		path: `${agentPath}/versions`,
+		data: {
+			definition: { ...body.definition, mcp: { ...body.definition.mcp, servers: [server] } },
+		},
+	})
+	expect(saved.status).toBe(200)
+}
 
 /** What the API answers a caller without a live session. */
 export const SIGN_IN_FIRST = { error: 'UNAUTHORIZED', message: 'Sign in first.' }
