@@ -346,8 +346,16 @@ test('an MCP header secret is set, rotated and cleared without ever being shown 
 	}
 	await expect(page.getByText('Version 2', { exact: true })).toBeVisible()
 
-	// Clear.
+	// Clear asks first: cancelling keeps the secret.
+	const confirm = page.getByRole('dialog', { name: 'Clear the secret for docs?' })
 	await control.getByRole('button', { name: 'Clear secret' }).click()
+	await expect(confirm).toContainText('Requests to this server will no longer send X-Api-Key.')
+	await confirm.getByRole('button', { name: 'Cancel' }).click()
+	await expect(confirm).toBeHidden()
+	await expectConfigured(control, 'X-Api-Key')
+	expect(await status()).toEqual(afterRotate)
+	await control.getByRole('button', { name: 'Clear secret' }).click()
+	await confirm.getByRole('button', { name: 'Clear secret' }).click()
 	await expect(feedback).toHaveText('Cleared static HTTP header secret for docs.')
 	await expectNotConfigured(control)
 	expect(await status()).toEqual({ configured: false, headerName: null, updatedAt: null })
