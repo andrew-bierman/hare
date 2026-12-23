@@ -116,7 +116,12 @@ describe('MCP output schemas', () => {
 			webhookKek: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))),
 			vapidPublicKey:
 				'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U',
-			signInConfig: { mode: 'hosted', githubConfigured: true, emailPasswordEnabled: false },
+			signInConfig: {
+				mode: 'hosted',
+				githubConfigured: true,
+				appleConfigured: false,
+				emailPasswordEnabled: false,
+			},
 			signConnectToken: ({ agentId }) =>
 				Promise.resolve({
 					token: 'connect-token',

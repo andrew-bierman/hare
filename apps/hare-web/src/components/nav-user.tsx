@@ -1,7 +1,14 @@
 // shadcn block sidebar-07 NavUser: the signed-in user, theme and sign out.
 import { useQueryClient } from '@tanstack/react-query'
-import { useRouter } from '@tanstack/react-router'
-import { ChevronsUpDownIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from 'lucide-react'
+import { Link, useRouter } from '@tanstack/react-router'
+import {
+	ChevronsUpDownIcon,
+	LogOutIcon,
+	MonitorIcon,
+	MoonIcon,
+	SunIcon,
+	UserRoundIcon,
+} from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
@@ -89,6 +96,12 @@ export function NavUser({
 						</DropdownMenuLabel>
 						<DropdownMenuSeparator />
 						<DropdownMenuGroup>
+							<DropdownMenuItem asChild>
+								<Link to="/account">
+									<UserRoundIcon />
+									Account settings
+								</Link>
+							</DropdownMenuItem>
 							<DropdownMenuSub>
 								<DropdownMenuSubTrigger>
 									<SunIcon />

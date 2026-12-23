@@ -15,6 +15,7 @@ import { Route as McpRouteImport } from './routes/mcp'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as DotwellKnownOauthAuthorizationServerRouteImport } from './routes/[.]well-known/oauth-authorization-server'
 import { Route as DotwellKnownOauthProtectedResourceRouteImport } from './routes/[.]well-known/oauth-protected-resource'
+import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppAgentsRouteImport } from './routes/_app/agents'
 import { Route as AppConnectedAppsRouteImport } from './routes/_app/connected-apps'
@@ -60,6 +61,11 @@ const DotwellKnownOauthProtectedResourceRoute =
     path: '/.well-known/oauth-protected-resource',
     getParentRoute: () => rootRouteImport,
   } as any)
+const AppAccountRoute = AppAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppAdminRoute = AppAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
@@ -133,6 +139,7 @@ export interface FileRoutesByFullPath {
   '/sign-in': typeof SignInRoute
   '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
+  '/account': typeof AppAccountRoute
   '/admin': typeof AppAdminRoute
   '/agents': typeof AppAgentsRoute
   '/connected-apps': typeof AppConnectedAppsRoute
@@ -153,6 +160,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
+  '/account': typeof AppAccountRoute
   '/admin': typeof AppAdminRoute
   '/agents': typeof AppAgentsRoute
   '/connected-apps': typeof AppConnectedAppsRoute
@@ -175,6 +183,7 @@ export interface FileRoutesById {
   '/sign-in': typeof SignInRoute
   '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
+  '/_app/account': typeof AppAccountRoute
   '/_app/admin': typeof AppAdminRoute
   '/_app/agents': typeof AppAgentsRoute
   '/_app/connected-apps': typeof AppConnectedAppsRoute
@@ -197,6 +206,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/.well-known/oauth-authorization-server'
     | '/.well-known/oauth-protected-resource'
+    | '/account'
     | '/admin'
     | '/agents'
     | '/connected-apps'
@@ -217,6 +227,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/.well-known/oauth-authorization-server'
     | '/.well-known/oauth-protected-resource'
+    | '/account'
     | '/admin'
     | '/agents'
     | '/connected-apps'
@@ -238,6 +249,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/.well-known/oauth-authorization-server'
     | '/.well-known/oauth-protected-resource'
+    | '/_app/account'
     | '/_app/admin'
     | '/_app/agents'
     | '/_app/connected-apps'
@@ -310,6 +322,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/.well-known/oauth-protected-resource'
       preLoaderRoute: typeof DotwellKnownOauthProtectedResourceRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_app/account': {
+      id: '/_app/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AppAccountRouteImport
+      parentRoute: typeof AppRoute
     }
     '/_app/admin': {
       id: '/_app/admin'
@@ -406,6 +425,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
+  AppAccountRoute: typeof AppAccountRoute
   AppAdminRoute: typeof AppAdminRoute
   AppAgentsRoute: typeof AppAgentsRoute
   AppConnectedAppsRoute: typeof AppConnectedAppsRoute
@@ -416,6 +436,7 @@ interface AppRouteChildren {
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppAccountRoute: AppAccountRoute,
   AppAdminRoute: AppAdminRoute,
   AppAgentsRoute: AppAgentsRoute,
   AppConnectedAppsRoute: AppConnectedAppsRoute,

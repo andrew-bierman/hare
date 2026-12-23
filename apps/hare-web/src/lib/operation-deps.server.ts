@@ -3,6 +3,7 @@ import { type OperationDeps, OperationError, type OperationErrorStatus } from '@
 import { createDb } from '@hare/data'
 import { isSelfHosted, parseHareMode } from '@hare/kit'
 import { APIError } from 'better-auth/api'
+import { type AppleConfigEnv, isAppleConfigured } from './apple-config'
 import { isLaunched } from './auth'
 import { getAuth } from './auth-guards'
 import { signConnectToken } from './connect-token'
@@ -51,6 +52,7 @@ export function buildOperationDeps(options: { request?: Request } = {}): Operati
 		signInConfig: {
 			mode,
 			githubConfigured: Boolean(env.GITHUB_CLIENT_ID?.trim() && env.GITHUB_CLIENT_SECRET?.trim()),
+			appleConfigured: isAppleConfigured(env as unknown as AppleConfigEnv),
 			emailPasswordEnabled: isSelfHosted(env.HARE_MODE),
 		},
 		vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim() || undefined,

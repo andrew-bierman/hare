@@ -22,6 +22,7 @@ import { eq } from 'drizzle-orm'
 import { createLocalJWKSet, type JSONWebKeySet, jwtVerify } from 'jose'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
+import { isAppleConfigured } from '../src/lib/apple-config'
 import { requireMember } from '../src/lib/auth-guards'
 import { auth, signUp } from './helpers'
 
@@ -114,8 +115,15 @@ describe('session, landing, sign-in config, and connect-token routes', () => {
 		const res = await exports.default.fetch('https://hare.test/api/v1/sign-in-config')
 		expect(res.status).toBe(200)
 		const body = await res.json<Record<string, unknown>>()
-		expect(Object.keys(body).sort()).toEqual(['emailPasswordEnabled', 'githubConfigured', 'mode'])
+		expect(Object.keys(body).sort()).toEqual([
+			'appleConfigured',
+			'emailPasswordEnabled',
+			'githubConfigured',
+			'mode',
+		])
 		expect(typeof body.githubConfigured).toBe('boolean')
+		expect(typeof body.appleConfigured).toBe('boolean')
+		expect(body.appleConfigured).toBe(false)
 		expect(typeof body.emailPasswordEnabled).toBe('boolean')
 		expect(['hosted', 'self']).toContain(body.mode)
 
@@ -123,7 +131,12 @@ describe('session, landing, sign-in config, and connect-token routes', () => {
 			getSignInConfigOp,
 			{
 				db,
-				signInConfig: { mode: 'hosted', githubConfigured: true, emailPasswordEnabled: false },
+				signInConfig: {
+					mode: 'hosted',
+					githubConfigured: true,
+					appleConfigured: true,
+					emailPasswordEnabled: false,
+				},
 			},
 			null,
 			undefined,
@@ -131,8 +144,72 @@ describe('session, landing, sign-in config, and connect-token routes', () => {
 		expect(direct).toEqual({
 			mode: 'hosted',
 			githubConfigured: true,
+			appleConfigured: true,
 			emailPasswordEnabled: false,
 		})
+
+		const fallback = await invoke(getSignInConfigOp, { db, mode: 'self' }, null, undefined)
+		expect(fallback).toEqual({
+			mode: 'self',
+			githubConfigured: false,
+			appleConfigured: false,
+			emailPasswordEnabled: true,
+		})
+	})
+
+	it('computes appleConfigured from Apple sign-in env branches', () => {
+		// False without a client id, or without any usable credential.
+		expect(isAppleConfigured({})).toBe(false)
+		expect(isAppleConfigured({ APPLE_CLIENT_ID: 'apple-client' })).toBe(false)
+		expect(isAppleConfigured({ APPLE_CLIENT_SECRET: 'apple-secret' })).toBe(false)
+		expect(
+			isAppleConfigured({
+				APPLE_TEAM_ID: 'team',
+				APPLE_KEY_ID: 'key',
+				APPLE_PRIVATE_KEY: 'private-key',
+			}),
+		).toBe(false)
+
+		// SECRET-only branch: client id + pre-generated client secret.
+		expect(
+			isAppleConfigured({
+				APPLE_CLIENT_ID: 'apple-client',
+				APPLE_CLIENT_SECRET: 'apple-secret',
+			}),
+		).toBe(true)
+
+		// TEAM_ID + KEY_ID + PRIVATE_KEY branch: client id + signed client secret inputs.
+		expect(
+			isAppleConfigured({
+				APPLE_CLIENT_ID: 'apple-client',
+				APPLE_TEAM_ID: 'team',
+				APPLE_KEY_ID: 'key',
+				APPLE_PRIVATE_KEY: 'private-key',
+			}),
+		).toBe(true)
+
+		// Any missing piece of the trio leaves Apple unconfigured (unless a secret is set).
+		expect(
+			isAppleConfigured({
+				APPLE_CLIENT_ID: 'apple-client',
+				APPLE_TEAM_ID: 'team',
+				APPLE_KEY_ID: 'key',
+			}),
+		).toBe(false)
+		expect(
+			isAppleConfigured({
+				APPLE_CLIENT_ID: 'apple-client',
+				APPLE_TEAM_ID: 'team',
+				APPLE_PRIVATE_KEY: 'private-key',
+			}),
+		).toBe(false)
+		expect(
+			isAppleConfigured({
+				APPLE_CLIENT_ID: 'apple-client',
+				APPLE_KEY_ID: 'key',
+				APPLE_PRIVATE_KEY: 'private-key',
+			}),
+		).toBe(false)
 	})
 
 	it('returns 401 for /api/v1/me without a session and user info with a session', async () => {
@@ -203,7 +280,12 @@ describe('session, landing, sign-in config, and connect-token routes', () => {
 		const app = createApi({
 			db,
 			launched: false,
-			signInConfig: { mode: 'hosted', githubConfigured: false, emailPasswordEnabled: false },
+			signInConfig: {
+				mode: 'hosted',
+				githubConfigured: false,
+				appleConfigured: false,
+				emailPasswordEnabled: false,
+			},
 			principal: async () => {
 				principalCalled = true
 				throw new OperationError('UNAUTHORIZED', 'Bad token.')
