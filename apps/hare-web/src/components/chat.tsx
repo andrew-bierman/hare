@@ -86,7 +86,9 @@ import {
 } from '@/lib/browser-speech'
 import {
 	awaitingOutput,
+	chatBusy,
 	chatErrorText,
+	chatErrorVisibility,
 	messageText,
 	queuedIdsFromFrame,
 	recentWindow,
@@ -117,11 +119,76 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 		status,
 		error,
 		addToolApprovalResponse,
+		isStreaming,
+		isServerStreaming,
 		isRecovering,
+		isToolContinuation,
+		clearError,
 	} = useAgentChat({ agent })
-	const errorText = chatErrorText(error?.message)
 	const connection = useConnectionStatus()
 	const connected = connection === 'connected'
+
+	// Bump an epoch whenever the socket is replaced (agent identity changes) or reconnects, so a
+	// connection error recorded on the old socket is recognized as stale once the socket moved on.
+	const observedAgent = useRef(agent)
+	const observedConnection = useRef(connection)
+	const socketEpoch = useRef(0)
+	let socketReplacedThisRender = false
+	if (observedAgent.current !== agent) {
+		observedAgent.current = agent
+		socketEpoch.current += 1
+		socketReplacedThisRender = true
+	}
+	if (connection === 'connected' && observedConnection.current !== 'connected') {
+		socketEpoch.current += 1
+		socketReplacedThisRender = true
+	}
+	observedConnection.current = connection
+	const errorMessage = error?.message
+	const recordedError = useRef<{ message: string; epoch: number } | null>(null)
+	if (errorMessage === undefined) {
+		recordedError.current = null
+	} else if (recordedError.current?.message !== errorMessage) {
+		recordedError.current = {
+			message: errorMessage,
+			epoch: socketEpoch.current - (socketReplacedThisRender ? 1 : 0),
+		}
+	}
+	const socketReplaced =
+		errorMessage !== undefined &&
+		recordedError.current !== null &&
+		socketEpoch.current > recordedError.current.epoch
+
+	const busy = chatBusy({
+		status,
+		isStreaming,
+		isServerStreaming,
+		isRecovering,
+		isToolContinuation,
+		message: errorMessage,
+		connectionStatus: connection,
+	})
+	const errorVisibility = chatErrorVisibility({
+		status,
+		isStreaming,
+		isServerStreaming,
+		isRecovering,
+		isToolContinuation,
+		message: errorMessage,
+		connectionStatus: connection,
+		socketReplaced,
+	})
+	const errorText = chatErrorText(errorMessage)
+	const lastClearedError = useRef<unknown>(null)
+	useEffect(() => {
+		if (!error) {
+			lastClearedError.current = null
+			return
+		}
+		if (!errorVisibility.clearError || lastClearedError.current === error) return
+		lastClearedError.current = error
+		clearError()
+	}, [clearError, error, errorVisibility.clearError])
 	const queued = useQueuedMessageIds(agent)
 	const toolEvents = useAgentToolEvents({ agent })
 	const getRunsForToolCall = useCallback(
@@ -188,7 +255,6 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 		return () => el.removeEventListener('scroll', onScroll)
 	}, [])
 
-	const busy = status === 'submitted' || status === 'streaming' || isRecovering
 	// Queued messages are drawn after the reply in progress; that reply is still the turn's last message.
 	const last = shown.filter((m) => !queued.has(m.id)).at(-1)
 	const times = useMessageTimes(shown, busy)
@@ -232,17 +298,21 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 				<ConversationContent className="mx-auto w-full max-w-3xl px-4">
 					{history.isFetching && <Note>Loading earlier messages…</Note>}
 					{atStart && <Note>Start of the conversation</Note>}
-					{shown.length === 0 && connected && status === 'ready' && !error && (
-						<Empty>
-							<EmptyHeader>
-								<EmptyMedia variant="icon">
-									<MessageSquareIcon />
-								</EmptyMedia>
-								<EmptyTitle>Start talking to {agentName}</EmptyTitle>
-								<EmptyDescription>Type a message below.</EmptyDescription>
-							</EmptyHeader>
-						</Empty>
-					)}
+					{shown.length === 0 &&
+						connected &&
+						status === 'ready' &&
+						!busy &&
+						!errorVisibility.showError && (
+							<Empty>
+								<EmptyHeader>
+									<EmptyMedia variant="icon">
+										<MessageSquareIcon />
+									</EmptyMedia>
+									<EmptyTitle>Start talking to {agentName}</EmptyTitle>
+									<EmptyDescription>Type a message below.</EmptyDescription>
+								</EmptyHeader>
+							</Empty>
+						)}
 					{shown.map((message) =>
 						message.id.startsWith(SUMMARY_ID_PREFIX) ? (
 							<Note key={message.id}>
@@ -260,7 +330,7 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 							<ChatMessage
 								key={message.id}
 								message={message}
-								streaming={status === 'streaming' && message === last}
+								streaming={isStreaming && message === last}
 								queued={queued.has(message.id)}
 								time={times[message.id]}
 								agentTimezone={agentTimezone}
@@ -288,7 +358,7 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 							/>
 						),
 					)}
-					{error && !busy && (
+					{error && errorVisibility.showError && (
 						<Alert variant="destructive">
 							<TriangleAlertIcon />
 							<AlertTitle>{agentName} could not answer</AlertTitle>
@@ -314,7 +384,7 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 							</AlertAction>
 						</Alert>
 					)}
-					{busy && awaitingOutput(last) && (
+					{busy && (isRecovering || awaitingOutput(last)) && (
 						<Shimmer className="text-sm" duration={1.5}>
 							{isRecovering ? 'Recovering…' : last?.role === 'assistant' ? 'Working…' : 'Thinking…'}
 						</Shimmer>
@@ -532,6 +602,7 @@ function useMessageTimes(shown: readonly UIMessage[], busy: boolean) {
 	const { data = {} } = useQuery({
 		...callQuery(useHareAgent(), 'getMessageTimes', ids),
 		enabled: !busy && ids.length > 0,
+		staleTime: 0,
 		placeholderData: keepPreviousData,
 	})
 	return data

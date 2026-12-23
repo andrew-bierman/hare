@@ -90,26 +90,128 @@ export function messageText(message: UIMessage) {
 	return message.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n\n')
 }
 
-/** Formats a failed-turn error message for display instead of collapsing timeouts and gateway faults. */
-export function chatErrorText(message: string | undefined): string {
-	const refusal = refusalFromMessage(message)
-	if (refusal) return REFUSALS[refusal]
-	if (!message?.trim()) return 'Something went wrong on our side. Try again in a moment.'
-	if (/websocket closed|closed mid-stream|connection closed/i.test(message)) {
-		return 'The connection to the agent closed mid-reply. Click Retry to try again.'
+/** What kind of failure a failed-turn error message describes. */
+export type ChatErrorKind =
+	'connection' | 'timeout' | 'rate-limit' | 'provider' | 'refusal' | 'unknown'
+
+/** Classifies a failed-turn error message so visibility and copy agree on its bucket. */
+export function chatErrorKind(message: string | undefined): ChatErrorKind {
+	if (refusalFromMessage(message)) return 'refusal'
+	if (!message?.trim()) return 'unknown'
+	if (/websocket closed|closed mid-(?:stream|reply)|connection closed/i.test(message)) {
+		return 'connection'
 	}
 	if (/cf-aig-request-timeout|\b408\b|\b504\b|timed?\s*out|gateway timeout/i.test(message)) {
-		return 'The model timed out before answering. Try again, or increase the request timeout in settings.'
+		return 'timeout'
 	}
-	if (/\b429\b|rate.?limit|too many requests/i.test(message)) {
-		return 'The model provider rate-limited this request. Try again in a moment.'
-	}
+	if (/\b429\b|rate.?limit|too many requests/i.test(message)) return 'rate-limit'
 	if (
 		/\b50[023]\b|bad gateway|service unavailable|ai gateway|upstream|provider.?error|model provider returned an error/i.test(
 			message,
 		)
 	) {
-		return 'The upstream model provider returned an error. Try again in a moment.'
+		return 'provider'
+	}
+	return 'unknown'
+}
+
+/** Inputs that decide whether the chat is still working on a turn. */
+export interface ChatBusyInput {
+	status: string
+	isStreaming?: boolean
+	isServerStreaming?: boolean
+	isRecovering?: boolean
+	isToolContinuation?: boolean
+	/** Current failed-turn error text, when any. */
+	message?: string
+	connectionStatus?: ConnectionStatus
+}
+
+/**
+ * Whether the chat is mid-turn. Server streams, tool continuations, and Think recovery keep the chat
+ * busy even when `useChat` status is a stale socket error; so does a mid-reply connection error
+ * while the socket is reconnecting, so Retry/Stop/cost/times don't flash during the gap.
+ */
+export function chatBusy(input: ChatBusyInput): boolean {
+	const awaitingReconnect =
+		chatErrorKind(input.message) === 'connection' &&
+		input.connectionStatus !== undefined &&
+		input.connectionStatus !== 'connected'
+	return (
+		input.status === 'submitted' ||
+		input.status === 'streaming' ||
+		Boolean(input.isStreaming) ||
+		Boolean(input.isServerStreaming) ||
+		Boolean(input.isRecovering) ||
+		Boolean(input.isToolContinuation) ||
+		awaitingReconnect
+	)
+}
+
+/** Inputs that decide whether a failed-turn error is shown, hidden, or cleared. */
+export interface ChatErrorInput extends ChatBusyInput {
+	message: string | undefined
+	connectionStatus: ConnectionStatus
+	/** True once the agent socket was replaced/reconnected after this error was recorded. */
+	socketReplaced?: boolean
+}
+
+/** What the chat should do with the current failed-turn error. */
+export interface ChatErrorVisibility {
+	kind: ChatErrorKind
+	/** Render the destructive error alert. */
+	showError: boolean
+	/** A transient connection-closed mid-reply error is being suppressed. */
+	hideTransientConnectionError: boolean
+	/** Call `useAgentChat().clearError()` to discard a stale connection error. */
+	clearError: boolean
+}
+
+/**
+ * Decides error visibility: a transient connection-closed mid-reply error hides while reconnecting,
+ * recovering, server-streaming, or once the socket was replaced, and clears once recovery or the
+ * replacement socket is active. Genuine timeout/refusal/provider errors stay visible when connected
+ * and idle.
+ */
+export function chatErrorVisibility(input: ChatErrorInput): ChatErrorVisibility {
+	const kind = chatErrorKind(input.message)
+	const busy = chatBusy(input)
+	const active =
+		input.status === 'submitted' ||
+		input.status === 'streaming' ||
+		Boolean(input.isStreaming) ||
+		Boolean(input.isServerStreaming) ||
+		Boolean(input.isRecovering) ||
+		Boolean(input.isToolContinuation)
+	const connection = kind === 'connection'
+	const replaced = Boolean(input.socketReplaced)
+	const hidden = connection && (input.connectionStatus !== 'connected' || active || replaced)
+	return {
+		kind,
+		showError: input.message !== undefined && !busy && !hidden,
+		hideTransientConnectionError: connection && hidden,
+		clearError: connection && (active || replaced),
+	}
+}
+
+/** Formats a failed-turn error message for display instead of collapsing timeouts and gateway faults. */
+export function chatErrorText(message: string | undefined): string {
+	switch (chatErrorKind(message)) {
+		case 'refusal': {
+			const refusal = refusalFromMessage(message)
+			if (refusal) return REFUSALS[refusal]
+			break
+		}
+		case 'connection':
+			return 'The connection to the agent closed mid-reply. Click Retry to try again.'
+		case 'timeout':
+			return 'The model timed out before answering. Try again, or increase the request timeout in settings.'
+		case 'rate-limit':
+			return 'The model provider rate-limited this request. Try again in a moment.'
+		case 'provider':
+			return 'The upstream model provider returned an error. Try again in a moment.'
+		case 'unknown':
+			break
 	}
 	return 'Something went wrong on our side. Try again in a moment.'
 }
