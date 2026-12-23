@@ -459,7 +459,16 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 				title: 'MCP servers',
 				footer:
 					'Tools from remote MCP servers, found through tool search. Each member signs in for themselves where a server asks. Changes apply once saved.',
-				fields: [{ path: 'mcp.servers', label: 'Servers' }],
+				fields: [
+					{ path: 'mcp.servers', label: 'Servers' },
+					{
+						path: 'mcp.connectTimeoutMs',
+						label: 'Connect timeout (seconds)',
+						hint: 'How long a turn waits for configured MCP servers to connect before starting. 0–15 seconds; 0 means do not wait.',
+						scale: 1000,
+						step: 1,
+					},
+				],
 			},
 		],
 	},

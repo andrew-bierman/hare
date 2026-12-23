@@ -1145,13 +1145,29 @@
 					]
 				}
 			},
+			"mcp.connectTimeoutMs": {
+				"type": "Stepper",
+				"props": {
+					"label": "Connect timeout (seconds)",
+					"hint": "How long a turn waits for configured MCP servers to connect before starting. 0–15 seconds; 0 means do not wait.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/mcp/connectTimeoutMs"
+					},
+					"min": 0,
+					"max": 15000,
+					"step": 1,
+					"scale": 1000,
+					"integer": true
+				}
+			},
 			"section-mcp-0": {
 				"type": "Section",
 				"props": {
 					"title": "MCP servers",
 					"footer": "Tools from remote MCP servers, found through tool search. Each member signs in for themselves where a server asks. Changes apply once saved."
 				},
-				"children": ["mcp.servers"]
+				"children": ["mcp.servers", "mcp.connectTimeoutMs"]
 			},
 			"page-mcp": {
 				"type": "Page",

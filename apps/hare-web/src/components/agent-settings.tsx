@@ -1176,12 +1176,7 @@ export function AgentSettingsForm({
 				)}
 			</form.Field>
 			<form.AppField name="mcp.connectTimeoutMs">
-				{(f) => (
-					<f.NumberField
-						label="Connect timeout (ms)"
-						hint="How long a turn waits for configured MCP servers to finish connecting before starting. 0 means do not wait; 0–15,000 ms, default 5,000."
-					/>
-				)}
+				{(f) => <f.NumberField {...MCP_CONNECT_TIMEOUT_FIELD} />}
 			</form.AppField>
 			<form.Subscribe selector={(s) => s.values.mcp.connectTimeoutMs}>
 				{(ms) => (
@@ -1696,6 +1691,16 @@ type McpServer = AgentDefinition['mcp']['servers'][number]
 
 const MAX_MCP_SERVERS = 10
 const MCP_NAME = /^[a-z][a-z0-9-]{0,31}$/
+
+/** MCP connect timeout bounds and units, matching `settings-layout.ts` and the definition schema. */
+export const MCP_CONNECT_TIMEOUT_FIELD = {
+	label: 'Connect timeout (seconds)',
+	hint: 'How long a turn waits for configured MCP servers to finish connecting before starting. 0–15 seconds (0–15,000 ms), default 5 seconds; 0 means do not wait.',
+	min: 0,
+	max: 15_000,
+	step: 1_000,
+	scale: 1_000,
+} as const
 
 const MCP_TRANSPORT_LABELS: Record<McpTransportType, string> = {
 	auto: 'Auto',

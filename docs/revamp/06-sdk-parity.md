@@ -55,7 +55,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `Think.session` | `session.*` | Chat tab → Compaction | exposed (`compaction.enabled`, `compactAfterTokens`, `keepRecentTokens`, `overflowGuardTokens` via `configureSession` / `#applyRuntimeSettings`; effective values in the section footer and in `getSettings().agent.compaction`) |
 | `Think.workspace` | `tools.workspace` | Tools tab → Workspace (Off / Ask / Always) | exposed (toggles workspace tools and approval mode in `#turnTools`; DO storage backend is platform) |
 | `Think.includeMcpTools` | — | — | platform (always true; per-server tools flow through `#turnTools`, tool search, and `mcp.servers[].approval`) |
-| `Think.waitForMcpConnections` | `mcp.connectTimeoutMs` | MCP tab → Connect timeout (ms) | exposed (`HareChat` waits via `this.mcp.waitForConnections` in `#syncMcp` + `beforeTurn`; Settings shows the effective value; `mcp.connectTimeoutMs` not yet in `settings-spec.ts`) |
+| `Think.waitForMcpConnections` | `mcp.connectTimeoutMs` | MCP tab → Connect timeout (seconds) | exposed (`HareChat` waits via `this.mcp.waitForConnections` in `#syncMcp` + `beforeTurn`; web Settings shows the effective value in seconds and milliseconds; `settings-spec` Stepper edits the same 0–15,000 ms field in seconds, default 5,000) |
 | `Think.extensionLoader` | — | — | platform (withheld in `WITHHELD_KEYS`; C-code `LimitedLoader` wraps `env.LOADER`) |
 | `Think.extensionManager` | — | — | platform (internal Think manager created when `extensionLoader` is set) |
 | `Think.hookTimeout` | — | — | platform (withheld in `WITHHELD_KEYS`; fixed safety bound for extension hooks) |

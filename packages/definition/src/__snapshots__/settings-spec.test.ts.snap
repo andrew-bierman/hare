@@ -147,6 +147,22 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "type": "Stepper",
     },
+    "mcp.connectTimeoutMs": {
+      "props": {
+        "disabled": false,
+        "hint": "How long a turn waits for configured MCP servers to connect before starting. 0–15 seconds; 0 means do not wait.",
+        "integer": true,
+        "label": "Connect timeout (seconds)",
+        "max": 15000,
+        "min": 0,
+        "scale": 1000,
+        "step": 1,
+        "value": {
+          "$bindState": "/definition/mcp/connectTimeoutMs",
+        },
+      },
+      "type": "Stepper",
+    },
     "mcp.servers": {
       "props": {
         "disabled": false,
@@ -607,6 +623,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "section-mcp-0": {
       "children": [
         "mcp.servers",
+        "mcp.connectTimeoutMs",
       ],
       "props": {
         "footer": "Tools from remote MCP servers, found through tool search. Each member signs in for themselves where a server asks. Changes apply once saved.",
