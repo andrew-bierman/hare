@@ -257,6 +257,7 @@ test('tool approval controls save Off, Ask and Always, and keep the mode of a to
 		historySearch: 'always',
 		workspace: 'always',
 		browser: 'ask',
+		codeExecution: 'ask',
 	})
 
 	await page.reload()

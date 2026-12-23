@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 62 |
+| `exposed` | 67 |
 | `partial` | 0 |
-| `planned` | 27 |
+| `planned` | 22 |
 | `proposed` | 0 |
 | `platform` | 95 |
 | `excluded` | 17 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **62 / 89 (69.7%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **67 / 89 (75.3%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -88,10 +88,10 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `Think.replyAttachments` | — | — | excluded (no Think `Action` attachment producers; chat attachments planned A15) |
 | `Think.pendingApprovals` | — | — | planned C-workflows / C-code (Think `Action`/codemode pending list; A14 tool approvals stream as AI SDK approval parts) |
 | `Think.describePausedExecution` | — | — | planned C-code (enriches approval descriptors for paused `codemode` `execute` runs) |
-| `Think.codemode` | `tools.codeExecution` (proposed) | — | planned C-code (Dynamic Worker `CodemodeRuntimeHandle` on `Think`) |
-| `Think.pendingExecutions` | — | — | planned C-code (inspects paused `codemode` executions awaiting approval) |
-| `Think.approveExecution` | — | — | planned C-workflows / C-code (approves a paused Think `Action`/`codemode` execution; A14 uses `useAgentChat` `addToolApprovalResponse`) |
-| `Think.rejectExecution` | — | — | planned C-workflows / C-code (rejects a paused Think `Action`/`codemode` execution; A14 uses `useAgentChat` `addToolApprovalResponse`) |
+| `Think.codemode` | `tools.codeExecution`, `tools.approval.codeExecution` | Tools tab → Code execution (Off / Ask / Always) | exposed (`CodemodeRuntimeHandle` over `env.LOADER`; off by default, no network, 60 s per pass; code reaches only the tools the definition allows, minus workspace, browser, and sub-agents, and an Ask tool pauses the run; rebuilt outside a turn so approvals survive hibernation) |
+| `Think.pendingExecutions` | `tools.codeExecution` | Chat → Approve / Deny on the paused code run | exposed (lists paused code runs with the full arguments of the waiting action) |
+| `Think.approveExecution` | `tools.codeExecution` | Chat → Approve / Deny on the paused code run | exposed (takes the `seq` of the action shown and re-reads the definition and spend gate first; Think `Action` pauses are planned with C-workflows, and A14 tool approvals use `addToolApprovalResponse`) |
+| `Think.rejectExecution` | `tools.codeExecution` | Chat → Approve / Deny on the paused code run | exposed (ends the paused code run; A14 tool approvals use `addToolApprovalResponse`) |
 | `Think.getMessengers` | — | — | planned C-channels (Slack/Telegram messenger adapters) |
 | `Think.bindActiveDeliverySurface` | — | — | planned C-channels (messenger reply delivery surface helper) |
 | `Think.deliverNotice` | — | — | platform (hare surfaces spend/availability notices via turn refusal errors and chat alerts) |
@@ -234,7 +234,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `webSearchTool` (`options.provider`) | — | — | platform (platform-chosen default provider, metered under `web_search`) |
 | `webSearchTool` (`options.byokAlias`) | — | — | excluded (A9 uses per-request keys, never account-wide `byokAlias`) |
 | `webFetchTool` | `tools.webFetch` | Tools tab → Web fetch (Off / Ask / Always) | exposed (uses `agents/webfetch/ai-sdk` with result capped at `tools.maxResultChars` and A14 approval mode) |
-| `codemode` (`@cloudflare/codemode`) | `tools.codeExecution` (proposed) | — | planned C-code (Dynamic Worker code execution) |
+| `codemode` (`@cloudflare/codemode`) | `tools.codeExecution`, `tools.approval.codeExecution` | Tools tab → Code execution (Off / Ask / Always) | exposed (`createCodemodeRuntime` + `ToolSetConnector` + `DynamicWorkerExecutor`; Think 0.26 deprecates its `createExecuteTool` wrapper for a Workspace codemode backend that drops approval tools instead of pausing, so hare builds on codemode directly until that backend can ask) |
 | `AgentWorkflow` (`agents/workflows` / `@cloudflare/think/workflows`) | `workflows` (proposed) | — | planned C-workflows (durable multi-step Workflows / Dynamic Workflows) |
 | `browserTool` (`agents/browser` / `agents/browser/ai-sdk`) | `tools.browser` | Tools tab → Browser (Off / Ask / Always) | exposed (off by default, `ask` approval; needs the `BROWSER` and `LOADER` bindings, and is not offered without them; screenshots dropped; browser time is not metered yet) |
 | `createSandboxTools` (`@cloudflare/think/tools/sandbox` / `agents/harness/container`) | `tools.sandbox` (proposed) | — | planned C-containers (T14; `@cloudflare/think/tools/sandbox` is a no-op stub in 0.26.0, and `agents/harness/container` runs coding-agent CLIs rather than giving a model an execution tool; gates in `07-sandbox-readiness.md`) |
@@ -284,11 +284,7 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `Think.actionLedgerPendingRetryLeaseMs` | `platform` | `user's own worker via hare-connect` | Tune `actionLedgerPendingRetryLeaseMs` on a BYO `Think` Worker. |
 | `Think.replyAttachments` | `excluded` | `none yet` | Chat attachment parts wait on `A15`. |
 | `Think.pendingApprovals` | `planned` | `user's own worker via hare-connect` | Call `pendingApprovals` on a BYO `Think` Worker using Think `Action` or `codemode`. |
-| `Think.describePausedExecution` | `planned` | `sandboxed code` | Wired alongside `codemode` `createExecuteTool` in `C-code`. |
-| `Think.codemode` | `planned` | `sandboxed code` | Sandboxed Dynamic Worker `codemode` execution lands in `C-code`. |
-| `Think.pendingExecutions` | `planned` | `sandboxed code` | Available when `codemode` (`C-code`) is enabled. |
-| `Think.approveExecution` | `planned` | `user's own worker via hare-connect` | Resolve Think `Action` pauses on a BYO `Think` Worker (hosted A14 tool approvals already work in chat). |
-| `Think.rejectExecution` | `planned` | `user's own worker via hare-connect` | Reject Think `Action` pauses on a BYO `Think` Worker (hosted A14 tool approvals already work in chat). |
+| `Think.describePausedExecution` | `planned` | `sandboxed code` | The chat reads paused code runs from `pendingExecutions`; custom descriptors land with the rest of `C-code`. |
 | `Think.getMessengers` | `planned` | `user's own worker via hare-connect` | Attach `@cloudflare/think/messengers` adapters on a BYO `Think` Worker (or bridge inbound events via Standard Webhooks #445). |
 | `Think.bindActiveDeliverySurface` | `planned` | `user's own worker via hare-connect` | Used by custom messenger adapters on a BYO `Think` Worker. |
 | `Think.deliverNotice` | `platform` | `user's own worker via hare-connect` | Call `deliverNotice` directly in a BYO `Think` Worker. |
@@ -388,7 +384,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `webSearchTool` (`options.gateway`) | `platform` | `user's own worker via hare-connect` | Route `webSearchTool` through a user-owned gateway in a BYO Worker. |
 | `webSearchTool` (`options.provider`) | `platform` | `custom MCP or gateway` | Attach a custom search MCP server (Exa, Brave, Tavily, Linkup) in `mcp.servers[]`. |
 | `webSearchTool` (`options.byokAlias`) | `excluded` | `custom MCP or gateway` | Hold search API keys inside a user's remote MCP server in `mcp.servers[]`. |
-| `codemode` (`@cloudflare/codemode`) | `planned` | `sandboxed code` | Sandboxed Dynamic Worker `codemode` execution lands in `C-code`. |
 | `AgentWorkflow` (`agents/workflows` / `@cloudflare/think/workflows`) | `planned` | `custom MCP or gateway` | Trigger a Cloudflare Workflow from a custom MCP tool and post results back via signed Standard Webhooks (`Webhooks` tab, #445). |
 | `createSandboxTools` (`@cloudflare/think/tools/sandbox` / `agents/harness/container`) | `planned` | `user's own worker via hare-connect` | Run Cloudflare Containers on a BYO Worker (or expose a remote container sandbox via custom MCP). |
 | `routeAgentEmail` / `Agent.onEmail` (`agents/email`) | `planned` | `user's own worker via hare-connect` | Handle `routeAgentEmail` on a BYO Worker (or forward parsed inbound emails into hosted Hare via signed Standard Webhooks, #445). |

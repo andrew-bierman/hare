@@ -395,6 +395,10 @@
 					"default": false,
 					"type": "boolean"
 				},
+				"codeExecution": {
+					"default": false,
+					"type": "boolean"
+				},
 				"browser": {
 					"default": false,
 					"type": "boolean"
@@ -430,6 +434,11 @@
 							"enum": ["off", "ask", "always"]
 						},
 						"workspace": {
+							"default": "ask",
+							"type": "string",
+							"enum": ["off", "ask", "always"]
+						},
+						"codeExecution": {
 							"default": "ask",
 							"type": "string",
 							"enum": ["off", "ask", "always"]

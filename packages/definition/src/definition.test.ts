@@ -56,8 +56,10 @@ describe('AgentDefinitionV1', () => {
 			reminders: 'always',
 			historySearch: 'always',
 			workspace: 'ask',
+			codeExecution: 'ask',
 			browser: 'ask',
 		})
+		expect(def.tools.codeExecution).toBe(false)
 		expect(def.tools.browser).toBe(false)
 		expect(def.voice).toMatchObject({
 			enabled: true,

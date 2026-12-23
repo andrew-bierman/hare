@@ -74,6 +74,7 @@ const APPROVAL_LABELS: Record<ToolApprovalGroup, string> = {
 	reminders: 'Reminders approval',
 	historySearch: 'History search approval',
 	workspace: 'Workspace approval',
+	codeExecution: 'Code execution approval',
 	browser: 'Browser approval',
 }
 
@@ -392,6 +393,11 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						path: 'tools.workspace',
 						label: 'Workspace',
 						hint: 'Read and write files in a per-thread workspace.',
+					},
+					{
+						path: 'tools.codeExecution',
+						label: 'Code execution',
+						hint: 'Run code the model writes in a sandbox with no network. The code can call the other tools here and MCP tools, but not Workspace, Browser, or sub-agents; tools set to Ask still wait for approval.',
 					},
 					{
 						path: 'tools.browser',

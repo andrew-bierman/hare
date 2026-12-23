@@ -417,6 +417,10 @@
 					"default": false,
 					"type": "boolean"
 				},
+				"codeExecution": {
+					"default": false,
+					"type": "boolean"
+				},
 				"browser": {
 					"default": false,
 					"type": "boolean"
@@ -455,6 +459,11 @@
 							"type": "string",
 							"enum": ["off", "ask", "always"]
 						},
+						"codeExecution": {
+							"default": "ask",
+							"type": "string",
+							"enum": ["off", "ask", "always"]
+						},
 						"browser": {
 							"default": "ask",
 							"type": "string",
@@ -467,6 +476,7 @@
 						"reminders",
 						"historySearch",
 						"workspace",
+						"codeExecution",
 						"browser"
 					],
 					"additionalProperties": false
@@ -479,6 +489,7 @@
 				"reminders",
 				"historySearch",
 				"workspace",
+				"codeExecution",
 				"browser",
 				"maxResultChars",
 				"approval"

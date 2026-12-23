@@ -68,6 +68,7 @@ import { Shimmer } from '@/components/ai-elements/shimmer'
 import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool'
 import { ElicitationPrompts } from '@/components/elicitation-prompts'
 import { McpConnectionsNotice } from '@/components/mcp-connections'
+import { PausedCodeRun } from '@/components/paused-code-run'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -90,11 +91,13 @@ import {
 	chatBusy,
 	chatErrorText,
 	chatErrorVisibility,
+	codeRun,
 	messageText,
 	queuedIdsFromFrame,
 	recentWindow,
 	SUMMARY_ID_PREFIX,
 	shownMessages,
+	toolBadgeState,
 	toolTitle,
 } from '@/lib/chat-view'
 import {
@@ -678,6 +681,8 @@ function ChatMessage({
 							part.type === 'dynamic-tool' ? toolTitle(part.toolName) : toolTitle(part.type)
 						const approval = part.approval
 						const runs = getRunsForToolCall(part.toolCallId)
+						const code = codeRun(part)
+						const badge = toolBadgeState(part)
 						return (
 							<Tool
 								key={key}
@@ -688,13 +693,14 @@ function ChatMessage({
 								{part.type === 'dynamic-tool' ? (
 									<ToolHeader
 										type={part.type}
-										state={part.state}
+										state={badge}
 										toolName={part.toolName}
 										title={title}
 									/>
 								) : (
-									<ToolHeader type={part.type} state={part.state} title={title} />
+									<ToolHeader type={part.type} state={badge} title={title} />
 								)}
+								{code?.status === 'paused' && <PausedCodeRun executionId={code.executionId} />}
 								<ToolContent>
 									<ToolInput input={part.input} />
 									{runs.map((run) => (
@@ -723,7 +729,9 @@ function ChatMessage({
 											</ConfirmationActions>
 										</Confirmation>
 									)}
-									<ToolOutput output={part.output} errorText={part.errorText} />
+									{code?.status !== 'paused' && (
+										<ToolOutput output={part.output} errorText={part.errorText} />
+									)}
 								</ToolContent>
 							</Tool>
 						)

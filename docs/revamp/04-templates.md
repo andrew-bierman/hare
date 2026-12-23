@@ -251,7 +251,7 @@ its scope is planned when its milestone starts (02 §12).
 
 | Unit | Templates | Upstream | Capability unit it waits on | Definition and bindings hare adds | New meters |
 |---|---|---|---|---|---|
-| **T3** | `coder`, `project-manager`, `worker-builder` | ai-chat (#2), codemode (#8), worker-bundler-playground (#7), workspace-chat exec (#6), skills (#62, #63) | **C-code**: extension tier with `LOADER` (02 §4), codemode tool, skills from the workspace or R2 | `tools.code` (`exec` in a Dynamic Worker, no network unless allowlisted), `skills` source | `dw_day`, `ext_cpu_ms` |
+| **T3** | `coder`, `project-manager`, `worker-builder` | ai-chat (#2), codemode (#8), worker-bundler-playground (#7), workspace-chat exec (#6), skills (#62, #63) | **C-code**: extension tier with `LOADER` (02 §4), codemode tool, skills from the workspace or R2 | `tools.codeExecution` (`exec` in a Dynamic Worker, no network unless allowlisted), `skills` source | `dw_day`, `ext_cpu_ms` |
 | **T4** | `browser-agent` | browser-live-view (#13) | **C-browser**: `BROWSER` binding, CDP tools, Live View hand-off | `tools.browser` with host allowlist and session cap | `browser_sec` |
 | **T5** | `research-team` | agents-as-tools (#4), patterns (#69) | **C-subagents**: `agentTool()` children under the same org and ledger | `subagents: [{ templateId, maxTurns }]` | tokens per child turn, charged to the parent's turn |
 | **T6** | `intake-forms`, `approval-report` | structured-input (#24), think-workflows (#25), workflows (#26) | **C-workflows** + **C-approvals**: `ThinkWorkflow`, `needsApproval` tools, client-rendered form parts in web and SwiftUI | `approvals` per tool; workflow steps | Workflow steps (flat) |

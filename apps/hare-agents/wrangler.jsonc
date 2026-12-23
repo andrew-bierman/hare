@@ -29,8 +29,7 @@
 		}
 	],
 	"ai": { "binding": "AI", "remote": true },
-	// tools.browser: the browser, and the Dynamic Workers the model's browser code runs in. Without both, agents
-	// are not offered the browser tool.
+	// Dynamic Workers that run model-written code (`tools.codeExecution` and `tools.browser`).
 	"browser": { "binding": "BROWSER" },
 	"worker_loaders": [{ "binding": "LOADER" }],
 	"durable_objects": {

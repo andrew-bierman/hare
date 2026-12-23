@@ -21,6 +21,7 @@ const APPROVAL_LABELS: Record<(typeof TOOL_APPROVAL_GROUPS)[number], string> = {
 	reminders: 'Reminders approval',
 	historySearch: 'History search approval',
 	workspace: 'Workspace approval',
+	codeExecution: 'Code execution approval',
 	browser: 'Browser approval',
 }
 
@@ -143,6 +144,7 @@ describe('tools.approval.* settings controls', () => {
 			reminders: 'schedule_reminder',
 			historySearch: 'search_history',
 			workspace: 'read',
+			codeExecution: 'execute',
 			browser: 'browser',
 		}
 
@@ -156,7 +158,12 @@ describe('tools.approval.* settings controls', () => {
 					name: 'A',
 					model: { id: defaultDefinition.model.id },
 					instructions: 'Be helpful.',
-					tools: { [group]: true, approval: { [group]: mode } },
+					tools: {
+						workspace: true,
+						codeExecution: true,
+						browser: true,
+						approval: { [group]: mode },
+					},
 				})
 				expect(approvalFor({ def: definition, toolName: toolNames[group] })).toBe(expected)
 			}
