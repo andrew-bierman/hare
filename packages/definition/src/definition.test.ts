@@ -611,6 +611,7 @@ describe('JSON Schema', () => {
 			'url',
 			'transport',
 			'approval',
+			'elicitation',
 		])
 	})
 })

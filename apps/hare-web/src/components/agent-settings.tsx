@@ -10,6 +10,7 @@ import {
 	effectiveSampling,
 	maskEndpointCredentials,
 	type McpApprovalMode,
+	type McpElicitationMode,
 	mcpApprovalHint,
 	type McpTransportType,
 	MCP_TRANSPORT_TYPES,
@@ -1144,6 +1145,9 @@ export function AgentSettingsForm({
 												onApprovalChange={(i, approval) =>
 													form.setFieldValue(mcpServerFieldPath(i, 'approval'), approval)
 												}
+												onElicitationChange={(i, elicitation) =>
+													form.setFieldValue(mcpServerFieldPath(i, 'elicitation'), elicitation)
+												}
 												onTransportChange={(i, transport) =>
 													form.setFieldValue(mcpServerFieldPath(i, 'transport'), transport)
 												}
@@ -1698,7 +1702,7 @@ export const MCP_TRANSPORT_HINT =
 	'Auto negotiates Streamable HTTP and falls back to SSE. SSE or Streamable HTTP forces that transport.'
 
 /** Form path of a saved MCP server's field, matching the definition schema. */
-export function mcpServerFieldPath(index: number, field: 'transport' | 'approval') {
+export function mcpServerFieldPath(index: number, field: 'transport' | 'approval' | 'elicitation') {
 	return `mcp.servers[${index}].${field}` as const
 }
 
@@ -1714,6 +1718,7 @@ export function newMcpServer(input: {
 		url: input.url,
 		transport: input.transport,
 		approval: input.approval ?? 'auto',
+		elicitation: 'off',
 	}
 }
 
@@ -1749,6 +1754,41 @@ export function McpTransportSelectView({
 	)
 }
 
+const MCP_ELICITATION_HINT: Record<McpElicitationMode, string> = {
+	off: 'No prompts: the server cannot ask you anything in chat.',
+	form: 'May ask you to fill in a form in chat.',
+	url: 'May ask you in chat to open a web page.',
+	all: 'May ask you in chat to fill in a form or open a web page.',
+}
+
+/** Which prompts a server may show in chat, exported so its markup can be tested without a form. */
+export function McpElicitationSelectView({
+	value,
+	disabled = false,
+	ariaLabel,
+	onChange,
+}: {
+	value: McpElicitationMode
+	disabled?: boolean
+	ariaLabel: string
+	onChange?: (next: McpElicitationMode) => void
+}) {
+	return (
+		<select
+			aria-label={ariaLabel}
+			className="h-8 w-28 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30"
+			value={value}
+			disabled={disabled}
+			onChange={(e) => onChange?.(e.target.value as McpElicitationMode)}
+		>
+			<option value="off">No prompts</option>
+			<option value="form">Forms</option>
+			<option value="url">Links</option>
+			<option value="all">Both</option>
+		</select>
+	)
+}
+
 /** The form's servers, each with this member's connection to it once saved. */
 function McpServerList({
 	orgId,
@@ -1758,6 +1798,7 @@ function McpServerList({
 	saved,
 	disabled,
 	onApprovalChange,
+	onElicitationChange,
 	onTransportChange,
 	onRemove,
 }: {
@@ -1768,6 +1809,7 @@ function McpServerList({
 	saved: McpServer[]
 	disabled: boolean
 	onApprovalChange: (index: number, approval: McpApprovalMode) => void
+	onElicitationChange: (index: number, elicitation: McpElicitationMode) => void
 	onTransportChange: (index: number, transport: McpTransportType) => void
 	onRemove: (index: number) => void
 }) {
@@ -1790,6 +1832,9 @@ function McpServerList({
 									{status?.error ?? server.url}
 								</ItemDescription>
 								<ItemDescription className="text-xs">{mcpApprovalHint(approval)}</ItemDescription>
+								<ItemDescription className="text-xs">
+									{MCP_ELICITATION_HINT[server.elicitation ?? 'off']}
+								</ItemDescription>
 							</ItemContent>
 							<ItemActions>
 								<McpTransportSelectView
@@ -1813,6 +1858,12 @@ function McpServerList({
 										<SelectItem value="never">Never</SelectItem>
 									</SelectContent>
 								</Select>
+								<McpElicitationSelectView
+									value={server.elicitation ?? 'off'}
+									disabled={disabled}
+									ariaLabel={`Prompts for ${server.name}`}
+									onChange={(elicitation) => onElicitationChange(i, elicitation)}
+								/>
 								{!isSaved ? (
 									<Badge variant="outline">Not saved</Badge>
 								) : status ? (
