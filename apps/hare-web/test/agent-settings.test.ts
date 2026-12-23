@@ -16,6 +16,7 @@ import {
 	blurStopSequenceEntry,
 	MCP_TRANSPORT_HINT,
 	MCP_TRANSPORT_OPTIONS,
+	MCP_CONNECT_TIMEOUT_FIELD,
 	McpTransportSelectView,
 	mcpServerFieldPath,
 	newMcpServer,
@@ -166,6 +167,35 @@ describe('agent settings loop fields', () => {
 		expect(fieldError(withLoop({ stallTimeoutMs: 1_800_001 }), 'loop.stallTimeoutMs')).toContain(
 			'<=1800000',
 		)
+	})
+})
+
+describe('agent settings MCP connect timeout field', () => {
+	it('matches the schema bounds, default, and settings-spec seconds display', () => {
+		const defaults = parseDefinition(minimal)
+		expect(defaults.mcp.connectTimeoutMs).toBe(5_000)
+		expect(MCP_CONNECT_TIMEOUT_FIELD).toMatchObject({
+			label: 'Connect timeout (seconds)',
+			min: 0,
+			max: 15_000,
+			step: 1_000,
+			scale: 1_000,
+		})
+		expect(MCP_CONNECT_TIMEOUT_FIELD.hint).toContain('0–15 seconds (0–15,000 ms)')
+		expect(scaledNumberInput(MCP_CONNECT_TIMEOUT_FIELD)).toEqual({ min: 0, max: 15, step: 1 })
+	})
+
+	it('accepts 0–15,000 ms and rejects values outside the schema bounds', () => {
+		const withConnectTimeout = (connectTimeoutMs: number) => ({
+			...base,
+			mcp: { ...base.mcp, connectTimeoutMs },
+		})
+		for (const connectTimeoutMs of [0, 5_000, 15_000]) {
+			expect(validateAgentDefinition({ value: withConnectTimeout(connectTimeoutMs) })).toBeUndefined()
+		}
+		for (const connectTimeoutMs of [-1, 15_001, 500.5]) {
+			expect(fieldError(withConnectTimeout(connectTimeoutMs), 'mcp.connectTimeoutMs')).toBeDefined()
+		}
 	})
 })
 
