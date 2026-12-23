@@ -55,9 +55,13 @@ const entriesOf = (orgId: string) =>
 
 /** Balance invariant, after every test: the cached balance equals Σ entries for each org touched. */
 afterEach(async () => {
-	for (const orgId of touched) {
-		const sum = (await entriesOf(orgId)).reduce((s, e) => s + e.microUsd, 0)
-		expect(await balanceOf(orgId)).toBe(sum)
+	try {
+		for (const orgId of touched) {
+			const sum = (await entriesOf(orgId)).reduce((s, e) => s + e.microUsd, 0)
+			expect(await balanceOf(orgId)).toBe(sum)
+		}
+	} finally {
+		touched.clear()
 	}
 })
 

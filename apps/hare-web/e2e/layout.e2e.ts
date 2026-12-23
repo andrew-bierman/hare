@@ -90,6 +90,16 @@ test.describe('layout fits every viewport', () => {
 			const configure = page.getByRole('button', { name: 'Configure' })
 			if (await configure.isVisible()) {
 				await configure.click()
+				const sheet = page.getByRole('dialog')
+				await expect(sheet).toBeVisible()
+				await sheet.evaluate((el) =>
+					Promise.all(
+						el
+							.getAnimations()
+							.filter((a) => Number.isFinite(a.effect?.getComputedTiming().iterations ?? 1))
+							.map((a) => a.finished),
+					),
+				)
 				try {
 					await check(page, testInfo, `configure-sheet-${vp.name}`)
 				} catch (error) {
