@@ -14,6 +14,12 @@ import {
 	revokeInviteOp,
 } from './members'
 import { getMcpConnectionsOp } from './mcp'
+import {
+	clearMcpServerSecretOp,
+	getMcpServerSecretStatusOp,
+	SetMcpServerSecretInput,
+	setMcpServerSecretOp,
+} from './mcp-secrets'
 import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
 import {
 	invoke,
@@ -105,7 +111,13 @@ function opRoute<
 	return {
 		handler: async (ctx: {
 			request: Request
-			params: { orgId?: string; agentId?: string; invitationId?: string; consentId?: string }
+			params: {
+				orgId?: string
+				agentId?: string
+				serverName?: string
+				invitationId?: string
+				consentId?: string
+			}
 			body?: unknown
 			query?: Record<string, unknown>
 			set: { headers: Record<string, string | number | undefined> }
@@ -181,6 +193,32 @@ export function createApi(deps: ApiDeps) {
 	const mcpConnections = opRoute(deps, getMcpConnectionsOp, {
 		hasBody: false,
 		input: (params) => ({ agentId: params.agentId }),
+	})
+	const mcpSecretStatus = opRoute(deps, getMcpServerSecretStatusOp, {
+		hasBody: false,
+		input: (params) => ({
+			orgId: params.orgId,
+			agentId: params.agentId,
+			serverName: params.serverName,
+		}),
+	})
+	const setMcpSecret = opRoute(deps, setMcpServerSecretOp, {
+		hasBody: true,
+		bodySchema: SetMcpServerSecretInput,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			orgId: params.orgId,
+			agentId: params.agentId,
+			serverName: params.serverName,
+		}),
+	})
+	const clearMcpSecret = opRoute(deps, clearMcpServerSecretOp, {
+		hasBody: false,
+		input: (params) => ({
+			orgId: params.orgId,
+			agentId: params.agentId,
+			serverName: params.serverName,
+		}),
 	})
 	const getWebhook = opRoute(deps, getWebhookEndpointOp, {
 		hasBody: false,
@@ -348,6 +386,21 @@ export function createApi(deps: ApiDeps) {
 			'/orgs/:orgId/agents/:agentId/mcp-connections',
 			mcpConnections.handler,
 			mcpConnections.hook,
+		)
+		.get(
+			'/orgs/:orgId/agents/:agentId/mcp-servers/:serverName/secret',
+			mcpSecretStatus.handler,
+			mcpSecretStatus.hook,
+		)
+		.put(
+			'/orgs/:orgId/agents/:agentId/mcp-servers/:serverName/secret',
+			setMcpSecret.handler,
+			setMcpSecret.hook,
+		)
+		.delete(
+			'/orgs/:orgId/agents/:agentId/mcp-servers/:serverName/secret',
+			clearMcpSecret.handler,
+			clearMcpSecret.hook,
 		)
 		.get('/orgs/:orgId/agents/:agentId/webhook', getWebhook.handler, getWebhook.hook)
 		.post('/orgs/:orgId/agents/:agentId/webhook', rotateWebhook.handler, rotateWebhook.hook)
