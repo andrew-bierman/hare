@@ -1,6 +1,6 @@
-// Bounds and checks for the Model tab's Sampling overrides. Limits and messages mirror
-// `model.sampling.stopSequences` in packages/definition/src/sampling.ts.
-import { ModelSampling } from '@hare/definition'
+// Bounds and checks for the Model tab's Sampling overrides and vendor provider options. Limits,
+// gating, and messages mirror packages/definition/src/sampling.ts.
+import { ModelProviderOptions, ModelSampling, modelProviderOf } from '@hare/definition'
 
 /** Schema limit: at most this many stop sequences per model. */
 export const MAX_STOP_SEQUENCES = 4
@@ -52,6 +52,45 @@ export function stopSequencesFieldErrors(sequences: readonly string[]): Record<s
 	if (!parsed.success) {
 		for (const issue of parsed.error.issues) {
 			const name = fieldName(['model', 'sampling', ...issue.path])
+			if (!(name in fields)) fields[name] = issue.message
+		}
+	}
+	return fields
+}
+
+export const PROVIDER_OPTIONS_FIELD_NAME = 'model.providerOptions'
+
+export const ANTHROPIC_THINKING_BUDGET_MIN = 1024
+export const ANTHROPIC_THINKING_BUDGET_MAX = 64_000
+export const GOOGLE_THINKING_BUDGET_MIN = 0
+export const GOOGLE_THINKING_BUDGET_MAX = 32_768
+
+export const OPENAI_TEXT_VERBOSITY_LEVELS = ['low', 'medium', 'high'] as const
+export type OpenaiTextVerbosity = (typeof OPENAI_TEXT_VERBOSITY_LEVELS)[number]
+
+export const PROVIDER_OPTIONS_HINT =
+	'Vendor-specific options for the chat model. Leave blank for provider default; only the matching provider family receives them.'
+
+export type ProviderOptionsVendor = 'anthropic' | 'openai' | 'google'
+
+/** The provider vendor whose options apply to this model id, or null when none do. */
+export function providerOptionsVendor(modelId: string): ProviderOptionsVendor | null {
+	const provider = modelProviderOf(modelId)
+	return provider === 'anthropic' || provider === 'openai' || provider === 'google'
+		? provider
+		: null
+}
+
+/**
+ * Schema validation for `model.providerOptions`, keyed by the same paths
+ * validateAgentDefinition emits (`model.providerOptions.<vendor>.<field>`).
+ */
+export function providerOptionsFieldErrors(providerOptions: unknown): Record<string, string> {
+	const parsed = ModelProviderOptions.safeParse(providerOptions)
+	const fields: Record<string, string> = {}
+	if (!parsed.success) {
+		for (const issue of parsed.error.issues) {
+			const name = fieldName(['model', 'providerOptions', ...issue.path])
 			if (!(name in fields)) fields[name] = issue.message
 		}
 	}

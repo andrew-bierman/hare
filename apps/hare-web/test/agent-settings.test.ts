@@ -1,14 +1,33 @@
-import { AgentDefinitionV1, type AgentDefinition, parseDefinition } from '@hare/definition'
+import {
+	AgentDefinitionV1,
+	type AgentDefinition,
+	ModelProviderOptions,
+	modelProviderOf,
+	parseDefinition,
+} from '@hare/definition'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { blurStopSequenceEntry, StopSequencesFieldView } from '../src/components/agent-settings'
+import {
+	blurStopSequenceEntry,
+	ProviderOptionsFieldView,
+	StopSequencesFieldView,
+} from '../src/components/agent-settings'
 import { SwitchFieldView } from '../src/components/settings-fields'
 import { LOOP_FIELDS, MEDIA_EVICTION_FIELD } from '../src/lib/agent-loop-settings'
 import {
+	ANTHROPIC_THINKING_BUDGET_MAX,
+	ANTHROPIC_THINKING_BUDGET_MIN,
+	GOOGLE_THINKING_BUDGET_MAX,
+	GOOGLE_THINKING_BUDGET_MIN,
 	MAX_STOP_SEQUENCES,
 	MAX_STOP_SEQUENCE_CHARS,
 	normalizeStopSequences,
+	OPENAI_TEXT_VERBOSITY_LEVELS,
+	PROVIDER_OPTIONS_FIELD_NAME,
+	PROVIDER_OPTIONS_HINT,
+	providerOptionsFieldErrors,
+	providerOptionsVendor,
 	STOP_SEQUENCES_FIELD_NAME,
 	STOP_SEQUENCES_HINT,
 	stopSequenceProblem,
@@ -37,6 +56,20 @@ const withSession = (session: Partial<Pick<AgentDefinition['session'], 'mediaEvi
 const withStopSequences = (stopSequences: string[]) => ({
 	...base,
 	model: { ...base.model, sampling: { ...base.model.sampling, stopSequences } },
+})
+
+const emptyProviderOptions = ModelProviderOptions.parse({})
+
+const withProviderOptions = (
+	providerOptions: AgentDefinition['model']['providerOptions'],
+	modelId?: string,
+) => ({
+	...base,
+	model: {
+		...base.model,
+		...(modelId ? { id: modelId as AgentDefinition['model']['id'] } : {}),
+		providerOptions,
+	},
 })
 
 const fieldError = (value: AgentDefinition, name: string) =>
@@ -334,5 +367,229 @@ describe('agent settings stop sequences UI', () => {
 		expect(html).toContain('aria-invalid="true"')
 		expect(html).toContain('Too big: expected string to have &lt;=64 characters')
 		expect(html).toContain('Too big: expected array to have &lt;=4 items')
+	})
+})
+
+describe('agent settings provider options gating', () => {
+	it('maps model provider families to the matching vendor control group', () => {
+		const cases: Array<[string, string | null]> = [
+			['anthropic/claude-sonnet-4', 'anthropic'],
+			['openai/gpt-5', 'openai'],
+			['google/gemini-2.5-pro', 'google'],
+			['@cf/meta/llama-3.3', null],
+			['@hf/google/gemma', null],
+			['deepseek/deepseek-chat', null],
+		]
+		for (const [modelId, expected] of cases) {
+			expect(providerOptionsVendor(modelId)).toBe(expected)
+			const provider = modelProviderOf(modelId)
+			expect(providerOptionsVendor(modelId)).toBe(
+				provider === 'anthropic' || provider === 'openai' || provider === 'google'
+					? provider
+					: null,
+			)
+		}
+	})
+
+	it('renders only the controls for the selected model provider family', () => {
+		const renderFor = (modelId: string) =>
+			renderToStaticMarkup(
+				createElement(ProviderOptionsFieldView, {
+					modelId,
+					value: emptyProviderOptions,
+					onChange: () => {},
+				}),
+			)
+
+		const anthropic = renderFor('anthropic/claude-sonnet-4')
+		expect(anthropic).toContain('data-provider-options-vendor="anthropic"')
+		expect(anthropic).toContain('Provider options')
+		expect(anthropic).toContain(PROVIDER_OPTIONS_HINT)
+		expect(anthropic).toContain('Anthropic thinking budget (tokens)')
+		expect(anthropic).toContain('id="provider-options-anthropic-thinkingBudgetTokens"')
+		expect(anthropic).toContain('min="1024"')
+		expect(anthropic).toContain('max="64000"')
+		expect(anthropic).not.toContain('Parallel tool calls')
+		expect(anthropic).not.toContain('OpenAI text verbosity')
+		expect(anthropic).not.toContain('Google thinking budget')
+
+		const openai = renderFor('openai/gpt-5')
+		expect(openai).toContain('data-provider-options-vendor="openai"')
+		expect(openai).toContain('Parallel tool calls')
+		expect(openai).toContain('role="switch"')
+		expect(openai).toContain('OpenAI text verbosity')
+		expect(openai).toContain('<option value="" selected="">Provider default</option>')
+		for (const level of OPENAI_TEXT_VERBOSITY_LEVELS) {
+			expect(openai).toContain(`<option value="${level}">`)
+		}
+		expect(openai).not.toContain('Anthropic thinking budget')
+		expect(openai).not.toContain('Google thinking budget')
+
+		const google = renderFor('google/gemini-2.5-pro')
+		expect(google).toContain('data-provider-options-vendor="google"')
+		expect(google).toContain('Google thinking budget (tokens)')
+		expect(google).toContain('id="provider-options-google-thinkingBudget"')
+		expect(google).toContain('min="0"')
+		expect(google).toContain('max="32768"')
+		expect(google).not.toContain('Anthropic thinking budget')
+		expect(google).not.toContain('Parallel tool calls')
+
+		for (const modelId of ['@cf/meta/llama-3.3', 'deepseek/deepseek-chat']) {
+			const none = renderFor(modelId)
+			expect(none).toContain('data-provider-options-vendor="none"')
+			expect(none).toContain('does not accept vendor provider options')
+			expect(none).not.toContain('Anthropic thinking budget')
+			expect(none).not.toContain('Parallel tool calls')
+			expect(none).not.toContain('Google thinking budget')
+		}
+	})
+
+	it('renders current values, selected verbosity, and the parallel tool calls switch', () => {
+		const anthropic = renderToStaticMarkup(
+			createElement(ProviderOptionsFieldView, {
+				modelId: 'anthropic/claude-sonnet-4',
+				value: ModelProviderOptions.parse({
+					anthropic: { thinkingBudgetTokens: 2048 },
+				}),
+				onChange: () => {},
+			}),
+		)
+		expect(anthropic).toContain('value="2048"')
+
+		const openai = renderToStaticMarkup(
+			createElement(ProviderOptionsFieldView, {
+				modelId: 'openai/gpt-5',
+				value: ModelProviderOptions.parse({
+					openai: { parallelToolCalls: true, textVerbosity: 'high' },
+				}),
+				onChange: () => {},
+			}),
+		)
+		expect(openai).toContain('aria-checked="true"')
+		expect(openai).toContain('<option value="high" selected="">High</option>')
+		expect(openai).toContain('Use provider default for parallel tool calls')
+
+		const openaiDefault = renderToStaticMarkup(
+			createElement(ProviderOptionsFieldView, {
+				modelId: 'openai/gpt-5',
+				value: emptyProviderOptions,
+				onChange: () => {},
+			}),
+		)
+		expect(openaiDefault).toContain('aria-checked="false"')
+		expect(openaiDefault).not.toContain('Use provider default for parallel tool calls')
+
+		const google = renderToStaticMarkup(
+			createElement(ProviderOptionsFieldView, {
+				modelId: 'google/gemini-2.5-pro',
+				value: ModelProviderOptions.parse({ google: { thinkingBudget: 512 } }),
+				onChange: () => {},
+			}),
+		)
+		expect(google).toContain('value="512"')
+	})
+})
+
+describe('agent settings provider options validation', () => {
+	it('exposes the schema limits and allowed verbosity levels', () => {
+		expect(PROVIDER_OPTIONS_FIELD_NAME).toBe('model.providerOptions')
+		expect([ANTHROPIC_THINKING_BUDGET_MIN, ANTHROPIC_THINKING_BUDGET_MAX]).toEqual([1024, 64_000])
+		expect([GOOGLE_THINKING_BUDGET_MIN, GOOGLE_THINKING_BUDGET_MAX]).toEqual([0, 32_768])
+		expect(OPENAI_TEXT_VERBOSITY_LEVELS).toEqual(['low', 'medium', 'high'])
+	})
+
+	it('accepts schema boundary values for each vendor', () => {
+		const valid = [
+			ModelProviderOptions.parse({ anthropic: { thinkingBudgetTokens: 1024 } }),
+			ModelProviderOptions.parse({ anthropic: { thinkingBudgetTokens: 64_000 } }),
+			ModelProviderOptions.parse({ openai: { parallelToolCalls: true } }),
+			ModelProviderOptions.parse({ openai: { parallelToolCalls: false } }),
+			ModelProviderOptions.parse({ openai: { textVerbosity: 'low' } }),
+			ModelProviderOptions.parse({ openai: { textVerbosity: 'medium' } }),
+			ModelProviderOptions.parse({ openai: { textVerbosity: 'high' } }),
+			ModelProviderOptions.parse({ google: { thinkingBudget: 0 } }),
+			ModelProviderOptions.parse({ google: { thinkingBudget: 32_768 } }),
+		]
+		for (const value of valid) {
+			expect(providerOptionsFieldErrors(value)).toEqual({})
+			expect(validateAgentDefinition({ value: withProviderOptions(value) })).toBeUndefined()
+		}
+	})
+
+	it('reports field errors identical to AgentDefinitionV1 for out-of-range and wrong-type values', () => {
+		const bad = (value: unknown) => value as AgentDefinition['model']['providerOptions']
+		const cases: Array<{ value: AgentDefinition['model']['providerOptions']; path: string }> = [
+			{
+				value: bad({ ...emptyProviderOptions, anthropic: { thinkingBudgetTokens: 1023 } }),
+				path: 'model.providerOptions.anthropic.thinkingBudgetTokens',
+			},
+			{
+				value: bad({ ...emptyProviderOptions, anthropic: { thinkingBudgetTokens: 64_001 } }),
+				path: 'model.providerOptions.anthropic.thinkingBudgetTokens',
+			},
+			{
+				value: bad({ ...emptyProviderOptions, google: { thinkingBudget: -1 } }),
+				path: 'model.providerOptions.google.thinkingBudget',
+			},
+			{
+				value: bad({ ...emptyProviderOptions, google: { thinkingBudget: 32_769 } }),
+				path: 'model.providerOptions.google.thinkingBudget',
+			},
+			{
+				value: bad({ ...emptyProviderOptions, openai: { textVerbosity: 'extreme' } }),
+				path: 'model.providerOptions.openai.textVerbosity',
+			},
+			{
+				value: bad({ ...emptyProviderOptions, openai: { parallelToolCalls: 'yes' } }),
+				path: 'model.providerOptions.openai.parallelToolCalls',
+			},
+		]
+		for (const { value, path } of cases) {
+			const definition = withProviderOptions(value)
+			const schemaMessage = AgentDefinitionV1.safeParse(definition).error?.issues[0]?.message
+			expect(schemaMessage).toBeDefined()
+			expect(fieldError(definition, path)).toBe(schemaMessage)
+			expect(providerOptionsFieldErrors(value)).toEqual({ [path]: schemaMessage })
+		}
+	})
+
+	it('rejects cloudflare provider options in schema validation', () => {
+		const errors = providerOptionsFieldErrors({
+			cloudflare: { metadata: { org: 'spoof' } },
+		})
+		expect(Object.keys(errors).length).toBeGreaterThan(0)
+		expect(Object.keys(errors)[0]).toMatch(/^model\.providerOptions/)
+	})
+
+	it('renders validation errors on provider option controls', () => {
+		const invalidAnthropic = {
+			...emptyProviderOptions,
+			anthropic: { thinkingBudgetTokens: 512 },
+		} as AgentDefinition['model']['providerOptions']
+		const anthropic = renderToStaticMarkup(
+			createElement(ProviderOptionsFieldView, {
+				modelId: 'anthropic/claude-sonnet-4',
+				value: invalidAnthropic,
+				onChange: () => {},
+			}),
+		)
+		expect(anthropic).toContain('data-invalid="true"')
+		expect(anthropic).toContain('aria-invalid="true"')
+		expect(anthropic).toContain('Too small')
+
+		const invalidOpenai = {
+			...emptyProviderOptions,
+			openai: { textVerbosity: 'extreme' },
+		} as unknown as AgentDefinition['model']['providerOptions']
+		const openai = renderToStaticMarkup(
+			createElement(ProviderOptionsFieldView, {
+				modelId: 'openai/gpt-5',
+				value: invalidOpenai,
+				onChange: () => {},
+			}),
+		)
+		expect(openai).toContain('data-invalid="true"')
+		expect(openai).toContain('aria-invalid="true"')
+		expect(openai).toContain('Invalid option')
 	})
 })
