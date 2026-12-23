@@ -1018,6 +1018,12 @@
 							"kind": "text"
 						},
 						{
+							"key": "transport",
+							"label": "Transport",
+							"kind": "choice",
+							"options": ["auto", "sse", "streamable-http"]
+						},
+						{
 							"key": "approval",
 							"label": "Approval",
 							"kind": "choice",
