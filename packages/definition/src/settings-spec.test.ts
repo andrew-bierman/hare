@@ -91,6 +91,15 @@ describe('buildSettingsSpec', () => {
 		})
 		expect(spec.elements['loop.stallTimeoutMs']?.props.hint).toContain('10–1800 seconds')
 
+		expect(spec.elements['session.mediaEviction']).toMatchObject({
+			type: 'Toggle',
+			props: {
+				label: 'Media eviction',
+				value: { $bindState: '/definition/session/mediaEviction' },
+				disabled: false,
+			},
+		})
+
 		const mcpServers = spec.elements['mcp.servers']
 		expect(mcpServers?.type).toBe('ListEditor')
 		const itemFields = mcpServers?.props.itemFields as Array<{ key: string; kind: string }>

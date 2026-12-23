@@ -565,6 +565,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "session.compactAfterTokens",
         "session.keepRecentTokens",
         "session.overflowGuardTokens",
+        "session.mediaEviction",
       ],
       "props": {
         "footer": "Effective: on. Summarizes after 80,000 tokens by Think's estimate, keeps the newest 20,000 tokens verbatim. A step whose input passes 100,000 tokens compacts first.",
@@ -715,6 +716,17 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Stepper",
+    },
+    "session.mediaEviction": {
+      "props": {
+        "disabled": false,
+        "hint": "Aged media leaves the conversation and is kept as a workspace file. Off keeps it in the conversation.",
+        "label": "Media eviction",
+        "value": {
+          "$bindState": "/definition/session/mediaEviction",
+        },
+      },
+      "type": "Toggle",
     },
     "session.overflowGuardTokens": {
       "props": {
@@ -1162,6 +1174,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
           "enabled": true,
         },
         "keepRecentTokens": 20000,
+        "mediaEviction": true,
         "overflowGuardTokens": 100000,
       },
       "subAgents": {

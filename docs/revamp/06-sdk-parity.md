@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 47 |
+| `exposed` | 48 |
 | `partial` | 0 |
-| `planned` | 31 |
+| `planned` | 30 |
 | `proposed` | 4 |
 | `platform` | 98 |
 | `excluded` | 21 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **47 / 82 (57.3%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **48 / 82 (58.5%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -61,7 +61,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `Think.hookTimeout` | — | — | platform (withheld in `WITHHELD_KEYS`; fixed safety bound for extension hooks) |
 | `Think.fetchTools` | `tools.webFetch` | Tools tab → Web fetch (Off / Ask / Always) | exposed (hare uses `webFetchTool` from `agents/webfetch/ai-sdk` instead of Think's workspace-coupled `fetchTools`) |
 | `Think.hydrationByteBudget` | — | — | platform (withheld in `WITHHELD_KEYS`; memory safety bound) |
-| `Think.mediaEviction` | `session.mediaEviction` (proposed) | — | planned A15 (evict aged media attachments to workspace / R2) |
+| `Think.mediaEviction` | `session.mediaEviction` | Chat tab → Media eviction | exposed (default `true`; aged media leaves the conversation and is kept as a Workspace file, `false` keeps it in the conversation; assigned to `this.mediaEviction` in `#applyRuntimeSettings`; hosted chat attachments still wait on `A15`) |
 | `Think.truncationStep` | — | — | platform (internal media-eviction batching knob) |
 | `Think.renderAttachment` | — | — | platform (internal channel attachment renderer) |
 | `Think.CHAT_FIBER_NAME` | — | — | platform (internal Think static constant) |
@@ -267,7 +267,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `Think.extensionManager` | `platform` | `none yet` | Internal `ExtensionManager` handle constructed by Think. |
 | `Think.hookTimeout` | `platform` | `user's own worker via hare-connect` | Set custom `hookTimeout` bounds on a BYO `Think` Worker. |
 | `Think.hydrationByteBudget` | `platform` | `user's own worker via hare-connect` | Tune `hydrationByteBudget` on a BYO `Think` Worker. |
-| `Think.mediaEviction` | `planned` | `none yet` | Hosted chat file/image attachments and aged-media eviction wait on `A15`. |
 | `Think.truncationStep` | `platform` | `none yet` | Internal Think media-eviction batching parameter. |
 | `Think.renderAttachment` | `platform` | `none yet` | Attachment rendering waits on `A15` and channel adapters (`C-channels`). |
 | `Think.CHAT_FIBER_NAME` | `platform` | `none yet` | Read-only static fiber identifier on `Think`. |
