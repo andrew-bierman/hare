@@ -1,0 +1,91 @@
+// Data access helpers for per-agent MCP server header secrets (encrypted at rest; status never returns plaintext).
+import { and, eq } from 'drizzle-orm'
+import type { Db } from './index'
+import { agentMcpServerSecrets } from './schema'
+
+/** Status metadata safe to return to callers: never includes ciphertext, IV, or plaintext. */
+export interface McpServerSecretStatus {
+	configured: boolean
+	headerName: string | null
+	updatedAt: Date | null
+}
+
+/**
+ * Inserts or replaces the encrypted header secret for `(agentId, serverName)`.
+ * Returns the safe status metadata for the stored row.
+ */
+export async function setMcpServerSecret(
+	db: Db,
+	options: {
+		agentId: string
+		serverName: string
+		organizationId: string
+		headerName: string
+		ciphertext: string
+		iv: string
+		now?: Date
+	},
+): Promise<McpServerSecretStatus> {
+	const now = options.now ?? new Date()
+	await db
+		.insert(agentMcpServerSecrets)
+		.values({
+			agentId: options.agentId,
+			serverName: options.serverName,
+			organizationId: options.organizationId,
+			headerName: options.headerName,
+			ciphertext: options.ciphertext,
+			iv: options.iv,
+			createdAt: now,
+			updatedAt: now,
+		})
+		.onConflictDoUpdate({
+			target: [agentMcpServerSecrets.agentId, agentMcpServerSecrets.serverName],
+			set: {
+				organizationId: options.organizationId,
+				headerName: options.headerName,
+				ciphertext: options.ciphertext,
+				iv: options.iv,
+				updatedAt: now,
+			},
+		})
+	return { configured: true, headerName: options.headerName, updatedAt: now }
+}
+
+/** Returns safe status metadata for `(agentId, serverName)`, or a not-configured status when absent. */
+export async function getMcpServerSecretStatus(
+	db: Db,
+	options: { agentId: string; serverName: string },
+): Promise<McpServerSecretStatus> {
+	const [row] = await db
+		.select({
+			headerName: agentMcpServerSecrets.headerName,
+			updatedAt: agentMcpServerSecrets.updatedAt,
+		})
+		.from(agentMcpServerSecrets)
+		.where(
+			and(
+				eq(agentMcpServerSecrets.agentId, options.agentId),
+				eq(agentMcpServerSecrets.serverName, options.serverName),
+			),
+		)
+		.limit(1)
+	if (!row) return { configured: false, headerName: null, updatedAt: null }
+	return { configured: true, headerName: row.headerName, updatedAt: row.updatedAt }
+}
+
+/** Deletes the stored secret for `(agentId, serverName)`. Returns whether a row was removed. */
+export async function clearMcpServerSecret(
+	db: Db,
+	options: { agentId: string; serverName: string },
+): Promise<boolean> {
+	const result = await db
+		.delete(agentMcpServerSecrets)
+		.where(
+			and(
+				eq(agentMcpServerSecrets.agentId, options.agentId),
+				eq(agentMcpServerSecrets.serverName, options.serverName),
+			),
+		)
+	return ((result as { meta?: { changes?: number } }).meta?.changes ?? 0) > 0
+}

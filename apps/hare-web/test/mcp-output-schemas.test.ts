@@ -252,6 +252,19 @@ describe('MCP output schemas', () => {
 
 		// MCP connections.
 		await sample('getMcpConnections', { agentId }, organizationId)
+		await sample('getMcpServerSecretStatus', { agentId, serverName: 'pigeon' }, organizationId)
+		await sample(
+			'setMcpServerSecret',
+			{
+				agentId,
+				serverName: 'pigeon',
+				headerName: 'Authorization',
+				secret: 'Bearer schema-secret',
+			},
+			organizationId,
+		)
+		await sample('getMcpServerSecretStatus', { agentId, serverName: 'pigeon' }, organizationId)
+		await sample('clearMcpServerSecret', { agentId, serverName: 'pigeon' }, organizationId)
 
 		// Webhooks.
 		await sample('getWebhookEndpoint', { agentId }, organizationId)

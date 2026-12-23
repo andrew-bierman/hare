@@ -10,6 +10,14 @@ export {
 export { type Api, type ApiDeps, createApi } from './api'
 export { getMcpConnectionsOp, McpConnectionSchema, McpConnectionsOutput } from './mcp'
 export {
+	clearMcpServerSecretOp,
+	getMcpServerSecretStatusOp,
+	McpServerSecretStatusOutput,
+	McpServerSecretTargetInput,
+	SetMcpServerSecretInput,
+	setMcpServerSecretOp,
+} from './mcp-secrets'
+export {
 	AcceptedInviteOutput,
 	acceptInviteOp,
 	CreatedInviteOutput,
