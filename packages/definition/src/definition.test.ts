@@ -56,7 +56,9 @@ describe('AgentDefinitionV1', () => {
 			reminders: 'always',
 			historySearch: 'always',
 			workspace: 'ask',
+			browser: 'ask',
 		})
+		expect(def.tools.browser).toBe(false)
 		expect(def.voice).toMatchObject({
 			enabled: true,
 			stt: { model: '@cf/deepgram/flux' },
@@ -473,6 +475,7 @@ describe('approvalFor', () => {
 				reminders: true,
 				historySearch: true,
 				workspace: true,
+				browser: true,
 				approval: {
 					webSearch: 'ask',
 					webFetch: 'always',
@@ -490,8 +493,16 @@ describe('approvalFor', () => {
 		expect(approvalFor({ def, toolName: 'search_history' })).toBe('ask')
 		expect(approvalFor({ def, toolName: 'write' })).toBe('ask')
 		expect(approvalFor({ def, toolName: 'read' })).toBe('ask')
+		expect(approvalFor({ def, toolName: 'browser' })).toBe('ask')
 		expect(approvalFor({ def, toolName: 'search_tools' })).toBe('always')
 		expect(approvalFor({ def, toolName: 'call_tool' })).toBe('always')
+	})
+
+	it('keeps the browser off until its toggle is on', () => {
+		const off = parseDefinition({ ...minimal, tools: { approval: { browser: 'always' } } })
+		expect(approvalFor({ def: off, toolName: 'browser' })).toBe('never')
+		const on = parseDefinition({ ...minimal, tools: { browser: true } })
+		expect(approvalFor({ def: on, toolName: 'browser' })).toBe('ask')
 	})
 
 	it('resolves MCP server approval modes and annotations', () => {
