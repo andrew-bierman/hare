@@ -50,6 +50,7 @@ export const TOOL_APPROVAL_GROUPS = [
 	'reminders',
 	'historySearch',
 	'workspace',
+	'codeExecution',
 ] as const
 export type ToolApprovalGroup = (typeof TOOL_APPROVAL_GROUPS)[number]
 
@@ -167,6 +168,7 @@ export const AgentDefinitionV1 = z
 				reminders: z.boolean().default(true),
 				historySearch: z.boolean().default(true),
 				workspace: z.boolean().default(false),
+				codeExecution: z.boolean().default(false),
 				maxResultChars: tokens(500, 64_000, 8_000),
 				approval: z
 					.strictObject({
@@ -175,6 +177,7 @@ export const AgentDefinitionV1 = z
 						reminders: z.enum(BUILTIN_APPROVAL_MODES).default('always'),
 						historySearch: z.enum(BUILTIN_APPROVAL_MODES).default('always'),
 						workspace: z.enum(BUILTIN_APPROVAL_MODES).default('ask'),
+						codeExecution: z.enum(BUILTIN_APPROVAL_MODES).default('ask'),
 					})
 					.prefault({}),
 			})

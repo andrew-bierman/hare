@@ -1,7 +1,8 @@
 // What the chat shows, as pure functions over the agent's messages. Ported from Tern `src/client/chat.tsx`
 // and `src/client/lib/connection.ts`.
 import { REFUSALS, refusalFromMessage } from '@hare/data/refusals'
-import { isToolUIPart, type UIMessage } from 'ai'
+import { CODE_EXECUTION_TOOL_NAME } from '@hare/definition'
+import { type DynamicToolUIPart, isToolUIPart, type ToolUIPart, type UIMessage } from 'ai'
 
 /** How the socket to the agent stands, as the chat shows it. */
 export type ConnectionStatus = 'connected' | 'connecting' | 'reconnecting' | 'offline'
@@ -214,4 +215,38 @@ export function chatErrorText(message: string | undefined): string {
 			break
 	}
 	return 'Something went wrong on our side. Try again in a moment.'
+}
+
+const CODE_RUN_STATUSES = ['paused', 'rejected', 'error', 'completed'] as const
+
+/** The status in a code run's output (`tools.codeExecution`), or null when the part is not a finished code run. */
+export function codeRun(part: UIMessage['parts'][number]) {
+	if (!isToolUIPart(part) || part.state !== 'output-available') return null
+	const name = part.type === 'dynamic-tool' ? part.toolName : part.type.slice('tool-'.length)
+	if (name !== CODE_EXECUTION_TOOL_NAME) return null
+	const output = part.output as { status?: unknown; executionId?: unknown } | null | undefined
+	const status = CODE_RUN_STATUSES.find((known) => known === output?.status)
+	if (!status || typeof output?.executionId !== 'string') return null
+	return { status, executionId: output.executionId }
+}
+
+/** The badge a tool call shows: a code run's own status, since its part reads as finished even while paused. */
+export function toolBadgeState(part: ToolUIPart | DynamicToolUIPart): ToolUIPart['state'] {
+	switch (codeRun(part)?.status) {
+		case 'paused':
+			return 'approval-requested'
+		case 'rejected':
+			return 'output-denied'
+		case 'error':
+			return 'output-error'
+		default:
+			return part.state
+	}
+}
+
+/** Why the agent refused an approval or denial, or null when it was applied. */
+export function decisionError(outcome: unknown) {
+	const result = outcome as { status?: unknown; error?: unknown } | null | undefined
+	if (result?.status !== 'error') return null
+	return typeof result.error === 'string' ? result.error : 'The decision was not applied.'
 }

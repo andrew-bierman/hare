@@ -9,6 +9,7 @@
 	"d1_databases": [
 		{ "binding": "DB", "database_name": "hare-db-test", "database_id": "hare-db-test" }
 	],
+	"worker_loaders": [{ "binding": "LOADER" }],
 	"durable_objects": {
 		"bindings": [{ "class_name": "HareChat", "name": "HareChat" }]
 	},

@@ -699,6 +699,17 @@
 					}
 				}
 			},
+			"tools.codeExecution": {
+				"type": "Toggle",
+				"props": {
+					"label": "Code execution",
+					"hint": "Run code the model writes in a sandbox with no network. The code can call the other tools here and MCP tools, but not Workspace or sub-agents; tools set to Ask still wait for approval.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/tools/codeExecution"
+					}
+				}
+			},
 			"tools.maxResultChars": {
 				"type": "Stepper",
 				"props": {
@@ -855,6 +866,34 @@
 					]
 				}
 			},
+			"tools.approval.codeExecution": {
+				"type": "Picker",
+				"props": {
+					"label": "Code execution approval",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/tools/approval/codeExecution"
+					},
+					"options": [
+						{
+							"value": "off",
+							"label": "Off: hidden from the model",
+							"detail": null
+						},
+						{
+							"value": "ask",
+							"label": "Ask: waits for approval before running",
+							"detail": null
+						},
+						{
+							"value": "always",
+							"label": "Always: runs without asking",
+							"detail": null
+						}
+					]
+				}
+			},
 			"section-tools-0": {
 				"type": "Section",
 				"props": {
@@ -868,12 +907,14 @@
 					"tools.reminders",
 					"tools.historySearch",
 					"tools.workspace",
+					"tools.codeExecution",
 					"tools.maxResultChars",
 					"tools.approval.webSearch",
 					"tools.approval.webFetch",
 					"tools.approval.reminders",
 					"tools.approval.historySearch",
-					"tools.approval.workspace"
+					"tools.approval.workspace",
+					"tools.approval.codeExecution"
 				]
 			},
 			"page-tools": {
@@ -1166,13 +1207,15 @@
 					"reminders": true,
 					"historySearch": true,
 					"workspace": false,
+					"codeExecution": false,
 					"maxResultChars": 8000,
 					"approval": {
 						"webSearch": "always",
 						"webFetch": "always",
 						"reminders": "always",
 						"historySearch": "always",
-						"workspace": "ask"
+						"workspace": "ask",
+						"codeExecution": "ask"
 					}
 				},
 				"mcp": {

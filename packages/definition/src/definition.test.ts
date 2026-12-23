@@ -56,7 +56,9 @@ describe('AgentDefinitionV1', () => {
 			reminders: 'always',
 			historySearch: 'always',
 			workspace: 'ask',
+			codeExecution: 'ask',
 		})
+		expect(def.tools.codeExecution).toBe(false)
 		expect(def.voice).toMatchObject({
 			enabled: true,
 			stt: { model: '@cf/deepgram/flux' },

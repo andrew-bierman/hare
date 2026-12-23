@@ -1,0 +1,143 @@
+// Code execution (`tools.codeExecution`): the model writes JavaScript that runs in a Dynamic Worker with no
+// network and calls the agent's tools as `tools.*`. Codemode records every call, pauses the run at a tool that
+// needs approval, and replays the record when a person approves.
+//
+// Think 0.26 deprecates its own `createExecuteTool` in favour of a Workspace codemode backend, but that backend
+// leaves approval tools out of the sandbox instead of pausing on them. This builds on `@cloudflare/codemode`
+// directly until the replacement can wait for approval.
+import {
+	type CodemodeRuntimeHandle,
+	createCodemodeRuntime,
+	DynamicWorkerExecutor,
+	type PendingAction,
+	type ProxyToolOutput,
+} from '@cloudflare/codemode'
+import { ToolSetConnector } from '@cloudflare/codemode/ai'
+import { truncatePausedExecutionOutput } from '@cloudflare/think/tools/execute'
+import { capToolResult, redactToolResult } from '@hare/kit'
+import type { Tool, ToolSet } from 'ai'
+
+/** Longest one pass of a run may take, tool calls included; a resumed run starts a new pass. */
+const PASS_TIMEOUT_MS = 60_000
+
+/** The runtime's durable name: its paused runs are found again under it after the agent hibernates. */
+const RUNTIME_NAME = 'execute'
+
+export interface CodeExecution {
+	runtime: CodemodeRuntimeHandle
+	tool: Tool
+}
+
+/**
+ * A tool as sandboxed code calls it. Codemode passes only the arguments, so this supplies the call options
+ * tools read, with an id unique to each call because charges are keyed on it.
+ */
+export function sandboxTool(options: {
+	tool: Tool
+	needsApproval: Tool['needsApproval']
+	secrets: () => readonly string[]
+	/** Runs before each call; throw to refuse it. */
+	beforeCall?: () => Promise<void>
+}): Tool {
+	const { tool, needsApproval, secrets, beforeCall } = options
+	const execute = tool.execute
+	if (!execute) return tool
+	return {
+		...tool,
+		needsApproval,
+		execute: async (input: unknown) => {
+			await beforeCall?.()
+			const output: unknown = await execute(
+				input as never,
+				{ toolCallId: `codemode:${crypto.randomUUID()}`, messages: [] } as unknown as Parameters<
+					typeof execute
+				>[1],
+			)
+			return redactToolResult(output, secrets())
+		},
+	} as Tool
+}
+
+/**
+ * What a run's output keeps in the thread. The result, logs, and error are redacted and capped like any tool
+ * result. The call log stays in the runtime: it repeats every argument and result, uncapped. A paused output
+ * keeps its `status` and `executionId` whole, since approving looks the call up by them.
+ */
+export function executionOutput(options: {
+	output: ProxyToolOutput
+	maxChars: number
+	secrets: readonly string[]
+}): ProxyToolOutput {
+	const { calls: _calls, ...output } = options.output
+	const clean = (value: unknown) =>
+		value === undefined
+			? undefined
+			: capToolResult(redactToolResult(value, options.secrets), options.maxChars)
+	if (output.status === 'paused') {
+		return truncatePausedExecutionOutput({
+			...output,
+			pending: redactToolResult(output.pending, options.secrets),
+		}) as ProxyToolOutput
+	}
+	const logs = output.logs?.length ? { logs: [String(clean(output.logs.join('\n')))] } : {}
+	return output.status === 'completed'
+		? { ...output, ...logs, result: clean(output.result) }
+		: { ...output, ...logs, error: String(clean(output.error)) }
+}
+
+/**
+ * Why an approval may not go ahead, or null. A resumed run can pause again under the same execution id, so the
+ * approval names the action the person saw; one sent twice or from a stale tab must not approve the next action.
+ */
+export function approvalProblem(pending: readonly PendingAction[], seq: number | undefined) {
+	const waiting = pending[0]
+	if (!waiting) return 'This run is no longer waiting for approval.'
+	if (waiting.seq !== seq) {
+		return 'This run is now waiting on a different action. Review it before approving.'
+	}
+	return null
+}
+
+/** The codemode runtime over a set of tools, and the `execute` tool the model calls. */
+export function createCodeExecution(options: {
+	ctx: DurableObjectState
+	loader: WorkerLoader
+	/** Tools the code may call, already filtered by the agent's policy (`sandboxTool`). */
+	tools: ToolSet
+	maxChars: number
+	secrets: () => readonly string[]
+}): CodeExecution {
+	const { ctx, loader, tools, maxChars, secrets } = options
+	const shape = (output: ProxyToolOutput) =>
+		executionOutput({ output, maxChars, secrets: secrets() })
+	const runtime = createCodemodeRuntime({
+		ctx,
+		name: RUNTIME_NAME,
+		executor: new DynamicWorkerExecutor({
+			loader,
+			timeout: PASS_TIMEOUT_MS,
+			globalOutbound: null,
+		}),
+		connectors: [new ToolSetConnector(ctx, { tools })],
+	})
+	// Think writes what `approve` returns straight into the thread, so shape it here too.
+	const approve = runtime.approve.bind(runtime)
+	runtime.approve = async (request) => shape(await approve(request))
+
+	const names = Object.keys(tools)
+	const base = runtime.tool({
+		connectorHints: {
+			tools: names.length
+				? `the agent's tools as async functions, e.g. \`await tools.${names[0]}({ ... })\`. Available: ${names.join(', ')}`
+				: 'no tools are available to code right now',
+		},
+	})
+	return {
+		runtime,
+		tool: {
+			...base,
+			execute: async (input: { code: string }, callOptions: unknown) =>
+				shape(await base.execute(input, callOptions)),
+		} as unknown as Tool,
+	}
+}

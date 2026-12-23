@@ -29,6 +29,8 @@
 		}
 	],
 	"ai": { "binding": "AI", "remote": true },
+	// Dynamic Workers that run model-written code (`tools.codeExecution`). Without it the tool is not offered.
+	"worker_loaders": [{ "binding": "LOADER" }],
 	"durable_objects": {
 		"bindings": [{ "class_name": "HareChat", "name": "HareChat" }],
 		// A deploy lets a busy agent finish its turn and adopt the new code when it next

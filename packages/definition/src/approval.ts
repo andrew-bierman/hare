@@ -21,6 +21,9 @@ const WORKSPACE_TOOLS = new Set([
 	'publish',
 ])
 
+/** The codemode tool: runs model-written JavaScript in a Dynamic Worker (`tools.codeExecution`). */
+export const CODE_EXECUTION_TOOL_NAME = 'execute'
+
 /** Maps a built-in tool name to its definition tool group, or null if not a grouped built-in tool. */
 export function toolGroupFor(toolName: string): ToolApprovalGroup | null {
 	if (toolName === 'web_search') return 'webSearch'
@@ -34,6 +37,7 @@ export function toolGroupFor(toolName: string): ToolApprovalGroup | null {
 	}
 	if (toolName === 'search_history') return 'historySearch'
 	if (WORKSPACE_TOOLS.has(toolName)) return 'workspace'
+	if (toolName === CODE_EXECUTION_TOOL_NAME) return 'codeExecution'
 	return null
 }
 

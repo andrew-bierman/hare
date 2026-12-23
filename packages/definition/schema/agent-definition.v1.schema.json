@@ -417,6 +417,10 @@
 					"default": false,
 					"type": "boolean"
 				},
+				"codeExecution": {
+					"default": false,
+					"type": "boolean"
+				},
 				"maxResultChars": {
 					"default": 8000,
 					"type": "integer",
@@ -450,9 +454,21 @@
 							"default": "ask",
 							"type": "string",
 							"enum": ["off", "ask", "always"]
+						},
+						"codeExecution": {
+							"default": "ask",
+							"type": "string",
+							"enum": ["off", "ask", "always"]
 						}
 					},
-					"required": ["webSearch", "webFetch", "reminders", "historySearch", "workspace"],
+					"required": [
+						"webSearch",
+						"webFetch",
+						"reminders",
+						"historySearch",
+						"workspace",
+						"codeExecution"
+					],
 					"additionalProperties": false
 				}
 			},
@@ -463,6 +479,7 @@
 				"reminders",
 				"historySearch",
 				"workspace",
+				"codeExecution",
 				"maxResultChars",
 				"approval"
 			],

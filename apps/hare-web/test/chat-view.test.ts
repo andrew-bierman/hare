@@ -6,10 +6,13 @@ import {
 	chatErrorKind,
 	chatErrorText,
 	chatErrorVisibility,
+	codeRun,
 	connectionStatus,
+	decisionError,
 	queuedIdsFromFrame,
 	recentWindow,
 	shownMessages,
+	toolBadgeState,
 	toolTitle,
 } from '../src/lib/chat-view'
 
@@ -214,5 +217,40 @@ describe('chat view', () => {
 		const rateLimit = chatErrorVisibility({ ...base, message: '429 Too Many Requests' })
 		expect(rateLimit.kind).toBe('rate-limit')
 		expect(rateLimit.showError).toBe(true)
+	})
+})
+
+describe('code runs', () => {
+	const part = (output: unknown, type = 'tool-execute') =>
+		({
+			type,
+			toolCallId: 't1',
+			state: 'output-available',
+			input: { code: 'async () => 1' },
+			output,
+		}) as Parameters<typeof toolBadgeState>[0]
+
+	it('shows a paused run as awaiting approval, and rejected and failed runs as such', () => {
+		const run = (status: string) => part({ status, executionId: 'exec_1' })
+		expect(codeRun(run('paused'))).toEqual({ status: 'paused', executionId: 'exec_1' })
+		expect(toolBadgeState(run('paused'))).toBe('approval-requested')
+		expect(toolBadgeState(run('rejected'))).toBe('output-denied')
+		expect(toolBadgeState(run('error'))).toBe('output-error')
+		expect(toolBadgeState(run('completed'))).toBe('output-available')
+	})
+
+	it("ignores another tool's output that looks like a paused run", () => {
+		const other = part({ status: 'paused', executionId: 'exec_1' }, 'tool-web_fetch')
+		expect(codeRun(other)).toBeNull()
+		expect(toolBadgeState(other)).toBe('output-available')
+		expect(codeRun(part('text'))).toBeNull()
+		expect(codeRun(part({ status: 'paused' }))).toBeNull()
+	})
+
+	it('reads a refused decision, which resolves instead of throwing', () => {
+		expect(decisionError({ status: 'error', error: 'Moved on.' })).toBe('Moved on.')
+		expect(decisionError({ status: 'error' })).toBe('The decision was not applied.')
+		expect(decisionError({ status: 'completed', result: 1 })).toBeNull()
+		expect(decisionError(undefined)).toBeNull()
 	})
 })

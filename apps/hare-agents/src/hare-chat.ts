@@ -36,6 +36,7 @@ import {
 	type AgentDefinition,
 	AgentDefinitionV1,
 	approvalFor,
+	CODE_EXECUTION_TOOL_NAME,
 	type EffortSetting,
 	effectiveCompaction,
 	effectiveEffort,
@@ -143,6 +144,12 @@ import {
 	wrapLanguageModel,
 } from 'ai'
 import { z } from 'zod'
+import {
+	approvalProblem,
+	type CodeExecution,
+	createCodeExecution,
+	sandboxTool,
+} from './code-execution'
 import {
 	buildAIOptions,
 	DEFAULT_GATEWAY_HEADERS,
@@ -611,6 +618,8 @@ export class HareChat extends VoiceThink<Env> {
 	#reachable: Record<string, Tool> = {}
 	/** The last tool built under each name, so call_tool renders its output as that tool would. */
 	#renderers = new Map<string, Tool>()
+	/** The code-run approval or rejection in progress; the next one waits, so each sees the last one's outcome. */
+	#codeDecision: Promise<unknown> = Promise.resolve()
 	/** The MCP reconcile in progress; the next one waits for it. */
 	#mcpSync: Promise<void> = Promise.resolve()
 	#mcpSecretStateReady = false
@@ -1713,18 +1722,11 @@ export class HareChat extends VoiceThink<Env> {
 		ctx: TurnContext,
 		def: AgentDefinition,
 		activeTools: string[] | undefined,
+		origin: TurnOrigin,
 	): Pick<TurnConfig, 'tools' | 'activeTools' | 'instructions'> {
 		const own = this.#definitionTools(def)
 		// Read after reconciling, so a server the definition dropped offers nothing this turn.
 		const mcp = this.mcp.getAITools()
-		const mcpMeta = new Map<string, { serverId: string; annotations?: McpToolAnnotations }>()
-		for (const entry of this.mcp.listTools()) {
-			const key = `tool_${entry.serverId.replace(/-/g, '')}_${entry.name}`
-			mcpMeta.set(key, {
-				serverId: entry.serverId,
-				annotations: entry.annotations,
-			})
-		}
 		const all: ToolSet = { ...ctx.tools, ...mcp, ...own }
 		const enabledMap: Record<string, boolean> = {
 			web_search: def.tools.webSearch,
@@ -1736,15 +1738,7 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		for (const name of WORKSPACE_TOOL_NAMES) enabledMap[name] = def.tools.workspace
 
-		const approvalOf = (name: string) => {
-			const meta = mcpMeta.get(name)
-			return approvalFor({
-				def,
-				toolName: name,
-				mcpServerId: meta?.serverId,
-				mcpAnnotations: meta?.annotations,
-			})
-		}
+		const approvalOf = this.#approvalResolver(def)
 
 		const catalog: Record<string, Tool> = {}
 		const direct: string[] = []
@@ -1796,6 +1790,16 @@ export class HareChat extends VoiceThink<Env> {
 			}
 		}
 
+		const codeApproval = approvalOf(CODE_EXECUTION_TOOL_NAME)
+		const code = codeApproval === 'never' ? null : this.#codeExecution(def, origin)
+		if (code) {
+			capped[CODE_EXECUTION_TOOL_NAME] = {
+				...code.tool,
+				...(codeApproval === 'ask' && { needsApproval: true }),
+			}
+			active.push(CODE_EXECUTION_TOOL_NAME)
+		}
+
 		return {
 			tools: capped,
 			activeTools: active,
@@ -1807,8 +1811,152 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
-	/** Switchable tools built per turn according to the agent definition. */
+	/** How each tool may run under a definition: built-in groups by name, MCP tools by server and annotations. */
+	#approvalResolver(def: AgentDefinition) {
+		const mcpMeta = new Map<string, { serverId: string; annotations?: McpToolAnnotations }>()
+		for (const entry of this.mcp.listTools()) {
+			const key = `tool_${entry.serverId.replace(/-/g, '')}_${entry.name}`
+			mcpMeta.set(key, {
+				serverId: entry.serverId,
+				annotations: entry.annotations,
+			})
+		}
+		return (name: string) => {
+			const meta = mcpMeta.get(name)
+			return approvalFor({
+				def,
+				toolName: name,
+				mcpServerId: meta?.serverId,
+				mcpAnnotations: meta?.annotations,
+			})
+		}
+	}
+
+	/**
+	 * The code runtime over the tools the definition allows now, also set as Think's `codemode` so its approval
+	 * flow finds paused runs. Null without the LOADER binding, and in a sub-agent, where nobody could approve.
+	 * With no definition it reaches no tools, which is enough to list and reject paused runs.
+	 */
+	#codeExecution(def: AgentDefinition | null, origin: TurnOrigin): CodeExecution | null {
+		const loader = this.env.LOADER
+		if (!loader || this.parentPath.length > 0) return null
+		const code = createCodeExecution({
+			ctx: this.ctx,
+			loader,
+			tools: def ? this.#sandboxTools(def, origin) : {},
+			maxChars: (def ?? DEFAULTS).tools.maxResultChars,
+			secrets: () => this.#runtimeSecrets(),
+		})
+		this.codemode = code.runtime
+		return code
+	}
+
+	/**
+	 * Tools sandboxed code may call, under the same policy as the model's own calls: Off tools are absent and Ask
+	 * tools pause the run. Built from sources that exist outside a turn too, so an approval after hibernation
+	 * resumes with the same set; that leaves out Think's workspace tools. Sub-agents are left out as well: their
+	 * runs are tracked by a tool call in the thread, which a call from code does not have.
+	 */
+	#sandboxTools(def: AgentDefinition, origin: TurnOrigin): ToolSet {
+		const approvalOf = this.#approvalResolver(def)
+		const available: ToolSet = {
+			...this.getTools(),
+			...this.mcp.getAITools(),
+			...this.#builtinTools(def),
+		}
+		const tools: ToolSet = {}
+		for (const [name, found] of Object.entries(available)) {
+			if (!found.execute || (SEARCH_TOOL_NAMES as readonly string[]).includes(name)) continue
+			const mode = approvalOf(name)
+			if (mode === 'never') continue
+			tools[name] = sandboxTool({
+				tool: found,
+				needsApproval: mode === 'ask' ? true : found.needsApproval,
+				secrets: () => this.#runtimeSecrets(),
+				// The step gate runs between model steps; one run can search many times within a step.
+				...(name === 'web_search' && { beforeCall: () => this.#assertCanSpend(origin) }),
+			})
+		}
+		return tools
+	}
+
+	/** Throws the ledger's notice when the agent may not spend now. */
+	async #assertCanSpend(origin: TurnOrigin) {
+		const decision = await this.#gate(this.#loaded ?? (await this.#load()), origin)
+		if (decision.action === 'refuse') throw new SpendRefusedError(decision.refusal)
+	}
+
+	/** Runs one approval or rejection at a time. */
+	#decideCode<T>(decide: () => Promise<T>): Promise<T> {
+		const run = this.#codeDecision.then(decide)
+		this.#codeDecision = run.catch(() => undefined)
+		return run
+	}
+
+	/** Code runs waiting for approval, with the full arguments of the action each is waiting on. */
+	@callable()
+	override async pendingExecutions(executionId?: string) {
+		if (!this.codemode) this.#codeExecution(null, 'user')
+		return super.pendingExecutions(executionId)
+	}
+
+	/**
+	 * Approves the action a code run is waiting on and resumes the run. `seq` is that action's, from
+	 * `pendingExecutions`. The definition is read again first, so a tool turned off since the run paused stays off.
+	 */
+	@callable()
+	override async approveExecution(executionId: string, seq?: number): Promise<unknown> {
+		return this.#decideCode(async () => {
+			const problem = await this.#codeApprovalProblem(executionId, seq)
+			return problem === null
+				? super.approveExecution(executionId)
+				: { status: 'error', executionId, error: problem }
+		})
+	}
+
+	/** Rejects the action a code run is waiting on, which ends the run. Works while the agent is suspended. */
+	@callable()
+	override async rejectExecution(
+		executionId: string,
+		reason?: string,
+		options?: Parameters<Think<Env>['rejectExecution']>[2],
+	): Promise<unknown> {
+		return this.#decideCode(async () => {
+			if (!this.codemode) this.#codeExecution(null, 'user')
+			return super.rejectExecution(executionId, reason, options)
+		})
+	}
+
+	/** Checks an approval against the agent as it is now and rebuilds the runtime for it; null when it may run. */
+	async #codeApprovalProblem(executionId: string, seq: number | undefined) {
+		try {
+			const loaded = await this.#load()
+			const { def, row } = loaded
+			if (this.#approvalResolver(def)(CODE_EXECUTION_TOOL_NAME) === 'never')
+				return 'Code execution is turned off for this agent.'
+			await this.#assertCanSpend('user')
+			await this.#reconcileMcp(def, row.organizationId)
+			if (def.mcp.connectTimeoutMs > 0 && def.mcp.servers.length > 0)
+				await this.mcp.waitForConnections({ timeout: def.mcp.connectTimeoutMs })
+			const code = this.#codeExecution(def, 'user')
+			if (!code) return 'Code execution is not available here.'
+			return approvalProblem(await code.runtime.pending(executionId), seq)
+		} catch (error) {
+			if (error instanceof AgentUnavailableError) return error.message
+			throw error
+		}
+	}
+
+	/** Switchable tools built per turn according to the agent definition, and its sub-agents. */
 	#definitionTools(def: AgentDefinition): ToolSet {
+		const tools = this.#builtinTools(def)
+		if (!this.#readSubAgentIdentity() && def.subAgents.agents.length > 0) {
+			Object.assign(tools, this.#subAgentTools(def))
+		}
+		return tools
+	}
+
+	#builtinTools(def: AgentDefinition): ToolSet {
 		const tools: ToolSet = {}
 		if (def.tools.webSearch) {
 			const search = this.webSearchTool()
@@ -1830,9 +1978,6 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		if (def.tools.reminders) {
 			Object.assign(tools, this.#reminderTools(def))
-		}
-		if (!this.#readSubAgentIdentity() && def.subAgents.agents.length > 0) {
-			Object.assign(tools, this.#subAgentTools(def))
 		}
 		return tools
 	}
@@ -2503,7 +2648,7 @@ export class HareChat extends VoiceThink<Env> {
 		if (def.mcp.connectTimeoutMs > 0 && def.mcp.servers.length > 0)
 			await this.mcp.waitForConnections({ timeout: def.mcp.connectTimeoutMs })
 		const config = await super.beforeTurn(ctx)
-		const tools = this.#turnTools(ctx, def, config?.activeTools)
+		const tools = this.#turnTools(ctx, def, config?.activeTools, origin)
 		const nonChat = isNonChatTurn({
 			trigger: ctx.trigger,
 			channel: this.activeTurn?.channel,

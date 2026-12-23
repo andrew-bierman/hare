@@ -13,6 +13,8 @@ import { type AnalyticsSecrets, reconcileLastHour } from './reconcile'
 import { executeAgentRun, type RunAgentRpcInput, type RunAgentRpcResponse } from './runs'
 import { handleWebhookRequest, type WebhookSecrets } from './webhooks'
 
+/** Codemode keeps each agent's code runs in a facet of this class, found by its export name. */
+export { CodemodeRuntime } from '@cloudflare/codemode'
 export { HareChat } from './hare-chat'
 
 /** Hourly ledger reconcile; the other cron refreshes the model catalog. Must match wrangler.jsonc. */

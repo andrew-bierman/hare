@@ -655,12 +655,14 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "tools.reminders",
         "tools.historySearch",
         "tools.workspace",
+        "tools.codeExecution",
         "tools.maxResultChars",
         "tools.approval.webSearch",
         "tools.approval.webFetch",
         "tools.approval.reminders",
         "tools.approval.historySearch",
         "tools.approval.workspace",
+        "tools.approval.codeExecution",
       ],
       "props": {
         "footer": "What the agent may use. Hidden tools can't be searched either.",
@@ -802,6 +804,34 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "type": "TextField",
     },
+    "tools.approval.codeExecution": {
+      "props": {
+        "disabled": false,
+        "hint": null,
+        "label": "Code execution approval",
+        "options": [
+          {
+            "detail": null,
+            "label": "Off: hidden from the model",
+            "value": "off",
+          },
+          {
+            "detail": null,
+            "label": "Ask: waits for approval before running",
+            "value": "ask",
+          },
+          {
+            "detail": null,
+            "label": "Always: runs without asking",
+            "value": "always",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/tools/approval/codeExecution",
+        },
+      },
+      "type": "Picker",
+    },
     "tools.approval.historySearch": {
       "props": {
         "disabled": false,
@@ -941,6 +971,17 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Picker",
+    },
+    "tools.codeExecution": {
+      "props": {
+        "disabled": false,
+        "hint": "Run code the model writes in a sandbox with no network. The code can call the other tools here and MCP tools, but not Workspace or sub-agents; tools set to Ask still wait for approval.",
+        "label": "Code execution",
+        "value": {
+          "$bindState": "/definition/tools/codeExecution",
+        },
+      },
+      "type": "Toggle",
     },
     "tools.historySearch": {
       "props": {
@@ -1221,12 +1262,14 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       "timezone": "UTC",
       "tools": {
         "approval": {
+          "codeExecution": "ask",
           "historySearch": "always",
           "reminders": "always",
           "webFetch": "always",
           "webSearch": "always",
           "workspace": "ask",
         },
+        "codeExecution": false,
         "historySearch": true,
         "maxResultChars": 8000,
         "reminders": true,

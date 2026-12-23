@@ -3,6 +3,8 @@
 interface __BaseEnv_Env {
 	DB: D1Database
 	AI: Ai
+	/** Runs model-written code in Dynamic Workers (`tools.codeExecution`; optional for self-host). */
+	LOADER?: WorkerLoader
 	CF_VERSION_METADATA: WorkerVersionMetadata
 	HARE_MODE?: string
 	HARE_WEB_ORIGIN?: string

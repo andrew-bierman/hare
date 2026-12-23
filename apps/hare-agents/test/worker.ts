@@ -21,7 +21,7 @@ import {
 	WHICH_MODEL,
 } from './stub'
 
-export { default } from '../src/server'
+export { CodemodeRuntime, default } from '../src/server'
 
 /** What the scripted transcriber hears on a real call. */
 const VOICE_UTTERANCE = 'hello there'

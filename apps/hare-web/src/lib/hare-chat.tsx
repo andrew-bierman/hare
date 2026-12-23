@@ -53,6 +53,19 @@ export interface HareChatCallables {
 		enabled?: boolean
 	}): Promise<ScheduledTaskRow>
 	deleteScheduledTask(input: { id: string }): Promise<{ deleted: boolean }>
+	pendingExecutions(executionId?: string): Promise<PendingCodeAction[]>
+	/** `seq` is the action the person saw; the agent refuses when the run is waiting on another. */
+	approveExecution(executionId: string, seq?: number): Promise<unknown>
+	rejectExecution(executionId: string, reason?: string): Promise<unknown>
+}
+
+/** The tool call a paused code run is waiting on. */
+export interface PendingCodeAction {
+	executionId: string
+	seq: number
+	connector: string
+	method: string
+	args: unknown
 }
 
 /** One recurring scheduled task as stored on the agent's Durable Object. */

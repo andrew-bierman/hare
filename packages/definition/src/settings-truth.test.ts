@@ -91,7 +91,14 @@ describe('the settings spec tells the truth', () => {
 			catalog: fakeCatalog,
 			orgTimezone: 'UTC',
 		})
-		for (const tool of ['webSearch', 'webFetch', 'reminders', 'historySearch', 'workspace']) {
+		for (const tool of [
+			'webSearch',
+			'webFetch',
+			'reminders',
+			'historySearch',
+			'workspace',
+			'codeExecution',
+		]) {
 			const element = spec.elements[`tools.approval.${tool}`]
 			expect(element?.type).toBe('Picker')
 			const options = element?.props.options as Array<{ value: string }>

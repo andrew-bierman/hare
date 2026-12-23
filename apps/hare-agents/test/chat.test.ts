@@ -1314,6 +1314,125 @@ describe('Tool approval', () => {
 		d.ws.close()
 	})
 
+	const runCode = (code: string) => `${TOOL_CALL_PREFIX}execute:${JSON.stringify({ code })}`
+	const SEARCH_CODE =
+		"async () => { const found = await tools.web_search({ query: 'hare' }); return found.results[0] }"
+	type PendingAction = { executionId: string; seq: number; method: string; args: unknown }
+
+	it('offers code execution only when it is on, and asks first by default', async () => {
+		const off = await seedAgent()
+		await ask(off, 'hello')
+		expect((await (await agent(off)).lastTurnToolsForTest()).tools).not.toContain('execute')
+
+		const on = await seedAgent(definition({ tools: { codeExecution: true } }))
+		const { ws, frames } = await connect(on)
+		const req = sendChat(ws, runCode('async () => 1'))
+		await done(frames, req.request)
+		expect(findApproval(frames)).not.toBeNull()
+		expect(await call<PendingAction[]>(ws, 'pendingExecutions')).toEqual([])
+		ws.close()
+	})
+
+	it('runs code that calls an Always tool, with no network and without Off tools', async () => {
+		const agentId = await seedAgent(
+			definition({
+				tools: { codeExecution: true, webFetch: false, approval: { codeExecution: 'always' } },
+			}),
+		)
+		const stub = await agent(agentId)
+		const before = (await stub.stubCallsForTest()).webSearch
+		expect(await ask(agentId, runCode(SEARCH_CODE))).toContain('result for hare')
+		expect((await stub.stubCallsForTest()).webSearch).toBe(before + 1)
+
+		const network =
+			"async () => { try { await fetch('https://example.com'); return 'reached' } catch { return 'blocked' } }"
+		expect(await ask(agentId, runCode(network))).toContain('blocked')
+
+		const offTool =
+			"async () => { try { await tools.web_fetch({ url: 'https://example.com' }); return 'reached' } catch { return 'missing' } }"
+		expect(await ask(agentId, runCode(offTool))).not.toContain('reached')
+	})
+
+	it('pauses code at an Ask tool and runs it once the action shown is approved', async () => {
+		const agentId = await seedAgent(
+			definition({
+				tools: {
+					codeExecution: true,
+					approval: { codeExecution: 'always', webSearch: 'ask' },
+				},
+			}),
+		)
+		const stub = await agent(agentId)
+		const before = (await stub.stubCallsForTest()).webSearch
+		const { ws, frames } = await connect(agentId)
+		const req = sendChat(ws, runCode(SEARCH_CODE))
+		await done(frames, req.request)
+		expect((await stub.stubCallsForTest()).webSearch).toBe(before)
+
+		const [action] = await call<PendingAction[]>(ws, 'pendingExecutions')
+		expect(action).toMatchObject({ method: 'web_search', args: { query: 'hare' } })
+
+		const stale = await call<{ status: string }>(ws, 'approveExecution', [
+			action!.executionId,
+			action!.seq + 1,
+		])
+		expect(stale.status).toBe('error')
+		expect((await stub.stubCallsForTest()).webSearch).toBe(before)
+
+		const outcome = await call<{ status: string; result: unknown }>(ws, 'approveExecution', [
+			action!.executionId,
+			action!.seq,
+		])
+		expect(outcome).toMatchObject({ status: 'completed', result: 'result for hare' })
+		const again = await call<{ status: string }>(ws, 'approveExecution', [
+			action!.executionId,
+			action!.seq,
+		])
+		expect(again.status).toBe('error')
+		expect((await stub.stubCallsForTest()).webSearch).toBe(before + 1)
+		await vi.waitFor(async () => {
+			const page = await call<{ messages: StoredMsg[] }>(ws, 'getHistoryPage')
+			expect(
+				page.messages.some((m) =>
+					m.parts.some((p) => p.type === 'text' && p.text?.includes('result for hare')),
+				),
+			).toBe(true)
+		})
+		ws.close()
+	})
+
+	it('never runs a denied action, or an approved one whose tool or code execution is now off', async () => {
+		const tools = {
+			codeExecution: true,
+			approval: { codeExecution: 'always', webSearch: 'ask' },
+		} as const
+		const agentId = await seedAgent(definition({ tools }))
+		const stub = await agent(agentId)
+		const before = (await stub.stubCallsForTest()).webSearch
+		const { ws, frames } = await connect(agentId)
+		const pause = async () => {
+			const req = sendChat(ws, runCode(SEARCH_CODE))
+			await done(frames, req.request)
+			const [action] = await call<PendingAction[]>(ws, 'pendingExecutions')
+			return [action!.executionId, action!.seq] as const
+		}
+
+		const [denied] = await pause()
+		expect(await call(ws, 'rejectExecution', [denied])).toMatchObject({ status: 'rejected' })
+		expect(await call<PendingAction[]>(ws, 'pendingExecutions')).toEqual([])
+
+		const paused = await pause()
+		await publish(agentId, definition({ tools: { ...tools, codeExecution: false } }))
+		expect(await call(ws, 'approveExecution', [...paused])).toMatchObject({
+			status: 'error',
+			error: expect.stringContaining('turned off'),
+		})
+		await publish(agentId, definition({ tools: { ...tools, webSearch: false } }))
+		await call(ws, 'approveExecution', [...paused])
+		expect((await stub.stubCallsForTest()).webSearch).toBe(before)
+		ws.close()
+	})
+
 	it('keeps a pending approval across reconnect and resumes from the new socket', async () => {
 		const agentId = await seedAgent(
 			definition({
