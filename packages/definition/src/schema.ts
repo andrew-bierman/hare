@@ -145,6 +145,8 @@ export const AgentDefinitionV1 = z
 				stallTimeoutMs: z.number().int().min(10_000).max(1_800_000).default(180_000),
 				/** Think's server-side queueing; the client may send while a reply runs (L6). */
 				messageConcurrency: z.enum(MESSAGE_CONCURRENCY).default('queue'),
+				/** Think's `sendReasoning`: stream the model's reasoning to the client. */
+				sendReasoning: z.boolean().default(true),
 			})
 			.prefault({}),
 		tools: z

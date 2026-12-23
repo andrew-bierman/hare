@@ -355,6 +355,10 @@
 					"default": "queue",
 					"type": "string",
 					"enum": ["queue", "latest", "merge", "debounce"]
+				},
+				"sendReasoning": {
+					"default": true,
+					"type": "boolean"
 				}
 			},
 			"additionalProperties": false
