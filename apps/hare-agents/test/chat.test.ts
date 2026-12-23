@@ -1,3 +1,4 @@
+import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { connectInstanceName } from '@hare/data/connect'
 import type { HareSettingsResponse, McpServerStatus } from '@hare/definition'
@@ -1625,6 +1626,30 @@ describe('client protocol fixtures', () => {
 		expect(await streamedText(quietSocket.frames, quietRequest.request)).toBe(STUB_REPLY.join(''))
 		expect(reasoningChunks(quietSocket.frames, quietRequest.request)).toBe(0)
 		quietSocket.ws.close()
+	})
+
+	it('wires session.mediaEviction: enabled by default and disabled when explicit false', async () => {
+		const readMediaEviction = async (agentId: string) =>
+			await runInDurableObject(await agent(agentId), (instance) => instance.mediaEviction)
+
+		const defaultAgent = await seedAgent()
+		expect(await ask(defaultAgent, 'hello pelican')).toBe(STUB_REPLY.join(''))
+		expect(await readMediaEviction(defaultAgent)).toBe(true)
+
+		const quietAgent = await seedAgent(definition({ session: { mediaEviction: false } }))
+		expect(await ask(quietAgent, 'hello pelican')).toBe(STUB_REPLY.join(''))
+		expect(await readMediaEviction(quietAgent)).toBe(false)
+	})
+
+	it('applies a changed session.mediaEviction from the next turn', async () => {
+		const agentId = await seedAgent()
+		expect(await ask(agentId, 'hello pelican')).toBe(STUB_REPLY.join(''))
+		const stub = await agent(agentId)
+		expect(await runInDurableObject(stub, (instance) => instance.mediaEviction)).toBe(true)
+
+		await publish(agentId, definition({ session: { mediaEviction: false } }))
+		expect(await ask(agentId, 'hello pelican')).toBe(STUB_REPLY.join(''))
+		expect(await runInDurableObject(stub, (instance) => instance.mediaEviction)).toBe(false)
 	})
 
 	it('an error', async () => {
