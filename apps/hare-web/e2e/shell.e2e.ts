@@ -1,7 +1,6 @@
-import type { Locator, Page } from '@playwright/test'
+import type { Locator, Page, TestInfo } from '@playwright/test'
 import { createAgent, expect, openSidebar, scrollUntilVisible, test } from './fixtures'
 import { CROWDED_AGENTS, crowdedMember } from './seed'
-import type { Page, TestInfo } from '@playwright/test'
 
 const VIEWPORTS = [
 	{ name: 'phone-375', width: 375, height: 740 },
