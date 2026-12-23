@@ -45,7 +45,9 @@ import {
 	type McpServerStatus,
 	type McpToolAnnotations,
 	type MilestoneMode,
+	type ModelProviderOptions,
 	type ModelSampling,
+	modelProviderOf,
 	type SubAgentMode,
 	mcpUrlProblem,
 	otlpEndpointProblem,
@@ -291,11 +293,50 @@ export interface ModelSpec {
 	efforts: Record<string, EffortSetting>
 	contextWindows?: Record<string, number | null>
 	sampling?: ModelSampling
+	providerOptions?: ModelProviderOptions
 	requestTimeoutMs: number
 	metadata: GatewayMetadata
 	eventId?: string
 	maxAttempts?: 1 | 2 | 3 | 4 | 5
 	sessionAffinity?: string
+}
+
+/**
+ * Vendor-matched `providerOptions` for one model leg. Only the options belonging to the leg's provider
+ * family are sent, null fields are omitted, and any `cloudflare` key is stripped so definitions cannot
+ * change gateway routing or metadata.
+ */
+export function providerOptionsForLeg(
+	modelId: string,
+	providerOptions: ModelProviderOptions | undefined,
+): Record<string, Record<string, string | number | boolean>> | undefined {
+	if (!providerOptions) return undefined
+	const provider = modelProviderOf(modelId)
+	if (provider === 'anthropic') {
+		const thinkingBudgetTokens = providerOptions.anthropic?.thinkingBudgetTokens
+		return thinkingBudgetTokens !== null && thinkingBudgetTokens !== undefined
+			? { anthropic: { thinkingBudgetTokens } }
+			: undefined
+	}
+	if (provider === 'openai') {
+		const openai: Record<string, string | number | boolean> = {}
+		const parallelToolCalls = providerOptions.openai?.parallelToolCalls
+		if (parallelToolCalls !== null && parallelToolCalls !== undefined) {
+			openai.parallelToolCalls = parallelToolCalls
+		}
+		const textVerbosity = providerOptions.openai?.textVerbosity
+		if (textVerbosity !== null && textVerbosity !== undefined) {
+			openai.textVerbosity = textVerbosity
+		}
+		return Object.keys(openai).length > 0 ? { openai } : undefined
+	}
+	if (provider === 'google') {
+		const thinkingBudget = providerOptions.google?.thinkingBudget
+		return thinkingBudget !== null && thinkingBudget !== undefined
+			? { google: { thinkingBudget } }
+			: undefined
+	}
+	return undefined
 }
 
 type FallbackModel = ReturnType<typeof wrapLanguageModel>
@@ -840,6 +881,7 @@ export class HareChat extends VoiceThink<Env> {
 			efforts: this.#loaded?.efforts ?? {},
 			contextWindows: this.#loaded?.contextWindows ?? {},
 			sampling: def.model.sampling,
+			providerOptions: def.model.providerOptions,
 			requestTimeoutMs: def.model.requestTimeoutMs,
 			metadata: this.#gatewayMetadata(turn, origin),
 			...(turn && { eventId: turn }),
@@ -849,12 +891,8 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
-	/**
-	 * The language model for a spec, through the named AI Gateway. A provider that has not started answering
-	 * within `requestTimeoutMs` fails the call, and a call that fails before any output is answered by the
-	 * fallback model (L4). Each model is sent its own effective effort; `provider-default` sends none (L1, L2).
-	 */
-	protected languageModel(spec: ModelSpec): LanguageModel {
+	/** Creates the provider-native model for one leg, through the named AI Gateway. */
+	protected createModel(spec: ModelSpec, id: string): Exclude<LanguageModel, string> {
 		const ai = createAI(
 			buildAIOptions({
 				binding: this.getAIBinding(),
@@ -865,46 +903,45 @@ export class HareChat extends VoiceThink<Env> {
 				maxAttempts: spec.maxAttempts,
 			}),
 		)
-		const model = (id: string) => {
-			const effort = spec.efforts[id] ?? PROVIDER_DEFAULT
-			return ai(id as CloudflareLanguageModelId, {
-				headers: DEFAULT_GATEWAY_HEADERS,
-				...(spec.sessionAffinity && { sessionAffinity: spec.sessionAffinity }),
-				// The option's type lists low, medium and high, but any level is sent as `reasoning_effort`.
-				...(effort !== PROVIDER_DEFAULT && {
-					reasoningEffort: (effort === 'none' ? null : effort) as ModelOptions['reasoningEffort'],
-				}),
+		const effort = spec.efforts[id] ?? PROVIDER_DEFAULT
+		return ai(id as CloudflareLanguageModelId, {
+			headers: DEFAULT_GATEWAY_HEADERS,
+			...(spec.sessionAffinity && { sessionAffinity: spec.sessionAffinity }),
+			// The option's type lists low, medium and high, but any level is sent as `reasoning_effort`.
+			...(effort !== PROVIDER_DEFAULT && {
+				reasoningEffort: (effort === 'none' ? null : effort) as ModelOptions['reasoningEffort'],
+			}),
+		})
+	}
+
+	/**
+	 * The language model for a spec, through the named AI Gateway. A provider that has not started answering
+	 * within `requestTimeoutMs` fails the call, and a call that fails before any output is answered by the
+	 * fallback model (L4). Each model is sent its own effective effort; `provider-default` sends none (L1, L2).
+	 * Sampling and vendor-matched provider options are applied per leg through `defaultSettingsMiddleware`.
+	 */
+	protected languageModel(spec: ModelSpec): LanguageModel {
+		const legModel = (id: string): FallbackModel => {
+			const raw = this.createModel(spec, id)
+			const legEff = effectiveSampling({
+				modelId: id,
+				contextWindow: spec.contextWindows?.[id] ?? null,
+				sampling: spec.sampling,
+			})
+			const providerOptions = providerOptionsForLeg(id, spec.providerOptions)
+			const settings = {
+				...legEff.settings,
+				...(providerOptions && { providerOptions }),
+			}
+			return wrapLanguageModel({
+				model: raw,
+				middleware: defaultSettingsMiddleware({ settings }),
 			})
 		}
+		const primaryModel = legModel(spec.id)
 		const { id, fallbackId } = spec
-		const primaryEff = effectiveSampling({
-			modelId: id,
-			contextWindow: spec.contextWindows?.[id] ?? null,
-			sampling: spec.sampling,
-		})
-		const hasPrimarySettings = Object.keys(primaryEff.settings).length > 0
-		const primaryRaw = model(id)
-		const primaryModel = hasPrimarySettings
-			? wrapLanguageModel({
-					model: primaryRaw,
-					middleware: defaultSettingsMiddleware({ settings: primaryEff.settings }),
-				})
-			: primaryRaw
 		if (!fallbackId || fallbackId === id) return primaryModel
-		const fallbackRaw = model(fallbackId)
-		const fallbackEff = effectiveSampling({
-			modelId: fallbackId,
-			contextWindow: spec.contextWindows?.[fallbackId] ?? null,
-			sampling: spec.sampling,
-		})
-		const hasFallbackSettings = Object.keys(fallbackEff.settings).length > 0
-		const fallbackModel = hasFallbackSettings
-			? wrapLanguageModel({
-					model: fallbackRaw,
-					middleware: defaultSettingsMiddleware({ settings: fallbackEff.settings }),
-				})
-			: fallbackRaw
-		return withReasoningFallback(primaryModel, fallbackModel)
+		return withReasoningFallback(primaryModel, legModel(fallbackId))
 	}
 
 	override getModel(): LanguageModel {

@@ -4,7 +4,7 @@ import { base64UrlEncode } from '@hare/kit'
 import type { ThinkSession } from '@cloudflare/think'
 import { type Transcriber, WorkersAINova3STT } from 'agents/voice'
 import type { CompactionFunction } from 'agents/sessions'
-import { type LanguageModel, tool } from 'ai'
+import { defaultSettingsMiddleware, type LanguageModel, tool, wrapLanguageModel } from 'ai'
 import { z } from 'zod'
 import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
 import {
@@ -44,6 +44,17 @@ const lastTurnTools = new Map<string, { tools: string[]; system: string }>()
 /** Every stub stream call for an agent, with the tool choice the provider was given. */
 const streamRequests = new Map<string, Array<{ toolChoiceType: string | null; tools: string[] }>>()
 
+type LegProviderOptions = Record<string, Record<string, string | number | boolean>>
+
+type ProviderOptionCall = {
+	modelId: string
+	call: 'generate' | 'stream'
+	providerOptions: LegProviderOptions | null
+}
+
+/** Provider options each stub model call received, per agent instance. */
+const providerOptionCalls = new Map<string, ProviderOptionCall[]>()
+
 type PromptMessage = { role: string; content: unknown }
 
 function textOf(message: PromptMessage | undefined) {
@@ -72,13 +83,30 @@ function usage(input: number) {
 	}
 }
 
-function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
+function recordProviderOptions(
+	instanceName: string,
+	call: 'generate' | 'stream',
+	modelId: string,
+	providerOptions: LegProviderOptions | undefined,
+) {
+	const calls = providerOptionCalls.get(instanceName) ?? []
+	calls.push({ modelId, call, providerOptions: providerOptions ?? null })
+	providerOptionCalls.set(instanceName, calls)
+}
+
+function stubModel(
+	spec: ModelSpec,
+	instanceName: string,
+	legId: string,
+): Exclude<LanguageModel, string> {
+	const isFallback = legId !== spec.id
 	return {
 		specificationVersion: 'v3',
 		provider: 'test',
-		modelId: spec.id,
+		modelId: legId,
 		supportedUrls: {},
-		async doGenerate() {
+		async doGenerate(options: { providerOptions?: LegProviderOptions }) {
+			recordProviderOptions(instanceName, 'generate', legId, options?.providerOptions)
 			stubCalls.summaries++
 			const delayMs = summaryStub.delayMs
 			const fail = summaryStub.fail
@@ -100,7 +128,9 @@ function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
 			tools?: Array<{ name: string }>
 			toolChoice?: unknown
 			abortSignal?: AbortSignal
+			providerOptions?: LegProviderOptions
 		}) {
+			recordProviderOptions(instanceName, 'stream', legId, options.providerOptions)
 			stubCalls.stream++
 			const system = options.prompt
 				.filter((m) => m.role === 'system')
@@ -132,7 +162,7 @@ function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
 								type: 'finish',
 								finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
 								usage: usage(10),
-								providerMetadata: { cloudflare: { model: spec.id } },
+								providerMetadata: { cloudflare: { model: legId } },
 							})
 						} else {
 							controller.enqueue({ type: 'text-start', id: 't' })
@@ -144,7 +174,7 @@ function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
 								type: 'finish',
 								finishReason: { unified: 'stop', raw: 'stop' },
 								usage: usage(10),
-								providerMetadata: { cloudflare: { model: spec.id } },
+								providerMetadata: { cloudflare: { model: legId } },
 							})
 						}
 						controller.close()
@@ -166,7 +196,7 @@ function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
 							type: 'finish',
 							finishReason: { unified: 'stop', raw: 'stop' },
 							usage: usage(10),
-							providerMetadata: { cloudflare: { model: spec.id } },
+							providerMetadata: { cloudflare: { model: legId } },
 						})
 						controller.close()
 					},
@@ -193,7 +223,7 @@ function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
 							type: 'finish',
 							finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
 							usage: usage(10),
-							providerMetadata: { cloudflare: { model: spec.id } },
+							providerMetadata: { cloudflare: { model: legId } },
 						})
 						controller.close()
 					},
@@ -203,8 +233,9 @@ function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
 
 			if (text.includes(FAIL_WORD)) return Promise.reject(new Error('stub model failure'))
 			const down = text.includes(PRIMARY_DOWN)
-			const answeredBy = down ? spec.fallbackId : spec.id
-			if (!answeredBy) return Promise.reject(new Error('stub model failure: primary is down'))
+			if (down && !isFallback)
+				return Promise.reject(new Error('stub model failure: primary is down'))
+			const answeredBy = legId
 			const slow = text.includes(SLOW_WORD)
 			const deltas = slow
 				? Array.from({ length: 30 }, () => 'word ')
@@ -238,7 +269,7 @@ function stubModel(spec: ModelSpec, instanceName: string): LanguageModel {
 			})
 			return Promise.resolve({ stream })
 		},
-	} as unknown as LanguageModel
+	} as unknown as Exclude<LanguageModel, string>
 }
 
 /** A call the agent made on its Workers AI binding. */
@@ -360,6 +391,11 @@ export class HareChat extends ProductionHareChat {
 		return [...(streamRequests.get(this.name) ?? [])]
 	}
 
+	/** Every stub model call this instance made, with the provider options the provider received. */
+	providerOptionCallsForTest(): ProviderOptionCall[] {
+		return [...(providerOptionCalls.get(this.name) ?? [])]
+	}
+
 	/** Runs the registered compaction function over messages, as Think would when it decides to compact. */
 	async registeredCompactionForTest(messages: Parameters<CompactionFunction>[0]) {
 		return this.#compaction.fn ? await this.#compaction.fn(messages) : null
@@ -402,8 +438,12 @@ export class HareChat extends ProductionHareChat {
 		return fakeAiBinding(this.#runs) as unknown as Ai
 	}
 
-	protected override languageModel(spec: ModelSpec) {
-		return this.#production ? super.languageModel(spec) : stubModel(spec, this.name)
+	protected override createModel(spec: ModelSpec, id: string): Exclude<LanguageModel, string> {
+		if (this.#production) return super.createModel(spec, id)
+		return wrapLanguageModel({
+			model: stubModel(spec, this.name, id),
+			middleware: defaultSettingsMiddleware({ settings: {} }),
+		})
 	}
 
 	/**
