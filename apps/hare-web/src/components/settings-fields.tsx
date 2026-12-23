@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { scaledNumberInput } from '@/lib/settings-number'
 
 const { fieldContext, formContext, useFieldContext } = createFormHookContexts()
 
@@ -63,13 +64,18 @@ function TextField({
 	)
 }
 
-/** A whole number; `scale` shows it in larger units (1000 shows milliseconds as seconds). */
+/**
+ * A whole number; `scale` shows it in larger units (1000 shows milliseconds as seconds). `min`, `max`,
+ * and `step` are in stored units, so the browser stepper gets the same bounds as the schema.
+ */
 function NumberField({
 	label,
 	hint,
 	scale = 1,
 	step,
-}: Labelled & { scale?: number; step?: number }) {
+	min,
+	max,
+}: Labelled & { scale?: number; step?: number; min?: number; max?: number }) {
 	const { field, invalid, errors } = useFieldState<number>()
 	const id = useId()
 	return (
@@ -79,7 +85,7 @@ function NumberField({
 				id={id}
 				type="number"
 				inputMode="numeric"
-				step={step}
+				{...scaledNumberInput({ min, max, step, scale })}
 				value={Number.isNaN(field.state.value) ? '' : field.state.value / scale}
 				aria-invalid={invalid}
 				onBlur={field.handleBlur}

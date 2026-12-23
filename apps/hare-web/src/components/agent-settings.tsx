@@ -3,7 +3,6 @@
 // Ported from Tern `src/client/settings/*` onto shadcn Tabs and Field.
 import {
 	type AgentDefinition,
-	AgentDefinitionV1,
 	compactionSummary,
 	effectiveCompaction,
 	effectiveEffort,
@@ -83,10 +82,11 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { agentsQuery } from '@/lib/agent-queries'
+import { LOOP_FIELDS } from '@/lib/agent-loop-settings'
 import { saveAgentRequest } from '@/lib/agent-settings'
+import { validateAgentDefinition } from '@/lib/agent-settings-validation'
 import {
 	CONTEXT_BLOCK_LABEL_HINT,
-	contextBlockLabelProblem,
 	MAX_CONTEXT_BLOCKS,
 	nextContextBlock,
 } from '@/lib/context-blocks'
@@ -119,32 +119,6 @@ const voicePrice = (m: VoiceModel) =>
 	Object.entries(m.price)
 		.map(([unit, micro]) => `${formatMicroUsd(micro)} ${unit}`)
 		.join(', ') || 'Price not listed'
-
-/** The field name TanStack Form mounts for a schema issue path, e.g. `blocks[0].label`. */
-function fieldName(path: ReadonlyArray<PropertyKey>) {
-	return path.reduce<string>((name, segment) => {
-		if (typeof segment === 'number') return `${name}[${segment}]`
-		const key = String(segment)
-		return name ? `${name}.${key}` : key
-	}, '')
-}
-
-/** Field errors keyed by path, from the same schema the server parses with plus block-label checks. */
-function validate({ value }: { value: AgentDefinition }) {
-	const parsed = AgentDefinitionV1.safeParse(value)
-	const fields: Record<string, string> = {}
-	if (!parsed.success) {
-		for (const issue of parsed.error.issues) {
-			const name = fieldName(issue.path)
-			if (!(name in fields)) fields[name] = issue.message
-		}
-	}
-	value.blocks.forEach((block, i) => {
-		const problem = contextBlockLabelProblem(value.blocks, block.label, i)
-		if (problem) fields[`blocks[${i}].label`] = problem
-	})
-	return Object.keys(fields).length > 0 ? { fields } : undefined
-}
 
 function ResponseSchemaField({
 	value,
@@ -256,7 +230,7 @@ export function AgentSettingsForm({
 	})
 	const form = useAppForm({
 		defaultValues: definition,
-		validators: { onChange: validate },
+		validators: { onChange: validateAgentDefinition },
 		onSubmit: async ({ value, formApi }) => {
 			await save.mutateAsync(value)
 			formApi.reset(value)
@@ -1083,21 +1057,10 @@ export function AgentSettingsForm({
 									)}
 								</form.AppField>
 								<form.AppField name="loop.maxSteps">
-									{(f) => (
-										<f.NumberField
-											label="Steps per turn"
-											hint="Model calls and tool rounds, 1–25."
-										/>
-									)}
+									{(f) => <f.NumberField {...LOOP_FIELDS.maxSteps} />}
 								</form.AppField>
 								<form.AppField name="loop.stallTimeoutMs">
-									{(f) => (
-										<f.NumberField
-											label="Stall timeout (seconds)"
-											hint="A turn with no progress for this long is stopped."
-											scale={1000}
-										/>
-									)}
+									{(f) => <f.NumberField {...LOOP_FIELDS.stallTimeoutMs} />}
 								</form.AppField>
 							</FieldGroup>
 						</FieldSet>
