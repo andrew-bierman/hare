@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 49 |
+| `exposed` | 50 |
 | `partial` | 0 |
 | `planned` | 30 |
 | `proposed` | 3 |
 | `platform` | 98 |
-| `excluded` | 21 |
+| `excluded` | 20 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **49 / 82 (59.8%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **50 / 83 (60.2%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -159,7 +159,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `TurnConfig.topK` | — | — | excluded (rarely needed; add only on demand) |
 | `TurnConfig.presencePenalty` | — | — | excluded (rarely needed; not supported uniformly across providers) |
 | `TurnConfig.frequencyPenalty` | — | — | excluded (rarely needed; not supported uniformly across providers) |
-| `TurnConfig.stopSequences` | — | — | excluded (rarely needed for chat agents) |
+| `TurnConfig.stopSequences` | `model.sampling.stopSequences` | Model tab → Stop sequences | exposed (up to 4 non-empty entries of 1–64 characters, trimmed and empty entries rejected on blur, save validation via `validateAgentDefinition`; applied to each turn's model via `effectiveSampling` + `defaultSettingsMiddleware` in `HareChat`; `model.sampling.stopSequences` not yet in `settings-spec.ts`) |
 | `TurnConfig.seed` | — | — | excluded (rarely needed; not supported uniformly across providers) |
 | `TurnConfig.maxRetries` | — | — | platform (retry policy owned by hare + `createAI` fallback) |
 | `TurnConfig.timeout` | `model.requestTimeoutMs` | Model tab → Request timeout (seconds) | exposed (applied via `createAI` gateway `requestTimeoutMs` when gateway is configured) |
@@ -347,7 +347,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `TurnConfig.topK` | `excluded` | `user's own worker via hare-connect` | Set `topK` in `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.presencePenalty` | `excluded` | `user's own worker via hare-connect` | Set `presencePenalty` in `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.frequencyPenalty` | `excluded` | `user's own worker via hare-connect` | Set `frequencyPenalty` in `beforeTurn` on a BYO `Think` Worker. |
-| `TurnConfig.stopSequences` | `excluded` | `user's own worker via hare-connect` | Set `stopSequences` in `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.seed` | `excluded` | `user's own worker via hare-connect` | Set `seed` in `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.maxRetries` | `platform` | `user's own worker via hare-connect` | Set `maxRetries` in `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.headers` | `platform` | `user's own worker via hare-connect` | Pass custom provider headers in a BYO `Think` Worker. |
