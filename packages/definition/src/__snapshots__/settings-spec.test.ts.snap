@@ -134,7 +134,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "loop.stallTimeoutMs": {
       "props": {
         "disabled": false,
-        "hint": "A turn with no progress for 10–1800 seconds is stopped.",
+        "hint": "A reply that goes silent for 10–1800 seconds is cut off and retried.",
         "integer": true,
         "label": "Stall timeout (seconds)",
         "max": 1800000,

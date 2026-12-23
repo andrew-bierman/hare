@@ -4,6 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckIcon, TriangleAlertIcon } from 'lucide-react'
 import { useId, useState } from 'react'
+import { ConfirmButton } from '@/components/confirm-button'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -124,6 +125,12 @@ export function McpHeaderSecretControlView({
 	const locked = disabled || !editable || saving || clearing
 	const configured = Boolean(status?.configured)
 	const shownHeaderName = status?.configured ? status.headerName : null
+	// The control sits inside the agent settings form, where Enter would otherwise save the agent.
+	const submitOnEnter = (e: React.KeyboardEvent) => {
+		if (e.key !== 'Enter') return
+		e.preventDefault()
+		onSubmit?.()
+	}
 	const visibleProblems = showProblems ? problems : { headerName: null, secret: null }
 
 	return (
@@ -169,10 +176,12 @@ export function McpHeaderSecretControlView({
 							value={headerName}
 							placeholder="Authorization"
 							autoComplete="off"
+							autoCapitalize="none"
 							spellCheck={false}
 							disabled={locked}
 							aria-invalid={!!visibleProblems.headerName}
 							onChange={(e) => onHeaderNameChange?.(e.target.value)}
+							onKeyDown={submitOnEnter}
 						/>
 						<FieldDescription>
 							HTTP header the secret is sent in, for example Authorization or X-Api-Key.
@@ -194,11 +203,7 @@ export function McpHeaderSecretControlView({
 							disabled={locked}
 							aria-invalid={!!visibleProblems.secret}
 							onChange={(e) => onSecretChange?.(e.target.value)}
-							onKeyDown={(e) => {
-								if (e.key !== 'Enter') return
-								e.preventDefault()
-								onSubmit?.()
-							}}
+							onKeyDown={submitOnEnter}
 						/>
 						<FieldDescription>
 							Masked, cleared after submit, and never stored in the agent definition.
@@ -211,15 +216,14 @@ export function McpHeaderSecretControlView({
 							{configured ? 'Update secret' : 'Set secret'}
 						</Button>
 						{configured && (
-							<Button
-								type="button"
-								variant="destructive"
+							<ConfirmButton
+								label="Clear secret"
+								title={`Clear the secret for ${serverName}?`}
+								description={`Requests to this server will no longer send ${shownHeaderName ?? 'the header'}. The stored value cannot be recovered.`}
+								pending={clearing}
 								disabled={locked}
-								onClick={() => onClear?.()}
-							>
-								{clearing && <Spinner />}
-								Clear secret
-							</Button>
+								onConfirm={() => onClear?.()}
+							/>
 						)}
 					</Field>
 				</FieldGroup>
@@ -280,6 +284,7 @@ function McpHeaderSecretForm({
 		onError: (error, variables) => {
 			// Never leave the entered value around after the request settles.
 			setForm((current) => ({ ...current, secret: '' }))
+			setShowProblems(false)
 			setFeedback({
 				kind: 'error',
 				message: errorMessage(error, variables.secret),

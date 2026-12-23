@@ -159,7 +159,7 @@ function MembersPage() {
 															Expires <LocalDateTime value={inv.expiresAt} />
 														</ItemDescription>
 													</ItemContent>
-													<ItemActions>
+													<ItemActions className="basis-full sm:basis-auto">
 														<Badge variant="outline">{roleLabel(inv.role)}</Badge>
 														<Button
 															variant="outline"

@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 53 |
+| `exposed` | 62 |
 | `partial` | 0 |
 | `planned` | 27 |
-| `proposed` | 3 |
-| `platform` | 98 |
-| `excluded` | 20 |
+| `proposed` | 0 |
+| `platform` | 95 |
+| `excluded` | 17 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **53 / 83 (63.9%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **62 / 89 (69.7%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -47,10 +47,10 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `Think.messageConcurrency` | `loop.messageConcurrency` | Chat tab → Messages sent during a reply | exposed |
 | `Think.messengerConcurrency` | — | — | planned C-channels (messenger threads out of scope until channel adapters land) |
 | `Think.messageMetadata` | — | — | platform (hare stamps turn/message metadata for reminders, Standard Webhooks `origin: "event"`, and `hare_turns`) |
-| `Think.contextOverflow` | `session.overflowGuardTokens`, `session.compaction.enabled` | Chat tab → Overflow guard (tokens) | exposed (`reactive: true` is platform; `proactive.maxInputTokens` is driven by `session.overflowGuardTokens`, `0` disables; both layers need `session.compaction.enabled`, which leaves `contextOverflow` unset) |
-| `Think.tracing` | — | — | platform (hare owns OTel/Workers tracing config) |
-| `Think.storeMessages` | — | — | platform (tracing payload policy, tenant privacy default) |
-| `Think.storeTools` | — | — | platform (tracing payload policy, tenant privacy default) |
+| `Think.contextOverflow` | `session.overflowGuardTokens`, `session.compaction.enabled` | Chat tab → Overflow guard (tokens) | exposed (`reactive: true` is platform; `proactive.maxInputTokens` is `session.overflowGuardTokens` with `headroom: 1`, because Think otherwise fires at 90% of the limit; `0` disables the proactive layer; both layers need `session.compaction.enabled`, which leaves `contextOverflow` unset) |
+| `Think.tracing` | `tracing.enabled`, `tracing.endpoint` | Tracing section → Enable OTLP tracing, OTLP HTTP endpoint | exposed (`#applyTracing` builds `otlpTracing` for the agent endpoint, else the platform `OTLP` binding, else off) |
+| `Think.storeMessages` | `tracing.content` | Tracing section → Record message & tool payloads | exposed (follows `tracing.content`; off by default for privacy) |
+| `Think.storeTools` | `tracing.content` | Tracing section → Record message & tool payloads | exposed (follows `tracing.content`; off by default for privacy) |
 | `Think.harness` | — | — | platform (internal Think runtime handle; used by `cancelQueued` to inspect pending submissions) |
 | `Think.session` | `session.*` | Chat tab → Compaction | exposed (`compaction.enabled`, `compactAfterTokens`, `keepRecentTokens`, `overflowGuardTokens` via `configureSession` / `#applyRuntimeSettings`; effective values in the section footer and in `getSettings().agent.compaction`) |
 | `Think.workspace` | `tools.workspace` | Tools tab → Workspace (Off / Ask / Always) | exposed (toggles workspace tools and approval mode in `#turnTools`; DO storage backend is platform) |
@@ -77,7 +77,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `Think.getConfig` | — | — | excluded (hare reads the active `AgentDefinitionV1` version from D1 each turn) |
 | `Think.getSkills` | `skills` (proposed) | — | planned C-code (skill catalog out of scope until extension tier) |
 | `Think.getSkillScriptRunner` | — | — | planned C-code (sandboxed skill script runner) |
-| `Think.configureContext` | `instructions`, `memory.enabled`, `memory.maxTokens`, `blocks` | Chat tab → Instructions, Memory, Context blocks (add/remove up to 4 blocks; `label`, `description`, `maxTokens`, `writable`, `initial`; also in the compact Configure sheet); Memory tab | exposed (`blocks` edited with schema bounds and hints; reserved labels `role`/`memory` rejected by the form; writable blocks are agent-updated state and read-only blocks are fixed provider content; not yet in `settings-spec.ts`) |
+| `Think.configureContext` | `instructions`, `memory.enabled`, `memory.maxTokens`, `blocks` | Chat tab → Instructions, Memory, Context blocks (add/remove up to 4 blocks; `label`, `description`, `maxTokens`, `writable`, `initial`; also in the compact Configure sheet); Memory tab | exposed (`blocks` edited with schema bounds and hints; reserved labels `role`/`memory` rejected by the form; writable blocks start from `initial` and are then agent-updated state (`seededBlockProvider`), read-only blocks are fixed provider content; not yet in `settings-spec.ts`) |
 | `Think.getExtensions` | `extensions` (proposed) | — | planned C-code (sandboxed Dynamic Worker extensions) |
 | `Think.getActions` | — | — | planned C-workflows / C-code (Think `Action` ledger not wired; A14 tool approvals use AI SDK `tool.needsApproval`) |
 | `Think.authorizeTurn` | — | — | platform (hare authorizes WebSocket connect tokens via org/member JWT and gates turns via the D1 ledger) |
@@ -96,14 +96,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `Think.bindActiveDeliverySurface` | — | — | planned C-channels (messenger reply delivery surface helper) |
 | `Think.deliverNotice` | — | — | platform (hare surfaces spend/availability notices via turn refusal errors and chat alerts) |
 | `Think.configureChannels` | `voice.turnInstructions` | Voice tab → Voice instructions | exposed (voice channel instructions wired; non-voice messengers planned C-channels) |
-| `Think.getScheduledTasks` | `schedules` (proposed) | — | planned A16 (definition-declared timezone-aware recurring schedules; ad-hoc reminders use `tools.reminders` + `this.schedule`) |
+| `Think.getScheduledTasks` | — | — | planned A16 (definition-declared recurring tasks; owner-created timezone-aware tasks already run through `this.schedule`, limited by `schedules.*`, and ad-hoc reminders use `tools.reminders`) |
 | `Think.getDefaultTimezone` | `timezone` | Model tab → Time zone | exposed (`HareChat.getDefaultTimezone()` returns the active definition's `timezone`, which also feeds `list_reminders` and wall-clock schedule defaults; spend caps use `orgBilling.timezone`, #406) |
 | `Think.internal_reconcileScheduledTasks` | — | — | platform (internal Think schedule reconciliation) |
 | `Think.beforeTurn` | `model.*`, `loop.maxSteps`, `tools.*`, `mcp.*`, `limits.*` | Model / Chat / Tools / MCP tabs | exposed (loads definition, classifies turn origin + evaluates `hard`/`soft_events` spend gate #443, reconciles MCP, builds `#turnTools`, attaches `stepGate`) |
 | `TurnContext.trigger` | `limits.capMode`, `limits.eventHardCeilingUsd` | Model tab → Cap mode, Event hard ceiling (USD) | exposed (#443: `turnOriginFor` maps `scheduled`/`submission`/`agent-tool` triggers to `origin: "event"` vs interactive/voice `"user"`; `soft_events` spares user turns from `dailyCapUsd`, downgrades event turns to `model.fallbackId`, and enforces `effectiveEventCeilingUsd`) |
 | `Think.beforeToolCall` | — | — | platform (available for runtime tool interception; A14 tool approvals use AI SDK `needsApproval` in `#turnTools`) |
 | `Think.afterToolCall` | — | — | platform (available for runtime tool-result telemetry; output capping wraps `execute` in `#turnTools`) |
-| `Think.beforeStep` | — | — | platform (available for per-step preparation; spend step gate uses `TurnConfig.stopWhen`) |
+| `Think.beforeStep` | — | — | platform (overridden to force `toolChoice: 'none'` on the last allowed step; the spend step gate uses `TurnConfig.stopWhen`) |
 | `Think.onStepEnd` | — | — | platform (charges ledger `tokens` meter, records `answered_by` / `fallback`) |
 | `Think.onStepFinish` | — | — | excluded (deprecated in Think; use `onStepEnd`) |
 | `Think.onChunk` | — | — | platform (internal streaming hook) |
@@ -153,14 +153,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `TurnConfig.sendReasoning` | `loop.sendReasoning` | Chat tab → Send reasoning | exposed (per-turn setting mirrors `Think.sendReasoning`; the instance setting from `loop.sendReasoning` applies to every turn) |
 | `TurnConfig.messageMetadata` | — | — | platform (hare owns assistant message metadata) |
 | `TurnConfig.chatStreamStallTimeoutMs` | `loop.stallTimeoutMs` | Chat tab → Stall timeout (seconds) | exposed (applied at instance level via `#applyRuntimeSettings`) |
-| `TurnConfig.maxOutputTokens` | `model.maxOutputTokens` (proposed) | — | proposed, no unit yet (output token ceiling, clamped to platform max) |
-| `TurnConfig.temperature` | `model.temperature` (proposed) | — | proposed, no unit yet (optional sampling temperature 0–2) |
-| `TurnConfig.topP` | `model.topP` (proposed) | — | proposed, no unit yet (optional nucleus sampling) |
-| `TurnConfig.topK` | — | — | excluded (rarely needed; add only on demand) |
-| `TurnConfig.presencePenalty` | — | — | excluded (rarely needed; not supported uniformly across providers) |
-| `TurnConfig.frequencyPenalty` | — | — | excluded (rarely needed; not supported uniformly across providers) |
+| `TurnConfig.maxOutputTokens` | `model.sampling.maxOutputTokens` | Model tab → Max output tokens | exposed (applied per leg via `effectiveSampling` + `defaultSettingsMiddleware`; clamped to the context window at runtime and to the catalog output maximum on save; not applied to compaction summaries) |
+| `TurnConfig.temperature` | `model.sampling.temperature` | Model tab → Temperature | exposed (applied per leg via `effectiveSampling` + `defaultSettingsMiddleware`; capped at 1 on Anthropic; not applied to compaction summaries) |
+| `TurnConfig.topP` | `model.sampling.topP` | Model tab → Top P | exposed (applied per leg via `effectiveSampling` + `defaultSettingsMiddleware`; omitted on Anthropic when `temperature` is set; not applied to compaction summaries) |
+| `TurnConfig.topK` | `model.sampling.topK` | — | excluded (unsupported on the chat-completions path: the schema field exists, save rejects any value and the runtime omits it) |
+| `TurnConfig.presencePenalty` | `model.sampling.presencePenalty` | Model tab → Presence penalty | exposed (applied per leg via `effectiveSampling` + `defaultSettingsMiddleware`; omitted on Anthropic; not applied to compaction summaries) |
+| `TurnConfig.frequencyPenalty` | `model.sampling.frequencyPenalty` | Model tab → Frequency penalty | exposed (applied per leg via `effectiveSampling` + `defaultSettingsMiddleware`; omitted on Anthropic; not applied to compaction summaries) |
 | `TurnConfig.stopSequences` | `model.sampling.stopSequences` | Model tab → Stop sequences | exposed (up to 4 non-empty entries of 1–64 characters, trimmed and empty entries rejected on blur, save validation via `validateAgentDefinition`; applied to each turn's model via `effectiveSampling` + `defaultSettingsMiddleware` in `HareChat`; `model.sampling.stopSequences` not yet in `settings-spec.ts`) |
-| `TurnConfig.seed` | — | — | excluded (rarely needed; not supported uniformly across providers) |
+| `TurnConfig.seed` | `model.sampling.seed` | Model tab → Seed | exposed (applied per leg via `effectiveSampling` + `defaultSettingsMiddleware`; omitted on Anthropic; not applied to compaction summaries) |
 | `TurnConfig.maxRetries` | — | — | platform (retry policy owned by hare + `createAI` fallback) |
 | `TurnConfig.timeout` | `model.requestTimeoutMs` | Model tab → Request timeout (seconds) | exposed (applied via `createAI` gateway `requestTimeoutMs` when gateway is configured) |
 | `TurnConfig.headers` | — | — | platform (auth/gateway headers owned by hare; never user-editable) |
@@ -237,7 +237,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `codemode` (`@cloudflare/codemode`) | `tools.codeExecution` (proposed) | — | planned C-code (Dynamic Worker code execution) |
 | `AgentWorkflow` (`agents/workflows` / `@cloudflare/think/workflows`) | `workflows` (proposed) | — | planned C-workflows (durable multi-step Workflows / Dynamic Workflows) |
 | `browserTool` (`agents/browser` / `agents/browser/ai-sdk`) | `tools.browser` | Tools tab → Browser (Off / Ask / Always) | exposed (off by default, `ask` approval; needs the `BROWSER` and `LOADER` bindings, and is not offered without them; screenshots dropped; browser time is not metered yet) |
-| `createSandboxTools` (`@cloudflare/think/tools/sandbox` / `agents/harness/container`) | `tools.sandbox` (proposed) | — | planned C-containers (container sandbox execution, T14; `@cloudflare/think/tools/sandbox` is still a stub upstream in 0.26.0) |
+| `createSandboxTools` (`@cloudflare/think/tools/sandbox` / `agents/harness/container`) | `tools.sandbox` (proposed) | — | planned C-containers (T14; `@cloudflare/think/tools/sandbox` is a no-op stub in 0.26.0, and `agents/harness/container` runs coding-agent CLIs rather than giving a model an execution tool; gates in `07-sandbox-readiness.md`) |
 | `routeAgentEmail` / `Agent.onEmail` (`agents/email`) | — | — | planned C-email (inbound/outbound Cloudflare Email Routing for agents, T7) |
 | `withX402` / `withX402Client` (`agents/x402`) | — | — | planned C-payments (x402 paid MCP tools, T15; deferred until demand) |
 | `agents/experimental/channels` (`slack`, `telegram`, `email`, `web`) | — | — | planned C-channels (experimental multi-channel ingress/delivery adapters, T8) |
@@ -258,9 +258,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 |---|---|---|---|
 | `Think.messengerConcurrency` | `planned` | `user's own worker via hare-connect` | Configure `messengerConcurrency` on a custom `Think` Worker hosting Slack/Telegram messengers. |
 | `Think.messageMetadata` | `platform` | `user's own worker via hare-connect` | Attach custom `messageMetadata` callbacks in a BYO `Think` Worker. |
-| `Think.tracing` | `platform` | `user's own worker via hare-connect` | Configure custom OTel `tracing` exporters on a BYO `Think` Worker. |
-| `Think.storeMessages` | `platform` | `user's own worker via hare-connect` | Control trace payload retention in a BYO `Think` Worker on the user's account. |
-| `Think.storeTools` | `platform` | `user's own worker via hare-connect` | Control tool-payload tracing in a BYO `Think` Worker on the user's account. |
 | `Think.harness` | `platform` | `none yet` | Internal `ThinkHarness` runtime handle; not a configuration surface. |
 | `Think.includeMcpTools` | `platform` | `user's own worker via hare-connect` | Override `includeMcpTools` directly in a BYO `Think` Worker. |
 | `Think.extensionLoader` | `platform` | `sandboxed code` | Platform `LimitedLoader` backs sandboxed Dynamic Worker extensions in `C-code`. |
@@ -341,13 +338,7 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `TurnConfig.toolChoice` | `excluded` | `user's own worker via hare-connect` | Set `toolChoice` per turn in `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.stopWhen` | `platform` | `user's own worker via hare-connect` | Attach custom `StopCondition` predicates in `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.messageMetadata` | `platform` | `user's own worker via hare-connect` | Return custom `messageMetadata` from `beforeTurn` on a BYO `Think` Worker. |
-| `TurnConfig.maxOutputTokens` | `proposed` | `user's own worker via hare-connect` | Set `maxOutputTokens` in `beforeTurn` on a BYO `Think` Worker. |
-| `TurnConfig.temperature` | `proposed` | `user's own worker via hare-connect` | Set `temperature` in `beforeTurn` on a BYO `Think` Worker. |
-| `TurnConfig.topP` | `proposed` | `user's own worker via hare-connect` | Set `topP` in `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.topK` | `excluded` | `user's own worker via hare-connect` | Set `topK` in `beforeTurn` on a BYO `Think` Worker. |
-| `TurnConfig.presencePenalty` | `excluded` | `user's own worker via hare-connect` | Set `presencePenalty` in `beforeTurn` on a BYO `Think` Worker. |
-| `TurnConfig.frequencyPenalty` | `excluded` | `user's own worker via hare-connect` | Set `frequencyPenalty` in `beforeTurn` on a BYO `Think` Worker. |
-| `TurnConfig.seed` | `excluded` | `user's own worker via hare-connect` | Set `seed` in `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.maxRetries` | `platform` | `user's own worker via hare-connect` | Set `maxRetries` in `beforeTurn` on a BYO `Think` Worker. |
 | `TurnConfig.headers` | `platform` | `user's own worker via hare-connect` | Pass custom provider headers in a BYO `Think` Worker. |
 | `TurnConfig.telemetry` | `platform` | `user's own worker via hare-connect` | Configure AI SDK `telemetry` in a BYO `Think` Worker. |

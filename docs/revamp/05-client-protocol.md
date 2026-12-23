@@ -68,7 +68,7 @@ progress it sends `cf_agent_stream_resuming` instead of the thread.
 | `cf_agent_use_chat_request` | `{ id, init: { method: "POST", body } }`, `body` a JSON string `{ messages, trigger }` | Send (`trigger: "submit-message"`, the thread the client holds plus the new user message) or retry (`"regenerate-message"`, the thread up to the last user message) |
 | `cf_agent_tool_approval` | `{ toolCallId, approvalId?, approved, autoContinue? }` | Answer a tool part in `approval-requested` state (`approvalId` is `part.approval.id`); `approved: true` executes the tool and `autoContinue: true` resumes with a continuation turn |
 | `cf_agent_chat_request_cancel` | `{ id }` | Stop the reply for request `id` |
-| `cf_agent_stream_resume_request` | `{}` | After connecting: ask for a reply in progress |
+| `cf_agent_stream_resume_request` | `{ requestIds? }` | After connecting: ask for a reply in progress. `requestIds` lists requests still open from an earlier socket; the agent also reports the ones that have ended |
 | `cf_agent_stream_resume_ack` | `{ id }` | Answer `cf_agent_stream_resuming`; the agent then replays the stream |
 | `rpc` | `{ id, method, args }` | Callables, below |
 
@@ -77,7 +77,7 @@ progress it sends `cf_agent_stream_resuming` instead of the thread.
 | Frame | Shape | Meaning |
 |---|---|---|
 | `cf_agent_use_chat_response` | `{ id, body, done, seq?, error?, outcome?, replay?, replayComplete?, messageIds? }` | One AI SDK `UIMessageChunk` as a JSON string in `body` (empty on the closing frame). `done: true` ends the request with `outcome` `completed`, `aborted` or `error`; with `error: true` the body is the error text, not a chunk. `replay: true` frames re-send a stream from `seq` 0 on resume, then `replayComplete: true` |
-| `cf_agent_chat_messages` | `{ messages, queuedMessageIds?, connect? }` | The stored thread, replacing the client's. `queuedMessageIds` lists messages waiting behind the reply in progress; absent means none |
+| `cf_agent_chat_messages` | `{ messages, queuedMessageIds?, connect? }` | The stored thread, replacing the client's. Not sent on connect while a reply streams with nothing queued; page it with `getHistoryPage` then. `queuedMessageIds` lists messages waiting behind the reply in progress; absent means none |
 | `cf_agent_stream_resuming` | `{ id }` | A reply is in progress; ack it to receive it |
 | `cf_agent_stream_resume_none`, `cf_agent_stream_pending` | `{}` | No reply in progress; one accepted but not started |
 | `rpc` | `{ id, success, result?, error?, done }` | A callable's answer; only `done: true` frames are final |
