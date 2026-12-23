@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 42 |
-| `partial` | 3 |
+| `exposed` | 43 |
+| `partial` | 2 |
 | `planned` | 31 |
 | `proposed` | 6 |
 | `platform` | 98 |
 | `excluded` | 21 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **42 / 82 (51.2%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **43 / 82 (52.4%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -97,7 +97,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `Think.deliverNotice` | — | — | platform (hare surfaces spend/availability notices via turn refusal errors and chat alerts) |
 | `Think.configureChannels` | `voice.turnInstructions` | Voice tab → Voice instructions | exposed (voice channel instructions wired; non-voice messengers planned C-channels) |
 | `Think.getScheduledTasks` | `schedules` (proposed) | — | planned A16 (definition-declared timezone-aware recurring schedules; ad-hoc reminders use `tools.reminders` + `this.schedule`) |
-| `Think.getDefaultTimezone` | `timezone` | Model tab → Time zone | partial: `timezone` field + Model tab UI exist and feed `list_reminders`, **not wired to `Think.getDefaultTimezone()` override** until A16 (spend caps use `orgBilling.timezone`, #406) |
+| `Think.getDefaultTimezone` | `timezone` | Model tab → Time zone | exposed (`HareChat.getDefaultTimezone()` returns the active definition's `timezone`, which also feeds `list_reminders` and wall-clock schedule defaults; spend caps use `orgBilling.timezone`, #406) |
 | `Think.internal_reconcileScheduledTasks` | — | — | platform (internal Think schedule reconciliation) |
 | `Think.beforeTurn` | `model.*`, `loop.maxSteps`, `tools.*`, `mcp.*`, `limits.*` | Model / Chat / Tools / MCP tabs | exposed (loads definition, classifies turn origin + evaluates `hard`/`soft_events` spend gate #443, reconciles MCP, builds `#turnTools`, attaches `stepGate`) |
 | `TurnContext.trigger` | `limits.capMode`, `limits.eventHardCeilingUsd` | Model tab → Cap mode, Event hard ceiling (USD) | exposed (#443: `turnOriginFor` maps `scheduled`/`submission`/`agent-tool` triggers to `origin: "event"` vs interactive/voice `"user"`; `soft_events` spares user turns from `dailyCapUsd`, downgrades event turns to `model.fallbackId`, and enforces `effectiveEventCeilingUsd`) |
@@ -299,7 +299,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `Think.bindActiveDeliverySurface` | `planned` | `user's own worker via hare-connect` | Used by custom messenger adapters on a BYO `Think` Worker. |
 | `Think.deliverNotice` | `platform` | `user's own worker via hare-connect` | Call `deliverNotice` directly in a BYO `Think` Worker. |
 | `Think.getScheduledTasks` | `planned` | `declarative` | Use `tools.reminders` (`schedule_reminder` supports `delayed`, `scheduled`, and UTC `cron`) or wake the agent from an external cron via signed Standard Webhooks (`Webhooks` tab, #445). |
-| `Think.getDefaultTimezone` | `partial` | `declarative` | Set `timezone` in Model tab (exposed to the model via `list_reminders` for ISO offset / UTC cron conversion). |
 | `Think.internal_reconcileScheduledTasks` | `platform` | `none yet` | Internal Think reconciliation hook for `getScheduledTasks()`. |
 | `Think.beforeToolCall` | `platform` | `sandboxed code` | Think `ExtensionConfig.hooks.beforeToolCall` lets sandboxed extensions intercept tool calls in `C-code` (or use `hare-connect`). |
 | `Think.afterToolCall` | `platform` | `sandboxed code` | Think `ExtensionConfig.hooks.afterToolCall` lets sandboxed extensions observe tool outputs in `C-code` (or use `hare-connect`). |

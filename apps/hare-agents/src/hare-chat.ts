@@ -752,6 +752,11 @@ export class HareChat extends VoiceThink<Env> {
 		return { id: gatewayId, metadata: this.#gatewayMetadata(null) }
 	}
 
+	/** Default timezone for wall-clock schedules, following the active definition. */
+	override async getDefaultTimezone() {
+		return (await this.#load()).def.timezone
+	}
+
 	/** Speech-to-text for a new call, chosen from the agent's active definition. */
 	override createTranscriber(): Transcriber | null {
 		const def = this.#loaded?.def ?? DEFAULTS
@@ -1766,7 +1771,7 @@ export class HareChat extends VoiceThink<Env> {
 	async #reconcileSchedules(def?: AgentDefinition) {
 		await declareSchedules(this.scheduler, () => this.#declaredSchedulesSource(), {
 			group: HareChat.#SCHEDULE_GROUP,
-			defaultTimezone: def ? def.timezone : () => this.#load().then((l) => l.def.timezone),
+			defaultTimezone: def ? def.timezone : () => this.getDefaultTimezone(),
 		})
 	}
 

@@ -1957,6 +1957,15 @@ async function connectAs(options: { agentId: string; userId: string; orgId: stri
 }
 
 describe('scheduled tasks', () => {
+	it('defaults Think wall-clock schedules to the active definition timezone and follows updates', async () => {
+		const agentId = await seedAgent(definition({ timezone: 'America/New_York' }))
+		const stub = await agent(agentId)
+		expect(await stub.getDefaultTimezone()).toBe('America/New_York')
+
+		await publish(agentId, definition({ timezone: 'Europe/London' }))
+		expect(await stub.getDefaultTimezone()).toBe('Europe/London')
+	})
+
 	it('supports owner CRUD via DO RPCs, validates via SDK, and enforces org membership and owner-only writes', async () => {
 		const orgA = await seedBillingOrg({ balance: 1_000_000 })
 		const orgB = await seedBillingOrg({ balance: 1_000_000 })
