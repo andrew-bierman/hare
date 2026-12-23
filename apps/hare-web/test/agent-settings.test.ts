@@ -191,7 +191,9 @@ describe('agent settings MCP connect timeout field', () => {
 			mcp: { ...base.mcp, connectTimeoutMs },
 		})
 		for (const connectTimeoutMs of [0, 5_000, 15_000]) {
-			expect(validateAgentDefinition({ value: withConnectTimeout(connectTimeoutMs) })).toBeUndefined()
+			expect(
+				validateAgentDefinition({ value: withConnectTimeout(connectTimeoutMs) }),
+			).toBeUndefined()
 		}
 		for (const connectTimeoutMs of [-1, 15_001, 500.5]) {
 			expect(fieldError(withConnectTimeout(connectTimeoutMs), 'mcp.connectTimeoutMs')).toBeDefined()
