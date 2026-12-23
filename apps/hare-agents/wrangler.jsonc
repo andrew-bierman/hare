@@ -29,7 +29,8 @@
 		}
 	],
 	"ai": { "binding": "AI", "remote": true },
-	// Dynamic Workers that run model-written code (`tools.codeExecution`). Without it the tool is not offered.
+	// Dynamic Workers that run model-written code (`tools.codeExecution` and `tools.browser`).
+	"browser": { "binding": "BROWSER" },
 	"worker_loaders": [{ "binding": "LOADER" }],
 	"durable_objects": {
 		"bindings": [{ "class_name": "HareChat", "name": "HareChat" }],

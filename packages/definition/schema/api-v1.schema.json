@@ -679,6 +679,10 @@
 									"default": false,
 									"type": "boolean"
 								},
+								"browser": {
+									"default": false,
+									"type": "boolean"
+								},
 								"maxResultChars": {
 									"default": 8000,
 									"type": "integer",
@@ -717,6 +721,11 @@
 											"default": "ask",
 											"type": "string",
 											"enum": ["off", "ask", "always"]
+										},
+										"browser": {
+											"default": "ask",
+											"type": "string",
+											"enum": ["off", "ask", "always"]
 										}
 									},
 									"required": [
@@ -725,7 +734,8 @@
 										"reminders",
 										"historySearch",
 										"workspace",
-										"codeExecution"
+										"codeExecution",
+										"browser"
 									],
 									"additionalProperties": false
 								}
@@ -738,6 +748,7 @@
 								"historySearch",
 								"workspace",
 								"codeExecution",
+								"browser",
 								"maxResultChars",
 								"approval"
 							],
@@ -1617,6 +1628,10 @@
 													"default": false,
 													"type": "boolean"
 												},
+												"browser": {
+													"default": false,
+													"type": "boolean"
+												},
 												"maxResultChars": {
 													"default": 8000,
 													"type": "integer",
@@ -1655,6 +1670,11 @@
 															"default": "ask",
 															"type": "string",
 															"enum": ["off", "ask", "always"]
+														},
+														"browser": {
+															"default": "ask",
+															"type": "string",
+															"enum": ["off", "ask", "always"]
 														}
 													},
 													"required": [
@@ -1663,7 +1683,8 @@
 														"reminders",
 														"historySearch",
 														"workspace",
-														"codeExecution"
+														"codeExecution",
+														"browser"
 													],
 													"additionalProperties": false
 												}
@@ -1676,6 +1697,7 @@
 												"historySearch",
 												"workspace",
 												"codeExecution",
+												"browser",
 												"maxResultChars",
 												"approval"
 											],

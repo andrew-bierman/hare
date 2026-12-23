@@ -12,6 +12,7 @@ export default defineConfig(async () => {
 			agents(),
 			cloudflareTest({
 				wrangler: { configPath: path.join(import.meta.dirname, 'test/wrangler.jsonc') },
+				additionalExports: { CodemodeRuntime: 'DurableObject' },
 				miniflare: {
 					bindings: {
 						TEST_MIGRATIONS: migrations,

@@ -710,6 +710,17 @@
 					}
 				}
 			},
+			"tools.browser": {
+				"type": "Toggle",
+				"props": {
+					"label": "Browser",
+					"hint": "Drive a real browser: open pages, click, type, and read what loads.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/tools/browser"
+					}
+				}
+			},
 			"tools.maxResultChars": {
 				"type": "Stepper",
 				"props": {
@@ -894,6 +905,34 @@
 					]
 				}
 			},
+			"tools.approval.browser": {
+				"type": "Picker",
+				"props": {
+					"label": "Browser approval",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/tools/approval/browser"
+					},
+					"options": [
+						{
+							"value": "off",
+							"label": "Off: hidden from the model",
+							"detail": null
+						},
+						{
+							"value": "ask",
+							"label": "Ask: waits for approval before running",
+							"detail": null
+						},
+						{
+							"value": "always",
+							"label": "Always: runs without asking",
+							"detail": null
+						}
+					]
+				}
+			},
 			"section-tools-0": {
 				"type": "Section",
 				"props": {
@@ -908,13 +947,15 @@
 					"tools.historySearch",
 					"tools.workspace",
 					"tools.codeExecution",
+					"tools.browser",
 					"tools.maxResultChars",
 					"tools.approval.webSearch",
 					"tools.approval.webFetch",
 					"tools.approval.reminders",
 					"tools.approval.historySearch",
 					"tools.approval.workspace",
-					"tools.approval.codeExecution"
+					"tools.approval.codeExecution",
+					"tools.approval.browser"
 				]
 			},
 			"page-tools": {
@@ -1208,6 +1249,7 @@
 					"historySearch": true,
 					"workspace": false,
 					"codeExecution": false,
+					"browser": false,
 					"maxResultChars": 8000,
 					"approval": {
 						"webSearch": "always",
@@ -1215,7 +1257,8 @@
 						"reminders": "always",
 						"historySearch": "always",
 						"workspace": "ask",
-						"codeExecution": "ask"
+						"codeExecution": "ask",
+						"browser": "ask"
 					}
 				},
 				"mcp": {

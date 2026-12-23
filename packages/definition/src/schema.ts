@@ -51,6 +51,7 @@ export const TOOL_APPROVAL_GROUPS = [
 	'historySearch',
 	'workspace',
 	'codeExecution',
+	'browser',
 ] as const
 export type ToolApprovalGroup = (typeof TOOL_APPROVAL_GROUPS)[number]
 
@@ -169,6 +170,8 @@ export const AgentDefinitionV1 = z
 				historySearch: z.boolean().default(true),
 				workspace: z.boolean().default(false),
 				codeExecution: z.boolean().default(false),
+				/** `browserTool` from `agents/browser`; offered only where hare-agents has `BROWSER` and `LOADER` bound. */
+				browser: z.boolean().default(false),
 				maxResultChars: tokens(500, 64_000, 8_000),
 				approval: z
 					.strictObject({
@@ -178,6 +181,7 @@ export const AgentDefinitionV1 = z
 						historySearch: z.enum(BUILTIN_APPROVAL_MODES).default('always'),
 						workspace: z.enum(BUILTIN_APPROVAL_MODES).default('ask'),
 						codeExecution: z.enum(BUILTIN_APPROVAL_MODES).default('ask'),
+						browser: z.enum(BUILTIN_APPROVAL_MODES).default('ask'),
 					})
 					.prefault({}),
 			})

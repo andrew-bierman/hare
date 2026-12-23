@@ -167,6 +167,7 @@ export function importPreviewSummary(definition: AgentDefinition): ImportPreview
 	if (definition.tools.historySearch) tools.push('history-search')
 	if (definition.tools.workspace) tools.push('workspace')
 	if (definition.tools.codeExecution) tools.push('code-execution')
+	if (definition.tools.browser) tools.push('browser')
 	return {
 		name: definition.name,
 		model: {

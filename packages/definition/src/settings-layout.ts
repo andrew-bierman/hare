@@ -75,6 +75,7 @@ const APPROVAL_LABELS: Record<ToolApprovalGroup, string> = {
 	historySearch: 'History search approval',
 	workspace: 'Workspace approval',
 	codeExecution: 'Code execution approval',
+	browser: 'Browser approval',
 }
 
 const APPROVAL_FIELDS: LayoutField[] = TOOL_APPROVAL_GROUPS.map((group) => ({
@@ -397,6 +398,11 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						path: 'tools.codeExecution',
 						label: 'Code execution',
 						hint: 'Run code the model writes in a sandbox with no network. The code can call the other tools here and MCP tools, but not Workspace or sub-agents; tools set to Ask still wait for approval.',
+					},
+					{
+						path: 'tools.browser',
+						label: 'Browser',
+						hint: 'Drive a real browser: open pages, click, type, and read what loads.',
 					},
 					{
 						path: 'tools.maxResultChars',

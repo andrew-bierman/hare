@@ -1941,7 +1941,8 @@ const TOOL_GROUP_EFFECT: Record<ToolGroupSetting, string> = {
 	always: 'Always: runs without asking',
 }
 
-const TOOL_GROUPS: ReadonlyArray<readonly [ToolApprovalGroup, string, string]> = [
+/** The switchable tool groups in display order. */
+export const TOOL_GROUPS: ReadonlyArray<readonly [ToolApprovalGroup, string, string]> = [
 	['webSearch', 'Web search', 'Search the web. Each search is charged.'],
 	['webFetch', 'Web fetch', 'Read a web page.'],
 	['reminders', 'Reminders', 'Schedule a message for later.'],
@@ -1952,6 +1953,7 @@ const TOOL_GROUPS: ReadonlyArray<readonly [ToolApprovalGroup, string, string]> =
 		'Code execution',
 		'Run code the model writes in a sandbox with no network. The code can call the other tools here and MCP tools, but not Workspace or sub-agents; tools set to Ask still wait for approval.',
 	],
+	['browser', 'Browser', 'Drive a real browser: open pages, click, type, and read what loads.'],
 ]
 
 /**

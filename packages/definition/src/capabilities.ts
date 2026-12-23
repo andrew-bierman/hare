@@ -38,6 +38,7 @@ export const SUPPORTED_CAPABILITIES: readonly Capability[] = [
 	'mcp-client',
 	'voice',
 	'code',
+	'browser',
 ]
 
 /**
@@ -59,6 +60,7 @@ export function capabilitiesOf(def: AgentDefinition): Set<Capability> {
 	if (def.tools.reminders) used.add('reminders')
 	if (def.tools.workspace) used.add('workspace')
 	if (def.tools.codeExecution) used.add('code')
+	if (def.tools.browser) used.add('browser')
 	if (def.mcp.servers.length > 0) used.add('mcp-client')
 	if (def.voice.enabled) used.add('voice')
 	return used

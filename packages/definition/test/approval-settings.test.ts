@@ -22,6 +22,7 @@ const APPROVAL_LABELS: Record<(typeof TOOL_APPROVAL_GROUPS)[number], string> = {
 	historySearch: 'History search approval',
 	workspace: 'Workspace approval',
 	codeExecution: 'Code execution approval',
+	browser: 'Browser approval',
 }
 
 const EXPECTED_OPTIONS = [
@@ -144,6 +145,7 @@ describe('tools.approval.* settings controls', () => {
 			historySearch: 'search_history',
 			workspace: 'read',
 			codeExecution: 'execute',
+			browser: 'browser',
 		}
 
 		for (const group of TOOL_APPROVAL_GROUPS) {
@@ -156,7 +158,7 @@ describe('tools.approval.* settings controls', () => {
 					name: 'A',
 					model: { id: defaultDefinition.model.id },
 					instructions: 'Be helpful.',
-					tools: { workspace: true, codeExecution: true, approval: { [group]: mode } },
+					tools: { workspace: true, codeExecution: true, browser: true, approval: { [group]: mode } },
 				})
 				expect(approvalFor({ def: definition, toolName: toolNames[group] })).toBe(expected)
 			}
