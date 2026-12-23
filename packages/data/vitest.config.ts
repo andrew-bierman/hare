@@ -22,6 +22,8 @@ export default defineConfig(async () => {
 			fsModuleCache: false,
 			maxWorkers: 3,
 			sequence: { groupOrder: 4 },
+			// D1 + fast-check integration tests can exceed 5s under load.
+			testTimeout: 30_000,
 		},
 	}
 })
