@@ -15,13 +15,14 @@ test('send, stream a reply, see its cost, and retry it', async ({ page, member: 
 	await createAgent(page)
 	await expect(page.getByText('Connected', { exact: true })).toBeVisible()
 	await send(page, 'hi there')
-	await expect(page.getByText('hi there')).toBeVisible()
+	await expect(page.getByText('hi there')).toHaveCount(1)
 	await expect(page.getByText(REPLY)).toBeVisible()
 	// The turn's charge and answering model show under the newest reply.
 	await expect(page.getByTitle('Charged for this turn')).toHaveText(/\$/)
 
 	await page.getByRole('button', { name: 'Retry' }).click()
 	await expect(page.getByText(REPLY)).toHaveCount(1)
+	await expect(page.getByText('hi there')).toHaveCount(1)
 	await expect(page.getByTitle('Charged for this turn')).toBeVisible()
 })
 
@@ -46,6 +47,11 @@ test('stop a reply mid-stream, and queue a message behind one', async ({ page, m
 	await expect(queued.first()).toBeVisible()
 	await expect(page.getByText(REPLY)).toBeVisible()
 	await expect(queued).toHaveCount(0)
+	// Each message landed exactly once, and the thread settled without an error alert.
+	await expect(page.getByText('answer slowly')).toHaveCount(1)
+	await expect(page.getByText('slowly again')).toHaveCount(1)
+	await expect(page.getByText('and then this')).toHaveCount(1)
+	await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
 test('a long thread scrolls back to its first message and down to its last', async ({
@@ -65,4 +71,35 @@ test('a long thread scrolls back to its first message and down to its last', asy
 	await scrollUntilVisible(page, first, log, -400)
 	await scrollUntilVisible(page, page.getByText(REPLY).last(), log)
 	await expect(page.getByRole('textbox', { name: 'Message' })).toBeInViewport()
+})
+
+test('a WebSocket dropped mid-stream reconnects without losing or duplicating the reply', async ({
+	page,
+	member: _,
+}) => {
+	// Capture every socket the chat opens so the test can kill one mid-reply.
+	const sockets: { close: () => Promise<void> }[] = []
+	await page.routeWebSocket('**/agents/hare-chat/**', (ws) => {
+		sockets.push(ws)
+		ws.connectToServer()
+	})
+	await createAgent(page)
+	await expect(page.getByText('Connected', { exact: true })).toBeVisible()
+	await expect.poll(() => sockets.length).toBeGreaterThan(0)
+
+	await send(page, 'answer slowly')
+	await expect(page.getByRole('button', { name: /Stop/ })).toBeVisible()
+	const before = sockets.length
+	// Drop the live socket while the stub is still streaming its 30-word reply.
+	await sockets.at(-1)?.close()
+	// A new socket must open: the client reconnected rather than sitting on a dead one.
+	await expect.poll(() => sockets.length).toBeGreaterThan(before)
+	await expect(page.getByText('Connected', { exact: true })).toBeVisible()
+	// The reply still completes, exactly once, with the user message exactly once.
+	// The stub answers a "slowly" message with 30 words, one every 50 ms.
+	await expect(page.getByText(/word( word){29}/)).toHaveCount(1)
+	await expect(page.getByText('answer slowly')).toHaveCount(1)
+	await expect(page.getByRole('button', { name: /Stop/ })).toBeHidden()
+	await expect(page.getByText('could not answer')).toBeHidden()
+	await expect(page.getByTitle('Charged for this turn')).toBeVisible()
 })

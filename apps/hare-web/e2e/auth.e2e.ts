@@ -3,21 +3,30 @@ import { expect, openSidebar, test } from './fixtures'
 test('signed out, the app sends you to sign in, and GitHub is the way in', async ({ page }) => {
 	await page.goto('/members')
 	await expect(page).toHaveURL(/\/sign-in/)
-	await expect(page.getByText('Sign in to Hare')).toBeVisible()
+	await expect(page.getByText('Sign in to Hare', { exact: true })).toBeVisible()
 	// Stop at GitHub's door: the test only checks that sign-in heads there.
 	await page.route('https://github.com/**', (route) => route.abort())
 	const toGithub = page.waitForRequest((r) =>
 		r.url().startsWith('https://github.com/login/oauth/authorize'),
 	)
 	await page.getByRole('button', { name: 'Continue with GitHub' }).click()
-	expect(new URL((await toGithub).url()).searchParams.get('client_id')).toBeTruthy()
+	const url = new URL((await toGithub).url())
+	expect(url.origin).toBe('https://github.com')
+	expect(url.pathname).toBe('/login/oauth/authorize')
+	// The exact client from wrangler.jsonc, not just any non-empty value.
+	expect(url.searchParams.get('client_id')).toBe('Ov23liI0fQGoxTDwT68B')
+	expect(url.searchParams.get('response_type')).toBe('code')
+	expect(url.searchParams.get('redirect_uri')).toContain('/api/auth/callback/github')
 })
 
 test('Continue with Apple is hidden when Apple sign-in is not configured', async ({ page }) => {
 	const res = await page.request.get('/api/v1/sign-in-config')
-	expect((await res.json()).appleConfigured).toBe(false)
+	expect(res.status()).toBe(200)
+	const config = await res.json()
+	expect(config).toMatchObject({ githubConfigured: true, appleConfigured: false })
 	await page.goto('/sign-in')
-	await expect(page.getByText('Sign in to Hare')).toBeVisible()
+	await expect(page.getByText('Sign in to Hare', { exact: true })).toBeVisible()
+	await expect(page.getByRole('button', { name: 'Continue with GitHub' })).toBeVisible()
 	await expect(page.getByRole('button', { name: 'Continue with Apple' })).toHaveCount(0)
 })
 
@@ -56,7 +65,9 @@ test('Continue with Apple is shown when configured and starts Apple sign-in', as
 test('a GitHub account off the allowlist is told so', async ({ page }) => {
 	// Better Auth lands a refused sign-in (getUserInfo returned null) back here with ?error=.
 	await page.goto('/sign-in?error=unable_to_get_user_info')
+	await expect(page.getByText('Sign in to Hare', { exact: true })).toBeVisible()
 	await expect(page.getByText('not on the allowlist')).toBeVisible()
+	await expect(page.getByRole('button', { name: 'Continue with GitHub' })).toBeVisible()
 })
 
 test.describe('sign out', () => {
@@ -73,4 +84,62 @@ test.describe('sign out', () => {
 		await page.goto('/members')
 		await expect(page).toHaveURL(/\/sign-in/)
 	})
+})
+
+test('protected API returns 401 without a session and the app redirects to sign-in', async ({
+	page,
+}) => {
+	const res = await page.request.get('/api/v1/catalog/chat')
+	expect(res.status()).toBe(401)
+	await expect(res.json()).resolves.toMatchObject({
+		error: 'UNAUTHORIZED',
+		message: 'Send an access token as `Authorization: Bearer`.',
+	})
+	const session = await page.request.get('/api/auth/get-session')
+	expect(session.status()).toBe(200)
+	expect((await session.json())?.session ?? null).toBeNull()
+
+	await page.goto('/members')
+	await expect(page).toHaveURL(/\/sign-in/)
+	await expect(page.getByText('Sign in to Hare', { exact: true })).toBeVisible()
+	// Loaded, not stuck on a spinner: the sign-in actions are usable.
+	await expect(page.getByRole('button', { name: 'Continue with GitHub' })).toBeVisible()
+})
+
+test('an invalid session cookie redirects to sign-in instead of a stuck loading state', async ({
+	page,
+	context,
+	member,
+}) => {
+	await context.addCookies([
+		{ name: member.cookie.name, value: 'bogus.invalid.signature', url: member.cookie.url },
+	])
+	const session = await page.request.get('/api/auth/get-session')
+	expect(session.status()).toBe(200)
+	expect((await session.json())?.session ?? null).toBeNull()
+
+	await page.goto('/members')
+	await expect(page).toHaveURL(/\/sign-in/)
+	await expect(page.getByText('Sign in to Hare', { exact: true })).toBeVisible()
+	await expect(page.getByRole('button', { name: 'Continue with GitHub' })).toBeVisible()
+})
+
+test('losing the session mid-page redirects to sign-in and the protected API returns 401', async ({
+	page,
+	context,
+	member: _,
+}) => {
+	await page.goto('/members')
+	await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible()
+
+	// Session expiry: the cookie disappears, as it does when the server-side session lapses.
+	await context.clearCookies()
+	await page.reload()
+	await expect(page).toHaveURL(/\/sign-in/)
+	await expect(page.getByText('Sign in to Hare', { exact: true })).toBeVisible()
+	await expect(page.getByRole('button', { name: 'Continue with GitHub' })).toBeVisible()
+
+	const res = await page.request.get('/api/v1/catalog/chat')
+	expect(res.status()).toBe(401)
+	await expect(res.json()).resolves.toMatchObject({ error: 'UNAUTHORIZED' })
 })
