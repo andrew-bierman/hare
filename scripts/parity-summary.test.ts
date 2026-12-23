@@ -186,6 +186,15 @@ describe('parity-summary', () => {
 		const summary = summarizeParity(rows)
 		expect(formatSummaryTable(summary)).toContain('User-configurable coverage')
 
+		const transport = rows.find((r) => r.option === '`addMcpServer options.transport.type`')
+		expect(transport).toMatchObject({
+			definitionField: '`mcp.servers[].transport`',
+			status: 'exposed',
+		})
+		expect(parseEscapeHatches(markdown).map((h) => h.option)).not.toContain(
+			'`addMcpServer options.transport.type`',
+		)
+
 		const documentedOptions = new Set(rows.map((r) => r.option))
 		const publicThinkMembers = extractPublicThinkMembers()
 		expect(publicThinkMembers.length).toBeGreaterThan(80)

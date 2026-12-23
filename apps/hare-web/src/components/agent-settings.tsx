@@ -11,6 +11,8 @@ import {
 	maskEndpointCredentials,
 	type McpApprovalMode,
 	mcpApprovalHint,
+	type McpTransportType,
+	MCP_TRANSPORT_TYPES,
 	otlpEndpointProblem,
 	promptCachingLabel,
 	type ToolApprovalGroup,
@@ -1136,7 +1138,10 @@ export function AgentSettingsForm({
 												saved={definition.mcp.servers}
 												disabled={disabled}
 												onApprovalChange={(i, approval) =>
-													form.setFieldValue(`mcp.servers[${i}].approval`, approval)
+													form.setFieldValue(mcpServerFieldPath(i, 'approval'), approval)
+												}
+												onTransportChange={(i, transport) =>
+													form.setFieldValue(mcpServerFieldPath(i, 'transport'), transport)
 												}
 												onRemove={(i) => field.removeValue(i)}
 											/>
@@ -1673,18 +1678,87 @@ type McpServer = AgentDefinition['mcp']['servers'][number]
 const MAX_MCP_SERVERS = 10
 const MCP_NAME = /^[a-z][a-z0-9-]{0,31}$/
 
+const MCP_TRANSPORT_LABELS: Record<McpTransportType, string> = {
+	auto: 'Auto',
+	sse: 'SSE',
+	'streamable-http': 'Streamable HTTP',
+}
+
+/** Transport choices offered in the MCP settings UI, in schema order. */
+export const MCP_TRANSPORT_OPTIONS: ReadonlyArray<{
+	value: McpTransportType
+	label: string
+}> = MCP_TRANSPORT_TYPES.map((value) => ({ value, label: MCP_TRANSPORT_LABELS[value] }))
+
+export const MCP_TRANSPORT_HINT =
+	'Auto negotiates Streamable HTTP and falls back to SSE. SSE or Streamable HTTP forces that transport.'
+
+/** Form path of a saved MCP server's field, matching the definition schema. */
+export function mcpServerFieldPath(index: number, field: 'transport' | 'approval') {
+	return `mcp.servers[${index}].${field}` as const
+}
+
+/** Builds the definition entry pushed by the Add server form. */
+export function newMcpServer(input: {
+	name: string
+	url: string
+	transport: McpTransportType
+	approval?: McpApprovalMode
+}): McpServer {
+	return {
+		name: input.name,
+		url: input.url,
+		transport: input.transport,
+		approval: input.approval ?? 'auto',
+	}
+}
+
+/** Presentational transport picker, exported so its rendered markup can be tested without a form. */
+export function McpTransportSelectView({
+	id,
+	value,
+	disabled = false,
+	ariaLabel,
+	onChange,
+}: {
+	id?: string
+	value: McpTransportType
+	disabled?: boolean
+	ariaLabel?: string
+	onChange?: (next: McpTransportType) => void
+}) {
+	return (
+		<select
+			id={id}
+			aria-label={ariaLabel}
+			className="h-8 w-36 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30"
+			value={value}
+			disabled={disabled}
+			onChange={(e) => onChange?.(e.target.value as McpTransportType)}
+		>
+			{MCP_TRANSPORT_OPTIONS.map((option) => (
+				<option key={option.value} value={option.value}>
+					{option.label}
+				</option>
+			))}
+		</select>
+	)
+}
+
 /** The form's servers, each with this member's connection to it once saved. */
 function McpServerList({
 	servers,
 	saved,
 	disabled,
 	onApprovalChange,
+	onTransportChange,
 	onRemove,
 }: {
 	servers: McpServer[]
 	saved: McpServer[]
 	disabled: boolean
 	onApprovalChange: (index: number, approval: McpApprovalMode) => void
+	onTransportChange: (index: number, transport: McpTransportType) => void
 	onRemove: (index: number) => void
 }) {
 	const hare = useHareAgent()
@@ -1692,7 +1766,9 @@ function McpServerList({
 	return (
 		<ItemGroup className="gap-2">
 			{servers.map((server, i) => {
-				const isSaved = saved.some((s) => s.name === server.name && s.url === server.url)
+				const isSaved = saved.some(
+					(s) => s.name === server.name && s.url === server.url && s.transport === server.transport,
+				)
 				const status = isSaved ? statuses.data?.find((s) => s.name === server.name) : undefined
 				const approval = server.approval ?? 'auto'
 				return (
@@ -1703,6 +1779,12 @@ function McpServerList({
 							<ItemDescription className="text-xs">{mcpApprovalHint(approval)}</ItemDescription>
 						</ItemContent>
 						<ItemActions>
+							<McpTransportSelectView
+								value={server.transport ?? 'auto'}
+								disabled={disabled}
+								ariaLabel={`Transport for ${server.name}`}
+								onChange={(transport) => onTransportChange(i, transport)}
+							/>
 							<Select
 								disabled={disabled}
 								value={approval}
@@ -1746,7 +1828,7 @@ function McpServerList({
 }
 
 /** Name and URL for a new server; the URL's host is checked again on save. */
-function AddMcpServer({
+export function AddMcpServer({
 	taken,
 	disabled,
 	onAdd,
@@ -1758,6 +1840,7 @@ function AddMcpServer({
 	const id = useId()
 	const [name, setName] = useState('')
 	const [url, setUrl] = useState('')
+	const [transport, setTransport] = useState<McpTransportType>('auto')
 	const nameProblem =
 		name && !MCP_NAME.test(name)
 			? 'Lowercase letters, digits and dashes, starting with a letter.'
@@ -1768,9 +1851,10 @@ function AddMcpServer({
 	const ready = name && url && !nameProblem && !urlProblem
 	const add = () => {
 		if (!ready) return
-		onAdd({ name, url, approval: 'auto' })
+		onAdd(newMcpServer({ name, url, transport }))
 		setName('')
 		setUrl('')
+		setTransport('auto')
 	}
 	return (
 		<FieldGroup className="gap-3">
@@ -1801,6 +1885,16 @@ function AddMcpServer({
 					}}
 				/>
 				{urlProblem && <FieldError>{urlProblem}</FieldError>}
+			</Field>
+			<Field>
+				<FieldLabel htmlFor={`${id}-transport`}>Transport</FieldLabel>
+				<McpTransportSelectView
+					id={`${id}-transport`}
+					value={transport}
+					disabled={disabled}
+					onChange={setTransport}
+				/>
+				<FieldDescription>{MCP_TRANSPORT_HINT}</FieldDescription>
 			</Field>
 			<Field orientation="horizontal">
 				<Button type="button" variant="outline" disabled={disabled || !ready} onClick={add}>

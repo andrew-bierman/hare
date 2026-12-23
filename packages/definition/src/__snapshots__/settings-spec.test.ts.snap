@@ -163,6 +163,16 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
             "label": "Url",
           },
           {
+            "key": "transport",
+            "kind": "choice",
+            "label": "Transport",
+            "options": [
+              "auto",
+              "sse",
+              "streamable-http",
+            ],
+          },
+          {
             "key": "approval",
             "kind": "choice",
             "label": "Approval",

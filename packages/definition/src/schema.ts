@@ -31,6 +31,10 @@ export type BuiltinApprovalMode = (typeof BUILTIN_APPROVAL_MODES)[number]
 export const MCP_APPROVAL_MODES = ['auto', 'always', 'ask', 'never'] as const
 export type McpApprovalMode = (typeof MCP_APPROVAL_MODES)[number]
 
+/** Transport for an MCP server: `auto` negotiates Streamable HTTP with SSE fallback. */
+export const MCP_TRANSPORT_TYPES = ['auto', 'sse', 'streamable-http'] as const
+export type McpTransportType = (typeof MCP_TRANSPORT_TYPES)[number]
+
 /** How a declared sub-agent runs: inline inside the turn (`wait`) or detached in the background. */
 export const SUB_AGENT_MODES = ['wait', 'background'] as const
 export type SubAgentMode = (typeof SUB_AGENT_MODES)[number]
@@ -183,6 +187,8 @@ export const AgentDefinitionV1 = z
 							name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
 							// Host checks (no IPs, no hare hosts) happen on save.
 							url: z.url({ protocol: /^https$/ }),
+							/** Transport passed to `addMcpServer`; `auto` negotiates Streamable HTTP with SSE fallback. */
+							transport: z.enum(MCP_TRANSPORT_TYPES).default('auto'),
 							/** `auto` asks unless MCP annotations mark the tool read-only or non-destructive. */
 							approval: z.enum(MCP_APPROVAL_MODES).default('auto'),
 						}),

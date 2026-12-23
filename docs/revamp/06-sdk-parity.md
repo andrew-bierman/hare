@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 50 |
+| `exposed` | 51 |
 | `partial` | 0 |
-| `planned` | 30 |
+| `planned` | 29 |
 | `proposed` | 3 |
 | `platform` | 98 |
 | `excluded` | 20 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **50 / 83 (60.2%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **51 / 83 (61.4%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -191,7 +191,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `addMcpServer options.agentsPrefix` | — | — | platform (default `"agents"`) |
 | `addMcpServer options.client` | — | — | platform (hare client metadata for MCP handshake) |
 | `addMcpServer options.transport.headers` | `mcp.servers[].auth` (proposed) | — | planned A11 / M3 (static header secrets via credential vault; never plaintext in `AgentDefinitionV1`) |
-| `addMcpServer options.transport.type` | `mcp.servers[].transport` (proposed) | — | planned A11 (`"auto" \| "sse" \| "streamable-http"`, currently SDK default `"auto"`) |
+| `addMcpServer options.transport.type` | `mcp.servers[].transport` | MCP tab → Add server Transport | exposed (default `"auto"`; `"auto" \| "sse" \| "streamable-http"`; passed to `addMcpServer({ transport: { type } })` in `HareChat.#syncMcp` and re-registered when the transport changes; settings control in web and `settings-spec` ListEditor) |
 | `addMcpServer options.transport.skipIssuerMetadataValidation` | — | — | excluded (security-weakening OAuth issuer check bypass; never exposed to tenants) |
 | `addMcpServer options.retry` | — | — | platform (connection retry policy owned by hare) |
 | `Agent.createMcpOAuthProvider` (`DurableObjectOAuthClientProvider`) | — | MCP tab → Connect (per-member OAuth 2.1 popup) | platform (#451: uses built-in `DurableObjectOAuthClientProvider` + `@modelcontextprotocol/client` 2.6.0 with PKCE `S256`, RFC 8707 `resource` on `/authorize` & `/token`, and least-privilege `scope` discovery) |
@@ -372,7 +372,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `addMcpServer options.agentsPrefix` | `platform` | `user's own worker via hare-connect` | Set custom `agentsPrefix` on a BYO `Agent` Worker. |
 | `addMcpServer options.client` | `platform` | `user's own worker via hare-connect` | Pass custom `McpClientOptions` on a BYO `Agent` Worker. |
 | `addMcpServer options.transport.headers` | `planned` | `custom MCP or gateway` | Front a static-header upstream with an OAuth-protected MCP proxy server in `mcp.servers[]`. |
-| `addMcpServer options.transport.type` | `planned` | `custom MCP or gateway` | SDK `"auto"` already negotiates Streamable HTTP with SSE fallback; non-standard upstreams can be fronted by a Streamable HTTP MCP proxy. |
 | `addMcpServer options.transport.skipIssuerMetadataValidation` | `excluded` | `none yet` | Intentionally blocked to preserve RFC 8414 issuer validation. |
 | `addMcpServer options.retry` | `platform` | `user's own worker via hare-connect` | Configure custom MCP `RetryOptions` on a BYO `Agent` Worker. |
 | `Agent.createMcpOAuthProvider` (`DurableObjectOAuthClientProvider`) | `platform` | `user's own worker via hare-connect` | Override `createMcpOAuthProvider` (e.g. custom `clientMetadataUrl`) on a BYO `Agent` Worker. |

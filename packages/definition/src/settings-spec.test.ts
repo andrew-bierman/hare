@@ -102,9 +102,19 @@ describe('buildSettingsSpec', () => {
 
 		const mcpServers = spec.elements['mcp.servers']
 		expect(mcpServers?.type).toBe('ListEditor')
-		const itemFields = mcpServers?.props.itemFields as Array<{ key: string; kind: string }>
+		const itemFields = mcpServers?.props.itemFields as Array<{
+			key: string
+			kind: string
+			options?: string[]
+		}>
 		expect(itemFields.map((f) => f.key)).toContain('name')
 		expect(itemFields.map((f) => f.key)).toContain('url')
+		expect(itemFields.find((f) => f.key === 'transport')).toEqual({
+			key: 'transport',
+			label: 'Transport',
+			kind: 'choice',
+			options: ['auto', 'sse', 'streamable-http'],
+		})
 	})
 
 	it('appends a "(not offered)" option when a saved model id is missing from the catalog', () => {

@@ -14,6 +14,7 @@ import {
 	hareSettingsResponseJsonSchema,
 	isModelId,
 	LockedOverrideError,
+	MCP_TRANSPORT_TYPES,
 	parseDefinition,
 	resolve,
 	type TemplateDefinition,
@@ -218,6 +219,28 @@ describe('AgentDefinitionV1', () => {
 		['event hard ceiling', { limits: { eventHardCeilingUsd: -1 } }],
 	])('rejects an out-of-bounds %s', (_, patch) => {
 		expect(AgentDefinitionV1.safeParse({ ...minimal, ...patch }).success).toBe(false)
+	})
+
+	it('defaults mcp.servers[].transport to auto and accepts each transport type', () => {
+		expect(MCP_TRANSPORT_TYPES).toEqual(['auto', 'sse', 'streamable-http'])
+		const def = parseDefinition({
+			...minimal,
+			mcp: { servers: [{ name: 'x', url: 'https://example.com/mcp' }] },
+		})
+		expect(def.mcp.servers[0]?.transport).toBe('auto')
+		for (const transport of MCP_TRANSPORT_TYPES) {
+			const parsed = parseDefinition({
+				...minimal,
+				mcp: { servers: [{ name: 'x', url: 'https://example.com/mcp', transport }] },
+			})
+			expect(parsed.mcp.servers[0]?.transport).toBe(transport)
+		}
+		expect(
+			AgentDefinitionV1.safeParse({
+				...minimal,
+				mcp: { servers: [{ name: 'x', url: 'https://example.com/mcp', transport: 'stdio' }] },
+			}).success,
+		).toBe(false)
 	})
 
 	it('accepts the upper loop bounds and a disabled overflow guard', () => {
@@ -549,5 +572,34 @@ describe('JSON Schema', () => {
 		expect(input.required).toEqual(['name', 'model', 'instructions'])
 		expect(output.required).toContain('voice')
 		expect(output.additionalProperties).toBe(false)
+	})
+
+	it('publishes mcp.servers[].transport with its enum, default, and requiredness', () => {
+		interface ServerItemSchema {
+			properties: Record<string, unknown>
+			required: string[]
+		}
+		interface DefinitionSchemaShape {
+			properties: {
+				mcp: { properties: { servers: { items: ServerItemSchema } } }
+			}
+		}
+		const input = agentDefinitionJsonSchema('input') as unknown as DefinitionSchemaShape
+		const output = agentDefinitionJsonSchema('output') as unknown as DefinitionSchemaShape
+		for (const schema of [input, output]) {
+			const item = schema.properties.mcp.properties.servers.items
+			expect(item.properties.transport).toEqual({
+				default: 'auto',
+				type: 'string',
+				enum: ['auto', 'sse', 'streamable-http'],
+			})
+		}
+		expect(input.properties.mcp.properties.servers.items.required).toEqual(['name', 'url'])
+		expect(output.properties.mcp.properties.servers.items.required).toEqual([
+			'name',
+			'url',
+			'transport',
+			'approval',
+		])
 	})
 })

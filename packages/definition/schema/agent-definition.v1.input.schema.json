@@ -455,6 +455,11 @@
 								"type": "string",
 								"format": "uri"
 							},
+							"transport": {
+								"default": "auto",
+								"type": "string",
+								"enum": ["auto", "sse", "streamable-http"]
+							},
 							"approval": {
 								"default": "auto",
 								"type": "string",

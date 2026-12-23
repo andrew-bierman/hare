@@ -13,7 +13,7 @@ import {
 } from '@hare/core'
 import { createDb } from '@hare/data'
 import { agents, agentVersions, modelCatalog } from '@hare/data/schema'
-import { mcpUrlProblem } from '@hare/definition'
+import { MCP_TRANSPORT_TYPES, mcpUrlProblem } from '@hare/definition'
 import { LIVE_CAPABILITIES, offeredTemplates } from '@hare/templates'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -312,6 +312,50 @@ describe('agent settings', () => {
 		expect(spec.canEdit).toBe(true)
 		expect(spec.spec.root).toBeTruthy()
 		expect(spec.spec.state.definition).toEqual(definition.definition)
+
+		const mcpServers = spec.spec.elements['mcp.servers']
+		expect(mcpServers?.type).toBe('ListEditor')
+		const itemFields = mcpServers?.props.itemFields as Array<{
+			key: string
+			kind: string
+			options?: string[]
+		}>
+		expect(itemFields.find((f) => f.key === 'transport')).toEqual({
+			key: 'transport',
+			label: 'Transport',
+			kind: 'choice',
+			options: [...MCP_TRANSPORT_TYPES],
+		})
+	})
+
+	it('persists MCP server transport and exposes it in the settings spec', async () => {
+		const { principal, organizationId, id, def, save } = await seeded(
+			'settings-mcp-transport@example.com',
+		)
+		for (const transport of MCP_TRANSPORT_TYPES) {
+			await save({
+				...def,
+				mcp: {
+					...def.mcp,
+					servers: [
+						{
+							name: 'github',
+							url: 'https://mcp.example.com/mcp',
+							transport,
+							approval: 'auto',
+						},
+					],
+				},
+			})
+			const definition = await invoke(
+				getAgentDefinitionOp,
+				{ db },
+				principal,
+				{ agentId: id },
+				organizationId,
+			)
+			expect(definition.definition.mcp.servers[0]?.transport).toBe(transport)
+		}
 	})
 
 	it('lets members read but not save', async () => {
