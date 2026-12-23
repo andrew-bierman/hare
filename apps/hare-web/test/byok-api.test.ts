@@ -1,0 +1,133 @@
+import { applyD1Migrations } from 'cloudflare:test'
+import { env, exports } from 'cloudflare:workers'
+import { createApi, type Principal } from '@hare/core'
+import { createDb } from '@hare/data'
+import { member, organization, user } from '@hare/data/auth-schema'
+import { beforeAll, describe, expect, it } from 'vitest'
+
+const db = createDb(env.DB)
+const BASE = 'https://hare.test'
+
+beforeAll(async () => {
+	await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
+})
+
+function randomKek() {
+	return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+}
+
+async function seedFixture() {
+	const id = crypto.randomUUID().slice(0, 8)
+	const userId = `u_${id}`
+	const orgId = `org_${id}`
+	const now = new Date()
+	await db.insert(user).values({
+		id: userId,
+		name: 'BYOK Test',
+		email: `${userId}@example.test`,
+		emailVerified: true,
+		createdAt: now,
+		updatedAt: now,
+	})
+	await db.insert(organization).values({
+		id: orgId,
+		name: `BYOK Org ${id}`,
+		slug: `byok-${id}`,
+		createdAt: now,
+	})
+	await db.insert(member).values({
+		id: `mem_${id}`,
+		organizationId: orgId,
+		userId,
+		role: 'owner',
+		createdAt: now,
+	})
+	const principal: Principal = {
+		user: { id: userId, name: 'BYOK Test', email: `${userId}@example.test`, image: null },
+		isPlatformAdmin: async () => false,
+	}
+	return { orgId, principal }
+}
+
+describe('BYOK provider-key HTTP routes', () => {
+	it('publishes list/add/rotate/test/delete in OpenAPI', async () => {
+		const res = await exports.default.fetch(`${BASE}/api/v1/openapi/json`)
+		expect(res.status).toBe(200)
+		const doc = await res.json<{
+			paths: Record<string, Record<string, { operationId?: string }>>
+		}>()
+		const path = '/api/v1/orgs/{orgId}/provider-keys/{provider}'
+		expect(doc.paths[path]?.put?.operationId).toBe('addOrgProviderKey')
+		expect(doc.paths[path]?.delete?.operationId).toBe('deleteOrgProviderKey')
+		expect(doc.paths[path]?.post?.operationId).toBeUndefined()
+		expect(doc.paths['/api/v1/orgs/{orgId}/provider-keys']?.get?.operationId).toBe(
+			'listOrgProviderKeys',
+		)
+		expect(doc.paths[`${path}/rotate`]?.post?.operationId).toBe('rotateOrgProviderKey')
+		expect(doc.paths[`${path}/test`]?.post?.operationId).toBe('testOrgProviderKey')
+	})
+
+	it('adds, lists, tests, rotates and deletes without leaking plaintext', async () => {
+		const fx = await seedFixture()
+		const api = createApi({ db, byokKek: randomKek(), principal: async () => fx.principal })
+		const base = `${BASE}/api/v1/orgs/${fx.orgId}/provider-keys`
+		const secret = 'sk-byok-secret-1234abcd'
+
+		const add = await api.handle(
+			new Request(`${base}/anthropic`, {
+				method: 'PUT',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ apiKey: secret }),
+			}),
+		)
+		expect(add.status).toBe(200)
+		const added = await add.json<{ provider: string; last4: string; status: string }>()
+		expect(added).toMatchObject({ provider: 'anthropic', last4: 'abcd', status: 'active' })
+		expect(JSON.stringify(added)).not.toContain(secret)
+
+		const list = await api.handle(new Request(base))
+		expect(list.status).toBe(200)
+		const listed = await list.json<Array<{ provider: string; last4: string }>>()
+		expect(listed).toHaveLength(1)
+		expect(listed[0]).toMatchObject({ provider: 'anthropic', last4: 'abcd' })
+		expect(JSON.stringify(listed)).not.toContain(secret)
+
+		const test = await api.handle(new Request(`${base}/anthropic/test`, { method: 'POST' }))
+		expect(test.status).toBe(200)
+		expect(await test.json()).toEqual({ ok: true })
+
+		const rotated = await api.handle(
+			new Request(`${base}/anthropic/rotate`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ apiKey: 'sk-byok-rotated-9876wxyz' }),
+			}),
+		)
+		expect(rotated.status).toBe(200)
+		expect(await rotated.json()).toMatchObject({ provider: 'anthropic', last4: 'wxyz' })
+
+		const deleted = await api.handle(new Request(`${base}/anthropic`, { method: 'DELETE' }))
+		expect(deleted.status).toBe(200)
+		expect(await deleted.json()).toEqual({ provider: 'anthropic', deleted: true })
+
+		const after = await api.handle(new Request(base))
+		expect(await after.json()).toEqual([])
+	})
+
+	it('rotate on a missing key is 404 and test on a missing key reports missing', async () => {
+		const fx = await seedFixture()
+		const api = createApi({ db, byokKek: randomKek(), principal: async () => fx.principal })
+		const base = `${BASE}/api/v1/orgs/${fx.orgId}/provider-keys`
+		const rotate = await api.handle(
+			new Request(`${base}/openai/rotate`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ apiKey: 'sk-openai-12345678' }),
+			}),
+		)
+		expect(rotate.status).toBe(404)
+		const test = await api.handle(new Request(`${base}/openai/test`, { method: 'POST' }))
+		expect(test.status).toBe(200)
+		expect(await test.json()).toEqual({ ok: false, reason: 'missing' })
+	})
+})

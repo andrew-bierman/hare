@@ -18,6 +18,8 @@ interface __BaseEnv_Env {
 	WEBHOOK_KEK?: string
 	/** Base64-encoded 32-byte AES-256-GCM key for MCP header secrets; falls back to `WEBHOOK_KEK`. */
 	MCP_SECRET_KEK?: string
+	/** Base64-encoded 32-byte AES-256-GCM key-encryption key for per-org BYOK provider keys. */
+	BYOK_KEK?: string
 	/** Native Workers Rate Limiting binding for inbound webhooks (optional for self-host). */
 	RL_WEBHOOK?: RateLimit
 	/** Kill switch for edge rate limiting; enabled by default unless set to "false". */

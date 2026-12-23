@@ -37,6 +37,7 @@ interface Posting {
 	turnId?: string | null
 	step?: number | null
 	meter?: Meter | null
+	credential?: 'credits' | 'byok'
 	model?: string | null
 	fallback?: boolean
 	gatewayLogId?: string | null
@@ -72,7 +73,7 @@ async function post(db: Db, p: Posting): Promise<boolean> {
 				model: p.model ?? null,
 				fallback: p.fallback ?? false,
 				gatewayLogId: p.gatewayLogId ?? null,
-				credential: p.kind === 'charge' ? 'credits' : null,
+				credential: p.credential ?? (p.kind === 'charge' ? 'credits' : null),
 				costSource: p.kind === 'charge' ? 'catalog' : null,
 				qty: p.qty ?? null,
 				adjusts: p.adjusts ?? null,
@@ -108,6 +109,7 @@ export async function charge(
 		chargeMicroUsd: number
 		baseMicroUsd: number
 		meter: Meter
+		credential?: 'credits' | 'byok'
 		agentId?: string
 		parentAgentId?: string
 		userId?: string
@@ -123,6 +125,63 @@ export async function charge(
 	const { chargeMicroUsd, ...rest } = input
 	if (assertMicro(chargeMicroUsd) < 0) throw new RangeError('A charge must not be negative')
 	return post(db, { ...rest, kind: 'charge', microUsd: -chargeMicroUsd })
+}
+
+/** Placeholder BYOK fee floor (micro-USD) until the platform admin sets values (plan §6a). */
+export const DEFAULT_BYOK_FEE_FLOOR_MICRO_USD = 1_000
+/** Placeholder BYOK fee rate (basis points of the gateway-estimated cost) until set (plan §6a). */
+export const DEFAULT_BYOK_FEE_BPS = 1_000
+
+/** `max(floor, ceil(feeBps × estimatedCost / 10000))` — the platform fee for one BYOK step. */
+export function byokFeeMicroUsd(
+	estimatedCostMicroUsd: number,
+	options: { floorMicroUsd?: number; feeBps?: number } = {},
+): number {
+	const floor = assertMicro(
+		options.floorMicroUsd ?? DEFAULT_BYOK_FEE_FLOOR_MICRO_USD,
+		'BYOK fee floor',
+	)
+	const feeBps = assertMicro(options.feeBps ?? DEFAULT_BYOK_FEE_BPS, 'BYOK fee rate')
+	if (floor < 0) throw new RangeError('BYOK fee floor must not be negative')
+	if (feeBps < 0) throw new RangeError('BYOK fee rate must not be negative')
+	const estimated = assertMicro(estimatedCostMicroUsd, 'gateway-estimated cost')
+	if (estimated < 0) throw new RangeError('Gateway-estimated cost must not be negative')
+	return Math.max(floor, Math.ceil((estimated * feeBps) / 10_000))
+}
+
+/**
+ * Charges one BYOK step: only the platform `byok_fee` (never token markup), recorded with
+ * `credential = 'byok'` and `baseMicroUsd` set to the gateway-estimated cost the fee was computed from.
+ */
+export async function chargeByokFee(
+	db: Db,
+	input: {
+		orgId: string
+		ref: string
+		/** Gateway-estimated cost of the step, in micro-USD, before the fee. */
+		estimatedCostMicroUsd: number
+		floorMicroUsd?: number
+		feeBps?: number
+		agentId?: string
+		parentAgentId?: string
+		userId?: string
+		turnId?: string
+		step?: number
+		model?: string
+		fallback?: boolean
+		gatewayLogId?: string
+		qty?: Record<string, number>
+		at?: Date
+	},
+): Promise<boolean> {
+	const { estimatedCostMicroUsd, floorMicroUsd, feeBps, ...rest } = input
+	return charge(db, {
+		...rest,
+		chargeMicroUsd: byokFeeMicroUsd(estimatedCostMicroUsd, { floorMicroUsd, feeBps }),
+		baseMicroUsd: estimatedCostMicroUsd,
+		meter: 'byok_fee',
+		credential: 'byok',
+	})
 }
 
 /** Adds credits. `ref` is `grant:{uuid}` minted by the admin form, so a double submit grants once. */

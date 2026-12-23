@@ -1,0 +1,396 @@
+// Per-org BYOK provider keys (plan §6a): envelope-encrypted at rest under `BYOK_KEK`, one active
+// key per org + provider, plaintext never stored or returned. List/get return masked metadata only
+// (`last4` + status); decryption happens only in `getOrgProviderKeyForRequest` / `resolveByokKey`
+// (runtime, for `vendorKey: "request"`) and `testOrgProviderKey` (validate, then discard).
+import { and, eq } from 'drizzle-orm'
+import type { Db } from './index'
+import { orgProviderKeys } from './schema'
+
+const encoder = new TextEncoder()
+const decoder = new TextDecoder()
+
+function bytesToBase64(bytes: Uint8Array): string {
+	let binary = ''
+	for (const byte of bytes) binary += String.fromCharCode(byte)
+	return btoa(binary)
+}
+
+function base64ToBytes(value: string): Uint8Array<ArrayBuffer> | null {
+	if (!value || !/^[A-Za-z0-9+/]+=*$/.test(value)) return null
+	try {
+		const binary = atob(value)
+		const out = new Uint8Array(binary.length)
+		for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i)
+		return out
+	} catch {
+		return null
+	}
+}
+
+/** Imports a base64-encoded 32-byte AES-256-GCM key-encryption key (`BYOK_KEK`). */
+async function importKek(kek: string): Promise<CryptoKey> {
+	const raw = base64ToBytes(kek.trim())
+	if (!raw || raw.length !== 32) {
+		throw new Error('BYOK_KEK must be a base64-encoded 32-byte key.')
+	}
+	return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
+}
+
+/** AAD binding a stored key to its org and provider, so a row copied to another org fails to decrypt. */
+export function byokKeyAad(organizationId: string, provider: string): string {
+	return `${organizationId}:${provider}`
+}
+
+async function encryptKey(
+	kek: string,
+	plaintext: string,
+	aad: string,
+): Promise<{ ciphertext: string; iv: string }> {
+	const key = await importKek(kek)
+	const iv = new Uint8Array(12)
+	crypto.getRandomValues(iv)
+	const encrypted = await crypto.subtle.encrypt(
+		{ name: 'AES-GCM', iv, additionalData: encoder.encode(aad) },
+		key,
+		encoder.encode(plaintext),
+	)
+	return { ciphertext: bytesToBase64(new Uint8Array(encrypted)), iv: bytesToBase64(iv) }
+}
+
+async function decryptKey(
+	kek: string,
+	ciphertext: string,
+	iv: string,
+	aad: string,
+): Promise<string> {
+	const key = await importKek(kek)
+	const ciphertextBytes = base64ToBytes(ciphertext)
+	const ivBytes = base64ToBytes(iv)
+	if (!ciphertextBytes || !ivBytes || ivBytes.length !== 12) {
+		throw new Error('Malformed encrypted BYOK key.')
+	}
+	const decrypted = await crypto.subtle.decrypt(
+		{ name: 'AES-GCM', iv: ivBytes, additionalData: encoder.encode(aad) },
+		key,
+		ciphertextBytes,
+	)
+	return decoder.decode(decrypted)
+}
+
+function assertProvider(provider: string): string {
+	const trimmed = provider.trim()
+	if (!trimmed) throw new RangeError('provider must not be empty')
+	return trimmed
+}
+
+function assertPlaintext(plaintext: string): string {
+	if (!plaintext || !plaintext.trim()) throw new RangeError('BYOK key must not be empty')
+	return plaintext
+}
+
+/** Masked metadata safe to return to clients: never includes ciphertext, IV, or plaintext. */
+export interface OrgProviderKeyMetadata {
+	id: string
+	organizationId: string
+	provider: string
+	last4: string
+	status: 'active' | 'revoked'
+	verifiedAt: Date | null
+	rotatedAt: Date | null
+	createdBy: string | null
+	createdAt: Date
+	updatedAt: Date
+}
+
+function toMetadata(row: typeof orgProviderKeys.$inferSelect): OrgProviderKeyMetadata {
+	return {
+		id: row.id,
+		organizationId: row.organizationId,
+		provider: row.provider,
+		last4: row.last4,
+		status: row.status,
+		verifiedAt: row.verifiedAt,
+		rotatedAt: row.rotatedAt,
+		createdBy: row.createdBy,
+		createdAt: row.createdAt,
+		updatedAt: row.updatedAt,
+	}
+}
+
+async function findRow(db: Db, organizationId: string, provider: string) {
+	const [row] = await db
+		.select()
+		.from(orgProviderKeys)
+		.where(
+			and(
+				eq(orgProviderKeys.organizationId, organizationId),
+				eq(orgProviderKeys.provider, provider),
+			),
+		)
+		.limit(1)
+	return row ?? null
+}
+
+/**
+ * Adds (or replaces) the org's key for `provider`, envelope-encrypted under `kek`. Returns masked
+ * metadata only; the plaintext is used solely to encrypt and is never stored or returned.
+ */
+export async function addOrgProviderKey(
+	db: Db,
+	options: {
+		organizationId: string
+		provider: string
+		plaintext: string
+		kek: string
+		createdBy?: string
+		now?: Date
+	},
+): Promise<OrgProviderKeyMetadata> {
+	const provider = assertProvider(options.provider)
+	const plaintext = assertPlaintext(options.plaintext)
+	const now = options.now ?? new Date()
+	const { ciphertext, iv } = await encryptKey(
+		options.kek,
+		plaintext,
+		byokKeyAad(options.organizationId, provider),
+	)
+	const id = crypto.randomUUID()
+	await db
+		.insert(orgProviderKeys)
+		.values({
+			id,
+			organizationId: options.organizationId,
+			provider,
+			ciphertext,
+			iv,
+			last4: plaintext.slice(-4),
+			status: 'active',
+			verifiedAt: null,
+			rotatedAt: null,
+			createdBy: options.createdBy ?? null,
+			createdAt: now,
+			updatedAt: now,
+		})
+		.onConflictDoUpdate({
+			target: [orgProviderKeys.organizationId, orgProviderKeys.provider],
+			set: {
+				ciphertext,
+				iv,
+				last4: plaintext.slice(-4),
+				status: 'active',
+				verifiedAt: null,
+				rotatedAt: null,
+				updatedAt: now,
+			},
+		})
+	const row = await findRow(db, options.organizationId, provider)
+	if (!row) throw new Error('Failed to store BYOK key')
+	return toMetadata(row)
+}
+
+/** Masked metadata for one org + provider, or null when none is stored. Never returns plaintext. */
+export async function getOrgProviderKey(
+	db: Db,
+	options: { organizationId: string; provider: string },
+): Promise<OrgProviderKeyMetadata | null> {
+	const row = await findRow(db, options.organizationId, assertProvider(options.provider))
+	return row ? toMetadata(row) : null
+}
+
+/** Masked metadata for every key of an org. Never returns plaintext. */
+export async function listOrgProviderKeys(
+	db: Db,
+	options: { organizationId: string },
+): Promise<OrgProviderKeyMetadata[]> {
+	const rows = await db
+		.select()
+		.from(orgProviderKeys)
+		.where(eq(orgProviderKeys.organizationId, options.organizationId))
+		.orderBy(orgProviderKeys.provider)
+	return rows.map(toMetadata)
+}
+
+/**
+ * Replaces an existing key with a new plaintext, marking `rotatedAt` and clearing `verifiedAt`
+ * (the new key is unverified until `testOrgProviderKey`). Throws when no key exists to rotate.
+ */
+export async function rotateOrgProviderKey(
+	db: Db,
+	options: {
+		organizationId: string
+		provider: string
+		plaintext: string
+		kek: string
+		now?: Date
+	},
+): Promise<OrgProviderKeyMetadata> {
+	const provider = assertProvider(options.provider)
+	const plaintext = assertPlaintext(options.plaintext)
+	const existing = await findRow(db, options.organizationId, provider)
+	if (!existing) throw new Error(`No BYOK key for ${provider} to rotate`)
+	const now = options.now ?? new Date()
+	const { ciphertext, iv } = await encryptKey(
+		options.kek,
+		plaintext,
+		byokKeyAad(options.organizationId, provider),
+	)
+	await db
+		.update(orgProviderKeys)
+		.set({
+			ciphertext,
+			iv,
+			last4: plaintext.slice(-4),
+			status: 'active',
+			verifiedAt: null,
+			rotatedAt: now,
+			updatedAt: now,
+		})
+		.where(
+			and(
+				eq(orgProviderKeys.organizationId, options.organizationId),
+				eq(orgProviderKeys.provider, provider),
+			),
+		)
+	const row = await findRow(db, options.organizationId, provider)
+	if (!row) throw new Error('Failed to rotate BYOK key')
+	return toMetadata(row)
+}
+
+/** Marks the org's key for `provider` revoked (fail-closed: request resolution refuses it). */
+export async function revokeOrgProviderKey(
+	db: Db,
+	options: { organizationId: string; provider: string; now?: Date },
+): Promise<boolean> {
+	const provider = assertProvider(options.provider)
+	const result = await db
+		.update(orgProviderKeys)
+		.set({ status: 'revoked', verifiedAt: null, updatedAt: options.now ?? new Date() })
+		.where(
+			and(
+				eq(orgProviderKeys.organizationId, options.organizationId),
+				eq(orgProviderKeys.provider, provider),
+			),
+		)
+	return ((result as { meta?: { changes?: number } }).meta?.changes ?? 0) > 0
+}
+
+/** Deletes the org's key for `provider`. Returns whether a row was removed. */
+export async function deleteOrgProviderKey(
+	db: Db,
+	options: { organizationId: string; provider: string },
+): Promise<boolean> {
+	const provider = assertProvider(options.provider)
+	const result = await db
+		.delete(orgProviderKeys)
+		.where(
+			and(
+				eq(orgProviderKeys.organizationId, options.organizationId),
+				eq(orgProviderKeys.provider, provider),
+			),
+		)
+	return ((result as { meta?: { changes?: number } }).meta?.changes ?? 0) > 0
+}
+
+export type ByokKeyTestResult =
+	{ ok: true } | { ok: false; reason: 'missing' | 'revoked' | 'invalid' | 'decrypt_failed' }
+
+/**
+ * Validates the stored key against the provider via `validate` (e.g. a provider ping) without
+ * persisting plaintext: the decrypted key is passed to `validate` and discarded. A successful
+ * test stamps `verifiedAt`; a failed one clears it. Never returns the plaintext.
+ */
+export async function testOrgProviderKey(
+	db: Db,
+	options: {
+		organizationId: string
+		provider: string
+		kek: string
+		validate: (apiKey: string) => Promise<boolean> | boolean
+		now?: Date
+	},
+): Promise<ByokKeyTestResult> {
+	const provider = assertProvider(options.provider)
+	const row = await findRow(db, options.organizationId, provider)
+	if (!row) return { ok: false, reason: 'missing' }
+	if (row.status === 'revoked') return { ok: false, reason: 'revoked' }
+	let plaintext: string
+	try {
+		plaintext = await decryptKey(
+			options.kek,
+			row.ciphertext,
+			row.iv,
+			byokKeyAad(options.organizationId, provider),
+		)
+	} catch {
+		return { ok: false, reason: 'decrypt_failed' }
+	}
+	let valid = false
+	try {
+		valid = await options.validate(plaintext)
+	} catch {
+		valid = false
+	}
+	const now = options.now ?? new Date()
+	await db
+		.update(orgProviderKeys)
+		.set({ verifiedAt: valid ? now : null, updatedAt: now })
+		.where(
+			and(
+				eq(orgProviderKeys.organizationId, options.organizationId),
+				eq(orgProviderKeys.provider, provider),
+			),
+		)
+	return valid ? { ok: true } : { ok: false, reason: 'invalid' }
+}
+
+export type ByokKeyResolution =
+	{ status: 'ok'; apiKey: string } | { status: 'missing' | 'revoked' | 'invalid' }
+
+/**
+ * Resolves the org's key for one request (`vendorKey: "request"`). Fail-closed: returns a
+ * non-`ok` status when the key is missing, revoked, or undecryptable (wrong KEK / tampered /
+ * copied from another org) — callers must fail the turn rather than fall through to credits.
+ */
+export async function getOrgProviderKeyForRequest(
+	db: Db,
+	options: { organizationId: string; provider: string; kek: string },
+): Promise<ByokKeyResolution> {
+	const provider = assertProvider(options.provider)
+	const row = await findRow(db, options.organizationId, provider)
+	if (!row) return { status: 'missing' }
+	if (row.status === 'revoked') return { status: 'revoked' }
+	try {
+		const apiKey = await decryptKey(
+			options.kek,
+			row.ciphertext,
+			row.iv,
+			byokKeyAad(options.organizationId, provider),
+		)
+		return { status: 'ok', apiKey }
+	} catch {
+		return { status: 'invalid' }
+	}
+}
+
+/** Error thrown by `resolveByokKey`; `code` distinguishes missing / revoked / invalid. */
+export class ByokKeyError extends Error {
+	readonly code: 'missing' | 'revoked' | 'invalid'
+	constructor(code: 'missing' | 'revoked' | 'invalid', provider: string) {
+		super(`BYOK key for ${provider} is ${code}`)
+		this.name = 'ByokKeyError'
+		this.code = code
+	}
+}
+
+/**
+ * Decrypts the org's key for `provider` or throws `ByokKeyError` (fail-closed: missing,
+ * revoked, or undecryptable). The plaintext exists only in the caller's memory for the turn.
+ */
+export async function resolveByokKey(
+	db: Db,
+	options: { organizationId: string; provider: string; kek: string },
+): Promise<string> {
+	const resolved = await getOrgProviderKeyForRequest(db, options)
+	if (resolved.status === 'ok') return resolved.apiKey
+	throw new ByokKeyError(resolved.status, assertProvider(options.provider))
+}

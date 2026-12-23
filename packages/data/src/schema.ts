@@ -17,7 +17,7 @@ const updatedAt = () =>
 export const DEFAULT_MARKUP_BPS = 12_500
 
 export const agentStatuses = ['active', 'suspended'] as const
-export const meters = ['tokens', 'web_search', 'voice_sec', 'compaction'] as const
+export const meters = ['tokens', 'web_search', 'voice_sec', 'compaction', 'byok_fee'] as const
 export const modelKinds = ['chat', 'tts', 'stt'] as const
 
 /** Registry row. The definition itself lives in immutable `agent_versions`. */
@@ -109,7 +109,7 @@ export const ledgerEntries = sqliteTable(
 		/** The model that actually answered. */
 		model: text('model'),
 		fallback: integer('fallback', { mode: 'boolean' }).default(false).notNull(),
-		credential: text('credential', { enum: ['credits'] }),
+		credential: text('credential', { enum: ['credits', 'byok'] }),
 		costSource: text('cost_source', { enum: ['catalog', 'gateway'] }),
 		gatewayLogId: text('gateway_log_id'),
 		qty: text('qty', { mode: 'json' }).$type<Record<string, number>>(),
@@ -123,6 +123,38 @@ export const ledgerEntries = sqliteTable(
 	(t) => [
 		index('ledger_entries_organization_id_at_idx').on(t.organizationId, t.at),
 		index('ledger_entries_agent_id_at_idx').on(t.agentId, t.at),
+	],
+)
+
+/**
+ * One active BYOK key per org and provider (plan §6a). The secret is AES-256-GCM encrypted under
+ * `BYOK_KEK` with AAD `{organizationId}:{provider}` (so a row copied to another org fails to decrypt);
+ * plaintext is never stored or returned — callers only ever see `last4` and status metadata. The KEK
+ * never touches D1. `verifiedAt` is set by a successful provider test; `rotatedAt` by a rotation.
+ */
+export const orgProviderKeys = sqliteTable(
+	'org_provider_keys',
+	{
+		id: text('id').primaryKey(),
+		organizationId: text('organization_id')
+			.notNull()
+			.references(() => organization.id, { onDelete: 'cascade' }),
+		provider: text('provider').notNull(),
+		ciphertext: text('ciphertext').notNull(),
+		iv: text('iv').notNull(),
+		last4: text('last4').notNull(),
+		status: text('status', { enum: ['active', 'revoked'] })
+			.default('active')
+			.notNull(),
+		verifiedAt: integer('verified_at', { mode: 'timestamp_ms' }),
+		rotatedAt: integer('rotated_at', { mode: 'timestamp_ms' }),
+		createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(t) => [
+		uniqueIndex('org_provider_keys_organization_provider_uidx').on(t.organizationId, t.provider),
+		index('org_provider_keys_organization_id_idx').on(t.organizationId),
 	],
 )
 

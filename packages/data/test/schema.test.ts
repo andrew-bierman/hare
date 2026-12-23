@@ -52,6 +52,7 @@ describe('migrations', () => {
 			'oauth_refresh_token',
 			'oauth_resource',
 			'org_billing',
+			'org_provider_keys',
 			'organization',
 			'push_subscriptions',
 			'reconcile_runs',

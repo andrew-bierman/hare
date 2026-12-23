@@ -63,6 +63,8 @@ declare namespace Cloudflare {
 		WEBHOOK_KEK?: string
 		/** Base64-encoded 32-byte AES-256-GCM key for MCP header secrets; falls back to `WEBHOOK_KEK`. */
 		MCP_SECRET_KEK?: string
+		/** Base64-encoded 32-byte AES-256-GCM key for BYOK provider keys; falls back to `WEBHOOK_KEK`. */
+		BYOK_KEK?: string
 		/** VAPID public key (base64url) for Web Push; the private key lives on hare-agents only. */
 		VAPID_PUBLIC_KEY?: string
 		/** Native Workers Rate Limiting bindings (optional so self-host without them fails open). */
