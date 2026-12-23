@@ -85,8 +85,9 @@ async function overflowing(page: Page) {
 }
 
 /**
- * Each control is inside the viewport and is what a click at its centre hits. Doesn't scroll: these
- * controls must be reachable as the screen stands. Polls, so sheets can finish sliding in.
+ * Each control is inside the viewport and is what a click at the centre of its (first) line hits.
+ * Doesn't scroll: these controls must be reachable as the screen stands. Polls, so sheets can finish
+ * sliding in.
  */
 async function expectReachable(label: string, controls: Record<string, Locator>) {
 	for (const [name, control] of Object.entries(controls)) {
@@ -105,7 +106,12 @@ async function expectReachable(label: string, controls: Record<string, Locator>)
 							const box = [r.left, r.top, r.right, r.bottom].map(Math.round)
 							return `outside the ${innerWidth}x${innerHeight} viewport: ${box.join(', ')}`
 						}
-						const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+						// A link that wraps has a box per line, and the middle of them all can miss its text.
+						const line = el.getClientRects()[0]
+						const top = document.elementFromPoint(
+							line.left + line.width / 2,
+							line.top + line.height / 2,
+						)
 						if (top && el.contains(top)) return 'reachable'
 						return `covered by ${top ? `<${top.tagName.toLowerCase()} class="${top.getAttribute('class')?.slice(0, 80)}">` : 'nothing'}`
 					}),
