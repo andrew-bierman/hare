@@ -11,9 +11,25 @@ import {
 	revokeInviteOp,
 } from '@hare/core'
 import { createDb, DEFAULT_MARKUP_BPS } from '@hare/data'
-import { invitation as invitationTable, member as memberTable } from '@hare/data/auth-schema'
+import {
+	account as accountTable,
+	invitation as invitationTable,
+	member as memberTable,
+	user as userTable,
+} from '@hare/data/auth-schema'
 import { ledgerEntries, modelCatalog, orgBilling } from '@hare/data/schema'
+import { makeSignature } from 'better-auth/crypto'
 import { and, eq } from 'drizzle-orm'
+import {
+	SignJWT,
+	decodeProtectedHeader,
+	exportJWK,
+	exportPKCS8,
+	exportSPKI,
+	generateKeyPair,
+	importSPKI,
+	jwtVerify,
+} from 'jose'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { canSignInWithGithub, createAuth, isAllowedGithubId } from '../src/lib/auth'
 import { requireMember, requirePlatformAdmin, requireSession } from '../src/lib/auth-guards'
@@ -403,5 +419,308 @@ describe('routes', () => {
 		const redirect = new URL(data.url)
 		expect(redirect.origin).toBe('https://github.com')
 		expect(redirect.searchParams.get('redirect_uri')).toBe(`${origin}/api/auth/callback/github`)
+	})
+})
+
+type TestAuthEnv = Parameters<typeof createAuth>[0]
+type AppleProviderLike = {
+	id: string
+	options: {
+		clientId?: string
+		clientSecret?: string
+		appBundleIdentifier?: string
+	}
+}
+
+const appleEnvBase = {
+	...env,
+	APPLE_CLIENT_ID: undefined,
+	APPLE_CLIENT_SECRET: undefined,
+	APPLE_TEAM_ID: undefined,
+	APPLE_KEY_ID: undefined,
+	APPLE_PRIVATE_KEY: undefined,
+	APPLE_APP_BUNDLE_IDENTIFIER: undefined,
+} as unknown as TestAuthEnv
+
+const appleEnv = (overrides: Record<string, string | undefined>): TestAuthEnv => ({
+	...appleEnvBase,
+	...overrides,
+})
+
+let clientSecretKeys:
+	| {
+			privateKeyPem: string
+			publicKeyPem: string
+	  }
+	| undefined
+
+async function appleClientSecretKeyPair() {
+	if (!clientSecretKeys) {
+		const { publicKey, privateKey } = await generateKeyPair('ES256', { extractable: true })
+		clientSecretKeys = {
+			privateKeyPem: await exportPKCS8(privateKey),
+			publicKeyPem: await exportSPKI(publicKey),
+		}
+	}
+	return clientSecretKeys
+}
+
+async function makeAppleIdToken(options: { sub: string; email: string; auditor: string }) {
+	const { publicKey, privateKey } = await generateKeyPair('RS256', { extractable: true })
+	const kid = `test-apple-${options.sub}`
+	const jwk = { ...(await exportJWK(publicKey)), kid, alg: 'RS256', use: 'sig' }
+	const token = await new SignJWT({
+		email: options.email,
+		email_verified: 'true',
+		is_private_email: 'true',
+		name: 'Apple Relay User',
+	})
+		.setProtectedHeader({ alg: 'RS256', kid })
+		.setIssuer('https://appleid.apple.com')
+		.setAudience(options.auditor)
+		.setSubject(options.sub)
+		.setIssuedAt()
+		.setExpirationTime('5m')
+		.sign(privateKey)
+	return { token, jwk }
+}
+
+async function withAppleJwks<T>(jwk: Record<string, unknown>, fn: () => Promise<T>): Promise<T> {
+	const originalFetch = globalThis.fetch
+	globalThis.fetch = (async (
+		input: Parameters<typeof fetch>[0],
+		init?: Parameters<typeof fetch>[1],
+	) => {
+		const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+		if (url === 'https://appleid.apple.com/auth/keys') return Response.json({ keys: [jwk] })
+		return originalFetch(input, init)
+	}) as typeof fetch
+	try {
+		return await fn()
+	} finally {
+		globalThis.fetch = originalFetch
+	}
+}
+
+async function authProviders(overrides: Record<string, string | undefined>) {
+	const testAuth = createAuth(appleEnv(overrides))
+	const ctx = await testAuth.$context
+	return {
+		testAuth,
+		ctx,
+		ids: ctx.socialProviders.map((provider) => provider.id),
+		apple: ctx.socialProviders.find((provider) => provider.id === 'apple') as
+			AppleProviderLike | undefined,
+		optionKeys: Object.keys(testAuth.options.socialProviders ?? {}),
+	}
+}
+
+async function signedInTestUser(testAuth: ReturnType<typeof createAuth>, email: string) {
+	const ctx = await testAuth.$context
+	const user = await ctx.internalAdapter.createUser(
+		{ email, name: 'Existing User', emailVerified: true },
+		{ method: 'email-password' },
+	)
+	const session = await ctx.internalAdapter.createSession(user.id)
+	const headers = new Headers({
+		cookie: `${ctx.authCookies.sessionToken.name}=${session.token}.${await makeSignature(session.token, ctx.secret)}`,
+	})
+	return { ctx, user, session, headers }
+}
+
+describe('apple social provider', () => {
+	it('omits apple when no Apple env is configured and sets the linking policy', async () => {
+		const { ids, optionKeys, testAuth } = await authProviders({})
+		expect(ids).not.toContain('apple')
+		expect(optionKeys).not.toContain('apple')
+		expect(testAuth.options.account?.accountLinking).toMatchObject({
+			enabled: true,
+			trustedProviders: ['github', 'apple'],
+			disableImplicitLinking: true,
+			requireLocalEmailVerified: true,
+			allowDifferentEmails: true,
+		})
+	})
+
+	it('adds apple from client id + client secret with the bundle identifier', async () => {
+		const { ids, optionKeys, apple } = await authProviders({
+			APPLE_CLIENT_ID: 'com.example.hare.web',
+			APPLE_CLIENT_SECRET: 'test-apple-client-secret',
+			APPLE_APP_BUNDLE_IDENTIFIER: 'com.example.hare',
+		})
+		expect(ids).toContain('apple')
+		expect(optionKeys).toContain('apple')
+		expect(apple?.options.clientId).toBe('com.example.hare.web')
+		expect(apple?.options.clientSecret).toBe('test-apple-client-secret')
+		expect(apple?.options.appBundleIdentifier).toBe('com.example.hare')
+	})
+
+	it('generates an ES256 client secret JWT when only team id, key id, and private key are set', async () => {
+		const keys = await appleClientSecretKeyPair()
+		const teamId = 'TEAM123456'
+		const keyId = 'KEY1234567'
+		const clientId = 'com.example.hare.web'
+		const { ids, optionKeys, apple } = await authProviders({
+			APPLE_CLIENT_ID: clientId,
+			APPLE_TEAM_ID: teamId,
+			APPLE_KEY_ID: keyId,
+			APPLE_PRIVATE_KEY: keys.privateKeyPem,
+			APPLE_APP_BUNDLE_IDENTIFIER: 'com.example.hare',
+		})
+		expect(ids).toContain('apple')
+		expect(optionKeys).toContain('apple')
+		expect(apple?.options.clientId).toBe(clientId)
+		expect(apple?.options.appBundleIdentifier).toBe('com.example.hare')
+		const secretJwt = apple?.options.clientSecret
+		expect(typeof secretJwt).toBe('string')
+		expect(decodeProtectedHeader(secretJwt ?? '')).toMatchObject({ alg: 'ES256', kid: keyId })
+		const { payload } = await jwtVerify(
+			secretJwt ?? '',
+			await importSPKI(keys.publicKeyPem, 'ES256'),
+			{ issuer: teamId, subject: clientId, audience: 'https://appleid.apple.com' },
+		)
+		const now = Math.floor(Date.now() / 1000)
+		expect(payload.exp ?? 0).toBeGreaterThan(now)
+		expect((payload.exp ?? 0) - now).toBeLessThanOrEqual(6 * 30 * 24 * 60 * 60)
+	})
+
+	it('omits apple when APPLE_CLIENT_ID is missing even if the other vars are set', async () => {
+		const keys = await appleClientSecretKeyPair()
+		for (const overrides of [
+			{ APPLE_CLIENT_SECRET: 'test-apple-client-secret' },
+			{
+				APPLE_TEAM_ID: 'TEAM123456',
+				APPLE_KEY_ID: 'KEY1234567',
+				APPLE_PRIVATE_KEY: keys.privateKeyPem,
+			},
+			{ APPLE_APP_BUNDLE_IDENTIFIER: 'com.example.hare' },
+		]) {
+			const { ids, optionKeys } = await authProviders(overrides)
+			expect(ids).not.toContain('apple')
+			expect(optionKeys).not.toContain('apple')
+		}
+	})
+
+	it('omits apple when no client secret and any of team id, key id, or private key is missing', async () => {
+		const keys = await appleClientSecretKeyPair()
+		const complete = {
+			APPLE_CLIENT_ID: 'com.example.hare.web',
+			APPLE_TEAM_ID: 'TEAM123456',
+			APPLE_KEY_ID: 'KEY1234567',
+			APPLE_PRIVATE_KEY: keys.privateKeyPem,
+		}
+		for (const missingKey of ['APPLE_TEAM_ID', 'APPLE_KEY_ID', 'APPLE_PRIVATE_KEY'] as const) {
+			const partial: Record<string, string | undefined> = { ...complete }
+			partial[missingKey] = undefined
+			const { ids, optionKeys } = await authProviders(partial)
+			expect(ids).not.toContain('apple')
+			expect(optionKeys).not.toContain('apple')
+		}
+		const { ids, optionKeys } = await authProviders({
+			APPLE_CLIENT_ID: 'com.example.hare.web',
+			APPLE_TEAM_ID: 'TEAM123456',
+		})
+		expect(ids).not.toContain('apple')
+		expect(optionKeys).not.toContain('apple')
+	})
+})
+
+describe('social account linking', () => {
+	const linkingEnv = (overrides: Record<string, string | undefined> = {}) => ({
+		GITHUB_CLIENT_ID: 'test-github-client-id',
+		GITHUB_CLIENT_SECRET: 'test-github-client-secret',
+		APPLE_CLIENT_ID: 'com.example.hare.web',
+		APPLE_CLIENT_SECRET: 'test-apple-client-secret',
+		APPLE_APP_BUNDLE_IDENTIFIER: 'com.example.hare',
+		...overrides,
+	})
+
+	it('explicitly links apple to a signed-in user whose email differs (private-relay style)', async () => {
+		const testAuth = createAuth(appleEnv(linkingEnv()))
+		const email = 'link-owner@example.com'
+		const { ctx, user, headers } = await signedInTestUser(testAuth, email)
+		await ctx.internalAdapter.createAccount({
+			userId: user.id,
+			providerId: 'github',
+			accountId: 'gh-link-owner',
+		})
+		const appleSub = '001234.link.owner.0001'
+		const { token, jwk } = await makeAppleIdToken({
+			sub: appleSub,
+			email: 'relay-7f3a@privaterelay.appleid.com',
+			auditor: 'com.example.hare',
+		})
+
+		const linked = await withAppleJwks(jwk, () =>
+			testAuth.api.linkSocialAccount({
+				headers,
+				body: { provider: 'apple', idToken: { token } },
+			}),
+		)
+		expect(linked).toMatchObject({ status: true, redirect: false })
+		expect(await db.$count(userTable, eq(userTable.email, email))).toBe(1)
+		const accounts = await db.select().from(accountTable).where(eq(accountTable.userId, user.id))
+		expect(accounts.map((account) => account.providerId).sort()).toEqual(['apple', 'github'])
+		expect(accounts.find((account) => account.providerId === 'apple')?.accountId).toBe(appleSub)
+	})
+
+	it('keeps implicit linking disabled for an unlinked provider on sign-in', async () => {
+		const testAuth = createAuth(appleEnv(linkingEnv()))
+		const email = 'implicit-owner@example.com'
+		const { ctx, user } = await signedInTestUser(testAuth, email)
+		await ctx.internalAdapter.createAccount({
+			userId: user.id,
+			providerId: 'github',
+			accountId: 'gh-implicit-owner',
+		})
+		const appleSub = '001234.implicit.owner.0002'
+		const { token, jwk } = await makeAppleIdToken({
+			sub: appleSub,
+			email,
+			auditor: 'com.example.hare',
+		})
+
+		await withAppleJwks(jwk, async () => {
+			await expect(
+				testAuth.api.signInSocial({ body: { provider: 'apple', idToken: { token } } }),
+			).rejects.toThrow(/account not linked/i)
+		})
+		expect(await db.$count(userTable, eq(userTable.email, email))).toBe(1)
+		const accounts = await db.select().from(accountTable).where(eq(accountTable.userId, user.id))
+		expect(accounts.map((account) => account.providerId)).toEqual(['github'])
+		expect(
+			await db.$count(
+				accountTable,
+				and(eq(accountTable.providerId, 'apple'), eq(accountTable.accountId, appleSub)),
+			),
+		).toBe(0)
+	})
+
+	it('signing in twice with apple yields one user and one account row', async () => {
+		const testAuth = createAuth(appleEnv(linkingEnv()))
+		const email = 'double-signin@example.com'
+		const appleSub = '001234.double.signin.0003'
+		const { token, jwk } = await makeAppleIdToken({
+			sub: appleSub,
+			email,
+			auditor: 'com.example.hare',
+		})
+
+		const first = await withAppleJwks(jwk, () =>
+			testAuth.api.signInSocial({ body: { provider: 'apple', idToken: { token } } }),
+		)
+		const second = await withAppleJwks(jwk, () =>
+			testAuth.api.signInSocial({ body: { provider: 'apple', idToken: { token } } }),
+		)
+		expect(first).toMatchObject({ redirect: false })
+		expect(second).toMatchObject({ redirect: false })
+		const users = await db.select().from(userTable).where(eq(userTable.email, email))
+		expect(users).toHaveLength(1)
+		const accounts = await db
+			.select()
+			.from(accountTable)
+			.where(eq(accountTable.userId, users[0]?.id ?? ''))
+		expect(accounts).toHaveLength(1)
+		expect(accounts[0]).toMatchObject({ providerId: 'apple', accountId: appleSub })
 	})
 })

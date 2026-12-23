@@ -15,6 +15,7 @@ import { admin, jwt, organization } from 'better-auth/plugins'
 import { github } from 'better-auth/social-providers'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { and, count, eq, gt } from 'drizzle-orm'
+import { createAppleClientSecret } from './apple-client-secret'
 
 export type AuthEnv = Cloudflare.Env
 
@@ -148,6 +149,50 @@ export function createAuth(env: AuthEnv) {
 	const selfHosted = isSelfHosted(env.HARE_MODE)
 	const adminUserIds = list(env.HARE_ADMIN_USER_IDS)
 	const { GITHUB_CLIENT_ID: clientId, GITHUB_CLIENT_SECRET: clientSecret } = env
+	const socialProviders: NonNullable<BetterAuthOptions['socialProviders']> = {}
+	if (clientId && clientSecret) {
+		socialProviders.github = {
+			clientId,
+			clientSecret,
+			// Returning null refuses the sign-in before any user or session is written.
+			getUserInfo: async (token) => {
+				const info = await github({ clientId, clientSecret }).getUserInfo(token)
+				if (!info?.user.id) return null
+				const allowed = await canSignInWithGithub({
+					env,
+					githubId: info.user.id,
+					invitationId: inviteContext.getStore(),
+				})
+				return allowed ? info : null
+			},
+		}
+	}
+	const appleClientId = env.APPLE_CLIENT_ID?.trim()
+	const appleStaticSecret = env.APPLE_CLIENT_SECRET?.trim()
+	const appleTeamId = env.APPLE_TEAM_ID?.trim()
+	const appleKeyId = env.APPLE_KEY_ID?.trim()
+	const applePrivateKey = env.APPLE_PRIVATE_KEY?.trim()
+	const appleBundleId = env.APPLE_APP_BUNDLE_IDENTIFIER?.trim()
+	if (appleClientId) {
+		// Prefer an explicit secret; otherwise derive the ES256 client-secret JWT from the .p8 key.
+		const appleClientSecret =
+			appleStaticSecret ||
+			(appleTeamId && appleKeyId && applePrivateKey
+				? createAppleClientSecret({
+						clientId: appleClientId,
+						teamId: appleTeamId,
+						keyId: appleKeyId,
+						privateKey: applePrivateKey,
+					})
+				: undefined)
+		if (appleClientSecret) {
+			socialProviders.apple = {
+				clientId: appleClientId,
+				clientSecret: appleClientSecret,
+				...(appleBundleId ? { appBundleIdentifier: appleBundleId } : {}),
+			}
+		}
+	}
 
 	const personalOrgsInFlight = new Map<string, Promise<void>>()
 	const createPersonalOrg = async (user: { id: string; name: string }) => {
@@ -291,30 +336,11 @@ export function createAuth(env: AuthEnv) {
 				enabled: true,
 				disableImplicitLinking: true,
 				requireLocalEmailVerified: true,
-				allowDifferentEmails: false,
-				trustedProviders: [],
+				allowDifferentEmails: true,
+				trustedProviders: ['github', 'apple'],
 			},
 		},
-		socialProviders:
-			clientId && clientSecret
-				? {
-						github: {
-							clientId,
-							clientSecret,
-							// Returning null refuses the sign-in before any user or session is written.
-							getUserInfo: async (token) => {
-								const info = await github({ clientId, clientSecret }).getUserInfo(token)
-								if (!info?.user.id) return null
-								const allowed = await canSignInWithGithub({
-									env,
-									githubId: info.user.id,
-									invitationId: inviteContext.getStore(),
-								})
-								return allowed ? info : null
-							},
-						},
-					}
-				: {},
+		socialProviders,
 		advanced: {
 			defaultCookieAttributes: {
 				sameSite: 'lax',

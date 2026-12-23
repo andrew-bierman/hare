@@ -41,6 +41,16 @@ declare namespace Cloudflare {
 		HARE_AGENTS_ORIGIN?: string
 		GITHUB_CLIENT_ID?: string
 		GITHUB_CLIENT_SECRET?: string
+		/** Sign in with Apple Services ID; Apple is enabled only when this and a secret (or team/key/private key) are set. */
+		APPLE_CLIENT_ID?: string
+		/** Static Apple client secret; when absent an ES256 client-secret JWT is generated from the key vars below. */
+		APPLE_CLIENT_SECRET?: string
+		APPLE_TEAM_ID?: string
+		APPLE_KEY_ID?: string
+		/** Contents of the Sign in with Apple `.p8` private key. */
+		APPLE_PRIVATE_KEY?: string
+		/** Native app bundle id used as the audience for Apple id-token sign-in. */
+		APPLE_APP_BUNDLE_IDENTIFIER?: string
 		/** Comma-separated numeric GitHub user ids allowed to sign in. Empty means nobody. */
 		HARE_ALLOWED_GITHUB_IDS?: string
 		/** Set to "true" at launch to open GitHub sign-up and show pricing on the landing page. */
