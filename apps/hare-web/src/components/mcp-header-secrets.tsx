@@ -1,26 +1,21 @@
 // Per-server static HTTP header secret control for the MCP tab. The secret value only ever lives in
 // local input state and the PUT request body; the API never returns it, it is never written into
 // AgentDefinitionV1, and status/header fields render only the configured metadata.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckIcon, TriangleAlertIcon } from 'lucide-react'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-	Field,
-	FieldDescription,
-	FieldError,
-	FieldGroup,
-	FieldLabel,
-} from '@/components/ui/field'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
-
-export interface McpHeaderSecretStatus {
-	configured: boolean
-	headerName: string | null
-	updatedAt?: string | null
-}
+import {
+	deleteMcpHeaderSecret,
+	mcpHeaderSecretQuery,
+	putMcpHeaderSecret,
+	type McpHeaderSecretStatus,
+} from '@/lib/mcp-header-secrets'
 
 export const MCP_HEADER_SECRET_TITLE = 'Static HTTP header secret'
 export const MCP_HEADER_SECRET_HINT =
@@ -191,7 +186,9 @@ export function McpHeaderSecretControlView({
 							name={`mcp-header-secret-value-${serverName}`}
 							type="password"
 							value={secret}
-							placeholder={configured ? 'Enter a new secret to replace it' : 'Enter the secret value'}
+							placeholder={
+								configured ? 'Enter a new secret to replace it' : 'Enter the secret value'
+							}
 							autoComplete="new-password"
 							spellCheck={false}
 							disabled={locked}
@@ -239,5 +236,155 @@ export function McpHeaderSecretControlView({
 				</Alert>
 			)}
 		</div>
+	)
+}
+
+function errorMessage(error: unknown, submittedSecret: string): string {
+	const message = error instanceof Error ? error.message : 'Request failed.'
+	return redactHeaderSecret(message, submittedSecret)
+}
+
+function McpHeaderSecretForm({
+	orgId,
+	agentId,
+	serverName,
+	status,
+	editable,
+}: {
+	orgId: string
+	agentId: string
+	serverName: string
+	status: McpHeaderSecretStatus
+	editable: boolean
+}) {
+	const queryClient = useQueryClient()
+	const queryKey = mcpHeaderSecretQuery(orgId, agentId, serverName).queryKey
+	const [form, setForm] = useState<McpHeaderSecretFormState>(() =>
+		initialMcpHeaderSecretForm(status),
+	)
+	const [showProblems, setShowProblems] = useState(false)
+	const [feedback, setFeedback] = useState<McpHeaderSecretFeedback | null>(null)
+
+	const save = useMutation({
+		mutationFn: (input: { headerName: string; secret: string }) =>
+			putMcpHeaderSecret(orgId, agentId, serverName, input),
+		onSuccess: (next) => {
+			queryClient.setQueryData(queryKey, next)
+			setForm(afterMcpSecretSaved(next))
+			setShowProblems(false)
+			setFeedback({
+				kind: 'success',
+				message: `Saved static HTTP header secret for ${serverName} (${next.headerName ?? form.headerName.trim()}).`,
+			})
+		},
+		onError: (error, variables) => {
+			// Never leave the entered value around after the request settles.
+			setForm((current) => ({ ...current, secret: '' }))
+			setFeedback({
+				kind: 'error',
+				message: errorMessage(error, variables.secret),
+			})
+		},
+	})
+
+	const clear = useMutation({
+		mutationFn: () => deleteMcpHeaderSecret(orgId, agentId, serverName),
+		onSuccess: (next) => {
+			queryClient.setQueryData(queryKey, next)
+			setForm(initialMcpHeaderSecretForm(next))
+			setShowProblems(false)
+			setFeedback({
+				kind: 'success',
+				message: `Cleared static HTTP header secret for ${serverName}.`,
+			})
+		},
+		onError: (error) => {
+			setFeedback({ kind: 'error', message: errorMessage(error, '') })
+		},
+	})
+
+	const submit = () => {
+		if (!editable || save.isPending || clear.isPending) return
+		setShowProblems(true)
+		const problems = headerSecretProblems(form)
+		if (problems.headerName || problems.secret) return
+		setFeedback(null)
+		save.mutate({ headerName: form.headerName.trim(), secret: form.secret })
+	}
+
+	return (
+		<McpHeaderSecretControlView
+			serverName={serverName}
+			status={status}
+			headerName={form.headerName}
+			secret={form.secret}
+			editable={editable}
+			saving={save.isPending}
+			clearing={clear.isPending}
+			showProblems={showProblems}
+			feedback={feedback}
+			onHeaderNameChange={(headerName) => setForm((current) => ({ ...current, headerName }))}
+			onSecretChange={(secret) => setForm((current) => ({ ...current, secret }))}
+			onSubmit={submit}
+			onClear={() => {
+				if (!editable || save.isPending || clear.isPending) return
+				setFeedback(null)
+				clear.mutate()
+			}}
+		/>
+	)
+}
+
+/**
+ * One server's static header-secret control: reads status (configured/headerName), sets or updates
+ * the masked secret, and clears it. The secret value is never written into the form definition.
+ */
+export function McpHeaderSecretControl({
+	orgId,
+	agentId,
+	serverName,
+	disabled = false,
+	editable = true,
+}: {
+	orgId: string
+	agentId: string
+	serverName: string
+	disabled?: boolean
+	editable?: boolean
+}) {
+	const query = useQuery(mcpHeaderSecretQuery(orgId, agentId, serverName))
+	const active = editable && !disabled
+	if (query.isPending) {
+		return (
+			<McpHeaderSecretControlView
+				serverName={serverName}
+				loading
+				headerName=""
+				secret=""
+				editable={active}
+				disabled={disabled}
+			/>
+		)
+	}
+	if (query.isError) {
+		return (
+			<McpHeaderSecretControlView
+				serverName={serverName}
+				loadError={query.error.message}
+				headerName=""
+				secret=""
+				editable={active}
+				disabled={disabled}
+			/>
+		)
+	}
+	return (
+		<McpHeaderSecretForm
+			orgId={orgId}
+			agentId={agentId}
+			serverName={serverName}
+			status={query.data}
+			editable={active}
+		/>
 	)
 }

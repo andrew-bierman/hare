@@ -1,4 +1,5 @@
 import { AgentDefinitionV1, parseDefinition } from '@hare/definition'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -14,9 +15,11 @@ import {
 	MCP_HEADER_NAME_MAX,
 	MCP_HEADER_SECRET_HINT,
 	MCP_HEADER_SECRET_TITLE,
+	McpHeaderSecretControl,
 	McpHeaderSecretControlView,
 	redactHeaderSecret,
 } from '../src/components/mcp-header-secrets'
+import { type McpHeaderSecretStatus, mcpHeaderSecretQuery } from '../src/lib/mcp-header-secrets'
 
 const unconfigured = { configured: false, headerName: null, updatedAt: null }
 const configured = {
@@ -206,6 +209,45 @@ describe('MCP header secret control markup', () => {
 		expect(failure).toContain('role="alert"')
 		expect(failure).toContain('Rejected [redacted] at upstream')
 		expect(failure).not.toContain('top-secret')
+	})
+})
+
+describe('MCP header secret control query wiring', () => {
+	const renderWithCache = (seed?: McpHeaderSecretStatus) => {
+		const client = new QueryClient({
+			defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY, retry: false } },
+		})
+		if (seed) {
+			client.setQueryData(mcpHeaderSecretQuery('org-1', 'agent-1', 'github').queryKey, seed)
+		}
+		return renderToStaticMarkup(
+			createElement(
+				QueryClientProvider,
+				{ client },
+				createElement(McpHeaderSecretControl, {
+					orgId: 'org-1',
+					agentId: 'agent-1',
+					serverName: 'github',
+				}),
+			),
+		)
+	}
+
+	it('renders the configured status and headerName from the server-secret query', () => {
+		const html = renderWithCache(configured)
+		expect(html).toContain('data-mcp-header-secret-for="github"')
+		expect(html).toContain('>Configured<')
+		expect(html).toContain('>Authorization<')
+		expect(html).toContain('Update secret')
+		expect(html).toContain('Clear secret')
+		expect(html).toContain('type="password"')
+	})
+
+	it('renders the unconfigured form from the query cache', () => {
+		const html = renderWithCache(unconfigured)
+		expect(html).toContain('>Not configured<')
+		expect(html).toContain('Set secret')
+		expect(html).not.toContain('Clear secret')
 	})
 })
 
