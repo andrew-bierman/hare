@@ -20,6 +20,10 @@ export interface FakeMcpServer {
 	fetch(request: Request): Promise<Response>
 	/** How many times each OAuth endpoint was called. */
 	calls: { register: number; token: number }
+	/** Request headers seen on each `/mcp` request, in order (names lowercased). */
+	requestHeaders: Array<Record<string, string>>
+	/** Static header the server requires on `/mcp` requests; null accepts any. */
+	requiredHeader: { name: string; value: string } | null
 	/** The `grant_type`, `resource`, `scope`, `code` and `code_verifier` of each token request, in order. */
 	tokenRequests: Array<{
 		grant_type?: string
@@ -68,6 +72,8 @@ export function fakeMcpServer(options: {
 	}>
 	/** The single scope an OAuth server advertises; defaults to `mcp:tools`. */
 	oauthScope?: string
+	/** Static header the server requires on `/mcp` requests. */
+	header?: { name: string; value: string }
 	/**
 	 * More tools listed beside `toolName`, shaped like a real server's (a
 	 * paragraph of description, a few typed parameters), for measuring what a
@@ -126,6 +132,13 @@ export function fakeMcpServer(options: {
 	async function mcp(request: Request) {
 		if (server.latencyMs > 0) {
 			await new Promise((resolve) => setTimeout(resolve, server.latencyMs))
+		}
+		server.requestHeaders.push(Object.fromEntries(request.headers.entries()))
+		if (
+			server.requiredHeader &&
+			request.headers.get(server.requiredHeader.name) !== server.requiredHeader.value
+		) {
+			return new Response('Unauthorized', { status: 401 })
 		}
 		if (options.oauth) {
 			const token = request.headers.get('Authorization')?.replace(/^Bearer /, '')
@@ -217,6 +230,8 @@ export function fakeMcpServer(options: {
 		url,
 		fetch,
 		calls,
+		requestHeaders: [],
+		requiredHeader: options.header ?? null,
 		tokenRequests,
 		toolCalls,
 		latencyMs: 0,
