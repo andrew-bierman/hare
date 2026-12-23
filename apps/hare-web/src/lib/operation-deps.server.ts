@@ -48,6 +48,7 @@ export function buildOperationDeps(options: { request?: Request } = {}): Operati
 		mode,
 		launched: isLaunched(env),
 		webhookKek: env.WEBHOOK_KEK,
+		mcpSecretKek: env.MCP_SECRET_KEK,
 		webhookBaseUrl: env.BETTER_AUTH_URL,
 		signInConfig: {
 			mode,

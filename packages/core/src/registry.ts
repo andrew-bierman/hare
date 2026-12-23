@@ -4,6 +4,11 @@ import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 import { getMcpConnectionsOp } from './mcp'
 import {
+	clearMcpServerSecretOp,
+	getMcpServerSecretStatusOp,
+	setMcpServerSecretOp,
+} from './mcp-secrets'
+import {
 	acceptInviteOp,
 	createInviteLinkOp,
 	listMembersAndInvitesOp,
@@ -53,6 +58,9 @@ export const operations: readonly Operation[] = [
 	createAgentOp,
 	runAgentOp,
 	getMcpConnectionsOp,
+	getMcpServerSecretStatusOp,
+	setMcpServerSecretOp,
+	clearMcpServerSecretOp,
 	// Settings & versions
 	getAgentSettingsOp,
 	getAgentDefinitionOp,
