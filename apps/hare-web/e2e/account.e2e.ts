@@ -63,7 +63,9 @@ test('the user menu opens account settings, which lists linked sign-in methods',
 	await seedLinkedAccount(member, 'credential')
 	await openAccountFromUserMenu(page, member, isMobile)
 	await expect(page.getByRole('heading', { name: 'Account settings' })).toBeVisible()
+	await expect(page.getByRole('heading', { name: 'Account settings' })).toHaveText('Account settings')
 	await expect(page.getByRole('heading', { name: 'Linked accounts' })).toBeVisible()
+	await expect(page.getByRole('heading', { name: 'Linked accounts' })).toHaveText('Linked accounts')
 	await expect(page.getByText('GitHub', { exact: true })).toBeVisible()
 	await expect(page.getByText('Email and password', { exact: true })).toBeVisible()
 	// GitHub is already linked; Apple is not configured in the E2E environment.
@@ -130,8 +132,13 @@ test('links GitHub through linkSocial and returns to the account page', async ({
 	})
 	const response = await request.response()
 	expect(response?.status()).toBe(200)
-	// The client followed the link-social redirect to GitHub's authorize URL.
-	expect((await toGithub).url()).toContain('client_id=')
+	// The client followed the link-social redirect to GitHub's authorize URL, with the exact client.
+	const githubUrl = new URL((await toGithub).url())
+	expect(githubUrl.origin).toBe('https://github.com')
+	expect(githubUrl.pathname).toBe('/login/oauth/authorize')
+	expect(githubUrl.searchParams.get('client_id')).toBe('Ov23liI0fQGoxTDwT68B')
+	expect(githubUrl.searchParams.get('response_type')).toBe('code')
+	expect(githubUrl.searchParams.get('redirect_uri')).toContain('/api/auth/callback/github')
 })
 
 test('offers Apple linking only when the server reports appleConfigured', async ({

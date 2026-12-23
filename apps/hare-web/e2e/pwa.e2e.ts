@@ -15,6 +15,8 @@ test('PWA assets are served and installable', async ({ page }) => {
 	expect(body.short_name).toBe('Hare')
 	expect(body.display).toBe('standalone')
 	expect(body.start_url).toBe('/')
+	expect(body.icons.length).toBeGreaterThan(0)
+	expect(body.icons.every((icon) => icon.src.startsWith('/icons/'))).toBe(true)
 	expect(body.icons.some((icon) => icon.purpose === 'maskable')).toBe(true)
 
 	const sw = await page.request.get('/sw.js')
@@ -37,10 +39,13 @@ test('PWA assets are served and installable', async ({ page }) => {
 
 	// Verify SSR/hydration renders PWA links and meta cleanly (console guard active).
 	await page.goto('/sign-in')
+	await expect(page.getByText('Sign in to Hare', { exact: true })).toBeVisible()
+	await expect(page.locator('link[rel="manifest"]')).toHaveCount(1)
 	await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
 		'href',
 		'/manifest.webmanifest',
 	)
+	await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveCount(1)
 	await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute(
 		'href',
 		'/icons/apple-touch-icon.png',

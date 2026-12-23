@@ -65,10 +65,19 @@ test.describe('accessibility', () => {
 		await expect(page.getByText('Member invite')).toBeVisible()
 		const invitationId = await page.evaluate(async () => {
 			const res = await fetch('/api/auth/organization/list-invitations')
+			if (!res.ok) throw new Error(`list-invitations returned ${res.status}`)
 			const list = (await res.json()) as Array<{ id: string; status: string }>
 			return list.find((i) => i.status === 'pending')?.id
 		})
-		expect(invitationId).toBeTruthy()
+		expect(typeof invitationId).toBe('string')
+		expect(invitationId).toMatch(/^[\w-]+$/)
+		// The id the UI just created is the pending one the API reports.
+		const pending = await page.evaluate(async () => {
+			const res = await fetch('/api/auth/organization/list-invitations')
+			const list = (await res.json()) as Array<{ id: string; status: string }>
+			return list.filter((i) => i.status === 'pending').map((i) => i.id)
+		})
+		expect(pending).toContain(invitationId)
 
 		for (const vp of VIEWPORTS) {
 			await page.setViewportSize({ width: vp.width, height: vp.height })

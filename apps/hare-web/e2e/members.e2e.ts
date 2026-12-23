@@ -33,10 +33,19 @@ test('an invitee accepts a link and joins the org', async ({ page, browser, memb
 	await expect(page.getByText('Member invite')).toBeVisible()
 	const inviteId = await page.evaluate(async () => {
 		const res = await fetch('/api/auth/organization/list-invitations')
+		if (!res.ok) throw new Error(`list-invitations returned ${res.status}`)
 		const list = (await res.json()) as Array<{ id: string; status: string }>
 		return list.find((i) => i.status === 'pending')?.id
 	})
-	expect(inviteId).toBeTruthy()
+	expect(typeof inviteId).toBe('string')
+	expect(inviteId).toMatch(/^[\w-]+$/)
+	// The invite page for this exact id is the one the invitee opens.
+	const pending = await page.evaluate(async () => {
+		const res = await fetch('/api/auth/organization/list-invitations')
+		const list = (await res.json()) as Array<{ id: string; status: string }>
+		return list.filter((i) => i.status === 'pending').map((i) => i.id)
+	})
+	expect(pending).toContain(inviteId)
 
 	const invitee = await claimMember()
 	const other = await browser.newContext({
@@ -57,4 +66,11 @@ test('an invitee accepts a link and joins the org', async ({ page, browser, memb
 	await page.reload()
 	await expect(page.getByText(invitee.user.email)).toBeVisible()
 	await expect(page.getByText('No pending invites')).toBeVisible()
+	// Accepting consumed the invitation: it is no longer pending server-side.
+	const stillPending = await page.evaluate(async () => {
+		const res = await fetch('/api/auth/organization/list-invitations')
+		const list = (await res.json()) as Array<{ id: string; status: string }>
+		return list.filter((i) => i.status === 'pending').map((i) => i.id)
+	})
+	expect(stillPending).not.toContain(inviteId)
 })

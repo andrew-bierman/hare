@@ -15,6 +15,8 @@ test('every template creates an agent, and the dialog works on a phone', async (
 		.locator('label[for^="template-"] [data-slot=field-label]')
 		.allTextContents()
 	expect(templates.length).toBeGreaterThan(0)
+	// One radio per template label, no more and no fewer.
+	await expect(dialog.getByRole('radio')).toHaveCount(templates.length)
 	// The fields scroll inside the dialog; Create agent stays on screen.
 	await expect(dialog.getByRole('button', { name: 'Create agent' })).toBeInViewport()
 	await scrollUntilVisible(page, options.last(), options.first())
@@ -31,7 +33,8 @@ test('every template creates an agent, and the dialog works on a phone', async (
 		await dialog.getByLabel('Name').fill(`My ${template}`)
 		await dialog.getByRole('button', { name: 'Create agent' }).click()
 		await expect(dialog).toBeHidden()
-		await page.waitForURL(/\/chat\/agent_/)
+		await page.waitForURL(/\/chat\/agent_[A-Za-z0-9_-]+(\?|$)/)
+		expect(page.url()).toMatch(/\/chat\/agent_[A-Za-z0-9_-]+(\?|$)/)
 		const isPhone = (page.viewportSize()?.width ?? 800) < 768
 		if (isPhone) {
 			// Voice Assistant ships with voice enabled, so Setup finishes immediately and switches to Chat.
