@@ -100,17 +100,57 @@ function NumberField({
 	)
 }
 
-function SwitchField({ label, hint }: Labelled) {
-	const { field } = useFieldState<boolean>()
-	const id = useId()
+export interface SwitchFieldViewProps extends Labelled {
+	id: string
+	checked: boolean
+	onCheckedChange?: (checked: boolean) => void
+	disabled?: boolean
+	invalid?: boolean
+	errors?: Array<{ message?: string }>
+}
+
+/** Presentational switch field, exported so its rendered markup can be tested without a form. */
+export function SwitchFieldView({
+	id,
+	label,
+	hint,
+	checked,
+	onCheckedChange,
+	disabled,
+	invalid = false,
+	errors,
+}: SwitchFieldViewProps) {
 	return (
-		<Field orientation="horizontal">
+		<Field data-invalid={invalid} orientation="horizontal">
 			<FieldContent>
 				<FieldLabel htmlFor={id}>{label}</FieldLabel>
 				{hint && <FieldDescription>{hint}</FieldDescription>}
+				{invalid && errors && errors.length > 0 && <FieldError errors={errors} />}
 			</FieldContent>
-			<Switch id={id} checked={field.state.value} onCheckedChange={field.handleChange} />
+			<Switch
+				id={id}
+				checked={checked}
+				onCheckedChange={onCheckedChange}
+				disabled={disabled}
+				aria-invalid={invalid}
+			/>
 		</Field>
+	)
+}
+
+function SwitchField({ label, hint }: Labelled) {
+	const { field, invalid, errors } = useFieldState<boolean>()
+	const id = useId()
+	return (
+		<SwitchFieldView
+			id={id}
+			label={label}
+			hint={hint}
+			checked={field.state.value}
+			onCheckedChange={field.handleChange}
+			invalid={invalid}
+			errors={errors}
+		/>
 	)
 }
 
