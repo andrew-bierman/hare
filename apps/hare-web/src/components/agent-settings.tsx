@@ -84,7 +84,7 @@ import { agentsQuery } from '@/lib/agent-queries'
 import { saveAgentRequest } from '@/lib/agent-settings'
 import { effortLabel, PROVIDER_DEFAULT_TEXT } from '@hare/definition'
 import type { AgentSettings as Settings } from '@hare/core'
-import { formatMicroUsd, formatTokenPrice } from '@/lib/format'
+import { formatMicroUsd, formatTokenPrice, mcpConnectTimeoutEffective } from '@/lib/format'
 import { callQuery, HareAgentProvider, useHareAgent } from '@/lib/hare-chat'
 
 type ChatModel = Settings['options']['chat'][number]
@@ -675,6 +675,21 @@ export function AgentSettingsForm({
 					</FieldGroup>
 				)}
 			</form.Field>
+			<form.AppField name="mcp.connectTimeoutMs">
+				{(f) => (
+					<f.NumberField
+						label="Connect timeout (ms)"
+						hint="How long a turn waits for configured MCP servers to finish connecting before starting. 0 means do not wait; 0–15,000 ms, default 5,000."
+					/>
+				)}
+			</form.AppField>
+			<form.Subscribe selector={(s) => s.values.mcp.connectTimeoutMs}>
+				{(ms) => (
+					<FieldDescription className="font-medium text-foreground/80">
+						{mcpConnectTimeoutEffective(ms)}
+					</FieldDescription>
+				)}
+			</form.Subscribe>
 		</FieldSet>
 	)
 
