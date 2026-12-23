@@ -34,6 +34,7 @@ export function toolGroupFor(toolName: string): ToolApprovalGroup | null {
 	}
 	if (toolName === 'search_history') return 'historySearch'
 	if (WORKSPACE_TOOLS.has(toolName)) return 'workspace'
+	if (toolName === 'browser') return 'browser'
 	return null
 }
 

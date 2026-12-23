@@ -4,6 +4,7 @@ import {
 	droppedSubAgentCount,
 	importCapabilities,
 	importMcpProblems,
+	importPreviewSummary,
 	parseExportFile,
 	previewImport,
 	type ImportCatalog,
@@ -90,6 +91,14 @@ describe('export/import', () => {
 		expect(definition.model.id).toBe('@cf/test/chat')
 		expect(notices).toEqual([])
 		expect(importCapabilities(definition)).toContain('chat')
+	})
+
+	it('lists the browser among the tools and capabilities only when it is on', () => {
+		const on = parseDefinition({ ...base, tools: { ...base.tools, browser: true } })
+		expect(importPreviewSummary(on).tools).toContain('browser')
+		expect(importCapabilities(on)).toContain('browser')
+		expect(importPreviewSummary(base).tools).not.toContain('browser')
+		expect(importCapabilities(base)).not.toContain('browser')
 	})
 
 	it('flags MCP URLs that are not public https hosts', () => {

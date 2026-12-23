@@ -24,6 +24,10 @@ interface __BaseEnv_Env {
 	HARE_RL_ENABLED?: string
 	HARE_RL_RETRY_AFTER?: string
 	HARE_RL_WEBHOOK_RETRY_AFTER?: string
+	/** Browser Run binding for `tools.browser` (optional for self-host; needs `LOADER` too). */
+	BROWSER?: import('agents/browser').BrowserBinding
+	/** Worker Loader that runs the model's browser code (optional for self-host). */
+	LOADER?: WorkerLoader
 	HareChat: DurableObjectNamespace<import('./src/server').HareChat>
 }
 declare namespace Cloudflare {

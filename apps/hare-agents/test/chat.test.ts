@@ -611,6 +611,42 @@ describe('HareChat', () => {
 		expect(seen.system).not.toContain('available file tools')
 	})
 
+	it('offers the browser tool only when tools.browser is on', async () => {
+		const search = `${TOOL_CALL_PREFIX}search_tools:${JSON.stringify({ query: 'browser' })}`
+		const names = async (agentId: string) =>
+			(JSON.parse(await ask(agentId, search)) as { tools: Array<{ name: string }> }).tools.map(
+				(t) => t.name,
+			)
+		expect(await names(await seedAgent(definition()))).not.toContain('browser')
+
+		const on = await seedAgent(
+			definition({ tools: { browser: true, approval: { browser: 'always' } } }),
+		)
+		expect(await names(on)).toContain('browser')
+		const result = await ask(
+			on,
+			`${TOOL_CALL_PREFIX}call_tool:${JSON.stringify({ name: 'browser', input: { code: 'go()' } })}`,
+		)
+		expect(result).toContain('ran go()')
+	})
+
+	it('leaves the browser tool out, and still replies, without the BROWSER and LOADER bindings', async () => {
+		const agentId = await seedAgent(
+			definition({ tools: { toolSearch: false, browser: true, approval: { browser: 'always' } } }),
+		)
+		const stub = await agent(agentId)
+		expect(await stub.productionBrowserToolForTest()).toBe(false)
+		await stub.setBrowserBoundForTest(false)
+		try {
+			expect(await ask(agentId, 'hello')).toBe(STUB_REPLY.join(''))
+			expect((await stub.lastTurnToolsForTest()).tools).not.toContain('browser')
+		} finally {
+			await stub.setBrowserBoundForTest(true)
+		}
+		await ask(agentId, 'hello again')
+		expect((await stub.lastTurnToolsForTest()).tools).toContain('browser')
+	})
+
 	it('caps tool results at tools.maxResultChars', async () => {
 		const agentId = await seedAgent(definition({ tools: { maxResultChars: 500 } }))
 		const result = await ask(agentId, `${TOOL_CALL_PREFIX}huge_tool:{}`)
@@ -1312,6 +1348,26 @@ describe('Tool approval', () => {
 		})
 		expect((await denyStub.stubCallsForTest()).webSearch).toBe(beforeDeny)
 		d.ws.close()
+	})
+
+	it('asks before running the browser by default', async () => {
+		const agentId = await seedAgent(definition({ tools: { toolSearch: false, browser: true } }))
+		const stub = await agent(agentId)
+		const before = (await stub.stubCallsForTest()).browser
+		const { ws, frames } = await connect(agentId)
+		const { request } = sendChat(
+			ws,
+			`${TOOL_CALL_PREFIX}browser:${JSON.stringify({ code: 'go()' })}`,
+		)
+		await done(frames, request)
+		const approval = findApproval(frames)
+		expect(approval).not.toBeNull()
+		expect((await stub.stubCallsForTest()).browser).toBe(before)
+		sendApproval(ws, { ...approval!, approved: true })
+		await vi.waitFor(async () => expect((await stub.stubCallsForTest()).browser).toBe(before + 1), {
+			timeout: 5000,
+		})
+		ws.close()
 	})
 
 	it('keeps a pending approval across reconnect and resumes from the new socket', async () => {
