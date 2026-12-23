@@ -35,6 +35,10 @@ export type McpApprovalMode = (typeof MCP_APPROVAL_MODES)[number]
 export const SUB_AGENT_MODES = ['wait', 'background'] as const
 export type SubAgentMode = (typeof SUB_AGENT_MODES)[number]
 
+/** How a detached sub-agent surfaces `reportProgress` milestones: narrate as a status line or react as a turn. */
+export const MILESTONE_MODES = ['narrate', 'react'] as const
+export type MilestoneMode = (typeof MILESTONE_MODES)[number]
+
 /** Built-in tool groups that carry an approval mode. */
 export const TOOL_APPROVAL_GROUPS = [
 	'webSearch',
@@ -222,6 +226,13 @@ export const AgentDefinitionV1 = z
 							agentId: z.string().min(1),
 							/** `wait` returns the answer inside the turn; `background` runs detached and notifies on finish. */
 							mode: z.enum(SUB_AGENT_MODES).default('wait'),
+							/** Milestone notifications for detached runs; omitted or empty `names` turns them off. */
+							milestones: z
+								.strictObject({
+									names: z.array(z.string().min(1)).max(20),
+									mode: z.enum(MILESTONE_MODES).default('narrate'),
+								})
+								.optional(),
 						}),
 					)
 					.max(5)

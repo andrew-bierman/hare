@@ -44,7 +44,9 @@ import {
 	type hareSettingsResponse,
 	type McpServerStatus,
 	type McpToolAnnotations,
+	type MilestoneMode,
 	type ModelSampling,
+	type SubAgentMode,
 	mcpUrlProblem,
 	otlpEndpointProblem,
 	PROVIDER_DEFAULT,
@@ -491,6 +493,35 @@ function subAgentSlug(name: string, fallback: string) {
 		.replace(/^_+|_+$/g, '')
 		.slice(0, 40)
 	return slug || fallback.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 24)
+}
+
+/**
+ * Detached config for a background sub-agent. `onMilestones` is sent only when the entry opts in
+ * (background mode and non-empty names); wait entries and empty names omit the field entirely.
+ */
+export function subAgentDetachedConfig(
+	def: AgentDefinition,
+	entry: {
+		mode: SubAgentMode
+		milestones?: { names: string[]; mode?: MilestoneMode }
+	},
+): {
+	notify: true
+	maxBudgetMs: number
+	noProgressBudgetMs: number
+	onMilestones?: { names: string[]; mode: MilestoneMode }
+} {
+	const names = entry.milestones?.names
+	const onMilestones =
+		entry.mode === 'background' && names && names.length > 0
+			? { names, mode: entry.milestones?.mode ?? 'narrate' }
+			: undefined
+	return {
+		notify: true,
+		maxBudgetMs: def.subAgents.maxBudgetMs,
+		noProgressBudgetMs: def.subAgents.noProgressBudgetMs,
+		...(onMilestones && { onMilestones }),
+	}
 }
 
 const VoiceThink = withVoice(Think)
@@ -1724,11 +1755,7 @@ export class HareChat extends VoiceThink<Env> {
 							runId,
 							parentToolCallId: execOptions.toolCallId,
 							display: { name: summary.name },
-							detached: {
-								notify: true,
-								maxBudgetMs: def.subAgents.maxBudgetMs,
-								noProgressBudgetMs: def.subAgents.noProgressBudgetMs,
-							},
+							detached: subAgentDetachedConfig(def, entry),
 						})
 					},
 				})

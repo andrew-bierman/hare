@@ -19,6 +19,12 @@ import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import fixture from '../../../packages/kit/test/fixtures/workers-ai-models.json'
 import { requireMember } from '../src/lib/auth-guards'
+import {
+	milestoneMode,
+	milestoneNamesText,
+	setMilestoneMode,
+	setMilestoneNames,
+} from '../src/lib/sub-agent-milestones'
 import { auth, signUp } from './helpers'
 
 const db = createDb(env.DB)
@@ -546,6 +552,94 @@ describe('agent settings', () => {
 		})
 		expect(saved.versionNumber).toBe(2)
 		expect(organizationId).toBeTruthy()
+	})
+
+	it('round-trips sub-agent milestone names and mode with narrate as the default', () => {
+		const entry = { agentId: 'agent_buddy', mode: 'background' as const }
+		expect(milestoneMode(entry)).toBe('narrate')
+		expect(milestoneNamesText(entry)).toBe('')
+
+		const named = setMilestoneNames(entry, ' research, draft,\n done ')
+		expect(named).toEqual({
+			agentId: 'agent_buddy',
+			mode: 'background',
+			milestones: { names: ['research', 'draft', 'done'], mode: 'narrate' },
+		})
+		expect(milestoneNamesText(named)).toBe('research, draft, done')
+		// Formatting the stored names back into the input and parsing again is a no-op.
+		expect(setMilestoneNames(named, milestoneNamesText(named))).toEqual(named)
+
+		const reacted = setMilestoneMode(named, 'react')
+		expect(milestoneMode(reacted)).toBe('react')
+		expect(setMilestoneNames(reacted, 'only').milestones).toEqual({
+			names: ['only'],
+			mode: 'react',
+		})
+		expect(setMilestoneNames(reacted, ' ,\n ').milestones).toEqual({ names: [], mode: 'react' })
+
+		const preset = setMilestoneMode(entry, 'react')
+		expect(preset.milestones).toEqual({ names: [], mode: 'react' })
+		expect(setMilestoneNames(preset, 'a, b').milestones).toEqual({
+			names: ['a', 'b'],
+			mode: 'react',
+		})
+		// Entries without milestones stay untouched until their controls are edited.
+		expect(entry).toEqual({ agentId: 'agent_buddy', mode: 'background' })
+	})
+
+	it('saves sub-agent milestones with their mode and leaves other entries intact', async () => {
+		const { principal, organizationId, def, save, readSettings } = await seeded(
+			'settings-milestones@example.com',
+		)
+		const buddy = await invoke(
+			createAgentOp,
+			{ db },
+			principal,
+			{ templateId: 'assistant', name: 'Milestones Buddy', modelId: MODEL },
+			organizationId,
+		)
+		const waiting = await invoke(
+			createAgentOp,
+			{ db },
+			principal,
+			{ templateId: 'assistant', name: 'Waiting Buddy', modelId: MODEL },
+			organizationId,
+		)
+		const waitEntry = { agentId: waiting.id, mode: 'wait' as const }
+		const defaulted = setMilestoneNames(
+			{ agentId: buddy.id, mode: 'background' as const },
+			'plan, ship',
+		)
+		expect(defaulted.milestones).toEqual({ names: ['plan', 'ship'], mode: 'narrate' })
+
+		await save({
+			...def,
+			subAgents: { ...def.subAgents, agents: [waitEntry, defaulted] },
+		})
+		const stored = (await readSettings()).definition.subAgents.agents
+		const storedBuddy = stored.find((e) => e.agentId === buddy.id)
+		const storedWait = stored.find((e) => e.agentId === waiting.id)
+		expect(storedWait).toEqual(waitEntry)
+		expect(storedWait?.milestones).toBeUndefined()
+		expect(storedBuddy).toEqual(defaulted)
+		if (!storedBuddy) throw new Error('missing milestone sub-agent entry')
+
+		// Round-trip the form input, switch the mode to react, and save a new version.
+		expect(setMilestoneNames(storedBuddy, milestoneNamesText(storedBuddy))).toEqual(storedBuddy)
+		const reacted = setMilestoneMode(storedBuddy, 'react')
+		await save({
+			...def,
+			subAgents: { ...def.subAgents, agents: [waitEntry, reacted] },
+		})
+		const afterReact = (await readSettings()).definition.subAgents.agents
+		expect(afterReact).toEqual([
+			waitEntry,
+			{
+				agentId: buddy.id,
+				mode: 'background',
+				milestones: { names: ['plan', 'ship'], mode: 'react' },
+			},
+		])
 	})
 
 	it('accepts a priced AI Gateway model on save and rejects an unpriced one', async () => {
