@@ -51,6 +51,19 @@ function slug(name: string) {
 	)
 }
 
+export function useExportAgent(orgId: string, agentId: string) {
+	const query = useQuery(exportAgentQuery(orgId, agentId))
+	const exportAgent = () => {
+		if (!query.data) return
+		downloadJson(`${slug(query.data.preview.name)}.hare-agent.json`, query.data)
+		toast.success(`Exported ${query.data.preview.name}`)
+	}
+	return {
+		exportAgent,
+		isPending: query.isPending,
+	}
+}
+
 export function ExportAgentButton({
 	orgId,
 	agentId,
@@ -60,27 +73,35 @@ export function ExportAgentButton({
 	agentId: string
 	disabled?: boolean
 }) {
-	const query = useQuery(exportAgentQuery(orgId, agentId))
+	const { exportAgent, isPending } = useExportAgent(orgId, agentId)
 	return (
 		<Button
 			type="button"
 			variant="outline"
 			size="sm"
-			disabled={disabled || query.isPending}
-			onClick={() => {
-				if (!query.data) return
-				downloadJson(`${slug(query.data.preview.name)}.hare-agent.json`, query.data)
-				toast.success(`Exported ${query.data.preview.name}`)
-			}}
+			disabled={disabled || isPending}
+			onClick={exportAgent}
 		>
-			{query.isPending ? <Spinner /> : <DownloadIcon />}
+			{isPending ? <Spinner /> : <DownloadIcon />}
 			Export
 		</Button>
 	)
 }
 
-export function ImportAgentDialog({ orgId }: { orgId: string }) {
-	const [open, setOpen] = useState(false)
+export function ImportAgentDialog({
+	orgId,
+	open: controlledOpen,
+	onOpenChange: controlledOnOpenChange,
+	hideTrigger = false,
+}: {
+	orgId: string
+	open?: boolean
+	onOpenChange?: (open: boolean) => void
+	hideTrigger?: boolean
+}) {
+	const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+	const open = controlledOpen ?? uncontrolledOpen
+	const setOpen = controlledOnOpenChange ?? setUncontrolledOpen
 	const [fileName, setFileName] = useState('')
 	const [parsed, setParsed] = useState<unknown>(null)
 	const [preview, setPreview] = useState<Preview | null>(null)
@@ -135,12 +156,14 @@ export function ImportAgentDialog({ orgId }: { orgId: string }) {
 
 	return (
 		<Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
-			<DialogTrigger asChild>
-				<Button type="button" variant="outline" size="sm">
-					<FileUpIcon />
-					Import agent
-				</Button>
-			</DialogTrigger>
+			{hideTrigger ? null : (
+				<DialogTrigger asChild>
+					<Button type="button" variant="outline" size="sm">
+						<FileUpIcon />
+						Import agent
+					</Button>
+				</DialogTrigger>
+			)}
 			<DialogContent className="sm:max-w-lg">
 				<DialogHeader>
 					<DialogTitle>Import agent</DialogTitle>

@@ -98,3 +98,41 @@ test('an existing agent opens as a full chat, and Configure opens in a sheet', a
 	await expect(sheet).toBeHidden()
 	await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
 })
+
+test('mobile settings header collapses secondary actions and wraps all tabs without clipping', async ({
+	page,
+	member: _,
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 })
+	const agentId = await createAgent(page, 'Assistant', 'Tern')
+	await page.goto(`/settings/${agentId}`)
+
+	await expect(page.getByRole('heading', { name: 'Tern settings' })).toBeVisible()
+	await expect(page.getByRole('link', { name: 'Chat' })).toBeVisible()
+	await expect(page.getByRole('button', { name: 'Export' })).toBeHidden()
+	await expect(page.getByRole('button', { name: 'Import agent' })).toBeHidden()
+
+	await page.getByRole('button', { name: 'More actions' }).click()
+	await expect(page.getByRole('menuitem', { name: 'Export' })).toBeVisible()
+	await page.getByRole('menuitem', { name: 'Import agent' }).click()
+	await expect(page.getByRole('dialog', { name: 'Import agent' })).toBeVisible()
+	await page.keyboard.press('Escape')
+
+	for (const tab of [
+		'Model',
+		'Chat',
+		'Tools',
+		'Voice',
+		'MCP',
+		'Sub-agents',
+		'Schedules',
+		'Memory',
+		'Webhooks',
+	]) {
+		const tabEl = page.getByRole('tab', { name: tab })
+		await expect(tabEl).toBeVisible()
+		const box = await tabEl.boundingBox()
+		expect(box).not.toBeNull()
+		expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+	}
+})

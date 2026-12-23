@@ -910,16 +910,28 @@ export function AgentSettingsForm({
 				</div>
 			) : (
 				<Tabs defaultValue="model" className="gap-6">
-					<TabsList className="w-full justify-start overflow-x-auto">
-						<TabsTrigger value="model">Model</TabsTrigger>
-						<TabsTrigger value="chat">Chat</TabsTrigger>
-						<TabsTrigger value="tools">Tools</TabsTrigger>
-						<TabsTrigger value="voice">Voice</TabsTrigger>
-						<TabsTrigger value="mcp">MCP</TabsTrigger>
-						<TabsTrigger value="sub-agents">Sub-agents</TabsTrigger>
-						<TabsTrigger value="schedules">Schedules</TabsTrigger>
-						<TabsTrigger value="memory">Memory</TabsTrigger>
-						<TabsTrigger value="webhooks">Webhooks</TabsTrigger>
+					<TabsList className="h-auto w-full flex-wrap justify-start gap-1 lg:h-8 lg:flex-nowrap lg:gap-0">
+						{(
+							[
+								['model', 'Model'],
+								['chat', 'Chat'],
+								['tools', 'Tools'],
+								['voice', 'Voice'],
+								['mcp', 'MCP'],
+								['sub-agents', 'Sub-agents'],
+								['schedules', 'Schedules'],
+								['memory', 'Memory'],
+								['webhooks', 'Webhooks'],
+							] as const
+						).map(([value, label]) => (
+							<TabsTrigger
+								key={value}
+								value={value}
+								className="h-7 flex-none px-2.5 lg:h-[calc(100%-1px)] lg:flex-1 lg:px-1.5"
+							>
+								{label}
+							</TabsTrigger>
+						))}
 					</TabsList>
 
 					<TabsContent value="model">
