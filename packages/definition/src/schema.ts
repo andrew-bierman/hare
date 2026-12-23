@@ -23,8 +23,8 @@ export type EffortSetting = ReasoningEffort | typeof PROVIDER_DEFAULT
 /** Think's `messageConcurrency`: what a message sent while a reply runs does. */
 export const MESSAGE_CONCURRENCY = ['queue', 'latest', 'merge', 'debounce'] as const
 
-/** Approval mode for a built-in tool group; "never" stays the group's boolean toggle. */
-export const BUILTIN_APPROVAL_MODES = ['always', 'ask'] as const
+/** Approval mode for a built-in tool group; `off` hides the group's tools, as does its boolean toggle. */
+export const BUILTIN_APPROVAL_MODES = ['off', 'ask', 'always'] as const
 export type BuiltinApprovalMode = (typeof BUILTIN_APPROVAL_MODES)[number]
 
 /** Approval mode for an MCP server's tools. */
@@ -50,6 +50,7 @@ export const TOOL_APPROVAL_GROUPS = [
 	'reminders',
 	'historySearch',
 	'workspace',
+	'browser',
 ] as const
 export type ToolApprovalGroup = (typeof TOOL_APPROVAL_GROUPS)[number]
 
@@ -167,6 +168,8 @@ export const AgentDefinitionV1 = z
 				reminders: z.boolean().default(true),
 				historySearch: z.boolean().default(true),
 				workspace: z.boolean().default(false),
+				/** `browserTool` from `agents/browser`; offered only where hare-agents has `BROWSER` and `LOADER` bound. */
+				browser: z.boolean().default(false),
 				maxResultChars: tokens(500, 64_000, 8_000),
 				approval: z
 					.strictObject({
@@ -175,6 +178,7 @@ export const AgentDefinitionV1 = z
 						reminders: z.enum(BUILTIN_APPROVAL_MODES).default('always'),
 						historySearch: z.enum(BUILTIN_APPROVAL_MODES).default('always'),
 						workspace: z.enum(BUILTIN_APPROVAL_MODES).default('ask'),
+						browser: z.enum(BUILTIN_APPROVAL_MODES).default('ask'),
 					})
 					.prefault({}),
 			})

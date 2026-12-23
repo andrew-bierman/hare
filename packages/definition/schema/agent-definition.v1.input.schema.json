@@ -395,6 +395,10 @@
 					"default": false,
 					"type": "boolean"
 				},
+				"browser": {
+					"default": false,
+					"type": "boolean"
+				},
 				"maxResultChars": {
 					"default": 8000,
 					"type": "integer",
@@ -408,27 +412,32 @@
 						"webSearch": {
 							"default": "always",
 							"type": "string",
-							"enum": ["always", "ask"]
+							"enum": ["off", "ask", "always"]
 						},
 						"webFetch": {
 							"default": "always",
 							"type": "string",
-							"enum": ["always", "ask"]
+							"enum": ["off", "ask", "always"]
 						},
 						"reminders": {
 							"default": "always",
 							"type": "string",
-							"enum": ["always", "ask"]
+							"enum": ["off", "ask", "always"]
 						},
 						"historySearch": {
 							"default": "always",
 							"type": "string",
-							"enum": ["always", "ask"]
+							"enum": ["off", "ask", "always"]
 						},
 						"workspace": {
 							"default": "ask",
 							"type": "string",
-							"enum": ["always", "ask"]
+							"enum": ["off", "ask", "always"]
+						},
+						"browser": {
+							"default": "ask",
+							"type": "string",
+							"enum": ["off", "ask", "always"]
 						}
 					},
 					"additionalProperties": false

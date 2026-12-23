@@ -63,7 +63,9 @@ test('the user menu opens account settings, which lists linked sign-in methods',
 	await seedLinkedAccount(member, 'credential')
 	await openAccountFromUserMenu(page, member, isMobile)
 	await expect(page.getByRole('heading', { name: 'Account settings' })).toBeVisible()
-	await expect(page.getByRole('heading', { name: 'Account settings' })).toHaveText('Account settings')
+	await expect(page.getByRole('heading', { name: 'Account settings' })).toHaveText(
+		'Account settings',
+	)
 	await expect(page.getByRole('heading', { name: 'Linked accounts' })).toBeVisible()
 	await expect(page.getByRole('heading', { name: 'Linked accounts' })).toHaveText('Linked accounts')
 	await expect(page.getByText('GitHub', { exact: true })).toBeVisible()

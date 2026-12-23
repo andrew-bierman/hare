@@ -36,6 +36,7 @@ import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
 import { AgentWebhooks } from '@/components/agent-webhooks'
 import { McpConnection } from '@/components/mcp-connections'
+import { McpHeaderSecretControl } from '@/components/mcp-header-secrets'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
 import { SchedulesSection } from '@/components/schedules-section'
 import { SwitchFieldView, useAppForm } from '@/components/settings-fields'
@@ -102,6 +103,7 @@ import {
 } from '@/lib/agent-sampling'
 import { saveAgentRequest } from '@/lib/agent-settings'
 import { validateAgentDefinition } from '@/lib/agent-settings-validation'
+import { modelSourceLabel } from '@/lib/model-source'
 import {
 	MILESTONE_MODE_OPTIONS,
 	milestoneMode,
@@ -138,7 +140,9 @@ function contextText(tokens: number | null) {
 }
 
 const chatDetails = (m: ChatModel) =>
-	[formatTokenPrice(m.price), contextText(m.contextWindow)].filter(Boolean).join(' · ')
+	[modelSourceLabel(m.id), formatTokenPrice(m.price), contextText(m.contextWindow)]
+		.filter(Boolean)
+		.join(' · ')
 
 /** "$0.015 per 1k characters", or "Price not listed". */
 const voicePrice = (m: VoiceModel) =>
@@ -204,7 +208,7 @@ function ResponseSchemaField({
 				onChange={(e) => handleChange(e.target.value)}
 				disabled={disabled}
 				rows={6}
-				className="font-mono text-xs"
+				className="font-mono md:text-xs"
 				placeholder='{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}'
 			/>
 			<FieldDescription>
@@ -296,6 +300,9 @@ export function StopSequencesFieldView({
 								id={id}
 								value={sequence}
 								placeholder={i === 0 ? 'e.g. STOP' : undefined}
+								autoCapitalize="none"
+								autoCorrect="off"
+								spellCheck={false}
 								aria-invalid={!!problem}
 								disabled={disabled}
 								onChange={(e) => replaceEntry(i, e.target.value)}
@@ -720,7 +727,8 @@ export function AgentSettingsForm({
 															<Input
 																id={`sampling-${item.key}`}
 																type="number"
-																inputMode="decimal"
+																// The iPhone decimal keypad has no minus key.
+																inputMode={item.min < 0 ? undefined : 'decimal'}
 																min={item.min}
 																max={item.max}
 																step={item.step}
@@ -1134,6 +1142,9 @@ export function AgentSettingsForm({
 									<Suspense fallback={<Skeleton className="h-16 w-full" />}>
 										<HareAgentProvider agentId={agent.id} userId={userId}>
 											<McpServerList
+												orgId={orgId}
+												agentId={agent.id}
+												canEdit={canEdit}
 												servers={field.state.value}
 												saved={definition.mcp.servers}
 												disabled={disabled}
@@ -1247,8 +1258,8 @@ export function AgentSettingsForm({
 						<FieldSet disabled={disabled}>
 							<FieldLegend>Model</FieldLegend>
 							<FieldDescription>
-								Workers AI and AI Gateway catalog models that call tools, priced from the live
-								catalog. Changes apply from the next turn.
+								Workers AI and AI Gateway models that call tools. Prices are catalog rates, before
+								any markup your organization is charged. Changes apply from the next turn.
 							</FieldDescription>
 							{modelFields}
 						</FieldSet>
@@ -1266,6 +1277,7 @@ export function AgentSettingsForm({
 											label="Daily spend cap (USD)"
 											hint={`The most this agent may be charged in a day, as billed (markup included). A turn stops after the step that reaches it; 0 stops every turn. ${capResetText}`}
 											step={0.5}
+											inputMode="decimal"
 										/>
 									)}
 								</form.AppField>
@@ -1339,6 +1351,9 @@ export function AgentSettingsForm({
 										<f.TextField
 											label="Agent's timezone: used for reminders and what 'today' means to the agent"
 											hint="IANA name, e.g. America/New_York. Recurring cron schedules run in UTC."
+											autoCapitalize="none"
+											autoCorrect="off"
+											spellCheck={false}
 										/>
 									)}
 								</form.AppField>
@@ -1747,6 +1762,9 @@ export function McpTransportSelectView({
 
 /** The form's servers, each with this member's connection to it once saved. */
 function McpServerList({
+	orgId,
+	agentId,
+	canEdit,
 	servers,
 	saved,
 	disabled,
@@ -1754,6 +1772,9 @@ function McpServerList({
 	onTransportChange,
 	onRemove,
 }: {
+	orgId: string
+	agentId: string
+	canEdit: boolean
 	servers: McpServer[]
 	saved: McpServer[]
 	disabled: boolean
@@ -1772,55 +1793,72 @@ function McpServerList({
 				const status = isSaved ? statuses.data?.find((s) => s.name === server.name) : undefined
 				const approval = server.approval ?? 'auto'
 				return (
-					<Item key={server.name} variant="outline" size="sm">
-						<ItemContent className="min-w-0">
-							<ItemTitle>{server.name}</ItemTitle>
-							<ItemDescription className="truncate">{status?.error ?? server.url}</ItemDescription>
-							<ItemDescription className="text-xs">{mcpApprovalHint(approval)}</ItemDescription>
-						</ItemContent>
-						<ItemActions>
-							<McpTransportSelectView
-								value={server.transport ?? 'auto'}
+					<div key={server.name} className="flex flex-col">
+						<Item variant="outline" size="sm">
+							<ItemContent className="min-w-0">
+								<ItemTitle>{server.name}</ItemTitle>
+								<ItemDescription className={status?.error ? 'line-clamp-none' : 'truncate'}>
+									{status?.error ?? server.url}
+								</ItemDescription>
+								<ItemDescription className="text-xs">{mcpApprovalHint(approval)}</ItemDescription>
+							</ItemContent>
+							<ItemActions>
+								<McpTransportSelectView
+									value={server.transport ?? 'auto'}
+									disabled={disabled}
+									ariaLabel={`Transport for ${server.name}`}
+									onChange={(transport) => onTransportChange(i, transport)}
+								/>
+								<Select
+									disabled={disabled}
+									value={approval}
+									onValueChange={(value) => onApprovalChange(i, value as McpApprovalMode)}
+								>
+									<SelectTrigger className="w-28" aria-label={`Approval for ${server.name}`}>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="auto">Auto</SelectItem>
+										<SelectItem value="always">Always</SelectItem>
+										<SelectItem value="ask">Ask</SelectItem>
+										<SelectItem value="never">Never</SelectItem>
+									</SelectContent>
+								</Select>
+								{!isSaved ? (
+									<Badge variant="outline">Not saved</Badge>
+								) : status ? (
+									<McpConnection status={status} />
+								) : statuses.isError ? (
+									<Badge variant="destructive">Unavailable</Badge>
+								) : (
+									<Spinner />
+								)}
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon"
+									disabled={disabled}
+									aria-label={`Remove ${server.name}`}
+									onClick={() => onRemove(i)}
+								>
+									<Trash2Icon />
+								</Button>
+							</ItemActions>
+						</Item>
+						{isSaved ? (
+							<McpHeaderSecretControl
+								orgId={orgId}
+								agentId={agentId}
+								serverName={server.name}
+								editable={canEdit}
 								disabled={disabled}
-								ariaLabel={`Transport for ${server.name}`}
-								onChange={(transport) => onTransportChange(i, transport)}
 							/>
-							<Select
-								disabled={disabled}
-								value={approval}
-								onValueChange={(value) => onApprovalChange(i, value as McpApprovalMode)}
-							>
-								<SelectTrigger className="w-28" aria-label={`Approval for ${server.name}`}>
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="auto">Auto</SelectItem>
-									<SelectItem value="always">Always</SelectItem>
-									<SelectItem value="ask">Ask</SelectItem>
-									<SelectItem value="never">Never</SelectItem>
-								</SelectContent>
-							</Select>
-							{!isSaved ? (
-								<Badge variant="outline">Not saved</Badge>
-							) : status ? (
-								<McpConnection status={status} />
-							) : statuses.isError ? (
-								<Badge variant="destructive">Unavailable</Badge>
-							) : (
-								<Spinner />
-							)}
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								disabled={disabled}
-								aria-label={`Remove ${server.name}`}
-								onClick={() => onRemove(i)}
-							>
-								<Trash2Icon />
-							</Button>
-						</ItemActions>
-					</Item>
+						) : (
+							<p className="mt-2 text-xs text-muted-foreground">
+								Save this server to configure a static HTTP header secret.
+							</p>
+						)}
+					</div>
 				)
 			})}
 		</ItemGroup>
@@ -1864,6 +1902,9 @@ export function AddMcpServer({
 					id={`${id}-name`}
 					value={name}
 					placeholder="github"
+					autoCapitalize="none"
+					autoCorrect="off"
+					spellCheck={false}
 					aria-invalid={!!nameProblem}
 					onChange={(e) => setName(e.target.value)}
 				/>
@@ -1914,12 +1955,14 @@ const TOOL_GROUP_EFFECT: Record<ToolGroupSetting, string> = {
 	always: 'Always: runs without asking',
 }
 
-const TOOL_GROUPS: ReadonlyArray<readonly [ToolApprovalGroup, string, string]> = [
+/** The switchable tool groups in display order. */
+export const TOOL_GROUPS: ReadonlyArray<readonly [ToolApprovalGroup, string, string]> = [
 	['webSearch', 'Web search', 'Search the web. Each search is charged.'],
 	['webFetch', 'Web fetch', 'Read a web page.'],
 	['reminders', 'Reminders', 'Schedule a message for later.'],
 	['historySearch', 'History search', 'Search this thread, including compacted messages.'],
 	['workspace', 'Workspace', 'Read and write files in a per-thread workspace.'],
+	['browser', 'Browser', 'Drive a real browser: open pages, click, type, and read what loads.'],
 ]
 
 /**
@@ -2281,7 +2324,7 @@ function ModelPicker({
 				</PopoverTrigger>
 				<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
 					<Command>
-						<CommandInput placeholder="Search models" />
+						<CommandInput placeholder="Search models" className="text-base md:text-sm" />
 						<CommandList>
 							<CommandEmpty>No offered model matches.</CommandEmpty>
 							<CommandGroup>
@@ -2320,7 +2363,7 @@ function ModelPicker({
 			)}
 			{selected?.deprecationDate && (
 				<FieldDescription>
-					Cloudflare retires {selected.label} on {selected.deprecationDate}.
+					{selected.label} is due to be retired on {selected.deprecationDate}.
 				</FieldDescription>
 			)}
 			{hint && <FieldDescription>{hint}</FieldDescription>}

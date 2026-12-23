@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { SAMPLING_SETTING_KEYS } from '../packages/definition/src/sampling'
 import {
 	formatCoverageRatio,
 	formatSummaryTable,
@@ -200,5 +201,26 @@ describe('parity-summary', () => {
 		expect(publicThinkMembers.length).toBeGreaterThan(80)
 		const missing = publicThinkMembers.filter((name) => !documentedOptions.has(`\`Think.${name}\``))
 		expect(missing).toEqual([])
+	})
+
+	it('should list every sampling setting the definition carries as exposed', () => {
+		const rows = parseParityMatrix(readFileSync(parityDocPath, 'utf8'))
+		const statuses = Object.fromEntries(
+			SAMPLING_SETTING_KEYS.map((key) => [
+				key,
+				rows.find((row) => row.option === `\`TurnConfig.${key}\``)?.status,
+			]),
+		)
+		expect(statuses).toEqual({
+			...Object.fromEntries(SAMPLING_SETTING_KEYS.map((key) => [key, 'exposed'])),
+			// Save rejects it and the runtime drops it: chat completions take no topK.
+			topK: 'excluded',
+		})
+	})
+
+	it('should keep the sandbox row planned while Think ships only a stub', () => {
+		const rows = parseParityMatrix(readFileSync(parityDocPath, 'utf8'))
+		const row = rows.find((r) => r.option.includes('createSandboxTools'))
+		expect(row).toMatchObject({ definitionField: '`tools.sandbox` (proposed)', status: 'planned' })
 	})
 })

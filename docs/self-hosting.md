@@ -14,6 +14,8 @@ Every binding, var, and secret referenced in `apps/hare-web/wrangler.jsonc`, `ap
 | --- | --- | --- | --- | --- |
 | `DB` (D1 binding, `hare-db`) | both | **Required** | Everything fails: auth, orgs, agents, model catalog, JWKS verification, ledger. | No |
 | `AI` (Workers AI binding) | both | **Required** | No model catalog sync (`hare-agents/src/server.ts:14`, `hare-web/src/lib/catalog.server.ts:6`), no chat inference, no voice STT/TTS, no web search. Note: `hare-agents` sets `"remote": true` for local dev. | No |
+| `BROWSER` (Browser Run binding) | `hare-agents` | Optional | With `LOADER`, enables the browser tool (`tools.browser`). Without both, agents are never offered it, even with Browser turned on in settings. Cloudflare bills browser time, including idle time between calls. | No |
+| `LOADER` (Worker Loader binding) | `hare-agents` | Optional | Runs the code the model writes for the browser tool in a Dynamic Worker with no network access. | No |
 | `HARE_AGENTS` (service binding) | `hare-web` | **Required** | `apps/hare-web/src/server.ts:9` unconditionally forwards `/agents/*` to `env.HARE_AGENTS.fetch(request)`. Browser chat WebSockets and MCP OAuth callbacks break without it. | No |
 | `HareChat` (Durable Object) | `hare-agents` | **Required** | Hosts every agent thread (`Think` + `withVoice`). | No |
 | `CF_VERSION_METADATA` | `hare-agents` | Optional | Version metadata read in `apps/hare-agents/src/hare-chat.ts:1439` for diagnostics/telemetry. | No |

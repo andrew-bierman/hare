@@ -27,7 +27,9 @@ test('every settings tab opens, and a save shows the effective values', async ({
 
 	await page.reload()
 	await expect(page.getByRole('heading', { name: 'Renamed settings' })).toBeVisible()
-	await expect(page.getByRole('heading', { name: 'Renamed settings' })).toHaveText('Renamed settings')
+	await expect(page.getByRole('heading', { name: 'Renamed settings' })).toHaveText(
+		'Renamed settings',
+	)
 	await expect(page.getByLabel('Name')).toHaveValue('Renamed')
 	await expect(page.getByLabel('Daily spend cap (USD)')).toHaveValue('2.5')
 })
@@ -113,9 +115,7 @@ test('mobile settings header collapses secondary actions and wraps all tabs with
 	await expect(page.getByRole('heading', { name: 'Tern settings' })).toBeVisible()
 	await expect(page.getByRole('heading', { name: 'Tern settings' })).toHaveText('Tern settings')
 	// No horizontal overflow at 390px: the document does not scroll sideways.
-	expect(
-		await page.evaluate(() => document.documentElement.scrollWidth),
-	).toBeLessThanOrEqual(390)
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 	await expect(page.getByRole('link', { name: 'Chat' })).toBeVisible()
 	await expect(page.getByRole('button', { name: 'Export' })).toBeHidden()
 	await expect(page.getByRole('button', { name: 'Import agent' })).toBeHidden()

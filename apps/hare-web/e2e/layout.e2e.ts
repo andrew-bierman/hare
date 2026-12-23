@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
-import type { Page, TestInfo } from '@playwright/test'
-import { createAgent, expect, test } from './fixtures'
+import type { Locator, Page, TestInfo } from '@playwright/test'
+import { createAgent, expect, openSidebar, test } from './fixtures'
 
 // Every signed-in screen must fit its viewport: no sideways scroll and no element sticking out. Also
 // saves a screenshot per screen and width (attached to the report) so layouts can be looked at.
@@ -142,6 +142,66 @@ async function horizontalOverflow(page: Page) {
 	}))
 }
 
+/**
+ * Each control is inside the viewport and is what a click at the centre of its (first) line hits.
+ * Doesn't scroll: these controls must be reachable as the screen stands. Polls, so sheets can finish
+ * sliding in.
+ */
+async function expectReachable(label: string, controls: Record<string, Locator>) {
+	for (const [name, control] of Object.entries(controls)) {
+		await expect(control, `${label}: ${name}`).toBeVisible()
+		await expect
+			.poll(
+				() =>
+					control.evaluate((el) => {
+						const r = el.getBoundingClientRect()
+						if (
+							r.left < -1 ||
+							r.top < -1 ||
+							r.right > innerWidth + 1 ||
+							r.bottom > innerHeight + 1
+						) {
+							const box = [r.left, r.top, r.right, r.bottom].map(Math.round)
+							return `outside the ${innerWidth}x${innerHeight} viewport: ${box.join(', ')}`
+						}
+						// A link that wraps has a box per line, and the middle of them all can miss its text.
+						const line = el.getClientRects()[0]
+						const top = document.elementFromPoint(
+							line.left + line.width / 2,
+							line.top + line.height / 2,
+						)
+						if (top && el.contains(top)) return 'reachable'
+						return `covered by ${top ? `<${top.tagName.toLowerCase()} class="${top.getAttribute('class')?.slice(0, 80)}">` : 'nothing'}`
+					}),
+				{ message: `${label}: ${name} can be clicked` },
+			)
+			.toBe('reachable')
+	}
+}
+
+/** No two of the visible matches overlap, whatever their position (unlike `overlapping`). */
+async function expectApart(label: string, controls: Locator) {
+	const hits = await controls.evaluateAll((els) => {
+		const boxes = els
+			.map((el) => ({
+				name: el.getAttribute('aria-label') ?? (el.textContent ?? '').trim().slice(0, 24),
+				r: el.getBoundingClientRect(),
+			}))
+			.filter(({ r }) => r.width > 1 && r.height > 1)
+		return boxes.flatMap((a, i) =>
+			boxes
+				.slice(i + 1)
+				.filter(
+					(b) =>
+						Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 1 &&
+						Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 1,
+				)
+				.map((b) => `"${a.name}" overlaps "${b.name}"`),
+		)
+	})
+	expect(hits, `${label}: controls overlap`).toEqual([])
+}
+
 async function check(page: Page, testInfo: TestInfo, label: string) {
 	await page.waitForLoadState('networkidle')
 	const shot = await page.screenshot({ fullPage: false })
@@ -202,24 +262,21 @@ test.describe('layout fits every viewport', () => {
 			}
 			// The configure sheet over a chat.
 			await page.goto(`/chat/${agentId}`)
-			const configure = page.getByRole('button', { name: 'Configure' })
-			if (await configure.isVisible()) {
-				await configure.click()
-				const sheet = page.getByRole('dialog')
-				await expect(sheet).toBeVisible()
-				await sheet.evaluate((el) =>
-					Promise.all(
-						el
-							.getAnimations()
-							.filter((a) => Number.isFinite(a.effect?.getComputedTiming().iterations ?? 1))
-							.map((a) => a.finished),
-					),
-				)
-				try {
-					await check(page, testInfo, `configure-sheet-${vp.name}`)
-				} catch (error) {
-					failures.push((error as Error).message ?? 'configure sheet')
-				}
+			await page.getByRole('button', { name: 'Configure' }).click()
+			const sheet = page.getByRole('dialog', { name: /^Configure/ })
+			await expect(sheet).toBeVisible()
+			await sheet.evaluate((el) =>
+				Promise.all(
+					el
+						.getAnimations()
+						.filter((a) => Number.isFinite(a.effect?.getComputedTiming().iterations ?? 1))
+						.map((a) => a.finished),
+				),
+			)
+			try {
+				await check(page, testInfo, `configure-sheet-${vp.name}`)
+			} catch (error) {
+				failures.push((error as Error).message ?? 'configure sheet')
 			}
 			expect(failures, failures.join('\n')).toEqual([])
 		})
@@ -254,6 +311,70 @@ test.describe('layout fits every viewport', () => {
 		}
 		expect(failures, failures.join('\n')).toEqual([])
 	})
+
+	for (const vp of WIDTHS.filter(({ name }) => name === 'mobile-390' || name === 'desktop')) {
+		test(`controls are not covered at ${vp.name} (${vp.width}px)`, async ({ page, member }) => {
+			await page.setViewportSize({ width: vp.width, height: vp.height })
+			const isPhone = vp.width < 768
+			const agentId = await createAgent(page, 'Assistant', 'Controls check')
+			const trigger = page.locator('[data-sidebar="trigger"]')
+			const header = page.locator('main > div > header, main > header')
+			const headerControls = header.locator('button, a, h1, [data-slot="badge"]')
+
+			await page.goto(`/chat/${agentId}`)
+			const configure = header.getByRole('button', { name: 'Configure' })
+			await expectReachable('chat', {
+				'sidebar trigger': trigger,
+				call: header.getByRole('button', { name: 'Call' }),
+				configure,
+				composer: page.getByRole('textbox', { name: 'Message' }),
+			})
+			await expectApart('chat header', headerControls)
+
+			await configure.click()
+			const sheet = page.getByRole('dialog', { name: /^Configure/ })
+			const close = sheet.getByRole('button', { name: 'Close' })
+			const allSettings = sheet.getByRole('link', { name: 'All settings' }).first()
+			await expectReachable('configure sheet', { close, 'all settings': allSettings })
+			await expectApart('configure sheet header', allSettings.or(close))
+			await close.click()
+			await expect(sheet).toBeHidden()
+
+			await openSidebar(page, isPhone)
+			const sidebar = isPhone
+				? page.getByRole('dialog', { name: 'Sidebar' })
+				: page.locator('[data-slot="sidebar-container"]')
+			const link = (name: string) => sidebar.getByRole('link', { name, exact: true })
+			await expectReachable('sidebar', {
+				'org switcher': sidebar.getByRole('button', { name: /Organization$/ }),
+				home: link('Home'),
+				agents: link('Agents'),
+				members: link('Members'),
+				usage: link('Usage'),
+				'connected apps': link('Connected apps'),
+				'user menu': sidebar.getByRole('button', { name: member.user.email }),
+			})
+			await expectApart('sidebar', sidebar.locator('button, a'))
+
+			await page.goto(`/settings/${agentId}`)
+			await expectReachable('settings', {
+				'sidebar trigger': trigger,
+				chat: header.getByRole('link', { name: 'Chat' }),
+				...(isPhone
+					? { 'more actions': header.getByRole('button', { name: 'More actions' }) }
+					: { import: header.getByRole('button', { name: 'Import agent' }) }),
+			})
+			await expectApart('settings header', headerControls)
+
+			const tabs = page.getByRole('tab')
+			await expect(tabs).toHaveCount(9)
+			await expectReachable(
+				'settings tabs',
+				Object.fromEntries((await tabs.all()).map((tab, i) => [`tab ${i + 1}`, tab])),
+			)
+			await expectApart('settings tabs', tabs)
+		})
+	}
 })
 
 // Keyboard focus navigation: Tab must reach interactive controls in a sane order, the focused
@@ -268,7 +389,9 @@ async function describeFocus(page: Page): Promise<FocusStop | null> {
 		// Only interactive controls count: focusable chart wrappers etc. are not controls.
 		const interactive =
 			el.matches('a[href], button, input, select, textarea') ||
-			['switch', 'combobox', 'tab', 'menuitem', 'link', 'button'].includes(el.getAttribute('role') ?? '')
+			['switch', 'combobox', 'tab', 'menuitem', 'link', 'button'].includes(
+				el.getAttribute('role') ?? '',
+			)
 		if (!interactive) return null
 		const style = getComputedStyle(el)
 		const name =
@@ -296,7 +419,9 @@ async function tabStops(page: Page, count: number): Promise<FocusStop[]> {
 test.describe('keyboard focus navigation', () => {
 	test.skip(({ isMobile }) => isMobile, 'sets its own viewports; runs once, on the desktop project')
 
-	for (const vp of WIDTHS.filter((w) => w.name === 'phone' || w.name === 'mobile-390' || w.name === 'desktop')) {
+	for (const vp of WIDTHS.filter(
+		(w) => w.name === 'phone' || w.name === 'mobile-390' || w.name === 'desktop',
+	)) {
 		test(`Tab reaches visible, ordered controls at ${vp.name} (${vp.width}px)`, async ({
 			page,
 			member: _,
@@ -309,13 +434,18 @@ test.describe('keyboard focus navigation', () => {
 			const shot = await page.screenshot({ fullPage: false })
 			await testInfo.attach(`focus-${vp.name}`, { body: shot, contentType: 'image/png' })
 			const names = stops.map((s) => s.name)
-			expect(stops.length, 'Tab should reach at least 4 interactive controls').toBeGreaterThanOrEqual(4)
+			expect(
+				stops.length,
+				'Tab should reach at least 4 interactive controls',
+			).toBeGreaterThanOrEqual(4)
 			expect(
 				new Set(names).size,
 				`Tab should not be trapped on one control: ${names.join(' -> ')}`,
 			).toBeGreaterThanOrEqual(3)
 			for (let i = 1; i < names.length; i++) {
-				expect(names[i], `consecutive Tab stops must differ (${names.join(' -> ')})`).not.toBe(names[i - 1])
+				expect(names[i], `consecutive Tab stops must differ (${names.join(' -> ')})`).not.toBe(
+					names[i - 1],
+				)
 			}
 			expect(
 				stops.every((s) => s.visible),
@@ -339,7 +469,10 @@ test.describe('keyboard focus navigation', () => {
 						opened = true
 					}
 				}
-				expect(opened, 'Tab should reach Toggle Sidebar so the sidebar can be opened by keyboard').toBe(true)
+				expect(
+					opened,
+					'Tab should reach Toggle Sidebar so the sidebar can be opened by keyboard',
+				).toBe(true)
 				const navStops = await tabStops(page, 12)
 				const navNames = navStops.map((s) => s.name)
 				const order = ['Home', 'Agents', 'Members'].map((n) => navNames.indexOf(n))
@@ -349,7 +482,10 @@ test.describe('keyboard focus navigation', () => {
 				).toBe(true)
 				expect(order[0]).toBeLessThan(order[1])
 				expect(order[1]).toBeLessThan(order[2])
-				expect(navStops.every((s) => s.visible), 'opened sidebar controls must show a focus indicator').toBe(true)
+				expect(
+					navStops.every((s) => s.visible),
+					'opened sidebar controls must show a focus indicator',
+				).toBe(true)
 			}
 		})
 
@@ -374,7 +510,10 @@ test.describe('keyboard focus navigation', () => {
 					await expect(page.getByRole('dialog', { name: 'Sidebar' })).toBeVisible()
 				}
 			}
-			expect(reachedAgents, 'Tab should reach the Agents link (opening the sidebar first if needed)').toBe(true)
+			expect(
+				reachedAgents,
+				'Tab should reach the Agents link (opening the sidebar first if needed)',
+			).toBe(true)
 			await page.keyboard.press('Enter')
 			await expect(page).toHaveURL(/\/agents$/)
 			await expect(page.getByRole('heading', { name: 'Agents' })).toBeVisible()
@@ -383,9 +522,15 @@ test.describe('keyboard focus navigation', () => {
 			// Focus is not lost: Tab from the new page reaches distinct, visible controls again.
 			await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
 			const after = await tabStops(page, 6)
-			expect(after.length, 'Tab should still reach controls after navigation').toBeGreaterThanOrEqual(2)
+			expect(
+				after.length,
+				'Tab should still reach controls after navigation',
+			).toBeGreaterThanOrEqual(2)
 			expect(new Set(after.map((s) => s.name)).size).toBeGreaterThanOrEqual(2)
-			expect(after.every((s) => s.visible), 'focus indicator must be visible after navigation').toBe(true)
+			expect(
+				after.every((s) => s.visible),
+				'focus indicator must be visible after navigation',
+			).toBe(true)
 		})
 	}
 })

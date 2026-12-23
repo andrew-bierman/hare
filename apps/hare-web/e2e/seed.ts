@@ -5,7 +5,7 @@
 // Everything is seeded once, in global setup, before any test drives the server: a seeding proxy is its
 // own workerd over the same SQLite files, and seeding while the dev server wrote hit SQLITE_BUSY. Tests
 // then claim members from the pool.
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createDb, grant, refreshCatalog } from '@hare/data'
 import { agents, agentVersions } from '@hare/data/schema'
 import { parseCatalog, parseVoiceCatalog } from '@hare/kit'
@@ -56,6 +56,8 @@ export async function seedAll() {
 		const crowded = await seedMember(env, 'Crowded Member')
 		await seedAgents(env, crowded, CROWDED_AGENTS)
 		const admin = await seedMember(env, 'Admin Member', true)
+		// Every member is new, so claims left by an earlier run are stale.
+		await rm(CLAIMS, { recursive: true, force: true })
 		await mkdir(CLAIMS, { recursive: true })
 		await writeFile(POOL, JSON.stringify({ members, crowded, admin }))
 	} finally {
