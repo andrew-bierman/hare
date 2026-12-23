@@ -1,5 +1,6 @@
 // What the chat shows, as pure functions over the agent's messages. Ported from Tern `src/client/chat.tsx`
 // and `src/client/lib/connection.ts`.
+import { REFUSALS, refusalFromMessage } from '@hare/data/refusals'
 import { isToolUIPart, type UIMessage } from 'ai'
 
 /** How the socket to the agent stands, as the chat shows it. */
@@ -87,4 +88,28 @@ export function queuedIdsFromFrame(data: unknown): string[] | undefined {
 /** The text a copy action takes from a message. */
 export function messageText(message: UIMessage) {
 	return message.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n\n')
+}
+
+/** Formats a failed-turn error message for display instead of collapsing timeouts and gateway faults. */
+export function chatErrorText(message: string | undefined): string {
+	const refusal = refusalFromMessage(message)
+	if (refusal) return REFUSALS[refusal]
+	if (!message?.trim()) return 'Something went wrong on our side. Try again in a moment.'
+	if (/websocket closed|closed mid-stream|connection closed/i.test(message)) {
+		return 'The connection to the agent closed mid-reply. Click Retry to try again.'
+	}
+	if (/cf-aig-request-timeout|\b408\b|\b504\b|timed?\s*out|gateway timeout/i.test(message)) {
+		return 'The model timed out before answering. Try again, or increase the request timeout in settings.'
+	}
+	if (/\b429\b|rate.?limit|too many requests/i.test(message)) {
+		return 'The model provider rate-limited this request. Try again in a moment.'
+	}
+	if (
+		/\b50[023]\b|bad gateway|service unavailable|ai gateway|upstream|provider.?error|model provider returned an error/i.test(
+			message,
+		)
+	) {
+		return 'The upstream model provider returned an error. Try again in a moment.'
+	}
+	return 'Something went wrong on our side. Try again in a moment.'
 }

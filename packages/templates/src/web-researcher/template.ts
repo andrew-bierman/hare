@@ -34,7 +34,7 @@ export const webResearcherTemplate = {
 		},
 		instructions: WEB_RESEARCHER_INSTRUCTIONS,
 		loop: {
-			maxSteps: 15,
+			maxSteps: 25,
 		},
 		tools: {
 			webSearch: true,

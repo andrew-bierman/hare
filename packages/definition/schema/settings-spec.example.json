@@ -1070,7 +1070,7 @@
 					"id": "@cf/google/gemma-4-26b-a4b-it",
 					"fallbackId": "@cf/meta/llama-4-scout-17b-16e-instruct",
 					"reasoningEffort": "provider-default",
-					"requestTimeoutMs": 60000,
+					"requestTimeoutMs": 120000,
 					"sessionAffinity": true,
 					"sampling": {
 						"temperature": null,
@@ -1110,8 +1110,8 @@
 					"overflowGuardTokens": 100000
 				},
 				"loop": {
-					"maxSteps": 10,
-					"stallTimeoutMs": 120000,
+					"maxSteps": 20,
+					"stallTimeoutMs": 180000,
 					"messageConcurrency": "queue"
 				},
 				"tools": {
