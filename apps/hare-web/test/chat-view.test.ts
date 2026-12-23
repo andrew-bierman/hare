@@ -101,6 +101,33 @@ describe('chat view', () => {
 		expect(chatBusy({ status: 'ready' })).toBe(false)
 	})
 
+	it('keeps busy while a mid-reply connection error waits for the socket to reconnect', () => {
+		for (const connectionStatus of ['connecting', 'reconnecting', 'offline'] as const) {
+			expect(
+				chatBusy({
+					status: 'error',
+					message: 'WebSocket closed mid-stream',
+					connectionStatus,
+				}),
+			).toBe(true)
+		}
+		expect(
+			chatBusy({
+				status: 'error',
+				message: 'WebSocket closed mid-stream',
+				connectionStatus: 'connected',
+			}),
+		).toBe(false)
+		expect(
+			chatBusy({
+				status: 'error',
+				message: 'cf-aig-request-timeout: 408 Request Timeout',
+				connectionStatus: 'reconnecting',
+			}),
+		).toBe(false)
+		expect(chatBusy({ status: 'error', connectionStatus: 'reconnecting' })).toBe(false)
+	})
+
 	it('hides a mid-reply socket error while the socket is not connected', () => {
 		const base = {
 			message: 'WebSocket closed mid-stream',

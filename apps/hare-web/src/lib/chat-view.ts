@@ -122,20 +122,29 @@ export interface ChatBusyInput {
 	isServerStreaming?: boolean
 	isRecovering?: boolean
 	isToolContinuation?: boolean
+	/** Current failed-turn error text, when any. */
+	message?: string
+	connectionStatus?: ConnectionStatus
 }
 
 /**
  * Whether the chat is mid-turn. Server streams, tool continuations, and Think recovery keep the chat
- * busy even when `useChat` status is a stale socket error.
+ * busy even when `useChat` status is a stale socket error; so does a mid-reply connection error
+ * while the socket is reconnecting, so Retry/Stop/cost/times don't flash during the gap.
  */
 export function chatBusy(input: ChatBusyInput): boolean {
+	const awaitingReconnect =
+		chatErrorKind(input.message) === 'connection' &&
+		input.connectionStatus !== undefined &&
+		input.connectionStatus !== 'connected'
 	return (
 		input.status === 'submitted' ||
 		input.status === 'streaming' ||
 		Boolean(input.isStreaming) ||
 		Boolean(input.isServerStreaming) ||
 		Boolean(input.isRecovering) ||
-		Boolean(input.isToolContinuation)
+		Boolean(input.isToolContinuation) ||
+		awaitingReconnect
 	)
 }
 
