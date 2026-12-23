@@ -212,6 +212,33 @@ export const agentWebhookEndpoints = sqliteTable(
 	],
 )
 
+/**
+ * Per-agent MCP server header secret. Ciphertext is AES-256-GCM encrypted under `MCP_SECRET_KEK`
+ * (falling back to `WEBHOOK_KEK`) with AAD `{organizationId}:{agentId}:{serverName}`. Plaintext is never
+ * stored; callers only ever see status metadata (configured, headerName, updatedAt).
+ */
+export const agentMcpServerSecrets = sqliteTable(
+	'agent_mcp_server_secrets',
+	{
+		agentId: text('agent_id')
+			.notNull()
+			.references(() => agents.id, { onDelete: 'cascade' }),
+		serverName: text('server_name').notNull(),
+		organizationId: text('organization_id')
+			.notNull()
+			.references(() => organization.id, { onDelete: 'cascade' }),
+		headerName: text('header_name').notNull(),
+		ciphertext: text('ciphertext').notNull(),
+		iv: text('iv').notNull(),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.agentId, t.serverName] }),
+		index('agent_mcp_server_secrets_organization_id_idx').on(t.organizationId),
+	],
+)
+
 /** Replay protection table keyed by (endpoint_id, webhook_id). Pruned by `received_at` on the hourly cron. */
 export const webhookDeliveries = sqliteTable(
 	'webhook_deliveries',
