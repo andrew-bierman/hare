@@ -604,4 +604,20 @@ describe('agent settings', () => {
 			),
 		).rejects.toThrow('not offered')
 	})
+
+	it('throws OperationError NOT_FOUND instead of ZodError when activeVersionId is null', async () => {
+		const o = await owner('missing-version@example.com')
+		const agentId = 'agent_missing_version'
+		await db.insert(agents).values({
+			id: agentId,
+			organizationId: o.organizationId,
+			name: 'Orphan',
+			templateId: 'assistant',
+			activeVersionId: null,
+			createdBy: o.user.id,
+		})
+		await expect(
+			invoke(getAgentSettingsOp, { db }, o.principal, { agentId }, o.organizationId),
+		).rejects.toThrow('no active definition version')
+	})
 })
