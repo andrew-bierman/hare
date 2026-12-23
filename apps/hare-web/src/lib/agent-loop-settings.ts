@@ -18,3 +18,11 @@ export const LOOP_FIELDS = {
 		scale: 1_000,
 	},
 } as const
+
+// The Chat tab's Compaction section toggle. Path and default mirror AgentDefinitionV1's session schema.
+export const MEDIA_EVICTION_FIELD = {
+	name: 'session.mediaEviction',
+	label: 'Media eviction',
+	hint: 'Aged media leaves the conversation and is kept as a workspace file. Off keeps it in the conversation.',
+	defaultValue: true,
+} as const

@@ -344,12 +344,22 @@
 						}
 					]
 				},
+				"mediaEviction": {
+					"default": true,
+					"type": "boolean"
+				},
 				"trigger": {
 					"type": "string",
 					"enum": ["reported", "estimate"]
 				}
 			},
-			"required": ["compaction", "compactAfterTokens", "keepRecentTokens", "overflowGuardTokens"],
+			"required": [
+				"compaction",
+				"compactAfterTokens",
+				"keepRecentTokens",
+				"overflowGuardTokens",
+				"mediaEviction"
+			],
 			"additionalProperties": false
 		},
 		"loop": {

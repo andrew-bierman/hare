@@ -40,6 +40,7 @@ describe('AgentDefinitionV1', () => {
 			compactAfterTokens: 80_000,
 			keepRecentTokens: 20_000,
 			overflowGuardTokens: 100_000,
+			mediaEviction: true,
 		})
 		expect(def.loop).toEqual({
 			maxSteps: 20,
@@ -247,6 +248,16 @@ describe('AgentDefinitionV1', () => {
 		)
 		expect(
 			AgentDefinitionV1.safeParse({ ...minimal, loop: { sendReasoning: 'yes' } }).success,
+		).toBe(false)
+	})
+
+	it('defaults session.mediaEviction to true and accepts explicit false', () => {
+		expect(parseDefinition(minimal).session.mediaEviction).toBe(true)
+		expect(
+			parseDefinition({ ...minimal, session: { mediaEviction: false } }).session.mediaEviction,
+		).toBe(false)
+		expect(
+			AgentDefinitionV1.safeParse({ ...minimal, session: { mediaEviction: 'yes' } }).success,
 		).toBe(false)
 	})
 

@@ -131,6 +131,8 @@ export const AgentDefinitionV1 = z
 				overflowGuardTokens: z
 					.union([z.literal(0), z.number().int().min(8_000).max(2_000_000)])
 					.default(100_000),
+				/** Think's `mediaEviction`: aged media leaves the conversation and is kept as a Workspace file. */
+				mediaEviction: z.boolean().default(true),
 				/**
 				 * Retired with the hand-rolled reported-token trigger. Definitions saved before native
 				 * compaction (and exported files from then) carry it, so it is still accepted; nothing reads

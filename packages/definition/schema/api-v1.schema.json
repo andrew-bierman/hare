@@ -602,6 +602,10 @@
 										}
 									]
 								},
+								"mediaEviction": {
+									"default": true,
+									"type": "boolean"
+								},
 								"trigger": {
 									"type": "string",
 									"enum": ["reported", "estimate"]
@@ -611,7 +615,8 @@
 								"compaction",
 								"compactAfterTokens",
 								"keepRecentTokens",
-								"overflowGuardTokens"
+								"overflowGuardTokens",
+								"mediaEviction"
 							],
 							"additionalProperties": false
 						},
@@ -1508,6 +1513,10 @@
 														}
 													]
 												},
+												"mediaEviction": {
+													"default": true,
+													"type": "boolean"
+												},
 												"trigger": {
 													"type": "string",
 													"enum": ["reported", "estimate"]
@@ -1517,7 +1526,8 @@
 												"compaction",
 												"compactAfterTokens",
 												"keepRecentTokens",
-												"overflowGuardTokens"
+												"overflowGuardTokens",
+												"mediaEviction"
 											],
 											"additionalProperties": false
 										},

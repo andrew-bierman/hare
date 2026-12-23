@@ -1,6 +1,9 @@
 import { AgentDefinitionV1, type AgentDefinition, parseDefinition } from '@hare/definition'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { LOOP_FIELDS } from '../src/lib/agent-loop-settings'
+import { SwitchFieldView } from '../src/components/settings-fields'
+import { LOOP_FIELDS, MEDIA_EVICTION_FIELD } from '../src/lib/agent-loop-settings'
 import { validateAgentDefinition } from '../src/lib/agent-settings-validation'
 import { scaledNumberInput } from '../src/lib/settings-number'
 
@@ -14,6 +17,11 @@ const base = parseDefinition(minimal)
 const withLoop = (loop: Partial<Pick<AgentDefinition['loop'], 'maxSteps' | 'stallTimeoutMs'>>) => ({
 	...base,
 	loop: { ...base.loop, ...loop },
+})
+
+const withSession = (session: Partial<Pick<AgentDefinition['session'], 'mediaEviction'>>) => ({
+	...base,
+	session: { ...base.session, ...session },
 })
 
 const fieldError = (value: AgentDefinition, name: string) =>
@@ -95,5 +103,72 @@ describe('agent settings loop fields', () => {
 		expect(fieldError(withLoop({ stallTimeoutMs: 1_800_001 }), 'loop.stallTimeoutMs')).toContain(
 			'<=1800000',
 		)
+	})
+})
+
+describe('agent settings media eviction field', () => {
+	it('matches the schema path, default, label, and hint', () => {
+		const defaults = parseDefinition(minimal)
+		expect(MEDIA_EVICTION_FIELD).toMatchObject({
+			name: 'session.mediaEviction',
+			label: 'Media eviction',
+			hint: 'Aged media leaves the conversation and is kept as a workspace file. Off keeps it in the conversation.',
+			defaultValue: defaults.session.mediaEviction,
+		})
+		expect(defaults.session.mediaEviction).toBe(true)
+	})
+
+	it('accepts the default and explicit false, and rejects a non-boolean with the schema message', () => {
+		expect(validateAgentDefinition({ value: base })).toBeUndefined()
+		expect(
+			validateAgentDefinition({ value: withSession({ mediaEviction: false }) }),
+		).toBeUndefined()
+
+		const invalid = withSession({ mediaEviction: 'yes' as unknown as boolean })
+		const error = fieldError(invalid, 'session.mediaEviction')
+		expect(error).toBeDefined()
+		expect(error).toBe(AgentDefinitionV1.safeParse(invalid).error?.issues[0]?.message)
+	})
+
+	it('renders the media eviction switch with label, helper text, and checked state', () => {
+		const on = renderToStaticMarkup(
+			createElement(SwitchFieldView, {
+				id: 'session-media-eviction',
+				label: MEDIA_EVICTION_FIELD.label,
+				hint: MEDIA_EVICTION_FIELD.hint,
+				checked: MEDIA_EVICTION_FIELD.defaultValue,
+			}),
+		)
+		expect(on).toContain('Media eviction')
+		expect(on).toContain(MEDIA_EVICTION_FIELD.hint)
+		expect(on).toContain('for="session-media-eviction"')
+		expect(on).toContain('role="switch"')
+		expect(on).toContain('aria-checked="true"')
+
+		const off = renderToStaticMarkup(
+			createElement(SwitchFieldView, {
+				id: 'session-media-eviction',
+				label: MEDIA_EVICTION_FIELD.label,
+				hint: MEDIA_EVICTION_FIELD.hint,
+				checked: false,
+			}),
+		)
+		expect(off).toContain('aria-checked="false"')
+	})
+
+	it('renders validation errors on the media eviction switch', () => {
+		const html = renderToStaticMarkup(
+			createElement(SwitchFieldView, {
+				id: 'session-media-eviction',
+				label: MEDIA_EVICTION_FIELD.label,
+				hint: MEDIA_EVICTION_FIELD.hint,
+				checked: true,
+				invalid: true,
+				errors: [{ message: 'Invalid input: expected boolean, received string' }],
+			}),
+		)
+		expect(html).toContain('data-invalid="true"')
+		expect(html).toContain('aria-invalid="true"')
+		expect(html).toContain('Invalid input: expected boolean, received string')
 	})
 })

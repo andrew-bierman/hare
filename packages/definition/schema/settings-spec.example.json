@@ -586,6 +586,17 @@
 					"integer": true
 				}
 			},
+			"session.mediaEviction": {
+				"type": "Toggle",
+				"props": {
+					"label": "Media eviction",
+					"hint": "Aged media leaves the conversation and is kept as a workspace file. Off keeps it in the conversation.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/session/mediaEviction"
+					}
+				}
+			},
 			"section-chat-2": {
 				"type": "Section",
 				"props": {
@@ -596,7 +607,8 @@
 					"session.compaction.enabled",
 					"session.compactAfterTokens",
 					"session.keepRecentTokens",
-					"session.overflowGuardTokens"
+					"session.overflowGuardTokens",
+					"session.mediaEviction"
 				]
 			},
 			"responseSchema": {
@@ -1107,7 +1119,8 @@
 					},
 					"compactAfterTokens": 80000,
 					"keepRecentTokens": 20000,
-					"overflowGuardTokens": 100000
+					"overflowGuardTokens": 100000,
+					"mediaEviction": true
 				},
 				"loop": {
 					"maxSteps": 20,
