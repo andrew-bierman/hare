@@ -1,6 +1,6 @@
 import { env, exports } from 'cloudflare:workers'
 import { connectInstanceName } from '@hare/data/connect'
-import type { HareSettingsResponse, McpServerStatus } from '@hare/definition'
+import { type HareSettingsResponse, type McpServerStatus, parseDefinition } from '@hare/definition'
 import {
 	base64UrlDecode,
 	decryptPushPayload,
@@ -19,7 +19,12 @@ import {
 	voiceAssistantTemplate,
 	webResearcherTemplate,
 } from '../../../packages/templates/src'
-import { formatModelChatError, turnOriginFor, withReasoningFallback } from '../src/hare-chat'
+import {
+	formatModelChatError,
+	subAgentDetachedConfig,
+	turnOriginFor,
+	withReasoningFallback,
+} from '../src/hare-chat'
 import {
 	ask,
 	CATALOG,
@@ -1861,6 +1866,95 @@ describe('Sub-agents', () => {
 			{ timeout: 5_000 },
 		)
 		ws.close()
+	})
+
+	it('passes onMilestones names and mode in detached config for a background sub-agent', () => {
+		const def = parseDefinition(
+			definition({
+				subAgents: {
+					agents: [
+						{
+							agentId: 'worker-1',
+							mode: 'background',
+							milestones: { names: ['plan', 'report'], mode: 'react' },
+						},
+					],
+				},
+			}),
+		)
+		const entry = def.subAgents.agents[0]!
+		expect(subAgentDetachedConfig(def, entry)).toEqual({
+			notify: true,
+			maxBudgetMs: def.subAgents.maxBudgetMs,
+			noProgressBudgetMs: def.subAgents.noProgressBudgetMs,
+			onMilestones: { names: ['plan', 'report'], mode: 'react' },
+		})
+	})
+
+	it('defaults sub-agent milestone mode to narrate when omitted', () => {
+		const def = parseDefinition(
+			definition({
+				subAgents: {
+					agents: [{ agentId: 'worker-1', mode: 'background', milestones: { names: ['plan'] } }],
+				},
+			}),
+		)
+		const entry = def.subAgents.agents[0]!
+		expect(subAgentDetachedConfig(def, entry).onMilestones).toEqual({
+			names: ['plan'],
+			mode: 'narrate',
+		})
+		// Even a raw entry whose mode was omitted defaults to narrate at runtime.
+		const raw = { ...entry, milestones: { names: ['plan'] } }
+		expect(subAgentDetachedConfig(def, raw).onMilestones).toEqual({
+			names: ['plan'],
+			mode: 'narrate',
+		})
+	})
+
+	it('omits onMilestones for wait sub-agents and empty or missing milestone names', () => {
+		const wait = parseDefinition(
+			definition({
+				subAgents: {
+					agents: [
+						{
+							agentId: 'worker-1',
+							mode: 'wait',
+							milestones: { names: ['plan'], mode: 'react' },
+						},
+					],
+				},
+			}),
+		)
+		expect(subAgentDetachedConfig(wait, wait.subAgents.agents[0]!)).not.toHaveProperty(
+			'onMilestones',
+		)
+
+		const empty = parseDefinition(
+			definition({
+				subAgents: {
+					agents: [
+						{
+							agentId: 'worker-1',
+							mode: 'background',
+							milestones: { names: [], mode: 'react' },
+						},
+					],
+				},
+			}),
+		)
+		expect(subAgentDetachedConfig(empty, empty.subAgents.agents[0]!)).not.toHaveProperty(
+			'onMilestones',
+		)
+
+		const omitted = parseDefinition(
+			definition({
+				subAgents: { agents: [{ agentId: 'worker-1', mode: 'background' }] },
+			}),
+		)
+		expect(subAgentDetachedConfig(omitted, omitted.subAgents.agents[0]!)).not.toHaveProperty(
+			'onMilestones',
+		)
 	})
 
 	it('refuses a child run when the ledger refuses and charges nothing for the child', async () => {
