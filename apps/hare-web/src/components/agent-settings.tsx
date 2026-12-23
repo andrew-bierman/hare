@@ -41,6 +41,7 @@ import { useCapResetText } from '@/components/local-time'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
 	Command,
 	CommandEmpty,
@@ -82,6 +83,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { agentsQuery } from '@/lib/agent-queries'
 import { saveAgentRequest } from '@/lib/agent-settings'
+import {
+	CONTEXT_BLOCK_LABEL_HINT,
+	contextBlockLabelProblem,
+	MAX_CONTEXT_BLOCKS,
+	nextContextBlock,
+} from '@/lib/context-blocks'
 import { effortLabel, PROVIDER_DEFAULT_TEXT } from '@hare/definition'
 import type { AgentSettings as Settings } from '@hare/core'
 import { formatMicroUsd, formatTokenPrice, mcpConnectTimeoutEffective } from '@/lib/format'
@@ -112,13 +119,30 @@ const voicePrice = (m: VoiceModel) =>
 		.map(([unit, micro]) => `${formatMicroUsd(micro)} ${unit}`)
 		.join(', ') || 'Price not listed'
 
-/** Field errors keyed by path, from the same schema the server parses with. */
+/** The field name TanStack Form mounts for a schema issue path, e.g. `blocks[0].label`. */
+function fieldName(path: ReadonlyArray<PropertyKey>) {
+	return path.reduce<string>((name, segment) => {
+		if (typeof segment === 'number') return `${name}[${segment}]`
+		const key = String(segment)
+		return name ? `${name}.${key}` : key
+	}, '')
+}
+
+/** Field errors keyed by path, from the same schema the server parses with plus block-label checks. */
 function validate({ value }: { value: AgentDefinition }) {
 	const parsed = AgentDefinitionV1.safeParse(value)
-	if (parsed.success) return undefined
-	return {
-		fields: Object.fromEntries(parsed.error.issues.map((i) => [i.path.join('.'), i.message])),
+	const fields: Record<string, string> = {}
+	if (!parsed.success) {
+		for (const issue of parsed.error.issues) {
+			const name = fieldName(issue.path)
+			if (!(name in fields)) fields[name] = issue.message
+		}
 	}
+	value.blocks.forEach((block, i) => {
+		const problem = contextBlockLabelProblem(value.blocks, block.label, i)
+		if (problem) fields[`blocks[${i}].label`] = problem
+	})
+	return Object.keys(fields).length > 0 ? { fields } : undefined
 }
 
 function ResponseSchemaField({
@@ -475,26 +499,94 @@ export function AgentSettingsForm({
 		</form.AppField>
 	)
 
-	const blocksSection =
-		definition.blocks.length > 0 ? (
-			<FieldSet disabled={disabled}>
-				<FieldLegend>Context blocks</FieldLegend>
-				<FieldGroup>
-					{definition.blocks.map((block, i) => (
-						<form.AppField key={block.label} name={`blocks[${i}].initial`}>
-							{(f) => (
-								<f.TextField
-									label={block.label}
-									hint={block.description || undefined}
-									multiline
-									rows={compact ? 3 : 4}
-								/>
-							)}
-						</form.AppField>
-					))}
-				</FieldGroup>
-			</FieldSet>
-		) : null
+	const blocksSection = (
+		<FieldSet disabled={disabled}>
+			<FieldLegend>Context blocks</FieldLegend>
+			<FieldDescription>
+				Extra named context blocks the agent tracks. Writable blocks can be updated by the agent
+				starting from their initial content; read-only blocks always contain the initial text. Up to{' '}
+				{MAX_CONTEXT_BLOCKS} blocks.
+			</FieldDescription>
+			<form.Field name="blocks" mode="array">
+				{(field) => (
+					<FieldGroup>
+						{field.state.value.map((block, i) => (
+							<Card key={i} size="sm">
+								<CardHeader>
+									<CardTitle>Block {i + 1}</CardTitle>
+									<CardAction>
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon"
+											disabled={disabled}
+											aria-label={`Remove block ${block.label || i + 1}`}
+											onClick={() => field.removeValue(i)}
+										>
+											<Trash2Icon />
+										</Button>
+									</CardAction>
+								</CardHeader>
+								<CardContent>
+									<FieldGroup>
+										<form.AppField name={`blocks[${i}].label`}>
+											{(f) => <f.TextField label="Label" hint={CONTEXT_BLOCK_LABEL_HINT} />}
+										</form.AppField>
+										<form.AppField name={`blocks[${i}].description`}>
+											{(f) => (
+												<f.TextField
+													label="Description"
+													hint="Tells the model what this block holds (max 200 characters)."
+												/>
+											)}
+										</form.AppField>
+										<form.AppField name={`blocks[${i}].maxTokens`}>
+											{(f) => (
+												<f.NumberField
+													label="Max tokens"
+													step={100}
+													hint="Per-block token cap (100–8,000; default 1,000)."
+												/>
+											)}
+										</form.AppField>
+										<form.AppField name={`blocks[${i}].writable`}>
+											{(f) => (
+												<f.SwitchField
+													label="Writable"
+													hint="On: the agent updates this block during the conversation. Off: read-only, always the initial content."
+												/>
+											)}
+										</form.AppField>
+										<form.AppField name={`blocks[${i}].initial`}>
+											{(f) => (
+												<f.TextField
+													label="Initial content"
+													hint="Starts as this text; read-only blocks always contain it."
+													multiline
+													rows={compact ? 3 : 4}
+												/>
+											)}
+										</form.AppField>
+									</FieldGroup>
+								</CardContent>
+							</Card>
+						))}
+						<Field orientation="horizontal">
+							<Button
+								type="button"
+								variant="outline"
+								disabled={disabled || field.state.value.length >= MAX_CONTEXT_BLOCKS}
+								onClick={() => field.pushValue(nextContextBlock(field.state.value))}
+							>
+								<PlusIcon />
+								Add block
+							</Button>
+						</Field>
+					</FieldGroup>
+				)}
+			</form.Field>
+		</FieldSet>
+	)
 
 	const toolsSection = (
 		<FieldSet disabled={disabled}>
@@ -802,12 +894,8 @@ export function AgentSettingsForm({
 							{instructionsField}
 						</FieldGroup>
 					</FieldSet>
-					{blocksSection && (
-						<>
-							<FieldSeparator />
-							{blocksSection}
-						</>
-					)}
+					<FieldSeparator />
+					{blocksSection}
 					<FieldSeparator />
 					<FieldSet disabled={disabled}>
 						<FieldLegend>Model</FieldLegend>
@@ -955,12 +1043,8 @@ export function AgentSettingsForm({
 								</form.AppField>
 							</FieldGroup>
 						</FieldSet>
-						{blocksSection && (
-							<>
-								<FieldSeparator className="my-6" />
-								{blocksSection}
-							</>
-						)}
+						<FieldSeparator className="my-6" />
+						{blocksSection}
 						<FieldSeparator className="my-6" />
 						<FieldSet disabled={disabled}>
 							<FieldLegend>Conversation</FieldLegend>

@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 44 |
-| `partial` | 1 |
+| `exposed` | 45 |
+| `partial` | 0 |
 | `planned` | 31 |
 | `proposed` | 6 |
 | `platform` | 98 |
 | `excluded` | 21 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **44 / 82 (53.7%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **45 / 82 (54.9%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -77,7 +77,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `Think.getConfig` | — | — | excluded (hare reads the active `AgentDefinitionV1` version from D1 each turn) |
 | `Think.getSkills` | `skills` (proposed) | — | planned C-code (skill catalog out of scope until extension tier) |
 | `Think.getSkillScriptRunner` | — | — | planned C-code (sandboxed skill script runner) |
-| `Think.configureContext` | `instructions`, `memory.enabled`, `memory.maxTokens`, `blocks` | Chat tab → Instructions, Memory, Context blocks (`blocks[i].initial` only when blocks exist); Memory tab | partial: `instructions` & `memory.*` exposed; `blocks[i].initial` renders for pre-existing template blocks, **no UI to add/remove blocks or edit `maxTokens`/`writable`** |
+| `Think.configureContext` | `instructions`, `memory.enabled`, `memory.maxTokens`, `blocks` | Chat tab → Instructions, Memory, Context blocks (add/remove up to 4 blocks; `label`, `description`, `maxTokens`, `writable`, `initial`; also in the compact Configure sheet); Memory tab | exposed (`blocks` edited with schema bounds and hints; reserved labels `role`/`memory` rejected by the form; writable blocks are agent-updated state and read-only blocks are fixed provider content; not yet in `settings-spec.ts`) |
 | `Think.getExtensions` | `extensions` (proposed) | — | planned C-code (sandboxed Dynamic Worker extensions) |
 | `Think.getActions` | — | — | planned C-workflows / C-code (Think `Action` ledger not wired; A14 tool approvals use AI SDK `tool.needsApproval`) |
 | `Think.authorizeTurn` | — | — | platform (hare authorizes WebSocket connect tokens via org/member JWT and gates turns via the D1 ledger) |
@@ -280,7 +280,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `Think.getConfig` | `excluded` | `user's own worker via hare-connect` | Read per-DO `getConfig()` in a BYO `Think` Worker. |
 | `Think.getSkills` | `planned` | `sandboxed code` | Declarative/R2 skill sources and `agents/skills` land with `C-code` (instructions or MCP tools cover simple cases today). |
 | `Think.getSkillScriptRunner` | `planned` | `sandboxed code` | Sandboxed Dynamic Worker script execution for skills lands in `C-code`. |
-| `Think.configureContext` | `partial` | `declarative` | Define `blocks` (`label`, `description`, `maxTokens`, `writable`, `initial`) in `AgentDefinitionV1` via `/api/v1` or `/mcp` `saveAgentVersion`. |
 | `Think.getExtensions` | `planned` | `sandboxed code` | Dynamic Worker `ExtensionConfig` modules (`tools` + lifecycle `hooks`) land in `C-code`. |
 | `Think.getActions` | `planned` | `user's own worker via hare-connect` | Register keyed `Action` handlers on a BYO `Think` Worker (or expose idempotent tools via custom MCP). |
 | `Think.authorizeTurn` | `platform` | `user's own worker via hare-connect` | Implement custom `authorizeTurn` grants on a BYO `Think` Worker using `hare-connect` JWT verification. |
