@@ -216,6 +216,7 @@ test('tool approval controls save Off, Ask and Always, and keep the mode of a to
 	for (const name of ['Web search', 'Web fetch', 'Reminders', 'History search'])
 		await expect(tool(name)).toHaveText('Always')
 	await expect(tool('Workspace')).toHaveText('Off')
+	await expect(tool('Browser')).toHaveText('Off')
 
 	// Ask then Off: the tool is hidden, and Ask stays stored for when it is turned on again.
 	await choose('Web search', 'Ask')
@@ -242,6 +243,7 @@ test('tool approval controls save Off, Ask and Always, and keep the mode of a to
 		reminders: true,
 		historySearch: true,
 		workspace: true,
+		browser: false,
 	})
 	expect(saved.body.definition.tools.approval).toEqual({
 		webSearch: 'ask',
@@ -249,6 +251,7 @@ test('tool approval controls save Off, Ask and Always, and keep the mode of a to
 		reminders: 'always',
 		historySearch: 'always',
 		workspace: 'always',
+		browser: 'ask',
 	})
 
 	await page.reload()
@@ -258,6 +261,7 @@ test('tool approval controls save Off, Ask and Always, and keep the mode of a to
 	await expect(tool('Reminders')).toHaveText('Always')
 	await expect(tool('History search')).toHaveText('Always')
 	await expect(tool('Workspace')).toHaveText('Always')
+	await expect(tool('Browser')).toHaveText('Off')
 })
 
 test('an MCP header secret is set, rotated and cleared without ever being shown again', async ({
