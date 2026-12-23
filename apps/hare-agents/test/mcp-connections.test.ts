@@ -343,6 +343,8 @@ describe('HareChat MCP static header secrets', () => {
 			expect(status[0]?.error).toBeTruthy()
 			expect(JSON.stringify(status)).not.toContain(secret)
 			expect(logged.join('\n')).not.toContain(secret)
+			// The spy really saw the connection failure before checking it was redacted.
+			expect(logged.join('\n')).toContain('MCP server protected')
 			// The decrypted value really was sent; the server rejected it.
 			expect(headerServer.requestHeaders.at(-1)?.authorization).toBe(secret)
 		} finally {
@@ -384,6 +386,7 @@ describe('HareChat MCP static header secrets', () => {
 				expect(status[0]?.state, testCase.name).not.toBe('ready')
 				expect(JSON.stringify(status), testCase.name).not.toContain(secret)
 				expect(logged.join('\n'), testCase.name).not.toContain(secret)
+				expect(logged.join('\n'), testCase.name).toContain('MCP server protected')
 			} finally {
 				restore()
 			}
