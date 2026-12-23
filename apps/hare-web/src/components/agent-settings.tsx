@@ -36,7 +36,7 @@ import { AgentWebhooks } from '@/components/agent-webhooks'
 import { McpConnection } from '@/components/mcp-connections'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
 import { SchedulesSection } from '@/components/schedules-section'
-import { useAppForm } from '@/components/settings-fields'
+import { SwitchFieldView, useAppForm } from '@/components/settings-fields'
 import { useCapResetText } from '@/components/local-time'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -84,8 +84,17 @@ import { Textarea } from '@/components/ui/textarea'
 import { agentsQuery } from '@/lib/agent-queries'
 import { LOOP_FIELDS, MEDIA_EVICTION_FIELD } from '@/lib/agent-loop-settings'
 import {
+	ANTHROPIC_THINKING_BUDGET_MAX,
+	ANTHROPIC_THINKING_BUDGET_MIN,
+	GOOGLE_THINKING_BUDGET_MAX,
+	GOOGLE_THINKING_BUDGET_MIN,
 	MAX_STOP_SEQUENCES,
 	normalizeStopSequences,
+	OPENAI_TEXT_VERBOSITY_LEVELS,
+	PROVIDER_OPTIONS_FIELD_NAME,
+	PROVIDER_OPTIONS_HINT,
+	providerOptionsFieldErrors,
+	providerOptionsVendor,
 	STOP_SEQUENCES_HINT,
 	stopSequenceProblem,
 } from '@/lib/agent-sampling'
@@ -321,6 +330,179 @@ export function StopSequencesFieldView({
 	)
 }
 
+export interface ProviderOptionsFieldViewProps {
+	modelId: string
+	value: AgentDefinition['model']['providerOptions']
+	disabled?: boolean
+	onChange: (next: AgentDefinition['model']['providerOptions']) => void
+}
+
+/** Presentational vendor provider-options control, gated by `modelProviderOf(modelId)`. */
+export function ProviderOptionsFieldView({
+	modelId,
+	value,
+	disabled = false,
+	onChange,
+}: ProviderOptionsFieldViewProps) {
+	const vendor = providerOptionsVendor(modelId)
+	const errors = providerOptionsFieldErrors(value)
+	const errorFor = (path: string) => errors[`${PROVIDER_OPTIONS_FIELD_NAME}.${path}`]
+
+	function updateAnthropic(
+		patch: Partial<AgentDefinition['model']['providerOptions']['anthropic']>,
+	) {
+		onChange({ ...value, anthropic: { ...value.anthropic, ...patch } })
+	}
+
+	function updateOpenai(patch: Partial<AgentDefinition['model']['providerOptions']['openai']>) {
+		onChange({ ...value, openai: { ...value.openai, ...patch } })
+	}
+
+	function updateGoogle(patch: Partial<AgentDefinition['model']['providerOptions']['google']>) {
+		onChange({ ...value, google: { ...value.google, ...patch } })
+	}
+
+	const numberValue = (next: string): number | null => {
+		const raw = next.trim()
+		if (raw === '') return null
+		const parsed = Number(raw)
+		return Number.isFinite(parsed) ? parsed : null
+	}
+
+	const anthropicError = errorFor('anthropic.thinkingBudgetTokens')
+	const parallelToolCallsError = errorFor('openai.parallelToolCalls')
+	const textVerbosityError = errorFor('openai.textVerbosity')
+	const googleError = errorFor('google.thinkingBudget')
+
+	return (
+		<div className="mt-4 flex flex-col gap-3" data-provider-options-vendor={vendor ?? 'none'}>
+			<div>
+				<FieldLabel>Provider options</FieldLabel>
+				<FieldDescription>{PROVIDER_OPTIONS_HINT}</FieldDescription>
+			</div>
+			{vendor === null && (
+				<FieldDescription>
+					{modelId} does not accept vendor provider options; its provider defaults apply.
+				</FieldDescription>
+			)}
+			{vendor === 'anthropic' && (
+				<Field data-invalid={!!anthropicError}>
+					<FieldLabel htmlFor="provider-options-anthropic-thinkingBudgetTokens">
+						Anthropic thinking budget (tokens)
+					</FieldLabel>
+					<Input
+						id="provider-options-anthropic-thinkingBudgetTokens"
+						type="number"
+						inputMode="numeric"
+						min={ANTHROPIC_THINKING_BUDGET_MIN}
+						max={ANTHROPIC_THINKING_BUDGET_MAX}
+						step={1}
+						placeholder="provider-default"
+						value={
+							value.anthropic.thinkingBudgetTokens === null
+								? ''
+								: String(value.anthropic.thinkingBudgetTokens)
+						}
+						aria-invalid={!!anthropicError}
+						disabled={disabled}
+						onChange={(e) => updateAnthropic({ thinkingBudgetTokens: numberValue(e.target.value) })}
+					/>
+					<FieldDescription>
+						Extended thinking token budget for Anthropic models, 1024–64000. Leave blank for
+						provider default.
+					</FieldDescription>
+					{anthropicError && <FieldError>{anthropicError}</FieldError>}
+				</Field>
+			)}
+			{vendor === 'openai' && (
+				<>
+					<div>
+						<SwitchFieldView
+							id="provider-options-openai-parallelToolCalls"
+							label="Parallel tool calls"
+							hint="On lets OpenAI run multiple tool calls in parallel. Off disables them; reset to return to provider default."
+							checked={value.openai.parallelToolCalls ?? false}
+							onCheckedChange={(checked) => updateOpenai({ parallelToolCalls: checked })}
+							disabled={disabled}
+							invalid={!!parallelToolCallsError}
+							errors={parallelToolCallsError ? [{ message: parallelToolCallsError }] : undefined}
+						/>
+						{value.openai.parallelToolCalls !== null && (
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								disabled={disabled}
+								onClick={() => updateOpenai({ parallelToolCalls: null })}
+							>
+								Use provider default for parallel tool calls
+							</Button>
+						)}
+					</div>
+					<Field data-invalid={!!textVerbosityError}>
+						<FieldLabel htmlFor="provider-options-openai-textVerbosity">
+							OpenAI text verbosity
+						</FieldLabel>
+						<select
+							id="provider-options-openai-textVerbosity"
+							className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive md:text-sm dark:bg-input/30"
+							value={value.openai.textVerbosity ?? ''}
+							aria-invalid={!!textVerbosityError}
+							disabled={disabled}
+							onChange={(e) =>
+								updateOpenai({
+									textVerbosity:
+										e.target.value === ''
+											? null
+											: (e.target
+													.value as AgentDefinition['model']['providerOptions']['openai']['textVerbosity']),
+								})
+							}
+						>
+							<option value="">Provider default</option>
+							{OPENAI_TEXT_VERBOSITY_LEVELS.map((level) => (
+								<option key={level} value={level}>
+									{level.charAt(0).toUpperCase() + level.slice(1)}
+								</option>
+							))}
+						</select>
+						<FieldDescription>
+							Response verbosity for OpenAI models: low, medium, or high. Leave as provider default
+							to let the provider decide.
+						</FieldDescription>
+						{textVerbosityError && <FieldError>{textVerbosityError}</FieldError>}
+					</Field>
+				</>
+			)}
+			{vendor === 'google' && (
+				<Field data-invalid={!!googleError}>
+					<FieldLabel htmlFor="provider-options-google-thinkingBudget">
+						Google thinking budget (tokens)
+					</FieldLabel>
+					<Input
+						id="provider-options-google-thinkingBudget"
+						type="number"
+						inputMode="numeric"
+						min={GOOGLE_THINKING_BUDGET_MIN}
+						max={GOOGLE_THINKING_BUDGET_MAX}
+						step={1}
+						placeholder="provider-default"
+						value={value.google.thinkingBudget === null ? '' : String(value.google.thinkingBudget)}
+						aria-invalid={!!googleError}
+						disabled={disabled}
+						onChange={(e) => updateGoogle({ thinkingBudget: numberValue(e.target.value) })}
+					/>
+					<FieldDescription>
+						Thinking token budget for Google models, 0–32768. Use 0 to disable thinking, or leave
+						blank for provider default.
+					</FieldDescription>
+					{googleError && <FieldError>{googleError}</FieldError>}
+				</Field>
+			)}
+		</div>
+	)
+}
+
 export function AgentSettingsForm({
 	settings,
 	userId,
@@ -442,9 +624,10 @@ export function AgentSettingsForm({
 							fallbackId: s.values.model.fallbackId,
 							sessionAffinity: s.values.model.sessionAffinity,
 							sampling: s.values.model.sampling,
+							providerOptions: s.values.model.providerOptions,
 						})}
 					>
-						{({ modelId, fallbackId, sessionAffinity, sampling }) => {
+						{({ modelId, fallbackId, sessionAffinity, sampling, providerOptions }) => {
 							const caching = effectivePromptCaching({ modelId, sessionAffinity })
 							const chatModel = options.chat.find((m) => m.id === modelId)
 							const chatEff = effectiveSampling({
@@ -583,6 +766,12 @@ export function AgentSettingsForm({
 											</p>
 										)}
 									</Field>
+									<ProviderOptionsFieldView
+										modelId={modelId}
+										value={providerOptions}
+										disabled={disabled}
+										onChange={(next) => form.setFieldValue('model.providerOptions', next)}
+									/>
 								</>
 							)
 						}}
