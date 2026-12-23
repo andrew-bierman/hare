@@ -3,11 +3,16 @@ import { treaty } from '@elysiajs/eden'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as apiClientModule from '../src/lib/api-client'
 import {
+	deleteMcpHeaderSecret,
 	deleteSecret,
+	getMcpHeaderSecretStatus,
 	getSecretStatus,
+	mcpHeaderSecretQueryKey,
+	mcpHeaderSecretsQueryKey,
 	mcpServerSecretQuery,
 	mcpServerSecretQueryKey,
 	mcpServerSecretsQueryKey,
+	putMcpHeaderSecret,
 	putSecret,
 } from '../src/lib/mcp-header-secrets'
 
@@ -172,5 +177,17 @@ describe('MCP header secret client helpers', () => {
 		const data = await query.queryFn?.({} as never)
 		expect(data).toEqual(body)
 		expect(state.requests).toEqual([{ url: `${BASE}/${SECRET_PATH}`, method: 'GET', body: null }])
+	})
+})
+
+describe('MCP header secret client alias exports', () => {
+	it('re-exports the helper aliases used by the MCP settings control', () => {
+		expect(mcpHeaderSecretQueryKey(ORG, AGENT, SERVER)).toEqual(
+			mcpServerSecretQueryKey(ORG, AGENT, SERVER),
+		)
+		expect(mcpHeaderSecretsQueryKey(ORG, AGENT)).toEqual(mcpServerSecretsQueryKey(ORG, AGENT))
+		expect(putMcpHeaderSecret).toBe(putSecret)
+		expect(deleteMcpHeaderSecret).toBe(deleteSecret)
+		expect(getMcpHeaderSecretStatus).toBe(getSecretStatus)
 	})
 })

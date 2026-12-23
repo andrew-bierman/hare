@@ -73,3 +73,13 @@ export async function deleteSecret(
 	const { secret } = await secretTarget(orgId, agentId, serverName)
 	return unwrap(await secret.delete())
 }
+
+// Short aliases for callers that name the helpers after the resource ("McpHeaderSecret...").
+export type McpHeaderSecretStatus = McpServerSecretStatus
+export type McpHeaderSecretInput = McpServerSecretInput
+export const mcpHeaderSecretsQueryKey = mcpServerSecretsQueryKey
+export const mcpHeaderSecretQueryKey = mcpServerSecretQueryKey
+export const mcpHeaderSecretQuery = mcpServerSecretQuery
+export const getMcpHeaderSecretStatus = getSecretStatus
+export const putMcpHeaderSecret = putSecret
+export const deleteMcpHeaderSecret = deleteSecret
