@@ -36,6 +36,7 @@ import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
 import { AgentWebhooks } from '@/components/agent-webhooks'
 import { McpConnection } from '@/components/mcp-connections'
+import { McpHeaderSecretControl } from '@/components/mcp-header-secrets'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
 import { SchedulesSection } from '@/components/schedules-section'
 import { SwitchFieldView, useAppForm } from '@/components/settings-fields'
@@ -1134,6 +1135,9 @@ export function AgentSettingsForm({
 									<Suspense fallback={<Skeleton className="h-16 w-full" />}>
 										<HareAgentProvider agentId={agent.id} userId={userId}>
 											<McpServerList
+												orgId={orgId}
+												agentId={agent.id}
+												canEdit={canEdit}
 												servers={field.state.value}
 												saved={definition.mcp.servers}
 												disabled={disabled}
@@ -1747,6 +1751,9 @@ export function McpTransportSelectView({
 
 /** The form's servers, each with this member's connection to it once saved. */
 function McpServerList({
+	orgId,
+	agentId,
+	canEdit,
 	servers,
 	saved,
 	disabled,
@@ -1754,6 +1761,9 @@ function McpServerList({
 	onTransportChange,
 	onRemove,
 }: {
+	orgId: string
+	agentId: string
+	canEdit: boolean
 	servers: McpServer[]
 	saved: McpServer[]
 	disabled: boolean
@@ -1772,55 +1782,72 @@ function McpServerList({
 				const status = isSaved ? statuses.data?.find((s) => s.name === server.name) : undefined
 				const approval = server.approval ?? 'auto'
 				return (
-					<Item key={server.name} variant="outline" size="sm">
-						<ItemContent className="min-w-0">
-							<ItemTitle>{server.name}</ItemTitle>
-							<ItemDescription className="truncate">{status?.error ?? server.url}</ItemDescription>
-							<ItemDescription className="text-xs">{mcpApprovalHint(approval)}</ItemDescription>
-						</ItemContent>
-						<ItemActions>
-							<McpTransportSelectView
-								value={server.transport ?? 'auto'}
+					<div key={server.name} className="flex flex-col">
+						<Item variant="outline" size="sm">
+							<ItemContent className="min-w-0">
+								<ItemTitle>{server.name}</ItemTitle>
+								<ItemDescription className="truncate">
+									{status?.error ?? server.url}
+								</ItemDescription>
+								<ItemDescription className="text-xs">{mcpApprovalHint(approval)}</ItemDescription>
+							</ItemContent>
+							<ItemActions>
+								<McpTransportSelectView
+									value={server.transport ?? 'auto'}
+									disabled={disabled}
+									ariaLabel={`Transport for ${server.name}`}
+									onChange={(transport) => onTransportChange(i, transport)}
+								/>
+								<Select
+									disabled={disabled}
+									value={approval}
+									onValueChange={(value) => onApprovalChange(i, value as McpApprovalMode)}
+								>
+									<SelectTrigger className="w-28" aria-label={`Approval for ${server.name}`}>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="auto">Auto</SelectItem>
+										<SelectItem value="always">Always</SelectItem>
+										<SelectItem value="ask">Ask</SelectItem>
+										<SelectItem value="never">Never</SelectItem>
+									</SelectContent>
+								</Select>
+								{!isSaved ? (
+									<Badge variant="outline">Not saved</Badge>
+								) : status ? (
+									<McpConnection status={status} />
+								) : statuses.isError ? (
+									<Badge variant="destructive">Unavailable</Badge>
+								) : (
+									<Spinner />
+								)}
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon"
+									disabled={disabled}
+									aria-label={`Remove ${server.name}`}
+									onClick={() => onRemove(i)}
+								>
+									<Trash2Icon />
+								</Button>
+							</ItemActions>
+						</Item>
+						{isSaved ? (
+							<McpHeaderSecretControl
+								orgId={orgId}
+								agentId={agentId}
+								serverName={server.name}
+								editable={canEdit}
 								disabled={disabled}
-								ariaLabel={`Transport for ${server.name}`}
-								onChange={(transport) => onTransportChange(i, transport)}
 							/>
-							<Select
-								disabled={disabled}
-								value={approval}
-								onValueChange={(value) => onApprovalChange(i, value as McpApprovalMode)}
-							>
-								<SelectTrigger className="w-28" aria-label={`Approval for ${server.name}`}>
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="auto">Auto</SelectItem>
-									<SelectItem value="always">Always</SelectItem>
-									<SelectItem value="ask">Ask</SelectItem>
-									<SelectItem value="never">Never</SelectItem>
-								</SelectContent>
-							</Select>
-							{!isSaved ? (
-								<Badge variant="outline">Not saved</Badge>
-							) : status ? (
-								<McpConnection status={status} />
-							) : statuses.isError ? (
-								<Badge variant="destructive">Unavailable</Badge>
-							) : (
-								<Spinner />
-							)}
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								disabled={disabled}
-								aria-label={`Remove ${server.name}`}
-								onClick={() => onRemove(i)}
-							>
-								<Trash2Icon />
-							</Button>
-						</ItemActions>
-					</Item>
+						) : (
+							<p className="mt-2 text-xs text-muted-foreground">
+								Save this server to configure a static HTTP header secret.
+							</p>
+						)}
+					</div>
 				)
 			})}
 		</ItemGroup>
