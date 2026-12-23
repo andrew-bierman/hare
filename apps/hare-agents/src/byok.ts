@@ -16,7 +16,7 @@
 import { createAnthropic } from '@ai-sdk/anthropic'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
-import type { LanguageModel } from 'ai'
+import type { LanguageModelV4 } from '@ai-sdk/provider'
 import { modelProviderOf } from '@hare/definition'
 
 /** Providers that take a customer key. Workers AI (`@cf/*`) and other authors never do. */
@@ -98,7 +98,7 @@ export function buildVendorModel(
 	provider: ByokProvider,
 	modelId: string,
 	apiKey: string,
-): LanguageModel {
+): LanguageModelV4 {
 	const id = vendorModelId(modelId)
 	switch (provider) {
 		case 'anthropic':

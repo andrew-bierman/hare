@@ -28,6 +28,7 @@ import {
 	memberRoleForOrg,
 	notifyUser,
 	offeredModels,
+	getOrgProviderKey,
 	getOrgProviderKeyForRequest,
 	type Refusal,
 	type SpendGateDecision,
@@ -145,9 +146,7 @@ import {
 } from 'ai'
 import { z } from 'zod'
 import {
-	type ByokKeyState,
 	buildVendorModel,
-	ByokError,
 	byokProviderOf,
 	resolveByokLeg,
 	type ByokLeg,
@@ -898,9 +897,10 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
-	 * Resolves BYOK legs for `modelIds` against the org's stored keys, fail-closed: a missing,
-	 * revoked, or invalid key throws a `ByokError` before any model call, so the turn never falls
-	 * through to Unified Billing credits. Non-BYOK models resolve as credits without a lookup.
+	 * Resolves BYOK legs for `modelIds` against the org's stored keys, fail-closed: once an org
+	 * has a key for a provider, a missing, revoked, or invalid key throws a `ByokError` before
+	 * any model call, so the turn never falls through to Unified Billing credits. An org with
+	 * no stored key for a provider runs on credits, as before.
 	 */
 	async #resolveByokLegs(
 		orgId: string,
@@ -908,11 +908,27 @@ export class HareChat extends VoiceThink<Env> {
 	): Promise<Map<string, ByokLeg>> {
 		const db = createDb(this.env.DB)
 		const kek = this.env.BYOK_KEK ?? this.env.WEBHOOK_KEK
-		const lookup = async (provider: ByokProvider): Promise<ByokKeyState> =>
-			getOrgProviderKeyForRequest(db, { organizationId: orgId, provider, kek: kek ?? '' })
 		const resolved = new Map<string, ByokLeg>()
 		for (const id of modelIds) {
-			const leg = await resolveByokLeg(id, lookup)
+			const provider = byokProviderOf(id)
+			if (!provider) {
+				resolved.set(id, { kind: 'credits' })
+				this.#byokCache.set(id, { kind: 'credits' })
+				continue
+			}
+			const stored = await getOrgProviderKey(db, { organizationId: orgId, provider })
+			if (!stored) {
+				resolved.set(id, { kind: 'credits' })
+				this.#byokCache.set(id, { kind: 'credits' })
+				continue
+			}
+			const leg = await resolveByokLeg(id, async () =>
+				getOrgProviderKeyForRequest(db, {
+					organizationId: orgId,
+					provider,
+					kek: kek ?? '',
+				}),
+			)
 			resolved.set(id, leg)
 			this.#byokCache.set(id, leg)
 		}
@@ -971,7 +987,7 @@ export class HareChat extends VoiceThink<Env> {
 			// BYOK legs are vendor model objects with `vendorKey: "request"`: the org's key
 			// rides the request itself, ahead of Unified Billing in the gateway's credential order.
 			const vendor = buildVendorModel(byok.provider, id, byok.apiKey)
-			return ai(vendor as Exclude<LanguageModel, string>, {
+			return ai(vendor, {
 				headers: DEFAULT_GATEWAY_HEADERS,
 				vendorKey: 'request',
 				...(spec.sessionAffinity && { sessionAffinity: spec.sessionAffinity }),
@@ -1023,13 +1039,10 @@ export class HareChat extends VoiceThink<Env> {
 
 	override getModel(): LanguageModel {
 		const def = this.#loaded?.def ?? DEFAULTS
-		const byok = this.#cachedByok(def.model.id)
-		if (byokProviderOf(def.model.id) && !byok) {
-			// No async resolution has run for this model: fail closed rather than bill credits.
-			throw new ByokError(byokProviderOf(def.model.id)!, 'missing')
-		}
+		// `beforeTurn` resolves BYOK legs first; this sync path only reuses that resolution.
+		// With no resolution yet, run on credits (the pre-BYOK default).
 		return this.languageModel(
-			this.#spec(def.model.id, null, true, undefined, byok, this.#cachedByok(def.model.fallbackId)),
+			this.#spec(def.model.id, null, true, undefined, this.#cachedByok(def.model.id), this.#cachedByok(def.model.fallbackId)),
 		)
 	}
 

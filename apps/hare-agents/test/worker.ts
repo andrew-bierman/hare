@@ -282,6 +282,9 @@ export type AiRun = {
 		requestTimeoutMs?: number
 		metadata?: Record<string, string | number | boolean | null>
 	}
+	/** Provider-native (BYOK) calls, recorded with the headers the gateway forwarded. */
+	url?: string
+	headers?: Record<string, string>
 }
 
 /**
@@ -291,6 +294,49 @@ export type AiRun = {
 function fakeAiBinding(runs: AiRun[]) {
 	return {
 		aiGatewayLogId: null,
+		async fetch(input: RequestInfo | URL, init?: RequestInit) {
+			const url = String(input)
+			const headers: Record<string, string> = {}
+			new Headers(init?.headers).forEach((value, key) => {
+				headers[key] = value
+			})
+			runs.push({ model: url, url, headers })
+			if (url.includes('/anthropic/')) {
+				return Response.json({
+					id: 'msg_test',
+					type: 'message',
+					role: 'assistant',
+					model: 'test-claude',
+					content: [{ type: 'text', text: 'model:anthropic/test-claude' }],
+					stop_reason: 'end_turn',
+					usage: { input_tokens: 3, output_tokens: 2 },
+				})
+			}
+			if (url.includes('/google/')) {
+				return Response.json({
+					candidates: [
+						{
+							content: { parts: [{ text: 'model:google/test-gemini' }] },
+							finishReason: 'STOP',
+						},
+					],
+					usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 2 },
+				})
+			}
+			return Response.json({
+				id: 'chatcmpl-test',
+				object: 'chat.completion',
+				model: 'test-gpt',
+				choices: [
+					{
+						index: 0,
+						message: { role: 'assistant', content: 'model:openai/test-gpt' },
+						finish_reason: 'stop',
+					},
+				],
+				usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
+			})
+		},
 		async run(
 			model: string,
 			inputs: Record<string, unknown>,
@@ -482,7 +528,13 @@ export class HareChat extends ProductionHareChat {
 		const from = this.#runs.length
 		this.#production = true
 		try {
-			const { model } = await this.turnModel(turn)
+			let model: Exclude<LanguageModel, string>
+			try {
+				model = (await this.turnModel(turn)).model as Exclude<LanguageModel, string>
+			} catch (error) {
+				// Fail-closed BYOK resolution throws before any model call; surface it as the result.
+				return { runs: this.#runs.slice(from), error: String((error as Error).message), text: undefined }
+			}
 			const result = await (model as Exclude<LanguageModel, string>)
 				.doGenerate({
 					prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
