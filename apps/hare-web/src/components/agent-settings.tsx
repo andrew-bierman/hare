@@ -86,6 +86,12 @@ import { effortLabel, PROVIDER_DEFAULT_TEXT } from '@hare/definition'
 import type { AgentSettings as Settings } from '@hare/core'
 import { formatMicroUsd, formatTokenPrice, mcpConnectTimeoutEffective } from '@/lib/format'
 import { callQuery, HareAgentProvider, useHareAgent } from '@/lib/hare-chat'
+import {
+	keytermProblem,
+	keytermsEffectiveLabel,
+	MAX_KEYTERM_CHARS,
+	MAX_KEYTERMS,
+} from '@/lib/voice-keyterms'
 
 type ChatModel = Settings['options']['chat'][number]
 type VoiceModel = Settings['options']['tts'][number]
@@ -234,6 +240,7 @@ export function AgentSettingsForm({
 	const disabled = !canEdit || save.isPending
 	const compact = mode === 'compact'
 	const toolsId = useId()
+	const keytermsId = useId()
 
 	const modelFields = (
 		<FieldGroup>
@@ -629,6 +636,83 @@ export function AgentSettingsForm({
 								/>
 							)}
 						</form.AppField>
+						<Field>
+							<FieldLabel>Key terms</FieldLabel>
+							<FieldDescription>
+								Names or jargon that bias speech-to-text recognition. Up to {MAX_KEYTERMS} terms,{' '}
+								{MAX_KEYTERM_CHARS} characters each. Changes apply from the next call after saving.
+							</FieldDescription>
+							<form.Field name="voice.keyterms" mode="array">
+								{(field) => (
+									// `mode="array"` only re-renders when the list length changes, so subscribe to the
+									// values themselves to keep each row's text and validation message in step.
+									<form.Subscribe selector={(s) => s.values.voice.keyterms}>
+										{(keyterms) => (
+											<div className="flex flex-col gap-2">
+												{keyterms.map((term, i) => {
+													const problem = keytermProblem(term)
+													const label = `Key term ${i + 1}`
+													const id = `${keytermsId}-${i}`
+													return (
+														<Field key={i} data-invalid={!!problem}>
+															<FieldLabel htmlFor={id} className="sr-only">
+																{label}
+															</FieldLabel>
+															<div className="flex items-center gap-2">
+																<Input
+																	id={id}
+																	value={term}
+																	placeholder="e.g. Bierman, Hare, Nova-3"
+																	aria-invalid={!!problem}
+																	disabled={disabled}
+																	onChange={(e) => field.replaceValue(i, e.target.value)}
+																	onBlur={(e) => {
+																		field.handleBlur()
+																		const trimmed = e.target.value.trim()
+																		if (trimmed !== term) {
+																			field.replaceValue(i, trimmed)
+																		}
+																	}}
+																/>
+																<Button
+																	type="button"
+																	variant="ghost"
+																	size="icon"
+																	disabled={disabled}
+																	aria-label={`Remove key term ${i + 1}`}
+																	onClick={() => field.removeValue(i)}
+																>
+																	<Trash2Icon />
+																</Button>
+															</div>
+															{problem && <FieldError>{problem}</FieldError>}
+														</Field>
+													)
+												})}
+												<Field orientation="horizontal">
+													<Button
+														type="button"
+														variant="outline"
+														disabled={disabled || keyterms.length >= MAX_KEYTERMS}
+														onClick={() => field.pushValue('')}
+													>
+														<PlusIcon />
+														Add key term
+													</Button>
+												</Field>
+											</div>
+										)}
+									</form.Subscribe>
+								)}
+							</form.Field>
+							<form.Subscribe selector={(s) => s.values.voice.keyterms}>
+								{(keyterms) => (
+									<FieldDescription className="font-medium text-foreground/80">
+										{keytermsEffectiveLabel(keyterms)}
+									</FieldDescription>
+								)}
+							</form.Subscribe>
+						</Field>
 						<form.AppField name="voice.turnInstructions">
 							{(f) => <f.TextField label="Voice instructions" multiline rows={4} />}
 						</form.AppField>
