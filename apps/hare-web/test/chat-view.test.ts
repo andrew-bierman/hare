@@ -2,7 +2,10 @@ import type { UIMessage } from 'ai'
 import { describe, expect, it } from 'vitest'
 import {
 	awaitingOutput,
+	chatBusy,
+	chatErrorKind,
 	chatErrorText,
+	chatErrorVisibility,
 	connectionStatus,
 	queuedIdsFromFrame,
 	recentWindow,
@@ -79,5 +82,110 @@ describe('chat view', () => {
 		expect(chatErrorText(undefined)).toBe(
 			'Something went wrong on our side. Try again in a moment.',
 		)
+		expect(chatErrorKind('WebSocket closed mid-stream')).toBe('connection')
+		expect(chatErrorKind('cf-aig-request-timeout: 408 Request Timeout')).toBe('timeout')
+		expect(chatErrorKind('429 Too Many Requests')).toBe('rate-limit')
+		expect(chatErrorKind('502 Bad Gateway from AI Gateway')).toBe('provider')
+		expect(chatErrorKind('Out of credits: add credits to keep chatting.')).toBe('refusal')
+		expect(chatErrorKind('unexpected internal bug')).toBe('unknown')
+	})
+
+	it('keeps busy while server stream, tool continuation, or recovery is active even when status is a stale socket error', () => {
+		expect(chatBusy({ status: 'error', isStreaming: true })).toBe(true)
+		expect(chatBusy({ status: 'error', isServerStreaming: true })).toBe(true)
+		expect(chatBusy({ status: 'error', isRecovering: true })).toBe(true)
+		expect(chatBusy({ status: 'error', isToolContinuation: true })).toBe(true)
+		expect(chatBusy({ status: 'submitted' })).toBe(true)
+		expect(chatBusy({ status: 'streaming' })).toBe(true)
+		expect(chatBusy({ status: 'error' })).toBe(false)
+		expect(chatBusy({ status: 'ready' })).toBe(false)
+	})
+
+	it('hides a mid-reply socket error while the socket is not connected', () => {
+		const base = {
+			message: 'WebSocket closed mid-stream',
+			status: 'error',
+			isStreaming: false,
+			isServerStreaming: false,
+			isRecovering: false,
+		}
+		for (const connectionStatus of ['connecting', 'reconnecting', 'offline'] as const) {
+			const view = chatErrorVisibility({ ...base, connectionStatus })
+			expect(view.kind).toBe('connection')
+			expect(view.showError).toBe(false)
+			expect(view.hideTransientConnectionError).toBe(true)
+			expect(view.clearError).toBe(false)
+		}
+	})
+
+	it('hides and clears a mid-reply socket error once recovery, server streaming, or a replacement socket is active', () => {
+		const base = {
+			message: 'WebSocket closed mid-stream',
+			status: 'error',
+			connectionStatus: 'reconnecting' as const,
+		}
+		const recovering = chatErrorVisibility({ ...base, isRecovering: true })
+		expect(recovering.showError).toBe(false)
+		expect(recovering.hideTransientConnectionError).toBe(true)
+		expect(recovering.clearError).toBe(true)
+
+		const resuming = chatErrorVisibility({ ...base, isServerStreaming: true })
+		expect(resuming.showError).toBe(false)
+		expect(resuming.hideTransientConnectionError).toBe(true)
+		expect(resuming.clearError).toBe(true)
+
+		const streaming = chatErrorVisibility({ ...base, isStreaming: true })
+		expect(streaming.showError).toBe(false)
+		expect(streaming.clearError).toBe(true)
+
+		const replaced = chatErrorVisibility({
+			message: 'The connection to the agent closed mid-reply',
+			status: 'error',
+			connectionStatus: 'connected',
+			socketReplaced: true,
+		})
+		expect(replaced.showError).toBe(false)
+		expect(replaced.hideTransientConnectionError).toBe(true)
+		expect(replaced.clearError).toBe(true)
+	})
+
+	it('keeps genuine timeout, refusal, and provider errors visible when connected and idle', () => {
+		const base = {
+			status: 'error',
+			connectionStatus: 'connected' as const,
+			isStreaming: false,
+			isServerStreaming: false,
+			isRecovering: false,
+		}
+		const timeout = chatErrorVisibility({
+			...base,
+			message: 'cf-aig-request-timeout: 408 Request Timeout',
+		})
+		expect(timeout.kind).toBe('timeout')
+		expect(timeout.showError).toBe(true)
+		expect(timeout.hideTransientConnectionError).toBe(false)
+		expect(timeout.clearError).toBe(false)
+
+		const refusal = chatErrorVisibility({
+			...base,
+			message: 'Out of credits: add credits to keep chatting.',
+		})
+		expect(refusal.kind).toBe('refusal')
+		expect(refusal.showError).toBe(true)
+		expect(refusal.hideTransientConnectionError).toBe(false)
+		expect(refusal.clearError).toBe(false)
+
+		const provider = chatErrorVisibility({
+			...base,
+			message: '502 Bad Gateway from AI Gateway',
+		})
+		expect(provider.kind).toBe('provider')
+		expect(provider.showError).toBe(true)
+		expect(provider.hideTransientConnectionError).toBe(false)
+		expect(provider.clearError).toBe(false)
+
+		const rateLimit = chatErrorVisibility({ ...base, message: '429 Too Many Requests' })
+		expect(rateLimit.kind).toBe('rate-limit')
+		expect(rateLimit.showError).toBe(true)
 	})
 })
