@@ -10,8 +10,6 @@ export const Route = createFileRoute('/_app/account')({
 
 function AccountPage() {
 	const config = Route.useLoaderData()
-	// appleConfigured is computed by the server; tolerate an older server response without the flag.
-	const appleConfigured = (config as { appleConfigured?: boolean }).appleConfigured === true
 	return (
 		<>
 			<SiteHeader title="Account" />
@@ -24,7 +22,7 @@ function AccountPage() {
 				</div>
 				<LinkedAccounts
 					githubConfigured={config.githubConfigured}
-					appleConfigured={appleConfigured}
+					appleConfigured={config.appleConfigured}
 				/>
 			</div>
 		</>
