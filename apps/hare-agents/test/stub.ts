@@ -18,3 +18,5 @@ export const TOOL_CALL_PREFIX = 'call:'
 export const REASONING_WORD = 'think first'
 /** The stub model fails mid-turn with no fallback, so the turn ends in an error frame. */
 export const FAIL_WORD = 'fail this turn'
+/** The stub model keeps calling a tool on every step, unless the provider is told toolChoice is none. */
+export const TOOL_LOOP_WORD = 'loop tools until the step limit'
