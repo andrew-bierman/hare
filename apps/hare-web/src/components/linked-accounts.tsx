@@ -75,13 +75,17 @@ export function LinkedAccounts({
 	const [unlinking, setUnlinking] = useState<string | null>(null)
 
 	const loadAccounts = useCallback(async () => {
-		const result = await authClient.listAccounts()
-		if (result.error) {
-			setLoadError(result.error.message || 'Could not load linked accounts.')
-			return
+		try {
+			const result = await authClient.listAccounts()
+			if (result.error) {
+				setLoadError(result.error.message || 'Could not load linked accounts.')
+				return
+			}
+			setLoadError(null)
+			setAccounts(Array.isArray(result.data) ? result.data : [])
+		} catch (error) {
+			setLoadError(error instanceof Error ? error.message : 'Could not load linked accounts.')
 		}
-		setLoadError(null)
-		setAccounts(Array.isArray(result.data) ? result.data : [])
 	}, [])
 
 	useEffect(() => {
@@ -101,18 +105,25 @@ export function LinkedAccounts({
 	async function link(provider: LinkableProvider) {
 		setActionError(null)
 		setLinking(provider)
-		const result = await authClient.linkSocial({
-			provider,
-			callbackURL: '/account',
-			errorCallbackURL: '/account',
-		})
-		setLinking(null)
-		if (result.error) {
-			setActionError(result.error.message || `Could not link ${providerLabel(provider)}.`)
-			return
+		try {
+			const result = await authClient.linkSocial({
+				provider,
+				callbackURL: '/account',
+				errorCallbackURL: '/account',
+			})
+			if (result.error) {
+				setActionError(result.error.message || `Could not link ${providerLabel(provider)}.`)
+				return
+			}
+			// A successful link returns a provider URL and the client redirects; refresh otherwise.
+			await loadAccounts()
+		} catch (error) {
+			setActionError(
+				error instanceof Error ? error.message : `Could not link ${providerLabel(provider)}.`,
+			)
+		} finally {
+			setLinking(null)
 		}
-		// A successful link returns a provider URL and the client redirects; refresh otherwise.
-		await loadAccounts()
 	}
 
 	async function unlink(account: LinkedAccount) {
@@ -122,13 +133,20 @@ export function LinkedAccounts({
 			return
 		}
 		setUnlinking(account.id)
-		const result = await authClient.unlinkAccount({ accountId: account.id })
-		setUnlinking(null)
-		if (result.error) {
-			setActionError(result.error.message || 'Could not unlink that sign-in method.')
-			return
+		try {
+			const result = await authClient.unlinkAccount({ accountId: account.id })
+			if (result.error) {
+				setActionError(result.error.message || 'Could not unlink that sign-in method.')
+				return
+			}
+			await loadAccounts()
+		} catch (error) {
+			setActionError(
+				error instanceof Error ? error.message : 'Could not unlink that sign-in method.',
+			)
+		} finally {
+			setUnlinking(null)
 		}
-		await loadAccounts()
 	}
 
 	return (

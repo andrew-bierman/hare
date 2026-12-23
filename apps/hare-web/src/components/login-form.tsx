@@ -1,4 +1,5 @@
 // shadcn block login-03: GitHub OAuth always when configured; email/password enabled in self-host mode.
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { useState } from 'react'
@@ -30,6 +31,7 @@ export function LoginForm({
 	...props
 }: LoginFormProps) {
 	const navigate = useNavigate()
+	const queryClient = useQueryClient()
 	const [pending, setPending] = useState(false)
 	const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in')
 	const [name, setName] = useState('')
@@ -70,6 +72,7 @@ export function LoginForm({
 			setFormError(result.error.message || 'Authentication failed.')
 			return
 		}
+		queryClient.clear()
 		await navigate({ to: '/' })
 	}
 

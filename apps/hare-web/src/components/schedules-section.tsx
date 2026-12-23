@@ -5,6 +5,8 @@ import { ClientOnly } from '@tanstack/react-router'
 import { Suspense, useState } from 'react'
 import { toast } from 'sonner'
 import { NextRunTime } from '@/components/local-time'
+import { SectionErrorBoundary } from '@/components/route-fallbacks'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
 	Field,
@@ -38,6 +40,7 @@ export function SchedulesSection({
 	minIntervalMinutes: number
 	defaultTimezone: string
 }) {
+	const queryClient = useQueryClient()
 	const loading = <Skeleton className="h-40 w-full" />
 	return (
 		<FieldSet>
@@ -51,18 +54,25 @@ export function SchedulesSection({
 					Scheduled tasks are turned off for this agent. Turn them on and save to manage tasks.
 				</FieldDescription>
 			) : (
-				<ClientOnly fallback={loading}>
-					<Suspense fallback={loading}>
-						<HareAgentProvider agentId={agentId} userId={userId}>
-							<SchedulesEditor
-								canEdit={canEdit}
-								maxPerAgent={maxPerAgent}
-								minIntervalMinutes={minIntervalMinutes}
-								defaultTimezone={defaultTimezone}
-							/>
-						</HareAgentProvider>
-					</Suspense>
-				</ClientOnly>
+				<SectionErrorBoundary
+					title="Could not load scheduled tasks"
+					onReset={() =>
+						void queryClient.invalidateQueries({ queryKey: ['connect-token', agentId] })
+					}
+				>
+					<ClientOnly fallback={loading}>
+						<Suspense fallback={loading}>
+							<HareAgentProvider agentId={agentId} userId={userId}>
+								<SchedulesEditor
+									canEdit={canEdit}
+									maxPerAgent={maxPerAgent}
+									minIntervalMinutes={minIntervalMinutes}
+									defaultTimezone={defaultTimezone}
+								/>
+							</HareAgentProvider>
+						</Suspense>
+					</ClientOnly>
+				</SectionErrorBoundary>
 			)}
 		</FieldSet>
 	)
@@ -173,6 +183,13 @@ function SchedulesEditor({
 		<div className="space-y-4">
 			{query.isPending ? (
 				<Skeleton className="h-16 w-full" />
+			) : query.isError ? (
+				<Alert variant="destructive">
+					<AlertTitle>Could not load scheduled tasks</AlertTitle>
+					<AlertDescription>
+						{query.error instanceof Error ? query.error.message : 'Something went wrong.'}
+					</AlertDescription>
+				</Alert>
 			) : schedules.length === 0 ? (
 				<FieldDescription>No scheduled tasks yet.</FieldDescription>
 			) : (

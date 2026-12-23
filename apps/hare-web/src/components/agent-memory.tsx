@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly } from '@tanstack/react-router'
 import { Suspense, useId, useState } from 'react'
 import { toast } from 'sonner'
+import { SectionErrorBoundary } from '@/components/route-fallbacks'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
 	Field,
@@ -26,6 +28,7 @@ export function AgentMemory({
 	userId: string
 	enabled: boolean
 }) {
+	const queryClient = useQueryClient()
 	const loading = <Skeleton className="h-40 w-full" />
 	return (
 		<FieldSet>
@@ -37,13 +40,20 @@ export function AgentMemory({
 			{!enabled ? (
 				<FieldDescription>Memory is off for this agent (Chat tab).</FieldDescription>
 			) : (
-				<ClientOnly fallback={loading}>
-					<Suspense fallback={loading}>
-						<HareAgentProvider agentId={agentId} userId={userId}>
-							<MemoryEditor />
-						</HareAgentProvider>
-					</Suspense>
-				</ClientOnly>
+				<SectionErrorBoundary
+					title="Could not load memory"
+					onReset={() =>
+						void queryClient.invalidateQueries({ queryKey: ['connect-token', agentId] })
+					}
+				>
+					<ClientOnly fallback={loading}>
+						<Suspense fallback={loading}>
+							<HareAgentProvider agentId={agentId} userId={userId}>
+								<MemoryEditor />
+							</HareAgentProvider>
+						</Suspense>
+					</ClientOnly>
+				</SectionErrorBoundary>
 			)}
 		</FieldSet>
 	)
@@ -65,6 +75,16 @@ function MemoryEditor() {
 		onError: (error) => toast.error(error.message),
 	})
 	if (query.isPending) return <Skeleton className="h-40 w-full" />
+	if (query.isError) {
+		return (
+			<Alert variant="destructive">
+				<AlertTitle>Could not load memory</AlertTitle>
+				<AlertDescription>
+					{query.error instanceof Error ? query.error.message : 'Something went wrong.'}
+				</AlertDescription>
+			</Alert>
+		)
+	}
 	const value = draft ?? query.data ?? ''
 	return (
 		<FieldGroup>

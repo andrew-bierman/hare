@@ -1,6 +1,7 @@
 import { type ErrorComponentProps, Link, useRouter } from '@tanstack/react-router'
 import { FileQuestionIcon, TriangleAlertIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Component, type ReactNode, useEffect, useState } from 'react'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
 	Empty,
@@ -120,4 +121,50 @@ export function PendingPage() {
 			<Spinner className="size-6 text-muted-foreground" />
 		</div>
 	)
+}
+
+interface SectionErrorBoundaryProps {
+	title: string
+	onReset?: () => void
+	children: ReactNode
+}
+
+interface SectionErrorBoundaryState {
+	error: Error | null
+}
+
+/** Isolates optional async sections (e.g. Durable Object socket providers) so failures stay inline. */
+export class SectionErrorBoundary extends Component<
+	SectionErrorBoundaryProps,
+	SectionErrorBoundaryState
+> {
+	override state: SectionErrorBoundaryState = { error: null }
+
+	static getDerivedStateFromError(error: unknown): SectionErrorBoundaryState {
+		return { error: error instanceof Error ? error : new Error(String(error)) }
+	}
+
+	override render() {
+		if (!this.state.error) return this.props.children
+		return (
+			<Alert variant="destructive">
+				<TriangleAlertIcon />
+				<AlertTitle>{this.props.title}</AlertTitle>
+				<AlertDescription className="flex flex-col items-start gap-2">
+					<span>{this.state.error.message || 'Something went wrong.'}</span>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={() => {
+							this.props.onReset?.()
+							this.setState({ error: null })
+						}}
+					>
+						Try again
+					</Button>
+				</AlertDescription>
+			</Alert>
+		)
+	}
 }

@@ -144,6 +144,9 @@ export async function readAgentDefinition(options: {
 	role: OrgRole
 }) {
 	const row = await getAgentInOrg(options)
+	if (!row.definition) {
+		throw new OperationError('NOT_FOUND', 'This agent has no active definition version.')
+	}
 	const [version] = await options.db
 		.select({ number: max(agentVersions.number) })
 		.from(agentVersions)

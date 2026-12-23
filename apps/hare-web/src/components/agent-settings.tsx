@@ -35,6 +35,7 @@ import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
 import { AgentWebhooks } from '@/components/agent-webhooks'
 import { McpConnection } from '@/components/mcp-connections'
+import { SectionErrorBoundary } from '@/components/route-fallbacks'
 import { SchedulesSection } from '@/components/schedules-section'
 import { useAppForm } from '@/components/settings-fields'
 import { useCapResetText } from '@/components/local-time'
@@ -825,21 +826,28 @@ export function AgentSettingsForm({
 				{(field) => (
 					<FieldGroup>
 						{field.state.value.length > 0 && (
-							<ClientOnly fallback={<Skeleton className="h-16 w-full" />}>
-								<Suspense fallback={<Skeleton className="h-16 w-full" />}>
-									<HareAgentProvider agentId={agent.id} userId={userId}>
-										<McpServerList
-											servers={field.state.value}
-											saved={definition.mcp.servers}
-											disabled={disabled}
-											onApprovalChange={(i, approval) =>
-												form.setFieldValue(`mcp.servers[${i}].approval`, approval)
-											}
-											onRemove={(i) => field.removeValue(i)}
-										/>
-									</HareAgentProvider>
-								</Suspense>
-							</ClientOnly>
+							<SectionErrorBoundary
+								title="Could not load MCP server status"
+								onReset={() =>
+									void queryClient.invalidateQueries({ queryKey: ['connect-token', agent.id] })
+								}
+							>
+								<ClientOnly fallback={<Skeleton className="h-16 w-full" />}>
+									<Suspense fallback={<Skeleton className="h-16 w-full" />}>
+										<HareAgentProvider agentId={agent.id} userId={userId}>
+											<McpServerList
+												servers={field.state.value}
+												saved={definition.mcp.servers}
+												disabled={disabled}
+												onApprovalChange={(i, approval) =>
+													form.setFieldValue(`mcp.servers[${i}].approval`, approval)
+												}
+												onRemove={(i) => field.removeValue(i)}
+											/>
+										</HareAgentProvider>
+									</Suspense>
+								</ClientOnly>
+							</SectionErrorBoundary>
 						)}
 						{field.state.value.length < MAX_MCP_SERVERS && (
 							<AddMcpServer
@@ -1413,6 +1421,8 @@ function McpServerList({
 								<Badge variant="outline">Not saved</Badge>
 							) : status ? (
 								<McpConnection status={status} />
+							) : statuses.isError ? (
+								<Badge variant="destructive">Unavailable</Badge>
 							) : (
 								<Spinner />
 							)}

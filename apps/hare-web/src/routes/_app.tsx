@@ -1,14 +1,16 @@
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 import { AppShell } from '@/components/app-shell'
-import { getIsPlatformAdmin } from '@/lib/admin'
-import { getSession } from '@/lib/session'
+import { isPlatformAdminQuery } from '@/lib/admin'
+import { sessionQuery } from '@/lib/session'
 
 // The signed-in shell: the dashboard example's SidebarProvider + AppSidebar + SidebarInset.
 export const Route = createFileRoute('/_app')({
-	beforeLoad: async () => {
-		const session = await getSession()
+	beforeLoad: async ({ context }) => {
+		const session = await context.queryClient.ensureQueryData(sessionQuery)
 		if (!session) throw redirect({ to: '/sign-in', search: { error: undefined } })
-		const isPlatformAdmin = await getIsPlatformAdmin()
+		const isPlatformAdmin = await context.queryClient
+			.ensureQueryData(isPlatformAdminQuery)
+			.catch(() => false)
 		return { session, isPlatformAdmin }
 	},
 	component: AppLayout,
