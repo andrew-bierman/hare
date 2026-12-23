@@ -1,6 +1,8 @@
 import {
 	AgentDefinitionV1,
 	type AgentDefinition,
+	type McpTransportType,
+	MCP_TRANSPORT_TYPES,
 	ModelProviderOptions,
 	modelProviderOf,
 	parseDefinition,
@@ -9,7 +11,13 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import {
+	AddMcpServer,
 	blurStopSequenceEntry,
+	MCP_TRANSPORT_HINT,
+	MCP_TRANSPORT_OPTIONS,
+	McpTransportSelectView,
+	mcpServerFieldPath,
+	newMcpServer,
 	ProviderOptionsFieldView,
 	StopSequencesFieldView,
 } from '../src/components/agent-settings'
@@ -74,6 +82,11 @@ const withProviderOptions = (
 
 const fieldError = (value: AgentDefinition, name: string) =>
 	validateAgentDefinition({ value })?.fields[name]
+
+const withMcpServers = (servers: AgentDefinition['mcp']['servers']) => ({
+	...base,
+	mcp: { ...base.mcp, servers },
+})
 
 describe('agent settings loop fields', () => {
 	it('shows both Conversation fields with the new ranges, units, and defaults', () => {
@@ -367,6 +380,79 @@ describe('agent settings stop sequences UI', () => {
 		expect(html).toContain('aria-invalid="true"')
 		expect(html).toContain('Too big: expected string to have &lt;=64 characters')
 		expect(html).toContain('Too big: expected array to have &lt;=4 items')
+	})
+})
+
+describe('agent settings MCP transport control', () => {
+	it('offers Auto / SSE / Streamable HTTP mapped to the schema values in order', () => {
+		expect(MCP_TRANSPORT_OPTIONS).toEqual([
+			{ value: 'auto', label: 'Auto' },
+			{ value: 'sse', label: 'SSE' },
+			{ value: 'streamable-http', label: 'Streamable HTTP' },
+		])
+		expect(MCP_TRANSPORT_OPTIONS.map((o) => o.value)).toEqual([...MCP_TRANSPORT_TYPES])
+	})
+
+	it('renders every transport choice and marks the selected one', () => {
+		for (const option of MCP_TRANSPORT_OPTIONS) {
+			const html = renderToStaticMarkup(
+				createElement(McpTransportSelectView, {
+					id: 'mcp-transport',
+					value: option.value as McpTransportType,
+					ariaLabel: 'Transport for github',
+				}),
+			)
+			expect(html).toContain('id="mcp-transport"')
+			expect(html).toContain('aria-label="Transport for github"')
+			for (const choice of MCP_TRANSPORT_OPTIONS) {
+				expect(html).toContain(
+					`<option value="${choice.value}"${choice.value === option.value ? ' selected=""' : ''}>${choice.label}</option>`,
+				)
+			}
+		}
+	})
+
+	it('renders the Add server form with a transport picker defaulting to Auto', () => {
+		const html = renderToStaticMarkup(
+			createElement(AddMcpServer, { taken: [], disabled: false, onAdd: () => {} }),
+		)
+		expect(html).toContain('Transport')
+		expect(html).toMatch(/id="[^"]*-transport"/)
+		expect(html).toContain(MCP_TRANSPORT_HINT)
+		expect(html).toContain('<option value="auto" selected="">Auto</option>')
+		expect(html).toContain('<option value="sse">SSE</option>')
+		expect(html).toContain('<option value="streamable-http">Streamable HTTP</option>')
+	})
+
+	it('builds new servers and persists each transport through the definition form', () => {
+		for (const transport of MCP_TRANSPORT_TYPES) {
+			const server = newMcpServer({
+				name: 'github',
+				url: 'https://mcp.example.com/mcp',
+				transport,
+			})
+			expect(server).toEqual({
+				name: 'github',
+				url: 'https://mcp.example.com/mcp',
+				transport,
+				approval: 'auto',
+			})
+			const definition = parseDefinition(withMcpServers([server]))
+			expect(definition.mcp.servers[0]?.transport).toBe(transport)
+			expect(validateAgentDefinition({ value: definition })).toBeUndefined()
+		}
+	})
+
+	it('addresses the configured form field path and rejects an unknown transport', () => {
+		expect(mcpServerFieldPath(0, 'transport')).toBe('mcp.servers[0].transport')
+		expect(mcpServerFieldPath(2, 'approval')).toBe('mcp.servers[2].approval')
+
+		const invalid = withMcpServers([
+			{ name: 'x', url: 'https://mcp.example.com/mcp', transport: 'stdio', approval: 'auto' },
+		] as unknown as AgentDefinition['mcp']['servers'])
+		const error = fieldError(invalid, 'mcp.servers[0].transport')
+		expect(error).toBeDefined()
+		expect(error).toBe(AgentDefinitionV1.safeParse(invalid).error?.issues[0]?.message)
 	})
 })
 
