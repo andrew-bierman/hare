@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 43 |
-| `partial` | 2 |
+| `exposed` | 44 |
+| `partial` | 1 |
 | `planned` | 31 |
 | `proposed` | 6 |
 | `platform` | 98 |
 | `excluded` | 21 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **43 / 82 (52.4%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **44 / 82 (53.7%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -219,7 +219,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `withVoice` (`VoiceAgentOptions.diagnostics`) | — | — | platform (unstable diagnostic event stream, internal only) |
 | `withVoiceInput` (`VoiceInputOptions`) | — | — | excluded (hare uses full-duplex `withVoice` + client-side browser dictation #434, not the STT-only DO mixin) |
 | `WorkersAITTSOptions.model` / `speaker` | `voice.tts.model`, `voice.tts.speaker` | Voice tab → Text to speech, Speaker | exposed |
-| `WorkersAIFluxSTTOptions.keyterms` / `WorkersAINova3STTOptions.keyterms` | `voice.keyterms` | — | partial: `voice.keyterms` exists in `AgentDefinitionV1` & `HareChat.createTranscriber` passes it to Flux/Nova-3, **no Settings UI control** |
+| `WorkersAIFluxSTTOptions.keyterms` / `WorkersAINova3STTOptions.keyterms` | `voice.keyterms` | Voice tab → Key terms | exposed (passed to Flux/Nova-3 by `HareChat.createTranscriber`; form enforces up to 100 terms of 1–50 chars and shows the effective count; not yet in `settings-spec.ts`) |
 | `WorkersAIFluxSTTOptions` / `WorkersAINova3STTOptions` (endpointing & formatting) | — | — | platform (uses SDK defaults for `eotThreshold`, `eagerEotThreshold`, `eotTimeoutMs`, `language`, `endpointingMs`, `utteranceEndMs`, `smartFormat`, `punctuate`) |
 | `createSFUSession` (`agents/voice/sfu`) | — | — | planned C-telephony (Cloudflare Realtime SFU / WebRTC telephony transport, T12) |
 | `createAI` (`settings.binding` / `accountId` / `apiToken`) | — | — | platform (withheld in `WITHHELD_KEYS`; always `env.AI` binding) |
@@ -395,7 +395,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `withVoice` (`VoiceAgentOptions.maxMessageCount`) | `excluded` | `user's own worker via hare-connect` | Use standalone `withVoice(Agent)` SQLite pruning in a BYO Worker. |
 | `withVoice` (`VoiceAgentOptions.diagnostics`) | `platform` | `user's own worker via hare-connect` | Subscribe to `VoiceDiagnosticsOptions` in a BYO `withVoice` Worker. |
 | `withVoiceInput` (`VoiceInputOptions`) | `excluded` | `user's own worker via hare-connect` | Use `withVoiceInput` on a BYO `Agent` Worker. |
-| `WorkersAIFluxSTTOptions.keyterms` / `WorkersAINova3STTOptions.keyterms` | `partial` | `declarative` | Set `voice.keyterms` (up to 100 terms) in `AgentDefinitionV1` via `/api/v1` or `/mcp` `saveAgentVersion`. |
 | `WorkersAIFluxSTTOptions` / `WorkersAINova3STTOptions` (endpointing & formatting) | `platform` | `user's own worker via hare-connect` | Tune Flux EOT thresholds or Nova-3 language/endpointing options in a BYO `withVoice` Worker. |
 | `createSFUSession` (`agents/voice/sfu`) | `planned` | `user's own worker via hare-connect` | Bridge WebRTC SFU or telephony trunks on a BYO Worker. |
 | `createAI` (`settings.binding` / `accountId` / `apiToken`) | `platform` | `user's own worker via hare-connect` | Bind the user's own Cloudflare `env.AI` or REST credentials in a BYO Worker. |
