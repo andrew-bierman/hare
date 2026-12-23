@@ -14,7 +14,7 @@ export interface AppleConfigEnv {
 export function isAppleConfigured(values: AppleConfigEnv): boolean {
 	return Boolean(
 		values.APPLE_CLIENT_ID &&
-			(values.APPLE_CLIENT_SECRET ||
-				(values.APPLE_TEAM_ID && values.APPLE_KEY_ID && values.APPLE_PRIVATE_KEY)),
+		(values.APPLE_CLIENT_SECRET ||
+			(values.APPLE_TEAM_ID && values.APPLE_KEY_ID && values.APPLE_PRIVATE_KEY)),
 	)
 }
