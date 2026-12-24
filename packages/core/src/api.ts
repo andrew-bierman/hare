@@ -47,8 +47,9 @@ import {
 	UnsubscribePushInput,
 	unsubscribePushOp,
 } from './push'
+import { reportMessageOp } from './reports'
 import { RunAgentBodyInput, runAgentOp } from './runs'
-import { SaveAgentBodyInput } from './schemas'
+import { ReportMessageInput, SaveAgentBodyInput } from './schemas'
 import {
 	getAgentDefinitionOp,
 	getAgentSettingsOp,
@@ -367,6 +368,10 @@ export function createApi(deps: ApiDeps) {
 		hasBody: true,
 		bodySchema: PushPreferenceInput,
 	})
+	const reportMessage = opRoute(deps, reportMessageOp, {
+		hasBody: true,
+		bodySchema: ReportMessageInput,
+	})
 
 	return new Elysia({ prefix: '/api/v1', aot: false, adapter: CloudflareAdapter })
 		.use(
@@ -490,6 +495,7 @@ export function createApi(deps: ApiDeps) {
 		.post('/push/subscriptions', pushSubscribe.handler, pushSubscribe.hook)
 		.delete('/push/subscriptions', pushUnsubscribe.handler, pushUnsubscribe.hook)
 		.patch('/push/preferences', pushPreference.handler, pushPreference.hook)
+		.post('/reports', reportMessage.handler, reportMessage.hook)
 		.post('/orgs/:orgId/invites', createInvite.handler, createInvite.hook)
 		.delete('/orgs/:orgId/invites/:invitationId', revokeInvite.handler, revokeInvite.hook)
 		.get(

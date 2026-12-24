@@ -175,6 +175,7 @@ private struct ChatThread: View {
 	@Bindable var session: ChatSession
 	let agent: Agent
 	let aiConsentAcknowledged: Bool
+	@Environment(AppModel.self) private var model
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
 	@State private var following = true
 	private var agentName: String { agent.name }
@@ -200,7 +201,8 @@ private struct ChatThread: View {
 						time: session.times[message.id],
 						queued: session.queuedIDs.contains(message.id),
 						streaming: session.streaming?.id == message.id,
-						onCancel: { Task { try? await session.cancelQueued(message.id) } }
+						onCancel: { Task { try? await session.cancelQueued(message.id) } },
+						onReport: { try await model.reportMessage(conversationId: agent.id, messageId: message.id) }
 					)
 					.id(message.id)
 				}
@@ -366,12 +368,21 @@ private struct Composer: View {
 	}
 }
 
+private enum ReportState: Equatable {
+	case idle
+	case reporting
+	case reported
+	case failed(String)
+}
+
 private struct MessageRow: View {
 	let message: UIMessage
 	let time: Date?
 	let queued: Bool
 	let streaming: Bool
 	let onCancel: () -> Void
+	let onReport: () async throws -> Void
+	@State private var reportState: ReportState = .idle
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
@@ -408,10 +419,75 @@ private struct MessageRow: View {
 						.accessibilityLabel("Cancel Queued Message")
 				}
 			}
+			switch reportState {
+			case .reporting:
+				Label("Reporting message…", systemImage: "hourglass")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+					.accessibilityLabel("Reporting message")
+			case .reported:
+				Label("Message reported. Thank you.", systemImage: "checkmark.circle")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+					.accessibilityLabel("Message reported")
+			case .failed(let error):
+				Label("Could not report message: \(error)", systemImage: "exclamationmark.triangle")
+					.font(.caption)
+					.foregroundStyle(.red)
+					.accessibilityLabel("Could not report message: \(error)")
+			case .idle:
+				EmptyView()
+			}
 		}
 		.contextMenu {
 			Button("Copy", systemImage: "doc.on.doc") { Pasteboard.copy(message.text) }
 				.disabled(message.text.isEmpty)
+			Button {
+				report()
+			} label: {
+				Label(reportTitle, systemImage: reportIcon)
+			}
+			.disabled(reportState == .reporting || reportState == .reported)
+			.accessibilityLabel(reportAccessibilityLabel)
+		}
+	}
+
+	private var reportTitle: String {
+		switch reportState {
+		case .reporting: "Reporting…"
+		case .reported: "Message Reported"
+		case .failed, .idle: "Report Message"
+		}
+	}
+
+	private var reportIcon: String {
+		switch reportState {
+		case .reporting: "hourglass"
+		case .reported: "checkmark.circle"
+		case .failed, .idle: "flag"
+		}
+	}
+
+	private var reportAccessibilityLabel: String {
+		switch reportState {
+		case .reporting: "Reporting message"
+		case .reported: "Message reported"
+		case .failed, .idle: "Report Message"
+		}
+	}
+
+	private func report() {
+		guard reportState != .reporting, reportState != .reported else { return }
+		reportState = .reporting
+		Task {
+			do {
+				try await onReport()
+				reportState = .reported
+				AccessibilityNotification.Announcement("Message reported. Thank you.").post()
+			} catch {
+				reportState = .failed(error.localizedDescription)
+				AccessibilityNotification.Announcement("Could not report message. \(error.localizedDescription)").post()
+			}
 		}
 	}
 }

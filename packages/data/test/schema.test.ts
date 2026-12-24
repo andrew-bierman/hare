@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { createDb, loadAgentTurn } from '../src'
 import { organization, user } from '../src/auth-schema'
-import { agents, agentVersions, ledgerEntries, orgBilling } from '../src/schema'
+import { agents, agentVersions, contentReports, ledgerEntries, orgBilling } from '../src/schema'
 
 const db = createDb(env.DB)
 const orgId = 'org_1'
@@ -39,6 +39,7 @@ describe('migrations', () => {
 			'agent_versions',
 			'agent_webhook_endpoints',
 			'agents',
+			'content_reports',
 			'invitation',
 			'jwks',
 			'ledger_entries',
@@ -115,6 +116,57 @@ describe('ledger_entries', () => {
 
 	it('keeps an org with money history from being deleted', async () => {
 		await expect(db.delete(organization).where(eq(organization.id, orgId))).rejects.toThrow()
+	})
+})
+
+describe('content_reports', () => {
+	it('stores a report with open status and defaults', async () => {
+		await db.insert(contentReports).values({
+			id: 'report_1',
+			organizationId: orgId,
+			reporterId: 'user_1',
+			conversationId: 'a1',
+			messageId: 'msg_1',
+			reason: 'spam',
+			details: 'Promotional link',
+		})
+		const [row] = await db.select().from(contentReports).where(eq(contentReports.id, 'report_1'))
+		expect(row).toMatchObject({
+			organizationId: orgId,
+			reporterId: 'user_1',
+			conversationId: 'a1',
+			messageId: 'msg_1',
+			reason: 'spam',
+			details: 'Promotional link',
+			status: 'open',
+		})
+		expect(row?.createdAt).toBeInstanceOf(Date)
+	})
+
+	it('deletes reports with their organization and clears the reporter on user deletion', async () => {
+		const tempOrg = 'org_reports_cascade'
+		await db
+			.insert(organization)
+			.values({ id: tempOrg, name: 'Reports', slug: 'reports', createdAt: new Date() })
+		const tempUser = 'user_reports_temp'
+		await db.insert(user).values({ id: tempUser, name: 'Temp', email: 'temp@example.com' })
+		await db.insert(contentReports).values({
+			id: 'report_2',
+			organizationId: tempOrg,
+			reporterId: tempUser,
+			conversationId: 'a1',
+			messageId: 'msg_2',
+			reason: 'abuse',
+		})
+		await db.delete(user).where(eq(user.id, tempUser))
+		const [afterUser] = await db
+			.select()
+			.from(contentReports)
+			.where(eq(contentReports.id, 'report_2'))
+		expect(afterUser?.reporterId).toBeNull()
+		await db.delete(organization).where(eq(organization.id, tempOrg))
+		const rows = await db.select().from(contentReports).where(eq(contentReports.id, 'report_2'))
+		expect(rows).toHaveLength(0)
 	})
 })
 
