@@ -595,7 +595,7 @@ private struct ActivityGroup: Identifiable {
 	var title: String {
 		let reasoningTitle = reasoningCount > 0 ? (hasStreamingReasoning ? "Thinking" : "Reasoning") : nil
 		let toolTitle: String? = toolCount > 0 ? "\(toolCount) \(toolCount == 1 ? "tool" : "tools")" : nil
-		switch (reasoningTitle, toolTitle) {
+		return switch (reasoningTitle, toolTitle) {
 		case (let reasoning?, let tools?):
 			"\(reasoning) · \(tools)"
 		case (let reasoning?, nil):
