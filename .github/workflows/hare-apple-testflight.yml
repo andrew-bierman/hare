@@ -5,6 +5,10 @@ name: Hare Apple TestFlight
 # APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_API_KEY_BASE64 (base64 of the .p8).
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/hare-apple/**'
   workflow_dispatch:
     inputs:
       platform:
@@ -14,8 +18,8 @@ on:
         options: [both, ios, macos]
 
 concurrency:
-  group: hare-apple-testflight
-  cancel-in-progress: false
+  group: hare-apple-testflight-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   ios:
