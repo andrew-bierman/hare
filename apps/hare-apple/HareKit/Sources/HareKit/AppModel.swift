@@ -75,6 +75,14 @@ public final class AppModel {
 		return SpecSettingsModel(client: client, orgID: orgID, agentID: agent.id)
 	}
 
+	/// Reports a message in the chat with `conversationId` for moderation review.
+	public func reportMessage(
+		conversationId: Agent.ID, messageId: String, reason: String = "other", details: String? = nil
+	) async throws {
+		_ = try await client.reportMessage(
+			conversationId: conversationId, messageId: messageId, reason: reason, details: details)
+	}
+
 	/// On launch: resume a sign-in stored in the Keychain.
 	public func restore() async {
 		guard !isSignedIn, await client.hasSession() else { return }
