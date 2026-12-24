@@ -12,6 +12,8 @@ import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
 import {
 	CheckIcon,
 	CopyIcon,
+	FlagIcon,
+	Loader2Icon,
 	MessageSquareIcon,
 	MicIcon,
 	MicOffIcon,
@@ -77,6 +79,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { Kbd } from '@/components/ui/kbd'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { apiClient, unwrap } from '@/lib/api-client'
 import { registerDraftFlush } from '@/lib/app-version-client'
 import {
 	extractRecognitionTranscript,
@@ -334,6 +337,7 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 							<ChatMessage
 								key={message.id}
 								message={message}
+								conversationId={agentId}
 								streaming={isStreaming && message === last}
 								queued={queued.has(message.id)}
 								time={times[message.id]}
@@ -620,6 +624,7 @@ function Note({ children }: { children: React.ReactNode }) {
 /** A turn: text, the model's reasoning, its tool calls, and a line for any part the chat does not know. */
 function ChatMessage({
 	message,
+	conversationId,
 	streaming,
 	queued,
 	time,
@@ -632,6 +637,8 @@ function ChatMessage({
 	getRunsForToolCall,
 }: {
 	message: UIMessage
+	/** The thread the message belongs to (the agent id for agent threads). */
+	conversationId: string
 	/** The newest message while the model is still writing it. */
 	streaming: boolean
 	/** Sent mid-reply and still waiting for its turn. */
@@ -783,6 +790,7 @@ function ChatMessage({
 							<RefreshCwIcon />
 						</MessageAction>
 					)}
+					<ReportMessageAction messageId={message.id} conversationId={conversationId} />
 					{time !== undefined && <MessageTime time={time} agentTimezone={agentTimezone} />}
 					{answeredBy && (
 						<span className="max-w-full truncate px-1 text-muted-foreground text-xs">
@@ -858,6 +866,66 @@ function QueuedNote({ messageId }: { messageId: string }) {
 				<XIcon /> Cancel
 			</Button>
 		</div>
+	)
+}
+
+/** The POST /api/v1/reports body shared by the web chat report action and its tests. */
+export function contentReportPayload(messageId: string, conversationId: string) {
+	return { messageId, conversationId, reason: 'other' as const }
+}
+
+/** The report control's presentation: idle, waiting on the request, and reported. */
+export function ReportMessageActionView({
+	pending,
+	reported,
+	onReport,
+}: {
+	pending: boolean
+	reported: boolean
+	onReport: () => void
+}) {
+	const label = pending ? 'Reporting message' : reported ? 'Message reported' : 'Report Message'
+	return (
+		<MessageAction
+			tooltip={label}
+			label={label}
+			aria-label={label}
+			aria-busy={pending}
+			disabled={pending || reported}
+			onClick={onReport}
+		>
+			{pending ? (
+				<Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+			) : reported ? (
+				<CheckIcon aria-hidden="true" />
+			) : (
+				<FlagIcon aria-hidden="true" />
+			)}
+		</MessageAction>
+	)
+}
+
+function ReportMessageAction({
+	messageId,
+	conversationId,
+}: {
+	messageId: string
+	conversationId: string
+}) {
+	const report = useMutation({
+		mutationFn: async () => {
+			const { v1 } = await apiClient()
+			return unwrap(await v1.reports.post(contentReportPayload(messageId, conversationId)))
+		},
+		onSuccess: () => toast.success('Message reported. Thank you.'),
+		onError: (error) => toast.error(`Could not report message: ${error.message}`),
+	})
+	return (
+		<ReportMessageActionView
+			pending={report.isPending}
+			reported={report.isSuccess}
+			onReport={() => report.mutate()}
+		/>
 	)
 }
 

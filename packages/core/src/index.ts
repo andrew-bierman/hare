@@ -120,6 +120,7 @@ export {
 	UnsubscribePushInput,
 	unsubscribePushOp,
 } from './push'
+export { reportMessageOp, ReportMessageOutput } from './reports'
 export {
 	applyMarkup,
 	createConnectTokenOp,
@@ -145,6 +146,9 @@ export {
 	PricedChatModelSchema,
 	type PricedVoiceModel,
 	PricedVoiceModelSchema,
+	REPORT_REASONS,
+	type ReportReason,
+	ReportMessageInput,
 	SaveAgentBodyInput,
 	SaveAgentInput,
 	SetOrgCapsBody,

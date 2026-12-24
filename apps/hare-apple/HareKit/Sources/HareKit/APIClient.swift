@@ -122,6 +122,16 @@ public actor APIClient: HareClient {
 			body: try JSONEncoder().encode(body))
 	}
 
+	/// Reports a message for moderation review (`POST /api/v1/reports`).
+	public func reportMessage(
+		conversationId: Agent.ID, messageId: String, reason: String, details: String?
+	) async throws -> ReportMessageResponse {
+		let body = ReportMessageRequest(
+			messageId: messageId, conversationId: conversationId, reason: reason, details: details)
+		return try await call(
+			ReportMessageResponse.self, "reports", method: "POST", body: try JSONEncoder().encode(body))
+	}
+
 	// MARK: - Internals
 
 	private func escape(_ segment: String) -> String {
@@ -207,4 +217,11 @@ public actor APIClient: HareClient {
 			message: body?.message ?? HTTPURLResponse.localizedString(forStatusCode: response.statusCode)
 		)
 	}
+}
+
+private struct ReportMessageRequest: Encodable, Sendable {
+	let messageId: String
+	let conversationId: String
+	let reason: String
+	let details: String?
 }

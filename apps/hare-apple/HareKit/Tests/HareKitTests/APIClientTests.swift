@@ -213,6 +213,28 @@ struct APIClientTests {
 		#expect(try store.load() != nil)
 	}
 
+	@Test func reportMessagePostsTheMessageAndConversationIds() async throws {
+		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: nil, expiresAt: .distantFuture))
+		let transport = FakeTransport { _ in
+			(200, #"{"id":"r1","status":"open","messageId":"m1","conversationId":"a1","createdAt":"2026-12-24T00:00:00.000Z"}"#)
+		}
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		let report = try await client.reportMessage(
+			conversationId: "a1", messageId: "m1", reason: "other", details: "spam link")
+		#expect(report.id == "r1")
+		#expect(report.status == "open")
+		let request = try #require(await transport.requests.first)
+		#expect(request.httpMethod == "POST")
+		#expect(request.url?.path == "/api/v1/reports")
+		#expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+		let body = try JSONDecoder().decode(JSONValue.self, from: #require(request.httpBody))
+		#expect(body["messageId"] == .string("m1"))
+		#expect(body["conversationId"] == .string("a1"))
+		#expect(body["reason"] == .string("other"))
+		#expect(body["details"] == .string("spam link"))
+	}
+	}
+
 	@Test func signOutClearsTheStore() async throws {
 		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: "rt", expiresAt: .distantFuture))
 		let client = APIClient(baseURL: base, store: store, transport: FakeTransport { _ in (200, "{}") })

@@ -100,6 +100,39 @@ export const SetOrgVoiceInput = SetOrgVoiceBody.extend({
 })
 export type SetOrgVoiceInput = z.infer<typeof SetOrgVoiceInput>
 
+/** Why a member reported a chat message. */
+export const REPORT_REASONS = [
+	'abuse',
+	'harassment',
+	'hate',
+	'sexual',
+	'violence',
+	'self_harm',
+	'spam',
+	'illegal',
+	'misinformation',
+	'other',
+] as const
+export type ReportReason = (typeof REPORT_REASONS)[number]
+
+/**
+ * Report a chat message. `conversationId` identifies the thread (for the agent threads this is the
+ * agent id); `agentId` is accepted as an alias so native/web clients can send what they have.
+ */
+export const ReportMessageInput = z
+	.object({
+		messageId: z.string().trim().min(1, 'Message id is required.').max(256),
+		conversationId: z.string().trim().min(1).max(256).optional(),
+		agentId: z.string().trim().min(1).max(256).optional(),
+		reason: z.enum(REPORT_REASONS).default('other'),
+		details: z.string().trim().max(2000, 'Details must be 2000 characters or fewer.').optional(),
+	})
+	.refine((value) => Boolean(value.conversationId ?? value.agentId), {
+		message: 'Conversation id is required.',
+		path: ['conversationId'],
+	})
+export type ReportMessageInput = z.infer<typeof ReportMessageInput>
+
 export const SignInConfigOutput = z.object({
 	mode: z.enum(['hosted', 'self']),
 	githubConfigured: z.boolean(),

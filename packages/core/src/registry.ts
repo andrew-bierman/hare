@@ -17,6 +17,7 @@ import {
 import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
 import type { Operation } from './operation'
 import { getPushStatusOp, setPushPreferenceOp, subscribePushOp, unsubscribePushOp } from './push'
+import { reportMessageOp } from './reports'
 import { runAgentOp } from './runs'
 import {
 	createConnectTokenOp,
@@ -103,4 +104,6 @@ export const operations: readonly Operation[] = [
 	subscribePushOp,
 	unsubscribePushOp,
 	setPushPreferenceOp,
+	// Moderation
+	reportMessageOp,
 ]

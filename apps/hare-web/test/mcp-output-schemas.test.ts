@@ -339,6 +339,13 @@ describe('MCP output schemas', () => {
 		await sample('setPushPreference', { preview: true })
 		await sample('unsubscribePush', { endpoint: PUSH_ENDPOINT })
 
+		// Moderation.
+		await sample('reportMessage', {
+			messageId: 'msg_schema_report',
+			conversationId: agentId,
+			reason: 'other',
+		})
+
 		// Credential minting (excluded from `/mcp`, still registered and still contract-checked).
 		await sample('createConnectToken', { agentId })
 

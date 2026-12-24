@@ -310,3 +310,44 @@ export const pushSubscriptions = sqliteTable(
 	},
 	(t) => [index('push_subscriptions_user_id_idx').on(t.userId)],
 )
+
+export const contentReportReasons = [
+	'abuse',
+	'harassment',
+	'hate',
+	'sexual',
+	'violence',
+	'self_harm',
+	'spam',
+	'illegal',
+	'misinformation',
+	'other',
+] as const
+
+export const contentReportStatuses = ['open', 'reviewing', 'resolved', 'dismissed'] as const
+
+/**
+ * User-submitted moderation reports for a chat message. `conversationId` identifies the agent thread
+ * being reported; `reporterId` is cleared on user deletion so moderation history survives.
+ */
+export const contentReports = sqliteTable(
+	'content_reports',
+	{
+		id: text('id').primaryKey(),
+		organizationId: text('organization_id')
+			.notNull()
+			.references(() => organization.id, { onDelete: 'cascade' }),
+		reporterId: text('reporter_id').references(() => user.id, { onDelete: 'set null' }),
+		conversationId: text('conversation_id').notNull(),
+		messageId: text('message_id').notNull(),
+		reason: text('reason', { enum: contentReportReasons }).notNull(),
+		details: text('details'),
+		status: text('status', { enum: contentReportStatuses }).default('open').notNull(),
+		createdAt: createdAt(),
+	},
+	(t) => [
+		index('content_reports_organization_id_idx').on(t.organizationId),
+		index('content_reports_conversation_id_idx').on(t.conversationId),
+		index('content_reports_message_id_idx').on(t.messageId),
+	],
+)
