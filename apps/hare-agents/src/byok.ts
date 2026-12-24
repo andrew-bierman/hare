@@ -16,8 +16,13 @@
 import { createAnthropic } from '@ai-sdk/anthropic'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
-import type { LanguageModelV4 } from '@ai-sdk/provider'
-import { type ByokProvider, byokProviderOf } from '@hare/definition'
+import type { LanguageModelV4, LanguageModelV4CallOptions } from '@ai-sdk/provider'
+import {
+	type ByokProvider,
+	byokProviderOf,
+	type EffortSetting,
+	PROVIDER_DEFAULT,
+} from '@hare/definition'
 
 export { type ByokProvider, byokProviderOf }
 
@@ -139,4 +144,30 @@ export function buildVendorModel(
 				...(customBaseUrl && { baseURL: customBaseUrl }),
 			}).chat(id)
 	}
+}
+
+/** The call settings that carry a BYOK leg's reasoning effort. */
+export interface ByokReasoningSettings {
+	reasoning?: Exclude<LanguageModelV4CallOptions['reasoning'], 'provider-default' | undefined>
+	providerOptions?: { openai: { reasoningSummary: null } }
+}
+
+/**
+ * The call settings for a BYOK leg's effective reasoning effort. `createAI` drops
+ * `ModelOptions.reasoningEffort` for a vendor model object (it is a Workers AI setting), so the
+ * effort rides the call as the AI SDK `reasoning` option and the vendor provider maps it to its
+ * own request field (L1, L2). `provider-default` sends nothing.
+ *
+ * The OpenAI provider also asks for a detailed reasoning summary whenever an effort is set, which
+ * OpenAI refuses for organizations it has not verified. A BYOK leg has no fallback, so that would
+ * fail the turn; the summary is left off.
+ */
+export function byokReasoningSettings(options: {
+	provider: ByokProvider
+	effort: EffortSetting
+}): ByokReasoningSettings {
+	const { provider, effort } = options
+	if (effort === PROVIDER_DEFAULT) return {}
+	if (provider !== 'openai' || effort === 'none') return { reasoning: effort }
+	return { reasoning: effort, providerOptions: { openai: { reasoningSummary: null } } }
 }

@@ -5,6 +5,7 @@ import {
 	buildVendorModel,
 	ByokError,
 	DEFAULT_MINIMAX_BASE_URL,
+	byokReasoningSettings,
 	resolveByokLeg,
 	type ByokKeyState,
 	vendorModelId,
@@ -86,6 +87,29 @@ describe('resolveByokLeg', () => {
 		expect(error).toBeInstanceOf(ByokError)
 		expect((error as Error).message).toMatch(/Google/)
 		expect((error as Error).message).toMatch(/Settings/)
+	})
+})
+
+describe('byokReasoningSettings', () => {
+	it('sends a chosen level as the reasoning call option, and nothing for provider-default', () => {
+		expect(byokReasoningSettings({ provider: 'anthropic', effort: 'provider-default' })).toEqual({})
+		expect(byokReasoningSettings({ provider: 'openai', effort: 'provider-default' })).toEqual({})
+		expect(byokReasoningSettings({ provider: 'anthropic', effort: 'none' })).toEqual({
+			reasoning: 'none',
+		})
+		expect(byokReasoningSettings({ provider: 'google', effort: 'max' })).toEqual({
+			reasoning: 'max',
+		})
+	})
+
+	it('leaves the reasoning summary off an OpenAI leg that sends an effort', () => {
+		expect(byokReasoningSettings({ provider: 'openai', effort: 'high' })).toEqual({
+			reasoning: 'high',
+			providerOptions: { openai: { reasoningSummary: null } },
+		})
+		expect(byokReasoningSettings({ provider: 'openai', effort: 'none' })).toEqual({
+			reasoning: 'none',
+		})
 	})
 })
 
