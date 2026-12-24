@@ -193,6 +193,38 @@ public struct SaveVersionResponse: Codable, Hashable, Sendable {
 	}
 }
 
+/// One of an agent's MCP servers as this member's instance sees it (`McpServerStatus` in @hare/definition).
+public struct McpServerStatus: Codable, Hashable, Sendable, Identifiable {
+	public enum State: String, Codable, Sendable {
+		case authenticating, connecting, connected, discovering, ready, failed, rejected
+	}
+
+	public var id: String { name }
+	public let name: String
+	public let url: String
+	public let state: State
+	/// Where this member signs in, while the server is authenticating; only https URLs are kept.
+	public let authUrl: String?
+	/// May hold provider text: render as plain text only.
+	public let error: String?
+
+	public init(name: String, url: String, state: State, authUrl: String? = nil, error: String? = nil) {
+		self.name = name
+		self.url = url
+		self.state = state
+		self.authUrl = authUrl
+		self.error = error
+	}
+
+	/// Whether the member has to act before the agent can use this server: sign in, retry, or fix a URL.
+	public var needsAction: Bool {
+		switch state {
+		case .authenticating, .failed, .rejected: true
+		case .connecting, .connected, .discovering, .ready: false
+		}
+	}
+}
+
 /// `POST /api/v1/reports`: a message report queued for moderation review.
 public struct ReportMessageResponse: Codable, Hashable, Sendable {
 	public let id: String

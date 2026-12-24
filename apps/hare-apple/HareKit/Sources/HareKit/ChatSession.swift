@@ -48,6 +48,8 @@ public final class ChatSession {
 	public private(set) var times: [String: Date] = [:]
 	/// Whether the agent takes calls: voice on in its definition and for the org (`getSettings`).
 	public private(set) var voiceEnabled = false
+	/// This member's connection state to each MCP server in the definition (`getMcpStatus` and broadcasts).
+	public private(set) var mcpServers: [McpServerStatus] = []
 	/// The unsent message, kept per agent across launches.
 	public var draft: String {
 		didSet { defaults.set(draft, forKey: draftKey) }
@@ -135,6 +137,7 @@ public final class ChatSession {
 				let heartbeat = Task { [pingInterval] in await Self.closeWhenDead(socket, every: pingInterval) }
 				defer { heartbeat.cancel() }
 				try await socket.send(resumeRequest())
+				Task { await loadMcpStatus() }
 				try await withTaskCancellationHandler {
 					while true {
 						let text = try await socket.receive()
@@ -246,6 +249,23 @@ public final class ChatSession {
 		}
 	}
 
+	/// Connects one of the definition's MCP servers for this member, or returns its sign-in URL while it
+	/// awaits OAuth; the result also arrives as a `cf_agent_mcp_servers` broadcast on every open socket.
+	public func connectMcpServer(name: String) async {
+		do {
+			let result = try await call("connectMcpServer", [.string(name)])
+			let next = Self.sanitized(try Self.decode(McpServerStatus.self, from: result))
+			if let index = mcpServers.firstIndex(where: { $0.name == next.name }) {
+				mcpServers[index] = next
+			} else {
+				mcpServers.append(next)
+			}
+			notice = nil
+		} catch {
+			notice = error.localizedDescription
+		}
+	}
+
 	/// Withdraws a queued message; false once its turn has started.
 	@discardableResult
 	public func cancelQueued(_ messageID: String) async throws -> Bool {
@@ -336,6 +356,11 @@ public final class ChatSession {
 		voiceEnabled = settings["agent"]?["voiceEnabled"]?.bool ?? false
 	}
 
+	private func loadMcpStatus() async {
+		guard let result = try? await call("getMcpStatus"), let rows = result.array else { return }
+		mcpServers = rows.compactMap { try? Self.decode(McpServerStatus.self, from: $0) }.map { Self.sanitized($0) }
+	}
+
 	private func loadTimes() async {
 		let ids = shown.map(\.id).filter { times[$0] == nil }
 		guard !ids.isEmpty, let result = try? await call("getMessageTimes", [.array(ids.map { .string($0) })]).object else { return }
@@ -366,6 +391,8 @@ public final class ChatSession {
 		case "cf_agent_use_chat_response":
 			guard let id = frame["id"]?.string else { return }
 			handleResponse(id: id, frame: frame)
+		case "cf_agent_mcp_servers":
+			applyMcpServers(frame["mcp"]?["servers"]?.object ?? [:])
 		case "agent-tool-event":
 			subAgents.apply(frame)
 		case "cf_agent_message_updated":
@@ -401,6 +428,35 @@ public final class ChatSession {
 		default:
 			break
 		}
+	}
+
+	/// Applies the Agents SDK's MCP state broadcast to servers already known from `getMcpStatus`. A
+	/// rejected server is pair-local and never in the SDK's map, so its refused row stays put.
+	private func applyMcpServers(_ servers: [String: JSONValue]) {
+		mcpServers = mcpServers.map { current in
+			guard current.state != .rejected, let server = servers[current.name],
+				let state = server["state"]?.string.flatMap { McpServerStatus.State(rawValue: $0) }
+			else { return current }
+			return McpServerStatus(
+				name: current.name, url: current.url, state: state,
+				authUrl: state == .authenticating ? Self.httpsURL(server["auth_url"]?.string) : nil,
+				error: server["error"]?.string
+			)
+		}
+	}
+
+	/// The URL when it is https, else nil: sign-in URLs come from the server's own metadata.
+	private static func httpsURL(_ raw: String?) -> String? {
+		guard let raw, let url = URL(string: raw), url.scheme?.lowercased() == "https" else { return nil }
+		return raw
+	}
+
+	/// Drops any non-https sign-in URL before it reaches a view.
+	private static func sanitized(_ status: McpServerStatus) -> McpServerStatus {
+		McpServerStatus(
+			name: status.name, url: status.url, state: status.state,
+			authUrl: httpsURL(status.authUrl), error: status.error
+		)
 	}
 
 	private func handleResponse(id: String, frame: JSONValue) {

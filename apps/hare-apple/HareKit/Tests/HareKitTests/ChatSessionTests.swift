@@ -115,6 +115,152 @@ struct ChatSessionTests {
 		return call
 	}
 
+	/// One row of a `getMcpStatus` result.
+	func mcpStatus(
+		_ name: String, state: String, authUrl: String? = nil, error: String? = nil
+	) -> JSONValue {
+		[
+			"name": .string(name), "url": .string("https://mcp.example.com/\(name)"),
+			"state": .string(state), "authUrl": authUrl.map { JSONValue.string($0) } ?? .null,
+			"error": error.map { JSONValue.string($0) } ?? .null,
+		]
+	}
+
+	@Test func mcpNeedsActionMatchesTheDefinition() {
+		func status(_ state: McpServerStatus.State) -> McpServerStatus {
+			McpServerStatus(name: "pigeon", url: "https://pigeon.example.com/mcp", state: state)
+		}
+		#expect(status(.authenticating).needsAction)
+		#expect(status(.failed).needsAction)
+		#expect(status(.rejected).needsAction)
+		#expect(!status(.ready).needsAction)
+		#expect(!status(.connecting).needsAction)
+		#expect(!status(.discovering).needsAction)
+		#expect(!status(.connected).needsAction)
+	}
+
+	@Test func getMcpStatusLoadsOnConnectAndResume() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+		let first = try await answer(socket, "getMcpStatus", with: [
+			mcpStatus("secure", state: "authenticating", authUrl: "https://login.example.com/auth")
+		])
+		#expect(first["args"] == [])
+		await eventually { session.mcpServers.count == 1 }
+		let secure = try #require(session.mcpServers.first)
+		#expect(secure.name == "secure")
+		#expect(secure.url == "https://mcp.example.com/secure")
+		#expect(secure.state == .authenticating)
+		#expect(secure.authUrl == "https://login.example.com/auth")
+		#expect(secure.error == nil)
+		#expect(secure.needsAction)
+
+		let (second, _) = try await reconnect(socket)
+		let refreshed = try await answer(second, "getMcpStatus", with: [mcpStatus("secure", state: "ready")])
+		#expect(refreshed["args"] == [])
+		await eventually { session.mcpServers.first?.state == .ready }
+		#expect(session.mcpServers.first?.authUrl == nil)
+		#expect(session.mcpServers.first?.needsAction == false)
+		task.cancel()
+	}
+
+	@Test func mcpServerBroadcastsUpdateConnections() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+		_ = try await answer(socket, "getMcpStatus", with: [
+			mcpStatus("secure", state: "authenticating", authUrl: "https://login.example.com/auth"),
+			mcpStatus("broken", state: "connecting"),
+			mcpStatus("refused", state: "rejected", error: "Hare refuses this server URL."),
+		])
+		await eventually { session.mcpServers.count == 3 }
+
+		await socket.push([
+			"type": "cf_agent_mcp_servers",
+			"mcp": [
+				"servers": [
+					"secure": ["name": "secure", "state": "ready", "auth_url": .null, "error": .null],
+					"broken": [
+						"name": "broken", "state": "authenticating",
+						"auth_url": "https://login.example.com/broken", "error": .null,
+					],
+					"refused": ["name": "refused", "state": "ready", "auth_url": .null, "error": .null],
+					"new": ["name": "new", "state": "ready", "auth_url": .null, "error": .null],
+				]
+			],
+		])
+		await eventually { session.mcpServers.first { $0.name == "secure" }?.state == .ready }
+		let secure = try #require(session.mcpServers.first { $0.name == "secure" })
+		#expect(secure.needsAction == false)
+		#expect(secure.authUrl == nil)
+		let broken = try #require(session.mcpServers.first { $0.name == "broken" })
+		#expect(broken.state == .authenticating)
+		#expect(broken.authUrl == "https://login.example.com/broken")
+		#expect(broken.needsAction)
+		let refused = try #require(session.mcpServers.first { $0.name == "refused" })
+		#expect(refused.state == .rejected)
+		#expect(refused.needsAction)
+		#expect(session.mcpServers.count == 3)
+		task.cancel()
+	}
+
+	@Test func mcpStatusKeepsOnlyHTTPSAuthUrls() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+		_ = try await answer(socket, "getMcpStatus", with: [
+			mcpStatus("good", state: "authenticating", authUrl: "https://login.example.com/auth"),
+			mcpStatus("insecure", state: "authenticating", authUrl: "http://login.example.com/auth"),
+			mcpStatus("scripted", state: "authenticating", authUrl: "javascript:alert(1)"),
+		])
+		await eventually { session.mcpServers.count == 3 }
+		#expect(session.mcpServers.first { $0.name == "good" }?.authUrl == "https://login.example.com/auth")
+		#expect(session.mcpServers.first { $0.name == "insecure" }?.authUrl == nil)
+		#expect(session.mcpServers.first { $0.name == "scripted" }?.authUrl == nil)
+
+		await socket.push([
+			"type": "cf_agent_mcp_servers",
+			"mcp": [
+				"servers": [
+					"good": [
+						"state": "authenticating", "auth_url": "https://login.example.com/auth2", "error": .null,
+					],
+					"insecure": [
+						"state": "authenticating", "auth_url": "http://login.example.com/auth2", "error": .null,
+					],
+					"scripted": [
+						"state": "authenticating", "auth_url": "javascript:alert(2)", "error": .null,
+					],
+				]
+			],
+		])
+		await eventually { session.mcpServers.first { $0.name == "good" }?.authUrl == "https://login.example.com/auth2" }
+		#expect(session.mcpServers.first { $0.name == "insecure" }?.authUrl == nil)
+		#expect(session.mcpServers.first { $0.name == "scripted" }?.authUrl == nil)
+		task.cancel()
+	}
+
+	@Test func connectMcpServerAsksTheAgentAndUpdatesItsRow() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+		_ = try await answer(socket, "getMcpStatus", with: [
+			mcpStatus("broken", state: "failed", error: "Could not reach it.")
+		])
+		await eventually { session.mcpServers.count == 1 }
+
+		async let connecting = session.connectMcpServer(name: "broken")
+		let call = try await answer(
+			socket, "connectMcpServer",
+			with: mcpStatus("broken", state: "authenticating", authUrl: "https://login.example.com/broken")
+		)
+		await connecting
+		#expect(call["args"] == [.string("broken")])
+		let broken = try #require(session.mcpServers.first)
+		#expect(broken.state == .authenticating)
+		#expect(broken.authUrl == "https://login.example.com/broken")
+		#expect(broken.needsAction)
+		#expect(session.notice == nil)
+		task.cancel()
+	}
+
 	/// The call button shows only for an agent whose settings say voice is on; a disabled agent gets none.
 	@Test(arguments: [false, true])
 	func voiceFollowsTheAgentSettings(enabled: Bool) async throws {
