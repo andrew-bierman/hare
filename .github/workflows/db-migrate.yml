@@ -1,11 +1,18 @@
 name: Database Migration
 
-# Manual only: production D1 migrations run when someone dispatches this workflow,
-# never automatically on push. It applies packages/data/migrations to `hare-db` after
-# db:check and a D1 Time Travel recovery-point check. Do not dispatch it before the
-# hare-db reset (unit R1): the old app's tables share names with the new schema.
+# Applies packages/data/migrations to `hare-db` after db:check and a D1 Time Travel
+# recovery-point check. Runs automatically on push to main when migrations change, and can
+# also be dispatched manually.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/data/migrations/**'
   workflow_dispatch:
+
+concurrency:
+  group: hare-prod-d1-migrate
+  cancel-in-progress: false
 
 jobs:
   migrate:

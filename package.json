@@ -25,6 +25,7 @@
 		"clean:deps": "rm -rf node_modules apps/*/node_modules packages/*/node_modules scripts/node_modules",
 		"clean:install": "bun run clean:all && bun install",
 		"db:check": "bun scripts/db/check-drizzle-migrations.ts",
+		"db:check:pr": "bun scripts/db/check-pr-migrations.ts",
 		"db:generate": "bun run --cwd packages/data db:generate",
 		"db:sql-ratchet": "bun scripts/db/check-d1-sql-ratchet.ts",
 		"deps": "bun outdated --recursive",

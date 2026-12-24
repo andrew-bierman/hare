@@ -70,6 +70,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # Vitest, Miniflare, Wrangler and Playwright run on Node
       - name: Setup Node.js
@@ -84,6 +86,14 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Check PR migration immutability and incremental apply
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "${{ github.base_ref }}"
+          bun run db:check:pr --base-ref "origin/${{ github.base_ref }}"
 
       - name: Run unit tests
         run: bun run test
