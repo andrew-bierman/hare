@@ -349,6 +349,9 @@ describe('MCP output schemas', () => {
 		// Credential minting (excluded from `/mcp`, still registered and still contract-checked).
 		await sample('createConnectToken', { agentId })
 
+		// Account deletion is excluded from `/mcp`; sample it last because it deletes the user.
+		await sample('deleteAccount')
+
 		expect(
 			operations
 				.filter((candidate) => !samples.has(candidate.name))

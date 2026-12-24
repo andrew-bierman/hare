@@ -10,6 +10,8 @@ public protocol HareClient: Sendable {
 	func hasSession() async -> Bool
 	func signIn(using authenticate: WebAuthenticate) async throws
 	func signOut() async
+	/// Permanently deletes the signed-in account (`DELETE /api/v1/me`) and clears the local sign-in.
+	func deleteAccount() async throws
 	func orgs() async throws -> [Org]
 	/// The signed-in user (`GET /api/v1/me`), for the Account screen.
 	func currentUser() async throws -> Me.User?
@@ -35,6 +37,7 @@ public protocol HareClient: Sendable {
 
 extension HareClient {
 	public func currentUser() async throws -> Me.User? { nil }
+	public func deleteAccount() async throws { throw URLError(.unsupportedURL) }
 	public func settingsSpec(orgId: Org.ID, agentId: Agent.ID) async throws -> SettingsSpecResponse {
 		throw URLError(.unsupportedURL)
 	}
@@ -64,15 +67,23 @@ public actor StubHareClient: HareClient {
 	private var signedIn: Bool
 
 	private let schema: JSONValue
+	private let deleteAccountFails: Bool
 
-	public init(signedIn: Bool = false, schema: JSONValue = [:]) {
+	public init(signedIn: Bool = false, schema: JSONValue = [:], deleteAccountFails: Bool = false) {
 		self.signedIn = signedIn
 		self.schema = schema
+		self.deleteAccountFails = deleteAccountFails
 	}
 
 	public func hasSession() async -> Bool { signedIn }
 	public func signIn(using authenticate: WebAuthenticate) async throws { signedIn = true }
 	public func signOut() async { signedIn = false }
+	public func deleteAccount() async throws {
+		if deleteAccountFails {
+			throw APIError.server(status: 500, error: "INTERNAL", message: "Could not delete your account.")
+		}
+		signedIn = false
+	}
 	public func orgs() async throws -> [Org] { Self.sampleOrgs }
 	public func currentUser() async throws -> Me.User? {
 		Me.User(id: "user_stub", name: "Ada Lovelace", email: "ada@example.com", image: nil)

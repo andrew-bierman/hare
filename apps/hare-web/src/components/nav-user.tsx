@@ -7,10 +7,21 @@ import {
 	MonitorIcon,
 	MoonIcon,
 	SunIcon,
+	Trash2Icon,
 	UserRoundIcon,
 } from 'lucide-react'
 import { useTheme } from 'next-themes'
+import { useState } from 'react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from '@/components/ui/dialog'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -31,6 +42,8 @@ import {
 	SidebarMenuItem,
 	useSidebar,
 } from '@/components/ui/sidebar'
+import { Spinner } from '@/components/ui/spinner'
+import { deleteAccount, deleteAccountErrorMessage } from '@/lib/account'
 import { authClient } from '@/lib/auth-client'
 
 const initials = (name: string) =>
@@ -41,6 +54,48 @@ const initials = (name: string) =>
 		.slice(0, 2)
 		.toUpperCase()
 
+export function DeleteAccountConfirmation({
+	pending = false,
+	error = null,
+	onCancel,
+	onConfirm,
+}: {
+	pending?: boolean
+	error?: string | null
+	onCancel?: () => void
+	onConfirm?: () => void
+}) {
+	return (
+		<>
+			<DialogHeader>
+				<DialogTitle>Delete account</DialogTitle>
+				<DialogDescription>
+					This permanently deletes your account, your personal organizations, and their agents and
+					data. Shared organizations you belong to stay available to their other members. This
+					cannot be undone.
+				</DialogDescription>
+			</DialogHeader>
+			{error ? (
+				<p
+					role="alert"
+					className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+				>
+					{error}
+				</p>
+			) : null}
+			<DialogFooter>
+				<Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
+					Cancel
+				</Button>
+				<Button type="button" variant="destructive" disabled={pending} onClick={onConfirm}>
+					{pending ? <Spinner /> : <Trash2Icon />}
+					{pending ? 'Deleting…' : 'Delete account'}
+				</Button>
+			</DialogFooter>
+		</>
+	)
+}
+
 export function NavUser({
 	user,
 }: {
@@ -50,11 +105,41 @@ export function NavUser({
 	const { theme, setTheme } = useTheme()
 	const router = useRouter()
 	const queryClient = useQueryClient()
+	const [deleteOpen, setDeleteOpen] = useState(false)
+	const [deletePending, setDeletePending] = useState(false)
+	const [deleteError, setDeleteError] = useState<string | null>(null)
 
 	async function signOut() {
 		await authClient.signOut()
 		queryClient.clear()
 		await router.invalidate()
+	}
+
+	function openDeleteAccount() {
+		setDeleteError(null)
+		setDeleteOpen(true)
+	}
+
+	async function confirmDeleteAccount() {
+		setDeletePending(true)
+		setDeleteError(null)
+		try {
+			await deleteAccount()
+		} catch (error) {
+			setDeleteError(deleteAccountErrorMessage(error))
+			setDeletePending(false)
+			return
+		}
+		try {
+			await authClient.signOut()
+		} catch {
+			// Deleting the account already revoked the session; local cleanup still signs the user out.
+		}
+		queryClient.clear()
+		setDeletePending(false)
+		setDeleteOpen(false)
+		await router.invalidate()
+		await router.navigate({ to: '/' })
 	}
 
 	const identity = (
@@ -126,12 +211,37 @@ export function NavUser({
 							</DropdownMenuSub>
 						</DropdownMenuGroup>
 						<DropdownMenuSeparator />
+						<DropdownMenuItem
+							variant="destructive"
+							onSelect={(event) => {
+								event.preventDefault()
+								openDeleteAccount()
+							}}
+						>
+							<Trash2Icon />
+							Delete account
+						</DropdownMenuItem>
 						<DropdownMenuItem onSelect={signOut}>
 							<LogOutIcon />
 							Sign out
 						</DropdownMenuItem>
 					</DropdownMenuContent>
 				</DropdownMenu>
+				<Dialog
+					open={deleteOpen}
+					onOpenChange={(open) => {
+						if (!deletePending) setDeleteOpen(open)
+					}}
+				>
+					<DialogContent showCloseButton={false}>
+						<DeleteAccountConfirmation
+							pending={deletePending}
+							error={deleteError}
+							onCancel={() => setDeleteOpen(false)}
+							onConfirm={() => void confirmDeleteAccount()}
+						/>
+					</DialogContent>
+				</Dialog>
 			</SidebarMenuItem>
 		</SidebarMenu>
 	)

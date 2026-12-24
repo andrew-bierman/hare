@@ -8,7 +8,7 @@
 		"./schemas": "./src/schemas.ts"
 	},
 	"scripts": {
-		"typecheck": "tsc --noEmit"
+		"typecheck": "tsc --noEmit && tsc --noEmit -p test"
 	},
 	"dependencies": {
 		"@elysiajs/openapi": "1.4.14",

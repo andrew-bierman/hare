@@ -124,6 +124,8 @@ export { reportMessageOp, ReportMessageOutput } from './reports'
 export {
 	applyMarkup,
 	createConnectTokenOp,
+	DeleteAccountOutput,
+	deleteAccountOp,
 	getLandingDataOp,
 	getMeOp,
 	getSignInConfigOp,

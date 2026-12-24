@@ -190,6 +190,29 @@ struct APIClientTests {
 		#expect(try JSONDecoder().decode(JSONValue.self, from: #require(request.httpBody)) == ["definition": ["name": "N"]])
 	}
 
+	@Test func deleteAccountDeletesMeAndClearsTokens() async throws {
+		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: "rt", expiresAt: .distantFuture))
+		let transport = FakeTransport { _ in (200, #"{"ok":true}"#) }
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		try await client.deleteAccount()
+		let request = try #require(await transport.requests.first)
+		#expect(request.httpMethod == "DELETE")
+		#expect(request.url?.path == "/api/v1/me")
+		#expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer at")
+		#expect(try store.load() == nil)
+		#expect(!(await client.hasSession()))
+	}
+
+	@Test func deleteAccountFailureKeepsTheSignIn() async throws {
+		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: "rt", expiresAt: .distantFuture))
+		let transport = FakeTransport { _ in (500, #"{"error":"INTERNAL","message":"Could not delete your account."}"#) }
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		await #expect(throws: APIError.server(status: 500, error: "INTERNAL", message: "Could not delete your account.")) {
+			try await client.deleteAccount()
+		}
+		#expect(try store.load() != nil)
+	}
+
 	@Test func reportMessagePostsTheMessageAndConversationIds() async throws {
 		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: nil, expiresAt: .distantFuture))
 		let transport = FakeTransport { _ in
@@ -209,6 +232,7 @@ struct APIClientTests {
 		#expect(body["conversationId"] == .string("a1"))
 		#expect(body["reason"] == .string("other"))
 		#expect(body["details"] == .string("spam link"))
+	}
 	}
 
 	@Test func signOutClearsTheStore() async throws {
