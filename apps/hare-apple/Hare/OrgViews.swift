@@ -20,7 +20,7 @@ struct UsageView: View {
 	var body: some View {
 		WebOnlyView(
 			title: "Usage", systemImage: "chart.bar",
-			description: "Balance, spend and caps are on the web for now.",
+			description: "Balance, spend, caps and your own provider keys are on the web for now.",
 			url: model.webURL.appending(path: "usage")
 		)
 	}
@@ -39,6 +39,7 @@ private struct WebOnlyView: View {
 			Text(description)
 		} actions: {
 			Link("Open on the Web", destination: url)
+				.accessibilityIdentifier("openOnWebLink")
 		}
 		.navigationTitle(title)
 	}
@@ -63,6 +64,7 @@ struct AccountView: View {
 			}
 			Section("Organization") {
 				OrgPicker()
+					.accessibilityIdentifier("orgPicker")
 				if let org = model.selectedOrg {
 					LabeledContent("Your Role", value: org.role.rawValue.capitalized)
 				}
@@ -78,6 +80,8 @@ struct AccountView: View {
 				Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
 					Task { await model.signOut() }
 				}
+				.disabled(isDeletingAccount)
+				.accessibilityIdentifier("signOutButton")
 			}
 			Section {
 				Button(role: .destructive) {
@@ -115,8 +119,10 @@ struct AccountView: View {
 		isDeletingAccount = true
 		deleteError = nil
 		defer { isDeletingAccount = false }
-		if !(await model.deleteAccount()) {
-			deleteError = model.errorMessage ?? "Could not delete your account. Please try again."
+		do {
+			try await model.deleteAccount()
+		} catch {
+			deleteError = error.localizedDescription
 		}
 	}
 }

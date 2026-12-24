@@ -6,9 +6,16 @@ struct HareApp: App {
 	@State private var model = AppModel(client: HareApp.client, webURL: HareApp.baseURL)
 
 	/// `-HareStubData YES` (Debug only) runs on `StubHareClient`'s sample data, for screenshots and UI work.
+	/// `-HareStubMcpServers YES` adds connected apps, and `-HareStubDeleteAccountFails YES` refuses deletion.
 	static var client: any HareClient {
 		#if DEBUG
-			if UserDefaults.standard.bool(forKey: "HareStubData") { return StubHareClient(signedIn: true) }
+			let defaults = UserDefaults.standard
+			if defaults.bool(forKey: "HareStubData") {
+				return StubHareClient(
+					signedIn: true,
+					deleteAccountFails: defaults.bool(forKey: "HareStubDeleteAccountFails"),
+					mcpServers: defaults.bool(forKey: "HareStubMcpServers") ? StubHareClient.sampleMcpServers : [])
+			}
 		#endif
 		return APIClient(baseURL: baseURL)
 	}

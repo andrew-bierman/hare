@@ -66,15 +66,31 @@ public actor StubHareClient: HareClient {
 		],
 	]
 
+	/// One MCP server in each state a member can act on, for the connected apps UI.
+	public static let sampleMcpServers = [
+		McpServerStatus(name: "github", url: "https://mcp.example.com/github", state: .ready),
+		McpServerStatus(
+			name: "linear", url: "https://mcp.example.com/linear", state: .authenticating,
+			authUrl: "https://login.example.com/authorize"),
+		McpServerStatus(
+			name: "sentry", url: "https://mcp.example.com/sentry", state: .failed, error: "Connection timed out."),
+		McpServerStatus(name: "legacy", url: "http://mcp.example.com/legacy", state: .rejected, error: "Use https."),
+	]
+
 	private var signedIn: Bool
 
 	private let schema: JSONValue
 	private let deleteAccountFails: Bool
+	private let mcpServers: [McpServerStatus]
 
-	public init(signedIn: Bool = false, schema: JSONValue = [:], deleteAccountFails: Bool = false) {
+	public init(
+		signedIn: Bool = false, schema: JSONValue = [:], deleteAccountFails: Bool = false,
+		mcpServers: [McpServerStatus] = []
+	) {
 		self.signedIn = signedIn
 		self.schema = schema
 		self.deleteAccountFails = deleteAccountFails
+		self.mcpServers = mcpServers
 	}
 
 	public func hasSession() async -> Bool { signedIn }
@@ -101,7 +117,7 @@ public actor StubHareClient: HareClient {
 	}
 
 	public func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket {
-		StubChatSocket()
+		StubChatSocket(mcpServers: mcpServers)
 	}
 
 	public func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket {
@@ -146,7 +162,7 @@ public actor StubHareClient: HareClient {
 			"memory": ["enabled": true, "maxTokens": 4000],
 			"tools": ["toolSearch": true, "webSearch": true, "webFetch": true, "reminders": true, "historySearch": true,
 				"workspace": false, "maxResultChars": 8000],
-			"limits": ["dailyCapUsd": 5], "timezone": "UTC",
+			"limits": ["dailyCapUsd": 5], "timezone": "UTC", "mcp": ["servers": []],
 		])
 		let canEdit = Self.sampleOrgs.first { $0.id == orgId }?.role != .member
 		return AgentDefinitionResponse(
@@ -168,12 +184,19 @@ public actor StubHareClient: HareClient {
 		let chat: [JSONValue] = (Self.sampleCatalog[.chat] ?? []).map {
 			["value": .string($0.id), "label": .string($0.label), "detail": .string(Price.chat($0))]
 		}
+		let serverFields: [JSONValue] = [
+			["key": "name", "label": "Name", "kind": "text"],
+			["key": "url", "label": "Url", "kind": "text"],
+			["key": "transport", "label": "Transport", "kind": "choice", "options": ["auto", "sse", "streamable-http"]],
+		]
+		let servers = field("ListEditor", "mcp.servers", "Servers", ["maxItems": 10, "itemFields": .array(serverFields)])
 		let spec: JSONValue = [
 			"root": "settings",
 			"elements": [
 				"settings": ["type": "Form", "props": ["title": "Settings", "canEdit": .bool(read.canEdit),
-					"pages": [["id": "page-model", "title": "Model"], ["id": "page-tools", "title": "Tools"]]],
-					"children": ["page-model", "page-tools"]],
+					"pages": [["id": "page-model", "title": "Model"], ["id": "page-tools", "title": "Tools"],
+						["id": "page-mcp", "title": "MCP"]]],
+					"children": ["page-model", "page-tools", "page-mcp"]],
 				"page-model": ["type": "Page", "props": ["title": "Model"], "children": ["section-model-0", "section-model-1"]],
 				"section-model-0": ["type": "Section", "props": ["title": "Model", "footer": "Priced from the live catalog."],
 					"children": ["model.id", "model.requestTimeoutMs", "model.sessionAffinity"]],
@@ -190,6 +213,10 @@ public actor StubHareClient: HareClient {
 					"children": ["tools.webSearch", "tools.future"]],
 				"tools.webSearch": field("Toggle", "tools.webSearch", "Web search"),
 				"tools.future": ["type": "FutureWidget", "props": ["label": "Something newer"]],
+				"page-mcp": ["type": "Page", "props": ["title": "MCP"], "children": ["section-mcp-0"]],
+				"section-mcp-0": ["type": "Section", "props": ["title": "MCP servers", "footer": .null],
+					"children": ["mcp.servers"]],
+				"mcp.servers": servers,
 			],
 			"state": ["definition": read.definition],
 		]
@@ -213,13 +240,17 @@ public actor StubHareClient: HareClient {
 	}
 }
 
-/// A socket that answers every message with a short canned reply, for previews.
+/// A socket that answers every message with a short canned reply, for previews. It also answers the memory
+/// and MCP callables; any other call goes unanswered.
 public actor StubChatSocket: ChatSocket {
 	private var inbox: [String] = []
 	private var waiter: CheckedContinuation<String, any Error>?
 	private var closed = false
+	private var memory = ""
+	private var mcpServers: [McpServerStatus]
 
-	public init() {
+	public init(mcpServers: [McpServerStatus] = []) {
+		self.mcpServers = mcpServers
 		inbox = [
 			#"{"type":"cf_agent_identity","name":"stub","agent":"hare-chat"}"#,
 			#"{"type":"cf_agent_chat_messages","messages":[]}"#,
@@ -227,7 +258,12 @@ public actor StubChatSocket: ChatSocket {
 	}
 
 	public func send(_ text: String) async throws {
-		guard let frame = JSONValue.parse(text), frame["type"] == "cf_agent_use_chat_request", let id = frame["id"] else { return }
+		guard let frame = JSONValue.parse(text), let id = frame["id"] else { return }
+		if frame["type"] == "rpc" {
+			answer(id: id, method: frame["method"]?.string ?? "", argument: frame["args"]?.array?.first?.string ?? "")
+			return
+		}
+		guard frame["type"] == "cf_agent_use_chat_request" else { return }
 		let chunks: [JSONValue] = [
 			["type": "start", "messageId": .string(UUID().uuidString)], ["type": "start-step"],
 			["type": "text-start", "id": "t"], ["type": "text-delta", "id": "t", "delta": "Hello from the **stub** agent."],
@@ -237,6 +273,43 @@ public actor StubChatSocket: ChatSocket {
 			deliver(JSONValue.object(["type": "cf_agent_use_chat_response", "id": id, "body": .string(chunk.jsonString), "done": false]).jsonString)
 		}
 		deliver(JSONValue.object(["type": "cf_agent_use_chat_response", "id": id, "body": "", "done": true]).jsonString)
+	}
+
+	private func answer(id: JSONValue, method: String, argument: String) {
+		switch method {
+		case "getMemory":
+			reply(to: id, with: .string(memory))
+		case "setMemory":
+			memory = argument
+			reply(to: id, with: .string(memory))
+		case "getMcpStatus":
+			reply(to: id, with: .array(mcpServers.map(Self.json)))
+		case "connectMcpServer":
+			// Retrying the failed server works; restarting any other one fails, so both outcomes can be shown.
+			guard let index = mcpServers.firstIndex(where: { $0.name == argument }), mcpServers[index].state == .failed else {
+				deliver(JSONValue.object([
+					"type": "rpc", "id": id, "success": false, "error": "The server did not answer.",
+				]).jsonString)
+				return
+			}
+			let connected = McpServerStatus(name: argument, url: mcpServers[index].url, state: .ready)
+			mcpServers[index] = connected
+			reply(to: id, with: Self.json(connected))
+		default:
+			break
+		}
+	}
+
+	private func reply(to id: JSONValue, with result: JSONValue) {
+		deliver(JSONValue.object(["type": "rpc", "id": id, "success": true, "done": true, "result": result]).jsonString)
+	}
+
+	private static func json(_ status: McpServerStatus) -> JSONValue {
+		[
+			"name": .string(status.name), "url": .string(status.url), "state": .string(status.state.rawValue),
+			"authUrl": status.authUrl.map { JSONValue.string($0) } ?? .null,
+			"error": status.error.map { JSONValue.string($0) } ?? .null,
+		]
 	}
 
 	public func receive() async throws -> String {

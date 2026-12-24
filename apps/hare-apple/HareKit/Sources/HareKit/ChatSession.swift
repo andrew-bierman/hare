@@ -137,7 +137,7 @@ public final class ChatSession {
 				let heartbeat = Task { [pingInterval] in await Self.closeWhenDead(socket, every: pingInterval) }
 				defer { heartbeat.cancel() }
 				try await socket.send(resumeRequest())
-				Task { await loadMcpStatus() }
+				Task { await refreshMcpServers() }
 				try await withTaskCancellationHandler {
 					while true {
 						let text = try await socket.receive()
@@ -356,7 +356,9 @@ public final class ChatSession {
 		voiceEnabled = settings["agent"]?["voiceEnabled"]?.bool ?? false
 	}
 
-	private func loadMcpStatus() async {
+	/// Rereads the definition's MCP servers, such as after its settings are saved: broadcasts only update
+	/// servers already listed.
+	public func refreshMcpServers() async {
 		guard let result = try? await call("getMcpStatus"), let rows = result.array else { return }
 		mcpServers = rows.compactMap { try? Self.decode(McpServerStatus.self, from: $0) }.map { Self.sanitized($0) }
 	}

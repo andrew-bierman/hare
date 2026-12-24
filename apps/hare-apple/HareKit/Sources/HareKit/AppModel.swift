@@ -129,18 +129,21 @@ public final class AppModel {
 	}
 
 	/// Deletes the account on the server, then clears local state and stored credentials on success.
-	/// Returns false and sets `errorMessage` when the server refuses, keeping the session signed in.
-	public func deleteAccount() async -> Bool {
+	/// Throws when the server refuses, keeping the session signed in, for the Account screen to show in place.
+	/// An expired sign-in goes back to the sign-in screen, which says the account was not deleted.
+	public func deleteAccount() async throws {
 		do {
 			try await client.deleteAccount()
 		} catch {
-			errorMessage = error.localizedDescription
-			return false
+			if error as? SignInError == .notSignedIn {
+				clear()
+				errorMessage = "Your account was not deleted because your sign-in expired. Sign in and try again."
+			}
+			throw error
 		}
 		errorMessage = nil
 		clear()
 		await client.signOut()
-		return true
 	}
 
 	public func loadOrgs() async {

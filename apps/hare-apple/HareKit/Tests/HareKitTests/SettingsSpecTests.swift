@@ -76,6 +76,7 @@ struct SettingsSpecTests {
 		#expect(model.isDirty)
 		model.discard()
 		#expect(!model.isDirty)
+		#expect(model.saveError == nil)
 	}
 
 	@Test func aMemberCannotSave() async throws {

@@ -71,27 +71,28 @@ struct AppModelTests {
 		#expect(model.orgs.isEmpty && model.agents.isEmpty)
 	}
 
-	@Test func deleteAccountClearsStateOnSuccess() async {
+	@Test func deleteAccountClearsStateOnSuccess() async throws {
 		let model = AppModel(client: StubHareClient())
 		await model.signIn(using: neverCalled)
 
-		let deleted = await model.deleteAccount()
+		try await model.deleteAccount()
 
-		#expect(deleted)
 		#expect(!model.isSignedIn)
 		#expect(model.orgs.isEmpty && model.agents.isEmpty && model.user == nil)
 		#expect(model.errorMessage == nil)
 	}
 
-	@Test func deleteAccountFailureKeepsTheSessionAndSetsAnError() async {
+	@Test func deleteAccountFailureKeepsTheSessionAndThrowsWhy() async {
 		let model = AppModel(client: StubHareClient(deleteAccountFails: true))
 		await model.signIn(using: neverCalled)
 
-		let deleted = await model.deleteAccount()
+		var reason: String?
+		do { try await model.deleteAccount() } catch { reason = error.localizedDescription }
 
-		#expect(!deleted)
+		#expect(reason == "Could not delete your account.")
 		#expect(model.isSignedIn)
-		#expect(model.errorMessage == "Could not delete your account.")
+		// The Account screen shows it in place; the app-wide alert must not repeat it.
+		#expect(model.errorMessage == nil)
 	}
 }
 
