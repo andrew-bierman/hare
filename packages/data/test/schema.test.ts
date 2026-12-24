@@ -165,10 +165,7 @@ describe('content_reports', () => {
 			.where(eq(contentReports.id, 'report_2'))
 		expect(afterUser?.reporterId).toBeNull()
 		await db.delete(organization).where(eq(organization.id, tempOrg))
-		const rows = await db
-			.select()
-			.from(contentReports)
-			.where(eq(contentReports.id, 'report_2'))
+		const rows = await db.select().from(contentReports).where(eq(contentReports.id, 'report_2'))
 		expect(rows).toHaveLength(0)
 	})
 })
