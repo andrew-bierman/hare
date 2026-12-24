@@ -462,13 +462,52 @@
 					"integer": true
 				}
 			},
+			"blocks": {
+				"type": "ListEditor",
+				"props": {
+					"label": "Context blocks",
+					"hint": "Extra context blocks the model can read or update. Up to 4 blocks; labels are lowercase letters, digits and underscores, and cannot be role or memory. Changes apply from the next turn.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/blocks"
+					},
+					"maxItems": 4,
+					"itemFields": [
+						{
+							"key": "label",
+							"label": "Label",
+							"kind": "text"
+						},
+						{
+							"key": "description",
+							"label": "Description",
+							"kind": "text"
+						},
+						{
+							"key": "maxTokens",
+							"label": "Max tokens",
+							"kind": "text"
+						},
+						{
+							"key": "writable",
+							"label": "Writable",
+							"kind": "toggle"
+						},
+						{
+							"key": "initial",
+							"label": "Initial",
+							"kind": "text"
+						}
+					]
+				}
+			},
 			"section-chat-0": {
 				"type": "Section",
 				"props": {
 					"title": "Instructions",
 					"footer": null
 				},
-				"children": ["instructions", "memory.enabled", "memory.maxTokens"]
+				"children": ["instructions", "memory.enabled", "memory.maxTokens", "blocks"]
 			},
 			"loop.messageConcurrency": {
 				"type": "Picker",
