@@ -19,6 +19,7 @@ Hare is a hosted AI agent platform on Cloudflare Workers, Durable Objects, and t
 - M1 templates: `web-researcher`, `notes`, `planner`, `support` — T1 (#363); `mcp-connector`, `voice-assistant` — T2 (#368)
 - Agents/Think SDK parity audit (`docs/revamp/06-sdk-parity.md`) with drift test — A12 (#403)
 - Per-tool and per-MCP-server approval (`always` / `ask` / `never` / `auto`) via `needsApproval` — A14 (#407)
+- Timezone-aware scheduled tasks: recurring prompts the organization owner manages per agent, each run a gated, metered turn — A16 (#452); `schedules.*` limits in the shared settings spec
 
 ### Voice
 - Voice calls in `HareChat` with definition-chosen Workers AI STT and TTS — A8 (#364)
@@ -77,7 +78,7 @@ Hare is a hosted AI agent platform on Cloudflare Workers, Durable Objects, and t
 
 ## Next
 
-From the plan's "Order from here" (`docs/revamp/03-m1-plan.md`), skipping units already merged above (`S2`, `S3`, `S5`, `A12`, `A14`, `W4`):
+From the plan's "Order from here" (`docs/revamp/03-m1-plan.md`), skipping units already merged above (`S2`, `S3`, `S5`, `A12`, `A14`, `A16`, `W4`):
 
 1. **S4** — APNs push notifications for fired reminders and background replies when no client is connected
 2. **W6** — TanStack DB as the web data layer (collections and live queries over the API), route loaders on `ensureQueryData`, and `keepPreviousData` so pages never show spinners
@@ -85,16 +86,15 @@ From the plan's "Order from here" (`docs/revamp/03-m1-plan.md`), skipping units 
 4. **K2 slice 2** — OAuth scopes and `/.well-known/oauth-protected-resource` for `/mcp`, mutating operations, per-agent MCP servers, CLI (`hare`), and TS SDK (`hareai`)
 5. **A13** — Sub-agents and detached background runs with progress streaming and metered spend
 6. **A15** — File and image attachments in chat (R2, org-scoped, vision/text extraction)
-7. **A16** — Scheduled recurring tasks on cron in the agent's timezone
-8. **X1** — Agent definition export/import (JSON file, capability preview, model swap notice)
-9. **A10** — MCP Events (SEP-3415) and generic Standard Webhooks inbound triggers
-10. **A11** — Modern MCP client features (elicitation, MCP Tasks, resource subscriptions, structured output, MCP Apps UI)
-11. **J1** — Settings UI rendered from one shared `json-render` spec across web and SwiftUI
-12. **J2** — Generative UI in chat (`data-hare-ui` parts validated against Hare's catalog)
-13. **A9** — AI Gateway catalog models (`anthropic/*`, `openai/*`, `google/*`) + per-org BYOK (envelope-encrypted, per-request key)
-14. **B1** — Stripe prepaid credit purchases, idempotent webhooks, and card-on-file gate
-15. **T3–T15** — Additional templates as their underlying capabilities land
-16. **X2** — Public shared-agent gallery built on X1's export format
+7. **X1** — Agent definition export/import (JSON file, capability preview, model swap notice)
+8. **A10** — MCP Events (SEP-3415) and generic Standard Webhooks inbound triggers
+9. **A11** — Modern MCP client features (elicitation, MCP Tasks, resource subscriptions, structured output, MCP Apps UI)
+10. **J1** — Settings UI rendered from one shared `json-render` spec across web and SwiftUI
+11. **J2** — Generative UI in chat (`data-hare-ui` parts validated against Hare's catalog)
+12. **A9** — AI Gateway catalog models (`anthropic/*`, `openai/*`, `google/*`) + per-org BYOK (envelope-encrypted, per-request key)
+13. **B1** — Stripe prepaid credit purchases, idempotent webhooks, and card-on-file gate
+14. **T3–T15** — Additional templates as their underlying capabilities land
+15. **X2** — Public shared-agent gallery built on X1's export format
 
 ## Later / ideas
 

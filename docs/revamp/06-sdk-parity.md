@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 67 |
+| `exposed` | 68 |
 | `partial` | 0 |
-| `planned` | 22 |
+| `planned` | 21 |
 | `proposed` | 0 |
 | `platform` | 95 |
 | `excluded` | 17 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **67 / 89 (75.3%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **68 / 89 (76.4%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -96,9 +96,9 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `Think.bindActiveDeliverySurface` | — | — | planned C-channels (messenger reply delivery surface helper) |
 | `Think.deliverNotice` | — | — | platform (hare surfaces spend/availability notices via turn refusal errors and chat alerts) |
 | `Think.configureChannels` | `voice.turnInstructions` | Voice tab → Voice instructions | exposed (voice channel instructions wired; non-voice messengers planned C-channels) |
-| `Think.getScheduledTasks` | — | — | planned A16 (definition-declared recurring tasks; owner-created timezone-aware tasks already run through `this.schedule`, limited by `schedules.*`, and ad-hoc reminders use `tools.reminders`) |
+| `Think.getScheduledTasks` | `schedules.enabled`, `schedules.maxPerAgent`, `schedules.minIntervalMinutes` | Schedules tab → Scheduled tasks, Max schedules per agent, Minimum interval (minutes), and the task list (name, prompt, schedule, time zone, on/off) | exposed (A16 #452: hare calls the Agents SDK `declareSchedules` that `getScheduledTasks` itself feeds, so the organization owner can add, edit, pause and remove tasks without a new definition version; tasks live in the agent instance's `hare_schedules` table and re-arm in `onStart`; each run passes the spend gate as an event turn and is submitted via `runTurn` `mode: "submit"` with the occurrence's idempotency key, and a refused run is recorded in `lastError`, not retried; `schedules.*` also in `settings-layout.ts` and `settings-spec.ts` under Tools tab → Scheduled tasks, with the task list web-only; ad-hoc reminders use `tools.reminders`) |
 | `Think.getDefaultTimezone` | `timezone` | Model tab → Time zone | exposed (`HareChat.getDefaultTimezone()` returns the active definition's `timezone`, which also feeds `list_reminders` and wall-clock schedule defaults; spend caps use `orgBilling.timezone`, #406) |
-| `Think.internal_reconcileScheduledTasks` | — | — | platform (internal Think schedule reconciliation) |
+| `Think.internal_reconcileScheduledTasks` | — | — | platform (internal Think reconciliation of `getScheduledTasks()`; hare reconciles its own `declareSchedules` group in `#reconcileSchedules`) |
 | `Think.beforeTurn` | `model.*`, `loop.maxSteps`, `tools.*`, `mcp.*`, `limits.*` | Model / Chat / Tools / MCP tabs | exposed (loads definition, classifies turn origin + evaluates `hard`/`soft_events` spend gate #443, reconciles MCP, builds `#turnTools`, attaches `stepGate`) |
 | `TurnContext.trigger` | `limits.capMode`, `limits.eventHardCeilingUsd` | Model tab → Cap mode, Event hard ceiling (USD) | exposed (#443: `turnOriginFor` maps `scheduled`/`submission`/`agent-tool` triggers to `origin: "event"` vs interactive/voice `"user"`; `soft_events` spares user turns from `dailyCapUsd`, downgrades event turns to `model.fallbackId`, and enforces `effectiveEventCeilingUsd`) |
 | `Think.beforeToolCall` | — | — | platform (available for runtime tool interception; A14 tool approvals use AI SDK `needsApproval` in `#turnTools`) |
@@ -288,7 +288,6 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `Think.getMessengers` | `planned` | `user's own worker via hare-connect` | Attach `@cloudflare/think/messengers` adapters on a BYO `Think` Worker (or bridge inbound events via Standard Webhooks #445). |
 | `Think.bindActiveDeliverySurface` | `planned` | `user's own worker via hare-connect` | Used by custom messenger adapters on a BYO `Think` Worker. |
 | `Think.deliverNotice` | `platform` | `user's own worker via hare-connect` | Call `deliverNotice` directly in a BYO `Think` Worker. |
-| `Think.getScheduledTasks` | `planned` | `declarative` | Use `tools.reminders` (`schedule_reminder` supports `delayed`, `scheduled`, and UTC `cron`) or wake the agent from an external cron via signed Standard Webhooks (`Webhooks` tab, #445). |
 | `Think.internal_reconcileScheduledTasks` | `platform` | `none yet` | Internal Think reconciliation hook for `getScheduledTasks()`. |
 | `Think.beforeToolCall` | `platform` | `sandboxed code` | Think `ExtensionConfig.hooks.beforeToolCall` lets sandboxed extensions intercept tool calls in `C-code` (or use `hare-connect`). |
 | `Think.afterToolCall` | `platform` | `sandboxed code` | Think `ExtensionConfig.hooks.afterToolCall` lets sandboxed extensions observe tool outputs in `C-code` (or use `hare-connect`). |

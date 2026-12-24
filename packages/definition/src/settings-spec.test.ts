@@ -196,6 +196,64 @@ describe('buildSettingsSpec', () => {
 		expect(spec.state.definition.blocks).toEqual([])
 	})
 
+	it('exposes schedules.* as native controls with the effective time zone stated', () => {
+		const build = (overrides: { timezone: string; schedules?: { enabled: boolean } }) =>
+			buildSettingsSpec({
+				definition: parseDefinition({ ...defaultDefinition, ...overrides }),
+				canEdit: true,
+				sent,
+				catalog: fakeCatalog,
+				orgTimezone: 'UTC',
+			})
+		const spec = build({ timezone: 'Europe/London' })
+		const section = spec.elements['section-tools-1']
+		expect(section).toMatchObject({ type: 'Section', props: { title: 'Scheduled tasks' } })
+		expect(spec.elements['page-tools']?.children).toContain('section-tools-1')
+		expect(section?.children).toEqual([
+			'schedules.enabled',
+			'schedules.maxPerAgent',
+			'schedules.minIntervalMinutes',
+		])
+		expect(section?.props.footer).toContain("agent's time zone (Europe/London)")
+		expect(spec.elements['schedules.enabled']).toMatchObject({
+			type: 'Toggle',
+			props: {
+				label: 'Scheduled tasks',
+				value: { $bindState: '/definition/schedules/enabled' },
+				disabled: false,
+			},
+		})
+		expect(spec.elements['schedules.maxPerAgent']).toMatchObject({
+			type: 'Stepper',
+			props: {
+				label: 'Max schedules per agent',
+				value: { $bindState: '/definition/schedules/maxPerAgent' },
+				min: 1,
+				max: 50,
+				integer: true,
+			},
+		})
+		expect(spec.elements['schedules.minIntervalMinutes']).toMatchObject({
+			type: 'Stepper',
+			props: {
+				label: 'Minimum interval (minutes)',
+				value: { $bindState: '/definition/schedules/minIntervalMinutes' },
+				min: 1,
+				max: 60,
+				integer: true,
+			},
+		})
+		expect(spec.state.definition.schedules).toEqual({
+			enabled: true,
+			maxPerAgent: 10,
+			minIntervalMinutes: 5,
+		})
+
+		const off = build({ timezone: 'Europe/London', schedules: { enabled: false } })
+		expect(off.elements['section-tools-1']?.props.footer).toContain('Scheduled tasks are off')
+		expect(off.state.definition.schedules.enabled).toBe(false)
+	})
+
 	it('enforces model.sampling.stopSequences length and count limits', () => {
 		const withStopSequences = (stopSequences: string[]) =>
 			parseDefinition({

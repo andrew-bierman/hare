@@ -615,6 +615,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "page-tools": {
       "children": [
         "section-tools-0",
+        "section-tools-1",
       ],
       "props": {
         "title": "Tools",
@@ -636,6 +637,49 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "tone": "info",
       },
       "type": "Notice",
+    },
+    "schedules.enabled": {
+      "props": {
+        "disabled": false,
+        "hint": "Allow recurring scheduled tasks to run as metered event turns.",
+        "label": "Scheduled tasks",
+        "value": {
+          "$bindState": "/definition/schedules/enabled",
+        },
+      },
+      "type": "Toggle",
+    },
+    "schedules.maxPerAgent": {
+      "props": {
+        "disabled": false,
+        "hint": "Maximum number of scheduled tasks on this agent (1–50).",
+        "integer": true,
+        "label": "Max schedules per agent",
+        "max": 50,
+        "min": 1,
+        "scale": 1,
+        "step": 1,
+        "value": {
+          "$bindState": "/definition/schedules/maxPerAgent",
+        },
+      },
+      "type": "Stepper",
+    },
+    "schedules.minIntervalMinutes": {
+      "props": {
+        "disabled": false,
+        "hint": "Shortest gap allowed between scheduled runs (1–60).",
+        "integer": true,
+        "label": "Minimum interval (minutes)",
+        "max": 60,
+        "min": 1,
+        "scale": 1,
+        "step": 1,
+        "value": {
+          "$bindState": "/definition/schedules/minIntervalMinutes",
+        },
+      },
+      "type": "Stepper",
     },
     "section-chat-0": {
       "children": [
@@ -765,6 +809,18 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       "props": {
         "footer": "What the agent may use. Hidden tools can't be searched either.",
         "title": "Tools",
+      },
+      "type": "Section",
+    },
+    "section-tools-1": {
+      "children": [
+        "schedules.enabled",
+        "schedules.maxPerAgent",
+        "schedules.minIntervalMinutes",
+      ],
+      "props": {
+        "footer": "Recurring prompts the organization owner adds on the web. A task with no time zone of its own runs in the agent's time zone (UTC). The limits are checked when a task is added or edited.",
+        "title": "Scheduled tasks",
       },
       "type": "Section",
     },
