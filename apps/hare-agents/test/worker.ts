@@ -42,6 +42,12 @@ const browserStub = { bound: true }
 /** Controls the next compaction summary calls, set per test through the stub agent. */
 const summaryStub = { delayMs: 0, fail: false }
 
+/** The AI Gateway log id the stub models report, set per test through the stub agent. */
+const gatewayLogStub = { logId: '' }
+
+/** Holds the main stub stream open until a test releases it, so a test can act mid-turn. */
+let streamHold: { promise: Promise<void>; release: () => void } | null = null
+
 /** Captured tool metadata from the most recent stub stream call, keyed by agent instance name. */
 const lastTurnTools = new Map<string, { tools: string[]; system: string }>()
 
@@ -140,6 +146,9 @@ function stubModel(
 	legId: string,
 ): Exclude<LanguageModel, string> {
 	const isFallback = legId !== spec.id
+	const finishMetadata = () => ({
+		cloudflare: { model: legId, ...(gatewayLogStub.logId && { logId: gatewayLogStub.logId }) },
+	})
 	return {
 		specificationVersion: 'v3',
 		provider: 'test',
@@ -204,7 +213,7 @@ function stubModel(
 								type: 'finish',
 								finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
 								usage: usage(10),
-								providerMetadata: { cloudflare: { model: legId } },
+								providerMetadata: finishMetadata(),
 							})
 						} else {
 							controller.enqueue({ type: 'text-start', id: 't' })
@@ -216,7 +225,7 @@ function stubModel(
 								type: 'finish',
 								finishReason: { unified: 'stop', raw: 'stop' },
 								usage: usage(10),
-								providerMetadata: { cloudflare: { model: legId } },
+								providerMetadata: finishMetadata(),
 							})
 						}
 						controller.close()
@@ -238,7 +247,7 @@ function stubModel(
 							type: 'finish',
 							finishReason: { unified: 'stop', raw: 'stop' },
 							usage: usage(10),
-							providerMetadata: { cloudflare: { model: legId } },
+							providerMetadata: finishMetadata(),
 						})
 						controller.close()
 					},
@@ -265,7 +274,7 @@ function stubModel(
 							type: 'finish',
 							finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
 							usage: usage(10),
-							providerMetadata: { cloudflare: { model: legId } },
+							providerMetadata: finishMetadata(),
 						})
 						controller.close()
 					},
@@ -286,6 +295,7 @@ function stubModel(
 					: STUB_REPLY
 			const stream = new ReadableStream({
 				async start(controller) {
+					if (streamHold) await streamHold.promise
 					controller.enqueue({ type: 'stream-start', warnings: [] })
 					if (text.includes(REASONING_WORD)) {
 						controller.enqueue({ type: 'reasoning-start', id: 'r' })
@@ -304,7 +314,7 @@ function stubModel(
 						type: 'finish',
 						finishReason: { unified: 'stop', raw: 'stop' },
 						usage: usage(text.includes(BIG_INPUT_WORD) ? 200_000 : 10),
-						providerMetadata: { cloudflare: { model: answeredBy } },
+						providerMetadata: finishMetadata(),
 					})
 					controller.close()
 				},
@@ -466,6 +476,24 @@ export class HareChat extends ProductionHareChat {
 	/** What the agent last registered on Think's session for compaction. */
 	compactionForTest() {
 		return { registered: this.#compaction.registered, threshold: this.#compaction.threshold }
+	}
+
+	/** Makes the next stub stream wait until `releaseStreamForTest()`; call with null to restore. */
+	configureStreamHoldForTest() {
+		let release!: () => void
+		const promise = new Promise<void>((r) => (release = r))
+		streamHold = { promise, release }
+	}
+
+	/** Releases a stream held by `configureStreamHoldForTest()`. */
+	releaseStreamForTest() {
+		streamHold?.release()
+		streamHold = null
+	}
+
+	/** Sets the AI Gateway log id the stub models report; call with null to restore. */
+	configureGatewayLogIdForTest(logId: string | null) {
+		gatewayLogStub.logId = logId ?? ''
 	}
 
 	/** Makes the next compaction summary slow or failing; call with null to restore. */

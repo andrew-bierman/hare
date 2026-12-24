@@ -1641,6 +1641,9 @@ export class HareChat extends VoiceThink<Env> {
 
 	override async onStart() {
 		await super.onStart()
+		// A turn left without an end by an eviction or deploy is over: close it so it does not read as still
+		// running. A recovered turn rewrites its row when it answers.
+		this.#sweepIncompleteTurns()
 		this.mcp.configureOAuthCallback({
 			customHandler: (result) =>
 				result.authSuccess
@@ -3075,6 +3078,9 @@ export class HareChat extends VoiceThink<Env> {
 	 * causes Think / AI SDK to omit `tools` from the model payload at the schema level.
 	 */
 	override async beforeStep(ctx: PrepareStepContext) {
+		// A recovered or retried turn starts its model calls again at step 0: forget the charges of the attempt
+		// that was cut off so the step gate does not count this attempt's first step as already charged.
+		if (ctx.stepNumber === 0) this.#forgetChargedSteps(this.activeTurn?.requestId)
 		if (
 			this.maxSteps !== undefined &&
 			this.maxSteps !== null &&
@@ -3106,10 +3112,11 @@ export class HareChat extends VoiceThink<Env> {
 			const price = billing.prices.get(model) as TokenPrice | undefined
 			const byok = billing.byokModelIds.has(model)
 			if (price || byok) {
+				const meter = byok ? 'byok_fee' : 'tokens'
 				const charged = this.#charge(loaded, {
 					// BYOK steps pay the platform fee, not token markup.
-					meter: byok ? 'byok_fee' : 'tokens',
-					ref: `${turn}:${step}:${byok ? 'byok_fee' : 'tokens'}`,
+					meter,
+					ref: this.#stepChargeRef(turn, meter, gatewayLogId),
 					cost: price ? tokenCost(usageOf(ctx.usage), price) : exactCost([]),
 					billing,
 					turn,
@@ -3139,8 +3146,7 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		try {
 			this.#billing.delete(result.requestId)
-			for (const key of this.#chargedSteps)
-				if (key.startsWith(`${result.requestId}:`)) this.#chargedSteps.delete(key)
+			this.#forgetChargedSteps(result.requestId)
 			const structured = this.#structuredTurns.get(result.requestId)
 			this.#structuredTurns.delete(result.requestId)
 			let structuredJson: string | null = null
@@ -3311,13 +3317,43 @@ export class HareChat extends VoiceThink<Env> {
 		return fetch(input, init)
 	}
 
+	/** Forgets the steps charged in an attempt of one turn, so a retry's steps are counted fresh. */
+	#forgetChargedSteps(turn: string | undefined) {
+		if (!turn) return
+		for (const key of this.#chargedSteps)
+			if (key.startsWith(`${turn}:`)) this.#chargedSteps.delete(key)
+	}
+
+	/**
+	 * The ledger ref for one model call's charge: the AI Gateway log id when the provider reported one, so a
+	 * call that is reported twice charges once; otherwise the turn's persisted `charge_seq` counter, so a
+	 * recovered turn's retried step gets a ref of its own instead of colliding with the dropped attempt.
+	 */
+	#stepChargeRef(turn: string, meter: 'tokens' | 'byok_fee', gatewayLogId: string | undefined) {
+		if (gatewayLogId) return `${turn}:log:${gatewayLogId}:${meter}`
+		this.#ensureTurnTable()
+		const seq = this.sql<{ charge_seq: number }>`UPDATE hare_turns SET charge_seq = charge_seq + 1
+			WHERE request_id = ${turn} RETURNING charge_seq`.at(0)?.charge_seq
+		// No turn row (a turn that never reached beforeTurn): a random ref still keeps the charge unique.
+		return seq === undefined
+			? `${turn}:call:${crypto.randomUUID()}:${meter}`
+			: `${turn}:seq:${seq}:${meter}`
+	}
+
+	/** Closes turns left without an end by an eviction or deploy; they are no longer running. */
+	#sweepIncompleteTurns() {
+		this.#ensureTurnTable()
+		this
+			.sql`UPDATE hare_turns SET status = 'interrupted', ended_at = ${Date.now()} WHERE ended_at IS NULL`
+	}
+
 	#ensureTurnTable() {
 		if (this.#turnTableReady) return
 		this.sql`CREATE TABLE IF NOT EXISTS hare_turns (
 			request_id TEXT PRIMARY KEY, version_id TEXT NOT NULL, model TEXT NOT NULL,
 			answered_by TEXT, fallback INTEGER NOT NULL DEFAULT 0, status TEXT,
 			started_at INTEGER NOT NULL, ended_at INTEGER, cost_micro_usd INTEGER NOT NULL DEFAULT 0,
-			origin TEXT NOT NULL DEFAULT 'user', structured_output TEXT)`
+			origin TEXT NOT NULL DEFAULT 'user', structured_output TEXT, charge_seq INTEGER NOT NULL DEFAULT 0)`
 		// Tables made before the ledger lack the cost column.
 		const columns = this.sql<{ name: string }>`PRAGMA table_info(hare_turns)`
 		if (!columns.some((c) => c.name === 'cost_micro_usd'))
@@ -3326,6 +3362,8 @@ export class HareChat extends VoiceThink<Env> {
 			this.sql`ALTER TABLE hare_turns ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'`
 		if (!columns.some((c) => c.name === 'structured_output'))
 			this.sql`ALTER TABLE hare_turns ADD COLUMN structured_output TEXT`
+		if (!columns.some((c) => c.name === 'charge_seq'))
+			this.sql`ALTER TABLE hare_turns ADD COLUMN charge_seq INTEGER NOT NULL DEFAULT 0`
 		this.#turnTableReady = true
 	}
 
