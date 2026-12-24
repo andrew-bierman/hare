@@ -27,11 +27,20 @@ public protocol HareClient: Sendable {
 	func settingsSpec(orgId: Org.ID, agentId: Agent.ID) async throws -> SettingsSpecResponse
 	/// Saves `definition` as the agent's new active version; the server validates it as web settings do.
 	func saveVersion(orgId: Org.ID, agentId: Agent.ID, definition: JSONValue) async throws -> SaveVersionResponse
+	/// Reports a message in a conversation for moderation review (`POST /api/v1/reports`).
+	func reportMessage(
+		conversationId: Agent.ID, messageId: String, reason: String, details: String?
+	) async throws -> ReportMessageResponse
 }
 
 extension HareClient {
 	public func currentUser() async throws -> Me.User? { nil }
 	public func settingsSpec(orgId: Org.ID, agentId: Agent.ID) async throws -> SettingsSpecResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func reportMessage(
+		conversationId: Agent.ID, messageId: String, reason: String, details: String?
+	) async throws -> ReportMessageResponse {
 		throw URLError(.unsupportedURL)
 	}
 }
@@ -179,6 +188,14 @@ public actor StubHareClient: HareClient {
 		let next = (versions[agentId]?.0 ?? 1) + 1
 		versions[agentId] = (next, definition)
 		return SaveVersionResponse(versionId: "v\(next)", versionNumber: next)
+	}
+
+	public func reportMessage(
+		conversationId: Agent.ID, messageId: String, reason: String, details: String?
+	) async throws -> ReportMessageResponse {
+		ReportMessageResponse(
+			id: "report_stub", status: "open", messageId: messageId, conversationId: conversationId,
+			createdAt: "2026-12-21T00:00:00.000Z")
 	}
 }
 

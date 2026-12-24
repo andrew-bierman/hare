@@ -192,3 +192,20 @@ public struct SaveVersionResponse: Codable, Hashable, Sendable {
 		self.versionNumber = versionNumber
 	}
 }
+
+/// `POST /api/v1/reports`: a message report queued for moderation review.
+public struct ReportMessageResponse: Codable, Hashable, Sendable {
+	public let id: String
+	public let status: String
+	public let messageId: String
+	public let conversationId: String
+	public let createdAt: String
+
+	public init(id: String, status: String, messageId: String, conversationId: String, createdAt: String) {
+		self.id = id
+		self.status = status
+		self.messageId = messageId
+		self.conversationId = conversationId
+		self.createdAt = createdAt
+	}
+}
