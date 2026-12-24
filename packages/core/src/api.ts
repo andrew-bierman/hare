@@ -37,7 +37,13 @@ import {
 	type Permission,
 	type Principal,
 } from './operation'
-import { createConnectTokenOp, getLandingDataOp, getMeOp, getSignInConfigOp } from './session'
+import {
+	createConnectTokenOp,
+	deleteAccountOp,
+	getLandingDataOp,
+	getMeOp,
+	getSignInConfigOp,
+} from './session'
 import {
 	getPushStatusOp,
 	PushPreferenceInput,
@@ -159,6 +165,7 @@ function opRoute<
  */
 export function createApi(deps: ApiDeps) {
 	const me = opRoute(deps, getMeOp, { hasBody: false })
+	const deleteAccount = opRoute(deps, deleteAccountOp, { hasBody: false })
 	const landing = opRoute(deps, getLandingDataOp, { hasBody: false })
 	const signInConfig = opRoute(deps, getSignInConfigOp, { hasBody: false })
 	const connectToken = opRoute(deps, createConnectTokenOp, {
@@ -406,6 +413,7 @@ export function createApi(deps: ApiDeps) {
 			return { error: 'INTERNAL_SERVER_ERROR', message: 'Something went wrong.' }
 		})
 		.get('/me', me.handler, me.hook)
+		.delete('/me', deleteAccount.handler, deleteAccount.hook)
 		.get('/landing', landing.handler, landing.hook)
 		.get('/sign-in-config', signInConfig.handler, signInConfig.hook)
 		.post('/agents/:agentId/connect-token', connectToken.handler, connectToken.hook)
