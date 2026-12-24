@@ -25,6 +25,7 @@ import {
 } from '@hare/kit/browser'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly, useRouteContext } from '@tanstack/react-router'
+import { cn } from 'cn'
 import {
 	CheckIcon,
 	ChevronsUpDownIcon,
@@ -515,6 +516,9 @@ export function ProviderOptionsFieldView({
 		</div>
 	)
 }
+
+/** Keeps a control scrolled to by keyboard focus above the sticky save bar instead of behind it. */
+const CLEAR_SAVE_BAR = '[&_:is(a,button,input,select,textarea)]:scroll-mb-20'
 
 export function AgentSettingsForm({
 	settings,
@@ -1231,7 +1235,7 @@ export function AgentSettingsForm({
 				</Alert>
 			)}
 			{compact ? (
-				<div className="flex flex-col gap-6">
+				<div className={cn('flex flex-col gap-6', CLEAR_SAVE_BAR)}>
 					<FieldSet disabled={disabled}>
 						<FieldLegend>Agent</FieldLegend>
 						<FieldGroup>
@@ -1254,30 +1258,33 @@ export function AgentSettingsForm({
 					{mcpSection}
 				</div>
 			) : (
-				<Tabs defaultValue="model" className="gap-6">
-					<TabsList className="w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto lg:flex-nowrap lg:gap-0 lg:group-data-horizontal/tabs:h-8">
-						{(
-							[
-								['model', 'Model'],
-								['chat', 'Chat'],
-								['tools', 'Tools'],
-								['voice', 'Voice'],
-								['mcp', 'MCP'],
-								['sub-agents', 'Sub-agents'],
-								['schedules', 'Schedules'],
-								['memory', 'Memory'],
-								['webhooks', 'Webhooks'],
-							] as const
-						).map(([value, label]) => (
-							<TabsTrigger
-								key={value}
-								value={value}
-								className="h-7 flex-none px-2.5 lg:h-[calc(100%-1px)] lg:flex-1 lg:px-1.5"
-							>
-								{label}
-							</TabsTrigger>
-						))}
-					</TabsList>
+				<Tabs defaultValue="model" className={cn('gap-6', CLEAR_SAVE_BAR)}>
+					{/* One row that scrolls sideways, out to the screen edge, until every tab fits (lg). */}
+					<div className="no-scrollbar -mx-4 -my-1 scroll-fade-x overflow-x-auto px-4 py-1 lg:m-0 lg:scroll-fade-none lg:overflow-visible lg:p-0">
+						<TabsList className="w-max min-w-full justify-start gap-1 group-data-horizontal/tabs:h-auto lg:w-full lg:gap-0 lg:group-data-horizontal/tabs:h-8">
+							{(
+								[
+									['model', 'Model'],
+									['chat', 'Chat'],
+									['tools', 'Tools'],
+									['voice', 'Voice'],
+									['mcp', 'MCP'],
+									['sub-agents', 'Sub-agents'],
+									['schedules', 'Schedules'],
+									['memory', 'Memory'],
+									['webhooks', 'Webhooks'],
+								] as const
+							).map(([value, label]) => (
+								<TabsTrigger
+									key={value}
+									value={value}
+									className="h-7 flex-none px-2.5 lg:h-[calc(100%-1px)] lg:flex-1 lg:px-1.5"
+								>
+									{label}
+								</TabsTrigger>
+							))}
+						</TabsList>
+					</div>
 
 					<TabsContent value="model">
 						<FieldSet disabled={disabled}>
@@ -1681,34 +1688,39 @@ export function AgentSettingsForm({
 				</Tabs>
 			)}
 
-			<FieldSeparator />
-			<form.Subscribe selector={(s) => [s.canSubmit, s.isDefaultValue, s.isSubmitting] as const}>
-				{([canSubmit, unchanged, submitting]) => (
-					<Field orientation="horizontal" className="flex-wrap">
-						<Button type="submit" disabled={!canEdit || !canSubmit || unchanged || submitting}>
-							{submitting && <Spinner />}
-							Save
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							disabled={unchanged || submitting}
-							onClick={() => form.reset()}
-						>
-							Discard
-						</Button>
-						{agent.versionNumber !== null && (
-							<Badge variant="secondary">Version {agent.versionNumber}</Badge>
-						)}
-					</Field>
+			{/* Sticks to the bottom of the nearest scroller: the document on the settings page, the pane's
+			    ScrollArea in chat. Both containers leave the bottom padding to this bar. */}
+			<div className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-3 border-t bg-background px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] in-data-[slot=sheet-content]:bg-popover">
+				{save.error && (
+					<Alert variant="destructive">
+						<TriangleAlertIcon />
+						<AlertDescription className="max-h-24 overflow-y-auto">
+							{save.error.message}
+						</AlertDescription>
+					</Alert>
 				)}
-			</form.Subscribe>
-			{save.error && (
-				<Alert variant="destructive">
-					<TriangleAlertIcon />
-					<AlertDescription>{save.error.message}</AlertDescription>
-				</Alert>
-			)}
+				<form.Subscribe selector={(s) => [s.canSubmit, s.isDefaultValue, s.isSubmitting] as const}>
+					{([canSubmit, unchanged, submitting]) => (
+						<Field orientation="horizontal" className="flex-wrap">
+							<Button type="submit" disabled={!canEdit || !canSubmit || unchanged || submitting}>
+								{submitting && <Spinner />}
+								Save
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								disabled={unchanged || submitting}
+								onClick={() => form.reset()}
+							>
+								Discard
+							</Button>
+							{agent.versionNumber !== null && (
+								<Badge variant="secondary">Version {agent.versionNumber}</Badge>
+							)}
+						</Field>
+					)}
+				</form.Subscribe>
+			</div>
 		</form>
 	)
 }

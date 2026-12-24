@@ -57,7 +57,7 @@ export function AgentConfigurePane({
 				</Button>
 			</div>
 			<ScrollArea className="min-h-0 flex-1">
-				<div className="flex flex-col gap-4 p-4">
+				<div className="flex flex-col gap-4 p-4 pb-0">
 					{isPending ? (
 						<div className="flex flex-col gap-3">
 							<Skeleton className="h-20 w-full" />

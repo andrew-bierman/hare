@@ -26,7 +26,7 @@ import {
 } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { VoiceCall } from '@/components/voice-call'
+import { CallStatusBar, VoiceCall } from '@/components/voice-call'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { agentsQuery } from '@/lib/agent-queries'
 import { isStaleDeployError } from '@/lib/app-version'
@@ -103,12 +103,18 @@ function AgentChatPage() {
 						<VoiceCall agentId={agentId} userId={session.user.id} agentName={name} />
 						<ConnectionBadge />
 						{settingUp ? null : (
-							<Button variant="outline" size="sm" onClick={() => setConfigureOpen(true)}>
+							<Button
+								variant="outline"
+								size="sm"
+								className="max-sm:size-8 max-sm:px-0"
+								onClick={() => setConfigureOpen(true)}
+							>
 								<SlidersHorizontalIcon />
 								<span className="sr-only sm:not-sr-only">Configure</span>
 							</Button>
 						)}
 					</SiteHeader>
+					<CallStatusBar agentId={agentId} agentName={name} />
 					{!settingUp ? (
 						<>
 							{chatPane}
@@ -182,11 +188,19 @@ const STATUS_LABEL: Record<ConnectionStatus, string> = {
 	offline: 'Offline',
 }
 
+/** On phones a healthy connection is only a dot, its label kept for screen readers. */
 function ConnectionBadge() {
 	const status = useConnectionStatus()
+	if (status === 'connected') {
+		return (
+			<Badge variant="secondary" className="max-sm:size-2 max-sm:bg-emerald-500 max-sm:p-0">
+				<span className="max-sm:sr-only">{STATUS_LABEL[status]}</span>
+			</Badge>
+		)
+	}
 	return (
-		<Badge variant={status === 'connected' ? 'secondary' : 'outline'}>
-			{status === 'connecting' || status === 'reconnecting' ? <Spinner /> : null}
+		<Badge variant="outline">
+			{status === 'offline' ? null : <Spinner />}
 			{STATUS_LABEL[status]}
 		</Badge>
 	)

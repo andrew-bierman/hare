@@ -336,6 +336,34 @@ export function ActiveCallBar() {
 	)
 }
 
+/** The call's status under the chat header on phones, where the header has no room for its badge. */
+export function CallStatusBar({ agentId, agentName }: { agentId: string; agentName: string }) {
+	const { state, voice } = useVoiceCall()
+	const isThisCall = isCallLive(state.phase) && state.target?.agentId === agentId
+	const elapsed = useCallElapsed(isThisCall ? state.startedAt : null)
+	if (!isThisCall) return null
+	return (
+		<div className="flex shrink-0 items-center gap-2 border-b px-4 py-1.5 text-xs sm:hidden">
+			<span role="status" className="max-w-1/2 shrink-0 truncate font-medium">
+				{callStatusLabel({
+					phase: state.phase,
+					status: voice.status,
+					muted: voice.isMuted,
+					agentName,
+				})}
+			</span>
+			{state.phase === 'in-call' && voice.interimTranscript && (
+				<span className="min-w-0 truncate text-muted-foreground">{voice.interimTranscript}</span>
+			)}
+			{elapsed && (
+				<span className="ml-auto shrink-0 font-mono text-muted-foreground tabular-nums">
+					{elapsed}
+				</span>
+			)}
+		</div>
+	)
+}
+
 /** Shown in the chat header only when the agent's definition has voice enabled. */
 export function VoiceCall({
 	agentId,
@@ -380,7 +408,7 @@ function CallControl({
 					variant={inCall ? 'default' : 'secondary'}
 					role="status"
 					aria-live="polite"
-					className="max-w-36 truncate sm:max-w-60"
+					className="hidden max-w-60 truncate sm:inline-flex"
 				>
 					{inCall && voice.interimTranscript
 						? voice.interimTranscript
@@ -399,9 +427,14 @@ function CallControl({
 						{voice.isMuted ? <MicOffIcon /> : <MicIcon />}
 					</Button>
 				)}
-				<Button variant="destructive" size="sm" onClick={endCall}>
+				<Button
+					variant="destructive"
+					size="sm"
+					className="max-sm:size-8 max-sm:px-0 max-sm:has-data-[icon=inline-start]:pl-0"
+					onClick={endCall}
+				>
 					<PhoneOffIcon data-icon="inline-start" />
-					End
+					<span className="max-sm:sr-only">End</span>
 				</Button>
 			</>
 		)
