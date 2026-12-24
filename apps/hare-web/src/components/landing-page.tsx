@@ -195,13 +195,21 @@ export function LandingPage({ data }: { data: LandingData }) {
 
 			<footer className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-6 text-sm text-muted-foreground sm:px-6">
 				<span>Built on Cloudflare Agents</span>
-				<Link
-					to="/sign-in"
-					search={{ error: undefined }}
-					className="underline underline-offset-4 hover:text-foreground"
-				>
-					Sign in with GitHub
-				</Link>
+				<nav aria-label="Footer" className="flex flex-wrap items-center gap-4">
+					<Link
+						to="/sign-in"
+						search={{ error: undefined }}
+						className="underline underline-offset-4 hover:text-foreground"
+					>
+						Sign in with GitHub
+					</Link>
+					<Link to="/privacy" className="underline underline-offset-4 hover:text-foreground">
+						Privacy
+					</Link>
+					<Link to="/support" className="underline underline-offset-4 hover:text-foreground">
+						Support
+					</Link>
+				</nav>
 			</footer>
 		</div>
 	)

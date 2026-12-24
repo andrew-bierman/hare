@@ -1,4 +1,4 @@
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { createFileRoute, Link, redirect } from '@tanstack/react-router'
 import { LoginForm } from '@/components/login-form'
 import { getSignInConfig } from '@/lib/auth-config'
 import { getSession } from '@/lib/session'
@@ -33,6 +33,17 @@ function SignIn() {
 					appleConfigured={config.appleConfigured}
 					emailPasswordEnabled={config.emailPasswordEnabled}
 				/>
+				<nav
+					aria-label="Legal and help"
+					className="flex items-center justify-center gap-4 text-sm text-muted-foreground"
+				>
+					<Link to="/privacy" className="underline underline-offset-4 hover:text-foreground">
+						Privacy Policy
+					</Link>
+					<Link to="/support" className="underline underline-offset-4 hover:text-foreground">
+						Support
+					</Link>
+				</nav>
 			</div>
 		</div>
 	)
