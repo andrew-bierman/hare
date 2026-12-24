@@ -158,6 +158,40 @@ describe('buildSettingsSpec', () => {
 			'Up to 100 terms, 1–50 characters each',
 		)
 		expect(spec.state.definition.voice.keyterms).toEqual([])
+
+		expect(spec.elements['model.sampling.stopSequences']).toMatchObject({
+			type: 'ListEditor',
+			props: {
+				label: 'Stop sequences',
+				value: { $bindState: '/definition/model/sampling/stopSequences' },
+				disabled: false,
+				maxItems: 4,
+				itemKind: 'string',
+				minLength: 1,
+				maxLength: 64,
+			},
+		})
+		expect(spec.elements['model.sampling.stopSequences']?.props.hint).toContain(
+			'Up to 4 entries, 1–64 characters each',
+		)
+		expect(spec.state.definition.model.sampling.stopSequences).toEqual([])
+	})
+
+	it('enforces model.sampling.stopSequences length and count limits', () => {
+		const withStopSequences = (stopSequences: string[]) =>
+			parseDefinition({
+				name: 'A',
+				model: { id: defaultDefinition.model.id, sampling: { stopSequences } },
+				instructions: 'Be helpful.',
+			})
+		expect(withStopSequences(['END', 'STOP']).model.sampling.stopSequences).toEqual(['END', 'STOP'])
+		expect(() => withStopSequences([''])).toThrow()
+		expect(() => withStopSequences(['x'.repeat(65)])).toThrow()
+		expect(() => withStopSequences(Array.from({ length: 5 }, (_, i) => `stop-${i}`))).toThrow()
+		expect(
+			withStopSequences(Array.from({ length: 4 }, (_, i) => `stop-${i}`)).model.sampling
+				.stopSequences,
+		).toHaveLength(4)
 	})
 
 	it('enforces voice.keyterms length and count limits', () => {

@@ -471,6 +471,21 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "type": "Stepper",
     },
+    "model.sampling.stopSequences": {
+      "props": {
+        "disabled": false,
+        "hint": "Strings that end the model reply when generated. Up to 4 entries, 1–64 characters each. Changes apply from the next turn.",
+        "itemKind": "string",
+        "label": "Stop sequences",
+        "maxItems": 4,
+        "maxLength": 64,
+        "minLength": 1,
+        "value": {
+          "$bindState": "/definition/model/sampling/stopSequences",
+        },
+      },
+      "type": "ListEditor",
+    },
     "model.sampling.temperature": {
       "props": {
         "disabled": false,
@@ -665,6 +680,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "model.sampling.presencePenalty",
         "model.sampling.frequencyPenalty",
         "model.sampling.seed",
+        "model.sampling.stopSequences",
       ],
       "props": {
         "footer": "Leave blank to use the provider default. Applied per leg (primary and fallback) with fallback clamping when the fallback model belongs to a different provider.",
