@@ -1,3 +1,4 @@
+import { exports } from 'cloudflare:workers'
 import {
 	createMemoryHistory,
 	createRootRoute,
@@ -92,4 +93,22 @@ describe('public privacy and support pages', () => {
 		expect(source).toContain('to="/privacy"')
 		expect(source).toContain('to="/support"')
 	})
+
+	it('serves both pages with 200 HTML to a signed-out request', async () => {
+		const privacy = await exports.default.fetch('https://hare.test/privacy', {
+			redirect: 'manual',
+		})
+		expect(privacy.status).toBe(200)
+		const privacyHtml = await privacy.text()
+		expect(privacyHtml).toContain('Privacy Policy')
+		expect(privacyHtml).toContain('href="/support"')
+
+		const support = await exports.default.fetch('https://hare.test/support', {
+			redirect: 'manual',
+		})
+		expect(support.status).toBe(200)
+		const supportHtml = await support.text()
+		expect(supportHtml).toContain('Support')
+		expect(supportHtml).toContain('href="/privacy"')
+	}, 180_000)
 })
