@@ -123,6 +123,8 @@ export {
 export {
 	applyMarkup,
 	createConnectTokenOp,
+	DeleteAccountOutput,
+	deleteAccountOp,
 	getLandingDataOp,
 	getMeOp,
 	getSignInConfigOp,

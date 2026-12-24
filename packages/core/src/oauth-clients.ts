@@ -23,6 +23,7 @@ export { isMcpScope, MCP_SCOPE_CATALOG, MCP_SCOPES, type McpScope, type McpScope
 export const MCP_EXCLUDED_OPERATIONS: ReadonlySet<string> = new Set([
 	'createConnectToken',
 	'revokeConnectedApp',
+	'deleteAccount',
 ])
 
 export function isMcpExcludedOperation(op: Pick<Operation, 'name'>): boolean {

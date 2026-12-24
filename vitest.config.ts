@@ -25,6 +25,7 @@ export default defineConfig({
 		projects: [
 			...revampApps,
 			'packages/data',
+			'packages/core',
 			{
 				// The D1 tooling (db:check) runs bun and drizzle-kit, so it tests in Node.
 				test: {
