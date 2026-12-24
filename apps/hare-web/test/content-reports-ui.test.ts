@@ -19,8 +19,8 @@ describe('ReportMessageActionView', () => {
 
 	it('labels the report action for assistive technology and disables it while saving', () => {
 		const idle = render(false, false)
-		expect(idle).toContain('aria-label="Report message"')
-		expect(idle).toContain('Report message')
+		expect(idle).toContain('aria-label="Report Message"')
+		expect(idle).toContain('Report Message')
 		expect(idle).not.toContain('disabled=""')
 
 		const pending = render(true, false)

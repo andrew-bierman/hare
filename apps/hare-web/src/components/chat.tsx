@@ -884,7 +884,7 @@ export function ReportMessageActionView({
 	reported: boolean
 	onReport: () => void
 }) {
-	const label = pending ? 'Reporting message' : reported ? 'Message reported' : 'Report message'
+	const label = pending ? 'Reporting message' : reported ? 'Message reported' : 'Report Message'
 	return (
 		<MessageAction
 			tooltip={label}
