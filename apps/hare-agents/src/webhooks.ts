@@ -4,6 +4,7 @@
 import {
 	createDb,
 	getWebhookEndpointById,
+	hasWebhookDelivery,
 	loadAgentTurn,
 	recordWebhookDelivery,
 	updateWebhookEndpointStatus,
@@ -21,12 +22,17 @@ export interface WebhookSecrets {
 }
 
 const HOOK_PATH = /^\/hooks\/agents\/([^/]+)\/([^/]+)$/
+const HANDOFF_RETRY_AFTER_SECONDS = 5
 const decoder = new TextDecoder()
 
-function json(status: number, body: Record<string, unknown>): Response {
+function json(
+	status: number,
+	body: Record<string, unknown>,
+	headers?: Record<string, string>,
+): Response {
 	return Response.json(body, {
 		status,
-		headers: { 'cache-control': 'no-store' },
+		headers: { 'cache-control': 'no-store', ...headers },
 	})
 }
 
@@ -165,6 +171,40 @@ export async function handleWebhookRequest(
 		return json(401, { error: 'UNAUTHORIZED', message: 'Invalid webhook signature.' })
 	}
 
+	if (
+		await hasWebhookDelivery(db, {
+			endpointId: endpoint.id,
+			webhookId: verified.webhookId,
+		})
+	) {
+		await updateWebhookEndpointStatus(db, {
+			endpointId: endpoint.id,
+			status: 'duplicate',
+			receivedAt: nowDate,
+		})
+		return json(200, { ok: true, status: 'duplicate' })
+	}
+
+	const doName = `${endpoint.agentId}.${endpoint.targetUserId}`
+	const stub = env.HareChat.get(env.HareChat.idFromName(doName))
+	let result: { status: 'queued' | 'held' }
+	try {
+		result = await stub.handleEvent({
+			webhookId: verified.webhookId,
+			timestamp: verified.timestamp,
+			body,
+			orgId: endpoint.organizationId,
+		})
+	} catch (error) {
+		// Hand off before recording the delivery: an event whose handoff failed must stay retryable.
+		console.error('Handing off webhook event failed', error)
+		return json(
+			503,
+			{ error: 'UNAVAILABLE', message: 'Could not hand off webhook event; retry shortly.' },
+			{ 'retry-after': String(HANDOFF_RETRY_AFTER_SECONDS) },
+		)
+	}
+
 	const isNew = await recordWebhookDelivery(db, {
 		endpointId: endpoint.id,
 		webhookId: verified.webhookId,
@@ -183,15 +223,6 @@ export async function handleWebhookRequest(
 		endpointId: endpoint.id,
 		status: 'accepted',
 		receivedAt: nowDate,
-	})
-
-	const doName = `${endpoint.agentId}.${endpoint.targetUserId}`
-	const stub = env.HareChat.get(env.HareChat.idFromName(doName))
-	const result = await stub.handleEvent({
-		webhookId: verified.webhookId,
-		timestamp: verified.timestamp,
-		body,
-		orgId: endpoint.organizationId,
 	})
 	return json(202, { ok: true, status: result.status })
 }

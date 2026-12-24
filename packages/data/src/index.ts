@@ -87,6 +87,7 @@ export {
 export {
 	getWebhookEndpoint,
 	getWebhookEndpointById,
+	hasWebhookDelivery,
 	pruneWebhookDeliveries,
 	recordWebhookDelivery,
 	updateWebhookEndpointStatus,
