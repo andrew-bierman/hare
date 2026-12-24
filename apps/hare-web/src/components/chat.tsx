@@ -313,7 +313,7 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 									<EmptyTitle>Start talking to {agentName}</EmptyTitle>
 									<EmptyDescription>Type a message below or pick a starter.</EmptyDescription>
 								</EmptyHeader>
-								<Suggestions className="justify-center pt-2">
+								<Suggestions className="w-full flex-wrap justify-center pt-2">
 									{STARTER_SUGGESTIONS.map((suggestion) => (
 										<Suggestion
 											key={suggestion}
