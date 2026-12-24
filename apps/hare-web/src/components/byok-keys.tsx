@@ -3,6 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckIcon, KeyRoundIcon, TriangleAlertIcon } from 'lucide-react'
 import { useId, useState } from 'react'
+import { ConfirmButton } from '@/components/confirm-button'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -10,6 +12,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/u
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
 import {
 	addOrgProviderKey,
 	deleteOrgProviderKey,
@@ -22,7 +25,7 @@ import {
 
 export const BYOK_KEYS_TITLE = 'Provider keys (BYOK)'
 export const BYOK_KEYS_HINT =
-	'Use your own provider key instead of Unified Billing credits. Keys are encrypted at rest and never shown again; if a key is missing, revoked, or invalid, requests fail instead of falling back to credits.'
+	'Use your own provider key instead of Unified Billing credits. Keys are encrypted at rest and never shown again; if a saved key is revoked or invalid, requests fail instead of falling back to credits. Without a saved key, requests use credits.'
 
 export const BYOK_PROVIDERS = ['google', 'minimax', 'anthropic', 'openai'] as const
 
@@ -38,6 +41,17 @@ export interface ByokKeyProblems {
 	apiKey: string | null
 	gatewayId: string | null
 	baseUrl: string | null
+}
+
+export interface ByokFeedback {
+	kind: 'success' | 'error'
+	message: string
+}
+
+/** The row action in flight, so its row can show it and conflicting actions can lock. */
+export interface ByokPendingAction {
+	action: 'test' | 'delete'
+	provider: string
 }
 
 function isValidHttpUrl(value: string): boolean {
@@ -87,12 +101,13 @@ export function initialByokKeyForm(): ByokKeyFormState {
 	return { provider: '', apiKey: '', gatewayId: '', baseUrl: '' }
 }
 
-export function afterByokKeySaved(): ByokKeyFormState {
-	return { provider: '', apiKey: '', gatewayId: '', baseUrl: '' }
-}
-
 export function byokKeyStatusLabel(status: OrgProviderKeyMetadata['status']): string {
 	return status === 'active' ? 'Active' : 'Revoked'
+}
+
+/** With no stored key, models with a catalog price run on credits and custom models without one are refused. */
+export function byokDeleteDescription(provider: string): string {
+	return `Agents stop using this key. ${provider} models with a Hare price are billed to your credits instead. Agents using a custom model that relies on this key stop working until you change their model or add a new key. The stored key cannot be recovered.`
 }
 
 export function isByokLedgerEntry(entry: {
@@ -136,6 +151,10 @@ export function ByokKeysCardView({
 	onDelete,
 	disabled = false,
 	submitting = false,
+	rotatingProvider = null,
+	onCancelRotate,
+	pending = null,
+	feedback = null,
 }: {
 	keys: OrgProviderKeyMetadata[]
 	loading?: boolean
@@ -155,13 +174,20 @@ export function ByokKeysCardView({
 	onDelete?: (provider: string) => void
 	disabled?: boolean
 	submitting?: boolean
+	rotatingProvider?: string | null
+	onCancelRotate?: () => void
+	pending?: ByokPendingAction | null
+	feedback?: ByokFeedback | null
 }) {
 	const id = useId()
 	const problems = byokKeyProblems({ provider, apiKey, gatewayId, baseUrl })
 	const visibleProblems = showProblems
 		? problems
 		: { provider: null, apiKey: null, gatewayId: null, baseUrl: null }
-	const locked = disabled || submitting
+	const locked = disabled || submitting || pending !== null
+	const rotating = rotatingProvider !== null
+	const isPending = (action: ByokPendingAction['action'], target: string) =>
+		pending?.action === action && pending.provider === target
 	return (
 		<Card data-byok-keys>
 			<CardHeader>
@@ -189,6 +215,7 @@ export function ByokKeysCardView({
 								key={key.id}
 								className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 p-3"
 								data-byok-key={key.provider}
+								aria-busy={pending?.provider === key.provider}
 							>
 								<span className="font-mono text-sm">{key.provider}</span>
 								<span className="font-mono text-xs text-muted-foreground">••••{key.last4}</span>
@@ -214,6 +241,7 @@ export function ByokKeysCardView({
 										disabled={locked}
 										onClick={() => onTest?.(key.provider)}
 									>
+										{isPending('test', key.provider) && <Spinner />}
 										Test
 									</Button>
 									<Button
@@ -225,19 +253,29 @@ export function ByokKeysCardView({
 									>
 										Rotate
 									</Button>
-									<Button
-										type="button"
-										variant="destructive"
+									<ConfirmButton
+										label="Delete"
 										size="sm"
+										title={`Delete the ${key.provider} key?`}
+										description={byokDeleteDescription(key.provider)}
+										pending={isPending('delete', key.provider)}
 										disabled={locked}
-										onClick={() => onDelete?.(key.provider)}
-									>
-										Delete
-									</Button>
+										onConfirm={() => onDelete?.(key.provider)}
+									/>
 								</span>
 							</li>
 						))}
 					</ul>
+				)}
+				{feedback && (
+					<Alert
+						variant={feedback.kind === 'error' ? 'destructive' : 'default'}
+						role={feedback.kind === 'error' ? 'alert' : 'status'}
+						data-byok-feedback={feedback.kind}
+					>
+						{feedback.kind === 'error' ? <TriangleAlertIcon /> : <CheckIcon />}
+						<AlertDescription className="break-words">{feedback.message}</AlertDescription>
+					</Alert>
 				)}
 				<FieldGroup className="gap-3">
 					<Field data-invalid={!!visibleProblems.provider}>
@@ -249,7 +287,7 @@ export function ByokKeysCardView({
 							placeholder="anthropic"
 							autoComplete="off"
 							spellCheck={false}
-							disabled={locked}
+							disabled={locked || rotating}
 							onChange={(e) => onProviderChange?.(e.target.value)}
 						/>
 						<datalist id={`${id}-provider-list`}>
@@ -264,15 +302,17 @@ export function ByokKeysCardView({
 									type="button"
 									variant={provider.trim() === name ? 'secondary' : 'outline'}
 									size="sm"
-									disabled={locked}
+									disabled={locked || rotating}
 									onClick={() => onProviderChange?.(name)}
 								>
 									{name}
 								</Button>
 							))}
 						</div>
-						<FieldDescription>
-							Provider name, e.g. google, minimax, anthropic, or openai.
+						<FieldDescription role="status">
+							{rotating
+								? `Enter a new key for ${rotatingProvider} and choose Rotate key to replace the current one.`
+								: 'Provider name, e.g. google, minimax, anthropic, or openai.'}
 						</FieldDescription>
 						{visibleProblems.provider && <FieldError>{visibleProblems.provider}</FieldError>}
 					</Field>
@@ -332,9 +372,19 @@ export function ByokKeysCardView({
 					</Field>
 					<Field orientation="horizontal">
 						<Button type="button" disabled={locked} onClick={() => onSubmit?.()}>
-							{submitting && <CheckIcon />}
-							Add key
+							{submitting && <Spinner />}
+							{rotating ? 'Rotate key' : 'Add key'}
 						</Button>
+						{rotating && (
+							<Button
+								type="button"
+								variant="outline"
+								disabled={locked}
+								onClick={() => onCancelRotate?.()}
+							>
+								Cancel
+							</Button>
+						)}
 					</Field>
 				</FieldGroup>
 			</CardContent>
@@ -348,12 +398,16 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 	const [form, setForm] = useState<ByokKeyFormState>(() => initialByokKeyForm())
 	const [rotatingProvider, setRotatingProvider] = useState<string | null>(null)
 	const [showProblems, setShowProblems] = useState(false)
-	const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(
-		null,
-	)
+	const [feedback, setFeedback] = useState<ByokFeedback | null>(null)
 
 	const invalidate = () =>
 		queryClient.invalidateQueries({ queryKey: orgProviderKeysQueryKey(orgId) })
+
+	const resetForm = () => {
+		setForm(initialByokKeyForm())
+		setRotatingProvider(null)
+		setShowProblems(false)
+	}
 
 	const add = useMutation({
 		mutationFn: (input: ByokKeyFormState) =>
@@ -363,9 +417,7 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 			}),
 		onSuccess: () => {
 			void invalidate()
-			setForm(afterByokKeySaved())
-			setRotatingProvider(null)
-			setShowProblems(false)
+			resetForm()
 			setFeedback({ kind: 'success', message: 'Provider key saved (masked).' })
 		},
 		onError: (error, variables) => {
@@ -382,8 +434,7 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 			}),
 		onSuccess: () => {
 			void invalidate()
-			setForm(afterByokKeySaved())
-			setRotatingProvider(null)
+			resetForm()
 			setFeedback({ kind: 'success', message: 'Provider key rotated (masked).' })
 		},
 		onError: (error, variables) =>
@@ -403,15 +454,23 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 	})
 	const remove = useMutation({
 		mutationFn: (provider: string) => deleteOrgProviderKey(orgId, provider),
-		onSuccess: () => {
+		onSuccess: (_result, provider) => {
 			void invalidate()
-			setFeedback({ kind: 'success', message: 'Provider key deleted.' })
+			if (rotatingProvider === provider) resetForm()
+			setFeedback({ kind: 'success', message: `Key for ${provider} deleted.` })
 		},
 		onError: (error) => setFeedback({ kind: 'error', message: errorMessage(error, '') }),
 	})
 
+	const submitting = add.isPending || rotate.isPending
+	const pending: ByokPendingAction | null = test.isPending
+		? { action: 'test', provider: test.variables }
+		: remove.isPending
+			? { action: 'delete', provider: remove.variables }
+			: null
+
 	const submit = () => {
-		if (disabled || add.isPending || rotate.isPending) return
+		if (disabled || submitting || pending) return
 		setShowProblems(true)
 		const problems = byokKeyProblems(form)
 		if (problems.provider || problems.apiKey || problems.gatewayId || problems.baseUrl) return
@@ -427,50 +486,49 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 	}
 
 	return (
-		<>
-			<ByokKeysCardView
-				keys={query.data ?? []}
-				loading={query.isPending}
-				loadError={query.isError ? query.error.message : null}
-				provider={form.provider}
-				apiKey={form.apiKey}
-				gatewayId={form.gatewayId}
-				baseUrl={form.baseUrl}
-				disabled={disabled}
-				submitting={add.isPending || rotate.isPending}
-				onProviderChange={(provider) => setForm((c) => ({ ...c, provider }))}
-				onApiKeyChange={(apiKey) => setForm((c) => ({ ...c, apiKey }))}
-				onGatewayIdChange={(gatewayId) => setForm((c) => ({ ...c, gatewayId }))}
-				onBaseUrlChange={(baseUrl) => setForm((c) => ({ ...c, baseUrl }))}
-				onSubmit={submit}
-				showProblems={showProblems}
-				onRotate={(provider) => {
-					const existing = (query.data ?? []).find((k) => k.provider === provider)
-					setRotatingProvider(provider)
-					setForm({
-						provider,
-						apiKey: '',
-						gatewayId: existing?.gatewayId ?? '',
-						baseUrl: existing?.baseUrl ?? '',
-					})
-					setShowProblems(true)
-					setFeedback({
-						kind: 'success',
-						message: `Enter a new key for ${provider} and choose Add key to rotate it.`,
-					})
-				}}
-				onTest={(provider) => test.mutate(provider)}
-				onDelete={(provider) => remove.mutate(provider)}
-			/>
-			{feedback && (
-				<div
-					role={feedback.kind === 'error' ? 'alert' : 'status'}
-					data-byok-feedback={feedback.kind}
-				>
-					{feedback.kind === 'error' ? <TriangleAlertIcon /> : <CheckIcon />}
-					{feedback.message}
-				</div>
-			)}
-		</>
+		<ByokKeysCardView
+			keys={query.data ?? []}
+			loading={query.isPending}
+			loadError={query.isError ? query.error.message : null}
+			provider={form.provider}
+			apiKey={form.apiKey}
+			gatewayId={form.gatewayId}
+			baseUrl={form.baseUrl}
+			disabled={disabled}
+			submitting={submitting}
+			rotatingProvider={rotatingProvider}
+			pending={pending}
+			feedback={feedback}
+			onProviderChange={(provider) => setForm((c) => ({ ...c, provider }))}
+			onApiKeyChange={(apiKey) => setForm((c) => ({ ...c, apiKey }))}
+			onGatewayIdChange={(gatewayId) => setForm((c) => ({ ...c, gatewayId }))}
+			onBaseUrlChange={(baseUrl) => setForm((c) => ({ ...c, baseUrl }))}
+			onSubmit={submit}
+			showProblems={showProblems}
+			onRotate={(provider) => {
+				const existing = (query.data ?? []).find((k) => k.provider === provider)
+				setRotatingProvider(provider)
+				setForm({
+					provider,
+					apiKey: '',
+					gatewayId: existing?.gatewayId ?? '',
+					baseUrl: existing?.baseUrl ?? '',
+				})
+				setShowProblems(false)
+				setFeedback(null)
+			}}
+			onCancelRotate={() => {
+				resetForm()
+				setFeedback(null)
+			}}
+			onTest={(provider) => {
+				setFeedback(null)
+				test.mutate(provider)
+			}}
+			onDelete={(provider) => {
+				setFeedback(null)
+				remove.mutate(provider)
+			}}
+		/>
 	)
 }

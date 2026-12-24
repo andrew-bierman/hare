@@ -104,7 +104,7 @@ function AgentSettingsPage() {
 					</Link>
 				</Button>
 			</SiteHeader>
-			<div className="mx-auto w-full max-w-3xl p-4 pb-[calc(3rem+env(safe-area-inset-bottom))] lg:p-6">
+			<div className="mx-auto w-full max-w-3xl p-4 pb-0 lg:p-6 lg:pb-0">
 				{!orgId ? (
 					<Empty>
 						<EmptyHeader>

@@ -43,6 +43,8 @@ async function overlapping(page: Page) {
 			for (let j = i + 1; j < boxes.length && hits.length < 8; j++) {
 				const b = boxes[j]
 				if (a.el.contains(b.el) || b.el.contains(a.el)) continue
+				// The settings save bar sticks over the form scrolling behind it; its own controls must not overlap.
+				if (a.el.closest('.sticky.bottom-0') !== b.el.closest('.sticky.bottom-0')) continue
 				const ox = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left)
 				const oy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top)
 				if (ox > 2 && oy > 2) {
@@ -107,6 +109,8 @@ async function occluded(page: Page) {
 			// lands on it (or one of its descendants).
 			const fragments = Array.from(el.getClientRects()).filter((f) => f.width > 1 && f.height > 1)
 			if (fragments.length === 0) continue
+			// Points scrolled out of a sideways scroller (the settings tabs) are off screen, not covered.
+			const scroller = el.closest('.overflow-x-auto')?.getBoundingClientRect()
 			let coveredBy: Element | null = null
 			let hit = false
 			for (const f of fragments) {
@@ -114,6 +118,7 @@ async function occluded(page: Page) {
 					const cx = f.left + f.width * fx
 					const cy = f.top + f.height / 2
 					if (cx < 0 || cy < 0 || cx > innerWidth || cy > innerHeight) continue
+					if (scroller && (cx < scroller.left || cx > scroller.right)) continue
 					const top = document.elementFromPoint(cx, cy)
 					if (top && (top === el || el.contains(top))) {
 						hit = true
@@ -124,6 +129,9 @@ async function occluded(page: Page) {
 				if (hit) break
 			}
 			if (hit || !coveredBy) continue
+			// Behind the sticky save bar only until the form is scrolled.
+			const stickyBar = coveredBy.closest('.sticky.bottom-0')
+			if (stickyBar && !stickyBar.contains(el)) continue
 			const text = (el.textContent ?? '').trim().slice(0, 24)
 			const cover = (coveredBy.textContent ?? '').trim().slice(0, 24)
 			out.push(
@@ -368,10 +376,11 @@ test.describe('layout fits every viewport', () => {
 
 			const tabs = page.getByRole('tab')
 			await expect(tabs).toHaveCount(9)
-			await expectReachable(
-				'settings tabs',
-				Object.fromEntries((await tabs.all()).map((tab, i) => [`tab ${i + 1}`, tab])),
-			)
+			// On a phone the tabs are one row that scrolls sideways.
+			for (const [i, tab] of (await tabs.all()).entries()) {
+				await tab.scrollIntoViewIfNeeded()
+				await expectReachable('settings tabs', { [`tab ${i + 1}`]: tab })
+			}
 			await expectApart('settings tabs', tabs)
 		})
 	}

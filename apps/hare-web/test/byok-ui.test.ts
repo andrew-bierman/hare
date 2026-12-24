@@ -3,8 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ModelPicker } from '../src/components/agent-settings'
 import {
-	afterByokKeySaved,
 	byokCredentialCount,
+	byokDeleteDescription,
 	byokFeeTotalMicroUsd,
 	byokKeyProblems,
 	ByokKeysCardView,
@@ -51,9 +51,8 @@ describe('BYOK key form helpers', () => {
 		})
 	})
 
-	it('never keeps the key in form state after save', () => {
+	it('starts and resets to a form without a key', () => {
 		expect(initialByokKeyForm()).toEqual({ provider: '', apiKey: '', gatewayId: '', baseUrl: '' })
-		expect(afterByokKeySaved()).toEqual({ provider: '', apiKey: '', gatewayId: '', baseUrl: '' })
 	})
 
 	it('redacts the submitted key from error messages', () => {
@@ -91,6 +90,84 @@ describe('BYOK key form helpers', () => {
 		expect(html).toContain('minimax')
 		expect(html).toContain('Gateway ID (optional)')
 		expect(html).toContain('Base URL (optional)')
+	})
+})
+
+describe('BYOK key card states', () => {
+	const key = {
+		id: 'k1',
+		organizationId: 'org1',
+		provider: 'anthropic',
+		last4: 'abcd',
+		gatewayId: null,
+		baseUrl: null,
+		status: 'active' as const,
+		verifiedAt: null,
+		rotatedAt: null,
+		createdBy: null,
+		createdAt: '2026-12-23T00:00:00.000Z',
+		updatedAt: '2026-12-23T00:00:00.000Z',
+	}
+	const keys = [key, { ...key, id: 'k2', provider: 'openai' }]
+	const buttons = (html: string) => html.match(/<button.*?<\/button>/g) ?? []
+	const isDisabled = (button: string) => / disabled=""/.test(button)
+	const providerInput = (html: string) => html.match(/<input[^>]*-provider"[^>]*>/)?.[0] ?? ''
+
+	it('offers Add key and an editable provider when not rotating', () => {
+		const html = render({ keys })
+		expect(html).toContain('Add key')
+		expect(html).not.toContain('Rotate key')
+		expect(html).not.toContain('Cancel')
+		expect(providerInput(html)).toContain('-provider"')
+		expect(isDisabled(providerInput(html))).toBe(false)
+	})
+
+	it('offers Rotate key and Cancel with a locked provider while rotating', () => {
+		const html = render({ keys, provider: 'anthropic', rotatingProvider: 'anthropic' })
+		expect(html).not.toContain('Add key')
+		expect(html).toContain('Enter a new key for anthropic and choose Rotate key')
+		expect(isDisabled(providerInput(html))).toBe(true)
+		const cancel = buttons(html).find((button) => button.includes('Cancel'))
+		expect(cancel).toBeDefined()
+		expect(isDisabled(cancel ?? '')).toBe(false)
+	})
+
+	it.each(['test', 'delete'] as const)(
+		'locks every action and marks only the affected row while a %s is pending',
+		(action) => {
+			const html = render({
+				keys,
+				provider: 'openai',
+				rotatingProvider: 'openai',
+				pending: { action, provider: 'anthropic' },
+			})
+			expect(buttons(html).length).toBeGreaterThan(0)
+			expect(buttons(html).every(isDisabled)).toBe(true)
+			expect(html).toMatch(/data-byok-key="anthropic" aria-busy="true"/)
+			expect(html).toMatch(/data-byok-key="openai" aria-busy="false"/)
+			const spinning = buttons(html).filter((button) => button.includes('data-slot="spinner"'))
+			expect(spinning).toHaveLength(1)
+			expect(spinning[0]).toContain(action === 'test' ? 'Test' : 'Delete')
+		},
+	)
+
+	it('renders feedback inside the card with a live role', () => {
+		const alert = (kind: 'success' | 'error') => {
+			const html = render({ feedback: { kind, message: `${kind} message` } })
+			expect(html.startsWith('<div data-slot="card"')).toBe(true)
+			expect(html).toContain(`${kind} message`)
+			return html.match(/<div data-slot="alert"[^>]*>/)?.[0]
+		}
+		expect(alert('error')).toContain('role="alert"')
+		expect(alert('error')).toContain('text-destructive')
+		expect(alert('success')).toContain('role="status"')
+		expect(alert('success')).not.toContain('text-destructive')
+	})
+
+	it('warns that deleting a key moves to credits or stops custom models', () => {
+		const warning = byokDeleteDescription('anthropic')
+		expect(warning).toContain('anthropic models with a Hare price are billed to your credits')
+		expect(warning).toContain('custom model that relies on this key stop working')
 	})
 })
 

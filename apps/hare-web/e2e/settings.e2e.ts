@@ -130,9 +130,8 @@ test('every settings tab opens, and a save shows the effective values', async ({
 		await page.getByRole('tab', { name: tab }).click()
 		await expect(page.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
 		await expect(page.getByRole('tabpanel', { name: tab })).toBeVisible()
-		// Each tab's end, and the Save under it, can be scrolled to.
-		await scrollUntilVisible(page, page.getByRole('button', { name: 'Save', exact: true }))
-		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
+		// Save stays on screen without scrolling to the form's end.
+		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeInViewport()
 	}
 
 	await page.getByRole('tab', { name: 'Model' }).click()
@@ -445,7 +444,7 @@ test('an existing agent opens as a full chat, and Configure opens in a sheet', a
 	await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
 })
 
-test('mobile settings header collapses secondary actions and wraps all tabs without clipping', async ({
+test('mobile settings header collapses secondary actions and scrolls all tabs in one row', async ({
 	page,
 	member: _,
 }) => {
@@ -467,14 +466,18 @@ test('mobile settings header collapses secondary actions and wraps all tabs with
 	await expect(page.getByRole('dialog', { name: 'Import agent' })).toBeVisible()
 	await page.keyboard.press('Escape')
 
+	const rowTops = new Set<number>()
 	for (const tab of TABS) {
 		const tabEl = page.getByRole('tab', { name: tab })
-		await expect(tabEl).toBeVisible()
+		await tabEl.scrollIntoViewIfNeeded()
+		await expect(tabEl).toBeInViewport({ ratio: 1 })
 		const box = await tabEl.boundingBox()
 		expect(box).not.toBeNull()
+		rowTops.add(Math.round(box!.y))
 		expect(box!.x).toBeGreaterThanOrEqual(0)
 		expect(box!.x + box!.width).toBeLessThanOrEqual(390)
 	}
+	expect(rowTops.size).toBe(1)
 })
 
 test.describe('settings error resilience', () => {
