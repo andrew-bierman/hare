@@ -27,6 +27,18 @@ struct SignInView: View {
 			}
 			.buttonStyle(.borderedProminent)
 			.disabled(model.isSigningIn)
+			VStack(spacing: 6) {
+				Text(
+					"Chat and voice data may be sent to third-party AI providers, subject to their terms and privacy policies."
+				)
+				.font(.footnote)
+				.foregroundStyle(.secondary)
+				.multilineTextAlignment(.center)
+				Link("Privacy Policy", destination: model.webURL.appending(path: "privacy"))
+					.font(.footnote)
+			}
+			.padding(.top, 8)
+			.frame(maxWidth: 360)
 		}
 	}
 }
