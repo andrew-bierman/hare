@@ -14,6 +14,15 @@ public enum APIError: LocalizedError, Equatable {
 /// Sends HTTP requests; `URLSession` in the app, a fake in tests.
 public protocol HTTPTransport: Sendable {
 	func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
+	/// Sends without following redirects, so an OAuth redirect's `Location` is visible.
+	func sendWithoutRedirects(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
+}
+
+public extension HTTPTransport {
+	/// Fakes that return a 3xx response themselves can use this default.
+	func sendWithoutRedirects(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+		try await send(request)
+	}
 }
 
 extension URLSession: HTTPTransport {
@@ -21,6 +30,24 @@ extension URLSession: HTTPTransport {
 		let (data, response) = try await data(for: request)
 		guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
 		return (data, http)
+	}
+
+	public func sendWithoutRedirects(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+		let (data, response) = try await data(for: request, delegate: NoRedirectDelegate())
+		guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+		return (data, http)
+	}
+}
+
+private final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+	func urlSession(
+		_ session: URLSession,
+		task: URLSessionTask,
+		willPerformHTTPRedirection response: HTTPURLResponse,
+		newRequest request: URLRequest,
+		completionHandler: @escaping (URLRequest?) -> Void
+	) {
+		completionHandler(nil)
 	}
 }
 
@@ -49,6 +76,50 @@ public actor APIClient: HareClient {
 		let pkce = PKCE()
 		let state = PKCE.randomURLSafe(byteCount: 16)
 		let callback = try await authenticate(flow.authorizeURL(pkce: pkce, state: state), OAuthClient.callbackScheme)
+		let code = try flow.code(from: callback, expectedState: state)
+		let tokens = try await tokenRequest(flow.codeExchangeRequest(code: code, pkce: pkce))
+		try store.save(tokens)
+	}
+
+	/// Native Sign in with Apple: hare-web verifies the identity token and starts a browser session,
+	/// which authorizes the `hare-apple` PKCE client, then its code is exchanged for Keychain tokens.
+	public func signInWithApple(_ credential: AppleSignInCredential) async throws {
+		guard !credential.identityToken.isEmpty else {
+			throw SignInError.denied("Apple returned no identity token")
+		}
+		let (data, response) = try await transport.send(flow.appleSignInRequest(credential))
+		guard (200..<300).contains(response.statusCode) else {
+			struct AppleErrorBody: Decodable {
+				let message: String?
+				let error: String?
+				let code: String?
+			}
+			let body = try? JSONDecoder().decode(AppleErrorBody.self, from: data)
+			let reason = body?.message ?? body?.error ?? body?.code ?? "HTTP \(response.statusCode)"
+			if response.statusCode >= 500 { throw Self.apiError(data, response) }
+			throw SignInError.denied(reason)
+		}
+		guard let cookie = OAuthFlow.cookieHeader(from: response) else {
+			throw SignInError.tokenRequestFailed("hare-web did not set a session cookie")
+		}
+
+		let pkce = PKCE()
+		let state = PKCE.randomURLSafe(byteCount: 16)
+		var authorize = URLRequest(url: flow.authorizeURL(pkce: pkce, state: state))
+		authorize.httpMethod = "GET"
+		authorize.httpShouldHandleCookies = false
+		authorize.cachePolicy = .reloadIgnoringLocalCacheData
+		authorize.setValue(cookie, forHTTPHeaderField: "Cookie")
+		// No `Accept: application/json`: hare-web then answers with the 302 Location for `hare://oauth/callback`.
+		let (authorizeData, authorizeResponse) = try await transport.sendWithoutRedirects(authorize)
+		guard let location = authorizeResponse.value(forHTTPHeaderField: "Location"),
+			let callback = URL(string: location, relativeTo: baseURL)?.absoluteURL,
+			callback.scheme == OAuthClient.callbackScheme
+		else {
+			if authorizeResponse.statusCode >= 500 { throw Self.apiError(authorizeData, authorizeResponse) }
+			throw SignInError.tokenRequestFailed(
+				"hare-web did not complete the native redirect (HTTP \(authorizeResponse.statusCode))")
+		}
 		let code = try flow.code(from: callback, expectedState: state)
 		let tokens = try await tokenRequest(flow.codeExchangeRequest(code: code, pkce: pkce))
 		try store.save(tokens)

@@ -188,6 +188,20 @@ describe('session, landing, sign-in config, and connect-token routes', () => {
 			}),
 		).toBe(true)
 
+		// Whitespace-only values are treated as unset, matching createAuth's trimmed env checks.
+		expect(
+			isAppleConfigured({
+				APPLE_CLIENT_ID: 'apple-client',
+				APPLE_CLIENT_SECRET: '   ',
+				APPLE_TEAM_ID: 'team',
+				APPLE_KEY_ID: 'key',
+				APPLE_PRIVATE_KEY: '  ',
+			}),
+		).toBe(false)
+		expect(isAppleConfigured({ APPLE_CLIENT_ID: '   ', APPLE_CLIENT_SECRET: 'apple-secret' })).toBe(
+			false,
+		)
+
 		// Any missing piece of the trio leaves Apple unconfigured (unless a secret is set).
 		expect(
 			isAppleConfigured({

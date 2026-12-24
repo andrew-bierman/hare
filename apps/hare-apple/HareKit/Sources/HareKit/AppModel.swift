@@ -93,10 +93,26 @@ public final class AppModel {
 
 	/// GitHub sign-in through hare-web (`ASWebAuthenticationSession` via `authenticate`).
 	public func signIn(using authenticate: @escaping WebAuthenticate) async {
+		await runSignIn { try await client.signIn(using: authenticate) }
+	}
+
+	/// Native Sign in with Apple: the system sheet returns an identity token that hare-web verifies
+	/// and exchanges for the app's bearer tokens.
+	public func signInWithApple(_ credential: AppleSignInCredential) async {
+		await runSignIn { try await client.signInWithApple(credential) }
+	}
+
+	/// A failure from the system Apple sheet before there is a credential to exchange.
+	public func signInWithAppleFailed(_ error: any Error) {
+		guard !Self.isCancellation(error) else { return }
+		errorMessage = error.localizedDescription
+	}
+
+	private func runSignIn(_ operation: () async throws -> Void) async {
 		isSigningIn = true
 		defer { isSigningIn = false }
 		do {
-			try await client.signIn(using: authenticate)
+			try await operation()
 		} catch {
 			if !Self.isCancellation(error) { errorMessage = error.localizedDescription }
 			return
@@ -184,7 +200,8 @@ public final class AppModel {
 		if error is CancellationError { return true }
 		if (error as? URLError)?.code == .cancelled { return true }
 		let ns = error as NSError
-		// ASWebAuthenticationSessionError.canceledLogin
-		return ns.domain == "com.apple.AuthenticationServices.WebAuthenticationSession" && ns.code == 1
+		// ASWebAuthenticationSessionError.canceledLogin / ASAuthorizationError.canceled
+		return (ns.domain == "com.apple.AuthenticationServices.WebAuthenticationSession" && ns.code == 1)
+			|| (ns.domain == "com.apple.AuthenticationServices.AuthorizationError" && ns.code == 1001)
 	}
 }

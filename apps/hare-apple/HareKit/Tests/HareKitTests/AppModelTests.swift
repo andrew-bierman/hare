@@ -19,6 +19,24 @@ struct AppModelTests {
 		#expect(model.agents.map(\.name) == ["Assistant", "Notes"])
 	}
 
+	@Test func appleSignInLoadsOrgsAndTheFirstOrgsAgents() async {
+		let model = AppModel(client: StubHareClient())
+		await model.signInWithApple(AppleSignInCredential(identityToken: "apple.id.token"))
+
+		#expect(model.isSignedIn)
+		#expect(model.orgs.map(\.id) == ["org_personal", "org_team"])
+		#expect(model.agents.map(\.name) == ["Assistant", "Notes"])
+	}
+
+	@Test func appleSheetCancellationDoesNotShowAnError() {
+		let model = AppModel(client: StubHareClient())
+		let canceled = NSError(
+			domain: "com.apple.AuthenticationServices.AuthorizationError", code: 1001)
+		model.signInWithAppleFailed(canceled)
+
+		#expect(model.errorMessage == nil)
+	}
+
 	@Test func switchingOrgsScopesAgentsAndClearsAStaleSelection() async {
 		let model = AppModel(client: StubHareClient())
 		await model.signIn(using: neverCalled)
@@ -94,6 +112,7 @@ private actor GatedClient: HareClient {
 
 	func hasSession() async -> Bool { true }
 	func signIn(using authenticate: WebAuthenticate) async throws {}
+	func signInWithApple(_ credential: AppleSignInCredential) async throws {}
 	func signOut() async {}
 
 	func orgs() async throws -> [Org] {

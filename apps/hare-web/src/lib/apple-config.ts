@@ -1,4 +1,4 @@
-/** Server-side Apple sign-in env, kept local until env.d.ts is regenerated with these secrets. */
+/** Server-side Apple sign-in env used to compute `appleConfigured`. */
 export interface AppleConfigEnv {
 	APPLE_CLIENT_ID?: string
 	APPLE_CLIENT_SECRET?: string
@@ -12,9 +12,10 @@ export interface AppleConfigEnv {
  * team/key/private-key trio used to sign one.
  */
 export function isAppleConfigured(values: AppleConfigEnv): boolean {
-	return Boolean(
-		values.APPLE_CLIENT_ID &&
-		(values.APPLE_CLIENT_SECRET ||
-			(values.APPLE_TEAM_ID && values.APPLE_KEY_ID && values.APPLE_PRIVATE_KEY)),
-	)
+	const has = (value: string | undefined) => Boolean(value?.trim())
+	const hasClientId = has(values.APPLE_CLIENT_ID)
+	const hasStaticSecret = has(values.APPLE_CLIENT_SECRET)
+	const hasKeySecret =
+		has(values.APPLE_TEAM_ID) && has(values.APPLE_KEY_ID) && has(values.APPLE_PRIVATE_KEY)
+	return hasClientId && (hasStaticSecret || hasKeySecret)
 }
