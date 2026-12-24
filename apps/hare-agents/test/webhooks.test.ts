@@ -160,6 +160,89 @@ describe('handleWebhookRequest', () => {
 		})
 	})
 
+	it('hands the event to the agent before recording the delivery and accepted status', async () => {
+		const f = await seedFixture()
+		let deliveriesDuringHandoff = -1
+		let statusDuringHandoff: string | null = 'unset'
+		const handleEvent = vi.fn(async () => {
+			const rows = await env.DB.prepare(
+				'SELECT webhook_id FROM webhook_deliveries WHERE endpoint_id = ?',
+			)
+				.bind(f.endpointId)
+				.all<{ webhook_id: string }>()
+			deliveriesDuringHandoff = rows.results.length
+			const endpoint = await env.DB.prepare(
+				'SELECT last_status FROM agent_webhook_endpoints WHERE id = ?',
+			)
+				.bind(f.endpointId)
+				.first<{ last_status: string | null }>()
+			statusDuringHandoff = endpoint?.last_status ?? null
+			return { status: 'queued' }
+		})
+		const body = JSON.stringify({ event: 'ordering' })
+		const req = await makeSignedRequest({
+			agentId: f.agentId,
+			endpointId: f.endpointId,
+			secret: f.secret,
+			webhookId: 'msg_order_1',
+			timestamp: nowSec,
+			body,
+		})
+		const res = await handleWebhookRequest(req, makeMockEnv(f.kek, handleEvent), { nowMs })
+		expect(res?.status).toBe(202)
+		expect(deliveriesDuringHandoff).toBe(0)
+		expect(statusDuringHandoff).toBeNull()
+		const rows = await env.DB.prepare(
+			'SELECT webhook_id FROM webhook_deliveries WHERE endpoint_id = ?',
+		)
+			.bind(f.endpointId)
+			.all<{ webhook_id: string }>()
+		expect(rows.results.map((r) => r.webhook_id)).toEqual(['msg_order_1'])
+		const endpoint = await env.DB.prepare(
+			'SELECT last_status FROM agent_webhook_endpoints WHERE id = ?',
+		)
+			.bind(f.endpointId)
+			.first<{ last_status: string | null }>()
+		expect(endpoint?.last_status).toBe('accepted')
+	})
+
+	it('returns 503 with Retry-After when handoff fails and accepts the retry', async () => {
+		const f = await seedFixture()
+		const handleEvent = vi
+			.fn()
+			.mockRejectedValueOnce(new Error('Durable Object unavailable'))
+			.mockResolvedValueOnce({ status: 'queued' })
+		const body = JSON.stringify({ event: 'retry' })
+		const make = () =>
+			makeSignedRequest({
+				agentId: f.agentId,
+				endpointId: f.endpointId,
+				secret: f.secret,
+				webhookId: 'msg_retry_1',
+				timestamp: nowSec,
+				body,
+			})
+		const first = await handleWebhookRequest(await make(), makeMockEnv(f.kek, handleEvent), {
+			nowMs,
+		})
+		expect(first?.status).toBe(503)
+		expect(first?.headers.get('retry-after')).toBe('5')
+		expect(await first?.json()).toMatchObject({ error: 'UNAVAILABLE' })
+		const afterFailure = await env.DB.prepare(
+			'SELECT webhook_id FROM webhook_deliveries WHERE endpoint_id = ?',
+		)
+			.bind(f.endpointId)
+			.all<{ webhook_id: string }>()
+		expect(afterFailure.results).toHaveLength(0)
+
+		const second = await handleWebhookRequest(await make(), makeMockEnv(f.kek, handleEvent), {
+			nowMs,
+		})
+		expect(second?.status).toBe(202)
+		expect(await second?.json()).toEqual({ ok: true, status: 'queued' })
+		expect(handleEvent).toHaveBeenCalledTimes(2)
+	})
+
 	it('rejects a bad signature without waking the agent or recording delivery', async () => {
 		const f = await seedFixture()
 		const handleEvent = vi.fn()

@@ -33,6 +33,24 @@ export async function getWebhookEndpointById(
 	return row ?? null
 }
 
+/** Returns whether `(endpointId, webhookId)` has already been recorded for replay protection. */
+export async function hasWebhookDelivery(
+	db: Db,
+	options: { endpointId: string; webhookId: string },
+): Promise<boolean> {
+	const [row] = await db
+		.select({ webhookId: webhookDeliveries.webhookId })
+		.from(webhookDeliveries)
+		.where(
+			and(
+				eq(webhookDeliveries.endpointId, options.endpointId),
+				eq(webhookDeliveries.webhookId, options.webhookId),
+			),
+		)
+		.limit(1)
+	return row !== undefined
+}
+
 /**
  * Records a delivery id for replay protection. Returns `true` if newly recorded,
  * or `false` if `(endpointId, webhookId)` was already seen (duplicate/replay).
