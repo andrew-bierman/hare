@@ -29,7 +29,7 @@ export function createToolSearchTools(
 			description:
 				"Search the tools you can use now: web search and fetch, reminders, the user's connected apps (MCP servers), and any others this agent has turned on. " +
 				'Returns up to five matches with their input schema; run one with call_tool. ' +
-				'The tools can change between messages, so search again rather than relying on an earlier result.',
+				'Tools stay fixed during a turn, so do not re-search a schema you already fetched in the current turn unless a call failed or you need a new capability; between user messages they can change, so search again on a new message.',
 			inputSchema: z.object({
 				query: z.string().describe('What you want to do, in a few words'),
 			}),

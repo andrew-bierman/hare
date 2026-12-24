@@ -101,7 +101,11 @@ function NumberField({
 				type="number"
 				inputMode={inputMode}
 				{...scaledNumberInput({ min, max, step, scale })}
-				value={Number.isNaN(field.state.value) ? '' : field.state.value / scale}
+				value={
+					field.state.value === undefined || Number.isNaN(field.state.value)
+						? ''
+						: field.state.value / scale
+				}
 				aria-invalid={invalid}
 				onBlur={field.handleBlur}
 				onWheel={(e) => e.currentTarget.blur()}

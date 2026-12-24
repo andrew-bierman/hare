@@ -624,7 +624,6 @@
 							"type": "object",
 							"properties": {
 								"maxSteps": {
-									"default": 20,
 									"type": "integer",
 									"minimum": 1,
 									"maximum": 200
@@ -645,7 +644,7 @@
 									"type": "boolean"
 								}
 							},
-							"required": ["maxSteps", "stallTimeoutMs", "messageConcurrency", "sendReasoning"],
+							"required": ["stallTimeoutMs", "messageConcurrency", "sendReasoning"],
 							"additionalProperties": false
 						},
 						"tools": {
@@ -1573,7 +1572,6 @@
 											"type": "object",
 											"properties": {
 												"maxSteps": {
-													"default": 20,
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 200
@@ -1594,12 +1592,7 @@
 													"type": "boolean"
 												}
 											},
-											"required": [
-												"maxSteps",
-												"stallTimeoutMs",
-												"messageConcurrency",
-												"sendReasoning"
-											],
+											"required": ["stallTimeoutMs", "messageConcurrency", "sendReasoning"],
 											"additionalProperties": false
 										},
 										"tools": {

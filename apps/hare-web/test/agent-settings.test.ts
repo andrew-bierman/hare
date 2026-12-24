@@ -109,7 +109,7 @@ describe('agent settings loop fields', () => {
 		})
 
 		const defaults = parseDefinition(minimal)
-		expect(defaults.loop.maxSteps).toBe(20)
+		expect(defaults.loop.maxSteps).toBeUndefined()
 		expect(defaults.loop.stallTimeoutMs).toBe(180_000)
 	})
 

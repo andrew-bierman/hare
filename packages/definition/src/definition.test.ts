@@ -44,11 +44,11 @@ describe('AgentDefinitionV1', () => {
 			mediaEviction: true,
 		})
 		expect(def.loop).toEqual({
-			maxSteps: 20,
 			stallTimeoutMs: 180_000,
 			messageConcurrency: 'queue',
 			sendReasoning: true,
 		})
+		expect(def.loop.maxSteps).toBeUndefined()
 		expect(def.tools.maxResultChars).toBe(8_000)
 		expect(def.tools.approval).toEqual({
 			webSearch: 'always',
