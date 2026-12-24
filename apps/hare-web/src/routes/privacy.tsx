@@ -1,111 +1,223 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
+import { ArrowLeftIcon } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 
 export const Route = createFileRoute('/privacy')({
-	component: Privacy,
+	head: () => ({
+		meta: [
+			{ title: 'Privacy Policy · Hare' },
+			{
+				name: 'description',
+				content:
+					'How Hare collects, uses, shares with third-party AI providers, and protects your information.',
+			},
+		],
+	}),
+	component: PrivacyPage,
 })
 
-function Privacy() {
+function PrivacyPage() {
 	return (
 		<div className="min-h-svh bg-background text-foreground">
-			<header className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
+			<header className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
 				<Link to="/" className="text-lg font-semibold tracking-tight">
 					Hare
 				</Link>
-				<Link
-					to="/sign-in"
-					search={{ error: undefined }}
-					className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
-				>
-					Sign in
-				</Link>
+				<nav aria-label="Site" className="flex items-center gap-4 text-sm">
+					<Link to="/support" className="underline underline-offset-4 hover:text-foreground">
+						Support
+					</Link>
+					<Button asChild size="sm" variant="outline">
+						<Link to="/sign-in" search={{ error: undefined }}>
+							Sign in
+						</Link>
+					</Button>
+				</nav>
 			</header>
 
 			<Separator />
 
-			<main className="mx-auto flex max-w-3xl flex-col gap-10 px-4 py-12 sm:px-6 sm:py-16">
-				<div className="flex flex-col gap-3">
-					<h1 className="text-3xl font-semibold tracking-tight">Privacy &amp; AI data sharing</h1>
-					<p className="text-muted-foreground">
-						Hare is an AI agent platform. Answering chats and handling voice calls requires sending
-						some of your data to third-party AI providers. This page explains what is shared and how
-						those providers handle it.
+			<main className="mx-auto flex max-w-3xl flex-col gap-8 px-4 py-12 sm:px-6 sm:py-16">
+				<div className="flex flex-col gap-2">
+					<h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+						Privacy &amp; AI data sharing
+					</h1>
+					<p className="text-sm text-muted-foreground">
+						This Privacy Policy explains what information Hare handles, why we handle it, what is
+						sent to third-party AI providers, and the choices you have. It applies to the hosted
+						Hare service and the Hare apps for iPhone, iPad and Mac.
 					</p>
 				</div>
 
-				<section className="flex flex-col gap-4">
-					<h2 className="text-xl font-semibold tracking-tight">
-						What is sent to third-party AI providers
-					</h2>
-					<ul className="flex list-disc flex-col gap-3 pl-5 text-muted-foreground">
-						<li>
-							<span className="font-medium text-foreground">Chat messages:</span> the messages you
-							send, along with the conversation context and agent instructions needed to respond.
-						</li>
-						<li>
-							<span className="font-medium text-foreground">Voice audio:</span> microphone audio
-							from voice calls, plus transcripts and prompts used for speech-to-text and
-							text-to-speech.
-						</li>
-						<li>
-							<span className="font-medium text-foreground">
-								Conversation context and tool data:
-							</span>{' '}
-							prior messages, agent configuration, and the tool inputs or results needed to run your
-							agent.
-						</li>
-					</ul>
-				</section>
+				<Card>
+					<CardHeader>
+						<CardTitle>What is sent to third-party AI providers</CardTitle>
+					</CardHeader>
+					<CardContent className="flex flex-col gap-3 text-sm text-muted-foreground">
+						<p>
+							Hare is an AI agent platform. Answering chats and handling voice calls requires
+							sending some of your data to the model, speech-to-text, and text-to-speech providers
+							configured for your organization and agents:
+						</p>
+						<ul className="flex list-disc flex-col gap-2 pl-5">
+							<li>
+								<strong className="text-foreground">Chat messages:</strong> the messages you send,
+								along with the conversation context and agent instructions needed to respond.
+							</li>
+							<li>
+								<strong className="text-foreground">Voice audio:</strong> microphone audio from
+								voice calls, plus transcripts and prompts used for speech-to-text and
+								text-to-speech.
+							</li>
+							<li>
+								<strong className="text-foreground">Conversation context and tool data:</strong>{' '}
+								prior messages, agent configuration, and the tool inputs or results needed to run
+								your agent.
+							</li>
+						</ul>
+						<p>
+							These third-party AI providers process the data to generate responses, transcriptions,
+							and speech under their own terms of service and privacy policies, which Hare does not
+							control. Review the terms and privacy policy of each provider configured for your
+							organization.
+						</p>
+					</CardContent>
+				</Card>
 
-				<section className="flex flex-col gap-4">
-					<h2 className="text-xl font-semibold tracking-tight">Who receives it</h2>
-					<p className="text-muted-foreground">
-						Hare sends this data to the model, speech-to-text, and text-to-speech providers
-						configured for your organization and agents. The specific providers depend on those
-						settings. These third parties process the data to generate responses, transcriptions,
-						and speech under their own terms of service and privacy policies.
-					</p>
-					<p className="text-muted-foreground">
-						Hare does not control how a third-party provider handles data under its own policies.
-						Review the terms and privacy policy of each provider configured for your organization.
-					</p>
-				</section>
+				<Card>
+					<CardHeader>
+						<CardTitle>Information we collect</CardTitle>
+					</CardHeader>
+					<CardContent className="flex flex-col gap-3 text-sm text-muted-foreground">
+						<p>
+							<strong className="text-foreground">Account information.</strong> When you sign in
+							with GitHub, Apple or email, we receive your name, email address, account image and
+							the identifiers needed to keep you signed in. We also store the organizations you
+							belong to and your role in them.
+						</p>
+						<p>
+							<strong className="text-foreground">Content you create.</strong> We store the agents
+							you configure, their instructions and settings, chat messages, voice transcripts,
+							reminders, agent memory, connected app and MCP server configurations, and any files
+							you send to an agent.
+						</p>
+						<p>
+							<strong className="text-foreground">Usage and billing data.</strong> We record model
+							usage, per-turn and per-agent costs, daily spend caps, credit balance and ledger
+							entries so you can see what your agents cost.
+						</p>
+						<p>
+							<strong className="text-foreground">Push notification data.</strong> If you turn on
+							notifications in a native app, we store the device token needed to deliver them. You
+							can turn notifications off in the app or in your device settings.
+						</p>
+					</CardContent>
+				</Card>
 
-				<section className="flex flex-col gap-4">
-					<h2 className="text-xl font-semibold tracking-tight">Other data Hare stores</h2>
-					<p className="text-muted-foreground">
-						Hare also stores your account details from sign-in (such as name, email, avatar, and
-						user ID), organization membership, agent settings, conversation history, and usage or
-						cost records. Hare uses this data to operate the service and does not use it to track
-						you across other apps or websites.
-					</p>
-				</section>
+				<Card>
+					<CardHeader>
+						<CardTitle>How we use information</CardTitle>
+					</CardHeader>
+					<CardContent className="flex flex-col gap-3 text-sm text-muted-foreground">
+						<p>
+							We use information to run Hare: authenticating you, syncing your agents and chats
+							across devices, sending your requests to the models and tools you choose, enforcing
+							spend limits, showing usage, providing support and keeping the service secure.
+						</p>
+						<p>
+							We do not sell your personal information, and we do not use your agent content for
+							advertising.
+						</p>
+					</CardContent>
+				</Card>
 
-				<section className="flex flex-col gap-4">
-					<h2 className="text-xl font-semibold tracking-tight">Your choices</h2>
-					<p className="text-muted-foreground">
-						Organization administrators control which models and voice providers an agent uses. On
-						Hare for iPhone, iPad, and Mac, you must agree to the AI data-sharing notice before chat
-						or voice data is sent to third-party providers. You can sign out at any time. For
-						access, export, or deletion requests, contact your organization&rsquo;s administrator.
-					</p>
-				</section>
+				<Card>
+					<CardHeader>
+						<CardTitle>Where information is processed and shared</CardTitle>
+					</CardHeader>
+					<CardContent className="flex flex-col gap-3 text-sm text-muted-foreground">
+						<p>
+							Hare runs on Cloudflare (Workers, D1, Durable Objects, AI Gateway and Workers AI),
+							which processes and stores data on our behalf. When you choose a model or connect a
+							third-party MCP server or account, Hare sends the content needed for that request to
+							that provider under their terms and privacy policies.
+						</p>
+						<p>
+							We may disclose information if required by law, to enforce our terms, or to protect
+							the rights, safety and security of Hare, our users and the public. Self-hosted
+							instances are operated by their own administrators, under their own policies.
+						</p>
+					</CardContent>
+				</Card>
+
+				<Card>
+					<CardHeader>
+						<CardTitle>Retention, deletion and your choices</CardTitle>
+					</CardHeader>
+					<CardContent className="flex flex-col gap-3 text-sm text-muted-foreground">
+						<p>
+							On Hare for iPhone, iPad, and Mac, you must agree to the AI data-sharing notice before
+							chat or voice data is sent to third-party providers. Organization administrators
+							control which models and voice providers an agent uses.
+						</p>
+						<p>
+							We keep your information while your account is active so the service works as you
+							expect. You can edit or delete agents, chats and other content from the app or through
+							the API. To request a copy of your data or deletion of your account, contact us
+							through the{' '}
+							<Link to="/support" className="underline underline-offset-4">
+								Support
+							</Link>{' '}
+							page.
+						</p>
+						<p>
+							We may keep limited records, such as billing ledger entries or security logs, where
+							required by law or to resolve disputes and prevent abuse.
+						</p>
+					</CardContent>
+				</Card>
+
+				<Card>
+					<CardHeader>
+						<CardTitle>Children, changes and contact</CardTitle>
+					</CardHeader>
+					<CardContent className="flex flex-col gap-3 text-sm text-muted-foreground">
+						<p>
+							Hare is not directed to children under 13, and we do not knowingly collect personal
+							information from them.
+						</p>
+						<p>
+							We may update this policy as Hare changes. When we make material changes we will
+							update this page and, where appropriate, notify you in the app.
+						</p>
+						<p>
+							Questions about privacy? Visit the{' '}
+							<Link to="/support" className="underline underline-offset-4">
+								Support
+							</Link>{' '}
+							page or open an issue at{' '}
+							<a
+								href="https://github.com/andrew-bierman/hare/issues"
+								className="underline underline-offset-4"
+							>
+								github.com/andrew-bierman/hare
+							</a>
+							.
+						</p>
+					</CardContent>
+				</Card>
+
+				<div>
+					<Button asChild variant="outline" size="sm">
+						<Link to="/">
+							<ArrowLeftIcon aria-hidden="true" />
+							Back to Hare
+						</Link>
+					</Button>
+				</div>
 			</main>
-
-			<Separator />
-
-			<footer className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-4 px-4 py-6 text-sm text-muted-foreground sm:px-6">
-				<Link to="/" className="underline underline-offset-4 hover:text-foreground">
-					Back to Hare
-				</Link>
-				<Link
-					to="/sign-in"
-					search={{ error: undefined }}
-					className="underline underline-offset-4 hover:text-foreground"
-				>
-					Sign in with GitHub
-				</Link>
-			</footer>
 		</div>
 	)
 }
