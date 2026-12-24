@@ -8,7 +8,11 @@ export const Route = createFileRoute('/privacy')({
 	head: () => ({
 		meta: [
 			{ title: 'Privacy Policy · Hare' },
-			{ name: 'description', content: 'How Hare collects, uses and protects your information.' },
+			{
+				name: 'description',
+				content:
+					'How Hare collects, uses, shares with third-party AI providers, and protects your information.',
+			},
 		],
 	}),
 	component: PrivacyPage,
@@ -37,13 +41,50 @@ function PrivacyPage() {
 
 			<main className="mx-auto flex max-w-3xl flex-col gap-8 px-4 py-12 sm:px-6 sm:py-16">
 				<div className="flex flex-col gap-2">
-					<h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Privacy Policy</h1>
+					<h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+						Privacy &amp; AI data sharing
+					</h1>
 					<p className="text-sm text-muted-foreground">
-						This policy explains what information Hare handles, why we handle it, and the choices
-						you have. It applies to the hosted Hare service and the Hare apps for iPhone, iPad and
-						Mac.
+						This Privacy Policy explains what information Hare handles, why we handle it, what is
+						sent to third-party AI providers, and the choices you have. It applies to the hosted
+						Hare service and the Hare apps for iPhone, iPad and Mac.
 					</p>
 				</div>
+
+				<Card>
+					<CardHeader>
+						<CardTitle>What is sent to third-party AI providers</CardTitle>
+					</CardHeader>
+					<CardContent className="flex flex-col gap-3 text-sm text-muted-foreground">
+						<p>
+							Hare is an AI agent platform. Answering chats and handling voice calls requires
+							sending some of your data to the model, speech-to-text, and text-to-speech providers
+							configured for your organization and agents:
+						</p>
+						<ul className="flex list-disc flex-col gap-2 pl-5">
+							<li>
+								<strong className="text-foreground">Chat messages:</strong> the messages you send,
+								along with the conversation context and agent instructions needed to respond.
+							</li>
+							<li>
+								<strong className="text-foreground">Voice audio:</strong> microphone audio from
+								voice calls, plus transcripts and prompts used for speech-to-text and
+								text-to-speech.
+							</li>
+							<li>
+								<strong className="text-foreground">Conversation context and tool data:</strong>{' '}
+								prior messages, agent configuration, and the tool inputs or results needed to run
+								your agent.
+							</li>
+						</ul>
+						<p>
+							These third-party AI providers process the data to generate responses, transcriptions,
+							and speech under their own terms of service and privacy policies, which Hare does not
+							control. Review the terms and privacy policy of each provider configured for your
+							organization.
+						</p>
+					</CardContent>
+				</Card>
 
 				<Card>
 					<CardHeader>
@@ -116,6 +157,11 @@ function PrivacyPage() {
 						<CardTitle>Retention, deletion and your choices</CardTitle>
 					</CardHeader>
 					<CardContent className="flex flex-col gap-3 text-sm text-muted-foreground">
+						<p>
+							On Hare for iPhone, iPad, and Mac, you must agree to the AI data-sharing notice before
+							chat or voice data is sent to third-party providers. Organization administrators
+							control which models and voice providers an agent uses.
+						</p>
 						<p>
 							We keep your information while your account is active so the service works as you
 							expect. You can edit or delete agents, chats and other content from the app or through

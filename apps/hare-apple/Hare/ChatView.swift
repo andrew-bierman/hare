@@ -2,6 +2,12 @@ import Accessibility
 import HareKit
 import SwiftUI
 
+/// Persisted acknowledgement for the third-party AI data-sharing notice.
+enum AIDataSharingConsent {
+	/// UserDefaults/@AppStorage key set only after the member explicitly agrees.
+	static let acknowledgedKey = "HareAIDataSharingAcknowledged"
+}
+
 /// The thread with an agent: messages rendered from `UIMessage` parts, streaming, send while busy with
 /// queued messages, stop, retry, copy, timestamps and the history pager. Stock SwiftUI only.
 struct ChatView: View {
@@ -14,25 +20,29 @@ struct ChatView: View {
 	@State private var noOrganization = false
 	/// Debug screenshots: `-HareShowSettings YES` opens the settings inspector.
 	@State private var showsSettings = UserDefaults.standard.bool(forKey: "HareShowSettings")
+	/// Only gates first use, and stays set once the member agrees.
+	@AppStorage(AIDataSharingConsent.acknowledgedKey) private var aiConsentAcknowledged = false
+	@State private var showsAIConsent = false
+	@State private var didOfferAIConsent = false
 
 	var body: some View {
 		#if os(iOS)
 			if sizeClass == .compact {
 				// A sheet, not an inspector: on iOS a compact inspector is always
 				// installed and can hang the navigation transition.
-				chatContent
+				consentPresentingContent
 					.sheet(isPresented: $showsSettings) {
 						AgentSettingsView(agent: agent, session: session) { showsSettings = false }
 					}
 			} else {
-				chatContent
+				consentPresentingContent
 					.inspector(isPresented: $showsSettings) {
 						AgentSettingsView(agent: agent, session: session) { showsSettings = false }
 							.inspectorColumnWidth(min: 320, ideal: 380, max: 520)
 					}
 			}
 		#else
-			chatContent
+			consentPresentingContent
 				.inspector(isPresented: $showsSettings) {
 					AgentSettingsView(agent: agent, session: session) { showsSettings = false }
 						.inspectorColumnWidth(min: 320, ideal: 380, max: 520)
@@ -40,10 +50,29 @@ struct ChatView: View {
 		#endif
 	}
 
+	private var consentPresentingContent: some View {
+		chatContent
+			.sheet(isPresented: $showsAIConsent) {
+				AIDataSharingConsentSheet(
+					privacyURL: model.webURL.appending(path: "privacy"),
+					onAccept: {
+						aiConsentAcknowledged = true
+						showsAIConsent = false
+					},
+					onDecline: { showsAIConsent = false }
+				)
+			}
+	}
+
 	private var chatContent: some View {
 		Group {
 			if let session {
-				ChatThread(session: session, agent: agent)
+				VStack(spacing: 0) {
+					if !aiConsentAcknowledged {
+						AIDataSharingDisabledBanner { showsAIConsent = true }
+					}
+					ChatThread(session: session, agent: agent, aiConsentAcknowledged: aiConsentAcknowledged)
+				}
 			} else if noOrganization {
 				ContentUnavailableView(
 					"No Organization Selected", systemImage: "building.2",
@@ -69,17 +98,83 @@ struct ChatView: View {
 			if let session {
 				noOrganization = false
 				self.session = session
+				offerAIConsentIfNeeded()
 				await session.run()
 			} else {
 				noOrganization = true
 			}
 		}
 	}
+
+	/// Offers the first-use AI data-sharing notice before anything can be sent.
+	private func offerAIConsentIfNeeded() {
+		guard !aiConsentAcknowledged, !didOfferAIConsent else { return }
+		didOfferAIConsent = true
+		showsAIConsent = true
+	}
+}
+
+/// First-use consent before chat messages or voice audio go to third-party AI providers.
+private struct AIDataSharingConsentSheet: View {
+	let privacyURL: URL
+	let onAccept: () -> Void
+	let onDecline: () -> Void
+
+	var body: some View {
+		NavigationStack {
+			List {
+				Section {
+					Label("AI Data Sharing", systemImage: "sparkles")
+						.font(.headline)
+					Text("To answer your messages and run voice calls, Hare sends the messages you type, the audio of your voice calls, and the conversation context to third-party AI providers that process them to generate replies and speech.")
+					Text("Those providers handle your data under their own terms and privacy policies, which Hare does not control.")
+						.foregroundStyle(.secondary)
+					Link("Privacy Policy", destination: privacyURL)
+				} footer: {
+					Text("Chat sending and voice calls stay off until you explicitly agree.")
+				}
+				Section {
+					Button("Agree and Continue") { onAccept() }
+						.buttonStyle(.borderedProminent)
+					Button("Not Now", role: .cancel) { onDecline() }
+				}
+			}
+			.navigationTitle("AI Data Sharing")
+		}
+		#if os(iOS)
+			.presentationDetents([.medium, .large])
+		#endif
+	}
+}
+
+/// Keeps chat and voice visibly off after a decline, with a way to reconsider.
+private struct AIDataSharingDisabledBanner: View {
+	let onReview: () -> Void
+
+	var body: some View {
+		HStack(alignment: .firstTextBaseline, spacing: 8) {
+			Image(systemName: "hand.raised")
+			VStack(alignment: .leading, spacing: 2) {
+				Text("Chat and voice are off")
+					.font(.callout.weight(.semibold))
+				Text("Agree to AI data sharing to send messages or start calls.")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+			}
+			Spacer(minLength: 8)
+			Button("Review", action: onReview)
+		}
+		.padding(.horizontal)
+		.padding(.vertical, 8)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.background(.bar)
+	}
 }
 
 private struct ChatThread: View {
 	@Bindable var session: ChatSession
 	let agent: Agent
+	let aiConsentAcknowledged: Bool
 	@Environment(AppModel.self) private var model
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
 	@State private var following = true
@@ -204,8 +299,8 @@ private struct ChatThread: View {
 		.animation(.easeInOut(duration: 0.18), value: isNearBottom)
 		.safeAreaInset(edge: .bottom) {
 			VStack(spacing: 0) {
-				StatusBanner(session: session)
-				Composer(session: session)
+				StatusBanner(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
+				Composer(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
 			}
 			.background(.bar)
 		}
@@ -219,10 +314,11 @@ private struct ChatThread: View {
 				case .reconnecting: Label("Reconnecting", systemImage: "wifi.exclamationmark")
 				}
 			}
-			// Only agents with voice on (definition and org) take calls.
+			// Only agents with voice on (definition and org) take calls, and only after consent.
 			if session.voiceEnabled {
 				ToolbarItem {
 					CallButton(agent: agent)
+						.disabled(!aiConsentAcknowledged)
 				}
 			}
 		}
@@ -232,6 +328,7 @@ private struct ChatThread: View {
 /// Non-scrolling status, error, and retry bar pinned above the composer.
 private struct StatusBanner: View {
 	let session: ChatSession
+	let aiConsentAcknowledged: Bool
 
 	var body: some View {
 		if session.status == .reconnecting || session.errorText != nil || session.notice != nil || session.canRetry {
@@ -253,6 +350,7 @@ private struct StatusBanner: View {
 							}
 							.buttonStyle(.borderedProminent)
 							.controlSize(.small)
+							.disabled(!aiConsentAcknowledged)
 						}
 					}
 				} else if session.canRetry {
@@ -263,6 +361,7 @@ private struct StatusBanner: View {
 						}
 						.buttonStyle(.borderedProminent)
 						.controlSize(.small)
+						.disabled(!aiConsentAcknowledged)
 					}
 				}
 				if let notice = session.notice {
@@ -309,10 +408,13 @@ private struct ChatAnnouncements: ViewModifier {
 
 private struct Composer: View {
 	@Bindable var session: ChatSession
+	let aiConsentAcknowledged: Bool
 	@FocusState private var isFocused: Bool
 
 	private var canSend: Bool {
-		!session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && session.status == .connected
+		aiConsentAcknowledged
+			&& !session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+			&& session.status == .connected
 	}
 
 	var body: some View {

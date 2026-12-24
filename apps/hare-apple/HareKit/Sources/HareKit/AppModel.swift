@@ -112,6 +112,21 @@ public final class AppModel {
 		await client.signOut()
 	}
 
+	/// Deletes the account on the server, then clears local state and stored credentials on success.
+	/// Returns false and sets `errorMessage` when the server refuses, keeping the session signed in.
+	public func deleteAccount() async -> Bool {
+		do {
+			try await client.deleteAccount()
+		} catch {
+			errorMessage = error.localizedDescription
+			return false
+		}
+		errorMessage = nil
+		clear()
+		await client.signOut()
+		return true
+	}
+
 	public func loadOrgs() async {
 		let session = session
 		do {
