@@ -6,22 +6,28 @@ import Testing
 /// Answers requests from a script and records them.
 private actor FakeTransport: HTTPTransport {
 	typealias Handler = @Sendable (URLRequest) -> (Int, String)
-	private var handler: Handler
+	typealias HeaderHandler = @Sendable (URLRequest) -> (Int, String, [String: String])
+	private var handler: HeaderHandler
 	private(set) var requests: [URLRequest] = []
 
 	init(_ handler: @escaping Handler) {
+		self.handler = { request in
+			let (status, body) = handler(request)
+			return (status, body, [:])
+		}
+	}
+
+	init(headers handler: @escaping HeaderHandler) {
 		self.handler = handler
 	}
 
-	func setHandler(_ handler: @escaping Handler) { self.handler = handler }
-
 	nonisolated func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-		let (status, body) = await record(request)
-		let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+		let (status, body, headers) = await record(request)
+		let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: headers)!
 		return (Data(body.utf8), response)
 	}
 
-	private func record(_ request: URLRequest) -> (Int, String) {
+	private func record(_ request: URLRequest) -> (Int, String, [String: String]) {
 		requests.append(request)
 		return handler(request)
 	}
@@ -76,6 +82,20 @@ struct OAuthTests {
 
 	@Test func formEncodingEscapesReservedCharacters() {
 		#expect(OAuthFlow.formEncode(["a": "x+y&z=/"]) == "a=x%2By%26z%3D%2F")
+	}
+
+	@Test func appleNonceUsesSHA256ForTheRequestAndKeepsTheRawValueForHareWeb() {
+		let nonce = AppleSignIn.makeNonce(byteCount: 16)
+		#expect(nonce.count == 32)
+		#expect(AppleSignIn.makeNonce() != nonce)
+		#expect(AppleSignIn.hashedNonce("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+	}
+
+	@Test func cookieHeaderKeepsOnlyTheSetCookiePairs() {
+		let response = HTTPURLResponse(
+			url: base, statusCode: 200, httpVersion: nil,
+			headerFields: ["Set-Cookie": "better-auth.session_token=abc.def; Path=/; HttpOnly; SameSite=Lax"])!
+		#expect(OAuthFlow.cookieHeader(from: response) == "better-auth.session_token=abc.def")
 	}
 }
 
@@ -233,13 +253,80 @@ struct APIClientTests {
 		#expect(body["reason"] == .string("other"))
 		#expect(body["details"] == .string("spam link"))
 	}
-	}
 
 	@Test func signOutClearsTheStore() async throws {
 		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: "rt", expiresAt: .distantFuture))
 		let client = APIClient(baseURL: base, store: store, transport: FakeTransport { _ in (200, "{}") })
 		await client.signOut()
 		#expect(!(await client.hasSession()))
+	}
+
+	@Test func appleSignInVerifiesThenExchangesWithTheNativeClient() async throws {
+		let store = InMemoryTokenStore()
+		let transport = FakeTransport(headers: { request in
+			switch (request.url?.path, request.httpMethod) {
+			case ("/api/auth/sign-in/social", "POST"):
+				return (
+					200,
+					#"{"redirect":false,"token":"session","user":{"id":"u1","name":"Ada","email":"ada@example.com"}}"#,
+					["Set-Cookie": "better-auth.session_token=signed.sig; Path=/; HttpOnly; SameSite=Lax"])
+			case ("/api/auth/oauth2/authorize", "GET"):
+				let state = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
+					.first { $0.name == "state" }?.value ?? ""
+				return (302, "", ["Location": "hare://oauth/callback?code=code1&state=\(state)"])
+			case ("/api/auth/oauth2/token", "POST"):
+				return (200, #"{"access_token":"at1","refresh_token":"rt1","expires_in":3600}"#, [:])
+			default:
+				return (404, "", [:])
+			}
+		})
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		try await client.signInWithApple(
+			AppleSignInCredential(
+				identityToken: "apple.id.token", nonce: "raw-nonce", email: "ada@example.com",
+				firstName: "Ada", lastName: "Lovelace"))
+
+		let requests = await transport.requests
+		#expect(requests.count == 3)
+		let signIn = try #require(requests.first)
+		#expect(signIn.url?.path == "/api/auth/sign-in/social")
+		#expect(signIn.httpShouldHandleCookies == false)
+		let body = try JSONDecoder().decode(JSONValue.self, from: #require(signIn.httpBody))
+		#expect(body["provider"]?.string == "apple")
+		#expect(body["idToken"]?["token"]?.string == "apple.id.token")
+		#expect(body["idToken"]?["nonce"]?.string == "raw-nonce")
+		#expect(body["idToken"]?["user"]?["name"]?["firstName"]?.string == "Ada")
+		#expect(body["idToken"]?["user"]?["name"]?["lastName"]?.string == "Lovelace")
+
+		let authorize = try #require(requests.dropFirst().first)
+		#expect(authorize.url?.path == "/api/auth/oauth2/authorize")
+		#expect(authorize.value(forHTTPHeaderField: "Cookie") == "better-auth.session_token=signed.sig")
+		#expect(authorize.value(forHTTPHeaderField: "Accept") == nil)
+
+		let tokenRequest = try #require(requests.last)
+		let fields = form(tokenRequest)
+		#expect(fields["grant_type"] == "authorization_code")
+		#expect(fields["code"] == "code1")
+		#expect(fields["client_id"] == "hare-apple")
+		#expect(fields["resource"] == "https://hare.test/api/v1")
+		let challenge = URLComponents(url: authorize.url!, resolvingAgainstBaseURL: false)?.queryItems?
+			.first { $0.name == "code_challenge" }?.value
+		#expect(PKCE(verifier: fields["code_verifier"] ?? "").challenge == challenge)
+		#expect(try store.load()?.accessToken == "at1")
+		#expect(await client.hasSession())
+	}
+
+	@Test func anAppleSignInRefusalSurfacesHaresReasonAndStoresNothing() async throws {
+		let store = InMemoryTokenStore()
+		let transport = FakeTransport { _ in
+			(401, #"{"code":"FAILED_TO_GET_USER_INFO","message":"Failed to get user info"}"#)
+		}
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		await #expect(throws: SignInError.denied("Failed to get user info")) {
+			try await client.signInWithApple(AppleSignInCredential(identityToken: "apple.id.token"))
+		}
+		#expect(try store.load() == nil)
+		#expect(await transport.requests.count == 1)
 	}
 }
 
