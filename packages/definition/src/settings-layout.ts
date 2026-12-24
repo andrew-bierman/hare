@@ -229,6 +229,11 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 					{ path: 'model.sampling.presencePenalty', label: 'Presence penalty', step: 0.1 },
 					{ path: 'model.sampling.frequencyPenalty', label: 'Frequency penalty', step: 0.1 },
 					{ path: 'model.sampling.seed', label: 'Seed' },
+					{
+						path: 'model.sampling.stopSequences',
+						label: 'Stop sequences',
+						hint: 'Strings that end the model reply when generated. Up to 4 entries, 1–64 characters each. Changes apply from the next turn.',
+					},
 				],
 			},
 			{

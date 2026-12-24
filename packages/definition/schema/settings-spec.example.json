@@ -279,6 +279,21 @@
 					"integer": true
 				}
 			},
+			"model.sampling.stopSequences": {
+				"type": "ListEditor",
+				"props": {
+					"label": "Stop sequences",
+					"hint": "Strings that end the model reply when generated. Up to 4 entries, 1–64 characters each. Changes apply from the next turn.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/model/sampling/stopSequences"
+					},
+					"maxItems": 4,
+					"itemKind": "string",
+					"minLength": 1,
+					"maxLength": 64
+				}
+			},
 			"section-model-1": {
 				"type": "Section",
 				"props": {
@@ -291,7 +306,8 @@
 					"model.sampling.maxOutputTokens",
 					"model.sampling.presencePenalty",
 					"model.sampling.frequencyPenalty",
-					"model.sampling.seed"
+					"model.sampling.seed",
+					"model.sampling.stopSequences"
 				]
 			},
 			"name": {
