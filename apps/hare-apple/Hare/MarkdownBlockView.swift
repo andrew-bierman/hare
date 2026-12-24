@@ -1,0 +1,229 @@
+import SwiftUI
+
+/// Renders markdown with block-level structure (fenced code blocks, headings, lists, blockquotes,
+/// and paragraphs) using stock SwiftUI views.
+struct MarkdownBlockView: View {
+	let text: String
+
+	var body: some View {
+		let blocks = Self.parse(text)
+		VStack(alignment: .leading, spacing: 8) {
+			ForEach(blocks) { block in
+				switch block.kind {
+				case .paragraph(let content):
+					Text(Self.inlineMarkdown(content))
+						.textSelection(.enabled)
+						.fixedSize(horizontal: false, vertical: true)
+				case .heading(let level, let content):
+					Text(Self.inlineMarkdown(content))
+						.font(Self.headingFont(for: level))
+						.textSelection(.enabled)
+						.fixedSize(horizontal: false, vertical: true)
+						.padding(.top, level <= 2 ? 4 : 2)
+				case .codeBlock(let language, let code):
+					CodeBlockView(language: language, code: code)
+				case .blockquote(let content):
+					HStack(alignment: .top, spacing: 10) {
+						RoundedRectangle(cornerRadius: 1.5)
+							.fill(.tertiary)
+							.frame(width: 3)
+						Text(Self.inlineMarkdown(content))
+							.foregroundStyle(.secondary)
+							.textSelection(.enabled)
+							.fixedSize(horizontal: false, vertical: true)
+					}
+					.padding(.vertical, 2)
+				case .listItem(let marker, let content):
+					HStack(alignment: .firstTextBaseline, spacing: 6) {
+						Text(marker)
+							.foregroundStyle(.secondary)
+							.monospacedDigit()
+						Text(Self.inlineMarkdown(content))
+							.textSelection(.enabled)
+							.fixedSize(horizontal: false, vertical: true)
+					}
+				}
+			}
+		}
+	}
+
+	private static func headingFont(for level: Int) -> Font {
+		switch level {
+		case 1: .title3.bold()
+		case 2: .headline
+		default: .subheadline.bold()
+		}
+	}
+
+	private static func inlineMarkdown(_ source: String) -> AttributedString {
+		(try? AttributedString(
+			markdown: source,
+			options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+		)) ?? AttributedString(source)
+	}
+}
+
+private struct CodeBlockView: View {
+	let language: String?
+	let code: String
+	@State private var copied = false
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 6) {
+			HStack {
+				if let language, !language.isEmpty {
+					Text(language)
+						.font(.caption.monospaced())
+						.foregroundStyle(.secondary)
+				}
+				Spacer(minLength: 0)
+				if !code.isEmpty {
+					Button {
+						Pasteboard.copy(code)
+						copied = true
+						Task {
+							try? await Task.sleep(for: .seconds(1.5))
+							copied = false
+						}
+					} label: {
+						Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+							.font(.caption)
+					}
+					.buttonStyle(.borderless)
+					.foregroundStyle(.secondary)
+				}
+			}
+			ScrollView(.horizontal, showsIndicators: false) {
+				Text(code)
+					.font(.callout.monospaced())
+					.textSelection(.enabled)
+					.frame(maxWidth: .infinity, alignment: .leading)
+			}
+		}
+		.padding(10)
+		.background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+		.overlay(
+			RoundedRectangle(cornerRadius: 10, style: .continuous)
+				.strokeBorder(.separator.opacity(0.4))
+		)
+	}
+}
+
+private struct MarkdownBlock: Identifiable {
+	enum Kind {
+		case paragraph(String)
+		case heading(level: Int, String)
+		case codeBlock(language: String?, String)
+		case blockquote(String)
+		case listItem(marker: String, String)
+	}
+
+	let id: String
+	let kind: Kind
+}
+
+extension MarkdownBlockView {
+	fileprivate static func parse(_ text: String) -> [MarkdownBlock] {
+		let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+		var blocks: [MarkdownBlock] = []
+		var index = 0
+
+		func appendBlock(_ kind: MarkdownBlock.Kind, tag: String) {
+			blocks.append(MarkdownBlock(id: "block-\(blocks.count)-\(tag)", kind: kind))
+		}
+
+		while index < lines.count {
+			let line = lines[index]
+			let trimmed = line.trimmingCharacters(in: .whitespaces)
+
+			if trimmed.isEmpty {
+				index += 1
+				continue
+			}
+
+			// Fenced code block (including unclosed fences while streaming).
+			if trimmed.hasPrefix("```") {
+				let language = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+				var codeLines: [String] = []
+				index += 1
+				while index < lines.count {
+					if lines[index].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+						index += 1
+						break
+					}
+					codeLines.append(lines[index])
+					index += 1
+				}
+				appendBlock(.codeBlock(language: language.isEmpty ? nil : language, codeLines.joined(separator: "\n")), tag: "code")
+				continue
+			}
+
+			// ATX heading (# through ######).
+			if let heading = parseHeading(trimmed) {
+				appendBlock(.heading(level: heading.level, heading.text), tag: "h\(heading.level)")
+				index += 1
+				continue
+			}
+
+			// Blockquote (> ...), grouping consecutive quote lines.
+			if trimmed.hasPrefix(">") {
+				var quoteLines: [String] = []
+				while index < lines.count {
+					let candidate = lines[index].trimmingCharacters(in: .whitespaces)
+					guard candidate.hasPrefix(">") else { break }
+					var content = String(candidate.dropFirst())
+					if content.hasPrefix(" ") { content.removeFirst() }
+					quoteLines.append(content)
+					index += 1
+				}
+				appendBlock(.blockquote(quoteLines.joined(separator: "\n")), tag: "quote")
+				continue
+			}
+
+			// Unordered or ordered list item.
+			if let item = parseListItem(trimmed) {
+				appendBlock(.listItem(marker: item.marker, item.text), tag: "list")
+				index += 1
+				continue
+			}
+
+			// Paragraph: collect until blank line or next block construct.
+			var paragraphLines: [String] = []
+			while index < lines.count {
+				let candidate = lines[index]
+				let candidateTrimmed = candidate.trimmingCharacters(in: .whitespaces)
+				if candidateTrimmed.isEmpty
+					|| candidateTrimmed.hasPrefix("```")
+					|| candidateTrimmed.hasPrefix(">")
+					|| parseHeading(candidateTrimmed) != nil
+					|| parseListItem(candidateTrimmed) != nil
+				{
+					break
+				}
+				paragraphLines.append(candidate)
+				index += 1
+			}
+			appendBlock(.paragraph(paragraphLines.joined(separator: "\n")), tag: "p")
+		}
+
+		return blocks
+	}
+
+	private static func parseHeading(_ line: String) -> (level: Int, text: String)? {
+		let hashes = line.prefix(while: { $0 == "#" })
+		guard (1...6).contains(hashes.count) else { return nil }
+		let rest = line.dropFirst(hashes.count)
+		guard rest.first == " " else { return nil }
+		return (hashes.count, String(rest.dropFirst()).trimmingCharacters(in: .whitespaces))
+	}
+
+	private static func parseListItem(_ line: String) -> (marker: String, text: String)? {
+		if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("+ ") {
+			return ("•", String(line.dropFirst(2)))
+		}
+		if let match = line.wholeMatch(of: /^(\d+)\.\s+(.*)$/) {
+			return ("\(match.1).", String(match.2))
+		}
+		return nil
+	}
+}
