@@ -15,12 +15,16 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(
 			consentTitle.waitForExistence(timeout: 10),
 			"First chat open should present the AI data-sharing consent sheet")
-		XCTAssertTrue(app.buttons["Agree and Continue"].exists, "Consent sheet should offer Agree")
-		XCTAssertTrue(app.buttons["Not Now"].exists, "Consent sheet should offer Not Now")
 		XCTAssertTrue(
-			elementLabeled("Privacy Policy", in: app).exists, "Consent sheet should link to the privacy policy")
+			elementLabeled("Privacy Policy", in: app).waitForExistence(timeout: 5),
+			"Consent sheet should link to the privacy policy")
+		let agree = app.buttons["Agree and Continue"]
+		let notNow = app.buttons["Not Now"]
+		scrollSheetToVisible(notNow, in: app)
+		XCTAssertTrue(agree.exists, "Consent sheet should offer Agree")
+		XCTAssertTrue(notNow.exists && notNow.isHittable, "Consent sheet should offer Not Now")
 
-		app.buttons["Not Now"].tap()
+		notNow.tap()
 		XCTAssertTrue(waitForDisappearance(of: consentTitle, timeout: 8), "Declining should dismiss the sheet")
 		XCTAssertTrue(
 			app.staticTexts["Chat and voice are off"].waitForExistence(timeout: 5),
@@ -39,8 +43,12 @@ final class ChatAgentUITests: XCTestCase {
 
 		app.buttons["Review"].tap()
 		XCTAssertTrue(consentTitle.waitForExistence(timeout: 8), "Review should reopen the consent sheet")
-		XCTAssertTrue(app.buttons["Agree and Continue"].exists)
-		app.buttons["Not Now"].tap()
+		let agreeAgain = app.buttons["Agree and Continue"]
+		let notNowAgain = app.buttons["Not Now"]
+		scrollSheetToVisible(notNowAgain, in: app)
+		XCTAssertTrue(agreeAgain.exists, "Reopened consent sheet should offer Agree")
+		XCTAssertTrue(notNowAgain.exists && notNowAgain.isHittable, "Reopened consent sheet should offer Not Now")
+		notNowAgain.tap()
 		XCTAssertTrue(
 			app.staticTexts["Chat and voice are off"].waitForExistence(timeout: 5),
 			"Declining again should keep the banner")
@@ -105,7 +113,14 @@ final class ChatAgentUITests: XCTestCase {
 		let webSearch = app.switches["Web search"]
 		XCTAssertTrue(webSearch.waitForExistence(timeout: 8), "Tools page should render the Web search toggle")
 		XCTAssertTrue(webSearch.isEnabled, "Owner should be able to edit Web search")
-		webSearch.tap()
+		// SwiftUI exposes the Toggle row as a Switch wrapping a nested Switch for the actual control.
+		// Tapping the outer row center hits the label; tap the nested control at the trailing edge.
+		let webSearchControl = webSearch.switches.firstMatch
+		if webSearchControl.waitForExistence(timeout: 2) {
+			webSearchControl.tap()
+		} else {
+			webSearch.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+		}
 		XCTAssertTrue(waitForEnabled(save, timeout: 8), "Editing a setting should enable Save")
 		save.tap()
 		XCTAssertTrue(waitForDisabled(save, timeout: 10), "Save should disable again after the version is saved")

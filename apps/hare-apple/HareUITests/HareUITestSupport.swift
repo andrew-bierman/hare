@@ -140,10 +140,11 @@ func openAgentChat(
 /// Accepts the first-use AI data-sharing sheet when it appears; a persisted acknowledgement is fine too.
 @MainActor
 func agreeToAIConsentIfNeeded(in app: XCUIApplication) {
-	let agree = app.buttons["Agree and Continue"]
-	guard agree.waitForExistence(timeout: 4) else { return }
 	let sheetTitle = app.navigationBars["AI Data Sharing"]
-	XCTAssertTrue(sheetTitle.exists, "AI consent sheet should show its title")
+	guard sheetTitle.waitForExistence(timeout: 6) else { return }
+	let agree = app.buttons["Agree and Continue"]
+	scrollSheetToVisible(agree, in: app)
+	XCTAssertTrue(agree.exists && agree.isHittable, "AI consent sheet should offer Agree")
 	agree.tap()
 	XCTAssertTrue(waitForDisappearance(of: sheetTitle, timeout: 8), "AI consent sheet should dismiss after agreeing")
 }
@@ -184,6 +185,17 @@ func waitForDisabled(_ element: XCUIElement, timeout: TimeInterval = 8) -> Bool 
 	let expectation = XCTNSPredicateExpectation(
 		predicate: NSPredicate(format: "enabled == false"), object: element)
 	return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+}
+
+/// Swipes up within a presented half-height sheet until `element` is on screen and hittable.
+/// Half-screen detent sheets (e.g. AI Data Sharing) can place their actions below the fold.
+@MainActor
+func scrollSheetToVisible(_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 6) {
+	var swipes = 0
+	while !(element.exists && element.isHittable) && swipes < maxSwipes {
+		app.swipeUp()
+		swipes += 1
+	}
 }
 
 /// Scrolls a form or list until `element` is on screen and tappable, then taps it.
