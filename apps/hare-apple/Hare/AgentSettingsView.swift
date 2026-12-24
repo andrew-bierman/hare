@@ -107,7 +107,7 @@ private struct McpSettingsSection: View {
 							.font(.callout.weight(.medium))
 						Text(mcpSettingsStateText(status))
 							.font(.caption)
-							.foregroundStyle(status.state == "rejected" ? .red : .secondary)
+							.foregroundStyle(status.state == .rejected ? .red : .secondary)
 					}
 					Spacer(minLength: 8)
 					control(for: status)
@@ -130,28 +130,28 @@ private struct McpSettingsSection: View {
 	@ViewBuilder
 	private func control(for status: McpServerStatus) -> some View {
 		switch status.state {
-		case "ready":
+		case .ready, .connected:
 			HStack(spacing: 6) {
 				McpStatusBadge(text: "Connected", tint: .green)
 				restartButton(for: status)
 			}
-		case "authenticating":
+		case .authenticating:
 			Button("Connect", systemImage: "link") {
 				openAuthURL(status.authUrl)
 			}
 			.buttonStyle(.borderedProminent)
 			.controlSize(.small)
 			.disabled(mcpSettingsHTTPSURL(status.authUrl) == nil)
-		case "failed":
+		case .failed:
 			Button("Retry", systemImage: "arrow.clockwise") {
 				reconnect(status)
 			}
 			.buttonStyle(.bordered)
 			.controlSize(.small)
 			.disabled(busyServer == status.name)
-		case "rejected":
+		case .rejected:
 			McpStatusBadge(text: "Refused", tint: .red)
-		default:
+		case .connecting, .discovering:
 			HStack(spacing: 6) {
 				McpStatusBadge(text: "Connecting", tint: .secondary)
 				restartButton(for: status)
@@ -200,15 +200,13 @@ private struct McpStatusBadge: View {
 /// Why a server is not usable yet, in the member's words; provider text stays plain text.
 private func mcpSettingsStateText(_ status: McpServerStatus) -> String {
 	switch status.state {
-	case "ready":
-		status.error ?? status.url
-	case "authenticating":
+	case .authenticating:
 		"Needs sign-in. Its tools stay hidden until you connect."
-	case "failed":
+	case .failed:
 		if let error = status.error, !error.isEmpty { "Failed: \(error)" } else { "Failed to connect." }
-	case "rejected":
+	case .rejected:
 		if let error = status.error, !error.isEmpty { "Refused: \(error)" } else { "Hare refuses this server URL." }
-	default:
+	case .ready, .connected, .connecting, .discovering:
 		status.error ?? status.url
 	}
 }

@@ -225,23 +225,23 @@ private struct McpConnectionsNotice: View {
 	@ViewBuilder
 	private func control(for status: McpServerStatus) -> some View {
 		switch status.state {
-		case "authenticating":
+		case .authenticating:
 			Button("Connect", systemImage: "link") {
 				openAuthURL(status.authUrl)
 			}
 			.buttonStyle(.borderedProminent)
 			.controlSize(.small)
 			.disabled(mcpHTTPSURL(status.authUrl) == nil)
-		case "failed":
+		case .failed:
 			Button("Retry", systemImage: "arrow.clockwise") {
 				reconnect(status)
 			}
 			.buttonStyle(.bordered)
 			.controlSize(.small)
 			.disabled(busyServer == status.name)
-		case "rejected":
+		case .rejected:
 			StatusBadge(text: "Refused", tint: .red)
-		default:
+		case .connecting, .connected, .discovering, .ready:
 			StatusBadge(text: "Connecting", tint: .secondary)
 		}
 	}
@@ -264,13 +264,13 @@ private struct McpConnectionsNotice: View {
 /// Why a server is not usable yet, in the member's words; provider text stays plain text.
 private func mcpStateText(_ status: McpServerStatus) -> String {
 	switch status.state {
-	case "authenticating":
+	case .authenticating:
 		"Needs sign-in. Its tools stay hidden until you connect."
-	case "failed":
+	case .failed:
 		if let error = status.error, !error.isEmpty { "Failed: \(error)" } else { "Failed to connect." }
-	case "rejected":
+	case .rejected:
 		if let error = status.error, !error.isEmpty { "Refused: \(error)" } else { "Hare refuses this server URL." }
-	default:
+	case .connecting, .connected, .discovering, .ready:
 		status.error ?? status.url
 	}
 }
