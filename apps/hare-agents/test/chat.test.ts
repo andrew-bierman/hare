@@ -322,7 +322,7 @@ describe('HareChat', () => {
 		ws.close()
 	})
 
-	it('forces toolChoice none on the last allowed step so a tool-looping turn still replies', async () => {
+	it('omits tools and forces toolChoice none on the last allowed step so a tool-looping turn still replies', async () => {
 		const agentId = await seedAgent(definition({ loop: { maxSteps: 3 } }))
 		const stub = await agent(agentId)
 		const { ws, frames } = await connect(agentId)
@@ -333,7 +333,9 @@ describe('HareChat', () => {
 		const calls = await stub.streamRequestsForTest()
 		expect(calls).toHaveLength(3)
 		expect(calls.at(-1)?.toolChoiceType).toBe('none')
+		expect(calls.at(-1)?.tools).toEqual([])
 		expect(calls.slice(0, -1).map((call) => call.toolChoiceType)).not.toContain('none')
+		expect(calls.slice(0, -1).every((call) => call.tools.length > 0)).toBe(true)
 		ws.close()
 	})
 

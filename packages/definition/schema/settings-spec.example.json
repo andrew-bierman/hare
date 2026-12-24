@@ -1345,7 +1345,6 @@
 					"mediaEviction": true
 				},
 				"loop": {
-					"maxSteps": 20,
 					"stallTimeoutMs": 180000,
 					"messageConcurrency": "queue",
 					"sendReasoning": true

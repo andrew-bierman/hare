@@ -839,7 +839,7 @@ export class HareChat extends VoiceThink<Env> {
 		// Read as each message arrives, so a change applies to the next one (L6).
 		const concurrency = def.loop.messageConcurrency
 		this.messageConcurrency = concurrency === 'debounce' ? { strategy: 'debounce' } : concurrency
-		this.maxSteps = def.loop.maxSteps
+		this.maxSteps = def.loop.maxSteps ?? 10
 		this.sendReasoning = def.loop.sendReasoning
 		this.mediaEviction = def.session.mediaEviction
 		this.chatStreamStallTimeoutMs = def.loop.stallTimeoutMs
@@ -3018,7 +3018,7 @@ export class HareChat extends VoiceThink<Env> {
 			...config,
 			...tools,
 			model,
-			maxSteps: def.loop.maxSteps,
+			...(def.loop.maxSteps !== undefined ? { maxSteps: def.loop.maxSteps } : {}),
 			// Mirror requestTimeoutMs onto AI SDK timeout when no AI Gateway is configured (self-host parity).
 			...(!resolveGatewayId(this.env) && { timeout: { firstChunkMs: def.model.requestTimeoutMs } }),
 			stopWhen: [...(config?.stopWhen ? [config.stopWhen].flat() : []), stepGate],
@@ -3028,11 +3028,17 @@ export class HareChat extends VoiceThink<Env> {
 
 	/**
 	 * Force a final text answer on the last allowed step, instead of letting the model start another tool call
-	 * and hit maxSteps with no assistant text at all.
+	 * and hit maxSteps with no assistant text at all. Clearing `activeTools` alongside `toolChoice: 'none'`
+	 * causes Think / AI SDK to omit `tools` from the model payload at the schema level.
 	 */
 	override async beforeStep(ctx: PrepareStepContext) {
-		if (this.maxSteps > 0 && ctx.stepNumber >= this.maxSteps - 1) {
-			return { toolChoice: 'none' as const }
+		if (
+			this.maxSteps !== undefined &&
+			this.maxSteps !== null &&
+			this.maxSteps > 0 &&
+			ctx.stepNumber >= this.maxSteps - 1
+		) {
+			return { activeTools: [], toolChoice: 'none' as const }
 		}
 	}
 
