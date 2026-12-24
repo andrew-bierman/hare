@@ -2,8 +2,24 @@ import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { createAgentOp, invoke } from '@hare/core'
 import { createDb } from '@hare/data'
-import { member, user as userTable } from '@hare/data/auth-schema'
-import { agents, agentVersions, modelCatalog, orgBilling } from '@hare/data/schema'
+import {
+	account,
+	member,
+	oauthAccessToken,
+	oauthConsent,
+	oauthRefreshToken,
+	organization,
+	session,
+	user as userTable,
+} from '@hare/data/auth-schema'
+import {
+	agents,
+	agentVersions,
+	ledgerEntries,
+	modelCatalog,
+	orgBilling,
+	reconcileRuns,
+} from '@hare/data/schema'
 import {
 	apiV1AgentDefinition,
 	apiV1Agents,
@@ -633,5 +649,189 @@ describe('/api/v1', () => {
 		})
 		expect(ok.status).toBe(200)
 		expect(await ok.json<{ id: string }>()).toEqual({ id: expect.stringMatching(/^agent_/) })
+	})
+})
+
+describe('DELETE /api/v1/me', () => {
+	it('requires authentication', async () => {
+		const missing = await api('/me', undefined, { method: 'DELETE' })
+		expect(missing.status).toBe(401)
+		expect(apiV1Error.parse(await missing.json())).toMatchObject({
+			error: 'UNAUTHORIZED',
+		})
+
+		const invalid = await api('/me', 'not-a-jwt', { method: 'DELETE' })
+		expect(invalid.status).toBe(401)
+		expect(apiV1Error.parse(await invalid.json())).toMatchObject({
+			error: 'UNAUTHORIZED',
+		})
+	})
+
+	it('deletes personal/shared/ledger orgs cleanly and revokes sessions and OAuth tokens', async () => {
+		const owner = await ownerWithAgent('delete-account@example.com')
+		const tokens = await nativeSignIn(owner.headers)
+
+		const colleague = await signUp('delete-account-colleague@example.com')
+		const sharedOrgId = `org-${crypto.randomUUID()}`
+		const ledgerOrgId = `org-${crypto.randomUUID()}`
+		const sharedMemberId = crypto.randomUUID()
+		const sharedAgentId = `agent-${crypto.randomUUID()}`
+		const ledgerReconcileId = crypto.randomUUID()
+		await db.insert(organization).values([
+			{
+				id: sharedOrgId,
+				name: 'Shared Org',
+				slug: sharedOrgId,
+				createdAt: new Date(),
+			},
+			{
+				id: ledgerOrgId,
+				name: 'Ledger Org',
+				slug: ledgerOrgId,
+				createdAt: new Date(),
+			},
+		])
+		await db
+			.insert(orgBilling)
+			.values([{ organizationId: sharedOrgId }, { organizationId: ledgerOrgId }])
+		await db.insert(member).values([
+			{
+				id: crypto.randomUUID(),
+				organizationId: sharedOrgId,
+				userId: owner.user.id,
+				role: 'owner',
+				createdAt: new Date(),
+			},
+			{
+				id: sharedMemberId,
+				organizationId: sharedOrgId,
+				userId: colleague.user.id,
+				role: 'admin',
+				createdAt: new Date(Date.now() + 1000),
+			},
+			{
+				id: crypto.randomUUID(),
+				organizationId: ledgerOrgId,
+				userId: owner.user.id,
+				role: 'owner',
+				createdAt: new Date(),
+			},
+		])
+		await db.insert(agents).values({
+			id: sharedAgentId,
+			organizationId: sharedOrgId,
+			name: 'Shared Helper',
+			templateId: 'assistant',
+			createdBy: owner.user.id,
+		})
+		await db.insert(ledgerEntries).values({
+			id: `ledger-${crypto.randomUUID()}`,
+			organizationId: ledgerOrgId,
+			kind: 'grant',
+			microUsd: 1_000_000,
+			baseMicroUsd: 1_000_000,
+			ref: `${ledgerOrgId}:grant`,
+			createdBy: owner.user.id,
+		})
+		await db.insert(reconcileRuns).values({
+			id: ledgerReconcileId,
+			windowStart: new Date(Date.now() - 60_000),
+			windowEnd: new Date(),
+			organizationId: ledgerOrgId,
+			ledgerBaseMicroUsd: 1_000_000,
+			gatewayMicroUsd: 0,
+			balanceDriftMicroUsd: 0,
+			status: 'ok',
+		})
+
+		expect(await db.$count(session, eq(session.userId, owner.user.id))).toBeGreaterThan(0)
+		expect(
+			await db.$count(oauthRefreshToken, eq(oauthRefreshToken.userId, owner.user.id)),
+		).toBeGreaterThan(0)
+
+		const res = await api('/me', tokens.access_token, { method: 'DELETE' })
+		expect(res.status).toBe(200)
+		expect(res.headers.get('cache-control')).toBe('no-store')
+		const deleted = await res.json<{
+			ok: boolean
+			deletedOrganizations: string[]
+			retainedOrganizations: string[]
+		}>()
+		expect(deleted.ok).toBe(true)
+		expect(deleted.deletedOrganizations).toEqual([owner.organizationId])
+		expect([...deleted.retainedOrganizations].sort()).toEqual([sharedOrgId, ledgerOrgId].sort())
+
+		// Personal org and its data are gone; the user and credentials are gone.
+		expect(await db.$count(userTable, eq(userTable.id, owner.user.id))).toBe(0)
+		expect(await db.$count(organization, eq(organization.id, owner.organizationId))).toBe(0)
+		expect(await db.$count(orgBilling, eq(orgBilling.organizationId, owner.organizationId))).toBe(0)
+		expect(await db.$count(agents, eq(agents.id, owner.agentId))).toBe(0)
+		expect(await db.$count(member, eq(member.userId, owner.user.id))).toBe(0)
+		expect(await db.$count(session, eq(session.userId, owner.user.id))).toBe(0)
+		expect(await db.$count(account, eq(account.userId, owner.user.id))).toBe(0)
+		expect(await db.$count(oauthAccessToken, eq(oauthAccessToken.userId, owner.user.id))).toBe(0)
+		expect(await db.$count(oauthRefreshToken, eq(oauthRefreshToken.userId, owner.user.id))).toBe(0)
+		expect(await db.$count(oauthConsent, eq(oauthConsent.userId, owner.user.id))).toBe(0)
+
+		// Shared org stays with its other member, who inherits ownership; its agent stays.
+		expect(await db.$count(organization, eq(organization.id, sharedOrgId))).toBe(1)
+		expect(await db.$count(agents, eq(agents.id, sharedAgentId))).toBe(1)
+		const [sharedAgent] = await db.select().from(agents).where(eq(agents.id, sharedAgentId))
+		expect(sharedAgent?.createdBy).toBeNull()
+		const [sharedMember] = await db.select().from(member).where(eq(member.id, sharedMemberId))
+		expect(sharedMember?.role).toBe('owner')
+		expect(await db.$count(userTable, eq(userTable.id, colleague.user.id))).toBe(1)
+
+		// Ledger org keeps its append-only history and is suspended; reconcile runs stay too.
+		expect(await db.$count(organization, eq(organization.id, ledgerOrgId))).toBe(1)
+		expect(await db.$count(ledgerEntries, eq(ledgerEntries.organizationId, ledgerOrgId))).toBe(1)
+		expect(await db.$count(reconcileRuns, eq(reconcileRuns.id, ledgerReconcileId))).toBe(1)
+		const [ledgerBilling] = await db
+			.select()
+			.from(orgBilling)
+			.where(eq(orgBilling.organizationId, ledgerOrgId))
+		expect(ledgerBilling?.status).toBe('suspended')
+
+		// Old bearer, cookie session, and refresh token no longer work.
+		expect((await api('/me', tokens.access_token)).status).toBe(401)
+		expect(
+			(
+				await exports.default.fetch(`${BASE}/api/v1/me`, {
+					headers: Object.fromEntries(owner.headers),
+				})
+			).status,
+		).toBe(401)
+		const refreshed = await tokenRequest({
+			grant_type: 'refresh_token',
+			refresh_token: tokens.refresh_token,
+			resource: `${BASE}/api/v1`,
+		})
+		expect(refreshed.ok).toBe(false)
+	})
+
+	it('requires a matching Origin for a cookie-session delete, then deletes the account', async () => {
+		const owner = await signUp('cookie-delete@example.com')
+		const cookieHeaders = Object.fromEntries(owner.headers)
+
+		const noOrigin = await exports.default.fetch(`${BASE}/api/v1/me`, {
+			method: 'DELETE',
+			headers: cookieHeaders,
+		})
+		expect(noOrigin.status).toBe(403)
+		expect(await db.$count(userTable, eq(userTable.id, owner.user.id))).toBe(1)
+
+		const wrongOrigin = await exports.default.fetch(`${BASE}/api/v1/me`, {
+			method: 'DELETE',
+			headers: { ...cookieHeaders, origin: 'https://evil.example' },
+		})
+		expect(wrongOrigin.status).toBe(403)
+		expect(await db.$count(userTable, eq(userTable.id, owner.user.id))).toBe(1)
+
+		const ok = await exports.default.fetch(`${BASE}/api/v1/me`, {
+			method: 'DELETE',
+			headers: { ...cookieHeaders, origin: BASE },
+		})
+		expect(ok.status).toBe(200)
+		expect(await db.$count(userTable, eq(userTable.id, owner.user.id))).toBe(0)
 	})
 })

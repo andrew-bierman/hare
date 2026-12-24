@@ -59,7 +59,7 @@ async function seedUser(name: string) {
 
 const principalOf = (u: { id: string; name: string; email: string }): Principal => ({
 	user: { id: u.id, name: u.name, email: u.email, image: null },
-	isPlatformAdmin: async () => false,
+	isPlatformAdmin: () => Promise.resolve(false),
 })
 
 async function seedOrg(
@@ -310,10 +310,7 @@ describe('deleteAccount operation', () => {
 		expect(await db.$count(ledgerEntries, eq(ledgerEntries.organizationId, orgId))).toBe(1)
 		expect(await db.$count(reconcileRuns, eq(reconcileRuns.id, reconcileId))).toBe(1)
 		expect(await db.$count(member, eq(member.userId, u.id))).toBe(0)
-		const [billing] = await db
-			.select()
-			.from(orgBilling)
-			.where(eq(orgBilling.organizationId, orgId))
+		const [billing] = await db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId))
 		expect(billing?.status).toBe('suspended')
 		expect(await db.$count(session, eq(session.userId, u.id))).toBe(0)
 		expect(await db.$count(oauthAccessToken, eq(oauthAccessToken.userId, u.id))).toBe(0)
@@ -343,10 +340,7 @@ describe('deleteAccount operation', () => {
 
 		expect(await db.$count(organization, eq(organization.id, orgId))).toBe(1)
 		expect(await db.$count(ledgerEntries, eq(ledgerEntries.organizationId, orgId))).toBe(1)
-		const [billing] = await db
-			.select()
-			.from(orgBilling)
-			.where(eq(orgBilling.organizationId, orgId))
+		const [billing] = await db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId))
 		expect(billing?.status).toBe('active')
 		const [promoted] = await db.select().from(member).where(eq(member.id, stayingMemberId))
 		expect(promoted?.role).toBe('owner')
@@ -389,7 +383,7 @@ describe('DELETE /api/v1/me', () => {
 		const app = createApi({
 			db,
 			launched: false,
-			principal: async () => principalOf(u),
+			principal: () => Promise.resolve(principalOf(u)),
 		})
 		const res = await app.fetch(
 			new Request(`${BASE}/api/v1/me`, {
@@ -411,7 +405,7 @@ describe('DELETE /api/v1/me', () => {
 		const app = createApi({
 			db,
 			launched: false,
-			principal: async () => null,
+			principal: () => Promise.resolve(null),
 		})
 		const res = await app.fetch(
 			new Request(`${BASE}/api/v1/me`, {

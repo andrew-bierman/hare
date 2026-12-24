@@ -179,10 +179,7 @@ export const deleteAccountOp = defineOperation({
 				if (membership.role === 'owner' && !otherMembers.some((m) => m.role === 'owner')) {
 					const successor = otherMembers.find((m) => m.role === 'admin') ?? otherMembers[0]
 					if (successor) {
-						await ctx.db
-							.update(member)
-							.set({ role: 'owner' })
-							.where(eq(member.id, successor.id))
+						await ctx.db.update(member).set({ role: 'owner' }).where(eq(member.id, successor.id))
 					}
 				}
 				await ctx.db
