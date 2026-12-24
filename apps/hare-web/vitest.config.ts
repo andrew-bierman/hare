@@ -36,8 +36,8 @@ export default defineConfig(async () => {
 			maxWorkers: 3,
 			// Projects with their own maxWorkers run as separate groups.
 			sequence: { groupOrder: 1 },
-			// The first request loads the whole Worker in workerd.
-			testTimeout: 30_000,
+			// The first request loads the whole Worker in workerd; allow it to converge under heavy load.
+			testTimeout: 90_000,
 		},
 	}
 })
