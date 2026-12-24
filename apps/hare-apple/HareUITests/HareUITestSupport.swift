@@ -1,0 +1,203 @@
+import XCTest
+
+/// Shared launch arguments and queries for Hare's XCUITest suite.
+///
+/// The app's Debug build honors `-HareStubData YES` (HareApp.swift) so tests run
+/// against StubHareClient's sample org/agents/chat socket with no network or credentials.
+enum HareUITestSupport {
+	/// Launch arguments that keep the app signed in against the stub client.
+	static let signedInArguments = [
+		"-HareStubData", "YES",
+		"-AppleLanguages", "(en)",
+		"-AppleLocale", "en_US",
+	]
+
+	/// Launch arguments that keep the real APIClient (signed out on a fresh simulator).
+	static let signedOutArguments = [
+		"-HareStubData", "NO",
+		"-AppleLanguages", "(en)",
+		"-AppleLocale", "en_US",
+	]
+}
+
+/// Launches the app signed in on StubHareClient's sample data.
+@MainActor
+func launchSignedInApp(extraArguments: [String] = []) -> XCUIApplication {
+	let app = XCUIApplication()
+	app.launchArguments = HareUITestSupport.signedInArguments + extraArguments
+	app.launch()
+	XCTAssertTrue(
+		app.staticTexts["Assistant"].waitForExistence(timeout: 20),
+		"Stub signed-in launch should load the sample agents")
+	return app
+}
+
+/// Launches the app with no stored session so RootView shows SignInView.
+@MainActor
+func launchSignedOutApp(extraArguments: [String] = []) -> XCUIApplication {
+	let app = XCUIApplication()
+	app.launchArguments = HareUITestSupport.signedOutArguments + extraArguments
+	app.launch()
+	return app
+}
+
+/// iPhone-style compact layout tests skip on iPad/Mac where AppSplitView is shown instead.
+@MainActor
+func skipUnlessCompact(_ app: XCUIApplication) throws {
+	let width = app.windows.firstMatch.frame.width
+	if width >= 700 {
+		throw XCTSkip("Compact-width UI test; regular width is covered by the AppSplitView test.")
+	}
+}
+
+/// The AppSplitView test runs on iPad/Mac regular width and skips on iPhone simulators.
+@MainActor
+func skipUnlessRegularWidth(_ app: XCUIApplication) throws {
+	let width = app.windows.firstMatch.frame.width
+	if width < 700 {
+		throw XCTSkip("AppSplitView is only shown at regular width (iPad/Mac).")
+	}
+}
+
+/// Finds a tab bar button, falling back to a plain button if the OS exposes tabs differently.
+@MainActor
+func tabButton(_ title: String, in app: XCUIApplication) -> XCUIElement {
+	let tabBarButton = app.tabBars.buttons[title]
+	if tabBarButton.waitForExistence(timeout: 10) {
+		return tabBarButton
+	}
+	return app.buttons[title]
+}
+
+@MainActor
+func openTab(_ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+	let button = tabButton(title, in: app)
+	XCTAssertTrue(button.exists, "\(title) tab should exist", file: file, line: line)
+	button.tap()
+	XCTAssertTrue(
+		app.navigationBars[title].waitForExistence(timeout: 8),
+		"\(title) tab should show its navigation title",
+		file: file, line: line)
+}
+
+/// Returned the Agents screen's search field, expanding a collapsed search control if needed.
+@MainActor
+func revealSearchField(_ prompt: String, in app: XCUIApplication, timeout: TimeInterval = 8) -> XCUIElement {
+	let field = app.searchFields[prompt]
+	if field.waitForExistence(timeout: timeout) { return field }
+	let searchButton = app.buttons["Search"]
+	if searchButton.waitForExistence(timeout: 2) {
+		searchButton.tap()
+		_ = field.waitForExistence(timeout: timeout)
+	}
+	return field
+}
+
+/// Taps the "Agents" tab and waits for its list screen.
+@MainActor
+func openAgentsTab(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+	openTab("Agents", in: app, file: file, line: line)
+	XCTAssertTrue(
+		app.staticTexts["Assistant"].waitForExistence(timeout: 10),
+		"Agents tab should load the agent rows",
+		file: file, line: line)
+}
+
+/// A SwiftUI Link may be exposed as a link or a button depending on OS; match either by label.
+@MainActor
+func elementLabeled(_ label: String, in app: XCUIApplication) -> XCUIElement {
+	let button = app.buttons[label]
+	if button.exists { return button }
+	let link = app.links[label]
+	if link.exists { return link }
+	return app.descendants(matching: .any)
+		.matching(NSPredicate(format: "label == %@", label))
+		.firstMatch
+}
+
+/// A menu item may be exposed as a button or a menu item depending on OS.
+@MainActor
+func menuItemLabeled(_ label: String, in app: XCUIApplication, timeout: TimeInterval = 6) -> XCUIElement {
+	let button = app.buttons[label]
+	if button.waitForExistence(timeout: timeout) { return button }
+	return app.menuItems[label]
+}
+
+/// Taps an agent row and waits for its ChatView navigation title.
+@MainActor
+func openAgentChat(
+	named name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+) {
+	let row = app.staticTexts[name]
+	XCTAssertTrue(row.waitForExistence(timeout: 10), "\(name) row should exist", file: file, line: line)
+	row.tap()
+	XCTAssertTrue(
+		app.navigationBars[name].waitForExistence(timeout: 10),
+		"\(name) chat should open",
+		file: file, line: line)
+}
+
+/// Accepts the first-use AI data-sharing sheet when it appears; a persisted acknowledgement is fine too.
+@MainActor
+func agreeToAIConsentIfNeeded(in app: XCUIApplication) {
+	let agree = app.buttons["Agree and Continue"]
+	guard agree.waitForExistence(timeout: 4) else { return }
+	let sheetTitle = app.navigationBars["AI Data Sharing"]
+	XCTAssertTrue(sheetTitle.exists, "AI consent sheet should show its title")
+	agree.tap()
+	XCTAssertTrue(waitForDisappearance(of: sheetTitle, timeout: 8), "AI consent sheet should dismiss after agreeing")
+}
+
+/// The chat composer is a vertical TextField, exposed as a text field or text view by iOS.
+@MainActor
+func waitForMessageComposer(in app: XCUIApplication, timeout: TimeInterval = 10) -> XCUIElement {
+	let textField = app.textFields["Message"]
+	let textView = app.textViews["Message"]
+	let deadline = Date().addingTimeInterval(timeout)
+	while Date() < deadline {
+		if textField.exists { return textField }
+		if textView.exists { return textView }
+		RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+	}
+	return textField.exists ? textField : textView
+}
+
+@MainActor
+func waitForDisappearance(of element: XCUIElement, timeout: TimeInterval = 8) -> Bool {
+	if !element.exists { return true }
+	let expectation = XCTNSPredicateExpectation(
+		predicate: NSPredicate(format: "exists == false"), object: element)
+	return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+}
+
+@MainActor
+func waitForEnabled(_ element: XCUIElement, timeout: TimeInterval = 8) -> Bool {
+	if !element.exists { _ = element.waitForExistence(timeout: timeout) }
+	let expectation = XCTNSPredicateExpectation(
+		predicate: NSPredicate(format: "enabled == true"), object: element)
+	return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+}
+
+@MainActor
+func waitForDisabled(_ element: XCUIElement, timeout: TimeInterval = 8) -> Bool {
+	if !element.exists { return false }
+	let expectation = XCTNSPredicateExpectation(
+		predicate: NSPredicate(format: "enabled == false"), object: element)
+	return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+}
+
+/// Scrolls a form or list until `element` is on screen and tappable, then taps it.
+@MainActor
+func scrollToAndTap(
+	_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 6,
+	file: StaticString = #filePath, line: UInt = #line
+) {
+	var swipes = 0
+	while !(element.exists && element.isHittable) && swipes < maxSwipes {
+		app.swipeUp()
+		swipes += 1
+	}
+	XCTAssertTrue(element.exists, "Expected element to exist after scrolling", file: file, line: line)
+	XCTAssertTrue(element.isHittable, "Expected element to be tappable after scrolling", file: file, line: line)
+	element.tap()
+}
