@@ -9,6 +9,7 @@ import {
 	generateVapidKeys,
 } from '@hare/kit'
 import { getAgentByName } from 'agents'
+import { listDeclaredSchedules } from 'agents/internal'
 import { describe, expect, it, vi } from 'vitest'
 import {
 	LockedOverrideError,
@@ -2771,6 +2772,100 @@ describe('scheduled tasks', () => {
 		expect(afterOff?.lastError).toMatch(/turned off/i)
 		expect(afterOff?.lastRunAt).not.toBeNull()
 		expect(await call<Array<{ origin: string }>>(ws, 'getTurns', [5])).toHaveLength(0)
+		ws.close()
+	})
+
+	it('should start when the agent cannot be loaded', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		const ownerId = `owner-${crypto.randomUUID()}`
+		await seedMember({ orgId, userId: ownerId, role: 'owner' })
+		const agentId = await seedAgent(definition({ timezone: 'America/New_York' }), 'active', orgId)
+		const first = await connectAs({ agentId, userId: ownerId, orgId })
+		const task = await call<ScheduledTaskRow>(first.ws, 'createScheduledTask', [
+			{ name: 'Morning brief', prompt: 'Summarize updates', schedule: 'every day at 09:00' },
+		])
+		first.ws.close()
+		const stub = await getAgentByName(
+			env.HareChat as unknown as DurableObjectNamespace<TestHareChat>,
+			connectInstanceName(agentId, ownerId),
+		)
+
+		// A suspended agent cannot be loaded from D1. Waking must not depend on that.
+		await env.DB.prepare("update agents set status = 'suspended' where id = ?").bind(agentId).run()
+		await evictDurableObject(stub)
+		const asleep = await connectAs({ agentId, userId: ownerId, orgId })
+		expect(await call<unknown[]>(asleep.ws, 'getTurns', [5])).toEqual([])
+		await expect(call(asleep.ws, 'listScheduledTasks')).rejects.toThrow(/suspended/i)
+		asleep.ws.close()
+
+		// The schedule kept its time through the wake, and the owner can still manage it afterwards.
+		await env.DB.prepare("update agents set status = 'active' where id = ?").bind(agentId).run()
+		const { ws } = await connectAs({ agentId, userId: ownerId, orgId })
+		const [listed] = await call<ScheduledTaskRow[]>(ws, 'listScheduledTasks')
+		expect(listed).toMatchObject({
+			id: task.id,
+			enabled: true,
+			timezone: 'America/New_York',
+			nextRunAt: task.nextRunAt,
+			lastError: null,
+		})
+		expect(await call(ws, 'deleteScheduledTask', [{ id: task.id }])).toEqual({ deleted: true })
+		ws.close()
+	})
+
+	it('should disable a schedule row the SDK rejects and keep the others', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		const ownerId = `owner-${crypto.randomUUID()}`
+		await seedMember({ orgId, userId: ownerId, role: 'owner' })
+		const agentId = await seedAgent(definition(), 'active', orgId)
+		const first = await connectAs({ agentId, userId: ownerId, orgId })
+		const good = await call<ScheduledTaskRow>(first.ws, 'createScheduledTask', [
+			{ name: 'Good', prompt: 'Report status', schedule: 'every day at 09:00' },
+		])
+		const bad = await call<ScheduledTaskRow>(first.ws, 'createScheduledTask', [
+			{ name: 'Bad', prompt: 'Report status', schedule: 'every day at 10:00' },
+		])
+		first.ws.close()
+		const stub = await getAgentByName(
+			env.HareChat as unknown as DurableObjectNamespace<TestHareChat>,
+			connectInstanceName(agentId, ownerId),
+		)
+		await runInDurableObject(stub, (_instance, state) => {
+			state.storage.sql.exec(
+				"update hare_schedules set schedule = 'not a valid schedule' where id = ?",
+				bad.id,
+			)
+		})
+		await evictDurableObject(stub)
+
+		const { ws } = await connectAs({ agentId, userId: ownerId, orgId })
+		expect(await call<unknown[]>(ws, 'getTurns', [5])).toEqual([])
+		const listed = await call<ScheduledTaskRow[]>(ws, 'listScheduledTasks')
+		expect(listed.find((t) => t.id === good.id)).toMatchObject({
+			enabled: true,
+			nextRunAt: good.nextRunAt,
+			lastError: null,
+		})
+		expect(listed.find((t) => t.id === bad.id)).toMatchObject({
+			enabled: false,
+			nextRunAt: null,
+			lastError: expect.stringMatching(/^Schedule disabled: .*unsupported schedule/i),
+		})
+		// The check ran in a throwaway group, which keeps no job of its own.
+		const armed = await runInDurableObject(stub, (instance) =>
+			listDeclaredSchedules(instance.scheduler).map((s) => s.name),
+		)
+		expect(armed).toEqual([good.id])
+
+		// Turning the row back on validates it again, and a fixed row drops the recorded reason.
+		await expect(call(ws, 'updateScheduledTask', [{ id: bad.id, enabled: true }])).rejects.toThrow(
+			/unsupported schedule/i,
+		)
+		const fixed = await call<ScheduledTaskRow>(ws, 'updateScheduledTask', [
+			{ id: bad.id, schedule: 'every day at 10:00', enabled: true },
+		])
+		expect(fixed).toMatchObject({ enabled: true, lastError: null })
+		expect(fixed.nextRunAt).toBeGreaterThan(Date.now())
 		ws.close()
 	})
 
