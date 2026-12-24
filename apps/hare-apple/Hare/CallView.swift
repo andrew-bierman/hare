@@ -25,49 +25,110 @@ private struct CallSheet: View {
 	let voice: VoiceSession
 	let agentName: String
 	@Environment(\.dismiss) private var dismiss
+	@State private var scrollPosition = ScrollPosition(idType: String.self)
 
 	var body: some View {
 		NavigationStack {
-			List {
-				Section {
-					Label(statusText, systemImage: statusIcon)
-					if let error = voice.errorText {
-						Label(error, systemImage: "exclamationmark.triangle")
-							.foregroundStyle(.red)
+			ScrollView {
+				LazyVStack(alignment: .leading, spacing: 12) {
+					HStack(spacing: 10) {
+						Image(systemName: statusIcon)
+							.font(.title3)
+							.foregroundStyle(statusTint)
+						Text(statusText)
+							.font(.headline)
+						Spacer()
 					}
-				}
-				Section("Transcript") {
-					ForEach(voice.transcript) { line in
-						VStack(alignment: .leading) {
-							Text(line.role == .user ? "You" : agentName)
-								.font(.caption)
+					.padding(12)
+					.background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+					if let error = voice.errorText {
+						Label(error, systemImage: "exclamationmark.triangle.fill")
+							.foregroundStyle(.red)
+							.padding(12)
+							.frame(maxWidth: .infinity, alignment: .leading)
+							.background(.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+					}
+
+					if voice.transcript.isEmpty, voice.interim == nil {
+						Text("Transcript will appear here as you speak.")
+							.font(.callout)
+							.foregroundStyle(.secondary)
+							.padding(.top, 8)
+					} else {
+						ForEach(voice.transcript) { line in
+							VStack(alignment: .leading, spacing: 4) {
+								Text(line.role == .user ? "You" : agentName)
+									.font(.caption.weight(.semibold))
+									.foregroundStyle(line.role == .user ? Color.accentColor : .secondary)
+								Text(line.text)
+									.textSelection(.enabled)
+							}
+							.frame(maxWidth: .infinity, alignment: .leading)
+							.padding(10)
+							.background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+							.id(line.id)
+						}
+
+						if let interim = voice.interim {
+							Text(interim)
 								.foregroundStyle(.secondary)
-							Text(line.text)
+								.padding(.horizontal, 4)
+								.id("interim")
 						}
 					}
-					if let interim = voice.interim {
-						Text(interim)
-							.foregroundStyle(.secondary)
+				}
+				.padding()
+				.scrollTargetLayout()
+			}
+			.scrollPosition($scrollPosition)
+			.onChange(of: voice.transcript.count) { _, _ in
+				withAnimation(.easeOut(duration: 0.2)) {
+					scrollPosition.scrollTo(edge: .bottom)
+				}
+			}
+			.onChange(of: voice.interim) { _, _ in
+				scrollPosition.scrollTo(edge: .bottom)
+			}
+			.safeAreaInset(edge: .bottom) {
+				HStack(spacing: 16) {
+					if voice.phase == .inCall {
+						Button {
+							voice.toggleMute()
+						} label: {
+							Label(voice.isMuted ? "Unmute" : "Mute", systemImage: voice.isMuted ? "mic.slash.fill" : "mic.fill")
+								.frame(maxWidth: .infinity)
+						}
+						.buttonStyle(.bordered)
+						.controlSize(.large)
+						.tint(voice.isMuted ? .orange : .primary)
+					}
+
+					if voice.phase == .idle {
+						Button {
+							dismiss()
+						} label: {
+							Label("Close", systemImage: "xmark")
+								.frame(maxWidth: .infinity)
+						}
+						.buttonStyle(.borderedProminent)
+						.controlSize(.large)
+					} else {
+						Button(role: .destructive) {
+							voice.hangUp()
+						} label: {
+							Label("End Call", systemImage: "phone.down.fill")
+								.frame(maxWidth: .infinity)
+						}
+						.buttonStyle(.borderedProminent)
+						.controlSize(.large)
+						.tint(.red)
 					}
 				}
+				.padding()
+				.background(.bar)
 			}
 			.navigationTitle(agentName)
-			.toolbar {
-				if voice.phase == .inCall {
-					ToolbarItem {
-						Button(voice.isMuted ? "Unmute" : "Mute", systemImage: voice.isMuted ? "mic.slash" : "mic") {
-							voice.toggleMute()
-						}
-					}
-				}
-				ToolbarItem(placement: .cancellationAction) {
-					if voice.phase == .idle {
-						Button("Close") { dismiss() }
-					} else {
-						Button("End", systemImage: "phone.down", role: .destructive) { voice.hangUp() }
-					}
-				}
-			}
 		}
 		.presentationDetents([.medium, .large])
 		.interactiveDismissDisabled(voice.phase != .idle)
@@ -94,6 +155,14 @@ private struct CallSheet: View {
 		case .idle: "phone.down"
 		case .requestingMicrophone, .connecting: "phone.arrow.up.right"
 		case .inCall: voice.isMuted ? "mic.slash" : voice.status == .speaking ? "speaker.wave.2" : "waveform"
+		}
+	}
+
+	private var statusTint: Color {
+		switch voice.phase {
+		case .idle: .secondary
+		case .requestingMicrophone, .connecting: .orange
+		case .inCall: voice.isMuted ? .orange : .accentColor
 		}
 	}
 }

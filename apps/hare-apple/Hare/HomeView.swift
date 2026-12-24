@@ -7,6 +7,11 @@ struct HomeView: View {
 	let selection: Binding<Agent.ID?>?
 	@Environment(AppModel.self) private var model
 	@State private var settingsAgent: Agent?
+	@State private var isInitialLoad = true
+
+	private var isLoadingInitialAgents: Bool {
+		isInitialLoad && model.agents.isEmpty && model.errorMessage == nil
+	}
 
 	var body: some View {
 		List(selection: selection) {
@@ -33,7 +38,13 @@ struct HomeView: View {
 					}
 					.agentActions(agent, settings: $settingsAgent)
 				}
-				if model.agents.isEmpty {
+				if isLoadingInitialAgents {
+					HStack(spacing: 8) {
+						ProgressView().controlSize(.small)
+						Text("Loading agents…")
+							.foregroundStyle(.secondary)
+					}
+				} else if model.agents.isEmpty {
 					Text("No agents yet. Create one on the web.")
 						.foregroundStyle(.secondary)
 				}
@@ -46,6 +57,18 @@ struct HomeView: View {
 				Menu("Organization", systemImage: "building.2") { OrgPicker() }
 					.disabled(model.orgs.count < 2)
 			}
+		}
+		.task(id: model.selectedOrgID) {
+			guard model.agents.isEmpty else {
+				isInitialLoad = false
+				return
+			}
+			guard model.selectedOrgID != nil else { return }
+			await model.loadAgents()
+			isInitialLoad = false
+		}
+		.onChange(of: model.agents.isEmpty) { _, isEmpty in
+			if !isEmpty { isInitialLoad = false }
 		}
 		.sheet(item: $settingsAgent) { agent in
 			AgentSettingsView(agent: agent, session: nil)

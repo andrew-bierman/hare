@@ -8,6 +8,7 @@ struct AgentsList: View {
 	@Environment(AppModel.self) private var model
 	@State private var query = ""
 	@State private var settingsAgent: Agent?
+	@State private var isInitialLoad = true
 
 	private var shown: [Agent] {
 		let query = query.trimmingCharacters(in: .whitespaces)
@@ -15,6 +16,10 @@ struct AgentsList: View {
 		return model.agents.filter {
 			$0.name.localizedStandardContains(query) || ($0.modelId ?? "").localizedStandardContains(query)
 		}
+	}
+
+	private var isLoadingInitialAgents: Bool {
+		isInitialLoad && model.agents.isEmpty && model.errorMessage == nil
 	}
 
 	var body: some View {
@@ -30,7 +35,9 @@ struct AgentsList: View {
 		.searchable(text: $query, prompt: "Search Agents")
 		.refreshable { await model.refresh() }
 		.overlay {
-			if model.agents.isEmpty {
+			if isLoadingInitialAgents {
+				ProgressView("Loading Agents…")
+			} else if model.agents.isEmpty {
 				ContentUnavailableView(
 					"No Agents", systemImage: "person.crop.circle.badge.questionmark",
 					description: Text("Agents you create on the web show up here.")
@@ -38,6 +45,18 @@ struct AgentsList: View {
 			} else if shown.isEmpty {
 				ContentUnavailableView.search(text: query)
 			}
+		}
+		.task(id: model.selectedOrgID) {
+			guard model.agents.isEmpty else {
+				isInitialLoad = false
+				return
+			}
+			guard model.selectedOrgID != nil else { return }
+			await model.loadAgents()
+			isInitialLoad = false
+		}
+		.onChange(of: model.agents.isEmpty) { _, isEmpty in
+			if !isEmpty { isInitialLoad = false }
 		}
 		.sheet(item: $settingsAgent) { agent in
 			AgentSettingsView(agent: agent, session: nil)
@@ -49,15 +68,30 @@ struct AgentRow: View {
 	let agent: Agent
 
 	var body: some View {
-		Label {
-			Text(agent.name)
-			Text(agent.modelId ?? "No version yet")
-			if agent.status == .suspended {
-				Text("Suspended")
-			}
-		} icon: {
+		HStack(spacing: 12) {
 			Image(systemName: agent.status == .active ? "person.crop.circle" : "pause.circle")
+				.font(.title3)
+				.foregroundStyle(agent.status == .active ? Color.accentColor : .secondary)
+				.frame(width: 24)
+			VStack(alignment: .leading, spacing: 2) {
+				HStack(spacing: 6) {
+					Text(agent.name)
+						.font(.body.weight(.medium))
+					if agent.status == .suspended {
+						Text("Suspended")
+							.font(.caption2.weight(.medium))
+							.foregroundStyle(.orange)
+							.padding(.horizontal, 6)
+							.padding(.vertical, 2)
+							.background(.orange.opacity(0.15), in: Capsule())
+					}
+				}
+				Text(agent.modelId ?? "No version yet")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+			}
 		}
+		.padding(.vertical, 2)
 	}
 }
 

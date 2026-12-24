@@ -39,20 +39,22 @@ struct AgentSettingsView: View {
 				ToolbarItem(placement: .cancellationAction) {
 					Button("Done") { if let close { close() } else { dismiss() } }
 				}
+				ToolbarItem(placement: .primaryAction) {
+					Menu("More", systemImage: "ellipsis.circle") {
+						Button("Your Memory", systemImage: "brain") { showsMemory = true }
+						if let model, model.canEdit {
+							Button("Discard Changes", systemImage: "arrow.uturn.backward", role: .destructive) {
+								model.discard()
+							}
+							.disabled(!model.isDirty || model.isSaving)
+						}
+					}
+				}
 				if let model, model.canEdit {
 					ToolbarItem(placement: .confirmationAction) {
 						Button("Save") { Task { await model.save() } }
 							.disabled(!model.canSave)
 							.keyboardShortcut("s")
-					}
-				}
-				ToolbarItem(placement: .secondaryAction) {
-					Button("Your Memory", systemImage: "brain") { showsMemory = true }
-				}
-				if let model, model.canEdit {
-					ToolbarItem(placement: .secondaryAction) {
-						Button("Discard Changes", systemImage: "arrow.uturn.backward", role: .destructive) { model.discard() }
-							.disabled(!model.isDirty || model.isSaving)
 					}
 				}
 			}
@@ -66,20 +68,10 @@ struct AgentSettingsView: View {
 				}
 			}
 			.sheet(isPresented: $showsMemory) {
-				NavigationStack {
-					Form {
-						MemoryEditor(
-							session: session,
-							enabled: model?.draft["memory"]?["enabled"]?.bool ?? true)
-					}
-					.formStyle(.grouped)
-					.navigationTitle("Your Memory")
-					.toolbar {
-						ToolbarItem(placement: .cancellationAction) {
-							Button("Done") { showsMemory = false }
-						}
-					}
-				}
+				MemorySheet(
+					session: session,
+					enabled: model?.draft["memory"]?["enabled"]?.bool ?? true
+				)
 			}
 		}
 		.task(id: agent.id) {
@@ -92,56 +84,80 @@ struct AgentSettingsView: View {
 }
 
 /// The member's own memory with this agent, through the agent's `getMemory`/`setMemory` callables.
-private struct MemoryEditor: View {
+private struct MemorySheet: View {
 	let session: ChatSession?
 	let enabled: Bool
+	@Environment(\.dismiss) private var dismiss
 	@State private var text: String?
 	@State private var draft = ""
 	@State private var error: String?
 	@State private var isSaving = false
 
+	private var canSave: Bool {
+		enabled && text != nil && draft != text && !isSaving
+	}
+
 	var body: some View {
-		Section {
-			if !enabled {
-				Text("Memory is off for this agent.").foregroundStyle(.secondary)
-			} else if let text {
-				TextField("Memory", text: $draft, prompt: Text("Nothing yet."), axis: .vertical)
-					.lineLimit(6...20)
-				Button("Save Memory") {
-					Task {
-						isSaving = true
-						defer { isSaving = false }
-						do {
-							let saved = try await session?.call("setMemory", [.string(draft)])
-							self.text = saved?.string ?? draft
-							error = nil
-						} catch {
-							self.error = error.localizedDescription
-						}
+		NavigationStack {
+			Form {
+				Section {
+					if !enabled {
+						Text("Memory is off for this agent.").foregroundStyle(.secondary)
+					} else if text != nil {
+						TextField("Memory", text: $draft, prompt: Text("Nothing yet."), axis: .vertical)
+							.lineLimit(6...20)
+							.disabled(isSaving)
+					} else if error == nil {
+						ProgressView()
+					}
+					if let error {
+						Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+					}
+				} header: {
+					Text("Memory")
+				} footer: {
+					Text("What this agent keeps about you across conversations. Only you see it. Edits reach the agent with your next message.")
+				}
+			}
+			.formStyle(.grouped)
+			.navigationTitle("Your Memory")
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) {
+					Button("Done") { dismiss() }
+				}
+				if enabled {
+					ToolbarItem(placement: .confirmationAction) {
+						Button("Save") { Task { await save() } }
+							.disabled(!canSave)
+							.keyboardShortcut("s")
 					}
 				}
-				.disabled(draft == text || isSaving)
-			} else if error == nil {
-				ProgressView()
 			}
-			if let error {
-				Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+			.task(id: enabled) {
+				guard enabled, text == nil else { return }
+				do {
+					guard let session else { throw ChatError.notConnected }
+					let memory = try await session.call("getMemory").string ?? ""
+					text = memory
+					draft = memory
+				} catch {
+					self.error = error.localizedDescription
+				}
 			}
-		} header: {
-			Text("Memory")
-		} footer: {
-			Text("What this agent keeps about you across conversations. Only you see it. Edits reach the agent with your next message.")
 		}
-		.task(id: enabled) {
-			guard enabled, text == nil else { return }
-			do {
-				guard let session else { throw ChatError.notConnected }
-				let memory = try await session.call("getMemory").string ?? ""
-				text = memory
-				draft = memory
-			} catch {
-				self.error = error.localizedDescription
-			}
+	}
+
+	private func save() async {
+		isSaving = true
+		defer { isSaving = false }
+		do {
+			let saved = try await session?.call("setMemory", [.string(draft)])
+			let updated = saved?.string ?? draft
+			text = updated
+			draft = updated
+			error = nil
+		} catch {
+			self.error = error.localizedDescription
 		}
 	}
 }
