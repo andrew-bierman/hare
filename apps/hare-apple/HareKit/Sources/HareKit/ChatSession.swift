@@ -435,7 +435,7 @@ public final class ChatSession {
 	private func applyMcpServers(_ servers: [String: JSONValue]) {
 		mcpServers = mcpServers.map { current in
 			guard current.state != .rejected, let server = servers[current.name],
-				let state = server["state"]?.string.flatMap { McpServerStatus.State(rawValue: $0) }
+				let state = server["state"]?.string.flatMap(McpServerStatus.State.init(rawValue:))
 			else { return current }
 			return McpServerStatus(
 				name: current.name, url: current.url, state: state,
