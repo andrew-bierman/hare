@@ -11,9 +11,11 @@ struct MarkdownBlockView: View {
 			ForEach(blocks) { block in
 				switch block.kind {
 				case .paragraph(let content):
-					Text(Self.inlineMarkdown(content))
+					let attributed = Self.inlineMarkdown(content)
+					Text(attributed)
 						.textSelection(.enabled)
 						.fixedSize(horizontal: false, vertical: true)
+						.accessibilityLabel(String(attributed.characters))
 				case .heading(let level, let content):
 					Text(Self.inlineMarkdown(content))
 						.font(Self.headingFont(for: level))

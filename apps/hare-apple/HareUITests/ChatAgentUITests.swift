@@ -56,7 +56,7 @@ final class ChatAgentUITests: XCTestCase {
 
 	@MainActor
 	func testChatAcceptanceSendsMessageAndShowsStubReply() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "NO"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -72,13 +72,17 @@ final class ChatAgentUITests: XCTestCase {
 
 		focusAndType("Hello stub", into: composer, in: app)
 		XCTAssertTrue(waitForEnabled(send, timeout: 8), "Send should enable once signed-in, consented, and connected")
+		RunLoop.current.run(until: Date().addingTimeInterval(0.4))
 		send.tap()
 
 		let reply = app.descendants(matching: .any)
 			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello from the", "Hello from the"))
 			.firstMatch
+		if !reply.waitForExistence(timeout: 4) {
+			app.scrollViews.firstMatch.swipeUp()
+		}
 		XCTAssertTrue(
-			reply.waitForExistence(timeout: 12),
+			reply.waitForExistence(timeout: 8),
 			"StubChatSocket should deliver the assistant reply into the thread")
 		let userMessage = app.descendants(matching: .any)
 			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello stub", "Hello stub"))
