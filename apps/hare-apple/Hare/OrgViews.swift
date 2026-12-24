@@ -49,6 +49,9 @@ struct AccountView: View {
 	/// iPhone: link to Members and Usage, which the iPad and Mac sidebar lists itself.
 	var showsOrgPages = false
 	@Environment(AppModel.self) private var model
+	@State private var showsDeleteConfirmation = false
+	@State private var isDeletingAccount = false
+	@State private var deleteError: String?
 
 	var body: some View {
 		Form {
@@ -76,8 +79,44 @@ struct AccountView: View {
 					Task { await model.signOut() }
 				}
 			}
+			Section {
+				Button(role: .destructive) {
+					deleteError = nil
+					showsDeleteConfirmation = true
+				} label: {
+					Label(isDeletingAccount ? "Deleting…" : "Delete Account", systemImage: "trash")
+				}
+				.disabled(isDeletingAccount)
+				.accessibilityIdentifier("deleteAccountButton")
+				if let deleteError {
+					Label(deleteError, systemImage: "exclamationmark.triangle.fill")
+						.foregroundStyle(.red)
+						.accessibilityIdentifier("deleteAccountError")
+				}
+			} footer: {
+				Text("Deleting your account is permanent. Your personal organizations and their data are removed; shared organizations stay with their other members.")
+			}
 		}
 		.formStyle(.grouped)
 		.navigationTitle("Account")
+		.alert("Delete Account?", isPresented: $showsDeleteConfirmation) {
+			Button("Delete Account", role: .destructive) {
+				Task { await deleteAccount() }
+			}
+			Button("Cancel", role: .cancel) {}
+		} message: {
+			Text("This permanently deletes your account and cannot be undone. Organizations you own personally, with their data, will be deleted; shared organizations remain available to their other members.")
+		}
+	}
+
+	@MainActor
+	private func deleteAccount() async {
+		guard !isDeletingAccount else { return }
+		isDeletingAccount = true
+		deleteError = nil
+		defer { isDeletingAccount = false }
+		if !(await model.deleteAccount()) {
+			deleteError = model.errorMessage ?? "Could not delete your account. Please try again."
+		}
 	}
 }

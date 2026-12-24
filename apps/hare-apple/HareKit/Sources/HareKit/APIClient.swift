@@ -60,6 +60,14 @@ public actor APIClient: HareClient {
 		try? store.clear()
 	}
 
+	public func deleteAccount() async throws {
+		let (data, response) = try await send("me", method: "DELETE")
+		guard (200..<300).contains(response.statusCode) else { throw Self.apiError(data, response) }
+		refreshing?.cancel()
+		refreshing = nil
+		try? store.clear()
+	}
+
 	public func orgs() async throws -> [Org] {
 		try await get(Me.self, "me").orgs
 	}
@@ -125,14 +133,20 @@ public actor APIClient: HareClient {
 	}
 
 	private func call<T: Decodable>(_ type: T.Type, _ path: String, method: String, body: Data? = nil) async throws -> T {
+		let (data, response) = try await send(path, method: method, body: body)
+		guard (200..<300).contains(response.statusCode) else { throw Self.apiError(data, response) }
+		return try JSONDecoder().decode(T.self, from: data)
+	}
+
+	/// Sends an API request, refreshing a stale token before it and retrying once after a 401.
+	private func send(_ path: String, method: String, body: Data? = nil) async throws -> (Data, HTTPURLResponse) {
 		var tokens = try await validTokens()
 		var (data, response) = try await transport.send(apiRequest(path, method: method, token: tokens.accessToken, body: body))
 		if response.statusCode == 401 {
 			tokens = try await refresh(from: tokens)
 			(data, response) = try await transport.send(apiRequest(path, method: method, token: tokens.accessToken, body: body))
 		}
-		guard (200..<300).contains(response.statusCode) else { throw Self.apiError(data, response) }
-		return try JSONDecoder().decode(T.self, from: data)
+		return (data, response)
 	}
 
 	private func apiRequest(_ path: String, method: String, token: String, body: Data? = nil) -> URLRequest {

@@ -52,6 +52,29 @@ struct AppModelTests {
 		#expect(!model.isSignedIn)
 		#expect(model.orgs.isEmpty && model.agents.isEmpty)
 	}
+
+	@Test func deleteAccountClearsStateOnSuccess() async {
+		let model = AppModel(client: StubHareClient())
+		await model.signIn(using: neverCalled)
+
+		let deleted = await model.deleteAccount()
+
+		#expect(deleted)
+		#expect(!model.isSignedIn)
+		#expect(model.orgs.isEmpty && model.agents.isEmpty && model.user == nil)
+		#expect(model.errorMessage == nil)
+	}
+
+	@Test func deleteAccountFailureKeepsTheSessionAndSetsAnError() async {
+		let model = AppModel(client: StubHareClient(deleteAccountFails: true))
+		await model.signIn(using: neverCalled)
+
+		let deleted = await model.deleteAccount()
+
+		#expect(!deleted)
+		#expect(model.isSignedIn)
+		#expect(model.errorMessage == "Could not delete your account.")
+	}
 }
 
 /// Returns orgs and agents only after `release()`, so a test can act while a load is in flight.
