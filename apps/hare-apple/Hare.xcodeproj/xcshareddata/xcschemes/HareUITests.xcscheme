@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme
+   LastUpgradeVersion = "1600"
+   version = "1.3">
+   <BuildAction
+      parallelizeBuildables = "YES"
+      buildImplicitDependencies = "YES">
+      <BuildActionEntries>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildResultProxies = ""
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "A10000000000000000000005"
+               BuildableName = "Hare"
+               BlueprintName = "Hare"
+               ReferencedContainerIdentifier = "container:Hare.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildResultProxies = ""
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "B10000000000000000000003"
+               BuildableName = "HareUITests"
+               BlueprintName = "HareUITests"
+               ReferencedContainerIdentifier = "container:Hare.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <TestAction
+      buildConfiguration = "Debug"
+      selectedTestIdentifiers = ""
+      language = "en"
+      locationSpecifier = "">
+      <Testables>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "YES">
+            <BuildableReference
+               BuildResultProxies = ""
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "B10000000000000000000003"
+               BuildableName = "HareUITests"
+               BlueprintName = "HareUITests"
+               ReferencedContainerIdentifier = "container:Hare.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+      </Testables>
+      <AdditionalOptions>
+      </AdditionalOptions>
+      <MacroExpansion>
+         <BuildableReference
+            BuildResultProxies = ""
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "A10000000000000000000005"
+            BuildableName = "Hare"
+            BlueprintName = "Hare"
+            ReferencedContainerIdentifier = "container:Hare.xcodeproj">
+         </BuildableReference>
+      </MacroExpansion>
+   </TestAction>
+   <LaunchAction
+      buildConfiguration = "Debug"
+      selectedLaunchConfigurationIndex = "0"
+      launchStyle = "0"
+      useCustomWorkingDirectory = "NO"
+      ignoresPersistentStateOnLaunch = "NO"
+      debugDocumentVersioning = "YES"
+      debugServiceExtension = "internal"
+      allowLocationSimulation = "YES">
+      <BuildableProductRunnable
+         runnableDebuggingBehavior = "0">
+         <BuildableReference
+            BuildResultProxies = ""
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "A10000000000000000000005"
+            BuildableName = "Hare"
+            BlueprintName = "Hare"
+            ReferencedContainerIdentifier = "container:Hare.xcodeproj">
+         </BuildableReference>
+      </BuildableProductRunnable>
+      <AdditionalOptions>
+      </AdditionalOptions>
+   </LaunchAction>
+   <ProfileAction
+      buildConfiguration = "Release"
+      selectedProfilingConfigurationIndex = "0"
+      shouldUseBatchMode = "YES"
+      debugDocumentVersioning = "YES">
+      <BuildableProductRunnable
+         runnableDebuggingBehavior = "0">
+         <BuildableReference
+            BuildResultProxies = ""
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "A10000000000000000000005"
+            BuildableName = "Hare"
+            BlueprintName = "Hare"
+            ReferencedContainerIdentifier = "container:Hare.xcodeproj">
+         </BuildableReference>
+      </BuildableProductRunnable>
+   </ProfileAction>
+   <ArchiveAction
+      buildConfiguration = "Release"
+      selectedArchiveFormat = "1"
+      selectedArchivePath = "Default"
+      lastUpgradeVersion = "1600">
+      <BuildableProductRunnable
+         runnableDebuggingBehavior = "0">
+         <BuildableReference
+            BuildResultProxies = ""
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "A10000000000000000000005"
+            BuildableName = "Hare"
+            BlueprintName = "Hare"
+            ReferencedContainerIdentifier = "container:Hare.xcodeproj">
+         </BuildableReference>
+      </BuildableProductRunnable>
+   </ArchiveAction>
+</Scheme>

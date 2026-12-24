@@ -60,6 +60,7 @@ struct ChatView: View {
 		.toolbar {
 			ToolbarItem(placement: .primaryAction) {
 				Button("Settings", systemImage: "gearshape") { showsSettings.toggle() }
+					.accessibilityIdentifier("agent-settings-button")
 					.keyboardShortcut("i", modifiers: [.command, .option])
 					.help("Agent Settings")
 			}
@@ -240,6 +241,7 @@ private struct Composer: View {
 	var body: some View {
 		HStack(alignment: .bottom) {
 			TextField("Message", text: $session.draft, axis: .vertical)
+				.accessibilityIdentifier("chat-composer")
 				.lineLimit(1...8)
 				.textFieldStyle(.roundedBorder)
 				.onSubmit(send)
@@ -252,6 +254,7 @@ private struct Composer: View {
 			}
 			// Sending while a reply runs queues the message.
 			Button("Send", systemImage: "arrow.up.circle.fill", action: send)
+				.accessibilityIdentifier("chat-send")
 				.disabled(session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.status != .connected)
 		}
 		.labelStyle(ComposerLabelStyle())
