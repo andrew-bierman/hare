@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { ModelPicker } from '../src/components/agent-settings'
 import {
 	afterByokKeySaved,
 	byokCredentialCount,
@@ -11,6 +12,7 @@ import {
 	isByokLedgerEntry,
 	redactByokKey,
 } from '../src/components/byok-keys'
+import { customModelCandidate, isByokCustomModel } from '../src/lib/byok'
 
 const render = (props: Partial<Parameters<typeof ByokKeysCardView>[0]> = {}) =>
 	renderToStaticMarkup(
@@ -105,5 +107,64 @@ describe('BYOK usage helpers', () => {
 	})
 	it('sums only byok_fee charges', () => {
 		expect(byokFeeTotalMicroUsd(entries)).toBe(-3000)
+	})
+})
+
+describe('BYOK custom model picker helpers', () => {
+	const catalog = [
+		{
+			id: '@cf/meta/llama-3.1-8b-instruct',
+			label: 'Llama 3.1',
+			price: { input: 10, output: 20 },
+			contextWindow: 8192,
+			maxOutputTokens: null,
+			efforts: [],
+			supportsVision: false,
+			supportsStructuredOutput: true,
+			supportsReasoning: false,
+			cacheWrite: null,
+			deprecationDate: null,
+		},
+	]
+
+	it('recognizes valid custom model IDs not in the catalog', () => {
+		expect(customModelCandidate('  custom-myproxy/my-model  ', catalog)).toBe(
+			'custom-myproxy/my-model',
+		)
+		expect(customModelCandidate('@cf/meta/llama-3.1-8b-instruct', catalog)).toBeNull()
+		expect(customModelCandidate('no-slash', catalog)).toBeNull()
+		expect(customModelCandidate('dynamic/foo', catalog)).toBeNull()
+	})
+
+	it('validates BYOK-backed custom models against active org providers', () => {
+		const active = new Set(['myproxy'])
+		expect(isByokCustomModel('custom-myproxy/my-model', active)).toBe(true)
+		expect(isByokCustomModel('anthropic/claude-custom', active)).toBe(false)
+		expect(isByokCustomModel('@cf/meta/llama', active)).toBe(false)
+	})
+
+	it('renders ModelPicker without data-invalid when the custom model is backed by an active BYOK key', () => {
+		const validHtml = renderToStaticMarkup(
+			createElement(ModelPicker, {
+				label: 'Chat model',
+				value: 'custom-myproxy/my-model',
+				models: catalog,
+				activeByokProviders: new Set(['myproxy']),
+				onChange: () => {},
+			}),
+		)
+		expect(validHtml).toContain('custom-myproxy/my-model')
+		expect(validHtml).not.toContain('data-invalid="true"')
+
+		const invalidHtml = renderToStaticMarkup(
+			createElement(ModelPicker, {
+				label: 'Chat model',
+				value: 'custom-myproxy/my-model',
+				models: catalog,
+				activeByokProviders: new Set<string>(),
+				onChange: () => {},
+			}),
+		)
+		expect(invalidHtml).toContain('data-invalid="true"')
 	})
 })

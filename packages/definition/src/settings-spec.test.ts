@@ -341,6 +341,32 @@ describe('buildSettingsSpec', () => {
 		})
 	})
 
+	it('treats an unpriced custom model as a valid BYOK custom model when the org has an active matching key', () => {
+		const def = parseDefinition({
+			name: 'A',
+			model: { id: 'custom-minimax/unpriced', fallbackId: 'custom-minimax/unpriced-fb' },
+			instructions: 'Be helpful.',
+		})
+		const spec = buildSettingsSpec({
+			definition: def,
+			canEdit: true,
+			sent,
+			catalog: fakeCatalog,
+			orgTimezone: 'UTC',
+			activeByokProviders: new Set(['minimax']),
+		})
+		const options = spec.elements['model.id']?.props.options as Array<{
+			value: string
+			label: string
+			detail: string | null
+		}>
+		expect(options.at(-1)).toEqual({
+			value: 'custom-minimax/unpriced',
+			label: 'custom-minimax/unpriced',
+			detail: 'BYOK custom model',
+		})
+	})
+
 	it('adds a Notice as the first root child and disables fields when canEdit is false', () => {
 		const spec = buildSettingsSpec({
 			definition: defaultDefinition,

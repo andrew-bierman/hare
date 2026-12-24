@@ -16,6 +16,7 @@ import {
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { ensureCatalogFresh } from './agents'
+import { activeByokProvidersForOrg, isByokCustomModelAllowed } from './byok-models'
 import { defineOperation, type OperationDeps, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput } from './schemas'
 
@@ -122,19 +123,33 @@ async function resolveImport(options: {
 		(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(options.db, kind)),
 	)
 	if (chat.length === 0) throw new OperationError('BAD_REQUEST', 'No chat models are offered yet.')
+	const activeByok =
+		!chat.some((m) => m.id === def.model.id) || !chat.some((m) => m.id === def.model.fallbackId)
+			? await activeByokProvidersForOrg(options.db, options.organizationId)
+			: null
+	const extraChat = [def.model.id, def.model.fallbackId]
+		.filter(
+			(id, i, arr) =>
+				arr.indexOf(id) === i &&
+				!chat.some((m) => m.id === id) &&
+				isByokCustomModelAllowed(id, activeByok ?? new Set()),
+		)
+		.map((id) => ({ id, label: id }))
 	const catalog = {
-		chat: chat.map((m) => ({ id: m.id, label: m.label })),
+		chat: [...chat.map((m) => ({ id: m.id, label: m.label })), ...extraChat],
 		tts: tts.map((m) => ({ id: m.id, label: m.label })),
 		stt: stt.map((m) => ({ id: m.id, label: m.label })),
 	}
 	const { definition, notices } = previewImport(def, catalog)
 	const chatModel = chat.find((m) => m.id === definition.model.id)
-	if (!chatModel) throw new OperationError('BAD_REQUEST', 'That chat model is not offered.')
+	if (!chatModel && !isByokCustomModelAllowed(definition.model.id, activeByok ?? new Set())) {
+		throw new OperationError('BAD_REQUEST', 'That chat model is not offered.')
+	}
 	const samplingIssue = samplingProblem({
 		modelId: definition.model.id,
-		label: chatModel.label,
-		contextWindow: chatModel.contextWindow,
-		maxOutputTokens: chatModel.maxOutputTokens,
+		label: chatModel?.label ?? definition.model.id,
+		contextWindow: chatModel?.contextWindow ?? null,
+		maxOutputTokens: chatModel?.maxOutputTokens ?? null,
 		sampling: definition.model.sampling,
 		providerOptions: definition.model.providerOptions,
 	})

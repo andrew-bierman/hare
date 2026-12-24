@@ -8,7 +8,13 @@ import {
 	type LayoutField,
 	type LayoutText,
 } from './settings-layout'
-import { TOOL_APPROVAL_GROUPS, type AgentDefinition, type ToolApprovalGroup } from './schema'
+import { byokProviderOf } from './sampling'
+import {
+	isModelId,
+	TOOL_APPROVAL_GROUPS,
+	type AgentDefinition,
+	type ToolApprovalGroup,
+} from './schema'
 
 export interface SettingsElement {
 	type: string
@@ -160,9 +166,10 @@ function buildFieldElement(options: {
 	canEdit: boolean
 	sent: { model: string; fallback: string }
 	catalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: CatalogModel[] }
+	activeByokProviders?: ReadonlySet<string>
 	context: LayoutContext
 }): SettingsElement {
-	const { field, schema, definition, canEdit, sent, catalog } = options
+	const { field, schema, definition, canEdit, sent, catalog, activeByokProviders } = options
 	const source = field.source ?? { kind: 'schema' }
 	const hint = resolveText(field.hint, options.context)
 	const baseProps: Record<string, unknown> = {
@@ -207,15 +214,25 @@ function buildFieldElement(options: {
 		})
 		const current = valueAt(definition, field.path)
 		if (typeof current === 'string' && !models.some((m) => m.id === current)) {
-			const why =
-				source.catalog === 'chat' && isCustomProviderModelId(current)
-					? 'No AI Gateway pricing rule for this model'
-					: null
-			pickerOptions.push({
-				value: current,
-				label: `${current} (not offered)`,
-				detail: why,
-			})
+			const byokProvider =
+				source.catalog === 'chat' && isModelId(current) ? byokProviderOf(current) : null
+			if (byokProvider && activeByokProviders?.has(byokProvider)) {
+				pickerOptions.push({
+					value: current,
+					label: current,
+					detail: 'BYOK custom model',
+				})
+			} else {
+				const why =
+					source.catalog === 'chat' && isCustomProviderModelId(current)
+						? 'No AI Gateway pricing rule for this model'
+						: null
+				pickerOptions.push({
+					value: current,
+					label: `${current} (not offered)`,
+					detail: why,
+				})
+			}
 		}
 		return { type: 'Picker', props: { ...baseProps, options: pickerOptions } }
 	}
@@ -348,6 +365,8 @@ export function buildSettingsSpec(input: {
 	catalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: CatalogModel[] }
 	/** The organization's billing time zone: the spend day the daily cap counts over. */
 	orgTimezone: string
+	/** Providers with an active BYOK key for the org; custom model IDs for these are valid. */
+	activeByokProviders?: ReadonlySet<string>
 }): SettingsSpec {
 	const schema = agentDefinitionJsonSchema('input') as JsonSchemaNode
 	const elements: Record<string, SettingsElement> = {}
@@ -386,6 +405,7 @@ export function buildSettingsSpec(input: {
 					canEdit: input.canEdit,
 					sent: input.sent,
 					catalog: input.catalog,
+					activeByokProviders: input.activeByokProviders,
 					context,
 				})
 				fieldIds.push(field.path)

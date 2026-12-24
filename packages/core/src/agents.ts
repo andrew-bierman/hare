@@ -6,6 +6,7 @@ import { fetchCatalog } from '@hare/kit'
 import { offeredTemplates, resolve } from '@hare/templates'
 import { desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { activeByokProvidersForOrg, isByokCustomModelAllowed } from './byok-models'
 import { defineOperation, type OperationDeps, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES, CreateAgentInput } from './schemas'
 
@@ -126,8 +127,11 @@ export const createAgentOp = defineOperation({
 		if (!template) throw new OperationError('BAD_REQUEST', 'That template is not offered.')
 		await ensureCatalogFresh(ctx)
 		const models = await offeredModels(ctx.db, 'chat')
-		if (!models.some((m) => m.id === input.modelId))
-			throw new OperationError('BAD_REQUEST', 'That model is not offered.')
+		if (!models.some((m) => m.id === input.modelId)) {
+			const activeByok = await activeByokProvidersForOrg(ctx.db, org.id)
+			if (!isByokCustomModelAllowed(input.modelId, activeByok))
+				throw new OperationError('BAD_REQUEST', 'That model is not offered.')
+		}
 
 		const definition = resolve(template, {
 			name: input.name,

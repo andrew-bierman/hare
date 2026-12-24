@@ -1,7 +1,25 @@
 // Browser-safe TanStack Query options and Eden API calls for org BYOK provider keys.
 // Keys are write-only: responses carry masked metadata (last4 + status) only, never plaintext.
+import { byokProviderOf, isModelId } from '@hare/definition'
 import { queryOptions } from '@tanstack/react-query'
 import { apiClient, unwrap } from './api-client'
+
+/** Returns `input` trimmed if it is a valid custom model ID not already in `models`. */
+export function customModelCandidate(
+	input: string,
+	models: ReadonlyArray<{ id: string }>,
+): string | null {
+	const trimmed = input.trim()
+	if (!trimmed || !isModelId(trimmed)) return null
+	return models.some((m) => m.id === trimmed) ? null : trimmed
+}
+
+/** Whether `modelId` is a valid model ID backed by one of `activeProviders`. */
+export function isByokCustomModel(modelId: string, activeProviders?: ReadonlySet<string>): boolean {
+	if (!isModelId(modelId)) return false
+	const provider = byokProviderOf(modelId)
+	return provider !== null && Boolean(activeProviders?.has(provider))
+}
 
 export type OrgProviderKeyMetadata = {
 	id: string

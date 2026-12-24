@@ -42,6 +42,7 @@ import { SectionErrorBoundary } from '@/components/route-fallbacks'
 import { SchedulesSection } from '@/components/schedules-section'
 import { SwitchFieldView, useAppForm } from '@/components/settings-fields'
 import { useCapResetText } from '@/components/local-time'
+import { customModelCandidate, isByokCustomModel, orgProviderKeysQuery } from '@/lib/byok'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -527,6 +528,10 @@ export function AgentSettingsForm({
 	const { agent, definition, options, canEdit } = settings
 	const { session } = useRouteContext({ from: '/_app' })
 	const orgId = session.session.activeOrganizationId ?? ''
+	const providerKeys = useQuery(orgProviderKeysQuery(orgId))
+	const activeByokProviders = new Set(
+		(providerKeys.data ?? []).filter((k) => k.status === 'active').map((k) => k.provider),
+	)
 	const capResetText = useCapResetText(settings.orgTimezone)
 	const queryClient = useQueryClient()
 	const save = useMutation({
@@ -562,6 +567,7 @@ export function AgentSettingsForm({
 								label="Chat model"
 								value={field.state.value}
 								models={options.chat}
+								activeByokProviders={activeByokProviders}
 								onChange={(id) => {
 									field.handleChange(id as AgentDefinition['model']['id'])
 									// An effort the new model doesn't take can't be saved; fall back to its own default.
@@ -605,6 +611,7 @@ export function AgentSettingsForm({
 										)}.${model.fallbackId === model.id ? ' Same as the chat model, so no fallback leg runs.' : ''}`}
 										value={field.state.value}
 										models={options.chat}
+										activeByokProviders={activeByokProviders}
 										onChange={(id) =>
 											field.handleChange(id as AgentDefinition['model']['fallbackId'])
 										}
@@ -2370,26 +2377,37 @@ function SubAgentsSection({
 }
 
 /** A searchable chat model picker with each model's price and context window. */
-function ModelPicker({
+export function ModelPicker({
 	label,
 	hint,
 	value,
 	models,
+	activeByokProviders,
 	onChange,
 }: {
 	label: string
 	hint?: string
 	value: string
 	models: ChatModel[]
+	activeByokProviders?: ReadonlySet<string>
 	onChange: (id: string) => void
 }) {
 	const id = useId()
 	const [open, setOpen] = useState(false)
+	const [search, setSearch] = useState('')
 	const selected = models.find((m) => m.id === value)
+	const customCandidate = customModelCandidate(search, models)
+	const isCustomByok = !selected && isByokCustomModel(value, activeByokProviders)
 	return (
-		<Field data-invalid={!selected}>
+		<Field data-invalid={!selected && !isCustomByok}>
 			<FieldLabel htmlFor={id}>{label}</FieldLabel>
-			<Popover open={open} onOpenChange={setOpen}>
+			<Popover
+				open={open}
+				onOpenChange={(next) => {
+					setOpen(next)
+					if (!next) setSearch('')
+				}}
+			>
 				<PopoverTrigger asChild>
 					<Button
 						id={id}
@@ -2404,9 +2422,42 @@ function ModelPicker({
 				</PopoverTrigger>
 				<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
 					<Command>
-						<CommandInput placeholder="Search models" className="text-base md:text-sm" />
+						<CommandInput
+							placeholder="Search or enter model ID..."
+							value={search}
+							onValueChange={setSearch}
+							className="text-base md:text-sm"
+						/>
 						<CommandList>
-							<CommandEmpty>No offered model matches.</CommandEmpty>
+							<CommandEmpty>{customCandidate ? null : 'No offered model matches.'}</CommandEmpty>
+							{customCandidate && (
+								<CommandGroup>
+									<CommandItem
+										key={`custom:${customCandidate}`}
+										value={customCandidate}
+										keywords={[search]}
+										onSelect={() => {
+											setOpen(false)
+											setSearch('')
+											onChange(customCandidate)
+										}}
+									>
+										<CheckIcon
+											className={
+												customCandidate === value ? 'shrink-0 opacity-100' : 'shrink-0 opacity-0'
+											}
+										/>
+										<div className="flex min-w-0 flex-1 flex-col">
+											<span className="truncate">Use custom model: {customCandidate}</span>
+											<span className="truncate text-muted-foreground text-xs">
+												{isByokCustomModel(customCandidate, activeByokProviders)
+													? 'BYOK custom model'
+													: 'Custom model ID'}
+											</span>
+										</div>
+									</CommandItem>
+								</CommandGroup>
+							)}
 							<CommandGroup>
 								{models.map((m) => (
 									<CommandItem

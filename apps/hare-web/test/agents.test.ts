@@ -11,7 +11,7 @@ import {
 	type Principal,
 	saveAgentVersionOp,
 } from '@hare/core'
-import { createDb } from '@hare/data'
+import { addOrgProviderKey, createDb, revokeOrgProviderKey } from '@hare/data'
 import { agents, agentVersions, modelCatalog } from '@hare/data/schema'
 import { MCP_TRANSPORT_TYPES, mcpUrlProblem } from '@hare/definition'
 import { LIVE_CAPABILITIES, offeredTemplates } from '@hare/templates'
@@ -736,6 +736,90 @@ describe('agent settings', () => {
 					definition: {
 						...current.definition,
 						model: { ...current.definition.model, id: 'openai/test-unpriced' },
+					},
+				},
+				organizationId,
+			),
+		).rejects.toThrow('not offered')
+	})
+
+	it('allows creating and saving unpriced custom BYOK models when the org has an active matching key', async () => {
+		const kek = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8='
+		const { principal, organizationId } = await seeded('byok-custom@example.com')
+
+		// Rejected when no matching BYOK key exists.
+		await expect(
+			invoke(
+				createAgentOp,
+				{ db },
+				principal,
+				{ templateId: 'assistant', name: 'NoKey', modelId: 'custom-myproxy/my-model' },
+				organizationId,
+			),
+		).rejects.toThrow('not offered')
+
+		// Add an active BYOK key for `myproxy`.
+		await addOrgProviderKey(db, {
+			organizationId,
+			provider: 'myproxy',
+			plaintext: 'sk-myproxy-secret',
+			kek,
+		})
+
+		const { id } = await invoke(
+			createAgentOp,
+			{ db },
+			principal,
+			{ templateId: 'assistant', name: 'CustomBYOK', modelId: 'custom-myproxy/my-model' },
+			organizationId,
+		)
+		const current = await invoke(
+			getAgentDefinitionOp,
+			{ db },
+			principal,
+			{ agentId: id },
+			organizationId,
+		)
+		expect(current.definition.model.id).toBe('custom-myproxy/my-model')
+
+		// Saving with custom primary and custom fallback succeeds.
+		const validVoice = {
+			...current.definition.voice,
+			tts: { ...current.definition.voice.tts, model: '@cf/test/aura' as const, speaker: 'luna' },
+			stt: { ...current.definition.voice.stt, model: '@cf/test/flux' as const },
+		}
+		await invoke(
+			saveAgentVersionOp,
+			{ db },
+			principal,
+			{
+				agentId: id,
+				definition: {
+					...current.definition,
+					model: {
+						...current.definition.model,
+						id: 'custom-myproxy/my-model-v2',
+						fallbackId: 'myproxy/my-fallback',
+					},
+					voice: validVoice,
+				},
+			},
+			organizationId,
+		)
+
+		// Revoking the key rejects saving a custom model again.
+		await revokeOrgProviderKey(db, { organizationId, provider: 'myproxy' })
+		await expect(
+			invoke(
+				saveAgentVersionOp,
+				{ db },
+				principal,
+				{
+					agentId: id,
+					definition: {
+						...current.definition,
+						model: { ...current.definition.model, id: 'custom-myproxy/my-model-v3' },
+						voice: validVoice,
 					},
 				},
 				organizationId,
