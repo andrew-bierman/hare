@@ -501,6 +501,43 @@ extension UIMessage {
 			return IdentifiedPart(id: partID, part: part)
 		}
 	}
+
+	/// Message content in display order: runs of reasoning and already-answered tool parts collapse into one compact
+	/// activity group; anything waiting for approval stays a standalone, expanded tool card.
+	fileprivate var displayItems: [MessageDisplayItem] {
+		var items: [MessageDisplayItem] = []
+		var activity: [IdentifiedPart] = []
+
+		func flushActivity() {
+			guard !activity.isEmpty else { return }
+			items.append(.activity(ActivityGroup(items: activity)))
+			activity.removeAll()
+		}
+
+		for item in identifiedParts {
+			// Step boundaries render nothing, so they do not break an activity run.
+			if case .stepStart = item.part { continue }
+			if Self.isCollapsibleActivity(item.part) {
+				activity.append(item)
+			} else {
+				flushActivity()
+				items.append(.part(item))
+			}
+		}
+		flushActivity()
+		return items
+	}
+
+	private static func isCollapsibleActivity(_ part: UIPart) -> Bool {
+		switch part {
+		case .reasoning:
+			true
+		case .tool(let tool):
+			!tool.needsApproval
+		default:
+			false
+		}
+	}
 }
 
 extension UIPart {
@@ -514,6 +551,59 @@ extension UIPart {
 		case .file: "file"
 		case .source: "source"
 		case .unknown(let type, _): "unknown-\(type)"
+		}
+	}
+}
+
+private enum MessageDisplayItem: Identifiable {
+	case part(IdentifiedPart)
+	case activity(ActivityGroup)
+
+	var id: String {
+		switch self {
+		case .part(let item): item.id
+		case .activity(let group): group.id
+		}
+	}
+}
+
+/// A run of consecutive reasoning and non-approval tool parts rendered as one collapsed pill.
+private struct ActivityGroup: Identifiable {
+	let id: String
+	let items: [IdentifiedPart]
+	let reasoningCount: Int
+	let toolCount: Int
+	let hasStreamingReasoning: Bool
+
+	init(items: [IdentifiedPart]) {
+		self.items = items
+		self.id = "activity-\(items.first?.id ?? UUID().uuidString)"
+		self.reasoningCount = items.reduce(0) { count, item in
+			if case .reasoning = item.part { return count + 1 }
+			return count
+		}
+		self.toolCount = items.reduce(0) { count, item in
+			if case .tool = item.part { return count + 1 }
+			return count
+		}
+		self.hasStreamingReasoning = items.contains { item in
+			if case .reasoning(_, let streaming) = item.part { return streaming }
+			return false
+		}
+	}
+
+	var title: String {
+		let reasoningTitle = reasoningCount > 0 ? (hasStreamingReasoning ? "Thinking" : "Reasoning") : nil
+		let toolTitle: String? = toolCount > 0 ? "\(toolCount) \(toolCount == 1 ? "tool" : "tools")" : nil
+		return switch (reasoningTitle, toolTitle) {
+		case (let reasoning?, let tools?):
+			"\(reasoning) · \(tools)"
+		case (let reasoning?, nil):
+			reasoning
+		case (nil, let tools?):
+			tools
+		case (nil, nil):
+			"Activity"
 		}
 	}
 }
@@ -594,8 +684,13 @@ private struct MessageRow: View {
 					Text(message.text)
 				}
 			} else {
-				ForEach(message.identifiedParts) { item in
-					PartView(part: item.part)
+				ForEach(message.displayItems) { item in
+					switch item {
+					case .part(let partItem):
+						PartView(part: partItem.part)
+					case .activity(let group):
+						ActivityGroupRow(group: group)
+					}
 				}
 			}
 
@@ -670,6 +765,35 @@ private struct MessageRow: View {
 				AccessibilityNotification.Announcement("Could not report message. \(error.localizedDescription)").post()
 			}
 		}
+	}
+}
+
+/// Compact, collapsed-by-default pill for a run of thinking and tool activity.
+private struct ActivityGroupRow: View {
+	let group: ActivityGroup
+	@State private var isExpanded = false
+
+	var body: some View {
+		DisclosureGroup(isExpanded: $isExpanded) {
+			VStack(alignment: .leading, spacing: 6) {
+				ForEach(group.items) { item in
+					PartView(part: item.part)
+				}
+			}
+			.padding(.top, 4)
+		} label: {
+			Label(group.title, systemImage: group.hasStreamingReasoning ? "hourglass" : "sparkles")
+				.font(.caption.weight(.medium))
+				.foregroundStyle(.secondary)
+				.accessibilityLabel(group.title)
+		}
+		.padding(.horizontal, 10)
+		.padding(.vertical, 8)
+		.background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+		.overlay(
+			RoundedRectangle(cornerRadius: 12, style: .continuous)
+				.strokeBorder(.separator.opacity(0.3))
+		)
 	}
 }
 
