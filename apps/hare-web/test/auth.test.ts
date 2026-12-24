@@ -31,7 +31,13 @@ import {
 	jwtVerify,
 } from 'jose'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { canSignInWithGithub, createAuth, isAllowedGithubId } from '../src/lib/auth'
+import {
+	canSignInWithApple,
+	canSignInWithGithub,
+	createAuth,
+	isAllowedGithubId,
+	withInviteContext,
+} from '../src/lib/auth'
 import { requireMember, requirePlatformAdmin, requireSession } from '../src/lib/auth-guards'
 import { auth, signUp } from './helpers'
 
@@ -632,6 +638,7 @@ describe('social account linking', () => {
 		APPLE_CLIENT_ID: 'com.example.hare.web',
 		APPLE_CLIENT_SECRET: 'test-apple-client-secret',
 		APPLE_APP_BUNDLE_IDENTIFIER: 'com.example.hare',
+		HARE_LAUNCHED: 'true',
 		...overrides,
 	})
 
@@ -722,5 +729,143 @@ describe('social account linking', () => {
 			.where(eq(accountTable.userId, users[0]?.id ?? ''))
 		expect(accounts).toHaveLength(1)
 		expect(accounts[0]).toMatchObject({ providerId: 'apple', accountId: appleSub })
+	})
+})
+
+describe('apple sign-in gating', () => {
+	const gatingEnv = {
+		APPLE_CLIENT_ID: 'com.example.hare.web',
+		APPLE_CLIENT_SECRET: 'test-apple-client-secret',
+		APPLE_APP_BUNDLE_IDENTIFIER: 'com.example.hare',
+	}
+
+	it('keeps invite gating for apple accounts and admits launched or self-hosted instances', async () => {
+		expect(await canSignInWithApple({ env, appleId: '001234.gate.helper.0001' })).toBe(false)
+		expect(
+			await canSignInWithApple({
+				env: { ...env, HARE_LAUNCHED: 'true' },
+				appleId: '001234.gate.helper.0001',
+			}),
+		).toBe(true)
+		expect(
+			await canSignInWithApple({
+				env: { ...env, HARE_MODE: 'self', HARE_LAUNCHED: 'false' },
+				appleId: '001234.gate.helper.0001',
+			}),
+		).toBe(true)
+
+		const owner = await signUp('apple-gate-owner@example.com')
+		const { organizationId } = await requireMember({ auth, headers: owner.headers })
+		const invite = await invoke(
+			createInviteLinkOp,
+			{ db },
+			asPrincipal(owner.user),
+			undefined,
+			organizationId,
+		)
+		expect(
+			await canSignInWithApple({
+				env,
+				appleId: '001234.gate.helper.0001',
+				invitationId: invite.id,
+			}),
+		).toBe(true)
+
+		await db
+			.update(invitationTable)
+			.set({ expiresAt: new Date(Date.now() - 60_000) })
+			.where(eq(invitationTable.id, invite.id))
+		expect(
+			await canSignInWithApple({
+				env,
+				appleId: '001234.gate.helper.0001',
+				invitationId: invite.id,
+			}),
+		).toBe(false)
+	})
+
+	it('refuses an uninvited new apple user before writing a user or account row', async () => {
+		const testAuth = createAuth(appleEnv(gatingEnv))
+		const appleSub = '001234.gate.denied.0002'
+		const email = 'apple-gate-denied@privaterelay.appleid.com'
+		const { token, jwk } = await makeAppleIdToken({
+			sub: appleSub,
+			email,
+			auditor: 'com.example.hare',
+		})
+
+		await withAppleJwks(jwk, async () => {
+			await expect(
+				testAuth.api.signInSocial({ body: { provider: 'apple', idToken: { token } } }),
+			).rejects.toThrow(/Failed to get user info/i)
+		})
+		expect(await db.$count(userTable, eq(userTable.email, email))).toBe(0)
+		expect(
+			await db.$count(
+				accountTable,
+				and(eq(accountTable.providerId, 'apple'), eq(accountTable.accountId, appleSub)),
+			),
+		).toBe(0)
+	})
+
+	it('admits an apple user holding a valid invite cookie context', async () => {
+		const testAuth = createAuth(appleEnv(gatingEnv))
+		const appleSub = '001234.gate.invited.0003'
+		const email = 'apple-gate-invited@privaterelay.appleid.com'
+		const owner = await signUp('apple-invite-owner@example.com')
+		const { organizationId } = await requireMember({ auth, headers: owner.headers })
+		const invite = await invoke(
+			createInviteLinkOp,
+			{ db },
+			asPrincipal(owner.user),
+			undefined,
+			organizationId,
+		)
+		const { token, jwk } = await makeAppleIdToken({
+			sub: appleSub,
+			email,
+			auditor: 'com.example.hare',
+		})
+
+		const result = await withAppleJwks(jwk, () =>
+			withInviteContext(invite.id, () =>
+				testAuth.api.signInSocial({ body: { provider: 'apple', idToken: { token } } }),
+			),
+		)
+		expect(result).toMatchObject({ redirect: false })
+		expect(
+			await db.$count(
+				accountTable,
+				and(eq(accountTable.providerId, 'apple'), eq(accountTable.accountId, appleSub)),
+			),
+		).toBe(1)
+	})
+
+	it('admits a returning apple account without an invite and any new apple user once launched', async () => {
+		const appleSub = '001234.gate.returning.0004'
+		const email = 'apple-gate-returning@privaterelay.appleid.com'
+		const { token, jwk } = await makeAppleIdToken({
+			sub: appleSub,
+			email,
+			auditor: 'com.example.hare',
+		})
+		const launchedAuth = createAuth(appleEnv({ ...gatingEnv, HARE_LAUNCHED: 'true' }))
+		const first = await withAppleJwks(jwk, () =>
+			launchedAuth.api.signInSocial({ body: { provider: 'apple', idToken: { token } } }),
+		)
+		expect(first).toMatchObject({ redirect: false })
+
+		const unlaunchedAuth = createAuth(appleEnv(gatingEnv))
+		const returning = await withAppleJwks(jwk, () =>
+			unlaunchedAuth.api.signInSocial({ body: { provider: 'apple', idToken: { token } } }),
+		)
+		expect(returning).toMatchObject({ redirect: false })
+		expect(await db.$count(userTable, eq(userTable.email, email))).toBe(1)
+		expect(
+			await db.$count(
+				accountTable,
+				and(eq(accountTable.providerId, 'apple'), eq(accountTable.accountId, appleSub)),
+			),
+		).toBe(1)
 	})
 })
