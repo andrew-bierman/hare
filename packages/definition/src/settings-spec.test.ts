@@ -175,6 +175,25 @@ describe('buildSettingsSpec', () => {
 			'Up to 4 entries, 1–64 characters each',
 		)
 		expect(spec.state.definition.model.sampling.stopSequences).toEqual([])
+
+		expect(spec.elements.blocks).toMatchObject({
+			type: 'ListEditor',
+			props: {
+				label: 'Context blocks',
+				value: { $bindState: '/definition/blocks' },
+				disabled: false,
+				maxItems: 4,
+				itemFields: [
+					{ key: 'label', label: 'Label', kind: 'text' },
+					{ key: 'description', label: 'Description', kind: 'text' },
+					{ key: 'maxTokens', label: 'Max tokens', kind: 'text' },
+					{ key: 'writable', label: 'Writable', kind: 'toggle' },
+					{ key: 'initial', label: 'Initial', kind: 'text' },
+				],
+			},
+		})
+		expect(spec.elements.blocks?.props.hint).toContain('Up to 4 blocks')
+		expect(spec.state.definition.blocks).toEqual([])
 	})
 
 	it('enforces model.sampling.stopSequences length and count limits', () => {
@@ -209,6 +228,48 @@ describe('buildSettingsSpec', () => {
 		expect(
 			withKeyterms(Array.from({ length: 100 }, (_, i) => `term-${i}`)).voice.keyterms,
 		).toHaveLength(100)
+	})
+
+	it('enforces context block bounds and reserved labels', () => {
+		const withBlocks = (
+			blocks: Array<{
+				label: string
+				description: string
+				maxTokens?: number
+				writable?: boolean
+				initial?: string
+			}>,
+		) =>
+			parseDefinition({
+				name: 'A',
+				model: { id: defaultDefinition.model.id },
+				instructions: 'Be helpful.',
+				blocks,
+			})
+		const parsed = withBlocks([{ label: 'notes', description: 'Notes' }])
+		expect(parsed.blocks[0]).toEqual({
+			label: 'notes',
+			description: 'Notes',
+			maxTokens: 1000,
+			writable: true,
+			initial: '',
+		})
+		expect(
+			withBlocks(Array.from({ length: 4 }, (_, i) => ({ label: `block_${i}`, description: '' })))
+				.blocks,
+		).toHaveLength(4)
+		expect(() => withBlocks([{ label: 'role', description: '' }])).toThrow(/reserved/)
+		expect(() => withBlocks([{ label: 'memory', description: '' }])).toThrow(/reserved/)
+		expect(() =>
+			withBlocks(Array.from({ length: 5 }, (_, i) => ({ label: `block_${i}`, description: '' }))),
+		).toThrow()
+		expect(() => withBlocks([{ label: 'Notes', description: '' }])).toThrow()
+		expect(() => withBlocks([{ label: 'notes', description: 'x'.repeat(201) }])).toThrow()
+		expect(() => withBlocks([{ label: 'notes', description: '', maxTokens: 99 }])).toThrow()
+		expect(() => withBlocks([{ label: 'notes', description: '', maxTokens: 8001 }])).toThrow()
+		expect(() =>
+			withBlocks([{ label: 'notes', description: '', initial: 'x'.repeat(8001) }]),
+		).toThrow()
 	})
 
 	it('appends a "(not offered)" option when a saved model id is missing from the catalog', () => {

@@ -292,6 +292,11 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						hint: 'Keep durable facts about each member across conversations.',
 					},
 					{ path: 'memory.maxTokens', label: 'Memory size (tokens)', step: 100 },
+					{
+						path: 'blocks',
+						label: 'Context blocks',
+						hint: 'Extra context blocks the model can read or update. Up to 4 blocks; labels are lowercase letters, digits and underscores, and cannot be role or memory. Changes apply from the next turn.',
+					},
 				],
 			},
 			{

@@ -90,6 +90,9 @@ export const ResponseJsonSchema = z.record(z.string(), z.unknown()).superRefine(
 	if (problem) ctx.addIssue({ code: 'custom', message: problem })
 })
 
+/** Context block labels reserved for Hare's built-in blocks. */
+export const RESERVED_CONTEXT_BLOCK_LABELS = ['role', 'memory'] as const
+
 // Every object is strict: keys hare withholds (gateway id, env, provider keys, hook timeouts) are rejected,
 // never silently stored. Objects with only defaulted fields use prefault({}) so a missing section parses.
 export const AgentDefinitionV1 = z
@@ -121,7 +124,13 @@ export const AgentDefinitionV1 = z
 		blocks: z
 			.array(
 				z.strictObject({
-					label: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),
+					label: z
+						.string()
+						.regex(/^[a-z][a-z0-9_]{0,31}$/)
+						.refine(
+							(label) => !(RESERVED_CONTEXT_BLOCK_LABELS as readonly string[]).includes(label),
+							'Label is reserved for a built-in context block',
+						),
 					description: z.string().max(200),
 					maxTokens: tokens(100, 8_000, 1_000),
 					writable: z.boolean().default(true),

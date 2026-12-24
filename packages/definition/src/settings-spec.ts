@@ -91,7 +91,8 @@ function enumOptions(node: JsonSchemaNode | null, labels?: Record<string, string
 }
 
 function capitalize(key: string): string {
-	return key.length === 0 ? key : key[0].toUpperCase() + key.slice(1)
+	const words = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
+	return words.length === 0 ? words : words[0].toUpperCase() + words.slice(1)
 }
 
 function approvalGroupFor(path: string): ToolApprovalGroup | null {

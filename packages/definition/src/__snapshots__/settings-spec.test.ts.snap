@@ -3,6 +3,45 @@
 exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
 {
   "elements": {
+    "blocks": {
+      "props": {
+        "disabled": false,
+        "hint": "Extra context blocks the model can read or update. Up to 4 blocks; labels are lowercase letters, digits and underscores, and cannot be role or memory. Changes apply from the next turn.",
+        "itemFields": [
+          {
+            "key": "label",
+            "kind": "text",
+            "label": "Label",
+          },
+          {
+            "key": "description",
+            "kind": "text",
+            "label": "Description",
+          },
+          {
+            "key": "maxTokens",
+            "kind": "text",
+            "label": "Max tokens",
+          },
+          {
+            "key": "writable",
+            "kind": "toggle",
+            "label": "Writable",
+          },
+          {
+            "key": "initial",
+            "kind": "text",
+            "label": "Initial",
+          },
+        ],
+        "label": "Context blocks",
+        "maxItems": 4,
+        "value": {
+          "$bindState": "/definition/blocks",
+        },
+      },
+      "type": "ListEditor",
+    },
     "description": {
       "props": {
         "disabled": false,
@@ -603,6 +642,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "instructions",
         "memory.enabled",
         "memory.maxTokens",
+        "blocks",
       ],
       "props": {
         "footer": null,
