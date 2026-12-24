@@ -62,6 +62,8 @@ describe('org_provider_keys', () => {
 			organizationId: orgId,
 			provider: 'anthropic',
 			last4: 'abcd',
+			gatewayId: null,
+			baseUrl: null,
 			status: 'active',
 			verifiedAt: null,
 			rotatedAt: null,
@@ -82,7 +84,50 @@ describe('org_provider_keys', () => {
 				provider: 'anthropic',
 				kek: KEK,
 			}),
-		).toEqual({ status: 'ok', apiKey: SECRET })
+		).toEqual({ status: 'ok', apiKey: SECRET, gatewayId: null, baseUrl: null })
+	})
+
+	it('stores and updates optional gatewayId and baseUrl across add, list, rotate, and request resolution', async () => {
+		const orgId = await newOrg()
+		const created = await addOrgProviderKey(db, {
+			organizationId: orgId,
+			provider: 'minimax',
+			plaintext: SECRET,
+			kek: KEK,
+			gatewayId: ' tern ',
+			baseUrl: ' https://api.minimax.io/v1 ',
+		})
+		expect(created).toMatchObject({
+			provider: 'minimax',
+			gatewayId: 'tern',
+			baseUrl: 'https://api.minimax.io/v1',
+		})
+		expect(
+			await getOrgProviderKeyForRequest(db, {
+				organizationId: orgId,
+				provider: 'minimax',
+				kek: KEK,
+			}),
+		).toEqual({
+			status: 'ok',
+			apiKey: SECRET,
+			gatewayId: 'tern',
+			baseUrl: 'https://api.minimax.io/v1',
+		})
+		const rotated = await rotateOrgProviderKey(db, {
+			organizationId: orgId,
+			provider: 'minimax',
+			plaintext: ROTATED,
+			kek: KEK,
+			gatewayId: 'hare',
+			baseUrl: null,
+		})
+		expect(rotated).toMatchObject({
+			provider: 'minimax',
+			last4: 'efgh',
+			gatewayId: 'hare',
+			baseUrl: null,
+		})
 	})
 
 	it('binds ciphertext to org+provider: a row copied to another org fails to decrypt', async () => {

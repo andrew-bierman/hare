@@ -19,20 +19,25 @@ import { createOpenAI } from '@ai-sdk/openai'
 import type { LanguageModelV4 } from '@ai-sdk/provider'
 import { modelProviderOf } from '@hare/definition'
 
-/** Providers that take a customer key. Workers AI (`@cf/*`) and other authors never do. */
-export type ByokProvider = 'anthropic' | 'openai' | 'google'
+/** Default OpenAI-compatible MiniMax API base URL when no custom `baseUrl` is configured. */
+export const DEFAULT_MINIMAX_BASE_URL = 'https://api.minimax.io/v1'
 
-/** The provider a model id takes a BYOK key for, or null for Workers AI / other models. */
+/** Providers that take a customer key (known vendors or any custom provider). Workers AI (`@cf/*`) never does. */
+export type ByokProvider = 'anthropic' | 'openai' | 'google' | 'minimax' | (string & {})
+
+/** The provider a model id takes a BYOK key for, or null for Workers AI / unprefixed models. */
 export function byokProviderOf(modelId: string): ByokProvider | null {
-	const provider = modelProviderOf(modelId)
-	return provider === 'anthropic' || provider === 'openai' || provider === 'google'
-		? provider
-		: null
+	if (modelProviderOf(modelId) === 'workers-ai') return null
+	const slash = modelId.indexOf('/')
+	if (slash <= 0) return null
+	const author = modelId.slice(0, slash).toLowerCase()
+	if (!author) return null
+	return author.startsWith('custom-') ? author.slice('custom-'.length) || null : author
 }
 
 /** What the store says about one org's key for a provider. Plaintext only on `ok`. */
 export type ByokKeyState =
-	| { status: 'ok'; apiKey: string }
+	| { status: 'ok'; apiKey: string; gatewayId?: string | null; baseUrl?: string | null }
 	| { status: 'missing' }
 	| { status: 'revoked' }
 	| { status: 'invalid'; detail?: string }
@@ -56,7 +61,12 @@ function byokMessage(
 	provider: ByokProvider,
 	status: Exclude<ByokKeyState['status'], 'ok'>,
 ): string {
-	const label = provider[0].toUpperCase() + provider.slice(1)
+	const label =
+		provider === 'minimax'
+			? 'MiniMax'
+			: provider.length > 0
+				? provider[0].toUpperCase() + provider.slice(1)
+				: 'Provider'
 	switch (status) {
 		case 'missing':
 			return `No ${label} API key is set for this organization. Add one in Settings, or switch to a Workers AI model.`
@@ -68,7 +78,15 @@ function byokMessage(
 }
 
 /** A resolved leg: credits (no key needed) or a BYOK leg carrying its plaintext key. */
-export type ByokLeg = { kind: 'credits' } | { kind: 'byok'; provider: ByokProvider; apiKey: string }
+export type ByokLeg =
+	| { kind: 'credits' }
+	| {
+			kind: 'byok'
+			provider: ByokProvider
+			apiKey: string
+			gatewayId?: string | null
+			baseUrl?: string | null
+	  }
 
 /**
  * Resolves one model leg. Non-BYOK models are credits. A BYOK model fails closed: any state
@@ -79,7 +97,13 @@ export async function resolveByokLeg(modelId: string, lookup: ByokKeyLookup): Pr
 	if (!provider) return { kind: 'credits' }
 	const state = await lookup(provider)
 	if (state.status !== 'ok') throw new ByokError(provider, state.status)
-	return { kind: 'byok', provider, apiKey: state.apiKey }
+	return {
+		kind: 'byok',
+		provider,
+		apiKey: state.apiKey,
+		...(state.gatewayId ? { gatewayId: state.gatewayId } : {}),
+		...(state.baseUrl ? { baseUrl: state.baseUrl } : {}),
+	}
 }
 
 /** The vendor model id with the provider prefix stripped (`anthropic/claude-x` → `claude-x`). */
@@ -96,14 +120,34 @@ export function buildVendorModel(
 	provider: ByokProvider,
 	modelId: string,
 	apiKey: string,
+	baseUrl?: string | null,
 ): LanguageModelV4 {
 	const id = vendorModelId(modelId)
+	const customBaseUrl = baseUrl?.trim() || undefined
 	switch (provider) {
 		case 'anthropic':
-			return createAnthropic({ apiKey })(id)
+			return createAnthropic({ apiKey, ...(customBaseUrl && { baseURL: customBaseUrl }) })(id)
 		case 'openai':
-			return createOpenAI({ apiKey })(id)
+			return createOpenAI({ apiKey, ...(customBaseUrl && { baseURL: customBaseUrl }) })(id)
 		case 'google':
-			return createGoogleGenerativeAI({ apiKey })(id)
+			return createGoogleGenerativeAI({
+				apiKey,
+				...(customBaseUrl && { baseURL: customBaseUrl }),
+			})(id)
+		case 'minimax':
+			return createOpenAI({
+				apiKey,
+				baseURL: customBaseUrl ?? DEFAULT_MINIMAX_BASE_URL,
+			}).chat(id)
+		default:
+			// Custom providers default to OpenAI-compatible chat completions, or Anthropic when
+			// the custom base URL targets an Anthropic-compatible path.
+			if (customBaseUrl && /\/anthropic(?:\/|$)/i.test(customBaseUrl)) {
+				return createAnthropic({ apiKey, baseURL: customBaseUrl })(id)
+			}
+			return createOpenAI({
+				apiKey,
+				...(customBaseUrl && { baseURL: customBaseUrl }),
+			}).chat(id)
 	}
 }

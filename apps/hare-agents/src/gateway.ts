@@ -17,9 +17,12 @@ export const DEFAULT_GATEWAY_HEADERS: Record<string, string> = {
 	'cf-aig-collect-log-payload': 'false',
 }
 
-/** Returns the trimmed AI Gateway id, or undefined when unset, blank, or the catch-all `default`. */
-export function resolveGatewayId(env: { AI_GATEWAY_ID?: string }): string | undefined {
-	const id = env.AI_GATEWAY_ID?.trim()
+/** Returns the trimmed AI Gateway id (preferring `overrideGatewayId`), or undefined when unset, blank, or `default`. */
+export function resolveGatewayId(
+	env: { AI_GATEWAY_ID?: string },
+	overrideGatewayId?: string | null,
+): string | undefined {
+	const id = overrideGatewayId?.trim() || env.AI_GATEWAY_ID?.trim()
 	if (!id || id.toLowerCase() === 'default') return undefined
 	return id
 }
@@ -28,13 +31,14 @@ export function resolveGatewayId(env: { AI_GATEWAY_ID?: string }): string | unde
 export function buildAIOptions(input: {
 	binding: Ai
 	env: { AI_GATEWAY_ID?: string }
+	gatewayId?: string | null
 	requestTimeoutMs: number
 	metadata: Record<string, string | number | boolean | null | undefined>
 	eventId?: string
 	/** Pin upstream gateway retry attempts (e.g. `1` when Hare's fallback chain handles failover). */
 	maxAttempts?: 1 | 2 | 3 | 4 | 5
 }) {
-	const gatewayId = resolveGatewayId(input.env)
+	const gatewayId = resolveGatewayId(input.env, input.gatewayId)
 	return {
 		binding: input.binding,
 		...(gatewayId && {

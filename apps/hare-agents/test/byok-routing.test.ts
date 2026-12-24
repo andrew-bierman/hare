@@ -18,7 +18,12 @@ const ORG = 'org-1'
 beforeAll(async () => {
 	await seedOrg()
 	await env.DB.batch(
-		['anthropic/test-claude', 'openai/test-gpt', 'google/test-gemini'].map((id) =>
+		[
+			'anthropic/test-claude',
+			'openai/test-gpt',
+			'google/test-gemini',
+			'custom-minimax/MiniMax-M2.5',
+		].map((id) =>
 			env.DB.prepare(
 				`insert or replace into model_catalog
 					(id, kind, source, label, price, context_window, function_calling, efforts, fetched_at)
@@ -34,18 +39,23 @@ beforeAll(async () => {
 	)
 })
 
-const addKey = (provider: string, plaintext: string) =>
+const addKey = (
+	provider: string,
+	plaintext: string,
+	options?: { gatewayId?: string | null; baseUrl?: string | null },
+) =>
 	addOrgProviderKey(createDb(env.DB), {
 		organizationId: ORG,
 		provider,
 		plaintext,
 		kek: KEK,
+		...options,
 	})
 
 // Keys are org-1 state shared with other test files; remove them so a BYOK key
 // from one test never leaks into a credits-path test in another file.
 afterEach(async () => {
-	for (const provider of ['anthropic', 'openai', 'google']) {
+	for (const provider of ['anthropic', 'openai', 'google', 'minimax']) {
 		await deleteOrgProviderKey(createDb(env.DB), { organizationId: ORG, provider }).catch(() => {})
 	}
 })
@@ -95,5 +105,23 @@ describe('BYOK vendorKey request routing', () => {
 		expect(native[0]?.headers?.['x-api-key']).toBe('sk-ant-test-key')
 		// No Workers AI run() call: the turn never fell through to credits.
 		expect(result.runs.filter((r) => !r.url)).toHaveLength(0)
+	})
+
+	it('uses the provider gatewayId override (e.g. tern) when configured', async () => {
+		await addKey('anthropic', 'sk-ant-tern-key', { gatewayId: 'tern' })
+		const agentId = await byokAgent('anthropic/test-claude')
+		const result = await (await agent(agentId)).productionTurnRequestForTest()
+		expect(result.text).toBe('model:anthropic/test-claude')
+		expect(result.runs[0]?.url).toContain('/tern/anthropic/')
+	})
+
+	it('fails closed on missing minimax key for custom-minimax models', async () => {
+		await addKey('minimax', 'mm-revoked-key')
+		await revokeOrgProviderKey(createDb(env.DB), { organizationId: ORG, provider: 'minimax' })
+		const agentId = await byokAgent('custom-minimax/MiniMax-M2.5')
+		const result = await (await agent(agentId)).productionTurnRequestForTest()
+		expect(result.error).toMatch(/MiniMax/)
+		expect(result.error).toMatch(/revoked/)
+		expect(result.runs).toHaveLength(0)
 	})
 })

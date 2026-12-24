@@ -151,6 +151,8 @@ export const orgProviderKeys = sqliteTable(
 		createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
+		gatewayId: text('gateway_id'),
+		baseUrl: text('base_url'),
 	},
 	(t) => [
 		uniqueIndex('org_provider_keys_organization_provider_uidx').on(t.organizationId, t.provider),

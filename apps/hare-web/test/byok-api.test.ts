@@ -77,19 +77,43 @@ describe('BYOK provider-key HTTP routes', () => {
 			new Request(`${base}/anthropic`, {
 				method: 'PUT',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ apiKey: secret }),
+				body: JSON.stringify({
+					apiKey: secret,
+					gatewayId: 'tern',
+					baseUrl: 'https://api.minimax.io/v1',
+				}),
 			}),
 		)
 		expect(add.status).toBe(200)
-		const added = await add.json<{ provider: string; last4: string; status: string }>()
-		expect(added).toMatchObject({ provider: 'anthropic', last4: 'abcd', status: 'active' })
+		const added = await add.json<{
+			provider: string
+			last4: string
+			status: string
+			gatewayId: string | null
+			baseUrl: string | null
+		}>()
+		expect(added).toMatchObject({
+			provider: 'anthropic',
+			last4: 'abcd',
+			status: 'active',
+			gatewayId: 'tern',
+			baseUrl: 'https://api.minimax.io/v1',
+		})
 		expect(JSON.stringify(added)).not.toContain(secret)
 
 		const list = await api.handle(new Request(base))
 		expect(list.status).toBe(200)
-		const listed = await list.json<Array<{ provider: string; last4: string }>>()
+		const listed =
+			await list.json<
+				Array<{ provider: string; last4: string; gatewayId: string | null; baseUrl: string | null }>
+			>()
 		expect(listed).toHaveLength(1)
-		expect(listed[0]).toMatchObject({ provider: 'anthropic', last4: 'abcd' })
+		expect(listed[0]).toMatchObject({
+			provider: 'anthropic',
+			last4: 'abcd',
+			gatewayId: 'tern',
+			baseUrl: 'https://api.minimax.io/v1',
+		})
 		expect(JSON.stringify(listed)).not.toContain(secret)
 
 		const test = await api.handle(new Request(`${base}/anthropic/test`, { method: 'POST' }))
