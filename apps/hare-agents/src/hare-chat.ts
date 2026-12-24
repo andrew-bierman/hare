@@ -1661,6 +1661,8 @@ export class HareChat extends VoiceThink<Env> {
 				console.error('Delivering held webhook events on start failed', error),
 			)
 		}
+		// onStart is the input gate: a throw here drops the frame or alarm that woke the agent, so the
+		// schedule reconcile reports its own failures instead of raising them.
 		await this.#reconcileSchedulesOnStart()
 	}
 
@@ -2621,6 +2623,8 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	static readonly #SCHEDULE_GROUP = 'hare'
+	/** A throwaway group for checking one row at a time; it never keeps a job. */
+	static readonly #SCHEDULE_PROBE_GROUP = 'hare-validate'
 
 	#ensureSchedulesTable() {
 		this.sql`CREATE TABLE IF NOT EXISTS hare_schedules (
@@ -2664,23 +2668,95 @@ export class HareChat extends VoiceThink<Env> {
 		return declared
 	}
 
-	async #reconcileSchedules(def?: AgentDefinition) {
+	/**
+	 * Declares the enabled rows to the SDK, which rejects the whole set when any one row is invalid.
+	 * The default timezone is a plain string because the SDK resolves it again at every occurrence, and
+	 * every row that needs a zone stores its own.
+	 */
+	async #reconcileSchedules(defaultTimezone: string) {
 		await declareSchedules(this.scheduler, () => this.#declaredSchedulesSource(), {
 			group: HareChat.#SCHEDULE_GROUP,
-			defaultTimezone: def ? def.timezone : () => this.getDefaultTimezone(),
+			defaultTimezone,
 		})
 	}
 
+	/**
+	 * Re-arms the schedules when the agent wakes. It runs in onStart, where a throw drops the frame or
+	 * alarm that woke the agent, so it never throws and reads nothing from D1.
+	 */
 	async #reconcileSchedulesOnStart() {
-		const [table] = this.sql<{ name: string }>`
-			SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'hare_schedules'
-		`
-		if (!table) return
-		const count =
-			this.sql<{ n: number }>`SELECT COUNT(*) AS n FROM hare_schedules WHERE enabled = 1`.at(0)
-				?.n ?? 0
-		if (count === 0) return
-		await this.#reconcileSchedules()
+		try {
+			const [table] = this.sql<{ name: string }>`
+				SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'hare_schedules'
+			`
+			if (!table) return
+			const count =
+				this.sql<{ n: number }>`SELECT COUNT(*) AS n FROM hare_schedules WHERE enabled = 1`.at(0)
+					?.n ?? 0
+			if (count === 0) return
+			try {
+				await this.#reconcileSchedules(DEFAULTS.timezone)
+			} catch (error) {
+				console.error('Reconciling scheduled tasks on start failed, checking each one', error)
+				await this.#disableRejectedSchedules()
+				await this.#reconcileSchedules(DEFAULTS.timezone).catch((again: unknown) => {
+					// No single row was at fault: keep them enabled and show the owner why none is armed.
+					const message = again instanceof Error ? again.message : String(again)
+					this.sql`UPDATE hare_schedules SET last_error = ${message} WHERE enabled = 1`
+					throw again
+				})
+			}
+		} catch (error) {
+			console.error('Reconciling scheduled tasks on start failed', error)
+		}
+	}
+
+	/**
+	 * Finds the rows the SDK rejects by declaring each alone, and turns them off with the reason. One
+	 * bad row would otherwise stop every schedule, and the SDK's error does not name it. The flag is
+	 * durable because the SDK reads the rows again at every occurrence; turning a row back on goes
+	 * through `updateScheduledTask`, which validates it.
+	 */
+	async #disableRejectedSchedules() {
+		const problemWith = (row: { id: string; schedule: string; timezone: string | null }) =>
+			declareSchedules(
+				this.scheduler,
+				{
+					[row.id]: {
+						schedule: row.schedule as DeclaredScheduleExpression,
+						...(row.timezone ? { timezone: row.timezone } : {}),
+						run: async () => {},
+					},
+				},
+				{ group: HareChat.#SCHEDULE_PROBE_GROUP, defaultTimezone: DEFAULTS.timezone },
+			).then(
+				() => null,
+				(error: unknown) => (error instanceof Error ? error.message : String(error)),
+			)
+		try {
+			// A known-good schedule goes first. If that is rejected too, the failure is not about any
+			// row (storage, the alarm), so no row is turned off for it.
+			const controlFails = async () =>
+				(await problemWith({ id: 'control', schedule: 'every 1 hour', timezone: null })) !== null
+			if (await controlFails()) return
+			const rows = this.sql<{ id: string; schedule: string; timezone: string | null }>`
+				SELECT id, schedule, timezone FROM hare_schedules WHERE enabled = 1`
+			for (const row of rows) {
+				const problem = await problemWith(row)
+				if (problem === null) continue
+				// Checked again after each rejection, so a failure that began midway is not blamed on a row.
+				if (await controlFails()) return
+				console.error(`Scheduled task ${row.id} disabled on start: ${problem}`)
+				this.sql`UPDATE hare_schedules SET enabled = 0,
+					last_error = ${`Schedule disabled: ${problem}`}, updated_at = ${Date.now()}
+					WHERE id = ${row.id}`
+			}
+		} finally {
+			// An empty declaration cancels whatever the checks armed in the throwaway group.
+			await declareSchedules(this.scheduler, {}, { group: HareChat.#SCHEDULE_PROBE_GROUP }).catch(
+				(error: unknown) => console.error('Clearing the schedule check group failed', error),
+			)
+		}
 	}
 
 	#armedSchedulesById() {
@@ -2775,7 +2851,7 @@ export class HareChat extends VoiceThink<Env> {
 			.sql`INSERT INTO hare_schedules (id, name, prompt, schedule, timezone, enabled, created_at, updated_at)
 			VALUES (${id}, ${name}, ${prompt}, ${schedule}, ${timezone}, 1, ${now}, ${now})`
 		try {
-			await this.#reconcileSchedules(def)
+			await this.#reconcileSchedules(def.timezone)
 		} catch (error) {
 			this.sql`DELETE FROM hare_schedules WHERE id = ${id}`
 			throw error
@@ -2841,18 +2917,22 @@ export class HareChat extends VoiceThink<Env> {
 				: input.timezone !== undefined
 					? input.timezone.trim() || def.timezone
 					: row.timezone || def.timezone
+		// A task armed afresh (turned on, or given a new time) no longer has the problem last recorded.
+		const rearmed =
+			enabled && (row.enabled !== 1 || schedule !== row.schedule || timezone !== row.timezone)
 		const now = Date.now()
 		this.sql`UPDATE hare_schedules SET name = ${name}, prompt = ${prompt}, schedule = ${schedule},
 			timezone = ${timezone}, enabled = ${enabled ? 1 : 0}, updated_at = ${now}
 			WHERE id = ${row.id}`
 		try {
-			await this.#reconcileSchedules(def)
+			await this.#reconcileSchedules(def.timezone)
 		} catch (error) {
 			this.sql`UPDATE hare_schedules SET name = ${row.name}, prompt = ${row.prompt},
 				schedule = ${row.schedule}, timezone = ${row.timezone}, enabled = ${row.enabled}
 				WHERE id = ${row.id}`
 			throw error
 		}
+		if (rearmed) this.sql`UPDATE hare_schedules SET last_error = NULL WHERE id = ${row.id}`
 		const armed = enabled ? this.#armedSchedulesById().get(row.id) : undefined
 		return {
 			id: row.id,
@@ -2863,7 +2943,7 @@ export class HareChat extends VoiceThink<Env> {
 			enabled,
 			nextRunAt: armed?.nextRunAt ?? null,
 			lastRunAt: row.lastRunAt,
-			lastError: row.lastError,
+			lastError: rearmed ? null : row.lastError,
 		}
 	}
 
@@ -2876,7 +2956,7 @@ export class HareChat extends VoiceThink<Env> {
 		const [row] = this.sql<{ id: string }>`SELECT id FROM hare_schedules WHERE id = ${input.id}`
 		if (!row) throw new Error('No such scheduled task.')
 		this.sql`DELETE FROM hare_schedules WHERE id = ${row.id}`
-		await this.#reconcileSchedules(loaded.def)
+		await this.#reconcileSchedules(loaded.def.timezone)
 		return { deleted: true }
 	}
 
