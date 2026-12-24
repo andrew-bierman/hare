@@ -1,0 +1,157 @@
+import XCTest
+
+/// Chat and agent settings flows: consent gate, composer, stub reply, and AgentSettingsView.
+final class ChatAgentUITests: XCTestCase {
+	@MainActor
+	func testChatConsentDeclineKeepsSendingOffAndReviewReopens() throws {
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "NO"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+
+		let consentTitle = app.navigationBars["AI Data Sharing"]
+		XCTAssertTrue(
+			consentTitle.waitForExistence(timeout: 10),
+			"First chat open should present the AI data-sharing consent sheet")
+		XCTAssertTrue(
+			elementLabeled("Privacy Policy", in: app).waitForExistence(timeout: 5),
+			"Consent sheet should link to the privacy policy")
+		let agree = app.buttons["Agree and Continue"]
+		let notNow = app.buttons["Not Now"]
+		scrollSheetToVisible(notNow, in: app)
+		XCTAssertTrue(agree.exists, "Consent sheet should offer Agree")
+		XCTAssertTrue(notNow.exists && notNow.isHittable, "Consent sheet should offer Not Now")
+
+		notNow.tap()
+		XCTAssertTrue(waitForDisappearance(of: consentTitle, timeout: 8), "Declining should dismiss the sheet")
+		XCTAssertTrue(
+			app.staticTexts["Chat and voice are off"].waitForExistence(timeout: 5),
+			"Declining should keep the chat-disabled banner visible")
+		XCTAssertTrue(app.buttons["Review"].exists, "Banner should offer Review")
+
+		let send = app.buttons["Send"]
+		XCTAssertTrue(send.waitForExistence(timeout: 5), "Composer should show its Send button")
+		XCTAssertFalse(send.isEnabled, "Send should stay disabled without consent")
+
+		let composer = waitForMessageComposer(in: app)
+		XCTAssertTrue(composer.exists, "Composer field should be present")
+		focusAndType("Blocked message", into: composer, in: app)
+		XCTAssertFalse(send.isEnabled, "Typing without consent should not enable Send")
+
+		app.buttons["Review"].tap()
+		XCTAssertTrue(consentTitle.waitForExistence(timeout: 8), "Review should reopen the consent sheet")
+		let agreeAgain = app.buttons["Agree and Continue"]
+		let notNowAgain = app.buttons["Not Now"]
+		scrollSheetToVisible(notNowAgain, in: app)
+		XCTAssertTrue(agreeAgain.exists, "Reopened consent sheet should offer Agree")
+		XCTAssertTrue(notNowAgain.exists && notNowAgain.isHittable, "Reopened consent sheet should offer Not Now")
+		notNowAgain.tap()
+		XCTAssertTrue(
+			app.staticTexts["Chat and voice are off"].waitForExistence(timeout: 5),
+			"Declining again should keep the banner")
+		XCTAssertFalse(send.isEnabled, "Send should still be disabled after declining again")
+	}
+
+	@MainActor
+	func testChatAcceptanceSendsMessageAndShowsStubReply() throws {
+		let app = launchSignedInApp()
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		agreeToAIConsentIfNeeded(in: app)
+
+		let composer = waitForMessageComposer(in: app)
+		XCTAssertTrue(composer.exists, "Chat should show the message composer")
+		let send = app.buttons["Send"]
+		XCTAssertTrue(send.exists, "Chat should show Send")
+		XCTAssertFalse(send.isEnabled, "Send should be disabled while the draft is empty")
+
+		focusAndType("Hello stub", into: composer, in: app)
+		XCTAssertTrue(waitForEnabled(send, timeout: 8), "Send should enable once signed-in, consented, and connected")
+		RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+		send.tap()
+		XCTAssertTrue(waitForDisabled(send, timeout: 8), "Send should disable again after the draft is sent")
+
+		let reply = app.descendants(matching: .any)
+			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello from the", "Hello from the"))
+			.firstMatch
+		let userMessage = app.descendants(matching: .any)
+			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello stub", "Hello stub"))
+			.firstMatch
+		// Pull the thread back into view (and dismiss the keyboard) before asserting on the rows.
+		revealThreadMessages(in: app)
+		if !reply.waitForExistence(timeout: 4) {
+			revealThreadMessages(in: app)
+		}
+		XCTAssertTrue(
+			reply.waitForExistence(timeout: 8),
+			"StubChatSocket should deliver the assistant reply into the thread")
+		XCTAssertTrue(userMessage.waitForExistence(timeout: 5), "The user message should stay in the thread")
+	}
+
+	@MainActor
+	func testAgentSettingsReachableAndInteractive() throws {
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+
+		let settingsButton = app.navigationBars["Assistant"].buttons["Settings"]
+		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8), "Chat should expose the Settings action")
+		settingsButton.tap()
+
+		let settingsNav = app.navigationBars["Assistant Settings"]
+		XCTAssertTrue(settingsNav.waitForExistence(timeout: 10), "Settings sheet should open")
+		XCTAssertTrue(
+			app.segmentedControls.buttons["Model"].waitForExistence(timeout: 10),
+			"Settings should render the spec's Model page")
+
+		let save = app.buttons["Save"]
+		XCTAssertTrue(save.exists, "Owner should see Save in AgentSettingsView")
+		XCTAssertFalse(save.isEnabled, "Save should be disabled before edits")
+
+		let toolsPage = app.segmentedControls.buttons["Tools"]
+		XCTAssertTrue(toolsPage.waitForExistence(timeout: 8), "Settings should offer the Tools page")
+		toolsPage.tap()
+		let webSearch = app.switches["Web search"]
+		XCTAssertTrue(webSearch.waitForExistence(timeout: 8), "Tools page should render the Web search toggle")
+		XCTAssertTrue(webSearch.isEnabled, "Owner should be able to edit Web search")
+		// SwiftUI exposes the Toggle row as a Switch wrapping a nested Switch for the actual control.
+		// Tapping the outer row center hits the label; tap the nested control at the trailing edge.
+		let webSearchControl = webSearch.switches.firstMatch
+		if webSearchControl.waitForExistence(timeout: 2) {
+			webSearchControl.tap()
+		} else {
+			webSearch.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+		}
+		XCTAssertTrue(waitForEnabled(save, timeout: 8), "Editing a setting should enable Save")
+		save.tap()
+		XCTAssertTrue(waitForDisabled(save, timeout: 10), "Save should disable again after the version is saved")
+
+		let more = app.navigationBars["Assistant Settings"].buttons["More"]
+		XCTAssertTrue(more.waitForExistence(timeout: 8), "Settings should expose the More menu")
+		more.tap()
+		let memory = menuItemLabeled("Your Memory", in: app, timeout: 8)
+		XCTAssertTrue(memory.waitForExistence(timeout: 8), "More menu should offer Your Memory")
+		memory.tap()
+
+		let memoryNav = app.navigationBars["Your Memory"]
+		XCTAssertTrue(memoryNav.waitForExistence(timeout: 8), "Your Memory sheet should open")
+		let memoryDone = app.navigationBars["Your Memory"].buttons["Done"]
+		XCTAssertTrue(memoryDone.waitForExistence(timeout: 5), "Memory sheet should have Done")
+		memoryDone.tap()
+		XCTAssertTrue(waitForDisappearance(of: memoryNav, timeout: 8), "Done should close the memory sheet")
+
+		XCTAssertTrue(settingsNav.waitForExistence(timeout: 8), "Settings should remain open after closing memory")
+		app.navigationBars["Assistant Settings"].buttons["Done"].tap()
+		XCTAssertTrue(waitForDisappearance(of: settingsNav, timeout: 8), "Done should close AgentSettingsView")
+		XCTAssertTrue(app.navigationBars["Assistant"].waitForExistence(timeout: 8), "Should return to the chat")
+		XCTAssertTrue(waitForMessageComposer(in: app, timeout: 5).exists, "Chat composer should still be there")
+	}
+}
