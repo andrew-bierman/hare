@@ -56,7 +56,7 @@ final class ChatAgentUITests: XCTestCase {
 
 	@MainActor
 	func testChatAcceptanceSendsMessageAndShowsStubReply() throws {
-		let app = launchSignedInApp()
+		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "NO"])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -72,6 +72,7 @@ final class ChatAgentUITests: XCTestCase {
 
 		focusAndType("Hello stub", into: composer, in: app)
 		XCTAssertTrue(waitForEnabled(send, timeout: 8), "Send should enable once signed-in, consented, and connected")
+		RunLoop.current.run(until: Date().addingTimeInterval(0.4))
 		send.tap()
 		XCTAssertTrue(waitForDisabled(send, timeout: 8), "Send should disable again after the draft is sent")
 
