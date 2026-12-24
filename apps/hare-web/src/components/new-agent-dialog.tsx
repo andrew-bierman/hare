@@ -43,6 +43,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { agentsQuery, createAgentRequest, newAgentOptionsQuery } from '@/lib/agent-queries'
+import { customModelCandidate } from '@/lib/byok'
 import { formatTokenPrice } from '@/lib/format'
 import { modelSourceLabel } from '@/lib/model-source'
 import { browserTimeZone } from '@/lib/usage'
@@ -224,9 +225,18 @@ type Model = { id: string; label: string; price: { input: number; output: number
 // shadcn Combobox: Popover + Command.
 function ModelCombobox(props: { models: Model[]; value: string; onChange: (id: string) => void }) {
 	const [open, setOpen] = useState(false)
+	const [search, setSearch] = useState('')
 	const selected = props.models.find((m) => m.id === props.value)
+	const customCandidate = customModelCandidate(search, props.models)
 	return (
-		<Popover open={open} onOpenChange={setOpen} modal>
+		<Popover
+			open={open}
+			onOpenChange={(next) => {
+				setOpen(next)
+				if (!next) setSearch('')
+			}}
+			modal
+		>
 			<PopoverTrigger asChild>
 				<Button
 					id="agent-model"
@@ -235,15 +245,48 @@ function ModelCombobox(props: { models: Model[]; value: string; onChange: (id: s
 					aria-expanded={open}
 					className="w-full justify-between font-normal"
 				>
-					<span className="truncate">{selected ? selected.label : 'Select a model'}</span>
+					<span className="truncate">
+						{selected ? selected.label : props.value || 'Select a model'}
+					</span>
 					<ChevronsUpDownIcon className="shrink-0 opacity-50" />
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
 				<Command>
-					<CommandInput placeholder="Search models..." className="text-base md:text-sm" />
+					<CommandInput
+						placeholder="Search or enter model ID..."
+						value={search}
+						onValueChange={setSearch}
+						className="text-base md:text-sm"
+					/>
 					<CommandList>
-						<CommandEmpty>No model found.</CommandEmpty>
+						<CommandEmpty>{customCandidate ? null : 'No model found.'}</CommandEmpty>
+						{customCandidate && (
+							<CommandGroup>
+								<CommandItem
+									key={`custom:${customCandidate}`}
+									value={customCandidate}
+									keywords={[search]}
+									onSelect={() => {
+										props.onChange(customCandidate)
+										setSearch('')
+										setOpen(false)
+									}}
+								>
+									<div className="flex min-w-0 flex-1 flex-col">
+										<span className="truncate">Use custom model: {customCandidate}</span>
+										<span className="truncate text-xs text-muted-foreground">Custom model ID</span>
+									</div>
+									<CheckIcon
+										className={
+											customCandidate === props.value
+												? 'ml-auto shrink-0'
+												: 'ml-auto shrink-0 opacity-0'
+										}
+									/>
+								</CommandItem>
+							</CommandGroup>
+						)}
 						<CommandGroup>
 							{props.models.map((model) => (
 								<CommandItem

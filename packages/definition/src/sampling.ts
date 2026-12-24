@@ -24,6 +24,19 @@ export function modelProviderOf(modelId: string): ModelProvider {
 	return 'other'
 }
 
+/** Providers that take a customer key (known vendors or any custom provider). Workers AI (`@cf/*`) never does. */
+export type ByokProvider = 'anthropic' | 'openai' | 'google' | 'minimax' | (string & {})
+
+/** The provider a model id takes a BYOK key for, or null for Workers AI / unprefixed models. */
+export function byokProviderOf(modelId: string): ByokProvider | null {
+	if (modelProviderOf(modelId) === 'workers-ai') return null
+	const slash = modelId.indexOf('/')
+	if (slash <= 0) return null
+	const author = modelId.slice(0, slash).toLowerCase()
+	if (!author) return null
+	return author.startsWith('custom-') ? author.slice('custom-'.length) || null : author
+}
+
 /** Effective prompt-caching mode for a model and session-affinity setting. */
 export const PROMPT_CACHING_MODES = [
 	'replica-affinity',

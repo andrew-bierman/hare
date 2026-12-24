@@ -17,23 +17,12 @@ import { createAnthropic } from '@ai-sdk/anthropic'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
 import type { LanguageModelV4 } from '@ai-sdk/provider'
-import { modelProviderOf } from '@hare/definition'
+import { type ByokProvider, byokProviderOf } from '@hare/definition'
+
+export { type ByokProvider, byokProviderOf }
 
 /** Default OpenAI-compatible MiniMax API base URL when no custom `baseUrl` is configured. */
 export const DEFAULT_MINIMAX_BASE_URL = 'https://api.minimax.io/v1'
-
-/** Providers that take a customer key (known vendors or any custom provider). Workers AI (`@cf/*`) never does. */
-export type ByokProvider = 'anthropic' | 'openai' | 'google' | 'minimax' | (string & {})
-
-/** The provider a model id takes a BYOK key for, or null for Workers AI / unprefixed models. */
-export function byokProviderOf(modelId: string): ByokProvider | null {
-	if (modelProviderOf(modelId) === 'workers-ai') return null
-	const slash = modelId.indexOf('/')
-	if (slash <= 0) return null
-	const author = modelId.slice(0, slash).toLowerCase()
-	if (!author) return null
-	return author.startsWith('custom-') ? author.slice('custom-'.length) || null : author
-}
 
 /** What the store says about one org's key for a provider. Plaintext only on `ok`. */
 export type ByokKeyState =

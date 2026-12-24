@@ -11,7 +11,7 @@ import {
 	saveAgentVersionOp,
 	type Principal,
 } from '@hare/core'
-import { createDb } from '@hare/data'
+import { addOrgProviderKey, createDb } from '@hare/data'
 import { agents, modelCatalog } from '@hare/data/schema'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
@@ -327,5 +327,54 @@ describe('agent export/import', () => {
 			expect((importError as OperationError).status).toBe((saveError as OperationError).status)
 			expect((importError as OperationError).message).toBe((saveError as OperationError).message)
 		}
+	})
+
+	it('preserves and imports custom BYOK models when the target org has an active matching key', async () => {
+		const kek = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8='
+		const { organizationId, principal } = await owner('export-byok-custom@example.com')
+		const definition = {
+			name: 'BYOK Import',
+			model: {
+				id: 'custom-myproxy/custom-chat',
+				fallbackId: 'custom-myproxy/custom-fallback',
+			},
+			instructions: 'Be helpful.',
+			voice: {
+				tts: { model: TTS_MODEL, speaker: 'asteria' },
+				stt: { model: STT_MODEL },
+			},
+		}
+
+		// Without a key, previewImport swaps the unknown model to the catalog default.
+		const swappedPreview = await invoke(
+			previewImportOp,
+			{ db },
+			principal,
+			{ definition },
+			organizationId,
+		)
+		expect(swappedPreview.definition.model.id).toBe(CHAT_MODEL)
+		expect(swappedPreview.notices.some((n) => n.kind === 'model-swapped')).toBe(true)
+
+		// With an active key, preview and import keep the custom BYOK models without swapping.
+		await addOrgProviderKey(db, {
+			organizationId,
+			provider: 'myproxy',
+			plaintext: 'sk-myproxy-import',
+			kek,
+		})
+		const byokPreview = await invoke(
+			previewImportOp,
+			{ db },
+			principal,
+			{ definition },
+			organizationId,
+		)
+		expect(byokPreview.definition.model.id).toBe('custom-myproxy/custom-chat')
+		expect(byokPreview.definition.model.fallbackId).toBe('custom-myproxy/custom-fallback')
+		expect(byokPreview.notices.some((n) => n.kind === 'model-swapped')).toBe(false)
+
+		const imported = await invoke(importAgentOp, { db }, principal, { definition }, organizationId)
+		expect(imported.definition.model.id).toBe('custom-myproxy/custom-chat')
 	})
 })

@@ -1557,7 +1557,11 @@ export class HareChat extends VoiceThink<Env> {
 	async #summarize(prompt: string): Promise<string> {
 		const loaded = this.#loaded
 		const fallback = (loaded?.def ?? DEFAULTS).model.fallbackId
-		if (loaded) {
+		const tracing = this.#tracingInstance
+		const fallbackByok = loaded
+			? (await this.#resolveByokLegs(loaded.row.organizationId, [fallback])).get(fallback)
+			: undefined
+		if (loaded && fallbackByok?.kind !== 'byok') {
 			const prices = await catalogPrices(createDb(this.env.DB), [fallback])
 			if (!prices.has(fallback)) {
 				throw new AgentUnavailableError(
@@ -1565,11 +1569,6 @@ export class HareChat extends VoiceThink<Env> {
 				)
 			}
 		}
-		const tracing = this.#tracingInstance
-		const byokLegs = loaded
-			? await this.#resolveByokLegs(loaded.row.organizationId, [fallback])
-			: new Map()
-		const fallbackByok = byokLegs.get(fallback)
 		const result = await generateText({
 			// Sampling shapes the agent's replies. A summary must not end at a user's stop sequence or output cap.
 			model: this.languageModel({
@@ -1613,7 +1612,10 @@ export class HareChat extends VoiceThink<Env> {
 		const gatewayLogId = gatewayLogIdOf(result.providerMetadata)
 		const billing = await this.#billingFor(loaded, [answeredBy])
 		const price = billing.prices.get(answeredBy) as TokenPrice | undefined
-		if (!price) {
+		const byok =
+			this.#byokCache.get(answeredBy)?.kind === 'byok' ||
+			this.#byokCache.get(model)?.kind === 'byok'
+		if (!price && !byok) {
 			console.error(`No catalog price for ${answeredBy}; compaction not charged`)
 			return
 		}
@@ -1621,11 +1623,12 @@ export class HareChat extends VoiceThink<Env> {
 		await this.#charge(loaded, {
 			meter: 'compaction',
 			ref: `compaction:${crypto.randomUUID()}:0:compaction`,
-			cost: tokenCost(usageOf(result.usage), price),
+			cost: price ? tokenCost(usageOf(result.usage), price) : exactCost([]),
 			billing,
 			model: answeredBy,
 			...(gatewayLogId && { gatewayLogId }),
 			...(turn && { turn }),
+			...(byok && { credential: 'byok' as const }),
 		})
 	}
 
@@ -2966,12 +2969,19 @@ export class HareChat extends VoiceThink<Env> {
 		const decision = await this.#gate(loaded, origin)
 		if (decision.action === 'refuse') throw new SpendRefusedError(decision.refusal)
 		const turnModelId = decision.downgraded ? def.model.fallbackId : def.model.id
-		const { markupBps: bps, prices } = await this.#billingFor(loaded, [
-			def.model.id,
-			def.model.fallbackId,
+		const checkFallback = !decision.downgraded && def.model.fallbackId !== turnModelId
+		const [{ markupBps: bps, prices }, byokLegs] = await Promise.all([
+			this.#billingFor(loaded, [def.model.id, def.model.fallbackId]),
+			// Resolve BYOK legs fail-closed before any model call: a missing, revoked, or invalid
+			// key throws here, so the turn never falls through to Unified Billing credits.
+			this.#resolveByokLegs(row.organizationId, [
+				turnModelId,
+				...(checkFallback ? [def.model.fallbackId] : []),
+			]),
 		])
-		// No unmetered spend: refuse the turn if the selected model has no catalog price.
-		if (!prices.has(turnModelId)) {
+		const turnByok = byokLegs.get(turnModelId)?.kind === 'byok'
+		// No unmetered spend: refuse the turn if the selected model has no catalog price and no BYOK key.
+		if (!prices.has(turnModelId) && !turnByok) {
 			throw new AgentUnavailableError(
 				`Model ${turnModelId} has no catalog price and cannot run turns.`,
 			)
@@ -2982,16 +2992,8 @@ export class HareChat extends VoiceThink<Env> {
 			modelId: turnModelId,
 			byokModelIds: new Set(),
 		}
-		const allowFallback =
-			!decision.downgraded &&
-			def.model.fallbackId !== turnModelId &&
-			prices.has(def.model.fallbackId)
-		// Resolve BYOK legs fail-closed before any model call: a missing, revoked, or invalid
-		// key throws here, so the turn never falls through to Unified Billing credits.
-		const byokLegs = await this.#resolveByokLegs(row.organizationId, [
-			turnModelId,
-			...(allowFallback ? [def.model.fallbackId] : []),
-		])
+		const fallbackByok = byokLegs.get(def.model.fallbackId)?.kind === 'byok'
+		const allowFallback = checkFallback && (prices.has(def.model.fallbackId) || fallbackByok)
 		const byokOf = (id: string): ModelSpec['byok'] | undefined => {
 			const leg = byokLegs.get(id)
 			return leg?.kind === 'byok'
@@ -3102,13 +3104,13 @@ export class HareChat extends VoiceThink<Env> {
 		if (turn && loaded && billing) {
 			const model = answeredBy ?? billing.modelId
 			const price = billing.prices.get(model) as TokenPrice | undefined
-			if (price) {
-				const byok = billing.byokModelIds.has(model)
+			const byok = billing.byokModelIds.has(model)
+			if (price || byok) {
 				const charged = this.#charge(loaded, {
 					// BYOK steps pay the platform fee, not token markup.
 					meter: byok ? 'byok_fee' : 'tokens',
 					ref: `${turn}:${step}:${byok ? 'byok_fee' : 'tokens'}`,
-					cost: tokenCost(usageOf(ctx.usage), price),
+					cost: price ? tokenCost(usageOf(ctx.usage), price) : exactCost([]),
 					billing,
 					turn,
 					step,

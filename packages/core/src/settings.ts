@@ -27,6 +27,7 @@ import { getTemplate, SETUP_STEPS } from '@hare/templates'
 import { and, eq, inArray, max } from 'drizzle-orm'
 import { z } from 'zod'
 import { ensureCatalogFresh } from './agents'
+import { activeByokProvidersForOrg, isByokCustomModelAllowed } from './byok-models'
 import { defineOperation, type OperationDeps, OperationError, type OrgRole } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput, SaveAgentInput } from './schemas'
 
@@ -197,31 +198,39 @@ export async function saveAgentVersion(options: {
 	const bad = (message: string) => new OperationError('BAD_REQUEST', message)
 
 	const chat = catalog.chat.find((m) => m.id === def.model.id)
-	if (!chat) throw bad('That chat model is not offered.')
 	const fallback = catalog.chat.find((m) => m.id === def.model.fallbackId)
-	if (!fallback) throw bad('That fallback model is not offered.')
+	const activeByok =
+		!chat || !fallback ? await activeByokProvidersForOrg(options.db, options.organizationId) : null
+	if (!chat && !isByokCustomModelAllowed(def.model.id, activeByok ?? new Set())) {
+		throw bad('That chat model is not offered.')
+	}
+	if (!fallback && !isByokCustomModelAllowed(def.model.fallbackId, activeByok ?? new Set())) {
+		throw bad('That fallback model is not offered.')
+	}
 	if (def.responseSchema !== null) {
 		const validated = validateResponseSchema(def.responseSchema)
 		if (!validated.ok) throw bad(`Response schema: ${validated.error}`)
 		const structuredOk = (m: { supportsStructuredOutput?: boolean | null; id: string }) =>
 			m.supportsStructuredOutput === true || supportsStructuredOutput(m.id)
-		if (!structuredOk(chat)) {
-			throw bad(`${chat.label} does not support structured output (responseSchema).`)
-		}
-		if (!structuredOk(fallback)) {
+		if (!structuredOk(chat ?? { id: def.model.id, supportsStructuredOutput: null })) {
 			throw bad(
-				`Fallback model ${fallback.label} does not support structured output (responseSchema).`,
+				`${chat?.label ?? def.model.id} does not support structured output (responseSchema).`,
+			)
+		}
+		if (!structuredOk(fallback ?? { id: def.model.fallbackId, supportsStructuredOutput: null })) {
+			throw bad(
+				`Fallback model ${fallback?.label ?? def.model.fallbackId} does not support structured output (responseSchema).`,
 			)
 		}
 	}
 	const effort = def.model.reasoningEffort
-	if (effort !== 'provider-default' && !chat.efforts.includes(effort))
+	if (effort !== 'provider-default' && chat && !chat.efforts.includes(effort))
 		throw bad(`${chat.label} does not take reasoning effort "${effort}".`)
 	const samplingIssue = samplingProblem({
 		modelId: def.model.id,
-		label: chat.label,
-		contextWindow: chat.contextWindow,
-		maxOutputTokens: chat.maxOutputTokens,
+		label: chat?.label ?? def.model.id,
+		contextWindow: chat?.contextWindow ?? null,
+		maxOutputTokens: chat?.maxOutputTokens ?? null,
 		sampling: def.model.sampling,
 		providerOptions: def.model.providerOptions,
 	})
@@ -380,16 +389,26 @@ export const getAgentSettingsSpecOp = defineOperation({
 			tts: tts.map(toCatalogModel),
 			stt: stt.map(toCatalogModel),
 		}
-		const [billing] = await ctx.db
-			.select({ timezone: orgBilling.timezone })
-			.from(orgBilling)
-			.where(eq(orgBilling.organizationId, org.id))
-			.limit(1)
+		const [[billing], activeByokProviders] = await Promise.all([
+			ctx.db
+				.select({ timezone: orgBilling.timezone })
+				.from(orgBilling)
+				.where(eq(orgBilling.organizationId, org.id))
+				.limit(1),
+			activeByokProvidersForOrg(ctx.db, org.id),
+		])
 		const orgTimezone = billing?.timezone && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
 		return {
 			agent,
 			canEdit,
-			spec: buildSettingsSpec({ definition, canEdit, sent, catalog, orgTimezone }),
+			spec: buildSettingsSpec({
+				definition,
+				canEdit,
+				sent,
+				catalog,
+				orgTimezone,
+				activeByokProviders,
+			}),
 		}
 	},
 })

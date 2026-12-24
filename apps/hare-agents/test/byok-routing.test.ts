@@ -3,7 +3,7 @@ import { addOrgProviderKey, createDb, deleteOrgProviderKey, revokeOrgProviderKey
 import { connectInstanceName } from '@hare/data/connect'
 import { getAgentByName } from 'agents'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { definition, seedAgent, seedOrg } from './helpers'
+import { ask, chargesOf, connect, definition, done, seedAgent, seedOrg, sendChat } from './helpers'
 import type { HareChat as TestHareChat } from './worker'
 
 const agent = (agentId: string) =>
@@ -123,5 +123,32 @@ describe('BYOK vendorKey request routing', () => {
 		expect(result.error).toMatch(/MiniMax/)
 		expect(result.error).toMatch(/revoked/)
 		expect(result.runs).toHaveLength(0)
+	})
+
+	it('runs an unpriced custom model ID (absent from model_catalog) when the org has an active BYOK key and charges 0 byok_fee', async () => {
+		await addKey('anthropic', 'sk-ant-custom-unpriced')
+		const unpricedModel = 'anthropic/claude-custom-unpriced'
+		const agentId = await byokAgent(unpricedModel, unpricedModel)
+		const reply = await ask(agentId, 'hello')
+		expect(reply).toBe('Hello from Hare.')
+
+		const charges = await chargesOf(agentId)
+		expect(charges).toHaveLength(1)
+		expect(charges[0]).toMatchObject({
+			meter: 'byok_fee',
+			microUsd: 0,
+			baseMicroUsd: 0,
+			model: unpricedModel,
+		})
+	})
+
+	it('refuses an unpriced custom model ID when the org has no BYOK key for its provider', async () => {
+		const agentId = await byokAgent('anthropic/claude-custom-unpriced')
+		const { ws, frames } = await connect(agentId)
+		const { request } = sendChat(ws, 'hello')
+		const endIdx = await done(frames, request)
+		ws.close()
+		const errorFrame = frames.slice(0, endIdx + 1).find((f) => f.error)
+		expect(String(errorFrame?.body ?? '')).toMatch(/has no catalog price/)
 	})
 })
