@@ -71,6 +71,7 @@ struct ChatView: View {
 					if !aiConsentAcknowledged {
 						AIDataSharingDisabledBanner { showsAIConsent = true }
 					}
+					McpConnectionsNotice(session: session)
 					ChatThread(session: session, agent: agent, aiConsentAcknowledged: aiConsentAcknowledged)
 				}
 			} else if noOrganization {
@@ -169,6 +170,117 @@ private struct AIDataSharingDisabledBanner: View {
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.background(.bar)
 	}
+}
+
+/// One line per configured MCP server this member still has to act on: sign in, retry a failed
+/// connection, or fix a refused URL. Nothing while every server is connected or still connecting.
+/// The sign-in opens in the browser; the agent's MCP broadcast removes the row once it finishes.
+private struct McpConnectionsNotice: View {
+	let session: ChatSession
+	@Environment(\.openURL) private var openURL
+	@State private var busyServer: String?
+
+	private var needing: [McpServerStatus] {
+		session.mcpServers.filter(\.needsAction)
+	}
+
+	var body: some View {
+		if !needing.isEmpty {
+			VStack(alignment: .leading, spacing: 8) {
+				Label(
+					needing.count == 1
+						? "One connected app needs you"
+						: "\(needing.count) connected apps need you",
+					systemImage: "powerplug"
+				)
+				.font(.callout.weight(.semibold))
+				ForEach(needing, id: \.name) { status in
+					HStack(alignment: .firstTextBaseline, spacing: 8) {
+						VStack(alignment: .leading, spacing: 2) {
+							Text(status.name)
+								.font(.callout.weight(.medium))
+							Text(mcpStateText(status))
+								.font(.caption)
+								.foregroundStyle(.secondary)
+						}
+						Spacer(minLength: 8)
+						control(for: status)
+					}
+					.padding(.horizontal, 10)
+					.padding(.vertical, 8)
+					.background(.background.secondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+					.overlay(
+						RoundedRectangle(cornerRadius: 10, style: .continuous)
+							.strokeBorder(.separator.opacity(0.35))
+					)
+				}
+			}
+			.padding(.horizontal)
+			.padding(.vertical, 8)
+			.frame(maxWidth: .infinity, alignment: .leading)
+			.background(.bar)
+		}
+	}
+
+	@ViewBuilder
+	private func control(for status: McpServerStatus) -> some View {
+		switch status.state {
+		case "authenticating":
+			Button("Connect", systemImage: "link") {
+				openAuthURL(status.authUrl)
+			}
+			.buttonStyle(.borderedProminent)
+			.controlSize(.small)
+			.disabled(mcpHTTPSURL(status.authUrl) == nil)
+		case "failed":
+			Button("Retry", systemImage: "arrow.clockwise") {
+				reconnect(status)
+			}
+			.buttonStyle(.bordered)
+			.controlSize(.small)
+			.disabled(busyServer == status.name)
+		case "rejected":
+			StatusBadge(text: "Refused", tint: .red)
+		default:
+			StatusBadge(text: "Connecting", tint: .secondary)
+		}
+	}
+
+	private func openAuthURL(_ raw: String?) {
+		guard let url = mcpHTTPSURL(raw) else { return }
+		_ = openURL(url)
+	}
+
+	private func reconnect(_ status: McpServerStatus) {
+		guard busyServer == nil else { return }
+		busyServer = status.name
+		Task {
+			await session.connectMcpServer(name: status.name)
+			busyServer = nil
+		}
+	}
+}
+
+/// Why a server is not usable yet, in the member's words; provider text stays plain text.
+private func mcpStateText(_ status: McpServerStatus) -> String {
+	switch status.state {
+	case "authenticating":
+		"Needs sign-in. Its tools stay hidden until you connect."
+	case "failed":
+		if let error = status.error, !error.isEmpty { "Failed: \(error)" } else { "Failed to connect." }
+	case "rejected":
+		if let error = status.error, !error.isEmpty { "Refused: \(error)" } else { "Hare refuses this server URL." }
+	default:
+		status.error ?? status.url
+	}
+}
+
+/// Only an https sign-in URL is ever opened.
+private func mcpHTTPSURL(_ raw: String?) -> URL? {
+	guard let raw, let url = URL(string: raw), url.scheme?.lowercased() == "https", url.host != nil else {
+		return nil
+	}
+	return url
 }
 
 private struct ChatThread: View {
