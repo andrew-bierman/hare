@@ -50,15 +50,15 @@ Leave `BETTER_AUTH_URL` and `HARE_WEB_ORIGIN` commented out in `.dev.vars` (see 
 
 ## Database
 
-Migrations live in `packages/data/migrations` and are generated from the Drizzle schema with `bun run db:generate`.
+Migrations live in `packages/data/migrations` and are generated from the Drizzle schema with `bun run db:generate`. `bun run db:check` verifies they match the schema and contain no data writes; `bun run db:sql-ratchet` verifies no stray remote D1 commands were added.
 
 ## Deploying
 
 Production deploys go through pull requests:
 
 1. Open a PR. CI (`.github/workflows/ci.yml`) runs lint, the format check, `db:check`, the raw SQL ratchet, typecheck and unit tests.
-2. If the change adds a D1 migration, apply it before merging by running the **Database Migration** workflow (`.github/workflows/db-migrate.yml`).
-3. Merge to `main`. Cloudflare Workers Builds deploys both Workers. Do not run `wrangler deploy` from a local shell.
+2. Merge to `main`. Cloudflare Workers Builds deploys both Workers. Do not run `wrangler deploy` from a local shell.
+3. Each Workers Builds deploy first runs `scripts/check-pending-migrations.sh`. Merging to `main` is the only production migration path: the gate lists pending migrations on `hare-db`, applies them in the build, and verifies none remain. A failure blocks the deploy; fix the cause and rerun the deploy. See [Deployment](deployment.md).
 
 Native builds are uploaded to TestFlight by `.github/workflows/hare-apple-testflight.yml`.
 

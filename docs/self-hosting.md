@@ -38,8 +38,8 @@ Every binding, var, and secret referenced in `apps/hare-web/wrangler.jsonc`, `ap
 
 | Name | Where | Required or optional | What breaks / what's hidden without it | Hosted-only? |
 | --- | --- | --- | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | `.github/workflows/db-migrate.yml:37` | Optional (CI only) | Automated remote D1 migration workflow won't run. Self-hosters can run `wrangler d1 migrations apply DB --remote` directly. | No (CI convenience) |
-| `CLOUDFLARE_ACCOUNT_ID` | `.github/workflows/db-migrate.yml:38` | Optional (CI only) | Same as above. | No (CI convenience) |
+| `CLOUDFLARE_API_TOKEN` | `scripts/check-pending-migrations.sh` (Workers Builds deploy gate) | Optional for manual deploys; required for Workers Builds | The deploy gate cannot list or apply remote D1 migrations, so the deploy stays blocked. Must have D1 edit permission for `hare-db`. Self-hosters deploying manually can run `wrangler d1 migrations apply DB --remote` directly. | No (Workers Builds convenience) |
+| `CLOUDFLARE_ACCOUNT_ID` | `scripts/check-pending-migrations.sh` (Workers Builds deploy gate) | Optional for manual deploys; required for Workers Builds | The deploy gate cannot run the remote D1 migration list/apply or Time Travel recovery check, so the deploy stays blocked. | No (Workers Builds convenience) |
 | `APP_STORE_CONNECT_API_KEY_ID` | `.github/workflows/hare-apple-testflight.yml:4` | Optional (iOS/macOS TestFlight) | Only used to upload `apps/hare-apple` to TestFlight. | Yes |
 | `APP_STORE_CONNECT_ISSUER_ID` | `.github/workflows/hare-apple-testflight.yml:5` | Optional (iOS/macOS TestFlight) | Same as above. | Yes |
 | `APP_STORE_CONNECT_API_KEY_BASE64` | `.github/workflows/hare-apple-testflight.yml:5` | Optional (iOS/macOS TestFlight) | Same as above. | Yes |
@@ -128,7 +128,7 @@ Self-hosting today (using `wrangler deploy` or Cloudflare Workers Builds):
    bun run --filter hare-web build
    bunx wrangler deploy -c apps/hare-web/wrangler.jsonc
    ```
-   *(Alternatively, connect your fork to Cloudflare Workers Builds with the build/deploy commands in [`docs/revamp/03-m1-plan.md`](revamp/03-m1-plan.md) §9.)*
+   *(Alternatively, connect your fork to Cloudflare Workers Builds with the build/deploy commands in [`docs/revamp/03-m1-plan.md`](revamp/03-m1-plan.md) §9. If you use Workers Builds on `main`, set `CLOUDFLARE_API_TOKEN` with D1 edit permission and `CLOUDFLARE_ACCOUNT_ID` as Workers Builds secrets: each deploy first runs `scripts/check-pending-migrations.sh`, which applies pending migrations to your D1 and blocks the deploy if any step fails.)*
 
 8. **First sign-in becomes admin:**
    - Sign in once on your deployed URL to create your user row.
