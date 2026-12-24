@@ -162,6 +162,17 @@ function responseSchemaNotice(context: LayoutContext): string {
 		: 'No response schema: non-chat turns answer with plain text. Edit it on the web.'
 }
 
+/**
+ * The scheduled tasks section's footer: who manages the tasks, and the time zone a task without its own runs
+ * in. The tasks themselves live in the agent instance, not the definition, so they are stated, not bound.
+ */
+function scheduledTasksFooter(context: LayoutContext): string {
+	const { schedules, timezone } = context.definition
+	return schedules.enabled
+		? `Recurring prompts the organization owner adds on the web. A task with no time zone of its own runs in the agent's time zone (${timezone}). The limits are checked when a task is added or edited.`
+		: 'Scheduled tasks are off: saved tasks stay but none run, and none can be added.'
+}
+
 /** The compaction section's footer: what Think actually runs for this definition (L1). */
 function compactionFooter(context: LayoutContext): string {
 	return compactionSummary(effectiveCompaction(context.definition.session))
@@ -426,6 +437,27 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						step: 500,
 					},
 					...APPROVAL_FIELDS,
+				],
+			},
+			{
+				title: 'Scheduled tasks',
+				footer: scheduledTasksFooter,
+				fields: [
+					{
+						path: 'schedules.enabled',
+						label: 'Scheduled tasks',
+						hint: 'Allow recurring scheduled tasks to run as metered event turns.',
+					},
+					{
+						path: 'schedules.maxPerAgent',
+						label: 'Max schedules per agent',
+						hint: 'Maximum number of scheduled tasks on this agent (1–50).',
+					},
+					{
+						path: 'schedules.minIntervalMinutes',
+						label: 'Minimum interval (minutes)',
+						hint: 'Shortest gap allowed between scheduled runs (1–60).',
+					},
 				],
 			},
 		],

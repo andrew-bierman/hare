@@ -1029,12 +1029,63 @@
 					"tools.approval.browser"
 				]
 			},
+			"schedules.enabled": {
+				"type": "Toggle",
+				"props": {
+					"label": "Scheduled tasks",
+					"hint": "Allow recurring scheduled tasks to run as metered event turns.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/schedules/enabled"
+					}
+				}
+			},
+			"schedules.maxPerAgent": {
+				"type": "Stepper",
+				"props": {
+					"label": "Max schedules per agent",
+					"hint": "Maximum number of scheduled tasks on this agent (1–50).",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/schedules/maxPerAgent"
+					},
+					"min": 1,
+					"max": 50,
+					"step": 1,
+					"scale": 1,
+					"integer": true
+				}
+			},
+			"schedules.minIntervalMinutes": {
+				"type": "Stepper",
+				"props": {
+					"label": "Minimum interval (minutes)",
+					"hint": "Shortest gap allowed between scheduled runs (1–60).",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/schedules/minIntervalMinutes"
+					},
+					"min": 1,
+					"max": 60,
+					"step": 1,
+					"scale": 1,
+					"integer": true
+				}
+			},
+			"section-tools-1": {
+				"type": "Section",
+				"props": {
+					"title": "Scheduled tasks",
+					"footer": "Recurring prompts the organization owner adds on the web. A task with no time zone of its own runs in the agent's time zone (UTC). The limits are checked when a task is added or edited."
+				},
+				"children": ["schedules.enabled", "schedules.maxPerAgent", "schedules.minIntervalMinutes"]
+			},
 			"page-tools": {
 				"type": "Page",
 				"props": {
 					"title": "Tools"
 				},
-				"children": ["section-tools-0"]
+				"children": ["section-tools-0", "section-tools-1"]
 			},
 			"voice.enabled": {
 				"type": "Toggle",
