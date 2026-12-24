@@ -15,8 +15,6 @@ import {
 	FlagIcon,
 	Loader2Icon,
 	MessageSquareIcon,
-	MicIcon,
-	MicOffIcon,
 	RefreshCwIcon,
 	SquareIcon,
 	TriangleAlertIcon,
@@ -67,6 +65,9 @@ import {
 } from '@/components/ai-elements/prompt-input'
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning'
 import { Shimmer } from '@/components/ai-elements/shimmer'
+import { Source, Sources, SourcesContent, SourcesTrigger } from '@/components/ai-elements/sources'
+import { SpeechInput } from '@/components/ai-elements/speech-input'
+import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion'
 import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool'
 import { ElicitationPrompts } from '@/components/elicitation-prompts'
 import { McpConnectionsNotice } from '@/components/mcp-connections'
@@ -81,14 +82,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { apiClient, unwrap } from '@/lib/api-client'
 import { registerDraftFlush } from '@/lib/app-version-client'
-import {
-	extractRecognitionTranscript,
-	getSpeechRecognitionCtor,
-	isSpeechRecognitionSupported,
-	isSpeechSynthesisSupported,
-	joinTranscript,
-	type SpeechRecognitionLike,
-} from '@/lib/browser-speech'
+import { isSpeechSynthesisSupported, joinTranscript } from '@/lib/browser-speech'
 import {
 	awaitingOutput,
 	chatBusy,
@@ -115,6 +109,11 @@ import { browserTimeZone } from '@/lib/usage'
 type AgentToolRun = ReturnType<ReturnType<typeof useAgentToolEvents>['getRunsForToolCall']>[number]
 
 const PAGE_SIZE = 50
+const STARTER_SUGGESTIONS = [
+	'What can you help me with?',
+	'Summarize what you know',
+	'Help me draft a plan',
+] as const
 
 export function Chat({ agentName, agentTimezone }: { agentName: string; agentTimezone?: string }) {
 	const hare = useHareAgent()
@@ -277,10 +276,6 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 	const retry = () => void regenerate()
 	const stop = () => void agent.stub.stopReply()
 
-	const dictation = useDictation({
-		getValue: () => inputRef.current,
-		setValue: setInput,
-	})
 	const speech = useReadAloud()
 
 	return (
@@ -316,8 +311,17 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 										<MessageSquareIcon />
 									</EmptyMedia>
 									<EmptyTitle>Start talking to {agentName}</EmptyTitle>
-									<EmptyDescription>Type a message below.</EmptyDescription>
+									<EmptyDescription>Type a message below or pick a starter.</EmptyDescription>
 								</EmptyHeader>
+								<Suggestions className="w-full flex-wrap justify-center pt-2">
+									{STARTER_SUGGESTIONS.map((suggestion) => (
+										<Suggestion
+											key={suggestion}
+											suggestion={suggestion}
+											onClick={(text) => void sendMessage({ text })}
+										/>
+									))}
+								</Suggestions>
 							</Empty>
 						)}
 					{shown.map((message) =>
@@ -406,7 +410,6 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 					onSubmit={({ text }) => {
 						const trimmed = text.trim()
 						if (!trimmed) return
-						dictation.stop()
 						// Sending stays open mid-reply: the agent queues the message behind it (L6).
 						void sendMessage({ text: trimmed })
 						clearInput()
@@ -422,22 +425,17 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 								stop()
 							}
 						}}
-						placeholder={dictation.listening ? 'Listening…' : `Message ${agentName}`}
+						placeholder={`Message ${agentName}`}
 						aria-label="Message"
 					/>
 					<PromptInputFooter className="justify-end">
-						{dictation.supported && (
-							<PromptInputButton
-								tooltip={dictation.listening ? 'Stop dictating' : 'Dictate message'}
-								variant={dictation.listening ? 'destructive' : 'ghost'}
-								aria-label={dictation.listening ? 'Stop dictating' : 'Dictate message'}
-								aria-pressed={dictation.listening}
-								onClick={dictation.toggle}
-							>
-								{dictation.listening ? <MicOffIcon /> : <MicIcon />}
-								{dictation.listening && <span className="text-xs">Listening…</span>}
-							</PromptInputButton>
-						)}
+						<SpeechInput
+							size="icon-sm"
+							aria-label="Dictate message"
+							onTranscriptionChange={(transcript) =>
+								setInput((prev) => joinTranscript(prev, transcript))
+							}
+						/>
 						{busy && (
 							// Stops the reply in progress only; queued messages keep their turns.
 							<PromptInputButton onClick={stop}>
@@ -453,94 +451,6 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 }
 
 const noopSubscribe = () => () => {}
-
-/** Free browser SpeechRecognition dictation that fills the composer without auto-sending. */
-function useDictation({
-	getValue,
-	setValue,
-}: {
-	getValue: () => string
-	setValue: (next: string) => void
-}) {
-	const supported = useSyncExternalStore(noopSubscribe, isSpeechRecognitionSupported, () => false)
-	const [listening, setListening] = useState(false)
-	const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
-	const prefixRef = useRef('')
-
-	const stop = useCallback(() => {
-		const recognition = recognitionRef.current
-		recognitionRef.current = null
-		if (recognition) {
-			try {
-				recognition.stop()
-			} catch {
-				// Already stopped.
-			}
-		}
-		setListening(false)
-	}, [])
-
-	const start = useCallback(() => {
-		const Ctor = getSpeechRecognitionCtor()
-		if (!Ctor) return
-		stop()
-		const recognition = new Ctor()
-		recognition.continuous = true
-		recognition.interimResults = true
-		recognition.lang = navigator.language || 'en-US'
-		prefixRef.current = getValue()
-		recognition.onresult = (event) => {
-			const transcript = extractRecognitionTranscript(event.results)
-			setValue(joinTranscript(prefixRef.current, transcript))
-		}
-		recognition.onerror = (event) => {
-			if (event.error === 'aborted') return
-			if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-				toast.error('Microphone access is blocked. Allow it in your browser settings to dictate.')
-			} else if (event.error !== 'no-speech') {
-				toast.error(`Dictation error: ${event.error}`)
-			}
-			recognitionRef.current = null
-			setListening(false)
-		}
-		recognition.onend = () => {
-			if (recognitionRef.current === recognition) {
-				recognitionRef.current = null
-				setListening(false)
-			}
-		}
-		recognitionRef.current = recognition
-		try {
-			recognition.start()
-			setListening(true)
-		} catch {
-			recognitionRef.current = null
-			setListening(false)
-			toast.error('Could not start dictation')
-		}
-	}, [getValue, setValue, stop])
-
-	const toggle = useCallback(() => {
-		if (listening) stop()
-		else start()
-	}, [listening, start, stop])
-
-	useEffect(() => {
-		return () => {
-			const recognition = recognitionRef.current
-			recognitionRef.current = null
-			if (recognition) {
-				try {
-					recognition.abort()
-				} catch {
-					// Already stopped.
-				}
-			}
-		}
-	}, [])
-
-	return { supported, listening, toggle, stop }
-}
 
 /** Free browser speechSynthesis reader; speaks one assistant message at a time. */
 function useReadAloud() {
@@ -661,11 +571,19 @@ function ChatMessage({
 	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
 }) {
 	const text = messageText(message)
+	const sourceParts =
+		message.role === 'assistant'
+			? message.parts.filter(
+					(part): part is Extract<typeof part, { type: 'source-url' }> =>
+						part.type === 'source-url',
+				)
+			: []
 	return (
 		<Message from={message.role}>
 			<MessageContent>
 				{message.parts.map((part, i) => {
 					const key = `${message.id}-${i}`
+					if (part.type === 'source-url') return null
 					if (part.type === 'text') {
 						return message.role === 'user' ? (
 							<p key={key} className="whitespace-pre-wrap break-words">
@@ -771,6 +689,20 @@ function ChatMessage({
 						</p>
 					)
 				})}
+				{sourceParts.length > 0 && (
+					<Sources className="mt-2 mb-0">
+						<SourcesTrigger count={sourceParts.length} />
+						<SourcesContent>
+							{sourceParts.map((part, index) => (
+								<Source
+									key={`${message.id}-source-${part.sourceId || index}`}
+									href={part.url}
+									title={part.title ?? part.url}
+								/>
+							))}
+						</SourcesContent>
+					</Sources>
+				)}
 			</MessageContent>
 			{queued && <QueuedNote messageId={message.id} />}
 			{!streaming && !queued && (

@@ -16,6 +16,17 @@ import {
 	useState,
 } from 'react'
 import { toast } from 'sonner'
+import {
+	MicSelector,
+	MicSelectorContent,
+	MicSelectorEmpty,
+	MicSelectorInput,
+	MicSelectorItem,
+	MicSelectorLabel,
+	MicSelectorList,
+	MicSelectorTrigger,
+	MicSelectorValue,
+} from '@/components/ai-elements/mic-selector'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { connectToken } from '@/lib/connect'
@@ -57,6 +68,8 @@ interface VoiceControls {
 interface VoiceCallContextValue {
 	state: CallState
 	voice: LiveVoiceSnapshot
+	micDeviceId: string | undefined
+	setMicDeviceId: (deviceId: string | undefined) => void
 	startCall: (target: ActiveCallTarget) => Promise<void>
 	endCall: () => void
 	toggleMute: () => void
@@ -74,6 +87,9 @@ function useVoiceCall() {
 export function VoiceCallProvider({ children }: { children: ReactNode }) {
 	const [state, dispatch] = useReducer(callReducer, INITIAL_CALL_STATE)
 	const [voice, setVoice] = useState<LiveVoiceSnapshot>(IDLE_VOICE_SNAPSHOT)
+	const [micDeviceId, setMicDeviceId] = useState<string | undefined>(undefined)
+	const micDeviceIdRef = useRef(micDeviceId)
+	micDeviceIdRef.current = micDeviceId
 	const stateRef = useRef(state)
 	stateRef.current = state
 	const controlsRef = useRef<VoiceControls | null>(null)
@@ -89,7 +105,8 @@ export function VoiceCallProvider({ children }: { children: ReactNode }) {
 		toast.dismiss(PROBLEM_TOAST.id)
 		dispatch({ type: 'request-mic', target })
 		try {
-			const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+			const audio = micDeviceIdRef.current ? { deviceId: { ideal: micDeviceIdRef.current } } : true
+			const stream = await navigator.mediaDevices.getUserMedia({ audio })
 			for (const track of stream.getTracks()) track.stop()
 		} catch {
 			toast.error(MIC_DENIED_MESSAGE, PROBLEM_TOAST)
@@ -119,8 +136,8 @@ export function VoiceCallProvider({ children }: { children: ReactNode }) {
 	}, [])
 
 	const value = useMemo<VoiceCallContextValue>(
-		() => ({ state, voice, startCall, endCall, toggleMute }),
-		[state, voice, startCall, endCall, toggleMute],
+		() => ({ state, voice, micDeviceId, setMicDeviceId, startCall, endCall, toggleMute }),
+		[state, voice, micDeviceId, startCall, endCall, toggleMute],
 	)
 
 	const socketActive =
@@ -343,7 +360,8 @@ function CallControl({
 	userId: string
 	agentName: string
 }) {
-	const { state, voice, startCall, endCall, toggleMute } = useVoiceCall()
+	const { state, voice, micDeviceId, setMicDeviceId, startCall, endCall, toggleMute } =
+		useVoiceCall()
 	const isThisCall = isCallLive(state.phase) && state.target?.agentId === agentId
 	const isOtherCall = isCallLive(state.phase) && state.target?.agentId !== agentId
 	const elapsed = useCallElapsed(isThisCall ? state.startedAt : null)
@@ -390,15 +408,44 @@ function CallControl({
 	}
 
 	return (
-		<Button
-			variant="outline"
-			size="sm"
-			disabled={isOtherCall}
-			title={isOtherCall && state.target ? `In a call with ${state.target.agentName}` : undefined}
-			onClick={() => void startCall({ agentId, userId, agentName })}
-		>
-			<PhoneIcon data-icon="inline-start" />
-			Call
-		</Button>
+		<div className="flex items-center gap-1.5">
+			<MicSelector value={micDeviceId} onValueChange={setMicDeviceId}>
+				<MicSelectorTrigger
+					size="sm"
+					disabled={isOtherCall}
+					aria-label="Select microphone"
+					className="hidden max-w-44 sm:inline-flex"
+				>
+					<MicIcon className="size-3.5 shrink-0 text-muted-foreground" />
+					<MicSelectorValue className="truncate" />
+				</MicSelectorTrigger>
+				<MicSelectorContent>
+					<MicSelectorInput />
+					<MicSelectorList>
+						{(devices) =>
+							devices.length === 0 ? (
+								<MicSelectorEmpty />
+							) : (
+								devices.map((device) => (
+									<MicSelectorItem key={device.deviceId} value={device.deviceId}>
+										<MicSelectorLabel device={device} />
+									</MicSelectorItem>
+								))
+							)
+						}
+					</MicSelectorList>
+				</MicSelectorContent>
+			</MicSelector>
+			<Button
+				variant="outline"
+				size="sm"
+				disabled={isOtherCall}
+				title={isOtherCall && state.target ? `In a call with ${state.target.agentName}` : undefined}
+				onClick={() => void startCall({ agentId, userId, agentName })}
+			>
+				<PhoneIcon data-icon="inline-start" />
+				Call
+			</Button>
+		</div>
 	)
 }
