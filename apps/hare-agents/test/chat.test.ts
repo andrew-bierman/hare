@@ -1,4 +1,4 @@
-import { runInDurableObject } from 'cloudflare:test'
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { connectInstanceName } from '@hare/data/connect'
 import { type HareSettingsResponse, type McpServerStatus, parseDefinition } from '@hare/definition'
@@ -984,6 +984,93 @@ describe('Ledger', () => {
 			[1],
 		)
 		expect(turn).toMatchObject({ costMicroUsd: STEP_MICRO_USD, answeredBy: '@cf/test/plain' })
+		ws.close()
+	})
+
+	it('keys a token charge per model call, not by step index, so a retried step still charges', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		const agentId = await seedAgent(definition(), 'active', orgId)
+		const stub = await agent(agentId)
+		const before = (await stub.stubCallsForTest()).stream
+		await stub.configureStreamHoldForTest()
+		let request = ''
+		try {
+			const { ws, frames } = await connect(agentId)
+			;({ request } = sendChat(ws, 'hello'))
+			// Wait until the turn is in flight and its billing loaded, then charge step 0 as a cut-off attempt
+			// would have done before the turn's own step 0 finishes; both calls belong to one turn and step.
+			await vi.waitFor(async () => expect((await stub.stubCallsForTest()).stream).toBe(before + 1))
+			await runInDurableObject(stub, async (instance) => {
+				await instance.onStepEnd({
+					requestId: request,
+					stepNumber: 0,
+					providerMetadata: { cloudflare: { model: '@cf/test/plain' } },
+					usage: { inputTokens: 10, outputTokens: 5 },
+				} as never)
+			})
+			await stub.releaseStreamForTest()
+			await done(frames, request)
+			ws.close()
+		} catch (error) {
+			await stub.releaseStreamForTest()
+			throw error
+		}
+		const { charges } = await ledgerOf(orgId)
+		expect(charges).toEqual([
+			expect.objectContaining({
+				meter: 'tokens',
+				microUsd: -STEP_MICRO_USD,
+				ref: `${orgId}:${request}:seq:1:tokens`,
+			}),
+			expect.objectContaining({
+				meter: 'tokens',
+				microUsd: -STEP_MICRO_USD,
+				ref: `${orgId}:${request}:seq:2:tokens`,
+			}),
+		])
+	})
+
+	it('keys a token charge by the AI Gateway log id when the provider reports one', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		const agentId = await seedAgent(definition(), 'active', orgId)
+		const stub = await agent(agentId)
+		try {
+			await stub.configureGatewayLogIdForTest('log-abc-123')
+			await ask(agentId, 'hello')
+		} finally {
+			await stub.configureGatewayLogIdForTest(null)
+		}
+		const { charges } = await ledgerOf(orgId)
+		expect(charges).toEqual([expect.objectContaining({ microUsd: -STEP_MICRO_USD })])
+		expect(charges[0]?.ref).toMatch(new RegExp(`^${orgId}:.+:log:log-abc-123:tokens$`))
+		const stored = await env.DB.prepare(
+			"select gateway_log_id as gatewayLogId from ledger_entries where organization_id = ? and kind = 'charge'",
+		)
+			.bind(orgId)
+			.first<string>('gatewayLogId')
+		expect(stored).toBe('log-abc-123')
+	})
+
+	it('closes a turn left open by an eviction when the agent starts again', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		const agentId = await seedAgent(definition(), 'active', orgId)
+		const stub = await agent(agentId)
+		await ask(agentId, 'hello')
+		const startedAt = Date.now()
+		await runInDurableObject(stub, (_instance, state) => {
+			state.storage.sql.exec(
+				"insert into hare_turns (request_id, version_id, model, started_at) values ('turn-interrupted', 'v1', '@cf/test/plain', ?)",
+				startedAt,
+			)
+		})
+		await evictDurableObject(stub)
+		const { ws } = await connect(agentId)
+		const turns = await call<
+			Array<{ requestId: string; status: string | null; endedAt: number | null }>
+		>(ws, 'getTurns', [10])
+		const interrupted = turns.find((t) => t.requestId === 'turn-interrupted')
+		expect(interrupted).toMatchObject({ status: 'interrupted', endedAt: expect.any(Number) })
+		expect(interrupted!.endedAt!).toBeGreaterThanOrEqual(startedAt)
 		ws.close()
 	})
 
