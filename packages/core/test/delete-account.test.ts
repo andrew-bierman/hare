@@ -140,7 +140,10 @@ async function seedCredentials(userId: string, sessionId = `session-${tag()}`) {
 }
 
 const countFor = async <T>(table: T, where: unknown) => {
-	const rows = await db.select().from(table as never).where(where as never)
+	const rows = await db
+		.select()
+		.from(table as never)
+		.where(where as never)
 	return rows.length
 }
 
@@ -235,10 +238,7 @@ describe('deleteAccount operation', () => {
 		expect(await countFor(organization, eq(organization.id, orgId))).toBe(1)
 		expect(await countFor(agents, eq(agents.id, agentId))).toBe(1)
 		expect(await countFor(member, eq(member.userId, leaving.id))).toBe(0)
-		const [remainingMember] = await db
-			.select()
-			.from(member)
-			.where(eq(member.id, stayingMemberId))
+		const [remainingMember] = await db.select().from(member).where(eq(member.id, stayingMemberId))
 		expect(remainingMember?.role).toBe('owner')
 		expect(await countFor(user, eq(user.id, staying.id))).toBe(1)
 		expect(await countFor(session, eq(session.id, stayingSessionId))).toBe(1)

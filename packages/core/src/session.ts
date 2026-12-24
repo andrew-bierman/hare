@@ -134,7 +134,8 @@ export const getMeOp = defineOperation({
 
 export const deleteAccountOp = defineOperation({
 	name: 'deleteAccount',
-	summary: 'Delete the signed-in account, cleaning up personal organizations and revoking credentials',
+	summary:
+		'Delete the signed-in account, cleaning up personal organizations and revoking credentials',
 	permission: { kind: 'user' },
 	mutates: true,
 	http: { method: 'DELETE', path: '/me' },
@@ -179,10 +180,7 @@ export const deleteAccountOp = defineOperation({
 				if (membership.role === 'owner' && !otherMembers.some((m) => m.role === 'owner')) {
 					const successor = otherMembers.find((m) => m.role === 'admin') ?? otherMembers[0]
 					if (successor) {
-						await ctx.db
-							.update(member)
-							.set({ role: 'owner' })
-							.where(eq(member.id, successor.id))
+						await ctx.db.update(member).set({ role: 'owner' }).where(eq(member.id, successor.id))
 					}
 				}
 				await ctx.db
