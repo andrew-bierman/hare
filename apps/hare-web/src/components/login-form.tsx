@@ -15,6 +15,23 @@ import {
 import { Input } from '@/components/ui/input'
 import { authClient } from '@/lib/auth-client'
 
+export type SocialSignInProvider = 'github' | 'apple'
+
+export function socialSignInOptions(provider: SocialSignInProvider) {
+	return {
+		provider,
+		callbackURL: '/',
+		errorCallbackURL: '/sign-in',
+	}
+}
+
+export async function signInWithSocial(
+	provider: SocialSignInProvider,
+	client: Pick<typeof authClient, 'signIn'> = authClient,
+) {
+	await client.signIn.social(socialSignInOptions(provider))
+}
+
 export interface LoginFormProps extends React.ComponentProps<'div'> {
 	error?: string
 	githubConfigured?: boolean
@@ -39,14 +56,10 @@ export function LoginForm({
 	const [password, setPassword] = useState('')
 	const [formError, setFormError] = useState<string | null>(null)
 
-	async function signInWithSocial(provider: 'github' | 'apple') {
+	async function startSocialSignIn(provider: SocialSignInProvider) {
 		setPending(true)
 		setFormError(null)
-		await authClient.signIn.social({
-			provider,
-			callbackURL: '/',
-			errorCallbackURL: '/sign-in',
-		})
+		await signInWithSocial(provider)
 		setPending(false)
 	}
 
@@ -173,7 +186,7 @@ export function LoginForm({
 									variant="outline"
 									type="button"
 									disabled={pending}
-									onClick={() => signInWithSocial('github')}
+									onClick={() => startSocialSignIn('github')}
 								>
 									<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
 										<path
@@ -191,7 +204,7 @@ export function LoginForm({
 									variant="outline"
 									type="button"
 									disabled={pending}
-									onClick={() => signInWithSocial('apple')}
+									onClick={() => startSocialSignIn('apple')}
 								>
 									<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
 										<path
