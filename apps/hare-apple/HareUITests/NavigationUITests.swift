@@ -10,9 +10,9 @@ final class NavigationUITests: XCTestCase {
 
 		XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10))
 		XCTAssertTrue(app.staticTexts["Organization"].exists, "Home should show the organization section")
-		XCTAssertTrue(app.staticTexts["Personal"].exists, "Home should show the selected org name")
+		XCTAssertTrue(labeledValueExists("Organization", value: "Personal", in: app), "Home should show the selected org name")
 		XCTAssertTrue(app.staticTexts["Your Role"].exists)
-		XCTAssertTrue(app.staticTexts["Owner"].exists, "Home should show the role in the selected org")
+		XCTAssertTrue(labeledValueExists("Your Role", value: "Owner", in: app), "Home should show the role in the selected org")
 		XCTAssertTrue(app.staticTexts["Spend"].exists, "Home should show the Spend section")
 		XCTAssertTrue(
 			elementLabeled("Balance and Today's Spend", in: app).exists,
@@ -69,9 +69,11 @@ final class NavigationUITests: XCTestCase {
 		try skipUnlessCompact(app)
 
 		openTab("Account", in: app)
-		XCTAssertTrue(app.staticTexts["Ada Lovelace"].waitForExistence(timeout: 8), "Account should show the user name")
-		XCTAssertTrue(app.staticTexts["ada@example.com"].exists, "Account should show the user email")
-		XCTAssertTrue(app.staticTexts["Owner"].exists, "Account should show the role in the selected org")
+		XCTAssertTrue(
+			labeledValueExists("Name", value: "Ada Lovelace", in: app, timeout: 8),
+			"Account should show the user name")
+		XCTAssertTrue(labeledValueExists("Email", value: "ada@example.com", in: app), "Account should show the user email")
+		XCTAssertTrue(labeledValueExists("Your Role", value: "Owner", in: app), "Account should show the role in the selected org")
 
 		let members = app.staticTexts["Members"]
 		scrollToAndTap(members, in: app)

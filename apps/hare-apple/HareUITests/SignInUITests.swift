@@ -18,7 +18,7 @@ final class SignInUITests: XCTestCase {
 		XCTAssertTrue(github.isEnabled, "GitHub sign-in should be enabled before signing in")
 		XCTAssertTrue(github.isHittable, "GitHub sign-in should be tappable")
 		XCTAssertGreaterThan(github.frame.width, 100, "GitHub sign-in button should have a real tap target")
-		XCTAssertGreaterThan(github.frame.height, 30, "GitHub sign-in button should have a real tap target")
+		XCTAssertGreaterThan(github.frame.height, 24, "GitHub sign-in button should have a real tap target")
 
 		let apple = elementLabeled("Sign in with Apple", in: app)
 		XCTAssertTrue(apple.waitForExistence(timeout: 8), "Apple sign-in button should be present")

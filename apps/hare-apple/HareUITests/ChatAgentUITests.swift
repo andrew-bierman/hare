@@ -37,8 +37,7 @@ final class ChatAgentUITests: XCTestCase {
 
 		let composer = waitForMessageComposer(in: app)
 		XCTAssertTrue(composer.exists, "Composer field should be present")
-		composer.tap()
-		composer.typeText("Blocked message")
+		focusAndType("Blocked message", into: composer, in: app)
 		XCTAssertFalse(send.isEnabled, "Typing without consent should not enable Send")
 
 		app.buttons["Review"].tap()
@@ -71,16 +70,20 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(send.exists, "Chat should show Send")
 		XCTAssertFalse(send.isEnabled, "Send should be disabled while the draft is empty")
 
-		composer.tap()
-		composer.typeText("Hello stub")
+		focusAndType("Hello stub", into: composer, in: app)
 		XCTAssertTrue(waitForEnabled(send, timeout: 8), "Send should enable once signed-in, consented, and connected")
 		send.tap()
 
-		let reply = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Hello from the")).firstMatch
+		let reply = app.descendants(matching: .any)
+			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello from the", "Hello from the"))
+			.firstMatch
 		XCTAssertTrue(
 			reply.waitForExistence(timeout: 12),
 			"StubChatSocket should deliver the assistant reply into the thread")
-		XCTAssertTrue(app.staticTexts["Hello stub"].waitForExistence(timeout: 5), "The user message should stay in the thread")
+		let userMessage = app.descendants(matching: .any)
+			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello stub", "Hello stub"))
+			.firstMatch
+		XCTAssertTrue(userMessage.waitForExistence(timeout: 5), "The user message should stay in the thread")
 		XCTAssertTrue(waitForDisabled(send, timeout: 8), "Send should disable again after the draft is sent")
 	}
 

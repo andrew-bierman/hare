@@ -80,17 +80,19 @@ func openTab(_ title: String, in app: XCUIApplication, file: StaticString = #fil
 		file: file, line: line)
 }
 
-/// Returned the Agents screen's search field, expanding a collapsed search control if needed.
+/// Returned the Agents screen's search field, expanding a collapsed search control or pulling down if needed.
 @MainActor
 func revealSearchField(_ prompt: String, in app: XCUIApplication, timeout: TimeInterval = 8) -> XCUIElement {
 	let field = app.searchFields[prompt]
-	if field.waitForExistence(timeout: timeout) { return field }
+	if field.waitForExistence(timeout: 2) { return field }
 	let searchButton = app.buttons["Search"]
 	if searchButton.waitForExistence(timeout: 2) {
 		searchButton.tap()
-		_ = field.waitForExistence(timeout: timeout)
+		if field.waitForExistence(timeout: timeout) { return field }
 	}
-	return field
+	app.swipeDown()
+	if field.waitForExistence(timeout: timeout) { return field }
+	return app.searchFields.firstMatch
 }
 
 /// Taps the "Agents" tab and waits for its list screen.
@@ -149,18 +151,46 @@ func agreeToAIConsentIfNeeded(in app: XCUIApplication) {
 	XCTAssertTrue(waitForDisappearance(of: sheetTitle, timeout: 8), "AI consent sheet should dismiss after agreeing")
 }
 
+/// Checks whether a SwiftUI `LabeledContent(label, value: value)` or standalone text is shown.
+@MainActor
+func labeledValueExists(
+	_ label: String, value: String, in app: XCUIApplication, timeout: TimeInterval = 5
+) -> Bool {
+	if app.staticTexts[value].waitForExistence(timeout: 1) { return true }
+	let predicate = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", value, value)
+	return app.descendants(matching: .any).matching(predicate).firstMatch.waitForExistence(timeout: timeout)
+}
+
+/// Focuses a SwiftUI text field/view and types text, retrying focus if the first tap was absorbed by a transition.
+@MainActor
+func focusAndType(_ text: String, into element: XCUIElement, in app: XCUIApplication) {
+	element.tap()
+	RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+	if let focused = element.value(forKey: "hasKeyboardFocus") as? Bool, !focused {
+		element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+		RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+	}
+	element.typeText(text)
+}
+
 /// The chat composer is a vertical TextField, exposed as a text field or text view by iOS.
 @MainActor
 func waitForMessageComposer(in app: XCUIApplication, timeout: TimeInterval = 10) -> XCUIElement {
 	let textField = app.textFields["Message"]
 	let textView = app.textViews["Message"]
+	let byPlaceholder = app.descendants(matching: .any)
+		.matching(NSPredicate(format: "placeholderValue == 'Message'"))
+		.firstMatch
 	let deadline = Date().addingTimeInterval(timeout)
 	while Date() < deadline {
 		if textField.exists { return textField }
 		if textView.exists { return textView }
+		if byPlaceholder.exists { return byPlaceholder }
 		RunLoop.current.run(until: Date().addingTimeInterval(0.2))
 	}
-	return textField.exists ? textField : textView
+	if textField.exists { return textField }
+	if textView.exists { return textView }
+	return byPlaceholder
 }
 
 @MainActor
