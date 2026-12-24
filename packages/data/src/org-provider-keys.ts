@@ -88,12 +88,19 @@ function assertPlaintext(plaintext: string): string {
 	return plaintext
 }
 
+function normalizeOptionalText(value: string | null | undefined): string | null {
+	const trimmed = value?.trim()
+	return trimmed ? trimmed : null
+}
+
 /** Masked metadata safe to return to clients: never includes ciphertext, IV, or plaintext. */
 export interface OrgProviderKeyMetadata {
 	id: string
 	organizationId: string
 	provider: string
 	last4: string
+	gatewayId: string | null
+	baseUrl: string | null
 	status: 'active' | 'revoked'
 	verifiedAt: Date | null
 	rotatedAt: Date | null
@@ -108,6 +115,8 @@ function toMetadata(row: typeof orgProviderKeys.$inferSelect): OrgProviderKeyMet
 		organizationId: row.organizationId,
 		provider: row.provider,
 		last4: row.last4,
+		gatewayId: row.gatewayId,
+		baseUrl: row.baseUrl,
 		status: row.status,
 		verifiedAt: row.verifiedAt,
 		rotatedAt: row.rotatedAt,
@@ -142,12 +151,16 @@ export async function addOrgProviderKey(
 		provider: string
 		plaintext: string
 		kek: string
+		gatewayId?: string | null
+		baseUrl?: string | null
 		createdBy?: string
 		now?: Date
 	},
 ): Promise<OrgProviderKeyMetadata> {
 	const provider = assertProvider(options.provider)
 	const plaintext = assertPlaintext(options.plaintext)
+	const gatewayId = normalizeOptionalText(options.gatewayId)
+	const baseUrl = normalizeOptionalText(options.baseUrl)
 	const now = options.now ?? new Date()
 	const { ciphertext, iv } = await encryptKey(
 		options.kek,
@@ -164,6 +177,8 @@ export async function addOrgProviderKey(
 			ciphertext,
 			iv,
 			last4: plaintext.slice(-4),
+			gatewayId,
+			baseUrl,
 			status: 'active',
 			verifiedAt: null,
 			rotatedAt: null,
@@ -177,6 +192,8 @@ export async function addOrgProviderKey(
 				ciphertext,
 				iv,
 				last4: plaintext.slice(-4),
+				gatewayId,
+				baseUrl,
 				status: 'active',
 				verifiedAt: null,
 				rotatedAt: null,
@@ -221,6 +238,8 @@ export async function rotateOrgProviderKey(
 		provider: string
 		plaintext: string
 		kek: string
+		gatewayId?: string | null
+		baseUrl?: string | null
 		now?: Date
 	},
 ): Promise<OrgProviderKeyMetadata> {
@@ -240,6 +259,12 @@ export async function rotateOrgProviderKey(
 			ciphertext,
 			iv,
 			last4: plaintext.slice(-4),
+			...(options.gatewayId !== undefined && {
+				gatewayId: normalizeOptionalText(options.gatewayId),
+			}),
+			...(options.baseUrl !== undefined && {
+				baseUrl: normalizeOptionalText(options.baseUrl),
+			}),
 			status: 'active',
 			verifiedAt: null,
 			rotatedAt: now,
@@ -344,7 +369,8 @@ export async function testOrgProviderKey(
 }
 
 export type ByokKeyResolution =
-	{ status: 'ok'; apiKey: string } | { status: 'missing' | 'revoked' | 'invalid' }
+	| { status: 'ok'; apiKey: string; gatewayId: string | null; baseUrl: string | null }
+	| { status: 'missing' | 'revoked' | 'invalid' }
 
 /**
  * Resolves the org's key for one request (`vendorKey: "request"`). Fail-closed: returns a
@@ -366,7 +392,7 @@ export async function getOrgProviderKeyForRequest(
 			row.iv,
 			byokKeyAad(options.organizationId, provider),
 		)
-		return { status: 'ok', apiKey }
+		return { status: 'ok', apiKey, gatewayId: row.gatewayId, baseUrl: row.baseUrl }
 	} catch {
 		return { status: 'invalid' }
 	}

@@ -4,10 +4,12 @@ import {
 	byokProviderOf,
 	buildVendorModel,
 	ByokError,
+	DEFAULT_MINIMAX_BASE_URL,
 	resolveByokLeg,
 	type ByokKeyState,
 	vendorModelId,
 } from '../src/byok'
+import { buildAIOptions, resolveGatewayId } from '../src/gateway'
 
 const ok = (apiKey: string): ByokKeyState => ({ status: 'ok', apiKey })
 const lookupFor = (state: ByokKeyState) => async () => state
@@ -17,8 +19,12 @@ describe('byokProviderOf', () => {
 		expect(byokProviderOf('anthropic/test-claude')).toBe('anthropic')
 		expect(byokProviderOf('openai/test-gpt')).toBe('openai')
 		expect(byokProviderOf('google/test-gemini')).toBe('google')
+		expect(byokProviderOf('minimax/MiniMax-M2.5')).toBe('minimax')
+		expect(byokProviderOf('custom-minimax/MiniMax-M2.5')).toBe('minimax')
+		expect(byokProviderOf('deepseek/test-model')).toBe('deepseek')
+		expect(byokProviderOf('custom-myproxy/llama-3')).toBe('myproxy')
 		expect(byokProviderOf('@cf/meta/llama')).toBeNull()
-		expect(byokProviderOf('deepseek/test-model')).toBeNull()
+		expect(byokProviderOf('@hf/meta/llama')).toBeNull()
 		expect(byokProviderOf('no-slash')).toBeNull()
 	})
 })
@@ -38,6 +44,26 @@ describe('resolveByokLeg', () => {
 		await expect(
 			resolveByokLeg('anthropic/test-claude', lookupFor(ok('test-key'))),
 		).resolves.toEqual({ kind: 'byok', provider: 'anthropic', apiKey: 'test-key' })
+	})
+
+	it('threads optional gatewayId and baseUrl onto the resolved leg', async () => {
+		await expect(
+			resolveByokLeg(
+				'custom-minimax/MiniMax-M2.5',
+				lookupFor({
+					status: 'ok',
+					apiKey: 'mm-key',
+					gatewayId: 'tern',
+					baseUrl: 'https://custom.minimax.example/v1',
+				}),
+			),
+		).resolves.toEqual({
+			kind: 'byok',
+			provider: 'minimax',
+			apiKey: 'mm-key',
+			gatewayId: 'tern',
+			baseUrl: 'https://custom.minimax.example/v1',
+		})
 	})
 
 	it.each([
@@ -73,14 +99,87 @@ describe('vendorModelId', () => {
 
 describe('buildVendorModel', () => {
 	it('builds a vendor model carrying the key, with the prefix stripped', () => {
-		for (const [provider, id] of [
-			['anthropic', 'anthropic/test-claude'],
-			['openai', 'openai/test-gpt'],
-			['google', 'google/test-gemini'],
+		for (const [provider, id, expectedProvider] of [
+			['anthropic', 'anthropic/test-claude', 'anthropic'],
+			['openai', 'openai/test-gpt', 'openai'],
+			['google', 'google/test-gemini', 'google'],
+			['minimax', 'minimax/MiniMax-M2.5', 'openai'],
+			['minimax', 'custom-minimax/MiniMax-M2.5', 'openai'],
 		] as const) {
 			const model = buildVendorModel(provider, id, 'test-key') as Exclude<LanguageModel, string>
 			expect(model.modelId).toBe(id.slice(id.indexOf('/') + 1))
-			expect(model.provider).toContain(provider)
+			expect(model.provider).toContain(expectedProvider)
 		}
+	})
+
+	it('uses DEFAULT_MINIMAX_BASE_URL or custom baseUrl when building minimax', () => {
+		const defaultModel = buildVendorModel(
+			'minimax',
+			'minimax/MiniMax-M2.5',
+			'test-key',
+		) as unknown as {
+			config: { url: (opts: { path: string }) => string }
+		}
+		expect(defaultModel.config.url({ path: '/chat/completions' })).toBe(
+			`${DEFAULT_MINIMAX_BASE_URL}/chat/completions`,
+		)
+		const customModel = buildVendorModel(
+			'minimax',
+			'custom-minimax/MiniMax-M2.5',
+			'test-key',
+			'https://proxy.example/v1',
+		) as unknown as {
+			config: { url: (opts: { path: string }) => string }
+		}
+		expect(customModel.config.url({ path: '/chat/completions' })).toBe(
+			'https://proxy.example/v1/chat/completions',
+		)
+	})
+
+	it('supports arbitrary custom providers with OpenAI-compatible or Anthropic-compatible baseUrls', () => {
+		const openaiCompat = buildVendorModel(
+			'my-custom',
+			'my-custom/model-1',
+			'custom-key',
+			'https://llm.example.com/v1',
+		) as unknown as {
+			provider: string
+			modelId: string
+			config: { url: (opts: { path: string }) => string }
+		}
+		expect(openaiCompat.modelId).toBe('model-1')
+		expect(openaiCompat.provider).toContain('openai')
+		expect(openaiCompat.config.url({ path: '/chat/completions' })).toBe(
+			'https://llm.example.com/v1/chat/completions',
+		)
+
+		const anthropicCompat = buildVendorModel(
+			'my-anthropic',
+			'custom-my-anthropic/claude-compat',
+			'custom-key',
+			'https://llm.example.com/anthropic/v1',
+		) as unknown as {
+			provider: string
+			modelId: string
+		}
+		expect(anthropicCompat.modelId).toBe('claude-compat')
+		expect(anthropicCompat.provider).toContain('anthropic')
+	})
+})
+
+describe('resolveGatewayId and buildAIOptions', () => {
+	it('prefers overrideGatewayId (e.g. tern) over env.AI_GATEWAY_ID (hare)', () => {
+		expect(resolveGatewayId({ AI_GATEWAY_ID: 'hare' }, 'tern')).toBe('tern')
+		expect(resolveGatewayId({ AI_GATEWAY_ID: 'hare' }, null)).toBe('hare')
+		expect(resolveGatewayId({ AI_GATEWAY_ID: 'hare' }, '  ')).toBe('hare')
+		expect(resolveGatewayId({ AI_GATEWAY_ID: 'hare' }, 'default')).toBeUndefined()
+		const opts = buildAIOptions({
+			binding: {} as Ai,
+			env: { AI_GATEWAY_ID: 'hare' },
+			gatewayId: 'tern',
+			requestTimeoutMs: 5000,
+			metadata: {},
+		})
+		expect(opts.gateway?.id).toBe('tern')
 	})
 })

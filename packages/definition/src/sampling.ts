@@ -1,7 +1,14 @@
 import { z } from 'zod'
 
 /** Provider families recognized from a model id prefix (no hardcoded model ids). */
-export const MODEL_PROVIDERS = ['workers-ai', 'anthropic', 'openai', 'google', 'other'] as const
+export const MODEL_PROVIDERS = [
+	'workers-ai',
+	'anthropic',
+	'openai',
+	'google',
+	'minimax',
+	'other',
+] as const
 export type ModelProvider = (typeof MODEL_PROVIDERS)[number]
 
 /** Derives the provider family from a Workers AI (`@cf/*`, `@hf/*`) or gateway (`<author>/*`) model id. */
@@ -13,6 +20,7 @@ export function modelProviderOf(modelId: string): ModelProvider {
 	if (author === 'anthropic') return 'anthropic'
 	if (author === 'openai') return 'openai'
 	if (author === 'google') return 'google'
+	if (author === 'minimax' || author === 'custom-minimax') return 'minimax'
 	return 'other'
 }
 

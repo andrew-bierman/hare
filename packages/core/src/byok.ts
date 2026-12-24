@@ -18,6 +18,8 @@ export const OrgProviderKeyMetadataOutput = z.object({
 	organizationId: z.string(),
 	provider: z.string(),
 	last4: z.string(),
+	gatewayId: z.string().nullable(),
+	baseUrl: z.string().nullable(),
 	status: z.enum(['active', 'revoked']),
 	verifiedAt: z.string().nullable(),
 	rotatedAt: z.string().nullable(),
@@ -40,6 +42,10 @@ export const AddOrgProviderKeyBody = z.object({
 		.trim()
 		.min(1)
 		.refine((value) => !/[\r\n]/.test(value), 'Provider key must be a single line.'),
+	/** Optional Cloudflare AI Gateway id override for this provider. */
+	gatewayId: z.string().trim().min(1).max(64).nullish(),
+	/** Optional custom vendor API base URL (e.g. "https://api.minimax.io/v1"). */
+	baseUrl: z.string().trim().url().max(512).nullish(),
 })
 export type AddOrgProviderKeyBody = z.infer<typeof AddOrgProviderKeyBody>
 
@@ -70,6 +76,8 @@ function toOutput(meta: OrgProviderKeyMetadata): OrgProviderKeyMetadataOutput {
 		organizationId: meta.organizationId,
 		provider: meta.provider,
 		last4: meta.last4,
+		gatewayId: meta.gatewayId,
+		baseUrl: meta.baseUrl,
 		status: meta.status,
 		verifiedAt: meta.verifiedAt ? meta.verifiedAt.toISOString() : null,
 		rotatedAt: meta.rotatedAt ? meta.rotatedAt.toISOString() : null,
@@ -127,6 +135,8 @@ export const addOrgProviderKeyOp = defineOperation({
 				provider: input.provider,
 				plaintext: input.apiKey,
 				kek: requireKek(ctx),
+				gatewayId: input.gatewayId ?? null,
+				baseUrl: input.baseUrl ?? null,
 				createdBy: ctx.principal.user.id,
 			}),
 		)
@@ -151,6 +161,8 @@ export const rotateOrgProviderKeyOp = defineOperation({
 					provider: input.provider,
 					plaintext: input.apiKey,
 					kek: requireKek(ctx),
+					...(input.gatewayId !== undefined && { gatewayId: input.gatewayId }),
+					...(input.baseUrl !== undefined && { baseUrl: input.baseUrl }),
 				}),
 			)
 		} catch (error) {

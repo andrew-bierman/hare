@@ -27,17 +27,31 @@ describe('BYOK key form helpers', () => {
 		expect(byokKeyProblems({ provider: '', apiKey: '' })).toEqual({
 			provider: 'Enter a provider name.',
 			apiKey: 'Enter the provider key.',
+			gatewayId: null,
+			baseUrl: null,
 		})
 		expect(byokKeyProblems({ provider: 'anthropic', apiKey: 'a\nb' }).apiKey).toMatch(/single line/)
-		expect(byokKeyProblems({ provider: 'anthropic', apiKey: 'sk-12345678' })).toEqual({
+		expect(
+			byokKeyProblems({ provider: 'minimax', apiKey: 'sk-12345678', baseUrl: 'not-a-url' }).baseUrl,
+		).toMatch(/valid URL/)
+		expect(
+			byokKeyProblems({
+				provider: 'minimax',
+				apiKey: 'sk-12345678',
+				gatewayId: 'tern',
+				baseUrl: 'https://api.minimax.io/v1',
+			}),
+		).toEqual({
 			provider: null,
 			apiKey: null,
+			gatewayId: null,
+			baseUrl: null,
 		})
 	})
 
 	it('never keeps the key in form state after save', () => {
-		expect(initialByokKeyForm()).toEqual({ provider: '', apiKey: '' })
-		expect(afterByokKeySaved()).toEqual({ provider: '', apiKey: '' })
+		expect(initialByokKeyForm()).toEqual({ provider: '', apiKey: '', gatewayId: '', baseUrl: '' })
+		expect(afterByokKeySaved()).toEqual({ provider: '', apiKey: '', gatewayId: '', baseUrl: '' })
 	})
 
 	it('redacts the submitted key from error messages', () => {
@@ -53,6 +67,8 @@ describe('BYOK key form helpers', () => {
 					organizationId: 'org1',
 					provider: 'anthropic',
 					last4: 'abcd',
+					gatewayId: 'tern',
+					baseUrl: 'https://api.minimax.io/v1',
 					status: 'active',
 					verifiedAt: null,
 					rotatedAt: null,
@@ -64,10 +80,15 @@ describe('BYOK key form helpers', () => {
 		})
 		expect(html).toContain('anthropic')
 		expect(html).toContain('••••abcd')
+		expect(html).toContain('gateway: tern')
+		expect(html).toContain('https://api.minimax.io/v1')
 		expect(html).not.toContain('sk-')
 		expect(html).toContain('Test')
 		expect(html).toContain('Rotate')
 		expect(html).toContain('Delete')
+		expect(html).toContain('minimax')
+		expect(html).toContain('Gateway ID (optional)')
+		expect(html).toContain('Base URL (optional)')
 	})
 })
 

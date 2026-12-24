@@ -8,6 +8,8 @@ export type OrgProviderKeyMetadata = {
 	organizationId: string
 	provider: string
 	last4: string
+	gatewayId: string | null
+	baseUrl: string | null
 	status: 'active' | 'revoked'
 	verifiedAt: string | null
 	rotatedAt: string | null
@@ -36,22 +38,41 @@ async function providerKeyTarget(orgId: string, provider: string) {
 	return v1.orgs({ orgId })['provider-keys']({ provider })
 }
 
+export type ByokKeyOptions = {
+	gatewayId?: string | null
+	baseUrl?: string | null
+}
+
 export async function addOrgProviderKey(
 	orgId: string,
 	provider: string,
 	apiKey: string,
+	options?: ByokKeyOptions,
 ): Promise<OrgProviderKeyMetadata> {
 	const target = await providerKeyTarget(orgId, provider)
-	return unwrap(await target.put({ apiKey }))
+	return unwrap(
+		await target.put({
+			apiKey,
+			...(options?.gatewayId !== undefined && { gatewayId: options.gatewayId }),
+			...(options?.baseUrl !== undefined && { baseUrl: options.baseUrl }),
+		}),
+	)
 }
 
 export async function rotateOrgProviderKey(
 	orgId: string,
 	provider: string,
 	apiKey: string,
+	options?: ByokKeyOptions,
 ): Promise<OrgProviderKeyMetadata> {
 	const target = await providerKeyTarget(orgId, provider)
-	return unwrap(await target.rotate.post({ apiKey }))
+	return unwrap(
+		await target.rotate.post({
+			apiKey,
+			...(options?.gatewayId !== undefined && { gatewayId: options.gatewayId }),
+			...(options?.baseUrl !== undefined && { baseUrl: options.baseUrl }),
+		}),
+	)
 }
 
 export async function testOrgProviderKey(

@@ -19,6 +19,8 @@ describe('modelProviderOf', () => {
 		expect(modelProviderOf('anthropic/example-model')).toBe('anthropic')
 		expect(modelProviderOf('openai/example-model')).toBe('openai')
 		expect(modelProviderOf('google/example-model')).toBe('google')
+		expect(modelProviderOf('minimax/example-model')).toBe('minimax')
+		expect(modelProviderOf('custom-minimax/example-model')).toBe('minimax')
 		expect(modelProviderOf('deepseek/example-model')).toBe('other')
 	})
 })
