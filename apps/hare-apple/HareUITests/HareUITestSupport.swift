@@ -175,10 +175,13 @@ func labeledValueExists(
 @MainActor
 func focusAndType(_ text: String, into element: XCUIElement, in app: XCUIApplication) {
 	element.tap()
-	RunLoop.current.run(until: Date().addingTimeInterval(0.3))
-	if let focused = element.value(forKey: "hasKeyboardFocus") as? Bool, !focused {
+	if !app.keyboards.firstMatch.waitForExistence(timeout: 2) {
 		element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-		RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+		_ = app.keyboards.firstMatch.waitForExistence(timeout: 2)
+	}
+	if let existing = element.value as? String, !existing.isEmpty, existing != "Message" {
+		let deletes = String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count)
+		element.typeText(deletes)
 	}
 	element.typeText(text)
 }
@@ -188,19 +191,18 @@ func focusAndType(_ text: String, into element: XCUIElement, in app: XCUIApplica
 func waitForMessageComposer(in app: XCUIApplication, timeout: TimeInterval = 10) -> XCUIElement {
 	let textField = app.textFields["Message"]
 	let textView = app.textViews["Message"]
-	let byPlaceholder = app.descendants(matching: .any)
-		.matching(NSPredicate(format: "placeholderValue == 'Message'"))
-		.firstMatch
 	let deadline = Date().addingTimeInterval(timeout)
 	while Date() < deadline {
 		if textField.exists { return textField }
 		if textView.exists { return textView }
-		if byPlaceholder.exists { return byPlaceholder }
+		if app.buttons["Send"].exists, app.textFields.firstMatch.exists {
+			return app.textFields.firstMatch
+		}
 		RunLoop.current.run(until: Date().addingTimeInterval(0.2))
 	}
 	if textField.exists { return textField }
 	if textView.exists { return textView }
-	return byPlaceholder
+	return app.textFields.firstMatch
 }
 
 @MainActor

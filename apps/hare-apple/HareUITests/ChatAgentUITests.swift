@@ -56,7 +56,7 @@ final class ChatAgentUITests: XCTestCase {
 
 	@MainActor
 	func testChatAcceptanceSendsMessageAndShowsStubReply() throws {
-		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "NO"])
+		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
