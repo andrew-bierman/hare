@@ -83,26 +83,48 @@ private struct ChatThread: View {
 	@Environment(AppModel.self) private var model
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
 	@State private var following = true
+	@State private var isNearBottom = true
+	@State private var scrollPosition = ScrollPosition(idType: String.self)
 	private var agentName: String { agent.name }
 
 	var body: some View {
 		let shown = session.shown
-		ScrollViewReader { proxy in
-			List {
+		ScrollView {
+			LazyVStack(spacing: 12) {
 				if session.hasOlder, !shown.isEmpty {
-					Button(session.isLoadingOlder ? "Loading Earlier Messages…" : "Load Earlier Messages") {
+					Button {
 						Task { await session.loadOlder() }
+					} label: {
+						if session.isLoadingOlder {
+							HStack(spacing: 6) {
+								ProgressView().controlSize(.small)
+								Text("Loading Earlier Messages…")
+							}
+						} else {
+							Text("Load Earlier Messages")
+						}
 					}
+					.buttonStyle(.borderless)
+					.font(.caption)
+					.foregroundStyle(.secondary)
 					.disabled(session.isLoadingOlder)
-					.onAppear { Task { await session.loadOlder() } }
+					.padding(.top, 8)
+					.onAppear {
+						if session.hasThread, !session.isLoadingOlder {
+							Task { await session.loadOlder() }
+						}
+					}
 				} else if !shown.isEmpty {
 					Text("Start of the conversation")
 						.font(.caption)
 						.foregroundStyle(.secondary)
+						.padding(.top, 8)
 				}
+
 				ForEach(shown) { message in
 					MessageRow(
 						message: message,
+						agentName: agentName,
 						time: session.times[message.id],
 						queued: session.queuedIDs.contains(message.id),
 						streaming: session.streaming?.id == message.id,
@@ -111,64 +133,78 @@ private struct ChatThread: View {
 					)
 					.id(message.id)
 				}
-				if let error = session.errorText {
-					Label(error, systemImage: "exclamationmark.triangle")
-						.foregroundStyle(.red)
-				}
-				if let notice = session.notice {
-					Label(notice, systemImage: "exclamationmark.circle")
-						.foregroundStyle(.secondary)
-				}
-				if session.canRetry {
-					Button("Retry", systemImage: "arrow.clockwise") {
-						Task { await session.retry() }
-					}
-				}
 			}
-			.overlay {
-				if shown.isEmpty, session.status == .connected, session.hasThread, !session.isBusy {
-					ContentUnavailableView(
-						"Start Talking to \(agentName)", systemImage: "bubble.left.and.text.bubble.right",
-						description: Text("Type a message below.")
-					)
-				} else if shown.isEmpty, session.status != .connected, let error = session.connectionError {
-					Label("Can't reach the agent yet: \(error). Retrying…", systemImage: "wifi.exclamationmark")
-						.font(.callout)
-						.foregroundStyle(.secondary)
-						.padding()
-				} else if shown.isEmpty, !session.isBusy {
-					ProgressView("Connecting…")
-				}
-			}
-			.onScrollPhaseChange { _, phase, context in
-				switch phase {
-				case .tracking, .interacting:
-					following = false
-				case .idle:
-					let geometry = context.geometry
-					following = geometry.contentSize.height - geometry.visibleRect.maxY < 80
-				default:
-					break
-				}
-			}
-			.onChange(of: session.streaming) { _, reply in
-				if following, let reply { proxy.scrollTo(reply.id, anchor: .bottom) }
-			}
-			.onChange(of: shown.last?.id) { previous, id in
-				guard let id else { return }
-				// The thread just loaded, or the member sent a message.
-				if previous == nil || shown.last?.role == .user { following = true }
-				if following { proxy.scrollTo(id, anchor: .bottom) }
+			.padding(.horizontal)
+			.padding(.bottom, 12)
+			.scrollTargetLayout()
+		}
+		.scrollPosition($scrollPosition)
+		.scrollDismissesKeyboard(.interactively)
+		.onScrollPhaseChange { _, phase, _ in
+			if phase == .tracking || phase == .interacting {
+				following = false
 			}
 		}
+		.onScrollGeometryChange(for: Bool.self) { geometry in
+			geometry.contentSize.height - geometry.visibleRect.maxY < 80
+		} action: { _, nearBottom in
+			isNearBottom = nearBottom
+			if nearBottom { following = true }
+		}
+		.onChange(of: session.streaming) { _, reply in
+			if following, reply != nil {
+				scrollPosition.scrollTo(edge: .bottom)
+			}
+		}
+		.onChange(of: shown.last?.id) { previous, id in
+			guard let id else { return }
+			// The thread just loaded, or the member sent a message.
+			if previous == nil || shown.last?.role == .user {
+				following = true
+			}
+			if following {
+				scrollPosition.scrollTo(id: id, anchor: .bottom)
+			}
+		}
+		.overlay {
+			if shown.isEmpty, session.status == .connected, session.hasThread, !session.isBusy {
+				ContentUnavailableView(
+					"Start Talking to \(agentName)", systemImage: "bubble.left.and.text.bubble.right",
+					description: Text("Type a message below.")
+				)
+			} else if shown.isEmpty, session.status != .connected, let error = session.connectionError {
+				Label("Can't reach the agent yet: \(error). Retrying…", systemImage: "wifi.exclamationmark")
+					.font(.callout)
+					.foregroundStyle(.secondary)
+					.padding()
+			} else if shown.isEmpty, !session.isBusy {
+				ProgressView("Connecting…")
+			}
+		}
+		.overlay(alignment: .bottomTrailing) {
+			if !isNearBottom, !shown.isEmpty {
+				Button {
+					following = true
+					withAnimation(.snappy(duration: 0.25)) {
+						scrollPosition.scrollTo(edge: .bottom)
+					}
+				} label: {
+					Image(systemName: "arrow.down")
+						.font(.body.weight(.semibold))
+						.frame(width: 36, height: 36)
+				}
+				.buttonStyle(.borderedProminent)
+				.buttonBorderShape(.circle)
+				.shadow(radius: 4, y: 2)
+				.padding()
+				.accessibilityLabel("Jump to bottom")
+				.transition(.scale.combined(with: .opacity))
+			}
+		}
+		.animation(.easeInOut(duration: 0.18), value: isNearBottom)
 		.safeAreaInset(edge: .bottom) {
 			VStack(spacing: 0) {
-				if session.status == .reconnecting {
-					Label("Reconnecting… You can keep typing.", systemImage: "wifi.exclamationmark")
-						.font(.caption)
-						.foregroundStyle(.secondary)
-						.padding(.top, 8)
-				}
+				StatusBanner(session: session)
 				Composer(session: session)
 			}
 			.background(.bar)
@@ -189,6 +225,54 @@ private struct ChatThread: View {
 					CallButton(agent: agent)
 				}
 			}
+		}
+	}
+}
+
+/// Non-scrolling status, error, and retry bar pinned above the composer.
+private struct StatusBanner: View {
+	let session: ChatSession
+
+	var body: some View {
+		if session.status == .reconnecting || session.errorText != nil || session.notice != nil || session.canRetry {
+			VStack(alignment: .leading, spacing: 6) {
+				if session.status == .reconnecting {
+					Label("Reconnecting… You can keep typing.", systemImage: "wifi.exclamationmark")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
+				if let error = session.errorText {
+					HStack(spacing: 8) {
+						Label(error, systemImage: "exclamationmark.triangle.fill")
+							.font(.callout)
+							.foregroundStyle(.red)
+							.frame(maxWidth: .infinity, alignment: .leading)
+						if session.canRetry {
+							Button("Retry", systemImage: "arrow.clockwise") {
+								Task { await session.retry() }
+							}
+							.buttonStyle(.borderedProminent)
+							.controlSize(.small)
+						}
+					}
+				} else if session.canRetry {
+					HStack {
+						Spacer()
+						Button("Retry", systemImage: "arrow.clockwise") {
+							Task { await session.retry() }
+						}
+						.buttonStyle(.borderedProminent)
+						.controlSize(.small)
+					}
+				}
+				if let notice = session.notice {
+					Label(notice, systemImage: "exclamationmark.circle")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
+			}
+			.padding(.horizontal)
+			.padding(.top, 8)
 		}
 	}
 }
@@ -223,45 +307,112 @@ private struct ChatAnnouncements: ViewModifier {
 	}
 }
 
-/// Icon-only buttons with a full-size touch target, keeping the title for VoiceOver.
-private struct ComposerLabelStyle: LabelStyle {
-	func makeBody(configuration: Configuration) -> some View {
-		Label(configuration)
-			.labelStyle(.iconOnly)
-			#if os(iOS)
-				.imageScale(.large)
-				.frame(minWidth: 44, minHeight: 44)
-				.contentShape(.rect)
-			#endif
-	}
-}
-
 private struct Composer: View {
 	@Bindable var session: ChatSession
+	@FocusState private var isFocused: Bool
+
+	private var canSend: Bool {
+		!session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && session.status == .connected
+	}
 
 	var body: some View {
-		HStack(alignment: .bottom) {
+		HStack(alignment: .bottom, spacing: 8) {
 			TextField("Message", text: $session.draft, axis: .vertical)
 				.lineLimit(1...8)
-				.textFieldStyle(.roundedBorder)
+				.textFieldStyle(.plain)
+				.focused($isFocused)
+				.padding(.vertical, 6)
+				.padding(.leading, 6)
 				.onSubmit(send)
-			if session.isBusy {
-				Button("Stop", systemImage: "stop.circle") {
-					Task { await session.stop() }
+				.onKeyPress(keys: [.return], phases: .down) { press in
+					if press.modifiers.contains(.shift) {
+						return .ignored
+					}
+					guard canSend else { return .handled }
+					send()
+					return .handled
 				}
+
+			if session.isBusy {
+				Button {
+					Task { await session.stop() }
+				} label: {
+					Image(systemName: "stop.circle.fill")
+						.font(.title2)
+						.foregroundStyle(.red)
+						.frame(minWidth: 32, minHeight: 32)
+				}
+				.buttonStyle(.plain)
 				.keyboardShortcut(.escape, modifiers: [])
 				.disabled(session.status != .connected)
+				.accessibilityLabel("Stop")
+				.help("Stop generating")
 			}
+
 			// Sending while a reply runs queues the message.
-			Button("Send", systemImage: "arrow.up.circle.fill", action: send)
-				.disabled(session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.status != .connected)
+			Button(action: send) {
+				Image(systemName: "arrow.up.circle.fill")
+					.font(.title2)
+					.foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.4))
+					.frame(minWidth: 32, minHeight: 32)
+			}
+			.buttonStyle(.plain)
+			.disabled(!canSend)
+			.accessibilityLabel("Send")
+			.help(session.isBusy ? "Queue message" : "Send message")
 		}
-		.labelStyle(ComposerLabelStyle())
-		.padding()
+		.padding(.horizontal, 12)
+		.padding(.vertical, 6)
+		.background(.background.secondary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+		.overlay(
+			RoundedRectangle(cornerRadius: 20, style: .continuous)
+				.strokeBorder(isFocused ? Color.accentColor.opacity(0.5) : Color.secondary.opacity(0.25))
+		)
+		.padding(.horizontal)
+		.padding(.vertical, 10)
 	}
 
 	private func send() {
+		guard canSend else { return }
 		Task { await session.send() }
+	}
+}
+
+private struct IdentifiedPart: Identifiable {
+	let id: String
+	let part: UIPart
+}
+
+extension UIMessage {
+	fileprivate var identifiedParts: [IdentifiedPart] {
+		var toolCounts: [String: Int] = [:]
+		return uiParts.enumerated().map { index, part in
+			let partID: String
+			switch part {
+			case .tool(let tool):
+				let seen = toolCounts[tool.toolCallId, default: 0]
+				toolCounts[tool.toolCallId] = seen + 1
+				partID = seen == 0 ? "\(id)-tool-\(tool.toolCallId)" : "\(id)-tool-\(tool.toolCallId)-\(seen)"
+			default:
+				partID = "\(id)-part-\(index)-\(part.kindKey)"
+			}
+			return IdentifiedPart(id: partID, part: part)
+		}
+	}
+}
+
+extension UIPart {
+	fileprivate var kindKey: String {
+		switch self {
+		case .text: "text"
+		case .reasoning: "reasoning"
+		case .tool: "tool"
+		case .stepStart: "stepStart"
+		case .data(let name, _): "data-\(name)"
+		case .file: "file"
+		case .source: "source"
+		case .unknown(let type, _): "unknown-\(type)"
+		}
 	}
 }
 
@@ -274,6 +425,7 @@ private enum ReportState: Equatable {
 
 private struct MessageRow: View {
 	let message: UIMessage
+	let agentName: String
 	let time: Date?
 	let queued: Bool
 	let streaming: Bool
@@ -281,41 +433,82 @@ private struct MessageRow: View {
 	let onReport: () async throws -> Void
 	@State private var reportState: ReportState = .idle
 
+	private var isUser: Bool { message.role == .user }
+
 	var body: some View {
+		HStack {
+			if isUser { Spacer(minLength: 48) }
+			bubbleContent
+				.padding(12)
+				.background(
+					isUser ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.08),
+					in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+				)
+				.overlay(
+					RoundedRectangle(cornerRadius: 16, style: .continuous)
+						.strokeBorder(isUser ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.14))
+				)
+			if !isUser { Spacer(minLength: 16) }
+		}
+		.contextMenu {
+			Button("Copy", systemImage: "doc.on.doc") { Pasteboard.copy(message.text) }
+				.disabled(message.text.isEmpty)
+			Button {
+				report()
+			} label: {
+				Label(reportTitle, systemImage: reportIcon)
+			}
+			.disabled(reportState == .reporting || reportState == .reported)
+			.accessibilityLabel(reportAccessibilityLabel)
+		}
+	}
+
+	private var bubbleContent: some View {
 		VStack(alignment: .leading, spacing: 6) {
-			HStack {
-				Text(message.role == .user ? "You" : "Agent")
-					.font(.headline)
+			HStack(spacing: 6) {
+				Text(isUser ? "You" : agentName)
+					.font(.subheadline.weight(.semibold))
+					.foregroundStyle(isUser ? Color.accentColor : .primary)
 				if let time {
 					Text(time, format: .dateTime.hour().minute())
-						.font(.caption)
+						.font(.caption2)
 						.foregroundStyle(.secondary)
 				}
-				if streaming { ProgressView().controlSize(.small).accessibilityLabel("Replying") }
+				if streaming {
+					HStack(spacing: 4) {
+						ProgressView().controlSize(.mini)
+						Text("Replying")
+							.font(.caption2)
+							.foregroundStyle(.secondary)
+					}
+					.accessibilityLabel("Replying")
+				}
 			}
 			.accessibilityElement(children: .combine)
 			.accessibilityAddTraits(.isHeader)
+
 			if message.id.hasPrefix(ChatSession.summaryPrefix) {
 				DisclosureGroup("Earlier conversation, summarized") {
 					Text(message.text)
 				}
 			} else {
-				ForEach(Array(message.uiParts.enumerated()), id: \.offset) { _, part in
-					PartView(part: part)
+				ForEach(message.identifiedParts) { item in
+					PartView(part: item.part)
 				}
 			}
+
 			if queued {
-				HStack {
+				HStack(spacing: 8) {
 					Label("Queued", systemImage: "clock")
 						.font(.caption)
 						.foregroundStyle(.secondary)
-					// An explicit style, so a tap elsewhere in the list row doesn't press it.
 					Button("Cancel", role: .cancel, action: onCancel)
 						.buttonStyle(.borderless)
 						.font(.caption)
 						.accessibilityLabel("Cancel Queued Message")
 				}
 			}
+
 			switch reportState {
 			case .reporting:
 				Label("Reporting message…", systemImage: "hourglass")
@@ -335,17 +528,6 @@ private struct MessageRow: View {
 			case .idle:
 				EmptyView()
 			}
-		}
-		.contextMenu {
-			Button("Copy", systemImage: "doc.on.doc") { Pasteboard.copy(message.text) }
-				.disabled(message.text.isEmpty)
-			Button {
-				report()
-			} label: {
-				Label(reportTitle, systemImage: reportIcon)
-			}
-			.disabled(reportState == .reporting || reportState == .reported)
-			.accessibilityLabel(reportAccessibilityLabel)
 		}
 	}
 
@@ -397,24 +579,37 @@ private struct ToolRow: View {
 	@State private var expanded = false
 
 	var body: some View {
-		VStack(alignment: .leading) {
+		VStack(alignment: .leading, spacing: 8) {
 			DisclosureGroup(isExpanded: $expanded) {
-				if let input = tool.input { JSONBlock(title: "Input", value: input) }
-				if let output = tool.output { JSONBlock(title: "Output", value: output) }
-				if let error = tool.errorText { Text(error).foregroundStyle(.red) }
+				VStack(alignment: .leading, spacing: 6) {
+					if let input = tool.input { JSONBlock(title: "Input", value: input) }
+					if let output = tool.output { JSONBlock(title: "Output", value: output) }
+					if let error = tool.errorText {
+						Text(error)
+							.font(.callout)
+							.foregroundStyle(.red)
+					}
+				}
+				.padding(.top, 4)
 			} label: {
-				Label(UIPart.toolTitle(tool.name), systemImage: icon)
-					.accessibilityValue(stateText)
+				HStack(spacing: 8) {
+					Label(UIPart.toolTitle(tool.name), systemImage: icon)
+						.font(.subheadline.weight(.medium))
+						.accessibilityValue(stateText)
+					Spacer(minLength: 8)
+					StatusBadge(text: stateText, tint: stateTint)
+				}
 			}
+
 			ForEach(session?.subAgents.runs(forToolCall: tool.toolCallId) ?? []) { run in
 				SubAgentRow(run: run)
 			}
+
 			if tool.needsApproval {
 				Text("\(UIPart.toolTitle(tool.name)) needs your approval to run.")
 					.font(.callout)
 				HStack {
 					Button("Deny", systemImage: "xmark", role: .destructive) { answer(false) }
-						// An explicit style, so a tap elsewhere in the list row doesn't press it.
 						.buttonStyle(.bordered)
 					Button("Approve", systemImage: "checkmark") { answer(true) }
 						.buttonStyle(.borderedProminent)
@@ -423,11 +618,21 @@ private struct ToolRow: View {
 			} else if let approved = tool.approved {
 				Label(approved ? "Approved" : "Denied", systemImage: approved ? "checkmark.circle" : "xmark.circle")
 					.font(.caption)
-					.foregroundStyle(.secondary)
+					.foregroundStyle(approved ? .green : .secondary)
 			}
+		}
+		.padding(10)
+		.background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+		.overlay(
+			RoundedRectangle(cornerRadius: 12, style: .continuous)
+				.strokeBorder(.separator.opacity(0.4))
+		)
+		.onChange(of: tool.toolCallId) { _, _ in
+			answered = false
 		}
 		.onChange(of: tool.needsApproval, initial: true) { before, needsApproval in
 			guard needsApproval else { return }
+			answered = false
 			// Show what is being approved.
 			expanded = true
 			if !before {
@@ -456,6 +661,15 @@ private struct ToolRow: View {
 		}
 	}
 
+	private var stateTint: Color {
+		switch tool.state {
+		case "approval-requested": .orange
+		case "output-available": .green
+		case "output-error", "output-denied": .red
+		default: .secondary
+		}
+	}
+
 	private func answer(_ approved: Bool) {
 		answered = true
 		Task {
@@ -470,16 +684,20 @@ private struct SubAgentRow: View {
 	let run: SubAgentRun
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 4) {
-			Label {
-				Text(run.name)
-				Text(statusText)
-			} icon: {
-				if run.status == .running {
-					ProgressView().controlSize(.small)
-				} else {
-					Image(systemName: icon)
+		VStack(alignment: .leading, spacing: 6) {
+			HStack(spacing: 8) {
+				Label {
+					Text(run.name)
+						.font(.subheadline.weight(.medium))
+				} icon: {
+					if run.status == .running {
+						ProgressView().controlSize(.small)
+					} else {
+						Image(systemName: icon)
+					}
 				}
+				Spacer(minLength: 8)
+				StatusBadge(text: statusText, tint: statusTint)
 			}
 			if run.status == .running {
 				if let progress = run.progress {
@@ -500,6 +718,8 @@ private struct SubAgentRow: View {
 				Text(summary).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
 			}
 		}
+		.padding(8)
+		.background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 	}
 
 	private var statusText: String {
@@ -513,6 +733,15 @@ private struct SubAgentRow: View {
 		return run.reason.map { "\(status) (\($0))" } ?? status
 	}
 
+	private var statusTint: Color {
+		switch run.status {
+		case .running: .blue
+		case .completed: .green
+		case .error, .interrupted: .red
+		case .aborted: .orange
+		}
+	}
+
 	private var icon: String {
 		switch run.status {
 		case .running: "hourglass"
@@ -523,14 +752,27 @@ private struct SubAgentRow: View {
 	}
 }
 
+private struct StatusBadge: View {
+	let text: String
+	let tint: Color
+
+	var body: some View {
+		Text(text)
+			.font(.caption2.weight(.medium))
+			.foregroundStyle(tint)
+			.padding(.horizontal, 7)
+			.padding(.vertical, 2)
+			.background(tint.opacity(0.14), in: Capsule())
+	}
+}
+
 private struct PartView: View {
 	let part: UIPart
 
 	var body: some View {
 		switch part {
 		case .text(let text, _):
-			Text(Self.markdown(text))
-				.textSelection(.enabled)
+			MarkdownBlockView(text: text)
 		case .reasoning(let text, let streaming):
 			DisclosureGroup(streaming ? "Thinking…" : "Reasoning") {
 				Text(text)
@@ -568,11 +810,6 @@ private struct PartView: View {
 				JSONBlock(title: nil, value: raw)
 			}
 		}
-	}
-
-	static func markdown(_ text: String) -> AttributedString {
-		(try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-			?? AttributedString(text)
 	}
 }
 
