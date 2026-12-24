@@ -107,6 +107,7 @@ private actor SpecClient: HareClient {
 
 	func hasSession() async -> Bool { true }
 	func signIn(using authenticate: WebAuthenticate) async throws {}
+	func signInWithApple(_ credential: AppleSignInCredential) async throws {}
 	func signOut() async {}
 	func orgs() async throws -> [Org] { StubHareClient.sampleOrgs }
 	func agents(orgId: Org.ID) async throws -> [Agent] { [] }

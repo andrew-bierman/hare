@@ -11,6 +11,14 @@ is exchanged for a JWT access token and a refresh token, and both live in the Ke
 `ContractTests` checks them against that file. To sign in against a local hare-web, set `HARE_BASE_URL` in the
 scheme's environment to its `BETTER_AUTH_URL`.
 
+Sign in with Apple uses `AuthenticationServices` natively: `SignInView` requests an Apple ID credential with a
+hashed nonce, sends the identity token to hare-web's `POST /api/auth/sign-in/social` id-token flow, then
+completes the same `hare-apple` PKCE exchange so `/api/v1` receives the same bearer tokens. No Apple client id,
+client secret or key is stored in the app; hare-web needs `APPLE_CLIENT_ID` and `APPLE_CLIENT_SECRET` (or the
+`APPLE_TEAM_ID`/`APPLE_KEY_ID`/`APPLE_PRIVATE_KEY` key trio) plus `APPLE_APP_BUNDLE_IDENTIFIER` matching this
+app's bundle id (`com.biermancollective.hare`). `Config/Hare.entitlements` carries the Sign in with Apple
+capability.
+
 Chat (S2) talks to the agent WebSocket directly (`docs/revamp/05-client-protocol.md`): `ChatSession` opens
 `URLSessionChatSocket` with a fresh connect token on every connect and reconnect, and `MessageStreamReducer`
 turns the streamed AI SDK chunks into `UIMessage` parts, as `ai`'s `processUIMessageStream` does. Parts the app

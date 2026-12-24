@@ -9,6 +9,8 @@ public protocol HareClient: Sendable {
 	/// Whether a stored sign-in exists (tokens in the Keychain).
 	func hasSession() async -> Bool
 	func signIn(using authenticate: WebAuthenticate) async throws
+	/// Verifies a native Apple credential with hare-web and exchanges it for API tokens.
+	func signInWithApple(_ credential: AppleSignInCredential) async throws
 	func signOut() async
 	func orgs() async throws -> [Org]
 	/// The signed-in user (`GET /api/v1/me`), for the Account screen.
@@ -63,6 +65,7 @@ public actor StubHareClient: HareClient {
 
 	public func hasSession() async -> Bool { signedIn }
 	public func signIn(using authenticate: WebAuthenticate) async throws { signedIn = true }
+	public func signInWithApple(_ credential: AppleSignInCredential) async throws { signedIn = true }
 	public func signOut() async { signedIn = false }
 	public func orgs() async throws -> [Org] { Self.sampleOrgs }
 	public func currentUser() async throws -> Me.User? {

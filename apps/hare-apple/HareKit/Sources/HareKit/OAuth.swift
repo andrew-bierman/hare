@@ -119,6 +119,86 @@ public struct OAuthFlow: Sendable {
 		tokenRequest(["grant_type": "refresh_token", "refresh_token": refreshToken])
 	}
 
+	/// Verifies a native Apple identity token with hare-web and starts a browser session for the
+	/// `hare-apple` OAuth client. The nonce is the raw value; the Apple request hashed it.
+	public func appleSignInRequest(_ credential: AppleSignInCredential) throws -> URLRequest {
+		struct AppleUserName: Encodable {
+			let firstName: String?
+			let lastName: String?
+		}
+		struct AppleUser: Encodable {
+			let name: AppleUserName?
+			let email: String?
+		}
+		struct IdToken: Encodable {
+			let token: String
+			let nonce: String?
+			let user: AppleUser?
+		}
+		struct Body: Encodable {
+			let provider: String
+			let idToken: IdToken
+		}
+
+		func nonEmpty(_ value: String?) -> String? {
+			guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+				return nil
+			}
+			return trimmed
+		}
+
+		let firstName = nonEmpty(credential.firstName)
+		let lastName = nonEmpty(credential.lastName)
+		let email = nonEmpty(credential.email)
+		let user = (firstName != nil || lastName != nil || email != nil)
+			? AppleUser(
+				name: (firstName != nil || lastName != nil)
+					? AppleUserName(firstName: firstName, lastName: lastName) : nil,
+				email: email)
+			: nil
+		let body = Body(
+			provider: "apple",
+			idToken: IdToken(token: credential.identityToken, nonce: nonEmpty(credential.nonce), user: user))
+
+		var request = URLRequest(url: baseURL.appending(path: "api/auth/sign-in/social"))
+		request.httpMethod = "POST"
+		request.httpShouldHandleCookies = false
+		request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+		request.setValue("application/json", forHTTPHeaderField: "Accept")
+		request.httpBody = try JSONEncoder().encode(body)
+		return request
+	}
+
+	/// The `Cookie` header for a follow-up request, built from `Set-Cookie` response headers.
+	static func cookieHeader(from response: HTTPURLResponse) -> String? {
+		var rawValues: [String] = []
+		for (key, value) in response.allHeaderFields {
+			guard let name = key as? String, name.caseInsensitiveCompare("Set-Cookie") == .orderedSame else { continue }
+			if let string = value as? String { rawValues.append(string) }
+		}
+		if rawValues.isEmpty, let combined = response.value(forHTTPHeaderField: "Set-Cookie") {
+			rawValues.append(combined)
+		}
+
+		var pairs: [String] = []
+		let attributes = ["expires", "path", "domain", "samesite", "max-age", "secure", "httponly"]
+		for raw in rawValues {
+			for line in raw.components(separatedBy: "\n") {
+				for part in line.components(separatedBy: ",") {
+					let pair = part.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: true)
+						.first.map { String($0) }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+					guard let equals = pair.firstIndex(of: "=") else { continue }
+					let name = String(pair[..<equals]).trimmingCharacters(in: .whitespaces)
+					let value = String(pair[pair.index(after: equals)...]).trimmingCharacters(in: .whitespaces)
+					guard !name.isEmpty, !value.isEmpty, !attributes.contains(name.lowercased()) else { continue }
+					guard !pairs.contains(where: { $0.hasPrefix(name + "=") }) else { continue }
+					pairs.append("\(name)=\(value)")
+				}
+			}
+		}
+		return pairs.isEmpty ? nil : pairs.joined(separator: "; ")
+	}
+
 	private func tokenRequest(_ fields: [String: String]) -> URLRequest {
 		var request = URLRequest(url: baseURL.appending(path: "api/auth/oauth2/token"))
 		request.httpMethod = "POST"
