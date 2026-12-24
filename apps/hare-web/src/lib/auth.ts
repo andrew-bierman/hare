@@ -5,7 +5,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { getOAuthProviderState, oauthProvider } from '@better-auth/oauth-provider'
 import { MCP_SCOPES } from '@hare/core'
 import { createDb, type Db, schema } from '@hare/data'
-import { account, invitation, oauthClient } from '@hare/data/auth-schema'
+import { oauthClient } from '@hare/data/auth-schema'
 import { ledgerEntries, orgBilling } from '@hare/data/schema'
 import { isSelfHosted } from '@hare/kit'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
@@ -14,7 +14,7 @@ import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
 import { admin, jwt, organization } from 'better-auth/plugins'
 import { apple, github } from 'better-auth/social-providers'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
-import { and, count, eq, gt } from 'drizzle-orm'
+import { count, eq } from 'drizzle-orm'
 import { createAppleClientSecret } from './apple-client-secret'
 
 export type AuthEnv = Cloudflare.Env
@@ -106,75 +106,47 @@ export function isAllowedGithubId(env: AuthEnv, githubId: string | number) {
 	return list(env.HARE_ALLOWED_GITHUB_IDS).includes(String(githubId))
 }
 
-/**
- * Whether a social account may sign in: self-hosted and launched instances admit anyone;
- * otherwise the provider allowlist (GitHub only), a returning user who already has an account row
- * for that provider, or a valid, unexpired pending invite.
- */
+/** Whether a social account may sign in (self-host, launched, allowlist, existing account, invite). */
 export async function canSignInWithProvider(options: {
 	env: AuthEnv
 	providerId: 'github' | 'apple'
 	accountId: string | number
 	invitationId?: string | null
 }) {
-	if (isSelfHosted(options.env.HARE_MODE)) return true
-	if (isLaunched(options.env)) return true
-	if (options.providerId === 'github' && isAllowedGithubId(options.env, options.accountId)) {
-		return true
-	}
-	const db = createDb(options.env.DB)
-	const [existing] = await db
-		.select({ id: account.id })
-		.from(account)
-		.where(
-			and(
-				eq(account.providerId, options.providerId),
-				eq(account.accountId, String(options.accountId)),
-			),
-		)
-		.limit(1)
+	const { env, providerId, accountId, invitationId } = options
+	if (isSelfHosted(env.HARE_MODE) || isLaunched(env)) return true
+	if (providerId === 'github' && isAllowedGithubId(env, accountId)) return true
+	const db = createDb(env.DB)
+	const existing = await db.query.account.findFirst({
+		columns: { id: true },
+		where: (a, { and, eq }) =>
+			and(eq(a.providerId, providerId), eq(a.accountId, String(accountId))),
+	})
 	if (existing) return true
-	if (!options.invitationId) return false
-	const [invite] = await db
-		.select({ id: invitation.id })
-		.from(invitation)
-		.where(
-			and(
-				eq(invitation.id, options.invitationId),
-				eq(invitation.status, 'pending'),
-				gt(invitation.expiresAt, new Date()),
-			),
-		)
-		.limit(1)
+	if (!invitationId) return false
+	const invite = await db.query.invitation.findFirst({
+		columns: { id: true },
+		where: (i, { and, eq, gt }) =>
+			and(eq(i.id, invitationId), eq(i.status, 'pending'), gt(i.expiresAt, new Date())),
+	})
 	return Boolean(invite)
 }
 
-/** Whether a GitHub account may sign in, using the same gating as every social provider. */
-export async function canSignInWithGithub(options: {
+export function canSignInWithGithub(options: {
 	env: AuthEnv
 	githubId: string | number
 	invitationId?: string | null
 }) {
-	return canSignInWithProvider({
-		env: options.env,
-		providerId: 'github',
-		accountId: options.githubId,
-		invitationId: options.invitationId,
-	})
+	const { githubId, ...rest } = options
+	return canSignInWithProvider({ ...rest, providerId: 'github', accountId: githubId })
 }
-
-/** Whether an Apple account may sign in: launched, returning Apple account, or invite-gated. */
-export async function canSignInWithApple(options: {
+export function canSignInWithApple(options: {
 	env: AuthEnv
 	appleId: string | number
 	invitationId?: string | null
 }) {
-	return canSignInWithProvider({
-		env: options.env,
-		providerId: 'apple',
-		accountId: options.appleId,
-		invitationId: options.invitationId,
-	})
+	const { appleId, ...rest } = options
+	return canSignInWithProvider({ ...rest, providerId: 'apple', accountId: appleId })
 }
 
 export function createAuth(env: AuthEnv) {
@@ -229,7 +201,6 @@ export function createAuth(env: AuthEnv) {
 			}
 			socialProviders.apple = {
 				...appleProviderOptions,
-				// Returning null refuses the sign-in before any user or session is written.
 				getUserInfo: async (token) => {
 					const info = await apple(appleProviderOptions).getUserInfo(token)
 					if (!info?.user || !info.data?.sub) return null
