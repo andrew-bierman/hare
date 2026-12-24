@@ -58,6 +58,11 @@ struct AgentSettingsView: View {
 					}
 				}
 			}
+			.safeAreaInset(edge: .top, spacing: 0) {
+				if let session, !session.mcpServers.isEmpty {
+					McpSettingsSection(session: session)
+				}
+			}
 			.safeAreaInset(edge: .bottom) {
 				if let model, let error = model.saveError {
 					Label(error, systemImage: "exclamationmark.triangle")
@@ -81,6 +86,137 @@ struct AgentSettingsView: View {
 			await model?.load()
 		}
 	}
+}
+
+/// This member's MCP servers and connection to each, pinned above the settings form while a chat
+/// session is open. Ready servers can be restarted, failed ones retried, and servers awaiting
+/// sign-in opened in the browser; refused URLs stay read-only with the refusal reason.
+private struct McpSettingsSection: View {
+	let session: ChatSession
+	@Environment(\.openURL) private var openURL
+	@State private var busyServer: String?
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 8) {
+			Label("Connected Apps", systemImage: "powerplug")
+				.font(.callout.weight(.semibold))
+			ForEach(session.mcpServers, id: \.name) { status in
+				HStack(alignment: .firstTextBaseline, spacing: 8) {
+					VStack(alignment: .leading, spacing: 2) {
+						Text(status.name)
+							.font(.callout.weight(.medium))
+						Text(mcpSettingsStateText(status))
+							.font(.caption)
+							.foregroundStyle(status.state == .rejected ? .red : .secondary)
+					}
+					Spacer(minLength: 8)
+					control(for: status)
+				}
+				.padding(.horizontal, 10)
+				.padding(.vertical, 8)
+				.background(.background.secondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+				.overlay(
+					RoundedRectangle(cornerRadius: 10, style: .continuous)
+						.strokeBorder(.separator.opacity(0.35))
+				)
+			}
+		}
+		.padding(.horizontal)
+		.padding(.vertical, 8)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.background(.bar)
+	}
+
+	@ViewBuilder
+	private func control(for status: McpServerStatus) -> some View {
+		switch status.state {
+		case .ready, .connected:
+			HStack(spacing: 6) {
+				McpStatusBadge(text: "Connected", tint: .green)
+				restartButton(for: status)
+			}
+		case .authenticating:
+			Button("Connect", systemImage: "link") {
+				openAuthURL(status.authUrl)
+			}
+			.buttonStyle(.borderedProminent)
+			.controlSize(.small)
+			.disabled(mcpSettingsHTTPSURL(status.authUrl) == nil)
+		case .failed:
+			Button("Retry", systemImage: "arrow.clockwise") {
+				reconnect(status)
+			}
+			.buttonStyle(.bordered)
+			.controlSize(.small)
+			.disabled(busyServer == status.name)
+		case .rejected:
+			McpStatusBadge(text: "Refused", tint: .red)
+		case .connecting, .discovering:
+			HStack(spacing: 6) {
+				McpStatusBadge(text: "Connecting", tint: .secondary)
+				restartButton(for: status)
+			}
+		}
+	}
+
+	private func restartButton(for status: McpServerStatus) -> some View {
+		Button("Restart", systemImage: "arrow.clockwise") {
+			reconnect(status)
+		}
+		.buttonStyle(.bordered)
+		.controlSize(.small)
+		.disabled(busyServer == status.name)
+	}
+
+	private func openAuthURL(_ raw: String?) {
+		guard let url = mcpSettingsHTTPSURL(raw) else { return }
+		_ = openURL(url)
+	}
+
+	private func reconnect(_ status: McpServerStatus) {
+		guard busyServer == nil else { return }
+		busyServer = status.name
+		Task {
+			await session.connectMcpServer(name: status.name)
+			busyServer = nil
+		}
+	}
+}
+
+private struct McpStatusBadge: View {
+	let text: String
+	let tint: Color
+
+	var body: some View {
+		Text(text)
+			.font(.caption2.weight(.medium))
+			.foregroundStyle(tint)
+			.padding(.horizontal, 7)
+			.padding(.vertical, 2)
+			.background(tint.opacity(0.14), in: Capsule())
+	}
+}
+
+/// Why a server is not usable yet, in the member's words; provider text stays plain text.
+private func mcpSettingsStateText(_ status: McpServerStatus) -> String {
+	switch status.state {
+	case .authenticating:
+		"Needs sign-in. Its tools stay hidden until you connect."
+	case .failed:
+		if let error = status.error, !error.isEmpty { "Failed: \(error)" } else { "Failed to connect." }
+	case .rejected:
+		if let error = status.error, !error.isEmpty { "Refused: \(error)" } else { "Hare refuses this server URL." }
+	case .ready, .connected, .connecting, .discovering:
+		status.error ?? status.url
+	}
+}
+
+/// Only an https sign-in URL is ever opened.
+private func mcpSettingsHTTPSURL(_ raw: String?) -> URL? {
+	guard let raw, let url = URL(string: raw), url.scheme?.lowercased() == "https", url.host != nil else {
+		return nil
+	}
+	return url
 }
 
 /// The member's own memory with this agent, through the agent's `getMemory`/`setMemory` callables.
