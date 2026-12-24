@@ -151,6 +151,16 @@ func agreeToAIConsentIfNeeded(in app: XCUIApplication) {
 	XCTAssertTrue(waitForDisappearance(of: sheetTitle, timeout: 8), "AI consent sheet should dismiss after agreeing")
 }
 
+/// Drags the chat thread down to dismiss the keyboard and bring the latest messages into view.
+/// With the keyboard up, the thread can stay scrolled above the viewport, where lazy rows are not
+/// materialized in the accessibility hierarchy until the thread is pulled back down.
+@MainActor
+func revealThreadMessages(in app: XCUIApplication) {
+	let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+	let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+	start.press(forDuration: 0.1, thenDragTo: end)
+}
+
 /// Checks whether a SwiftUI `LabeledContent(label, value: value)` or standalone text is shown.
 @MainActor
 func labeledValueExists(

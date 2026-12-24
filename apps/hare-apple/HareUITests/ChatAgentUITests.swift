@@ -73,18 +73,23 @@ final class ChatAgentUITests: XCTestCase {
 		focusAndType("Hello stub", into: composer, in: app)
 		XCTAssertTrue(waitForEnabled(send, timeout: 8), "Send should enable once signed-in, consented, and connected")
 		send.tap()
+		XCTAssertTrue(waitForDisabled(send, timeout: 8), "Send should disable again after the draft is sent")
 
 		let reply = app.descendants(matching: .any)
 			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello from the", "Hello from the"))
 			.firstMatch
-		XCTAssertTrue(
-			reply.waitForExistence(timeout: 12),
-			"StubChatSocket should deliver the assistant reply into the thread")
 		let userMessage = app.descendants(matching: .any)
 			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello stub", "Hello stub"))
 			.firstMatch
+		// Pull the thread back into view (and dismiss the keyboard) before asserting on the rows.
+		revealThreadMessages(in: app)
+		if !reply.waitForExistence(timeout: 4) {
+			revealThreadMessages(in: app)
+		}
+		XCTAssertTrue(
+			reply.waitForExistence(timeout: 8),
+			"StubChatSocket should deliver the assistant reply into the thread")
 		XCTAssertTrue(userMessage.waitForExistence(timeout: 5), "The user message should stay in the thread")
-		XCTAssertTrue(waitForDisabled(send, timeout: 8), "Send should disable again after the draft is sent")
 	}
 
 	@MainActor
