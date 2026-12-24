@@ -110,5 +110,20 @@ describe('public privacy and support pages', () => {
 		const supportHtml = await support.text()
 		expect(supportHtml).toContain('Support')
 		expect(supportHtml).toContain('href="/privacy"')
+
+		const signIn = await exports.default.fetch('https://hare.test/sign-in', {
+			redirect: 'manual',
+		})
+		expect(signIn.status).toBe(200)
+		const signInHtml = await signIn.text()
+		expect(signInHtml).toContain('href="/privacy"')
+		expect(signInHtml).toContain('href="/support"')
+
+		const home = await exports.default.fetch('https://hare.test/', { redirect: 'manual' })
+		expect(home.status).toBe(200)
+		const homeHtml = await home.text()
+		const footer = homeHtml.slice(homeHtml.indexOf('<footer'))
+		expect(footer).toContain('href="/privacy"')
+		expect(footer).toContain('href="/support"')
 	}, 180_000)
 })
