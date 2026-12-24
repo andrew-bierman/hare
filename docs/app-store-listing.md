@@ -19,7 +19,7 @@ Character counts follow App Store Connect limits.
 | Promotional text | `Design agents as config: pick a template, choose a model, connect tools and MCP, and talk by chat or voice. Every turn shows its cost.` | 134 / 170 |
 | Keywords | `AI agent,builder,agents,chat,voice,MCP,automation,LLM,templates,teams,cost` | 74 / 100, comma-separated, no spaces |
 | Primary category | `Productivity` | Secondary option: `Developer Tools` |
-| Support URL | `https://hare.biermancollective.com/support` | Public, no account required |
+| Support URL | `https://hare.biermancollective.com/support` | Public, no account required; links to GitHub issues for contact |
 | Privacy Policy URL | `https://hare.biermancollective.com/privacy` | Public, no account required |
 | Marketing URL | `https://hare.biermancollective.com` | Optional |
 | Bundle ID | `com.biermancollective.hare` | From `apps/hare-apple/README.md` |
@@ -55,8 +55,10 @@ invite or sign in with GitHub.
 
 Both public pages are unauthenticated and render without signing in:
 
-- `https://hare.biermancollective.com/privacy` — privacy policy.
-- `https://hare.biermancollective.com/support` — support and contact information.
+- `https://hare.biermancollective.com/privacy` — privacy policy for the hosted service and the Hare
+  apps for iPhone, iPad and Mac.
+- `https://hare.biermancollective.com/support` — support topics and contact via GitHub issues
+  (`https://github.com/andrew-bierman/hare/issues`).
 
 Both links appear on the sign-in page and in the site footer at
 `https://hare.biermancollective.com`, and existing users can also reach them from the app's web
@@ -66,8 +68,8 @@ sign-in flow.
 
 Initial draft for the App Review Information notes field:
 
-> Hare is an AI agent chat app for iPhone, iPad and Mac. Sign-in uses GitHub OAuth through
-> `https://hare.biermancollective.com`.
+> Hare is an AI agent chat app for iPhone, iPad and Mac. Sign-in on the hosted service uses GitHub
+> OAuth through `https://hare.biermancollective.com`.
 >
 > The hosted service is invite-only while billing is being built. Reviewer access uses a
 > single-use invite link or a reviewer GitHub account added to the allowlist; request either
@@ -80,14 +82,17 @@ Initial draft for the App Review Information notes field:
 > 2. Or open `https://hare.biermancollective.com`, tap **Sign in**, and follow the Privacy and
 >    Support links shown on the sign-in page or the site footer.
 >
-> The native app signs in with GitHub through `ASWebAuthenticationSession` against the same web
-> origin. Billing and in-app purchases are not part of this build.
+> Support requests go through the support page and the public GitHub issue tracker
+> (`https://github.com/andrew-bierman/hare/issues`). The native app signs in with GitHub through
+> `ASWebAuthenticationSession` against the same web origin. Billing and in-app purchases are not
+> part of this build.
 
 ### What reviewers need
 
 - A device or simulator signed in to a test Apple ID; no special entitlements are required.
 - A GitHub account that can complete OAuth in the system browser sheet, plus reviewer access as
-  described below. Email/password sign-in is not enabled on the hosted service.
+  described below. The hosted service signs in with GitHub; email/password or Apple sign-in is
+  only shown when configured on the instance.
 - Network access to `https://hare.biermancollective.com` (and its WebSocket endpoints for chat and
   voice).
 - Optional: microphone permission to try voice calls. Chat and the public legal/support pages work
