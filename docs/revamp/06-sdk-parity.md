@@ -244,6 +244,25 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `agents/experimental/webmcp` | — | — | excluded (browser-side experimental WebMCP; hare exposes server-side `/mcp` #444/#447 and `json-render` UI) |
 | `ai` `tool.needsApproval` | `tools.approval.*`, `mcp.servers[].approval` | Tools tab → Off / Ask / Always per group; MCP tab → Auto / Always / Ask / Never per server | exposed (A14 #407 + native #414; `call_tool` asks when its target would; `tools.approval.*` in `settings-spec.ts` since the settings truth audit) |
 
+## Gemini file slicing
+
+A file part can say which slice of the file a `google/*` model reads. Put the controls in
+`providerMetadata.google.file_slicing` on a UI file part, or in `providerOptions.google.file_slicing` on a file in a
+tool's `content` result:
+
+| File | Controls |
+|---|---|
+| PDF, Word, PowerPoint, ODT/ODP | `start_page`, `end_page` (1-based, inclusive), `content_layers`: `page_image`, `page_text`; `resolution` |
+| XLSX, XLS, ODS | `sheet_index` (1-based), `visible_cells` (`A1:D10`), `content_layers`: `data`, `formulas`, `visual`; `resolution` |
+| Video | `start_offset`, `end_offset` (`"10.5s"`), `fps` (up to 24), `content_layers`: `frames`, `audio`, `transcript`; `resolution` |
+| Audio | `start_offset`, `end_offset` |
+| Image | `resolution` |
+
+`resolution` is `low`, `medium` or `high`. `@hare/definition` validates the controls (`resolveGeminiFileSlicing`) and
+`hare-agents` maps them to the Google provider's per-file options. Controls that do not fit the file are logged and
+the whole file is sent. Slicing needs the org's own Google key: the credits path is chat completions, which has no
+per-file options. The chat composer has no file upload yet, so today the controls come from API clients and tools.
+
 ## Escape hatches
 
 Every row in `## SDK option matrix` whose status is not `exposed` maps to the earliest architectural tier that covers it (or `none yet` when no escape hatch applies):

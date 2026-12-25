@@ -1,9 +1,10 @@
-import { capabilitiesOf, parseDefinition } from '@hare/definition'
+import { capabilitiesOf, mcpUrlProblem, parseDefinition } from '@hare/definition'
 import { parseCatalog } from '@hare/kit'
 import { describe, expect, it } from 'vitest'
 import fixture from '../../kit/test/fixtures/workers-ai-models.json'
 import {
 	assistantTemplate,
+	geminiDocsTemplate,
 	getTemplate,
 	LockedOverrideError,
 	liveCapabilities,
@@ -40,6 +41,7 @@ describe('template registry', () => {
 		expect(getTemplate('planner')).toBe(plannerTemplate)
 		expect(getTemplate('support')).toBe(supportTemplate)
 		expect(getTemplate('mcp-connector')).toBe(mcpConnectorTemplate)
+		expect(getTemplate('gemini-docs')).toBe(geminiDocsTemplate)
 		expect(getTemplate('voice-assistant')).toBe(voiceAssistantTemplate)
 		expect(getTemplate('does-not-exist')).toBeUndefined()
 	})
@@ -133,6 +135,7 @@ describe('template registry', () => {
 		expect(offeredTemplates()).toContain(plannerTemplate)
 		expect(offeredTemplates()).toContain(supportTemplate)
 		expect(offeredTemplates()).toContain(mcpConnectorTemplate)
+		expect(offeredTemplates()).toContain(geminiDocsTemplate)
 		expect(offeredTemplates()).toContain(voiceAssistantTemplate)
 
 		const noWeb = offeredTemplates(liveCapabilities({ web: false }))
@@ -159,6 +162,7 @@ describe('template registry', () => {
 
 		const noMcp = offeredTemplates(liveCapabilities({ 'mcp-client': false }))
 		expect(noMcp).not.toContain(mcpConnectorTemplate)
+		expect(noMcp).not.toContain(geminiDocsTemplate)
 		expect(noMcp).toContain(assistantTemplate)
 
 		const noVoice = offeredTemplates(liveCapabilities({ voice: false }))
@@ -219,5 +223,27 @@ describe('template registry', () => {
 		expect(() => resolve(voiceAssistantTemplate, { voice: { enabled: false } })).toThrow(
 			LockedOverrideError,
 		)
+	})
+
+	it('ships gemini-docs with the Gemini API docs MCP server connected', () => {
+		// The overrides agent creation applies must not drop the preset server.
+		const def = resolve(geminiDocsTemplate, { name: 'My docs', timezone: 'Europe/Paris' })
+		expect(def.mcp.servers).toEqual([
+			{
+				name: 'gemini-docs',
+				url: 'https://gemini-api-docs-mcp.dev',
+				transport: 'streamable-http',
+				approval: 'always',
+				elicitation: 'off',
+			},
+		])
+		for (const server of def.mcp.servers) {
+			expect(mcpUrlProblem(server.url, { hareHosts: ['hare.example.com'] })).toBeNull()
+		}
+		expect(def.tools.toolSearch).toBe(true)
+		expect(def.tools.webSearch).toBe(false)
+		expect(def.tools.webFetch).toBe(false)
+		expect(geminiDocsTemplate.setup).toEqual([])
+		expect(geminiDocsTemplate.secrets).toEqual([])
 	})
 })
