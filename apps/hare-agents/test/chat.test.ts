@@ -340,6 +340,26 @@ describe('HareChat', () => {
 		ws.close()
 	})
 
+	it('tells the model on the last allowed step that no tool can run, without storing it in the thread', async () => {
+		// Without this DeepSeek writes its next tool call into the reply as raw `<｜DSML｜ calls>` text.
+		const note = 'No more tools can run in this turn'
+		const agentId = await seedAgent(definition({ loop: { maxSteps: 3 } }))
+		const stub = await agent(agentId)
+		const { ws, frames } = await connect(agentId)
+		await streamedText(frames, sendChat(ws, TOOL_LOOP_WORD).request)
+		const calls = await stub.streamRequestsForTest()
+		expect(calls.map((call) => call.lastMessage.role)).toEqual(['user', 'tool', 'user'])
+		expect(calls.map((call) => call.lastMessage.text.includes(note))).toEqual([false, false, true])
+
+		// The next turn has its tools back, and the note is in neither its prompt nor the thread.
+		expect(await streamedText(frames, sendChat(ws, 'hello').request)).toBe(STUB_REPLY.join(''))
+		const next = (await stub.streamRequestsForTest())[calls.length]
+		expect(next?.tools.length).toBeGreaterThan(0)
+		expect(next?.lastMessage.text).toBe('hello')
+		expect(JSON.stringify(frames)).not.toContain(note)
+		ws.close()
+	})
+
 	it('registers Think native compaction with the configured threshold', async () => {
 		const agentId = await seedAgent(definition({ session: { compactAfterTokens: 64_000 } }))
 		const stub = await agent(agentId)

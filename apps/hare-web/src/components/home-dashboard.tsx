@@ -59,7 +59,9 @@ export function HomeDashboard({ orgId }: { orgId: string }) {
 	return (
 		<>
 			<SiteHeader title="Home">
-				{canCreate && (agents.data?.agents.length ?? 0) > 0 ? <NewAgentDialog orgId={orgId} /> : null}
+				{canCreate && (agents.data?.agents.length ?? 0) > 0 ? (
+					<NewAgentDialog orgId={orgId} />
+				) : null}
 			</SiteHeader>
 			<div className="@container/main flex flex-1 flex-col gap-4 p-4 lg:gap-6 lg:p-6">
 				{agents.error ? (

@@ -44,6 +44,10 @@ export const INITIAL_CALL_STATE: CallState = {
 
 export const MIC_DENIED_MESSAGE =
 	'Microphone access is blocked. Allow the microphone for this site in your browser settings, then call again.'
+export const MIC_UNAVAILABLE_MESSAGE =
+	'No working microphone was found. Connect one, or close the app that is using it, then call again.'
+export const CONNECT_TIMEOUT_MESSAGE =
+	'The call could not connect. Check your connection and try again.'
 export const CALL_DROPPED_MESSAGE = 'Call dropped. Everything said so far is in the thread.'
 
 export function isCallLive(phase: CallPhase): boolean {
@@ -99,7 +103,8 @@ export function callReducer(state: CallState, event: CallEvent): CallState {
 						error: null,
 					}
 				}
-				if (event.error) {
+				// While the socket is down the client is reconnecting and restarts the call itself.
+				if (event.error && event.connected) {
 					return {
 						phase: 'error',
 						target: state.target,
@@ -132,6 +137,42 @@ export function callReducer(state: CallState, event: CallEvent): CallState {
 			return state
 		case 'end':
 			return INITIAL_CALL_STATE
+	}
+}
+
+/**
+ * Checks the microphone, then gets a connect token, and returns the event that
+ * moves the call on. Returns null once `isCurrent` is false: the user ended the
+ * call while a step was pending, and may have started another that this result
+ * must not reach.
+ */
+export async function prepareCall(options: {
+	checkMicrophone: () => Promise<void>
+	issueToken: () => Promise<string>
+	isCurrent: () => boolean
+}): Promise<Extract<CallEvent, { type: 'mic-denied' | 'token-issued' | 'start-failed' }> | null> {
+	const { checkMicrophone, issueToken, isCurrent } = options
+	try {
+		await checkMicrophone()
+	} catch (error) {
+		if (!isCurrent()) return null
+		const blocked =
+			error instanceof DOMException &&
+			(error.name === 'NotAllowedError' || error.name === 'SecurityError')
+		return blocked
+			? { type: 'mic-denied' }
+			: { type: 'start-failed', message: MIC_UNAVAILABLE_MESSAGE }
+	}
+	if (!isCurrent()) return null
+	try {
+		const token = await issueToken()
+		return isCurrent() ? { type: 'token-issued', token } : null
+	} catch (error) {
+		if (!isCurrent()) return null
+		return {
+			type: 'start-failed',
+			message: error instanceof Error ? error.message : 'Could not start call',
+		}
 	}
 }
 

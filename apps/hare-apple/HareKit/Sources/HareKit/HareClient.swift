@@ -88,16 +88,18 @@ public actor StubHareClient: HareClient {
 	private let deleteAccountFails: Bool
 	private let mcpServers: [McpServerStatus]
 	private let stubActivity: StubActivity
+	private let firstReplyFails: Bool
 
 	public init(
 		signedIn: Bool = false, schema: JSONValue = [:], deleteAccountFails: Bool = false,
-		mcpServers: [McpServerStatus] = [], activity: StubActivity = .empty
+		mcpServers: [McpServerStatus] = [], activity: StubActivity = .empty, firstReplyFails: Bool = false
 	) {
 		self.signedIn = signedIn
 		self.schema = schema
 		self.deleteAccountFails = deleteAccountFails
 		self.mcpServers = mcpServers
 		stubActivity = activity
+		self.firstReplyFails = firstReplyFails
 	}
 
 	public func hasSession() async -> Bool { signedIn }
@@ -132,7 +134,7 @@ public actor StubHareClient: HareClient {
 	}
 
 	public func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket {
-		StubChatSocket(mcpServers: mcpServers)
+		StubChatSocket(mcpServers: mcpServers, firstReplyFails: firstReplyFails)
 	}
 
 	public func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket {
@@ -275,8 +277,12 @@ public actor StubChatSocket: ChatSocket {
 	private var memory = ""
 	private var mcpServers: [McpServerStatus]
 
-	public init(mcpServers: [McpServerStatus] = []) {
+	/// Whether the next reply fails, as a provider error does. Only the first one can.
+	private var nextReplyFails: Bool
+
+	public init(mcpServers: [McpServerStatus] = [], firstReplyFails: Bool = false) {
 		self.mcpServers = mcpServers
+		nextReplyFails = firstReplyFails
 		inbox = [
 			#"{"type":"cf_agent_identity","name":"stub","agent":"hare-chat"}"#,
 			#"{"type":"cf_agent_chat_messages","messages":[]}"#,
@@ -290,6 +296,13 @@ public actor StubChatSocket: ChatSocket {
 			return
 		}
 		guard frame["type"] == "cf_agent_use_chat_request" else { return }
+		if nextReplyFails {
+			nextReplyFails = false
+			deliver(JSONValue.object([
+				"type": "cf_agent_use_chat_response", "id": id, "body": "The stub model failed.", "error": true, "done": true,
+			]).jsonString)
+			return
+		}
 		let chunks: [JSONValue] = [
 			["type": "start", "messageId": .string(UUID().uuidString)], ["type": "start-step"],
 			["type": "text-start", "id": "t"], ["type": "text-delta", "id": "t", "delta": "Hello from the **stub** agent."],

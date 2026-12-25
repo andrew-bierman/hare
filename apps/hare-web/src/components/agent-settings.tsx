@@ -10,6 +10,8 @@ import {
 	effectiveEffort,
 	effectivePromptCaching,
 	effectiveSampling,
+	GEMINI_LIVE_STT_BILLING,
+	GEMINI_LIVE_STT_KEY_NEEDED,
 	isModelId,
 	maskEndpointCredentials,
 	type McpApprovalMode,
@@ -24,6 +26,7 @@ import {
 } from '@hare/definition'
 import {
 	effectiveEventCeilingUsd,
+	GEMINI_LIVE_STT_MODEL_ID,
 	responseSchemaProblem,
 	supportsStructuredOutput,
 } from '@hare/kit/browser'
@@ -165,11 +168,12 @@ const chatDetails = (m: ChatModel) =>
 		.filter(Boolean)
 		.join(' · ')
 
-/** "$0.015 per 1k characters", or "Price not listed". */
-const voicePrice = (m: VoiceModel) =>
-	Object.entries(m.price)
-		.map(([unit, micro]) => `${formatMicroUsd(micro)} ${unit}`)
-		.join(', ') || 'Price not listed'
+/** "$0.015 per 1k characters", whose key the model runs on, or "Price not listed". */
+function voicePrice(m: VoiceModel) {
+	if (m.id === GEMINI_LIVE_STT_MODEL_ID) return GEMINI_LIVE_STT_BILLING
+	const prices = Object.entries(m.price).map(([unit, micro]) => `${formatMicroUsd(micro)} ${unit}`)
+	return prices.join(', ') || 'Price not listed'
+}
 
 function ResponseSchemaField({
 	value,
@@ -2691,8 +2695,8 @@ export function ModelPicker({
 	)
 }
 
-/** A speech model from the catalog, each with its price. */
-function VoiceModelField({
+/** A speech model picker with the chosen model's price, or whose key it runs on. */
+export function VoiceModelField({
 	label,
 	value,
 	models,
@@ -2723,7 +2727,11 @@ function VoiceModelField({
 			{selected ? (
 				<FieldDescription>{voicePrice(selected)}</FieldDescription>
 			) : (
-				<FieldError>{value} is not offered. Pick another model.</FieldError>
+				<FieldError>
+					{value} is not offered.{' '}
+					{value === GEMINI_LIVE_STT_MODEL_ID && `${GEMINI_LIVE_STT_KEY_NEEDED}. `}
+					Pick another model.
+				</FieldError>
 			)}
 		</Field>
 	)

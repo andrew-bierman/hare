@@ -97,7 +97,9 @@ final class ChatAgentUITests: XCTestCase {
 	@MainActor
 	func testNothingIsPinnedAboveTheThread() throws {
 		let app = launchSignedInApp(
-			extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubMcpServers", "YES"])
+			extraArguments: [
+				"-HareAIDataSharingAcknowledged", "YES", "-HareStubMcpServers", "YES", "-HareStubFirstReplyFails", "YES",
+			])
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
@@ -116,12 +118,54 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(waitForEnabled(send))
 		send.tap()
 		let retry = app.scrollViews.buttons["Retry"]
-		XCTAssertTrue(retry.waitForExistence(timeout: 10), "Retry should follow the reply inside the thread")
+		XCTAssertTrue(retry.waitForExistence(timeout: 10), "Retry should follow the failure inside the thread")
 
 		let thread = app.scrollViews.containing(.button, identifier: "Retry").firstMatch
 		XCTAssertLessThanOrEqual(
 			thread.frame.minY, bar.frame.maxY + 1, "The thread should start at the navigation bar, with no bar between")
 		assertNoConnectedAppsBanner(in: app)
+	}
+
+	/// Retry sits under the message whose turn failed. A reply that worked only offers it in its context menu.
+	@MainActor
+	func testRetryBelongsToTheFailedMessage() throws {
+		let app = launchSignedInApp(
+			extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubFirstReplyFails", "YES"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		focusAndType("Hello stub", into: waitForMessageComposer(in: app), in: app)
+		let send = app.buttons["Send"]
+		XCTAssertTrue(waitForEnabled(send))
+		send.tap()
+
+		let retry = app.scrollViews.buttons["Retry"]
+		XCTAssertTrue(retry.waitForExistence(timeout: 10), "A failed turn should offer Retry inside the thread")
+		XCTAssertEqual(app.buttons.matching(identifier: "Retry").count, 1, "Retry should show once, in the thread")
+		let failure = app.scrollViews.staticTexts["The stub model failed."]
+		let question = app.scrollViews.staticTexts["Hello stub"]
+		XCTAssertTrue(failure.exists, "The failure should be in the thread")
+		XCTAssertTrue(question.exists, "The question should stay in the thread")
+		XCTAssertGreaterThanOrEqual(failure.frame.minY, question.frame.maxY, "The failure should follow its message")
+		XCTAssertGreaterThanOrEqual(retry.frame.minY, failure.frame.minY, "Retry should follow the failure")
+
+		let gap = retry.frame.minY - question.frame.maxY
+		XCTAssertLessThan(gap, 120, "Retry should be next to the message that failed")
+
+		XCTAssertTrue(waitForEnabled(retry))
+		retry.tap()
+		let reply = app.scrollViews.staticTexts
+			.matching(NSPredicate(format: "label CONTAINS %@", "Hello from the")).firstMatch
+		XCTAssertTrue(reply.waitForExistence(timeout: 10), "Retry should answer the question again")
+		XCTAssertTrue(waitForDisappearance(of: retry), "A reply that worked should not show a Retry button")
+		XCTAssertFalse(failure.exists, "Retrying should clear the failure")
+
+		reply.press(forDuration: 1.2)
+		XCTAssertTrue(
+			menuItemLabeled("Retry", in: app).waitForExistence(timeout: 5),
+			"The newest reply should offer Retry in its context menu")
 	}
 
 	@MainActor

@@ -43,6 +43,7 @@ export function streamTurnText(
 	let finished = false
 	let failure: Error | undefined
 	let wake: (() => void) | undefined
+	let endsMidLine = false
 
 	const notify = () => {
 		const resolve = wake
@@ -64,7 +65,17 @@ export function streamTurnText(
 			if (finished) return
 			const chunk = JSON.parse(json) as { type?: string; delta?: unknown }
 			if (chunk.type === 'text-delta' && typeof chunk.delta === 'string') {
+				if (chunk.delta) endsMidLine = !/\s$/.test(chunk.delta)
 				queue.push(chunk.delta)
+				notify()
+			} else if (
+				endsMidLine &&
+				(chunk.type === 'tool-input-start' || chunk.type === 'text-start')
+			) {
+				// Text parts carry no space between them. Without one, "Let me check." runs into the text
+				// after the tool call, and the voice pipeline holds it back until that text arrives.
+				endsMidLine = false
+				queue.push(' ')
 				notify()
 			}
 		},
@@ -105,14 +116,20 @@ export function streamTurnText(
  * Turns one chunk of a markdown reply into text worth speaking, using
  * remove-markdown, then says "link" for bare URLs and drops table pipes and
  * emoji. Returns null when nothing speakable is left.
+ *
+ * A chunk is one sentence, so a code fence or bold run can open in one and close
+ * in another; remove-markdown only knows whole pairs, so the halves go here.
  */
 export function speakable(text: string): string | null {
-	const spoken = removeMarkdown(text, { gfm: true, useImgAltText: true })
+	const unfenced = text.replace(/^[ \t]*(?:`{3,}|~{3,})[^`\n]*$/gm, '')
+	const spoken = removeMarkdown(unfenced, { gfm: true, useImgAltText: true })
 		.replace(EMOJI, '')
-		.replace(/https?:\/\/\S+/g, 'link')
-		.replace(/^\s*:?-{3,}.*$/gm, '')
-		.replace(/\s*\|\s*/g, ', ')
-		.replace(/^[,\s]+|[,\s]+$/gm, '')
+		.replace(/https?:\/\/\S*[^\s.,;:!?'")\]}]/g, 'link')
+		.replace(/(?<![\p{L}\p{N}*)\]])\*\*(?=[^\s*])|(?<=[^\s*])\*\*(?![\p{L}\p{N}*(])/gu, '')
+		.replace(/^[ \t|:]*---[ \t|:-]*$/gm, '')
+		.replace(/[ \t]*\|[ \t]*/g, ', ')
+		.replace(/^[, \t]+|[, \t]+$/gm, '')
+		.replace(/\n{2,}/g, '\n')
 		.replace(/[ \t]+/g, ' ')
 		.trim()
 	return /[\p{L}\p{N}]/u.test(spoken) ? spoken : null
