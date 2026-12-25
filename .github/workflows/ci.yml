@@ -252,6 +252,42 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  apple-platforms:
+    name: Build (Apple Watch, TV, CarPlay)
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Test HareKit and HareSettingsKit
+        working-directory: apps/hare-apple
+        run: |
+          swift test --package-path HareKit
+          swift test --package-path HareSettingsKit
+
+      - name: Check that CarPlay is off by default
+        working-directory: apps/hare-apple
+        env:
+          DERIVED_DATA: ${{ runner.temp }}/DerivedData
+        run: scripts/check-carplay-off.sh
+
+      - name: Build HareWatch, HareTV and the CarPlay opt-in
+        working-directory: apps/hare-apple
+        run: |
+          set -euo pipefail
+          build() {
+            xcodebuild build -quiet -project Hare.xcodeproj -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+              CODE_SIGNING_ALLOWED=NO "$@"
+          }
+          build -scheme HareWatch -destination 'generic/platform=watchOS Simulator'
+          build -scheme HareTV -destination 'generic/platform=tvOS Simulator'
+          build -scheme Hare -destination 'generic/platform=iOS Simulator' ENABLE_CARPLAY=1
+          plutil -extract UIApplicationSceneManifest.UISceneConfigurations json -o - \
+            "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/Hare.app/Info.plist" | grep CarPlaySceneDelegate
+
   test-notify:
     name: Test Status
     runs-on: ubuntu-latest

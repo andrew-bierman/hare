@@ -1,6 +1,6 @@
-# Hare for iPhone, iPad and Mac
+# Hare for iPhone, iPad, Mac, Apple Watch and Apple TV
 
-One SwiftUI app for iOS, iPadOS and macOS (`docs/revamp/03-m1-plan.md` §6b, units S0–S5). Stock SwiftUI at
+One SwiftUI app for iOS, iPadOS and macOS, plus small Watch and TV apps on the same `HareKit` (`docs/revamp/03-m1-plan.md` §6b, units S0–S5). Stock SwiftUI at
 defaults, no custom styling. `Hare/` holds the views; `HareKit/` (a local Swift package) holds models, the client
 and app state, with the tests. [`AGENTS.md`](AGENTS.md) has the native SwiftUI / Apple HIG rules for its views.
 
@@ -41,13 +41,49 @@ microphone as PCM16 mono 16 kHz (`AVAudioEngine` with voice processing for echo 
 through `AVAudioFile`), and interrupts the agent when you talk over it. `VoiceFixtureTests` replays the
 recorded call in `fixtures/protocol/voice.json`.
 
+## Apple Watch and Apple TV
+
+`HareWatch/` (watchOS 11) and `HareTV/` (tvOS 18) hold only views; `HareCompanion/` has the sign-in and run-state
+views both compile. Models, client, `ChatSession`, `AgentRunState` and `TranscriptEntry` come from `HareKit`. Agent
+settings live in the `HareSettingsKit` package, which only `Hare` links: json-render does not build for watchOS.
+Each app signs in by itself on hare-web's sign-in page: on the watch directly, on Apple TV through a nearby iPhone
+or iPad.
+
+- **HareWatch** lists agents with their status, shows an agent's run state and newest messages, and sends a prompt
+  typed or dictated in the system keyboard. watchOS refuses WebSockets to ordinary apps on a real watch, although
+  **the simulator allows them** (Apple TN3135), so `APIClient` gives it `HTTPChatSocket`: the same `ChatSession`,
+  fed by polling `GET /agents/{agent}/{name}/get-messages` and sending through `POST …/runs` with `thread: "main"`.
+  Replies arrive whole, a turn started on another device shows as "No Reply Yet" until its reply is stored, and
+  stopping, retrying and approvals need another device.
+- **HareTV** is a read-only monitor: a card per agent with its live state, and a transcript to read from the couch.
+
+Neither ships yet. HareWatch is not embedded in the iOS app, so the iOS archive and its signing are unchanged, and
+HareTV has no layered app icon, which App Store Connect requires.
+
+## CarPlay (off by default)
+
+`Hare/CarPlay/` is a scaffold: the agents as a list, and a voice call with the chosen one. It needs iOS 26.4 and the
+`com.apple.developer.carplay-voice-based-conversation` entitlement, which Apple grants per app on request; claiming
+it without the grant breaks signing. The `ENABLE_CARPLAY` build setting is therefore `0`, and default builds have no
+CarPlay code, scene or entitlement (`scripts/check-carplay-off.sh`, run in CI). To try it in the simulator:
+
+```sh
+xcodebuild -project Hare.xcodeproj -scheme Hare -derivedDataPath ~/.cache/hare-apple/DerivedData \
+  -destination 'generic/platform=iOS Simulator' ENABLE_CARPLAY=1 build
+```
+
+`ENABLE_CARPLAY=1` defines the Swift condition of the same name and switches to `Config/Info-CarPlay.plist` and
+`Config/Hare-CarPlay.entitlements`, on iOS only. Keep those two in step with the default files. Once Apple grants the
+entitlement, change the setting in the `Hare` target.
+
 ## Build and test (headless, Xcode 16+)
 
 ```sh
 cd apps/hare-apple
 
-# Unit tests (HareKit)
+# Unit tests
 swift test --package-path HareKit
+swift test --package-path HareSettingsKit
 
 # iOS Simulator
 xcodebuild -project Hare.xcodeproj -scheme Hare -jobs 3 -derivedDataPath ~/.cache/hare-apple/DerivedData \
@@ -56,12 +92,18 @@ xcodebuild -project Hare.xcodeproj -scheme Hare -jobs 3 -derivedDataPath ~/.cach
 # macOS
 xcodebuild -project Hare.xcodeproj -scheme Hare -jobs 3 -derivedDataPath ~/.cache/hare-apple/DerivedData \
   -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build
+
+# Apple Watch and Apple TV
+xcodebuild -project Hare.xcodeproj -scheme HareWatch -jobs 3 -derivedDataPath ~/.cache/hare-apple/DerivedData \
+  -destination 'generic/platform=watchOS Simulator' CODE_SIGNING_ALLOWED=NO build
+xcodebuild -project Hare.xcodeproj -scheme HareTV -jobs 3 -derivedDataPath ~/.cache/hare-apple/DerivedData \
+  -destination 'generic/platform=tvOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
 `HareUITests` launches the Debug build on sample data with `-HareStubData YES`; CI runs it on an iPhone simulator.
-Add `-HareStubMcpServers YES` for connected apps in each state, `-HareStubDeleteAccountFails YES` to have
-account deletion refused, `-HareStubFirstReplyFails YES` to have the first reply fail, or
-`-HareStubActivity sample` for a busy week on Home (`unsupported` acts as a server without the activity
+Add `-HareStubMcpServers YES` for connected apps in each state, `-HareStubThread YES` for a sample thread,
+`-HareStubDeleteAccountFails YES` to have account deletion refused, `-HareStubFirstReplyFails YES` to have the first
+reply fail, or `-HareStubActivity sample` for a busy week on Home (`unsupported` acts as a server without the activity
 endpoint; the default is an org with no runs).
 
 Open `Hare.xcodeproj` in Xcode to run it. Signing is automatic with the Bierman Collective team (`666HGMV2LU`);

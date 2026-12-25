@@ -146,24 +146,28 @@ struct ContractTests {
 }
 
 /// A small JSON Schema walker for the subset zod emits for the contract (object, array, string, number,
-/// boolean, null, enum, const, records, and unions with null through `type` lists or `anyOf`).
+/// boolean, null, enum, const, records, and unions through `type` lists, `anyOf` or `oneOf`).
 enum SchemaInstance {
+	static func branches(_ node: [String: Any]) -> [[String: Any]]? {
+		(node["anyOf"] ?? node["oneOf"]) as? [[String: Any]]
+	}
+
 	static func types(_ node: [String: Any]) -> [String] {
 		if let one = node["type"] as? String { return [one] }
-		if let branches = node["anyOf"] as? [[String: Any]] { return branches.flatMap(types) }
+		if let branches = branches(node) { return branches.flatMap(types) }
 		return node["type"] as? [String] ?? []
 	}
 
-	/// For `anyOf`, the branch a value of this JSON type belongs to.
+	/// For a union, the first branch that takes a value of this JSON type.
 	static func branch(_ node: [String: Any], for type: String) -> [String: Any] {
-		guard let branches = node["anyOf"] as? [[String: Any]] else { return node }
+		guard let branches = branches(node) else { return node }
 		return branches.first { types($0).contains(type) || (type == "number" && types($0).contains("integer")) } ?? node
 	}
 
 	static func build(_ node: [String: Any], nulls: Bool) -> Any {
 		let types = types(node)
 		if nulls, types.contains("null") { return NSNull() }
-		if let branches = node["anyOf"] as? [[String: Any]],
+		if let branches = branches(node),
 			let first = branches.first(where: { !self.types($0).contains("null") })
 		{
 			return build(first, nulls: nulls)

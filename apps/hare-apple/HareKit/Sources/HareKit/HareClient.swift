@@ -82,6 +82,34 @@ public actor StubHareClient: HareClient {
 		McpServerStatus(name: "legacy", url: "http://mcp.example.com/legacy", state: .rejected, error: "Use https."),
 	]
 
+	/// A short thread with a tool call, a list and code, for the transcript UI.
+	public static let sampleThread = [
+		UIMessage.user("What changed in the release, and is anything still failing?", id: "stub-1"),
+		UIMessage(id: "stub-2", role: .assistant, parts: [
+			["type": "reasoning", "text": "Look at the release notes first."],
+			["type": "tool-web_search", "toolCallId": "call-1", "state": "output-available", "input": [:], "output": [:]],
+			["type": "text", "text": """
+				Three things changed in **0.4**:
+
+				- Voice calls reconnect after a dropped network.
+				- Reminders use the agent's own timezone.
+				- Settings load from the server.
+
+				One check still fails. Run it again with:
+
+				```sh
+				bun run test apps/hare-agents
+				```
+				"""],
+		]),
+		UIMessage.user("Send the summary to the team.", id: "stub-3"),
+		UIMessage(id: "stub-4", role: .assistant, parts: [
+			["type": "text", "text": "I can post it once you approve."],
+			["type": "tool-send_message", "toolCallId": "call-2", "state": "approval-requested", "input": [:],
+				"approval": ["id": "approval-1"]],
+		]),
+	]
+
 	private var signedIn: Bool
 
 	private let schema: JSONValue
@@ -89,10 +117,12 @@ public actor StubHareClient: HareClient {
 	private let mcpServers: [McpServerStatus]
 	private let stubActivity: StubActivity
 	private let firstReplyFails: Bool
+	private let thread: [UIMessage]
 
 	public init(
 		signedIn: Bool = false, schema: JSONValue = [:], deleteAccountFails: Bool = false,
-		mcpServers: [McpServerStatus] = [], activity: StubActivity = .empty, firstReplyFails: Bool = false
+		mcpServers: [McpServerStatus] = [], activity: StubActivity = .empty, firstReplyFails: Bool = false,
+		thread: [UIMessage] = []
 	) {
 		self.signedIn = signedIn
 		self.schema = schema
@@ -100,6 +130,7 @@ public actor StubHareClient: HareClient {
 		self.mcpServers = mcpServers
 		stubActivity = activity
 		self.firstReplyFails = firstReplyFails
+		self.thread = thread
 	}
 
 	public func hasSession() async -> Bool { signedIn }
@@ -134,7 +165,7 @@ public actor StubHareClient: HareClient {
 	}
 
 	public func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket {
-		StubChatSocket(mcpServers: mcpServers, firstReplyFails: firstReplyFails)
+		StubChatSocket(mcpServers: mcpServers, firstReplyFails: firstReplyFails, thread: thread)
 	}
 
 	public func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket {
@@ -280,12 +311,12 @@ public actor StubChatSocket: ChatSocket {
 	/// Whether the next reply fails, as a provider error does. Only the first one can.
 	private var nextReplyFails: Bool
 
-	public init(mcpServers: [McpServerStatus] = [], firstReplyFails: Bool = false) {
+	public init(mcpServers: [McpServerStatus] = [], firstReplyFails: Bool = false, thread: [UIMessage] = []) {
 		self.mcpServers = mcpServers
 		nextReplyFails = firstReplyFails
 		inbox = [
 			#"{"type":"cf_agent_identity","name":"stub","agent":"hare-chat"}"#,
-			#"{"type":"cf_agent_chat_messages","messages":[]}"#,
+			JSONValue.object(["type": "cf_agent_chat_messages", "messages": .array(thread.map(\.json))]).jsonString,
 		]
 	}
 

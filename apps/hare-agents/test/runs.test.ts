@@ -1,7 +1,16 @@
 import { env, exports } from 'cloudflare:workers'
 import { addOrgProviderKey, createDb, revokeOrgProviderKey } from '@hare/data'
+import { connectInstanceName } from '@hare/data/connect'
 import { describe, expect, it } from 'vitest'
-import { chargesOf, definition, seedAgent, seedBillingOrg, seedOrg } from './helpers'
+import {
+	ask,
+	chargesOf,
+	connectToken,
+	definition,
+	seedAgent,
+	seedBillingOrg,
+	seedOrg,
+} from './helpers'
 
 describe('hare-agents HTTP surface', () => {
 	it('cannot run an agent via direct HTTP request to hare-agents', async () => {
@@ -28,6 +37,44 @@ describe('hare-agents HTTP surface', () => {
 			{ method: 'POST', headers: { 'content-type': 'application/json' }, body },
 		)
 		expect(directAgent.status).toBe(403)
+	})
+})
+
+// The Apple Watch app has no WebSocket (watchOS refuses them), so it lives on these two over HTTP.
+describe('a member thread over HTTP', () => {
+	it('reads the chat thread with a connect token, including runs on the main thread', async () => {
+		const agentId = await seedAgent()
+		const name = connectInstanceName(agentId, 'user-1')
+		const token = await connectToken({ aid: agentId, do: name })
+		const url = `https://hare-agents.test/agents/hare-chat/${name}/get-messages`
+		const texts = async () => {
+			const res = await exports.default.fetch(`${url}?hare_token=${token}`)
+			expect(res.status).toBe(200)
+			const messages = (await res.json()) as Array<{
+				role: string
+				parts: Array<{ type: string; text?: string }>
+			}>
+			return messages.map((m) => [m.role, m.parts.find((p) => p.type === 'text')?.text])
+		}
+
+		await ask(agentId, 'typed in the chat')
+		const res = await exports.default.runAgent({
+			orgId: 'org-1',
+			agentId,
+			userId: 'user-1',
+			prompt: 'sent from the watch',
+			thread: 'main',
+			idempotencyKey: 'watch-1',
+		})
+		expect(res.ok && res.result.status).toBe('completed')
+		expect(await texts()).toEqual([
+			['user', 'typed in the chat'],
+			['assistant', 'Hello from Hare.'],
+			['user', 'sent from the watch'],
+			['assistant', 'Hello from Hare.'],
+		])
+
+		expect((await exports.default.fetch(url)).status).toBe(403)
 	})
 })
 

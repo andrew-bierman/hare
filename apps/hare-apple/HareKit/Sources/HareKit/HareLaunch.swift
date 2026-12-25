@@ -1,0 +1,33 @@
+import Foundation
+
+/// What each app starts with: hare-web's origin and the client for it.
+public enum HareLaunch {
+	/// `-HareStubData YES` (Debug only) runs on `StubHareClient`'s sample data, for screenshots and UI work.
+	/// `-HareStubMcpServers YES` adds connected apps, `-HareStubThread YES` a sample thread, and
+	/// `-HareStubDeleteAccountFails YES` refuses deletion.
+	/// `-HareStubActivity sample` fills Home with a busy week; `unsupported` acts as a server without activity.
+	/// `-HareStubFirstReplyFails YES` fails the first reply in a thread; a retry works.
+	public static var client: any HareClient {
+		#if DEBUG
+			let defaults = UserDefaults.standard
+			if defaults.bool(forKey: "HareStubData") {
+				return StubHareClient(
+					signedIn: true,
+					deleteAccountFails: defaults.bool(forKey: "HareStubDeleteAccountFails"),
+					mcpServers: defaults.bool(forKey: "HareStubMcpServers") ? StubHareClient.sampleMcpServers : [],
+					activity: defaults.string(forKey: "HareStubActivity").flatMap(StubActivity.init(rawValue:)) ?? .empty,
+					firstReplyFails: defaults.bool(forKey: "HareStubFirstReplyFails"),
+					thread: defaults.bool(forKey: "HareStubThread") ? StubHareClient.sampleThread : [])
+			}
+		#endif
+		return APIClient(baseURL: baseURL)
+	}
+
+	/// hare-web's origin. Override with the `HARE_BASE_URL` environment variable (Xcode scheme) or user
+	/// default to sign in against a local hare-web; it must equal that server's `BETTER_AUTH_URL`.
+	public static var baseURL: URL {
+		let override = ProcessInfo.processInfo.environment["HARE_BASE_URL"]
+			?? UserDefaults.standard.string(forKey: "HARE_BASE_URL")
+		return override.flatMap(URL.init(string:)) ?? URL(string: "https://hare.biermancollective.com")!
+	}
+}

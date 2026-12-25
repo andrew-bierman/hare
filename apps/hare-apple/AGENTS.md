@@ -4,7 +4,7 @@ See [README.md](README.md) for the architecture, build and test commands.
 
 ## Native SwiftUI / Apple HIG
 
-One stock SwiftUI app for iPhone, iPad and Mac. Use the system's own structure; don't draw a replacement for it.
+One stock SwiftUI app for iPhone, iPad and Mac, with small Watch and TV apps beside it. Use the system's own structure; don't draw a replacement for it.
 
 **Never** pin a custom header, banner, notice or status bar outside the `ScrollView`, `List` or `Form`. That rules out
 a `VStack` sibling above or below it, `.safeAreaInset(edge: .top)`, a `.background(.bar)` strip and a
@@ -21,3 +21,10 @@ a `VStack` sibling above or below it, `.safeAreaInset(edge: .top)`, a `.backgrou
 | Nothing to show, or a screen that can't load | `ContentUnavailableView`, with its actions |
 
 `testNothingIsPinnedAboveTheThread` in `HareUITests` enforces this for the chat. Extend it when a new notice is added.
+
+## Watch, TV and CarPlay
+
+- Shared logic goes in `HareKit`, never copied into `HareWatch/` or `HareTV/`.
+- Don't open a WebSocket on watchOS. It works in the simulator and fails on a real watch.
+- Default builds must not mention CarPlay in code that compiles, `Info.plist` or the entitlements. Keep it behind
+  `ENABLE_CARPLAY`.

@@ -1,36 +1,16 @@
 import Foundation
+import HareKit
 @_exported import HareSettingsUI
 import JSONRenderCore
 import JSONRenderSwiftUI
 import Observation
 
-/// `GET /api/v1/orgs/{orgId}/agents/{agentId}/settings-spec`: the settings screen as one json-render spec
-/// (J1), built by hare-web from the definition JSON Schema, the live catalog and the effective values. The
-/// layout ships server-side; the app only maps the hare catalog to native controls (`HareSettingsCatalog`).
-public struct SettingsSpecResponse: Decodable, Sendable {
-	public struct AgentInfo: Decodable, Sendable {
-		public let id: String
-		public let name: String
-		public let versionNumber: Int?
-
-		public init(id: String, name: String, versionNumber: Int?) {
-			self.id = id
-			self.name = name
-			self.versionNumber = versionNumber
-		}
-	}
-
-	public let agent: AgentInfo
-	public let canEdit: Bool
-	public let spec: JSONValue
-
-	public init(agent: AgentInfo, canEdit: Bool, spec: JSONValue) {
-		self.agent = agent
-		self.canEdit = canEdit
-		self.spec = spec
+extension AppModel {
+	public func agentSettings(for agent: Agent) -> SpecSettingsModel? {
+		guard let orgID = selectedOrgID else { return nil }
+		return SpecSettingsModel(client: client, orgID: orgID, agentID: agent.id)
 	}
 }
-
 
 /// Loads the spec, holds the json-render state the form edits, and saves `/definition` as a new version.
 @MainActor
@@ -44,7 +24,7 @@ public final class SpecSettingsModel {
 	/// The json-render model behind the form; rebuilt on every load.
 	public private(set) var renderModel: JSONRenderModel?
 	/// The definition as last loaded or saved, to tell whether the form has changes.
-	private var saved: JSONValue = .null
+	private var saved: HareKit.JSONValue = .null
 	/// Bumped by the render model's state store, so `isDirty` re-evaluates as the form is edited.
 	private var revision = 0
 	@ObservationIgnored private var subscription: StateSubscription?
@@ -63,7 +43,7 @@ public final class SpecSettingsModel {
 	public var versionNumber: Int? { [savedVersion, response?.agent.versionNumber].compactMap(\.self).max() }
 
 	/// The definition as the form has it now.
-	public var draft: JSONValue {
+	public var draft: HareKit.JSONValue {
 		_ = revision
 		guard let value = renderModel?.store.get("/definition") else { return .null }
 		return Self.convert(value) ?? .null

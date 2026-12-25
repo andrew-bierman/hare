@@ -1,13 +1,22 @@
 import Foundation
+import HareKit
 import JSONRenderCore
 import Testing
 
-@testable import HareKit
+@testable import HareSettingsKit
+
+private let repoRoot = URL(fileURLWithPath: #filePath)
+	.deletingLastPathComponent()
+	.deletingLastPathComponent()
+	.deletingLastPathComponent()
+	.deletingLastPathComponent()
+	.deletingLastPathComponent()
+	.deletingLastPathComponent()
 
 /// `packages/definition/schema/settings-spec.example.json`: the spec hare-web's `buildSettingsSpec` builds, kept
 /// current by its snapshot test, so these tests break when the server layout outgrows the native catalog.
 private func example() throws -> SettingsSpecResponse {
-	let url = ContractTests.repoRoot.appending(path: "packages/definition/schema/settings-spec.example.json")
+	let url = repoRoot.appending(path: "packages/definition/schema/settings-spec.example.json")
 	return try JSONDecoder().decode(SettingsSpecResponse.self, from: Data(contentsOf: url))
 }
 
