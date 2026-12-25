@@ -1,5 +1,12 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import { createDb, ensureFreshCatalog, pruneWebhookDeliveries } from '@hare/data'
+import type {
+	DecideWorkflowApprovalRpcInput,
+	ListWorkflowRunsRpcInput,
+	StartWorkflowRunRpcInput,
+	WorkflowRpc,
+	WorkflowRunRpcInput,
+} from '@hare/definition'
 import { fetchCatalog, fetchGatewayCatalog, WEBHOOK_REPLAY_RETENTION_MS } from '@hare/kit'
 import { routeAgentRequest } from 'agents'
 import { authorize } from './authorize'
@@ -12,10 +19,12 @@ import {
 import { type AnalyticsSecrets, reconcileLastHour } from './reconcile'
 import { executeAgentRun, type RunAgentRpcInput, type RunAgentRpcResponse } from './runs'
 import { handleWebhookRequest, type WebhookSecrets } from './webhooks'
+import { workflowRpc } from './workflows/rpc'
 
 /** Codemode keeps each agent's code runs in a facet of this class, found by its export name. */
 export { CodemodeRuntime } from '@cloudflare/codemode'
 export { HareChat } from './hare-chat'
+export { HareWorkflow } from './workflows/hare-workflow'
 
 /** Hourly ledger reconcile; the other cron refreshes the model catalog. Must match wrangler.jsonc. */
 const RECONCILE_CRON = '5 * * * *'
@@ -48,7 +57,10 @@ function refreshModels(env: Env & AnalyticsSecrets, now: Date) {
 	)
 }
 
-export class HareAgents extends WorkerEntrypoint<Env & AnalyticsSecrets & WebhookSecrets> {
+export class HareAgents
+	extends WorkerEntrypoint<Env & AnalyticsSecrets & WebhookSecrets>
+	implements WorkflowRpc
+{
 	override async fetch(request: Request): Promise<Response> {
 		const webhookResponse = await handleWebhookRequest(request, this.env)
 		if (webhookResponse) return webhookResponse
@@ -82,6 +94,28 @@ export class HareAgents extends WorkerEntrypoint<Env & AnalyticsSecrets & Webhoo
 	/** Workers RPC entrypoint: one member's MCP connection states (unreachable over HTTP). */
 	getMcpConnections(input: McpConnectionsRpcInput): Promise<McpConnectionsRpcResponse> {
 		return readMcpConnections(input, this.env)
+	}
+
+	// Workers RPC entrypoints for one member's workflow runs (unreachable over HTTP).
+
+	startWorkflowRun(input: StartWorkflowRunRpcInput) {
+		return workflowRpc(this.env).startWorkflowRun(input)
+	}
+
+	getWorkflowRun(input: WorkflowRunRpcInput) {
+		return workflowRpc(this.env).getWorkflowRun(input)
+	}
+
+	listWorkflowRuns(input: ListWorkflowRunsRpcInput) {
+		return workflowRpc(this.env).listWorkflowRuns(input)
+	}
+
+	cancelWorkflowRun(input: WorkflowRunRpcInput) {
+		return workflowRpc(this.env).cancelWorkflowRun(input)
+	}
+
+	decideWorkflowApproval(input: DecideWorkflowApprovalRpcInput) {
+		return workflowRpc(this.env).decideWorkflowApproval(input)
 	}
 }
 

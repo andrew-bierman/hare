@@ -38,6 +38,10 @@
 		// hibernates, for up to five minutes, keeping clients' sockets open (as Tern does).
 		"code_update_strategy": { "mode": "deferred", "max_delay": 300 }
 	},
+	// Multi-step agent workflows; each run is one instance (src/workflows/).
+	"workflows": [
+		{ "name": "hare-workflow", "binding": "HARE_WORKFLOW", "class_name": "HareWorkflow" }
+	],
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["HareChat"] }],
 	// Catalog refresh every 6 hours; ledger reconcile hourly (src/server.ts RECONCILE_CRON). The reconcile's
 	// gateway check needs the CF_ACCOUNT_ID and CF_ANALYTICS_TOKEN secrets; without them it checks only the balance.

@@ -187,7 +187,7 @@ export async function handleWebhookRequest(
 
 	const doName = `${endpoint.agentId}.${endpoint.targetUserId}`
 	const stub = env.HareChat.get(env.HareChat.idFromName(doName))
-	let result: { status: 'queued' | 'held' }
+	let result: { status: 'queued' | 'held' | 'started' }
 	try {
 		result = await stub.handleEvent({
 			webhookId: verified.webhookId,

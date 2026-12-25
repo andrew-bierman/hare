@@ -170,6 +170,37 @@ export async function readAgentDefinition(options: {
 	}
 }
 
+/** D1 takes at most 100 bound parameters per query, and workflow steps can name 200 agents. */
+const AGENT_LOOKUP_CHUNK = 90
+
+/** The first reference to an agent that is outside the organization or suspended, described for the member. */
+async function orgAgentProblem(options: {
+	db: Db
+	organizationId: string
+	references: { agentId: string; label: string }[]
+}): Promise<string | null> {
+	const ids = [...new Set(options.references.map((reference) => reference.agentId))]
+	const byId = new Map<string, { name: string; status: string }>()
+	for (let i = 0; i < ids.length; i += AGENT_LOOKUP_CHUNK) {
+		const found = await options.db
+			.select({ id: agents.id, name: agents.name, status: agents.status })
+			.from(agents)
+			.where(
+				and(
+					eq(agents.organizationId, options.organizationId),
+					inArray(agents.id, ids.slice(i, i + AGENT_LOOKUP_CHUNK)),
+				),
+			)
+		for (const row of found) byId.set(row.id, row)
+	}
+	for (const { agentId, label } of options.references) {
+		const row = byId.get(agentId)
+		if (!row) return `${label} "${agentId}" is not an agent in this organization.`
+		if (row.status === 'suspended') return `${label} "${row.name}" is suspended.`
+	}
+	return null
+}
+
 /**
  * Validates a definition against the live catalog and MCP host rules, then saves it as the agent's
  * next active version. The caller has checked owner/admin membership.
@@ -256,26 +287,24 @@ export async function saveAgentVersion(options: {
 			if (seen.has(sub.agentId)) throw bad('Each sub-agent may only be added once.')
 			seen.add(sub.agentId)
 		}
-		const found = await options.db
-			.select({
-				id: agents.id,
-				organizationId: agents.organizationId,
-				name: agents.name,
-				status: agents.status,
-			})
-			.from(agents)
-			.where(inArray(agents.id, [...seen]))
-		const byId = new Map(found.map((r) => [r.id, r]))
-		for (const sub of def.subAgents.agents) {
-			const row = byId.get(sub.agentId)
-			if (!row || row.organizationId !== options.organizationId) {
-				throw bad(`Sub-agent "${sub.agentId}" is not an agent in this organization.`)
-			}
-			if (row.status === 'suspended') {
-				throw bad(`Sub-agent "${row.name}" is suspended.`)
-			}
-		}
 	}
+	const stepAgents = def.workflows.flatMap((workflow) =>
+		workflow.steps.flatMap((step) =>
+			// A step that names its own agent is the same as one that names none.
+			step.type === 'agent' && step.agentId && step.agentId !== options.agentId
+				? [{ agentId: step.agentId, label: `Workflow ${workflow.name}, step ${step.id}:` }]
+				: [],
+		),
+	)
+	const agentProblem = await orgAgentProblem({
+		db: options.db,
+		organizationId: options.organizationId,
+		references: [
+			...def.subAgents.agents.map(({ agentId }) => ({ agentId, label: 'Sub-agent' })),
+			...stepAgents,
+		],
+	})
+	if (agentProblem) throw bad(agentProblem)
 
 	const [last] = await options.db
 		.select({ number: max(agentVersions.number) })

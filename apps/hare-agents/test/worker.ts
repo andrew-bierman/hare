@@ -9,6 +9,10 @@ import { z } from 'zod'
 import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
 import {
 	BIG_INPUT_WORD,
+	BIG_JSON_WORD,
+	ECHO_PREFIX,
+	FAIL_AFTER_TOOL_PREFIX,
+	FAIL_ONCE_PREFIX,
 	FAIL_WORD,
 	HUNG_MODEL,
 	PRIMARY_DOWN,
@@ -21,7 +25,7 @@ import {
 	WHICH_MODEL,
 } from './stub'
 
-export { CodemodeRuntime, default } from '../src/server'
+export { CodemodeRuntime, default, HareWorkflow } from '../src/server'
 
 /** What the scripted transcriber hears on a real call. */
 const VOICE_UTTERANCE = 'hello there'
@@ -35,6 +39,12 @@ const stubCalls = {
 	webSearch: 0,
 	browser: 0,
 }
+
+/** The last message of every stub stream call, in order. */
+const streamPrompts: string[] = []
+
+/** Calls that read a tool result, by the user message that started the turn. */
+const toolReads = new Map<string, number>()
 
 /** Whether the deployment has the browser bindings, set per test through the stub agent. */
 const browserStub = { bound: true }
@@ -236,6 +246,13 @@ function stubModel(
 
 			const last = options.prompt.at(-1)
 			if (last?.role === 'tool') {
+				const asked = textOf(options.prompt.filter((m) => m.role === 'user').at(-1))
+				if (asked.startsWith(FAIL_AFTER_TOOL_PREFIX)) {
+					const reads = (toolReads.get(asked) ?? 0) + 1
+					toolReads.set(asked, reads)
+					// Both the chat model and its fallback fail on the first turn.
+					if (reads <= 2) return Promise.reject(new Error('stub model failure'))
+				}
 				const body = toolResultText(last)
 				const stream = new ReadableStream({
 					start(controller) {
@@ -256,8 +273,10 @@ function stubModel(
 			}
 
 			const text = textOf(last)
-			if (text.startsWith(TOOL_CALL_PREFIX)) {
-				const rest = text.slice(TOOL_CALL_PREFIX.length)
+			streamPrompts.push(text)
+			const failsAfterTool = text.startsWith(FAIL_AFTER_TOOL_PREFIX)
+			if (text.startsWith(TOOL_CALL_PREFIX) || failsAfterTool) {
+				const rest = failsAfterTool ? 'huge_tool:{}' : text.slice(TOOL_CALL_PREFIX.length)
 				const sep = rest.indexOf(':')
 				const toolName = rest.slice(0, sep)
 				const input = rest.slice(sep + 1)
@@ -282,6 +301,9 @@ function stubModel(
 				return Promise.resolve({ stream })
 			}
 
+			if (text.startsWith(FAIL_ONCE_PREFIX) && streamPrompts.filter((p) => p === text).length <= 2)
+				// Both the chat model and its fallback fail on the first turn.
+				return Promise.reject(new Error('stub model failure'))
 			if (text.includes(FAIL_WORD)) return Promise.reject(new Error('stub model failure'))
 			const down = text.includes(PRIMARY_DOWN)
 			if (down && !isFallback)
@@ -292,7 +314,11 @@ function stubModel(
 				? Array.from({ length: 30 }, () => 'word ')
 				: text.includes(WHICH_MODEL) || down
 					? [`model:${answeredBy}`]
-					: STUB_REPLY
+					: text.startsWith(ECHO_PREFIX)
+						? [text.slice(ECHO_PREFIX.length)]
+						: text.includes(BIG_JSON_WORD)
+							? [JSON.stringify({ city: 'x'.repeat(140_000) })]
+							: STUB_REPLY
 			const stream = new ReadableStream({
 				async start(controller) {
 					if (streamHold) await streamHold.promise
@@ -455,6 +481,11 @@ export class HareChat extends ProductionHareChat {
 		registered: false,
 		threshold: null as number | null,
 		fn: null as CompactionFunction | null,
+	}
+
+	/** The last message of every stub stream call, across every instance in this isolate. */
+	streamPromptsForTest() {
+		return [...streamPrompts]
 	}
 
 	/** How often the stub models were called, across every instance in this isolate. */

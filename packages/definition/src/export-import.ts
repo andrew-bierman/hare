@@ -24,7 +24,8 @@ const ExportEnvelopeSchema = z.strictObject({
 /**
  * The definition as it leaves an organization: fully resolved (defaults filled in by the
  * schema), with org-specific references removed. Sub-agent links point at other agents in the
- * same org, so they are dropped on export and re-added by hand after import.
+ * same org, so they are dropped on export and re-added by hand after import. So are the agents
+ * workflow steps name: those steps run on the agent that owns the workflow until one is chosen.
  */
 export function buildExport(
 	definition: AgentDefinition,
@@ -33,6 +34,7 @@ export function buildExport(
 	const parsed = AgentDefinitionV1.parse({
 		...definition,
 		subAgents: { ...definition.subAgents, agents: [] },
+		workflows: clearWorkflowAgents(definition.workflows),
 	})
 	const def = parsed.tracing.endpoint
 		? {
@@ -54,6 +56,26 @@ export function buildExport(
 /** How many sub-agent links an export drops (they are org-specific). */
 export function droppedSubAgentCount(definition: AgentDefinition): number {
 	return definition.subAgents.agents.length
+}
+
+/** How many workflow steps name an agent, which an export or import clears (it is org-specific). */
+export function droppedWorkflowAgentCount(definition: AgentDefinition): number {
+	return definition.workflows
+		.flatMap((workflow) => workflow.steps)
+		.filter((step) => step.type === 'agent' && step.agentId !== undefined).length
+}
+
+function clearWorkflowAgents(
+	workflows: AgentDefinition['workflows'],
+): AgentDefinition['workflows'] {
+	return workflows.map((workflow) => ({
+		...workflow,
+		steps: workflow.steps.map((step) => {
+			if (step.type !== 'agent') return step
+			const { agentId: _, ...rest } = step
+			return rest
+		}),
+	}))
 }
 
 /** Parses an exported file (already JSON-parsed). Throws an Error with a readable message. */
@@ -88,11 +110,13 @@ export interface ImportCatalog {
 export type ImportNotice =
 	| { kind: 'model-swapped'; field: string; from: string; to: string }
 	| { kind: 'subagents-dropped'; count: number }
+	/** `count` steps named another organization's agent and now run on the imported agent. */
+	| { kind: 'workflow-agents-dropped'; count: number }
 
 /**
  * Resolves an imported definition against the live catalog: a model the deployment does not
- * offer is swapped for the catalog default of its kind, and org-specific sub-agent links are
- * dropped. Returns the resolved definition and the notices a preview should show.
+ * offer is swapped for the catalog default of its kind, and org-specific sub-agent links and
+ * workflow step agents are dropped. Returns the resolved definition and the notices a preview should show.
  */
 export function previewImport(
 	definition: AgentDefinition,
@@ -138,6 +162,11 @@ export function previewImport(
 	if (def.subAgents.agents.length > 0) {
 		notices.push({ kind: 'subagents-dropped', count: def.subAgents.agents.length })
 		def.subAgents = { ...def.subAgents, agents: [] }
+	}
+	const workflowAgents = droppedWorkflowAgentCount(def)
+	if (workflowAgents > 0) {
+		notices.push({ kind: 'workflow-agents-dropped', count: workflowAgents })
+		def.workflows = clearWorkflowAgents(def.workflows)
 	}
 	return { definition: def, notices }
 }

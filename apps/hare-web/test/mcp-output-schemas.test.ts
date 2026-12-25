@@ -12,6 +12,7 @@ import { invoke, type Operation, type OperationDeps, operations, type Principal 
 import { createDb } from '@hare/data'
 import { oauthClient, oauthConsent } from '@hare/data/auth-schema'
 import { ledgerEntries, modelCatalog, orgBilling, reconcileRuns } from '@hare/data/schema'
+import type { WorkflowRunSummary, WorkflowRunView } from '@hare/definition'
 import { generatePushSubscriptionKeys } from '@hare/kit'
 import { fromJsonSchema, type JsonSchemaType } from '@modelcontextprotocol/server'
 import { eq } from 'drizzle-orm'
@@ -107,6 +108,45 @@ describe('MCP output schemas', () => {
 			activeOrganizationId: organizationId,
 			isPlatformAdmin: () => Promise.resolve(true),
 		}
+		const workflowRunSummary: WorkflowRunSummary = {
+			runId: 'run_schema',
+			agentId: 'agent_schema',
+			workflow: 'flow',
+			status: 'waiting',
+			trigger: 'api',
+			error: null,
+			costMicroUsd: 1_234,
+			createdAt: 1,
+			endedAt: null,
+		}
+		const workflowRun: WorkflowRunView = {
+			...workflowRunSummary,
+			input: 'hello',
+			steps: [
+				{
+					id: 'draft',
+					type: 'agent',
+					status: 'completed',
+					text: '{"ok":true}',
+					output: { ok: true },
+					error: null,
+					costMicroUsd: 1_234,
+					startedAt: 1,
+					endedAt: 2,
+				},
+				{
+					id: 'review',
+					type: 'approval',
+					status: 'waiting',
+					text: 'Send it?',
+					output: null,
+					error: null,
+					costMicroUsd: 0,
+					startedAt: 2,
+					endedAt: null,
+				},
+			],
+		}
 		const deps: OperationDeps = {
 			db,
 			mode: 'hosted',
@@ -159,6 +199,13 @@ describe('MCP output schemas', () => {
 						},
 					],
 				}) as unknown as ReturnType<NonNullable<OperationDeps['readMcpConnections']>>,
+			workflows: {
+				start: () => Promise.resolve(workflowRun),
+				list: () => Promise.resolve([workflowRunSummary]),
+				get: () => Promise.resolve(workflowRun),
+				cancel: () => Promise.resolve(workflowRun),
+				decideApproval: () => Promise.resolve(workflowRun),
+			},
 		}
 
 		const samples = new Map<string, unknown>()
@@ -245,8 +292,23 @@ describe('MCP output schemas', () => {
 						stt: { model: STT_MODEL },
 						tts: { model: TTS_MODEL, speaker: 'luna' },
 					},
+					workflows: [
+						{ name: 'flow', steps: [{ id: 'draft', type: 'agent', prompt: 'Draft it.' }] },
+					],
 				},
 			},
+			organizationId,
+		)
+
+		// Workflow runs (of the workflow saved above).
+		const run = { agentId, runId: 'run_schema' }
+		await sample('startWorkflowRun', { agentId, workflow: 'flow' }, organizationId)
+		await sample('listWorkflowRuns', { agentId }, organizationId)
+		await sample('getWorkflowRun', run, organizationId)
+		await sample('cancelWorkflowRun', run, organizationId)
+		await sample(
+			'decideWorkflowApproval',
+			{ ...run, stepId: 'review', approved: true },
 			organizationId,
 		)
 

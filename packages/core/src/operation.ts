@@ -1,7 +1,16 @@
 // Core operations layer: framework-agnostic authorization, validation, and typed errors.
 import type { Db } from '@hare/data'
 import { member } from '@hare/data/auth-schema'
-import type { Capability, McpServerConnection } from '@hare/definition'
+import type {
+	Capability,
+	DecideWorkflowApprovalRpcInput,
+	ListWorkflowRunsRpcInput,
+	McpServerConnection,
+	StartWorkflowRunRpcInput,
+	WorkflowRunRpcInput,
+	WorkflowRunSummary,
+	WorkflowRunView,
+} from '@hare/definition'
 import type { HareMode, ModelSearch } from '@hare/kit'
 import { and, eq } from 'drizzle-orm'
 import type { z } from 'zod'
@@ -66,6 +75,15 @@ export type Permission =
 	| { kind: 'org'; roles?: OrgRole[] }
 	| { kind: 'platformAdmin' }
 
+/** Workflow runs in one member's own agent instance (implemented by hare-web via HARE_AGENTS). */
+export interface WorkflowRunner {
+	start: (input: StartWorkflowRunRpcInput) => Promise<WorkflowRunView>
+	list: (input: ListWorkflowRunsRpcInput) => Promise<WorkflowRunSummary[]>
+	get: (input: WorkflowRunRpcInput) => Promise<WorkflowRunView>
+	cancel: (input: WorkflowRunRpcInput) => Promise<WorkflowRunView>
+	decideApproval: (input: DecideWorkflowApprovalRpcInput) => Promise<WorkflowRunView>
+}
+
 export interface OperationDeps {
 	db: Db
 	ai?: ModelSearch
@@ -129,6 +147,7 @@ export interface OperationDeps {
 		fallback: boolean
 		costMicroUsd: number
 	}>
+	workflows?: WorkflowRunner
 	now?: () => number
 }
 

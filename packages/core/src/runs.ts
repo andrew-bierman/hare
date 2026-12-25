@@ -31,7 +31,7 @@ export const RunAgentOutput = z.object({
 
 export type RunAgentResult = z.infer<typeof RunAgentOutput>
 
-const REFUSAL_STATUS: Record<RefusalCode, OperationErrorStatus> = {
+export const REFUSAL_STATUS: Record<RefusalCode, OperationErrorStatus> = {
 	no_balance: 'PAYMENT_REQUIRED',
 	org_cap: 'TOO_MANY_REQUESTS',
 	agent_cap: 'TOO_MANY_REQUESTS',

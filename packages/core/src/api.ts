@@ -91,6 +91,16 @@ import {
 	SetWebhookEnabledBody,
 	setWebhookEndpointEnabledOp,
 } from './webhooks'
+import {
+	cancelWorkflowRunOp,
+	DecideWorkflowApprovalBody,
+	decideWorkflowApprovalOp,
+	getWorkflowRunOp,
+	listWorkflowRunsOp,
+	ListWorkflowRunsQuery,
+	StartWorkflowRunBody,
+	startWorkflowRunOp,
+} from './workflows'
 
 export interface ApiDeps extends OperationDeps {
 	principal: (request: Request) => Promise<Principal | null>
@@ -133,6 +143,8 @@ function opRoute<
 				provider?: string
 				invitationId?: string
 				consentId?: string
+				runId?: string
+				stepId?: string
 			}
 			body?: unknown
 			query?: Record<string, unknown>
@@ -205,6 +217,37 @@ export function createApi(deps: ApiDeps) {
 		input: (params, body) => ({
 			...(body && typeof body === 'object' ? body : {}),
 			agentId: params.agentId,
+		}),
+	})
+	const startWorkflowRun = opRoute(deps, startWorkflowRunOp, {
+		hasBody: true,
+		bodySchema: StartWorkflowRunBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			agentId: params.agentId,
+		}),
+	})
+	const listWorkflowRuns = opRoute(deps, listWorkflowRunsOp, {
+		hasBody: false,
+		querySchema: ListWorkflowRunsQuery,
+		input: (params, _body, query) => ({ ...query, agentId: params.agentId }),
+	})
+	const getWorkflowRun = opRoute(deps, getWorkflowRunOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId, runId: params.runId }),
+	})
+	const cancelWorkflowRun = opRoute(deps, cancelWorkflowRunOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId, runId: params.runId }),
+	})
+	const decideWorkflowApproval = opRoute(deps, decideWorkflowApprovalOp, {
+		hasBody: true,
+		bodySchema: DecideWorkflowApprovalBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			agentId: params.agentId,
+			runId: params.runId,
+			stepId: params.stepId,
 		}),
 	})
 	const mcpConnections = opRoute(deps, getMcpConnectionsOp, {
@@ -434,6 +477,31 @@ export function createApi(deps: ApiDeps) {
 		)
 		.post('/orgs/:orgId/agents/:agentId/versions', saveVersion.handler, saveVersion.hook)
 		.post('/orgs/:orgId/agents/:agentId/runs', runAgent.handler, runAgent.hook)
+		.post(
+			'/orgs/:orgId/agents/:agentId/workflow-runs',
+			startWorkflowRun.handler,
+			startWorkflowRun.hook,
+		)
+		.get(
+			'/orgs/:orgId/agents/:agentId/workflow-runs',
+			listWorkflowRuns.handler,
+			listWorkflowRuns.hook,
+		)
+		.get(
+			'/orgs/:orgId/agents/:agentId/workflow-runs/:runId',
+			getWorkflowRun.handler,
+			getWorkflowRun.hook,
+		)
+		.post(
+			'/orgs/:orgId/agents/:agentId/workflow-runs/:runId/cancel',
+			cancelWorkflowRun.handler,
+			cancelWorkflowRun.hook,
+		)
+		.post(
+			'/orgs/:orgId/agents/:agentId/workflow-runs/:runId/approvals/:stepId',
+			decideWorkflowApproval.handler,
+			decideWorkflowApproval.hook,
+		)
 		.get(
 			'/orgs/:orgId/agents/:agentId/mcp-connections',
 			mcpConnections.handler,

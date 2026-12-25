@@ -37,7 +37,8 @@ export function mcpScopeForOperation(op: Pick<Operation, 'permission' | 'mutates
 }
 
 export function mcpAnnotationsForOperation(op: Pick<Operation, 'name' | 'mutates' | 'http'>) {
-	const destructive = op.http.method === 'DELETE' || op.name === 'setOrgSuspended'
+	const destructive =
+		op.http.method === 'DELETE' || op.name === 'setOrgSuspended' || op.name === 'cancelWorkflowRun'
 	const idempotent =
 		!op.mutates ||
 		op.http.method === 'PUT' ||

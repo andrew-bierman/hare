@@ -1449,6 +1449,7 @@
 					"noProgressBudgetMs": 600000,
 					"maxConcurrent": 2
 				},
+				"workflows": [],
 				"timezone": "UTC",
 				"schedules": {
 					"enabled": true,

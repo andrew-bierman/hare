@@ -35,6 +35,7 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 			'vapidPublicKey',
 			'webhookBaseUrl',
 			'webhookKek',
+			'workflows',
 		])
 		expect(deps.webhookKek).toBeTruthy()
 		expect(deps.webhookKek).toBe(env.WEBHOOK_KEK)
