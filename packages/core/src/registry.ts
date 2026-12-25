@@ -51,6 +51,13 @@ import {
 	getWebhookEndpointOp,
 	setWebhookEndpointEnabledOp,
 } from './webhooks'
+import {
+	cancelWorkflowRunOp,
+	decideWorkflowApprovalOp,
+	getWorkflowRunOp,
+	listWorkflowRunsOp,
+	startWorkflowRunOp,
+} from './workflows'
 
 export const operations: readonly Operation[] = [
 	// Session & public
@@ -66,6 +73,13 @@ export const operations: readonly Operation[] = [
 	newAgentOptionsOp,
 	createAgentOp,
 	runAgentOp,
+	// Workflow runs
+	startWorkflowRunOp,
+	listWorkflowRunsOp,
+	getWorkflowRunOp,
+	cancelWorkflowRunOp,
+	decideWorkflowApprovalOp,
+	// MCP servers
 	getMcpConnectionsOp,
 	getMcpServerSecretStatusOp,
 	setMcpServerSecretOp,

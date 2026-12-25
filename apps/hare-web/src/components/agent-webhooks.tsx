@@ -44,10 +44,13 @@ export function AgentWebhooks({
 	orgId,
 	agentId,
 	canEdit,
+	workflow,
 }: {
 	orgId: string
 	agentId: string
 	canEdit: boolean
+	/** The saved workflow events start, or null when they wake the main thread. */
+	workflow: string | null
 }) {
 	const queryClient = useQueryClient()
 	const query = useQuery(agentWebhookQuery(orgId, agentId))
@@ -121,8 +124,10 @@ export function AgentWebhooks({
 			<FieldLegend>Inbound webhooks</FieldLegend>
 			<FieldDescription>
 				Receive signed Standard Webhooks requests (`webhook-id`, `webhook-timestamp`,
-				`webhook-signature` with `v1,&lt;base64&gt;`) to wake this agent in your main thread. Events
-				arriving during a voice call are held until hangup.
+				`webhook-signature` with `v1,&lt;base64&gt;`){' '}
+				{workflow === null
+					? 'to wake this agent in your main thread. Events arriving during a voice call are held until hangup.'
+					: `to start the ${workflow} workflow, with the event as its input.`}
 			</FieldDescription>
 
 			{revealedSecret && (

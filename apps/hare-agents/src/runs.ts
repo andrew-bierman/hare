@@ -54,10 +54,22 @@ async function isolatedRunKey(idempotencyKey: string | undefined): Promise<strin
 		.join('')
 }
 
+/** The isolated `HareChat` instance a keyed run lives in. */
+export async function agentRunInstanceName(options: {
+	agentId: string
+	userId: string
+	idempotencyKey?: string
+}) {
+	const { agentId, userId, idempotencyKey } = options
+	return `${agentId}.api:${await isolatedRunKey(idempotencyKey)}.${userId}`
+}
+
 /** Executes one non-chat agent turn via `HareChat.runAgentTurn`, mapping expected refusals to 4xx statuses. */
 export async function executeAgentRun(
 	raw: RunAgentRpcInput,
 	env: Env,
+	/** Set by the Worker itself, never read from the RPC input. */
+	internal: { origin?: 'api' | 'event' } = {},
 ): Promise<RunAgentRpcResponse> {
 	const parsed = InternalRunBody.safeParse(raw)
 	if (!parsed.success) {
@@ -84,11 +96,12 @@ export async function executeAgentRun(
 	const doName =
 		thread === 'main'
 			? `${agentId}.${userId}`
-			: `${agentId}.api:${await isolatedRunKey(idempotencyKey)}.${userId}`
+			: await agentRunInstanceName({ agentId, userId, idempotencyKey })
 	const stub = env.HareChat.get(env.HareChat.idFromName(doName))
 	const turn = await stub.runAgentTurn({
 		prompt,
 		...(idempotencyKey ? { idempotencyKey } : {}),
+		...(internal.origin ? { origin: internal.origin } : {}),
 	})
 	if (turn.ok) {
 		return { ok: true, result: turn.result }

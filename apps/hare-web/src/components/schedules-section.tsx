@@ -11,10 +11,26 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { callQuery, HareAgentProvider, type ScheduledTaskRow, useHareAgent } from '@/lib/hare-chat'
+
+/** The picker's value for no workflow; workflow names cannot contain underscores. */
+const CHAT_REPLY = '__chat__'
+
+/** The `workflow` part of a create or update call: nothing unless the choice differs from the saved task. */
+export function workflowChange(options: { chosen: string | null; saved?: string | null }) {
+	const { chosen, saved = null } = options
+	return chosen === saved ? {} : { workflow: chosen }
+}
 
 export function SchedulesSection({
 	agentId,
@@ -24,6 +40,7 @@ export function SchedulesSection({
 	maxPerAgent,
 	minIntervalMinutes,
 	defaultTimezone,
+	workflows,
 }: {
 	agentId: string
 	userId: string
@@ -33,6 +50,8 @@ export function SchedulesSection({
 	maxPerAgent: number
 	minIntervalMinutes: number
 	defaultTimezone: string
+	/** Names of the saved definition's workflows, which a task may start instead of a chat turn. */
+	workflows: string[]
 }) {
 	const queryClient = useQueryClient()
 	const loading = <Skeleton className="h-40 w-full" />
@@ -55,6 +74,7 @@ export function SchedulesSection({
 									maxPerAgent={maxPerAgent}
 									minIntervalMinutes={minIntervalMinutes}
 									defaultTimezone={defaultTimezone}
+									workflows={workflows}
 								/>
 							</HareAgentProvider>
 						</Suspense>
@@ -65,16 +85,76 @@ export function SchedulesSection({
 	)
 }
 
-function SchedulesEditor({
+export function ScheduleRunFields({
+	workflows,
+	workflow,
+	onWorkflowChange,
+	prompt,
+	onPromptChange,
+}: {
+	workflows: string[]
+	workflow: string | null
+	onWorkflowChange: (workflow: string | null) => void
+	prompt: string
+	onPromptChange: (prompt: string) => void
+}) {
+	// A task can outlive its workflow; its name stays listed so editing the task shows what is saved.
+	const choices =
+		workflow !== null && !workflows.includes(workflow) ? [...workflows, workflow] : workflows
+	return (
+		<>
+			{choices.length > 0 && (
+				<Field>
+					<FieldLabel htmlFor="schedule-workflow">Runs</FieldLabel>
+					<Select
+						value={workflow ?? CHAT_REPLY}
+						onValueChange={(value) => onWorkflowChange(value === CHAT_REPLY ? null : value)}
+					>
+						<SelectTrigger id="schedule-workflow" className="w-full">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={CHAT_REPLY}>Chat reply</SelectItem>
+							{choices.map((name) => (
+								<SelectItem key={name} value={name}>
+									{name}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</Field>
+			)}
+			<Field>
+				<FieldLabel htmlFor="schedule-prompt">
+					{workflow === null ? 'Prompt' : 'Workflow input'}
+				</FieldLabel>
+				<Textarea
+					id="schedule-prompt"
+					value={prompt}
+					onChange={(e) => onPromptChange(e.target.value)}
+					placeholder={
+						workflow === null
+							? 'What should the agent do when this fires?'
+							: 'What should the workflow start with?'
+					}
+				/>
+			</Field>
+		</>
+	)
+}
+
+export function SchedulesEditor({
 	canEdit,
 	maxPerAgent,
 	minIntervalMinutes,
 	defaultTimezone,
+	workflows,
 }: {
 	canEdit: boolean
 	maxPerAgent: number
 	minIntervalMinutes: number
 	defaultTimezone: string
+	workflows: string[]
 }) {
 	const hare = useHareAgent()
 	const queryClient = useQueryClient()
@@ -82,6 +162,7 @@ function SchedulesEditor({
 	const schedules: ScheduledTaskRow[] = query.data ?? []
 	const [name, setName] = useState('')
 	const [prompt, setPrompt] = useState('')
+	const [workflow, setWorkflow] = useState<string | null>(null)
 	const [scheduleExpr, setScheduleExpr] = useState('')
 	const [timezone, setTimezone] = useState(defaultTimezone)
 	const [editingId, setEditingId] = useState<string | null>(null)
@@ -90,6 +171,7 @@ function SchedulesEditor({
 		setEditingId(null)
 		setName('')
 		setPrompt('')
+		setWorkflow(null)
 		setScheduleExpr('')
 		setTimezone(defaultTimezone)
 	}
@@ -98,6 +180,7 @@ function SchedulesEditor({
 		setEditingId(item.id)
 		setName(item.name)
 		setPrompt(item.prompt)
+		setWorkflow(item.workflow ?? null)
 		setScheduleExpr(item.schedule)
 		setTimezone(item.timezone ?? defaultTimezone)
 	}
@@ -112,6 +195,7 @@ function SchedulesEditor({
 				prompt,
 				schedule: scheduleExpr,
 				timezone: timezone.trim() || undefined,
+				...workflowChange({ chosen: workflow }),
 			}),
 		onSuccess: () => {
 			resetForm()
@@ -130,6 +214,7 @@ function SchedulesEditor({
 			schedule?: string
 			timezone?: string
 			enabled?: boolean
+			workflow?: string | null
 		}) => hare.agent.stub.updateScheduledTask({ ...input }),
 		onSuccess: (_data, variables) => {
 			if (variables.id === editingId) resetForm()
@@ -161,6 +246,10 @@ function SchedulesEditor({
 				prompt,
 				schedule: scheduleExpr,
 				timezone: timezone.trim() || undefined,
+				...workflowChange({
+					chosen: workflow,
+					saved: schedules.find((item) => item.id === editingId)?.workflow,
+				}),
 			})
 		} else {
 			create.mutate()
@@ -194,6 +283,7 @@ function SchedulesEditor({
 							<p className="mt-1 break-words text-sm text-muted-foreground">
 								{schedule.schedule}
 								{schedule.timezone ? ` · ${schedule.timezone}` : ''}
+								{schedule.workflow ? ` · workflow: ${schedule.workflow}` : ''}
 							</p>
 							{schedule.lastError && (
 								<p className="mt-1 break-words text-sm text-destructive">
@@ -251,15 +341,13 @@ function SchedulesEditor({
 							placeholder="Morning brief"
 						/>
 					</Field>
-					<Field>
-						<FieldLabel htmlFor="schedule-prompt">Prompt</FieldLabel>
-						<Textarea
-							id="schedule-prompt"
-							value={prompt}
-							onChange={(e) => setPrompt(e.target.value)}
-							placeholder="What should the agent do when this fires?"
-						/>
-					</Field>
+					<ScheduleRunFields
+						workflows={workflows}
+						workflow={workflow}
+						onWorkflowChange={setWorkflow}
+						prompt={prompt}
+						onPromptChange={setPrompt}
+					/>
 					<Field>
 						<FieldLabel htmlFor="schedule-expression">Schedule</FieldLabel>
 						<Input

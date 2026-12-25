@@ -4,6 +4,7 @@ import {
 	AgentDefinitionV1,
 	buildExport,
 	droppedSubAgentCount,
+	droppedWorkflowAgentCount,
 	importCapabilities,
 	importMcpProblems,
 	importPreviewSummary,
@@ -47,6 +48,7 @@ const ExportOutput = z.object({
 	definition: z.unknown(),
 	capabilities: z.array(z.string()),
 	droppedSubAgents: z.number(),
+	droppedWorkflowAgents: z.number(),
 	preview: PreviewSummaryOutput,
 })
 
@@ -177,6 +179,7 @@ export const exportAgentOp = defineOperation({
 			...envelope,
 			capabilities: importCapabilities(envelope.definition),
 			droppedSubAgents: droppedSubAgentCount(def),
+			droppedWorkflowAgents: droppedWorkflowAgentCount(def),
 			preview: importPreviewSummary(envelope.definition),
 		}
 	},

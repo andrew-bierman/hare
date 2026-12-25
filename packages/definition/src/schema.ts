@@ -13,6 +13,7 @@ import {
 } from '@hare/kit/browser'
 import { z } from 'zod'
 import { ModelProviderOptions, ModelSampling } from './sampling'
+import { AgentWorkflowDefinition, WORKFLOW_LIMITS } from './workflow'
 
 export { CAP_MODES, type CapMode }
 
@@ -288,6 +289,30 @@ export const AgentDefinitionV1 = z
 				maxConcurrent: z.number().int().min(1).max(5).default(2),
 			})
 			.prefault({}),
+		/** Multi-step workflows a member can start: a graph of agent, approval and sleep steps. */
+		workflows: z
+			.array(AgentWorkflowDefinition)
+			.max(WORKFLOW_LIMITS.workflowsPerAgent)
+			.superRefine((workflows, ctx) => {
+				const names = new Set<string>()
+				const onWebhook = workflows.findIndex((workflow) => workflow.triggers.webhook)
+				for (const [index, { name, triggers }] of workflows.entries()) {
+					if (triggers.webhook && index !== onWebhook)
+						ctx.addIssue({
+							code: 'custom',
+							path: [index, 'triggers', 'webhook'],
+							message: `Only one workflow can start on the webhook; "${workflows[onWebhook]?.name}" already does`,
+						})
+					if (names.has(name))
+						ctx.addIssue({
+							code: 'custom',
+							path: [index, 'name'],
+							message: `Duplicate workflow name "${name}"`,
+						})
+					names.add(name)
+				}
+			})
+			.default([]),
 		/** IANA zone; "today" for the daily cap is computed in it. */
 		timezone: z.string().refine(isTimeZone, 'Not an IANA time zone').default('UTC'),
 		/** Recurring scheduled tasks (cron, evaluated in `timezone`). On by default; the cap is per agent. */

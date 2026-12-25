@@ -54,6 +54,7 @@ export interface HareChatCallables {
 		prompt: string
 		schedule: string
 		timezone?: string
+		workflow?: string | null
 	}): Promise<ScheduledTaskRow>
 	updateScheduledTask(input: {
 		id: string
@@ -62,6 +63,8 @@ export interface HareChatCallables {
 		schedule?: string
 		timezone?: string
 		enabled?: boolean
+		/** Omitted keeps the task's workflow; null goes back to a chat turn. */
+		workflow?: string | null
 	}): Promise<ScheduledTaskRow>
 	deleteScheduledTask(input: { id: string }): Promise<{ deleted: boolean }>
 	pendingExecutions(executionId?: string): Promise<PendingCodeAction[]>
@@ -83,7 +86,10 @@ export interface PendingCodeAction {
 export interface ScheduledTaskRow {
 	id: string
 	name: string
+	/** The workflow's input when `workflow` is set. */
 	prompt: string
+	/** The workflow each run starts; null is a chat turn. Missing from agents deployed before workflows. */
+	workflow?: string | null
 	schedule: string
 	timezone: string | null
 	enabled: boolean
