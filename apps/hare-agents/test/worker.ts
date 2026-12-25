@@ -651,7 +651,10 @@ export class HareChat extends ProductionHareChat {
 	 * Sends one request through the production model provider for this agent's turn model, and returns the
 	 * binding calls it made with the text and answering model it ended in (or the error).
 	 */
-	async productionTurnRequestForTest(turn = 'turn-test') {
+	async productionTurnRequestForTest(
+		turn = 'turn-test',
+		content: unknown[] = [{ type: 'text', text: 'hi' }],
+	) {
 		const from = this.#runs.length
 		this.#production = true
 		try {
@@ -668,7 +671,7 @@ export class HareChat extends ProductionHareChat {
 			}
 			const result = await (model as Exclude<LanguageModel, string>)
 				.doGenerate({
-					prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+					prompt: [{ role: 'user', content }],
 				} as never)
 				.then(
 					(r) => ({

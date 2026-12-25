@@ -77,13 +77,14 @@ files = ["packages/templates/src/**", "packages/definition/src/**"]
 }]
 
 # packages/templates/src & packages/kit/src: hardcoded model IDs + TODO.
+# `gemini-docs` (a template) and `gemini-api-docs-mcp.dev` (its MCP server) are not model ids.
 [[lint.overrides]]
 files = ["packages/templates/src/**", "packages/kit/src/**"]
 [lint.overrides.rules]
 "bun/no-restricted-text" = ["error", {
 	patterns = [
 		{ pattern = "\\b(?:TODO|FIXME|HACK)\\b(?!\\s*\\([^)]*#\\d+\\)|\\s*#\\d+|\\s+[^\\n]*#\\d+)", in = ["comments"], message = "TODO/FIXME/HACK without an issue reference; add (#123) or resolve it." },
-		{ pattern = "(?:@cf\\/(?!\\$\\{)|claude-|gpt-|gemini-|deepseek|kimi|glm|qwen|llama)", in = ["strings", "templates"], message = "hardcodes a model id literal; read from the live catalog or import a default from @hare/kit." },
+		{ pattern = "(?:@cf\\/(?!\\$\\{)|claude-|gpt-|gemini-(?!(?:api-)?docs)|deepseek|kimi|glm|qwen|llama)", in = ["strings", "templates"], message = "hardcodes a model id literal; read from the live catalog or import a default from @hare/kit." },
 	],
 }]
 
