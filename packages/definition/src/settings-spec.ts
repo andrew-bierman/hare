@@ -1,4 +1,4 @@
-import { isCustomProviderModelId } from '@hare/kit/browser'
+import { GEMINI_LIVE_STT_MODEL_ID, isCustomProviderModelId } from '@hare/kit/browser'
 import type { CatalogModel } from './api-v1'
 import { agentDefinitionJsonSchema } from './json-schema'
 import {
@@ -15,6 +15,12 @@ import {
 	type AgentDefinition,
 	type ToolApprovalGroup,
 } from './schema'
+
+/** Shown in place of a price for Gemini Live speech-to-text, which Google bills to the organization. */
+export const GEMINI_LIVE_STT_BILLING = "Runs on your organization's own Google key"
+/** Why Gemini Live speech-to-text is not offered to an organization, or can no longer be saved. */
+export const GEMINI_LIVE_STT_KEY_NEEDED =
+	'Gemini Live speech-to-text needs an active Google key for this organization'
 
 export interface SettingsElement {
 	type: string
@@ -209,7 +215,9 @@ function buildFieldElement(options: {
 			const detail =
 				source.catalog === 'chat' && isCustomProviderModelId(m.id)
 					? [price, 'AI Gateway custom provider'].filter(Boolean).join(' · ')
-					: price
+					: m.id === GEMINI_LIVE_STT_MODEL_ID
+						? GEMINI_LIVE_STT_BILLING
+						: price
 			return { value: m.id, label: m.label, detail: detail || null }
 		})
 		const current = valueAt(definition, field.path)
@@ -226,7 +234,9 @@ function buildFieldElement(options: {
 				const why =
 					source.catalog === 'chat' && isCustomProviderModelId(current)
 						? 'No AI Gateway pricing rule for this model'
-						: null
+						: current === GEMINI_LIVE_STT_MODEL_ID
+							? GEMINI_LIVE_STT_KEY_NEEDED
+							: null
 				pickerOptions.push({
 					value: current,
 					label: `${current} (not offered)`,

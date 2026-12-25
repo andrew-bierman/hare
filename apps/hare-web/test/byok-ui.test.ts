@@ -1,7 +1,8 @@
+import { GEMINI_LIVE_STT_MODEL_ID } from '@hare/kit/browser'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ModelPicker } from '../src/components/agent-settings'
+import { ModelPicker, VoiceModelField } from '../src/components/agent-settings'
 import {
 	byokCredentialCount,
 	byokDeleteDescription,
@@ -243,5 +244,45 @@ describe('BYOK custom model picker helpers', () => {
 			}),
 		)
 		expect(invalidHtml).toContain('data-invalid="true"')
+	})
+})
+
+describe('Gemini Live in the speech-to-text picker', () => {
+	const flux = {
+		id: '@cf/test/flux',
+		label: 'flux',
+		price: { 'per audio minute': 7_700 },
+		speakers: [],
+	}
+	const geminiLive = {
+		id: GEMINI_LIVE_STT_MODEL_ID,
+		label: 'gemini-transcribe-live-1',
+		price: {},
+		speakers: [],
+	}
+	const field = (value: string, models: (typeof flux | typeof geminiLive)[]) =>
+		renderToStaticMarkup(
+			createElement(VoiceModelField, {
+				label: 'Speech to text',
+				value,
+				models,
+				onChange: () => {},
+			}),
+		)
+
+	it('says it runs on the organization key instead of showing a price', () => {
+		const html = field(geminiLive.id, [flux, geminiLive])
+		expect(html).toContain('own Google key')
+		expect(html).not.toContain('$')
+		expect(html).not.toContain('Price not listed')
+		expect(html).not.toContain('data-invalid="true"')
+	})
+
+	it('gives the reason only when Gemini Live itself is no longer offered', () => {
+		const removed = field(geminiLive.id, [flux])
+		expect(removed).toContain('data-invalid="true"')
+		expect(removed).toContain('needs an active Google key')
+		const other = field('@cf/test/gone', [flux])
+		expect(other).toContain('@cf/test/gone is not offered. Pick another model.')
 	})
 })

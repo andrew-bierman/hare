@@ -83,6 +83,7 @@ import {
 	estimateToMicroUsd,
 	exactCost,
 	formatEventPrompt,
+	GEMINI_LIVE_STT_MODEL_ID,
 	gatewayLogIdOf,
 	type HistoryPageRequest,
 	hasInlineTimezone,
@@ -160,11 +161,13 @@ import { withoutScreenshots } from './browser'
 import { contextBlockKey, seededBlockProvider } from './context-blocks'
 import {
 	buildVendorModel,
+	ByokError,
 	type ByokLeg,
 	type ByokProvider,
 	byokProviderOf,
 	byokReasoningSettings,
 	resolveByokLeg,
+	vendorModelId,
 } from './byok'
 import {
 	approvalProblem,
@@ -179,6 +182,7 @@ import {
 	resolveGatewayId,
 } from './gateway'
 import { type ElicitationAnswer, ElicitationBroker } from './elicitation'
+import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 
 export type AgentUnavailableStatus = 'NOT_FOUND' | 'FORBIDDEN' | 'BAD_REQUEST'
 
@@ -244,11 +248,21 @@ interface TurnBilling {
 /** Idle timeout after which an inactive voice call is ended automatically. */
 const VOICE_IDLE_MS = 2 * 60 * 1000
 
-/** A voice call in progress: timing, idle timer, socket reference, and spoken characters. */
+/** What `beforeCallStart` settled for a call that has not started yet. */
+interface CallSetup {
+	sttModel?: string
+	/** The org's decrypted key, until `createTranscriber` takes it. */
+	byok?: ByokLeg
+}
+
+/** A voice call in progress: timing, idle timer, socket reference, and what it will be charged for. */
 interface CallMeter {
 	startedAt: number
 	lastActivity: number
-	ttsChars: number
+	/** Fixed for the call: its transcriber is never swapped, whatever is saved meanwhile. */
+	sttModel: string
+	/** Characters spoken per TTS model, since a saved change applies from the next reply. */
+	ttsChars: Map<string, number>
 	connection: Connection
 	idleTimer: ReturnType<typeof setTimeout> | undefined
 }
@@ -627,12 +641,6 @@ export class HareChat extends VoiceThink<Env> {
 	override tts: TTSProvider = {
 		synthesize: async (text, signal) => {
 			const loaded = this.#loaded ?? (await this.#load())
-			// Spoken characters are metered with the call they were spoken in (voice_sec).
-			const call = [...this.#calls.values()].at(-1)
-			if (call) {
-				call.ttsChars += text.length
-				this.#touchCall(call)
-			}
 			return new WorkersAITTS(this.getAIBinding(), {
 				model: loaded.def.voice.tts.model,
 				speaker: loaded.def.voice.tts.speaker,
@@ -644,6 +652,8 @@ export class HareChat extends VoiceThink<Env> {
 	#loaded: Loaded | undefined
 	/** Active voice calls, keyed by connection id. */
 	#calls = new Map<string, CallMeter>()
+	/** Calls being set up, keyed by connection id; removed when the call starts, fails to, or its socket closes. */
+	#callSetups = new Map<string, CallSetup>()
 	/** Prices and markup of each running turn, by request id. */
 	#billing = new Map<string, TurnBilling>()
 	/** Last BYOK resolution per model id, so the synchronous `getModel()` can fail closed. */
@@ -943,6 +953,17 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
+	/** The BYOK leg for `modelId` on the org's stored key; throws a `ByokError` when that key is unusable. */
+	#byokLeg(orgId: string, modelId: string): Promise<ByokLeg> {
+		return resolveByokLeg(modelId, (provider) =>
+			getOrgProviderKeyForRequest(createDb(this.env.DB), {
+				organizationId: orgId,
+				provider,
+				kek: this.env.BYOK_KEK ?? this.env.WEBHOOK_KEK ?? '',
+			}),
+		)
+	}
+
 	/**
 	 * Resolves BYOK legs for `modelIds` against the org's stored keys, fail-closed: once an org
 	 * has a key for a provider, a missing, revoked, or invalid key throws a `ByokError` before
@@ -954,7 +975,6 @@ export class HareChat extends VoiceThink<Env> {
 		modelIds: readonly string[],
 	): Promise<Map<string, ByokLeg>> {
 		const db = createDb(this.env.DB)
-		const kek = this.env.BYOK_KEK ?? this.env.WEBHOOK_KEK
 		const resolved = new Map<string, ByokLeg>()
 		for (const id of modelIds) {
 			const provider = byokProviderOf(id)
@@ -969,13 +989,7 @@ export class HareChat extends VoiceThink<Env> {
 				this.#byokCache.set(id, { kind: 'credits' })
 				continue
 			}
-			const leg = await resolveByokLeg(id, async () =>
-				getOrgProviderKeyForRequest(db, {
-					organizationId: orgId,
-					provider,
-					kek: kek ?? '',
-				}),
-			)
+			const leg = await this.#byokLeg(orgId, id)
 			resolved.set(id, leg)
 			this.#byokCache.set(id, leg)
 		}
@@ -1135,14 +1149,34 @@ export class HareChat extends VoiceThink<Env> {
 		return (await this.#load()).def.timezone
 	}
 
-	/** Speech-to-text for a new call, chosen from the agent's active definition. */
-	override createTranscriber(): Transcriber | null {
+	/** Speech-to-text for a new call, on the model `beforeCallStart` settled. */
+	override createTranscriber(connection: Connection): Transcriber | null {
 		const def = this.#loaded?.def ?? DEFAULTS
-		const ai = this.getAIBinding()
+		const setup = this.#callSetups.get(connection.id)
+		const model = setup?.sttModel ?? def.voice.stt.model
 		const options = { keyterms: [...def.voice.keyterms] }
-		return def.voice.stt.model === NOVA3_STT_MODEL_ID
+		if (model === GEMINI_LIVE_STT_MODEL_ID) {
+			const leg = setup?.byok
+			if (leg?.kind !== 'byok') throw new ByokError('google', 'missing')
+			// Used once: from here only the transcriber holds the plaintext key.
+			delete setup?.byok
+			return new GeminiLiveSTT({
+				...options,
+				apiKey: leg.apiKey,
+				model: vendorModelId(model),
+				baseUrl: leg.baseUrl,
+				connect: this.geminiLiveConnect(),
+			})
+		}
+		const ai = this.getAIBinding()
+		return model === NOVA3_STT_MODEL_ID
 			? new WorkersAINova3STT(ai, options)
 			: new WorkersAIFluxSTT(ai, options)
+	}
+
+	/** Gemini Live socket seam so tests can play the server; undefined uses the real one. */
+	protected geminiLiveConnect(): GeminiLiveConnect | undefined {
+		return undefined
 	}
 
 	/**
@@ -1159,15 +1193,28 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
-	/** Refuses the call before STT starts when the agent/org may not run, is a sub-agent, or voice is disabled. */
-	override async beforeCallStart(_connection: Connection): Promise<boolean> {
+	/**
+	 * Refuses the call before STT starts when the agent/org may not run, is a sub-agent, or voice is disabled.
+	 * An unusable key for a BYOK transcriber throws instead: the voice library logs the `ByokError` (which names
+	 * the provider and the reason, never the key) and refuses the call, where `false` would log nothing.
+	 */
+	override async beforeCallStart(connection: Connection): Promise<boolean> {
 		if (this.#readSubAgentIdentity()) return false
+		// Registered before anything is awaited: a hang-up meanwhile removes it, and the key with it.
+		const setup: CallSetup = {}
+		this.#callSetups.set(connection.id, setup)
+		let loaded: Loaded
 		try {
-			const loaded = await this.#load()
-			return loaded.def.voice.enabled && loaded.row.voiceEnabled
+			loaded = await this.#load()
 		} catch {
 			return false
 		}
+		if (!loaded.def.voice.enabled || !loaded.row.voiceEnabled) return false
+		const { model } = loaded.def.voice.stt
+		if (model === GEMINI_LIVE_STT_MODEL_ID)
+			setup.byok = await this.#byokLeg(loaded.row.organizationId, model)
+		setup.sttModel = model
+		return true
 	}
 
 	/**
@@ -1175,6 +1222,8 @@ export class HareChat extends VoiceThink<Env> {
 	 * voice disabled, the org has voice disabled, this is a sub-agent, or the agent/org may not run.
 	 */
 	override async onCallStart(connection: Connection) {
+		const sttModel = this.#callSetups.get(connection.id)?.sttModel
+		this.#callSetups.delete(connection.id)
 		if (this.#readSubAgentIdentity()) {
 			this.forceEndCall(connection)
 			throw new AgentUnavailableError('Voice is disabled for sub-agents')
@@ -1191,7 +1240,8 @@ export class HareChat extends VoiceThink<Env> {
 		const call: CallMeter = {
 			startedAt: Date.now(),
 			lastActivity: Date.now(),
-			ttsChars: 0,
+			sttModel: sttModel ?? loaded.def.voice.stt.model,
+			ttsChars: new Map(),
 			connection,
 			idleTimer: undefined,
 		}
@@ -1226,12 +1276,14 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
-	 * Charges a finished call once (voice_sec): its seconds at the STT model's catalog price plus the characters
-	 * spoken at the TTS model's, both from the definition the call ran with.
+	 * Charges a finished call once (voice_sec): its seconds at the catalog price of the STT model it ran with, plus
+	 * the characters spoken at the price of the TTS model that spoke them. Gemini Live runs only on the org's own
+	 * Google key, so its seconds are recorded but cost no credits.
 	 */
 	async #endCall(connectionId: string) {
 		const call = this.#calls.get(connectionId)
 		this.#calls.delete(connectionId)
+		this.#callSetups.delete(connectionId)
 		if (call?.idleTimer !== undefined) {
 			clearTimeout(call.idleTimer)
 			call.idleTimer = undefined
@@ -1243,24 +1295,29 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		const loaded = this.#loaded
 		if (!call || !loaded) return
-		const { stt, tts } = loaded.def.voice
-		const billing = await this.#billingFor(loaded, [stt.model, tts.model])
+		const { sttModel, ttsChars } = call
+		const billing = await this.#billingFor(loaded, [sttModel, ...ttsChars.keys()])
 		const seconds = Math.max(1, Math.ceil((Date.now() - call.startedAt) / 1000))
-		const sttRate = voiceRate(billing.prices.get(stt.model), 'stt')
-		const ttsRate = voiceRate(billing.prices.get(tts.model), 'tts')
-		if (!sttRate)
-			console.error(`No catalog price for STT model ${stt.model}; call seconds not charged`)
-		if (!ttsRate) console.error(`No catalog price for TTS model ${tts.model}; speech not charged`)
+		const lines: Array<{ qty: number; price: number; per: number }> = []
+		if (sttModel !== GEMINI_LIVE_STT_MODEL_ID) {
+			const rate = voiceRate(billing.prices.get(sttModel), 'stt')
+			if (rate) lines.push({ qty: seconds, ...rate })
+			else console.error(`No catalog price for STT model ${sttModel}; call seconds not charged`)
+		}
+		let spoken = 0
+		for (const [model, qty] of ttsChars) {
+			spoken += qty
+			const rate = voiceRate(billing.prices.get(model), 'tts')
+			if (rate) lines.push({ qty, ...rate })
+			else console.error(`No catalog price for TTS model ${model}; speech not charged`)
+		}
 		await this.#charge(loaded, {
 			meter: 'voice_sec',
 			ref: `call:${connectionId}:${call.startedAt}:voice_sec`,
-			cost: exactCost([
-				...(sttRate ? [{ qty: seconds, ...sttRate }] : []),
-				...(ttsRate ? [{ qty: call.ttsChars, ...ttsRate }] : []),
-			]),
+			cost: exactCost(lines),
 			billing,
-			model: stt.model,
-			qty: { seconds, ttsChars: call.ttsChars },
+			model: sttModel,
+			qty: { seconds, ttsChars: spoken },
 		})
 	}
 
@@ -1383,14 +1440,26 @@ export class HareChat extends VoiceThink<Env> {
 		return charged ? amount : 0
 	}
 
-	/** Speaks replies without markdown or emoji when `voice.plainSpeech` is on. */
-	override beforeSynthesize(text: string) {
-		return this.#loaded?.def.voice.plainSpeech === false ? text : speakable(text)
+	/**
+	 * Speaks replies without markdown or emoji when `voice.plainSpeech` is on. Characters are metered here, not in
+	 * `tts.synthesize`, because only the hooks know which call is speaking; the library synthesizes every
+	 * non-empty result, so speech that then fails or is cut off counts too.
+	 */
+	override beforeSynthesize(text: string, connection: Connection) {
+		const voice = (this.#loaded?.def ?? DEFAULTS).voice
+		const spoken = voice.plainSpeech ? speakable(text) : text
+		const call = this.#calls.get(connection.id)
+		if (call && spoken) {
+			const { model } = voice.tts
+			call.ttsChars.set(model, (call.ttsChars.get(model) ?? 0) + spoken.length)
+			this.#touchCall(call)
+		}
+		return spoken
 	}
 
 	/** A spoken turn is a Think turn; its streamed reply text is what gets spoken. */
 	override async onTurn(transcript: string, context: VoiceTurnContext) {
-		const call = [...this.#calls.values()].at(-1)
+		const call = this.#calls.get(context.connection.id)
 		if (call) this.#touchCall(call)
 		return streamTurnText((callback) =>
 			this.runTurn({
@@ -1403,8 +1472,8 @@ export class HareChat extends VoiceThink<Env> {
 		)
 	}
 
-	override afterTranscribe(transcript: string) {
-		const call = [...this.#calls.values()].at(-1)
+	override afterTranscribe(transcript: string, connection: Connection) {
+		const call = this.#calls.get(connection.id)
 		if (call) this.#touchCall(call)
 		const min = this.#loaded?.def.voice.minTranscriptChars ?? DEFAULTS.voice.minTranscriptChars
 		return transcript.trim().length < min ? null : transcript

@@ -13,10 +13,11 @@ import {
 	type AgentDefinition,
 	type ExportEnvelope,
 } from '@hare/definition'
+import { GEMINI_LIVE_STT_MODEL_ID } from '@hare/kit/browser'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { ensureCatalogFresh } from './agents'
-import { activeByokProvidersForOrg, isByokCustomModelAllowed } from './byok-models'
+import { activeByokProvidersForOrg, byokSttModels, isByokCustomModelAllowed } from './byok-models'
 import { defineOperation, type OperationDeps, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput } from './schemas'
 
@@ -124,7 +125,9 @@ async function resolveImport(options: {
 	)
 	if (chat.length === 0) throw new OperationError('BAD_REQUEST', 'No chat models are offered yet.')
 	const activeByok =
-		!chat.some((m) => m.id === def.model.id) || !chat.some((m) => m.id === def.model.fallbackId)
+		!chat.some((m) => m.id === def.model.id) ||
+		!chat.some((m) => m.id === def.model.fallbackId) ||
+		def.voice.stt.model === GEMINI_LIVE_STT_MODEL_ID
 			? await activeByokProvidersForOrg(options.db, options.organizationId)
 			: null
 	const extraChat = [def.model.id, def.model.fallbackId]
@@ -138,7 +141,10 @@ async function resolveImport(options: {
 	const catalog = {
 		chat: [...chat.map((m) => ({ id: m.id, label: m.label })), ...extraChat],
 		tts: tts.map((m) => ({ id: m.id, label: m.label })),
-		stt: stt.map((m) => ({ id: m.id, label: m.label })),
+		stt: [
+			...stt.map((m) => ({ id: m.id, label: m.label })),
+			...byokSttModels(activeByok ?? new Set()),
+		],
 	}
 	const { definition, notices } = previewImport(def, catalog)
 	const chatModel = chat.find((m) => m.id === definition.model.id)
