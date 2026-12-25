@@ -35,6 +35,7 @@ struct AgentSettingsView: View {
 					}
 				} else {
 					ProgressView()
+						.frame(maxWidth: .infinity, maxHeight: .infinity)
 				}
 			}
 			.navigationTitle("\(agent.name) Settings")
@@ -304,6 +305,7 @@ private struct MemorySheet: View {
 							.accessibilityIdentifier("memoryEditor")
 					} else if error == nil {
 						ProgressView()
+							.frame(maxWidth: .infinity, alignment: .center)
 					}
 					if let error {
 						Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)

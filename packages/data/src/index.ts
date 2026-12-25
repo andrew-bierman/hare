@@ -32,12 +32,8 @@ export {
 } from './catalog'
 export {
 	adjust,
-	byokFeeMicroUsd,
 	catalogPrices,
 	charge,
-	chargeByokFee,
-	DEFAULT_BYOK_FEE_BPS,
-	DEFAULT_BYOK_FEE_FLOOR_MICRO_USD,
 	evaluateSpendGate,
 	grant,
 	type Meter,
@@ -63,6 +59,8 @@ export {
 	listOrgProviderKeys,
 	type ByokKeyResolution,
 	type ByokKeyTestResult,
+	type ByokKeyUnderTest,
+	type ByokKeyVerdict,
 	type OrgProviderKeyMetadata,
 	resolveByokKey,
 	revokeOrgProviderKey,

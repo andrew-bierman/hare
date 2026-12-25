@@ -18,6 +18,7 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
 import type { LanguageModelV4, LanguageModelV4CallOptions } from '@ai-sdk/provider'
 import {
+	byokApiStyle,
 	type ByokProvider,
 	byokProviderOf,
 	type EffortSetting,
@@ -136,30 +137,21 @@ export function buildVendorModel(
 ): LanguageModelV4 {
 	const id = vendorModelId(modelId)
 	const customBaseUrl = baseUrl?.trim() || undefined
-	switch (provider) {
+	const endpoint = customBaseUrl && { baseURL: customBaseUrl }
+	switch (byokApiStyle({ provider, baseUrl: customBaseUrl })) {
 		case 'anthropic':
-			return createAnthropic({ apiKey, ...(customBaseUrl && { baseURL: customBaseUrl }) })(id)
+			return createAnthropic({ apiKey, ...endpoint })(id)
 		case 'openai':
-			return createOpenAI({ apiKey, ...(customBaseUrl && { baseURL: customBaseUrl }) })(id)
+			return createOpenAI({ apiKey, ...endpoint })(id)
 		case 'google':
-			return createGoogleGenerativeAI({
-				apiKey,
-				...(customBaseUrl && { baseURL: customBaseUrl }),
-			})(id)
-		case 'minimax':
+			return createGoogleGenerativeAI({ apiKey, ...endpoint })(id)
+		case 'openai-compatible':
+			// MiniMax and every provider or gateway of the org's own: chat completions at its base URL.
 			return createOpenAI({
 				apiKey,
-				baseURL: customBaseUrl ?? DEFAULT_MINIMAX_BASE_URL,
-			}).chat(id)
-		default:
-			// Custom providers default to OpenAI-compatible chat completions, or Anthropic when
-			// the custom base URL targets an Anthropic-compatible path.
-			if (customBaseUrl && /\/anthropic(?:\/|$)/i.test(customBaseUrl)) {
-				return createAnthropic({ apiKey, baseURL: customBaseUrl })(id)
-			}
-			return createOpenAI({
-				apiKey,
-				...(customBaseUrl && { baseURL: customBaseUrl }),
+				...(provider === 'minimax'
+					? { baseURL: customBaseUrl ?? DEFAULT_MINIMAX_BASE_URL }
+					: endpoint),
 			}).chat(id)
 	}
 }

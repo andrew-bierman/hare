@@ -65,13 +65,18 @@ export type ToolApprovalGroup = (typeof TOOL_APPROVAL_GROUPS)[number]
 
 /** Workers AI model id, `@cf/<author>/<model>` (or `@hf/…`). */
 export type WorkersAiModelId = `@cf/${string}` | `@hf/${string}`
-/** AI Gateway catalog model id, `<author>/<model>` (e.g. `anthropic/*`, `openai/*`, `google/*`). */
+/**
+ * Gateway model id, `<provider>/<model>` (e.g. `anthropic/*`, `openai/*`, `google/*`). The model part may
+ * itself hold up to three more `/` segments, the way a customer's own gateway names its upstream models
+ * (OpenRouter's `openrouter/anthropic/claude-sonnet-4`, LiteLLM's `litellm/bedrock/claude-3`): the first
+ * segment is the provider a BYOK key is stored under and the rest is sent to that gateway as written.
+ */
 export type GatewayModelId = `${string}/${string}`
 /** Any selectable model id: Workers AI or AI Gateway catalog. */
 export type ModelIdString = WorkersAiModelId | GatewayModelId
 // No regex flags: the pattern is copied verbatim into the JSON Schema native clients validate with.
 const MODEL_ID_PATTERN =
-	/^(?:@(?:cf|hf)\/[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.:@-]*|(?!dynamic\/)[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.:@-]*)$/
+	/^(?:@(?:cf|hf)\/[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.:@-]*|(?!dynamic\/)[A-Za-z0-9][\w.-]*(?:\/[A-Za-z0-9][\w.:@-]*){1,4})$/
 export function isModelId(value: unknown): value is ModelIdString {
 	return typeof value === 'string' && MODEL_ID_PATTERN.test(value)
 }
@@ -79,7 +84,7 @@ const ModelId = z
 	.string()
 	.regex(
 		MODEL_ID_PATTERN,
-		'Not a Workers AI (@cf/<author>/<model>) or AI Gateway catalog (<author>/<model>) model id',
+		'Not a Workers AI (@cf/<author>/<model>) or gateway (<provider>/<model>) model id',
 	) as unknown as z.ZodType<ModelIdString, string>
 
 const tokens = (min: number, max: number, dflt: number) =>

@@ -1,5 +1,6 @@
 import { type Capability, LIVE_CAPABILITIES } from '@hare/definition'
 import { assistantTemplate } from './assistant/template'
+import { geminiDocsTemplate } from './gemini-docs/template'
 import { mcpConnectorTemplate } from './mcp-connector/template'
 import { notesTemplate } from './notes/template'
 import { plannerTemplate } from './planner/template'
@@ -15,6 +16,7 @@ export const TEMPLATES: readonly Template[] = [
 	plannerTemplate,
 	supportTemplate,
 	mcpConnectorTemplate,
+	geminiDocsTemplate,
 	voiceAssistantTemplate,
 ]
 

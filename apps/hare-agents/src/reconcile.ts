@@ -21,7 +21,8 @@ const QUERY = `query ($accountTag: string!, $gateway: string!, $start: Time!, $e
 }`
 
 /**
- * AI Gateway's cost (USD, parsed exactly to micro-USD) per org for [start, end), or null when the secrets are
+ * AI Gateway's cost (USD, parsed exactly to micro-USD) per org for [start, end), leaving out requests that
+ * ran on an org's own provider key (`credential` metadata `byok`), or null when the secrets are
  * not set. Throws on an API error so the run records the gateway as unchecked.
  */
 async function gatewayCostsByOrg(options: {
@@ -67,7 +68,7 @@ async function gatewayCostsByOrg(options: {
 	const costs = new Map<string, number>()
 	for (const group of body.data?.viewer?.accounts?.[0]?.aiGatewayRequestsAdaptiveGroups ?? []) {
 		const org = group.dimensions?.org
-		// The ledger side sums only what credits paid for; a BYOK step posts a `byok_fee` instead.
+		// Requests on an org's own provider key cost hare nothing and are booked at zero in the ledger.
 		if (!org || group.dimensions?.credential === 'byok') continue
 		costs.set(org, (costs.get(org) ?? 0) + estimateToMicroUsd(group.sum?.cost ?? 0))
 	}

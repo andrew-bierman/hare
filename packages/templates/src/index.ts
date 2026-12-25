@@ -1,5 +1,10 @@
 export { LIVE_CAPABILITIES, LockedOverrideError, liveCapabilities, resolve } from '@hare/definition'
 export { ASSISTANT_INSTRUCTIONS, assistantTemplate } from './assistant/template'
+export {
+	GEMINI_DOCS_INSTRUCTIONS,
+	GEMINI_DOCS_MCP_URL,
+	geminiDocsTemplate,
+} from './gemini-docs/template'
 export { MCP_CONNECTOR_INSTRUCTIONS, mcpConnectorTemplate } from './mcp-connector/template'
 export { NOTES_INSTRUCTIONS, notesTemplate } from './notes/template'
 export { PLANNER_INSTRUCTIONS, plannerTemplate } from './planner/template'

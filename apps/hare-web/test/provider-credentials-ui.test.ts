@@ -51,6 +51,11 @@ describe('ledger labels', () => {
 		expect(credentialLabel({ credential: 'credits', mode: 'hosted' })).toBe('Hare credits')
 		expect(credentialLabel({ credential: 'credits', mode: 'self' })).toBe('Self-hosted account')
 		expect(credentialLabel({ credential: null, mode: 'self' })).toBeNull()
+		// Usage on the org's own key is shown as not billed.
+		expect(credentialLabel({ credential: 'byok', mode: 'hosted' })).toBe('Your provider key')
+		expect(ledgerEntryLabel({ kind: 'charge', meter: 'byok_fee' })).toBe(
+			'Own provider key (not billed)',
+		)
 	})
 
 	it('should show values it does not know as they are', () => {

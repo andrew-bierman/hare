@@ -3,7 +3,8 @@
 // which the SDK broadcasts to writable sockets only; the result of a sign-in arrives as an MCP update.
 import { mcpNeedsAction, type McpServerStatus } from '@hare/definition'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { PlugIcon } from 'lucide-react'
+import { PlugIcon, XIcon } from 'lucide-react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -92,42 +93,87 @@ export function McpConnection({ status }: { status: McpServerStatus }) {
 	}
 }
 
+/** What the notice is about: the servers needing action and why, so a new problem shows it again. */
+export function mcpNoticeSignature(needing: Pick<McpServerStatus, 'name' | 'state'>[]): string {
+	return needing
+		.map((status) => `${status.name}:${status.state}`)
+		.sort()
+		.join('|')
+}
+
+const dismissedKey = (agentId: string) => `hare:mcp-notice-dismissed:${agentId}`
+
+/** The signature this browser session dismissed for the agent, or null. Storage can be unavailable. */
+function readDismissed(agentId: string): string | null {
+	try {
+		return window.sessionStorage.getItem(dismissedKey(agentId))
+	} catch {
+		return null
+	}
+}
+
+function writeDismissed(options: { agentId: string; signature: string }) {
+	try {
+		window.sessionStorage.setItem(dismissedKey(options.agentId), options.signature)
+	} catch {
+		// Without storage the dismissal still holds until the chat is left.
+	}
+}
+
 /**
  * The chat's MCP row: one line per server this member still has to act on (sign in, retry, fix a
- * refused URL), and nothing at all while every server is connected or still connecting. The sign-in
+ * refused URL), and nothing at all while every server is connected or still connecting. It is part of
+ * the thread, so it scrolls away with the messages instead of staying pinned above them, and it can be
+ * dismissed for the browser session; a server that newly needs action brings it back. The sign-in
  * popup closes itself and the row updates from the agent's MCP broadcast, so a finished sign-in
  * removes the row without a reload.
  */
 export function McpConnectionsNotice() {
 	const hare = useHareAgent()
 	const { data } = useQuery(callQuery(hare, 'getMcpStatus'))
+	const [dismissed, setDismissed] = useState<string | null>(null)
 	const needing = (data ?? []).filter(mcpNeedsAction)
 	if (needing.length === 0) return null
+	const signature = mcpNoticeSignature(needing)
+	if (signature === (dismissed ?? readDismissed(hare.agentId))) return null
 	return (
-		<div className="mx-auto w-full max-w-3xl px-4 pt-3">
-			<Alert>
-				<PlugIcon />
-				<AlertTitle>
+		<Alert data-mcp-connections-notice>
+			<PlugIcon />
+			<AlertTitle className="flex items-start justify-between gap-2">
+				<span>
 					{needing.length === 1
 						? 'One connected app needs you'
 						: `${needing.length} connected apps need you`}
-				</AlertTitle>
-				<AlertDescription>
-					<ItemGroup className="gap-2">
-						{needing.map((status) => (
-							<Item key={status.name} variant="outline" size="sm">
-								<ItemContent className="min-w-0">
-									<ItemTitle>{status.name}</ItemTitle>
-									<ItemDescription className="break-words">{stateText(status)}</ItemDescription>
-								</ItemContent>
-								<ItemActions>
-									<McpConnection status={status} />
-								</ItemActions>
-							</Item>
-						))}
-					</ItemGroup>
-				</AlertDescription>
-			</Alert>
-		</div>
+				</span>
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-xs"
+					className="-mt-1 -mr-1 shrink-0"
+					aria-label="Dismiss connected apps notice"
+					onClick={() => {
+						writeDismissed({ agentId: hare.agentId, signature })
+						setDismissed(signature)
+					}}
+				>
+					<XIcon />
+				</Button>
+			</AlertTitle>
+			<AlertDescription>
+				<ItemGroup className="gap-2">
+					{needing.map((status) => (
+						<Item key={status.name} variant="outline" size="sm">
+							<ItemContent className="min-w-0">
+								<ItemTitle>{status.name}</ItemTitle>
+								<ItemDescription className="break-words">{stateText(status)}</ItemDescription>
+							</ItemContent>
+							<ItemActions>
+								<McpConnection status={status} />
+							</ItemActions>
+						</Item>
+					))}
+				</ItemGroup>
+			</AlertDescription>
+		</Alert>
 	)
 }
