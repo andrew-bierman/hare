@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { answeringModel, dayKey, gatewayLogIdOf, isTimeZone, stepCost, usageOf } from '../src/spend'
+import {
+	answeringModel,
+	dayKey,
+	gatewayLogIdOf,
+	isTimeZone,
+	recentDays,
+	stepCost,
+	usageOf,
+} from '../src/spend'
 
 describe('step usage', () => {
 	it("reads the AI SDK's usage, preferring cache-read details", () => {
@@ -89,5 +97,18 @@ describe('days', () => {
 	it('knows real timezones', () => {
 		expect(isTimeZone('Europe/Berlin')).toBe(true)
 		expect(isTimeZone('Mars/Olympus_Mons')).toBe(false)
+	})
+})
+
+describe('recentDays', () => {
+	it('lists whole local days across a DST change, oldest first', () => {
+		// Clocks went forward in New York on 8 March 2026, so that day was 23 hours long.
+		const { days, start } = recentDays({
+			now: Date.UTC(2026, 2, 9, 16),
+			timeZone: 'America/New_York',
+			count: 3,
+		})
+		expect(days).toEqual(['2026-03-07', '2026-03-08', '2026-03-09'])
+		expect(new Date(start).toISOString()).toBe('2026-03-07T05:00:00.000Z')
 	})
 })

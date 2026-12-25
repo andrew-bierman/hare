@@ -46,7 +46,7 @@ Error challenges follow RFC 6750 / RFC 9728:
 
 | Scope | Meaning | Tools |
 |-------|---------|-------|
-| `hare:read` | Read your workspace | `getMe`, `listConnectedApps`, `getLandingData`, `getSignInConfig`, `listAgents`, `newAgentOptions`, `getAgentSettings`, `getAgentDefinition`, `getAgentSettingsSpec`, `getMcpConnections`², `listMembersAndInvites`, `getUsageSummary`¹, `getDailySpend`, `listLedgerEntries` |
+| `hare:read` | Read your workspace | `getMe`, `listConnectedApps`, `getLandingData`, `getSignInConfig`, `listAgents`, `newAgentOptions`, `getAgentSettings`, `getAgentDefinition`, `getAgentSettingsSpec`, `getMcpConnections`², `listMembersAndInvites`, `getActivity`, `getUsageSummary`¹, `getDailySpend`, `listLedgerEntries` |
 | `hare:write` | Make changes | `createAgent`, `saveAgentVersion`, `createInviteLink`, `revokeInvite`, `acceptInvite`, `setOrgTimezone` |
 | `hare:admin` | Platform administration (platform admins only) | `listAdminOrgs`, `listAdminReconcileRuns`, `grantCredits`, `setOrgCaps`, `setOrgSuspended`, `setOrgVoice` |
 

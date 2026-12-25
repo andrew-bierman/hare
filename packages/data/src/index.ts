@@ -83,6 +83,13 @@ export {
 	DEFAULT_MARKUP_BPS,
 } from './schema'
 export {
+	RUN_STALE_MS,
+	type RunToolCount,
+	startAgentRun,
+	tidyAgentRuns,
+	updateAgentRun,
+} from './runs'
+export {
 	getWebhookEndpoint,
 	getWebhookEndpointById,
 	hasWebhookDelivery,

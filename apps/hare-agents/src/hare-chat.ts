@@ -8,6 +8,7 @@ import {
 	Think,
 	type ThinkChannels,
 	type ThinkSession,
+	type ToolCallResultContext,
 	type TurnConfig,
 	type TurnContext,
 	type TurnResult,
@@ -31,8 +32,11 @@ import {
 	getOrgProviderKey,
 	getOrgProviderKeyForRequest,
 	type Refusal,
+	type RunToolCount,
 	type SpendGateDecision,
+	startAgentRun,
 	type SubAgentSummary,
+	updateAgentRun,
 } from '@hare/data'
 import {
 	type AgentDefinition,
@@ -97,6 +101,7 @@ import {
 	parseWebSearchMicroUsd,
 	type ReasoningEffort,
 	redactToolResult,
+	type RunTrigger,
 	reminderPrompt,
 	baseMicroUsd,
 	SEARCH_TOOL_NAMES,
@@ -233,6 +238,11 @@ export function turnOriginFor(input: {
 		return 'user'
 	}
 	return 'user'
+}
+
+/** The name the Agents SDK gives an MCP server's tool. */
+function mcpToolKey(entry: { serverId: string; name: string }) {
+	return `tool_${entry.serverId.replace(/-/g, '')}_${entry.name}`
 }
 
 /** Why an API run was refused before any model call. */
@@ -732,6 +742,10 @@ export class HareChat extends VoiceThink<Env> {
 	#tracingInstance: OTLPTracing | undefined = undefined
 	/** Why API runs were refused, by request id, until `runAgentTurn` answers with it. */
 	#runRefusals = new Map<string, RunRefusal>()
+	/** Tool calls not yet added to the org's `agent_runs`, by request id. */
+	#toolCounts = new Map<string, RunToolCount[]>()
+	/** The last write to `agent_runs`; the next one waits, so a run never closes before it opens. */
+	#runLog: Promise<void> = Promise.resolve()
 
 	#ensureSubAgentTable() {
 		if (this.#subAgentTableReady) return
@@ -2148,7 +2162,7 @@ export class HareChat extends VoiceThink<Env> {
 			{ serverId: string; tool: string; annotations?: McpToolAnnotations }
 		>()
 		for (const entry of this.mcp.listTools()) {
-			const key = `tool_${entry.serverId.replace(/-/g, '')}_${entry.name}`
+			const key = mcpToolKey(entry)
 			mcpMeta.set(key, {
 				serverId: entry.serverId,
 				tool: entry.name,
@@ -2253,7 +2267,7 @@ export class HareChat extends VoiceThink<Env> {
 	#approvalResolver(def: AgentDefinition) {
 		const mcpMeta = new Map<string, { serverId: string; annotations?: McpToolAnnotations }>()
 		for (const entry of this.mcp.listTools()) {
-			const key = `tool_${entry.serverId.replace(/-/g, '')}_${entry.name}`
+			const key = mcpToolKey(entry)
 			mcpMeta.set(key, {
 				serverId: entry.serverId,
 				annotations: entry.annotations,
@@ -3238,6 +3252,15 @@ export class HareChat extends VoiceThink<Env> {
 			this.#ensureTurnTable()
 			this.sql`INSERT OR IGNORE INTO hare_turns (request_id, version_id, model, origin, started_at)
 				VALUES (${turn}, ${row.versionId}, ${turnModelId}, ${origin}, ${Date.now()})`
+			const run = {
+				id: this.#runId(turn),
+				orgId: row.organizationId,
+				agentId: row.agentId,
+				trigger: this.#runTrigger(ctx.trigger),
+				model: turnModelId,
+				at: new Date(),
+			}
+			this.#logRun((db) => startAgentRun(db, run))
 		}
 		await this.#reconcileMcp(def, row.organizationId)
 		if (def.mcp.connectTimeoutMs > 0 && def.mcp.servers.length > 0)
@@ -3328,6 +3351,10 @@ export class HareChat extends VoiceThink<Env> {
 				fallback = CASE WHEN model = ${answeredBy} THEN 0 ELSE 1 END
 				WHERE request_id = ${turn}`
 		}
+		if (turn) {
+			const { input, output } = usageOf(ctx.usage)
+			this.#updateRun(turn, { inputTokens: input, outputTokens: output })
+		}
 		const loaded = this.#loaded
 		const billing = turn ? this.#billing.get(turn) : undefined
 		const step = (ctx as { stepNumber?: number }).stepNumber ?? 0
@@ -3362,9 +3389,78 @@ export class HareChat extends VoiceThink<Env> {
 		return formatModelChatError(error)
 	}
 
+	/** Counts the call for the org's activity; an MCP tool is counted under its server and own name. */
+	override async afterToolCall(ctx: ToolCallResultContext) {
+		await super.afterToolCall(ctx)
+		const turn = ctx.requestId ?? this.activeTurn?.requestId
+		if (!turn) return
+		// `call_tool` runs a tool found by search: count the tool it ran.
+		const target = (ctx.input as { name?: unknown } | undefined)?.name
+		const name =
+			ctx.toolName === 'call_tool' && typeof target === 'string' && target in this.#reachable
+				? target
+				: ctx.toolName
+		const mcp = this.mcp.listTools().find((entry) => mcpToolKey(entry) === name)
+		const [server, tool] = mcp ? [mcp.serverId, mcp.name] : ['', name]
+		const counts = this.#toolCounts.get(turn) ?? []
+		this.#toolCounts.set(turn, counts)
+		let count = counts.find((c) => c.server === server && c.tool === tool)
+		if (!count) {
+			count = { server, tool, calls: 0, failures: 0 }
+			counts.push(count)
+		}
+		count.calls += 1
+		if (ctx.toolOutput.type === 'tool-error') count.failures += 1
+	}
+
+	/** A run's id in `agent_runs`. */
+	#runId(turn: string) {
+		return `${this.#identity().agentId}:${turn}`
+	}
+
+	/** What started the active turn. A schedule or webhook marks the message it submits. */
+	#runTrigger(trigger: string | undefined): RunTrigger {
+		if (this.#readSubAgentIdentity()) return 'sub_agent'
+		const channel = this.activeTurn?.channel
+		if (channel === API_CHANNEL) return 'api'
+		if (channel === VOICE_CHANNEL) return 'voice'
+		if (trigger === 'scheduled') return 'schedule'
+		if (trigger !== 'submission') return 'chat'
+		const metadata = this.messages.filter((m) => m.role === 'user').at(-1)?.metadata as
+			{ source?: unknown; webhookId?: unknown } | undefined
+		if (metadata?.source === 'schedule') return 'schedule'
+		return metadata?.webhookId ? 'webhook' : 'chat'
+	}
+
+	/** Adds a turn's usage and tool calls so far to `agent_runs`, closing the run when `status` is given. */
+	#updateRun(
+		turn: string,
+		update: Pick<Parameters<typeof updateAgentRun>[1], 'inputTokens' | 'outputTokens' | 'status'>,
+	) {
+		const tools = this.#toolCounts.get(turn)
+		this.#toolCounts.delete(turn)
+		const at = new Date()
+		this.#logRun((db) =>
+			updateAgentRun(db, { id: this.#runId(turn), at, ...update, ...(tools && { tools }) }),
+		)
+	}
+
+	/** Mirrors a run to D1 in order and off the turn's path: a failure is logged and never fails the turn. */
+	#logRun(write: (db: ReturnType<typeof createDb>) => Promise<void>) {
+		this.#runLog = this.#runLog
+			.then(async () => write(createDb(this.env.DB)))
+			.catch((error: unknown) => console.error('Could not record agent run', error))
+		this.ctx.waitUntil(this.#runLog)
+	}
+
 	override async onChatResponse(result: ChatResponseResult) {
 		try {
 			await super.onChatResponse(result)
+		} catch (error) {
+			this.#reportPostTurnFailure('hook', error)
+		}
+		try {
+			this.#updateRun(result.requestId, { status: result.status })
 		} catch (error) {
 			this.#reportPostTurnFailure('hook', error)
 		}
@@ -3567,8 +3663,10 @@ export class HareChat extends VoiceThink<Env> {
 	/** Closes turns left without an end by an eviction or deploy; they are no longer running. */
 	#sweepIncompleteTurns() {
 		this.#ensureTurnTable()
-		this
-			.sql`UPDATE hare_turns SET status = 'interrupted', ended_at = ${Date.now()} WHERE ended_at IS NULL`
+		const swept = this.sql<{ requestId: string }>`UPDATE hare_turns
+			SET status = 'interrupted', ended_at = ${Date.now()} WHERE ended_at IS NULL
+			RETURNING request_id AS requestId`
+		for (const { requestId } of swept) this.#updateRun(requestId, { status: 'interrupted' })
 	}
 
 	#ensureTurnTable() {

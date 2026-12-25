@@ -1,6 +1,7 @@
 // hare's own tables in the D1 `hare-db` (binding DB). Better Auth's tables are generated into auth-schema.ts
 // (`bun run auth:schema`). Migrations: `bun run db:generate`, checked by `db:check`.
 // Every money column is an integer in micro-USD (1 USD = 1 000 000).
+import { RUN_STATUSES, RUN_TRIGGERS } from '@hare/kit/browser'
 import { sql } from 'drizzle-orm'
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { organization, user } from './auth-schema'
@@ -311,6 +312,57 @@ export const pushSubscriptions = sqliteTable(
 		updatedAt: updatedAt(),
 	},
 	(t) => [index('push_subscriptions_user_id_idx').on(t.userId)],
+)
+
+/**
+ * One row per agent turn, mirrored from the agent's own `hare_turns` so an org can see its runs without waking
+ * every agent. Counts and timings only: never message content, tool input or tool output. Best effort, so
+ * nothing is billed or gated from it; money lives in `ledger_entries`.
+ */
+export const agentRuns = sqliteTable(
+	'agent_runs',
+	{
+		/** The turn's request id, prefixed with the agent instance that ran it. */
+		id: text('id').primaryKey(),
+		organizationId: text('organization_id')
+			.notNull()
+			.references(() => organization.id, { onDelete: 'cascade' }),
+		agentId: text('agent_id')
+			.notNull()
+			.references(() => agents.id, { onDelete: 'cascade' }),
+		trigger: text('trigger', { enum: RUN_TRIGGERS }).notNull(),
+		status: text('status', { enum: RUN_STATUSES }).default('running').notNull(),
+		/** The model the turn asked for. */
+		model: text('model').notNull(),
+		startedAt: integer('started_at', { mode: 'timestamp_ms' }).notNull(),
+		/** Moves with every step, so a run whose agent died without closing it can be told from a live one. */
+		updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+		endedAt: integer('ended_at', { mode: 'timestamp_ms' }),
+		inputTokens: integer('input_tokens').default(0).notNull(),
+		outputTokens: integer('output_tokens').default(0).notNull(),
+		toolCalls: integer('tool_calls').default(0).notNull(),
+		toolFailures: integer('tool_failures').default(0).notNull(),
+	},
+	(t) => [
+		index('agent_runs_organization_id_started_at_idx').on(t.organizationId, t.startedAt),
+		index('agent_runs_agent_id_idx').on(t.agentId),
+	],
+)
+
+/** Calls per tool within one run. */
+export const agentRunTools = sqliteTable(
+	'agent_run_tools',
+	{
+		runId: text('run_id')
+			.notNull()
+			.references(() => agentRuns.id, { onDelete: 'cascade' }),
+		/** The MCP server that offers the tool; empty for one of Hare's own. */
+		server: text('server').default('').notNull(),
+		tool: text('tool').notNull(),
+		calls: integer('calls').default(0).notNull(),
+		failures: integer('failures').default(0).notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.runId, t.server, t.tool] })],
 )
 
 export const contentReportReasons = [

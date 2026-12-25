@@ -1,3 +1,4 @@
+export { getActivityOp } from './activity'
 export {
 	CreateAgentOutput,
 	createAgentOp,
@@ -133,6 +134,7 @@ export {
 	MeOutput,
 } from './session'
 export {
+	ActivityInput,
 	AGENT_ADMIN_ROLES,
 	AgentIdInput,
 	CreateAgentInput,
