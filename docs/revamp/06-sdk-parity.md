@@ -244,7 +244,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `agents/experimental/webmcp` | — | — | excluded (browser-side experimental WebMCP; hare exposes server-side `/mcp` #444/#447 and `json-render` UI) |
 | `ai` `tool.needsApproval` | `tools.approval.*`, `mcp.servers[].approval` | Tools tab → Off / Ask / Always per group; MCP tab → Auto / Always / Ask / Never per server | exposed (A14 #407 + native #414; `call_tool` asks when its target would; `tools.approval.*` in `settings-spec.ts` since the settings truth audit) |
 
-### Gemini file slicing
+## Gemini file slicing
 
 A file part can say which slice of the file a `google/*` model reads. Put the controls in
 `providerMetadata.google.file_slicing` on a UI file part, or in `providerOptions.google.file_slicing` on a file in a
