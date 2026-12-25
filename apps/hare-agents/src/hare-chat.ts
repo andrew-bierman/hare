@@ -182,6 +182,7 @@ import {
 	resolveGatewayId,
 } from './gateway'
 import { type ElicitationAnswer, ElicitationBroker } from './elicitation'
+import { geminiFileSlicingMiddleware } from './google-file-slicing'
 import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 
 export type AgentUnavailableStatus = 'NOT_FOUND' | 'FORBIDDEN' | 'BAD_REQUEST'
@@ -1082,6 +1083,7 @@ export class HareChat extends VoiceThink<Env> {
 	 * fallback model (L4). Each model is sent its own effective effort; `provider-default` sends none (L1, L2).
 	 * A credits leg sends it as `ModelOptions.reasoningEffort`, a BYOK leg as the AI SDK `reasoning` call option.
 	 * Sampling and vendor-matched provider options are applied per leg through `defaultSettingsMiddleware`.
+	 * A `google/*` leg also reads each file's slicing controls.
 	 */
 	protected languageModel(spec: ModelSpec): LanguageModel {
 		const legModel = (id: string): FallbackModel => {
@@ -1109,7 +1111,10 @@ export class HareChat extends VoiceThink<Env> {
 			}
 			return wrapLanguageModel({
 				model: raw,
-				middleware: defaultSettingsMiddleware({ settings }),
+				middleware: [
+					defaultSettingsMiddleware({ settings }),
+					...(modelProviderOf(id) === 'google' ? [geminiFileSlicingMiddleware] : []),
+				],
 			})
 		}
 		const primaryModel = legModel(spec.id)
