@@ -52,7 +52,7 @@ xcodebuild -project Hare.xcodeproj -scheme Hare -jobs 3 -derivedDataPath ~/.cach
 
 `HareUITests` launches the Debug build on sample data with `-HareStubData YES`; CI runs it on an iPhone simulator.
 Add `-HareStubMcpServers YES` for connected apps in each state, or `-HareStubDeleteAccountFails YES` to have
-account deletion refused.
+account deletion refused, or `-HareStubFirstReplyFails YES` to have the first reply fail.
 
 Open `Hare.xcodeproj` in Xcode to run it. Signing is automatic with the Bierman Collective team (`666HGMV2LU`);
 bundle id `com.biermancollective.hare`.

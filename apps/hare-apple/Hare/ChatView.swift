@@ -164,6 +164,8 @@ private struct ChatThread: View {
 
 	var body: some View {
 		let shown = session.shown
+		let latestID = session.latestID
+		let failedID = session.failedMessageID
 		ScrollView {
 			LazyVStack(spacing: 12) {
 				if session.hasOlder, !shown.isEmpty {
@@ -207,13 +209,22 @@ private struct ChatThread: View {
 						time: session.times[message.id],
 						queued: session.queuedIDs.contains(message.id),
 						streaming: session.streaming?.id == message.id,
+						failure: message.id == failedID ? session.errorText : nil,
+						retry: message.id == latestID
+							? RetryAction(isEnabled: session.canRetry && aiConsentAcknowledged) { Task { await session.retry() } }
+							: nil,
 						onCancel: { Task { try? await session.cancelQueued(message.id) } },
 						onReport: { try await model.reportMessage(conversationId: agent.id, messageId: message.id) }
 					)
 					.id(message.id)
 				}
 
-				ThreadStatus(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
+				if let notice = session.notice {
+					Label(notice, systemImage: "exclamationmark.circle")
+						.font(.callout)
+						.foregroundStyle(.secondary)
+						.frame(maxWidth: .infinity, alignment: .leading)
+				}
 				if !shown.isEmpty, !aiConsentAcknowledged {
 					HStack {
 						Label("Chat and Voice Are Off", systemImage: "hand.raised")
@@ -256,9 +267,9 @@ private struct ChatThread: View {
 				scrollPosition.scrollTo(id: id, anchor: .bottom)
 			}
 		}
-		// The thread's closing status appears below the last message, so keep it in view too.
-		.onChange(of: session.canRetry) { _, canRetry in
-			if following, canRetry { scrollPosition.scrollTo(edge: .bottom) }
+		// A failure or notice appears below the last message, so keep it in view too.
+		.onChange(of: session.errorText) { _, error in
+			if following, error != nil { scrollPosition.scrollTo(edge: .bottom) }
 		}
 		.onChange(of: session.notice) { _, notice in
 			if following, notice != nil { scrollPosition.scrollTo(edge: .bottom) }
@@ -272,6 +283,12 @@ private struct ChatThread: View {
 				} actions: {
 					Button("Review", action: onReviewConsent)
 				}
+			} else if shown.isEmpty, !session.isBusy, let error = session.errorText {
+				// With no message there is nothing to retry.
+				ContentUnavailableView(
+					"The Reply Failed", systemImage: "exclamationmark.triangle",
+					description: Text("\(error)\nType a message below to try again.")
+				)
 			} else if shown.isEmpty, session.status == .connected, session.hasThread, !session.isBusy {
 				ContentUnavailableView(
 					"Start Talking to \(agentName)", systemImage: "bubble.left.and.text.bubble.right",
@@ -344,36 +361,6 @@ private struct ChatThread: View {
 						.disabled(!aiConsentAcknowledged)
 				}
 			}
-		}
-	}
-}
-
-/// Ends the thread with what the member can do next: a failure and its reason, and Retry for the last reply.
-private struct ThreadStatus: View {
-	let session: ChatSession
-	let aiConsentAcknowledged: Bool
-
-	var body: some View {
-		if session.errorText != nil || session.notice != nil || session.canRetry {
-			VStack(alignment: .leading, spacing: 8) {
-				if let error = session.errorText {
-					Label(error, systemImage: "exclamationmark.triangle")
-						.foregroundStyle(.red)
-				}
-				if let notice = session.notice {
-					Label(notice, systemImage: "exclamationmark.circle")
-						.foregroundStyle(.secondary)
-				}
-				if session.canRetry {
-					Button("Retry", systemImage: "arrow.clockwise") {
-						Task { await session.retry() }
-					}
-					.buttonStyle(.borderless)
-					.disabled(!aiConsentAcknowledged)
-				}
-			}
-			.font(.callout)
-			.frame(maxWidth: .infinity, alignment: .leading)
 		}
 	}
 }
@@ -618,11 +605,21 @@ private enum ReportState: Equatable {
 	case failed(String)
 }
 
+/// Asks for a new answer to the last question.
+private struct RetryAction {
+	let isEnabled: Bool
+	let run: () -> Void
+}
+
 private struct MessageRow: View {
 	let message: UIMessage
 	let time: Date?
 	let queued: Bool
 	let streaming: Bool
+	/// Why the turn that stopped at this message failed.
+	let failure: String?
+	/// Set on the newest message only.
+	let retry: RetryAction?
 	let onCancel: () -> Void
 	let onReport: () async throws -> Void
 	@State private var reportState: ReportState = .idle
@@ -631,6 +628,25 @@ private struct MessageRow: View {
 	private var isUser: Bool { message.role == .user }
 
 	var body: some View {
+		VStack(alignment: .leading, spacing: 8) {
+			bubble
+			if let failure {
+				VStack(alignment: .leading, spacing: 8) {
+					Label(failure, systemImage: "exclamationmark.triangle")
+						.foregroundStyle(.red)
+					if let retry {
+						Button("Retry", systemImage: "arrow.clockwise", action: retry.run)
+							.buttonStyle(.borderless)
+							.disabled(!retry.isEnabled)
+					}
+				}
+				.font(.callout)
+				.frame(maxWidth: .infinity, alignment: .leading)
+			}
+		}
+	}
+
+	private var bubble: some View {
 		Group {
 			if isUser {
 				HStack {
@@ -656,6 +672,9 @@ private struct MessageRow: View {
 		.contextMenu {
 			Button("Copy", systemImage: "doc.on.doc") { Pasteboard.copy(message.text) }
 				.disabled(message.text.isEmpty)
+			if let retry, retry.isEnabled {
+				Button("Retry", systemImage: "arrow.clockwise", action: retry.run)
+			}
 			if time != nil {
 				Button(showsTimestamp ? "Hide Timestamp" : "Show Timestamp", systemImage: "clock") {
 					showsTimestamp.toggle()
