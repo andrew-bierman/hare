@@ -44,6 +44,8 @@ struct HomeView: View {
 						Text("Loading agents…")
 							.foregroundStyle(.secondary)
 					}
+					.frame(maxWidth: .infinity, alignment: .center)
+					.padding(.vertical, 4)
 				} else if model.agents.isEmpty {
 					Text("No agents yet. Create one on the web.")
 						.foregroundStyle(.secondary)

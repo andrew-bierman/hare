@@ -81,6 +81,7 @@ struct ChatView: View {
 				)
 			} else {
 				ProgressView()
+					.frame(maxWidth: .infinity, maxHeight: .infinity)
 			}
 		}
 		.navigationTitle(agent.name)
@@ -387,9 +388,13 @@ private struct ChatThread: View {
 				Label("Can't reach the agent yet: \(error). Retrying…", systemImage: "wifi.exclamationmark")
 					.font(.callout)
 					.foregroundStyle(.secondary)
+					.multilineTextAlignment(.center)
 					.padding()
+					.frame(maxWidth: .infinity, maxHeight: .infinity)
 			} else if shown.isEmpty, !session.isBusy {
-				ProgressView("Connecting…")
+				ProgressView(session.status == .connected ? "Loading Thread…" : "Connecting…")
+					.padding()
+					.frame(maxWidth: .infinity, maxHeight: .infinity)
 			}
 		}
 		.overlay(alignment: .bottomTrailing) {
@@ -426,7 +431,10 @@ private struct ChatThread: View {
 			ToolbarItem {
 				switch session.status {
 				case .connected: EmptyView()
-				case .connecting: ProgressView()
+				case .connecting:
+					ProgressView()
+						.controlSize(.small)
+						.accessibilityLabel("Connecting")
 				case .reconnecting: Label("Reconnecting", systemImage: "wifi.exclamationmark")
 				}
 			}
@@ -744,19 +752,27 @@ private struct MessageRow: View {
 	private var isUser: Bool { message.role == .user }
 
 	var body: some View {
-		HStack {
-			if isUser { Spacer(minLength: 48) }
-			bubbleContent
-				.padding(12)
-				.background(
-					isUser ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.08),
-					in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-				)
-				.overlay(
-					RoundedRectangle(cornerRadius: 16, style: .continuous)
-						.strokeBorder(isUser ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.14))
-				)
-			if !isUser { Spacer(minLength: 16) }
+		Group {
+			if isUser {
+				HStack {
+					Spacer(minLength: 48)
+					messageContent
+						.padding(12)
+						.background(
+							Color.accentColor.opacity(0.14),
+							in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+						)
+						.overlay(
+							RoundedRectangle(cornerRadius: 16, style: .continuous)
+								.strokeBorder(Color.accentColor.opacity(0.22))
+						)
+				}
+			} else {
+				messageContent
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.padding(.vertical, 4)
+					.contentShape(Rectangle())
+			}
 		}
 		.contextMenu {
 			Button("Copy", systemImage: "doc.on.doc") { Pasteboard.copy(message.text) }
@@ -771,7 +787,7 @@ private struct MessageRow: View {
 		}
 	}
 
-	private var bubbleContent: some View {
+	private var messageContent: some View {
 		VStack(alignment: .leading, spacing: 6) {
 			HStack(spacing: 6) {
 				Text(isUser ? "You" : agentName)
