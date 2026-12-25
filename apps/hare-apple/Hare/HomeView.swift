@@ -1,56 +1,39 @@
 import HareKit
 import SwiftUI
 
-/// The org at a glance, like hare-web's Home: who you are in it, spend, and its agents.
+/// The org at a glance: what its agents are doing, how the last week went, then its agents and spend.
 struct HomeView: View {
 	/// The split view's selection; nil inside a navigation stack, where rows push instead.
 	let selection: Binding<Agent.ID?>?
 	@Environment(AppModel.self) private var model
+	@Environment(\.scenePhase) private var scenePhase
 	@State private var settingsAgent: Agent?
-	@State private var isInitialLoad = true
 
-	private var isLoadingInitialAgents: Bool {
-		isInitialLoad && model.agents.isEmpty && model.errorMessage == nil
+	/// Whether to read activity at all: the first load, each org switch, and each return to the app.
+	private struct LoadKey: Hashable {
+		let orgID: Org.ID?
+		let isOnScreen: Bool
+	}
+
+	/// Whether to keep reading it: only while a run is live.
+	private struct PollKey: Hashable {
+		let load: LoadKey
+		let hasLiveRuns: Bool
+	}
+
+	private var loadKey: LoadKey {
+		LoadKey(orgID: model.selectedOrgID, isOnScreen: scenePhase != .background)
+	}
+
+	private var pollKey: PollKey {
+		PollKey(load: loadKey, hasLiveRuns: model.activity?.live.isEmpty == false)
 	}
 
 	var body: some View {
 		List(selection: selection) {
-			if let org = model.selectedOrg {
-				Section {
-					LabeledContent("Organization", value: org.name)
-					LabeledContent("Your Role", value: org.role.rawValue.capitalized)
-				}
-			}
-			Section {
-				// `/api/v1` has no balance or spend endpoint yet; the web Usage page has both.
-				Link(destination: model.webURL.appending(path: "usage")) {
-					Label("Balance and Today's Spend", systemImage: "creditcard")
-				}
-			} header: {
-				Text("Spend")
-			} footer: {
-				Text("Opens Usage on the web.")
-			}
-			Section("Agents") {
-				ForEach(model.agents) { agent in
-					NavigationLink(value: agent.id) {
-						AgentRow(agent: agent)
-					}
-					.agentActions(agent, settings: $settingsAgent)
-				}
-				if isLoadingInitialAgents {
-					HStack(spacing: 8) {
-						ProgressView().controlSize(.small)
-						Text("Loading agents…")
-							.foregroundStyle(.secondary)
-					}
-					.frame(maxWidth: .infinity, alignment: .center)
-					.padding(.vertical, 4)
-				} else if model.agents.isEmpty {
-					Text("No agents yet. Create one on the web.")
-						.foregroundStyle(.secondary)
-				}
-			}
+			activity
+			agents
+			spend
 		}
 		.navigationTitle("Home")
 		.refreshable { await model.refresh() }
@@ -61,19 +44,102 @@ struct HomeView: View {
 			}
 		}
 		.task(id: model.selectedOrgID) {
-			guard model.agents.isEmpty else {
-				isInitialLoad = false
-				return
-			}
-			guard model.selectedOrgID != nil else { return }
-			await model.loadAgents()
-			isInitialLoad = false
+			if model.isLoadingAgents { await model.loadAgents() }
 		}
-		.onChange(of: model.agents.isEmpty) { _, isEmpty in
-			if !isEmpty { isInitialLoad = false }
+		// Both tasks end when Home goes off screen: another tab, a pushed chat, or the background.
+		.task(id: loadKey) {
+			if loadKey.isOnScreen { await model.loadActivity() }
+		}
+		.task(id: pollKey) {
+			guard pollKey.load.isOnScreen, pollKey.hasLiveRuns else { return }
+			while (try? await Task.sleep(for: AppModel.activityPollInterval)) != nil {
+				await model.loadActivity()
+			}
 		}
 		.sheet(item: $settingsAgent) { agent in
 			AgentSettingsView(agent: agent, session: nil)
 		}
+	}
+
+	@ViewBuilder
+	private var activity: some View {
+		if let failure = model.activityFailure {
+			Section {
+				LabeledContent {
+					Button("Try Again") { Task { await model.loadActivity() } }
+						.buttonStyle(.borderless)
+						.accessibilityIdentifier("activityRetry")
+				} label: {
+					Label(failure.message, systemImage: "chart.bar.xaxis")
+						.foregroundStyle(.secondary)
+						.accessibilityIdentifier("activityUnavailable")
+				}
+			}
+		}
+		if let activity = model.activity {
+			if activity.hasRuns {
+				ActivitySections(activity: activity, selection: selection)
+			} else {
+				Section {
+					ContentUnavailableView(
+						"No Runs Yet", systemImage: "hare",
+						description: Text("Chat with an agent, or give it a schedule or webhook, and its runs show up here.")
+					)
+				}
+				TriggersSection(triggers: activity.triggers, selection: selection)
+			}
+		} else if model.activityFailure == nil, model.selectedOrgID != nil {
+			Section { LoadingRow(title: "Loading activity…") }
+		}
+	}
+
+	private var agents: some View {
+		Section("Agents") {
+			ForEach(model.agents) { agent in
+				NavigationLink(value: agent.id) {
+					AgentRow(agent: agent)
+				}
+				.agentActions(agent, settings: $settingsAgent)
+			}
+			if model.agents.isEmpty {
+				if model.isLoadingAgents {
+					LoadingRow(title: "Loading agents…")
+				} else {
+					Text("No agents yet. Create one on the web.")
+						.foregroundStyle(.secondary)
+				}
+			}
+		}
+	}
+
+	private var spend: some View {
+		Section {
+			// `/api/v1` has no balance or spend endpoint yet; the web Usage page has both.
+			Link(destination: model.webURL.appending(path: "usage")) {
+				Label("Balance and Today's Spend", systemImage: "creditcard")
+			}
+		} header: {
+			Text("Spend")
+		} footer: {
+			if let org = model.selectedOrg {
+				Text("Opens Usage on the web. Your role in \(org.name) is \(org.role.rawValue).")
+					.accessibilityIdentifier("homeOrgRole")
+			} else {
+				Text("Opens Usage on the web.")
+			}
+		}
+	}
+}
+
+private struct LoadingRow: View {
+	let title: LocalizedStringKey
+
+	var body: some View {
+		HStack(spacing: 8) {
+			ProgressView().controlSize(.small)
+			Text(title).foregroundStyle(.secondary)
+		}
+		.frame(maxWidth: .infinity, alignment: .center)
+		.padding(.vertical, 4)
 	}
 }

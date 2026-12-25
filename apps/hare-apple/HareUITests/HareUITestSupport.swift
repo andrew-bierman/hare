@@ -256,6 +256,18 @@ func scrollToAndTap(
 	element.tap()
 }
 
+/// Scrolls a list until `element` exists: rows below the fold aren't in the hierarchy until they are near.
+@MainActor
+func scrollUntilExists(_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 12) -> Bool {
+	if element.waitForExistence(timeout: 2) { return true }
+	for _ in 0..<maxSwipes {
+		// Slowly: a flick could carry a row past the screen between two checks.
+		app.swipeUp(velocity: .slow)
+		if element.waitForExistence(timeout: 1) { return true }
+	}
+	return false
+}
+
 /// Any element with this accessibility identifier, whatever type the OS exposes it as.
 @MainActor
 func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
@@ -287,7 +299,7 @@ func openAgentSettings(
 		app.navigationBars["\(name) Settings"].waitForExistence(timeout: 10),
 		"\(name)'s settings should open", file: file, line: line)
 	XCTAssertTrue(
-		app.segmentedControls.buttons["Model"].waitForExistence(timeout: 10),
+		app.segmentedControls.buttons["General"].waitForExistence(timeout: 10),
 		"\(name)'s settings should load their pages", file: file, line: line)
 }
 

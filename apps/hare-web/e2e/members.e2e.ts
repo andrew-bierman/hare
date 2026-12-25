@@ -240,11 +240,10 @@ test('a plain member reads the org but changes nothing until made an admin', asy
 		await theirs.goto(`/settings/${agentId}`, { waitUntil: 'networkidle' })
 		await expect(theirs.getByText('Only owners and admins can change this agent.')).toBeVisible()
 		await expect(theirs.getByLabel('Name', { exact: true })).toBeDisabled()
-		await theirs.getByRole('tab', { name: 'Tools' }).click()
+		await theirs.getByRole('tab', { name: 'Capabilities' }).click()
 		await expect(theirs.getByRole('combobox', { name: 'Web search' })).toBeDisabled()
 
 		// They see that a secret is set, and under which header, but cannot replace or clear it.
-		await theirs.getByRole('tab', { name: 'MCP' }).click()
 		const control = theirs.locator('[data-mcp-header-secret-for="docs"]')
 		await expect(control.getByText('Configured', { exact: true })).toBeVisible()
 		await expect(control.getByLabel('Header name')).toHaveValue('X-Owner-Key')

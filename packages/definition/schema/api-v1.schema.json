@@ -2650,6 +2650,429 @@
 			"required": ["agent", "canEdit", "spec"],
 			"additionalProperties": false
 		},
+		"activity": {
+			"type": "object",
+			"properties": {
+				"timeZone": {
+					"type": "string"
+				},
+				"days": {
+					"type": "integer",
+					"minimum": -9007199254740991,
+					"maximum": 9007199254740991
+				},
+				"live": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"agentId": {
+								"type": "string"
+							},
+							"agentName": {
+								"type": "string"
+							},
+							"trigger": {
+								"type": "string",
+								"enum": ["chat", "voice", "api", "schedule", "webhook", "sub_agent"]
+							},
+							"status": {
+								"type": "string",
+								"enum": ["running", "completed", "error", "aborted", "interrupted"]
+							},
+							"model": {
+								"type": "string"
+							},
+							"startedAt": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"endedAt": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"durationMs": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"tokens": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"toolCalls": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"toolFailures": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": [
+							"id",
+							"agentId",
+							"agentName",
+							"trigger",
+							"status",
+							"model",
+							"startedAt",
+							"endedAt",
+							"durationMs",
+							"tokens",
+							"toolCalls",
+							"toolFailures"
+						],
+						"additionalProperties": false
+					}
+				},
+				"recent": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"agentId": {
+								"type": "string"
+							},
+							"agentName": {
+								"type": "string"
+							},
+							"trigger": {
+								"type": "string",
+								"enum": ["chat", "voice", "api", "schedule", "webhook", "sub_agent"]
+							},
+							"status": {
+								"type": "string",
+								"enum": ["running", "completed", "error", "aborted", "interrupted"]
+							},
+							"model": {
+								"type": "string"
+							},
+							"startedAt": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"endedAt": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"durationMs": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"tokens": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"toolCalls": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"toolFailures": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": [
+							"id",
+							"agentId",
+							"agentName",
+							"trigger",
+							"status",
+							"model",
+							"startedAt",
+							"endedAt",
+							"durationMs",
+							"tokens",
+							"toolCalls",
+							"toolFailures"
+						],
+						"additionalProperties": false
+					}
+				},
+				"totals": {
+					"type": "object",
+					"properties": {
+						"runs": {
+							"type": "integer",
+							"minimum": -9007199254740991,
+							"maximum": 9007199254740991
+						},
+						"completed": {
+							"type": "integer",
+							"minimum": -9007199254740991,
+							"maximum": 9007199254740991
+						},
+						"failed": {
+							"type": "integer",
+							"minimum": -9007199254740991,
+							"maximum": 9007199254740991
+						},
+						"stopped": {
+							"type": "integer",
+							"minimum": -9007199254740991,
+							"maximum": 9007199254740991
+						},
+						"medianDurationMs": {
+							"anyOf": [
+								{
+									"type": "integer",
+									"minimum": -9007199254740991,
+									"maximum": 9007199254740991
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"inputTokens": {
+							"type": "integer",
+							"minimum": -9007199254740991,
+							"maximum": 9007199254740991
+						},
+						"outputTokens": {
+							"type": "integer",
+							"minimum": -9007199254740991,
+							"maximum": 9007199254740991
+						},
+						"toolCalls": {
+							"type": "integer",
+							"minimum": -9007199254740991,
+							"maximum": 9007199254740991
+						},
+						"toolFailures": {
+							"type": "integer",
+							"minimum": -9007199254740991,
+							"maximum": 9007199254740991
+						}
+					},
+					"required": [
+						"runs",
+						"completed",
+						"failed",
+						"stopped",
+						"medianDurationMs",
+						"inputTokens",
+						"outputTokens",
+						"toolCalls",
+						"toolFailures"
+					],
+					"additionalProperties": false
+				},
+				"topAgents": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"agentId": {
+								"type": "string"
+							},
+							"agentName": {
+								"type": "string"
+							},
+							"runs": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"failed": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"tokens": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"lastRunAt": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": ["agentId", "agentName", "runs", "failed", "tokens", "lastRunAt"],
+						"additionalProperties": false
+					}
+				},
+				"tools": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"tool": {
+								"type": "string"
+							},
+							"server": {
+								"type": ["string", "null"]
+							},
+							"calls": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"failures": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": ["tool", "server", "calls", "failures"],
+						"additionalProperties": false
+					}
+				},
+				"triggers": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"agentId": {
+								"type": "string"
+							},
+							"agentName": {
+								"type": "string"
+							},
+							"kind": {
+								"type": "string",
+								"enum": ["schedule", "webhook"]
+							},
+							"runs": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"failed": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"lastRunAt": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"enabled": {
+								"type": ["boolean", "null"]
+							},
+							"lastDelivery": {
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": ["accepted", "duplicate", "rejected"]
+									},
+									{
+										"type": "null"
+									}
+								]
+							}
+						},
+						"required": [
+							"agentId",
+							"agentName",
+							"kind",
+							"runs",
+							"failed",
+							"lastRunAt",
+							"enabled",
+							"lastDelivery"
+						],
+						"additionalProperties": false
+					}
+				},
+				"daily": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"date": {
+								"type": "string"
+							},
+							"runs": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"failed": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"tokens": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": ["date", "runs", "failed", "tokens"],
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": [
+				"timeZone",
+				"days",
+				"live",
+				"recent",
+				"totals",
+				"topAgents",
+				"tools",
+				"triggers",
+				"daily"
+			],
+			"additionalProperties": false
+		},
 		"error": {
 			"type": "object",
 			"properties": {
@@ -2672,6 +3095,7 @@
 		"agentDefinition",
 		"saveVersion",
 		"settingsSpec",
+		"activity",
 		"error"
 	],
 	"additionalProperties": false

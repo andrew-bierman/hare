@@ -89,7 +89,7 @@ describe('money', () => {
 		expect(formatMicroUsd(35_000)).toBe('$0.04')
 		expect(formatMicroUsd(1_234)).toBe('$0.0012')
 		expect(formatMicroUsd(3)).toBe('$0.000003')
-		expect(formatMicroUsd(0)).toBe('$0.000000')
+		expect(formatMicroUsd(0)).toBe('$0.00')
 	})
 })
 

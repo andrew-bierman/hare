@@ -38,7 +38,7 @@ export function AgentMemory({
 				with your next message.
 			</FieldDescription>
 			{!enabled ? (
-				<FieldDescription>Memory is off for this agent (Chat tab).</FieldDescription>
+				<FieldDescription>Memory is off for this agent.</FieldDescription>
 			) : (
 				<SectionErrorBoundary
 					title="Could not load memory"

@@ -39,6 +39,12 @@ export const DailySpendInput = z.object({
 })
 export type DailySpendInput = z.infer<typeof DailySpendInput>
 
+/** `days` counts calendar days in the org's timezone, today included. */
+export const ActivityInput = z.object({
+	days: z.coerce.number().int().min(1).max(90).default(7),
+})
+export type ActivityInput = z.infer<typeof ActivityInput>
+
 export const SetOrgTimezoneInput = z.object({
 	timezone: z.string().refine(isTimeZone, 'Not an IANA time zone'),
 })

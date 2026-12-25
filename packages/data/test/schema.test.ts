@@ -36,6 +36,8 @@ describe('migrations', () => {
 		expect(results.map((r) => r.name)).toEqual([
 			'account',
 			'agent_mcp_server_secrets',
+			'agent_run_tools',
+			'agent_runs',
 			'agent_versions',
 			'agent_webhook_endpoints',
 			'agents',

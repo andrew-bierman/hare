@@ -158,13 +158,13 @@ function decimalText(units: number, scale: number) {
 }
 
 /**
- * A charge for display: cents when it is at least a cent, else enough digits to show it is not zero.
+ * A charge for display: cents when it is zero or at least a cent, else enough digits to show it is not zero.
  * Rounds half-even only here, at display time.
  */
 export function formatMicroUsd(micro: number): string {
 	assertMicro(micro)
 	const abs = Math.abs(micro)
-	const digits = abs >= MICRO_PER_CENT ? 2 : abs >= 100 ? 4 : 6
+	const digits = abs === 0 || abs >= MICRO_PER_CENT ? 2 : abs >= 100 ? 4 : 6
 	const step = 10 ** (6 - digits)
 	const q = Math.floor(abs / step)
 	const r = abs - q * step

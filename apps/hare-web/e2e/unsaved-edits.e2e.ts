@@ -80,7 +80,7 @@ test("going back to another agent's settings does not carry edits over", async (
 test('discard also drops the response schema text', async ({ page, member: _ }) => {
 	const agentId = await createAgent(page)
 	await page.goto(`/settings/${agentId}`)
-	await page.getByRole('tab', { name: 'Chat' }).click()
+	await page.getByRole('button', { name: /^Structured output/ }).click()
 	const schema = page.getByLabel('Response schema (JSON Schema)')
 	await schema.fill('{"type":"object","properties":{}}')
 	await expect(page.getByText('Effective: On for scheduled')).toBeVisible()
@@ -92,7 +92,7 @@ test('discard also drops the response schema text', async ({ page, member: _ }) 
 test('pausing a schedule keeps the edit in progress', async ({ page, member: _ }) => {
 	const agentId = await createAgent(page)
 	await page.goto(`/settings/${agentId}`)
-	await page.getByRole('tab', { name: 'Schedules' }).click()
+	await page.getByRole('tab', { name: 'Automations' }).click()
 	const prompt = page.getByLabel('Prompt', { exact: true })
 	await page.locator('#schedule-name').fill('Morning brief')
 	await prompt.fill('say hi')

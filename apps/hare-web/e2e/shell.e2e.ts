@@ -300,11 +300,11 @@ test.describe('keyboard', () => {
 	test('arrow keys move through the settings tabs', async ({ page, member: _ }) => {
 		const agentId = await createAgent(page, 'Assistant', 'Tabs check')
 		await page.goto(`/settings/${agentId}`)
-		await page.getByRole('tab', { name: 'Model' }).focus()
+		await page.getByRole('tab', { name: 'General' }).focus()
 		for (const [key, name] of [
-			['ArrowRight', 'Chat'],
-			['End', 'Webhooks'],
-			['ArrowRight', 'Model'],
+			['ArrowRight', 'Capabilities'],
+			['End', 'Automations'],
+			['ArrowRight', 'General'],
 		]) {
 			await page.keyboard.press(key)
 			const tab = page.getByRole('tab', { name, exact: true })

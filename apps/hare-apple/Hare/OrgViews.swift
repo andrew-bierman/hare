@@ -93,7 +93,7 @@ struct AccountView: View {
 				.disabled(isDeletingAccount)
 				.accessibilityIdentifier("deleteAccountButton")
 				if let deleteError {
-					Label(deleteError, systemImage: "exclamationmark.triangle.fill")
+					Label(deleteError, systemImage: "exclamationmark.triangle")
 						.foregroundStyle(.red)
 						.accessibilityIdentifier("deleteAccountError")
 				}

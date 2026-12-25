@@ -32,6 +32,14 @@ import {
 import { BrowserEngineField } from '../src/components/browser-engine-field'
 import { Select, SelectItem } from '../src/components/ui/select'
 import { SwitchFieldView } from '../src/components/settings-fields'
+import {
+	ADVANCED_GROUPS,
+	AdvancedGroup,
+	type AdvancedGroupId,
+	customizedCount,
+	locateProblems,
+	SETTINGS_TABS,
+} from '../src/components/settings-groups'
 import { LOOP_FIELDS, MEDIA_EVICTION_FIELD } from '../src/lib/agent-loop-settings'
 import {
 	ANTHROPIC_THINKING_BUDGET_MAX,
@@ -810,5 +818,112 @@ describe('agent settings provider options validation', () => {
 		expect(openai).toContain('data-invalid="true"')
 		expect(openai).toContain('aria-invalid="true"')
 		expect(openai).toContain('Invalid option')
+	})
+})
+
+describe('agent settings groups', () => {
+	/** Dotted paths of every object, scalar and list in the definition. */
+	const leafPaths = (value: object, prefix = ''): string[] =>
+		Object.entries(value).flatMap(([key, child]: [string, unknown]) =>
+			child !== null && typeof child === 'object' && !Array.isArray(child)
+				? leafPaths(child, `${prefix}${key}.`)
+				: [`${prefix}${key}`],
+		)
+
+	it('should place every definition field on a tab, so no validation error is unreachable', () => {
+		const homeless = leafPaths(base)
+			.filter((path) => path !== 'schema' && path !== 'host')
+			.filter((path) => {
+				const root = path.split('.')[0]
+				return (
+					SETTINGS_TABS.filter(({ fields }) => fields.some((field) => field === root)).length !== 1
+				)
+			})
+		expect(homeless).toEqual([])
+	})
+
+	it('should list only real definition fields in the advanced groups', () => {
+		const paths = leafPaths({ ...base, loop: { ...base.loop, maxSteps: 1 } })
+		for (const { fields } of Object.values(ADVANCED_GROUPS))
+			for (const field of fields)
+				expect(
+					paths.some((path) => path === field || path.startsWith(`${field}.`)),
+					field,
+				).toBe(true)
+	})
+
+	it('should count only the settings that differ from their defaults', () => {
+		const groups = Object.keys(ADVANCED_GROUPS) as AdvancedGroupId[]
+		for (const group of groups) expect(customizedCount({ definition: base, group }), group).toBe(0)
+		const changed = withStopSequences(['END'])
+		changed.model.sampling.temperature = 0
+		expect(customizedCount({ definition: changed, group: 'model' })).toBe(2)
+		expect(customizedCount({ definition: withLoop({ maxSteps: 40 }), group: 'conversation' })).toBe(
+			1,
+		)
+	})
+
+	it('should open the group that holds a problem, staying on the current tab when it has one', () => {
+		const problems = ['schedules.maxPerAgent', 'model.sampling.stopSequences[1]', 'blocks[0].label']
+		expect(locateProblems({ problems, currentTab: 'voice' })).toEqual({
+			tab: 'general',
+			groups: ['model'],
+		})
+		expect(locateProblems({ problems, currentTab: 'capabilities' })).toEqual({
+			tab: 'capabilities',
+			groups: [],
+		})
+		expect(locateProblems({ problems, currentTab: 'automations' })).toEqual({
+			tab: 'automations',
+			groups: ['schedules'],
+		})
+		expect(locateProblems({ problems: [], currentTab: 'voice' })).toEqual({
+			tab: 'voice',
+			groups: [],
+		})
+	})
+
+	const renderGroup = (props: { open: boolean; customized: number; hasProblem: boolean }) =>
+		renderToStaticMarkup(
+			createElement(AdvancedGroup, {
+				group: 'compaction',
+				disabled: true,
+				onOpenChange: () => {},
+				children: 'fields',
+				...props,
+			}),
+		)
+
+	it('should hint at changed values and problems while closed, keeping the fields mounted', () => {
+		const plain = renderGroup({ open: false, customized: 0, hasProblem: false })
+		expect(plain).toContain('aria-expanded="false"')
+		expect(plain).toContain('fields')
+		expect(plain).not.toContain('customized')
+		expect(renderGroup({ open: false, customized: 2, hasProblem: false })).toContain('2 customized')
+		const broken = renderGroup({ open: false, customized: 2, hasProblem: true })
+		expect(broken).toContain('Needs fixing')
+		expect(broken).not.toContain('customized')
+	})
+
+	it('should leave the header enabled when the fields inside are read-only', () => {
+		const html = renderGroup({ open: true, customized: 0, hasProblem: false })
+		expect(html).toContain('aria-expanded="true"')
+		expect(html.slice(0, html.indexOf('</button>'))).not.toContain('disabled=""')
+		expect(html.slice(html.indexOf('<fieldset'))).toContain('disabled=""')
+	})
+
+	it('should offer to reset saved options of a vendor the chat model does not use', () => {
+		const html = renderToStaticMarkup(
+			createElement(ProviderOptionsFieldView, {
+				modelId: 'openai/gpt-5',
+				value: {
+					...emptyProviderOptions,
+					anthropic: { ...emptyProviderOptions.anthropic, thinkingBudgetTokens: 1 },
+				},
+				onChange: () => {},
+			}),
+		)
+		expect(html).toContain('Reset anthropic options')
+		expect(html).toContain('data-problem="true"')
 	})
 })
