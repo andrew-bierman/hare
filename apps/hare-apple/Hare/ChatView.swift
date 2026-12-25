@@ -336,7 +336,6 @@ private struct ChatThread: View {
 				ForEach(shown) { message in
 					MessageRow(
 						message: message,
-						agentName: agentName,
 						time: session.times[message.id],
 						queued: session.queuedIDs.contains(message.id),
 						streaming: session.streaming?.id == message.id,
@@ -741,13 +740,13 @@ private enum ReportState: Equatable {
 
 private struct MessageRow: View {
 	let message: UIMessage
-	let agentName: String
 	let time: Date?
 	let queued: Bool
 	let streaming: Bool
 	let onCancel: () -> Void
 	let onReport: () async throws -> Void
 	@State private var reportState: ReportState = .idle
+	@State private var showsTimestamp = false
 
 	private var isUser: Bool { message.role == .user }
 
@@ -777,6 +776,11 @@ private struct MessageRow: View {
 		.contextMenu {
 			Button("Copy", systemImage: "doc.on.doc") { Pasteboard.copy(message.text) }
 				.disabled(message.text.isEmpty)
+			if time != nil {
+				Button(showsTimestamp ? "Hide Timestamp" : "Show Timestamp", systemImage: "clock") {
+					showsTimestamp.toggle()
+				}
+			}
 			Button {
 				report()
 			} label: {
@@ -789,27 +793,24 @@ private struct MessageRow: View {
 
 	private var messageContent: some View {
 		VStack(alignment: .leading, spacing: 6) {
-			HStack(spacing: 6) {
-				Text(isUser ? "You" : agentName)
-					.font(.subheadline.weight(.semibold))
-					.foregroundStyle(isUser ? Color.accentColor : .primary)
-				if let time {
-					Text(time, format: .dateTime.hour().minute())
-						.font(.caption2)
-						.foregroundStyle(.secondary)
-				}
-				if streaming {
-					HStack(spacing: 4) {
-						ProgressView().controlSize(.mini)
-						Text("Replying")
+			if streaming || (showsTimestamp && time != nil) {
+				HStack(spacing: 6) {
+					if streaming {
+						HStack(spacing: 4) {
+							ProgressView().controlSize(.mini)
+							Text("Replying")
+								.font(.caption2)
+								.foregroundStyle(.secondary)
+						}
+						.accessibilityLabel("Replying")
+					}
+					if showsTimestamp, let time {
+						Text(time, format: .dateTime.hour().minute())
 							.font(.caption2)
 							.foregroundStyle(.secondary)
 					}
-					.accessibilityLabel("Replying")
 				}
 			}
-			.accessibilityElement(children: .combine)
-			.accessibilityAddTraits(.isHeader)
 
 			if message.id.hasPrefix(ChatSession.summaryPrefix) {
 				DisclosureGroup("Earlier conversation, summarized") {
