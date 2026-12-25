@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A1000000000000000000000B /* HareKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000010 /* HareKit */; };
+		A1000000000000000000005D /* HareSettingsKit in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000005E /* HareSettingsKit */; };
 		A1000000000000000000003A /* HareKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000039 /* HareKit */; };
 		A1000000000000000000004A /* HareKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000049 /* HareKit */; };
 /* End PBXBuildFile section */
@@ -84,6 +85,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1000000000000000000000B /* HareKit in Frameworks */,
+				A1000000000000000000005D /* HareSettingsKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -157,6 +159,7 @@
 			name = Hare;
 			packageProductDependencies = (
 				A10000000000000000000010 /* HareKit */,
+				A1000000000000000000005E /* HareSettingsKit */,
 			);
 			productName = Hare;
 			productReference = A10000000000000000000004 /* Hare.app */;
@@ -259,6 +262,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A1000000000000000000000F /* XCLocalSwiftPackageReference "HareKit" */,
+				A1000000000000000000005F /* XCLocalSwiftPackageReference "HareSettingsKit" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000002 /* Products */;
@@ -671,12 +675,20 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = HareKit;
 		};
+		A1000000000000000000005F /* XCLocalSwiftPackageReference "HareSettingsKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = HareSettingsKit;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		A10000000000000000000010 /* HareKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = HareKit;
+		};
+		A1000000000000000000005E /* HareSettingsKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HareSettingsKit;
 		};
 		A10000000000000000000039 /* HareKit */ = {
 			isa = XCSwiftPackageProductDependency;

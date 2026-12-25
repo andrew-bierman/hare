@@ -262,9 +262,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Test HareKit
+      - name: Test HareKit and HareSettingsKit
         working-directory: apps/hare-apple
-        run: swift test --package-path HareKit
+        run: |
+          swift test --package-path HareKit
+          swift test --package-path HareSettingsKit
 
       - name: Check that CarPlay is off by default
         working-directory: apps/hare-apple

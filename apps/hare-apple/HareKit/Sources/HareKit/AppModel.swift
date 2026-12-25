@@ -40,7 +40,7 @@ public final class AppModel {
 	/// The org whose agents have loaded, or failed to.
 	private var settledAgents: Loaded<Void>?
 
-	private let client: any HareClient
+	public let client: any HareClient
 	/// Bumped on sign-out, so a load that started before it drops its result.
 	private var session = 0
 
@@ -139,13 +139,6 @@ public final class AppModel {
 			try await client.openVoice(orgId: orgID, agentId: agent.id)
 		}
 	}
-
-	#if os(iOS) || os(macOS)
-		public func agentSettings(for agent: Agent) -> SpecSettingsModel? {
-			guard let orgID = selectedOrgID else { return nil }
-			return SpecSettingsModel(client: client, orgID: orgID, agentID: agent.id)
-		}
-	#endif
 
 	/// Reports a message in the chat with `conversationId` for moderation review.
 	public func reportMessage(

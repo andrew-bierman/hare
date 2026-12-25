@@ -1,10 +1,16 @@
-// The settings form needs json-render, which supports iOS and macOS only (see Package.swift).
-#if os(iOS) || os(macOS)
 import Foundation
+import HareKit
 @_exported import HareSettingsUI
 import JSONRenderCore
 import JSONRenderSwiftUI
 import Observation
+
+extension AppModel {
+	public func agentSettings(for agent: Agent) -> SpecSettingsModel? {
+		guard let orgID = selectedOrgID else { return nil }
+		return SpecSettingsModel(client: client, orgID: orgID, agentID: agent.id)
+	}
+}
 
 /// Loads the spec, holds the json-render state the form edits, and saves `/definition` as a new version.
 @MainActor
@@ -100,4 +106,3 @@ public final class SpecSettingsModel {
 		return try? JSONDecoder().decode(T.self, from: data)
 	}
 }
-#endif

@@ -1,4 +1,5 @@
 import HareKit
+import HareSettingsKit
 import SwiftUI
 
 /// An agent's settings, rendered from the json-render spec hare-web serves (J1) with stock SwiftUI controls,
