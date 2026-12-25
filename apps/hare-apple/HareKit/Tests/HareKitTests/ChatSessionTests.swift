@@ -408,6 +408,42 @@ struct ChatSessionTests {
 		task.cancel()
 	}
 
+	@Test func aFailureBelongsToTheMessageItsTurnStoppedAt() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session, thread: [UIMessage.user("hello", id: "u1").json])
+		// No reply at all: the question carries the failure.
+		await socket.push(["type": "cf_agent_use_chat_response", "id": "r1", "body": "Down.", "error": true, "done": true])
+		await eventually { session.errorText == "Down." }
+		#expect(session.failedMessageID == "u1")
+		#expect(session.canRetry)
+
+		await session.retry()
+		#expect(session.failedMessageID == nil)
+		let request = try #require(await socket.sent("cf_agent_use_chat_request").first?["id"]?.string)
+		// A partial reply carries it, even once another message follows.
+		for body: JSONValue in [
+			["type": "start", "messageId": "a1"], ["type": "text-start", "id": "t"],
+			["type": "text-delta", "id": "t", "delta": "Half"], ["type": "error", "errorText": "Cut off."],
+		] { await socket.push(chunk(request, body)) }
+		await socket.push(chunk(request, ["type": "finish"], done: true))
+		await eventually { !session.isBusy }
+		#expect(session.failedMessageID == "a1")
+		await socket.push([
+			"type": "cf_agent_chat_messages",
+			"messages": .array(session.messages.map(\.json) + [UIMessage.user("next", id: "u2").json]),
+		])
+		await eventually { session.latestID == "u2" }
+		#expect(session.failedMessageID == "a1")
+		task.cancel()
+	}
+
+	@Test func aThreadWithNoQuestionCannotBeRetried() async throws {
+		let session = session()
+		let (_, task) = try await connected(session, thread: [reply("Welcome.")])
+		#expect(!session.canRetry)
+		task.cancel()
+	}
+
 	@Test func reconnectingFetchesANewTokenAndResumes() async throws {
 		let session = session()
 		let (first, task) = try await connected(session)

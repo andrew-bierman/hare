@@ -52,7 +52,12 @@ let streamHold: { promise: Promise<void>; release: () => void } | null = null
 const lastTurnTools = new Map<string, { tools: string[]; system: string }>()
 
 /** Every stub stream call for an agent, with the tool choice the provider was given. */
-const streamRequests = new Map<string, Array<{ toolChoiceType: string | null; tools: string[] }>>()
+type StreamRequest = {
+	toolChoiceType: string | null
+	tools: string[]
+	lastMessage: { role: string; text: string }
+}
+const streamRequests = new Map<string, StreamRequest[]>()
 
 type LegProviderOptions = Record<string, Record<string, string | number | boolean>>
 
@@ -193,7 +198,12 @@ function stubModel(
 			const toolChoiceType =
 				typeof choice === 'string' ? choice : (choice as { type?: string } | undefined)?.type
 			const requests = streamRequests.get(instanceName) ?? []
-			requests.push({ toolChoiceType: toolChoiceType ?? null, tools })
+			const lastMessage = options.prompt.at(-1)
+			requests.push({
+				toolChoiceType: toolChoiceType ?? null,
+				tools,
+				lastMessage: { role: lastMessage?.role ?? '', text: textOf(lastMessage) },
+			})
 			streamRequests.set(instanceName, requests)
 			const looping = options.prompt.some(
 				(m) => m.role === 'user' && textOf(m).includes(TOOL_LOOP_WORD),
@@ -510,7 +520,7 @@ export class HareChat extends ProductionHareChat {
 	}
 
 	/** Every stub stream call this instance made, with the tool choice passed to the provider. */
-	streamRequestsForTest(): Array<{ toolChoiceType: string | null; tools: string[] }> {
+	streamRequestsForTest(): StreamRequest[] {
 		return [...(streamRequests.get(this.name) ?? [])]
 	}
 
