@@ -31,23 +31,17 @@ private struct CallSheet: View {
 		NavigationStack {
 			ScrollView {
 				LazyVStack(alignment: .leading, spacing: 12) {
-					HStack(spacing: 10) {
-						Image(systemName: statusIcon)
-							.font(.title3)
-							.foregroundStyle(statusTint)
+					Label {
 						Text(statusText)
-							.font(.headline)
-						Spacer()
+					} icon: {
+						Image(systemName: statusIcon)
+							.foregroundStyle(statusTint)
 					}
-					.padding(12)
-					.background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+					.font(.headline)
 
 					if let error = voice.errorText {
 						Label(error, systemImage: "exclamationmark.triangle.fill")
 							.foregroundStyle(.red)
-							.padding(12)
-							.frame(maxWidth: .infinity, alignment: .leading)
-							.background(.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 					}
 
 					if voice.transcript.isEmpty, voice.interim == nil {
