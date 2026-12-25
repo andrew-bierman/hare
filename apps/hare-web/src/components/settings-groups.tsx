@@ -32,7 +32,7 @@ export const SETTINGS_TABS = [
 		fields: ['tools', 'mcp', 'subAgents', 'memory', 'blocks'],
 	},
 	{ id: 'voice', label: 'Voice', fields: ['voice'] },
-	{ id: 'automations', label: 'Automations', fields: ['schedules'] },
+	{ id: 'automations', label: 'Automations', fields: ['schedules', 'workflows'] },
 ] as const
 
 export type SettingsTabId = (typeof SETTINGS_TABS)[number]['id']
