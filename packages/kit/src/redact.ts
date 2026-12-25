@@ -7,9 +7,34 @@
 
 export const REDACTED = '[REDACTED]'
 
+const PEM_BEGIN = /-----BEGIN [A-Z0-9 ]+-----/g
+const PEM_END = /-----END [A-Z0-9 ]+-----/g
+
+/**
+ * Masks PEM blocks (private keys, certificates) in linear time without
+ * backtracking across unclosed headers.
+ */
+function redactPemBlocks(text: string): string {
+	PEM_BEGIN.lastIndex = 0
+	const firstBegin = PEM_BEGIN.exec(text)
+	if (!firstBegin) return text
+
+	let out = ''
+	let cursor = 0
+	let begin: RegExpExecArray | null = firstBegin
+	while (begin) {
+		PEM_END.lastIndex = begin.index + begin[0].length
+		const end = PEM_END.exec(text)
+		if (!end) break
+		out += text.slice(cursor, begin.index) + REDACTED
+		cursor = end.index + end[0].length
+		PEM_BEGIN.lastIndex = cursor
+		begin = PEM_BEGIN.exec(text)
+	}
+	return out + text.slice(cursor)
+}
+
 const PATTERNS: readonly RegExp[] = [
-	// PEM blocks: private keys, certificates. The body may hold real or JSON-escaped newlines.
-	/-----BEGIN [A-Z0-9 ]+-----[\s\S]*?-----END [A-Z0-9 ]+-----/g,
 	// OpenAI- and Anthropic-style API keys (sk-..., sk-ant-..., sk-proj-...).
 	/\bsk-[A-Za-z0-9_-]{16,}/g,
 	// Slack tokens.
@@ -37,6 +62,7 @@ export function redact(text: string, secrets: readonly (string | undefined)[] = 
 			out = out.split(form).join(REDACTED)
 		}
 	}
+	out = redactPemBlocks(out)
 	for (const pattern of PATTERNS) out = out.replace(pattern, REDACTED)
 	return out.replace(BEARER, `$1${REDACTED}`)
 }
