@@ -70,12 +70,20 @@
 		}
 
 		private func follow(_ voice: VoiceSession, in template: CPVoiceControlTemplate) async {
-			for await _ in Observations({ @MainActor in CallState(voice) }) {
+			while !Task.isCancelled {
 				// CarPlay drops state changes that come too fast, so repeat until the current one shows.
 				while !Task.isCancelled, let state = CallState(voice), template.activeStateIdentifier != state.rawValue {
 					template.activateVoiceControlState(withIdentifier: state.rawValue)
 					try? await Task.sleep(for: .milliseconds(300))
 				}
+				guard !Task.isCancelled else { break }
+				let (stream, continuation) = AsyncStream<Void>.makeStream()
+				withObservationTracking {
+					_ = CallState(voice)
+				} onChange: {
+					continuation.finish()
+				}
+				for await _ in stream {}
 			}
 		}
 
