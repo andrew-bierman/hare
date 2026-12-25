@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
 	CALL_DROPPED_MESSAGE,
+	type CallEvent,
 	callReducer,
 	callStatusLabel,
 	formatCallDuration,
 	INITIAL_CALL_STATE,
 	isCallLive,
 	MIC_DENIED_MESSAGE,
+	MIC_UNAVAILABLE_MESSAGE,
+	prepareCall,
 } from '../src/lib/voice-call'
 
 const agentA = { agentId: 'agent-a', userId: 'user-1', agentName: 'Alpha' }
@@ -133,6 +136,45 @@ describe('voice call state machine', () => {
 		expect(idleErr.error).toBe('voice failed')
 	})
 
+	it('keeps connecting while the socket reconnects, and fails on an error from the server', () => {
+		const connecting = callReducer(
+			callReducer(INITIAL_CALL_STATE, { type: 'request-mic', target: agentA }),
+			{ type: 'token-issued', token: 'tok-1' },
+		)
+		const failed = { type: 'voice-state', status: 'idle', now: 1_000 } as const
+		expect(
+			callReducer(connecting, {
+				...failed,
+				connected: false,
+				error: 'Connection lost. Reconnecting...',
+			}),
+		).toBe(connecting)
+
+		const rejected = callReducer(connecting, {
+			...failed,
+			connected: true,
+			error: 'Voice call was rejected',
+		})
+		expect(rejected.phase).toBe('error')
+		expect(rejected.error).toBe('Voice call was rejected')
+	})
+
+	it('ignores events that arrive after the call is over', () => {
+		const late: CallEvent[] = [
+			{ type: 'mic-denied' },
+			{ type: 'token-issued', token: 'late' },
+			{ type: 'start-failed', message: 'late' },
+			{ type: 'voice-state', status: 'speaking', connected: true, error: null, now: 1 },
+			{ type: 'voice-state', status: 'idle', connected: false, error: 'late', now: 1 },
+		]
+		const requesting = callReducer(INITIAL_CALL_STATE, { type: 'request-mic', target: agentA })
+		const failed = callReducer(requesting, { type: 'start-failed', message: 'boom' })
+		for (const event of late) {
+			expect(callReducer(INITIAL_CALL_STATE, event)).toBe(INITIAL_CALL_STATE)
+			expect(callReducer(failed, event)).toBe(failed)
+		}
+	})
+
 	it('formats call durations and status labels', () => {
 		expect(formatCallDuration(-500)).toBe('0:00')
 		expect(formatCallDuration(0)).toBe('0:00')
@@ -163,5 +205,69 @@ describe('voice call state machine', () => {
 		expect(
 			callStatusLabel({ phase: 'in-call', status: 'listening', muted: false, agentName: 'Alpha' }),
 		).toBe('Listening')
+	})
+})
+
+describe('prepareCall', () => {
+	const ok = {
+		checkMicrophone: async () => {},
+		issueToken: async () => 'tok',
+		isCurrent: () => true,
+	}
+
+	it('issues a token once the microphone is allowed', async () => {
+		expect(await prepareCall(ok)).toEqual({ type: 'token-issued', token: 'tok' })
+	})
+
+	it('tells a blocked microphone from a missing or busy one', async () => {
+		const failing = (name: string) =>
+			prepareCall({
+				...ok,
+				checkMicrophone: async () => {
+					throw new DOMException('no', name)
+				},
+			})
+		expect(await failing('NotAllowedError')).toEqual({ type: 'mic-denied' })
+		expect(await failing('NotFoundError')).toEqual({
+			type: 'start-failed',
+			message: MIC_UNAVAILABLE_MESSAGE,
+		})
+	})
+
+	it('reports why a token was refused', async () => {
+		const issueToken = async () => {
+			throw new Error('Agent is paused')
+		}
+		expect(await prepareCall({ ...ok, issueToken })).toEqual({
+			type: 'start-failed',
+			message: 'Agent is paused',
+		})
+	})
+
+	it('asks for no token when the call ended at the microphone prompt', async () => {
+		let issued = 0
+		const event = await prepareCall({
+			...ok,
+			issueToken: async () => `tok-${++issued}`,
+			isCurrent: () => false,
+		})
+		expect(event).toBeNull()
+		expect(issued).toBe(0)
+	})
+
+	it('discards a token or a failure that lands after the call ended', async () => {
+		for (const outcome of ['token', 'failure']) {
+			let current = true
+			const event = await prepareCall({
+				...ok,
+				issueToken: async () => {
+					current = false
+					if (outcome === 'failure') throw new Error('late')
+					return 'late'
+				},
+				isCurrent: () => current,
+			})
+			expect(event).toBeNull()
+		}
 	})
 })

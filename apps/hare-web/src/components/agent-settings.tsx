@@ -9,6 +9,8 @@ import {
 	effectiveEffort,
 	effectivePromptCaching,
 	effectiveSampling,
+	GEMINI_LIVE_STT_BILLING,
+	GEMINI_LIVE_STT_KEY_NEEDED,
 	isModelId,
 	maskEndpointCredentials,
 	type McpApprovalMode,
@@ -22,6 +24,7 @@ import {
 } from '@hare/definition'
 import {
 	effectiveEventCeilingUsd,
+	GEMINI_LIVE_STT_MODEL_ID,
 	responseSchemaProblem,
 	supportsStructuredOutput,
 } from '@hare/kit/browser'
@@ -39,6 +42,7 @@ import { Suspense, useId, useState } from 'react'
 import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
 import { AgentWebhooks } from '@/components/agent-webhooks'
+import { BrowserEngineField } from '@/components/browser-engine-field'
 import { McpConnection } from '@/components/mcp-connections'
 import { McpHeaderSecretControl } from '@/components/mcp-header-secrets'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
@@ -151,11 +155,12 @@ const chatDetails = (m: ChatModel) =>
 		.filter(Boolean)
 		.join(' · ')
 
-/** "$0.015 per 1k characters", or "Price not listed". */
-const voicePrice = (m: VoiceModel) =>
-	Object.entries(m.price)
-		.map(([unit, micro]) => `${formatMicroUsd(micro)} ${unit}`)
-		.join(', ') || 'Price not listed'
+/** "$0.015 per 1k characters", whose key the model runs on, or "Price not listed". */
+function voicePrice(m: VoiceModel) {
+	if (m.id === GEMINI_LIVE_STT_MODEL_ID) return GEMINI_LIVE_STT_BILLING
+	const prices = Object.entries(m.price).map(([unit, micro]) => `${formatMicroUsd(micro)} ${unit}`)
+	return prices.join(', ') || 'Price not listed'
+}
 
 function ResponseSchemaField({
 	value,
@@ -968,6 +973,17 @@ export function AgentSettingsForm({
 						}}
 					</form.Subscribe>
 				))}
+				{/* Browser is the last tool group, so its engine sits right under it. */}
+				<form.Subscribe selector={(s) => s.values.tools}>
+					{(tools) => (
+						<BrowserEngineField
+							id={`${toolsId}-browserEngine`}
+							tools={tools}
+							disabled={disabled}
+							onChange={(next) => form.setFieldValue('tools.browserEngine', next)}
+						/>
+					)}
+				</form.Subscribe>
 				{!compact && (
 					<form.AppField name="tools.maxResultChars">
 						{(f) => (
@@ -986,8 +1002,8 @@ export function AgentSettingsForm({
 		<FieldSet disabled={disabled}>
 			<FieldLegend>Voice</FieldLegend>
 			<FieldDescription>
-				Speech models from Workers AI's catalog with their prices. Calls also need voice turned on
-				for the organization.
+				Speech models from Workers AI's catalog with their prices, plus any that run on your
+				organization's own provider key. Calls also need voice turned on for the organization.
 			</FieldDescription>
 			<FieldGroup>
 				<form.AppField name="voice.enabled">
@@ -2540,8 +2556,8 @@ export function ModelPicker({
 	)
 }
 
-/** A speech model from the catalog, each with its price. */
-function VoiceModelField({
+/** A speech model picker with the chosen model's price, or whose key it runs on. */
+export function VoiceModelField({
 	label,
 	value,
 	models,
@@ -2572,7 +2588,11 @@ function VoiceModelField({
 			{selected ? (
 				<FieldDescription>{voicePrice(selected)}</FieldDescription>
 			) : (
-				<FieldError>{value} is not offered. Pick another model.</FieldError>
+				<FieldError>
+					{value} is not offered.{' '}
+					{value === GEMINI_LIVE_STT_MODEL_ID && `${GEMINI_LIVE_STT_KEY_NEEDED}. `}
+					Pick another model.
+				</FieldError>
 			)}
 		</Field>
 	)

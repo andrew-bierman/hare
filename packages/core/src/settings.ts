@@ -27,7 +27,12 @@ import { getTemplate, SETUP_STEPS } from '@hare/templates'
 import { and, eq, inArray, max } from 'drizzle-orm'
 import { z } from 'zod'
 import { ensureCatalogFresh } from './agents'
-import { activeByokProvidersForOrg, isByokCustomModelAllowed } from './byok-models'
+import {
+	activeByokProvidersForOrg,
+	byokSttModels,
+	isByokCustomModelAllowed,
+	sttModelProblem,
+} from './byok-models'
 import { defineOperation, type OperationDeps, OperationError, type OrgRole } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput, SaveAgentInput } from './schemas'
 
@@ -250,9 +255,12 @@ export async function catalogProblem(options: {
 	if (!tts) return 'That text-to-speech model is not offered.'
 	if (!tts.speakers.includes(def.voice.tts.speaker))
 		return `${tts.label} has no voice "${def.voice.tts.speaker}".`
-	if (!catalog.stt.some((m) => m.id === def.voice.stt.model))
-		return 'That speech-to-text model is not offered.'
-	return null
+	return await sttModelProblem({
+		db: options.db,
+		organizationId: options.organizationId,
+		modelId: def.voice.stt.model,
+		offered: catalog.stt,
+	})
 }
 
 /**
@@ -359,7 +367,7 @@ export const getAgentSettingsOp = defineOperation({
 	run: async (ctx, input) => {
 		const org = ctx.org
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
-		const [data, options, [billing], [templateRow]] = await Promise.all([
+		const [data, catalog, [billing], [templateRow], activeByokProviders] = await Promise.all([
 			readAgentDefinition({
 				db: ctx.db,
 				organizationId: org.id,
@@ -377,7 +385,9 @@ export const getAgentSettingsOp = defineOperation({
 				.from(agents)
 				.where(and(eq(agents.id, input.agentId), eq(agents.organizationId, org.id)))
 				.limit(1),
+			activeByokProvidersForOrg(ctx.db, org.id),
 		])
+		const options = { ...catalog, stt: [...catalog.stt, ...byokSttModels(activeByokProviders)] }
 		const orgTimezone = billing?.timezone && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
 		const setup = templateRow ? (getTemplate(templateRow.templateId)?.setup ?? []) : []
 		return { ...data, options, orgTimezone, setup: [...setup] }
@@ -425,11 +435,6 @@ export const getAgentSettingsSpecOp = defineOperation({
 		const [chat, tts, stt] = await Promise.all(
 			(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(ctx.db, kind)),
 		)
-		const catalog = {
-			chat: chat.map(toCatalogModel),
-			tts: tts.map(toCatalogModel),
-			stt: stt.map(toCatalogModel),
-		}
 		const [[billing], activeByokProviders] = await Promise.all([
 			ctx.db
 				.select({ timezone: orgBilling.timezone })
@@ -438,6 +443,20 @@ export const getAgentSettingsSpecOp = defineOperation({
 				.limit(1),
 			activeByokProvidersForOrg(ctx.db, org.id),
 		])
+		const byokStt = byokSttModels(activeByokProviders).map(
+			({ speakers, ...model }): CatalogModel => ({
+				...model,
+				contextWindow: null,
+				efforts: [],
+				voices: speakers,
+				deprecationDate: null,
+			}),
+		)
+		const catalog = {
+			chat: chat.map(toCatalogModel),
+			tts: tts.map(toCatalogModel),
+			stt: [...stt.map(toCatalogModel), ...byokStt],
+		}
 		const orgTimezone = billing?.timezone && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
 		return {
 			agent,

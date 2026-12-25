@@ -263,6 +263,13 @@ export const UNSET_MODEL_ID = '@cf/hare/unset'
 export const NOVA3_STT_MODEL_ID = '@cf/deepgram/nova-3'
 
 /**
+ * Google's streaming speech-to-text model on the Gemini Live API
+ * (https://ai.google.dev/gemini-api/docs/live-api/live-transcribe). It is not in Cloudflare's catalog, so it runs
+ * only on an organization's own Google key and is offered only to organizations that have one.
+ */
+export const GEMINI_LIVE_STT_MODEL_ID = 'google/gemini-transcribe-live-1'
+
+/**
  * Built-in catalog used only until the first successful refresh: the models
  * Tern shipped with, at their Workers AI list prices when this was written.
  */

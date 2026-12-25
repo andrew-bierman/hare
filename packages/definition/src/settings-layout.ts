@@ -5,6 +5,7 @@ import { effectivePromptCaching, effectiveSampling, promptCachingLabel } from '.
 import {
 	TOOL_APPROVAL_GROUPS,
 	type AgentDefinition,
+	type BrowserEngine,
 	type BuiltinApprovalMode,
 	type ToolApprovalGroup,
 } from './schema'
@@ -67,6 +68,15 @@ const APPROVAL_OPTIONS: Record<BuiltinApprovalMode, string> = {
 	ask: 'Ask: waits for approval before running',
 	always: 'Always: runs without asking',
 }
+
+/** Labels for each browser engine, shared by the web form and the native settings spec. */
+export const BROWSER_ENGINE_LABELS: Record<BrowserEngine, string> = {
+	chromium: 'Chromium: keeps tabs and logins between runs',
+	kitesurf: 'Kitesurf: lighter, starts empty every run',
+}
+
+export const BROWSER_ENGINE_HINT =
+	'Some sites that need video, WebGL or a bot check only work in Chromium.'
 
 const APPROVAL_LABELS: Record<ToolApprovalGroup, string> = {
 	webSearch: 'Web search approval',
@@ -431,6 +441,12 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						hint: 'Drive a real browser: open pages, click, type, and read what loads.',
 					},
 					{
+						path: 'tools.browserEngine',
+						label: 'Browser engine',
+						hint: BROWSER_ENGINE_HINT,
+						options: BROWSER_ENGINE_LABELS,
+					},
+					{
 						path: 'tools.maxResultChars',
 						label: 'Tool result cap (characters)',
 						hint: 'Longer results are cut before the model reads them.',
@@ -469,7 +485,7 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 			{
 				title: 'Voice',
 				footer:
-					"Speech models from Workers AI's catalog with their prices. Calls also need voice turned on for the organization.",
+					"Speech models from Workers AI's catalog with their prices, plus any that run on your organization's own provider key. Calls also need voice turned on for the organization.",
 				fields: [
 					{ path: 'voice.enabled', label: 'Voice calls' },
 					{

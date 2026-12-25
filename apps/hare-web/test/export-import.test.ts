@@ -13,6 +13,7 @@ import {
 } from '@hare/core'
 import { addOrgProviderKey, createDb } from '@hare/data'
 import { agents, modelCatalog } from '@hare/data/schema'
+import { GEMINI_LIVE_STT_MODEL_ID } from '@hare/kit/browser'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { requireMember } from '../src/lib/auth-guards'
@@ -421,5 +422,40 @@ describe('agent export/import', () => {
 
 		const imported = await invoke(importAgentOp, { db }, principal, { definition }, organizationId)
 		expect(imported.definition.model.id).toBe('custom-myproxy/custom-chat')
+	})
+
+	it('keeps Gemini Live speech-to-text only when the target org has an active Google key', async () => {
+		const { organizationId, principal } = await owner('export-gemini-stt@example.com')
+		const definition = {
+			name: 'Gemini Import',
+			model: { id: CHAT_MODEL, fallbackId: CHAT_MODEL },
+			instructions: 'Be helpful.',
+			voice: {
+				tts: { model: TTS_MODEL, speaker: 'asteria' },
+				stt: { model: GEMINI_LIVE_STT_MODEL_ID },
+			},
+		}
+		const preview = () => invoke(previewImportOp, { db }, principal, { definition }, organizationId)
+
+		const swapped = await preview()
+		expect(swapped.preview.voice.sttModel).toBe(STT_MODEL)
+		expect(swapped.notices).toEqual([
+			{
+				kind: 'model-swapped',
+				field: 'voice.stt.model',
+				from: GEMINI_LIVE_STT_MODEL_ID,
+				to: STT_MODEL,
+			},
+		])
+
+		await addOrgProviderKey(db, {
+			organizationId,
+			provider: 'google',
+			plaintext: 'test-provider-key',
+			kek: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=',
+		})
+		const kept = await preview()
+		expect(kept.preview.voice.sttModel).toBe(GEMINI_LIVE_STT_MODEL_ID)
+		expect(kept.notices).toEqual([])
 	})
 })

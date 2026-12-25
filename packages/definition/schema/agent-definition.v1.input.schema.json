@@ -402,6 +402,11 @@
 					"default": false,
 					"type": "boolean"
 				},
+				"browserEngine": {
+					"default": "chromium",
+					"type": "string",
+					"enum": ["chromium", "kitesurf"]
+				},
 				"maxResultChars": {
 					"default": 8000,
 					"type": "integer",

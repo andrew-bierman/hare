@@ -9,6 +9,8 @@ import {
 	agentDefinitionJsonSchema,
 	apiV1JsonSchema,
 	approvalFor,
+	BROWSER_ENGINES,
+	capabilitiesOf,
 	effectiveEffort,
 	effectiveFallbackEffort,
 	hareSettingsResponseJsonSchema,
@@ -61,6 +63,7 @@ describe('AgentDefinitionV1', () => {
 		})
 		expect(def.tools.codeExecution).toBe(false)
 		expect(def.tools.browser).toBe(false)
+		expect(def.tools.browserEngine).toBe('chromium')
 		expect(def.voice).toMatchObject({
 			enabled: true,
 			stt: { model: '@cf/deepgram/flux' },
@@ -276,6 +279,23 @@ describe('AgentDefinitionV1', () => {
 		expect(
 			AgentDefinitionV1.safeParse({ ...minimal, loop: { sendReasoning: 'yes' } }).success,
 		).toBe(false)
+	})
+
+	it('defaults tools.browserEngine to chromium and accepts only the known engines', () => {
+		// A definition saved with the browser on before the engine existed keeps Chromium.
+		const older = parseDefinition({ ...minimal, tools: { browser: true } })
+		expect(older.tools).toMatchObject({ browser: true, browserEngine: 'chromium' })
+		expect(BROWSER_ENGINES).toEqual(['chromium', 'kitesurf'])
+		for (const browserEngine of BROWSER_ENGINES) {
+			const def = parseDefinition({ ...minimal, tools: { browser: true, browserEngine } })
+			expect(def.tools.browserEngine).toBe(browserEngine)
+		}
+		const unknown = AgentDefinitionV1.safeParse({
+			...minimal,
+			tools: { browserEngine: 'firefox' },
+		})
+		expect(unknown.success).toBe(false)
+		expect(unknown.error?.issues[0]?.path).toEqual(['tools', 'browserEngine'])
 	})
 
 	it('defaults session.mediaEviction to true and accepts explicit false', () => {
@@ -512,6 +532,15 @@ describe('approvalFor', () => {
 		expect(approvalFor({ def: off, toolName: 'browser' })).toBe('never')
 		const on = parseDefinition({ ...minimal, tools: { browser: true } })
 		expect(approvalFor({ def: on, toolName: 'browser' })).toBe('ask')
+	})
+
+	it('does not turn the browser on when only an engine is set', () => {
+		for (const browserEngine of BROWSER_ENGINES) {
+			const def = parseDefinition({ ...minimal, tools: { browserEngine } })
+			expect(def.tools.browser).toBe(false)
+			expect(approvalFor({ def, toolName: 'browser' })).toBe('never')
+			expect(capabilitiesOf(def).has('browser')).toBe(false)
+		}
 	})
 
 	it('resolves MCP server approval modes and annotations', () => {

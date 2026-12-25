@@ -4,6 +4,7 @@
 	"main": "src/server.ts",
 	"compatibility_date": "2026-12-01",
 	"compatibility_flags": ["nodejs_compat"],
+	// Logs only. Traces record outbound URLs, and a Gemini Live call carries the org's Google key in its URL.
 	"observability": { "enabled": true },
 	"vars": {
 		"HARE_MODE": "hosted",

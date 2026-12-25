@@ -11,14 +11,14 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 
 | Status | Count |
 |---|---:|
-| `exposed` | 68 |
+| `exposed` | 69 |
 | `partial` | 0 |
 | `planned` | 20 |
 | `proposed` | 0 |
 | `platform` | 96 |
 | `excluded` | 17 |
-| **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **68 / 88 (77.3%)** |
+| **Total** | **202** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **69 / 89 (77.5%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -237,6 +237,7 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `codemode` (`@cloudflare/codemode`) | `tools.codeExecution`, `tools.approval.codeExecution` | Tools tab → Code execution (Off / Ask / Always) | exposed (`createCodemodeRuntime` + `ToolSetConnector` + `DynamicWorkerExecutor`; Think 0.26 deprecates its `createExecuteTool` wrapper for a Workspace codemode backend that drops approval tools instead of pausing, so hare builds on codemode directly until that backend can ask) |
 | `AgentWorkflow` (`agents/workflows` / `@cloudflare/think/workflows`) | `workflows` (proposed) | — | planned C-workflows (durable multi-step Workflows / Dynamic Workflows) |
 | `browserTool` (`agents/browser` / `agents/browser/ai-sdk`) | `tools.browser` | Tools tab → Browser (Off / Ask / Always) | exposed (off by default, `ask` approval; needs the `BROWSER` and `LOADER` bindings, and is not offered without them; screenshots dropped; browser time is not metered yet) |
+| `connectBrowser` (`options.browser`, `agents/browser`) | `tools.browserEngine` | Tools tab → Browser engine (Chromium / Kitesurf) | exposed (default `chromium` is the SDK's persistent `Browser`; `kitesurf` is a hare `BrowserSource` over `connectBrowser`, because `Browser` runs Chromium only and the SDK's Kitesurf connector mode is deprecated; each run gets a new empty browser: no kept tabs or logins, Live View, or recording) |
 | `createSandboxTools` (`@cloudflare/think/tools/sandbox` / `agents/harness/container`) | `tools.sandbox` (proposed) | — | planned C-containers (T14; `@cloudflare/think/tools/sandbox` is a no-op stub in 0.26.0, and `agents/harness/container` runs coding-agent CLIs rather than giving a model an execution tool; gates in `07-sandbox-readiness.md`) |
 | `routeAgentEmail` / `Agent.onEmail` (`agents/email`) | — | — | planned C-email (inbound/outbound Cloudflare Email Routing for agents, T7) |
 | `withX402` / `withX402Client` (`agents/x402`) | — | — | planned C-payments (x402 paid MCP tools, T15; deferred until demand) |

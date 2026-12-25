@@ -14,6 +14,7 @@ import {
 import { addOrgProviderKey, createDb, revokeOrgProviderKey } from '@hare/data'
 import { agents, agentVersions, modelCatalog } from '@hare/data/schema'
 import { MCP_TRANSPORT_TYPES, mcpUrlProblem } from '@hare/definition'
+import { GEMINI_LIVE_STT_MODEL_ID } from '@hare/kit/browser'
 import { LIVE_CAPABILITIES, offeredTemplates } from '@hare/templates'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -825,6 +826,95 @@ describe('agent settings', () => {
 				organizationId,
 			),
 		).rejects.toThrow('not offered')
+	})
+
+	describe('Gemini Live speech-to-text', () => {
+		const kek = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8='
+		const addKey = (organizationId: string, provider: string) =>
+			addOrgProviderKey(db, { organizationId, provider, plaintext: 'test-provider-key', kek })
+
+		async function geminiAgent(email: string) {
+			const agent = await seeded(email)
+			const def = {
+				...agent.def,
+				voice: { ...agent.def.voice, stt: { model: GEMINI_LIVE_STT_MODEL_ID } },
+			}
+			const offered = async () => (await agent.readSettings()).options.stt.map((m) => m.id)
+			const specRow = async () => {
+				const { spec } = await invoke(
+					getAgentSettingsSpecOp,
+					{ db },
+					agent.principal,
+					{ agentId: agent.id },
+					agent.organizationId,
+				)
+				const options = spec.elements['voice.stt.model']?.props.options as Array<{
+					value: string
+					label: string
+					detail: string | null
+				}>
+				return options.find((o) => o.value === GEMINI_LIVE_STT_MODEL_ID)
+			}
+			return { ...agent, def, offered, specRow }
+		}
+
+		it('is offered without a price and saves with an active Google key', async () => {
+			const { organizationId, def, save, readSettings, specRow } =
+				await geminiAgent('gemini-stt@example.com')
+			await addKey(organizationId, 'google')
+			expect((await readSettings()).options.stt).toEqual([
+				expect.objectContaining({ id: '@cf/test/flux', price: { 'per audio minute': 7_700 } }),
+				{
+					id: GEMINI_LIVE_STT_MODEL_ID,
+					label: 'gemini-transcribe-live-1',
+					price: {},
+					speakers: [],
+				},
+			])
+			expect(await specRow()).toEqual({
+				value: GEMINI_LIVE_STT_MODEL_ID,
+				label: 'gemini-transcribe-live-1',
+				detail: "Runs on your organization's own Google key",
+			})
+			await save(def)
+			expect((await readSettings()).definition.voice.stt.model).toBe(GEMINI_LIVE_STT_MODEL_ID)
+		})
+
+		it("is refused without a key, with another provider's key, or with another org's Google key", async () => {
+			const { organizationId, def, save, offered, specRow } = await geminiAgent(
+				'gemini-stt-none@example.com',
+			)
+			const other = await owner('gemini-stt-other@example.com')
+			await addKey(other.organizationId, 'google')
+			const refused = async () => {
+				expect(await offered()).toEqual(['@cf/test/flux'])
+				expect(await specRow()).toBeUndefined()
+				await expect(save(def)).rejects.toMatchObject({
+					status: 'BAD_REQUEST',
+					message: expect.stringContaining('needs an active Google key'),
+				})
+			}
+			await refused()
+			await addKey(organizationId, 'openai')
+			await refused()
+		})
+
+		it('still loads an agent set to it after the key is revoked, and says why it is not offered', async () => {
+			const { organizationId, def, save, offered, readSettings, specRow } = await geminiAgent(
+				'gemini-stt-revoked@example.com',
+			)
+			await addKey(organizationId, 'google')
+			await save(def)
+			await revokeOrgProviderKey(db, { organizationId, provider: 'google' })
+			expect((await readSettings()).definition.voice.stt.model).toBe(GEMINI_LIVE_STT_MODEL_ID)
+			expect(await offered()).toEqual(['@cf/test/flux'])
+			expect(await specRow()).toEqual({
+				value: GEMINI_LIVE_STT_MODEL_ID,
+				label: `${GEMINI_LIVE_STT_MODEL_ID} (not offered)`,
+				detail: expect.stringContaining('needs an active Google key'),
+			})
+			await expect(save(def)).rejects.toThrow('needs an active Google key')
+		})
 	})
 
 	it('throws OperationError NOT_FOUND instead of ZodError when activeVersionId is null', async () => {

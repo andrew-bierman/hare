@@ -13,9 +13,10 @@ import {
 	type AgentDefinition,
 	type ExportEnvelope,
 } from '@hare/definition'
+import { GEMINI_LIVE_STT_MODEL_ID } from '@hare/kit/browser'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { activeByokProvidersForOrg, isByokCustomModelAllowed } from './byok-models'
+import { activeByokProvidersForOrg, byokSttModels, isByokCustomModelAllowed } from './byok-models'
 import { defineOperation, type OperationDeps, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput } from './schemas'
 import { catalogOptions, catalogProblem } from './settings'
@@ -123,7 +124,9 @@ async function resolveImport(options: {
 	const def = unwrapImportInput(options.definition)
 	if (chat.length === 0) throw new OperationError('BAD_REQUEST', 'No chat models are offered yet.')
 	const activeByok =
-		!chat.some((m) => m.id === def.model.id) || !chat.some((m) => m.id === def.model.fallbackId)
+		!chat.some((m) => m.id === def.model.id) ||
+		!chat.some((m) => m.id === def.model.fallbackId) ||
+		def.voice.stt.model === GEMINI_LIVE_STT_MODEL_ID
 			? await activeByokProvidersForOrg(options.db, options.organizationId)
 			: null
 	const extraChat = [def.model.id, def.model.fallbackId]
@@ -134,7 +137,11 @@ async function resolveImport(options: {
 				isByokCustomModelAllowed(id, activeByok ?? new Set()),
 		)
 		.map((id) => ({ id, label: id }))
-	const { definition, notices } = previewImport(def, { chat: [...chat, ...extraChat], tts, stt })
+	const { definition, notices } = previewImport(def, {
+		chat: [...chat, ...extraChat],
+		tts,
+		stt: [...stt, ...byokSttModels(activeByok ?? new Set())],
+	})
 	const problem = await catalogProblem({ ...options, definition, catalog: offered })
 	if (problem) throw new OperationError('BAD_REQUEST', problem)
 	const problems = importMcpProblems(definition, { hareHosts: options.hareHosts })
