@@ -1,7 +1,12 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { connectInstanceName } from '@hare/data/connect'
-import { type HareSettingsResponse, type McpServerStatus, parseDefinition } from '@hare/definition'
+import {
+	BROWSER_ENGINES,
+	type HareSettingsResponse,
+	type McpServerStatus,
+	parseDefinition,
+} from '@hare/definition'
 import {
 	base64UrlDecode,
 	decryptPushPayload,
@@ -633,22 +638,61 @@ describe('HareChat', () => {
 		expect(result).toContain('ran go()')
 	})
 
-	it('leaves the browser tool out, and still replies, without the BROWSER and LOADER bindings', async () => {
-		const agentId = await seedAgent(
-			definition({ tools: { toolSearch: false, browser: true, approval: { browser: 'always' } } }),
-		)
+	it.each([
+		{ tools: { browser: true }, engine: 'chromium', offered: true },
+		{ tools: { browser: true, browserEngine: 'kitesurf' }, engine: 'kitesurf', offered: true },
+		{ tools: { browser: false, browserEngine: 'kitesurf' }, engine: null, offered: false },
+	])('asks for the $engine browser engine with $tools', async ({ tools, engine, offered }) => {
+		const agentId = await seedAgent(definition({ tools: { toolSearch: false, ...tools } }))
+		await ask(agentId, 'hello')
 		const stub = await agent(agentId)
-		expect(await stub.productionBrowserToolForTest()).toBe(false)
-		await stub.setBrowserBoundForTest(false)
-		try {
-			expect(await ask(agentId, 'hello')).toBe(STUB_REPLY.join(''))
-			expect((await stub.lastTurnToolsForTest()).tools).not.toContain('browser')
-		} finally {
-			await stub.setBrowserBoundForTest(true)
-		}
-		await ask(agentId, 'hello again')
-		expect((await stub.lastTurnToolsForTest()).tools).toContain('browser')
+		expect(await stub.browserEngineForTest()).toBe(engine)
+		expect((await stub.lastTurnToolsForTest()).tools.includes('browser')).toBe(offered)
 	})
+
+	it('builds the production tool of the engine asked for', async () => {
+		const stub = await agent(await seedAgent())
+		await stub.setFakeBrowserBindingForTest(true)
+		try {
+			// The binding is read at construction, so start the agent again.
+			await evictDurableObject(stub)
+			const kitesurf = await stub.productionBrowserToolForTest('kitesurf')
+			expect(kitesurf).toContain('lightweight web browser (Kitesurf)')
+			const chromium = await stub.productionBrowserToolForTest('chromium')
+			expect(chromium).toContain('persistent Chrome browser')
+			expect(chromium).not.toContain('Kitesurf')
+		} finally {
+			await stub.setFakeBrowserBindingForTest(false)
+			await evictDurableObject(stub)
+		}
+	})
+
+	it.each(BROWSER_ENGINES)(
+		'leaves out the %s browser, and still replies, without the BROWSER and LOADER bindings',
+		async (browserEngine) => {
+			const agentId = await seedAgent(
+				definition({
+					tools: {
+						toolSearch: false,
+						browser: true,
+						browserEngine,
+						approval: { browser: 'always' },
+					},
+				}),
+			)
+			const stub = await agent(agentId)
+			expect(await stub.productionBrowserToolForTest(browserEngine)).toBeNull()
+			await stub.setBrowserBoundForTest(false)
+			try {
+				expect(await ask(agentId, 'hello')).toBe(STUB_REPLY.join(''))
+				expect((await stub.lastTurnToolsForTest()).tools).not.toContain('browser')
+			} finally {
+				await stub.setBrowserBoundForTest(true)
+			}
+			await ask(agentId, 'hello again')
+			expect((await stub.lastTurnToolsForTest()).tools).toContain('browser')
+		},
+	)
 
 	it('caps tool results at tools.maxResultChars', async () => {
 		const agentId = await seedAgent(definition({ tools: { maxResultChars: 500 } }))
@@ -1522,23 +1566,27 @@ describe('Tool approval', () => {
 		expect(await ask(agentId, runCode(offTool))).not.toContain('reached')
 	})
 
-	it('keeps the browser out of reach of code even when it is set to Always', async () => {
-		const agentId = await seedAgent(
-			definition({
-				tools: {
-					codeExecution: true,
-					browser: true,
-					approval: { codeExecution: 'always', browser: 'always' },
-				},
-			}),
-		)
-		const stub = await agent(agentId)
-		const before = (await stub.stubCallsForTest()).browser
-		const code =
-			"async () => { try { await tools.browser({ code: 'go()' }); return 'reached' } catch { return 'missing' } }"
-		expect(await ask(agentId, runCode(code))).not.toContain('reached')
-		expect((await stub.stubCallsForTest()).browser).toBe(before)
-	})
+	it.each(BROWSER_ENGINES)(
+		'keeps the %s browser out of reach of code even when it is set to Always',
+		async (browserEngine) => {
+			const agentId = await seedAgent(
+				definition({
+					tools: {
+						codeExecution: true,
+						browser: true,
+						browserEngine,
+						approval: { codeExecution: 'always', browser: 'always' },
+					},
+				}),
+			)
+			const stub = await agent(agentId)
+			const before = (await stub.stubCallsForTest()).browser
+			const code =
+				"async () => { try { await tools.browser({ code: 'go()' }); return 'reached' } catch { return 'missing' } }"
+			expect(await ask(agentId, runCode(code))).not.toContain('reached')
+			expect((await stub.stubCallsForTest()).browser).toBe(before)
+		},
+	)
 
 	it('pauses code at an Ask tool and runs it once the action shown is approved', async () => {
 		const agentId = await seedAgent(
@@ -1620,25 +1668,33 @@ describe('Tool approval', () => {
 		ws.close()
 	})
 
-	it('asks before running the browser by default', async () => {
-		const agentId = await seedAgent(definition({ tools: { toolSearch: false, browser: true } }))
-		const stub = await agent(agentId)
-		const before = (await stub.stubCallsForTest()).browser
-		const { ws, frames } = await connect(agentId)
-		const { request } = sendChat(
-			ws,
-			`${TOOL_CALL_PREFIX}browser:${JSON.stringify({ code: 'go()' })}`,
-		)
-		await done(frames, request)
-		const approval = findApproval(frames)
-		expect(approval).not.toBeNull()
-		expect((await stub.stubCallsForTest()).browser).toBe(before)
-		sendApproval(ws, { ...approval!, approved: true })
-		await vi.waitFor(async () => expect((await stub.stubCallsForTest()).browser).toBe(before + 1), {
-			timeout: 5000,
-		})
-		ws.close()
-	})
+	it.each(BROWSER_ENGINES)(
+		'asks before running the %s browser by default',
+		async (browserEngine) => {
+			const agentId = await seedAgent(
+				definition({ tools: { toolSearch: false, browser: true, browserEngine } }),
+			)
+			const stub = await agent(agentId)
+			const before = (await stub.stubCallsForTest()).browser
+			const { ws, frames } = await connect(agentId)
+			const { request } = sendChat(
+				ws,
+				`${TOOL_CALL_PREFIX}browser:${JSON.stringify({ code: 'go()' })}`,
+			)
+			await done(frames, request)
+			const approval = findApproval(frames)
+			expect(approval).not.toBeNull()
+			expect((await stub.stubCallsForTest()).browser).toBe(before)
+			sendApproval(ws, { ...approval!, approved: true })
+			await vi.waitFor(
+				async () => expect((await stub.stubCallsForTest()).browser).toBe(before + 1),
+				{
+					timeout: 5000,
+				},
+			)
+			ws.close()
+		},
+	)
 	it('keeps a pending approval across reconnect and resumes from the new socket', async () => {
 		const agentId = await seedAgent(
 			definition({

@@ -39,6 +39,7 @@ import { Suspense, useId, useState } from 'react'
 import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
 import { AgentWebhooks } from '@/components/agent-webhooks'
+import { BrowserEngineField } from '@/components/browser-engine-field'
 import { McpConnection } from '@/components/mcp-connections'
 import { McpHeaderSecretControl } from '@/components/mcp-header-secrets'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
@@ -968,6 +969,17 @@ export function AgentSettingsForm({
 						}}
 					</form.Subscribe>
 				))}
+				{/* Browser is the last tool group, so its engine sits right under it. */}
+				<form.Subscribe selector={(s) => s.values.tools}>
+					{(tools) => (
+						<BrowserEngineField
+							id={`${toolsId}-browserEngine`}
+							tools={tools}
+							disabled={disabled}
+							onChange={(next) => form.setFieldValue('tools.browserEngine', next)}
+						/>
+					)}
+				</form.Subscribe>
 				{!compact && (
 					<form.AppField name="tools.maxResultChars">
 						{(f) => (

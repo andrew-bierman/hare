@@ -45,6 +45,7 @@ Three rules were checked:
 | `session.compactAfterTokens`, `session.keepRecentTokens`, `session.trigger`, `session.overflowGuardTokens` | The stored values | `kit/compaction.ts` (`createCompactFunction`), `hare-chat.ts` | truthful |
 | `responseSchema` | **A statement of whether a schema is set** (the native catalog has no JSON editor) | `hare-chat.ts` (`TurnConfig.output`), `core/settings.ts` (validated) | **fixed**: it was an unmapped `Unknown` element, a type the native catalog does not render (its own test requires every element type to be one the catalog renders) |
 | `tools.*` toggles, `tools.maxResultChars` | The stored values | `hare-chat.ts` (tool set, result cap) | truthful |
+| `tools.browserEngine` | The stored engine; the hint says what only Chromium can do | `hare-chat.ts`, `kitesurf.ts` (browser tool) | truthful; no effect while `tools.browser` is off |
 | `tools.approval.*` | **The approval mode of every built-in tool** | `definition/approval.ts` (`approvalFor`), `hare-chat.ts` (`needsApproval`) | **fixed**: the modes were enforced but on no native surface (the parity doc noted the gap) |
 | `voice.enabled`, `voice.tts.model`, `voice.tts.speaker`, `voice.stt.model`, `voice.plainSpeech`, `voice.minTranscriptChars`, `voice.turnInstructions` | The stored values | `hare-chat.ts` (voice channel, transcriber, speech) | truthful |
 | `voice.keyterms` | Not shown | `hare-chat.ts` (`createTranscriber`) | listed: enforced but not on any surface |

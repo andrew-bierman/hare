@@ -1,6 +1,7 @@
 // The test Worker: the production entry with HareChat's models and AI binding swapped for stubs
 // (Tern `test/worker.ts` pattern). Tests and agents share one isolate, so module state is visible to both.
 import { base64UrlEncode } from '@hare/kit'
+import type { BrowserEngine } from '@hare/definition'
 import type { ThinkSession } from '@cloudflare/think'
 import { type Transcriber, WorkersAINova3STT } from 'agents/voice'
 import type { CompactionFunction } from 'agents/sessions'
@@ -38,6 +39,12 @@ const stubCalls = {
 
 /** Whether the deployment has the browser bindings, set per test through the stub agent. */
 const browserStub = { bound: true }
+
+/** Whether agents constructed from now on get a fake `BROWSER` binding, set per test through the stub agent. */
+const browserBinding = { fake: false }
+
+/** The browser engine each agent instance last asked for. */
+const browserEngines = new Map<string, BrowserEngine>()
 
 /** Controls the next compaction summary calls, set per test through the stub agent. */
 const summaryStub = { delayMs: 0, fail: false }
@@ -448,6 +455,13 @@ function fakeAiBinding(runs: AiRun[]) {
 export class HareChat extends ProductionHareChat {
 	#runs: AiRun[] = []
 	#production = false
+
+	/** The production class installs its Chromium browser at construction, so a fake binding has to be there first. */
+	constructor(ctx: DurableObjectState, env: Env) {
+		const BROWSER = { fetch: async () => new Response(null, { status: 503 }) }
+		super(ctx, browserBinding.fake ? { ...env, BROWSER } : env)
+	}
+
 	#vapidOverride: { publicKey: string; privateKey: string; subject?: string } | null = null
 	#pushStatuses: Record<string, number> = {}
 	#pushRequests: Array<{ url: string; headers: Record<string, string>; bodyB64: string }> = []
@@ -617,13 +631,26 @@ export class HareChat extends ProductionHareChat {
 		browserStub.bound = bound
 	}
 
-	/** What the production factory offers here: nothing, as the test Worker binds no BROWSER or LOADER. */
-	productionBrowserToolForTest() {
-		return super.browserTool() !== undefined
+	setFakeBrowserBindingForTest(fake: boolean) {
+		browserBinding.fake = fake
+	}
+
+	/**
+	 * The description of the production tool for `engine`, or null when there is none. The test Worker binds
+	 * LOADER but no BROWSER, so there is one only in an agent constructed with the fake binding.
+	 */
+	productionBrowserToolForTest(engine: BrowserEngine) {
+		return super.browserTool(engine)?.description ?? null
+	}
+
+	/** The engine the last turn with the browser on asked for, or null if none did. */
+	browserEngineForTest() {
+		return browserEngines.get(this.name) ?? null
 	}
 
 	/** A stand-in browser that runs no code; undefined when a test plays a deployment without the bindings. */
-	protected override browserTool() {
+	protected override browserTool(engine: BrowserEngine) {
+		browserEngines.set(this.name, engine)
 		if (!browserStub.bound) return undefined
 		return tool({
 			description: 'Drive a browser with JavaScript',
