@@ -177,7 +177,7 @@ describe('agents', () => {
 		for (const modelId of ['@cf/test/unpriced', '@cf/test/no-tools', '@cf/test/missing'])
 			await expect(
 				invoke(createAgentOp, { db }, principal, input(modelId), organizationId),
-			).rejects.toThrow('That model is not offered.')
+			).rejects.toThrow('That chat model is not offered.')
 	})
 
 	it('scopes the list to the active org', async () => {
@@ -828,6 +828,32 @@ describe('agent settings', () => {
 		).rejects.toThrow('not offered')
 	})
 
+	it('runs voice on own-key and custom models, checking a listed model for its voices', async () => {
+		const agent = await seeded('own-key-voice@example.com')
+		const voice = (tts: { model: string; speaker: string }, stt: string) => ({
+			...agent.def,
+			voice: { ...agent.def.voice, tts, stt: { model: stt } },
+		})
+		const own = voice({ model: 'openai/tts-1', speaker: 'nova' }, 'openai/whisper-1')
+		await expect(agent.save(own)).rejects.toThrow('needs an active OpenAI key')
+		for (const provider of ['openai', 'groq'])
+			await addOrgProviderKey(db, {
+				organizationId: agent.organizationId,
+				provider,
+				plaintext: 'test-provider-key',
+				kek: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=',
+			})
+		await agent.save(own)
+		await expect(
+			agent.save(voice({ model: 'openai/tts-1', speaker: 'asteria' }, 'openai/whisper-1')),
+		).rejects.toThrow('tts-1 has no voice "asteria"')
+		await agent.save(voice({ model: 'groq/playai-tts', speaker: 'Fritz-PlayAI' }, 'groq/whisper'))
+		expect((await agent.readSettings()).definition.voice).toMatchObject({
+			tts: { model: 'groq/playai-tts', speaker: 'Fritz-PlayAI' },
+			stt: { model: 'groq/whisper' },
+		})
+	})
+
 	describe('Gemini Live speech-to-text', () => {
 		const kek = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8='
 		const addKey = (organizationId: string, provider: string) =>
@@ -839,7 +865,8 @@ describe('agent settings', () => {
 				...agent.def,
 				voice: { ...agent.def.voice, stt: { model: GEMINI_LIVE_STT_MODEL_ID } },
 			}
-			const offered = async () => (await agent.readSettings()).options.stt.map((m) => m.id)
+			const option = async () =>
+				(await agent.readSettings()).options.byok.stt.find((m) => m.id === GEMINI_LIVE_STT_MODEL_ID)
 			const specRow = async () => {
 				const { spec } = await invoke(
 					getAgentSettingsSpecOp,
@@ -855,22 +882,20 @@ describe('agent settings', () => {
 				}>
 				return options.find((o) => o.value === GEMINI_LIVE_STT_MODEL_ID)
 			}
-			return { ...agent, def, offered, specRow }
+			return { ...agent, def, option, specRow }
 		}
 
 		it('is offered without a price and saves with an active Google key', async () => {
-			const { organizationId, def, save, readSettings, specRow } =
+			const { organizationId, def, save, readSettings, option, specRow } =
 				await geminiAgent('gemini-stt@example.com')
 			await addKey(organizationId, 'google')
-			expect((await readSettings()).options.stt).toEqual([
-				expect.objectContaining({ id: '@cf/test/flux', price: { 'per audio minute': 7_700 } }),
-				{
-					id: GEMINI_LIVE_STT_MODEL_ID,
-					label: 'gemini-transcribe-live-1',
-					price: {},
-					speakers: [],
-				},
-			])
+			expect(await option()).toEqual({
+				id: GEMINI_LIVE_STT_MODEL_ID,
+				label: 'gemini-transcribe-live-1',
+				provider: 'google',
+				hasKey: true,
+				speakers: [],
+			})
 			expect(await specRow()).toEqual({
 				value: GEMINI_LIVE_STT_MODEL_ID,
 				label: 'gemini-transcribe-live-1',
@@ -881,14 +906,16 @@ describe('agent settings', () => {
 		})
 
 		it("is refused without a key, with another provider's key, or with another org's Google key", async () => {
-			const { organizationId, def, save, offered, specRow } = await geminiAgent(
+			const { organizationId, def, save, option, specRow } = await geminiAgent(
 				'gemini-stt-none@example.com',
 			)
 			const other = await owner('gemini-stt-other@example.com')
 			await addKey(other.organizationId, 'google')
 			const refused = async () => {
-				expect(await offered()).toEqual(['@cf/test/flux'])
-				expect(await specRow()).toBeUndefined()
+				expect(await option()).toMatchObject({ hasKey: false })
+				expect(await specRow()).toMatchObject({
+					detail: 'Needs an active Google key for this organization',
+				})
 				await expect(save(def)).rejects.toMatchObject({
 					status: 'BAD_REQUEST',
 					message: expect.stringContaining('needs an active Google key'),
@@ -900,18 +927,18 @@ describe('agent settings', () => {
 		})
 
 		it('still loads an agent set to it after the key is revoked, and says why it is not offered', async () => {
-			const { organizationId, def, save, offered, readSettings, specRow } = await geminiAgent(
+			const { organizationId, def, save, option, readSettings, specRow } = await geminiAgent(
 				'gemini-stt-revoked@example.com',
 			)
 			await addKey(organizationId, 'google')
 			await save(def)
 			await revokeOrgProviderKey(db, { organizationId, provider: 'google' })
 			expect((await readSettings()).definition.voice.stt.model).toBe(GEMINI_LIVE_STT_MODEL_ID)
-			expect(await offered()).toEqual(['@cf/test/flux'])
+			expect(await option()).toMatchObject({ hasKey: false })
 			expect(await specRow()).toEqual({
 				value: GEMINI_LIVE_STT_MODEL_ID,
-				label: `${GEMINI_LIVE_STT_MODEL_ID} (not offered)`,
-				detail: expect.stringContaining('needs an active Google key'),
+				label: 'gemini-transcribe-live-1',
+				detail: 'Needs an active Google key for this organization',
 			})
 			await expect(save(def)).rejects.toThrow('needs an active Google key')
 		})

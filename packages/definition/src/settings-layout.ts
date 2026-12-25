@@ -216,7 +216,7 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 			{
 				title: 'Model',
 				footer:
-					'Workers AI and AI Gateway catalog models that call tools, priced from the live catalog. AI Gateway custom provider models (custom-<provider>/<model>) appear once the gateway account has a pricing rule for them; a model with no price is never offered. With a provider key (BYOK) saved for the organization, any model ID of that provider, or of your own gateway, can be entered as <provider>/<model>: it runs on your key, your provider bills its tokens and Hare does not. An organization can save any number of providers and gateways. Changes apply from the next turn.',
+					'Workers AI and AI Gateway catalog models that call tools, priced from the live catalog, and models from Anthropic, OpenAI, Google and MiniMax that run on your own key. AI Gateway custom provider models (custom-<provider>/<model>) appear once the gateway account has a pricing rule for them; a model with no price is never offered. With a provider key (BYOK) saved for the organization, any model ID of that provider, or of your own gateway, can be entered as <provider>/<model>: it runs on your key, your provider bills its tokens and Hare does not. An organization can save any number of providers and gateways. Changes apply from the next turn.',
 				fields: [
 					{ path: 'model.id', label: 'Chat model', source: { kind: 'catalog', catalog: 'chat' } },
 					{ path: 'model.reasoningEffort', label: 'Reasoning effort', source: { kind: 'effort' } },
@@ -485,7 +485,7 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 			{
 				title: 'Voice',
 				footer:
-					"Speech models from Workers AI's catalog with their prices, plus any that run on your organization's own provider key. Calls also need voice turned on for the organization.",
+					"Speech models from Workers AI's catalog with their prices, plus OpenAI, Google and custom models that run on your organization's own provider key. Calls also need voice turned on for the organization.",
 				fields: [
 					{ path: 'voice.enabled', label: 'Voice calls' },
 					{

@@ -302,6 +302,76 @@ describe('Gemini Live calls', () => {
 	})
 })
 
+describe('Own-key speech calls', () => {
+	const own = voice({
+		stt: { model: 'openai/whisper-1' },
+		tts: { model: 'openai/tts-1', speaker: 'nova' },
+	})
+	const addOpenAiKey = (orgId: string) =>
+		addOrgProviderKey(createDb(env.DB), {
+			organizationId: orgId,
+			provider: 'openai',
+			plaintext: API_KEY,
+			kek: KEK,
+		})
+	const speak = (ws: WebSocket) => {
+		ws.send(new Int16Array(8000).fill(6000).buffer)
+		ws.send(new Int16Array(16_000).buffer)
+	}
+
+	it('hears and answers on the org key, and records the call without charging it', async () => {
+		const logs = captureConsole()
+		const { orgId, agentId, stub } = await seedVoiceAgent(own)
+		await addOpenAiKey(orgId)
+		const { ws, frames, seen, send } = await startCall(agentId)
+		await seen('status', { status: 'listening' })
+		speak(ws)
+		await seen('turn_metrics')
+		const requests = await stub.speechRequestsForTest()
+		expect(new Set(requests.map((r) => new URL(r.url).pathname))).toEqual(
+			new Set(['/v1/audio/transcriptions', '/v1/audio/speech']),
+		)
+		expect(requests.every((r) => r.authorization === `Bearer ${API_KEY}`)).toBe(true)
+		send('end_call')
+		expect(await callCharges(agentId)).toEqual([
+			{
+				model: 'openai/whisper-1',
+				baseMicroUsd: 0,
+				qty: { seconds: expect.any(Number), ttsChars: REPLY.length },
+			},
+		])
+		ws.close()
+		expect(logs.text()).not.toContain('No catalog price')
+		expect(logs.text() + JSON.stringify(frames)).not.toContain(API_KEY)
+	})
+
+	it('refuses the call when only the text-to-speech key is missing', async () => {
+		const logs = captureConsole()
+		const { agentId } = await seedVoiceAgent(
+			voice({ stt: { model: FLUX }, tts: { model: 'openai/tts-1', speaker: 'nova' } }),
+		)
+		const { ws, count, seen } = await startCall(agentId)
+		await seen('error')
+		expect(count('status', 'listening')).toBe(0)
+		expect(logs.text()).toMatch(/No OpenAI API key is set/)
+		ws.close()
+	})
+
+	it('ends the call when the provider refuses the key, without repeating its answer', async () => {
+		const logs = captureConsole()
+		const { orgId, agentId, stub } = await seedVoiceAgent(own)
+		await addOpenAiKey(orgId)
+		const { ws, frames, seen } = await startCall(agentId)
+		await seen('status', { status: 'listening' })
+		await stub.speechFailForTest(401)
+		speak(ws)
+		await seen('error')
+		await seen('status', { status: 'idle', times: 2 })
+		expect(logs.text() + JSON.stringify(frames)).not.toContain(API_KEY)
+		ws.close()
+	})
+})
+
 describe('Call charges', () => {
 	it('prices each reply at the TTS model that spoke it and keeps the STT model the call began with', async () => {
 		const { orgId, agentId, stub } = await seedVoiceAgent()

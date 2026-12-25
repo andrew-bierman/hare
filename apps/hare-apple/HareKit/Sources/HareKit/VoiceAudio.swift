@@ -124,7 +124,8 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 		}
 	}
 
-	/// pcm16 is read directly; mp3, wav and opus go through `AVAudioFile`.
+	/// pcm16 is read directly; mp3, wav and opus go through `AVAudioFile`, which trusts the file's extension. Speech
+	/// from the organization's own provider can be WAV whatever format the call announced, so its header decides.
 	static func decode(_ audio: Data, format: VoiceAudioFormat, sampleRate: Int) -> AVAudioPCMBuffer? {
 		if format == .pcm16 {
 			let count = audio.count / 2
@@ -141,7 +142,9 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 			buffer.frameLength = AVAudioFrameCount(count)
 			return buffer
 		}
-		let url = FileManager.default.temporaryDirectory.appending(path: "hare-voice-\(UUID().uuidString).\(format.rawValue)")
+		let container = audio.starts(with: Data("RIFF".utf8)) ? VoiceAudioFormat.wav : format
+		let url = FileManager.default.temporaryDirectory
+			.appending(path: "hare-voice-\(UUID().uuidString).\(container.rawValue)")
 		defer { try? FileManager.default.removeItem(at: url) }
 		guard (try? audio.write(to: url)) != nil, let file = try? AVAudioFile(forReading: url),
 			let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),

@@ -3,6 +3,7 @@ import { agents, agentVersions } from '@hare/data/schema'
 import {
 	AgentDefinitionV1,
 	buildExport,
+	byokModelProblem,
 	droppedSubAgentCount,
 	droppedWorkflowAgentCount,
 	importCapabilities,
@@ -13,10 +14,9 @@ import {
 	type AgentDefinition,
 	type ExportEnvelope,
 } from '@hare/definition'
-import { GEMINI_LIVE_STT_MODEL_ID } from '@hare/kit/browser'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { activeByokProvidersForOrg, byokSttModels, isByokCustomModelAllowed } from './byok-models'
+import { activeByokProvidersForOrg, byokOptions } from './byok-models'
 import { defineOperation, type OperationDeps, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput } from './schemas'
 import { catalogOptions, catalogProblem } from './settings'
@@ -123,24 +123,31 @@ async function resolveImport(options: {
 	const { chat, tts, stt } = offered
 	const def = unwrapImportInput(options.definition)
 	if (chat.length === 0) throw new OperationError('BAD_REQUEST', 'No chat models are offered yet.')
-	const activeByok =
-		!chat.some((m) => m.id === def.model.id) ||
-		!chat.some((m) => m.id === def.model.fallbackId) ||
-		def.voice.stt.model === GEMINI_LIVE_STT_MODEL_ID
+	const listed = (kind: 'chat' | 'tts' | 'stt', modelId: string) =>
+		offered[kind].some((m) => m.id === modelId)
+	const models = [
+		{ kind: 'chat', modelId: def.model.id },
+		{ kind: 'chat', modelId: def.model.fallbackId },
+		{ kind: 'tts', modelId: def.voice.tts.model },
+		{ kind: 'stt', modelId: def.voice.stt.model },
+	] as const
+	const unlisted = models.filter((m) => !listed(m.kind, m.modelId))
+	const activeProviders =
+		unlisted.length > 0
 			? await activeByokProvidersForOrg(options.db, options.organizationId)
-			: null
-	const extraChat = [def.model.id, def.model.fallbackId]
-		.filter(
-			(id, i, arr) =>
-				arr.indexOf(id) === i &&
-				!chat.some((m) => m.id === id) &&
-				isByokCustomModelAllowed(id, activeByok ?? new Set()),
-		)
-		.map((id) => ({ id, label: id }))
+			: new Set<string>()
+	const suggested = byokOptions(activeProviders)
+	const runnable = (kind: 'chat' | 'tts' | 'stt') =>
+		unlisted
+			.filter((m) => m.kind === kind && !byokModelProblem({ ...m, activeProviders }))
+			.map(({ modelId }) => {
+				const known = suggested[kind].find((m) => m.id === modelId)
+				return { id: modelId, label: known?.label ?? modelId, speakers: known?.speakers ?? [] }
+			})
 	const { definition, notices } = previewImport(def, {
-		chat: [...chat, ...extraChat],
-		tts,
-		stt: [...stt, ...byokSttModels(activeByok ?? new Set())],
+		chat: [...chat, ...runnable('chat').map(({ id, label }) => ({ id, label }))],
+		tts: [...tts, ...runnable('tts')],
+		stt: [...stt, ...runnable('stt')],
 	})
 	const problem = await catalogProblem({ ...options, definition, catalog: offered })
 	if (problem) throw new OperationError('BAD_REQUEST', problem)

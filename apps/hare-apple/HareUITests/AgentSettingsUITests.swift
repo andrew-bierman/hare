@@ -49,10 +49,11 @@ final class AgentSettingsUITests: XCTestCase {
 
 		scrollToAndTap(element("settings.disclosure.Timeout and Caching", in: app), in: app)
 		XCTAssertTrue(scrollUntilExists(affinity, in: app, maxSwipes: 3), "Opening the group should show its settings")
-		XCTAssertTrue(
-			element("settings.disclosure.Sampling", in: app).exists, "Sampling should be offered on the same page")
 		if !affinity.isHittable { app.swipeUp() }
 		flipSwitch(affinity)
+		XCTAssertTrue(
+			scrollUntilExists(element("settings.disclosure.Sampling", in: app), in: app, maxSwipes: 2),
+			"Sampling should be offered on the same page")
 		let save = app.navigationBars["Assistant Settings"].buttons["Save"]
 		XCTAssertTrue(waitForEnabled(save), "Editing an advanced setting should enable Save")
 		save.tap()
@@ -88,6 +89,31 @@ final class AgentSettingsUITests: XCTestCase {
 		XCTAssertTrue(waitForDisabled(save, timeout: 10), "Save should finish")
 		XCTAssertTrue(name.waitForExistence(timeout: 8), "The saved server should still be listed")
 		XCTAssertEqual(name.value as? String, "docs")
+	}
+
+	@MainActor
+	func testVoiceModelCanBePickedOrTypedIn() throws {
+		let app = launchSignedInApp(extraArguments: Self.consented)
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentSettings(for: "Assistant", in: app)
+		app.segmentedControls.buttons["Voice"].tap()
+		let custom = app.buttons["settings.voice.tts.model.custom"]
+		XCTAssertTrue(custom.waitForExistence(timeout: 8), "The voice model should also take a typed ID")
+		XCTAssertTrue(app.buttons["settings.voice.stt.model.custom"].exists, "So should speech to text")
+
+		custom.tap()
+		let alert = app.alerts["Custom Model"]
+		XCTAssertTrue(alert.waitForExistence(timeout: 5))
+		alert.textFields.firstMatch.typeText("groq/playai-tts")
+		alert.buttons["Use"].tap()
+		XCTAssertTrue(waitForDisappearance(of: alert))
+		XCTAssertTrue(
+			app.textFields["settings.voice.tts.speaker"].waitForExistence(timeout: 5),
+			"Only the provider knows a custom model's voices, so the speaker should be typed")
+		XCTAssertTrue(waitForEnabled(app.navigationBars["Assistant Settings"].buttons["Save"]))
 	}
 
 	@MainActor

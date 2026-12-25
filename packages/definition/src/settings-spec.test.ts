@@ -9,6 +9,41 @@ import {
 import { defaultDefinition, fakeCatalog, sent, settingsSpecExample } from './settings-spec.example'
 
 describe('buildSettingsSpec', () => {
+	it('offers own-key models beside the catalog, takes typed ids, and resets the speaker with the voice model', () => {
+		const spec = buildSettingsSpec({
+			definition: defaultDefinition,
+			canEdit: true,
+			sent,
+			catalog: fakeCatalog,
+			orgTimezone: 'UTC',
+			activeByokProviders: new Set(['openai']),
+		})
+		const option = (path: string, value: string) =>
+			(spec.elements[path]?.props.options as { value: string }[]).find((o) => o.value === value)
+		expect(option('voice.stt.model', 'openai/whisper-1')).toEqual({
+			value: 'openai/whisper-1',
+			label: 'whisper-1',
+			detail: "Runs on your organization's own OpenAI key",
+		})
+		expect(option('model.id', 'anthropic/claude-opus-5-6')).toMatchObject({
+			detail: 'Needs an active Anthropic key for this organization',
+		})
+		for (const path of ['model.id', 'model.fallbackId', 'voice.tts.model', 'voice.stt.model'])
+			expect(spec.elements[path]?.props.custom).toMatchObject({ placeholder: 'provider/model' })
+		expect(spec.elements['voice.tts.model']?.props.resets).toMatchObject({
+			path: '/definition/voice/tts/speaker',
+			options: { 'openai/tts-1': expect.arrayContaining(['alloy', 'nova']) },
+		})
+		expect(spec.elements['voice.tts.speaker']?.props).toMatchObject({
+			textWhenUnlisted: true,
+			optionsBy: {
+				options: {
+					'openai/tts-1': expect.arrayContaining([expect.objectContaining({ value: 'nova' })]),
+				},
+			},
+		})
+	})
+
 	it('builds a valid flat json-render spec with 5 pages in order', () => {
 		const spec = buildSettingsSpec({
 			definition: defaultDefinition,
@@ -412,7 +447,7 @@ describe('buildSettingsSpec', () => {
 			label: string
 			detail: string | null
 		}>
-		expect(options.at(-1)).toEqual({
+		expect(options.find((o) => o.value === custom.id)).toEqual({
 			value: 'custom-minimax/abab6.5s-chat',
 			label: 'MiniMax · abab6.5s-chat',
 			detail: '$0.30 in · $1.20 out per M tokens · AI Gateway custom provider',

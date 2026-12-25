@@ -269,6 +269,111 @@ export const NOVA3_STT_MODEL_ID = '@cf/deepgram/nova-3'
  */
 export const GEMINI_LIVE_STT_MODEL_ID = 'google/gemini-transcribe-live-1'
 
+export type VendorModelKind = 'chat' | 'tts' | 'stt'
+
+export interface VendorModel {
+	/** `<provider>/<vendor model id>`; the provider is the name its key is saved under. */
+	id: string
+	label: string
+	/** Voices of a text-to-speech model, the default first; empty for every other kind. */
+	speakers: readonly string[]
+}
+
+/** https://platform.openai.com/docs/guides/text-to-speech: the voices `tts-1` and `tts-1-hd` take. */
+const OPENAI_BASE_VOICES = [
+	'alloy',
+	'ash',
+	'coral',
+	'echo',
+	'fable',
+	'nova',
+	'onyx',
+	'sage',
+	'shimmer',
+] as const
+const OPENAI_VOICES = [...OPENAI_BASE_VOICES, 'ballad', 'cedar', 'marin', 'verse'] as const
+
+/** https://ai.google.dev/gemini-api/docs/speech-generation: every Gemini speech model takes all of them. */
+const GEMINI_VOICES = [
+	'Kore',
+	'Achernar',
+	'Achird',
+	'Algenib',
+	'Algieba',
+	'Alnilam',
+	'Aoede',
+	'Autonoe',
+	'Callirrhoe',
+	'Charon',
+	'Despina',
+	'Enceladus',
+	'Erinome',
+	'Fenrir',
+	'Gacrux',
+	'Iapetus',
+	'Laomedeia',
+	'Leda',
+	'Orus',
+	'Puck',
+	'Pulcherrima',
+	'Rasalgethi',
+	'Sadachbia',
+	'Sadaltager',
+	'Schedar',
+	'Sulafat',
+	'Umbriel',
+	'Vindemiatrix',
+	'Zephyr',
+	'Zubenelgenubi',
+] as const
+
+const named = (id: string, speakers: readonly string[] = []): VendorModel => ({
+	id,
+	label: labelFor(id),
+	speakers,
+})
+
+/**
+ * Models Hare can run on an organization's own provider key. Cloudflare publishes no API that lists third-party
+ * models, so the ones worth showing are named here under the ids the vendors' own APIs take. The list is a set of
+ * suggestions, never a limit: any other `<provider>/<model>` id can still be typed in.
+ */
+export const VENDOR_MODELS: Readonly<Record<VendorModelKind, readonly VendorModel[]>> = {
+	chat: [
+		named('anthropic/claude-opus-5-6'),
+		named('anthropic/claude-fable-5-2'),
+		named('anthropic/claude-sonnet-5-6'),
+		named('anthropic/claude-haiku-5-5'),
+		named('openai/gpt-6.3-astra'),
+		named('openai/gpt-6.2-sol'),
+		named('openai/gpt-6.1-terra'),
+		named('openai/gpt-6-luna'),
+		named('google/gemini-4-argon'),
+		named('google/gemini-4-carbon'),
+		named('google/gemini-4-hydrogen'),
+		named('google/gemini-4-neon'),
+		named('google/gemini-3.8-flash'),
+		named('google/gemini-3.5-flash-lite'),
+		named('minimax/MiniMax-M4'),
+		named('minimax/MiniMax-M3.1-Flash'),
+		named('minimax/MiniMax-M3'),
+	],
+	tts: [
+		named('openai/gpt-4o-mini-tts', OPENAI_VOICES),
+		named('openai/tts-1', OPENAI_BASE_VOICES),
+		named('openai/tts-1-hd', OPENAI_BASE_VOICES),
+		named('google/gemini-3.8-flash-tts', GEMINI_VOICES),
+		named('google/gemini-3.8-flash-lite-tts', GEMINI_VOICES),
+	],
+	stt: [
+		named(GEMINI_LIVE_STT_MODEL_ID),
+		named('openai/gpt-transcribe'),
+		named('openai/gpt-4o-transcribe'),
+		named('openai/gpt-4o-mini-transcribe'),
+		named('openai/whisper-1'),
+	],
+}
+
 /**
  * Built-in catalog used only until the first successful refresh: the models
  * Tern shipped with, at their Workers AI list prices when this was written.

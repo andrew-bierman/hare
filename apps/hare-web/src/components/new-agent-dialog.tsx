@@ -3,18 +3,11 @@ import { CreateAgentInput } from '@hare/core/schemas'
 import { useForm } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { BotOffIcon, CheckIcon, ChevronsUpDownIcon, PlusIcon } from 'lucide-react'
+import { BotOffIcon, PlusIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import {
-	Command,
-	CommandEmpty,
-	CommandGroup,
-	CommandInput,
-	CommandItem,
-	CommandList,
-} from '@/components/ui/command'
+import { ModelCombobox } from '@/components/model-combobox'
 import {
 	Dialog,
 	DialogClose,
@@ -38,12 +31,11 @@ import {
 	FieldTitle,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { agentsQuery, createAgentRequest, newAgentOptionsQuery } from '@/lib/agent-queries'
-import { customModelCandidate } from '@/lib/byok'
+import { orgProviderKeysQuery } from '@/lib/byok'
 import { formatTokenPrice } from '@/lib/format'
 import { modelSourceLabel } from '@/lib/model-source'
 import { browserTimeZone } from '@/lib/usage'
@@ -75,6 +67,10 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 	const queryClient = useQueryClient()
 	const navigate = useNavigate()
 	const options = useQuery(newAgentOptionsQuery(orgId))
+	const providerKeys = useQuery(orgProviderKeysQuery(orgId))
+	const activeByokProviders = new Set(
+		(providerKeys.data ?? []).filter((k) => k.status === 'active').map((k) => k.provider),
+	)
 	const create = useMutation({
 		mutationFn: (data: CreateAgentInput) => createAgentRequest(orgId, data),
 		onSuccess: async (created, data) => {
@@ -186,13 +182,25 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 							<Field data-invalid={!field.state.meta.isValid || undefined}>
 								<FieldLabel htmlFor="agent-model">Model</FieldLabel>
 								<ModelCombobox
-									models={models}
+									id="agent-model"
+									kind="chat"
 									value={field.state.value}
+									models={models.map((m) => ({
+										id: m.id,
+										label: m.label,
+										detail: [modelSourceLabel(m.id), formatTokenPrice(m.price)]
+											.filter(Boolean)
+											.join(' · '),
+									}))}
+									byokModels={options.data.byokModels}
+									activeByokProviders={activeByokProviders}
 									onChange={field.handleChange}
+									modal
 								/>
 								<FieldDescription>
-									Workers AI and AI Gateway models that call tools. Prices are catalog rates, before
-									any markup your organization is charged.
+									Prices are catalog rates, before any markup your organization is charged. A model
+									on your own provider key is billed by its provider. Enter any other model ID as
+									provider/model.
 								</FieldDescription>
 								<FieldError errors={field.state.meta.errors} />
 							</Field>
@@ -217,105 +225,5 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 				</form.Subscribe>
 			</DialogFooter>
 		</form>
-	)
-}
-
-type Model = { id: string; label: string; price: { input: number; output: number } }
-
-// shadcn Combobox: Popover + Command.
-function ModelCombobox(props: { models: Model[]; value: string; onChange: (id: string) => void }) {
-	const [open, setOpen] = useState(false)
-	const [search, setSearch] = useState('')
-	const selected = props.models.find((m) => m.id === props.value)
-	const customCandidate = customModelCandidate(search, props.models)
-	return (
-		<Popover
-			open={open}
-			onOpenChange={(next) => {
-				setOpen(next)
-				if (!next) setSearch('')
-			}}
-			modal
-		>
-			<PopoverTrigger asChild>
-				<Button
-					id="agent-model"
-					variant="outline"
-					role="combobox"
-					aria-expanded={open}
-					className="w-full justify-between font-normal"
-				>
-					<span className="truncate">
-						{selected ? selected.label : props.value || 'Select a model'}
-					</span>
-					<ChevronsUpDownIcon className="shrink-0 opacity-50" />
-				</Button>
-			</PopoverTrigger>
-			<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
-				<Command>
-					<CommandInput
-						placeholder="Search or enter model ID..."
-						value={search}
-						onValueChange={setSearch}
-						className="text-base md:text-sm"
-					/>
-					<CommandList>
-						<CommandEmpty>{customCandidate ? null : 'No model found.'}</CommandEmpty>
-						{customCandidate && (
-							<CommandGroup>
-								<CommandItem
-									key={`custom:${customCandidate}`}
-									value={customCandidate}
-									keywords={[search]}
-									onSelect={() => {
-										props.onChange(customCandidate)
-										setSearch('')
-										setOpen(false)
-									}}
-								>
-									<div className="flex min-w-0 flex-1 flex-col">
-										<span className="truncate">Use custom model: {customCandidate}</span>
-										<span className="truncate text-xs text-muted-foreground">Custom model ID</span>
-									</div>
-									<CheckIcon
-										className={
-											customCandidate === props.value
-												? 'ml-auto shrink-0'
-												: 'ml-auto shrink-0 opacity-0'
-										}
-									/>
-								</CommandItem>
-							</CommandGroup>
-						)}
-						<CommandGroup>
-							{props.models.map((model) => (
-								<CommandItem
-									key={model.id}
-									value={`${model.label} ${model.id}`}
-									onSelect={() => {
-										props.onChange(model.id)
-										setOpen(false)
-									}}
-								>
-									<div className="flex min-w-0 flex-1 flex-col">
-										<span className="truncate">{model.label}</span>
-										<span className="truncate text-xs text-muted-foreground">
-											{[modelSourceLabel(model.id), formatTokenPrice(model.price)]
-												.filter(Boolean)
-												.join(' · ')}
-										</span>
-									</div>
-									<CheckIcon
-										className={
-											model.id === props.value ? 'ml-auto shrink-0' : 'ml-auto shrink-0 opacity-0'
-										}
-									/>
-								</CommandItem>
-							))}
-						</CommandGroup>
-					</CommandList>
-				</Command>
-			</PopoverContent>
-		</Popover>
 	)
 }

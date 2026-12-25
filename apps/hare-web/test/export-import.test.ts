@@ -457,5 +457,12 @@ describe('agent export/import', () => {
 		const kept = await preview()
 		expect(kept.preview.voice.sttModel).toBe(GEMINI_LIVE_STT_MODEL_ID)
 		expect(kept.notices).toEqual([])
+
+		definition.voice.tts = { model: 'google/gemini-3.8-flash-tts', speaker: 'asteria' }
+		const ownVoice = await preview()
+		expect(ownVoice.preview.voice).toMatchObject({
+			ttsModel: 'google/gemini-3.8-flash-tts',
+			speaker: 'Kore',
+		})
 	})
 })

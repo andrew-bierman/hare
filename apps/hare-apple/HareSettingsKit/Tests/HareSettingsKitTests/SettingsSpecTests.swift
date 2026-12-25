@@ -54,6 +54,21 @@ struct SettingsSpecTests {
 		#expect(bound > 30)
 	}
 
+	/// Chat and speech models can be typed in, and a new voice model resets a speaker it does not have.
+	@Test func modelPickersTakeACustomModel() throws {
+		let spec: Spec = try #require(SpecSettingsModel.convert(try example().spec))
+		for id in ["model.id", "model.fallbackId", "voice.tts.model", "voice.stt.model"] {
+			let props = try #require(spec.elements[id]?.props)
+			#expect(props["custom"]?.objectValue?["label"]?.stringValue == "Custom Model", "\(id)")
+			let values = props["options"]?.arrayValue?.compactMap { $0.objectValue?["value"]?.stringValue } ?? []
+			#expect(values.contains { $0.hasPrefix("openai/") }, "\(id)")
+		}
+		let resets = try #require(spec.elements["voice.tts.model"]?.props["resets"]?.objectValue)
+		#expect(resets["path"]?.stringValue == "/definition/voice/tts/speaker")
+		#expect(resets["options"]?.objectValue?["openai/tts-1"]?.arrayValue?.first?.stringValue == "alloy")
+		#expect(spec.elements["voice.tts.speaker"]?.props["textWhenUnlisted"]?.boolValue == true)
+	}
+
 	@Test func loadsAndStartsClean() async throws {
 		let model = await loaded(SpecClient(response: try example()))
 		#expect(model.loadError == nil)

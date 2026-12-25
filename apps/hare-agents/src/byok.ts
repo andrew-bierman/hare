@@ -20,6 +20,7 @@ import type { LanguageModelV4, LanguageModelV4CallOptions } from '@ai-sdk/provid
 import {
 	byokApiStyle,
 	type ByokProvider,
+	byokProviderLabel,
 	byokProviderOf,
 	type EffortSetting,
 	PROVIDER_DEFAULT,
@@ -64,12 +65,7 @@ export class ByokError extends Error {
 }
 
 function byokMessage(provider: ByokProvider, status: ByokFailure): string {
-	const label =
-		provider === 'minimax'
-			? 'MiniMax'
-			: provider.length > 0
-				? provider[0].toUpperCase() + provider.slice(1)
-				: 'Provider'
+	const label = byokProviderLabel(provider)
 	switch (status) {
 		case 'missing':
 			return `No ${label} API key is set for this organization. Add one in Settings, or switch to a Workers AI model.`
