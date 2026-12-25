@@ -8,6 +8,7 @@ import {
 	type HareSettingsResponse,
 	hareSettingsResponse,
 	type McpServerStatus,
+	type SubAgentMcpStatus,
 } from '@hare/definition'
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAgent } from 'agents/react'
@@ -46,6 +47,8 @@ export interface HareChatCallables {
 	cancelQueued(messageId: string): Promise<boolean>
 	getMcpStatus(): Promise<McpServerStatus[]>
 	connectMcpServer(name: string): Promise<McpServerStatus>
+	getSubAgentMcpStatus(): Promise<SubAgentMcpStatus[]>
+	connectSubAgentMcpServer(agentId: string, name: string): Promise<McpServerStatus>
 	getElicitations(): Promise<ElicitationPrompt[]>
 	answerElicitation(id: string, answer: ElicitationAnswer): Promise<void>
 	listScheduledTasks(): Promise<ScheduledTaskRow[]>
