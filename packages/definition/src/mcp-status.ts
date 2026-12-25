@@ -23,6 +23,13 @@ export interface McpServerStatus {
  */
 export type McpServerConnection = Omit<McpServerStatus, 'authUrl'>
 
+/** One sub-agent's servers, as the member's own instance of that agent sees them. */
+export interface SubAgentMcpStatus {
+	agentId: string
+	agentName: string
+	servers: McpServerStatus[]
+}
+
 /**
  * Whether the member has to do something before the agent can use this server: sign in at the
  * server, retry a failed connection, or fix a URL hare refuses. A server that is ready or still

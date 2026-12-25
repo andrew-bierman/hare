@@ -1,0 +1,172 @@
+// A sub-agent's MCP servers: the facet reaches them through the sub-agent's own member instance, which
+// is where the member signs in (from the parent's thread or the sub-agent's own).
+import { runInDurableObject } from 'cloudflare:test'
+import { env, exports } from 'cloudflare:workers'
+import { connectInstanceName } from '@hare/data/connect'
+import type { McpServerStatus, SubAgentMcpStatus } from '@hare/definition'
+import { getAgentByName } from 'agents'
+import { describe, expect, it, vi } from 'vitest'
+import {
+	call,
+	connect,
+	definition,
+	done,
+	type Frame,
+	seedAgent,
+	sendChat,
+	serveFakes,
+} from './helpers'
+import { fakeMcpServer } from './mcp-server'
+import { TOOL_CALL_PREFIX } from './stub'
+import type { HareChat as TestHareChat } from './worker'
+
+const secured = fakeMcpServer({
+	origin: 'https://sub-oauth-mcp.test',
+	toolName: 'secure_ping',
+	oauth: true,
+})
+serveFakes([secured])
+
+const TOOL = 'tool_secure_secure_ping'
+
+const agent = (agentId: string) =>
+	getAgentByName(
+		env.HareChat as unknown as DurableObjectNamespace<TestHareChat>,
+		connectInstanceName(agentId, 'user-1'),
+	)
+
+async function seedPair(approval: 'auto' | 'always' | 'never' = 'always') {
+	const helper = await seedAgent(
+		definition({
+			tools: { toolSearch: false },
+			mcp: { servers: [{ name: 'secure', url: secured.url, approval }] },
+		}),
+	)
+	await env.DB.prepare('update agents set name = ? where id = ?').bind('Helper', helper).run()
+	const parent = await seedAgent(
+		definition({ subAgents: { agents: [{ agentId: helper, mode: 'wait' }] } }),
+	)
+	return { helper, parent }
+}
+
+/** Completes the OAuth redirect the sign-in URL asks for, the way the provider would. */
+async function signIn(authUrl: string | null | undefined) {
+	const url = new URL(authUrl ?? '')
+	const callback = new URL(url.searchParams.get('redirect_uri') ?? '')
+	callback.searchParams.set('code', 'test-code')
+	callback.searchParams.set('state', url.searchParams.get('state') ?? '')
+	expect((await exports.default.fetch(callback)).status).toBe(200)
+}
+
+function toolCallIdIn(frames: Frame[], request: string): string {
+	for (const { type, id, body } of frames) {
+		if (type !== 'cf_agent_use_chat_response' || id !== request) continue
+		if (typeof body !== 'string' || !body) continue
+		const chunk = JSON.parse(body) as { type: string; toolCallId?: string }
+		if (chunk.type === 'tool-input-available' && chunk.toolCallId) return chunk.toolCallId
+	}
+	throw new Error('No tool call was streamed')
+}
+
+/** Has the parent delegate `task` and returns what the sub-agent's model was offered. */
+async function delegate(options: {
+	parent: string
+	socket: Awaited<ReturnType<typeof connect>>
+	task: string
+}) {
+	const { parent, socket, task } = options
+	const { request } = sendChat(
+		socket.ws,
+		`${TOOL_CALL_PREFIX}ask_helper:${JSON.stringify({ task })}`,
+	)
+	await done(socket.frames, request)
+	const turn = await (
+		await agent(parent)
+	).lastTurnToolsOfForTest(`agent-tool:${toolCallIdIn(socket.frames, request)}`)
+	return turn?.tools ?? []
+}
+
+describe('a sub-agent with an OAuth MCP server', () => {
+	it('offers the sign-in in the parent thread, then calls the tool on its own instance', async () => {
+		const { helper, parent } = await seedPair()
+		const socket = await connect(parent)
+
+		const [waiting] = await call<SubAgentMcpStatus[]>(socket.ws, 'getSubAgentMcpStatus')
+		expect(waiting).toMatchObject({
+			agentId: helper,
+			agentName: 'Helper',
+			servers: [{ name: 'secure', state: 'authenticating' }],
+		})
+		// The parent's own servers are unchanged: it has none.
+		expect(await call(socket.ws, 'getMcpStatus')).toEqual([])
+
+		// Before the sign-in the delegated task still runs, without the tool.
+		expect(await delegate({ parent, socket, task: 'hello' })).not.toContain(TOOL)
+
+		const started = await call<McpServerStatus>(socket.ws, 'connectSubAgentMcpServer', [
+			helper,
+			'secure',
+		])
+		await signIn(started.authUrl)
+		await vi.waitFor(async () => {
+			const [now] = await call<SubAgentMcpStatus[]>(socket.ws, 'getSubAgentMcpStatus')
+			expect(now?.servers[0]?.state).toBe('ready')
+		})
+
+		const before = secured.toolCalls.length
+		expect(await delegate({ parent, socket, task: `${TOOL_CALL_PREFIX}${TOOL}:{}` })).toContain(
+			TOOL,
+		)
+		expect(secured.toolCalls.slice(before)).toEqual(['secure_ping'])
+		// The token stays with the sub-agent's member instance; neither the parent nor the facet holds one.
+		expect(await (await agent(helper)).mcpServerIdsForTest()).toEqual(['secure'])
+		expect(await (await agent(parent)).mcpServerIdsForTest()).toEqual([])
+		socket.ws.close()
+	}, 30_000)
+
+	it('keeps a server set to never from its facet, and refuses a direct call', async () => {
+		const { helper, parent } = await seedPair('never')
+		const owner = await agent(helper)
+		await signIn((await owner.connectMcpServer('secure')).authUrl)
+		await vi.waitFor(async () => expect((await owner.getMcpStatus())[0]?.state).toBe('ready'))
+
+		const socket = await connect(parent)
+		expect(await delegate({ parent, socket, task: 'hello' })).not.toContain(TOOL)
+		socket.ws.close()
+
+		// Asserted inside the object: a rejected RPC is also reported as an unhandled rejection.
+		await runInDurableObject(owner, async (instance) => {
+			expect(await instance.listMcpToolDescriptors('org-1')).toEqual([])
+			await expect(
+				instance.callMcpTool('org-1', { serverId: 'secure', name: 'secure_ping', args: {} }),
+			).rejects.toThrow('not available')
+			await expect(instance.listMcpToolDescriptors('another-org')).rejects.toThrow(
+				'Agent not found',
+			)
+		})
+	}, 30_000)
+
+	it('withholds a tool that would ask for approval, since a sub-agent has nobody to ask', async () => {
+		// `auto` asks for a tool its server does not mark read-only.
+		const { helper, parent } = await seedPair('auto')
+		const owner = await agent(helper)
+		await signIn((await owner.connectMcpServer('secure')).authUrl)
+		await vi.waitFor(async () => expect((await owner.getMcpStatus())[0]?.state).toBe('ready'))
+
+		const socket = await connect(parent)
+		expect(await delegate({ parent, socket, task: 'hello' })).not.toContain(TOOL)
+		socket.ws.close()
+	}, 30_000)
+
+	it('refuses a sign-in for an agent that is not one of the sub-agents', async () => {
+		const { parent } = await seedPair()
+		const stranger = await seedAgent(
+			definition({ mcp: { servers: [{ name: 'secure', url: secured.url }] } }),
+		)
+		const socket = await connect(parent)
+		await expect(call(socket.ws, 'connectSubAgentMcpServer', [stranger, 'secure'])).rejects.toThrow(
+			'sub-agents',
+		)
+		socket.ws.close()
+	})
+})

@@ -65,6 +65,7 @@ import {
 	type ModelProviderOptions,
 	type ModelSampling,
 	modelProviderOf,
+	type SubAgentMcpStatus,
 	type SubAgentMode,
 	mcpUrlProblem,
 	parseElicitation,
@@ -72,6 +73,7 @@ import {
 	PROVIDER_DEFAULT,
 	parseDefinition,
 } from '@hare/definition'
+import { connectInstanceName } from '@hare/data/connect'
 import {
 	API_CHANNEL,
 	answeringModel,
@@ -119,7 +121,13 @@ import {
 	usageOf,
 	VOICE_TURN_INSTRUCTIONS,
 } from '@hare/kit'
-import { type Connection, type ConnectionContext, callable, type Schedule } from 'agents'
+import {
+	type Connection,
+	type ConnectionContext,
+	callable,
+	getAgentByName,
+	type Schedule,
+} from 'agents'
 import {
 	type AgentToolLifecycleResult,
 	type AgentToolRunInfo,
@@ -195,6 +203,7 @@ import { geminiFileSlicingMiddleware } from './google-file-slicing'
 import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 import { kitesurfTool } from './kitesurf'
 import { ByokTTS, byokTranscription, UtteranceSTT } from './speech'
+import { type McpOwner, type McpToolDescriptor, mcpToolKey, proxiedMcpTools } from './subagent-mcp'
 import { MemberWorkflowRuns, type StartRunInput, WORKFLOW_BINDING } from './workflows/member-runs'
 import { eventInput } from './workflows/triggers'
 
@@ -249,11 +258,6 @@ export function turnOriginFor(input: {
 		return 'user'
 	}
 	return 'user'
-}
-
-/** The name the Agents SDK gives an MCP server's tool. */
-function mcpToolKey(entry: { serverId: string; name: string }) {
-	return `tool_${entry.serverId.replace(/-/g, '')}_${entry.name}`
 }
 
 /** Why an API run was refused before any model call. */
@@ -347,6 +351,12 @@ const isApiChannel = (channel: string | undefined) =>
 	channel === API_CHANNEL || channel === API_EVENT_CHANNEL
 
 type ReminderPayload = { description: string }
+
+/** What a failed MCP tool call said. */
+function toolErrorText(result: { content?: unknown }) {
+	const [first] = (result.content ?? []) as Array<{ type: string; text?: string }>
+	return (first?.type === 'text' && first.text) || 'Tool call failed'
+}
 
 /** The OAuth popup closes itself; the settings page learns the outcome from the MCP update broadcast. */
 const OAUTH_DONE_PAGE =
@@ -788,6 +798,8 @@ export class HareChat extends VoiceThink<Env> {
 	/** Cached identity when this instance runs as a sub-agent child facet. */
 	#subAgentIdentity: SubAgentIdentity | undefined
 	#subAgentTableReady = false
+	/** In a sub-agent facet: this turn's MCP tools, served by the sub-agent's own member instance. */
+	#proxiedMcp: { descriptors: McpToolDescriptor[]; tools: ToolSet } = { descriptors: [], tools: {} }
 	/** Loaded summaries of declared sub-agents for a top-level parent. */
 	#subAgents = new Map<string, SubAgentSummary>()
 	/** Cached OTLP tracing instance and its config key, recreated only when tracing settings change. */
@@ -2007,10 +2019,7 @@ export class HareChat extends VoiceThink<Env> {
 				{ serverId, name: tool, arguments: input as Record<string, unknown> },
 				{ signal, timeout: ELICITATION_TIMEOUT_MS + 60_000 },
 			)
-			if (result.isError) {
-				const [first] = result.content as Array<{ type: string; text?: string }>
-				throw new Error((first?.type === 'text' && first.text) || 'Tool call failed')
-			}
+			if (result.isError) throw new Error(toolErrorText(result))
 			return result
 		} catch (error) {
 			// A call that ended (timed out, say) takes its prompt with it.
@@ -2125,6 +2134,8 @@ export class HareChat extends VoiceThink<Env> {
 	 * The OAuth callback returns to hare-web's origin, which passes `/agents/*` here.
 	 */
 	async #reconcileMcp(def: AgentDefinition, organizationId: string) {
+		// A facet holds no connections or tokens of its own (see subagent-mcp.ts).
+		if (this.#readSubAgentIdentity()) return
 		// One at a time, so a turn and the settings page never add the same server twice.
 		const run = this.#mcpSync.then(() => this.#syncMcp(def, organizationId))
 		this.#mcpSync = run.catch(() => undefined)
@@ -2230,6 +2241,101 @@ export class HareChat extends VoiceThink<Env> {
 			if (present[name] && (this.#mcpFingerprint(name) ?? 'none') !== want.fingerprint)
 				this.#setMcpFingerprint(name, want.fingerprint)
 		}
+	}
+
+	/** Connects the definition's servers, waiting at most `mcp.connectTimeoutMs` for them to be ready. */
+	async #readyMcp(def: AgentDefinition, organizationId: string) {
+		await this.#reconcileMcp(def, organizationId)
+		if (def.mcp.connectTimeoutMs > 0 && def.mcp.servers.length > 0)
+			await this.mcp.waitForConnections({ timeout: def.mcp.connectTimeoutMs })
+	}
+
+	/** This instance's MCP tools; a sub-agent facet's come from its own member instance. */
+	#mcpToolSet(): ToolSet {
+		return this.#readSubAgentIdentity() ? this.#proxiedMcp.tools : this.mcp.getAITools()
+	}
+
+	#mcpEntries(): Array<{ serverId: string; name: string; annotations?: McpToolAnnotations }> {
+		return this.#readSubAgentIdentity() ? this.#proxiedMcp.descriptors : this.mcp.listTools()
+	}
+
+	/** The top-level instance holding one of this member's agents' MCP servers. */
+	#memberInstance(options: { agentId: string; userId: string }) {
+		return getAgentByName(this.env.HareChat, connectInstanceName(options.agentId, options.userId))
+	}
+
+	/**
+	 * Fetches a facet's MCP tools from the sub-agent's own member instance. A failure leaves the turn
+	 * without them rather than failing the delegated task.
+	 */
+	async #loadProxiedMcp(sub: SubAgentIdentity, def: AgentDefinition) {
+		this.#proxiedMcp = { descriptors: [], tools: {} }
+		if (def.mcp.servers.length === 0) return
+		try {
+			const stub = await this.#memberInstance({ agentId: sub.subAgentId, userId: sub.userId })
+			const owner = stub as unknown as McpOwner
+			const descriptors = await owner.listMcpToolDescriptors(sub.orgId)
+			const tools = proxiedMcpTools({
+				descriptors,
+				call: (input) => owner.callMcpTool(sub.orgId, input),
+			})
+			this.#proxiedMcp = { descriptors, tools }
+		} catch (error) {
+			console.error(`Sub-agent ${sub.subAgentId} could not reach its MCP servers`, error)
+		}
+	}
+
+	/** Loads this top-level instance for a facet's request, checked against the facet's org. */
+	async #loadForFacet(orgId: string): Promise<Loaded> {
+		if (this.#readSubAgentIdentity())
+			throw new Error('MCP servers are served by top-level instances')
+		const loaded = await this.#load()
+		if (loaded.row.organizationId !== orgId) throw new Error('Agent not found')
+		await this.#readyMcp(loaded.def, orgId)
+		return loaded
+	}
+
+	/**
+	 * For a sub-agent facet, over Durable Object RPC only: the tools of this member's connected servers.
+	 * Deliberately not `@callable()`.
+	 */
+	async listMcpToolDescriptors(orgId: string): Promise<McpToolDescriptor[]> {
+		const { def } = await this.#loadForFacet(orgId)
+		const offered = new Set(
+			def.mcp.servers
+				.filter((s) => s.approval !== 'never' && !this.#mcpProblem(s.url))
+				.map((s) => s.name),
+		)
+		return this.mcp
+			.listTools()
+			.filter((t) => offered.has(t.serverId))
+			.map(({ serverId, name, title, description, inputSchema, annotations }) => ({
+				serverId,
+				name,
+				title: title ?? annotations?.title,
+				description,
+				inputSchema,
+				annotations,
+			}))
+	}
+
+	/**
+	 * Runs one MCP tool for a sub-agent facet. Not `@callable()`: a browser must not get around the
+	 * approval decision the facet makes before calling.
+	 */
+	async callMcpTool(
+		orgId: string,
+		{ serverId, name, args }: { serverId: string; name: string; args: Record<string, unknown> },
+	) {
+		const { def } = await this.#loadForFacet(orgId)
+		const server = def.mcp.servers.find((s) => s.name === serverId)
+		if (!server || server.approval === 'never' || this.#mcpProblem(server.url))
+			throw new Error(`MCP server ${serverId} is not available`)
+		if (server.elicitation !== 'off')
+			return this.#callElicitingTool({ serverId, tool: name, input: args })
+		const result = await this.mcp.callTool({ serverId, name, arguments: args })
+		if (result.isError) throw new Error(toolErrorText(result))
+		return result
 	}
 
 	/**
@@ -2348,12 +2454,12 @@ export class HareChat extends VoiceThink<Env> {
 	): Pick<TurnConfig, 'tools' | 'activeTools' | 'instructions'> {
 		const own = this.#definitionTools(def)
 		// Read after reconciling, so a server the definition dropped offers nothing this turn.
-		const mcp: ToolSet = this.mcp.getAITools()
+		const mcp: ToolSet = { ...this.#mcpToolSet() }
 		const mcpMeta = new Map<
 			string,
 			{ serverId: string; tool: string; annotations?: McpToolAnnotations }
 		>()
-		for (const entry of this.mcp.listTools()) {
+		for (const entry of this.#mcpEntries()) {
 			const key = mcpToolKey(entry)
 			mcpMeta.set(key, {
 				serverId: entry.serverId,
@@ -2455,24 +2561,30 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
-	/** How each tool may run under a definition: built-in groups by name, MCP tools by server and annotations. */
+	/**
+	 * How each tool may run under a definition: built-in groups by name, MCP tools by server and annotations.
+	 * A sub-agent has nobody to ask, and a run that waits for approval ends with no answer, so there a tool
+	 * that would ask is withheld.
+	 */
 	#approvalResolver(def: AgentDefinition) {
 		const mcpMeta = new Map<string, { serverId: string; annotations?: McpToolAnnotations }>()
-		for (const entry of this.mcp.listTools()) {
+		for (const entry of this.#mcpEntries()) {
 			const key = mcpToolKey(entry)
 			mcpMeta.set(key, {
 				serverId: entry.serverId,
 				annotations: entry.annotations,
 			})
 		}
+		const unattended = this.#readSubAgentIdentity() !== undefined
 		return (name: string) => {
 			const meta = mcpMeta.get(name)
-			return approvalFor({
+			const mode = approvalFor({
 				def,
 				toolName: name,
 				mcpServerId: meta?.serverId,
 				mcpAnnotations: meta?.annotations,
 			})
+			return mode === 'ask' && unattended ? 'never' : mode
 		}
 	}
 
@@ -2584,9 +2696,7 @@ export class HareChat extends VoiceThink<Env> {
 			if (this.#approvalResolver(def)(CODE_EXECUTION_TOOL_NAME) === 'never')
 				return 'Code execution is turned off for this agent.'
 			await this.#assertCanSpend('user')
-			await this.#reconcileMcp(def, row.organizationId)
-			if (def.mcp.connectTimeoutMs > 0 && def.mcp.servers.length > 0)
-				await this.mcp.waitForConnections({ timeout: def.mcp.connectTimeoutMs })
+			await this.#readyMcp(def, row.organizationId)
 			const code = this.#codeExecution(def, 'user')
 			if (!code) return 'Code execution is not available here.'
 			return approvalProblem(await code.runtime.pending(executionId), seq)
@@ -2639,6 +2749,19 @@ export class HareChat extends VoiceThink<Env> {
 		return tools
 	}
 
+	/** The declared sub-agents a top-level parent may delegate to. */
+	#usableSubAgents({ def, row }: Loaded) {
+		return def.subAgents.agents.flatMap((entry) => {
+			const summary = this.#subAgents.get(entry.agentId)
+			return entry.agentId !== row.agentId &&
+				summary &&
+				summary.organizationId === row.organizationId &&
+				summary.status !== 'suspended'
+				? [{ entry, summary }]
+				: []
+		})
+	}
+
 	/**
 	 * One tool per declared sub-agent (depth 1). The target id, parent id, user id, and org id are bound
 	 * from the parent's loaded definition and identity — never taken from model input.
@@ -2653,16 +2776,7 @@ export class HareChat extends VoiceThink<Env> {
 		})
 		const tools: ToolSet = {}
 		const used = new Set<string>()
-		for (const entry of def.subAgents.agents) {
-			if (entry.agentId === loaded.row.agentId) continue
-			const summary = this.#subAgents.get(entry.agentId)
-			if (
-				!summary ||
-				summary.organizationId !== loaded.row.organizationId ||
-				summary.status === 'suspended'
-			) {
-				continue
-			}
+		for (const { entry, summary } of this.#usableSubAgents(loaded)) {
 			const baseName = `ask_${subAgentSlug(summary.name, summary.agentId)}`
 			let toolName = baseName
 			for (let n = 2; used.has(toolName); n++) toolName = `${baseName}_${n}`
@@ -3519,9 +3633,9 @@ export class HareChat extends VoiceThink<Env> {
 			}
 			this.#logRun((db) => startAgentRun(db, run))
 		}
-		await this.#reconcileMcp(def, row.organizationId)
-		if (def.mcp.connectTimeoutMs > 0 && def.mcp.servers.length > 0)
-			await this.mcp.waitForConnections({ timeout: def.mcp.connectTimeoutMs })
+		const sub = this.#readSubAgentIdentity()
+		if (sub) await this.#loadProxiedMcp(sub, def)
+		else await this.#readyMcp(def, row.organizationId)
 		const config = await super.beforeTurn(ctx)
 		const tools = this.#turnTools(ctx, def, config?.activeTools, origin)
 		const nonChat = isNonChatTurn({
@@ -3658,7 +3772,7 @@ export class HareChat extends VoiceThink<Env> {
 			ctx.toolName === 'call_tool' && typeof target === 'string' && target in this.#reachable
 				? target
 				: ctx.toolName
-		const mcp = this.mcp.listTools().find((entry) => mcpToolKey(entry) === name)
+		const mcp = this.#mcpEntries().find((entry) => mcpToolKey(entry) === name)
 		const [server, tool] = mcp ? [mcp.serverId, mcp.name] : ['', name]
 		const counts = this.#toolCounts.get(turn) ?? []
 		this.#toolCounts.set(turn, counts)
@@ -4311,6 +4425,46 @@ export class HareChat extends VoiceThink<Env> {
 			)
 		}
 		return this.#mcpStatus(def).find((s) => s.name === name) ?? status
+	}
+
+	/**
+	 * This member's connection to each sub-agent's MCP servers, so the parent's chat can offer the sign-in.
+	 * Each status comes from the sub-agent's own member instance, which keeps the connection and token.
+	 */
+	@callable()
+	async getSubAgentMcpStatus(): Promise<SubAgentMcpStatus[]> {
+		if (this.#readSubAgentIdentity()) return []
+		const loaded = await this.#load()
+		const { userId } = this.#identity()
+		const db = createDb(this.env.DB)
+		const results = await Promise.all(
+			this.#usableSubAgents(loaded).map(async ({ summary }) => {
+				try {
+					const row = await loadAgentTurn(db, summary.agentId)
+					// Without servers there is nothing to sign in to, so the instance is left asleep.
+					if (!row?.definition || parseDefinition(row.definition).mcp.servers.length === 0)
+						return []
+					const owner = await this.#memberInstance({ agentId: summary.agentId, userId })
+					const servers: McpServerStatus[] = await owner.getMcpStatus()
+					return [{ agentId: summary.agentId, agentName: summary.name, servers }]
+				} catch (error) {
+					console.error(`Sub-agent ${summary.agentId} MCP status is unavailable`, error)
+					return []
+				}
+			}),
+		)
+		return results.flat()
+	}
+
+	/** `connectMcpServer` for one of a sub-agent's servers. */
+	@callable()
+	async connectSubAgentMcpServer(agentId: string, name: string): Promise<McpServerStatus> {
+		if (this.#readSubAgentIdentity()) throw new Error('A sub-agent has no sub-agents')
+		const loaded = await this.#load()
+		if (!this.#usableSubAgents(loaded).some(({ summary }) => summary.agentId === agentId))
+			throw new Error('Not one of this agent’s sub-agents')
+		const owner = await this.#memberInstance({ agentId, userId: this.#identity().userId })
+		return owner.connectMcpServer(name)
 	}
 
 	/** Stored messages newest first, including those a compaction summary covers. */

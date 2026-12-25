@@ -1,7 +1,7 @@
 // This member's connection to an agent's MCP servers, and what to do about the ones that need it.
 // The sign-in URL comes from the Agents SDK's own client state (`getMcpServers().servers[].auth_url`),
 // which the SDK broadcasts to writable sockets only; the result of a sign-in arrives as an MCP update.
-import { mcpNeedsAction, type McpServerStatus } from '@hare/definition'
+import { mcpNeedsAction, type McpServerStatus, type SubAgentMcpStatus } from '@hare/definition'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { PlugIcon, XIcon } from 'lucide-react'
 import { useState } from 'react'
@@ -36,17 +36,33 @@ function stateText(status: McpServerStatus) {
 
 /**
  * A saved server's state for this member, with Connect while it waits for sign-in. The sign-in opens in a
- * popup that closes itself; the result arrives as an MCP update broadcast.
+ * popup that closes itself; the result arrives as an MCP update broadcast. `subAgentId` marks a
+ * sub-agent's server, which is retried on that sub-agent and re-read rather than broadcast here.
  */
-export function McpConnection({ status }: { status: McpServerStatus }) {
+export function McpConnection({
+	status,
+	subAgentId,
+}: {
+	status: McpServerStatus
+	subAgentId?: string
+}) {
 	const hare = useHareAgent()
 	const queryClient = useQueryClient()
 	const retry = useMutation({
-		mutationFn: () => hare.agent.stub.connectMcpServer(status.name),
-		onSuccess: (next) =>
+		mutationFn: () =>
+			subAgentId
+				? hare.agent.stub.connectSubAgentMcpServer(subAgentId, status.name)
+				: hare.agent.stub.connectMcpServer(status.name),
+		onSuccess: (next) => {
+			if (subAgentId) {
+				return queryClient.invalidateQueries({
+					queryKey: callQuery(hare, 'getSubAgentMcpStatus').queryKey,
+				})
+			}
 			queryClient.setQueryData<McpServerStatus[]>(callQuery(hare, 'getMcpStatus').queryKey, (all) =>
 				all?.map((s) => (s.name === next.name ? next : s)),
-			),
+			)
+		},
 		onError: (error) => toast.error(error.message),
 	})
 	switch (status.state) {
@@ -93,10 +109,47 @@ export function McpConnection({ status }: { status: McpServerStatus }) {
 	}
 }
 
+/** One server the member still has to act on, on this agent or on one of its sub-agents. */
+export interface McpNoticeRow {
+	status: McpServerStatus
+	subAgent?: { id: string; name: string }
+}
+
+/** This agent's servers needing action, then each sub-agent's. */
+export function mcpNoticeRows({
+	own,
+	subAgents,
+}: {
+	own: McpServerStatus[]
+	subAgents: SubAgentMcpStatus[]
+}): McpNoticeRow[] {
+	return [
+		...own.filter(mcpNeedsAction).map((status) => ({ status })),
+		...subAgents.flatMap(({ agentId, agentName, servers }) =>
+			servers
+				.filter(mcpNeedsAction)
+				.map((status) => ({ status, subAgent: { id: agentId, name: agentName } })),
+		),
+	]
+}
+
+/**
+ * How often to re-read sub-agent servers: a sign-in finishing there is broadcast to that agent's sockets,
+ * not this one, so it is polled while any of them is unfinished.
+ */
+export function subAgentMcpRefetchInterval(subAgents: SubAgentMcpStatus[] | undefined) {
+	const unfinished = subAgents?.some(({ servers }) =>
+		servers.some((s) => s.state !== 'ready' && s.state !== 'rejected'),
+	)
+	return unfinished ? 5_000 : false
+}
+
 /** What the notice is about: the servers needing action and why, so a new problem shows it again. */
-export function mcpNoticeSignature(needing: Pick<McpServerStatus, 'name' | 'state'>[]): string {
-	return needing
-		.map((status) => `${status.name}:${status.state}`)
+export function mcpNoticeSignature(rows: McpNoticeRow[]): string {
+	return rows
+		.map(({ status, subAgent }) =>
+			[subAgent?.id, status.name, status.state].filter(Boolean).join(':'),
+		)
 		.sort()
 		.join('|')
 }
@@ -131,8 +184,12 @@ function writeDismissed(options: { agentId: string; signature: string }) {
 export function McpConnectionsNotice() {
 	const hare = useHareAgent()
 	const { data } = useQuery(callQuery(hare, 'getMcpStatus'))
+	const { data: subAgents } = useQuery({
+		...callQuery(hare, 'getSubAgentMcpStatus'),
+		refetchInterval: (query) => subAgentMcpRefetchInterval(query.state.data),
+	})
 	const [dismissed, setDismissed] = useState<string | null>(null)
-	const needing = (data ?? []).filter(mcpNeedsAction)
+	const needing = mcpNoticeRows({ own: data ?? [], subAgents: subAgents ?? [] })
 	if (needing.length === 0) return null
 	const signature = mcpNoticeSignature(needing)
 	if (signature === (dismissed ?? readDismissed(hare.agentId))) return null
@@ -161,14 +218,16 @@ export function McpConnectionsNotice() {
 			</AlertTitle>
 			<AlertDescription>
 				<ItemGroup className="gap-2">
-					{needing.map((status) => (
-						<Item key={status.name} variant="outline" size="sm">
+					{needing.map(({ status, subAgent }) => (
+						<Item key={`${subAgent?.id ?? ''}:${status.name}`} variant="outline" size="sm">
 							<ItemContent className="min-w-0">
-								<ItemTitle>{status.name}</ItemTitle>
+								<ItemTitle>
+									{subAgent ? `${subAgent.name} · ${status.name}` : status.name}
+								</ItemTitle>
 								<ItemDescription className="break-words">{stateText(status)}</ItemDescription>
 							</ItemContent>
 							<ItemActions>
-								<McpConnection status={status} />
+								<McpConnection status={status} subAgentId={subAgent?.id} />
 							</ItemActions>
 						</Item>
 					))}
