@@ -79,6 +79,47 @@ struct ContractTests {
 		try Self.check(SaveVersionResponse.self, "saveVersion", sample: SaveVersionResponse(versionId: "v", versionNumber: 2))
 	}
 
+	@Test func activityMatchesTheSchema() throws {
+		let run = ActivityRun(
+			id: "r", agentId: "a", agentName: "n", trigger: .subAgent, status: .interrupted, model: "m",
+			startedAt: 1, endedAt: 2, durationMs: 1, tokens: 3, toolCalls: 1, toolFailures: 1)
+		try Self.check(Activity.self, "activity", sample: Activity(
+			live: [run], recent: [run],
+			totals: .init(runs: 1, completed: 1, medianDurationMs: 1),
+			topAgents: [.init(agentId: "a", agentName: "n", runs: 1, failed: 0, tokens: 3, lastRunAt: 1)],
+			tools: [.init(tool: "t", server: "s", calls: 1, failures: 0)],
+			triggers: [
+				.init(
+					agentId: "a", agentName: "n", kind: .webhook, runs: 1, failed: 0, lastRunAt: 1, enabled: true,
+					lastDelivery: .duplicate),
+			],
+			daily: [.init(date: "2026-12-25", runs: 1, failed: 0, tokens: 3)]
+		))
+	}
+
+	/// Unknown values decode, so a new one in the contract would only show up here. `==` compares raw values,
+	/// which are equal either way, so this matches the case itself.
+	@Test func activityEnumsCoverTheSchema() throws {
+		func values(_ list: String, _ field: String) throws -> [String] {
+			let lists = try #require(try Self.response("activity")["properties"] as? [String: Any])
+			let items = try #require((lists[list] as? [String: Any])?["items"] as? [String: Any])
+			let node = try #require((items["properties"] as? [String: Any])?[field] as? [String: Any])
+			return try #require(SchemaInstance.branch(node, for: "string")["enum"] as? [String])
+		}
+		for value in try values("recent", "trigger") + values("triggers", "kind") {
+			if case .unknown = RunTrigger(rawValue: value) { Issue.record("trigger \(value)") }
+			#expect(RunTrigger(rawValue: value).rawValue == value)
+		}
+		for value in try values("recent", "status") {
+			if case .unknown = RunStatus(rawValue: value) { Issue.record("status \(value)") }
+			#expect(RunStatus(rawValue: value).rawValue == value)
+		}
+		for value in try values("triggers", "lastDelivery") {
+			if case .unknown = WebhookDelivery(rawValue: value) { Issue.record("delivery \(value)") }
+			#expect(WebhookDelivery(rawValue: value).rawValue == value)
+		}
+	}
+
 	@Test func catalogKindsCoverTheSchema() throws {
 		let kinds = try #require(((try Self.response("catalog")["properties"] as? [String: Any])?["kind"] as? [String: Any])?["enum"] as? [String])
 		#expect(Set(kinds) == Set(CatalogKind.allCases.map(\.rawValue)))

@@ -1,0 +1,171 @@
+import Foundation
+
+/// How activity reads on screen: rates, durations, counts, and one-line details.
+public enum ActivityFormat {
+	/// `part` of `whole`, or nil when there is nothing to take a share of.
+	public static func rate(_ part: Int, of whole: Int) -> Double? {
+		whole > 0 ? min(max(Double(part) / Double(whole), 0), 1) : nil
+	}
+
+	/// "94.5%". A share that isn't quite none or all never rounds to "0%" or "100%".
+	public static func percent(_ rate: Double, locale: Locale = .autoupdatingCurrent) -> String {
+		let style = FloatingPointFormatStyle<Double>.Percent(locale: locale).precision(.fractionLength(0...1))
+		if rate > 0, rate < 0.001 { return "<" + 0.001.formatted(style) }
+		if rate < 1, rate > 0.999 { return ">" + 0.999.formatted(style) }
+		return rate.formatted(style)
+	}
+
+	/// "850 ms", "4.2 s", "42 s", "3 min 5 s", "2 h 10 min".
+	public static func duration(milliseconds: Int, locale: Locale = .autoupdatingCurrent) -> String {
+		let ms = max(milliseconds, 0)
+		if ms < 1000 { return "\(ms) ms" }
+		if ms < 9950 {
+			let style = FloatingPointFormatStyle<Double>(locale: locale).precision(.fractionLength(0...1))
+			return "\((Double(ms) / 1000).formatted(style)) s"
+		}
+		let seconds = (ms + 500) / 1000
+		if seconds < 60 { return "\(seconds) s" }
+		if seconds < 3600 { return joined("\(seconds / 60) min", seconds % 60, "s") }
+		return joined("\(seconds / 3600) h", seconds % 3600 / 60, "min")
+	}
+
+	private static func joined(_ first: String, _ rest: Int, _ unit: String) -> String {
+		rest == 0 ? first : "\(first) \(rest) \(unit)"
+	}
+
+	/// "950", "12K", "1.2M".
+	public static func compact(_ count: Int, locale: Locale = .autoupdatingCurrent) -> String {
+		count.formatted(IntegerFormatStyle<Int>(locale: locale).notation(.compactName))
+	}
+
+	/// "1 run", "1,204 runs".
+	public static func count(_ count: Int, _ noun: String, locale: Locale = .autoupdatingCurrent) -> String {
+		"\(count.formatted(IntegerFormatStyle<Int>(locale: locale))) \(noun)\(count == 1 ? "" : "s")"
+	}
+
+	/// A live run: "Chat · 3 tool calls".
+	public static func liveDetail(_ run: ActivityRun, locale: Locale = .autoupdatingCurrent) -> String {
+		line([run.trigger.label, count(run.toolCalls, "tool call", locale: locale)])
+	}
+
+	/// A finished run: "Failed · Webhook · 4.2 s · 1 tool failure".
+	public static func recentDetail(_ run: ActivityRun, locale: Locale = .autoupdatingCurrent) -> String {
+		line([
+			run.status.label, run.trigger.label,
+			run.durationMs.map { duration(milliseconds: $0, locale: locale) },
+			run.toolFailures > 0 ? count(run.toolFailures, "tool failure", locale: locale) : nil,
+		])
+	}
+
+	/// "18 runs · 2 failed · 120K tokens".
+	public static func detail(_ agent: Activity.TopAgent, locale: Locale = .autoupdatingCurrent) -> String {
+		line([
+			count(agent.runs, "run", locale: locale), failed(agent.failed, locale: locale),
+			"\(compact(agent.tokens, locale: locale)) tokens",
+		])
+	}
+
+	/// "40 calls · 2.5% failed".
+	public static func detail(_ tool: Activity.Tool, locale: Locale = .autoupdatingCurrent) -> String {
+		line([
+			count(tool.calls, "call", locale: locale),
+			tool.failureRate.map { $0 == 0 ? "No failures" : "\(percent($0, locale: locale)) failed" },
+		])
+	}
+
+	/// "Webhook · Off · 4 runs · 1 failed · Last delivery rejected".
+	public static func detail(_ trigger: Activity.Trigger, locale: Locale = .autoupdatingCurrent) -> String {
+		line([
+			trigger.kind.label, trigger.isOff ? "Off" : nil,
+			trigger.runs == 0 ? "No runs" : count(trigger.runs, "run", locale: locale),
+			failed(trigger.failed, locale: locale), trigger.lastDelivery?.label,
+		])
+	}
+
+	/// The calendar day of a `YYYY-MM-DD` key, at noon so no timezone or DST change moves it to a neighbour.
+	public static func day(_ key: String, calendar: Calendar = .autoupdatingCurrent) -> Date? {
+		let parts = key.split(separator: "-").compactMap { Int($0) }
+		guard parts.count == 3 else { return nil }
+		// The key is a Gregorian date, whatever calendar the member uses.
+		var gregorian = Calendar(identifier: .gregorian)
+		gregorian.timeZone = calendar.timeZone
+		return gregorian.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
+	}
+
+	private static func failed(_ count: Int, locale: Locale) -> String? {
+		count > 0 ? "\(count.formatted(IntegerFormatStyle<Int>(locale: locale))) failed" : nil
+	}
+
+	private static func line(_ parts: [String?]) -> String {
+		parts.compactMap { $0 }.joined(separator: " · ")
+	}
+
+	/// A server's identifier as words: "batch_job" → "Batch job".
+	fileprivate static func words(_ identifier: String) -> String {
+		let words = identifier.replacingOccurrences(of: "_", with: " ")
+		return words.isEmpty ? "Unknown" : words.prefix(1).uppercased() + words.dropFirst()
+	}
+}
+
+extension RunTrigger {
+	public var label: String {
+		switch self {
+		case .chat: "Chat"
+		case .voice: "Voice"
+		case .api: "API"
+		case .schedule: "Schedule"
+		case .webhook: "Webhook"
+		case .subAgent: "Sub-agent"
+		case .unknown(let value): ActivityFormat.words(value)
+		}
+	}
+
+	/// An SF Symbol name.
+	public var symbol: String {
+		switch self {
+		case .chat: "bubble.left"
+		case .voice: "waveform"
+		case .api: "chevron.left.forwardslash.chevron.right"
+		case .schedule: "calendar.badge.clock"
+		case .webhook: "bolt.horizontal"
+		case .subAgent: "arrow.triangle.branch"
+		case .unknown: "questionmark.circle"
+		}
+	}
+}
+
+extension RunStatus {
+	public var label: String {
+		switch self {
+		case .running: "Running"
+		case .completed: "Completed"
+		case .error: "Failed"
+		case .aborted: "Stopped"
+		case .interrupted: "Interrupted"
+		case .unknown(let value): ActivityFormat.words(value)
+		}
+	}
+
+	/// An SF Symbol name; each status has its own shape, so none is told by color alone.
+	public var symbol: String {
+		switch self {
+		case .running: "play.circle"
+		case .completed: "checkmark.circle"
+		case .error: "xmark.octagon"
+		case .aborted: "stop.circle"
+		case .interrupted: "exclamationmark.triangle"
+		case .unknown: "questionmark.circle"
+		}
+	}
+}
+
+extension WebhookDelivery {
+	public var label: String {
+		switch self {
+		case .accepted: "Last delivery accepted"
+		case .duplicate: "Last delivery was a duplicate"
+		case .rejected: "Last delivery rejected"
+		case .unknown(let value): "Last delivery: \(ActivityFormat.words(value).lowercased())"
+		}
+	}
+}

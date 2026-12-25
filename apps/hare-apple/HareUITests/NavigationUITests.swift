@@ -3,26 +3,79 @@ import XCTest
 /// Signed-in navigation across AppTabView, HomeView, AgentsList, AccountView, and the org pages.
 final class NavigationUITests: XCTestCase {
 	@MainActor
-	func testSignedInHomeDashboardShowsOrgAndAgents() throws {
+	func testHomeOfANewOrgShowsOneEmptyStateAndItsAgents() throws {
 		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
 
 		XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10))
-		XCTAssertTrue(app.staticTexts["Organization"].exists, "Home should show the organization section")
-		XCTAssertTrue(labeledValueExists("Organization", value: "Personal", in: app), "Home should show the selected org name")
-		XCTAssertTrue(app.staticTexts["Your Role"].exists)
-		XCTAssertTrue(labeledValueExists("Your Role", value: "Owner", in: app), "Home should show the role in the selected org")
-		XCTAssertTrue(app.staticTexts["Spend"].exists, "Home should show the Spend section")
-		XCTAssertTrue(
-			elementLabeled("Balance and Today's Spend", in: app).exists,
-			"Home should link to Usage on the web")
+		XCTAssertTrue(app.staticTexts["No Runs Yet"].waitForExistence(timeout: 8), "An org with no runs should say so")
+		for section in ["Running Now", "Recent Runs", "Top Agents", "Tools & MCP", "Triggers", "Tokens per Day"] {
+			XCTAssertFalse(app.staticTexts[section].exists, "\(section) should be hidden without runs")
+		}
 		XCTAssertTrue(app.staticTexts["Assistant"].exists, "Home should list the sample agent")
 		XCTAssertTrue(app.staticTexts["Notes"].exists, "Home should list the second sample agent")
+		XCTAssertTrue(
+			scrollUntilExists(elementLabeled("Balance and Today's Spend", in: app), in: app),
+			"Home should link to Usage on the web")
+		XCTAssertTrue(
+			scrollUntilExists(
+				app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Your role in Personal is owner")).firstMatch,
+				in: app),
+			"Home should say which org this is and the member's role in it")
 
 		XCTAssertTrue(tabButton("Home", in: app).exists)
 		XCTAssertTrue(tabButton("Agents", in: app).exists)
 		XCTAssertTrue(tabButton("Account", in: app).exists)
+	}
+
+	@MainActor
+	func testHomeLeadsWithActivityAndEndsWithSpend() throws {
+		let app = launchSignedInApp(extraArguments: ["-HareStubActivity", "sample"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		XCTAssertTrue(app.staticTexts["Running Now"].waitForExistence(timeout: 10), "Home should lead with live runs")
+		XCTAssertTrue(app.staticTexts["Chat · 3 tool calls"].exists, "A live run should show its trigger and tool calls")
+		XCTAssertFalse(app.staticTexts["No Runs Yet"].exists)
+		let spend = elementLabeled("Balance and Today's Spend", in: app)
+		XCTAssertFalse(spend.exists && spend.isHittable, "Spend should not be on the first screen")
+
+		// In screen order, so each scroll only goes down.
+		let expected = [
+			"Last 7 Days", "Recent Runs", "Failed · Webhook · 4.2 s · 1 tool failure", "Top Agents", "Tools & MCP", "linear",
+			"Triggers", "Webhook · Off · 9 runs · 1 failed · Last delivery rejected", "Tokens per Day", "Agents", "Spend",
+		]
+		for text in expected {
+			let element = app.staticTexts[text].firstMatch
+			XCTAssertTrue(scrollUntilExists(element, in: app), "Home should show \(text), in order")
+		}
+	}
+
+	@MainActor
+	func testHomeRunRowOpensItsAgent() throws {
+		let app = launchSignedInApp(
+			extraArguments: ["-HareStubActivity", "sample", "-HareAIDataSharingAcknowledged", "YES"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		let run = app.staticTexts["Chat · 3 tool calls"]
+		XCTAssertTrue(run.waitForExistence(timeout: 10))
+		run.tap()
+		XCTAssertTrue(app.navigationBars["Assistant"].waitForExistence(timeout: 10), "A run should open its agent's chat")
+	}
+
+	@MainActor
+	func testHomeWithoutActivityStillListsAgents() throws {
+		let app = launchSignedInApp(extraArguments: ["-HareStubActivity", "unsupported"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		XCTAssertTrue(
+			app.buttons["activityRetry"].waitForExistence(timeout: 10), "A failed activity load should offer a retry")
+		XCTAssertFalse(app.alerts.firstMatch.exists, "An older server should not raise an alert")
+		XCTAssertTrue(app.staticTexts["Assistant"].exists, "The agents should still be listed")
+		XCTAssertTrue(app.staticTexts["Notes"].exists)
 	}
 
 	@MainActor

@@ -140,8 +140,8 @@ final class ChatAgentUITests: XCTestCase {
 		let settingsNav = app.navigationBars["Assistant Settings"]
 		XCTAssertTrue(settingsNav.waitForExistence(timeout: 10), "Settings sheet should open")
 		XCTAssertTrue(
-			app.segmentedControls.buttons["Model"].waitForExistence(timeout: 10),
-			"Settings should render the spec's Model page")
+			app.segmentedControls.buttons["General"].waitForExistence(timeout: 10),
+			"Settings should open on the General page")
 
 		let save = app.buttons["Save"]
 		XCTAssertTrue(save.exists, "Owner should see Save in AgentSettingsView")

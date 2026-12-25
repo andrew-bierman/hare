@@ -13,7 +13,7 @@ public enum HareSettingsCatalog {
 	typealias Value = JSONRenderCore.JSONValue
 
 	/// The types this app renders natively; anything else falls back to a read-only row.
-	public static let types = ["Form", "Page", "Section", "Toggle", "Stepper", "Picker", "TextField", "ListEditor", "Notice"]
+	public static let types = ["Form", "Page", "Section", "Toggle", "Stepper", "Picker", "TextField", "ListEditor", "Notice", "Disclosure"]
 
 	public static func registry() -> RendererRegistry<AnyView> {
 		let registry = RendererRegistry<AnyView>(fallback: ComponentDefinition { AnyView(UnknownRow(ctx: $0)) })
@@ -25,6 +25,7 @@ public enum HareSettingsCatalog {
 		registry.register("Picker", ComponentDefinition { AnyView(PickerRow(ctx: $0)) })
 		registry.register("TextField", ComponentDefinition { AnyView(TextRow(ctx: $0)) })
 		registry.register("ListEditor", ComponentDefinition { AnyView(ListEditorRow(ctx: $0)) })
+		registry.register("Disclosure", ComponentDefinition { AnyView(DisclosureView(ctx: $0)) })
 		registry.register("Notice", ComponentDefinition { AnyView(NoticeRow(ctx: $0)) })
 		return registry
 	}
@@ -113,7 +114,48 @@ private struct SectionView: View {
 		} header: {
 			if let title = ctx.string("title") { Text(title) }
 		} footer: {
-			if let footer = ctx.string("footer") { Text(footer) }
+			if let footer = ctx.string("footer") { FooterText(text: footer) }
+		}
+	}
+}
+
+/// A section's footer. A long one starts at three lines, so it doesn't push the next settings off screen.
+private struct FooterText: View {
+	let text: String
+	@State private var isExpanded = false
+
+	var body: some View {
+		let isCut = text.count > 200 && !isExpanded
+		VStack(alignment: .leading) {
+			Text(text)
+				.lineLimit(isCut ? 3 : nil)
+			if isCut {
+				Button("Show More") { isExpanded = true }
+					.buttonStyle(.borderless)
+					.font(.footnote)
+			}
+		}
+	}
+}
+
+/// Advanced settings, closed until asked for. `SettingsArrangement` in HareKit adds these; the server's own
+/// spec has none.
+private struct DisclosureView: View {
+	let ctx: Context
+	@State private var isExpanded = false
+
+	var body: some View {
+		let title = ctx.string("title") ?? ""
+		DisclosureGroup(isExpanded: $isExpanded) {
+			ForEach(ctx.identifiedChildren) { $0.content }
+			if let footer = ctx.string("footer") {
+				Text(footer)
+					.font(.footnote)
+					.foregroundStyle(.secondary)
+			}
+		} label: {
+			Text(title)
+				.accessibilityIdentifier("settings.disclosure.\(title)")
 		}
 	}
 }
@@ -340,10 +382,8 @@ private struct NoticeRow: View {
 	let ctx: Context
 
 	var body: some View {
-		Section {
-			Label(ctx.string("text") ?? "", systemImage: ctx.string("tone") == "warning" ? "exclamationmark.triangle" : "info.circle")
-				.foregroundStyle(.secondary)
-		}
+		Label(ctx.string("text") ?? "", systemImage: ctx.string("tone") == "warning" ? "exclamationmark.triangle" : "info.circle")
+			.foregroundStyle(.secondary)
 	}
 }
 

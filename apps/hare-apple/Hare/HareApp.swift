@@ -7,6 +7,7 @@ struct HareApp: App {
 
 	/// `-HareStubData YES` (Debug only) runs on `StubHareClient`'s sample data, for screenshots and UI work.
 	/// `-HareStubMcpServers YES` adds connected apps, and `-HareStubDeleteAccountFails YES` refuses deletion.
+	/// `-HareStubActivity sample` fills Home with a busy week; `unsupported` acts as a server without activity.
 	static var client: any HareClient {
 		#if DEBUG
 			let defaults = UserDefaults.standard
@@ -14,7 +15,8 @@ struct HareApp: App {
 				return StubHareClient(
 					signedIn: true,
 					deleteAccountFails: defaults.bool(forKey: "HareStubDeleteAccountFails"),
-					mcpServers: defaults.bool(forKey: "HareStubMcpServers") ? StubHareClient.sampleMcpServers : [])
+					mcpServers: defaults.bool(forKey: "HareStubMcpServers") ? StubHareClient.sampleMcpServers : [],
+					activity: defaults.string(forKey: "HareStubActivity").flatMap(StubActivity.init(rawValue:)) ?? .empty)
 			}
 		#endif
 		return APIClient(baseURL: baseURL)

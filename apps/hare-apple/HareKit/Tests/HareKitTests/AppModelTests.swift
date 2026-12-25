@@ -49,6 +49,52 @@ struct AppModelTests {
 		#expect(model.selectedAgentID == nil)
 	}
 
+	@Test func switchingOrgsHidesTheOldOrgsDataAtOnce() async {
+		let model = AppModel(client: StubHareClient(activity: .sample))
+		await model.signIn(using: neverCalled)
+		await model.loadActivity()
+		#expect(model.activity?.hasRuns == true)
+		#expect(!model.isLoadingAgents)
+
+		model.selectedOrgID = "org_team"
+
+		#expect(model.activity == nil)
+		#expect(model.agents.isEmpty)
+		#expect(model.isLoadingAgents)
+		// Back before the team's agents came: still loading, not an org without agents.
+		model.selectedOrgID = "org_personal"
+		#expect(model.agents.isEmpty && model.isLoadingAgents)
+
+		model.selectedOrgID = "org_team"
+		await model.refresh()
+		#expect(model.activity?.hasRuns == false)
+		#expect(model.agents.map(\.id) == ["agent_support"])
+		#expect(!model.isLoadingAgents)
+	}
+
+	@Test func aServerWithoutActivityKeepsTheRestWorking() async {
+		let model = AppModel(client: StubHareClient(activity: .unsupported))
+		await model.signIn(using: neverCalled)
+		await model.refresh()
+
+		#expect(model.activity == nil)
+		#expect(model.activityFailure == .unsupported)
+		// Home shows it in place; the app-wide alert must not.
+		#expect(model.errorMessage == nil)
+		#expect(model.agents.map(\.name) == ["Assistant", "Notes"])
+
+		model.selectedOrgID = "org_team"
+		#expect(model.activityFailure == nil)
+	}
+
+	@Test func signOutClearsActivity() async {
+		let model = AppModel(client: StubHareClient(activity: .sample))
+		await model.signIn(using: neverCalled)
+		await model.loadActivity()
+		await model.signOut()
+		#expect(model.activity == nil)
+	}
+
 	@Test func restoreResumesAStoredSignIn() async {
 		let model = AppModel(client: StubHareClient(signedIn: true))
 		await model.restore()
@@ -105,7 +151,13 @@ private actor GatedClient: HareClient {
 		waiters = []
 	}
 
+	/// Lets only the newest call return.
+	func releaseNewest() {
+		waiters.popLast()?.resume()
+	}
+
 	var pending: Int { waiters.count }
+	private var activityCalls = 0
 
 	private func gate() async {
 		await withCheckedContinuation { waiters.append($0) }
@@ -124,6 +176,14 @@ private actor GatedClient: HareClient {
 	func agents(orgId: Org.ID) async throws -> [Agent] {
 		await gate()
 		return StubHareClient.sampleAgents[orgId] ?? []
+	}
+
+	/// `days` counts the calls, so a test can tell the responses apart.
+	func activity(orgId: Org.ID, days: Int) async throws -> Activity {
+		activityCalls += 1
+		let call = activityCalls
+		await gate()
+		return Activity(timeZone: orgId, days: call)
 	}
 
 	func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken {
@@ -178,5 +238,60 @@ struct StaleLoadTests {
 		await signIn.value
 
 		#expect(gated.agents.isEmpty)
+	}
+
+	/// Signed in on `org_personal`, with nothing in flight.
+	private func signedIn(_ client: GatedClient) async -> AppModel {
+		let model = AppModel(client: client)
+		let signIn = Task { await model.signIn(using: neverCalled) }
+		for _ in 0..<2 {  // orgs, then agents
+			while await client.pending == 0 { await Task.yield() }
+			await client.release()
+		}
+		await signIn.value
+		return model
+	}
+
+	@Test func activityForAnOrgNoLongerSelectedIsDropped() async {
+		let client = GatedClient()
+		let model = await signedIn(client)
+		let load = Task { await model.loadActivity() }
+		while await client.pending == 0 { await Task.yield() }
+
+		model.selectedOrgID = "org_team"
+		await client.release()
+		await load.value
+
+		#expect(model.activity == nil)
+		model.selectedOrgID = "org_personal"
+		#expect(model.activity == nil)
+	}
+
+	@Test func aSlowOlderActivityResponseDoesNotReplaceANewerOne() async {
+		let client = GatedClient()
+		let model = await signedIn(client)
+		let older = Task { await model.loadActivity() }
+		while await client.pending < 1 { await Task.yield() }
+		let newer = Task { await model.loadActivity() }
+		while await client.pending < 2 { await Task.yield() }
+
+		await client.releaseNewest()
+		await newer.value
+		#expect(model.activity?.days == 2)
+		await client.release()
+		await older.value
+
+		#expect(model.activity?.days == 2)
+	}
+
+	@Test func activityInFlightAtSignOutIsDropped() async {
+		let client = GatedClient()
+		let model = await signedIn(client)
+		let load = Task { await model.loadActivity() }
+		while await client.pending == 0 { await Task.yield() }
+		await model.signOut()
+		await client.release()
+		await load.value
+		#expect(model.activity == nil)
 	}
 }

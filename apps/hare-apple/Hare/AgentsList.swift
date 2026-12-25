@@ -8,7 +8,6 @@ struct AgentsList: View {
 	@Environment(AppModel.self) private var model
 	@State private var query = ""
 	@State private var settingsAgent: Agent?
-	@State private var isInitialLoad = true
 
 	private var shown: [Agent] {
 		let query = query.trimmingCharacters(in: .whitespaces)
@@ -16,10 +15,6 @@ struct AgentsList: View {
 		return model.agents.filter {
 			$0.name.localizedStandardContains(query) || ($0.modelId ?? "").localizedStandardContains(query)
 		}
-	}
-
-	private var isLoadingInitialAgents: Bool {
-		isInitialLoad && model.agents.isEmpty && model.errorMessage == nil
 	}
 
 	var body: some View {
@@ -35,7 +30,7 @@ struct AgentsList: View {
 		.searchable(text: $query, prompt: "Search Agents")
 		.refreshable { await model.refresh() }
 		.overlay {
-			if isLoadingInitialAgents {
+			if model.agents.isEmpty, model.isLoadingAgents {
 				ProgressView("Loading Agents…")
 					.padding()
 					.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -49,16 +44,7 @@ struct AgentsList: View {
 			}
 		}
 		.task(id: model.selectedOrgID) {
-			guard model.agents.isEmpty else {
-				isInitialLoad = false
-				return
-			}
-			guard model.selectedOrgID != nil else { return }
-			await model.loadAgents()
-			isInitialLoad = false
-		}
-		.onChange(of: model.agents.isEmpty) { _, isEmpty in
-			if !isEmpty { isInitialLoad = false }
+			if model.isLoadingAgents { await model.loadAgents() }
 		}
 		.sheet(item: $settingsAgent) { agent in
 			AgentSettingsView(agent: agent, session: nil)
