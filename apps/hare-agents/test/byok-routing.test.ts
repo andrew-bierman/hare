@@ -153,6 +153,18 @@ describe('BYOK vendorKey request routing', () => {
 		expect(body).not.toHaveProperty('output_config')
 	})
 
+	it('applies the request timeout itself on a leg that skips the gateway, and only there', async () => {
+		await addKey('anthropic', 'sk-ant-direct', { baseUrl: 'https://proxy.example/v1' })
+		const model = { fallbackId: '@cf/test/fallback', requestTimeoutMs: 12_000 }
+		const direct = await seedAgent(definition({ model: { ...model, id: 'anthropic/test-claude' } }))
+		await ask(direct, 'hello')
+		expect(await (await agent(direct)).turnTimeoutForTest()).toEqual({ firstChunkMs: 12_000 })
+
+		const gateway = await seedAgent(definition({ model: { ...model, id: '@cf/test/fallback' } }))
+		await ask(gateway, 'hello')
+		expect(await (await agent(gateway)).turnTimeoutForTest()).toBeNull()
+	})
+
 	it('fails closed on missing minimax key for custom-minimax models', async () => {
 		await addKey('minimax', 'mm-revoked-key')
 		await revokeOrgProviderKey(createDb(env.DB), { organizationId: ORG, provider: 'minimax' })

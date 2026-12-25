@@ -52,13 +52,9 @@ export async function putSecret(
 	serverName: string,
 	input: McpServerSecretInput,
 ): Promise<McpServerSecretStatus> {
-	// The body carries only the header name and plaintext value. The route also declares the
-	// target fields in its request schema, so pass the path coordinates without echoing the secret.
 	const { secret } = await secretTarget(orgId, agentId, serverName)
 	return unwrap(
 		await secret.put({
-			agentId,
-			serverName,
 			headerName: input.headerName,
 			secret: input.secret,
 		}),

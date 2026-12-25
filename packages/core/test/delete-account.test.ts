@@ -1,7 +1,7 @@
 // Account deletion against real D1 (miniflare): org cleanup, FK ordering, and credential revocation.
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { createDb } from '@hare/data'
+import { createDb, evaluateSpendGate } from '@hare/data'
 import {
 	account,
 	member,
@@ -13,7 +13,13 @@ import {
 	session,
 	user,
 } from '@hare/data/auth-schema'
-import { agents, ledgerEntries, orgBilling, reconcileRuns } from '@hare/data/schema'
+import {
+	agents,
+	ledgerEntries,
+	orgBilling,
+	orgProviderKeys,
+	reconcileRuns,
+} from '@hare/data/schema'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import {
@@ -245,6 +251,56 @@ describe('deleteAccount operation', () => {
 		expect(await countFor(session, eq(session.userId, leaving.id))).toBe(0)
 	})
 
+	const addMember = async (orgId: string, role: 'owner' | 'admin' | 'member', joinedMs: number) => {
+		const u = await seedUser(`Shared ${role}`)
+		await db.insert(member).values({
+			id: `member-${tag()}`,
+			organizationId: orgId,
+			userId: u.id,
+			role,
+			createdAt: new Date(Date.now() + joinedMs),
+		})
+		return u
+	}
+	const rolesIn = async (orgId: string) =>
+		new Map(
+			(await db.select().from(member).where(eq(member.organizationId, orgId))).map((m) => [
+				m.userId,
+				m.role,
+			]),
+		)
+
+	it('hands ownership to an admin over an older member, and to nobody while an owner remains', async () => {
+		const leaving = await seedUser('Leaving Owner')
+		const orgId = await seedOrg('Shared', leaving.id)
+		const older = await addMember(orgId, 'member', 1000)
+		const admin = await addMember(orgId, 'admin', 2000)
+		await invoke(deleteAccountOp, { db }, principalOf(leaving), undefined)
+		expect(await rolesIn(orgId)).toEqual(
+			new Map([
+				[older.id, 'member'],
+				[admin.id, 'owner'],
+			]),
+		)
+
+		const second = await addMember(orgId, 'owner', 3000)
+		await invoke(deleteAccountOp, { db }, principalOf(second), undefined)
+		expect((await rolesIn(orgId)).get(older.id)).toBe('member')
+		const [billing] = await db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId))
+		expect(billing?.status).toBe('active')
+	})
+
+	it('leaves an owner when both owners delete their accounts at once', async () => {
+		const first = await seedUser('First Owner')
+		const orgId = await seedOrg('Shared', first.id)
+		const second = await addMember(orgId, 'owner', 1000)
+		const staying = await addMember(orgId, 'member', 2000)
+		await Promise.all(
+			[first, second].map((u) => invoke(deleteAccountOp, { db }, principalOf(u), undefined)),
+		)
+		expect(await rolesIn(orgId)).toEqual(new Map([[staying.id, 'owner']]))
+	})
+
 	it('retains a personal org with ledger_entries history without FK failures', async () => {
 		const u = await seedUser('Payer')
 		const orgId = await seedOrg('Personal', u.id, { ledger: true })
@@ -260,6 +316,14 @@ describe('deleteAccount operation', () => {
 			status: 'ok',
 		})
 		await seedCredentials(u.id)
+		await db.insert(orgProviderKeys).values({
+			id: `key-${tag()}`,
+			organizationId: orgId,
+			provider: 'anthropic',
+			ciphertext: 'x',
+			iv: 'x',
+			last4: '1234',
+		})
 
 		const result = await invoke(deleteAccountOp, { db }, principalOf(u), undefined)
 		expect(result).toEqual({
@@ -267,6 +331,19 @@ describe('deleteAccount operation', () => {
 			deletedOrganizations: [],
 			retainedOrganizations: [orgId],
 		})
+
+		// Nobody is left to stop its agents, so it can no longer spend credits or the stored key.
+		expect(
+			await evaluateSpendGate(db, {
+				orgId,
+				agentId: 'any',
+				agentCapMicroUsd: 1_000_000,
+				capMode: 'hard',
+				eventCeilingMicroUsd: 1_000_000,
+				origin: 'event',
+			}),
+		).toMatchObject({ action: 'refuse', refusal: { code: 'org_suspended' } })
+		expect(await countFor(orgProviderKeys, eq(orgProviderKeys.organizationId, orgId))).toBe(0)
 
 		// The append-only ledger and its org stay; the user and all their credentials are gone.
 		expect(await countFor(user, eq(user.id, u.id))).toBe(0)

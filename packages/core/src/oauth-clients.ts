@@ -8,7 +8,7 @@ import {
 } from '@hare/data/auth-schema'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import * as z from 'zod'
-import { defineOperation, type Operation, OperationError } from './operation'
+import { defineOperation, type Operation, OperationError, type Principal } from './operation'
 import {
 	isMcpScope,
 	MCP_SCOPE_CATALOG,
@@ -97,6 +97,12 @@ function normalizeScopes(raw: unknown): string[] {
 	return []
 }
 
+/** Limits consents to the org an org-restricted token was granted for. */
+const withinScope = (principal: Principal) =>
+	principal.scopedOrganizationId
+		? eq(oauthConsent.referenceId, principal.scopedOrganizationId)
+		: undefined
+
 export const listConnectedAppsOp = defineOperation({
 	name: 'listConnectedApps',
 	summary: 'List connected OAuth applications granted by the signed-in user',
@@ -123,7 +129,7 @@ export const listConnectedAppsOp = defineOperation({
 			.from(oauthConsent)
 			.leftJoin(oauthClient, eq(oauthConsent.clientId, oauthClient.clientId))
 			.leftJoin(organization, eq(oauthConsent.referenceId, organization.id))
-			.where(eq(oauthConsent.userId, principal.user.id))
+			.where(and(eq(oauthConsent.userId, principal.user.id), withinScope(principal)))
 			.orderBy(desc(oauthConsent.updatedAt))
 
 		return {
@@ -160,7 +166,13 @@ export const revokeConnectedAppOp = defineOperation({
 				referenceId: oauthConsent.referenceId,
 			})
 			.from(oauthConsent)
-			.where(and(eq(oauthConsent.id, input.consentId), eq(oauthConsent.userId, principal.user.id)))
+			.where(
+				and(
+					eq(oauthConsent.id, input.consentId),
+					eq(oauthConsent.userId, principal.user.id),
+					withinScope(principal),
+				),
+			)
 			.limit(1)
 
 		if (!consent) {

@@ -3,7 +3,12 @@ import { member } from '@hare/data/auth-schema'
 import { agents, contentReports } from '@hare/data/schema'
 import { and, eq } from 'drizzle-orm'
 import * as z from 'zod'
-import { defineOperation, type OperationContext, OperationError } from './operation'
+import {
+	assertOrganizationScope,
+	defineOperation,
+	type OperationContext,
+	OperationError,
+} from './operation'
 import { ReportMessageInput } from './schemas'
 
 export const ReportMessageOutput = z.object({
@@ -39,6 +44,7 @@ async function resolveReportOrganization(
 			'An active organization is required to report a message.',
 		)
 	}
+	assertOrganizationScope(ctx.principal, organizationId)
 	const [membership] = await ctx.db
 		.select({ role: member.role })
 		.from(member)

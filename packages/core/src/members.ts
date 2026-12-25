@@ -3,11 +3,13 @@
 // email and acceptInvite atomically claims the invitation row before inserting the member row.
 import type { Db } from '@hare/data'
 import { invitation, member, organization, user } from '@hare/data/auth-schema'
-import { and, asc, eq, gt } from 'drizzle-orm'
+import { and, asc, eq, gt, like } from 'drizzle-orm'
 import { z } from 'zod'
-import { defineOperation, OperationError } from './operation'
+import { assertOrganizationScope, defineOperation, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES, InviteIdInput, type OrgRole } from './schemas'
 
+/** Domain of the placeholder address on invite links; any other address names who the invite is for. */
+const LINK_INVITE_DOMAIN = '@invite.hare.invalid'
 const INVITE_TTL_MS = 48 * 60 * 60 * 1000
 const EmptyInput = z.void().or(z.undefined())
 const OrgRoleSchema = z.enum(['owner', 'admin', 'member'])
@@ -130,6 +132,10 @@ export const listMembersAndInvitesOp = defineOperation({
 						eq(invitation.organizationId, org.id),
 						eq(invitation.status, 'pending'),
 						gt(invitation.expiresAt, now),
+						// An emailed invite can carry a privileged role; only those who manage invites see it.
+						AGENT_ADMIN_ROLES.includes(org.role)
+							? undefined
+							: like(invitation.email, `%${LINK_INVITE_DOMAIN}`),
 					),
 				),
 		])
@@ -169,7 +175,7 @@ export const createInviteLinkOp = defineOperation({
 		await ctx.db.insert(invitation).values({
 			id,
 			organizationId: org.id,
-			email: `invite-${crypto.randomUUID()}@invite.hare.invalid`,
+			email: `invite-${crypto.randomUUID()}${LINK_INVITE_DOMAIN}`,
 			role: 'member',
 			status: 'pending',
 			expiresAt,
@@ -199,9 +205,25 @@ export const revokeInviteOp = defineOperation({
 		const [updated] = await ctx.db
 			.update(invitation)
 			.set({ status: 'canceled' })
-			.where(and(eq(invitation.id, input.invitationId), eq(invitation.organizationId, org.id)))
+			.where(
+				and(
+					eq(invitation.id, input.invitationId),
+					eq(invitation.organizationId, org.id),
+					eq(invitation.status, 'pending'),
+				),
+			)
 			.returning({ id: invitation.id, status: invitation.status })
-		if (!updated) throw new OperationError('NOT_FOUND', 'Invitation not found.')
+		if (!updated) {
+			const [existing] = await ctx.db
+				.select({ status: invitation.status })
+				.from(invitation)
+				.where(and(eq(invitation.id, input.invitationId), eq(invitation.organizationId, org.id)))
+				.limit(1)
+			if (!existing) throw new OperationError('NOT_FOUND', 'Invitation not found.')
+			// Revoking twice is harmless; an accepted invite already made a member, so say so.
+			if (existing.status === 'canceled') return { id: input.invitationId, status: 'canceled' }
+			throw new OperationError('CONFLICT', 'This invitation has already been used.')
+		}
 		return { id: updated.id, status: updated.status }
 	},
 })
@@ -221,12 +243,34 @@ export const acceptInviteOp = defineOperation({
 			.where(eq(invitation.id, input.invitationId))
 			.limit(1)
 		if (!existing) throw new OperationError('BAD_REQUEST', 'Invitation not found.')
+		assertOrganizationScope(ctx.principal, existing.organizationId)
 		if (existing.status === 'canceled')
 			throw new OperationError('BAD_REQUEST', 'This invitation has been revoked.')
 		if (existing.status !== 'pending')
 			throw new OperationError('BAD_REQUEST', 'This invitation has already been used.')
 		if (existing.expiresAt.getTime() <= Date.now())
 			throw new OperationError('BAD_REQUEST', 'This invitation has expired.')
+		if (!existing.email.endsWith(LINK_INVITE_DOMAIN)) {
+			const [account] = await ctx.db
+				.select({ email: user.email, emailVerified: user.emailVerified })
+				.from(user)
+				.where(eq(user.id, ctx.principal.user.id))
+				.limit(1)
+			if (!account?.emailVerified || account.email.toLowerCase() !== existing.email.toLowerCase())
+				throw new OperationError('FORBIDDEN', 'This invitation is for another email address.')
+		}
+		// Someone who already belongs keeps their role and leaves the single-use link for its recipient.
+		const [current] = await ctx.db
+			.select({ role: member.role })
+			.from(member)
+			.where(
+				and(
+					eq(member.organizationId, existing.organizationId),
+					eq(member.userId, ctx.principal.user.id),
+				),
+			)
+			.limit(1)
+		if (current) return { organizationId: existing.organizationId, role: current.role as OrgRole }
 
 		const [claimed] = await ctx.db
 			.update(invitation)
@@ -242,33 +286,20 @@ export const acceptInviteOp = defineOperation({
 		if (!claimed) throw new OperationError('BAD_REQUEST', 'This invitation is no longer valid.')
 
 		const role = (claimed.role || 'member') as OrgRole
-		const [alreadyMember] = await ctx.db
-			.select({ id: member.id })
-			.from(member)
-			.where(
-				and(
-					eq(member.organizationId, claimed.organizationId),
-					eq(member.userId, ctx.principal.user.id),
-				),
-			)
-			.limit(1)
-
-		if (!alreadyMember) {
-			try {
-				await ctx.db.insert(member).values({
-					id: crypto.randomUUID(),
-					organizationId: claimed.organizationId,
-					userId: ctx.principal.user.id,
-					role,
-					createdAt: new Date(),
-				})
-			} catch (error) {
-				await ctx.db
-					.update(invitation)
-					.set({ status: 'pending' })
-					.where(eq(invitation.id, input.invitationId))
-				throw error
-			}
+		try {
+			await ctx.db.insert(member).values({
+				id: crypto.randomUUID(),
+				organizationId: claimed.organizationId,
+				userId: ctx.principal.user.id,
+				role,
+				createdAt: new Date(),
+			})
+		} catch (error) {
+			await ctx.db
+				.update(invitation)
+				.set({ status: 'pending' })
+				.where(and(eq(invitation.id, input.invitationId), eq(invitation.status, 'accepted')))
+			throw error
 		}
 
 		return { organizationId: claimed.organizationId, role }

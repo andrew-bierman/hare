@@ -222,9 +222,11 @@ export function ImportAgentDialog({
 										<li key={index}>
 											{notice.kind === 'model-swapped'
 												? `${String(notice.field)}: ${String(notice.from)} is not offered here, using ${String(notice.to)} instead.`
-												: notice.kind === 'subagents-dropped'
-													? `${String(notice.count)} sub-agent link(s) will be dropped — they belong to another organization.`
-													: JSON.stringify(notice)}
+												: notice.kind === 'setting-reset'
+													? `${String(notice.field)}: ${String(notice.from)} is not available on this model, using ${String(notice.to)} instead.`
+													: notice.kind === 'subagents-dropped'
+														? `${String(notice.count)} sub-agent link(s) will be dropped — they belong to another organization.`
+														: JSON.stringify(notice)}
 										</li>
 									))}
 								</ul>

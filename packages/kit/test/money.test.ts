@@ -113,6 +113,17 @@ describe('dayStart', () => {
 			Date.parse('2026-12-20T18:30:00Z'),
 		)
 	})
+
+	it.each([
+		['America/Santiago', '2026-09-06T04:00:00Z'],
+		['America/Havana', '2026-03-08T05:00:00Z'],
+		['Atlantic/Azores', '2026-03-29T01:00:00Z'],
+	])('is the clock change where DST skips midnight (%s)', (timeZone, start) => {
+		const at = Date.parse(start)
+		expect(dayStart(at + 12 * 3_600_000, timeZone)).toBe(at)
+		expect(dayStart(at, timeZone)).toBe(at)
+		expect(dayStart(at - 1000, timeZone)).toBe(at - 24 * 3_600_000)
+	})
 })
 
 describe('nextDayStart and formatCapReset', () => {

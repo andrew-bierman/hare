@@ -11,7 +11,11 @@ import {
 	revokeInviteOp,
 } from '@hare/core'
 import { createDb } from '@hare/data'
-import { invitation as invitationTable, member as memberTable } from '@hare/data/auth-schema'
+import {
+	invitation as invitationTable,
+	member as memberTable,
+	user as userTable,
+} from '@hare/data/auth-schema'
 import { and, eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { requireMember } from '../src/lib/auth-guards'
@@ -263,6 +267,69 @@ describe('members and invites operations', () => {
 			invoke(acceptInviteOp, { db }, asPrincipal(joiner.user), { invitationId: invite.id }),
 			'BAD_REQUEST',
 		)
+	})
+
+	it('lets an existing member open a link without using it up or changing their role', async () => {
+		const o = await owner('m-self-owner@example.com')
+		const invite = await invoke(
+			createInviteLinkOp,
+			{ db },
+			o.principal,
+			undefined,
+			o.organizationId,
+		)
+		const accept = (principal: Principal) =>
+			invoke(acceptInviteOp, { db }, principal, { invitationId: invite.id })
+		expect(await accept(o.principal)).toEqual({ organizationId: o.organizationId, role: 'owner' })
+		const joiner = await signUp('m-self-joiner@example.com')
+		expect((await accept(asPrincipal(joiner.user))).role).toBe('member')
+
+		// Revoking the used link does not pretend to undo the join.
+		const revoke = invoke(
+			revokeInviteOp,
+			{ db },
+			o.principal,
+			{ invitationId: invite.id },
+			o.organizationId,
+		)
+		await expectErrorStatus(revoke, 'CONFLICT')
+		expect(await getInviteInfo({ db, invitationId: invite.id })).toMatchObject({
+			status: 'accepted',
+		})
+	})
+
+	it('keeps an emailed invite for its verified recipient and hides it from plain members', async () => {
+		const o = await owner('m-email-owner@example.com')
+		const member = await addOrgMember(o.organizationId, 'm-email-member@example.com', 'member')
+		const id = crypto.randomUUID()
+		await db.insert(invitationTable).values({
+			id,
+			organizationId: o.organizationId,
+			email: 'M-Email-Invitee@example.com',
+			role: 'admin',
+			status: 'pending',
+			expiresAt: new Date(Date.now() + 60_000),
+			inviterId: o.user.id,
+		})
+		const listed = async (principal: Principal) =>
+			(
+				await invoke(listMembersAndInvitesOp, { db }, principal, undefined, o.organizationId)
+			).invitations.map((i) => i.id)
+		expect(await listed(o.principal)).toContain(id)
+		expect(await listed(member.principal)).not.toContain(id)
+
+		const accept = (principal: Principal) =>
+			invoke(acceptInviteOp, { db }, principal, { invitationId: id })
+		const stranger = await signUp('m-email-stranger@example.com')
+		await expectErrorStatus(accept(asPrincipal(stranger.user)), 'FORBIDDEN')
+
+		const invitee = await signUp('m-email-invitee@example.com')
+		const setVerified = (emailVerified: boolean) =>
+			db.update(userTable).set({ emailVerified }).where(eq(userTable.id, invitee.user.id))
+		await setVerified(false)
+		await expectErrorStatus(accept(asPrincipal(invitee.user)), 'FORBIDDEN')
+		await setVerified(true)
+		expect((await accept(asPrincipal(invitee.user))).role).toBe('admin')
 	})
 
 	it('serves public invite info and invite cookie endpoints over /api/v1', async () => {

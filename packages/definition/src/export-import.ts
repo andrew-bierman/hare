@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { capabilitiesOf, type Capability } from './capabilities'
 import { maskEndpointCredentials, mcpUrlProblem, otlpEndpointProblem } from './mcp-url'
-import { AgentDefinitionV1, type AgentDefinition } from './schema'
+import { AgentDefinitionV1, type AgentDefinition, PROVIDER_DEFAULT } from './schema'
 
 /** The file format an exported agent definition is written in. */
 export const EXPORT_FORMAT = 'hare.agent-export'
@@ -80,19 +80,21 @@ export function parseExportFile(value: unknown): AgentDefinition {
 
 /** The live catalog entries an import is resolved against. First entry of each kind is the default. */
 export interface ImportCatalog {
-	chat: readonly { id: string; label: string }[]
-	tts: readonly { id: string; label: string }[]
+	/** `efforts`: the reasoning efforts the model takes; absent when unknown (a custom BYOK model). */
+	chat: readonly { id: string; label: string; efforts?: readonly string[] }[]
+	tts: readonly { id: string; label: string; speakers: readonly string[] }[]
 	stt: readonly { id: string; label: string }[]
 }
 
 export type ImportNotice =
 	| { kind: 'model-swapped'; field: string; from: string; to: string }
+	| { kind: 'setting-reset'; field: string; from: string; to: string }
 	| { kind: 'subagents-dropped'; count: number }
 
 /**
  * Resolves an imported definition against the live catalog: a model the deployment does not
- * offer is swapped for the catalog default of its kind, and org-specific sub-agent links are
- * dropped. Returns the resolved definition and the notices a preview should show.
+ * offer is swapped for the catalog default of its kind, a speaker or reasoning effort the
+ * resolved model does not take is reset, and org-specific sub-agent links are dropped. Returns the resolved definition and the notices a preview should show.
  */
 export function previewImport(
 	definition: AgentDefinition,
@@ -134,6 +136,28 @@ export function previewImport(
 				) as AgentDefinition['voice']['stt']['model'],
 			},
 		},
+	}
+	const effort = def.model.reasoningEffort
+	const efforts = catalog.chat.find((m) => m.id === def.model.id)?.efforts
+	if (effort !== PROVIDER_DEFAULT && efforts && !efforts.includes(effort)) {
+		notices.push({
+			kind: 'setting-reset',
+			field: 'model.reasoningEffort',
+			from: effort,
+			to: PROVIDER_DEFAULT,
+		})
+		def.model.reasoningEffort = PROVIDER_DEFAULT
+	}
+	const { speaker } = def.voice.tts
+	const speakers = catalog.tts.find((m) => m.id === def.voice.tts.model)?.speakers ?? []
+	if (speakers.length > 0 && !speakers.includes(speaker)) {
+		notices.push({
+			kind: 'setting-reset',
+			field: 'voice.tts.speaker',
+			from: speaker,
+			to: speakers[0],
+		})
+		def.voice.tts.speaker = speakers[0]
 	}
 	if (def.subAgents.agents.length > 0) {
 		notices.push({ kind: 'subagents-dropped', count: def.subAgents.agents.length })

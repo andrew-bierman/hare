@@ -10,10 +10,18 @@ import {
 	session,
 	user,
 } from '@hare/data/auth-schema'
-import { agents, ledgerEntries, reconcileRuns } from '@hare/data/schema'
+import {
+	agentMcpServerSecrets,
+	agents,
+	ledgerEntries,
+	orgBilling,
+	orgProviderKeys,
+	reconcileRuns,
+} from '@hare/data/schema'
 import { apiV1ConnectToken, apiV1Me } from '@hare/definition'
 import { chargeMicroUsd, exactCost } from '@hare/kit'
-import { and, asc, eq, ne } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, notExists } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import { defineOperation, OperationError } from './operation'
 import {
@@ -119,7 +127,14 @@ export const getMeOp = defineOperation({
 				})
 				.from(member)
 				.innerJoin(organization, eq(organization.id, member.organizationId))
-				.where(eq(member.userId, ctx.principal.user.id))
+				.where(
+					and(
+						eq(member.userId, ctx.principal.user.id),
+						ctx.principal.scopedOrganizationId
+							? eq(member.organizationId, ctx.principal.scopedOrganizationId)
+							: undefined,
+					),
+				)
 				.orderBy(asc(member.createdAt)),
 			ctx.principal.isPlatformAdmin(),
 		])
@@ -144,76 +159,92 @@ export const deleteAccountOp = defineOperation({
 	run: async (ctx) => {
 		const userId = ctx.principal.user.id
 		const memberships = await ctx.db
-			.select({
-				organizationId: member.organizationId,
-				role: member.role,
-				createdAt: member.createdAt,
-			})
+			.select({ organizationId: member.organizationId })
 			.from(member)
 			.where(eq(member.userId, userId))
 			.orderBy(asc(member.createdAt))
 
-		const deletedOrganizations: string[] = []
-		const retainedOrganizations: string[] = []
-
-		for (const membership of memberships) {
-			const orgId = membership.organizationId
-			const [ledger] = await ctx.db
-				.select({ id: ledgerEntries.id })
-				.from(ledgerEntries)
-				.where(eq(ledgerEntries.organizationId, orgId))
+		// Everything commits or rolls back together, and each org statement tests the rows as they are inside
+		// the batch, so an invite accepted, an owner leaving or a charge posted meanwhile cannot be missed.
+		const statements = memberships.flatMap(({ organizationId: orgId }) => {
+			const candidate = alias(member, 'candidate')
+			const hasOwner = ctx.db
+				.select({ id: candidate.id })
+				.from(candidate)
+				.where(and(eq(candidate.organizationId, orgId), eq(candidate.role, 'owner')))
+			// The oldest remaining admin, else the oldest member.
+			const successor = ctx.db
+				.select({ id: candidate.id })
+				.from(candidate)
+				.where(eq(candidate.organizationId, orgId))
+				.orderBy(desc(eq(candidate.role, 'admin')), asc(candidate.createdAt))
 				.limit(1)
-			const otherMembers = await ctx.db
-				.select({
-					id: member.id,
-					role: member.role,
-					createdAt: member.createdAt,
-				})
-				.from(member)
-				.where(and(eq(member.organizationId, orgId), ne(member.userId, userId)))
-				.orderBy(asc(member.createdAt))
-
-			if (otherMembers.length > 0) {
-				// Shared org: leave the org and its other members intact. If this user was the last
-				// owner, hand ownership to the oldest remaining admin (or oldest member) first.
-				retainedOrganizations.push(orgId)
-				if (membership.role === 'owner' && !otherMembers.some((m) => m.role === 'owner')) {
-					const successor = otherMembers.find((m) => m.role === 'admin') ?? otherMembers[0]
-					if (successor) {
-						await ctx.db.update(member).set({ role: 'owner' }).where(eq(member.id, successor.id))
-					}
-				}
-				await ctx.db
+			const noMembers = notExists(
+				ctx.db
+					.select({ id: candidate.id })
+					.from(candidate)
+					.where(eq(candidate.organizationId, orgId)),
+			)
+			// The ledger FK has no cascade and ledger rows cannot be deleted, so an org with money history stays.
+			const noLedger = notExists(
+				ctx.db
+					.select({ id: ledgerEntries.id })
+					.from(ledgerEntries)
+					.where(eq(ledgerEntries.organizationId, orgId)),
+			)
+			return [
+				ctx.db
 					.delete(member)
-					.where(and(eq(member.organizationId, orgId), eq(member.userId, userId)))
-				continue
-			}
-
-			// Sole-member org: delete it unless its append-only ledger has money history. The
-			// ledger FK has no cascade, and ledger rows cannot be deleted, so such an org stays.
-			if (ledger) {
-				retainedOrganizations.push(orgId)
-				await ctx.db
-					.delete(member)
-					.where(and(eq(member.organizationId, orgId), eq(member.userId, userId)))
-				continue
-			}
-
-			// reconcile_runs also references the org without a cascade action.
-			await ctx.db.delete(reconcileRuns).where(eq(reconcileRuns.organizationId, orgId))
-			await ctx.db.delete(organization).where(eq(organization.id, orgId))
-			deletedOrganizations.push(orgId)
-		}
-
+					.where(and(eq(member.organizationId, orgId), eq(member.userId, userId))),
+				ctx.db
+					.update(member)
+					.set({ role: 'owner' })
+					.where(and(inArray(member.id, successor), notExists(hasOwner))),
+				// reconcile_runs also references the org without a cascade action.
+				ctx.db
+					.delete(reconcileRuns)
+					.where(and(eq(reconcileRuns.organizationId, orgId), noMembers, noLedger)),
+				ctx.db.delete(organization).where(and(eq(organization.id, orgId), noMembers, noLedger)),
+				// A retained org nobody belongs to is suspended and loses its stored credentials, so schedules
+				// left behind by the deleted user cannot keep spending.
+				ctx.db
+					.update(orgBilling)
+					.set({ status: 'suspended' })
+					.where(and(eq(orgBilling.organizationId, orgId), noMembers)),
+				ctx.db
+					.delete(orgProviderKeys)
+					.where(and(eq(orgProviderKeys.organizationId, orgId), noMembers)),
+				ctx.db
+					.delete(agentMcpServerSecrets)
+					.where(and(eq(agentMcpServerSecrets.organizationId, orgId), noMembers)),
+			]
+		})
 		// Revoke every credential minted for this user before removing the user row. Removing the
 		// rows invalidates session cookies and refresh tokens; bearer JWTs also stop resolving
 		// because requireBearer checks the user row.
-		await ctx.db.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId))
-		await ctx.db.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId))
-		await ctx.db.delete(oauthConsent).where(eq(oauthConsent.userId, userId))
-		await ctx.db.delete(session).where(eq(session.userId, userId))
-		await ctx.db.delete(account).where(eq(account.userId, userId))
-		await ctx.db.delete(user).where(eq(user.id, userId))
+		await ctx.db.batch([
+			ctx.db.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId)),
+			ctx.db.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId)),
+			ctx.db.delete(oauthConsent).where(eq(oauthConsent.userId, userId)),
+			ctx.db.delete(session).where(eq(session.userId, userId)),
+			ctx.db.delete(account).where(eq(account.userId, userId)),
+			...statements,
+			ctx.db.delete(user).where(eq(user.id, userId)),
+		])
+
+		const orgIds = memberships.map((m) => m.organizationId)
+		const kept = new Set(
+			orgIds.length === 0
+				? []
+				: (
+						await ctx.db
+							.select({ id: organization.id })
+							.from(organization)
+							.where(inArray(organization.id, orgIds))
+					).map((o) => o.id),
+		)
+		const deletedOrganizations = orgIds.filter((id) => !kept.has(id))
+		const retainedOrganizations = orgIds.filter((id) => kept.has(id))
 
 		return { ok: true, deletedOrganizations, retainedOrganizations }
 	},
