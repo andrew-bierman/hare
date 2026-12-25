@@ -23,6 +23,12 @@ bd close <id>         # Complete work
 bd dolt push          # Push beads data to remote
 ```
 
+## Native SwiftUI / Apple HIG (`apps/hare-apple`)
+
+Never pin custom headers, banners or status bars outside a `ScrollView`/`List`. Use `NavigationStack` titles,
+`.toolbar`, `Menu`, `.sheet`, `Form`/`Section` and `ContentUnavailableView`. Read
+[`apps/hare-apple/AGENTS.md`](apps/hare-apple/AGENTS.md) before changing any view there.
+
 ## Non-Interactive Shell Commands
 
 **ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.

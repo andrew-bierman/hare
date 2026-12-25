@@ -15,7 +15,9 @@ struct AgentSettingsView: View {
 	@State private var model: SpecSettingsModel?
 	@State private var noOrg = false
 	@State private var showsMemory = false
+	@State private var showsConnectedApps = false
 	@State private var confirmsDiscard = false
+	@State private var showsSaveError = false
 
 	var body: some View {
 		NavigationStack {
@@ -49,6 +51,9 @@ struct AgentSettingsView: View {
 				ToolbarItem(placement: .primaryAction) {
 					Menu("More", systemImage: "ellipsis.circle") {
 						Button("Your Memory", systemImage: "brain") { showsMemory = true }
+						if session?.mcpServers.isEmpty == false {
+							Button("Connected Apps", systemImage: "powerplug") { showsConnectedApps = true }
+						}
 						if let model, model.canEdit {
 							Button("Discard Changes", systemImage: "arrow.uturn.backward", role: .destructive) {
 								model.discard()
@@ -65,27 +70,20 @@ struct AgentSettingsView: View {
 					}
 				}
 			}
-			.safeAreaInset(edge: .top, spacing: 0) {
-				if let session, !session.mcpServers.isEmpty {
-					McpSettingsSection(session: session)
-				}
-			}
-			.safeAreaInset(edge: .bottom) {
-				if let model, let error = model.saveError {
-					Label(error, systemImage: "exclamationmark.triangle")
-						.foregroundStyle(.red)
-						.padding()
-						.frame(maxWidth: .infinity)
-						.background(.bar)
-						.accessibilityIdentifier("settingsSaveError")
-				}
-			}
 			.interactiveDismissDisabled(model?.isDirty == true)
 			.alert("Discard Changes?", isPresented: $confirmsDiscard) {
 				Button("Discard Changes", role: .destructive) { finish() }
 				Button("Keep Editing", role: .cancel) {}
 			} message: {
 				Text("Your changes to this agent's settings haven't been saved.")
+			}
+			.alert("Couldn't Save Settings", isPresented: $showsSaveError) {
+				Button("OK", role: .cancel) {}
+			} message: {
+				Text(model?.saveError ?? "")
+			}
+			.sheet(isPresented: $showsConnectedApps) {
+				if let session { ConnectedAppsView(session: session) }
 			}
 			.sheet(isPresented: $showsMemory) {
 				MemorySheet(
@@ -109,171 +107,12 @@ struct AgentSettingsView: View {
 	/// Saves, then rereads the connected apps: the new version may add or remove some.
 	private func save(_ model: SpecSettingsModel) async {
 		await model.save()
-		if model.saveError == nil { await session?.refreshMcpServers() }
-	}
-}
-
-/// This member's MCP servers and connection to each, pinned above the settings form while a chat
-/// session is open. Ready servers can be restarted, failed ones retried, and servers awaiting
-/// sign-in opened in the browser; refused URLs stay read-only with the refusal reason.
-private struct McpSettingsSection: View {
-	let session: ChatSession
-	@Environment(\.openURL) private var openURL
-	@State private var busyServer: String?
-	/// Why the last restart or retry failed; the chat's own notice is behind this screen.
-	@State private var connectError: String?
-	@ScaledMetric private var scrollingHeight: CGFloat = 260
-	/// More servers than this scroll, so they can't push the settings form off the screen.
-	private static let maxUnscrolledServers = 4
-
-	var body: some View {
-		VStack(alignment: .leading, spacing: 8) {
-			Label("Connected Apps", systemImage: "powerplug")
-				.font(.callout.weight(.semibold))
-				.accessibilityAddTraits(.isHeader)
-			if session.mcpServers.count > Self.maxUnscrolledServers {
-				ScrollView { rows }
-					.frame(height: min(scrollingHeight, 320))
-			} else {
-				rows
-			}
-			if let connectError {
-				Label(connectError, systemImage: "exclamationmark.triangle")
-					.font(.caption)
-					.foregroundStyle(.red)
-					.accessibilityIdentifier("mcpConnectError")
-			}
-		}
-		.padding(.horizontal)
-		.padding(.vertical, 8)
-		.frame(maxWidth: .infinity, alignment: .leading)
-		.background(.bar)
-	}
-
-	private var rows: some View {
-		VStack(alignment: .leading, spacing: 8) {
-			ForEach(session.mcpServers) { status in
-				HStack(alignment: .firstTextBaseline, spacing: 8) {
-					VStack(alignment: .leading, spacing: 2) {
-						Text(status.name)
-							.font(.callout.weight(.medium))
-						Text(mcpSettingsStateText(status))
-							.font(.caption)
-							.foregroundStyle(status.state == .rejected ? .red : .secondary)
-							.accessibilityIdentifier("mcpServer.\(status.name).state")
-					}
-					Spacer(minLength: 8)
-					control(for: status)
-				}
-				.padding(.horizontal, 10)
-				.padding(.vertical, 8)
-				.background(.background.secondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-				.overlay(
-					RoundedRectangle(cornerRadius: 10, style: .continuous)
-						.strokeBorder(.separator.opacity(0.35))
-				)
-			}
+		if model.saveError == nil {
+			await session?.refreshMcpServers()
+		} else {
+			showsSaveError = true
 		}
 	}
-
-	@ViewBuilder
-	private func control(for status: McpServerStatus) -> some View {
-		switch status.state {
-		case .ready, .connected:
-			HStack(spacing: 6) {
-				McpStatusBadge(text: "Connected", tint: .green)
-				restartButton(for: status)
-			}
-		case .authenticating:
-			Button("Connect", systemImage: "link") {
-				openAuthURL(status.authUrl)
-			}
-			.buttonStyle(.borderedProminent)
-			.controlSize(.small)
-			.disabled(mcpSettingsHTTPSURL(status.authUrl) == nil)
-			.accessibilityLabel("Connect \(status.name)")
-			.accessibilityIdentifier("mcpServer.\(status.name).connect")
-		case .failed:
-			Button("Retry", systemImage: "arrow.clockwise") {
-				reconnect(status)
-			}
-			.buttonStyle(.bordered)
-			.controlSize(.small)
-			.disabled(busyServer != nil)
-			.accessibilityLabel("Retry \(status.name)")
-			.accessibilityIdentifier("mcpServer.\(status.name).retry")
-		case .rejected:
-			McpStatusBadge(text: "Refused", tint: .red)
-		case .connecting, .discovering:
-			HStack(spacing: 6) {
-				McpStatusBadge(text: "Connecting", tint: .secondary)
-				restartButton(for: status)
-			}
-		}
-	}
-
-	private func restartButton(for status: McpServerStatus) -> some View {
-		Button("Restart", systemImage: "arrow.clockwise") {
-			reconnect(status)
-		}
-		.buttonStyle(.bordered)
-		.controlSize(.small)
-		.disabled(busyServer != nil)
-		.accessibilityLabel("Restart \(status.name)")
-		.accessibilityIdentifier("mcpServer.\(status.name).restart")
-	}
-
-	private func openAuthURL(_ raw: String?) {
-		guard let url = mcpSettingsHTTPSURL(raw) else { return }
-		_ = openURL(url)
-	}
-
-	private func reconnect(_ status: McpServerStatus) {
-		guard busyServer == nil else { return }
-		busyServer = status.name
-		Task {
-			// A success clears the session's notice, so one left afterwards is this call's failure.
-			await session.connectMcpServer(name: status.name)
-			connectError = session.notice.map { "\(status.name): \($0)" }
-			busyServer = nil
-		}
-	}
-}
-
-private struct McpStatusBadge: View {
-	let text: String
-	let tint: Color
-
-	var body: some View {
-		Text(text)
-			.font(.caption2.weight(.medium))
-			.foregroundStyle(tint)
-			.padding(.horizontal, 7)
-			.padding(.vertical, 2)
-			.background(tint.opacity(0.14), in: Capsule())
-	}
-}
-
-/// Why a server is not usable yet, in the member's words; provider text stays plain text.
-private func mcpSettingsStateText(_ status: McpServerStatus) -> String {
-	switch status.state {
-	case .authenticating:
-		"Needs sign-in. Its tools stay hidden until you connect."
-	case .failed:
-		if let error = status.error, !error.isEmpty { "Failed: \(error)" } else { "Failed to connect." }
-	case .rejected:
-		if let error = status.error, !error.isEmpty { "Refused: \(error)" } else { "Hare refuses this server URL." }
-	case .ready, .connected, .connecting, .discovering:
-		status.error ?? status.url
-	}
-}
-
-/// Only an https sign-in URL is ever opened.
-private func mcpSettingsHTTPSURL(_ raw: String?) -> URL? {
-	guard let raw, let url = URL(string: raw), url.scheme?.lowercased() == "https", url.host != nil else {
-		return nil
-	}
-	return url
 }
 
 /// The member's own memory with this agent, through the agent's `getMemory`/`setMemory` callables.

@@ -36,8 +36,10 @@ public final class ChatSession {
 	public private(set) var streaming: UIMessage?
 	/// The last turn's error, until the next send or retry.
 	public private(set) var errorText: String?
-	/// A failure outside a turn (sending, paging history, answering an approval). Not a reason to retry the reply.
+	/// A failure outside a turn (sending, answering an approval). Not a reason to retry the reply.
 	public private(set) var notice: String?
+	/// Why the last page of older messages didn't load, shown where they would appear.
+	public private(set) var historyError: String?
 	/// Why the socket is not connected yet, until the agent answers; shown instead of a bare spinner.
 	public private(set) var connectionError: String?
 	/// Whether the agent has sent the thread, so an empty one is really empty.
@@ -50,6 +52,8 @@ public final class ChatSession {
 	public private(set) var voiceEnabled = false
 	/// This member's connection state to each MCP server in the definition (`getMcpStatus` and broadcasts).
 	public private(set) var mcpServers: [McpServerStatus] = []
+	/// The servers this member has to sign in to, retry or fix before the agent can use them.
+	public var mcpServersNeedingAction: [McpServerStatus] { mcpServers.filter(\.needsAction) }
 	/// The unsent message, kept per agent across launches.
 	public var draft: String {
 		didSet { defaults.set(draft, forKey: draftKey) }
@@ -251,18 +255,13 @@ public final class ChatSession {
 
 	/// Connects one of the definition's MCP servers for this member, or returns its sign-in URL while it
 	/// awaits OAuth; the result also arrives as a `cf_agent_mcp_servers` broadcast on every open socket.
-	public func connectMcpServer(name: String) async {
-		do {
-			let result = try await call("connectMcpServer", [.string(name)])
-			let next = Self.sanitized(try Self.decode(McpServerStatus.self, from: result))
-			if let index = mcpServers.firstIndex(where: { $0.name == next.name }) {
-				mcpServers[index] = next
-			} else {
-				mcpServers.append(next)
-			}
-			notice = nil
-		} catch {
-			notice = error.localizedDescription
+	public func connectMcpServer(name: String) async throws {
+		let result = try await call("connectMcpServer", [.string(name)])
+		let next = Self.sanitized(try Self.decode(McpServerStatus.self, from: result))
+		if let index = mcpServers.firstIndex(where: { $0.name == next.name }) {
+			mcpServers[index] = next
+		} else {
+			mcpServers.append(next)
 		}
 	}
 
@@ -291,10 +290,10 @@ public final class ChatSession {
 			let known = Set(shown.map(\.id))
 			older = decoded.reversed().filter { !known.contains($0.id) } + older
 			hasOlder = page["nextBefore"]?.string != nil
-			notice = nil
+			historyError = nil
 			Task { await loadTimes() }
 		} catch {
-			notice = error.localizedDescription
+			historyError = error.localizedDescription
 		}
 	}
 
@@ -382,6 +381,7 @@ public final class ChatSession {
 			connectedBefore = true
 			connectionError = nil
 			notice = nil
+			historyError = nil
 			Task { await loadSettings() }
 		case "cf_agent_chat_messages":
 			if let list = frame["messages"]?.array {

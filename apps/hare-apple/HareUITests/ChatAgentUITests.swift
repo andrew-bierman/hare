@@ -27,9 +27,9 @@ final class ChatAgentUITests: XCTestCase {
 		notNow.tap()
 		XCTAssertTrue(waitForDisappearance(of: consentTitle, timeout: 8), "Declining should dismiss the sheet")
 		XCTAssertTrue(
-			app.staticTexts["Chat and voice are off"].waitForExistence(timeout: 5),
-			"Declining should keep the chat-disabled banner visible")
-		XCTAssertTrue(app.buttons["Review"].exists, "Banner should offer Review")
+			app.staticTexts["Chat and Voice Are Off"].waitForExistence(timeout: 5),
+			"Declining should leave the empty thread saying chat is off")
+		XCTAssertTrue(app.buttons["Review"].exists, "The thread should offer Review")
 
 		let send = app.buttons["Send"]
 		XCTAssertTrue(send.waitForExistence(timeout: 5), "Composer should show its Send button")
@@ -49,8 +49,8 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(notNowAgain.exists && notNowAgain.isHittable, "Reopened consent sheet should offer Not Now")
 		notNowAgain.tap()
 		XCTAssertTrue(
-			app.staticTexts["Chat and voice are off"].waitForExistence(timeout: 5),
-			"Declining again should keep the banner")
+			app.staticTexts["Chat and Voice Are Off"].waitForExistence(timeout: 5),
+			"Declining again should still say chat is off")
 		XCTAssertFalse(send.isEnabled, "Send should still be disabled after declining again")
 	}
 
@@ -91,6 +91,37 @@ final class ChatAgentUITests: XCTestCase {
 			reply.waitForExistence(timeout: 8),
 			"StubChatSocket should deliver the assistant reply into the thread")
 		XCTAssertTrue(userMessage.waitForExistence(timeout: 5), "The user message should stay in the thread")
+	}
+
+	/// Notices live in the toolbar or in the thread: nothing may sit between the navigation bar and the chat.
+	@MainActor
+	func testNothingIsPinnedAboveTheThread() throws {
+		let app = launchSignedInApp(
+			extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubMcpServers", "YES"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		let bar = app.navigationBars["Assistant"]
+		// The servers have loaded, so a banner would be showing by now.
+		XCTAssertTrue(
+			bar.buttons["3 Connected Apps Need You"].waitForExistence(timeout: 8),
+			"The navigation bar should say which apps need the member")
+		assertNoConnectedAppsBanner(in: app)
+
+		let composer = waitForMessageComposer(in: app)
+		focusAndType("Hello stub", into: composer, in: app)
+		let send = app.buttons["Send"]
+		XCTAssertTrue(waitForEnabled(send))
+		send.tap()
+		let retry = app.scrollViews.buttons["Retry"]
+		XCTAssertTrue(retry.waitForExistence(timeout: 10), "Retry should follow the reply inside the thread")
+
+		let thread = app.scrollViews.containing(.button, identifier: "Retry").firstMatch
+		XCTAssertLessThanOrEqual(
+			thread.frame.minY, bar.frame.maxY + 1, "The thread should start at the navigation bar, with no bar between")
+		assertNoConnectedAppsBanner(in: app)
 	}
 
 	@MainActor

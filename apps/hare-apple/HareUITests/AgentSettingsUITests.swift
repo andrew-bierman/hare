@@ -72,14 +72,11 @@ final class AgentSettingsUITests: XCTestCase {
 
 		openAgentsTab(in: app)
 		openAgentChat(named: "Assistant", in: app)
-		XCTAssertTrue(
-			app.staticTexts["3 connected apps need you"].waitForExistence(timeout: 8),
-			"Chat should count the servers that need the member")
-		XCTAssertTrue(app.buttons["mcpNotice.linear.connect"].exists, "Chat should offer sign-in")
-		XCTAssertTrue(app.buttons["mcpNotice.sentry.retry"].exists, "Chat should offer a retry")
-
-		app.navigationBars["Assistant"].buttons["Settings"].tap()
-		XCTAssertTrue(app.staticTexts["Connected Apps"].waitForExistence(timeout: 10))
+		let needYou = app.navigationBars["Assistant"].buttons["3 Connected Apps Need You"]
+		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The toolbar should count the servers that need the member")
+		needYou.tap()
+		let connectedApps = app.navigationBars["Connected Apps"]
+		XCTAssertTrue(connectedApps.waitForExistence(timeout: 10), "The toolbar button should open Connected Apps")
 
 		let restart = app.buttons["mcpServer.github.restart"]
 		XCTAssertTrue(restart.exists, "A ready server should offer Restart")
@@ -93,6 +90,10 @@ final class AgentSettingsUITests: XCTestCase {
 		XCTAssertEqual(element("mcpServer.legacy.state", in: app).label, "Refused: Use https.")
 		XCTAssertFalse(app.buttons["mcpServer.legacy.retry"].exists, "A refused server can't be retried")
 		XCTAssertFalse(app.buttons["mcpServer.legacy.connect"].exists, "A refused server can't be connected")
+
+		connectedApps.buttons["Done"].tap()
+		XCTAssertTrue(waitForDisappearance(of: connectedApps), "Done should return to the chat")
+		XCTAssertTrue(waitForMessageComposer(in: app).exists)
 	}
 
 	@MainActor
@@ -103,11 +104,15 @@ final class AgentSettingsUITests: XCTestCase {
 
 		openAgentsTab(in: app)
 		openAgentSettings(for: "Assistant", in: app)
+		assertNoConnectedAppsBanner(in: app)
+		app.navigationBars["Assistant Settings"].buttons["More"].tap()
+		menuItemLabeled("Connected Apps", in: app).tap()
+		XCTAssertTrue(app.navigationBars["Connected Apps"].waitForExistence(timeout: 8))
 		let restart = app.buttons["mcpServer.github.restart"]
 		XCTAssertTrue(restart.waitForExistence(timeout: 8))
 		restart.tap()
 		let error = element("mcpConnectError", in: app)
-		XCTAssertTrue(error.waitForExistence(timeout: 8), "A failed restart should say so in settings")
+		XCTAssertTrue(error.waitForExistence(timeout: 8), "A failed restart should say so")
 
 		let retry = app.buttons["mcpServer.sentry.retry"]
 		XCTAssertTrue(waitForEnabled(retry), "Retry should be available once the restart has ended")

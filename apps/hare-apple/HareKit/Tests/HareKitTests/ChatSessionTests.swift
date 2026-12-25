@@ -115,6 +115,13 @@ struct ChatSessionTests {
 		return call
 	}
 
+	/// Fails the session's next call of `method` with `error`.
+	func refuse(_ socket: FakeSocket, _ method: String, error: String) async throws {
+		await eventually { await !socket.sent("rpc").filter { $0["method"]?.string == method }.isEmpty }
+		let call = try #require(await socket.sent("rpc").last { $0["method"]?.string == method })
+		await socket.push(["type": "rpc", "id": call["id"] ?? .null, "success": false, "error": .string(error)])
+	}
+
 	/// One row of a `getMcpStatus` result.
 	func mcpStatus(
 		_ name: String, state: String, authUrl: String? = nil, error: String? = nil
@@ -246,12 +253,12 @@ struct ChatSessionTests {
 		])
 		await eventually { session.mcpServers.count == 1 }
 
-		async let connecting = session.connectMcpServer(name: "broken")
+		async let connecting: Void = session.connectMcpServer(name: "broken")
 		let call = try await answer(
 			socket, "connectMcpServer",
 			with: mcpStatus("broken", state: "authenticating", authUrl: "https://login.example.com/broken")
 		)
-		await connecting
+		try await connecting
 		#expect(call["args"] == [.string("broken")])
 		let broken = try #require(session.mcpServers.first)
 		#expect(broken.state == .authenticating)
@@ -259,6 +266,56 @@ struct ChatSessionTests {
 		#expect(broken.needsAction)
 		#expect(session.notice == nil)
 		task.cancel()
+	}
+
+	@Test func aFailedMcpConnectionThrowsAndLeavesTheThreadAlone() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+		_ = try await answer(socket, "getMcpStatus", with: [mcpStatus("github", state: "ready")])
+		await eventually { session.mcpServers.count == 1 }
+
+		let connecting = Task { try await session.connectMcpServer(name: "github") }
+		try await refuse(socket, "connectMcpServer", error: "The server did not answer.")
+		await #expect(throws: ChatError.call("The server did not answer.")) { try await connecting.value }
+		#expect(session.notice == nil)
+		#expect(session.mcpServers.first?.state == .ready)
+		task.cancel()
+	}
+
+	@Test func onlyServersNeedingTheMemberAreCounted() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+		_ = try await answer(socket, "getMcpStatus", with: [
+			mcpStatus("ready", state: "ready"), mcpStatus("connecting", state: "connecting"),
+			mcpStatus("signIn", state: "authenticating"), mcpStatus("failed", state: "failed"),
+			mcpStatus("refused", state: "rejected"),
+		])
+		await eventually { session.mcpServers.count == 5 }
+		#expect(session.mcpServersNeedingAction.map(\.name) == ["signIn", "failed", "refused"])
+		task.cancel()
+	}
+
+	@Test func mcpStateTextSaysWhyAServerIsNotUsable() {
+		func text(_ state: McpServerStatus.State, _ error: String? = nil) -> String {
+			McpServerStatus(name: "a", url: "https://a.example.com", state: state, error: error).stateText
+		}
+		#expect(text(.ready) == "Connected")
+		#expect(text(.connecting) == "Connecting…")
+		#expect(text(.authenticating) == "Needs sign-in. Its tools stay hidden until you connect.")
+		#expect(text(.failed, "Timed out.") == "Failed: Timed out.")
+		#expect(text(.failed, "") == "Failed to connect.")
+		#expect(text(.rejected, "Use https.") == "Refused: Use https.")
+		#expect(text(.rejected) == "Hare refuses this server URL.")
+	}
+
+	@Test func onlyHTTPSSignInURLsAreOffered() {
+		func url(_ raw: String?) -> URL? {
+			McpServerStatus(name: "a", url: "https://a.example.com", state: .authenticating, authUrl: raw).signInURL
+		}
+		#expect(url("https://login.example.com/auth")?.absoluteString == "https://login.example.com/auth")
+		#expect(url("http://login.example.com/auth") == nil)
+		#expect(url("javascript:alert(1)") == nil)
+		#expect(url(nil) == nil)
 	}
 
 	/// The call button shows only for an agent whose settings say voice is on; a disabled agent gets none.
@@ -536,6 +593,19 @@ struct ChatSessionTests {
 		#expect(call["args"] == [["before": "c", "limit": 50]])
 		#expect(session.shown.map(\.id) == ["a", "b", "c", "d"])
 		#expect(!session.hasOlder)
+		task.cancel()
+	}
+
+	@Test func aFailedHistoryPageIsReportedApartFromTheTurn() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session, thread: [UIMessage.user("c", id: "c").json])
+
+		async let loaded: Void = session.loadOlder()
+		try await refuse(socket, "getHistoryPage", error: "History is unavailable.")
+		await loaded
+		#expect(session.historyError == "History is unavailable.")
+		#expect(session.notice == nil)
+		#expect(session.hasOlder)
 		task.cancel()
 	}
 
