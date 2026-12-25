@@ -1,4 +1,4 @@
-// The Chat tab's Conversation section fields. Bounds and defaults mirror AgentDefinitionV1's loop
+// The Conversation group's fields (General tab, Advanced). Bounds and defaults mirror AgentDefinitionV1's loop
 // schema; values are stored in schema units and shown through `scale` (1000 shows ms as seconds).
 export const LOOP_FIELDS = {
 	maxSteps: {
@@ -19,7 +19,7 @@ export const LOOP_FIELDS = {
 	},
 } as const
 
-// The Chat tab's Compaction section toggle. Path and default mirror AgentDefinitionV1's session schema.
+// The Compaction group's toggle (General tab, Advanced). Path and default mirror AgentDefinitionV1's session schema.
 export const MEDIA_EVICTION_FIELD = {
 	name: 'session.mediaEviction',
 	label: 'Media eviction',

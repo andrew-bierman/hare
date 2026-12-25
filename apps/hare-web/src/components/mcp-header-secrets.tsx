@@ -1,4 +1,4 @@
-// Per-server static HTTP header secret control for the MCP tab. The secret value only ever lives in
+// Per-server static HTTP header secret control for the MCP servers section. The secret value only ever lives in
 // local input state and the PUT request body; the API never returns it, it is never written into
 // AgentDefinitionV1, and status/header fields render only the configured metadata.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'

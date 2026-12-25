@@ -9,14 +9,7 @@ import { NextRunTime } from '@/components/local-time'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import {
-	Field,
-	FieldDescription,
-	FieldGroup,
-	FieldLabel,
-	FieldLegend,
-	FieldSet,
-} from '@/components/ui/field'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -44,16 +37,9 @@ export function SchedulesSection({
 	const queryClient = useQueryClient()
 	const loading = <Skeleton className="h-40 w-full" />
 	return (
-		<FieldSet>
-			<FieldLegend>Scheduled tasks</FieldLegend>
-			<FieldDescription>
-				Recurring prompts that run as metered turns in the agent&apos;s timezone. Only the
-				organization owner can add, edit, or remove them.
-			</FieldDescription>
+		<>
 			{!enabled ? (
-				<FieldDescription>
-					Scheduled tasks are turned off for this agent. Turn them on and save to manage tasks.
-				</FieldDescription>
+				<FieldDescription>Turn scheduled tasks on and save to manage them.</FieldDescription>
 			) : (
 				<SectionErrorBoundary
 					title="Could not load scheduled tasks"
@@ -75,7 +61,7 @@ export function SchedulesSection({
 					</ClientOnly>
 				</SectionErrorBoundary>
 			)}
-		</FieldSet>
+		</>
 	)
 }
 

@@ -30,6 +30,9 @@ function useFieldState<T>() {
 	return { field, invalid, errors: errors as Array<{ message?: string }> }
 }
 
+/** The id of a control's error message. `data-problem` marks the control a failed save focuses. */
+const errorId = (id: string) => `${id}-error`
+
 interface Labelled {
 	label: string
 	hint?: React.ReactNode
@@ -44,6 +47,7 @@ function TextField({
 	multiline?: boolean
 	placeholder?: string
 	rows?: number
+	className?: string
 	autoCapitalize?: 'none'
 	autoCorrect?: 'off'
 	spellCheck?: boolean
@@ -54,6 +58,8 @@ function TextField({
 		id,
 		value: field.state.value,
 		'aria-invalid': invalid,
+		'aria-describedby': invalid ? errorId(id) : undefined,
+		'data-problem': invalid || undefined,
 		onBlur: field.handleBlur,
 		...input,
 	}
@@ -66,7 +72,7 @@ function TextField({
 				<Input {...props} onChange={(e) => field.handleChange(e.target.value)} />
 			)}
 			{hint && <FieldDescription>{hint}</FieldDescription>}
-			{invalid && <FieldError errors={errors} />}
+			{invalid && <FieldError id={errorId(id)} errors={errors} />}
 		</Field>
 	)
 }
@@ -107,6 +113,8 @@ function NumberField({
 						: field.state.value / scale
 				}
 				aria-invalid={invalid}
+				aria-describedby={invalid ? errorId(id) : undefined}
+				data-problem={invalid || undefined}
 				onBlur={field.handleBlur}
 				onWheel={(e) => e.currentTarget.blur()}
 				onChange={(e) =>
@@ -114,7 +122,7 @@ function NumberField({
 				}
 			/>
 			{hint && <FieldDescription>{hint}</FieldDescription>}
-			{invalid && <FieldError errors={errors} />}
+			{invalid && <FieldError id={errorId(id)} errors={errors} />}
 		</Field>
 	)
 }
@@ -144,7 +152,7 @@ export function SwitchFieldView({
 			<FieldContent>
 				<FieldLabel htmlFor={id}>{label}</FieldLabel>
 				{hint && <FieldDescription>{hint}</FieldDescription>}
-				{invalid && errors && errors.length > 0 && <FieldError errors={errors} />}
+				{invalid && errors && errors.length > 0 && <FieldError id={errorId(id)} errors={errors} />}
 			</FieldContent>
 			<Switch
 				id={id}
@@ -152,6 +160,8 @@ export function SwitchFieldView({
 				onCheckedChange={onCheckedChange}
 				disabled={disabled}
 				aria-invalid={invalid}
+				aria-describedby={invalid ? errorId(id) : undefined}
+				data-problem={invalid || undefined}
 			/>
 		</Field>
 	)
@@ -184,7 +194,13 @@ function SelectField({
 		<Field data-invalid={invalid}>
 			<FieldLabel htmlFor={id}>{label}</FieldLabel>
 			<Select value={field.state.value} onValueChange={field.handleChange}>
-				<SelectTrigger id={id} className="w-full" aria-invalid={invalid}>
+				<SelectTrigger
+					id={id}
+					className="w-full"
+					aria-invalid={invalid}
+					aria-describedby={invalid ? errorId(id) : undefined}
+					data-problem={invalid || undefined}
+				>
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent>
@@ -196,7 +212,7 @@ function SelectField({
 				</SelectContent>
 			</Select>
 			{hint && <FieldDescription>{hint}</FieldDescription>}
-			{invalid && <FieldError errors={errors} />}
+			{invalid && <FieldError id={errorId(id)} errors={errors} />}
 		</Field>
 	)
 }
