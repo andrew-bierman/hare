@@ -1,0 +1,36 @@
+{
+	"bundle_id": "com.biermancollective.hare",
+	"version": "apps/hare-apple/Hare.xcodeproj/project.pbxproj",
+	"metadata_doc": "docs/app-store-listing.md",
+	"metadata": {
+		"subtitle": {
+			"field": "Subtitle"
+		},
+		"privacy_url": {
+			"field": "Privacy Policy URL"
+		},
+		"promotional_text": {
+			"field": "Promotional text"
+		},
+		"keywords": {
+			"field": "Keywords"
+		},
+		"description": {
+			"section": "Description draft"
+		},
+		"marketing_url": {
+			"field": "Marketing URL"
+		},
+		"support_url": {
+			"field": "Support URL"
+		},
+		"review_notes": {
+			"section": "Review notes text"
+		}
+	},
+	"primary_category": "PRODUCTIVITY",
+	"platforms": {
+		"ios": {},
+		"macos": {}
+	}
+}
