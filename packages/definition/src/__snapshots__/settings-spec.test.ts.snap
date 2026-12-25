@@ -797,6 +797,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "tools.workspace",
         "tools.codeExecution",
         "tools.browser",
+        "tools.browserEngine",
         "tools.maxResultChars",
         "tools.approval.webSearch",
         "tools.approval.webFetch",
@@ -1166,6 +1167,29 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "type": "Toggle",
     },
+    "tools.browserEngine": {
+      "props": {
+        "disabled": false,
+        "hint": "Some sites that need video, WebGL or a bot check only work in Chromium.",
+        "label": "Browser engine",
+        "options": [
+          {
+            "detail": null,
+            "label": "Chromium: keeps tabs and logins between runs",
+            "value": "chromium",
+          },
+          {
+            "detail": null,
+            "label": "Kitesurf: lighter, starts empty every run",
+            "value": "kitesurf",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/tools/browserEngine",
+        },
+      },
+      "type": "Picker",
+    },
     "tools.codeExecution": {
       "props": {
         "disabled": false,
@@ -1479,6 +1503,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
           "workspace": "ask",
         },
         "browser": false,
+        "browserEngine": "chromium",
         "codeExecution": false,
         "historySearch": true,
         "maxResultChars": 8000,

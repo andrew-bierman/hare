@@ -23,6 +23,10 @@ export type EffortSetting = ReasoningEffort | typeof PROVIDER_DEFAULT
 /** Think's `messageConcurrency`: what a message sent while a reply runs does. */
 export const MESSAGE_CONCURRENCY = ['queue', 'latest', 'merge', 'debounce'] as const
 
+/** The browser `tools.browser` drives. Kitesurf starts fast but empty: it keeps no tabs or logins between runs. */
+export const BROWSER_ENGINES = ['chromium', 'kitesurf'] as const
+export type BrowserEngine = (typeof BROWSER_ENGINES)[number]
+
 /** Approval mode for a built-in tool group; `off` hides the group's tools, as does its boolean toggle. */
 export const BUILTIN_APPROVAL_MODES = ['off', 'ask', 'always'] as const
 export type BuiltinApprovalMode = (typeof BUILTIN_APPROVAL_MODES)[number]
@@ -190,6 +194,8 @@ export const AgentDefinitionV1 = z
 				codeExecution: z.boolean().default(false),
 				/** `browserTool` from `agents/browser`; offered only where hare-agents has `BROWSER` and `LOADER` bound. */
 				browser: z.boolean().default(false),
+				/** Which engine `browser` uses; has no effect while `browser` is off. */
+				browserEngine: z.enum(BROWSER_ENGINES).default('chromium'),
 				maxResultChars: tokens(500, 64_000, 8_000),
 				approval: z
 					.strictObject({

@@ -5,6 +5,7 @@ import { effectivePromptCaching, effectiveSampling, promptCachingLabel } from '.
 import {
 	TOOL_APPROVAL_GROUPS,
 	type AgentDefinition,
+	type BrowserEngine,
 	type BuiltinApprovalMode,
 	type ToolApprovalGroup,
 } from './schema'
@@ -67,6 +68,15 @@ const APPROVAL_OPTIONS: Record<BuiltinApprovalMode, string> = {
 	ask: 'Ask: waits for approval before running',
 	always: 'Always: runs without asking',
 }
+
+/** Labels for each browser engine, shared by the web form and the native settings spec. */
+export const BROWSER_ENGINE_LABELS: Record<BrowserEngine, string> = {
+	chromium: 'Chromium: keeps tabs and logins between runs',
+	kitesurf: 'Kitesurf: lighter, starts empty every run',
+}
+
+export const BROWSER_ENGINE_HINT =
+	'Some sites that need video, WebGL or a bot check only work in Chromium.'
 
 const APPROVAL_LABELS: Record<ToolApprovalGroup, string> = {
 	webSearch: 'Web search approval',
@@ -429,6 +439,12 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						path: 'tools.browser',
 						label: 'Browser',
 						hint: 'Drive a real browser: open pages, click, type, and read what loads.',
+					},
+					{
+						path: 'tools.browserEngine',
+						label: 'Browser engine',
+						hint: BROWSER_ENGINE_HINT,
+						options: BROWSER_ENGINE_LABELS,
 					},
 					{
 						path: 'tools.maxResultChars',

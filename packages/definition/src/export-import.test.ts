@@ -124,6 +124,17 @@ describe('export/import', () => {
 		expect(importCapabilities(base)).not.toContain('browser')
 	})
 
+	it('round-trips the browser engine through export and import', () => {
+		const def = parseDefinition({
+			...base,
+			tools: { ...base.tools, browser: true, browserEngine: 'kitesurf' },
+		})
+		const file: unknown = JSON.parse(JSON.stringify(buildExport(def)))
+		const { definition } = previewImport(parseExportFile(file), catalog)
+		expect(definition.tools).toEqual(def.tools)
+		expect(definition.tools.browserEngine).toBe('kitesurf')
+	})
+
 	it('flags MCP URLs that are not public https hosts', () => {
 		const def = parseDefinition({
 			...base,
