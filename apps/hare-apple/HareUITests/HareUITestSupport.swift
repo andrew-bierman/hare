@@ -255,3 +255,52 @@ func scrollToAndTap(
 	XCTAssertTrue(element.isHittable, "Expected element to be tappable after scrolling", file: file, line: line)
 	element.tap()
 }
+
+/// Any element with this accessibility identifier, whatever type the OS exposes it as.
+@MainActor
+func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+	app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+}
+
+/// Flips a SwiftUI Toggle, which is exposed as a Switch row wrapping a nested Switch for the actual control.
+/// Tapping the row's center hits the label, so tap the nested control or the trailing edge.
+@MainActor
+func flipSwitch(_ row: XCUIElement) {
+	let control = row.switches.firstMatch
+	if control.waitForExistence(timeout: 2) {
+		control.tap()
+	} else {
+		row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+	}
+}
+
+/// Opens an agent's chat from the Agents tab, then its settings sheet, and waits for the form.
+@MainActor
+func openAgentSettings(
+	for name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+) {
+	openAgentChat(named: name, in: app, file: file, line: line)
+	let settings = app.navigationBars[name].buttons["Settings"]
+	XCTAssertTrue(settings.waitForExistence(timeout: 8), "Chat should offer Settings", file: file, line: line)
+	settings.tap()
+	XCTAssertTrue(
+		app.navigationBars["\(name) Settings"].waitForExistence(timeout: 10),
+		"\(name)'s settings should open", file: file, line: line)
+	XCTAssertTrue(
+		app.segmentedControls.buttons["Model"].waitForExistence(timeout: 10),
+		"\(name)'s settings should load their pages", file: file, line: line)
+}
+
+/// Opens "Your Memory" from the settings screen's More menu.
+@MainActor
+func openMemory(
+	fromSettingsOf name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+) {
+	let more = app.navigationBars["\(name) Settings"].buttons["More"]
+	XCTAssertTrue(more.waitForExistence(timeout: 8), "Settings should have a More menu", file: file, line: line)
+	more.tap()
+	menuItemLabeled("Your Memory", in: app, timeout: 8).tap()
+	XCTAssertTrue(
+		app.navigationBars["Your Memory"].waitForExistence(timeout: 8),
+		"Your Memory should open", file: file, line: line)
+}

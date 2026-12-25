@@ -122,14 +122,7 @@ final class ChatAgentUITests: XCTestCase {
 		let webSearch = app.switches["Web search"]
 		XCTAssertTrue(webSearch.waitForExistence(timeout: 8), "Tools page should render the Web search toggle")
 		XCTAssertTrue(webSearch.isEnabled, "Owner should be able to edit Web search")
-		// SwiftUI exposes the Toggle row as a Switch wrapping a nested Switch for the actual control.
-		// Tapping the outer row center hits the label; tap the nested control at the trailing edge.
-		let webSearchControl = webSearch.switches.firstMatch
-		if webSearchControl.waitForExistence(timeout: 2) {
-			webSearchControl.tap()
-		} else {
-			webSearch.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-		}
+		flipSwitch(webSearch)
 		XCTAssertTrue(waitForEnabled(save, timeout: 8), "Editing a setting should enable Save")
 		save.tap()
 		XCTAssertTrue(waitForDisabled(save, timeout: 10), "Save should disable again after the version is saved")

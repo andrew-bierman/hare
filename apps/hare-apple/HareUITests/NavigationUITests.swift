@@ -90,8 +90,8 @@ final class NavigationUITests: XCTestCase {
 		scrollToAndTap(usage, in: app)
 		XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout: 8))
 		XCTAssertTrue(
-			app.staticTexts["Balance, spend and caps are on the web for now."].exists,
-			"Usage should explain it opens on the web")
+			app.staticTexts["Balance, spend, caps and your own provider keys are on the web for now."].exists,
+			"Usage should explain that spend and provider keys (BYOK) are on the web")
 		XCTAssertTrue(
 			elementLabeled("Open on the Web", in: app).exists, "Usage should link to the web")
 		app.navigationBars["Usage"].buttons.element(boundBy: 0).tap()

@@ -257,6 +257,7 @@ private struct ListEditorRow: View {
 				} else {
 					ForEach(fields) { field in
 						itemControl(field, index: index, items: items)
+							.accessibilityIdentifier("settings.\(ctx.key).\(index).\(field.key)")
 					}
 				}
 			}
@@ -291,6 +292,7 @@ private struct ListEditorRow: View {
 					items.wrappedValue.append(.object(item))
 				}
 			}
+			.accessibilityIdentifier("settings.\(ctx.key).add")
 		}
 	}
 
@@ -329,6 +331,7 @@ private struct ListEditorRow: View {
 			}
 		default:
 			TextField(field.label, text: Binding(get: { value.wrappedValue?.stringValue ?? "" }, set: { value.wrappedValue = .string($0) }))
+				.verbatimEntry(["name", "label", "url"].contains(field.key), isURL: field.key == "url")
 		}
 	}
 }
@@ -353,6 +356,20 @@ private struct UnknownRow: View {
 			Text("Edit on the web")
 		}
 		.foregroundStyle(.secondary)
+	}
+}
+
+extension View {
+	/// Names, block labels and URLs are lowercase identifiers: the keyboard must not capitalize or correct them.
+	@ViewBuilder
+	fileprivate func verbatimEntry(_ isVerbatim: Bool, isURL: Bool) -> some View {
+		#if os(iOS)
+			autocorrectionDisabled(isVerbatim)
+				.textInputAutocapitalization(isVerbatim ? .never : nil)
+				.keyboardType(isURL ? .URL : .default)
+		#else
+			autocorrectionDisabled(isVerbatim)
+		#endif
 	}
 }
 

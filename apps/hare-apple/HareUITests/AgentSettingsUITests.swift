@@ -1,0 +1,171 @@
+import XCTest
+
+/// The agent settings sheet: unsaved edits, read-only access, the MCP servers editor, connected apps and memory.
+final class AgentSettingsUITests: XCTestCase {
+	private static let consented = ["-HareAIDataSharingAcknowledged", "YES"]
+
+	@MainActor
+	func testDoneAsksBeforeDiscardingUnsavedChanges() throws {
+		let app = launchSignedInApp(extraArguments: Self.consented)
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentSettings(for: "Assistant", in: app)
+		let settings = app.navigationBars["Assistant Settings"]
+		app.segmentedControls.buttons["Tools"].tap()
+		let webSearch = app.switches["Web search"]
+		XCTAssertTrue(webSearch.waitForExistence(timeout: 8))
+		flipSwitch(webSearch)
+		XCTAssertTrue(waitForEnabled(settings.buttons["Save"]), "An edit should enable Save")
+
+		settings.buttons["Done"].tap()
+		let alert = app.alerts["Discard Changes?"]
+		XCTAssertTrue(alert.waitForExistence(timeout: 5), "Done should ask before dropping unsaved changes")
+		alert.buttons["Keep Editing"].tap()
+		XCTAssertTrue(waitForDisappearance(of: alert))
+		XCTAssertTrue(settings.exists, "Keep Editing should leave settings open")
+		XCTAssertTrue(settings.buttons["Save"].isEnabled, "Keep Editing should keep the edit")
+
+		settings.buttons["Done"].tap()
+		XCTAssertTrue(alert.waitForExistence(timeout: 5))
+		alert.buttons["Discard Changes"].tap()
+		XCTAssertTrue(waitForDisappearance(of: settings), "Discarding should close settings")
+	}
+
+	@MainActor
+	func testMcpServerCanBeAddedAndSaved() throws {
+		let app = launchSignedInApp(extraArguments: Self.consented)
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentSettings(for: "Assistant", in: app)
+		let save = app.navigationBars["Assistant Settings"].buttons["Save"]
+		app.segmentedControls.buttons["MCP"].tap()
+		XCTAssertTrue(app.staticTexts["None"].waitForExistence(timeout: 8), "An empty server list should say None")
+
+		scrollToAndTap(app.buttons["Add Server"], in: app)
+		let name = element("settings.mcp.servers.0.name", in: app)
+		let url = element("settings.mcp.servers.0.url", in: app)
+		XCTAssertTrue(name.waitForExistence(timeout: 5), "Add Server should add a row with a name field")
+		XCTAssertTrue(url.exists, "The new row should have a URL field")
+		XCTAssertFalse(app.staticTexts["None"].exists, "None should go once there is a server")
+
+		focusAndType("docs", into: name, in: app)
+		focusAndType("https://mcp.example.com/docs", into: url, in: app)
+		XCTAssertEqual(name.value as? String, "docs", "The name should be kept exactly as typed")
+		XCTAssertEqual(url.value as? String, "https://mcp.example.com/docs", "The URL should be kept exactly as typed")
+
+		XCTAssertTrue(waitForEnabled(save), "Adding a server should enable Save")
+		save.tap()
+		XCTAssertTrue(waitForDisabled(save, timeout: 10), "Save should finish")
+		XCTAssertTrue(name.waitForExistence(timeout: 8), "The saved server should still be listed")
+		XCTAssertEqual(name.value as? String, "docs")
+	}
+
+	@MainActor
+	func testConnectedAppsShowEachStateAndItsAction() throws {
+		let app = launchSignedInApp(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+		XCTAssertTrue(
+			app.staticTexts["3 connected apps need you"].waitForExistence(timeout: 8),
+			"Chat should count the servers that need the member")
+		XCTAssertTrue(app.buttons["mcpNotice.linear.connect"].exists, "Chat should offer sign-in")
+		XCTAssertTrue(app.buttons["mcpNotice.sentry.retry"].exists, "Chat should offer a retry")
+
+		app.navigationBars["Assistant"].buttons["Settings"].tap()
+		XCTAssertTrue(app.staticTexts["Connected Apps"].waitForExistence(timeout: 10))
+
+		let restart = app.buttons["mcpServer.github.restart"]
+		XCTAssertTrue(restart.exists, "A ready server should offer Restart")
+		XCTAssertEqual(restart.label, "Restart github", "Each action should name its server for VoiceOver")
+
+		let connect = app.buttons["mcpServer.linear.connect"]
+		XCTAssertTrue(connect.exists && connect.isEnabled, "A server awaiting sign-in should offer Connect")
+		XCTAssertEqual(
+			element("mcpServer.linear.state", in: app).label, "Needs sign-in. Its tools stay hidden until you connect.")
+
+		XCTAssertEqual(element("mcpServer.legacy.state", in: app).label, "Refused: Use https.")
+		XCTAssertFalse(app.buttons["mcpServer.legacy.retry"].exists, "A refused server can't be retried")
+		XCTAssertFalse(app.buttons["mcpServer.legacy.connect"].exists, "A refused server can't be connected")
+	}
+
+	@MainActor
+	func testConnectedAppRetryRecoversAndFailuresAreShown() throws {
+		let app = launchSignedInApp(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentSettings(for: "Assistant", in: app)
+		let restart = app.buttons["mcpServer.github.restart"]
+		XCTAssertTrue(restart.waitForExistence(timeout: 8))
+		restart.tap()
+		let error = element("mcpConnectError", in: app)
+		XCTAssertTrue(error.waitForExistence(timeout: 8), "A failed restart should say so in settings")
+
+		let retry = app.buttons["mcpServer.sentry.retry"]
+		XCTAssertTrue(waitForEnabled(retry), "Retry should be available once the restart has ended")
+		retry.tap()
+		XCTAssertTrue(
+			app.buttons["mcpServer.sentry.restart"].waitForExistence(timeout: 8),
+			"A successful retry should show the server as connected")
+		XCTAssertTrue(waitForDisappearance(of: retry))
+		XCTAssertTrue(waitForDisappearance(of: error), "A success should clear the earlier failure")
+	}
+
+	@MainActor
+	func testMemorySavesFromChatSettings() throws {
+		let app = launchSignedInApp(extraArguments: Self.consented)
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentSettings(for: "Assistant", in: app)
+		openMemory(fromSettingsOf: "Assistant", in: app)
+		let save = app.navigationBars["Your Memory"].buttons["Save"]
+		let editor = element("memoryEditor", in: app)
+		XCTAssertTrue(editor.waitForExistence(timeout: 8), "Memory should load from the agent")
+		XCTAssertFalse(save.isEnabled, "Save should wait for an edit")
+
+		focusAndType("Prefers metric units", into: editor, in: app)
+		XCTAssertTrue(waitForEnabled(save), "Editing memory should enable Save")
+		save.tap()
+		XCTAssertTrue(waitForDisabled(save), "Save should disable again once memory is stored")
+	}
+
+	@MainActor
+	func testMemberSeesSettingsReadOnly() throws {
+		let app = launchSignedInApp(extraArguments: Self.consented)
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openTab("Account", in: app)
+		let picker = element("orgPicker", in: app)
+		XCTAssertTrue(picker.waitForExistence(timeout: 8), "Account should offer the organization picker")
+		picker.tap()
+		let team = menuItemLabeled("Team", in: app)
+		XCTAssertTrue(team.exists, "The picker should list the other organization")
+		team.tap()
+		XCTAssertTrue(
+			labeledValueExists("Your Role", value: "Member", in: app, timeout: 8),
+			"Switching organization should show the role there")
+
+		tabButton("Agents", in: app).tap()
+		openAgentSettings(for: "Support", in: app)
+		XCTAssertFalse(
+			app.navigationBars["Support Settings"].buttons["Save"].exists, "A member should not be offered Save")
+		app.segmentedControls.buttons["Tools"].tap()
+		let webSearch = app.switches["Web search"]
+		XCTAssertTrue(webSearch.waitForExistence(timeout: 8), "A member should still see the settings")
+		XCTAssertFalse(webSearch.isEnabled, "A member should not be able to change them")
+		app.segmentedControls.buttons["MCP"].tap()
+		XCTAssertTrue(app.staticTexts["None"].waitForExistence(timeout: 8))
+		XCTAssertFalse(app.buttons["Add Server"].exists, "A member should not be offered Add Server")
+	}
+}

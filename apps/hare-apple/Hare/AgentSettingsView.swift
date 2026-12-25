@@ -15,6 +15,7 @@ struct AgentSettingsView: View {
 	@State private var model: SpecSettingsModel?
 	@State private var noOrg = false
 	@State private var showsMemory = false
+	@State private var confirmsDiscard = false
 
 	var body: some View {
 		NavigationStack {
@@ -28,7 +29,9 @@ struct AgentSettingsView: View {
 					} description: {
 						Text(error)
 					} actions: {
-						Button("Try Again") { Task { await model?.load() } }
+						if let model {
+							Button("Try Again") { Task { await model.load() } }
+						}
 					}
 				} else {
 					ProgressView()
@@ -37,7 +40,10 @@ struct AgentSettingsView: View {
 			.navigationTitle("\(agent.name) Settings")
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Done") { if let close { close() } else { dismiss() } }
+					Button("Done") {
+						if model?.isDirty == true { confirmsDiscard = true } else { finish() }
+					}
+					.disabled(model?.isSaving == true)
 				}
 				ToolbarItem(placement: .primaryAction) {
 					Menu("More", systemImage: "ellipsis.circle") {
@@ -52,7 +58,7 @@ struct AgentSettingsView: View {
 				}
 				if let model, model.canEdit {
 					ToolbarItem(placement: .confirmationAction) {
-						Button("Save") { Task { await model.save() } }
+						Button("Save") { Task { await save(model) } }
 							.disabled(!model.canSave)
 							.keyboardShortcut("s")
 					}
@@ -70,7 +76,15 @@ struct AgentSettingsView: View {
 						.padding()
 						.frame(maxWidth: .infinity)
 						.background(.bar)
+						.accessibilityIdentifier("settingsSaveError")
 				}
+			}
+			.interactiveDismissDisabled(model?.isDirty == true)
+			.alert("Discard Changes?", isPresented: $confirmsDiscard) {
+				Button("Discard Changes", role: .destructive) { finish() }
+				Button("Keep Editing", role: .cancel) {}
+			} message: {
+				Text("Your changes to this agent's settings haven't been saved.")
 			}
 			.sheet(isPresented: $showsMemory) {
 				MemorySheet(
@@ -86,6 +100,16 @@ struct AgentSettingsView: View {
 			await model?.load()
 		}
 	}
+
+	private func finish() {
+		if let close { close() } else { dismiss() }
+	}
+
+	/// Saves, then rereads the connected apps: the new version may add or remove some.
+	private func save(_ model: SpecSettingsModel) async {
+		await model.save()
+		if model.saveError == nil { await session?.refreshMcpServers() }
+	}
 }
 
 /// This member's MCP servers and connection to each, pinned above the settings form while a chat
@@ -95,12 +119,39 @@ private struct McpSettingsSection: View {
 	let session: ChatSession
 	@Environment(\.openURL) private var openURL
 	@State private var busyServer: String?
+	/// Why the last restart or retry failed; the chat's own notice is behind this screen.
+	@State private var connectError: String?
+	@ScaledMetric private var scrollingHeight: CGFloat = 260
+	/// More servers than this scroll, so they can't push the settings form off the screen.
+	private static let maxUnscrolledServers = 4
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 8) {
 			Label("Connected Apps", systemImage: "powerplug")
 				.font(.callout.weight(.semibold))
-			ForEach(session.mcpServers, id: \.name) { status in
+				.accessibilityAddTraits(.isHeader)
+			if session.mcpServers.count > Self.maxUnscrolledServers {
+				ScrollView { rows }
+					.frame(height: min(scrollingHeight, 320))
+			} else {
+				rows
+			}
+			if let connectError {
+				Label(connectError, systemImage: "exclamationmark.triangle")
+					.font(.caption)
+					.foregroundStyle(.red)
+					.accessibilityIdentifier("mcpConnectError")
+			}
+		}
+		.padding(.horizontal)
+		.padding(.vertical, 8)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.background(.bar)
+	}
+
+	private var rows: some View {
+		VStack(alignment: .leading, spacing: 8) {
+			ForEach(session.mcpServers) { status in
 				HStack(alignment: .firstTextBaseline, spacing: 8) {
 					VStack(alignment: .leading, spacing: 2) {
 						Text(status.name)
@@ -108,6 +159,7 @@ private struct McpSettingsSection: View {
 						Text(mcpSettingsStateText(status))
 							.font(.caption)
 							.foregroundStyle(status.state == .rejected ? .red : .secondary)
+							.accessibilityIdentifier("mcpServer.\(status.name).state")
 					}
 					Spacer(minLength: 8)
 					control(for: status)
@@ -121,10 +173,6 @@ private struct McpSettingsSection: View {
 				)
 			}
 		}
-		.padding(.horizontal)
-		.padding(.vertical, 8)
-		.frame(maxWidth: .infinity, alignment: .leading)
-		.background(.bar)
 	}
 
 	@ViewBuilder
@@ -142,13 +190,17 @@ private struct McpSettingsSection: View {
 			.buttonStyle(.borderedProminent)
 			.controlSize(.small)
 			.disabled(mcpSettingsHTTPSURL(status.authUrl) == nil)
+			.accessibilityLabel("Connect \(status.name)")
+			.accessibilityIdentifier("mcpServer.\(status.name).connect")
 		case .failed:
 			Button("Retry", systemImage: "arrow.clockwise") {
 				reconnect(status)
 			}
 			.buttonStyle(.bordered)
 			.controlSize(.small)
-			.disabled(busyServer == status.name)
+			.disabled(busyServer != nil)
+			.accessibilityLabel("Retry \(status.name)")
+			.accessibilityIdentifier("mcpServer.\(status.name).retry")
 		case .rejected:
 			McpStatusBadge(text: "Refused", tint: .red)
 		case .connecting, .discovering:
@@ -165,7 +217,9 @@ private struct McpSettingsSection: View {
 		}
 		.buttonStyle(.bordered)
 		.controlSize(.small)
-		.disabled(busyServer == status.name)
+		.disabled(busyServer != nil)
+		.accessibilityLabel("Restart \(status.name)")
+		.accessibilityIdentifier("mcpServer.\(status.name).restart")
 	}
 
 	private func openAuthURL(_ raw: String?) {
@@ -177,7 +231,9 @@ private struct McpSettingsSection: View {
 		guard busyServer == nil else { return }
 		busyServer = status.name
 		Task {
+			// A success clears the session's notice, so one left afterwards is this call's failure.
 			await session.connectMcpServer(name: status.name)
+			connectError = session.notice.map { "\(status.name): \($0)" }
 			busyServer = nil
 		}
 	}
@@ -239,10 +295,13 @@ private struct MemorySheet: View {
 				Section {
 					if !enabled {
 						Text("Memory is off for this agent.").foregroundStyle(.secondary)
+					} else if session == nil {
+						Text("Open a chat with this agent to see your memory.").foregroundStyle(.secondary)
 					} else if text != nil {
 						TextField("Memory", text: $draft, prompt: Text("Nothing yet."), axis: .vertical)
 							.lineLimit(6...20)
 							.disabled(isSaving)
+							.accessibilityIdentifier("memoryEditor")
 					} else if error == nil {
 						ProgressView()
 					}
@@ -261,7 +320,7 @@ private struct MemorySheet: View {
 				ToolbarItem(placement: .cancellationAction) {
 					Button("Done") { dismiss() }
 				}
-				if enabled {
+				if enabled, session != nil {
 					ToolbarItem(placement: .confirmationAction) {
 						Button("Save") { Task { await save() } }
 							.disabled(!canSave)
@@ -270,9 +329,8 @@ private struct MemorySheet: View {
 				}
 			}
 			.task(id: enabled) {
-				guard enabled, text == nil else { return }
+				guard enabled, text == nil, let session else { return }
 				do {
-					guard let session else { throw ChatError.notConnected }
 					let memory = try await session.call("getMemory").string ?? ""
 					text = memory
 					draft = memory

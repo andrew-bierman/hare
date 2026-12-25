@@ -232,6 +232,8 @@ private struct McpConnectionsNotice: View {
 			.buttonStyle(.borderedProminent)
 			.controlSize(.small)
 			.disabled(mcpHTTPSURL(status.authUrl) == nil)
+			.accessibilityLabel("Connect \(status.name)")
+			.accessibilityIdentifier("mcpNotice.\(status.name).connect")
 		case .failed:
 			Button("Retry", systemImage: "arrow.clockwise") {
 				reconnect(status)
@@ -239,6 +241,8 @@ private struct McpConnectionsNotice: View {
 			.buttonStyle(.bordered)
 			.controlSize(.small)
 			.disabled(busyServer == status.name)
+			.accessibilityLabel("Retry \(status.name)")
+			.accessibilityIdentifier("mcpNotice.\(status.name).retry")
 		case .rejected:
 			StatusBadge(text: "Refused", tint: .red)
 		case .connecting, .connected, .discovering, .ready:

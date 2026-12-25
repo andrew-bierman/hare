@@ -84,6 +84,7 @@ public final class SpecSettingsModel {
 	/// Puts the form back to the saved definition.
 	public func discard() {
 		guard let response else { return }
+		saveError = nil
 		apply(response)
 	}
 
