@@ -23,7 +23,8 @@ export interface WebhookSecrets {
 
 const HOOK_PATH = /^\/hooks\/agents\/([^/]+)\/([^/]+)$/
 const HANDOFF_RETRY_AFTER_SECONDS = 5
-const decoder = new TextDecoder()
+/** The signature covers the exact bytes, so a BOM is kept and malformed UTF-8 throws instead of being replaced. */
+const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 function json(
 	status: number,
@@ -107,7 +108,12 @@ export async function handleWebhookRequest(
 		return json(404, { error: 'NOT_FOUND', message: 'Webhook endpoint not found.' })
 	}
 
-	const body = await readBoundedBody(request, WEBHOOK_MAX_BODY_BYTES)
+	let body: string | null
+	try {
+		body = await readBoundedBody(request, WEBHOOK_MAX_BODY_BYTES)
+	} catch {
+		return json(400, { error: 'BAD_REQUEST', message: 'The body must be readable UTF-8.' })
+	}
 	if (body === null) {
 		return json(413, { error: 'PAYLOAD_TOO_LARGE', message: 'Webhook body exceeds limit.' })
 	}

@@ -78,7 +78,9 @@ export const runAgentOp = defineOperation({
 			mode: ctx.mode,
 			...(ctx.now ? { now: ctx.now() } : {}),
 		})
-		if (decision.action === 'refuse') {
+		// A keyed run may be a retry whose first attempt spent the balance. The agent replays its result, and
+		// gates it itself (with the same refusals) when it has not run yet.
+		if (decision.action === 'refuse' && !input.idempotencyKey) {
 			throw new OperationError(REFUSAL_STATUS[decision.refusal.code], decision.refusal.message)
 		}
 

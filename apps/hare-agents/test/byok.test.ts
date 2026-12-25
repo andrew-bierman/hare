@@ -80,6 +80,15 @@ describe('resolveByokLeg', () => {
 		})
 	})
 
+	it('fails closed on a custom provider with no base URL, whose key would go to OpenAI', async () => {
+		const error = await resolveByokLeg('groq/some-model', lookupFor(ok('gsk-secret'))).catch(
+			(e: unknown) => e,
+		)
+		expect(error).toMatchObject({ name: 'ByokError', provider: 'groq', status: 'no-base-url' })
+		expect((error as Error).message).toMatch(/base URL/)
+		expect((error as Error).message).not.toContain('gsk-secret')
+	})
+
 	it('names the provider and the remedy in the error, without leaking a key', async () => {
 		const error = await resolveByokLeg(
 			'google/test-gemini',

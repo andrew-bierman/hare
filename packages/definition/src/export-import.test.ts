@@ -19,8 +19,8 @@ const base = parseDefinition({
 })
 
 const catalog: ImportCatalog = {
-	chat: [{ id: '@cf/test/chat', label: 'Chat' }],
-	tts: [{ id: '@cf/test/tts', label: 'TTS' }],
+	chat: [{ id: '@cf/test/chat', label: 'Chat', efforts: ['low'] }],
+	tts: [{ id: '@cf/test/tts', label: 'TTS', speakers: ['asteria'] }],
 	stt: [{ id: '@cf/test/stt', label: 'STT' }],
 }
 
@@ -115,6 +115,29 @@ describe('export/import', () => {
 				expect.objectContaining({ kind: 'model-swapped', field: 'voice.tts.model' }),
 			]),
 		)
+	})
+
+	it('resets a speaker or reasoning effort the resolved models do not take', () => {
+		const def = parseDefinition({
+			...base,
+			model: { id: '@cf/test/chat', fallbackId: '@cf/test/chat', reasoningEffort: 'high' },
+			voice: { tts: { model: '@cf/other/tts', speaker: 'x' }, stt: { model: '@cf/test/stt' } },
+		})
+		const { definition, notices } = previewImport(def, catalog)
+		expect(definition.model.reasoningEffort).toBe('provider-default')
+		expect(definition.voice.tts.speaker).toBe('asteria')
+		expect(notices).toEqual([
+			expect.objectContaining({ kind: 'model-swapped', field: 'voice.tts.model' }),
+			{
+				kind: 'setting-reset',
+				field: 'model.reasoningEffort',
+				from: 'high',
+				to: 'provider-default',
+			},
+			{ kind: 'setting-reset', field: 'voice.tts.speaker', from: 'x', to: 'asteria' },
+		])
+		// The caller's definition is left as it was.
+		expect(def.voice.tts.speaker).toBe('x')
 	})
 
 	it('keeps offered models and reports capabilities', () => {

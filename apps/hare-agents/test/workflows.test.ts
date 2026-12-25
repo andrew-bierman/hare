@@ -380,7 +380,7 @@ describe('billing and retries', () => {
 		})
 	})
 
-	it('should report what a stopped run spent and never run its key again', async () => {
+	it('should report what a finished run spent when stopped and still answer its key for free', async () => {
 		const owner = await seedFlow([agentStep('a', 'unused')])
 		const idempotencyKey = crypto.randomUUID()
 		const input = { ...owner, prompt: 'hi', idempotencyKey }
@@ -389,8 +389,22 @@ describe('billing and retries', () => {
 		const spent = await env.HareChat.get(env.HareChat.idFromName(name)).stopIsolatedRun()
 		expect(spent).toBeGreaterThan(0)
 		expect(spent).toBe(run.ok && run.result.costMicroUsd)
-		expect(await rpc.runAgent(input)).toMatchObject({ ok: false, message: 'This run was stopped.' })
+		expect(await rpc.runAgent(input)).toEqual(run)
 		expect((await ledgerOf(owner.orgId)).charges).toHaveLength(1)
+	})
+
+	it('should never run a key that was stopped before it finished', async () => {
+		const owner = await seedFlow([agentStep('a', 'unused')])
+		const idempotencyKey = crypto.randomUUID()
+		const name = await agentRunInstanceName({ ...owner, idempotencyKey })
+		expect(await env.HareChat.get(env.HareChat.idFromName(name)).stopIsolatedRun()).toBe(0)
+		const input = { ...owner, prompt: 'hi', idempotencyKey }
+		for (const _ of [1, 2])
+			expect(await rpc.runAgent(input)).toMatchObject({
+				ok: false,
+				message: 'This run was stopped.',
+			})
+		expect((await ledgerOf(owner.orgId)).charges).toHaveLength(0)
 	})
 
 	it('should retry a failed turn and charge only the one that answered', async () => {
@@ -479,7 +493,8 @@ describe('keyed agent runs', () => {
 	it('should start one new turn when a failed key is retried twice at once', async () => {
 		const owner = await seedFlow([agentStep('a', 'unused')])
 		const input = keyed(owner, `${FAIL_ONCE_PREFIX} ${crypto.randomUUID()}`)
-		await expect(rpc.runAgent(input)).rejects.toThrow('Agent turn failed.')
+		// A native promise: probing an RPC promise's properties makes more promises, which reject unhandled.
+		await expect((async () => rpc.runAgent(input))()).rejects.toThrow('Agent turn failed.')
 		const [a, b] = await Promise.all([rpc.runAgent(input), rpc.runAgent(input)])
 		expect(a.ok).toBe(true)
 		expect(b).toEqual(a)
@@ -510,7 +525,8 @@ describe('keyed agent runs', () => {
 			def: { responseSchema: CITY_SCHEMA },
 		})
 		const input = keyed(owner, `${ECHO_PREFIX}not json`)
-		await expect(rpc.runAgent(input)).rejects.toThrow('Agent turn failed.')
+		// A native promise: probing an RPC promise's properties makes more promises, which reject unhandled.
+		await expect((async () => rpc.runAgent(input))()).rejects.toThrow('Agent turn failed.')
 	})
 
 	it('should say why it refused while an unkeyed run waits on the same thread', async () => {

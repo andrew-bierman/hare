@@ -76,14 +76,27 @@ export class HareAgents
 
 	override async scheduled(controller: ScheduledController): Promise<void> {
 		const now = new Date(controller.scheduledTime)
-		await refreshModels(this.env, now)
+		const failures: unknown[] = []
+		// Each step runs whatever the others did: a missed hour is never reconciled later.
+		const step = async (name: string, run: () => Promise<unknown>) => {
+			try {
+				await run()
+			} catch (error) {
+				console.error(`Cron step ${name} failed`, error)
+				failures.push(error)
+			}
+		}
+		await step('catalog', () => refreshModels(this.env, now))
 		if (controller.cron === RECONCILE_CRON) {
-			await reconcileLastHour(this.env, controller.scheduledTime)
-			await pruneWebhookDeliveries(
-				createDb(this.env.DB),
-				new Date(controller.scheduledTime - WEBHOOK_REPLAY_RETENTION_MS),
+			await step('reconcile', () => reconcileLastHour(this.env, controller.scheduledTime))
+			await step('webhook prune', () =>
+				pruneWebhookDeliveries(
+					createDb(this.env.DB),
+					new Date(controller.scheduledTime - WEBHOOK_REPLAY_RETENTION_MS),
+				),
 			)
 		}
+		if (failures.length > 0) throw new AggregateError(failures, 'Scheduled work failed')
 	}
 
 	/** Workers RPC entrypoint for hare-web's `HARE_AGENTS` service binding (unreachable over HTTP). */

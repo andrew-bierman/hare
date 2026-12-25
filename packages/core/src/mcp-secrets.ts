@@ -23,7 +23,7 @@ export const McpServerSecretTargetInput = AgentIdInput.extend({
 	serverName: z.string().min(1),
 })
 
-export const SetMcpServerSecretInput = McpServerSecretTargetInput.extend({
+export const SetMcpServerSecretBody = z.object({
 	headerName: z
 		.string()
 		.min(1)
@@ -35,6 +35,10 @@ export const SetMcpServerSecretInput = McpServerSecretTargetInput.extend({
 		.min(1)
 		.refine((value) => !/[\r\n]/.test(value), 'Header secret must not contain newlines.'),
 })
+
+export const SetMcpServerSecretInput = McpServerSecretTargetInput.extend(
+	SetMcpServerSecretBody.shape,
+)
 
 async function requireAgentInOrg(options: { db: Db; agentId: string; organizationId: string }) {
 	const [agent] = await options.db

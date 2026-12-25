@@ -165,6 +165,7 @@ import {
 	type ByokProvider,
 	byokProviderOf,
 	byokReasoningSettings,
+	isDirectByokLeg,
 	resolveByokLeg,
 } from './byok'
 import {
@@ -184,7 +185,7 @@ import { geminiFileSlicingMiddleware } from './google-file-slicing'
 import { MemberWorkflowRuns, type StartRunInput, WORKFLOW_BINDING } from './workflows/member-runs'
 import { eventInput } from './workflows/triggers'
 
-export type AgentUnavailableStatus = 'NOT_FOUND' | 'FORBIDDEN' | 'BAD_REQUEST'
+export type AgentUnavailableStatus = 'NOT_FOUND' | 'FORBIDDEN' | 'BAD_REQUEST' | 'CONFLICT'
 
 /** A turn the agent may not run: unknown agent, no saved version, or the agent or its org suspended. */
 class AgentUnavailableError extends Error {
@@ -237,6 +238,39 @@ export function turnOriginFor(input: {
 	return 'user'
 }
 
+/** Why an API run was refused before any model call. */
+type RunRefusal =
+	| { kind: 'refused'; code: Refusal['code']; message: string }
+	| { kind: 'unavailable'; status: AgentUnavailableStatus; message: string }
+
+/** What an API run returns over RPC. */
+type AgentRunOutcome =
+	| {
+			ok: true
+			result: {
+				requestId: string
+				status: string
+				text: string
+				outputJson: string | null
+				model: string | null
+				answeredBy: string | null
+				fallback: boolean
+				costMicroUsd: number
+			}
+	  }
+	| ({ ok: false } & RunRefusal)
+
+/** The refusal an error stands for, or undefined for an unexpected failure. */
+function runRefusalOf(error: unknown): RunRefusal | undefined {
+	if (error instanceof SpendRefusedError)
+		return { kind: 'refused', code: error.code, message: error.message }
+	if (error instanceof AgentUnavailableError)
+		return { kind: 'unavailable', status: error.status, message: error.message }
+	if (error instanceof ByokError)
+		return { kind: 'unavailable', status: 'BAD_REQUEST', message: error.message }
+	return undefined
+}
+
 /** Prices, markup, and selected model for one turn, read in beforeTurn; every charge in the turn uses them. */
 interface TurnBilling {
 	markupBps: number
@@ -280,6 +314,9 @@ const REMINDER_CALLBACK = 'runReminder'
 const VOICE_CHANNEL = 'voice'
 /** An isolated run that a schedule or webhook started. A channel is stored with its turn, so recovery keeps it. */
 const API_EVENT_CHANNEL = 'api-event'
+
+const isApiChannel = (channel: string | undefined) =>
+	channel === API_CHANNEL || channel === API_EVENT_CHANNEL
 
 type ReminderPayload = { description: string }
 
@@ -628,46 +665,13 @@ export function subAgentDetachedConfig(
 	}
 }
 
-/** What `runAgentTurn` answers over RPC: the turn's result, or why it did not run. */
-type AgentTurnReply =
-	| {
-			ok: true
-			result: {
-				requestId: string
-				status: string
-				text: string
-				outputJson: string | null
-				model: string | null
-				answeredBy: string | null
-				fallback: boolean
-				costMicroUsd: number
-			}
-	  }
-	| {
-			ok: false
-			kind: 'refused'
-			code: Refusal['code']
-			message: string
-	  }
-	| {
-			ok: false
-			kind: 'unavailable'
-			status: AgentUnavailableStatus | 'CONFLICT'
-			message: string
-	  }
-
 /** Set in an isolated run's instance once the run is stopped. */
 const RUN_STOPPED_KEY = 'hare:run-stopped'
-
-function textOfMessage(
-	message: { parts: ReadonlyArray<{ type: string; text?: string }> } | undefined,
-) {
-	return (message?.parts ?? []).map((p) => (p.type === 'text' ? (p.text ?? '') : '')).join('')
-}
-
-async function sha256Hex(text: string) {
-	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-	return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+const RUN_STOPPED: AgentRunOutcome = {
+	ok: false,
+	kind: 'unavailable',
+	status: 'BAD_REQUEST',
+	message: 'This run was stopped.',
 }
 
 const VoiceThink = withVoice(Think)
@@ -708,7 +712,10 @@ export class HareChat extends VoiceThink<Env> {
 	#chargedSteps = new Set<string>()
 	/** Turns that attached `TurnConfig.output`, keyed by requestId. */
 	#structuredTurns = new Map<string, { wait: boolean }>()
-	#waitTurn = false
+	/** Keyed API runs in progress, so a retry sent meanwhile joins the first instead of racing it. */
+	#keyedRuns = new Map<string, Promise<AgentRunOutcome>>()
+	/** Connections whose call is still being set up. */
+	#startingCalls = new Set<string>()
 	#turnTableReady = false
 	#pendingEventsReady = false
 	#compactionControls = new WeakMap<ThinkSession, CompactionControl>()
@@ -741,13 +748,8 @@ export class HareChat extends VoiceThink<Env> {
 	/** Cached OTLP tracing instance and its config key, recreated only when tracing settings change. */
 	#tracingKey: string | null = null
 	#tracingInstance: OTLPTracing | undefined = undefined
-	#waitTurnError:
-		| { kind: 'refused'; code: Refusal['code']; message: string }
-		| { kind: 'unavailable'; status: AgentUnavailableStatus; message: string }
-		| null = null
-	#keyedTurnTableReady = false
-	/** Why keyed turns were refused, by request id. Lost on eviction; the key then runs, and is refused, again. */
-	#refusedTurns = new Map<string, AgentUnavailableError>()
+	/** Why API runs were refused, by request id, until `runAgentTurn` answers with it. */
+	#runRefusals = new Map<string, RunRefusal>()
 
 	#ensureSubAgentTable() {
 		if (this.#subAgentTableReady) return
@@ -1110,9 +1112,7 @@ export class HareChat extends VoiceThink<Env> {
 			// BYOK legs are vendor model objects with `vendorKey: "request"`: the org's key
 			// rides the request itself, ahead of Unified Billing in the gateway's credential order.
 			const vendor = buildVendorModel(byok.provider, id, byok.apiKey, byok.baseUrl)
-			if (byok.provider === 'minimax' || byok.baseUrl) {
-				return vendor
-			}
+			if (isDirectByokLeg(byok)) return vendor
 			return ai(vendor, {
 				headers: DEFAULT_GATEWAY_HEADERS,
 				vendorKey: 'request',
@@ -1251,7 +1251,16 @@ export class HareChat extends VoiceThink<Env> {
 			this.forceEndCall(connection)
 			throw new AgentUnavailableError('Voice is disabled for sub-agents')
 		}
-		const loaded = await this.#load()
+		this.#startingCalls.add(connection.id)
+		let ended: boolean
+		let loaded: Loaded
+		try {
+			loaded = await this.#load()
+		} finally {
+			ended = !this.#startingCalls.delete(connection.id)
+		}
+		// Hung up while the agent loaded: recording the call now would leave one that never ends.
+		if (ended) return
 		if (!loaded.def.voice.enabled) {
 			this.forceEndCall(connection)
 			throw new AgentUnavailableError('Voice is disabled for this agent')
@@ -1302,6 +1311,7 @@ export class HareChat extends VoiceThink<Env> {
 	 * spoken at the TTS model's, both from the definition the call ran with.
 	 */
 	async #endCall(connectionId: string) {
+		this.#startingCalls.delete(connectionId)
 		const call = this.#calls.get(connectionId)
 		this.#calls.delete(connectionId)
 		if (call?.idleTimer !== undefined) {
@@ -2034,6 +2044,26 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
+	/**
+	 * Replaces sign-in links whose OAuth state has expired. The SDK refuses such a callback but keeps offering
+	 * the dead link until the server is reconnected; a live link is left alone.
+	 */
+	async #renewExpiredSignIns(def: AgentDefinition) {
+		const servers = this.getMcpServers().servers
+		await Promise.all(
+			def.mcp.servers.map(async ({ name }) => {
+				const server = servers[name]
+				if (server?.state !== 'authenticating' || !server.auth_url) return
+				const state = new URL(server.auth_url).searchParams.get('state')
+				const provider = this.mcp.mcpConnections[name]?.options.transport.authProvider
+				if (!state || !provider || (await provider.checkState(state)).valid) return
+				await this.reconnectMcpServer(name).catch((error: unknown) =>
+					console.error(`MCP server ${name} did not renew its sign-in link`, error),
+				)
+			}),
+		)
+	}
+
 	/** The definition's servers with this member's connection state. */
 	#mcpStatus(def: AgentDefinition): McpServerStatus[] {
 		const servers = this.getMcpServers().servers
@@ -2596,6 +2626,9 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** A reminder came due: submit it as a new turn, idempotent on the schedule id and fire time. */
 	async runReminder(payload: ReminderPayload, schedule: Schedule<ReminderPayload>) {
+		// Turned off: nothing runs, and a recurring reminder resumes if the setting is turned back on. An agent
+		// that cannot load is refused, with its reason, in beforeTurn.
+		if ((await this.#peek())?.tools.reminders === false) return
 		// The turn is gated and charged in beforeTurn and onStepEnd like any other.
 		const message = {
 			id: crypto.randomUUID(),
@@ -3195,20 +3228,9 @@ export class HareChat extends VoiceThink<Env> {
 		try {
 			return await this.#beforeTurnInner(ctx)
 		} catch (error) {
-			if (this.#waitTurn) {
-				if (error instanceof SpendRefusedError) {
-					this.#waitTurnError = { kind: 'refused', code: error.code, message: error.message }
-				} else if (error instanceof AgentUnavailableError) {
-					this.#waitTurnError = {
-						kind: 'unavailable',
-						status: error.status,
-						message: error.message,
-					}
-				}
-			}
-			// A keyed turn may run while an unkeyed one waits, so this does not depend on `#waitTurn`.
-			if (error instanceof AgentUnavailableError && ctx.requestId)
-				this.#refusedTurns.set(ctx.requestId, error)
+			const refusal = runRefusalOf(error)
+			if (refusal && ctx.requestId && isApiChannel(this.activeTurn?.channel))
+				this.#runRefusals.set(ctx.requestId, refusal)
 			throw error
 		}
 	}
@@ -3244,7 +3266,8 @@ export class HareChat extends VoiceThink<Env> {
 				...(checkFallback ? [def.model.fallbackId] : []),
 			]),
 		])
-		const turnByok = byokLegs.get(turnModelId)?.kind === 'byok'
+		const turnLeg = byokLegs.get(turnModelId)
+		const turnByok = turnLeg?.kind === 'byok'
 		// No unmetered spend: refuse the turn if the selected model has no catalog price and no BYOK key.
 		// A BYOK leg needs no price: the org's own key or gateway pays the provider, and its steps are
 		// recorded as zero `byok_fee` rows with credential `byok`, priced in the catalog or not.
@@ -3303,14 +3326,13 @@ export class HareChat extends VoiceThink<Env> {
 		const tools = this.#turnTools(ctx, def, config?.activeTools, origin)
 		const nonChat = isNonChatTurn({
 			trigger: ctx.trigger,
-			channel:
-				this.activeTurn?.channel === API_EVENT_CHANNEL ? API_CHANNEL : this.activeTurn?.channel,
+			channel: isApiChannel(this.activeTurn?.channel) ? API_CHANNEL : this.activeTurn?.channel,
 			voiceChannel: VOICE_CHANNEL,
 		})
 		const structuredOutput =
 			nonChat && def.responseSchema !== null ? buildStructuredOutput(def.responseSchema) : undefined
 		if (turn && structuredOutput) {
-			this.#structuredTurns.set(turn, { wait: this.#waitTurn })
+			this.#structuredTurns.set(turn, { wait: isApiChannel(this.activeTurn?.channel) })
 		}
 		// Step gate: after each charged step, stop when the balance or a cap is exhausted. A step starts only with
 		// a positive balance, so the overdraft is at most one step per turn in flight.
@@ -3344,7 +3366,11 @@ export class HareChat extends VoiceThink<Env> {
 			model,
 			...(def.loop.maxSteps !== undefined ? { maxSteps: def.loop.maxSteps } : {}),
 			// Mirror requestTimeoutMs onto AI SDK timeout when no AI Gateway is configured (self-host parity).
-			...(!resolveGatewayId(this.env) && { timeout: { firstChunkMs: def.model.requestTimeoutMs } }),
+			// A BYOK leg that calls its provider directly skips the gateway, so it needs the same.
+			...((!resolveGatewayId(this.env) ||
+				(turnLeg?.kind === 'byok' && isDirectByokLeg(turnLeg))) && {
+				timeout: { firstChunkMs: def.model.requestTimeoutMs },
+			}),
 			stopWhen: [...(config?.stopWhen ? [config.stopWhen].flat() : []), stepGate],
 			...(structuredOutput !== undefined ? { output: structuredOutput } : {}),
 		}
@@ -3679,48 +3705,120 @@ export class HareChat extends VoiceThink<Env> {
 	/**
 	 * Runs a non-chat API turn (`channel: 'api'`), enforcing `def.responseSchema` when defined.
 	 * Invalid model output surfaces as `status: 'error'` rather than being silently coerced.
+	 * With an `idempotencyKey`, a repeat of the same prompt gets the first run's result and runs nothing.
 	 */
-	#consumeWaitTurnError() {
-		const err = this.#waitTurnError
-		this.#waitTurnError = null
-		return err
-	}
-
 	async runAgentTurn(input: {
 		prompt: string
 		idempotencyKey?: string
 		origin?: 'api' | 'event'
-	}): Promise<AgentTurnReply> {
-		const { prompt, idempotencyKey } = input
+	}): Promise<AgentRunOutcome> {
+		const { prompt, idempotencyKey: key } = input
 		const channel = input.origin === 'event' ? API_EVENT_CHANNEL : API_CHANNEL
-		if (idempotencyKey) return this.#runKeyedTurn({ prompt, idempotencyKey, channel })
-		this.#waitTurn = true
-		this.#waitTurnError = null
-		let waitResult: TurnResult
-		try {
-			waitResult = await this.runTurn({
-				mode: 'wait',
+		if (!key) {
+			return this.#finishRun(await this.runTurn({ mode: 'wait', input: prompt, channel }))
+		}
+		this.#ensureRunKeysTable()
+		const [known] = this.sql<{ prompt: string; result: string | null }>`
+			SELECT prompt, result FROM hare_run_keys WHERE key = ${key}`
+		if (known && known.prompt !== prompt) {
+			return {
+				ok: false,
+				kind: 'unavailable',
+				status: 'CONFLICT',
+				message: 'This idempotency key was already used with a different prompt.',
+			}
+		}
+		if (known?.result) return JSON.parse(known.result) as AgentRunOutcome
+		const running = this.#keyedRuns.get(key)
+		if (running) return running
+		this.sql`INSERT OR IGNORE INTO hare_run_keys (key, prompt, created_at)
+			VALUES (${key}, ${prompt}, ${Date.now()})`
+		const run = this.#runKeyed({ prompt, key, channel }).finally(() => this.#keyedRuns.delete(key))
+		this.#keyedRuns.set(key, run)
+		return run
+	}
+
+	/**
+	 * Runs a keyed turn once. The submission is durable, so a retry after an eviction waits for the same turn.
+	 * A turn that failed or was refused frees its key, so the next retry runs again.
+	 */
+	async #runKeyed(run: { prompt: string; key: string; channel: string }): Promise<AgentRunOutcome> {
+		const { prompt, key, channel } = run
+		const submit = async () => {
+			if (await this.ctx.storage.get(RUN_STOPPED_KEY)) return undefined
+			const submission = await this.runTurn({
+				mode: 'submit',
 				input: prompt,
 				channel,
+				idempotencyKey: `${API_CHANNEL}:${key}`,
 			})
-			if (waitResult.status === 'error') {
-				const turnErr = this.#consumeWaitTurnError()
-				if (turnErr) {
-					return { ok: false, ...turnErr }
-				}
-				throw new Error('Agent turn failed.')
-			}
-		} catch (error) {
-			if (error instanceof SpendRefusedError) {
-				return { ok: false, kind: 'refused', code: error.code, message: error.message }
-			}
-			if (error instanceof AgentUnavailableError) {
-				return { ok: false, kind: 'unavailable', status: error.status, message: error.message }
-			}
-			throw error
+			// Stopped while submitting: end the turn the stop could not see.
+			if (await this.ctx.storage.get(RUN_STOPPED_KEY))
+				await this.cancelSubmission(submission.submissionId)
+			return submission
+		}
+		let submission = await submit()
+		// Failed in an earlier life of this instance, before its key could be freed.
+		if (submission && !submission.accepted && submission.status === 'error') {
+			await this.deleteSubmission(submission.submissionId)
+			submission = await submit()
+		}
+		if (!submission) return RUN_STOPPED
+		const { submissionId } = submission
+		const session = this.harness.session()
+		const settled = await session.wait(submissionId)
+		const done = settled.status === 'done'
+		const message = done ? this.messages.find((m) => m.id === settled.messageId) : undefined
+		const output = done ? this.harness.operationOutput(session.id, submissionId) : undefined
+		const stopped =
+			settled.status !== 'done' && (settled.reason === 'aborted' || settled.reason === 'withdrawn')
+		let outcome: AgentRunOutcome | undefined
+		try {
+			outcome = await this.#finishRun({
+				requestId: submissionId,
+				status: done ? 'completed' : stopped ? 'aborted' : 'error',
+				continuation: false,
+				...(message && { message }),
+				...(output !== undefined && { output }),
+			})
+			return outcome
 		} finally {
-			this.#waitTurn = false
-			this.#waitTurnError = null
+			// Nobody stops an isolated run by hand, so one cut short there is worth running again.
+			if (outcome?.ok && (done || !this.#isIsolatedRun())) {
+				this.sql`UPDATE hare_run_keys SET result = ${JSON.stringify(outcome)} WHERE key = ${key}`
+			} else {
+				await this.deleteSubmission(submissionId)
+				this.sql`DELETE FROM hare_run_keys WHERE key = ${key}`
+			}
+		}
+	}
+
+	#isIsolatedRun() {
+		return this.name.includes('.api:')
+	}
+
+	/** Everything this instance has spent. In an isolated run's instance that is the run, failed attempts included. */
+	#totalCost() {
+		this.#ensureTurnTable()
+		return (
+			this.sql<{
+				cost: number
+			}>`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost FROM hare_turns`.at(0)?.cost ?? 0
+		)
+	}
+
+	#ensureRunKeysTable() {
+		this.sql`CREATE TABLE IF NOT EXISTS hare_run_keys (
+			key TEXT PRIMARY KEY, prompt TEXT NOT NULL, result TEXT, created_at INTEGER NOT NULL)`
+	}
+
+	/** A settled API turn as the caller sees it: its reply, or why it was refused. Throws when it failed. */
+	async #finishRun(waitResult: TurnResult): Promise<AgentRunOutcome> {
+		const refusal = this.#runRefusals.get(waitResult.requestId)
+		this.#runRefusals.delete(waitResult.requestId)
+		if (waitResult.status === 'error') {
+			if (refusal) return { ok: false, ...refusal }
+			throw new Error('Agent turn failed.')
 		}
 		const outputJson = waitResult.output !== undefined ? JSON.stringify(waitResult.output) : null
 		if (waitResult.status === 'completed' && outputJson !== null) {
@@ -3736,135 +3834,24 @@ export class HareChat extends VoiceThink<Env> {
 			costMicroUsd: number
 		}>`SELECT model, answered_by AS answeredBy, fallback, cost_micro_usd AS costMicroUsd
 			FROM hare_turns WHERE request_id = ${waitResult.requestId} LIMIT 1`
+		const text =
+			waitResult.message?.parts
+				.filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+				.map((p) => p.text)
+				.join('') ?? ''
 		return {
 			ok: true,
 			result: {
 				requestId: waitResult.requestId,
 				status: waitResult.status,
-				text: textOfMessage(waitResult.message),
+				text,
 				outputJson,
 				model: turnRow?.model ?? null,
 				answeredBy: turnRow?.answeredBy ?? null,
 				fallback: turnRow ? turnRow.fallback === 1 : false,
-				costMicroUsd: turnRow?.costMicroUsd ?? 0,
+				costMicroUsd: this.#isIsolatedRun() ? this.#totalCost() : (turnRow?.costMicroUsd ?? 0),
 			},
 		}
-	}
-
-	/**
-	 * A keyed API turn. Think's waiting turn ignores idempotency keys, so this submits and waits: a repeated key
-	 * joins a running turn and returns a completed one without a new model call. A turn that ended any other
-	 * way runs again as the key's next attempt. The cost covers every attempt. A key belongs to the first
-	 * prompt it came with; another prompt is a conflict, never the first one's answer.
-	 */
-	async #runKeyedTurn(input: {
-		prompt: string
-		idempotencyKey: string
-		channel: string
-	}): Promise<AgentTurnReply> {
-		const { prompt, idempotencyKey: key, channel } = input
-		const digest = await sha256Hex(prompt)
-		this.#ensureKeyedTurnTable()
-		this.sql`INSERT OR IGNORE INTO hare_keyed_turns (key, attempt, prompt_digest)
-			VALUES (${key}, 1, ${digest})`
-		for (;;) {
-			const [latest] = this.sql<{ attempt: number; digest: string }>`
-				SELECT attempt, prompt_digest AS digest FROM hare_keyed_turns
-				WHERE key = ${key} ORDER BY attempt DESC LIMIT 1`
-			if (latest.digest !== digest)
-				return {
-					ok: false,
-					kind: 'unavailable',
-					status: 'CONFLICT',
-					message: 'This idempotency key was used for a different prompt.',
-				}
-			if (await this.ctx.storage.get(RUN_STOPPED_KEY))
-				return {
-					ok: false,
-					kind: 'unavailable',
-					status: 'BAD_REQUEST',
-					message: 'This run was stopped.',
-				}
-			const submission = await this.runTurn({
-				mode: 'submit',
-				input: prompt,
-				channel,
-				// Prefixed so a caller's key never meets a schedule's or webhook's on the main thread.
-				idempotencyKey: `api:${latest.attempt}:${key}`,
-			})
-			const requestId = submission.submissionId
-			this.sql`UPDATE hare_keyed_turns SET request_id = ${requestId}
-				WHERE key = ${key} AND attempt = ${latest.attempt}`
-			const failedBefore =
-				!submission.accepted && !['pending', 'running', 'completed'].includes(submission.status)
-			if (failedBefore) {
-				this.sql`INSERT OR IGNORE INTO hare_keyed_turns (key, attempt, prompt_digest)
-					VALUES (${key}, ${latest.attempt + 1}, ${digest})`
-				continue
-			}
-			// Stopped between the check above and the submit: end the turn the stop could not see.
-			if (await this.ctx.storage.get(RUN_STOPPED_KEY)) await this.cancelSubmission(requestId)
-
-			const settled = await this.waitForSubmission(requestId)
-			if (settled?.status === 'error') {
-				const refusal = this.#refusedTurns.get(requestId)
-				if (refusal instanceof SpendRefusedError)
-					return { ok: false, kind: 'refused', code: refusal.code, message: refusal.message }
-				if (refusal)
-					return {
-						ok: false,
-						kind: 'unavailable',
-						status: refusal.status,
-						message: refusal.message,
-					}
-			}
-			if (!settled || settled.status === 'error') throw new Error('Agent turn failed.')
-
-			const completed = settled.status === 'completed'
-			const output = completed
-				? this.harness.operationOutput(this.harness.session().id, requestId)
-				: undefined
-			// The operation keeps its own text: the message may have been compacted or cleared since.
-			const operation = completed ? await this.harness.session().inspect(requestId) : undefined
-			this.#ensureTurnTable()
-			const [turn] = this.sql<{
-				model: string
-				answeredBy: string | null
-				fallback: number
-				structuredOutput: string | null
-			}>`SELECT model, answered_by AS answeredBy, fallback, structured_output AS structuredOutput
-				FROM hare_turns WHERE request_id = ${requestId}`
-			return {
-				ok: true,
-				result: {
-					requestId,
-					status: settled.status,
-					text: operation?.status === 'done' ? (operation.text ?? '') : '',
-					outputJson:
-						output !== undefined ? JSON.stringify(output) : (turn?.structuredOutput ?? null),
-					model: turn?.model ?? null,
-					answeredBy: turn?.answeredBy ?? null,
-					fallback: turn?.fallback === 1,
-					costMicroUsd: this.#keyedTurnCost(key),
-				},
-			}
-		}
-	}
-
-	#ensureKeyedTurnTable() {
-		if (this.#keyedTurnTableReady) return
-		this.sql`CREATE TABLE IF NOT EXISTS hare_keyed_turns (
-			key TEXT NOT NULL, attempt INTEGER NOT NULL, prompt_digest TEXT NOT NULL, request_id TEXT,
-			PRIMARY KEY (key, attempt))`
-		this.#keyedTurnTableReady = true
-	}
-
-	#keyedTurnCost(key: string) {
-		return (
-			this.sql<{ cost: number }>`SELECT COALESCE(SUM(t.cost_micro_usd), 0) AS cost
-				FROM hare_keyed_turns k JOIN hare_turns t ON t.request_id = k.request_id
-				WHERE k.key = ${key}`.at(0)?.cost ?? 0
-		)
 	}
 
 	/** For an isolated run's own instance: stops its turn, refuses any more, and returns all it spent. */
@@ -3872,12 +3859,7 @@ export class HareChat extends VoiceThink<Env> {
 		await this.ctx.storage.put(RUN_STOPPED_KEY, true)
 		for (const { submissionId } of await this.listSubmissions({ status: ['pending', 'running'] }))
 			await this.cancelSubmission(submissionId)
-		this.#ensureTurnTable()
-		return (
-			this.sql<{
-				cost: number
-			}>`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost FROM hare_turns`.at(0)?.cost ?? 0
-		)
+		return this.#totalCost()
 	}
 
 	// Workflow runs (src/workflows/member-runs.ts). None is callable from a client socket: the first five serve
@@ -4030,6 +4012,7 @@ export class HareChat extends VoiceThink<Env> {
 	async getMcpStatus(): Promise<McpServerStatus[]> {
 		const { def, row } = await this.#load()
 		await this.#reconcileMcp(def, row.organizationId)
+		await this.#renewExpiredSignIns(def)
 		return this.#mcpStatus(def)
 	}
 
@@ -4042,6 +4025,7 @@ export class HareChat extends VoiceThink<Env> {
 	async connectMcpServer(name: string): Promise<McpServerStatus> {
 		const { def, row } = await this.#load()
 		await this.#reconcileMcp(def, row.organizationId)
+		await this.#renewExpiredSignIns(def)
 		const status = this.#mcpStatus(def).find((s) => s.name === name)
 		if (!status) throw new Error(`No MCP server named ${name}`)
 		if (status.state === 'rejected' || status.authUrl) return status

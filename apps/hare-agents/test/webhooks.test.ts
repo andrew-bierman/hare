@@ -160,6 +160,36 @@ describe('handleWebhookRequest', () => {
 		})
 	})
 
+	it('verifies the exact bytes: keeps a leading BOM and refuses malformed UTF-8', async () => {
+		const f = await seedFixture()
+		const handleEvent = vi.fn().mockResolvedValue({ status: 'queued' })
+		const testEnv = makeMockEnv(f.kek, handleEvent)
+		const signed = { agentId: f.agentId, endpointId: f.endpointId, secret: f.secret }
+		const body = '\uFEFF{"event":"ping"}'
+		const withBom = await makeSignedRequest({
+			...signed,
+			webhookId: 'msg_bom',
+			timestamp: nowSec,
+			body,
+		})
+		expect((await handleWebhookRequest(withBom, testEnv, { nowMs }))?.status).toBe(202)
+		expect(handleEvent).toHaveBeenCalledWith(expect.objectContaining({ body }))
+
+		const valid = await makeSignedRequest({
+			...signed,
+			webhookId: 'msg_bad_utf8',
+			timestamp: nowSec,
+			body: '{}',
+		})
+		const malformed = new Request(valid.url, {
+			method: 'POST',
+			headers: valid.headers,
+			body: new Uint8Array([0x7b, 0xff, 0x7d]),
+		})
+		expect((await handleWebhookRequest(malformed, testEnv, { nowMs }))?.status).toBe(400)
+		expect(handleEvent).toHaveBeenCalledTimes(1)
+	})
+
 	it('hands the event to the agent before recording the delivery and accepted status', async () => {
 		const f = await seedFixture()
 		let deliveriesDuringHandoff = -1

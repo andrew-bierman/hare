@@ -657,6 +657,37 @@ describe('HareChat', () => {
 		expect(result).toContain('[truncated 2000 chars]')
 	})
 
+	it('runs no reminder while reminders are turned off', async () => {
+		const agentId = await seedAgent(definition({ tools: { reminders: false } }))
+		await (
+			await agent(agentId)
+		).runReminder({ description: 'Check deploys' }, {
+			id: 'reminder-off',
+			callback: 'runReminder',
+			payload: { description: 'Check deploys' },
+			type: 'cron',
+			cron: '*/5 * * * *',
+			time: Math.floor(Date.now() / 1000),
+		} as never)
+		// Turns run in order, so by the time this one answers a submitted reminder would have run.
+		await ask(agentId, 'hello')
+		const { ws } = await connect(agentId)
+		const page = await call<{ messages: unknown[] }>(ws, 'getHistoryPage')
+		ws.close()
+		expect(page.messages).toHaveLength(2)
+		expect(JSON.stringify(page.messages)).not.toContain('Check deploys')
+	})
+
+	it('holds no events for a call hung up while it was being set up', async () => {
+		const agentId = await seedAgent(definition({ voice: { enabled: true } }))
+		await env.DB.prepare('update org_billing set voice_enabled = 1 where organization_id = ?')
+			.bind('org-1')
+			.run()
+		expect(await (await agent(agentId)).hangUpDuringCallStartForTest()).toEqual({
+			status: 'queued',
+		})
+	})
+
 	it('fires a reminder as a new turn', async () => {
 		const agentId = await seedAgent(definition({ tools: { reminders: true } }))
 		const scheduled = JSON.parse(
@@ -1197,6 +1228,18 @@ describe('MCP servers', () => {
 		expect(callback.href).toBe(`https://hare.test/agents/hare-chat/${name}/callback`)
 		expect((await callOnce<McpServerStatus>(agentId, 'connectMcpServer', ['secure'])).authUrl).toBe(
 			status.authUrl,
+		)
+		// A link whose state has expired is replaced, not offered again.
+		const second = await seedAgent(mcp({ name: 'secure', url: secured.url }))
+		const [stale] = await callOnce<McpServerStatus[]>(second, 'getMcpStatus')
+		await (await agent(second)).expireSignInsForTest()
+		const [renewed] = await callOnce<McpServerStatus[]>(second, 'getMcpStatus')
+		const stateOf = (s: McpServerStatus | undefined) =>
+			new URL(s!.authUrl!).searchParams.get('state')
+		expect(renewed?.state).toBe('authenticating')
+		expect(stateOf(renewed)).not.toBe(stateOf(stale))
+		expect((await callOnce<McpServerStatus>(second, 'connectMcpServer', ['secure'])).authUrl).toBe(
+			renewed?.authUrl,
 		)
 
 		const base = `https://hare.test/agents/hare-chat/${name}`

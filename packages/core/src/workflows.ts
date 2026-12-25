@@ -95,7 +95,9 @@ export const startWorkflowRunOp = defineOperation({
 			mode: ctx.mode,
 			...(ctx.now ? { now: ctx.now() } : {}),
 		})
-		if (decision.action === 'refuse') {
+		// As in runAgent: a keyed start may be a retry, which must find its run even once the balance is spent.
+		// Every step is gated again before it spends.
+		if (decision.action === 'refuse' && !input.idempotencyKey) {
 			throw new OperationError(REFUSAL_STATUS[decision.refusal.code], decision.refusal.message)
 		}
 

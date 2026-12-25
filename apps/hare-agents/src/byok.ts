@@ -40,22 +40,30 @@ export type ByokKeyState =
 /** Resolves one org's key for a provider (decrypting in memory; never persisted back). */
 export type ByokKeyLookup = (provider: ByokProvider) => Promise<ByokKeyState>
 
+/** Why a key could not be used; `no-base-url`: a custom provider's key does not say where to send it. */
+type ByokFailure = Exclude<ByokKeyState['status'], 'ok'> | 'no-base-url'
+
+/** Providers whose own endpoint is known; any other needs a base URL. */
+const KNOWN_PROVIDERS: ReadonlySet<ByokProvider> = new Set([
+	'anthropic',
+	'openai',
+	'google',
+	'minimax',
+])
+
 /** A BYOK leg whose key could not be used. The turn fails instead of billing credits. */
 export class ByokError extends Error {
 	override name = 'ByokError'
 	readonly provider: ByokProvider
-	readonly status: Exclude<ByokKeyState['status'], 'ok'>
-	constructor(provider: ByokProvider, status: Exclude<ByokKeyState['status'], 'ok'>) {
+	readonly status: ByokFailure
+	constructor(provider: ByokProvider, status: ByokFailure) {
 		super(byokMessage(provider, status))
 		this.provider = provider
 		this.status = status
 	}
 }
 
-function byokMessage(
-	provider: ByokProvider,
-	status: Exclude<ByokKeyState['status'], 'ok'>,
-): string {
+function byokMessage(provider: ByokProvider, status: ByokFailure): string {
 	const label =
 		provider === 'minimax'
 			? 'MiniMax'
@@ -69,6 +77,8 @@ function byokMessage(
 			return `The ${label} API key for this organization was revoked. Add a new key in Settings, or switch to a Workers AI model.`
 		case 'invalid':
 			return `The ${label} API key for this organization was rejected by the provider. Update it in Settings, or switch to a Workers AI model.`
+		case 'no-base-url':
+			return `The ${label} API key for this organization has no base URL. Add one in Settings, or switch to a Workers AI model.`
 	}
 }
 
@@ -85,13 +95,16 @@ export type ByokLeg =
 
 /**
  * Resolves one model leg. Non-BYOK models are credits. A BYOK model fails closed: any state
- * other than `ok` throws a `ByokError`, so callers never build a credits leg by accident.
+ * other than `ok` throws a `ByokError`, so callers never build a credits leg by accident. So does a
+ * custom provider with no base URL: the OpenAI-compatible client would send its key to OpenAI.
  */
 export async function resolveByokLeg(modelId: string, lookup: ByokKeyLookup): Promise<ByokLeg> {
 	const provider = byokProviderOf(modelId)
 	if (!provider) return { kind: 'credits' }
 	const state = await lookup(provider)
 	if (state.status !== 'ok') throw new ByokError(provider, state.status)
+	if (!KNOWN_PROVIDERS.has(provider) && !state.baseUrl?.trim())
+		throw new ByokError(provider, 'no-base-url')
 	return {
 		kind: 'byok',
 		provider,
@@ -99,6 +112,11 @@ export async function resolveByokLeg(modelId: string, lookup: ByokKeyLookup): Pr
 		...(state.gatewayId ? { gatewayId: state.gatewayId } : {}),
 		...(state.baseUrl ? { baseUrl: state.baseUrl } : {}),
 	}
+}
+
+/** Whether a BYOK leg calls its provider directly instead of through AI Gateway. */
+export function isDirectByokLeg(leg: { provider: ByokProvider; baseUrl?: string | null }): boolean {
+	return leg.provider === 'minimax' || Boolean(leg.baseUrl)
 }
 
 /** The vendor model id with the provider prefix stripped (`anthropic/claude-x` → `claude-x`). */

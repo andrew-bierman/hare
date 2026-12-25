@@ -99,7 +99,7 @@ async function getAgentInOrg(options: { db: Db; organizationId: string; agentId:
 }
 
 /** The offered chat, TTS and STT models, with prices (micro-USD) and the efforts and speakers each takes. */
-async function catalogOptions(deps: Pick<OperationDeps, 'db' | 'ai' | 'background'>) {
+export async function catalogOptions(deps: Pick<OperationDeps, 'db' | 'ai' | 'background'>) {
 	await ensureCatalogFresh(deps)
 	const [chat, tts, stt] = await Promise.all(
 		(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(deps.db, kind)),
@@ -202,6 +202,60 @@ async function orgAgentProblem(options: {
 }
 
 /**
+ * Why the live catalog cannot run a definition's models, efforts, sampling, response schema or voices, or null
+ * when it can. Save and import both use it, so an imported agent can always be saved again.
+ */
+export async function catalogProblem(options: {
+	db: Db
+	organizationId: string
+	definition: AgentDefinition
+	catalog: Awaited<ReturnType<typeof catalogOptions>>
+}): Promise<string | null> {
+	const { definition: def, catalog } = options
+	const chat = catalog.chat.find((m) => m.id === def.model.id)
+	const fallback = catalog.chat.find((m) => m.id === def.model.fallbackId)
+	const activeByok =
+		!chat || !fallback ? await activeByokProvidersForOrg(options.db, options.organizationId) : null
+	if (!chat && !isByokCustomModelAllowed(def.model.id, activeByok ?? new Set())) {
+		return 'That chat model is not offered.'
+	}
+	if (!fallback && !isByokCustomModelAllowed(def.model.fallbackId, activeByok ?? new Set())) {
+		return 'That fallback model is not offered.'
+	}
+	if (def.responseSchema !== null) {
+		const validated = validateResponseSchema(def.responseSchema)
+		if (!validated.ok) return `Response schema: ${validated.error}`
+		const structuredOk = (m: { supportsStructuredOutput?: boolean | null; id: string }) =>
+			m.supportsStructuredOutput === true || supportsStructuredOutput(m.id)
+		if (!structuredOk(chat ?? { id: def.model.id, supportsStructuredOutput: null })) {
+			return `${chat?.label ?? def.model.id} does not support structured output (responseSchema).`
+		}
+		if (!structuredOk(fallback ?? { id: def.model.fallbackId, supportsStructuredOutput: null })) {
+			return `Fallback model ${fallback?.label ?? def.model.fallbackId} does not support structured output (responseSchema).`
+		}
+	}
+	const effort = def.model.reasoningEffort
+	if (effort !== 'provider-default' && chat && !chat.efforts.includes(effort))
+		return `${chat.label} does not take reasoning effort "${effort}".`
+	const samplingIssue = samplingProblem({
+		modelId: def.model.id,
+		label: chat?.label ?? def.model.id,
+		contextWindow: chat?.contextWindow ?? null,
+		maxOutputTokens: chat?.maxOutputTokens ?? null,
+		sampling: def.model.sampling,
+		providerOptions: def.model.providerOptions,
+	})
+	if (samplingIssue) return samplingIssue
+	const tts = catalog.tts.find((m) => m.id === def.voice.tts.model)
+	if (!tts) return 'That text-to-speech model is not offered.'
+	if (!tts.speakers.includes(def.voice.tts.speaker))
+		return `${tts.label} has no voice "${def.voice.tts.speaker}".`
+	if (!catalog.stt.some((m) => m.id === def.voice.stt.model))
+		return 'That speech-to-text model is not offered.'
+	return null
+}
+
+/**
  * Validates a definition against the live catalog and MCP host rules, then saves it as the agent's
  * next active version. The caller has checked owner/admin membership.
  */
@@ -228,50 +282,8 @@ export async function saveAgentVersion(options: {
 	const catalog = await catalogOptions(options)
 	const bad = (message: string) => new OperationError('BAD_REQUEST', message)
 
-	const chat = catalog.chat.find((m) => m.id === def.model.id)
-	const fallback = catalog.chat.find((m) => m.id === def.model.fallbackId)
-	const activeByok =
-		!chat || !fallback ? await activeByokProvidersForOrg(options.db, options.organizationId) : null
-	if (!chat && !isByokCustomModelAllowed(def.model.id, activeByok ?? new Set())) {
-		throw bad('That chat model is not offered.')
-	}
-	if (!fallback && !isByokCustomModelAllowed(def.model.fallbackId, activeByok ?? new Set())) {
-		throw bad('That fallback model is not offered.')
-	}
-	if (def.responseSchema !== null) {
-		const validated = validateResponseSchema(def.responseSchema)
-		if (!validated.ok) throw bad(`Response schema: ${validated.error}`)
-		const structuredOk = (m: { supportsStructuredOutput?: boolean | null; id: string }) =>
-			m.supportsStructuredOutput === true || supportsStructuredOutput(m.id)
-		if (!structuredOk(chat ?? { id: def.model.id, supportsStructuredOutput: null })) {
-			throw bad(
-				`${chat?.label ?? def.model.id} does not support structured output (responseSchema).`,
-			)
-		}
-		if (!structuredOk(fallback ?? { id: def.model.fallbackId, supportsStructuredOutput: null })) {
-			throw bad(
-				`Fallback model ${fallback?.label ?? def.model.fallbackId} does not support structured output (responseSchema).`,
-			)
-		}
-	}
-	const effort = def.model.reasoningEffort
-	if (effort !== 'provider-default' && chat && !chat.efforts.includes(effort))
-		throw bad(`${chat.label} does not take reasoning effort "${effort}".`)
-	const samplingIssue = samplingProblem({
-		modelId: def.model.id,
-		label: chat?.label ?? def.model.id,
-		contextWindow: chat?.contextWindow ?? null,
-		maxOutputTokens: chat?.maxOutputTokens ?? null,
-		sampling: def.model.sampling,
-		providerOptions: def.model.providerOptions,
-	})
-	if (samplingIssue) throw bad(samplingIssue)
-	const tts = catalog.tts.find((m) => m.id === def.voice.tts.model)
-	if (!tts) throw bad('That text-to-speech model is not offered.')
-	if (!tts.speakers.includes(def.voice.tts.speaker))
-		throw bad(`${tts.label} has no voice "${def.voice.tts.speaker}".`)
-	if (!catalog.stt.some((m) => m.id === def.voice.stt.model))
-		throw bad('That speech-to-text model is not offered.')
+	const problem = await catalogProblem({ ...options, definition: def, catalog })
+	if (problem) throw bad(problem)
 	for (const server of def.mcp.servers) {
 		const problem = mcpUrlProblem(server.url, { hareHosts: options.hareHosts })
 		if (problem) throw bad(`MCP server ${server.name}: ${problem}.`)

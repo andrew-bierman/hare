@@ -786,6 +786,41 @@ export class HareChat extends ProductionHareChat {
 		}
 	}
 
+	/** Hangs up while the call is still being set up, and returns whether a call is left holding events. */
+	async hangUpDuringCallStartForTest() {
+		const connection = { id: 'conn-early-hangup', send() {}, close() {} } as never
+		const starting = this.onCallStart(connection)
+		await this.onCallEnd(connection)
+		await starting
+		return this.handleEvent({
+			webhookId: `early-${crypto.randomUUID()}`,
+			timestamp: Math.floor(Date.now() / 1000),
+			body: '{}',
+			orgId: 'org-1',
+		})
+	}
+
+	#turnTimeout: unknown
+
+	override async beforeTurn(...args: Parameters<ProductionHareChat['beforeTurn']>) {
+		const config = await super.beforeTurn(...args)
+		this.#turnTimeout = config?.timeout
+		return config
+	}
+
+	/** The AI SDK `timeout` the last turn was configured with. */
+	turnTimeoutForTest() {
+		return this.#turnTimeout ?? null
+	}
+
+	/** Ages every pending OAuth sign-in past the SDK's ten-minute limit. */
+	async expireSignInsForTest() {
+		for (const [key, value] of await this.ctx.storage.list<{ createdAt?: number }>()) {
+			if (key.includes('/state/') && value?.createdAt)
+				await this.ctx.storage.put(key, { ...value, createdAt: value.createdAt - 11 * 60_000 })
+		}
+	}
+
 	/** Runs one spoken turn through `onTurn` and returns the streamed text and captured system prompt. */
 	async voiceTurnForTest(transcript: string) {
 		const noop = () => undefined
