@@ -38,7 +38,9 @@ export type OrgProviderKeyMetadata = {
 
 export type ByokKeyTestResult = {
 	ok: boolean
-	reason?: 'missing' | 'revoked' | 'invalid' | 'decrypt_failed'
+	reason?: 'missing' | 'revoked' | 'invalid' | 'decrypt_failed' | 'unreachable'
+	/** Why the provider refused the key or could not be asked; never the key itself. */
+	detail?: string
 }
 
 export const orgProviderKeysQueryKey = (orgId: string) => ['org-provider-keys', orgId] as const

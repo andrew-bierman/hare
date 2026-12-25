@@ -55,7 +55,7 @@ const addKey = (
 // Keys are org-1 state shared with other test files; remove them so a BYOK key
 // from one test never leaks into a credits-path test in another file.
 afterEach(async () => {
-	for (const provider of ['anthropic', 'openai', 'google', 'minimax']) {
+	for (const provider of ['anthropic', 'openai', 'google', 'minimax', 'openrouter']) {
 		await deleteOrgProviderKey(createDb(env.DB), { organizationId: ORG, provider }).catch(() => {})
 	}
 })
@@ -178,6 +178,43 @@ describe('BYOK vendorKey request routing', () => {
 			baseMicroUsd: 0,
 			model: unpricedModel,
 		})
+	})
+
+	it('runs a model of the org’s own gateway (base URL, no catalog price) and records an unpriced byok row', async () => {
+		await addKey('openrouter', 'sk-or-v1-own-gateway', { baseUrl: 'https://openrouter.ai/api/v1' })
+		// Neither leg is in model_catalog: the org's own gateway names and prices them.
+		const model = 'openrouter/anthropic/claude-sonnet-4'
+		const fallback = 'openrouter/meta-llama/llama-3.3-70b-instruct:free'
+		const agentId = await byokAgent(model, fallback)
+		expect(await ask(agentId, 'hello')).toBe('Hello from Hare.')
+
+		const charges = await chargesOf(agentId)
+		expect(charges).toHaveLength(1)
+		expect(charges[0]).toMatchObject({
+			meter: 'byok_fee',
+			microUsd: 0,
+			baseMicroUsd: 0,
+			model,
+		})
+		const [row] = (
+			await env.DB.prepare('select credential from ledger_entries where agent_id = ?')
+				.bind(agentId)
+				.all<{ credential: string }>()
+		).results
+		expect(row.credential).toBe('byok')
+	})
+
+	it('still refuses the org’s own gateway model once its key is gone', async () => {
+		const agentId = await byokAgent('openrouter/anthropic/claude-sonnet-4')
+		const { ws, frames } = await connect(agentId)
+		const { request } = sendChat(ws, 'hello')
+		const endIdx = await done(frames, request)
+		ws.close()
+		const errorFrame = frames.slice(0, endIdx + 1).find((f) => f.error)
+		expect(String(errorFrame?.body ?? '')).toMatch(
+			/has no catalog price and cannot run turns\. Save a provider key \(BYOK\) for openrouter /,
+		)
+		expect(await chargesOf(agentId)).toHaveLength(0)
 	})
 
 	it('refuses an unpriced custom model ID when the org has no BYOK key for its provider', async () => {

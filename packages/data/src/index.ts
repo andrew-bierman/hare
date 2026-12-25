@@ -63,6 +63,8 @@ export {
 	listOrgProviderKeys,
 	type ByokKeyResolution,
 	type ByokKeyTestResult,
+	type ByokKeyUnderTest,
+	type ByokKeyVerdict,
 	type OrgProviderKeyMetadata,
 	resolveByokKey,
 	revokeOrgProviderKey,

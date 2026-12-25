@@ -3077,9 +3077,16 @@ export class HareChat extends VoiceThink<Env> {
 		])
 		const turnByok = byokLegs.get(turnModelId)?.kind === 'byok'
 		// No unmetered spend: refuse the turn if the selected model has no catalog price and no BYOK key.
+		// A BYOK leg needs no price: the org's own key or gateway pays the provider, and its steps are
+		// recorded as `byok_fee` rows with credential `byok` (zero when hare has no price to estimate from).
 		if (!prices.has(turnModelId) && !turnByok) {
+			const provider = byokProviderOf(turnModelId)
 			throw new AgentUnavailableError(
-				`Model ${turnModelId} has no catalog price and cannot run turns.`,
+				`Model ${turnModelId} has no catalog price and cannot run turns.${
+					provider
+						? ` Save a provider key (BYOK) for ${provider} to run it on your own key or gateway.`
+						: ''
+				}`,
 			)
 		}
 		const billing: TurnBilling = {

@@ -18,6 +18,7 @@ import {
 	deleteOrgProviderKey,
 	orgProviderKeysQuery,
 	orgProviderKeysQueryKey,
+	type ByokKeyTestResult,
 	type OrgProviderKeyMetadata,
 	rotateOrgProviderKey,
 	testOrgProviderKey,
@@ -25,9 +26,29 @@ import {
 
 export const BYOK_KEYS_TITLE = 'Provider keys (BYOK)'
 export const BYOK_KEYS_HINT =
-	'Use your own provider key instead of Unified Billing credits. Keys are encrypted at rest and never shown again; if a saved key is revoked or invalid, requests fail instead of falling back to credits. Without a saved key, requests use credits.'
+	'Use your own provider key, or your own gateway, instead of Unified Billing credits. Keys are encrypted at rest and never shown again; if a saved key is revoked or invalid, requests fail instead of falling back to credits. Without a saved key, requests use credits.'
 
 export const BYOK_PROVIDERS = ['google', 'minimax', 'anthropic', 'openai'] as const
+
+/**
+ * A gateway the customer runs or pays for themselves: a provider name of their choosing plus the base
+ * URL requests go to. `<…>` parts are placeholders the form refuses until they are filled in.
+ */
+export const BYOK_GATEWAY_PRESETS = [
+	{ label: 'OpenRouter', provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' },
+	{
+		label: 'Cloudflare AI Gateway',
+		provider: 'cfgateway',
+		baseUrl: 'https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/openai',
+	},
+	{ label: 'LiteLLM', provider: 'litellm', baseUrl: 'https://<your-litellm-host>/v1' },
+] as const
+
+/** A provider name as a model ID can start with it: `<provider>/<model>`, matched in lowercase. */
+const PROVIDER_NAME = /^[a-z0-9][a-z0-9_.-]*$/
+
+const isKnownByokProvider = (provider: string) =>
+	(BYOK_PROVIDERS as readonly string[]).includes(provider)
 
 export interface ByokKeyFormState {
 	provider: string
@@ -78,17 +99,42 @@ export function byokKeyProblems(input: {
 			? 'Enter a provider name.'
 			: provider.length > 64
 				? 'Provider name must be 64 characters or fewer.'
-				: null,
+				: !PROVIDER_NAME.test(provider)
+					? 'Use lowercase letters, digits, dots, dashes or underscores: model IDs start with this name.'
+					: null,
 		apiKey: !apiKey
 			? 'Enter the provider key.'
 			: /[\r\n]/.test(apiKey)
 				? 'The key must be a single line.'
 				: null,
 		gatewayId: gatewayId.length > 64 ? 'Gateway ID must be 64 characters or fewer.' : null,
-		baseUrl:
-			baseUrl && !isValidHttpUrl(baseUrl)
-				? 'Enter a valid URL (e.g. https://api.minimax.io/v1).'
+		baseUrl: baseUrl
+			? /[<>]/.test(baseUrl)
+				? 'Replace the <placeholders> in the URL with your own values.'
+				: !isValidHttpUrl(baseUrl)
+					? 'Enter a valid URL (e.g. https://api.minimax.io/v1).'
+					: null
+			: // Only a known vendor has an API of its own to fall back to.
+				PROVIDER_NAME.test(provider) && !isKnownByokProvider(provider) && !gatewayId
+				? 'A provider of your own needs a base URL: the endpoint of your gateway.'
 				: null,
+	}
+}
+
+/** What a key test found, in the admin's words. The provider's detail never holds the key. */
+export function byokTestFeedback(provider: string, result: ByokKeyTestResult): ByokFeedback {
+	if (result.ok) return { kind: 'success', message: `Key for ${provider} works.` }
+	const detail = result.detail ? ` ${result.detail}` : ''
+	switch (result.reason) {
+		case 'unreachable':
+			return {
+				kind: 'error',
+				message: `Could not check the ${provider} key: its endpoint is unreachable.${detail}`,
+			}
+		case 'invalid':
+			return { kind: 'error', message: `The ${provider} key was refused.${detail}` }
+		default:
+			return { kind: 'error', message: `Key for ${provider} is ${result.reason ?? 'invalid'}.` }
 	}
 }
 
@@ -312,7 +358,7 @@ export function ByokKeysCardView({
 						<FieldDescription role="status">
 							{rotating
 								? `Enter a new key for ${rotatingProvider} and choose Rotate key to replace the current one.`
-								: 'Provider name, e.g. google, minimax, anthropic, or openai.'}
+								: 'A vendor (google, minimax, anthropic, openai) or a name you choose for your own gateway. Agents use its models as <provider>/<model>.'}
 						</FieldDescription>
 						{visibleProblems.provider && <FieldError>{visibleProblems.provider}</FieldError>}
 					</Field>
@@ -339,7 +385,9 @@ export function ByokKeysCardView({
 						{visibleProblems.apiKey && <FieldError>{visibleProblems.apiKey}</FieldError>}
 					</Field>
 					<Field data-invalid={!!visibleProblems.gatewayId}>
-						<FieldLabel htmlFor={`${id}-gateway-id`}>Gateway ID (optional)</FieldLabel>
+						<FieldLabel htmlFor={`${id}-gateway-id`}>
+							Hare-hosted AI Gateway ID (optional)
+						</FieldLabel>
 						<Input
 							id={`${id}-gateway-id`}
 							value={gatewayId}
@@ -350,7 +398,9 @@ export function ByokKeysCardView({
 							onChange={(e) => onGatewayIdChange?.(e.target.value)}
 						/>
 						<FieldDescription>
-							Optional Cloudflare AI Gateway ID override (defaults to deployment gateway).
+							Routes this provider through another Cloudflare AI Gateway on this Hare deployment’s
+							account instead of its default. For a gateway on your own account, use Base URL; a
+							base URL takes precedence over this ID.
 						</FieldDescription>
 						{visibleProblems.gatewayId && <FieldError>{visibleProblems.gatewayId}</FieldError>}
 					</Field>
@@ -366,8 +416,29 @@ export function ByokKeysCardView({
 							onChange={(e) => onBaseUrlChange?.(e.target.value)}
 						/>
 						<FieldDescription>
-							Optional custom vendor API base URL (defaults to provider standard).
+							Requests go straight to this endpoint with your key: a vendor API, or your own gateway
+							(OpenRouter, LiteLLM, a Cloudflare AI Gateway on your account). It is called as an
+							OpenAI-compatible API unless the provider is anthropic or google, or the URL has an
+							/anthropic path. Leave blank to use the vendor’s standard API.
 						</FieldDescription>
+						<div className="flex flex-wrap items-center gap-1.5" data-byok-gateway-presets>
+							<span className="text-muted-foreground text-xs">Your own gateway:</span>
+							{BYOK_GATEWAY_PRESETS.map((preset) => (
+								<Button
+									key={preset.provider}
+									type="button"
+									variant={baseUrl.trim() === preset.baseUrl ? 'secondary' : 'outline'}
+									size="sm"
+									disabled={locked}
+									onClick={() => {
+										if (!rotating) onProviderChange?.(preset.provider)
+										onBaseUrlChange?.(preset.baseUrl)
+									}}
+								>
+									{preset.label}
+								</Button>
+							))}
+						</div>
 						{visibleProblems.baseUrl && <FieldError>{visibleProblems.baseUrl}</FieldError>}
 					</Field>
 					<Field orientation="horizontal">
@@ -444,11 +515,7 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 		mutationFn: (provider: string) => testOrgProviderKey(orgId, provider),
 		onSuccess: (result, provider) => {
 			void invalidate()
-			setFeedback(
-				result.ok
-					? { kind: 'success', message: `Key for ${provider} is valid.` }
-					: { kind: 'error', message: `Key for ${provider} is ${result.reason ?? 'invalid'}.` },
-			)
+			setFeedback(byokTestFeedback(provider, result))
 		},
 		onError: (error) => setFeedback({ kind: 'error', message: errorMessage(error, '') }),
 	})

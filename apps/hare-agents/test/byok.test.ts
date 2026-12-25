@@ -119,6 +119,12 @@ describe('vendorModelId', () => {
 		expect(vendorModelId('openai/test-gpt')).toBe('test-gpt')
 		expect(vendorModelId('google/test-gemini')).toBe('test-gemini')
 	})
+
+	it('sends a customer gateway the rest of the id as written, slashes included', () => {
+		expect(vendorModelId('openrouter/anthropic/claude-sonnet-4')).toBe('anthropic/claude-sonnet-4')
+		expect(vendorModelId('litellm/bedrock/claude-3:0')).toBe('bedrock/claude-3:0')
+		expect(byokProviderOf('openrouter/anthropic/claude-sonnet-4')).toBe('openrouter')
+	})
 })
 
 describe('buildVendorModel', () => {

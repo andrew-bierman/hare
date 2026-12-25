@@ -10,6 +10,7 @@ import {
 	listOrgProviderKeys,
 } from '@hare/data'
 import * as z from 'zod'
+import { probeProviderKey } from './byok-probe'
 import { defineOperation, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES } from './schemas'
 
@@ -42,9 +43,16 @@ export const AddOrgProviderKeyBody = z.object({
 		.trim()
 		.min(1)
 		.refine((value) => !/[\r\n]/.test(value), 'Provider key must be a single line.'),
-	/** Optional Cloudflare AI Gateway id override for this provider. */
+	/**
+	 * Optional id of a Cloudflare AI Gateway on the deployment's own account to route this provider
+	 * through, in place of the deployment default. Ignored when `baseUrl` is set.
+	 */
 	gatewayId: z.string().trim().min(1).max(64).nullish(),
-	/** Optional custom vendor API base URL (e.g. "https://api.minimax.io/v1"). */
+	/**
+	 * Optional base URL requests are sent straight to with this key: a vendor API
+	 * ("https://api.minimax.io/v1") or the customer's own gateway (an OpenRouter, LiteLLM or
+	 * "https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/<provider>" endpoint).
+	 */
 	baseUrl: z.string().trim().url().max(512).nullish(),
 })
 export type AddOrgProviderKeyBody = z.infer<typeof AddOrgProviderKeyBody>
@@ -60,7 +68,9 @@ export type ListOrgProviderKeysOutput = z.infer<typeof ListOrgProviderKeysOutput
 
 export const TestOrgProviderKeyOutput = z.object({
 	ok: z.boolean(),
-	reason: z.enum(['missing', 'revoked', 'invalid', 'decrypt_failed']).optional(),
+	reason: z.enum(['missing', 'revoked', 'invalid', 'decrypt_failed', 'unreachable']).optional(),
+	/** Why the provider refused the key or could not be asked. Never holds the key. */
+	detail: z.string().optional(),
 })
 export type TestOrgProviderKeyOutput = z.infer<typeof TestOrgProviderKeyOutput>
 
@@ -175,7 +185,8 @@ export const rotateOrgProviderKeyOp = defineOperation({
 
 export const testOrgProviderKeyOp = defineOperation({
 	name: 'testOrgProviderKey',
-	summary: 'Validate an org’s stored BYOK key (decrypts in memory, never returns plaintext)',
+	summary:
+		'Check an org’s stored BYOK key against its provider or gateway (decrypts in memory, never returns plaintext)',
 	permission: { kind: 'org', roles: [...AGENT_ADMIN_ROLES] },
 	mutates: true,
 	http: { method: 'POST', path: '/orgs/:orgId/provider-keys/:provider/test' },
@@ -184,15 +195,20 @@ export const testOrgProviderKeyOp = defineOperation({
 	run: async (ctx, input) => {
 		const orgId = requireOrg(ctx)
 		if (input.orgId !== orgId) throw new OperationError('FORBIDDEN', 'Organization mismatch.')
-		// No provider ping is wired in core yet: a decryptable, non-trivial key is "valid";
-		// routing still fails closed on missing/revoked/undecryptable keys.
 		const result = await testOrgProviderKey(ctx.db, {
 			organizationId: orgId,
 			provider: input.provider,
 			kek: requireKek(ctx),
-			validate: (apiKey) => apiKey.trim().length >= 8,
+			validate: ({ apiKey, baseUrl }) =>
+				probeProviderKey({
+					provider: input.provider,
+					apiKey,
+					baseUrl,
+					hareHosts: ctx.hareHosts,
+					fetch: ctx.fetch,
+				}),
 		})
-		return result.ok ? { ok: true } : { ok: false, reason: result.reason }
+		return result
 	},
 })
 

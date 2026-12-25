@@ -6,6 +6,7 @@ import {
 	addOrgProviderKey,
 	byokFeeMicroUsd,
 	ByokKeyError,
+	type ByokKeyUnderTest,
 	chargeByokFee,
 	createDb,
 	deleteOrgProviderKey,
@@ -194,38 +195,67 @@ describe('org_provider_keys', () => {
 			provider: 'anthropic',
 			plaintext: SECRET,
 			kek: KEK,
+			gatewayId: 'tern',
+			baseUrl: 'https://openrouter.ai/api/v1',
 		})
-		const seen: string[] = []
+		const seen: ByokKeyUnderTest[] = []
 		const ok = await testOrgProviderKey(db, {
 			organizationId: orgId,
 			provider: 'anthropic',
 			kek: KEK,
 			validate: (key) => {
 				seen.push(key)
-				return key === SECRET
+				return { status: key.apiKey === SECRET ? 'valid' : 'invalid' }
 			},
 		})
 		expect(ok).toEqual({ ok: true })
-		expect(seen).toEqual([SECRET])
-		expect(
-			(await getOrgProviderKey(db, { organizationId: orgId, provider: 'anthropic' }))?.verifiedAt,
-		).not.toBeNull()
+		// The check is handed the key and where it is used: the saved base URL and gateway.
+		expect(seen).toEqual([
+			{ apiKey: SECRET, baseUrl: 'https://openrouter.ai/api/v1', gatewayId: 'tern' },
+		])
+		const verifiedAt = async () =>
+			(await getOrgProviderKey(db, { organizationId: orgId, provider: 'anthropic' }))?.verifiedAt
+		expect(await verifiedAt()).not.toBeNull()
+
+		// An unreachable provider says nothing about the key, so a verified key stays verified.
+		const down = await testOrgProviderKey(db, {
+			organizationId: orgId,
+			provider: 'anthropic',
+			kek: KEK,
+			validate: () => ({ status: 'unreachable', detail: 'openrouter.ai did not answer.' }),
+		})
+		expect(down).toEqual({
+			ok: false,
+			reason: 'unreachable',
+			detail: 'openrouter.ai did not answer.',
+		})
+		expect(await verifiedAt()).not.toBeNull()
+		const threw = await testOrgProviderKey(db, {
+			organizationId: orgId,
+			provider: 'anthropic',
+			kek: KEK,
+			validate: () => {
+				throw new Error('boom')
+			},
+		})
+		expect(threw).toEqual({ ok: false, reason: 'unreachable' })
+		expect(await verifiedAt()).not.toBeNull()
+
 		const bad = await testOrgProviderKey(db, {
 			organizationId: orgId,
 			provider: 'anthropic',
 			kek: KEK,
-			validate: () => false,
+			validate: () => ({ status: 'invalid', detail: 'refused (HTTP 401).' }),
 		})
-		expect(bad).toEqual({ ok: false, reason: 'invalid' })
-		expect(
-			(await getOrgProviderKey(db, { organizationId: orgId, provider: 'anthropic' }))?.verifiedAt,
-		).toBeNull()
+		expect(bad).toEqual({ ok: false, reason: 'invalid', detail: 'refused (HTTP 401).' })
+		expect(await verifiedAt()).toBeNull()
+		expect(JSON.stringify([ok, down, threw, bad])).not.toContain(SECRET)
 		expect(
 			await testOrgProviderKey(db, {
 				organizationId: orgId,
 				provider: 'openai',
 				kek: KEK,
-				validate: () => true,
+				validate: () => ({ status: 'valid' }),
 			}),
 		).toEqual({ ok: false, reason: 'missing' })
 	})
