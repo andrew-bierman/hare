@@ -10,17 +10,12 @@ import {
 	test,
 } from './fixtures'
 
-const TABS = [
-	'Model',
-	'Chat',
-	'Tools',
-	'Voice',
-	'MCP',
-	'Sub-agents',
-	'Schedules',
-	'Memory',
-	'Webhooks',
-]
+const TABS = ['General', 'Capabilities', 'Voice', 'Automations']
+
+const saveButton = (page: Page) => page.getByRole('button', { name: 'Save', exact: true })
+
+/** The header of a collapsible settings group. */
+const groupHeader = (page: Page, title: string) => page.getByRole('button', { name: title })
 
 const newSecret = () => `e2e-secret-${crypto.randomUUID()}`
 
@@ -134,7 +129,7 @@ test('every settings tab opens, and a save shows the effective values', async ({
 		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeInViewport()
 	}
 
-	await page.getByRole('tab', { name: 'Model' }).click()
+	await page.getByRole('tab', { name: 'General' }).click()
 	await page.getByLabel('Name').fill('Renamed')
 	await page.getByLabel('Daily spend cap (USD)').fill('2.5')
 	const save = page.getByRole('button', { name: 'Save', exact: true })
@@ -186,7 +181,10 @@ test('voice key terms are added, removed, and saved with the effective count sho
 
 	await page.getByRole('button', { name: 'Add key term' }).click()
 	await expect(page.getByText('Key term cannot be empty.')).toBeVisible()
-	await expect(save).toBeDisabled()
+	// Saving is refused and takes you to the empty term.
+	await save.click()
+	await expect(page.getByLabel('Key term 1', { exact: true })).toBeFocused()
+	await expect(page.getByText('1 setting needs fixing')).toBeVisible()
 	await page.getByLabel('Key term 1', { exact: true }).fill('Nova-3')
 	await page.getByRole('button', { name: 'Add key term' }).click()
 	await page.getByLabel('Key term 2', { exact: true }).fill('Hare')
@@ -209,7 +207,7 @@ test('tool approval controls save Off, Ask and Always, and keep the mode of a to
 }) => {
 	const agentId = await createAgent(page)
 	await page.goto(`/settings/${agentId}`)
-	await page.getByRole('tab', { name: 'Tools' }).click()
+	await page.getByRole('tab', { name: 'Capabilities' }).click()
 	const tool = (name: string) => page.getByRole('combobox', { name, exact: true })
 	const choose = async (name: string, mode: 'Off' | 'Ask' | 'Always') => {
 		await tool(name).click()
@@ -260,7 +258,7 @@ test('tool approval controls save Off, Ask and Always, and keep the mode of a to
 	})
 
 	await page.reload()
-	await page.getByRole('tab', { name: 'Tools' }).click()
+	await page.getByRole('tab', { name: 'Capabilities' }).click()
 	await expect(tool('Web search')).toHaveText('Off')
 	await expect(tool('Web fetch')).toHaveText('Ask')
 	await expect(tool('Reminders')).toHaveText('Always')
@@ -280,7 +278,7 @@ test('an MCP header secret is set, rotated and cleared without ever being shown 
 	const traffic = recordTraffic(page)
 	const control = secretControl(page, 'docs')
 	const feedback = control.locator('[data-mcp-header-secret-feedback="success"]')
-	const openMcpTab = () => page.getByRole('tab', { name: 'MCP' }).click()
+	const openCapabilities = () => page.getByRole('tab', { name: 'Capabilities' }).click()
 	const status = async () => {
 		const { body } = await callApi<{ updatedAt: string }>({
 			request: page.request,
@@ -291,7 +289,7 @@ test('an MCP header secret is set, rotated and cleared without ever being shown 
 
 	// The control appears once the server is saved.
 	await page.goto(`/settings/${agentId}`)
-	await openMcpTab()
+	await openCapabilities()
 	await page.getByLabel('Name', { exact: true }).fill('docs')
 	await page.getByLabel('URL', { exact: true }).fill('https://mcp.example.com/mcp')
 	await page.getByRole('button', { name: 'Add server' }).click()
@@ -302,7 +300,7 @@ test('an MCP header secret is set, rotated and cleared without ever being shown 
 	await page.getByRole('button', { name: 'Save', exact: true }).click()
 	await expect(page.getByText('Saved version 2')).toBeVisible()
 	await page.reload()
-	await openMcpTab()
+	await openCapabilities()
 	await expectNotConfigured(control)
 
 	// Set.
@@ -319,7 +317,7 @@ test('an MCP header secret is set, rotated and cleared without ever being shown 
 		updatedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/),
 	})
 	await page.reload()
-	await openMcpTab()
+	await openCapabilities()
 	await expectConfigured(control, 'Authorization')
 
 	// Rotate, under another header.
@@ -365,7 +363,7 @@ test('an MCP header secret is set, rotated and cleared without ever being shown 
 	await expectNotConfigured(control)
 	expect(await status()).toEqual({ configured: false, headerName: null, updatedAt: null })
 	await page.reload()
-	await openMcpTab()
+	await openCapabilities()
 	await expectNotConfigured(control)
 	await expectNotInPage(page, [first, second])
 
@@ -404,7 +402,7 @@ test.describe('MCP header secret refusals', () => {
 			})
 		})
 		await page.goto(`/settings/${agentId}`)
-		await page.getByRole('tab', { name: 'MCP' }).click()
+		await page.getByRole('tab', { name: 'Capabilities' }).click()
 		const control = secretControl(page, 'docs')
 
 		await control.getByLabel('Header name').fill('Bad Header')
@@ -444,7 +442,106 @@ test('an existing agent opens as a full chat, and Configure opens in a sheet', a
 	await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
 })
 
-test('mobile settings header collapses secondary actions and scrolls all tabs in one row', async ({
+test('what people change most comes first, and advanced groups start closed', async ({
+	page,
+	member: _,
+}) => {
+	const agentId = await createAgent(page)
+	await page.goto(`/settings/${agentId}`)
+	const core = [
+		page.getByLabel('Name', { exact: true }),
+		page.getByLabel('Standing instructions'),
+		page.getByLabel('Chat model'),
+	]
+	const header = groupHeader(page, 'Advanced model settings')
+	let previous = 0
+	for (const control of [...core, header]) {
+		await expect(control).toBeVisible()
+		const y = (await control.boundingBox())?.y ?? 0
+		expect(y).toBeGreaterThan(previous)
+		previous = y
+	}
+
+	for (const tab of TABS) {
+		await page.getByRole('tab', { name: tab }).click()
+		const headers = page.locator('[data-advanced-group] > button')
+		await expect(headers.first()).toBeVisible()
+		for (const group of await headers.all())
+			await expect(group).toHaveAttribute('aria-expanded', 'false')
+	}
+
+	await page.getByRole('tab', { name: 'General' }).click()
+	const timeout = page.getByLabel('Request timeout (seconds)')
+	await expect(timeout).toBeHidden()
+	await header.focus()
+	await page.keyboard.press('Enter')
+	await expect(header).toHaveAttribute('aria-expanded', 'true')
+	await expect(timeout).toBeVisible()
+	await page.keyboard.press('Enter')
+	await expect(timeout).toBeHidden()
+})
+
+test('a failed save opens the closed group on another tab and focuses the field, then the fix is saved', async ({
+	page,
+	member,
+}) => {
+	const agentId = await createAgent(page)
+	await page.goto(`/settings/${agentId}`)
+	const header = groupHeader(page, 'Advanced model settings')
+	const temperature = page.getByLabel('Temperature')
+	await header.click()
+	await temperature.fill('9')
+	await expect(page.getByText('1 setting needs fixing')).toBeVisible()
+	await header.click()
+	await expect(temperature).toBeHidden()
+	await expect(header).toContainText('Needs fixing')
+
+	await page.getByRole('tab', { name: 'Voice' }).click()
+	await saveButton(page).click()
+	await expect(page.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true')
+	await expect(header).toHaveAttribute('aria-expanded', 'true')
+	await expect(temperature).toBeFocused()
+	await expect(temperature).toHaveAttribute('aria-invalid', 'true')
+	await expect(temperature).toBeInViewport({ ratio: 1 })
+
+	await temperature.fill('0.4')
+	await expect(page.getByText('1 setting needs fixing')).toBeHidden()
+	await saveButton(page).click()
+	await expect(page.getByText('Saved version 2')).toBeVisible()
+	const saved = await callApi<{ definition: { model: { sampling: { temperature: number } } } }>({
+		request: page.request,
+		path: `/api/v1/orgs/${member.orgId}/agents/${agentId}/definition`,
+	})
+	expect(saved.body.definition.model.sampling.temperature).toBe(0.4)
+
+	// Closed again after a reload, with a hint that something inside was changed.
+	await page.reload()
+	await expect(header).toHaveAttribute('aria-expanded', 'false')
+	await expect(header).toContainText('customized')
+	await header.click()
+	await expect(temperature).toHaveValue('0.4')
+})
+
+test('a read-only member can open the advanced groups but not change them', async ({
+	page,
+	member: _,
+}) => {
+	await page.route('**/api/v1/**/settings', async (route) => {
+		const response = await route.fetch()
+		await route.fulfill({ response, json: { ...(await response.json()), canEdit: false } })
+	})
+	await createAgent(page)
+	const isPhone = (page.viewportSize()?.width ?? 800) < 768
+	if (isPhone) await page.getByRole('tab', { name: 'Configure' }).click()
+	await page.getByRole('link', { name: 'All settings' }).first().click()
+	await expect(page.getByText('Only owners and admins can change this agent.')).toBeVisible()
+	await groupHeader(page, 'Advanced model settings').click()
+	await expect(page.getByLabel('Temperature')).toBeVisible()
+	await expect(page.getByLabel('Temperature')).toBeDisabled()
+	await expect(saveButton(page)).toBeDisabled()
+})
+
+test('mobile settings header collapses secondary actions and shows all tabs in one row', async ({
 	page,
 	member: _,
 }) => {
@@ -469,7 +566,6 @@ test('mobile settings header collapses secondary actions and scrolls all tabs in
 	const rowTops = new Set<number>()
 	for (const tab of TABS) {
 		const tabEl = page.getByRole('tab', { name: tab })
-		await tabEl.scrollIntoViewIfNeeded()
 		await expect(tabEl).toBeInViewport({ ratio: 1 })
 		const box = await tabEl.boundingBox()
 		expect(box).not.toBeNull()
@@ -494,7 +590,7 @@ test.describe('settings error resilience', () => {
 		await expect(page.getByRole('link', { name: 'Back to agents' })).toBeVisible()
 	})
 
-	test('connect-token failure in Schedules or Memory tabs stays inline without crashing settings', async ({
+	test('connect-token failure in Automations or Capabilities stays inline without crashing settings', async ({
 		page,
 		member: _,
 	}) => {
@@ -508,11 +604,11 @@ test.describe('settings error resilience', () => {
 		)
 
 		await page.goto(`/settings/${agentId}`)
-		await page.getByRole('tab', { name: 'Schedules' }).click()
+		await page.getByRole('tab', { name: 'Automations' }).click()
 		await expect(page.getByText('Could not load scheduled tasks')).toBeVisible({ timeout: 20_000 })
 		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
 
-		await page.getByRole('tab', { name: 'Memory' }).click()
+		await page.getByRole('tab', { name: 'Capabilities' }).click()
 		await expect(page.getByText('Could not load memory')).toBeVisible({ timeout: 20_000 })
 		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
 	})

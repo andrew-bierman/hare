@@ -2,7 +2,7 @@
 import { DEFAULT_MARKUP_BPS, grant, setCaps, setOrgTimezone, setVoice, suspend } from '@hare/data'
 import { organization } from '@hare/data/auth-schema'
 import { agents, ledgerEntries, orgBilling, reconcileRuns } from '@hare/data/schema'
-import { dayKey, dayStart, isTimeZone, usdToMicroUsd } from '@hare/kit/browser'
+import { dayKey, dayStart, isTimeZone, recentDays, usdToMicroUsd } from '@hare/kit/browser'
 import { and, count, countDistinct, desc, eq, gte, isNotNull, max, sql, sum } from 'drizzle-orm'
 import { z } from 'zod'
 import { defineOperation, OperationError } from './operation'
@@ -296,20 +296,10 @@ export const getDailySpendOp = defineOperation({
 			.limit(1)
 		const timeZone = billing && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
 
-		const todayStartMs = dayStart(now, timeZone)
-		const todayStart = new Date(todayStartMs)
+		const todayStart = new Date(dayStart(now, timeZone))
 
-		// Build contiguous day keys from oldest to today in `timeZone`.
-		const dayKeys: string[] = []
-		let cursorMs = todayStartMs
-		for (let i = 0; i < daysCount; i++) {
-			dayKeys.unshift(dayKey(cursorMs, timeZone))
-			if (i + 1 < daysCount) {
-				// Step back safely inside the previous local calendar day (handles 23h/25h DST days).
-				cursorMs = dayStart(cursorMs - 12 * 3_600_000, timeZone)
-			}
-		}
-		const windowStart = new Date(cursorMs)
+		const { days: dayKeys, start } = recentDays({ now, timeZone, count: daysCount })
+		const windowStart = new Date(start)
 
 		// 15-minute buckets keep row counts bounded while preserving exact local day boundaries for all IANA zones.
 		const bucketExpr = sql<number>`cast(${ledgerEntries.at} / 900000 as integer)`

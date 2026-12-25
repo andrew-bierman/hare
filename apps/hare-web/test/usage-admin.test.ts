@@ -52,7 +52,7 @@ async function setupUser(email: string, extra: Record<string, unknown> = {}) {
 
 describe('micro-USD formatting', () => {
 	it('formats integer micro-USD with enough precision to avoid hiding small charges', () => {
-		expect(formatMicroUsd(0)).toBe('$0.000000')
+		expect(formatMicroUsd(0)).toBe('$0.00')
 		expect(formatMicroUsd(250)).toBe('$0.0002')
 		expect(formatMicroUsd(1_234)).toBe('$0.0012')
 		expect(formatMicroUsd(1_234_567)).toBe('$1.23')

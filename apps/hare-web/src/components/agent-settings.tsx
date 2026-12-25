@@ -1,4 +1,5 @@
-// An agent's settings: one TanStack Form over its AgentDefinitionV1, in tabs. Every picker lists the live
+// An agent's settings: one TanStack Form over its AgentDefinitionV1, in tabs, with the less used fields in
+// collapsible groups (settings-groups.tsx). Every picker lists the live
 // catalog with prices (L5) and every effort shown is the one actually sent (L1). Save creates a version.
 // Ported from Tern `src/client/settings/*` onto shadcn Tabs and Field.
 import {
@@ -18,6 +19,7 @@ import {
 	mcpApprovalHint,
 	type McpTransportType,
 	MCP_TRANSPORT_TYPES,
+	ModelProviderOptions,
 	otlpEndpointProblem,
 	promptCachingLabel,
 	type ToolApprovalGroup,
@@ -38,7 +40,7 @@ import {
 	Trash2Icon,
 	TriangleAlertIcon,
 } from 'lucide-react'
-import { Suspense, useId, useState } from 'react'
+import { type ReactNode, Suspense, useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
 import { AgentWebhooks } from '@/components/agent-webhooks'
@@ -48,6 +50,19 @@ import { McpHeaderSecretControl } from '@/components/mcp-header-secrets'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
 import { SchedulesSection } from '@/components/schedules-section'
 import { SwitchFieldView, useAppForm } from '@/components/settings-fields'
+import {
+	AdvancedGroup,
+	type AdvancedGroupId,
+	customizedCount,
+	groupHasProblem,
+	locateProblems,
+	problemMessage,
+	problemNames,
+	revealAndFocusProblem,
+	SETTINGS_TABS,
+	SettingsSection,
+	type SettingsTabId,
+} from '@/components/settings-groups'
 import { useCapResetText } from '@/components/local-time'
 import { customModelCandidate, isByokCustomModel, orgProviderKeysQuery } from '@/lib/byok'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -68,9 +83,8 @@ import {
 	FieldError,
 	FieldGroup,
 	FieldLabel,
-	FieldLegend,
 	FieldSeparator,
-	FieldSet,
+	FieldTitle,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
@@ -224,8 +238,7 @@ function ResponseSchemaField({
 				placeholder='{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}'
 			/>
 			<FieldDescription>
-				Optional draft 2020-12 or draft-07 JSON Schema (root object or array, max 16 KiB). Leave
-				empty to disable.
+				Draft 2020-12 or draft-07, root object or array, up to 16 KiB. Leave empty to turn it off.
 			</FieldDescription>
 			<FieldDescription className="font-medium text-foreground/80">
 				{value === null
@@ -294,7 +307,7 @@ export function StopSequencesFieldView({
 	}
 
 	return (
-		<div className="mt-3 flex flex-col gap-2">
+		<div className="flex flex-col gap-2">
 			<FieldLabel htmlFor={value.length > 0 ? `${idPrefix}-0` : undefined}>
 				Stop sequences
 			</FieldLabel>
@@ -316,6 +329,7 @@ export function StopSequencesFieldView({
 								autoCorrect="off"
 								spellCheck={false}
 								aria-invalid={!!problem}
+								data-problem={!!problem || undefined}
 								disabled={disabled}
 								onChange={(e) => replaceEntry(i, e.target.value)}
 								onBlur={(e) => blurEntry(i, e.target.value)}
@@ -394,9 +408,15 @@ export function ProviderOptionsFieldView({
 	const parallelToolCallsError = errorFor('openai.parallelToolCalls')
 	const textVerbosityError = errorFor('openai.textVerbosity')
 	const googleError = errorFor('google.thinkingBudget')
+	// Options of a vendor whose controls are not shown stay stored, so a bad one still has to be fixable.
+	const hiddenVendor = (['anthropic', 'openai', 'google'] as const).find(
+		(name) =>
+			name !== vendor &&
+			Object.keys(errors).some((path) => path.startsWith(`${PROVIDER_OPTIONS_FIELD_NAME}.${name}`)),
+	)
 
 	return (
-		<div className="mt-4 flex flex-col gap-3" data-provider-options-vendor={vendor ?? 'none'}>
+		<div className="flex flex-col gap-3" data-provider-options-vendor={vendor ?? 'none'}>
 			<div>
 				<FieldLabel>Provider options</FieldLabel>
 				<FieldDescription>{PROVIDER_OPTIONS_HINT}</FieldDescription>
@@ -425,6 +445,7 @@ export function ProviderOptionsFieldView({
 								: String(value.anthropic.thinkingBudgetTokens)
 						}
 						aria-invalid={!!anthropicError}
+						data-problem={!!anthropicError || undefined}
 						disabled={disabled}
 						onChange={(e) => updateAnthropic({ thinkingBudgetTokens: numberValue(e.target.value) })}
 					/>
@@ -469,6 +490,7 @@ export function ProviderOptionsFieldView({
 							className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive md:text-sm dark:bg-input/30"
 							value={value.openai.textVerbosity ?? ''}
 							aria-invalid={!!textVerbosityError}
+							data-problem={!!textVerbosityError || undefined}
 							disabled={disabled}
 							onChange={(e) =>
 								updateOpenai({
@@ -510,6 +532,7 @@ export function ProviderOptionsFieldView({
 						placeholder="provider-default"
 						value={value.google.thinkingBudget === null ? '' : String(value.google.thinkingBudget)}
 						aria-invalid={!!googleError}
+						data-problem={!!googleError || undefined}
 						disabled={disabled}
 						onChange={(e) => updateGoogle({ thinkingBudget: numberValue(e.target.value) })}
 					/>
@@ -518,6 +541,27 @@ export function ProviderOptionsFieldView({
 						blank for provider default.
 					</FieldDescription>
 					{googleError && <FieldError>{googleError}</FieldError>}
+				</Field>
+			)}
+			{hiddenVendor && (
+				<Field data-invalid>
+					<FieldError>
+						The saved {hiddenVendor} options are not valid. {modelId} does not use them.
+					</FieldError>
+					<Button
+						type="button"
+						variant="outline"
+						disabled={disabled}
+						data-problem
+						onClick={() =>
+							onChange({
+								...value,
+								[hiddenVendor]: ModelProviderOptions.parse({})[hiddenVendor],
+							})
+						}
+					>
+						Reset {hiddenVendor} options
+					</Button>
 				</Field>
 			)}
 		</div>
@@ -555,9 +599,27 @@ export function AgentSettingsForm({
 			])
 		},
 	})
+	const formRef = useRef<HTMLFormElement>(null)
+	const [tab, setTab] = useState<SettingsTabId>('general')
+	const [openGroups, setOpenGroups] = useState<ReadonlySet<AdvancedGroupId>>(new Set())
 	const form = useAppForm({
 		defaultValues: definition,
 		validators: { onChange: validateAgentDefinition },
+		// Save stays enabled so pressing it can show where the problem is.
+		canSubmitWhenInvalid: true,
+		onSubmitInvalid: ({ formApi }) => {
+			const target = locateProblems({
+				problems: problemNames(formApi.state.fieldMeta),
+				currentTab: tab,
+			})
+			revealAndFocusProblem({
+				form: formRef.current,
+				reveal: () => {
+					setTab(target.tab)
+					setOpenGroups((open) => new Set([...open, ...target.groups]))
+				},
+			})
+		},
 		onSubmit: async ({ value, formApi }) => {
 			await save.mutateAsync(value)
 			formApi.reset(value)
@@ -568,8 +630,288 @@ export function AgentSettingsForm({
 	const toolsId = useId()
 	const keytermsId = useId()
 
-	const modelFields = (
-		<FieldGroup>
+	const advancedGroup = ({ group, children }: { group: AdvancedGroupId; children: ReactNode }) => (
+		<form.Subscribe
+			selector={(s) => ({
+				customized: customizedCount({ definition: s.values, group }),
+				hasProblem: groupHasProblem({ group, problems: problemNames(s.fieldMeta) }),
+			})}
+		>
+			{({ customized, hasProblem }) => (
+				<AdvancedGroup
+					group={group}
+					open={openGroups.has(group)}
+					onOpenChange={(open) =>
+						setOpenGroups((current) => {
+							const next = new Set(current)
+							if (open) next.add(group)
+							else next.delete(group)
+							return next
+						})
+					}
+					customized={customized}
+					hasProblem={hasProblem}
+					disabled={disabled}
+				>
+					{children}
+				</AdvancedGroup>
+			)}
+		</form.Subscribe>
+	)
+
+	const agentSection = (
+		<SettingsSection
+			title="Agent"
+			description="Who the agent is and how it should behave."
+			disabled={disabled}
+		>
+			<form.AppField name="name">{(f) => <f.TextField label="Name" />}</form.AppField>
+			{!compact && (
+				<form.AppField name="description">
+					{(f) => <f.TextField label="Description" multiline rows={2} />}
+				</form.AppField>
+			)}
+			<form.AppField name="instructions">
+				{(f) => (
+					<f.TextField
+						label="Standing instructions"
+						hint="Followed in every turn. Changes apply from the next message."
+						multiline
+						rows={5}
+						// A long prompt scrolls in its box, so the model below stays in view.
+						className="max-h-56"
+					/>
+				)}
+			</form.AppField>
+		</SettingsSection>
+	)
+
+	const modelSection = (
+		<SettingsSection
+			title="Model"
+			description="Prices are catalog rates, before any markup your organization is charged. Changes apply from the next turn."
+			disabled={disabled}
+			footer={
+				!compact &&
+				advancedGroup({
+					group: 'model',
+					children: (
+						<>
+							<form.Field name="model.fallbackId">
+								{(field) => (
+									<form.Subscribe selector={(s) => s.values.model}>
+										{(model) => (
+											<ModelPicker
+												label="Fallback model"
+												hint={`Answers when the chat model fails or times out, and writes compaction summaries. Reasoning effort sent: ${effortLabel(
+													effectiveEffort(
+														{
+															model: {
+																id: model.fallbackId,
+																reasoningEffort: model.reasoningEffort,
+															},
+														},
+														options.chat,
+													),
+												)}.${model.fallbackId === model.id ? ' Same as the chat model, so no fallback leg runs.' : ''}`}
+												value={field.state.value}
+												models={options.chat}
+												activeByokProviders={activeByokProviders}
+												onChange={(id) =>
+													field.handleChange(id as AgentDefinition['model']['fallbackId'])
+												}
+											/>
+										)}
+									</form.Subscribe>
+								)}
+							</form.Field>
+							<form.AppField name="model.requestTimeoutMs">
+								{(f) => (
+									<f.NumberField
+										label="Request timeout (seconds)"
+										hint="A model call that has not answered within this time is abandoned; the fallback model answers when the call failed before it produced output."
+										scale={1000}
+									/>
+								)}
+							</form.AppField>
+							<form.Subscribe
+								selector={(s) => ({
+									modelId: s.values.model.id,
+									sessionAffinity: s.values.model.sessionAffinity,
+								})}
+							>
+								{(caching) => (
+									<form.AppField name="model.sessionAffinity">
+										{(f) => (
+											<f.SwitchField
+												label="Session affinity"
+												hint={`Route a thread's turns to the same replica so its prompt prefix stays cached. Effective: ${promptCachingLabel(effectivePromptCaching(caching))}.`}
+											/>
+										)}
+									</form.AppField>
+								)}
+							</form.Subscribe>
+							<form.Subscribe
+								selector={(s) => ({
+									modelId: s.values.model.id,
+									fallbackId: s.values.model.fallbackId,
+									sampling: s.values.model.sampling,
+									providerOptions: s.values.model.providerOptions,
+								})}
+							>
+								{({ modelId, fallbackId, sampling, providerOptions }) => {
+									const chatModel = options.chat.find((m) => m.id === modelId)
+									const chatEff = effectiveSampling({
+										modelId,
+										contextWindow: chatModel?.contextWindow ?? null,
+										sampling,
+									}).effective
+									const fallbackModel = options.chat.find((m) => m.id === fallbackId)
+									const fallbackEff = effectiveSampling({
+										modelId: fallbackId,
+										contextWindow: fallbackModel?.contextWindow ?? null,
+										sampling,
+									}).effective
+									return (
+										<>
+											<FieldSeparator />
+											<div className="flex flex-col gap-3">
+												<div>
+													<FieldTitle>Sampling</FieldTitle>
+													<FieldDescription>
+														Leave blank for the provider's default. Applies to the chat and fallback
+														models.
+													</FieldDescription>
+												</div>
+												<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+													{(
+														[
+															{
+																key: 'temperature',
+																label: 'Temperature',
+																min: 0,
+																max: 2,
+																step: 0.1,
+															},
+															{
+																key: 'topP',
+																label: 'Top P',
+																min: 0,
+																max: 1,
+																step: 0.05,
+															},
+															{
+																key: 'maxOutputTokens',
+																label: 'Max output tokens',
+																min: 64,
+																max: 131_072,
+																step: 64,
+															},
+															{
+																key: 'presencePenalty',
+																label: 'Presence penalty',
+																min: -2,
+																max: 2,
+																step: 0.1,
+															},
+															{
+																key: 'frequencyPenalty',
+																label: 'Frequency penalty',
+																min: -2,
+																max: 2,
+																step: 0.1,
+															},
+															{
+																key: 'seed',
+																label: 'Seed',
+																min: 0,
+																max: 2_147_483_647,
+																step: 1,
+															},
+														] as const
+													).map((item) => (
+														<form.Field key={item.key} name={`model.sampling.${item.key}`}>
+															{(field) => {
+																const problem = field.state.meta.errors[0]
+																return (
+																	<Field data-invalid={!!problem}>
+																		<FieldLabel htmlFor={`sampling-${item.key}`}>
+																			{item.label}
+																		</FieldLabel>
+																		<Input
+																			id={`sampling-${item.key}`}
+																			type="number"
+																			// The iPhone decimal keypad has no minus key.
+																			inputMode={item.min < 0 ? undefined : 'decimal'}
+																			min={item.min}
+																			max={item.max}
+																			step={item.step}
+																			placeholder="provider-default"
+																			value={
+																				field.state.value === null ? '' : String(field.state.value)
+																			}
+																			aria-invalid={!!problem}
+																			data-problem={!!problem || undefined}
+																			onChange={(e) => {
+																				const raw = e.target.value.trim()
+																				if (raw === '') {
+																					field.handleChange(null)
+																					return
+																				}
+																				const n = Number(raw)
+																				if (Number.isFinite(n)) field.handleChange(n)
+																			}}
+																		/>
+																		{problem && <FieldError>{String(problem)}</FieldError>}
+																	</Field>
+																)
+															}}
+														</form.Field>
+													))}
+												</div>
+												{chatEff.clamped.length > 0 && (
+													<p className="text-amber-700 text-sm dark:text-amber-400">
+														Clamped on the chat model ({modelId}): {chatEff.clamped.join(', ')}
+													</p>
+												)}
+												{fallbackEff.clamped.length > 0 && (
+													<p className="text-amber-700 text-sm dark:text-amber-400">
+														Clamped on fallback ({fallbackId}): {fallbackEff.clamped.join(', ')}
+													</p>
+												)}
+											</div>
+											<form.Field name="model.sampling.stopSequences">
+												{(field) => {
+													const errors = field.state.meta.errors.map((e) =>
+														typeof e === 'string' ? { message: e } : e,
+													) as Array<{ message?: string }>
+													return (
+														<StopSequencesFieldView
+															idPrefix="sampling-stopSequences"
+															value={field.state.value}
+															disabled={disabled}
+															errors={errors}
+															onChange={field.handleChange}
+														/>
+													)
+												}}
+											</form.Field>
+											<FieldSeparator />
+											<ProviderOptionsFieldView
+												modelId={modelId}
+												value={providerOptions}
+												disabled={disabled}
+												onChange={(next) => form.setFieldValue('model.providerOptions', next)}
+											/>
+										</>
+									)
+								}}
+							</form.Subscribe>
+						</>
+					),
+				})
+			}
+		>
 			<form.Field name="model.id">
 				{(field) => (
 					<form.Subscribe selector={(s) => s.values.model.reasoningEffort}>
@@ -600,241 +942,331 @@ export function AgentSettingsForm({
 					/>
 				)}
 			</form.Subscribe>
-			{!compact && (
-				<>
-					<FieldSeparator />
-					<form.Field name="model.fallbackId">
-						{(field) => (
-							<form.Subscribe selector={(s) => s.values.model}>
-								{(model) => (
-									<ModelPicker
-										label="Fallback model"
-										hint={`Answers when the chat model fails or times out, and writes compaction summaries. Reasoning effort sent: ${effortLabel(
-											effectiveEffort(
-												{
-													model: {
-														id: model.fallbackId,
-														reasoningEffort: model.reasoningEffort,
-													},
-												},
-												options.chat,
-											),
-										)}.${model.fallbackId === model.id ? ' Same as the chat model, so no fallback leg runs.' : ''}`}
-										value={field.state.value}
-										models={options.chat}
-										activeByokProviders={activeByokProviders}
-										onChange={(id) =>
-											field.handleChange(id as AgentDefinition['model']['fallbackId'])
-										}
-									/>
-								)}
-							</form.Subscribe>
-						)}
-					</form.Field>
-					<form.AppField name="model.requestTimeoutMs">
-						{(f) => (
-							<f.NumberField
-								label="Request timeout (seconds)"
-								hint="A model call that has not answered within this time is abandoned; the fallback model answers when the call failed before it produced output."
-								scale={1000}
-							/>
-						)}
-					</form.AppField>
-					<form.AppField name="model.sessionAffinity">
-						{(f) => (
-							<f.SwitchField
-								label="Session affinity"
-								hint="Route a thread's turns to the same replica so its prompt prefix stays cached."
-							/>
-						)}
-					</form.AppField>
-					<form.Subscribe
-						selector={(s) => ({
-							modelId: s.values.model.id,
-							fallbackId: s.values.model.fallbackId,
-							sessionAffinity: s.values.model.sessionAffinity,
-							sampling: s.values.model.sampling,
-							providerOptions: s.values.model.providerOptions,
-						})}
-					>
-						{({ modelId, fallbackId, sessionAffinity, sampling, providerOptions }) => {
-							const caching = effectivePromptCaching({ modelId, sessionAffinity })
-							const chatModel = options.chat.find((m) => m.id === modelId)
-							const chatEff = effectiveSampling({
-								modelId,
-								contextWindow: chatModel?.contextWindow ?? null,
-								sampling,
-							}).effective
-							const fallbackModel = options.chat.find((m) => m.id === fallbackId)
-							const fallbackEff = effectiveSampling({
-								modelId: fallbackId,
-								contextWindow: fallbackModel?.contextWindow ?? null,
-								sampling,
-							}).effective
-							return (
-								<>
-									<Field>
-										<FieldLabel>Effective prompt caching</FieldLabel>
-										<p className="text-muted-foreground text-xs">{promptCachingLabel(caching)}</p>
-									</Field>
-									<Field>
-										<FieldLabel>Sampling overrides</FieldLabel>
-										<p className="text-muted-foreground text-xs">
-											Leave blank for provider default. Applied per leg (primary and fallback) via
-											AI SDK defaultSettingsMiddleware.
-										</p>
-										<div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
-											{(
-												[
-													{
-														key: 'temperature',
-														label: 'Temperature',
-														min: 0,
-														max: 2,
-														step: 0.1,
-														placeholder: 'provider-default',
-													},
-													{
-														key: 'topP',
-														label: 'Top P',
-														min: 0,
-														max: 1,
-														step: 0.05,
-														placeholder: 'provider-default',
-													},
-													{
-														key: 'maxOutputTokens',
-														label: 'Max output tokens',
-														min: 64,
-														max: 131_072,
-														step: 64,
-														placeholder: 'provider-default',
-													},
-													{
-														key: 'presencePenalty',
-														label: 'Presence penalty',
-														min: -2,
-														max: 2,
-														step: 0.1,
-														placeholder: 'provider-default',
-													},
-													{
-														key: 'frequencyPenalty',
-														label: 'Frequency penalty',
-														min: -2,
-														max: 2,
-														step: 0.1,
-														placeholder: 'provider-default',
-													},
-													{
-														key: 'seed',
-														label: 'Seed',
-														min: 0,
-														max: 2_147_483_647,
-														step: 1,
-														placeholder: 'provider-default',
-													},
-												] as const
-											).map((item) => (
-												<form.Field key={item.key} name={`model.sampling.${item.key}`}>
-													{(field) => (
-														<div className="flex flex-col gap-1">
-															<label
-																htmlFor={`sampling-${item.key}`}
-																className="text-xs font-medium"
-															>
-																{item.label}
-															</label>
-															<Input
-																id={`sampling-${item.key}`}
-																type="number"
-																// The iPhone decimal keypad has no minus key.
-																inputMode={item.min < 0 ? undefined : 'decimal'}
-																min={item.min}
-																max={item.max}
-																step={item.step}
-																placeholder={item.placeholder}
-																value={field.state.value === null ? '' : String(field.state.value)}
-																onChange={(e) => {
-																	const raw = e.target.value.trim()
-																	if (raw === '') {
-																		field.handleChange(null)
-																		return
-																	}
-																	const n = Number(raw)
-																	if (Number.isFinite(n)) field.handleChange(n)
-																}}
-															/>
-														</div>
-													)}
-												</form.Field>
-											))}
-										</div>
-										<form.Field name="model.sampling.stopSequences">
-											{(field) => {
-												const errors = field.state.meta.errors.map((e) =>
-													typeof e === 'string' ? { message: e } : e,
-												) as Array<{ message?: string }>
-												return (
-													<StopSequencesFieldView
-														idPrefix="sampling-stopSequences"
-														value={field.state.value}
-														disabled={disabled}
-														errors={errors}
-														onChange={field.handleChange}
-													/>
-												)
-											}}
-										</form.Field>
-										{chatEff.clamped.length > 0 && (
-											<p className="mt-2 text-amber-700 text-xs dark:text-amber-400">
-												Clamped on the chat model ({modelId}): {chatEff.clamped.join(', ')}
-											</p>
-										)}
-										{fallbackEff.clamped.length > 0 && (
-											<p className="mt-2 text-amber-700 text-xs dark:text-amber-400">
-												Clamped on fallback ({fallbackId}): {fallbackEff.clamped.join(', ')}
-											</p>
-										)}
-									</Field>
-									<ProviderOptionsFieldView
-										modelId={modelId}
-										value={providerOptions}
-										disabled={disabled}
-										onChange={(next) => form.setFieldValue('model.providerOptions', next)}
-									/>
-								</>
-							)
-						}}
-					</form.Subscribe>
-				</>
-			)}
-		</FieldGroup>
+		</SettingsSection>
 	)
 
-	const nameField = <form.AppField name="name">{(f) => <f.TextField label="Name" />}</form.AppField>
+	const spendingSection = (
+		<SettingsSection
+			title="Spending and timezone"
+			description="What the agent may cost, and the clock it goes by."
+			disabled={disabled}
+			footer={advancedGroup({
+				group: 'spending',
+				children: (
+					<>
+						<form.AppField name="limits.capMode">
+							{(f) => (
+								<f.SelectField
+									label="Cap mode"
+									hint="Hard stops every turn at the daily cap. Soft events never blocks user turns and downgrades event/schedule turns to the fallback model until the event hard ceiling."
+									options={[
+										{ value: 'hard', label: 'Hard: stop every turn at the daily cap' },
+										{
+											value: 'soft_events',
+											label: 'Soft events: spare user turns; downgrade events until ceiling',
+										},
+									]}
+								/>
+							)}
+						</form.AppField>
+						<form.Subscribe selector={(s) => s.values.limits}>
+							{(limits) => {
+								const effective = effectiveEventCeilingUsd(limits)
+								const sourceNote =
+									limits.eventHardCeilingUsd === null ? ' (default: 2× daily cap)' : ''
+								const modeNote =
+									limits.capMode === 'soft_events'
+										? `Effective ceiling: $${effective.toFixed(2)}/day${sourceNote}.`
+										: `Applies when cap mode is soft events. Currently $${effective.toFixed(2)}/day${sourceNote}.`
+								return (
+									<form.Field name="limits.eventHardCeilingUsd">
+										{(field) => {
+											const id = `event-hard-ceiling-${field.name}`
+											const invalid = !field.state.meta.isValid
+											const errors = field.state.meta.errors.map((e) =>
+												typeof e === 'string' ? { message: e } : e,
+											) as Array<{ message?: string }>
+											return (
+												<Field data-invalid={invalid}>
+													<FieldLabel htmlFor={id}>Event hard ceiling (USD)</FieldLabel>
+													<Input
+														id={id}
+														type="number"
+														inputMode="decimal"
+														min={0}
+														max={10_000}
+														step={0.5}
+														placeholder={effective.toFixed(2)}
+														value={field.state.value === null ? '' : field.state.value}
+														aria-invalid={invalid}
+														data-problem={invalid || undefined}
+														onBlur={field.handleBlur}
+														onWheel={(e) => e.currentTarget.blur()}
+														onChange={(e) =>
+															field.handleChange(
+																e.target.value === '' ? null : Number(e.target.value),
+															)
+														}
+													/>
+													<FieldDescription>
+														Hard daily ceiling for event/schedule turns in soft events mode.{' '}
+														{modeNote}
+													</FieldDescription>
+													{invalid && <FieldError errors={errors} />}
+												</Field>
+											)
+										}}
+									</form.Field>
+								)
+							}}
+						</form.Subscribe>
+					</>
+				),
+			})}
+		>
+			<form.AppField name="limits.dailyCapUsd">
+				{(f) => (
+					<f.NumberField
+						label="Daily spend cap (USD)"
+						hint={`The most this agent may be charged in a day, as billed (markup included). A turn stops after the step that reaches it; 0 stops every turn. ${capResetText}`}
+						step={0.5}
+						inputMode="decimal"
+					/>
+				)}
+			</form.AppField>
+			<form.AppField name="timezone">
+				{(f) => (
+					<f.TextField
+						label="Agent's timezone"
+						hint="Used for reminders and what 'today' means to the agent. IANA name, e.g. America/New_York. Recurring cron schedules run in UTC."
+						autoCapitalize="none"
+						autoCorrect="off"
+						spellCheck={false}
+					/>
+				)}
+			</form.AppField>
+		</SettingsSection>
+	)
 
-	const instructionsField = (
-		<form.AppField name="instructions">
-			{(f) => (
-				<f.TextField
-					label="Standing instructions"
-					hint="Followed in every turn. Changes apply from the next message."
-					multiline
-					rows={compact ? 5 : 10}
-				/>
-			)}
-		</form.AppField>
+	const advancedSection = (
+		<SettingsSection
+			title="Advanced"
+			description="The defaults suit most agents."
+			footer={
+				<div className="flex flex-col gap-3">
+					{advancedGroup({
+						group: 'conversation',
+						children: (
+							<>
+								<form.AppField name="loop.messageConcurrency">
+									{(f) => (
+										<f.SelectField
+											label="Messages sent during a reply"
+											options={[
+												{ value: 'queue', label: 'Queue: answer each in turn' },
+												{ value: 'latest', label: 'Latest: answer only the newest' },
+												{ value: 'merge', label: 'Merge: answer them together' },
+												{ value: 'debounce', label: 'Debounce: wait for a pause, then answer' },
+											]}
+										/>
+									)}
+								</form.AppField>
+								<form.AppField name="loop.sendReasoning">
+									{(f) => (
+										<f.SwitchField
+											label="Send reasoning"
+											hint="Stream the model's thinking to the chat while it works."
+										/>
+									)}
+								</form.AppField>
+								<form.AppField name="loop.maxSteps">
+									{(f) => <f.NumberField {...LOOP_FIELDS.maxSteps} />}
+								</form.AppField>
+								<form.AppField name="loop.stallTimeoutMs">
+									{(f) => <f.NumberField {...LOOP_FIELDS.stallTimeoutMs} />}
+								</form.AppField>
+							</>
+						),
+					})}
+					{advancedGroup({
+						group: 'compaction',
+						children: (
+							<>
+								<form.AppField name="session.compaction.enabled">
+									{(f) => (
+										<f.SwitchField
+											label="Compaction"
+											hint="Off keeps the whole history, so a long thread can overflow the model."
+										/>
+									)}
+								</form.AppField>
+								<form.AppField name="session.compactAfterTokens">
+									{(f) => (
+										<f.NumberField
+											label="Compact after (tokens)"
+											hint="Measured by Think's own token estimate for the thread."
+										/>
+									)}
+								</form.AppField>
+								<form.AppField name="session.keepRecentTokens">
+									{(f) => (
+										<f.NumberField
+											label="Keep recent (tokens)"
+											hint="Left verbatim after a compaction; fewer than the trigger."
+										/>
+									)}
+								</form.AppField>
+								<form.AppField name="session.overflowGuardTokens">
+									{(f) => (
+										<f.NumberField
+											label="Overflow guard (tokens)"
+											hint="Compact before a step whose reported input would pass this. 0 turns it off."
+										/>
+									)}
+								</form.AppField>
+								<form.AppField name={MEDIA_EVICTION_FIELD.name}>
+									{(f) => (
+										<f.SwitchField
+											label={MEDIA_EVICTION_FIELD.label}
+											hint={MEDIA_EVICTION_FIELD.hint}
+										/>
+									)}
+								</form.AppField>
+								<form.Subscribe selector={(s) => s.values.session}>
+									{(session) => (
+										<FieldDescription className="font-medium text-foreground/80">
+											{compactionSummary(effectiveCompaction(session))}
+										</FieldDescription>
+									)}
+								</form.Subscribe>
+							</>
+						),
+					})}
+					{advancedGroup({
+						group: 'structuredOutput',
+						children: (
+							<form.Subscribe
+								selector={(s) => ({
+									modelId: s.values.model.id,
+									fallbackId: s.values.model.fallbackId,
+								})}
+							>
+								{({ modelId, fallbackId }) => (
+									<form.Field name="responseSchema">
+										{(f) => (
+											<ResponseSchemaField
+												value={f.state.value}
+												onChange={(next) => f.handleChange(next)}
+												modelId={modelId}
+												fallbackId={fallbackId}
+												disabled={disabled}
+											/>
+										)}
+									</form.Field>
+								)}
+							</form.Subscribe>
+						),
+					})}
+					{advancedGroup({
+						group: 'tracing',
+						children: (
+							<>
+								<form.Subscribe selector={(s) => s.values.tracing}>
+									{(tracing) => {
+										const hareHosts = typeof window !== 'undefined' ? [window.location.host] : []
+										const endpointProblem = tracing.endpoint
+											? otlpEndpointProblem(tracing.endpoint, { hareHosts })
+											: null
+										const maskedEndpoint = tracing.endpoint
+											? maskEndpointCredentials(tracing.endpoint)
+											: null
+										const effective = !tracing.enabled
+											? 'Off (disabled for this agent)'
+											: endpointProblem
+												? `Off (endpoint rejected: ${endpointProblem})`
+												: maskedEndpoint
+													? `On (${tracing.content ? 'full content' : 'metadata only'}) → ${maskedEndpoint}`
+													: 'Platform OTLP binding if configured, otherwise Off (no endpoint set)'
+										return (
+											<FieldDescription>
+												Sends OpenTelemetry GenAI spans for turns and tool calls. Effective:{' '}
+												{effective}.
+											</FieldDescription>
+										)
+									}}
+								</form.Subscribe>
+
+								<form.AppField name="tracing.enabled">
+									{(f) => (
+										<f.SwitchField
+											label="Enable OTLP tracing"
+											hint="Active by default when an OTLP endpoint (or platform binding) is configured."
+										/>
+									)}
+								</form.AppField>
+								<form.Field
+									name="tracing.endpoint"
+									validators={{
+										onChange: ({ value }) => {
+											if (!value) return undefined
+											const hareHosts = typeof window !== 'undefined' ? [window.location.host] : []
+											return otlpEndpointProblem(value, { hareHosts }) ?? undefined
+										},
+									}}
+								>
+									{(field) => {
+										const id = `tracing-endpoint-${field.name}`
+										const invalid = !field.state.meta.isValid
+										const errors = field.state.meta.errors.map((e) =>
+											typeof e === 'string' ? { message: e } : e,
+										) as Array<{ message?: string }>
+										return (
+											<Field data-invalid={invalid}>
+												<FieldLabel htmlFor={id}>OTLP HTTP endpoint</FieldLabel>
+												<Input
+													id={id}
+													type="url"
+													placeholder="https://otel.example.com/v1/traces"
+													value={field.state.value ?? ''}
+													aria-invalid={invalid}
+													data-problem={invalid || undefined}
+													onBlur={field.handleBlur}
+													onChange={(e) => {
+														const v = e.target.value.trim()
+														field.handleChange(v === '' ? null : v)
+													}}
+												/>
+												<FieldDescription>
+													Self-host / BYO OTLP/JSON traces endpoint (HTTPS, public host). Leave
+													blank to use the platform OTLP binding if configured, or keep tracing off.
+												</FieldDescription>
+												{invalid ? <FieldError errors={errors} /> : null}
+											</Field>
+										)
+									}}
+								</form.Field>
+								<form.AppField name="tracing.content">
+									{(f) => (
+										<f.SwitchField
+											label="Record message & tool payloads"
+											hint="Off by default (metadata only: timings, usage, status, ids). Turn on only when debugging with a trusted collector."
+										/>
+									)}
+								</form.AppField>
+							</>
+						),
+					})}
+				</div>
+			}
+		/>
 	)
 
 	const blocksSection = (
-		<FieldSet disabled={disabled}>
-			<FieldLegend>Context blocks</FieldLegend>
-			<FieldDescription>
-				Extra named context blocks the agent tracks. Writable blocks can be updated by the agent
-				starting from their initial content; read-only blocks always contain the initial text. Up to{' '}
-				{MAX_CONTEXT_BLOCKS} blocks.
-			</FieldDescription>
+		<SettingsSection
+			title="Context blocks"
+			description={`Named notes the agent always sees. Up to ${MAX_CONTEXT_BLOCKS}.`}
+			disabled={disabled}
+		>
 			<form.Field name="blocks" mode="array">
 				{(field) => (
 					<FieldGroup>
@@ -913,270 +1345,298 @@ export function AgentSettingsForm({
 					</FieldGroup>
 				)}
 			</form.Field>
-		</FieldSet>
+		</SettingsSection>
 	)
 
 	const toolsSection = (
-		<FieldSet disabled={disabled}>
-			<FieldLegend>Tools</FieldLegend>
-			<FieldDescription>
-				What the agent may use. Hidden tools can't be searched either.
-			</FieldDescription>
-			<FieldGroup>
-				<form.AppField name="tools.toolSearch">
-					{(f) => (
-						<f.SwitchField
-							label="Tool search"
-							hint="Find and call tools by description instead of listing them all."
-						/>
-					)}
-				</form.AppField>
-				{TOOL_GROUPS.map(([name, label, hint]) => (
-					<form.Subscribe
-						key={name}
-						selector={(s) => ({
-							enabled: s.values.tools[name],
-							mode: s.values.tools.approval[name],
-						})}
-					>
-						{({ enabled, mode }) => {
-							const value: ToolGroupSetting = enabled ? mode : 'off'
-							const fieldId = `${toolsId}-${name}`
-							return (
-								<Field>
-									<FieldLabel htmlFor={fieldId}>{label}</FieldLabel>
-									<Select
-										value={value}
-										onValueChange={(next) => {
-											if (next === 'off') {
-												form.setFieldValue(`tools.${name}`, false)
-											} else {
-												form.setFieldValue(`tools.${name}`, true)
-												form.setFieldValue(`tools.approval.${name}`, next as 'always' | 'ask')
-											}
-										}}
-									>
-										<SelectTrigger id={fieldId} className="w-full">
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="off">Off</SelectItem>
-											<SelectItem value="ask">Ask</SelectItem>
-											<SelectItem value="always">Always</SelectItem>
-										</SelectContent>
-									</Select>
-									<FieldDescription>
-										{hint} {TOOL_GROUP_EFFECT[value]}.
-									</FieldDescription>
-								</Field>
-							)
-						}}
-					</form.Subscribe>
-				))}
-				{/* Browser is the last tool group, so its engine sits right under it. */}
-				<form.Subscribe selector={(s) => s.values.tools}>
-					{(tools) => (
-						<BrowserEngineField
-							id={`${toolsId}-browserEngine`}
-							tools={tools}
-							disabled={disabled}
-							onChange={(next) => form.setFieldValue('tools.browserEngine', next)}
-						/>
-					)}
+		<SettingsSection
+			title="Tools"
+			description="What the agent may use, and whether it asks first."
+			disabled={disabled}
+			footer={
+				!compact &&
+				advancedGroup({
+					group: 'tools',
+					children: (
+						<form.AppField name="tools.maxResultChars">
+							{(f) => (
+								<f.NumberField
+									label="Tool result cap (characters)"
+									hint="Longer results are cut before the model reads them."
+								/>
+							)}
+						</form.AppField>
+					),
+				})
+			}
+		>
+			<form.AppField name="tools.toolSearch">
+				{(f) => (
+					<f.SwitchField
+						label="Tool search"
+						hint="Find and call tools by description instead of listing them all."
+					/>
+				)}
+			</form.AppField>
+			{TOOL_GROUPS.map(([name, label, hint]) => (
+				<form.Subscribe
+					key={name}
+					selector={(s) => ({
+						enabled: s.values.tools[name],
+						mode: s.values.tools.approval[name],
+					})}
+				>
+					{({ enabled, mode }) => {
+						const value: ToolGroupSetting = enabled ? mode : 'off'
+						const fieldId = `${toolsId}-${name}`
+						return (
+							<Field>
+								<FieldLabel htmlFor={fieldId}>{label}</FieldLabel>
+								<Select
+									value={value}
+									onValueChange={(next) => {
+										if (next === 'off') {
+											form.setFieldValue(`tools.${name}`, false)
+										} else {
+											form.setFieldValue(`tools.${name}`, true)
+											form.setFieldValue(`tools.approval.${name}`, next as 'always' | 'ask')
+										}
+									}}
+								>
+									<SelectTrigger id={fieldId} className="w-full">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="off">Off</SelectItem>
+										<SelectItem value="ask">Ask</SelectItem>
+										<SelectItem value="always">Always</SelectItem>
+									</SelectContent>
+								</Select>
+								<FieldDescription>
+									{hint} {TOOL_GROUP_EFFECT[value]}.
+								</FieldDescription>
+							</Field>
+						)
+					}}
 				</form.Subscribe>
-				{!compact && (
-					<form.AppField name="tools.maxResultChars">
+			))}
+			{/* Browser is the last tool group, so its engine sits right under it. */}
+			<form.Subscribe selector={(s) => s.values.tools}>
+				{(tools) => (
+					<BrowserEngineField
+						id={`${toolsId}-browserEngine`}
+						tools={tools}
+						disabled={disabled}
+						onChange={(next) => form.setFieldValue('tools.browserEngine', next)}
+					/>
+				)}
+			</form.Subscribe>
+		</SettingsSection>
+	)
+
+	const voiceSection = (
+		<SettingsSection
+			title="Voice"
+			description="Spoken calls with the agent. Voice must also be on for the organization."
+			disabled={disabled}
+			footer={
+				!compact &&
+				advancedGroup({
+					group: 'voice',
+					children: (
+						<>
+							<form.AppField name="voice.plainSpeech">
+								{(f) => (
+									<f.SwitchField
+										label="Plain speech"
+										hint="Strip markdown and emoji before speaking."
+									/>
+								)}
+							</form.AppField>
+							<form.AppField name="voice.minTranscriptChars">
+								{(f) => (
+									<f.NumberField
+										label="Shortest transcript (characters)"
+										hint="Shorter utterances are ignored as noise."
+									/>
+								)}
+							</form.AppField>
+						</>
+					),
+				})
+			}
+		>
+			<form.AppField name="voice.enabled">
+				{(f) => <f.SwitchField label="Voice calls" />}
+			</form.AppField>
+			<form.Field name="voice.tts.model">
+				{(field) => (
+					<VoiceModelField
+						label="Text to speech"
+						value={field.state.value}
+						models={options.tts}
+						onChange={(id) => {
+							field.handleChange(id as AgentDefinition['voice']['tts']['model'])
+							const speakers = options.tts.find((m) => m.id === id)?.speakers ?? []
+							if (!speakers.includes(form.getFieldValue('voice.tts.speaker')))
+								form.setFieldValue('voice.tts.speaker', speakers[0] ?? '')
+						}}
+					/>
+				)}
+			</form.Field>
+			<form.Subscribe selector={(s) => s.values.voice.tts.model}>
+				{(tts) => (
+					<form.AppField name="voice.tts.speaker">
 						{(f) => (
-							<f.NumberField
-								label="Tool result cap (characters)"
-								hint="Longer results are cut before the model reads them."
+							<f.SelectField
+								label="Speaker"
+								options={(options.tts.find((m) => m.id === tts)?.speakers ?? []).map((s) => ({
+									value: s,
+									label: s.charAt(0).toUpperCase() + s.slice(1),
+								}))}
 							/>
 						)}
 					</form.AppField>
 				)}
-			</FieldGroup>
-		</FieldSet>
-	)
-
-	const voiceSection = (
-		<FieldSet disabled={disabled}>
-			<FieldLegend>Voice</FieldLegend>
-			<FieldDescription>
-				Speech models from Workers AI's catalog with their prices, plus any that run on your
-				organization's own provider key. Calls also need voice turned on for the organization.
-			</FieldDescription>
-			<FieldGroup>
-				<form.AppField name="voice.enabled">
-					{(f) => <f.SwitchField label="Voice calls" />}
-				</form.AppField>
-				<form.Field name="voice.tts.model">
-					{(field) => (
-						<VoiceModelField
-							label="Text to speech"
-							value={field.state.value}
-							models={options.tts}
-							onChange={(id) => {
-								field.handleChange(id as AgentDefinition['voice']['tts']['model'])
-								const speakers = options.tts.find((m) => m.id === id)?.speakers ?? []
-								if (!speakers.includes(form.getFieldValue('voice.tts.speaker')))
-									form.setFieldValue('voice.tts.speaker', speakers[0] ?? '')
-							}}
-						/>
-					)}
-				</form.Field>
-				<form.Subscribe selector={(s) => s.values.voice.tts.model}>
-					{(tts) => (
-						<form.AppField name="voice.tts.speaker">
-							{(f) => (
-								<f.SelectField
-									label="Speaker"
-									options={(options.tts.find((m) => m.id === tts)?.speakers ?? []).map((s) => ({
-										value: s,
-										label: s.charAt(0).toUpperCase() + s.slice(1),
-									}))}
-								/>
-							)}
-						</form.AppField>
-					)}
-				</form.Subscribe>
-				<form.Field name="voice.stt.model">
-					{(field) => (
-						<VoiceModelField
-							label="Speech to text"
-							value={field.state.value}
-							models={options.stt}
-							onChange={(id) => field.handleChange(id as AgentDefinition['voice']['stt']['model'])}
-						/>
-					)}
-				</form.Field>
-				{!compact && (
-					<>
-						<form.AppField name="voice.plainSpeech">
-							{(f) => (
-								<f.SwitchField
-									label="Plain speech"
-									hint="Strip markdown and emoji before speaking."
-								/>
-							)}
-						</form.AppField>
-						<form.AppField name="voice.minTranscriptChars">
-							{(f) => (
-								<f.NumberField
-									label="Shortest transcript (characters)"
-									hint="Shorter utterances are ignored as noise."
-								/>
-							)}
-						</form.AppField>
-						<Field>
-							<FieldLabel>Key terms</FieldLabel>
-							<FieldDescription>
-								Names or jargon that bias speech-to-text recognition. Up to {MAX_KEYTERMS} terms,{' '}
-								{MAX_KEYTERM_CHARS} characters each. Paste a comma- or newline-separated list to add
-								several at once. Changes apply from the next call after saving.
-							</FieldDescription>
-							<form.Field name="voice.keyterms" mode="array">
-								{(field) => (
-									// `mode="array"` only re-renders when the list length changes, so subscribe to the
-									// values themselves to keep each row's text and validation message in step.
-									<form.Subscribe selector={(s) => s.values.voice.keyterms}>
-										{(keyterms) => {
-											const limitProblem = keytermsLimitProblem(keyterms.length)
-											return (
-												<div className="flex flex-col gap-2">
-													{keyterms.map((term, i) => {
-														const problem = keytermProblem(term)
-														const label = `Key term ${i + 1}`
-														const id = `${keytermsId}-${i}`
-														return (
-															<Field key={i} data-invalid={!!problem}>
-																<FieldLabel htmlFor={id} className="sr-only">
-																	{label}
-																</FieldLabel>
-																<div className="flex items-center gap-2">
-																	<Input
-																		id={id}
-																		value={term}
-																		placeholder="e.g. Bierman, Hare, Nova-3"
-																		aria-invalid={!!problem}
-																		disabled={disabled}
-																		onChange={(e) => field.replaceValue(i, e.target.value)}
-																		onBlur={(e) => {
-																			field.handleBlur()
-																			const parsed = parseKeyterms(e.target.value)
-																			if (parsed.length === 0) {
-																				if (e.target.value !== '') field.replaceValue(i, '')
-																				return
-																			}
-																			if (parsed.length === 1 && parsed[0] !== term) {
-																				field.replaceValue(i, parsed[0] ?? '')
-																				return
-																			}
-																			if (parsed.length > 1) {
-																				field.setValue([
-																					...keyterms.slice(0, i),
-																					...parsed,
-																					...keyterms.slice(i + 1),
-																				])
-																			}
-																		}}
-																	/>
-																	<Button
-																		type="button"
-																		variant="ghost"
-																		size="icon"
-																		disabled={disabled}
-																		aria-label={`Remove key term ${i + 1}`}
-																		onClick={() => field.removeValue(i)}
-																	>
-																		<Trash2Icon />
-																	</Button>
-																</div>
-																{problem && <FieldError>{problem}</FieldError>}
-															</Field>
-														)
-													})}
-													<Field orientation="horizontal">
-														<Button
-															type="button"
-															variant="outline"
-															disabled={disabled || keyterms.length >= MAX_KEYTERMS}
-															onClick={() => field.pushValue('')}
-														>
-															<PlusIcon />
-															Add key term
-														</Button>
-													</Field>
-													{limitProblem && <FieldError>{limitProblem}</FieldError>}
-												</div>
-											)
-										}}
-									</form.Subscribe>
-								)}
-							</form.Field>
-							<form.Subscribe selector={(s) => s.values.voice.keyterms}>
-								{(keyterms) => (
-									<FieldDescription className="font-medium text-foreground/80">
-										{keytermsEffectiveLabel(keyterms)}
-									</FieldDescription>
-								)}
-							</form.Subscribe>
-						</Field>
-						<form.AppField name="voice.turnInstructions">
-							{(f) => <f.TextField label="Voice instructions" multiline rows={4} />}
-						</form.AppField>
-					</>
+			</form.Subscribe>
+			<form.Field name="voice.stt.model">
+				{(field) => (
+					<VoiceModelField
+						label="Speech to text"
+						value={field.state.value}
+						models={options.stt}
+						onChange={(id) => field.handleChange(id as AgentDefinition['voice']['stt']['model'])}
+					/>
 				)}
-			</FieldGroup>
-		</FieldSet>
+			</form.Field>
+			{!compact && (
+				<>
+					<form.AppField name="voice.turnInstructions">
+						{(f) => <f.TextField label="Voice instructions" multiline rows={4} />}
+					</form.AppField>
+					<Field>
+						<FieldLabel>Key terms</FieldLabel>
+						<FieldDescription>
+							Names or jargon speech recognition should expect. Up to {MAX_KEYTERMS} terms,{' '}
+							{MAX_KEYTERM_CHARS} characters each. Paste a comma- or newline-separated list to add
+							several. Changes apply from the next call after saving.
+						</FieldDescription>
+						<form.Field name="voice.keyterms" mode="array">
+							{(field) => (
+								// `mode="array"` only re-renders when the list length changes, so subscribe to the
+								// values themselves to keep each row's text and validation message in step.
+								<form.Subscribe selector={(s) => s.values.voice.keyterms}>
+									{(keyterms) => {
+										const limitProblem = keytermsLimitProblem(keyterms.length)
+										return (
+											<div className="flex flex-col gap-2">
+												{keyterms.map((term, i) => {
+													const problem = keytermProblem(term)
+													const label = `Key term ${i + 1}`
+													const id = `${keytermsId}-${i}`
+													return (
+														<Field key={i} data-invalid={!!problem}>
+															<FieldLabel htmlFor={id} className="sr-only">
+																{label}
+															</FieldLabel>
+															<div className="flex items-center gap-2">
+																<Input
+																	id={id}
+																	value={term}
+																	placeholder="e.g. Bierman, Hare, Nova-3"
+																	aria-invalid={!!problem}
+																	data-problem={!!problem || undefined}
+																	disabled={disabled}
+																	onChange={(e) => field.replaceValue(i, e.target.value)}
+																	onBlur={(e) => {
+																		field.handleBlur()
+																		const parsed = parseKeyterms(e.target.value)
+																		if (parsed.length === 0) {
+																			if (e.target.value !== '') field.replaceValue(i, '')
+																			return
+																		}
+																		if (parsed.length === 1 && parsed[0] !== term) {
+																			field.replaceValue(i, parsed[0] ?? '')
+																			return
+																		}
+																		if (parsed.length > 1) {
+																			field.setValue([
+																				...keyterms.slice(0, i),
+																				...parsed,
+																				...keyterms.slice(i + 1),
+																			])
+																		}
+																	}}
+																/>
+																<Button
+																	type="button"
+																	variant="ghost"
+																	size="icon"
+																	disabled={disabled}
+																	aria-label={`Remove key term ${i + 1}`}
+																	onClick={() => field.removeValue(i)}
+																>
+																	<Trash2Icon />
+																</Button>
+															</div>
+															{problem && <FieldError>{problem}</FieldError>}
+														</Field>
+													)
+												})}
+												<Field orientation="horizontal">
+													<Button
+														type="button"
+														variant="outline"
+														disabled={disabled || keyterms.length >= MAX_KEYTERMS}
+														onClick={() => field.pushValue('')}
+													>
+														<PlusIcon />
+														Add key term
+													</Button>
+												</Field>
+												{limitProblem && <FieldError>{limitProblem}</FieldError>}
+											</div>
+										)
+									}}
+								</form.Subscribe>
+							)}
+						</form.Field>
+						<form.Subscribe selector={(s) => s.values.voice.keyterms}>
+							{(keyterms) => (
+								<FieldDescription className="font-medium text-foreground/80">
+									{keytermsEffectiveLabel(keyterms)}
+								</FieldDescription>
+							)}
+						</form.Subscribe>
+					</Field>
+				</>
+			)}
+		</SettingsSection>
 	)
 
 	const mcpSection = (
-		<FieldSet disabled={disabled}>
-			<FieldLegend>MCP servers</FieldLegend>
-			<FieldDescription>
-				Tools from remote MCP servers, found through tool search. Each member signs in for
-				themselves where a server asks. Changes apply once saved.
-			</FieldDescription>
+		<SettingsSection
+			title="MCP servers"
+			description="Tools from remote servers. Each member signs in for themselves where a server asks. Changes apply once saved."
+			disabled={disabled}
+			footer={advancedGroup({
+				group: 'mcp',
+				children: (
+					<>
+						<form.AppField name="mcp.connectTimeoutMs">
+							{(f) => <f.NumberField {...MCP_CONNECT_TIMEOUT_FIELD} />}
+						</form.AppField>
+						<form.Subscribe selector={(s) => s.values.mcp.connectTimeoutMs}>
+							{(ms) => (
+								<FieldDescription className="font-medium text-foreground/80">
+									{mcpConnectTimeoutEffective(ms)}
+								</FieldDescription>
+							)}
+						</form.Subscribe>
+					</>
+				),
+			})}
+		>
 			<form.Field name="mcp.servers" mode="array">
 				{(field) => (
 					<FieldGroup>
@@ -1190,24 +1650,35 @@ export function AgentSettingsForm({
 								<ClientOnly fallback={<Skeleton className="h-16 w-full" />}>
 									<Suspense fallback={<Skeleton className="h-16 w-full" />}>
 										<HareAgentProvider agentId={agent.id} userId={userId}>
-											<McpServerList
-												orgId={orgId}
-												agentId={agent.id}
-												canEdit={canEdit}
-												servers={field.state.value}
-												saved={definition.mcp.servers}
-												disabled={disabled}
-												onApprovalChange={(i, approval) =>
-													form.setFieldValue(mcpServerFieldPath(i, 'approval'), approval)
+											<form.Subscribe
+												selector={(s) =>
+													s.values.mcp.servers.map((_, i) =>
+														problemMessage({ fieldMeta: s.fieldMeta, name: `mcp.servers[${i}]` }),
+													)
 												}
-												onElicitationChange={(i, elicitation) =>
-													form.setFieldValue(mcpServerFieldPath(i, 'elicitation'), elicitation)
-												}
-												onTransportChange={(i, transport) =>
-													form.setFieldValue(mcpServerFieldPath(i, 'transport'), transport)
-												}
-												onRemove={(i) => field.removeValue(i)}
-											/>
+											>
+												{(problems) => (
+													<McpServerList
+														problems={problems}
+														orgId={orgId}
+														agentId={agent.id}
+														canEdit={canEdit}
+														servers={field.state.value}
+														saved={definition.mcp.servers}
+														disabled={disabled}
+														onApprovalChange={(i, approval) =>
+															form.setFieldValue(mcpServerFieldPath(i, 'approval'), approval)
+														}
+														onElicitationChange={(i, elicitation) =>
+															form.setFieldValue(mcpServerFieldPath(i, 'elicitation'), elicitation)
+														}
+														onTransportChange={(i, transport) =>
+															form.setFieldValue(mcpServerFieldPath(i, 'transport'), transport)
+														}
+														onRemove={(i) => field.removeValue(i)}
+													/>
+												)}
+											</form.Subscribe>
 										</HareAgentProvider>
 									</Suspense>
 								</ClientOnly>
@@ -1223,21 +1694,142 @@ export function AgentSettingsForm({
 					</FieldGroup>
 				)}
 			</form.Field>
-			<form.AppField name="mcp.connectTimeoutMs">
-				{(f) => <f.NumberField {...MCP_CONNECT_TIMEOUT_FIELD} />}
-			</form.AppField>
-			<form.Subscribe selector={(s) => s.values.mcp.connectTimeoutMs}>
-				{(ms) => (
-					<FieldDescription className="font-medium text-foreground/80">
-						{mcpConnectTimeoutEffective(ms)}
-					</FieldDescription>
+		</SettingsSection>
+	)
+
+	const subAgentsSection = (
+		<form.Subscribe
+			selector={(s) => ({
+				subAgents: s.values.subAgents,
+				problem: problemMessage({ fieldMeta: s.fieldMeta, name: 'subAgents.agents' }),
+			})}
+		>
+			{({ subAgents, problem }) => (
+				<SubAgentsSection
+					currentAgentId={agent.id}
+					disabled={disabled}
+					value={subAgents}
+					problem={problem}
+					onChange={(next) => form.setFieldValue('subAgents', next)}
+					footer={advancedGroup({
+						group: 'subAgents',
+						children: (
+							<>
+								<form.AppField name="subAgents.maxBudgetMs">
+									{(f) => (
+										<f.NumberField
+											label="Background time limit (minutes)"
+											hint="A background run is stopped after this long, 1–1,440."
+											scale={60_000}
+											min={60_000}
+											max={86_400_000}
+											step={60_000}
+										/>
+									)}
+								</form.AppField>
+								<form.AppField name="subAgents.noProgressBudgetMs">
+									{(f) => (
+										<f.NumberField
+											label="Background no-progress limit (minutes)"
+											hint="A background run that reports nothing for this long is stopped, 1–1,440. 0 turns it off."
+											scale={60_000}
+											min={0}
+											max={86_400_000}
+											step={60_000}
+										/>
+									)}
+								</form.AppField>
+								<form.AppField name="subAgents.maxConcurrent">
+									{(f) => (
+										<f.NumberField
+											label="Max concurrent sub-agent runs"
+											hint="1–5 at a time."
+											min={1}
+											max={5}
+											step={1}
+										/>
+									)}
+								</form.AppField>
+							</>
+						),
+					})}
+				/>
+			)}
+		</form.Subscribe>
+	)
+
+	const memorySection = (
+		<SettingsSection
+			title="Memory"
+			description="Durable facts the agent keeps about each member across conversations."
+			disabled={disabled}
+			footer={advancedGroup({
+				group: 'memory',
+				children: (
+					<form.AppField name="memory.maxTokens">
+						{(f) => <f.NumberField label="Memory size (tokens)" />}
+					</form.AppField>
+				),
+			})}
+		>
+			<form.AppField name="memory.enabled">{(f) => <f.SwitchField label="Memory" />}</form.AppField>
+		</SettingsSection>
+	)
+
+	const schedulesSection = (
+		<SettingsSection
+			title="Scheduled tasks"
+			description="Recurring prompts that run as metered turns in the agent's timezone. Only the organization owner can add, edit, or remove them."
+			disabled={disabled}
+			footer={
+				<>
+					<SchedulesSection
+						agentId={agent.id}
+						userId={userId}
+						enabled={definition.schedules.enabled}
+						canEdit={canEdit}
+						maxPerAgent={definition.schedules.maxPerAgent}
+						minIntervalMinutes={definition.schedules.minIntervalMinutes}
+						defaultTimezone={definition.timezone}
+						workflows={definition.workflows.map((workflow) => workflow.name)}
+					/>
+					{advancedGroup({
+						group: 'schedules',
+						children: (
+							<>
+								<form.AppField name="schedules.maxPerAgent">
+									{(f) => (
+										<f.NumberField
+											label="Max schedules per agent"
+											hint="Maximum number of scheduled tasks on this agent (1–50)."
+										/>
+									)}
+								</form.AppField>
+								<form.AppField name="schedules.minIntervalMinutes">
+									{(f) => (
+										<f.NumberField
+											label="Minimum interval (minutes)"
+											hint="Shortest gap allowed between scheduled runs (1–60)."
+										/>
+									)}
+								</form.AppField>
+							</>
+						),
+					})}
+				</>
+			}
+		>
+			<form.AppField name="schedules.enabled">
+				{(f) => (
+					<f.SwitchField label="Scheduled tasks" hint="Off keeps saved tasks but runs none." />
 				)}
-			</form.Subscribe>
-		</FieldSet>
+			</form.AppField>
+		</SettingsSection>
 	)
 
 	return (
 		<form
+			ref={formRef}
 			className="flex flex-col gap-6"
 			onSubmit={(e) => {
 				e.preventDefault()
@@ -1254,454 +1846,56 @@ export function AgentSettingsForm({
 			)}
 			{compact ? (
 				<div className={cn('flex flex-col gap-6', CLEAR_SAVE_BAR)}>
-					<FieldSet disabled={disabled}>
-						<FieldLegend>Agent</FieldLegend>
-						<FieldGroup>
-							{nameField}
-							{instructionsField}
-						</FieldGroup>
-					</FieldSet>
+					{agentSection}
 					<FieldSeparator />
-					{blocksSection}
-					<FieldSeparator />
-					<FieldSet disabled={disabled}>
-						<FieldLegend>Model</FieldLegend>
-						{modelFields}
-					</FieldSet>
+					{modelSection}
 					<FieldSeparator />
 					{toolsSection}
 					<FieldSeparator />
-					{voiceSection}
-					<FieldSeparator />
 					{mcpSection}
+					<FieldSeparator />
+					{blocksSection}
+					<FieldSeparator />
+					{voiceSection}
 				</div>
 			) : (
-				<Tabs defaultValue="model" className={cn('gap-6', CLEAR_SAVE_BAR)}>
-					{/* One row that scrolls sideways, out to the screen edge, until every tab fits (lg). */}
-					<div className="no-scrollbar -mx-4 -my-1 scroll-fade-x overflow-x-auto px-4 py-1 lg:m-0 lg:scroll-fade-none lg:overflow-visible lg:p-0">
-						<TabsList className="w-max min-w-full justify-start gap-1 group-data-horizontal/tabs:h-auto lg:w-full lg:gap-0 lg:group-data-horizontal/tabs:h-8">
-							{(
-								[
-									['model', 'Model'],
-									['chat', 'Chat'],
-									['tools', 'Tools'],
-									['voice', 'Voice'],
-									['mcp', 'MCP'],
-									['sub-agents', 'Sub-agents'],
-									['schedules', 'Schedules'],
-									['memory', 'Memory'],
-									['webhooks', 'Webhooks'],
-								] as const
-							).map(([value, label]) => (
-								<TabsTrigger
-									key={value}
-									value={value}
-									className="h-7 flex-none px-2.5 lg:h-[calc(100%-1px)] lg:flex-1 lg:px-1.5"
-								>
-									{label}
-								</TabsTrigger>
-							))}
-						</TabsList>
-					</div>
-
-					<TabsContent value="model">
-						<FieldSet disabled={disabled}>
-							<FieldLegend>Model</FieldLegend>
-							<FieldDescription>
-								Workers AI and AI Gateway models that call tools. Prices are catalog rates, before
-								any markup your organization is charged. Changes apply from the next turn.
-							</FieldDescription>
-							{modelFields}
-						</FieldSet>
-						<FieldSeparator className="my-6" />
-						<FieldSet disabled={disabled}>
-							<FieldLegend>Agent</FieldLegend>
-							<FieldGroup>
-								{nameField}
-								<form.AppField name="description">
-									{(f) => <f.TextField label="Description" multiline rows={2} />}
-								</form.AppField>
-								<form.AppField name="limits.dailyCapUsd">
-									{(f) => (
-										<f.NumberField
-											label="Daily spend cap (USD)"
-											hint={`The most this agent may be charged in a day, as billed (markup included). A turn stops after the step that reaches it; 0 stops every turn. ${capResetText}`}
-											step={0.5}
-											inputMode="decimal"
-										/>
-									)}
-								</form.AppField>
-								<form.AppField name="limits.capMode">
-									{(f) => (
-										<f.SelectField
-											label="Cap mode"
-											hint="Hard stops every turn at the daily cap. Soft events never blocks user turns and downgrades event/schedule turns to the fallback model until the event hard ceiling."
-											options={[
-												{ value: 'hard', label: 'Hard: stop every turn at the daily cap' },
-												{
-													value: 'soft_events',
-													label: 'Soft events: spare user turns; downgrade events until ceiling',
-												},
-											]}
-										/>
-									)}
-								</form.AppField>
-								<form.Subscribe selector={(s) => s.values.limits}>
-									{(limits) => {
-										const effective = effectiveEventCeilingUsd(limits)
-										const sourceNote =
-											limits.eventHardCeilingUsd === null ? ' (default: 2× daily cap)' : ''
-										const modeNote =
-											limits.capMode === 'soft_events'
-												? `Effective ceiling: $${effective.toFixed(2)}/day${sourceNote}.`
-												: `Applies when cap mode is soft events. Currently $${effective.toFixed(2)}/day${sourceNote}.`
-										return (
-											<form.Field name="limits.eventHardCeilingUsd">
-												{(field) => {
-													const id = `event-hard-ceiling-${field.name}`
-													const invalid = !field.state.meta.isValid
-													const errors = field.state.meta.errors.map((e) =>
-														typeof e === 'string' ? { message: e } : e,
-													) as Array<{ message?: string }>
-													return (
-														<Field data-invalid={invalid}>
-															<FieldLabel htmlFor={id}>Event hard ceiling (USD)</FieldLabel>
-															<Input
-																id={id}
-																type="number"
-																inputMode="decimal"
-																min={0}
-																max={10_000}
-																step={0.5}
-																placeholder={effective.toFixed(2)}
-																value={field.state.value === null ? '' : field.state.value}
-																aria-invalid={invalid}
-																onBlur={field.handleBlur}
-																onWheel={(e) => e.currentTarget.blur()}
-																onChange={(e) =>
-																	field.handleChange(
-																		e.target.value === '' ? null : Number(e.target.value),
-																	)
-																}
-															/>
-															<FieldDescription>
-																Hard daily ceiling for event/schedule turns in soft events mode.{' '}
-																{modeNote}
-															</FieldDescription>
-															{invalid && <FieldError errors={errors} />}
-														</Field>
-													)
-												}}
-											</form.Field>
-										)
-									}}
-								</form.Subscribe>
-								<form.AppField name="timezone">
-									{(f) => (
-										<f.TextField
-											label="Agent's timezone: used for reminders and what 'today' means to the agent"
-											hint="IANA name, e.g. America/New_York. Recurring cron schedules run in UTC."
-											autoCapitalize="none"
-											autoCorrect="off"
-											spellCheck={false}
-										/>
-									)}
-								</form.AppField>
-							</FieldGroup>
-						</FieldSet>
+				<Tabs
+					value={tab}
+					onValueChange={(next) => setTab(next as SettingsTabId)}
+					className={cn('gap-6', CLEAR_SAVE_BAR)}
+				>
+					<TabsList className="w-full">
+						{SETTINGS_TABS.map(({ id, label }) => (
+							<TabsTrigger key={id} value={id}>
+								{label}
+							</TabsTrigger>
+						))}
+					</TabsList>
+					<TabsContent value="general" className="flex flex-col gap-6">
+						{agentSection}
+						<FieldSeparator />
+						{modelSection}
+						<FieldSeparator />
+						{spendingSection}
+						<FieldSeparator />
+						{advancedSection}
 					</TabsContent>
-
-					<TabsContent value="chat">
-						<FieldSet disabled={disabled}>
-							<FieldLegend>Instructions</FieldLegend>
-							<FieldGroup>
-								{instructionsField}
-								<form.AppField name="memory.enabled">
-									{(f) => (
-										<f.SwitchField
-											label="Memory"
-											hint="Keep durable facts about each member across conversations."
-										/>
-									)}
-								</form.AppField>
-								<form.AppField name="memory.maxTokens">
-									{(f) => <f.NumberField label="Memory size (tokens)" />}
-								</form.AppField>
-							</FieldGroup>
-						</FieldSet>
-						<FieldSeparator className="my-6" />
-						{blocksSection}
-						<FieldSeparator className="my-6" />
-						<FieldSet disabled={disabled}>
-							<FieldLegend>Conversation</FieldLegend>
-							<FieldGroup>
-								<form.AppField name="loop.messageConcurrency">
-									{(f) => (
-										<f.SelectField
-											label="Messages sent during a reply"
-											options={[
-												{ value: 'queue', label: 'Queue: answer each in turn' },
-												{ value: 'latest', label: 'Latest: answer only the newest' },
-												{ value: 'merge', label: 'Merge: answer them together' },
-												{ value: 'debounce', label: 'Debounce: wait for a pause, then answer' },
-											]}
-										/>
-									)}
-								</form.AppField>
-								<form.AppField name="loop.maxSteps">
-									{(f) => <f.NumberField {...LOOP_FIELDS.maxSteps} />}
-								</form.AppField>
-								<form.AppField name="loop.stallTimeoutMs">
-									{(f) => <f.NumberField {...LOOP_FIELDS.stallTimeoutMs} />}
-								</form.AppField>
-								<form.AppField name="loop.sendReasoning">
-									{(f) => (
-										<f.SwitchField
-											label="Send reasoning"
-											hint="Stream the model's thinking to the chat while it works."
-										/>
-									)}
-								</form.AppField>
-							</FieldGroup>
-						</FieldSet>
-						<FieldSeparator className="my-6" />
-						<FieldSet disabled={disabled}>
-							<FieldLegend>Compaction</FieldLegend>
-							<FieldDescription>
-								Long threads are summarized by the fallback model so they fit the context window.
-							</FieldDescription>
-							<FieldGroup>
-								<form.AppField name="session.compaction.enabled">
-									{(f) => (
-										<f.SwitchField
-											label="Compaction"
-											hint="Off keeps the whole history, so a long thread can overflow the model."
-										/>
-									)}
-								</form.AppField>
-								<form.AppField name="session.compactAfterTokens">
-									{(f) => (
-										<f.NumberField
-											label="Compact after (tokens)"
-											hint="Measured by Think's own token estimate for the thread."
-										/>
-									)}
-								</form.AppField>
-								<form.AppField name="session.keepRecentTokens">
-									{(f) => (
-										<f.NumberField
-											label="Keep recent (tokens)"
-											hint="Left verbatim after a compaction; fewer than the trigger."
-										/>
-									)}
-								</form.AppField>
-								<form.AppField name="session.overflowGuardTokens">
-									{(f) => (
-										<f.NumberField
-											label="Overflow guard (tokens)"
-											hint="Compact before a step whose reported input would pass this. 0 turns it off."
-										/>
-									)}
-								</form.AppField>
-								<form.AppField name={MEDIA_EVICTION_FIELD.name}>
-									{(f) => (
-										<f.SwitchField
-											label={MEDIA_EVICTION_FIELD.label}
-											hint={MEDIA_EVICTION_FIELD.hint}
-										/>
-									)}
-								</form.AppField>
-								<form.Subscribe selector={(s) => s.values.session}>
-									{(session) => (
-										<FieldDescription className="font-medium text-foreground/80">
-											{compactionSummary(effectiveCompaction(session))}
-										</FieldDescription>
-									)}
-								</form.Subscribe>
-							</FieldGroup>
-						</FieldSet>
-						<FieldSeparator className="my-6" />
-						<FieldSet disabled={disabled}>
-							<FieldLegend>Structured output</FieldLegend>
-							<FieldDescription>
-								Enforce a JSON Schema on non-chat turns (scheduled tasks, webhook events, API runs,
-								and sub-agent calls). Interactive chat and voice replies stay plain text.
-							</FieldDescription>
-							<FieldGroup>
-								<form.Subscribe
-									selector={(s) => ({
-										modelId: s.values.model.id,
-										fallbackId: s.values.model.fallbackId,
-									})}
-								>
-									{({ modelId, fallbackId }) => (
-										<form.Field name="responseSchema">
-											{(f) => (
-												<ResponseSchemaField
-													value={f.state.value}
-													onChange={(next) => f.handleChange(next)}
-													modelId={modelId}
-													fallbackId={fallbackId}
-													disabled={disabled}
-												/>
-											)}
-										</form.Field>
-									)}
-								</form.Subscribe>
-							</FieldGroup>
-						</FieldSet>
-						<FieldSeparator className="my-6" />
-						<FieldSet disabled={disabled}>
-							<FieldLegend>Tracing (OTLP)</FieldLegend>
-							<form.Subscribe selector={(s) => s.values.tracing}>
-								{(tracing) => {
-									const hareHosts = typeof window !== 'undefined' ? [window.location.host] : []
-									const endpointProblem = tracing.endpoint
-										? otlpEndpointProblem(tracing.endpoint, { hareHosts })
-										: null
-									const maskedEndpoint = tracing.endpoint
-										? maskEndpointCredentials(tracing.endpoint)
-										: null
-									const effective = !tracing.enabled
-										? 'Off (disabled for this agent)'
-										: endpointProblem
-											? `Off (endpoint rejected: ${endpointProblem})`
-											: maskedEndpoint
-												? `On (${tracing.content ? 'full content' : 'metadata only'}) → ${maskedEndpoint}`
-												: 'Platform OTLP binding if configured, otherwise Off (no endpoint set)'
-									return (
-										<FieldDescription>
-											Export OpenTelemetry GenAI spans for turns and tool calls via Think&apos;s
-											native OTLP tracer. Effective: {effective}.
-										</FieldDescription>
-									)
-								}}
-							</form.Subscribe>
-							<FieldGroup>
-								<form.AppField name="tracing.enabled">
-									{(f) => (
-										<f.SwitchField
-											label="Enable OTLP tracing"
-											hint="Active by default when an OTLP endpoint (or platform binding) is configured."
-										/>
-									)}
-								</form.AppField>
-								<form.Field
-									name="tracing.endpoint"
-									validators={{
-										onChange: ({ value }) => {
-											if (!value) return undefined
-											const hareHosts = typeof window !== 'undefined' ? [window.location.host] : []
-											return otlpEndpointProblem(value, { hareHosts }) ?? undefined
-										},
-									}}
-								>
-									{(field) => {
-										const id = `tracing-endpoint-${field.name}`
-										const invalid = !field.state.meta.isValid
-										const errors = field.state.meta.errors.map((e) =>
-											typeof e === 'string' ? { message: e } : e,
-										) as Array<{ message?: string }>
-										return (
-											<Field data-invalid={invalid}>
-												<FieldLabel htmlFor={id}>OTLP HTTP endpoint</FieldLabel>
-												<Input
-													id={id}
-													type="url"
-													placeholder="https://otel.example.com/v1/traces"
-													value={field.state.value ?? ''}
-													aria-invalid={invalid}
-													onBlur={field.handleBlur}
-													onChange={(e) => {
-														const v = e.target.value.trim()
-														field.handleChange(v === '' ? null : v)
-													}}
-												/>
-												<FieldDescription>
-													Self-host / BYO OTLP/JSON traces endpoint (HTTPS, public host). Leave
-													blank to use the platform OTLP binding if configured, or keep tracing off.
-												</FieldDescription>
-												{invalid ? <FieldError errors={errors} /> : null}
-											</Field>
-										)
-									}}
-								</form.Field>
-								<form.AppField name="tracing.content">
-									{(f) => (
-										<f.SwitchField
-											label="Record message & tool payloads"
-											hint="Off by default (metadata only: timings, usage, status, ids). Turn on only when debugging with a trusted collector."
-										/>
-									)}
-								</form.AppField>
-							</FieldGroup>
-						</FieldSet>
-					</TabsContent>
-
-					<TabsContent value="tools">{toolsSection}</TabsContent>
-
-					<TabsContent value="voice">{voiceSection}</TabsContent>
-
-					<TabsContent value="mcp">{mcpSection}</TabsContent>
-
-					<TabsContent value="sub-agents">
-						<form.Subscribe selector={(s) => s.values.subAgents}>
-							{(subAgents) => (
-								<SubAgentsSection
-									currentAgentId={agent.id}
-									disabled={disabled}
-									value={subAgents}
-									onChange={(next) => form.setFieldValue('subAgents', next)}
-								/>
-							)}
-						</form.Subscribe>
-					</TabsContent>
-
-					<TabsContent value="schedules">
-						<FieldGroup>
-							<form.AppField name="schedules.enabled">
-								{(f) => (
-									<f.SwitchField
-										label="Scheduled tasks"
-										hint="Allow recurring scheduled tasks to run as metered event turns."
-									/>
-								)}
-							</form.AppField>
-							<form.AppField name="schedules.maxPerAgent">
-								{(f) => (
-									<f.NumberField
-										label="Max schedules per agent"
-										hint="Maximum number of scheduled tasks on this agent (1–50)."
-									/>
-								)}
-							</form.AppField>
-							<form.AppField name="schedules.minIntervalMinutes">
-								{(f) => (
-									<f.NumberField
-										label="Minimum interval (minutes)"
-										hint="Shortest gap allowed between scheduled runs (1–60)."
-									/>
-								)}
-							</form.AppField>
-							<FieldSeparator />
-							<SchedulesSection
-								agentId={agent.id}
-								userId={userId}
-								enabled={definition.schedules.enabled}
-								canEdit={canEdit}
-								maxPerAgent={definition.schedules.maxPerAgent}
-								minIntervalMinutes={definition.schedules.minIntervalMinutes}
-								defaultTimezone={definition.timezone}
-								workflows={definition.workflows.map((workflow) => workflow.name)}
-							/>
-						</FieldGroup>
-					</TabsContent>
-
-					<TabsContent value="memory">
+					<TabsContent value="capabilities" className="flex flex-col gap-6">
+						{toolsSection}
+						<FieldSeparator />
+						{mcpSection}
+						<FieldSeparator />
+						{subAgentsSection}
+						<FieldSeparator />
+						{memorySection}
 						<AgentMemory agentId={agent.id} userId={userId} enabled={definition.memory.enabled} />
+						<FieldSeparator />
+						{blocksSection}
 					</TabsContent>
-
-					<TabsContent value="webhooks">
+					<TabsContent value="voice">{voiceSection}</TabsContent>
+					<TabsContent value="automations" className="flex flex-col gap-6">
+						{schedulesSection}
+						<FieldSeparator />
 						<AgentWebhooks
 							orgId={orgId}
 							agentId={agent.id}
@@ -1725,10 +1919,14 @@ export function AgentSettingsForm({
 						</AlertDescription>
 					</Alert>
 				)}
-				<form.Subscribe selector={(s) => [s.canSubmit, s.isDefaultValue, s.isSubmitting] as const}>
-					{([canSubmit, unchanged, submitting]) => (
+				<form.Subscribe
+					selector={(s) =>
+						[problemNames(s.fieldMeta).length, s.isDefaultValue, s.isSubmitting] as const
+					}
+				>
+					{([problems, unchanged, submitting]) => (
 						<Field orientation="horizontal" className="flex-wrap">
-							<Button type="submit" disabled={!canEdit || !canSubmit || unchanged || submitting}>
+							<Button type="submit" disabled={!canEdit || unchanged || submitting}>
 								{submitting && <Spinner />}
 								Save
 							</Button>
@@ -1740,8 +1938,14 @@ export function AgentSettingsForm({
 							>
 								Discard
 							</Button>
-							{agent.versionNumber !== null && (
-								<Badge variant="secondary">Version {agent.versionNumber}</Badge>
+							{problems > 0 ? (
+								<span className="text-destructive text-sm">
+									{problems === 1 ? '1 setting needs' : `${problems} settings need`} fixing
+								</span>
+							) : (
+								agent.versionNumber !== null && (
+									<Badge variant="secondary">Version {agent.versionNumber}</Badge>
+								)
 							)}
 						</Field>
 					)}
@@ -1856,7 +2060,7 @@ export function McpElicitationSelectView({
 	return (
 		<select
 			aria-label={ariaLabel}
-			className="h-8 w-28 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30"
+			className="h-8 w-36 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30"
 			value={value}
 			disabled={disabled}
 			onChange={(e) => onChange?.(e.target.value as McpElicitationMode)}
@@ -1876,6 +2080,7 @@ function McpServerList({
 	canEdit,
 	servers,
 	saved,
+	problems,
 	disabled,
 	onApprovalChange,
 	onElicitationChange,
@@ -1887,6 +2092,8 @@ function McpServerList({
 	canEdit: boolean
 	servers: McpServer[]
 	saved: McpServer[]
+	/** Each server's validation message, by position. */
+	problems: ReadonlyArray<string | null>
 	disabled: boolean
 	onApprovalChange: (index: number, approval: McpApprovalMode) => void
 	onElicitationChange: (index: number, elicitation: McpElicitationMode) => void
@@ -1915,8 +2122,9 @@ function McpServerList({
 								<ItemDescription className="text-xs">
 									{MCP_ELICITATION_HINT[server.elicitation ?? 'off']}
 								</ItemDescription>
+								{problems[i] && <FieldError>{problems[i]}</FieldError>}
 							</ItemContent>
-							<ItemActions>
+							<ItemActions className="w-full">
 								<McpTransportSelectView
 									value={server.transport ?? 'auto'}
 									disabled={disabled}
@@ -1959,6 +2167,7 @@ function McpServerList({
 									size="icon"
 									disabled={disabled}
 									aria-label={`Remove ${server.name}`}
+									data-problem={!!problems[i] || undefined}
 									onClick={() => onRemove(i)}
 								>
 									<Trash2Icon />
@@ -2016,6 +2225,7 @@ export function AddMcpServer({
 	}
 	return (
 		<FieldGroup className="gap-3">
+			<FieldTitle>Add a server</FieldTitle>
 			<Field data-invalid={!!nameProblem}>
 				<FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
 				<Input
@@ -2144,10 +2354,6 @@ const SUB_AGENT_MODES = [
 	{ value: 'background', label: 'Background (detached)' },
 ] as const
 
-function minutesLabel(ms: number) {
-	return `${Math.round(ms / 60_000)} min`
-}
-
 /** Per-entry controls for detached milestone progress reports. */
 function SubAgentMilestonesFields({
 	entry,
@@ -2214,18 +2420,22 @@ function SubAgentMilestonesFields({
 }
 
 /**
- * Sub-agents settings: pick other org agents to delegate to (up to 5), choose Wait or Background mode,
- * and configure detached budgets with their effective values shown.
+ * Sub-agents settings: pick other org agents to delegate to (up to 5) and choose Wait or Background mode.
  */
 function SubAgentsSection({
 	currentAgentId,
 	disabled,
 	value,
+	problem,
+	footer,
 	onChange,
 }: {
 	currentAgentId: string
 	disabled: boolean
 	value: AgentDefinition['subAgents']
+	/** Why the list of agents cannot be saved, e.g. too many milestone names. */
+	problem: string | null
+	footer: ReactNode
 	onChange: (next: AgentDefinition['subAgents']) => void
 }) {
 	const { session } = useRouteContext({ from: '/_app' })
@@ -2245,172 +2455,121 @@ function SubAgentsSection({
 	}
 
 	return (
-		<FieldSet disabled={disabled}>
-			<FieldLegend>Sub-agents</FieldLegend>
-			<FieldDescription>
-				Other agents in this organization this agent can delegate tasks to (depth 1). Each sub-agent
-				runs its own definition and is gated and billed under both agents.
-			</FieldDescription>
-			<FieldGroup>
-				<div className="flex flex-col gap-3">
-					{entries.length > 0 && (
-						<ItemGroup>
-							{entries.map((entry, idx) => (
-								<Item key={entry.agentId} variant="outline" size="sm">
-									<ItemContent>
-										<ItemTitle>{nameById.get(entry.agentId) ?? entry.agentId}</ItemTitle>
-										<ItemDescription>
-											{entry.mode === 'background'
-												? 'Runs detached in the background and posts back when done.'
-												: 'Returns its answer inside the current turn.'}
-										</ItemDescription>
-									</ItemContent>
-									<ItemActions>
-										<Select
-											value={entry.mode}
-											onValueChange={(mode) => {
-												const next = [...entries]
-												next[idx] = {
-													...entry,
-													mode: mode as 'wait' | 'background',
-												}
-												onChange({ ...value, agents: next })
-											}}
-											disabled={disabled}
-										>
-											<SelectTrigger
-												className="w-full sm:w-44"
-												aria-label={`Mode for ${nameById.get(entry.agentId) ?? entry.agentId}`}
-											>
-												<SelectValue />
-											</SelectTrigger>
-											<SelectContent>
-												{SUB_AGENT_MODES.map((m) => (
-													<SelectItem key={m.value} value={m.value}>
-														{m.label}
-													</SelectItem>
-												))}
-											</SelectContent>
-										</Select>
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-sm"
-											disabled={disabled}
-											aria-label={`Remove ${nameById.get(entry.agentId) ?? entry.agentId}`}
-											onClick={() =>
-												onChange({
-													...value,
-													agents: entries.filter((e) => e.agentId !== entry.agentId),
-												})
+		<SettingsSection
+			title="Sub-agents"
+			description="Other agents this one can hand tasks to. Each runs its own settings and is gated and billed under both agents."
+			disabled={disabled}
+			footer={footer}
+		>
+			<div className="flex flex-col gap-3">
+				{entries.length > 0 && (
+					<ItemGroup>
+						{entries.map((entry, idx) => (
+							<Item key={entry.agentId} variant="outline" size="sm">
+								<ItemContent>
+									<ItemTitle>{nameById.get(entry.agentId) ?? entry.agentId}</ItemTitle>
+									<ItemDescription>
+										{entry.mode === 'background'
+											? 'Runs detached in the background and posts back when done.'
+											: 'Returns its answer inside the current turn.'}
+									</ItemDescription>
+								</ItemContent>
+								<ItemActions>
+									<Select
+										value={entry.mode}
+										onValueChange={(mode) => {
+											const next = [...entries]
+											next[idx] = {
+												...entry,
+												mode: mode as 'wait' | 'background',
 											}
-										>
-											<Trash2Icon />
-										</Button>
-									</ItemActions>
-									<SubAgentMilestonesFields
-										entry={entry}
-										name={nameById.get(entry.agentId) ?? entry.agentId}
-										disabled={disabled}
-										onChange={(next) => {
-											const nextEntries = [...entries]
-											nextEntries[idx] = next
-											onChange({ ...value, agents: nextEntries })
+											onChange({ ...value, agents: next })
 										}}
-									/>
-								</Item>
-							))}
-						</ItemGroup>
-					)}
-					{entries.length < 5 && (
-						<Field orientation="horizontal" className="flex-wrap">
-							<Select
-								value={selectedId}
-								onValueChange={setSelectedId}
-								disabled={disabled || available.length === 0}
-							>
-								<SelectTrigger
-									className="min-w-0 flex-1 sm:w-64 sm:flex-none"
-									aria-label="Agent to add"
-								>
-									<SelectValue
-										placeholder={
-											available.length === 0 ? 'No other active agents' : 'Select an agent to add'
+										disabled={disabled}
+									>
+										<SelectTrigger
+											className="w-full sm:w-44"
+											aria-label={`Mode for ${nameById.get(entry.agentId) ?? entry.agentId}`}
+										>
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											{SUB_AGENT_MODES.map((m) => (
+												<SelectItem key={m.value} value={m.value}>
+													{m.label}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-sm"
+										disabled={disabled}
+										aria-label={`Remove ${nameById.get(entry.agentId) ?? entry.agentId}`}
+										onClick={() =>
+											onChange({
+												...value,
+												agents: entries.filter((e) => e.agentId !== entry.agentId),
+											})
 										}
-									/>
-								</SelectTrigger>
-								<SelectContent>
-									{available.map((a) => (
-										<SelectItem key={a.id} value={a.id}>
-											{a.name}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-							<Button
-								type="button"
-								variant="outline"
-								disabled={disabled || !selectedId}
-								onClick={add}
+									>
+										<Trash2Icon />
+									</Button>
+								</ItemActions>
+								<SubAgentMilestonesFields
+									entry={entry}
+									name={nameById.get(entry.agentId) ?? entry.agentId}
+									disabled={disabled}
+									onChange={(next) => {
+										const nextEntries = [...entries]
+										nextEntries[idx] = next
+										onChange({ ...value, agents: nextEntries })
+									}}
+								/>
+							</Item>
+						))}
+					</ItemGroup>
+				)}
+				{entries.length < 5 && (
+					<Field orientation="horizontal" className="flex-wrap">
+						<Select
+							value={selectedId}
+							onValueChange={setSelectedId}
+							disabled={disabled || available.length === 0}
+						>
+							<SelectTrigger
+								className="min-w-0 flex-1 sm:w-64 sm:flex-none"
+								aria-label="Agent to add"
 							>
-								<PlusIcon />
-								Add sub-agent
-							</Button>
-						</Field>
-					)}
-				</div>
-				<FieldSeparator />
-				<FieldDescription>
-					Give up after {minutesLabel(value.maxBudgetMs)};{' '}
-					{value.noProgressBudgetMs === 0
-						? 'no-progress limit off'
-						: `after ${minutesLabel(value.noProgressBudgetMs)} without progress`}
-					. Up to {value.maxConcurrent} running at once.
-				</FieldDescription>
-				<Field>
-					<FieldLabel>Detached time limit (ms)</FieldLabel>
-					<Input
-						type="number"
-						min={60_000}
-						max={86_400_000}
-						step={60_000}
-						value={value.maxBudgetMs}
-						onChange={(e) => onChange({ ...value, maxBudgetMs: Number(e.target.value) })}
-					/>
-					<FieldDescription>
-						Effective: {minutesLabel(value.maxBudgetMs)} (1–1,440 min)
-					</FieldDescription>
-				</Field>
-				<Field>
-					<FieldLabel>Detached no-progress limit (ms)</FieldLabel>
-					<Input
-						type="number"
-						min={0}
-						max={86_400_000}
-						step={60_000}
-						value={value.noProgressBudgetMs}
-						onChange={(e) => onChange({ ...value, noProgressBudgetMs: Number(e.target.value) })}
-					/>
-					<FieldDescription>
-						{value.noProgressBudgetMs === 0
-							? 'Effective: off (rely on time limit)'
-							: `Effective: ${minutesLabel(value.noProgressBudgetMs)} without progress (0 = off, else 1–1,440 min)`}
-					</FieldDescription>
-				</Field>
-				<Field>
-					<FieldLabel>Max concurrent sub-agent runs</FieldLabel>
-					<Input
-						type="number"
-						min={1}
-						max={5}
-						step={1}
-						value={value.maxConcurrent}
-						onChange={(e) => onChange({ ...value, maxConcurrent: Number(e.target.value) })}
-					/>
-					<FieldDescription>Effective: {value.maxConcurrent} at a time (1–5)</FieldDescription>
-				</Field>
-			</FieldGroup>
-		</FieldSet>
+								<SelectValue
+									placeholder={
+										available.length === 0 ? 'No other active agents' : 'Select an agent to add'
+									}
+								/>
+							</SelectTrigger>
+							<SelectContent>
+								{available.map((a) => (
+									<SelectItem key={a.id} value={a.id}>
+										{a.name}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={disabled || !selectedId}
+							onClick={add}
+						>
+							<PlusIcon />
+							Add sub-agent
+						</Button>
+					</Field>
+				)}
+			</div>
+			{problem && <FieldError>{problem}</FieldError>}
+		</SettingsSection>
 	)
 }
 

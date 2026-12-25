@@ -25,6 +25,14 @@ turns the streamed AI SDK chunks into `UIMessage` parts, as `ai`'s `processUIMes
 doesn't know render as raw JSON. `ProtocolFixtureTests` replays the frames recorded from real HareChat turns
 in `apps/hare-agents/test/fixtures/protocol`.
 
+Home leads with `GET /api/v1/orgs/{orgId}/activity`. `AppModel` keeps what it loads tagged with its org, so
+switching never shows another org's numbers, and `HomeView` rereads it every 10 seconds only while a run is live
+and Home is on screen. Triggers and statuses this version doesn't know decode as `.unknown`.
+
+Agent settings are laid out by the server (`settings-layout.ts`). `SettingsArrangement` then puts identity,
+instructions and the model first and moves tuning into "Advanced" disclosure groups. It only moves elements, so
+a field it doesn't know stays where the server put it and a save sends the whole definition.
+
 Voice (S3) is `agents/voice` protocol v1 on a second socket to the same agent, with its own connect token.
 The call button shows only when `getSettings` says the agent's voice is on. `VoiceSession` sends the
 microphone as PCM16 mono 16 kHz (`AVAudioEngine` with voice processing for echo cancellation, and the
@@ -51,8 +59,10 @@ xcodebuild -project Hare.xcodeproj -scheme Hare -jobs 3 -derivedDataPath ~/.cach
 ```
 
 `HareUITests` launches the Debug build on sample data with `-HareStubData YES`; CI runs it on an iPhone simulator.
-Add `-HareStubMcpServers YES` for connected apps in each state, or `-HareStubDeleteAccountFails YES` to have
-account deletion refused, or `-HareStubFirstReplyFails YES` to have the first reply fail.
+Add `-HareStubMcpServers YES` for connected apps in each state, `-HareStubDeleteAccountFails YES` to have
+account deletion refused, `-HareStubFirstReplyFails YES` to have the first reply fail, or
+`-HareStubActivity sample` for a busy week on Home (`unsupported` acts as a server without the activity
+endpoint; the default is an org with no runs).
 
 Open `Hare.xcodeproj` in Xcode to run it. Signing is automatic with the Bierman Collective team (`666HGMV2LU`);
 bundle id `com.biermancollective.hare`.

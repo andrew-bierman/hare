@@ -1,4 +1,4 @@
-// Bounds and checks for the Model tab's Sampling overrides and vendor provider options. Limits,
+// Bounds and checks for the sampling and vendor provider options in Advanced model settings. Limits,
 // gating, and messages mirror packages/definition/src/sampling.ts.
 import { ModelProviderOptions, ModelSampling, modelProviderOf } from '@hare/definition'
 

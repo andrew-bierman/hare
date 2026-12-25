@@ -187,14 +187,31 @@ function HareAgentSocketProvider({
 }) {
 	const queryClient = useQueryClient()
 	const socketRef = useRef<HareAgent | null>(null)
+	const lastTokenRef = useRef(token)
+	const ignoringCloseRef = useRef(false)
+	if (token !== lastTokenRef.current) {
+		lastTokenRef.current = token
+		// usePartySocket reuses the same PartySocket instance when `query` changes and calls reconnect(),
+		// which closes any in-flight or open socket and emits `onClose` on that same instance.
+		if (socketRef.current && socketRef.current.readyState !== WebSocket.CLOSED) {
+			ignoringCloseRef.current = true
+		}
+	}
 	const agent = useAgent({
 		agent: 'hare-chat',
 		name: connectInstanceName(agentId, userId),
 		// The second parameter says this client can show MCP prompts.
 		query: { hare_token: token, [ELICITATION_CLIENT_PARAM]: '1' },
-		onOpen: () => void queryClient.invalidateQueries({ queryKey: ['hare-chat', agentId] }),
+		onOpen: () => {
+			ignoringCloseRef.current = false
+			void queryClient.invalidateQueries({ queryKey: ['hare-chat', agentId] })
+		},
 		onClose: (event) => {
 			// Skip the close emitted when usePartySocket replaces an old socket after the token updates.
+			if (ignoringCloseRef.current) {
+				ignoringCloseRef.current = false
+				return
+			}
 			if (event.target && socketRef.current && event.target !== socketRef.current) return
 			onClose()
 		},

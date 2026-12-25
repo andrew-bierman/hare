@@ -109,7 +109,7 @@ async function occluded(page: Page) {
 			// lands on it (or one of its descendants).
 			const fragments = Array.from(el.getClientRects()).filter((f) => f.width > 1 && f.height > 1)
 			if (fragments.length === 0) continue
-			// Points scrolled out of a sideways scroller (the settings tabs) are off screen, not covered.
+			// Points scrolled out of a sideways scroller are off screen, not covered.
 			const scroller = el.closest('.overflow-x-auto')?.getBoundingClientRect()
 			let coveredBy: Element | null = null
 			let hit = false
@@ -297,20 +297,13 @@ test.describe('layout fits every viewport', () => {
 		await page.setViewportSize({ width: 390, height: 844 })
 		const agentId = await createAgent(page, 'Assistant', 'Settings tabs check')
 		await page.goto(`/settings/${agentId}`)
-		const tabNames = [
-			'Model',
-			'Chat',
-			'Tools',
-			'Voice',
-			'MCP',
-			'Sub-agents',
-			'Schedules',
-			'Memory',
-			'Webhooks',
-		]
+		const tabNames = ['General', 'Capabilities', 'Voice', 'Automations']
 		const failures: string[] = []
 		for (const name of tabNames) {
 			await page.getByRole('tab', { name, exact: true }).click()
+			// Every group open, so the fields inside are measured too.
+			for (const group of await page.locator('[data-advanced-group] > button').all())
+				await group.click()
 			try {
 				await check(page, testInfo, `settings-${name.toLowerCase()}-390`)
 			} catch (error) {
@@ -375,10 +368,8 @@ test.describe('layout fits every viewport', () => {
 			await expectApart('settings header', headerControls)
 
 			const tabs = page.getByRole('tab')
-			await expect(tabs).toHaveCount(9)
-			// On a phone the tabs are one row that scrolls sideways.
+			await expect(tabs).toHaveCount(4)
 			for (const [i, tab] of (await tabs.all()).entries()) {
-				await tab.scrollIntoViewIfNeeded()
 				await expectReachable('settings tabs', { [`tab ${i + 1}`]: tab })
 			}
 			await expectApart('settings tabs', tabs)

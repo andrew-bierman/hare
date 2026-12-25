@@ -34,6 +34,32 @@ final class AgentSettingsUITests: XCTestCase {
 	}
 
 	@MainActor
+	func testEssentialsComeFirstAndAdvancedSettingsStayReachable() throws {
+		let app = launchSignedInApp(extraArguments: Self.consented)
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentSettings(for: "Assistant", in: app)
+		for section in ["Identity", "Instructions"] {
+			XCTAssertTrue(app.staticTexts[section].firstMatch.exists, "\(section) should be on the first page")
+		}
+		let affinity = app.switches["Session affinity"]
+		XCTAssertFalse(affinity.exists, "Advanced settings should start closed")
+
+		scrollToAndTap(element("settings.disclosure.Timeout and Caching", in: app), in: app)
+		XCTAssertTrue(scrollUntilExists(affinity, in: app, maxSwipes: 3), "Opening the group should show its settings")
+		XCTAssertTrue(
+			element("settings.disclosure.Sampling", in: app).exists, "Sampling should be offered on the same page")
+		if !affinity.isHittable { app.swipeUp() }
+		flipSwitch(affinity)
+		let save = app.navigationBars["Assistant Settings"].buttons["Save"]
+		XCTAssertTrue(waitForEnabled(save), "Editing an advanced setting should enable Save")
+		save.tap()
+		XCTAssertTrue(waitForDisabled(save, timeout: 10), "Save should finish")
+	}
+
+	@MainActor
 	func testMcpServerCanBeAddedAndSaved() throws {
 		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }

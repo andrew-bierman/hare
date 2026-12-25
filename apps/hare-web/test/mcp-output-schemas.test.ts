@@ -381,6 +381,7 @@ describe('MCP output schemas', () => {
 		])
 		await sample('getUsageSummary', {}, organizationId)
 		await sample('setOrgTimezone', { timezone: 'America/New_York' }, organizationId)
+		await sample('getActivity', { days: 7 }, organizationId)
 		await sample('getDailySpend', { days: 7 }, organizationId)
 		await sample('listLedgerEntries', {}, organizationId)
 		await sample('listAdminOrgs')

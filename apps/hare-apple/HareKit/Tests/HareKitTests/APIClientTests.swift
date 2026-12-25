@@ -186,6 +186,18 @@ struct APIClientTests {
 		#expect(await transport.requests.first?.url?.absoluteString == "https://hare.test/api/v1/orgs/o2/agents")
 	}
 
+	@Test func activityAsksForTheOrgAndDays() async throws {
+		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: nil, expiresAt: .distantFuture))
+		let body = String(decoding: try JSONEncoder().encode(Activity(timeZone: "Europe/Paris")), as: UTF8.self)
+		let transport = FakeTransport { _ in (200, body) }
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		let activity = try await client.activity(orgId: "o1", days: 7)
+		#expect(activity.timeZone == "Europe/Paris")
+		let request = try #require(await transport.requests.first)
+		#expect(request.httpMethod == "GET")
+		#expect(request.url?.absoluteString == "https://hare.test/api/v1/orgs/o1/activity?days=7")
+	}
+
 	@Test func connectTokenPostsToTheAgent() async throws {
 		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: nil, expiresAt: .distantFuture))
 		let transport = FakeTransport { _ in (200, #"{"token":"t","agent":"hare-chat","name":"a1.u1"}"#) }

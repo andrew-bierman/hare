@@ -159,6 +159,19 @@ export function nextDayStart(at: number, timeZone: string) {
 	return dayStart(dayStart(at, timeZone) + 26 * 60 * 60 * 1000, timeZone)
 }
 
+/** The last `count` calendar days in `timeZone`, oldest first and ending today, and when the first began. */
+export function recentDays(options: { now: number; timeZone: string; count: number }) {
+	const { now, timeZone, count } = options
+	let start = dayStart(now, timeZone)
+	const days = [dayKey(start, timeZone)]
+	while (days.length < count) {
+		// Step back safely inside the previous local calendar day (handles 23h/25h DST days).
+		start = dayStart(start - 12 * 3_600_000, timeZone)
+		days.unshift(dayKey(start, timeZone))
+	}
+	return { days, start }
+}
+
 /** Human-readable reset countdown for a daily spend cap. */
 export function formatCapReset(timeZone: string, now = Date.now()) {
 	const safeTz = isTimeZone(timeZone) ? timeZone : 'UTC'

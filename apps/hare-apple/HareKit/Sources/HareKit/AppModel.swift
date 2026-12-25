@@ -11,9 +11,34 @@ public final class AppModel {
 	/// The signed-in user, for the Account screen; nil until loaded.
 	public private(set) var user: Me.User?
 	public private(set) var agents: [Agent] = []
-	public var selectedOrgID: Org.ID?
+	public var selectedOrgID: Org.ID? {
+		didSet {
+			// The old org's agents must not show under the new one while its own load.
+			guard selectedOrgID != oldValue else { return }
+			agents = []
+			settledAgents = nil
+		}
+	}
 	public var selectedAgentID: Agent.ID?
 	public var errorMessage: String?
+
+	/// How far back Home looks, and how often it rereads activity while a run is live.
+	public static let activityDays = 7
+	public static let activityPollInterval: Duration = .seconds(10)
+
+	/// Something loaded for one org, so it is never shown for another.
+	private struct Loaded<Value> {
+		let orgID: Org.ID?
+		let value: Value
+	}
+
+	private var loadedActivity: Loaded<Activity>?
+	private var failedActivity: Loaded<ActivityFailure>?
+	/// Numbers activity requests, so a slow older response can't replace a newer one.
+	private var activityRequest = 0
+	private var latestActivityResponse = 0
+	/// The org whose agents have loaded, or failed to.
+	private var settledAgents: Loaded<Void>?
 
 	private let client: any HareClient
 	/// Bumped on sign-out, so a load that started before it drops its result.
@@ -35,10 +60,55 @@ public final class AppModel {
 	/// The web app, for what `/api/v1` doesn't serve yet (members, usage).
 	public let webURL: URL
 
-	/// Pull to refresh: orgs, then the selected org's agents.
+	/// Whether the selected org's agents (or the orgs themselves) are still on their way for the first time.
+	public var isLoadingAgents: Bool {
+		guard let settledAgents else { return true }
+		return settledAgents.orgID != selectedOrgID
+	}
+
+	/// The selected org's activity; nil until it loads.
+	public var activity: Activity? {
+		loadedActivity.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// Why the selected org's last activity load failed; nil once one succeeds.
+	public var activityFailure: ActivityFailure? {
+		failedActivity.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// Pull to refresh: orgs with the selected org's agents, then its activity and the user.
 	public func refresh() async {
 		await loadOrgs()
+		async let activity: Void = loadActivity()
 		await loadUser()
+		await activity
+	}
+
+	/// Loads the selected org's activity. A failure is kept for Home to show in place: an older server has no
+	/// such endpoint, and everything else still works without it.
+	public func loadActivity() async {
+		guard isSignedIn, let orgID = selectedOrgID else { return }
+		let session = session
+		activityRequest += 1
+		let request = activityRequest
+		func isCurrent() -> Bool {
+			isSignedIn && session == self.session && selectedOrgID == orgID && request > latestActivityResponse
+		}
+		do {
+			let activity = try await client.activity(orgId: orgID, days: Self.activityDays)
+			guard isCurrent() else { return }
+			latestActivityResponse = request
+			loadedActivity = Loaded(orgID: orgID, value: activity)
+			failedActivity = nil
+		} catch {
+			guard isCurrent(), !Self.isCancellation(error) else { return }
+			if error as? SignInError == .notSignedIn {
+				handle(error, session: session)
+				return
+			}
+			latestActivityResponse = request
+			failedActivity = Loaded(orgID: orgID, value: ActivityFailure(error))
+		}
 	}
 
 	public func loadUser() async {
@@ -155,9 +225,11 @@ public final class AppModel {
 			if selectedOrgID == nil || !orgs.contains(where: { $0.id == selectedOrgID }) {
 				selectedOrgID = orgs.first?.id
 			}
+			if orgs.isEmpty { settledAgents = Loaded(orgID: nil, value: ()) }
 			await loadAgents()
 		} catch {
 			handle(error, session: session)
+			settleAgents(orgID: selectedOrgID, after: error, session: session)
 		}
 	}
 
@@ -173,10 +245,18 @@ public final class AppModel {
 			// A slower response for an org that is no longer selected, or from before sign-out, is stale.
 			guard isSignedIn, session == self.session, selectedOrgID == orgID else { return }
 			self.agents = agents
+			settledAgents = Loaded(orgID: orgID, value: ())
 			if !agents.contains(where: { $0.id == selectedAgentID }) { selectedAgentID = nil }
 		} catch {
 			handle(error, session: session)
+			settleAgents(orgID: orgID, after: error, session: session)
 		}
+	}
+
+	/// A failed load is over too, unless it was cancelled or is for an org no longer selected.
+	private func settleAgents(orgID: Org.ID?, after error: any Error, session: Int) {
+		guard isSignedIn, session == self.session, selectedOrgID == orgID, !Self.isCancellation(error) else { return }
+		settledAgents = Loaded(orgID: orgID, value: ())
 	}
 
 	private func clear() {
@@ -185,6 +265,9 @@ public final class AppModel {
 		orgs = []
 		user = nil
 		agents = []
+		settledAgents = nil
+		loadedActivity = nil
+		failedActivity = nil
 		selectedOrgID = nil
 		selectedAgentID = nil
 	}
@@ -206,5 +289,23 @@ public final class AppModel {
 		// ASWebAuthenticationSessionError.canceledLogin / ASAuthorizationError.canceled
 		return (ns.domain == "com.apple.AuthenticationServices.WebAuthenticationSession" && ns.code == 1)
 			|| (ns.domain == "com.apple.AuthenticationServices.AuthorizationError" && ns.code == 1001)
+	}
+}
+
+/// Why activity couldn't be shown.
+public enum ActivityFailure: Hashable, Sendable {
+	/// The server is older than the activity endpoint.
+	case unsupported
+	case failed
+
+	init(_ error: any Error) {
+		if case .server(status: 404, _, _)? = error as? APIError { self = .unsupported } else { self = .failed }
+	}
+
+	public var message: String {
+		switch self {
+		case .unsupported: "This server doesn't report activity yet."
+		case .failed: "Couldn't load activity."
+		}
 	}
 }

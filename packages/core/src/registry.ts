@@ -1,5 +1,6 @@
 // Single registry of every @hare/core operation. Surfaces (HTTP/OpenAPI, MCP, CLI, SDK) read
 // from here so new operations stay visible across all of them.
+import { getActivityOp } from './activity'
 import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 import { getMcpConnectionsOp } from './mcp'
@@ -102,6 +103,8 @@ export const operations: readonly Operation[] = [
 	createInviteLinkOp,
 	revokeInviteOp,
 	acceptInviteOp,
+	// Activity
+	getActivityOp,
 	// Usage & platform admin
 	getUsageSummaryOp,
 	setOrgTimezoneOp,

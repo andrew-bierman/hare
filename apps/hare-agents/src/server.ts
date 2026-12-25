@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
-import { createDb, ensureFreshCatalog, pruneWebhookDeliveries } from '@hare/data'
+import { createDb, ensureFreshCatalog, pruneWebhookDeliveries, tidyAgentRuns } from '@hare/data'
 import type {
 	DecideWorkflowApprovalRpcInput,
 	ListWorkflowRunsRpcInput,
@@ -95,6 +95,7 @@ export class HareAgents
 					new Date(controller.scheduledTime - WEBHOOK_REPLAY_RETENTION_MS),
 				),
 			)
+			await step('agent runs', () => tidyAgentRuns(createDb(this.env.DB), controller.scheduledTime))
 		}
 		if (failures.length > 0) throw new AggregateError(failures, 'Scheduled work failed')
 	}

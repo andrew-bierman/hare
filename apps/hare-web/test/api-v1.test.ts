@@ -575,6 +575,7 @@ describe('/api/v1', () => {
 				'getUsageSummary',
 				'setOrgTimezone',
 				'getDailySpend',
+				'getActivity',
 				'listLedgerEntries',
 				'isPlatformAdmin',
 				'listAdminOrgs',

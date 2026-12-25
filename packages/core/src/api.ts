@@ -11,6 +11,7 @@ import {
 	rotateOrgProviderKeyOp,
 	testOrgProviderKeyOp,
 } from './byok'
+import { getActivityOp } from './activity'
 import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 import {
@@ -63,6 +64,7 @@ import {
 	saveAgentVersionOp,
 } from './settings'
 import {
+	ActivityInput,
 	DailySpendInput,
 	GrantCreditsBody,
 	SetOrgCapsBody,
@@ -365,6 +367,11 @@ export function createApi(deps: ApiDeps) {
 		querySchema: UsageEntriesInput,
 		input: (_params, _body, query) => query,
 	})
+	const activity = opRoute(deps, getActivityOp, {
+		hasBody: false,
+		querySchema: ActivityInput,
+		input: (_params, _body, query) => query,
+	})
 	const adminOrgs = opRoute(deps, listAdminOrgsOp, { hasBody: false })
 	const adminReconcileRuns = opRoute(deps, listAdminReconcileRunsOp, { hasBody: false })
 	const grantCredits = opRoute(deps, grantCreditsOp, {
@@ -547,6 +554,7 @@ export function createApi(deps: ApiDeps) {
 		.post('/orgs/:orgId/agents/import/preview', previewImport.handler, previewImport.hook)
 		.post('/orgs/:orgId/agents/import', importAgent.handler, importAgent.hook)
 		.get('/orgs/:orgId/members', listMembers.handler, listMembers.hook)
+		.get('/orgs/:orgId/activity', activity.handler, activity.hook)
 		.get('/orgs/:orgId/usage', usageSummary.handler, usageSummary.hook)
 		.patch('/orgs/:orgId/usage/timezone', setOrgTimezone.handler, setOrgTimezone.hook)
 		.get('/orgs/:orgId/usage/daily', dailySpend.handler, dailySpend.hook)

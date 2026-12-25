@@ -106,7 +106,7 @@ public final class SpecSettingsModel {
 	}
 
 	private func apply(_ response: SettingsSpecResponse) {
-		guard let spec: Spec = Self.convert(response.spec) else {
+		guard let spec: Spec = Self.convert(SettingsArrangement.arrange(response.spec)) else {
 			loadError = "The settings layout couldn't be read."
 			return
 		}

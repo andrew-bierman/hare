@@ -18,6 +18,8 @@ public protocol HareClient: Sendable {
 	/// The signed-in user (`GET /api/v1/me`), for the Account screen.
 	func currentUser() async throws -> Me.User?
 	func agents(orgId: Org.ID) async throws -> [Agent]
+	/// Live runs, recent outcomes and totals over the last `days` days (`GET /api/v1/orgs/{orgId}/activity`).
+	func activity(orgId: Org.ID, days: Int) async throws -> Activity
 	func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken
 	/// Opens the agent WebSocket for the signed-in member, with a fresh connect token.
 	func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket
@@ -40,6 +42,9 @@ public protocol HareClient: Sendable {
 extension HareClient {
 	public func currentUser() async throws -> Me.User? { nil }
 	public func deleteAccount() async throws { throw URLError(.unsupportedURL) }
+	public func activity(orgId: Org.ID, days: Int) async throws -> Activity {
+		throw URLError(.unsupportedURL)
+	}
 	public func settingsSpec(orgId: Org.ID, agentId: Agent.ID) async throws -> SettingsSpecResponse {
 		throw URLError(.unsupportedURL)
 	}
@@ -82,16 +87,18 @@ public actor StubHareClient: HareClient {
 	private let schema: JSONValue
 	private let deleteAccountFails: Bool
 	private let mcpServers: [McpServerStatus]
+	private let stubActivity: StubActivity
 	private let firstReplyFails: Bool
 
 	public init(
 		signedIn: Bool = false, schema: JSONValue = [:], deleteAccountFails: Bool = false,
-		mcpServers: [McpServerStatus] = [], firstReplyFails: Bool = false
+		mcpServers: [McpServerStatus] = [], activity: StubActivity = .empty, firstReplyFails: Bool = false
 	) {
 		self.signedIn = signedIn
 		self.schema = schema
 		self.deleteAccountFails = deleteAccountFails
 		self.mcpServers = mcpServers
+		stubActivity = activity
 		self.firstReplyFails = firstReplyFails
 	}
 
@@ -112,6 +119,14 @@ public actor StubHareClient: HareClient {
 
 	public func agents(orgId: Org.ID) async throws -> [Agent] {
 		Self.sampleAgents[orgId] ?? []
+	}
+
+	public func activity(orgId: Org.ID, days: Int) async throws -> Activity {
+		switch stubActivity {
+		case .unsupported: throw APIError.server(status: 404, error: "NOT_FOUND", message: "Not found.")
+		case .sample where orgId == Self.sampleOrgs[0].id: .sample()
+		case .sample, .empty: Activity(days: days)
+		}
 	}
 
 	public func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken {
@@ -159,6 +174,7 @@ public actor StubHareClient: HareClient {
 			"model": [
 				"id": .string(agent?.modelId ?? "@cf/moonshotai/kimi-k2.6"), "fallbackId": "@cf/google/gemma-4-26b-a4b-it",
 				"reasoningEffort": "provider-default", "requestTimeoutMs": 60000, "sessionAffinity": true,
+				"sampling": ["temperature": 0.7],
 			],
 			"instructions": "You are a helpful assistant.",
 			"memory": ["enabled": true, "maxTokens": 4000],
@@ -196,20 +212,30 @@ public actor StubHareClient: HareClient {
 			"root": "settings",
 			"elements": [
 				"settings": ["type": "Form", "props": ["title": "Settings", "canEdit": .bool(read.canEdit),
-					"pages": [["id": "page-model", "title": "Model"], ["id": "page-tools", "title": "Tools"],
-						["id": "page-mcp", "title": "MCP"]]],
-					"children": ["page-model", "page-tools", "page-mcp"]],
-				"page-model": ["type": "Page", "props": ["title": "Model"], "children": ["section-model-0", "section-model-1"]],
+					"pages": [["id": "page-model", "title": "Model"], ["id": "page-chat", "title": "Chat"],
+						["id": "page-tools", "title": "Tools"], ["id": "page-mcp", "title": "MCP"]]],
+					"children": ["page-model", "page-chat", "page-tools", "page-mcp"]],
+				"page-model": ["type": "Page", "props": ["title": "Model"],
+					"children": ["section-model-0", "section-model-1", "section-model-2"]],
 				"section-model-0": ["type": "Section", "props": ["title": "Model", "footer": "Priced from the live catalog."],
 					"children": ["model.id", "model.requestTimeoutMs", "model.sessionAffinity"]],
 				"model.id": field("Picker", "model.id", "Chat model", ["options": .array(chat)]),
 				"model.requestTimeoutMs": field("Stepper", "model.requestTimeoutMs", "Request timeout (seconds)",
 					["min": 1000, "max": 300_000, "step": 5, "scale": 1000, "integer": true]),
 				"model.sessionAffinity": field("Toggle", "model.sessionAffinity", "Session affinity"),
-				"section-model-1": ["type": "Section", "props": ["title": "Agent", "footer": .null],
+				"section-model-1": ["type": "Section", "props": ["title": "Sampling", "footer": "Applies from the next turn."],
+					"children": ["model.sampling.temperature"]],
+				"model.sampling.temperature": field("Stepper", "model.sampling.temperature", "Temperature",
+					["min": 0, "max": 2, "step": 0.1, "scale": 1, "integer": false]),
+				"section-model-2": ["type": "Section", "props": ["title": "Agent", "footer": .null],
 					"children": ["name", "description"]],
 				"name": field("TextField", "name", "Name", ["multiline": false]),
 				"description": field("TextField", "description", "Description", ["multiline": true]),
+				"page-chat": ["type": "Page", "props": ["title": "Chat"], "children": ["section-chat-0"]],
+				"section-chat-0": ["type": "Section", "props": ["title": "Instructions", "footer": .null],
+					"children": ["instructions", "memory.enabled"]],
+				"instructions": field("TextField", "instructions", "Standing instructions", ["multiline": true]),
+				"memory.enabled": field("Toggle", "memory.enabled", "Memory"),
 				"page-tools": ["type": "Page", "props": ["title": "Tools"], "children": ["section-tools-0"]],
 				"section-tools-0": ["type": "Section", "props": ["title": "Tools", "footer": .null],
 					"children": ["tools.webSearch", "tools.future"]],

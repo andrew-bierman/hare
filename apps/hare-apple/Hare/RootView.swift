@@ -91,7 +91,7 @@ struct OrgPicker: View {
 }
 
 #Preview {
-	let model = AppModel(client: StubHareClient(signedIn: true))
+	let model = AppModel(client: StubHareClient(signedIn: true, activity: .sample))
 	return MainView()
 		.environment(model)
 		.task { await model.restore() }

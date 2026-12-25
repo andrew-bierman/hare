@@ -155,6 +155,10 @@ public actor APIClient: HareClient {
 		try await get(AgentsResponse.self, "orgs/\(escape(orgId))/agents").agents
 	}
 
+	public func activity(orgId: Org.ID, days: Int) async throws -> Activity {
+		try await get(Activity.self, "orgs/\(escape(orgId))/activity?days=\(days)")
+	}
+
 	public func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken {
 		try await call(ConnectToken.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/connect-token", method: "POST")
 	}
