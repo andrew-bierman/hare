@@ -25,7 +25,7 @@ import { getMcpConnectionsOp } from './mcp'
 import {
 	clearMcpServerSecretOp,
 	getMcpServerSecretStatusOp,
-	SetMcpServerSecretInput,
+	SetMcpServerSecretBody,
 	setMcpServerSecretOp,
 } from './mcp-secrets'
 import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
@@ -221,7 +221,7 @@ export function createApi(deps: ApiDeps) {
 	})
 	const setMcpSecret = opRoute(deps, setMcpServerSecretOp, {
 		hasBody: true,
-		bodySchema: SetMcpServerSecretInput,
+		bodySchema: SetMcpServerSecretBody,
 		input: (params, body) => ({
 			...(body && typeof body === 'object' ? body : {}),
 			orgId: params.orgId,
@@ -399,11 +399,19 @@ export function createApi(deps: ApiDeps) {
 				return { error: error.status, message: error.message }
 			}
 			if (code === 'VALIDATION') {
-				set.status = 400
-				return {
-					error: 'BAD_REQUEST',
-					message: error instanceof Error ? error.message : 'Invalid request.',
+				// Elysia's own message carries the rejected value, which may hold a secret: report only what is wrong.
+				const message = error.all
+					.map((issue) =>
+						[issue.path?.replace(/^\//, ''), issue.message ?? 'invalid'].filter(Boolean).join(': '),
+					)
+					.join('; ')
+				if (error.type === 'response') {
+					console.error('api/v1 response does not match its schema', message)
+					set.status = 500
+					return { error: 'INTERNAL_SERVER_ERROR', message: 'Something went wrong.' }
 				}
+				set.status = 400
+				return { error: 'BAD_REQUEST', message: message || 'Invalid request.' }
 			}
 			if (code === 'PARSE') {
 				set.status = 400

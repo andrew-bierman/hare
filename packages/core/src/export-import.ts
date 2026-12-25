@@ -1,4 +1,4 @@
-import { type Db, offeredModels } from '@hare/data'
+import type { Db } from '@hare/data'
 import { agents, agentVersions } from '@hare/data/schema'
 import {
 	AgentDefinitionV1,
@@ -9,16 +9,15 @@ import {
 	importPreviewSummary,
 	parseExportFile,
 	previewImport,
-	samplingProblem,
 	type AgentDefinition,
 	type ExportEnvelope,
 } from '@hare/definition'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { ensureCatalogFresh } from './agents'
 import { activeByokProvidersForOrg, isByokCustomModelAllowed } from './byok-models'
 import { defineOperation, type OperationDeps, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput } from './schemas'
+import { catalogOptions, catalogProblem } from './settings'
 
 const ImportInput = z.object({ definition: z.unknown() })
 
@@ -117,11 +116,9 @@ async function resolveImport(options: {
 	definition: unknown
 	hareHosts: readonly string[]
 }) {
-	await ensureCatalogFresh(options)
+	const offered = await catalogOptions(options)
+	const { chat, tts, stt } = offered
 	const def = unwrapImportInput(options.definition)
-	const [chat, tts, stt] = await Promise.all(
-		(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(options.db, kind)),
-	)
 	if (chat.length === 0) throw new OperationError('BAD_REQUEST', 'No chat models are offered yet.')
 	const activeByok =
 		!chat.some((m) => m.id === def.model.id) || !chat.some((m) => m.id === def.model.fallbackId)
@@ -135,25 +132,9 @@ async function resolveImport(options: {
 				isByokCustomModelAllowed(id, activeByok ?? new Set()),
 		)
 		.map((id) => ({ id, label: id }))
-	const catalog = {
-		chat: [...chat.map((m) => ({ id: m.id, label: m.label })), ...extraChat],
-		tts: tts.map((m) => ({ id: m.id, label: m.label })),
-		stt: stt.map((m) => ({ id: m.id, label: m.label })),
-	}
-	const { definition, notices } = previewImport(def, catalog)
-	const chatModel = chat.find((m) => m.id === definition.model.id)
-	if (!chatModel && !isByokCustomModelAllowed(definition.model.id, activeByok ?? new Set())) {
-		throw new OperationError('BAD_REQUEST', 'That chat model is not offered.')
-	}
-	const samplingIssue = samplingProblem({
-		modelId: definition.model.id,
-		label: chatModel?.label ?? definition.model.id,
-		contextWindow: chatModel?.contextWindow ?? null,
-		maxOutputTokens: chatModel?.maxOutputTokens ?? null,
-		sampling: definition.model.sampling,
-		providerOptions: definition.model.providerOptions,
-	})
-	if (samplingIssue) throw new OperationError('BAD_REQUEST', samplingIssue)
+	const { definition, notices } = previewImport(def, { chat: [...chat, ...extraChat], tts, stt })
+	const problem = await catalogProblem({ ...options, definition, catalog: offered })
+	if (problem) throw new OperationError('BAD_REQUEST', problem)
 	const problems = importMcpProblems(definition, { hareHosts: options.hareHosts })
 	if (problems.length > 0) throw new OperationError('BAD_REQUEST', problems[0])
 	return {
@@ -180,6 +161,9 @@ export const exportAgentOp = defineOperation({
 			organizationId: org.id,
 			agentId: input.agentId,
 		})
+		if (!row.definition) {
+			throw new OperationError('NOT_FOUND', 'This agent has no active definition version.')
+		}
 		const def = AgentDefinitionV1.parse(row.definition)
 		const envelope: ExportEnvelope = buildExport(def, { now: new Date() })
 		return {

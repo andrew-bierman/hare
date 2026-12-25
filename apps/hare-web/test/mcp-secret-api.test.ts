@@ -96,8 +96,6 @@ describe('MCP server secret HTTP routes', () => {
 				method: 'PUT',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
-					agentId: fx.agentId,
-					serverName: 'github',
 					headerName: 'Authorization',
 					secret: 'Bearer route-secret',
 				}),

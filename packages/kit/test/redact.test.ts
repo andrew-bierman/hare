@@ -34,4 +34,9 @@ describe('redact', () => {
 		const text = 'The build on main failed at step 3.'
 		expect(redact(text, [undefined, '', 'a'])).toBe(text)
 	})
+
+	it('handles repeated unclosed PEM headers in linear time', () => {
+		const text = '-----BEGIN  -----'.repeat(2000)
+		expect(redact(text)).toBe(text)
+	})
 })

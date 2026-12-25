@@ -1,6 +1,7 @@
 import { env, exports } from 'cloudflare:workers'
+import { addOrgProviderKey, createDb, revokeOrgProviderKey } from '@hare/data'
 import { describe, expect, it } from 'vitest'
-import { definition, seedAgent, seedBillingOrg, seedOrg } from './helpers'
+import { chargesOf, definition, seedAgent, seedBillingOrg, seedOrg } from './helpers'
 
 describe('hare-agents HTTP surface', () => {
 	it('cannot run an agent via direct HTTP request to hare-agents', async () => {
@@ -198,5 +199,111 @@ describe('HareAgents.runAgent Workers RPC', () => {
 			expect(res.status).toBe('BAD_REQUEST')
 			expect(res.message).toContain('no catalog price')
 		}
+	})
+
+	it('says why when the organization key was revoked, instead of failing', async () => {
+		const orgId = await seedBillingOrg({ balance: 1_000_000 })
+		const db = createDb(env.DB)
+		await addOrgProviderKey(db, {
+			organizationId: orgId,
+			provider: 'openai',
+			plaintext: 'sk-test-run-revoked',
+			kek: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=',
+		})
+		await revokeOrgProviderKey(db, { organizationId: orgId, provider: 'openai' })
+		const agentId = await seedAgent(
+			definition({ model: { id: 'openai/test-gpt', fallbackId: '@cf/test/fallback' } }),
+			'active',
+			orgId,
+		)
+		const res = await exports.default.runAgent({ orgId, agentId, userId: 'user-1', prompt: 'hi' })
+		expect(res).toMatchObject({ ok: false, status: 'BAD_REQUEST' })
+		if (!res.ok) expect(res.message).toMatch(/revoked/)
+	})
+
+	it('answers every overlapping run on one thread with its own refusal', async () => {
+		const orgId = await seedBillingOrg({ balance: 0 })
+		const agentId = await seedAgent(definition(), 'active', orgId)
+		const run = (prompt: string) =>
+			exports.default.runAgent({ orgId, agentId, userId: 'user-1', prompt, thread: 'main' })
+		const results = await Promise.all([run('one'), run('two')])
+		for (const res of results) expect(res).toMatchObject({ ok: false, status: 'PAYMENT_REQUIRED' })
+	})
+})
+
+describe('runAgent idempotency', () => {
+	it.each(['isolated', 'main'] as const)(
+		'runs and charges a repeated key once (%s thread)',
+		async (thread) => {
+			const agentId = await seedAgent()
+			const run = () =>
+				exports.default.runAgent({
+					orgId: 'org-1',
+					agentId,
+					userId: 'user-1',
+					prompt: 'Summarize this',
+					thread,
+					idempotencyKey: 'retry-me',
+				})
+			const [first, joined] = await Promise.all([run(), run()])
+			expect(first).toMatchObject({
+				ok: true,
+				result: { status: 'completed', text: 'Hello from Hare.' },
+			})
+			expect(joined).toEqual(first)
+			expect(await run()).toEqual(first)
+			expect(await chargesOf(agentId)).toHaveLength(1)
+		},
+	)
+
+	it('runs different keys, and runs without a key, separately', async () => {
+		const agentId = await seedAgent()
+		const run = (idempotencyKey?: string) =>
+			exports.default.runAgent({
+				orgId: 'org-1',
+				agentId,
+				userId: 'user-1',
+				prompt: 'hi',
+				thread: 'main',
+				...(idempotencyKey && { idempotencyKey }),
+			})
+		for (const key of ['a', 'b', undefined, undefined])
+			expect(await run(key)).toMatchObject({ ok: true })
+		expect(await chargesOf(agentId)).toHaveLength(4)
+	})
+
+	it('refuses a key reused with a different prompt', async () => {
+		const agentId = await seedAgent()
+		const run = (prompt: string) =>
+			exports.default.runAgent({
+				orgId: 'org-1',
+				agentId,
+				userId: 'user-1',
+				prompt,
+				idempotencyKey: 'same',
+			})
+		expect(await run('one')).toMatchObject({ ok: true })
+		expect(await run('two')).toMatchObject({ ok: false, status: 'CONFLICT' })
+		expect(await chargesOf(agentId)).toHaveLength(1)
+	})
+
+	it('frees the key when the run is refused, so it works once credits are added', async () => {
+		const orgId = await seedBillingOrg({ balance: 0 })
+		const agentId = await seedAgent(definition(), 'active', orgId)
+		const run = () =>
+			exports.default.runAgent({
+				orgId,
+				agentId,
+				userId: 'user-1',
+				prompt: 'hi',
+				idempotencyKey: 'after-top-up',
+			})
+		expect(await run()).toMatchObject({ ok: false, status: 'PAYMENT_REQUIRED' })
+		await env.DB.prepare(
+			'update org_billing set balance_micro_usd = 1000000 where organization_id = ?',
+		)
+			.bind(orgId)
+			.run()
+		expect(await run()).toMatchObject({ ok: true, result: { status: 'completed' } })
 	})
 })
