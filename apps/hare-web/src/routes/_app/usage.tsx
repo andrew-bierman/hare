@@ -1,3 +1,4 @@
+import { formatMicroUsd } from '@hare/kit/browser'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { type ColumnDef, flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table'
@@ -5,6 +6,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { ByokKeysCard, byokCredentialCount, isByokLedgerEntry } from '@/components/byok-keys'
+import { DailyBarChart } from '@/components/daily-bar-chart'
 import { type LedgerRow, LedgerList, Money } from '@/components/ledger-list'
 import { CapReset, LocalDateTime } from '@/components/local-time'
 import { PushNotificationsCard } from '@/components/push-notifications'
@@ -25,7 +27,12 @@ import {
 	TableRow,
 } from '@/components/ui/table'
 import { costSourceLabel, credentialLabel, ledgerEntryLabel } from '@/lib/ledger-labels'
-import { ledgerEntriesQuery, saveOrgTimezoneRequest, usageSummaryQuery } from '@/lib/usage'
+import {
+	dailySpendQuery,
+	ledgerEntriesQuery,
+	saveOrgTimezoneRequest,
+	usageSummaryQuery,
+} from '@/lib/usage'
 
 export const Route = createFileRoute('/_app/usage')({ component: UsagePage })
 
@@ -37,6 +44,7 @@ function UsagePage() {
 	const [page, setPage] = useState(0)
 	const queryClient = useQueryClient()
 	const summary = useQuery(usageSummaryQuery(orgId))
+	const daily = useQuery(dailySpendQuery(orgId))
 	const ledger = useQuery(ledgerEntriesQuery(orgId, { page, pageSize: PAGE_SIZE }))
 	const mode = summary.data?.mode
 	const updateTimezone = useMutation({
@@ -256,6 +264,20 @@ function UsagePage() {
 							</Card>
 						</div>
 
+						{daily.data?.days.some((day) => day.spendMicroUsd > 0) ? (
+							<DailyBarChart
+								title="Daily spend"
+								description={`Last ${daily.data.days.length} days (${daily.data.timeZone}, USD)`}
+								valueName="Spend"
+								data={daily.data.days.map((day) => ({
+									date: day.date,
+									value: day.spendMicroUsd,
+									label: formatMicroUsd(day.spendMicroUsd),
+								}))}
+								formatTick={formatMicroUsd}
+							/>
+						) : null}
+
 						<Card>
 							<CardHeader>
 								<CardTitle>Today&apos;s spend by agent</CardTitle>
@@ -315,8 +337,8 @@ function UsagePage() {
 					<CardHeader>
 						<CardTitle>Ledger entries</CardTitle>
 						<CardDescription>
-							Append-only journal for this organization. Grants are positive; charges are negative.
-							All amounts in USD (stored as integer micro-USD).
+							Every grant and charge for this organization, in USD. Grants are positive; charges are
+							negative.
 						</CardDescription>
 					</CardHeader>
 					<CardContent className="flex flex-col gap-4">

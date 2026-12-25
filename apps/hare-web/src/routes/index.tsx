@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { AppShell } from '@/components/app-shell'
 import { HomeDashboard } from '@/components/home-dashboard'
 import { LandingPage } from '@/components/landing-page'
+import { activityQuery } from '@/lib/activity'
 import { isPlatformAdminQuery } from '@/lib/admin'
 import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
 import { getLandingData } from '@/lib/landing'
@@ -21,6 +22,8 @@ export const Route = createFileRoute('/')({
 			const orgId = context.session.session.activeOrganizationId
 			if (orgId) {
 				await Promise.all([
+					// Prefetched, not ensured: Home still opens when activity cannot be read.
+					context.queryClient.prefetchQuery(activityQuery(orgId, 7)),
 					context.queryClient.ensureQueryData(usageSummaryQuery(orgId)),
 					context.queryClient.ensureQueryData(dailySpendQuery(orgId)),
 					context.queryClient.ensureQueryData(agentsQuery(orgId)),

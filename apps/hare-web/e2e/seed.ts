@@ -7,7 +7,13 @@
 // then claim members from the pool.
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createDb, grant, refreshCatalog } from '@hare/data'
-import { agents, agentVersions } from '@hare/data/schema'
+import {
+	agentRuns,
+	agentRunTools,
+	agents,
+	agentVersions,
+	agentWebhookEndpoints,
+} from '@hare/data/schema'
 import { parseCatalog, parseVoiceCatalog } from '@hare/kit'
 import { offeredTemplates, resolve } from '@hare/templates'
 import { makeSignature } from 'better-auth/crypto'
@@ -55,11 +61,13 @@ export async function seedAll() {
 		for (let i = 0; i < POOL_SIZE; i++) members.push(await seedMember(env))
 		const crowded = await seedMember(env, 'Crowded Member')
 		await seedAgents(env, crowded, CROWDED_AGENTS)
+		const busy = await seedMember(env, 'Busy Member')
+		await seedRuns(env, busy, await seedAgents(env, busy, 3))
 		const admin = await seedMember(env, 'Admin Member', true)
 		// Every member is new, so claims left by an earlier run are stale.
 		await rm(CLAIMS, { recursive: true, force: true })
 		await mkdir(CLAIMS, { recursive: true })
-		await writeFile(POOL, JSON.stringify({ members, crowded, admin }))
+		await writeFile(POOL, JSON.stringify({ members, crowded, busy, admin }))
 	} finally {
 		await dispose()
 	}
@@ -108,37 +116,95 @@ async function seedMember(
 async function seedAgents(env: Cloudflare.Env, member: Member, count: number) {
 	const template = offeredTemplates()[0]
 	const db = createDb(env.DB)
+	const ids = Array.from({ length: count }, () => `agent_${crypto.randomUUID()}`)
 	await db.batch(
-		Array.from({ length: count }, (_, i) => {
-			const name = `Seeded agent ${i + 1}`
-			const agentId = `agent_${crypto.randomUUID()}`
-			const versionId = `agv_${crypto.randomUUID()}`
-			return [
-				db.insert(agents).values({
-					id: agentId,
-					organizationId: member.orgId,
-					name,
-					templateId: template.id,
-					templateVersion: template.version,
-					activeVersionId: versionId,
-					createdBy: member.user.id,
-				}),
-				db.insert(agentVersions).values({
-					id: versionId,
-					agentId,
-					number: 1,
-					definition: resolve(template, { name }),
-					createdBy: member.user.id,
-				}),
-			] as const
-		}).flat() as [never, ...never[]],
+		ids
+			.map((agentId, i) => {
+				const name = `Seeded agent ${i + 1}`
+				const versionId = `agv_${crypto.randomUUID()}`
+				return [
+					db.insert(agents).values({
+						id: agentId,
+						organizationId: member.orgId,
+						name,
+						templateId: template.id,
+						templateVersion: template.version,
+						activeVersionId: versionId,
+						createdBy: member.user.id,
+					}),
+					db.insert(agentVersions).values({
+						id: versionId,
+						agentId,
+						number: 1,
+						definition: resolve(template, { name }),
+						createdBy: member.user.id,
+					}),
+				] as const
+			})
+			.flat() as [never, ...never[]],
 	)
+	return ids
+}
+
+/** A week of runs for the member's agents: one still going, one failed, two with tools, and a webhook. */
+async function seedRuns(env: Cloudflare.Env, member: Member, agentIds: string[]) {
+	const [first, second, third] = agentIds as [string, string, string]
+	const db = createDb(env.DB)
+	const now = Date.now()
+	const run = (
+		agentId: string,
+		minutesAgo: number,
+		seconds: number | null,
+		rest: Partial<typeof agentRuns.$inferInsert> = {},
+	) => {
+		const startedAt = new Date(now - minutesAgo * 60_000)
+		const endedAt = seconds === null ? null : new Date(startedAt.getTime() + seconds * 1_000)
+		return {
+			id: `${agentId}:${crypto.randomUUID()}`,
+			organizationId: member.orgId,
+			agentId,
+			trigger: 'chat' as const,
+			status: endedAt ? ('completed' as const) : ('running' as const),
+			model: '@cf/zai-org/glm-4.7-flash',
+			startedAt,
+			endedAt,
+			updatedAt: endedAt ?? new Date(now),
+			inputTokens: 1_800,
+			outputTokens: 420,
+			...rest,
+		}
+	}
+	const tools = run(first, 45, 38, { toolCalls: 6, toolFailures: 1 })
+	const runs = [
+		run(first, 1, null, { toolCalls: 2 }),
+		tools,
+		run(second, 90, 4, { trigger: 'webhook', status: 'error', outputTokens: 0 }),
+		...[1, 2, 3, 5, 6].map((days) =>
+			run(third, days * 1_440, 12, { trigger: 'schedule', inputTokens: days * 9_000 }),
+		),
+	]
+	for (const values of runs) await db.insert(agentRuns).values(values)
+	await db.insert(agentRunTools).values([
+		{ runId: tools.id, tool: 'web_search', calls: 2 },
+		{ runId: tools.id, server: 'github', tool: 'search_issues', calls: 4, failures: 1 },
+	])
+	await db.insert(agentWebhookEndpoints).values({
+		id: crypto.randomUUID(),
+		agentId: second,
+		organizationId: member.orgId,
+		targetUserId: member.user.id,
+		secretCiphertext: 'unused',
+		secretIv: 'unused',
+		lastReceivedAt: new Date(now - 90 * 60_000),
+		lastStatus: 'accepted',
+	})
 }
 
 async function readPool() {
 	return JSON.parse(await readFile(POOL, 'utf8')) as {
 		members: Member[]
 		crowded: Member
+		busy: Member
 		admin: Member
 	}
 }
@@ -167,4 +233,9 @@ export async function adminMember() {
 /** The member whose org already holds CROWDED_AGENTS agents. */
 export async function crowdedMember() {
 	return (await readPool()).crowded
+}
+
+/** The member whose agents have a week of runs, one of them still going. */
+export async function busyMember() {
+	return (await readPool()).busy
 }

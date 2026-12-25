@@ -93,11 +93,11 @@ export function AgentsPage() {
 											{templateTitle(agent.templateId)} · {modelLabel(agent.modelId)}
 										</ItemDescription>
 									</ItemContent>
-									<ItemActions>
-										<Badge variant={agent.status === 'active' ? 'secondary' : 'destructive'}>
-											{agent.status === 'active' ? 'Active' : 'Suspended'}
-										</Badge>
-									</ItemActions>
+									{agent.status === 'active' ? null : (
+										<ItemActions>
+											<Badge variant="destructive">Suspended</Badge>
+										</ItemActions>
+									)}
 								</Link>
 							</Item>
 						))}
