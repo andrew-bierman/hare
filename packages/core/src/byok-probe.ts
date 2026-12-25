@@ -3,7 +3,7 @@
 // never wait on it. The key is sent to the endpoint the key was saved for and nowhere else, and no
 // verdict or detail ever carries it.
 import type { ByokKeyVerdict } from '@hare/data'
-import { mcpUrlProblem } from '@hare/definition'
+import { byokApiStyle, mcpUrlProblem } from '@hare/definition'
 
 /** How long a provider may take to answer the probe before it counts as unreachable. */
 export const BYOK_PROBE_TIMEOUT_MS = 8000
@@ -30,24 +30,20 @@ export type ProviderFetch = (
 /** Shortest key worth sending anywhere; anything shorter is a typo, not a credential. */
 const MIN_KEY_LENGTH = 8
 
-/** Whether a custom base URL speaks the Anthropic API (the same test the runtime uses to pick a client). */
-function isAnthropicCompatible(options: { provider: string; baseUrl: string | null }): boolean {
-	if (options.provider === 'anthropic') return true
-	if (options.provider in BYOK_DEFAULT_BASE_URLS || !options.baseUrl) return false
-	return /\/anthropic(?:\/|$)/i.test(options.baseUrl)
-}
-
-/** The credential header each API family reads the key from. */
+/** The credential header each API family reads the key from (the same styles the runtime picks a client by). */
 function authHeaders(options: {
 	provider: string
 	apiKey: string
 	baseUrl: string | null
 }): Record<string, string> {
-	if (isAnthropicCompatible(options)) {
-		return { 'x-api-key': options.apiKey, 'anthropic-version': '2023-06-01' }
+	switch (byokApiStyle(options)) {
+		case 'anthropic':
+			return { 'x-api-key': options.apiKey, 'anthropic-version': '2023-06-01' }
+		case 'google':
+			return { 'x-goog-api-key': options.apiKey }
+		default:
+			return { authorization: `Bearer ${options.apiKey}` }
 	}
-	if (options.provider === 'google') return { 'x-goog-api-key': options.apiKey }
-	return { authorization: `Bearer ${options.apiKey}` }
 }
 
 /**

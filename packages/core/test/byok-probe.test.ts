@@ -39,6 +39,7 @@ describe('probeProviderKey', () => {
 			['openai', 'https://gateway.ai.cloudflare.com/v1/acct/gw/openai', 'authorization'],
 			['mygw', 'https://gateway.ai.cloudflare.com/v1/acct/gw/anthropic/v1', 'x-api-key'],
 			['anthropic', 'https://proxy.acme.dev/v1', 'x-api-key'],
+			['anthropic-team-b', 'https://api.anthropic.com/v1', 'x-api-key'],
 		] as const) {
 			const p = provider(200)
 			expect(

@@ -220,6 +220,54 @@ describe('BYOK provider-key HTTP routes', () => {
 		expect(await runTest()).toEqual({ ok: true })
 	})
 
+	it('saves any number of providers and gateways under names of the org’s own', async () => {
+		const fx = await seedFixture()
+		const api = createApi({ db, byokKek: randomKek(), principal: async () => fx.principal })
+		const base = `${BASE}/api/v1/orgs/${fx.orgId}/provider-keys`
+		const put = (provider: string, body: Record<string, unknown>) =>
+			api.handle(
+				new Request(`${base}/${provider}`, {
+					method: 'PUT',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ apiKey: `sk-${provider}-12345678`, ...body }),
+				}),
+			)
+		const gateways = [
+			'openai',
+			'anthropic',
+			'openai-eu',
+			'openrouter',
+			'litellm',
+			'acme.proxy_1',
+			...Array.from({ length: 12 }, (_, i) => `cfgateway-${i + 1}`),
+		]
+		for (const [i, provider] of gateways.entries()) {
+			const res = await put(provider, {
+				baseUrl: `https://gateway.ai.cloudflare.com/v1/acct/gw-${i}/openai`,
+			})
+			expect(res.status, provider).toBe(200)
+		}
+		const listed = await (await api.handle(new Request(base))).json<Array<{ provider: string }>>()
+		expect(listed.map((k) => k.provider).sort()).toEqual([...gateways].sort())
+
+		// A vendor needs no base URL; a provider of the org's own needs one, or a Hare-hosted gateway ID.
+		expect((await put('google', {})).status).toBe(200)
+		expect((await put('tern-routed', { gatewayId: 'tern' })).status).toBe(200)
+		const noEndpoint = await put('nowhere', {})
+		expect(noEndpoint.status).toBe(400)
+		expect(JSON.stringify(await noEndpoint.json())).toContain('needs a base URL')
+		// A name no model ID could start with is refused, with the reason.
+		for (const [name, reason] of [
+			['OpenRouter', 'lowercase'],
+			['custom-acme', 'custom- prefix'],
+			['dynamic', 'reserved'],
+		] as const) {
+			const res = await put(name, { baseUrl: 'https://gw.example.com/v1' })
+			expect(res.status, name).toBe(400)
+			expect(JSON.stringify(await res.json()), name).toContain(reason)
+		}
+	})
+
 	it('rotate on a missing key is 404 and test on a missing key reports missing', async () => {
 		const fx = await seedFixture()
 		const api = createApi({ db, byokKek: randomKek(), principal: async () => fx.principal })

@@ -206,7 +206,7 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 			{
 				title: 'Model',
 				footer:
-					'Workers AI and AI Gateway catalog models that call tools, priced from the live catalog. AI Gateway custom provider models (custom-<provider>/<model>) appear once the gateway account has a pricing rule for them; a model with no price is never offered. With a provider key (BYOK) saved for the organization, any model ID of that provider, or of your own gateway, can be entered as <provider>/<model>: it runs on your key and your provider bills its tokens. Changes apply from the next turn.',
+					'Workers AI and AI Gateway catalog models that call tools, priced from the live catalog. AI Gateway custom provider models (custom-<provider>/<model>) appear once the gateway account has a pricing rule for them; a model with no price is never offered. With a provider key (BYOK) saved for the organization, any model ID of that provider, or of your own gateway, can be entered as <provider>/<model>: it runs on your key, your provider bills its tokens and Hare does not. An organization can save any number of providers and gateways. Changes apply from the next turn.',
 				fields: [
 					{ path: 'model.id', label: 'Chat model', source: { kind: 'catalog', catalog: 'chat' } },
 					{ path: 'model.reasoningEffort', label: 'Reasoning effort', source: { kind: 'effort' } },

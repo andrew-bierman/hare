@@ -6,10 +6,10 @@ import {
 	BYOK_GATEWAY_PRESETS,
 	byokCredentialCount,
 	byokDeleteDescription,
-	byokFeeTotalMicroUsd,
 	byokKeyProblems,
 	ByokKeysCardView,
 	byokTestFeedback,
+	freeProviderName,
 	initialByokKeyForm,
 	isByokLedgerEntry,
 	redactByokKey,
@@ -81,6 +81,40 @@ describe('BYOK key form helpers', () => {
 				baseUrl: 'https://gateway.ai.cloudflare.com/v1/acct123/my-gateway/openai',
 			}).baseUrl,
 		).toBeNull()
+	})
+
+	it('adds another gateway beside a saved one instead of replacing its key', () => {
+		const saved = ['openrouter', 'cfgateway', 'cfgateway-2']
+		const own = { apiKey: 'sk-12345678', baseUrl: 'https://gw.example.com/v1' }
+		expect(freeProviderName('litellm', saved)).toBe('litellm')
+		expect(freeProviderName('openrouter', saved)).toBe('openrouter-2')
+		expect(freeProviderName('cfgateway', saved)).toBe('cfgateway-3')
+		// Adding under a saved name would replace that key: the form asks for another name.
+		expect(
+			byokKeyProblems({ ...own, provider: 'cfgateway', existingProviders: saved }).provider,
+		).toMatch(/already saved.*cfgateway-3/)
+		expect(
+			byokKeyProblems({ ...own, provider: 'cfgateway-3', existingProviders: saved }).provider,
+		).toBeNull()
+		// Rotating passes no saved names: the same name is the point.
+		expect(byokKeyProblems({ ...own, provider: 'cfgateway' }).provider).toBeNull()
+		expect(byokKeyProblems({ ...own, provider: 'custom-acme' }).provider).toMatch(/custom- prefix/)
+		expect(byokKeyProblems({ ...own, provider: 'dynamic' }).provider).toMatch(/reserved/)
+		// Any number of them, and a second key for a vendor under a name of its own.
+		for (const provider of ['openai-eu', 'acme.proxy_1', 'cfgateway-40']) {
+			expect(byokKeyProblems({ ...own, provider, existingProviders: saved })).toEqual({
+				provider: null,
+				apiKey: null,
+				gatewayId: null,
+				baseUrl: null,
+			})
+		}
+	})
+
+	it('says on the card that own keys are unlimited and not billed by Hare', () => {
+		const html = render({})
+		expect(html).toContain('Add as many provider keys and gateways of your own as you need')
+		expect(html).toContain('Hare does not bill model usage that runs on them')
 	})
 
 	it('says what a key test found, with the provider’s reason', () => {
@@ -242,17 +276,14 @@ describe('BYOK key card states', () => {
 
 describe('BYOK usage helpers', () => {
 	const entries = [
-		{ credential: 'byok', meter: 'byok_fee', microUsd: -1000 },
+		{ credential: 'byok', meter: 'byok_fee', microUsd: 0 },
 		{ credential: 'credits', meter: 'tokens', microUsd: -5000 },
-		{ credential: 'byok', meter: 'byok_fee', microUsd: -2000 },
+		{ credential: 'byok', meter: 'byok_fee', microUsd: 0 },
 	]
 	it('identifies byok credential / byok_fee entries', () => {
 		expect(isByokLedgerEntry(entries[0])).toBe(true)
 		expect(isByokLedgerEntry(entries[1])).toBe(false)
 		expect(byokCredentialCount(entries)).toBe(2)
-	})
-	it('sums only byok_fee charges', () => {
-		expect(byokFeeTotalMicroUsd(entries)).toBe(-3000)
 	})
 })
 

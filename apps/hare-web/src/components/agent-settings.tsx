@@ -2414,6 +2414,10 @@ export function ModelPicker({
 	const isCustomByok = !selected && isByokCustomModel(value, activeByokProviders)
 	// A model the catalog does not list can still run on the organization's own key for its provider.
 	const keyProvider = selected || !isModelId(value) ? null : byokProviderOf(value)
+	// A catalog model with a saved key for its provider runs on that key, not on credits.
+	const catalogProvider = selected ? byokProviderOf(selected.id) : null
+	const ownKeyProvider =
+		catalogProvider && activeByokProviders?.has(catalogProvider) ? catalogProvider : null
 	return (
 		<Field data-invalid={!selected && !isCustomByok}>
 			<FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -2502,11 +2506,14 @@ export function ModelPicker({
 				</PopoverContent>
 			</Popover>
 			{selected ? (
-				<FieldDescription>{chatDetails(selected)}</FieldDescription>
+				<FieldDescription>
+					{chatDetails(selected)}
+					{ownKeyProvider &&
+						` Runs on your ${ownKeyProvider} key: your provider bills it, Hare does not.`}
+				</FieldDescription>
 			) : isCustomByok ? (
 				<FieldDescription className="break-words">
-					Custom model on your {keyProvider} key. Your provider bills its tokens; Hare has no price
-					for it.
+					Custom model on your {keyProvider} key. Your provider bills its tokens; Hare does not.
 				</FieldDescription>
 			) : (
 				<FieldError className="break-words">

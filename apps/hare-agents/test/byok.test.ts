@@ -10,6 +10,7 @@ import {
 	type ByokKeyState,
 	vendorModelId,
 } from '../src/byok'
+import { byokApiStyle, byokProviderNameProblem, isByokVendor } from '@hare/definition'
 import { buildAIOptions, resolveGatewayId } from '../src/gateway'
 
 const ok = (apiKey: string): ByokKeyState => ({ status: 'ok', apiKey })
@@ -194,6 +195,44 @@ describe('buildVendorModel', () => {
 		}
 		expect(anthropicCompat.modelId).toBe('claude-compat')
 		expect(anthropicCompat.provider).toContain('anthropic')
+	})
+})
+
+describe('byokApiStyle and provider names', () => {
+	it('picks the API a provider’s endpoint speaks', () => {
+		for (const [provider, baseUrl, style] of [
+			['anthropic', null, 'anthropic'],
+			['openai', 'https://gateway.ai.cloudflare.com/v1/a/g/openai', 'openai'],
+			['google', null, 'google'],
+			['minimax', null, 'openai-compatible'],
+			['openrouter', 'https://openrouter.ai/api/v1', 'openai-compatible'],
+			['litellm', 'https://litellm.acme.dev/v1', 'openai-compatible'],
+			['cfgateway', 'https://gateway.ai.cloudflare.com/v1/a/g/openai', 'openai-compatible'],
+			['cfgateway-2', 'https://gateway.ai.cloudflare.com/v1/a/g/anthropic/v1', 'anthropic'],
+			['litellm-claude', 'https://litellm.acme.dev/anthropic', 'anthropic'],
+			// A second Anthropic key under a name of the org's own.
+			['anthropic-team-b', 'https://api.anthropic.com/v1', 'anthropic'],
+			// Not fooled by a host that merely mentions the vendor.
+			['proxy', 'https://anthropic.com.evil.example/v1', 'openai-compatible'],
+			['proxy', 'not a url', 'openai-compatible'],
+		] as const) {
+			expect(byokApiStyle({ provider, baseUrl }), `${provider} ${baseUrl}`).toBe(style)
+		}
+	})
+
+	it('accepts any name a model id can start with, and says why another cannot be saved', () => {
+		for (const name of ['anthropic', 'openrouter', 'cfgateway-12', 'acme.proxy_1', '9router']) {
+			expect(byokProviderNameProblem(name), name).toBeNull()
+			expect(byokProviderOf(`${name}/some/model`), name).toBe(name)
+		}
+		expect(byokProviderNameProblem('')).toMatch(/Enter a provider name/)
+		expect(byokProviderNameProblem('OpenRouter')).toMatch(/lowercase/)
+		expect(byokProviderNameProblem('my gateway')).toMatch(/lowercase/)
+		expect(byokProviderNameProblem('a'.repeat(65))).toMatch(/64 characters/)
+		expect(byokProviderNameProblem('dynamic')).toMatch(/reserved/)
+		expect(byokProviderNameProblem('custom-acme')).toMatch(/Save it as "acme"/)
+		expect(isByokVendor('openai')).toBe(true)
+		expect(isByokVendor('openai-eu')).toBe(false)
 	})
 })
 

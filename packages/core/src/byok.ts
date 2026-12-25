@@ -9,6 +9,7 @@ import {
 	testOrgProviderKey,
 	listOrgProviderKeys,
 } from '@hare/data'
+import { byokProviderNameProblem, isByokVendor } from '@hare/definition'
 import * as z from 'zod'
 import { probeProviderKey } from './byok-probe'
 import { defineOperation, OperationError } from './operation'
@@ -62,6 +63,24 @@ export type AddOrgProviderKeyInput = z.infer<typeof AddOrgProviderKeyInput>
 
 export const RotateOrgProviderKeyInput = AddOrgProviderKeyInput
 export type RotateOrgProviderKeyInput = z.infer<typeof RotateOrgProviderKeyInput>
+
+/**
+ * Why a new key cannot be saved, or null. An org saves as many providers and gateways as it likes, one
+ * key per name: a vendor, or any name of its own with the base URL of its gateway. The name must be one
+ * a model id can start with, and a provider of the org's own must say where its requests go.
+ */
+export function newProviderKeyProblem(input: {
+	provider: string
+	gatewayId?: string | null
+	baseUrl?: string | null
+}): string | null {
+	const problem = byokProviderNameProblem(input.provider)
+	if (problem) return problem
+	if (!isByokVendor(input.provider) && !input.baseUrl && !input.gatewayId) {
+		return 'A provider of your own needs a base URL: the endpoint of your gateway.'
+	}
+	return null
+}
 
 export const ListOrgProviderKeysOutput = z.array(OrgProviderKeyMetadataOutput)
 export type ListOrgProviderKeysOutput = z.infer<typeof ListOrgProviderKeysOutput>
@@ -130,7 +149,8 @@ export const listOrgProviderKeysOp = defineOperation({
 
 export const addOrgProviderKeyOp = defineOperation({
 	name: 'addOrgProviderKey',
-	summary: 'Add (or replace) an org’s BYOK key for a provider; plaintext is never returned',
+	summary:
+		'Add (or replace) an org’s BYOK key for a vendor or a provider/gateway of its own; any number of providers, one key per name; plaintext is never returned',
 	permission: { kind: 'org', roles: [...AGENT_ADMIN_ROLES] },
 	mutates: true,
 	http: { method: 'PUT', path: '/orgs/:orgId/provider-keys/:provider' },
@@ -139,6 +159,8 @@ export const addOrgProviderKeyOp = defineOperation({
 	run: async (ctx, input) => {
 		const orgId = requireOrg(ctx)
 		if (input.orgId !== orgId) throw new OperationError('FORBIDDEN', 'Organization mismatch.')
+		const problem = newProviderKeyProblem(input)
+		if (problem) throw new OperationError('BAD_REQUEST', problem)
 		return toOutput(
 			await addOrgProviderKey(ctx.db, {
 				organizationId: orgId,

@@ -4,12 +4,12 @@ import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import {
 	addOrgProviderKey,
-	byokFeeMicroUsd,
 	ByokKeyError,
 	type ByokKeyUnderTest,
-	chargeByokFee,
+	charge,
 	createDb,
 	deleteOrgProviderKey,
+	evaluateSpendGate,
 	getOrgProviderKey,
 	getOrgProviderKeyForRequest,
 	grant,
@@ -20,7 +20,7 @@ import {
 	testOrgProviderKey,
 } from '../src'
 import { organization } from '../src/auth-schema'
-import { ledgerEntries, orgProviderKeys } from '../src/schema'
+import { agents, ledgerEntries, orgBilling, orgProviderKeys } from '../src/schema'
 
 const db = createDb(env.DB)
 
@@ -335,47 +335,115 @@ describe('org_provider_keys', () => {
 	})
 })
 
-describe('byok_fee', () => {
-	it('computes max(floor, feeBps × estimated cost)', () => {
-		expect(byokFeeMicroUsd(100_000, { floorMicroUsd: 1_000, feeBps: 1_000 })).toBe(10_000)
-		expect(byokFeeMicroUsd(100, { floorMicroUsd: 1_000, feeBps: 1_000 })).toBe(1_000)
-		expect(byokFeeMicroUsd(0, { floorMicroUsd: 0, feeBps: 0 })).toBe(0)
-		expect(byokFeeMicroUsd(1, { floorMicroUsd: 0, feeBps: 1_000 })).toBe(1)
+describe('unlimited providers and gateways', () => {
+	it('keeps any number of providers per org, each with its own key and endpoint', async () => {
+		const orgId = await newOrg()
+		const names = [
+			'anthropic',
+			'openai',
+			'openai-eu',
+			'openrouter',
+			'litellm',
+			'acme.proxy_1',
+			...Array.from({ length: 30 }, (_, i) => `cfgateway-${i + 1}`),
+		]
+		for (const [i, provider] of names.entries()) {
+			await addOrgProviderKey(db, {
+				organizationId: orgId,
+				provider,
+				plaintext: `sk-key-number-${i}-abcd`,
+				kek: KEK,
+				baseUrl: `https://gw-${i}.example.com/v1`,
+			})
+		}
+		const listed = await listOrgProviderKeys(db, { organizationId: orgId })
+		expect(listed.map((k) => k.provider).sort()).toEqual([...names].sort())
+		for (const [i, provider] of names.entries()) {
+			expect(
+				await getOrgProviderKeyForRequest(db, { organizationId: orgId, provider, kek: KEK }),
+				provider,
+			).toEqual({
+				status: 'ok',
+				apiKey: `sk-key-number-${i}-abcd`,
+				gatewayId: null,
+				baseUrl: `https://gw-${i}.example.com/v1`,
+			})
+		}
+		// Deleting one leaves the rest.
+		await deleteOrgProviderKey(db, { organizationId: orgId, provider: 'cfgateway-7' })
+		expect(await listOrgProviderKeys(db, { organizationId: orgId })).toHaveLength(names.length - 1)
 	})
+})
 
-	it('charges a byok_fee entry with credential=byok and the estimated cost as base', async () => {
+describe('BYOK usage is recorded, never billed', () => {
+	it('posts a zero entry with credential=byok and leaves the balance alone', async () => {
 		const orgId = await newOrg()
 		await grant(db, { orgId, ref: `grant:${crypto.randomUUID()}`, microUsd: 100_000 })
-		expect(
-			await chargeByokFee(db, {
-				orgId,
-				ref: `${orgId}:t1:0:byok_fee`,
-				estimatedCostMicroUsd: 50_000,
-				floorMicroUsd: 1_000,
-				feeBps: 1_000,
-				model: 'anthropic/claude-sonnet-4-5',
-			}),
-		).toBe(true)
-		const [entry] = await db
-			.select()
-			.from(ledgerEntries)
-			.where(eq(ledgerEntries.ref, `${orgId}:t1:0:byok_fee`))
-		expect(entry).toMatchObject({
+		const ref = `${orgId}:t1:0:byok_fee`
+		const entry = {
+			orgId,
+			ref,
+			chargeMicroUsd: 0,
+			baseMicroUsd: 0,
+			meter: 'byok_fee' as const,
+			credential: 'byok' as const,
+			model: 'openrouter/anthropic/claude-sonnet-4',
+		}
+		expect(await charge(db, entry)).toBe(true)
+		const [row] = await db.select().from(ledgerEntries).where(eq(ledgerEntries.ref, ref))
+		expect(row).toMatchObject({
 			kind: 'charge',
 			meter: 'byok_fee',
 			credential: 'byok',
-			microUsd: -5_000,
-			baseMicroUsd: 50_000,
+			baseMicroUsd: 0,
 		})
+		expect(Math.abs(row.microUsd)).toBe(0)
+		const [billing] = await db.select().from(orgBilling).where(eq(orgBilling.organizationId, orgId))
+		expect(billing.balanceMicroUsd).toBe(100_000)
 		// Replay is a no-op.
+		expect(await charge(db, entry)).toBe(false)
+	})
+
+	it('refuses to bill, or to book a base cost for, usage on an org’s own key', async () => {
+		const orgId = await newOrg()
+		const entry = {
+			orgId,
+			meter: 'byok_fee' as const,
+			credential: 'byok' as const,
+		}
+		await expect(
+			charge(db, { ...entry, ref: `${orgId}:a`, chargeMicroUsd: 1, baseMicroUsd: 0 }),
+		).rejects.toThrow(/never billed/)
+		await expect(
+			charge(db, { ...entry, ref: `${orgId}:b`, chargeMicroUsd: 0, baseMicroUsd: 500 }),
+		).rejects.toThrow(/never billed/)
 		expect(
-			await chargeByokFee(db, {
-				orgId,
-				ref: `${orgId}:t1:0:byok_fee`,
-				estimatedCostMicroUsd: 50_000,
-				floorMicroUsd: 1_000,
-				feeBps: 1_000,
-			}),
-		).toBe(false)
+			await db.select().from(ledgerEntries).where(eq(ledgerEntries.organizationId, orgId)),
+		).toHaveLength(0)
+	})
+
+	it('lets an unbilled turn past the balance and both caps, but not past a suspension', async () => {
+		const orgId = await newOrg()
+		const agentId = `agent-${crypto.randomUUID()}`
+		await db.insert(orgBilling).values({ organizationId: orgId, dailyCapMicroUsd: 0 })
+		await db
+			.insert(agents)
+			.values({ id: agentId, organizationId: orgId, name: 'A', templateId: 'assistant' })
+		const gate = (unbilled: boolean) =>
+			evaluateSpendGate(db, { orgId, agentId, agentCapMicroUsd: 0, unbilled })
+		// No balance, org cap 0, agent cap 0.
+		expect(await gate(false)).toMatchObject({ action: 'refuse', refusal: { code: 'no_balance' } })
+		expect(await gate(true)).toEqual({ action: 'allow', downgraded: false })
+		await db.update(agents).set({ status: 'suspended' }).where(eq(agents.id, agentId))
+		expect(await gate(true)).toMatchObject({
+			action: 'refuse',
+			refusal: { code: 'agent_suspended' },
+		})
+		await db.update(agents).set({ status: 'active' }).where(eq(agents.id, agentId))
+		await db
+			.update(orgBilling)
+			.set({ status: 'suspended' })
+			.where(eq(orgBilling.organizationId, orgId))
+		expect(await gate(true)).toMatchObject({ action: 'refuse', refusal: { code: 'org_suspended' } })
 	})
 })

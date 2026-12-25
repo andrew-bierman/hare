@@ -3,7 +3,17 @@ import { addOrgProviderKey, createDb, deleteOrgProviderKey, revokeOrgProviderKey
 import { connectInstanceName } from '@hare/data/connect'
 import { getAgentByName } from 'agents'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { ask, chargesOf, connect, definition, done, seedAgent, seedOrg, sendChat } from './helpers'
+import {
+	ask,
+	chargesOf,
+	connect,
+	definition,
+	done,
+	seedAgent,
+	seedBillingOrg,
+	seedOrg,
+	sendChat,
+} from './helpers'
 import type { HareChat as TestHareChat } from './worker'
 
 const agent = (agentId: string) =>
@@ -215,6 +225,110 @@ describe('BYOK vendorKey request routing', () => {
 			/has no catalog price and cannot run turns\. Save a provider key \(BYOK\) for openrouter /,
 		)
 		expect(await chargesOf(agentId)).toHaveLength(0)
+	})
+
+	it('does not bill a BYOK turn even when the catalog lists a price for its model', async () => {
+		await addKey('anthropic', 'sk-ant-priced-own-key')
+		// anthropic/test-claude is priced in model_catalog: on credits this turn would cost money.
+		const agentId = await byokAgent('anthropic/test-claude')
+		const balance = async () =>
+			(
+				await env.DB.prepare(
+					'select balance_micro_usd as b from org_billing where organization_id = ?',
+				)
+					.bind(ORG)
+					.first<{ b: number }>()
+			)?.b
+		const before = await balance()
+		expect(await ask(agentId, 'hello')).toBe('Hello from Hare.')
+
+		const charges = await chargesOf(agentId)
+		expect(charges).toHaveLength(1)
+		expect(charges[0]).toMatchObject({
+			meter: 'byok_fee',
+			microUsd: 0,
+			baseMicroUsd: 0,
+			model: 'anthropic/test-claude',
+		})
+		expect(await balance()).toBe(before)
+	})
+
+	it('bills the same priced model to credits once the org has no key for it', async () => {
+		const agentId = await byokAgent('anthropic/test-claude')
+		expect(await ask(agentId, 'hello')).toBe('Hello from Hare.')
+		const charges = await chargesOf(agentId)
+		expect(charges).toHaveLength(1)
+		expect(charges[0].meter).toBe('tokens')
+		expect(charges[0].microUsd).toBeLessThan(0)
+	})
+
+	it('runs a BYOK turn for an org with no credits and a zero spend cap, and deducts nothing', async () => {
+		// No balance, an org cap of zero and an agent cap of zero: every credits turn would be refused.
+		const orgId = await seedBillingOrg({ balance: 0, dailyCap: 0 })
+		await addOrgProviderKey(createDb(env.DB), {
+			organizationId: orgId,
+			provider: 'openrouter',
+			plaintext: 'sk-or-v1-no-credits',
+			kek: KEK,
+			baseUrl: 'https://openrouter.ai/api/v1',
+		})
+		const own = definition({
+			model: {
+				id: 'openrouter/anthropic/claude-sonnet-4',
+				fallbackId: 'openrouter/anthropic/claude-sonnet-4',
+			},
+			limits: { dailyCapUsd: 0 },
+		})
+		const agentId = await seedAgent(own, 'active', orgId)
+		expect(await ask(agentId, 'hello')).toBe('Hello from Hare.')
+		expect(await ask(agentId, 'again')).toBe('Hello from Hare.')
+
+		const charges = await chargesOf(agentId)
+		expect(charges).toHaveLength(2)
+		for (const entry of charges) {
+			expect(entry).toMatchObject({ meter: 'byok_fee', microUsd: 0, baseMicroUsd: 0 })
+		}
+		const billing = await env.DB.prepare(
+			'select balance_micro_usd as balance from org_billing where organization_id = ?',
+		)
+			.bind(orgId)
+			.first<{ balance: number }>()
+		expect(billing?.balance).toBe(0)
+
+		// The same org's credits agent is still refused: only its own key is free of the gate.
+		const credits = await seedAgent(definition(), 'active', orgId)
+		const { ws, frames } = await connect(credits)
+		const { request } = sendChat(ws, 'hello')
+		const endIdx = await done(frames, request)
+		ws.close()
+		expect(frames.slice(0, endIdx + 1).some((f) => f.error)).toBe(true)
+		expect(await chargesOf(credits)).toHaveLength(0)
+	})
+
+	it('routes any number of the org’s own gateways, each by its own name', async () => {
+		const orgId = await seedBillingOrg({ balance: 0 })
+		const names = ['cfgateway', 'cfgateway-2', 'openrouter', 'litellm', 'acme.proxy_1']
+		for (const [i, name] of names.entries()) {
+			await addOrgProviderKey(createDb(env.DB), {
+				organizationId: orgId,
+				provider: name,
+				plaintext: `sk-own-gateway-${i}`,
+				kek: KEK,
+				baseUrl: `https://gateway.ai.cloudflare.com/v1/acct/gw-${i}/openai`,
+			})
+		}
+		for (const name of names) {
+			const model = `${name}/some/upstream-model`
+			const agentId = await seedAgent(
+				definition({ model: { id: model, fallbackId: model } }),
+				'active',
+				orgId,
+			)
+			expect(await ask(agentId, 'hello'), name).toBe('Hello from Hare.')
+			expect(await chargesOf(agentId), name).toMatchObject([
+				{ meter: 'byok_fee', microUsd: 0, baseMicroUsd: 0, model },
+			])
+		}
 	})
 
 	it('refuses an unpriced custom model ID when the org has no BYOK key for its provider', async () => {

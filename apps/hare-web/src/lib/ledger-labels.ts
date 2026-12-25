@@ -12,6 +12,8 @@ const METER_LABELS: Record<string, string> = {
 	web_search: 'Web search',
 	voice_sec: 'Voice',
 	compaction: 'Context summary',
+	// The meter's name predates the decision not to bill these: the entry is always zero.
+	byok_fee: 'Own provider key (not billed)',
 }
 
 const COST_SOURCE_LABELS: Record<string, string> = {
@@ -34,6 +36,7 @@ export function credentialLabel(options: {
 	credential: string | null
 	mode: string | undefined
 }): string | null {
+	if (options.credential === 'byok') return 'Your provider key'
 	if (options.credential !== 'credits') return options.credential
 	return options.mode === 'self' ? 'Self-hosted account' : 'Hare credits'
 }

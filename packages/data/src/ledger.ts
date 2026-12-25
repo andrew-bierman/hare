@@ -124,64 +124,11 @@ export async function charge(
 ): Promise<boolean> {
 	const { chargeMicroUsd, ...rest } = input
 	if (assertMicro(chargeMicroUsd) < 0) throw new RangeError('A charge must not be negative')
+	// Usage on the org's own provider key or gateway is recorded, never billed: its provider bills it.
+	if (input.credential === 'byok' && (chargeMicroUsd !== 0 || input.baseMicroUsd !== 0)) {
+		throw new RangeError('Usage on an org’s own provider key is never billed')
+	}
 	return post(db, { ...rest, kind: 'charge', microUsd: -chargeMicroUsd })
-}
-
-/** Placeholder BYOK fee floor (micro-USD) until the platform admin sets values (plan §6a). */
-export const DEFAULT_BYOK_FEE_FLOOR_MICRO_USD = 1_000
-/** Placeholder BYOK fee rate (basis points of the gateway-estimated cost) until set (plan §6a). */
-export const DEFAULT_BYOK_FEE_BPS = 1_000
-
-/** `max(floor, ceil(feeBps × estimatedCost / 10000))` — the platform fee for one BYOK step. */
-export function byokFeeMicroUsd(
-	estimatedCostMicroUsd: number,
-	options: { floorMicroUsd?: number; feeBps?: number } = {},
-): number {
-	const floor = assertMicro(
-		options.floorMicroUsd ?? DEFAULT_BYOK_FEE_FLOOR_MICRO_USD,
-		'BYOK fee floor',
-	)
-	const feeBps = assertMicro(options.feeBps ?? DEFAULT_BYOK_FEE_BPS, 'BYOK fee rate')
-	if (floor < 0) throw new RangeError('BYOK fee floor must not be negative')
-	if (feeBps < 0) throw new RangeError('BYOK fee rate must not be negative')
-	const estimated = assertMicro(estimatedCostMicroUsd, 'gateway-estimated cost')
-	if (estimated < 0) throw new RangeError('Gateway-estimated cost must not be negative')
-	return Math.max(floor, Math.ceil((estimated * feeBps) / 10_000))
-}
-
-/**
- * Charges one BYOK step: only the platform `byok_fee` (never token markup), recorded with
- * `credential = 'byok'` and `baseMicroUsd` set to the gateway-estimated cost the fee was computed from.
- */
-export async function chargeByokFee(
-	db: Db,
-	input: {
-		orgId: string
-		ref: string
-		/** Gateway-estimated cost of the step, in micro-USD, before the fee. */
-		estimatedCostMicroUsd: number
-		floorMicroUsd?: number
-		feeBps?: number
-		agentId?: string
-		parentAgentId?: string
-		userId?: string
-		turnId?: string
-		step?: number
-		model?: string
-		fallback?: boolean
-		gatewayLogId?: string
-		qty?: Record<string, number>
-		at?: Date
-	},
-): Promise<boolean> {
-	const { estimatedCostMicroUsd, floorMicroUsd, feeBps, ...rest } = input
-	return charge(db, {
-		...rest,
-		chargeMicroUsd: byokFeeMicroUsd(estimatedCostMicroUsd, { floorMicroUsd, feeBps }),
-		baseMicroUsd: estimatedCostMicroUsd,
-		meter: 'byok_fee',
-		credential: 'byok',
-	})
 }
 
 /** Adds credits. `ref` is `grant:{uuid}` minted by the admin form, so a double submit grants once. */
@@ -313,7 +260,8 @@ export type SpendGateDecision =
 
 /**
  * Evaluates the turn and step gate. Refuses when the org or agent is suspended, the balance is not positive,
- * or today's org spend has reached the org cap.
+ * or today's org spend has reached the org cap. An `unbilled` turn (its model runs on the org's own
+ * provider key or gateway) is refused only by suspension: it costs the org nothing here.
  *
  * For the agent's own cap:
  * - In `hard` mode (default), stops every turn once today's agent spend reaches `agentCapMicroUsd`.
@@ -341,6 +289,11 @@ export async function evaluateSpendGate(
 		pendingMicroUsd?: number
 		/** In `"self"` mode, skips the `no_balance` check while keeping suspension and daily caps. */
 		mode?: HareMode
+		/**
+		 * The turn's model runs on the org's own provider key or gateway, so hare bills nothing for it:
+		 * neither the balance nor a spend cap can refuse it. Suspension still does.
+		 */
+		unbilled?: boolean
 	},
 ): Promise<SpendGateDecision> {
 	const {
@@ -364,6 +317,7 @@ export async function evaluateSpendGate(
 	})
 	if (org?.status === 'suspended') return refuse('org_suspended')
 	if (agent?.status === 'suspended') return refuse('agent_suspended')
+	if (input.unbilled) return { action: 'allow', downgraded: false }
 	if (mode !== 'self' && (!org || org.balanceMicroUsd - pending <= 0)) return refuse('no_balance')
 	const timeZone = org && isTimeZone(org.timezone) ? org.timezone : 'UTC'
 	const since = dayStart(now, timeZone)
