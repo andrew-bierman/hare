@@ -50,12 +50,16 @@
 		}
 
 		private func follow() async {
-			let model = model
-			// Everything `render` reads from the model.
-			let changes = Observations { @MainActor in
-				(model.isSignedIn, model.agents, model.errorMessage)
-			}
-			for await _ in changes {
+			while !Task.isCancelled {
+				let (stream, continuation) = AsyncStream<Void>.makeStream()
+				withObservationTracking {
+					// Everything `render` reads from the model.
+					_ = (model.isSignedIn, model.agents, model.errorMessage)
+				} onChange: {
+					continuation.finish()
+				}
+				for await _ in stream {}
+				guard !Task.isCancelled else { break }
 				render()
 			}
 		}
