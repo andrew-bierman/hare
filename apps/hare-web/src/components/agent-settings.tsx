@@ -1905,7 +1905,6 @@ export function AgentSettingsForm({
 							}
 						/>
 					</TabsContent>
-					</TabsContent>
 				</Tabs>
 			)}
 
