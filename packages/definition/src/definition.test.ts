@@ -288,7 +288,7 @@ describe('AgentDefinitionV1', () => {
 		).toBe(false)
 	})
 
-	it('accepts Workers AI and AI Gateway catalog model ids only', () => {
+	it('accepts Workers AI and gateway model ids only', () => {
 		for (const id of [
 			'@cf/google/gemma-4-26b-a4b-it',
 			'@hf/meta/llama-3.1-8b',
@@ -296,6 +296,10 @@ describe('AgentDefinitionV1', () => {
 			'openai/gpt-4o',
 			'google/gemini-2.5-pro',
 			'openai/gpt-5:free',
+			// A customer's own gateway names its upstream models with more segments.
+			'openrouter/anthropic/claude-sonnet-4',
+			'openrouter/meta-llama/llama-3.3-70b-instruct:free',
+			'litellm/bedrock/anthropic.claude-3-5-sonnet-20240620-v1:0',
 		]) {
 			expect(isModelId(id), id).toBe(true)
 			expect(AgentDefinitionV1.safeParse({ ...minimal, model: { id } }).success, id).toBe(true)
@@ -306,7 +310,10 @@ describe('AgentDefinitionV1', () => {
 			'dynamic/my-route',
 			'@other/vendor/model',
 			'@cf/only-one',
-			'a/b/c',
+			'dynamic/my/route',
+			'a/b/c/d/e/f',
+			'a//b',
+			'a/b/',
 			'a/',
 			'/b',
 			'',

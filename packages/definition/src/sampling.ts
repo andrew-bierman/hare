@@ -37,6 +37,66 @@ export function byokProviderOf(modelId: string): ByokProvider | null {
 	return author.startsWith('custom-') ? author.slice('custom-'.length) || null : author
 }
 
+/** Vendors with an API of their own: a key for one needs no base URL. Any other provider is the org's own. */
+export const BYOK_VENDORS = ['anthropic', 'openai', 'google', 'minimax'] as const
+export type ByokVendor = (typeof BYOK_VENDORS)[number]
+
+export function isByokVendor(provider: string): provider is ByokVendor {
+	return (BYOK_VENDORS as readonly string[]).includes(provider)
+}
+
+const BYOK_PROVIDER_NAME = /^[a-z0-9][a-z0-9_.-]*$/
+export const BYOK_PROVIDER_NAME_MAX = 64
+
+/**
+ * Why a name cannot be saved as a BYOK provider, or null. An org may save as many providers and gateways
+ * as it likes, each under a name of its choosing; the only rule is that a model id can start with the
+ * name, since `<name>/<model>` is how an agent selects it (`byokProviderOf`).
+ */
+export function byokProviderNameProblem(name: string): string | null {
+	if (!name) return 'Enter a provider name.'
+	if (name.length > BYOK_PROVIDER_NAME_MAX) {
+		return `Provider name must be ${BYOK_PROVIDER_NAME_MAX} characters or fewer.`
+	}
+	if (!BYOK_PROVIDER_NAME.test(name)) {
+		return 'Use lowercase letters, digits, dots, dashes or underscores: model IDs start with this name.'
+	}
+	// `dynamic/*` is never a model id, and `custom-<name>/*` selects the provider saved as `<name>`.
+	if (name === 'dynamic') return '"dynamic" is reserved. Choose another name.'
+	if (name.startsWith('custom-')) {
+		return `Save it as "${name.slice('custom-'.length) || 'name'}": the custom- prefix belongs to the model ID.`
+	}
+	return null
+}
+
+/** The API a BYOK leg's endpoint speaks, which picks the client and where the key goes. */
+export type ByokApiStyle = 'anthropic' | 'openai' | 'google' | 'openai-compatible'
+
+/**
+ * The API style of a provider's endpoint. A vendor speaks its own API whatever the base URL. An org's own
+ * provider is OpenAI-compatible (chat completions) unless its base URL is Anthropic's API or has an
+ * `/anthropic` path, as Cloudflare AI Gateway and LiteLLM name their Anthropic-compatible routes.
+ */
+export function byokApiStyle(options: { provider: string; baseUrl?: string | null }): ByokApiStyle {
+	const { provider } = options
+	if (provider === 'anthropic' || provider === 'openai' || provider === 'google') return provider
+	if (provider === 'minimax') return 'openai-compatible'
+	const baseUrl = options.baseUrl?.trim()
+	if (!baseUrl) return 'openai-compatible'
+	let url: URL
+	try {
+		url = new URL(baseUrl)
+	} catch {
+		return 'openai-compatible'
+	}
+	const host = url.hostname.toLowerCase()
+	const anthropic =
+		host === 'anthropic.com' ||
+		host.endsWith('.anthropic.com') ||
+		/\/anthropic(?:\/|$)/i.test(url.pathname)
+	return anthropic ? 'anthropic' : 'openai-compatible'
+}
+
 /** Effective prompt-caching mode for a model and session-affinity setting. */
 export const PROMPT_CACHING_MODES = [
 	'replica-affinity',

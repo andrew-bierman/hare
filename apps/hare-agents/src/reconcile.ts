@@ -15,13 +15,14 @@ export interface AnalyticsSecrets {
 const QUERY = `query ($accountTag: string!, $gateway: string!, $start: Time!, $end: Time!) {
 	viewer { accounts(filter: { accountTag: $accountTag }) {
 		aiGatewayRequestsAdaptiveGroups(limit: 10000, filter: { gateway: $gateway, datetime_geq: $start, datetime_lt: $end }) {
-			sum { cost } dimensions { org: metadataValue(key: "org") }
+			sum { cost } dimensions { org: metadataValue(key: "org") credential: metadataValue(key: "credential") }
 		}
 	} }
 }`
 
 /**
- * AI Gateway's cost (USD, parsed exactly to micro-USD) per org for [start, end), or null when the secrets are
+ * AI Gateway's cost (USD, parsed exactly to micro-USD) per org for [start, end), leaving out requests that
+ * ran on an org's own provider key (`credential` metadata `byok`), or null when the secrets are
  * not set. Throws on an API error so the run records the gateway as unchecked.
  */
 async function gatewayCostsByOrg(options: {
@@ -55,7 +56,7 @@ async function gatewayCostsByOrg(options: {
 				accounts?: Array<{
 					aiGatewayRequestsAdaptiveGroups?: Array<{
 						sum?: { cost?: number }
-						dimensions?: { org?: string }
+						dimensions?: { org?: string; credential?: string }
 					}>
 				}>
 			}
@@ -67,7 +68,8 @@ async function gatewayCostsByOrg(options: {
 	const costs = new Map<string, number>()
 	for (const group of body.data?.viewer?.accounts?.[0]?.aiGatewayRequestsAdaptiveGroups ?? []) {
 		const org = group.dimensions?.org
-		if (!org) continue
+		// Requests on an org's own provider key cost hare nothing and are booked at zero in the ledger.
+		if (!org || group.dimensions?.credential === 'byok') continue
 		costs.set(org, (costs.get(org) ?? 0) + estimateToMicroUsd(group.sum?.cost ?? 0))
 	}
 	return costs

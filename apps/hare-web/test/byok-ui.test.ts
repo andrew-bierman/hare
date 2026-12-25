@@ -4,11 +4,13 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ModelPicker, VoiceModelField } from '../src/components/agent-settings'
 import {
+	BYOK_GATEWAY_PRESETS,
 	byokCredentialCount,
 	byokDeleteDescription,
-	byokFeeTotalMicroUsd,
 	byokKeyProblems,
 	ByokKeysCardView,
+	byokTestFeedback,
+	freeProviderName,
 	initialByokKeyForm,
 	isByokLedgerEntry,
 	redactByokKey,
@@ -50,6 +52,107 @@ describe('BYOK key form helpers', () => {
 			gatewayId: null,
 			baseUrl: null,
 		})
+	})
+
+	it('asks for a base URL for a provider of the customer’s own, and a model-ID-safe name', () => {
+		const own = { provider: 'openrouter', apiKey: 'sk-or-12345678' }
+		expect(byokKeyProblems(own).baseUrl).toMatch(/needs a base URL/)
+		expect(byokKeyProblems({ ...own, baseUrl: 'https://openrouter.ai/api/v1' }).baseUrl).toBeNull()
+		// A gateway on the deployment's own account is the other way to route a custom provider.
+		expect(byokKeyProblems({ ...own, gatewayId: 'tern' }).baseUrl).toBeNull()
+		// A known vendor has a standard API, so it needs neither.
+		expect(byokKeyProblems({ provider: 'openai', apiKey: 'sk-12345678' }).baseUrl).toBeNull()
+		expect(byokKeyProblems({ ...own, provider: 'OpenRouter' }).provider).toMatch(/lowercase/)
+		expect(byokKeyProblems({ ...own, provider: 'my gateway' }).provider).toMatch(/lowercase/)
+		for (const preset of BYOK_GATEWAY_PRESETS) {
+			const problems = byokKeyProblems({
+				...own,
+				provider: preset.provider,
+				baseUrl: preset.baseUrl,
+			})
+			expect(problems.provider, preset.label).toBeNull()
+			// A preset with placeholders cannot be saved until they are filled in.
+			if (/[<>]/.test(preset.baseUrl)) expect(problems.baseUrl).toMatch(/placeholders/)
+			else expect(problems.baseUrl).toBeNull()
+		}
+		expect(
+			byokKeyProblems({
+				...own,
+				provider: 'cfgateway',
+				baseUrl: 'https://gateway.ai.cloudflare.com/v1/acct123/my-gateway/openai',
+			}).baseUrl,
+		).toBeNull()
+	})
+
+	it('adds another gateway beside a saved one instead of replacing its key', () => {
+		const saved = ['openrouter', 'cfgateway', 'cfgateway-2']
+		const own = { apiKey: 'sk-12345678', baseUrl: 'https://gw.example.com/v1' }
+		expect(freeProviderName('litellm', saved)).toBe('litellm')
+		expect(freeProviderName('openrouter', saved)).toBe('openrouter-2')
+		expect(freeProviderName('cfgateway', saved)).toBe('cfgateway-3')
+		// Adding under a saved name would replace that key: the form asks for another name.
+		expect(
+			byokKeyProblems({ ...own, provider: 'cfgateway', existingProviders: saved }).provider,
+		).toMatch(/already saved.*cfgateway-3/)
+		expect(
+			byokKeyProblems({ ...own, provider: 'cfgateway-3', existingProviders: saved }).provider,
+		).toBeNull()
+		// Rotating passes no saved names: the same name is the point.
+		expect(byokKeyProblems({ ...own, provider: 'cfgateway' }).provider).toBeNull()
+		expect(byokKeyProblems({ ...own, provider: 'custom-acme' }).provider).toMatch(/custom- prefix/)
+		expect(byokKeyProblems({ ...own, provider: 'dynamic' }).provider).toMatch(/reserved/)
+		// Any number of them, and a second key for a vendor under a name of its own.
+		for (const provider of ['openai-eu', 'acme.proxy_1', 'cfgateway-40']) {
+			expect(byokKeyProblems({ ...own, provider, existingProviders: saved })).toEqual({
+				provider: null,
+				apiKey: null,
+				gatewayId: null,
+				baseUrl: null,
+			})
+		}
+	})
+
+	it('says on the card that own keys are unlimited and not billed by Hare', () => {
+		const html = render({})
+		expect(html).toContain('Add as many provider keys and gateways of your own as you need')
+		expect(html).toContain('Hare does not bill model usage that runs on them')
+	})
+
+	it('says what a key test found, with the provider’s reason', () => {
+		expect(byokTestFeedback('openai', { ok: true })).toEqual({
+			kind: 'success',
+			message: 'Key for openai works.',
+		})
+		expect(
+			byokTestFeedback('openai', {
+				ok: false,
+				reason: 'invalid',
+				detail: 'api.openai.com refused the key (HTTP 401).',
+			}),
+		).toEqual({
+			kind: 'error',
+			message: 'The openai key was refused. api.openai.com refused the key (HTTP 401).',
+		})
+		expect(
+			byokTestFeedback('openrouter', {
+				ok: false,
+				reason: 'unreachable',
+				detail: 'openrouter.ai did not answer.',
+			}).message,
+		).toBe(
+			'Could not check the openrouter key: its endpoint is unreachable. openrouter.ai did not answer.',
+		)
+		expect(byokTestFeedback('openai', { ok: false, reason: 'revoked' }).message).toBe(
+			'Key for openai is revoked.',
+		)
+	})
+
+	it('tells a Hare-hosted gateway ID apart from a base URL, and offers own-gateway presets', () => {
+		const html = render({})
+		expect(html).toContain('Hare-hosted AI Gateway ID (optional)')
+		expect(html).toContain('For a gateway on your own account, use Base URL')
+		expect(html).toContain('data-byok-gateway-presets')
+		for (const preset of BYOK_GATEWAY_PRESETS) expect(html).toContain(`>${preset.label}</button>`)
 	})
 
 	it('starts and resets to a form without a key', () => {
@@ -174,17 +277,14 @@ describe('BYOK key card states', () => {
 
 describe('BYOK usage helpers', () => {
 	const entries = [
-		{ credential: 'byok', meter: 'byok_fee', microUsd: -1000 },
+		{ credential: 'byok', meter: 'byok_fee', microUsd: 0 },
 		{ credential: 'credits', meter: 'tokens', microUsd: -5000 },
-		{ credential: 'byok', meter: 'byok_fee', microUsd: -2000 },
+		{ credential: 'byok', meter: 'byok_fee', microUsd: 0 },
 	]
 	it('identifies byok credential / byok_fee entries', () => {
 		expect(isByokLedgerEntry(entries[0])).toBe(true)
 		expect(isByokLedgerEntry(entries[1])).toBe(false)
 		expect(byokCredentialCount(entries)).toBe(2)
-	})
-	it('sums only byok_fee charges', () => {
-		expect(byokFeeTotalMicroUsd(entries)).toBe(-3000)
 	})
 })
 
@@ -212,6 +312,13 @@ describe('BYOK custom model picker helpers', () => {
 		expect(customModelCandidate('@cf/meta/llama-3.1-8b-instruct', catalog)).toBeNull()
 		expect(customModelCandidate('no-slash', catalog)).toBeNull()
 		expect(customModelCandidate('dynamic/foo', catalog)).toBeNull()
+		// A model of the customer's own gateway keeps the upstream's own slashes.
+		expect(customModelCandidate('openrouter/anthropic/claude-sonnet-4', catalog)).toBe(
+			'openrouter/anthropic/claude-sonnet-4',
+		)
+		expect(isByokCustomModel('openrouter/anthropic/claude-sonnet-4', new Set(['openrouter']))).toBe(
+			true,
+		)
 	})
 
 	it('validates BYOK-backed custom models against active org providers', () => {

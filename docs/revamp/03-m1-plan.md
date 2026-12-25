@@ -407,11 +407,16 @@ Workers AI models (`@cf/…`) are Cloudflare's own and cannot take a customer ke
 
 ### Billing
 
-- A BYOK step is charged a `byok_fee`, not token markup: `max(floor, fee_bps × gateway-estimated cost)`, with the
-  floor and rate set per org by the platform admin **[Andrew to set values]**. The gateway still estimates cost for
-  known models, so the fee and the reconcile job have a number to use.
-- The org still needs a positive balance (the fee is debited), and caps apply to the fees. Entries record
-  `credential = byok`.
+- **Decided (Andrew, PR #576): Hare does not bill usage on an org's own provider key or gateway.** A BYOK step is
+  recorded as a ledger entry with meter `byok_fee`, `credential = byok` and zero charge and base, whether or not
+  the catalog lists a price for its model; the ledger refuses a non-zero entry with that credential. There is no
+  platform fee, floor or rate.
+- A turn whose model runs on the org's own key is not gated on the balance or a spend cap (suspension still
+  applies). What Hare itself pays for inside such a turn is still gated and charged to credits: web search, voice,
+  and a compaction summary on a credits model.
+- An org may save any number of providers and gateways, one key per name: the four vendors, or a name of its own
+  with a base URL (OpenRouter, LiteLLM, a Cloudflare AI Gateway on its own account, any OpenAI- or
+  Anthropic-compatible endpoint). An agent selects one with a `<name>/<model>` model id.
 - `vendorKey` belongs to the model it is set on, so a fallback leg without a key (for example Workers AI) is charged
   as an ordinary credits step with `fallback = true`. The UI says which credential paid each step (L9).
 
@@ -720,9 +725,8 @@ Gateway, and A5's explicit test list including fast-check properties.
 
 - Launch offers only priced Workers AI models from the live catalog (A3). Default model: the cheapest priced
   tool-calling Workers AI model, fallback Gemma (unchanged).
-- Gateway catalog models and per-org BYOK arrive together in A9, after A5 (§6a). BYOK pays a platform fee instead of
-  token markup.
-- **Still open:** the markup value (`markup_bps`; 1.25× is the placeholder) and the BYOK fee floor and rate.
+- Gateway catalog models and per-org BYOK arrive together in A9, after A5 (§6a). BYOK usage is not billed (§6a).
+- **Still open:** the markup value (`markup_bps`; 1.25× is the placeholder).
 
 ### 4. Who chats with an org's agents
 

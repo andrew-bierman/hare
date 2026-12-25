@@ -214,7 +214,7 @@ export function chatErrorText(message: string | undefined): string {
 		case 'provider':
 			return 'The upstream model provider returned an error. Try again in a moment.'
 		case 'model-unavailable':
-			return "This agent's model is no longer available. Choose another model in the agent's settings."
+			return "This agent's model is not available. Choose another model in the agent's settings, or save a provider key (BYOK) for it on the Usage page."
 		case 'unknown':
 			break
 	}

@@ -2,9 +2,10 @@
 // Reuses the spend gate with origin `'api'` (obeys daily caps, credit balance, and suspension)
 // before invoking the configured agent runner.
 import { evaluateSpendGate, loadAgentTurn, type RefusalCode } from '@hare/data'
-import { parseDefinition } from '@hare/definition'
+import { byokProviderOf, parseDefinition } from '@hare/definition'
 import { effectiveEventCeilingUsd, estimateToMicroUsd } from '@hare/kit'
 import { z } from 'zod'
+import { activeByokProvidersForOrg } from './byok-models'
 import { defineOperation, OperationError, type OperationErrorStatus } from './operation'
 
 export const RunAgentBodyInput = z.object({
@@ -62,7 +63,12 @@ export const runAgentOp = defineOperation({
 		}
 
 		const def = parseDefinition(row.definition)
+		// A model on the org's own provider key or gateway is not billed, so the run is not gated on spend.
+		const provider = byokProviderOf(def.model.id)
+		const unbilled =
+			provider !== null && (await activeByokProvidersForOrg(ctx.db, org.id)).has(provider)
 		const decision = await evaluateSpendGate(ctx.db, {
+			unbilled,
 			orgId: org.id,
 			agentId: row.agentId,
 			agentCapMicroUsd: estimateToMicroUsd(def.limits.dailyCapUsd),

@@ -16,6 +16,26 @@ function randomKek() {
 	return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
 }
 
+/** Stands in for the provider: records what the key probe asked, and answers as told. */
+function stubProvider(answer: () => Response) {
+	const calls: Array<{ url: string; method: string; key: string | null; redirect: string }> = []
+	const stub: NonNullable<Parameters<typeof createApi>[0]['fetch']> = async (url, init) => {
+		const { headers } = init
+		calls.push({
+			url,
+			method: init.method,
+			key:
+				headers['x-api-key'] ??
+				headers['x-goog-api-key'] ??
+				headers.authorization?.replace(/^Bearer /, '') ??
+				null,
+			redirect: init.redirect,
+		})
+		return answer()
+	}
+	return { calls, fetch: stub }
+}
+
 async function seedFixture() {
 	const id = crypto.randomUUID().slice(0, 8)
 	const userId = `u_${id}`
@@ -69,7 +89,13 @@ describe('BYOK provider-key HTTP routes', () => {
 
 	it('adds, lists, tests, rotates and deletes without leaking plaintext', async () => {
 		const fx = await seedFixture()
-		const api = createApi({ db, byokKek: randomKek(), principal: async () => fx.principal })
+		const probe = stubProvider(() => new Response('{"data":[]}'))
+		const api = createApi({
+			db,
+			byokKek: randomKek(),
+			principal: async () => fx.principal,
+			fetch: probe.fetch,
+		})
 		const base = `${BASE}/api/v1/orgs/${fx.orgId}/provider-keys`
 		const secret = 'sk-byok-secret-1234abcd'
 
@@ -119,6 +145,13 @@ describe('BYOK provider-key HTTP routes', () => {
 		const test = await api.handle(new Request(`${base}/anthropic/test`, { method: 'POST' }))
 		expect(test.status).toBe(200)
 		expect(await test.json()).toEqual({ ok: true })
+		// The test asks the saved base URL's model list, with the key in the provider's own header.
+		expect(probe.calls).toEqual([
+			{ url: 'https://api.minimax.io/v1/models', method: 'GET', key: secret, redirect: 'manual' },
+		])
+		expect(
+			(await (await api.handle(new Request(base))).json<Array<{ verifiedAt: string }>>())[0],
+		).toMatchObject({ verifiedAt: expect.any(String) })
 
 		const rotated = await api.handle(
 			new Request(`${base}/anthropic/rotate`, {
@@ -136,6 +169,103 @@ describe('BYOK provider-key HTTP routes', () => {
 
 		const after = await api.handle(new Request(base))
 		expect(await after.json()).toEqual([])
+	})
+
+	it('reports a key the provider refuses as invalid and a gateway that does not answer as unreachable', async () => {
+		const fx = await seedFixture()
+		let answer: () => Response = () => new Response('{"error":"bad key"}', { status: 401 })
+		const probe = stubProvider(() => answer())
+		const api = createApi({
+			db,
+			byokKek: randomKek(),
+			principal: async () => fx.principal,
+			fetch: probe.fetch,
+		})
+		const base = `${BASE}/api/v1/orgs/${fx.orgId}/provider-keys`
+		const secret = 'sk-or-v1-gateway-key-7777'
+		const gateway = 'https://gateway.ai.cloudflare.com/v1/acct123/my-gateway/openai'
+		const add = await api.handle(
+			new Request(`${base}/mygateway`, {
+				method: 'PUT',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ apiKey: secret, baseUrl: gateway }),
+			}),
+		)
+		expect(add.status).toBe(200)
+		const runTest = async () => {
+			const res = await api.handle(new Request(`${base}/mygateway/test`, { method: 'POST' }))
+			expect(res.status).toBe(200)
+			const text = await res.text()
+			expect(text).not.toContain(secret)
+			return JSON.parse(text) as { ok: boolean; reason?: string; detail?: string }
+		}
+
+		expect(await runTest()).toEqual({
+			ok: false,
+			reason: 'invalid',
+			detail: 'gateway.ai.cloudflare.com refused the key (HTTP 401).',
+		})
+		expect(probe.calls.at(-1)).toMatchObject({ url: `${gateway}/models`, key: secret })
+
+		answer = () => {
+			throw new TypeError('network down')
+		}
+		expect(await runTest()).toEqual({
+			ok: false,
+			reason: 'unreachable',
+			detail: 'gateway.ai.cloudflare.com did not answer.',
+		})
+
+		answer = () => new Response('{"data":[]}')
+		expect(await runTest()).toEqual({ ok: true })
+	})
+
+	it('saves any number of providers and gateways under names of the org’s own', async () => {
+		const fx = await seedFixture()
+		const api = createApi({ db, byokKek: randomKek(), principal: async () => fx.principal })
+		const base = `${BASE}/api/v1/orgs/${fx.orgId}/provider-keys`
+		const put = (provider: string, body: Record<string, unknown>) =>
+			api.handle(
+				new Request(`${base}/${provider}`, {
+					method: 'PUT',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ apiKey: `sk-${provider}-12345678`, ...body }),
+				}),
+			)
+		const gateways = [
+			'openai',
+			'anthropic',
+			'openai-eu',
+			'openrouter',
+			'litellm',
+			'acme.proxy_1',
+			...Array.from({ length: 12 }, (_, i) => `cfgateway-${i + 1}`),
+		]
+		for (const [i, provider] of gateways.entries()) {
+			const res = await put(provider, {
+				baseUrl: `https://gateway.ai.cloudflare.com/v1/acct/gw-${i}/openai`,
+			})
+			expect(res.status, provider).toBe(200)
+		}
+		const listed = await (await api.handle(new Request(base))).json<Array<{ provider: string }>>()
+		expect(listed.map((k) => k.provider).sort()).toEqual([...gateways].sort())
+
+		// A vendor needs no base URL; a provider of the org's own needs one, or a Hare-hosted gateway ID.
+		expect((await put('google', {})).status).toBe(200)
+		expect((await put('tern-routed', { gatewayId: 'tern' })).status).toBe(200)
+		const noEndpoint = await put('nowhere', {})
+		expect(noEndpoint.status).toBe(400)
+		expect(JSON.stringify(await noEndpoint.json())).toContain('needs a base URL')
+		// A name no model ID could start with is refused, with the reason.
+		for (const [name, reason] of [
+			['OpenRouter', 'lowercase'],
+			['custom-acme', 'custom- prefix'],
+			['dynamic', 'reserved'],
+		] as const) {
+			const res = await put(name, { baseUrl: 'https://gw.example.com/v1' })
+			expect(res.status, name).toBe(400)
+			expect(JSON.stringify(await res.json()), name).toContain(reason)
+		}
 	})
 
 	it('rotate on a missing key is 404 and test on a missing key reports missing', async () => {

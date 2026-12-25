@@ -317,12 +317,29 @@ export async function deleteOrgProviderKey(
 }
 
 export type ByokKeyTestResult =
-	{ ok: true } | { ok: false; reason: 'missing' | 'revoked' | 'invalid' | 'decrypt_failed' }
+	| { ok: true }
+	| { ok: false; reason: 'missing' | 'revoked' | 'decrypt_failed' }
+	| { ok: false; reason: 'invalid' | 'unreachable'; detail?: string }
+
+/** The stored key and where it is used, as handed to a provider check. Never persisted or returned. */
+export interface ByokKeyUnderTest {
+	apiKey: string
+	baseUrl: string | null
+	gatewayId: string | null
+}
 
 /**
- * Validates the stored key against the provider via `validate` (e.g. a provider ping) without
- * persisting plaintext: the decrypted key is passed to `validate` and discarded. A successful
- * test stamps `verifiedAt`; a failed one clears it. Never returns the plaintext.
+ * What a provider check concluded: the key works, the provider refused it, or the provider could not be
+ * asked (so nothing was learned about the key). `detail` is shown to an admin and must not hold the key.
+ */
+export type ByokKeyVerdict =
+	{ status: 'valid' } | { status: 'invalid' | 'unreachable'; detail?: string }
+
+/**
+ * Validates the stored key against the provider via `validate` (a provider ping) without persisting
+ * plaintext: the decrypted key is passed to `validate` and discarded. A key the provider accepts stamps
+ * `verifiedAt` and one it refuses clears it; an unreachable provider (or a check that throws) leaves it as
+ * it was. Never returns the plaintext.
  */
 export async function testOrgProviderKey(
 	db: Db,
@@ -330,7 +347,7 @@ export async function testOrgProviderKey(
 		organizationId: string
 		provider: string
 		kek: string
-		validate: (apiKey: string) => Promise<boolean> | boolean
+		validate: (key: ByokKeyUnderTest) => Promise<ByokKeyVerdict> | ByokKeyVerdict
 		now?: Date
 	},
 ): Promise<ByokKeyTestResult> {
@@ -349,23 +366,32 @@ export async function testOrgProviderKey(
 	} catch {
 		return { ok: false, reason: 'decrypt_failed' }
 	}
-	let valid = false
+	let verdict: ByokKeyVerdict
 	try {
-		valid = await options.validate(plaintext)
+		verdict = await options.validate({
+			apiKey: plaintext,
+			baseUrl: row.baseUrl,
+			gatewayId: row.gatewayId,
+		})
 	} catch {
-		valid = false
+		verdict = { status: 'unreachable' }
+	}
+	if (verdict.status === 'unreachable') {
+		return { ok: false, reason: 'unreachable', ...(verdict.detail && { detail: verdict.detail }) }
 	}
 	const now = options.now ?? new Date()
 	await db
 		.update(orgProviderKeys)
-		.set({ verifiedAt: valid ? now : null, updatedAt: now })
+		.set({ verifiedAt: verdict.status === 'valid' ? now : null, updatedAt: now })
 		.where(
 			and(
 				eq(orgProviderKeys.organizationId, options.organizationId),
 				eq(orgProviderKeys.provider, provider),
 			),
 		)
-	return valid ? { ok: true } : { ok: false, reason: 'invalid' }
+	return verdict.status === 'valid'
+		? { ok: true }
+		: { ok: false, reason: 'invalid', ...(verdict.detail && { detail: verdict.detail }) }
 }
 
 export type ByokKeyResolution =

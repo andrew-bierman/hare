@@ -295,9 +295,9 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 					</Alert>
 				</div>
 			)}
-			<McpConnectionsNotice />
 			<Conversation contextRef={conversation} className="min-h-0">
 				<ConversationContent className="mx-auto w-full max-w-3xl px-4">
+					<McpConnectionsNotice />
 					{history.isFetching && <Note>Loading earlier messages…</Note>}
 					{atStart && <Note>Start of the conversation</Note>}
 					{shown.length === 0 &&
