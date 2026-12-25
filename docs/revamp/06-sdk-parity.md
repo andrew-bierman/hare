@@ -13,12 +13,12 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 |---|---:|
 | `exposed` | 68 |
 | `partial` | 0 |
-| `planned` | 21 |
+| `planned` | 20 |
 | `proposed` | 0 |
-| `platform` | 95 |
+| `platform` | 96 |
 | `excluded` | 17 |
 | **Total** | **201** |
-| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **68 / 89 (76.4%)** |
+| **User-configurable coverage** (`exposed / (exposed + partial + planned + proposed)`) | **68 / 88 (77.3%)** |
 
 **Pinned versions audited:**
 - `agents`: `0.37.1`
@@ -224,11 +224,11 @@ the workspace `/mcp` server (`apps/hare-web/src/lib/mcp.server.ts`), and the set
 | `createSFUSession` (`agents/voice/sfu`) | — | — | planned C-telephony (Cloudflare Realtime SFU / WebRTC telephony transport, T12) |
 | `createAI` (`settings.binding` / `accountId` / `apiToken`) | — | — | platform (withheld in `WITHHELD_KEYS`; always `env.AI` binding) |
 | `createAI` (`settings.gateway`) | — | — | platform (withheld in `WITHHELD_KEYS`; named `env.AI_GATEWAY_ID` rejecting `"default"` #448 + tenant metadata when set, omitted in self-host when unset #425) |
-| `VendorKeyOptions.vendorKey` (`agents/models/ai-sdk`) | — | — | planned A9 slice 2 (`"gateway"` Unified Billing credits live in #448; `"request"` per-org envelope-encrypted BYOK keys in A9 slice 2) |
+| `VendorKeyOptions.vendorKey` (`agents/models/ai-sdk`) | — | Usage → Provider keys (BYOK) | platform (A9 slice 2 #532/#557: org-level, outside `AgentDefinitionV1` because it is secret-bearing; `"request"` when the org has an active key for the model's provider in D1 `org_provider_keys`, else the SDK default `"gateway"` on Unified Billing credits #448; a revoked or undecryptable key fails the turn instead of billing credits; `minimax` and custom `baseUrl` keys call the vendor directly, outside `createAI`) |
 | `ModelOptions.fallback` | `model.fallbackId` | Model tab → Fallback model | exposed (single fallback leg in `AgentDefinitionV1`; multi-leg array not needed yet) |
 | `ModelOptions.headers` | — | — | platform (gateway/auth headers owned by hare) |
 | `ModelOptions.sessionAffinity` | `model.sessionAffinity` | Model tab → Session affinity | exposed (sends `x-session-affinity` for prefix-cache reuse) |
-| `ModelOptions.reasoningEffort` | `model.reasoningEffort` | Model tab → Reasoning effort | exposed (`provider-default` sends lowest real catalog level or nothing; effective value shown in UI and `settings-spec.ts`) |
+| `ModelOptions.reasoningEffort` | `model.reasoningEffort` | Model tab → Reasoning effort | exposed (`provider-default` sends lowest real catalog level or nothing; effective value shown in UI and `settings-spec.ts`; a credits leg sends it as `ModelOptions.reasoningEffort`, and a BYOK `vendorKey: "request"` leg, where `createAI` ignores that option, sends that effective level as the AI SDK `reasoning` call option, which the vendor provider maps to its own effort or thinking-budget field and adjusts, with a warning, where the model does not take the level; Anthropic drops `temperature`/`topP` while thinking is on; OpenAI reasoning summaries are left off) |
 | `ModelOptions.chatTemplateKwargs` | — | — | excluded (raw model-specific kwargs; covered by `reasoningEffort`) |
 | `webSearchTool` (`options.gateway`) | — | — | platform (`env.AI_GATEWAY_ID` when configured, omitted in self-host when unset, H1 #425) |
 | `webSearchTool` (`options.provider`) | — | — | platform (platform-chosen default provider, metered under `web_search`) |
@@ -269,7 +269,7 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `Think.CHAT_FIBER_NAME` | `platform` | `none yet` | Read-only static fiber identifier on `Think`. |
 | `Think.getOnStartDegradations` | `platform` | `none yet` | Internal Think startup degradation diagnostic getter. |
 | `Think.getAIBinding` | `platform` | `none yet` | Withheld Worker `env.AI` binding accessor. |
-| `Think.getGateway` | `platform` | `none yet` | Withheld platform AI Gateway routing hook; per-org BYOK arrives in `A9`. |
+| `Think.getGateway` | `platform` | `none yet` | Withheld platform AI Gateway routing hook; an org's BYOK key can name its own gateway (Usage → Provider keys). |
 | `Think.resolveModel` | `platform` | `none yet` | Internal Think helper converting model IDs or `LanguageModel` instances. |
 | `Think.configure` | `excluded` | `user's own worker via hare-connect` | Use per-DO `configure()` state in a BYO `Think` Worker if desired. |
 | `Think.getConfig` | `excluded` | `user's own worker via hare-connect` | Read per-DO `getConfig()` in a BYO `Think` Worker. |
@@ -376,8 +376,8 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `WorkersAIFluxSTTOptions` / `WorkersAINova3STTOptions` (endpointing & formatting) | `platform` | `user's own worker via hare-connect` | Tune Flux EOT thresholds or Nova-3 language/endpointing options in a BYO `withVoice` Worker. |
 | `createSFUSession` (`agents/voice/sfu`) | `planned` | `user's own worker via hare-connect` | Bridge WebRTC SFU or telephony trunks on a BYO Worker. |
 | `createAI` (`settings.binding` / `accountId` / `apiToken`) | `platform` | `user's own worker via hare-connect` | Bind the user's own Cloudflare `env.AI` or REST credentials in a BYO Worker. |
-| `createAI` (`settings.gateway`) | `platform` | `user's own worker via hare-connect` | Route through a user-owned AI Gateway in a BYO Worker (org BYOK on hosted Hare lands in `A9`). |
-| `VendorKeyOptions.vendorKey` (`agents/models/ai-sdk`) | `planned` | `user's own worker via hare-connect` | Use vendor keys directly on a BYO Worker until hosted per-org BYOK (`A9`) ships. |
+| `createAI` (`settings.gateway`) | `platform` | `user's own worker via hare-connect` | Route through a user-owned AI Gateway in a BYO Worker (on hosted Hare an org's BYOK key can name a gateway ID, #557). |
+| `VendorKeyOptions.vendorKey` (`agents/models/ai-sdk`) | `platform` | `declarative` | Add the organization's provider key at Usage → Provider keys (BYOK) and pick that provider's model in `model.id`; a BYO Worker can pass `vendorKey` itself. |
 | `ModelOptions.headers` | `platform` | `user's own worker via hare-connect` | Pass custom per-model headers in a BYO Worker. |
 | `ModelOptions.chatTemplateKwargs` | `excluded` | `user's own worker via hare-connect` | Pass raw `chatTemplateKwargs` in a BYO Worker. |
 | `webSearchTool` (`options.gateway`) | `platform` | `user's own worker via hare-connect` | Route `webSearchTool` through a user-owned gateway in a BYO Worker. |
@@ -397,11 +397,11 @@ Tracked from `docs/revamp/03-m1-plan.md` §"Lessons from Tern" (L1–L9).
 | # | Lesson | Where it lives now | Status |
 |---|---|---|---|
 | L1 | Truthful settings / effective reasoning effort (never show "no reasoning" when provider default applies) | `packages/definition/src/effort.ts` (`effectiveEffort`), `apps/hare-agents/src/hare-chat.ts` (`getSettings`, `languageModel`), `apps/hare-web/src/components/agent-settings.tsx` (`EffortField`), `packages/definition/src/settings-spec.ts` (`buildSettingsSpec`, J1 #415), `packages/definition/src/settings-layout.ts` | done (Workers AI + AI Gateway catalog IDs, A9 slice 1 #448; the native spec states the fallback leg's effort, the per-leg sampling clamps, the effective prompt caching and the org's billing time zone — settings truth audit) |
-| L2 | Reasoning effort proven to reach provider through `createAI` for string ids | `apps/hare-agents/src/hare-chat.ts` (`languageModel` → `ModelOptions.reasoningEffort`), tested in `apps/hare-agents/test/chat.test.ts` | done (Workers AI + AI Gateway catalog IDs e.g. `google/*` #448; BYOK in A9 slice 2) |
+| L2 | Reasoning effort proven to reach provider through `createAI` for string ids | `apps/hare-agents/src/hare-chat.ts` (`languageModel` → `ModelOptions.reasoningEffort` on credits legs, `byokReasoning` → AI SDK `reasoning` on BYOK legs), tested in `apps/hare-agents/test/chat.test.ts` and `apps/hare-agents/test/byok-routing.test.ts` | done (Workers AI + AI Gateway catalog IDs e.g. `google/*` #448; BYOK vendor model objects send the effective level in the vendor request) |
 | L3 | No "unknown" spend; unpriced models either excluded or settled from gateway cost | `apps/hare-agents/src/hare-chat.ts` (`beforeTurn` price check, `#charge`, `#billingFor`), `@hare/data` (`offeredModels`), `@hare/kit` (`parseGatewayCatalog`) | done (unpriced Workers AI & AI Gateway models excluded at save and turn time, unpriced fallback omitted #448) |
 | L4 | Request timeout + automatic model fallback via `createAI` `fallback`; record answering model | `model.requestTimeoutMs`, `model.fallbackId` in `schema.ts`, applied in `languageModel()`, recorded in `hare_turns.answered_by`/`fallback` and `ledger_entries`; also used for `soft_events` event-turn downgrade (#443) | exposed |
 | L5 | Live catalogs with prices for chat models, TTS model/speakers, STT model, effort, compaction thresholds, message concurrency | `@hare/data` `model_catalog` (`workers-ai` + `gateway` #448), `apps/hare-web/src/components/agent-settings.tsx`, `packages/definition/src/settings-spec.ts` (`buildSettingsSpec`, J1 #415) | done (Workers AI + AI Gateway chat catalog #448; gateway TTS in A9 slice 2) |
 | L6 | Queued sends while a reply runs, show queued messages with cancel, concurrency as a definition setting | `loop.messageConcurrency` in `schema.ts`, `Think.messageConcurrency` in `hare-chat.ts`, `cancelQueued` callable, `apps/hare-web/src/components/chat.tsx` and `apps/hare-apple` (S2 #375) | exposed |
 | L7 | Stock shadcn components and blocks at defaults for non-AI-Elements UI | `apps/hare-web/src/components/ui/*`, `agent-settings.tsx`, `settings-fields.tsx` | done |
 | L8 | Basic chat UX in scope (stop, retry, edit/resend, copy, error states, draft persistence, mobile layout) | `apps/hare-web/src/components/chat.tsx` (stop, retry, copy, single-copy refusal alerts #453, deploy draft flush #432, responsive layout #439; edit/resend omitted while Think 0.26 lacks chat-lane `editRestarts`) | done (W2) |
-| L9 | Unified Billing amounts in cents; avoid `default` BYOK alias; label units and paying credential | `@hare/kit` integer micro-USD helpers, `resolveGatewayId` rejecting `"default"` (#448), `@hare/data` `ledger_entries.credential`, `packages/core/src/usage-admin.ts`, `apps/hare-web/src/routes/_app/usage.tsx` & `admin.tsx` (spend caps reset in `orgBilling.timezone`, #406) | done (W4 / P1 / A9 slice 1 #448); `byok` credential arrives with A9 slice 2 |
+| L9 | Unified Billing amounts in cents; avoid `default` BYOK alias; label units and paying credential | `@hare/kit` integer micro-USD helpers, `resolveGatewayId` rejecting `"default"` (#448), `@hare/data` `ledger_entries.credential`, `packages/core/src/usage-admin.ts`, `apps/hare-web/src/routes/_app/usage.tsx` & `admin.tsx` (spend caps reset in `orgBilling.timezone`, #406) | done (W4 / P1 / A9 slice 1 #448; `byok` credential recorded since A9 slice 2 #532) |

@@ -337,6 +337,8 @@ export type AiRun = {
 	/** Provider-native (BYOK) calls, recorded with the headers the gateway forwarded. */
 	url?: string
 	headers?: Record<string, string>
+	/** The JSON request body of a provider-native call, as sent. */
+	body?: string
 }
 
 /**
@@ -352,7 +354,12 @@ function fakeAiBinding(runs: AiRun[]) {
 			new Headers(init?.headers).forEach((value, key) => {
 				headers[key] = value
 			})
-			runs.push({ model: url, url, headers })
+			runs.push({
+				model: url,
+				url,
+				headers,
+				...(typeof init?.body === 'string' && { body: init.body }),
+			})
 			if (url.includes('/anthropic/')) {
 				return Response.json({
 					id: 'msg_test',

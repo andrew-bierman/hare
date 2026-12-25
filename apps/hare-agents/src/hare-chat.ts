@@ -163,6 +163,7 @@ import {
 	type ByokLeg,
 	type ByokProvider,
 	byokProviderOf,
+	byokReasoningSettings,
 	resolveByokLeg,
 } from './byok'
 import {
@@ -1065,6 +1066,7 @@ export class HareChat extends VoiceThink<Env> {
 	 * The language model for a spec, through the named AI Gateway. A provider that has not started answering
 	 * within `requestTimeoutMs` fails the call, and a call that fails before any output is answered by the
 	 * fallback model (L4). Each model is sent its own effective effort; `provider-default` sends none (L1, L2).
+	 * A credits leg sends it as `ModelOptions.reasoningEffort`, a BYOK leg as the AI SDK `reasoning` call option.
 	 * Sampling and vendor-matched provider options are applied per leg through `defaultSettingsMiddleware`.
 	 */
 	protected languageModel(spec: ModelSpec): LanguageModel {
@@ -1075,9 +1077,20 @@ export class HareChat extends VoiceThink<Env> {
 				contextWindow: spec.contextWindows?.[id] ?? null,
 				sampling: spec.sampling,
 			})
-			const providerOptions = providerOptionsForLeg(id, spec.providerOptions)
+			const byok = id === spec.id ? spec.byok : spec.fallbackByok
+			const effort = byok
+				? byokReasoningSettings({
+						provider: byok.provider,
+						effort: spec.efforts[id] ?? PROVIDER_DEFAULT,
+					})
+				: {}
+			const legOptions = providerOptionsForLeg(id, spec.providerOptions)
+			const providerOptions = effort.providerOptions
+				? { ...legOptions, openai: { ...legOptions?.openai, ...effort.providerOptions.openai } }
+				: legOptions
 			const settings = {
 				...legEff.settings,
+				...(effort.reasoning && { reasoning: effort.reasoning }),
 				...(providerOptions && { providerOptions }),
 			}
 			return wrapLanguageModel({

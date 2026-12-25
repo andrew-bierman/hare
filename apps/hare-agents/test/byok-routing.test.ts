@@ -115,6 +115,44 @@ describe('BYOK vendorKey request routing', () => {
 		expect(result.runs[0]?.url).toContain('/tern/anthropic/')
 	})
 
+	it('sends the effort Settings shows on a BYOK leg, in the vendor request itself', async () => {
+		await addKey('anthropic', 'sk-ant-effort-key')
+		// `createAI` drops `ModelOptions.reasoningEffort` for a vendor model object, so the level has
+		// to be in the vendor's own request: for this model, Anthropic's thinking budget.
+		const budgets: number[] = []
+		for (const reasoningEffort of ['low', 'high'] as const) {
+			const agentId = await seedAgent(
+				definition({
+					model: { id: 'anthropic/test-claude', fallbackId: '@cf/test/fallback', reasoningEffort },
+				}),
+			)
+			const stub = await agent(agentId)
+			const result = await stub.productionTurnRequestForTest()
+			expect(result.text).toBe('model:anthropic/test-claude')
+			expect((await stub.getSettings()).agent?.effort).toBe(reasoningEffort)
+			const body = JSON.parse(result.runs[0]?.body ?? '{}')
+			expect(body.thinking?.type).toBe('enabled')
+			budgets.push(body.thinking.budget_tokens)
+		}
+		expect(budgets[1]).toBeGreaterThan(budgets[0] as number)
+	})
+
+	it('sends no reasoning on a BYOK leg whose model lists no efforts', async () => {
+		await addKey('anthropic', 'sk-ant-custom-effort')
+		const custom = 'anthropic/claude-custom-unpriced'
+		const agentId = await seedAgent(
+			definition({ model: { id: custom, fallbackId: custom, reasoningEffort: 'high' } }),
+		)
+		const stub = await agent(agentId)
+		const result = await stub.productionTurnRequestForTest()
+		expect(result.runs).toHaveLength(1)
+		expect((await stub.getSettings()).agent?.effort).toBe('provider-default')
+		const body = JSON.parse(result.runs[0]?.body ?? '{}')
+		expect(body).toHaveProperty('messages')
+		expect(body).not.toHaveProperty('thinking')
+		expect(body).not.toHaveProperty('output_config')
+	})
+
 	it('fails closed on missing minimax key for custom-minimax models', async () => {
 		await addKey('minimax', 'mm-revoked-key')
 		await revokeOrgProviderKey(createDb(env.DB), { organizationId: ORG, provider: 'minimax' })
