@@ -216,33 +216,109 @@ private struct PickerRow: View {
 		}
 	}
 
-	/// Options that depend on another field (efforts for the chat model, speakers for the voice model).
-	private var shown: [Option] {
-		if let by = ctx.prop("optionsBy")?.objectValue, let path = by["path"]?.stringValue,
+	/// The list for the current value of the field this one depends on (efforts for the chat model, speakers for the
+	/// voice model); nil when it depends on none, or that value has no list.
+	private var dependentOptions: [Option]? {
+		guard let by = ctx.prop("optionsBy")?.objectValue, let path = by["path"]?.stringValue,
 			let key = ctx.stateValue(at: path)?.stringValue, let list = by["options"]?.objectValue?[key]
-		{
-			return options(list)
-		}
-		return options(ctx.prop("options"))
+		else { return nil }
+		return options(list)
 	}
 
 	var body: some View {
-		let selection = ctx.bound({ $0?.stringValue ?? "" }, { .string($0) })
-		var shown = shown
+		let selection = Binding(
+			get: { ctx.boundValue?.stringValue ?? "" },
+			set: { choose($0) })
+		let sent = ctx.string("sentValue").map { "Sent: \($0)" }
+		let hint = [ctx.hint, sent].compactMap(\.self).joined(separator: " ").nilIfEmpty
+		if dependentOptions == nil, ctx.prop("textWhenUnlisted")?.boolValue == true {
+			Hinted(hint: hint) {
+				TextField(ctx.label, text: selection)
+					.verbatimEntry(true, isURL: false)
+					.accessibilityIdentifier("settings.\(ctx.key)")
+			}
+			.disabled(ctx.isDisabled)
+		} else if let custom = CustomEntry(ctx.prop("custom")) {
+			// Every provider's models make a long list: it gets a screen of its own rather than a menu.
+			Hinted(hint: hint) {
+				picker(selection).listPickerStyle()
+					.accessibilityIdentifier("settings.\(ctx.key)")
+			}
+			.disabled(ctx.isDisabled)
+			if !ctx.isDisabled {
+				CustomEntryRow(entry: custom, key: ctx.key, choose: choose)
+			}
+		} else {
+			Hinted(hint: hint) { picker(selection) }
+				.disabled(ctx.isDisabled)
+		}
+	}
+
+	private func picker(_ selection: Binding<String>) -> some View {
+		var shown = dependentOptions ?? options(ctx.prop("options"))
 		let current = selection.wrappedValue
 		if !current.isEmpty, !shown.contains(where: { $0.value == current }) {
 			shown.append(Option(value: current, label: current, detail: nil))
 		}
-		let sent = ctx.string("sentValue").map { "Sent: \($0)" }
-		return Hinted(hint: [ctx.hint, sent].compactMap(\.self).joined(separator: " ").nilIfEmpty) {
-			Picker(ctx.label, selection: selection) {
-				ForEach(shown) { option in
-					(Text(option.label) + Text(option.detail.map { " · \($0)" } ?? "").foregroundStyle(.secondary))
-						.tag(option.value)
-				}
+		return Picker(ctx.label, selection: selection) {
+			ForEach(shown) { option in
+				(Text(option.label) + Text(option.detail.map { " · \($0)" } ?? "").foregroundStyle(.secondary))
+					.tag(option.value)
 			}
 		}
-		.disabled(ctx.isDisabled)
+	}
+
+	/// Writes the choice and, when the field it `resets` holds a value the choice does not take, that field's first one.
+	private func choose(_ value: String) {
+		guard let path = ctx.binding("value") else { return }
+		ctx.setState(at: path, to: .string(value))
+		guard let resets = ctx.prop("resets")?.objectValue, let target = resets["path"]?.stringValue,
+			let allowed = resets["options"]?.objectValue?[value]?.arrayValue?.compactMap(\.stringValue),
+			let first = allowed.first, !allowed.contains(ctx.stateValue(at: target)?.stringValue ?? "")
+		else { return }
+		ctx.setState(at: target, to: .string(first))
+	}
+}
+
+/// What a picker that also takes a value it does not list says about typing one.
+private struct CustomEntry {
+	let label: String
+	let placeholder: String
+	let hint: String?
+
+	init?(_ prop: Value?) {
+		guard let object = prop?.objectValue, let label = object["label"]?.stringValue else { return nil }
+		self.label = label
+		placeholder = object["placeholder"]?.stringValue ?? label
+		hint = object["hint"]?.stringValue
+	}
+}
+
+/// The row under a picker that asks for a value the picker does not list.
+private struct CustomEntryRow: View {
+	let entry: CustomEntry
+	let key: String
+	let choose: (String) -> Void
+	@State private var isAsking = false
+	@State private var draft = ""
+
+	var body: some View {
+		Button("\(entry.label)…", systemImage: "square.and.pencil") {
+			draft = ""
+			isAsking = true
+		}
+		.accessibilityIdentifier("settings.\(key).custom")
+		.alert(entry.label, isPresented: $isAsking) {
+			TextField(entry.placeholder, text: $draft)
+				.verbatimEntry(true, isURL: false)
+			Button("Cancel", role: .cancel) {}
+			Button("Use") {
+				let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+				if !value.isEmpty { choose(value) }
+			}
+		} message: {
+			if let hint = entry.hint { Text(hint) }
+		}
 	}
 }
 
@@ -400,6 +476,16 @@ private struct UnknownRow: View {
 }
 
 extension View {
+	/// A picker whose options open as a pushed list; macOS has no such style and keeps its menu.
+	@ViewBuilder
+	fileprivate func listPickerStyle() -> some View {
+		#if os(iOS)
+			pickerStyle(.navigationLink)
+		#else
+			self
+		#endif
+	}
+
 	/// Names, block labels and URLs are lowercase identifiers: the keyboard must not capitalize or correct them.
 	@ViewBuilder
 	fileprivate func verbatimEntry(_ isVerbatim: Bool, isURL: Bool) -> some View {

@@ -1,12 +1,12 @@
 // Agent operations: list, new-agent options, and create.
 import { type Db, ensureFreshCatalog, offeredModels } from '@hare/data'
 import { agents, agentVersions } from '@hare/data/schema'
-import { apiV1Agents } from '@hare/definition'
+import { apiV1Agents, byokModelProblem } from '@hare/definition'
 import { fetchCatalog } from '@hare/kit'
 import { offeredTemplates, resolve } from '@hare/templates'
 import { desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { activeByokProvidersForOrg, isByokCustomModelAllowed } from './byok-models'
+import { activeByokProvidersForOrg, ByokModelOptionOutput, byokOptions } from './byok-models'
 import { defineOperation, type OperationDeps, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES, CreateAgentInput } from './schemas'
 
@@ -34,6 +34,8 @@ export const NewAgentOptionsOutput = z.object({
 			contextWindow: z.number().nullable(),
 		}),
 	),
+	/** Chat models that run on the organization's own provider keys. */
+	byokModels: z.array(ByokModelOptionOutput),
 })
 
 const EmptyInput = z.void().or(z.undefined())
@@ -92,8 +94,13 @@ export const newAgentOptionsOp = defineOperation({
 	input: EmptyInput,
 	output: NewAgentOptionsOutput,
 	run: async (ctx) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
 		await ensureCatalogFresh(ctx)
-		const models = await offeredModels(ctx.db, 'chat')
+		const [models, activeProviders] = await Promise.all([
+			offeredModels(ctx.db, 'chat'),
+			activeByokProvidersForOrg(ctx.db, org.id),
+		])
 		return {
 			templates: offeredTemplates(ctx.live).map((t) => ({
 				id: t.id,
@@ -108,6 +115,7 @@ export const newAgentOptionsOp = defineOperation({
 				price: m.price as { input: number; output: number; cachedInput?: number },
 				contextWindow: m.contextWindow,
 			})),
+			byokModels: byokOptions(activeProviders).chat,
 		}
 	},
 })
@@ -128,9 +136,12 @@ export const createAgentOp = defineOperation({
 		await ensureCatalogFresh(ctx)
 		const models = await offeredModels(ctx.db, 'chat')
 		if (!models.some((m) => m.id === input.modelId)) {
-			const activeByok = await activeByokProvidersForOrg(ctx.db, org.id)
-			if (!isByokCustomModelAllowed(input.modelId, activeByok))
-				throw new OperationError('BAD_REQUEST', 'That model is not offered.')
+			const problem = byokModelProblem({
+				kind: 'chat',
+				modelId: input.modelId,
+				activeProviders: await activeByokProvidersForOrg(ctx.db, org.id),
+			})
+			if (problem) throw new OperationError('BAD_REQUEST', problem)
 		}
 
 		const definition = resolve(template, {

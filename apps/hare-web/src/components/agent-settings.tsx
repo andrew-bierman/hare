@@ -10,8 +10,8 @@ import {
 	effectiveEffort,
 	effectivePromptCaching,
 	effectiveSampling,
-	GEMINI_LIVE_STT_BILLING,
-	GEMINI_LIVE_STT_KEY_NEEDED,
+	byokBillingText,
+	byokModelProblem,
 	isModelId,
 	maskEndpointCredentials,
 	type McpApprovalMode,
@@ -26,7 +26,6 @@ import {
 } from '@hare/definition'
 import {
 	effectiveEventCeilingUsd,
-	GEMINI_LIVE_STT_MODEL_ID,
 	responseSchemaProblem,
 	supportsStructuredOutput,
 } from '@hare/kit/browser'
@@ -34,18 +33,13 @@ import { useStore } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly, useRouteContext } from '@tanstack/react-router'
 import { cn } from 'cn'
-import {
-	CheckIcon,
-	ChevronsUpDownIcon,
-	PlusIcon,
-	Trash2Icon,
-	TriangleAlertIcon,
-} from 'lucide-react'
+import { PlusIcon, Trash2Icon, TriangleAlertIcon } from 'lucide-react'
 import { type ReactNode, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
 import { AgentWebhooks } from '@/components/agent-webhooks'
 import { BrowserEngineField } from '@/components/browser-engine-field'
+import { ModelCombobox } from '@/components/model-combobox'
 import { McpConnection } from '@/components/mcp-connections'
 import { McpHeaderSecretControl } from '@/components/mcp-header-secrets'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
@@ -65,19 +59,11 @@ import {
 	type SettingsTabId,
 } from '@/components/settings-groups'
 import { useCapResetText } from '@/components/local-time'
-import { customModelCandidate, isByokCustomModel, orgProviderKeysQuery } from '@/lib/byok'
+import { orgProviderKeysQuery } from '@/lib/byok'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-	Command,
-	CommandEmpty,
-	CommandGroup,
-	CommandInput,
-	CommandItem,
-	CommandList,
-} from '@/components/ui/command'
 import {
 	Field,
 	FieldDescription,
@@ -96,7 +82,6 @@ import {
 	ItemGroup,
 	ItemTitle,
 } from '@/components/ui/item'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
 	Select,
 	SelectContent,
@@ -157,6 +142,7 @@ import {
 
 type ChatModel = Settings['options']['chat'][number]
 type VoiceModel = Settings['options']['tts'][number]
+type ByokModel = Settings['options']['byok']['chat'][number]
 
 function contextText(tokens: number | null) {
 	if (!tokens) return null
@@ -170,9 +156,8 @@ const chatDetails = (m: ChatModel) =>
 		.filter(Boolean)
 		.join(' · ')
 
-/** "$0.015 per 1k characters", whose key the model runs on, or "Price not listed". */
+/** "$0.015 per 1k characters", or "Price not listed". */
 function voicePrice(m: VoiceModel) {
-	if (m.id === GEMINI_LIVE_STT_MODEL_ID) return GEMINI_LIVE_STT_BILLING
 	const prices = Object.entries(m.price).map(([unit, micro]) => `${formatMicroUsd(micro)} ${unit}`)
 	return prices.join(', ') || 'Price not listed'
 }
@@ -753,6 +738,7 @@ function VersionForm({
 												)}.${model.fallbackId === model.id ? ' Same as the chat model, so no fallback leg runs.' : ''}`}
 												value={field.state.value}
 												models={options.chat}
+												byokModels={options.byok.chat}
 												activeByokProviders={activeByokProviders}
 												onChange={(id) =>
 													field.handleChange(id as AgentDefinition['model']['fallbackId'])
@@ -957,6 +943,7 @@ function VersionForm({
 								label="Chat model"
 								value={field.state.value}
 								models={options.chat}
+								byokModels={options.byok.chat}
 								activeByokProviders={activeByokProviders}
 								onChange={(id) => {
 									field.handleChange(id as AgentDefinition['model']['id'])
@@ -1472,6 +1459,10 @@ function VersionForm({
 		</SettingsSection>
 	)
 
+	/** The voices a listed text-to-speech model takes; undefined for a custom model, whose provider alone knows. */
+	const speakersOf = (modelId: string) =>
+		[...options.tts, ...options.byok.tts].find((m) => m.id === modelId)?.speakers
+
 	const voiceSection = (
 		<SettingsSection
 			title="Voice"
@@ -1511,12 +1502,15 @@ function VersionForm({
 				{(field) => (
 					<VoiceModelField
 						label="Text to speech"
+						kind="tts"
 						value={field.state.value}
 						models={options.tts}
+						byokModels={options.byok.tts}
+						activeByokProviders={activeByokProviders}
 						onChange={(id) => {
 							field.handleChange(id as AgentDefinition['voice']['tts']['model'])
-							const speakers = options.tts.find((m) => m.id === id)?.speakers ?? []
-							if (!speakers.includes(form.getFieldValue('voice.tts.speaker')))
+							const speakers = speakersOf(id)
+							if (speakers && !speakers.includes(form.getFieldValue('voice.tts.speaker')))
 								form.setFieldValue('voice.tts.speaker', speakers[0] ?? '')
 						}}
 					/>
@@ -1525,15 +1519,23 @@ function VersionForm({
 			<form.Subscribe selector={(s) => s.values.voice.tts.model}>
 				{(tts) => (
 					<form.AppField name="voice.tts.speaker">
-						{(f) => (
-							<f.SelectField
-								label="Speaker"
-								options={(options.tts.find((m) => m.id === tts)?.speakers ?? []).map((s) => ({
-									value: s,
-									label: s.charAt(0).toUpperCase() + s.slice(1),
-								}))}
-							/>
-						)}
+						{(f) => {
+							const speakers = speakersOf(tts)
+							return speakers ? (
+								<f.SelectField
+									label="Speaker"
+									options={speakers.map((s) => ({
+										value: s,
+										label: s.charAt(0).toUpperCase() + s.slice(1),
+									}))}
+								/>
+							) : (
+								<f.TextField
+									label="Speaker"
+									hint="The voice name as the custom model's provider spells it."
+								/>
+							)
+						}}
 					</form.AppField>
 				)}
 			</form.Subscribe>
@@ -1541,8 +1543,11 @@ function VersionForm({
 				{(field) => (
 					<VoiceModelField
 						label="Speech to text"
+						kind="stt"
 						value={field.state.value}
 						models={options.stt}
+						byokModels={options.byok.stt}
+						activeByokProviders={activeByokProviders}
 						onChange={(id) => field.handleChange(id as AgentDefinition['voice']['stt']['model'])}
 					/>
 				)}
@@ -2624,12 +2629,29 @@ function SubAgentsSection({
 	)
 }
 
-/** A searchable chat model picker with each model's price and context window. */
+/** Why a picker's model cannot be saved, with the way out; the reason is the one the server would give. */
+function modelProblemText(options: {
+	kind: 'chat' | 'tts' | 'stt'
+	modelId: string
+	activeByokProviders: ReadonlySet<string>
+}): string | null {
+	const { kind, modelId, activeByokProviders } = options
+	const problem = byokModelProblem({ kind, modelId, activeProviders: activeByokProviders })
+	if (!problem) return null
+	const provider = isModelId(modelId) ? byokProviderOf(modelId) : null
+	if (!provider) return `${modelId} is no longer offered. Pick another model.`
+	return activeByokProviders.has(provider)
+		? `${problem} Pick another model.`
+		: `${problem} Add one under Provider keys (BYOK) on the Usage page, or pick another model.`
+}
+
+/** A chat model picker with the chosen model's price and context window, or whose key it runs on. */
 export function ModelPicker({
 	label,
 	hint,
 	value,
 	models,
+	byokModels,
 	activeByokProviders,
 	onChange,
 }: {
@@ -2637,124 +2659,41 @@ export function ModelPicker({
 	hint?: string
 	value: string
 	models: ChatModel[]
-	activeByokProviders?: ReadonlySet<string>
+	byokModels: ByokModel[]
+	activeByokProviders: ReadonlySet<string>
 	onChange: (id: string) => void
 }) {
 	const id = useId()
-	const [open, setOpen] = useState(false)
-	const [search, setSearch] = useState('')
 	const selected = models.find((m) => m.id === value)
-	const customCandidate = customModelCandidate(search, models)
-	const isCustomByok = !selected && isByokCustomModel(value, activeByokProviders)
-	// A model the catalog does not list can still run on the organization's own key for its provider.
-	const keyProvider = selected || !isModelId(value) ? null : byokProviderOf(value)
-	// A catalog model with a saved key for its provider runs on that key, not on credits.
-	const catalogProvider = selected ? byokProviderOf(selected.id) : null
-	const ownKeyProvider =
-		catalogProvider && activeByokProviders?.has(catalogProvider) ? catalogProvider : null
+	const provider = isModelId(value) ? byokProviderOf(value) : null
+	const problem = selected
+		? null
+		: modelProblemText({ kind: 'chat', modelId: value, activeByokProviders })
 	return (
-		<Field data-invalid={!selected && !isCustomByok}>
+		<Field data-invalid={problem !== null}>
 			<FieldLabel htmlFor={id}>{label}</FieldLabel>
-			<Popover
-				open={open}
-				onOpenChange={(next) => {
-					setOpen(next)
-					if (!next) setSearch('')
-				}}
-			>
-				<PopoverTrigger asChild>
-					<Button
-						id={id}
-						variant="outline"
-						role="combobox"
-						aria-expanded={open}
-						className="w-full justify-between font-normal"
-					>
-						<span className="truncate">{selected?.label ?? value}</span>
-						<ChevronsUpDownIcon className="shrink-0 opacity-50" />
-					</Button>
-				</PopoverTrigger>
-				<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
-					<Command>
-						<CommandInput
-							placeholder="Search or enter model ID..."
-							value={search}
-							onValueChange={setSearch}
-							className="text-base md:text-sm"
-						/>
-						<CommandList>
-							<CommandEmpty>{customCandidate ? null : 'No offered model matches.'}</CommandEmpty>
-							{customCandidate && (
-								<CommandGroup>
-									<CommandItem
-										key={`custom:${customCandidate}`}
-										value={customCandidate}
-										keywords={[search]}
-										onSelect={() => {
-											setOpen(false)
-											setSearch('')
-											onChange(customCandidate)
-										}}
-									>
-										<CheckIcon
-											className={
-												customCandidate === value ? 'shrink-0 opacity-100' : 'shrink-0 opacity-0'
-											}
-										/>
-										<div className="flex min-w-0 flex-1 flex-col">
-											<span className="truncate">Use custom model: {customCandidate}</span>
-											<span className="truncate text-muted-foreground text-xs">
-												{isByokCustomModel(customCandidate, activeByokProviders)
-													? 'Runs on your provider key (BYOK)'
-													: `Needs a ${byokProviderOf(customCandidate) ?? 'provider'} key under Provider keys (BYOK)`}
-											</span>
-										</div>
-									</CommandItem>
-								</CommandGroup>
-							)}
-							<CommandGroup>
-								{models.map((m) => (
-									<CommandItem
-										key={m.id}
-										value={m.id}
-										keywords={[m.label]}
-										onSelect={() => {
-											setOpen(false)
-											onChange(m.id)
-										}}
-									>
-										<CheckIcon
-											className={m.id === value ? 'shrink-0 opacity-100' : 'shrink-0 opacity-0'}
-										/>
-										<div className="flex min-w-0 flex-1 flex-col">
-											<span className="truncate">{m.label}</span>
-											<span className="truncate text-muted-foreground text-xs">
-												{chatDetails(m)}
-											</span>
-										</div>
-									</CommandItem>
-								))}
-							</CommandGroup>
-						</CommandList>
-					</Command>
-				</PopoverContent>
-			</Popover>
-			{selected ? (
+			<ModelCombobox
+				id={id}
+				kind="chat"
+				value={value}
+				models={models.map((m) => ({ id: m.id, label: m.label, detail: chatDetails(m) }))}
+				byokModels={byokModels}
+				activeByokProviders={activeByokProviders}
+				onChange={onChange}
+			/>
+			{problem ? (
+				<FieldError className="break-words">{problem}</FieldError>
+			) : selected ? (
 				<FieldDescription>
 					{chatDetails(selected)}
-					{ownKeyProvider &&
-						` Runs on your ${ownKeyProvider} key: your provider bills it, Hare does not.`}
-				</FieldDescription>
-			) : isCustomByok ? (
-				<FieldDescription className="break-words">
-					Custom model on your {keyProvider} key. Your provider bills its tokens; Hare does not.
+					{provider &&
+						activeByokProviders.has(provider) &&
+						` Runs on your ${provider} key: your provider bills it, Hare does not.`}
 				</FieldDescription>
 			) : (
-				<FieldError className="break-words">
-					{keyProvider
-						? `${value} is not offered, and there is no active ${keyProvider} key. Add one under Provider keys (BYOK) on the Usage page, or pick another model.`
-						: `${value} is no longer offered. Pick another model.`}
-				</FieldError>
+				<FieldDescription className="break-words">
+					Runs on your {provider} key. Your provider bills its tokens; Hare does not.
+				</FieldDescription>
 			)}
 			{selected?.deprecationDate && (
 				<FieldDescription>
@@ -2769,40 +2708,42 @@ export function ModelPicker({
 /** A speech model picker with the chosen model's price, or whose key it runs on. */
 export function VoiceModelField({
 	label,
+	kind,
 	value,
 	models,
+	byokModels,
+	activeByokProviders,
 	onChange,
 }: {
 	label: string
+	kind: 'tts' | 'stt'
 	value: string
 	models: VoiceModel[]
+	byokModels: ByokModel[]
+	activeByokProviders: ReadonlySet<string>
 	onChange: (id: string) => void
 }) {
 	const id = useId()
 	const selected = models.find((m) => m.id === value)
+	const problem = selected ? null : modelProblemText({ kind, modelId: value, activeByokProviders })
 	return (
-		<Field data-invalid={!selected}>
+		<Field data-invalid={problem !== null}>
 			<FieldLabel htmlFor={id}>{label}</FieldLabel>
-			<Select value={value} onValueChange={onChange}>
-				<SelectTrigger id={id} className="w-full">
-					<SelectValue placeholder={value} />
-				</SelectTrigger>
-				<SelectContent>
-					{models.map((m) => (
-						<SelectItem key={m.id} value={m.id}>
-							{m.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-			{selected ? (
-				<FieldDescription>{voicePrice(selected)}</FieldDescription>
+			<ModelCombobox
+				id={id}
+				kind={kind}
+				value={value}
+				models={models.map((m) => ({ id: m.id, label: m.label, detail: voicePrice(m) }))}
+				byokModels={byokModels}
+				activeByokProviders={activeByokProviders}
+				onChange={onChange}
+			/>
+			{problem ? (
+				<FieldError className="break-words">{problem}</FieldError>
 			) : (
-				<FieldError>
-					{value} is not offered.{' '}
-					{value === GEMINI_LIVE_STT_MODEL_ID && `${GEMINI_LIVE_STT_KEY_NEEDED}. `}
-					Pick another model.
-				</FieldError>
+				<FieldDescription>
+					{selected ? voicePrice(selected) : byokBillingText(byokProviderOf(value) ?? '')}
+				</FieldDescription>
 			)}
 		</Field>
 	)

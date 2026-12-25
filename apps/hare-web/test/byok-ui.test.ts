@@ -1,3 +1,4 @@
+import { byokModelOptions } from '@hare/definition'
 import { GEMINI_LIVE_STT_MODEL_ID } from '@hare/kit/browser'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -15,7 +16,7 @@ import {
 	isByokLedgerEntry,
 	redactByokKey,
 } from '../src/components/byok-keys'
-import { customModelCandidate, isByokCustomModel } from '../src/lib/byok'
+import { customModelCandidate } from '../src/lib/byok'
 
 const render = (props: Partial<Parameters<typeof ByokKeysCardView>[0]> = {}) =>
 	renderToStaticMarkup(
@@ -316,16 +317,6 @@ describe('BYOK custom model picker helpers', () => {
 		expect(customModelCandidate('openrouter/anthropic/claude-sonnet-4', catalog)).toBe(
 			'openrouter/anthropic/claude-sonnet-4',
 		)
-		expect(isByokCustomModel('openrouter/anthropic/claude-sonnet-4', new Set(['openrouter']))).toBe(
-			true,
-		)
-	})
-
-	it('validates BYOK-backed custom models against active org providers', () => {
-		const active = new Set(['myproxy'])
-		expect(isByokCustomModel('custom-myproxy/my-model', active)).toBe(true)
-		expect(isByokCustomModel('anthropic/claude-custom', active)).toBe(false)
-		expect(isByokCustomModel('@cf/meta/llama', active)).toBe(false)
 	})
 
 	it('renders ModelPicker without data-invalid when the custom model is backed by an active BYOK key', () => {
@@ -334,6 +325,7 @@ describe('BYOK custom model picker helpers', () => {
 				label: 'Chat model',
 				value: 'custom-myproxy/my-model',
 				models: catalog,
+				byokModels: [],
 				activeByokProviders: new Set(['myproxy']),
 				onChange: () => {},
 			}),
@@ -346,6 +338,7 @@ describe('BYOK custom model picker helpers', () => {
 				label: 'Chat model',
 				value: 'custom-myproxy/my-model',
 				models: catalog,
+				byokModels: [],
 				activeByokProviders: new Set<string>(),
 				onChange: () => {},
 			}),
@@ -354,42 +347,49 @@ describe('BYOK custom model picker helpers', () => {
 	})
 })
 
-describe('Gemini Live in the speech-to-text picker', () => {
+describe('voice model pickers', () => {
 	const flux = {
 		id: '@cf/test/flux',
 		label: 'flux',
 		price: { 'per audio minute': 7_700 },
 		speakers: [],
 	}
-	const geminiLive = {
-		id: GEMINI_LIVE_STT_MODEL_ID,
-		label: 'gemini-transcribe-live-1',
-		price: {},
-		speakers: [],
-	}
-	const field = (value: string, models: (typeof flux | typeof geminiLive)[]) =>
-		renderToStaticMarkup(
+	const field = (options: { kind?: 'tts' | 'stt'; value: string; keys?: string[] }) => {
+		const { kind = 'stt', value, keys = [] } = options
+		const activeByokProviders = new Set(keys)
+		return renderToStaticMarkup(
 			createElement(VoiceModelField, {
-				label: 'Speech to text',
+				label: 'Speech model',
+				kind,
 				value,
-				models,
+				models: [flux],
+				byokModels: byokModelOptions({ kind, activeProviders: activeByokProviders }),
+				activeByokProviders,
 				onChange: () => {},
 			}),
 		)
+	}
 
-	it('says it runs on the organization key instead of showing a price', () => {
-		const html = field(geminiLive.id, [flux, geminiLive])
+	it('says a model runs on the organization key instead of showing a price', () => {
+		const html = field({ value: GEMINI_LIVE_STT_MODEL_ID, keys: ['google'] })
 		expect(html).toContain('own Google key')
 		expect(html).not.toContain('$')
-		expect(html).not.toContain('Price not listed')
 		expect(html).not.toContain('data-invalid="true"')
 	})
 
-	it('gives the reason only when Gemini Live itself is no longer offered', () => {
-		const removed = field(geminiLive.id, [flux])
-		expect(removed).toContain('data-invalid="true"')
-		expect(removed).toContain('needs an active Google key')
-		const other = field('@cf/test/gone', [flux])
-		expect(other).toContain('@cf/test/gone is not offered. Pick another model.')
+	it('accepts a typed model of any provider with a key', () => {
+		const html = field({ kind: 'tts', value: 'groq/playai-tts', keys: ['groq'] })
+		expect(html).toContain('own groq key')
+		expect(html).not.toContain('data-invalid="true"')
+	})
+
+	it('gives the reason a model cannot be saved', () => {
+		const noKey = field({ value: GEMINI_LIVE_STT_MODEL_ID })
+		expect(noKey).toContain('data-invalid="true"')
+		expect(noKey).toContain('needs an active Google key')
+		expect(
+			field({ kind: 'tts', value: 'anthropic/claude-opus-5-6', keys: ['anthropic'] }),
+		).toContain('cannot use it for text-to-speech')
+		expect(field({ value: '@cf/test/gone' })).toContain('@cf/test/gone is no longer offered.')
 	})
 })

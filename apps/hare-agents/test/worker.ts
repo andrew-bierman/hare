@@ -9,6 +9,7 @@ import type { CompactionFunction } from 'agents/sessions'
 import { defaultSettingsMiddleware, type LanguageModel, tool, wrapLanguageModel } from 'ai'
 import { z } from 'zod'
 import { GeminiLiveSTT } from '../src/google-live'
+import { UtteranceSTT } from '../src/speech'
 import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
 import {
 	BIG_INPUT_WORD,
@@ -770,7 +771,7 @@ export class HareChat extends ProductionHareChat {
 	 */
 	override createTranscriber(connection: Connection): Transcriber | null {
 		const production = super.createTranscriber(connection)
-		if (production instanceof GeminiLiveSTT) return production
+		if (production instanceof GeminiLiveSTT || production instanceof UtteranceSTT) return production
 		return {
 			createSession: (options) => {
 				let heard = false
@@ -786,6 +787,38 @@ export class HareChat extends ProductionHareChat {
 				}
 			},
 		}
+	}
+
+	#speech: Array<{ url: string; authorization: string | null; body: string }> = []
+	#speechStatus = 200
+
+	/** Plays an OpenAI-compatible speech API: spoken text comes back as bytes, a recording as `VOICE_UTTERANCE`. */
+	protected override speechFetch(): typeof fetch {
+		return async (input, init) => {
+			const request = new Request(input, init)
+			this.#speech.push({
+				url: request.url,
+				authorization: request.headers.get('authorization'),
+				body: new TextDecoder('latin1').decode(await request.arrayBuffer()),
+			})
+			if (this.#speechStatus !== 200)
+				return Response.json(
+					{ error: { message: `bad key ${request.headers.get('authorization')}` } },
+					{ status: this.#speechStatus },
+				)
+			return request.url.endsWith('/audio/speech')
+				? new Response(new Uint8Array([1, 2, 3, 4]))
+				: Response.json({ text: VOICE_UTTERANCE })
+		}
+	}
+
+	speechRequestsForTest() {
+		return this.#speech
+	}
+
+	/** Makes the speech API answer every later request with `status`. */
+	speechFailForTest(status: number) {
+		this.#speechStatus = status
 	}
 
 	/** Plays the Gemini Live server: answers `setup`, records what it is sent, and says what a test tells it to. */

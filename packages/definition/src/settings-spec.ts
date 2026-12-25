@@ -1,5 +1,12 @@
-import { GEMINI_LIVE_STT_MODEL_ID, isCustomProviderModelId } from '@hare/kit/browser'
+import { isCustomProviderModelId } from '@hare/kit/browser'
 import type { CatalogModel } from './api-v1'
+import {
+	byokBillingText,
+	byokKeyNeededText,
+	type ByokModelOption,
+	byokModelOptions,
+	byokModelProblem,
+} from './byok-models'
 import { agentDefinitionJsonSchema } from './json-schema'
 import {
 	type CatalogKind,
@@ -9,18 +16,7 @@ import {
 	type LayoutText,
 } from './settings-layout'
 import { byokProviderOf } from './sampling'
-import {
-	isModelId,
-	TOOL_APPROVAL_GROUPS,
-	type AgentDefinition,
-	type ToolApprovalGroup,
-} from './schema'
-
-/** Shown in place of a price for Gemini Live speech-to-text, which Google bills to the organization. */
-export const GEMINI_LIVE_STT_BILLING = "Runs on your organization's own Google key"
-/** Why Gemini Live speech-to-text is not offered to an organization, or can no longer be saved. */
-export const GEMINI_LIVE_STT_KEY_NEEDED =
-	'Gemini Live speech-to-text needs an active Google key for this organization'
+import { TOOL_APPROVAL_GROUPS, type AgentDefinition, type ToolApprovalGroup } from './schema'
 
 export interface SettingsElement {
 	type: string
@@ -41,6 +37,13 @@ interface PickerOption {
 }
 
 type JsonSchemaNode = Record<string, unknown>
+
+/** A model picker's free entry: any id of a provider the organization has a key for. */
+const CUSTOM_MODEL_ENTRY = {
+	label: 'Custom Model',
+	placeholder: 'provider/model',
+	hint: 'Enter any model ID as <provider>/<model>. It runs on the key your organization saved for that provider.',
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -107,6 +110,11 @@ function capitalize(key: string): string {
 	return words.length === 0 ? words : words[0].toUpperCase() + words.slice(1)
 }
 
+/** Upper-cases only the first letter, so names inside the text keep theirs. */
+function sentence(text: string): string {
+	return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
 function approvalGroupFor(path: string): ToolApprovalGroup | null {
 	if (!path.startsWith('tools.approval.')) return null
 	const group = path.slice('tools.approval.'.length)
@@ -165,6 +173,29 @@ function parseNumberSchema(
 	return null
 }
 
+/** The suggested BYOK models of `kind` that the catalog does not already offer at a price. */
+function unlistedByokModels(options: {
+	kind: CatalogKind
+	models: readonly CatalogModel[]
+	activeByokProviders: ReadonlySet<string>
+}): ByokModelOption[] {
+	return byokModelOptions({
+		kind: options.kind,
+		activeProviders: options.activeByokProviders,
+	}).filter((m) => !options.models.some((listed) => listed.id === m.id))
+}
+
+/** Every listed text-to-speech model's voices. */
+function speakersByModel(options: {
+	models: readonly CatalogModel[]
+	byok: readonly ByokModelOption[]
+}): Record<string, string[]> {
+	return Object.fromEntries([
+		...options.models.map((m) => [m.id, m.voices] as const),
+		...options.byok.map((m) => [m.id, m.speakers] as const),
+	])
+}
+
 function buildFieldElement(options: {
 	field: LayoutField
 	schema: JsonSchemaNode
@@ -172,7 +203,7 @@ function buildFieldElement(options: {
 	canEdit: boolean
 	sent: { model: string; fallback: string }
 	catalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: CatalogModel[] }
-	activeByokProviders?: ReadonlySet<string>
+	activeByokProviders: ReadonlySet<string>
 	context: LayoutContext
 }): SettingsElement {
 	const { field, schema, definition, canEdit, sent, catalog, activeByokProviders } = options
@@ -207,44 +238,64 @@ function buildFieldElement(options: {
 	}
 
 	if (source.kind === 'catalog') {
-		const models = catalog[source.catalog]
+		const kind = source.catalog
+		const models = catalog[kind]
 		const pickerOptions: PickerOption[] = models.map((m) => {
-			const price = formatPrice(source.catalog, m.price)
+			const price = formatPrice(kind, m.price)
 			// A custom provider model is priced by the gateway account's own pricing rules, not
 			// by a public catalog: say so next to the price the agent is actually charged.
 			const detail =
-				source.catalog === 'chat' && isCustomProviderModelId(m.id)
+				kind === 'chat' && isCustomProviderModelId(m.id)
 					? [price, 'AI Gateway custom provider'].filter(Boolean).join(' · ')
-					: m.id === GEMINI_LIVE_STT_MODEL_ID
-						? GEMINI_LIVE_STT_BILLING
-						: price
+					: price
 			return { value: m.id, label: m.label, detail: detail || null }
 		})
-		const current = valueAt(definition, field.path)
-		if (typeof current === 'string' && !models.some((m) => m.id === current)) {
-			const byokProvider =
-				source.catalog === 'chat' && isModelId(current) ? byokProviderOf(current) : null
-			if (byokProvider && activeByokProviders?.has(byokProvider)) {
-				pickerOptions.push({
-					value: current,
-					label: current,
-					detail: 'BYOK custom model',
-				})
-			} else {
-				const why =
-					source.catalog === 'chat' && isCustomProviderModelId(current)
-						? 'No AI Gateway pricing rule for this model'
-						: current === GEMINI_LIVE_STT_MODEL_ID
-							? GEMINI_LIVE_STT_KEY_NEEDED
-							: null
-				pickerOptions.push({
-					value: current,
-					label: `${current} (not offered)`,
-					detail: why,
-				})
-			}
+		const byok = unlistedByokModels({ kind, models, activeByokProviders })
+		for (const m of byok) {
+			pickerOptions.push({
+				value: m.id,
+				label: m.label,
+				detail: m.hasKey ? byokBillingText(m.provider) : sentence(byokKeyNeededText(m.provider)),
+			})
 		}
-		return { type: 'Picker', props: { ...baseProps, options: pickerOptions } }
+		const current = valueAt(definition, field.path)
+		if (typeof current === 'string' && !pickerOptions.some((o) => o.value === current)) {
+			const provider = byokProviderOf(current)
+			const problem = byokModelProblem({
+				kind,
+				modelId: current,
+				activeProviders: activeByokProviders,
+			})
+			pickerOptions.push(
+				problem === null
+					? { value: current, label: current, detail: 'BYOK custom model' }
+					: {
+							value: current,
+							label: `${current} (not offered)`,
+							detail:
+								kind === 'chat' && isCustomProviderModelId(current)
+									? 'No AI Gateway pricing rule for this model'
+									: provider
+										? problem
+										: null,
+						},
+			)
+		}
+		return {
+			type: 'Picker',
+			props: {
+				...baseProps,
+				options: pickerOptions,
+				custom: CUSTOM_MODEL_ENTRY,
+				// The voices of the old model mean nothing to the new one.
+				...(kind === 'tts' && {
+					resets: {
+						path: '/definition/voice/tts/speaker',
+						options: speakersByModel({ models, byok }),
+					},
+				}),
+			},
+		}
 	}
 
 	if (source.kind === 'effort') {
@@ -265,16 +316,23 @@ function buildFieldElement(options: {
 	}
 
 	if (source.kind === 'speaker') {
-		const byModel: Record<string, PickerOption[]> = {}
-		for (const m of catalog.tts) {
-			byModel[m.id] = m.voices.map((voice) => ({ value: voice, label: voice, detail: null }))
-		}
+		const models = catalog.tts
+		const byok = unlistedByokModels({ kind: 'tts', models, activeByokProviders })
+		const byModel = Object.entries(speakersByModel({ models, byok })).map(([id, voices]) => [
+			id,
+			voices.map((voice): PickerOption => ({ value: voice, label: voice, detail: null })),
+		])
 		return {
 			type: 'Picker',
 			props: {
 				...baseProps,
 				options: [],
-				optionsBy: { path: '/definition/voice/tts/model', options: byModel },
+				optionsBy: {
+					path: '/definition/voice/tts/model',
+					options: Object.fromEntries(byModel) as Record<string, PickerOption[]>,
+				},
+				// Only the provider knows a custom model's voices, so its speaker is typed.
+				textWhenUnlisted: true,
 			},
 		}
 	}
@@ -415,7 +473,7 @@ export function buildSettingsSpec(input: {
 					canEdit: input.canEdit,
 					sent: input.sent,
 					catalog: input.catalog,
-					activeByokProviders: input.activeByokProviders,
+					activeByokProviders: input.activeByokProviders ?? new Set(),
 					context,
 				})
 				fieldIds.push(field.path)

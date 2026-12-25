@@ -211,6 +211,9 @@ public actor StubHareClient: HareClient {
 			"memory": ["enabled": true, "maxTokens": 4000],
 			"tools": ["toolSearch": true, "webSearch": true, "webFetch": true, "reminders": true, "historySearch": true,
 				"workspace": false, "maxResultChars": 8000],
+			"voice": [
+				"tts": ["model": "@cf/deepgram/aura-1", "speaker": "asteria"], "stt": ["model": "@cf/deepgram/flux"],
+			],
 			"limits": ["dailyCapUsd": 5], "timezone": "UTC", "mcp": ["servers": []],
 		])
 		let canEdit = Self.sampleOrgs.first { $0.id == orgId }?.role != .member
@@ -233,6 +236,28 @@ public actor StubHareClient: HareClient {
 		let chat: [JSONValue] = (Self.sampleCatalog[.chat] ?? []).map {
 			["value": .string($0.id), "label": .string($0.label), "detail": .string(Price.chat($0))]
 		}
+		let custom: JSONValue = [
+			"label": "Custom Model", "placeholder": "provider/model", "hint": "Runs on your organization's own key.",
+		]
+		let speech: [JSONValue] = [
+			["value": "@cf/deepgram/aura-1", "label": "aura-1", "detail": .null],
+			["value": "openai/tts-1", "label": "tts-1", "detail": "Runs on your organization's own OpenAI key"],
+		]
+		let transcription: [JSONValue] = [
+			["value": "@cf/deepgram/flux", "label": "flux", "detail": .null],
+			["value": "openai/whisper-1", "label": "whisper-1", "detail": "Needs an active OpenAI key for this organization"],
+		]
+		let speakers: JSONValue = [
+			"path": "/definition/voice/tts/model",
+			"options": [
+				"@cf/deepgram/aura-1": [["value": "asteria", "label": "asteria"], ["value": "luna", "label": "luna"]],
+				"openai/tts-1": [["value": "alloy", "label": "alloy"], ["value": "nova", "label": "nova"]],
+			],
+		]
+		let speakerResets: JSONValue = [
+			"path": "/definition/voice/tts/speaker",
+			"options": ["@cf/deepgram/aura-1": ["asteria", "luna"], "openai/tts-1": ["alloy", "nova"]],
+		]
 		let serverFields: [JSONValue] = [
 			["key": "name", "label": "Name", "kind": "text"],
 			["key": "url", "label": "Url", "kind": "text"],
@@ -244,13 +269,14 @@ public actor StubHareClient: HareClient {
 			"elements": [
 				"settings": ["type": "Form", "props": ["title": "Settings", "canEdit": .bool(read.canEdit),
 					"pages": [["id": "page-model", "title": "Model"], ["id": "page-chat", "title": "Chat"],
-						["id": "page-tools", "title": "Tools"], ["id": "page-mcp", "title": "MCP"]]],
-					"children": ["page-model", "page-chat", "page-tools", "page-mcp"]],
+						["id": "page-tools", "title": "Tools"], ["id": "page-voice", "title": "Voice"],
+						["id": "page-mcp", "title": "MCP"]]],
+					"children": ["page-model", "page-chat", "page-tools", "page-voice", "page-mcp"]],
 				"page-model": ["type": "Page", "props": ["title": "Model"],
 					"children": ["section-model-0", "section-model-1", "section-model-2"]],
 				"section-model-0": ["type": "Section", "props": ["title": "Model", "footer": "Priced from the live catalog."],
 					"children": ["model.id", "model.requestTimeoutMs", "model.sessionAffinity"]],
-				"model.id": field("Picker", "model.id", "Chat model", ["options": .array(chat)]),
+				"model.id": field("Picker", "model.id", "Chat model", ["options": .array(chat), "custom": custom]),
 				"model.requestTimeoutMs": field("Stepper", "model.requestTimeoutMs", "Request timeout (seconds)",
 					["min": 1000, "max": 300_000, "step": 5, "scale": 1000, "integer": true]),
 				"model.sessionAffinity": field("Toggle", "model.sessionAffinity", "Session affinity"),
@@ -272,6 +298,15 @@ public actor StubHareClient: HareClient {
 					"children": ["tools.webSearch", "tools.future"]],
 				"tools.webSearch": field("Toggle", "tools.webSearch", "Web search"),
 				"tools.future": ["type": "FutureWidget", "props": ["label": "Something newer"]],
+				"page-voice": ["type": "Page", "props": ["title": "Voice"], "children": ["section-voice-0"]],
+				"section-voice-0": ["type": "Section", "props": ["title": "Voice", "footer": .null],
+					"children": ["voice.tts.model", "voice.tts.speaker", "voice.stt.model"]],
+				"voice.tts.model": field("Picker", "voice.tts.model", "Text to speech",
+					["options": .array(speech), "custom": custom, "resets": speakerResets]),
+				"voice.tts.speaker": field("Picker", "voice.tts.speaker", "Speaker",
+					["options": [], "optionsBy": speakers, "textWhenUnlisted": true]),
+				"voice.stt.model": field("Picker", "voice.stt.model", "Speech to text",
+					["options": .array(transcription), "custom": custom]),
 				"page-mcp": ["type": "Page", "props": ["title": "MCP"], "children": ["section-mcp-0"]],
 				"section-mcp-0": ["type": "Section", "props": ["title": "MCP servers", "footer": .null],
 					"children": ["mcp.servers"]],

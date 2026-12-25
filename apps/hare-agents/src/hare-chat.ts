@@ -39,6 +39,7 @@ import {
 	updateAgentRun,
 } from '@hare/data'
 import {
+	byokSpeechApi,
 	type AgentDefinition,
 	AgentDefinitionV1,
 	approvalFor,
@@ -88,7 +89,7 @@ import {
 	estimateToMicroUsd,
 	exactCost,
 	formatEventPrompt,
-	GEMINI_LIVE_STT_MODEL_ID,
+	DEFAULT_STT_MODEL_ID,
 	gatewayLogIdOf,
 	type HistoryPageRequest,
 	hasInlineTimezone,
@@ -193,6 +194,7 @@ import { type ElicitationAnswer, ElicitationBroker } from './elicitation'
 import { geminiFileSlicingMiddleware } from './google-file-slicing'
 import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 import { kitesurfTool } from './kitesurf'
+import { ByokTTS, byokTranscription, UtteranceSTT } from './speech'
 import { MemberWorkflowRuns, type StartRunInput, WORKFLOW_BINDING } from './workflows/member-runs'
 import { eventInput } from './workflows/triggers'
 
@@ -724,10 +726,13 @@ export class HareChat extends VoiceThink<Env> {
 	override tts: TTSProvider = {
 		synthesize: async (text, signal) => {
 			const loaded = this.#loaded ?? (await this.#load())
-			return new WorkersAITTS(this.getAIBinding(), {
-				model: loaded.def.voice.tts.model,
-				speaker: loaded.def.voice.tts.speaker,
-			}).synthesize(text, signal)
+			const { model, speaker } = loaded.def.voice.tts
+			const leg = await this.#byokLeg(loaded.row.organizationId, model)
+			const tts =
+				leg.kind === 'byok'
+					? new ByokTTS({ modelId: model, speaker, leg, fetch: this.speechFetch() })
+					: new WorkersAITTS(this.getAIBinding(), { model, speaker })
+			return tts.synthesize(text, signal)
 		},
 	}
 
@@ -1270,23 +1275,41 @@ export class HareChat extends VoiceThink<Env> {
 		const setup = this.#callSetups.get(connection.id)
 		const model = setup?.sttModel ?? def.voice.stt.model
 		const options = { keyterms: [...def.voice.keyterms] }
-		if (model === GEMINI_LIVE_STT_MODEL_ID) {
+		const provider = byokProviderOf(model)
+		if (provider) {
 			const leg = setup?.byok
-			if (leg?.kind !== 'byok') throw new ByokError('google', 'missing')
+			if (leg?.kind !== 'byok') throw new ByokError(provider, 'missing')
 			// Used once: from here only the transcriber holds the plaintext key.
 			delete setup?.byok
-			return new GeminiLiveSTT({
+			if (byokSpeechApi({ kind: 'stt', modelId: model, baseUrl: leg.baseUrl }) === 'google-live') {
+				return new GeminiLiveSTT({
+					...options,
+					apiKey: leg.apiKey,
+					model: vendorModelId(model),
+					baseUrl: leg.baseUrl,
+					connect: this.geminiLiveConnect(),
+				})
+			}
+			return new UtteranceSTT({
 				...options,
-				apiKey: leg.apiKey,
-				model: vendorModelId(model),
-				baseUrl: leg.baseUrl,
-				connect: this.geminiLiveConnect(),
+				modelId: model,
+				model: byokTranscription({ modelId: model, leg, fetch: this.speechFetch() }),
 			})
 		}
 		const ai = this.getAIBinding()
-		return model === NOVA3_STT_MODEL_ID
-			? new WorkersAINova3STT(ai, options)
-			: new WorkersAIFluxSTT(ai, options)
+		if (model === DEFAULT_STT_MODEL_ID) return new WorkersAIFluxSTT(ai, options)
+		if (model === NOVA3_STT_MODEL_ID) return new WorkersAINova3STT(ai, options)
+		// Whisper and the like transcribe recordings, not streams.
+		return new UtteranceSTT({
+			...options,
+			modelId: model,
+			model: createAI({ binding: ai }).transcription(model as `@cf/${string}`),
+		})
+	}
+
+	/** Seam for the HTTP speech APIs so tests can play the provider; undefined uses the global `fetch`. */
+	protected speechFetch(): typeof fetch | undefined {
+		return undefined
 	}
 
 	/** Gemini Live socket seam so tests can play the server; undefined uses the real one. */
@@ -1310,7 +1333,7 @@ export class HareChat extends VoiceThink<Env> {
 
 	/**
 	 * Refuses the call before STT starts when the agent/org may not run, is a sub-agent, or voice is disabled.
-	 * An unusable key for a BYOK transcriber throws instead: the voice library logs the `ByokError` (which names
+	 * An unusable key for a BYOK speech model throws instead: the voice library logs the `ByokError` (which names
 	 * the provider and the reason, never the key) and refuses the call, where `false` would log nothing.
 	 */
 	override async beforeCallStart(connection: Connection): Promise<boolean> {
@@ -1327,10 +1350,12 @@ export class HareChat extends VoiceThink<Env> {
 		if (!loaded.def.voice.enabled || !loaded.row.voiceEnabled) return false
 		// Speech-to-text is charged from the call's first second, before any turn reaches the turn gate.
 		if ((await this.#gate(loaded, 'user')).action === 'refuse') return false
-		const { model } = loaded.def.voice.stt
-		if (model === GEMINI_LIVE_STT_MODEL_ID)
-			setup.byok = await this.#byokLeg(loaded.row.organizationId, model)
-		setup.sttModel = model
+		const { stt, tts } = loaded.def.voice
+		const orgId = loaded.row.organizationId
+		// Checked now, though each reply reads the key again: a call that cannot answer should not start.
+		await this.#byokLeg(orgId, tts.model)
+		setup.byok = await this.#byokLeg(orgId, stt.model)
+		setup.sttModel = stt.model
 		return true
 	}
 
@@ -1403,8 +1428,8 @@ export class HareChat extends VoiceThink<Env> {
 
 	/**
 	 * Charges a finished call once (voice_sec): its seconds at the catalog price of the STT model it ran with, plus
-	 * the characters spoken at the price of the TTS model that spoke them. Gemini Live runs only on the org's own
-	 * Google key, so its seconds are recorded but cost no credits.
+	 * the characters spoken at the price of the TTS model that spoke them. A model on the org's own provider key is
+	 * recorded but costs no credits: its provider bills the org.
 	 */
 	async #endCall(connectionId: string) {
 		this.#startingCalls.delete(connectionId)
@@ -1426,7 +1451,7 @@ export class HareChat extends VoiceThink<Env> {
 		const billing = await this.#billingFor(loaded, [sttModel, ...ttsChars.keys()])
 		const seconds = Math.max(1, Math.ceil((Date.now() - call.startedAt) / 1000))
 		const lines: Array<{ qty: number; price: number; per: number }> = []
-		if (sttModel !== GEMINI_LIVE_STT_MODEL_ID) {
+		if (!byokProviderOf(sttModel)) {
 			const rate = voiceRate(billing.prices.get(sttModel), 'stt')
 			if (rate) lines.push({ qty: seconds, ...rate })
 			else console.error(`No catalog price for STT model ${sttModel}; call seconds not charged`)
@@ -1434,6 +1459,7 @@ export class HareChat extends VoiceThink<Env> {
 		let spoken = 0
 		for (const [model, qty] of ttsChars) {
 			spoken += qty
+			if (byokProviderOf(model)) continue
 			const rate = voiceRate(billing.prices.get(model), 'tts')
 			if (rate) lines.push({ qty, ...rate })
 			else console.error(`No catalog price for TTS model ${model}; speech not charged`)

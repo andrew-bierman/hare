@@ -1,0 +1,107 @@
+// Which models an organization can run on its own provider keys, and why not when it cannot. The settings spec,
+// the web pickers, save and import, and the voice runtime all read this, so they never disagree.
+import { VENDOR_MODELS, type VendorModelKind } from '@hare/kit/browser'
+import { byokApiStyle, byokProviderOf } from './sampling'
+import { isModelId } from './schema'
+
+/** A suggested model that runs on the organization's own key for `provider`. */
+export interface ByokModelOption {
+	id: string
+	label: string
+	provider: string
+	/** Whether the organization has an active key for `provider`; without one the model cannot be saved. */
+	hasKey: boolean
+	speakers: string[]
+}
+
+const VENDOR_LABELS: Readonly<Record<string, string>> = {
+	anthropic: 'Anthropic',
+	openai: 'OpenAI',
+	google: 'Google',
+	minimax: 'MiniMax',
+}
+
+const KIND_LABELS: Readonly<Record<VendorModelKind, string>> = {
+	chat: 'chat',
+	tts: 'text-to-speech',
+	stt: 'speech-to-text',
+}
+
+/** A provider's name for people: a vendor's brand, or the name the organization saved its own under. */
+export function byokProviderLabel(provider: string): string {
+	return VENDOR_LABELS[provider] ?? provider
+}
+
+/** Shown in place of a price: the provider bills the organization, so Hare has none to list. */
+export function byokBillingText(provider: string): string {
+	return `Runs on your organization's own ${byokProviderLabel(provider)} key`
+}
+
+export function byokKeyNeededText(provider: string): string {
+	return `needs an active ${byokProviderLabel(provider)} key for this organization`
+}
+
+/** The suggested models of `kind`, those the organization has a key for first. */
+export function byokModelOptions(options: {
+	kind: VendorModelKind
+	activeProviders: ReadonlySet<string>
+}): ByokModelOption[] {
+	return VENDOR_MODELS[options.kind]
+		.map((m) => {
+			const provider = byokProviderOf(m.id) ?? ''
+			return {
+				id: m.id,
+				label: m.label,
+				provider,
+				hasKey: options.activeProviders.has(provider),
+				speakers: [...m.speakers],
+			}
+		})
+		.sort((a, b) => Number(b.hasKey) - Number(a.hasKey))
+}
+
+/** The API that speaks or transcribes for a speech model on the organization's own key. */
+export type ByokSpeechApi = 'openai' | 'google' | 'google-live'
+
+/**
+ * The speech API a BYOK voice model is reached through, or null when its provider has none Hare can call. An
+ * organization's own provider is taken to be OpenAI-compatible, as its chat models are. Google transcribes
+ * only over the Live API, so only its `live` models can.
+ */
+export function byokSpeechApi(options: {
+	kind: 'tts' | 'stt'
+	modelId: string
+	baseUrl?: string | null
+}): ByokSpeechApi | null {
+	const provider = byokProviderOf(options.modelId)
+	// MiniMax's chat API is OpenAI-compatible, but its speech API is not.
+	if (!provider || provider === 'minimax') return null
+	switch (byokApiStyle({ provider, baseUrl: options.baseUrl })) {
+		case 'openai':
+		case 'openai-compatible':
+			return 'openai'
+		case 'google':
+			if (options.kind === 'tts') return 'google'
+			return /(?:^|[-/])live(?:-|$)/.test(options.modelId) ? 'google-live' : null
+		case 'anthropic':
+			return null
+	}
+}
+
+/** Why an organization cannot run a model on its own keys, as a sentence, or null when it can. */
+export function byokModelProblem(options: {
+	kind: VendorModelKind
+	modelId: string
+	activeProviders: ReadonlySet<string>
+	/** What the message calls the model, when its kind does not say enough. */
+	name?: string
+}): string | null {
+	const { kind, modelId, activeProviders, name = KIND_LABELS[kind] } = options
+	const provider = isModelId(modelId) ? byokProviderOf(modelId) : null
+	if (!provider) return `That ${name} model is not offered.`
+	if (kind !== 'chat' && !byokSpeechApi({ kind, modelId })) {
+		return `${modelId} is not offered: Hare cannot use it for ${KIND_LABELS[kind]}.`
+	}
+	if (activeProviders.has(provider)) return null
+	return `${modelId} is not offered: it ${byokKeyNeededText(provider)}.`
+}

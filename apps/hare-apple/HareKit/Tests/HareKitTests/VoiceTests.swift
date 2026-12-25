@@ -193,6 +193,20 @@ struct VoiceFixtureTests {
 	}
 }
 
+struct VoiceAudioDecodeTests {
+	/// A provider's WAV speech plays in a call that announced mp3.
+	@Test func wavIsRecognizedWhateverTheCallAnnounced() throws {
+		func le<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+		let samples = Data(count: 4_800)
+		var wav = Data("RIFF".utf8) + le(UInt32(36 + samples.count)) + Data("WAVEfmt ".utf8) + le(UInt32(16))
+		wav += le(UInt16(1)) + le(UInt16(1)) + le(UInt32(24_000)) + le(UInt32(48_000)) + le(UInt16(2)) + le(UInt16(16))
+		wav += Data("data".utf8) + le(UInt32(samples.count)) + samples
+		let buffer = try #require(EngineVoiceAudio.decode(wav, format: .mp3, sampleRate: 16_000))
+		#expect(buffer.frameLength == 2_400)
+		#expect(buffer.format.sampleRate == 24_000)
+	}
+}
+
 @MainActor
 struct VoiceSessionTests {
 	let socket = FakeVoiceSocket()

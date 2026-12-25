@@ -1,5 +1,6 @@
 export * from './api-v1'
 export * from './approval'
+export * from './byok-models'
 export * from './capabilities'
 export * from './compaction'
 export * from './effort'
