@@ -24,7 +24,7 @@ public final class SpecSettingsModel {
 	/// The json-render model behind the form; rebuilt on every load.
 	public private(set) var renderModel: JSONRenderModel?
 	/// The definition as last loaded or saved, to tell whether the form has changes.
-	private var saved: JSONValue = .null
+	private var saved: HareKit.JSONValue = .null
 	/// Bumped by the render model's state store, so `isDirty` re-evaluates as the form is edited.
 	private var revision = 0
 	@ObservationIgnored private var subscription: StateSubscription?
@@ -43,7 +43,7 @@ public final class SpecSettingsModel {
 	public var versionNumber: Int? { [savedVersion, response?.agent.versionNumber].compactMap(\.self).max() }
 
 	/// The definition as the form has it now.
-	public var draft: JSONValue {
+	public var draft: HareKit.JSONValue {
 		_ = revision
 		guard let value = renderModel?.store.get("/definition") else { return .null }
 		return Self.convert(value) ?? .null

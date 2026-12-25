@@ -45,8 +45,9 @@ recorded call in `fixtures/protocol/voice.json`.
 
 `HareWatch/` (watchOS 11) and `HareTV/` (tvOS 18) hold only views; `HareCompanion/` has the sign-in and run-state
 views both compile. Models, client, `ChatSession`, `AgentRunState` and `TranscriptEntry` come from `HareKit`. Agent
-settings (`HareSettingsUI`, json-render) are left out of both platforms. Each app signs in by itself on hare-web's
-sign-in page: on the watch directly, on Apple TV through a nearby iPhone or iPad.
+settings live in the `HareSettingsKit` package, which only `Hare` links: json-render does not build for watchOS.
+Each app signs in by itself on hare-web's sign-in page: on the watch directly, on Apple TV through a nearby iPhone
+or iPad.
 
 - **HareWatch** lists agents with their status, shows an agent's run state and newest messages, and sends a prompt
   typed or dictated in the system keyboard. watchOS refuses WebSockets to ordinary apps on a real watch, although
@@ -80,8 +81,9 @@ entitlement, change the setting in the `Hare` target.
 ```sh
 cd apps/hare-apple
 
-# Unit tests (HareKit)
+# Unit tests
 swift test --package-path HareKit
+swift test --package-path HareSettingsKit
 
 # iOS Simulator
 xcodebuild -project Hare.xcodeproj -scheme Hare -jobs 3 -derivedDataPath ~/.cache/hare-apple/DerivedData \
