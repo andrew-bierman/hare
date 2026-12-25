@@ -140,10 +140,12 @@ public final class AppModel {
 		}
 	}
 
-	public func agentSettings(for agent: Agent) -> SpecSettingsModel? {
-		guard let orgID = selectedOrgID else { return nil }
-		return SpecSettingsModel(client: client, orgID: orgID, agentID: agent.id)
-	}
+	#if os(iOS) || os(macOS)
+		public func agentSettings(for agent: Agent) -> SpecSettingsModel? {
+			guard let orgID = selectedOrgID else { return nil }
+			return SpecSettingsModel(client: client, orgID: orgID, agentID: agent.id)
+		}
+	#endif
 
 	/// Reports a message in the chat with `conversationId` for moderation review.
 	public func reportMessage(

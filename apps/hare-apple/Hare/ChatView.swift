@@ -2,12 +2,6 @@ import Accessibility
 import HareKit
 import SwiftUI
 
-/// Persisted acknowledgement for the third-party AI data-sharing notice.
-enum AIDataSharingConsent {
-	/// UserDefaults/@AppStorage key set only after the member explicitly agrees.
-	static let acknowledgedKey = "HareAIDataSharingAcknowledged"
-}
-
 /// The thread with an agent: messages rendered from `UIMessage` parts, streaming, send while busy with
 /// queued messages, stop, retry, copy, timestamps and the history pager. Stock SwiftUI only.
 struct ChatView: View {
@@ -123,8 +117,8 @@ private struct AIDataSharingConsentSheet: View {
 		NavigationStack {
 			List {
 				Section {
-					Text("To answer your messages and run voice calls, Hare sends the messages you type, the audio of your voice calls, and the conversation context to third-party AI providers that process them to generate replies and speech.")
-					Text("Those providers handle your data under their own terms and privacy policies, which Hare does not control.")
+					Text(AIDataSharingConsent.disclosure)
+					Text(AIDataSharingConsent.providerTerms)
 						.foregroundStyle(.secondary)
 					Link("Privacy Policy", destination: privacyURL)
 				} footer: {

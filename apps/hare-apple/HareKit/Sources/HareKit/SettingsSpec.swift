@@ -1,36 +1,10 @@
+// The settings form needs json-render, which supports iOS and macOS only (see Package.swift).
+#if os(iOS) || os(macOS)
 import Foundation
 @_exported import HareSettingsUI
 import JSONRenderCore
 import JSONRenderSwiftUI
 import Observation
-
-/// `GET /api/v1/orgs/{orgId}/agents/{agentId}/settings-spec`: the settings screen as one json-render spec
-/// (J1), built by hare-web from the definition JSON Schema, the live catalog and the effective values. The
-/// layout ships server-side; the app only maps the hare catalog to native controls (`HareSettingsCatalog`).
-public struct SettingsSpecResponse: Decodable, Sendable {
-	public struct AgentInfo: Decodable, Sendable {
-		public let id: String
-		public let name: String
-		public let versionNumber: Int?
-
-		public init(id: String, name: String, versionNumber: Int?) {
-			self.id = id
-			self.name = name
-			self.versionNumber = versionNumber
-		}
-	}
-
-	public let agent: AgentInfo
-	public let canEdit: Bool
-	public let spec: JSONValue
-
-	public init(agent: AgentInfo, canEdit: Bool, spec: JSONValue) {
-		self.agent = agent
-		self.canEdit = canEdit
-		self.spec = spec
-	}
-}
-
 
 /// Loads the spec, holds the json-render state the form edits, and saves `/definition` as a new version.
 @MainActor
@@ -126,3 +100,4 @@ public final class SpecSettingsModel {
 		return try? JSONDecoder().decode(T.self, from: data)
 	}
 }
+#endif

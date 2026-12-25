@@ -160,6 +160,43 @@ struct APIClientTests {
 		#expect(await transport.requests.count == 3)
 	}
 
+	@Test func overHTTPTheThreadIsReadAndRunWithoutASocket() async throws {
+		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: nil, expiresAt: .distantFuture))
+		let transport = FakeTransport { request in
+			switch request.url?.path {
+			case "/api/v1/orgs/o1/agents/a1/connect-token": (200, #"{"token":"ct","agent":"hare-chat","name":"a1.u1"}"#)
+			case "/agents/hare-chat/a1.u1/get-messages": (200, #"[{"id":"m1","role":"user","parts":[]}]"#)
+			case "/api/v1/orgs/o1/agents/a1/runs": (200, #"{"requestId":"r","status":"completed","text":"Hi","output":null}"#)
+			default: (404, "")
+			}
+		}
+		let client = APIClient(baseURL: base, store: store, transport: transport, chatTransport: .http)
+		#expect(try await client.openChat(orgId: "o1", agentId: "a1") is HTTPChatSocket)
+
+		#expect(try await client.thread(orgId: "o1", agentId: "a1").count == 1)
+		_ = try await client.thread(orgId: "o1", agentId: "a1")
+		#expect(try await client.runAgent(orgId: "o1", agentId: "a1", prompt: "Hey", idempotencyKey: "k").text == "Hi")
+
+		let requests = await transport.requests
+		// One connect token serves both reads, which send it instead of the account's bearer token.
+		#expect(requests.map { $0.url!.lastPathComponent } == ["connect-token", "get-messages", "get-messages", "runs"])
+		#expect(requests[1].url?.absoluteString == "https://hare.test/agents/hare-chat/a1.u1/get-messages?hare_token=ct")
+		#expect(requests[1].value(forHTTPHeaderField: "Authorization") == nil)
+		#expect(JSONValue.parse(String(decoding: requests[3].httpBody!, as: UTF8.self))
+			== ["prompt": "Hey", "thread": "main", "idempotencyKey": "k"])
+	}
+
+	@Test func aRefusedConnectTokenIsReplacedOnce() async throws {
+		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: nil, expiresAt: .distantFuture))
+		let transport = FakeTransport { request in
+			request.url!.lastPathComponent == "connect-token"
+				? (200, #"{"token":"ct","agent":"hare-chat","name":"a1.u1"}"#) : (403, "Forbidden")
+		}
+		let client = APIClient(baseURL: base, store: store, transport: transport, chatTransport: .http)
+		await #expect(throws: APIError.self) { try await client.thread(orgId: "o1", agentId: "a1") }
+		#expect(await transport.requests.count == 4)
+	}
+
 	@Test func aRefusedRefreshSignsOut() async throws {
 		let store = InMemoryTokenStore(TokenSet(accessToken: "old", refreshToken: "rt1", expiresAt: .now))
 		let transport = FakeTransport { _ in (400, #"{"error":"invalid_grant"}"#) }

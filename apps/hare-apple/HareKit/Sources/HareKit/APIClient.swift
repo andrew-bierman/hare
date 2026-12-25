@@ -59,13 +59,20 @@ public actor APIClient: HareClient {
 	private let flow: OAuthFlow
 	private let transport: any HTTPTransport
 	private let store: any TokenStore
+	private let chatTransport: ChatTransport
 	private var refreshing: Task<TokenSet, any Error>?
+	/// Connect tokens for reading threads over HTTP, by agent, reused until shortly before they expire.
+	private var threadTokens: [Agent.ID: (token: ConnectToken, fetchedAt: Date)] = [:]
 
-	public init(baseURL: URL, store: any TokenStore = KeychainTokenStore(), transport: any HTTPTransport = URLSession.shared) {
+	public init(
+		baseURL: URL, store: any TokenStore = KeychainTokenStore(), transport: any HTTPTransport = URLSession.shared,
+		chatTransport: ChatTransport = .platformDefault
+	) {
 		self.baseURL = baseURL
 		flow = OAuthFlow(baseURL: baseURL)
 		self.store = store
 		self.transport = transport
+		self.chatTransport = chatTransport
 	}
 
 	public func hasSession() async -> Bool {
@@ -128,6 +135,7 @@ public actor APIClient: HareClient {
 	public func signOut() async {
 		refreshing?.cancel()
 		refreshing = nil
+		threadTokens = [:]
 		try? store.clear()
 	}
 
@@ -136,6 +144,7 @@ public actor APIClient: HareClient {
 		guard (200..<300).contains(response.statusCode) else { throw Self.apiError(data, response) }
 		refreshing?.cancel()
 		refreshing = nil
+		threadTokens = [:]
 		try? store.clear()
 	}
 
@@ -165,8 +174,47 @@ public actor APIClient: HareClient {
 
 	/// A fresh connect token per call, so every reconnect presents a live one.
 	public func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket {
+		if chatTransport == .http {
+			return HTTPChatSocket(
+				thread: { try await self.thread(orgId: orgId, agentId: agentId) },
+				run: { try await self.runAgent(orgId: orgId, agentId: agentId, prompt: $0, idempotencyKey: $1) })
+		}
 		let token = try await connectToken(orgId: orgId, agentId: agentId)
 		return URLSessionChatSocket(url: URLSessionChatSocket.url(baseURL: baseURL, token: token))
+	}
+
+	/// The member's stored thread with an agent, as raw `UIMessage`s (`GET /agents/{agent}/{name}/get-messages`).
+	func thread(orgId: Org.ID, agentId: Agent.ID) async throws -> [JSONValue] {
+		var (data, response) = try await transport.send(threadRequest(orgId: orgId, agentId: agentId))
+		if response.statusCode == 403 {
+			// The connect token expired early or was refused: try once with a new one.
+			threadTokens[agentId] = nil
+			(data, response) = try await transport.send(threadRequest(orgId: orgId, agentId: agentId))
+		}
+		guard response.statusCode == 200 else { throw Self.apiError(data, response) }
+		return try JSONDecoder().decode([JSONValue].self, from: data)
+	}
+
+	private func threadRequest(orgId: Org.ID, agentId: Agent.ID) async throws -> URLRequest {
+		let token: ConnectToken
+		// Tokens live five minutes.
+		if let cached = threadTokens[agentId], Date.now.timeIntervalSince(cached.fetchedAt) < 240 {
+			token = cached.token
+		} else {
+			token = try await connectToken(orgId: orgId, agentId: agentId)
+			threadTokens[agentId] = (token, .now)
+		}
+		var request = URLRequest(url: HTTPChatSocket.threadURL(baseURL: baseURL, token: token))
+		request.cachePolicy = .reloadIgnoringLocalCacheData
+		return request
+	}
+
+	/// Runs one turn in the member's own thread and waits for the reply (`POST …/runs`, `thread: "main"`).
+	func runAgent(orgId: Org.ID, agentId: Agent.ID, prompt: String, idempotencyKey: String) async throws -> AgentRunResult {
+		let body: JSONValue = ["prompt": .string(prompt), "thread": "main", "idempotencyKey": .string(idempotencyKey)]
+		return try await call(
+			AgentRunResult.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/runs", method: "POST",
+			body: try JSONEncoder().encode(body), timeout: 600)
 	}
 
 	public func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket {
@@ -217,26 +265,27 @@ public actor APIClient: HareClient {
 		try await call(type, path, method: "GET")
 	}
 
-	private func call<T: Decodable>(_ type: T.Type, _ path: String, method: String, body: Data? = nil) async throws -> T {
-		let (data, response) = try await send(path, method: method, body: body)
+	private func call<T: Decodable>(_ type: T.Type, _ path: String, method: String, body: Data? = nil, timeout: TimeInterval = 60) async throws -> T {
+		let (data, response) = try await send(path, method: method, body: body, timeout: timeout)
 		guard (200..<300).contains(response.statusCode) else { throw Self.apiError(data, response) }
 		return try JSONDecoder().decode(T.self, from: data)
 	}
 
 	/// Sends an API request, refreshing a stale token before it and retrying once after a 401.
-	private func send(_ path: String, method: String, body: Data? = nil) async throws -> (Data, HTTPURLResponse) {
+	private func send(_ path: String, method: String, body: Data? = nil, timeout: TimeInterval = 60) async throws -> (Data, HTTPURLResponse) {
 		var tokens = try await validTokens()
-		var (data, response) = try await transport.send(apiRequest(path, method: method, token: tokens.accessToken, body: body))
+		var (data, response) = try await transport.send(apiRequest(path, method: method, token: tokens.accessToken, body: body, timeout: timeout))
 		if response.statusCode == 401 {
 			tokens = try await refresh(from: tokens)
-			(data, response) = try await transport.send(apiRequest(path, method: method, token: tokens.accessToken, body: body))
+			(data, response) = try await transport.send(apiRequest(path, method: method, token: tokens.accessToken, body: body, timeout: timeout))
 		}
 		return (data, response)
 	}
 
-	private func apiRequest(_ path: String, method: String, token: String, body: Data? = nil) -> URLRequest {
+	private func apiRequest(_ path: String, method: String, token: String, body: Data? = nil, timeout: TimeInterval = 60) -> URLRequest {
 		var request = URLRequest(url: URL(string: "api/v1/\(path)", relativeTo: baseURL.appending(path: "/"))!.absoluteURL)
 		request.httpMethod = method
+		request.timeoutInterval = timeout
 		request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 		request.setValue("application/json", forHTTPHeaderField: "Accept")
 		if let body {

@@ -63,7 +63,7 @@ public final class ChatSession {
 
 	public static let pageSize = 50
 	/// Id prefix of the summary message a compaction shows in place of older messages.
-	public static let summaryPrefix = "compaction_"
+	public nonisolated static let summaryPrefix = "compaction_"
 
 	private let connector: ChatConnector
 	private let defaults: UserDefaults
@@ -536,7 +536,7 @@ public final class ChatSession {
 		list.compactMap { try? decode(UIMessage.self, from: $0) }
 	}
 
-	static func decode<T: Decodable>(_ type: T.Type, from value: JSONValue) throws -> T {
+	nonisolated static func decode<T: Decodable>(_ type: T.Type, from value: JSONValue) throws -> T {
 		try JSONDecoder().decode(type, from: JSONEncoder().encode(value))
 	}
 }
