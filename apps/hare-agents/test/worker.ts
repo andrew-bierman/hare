@@ -9,6 +9,8 @@ import { z } from 'zod'
 import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
 import {
 	BIG_INPUT_WORD,
+	ECHO_WORD,
+	FAIL_ONCE_WORD,
 	FAIL_WORD,
 	HUNG_MODEL,
 	PRIMARY_DOWN,
@@ -21,7 +23,7 @@ import {
 	WHICH_MODEL,
 } from './stub'
 
-export { CodemodeRuntime, default } from '../src/server'
+export { AgentWorkflow, CodemodeRuntime, default } from '../src/server'
 
 /** What the scripted transcriber hears on a real call. */
 const VOICE_UTTERANCE = 'hello there'
@@ -35,6 +37,9 @@ const stubCalls = {
 	webSearch: 0,
 	browser: 0,
 }
+
+/** Prompts with `FAIL_ONCE_WORD` that have already failed their one time. */
+const failedOnce = new Set<string>()
 
 /** Whether the deployment has the browser bindings, set per test through the stub agent. */
 const browserStub = { bound: true }
@@ -283,6 +288,10 @@ function stubModel(
 			}
 
 			if (text.includes(FAIL_WORD)) return Promise.reject(new Error('stub model failure'))
+			if (text.includes(FAIL_ONCE_WORD) && !failedOnce.has(`${legId}:${text}`)) {
+				failedOnce.add(`${legId}:${text}`)
+				return Promise.reject(new Error('stub model failure, once'))
+			}
 			const down = text.includes(PRIMARY_DOWN)
 			if (down && !isFallback)
 				return Promise.reject(new Error('stub model failure: primary is down'))
@@ -292,7 +301,9 @@ function stubModel(
 				? Array.from({ length: 30 }, () => 'word ')
 				: text.includes(WHICH_MODEL) || down
 					? [`model:${answeredBy}`]
-					: STUB_REPLY
+					: text.startsWith(ECHO_WORD)
+						? [text]
+						: STUB_REPLY
 			const stream = new ReadableStream({
 				async start(controller) {
 					if (streamHold) await streamHold.promise

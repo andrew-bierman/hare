@@ -13,5 +13,8 @@
 	"durable_objects": {
 		"bindings": [{ "class_name": "HareChat", "name": "HareChat" }]
 	},
-	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["HareChat"] }]
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["HareChat"] }],
+	"workflows": [
+		{ "binding": "AGENT_WORKFLOW", "name": "agent-workflow-test", "class_name": "AgentWorkflow" }
+	]
 }

@@ -3625,7 +3625,8 @@ export class HareChat extends VoiceThink<Env> {
 	/**
 	 * Runs a non-chat API turn (`channel: 'api'`), enforcing `def.responseSchema` when defined.
 	 * Invalid model output surfaces as `status: 'error'` rather than being silently coerced.
-	 * With an `idempotencyKey`, a repeat of the same prompt gets the first run's result and runs nothing.
+	 * With an `idempotencyKey`, a repeat of the same prompt gets the first run's result and runs nothing,
+	 * unless that run was refused or failed before finishing a step.
 	 */
 	async runAgentTurn(input: { prompt: string; idempotencyKey?: string }): Promise<AgentRunOutcome> {
 		const { prompt, idempotencyKey: key } = input
@@ -3670,21 +3671,39 @@ export class HareChat extends VoiceThink<Env> {
 		const output = done ? this.harness.operationOutput(session.id, submissionId) : undefined
 		const stopped =
 			settled.status !== 'done' && (settled.reason === 'aborted' || settled.reason === 'withdrawn')
-		const outcome = await this.#finishRun({
-			requestId: submissionId,
-			status: done ? 'completed' : stopped ? 'aborted' : 'error',
-			continuation: false,
-			...(message && { message }),
-			...(output !== undefined && { output }),
-		})
-		if (outcome.ok) {
-			this.sql`UPDATE hare_run_keys SET result = ${JSON.stringify(outcome)} WHERE key = ${key}`
-		} else {
-			// Refused before any model call: free the key, so the same request can run once the cause is fixed.
+		// Frees the key, so the same request can run again once the cause is fixed.
+		const freeKey = async () => {
 			await this.deleteSubmission(submissionId)
 			this.sql`DELETE FROM hare_run_keys WHERE key = ${key}`
 		}
+		let outcome: AgentRunOutcome
+		try {
+			outcome = await this.#finishRun({
+				requestId: submissionId,
+				status: done ? 'completed' : stopped ? 'aborted' : 'error',
+				continuation: false,
+				...(message && { message }),
+				...(output !== undefined && { output }),
+			})
+		} catch (error) {
+			// A turn that got through a step has spent credits and may have used tools: repeating the key must not.
+			if (!this.#finishedAnyStep(submissionId)) await freeKey()
+			throw error
+		}
+		if (outcome.ok) {
+			this.sql`UPDATE hare_run_keys SET result = ${JSON.stringify(outcome)} WHERE key = ${key}`
+		} else {
+			await freeKey()
+		}
 		return outcome
+	}
+
+	#finishedAnyStep(turn: string): boolean {
+		this.#ensureTurnTable()
+		return (
+			this.sql`SELECT 1 FROM hare_turns
+				WHERE request_id = ${turn} AND (answered_by IS NOT NULL OR charge_seq > 0)`.length > 0
+		)
 	}
 
 	#ensureRunKeysTable() {

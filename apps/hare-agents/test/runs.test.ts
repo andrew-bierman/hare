@@ -2,6 +2,7 @@ import { env, exports } from 'cloudflare:workers'
 import { addOrgProviderKey, createDb, revokeOrgProviderKey } from '@hare/data'
 import { describe, expect, it } from 'vitest'
 import { chargesOf, definition, seedAgent, seedBillingOrg, seedOrg } from './helpers'
+import { FAIL_ONCE_WORD } from './stub'
 
 describe('hare-agents HTTP surface', () => {
 	it('cannot run an agent via direct HTTP request to hare-agents', async () => {
@@ -305,5 +306,24 @@ describe('runAgent idempotency', () => {
 			.bind(orgId)
 			.run()
 		expect(await run()).toMatchObject({ ok: true, result: { status: 'completed' } })
+	})
+
+	it('frees the key when the turn fails, so a retry runs it again', async () => {
+		const agentId = await seedAgent()
+		const prompt = `${FAIL_ONCE_WORD} ${crypto.randomUUID()}`
+		const run = () =>
+			exports.default.runAgent({
+				orgId: 'org-1',
+				agentId,
+				userId: 'user-1',
+				prompt,
+				idempotencyKey: 'after-failure',
+			})
+		const failure = await run().catch((error: unknown) => error)
+		expect(failure).toMatchObject({ message: 'Agent turn failed.' })
+		const retried = await run()
+		expect(retried).toMatchObject({ ok: true, result: { status: 'completed' } })
+		expect(await run()).toEqual(retried)
+		expect(await chargesOf(agentId)).toHaveLength(1)
 	})
 })

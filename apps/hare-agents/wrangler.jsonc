@@ -39,6 +39,10 @@
 		"code_update_strategy": { "mode": "deferred", "max_delay": 300 }
 	},
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["HareChat"] }],
+	// Durable multi-step agent runs (src/agent-workflow.ts), started over Workers RPC.
+	"workflows": [
+		{ "binding": "AGENT_WORKFLOW", "name": "hare-agent-workflow", "class_name": "AgentWorkflow" }
+	],
 	// Catalog refresh every 6 hours; ledger reconcile hourly (src/server.ts RECONCILE_CRON). The reconcile's
 	// gateway check needs the CF_ACCOUNT_ID and CF_ANALYTICS_TOKEN secrets; without them it checks only the balance.
 	"triggers": { "crons": ["0 */6 * * *", "5 * * * *"] },

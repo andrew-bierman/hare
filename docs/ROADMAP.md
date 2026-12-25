@@ -98,7 +98,7 @@ From the plan's "Order from here" (`docs/revamp/03-m1-plan.md`), skipping units 
 
 ## Later / ideas
 
-- **Workflows** — Durable multi-step automations. Cloudflare now runs Workflows inside Dynamic Workers (`@cloudflare/dynamic-workflows`), so each agent or org can have its own workflow without a deploy per workflow: steps are durable (`step.do`, sleep, wait for an approval or webhook). Two ways to define them: a JSON definition run by one fixed engine (safe), or agent-written code in a sandboxed Dynamic Worker (powerful). MCP tools and agent turns are the step types.
+- **Workflows** — Durable multi-step automations. Cloudflare now runs Workflows inside Dynamic Workers (`@cloudflare/dynamic-workflows`), so each agent or org can have its own workflow without a deploy per workflow: steps are durable (`step.do`, sleep, wait for an approval or webhook). Two ways to define them: a JSON definition run by one fixed engine (safe), or agent-written code in a sandboxed Dynamic Worker (powerful). MCP tools and agent turns are the step types. The fixed engine exists in `apps/hare-agents` (agent turns, sleeps and approvals) and is reachable only over Workers RPC; it still needs a public API and UI, MCP tool steps, and agent-written workflows.
 - **AI-drafted agents** — Generate an agent draft from a natural-language description (paying users only)
 - **Stripe billing + free tier** — Prepaid credits via Stripe Checkout and a free tier gated after Stripe (B1)
 - **Super admin behind Cloudflare Access** — Isolate platform operator routes behind Cloudflare Access

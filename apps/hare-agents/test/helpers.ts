@@ -481,3 +481,18 @@ export async function chargesOf(agentId: string) {
 		}>()
 	return results
 }
+
+/** Adds a new user to the org as a member. */
+export async function seedMember(orgId: string) {
+	const userId = `user-${crypto.randomUUID()}`
+	const now = Date.now()
+	await env.DB.batch([
+		env.DB.prepare(
+			'insert into user (id, name, email, email_verified, created_at, updated_at) values (?, ?, ?, 1, ?, ?)',
+		).bind(userId, 'Member', `${userId}@hare.test`, now, now),
+		env.DB.prepare(
+			"insert into member (id, organization_id, user_id, role, created_at) values (?, ?, ?, 'member', ?)",
+		).bind(crypto.randomUUID(), orgId, userId, now),
+	])
+	return userId
+}

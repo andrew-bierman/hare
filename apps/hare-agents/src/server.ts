@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
-import { createDb, ensureFreshCatalog, pruneWebhookDeliveries } from '@hare/data'
+import { createDb, ensureFreshCatalog, pruneWebhookDeliveries, pruneWorkflowRuns } from '@hare/data'
 import { fetchCatalog, fetchGatewayCatalog, WEBHOOK_REPLAY_RETENTION_MS } from '@hare/kit'
 import { routeAgentRequest } from 'agents'
 import { authorize } from './authorize'
@@ -12,9 +12,21 @@ import {
 import { type AnalyticsSecrets, reconcileLastHour } from './reconcile'
 import { executeAgentRun, type RunAgentRpcInput, type RunAgentRpcResponse } from './runs'
 import { handleWebhookRequest, type WebhookSecrets } from './webhooks'
+import {
+	type AnswerWorkflowApprovalRpcInput,
+	answerWorkflowApproval,
+	getWorkflow,
+	type StartWorkflowRpcInput,
+	startWorkflow,
+	terminateWorkflow,
+	WORKFLOW_RUN_RETENTION_MS,
+	type WorkflowRpcResponse,
+	type WorkflowRunRpcInput,
+} from './workflows'
 
 /** Codemode keeps each agent's code runs in a facet of this class, found by its export name. */
 export { CodemodeRuntime } from '@cloudflare/codemode'
+export { AgentWorkflow } from './agent-workflow'
 export { HareChat } from './hare-chat'
 
 /** Hourly ledger reconcile; the other cron refreshes the model catalog. Must match wrangler.jsonc. */
@@ -83,6 +95,12 @@ export class HareAgents extends WorkerEntrypoint<Env & AnalyticsSecrets & Webhoo
 					new Date(controller.scheduledTime - WEBHOOK_REPLAY_RETENTION_MS),
 				),
 			)
+			await step('workflow prune', () =>
+				pruneWorkflowRuns(
+					createDb(this.env.DB),
+					new Date(controller.scheduledTime - WORKFLOW_RUN_RETENTION_MS),
+				),
+			)
 		}
 		if (failures.length > 0) throw new AggregateError(failures, 'Scheduled work failed')
 	}
@@ -95,6 +113,26 @@ export class HareAgents extends WorkerEntrypoint<Env & AnalyticsSecrets & Webhoo
 	/** Workers RPC entrypoint: one member's MCP connection states (unreachable over HTTP). */
 	getMcpConnections(input: McpConnectionsRpcInput): Promise<McpConnectionsRpcResponse> {
 		return readMcpConnections(input, this.env)
+	}
+
+	/** Workers RPC entrypoint: starts a durable multi-step run of one agent (unreachable over HTTP). */
+	startWorkflow(input: StartWorkflowRpcInput): Promise<WorkflowRpcResponse> {
+		return startWorkflow(input, this.env)
+	}
+
+	/** Workers RPC entrypoint: a run's progress and step results (unreachable over HTTP). */
+	getWorkflow(input: WorkflowRunRpcInput): Promise<WorkflowRpcResponse> {
+		return getWorkflow(input, this.env)
+	}
+
+	/** Workers RPC entrypoint: approves or rejects the step a run is waiting on (unreachable over HTTP). */
+	answerWorkflowApproval(input: AnswerWorkflowApprovalRpcInput): Promise<WorkflowRpcResponse> {
+		return answerWorkflowApproval(input, this.env)
+	}
+
+	/** Workers RPC entrypoint: stops a run before its next step (unreachable over HTTP). */
+	terminateWorkflow(input: WorkflowRunRpcInput): Promise<WorkflowRpcResponse> {
+		return terminateWorkflow(input, this.env)
 	}
 }
 

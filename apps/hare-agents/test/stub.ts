@@ -20,3 +20,7 @@ export const REASONING_WORD = 'think first'
 export const FAIL_WORD = 'fail this turn'
 /** The stub model keeps calling a tool on every step, unless the provider is told toolChoice is none. */
 export const TOOL_LOOP_WORD = 'loop tools until the step limit'
+/** Each stub model (primary and fallback) fails the first time it gets this exact prompt, then answers. */
+export const FAIL_ONCE_WORD = 'fail the first time'
+/** Prefix that makes the stub model reply with the prompt itself. */
+export const ECHO_WORD = 'echo:'

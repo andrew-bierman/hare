@@ -33,6 +33,8 @@ interface __BaseEnv_Env {
 	/** Worker Loader that runs the model's browser code (optional for self-host). */
 	LOADER?: WorkerLoader
 	HareChat: DurableObjectNamespace<import('./src/server').HareChat>
+	/** Runs durable multi-step agent workflows (optional for self-host). */
+	AGENT_WORKFLOW?: Workflow
 }
 declare namespace Cloudflare {
 	interface GlobalProps {

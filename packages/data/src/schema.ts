@@ -353,3 +353,52 @@ export const contentReports = sqliteTable(
 		index('content_reports_message_id_idx').on(t.messageId),
 	],
 )
+
+export const workflowRunStatuses = [
+	'queued',
+	'running',
+	'sleeping',
+	'waiting',
+	'completed',
+	'rejected',
+	'failed',
+	'terminated',
+] as const
+
+/**
+ * One durable agent workflow. `id` is also the Cloudflare Workflows instance id. The engine replays its
+ * steps, so this row, not the instance, is what callers read: who owns the run, where it is, and what each
+ * finished step returned. Finished rows are pruned by `updated_at` on the hourly cron.
+ */
+export const workflowRuns = sqliteTable(
+	'workflow_runs',
+	{
+		id: text('id').primaryKey(),
+		organizationId: text('organization_id')
+			.notNull()
+			.references(() => organization.id, { onDelete: 'cascade' }),
+		agentId: text('agent_id')
+			.notNull()
+			.references(() => agents.id, { onDelete: 'cascade' }),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		/** The validated step list, fixed when the run starts. */
+		steps: text('steps', { mode: 'json' }).$type<unknown>().notNull(),
+		/** Finished steps, in order. */
+		results: text('results', { mode: 'json' }).$type<unknown>().notNull(),
+		status: text('status', { enum: workflowRunStatuses }).default('queued').notNull(),
+		currentStepId: text('current_step_id'),
+		/** The answer to the approval in `current_step_id`, kept so that it can be sent again. */
+		approvalAnswer: integer('approval_answer', { mode: 'boolean' }),
+		error: text('error'),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(t) => [
+		index('workflow_runs_organization_id_idx').on(t.organizationId),
+		index('workflow_runs_agent_id_idx').on(t.agentId),
+		index('workflow_runs_user_id_idx').on(t.userId),
+		index('workflow_runs_updated_at_idx').on(t.updatedAt),
+	],
+)

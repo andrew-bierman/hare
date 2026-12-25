@@ -91,3 +91,13 @@ export {
 	updateWebhookEndpointStatus,
 	type WebhookDeliveryStatus,
 } from './webhooks'
+export {
+	claimWorkflowApproval,
+	getWorkflowRun,
+	insertWorkflowRun,
+	isActiveWorkflowStatus,
+	pruneWorkflowRuns,
+	updateActiveWorkflowRun,
+	type WorkflowRunRow,
+	type WorkflowRunStatus,
+} from './workflow-runs'

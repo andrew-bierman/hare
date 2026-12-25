@@ -61,6 +61,7 @@ describe('migrations', () => {
 			'user',
 			'verification',
 			'webhook_deliveries',
+			'workflow_runs',
 		])
 	})
 
