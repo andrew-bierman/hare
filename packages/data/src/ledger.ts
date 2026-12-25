@@ -212,16 +212,25 @@ export async function setVoice(db: Db, input: { orgId: string; enabled: boolean 
 		})
 }
 
+/**
+ * How a chosen UTC is stored. The column's default, `UTC`, means nobody has chosen yet, and the browser's
+ * timezone replaces it; this names the same zone and is kept.
+ */
+const CHOSEN_UTC = 'Etc/UTC'
+
+/** The org's spend-day timezone to compute with and show, from what is stored. */
+export function spendTimeZone(stored: string | undefined): string {
+	return stored && stored !== CHOSEN_UTC && isTimeZone(stored) ? stored : 'UTC'
+}
+
 /** Sets the org's spend-day timezone (validated as an IANA name). */
 export async function setOrgTimezone(db: Db, input: { orgId: string; timezone: string }) {
 	if (!isTimeZone(input.timezone)) throw new RangeError('Not an IANA time zone')
-	await db
-		.insert(orgBilling)
-		.values({ organizationId: input.orgId, timezone: input.timezone })
-		.onConflictDoUpdate({
-			target: orgBilling.organizationId,
-			set: { timezone: input.timezone },
-		})
+	const timezone = input.timezone === 'UTC' ? CHOSEN_UTC : input.timezone
+	await db.insert(orgBilling).values({ organizationId: input.orgId, timezone }).onConflictDoUpdate({
+		target: orgBilling.organizationId,
+		set: { timezone },
+	})
 }
 
 export type { Refusal, RefusalCode } from './refusals'

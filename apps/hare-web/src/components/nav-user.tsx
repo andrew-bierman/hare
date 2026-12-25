@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import {
@@ -43,6 +44,7 @@ import {
 	useSidebar,
 } from '@/components/ui/sidebar'
 import { Spinner } from '@/components/ui/spinner'
+import { useVoiceCall } from '@/components/voice-call'
 import { deleteAccount, deleteAccountErrorMessage } from '@/lib/account'
 import { authClient } from '@/lib/auth-client'
 
@@ -105,12 +107,19 @@ export function NavUser({
 	const { theme, setTheme } = useTheme()
 	const router = useRouter()
 	const queryClient = useQueryClient()
+	const { endCall } = useVoiceCall()
 	const [deleteOpen, setDeleteOpen] = useState(false)
 	const [deletePending, setDeletePending] = useState(false)
 	const [deleteError, setDeleteError] = useState<string | null>(null)
 
 	async function signOut() {
-		await authClient.signOut()
+		// The call belongs to this member, and its controls go away with the signed-in shell.
+		endCall()
+		const { error } = await authClient.signOut()
+		if (error) {
+			toast.error(error.message || 'Could not sign out. You are still signed in.')
+			return
+		}
 		queryClient.clear()
 		await router.invalidate()
 	}
@@ -130,6 +139,7 @@ export function NavUser({
 			setDeletePending(false)
 			return
 		}
+		endCall()
 		try {
 			await authClient.signOut()
 		} catch {

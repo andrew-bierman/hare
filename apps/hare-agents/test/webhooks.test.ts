@@ -1,7 +1,7 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { createDb, pruneWebhookDeliveries } from '@hare/data'
-import { organization, user } from '@hare/data/auth-schema'
+import { createDb, getWebhookEndpoint, pruneWebhookDeliveries } from '@hare/data'
+import { member, organization, user } from '@hare/data/auth-schema'
 import { agents, agentWebhookEndpoints, orgBilling, webhookDeliveries } from '@hare/data/schema'
 import {
 	encryptWebhookSecret,
@@ -46,6 +46,15 @@ async function seedFixture(options?: { endpointOrgId?: string; enabled?: boolean
 		createdAt: new Date(),
 		updatedAt: new Date(),
 	})
+	await db.insert(member).values(
+		[orgA, orgB].map((organizationId) => ({
+			id: `m-${organizationId}`,
+			organizationId,
+			userId,
+			role: 'member',
+			createdAt: new Date(),
+		})),
+	)
 	await db.insert(orgBilling).values([
 		{ organizationId: orgA, status: 'active' },
 		{ organizationId: orgB, status: 'active' },
@@ -389,6 +398,25 @@ describe('handleWebhookRequest', () => {
 		const res = await handleWebhookRequest(req, makeMockEnv(f.kek, handleEvent), { nowMs })
 		expect(res?.status).toBe(403)
 		expect(handleEvent).not.toHaveBeenCalled()
+	})
+
+	it('refuses events for a member who left, without asking the sender to retry', async () => {
+		const f = await seedFixture()
+		await env.DB.prepare('delete from member where user_id = ?').bind(f.userId).run()
+		const handleEvent = vi.fn().mockRejectedValue(new Error('Not a member of this organization.'))
+		const req = await makeSignedRequest({
+			agentId: f.agentId,
+			endpointId: f.endpointId,
+			secret: f.secret,
+			webhookId: 'msg_left',
+			timestamp: nowSec,
+			body: '{}',
+		})
+		const res = await handleWebhookRequest(req, makeMockEnv(f.kek, handleEvent), { nowMs })
+		expect(res?.status).toBe(403)
+		expect(res?.headers.get('retry-after')).toBeNull()
+		expect(handleEvent).not.toHaveBeenCalled()
+		expect((await getWebhookEndpoint(f.db, f.agentId))?.lastStatus).toBe('rejected')
 	})
 
 	it('rejects disabled endpoints with 404', async () => {

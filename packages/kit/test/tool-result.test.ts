@@ -119,3 +119,20 @@ describe('redactToolResult', () => {
 		expect(result.headers).not.toContain(token)
 	})
 })
+
+describe('redactToolResult with an object that appears more than once', () => {
+	const secret = 'super-secret-value-123'
+
+	it('should redact every appearance, not only the first', () => {
+		const shared = { header: `Bearer ${secret}` }
+		const out = redactToolResult({ first: shared, second: shared, list: [shared] }, [secret])
+		expect(JSON.stringify(out)).not.toContain(secret)
+	})
+
+	it('should redact a result that contains itself, and end', () => {
+		const loop: Record<string, unknown> = { token: secret }
+		loop.self = loop
+		const out = redactToolResult(loop, [secret]) as Record<string, unknown>
+		expect((out.self as Record<string, unknown>).token).not.toContain(secret)
+	})
+})

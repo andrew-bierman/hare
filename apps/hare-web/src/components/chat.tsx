@@ -115,7 +115,15 @@ const STARTER_SUGGESTIONS = [
 	'Help me draft a plan',
 ] as const
 
-export function Chat({ agentName, agentTimezone }: { agentName: string; agentTimezone?: string }) {
+export function Chat({
+	agentName,
+	agentTimezone,
+	userId,
+}: {
+	agentName: string
+	agentTimezone?: string
+	userId: string
+}) {
 	const hare = useHareAgent()
 	const { agent, agentId } = hare
 	const {
@@ -202,8 +210,8 @@ export function Chat({ agentName, agentTimezone }: { agentName: string; agentTim
 		[toolEvents],
 	)
 	const models = useHareSettings()?.models ?? []
-	// The unsent message survives a reload, per agent.
-	const draftKey = `hare:draft:${agentId}`
+	// The unsent message survives a reload, per member and agent: people can share a browser.
+	const draftKey = `hare:draft:${userId}:${agentId}`
 	const [input, setInput, clearInput] = useLocalStorage(draftKey, '')
 	const inputRef = useRef(input)
 	inputRef.current = input

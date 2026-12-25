@@ -29,7 +29,7 @@ export async function signInWithSocial(
 	provider: SocialSignInProvider,
 	client: Pick<typeof authClient, 'signIn'> = authClient,
 ) {
-	await client.signIn.social(socialSignInOptions(provider))
+	return client.signIn.social(socialSignInOptions(provider))
 }
 
 export interface LoginFormProps extends React.ComponentProps<'div'> {
@@ -59,8 +59,10 @@ export function LoginForm({
 	async function startSocialSignIn(provider: SocialSignInProvider) {
 		setPending(true)
 		setFormError(null)
-		await signInWithSocial(provider)
+		const { error } = await signInWithSocial(provider)
 		setPending(false)
+		// On success the browser is already leaving for the provider.
+		if (error) setFormError(error.message || 'Could not start sign-in. Try again in a moment.')
 	}
 
 	async function submitEmailPassword(event: React.FormEvent<HTMLFormElement>) {

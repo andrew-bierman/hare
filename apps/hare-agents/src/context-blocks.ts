@@ -1,3 +1,4 @@
+import type { AgentDefinition } from '@hare/definition'
 import type { WritableContextProvider } from 'agents/context'
 
 /**
@@ -22,4 +23,15 @@ export function seededBlockProvider(options: {
 /** The key Think's default provider stores a session's block under; a seeded block must share it. */
 export function contextBlockKey(options: { label: string; sessionId: string }): string {
 	return options.sessionId ? `${options.label}_${options.sessionId}` : options.label
+}
+
+/** The definition settings behind each of an agent's context blocks, by label; a changed value means a changed block. */
+export function contextBlockVersions(
+	def: Pick<AgentDefinition, 'memory' | 'blocks'>,
+): Map<string, string> {
+	return new Map([
+		['role', ''],
+		...(def.memory.enabled ? [['memory', String(def.memory.maxTokens)] as const] : []),
+		...def.blocks.map((block) => [block.label, JSON.stringify(block)] as const),
+	])
 }

@@ -380,15 +380,27 @@ export async function testOrgProviderKey(
 		return { ok: false, reason: 'unreachable', ...(verdict.detail && { detail: verdict.detail }) }
 	}
 	const now = options.now ?? new Date()
-	await db
+	// The provider took a while to answer: stamp the verdict only on the key it is about. Every write of a
+	// key has a fresh IV, so a key replaced meanwhile no longer matches.
+	const stamped = await db
 		.update(orgProviderKeys)
 		.set({ verifiedAt: verdict.status === 'valid' ? now : null, updatedAt: now })
 		.where(
 			and(
 				eq(orgProviderKeys.organizationId, options.organizationId),
 				eq(orgProviderKeys.provider, provider),
+				eq(orgProviderKeys.iv, row.iv),
+				eq(orgProviderKeys.status, 'active'),
 			),
 		)
+		.returning({ id: orgProviderKeys.id })
+	if (stamped.length === 0) {
+		return {
+			ok: false,
+			reason: 'unreachable',
+			detail: 'The key changed while it was being tested. Test it again.',
+		}
+	}
 	return verdict.status === 'valid'
 		? { ok: true }
 		: { ok: false, reason: 'invalid', ...(verdict.detail && { detail: verdict.detail }) }

@@ -14,7 +14,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 
 function supportedTimeZones(): string[] {
 	try {
-		return Intl.supportedValuesOf('timeZone')
+		// Chromium's list leaves UTC out, and Hare offers it as a choice like any other.
+		return ['UTC', ...Intl.supportedValuesOf('timeZone').filter((zone) => zone !== 'UTC')]
 	} catch {
 		return ['UTC']
 	}

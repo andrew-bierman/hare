@@ -164,7 +164,7 @@ import {
 } from 'ai'
 import { z } from 'zod'
 import { withoutScreenshots } from './browser'
-import { contextBlockKey, seededBlockProvider } from './context-blocks'
+import { contextBlockKey, contextBlockVersions, seededBlockProvider } from './context-blocks'
 import {
 	buildVendorModel,
 	ByokError,
@@ -183,6 +183,7 @@ import {
 	sandboxTool,
 } from './code-execution'
 import {
+	answeredAsMiddleware,
 	buildAIOptions,
 	DEFAULT_GATEWAY_HEADERS,
 	type GatewayMetadata,
@@ -710,6 +711,9 @@ const RUN_STOPPED: AgentRunOutcome = {
 
 const VoiceThink = withVoice(Think)
 
+/** Storage key of the context block versions the thread's prompt was last rendered from. */
+const RENDERED_BLOCKS_KEY = 'hare:rendered-context-blocks'
+
 export class HareChat extends VoiceThink<Env> {
 	// A provider's context-window rejection compacts the thread and retries the turn.
 	override classifyChatError = defaultContextOverflowClassifier
@@ -759,6 +763,12 @@ export class HareChat extends VoiceThink<Env> {
 	/** The MCP reconcile in progress; the next one waits for it. */
 	#mcpSync: Promise<void> = Promise.resolve()
 	#mcpSecretStateReady = false
+	/** The context block sync in progress; the next one waits for it. */
+	#blockSync: Promise<void> = Promise.resolve()
+	/** The definition settings each declared context block was built from, by label. */
+	#blockVersions = new Map<string, string>()
+	/** The running turn's step limit; a version saved meanwhile applies from the next turn. */
+	#turnMaxSteps: number | undefined
 	/** Each server's `elicitation` setting, as of the last MCP sync. */
 	#elicitationModes = new Map<string, McpElicitationMode>()
 	#elicitations = new ElicitationBroker({
@@ -892,6 +902,13 @@ export class HareChat extends VoiceThink<Env> {
 			throw new AgentUnavailableError('Sub-agent belongs to a different organization', 'NOT_FOUND')
 		if (row.status === 'suspended')
 			throw new AgentUnavailableError('This agent is suspended', 'FORBIDDEN')
+		// An open socket, a schedule, a reminder or a webhook outlives the membership it was started under.
+		const role = await memberRoleForOrg(db, {
+			organizationId: row.organizationId,
+			userId: identity.userId,
+		})
+		if (role === null)
+			throw new AgentUnavailableError('Not a member of this organization.', 'FORBIDDEN')
 		if (!row.versionId || row.versionNumber === null)
 			throw new AgentUnavailableError('This agent has no saved version')
 		const def =
@@ -1141,7 +1158,8 @@ export class HareChat extends VoiceThink<Env> {
 				env: this.env,
 				gatewayId: byok?.gatewayId,
 				requestTimeoutMs: spec.requestTimeoutMs,
-				metadata: spec.metadata,
+				// Per leg: a credits model may fall back to one on the org's own key, whose cost is not hare's.
+				metadata: { ...spec.metadata, credential: byok ? 'byok' : 'credits' },
 				eventId: spec.eventId,
 				maxAttempts: spec.maxAttempts,
 			}),
@@ -1205,6 +1223,7 @@ export class HareChat extends VoiceThink<Env> {
 				middleware: [
 					defaultSettingsMiddleware({ settings }),
 					...(modelProviderOf(id) === 'google' ? [geminiFileSlicingMiddleware] : []),
+					...(byok ? [answeredAsMiddleware(id)] : []),
 				],
 			})
 		}
@@ -1306,6 +1325,8 @@ export class HareChat extends VoiceThink<Env> {
 			return false
 		}
 		if (!loaded.def.voice.enabled || !loaded.row.voiceEnabled) return false
+		// Speech-to-text is charged from the call's first second, before any turn reaches the turn gate.
+		if ((await this.#gate(loaded, 'user')).action === 'refuse') return false
 		const { model } = loaded.def.voice.stt
 		if (model === GEMINI_LIVE_STT_MODEL_ID)
 			setup.byok = await this.#byokLeg(loaded.row.organizationId, model)
@@ -1577,6 +1598,13 @@ export class HareChat extends VoiceThink<Env> {
 	override async onTurn(transcript: string, context: VoiceTurnContext) {
 		const call = this.#calls.get(context.connection.id)
 		if (call) this.#touchCall(call)
+		// The turn gate refuses the reply, but speech-to-text is charged until the call ends.
+		try {
+			await this.#load()
+		} catch (error) {
+			if (error instanceof AgentUnavailableError) this.forceEndCall(context.connection)
+			throw error
+		}
 		return streamTurnText((callback) =>
 			this.runTurn({
 				mode: 'stream',
@@ -1604,6 +1632,11 @@ export class HareChat extends VoiceThink<Env> {
 
 	override async configureContext(): Promise<ContextConfig[]> {
 		const def = (await this.#peek()) ?? DEFAULTS
+		this.#blockVersions = contextBlockVersions(def)
+		return this.#contextBlocks(def)
+	}
+
+	#contextBlocks(def: AgentDefinition): ContextConfig[] {
 		const blocks: ContextConfig[] = [
 			{
 				label: 'role',
@@ -1640,6 +1673,36 @@ export class HareChat extends VoiceThink<Env> {
 			})
 		}
 		return blocks
+	}
+
+	/**
+	 * Brings the context blocks in line with the current definition. Think asks for them once, at start: before
+	 * a sub-agent knows which agent it is, and before any version saved while this instance lives. The versions
+	 * the prompt was last rendered from are stored, as a thread keeps its prompt across restarts.
+	 */
+	#syncContextBlocks(): Promise<void> {
+		const sync = this.#blockSync.then(async () => {
+			const def = await this.#peek()
+			if (!def) return
+			const versions = contextBlockVersions(def)
+			for (const [label, version] of this.#blockVersions) {
+				if (versions.get(label) === version) continue
+				this.context.removeBlock(label)
+				this.#blockVersions.delete(label)
+			}
+			for (const block of this.#contextBlocks(def)) {
+				const version = versions.get(block.label)
+				if (version === undefined || this.#blockVersions.has(block.label)) continue
+				await this.context.addBlock(block)
+				this.#blockVersions.set(block.label, version)
+			}
+			const rendered = JSON.stringify([...versions])
+			if (this.ctx.storage.kv.get(RENDERED_BLOCKS_KEY) === rendered) return
+			await this.context.refreshSystemPrompt()
+			this.ctx.storage.kv.put(RENDERED_BLOCKS_KEY, rendered)
+		})
+		this.#blockSync = sync.catch(() => undefined)
+		return sync
 	}
 
 	override async configureSession(session: ThinkSession) {
@@ -1843,6 +1906,12 @@ export class HareChat extends VoiceThink<Env> {
 
 	override async onStart() {
 		await super.onStart()
+		// Every turn asks for the context's tools before it reads the blocks, so the sync goes there.
+		const contextTools = this.context.tools.bind(this.context)
+		this.context.tools = async () => {
+			await this.#syncContextBlocks()
+			return contextTools()
+		}
 		// A turn left without an end by an eviction or deploy is over: close it so it does not read as still
 		// running. A recovered turn rewrites its row when it answers.
 		this.#sweepIncompleteTurns()
@@ -3039,9 +3108,7 @@ export class HareChat extends VoiceThink<Env> {
 
 	@callable()
 	async listScheduledTasks() {
-		const loaded = await this.#load()
-		const role = await this.#scheduleRole(loaded)
-		if (!role) throw new AgentUnavailableError('Not a member of this organization.')
+		await this.#load()
 		this.#ensureSchedulesTable()
 		const armedById = this.#armedSchedulesById()
 		const rows = this.sql<{
@@ -3341,6 +3408,7 @@ export class HareChat extends VoiceThink<Env> {
 		})
 		const loaded = await this.#load()
 		const { def, row } = loaded
+		this.#turnMaxSteps = def.loop.maxSteps
 		// A turn whose model runs on the org's own provider key or gateway is not billed, so it is not
 		// gated on the balance or a spend cap either. A voice turn is the exception: hare pays for its
 		// speech. A stored key that cannot be used does not unlock the gate; it fails the turn below.
@@ -3492,12 +3560,8 @@ export class HareChat extends VoiceThink<Env> {
 		// A recovered or retried turn starts its model calls again at step 0: forget the charges of the attempt
 		// that was cut off so the step gate does not count this attempt's first step as already charged.
 		if (ctx.stepNumber === 0) this.#forgetChargedSteps(this.activeTurn?.requestId)
-		if (
-			this.maxSteps !== undefined &&
-			this.maxSteps !== null &&
-			this.maxSteps > 0 &&
-			ctx.stepNumber >= this.maxSteps - 1
-		) {
+		const maxSteps = this.#turnMaxSteps ?? this.maxSteps
+		if (maxSteps > 0 && ctx.stepNumber >= maxSteps - 1) {
 			return {
 				activeTools: [],
 				toolChoice: 'none' as const,
@@ -4226,7 +4290,8 @@ export class HareChat extends VoiceThink<Env> {
 	/** Stored messages newest first, including those a compaction summary covers. */
 	/** This member's memory block; empty when the agent keeps no memory. */
 	@callable()
-	getMemory() {
+	async getMemory() {
+		await this.#syncContextBlocks()
 		return this.context.getBlock('memory')?.content ?? ''
 	}
 
@@ -4234,6 +4299,7 @@ export class HareChat extends VoiceThink<Env> {
 	@callable()
 	async setMemory(text: string) {
 		if (typeof text !== 'string') throw new Error('Expected text')
+		await this.#syncContextBlocks()
 		if (!this.context.getBlock('memory')) throw new Error('This agent keeps no memory')
 		return (await this.context.setBlock('memory', text)).content
 	}

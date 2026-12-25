@@ -3,9 +3,9 @@
 // replaces openmemory's workspace tables.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { getOAuthProviderState, oauthProvider } from '@better-auth/oauth-provider'
-import { MCP_SCOPES } from '@hare/core'
+import { MCP_SCOPES, promoteSuccessor } from '@hare/core'
 import { createDb, type Db, schema } from '@hare/data'
-import { oauthClient } from '@hare/data/auth-schema'
+import { member, oauthClient, session } from '@hare/data/auth-schema'
 import { ledgerEntries, orgBilling } from '@hare/data/schema'
 import { isSelfHosted } from '@hare/kit'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
@@ -14,7 +14,7 @@ import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
 import { admin, jwt, organization } from 'better-auth/plugins'
 import { apple, github } from 'better-auth/social-providers'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
-import { count, eq } from 'drizzle-orm'
+import { and, asc, count, eq, notExists, sql } from 'drizzle-orm'
 import { createAppleClientSecret } from './apple-client-secret'
 
 export type AuthEnv = Cloudflare.Env
@@ -148,6 +148,38 @@ export function canSignInWithApple(options: {
 }) {
 	const { appleId, ...rest } = options
 	return canSignInWithProvider({ ...rest, providerId: 'apple', accountId: appleId })
+}
+
+/** The organization endpoints that change or end a membership (deleting an org ends everyone's). */
+const MEMBERSHIP_PATHS = new Set([
+	'/organization/update-member-role',
+	'/organization/remove-member',
+	'/organization/leave',
+	'/organization/delete',
+])
+
+/** Moves sessions whose active org is `organizationId`, but whose user has left it, to the user's oldest org. */
+async function moveSessionsOffOrg(db: Db, organizationId: string) {
+	const oldestOrg = db
+		.select({ id: member.organizationId })
+		.from(member)
+		.where(eq(member.userId, session.userId))
+		.orderBy(asc(member.createdAt))
+		.limit(1)
+	const membership = db
+		.select({ id: member.id })
+		.from(member)
+		.where(and(eq(member.organizationId, organizationId), eq(member.userId, session.userId)))
+	await db
+		.update(session)
+		.set({ activeOrganizationId: sql`${oldestOrg}` })
+		.where(and(eq(session.activeOrganizationId, organizationId), notExists(membership)))
+}
+
+/** A member holds exactly one role; Better Auth would also store a list ("admin,member"), which nothing reads. */
+function requireSingleRole(role: string) {
+	if (role !== 'owner' && role !== 'admin' && role !== 'member')
+		throw new APIError('BAD_REQUEST', { message: 'A member has one role: owner, admin or member.' })
 }
 
 export function createAuth(env: AuthEnv) {
@@ -350,6 +382,23 @@ export function createAuth(env: AuthEnv) {
 					}
 				}
 			}),
+			after: createAuthMiddleware(async (ctx) => {
+				if (!MEMBERSHIP_PATHS.has(ctx.path) || ctx.context.returned instanceof APIError) return
+				const { organizationId, member: removed } = (ctx.context.returned ?? {}) as {
+					organizationId?: string
+					member?: { organizationId?: string }
+				}
+				const orgId =
+					(ctx.body as { organizationId?: string } | undefined)?.organizationId ||
+					removed?.organizationId ||
+					organizationId
+				if (!orgId) return
+				// Better Auth counts the owners before it writes, so two owners stepping down at once both pass.
+				await promoteSuccessor(db, orgId)
+				// It also clears the active org only on the session that made the request. Every other session
+				// still on an org its user has left moves to that user's oldest one, as a new session does.
+				await moveSessionsOffOrg(db, orgId)
+			}),
 		},
 		database: drizzleAdapter(db, { provider: 'sqlite', schema, transaction: false }),
 		emailAndPassword: { enabled: selfHosted },
@@ -412,6 +461,8 @@ export function createAuth(env: AuthEnv) {
 		plugins: [
 			organization({
 				organizationHooks: {
+					beforeCreateInvitation: async ({ invitation }) => requireSingleRole(invitation.role),
+					beforeUpdateMemberRole: async ({ newRole }) => requireSingleRole(newRole),
 					afterCreateOrganization: async ({ organization }) => {
 						await db
 							.insert(orgBilling)

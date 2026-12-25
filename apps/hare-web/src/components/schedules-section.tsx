@@ -217,7 +217,8 @@ export function SchedulesEditor({
 			workflow?: string | null
 		}) => hare.agent.stub.updateScheduledTask({ ...input }),
 		onSuccess: (_data, variables) => {
-			if (variables.id === editingId) resetForm()
+			// Pause and Resume send only `enabled`; they must not discard an edit in progress.
+			if (variables.id === editingId && variables.enabled === undefined) resetForm()
 			toast.success('Schedule updated')
 			void refresh()
 		},

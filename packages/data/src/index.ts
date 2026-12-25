@@ -45,6 +45,7 @@ export {
 	setCaps,
 	setOrgTimezone,
 	setVoice,
+	spendTimeZone,
 	type SpendGateDecision,
 	spendGate,
 	suspend,

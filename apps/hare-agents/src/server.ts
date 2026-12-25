@@ -30,7 +30,8 @@ export { HareWorkflow } from './workflows/hare-workflow'
 const RECONCILE_CRON = '5 * * * *'
 
 /**
- * Refreshes the catalog when it is empty or stale; readers in hare-web also refresh it on demand.
+ * Refreshes the catalog, however fresh it is: readers in hare-web refresh it on demand, but only from Workers
+ * AI, so on a busy site a refresh that waited for a stale catalog would never read the gateway's models.
  * Includes the named AI Gateway's live models when `AI_GATEWAY_ID`, `CF_ACCOUNT_ID`, and
  * `CF_ANALYTICS_TOKEN` are configured; a failed gateway fetch keeps the last good gateway rows.
  */
@@ -53,7 +54,7 @@ function refreshModels(env: Env & AnalyticsSecrets, now: Date) {
 				return workers
 			}
 		},
-		{ now },
+		{ now, maxAgeMs: Number.NEGATIVE_INFINITY },
 	)
 }
 

@@ -6,6 +6,7 @@ import {
 	getWebhookEndpointById,
 	hasWebhookDelivery,
 	loadAgentTurn,
+	memberRoleForOrg,
 	recordWebhookDelivery,
 	updateWebhookEndpointStatus,
 } from '@hare/data'
@@ -175,6 +176,23 @@ export async function handleWebhookRequest(
 			receivedAt: nowDate,
 		})
 		return json(401, { error: 'UNAUTHORIZED', message: 'Invalid webhook signature.' })
+	}
+
+	// Events run as this member, so their thread refuses them for good once they leave: no retry helps.
+	const role = await memberRoleForOrg(db, {
+		organizationId: endpoint.organizationId,
+		userId: endpoint.targetUserId,
+	})
+	if (role === null) {
+		await updateWebhookEndpointStatus(db, {
+			endpointId: endpoint.id,
+			status: 'rejected',
+			receivedAt: nowDate,
+		})
+		return json(403, {
+			error: 'FORBIDDEN',
+			message: 'The member this endpoint delivers to has left the organization.',
+		})
 	}
 
 	if (

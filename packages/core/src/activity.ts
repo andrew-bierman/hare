@@ -1,5 +1,5 @@
 // What an organization's agents are doing and how it went, read from the `agent_runs` mirror in D1.
-import { RUN_STALE_MS } from '@hare/data'
+import { RUN_STALE_MS, spendTimeZone } from '@hare/data'
 import {
 	agentRuns,
 	agentRunTools,
@@ -8,7 +8,7 @@ import {
 	orgBilling,
 } from '@hare/data/schema'
 import { type Activity, type ActivityRun, apiV1Activity } from '@hare/definition'
-import { dayKey, isTimeZone, recentDays, type RunStatus } from '@hare/kit/browser'
+import { dayKey, recentDays, type RunStatus } from '@hare/kit/browser'
 import { and, count, desc, eq, gte, inArray, max, ne, sql, sum } from 'drizzle-orm'
 import { defineOperation, OperationError } from './operation'
 import { ActivityInput } from './schemas'
@@ -71,7 +71,7 @@ export const getActivityOp = defineOperation({
 			.from(orgBilling)
 			.where(eq(orgBilling.organizationId, org.id))
 			.limit(1)
-		const timeZone = billing && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
+		const timeZone = spendTimeZone(billing?.timezone)
 		const { days, start } = recentDays({ now, timeZone, count: input.days })
 
 		const inOrg = eq(agentRuns.organizationId, org.id)

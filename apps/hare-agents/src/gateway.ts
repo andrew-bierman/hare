@@ -1,3 +1,6 @@
+import type { LanguageModelV4StreamPart, SharedV4ProviderMetadata } from '@ai-sdk/provider'
+import type { LanguageModelMiddleware } from 'ai'
+
 /** Scalar metadata accepted by Cloudflare AI Gateway (`cf-aig-metadata`). */
 export type GatewayMetadata = Record<string, string | number | boolean>
 
@@ -50,5 +53,41 @@ export function buildAIOptions(input: {
 				...(input.maxAttempts !== undefined && { retries: { maxAttempts: input.maxAttempts } }),
 			},
 		}),
+	}
+}
+
+/**
+ * Reports a BYOK leg's answer under hare's own model id. The gateway reports a vendor model by the vendor's
+ * spelling (`claude-x`, not `anthropic/claude-x`) and a leg that skips the gateway reports none, so without
+ * this a step could not be told from one on the credits leg beside it.
+ */
+export function answeredAsMiddleware(modelId: string): LanguageModelMiddleware {
+	const stamp = (metadata: SharedV4ProviderMetadata | undefined): SharedV4ProviderMetadata => ({
+		...metadata,
+		cloudflare: { ...metadata?.cloudflare, model: modelId },
+	})
+	return {
+		specificationVersion: 'v4',
+		wrapGenerate: async ({ doGenerate }) => {
+			const result = await doGenerate()
+			return { ...result, providerMetadata: stamp(result.providerMetadata) }
+		},
+		wrapStream: async ({ doStream }) => {
+			const result = await doStream()
+			return {
+				...result,
+				stream: result.stream.pipeThrough(
+					new TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart>({
+						transform(part, controller) {
+							controller.enqueue(
+								part.type === 'finish'
+									? { ...part, providerMetadata: stamp(part.providerMetadata) }
+									: part,
+							)
+						},
+					}),
+				),
+			}
+		},
 	}
 }

@@ -85,7 +85,7 @@ function AgentChatPage() {
 	)
 	const chatPane = (
 		<div ref={chatContainerRef} className="flex h-full min-h-0 flex-col">
-			<Chat agentName={name} agentTimezone={timezone} />
+			<Chat agentName={name} agentTimezone={timezone} userId={session.user.id} />
 		</div>
 	)
 	return (

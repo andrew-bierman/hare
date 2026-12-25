@@ -1,9 +1,10 @@
 // Org members and invite-by-link operations over @hare/data (no Better Auth dependency).
 // Invite links are not tied to an email address, so createInviteLink stores a synthetic placeholder
-// email and acceptInvite atomically claims the invitation row before inserting the member row.
+// email and acceptInvite claims the invitation and inserts the member row in one transaction.
 import type { Db } from '@hare/data'
 import { invitation, member, organization, user } from '@hare/data/auth-schema'
-import { and, asc, eq, gt, like } from 'drizzle-orm'
+import { and, asc, desc, eq, exists, gt, inArray, like, notExists, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import { assertOrganizationScope, defineOperation, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES, InviteIdInput, type OrgRole } from './schemas'
@@ -64,6 +65,25 @@ export const AcceptedInviteOutput = z.object({
 	organizationId: z.string(),
 	role: OrgRoleSchema,
 })
+
+/** Gives an org left without an owner its oldest remaining admin, else its oldest member, as owner. */
+export function promoteSuccessor(db: Db, organizationId: string) {
+	const candidate = alias(member, 'candidate')
+	const hasOwner = db
+		.select({ id: candidate.id })
+		.from(candidate)
+		.where(and(eq(candidate.organizationId, organizationId), eq(candidate.role, 'owner')))
+	const successor = db
+		.select({ id: candidate.id })
+		.from(candidate)
+		.where(eq(candidate.organizationId, organizationId))
+		.orderBy(desc(eq(candidate.role, 'admin')), asc(candidate.createdAt))
+		.limit(1)
+	return db
+		.update(member)
+		.set({ role: 'owner' })
+		.where(and(inArray(member.id, successor), notExists(hasOwner)))
+}
 
 /** Public lookup for the accept route so signed-out visitors see the org name and invite status. */
 export async function getInviteInfo(options: { db: Db; invitationId: string }) {
@@ -260,48 +280,59 @@ export const acceptInviteOp = defineOperation({
 				throw new OperationError('FORBIDDEN', 'This invitation is for another email address.')
 		}
 		// Someone who already belongs keeps their role and leaves the single-use link for its recipient.
-		const [current] = await ctx.db
-			.select({ role: member.role })
-			.from(member)
-			.where(
-				and(
-					eq(member.organizationId, existing.organizationId),
-					eq(member.userId, ctx.principal.user.id),
-				),
-			)
-			.limit(1)
+		const isCaller = and(
+			eq(member.organizationId, existing.organizationId),
+			eq(member.userId, ctx.principal.user.id),
+		)
+		const currentMembership = () =>
+			ctx.db
+				.select({ organizationId: member.organizationId, role: member.role })
+				.from(member)
+				.where(isCaller)
+				.limit(1)
+		const [current] = await currentMembership()
 		if (current) return { organizationId: existing.organizationId, role: current.role as OrgRole }
 
-		const [claimed] = await ctx.db
-			.update(invitation)
-			.set({ status: 'accepted' })
-			.where(
-				and(
-					eq(invitation.id, input.invitationId),
-					eq(invitation.status, 'pending'),
-					gt(invitation.expiresAt, new Date()),
-				),
-			)
-			.returning()
-		if (!claimed) throw new OperationError('BAD_REQUEST', 'This invitation is no longer valid.')
-
-		const role = (claimed.role || 'member') as OrgRole
-		try {
-			await ctx.db.insert(member).values({
-				id: crypto.randomUUID(),
-				organizationId: claimed.organizationId,
-				userId: ctx.principal.user.id,
-				role,
-				createdAt: new Date(),
-			})
-		} catch (error) {
-			await ctx.db
+		// One transaction, and each statement tests the rows as they are inside it: `member` has no unique
+		// index, so two links accepted at once would otherwise add the same person twice.
+		const memberId = crypto.randomUUID()
+		const now = new Date()
+		const [joined] = await ctx.db.batch([
+			ctx.db
+				.insert(member)
+				.select(
+					ctx.db
+						.select({
+							id: sql<string>`${memberId}`.as('id'),
+							organizationId: invitation.organizationId,
+							userId: sql<string>`${ctx.principal.user.id}`.as('user_id'),
+							role: sql<string>`coalesce(${invitation.role}, 'member')`.as('role'),
+							createdAt: sql<Date>`${now.getTime()}`.as('created_at'),
+						})
+						.from(invitation)
+						.where(
+							and(
+								eq(invitation.id, input.invitationId),
+								eq(invitation.status, 'pending'),
+								gt(invitation.expiresAt, now),
+								notExists(ctx.db.select({ id: member.id }).from(member).where(isCaller)),
+							),
+						),
+				)
+				.returning({ organizationId: member.organizationId, role: member.role }),
+			ctx.db
 				.update(invitation)
-				.set({ status: 'pending' })
-				.where(and(eq(invitation.id, input.invitationId), eq(invitation.status, 'accepted')))
-			throw error
-		}
+				.set({ status: 'accepted' })
+				.where(
+					and(
+						eq(invitation.id, input.invitationId),
+						exists(ctx.db.select({ id: member.id }).from(member).where(eq(member.id, memberId))),
+					),
+				),
+		])
+		const [membership] = joined.length > 0 ? joined : await currentMembership()
+		if (!membership) throw new OperationError('BAD_REQUEST', 'This invitation is no longer valid.')
 
-		return { organizationId: claimed.organizationId, role }
+		return { organizationId: membership.organizationId, role: membership.role as OrgRole }
 	},
 })

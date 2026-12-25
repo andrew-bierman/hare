@@ -1,8 +1,16 @@
 // Org usage and platform admin operations over @hare/data (no Better Auth dependency).
-import { DEFAULT_MARKUP_BPS, grant, setCaps, setOrgTimezone, setVoice, suspend } from '@hare/data'
+import {
+	DEFAULT_MARKUP_BPS,
+	grant,
+	setCaps,
+	setOrgTimezone,
+	setVoice,
+	spendTimeZone,
+	suspend,
+} from '@hare/data'
 import { organization } from '@hare/data/auth-schema'
 import { agents, ledgerEntries, orgBilling, reconcileRuns } from '@hare/data/schema'
-import { dayKey, dayStart, isTimeZone, recentDays, usdToMicroUsd } from '@hare/kit/browser'
+import { dayKey, dayStart, recentDays, usdToMicroUsd } from '@hare/kit/browser'
 import { and, count, countDistinct, desc, eq, gte, isNotNull, max, sql, sum } from 'drizzle-orm'
 import { z } from 'zod'
 import { defineOperation, OperationError } from './operation'
@@ -197,7 +205,7 @@ export const getUsageSummaryOp = defineOperation({
 			}
 		}
 
-		const timeZone = billing?.timezone && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
+		const timeZone = spendTimeZone(billing?.timezone)
 		const sinceMs = dayStart(ctx.now ? ctx.now() : Date.now(), timeZone)
 		const since = new Date(sinceMs)
 
@@ -294,7 +302,7 @@ export const getDailySpendOp = defineOperation({
 			.from(orgBilling)
 			.where(eq(orgBilling.organizationId, org.id))
 			.limit(1)
-		const timeZone = billing && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
+		const timeZone = spendTimeZone(billing?.timezone)
 
 		const todayStart = new Date(dayStart(now, timeZone))
 

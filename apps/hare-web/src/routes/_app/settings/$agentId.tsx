@@ -145,11 +145,7 @@ function AgentSettingsPage() {
 						</EmptyContent>
 					</Empty>
 				) : data ? (
-					<AgentSettingsForm
-						key={data.agent.versionNumber}
-						settings={data}
-						userId={session.user.id}
-					/>
+					<AgentSettingsForm key={agentId} settings={data} userId={session.user.id} />
 				) : (
 					<Skeleton className="h-96 w-full" />
 				)}
