@@ -650,6 +650,11 @@ export class HareChat extends ProductionHareChat {
 		return lastTurnTools.get(this.name) ?? { tools: [], system: '' }
 	}
 
+	/** What the stub model saw on the last turn of the named instance, such as a sub-agent run (`agent-tool:…`). */
+	lastTurnToolsOfForTest(instanceName: string) {
+		return lastTurnTools.get(instanceName) ?? null
+	}
+
 	override getTools() {
 		return {
 			...super.getTools(),

@@ -42,11 +42,12 @@ function AcceptInvitePage() {
 		setAcceptError(undefined)
 		try {
 			await setInviteCookieRequest(invitationId)
-			await authClient.signIn.social({
+			const { error } = await authClient.signIn.social({
 				provider: 'github',
 				callbackURL: `/invite/${invitationId}`,
 				errorCallbackURL: `/invite/${invitationId}?error=signin`,
 			})
+			if (error) throw new Error(error.message || 'Could not start sign-in.')
 		} catch (err) {
 			setAcceptError(err instanceof Error ? err.message : 'Could not start sign-in.')
 		} finally {

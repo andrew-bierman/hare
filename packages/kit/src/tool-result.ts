@@ -9,12 +9,13 @@ import { redact } from './redact'
 
 /**
  * Recursively scrubs secrets from a tool output before it is capped or stored
- * in DO SQLite session history. Preserves the shape of structured results.
+ * in DO SQLite session history. Preserves the shape of structured results: an object that appears
+ * more than once, or contains itself, is its one redacted copy everywhere.
  */
 export function redactToolResult(
 	output: unknown,
 	secrets: readonly (string | undefined)[] = [],
-	seen = new WeakSet<object>(),
+	copies = new WeakMap<object, unknown>(),
 ): unknown {
 	if (typeof output === 'string') return redact(output, secrets)
 	if (output === null || typeof output !== 'object') return output
@@ -26,9 +27,17 @@ export function redactToolResult(
 	) {
 		return output
 	}
-	if (seen.has(output)) return output
-	seen.add(output)
-	if (Array.isArray(output)) return output.map((item) => redactToolResult(item, secrets, seen))
+	if (copies.has(output)) return copies.get(output)
+	/** Remembers the copy before it is filled, so that a reference back to it is found. */
+	const remember = <T extends object>(copy: T): T => {
+		copies.set(output, copy)
+		return copy
+	}
+	if (Array.isArray(output)) {
+		const copy = remember<unknown[]>([])
+		for (const item of output) copy.push(redactToolResult(item, secrets, copies))
+		return copy
+	}
 	if (output instanceof URL) return redact(output.toString(), secrets)
 	if (output instanceof Headers) {
 		const lines: string[] = []
@@ -38,7 +47,9 @@ export function redactToolResult(
 		return lines.join('\n')
 	}
 	if (output instanceof Error) {
-		const copy = Object.create(Object.getPrototypeOf(output)) as Error & Record<string, unknown>
+		const copy = remember(
+			Object.create(Object.getPrototypeOf(output)) as Error & Record<string, unknown>,
+		)
 		Object.defineProperty(copy, 'name', {
 			value: output.name,
 			configurable: true,
@@ -61,7 +72,7 @@ export function redactToolResult(
 		}
 		if ('cause' in output && output.cause !== undefined) {
 			Object.defineProperty(copy, 'cause', {
-				value: redactToolResult(output.cause, secrets, seen),
+				value: redactToolResult(output.cause, secrets, copies),
 				configurable: true,
 				writable: true,
 				enumerable: false,
@@ -69,24 +80,24 @@ export function redactToolResult(
 		}
 		for (const [key, value] of Object.entries(output)) {
 			if (key === 'name' || key === 'message' || key === 'stack' || key === 'cause') continue
-			copy[key] = redactToolResult(value, secrets, seen)
+			copy[key] = redactToolResult(value, secrets, copies)
 		}
 		return copy
 	}
 	if (output instanceof Map) {
-		return new Map(
-			Array.from(output.entries(), ([k, v]) => [
-				redactToolResult(k, secrets, seen),
-				redactToolResult(v, secrets, seen),
-			]),
-		)
+		const copy = remember(new Map<unknown, unknown>())
+		for (const [k, v] of output)
+			copy.set(redactToolResult(k, secrets, copies), redactToolResult(v, secrets, copies))
+		return copy
 	}
 	if (output instanceof Set) {
-		return new Set(Array.from(output.values(), (v) => redactToolResult(v, secrets, seen)))
+		const copy = remember(new Set<unknown>())
+		for (const v of output) copy.add(redactToolResult(v, secrets, copies))
+		return copy
 	}
-	const out: Record<string, unknown> = {}
+	const out = remember<Record<string, unknown>>({})
 	for (const [key, value] of Object.entries(output)) {
-		out[key] = redactToolResult(value, secrets, seen)
+		out[key] = redactToolResult(value, secrets, copies)
 	}
 	return out
 }

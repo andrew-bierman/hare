@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { useRouter } from '@tanstack/react-router'
 import { Building2Icon, CheckIcon, ChevronsUpDownIcon, PlusIcon } from 'lucide-react'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -28,6 +30,7 @@ import {
 } from '@/components/ui/sidebar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { authClient } from '@/lib/auth-client'
+import { sessionQuery } from '@/lib/session'
 
 const slugify = (name: string) =>
 	`${name
@@ -36,17 +39,40 @@ const slugify = (name: string) =>
 		.replace(/^-|-$/g, '')
 		.slice(0, 40)}-${crypto.randomUUID().slice(0, 6)}`
 
+/**
+ * Moves the app to the session's new active org. Pages read the org from the route context, which the
+ * guards fill from the cached session: refetch that first, then run the guards again.
+ */
+function useShowActiveOrg() {
+	const queryClient = useQueryClient()
+	const router = useRouter()
+	return async () => {
+		await queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 })
+		// An agent belongs to one org, so its pages have nothing to show in another.
+		if (router.state.matches.some((match) => 'agentId' in match.params)) {
+			await router.navigate({ to: '/agents' })
+		}
+		await router.invalidate()
+		await queryClient.invalidateQueries()
+	}
+}
+
 /** shadcn block sidebar-07 TeamSwitcher over the user's orgs: switches the active one, or creates one. */
 export function OrgSwitcher() {
 	const { isMobile } = useSidebar()
-	const queryClient = useQueryClient()
+	const showActiveOrg = useShowActiveOrg()
 	const { data: orgs } = authClient.useListOrganizations()
 	const { data: active, isPending } = authClient.useActiveOrganization()
 	const [creating, setCreating] = useState(false)
 
 	async function switchTo(organizationId: string) {
-		await authClient.organization.setActive({ organizationId })
-		await queryClient.invalidateQueries()
+		try {
+			const { error } = await authClient.organization.setActive({ organizationId })
+			if (error) throw new Error(error.message)
+			await showActiveOrg()
+		} catch (error) {
+			toast.error((error instanceof Error && error.message) || 'Could not switch the organization.')
+		}
 	}
 
 	return (
@@ -112,7 +138,7 @@ export function OrgSwitcher() {
 }
 
 function CreateOrgDialog(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
-	const queryClient = useQueryClient()
+	const showActiveOrg = useShowActiveOrg()
 	const [error, setError] = useState<string>()
 	const [pending, setPending] = useState(false)
 
@@ -126,7 +152,7 @@ function CreateOrgDialog(props: { open: boolean; onOpenChange: (open: boolean) =
 		if (error) return setError(error.message ?? 'Could not create the organization.')
 		setError(undefined)
 		props.onOpenChange(false)
-		await queryClient.invalidateQueries()
+		await showActiveOrg()
 	}
 
 	return (

@@ -156,18 +156,29 @@ export const createOrRotateWebhookEndpointOp = defineOperation({
 					),
 				)
 		} else {
-			await ctx.db.insert(agentWebhookEndpoints).values({
-				id: endpointId,
-				agentId: input.agentId,
-				organizationId: orgId,
-				targetUserId: ctx.principal.user.id,
-				secretCiphertext: ciphertext,
-				secretIv: iv,
-				enabled: true,
-				createdBy: ctx.principal.user.id,
-				createdAt: now,
-				updatedAt: now,
-			})
+			// One endpoint per agent: a concurrent create that lost must not hand out a secret nothing verifies.
+			const [created] = await ctx.db
+				.insert(agentWebhookEndpoints)
+				.values({
+					id: endpointId,
+					agentId: input.agentId,
+					organizationId: orgId,
+					targetUserId: ctx.principal.user.id,
+					secretCiphertext: ciphertext,
+					secretIv: iv,
+					enabled: true,
+					createdBy: ctx.principal.user.id,
+					createdAt: now,
+					updatedAt: now,
+				})
+				.onConflictDoNothing({ target: agentWebhookEndpoints.agentId })
+				.returning({ id: agentWebhookEndpoints.id })
+			if (!created) {
+				throw new OperationError(
+					'CONFLICT',
+					'Someone else created this endpoint at the same time. Reload, or rotate its secret.',
+				)
+			}
 		}
 
 		const row = await getWebhookEndpoint(ctx.db, input.agentId)

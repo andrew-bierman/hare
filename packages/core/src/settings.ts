@@ -1,6 +1,6 @@
 // Agent settings and versions operations: read active definition, settings screen data, native
 // settings-spec, and save a validated new immutable version.
-import { catalogEfforts, type Db, offeredModels } from '@hare/data'
+import { catalogEfforts, type Db, offeredModels, spendTimeZone } from '@hare/data'
 import { agents, agentVersions, orgBilling } from '@hare/data/schema'
 import {
 	type AgentDefinition,
@@ -16,12 +16,7 @@ import {
 	otlpEndpointProblem,
 	samplingProblem,
 } from '@hare/definition'
-import {
-	isTimeZone,
-	type ModelSearch,
-	supportsStructuredOutput,
-	validateResponseSchema,
-} from '@hare/kit'
+import { type ModelSearch, supportsStructuredOutput, validateResponseSchema } from '@hare/kit'
 import { REASONING_EFFORTS } from '@hare/kit/browser'
 import { getTemplate, SETUP_STEPS } from '@hare/templates'
 import { and, eq, inArray, max } from 'drizzle-orm'
@@ -388,7 +383,7 @@ export const getAgentSettingsOp = defineOperation({
 			activeByokProvidersForOrg(ctx.db, org.id),
 		])
 		const options = { ...catalog, stt: [...catalog.stt, ...byokSttModels(activeByokProviders)] }
-		const orgTimezone = billing?.timezone && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
+		const orgTimezone = spendTimeZone(billing?.timezone)
 		const setup = templateRow ? (getTemplate(templateRow.templateId)?.setup ?? []) : []
 		return { ...data, options, orgTimezone, setup: [...setup] }
 	},
@@ -457,7 +452,7 @@ export const getAgentSettingsSpecOp = defineOperation({
 			tts: tts.map(toCatalogModel),
 			stt: [...stt.map(toCatalogModel), ...byokStt],
 		}
-		const orgTimezone = billing?.timezone && isTimeZone(billing.timezone) ? billing.timezone : 'UTC'
+		const orgTimezone = spendTimeZone(billing?.timezone)
 		return {
 			agent,
 			canEdit,

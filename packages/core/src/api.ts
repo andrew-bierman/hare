@@ -430,7 +430,7 @@ export function createApi(deps: ApiDeps) {
 				mapJsonSchema: { zod: z.toJSONSchema },
 			}),
 		)
-		.onError(({ error, code, set }) => {
+		.onError(({ error, code, set, request, body }) => {
 			set.headers['cache-control'] = 'no-store'
 			if (error instanceof OperationError) {
 				set.status = error.httpStatus
@@ -456,7 +456,9 @@ export function createApi(deps: ApiDeps) {
 				set.status = 400
 				return { error: 'BAD_REQUEST', message: message || 'Invalid request.' }
 			}
-			if (code === 'PARSE') {
+			// Elysia's dynamic handler (aot: false) rethrows the runtime's own error for an unreadable body, so
+			// `code` is not 'PARSE': the body was consumed and nothing came of it.
+			if (code === 'PARSE' || (request.bodyUsed && body === undefined)) {
 				set.status = 400
 				return { error: 'BAD_REQUEST', message: 'Expected a JSON body.' }
 			}

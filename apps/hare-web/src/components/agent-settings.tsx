@@ -28,6 +28,7 @@ import {
 	responseSchemaProblem,
 	supportsStructuredOutput,
 } from '@hare/kit/browser'
+import { useStore } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly, useRouteContext } from '@tanstack/react-router'
 import { cn } from 'cn'
@@ -38,7 +39,7 @@ import {
 	Trash2Icon,
 	TriangleAlertIcon,
 } from 'lucide-react'
-import { Suspense, useId, useState } from 'react'
+import { Suspense, useEffect, useId, useState } from 'react'
 import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
 import { AgentWebhooks } from '@/components/agent-webhooks'
@@ -527,14 +528,44 @@ export function ProviderOptionsFieldView({
 /** Keeps a control scrolled to by keyboard focus above the sticky save bar instead of behind it. */
 const CLEAR_SAVE_BAR = '[&_:is(a,button,input,select,textarea)]:scroll-mb-20'
 
-export function AgentSettingsForm({
-	settings,
-	userId,
-	mode = 'full',
-}: {
+interface AgentSettingsFormProps {
 	settings: Settings
 	userId: string
 	mode?: 'full' | 'compact'
+}
+
+/**
+ * The settings form, opened on one saved version. A newer version (another member or tab saved it)
+ * replaces the form, unless it holds unsaved edits: those stay, with a warning, until saved or discarded.
+ * Key it by agent: two agents can be on the same version number.
+ */
+export function AgentSettingsForm(props: AgentSettingsFormProps) {
+	const { settings } = props
+	const [opened, setOpened] = useState(settings)
+	const [dirty, setDirty] = useState(false)
+	const outdated = settings.agent.versionNumber !== opened.agent.versionNumber
+	if (outdated && !dirty) setOpened(settings)
+	return (
+		<VersionForm
+			{...props}
+			key={opened.agent.versionNumber}
+			settings={outdated ? opened : settings}
+			newerVersion={outdated ? settings.agent.versionNumber : null}
+			onDirtyChange={setDirty}
+		/>
+	)
+}
+
+function VersionForm({
+	settings,
+	userId,
+	mode = 'full',
+	newerVersion,
+	onDirtyChange,
+}: AgentSettingsFormProps & {
+	/** The agent's current version, when it moved on from the one these edits started from. */
+	newerVersion: number | null
+	onDirtyChange: (dirty: boolean) => void
 }) {
 	const { agent, definition, options, canEdit } = settings
 	const { session } = useRouteContext({ from: '/_app' })
@@ -549,6 +580,8 @@ export function AgentSettingsForm({
 		mutationFn: (def: AgentDefinition) => saveAgentRequest(orgId, agent.id, def),
 		onSuccess: async ({ versionNumber }) => {
 			toast.success(`Saved version ${versionNumber}`)
+			// Nothing is left to protect, so the refetch below may replace the form.
+			onDirtyChange(false)
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: ['agents'] }),
 				queryClient.invalidateQueries({ queryKey: ['agents', orgId, agent.id, 'settings'] }),
@@ -563,6 +596,10 @@ export function AgentSettingsForm({
 			formApi.reset(value)
 		},
 	})
+	const dirty = useStore(form.store, (s) => !s.isDefaultValue)
+	useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange])
+	// Some fields keep the raw text being typed; a discard has to drop that too.
+	const [discards, setDiscards] = useState(0)
 	const disabled = !canEdit || save.isPending
 	const compact = mode === 'compact'
 	const toolsId = useId()
@@ -1538,6 +1575,7 @@ export function AgentSettingsForm({
 										<form.Field name="responseSchema">
 											{(f) => (
 												<ResponseSchemaField
+													key={discards}
 													value={f.state.value}
 													onChange={(next) => f.handleChange(next)}
 													modelId={modelId}
@@ -1648,6 +1686,7 @@ export function AgentSettingsForm({
 						<form.Subscribe selector={(s) => s.values.subAgents}>
 							{(subAgents) => (
 								<SubAgentsSection
+									key={discards}
 									currentAgentId={agent.id}
 									disabled={disabled}
 									value={subAgents}
@@ -1717,6 +1756,15 @@ export function AgentSettingsForm({
 			{/* Sticks to the bottom of the nearest scroller: the document on the settings page, the pane's
 			    ScrollArea in chat. Both containers leave the bottom padding to this bar. */}
 			<div className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-3 border-t bg-background px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] in-data-[slot=sheet-content]:bg-popover">
+				{newerVersion !== null && (
+					<Alert>
+						<TriangleAlertIcon />
+						<AlertDescription>
+							Version {newerVersion} was saved while you were editing. Save replaces it with your
+							copy; Discard drops your edits and loads it.
+						</AlertDescription>
+					</Alert>
+				)}
 				{save.error && (
 					<Alert variant="destructive">
 						<TriangleAlertIcon />
@@ -1736,7 +1784,10 @@ export function AgentSettingsForm({
 								type="button"
 								variant="outline"
 								disabled={unchanged || submitting}
-								onClick={() => form.reset()}
+								onClick={() => {
+									form.reset()
+									setDiscards((count) => count + 1)
+								}}
 							>
 								Discard
 							</Button>

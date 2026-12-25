@@ -81,7 +81,7 @@ interface VoiceCallContextValue {
 
 const VoiceCallContext = createContext<VoiceCallContextValue | null>(null)
 
-function useVoiceCall() {
+export function useVoiceCall() {
 	const value = use(VoiceCallContext)
 	if (!value) throw new Error('useVoiceCall needs a VoiceCallProvider')
 	return value

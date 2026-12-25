@@ -41,6 +41,7 @@ export {
 	InviteInfoOutput,
 	listMembersAndInvitesOp,
 	MembersAndInvitesOutput,
+	promoteSuccessor,
 	RevokedInviteOutput,
 	revokeInviteOp,
 } from './members'

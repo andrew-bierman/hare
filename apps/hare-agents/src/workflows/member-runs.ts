@@ -18,7 +18,7 @@ const MAX_ACTIVE_RUNS = 5
 const CHECK_EVERY_MS = 15_000
 /** An instance may not be visible right after it is created. */
 const MISSING_GRACE_MS = 60_000
-/** How long after a run ends a turn that could not be stopped is tried again. */
+/** How long after a step ends its turn, if it could not be stopped, is tried again. */
 const STOP_RETRY_MS = 3_600_000
 
 export interface HareWorkflowParams {
@@ -301,12 +301,19 @@ export class MemberWorkflowRuns {
 	async check(runId: string) {
 		const run = this.#store.run(runId)
 		if (!run) return
-		if (run.endedAt === null) return this.#check(run, { force: true })
-		// Scheduled because a turn could not be stopped; stopping one twice changes nothing.
-		if (Date.now() - run.endedAt > STOP_RETRY_MS) return
+		if (run.endedAt === null) await this.#check(run, { force: true })
+		// Also scheduled because a turn could not be stopped, which a `continue` step's failure leaves behind in a
+		// run that is still active; stopping one twice changes nothing.
+		const since = Date.now() - STOP_RETRY_MS
 		const unfinished = this.#store
 			.steps(runId)
-			.filter((s) => s.startedAt !== null && s.status !== 'completed')
+			.filter(
+				(s) =>
+					s.startedAt !== null &&
+					s.endedAt !== null &&
+					s.endedAt >= since &&
+					s.status !== 'completed',
+			)
 		await Promise.all(unfinished.map((s) => this.#stopTurn(run, s.stepId)))
 	}
 

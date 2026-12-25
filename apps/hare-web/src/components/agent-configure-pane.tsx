@@ -80,12 +80,7 @@ export function AgentConfigurePane({
 									onComplete={onSetupComplete}
 								/>
 							)}
-							<AgentSettingsForm
-								key={data.agent.versionNumber}
-								settings={data}
-								userId={userId}
-								mode="compact"
-							/>
+							<AgentSettingsForm key={agentId} settings={data} userId={userId} mode="compact" />
 						</>
 					)}
 				</div>

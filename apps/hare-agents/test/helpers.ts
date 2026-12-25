@@ -50,7 +50,29 @@ export async function connectToken(
 const ORG = 'org-1'
 let seeded: Promise<void> | undefined
 
-/** The org, its billing row, and the model catalog the chat tests use. */
+/** Statements that make a user, created if needed, a member of the org. */
+function memberStatements(options: { orgId: string; userId: string; role: 'owner' | 'member' }) {
+	const { orgId, userId, role } = options
+	const now = Date.now()
+	return [
+		env.DB.prepare(
+			'insert or ignore into user (id, name, email, email_verified, created_at, updated_at) values (?, ?, ?, 1, ?, ?)',
+		).bind(userId, userId, `${userId}@test.local`, now, now),
+		env.DB.prepare(
+			'insert or replace into member (id, organization_id, user_id, role, created_at) values (?, ?, ?, ?, ?)',
+		).bind(`mem-${orgId}-${userId}`, orgId, userId, role, now),
+	]
+}
+
+export async function seedMember(options: {
+	orgId: string
+	userId: string
+	role: 'owner' | 'member'
+}) {
+	await env.DB.batch(memberStatements(options))
+}
+
+/** The org with user-1 as a member, its billing row, and the model catalog the chat tests use. */
 export function seedOrg() {
 	seeded ??= (async () => {
 		await key()
@@ -59,6 +81,7 @@ export function seedOrg() {
 				'insert or ignore into organization (id, name, slug, created_at) values (?, ?, ?, ?)',
 			).bind(ORG, 'Org', 'org', Date.now()),
 			env.DB.prepare('insert or ignore into org_billing (organization_id) values (?)').bind(ORG),
+			...memberStatements({ orgId: ORG, userId: 'user-1', role: 'member' }),
 			...grantStatements(ORG, 1_000_000_000),
 			...VOICE_CATALOG.map((m) =>
 				env.DB.prepare(
@@ -96,7 +119,7 @@ function grantStatements(orgId: string, microUsd: number) {
 	]
 }
 
-/** A new org with its own billing row and balance, for tests that change billing state. */
+/** A new org with user-1 as a member, its own billing row and balance, for tests that change billing state. */
 export async function seedBillingOrg(options: { balance: number; dailyCap?: number | null }) {
 	await seedOrg()
 	const orgId = `org-${crypto.randomUUID()}`
@@ -107,6 +130,7 @@ export async function seedBillingOrg(options: { balance: number; dailyCap?: numb
 		env.DB.prepare(
 			'insert into org_billing (organization_id, daily_cap_micro_usd) values (?, ?)',
 		).bind(orgId, options.dailyCap ?? null),
+		...memberStatements({ orgId, userId: 'user-1', role: 'member' }),
 		...(options.balance > 0 ? grantStatements(orgId, options.balance) : []),
 	])
 	return orgId

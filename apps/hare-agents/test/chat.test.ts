@@ -52,6 +52,7 @@ import {
 	publish,
 	seedAgent,
 	seedBillingOrg,
+	seedMember,
 	seedOrg,
 	sendChat,
 	serveFakes,
@@ -2685,24 +2686,6 @@ interface ScheduledTaskRow {
 	lastError: string | null
 }
 
-async function seedMember(options: { orgId: string; userId: string; role: 'owner' | 'member' }) {
-	const now = Date.now()
-	await env.DB.batch([
-		env.DB.prepare(
-			'insert or ignore into user (id, name, email, email_verified, created_at, updated_at) values (?, ?, ?, 1, ?, ?)',
-		).bind(options.userId, options.userId, `${options.userId}@test.local`, now, now),
-		env.DB.prepare(
-			'insert or replace into member (id, organization_id, user_id, role, created_at) values (?, ?, ?, ?, ?)',
-		).bind(
-			`mem-${options.orgId}-${options.userId}`,
-			options.orgId,
-			options.userId,
-			options.role,
-			now,
-		),
-	])
-}
-
 async function connectAs(options: { agentId: string; userId: string; orgId: string }) {
 	const name = connectInstanceName(options.agentId, options.userId)
 	const token = await connectToken({
@@ -2749,7 +2732,7 @@ describe('scheduled tasks', () => {
 			call(outsider.ws, 'createScheduledTask', [
 				{ name: 'Intrude', prompt: 'hi', schedule: 'every day at 09:00' },
 			]),
-		).rejects.toThrow(/owner/i)
+		).rejects.toThrow(/not a member/i)
 		outsider.ws.close()
 
 		// Non-owner member of orgA can list, but cannot create/update/delete.

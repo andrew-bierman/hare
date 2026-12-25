@@ -4,6 +4,8 @@
 //   (b) drizzle-kit generate into a scratch copy emits nothing: the schema has no ungenerated drift.
 //   (c) The SQL files, applied to an empty SQLite, give the same tables, columns, indexes and FKs as
 //       `drizzle-kit export` of the schema: nobody hand-edited the generated DDL.
+//   (e) No migration rebuilds a table other tables reference, or loses a trigger: D1 ignores
+//       `PRAGMA foreign_keys=OFF`, so drizzle-kit's `DROP TABLE` runs ON DELETE CASCADE on the live rows.
 //   (d) Checked first: no INSERT, REPLACE, UPDATE … SET or DELETE FROM outside trigger bodies: migrations are schema only.
 import { Database } from 'bun:sqlite'
 import { spawnSync } from 'node:child_process'
@@ -108,6 +110,51 @@ function introspect(sqlText: string): Shape {
 	}
 }
 
+/** Rebuilds that delete or orphan rows on D1, and triggers a migration drops without saying so. */
+function findUnsafeRebuilds(migrations: { file: string; source: string }[]): string[] {
+	const db = new Database(':memory:')
+	const names = (type: 'table' | 'trigger') =>
+		db
+			.query<{ name: string }, [string]>('SELECT name FROM sqlite_master WHERE type = ?')
+			.all(type)
+			.map((r) => r.name)
+	const problems: string[] = []
+	try {
+		for (const { file, source } of migrations) {
+			const triggersBefore = names('trigger')
+			db.exec(source)
+			const statements = stripSql(source)
+			const dropped = (kind: 'TABLE' | 'TRIGGER') =>
+				[
+					...statements.matchAll(
+						new RegExp(`DROP\\s+${kind}\\s+(?:IF\\s+EXISTS\\s+)?[\`"]?(\\w+)`, 'gi'),
+					),
+				].map((m) => m[1] ?? '')
+			const tables = names('table')
+			for (const table of dropped('TABLE').filter((t) => tables.includes(t))) {
+				const children = tables.filter((child) =>
+					db
+						.query<{ table: string }, []>(`PRAGMA foreign_key_list("${child}")`)
+						.all()
+						.some((fk) => fk.table === table),
+				)
+				if (children.length > 0) {
+					problems.push(
+						`${file}: rebuilds "${table}", which ${children.join(', ')} reference; on D1 the DROP TABLE applies their ON DELETE action`,
+					)
+				}
+			}
+			const kept = new Set([...names('trigger'), ...dropped('TRIGGER')])
+			for (const trigger of triggersBefore.filter((t) => !kept.has(t))) {
+				problems.push(`${file}: drops trigger "${trigger}" with its table; create it again`)
+			}
+		}
+		return problems
+	} finally {
+		db.close()
+	}
+}
+
 export function runDrizzleMigrationChecks(options: CheckOptions = {}): { migrations: number } {
 	const dataDir = options.dataDir ?? path.join(repoRoot, 'packages', 'data')
 	const migrationsDir = path.join(dataDir, 'migrations')
@@ -132,6 +179,15 @@ export function runDrizzleMigrationChecks(options: CheckOptions = {}): { migrati
 	)
 	if (dml.length > 0)
 		throw new Error(`Data statements in migrations (schema only):\n- ${dml.join('\n- ')}`)
+
+	// (e)
+	const unsafe = findUnsafeRebuilds(
+		sqlFiles.map((file) => ({
+			file,
+			source: readFileSync(path.join(migrationsDir, file), 'utf8'),
+		})),
+	)
+	if (unsafe.length > 0) throw new Error(`Unsafe table rebuild:\n- ${unsafe.join('\n- ')}`)
 
 	// (a)
 	drizzleKit(dataDir, ['check'])

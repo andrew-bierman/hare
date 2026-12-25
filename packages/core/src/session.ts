@@ -20,9 +20,10 @@ import {
 } from '@hare/data/schema'
 import { apiV1ConnectToken, apiV1Me } from '@hare/definition'
 import { chargeMicroUsd, exactCost } from '@hare/kit'
-import { and, asc, desc, eq, inArray, notExists } from 'drizzle-orm'
+import { and, asc, eq, inArray, notExists } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
+import { promoteSuccessor } from './members'
 import { defineOperation, OperationError } from './operation'
 import {
 	AgentIdInput,
@@ -168,17 +169,6 @@ export const deleteAccountOp = defineOperation({
 		// the batch, so an invite accepted, an owner leaving or a charge posted meanwhile cannot be missed.
 		const statements = memberships.flatMap(({ organizationId: orgId }) => {
 			const candidate = alias(member, 'candidate')
-			const hasOwner = ctx.db
-				.select({ id: candidate.id })
-				.from(candidate)
-				.where(and(eq(candidate.organizationId, orgId), eq(candidate.role, 'owner')))
-			// The oldest remaining admin, else the oldest member.
-			const successor = ctx.db
-				.select({ id: candidate.id })
-				.from(candidate)
-				.where(eq(candidate.organizationId, orgId))
-				.orderBy(desc(eq(candidate.role, 'admin')), asc(candidate.createdAt))
-				.limit(1)
 			const noMembers = notExists(
 				ctx.db
 					.select({ id: candidate.id })
@@ -196,10 +186,7 @@ export const deleteAccountOp = defineOperation({
 				ctx.db
 					.delete(member)
 					.where(and(eq(member.organizationId, orgId), eq(member.userId, userId))),
-				ctx.db
-					.update(member)
-					.set({ role: 'owner' })
-					.where(and(inArray(member.id, successor), notExists(hasOwner))),
+				promoteSuccessor(ctx.db, orgId),
 				// reconcile_runs also references the org without a cascade action.
 				ctx.db
 					.delete(reconcileRuns)
