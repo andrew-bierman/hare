@@ -1,6 +1,10 @@
 import {
 	AgentDefinitionV1,
 	type AgentDefinition,
+	BROWSER_ENGINE_HINT,
+	BROWSER_ENGINE_LABELS,
+	BROWSER_ENGINES,
+	type BrowserEngine,
 	type McpTransportType,
 	MCP_TRANSPORT_TYPES,
 	ModelProviderOptions,
@@ -8,7 +12,8 @@ import {
 	parseDefinition,
 	TOOL_APPROVAL_GROUPS,
 } from '@hare/definition'
-import { createElement } from 'react'
+import { FormApi } from '@tanstack/react-form'
+import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import {
@@ -24,6 +29,8 @@ import {
 	StopSequencesFieldView,
 	TOOL_GROUPS,
 } from '../src/components/agent-settings'
+import { BrowserEngineField } from '../src/components/browser-engine-field'
+import { Select, SelectItem } from '../src/components/ui/select'
 import { SwitchFieldView } from '../src/components/settings-fields'
 import { LOOP_FIELDS, MEDIA_EVICTION_FIELD } from '../src/lib/agent-loop-settings'
 import {
@@ -272,6 +279,90 @@ describe('agent settings tool groups', () => {
 	it('shows a control for every tool group in the schema, including the browser', () => {
 		expect(TOOL_GROUPS.map(([name]) => name)).toEqual([...TOOL_APPROVAL_GROUPS])
 		expect(TOOL_GROUPS.find(([name]) => name === 'browser')?.[1]).toBe('Browser')
+	})
+})
+
+type Props = Record<string, unknown> & { children?: ReactNode }
+
+/** Every element of one type in a tree. A closed Select leaves its options out of static markup. */
+function elementsOf(options: { node: ReactNode; type: unknown }): ReactElement<Props>[] {
+	return Children.toArray(options.node).flatMap((child) => {
+		if (!isValidElement<Props>(child)) return []
+		const nested = elementsOf({ node: child.props.children, type: options.type })
+		return child.type === options.type ? [child, ...nested] : nested
+	})
+}
+
+describe('agent settings browser engine', () => {
+	const props = {
+		id: 'engine',
+		tools: parseDefinition({ ...minimal, tools: { browser: true } }).tools,
+		onChange: (_: BrowserEngine) => {},
+	}
+	const selectOf = (overrides: Partial<typeof props>) =>
+		elementsOf({ node: BrowserEngineField({ ...props, ...overrides }), type: Select })[0]
+
+	it('is hidden while the browser is off', () => {
+		const approvalOff = { ...props.tools.approval, browser: 'off' as const }
+		for (const tools of [
+			{ ...props.tools, browser: false },
+			{ ...props.tools, approval: approvalOff },
+		]) {
+			expect(renderToStaticMarkup(createElement(BrowserEngineField, { ...props, tools }))).toBe('')
+		}
+	})
+
+	it('shows a labelled picker with every engine while the browser is on', () => {
+		const html = renderToStaticMarkup(createElement(BrowserEngineField, props))
+		expect(html).toContain('for="engine"')
+		expect(html).toContain('id="engine"')
+		expect(html).toContain('Browser engine')
+		expect(html).toContain(BROWSER_ENGINE_HINT)
+
+		const items = elementsOf({ node: BrowserEngineField(props), type: SelectItem })
+		expect(items.map((item) => [item.props.value, item.props.children])).toEqual(
+			BROWSER_ENGINES.map((engine) => [engine, BROWSER_ENGINE_LABELS[engine]]),
+		)
+		expect([...BROWSER_ENGINES].sort()).toEqual(['chromium', 'kitesurf'])
+	})
+
+	it('reflects the current engine', () => {
+		for (const browserEngine of BROWSER_ENGINES) {
+			const tools = { ...props.tools, browserEngine }
+			expect(selectOf({ tools })?.props.value).toBe(browserEngine)
+		}
+	})
+
+	it('changes only tools.browserEngine, and keeps it when the browser is switched off and on', () => {
+		const defaultValues = parseDefinition({ ...minimal, tools: { browser: true } })
+		expect(defaultValues.tools.browserEngine).toBe('chromium')
+		const form = new FormApi({ defaultValues, validators: { onChange: validateAgentDefinition } })
+		form.mount()
+		const select = selectOf({
+			onChange: (engine) => form.setFieldValue('tools.browserEngine', engine),
+		})
+		const change = select?.props.onValueChange as (next: string) => void
+		change('kitesurf')
+		const changed = {
+			...defaultValues,
+			tools: { ...defaultValues.tools, browserEngine: 'kitesurf' },
+		}
+		expect(form.state.values).toEqual(changed)
+		expect(form.state.isDefaultValue).toBe(false)
+
+		form.setFieldValue('tools.browser', false)
+		form.setFieldValue('tools.browser', true)
+		expect(form.state.values).toEqual(changed)
+		expect(parseDefinition(form.state.values).tools.browserEngine).toBe('kitesurf')
+	})
+
+	it('is disabled when the form is', () => {
+		const trigger = (disabled: boolean) =>
+			renderToStaticMarkup(createElement(BrowserEngineField, { ...props, disabled })).match(
+				/<button[^>]*>/,
+			)?.[0]
+		expect(trigger(true)).toContain('disabled=""')
+		expect(trigger(false)).not.toContain('disabled=""')
 	})
 })
 

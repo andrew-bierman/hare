@@ -39,6 +39,7 @@ import {
 	AgentDefinitionV1,
 	approvalFor,
 	CODE_EXECUTION_TOOL_NAME,
+	type BrowserEngine,
 	type EffortSetting,
 	ELICITATION_ACTIONS,
 	ELICITATION_CLIENT_PARAM,
@@ -185,6 +186,7 @@ import {
 import { type ElicitationAnswer, ElicitationBroker } from './elicitation'
 import { geminiFileSlicingMiddleware } from './google-file-slicing'
 import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
+import { kitesurfTool } from './kitesurf'
 
 export type AgentUnavailableStatus = 'NOT_FOUND' | 'FORBIDDEN' | 'BAD_REQUEST' | 'CONFLICT'
 
@@ -2501,7 +2503,7 @@ export class HareChat extends VoiceThink<Env> {
 			tools.web_fetch = webFetchTool({ binding: this.getAIBinding() })
 		}
 		if (def.tools.browser) {
-			const browser = this.browserTool()
+			const browser = this.browserTool(def.tools.browserEngine)
 			if (browser) tools.browser = browser
 		}
 		if (def.tools.reminders) {
@@ -2602,8 +2604,9 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
-	 * Registers this thread's browser, which keeps its tabs and logins between turns. It opens nothing until the
-	 * tool runs. Lifecycle capabilities can only be added at construction, before the definition is known.
+	 * Registers this thread's Chromium browser, which keeps its tabs and logins between turns. It opens nothing
+	 * until the tool runs, so a Kitesurf agent never starts it. Lifecycle capabilities can only be added at
+	 * construction, before the definition is known.
 	 */
 	#installBrowser(): Browser | undefined {
 		if (!this.env.BROWSER || !this.env.LOADER) return undefined
@@ -2612,10 +2615,13 @@ export class HareChat extends VoiceThink<Env> {
 		return browser
 	}
 
-	/** The browser tool, or undefined on a deployment without the `BROWSER` and `LOADER` bindings. */
-	protected browserTool(): Tool | undefined {
+	/** The browser tool on `engine`, or undefined on a deployment without the `BROWSER` and `LOADER` bindings. */
+	protected browserTool(engine: BrowserEngine): Tool | undefined {
+		const { BROWSER: binding, LOADER: loader } = this.env
+		if (engine === 'kitesurf') {
+			return binding && loader ? kitesurfTool({ binding, loader }) : undefined
+		}
 		const browser = this.#browser
-		const loader = this.env.LOADER
 		if (!browser || !loader) return undefined
 		return withoutScreenshots(browserTool({ browser, loader }))
 	}

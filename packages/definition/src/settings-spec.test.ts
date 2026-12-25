@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import exampleFile from '../schema/settings-spec.example.json'
-import { buildSettingsSpec, parseDefinition } from './index'
+import {
+	BROWSER_ENGINE_HINT,
+	BROWSER_ENGINE_LABELS,
+	buildSettingsSpec,
+	parseDefinition,
+} from './index'
 import { defaultDefinition, fakeCatalog, sent, settingsSpecExample } from './settings-spec.example'
 
 describe('buildSettingsSpec', () => {
@@ -252,6 +257,31 @@ describe('buildSettingsSpec', () => {
 		const off = build({ timezone: 'Europe/London', schedules: { enabled: false } })
 		expect(off.elements['section-tools-1']?.props.footer).toContain('Scheduled tasks are off')
 		expect(off.state.definition.schedules.enabled).toBe(false)
+	})
+
+	it('offers the browser engine as a picker right after the browser toggle', () => {
+		const spec = buildSettingsSpec({
+			definition: defaultDefinition,
+			canEdit: true,
+			sent,
+			catalog: fakeCatalog,
+			orgTimezone: 'UTC',
+		})
+		expect(spec.elements['tools.browserEngine']).toEqual({
+			type: 'Picker',
+			props: {
+				label: 'Browser engine',
+				hint: BROWSER_ENGINE_HINT,
+				disabled: false,
+				value: { $bindState: '/definition/tools/browserEngine' },
+				options: [
+					{ value: 'chromium', label: BROWSER_ENGINE_LABELS.chromium, detail: null },
+					{ value: 'kitesurf', label: BROWSER_ENGINE_LABELS.kitesurf, detail: null },
+				],
+			},
+		})
+		const fields = spec.elements['section-tools-0']?.children ?? []
+		expect(fields[fields.indexOf('tools.browser') + 1]).toBe('tools.browserEngine')
 	})
 
 	it('enforces model.sampling.stopSequences length and count limits', () => {

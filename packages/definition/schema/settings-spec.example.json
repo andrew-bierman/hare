@@ -792,6 +792,29 @@
 					}
 				}
 			},
+			"tools.browserEngine": {
+				"type": "Picker",
+				"props": {
+					"label": "Browser engine",
+					"hint": "Some sites that need video, WebGL or a bot check only work in Chromium.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/tools/browserEngine"
+					},
+					"options": [
+						{
+							"value": "chromium",
+							"label": "Chromium: keeps tabs and logins between runs",
+							"detail": null
+						},
+						{
+							"value": "kitesurf",
+							"label": "Kitesurf: lighter, starts empty every run",
+							"detail": null
+						}
+					]
+				}
+			},
 			"tools.maxResultChars": {
 				"type": "Stepper",
 				"props": {
@@ -1019,6 +1042,7 @@
 					"tools.workspace",
 					"tools.codeExecution",
 					"tools.browser",
+					"tools.browserEngine",
 					"tools.maxResultChars",
 					"tools.approval.webSearch",
 					"tools.approval.webFetch",
@@ -1409,6 +1433,7 @@
 					"workspace": false,
 					"codeExecution": false,
 					"browser": false,
+					"browserEngine": "chromium",
 					"maxResultChars": 8000,
 					"approval": {
 						"webSearch": "always",
