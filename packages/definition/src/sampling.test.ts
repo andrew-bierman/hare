@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+	byokApiStyle,
+	byokProviderNameProblem,
 	effectivePromptCaching,
 	effectiveSampling,
+	isByokVendor,
 	ModelProviderOptions,
 	ModelSampling,
 	modelProviderOf,
@@ -22,6 +25,54 @@ describe('modelProviderOf', () => {
 		expect(modelProviderOf('minimax/example-model')).toBe('minimax')
 		expect(modelProviderOf('custom-minimax/example-model')).toBe('minimax')
 		expect(modelProviderOf('deepseek/example-model')).toBe('other')
+	})
+})
+
+describe("an org's own providers and gateways", () => {
+	it('should accept any number of distinct lowercase names', () => {
+		for (const name of [
+			'openrouter',
+			'litellm',
+			'cf-gateway-2',
+			'acme.internal_1',
+			'anthropic-eu',
+		]) {
+			expect(byokProviderNameProblem(name)).toBeNull()
+		}
+	})
+
+	it('should refuse names no model ID could select', () => {
+		expect(byokProviderNameProblem('')).toMatch(/Enter a provider name/)
+		expect(byokProviderNameProblem('OpenRouter')).toMatch(/lowercase/)
+		expect(byokProviderNameProblem('my gateway')).toMatch(/lowercase/)
+		expect(byokProviderNameProblem('dynamic')).toMatch(/reserved/)
+		expect(byokProviderNameProblem('custom-acme')).toMatch(/Save it as "acme"/)
+		expect(byokProviderNameProblem('a'.repeat(65))).toMatch(/64 characters/)
+	})
+
+	it('should tell built-in vendors from own providers', () => {
+		expect(isByokVendor('anthropic')).toBe(true)
+		expect(isByokVendor('minimax')).toBe(true)
+		expect(isByokVendor('openrouter')).toBe(false)
+	})
+
+	it('should pick the API an endpoint speaks', () => {
+		expect(byokApiStyle({ provider: 'anthropic', baseUrl: 'https://proxy.example/v1' })).toBe(
+			'anthropic',
+		)
+		expect(byokApiStyle({ provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' })).toBe(
+			'openai-compatible',
+		)
+		expect(
+			byokApiStyle({ provider: 'anthropic-eu', baseUrl: 'https://api.anthropic.com/v1' }),
+		).toBe('anthropic')
+		expect(
+			byokApiStyle({
+				provider: 'cf-gateway-2',
+				baseUrl: 'https://gateway.ai.cloudflare.com/v1/acct/gw/anthropic',
+			}),
+		).toBe('anthropic')
+		expect(byokApiStyle({ provider: 'litellm' })).toBe('openai-compatible')
 	})
 })
 

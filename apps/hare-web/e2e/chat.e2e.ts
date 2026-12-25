@@ -5,6 +5,7 @@ import {
 	isSignInPage,
 	revokeSession,
 	SIGN_IN_FIRST,
+	saveMcpServer,
 	scrollUntilVisible,
 	test,
 } from './fixtures'
@@ -214,6 +215,65 @@ test('a long thread scrolls back to its first message and down to its last', asy
 	await scrollUntilVisible(page, first, log, -400)
 	await scrollUntilVisible(page, said(page, REPLY).last(), log)
 	await expect(messageBox(page)).toBeInViewport()
+})
+
+test('the connected-apps notice is part of the thread: it scrolls away and stays dismissed', async ({
+	page,
+	member,
+}) => {
+	const agentId = await createAgent(page)
+	// A server nothing answers at: its connection fails, so this member is asked to retry it.
+	await saveMcpServer({
+		request: page.request,
+		agentPath: `/api/v1/orgs/${member.orgId}/agents/${agentId}`,
+		name: 'docs',
+	})
+	const showChat = async () => {
+		const viewport = page.viewportSize()
+		if (viewport && viewport.width < 768) await page.getByRole('tab', { name: 'Chat' }).click()
+		await expect(badge(page, 'Connected')).toBeVisible()
+	}
+	await page.reload()
+	await showChat()
+
+	// The first turn connects the agent's servers.
+	await send(page, 'hello')
+	await expect(said(page, REPLY)).toHaveCount(1)
+	const log = page.getByRole('log')
+	const notices = page.locator('[data-mcp-connections-notice]')
+	// Inside the scrolling thread, not pinned above it.
+	const notice = log.locator('[data-mcp-connections-notice]')
+	await expect(notice).toBeVisible({ timeout: 45_000 })
+	await expect(notices).toHaveCount(1)
+	await expect(notice).toContainText('One connected app needs you')
+	await expect(notice).toContainText('docs')
+	await expect(notice.getByRole('button', { name: 'Retry' })).toBeVisible()
+
+	// A thread longer than the screen follows its newest message, leaving the notice behind.
+	const long = 'lorem ipsum '.repeat(60)
+	for (let i = 1; i <= 4; i++) {
+		await send(page, `message ${i} ${long}`)
+		await expect(said(page, REPLY)).toHaveCount(i + 1)
+	}
+	await expect(notice).not.toBeInViewport()
+	await expect(messageBox(page)).toBeInViewport()
+	await scrollUntilVisible(page, notice, log, -400)
+
+	// Dismissed for the browser session: gone now, and still gone after a reload.
+	await notice.getByRole('button', { name: 'Dismiss connected apps notice' }).click()
+	await expect(notices).toHaveCount(0)
+	await page.reload()
+	await showChat()
+	await expect(said(page, REPLY)).toHaveCount(5)
+	await send(page, 'still there?')
+	await expect(said(page, REPLY)).toHaveCount(6)
+	await expect(notices).toHaveCount(0)
+	expect(
+		await page.evaluate(
+			(key) => window.sessionStorage.getItem(key),
+			`hare:mcp-notice-dismissed:${agentId}`,
+		),
+	).toBe('docs:failed')
 })
 
 test('a connection lost mid-reply keeps the thread and the draft, then finishes the reply', async ({

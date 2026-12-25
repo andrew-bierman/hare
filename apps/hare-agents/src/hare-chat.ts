@@ -160,6 +160,7 @@ import { withoutScreenshots } from './browser'
 import { contextBlockKey, seededBlockProvider } from './context-blocks'
 import {
 	buildVendorModel,
+	ByokError,
 	type ByokLeg,
 	type ByokProvider,
 	byokProviderOf,
@@ -238,8 +239,14 @@ interface TurnBilling {
 	markupBps: number
 	prices: Map<string, Record<string, number>>
 	modelId: string
-	/** Model ids resolved as BYOK legs this turn; their steps charge `byok_fee` with credential `byok`. */
+	/**
+	 * Model ids resolved as BYOK legs this turn. Their steps are recorded (meter `byok_fee`, credential
+	 * `byok`) at zero: the org's own provider or gateway bills them, hare does not.
+	 */
 	byokModelIds: Set<string>
+	/** The turn's model runs on the org's own key, so neither the balance nor a spend cap gates it. */
+	unbilled: boolean
+	origin: TurnOrigin
 }
 
 /** Idle timeout after which an inactive voice call is ended automatically. */
@@ -983,6 +990,15 @@ export class HareChat extends VoiceThink<Env> {
 		return resolved
 	}
 
+	/**
+	 * Whether the agent's chat model runs on the org's own provider key or gateway, so hare bills nothing
+	 * for its turns. A stored key that cannot be used throws a `ByokError`, as it would in the turn.
+	 */
+	async #runsOnOwnKey(loaded: Loaded): Promise<boolean> {
+		const { id } = loaded.def.model
+		return (await this.#resolveByokLegs(loaded.row.organizationId, [id])).get(id)?.kind === 'byok'
+	}
+
 	/** The BYOK leg for `id` from the last async resolution, or undefined when not resolved. */
 	#cachedByok(id: string): ModelSpec['byok'] | undefined {
 		const leg = this.#byokCache.get(id)
@@ -1283,11 +1299,17 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/** The ledger gate for this agent now (plan §6); for sub-agents, checks the parent agent's gate too. */
-	async #gate(loaded: Loaded, origin: TurnOrigin, pendingMicroUsd = 0): Promise<SpendGateDecision> {
+	async #gate(
+		loaded: Loaded,
+		origin: TurnOrigin,
+		options: { pendingMicroUsd?: number; unbilled?: boolean } = {},
+	): Promise<SpendGateDecision> {
+		const { pendingMicroUsd = 0, unbilled = false } = options
 		const db = createDb(this.env.DB)
 		const mode = parseHareMode(this.env.HARE_MODE)
 		const selfDecision = await evaluateSpendGate(db, {
 			pendingMicroUsd,
+			unbilled,
 			orgId: loaded.row.organizationId,
 			agentId: loaded.row.agentId,
 			// The definition allows any decimal; round to the nearest micro-USD rather than refuse every turn.
@@ -1322,6 +1344,7 @@ export class HareChat extends VoiceThink<Env> {
 		const parentDef = parseDefinition(parent.definition)
 		const parentDecision = await evaluateSpendGate(db, {
 			pendingMicroUsd,
+			unbilled,
 			orgId: parent.organizationId,
 			agentId: parent.agentId,
 			agentCapMicroUsd: estimateToMicroUsd(parentDef.limits.dailyCapUsd),
@@ -1355,14 +1378,17 @@ export class HareChat extends VoiceThink<Env> {
 			fallback?: boolean
 			gatewayLogId?: string
 			qty?: Record<string, number>
-			/** `byok` for a BYOK leg (charged as `byok_fee`); defaults to `credits`. */
+			/** `byok` for a BYOK leg (recorded as `byok_fee` at zero, never billed); defaults to `credits`. */
 			credential?: 'credits' | 'byok'
 		},
 	) {
 		const identity = this.#identity()
 		// Stable across eviction, so a replayed child charge keeps its ref; turn and tool-call ids keep refs unique.
 		const childPrefix = identity.parentAgentId ? `sub:${loaded.row.agentId}:` : ''
-		const amount = chargeMicroUsd(input.cost, input.billing.markupBps)
+		// A BYOK leg is recorded, never billed: no charge, no markup, and no base cost, whatever the catalog
+		// says the model costs. The org's own provider or gateway bills it.
+		const unbilled = input.credential === 'byok'
+		const amount = unbilled ? 0 : chargeMicroUsd(input.cost, input.billing.markupBps)
 		const charged = await charge(createDb(this.env.DB), {
 			orgId: loaded.row.organizationId,
 			agentId: loaded.row.agentId,
@@ -1370,7 +1396,7 @@ export class HareChat extends VoiceThink<Env> {
 			...(identity.parentAgentId && { parentAgentId: identity.parentAgentId }),
 			ref: `${loaded.row.organizationId}:${childPrefix}${input.ref}`,
 			chargeMicroUsd: amount,
-			baseMicroUsd: baseMicroUsd(input.cost),
+			baseMicroUsd: unbilled ? 0 : baseMicroUsd(input.cost),
 			meter: input.meter,
 			fallback: input.fallback ?? false,
 			...(input.gatewayLogId && { gatewayLogId: input.gatewayLogId }),
@@ -1580,6 +1606,10 @@ export class HareChat extends VoiceThink<Env> {
 			? (await this.#resolveByokLegs(loaded.row.organizationId, [fallback])).get(fallback)
 			: undefined
 		if (loaded && fallbackByok?.kind !== 'byok') {
+			// A thread on the org's own key was not gated on its balance, but this summary runs on credits.
+			if (this.#byokCache.get(loaded.def.model.id)?.kind === 'byok') {
+				await this.#assertCanSpend('user')
+			}
 			const prices = await catalogPrices(createDb(this.env.DB), [fallback])
 			if (!prices.has(fallback)) {
 				throw new AgentUnavailableError(
@@ -1641,7 +1671,7 @@ export class HareChat extends VoiceThink<Env> {
 		await this.#charge(loaded, {
 			meter: 'compaction',
 			ref: `compaction:${crypto.randomUUID()}:0:compaction`,
-			cost: price ? tokenCost(usageOf(result.usage), price) : exactCost([]),
+			cost: price && !byok ? tokenCost(usageOf(result.usage), price) : exactCost([]),
 			billing,
 			model: answeredBy,
 			...(gatewayLogId && { gatewayLogId }),
@@ -2227,7 +2257,10 @@ export class HareChat extends VoiceThink<Env> {
 		return tools
 	}
 
-	/** Throws the ledger's notice when the agent may not spend now. */
+	/**
+	 * Throws the ledger's notice when the agent may not spend now. Always the billed gate: what it guards
+	 * (a web search, a summary on a credits model) is paid by hare even in a turn on the org's own key.
+	 */
 	async #assertCanSpend(origin: TurnOrigin) {
 		const decision = await this.#gate(this.#loaded ?? (await this.#load()), origin)
 		if (decision.action === 'refuse') throw new SpendRefusedError(decision.refusal)
@@ -2313,6 +2346,10 @@ export class HareChat extends VoiceThink<Env> {
 				...(execute && {
 					// Charged per call that returns, at the platform price (HARE_WEB_SEARCH_MICRO_USD) plus markup.
 					execute: async (input: unknown, options: Parameters<typeof execute>[1]) => {
+						// A turn on the org's own key skips the spend gate, but a search is paid by hare.
+						const turn = this.activeTurn?.requestId
+						const billing = turn ? this.#billing.get(turn) : undefined
+						if (billing?.unbilled) await this.#assertCanSpend(billing.origin)
 						const output: unknown = await execute(input, options)
 						await this.#chargeWebSearch(options.toolCallId)
 						return output
@@ -2994,7 +3031,9 @@ export class HareChat extends VoiceThink<Env> {
 			if (!loaded.def.schedules.enabled) {
 				lastError = 'Scheduled tasks are turned off for this agent.'
 			} else {
-				const decision = await this.#gate(loaded, 'event')
+				const decision = await this.#gate(loaded, 'event', {
+					unbilled: await this.#runsOnOwnKey(loaded),
+				})
 				if (decision.action === 'refuse') {
 					lastError = decision.refusal.message
 				} else {
@@ -3067,7 +3106,16 @@ export class HareChat extends VoiceThink<Env> {
 		})
 		const loaded = await this.#load()
 		const { def, row } = loaded
-		const decision = await this.#gate(loaded, origin)
+		// A turn whose model runs on the org's own provider key or gateway is not billed, so it is not
+		// gated on the balance or a spend cap either. A voice turn is the exception: hare pays for its
+		// speech. A stored key that cannot be used does not unlock the gate; it fails the turn below.
+		const ownKey =
+			this.activeTurn?.channel !== VOICE_CHANNEL &&
+			(await this.#runsOnOwnKey(loaded).catch((error: unknown) => {
+				if (error instanceof ByokError) return false
+				throw error
+			}))
+		const decision = await this.#gate(loaded, origin, { unbilled: ownKey })
 		if (decision.action === 'refuse') throw new SpendRefusedError(decision.refusal)
 		const turnModelId = decision.downgraded ? def.model.fallbackId : def.model.id
 		const checkFallback = !decision.downgraded && def.model.fallbackId !== turnModelId
@@ -3082,9 +3130,16 @@ export class HareChat extends VoiceThink<Env> {
 		])
 		const turnByok = byokLegs.get(turnModelId)?.kind === 'byok'
 		// No unmetered spend: refuse the turn if the selected model has no catalog price and no BYOK key.
+		// A BYOK leg needs no price: the org's own key or gateway pays the provider, and its steps are
+		// recorded as zero `byok_fee` rows with credential `byok`, priced in the catalog or not.
 		if (!prices.has(turnModelId) && !turnByok) {
+			const provider = byokProviderOf(turnModelId)
 			throw new AgentUnavailableError(
-				`Model ${turnModelId} has no catalog price and cannot run turns.`,
+				`Model ${turnModelId} has no catalog price and cannot run turns.${
+					provider
+						? ` Save a provider key (BYOK) for ${provider} to run it on your own key or gateway.`
+						: ''
+				}`,
 			)
 		}
 		const billing: TurnBilling = {
@@ -3092,6 +3147,8 @@ export class HareChat extends VoiceThink<Env> {
 			prices,
 			modelId: turnModelId,
 			byokModelIds: new Set(),
+			unbilled: ownKey && turnByok,
+			origin,
 		}
 		const fallbackByok = byokLegs.get(def.model.fallbackId)?.kind === 'byok'
 		const allowFallback = checkFallback && (prices.has(def.model.fallbackId) || fallbackByok)
@@ -3149,6 +3206,8 @@ export class HareChat extends VoiceThink<Env> {
 				last && !charged
 					? Math.max(
 							...[def.model.id, def.model.fallbackId].map((id) => {
+								// A BYOK leg's step costs nothing here, listed price or not.
+								if (billing.byokModelIds.has(id)) return 0
 								const price = billing.prices.get(id) as TokenPrice | undefined
 								return price
 									? chargeMicroUsd(tokenCost(usageOf(last.usage), price), billing.markupBps)
@@ -3156,7 +3215,11 @@ export class HareChat extends VoiceThink<Env> {
 							}),
 						)
 					: 0
-			return (await this.#gate(loaded, origin, pending)).action === 'refuse'
+			const gate = await this.#gate(loaded, origin, {
+				pendingMicroUsd: pending,
+				unbilled: billing.unbilled,
+			})
+			return gate.action === 'refuse'
 		}
 		return {
 			...config,
@@ -3212,10 +3275,10 @@ export class HareChat extends VoiceThink<Env> {
 			if (price || byok) {
 				const meter = byok ? 'byok_fee' : 'tokens'
 				const charged = this.#charge(loaded, {
-					// BYOK steps pay the platform fee, not token markup.
+					// A BYOK step is recorded at zero even when the catalog lists a price for its model.
 					meter,
 					ref: this.#stepChargeRef(turn, meter, gatewayLogId),
-					cost: price ? tokenCost(usageOf(ctx.usage), price) : exactCost([]),
+					cost: price && !byok ? tokenCost(usageOf(ctx.usage), price) : exactCost([]),
 					billing,
 					turn,
 					step,

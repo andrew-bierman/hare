@@ -276,12 +276,12 @@
 							"properties": {
 								"id": {
 									"type": "string",
-									"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*)$"
+									"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/[A-Za-z0-9][\\w.:@-]*){1,4})$"
 								},
 								"fallbackId": {
 									"default": "@cf/google/gemma-4-26b-a4b-it",
 									"type": "string",
-									"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*)$"
+									"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/[A-Za-z0-9][\\w.:@-]*){1,4})$"
 								},
 								"reasoningEffort": {
 									"default": "provider-default",
@@ -814,7 +814,7 @@
 										"model": {
 											"default": "@cf/deepgram/flux",
 											"type": "string",
-											"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*)$"
+											"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/[A-Za-z0-9][\\w.:@-]*){1,4})$"
 										}
 									},
 									"required": ["model"],
@@ -826,7 +826,7 @@
 										"model": {
 											"default": "@cf/deepgram/aura-1",
 											"type": "string",
-											"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*)$"
+											"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/[A-Za-z0-9][\\w.:@-]*){1,4})$"
 										},
 										"speaker": {
 											"default": "asteria",
@@ -1224,12 +1224,12 @@
 											"properties": {
 												"id": {
 													"type": "string",
-													"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*)$"
+													"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/[A-Za-z0-9][\\w.:@-]*){1,4})$"
 												},
 												"fallbackId": {
 													"default": "@cf/google/gemma-4-26b-a4b-it",
 													"type": "string",
-													"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*)$"
+													"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/[A-Za-z0-9][\\w.:@-]*){1,4})$"
 												},
 												"reasoningEffort": {
 													"default": "provider-default",
@@ -1762,7 +1762,7 @@
 														"model": {
 															"default": "@cf/deepgram/flux",
 															"type": "string",
-															"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*)$"
+															"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/[A-Za-z0-9][\\w.:@-]*){1,4})$"
 														}
 													},
 													"required": ["model"],
@@ -1774,7 +1774,7 @@
 														"model": {
 															"default": "@cf/deepgram/aura-1",
 															"type": "string",
-															"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*)$"
+															"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/[A-Za-z0-9][\\w.:@-]*){1,4})$"
 														},
 														"speaker": {
 															"default": "asteria",
