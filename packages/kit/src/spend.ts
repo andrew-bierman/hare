@@ -145,10 +145,12 @@ function zoneOffsetMs(at: number, timeZone: string) {
 export function dayStart(at: number, timeZone: string) {
 	const [y, m, d] = dayKey(at, timeZone).split('-').map(Number) as [number, number, number]
 	const midnightUtc = Date.UTC(y, m - 1, d)
-	let start = midnightUtc - zoneOffsetMs(midnightUtc, timeZone)
+	const guess = midnightUtc - zoneOffsetMs(midnightUtc, timeZone)
 	// The offset at the first guess can differ from the one at local midnight; one correction settles it.
-	start = midnightUtc - zoneOffsetMs(start, timeZone)
-	return start
+	const start = midnightUtc - zoneOffsetMs(guess, timeZone)
+	// Where DST skips midnight, no instant reads 00:00 and the correction lands in the day before; the first
+	// guess is then the moment the clocks change, which is when the day begins.
+	return dayKey(start, timeZone) === dayKey(at, timeZone) ? start : guess
 }
 
 /** The instant (epoch ms) the next calendar day begins in `timeZone` after `at`. */

@@ -116,8 +116,6 @@ describe('MCP header secret client helpers', () => {
 		expect(request?.method).toBe('PUT')
 		expect(request?.url).toBe(`${BASE}/${SECRET_PATH}`)
 		expect(JSON.parse(request?.body ?? '{}')).toEqual({
-			agentId: AGENT,
-			serverName: SERVER,
 			headerName: 'X-API-Key',
 			secret,
 		})

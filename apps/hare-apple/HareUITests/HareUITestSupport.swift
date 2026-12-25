@@ -304,3 +304,15 @@ func openMemory(
 		app.navigationBars["Your Memory"].waitForExistence(timeout: 8),
 		"Your Memory should open", file: file, line: line)
 }
+
+/// Connected apps belong in their own sheet: no heading, server state or server action may show outside it.
+@MainActor
+func assertNoConnectedAppsBanner(
+	in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+) {
+	let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "connected app"))
+	XCTAssertEqual(text.count, 0, "No connected apps heading should be pinned here", file: file, line: line)
+	let rows = app.descendants(matching: .any)
+		.matching(NSPredicate(format: "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@", "mcpServer.", "mcpNotice."))
+	XCTAssertEqual(rows.count, 0, "Server rows should only show in the Connected Apps sheet", file: file, line: line)
+}

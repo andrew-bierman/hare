@@ -2,7 +2,7 @@
 
 One SwiftUI app for iOS, iPadOS and macOS (`docs/revamp/03-m1-plan.md` §6b, units S0–S5). Stock SwiftUI at
 defaults, no custom styling. `Hare/` holds the views; `HareKit/` (a local Swift package) holds models, the client
-and app state, with the tests.
+and app state, with the tests. [`AGENTS.md`](AGENTS.md) has the native SwiftUI / Apple HIG rules for its views.
 
 Sign-in is GitHub through hare-web's OAuth provider: `ASWebAuthenticationSession` opens
 `/api/auth/oauth2/authorize` (public client `hare-apple`, PKCE S256, callback `hare://oauth/callback`), the code

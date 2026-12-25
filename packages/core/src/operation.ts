@@ -180,6 +180,19 @@ export function defineOperation<
 	return op
 }
 
+/**
+ * Refuses an org-restricted token that names another org. `authorize` does this for `org` operations; a
+ * `user` operation that resolves an org from its input calls it once the org is known.
+ */
+export function assertOrganizationScope(principal: Principal, organizationId: string) {
+	if (principal.scopedOrganizationId && organizationId !== principal.scopedOrganizationId) {
+		throw new OperationError(
+			'FORBIDDEN',
+			'This token is restricted to its authorized organization.',
+		)
+	}
+}
+
 export async function authorize(
 	deps: Pick<OperationDeps, 'db'>,
 	principal: Principal | null,
@@ -195,12 +208,7 @@ export async function authorize(
 		return { principal }
 	}
 	if (!orgId) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
-	if (principal.scopedOrganizationId && orgId !== principal.scopedOrganizationId) {
-		throw new OperationError(
-			'FORBIDDEN',
-			'This token is restricted to its authorized organization.',
-		)
-	}
+	assertOrganizationScope(principal, orgId)
 	const [row] = await deps.db
 		.select({ role: member.role })
 		.from(member)

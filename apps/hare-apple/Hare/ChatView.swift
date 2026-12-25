@@ -67,13 +67,10 @@ struct ChatView: View {
 	private var chatContent: some View {
 		Group {
 			if let session {
-				VStack(spacing: 0) {
-					if !aiConsentAcknowledged {
-						AIDataSharingDisabledBanner { showsAIConsent = true }
-					}
-					McpConnectionsNotice(session: session)
-					ChatThread(session: session, agent: agent, aiConsentAcknowledged: aiConsentAcknowledged)
-				}
+				ChatThread(
+					session: session, agent: agent, aiConsentAcknowledged: aiConsentAcknowledged,
+					onReviewConsent: { showsAIConsent = true }
+				)
 			} else if noOrganization {
 				ContentUnavailableView(
 					"No Organization Selected", systemImage: "building.2",
@@ -126,8 +123,6 @@ private struct AIDataSharingConsentSheet: View {
 		NavigationStack {
 			List {
 				Section {
-					Label("AI Data Sharing", systemImage: "sparkles")
-						.font(.headline)
 					Text("To answer your messages and run voice calls, Hare sends the messages you type, the audio of your voice calls, and the conversation context to third-party AI providers that process them to generate replies and speech.")
 					Text("Those providers handle your data under their own terms and privacy policies, which Hare does not control.")
 						.foregroundStyle(.secondary)
@@ -149,155 +144,23 @@ private struct AIDataSharingConsentSheet: View {
 	}
 }
 
-/// Keeps chat and voice visibly off after a decline, with a way to reconsider.
-private struct AIDataSharingDisabledBanner: View {
-	let onReview: () -> Void
-
-	var body: some View {
-		HStack(alignment: .firstTextBaseline, spacing: 8) {
-			Image(systemName: "hand.raised")
-			VStack(alignment: .leading, spacing: 2) {
-				Text("Chat and voice are off")
-					.font(.callout.weight(.semibold))
-				Text("Agree to AI data sharing to send messages or start calls.")
-					.font(.caption)
-					.foregroundStyle(.secondary)
-			}
-			Spacer(minLength: 8)
-			Button("Review", action: onReview)
-		}
-		.padding(.horizontal)
-		.padding(.vertical, 8)
-		.frame(maxWidth: .infinity, alignment: .leading)
-		.background(.bar)
-	}
-}
-
-/// One line per configured MCP server this member still has to act on: sign in, retry a failed
-/// connection, or fix a refused URL. Nothing while every server is connected or still connecting.
-/// The sign-in opens in the browser; the agent's MCP broadcast removes the row once it finishes.
-private struct McpConnectionsNotice: View {
-	let session: ChatSession
-	@Environment(\.openURL) private var openURL
-	@State private var busyServer: String?
-
-	private var needing: [McpServerStatus] {
-		session.mcpServers.filter(\.needsAction)
-	}
-
-	var body: some View {
-		if !needing.isEmpty {
-			VStack(alignment: .leading, spacing: 8) {
-				Label(
-					needing.count == 1
-						? "One connected app needs you"
-						: "\(needing.count) connected apps need you",
-					systemImage: "powerplug"
-				)
-				.font(.callout.weight(.semibold))
-				ForEach(needing, id: \.name) { status in
-					HStack(alignment: .firstTextBaseline, spacing: 8) {
-						VStack(alignment: .leading, spacing: 2) {
-							Text(status.name)
-								.font(.callout.weight(.medium))
-							Text(mcpStateText(status))
-								.font(.caption)
-								.foregroundStyle(.secondary)
-						}
-						Spacer(minLength: 8)
-						control(for: status)
-					}
-					.padding(.horizontal, 10)
-					.padding(.vertical, 8)
-					.background(.background.secondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-					.overlay(
-						RoundedRectangle(cornerRadius: 10, style: .continuous)
-							.strokeBorder(.separator.opacity(0.35))
-					)
-				}
-			}
-			.padding(.horizontal)
-			.padding(.vertical, 8)
-			.frame(maxWidth: .infinity, alignment: .leading)
-			.background(.bar)
-		}
-	}
-
-	@ViewBuilder
-	private func control(for status: McpServerStatus) -> some View {
-		switch status.state {
-		case .authenticating:
-			Button("Connect", systemImage: "link") {
-				openAuthURL(status.authUrl)
-			}
-			.buttonStyle(.borderedProminent)
-			.controlSize(.small)
-			.disabled(mcpHTTPSURL(status.authUrl) == nil)
-			.accessibilityLabel("Connect \(status.name)")
-			.accessibilityIdentifier("mcpNotice.\(status.name).connect")
-		case .failed:
-			Button("Retry", systemImage: "arrow.clockwise") {
-				reconnect(status)
-			}
-			.buttonStyle(.bordered)
-			.controlSize(.small)
-			.disabled(busyServer == status.name)
-			.accessibilityLabel("Retry \(status.name)")
-			.accessibilityIdentifier("mcpNotice.\(status.name).retry")
-		case .rejected:
-			StatusBadge(text: "Refused", tint: .red)
-		case .connecting, .connected, .discovering, .ready:
-			StatusBadge(text: "Connecting", tint: .secondary)
-		}
-	}
-
-	private func openAuthURL(_ raw: String?) {
-		guard let url = mcpHTTPSURL(raw) else { return }
-		_ = openURL(url)
-	}
-
-	private func reconnect(_ status: McpServerStatus) {
-		guard busyServer == nil else { return }
-		busyServer = status.name
-		Task {
-			await session.connectMcpServer(name: status.name)
-			busyServer = nil
-		}
-	}
-}
-
-/// Why a server is not usable yet, in the member's words; provider text stays plain text.
-private func mcpStateText(_ status: McpServerStatus) -> String {
-	switch status.state {
-	case .authenticating:
-		"Needs sign-in. Its tools stay hidden until you connect."
-	case .failed:
-		if let error = status.error, !error.isEmpty { "Failed: \(error)" } else { "Failed to connect." }
-	case .rejected:
-		if let error = status.error, !error.isEmpty { "Refused: \(error)" } else { "Hare refuses this server URL." }
-	case .connecting, .connected, .discovering, .ready:
-		status.error ?? status.url
-	}
-}
-
-/// Only an https sign-in URL is ever opened.
-private func mcpHTTPSURL(_ raw: String?) -> URL? {
-	guard let raw, let url = URL(string: raw), url.scheme?.lowercased() == "https", url.host != nil else {
-		return nil
-	}
-	return url
-}
-
 private struct ChatThread: View {
 	@Bindable var session: ChatSession
 	let agent: Agent
 	let aiConsentAcknowledged: Bool
+	let onReviewConsent: () -> Void
 	@Environment(AppModel.self) private var model
+	@State private var showsConnectedApps = false
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
 	@State private var following = true
 	@State private var isNearBottom = true
 	@State private var scrollPosition = ScrollPosition(idType: String.self)
 	private var agentName: String { agent.name }
+
+	private var connectedAppsTitle: String {
+		let count = session.mcpServersNeedingAction.count
+		return count == 1 ? "1 Connected App Needs You" : "\(count) Connected Apps Need You"
+	}
 
 	var body: some View {
 		let shown = session.shown
@@ -332,6 +195,11 @@ private struct ChatThread: View {
 						.foregroundStyle(.secondary)
 						.padding(.top, 8)
 				}
+				if let error = session.historyError {
+					Label(error, systemImage: "exclamationmark.triangle")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
 
 				ForEach(shown) { message in
 					MessageRow(
@@ -343,6 +211,17 @@ private struct ChatThread: View {
 						onReport: { try await model.reportMessage(conversationId: agent.id, messageId: message.id) }
 					)
 					.id(message.id)
+				}
+
+				ThreadStatus(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
+				if !shown.isEmpty, !aiConsentAcknowledged {
+					HStack {
+						Label("Chat and Voice Are Off", systemImage: "hand.raised")
+							.foregroundStyle(.secondary)
+						Spacer()
+						Button("Review", action: onReviewConsent)
+					}
+					.font(.callout)
 				}
 			}
 			.padding(.horizontal)
@@ -377,19 +256,32 @@ private struct ChatThread: View {
 				scrollPosition.scrollTo(id: id, anchor: .bottom)
 			}
 		}
+		// The thread's closing status appears below the last message, so keep it in view too.
+		.onChange(of: session.canRetry) { _, canRetry in
+			if following, canRetry { scrollPosition.scrollTo(edge: .bottom) }
+		}
+		.onChange(of: session.notice) { _, notice in
+			if following, notice != nil { scrollPosition.scrollTo(edge: .bottom) }
+		}
 		.overlay {
-			if shown.isEmpty, session.status == .connected, session.hasThread, !session.isBusy {
+			if shown.isEmpty, !aiConsentAcknowledged {
+				ContentUnavailableView {
+					Label("Chat and Voice Are Off", systemImage: "hand.raised")
+				} description: {
+					Text("Agree to AI data sharing to send messages or start calls.")
+				} actions: {
+					Button("Review", action: onReviewConsent)
+				}
+			} else if shown.isEmpty, session.status == .connected, session.hasThread, !session.isBusy {
 				ContentUnavailableView(
 					"Start Talking to \(agentName)", systemImage: "bubble.left.and.text.bubble.right",
 					description: Text("Type a message below.")
 				)
 			} else if shown.isEmpty, session.status != .connected, let error = session.connectionError {
-				Label("Can't reach the agent yet: \(error). Retrying…", systemImage: "wifi.exclamationmark")
-					.font(.callout)
-					.foregroundStyle(.secondary)
-					.multilineTextAlignment(.center)
-					.padding()
-					.frame(maxWidth: .infinity, maxHeight: .infinity)
+				ContentUnavailableView(
+					"Can't Reach the Agent", systemImage: "wifi.exclamationmark",
+					description: Text("\(error)\nRetrying…")
+				)
 			} else if shown.isEmpty, !session.isBusy {
 				ProgressView(session.status == .connected ? "Loading Thread…" : "Connecting…")
 					.padding()
@@ -418,23 +310,31 @@ private struct ChatThread: View {
 		}
 		.animation(.easeInOut(duration: 0.18), value: isNearBottom)
 		.safeAreaInset(edge: .bottom) {
-			VStack(spacing: 0) {
-				StatusBanner(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
-				Composer(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
-			}
-			.background(.bar)
+			Composer(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
+				.background(.bar)
 		}
 		.modifier(ChatAnnouncements(session: session, agentName: agentName))
 		.environment(session)
+		.sheet(isPresented: $showsConnectedApps) {
+			ConnectedAppsView(session: session)
+		}
 		.toolbar {
-			ToolbarItem {
-				switch session.status {
-				case .connected: EmptyView()
-				case .connecting:
-					ProgressView()
-						.controlSize(.small)
-						.accessibilityLabel("Connecting")
-				case .reconnecting: Label("Reconnecting", systemImage: "wifi.exclamationmark")
+			if session.status != .connected {
+				ToolbarItem {
+					if session.status == .reconnecting {
+						Label("Reconnecting", systemImage: "wifi.exclamationmark")
+							.help("Reconnecting. You can keep typing.")
+					} else {
+						ProgressView()
+							.controlSize(.small)
+							.accessibilityLabel("Connecting")
+					}
+				}
+			}
+			if !session.mcpServersNeedingAction.isEmpty {
+				ToolbarItem {
+					Button(connectedAppsTitle, systemImage: "powerplug") { showsConnectedApps = true }
+						.help(connectedAppsTitle)
 				}
 			}
 			// Only agents with voice on (definition and org) take calls, and only after consent.
@@ -448,53 +348,32 @@ private struct ChatThread: View {
 	}
 }
 
-/// Non-scrolling status, error, and retry bar pinned above the composer.
-private struct StatusBanner: View {
+/// Ends the thread with what the member can do next: a failure and its reason, and Retry for the last reply.
+private struct ThreadStatus: View {
 	let session: ChatSession
 	let aiConsentAcknowledged: Bool
 
 	var body: some View {
-		if session.status == .reconnecting || session.errorText != nil || session.notice != nil || session.canRetry {
-			VStack(alignment: .leading, spacing: 6) {
-				if session.status == .reconnecting {
-					Label("Reconnecting… You can keep typing.", systemImage: "wifi.exclamationmark")
-						.font(.caption)
-						.foregroundStyle(.secondary)
-				}
+		if session.errorText != nil || session.notice != nil || session.canRetry {
+			VStack(alignment: .leading, spacing: 8) {
 				if let error = session.errorText {
-					HStack(spacing: 8) {
-						Label(error, systemImage: "exclamationmark.triangle.fill")
-							.font(.callout)
-							.foregroundStyle(.red)
-							.frame(maxWidth: .infinity, alignment: .leading)
-						if session.canRetry {
-							Button("Retry", systemImage: "arrow.clockwise") {
-								Task { await session.retry() }
-							}
-							.buttonStyle(.borderedProminent)
-							.controlSize(.small)
-							.disabled(!aiConsentAcknowledged)
-						}
-					}
-				} else if session.canRetry {
-					HStack {
-						Spacer()
-						Button("Retry", systemImage: "arrow.clockwise") {
-							Task { await session.retry() }
-						}
-						.buttonStyle(.borderedProminent)
-						.controlSize(.small)
-						.disabled(!aiConsentAcknowledged)
-					}
+					Label(error, systemImage: "exclamationmark.triangle")
+						.foregroundStyle(.red)
 				}
 				if let notice = session.notice {
 					Label(notice, systemImage: "exclamationmark.circle")
-						.font(.caption)
 						.foregroundStyle(.secondary)
 				}
+				if session.canRetry {
+					Button("Retry", systemImage: "arrow.clockwise") {
+						Task { await session.retry() }
+					}
+					.buttonStyle(.borderless)
+					.disabled(!aiConsentAcknowledged)
+				}
 			}
-			.padding(.horizontal)
-			.padding(.top, 8)
+			.font(.callout)
+			.frame(maxWidth: .infinity, alignment: .leading)
 		}
 	}
 }
@@ -509,6 +388,7 @@ private struct ChatAnnouncements: ViewModifier {
 			.onChange(of: session.streaming?.id) { ended, _ in announceReply(ended) }
 			.onChange(of: session.errorText) { _, error in announce(error) }
 			.onChange(of: session.notice) { _, notice in announce(notice) }
+			.onChange(of: session.historyError) { _, error in announce(error) }
 			.onChange(of: session.status) { previous, status in
 				if status == .reconnecting {
 					announce("Connection lost. Reconnecting.")

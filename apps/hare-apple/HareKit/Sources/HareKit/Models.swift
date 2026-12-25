@@ -223,6 +223,26 @@ public struct McpServerStatus: Codable, Hashable, Sendable, Identifiable {
 		case .connecting, .connected, .discovering, .ready: false
 		}
 	}
+
+	/// The sign-in page to open, only ever an https URL.
+	public var signInURL: URL? {
+		guard let authUrl, let url = URL(string: authUrl), url.scheme?.lowercased() == "https", url.host() != nil else {
+			return nil
+		}
+		return url
+	}
+
+	/// The connection in the member's words, or why the server is not usable yet.
+	public var stateText: String {
+		let detail = error.flatMap { $0.isEmpty ? nil : $0 }
+		return switch state {
+		case .authenticating: "Needs sign-in. Its tools stay hidden until you connect."
+		case .failed: detail.map { "Failed: \($0)" } ?? "Failed to connect."
+		case .rejected: detail.map { "Refused: \($0)" } ?? "Hare refuses this server URL."
+		case .connecting, .discovering: detail ?? "Connecting…"
+		case .connected, .ready: detail ?? "Connected"
+		}
+	}
 }
 
 /// `POST /api/v1/reports`: a message report queued for moderation review.

@@ -330,6 +330,51 @@ describe('agent export/import', () => {
 		}
 	})
 
+	it('imports only what can be saved again: resets the speaker and effort, refuses a broken schema', async () => {
+		const { organizationId, principal } = await owner('export-savable@example.com')
+		const base = {
+			name: 'Savable',
+			model: { id: CHAT_MODEL, fallbackId: CHAT_MODEL, reasoningEffort: 'high' },
+			instructions: 'Be helpful.',
+			voice: { tts: { model: TTS_MODEL, speaker: 'nobody' }, stt: { model: STT_MODEL } },
+		}
+		const run = (definition: unknown) =>
+			invoke(importAgentOp, { db }, principal, { definition }, organizationId)
+		const imported = await run(base)
+		expect(imported.definition).toMatchObject({
+			model: { reasoningEffort: 'provider-default' },
+			voice: { tts: { speaker: 'asteria' } },
+		})
+		await expect(
+			invoke(
+				saveAgentVersionOp,
+				{ db },
+				principal,
+				{ agentId: imported.id, definition: imported.definition },
+				organizationId,
+			),
+		).resolves.toMatchObject({ versionNumber: 2 })
+
+		await expect(
+			run({
+				...base,
+				responseSchema: { type: 'object', properties: { a: { $ref: '#/$defs/none' } } },
+			}),
+		).rejects.toMatchObject({
+			status: 'BAD_REQUEST',
+			message: expect.stringContaining('Unresolved local $ref'),
+		})
+	})
+
+	it('answers NOT_FOUND for an agent with no active version', async () => {
+		const { organizationId, principal } = await owner('export-no-version@example.com')
+		const { id } = await createAgent(organizationId, principal, 'No Version')
+		await db.update(agents).set({ activeVersionId: null }).where(eq(agents.id, id))
+		await expect(
+			invoke(exportAgentOp, { db }, principal, { agentId: id }, organizationId),
+		).rejects.toMatchObject({ status: 'NOT_FOUND' })
+	})
+
 	it('preserves and imports custom BYOK models when the target org has an active matching key', async () => {
 		const kek = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8='
 		const { organizationId, principal } = await owner('export-byok-custom@example.com')
