@@ -424,6 +424,15 @@ const STREAM_PREAMBLE_PARTS = new Set([
 	'raw',
 ])
 
+/**
+ * Ends the last step's request, telling the model that its tools are gone. Without it a model still working
+ * through a task calls the next tool anyway, and with no tools in the request the provider returns the call as
+ * reply text (DeepSeek's `<｜DSML｜ calls>`). DeepSeek often ignores this in the system prompt, but not as the
+ * last user message.
+ */
+const LAST_STEP_NOTE =
+	'No more tools can run in this turn, so do not call one. Write your final reply now from the results above, in the format this conversation asks for. If something is still left to do, say what.'
+
 function isAbortError(error: unknown): boolean {
 	return error instanceof Error && error.name === 'AbortError'
 }
@@ -3236,7 +3245,8 @@ export class HareChat extends VoiceThink<Env> {
 	/**
 	 * Force a final text answer on the last allowed step, instead of letting the model start another tool call
 	 * and hit maxSteps with no assistant text at all. Clearing `activeTools` alongside `toolChoice: 'none'`
-	 * causes Think / AI SDK to omit `tools` from the model payload at the schema level.
+	 * causes Think / AI SDK to omit `tools` from the model payload at the schema level. `LAST_STEP_NOTE` tells the
+	 * model so; it is sent with this one request and never stored in the thread.
 	 */
 	override async beforeStep(ctx: PrepareStepContext) {
 		// A recovered or retried turn starts its model calls again at step 0: forget the charges of the attempt
@@ -3248,7 +3258,11 @@ export class HareChat extends VoiceThink<Env> {
 			this.maxSteps > 0 &&
 			ctx.stepNumber >= this.maxSteps - 1
 		) {
-			return { activeTools: [], toolChoice: 'none' as const }
+			return {
+				activeTools: [],
+				toolChoice: 'none' as const,
+				messages: [...ctx.messages, { role: 'user' as const, content: LAST_STEP_NOTE }],
+			}
 		}
 	}
 
