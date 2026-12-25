@@ -37,6 +37,8 @@ struct AgentsList: View {
 		.overlay {
 			if isLoadingInitialAgents {
 				ProgressView("Loading Agents…")
+					.padding()
+					.frame(maxWidth: .infinity, maxHeight: .infinity)
 			} else if model.agents.isEmpty {
 				ContentUnavailableView(
 					"No Agents", systemImage: "person.crop.circle.badge.questionmark",
