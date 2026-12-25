@@ -9,6 +9,7 @@ import { getAuth } from './auth-guards'
 import { signConnectToken } from './connect-token'
 import { readMcpConnectionsViaBinding } from './mcp-connections.server'
 import { runAgentViaBinding } from './run-agent.server'
+import { workflowsViaBinding } from './workflows.server'
 
 const STATUS_MAP: Partial<Record<number, OperationErrorStatus>> = {
 	400: 'BAD_REQUEST',
@@ -60,6 +61,7 @@ export function buildOperationDeps(options: { request?: Request } = {}): Operati
 		vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim() || undefined,
 		runAgent: runAgentViaBinding,
 		readMcpConnections: readMcpConnectionsViaBinding,
+		workflows: workflowsViaBinding,
 		signConnectToken: async (signOptions) => {
 			try {
 				return await signConnectToken({ auth: getAuth(), db, ...signOptions })

@@ -1692,6 +1692,7 @@ export function AgentSettingsForm({
 								maxPerAgent={definition.schedules.maxPerAgent}
 								minIntervalMinutes={definition.schedules.minIntervalMinutes}
 								defaultTimezone={definition.timezone}
+								workflows={definition.workflows.map((workflow) => workflow.name)}
 							/>
 						</FieldGroup>
 					</TabsContent>
@@ -1701,7 +1702,14 @@ export function AgentSettingsForm({
 					</TabsContent>
 
 					<TabsContent value="webhooks">
-						<AgentWebhooks orgId={orgId} agentId={agent.id} canEdit={canEdit} />
+						<AgentWebhooks
+							orgId={orgId}
+							agentId={agent.id}
+							canEdit={canEdit}
+							workflow={
+								definition.workflows.find((workflow) => workflow.triggers.webhook)?.name ?? null
+							}
+						/>
 					</TabsContent>
 				</Tabs>
 			)}

@@ -1532,6 +1532,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
         "turnInstructions": "This turn is a voice call: your reply is spoken aloud. Answer in a few short, plain sentences, as you would say them. Use no markdown, lists, tables, code, links or emoji. If the answer needs any of those, say so briefly and offer to put the details in the chat instead.",
       },
+      "workflows": [],
     },
   },
 }

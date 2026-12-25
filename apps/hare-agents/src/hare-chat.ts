@@ -187,6 +187,8 @@ import { type ElicitationAnswer, ElicitationBroker } from './elicitation'
 import { geminiFileSlicingMiddleware } from './google-file-slicing'
 import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 import { kitesurfTool } from './kitesurf'
+import { MemberWorkflowRuns, type StartRunInput, WORKFLOW_BINDING } from './workflows/member-runs'
+import { eventInput } from './workflows/triggers'
 
 export type AgentUnavailableStatus = 'NOT_FOUND' | 'FORBIDDEN' | 'BAD_REQUEST' | 'CONFLICT'
 
@@ -227,6 +229,7 @@ export function turnOriginFor(input: {
 	if (input.channel === API_CHANNEL) {
 		return 'api'
 	}
+	if (input.channel === API_EVENT_CHANNEL) return 'event'
 	if (
 		input.trigger === 'scheduled' ||
 		input.trigger === 'submission' ||
@@ -324,6 +327,11 @@ function voiceRate(price: Record<string, number> | undefined, kind: 'stt' | 'tts
 /** The schedule callback reminders run; platform schedules use others and stay out of the model's reach. */
 const REMINDER_CALLBACK = 'runReminder'
 const VOICE_CHANNEL = 'voice'
+/** An isolated run that a schedule or webhook started. A channel is stored with its turn, so recovery keeps it. */
+const API_EVENT_CHANNEL = 'api-event'
+
+const isApiChannel = (channel: string | undefined) =>
+	channel === API_CHANNEL || channel === API_EVENT_CHANNEL
 
 type ReminderPayload = { description: string }
 
@@ -681,6 +689,15 @@ export function subAgentDetachedConfig(
 	}
 }
 
+/** Set in an isolated run's instance once the run is stopped. */
+const RUN_STOPPED_KEY = 'hare:run-stopped'
+const RUN_STOPPED: AgentRunOutcome = {
+	ok: false,
+	kind: 'unavailable',
+	status: 'BAD_REQUEST',
+	message: 'This run was stopped.',
+}
+
 const VoiceThink = withVoice(Think)
 
 export class HareChat extends VoiceThink<Env> {
@@ -701,6 +718,7 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	readonly #browser = this.#installBrowser()
+	readonly #workflowRuns = new MemberWorkflowRuns({ agent: this, env: this.env })
 	#loaded: Loaded | undefined
 	/** Active voice calls, keyed by connection id. */
 	#calls = new Map<string, CallMeter>()
@@ -2729,17 +2747,29 @@ export class HareChat extends VoiceThink<Env> {
 	/**
 	 * Accepts a verified Standard Webhooks event for this agent's main thread.
 	 * Verifies `orgId` matches D1 before running or holding. While a voice call is active,
-	 * events are persisted in `hare_pending_events` and delivered after hangup.
+	 * events are persisted in `hare_pending_events` and delivered after hangup. A workflow with a webhook
+	 * trigger takes the event instead, call or not: its steps run in threads of their own.
 	 */
 	async handleEvent(event: {
 		webhookId: string
 		timestamp: number
 		body: string
 		orgId: string
-	}): Promise<{ status: 'queued' | 'held' }> {
+	}): Promise<{ status: 'queued' | 'held' | 'started' }> {
 		const loaded = await this.#load()
 		if (loaded.row.organizationId !== event.orgId) {
 			throw new AgentUnavailableError('Webhook event organization does not match agent')
+		}
+		const workflow = loaded.def.workflows.find((w) => w.triggers.webhook)
+		if (workflow) {
+			await this.#workflowRuns.trigger({
+				owner: this.#runOwner(loaded),
+				definition: workflow,
+				trigger: 'webhook',
+				input: eventInput(event),
+				idempotencyKey: event.webhookId,
+			})
+			return { status: 'started' }
 		}
 		const receivedAt = Date.now()
 		const prompt = formatEventPrompt({
@@ -2760,6 +2790,11 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		await this.#submitEventTurn({ webhookId: event.webhookId, prompt, metadata })
 		return { status: 'queued' }
+	}
+
+	#runOwner(loaded: Loaded) {
+		const { agentId, userId } = this.#identity()
+		return { orgId: loaded.row.organizationId, agentId, userId }
 	}
 
 	async #submitEventTurn(event: {
@@ -2830,7 +2865,10 @@ export class HareChat extends VoiceThink<Env> {
 	/** A throwaway group for checking one row at a time; it never keeps a job. */
 	static readonly #SCHEDULE_PROBE_GROUP = 'hare-validate'
 
+	#schedulesTableReady = false
+
 	#ensureSchedulesTable() {
+		if (this.#schedulesTableReady) return
 		this.sql`CREATE TABLE IF NOT EXISTS hare_schedules (
 			id TEXT PRIMARY KEY,
 			name TEXT NOT NULL,
@@ -2841,8 +2879,21 @@ export class HareChat extends VoiceThink<Env> {
 			last_run_at INTEGER,
 			last_error TEXT,
 			created_at INTEGER NOT NULL,
-			updated_at INTEGER NOT NULL
+			updated_at INTEGER NOT NULL,
+			workflow TEXT
 		)`
+		// Tables made before scheduled workflows lack the column.
+		const columns = this.sql<{ name: string }>`PRAGMA table_info(hare_schedules)`
+		if (!columns.some((c) => c.name === 'workflow'))
+			this.sql`ALTER TABLE hare_schedules ADD COLUMN workflow TEXT`
+		this.#schedulesTableReady = true
+	}
+
+	/** The named workflow of the active definition; a scheduled task may name only one that exists. */
+	#requireWorkflow(def: AgentDefinition, name: string) {
+		const workflow = def.workflows.find((w) => w.name === name)
+		if (!workflow) throw new Error(`This agent has no workflow named "${name}".`)
+		return workflow
 	}
 
 	/** The caller's org role for this agent, or null when not a member. */
@@ -2989,7 +3040,8 @@ export class HareChat extends VoiceThink<Env> {
 			lastRunAt: number | null
 			lastError: string | null
 			createdAt: number
-		}>`SELECT id, name, prompt, schedule, timezone, enabled,
+			workflow: string | null
+		}>`SELECT id, name, prompt, schedule, timezone, enabled, workflow,
 			last_run_at AS lastRunAt, last_error AS lastError, created_at AS createdAt
 			FROM hare_schedules`
 		return rows
@@ -3005,6 +3057,7 @@ export class HareChat extends VoiceThink<Env> {
 					nextRunAt: armed?.nextRunAt ?? null,
 					lastRunAt: r.lastRunAt,
 					lastError: r.lastError,
+					workflow: r.workflow,
 					_createdAt: r.createdAt,
 				}
 			})
@@ -3025,6 +3078,8 @@ export class HareChat extends VoiceThink<Env> {
 		prompt: string
 		schedule: string
 		timezone?: string
+		/** Runs this workflow with `prompt` as its input, instead of a chat turn. */
+		workflow?: string | null
 	}) {
 		const loaded = await this.#load()
 		const def = loaded.def
@@ -3041,6 +3096,8 @@ export class HareChat extends VoiceThink<Env> {
 		if (!schedule) throw new Error('A schedule expression is required.')
 		const intervalProblem = checkScheduleMinInterval(schedule, def.schedules.minIntervalMinutes)
 		if (intervalProblem) throw new Error(intervalProblem)
+		const workflow = input.workflow ?? null
+		if (workflow !== null) this.#requireWorkflow(def, workflow)
 		const timezone =
 			isIntervalScheduleExpression(schedule) || hasInlineTimezone(schedule)
 				? null
@@ -3052,8 +3109,8 @@ export class HareChat extends VoiceThink<Env> {
 		const id = crypto.randomUUID()
 		const now = Date.now()
 		this
-			.sql`INSERT INTO hare_schedules (id, name, prompt, schedule, timezone, enabled, created_at, updated_at)
-			VALUES (${id}, ${name}, ${prompt}, ${schedule}, ${timezone}, 1, ${now}, ${now})`
+			.sql`INSERT INTO hare_schedules (id, name, prompt, schedule, timezone, enabled, created_at, updated_at, workflow)
+			VALUES (${id}, ${name}, ${prompt}, ${schedule}, ${timezone}, 1, ${now}, ${now}, ${workflow})`
 		try {
 			await this.#reconcileSchedules(def.timezone)
 		} catch (error) {
@@ -3071,6 +3128,7 @@ export class HareChat extends VoiceThink<Env> {
 			nextRunAt: armed?.nextRunAt ?? null,
 			lastRunAt: null,
 			lastError: null,
+			workflow,
 		}
 	}
 
@@ -3082,6 +3140,8 @@ export class HareChat extends VoiceThink<Env> {
 		schedule?: string
 		timezone?: string
 		enabled?: boolean
+		/** Null goes back to a chat turn; omitted keeps what the task has. */
+		workflow?: string | null
 	}) {
 		const loaded = await this.#load()
 		const def = loaded.def
@@ -3097,7 +3157,8 @@ export class HareChat extends VoiceThink<Env> {
 			enabled: number
 			lastRunAt: number | null
 			lastError: string | null
-		}>`SELECT id, name, prompt, schedule, timezone, enabled,
+			workflow: string | null
+		}>`SELECT id, name, prompt, schedule, timezone, enabled, workflow,
 			last_run_at AS lastRunAt, last_error AS lastError
 			FROM hare_schedules WHERE id = ${input.id}`
 		if (!row) throw new Error('No such scheduled task.')
@@ -3105,6 +3166,7 @@ export class HareChat extends VoiceThink<Env> {
 		const prompt = input.prompt?.trim() ?? row.prompt
 		const schedule = input.schedule?.trim() ?? row.schedule
 		const enabled = input.enabled ?? row.enabled === 1
+		const workflow = input.workflow === undefined ? row.workflow : input.workflow
 		if (!name || name.length > 80)
 			throw new Error('A schedule needs a name of at least 1 and at most 80 characters.')
 		if (!prompt || prompt.length > 2000)
@@ -3115,24 +3177,32 @@ export class HareChat extends VoiceThink<Env> {
 			const intervalProblem = checkScheduleMinInterval(schedule, def.schedules.minIntervalMinutes)
 			if (intervalProblem) throw new Error(intervalProblem)
 		}
+		// A task whose workflow is gone can still be paused and edited, but not turned on again.
+		if (workflow !== null && (workflow !== row.workflow || (enabled && row.enabled !== 1)))
+			this.#requireWorkflow(def, workflow)
 		const timezone =
 			isIntervalScheduleExpression(schedule) || hasInlineTimezone(schedule)
 				? null
 				: input.timezone !== undefined
 					? input.timezone.trim() || def.timezone
 					: row.timezone || def.timezone
-		// A task armed afresh (turned on, or given a new time) no longer has the problem last recorded.
+		// A task armed afresh (turned on, or given a new time or workflow) no longer has the problem last recorded.
 		const rearmed =
-			enabled && (row.enabled !== 1 || schedule !== row.schedule || timezone !== row.timezone)
+			enabled &&
+			(row.enabled !== 1 ||
+				schedule !== row.schedule ||
+				timezone !== row.timezone ||
+				workflow !== row.workflow)
 		const now = Date.now()
 		this.sql`UPDATE hare_schedules SET name = ${name}, prompt = ${prompt}, schedule = ${schedule},
-			timezone = ${timezone}, enabled = ${enabled ? 1 : 0}, updated_at = ${now}
+			timezone = ${timezone}, enabled = ${enabled ? 1 : 0}, updated_at = ${now}, workflow = ${workflow}
 			WHERE id = ${row.id}`
 		try {
 			await this.#reconcileSchedules(def.timezone)
 		} catch (error) {
 			this.sql`UPDATE hare_schedules SET name = ${row.name}, prompt = ${row.prompt},
-				schedule = ${row.schedule}, timezone = ${row.timezone}, enabled = ${row.enabled}
+				schedule = ${row.schedule}, timezone = ${row.timezone}, enabled = ${row.enabled},
+				workflow = ${row.workflow}
 				WHERE id = ${row.id}`
 			throw error
 		}
@@ -3148,6 +3218,7 @@ export class HareChat extends VoiceThink<Env> {
 			nextRunAt: armed?.nextRunAt ?? null,
 			lastRunAt: row.lastRunAt,
 			lastError: rearmed ? null : row.lastError,
+			workflow,
 		}
 	}
 
@@ -3164,14 +3235,15 @@ export class HareChat extends VoiceThink<Env> {
 		return { deleted: true }
 	}
 
-	/** Fires one scheduled task via the Agents SDK Scheduler: a gated, metered turn. */
+	/** Fires one scheduled task via the Agents SDK Scheduler: a gated, metered turn, or a workflow run. */
 	async #runDeclaredSchedule(id: string, ctx: DeclaredScheduleContext) {
 		this.#ensureSchedulesTable()
 		const [row] = this.sql<{
 			name: string
 			prompt: string
 			enabled: number
-		}>`SELECT name, prompt, enabled FROM hare_schedules WHERE id = ${id}`
+			workflow: string | null
+		}>`SELECT name, prompt, enabled, workflow FROM hare_schedules WHERE id = ${id}`
 		if (!row || row.enabled !== 1) return
 		const firedAt = Date.now()
 		let lastError: string | null = null
@@ -3185,6 +3257,14 @@ export class HareChat extends VoiceThink<Env> {
 				})
 				if (decision.action === 'refuse') {
 					lastError = decision.refusal.message
+				} else if (row.workflow !== null) {
+					await this.#workflowRuns.trigger({
+						owner: this.#runOwner(loaded),
+						definition: this.#requireWorkflow(loaded.def, row.workflow),
+						trigger: 'schedule',
+						input: row.prompt,
+						idempotencyKey: ctx.idempotencyKey,
+					})
 				} else {
 					const message = {
 						id: crypto.randomUUID(),
@@ -3232,7 +3312,7 @@ export class HareChat extends VoiceThink<Env> {
 			return await this.#beforeTurnInner(ctx)
 		} catch (error) {
 			const refusal = runRefusalOf(error)
-			if (refusal && ctx.requestId && this.activeTurn?.channel === API_CHANNEL)
+			if (refusal && ctx.requestId && isApiChannel(this.activeTurn?.channel))
 				this.#runRefusals.set(ctx.requestId, refusal)
 			throw error
 		}
@@ -3329,13 +3409,13 @@ export class HareChat extends VoiceThink<Env> {
 		const tools = this.#turnTools(ctx, def, config?.activeTools, origin)
 		const nonChat = isNonChatTurn({
 			trigger: ctx.trigger,
-			channel: this.activeTurn?.channel,
+			channel: isApiChannel(this.activeTurn?.channel) ? API_CHANNEL : this.activeTurn?.channel,
 			voiceChannel: VOICE_CHANNEL,
 		})
 		const structuredOutput =
 			nonChat && def.responseSchema !== null ? buildStructuredOutput(def.responseSchema) : undefined
 		if (turn && structuredOutput) {
-			this.#structuredTurns.set(turn, { wait: this.activeTurn?.channel === API_CHANNEL })
+			this.#structuredTurns.set(turn, { wait: isApiChannel(this.activeTurn?.channel) })
 		}
 		// Step gate: after each charged step, stop when the balance or a cap is exhausted. A step starts only with
 		// a positive balance, so the overdraft is at most one step per turn in flight.
@@ -3715,12 +3795,15 @@ export class HareChat extends VoiceThink<Env> {
 	 * Invalid model output surfaces as `status: 'error'` rather than being silently coerced.
 	 * With an `idempotencyKey`, a repeat of the same prompt gets the first run's result and runs nothing.
 	 */
-	async runAgentTurn(input: { prompt: string; idempotencyKey?: string }): Promise<AgentRunOutcome> {
+	async runAgentTurn(input: {
+		prompt: string
+		idempotencyKey?: string
+		origin?: 'api' | 'event'
+	}): Promise<AgentRunOutcome> {
 		const { prompt, idempotencyKey: key } = input
+		const channel = input.origin === 'event' ? API_EVENT_CHANNEL : API_CHANNEL
 		if (!key) {
-			return this.#finishRun(
-				await this.runTurn({ mode: 'wait', input: prompt, channel: API_CHANNEL }),
-			)
+			return this.#finishRun(await this.runTurn({ mode: 'wait', input: prompt, channel }))
 		}
 		this.#ensureRunKeysTable()
 		const [known] = this.sql<{ prompt: string; result: string | null }>`
@@ -3738,19 +3821,38 @@ export class HareChat extends VoiceThink<Env> {
 		if (running) return running
 		this.sql`INSERT OR IGNORE INTO hare_run_keys (key, prompt, created_at)
 			VALUES (${key}, ${prompt}, ${Date.now()})`
-		const run = this.#runKeyed(prompt, key).finally(() => this.#keyedRuns.delete(key))
+		const run = this.#runKeyed({ prompt, key, channel }).finally(() => this.#keyedRuns.delete(key))
 		this.#keyedRuns.set(key, run)
 		return run
 	}
 
-	/** Runs a keyed turn once. The submission is durable, so a retry after an eviction waits for the same turn. */
-	async #runKeyed(prompt: string, key: string): Promise<AgentRunOutcome> {
-		const { submissionId } = await this.runTurn({
-			mode: 'submit',
-			input: prompt,
-			channel: API_CHANNEL,
-			idempotencyKey: `${API_CHANNEL}:${key}`,
-		})
+	/**
+	 * Runs a keyed turn once. The submission is durable, so a retry after an eviction waits for the same turn.
+	 * A turn that failed or was refused frees its key, so the next retry runs again.
+	 */
+	async #runKeyed(run: { prompt: string; key: string; channel: string }): Promise<AgentRunOutcome> {
+		const { prompt, key, channel } = run
+		const submit = async () => {
+			if (await this.ctx.storage.get(RUN_STOPPED_KEY)) return undefined
+			const submission = await this.runTurn({
+				mode: 'submit',
+				input: prompt,
+				channel,
+				idempotencyKey: `${API_CHANNEL}:${key}`,
+			})
+			// Stopped while submitting: end the turn the stop could not see.
+			if (await this.ctx.storage.get(RUN_STOPPED_KEY))
+				await this.cancelSubmission(submission.submissionId)
+			return submission
+		}
+		let submission = await submit()
+		// Failed in an earlier life of this instance, before its key could be freed.
+		if (submission && !submission.accepted && submission.status === 'error') {
+			await this.deleteSubmission(submission.submissionId)
+			submission = await submit()
+		}
+		if (!submission) return RUN_STOPPED
+		const { submissionId } = submission
 		const session = this.harness.session()
 		const settled = await session.wait(submissionId)
 		const done = settled.status === 'done'
@@ -3758,21 +3860,39 @@ export class HareChat extends VoiceThink<Env> {
 		const output = done ? this.harness.operationOutput(session.id, submissionId) : undefined
 		const stopped =
 			settled.status !== 'done' && (settled.reason === 'aborted' || settled.reason === 'withdrawn')
-		const outcome = await this.#finishRun({
-			requestId: submissionId,
-			status: done ? 'completed' : stopped ? 'aborted' : 'error',
-			continuation: false,
-			...(message && { message }),
-			...(output !== undefined && { output }),
-		})
-		if (outcome.ok) {
-			this.sql`UPDATE hare_run_keys SET result = ${JSON.stringify(outcome)} WHERE key = ${key}`
-		} else {
-			// Refused before any model call: free the key, so the same request can run once the cause is fixed.
-			await this.deleteSubmission(submissionId)
-			this.sql`DELETE FROM hare_run_keys WHERE key = ${key}`
+		let outcome: AgentRunOutcome | undefined
+		try {
+			outcome = await this.#finishRun({
+				requestId: submissionId,
+				status: done ? 'completed' : stopped ? 'aborted' : 'error',
+				continuation: false,
+				...(message && { message }),
+				...(output !== undefined && { output }),
+			})
+			return outcome
+		} finally {
+			// Nobody stops an isolated run by hand, so one cut short there is worth running again.
+			if (outcome?.ok && (done || !this.#isIsolatedRun())) {
+				this.sql`UPDATE hare_run_keys SET result = ${JSON.stringify(outcome)} WHERE key = ${key}`
+			} else {
+				await this.deleteSubmission(submissionId)
+				this.sql`DELETE FROM hare_run_keys WHERE key = ${key}`
+			}
 		}
-		return outcome
+	}
+
+	#isIsolatedRun() {
+		return this.name.includes('.api:')
+	}
+
+	/** Everything this instance has spent. In an isolated run's instance that is the run, failed attempts included. */
+	#totalCost() {
+		this.#ensureTurnTable()
+		return (
+			this.sql<{
+				cost: number
+			}>`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost FROM hare_turns`.at(0)?.cost ?? 0
+		)
 	}
 
 	#ensureRunKeysTable() {
@@ -3817,9 +3937,75 @@ export class HareChat extends VoiceThink<Env> {
 				model: turnRow?.model ?? null,
 				answeredBy: turnRow?.answeredBy ?? null,
 				fallback: turnRow ? turnRow.fallback === 1 : false,
-				costMicroUsd: turnRow?.costMicroUsd ?? 0,
+				costMicroUsd: this.#isIsolatedRun() ? this.#totalCost() : (turnRow?.costMicroUsd ?? 0),
 			},
 		}
+	}
+
+	/** For an isolated run's own instance: stops its turn, refuses any more, and returns all it spent. */
+	async stopIsolatedRun(): Promise<number> {
+		await this.ctx.storage.put(RUN_STOPPED_KEY, true)
+		for (const { submissionId } of await this.listSubmissions({ status: ['pending', 'running'] }))
+			await this.cancelSubmission(submissionId)
+		return this.#totalCost()
+	}
+
+	// Workflow runs (src/workflows/member-runs.ts). None is callable from a client socket: the first five serve
+	// the Worker entrypoint, the rest the run's own Workflow.
+
+	async startWorkflowRun(input: StartRunInput) {
+		return this.#workflowRuns.start(input)
+	}
+
+	async getWorkflowRun(runId: string) {
+		return this.#workflowRuns.get(runId)
+	}
+
+	async listWorkflowRuns(limit: number) {
+		return this.#workflowRuns.list(limit)
+	}
+
+	async cancelWorkflowRun(runId: string) {
+		return this.#workflowRuns.cancel(runId)
+	}
+
+	async decideWorkflowApproval(input: Parameters<MemberWorkflowRuns['decide']>[0]) {
+		return this.#workflowRuns.decide(input)
+	}
+
+	async beginWorkflowStep(input: Parameters<MemberWorkflowRuns['begin']>[0]) {
+		return this.#workflowRuns.begin(input)
+	}
+
+	async completeWorkflowStep(input: Parameters<MemberWorkflowRuns['complete']>[0]) {
+		this.#workflowRuns.complete(input)
+	}
+
+	async skipWorkflowStep(input: Parameters<MemberWorkflowRuns['skip']>[0]) {
+		this.#workflowRuns.skip(input)
+	}
+
+	async failWorkflowStep(input: Parameters<MemberWorkflowRuns['fail']>[0]) {
+		return this.#workflowRuns.fail(input)
+	}
+
+	async closeWorkflowApproval(input: Parameters<MemberWorkflowRuns['closeApproval']>[0]) {
+		return this.#workflowRuns.closeApproval(input)
+	}
+
+	async completeWorkflowRun(runId: string) {
+		this.#workflowRuns.finish(runId)
+	}
+
+	async checkWorkflowRun(runId: string) {
+		await this.#workflowRuns.check(runId)
+	}
+
+	override async onWorkflowError(workflowName: string, workflowId: string, error: string) {
+		if (workflowName !== WORKFLOW_BINDING)
+			return super.onWorkflowError(workflowName, workflowId, error)
+		console.error(`Workflow run ${workflowId} failed`, error)
+		await this.#workflowRuns.onWorkflowError(workflowId)
 	}
 
 	/** The models offered, each with the effort actually sent, and the active definition as it runs (L1). */

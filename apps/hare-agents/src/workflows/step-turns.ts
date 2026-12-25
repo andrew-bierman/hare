@@ -1,0 +1,45 @@
+// The agent turn behind one workflow step. Its idempotency key comes from the run and step ids alone, so a
+// Workflow replay or retry rejoins the turn it already started instead of paying for another.
+import { createDb, loadAgentTurn } from '@hare/data'
+import { redact } from '@hare/kit'
+import { agentRunInstanceName } from '../runs'
+import type { RunOwner } from './store'
+
+export const stepTurnKey = (runId: string, stepId: string) => `workflow:${runId}:${stepId}`
+
+/**
+ * Stops the step's turn if it is still going, keeps the key from starting another, and returns everything
+ * the step spent. Zero for an agent outside the organization, whose instances are never touched.
+ */
+export async function stopStepTurn(options: {
+	env: Env
+	owner: RunOwner
+	agentId: string
+	runId: string
+	stepId: string
+}): Promise<number> {
+	const { env, owner, agentId, runId, stepId } = options
+	const agent = await loadAgentTurn(createDb(env.DB), agentId)
+	if (!agent || agent.organizationId !== owner.orgId) return 0
+	const name = await agentRunInstanceName({
+		agentId,
+		userId: owner.userId,
+		idempotencyKey: stepTurnKey(runId, stepId),
+	})
+	return env.HareChat.get(env.HareChat.idFromName(name)).stopIsolatedRun()
+}
+
+const MAX_ERROR_CHARS = 500
+
+/** An error's message as a member may read it: no stack, no secrets, bounded. */
+export function safeError(error: unknown, env: Env): string {
+	const message = error instanceof Error ? error.message : String(error ?? '')
+	const [withoutStack = ''] = message.split(/\n\s+at /)
+	const text = redact(withoutStack, [
+		env.BYOK_KEK,
+		env.WEBHOOK_KEK,
+		env.MCP_SECRET_KEK,
+		env.VAPID_PRIVATE_KEY,
+	]).trim()
+	return text.slice(0, MAX_ERROR_CHARS) || 'Unknown error.'
+}

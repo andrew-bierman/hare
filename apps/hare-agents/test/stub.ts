@@ -20,3 +20,11 @@ export const REASONING_WORD = 'think first'
 export const FAIL_WORD = 'fail this turn'
 /** The stub model keeps calling a tool on every step, unless the provider is told toolChoice is none. */
 export const TOOL_LOOP_WORD = 'loop tools until the step limit'
+/** The stub model answers with the rest of the message, so a test sees what one step passed to the next. */
+export const ECHO_PREFIX = 'echo:'
+/** The stub model fails the first turn that carries this whole message and answers any later one. */
+export const FAIL_ONCE_PREFIX = 'fail once:'
+/** The stub model calls a tool, then fails the first time it reads the result: a failed turn that was charged. */
+export const FAIL_AFTER_TOOL_PREFIX = 'fail after a tool:'
+/** The stub model answers with a JSON object larger than a workflow step may keep. */
+export const BIG_JSON_WORD = 'answer with big json'

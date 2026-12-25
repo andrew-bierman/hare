@@ -76,6 +76,7 @@ export {
 	type OrgRole,
 	type Permission,
 	type Principal,
+	type WorkflowRunner,
 } from './operation'
 export { operations } from './registry'
 export {
@@ -199,3 +200,18 @@ export {
 	WebhookEndpointOutput,
 	webhookEndpointUrl,
 } from './webhooks'
+export {
+	cancelWorkflowRunOp,
+	DecideWorkflowApprovalBody,
+	DecideWorkflowApprovalInput,
+	decideWorkflowApprovalOp,
+	getWorkflowRunOp,
+	ListWorkflowRunsInput,
+	listWorkflowRunsOp,
+	ListWorkflowRunsQuery,
+	StartWorkflowRunBody,
+	StartWorkflowRunInput,
+	startWorkflowRunOp,
+	WorkflowRunInput,
+	WorkflowRunsOutput,
+} from './workflows'

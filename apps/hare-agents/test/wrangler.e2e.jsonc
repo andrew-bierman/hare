@@ -18,5 +18,8 @@
 		{ "binding": "DB", "database_name": "hare-db", "database_id": "ddeb776f-4f19-4be2-8178-0dbd8e216c5a" }
 	],
 	"durable_objects": { "bindings": [{ "class_name": "HareChat", "name": "HareChat" }] },
+	"workflows": [
+		{ "name": "hare-workflow", "binding": "HARE_WORKFLOW", "class_name": "HareWorkflow" }
+	],
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["HareChat"] }]
 }
