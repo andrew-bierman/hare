@@ -1245,7 +1245,7 @@
 				"type": "Section",
 				"props": {
 					"title": "Voice",
-					"footer": "Speech models from Workers AI's catalog with their prices. Calls also need voice turned on for the organization."
+					"footer": "Speech models from Workers AI's catalog with their prices, plus any that run on your organization's own provider key. Calls also need voice turned on for the organization."
 				},
 				"children": [
 					"voice.enabled",

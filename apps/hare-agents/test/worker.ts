@@ -3,10 +3,12 @@
 import { base64UrlEncode } from '@hare/kit'
 import type { BrowserEngine } from '@hare/definition'
 import type { ThinkSession } from '@cloudflare/think'
+import type { Connection } from 'agents'
 import { type Transcriber, WorkersAINova3STT } from 'agents/voice'
 import type { CompactionFunction } from 'agents/sessions'
 import { defaultSettingsMiddleware, type LanguageModel, tool, wrapLanguageModel } from 'ai'
 import { z } from 'zod'
+import { GeminiLiveSTT } from '../src/google-live'
 import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
 import {
 	BIG_INPUT_WORD,
@@ -59,7 +61,12 @@ let streamHold: { promise: Promise<void>; release: () => void } | null = null
 const lastTurnTools = new Map<string, { tools: string[]; system: string }>()
 
 /** Every stub stream call for an agent, with the tool choice the provider was given. */
-const streamRequests = new Map<string, Array<{ toolChoiceType: string | null; tools: string[] }>>()
+type StreamRequest = {
+	toolChoiceType: string | null
+	tools: string[]
+	lastMessage: { role: string; text: string }
+}
+const streamRequests = new Map<string, StreamRequest[]>()
 
 type LegProviderOptions = Record<string, Record<string, string | number | boolean>>
 
@@ -200,7 +207,12 @@ function stubModel(
 			const toolChoiceType =
 				typeof choice === 'string' ? choice : (choice as { type?: string } | undefined)?.type
 			const requests = streamRequests.get(instanceName) ?? []
-			requests.push({ toolChoiceType: toolChoiceType ?? null, tools })
+			const lastMessage = options.prompt.at(-1)
+			requests.push({
+				toolChoiceType: toolChoiceType ?? null,
+				tools,
+				lastMessage: { role: lastMessage?.role ?? '', text: textOf(lastMessage) },
+			})
 			streamRequests.set(instanceName, requests)
 			const looping = options.prompt.some(
 				(m) => m.role === 'user' && textOf(m).includes(TOOL_LOOP_WORD),
@@ -465,6 +477,9 @@ export class HareChat extends ProductionHareChat {
 	#vapidOverride: { publicKey: string; privateKey: string; subject?: string } | null = null
 	#pushStatuses: Record<string, number> = {}
 	#pushRequests: Array<{ url: string; headers: Record<string, string>; bodyB64: string }> = []
+	/** Gemini Live connections this instance opened, as the server end sees them. */
+	#gemini: Array<{ server: WebSocket; url: string; received: string[]; closed: boolean }> = []
+	#geminiDown = false
 	#compaction = {
 		registered: false,
 		threshold: null as number | null,
@@ -524,7 +539,7 @@ export class HareChat extends ProductionHareChat {
 	}
 
 	/** Every stub stream call this instance made, with the tool choice passed to the provider. */
-	streamRequestsForTest(): Array<{ toolChoiceType: string | null; tools: string[] }> {
+	streamRequestsForTest(): StreamRequest[] {
 		return [...(streamRequests.get(this.name) ?? [])]
 	}
 
@@ -715,10 +730,11 @@ export class HareChat extends ProductionHareChat {
 
 	/**
 	 * A real call (`start_call` on a socket) hears VOICE_UTTERANCE in the first audio it gets: an interim
-	 * transcript, then the utterance. `voiceCheckForTest` (no connection) still sees the production choice.
+	 * transcript, then the utterance. Gemini Live keeps the production transcriber, whose server is faked below.
 	 */
-	override createTranscriber(connection?: unknown): Transcriber | null {
-		if (!connection) return super.createTranscriber()
+	override createTranscriber(connection: Connection): Transcriber | null {
+		const production = super.createTranscriber(connection)
+		if (production instanceof GeminiLiveSTT) return production
 		return {
 			createSession: (options) => {
 				let heard = false
@@ -736,6 +752,46 @@ export class HareChat extends ProductionHareChat {
 		}
 	}
 
+	/** Plays the Gemini Live server: answers `setup`, records what it is sent, and says what a test tells it to. */
+	protected override geminiLiveConnect() {
+		return async (url: string) => {
+			if (this.#geminiDown) throw new Error('stub Gemini server is down')
+			const { 0: client, 1: server } = new WebSocketPair()
+			const connection = { server, url, received: [] as string[], closed: false }
+			this.#gemini.push(connection)
+			server.addEventListener('message', ({ data }) => {
+				const text = typeof data === 'string' ? data : new TextDecoder().decode(data as ArrayBuffer)
+				connection.received.push(text)
+				if ('setup' in JSON.parse(text)) server.send(JSON.stringify({ setupComplete: {} }))
+			})
+			server.addEventListener('close', () => (connection.closed = true))
+			server.accept()
+			client.accept()
+			return client
+		}
+	}
+
+	geminiConnectionsForTest() {
+		return this.#gemini.map(({ url, received, closed }) => ({ url, received, closed }))
+	}
+
+	/** Sends server content frames on the nth Gemini connection. */
+	geminiSendForTest(index: number, contents: Array<Record<string, unknown>>) {
+		for (const serverContent of contents)
+			this.#gemini[index]?.server.send(JSON.stringify({ serverContent }))
+	}
+
+	/** Drops every Gemini connection and refuses new ones. */
+	geminiGoDownForTest() {
+		this.#geminiDown = true
+		for (const { server } of this.#gemini) server.close(1011, 'stub failure')
+	}
+
+	/** Models the agent ran on its Workers AI binding. */
+	aiModelsForTest() {
+		return this.#runs.map((run) => run.model)
+	}
+
 	/** Exercises voice gating, transcriber selection, TTS model/speaker selection, and voice turn bridge. */
 	async voiceCheckForTest() {
 		const noop = () => undefined
@@ -751,7 +807,7 @@ export class HareChat extends ProductionHareChat {
 		let audioBytes = 0
 		let spoken: string | null = null
 		if (allowed) {
-			const transcriber = this.createTranscriber()
+			const transcriber = super.createTranscriber(fakeConn)
 			transcriberKind = transcriber instanceof WorkersAINova3STT ? 'nova-3' : 'flux'
 			const from = this.#runs.length
 			const audio = await this.tts.synthesize('Hello **world**')
@@ -762,7 +818,7 @@ export class HareChat extends ProductionHareChat {
 			ttsModel = ttsCall?.model ?? null
 			ttsSpeaker = ttsCall?.speaker ?? null
 			audioBytes = audio ? audio.byteLength : 0
-			spoken = this.beforeSynthesize('Hello **world** 😀 https://example.com')
+			spoken = this.beforeSynthesize('Hello **world** 😀 https://example.com', fakeConn)
 		}
 		let onCallStartError: string | null = null
 		try {

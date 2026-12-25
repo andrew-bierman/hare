@@ -35,16 +35,20 @@ import {
 	type ActiveCallTarget,
 	type CallEvent,
 	type CallState,
+	CONNECT_TIMEOUT_MESSAGE,
 	callReducer,
 	callStatusLabel,
 	formatCallDuration,
 	INITIAL_CALL_STATE,
 	isCallLive,
 	MIC_DENIED_MESSAGE,
+	prepareCall,
 	type VoiceAgentStatus,
 } from '@/lib/voice-call'
 
 const PROBLEM_TOAST = { id: 'call-problem', duration: Number.POSITIVE_INFINITY, closeButton: true }
+/** Covers a socket that never opens and a server that never answers; neither reports an end by itself. */
+const CONNECT_TIMEOUT_MS = 30_000
 
 interface LiveVoiceSnapshot {
 	status: VoiceAgentStatus
@@ -93,6 +97,15 @@ export function VoiceCallProvider({ children }: { children: ReactNode }) {
 	const stateRef = useRef(state)
 	stateRef.current = state
 	const controlsRef = useRef<VoiceControls | null>(null)
+	// Changes on every start and end, so a slow start can tell that it was given up.
+	const attemptRef = useRef(0)
+
+	useEffect(
+		() => () => {
+			attemptRef.current++
+		},
+		[],
+	)
 
 	const startCall = useCallback(async (target: ActiveCallTarget) => {
 		const current = stateRef.current
@@ -104,26 +117,26 @@ export function VoiceCallProvider({ children }: { children: ReactNode }) {
 		}
 		toast.dismiss(PROBLEM_TOAST.id)
 		dispatch({ type: 'request-mic', target })
-		try {
-			const audio = micDeviceIdRef.current ? { deviceId: { ideal: micDeviceIdRef.current } } : true
-			const stream = await navigator.mediaDevices.getUserMedia({ audio })
-			for (const track of stream.getTracks()) track.stop()
-		} catch {
-			toast.error(MIC_DENIED_MESSAGE, PROBLEM_TOAST)
-			dispatch({ type: 'mic-denied' })
-			return
-		}
-		try {
-			const issued = await connectToken({ agentId: target.agentId })
-			dispatch({ type: 'token-issued', token: issued.token })
-		} catch (error) {
-			const message = error instanceof Error ? error.message : 'Could not start call'
-			toast.error(message, PROBLEM_TOAST)
-			dispatch({ type: 'start-failed', message })
-		}
+		const attempt = ++attemptRef.current
+		const event = await prepareCall({
+			checkMicrophone: async () => {
+				const audio = micDeviceIdRef.current
+					? { deviceId: { ideal: micDeviceIdRef.current } }
+					: true
+				const stream = await navigator.mediaDevices.getUserMedia({ audio })
+				for (const track of stream.getTracks()) track.stop()
+			},
+			issueToken: async () => (await connectToken({ agentId: target.agentId })).token,
+			isCurrent: () => attemptRef.current === attempt,
+		})
+		if (!event) return
+		if (event.type === 'mic-denied') toast.error(MIC_DENIED_MESSAGE, PROBLEM_TOAST)
+		if (event.type === 'start-failed') toast.error(event.message, PROBLEM_TOAST)
+		dispatch(event)
 	}, [])
 
 	const endCall = useCallback(() => {
+		attemptRef.current++
 		controlsRef.current?.endCall()
 		controlsRef.current = null
 		setVoice(IDLE_VOICE_SNAPSHOT)
@@ -206,6 +219,23 @@ function VoiceSocketBridge({
 		started.current = true
 		void voice.startCall()
 	}, [phase, voice.connected, voice.startCall])
+
+	useEffect(() => {
+		if (phase !== 'connecting') return
+		const id = window.setTimeout(() => {
+			toast.error(CONNECT_TIMEOUT_MESSAGE, PROBLEM_TOAST)
+			dispatch({ type: 'start-failed', message: CONNECT_TIMEOUT_MESSAGE })
+		}, CONNECT_TIMEOUT_MS)
+		return () => window.clearTimeout(id)
+	}, [phase, dispatch])
+
+	// Failed speech or a dead microphone leaves the call up, where silence looks like listening. A failed turn can
+	// still go unseen: the server follows its error with `listening`, which clears it, maybe in the same render.
+	// Runs before the effect below, whose message replaces this one when the error ends the call.
+	useEffect(() => {
+		if (phase !== 'in-call' || !voice.error) return
+		toast.error(voice.error, { id: PROBLEM_TOAST.id })
+	}, [phase, voice.error])
 
 	useEffect(() => {
 		const next = callReducer(

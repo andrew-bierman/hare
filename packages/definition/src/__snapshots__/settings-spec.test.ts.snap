@@ -837,7 +837,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "voice.turnInstructions",
       ],
       "props": {
-        "footer": "Speech models from Workers AI's catalog with their prices. Calls also need voice turned on for the organization.",
+        "footer": "Speech models from Workers AI's catalog with their prices, plus any that run on your organization's own provider key. Calls also need voice turned on for the organization.",
         "title": "Voice",
       },
       "type": "Section",

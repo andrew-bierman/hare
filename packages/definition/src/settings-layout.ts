@@ -485,7 +485,7 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 			{
 				title: 'Voice',
 				footer:
-					"Speech models from Workers AI's catalog with their prices. Calls also need voice turned on for the organization.",
+					"Speech models from Workers AI's catalog with their prices, plus any that run on your organization's own provider key. Calls also need voice turned on for the organization.",
 				fields: [
 					{ path: 'voice.enabled', label: 'Voice calls' },
 					{

@@ -66,7 +66,10 @@ sign-in flow.
 
 ## App Review notes
 
-Initial draft for the App Review Information notes field:
+Initial draft for the App Review Information notes field. `.github/workflows/asc-submit.yml` sends
+everything under the next heading to App Store Connect, so keep comments out of it.
+
+### Review notes text
 
 > Hare is an AI agent chat app for iPhone, iPad and Mac. Sign-in on the hosted service uses GitHub
 > OAuth through `https://hare.biermancollective.com`.

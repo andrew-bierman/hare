@@ -54,6 +54,36 @@ describe('streamTurnText', () => {
 		).rejects.toThrow('model unavailable')
 		expect(out).toEqual(['so far'])
 	})
+
+	it('separates text on either side of a tool call, so the first part is a whole sentence', async () => {
+		const text = streamTurnText(async (callback) => {
+			await callback.onEvent(chunk({ type: 'text-start', id: 'a' }))
+			await callback.onEvent(chunk({ type: 'text-delta', id: 'a', delta: 'Let me check.' }))
+			await callback.onEvent(chunk({ type: 'text-end', id: 'a' }))
+			await callback.onEvent(chunk({ type: 'tool-input-start', toolCallId: 'c' }))
+			await callback.onEvent(chunk({ type: 'text-start', id: 'b' }))
+			await callback.onEvent(chunk({ type: 'text-delta', id: 'b', delta: 'You have two.' }))
+			await callback.onEvent(chunk({ type: 'text-end', id: 'b' }))
+			await callback.onDone()
+		})
+		expect(await collect(text)).toEqual(['Let me check.', ' ', 'You have two.'])
+	})
+
+	it('throws when the turn rejects', async () => {
+		const text = streamTurnText(async () => {
+			throw new Error('no such agent')
+		})
+		await expect(collect(text)).rejects.toThrow('no such agent')
+	})
+
+	it('ignores text and errors that arrive after the turn is done', async () => {
+		const text = streamTurnText(async (callback) => {
+			await callback.onDone()
+			await callback.onEvent(chunk({ type: 'text-delta', id: 't', delta: 'late' }))
+			await callback.onError('late')
+		})
+		expect(await collect(text)).toEqual([])
+	})
 })
 
 describe('speakable', () => {
@@ -75,6 +105,39 @@ describe('speakable', () => {
 		expect(speakable('Merged ✅ and deployed 🚀🎉')).toBe('Merged and deployed')
 		expect(speakable('👍🏽')).toBeNull()
 		expect(speakable('Step 1 of 3, #2 is next')).toBe('Step 1 of 3, #2 is next')
+	})
+
+	it('keeps the punctuation around a bare URL', () => {
+		expect(speakable('Go to https://example.com/a, then stop.')).toBe('Go to link, then stop.')
+		expect(speakable('It is live (see https://example.com/a?b=1).')).toBe('It is live (see link).')
+	})
+
+	it('keeps paragraphs apart', () => {
+		expect(speakable('Two things\n\nFirst, rest')).toBe('Two things\nFirst, rest')
+	})
+
+	it('reads table rows as lines, without the separator row', () => {
+		expect(speakable('| Name | Age |\n|:---|---:|\n| Bob | 3 |')).toBe('Name, Age\nBob, 3')
+		expect(speakable('|---|---|')).toBeNull()
+	})
+
+	it('keeps text that merely starts with dashes', () => {
+		expect(speakable('--- and then it stopped')).toBe('--- and then it stopped')
+	})
+
+	it('drops markers whose other half is in another sentence', () => {
+		expect(speakable('**The build is done.')).toBe('The build is done.')
+		expect(speakable('Nothing else failed.**')).toBe('Nothing else failed.')
+		expect(speakable('```ts\nconst a = 1.')).toBe('const a = 1.')
+		expect(speakable('That is 2**3')).toBe('That is 2**3')
+		expect(speakable('It is (a+b)**2')).toBe('It is (a+b)**2')
+		expect(speakable('It is 2**(n+1)')).toBe('It is 2**(n+1)')
+	})
+
+	it('speaks digits and other scripts', () => {
+		expect(speakable('42')).toBe('42')
+		expect(speakable('こんにちは。元気ですか？')).toBe('こんにちは。元気ですか？')
+		expect(speakable('हिन्दी में')).toBe('हिन्दी में')
 	})
 
 	it('skips chunks with nothing to say', () => {

@@ -36,6 +36,8 @@ public final class ChatSession {
 	public private(set) var streaming: UIMessage?
 	/// The last turn's error, until the next send or retry.
 	public private(set) var errorText: String?
+	/// The newest message when the turn behind `errorText` ended, which is where that turn stopped.
+	private var failedID: String?
 	/// A failure outside a turn (sending, answering an approval). Not a reason to retry the reply.
 	public private(set) var notice: String?
 	/// Why the last page of older messages didn't load, shown where they would appear.
@@ -123,9 +125,22 @@ public final class ChatSession {
 		return Array(messages[(last + 1)...])
 	}
 
-	/// The newest assistant message, when the last turn can be retried.
+	/// Whether the last turn can be asked again: it failed or was answered, and its question is still here.
 	public var canRetry: Bool {
 		status == .connected && !isBusy && (errorText != nil || shown.last?.role == .assistant)
+			&& messages.contains { $0.role == .user }
+	}
+
+	/// The newest message that is not waiting for its turn: the one Retry belongs to.
+	public var latestID: String? {
+		shown.last { !queuedIDs.contains($0.id) }?.id
+	}
+
+	/// The message `errorText` belongs under: the partial reply, or the question when there was no reply.
+	public var failedMessageID: String? {
+		guard errorText != nil else { return nil }
+		// The agent may have stored the partial reply under another id since.
+		return shown.contains { $0.id == failedID } ? failedID : latestID
 	}
 
 	// MARK: - Connection
@@ -466,6 +481,7 @@ public final class ChatSession {
 		if frame["error"]?.bool == true {
 			errorText = body.isEmpty ? "The reply failed." : body
 			finish(id)
+			failedID = latestID
 			return
 		}
 		if !body.isEmpty, let chunk = JSONValue.parse(body) {
@@ -483,7 +499,11 @@ public final class ChatSession {
 			streaming = reducer.message
 			if let error = reducer.errorText { errorText = error }
 		}
-		if frame["done"]?.bool == true { finish(id) }
+		if frame["done"]?.bool == true {
+			let failed = reducers[id]?.errorText != nil
+			finish(id)
+			if failed { failedID = latestID }
+		}
 	}
 
 	/// A request ended: its reply stays in the thread until the agent sends the stored one. A reply cut off
