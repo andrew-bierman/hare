@@ -60,10 +60,10 @@ struct AppTabView: View {
 				// sidebar and remain reachable from Account whenever compact width hides them.
 				if sizeClass != .compact {
 					TabSection("Organization") {
-						Tab(AppSection.members.title, systemImage: AppSection.members.systemImage, value: .members) {
+						Tab(AppSection.members.title, systemImage: AppSection.members.systemImage, value: AppSection.members) {
 							NavigationStack { MembersView() }
 						}
-						Tab(AppSection.usage.title, systemImage: AppSection.usage.systemImage, value: .usage) {
+						Tab(AppSection.usage.title, systemImage: AppSection.usage.systemImage, value: AppSection.usage) {
 							NavigationStack { UsageView() }
 						}
 					}
@@ -122,11 +122,7 @@ private struct AccountTab: View {
 	@ViewBuilder
 	private var accountView: some View {
 		#if os(iOS)
-			if #available(iOS 27.0, *) {
-				SidebarAwareAccountView()
-			} else {
-				CompactAwareAccountView()
-			}
+			CompactAwareAccountView()
 		#else
 			AccountView()
 		#endif
@@ -134,19 +130,7 @@ private struct AccountTab: View {
 }
 
 #if os(iOS)
-	/// iOS 27 reports whether a tab sidebar is available, rather than inferring it from size class.
-	/// Compact width also shows the links because it hides the Members and Usage tabs.
-	@available(iOS 27.0, *)
-	private struct SidebarAwareAccountView: View {
-		@Environment(\.isTabViewSidebarAvailable) private var sidebarAvailable
-		@Environment(\.horizontalSizeClass) private var sizeClass
-
-		var body: some View {
-			AccountView(showsOrgPages: sizeClass == .compact || !sidebarAvailable)
-		}
-	}
-
-	/// iOS 18–26 have no `isTabViewSidebarAvailable`; compact width is the only case without a sidebar.
+	/// Compact width hides the Members and Usage tabs, so Account links to them there.
 	private struct CompactAwareAccountView: View {
 		@Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -161,11 +145,15 @@ private struct AccountTab: View {
 		/// earlier systems fall back to the default tab bar on compact iPhone and sidebar on iPad.
 		@ViewBuilder
 		func sidebarFirstTabBarPlacement() -> some View {
-			if #available(iOS 27.0, *) {
-				self.defaultTabBarPlacement(.sidebar)
-			} else {
+			#if compiler(>=6.4)
+				if #available(iOS 27.0, *) {
+					self.defaultTabBarPlacement(.sidebar)
+				} else {
+					self
+				}
+			#else
 				self
-			}
+			#endif
 		}
 	}
 #endif

@@ -29,8 +29,8 @@ device model, orientation, fixed screen size or global screen bounds. The shell 
 and wide layouts: `AppTabView` uses `TabView` with `.sidebarAdaptable` on iOS (three tabs on compact iPhone, a
 sidebar with Members and Usage at regular width), Home and Agents use `AgentSplitView` (`NavigationSplitView` with
 the list beside the chat on wide displays), and the Mac uses `AppSplitView`. Preserve selection and navigation state
-when the width class changes across a fold, rotation or Split View; `.defaultTabBarPlacement(.sidebar)` and
-`.isTabViewSidebarAvailable` need `#available(iOS 27.0, *)`.
+when the width class changes across a fold, rotation or Split View; `.defaultTabBarPlacement(.sidebar)` needs
+`#available(iOS 27.0, *)` guarded with `#if compiler(>=6.4)` for Xcode 26 compatibility.
 
 - Shared layout math lives in `HareKit`: `makeLayoutMetrics(width:widthClass:isAccessibilitySize:)` returns a
   readable `contentWidth` (700pt cap), row-major `columnCount` / `columnWidth` and `usesSplitLayout`. Feed it the

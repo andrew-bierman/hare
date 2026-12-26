@@ -343,26 +343,14 @@ check(
     ),
     "expected #available(iOS 27.0, *) around defaultTabBarPlacement(.sidebar) and an else fallback",
 )
-sidebar_account = block_for("AppTabView.swift", r"(?m)^\s*(?:private\s+)?struct\s+SidebarAwareAccountView\b") or ""
-check(
-    "isTabViewSidebarAvailable is read in iOS 27-gated Account content",
-    bool(
-        re.search(
-            r"@available\s*\(\s*iOS\s+27\.0\s*,\s*\*\s*\)[\s\S]{0,400}?struct\s+SidebarAwareAccountView",
-            tabs,
-        )
-        and "isTabViewSidebarAvailable" in sidebar_account
-    ),
-    "expected @available(iOS 27.0, *) SidebarAwareAccountView reading isTabViewSidebarAvailable",
-)
 account_view = block_for("AppTabView.swift", r"(?m)^\s*(?:private\s+)?struct\s+AccountTab\b") or ""
 account_code = code_only(account_view)
 compact_account = block_for("AppTabView.swift", r"(?m)^\s*(?:private\s+)?struct\s+CompactAwareAccountView\b") or ""
 check(
-    "Account keeps Members/Usage reachable on compact width and pre-27 systems",
+    "Account keeps Members/Usage reachable on compact width",
     "showsOrgPages: sizeClass == .compact" in code_only(compact_account)
-    and re.search(r"#available\s*\(\s*iOS\s+27\.0\s*,\s*\*\s*\)", account_code) is not None,
-    "expected compact Account links and a pre-iOS-27 fallback view",
+    and "CompactAwareAccountView()" in account_code,
+    "expected CompactAwareAccountView reading horizontalSizeClass for showsOrgPages",
 )
 
 # 5. AgentSplitView collapses cleanly and keeps safe areas with the system.
