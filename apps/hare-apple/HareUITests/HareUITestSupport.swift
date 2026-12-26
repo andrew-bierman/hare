@@ -137,7 +137,8 @@ func revealSidebar(in app: XCUIApplication, file: StaticString = #filePath, line
 		NSPredicate(format: "identifier == %@ OR label CONTAINS[c] %@", "ToggleSidebar", "Sidebar")
 	).firstMatch
 	if toggle.waitForExistence(timeout: 5) { select(toggle) }
-	XCTAssertTrue(sidebarItem("Members", in: app, timeout: 5).exists, "The sidebar should open", file: file, line: line)
+	let members = sidebarItem("Members", in: app, timeout: 5)
+	XCTAssertTrue(members.exists && members.isHittable, "The sidebar should open", file: file, line: line)
 }
 
 /// Finds a tab bar button, falling back to a plain button if the OS exposes tabs differently.
