@@ -65,7 +65,11 @@ describe('packages/core and packages/data bug & race-condition audit', () => {
 				agentId: string
 			}) => {
 				signedPayload = input
-				return { token: 'tok', agent: 'hare-chat' as const, name: `${input.agentId}.${input.userId}` }
+				return {
+					token: 'tok',
+					agent: 'hare-chat' as const,
+					name: `${input.agentId}.${input.userId}`,
+				}
 			},
 		}
 
@@ -262,13 +266,7 @@ describe('packages/core and packages/data bug & race-condition audit', () => {
 
 		// Enabling a deleted/missing endpoint must throw NOT_FOUND.
 		await expect(
-			invoke(
-				setWebhookEndpointEnabledOp,
-				{ db },
-				principal,
-				{ agentId, enabled: false },
-				orgId,
-			),
+			invoke(setWebhookEndpointEnabledOp, { db }, principal, { agentId, enabled: false }, orgId),
 		).rejects.toMatchObject({ status: 'NOT_FOUND' })
 	})
 
@@ -332,12 +330,9 @@ describe('packages/core and packages/data bug & race-condition audit', () => {
 			},
 		})
 
-		const res = await invoke(
-			revokeConnectedAppOp,
-			{ db: trackedDb },
-			principalFor(owner.user),
-			{ consentId },
-		)
+		const res = await invoke(revokeConnectedAppOp, { db: trackedDb }, principalFor(owner.user), {
+			consentId,
+		})
 		expect(res).toEqual({ revoked: true, consentId })
 		expect(batchCalls).toBe(1)
 
