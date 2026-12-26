@@ -35,7 +35,8 @@ from a shell.
 - **One schema.** The agent definition lives in `packages/definition`. Its Zod schema is the only
   validator; the settings screens show its messages.
 - **Import boundaries.** `packages/*` never imports from `apps/*`, the two Workers never import each
-  other, and browser code imports `@hare/kit/browser`, not `@hare/kit`. Lint enforces this.
+  other, and browser code imports `@hare/kit/browser`, not `@hare/kit`. Lint enforces
+  this, except that it checks the last rule only in `src/components`.
 - **Model ids come from the live catalog.** Lint refuses a hardcoded one.
 - **Database.** Typed Drizzle queries only. Generate migrations with `bun run db:generate`; never edit one
   that has merged.
@@ -51,9 +52,10 @@ from a shell.
 
 - Vitest runs inside `workerd`. Tests sit in `apps/*/test`, `packages/*/test` or beside the source as
   `*.test.ts`.
-- Playwright drives the real web app against both Workers and a local D1. Only the model providers are
-  stubbed: [`apps/hare-agents/test/stub.ts`](apps/hare-agents/test/stub.ts) lists the prompts the stub
-  understands, such as `echo:` and `call:<tool>:<json>`.
+- Playwright drives the real web app against both Workers and a local D1. Only outside
+  services are stubbed, in [`apps/hare-agents/test/worker.ts`](apps/hare-agents/test/worker.ts): models,
+  speech, web search and the browser. [`stub.ts`](apps/hare-agents/test/stub.ts) lists the prompts the stub
+  model understands, such as `echo:` and `call:<tool>:<json>`.
 - E2E tests claim a fresh member from the pool in `apps/hare-web/e2e/seed.ts`. Raise `POOL_SIZE` when a
   run uses it up.
 - Mock at the edges only, and never skip or weaken a test to get a green run.
