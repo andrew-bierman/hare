@@ -50,7 +50,6 @@ struct AppSplitView: View {
 			NavigationStack {
 				if let agent = model.selectedAgent {
 					ChatView(agent: agent)
-						.id(agent.id)
 				} else {
 					ContentUnavailableView(
 						"Select an Agent", systemImage: "bubble.left.and.bubble.right",
@@ -58,6 +57,8 @@ struct AppSplitView: View {
 					)
 				}
 			}
+			// A new stack for each agent, so its bar never keeps the last screen's title and buttons.
+			.id(model.selectedAgent?.id)
 		}
 	}
 

@@ -20,6 +20,22 @@ struct ChatView: View {
 	@State private var didOfferAIConsent = false
 
 	var body: some View {
+		// Outside the inspector: on an iPad, a title and toolbar set inside it never reach the navigation bar.
+		presentingContent
+			.navigationTitle(agent.name)
+			#if os(iOS)
+				.navigationBarTitleDisplayMode(.inline)
+			#endif
+			.toolbar {
+				ToolbarItem(placement: .primaryAction) {
+					Button("Settings", systemImage: "gearshape") { showsSettings.toggle() }
+						.keyboardShortcut("i", modifiers: [.command, .option])
+						.help("Agent Settings")
+				}
+			}
+	}
+
+	@ViewBuilder private var presentingContent: some View {
 		#if os(iOS)
 			if sizeClass == .compact {
 				// A sheet, not an inspector: on iOS a compact inspector is always
@@ -73,17 +89,6 @@ struct ChatView: View {
 			} else {
 				ProgressView()
 					.frame(maxWidth: .infinity, maxHeight: .infinity)
-			}
-		}
-		.navigationTitle(agent.name)
-		#if os(iOS)
-			.navigationBarTitleDisplayMode(.inline)
-		#endif
-		.toolbar {
-			ToolbarItem(placement: .primaryAction) {
-				Button("Settings", systemImage: "gearshape") { showsSettings.toggle() }
-					.keyboardShortcut("i", modifiers: [.command, .option])
-					.help("Agent Settings")
 			}
 		}
 		.task(id: agent.id) {
