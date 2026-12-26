@@ -80,6 +80,7 @@ function AgentChatPage() {
 	const settingUp = search.setup === 1
 	const [configureOpen, setConfigureOpen] = useState(false)
 	const [mobileTab, setMobileTab] = useState<'chat' | 'configure'>(settingUp ? 'configure' : 'chat')
+	const configureRef = useRef<HTMLButtonElement>(null)
 	const chatContainerRef = useRef<HTMLDivElement>(null)
 	const focusChat = useCallback(() => {
 		chatContainerRef.current?.querySelector('textarea')?.focus()
@@ -133,6 +134,7 @@ function AgentChatPage() {
 						<WorkflowsLink agentId={agentId} orgId={session.session.activeOrganizationId ?? ''} />
 						{settingUp ? null : (
 							<Button
+								ref={configureRef}
 								variant="outline"
 								size="sm"
 								className="max-sm:size-8 max-sm:px-0"
@@ -148,7 +150,13 @@ function AgentChatPage() {
 						<>
 							{chatPane}
 							<Sheet open={configureOpen} onOpenChange={setConfigureOpen}>
-								<SheetContent className="w-full gap-0 sm:max-w-xl">
+								<SheetContent
+									className="w-full gap-0 sm:max-w-xl"
+									onCloseAutoFocus={(event) => {
+										event.preventDefault()
+										configureRef.current?.focus()
+									}}
+								>
 									<SheetHeader className="border-b">
 										<SheetTitle>Configure {name}</SheetTitle>
 										<SheetDescription>
