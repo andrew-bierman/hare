@@ -41,22 +41,68 @@ func launchSignedOutApp(extraArguments: [String] = []) -> XCUIApplication {
 	return app
 }
 
-/// iPhone-style compact layout tests skip on iPad/Mac where AppSplitView is shown instead.
+/// iPhone-style compact layout tests skip on iPad/Mac where the regular-width sidebar shell is shown instead.
 @MainActor
 func skipUnlessCompact(_ app: XCUIApplication) throws {
 	let width = app.windows.firstMatch.frame.width
 	if width >= 700 {
-		throw XCTSkip("Compact-width UI test; regular width is covered by the AppSplitView test.")
+		throw XCTSkip("Compact-width UI test; regular width is covered by AdaptiveLayoutUITests.")
 	}
 }
 
-/// The AppSplitView test runs on iPad/Mac regular width and skips on iPhone simulators.
+/// Regular-width layout tests run on iPad/Mac (and larger Duo displays) and skip on compact iPhones.
 @MainActor
 func skipUnlessRegularWidth(_ app: XCUIApplication) throws {
 	let width = app.windows.firstMatch.frame.width
 	if width < 700 {
-		throw XCTSkip("AppSplitView is only shown at regular width (iPad/Mac).")
+		throw XCTSkip("Regular-width UI tests need iPad/Mac (or a wide Duo display).")
 	}
+}
+
+/// Drags vertically inside a regular-width column so a split-view swipe doesn't land in a peer column
+/// (sidebar or chat detail). `columnX` is a screen x-coordinate inside the target column.
+@MainActor
+func dragColumn(
+	in app: XCUIApplication, columnX: CGFloat, from startY: CGFloat, to endY: CGFloat
+) {
+	let window = app.windows.firstMatch
+	let frame = window.frame
+	guard frame.width > 0 else { return }
+	let dx = min(max((columnX - frame.minX) / frame.width, 0.05), 0.95)
+	let start = window.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: startY))
+	let end = window.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: endY))
+	start.press(forDuration: 0.05, thenDragTo: end)
+}
+
+/// Scrolls a regular-width column up until `element` exists. Use a screen x-coordinate from a header or row
+/// already visible in that column so the swipe doesn't land in the sidebar or chat detail beside it.
+@MainActor
+func scrollColumnUntilExists(
+	_ element: XCUIElement, in app: XCUIApplication, columnX: CGFloat, maxSwipes: Int = 12
+) -> Bool {
+	if element.waitForExistence(timeout: 2) { return true }
+	for _ in 0..<maxSwipes {
+		dragColumn(in: app, columnX: columnX, from: 0.65, to: 0.3)
+		if element.waitForExistence(timeout: 1) { return true }
+	}
+	return false
+}
+
+/// A row in the regular-width sidebar. The `.sidebarAdaptable` tab sidebar and the Mac sidebar can expose
+/// rows as buttons, cells or static text depending on OS and presentation; match any of them.
+@MainActor
+func sidebarItem(_ title: String, in app: XCUIApplication, timeout: TimeInterval = 10) -> XCUIElement {
+	let deadline = Date().addingTimeInterval(timeout)
+	repeat {
+		let button = app.buttons[title]
+		if button.exists { return button }
+		let cell = app.cells[title]
+		if cell.exists { return cell }
+		let text = app.staticTexts[title]
+		if text.exists { return text }
+		RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+	} while Date() < deadline
+	return app.staticTexts[title]
 }
 
 /// Finds a tab bar button, falling back to a plain button if the OS exposes tabs differently.

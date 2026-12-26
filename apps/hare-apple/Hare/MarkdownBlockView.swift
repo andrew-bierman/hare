@@ -128,10 +128,17 @@ extension MarkdownBlockView {
 	fileprivate static func parse(_ text: String) -> [MarkdownBlock] {
 		let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
 		var blocks: [MarkdownBlock] = []
+		var seenIDs: [String: Int] = [:]
 		var index = 0
 
 		func appendBlock(_ kind: MarkdownBlock.Kind, tag: String) {
-			blocks.append(MarkdownBlock(id: "block-\(blocks.count)-\(tag)", kind: kind))
+			// Identity comes from the block's content, not its position, so streaming an earlier
+			// block keeps each view (and a copied code block's state) attached to the same block.
+			let key = "\(tag)-\(stableHash(contentKey(for: kind)))"
+			let occurrence = seenIDs[key, default: 0]
+			seenIDs[key] = occurrence + 1
+			let id = occurrence == 0 ? key : "\(key)-\(occurrence)"
+			blocks.append(MarkdownBlock(id: id, kind: kind))
 		}
 
 		while index < lines.count {
@@ -209,6 +216,26 @@ extension MarkdownBlockView {
 		}
 
 		return blocks
+	}
+
+	private static func contentKey(for kind: MarkdownBlock.Kind) -> String {
+		switch kind {
+		case .paragraph(let content): "p:\(content)"
+		case .heading(let level, let content): "h\(level):\(content)"
+		case .codeBlock(let language, let code): "code:\(language ?? ""):\(code)"
+		case .blockquote(let content): "quote:\(content)"
+		case .listItem(let marker, let content): "list:\(marker):\(content)"
+		}
+	}
+
+	/// Deterministic FNV-1a hash so block identity is stable across parses and launches.
+	private static func stableHash(_ value: String) -> String {
+		var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+		for byte in value.utf8 {
+			hash ^= UInt64(byte)
+			hash = hash &* 0x0000_0100_0000_01b3
+		}
+		return String(hash, radix: 16)
 	}
 
 	private static func parseHeading(_ line: String) -> (level: Int, text: String)? {

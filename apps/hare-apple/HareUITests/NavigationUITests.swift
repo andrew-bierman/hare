@@ -168,10 +168,12 @@ final class NavigationUITests: XCTestCase {
 		defer { app.terminate() }
 		try skipUnlessRegularWidth(app)
 
-		XCTAssertTrue(app.staticTexts["Hare"].waitForExistence(timeout: 10), "Split view sidebar should be titled Hare")
+		let header = app.descendants(matching: .any)
+			.matching(NSPredicate(format: "label == %@", "Hare")).firstMatch
+		XCTAssertTrue(header.waitForExistence(timeout: 10), "Split view sidebar should be titled Hare")
 		for section in ["Home", "Agents", "Members", "Usage", "Account"] {
 			XCTAssertTrue(
-				app.staticTexts[section].firstMatch.waitForExistence(timeout: 5),
+				sidebarItem(section, in: app, timeout: 5).exists,
 				"Split view sidebar should list \(section)")
 		}
 		XCTAssertTrue(revealSearchField("Search Agents", in: app, timeout: 10).exists)
@@ -181,7 +183,7 @@ final class NavigationUITests: XCTestCase {
 		XCTAssertTrue(app.navigationBars["Assistant"].waitForExistence(timeout: 10), "Detail should open the chat")
 		XCTAssertTrue(waitForMessageComposer(in: app).exists, "Detail chat should show its composer")
 
-		app.staticTexts["Home"].firstMatch.tap()
+		sidebarItem("Home", in: app).tap()
 		XCTAssertTrue(app.staticTexts["Spend"].waitForExistence(timeout: 8), "Sidebar Home should show HomeView")
 		XCTAssertTrue(elementLabeled("Balance and Today's Spend", in: app).exists)
 	}

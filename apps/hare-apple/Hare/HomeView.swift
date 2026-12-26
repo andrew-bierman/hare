@@ -35,6 +35,9 @@ struct HomeView: View {
 			agents
 			spend
 		}
+		// Keep the feed at a readable measure on wide or unfolded displays; compact iPhone is unchanged.
+		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+		.frame(maxWidth: .infinity)
 		.navigationTitle("Home")
 		.refreshable { await model.refresh() }
 		.toolbar {

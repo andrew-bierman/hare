@@ -45,5 +45,8 @@ private struct CompanionSignInView: View {
 			}
 			.disabled(model.isSigningIn)
 		}
+		// Keep the sign-in card readable on a TV and unchanged on the watch.
+		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+		.frame(maxWidth: .infinity)
 	}
 }
