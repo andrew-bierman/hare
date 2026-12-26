@@ -26,6 +26,9 @@ struct AgentsList: View {
 				.agentActions(agent, settings: $settingsAgent)
 			}
 		}
+		// A wide detail column keeps the list at a readable measure; compact iPhone is unchanged.
+		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+		.frame(maxWidth: .infinity)
 		.navigationTitle("Agents")
 		.searchable(text: $query, prompt: "Search Agents")
 		.refreshable { await model.refresh() }

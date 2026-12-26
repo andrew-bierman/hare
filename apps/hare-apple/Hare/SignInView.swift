@@ -62,6 +62,8 @@ struct SignInView: View {
 			.padding(.top, 8)
 			.frame(maxWidth: 360)
 		}
+		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+		.frame(maxWidth: .infinity)
 	}
 }
 

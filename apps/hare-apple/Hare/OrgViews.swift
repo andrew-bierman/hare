@@ -41,6 +41,8 @@ private struct WebOnlyView: View {
 			Link("Open on the Web", destination: url)
 				.accessibilityIdentifier("openOnWebLink")
 		}
+		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+		.frame(maxWidth: .infinity)
 		.navigationTitle(title)
 	}
 }
@@ -102,6 +104,8 @@ struct AccountView: View {
 			}
 		}
 		.formStyle(.grouped)
+		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+		.frame(maxWidth: .infinity)
 		.navigationTitle("Account")
 		.alert("Delete Account?", isPresented: $showsDeleteConfirmation) {
 			Button("Delete Account", role: .destructive) {

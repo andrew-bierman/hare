@@ -12,14 +12,19 @@ struct ConnectedAppsView: View {
 	@State private var busyServer: String?
 	/// Why the last restart or retry failed.
 	@State private var connectError: String?
+	/// The measured list width; rows reflow into two columns on wide displays but stay one column on compact
+	/// width and at accessibility Dynamic Type sizes.
+	@State private var listWidth: CGFloat?
+	@Environment(\.dynamicTypeSize) private var dynamicTypeSize
+	#if os(iOS)
+		@Environment(\.horizontalSizeClass) private var sizeClass
+	#endif
 
 	var body: some View {
 		NavigationStack {
 			List {
 				Section {
-					ForEach(session.mcpServers) { server in
-						row(for: server)
-					}
+					serverRows
 				} footer: {
 					Text("The agent can use an app's tools once it is connected.")
 				}
@@ -29,6 +34,13 @@ struct ConnectedAppsView: View {
 							.foregroundStyle(.red)
 							.accessibilityIdentifier("mcpConnectError")
 					}
+				}
+			}
+			.onGeometryChange(for: CGFloat.self) { geometry in
+				geometry.size.width
+			} action: { newWidth in
+				if listWidth == nil || abs((listWidth ?? 0) - newWidth) > 1 {
+					listWidth = newWidth
 				}
 			}
 			.overlay {
@@ -55,6 +67,41 @@ struct ConnectedAppsView: View {
 		#endif
 	}
 
+	/// The compact list rows, or a two-column grid when the measured width and width class have room for both.
+	@ViewBuilder
+	private var serverRows: some View {
+		// 280pt minimum leaves room for the list's row insets once two columns are laid out inside it.
+		let metrics = makeLayoutMetrics(
+			width: listWidth, widthClass: widthClass, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
+			minimumColumnWidth: 280)
+		if metrics.columnCount > 1 {
+			LazyVGrid(
+				columns: Array(
+					repeating: GridItem(.flexible(), spacing: metrics.spacing, alignment: .topLeading),
+					count: metrics.columnCount),
+				alignment: .leading,
+				spacing: metrics.spacing
+			) {
+				ForEach(session.mcpServers) { server in
+					row(for: server)
+				}
+			}
+			.frame(maxWidth: metrics.contentWidth, alignment: .leading)
+		} else {
+			ForEach(session.mcpServers) { server in
+				row(for: server)
+			}
+		}
+	}
+
+	private var widthClass: AdaptiveWidthClass {
+		#if os(iOS)
+			if sizeClass == .compact { return .compact }
+			if sizeClass == .regular { return .regular }
+		#endif
+		return .regular
+	}
+
 	private func row(for server: McpServerStatus) -> some View {
 		HStack {
 			VStack(alignment: .leading) {
@@ -68,6 +115,7 @@ struct ConnectedAppsView: View {
 			control(for: server)
 				.buttonStyle(.bordered)
 		}
+		.frame(maxWidth: .infinity, alignment: .leading)
 	}
 
 	@ViewBuilder
