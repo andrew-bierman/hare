@@ -161,14 +161,15 @@ const MEMBERSHIP_PATHS = new Set([
 /**
  * Moves sessions whose active org is `organizationId`, but whose user has left it, to the user's oldest
  * org, as a new session starts. Better Auth has already cleared it on the leaver's own session,
- * `requestSessionId`.
+ * `requestSessionId`. Someone left with no org at all gets a new personal one first.
  */
 async function moveSessionsOffOrg(options: {
 	db: Db
 	organizationId: string
 	requestSessionId: string | undefined
+	createPersonalOrg: (user: { id: string; name: string }) => Promise<void>
 }) {
-	const { db, organizationId, requestSessionId } = options
+	const { db, organizationId, requestSessionId, createPersonalOrg } = options
 	const onOrg = eq(session.activeOrganizationId, organizationId)
 	const oldestOrg = db
 		.select({ id: member.organizationId })
@@ -180,17 +181,22 @@ async function moveSessionsOffOrg(options: {
 		.select({ id: member.id })
 		.from(member)
 		.where(and(eq(member.organizationId, organizationId), eq(member.userId, session.userId)))
+	const toMove = and(
+		requestSessionId
+			? or(onOrg, and(eq(session.id, requestSessionId), isNull(session.activeOrganizationId)))
+			: onOrg,
+		notExists(membership),
+	)
+	const withoutOrg = await db
+		.selectDistinct({ id: schema.user.id, name: schema.user.name })
+		.from(session)
+		.innerJoin(schema.user, eq(schema.user.id, session.userId))
+		.where(and(toMove, notExists(oldestOrg)))
+	for (const user of withoutOrg) await createPersonalOrg(user)
 	await db
 		.update(session)
 		.set({ activeOrganizationId: sql`${oldestOrg}` })
-		.where(
-			and(
-				requestSessionId
-					? or(onOrg, and(eq(session.id, requestSessionId), isNull(session.activeOrganizationId)))
-					: onOrg,
-				notExists(membership),
-			),
-		)
+		.where(toMove)
 }
 
 /** A member holds exactly one role; Better Auth would also store a list ("admin,member"), which nothing reads. */
@@ -270,15 +276,18 @@ export function createAuth(env: AuthEnv) {
 		const existing = personalOrgsInFlight.get(user.id)
 		if (existing) return existing
 		const run = (async () => {
-			try {
-				await auth.api.createOrganization({
+			const slug = `personal-${user.id.toLowerCase()}`
+			const create = (slug: string) =>
+				auth.api.createOrganization({
 					body: {
 						userId: user.id,
 						name: user.name || 'Personal',
-						slug: `personal-${user.id.toLowerCase()}`,
+						slug,
 						metadata: { personal: true },
 					},
 				})
+			try {
+				await create(slug)
 			} catch (error) {
 				if (
 					error instanceof APIError &&
@@ -286,6 +295,12 @@ export function createAuth(env: AuthEnv) {
 					'code' in error.body &&
 					error.body.code === 'ORGANIZATION_ALREADY_EXISTS'
 				) {
+					// They may have handed their personal org to someone else and left it.
+					const membership = await db.query.member.findFirst({
+						columns: { id: true },
+						where: (m, { eq }) => eq(m.userId, user.id),
+					})
+					if (!membership) await create(`${slug}-${crypto.randomUUID().slice(0, 8)}`)
 					return
 				}
 				throw error
@@ -417,6 +432,7 @@ export function createAuth(env: AuthEnv) {
 					db,
 					organizationId: orgId,
 					requestSessionId: current?.session.id,
+					createPersonalOrg,
 				})
 			}),
 		},
