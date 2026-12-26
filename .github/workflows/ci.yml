@@ -22,15 +22,21 @@ jobs:
       pull-requests: read
     outputs:
       apple: ${{ steps.filter.outputs.apple }}
+      apple_platforms: ${{ steps.filter.outputs.apple_platforms }}
     steps:
       - name: Check for Apple changes
         id: filter
         uses: dorny/paths-filter@v3
         with:
           filters: |
-            apple:
+            apple: &apple
               - 'apps/hare-apple/**'
               - '.github/workflows/ci.yml'
+            # That job also runs the Swift tests that read the published schemas and recorded protocol.
+            apple_platforms:
+              - *apple
+              - 'packages/definition/schema/**'
+              - 'apps/hare-agents/test/fixtures/protocol/**'
 
   lint:
     name: Lint
@@ -255,8 +261,7 @@ jobs:
   apple-platforms:
     name: Build (Apple Watch, TV, CarPlay)
     needs: changes
-    # The same rule as ios-e2e.
-    if: ${{ !cancelled() && needs.changes.outputs.apple != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.apple_platforms != 'false' }}
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
@@ -303,8 +308,13 @@ jobs:
           for entry in "lint:${{ needs.lint.result }}" "typecheck:${{ needs.typecheck.result }}" "unit-tests:${{ needs.unit-tests.result }}" "e2e-hare-web:${{ needs.e2e-hare-web.result }}" "ios-e2e:${{ needs.ios-e2e.result }}" "apple-platforms:${{ needs.apple-platforms.result }}"; do
             name="${entry%%:*}"
             result="${entry#*:}"
-            # `changes` found no Apple changes on this PR, so the macOS jobs were skipped on purpose.
-            if [[ ( "$name" == "ios-e2e" || "$name" == "apple-platforms" ) && "$result" == "skipped" && "${{ needs.changes.result }}" == "success" && "${{ needs.changes.outputs.apple }}" == "false" ]]; then
+            # `changes` found nothing on this PR for a macOS job to test, so it was skipped on purpose.
+            case "$name" in
+              ios-e2e) affected="${{ needs.changes.outputs.apple }}" ;;
+              apple-platforms) affected="${{ needs.changes.outputs.apple_platforms }}" ;;
+              *) affected=true ;;
+            esac
+            if [[ "$result" == "skipped" && "${{ needs.changes.result }}" == "success" && "$affected" == "false" ]]; then
               echo "$name skipped: no Apple changes."
               continue
             fi
