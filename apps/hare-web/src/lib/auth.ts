@@ -14,7 +14,7 @@ import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
 import { admin, jwt, organization } from 'better-auth/plugins'
 import { apple, github } from 'better-auth/social-providers'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
-import { and, asc, count, eq, notExists, sql } from 'drizzle-orm'
+import { and, asc, count, eq, isNull, notExists, or, sql } from 'drizzle-orm'
 import { createAppleClientSecret } from './apple-client-secret'
 
 export type AuthEnv = Cloudflare.Env
@@ -158,8 +158,18 @@ const MEMBERSHIP_PATHS = new Set([
 	'/organization/delete',
 ])
 
-/** Moves sessions whose active org is `organizationId`, but whose user has left it, to the user's oldest org. */
-async function moveSessionsOffOrg(db: Db, organizationId: string) {
+/**
+ * Moves sessions whose active org is `organizationId`, but whose user has left it, to the user's oldest
+ * org, as a new session starts. Better Auth has already cleared it on the leaver's own session,
+ * `requestSessionId`.
+ */
+async function moveSessionsOffOrg(options: {
+	db: Db
+	organizationId: string
+	requestSessionId: string | undefined
+}) {
+	const { db, organizationId, requestSessionId } = options
+	const onOrg = eq(session.activeOrganizationId, organizationId)
 	const oldestOrg = db
 		.select({ id: member.organizationId })
 		.from(member)
@@ -173,7 +183,14 @@ async function moveSessionsOffOrg(db: Db, organizationId: string) {
 	await db
 		.update(session)
 		.set({ activeOrganizationId: sql`${oldestOrg}` })
-		.where(and(eq(session.activeOrganizationId, organizationId), notExists(membership)))
+		.where(
+			and(
+				requestSessionId
+					? or(onOrg, and(eq(session.id, requestSessionId), isNull(session.activeOrganizationId)))
+					: onOrg,
+				notExists(membership),
+			),
+		)
 }
 
 /** A member holds exactly one role; Better Auth would also store a list ("admin,member"), which nothing reads. */
@@ -395,9 +412,12 @@ export function createAuth(env: AuthEnv) {
 				if (!orgId) return
 				// Better Auth counts the owners before it writes, so two owners stepping down at once both pass.
 				await promoteSuccessor(db, orgId)
-				// It also clears the active org only on the session that made the request. Every other session
-				// still on an org its user has left moves to that user's oldest one, as a new session does.
-				await moveSessionsOffOrg(db, orgId)
+				const current = await auth.api.getSession({ headers: ctx.headers ?? new Headers() })
+				await moveSessionsOffOrg({
+					db,
+					organizationId: orgId,
+					requestSessionId: current?.session.id,
+				})
 			}),
 		},
 		database: drizzleAdapter(db, { provider: 'sqlite', schema, transaction: false }),
