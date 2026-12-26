@@ -191,10 +191,18 @@ export async function offeredModels(db: Db, kind: ModelKind, now: Date = new Dat
 		.orderBy(asc(modelCatalog.id))
 }
 
+const WORKERS_AI_PREFIX_RE = /^@(?:cf|hf)\//
+// Matches the non-Workers-AI branch of `MODEL_ID_PATTERN` in `@hare/definition`:
+// `<provider>/<model>` (up to 4 `/` segments, excluding `dynamic/*`).
+const CUSTOM_MODEL_ID_RE =
+	/^(?!dynamic\/)[A-Za-z0-9][\w.-]*(?:\/(?:@(?:cf|hf)\/)?[A-Za-z0-9][\w.:@-]*){1,4}$/
+
 /**
  * Validates a definition's voice settings against the live catalog and the TTS
- * model's supported speakers (kit `ttsSpeakers`). Returns an error message, or
- * null when valid.
+ * model's supported speakers (kit `ttsSpeakers`). Workers AI (`@cf/*`, `@hf/*`)
+ * models must be offered in the catalog and use a supported speaker; custom/BYOK
+ * `<provider>/<model>` IDs are allowed with any non-empty speaker string.
+ * Returns an error message, or null when valid.
  */
 export async function validateVoiceConfig(options: {
 	db: Db
@@ -204,15 +212,30 @@ export async function validateVoiceConfig(options: {
 	now?: Date
 }): Promise<string | null> {
 	const { db, sttModel, ttsModel, ttsSpeaker, now } = options
+	const sttIsWorkersAi = WORKERS_AI_PREFIX_RE.test(sttModel)
+	const ttsIsWorkersAi = WORKERS_AI_PREFIX_RE.test(ttsModel)
 	const [stt, tts] = await Promise.all([
-		offeredModels(db, 'stt', now),
-		offeredModels(db, 'tts', now),
+		sttIsWorkersAi ? offeredModels(db, 'stt', now) : Promise.resolve([]),
+		ttsIsWorkersAi ? offeredModels(db, 'tts', now) : Promise.resolve([]),
 	])
-	if (!stt.some((m) => m.id === sttModel)) return `STT model ${sttModel} is not offered.`
-	if (!tts.some((m) => m.id === ttsModel)) return `TTS model ${ttsModel} is not offered.`
-	const speakers = ttsSpeakers(ttsModel)
-	if (!speakers.includes(ttsSpeaker)) {
-		return `Speaker ${ttsSpeaker} is not supported for TTS model ${ttsModel}.`
+	if (sttIsWorkersAi) {
+		if (!stt.some((m) => m.id === sttModel)) return `STT model ${sttModel} is not offered.`
+	} else if (!CUSTOM_MODEL_ID_RE.test(sttModel)) {
+		return `STT model ${sttModel} is not offered.`
+	}
+	if (ttsIsWorkersAi) {
+		if (!tts.some((m) => m.id === ttsModel)) return `TTS model ${ttsModel} is not offered.`
+		const speakers = ttsSpeakers(ttsModel)
+		if (!speakers.includes(ttsSpeaker)) {
+			return `Speaker ${ttsSpeaker} is not supported for TTS model ${ttsModel}.`
+		}
+	} else if (CUSTOM_MODEL_ID_RE.test(ttsModel)) {
+		const speakers = ttsSpeakers(ttsModel)
+		if (speakers.length > 0 ? !speakers.includes(ttsSpeaker) : ttsSpeaker.trim().length === 0) {
+			return `Speaker ${ttsSpeaker} is not supported for TTS model ${ttsModel}.`
+		}
+	} else {
+		return `TTS model ${ttsModel} is not offered.`
 	}
 	return null
 }

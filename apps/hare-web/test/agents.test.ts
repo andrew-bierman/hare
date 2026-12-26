@@ -963,6 +963,45 @@ describe('agent settings', () => {
 			})
 			await expect(save(def)).rejects.toThrow('needs an active Google key')
 		})
+
+		it('saves entirely custom STT, TTS, and speaker on a custom provider key and rejects invalid @cf/ models', async () => {
+			const agent = await seeded('custom-voice@example.com')
+			await addOrgProviderKey(db, {
+				organizationId: agent.organizationId,
+				provider: 'myproxy',
+				plaintext: 'test-provider-key',
+				baseUrl: 'https://voice.example.com/v1',
+				kek,
+			})
+			await agent.save({
+				...agent.def,
+				voice: {
+					...agent.def.voice,
+					stt: { model: 'myproxy/faster-whisper' as typeof agent.def.voice.stt.model },
+					tts: {
+						model: 'myproxy/piper-tts' as typeof agent.def.voice.tts.model,
+						speaker: 'custom-voice-1',
+					},
+				},
+			})
+			const saved = (await agent.readSettings()).definition.voice
+			expect(saved.stt.model).toBe('myproxy/faster-whisper')
+			expect(saved.tts.model).toBe('myproxy/piper-tts')
+			expect(saved.tts.speaker).toBe('custom-voice-1')
+
+			await expect(
+				agent.save({
+					...agent.def,
+					voice: {
+						...agent.def.voice,
+						stt: { model: '@cf/deepgram/not-real' as typeof agent.def.voice.stt.model },
+					},
+				}),
+			).rejects.toMatchObject({
+				status: 'BAD_REQUEST',
+				message: expect.stringContaining('not offered'),
+			})
+		})
 	})
 
 	it('throws OperationError NOT_FOUND instead of ZodError when activeVersionId is null', async () => {

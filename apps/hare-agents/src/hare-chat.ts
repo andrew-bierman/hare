@@ -1475,7 +1475,8 @@ export class HareChat extends VoiceThink<Env> {
 		const loaded = this.#loaded
 		if (!call || !loaded) return
 		const { sttModel, ttsChars } = call
-		const billing = await this.#billingFor(loaded, [sttModel, ...ttsChars.keys()])
+		const catalogModels = [sttModel, ...ttsChars.keys()].filter((m) => !byokProviderOf(m))
+		const billing = await this.#billingFor(loaded, catalogModels)
 		const seconds = Math.max(1, Math.ceil((Date.now() - call.startedAt) / 1000))
 		const lines: Array<{ qty: number; price: number; per: number }> = []
 		if (!byokProviderOf(sttModel)) {
