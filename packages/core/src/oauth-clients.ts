@@ -204,11 +204,13 @@ export const revokeConnectedAppOp = defineOperation({
 					eq(oauthAccessToken.clientId, consent.clientId),
 				)
 
-		await db.update(oauthRefreshToken).set({ revoked: revokedAt }).where(refreshScope)
-		await db.delete(oauthAccessToken).where(accessScope)
-		await db
-			.delete(oauthConsent)
-			.where(and(eq(oauthConsent.id, consent.id), eq(oauthConsent.userId, principal.user.id)))
+		await db.batch([
+			db.update(oauthRefreshToken).set({ revoked: revokedAt }).where(refreshScope),
+			db.delete(oauthAccessToken).where(accessScope),
+			db
+				.delete(oauthConsent)
+				.where(and(eq(oauthConsent.id, consent.id), eq(oauthConsent.userId, principal.user.id))),
+		])
 
 		return { revoked: true, consentId: consent.id }
 	},
