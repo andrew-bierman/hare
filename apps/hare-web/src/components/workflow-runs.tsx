@@ -59,8 +59,11 @@ function RunStatus({ status }: { status: WorkflowRunStatus }) {
 /** Shows a run the server just returned at once, and refreshes the list beside it. */
 function useRunUpdate(agent: AgentRef) {
 	const queryClient = useQueryClient()
-	return (run: WorkflowRunView) => {
-		queryClient.setQueryData(workflowRunQuery({ ...agent, runId: run.runId }).queryKey, run)
+	return async (run: WorkflowRunView) => {
+		const { queryKey } = workflowRunQuery({ ...agent, runId: run.runId })
+		// A poll sent before this answer would otherwise put the old state back when it lands.
+		await queryClient.cancelQueries({ queryKey })
+		queryClient.setQueryData(queryKey, run)
 		return queryClient.invalidateQueries({ queryKey: workflowRunsQuery(agent).queryKey })
 	}
 }
@@ -114,6 +117,7 @@ export function RunForm({
 					<FieldLabel htmlFor={`${id}-workflow`}>Workflow</FieldLabel>
 					<Select
 						value={workflow?.name}
+						disabled={start.isPending}
 						onValueChange={(name) => {
 							setChosen(name)
 							changed()
@@ -139,6 +143,7 @@ export function RunForm({
 					<Textarea
 						id={`${id}-input`}
 						value={input}
+						readOnly={start.isPending}
 						rows={3}
 						maxLength={WORKFLOW_LIMITS.inputChars}
 						placeholder="What the run should work on"
