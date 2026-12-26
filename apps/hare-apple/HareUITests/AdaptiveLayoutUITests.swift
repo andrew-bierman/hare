@@ -29,22 +29,22 @@ final class AdaptiveLayoutUITests: XCTestCase {
 	}
 
 	@MainActor
-	func testRegularWidthOrgPagesKeepTheirContentAndWebLink() throws {
+	func testRegularWidthOrgPagesKeepTheirNativeContent() throws {
 		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessRegularWidth(app)
 
-		for (page, description) in [
-			("Members", "Invite people and change roles on the web for now."),
-			("Usage", "Balance, spend, caps and your own provider keys are on the web for now."),
-		] {
-			sidebarItem(page, in: app).tap()
-			XCTAssertTrue(
-				app.navigationBars[page].waitForExistence(timeout: 8),
-				"\(page) should open from the regular-width sidebar")
-			XCTAssertTrue(app.staticTexts[description].waitForExistence(timeout: 5), "\(page) should explain itself")
-			XCTAssertTrue(elementLabeled("Open on the Web", in: app).exists, "\(page) should offer its web link")
-		}
+		sidebarItem("Members", in: app).tap()
+		XCTAssertTrue(
+			app.navigationBars["Members"].waitForExistence(timeout: 8),
+			"Members should open from the regular-width sidebar")
+		XCTAssertTrue(app.staticTexts["Ada Lovelace"].waitForExistence(timeout: 5), "Members should list members")
+
+		sidebarItem("Usage", in: app).tap()
+		XCTAssertTrue(
+			app.navigationBars["Usage"].waitForExistence(timeout: 8),
+			"Usage should open from the regular-width sidebar")
+		XCTAssertTrue(app.staticTexts["$12.45"].waitForExistence(timeout: 5), "Usage should show balance")
 
 		sidebarItem("Account", in: app).tap()
 		XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 8))
