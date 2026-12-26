@@ -1,4 +1,17 @@
-import { expect, scrollUntilVisible, test } from './fixtures'
+import {
+	agentPath,
+	BASE_URL,
+	callApi,
+	createAgent,
+	expect,
+	GATED_WORKFLOW,
+	joinOrg,
+	saveWorkflows,
+	scrollUntilVisible,
+	sendEvent,
+	test,
+} from './fixtures'
+import { claimMember } from './seed'
 
 const SETUP_TEMPLATES = new Set(['Support', 'Voice Assistant', 'MCP Connector'])
 
@@ -54,4 +67,78 @@ test('every template creates an agent, and the dialog works on a phone', async (
 		}
 		await page.goto('/')
 	}
+})
+
+test('a paused agent starts nothing until it is resumed with its history', async ({
+	browser,
+	page,
+	request,
+	member: owner,
+}) => {
+	const agentId = await createAgent(page, 'Assistant', 'Sleeper')
+	const thread = page.getByRole('log')
+	await page.getByRole('textbox', { name: 'Message' }).fill('echo:before the pause')
+	await page.getByRole('button', { name: 'Submit', exact: true }).click()
+	await expect(thread.getByText('before the pause', { exact: true })).toBeVisible()
+	await saveWorkflows({ page, agentId, workflows: [GATED_WORKFLOW] })
+	const path = await agentPath(page, agentId)
+	const { body: hook } = await callApi<{ url: string; secret: string }>({
+		request: page.request,
+		method: 'POST',
+		path: `${path}/webhook`,
+	})
+
+	await page.goto(`/settings/${agentId}`)
+	const status = page.getByRole('group', { name: 'Agent status' })
+	await status.getByRole('button', { name: 'Pause' }).click()
+	const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'))
+	await expect(dialog).toContainText('Pause Sleeper?')
+	await expect(dialog).toContainText('Workflow runs in progress fail at their next agent step.')
+	await dialog.getByRole('button', { name: 'Pause' }).click()
+	await expect(status).toContainText('This agent is paused')
+	await page.goto('/agents')
+	await expect(page.getByText('Paused', { exact: true })).toBeVisible()
+
+	// Nothing starts it: not a signed event, a run or a workflow.
+	const event = { request, url: hook.url, secret: hook.secret }
+	const paused = { error: 'FORBIDDEN', message: 'This agent is paused.' }
+	expect(await sendEvent({ ...event, id: 'evt_paused' })).toEqual({ status: 403, body: paused })
+	const starts = [
+		{ path: `${path}/runs`, data: { prompt: 'hi' } },
+		{ path: `${path}/workflow-runs`, data: { workflow: 'gated' } },
+	]
+	for (const start of starts) {
+		const refused = await callApi({ request: page.request, method: 'POST', ...start })
+		expect(refused, start.path).toEqual({ status: 403, body: paused })
+	}
+
+	// A member is told, and cannot resume it, here or through the API.
+	const person = await claimMember()
+	const context = await browser.newContext({ baseURL: BASE_URL, viewport: page.viewportSize() })
+	await context.addCookies([person.cookie])
+	await joinOrg({
+		owner: { request: page.request, orgId: owner.orgId },
+		request: context.request,
+		who: person,
+	})
+	const theirs = await context.newPage()
+	await theirs.goto(`/chat/${agentId}`)
+	await expect(theirs.getByText('This agent is paused')).toBeVisible()
+	await expect(theirs.getByRole('textbox', { name: 'Message' })).toHaveCount(0)
+	await expect(theirs.getByRole('button', { name: 'Resume' })).toHaveCount(0)
+	const resume = { method: 'PUT', data: { paused: false } } as const
+	const asMember = await callApi({ request: context.request, path: `${path}/paused`, ...resume })
+	expect(asMember.status).toBe(403)
+	const fromOwnOrg = `/api/v1/orgs/${person.orgId}/agents/${agentId}/paused`
+	const asStranger = await callApi({ request: context.request, path: fromOwnOrg, ...resume })
+	expect(asStranger.status).toBe(404)
+	await context.close()
+
+	await page.goto(`/chat/${agentId}`)
+	await expect(page.getByText('This agent is paused')).toBeVisible()
+	await page.getByRole('button', { name: 'Resume' }).click()
+	await expect(thread.getByText('before the pause', { exact: true })).toBeVisible()
+	await expect(thread.getByText('evt_paused')).toHaveCount(0)
+	expect((await sendEvent({ ...event, id: 'evt_resumed' })).status).toBe(202)
+	await expect(thread.getByText('evt_resumed').first()).toBeVisible()
 })

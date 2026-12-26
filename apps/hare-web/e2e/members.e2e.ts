@@ -4,6 +4,8 @@ import {
 	test as base,
 	callApi,
 	expect,
+	joinOrg,
+	orgMembers,
 	type SavedAgent,
 	saveMcpServer,
 	scrollUntilVisible,
@@ -26,21 +28,6 @@ const test = base.extend<{ signIn: (who?: Member) => Promise<BrowserContext> }>(
 		for (const context of opened) await context.close()
 	},
 })
-
-interface OrgMembers {
-	role: string
-	members: Array<{ id: string; userId: string; role: string; email: string }>
-	invitations: Array<{ id: string }>
-}
-
-async function orgMembers(options: { request: APIRequestContext; orgId: string }) {
-	const { status, body } = await callApi<OrgMembers>({
-		request: options.request,
-		path: `/api/v1/orgs/${options.orgId}/members`,
-	})
-	expect(status).toBe(200)
-	return body
-}
 
 const refused = (message: string) => ({ status: 403, body: { error: 'FORBIDDEN', message } })
 
@@ -330,41 +317,6 @@ test('a plain member reads the org but changes nothing until made an admin', asy
 	})
 })
 
-/** Adds a person to the owner's organization with a role, and makes it the one their app shows. */
-async function join(options: {
-	owner: { request: APIRequestContext; orgId: string }
-	request: APIRequestContext
-	who: Member
-	role?: 'owner' | 'admin'
-}) {
-	const { owner, request, who, role } = options
-	const { orgId } = owner
-	const invite = await callApi<{ id: string }>({
-		request: owner.request,
-		method: 'POST',
-		path: `/api/v1/orgs/${orgId}/invites`,
-	})
-	const writes = [
-		{ path: `/api/v1/invites/${invite.body.id}/accept` },
-		{ path: '/api/auth/organization/set-active', data: { organizationId: orgId } },
-	]
-	for (const write of writes)
-		expect((await callApi({ request, method: 'POST', ...write })).status, write.path).toBe(200)
-	if (!role) return
-	const { members } = await orgMembers({ request: owner.request, orgId })
-	const promoted = await callApi({
-		request: owner.request,
-		method: 'POST',
-		path: '/api/auth/organization/update-member-role',
-		data: {
-			organizationId: orgId,
-			memberId: members.find((m) => m.userId === who.user.id)?.id,
-			role,
-		},
-	})
-	expect(promoted.status).toBe(200)
-}
-
 const memberRow = (page: Page, who: Member) =>
 	page.locator('[data-slot="item"]').filter({ hasText: who.user.email })
 
@@ -384,7 +336,7 @@ test('the owner makes a member a manager who can invite, then removes them', asy
 }) => {
 	const person = await claimMember()
 	const context = await signIn(person)
-	await join({
+	await joinOrg({
 		owner: { request: page.request, orgId: owner.orgId },
 		request: context.request,
 		who: person,
@@ -433,8 +385,8 @@ test('a manager has no controls on an owner, and manages everyone else', async (
 	const ref = { request: page.request, orgId: owner.orgId }
 	const [manager, person] = [await claimMember(), await claimMember()]
 	const context = await signIn(manager)
-	await join({ owner: ref, request: context.request, who: manager, role: 'admin' })
-	await join({ owner: ref, request: (await signIn(person)).request, who: person })
+	await joinOrg({ owner: ref, request: context.request, who: manager, role: 'admin' })
+	await joinOrg({ owner: ref, request: (await signIn(person)).request, who: person })
 	const theirs = await context.newPage()
 	await theirs.goto('/members', { waitUntil: 'networkidle' })
 	await expect(memberRow(theirs, owner)).toBeVisible()
@@ -450,7 +402,7 @@ test('a member can only leave, and then sees their own organization', async ({
 }) => {
 	const person = await claimMember()
 	const context = await signIn(person)
-	await join({
+	await joinOrg({
 		owner: { request: page.request, orgId: owner.orgId },
 		request: context.request,
 		who: person,
