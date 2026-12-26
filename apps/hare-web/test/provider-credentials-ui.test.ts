@@ -2,7 +2,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { AddMcpServer } from '../src/components/agent-settings'
+import { AddMcpServer } from '../src/components/agent-settings/mcp-section'
 import { ConfirmButton } from '../src/components/confirm-button'
 import { LedgerList, type LedgerRow } from '../src/components/ledger-list'
 import { costSourceLabel, credentialLabel, ledgerEntryLabel } from '../src/lib/ledger-labels'

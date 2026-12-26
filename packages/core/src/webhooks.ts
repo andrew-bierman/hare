@@ -142,7 +142,8 @@ export const createOrRotateWebhookEndpointOp = defineOperation({
 		const now = new Date(ctx.now?.() ?? Date.now())
 
 		if (existing) {
-			await ctx.db
+			// Deleted since it was read: there is no endpoint left to verify the new secret.
+			const rotated = await ctx.db
 				.update(agentWebhookEndpoints)
 				.set({
 					secretCiphertext: ciphertext,
@@ -155,6 +156,13 @@ export const createOrRotateWebhookEndpointOp = defineOperation({
 						eq(agentWebhookEndpoints.organizationId, orgId),
 					),
 				)
+				.returning({ id: agentWebhookEndpoints.id })
+			if (rotated.length === 0) {
+				throw new OperationError(
+					'CONFLICT',
+					'Someone else deleted this endpoint at the same time. Reload, then create it again.',
+				)
+			}
 		} else {
 			// One endpoint per agent: a concurrent create that lost must not hand out a secret nothing verifies.
 			const [created] = await ctx.db
@@ -198,19 +206,17 @@ export const setWebhookEndpointEnabledOp = defineOperation({
 		const orgId = ctx.org?.id
 		if (!orgId) throw new OperationError('FORBIDDEN', 'Organization required.')
 		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
-		const existing = await getWebhookEndpoint(ctx.db, input.agentId)
-		if (!existing) throw new OperationError('NOT_FOUND', 'Webhook endpoint not found.')
-
-		await ctx.db
+		const [row] = await ctx.db
 			.update(agentWebhookEndpoints)
 			.set({ enabled: input.enabled, updatedAt: new Date(ctx.now?.() ?? Date.now()) })
 			.where(
 				and(
-					eq(agentWebhookEndpoints.id, existing.id),
+					eq(agentWebhookEndpoints.agentId, input.agentId),
 					eq(agentWebhookEndpoints.organizationId, orgId),
 				),
 			)
-		const row = await getWebhookEndpoint(ctx.db, input.agentId)
+			.returning()
+		if (!row) throw new OperationError('NOT_FOUND', 'Webhook endpoint not found.')
 		return toOutput(row, ctx.webhookBaseUrl)
 	},
 })
@@ -227,17 +233,15 @@ export const deleteWebhookEndpointOp = defineOperation({
 		const orgId = ctx.org?.id
 		if (!orgId) throw new OperationError('FORBIDDEN', 'Organization required.')
 		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
-		const existing = await getWebhookEndpoint(ctx.db, input.agentId)
-		if (!existing) return { deleted: false }
-
-		await ctx.db
+		const deleted = await ctx.db
 			.delete(agentWebhookEndpoints)
 			.where(
 				and(
-					eq(agentWebhookEndpoints.id, existing.id),
+					eq(agentWebhookEndpoints.agentId, input.agentId),
 					eq(agentWebhookEndpoints.organizationId, orgId),
 				),
 			)
-		return { deleted: true }
+			.returning({ id: agentWebhookEndpoints.id })
+		return { deleted: deleted.length > 0 }
 	},
 })

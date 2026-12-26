@@ -10,6 +10,7 @@ import {
 	apiV1SettingsSpec,
 	buildSettingsSpec,
 	byokModelProblem,
+	byokProvidersOf,
 	type CatalogModel,
 	effectiveEffort,
 	maskEndpointCredentials,
@@ -23,7 +24,7 @@ import { getTemplate, SETUP_STEPS } from '@hare/templates'
 import { and, eq, inArray, max } from 'drizzle-orm'
 import { z } from 'zod'
 import { ensureCatalogFresh } from './agents'
-import { activeByokProvidersForOrg, ByokModelOptionOutput, byokOptions } from './byok-models'
+import { byokProvidersForOrg, ByokModelOptionOutput, byokOptions } from './byok-models'
 import { defineOperation, type OperationDeps, OperationError, type OrgRole } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput, SaveAgentInput } from './schemas'
 
@@ -172,14 +173,33 @@ export async function readAgentDefinition(options: {
 	}
 }
 
+/** The other agents a definition runs, as sub-agents and in workflow steps, each labelled for the member. */
+function agentReferences(def: AgentDefinition, ownAgentId: string) {
+	return [
+		...def.subAgents.agents.map(({ agentId }) => ({ agentId, label: 'Sub-agent' })),
+		...def.workflows.flatMap((workflow) =>
+			workflow.steps.flatMap((step) =>
+				// A step that names its own agent is the same as one that names none.
+				step.type === 'agent' && step.agentId && step.agentId !== ownAgentId
+					? [{ agentId: step.agentId, label: `Workflow ${workflow.name}, step ${step.id}:` }]
+					: [],
+			),
+		),
+	]
+}
+
 /** D1 takes at most 100 bound parameters per query, and workflow steps can name 200 agents. */
 const AGENT_LOOKUP_CHUNK = 90
 
-/** The first reference to an agent that is outside the organization or suspended, described for the member. */
+/**
+ * The first reference to an agent that is outside the organization or newly refers to a paused one, described
+ * for the member. An agent that already uses a paused one can still be saved.
+ */
 async function orgAgentProblem(options: {
 	db: Db
 	organizationId: string
 	references: { agentId: string; label: string }[]
+	alreadyUsed: Set<string>
 }): Promise<string | null> {
 	const ids = [...new Set(options.references.map((reference) => reference.agentId))]
 	const byId = new Map<string, { name: string; status: string }>()
@@ -198,7 +218,8 @@ async function orgAgentProblem(options: {
 	for (const { agentId, label } of options.references) {
 		const row = byId.get(agentId)
 		if (!row) return `${label} "${agentId}" is not an agent in this organization.`
-		if (row.status === 'suspended') return `${label} "${row.name}" is suspended.`
+		if (row.status === 'suspended' && !options.alreadyUsed.has(agentId))
+			return `${label} "${row.name}" is paused.`
 	}
 	return null
 }
@@ -219,10 +240,10 @@ export async function catalogProblem(options: {
 	const tts = catalog.tts.find((m) => m.id === def.voice.tts.model)
 	const stt = catalog.stt.find((m) => m.id === def.voice.stt.model)
 	// A model the catalog does not list can only run on the organization's own key for its provider.
-	const activeProviders =
+	const byokProviders =
 		chat && fallback && tts && stt
-			? new Set<string>()
-			: await activeByokProvidersForOrg(options.db, options.organizationId)
+			? byokProvidersOf([])
+			: await byokProvidersForOrg(options.db, options.organizationId)
 	const unlisted = [
 		!chat && ({ kind: 'chat', modelId: def.model.id } as const),
 		!fallback && ({ kind: 'chat', modelId: def.model.fallbackId, name: 'fallback' } as const),
@@ -230,7 +251,7 @@ export async function catalogProblem(options: {
 		!stt && ({ kind: 'stt', modelId: def.voice.stt.model } as const),
 	]
 	for (const model of unlisted) {
-		const problem = model && byokModelProblem({ ...model, activeProviders })
+		const problem = model && byokModelProblem({ ...model, ...byokProviders })
 		if (problem) return problem
 	}
 	if (def.responseSchema !== null) {
@@ -257,7 +278,8 @@ export async function catalogProblem(options: {
 		providerOptions: def.model.providerOptions,
 	})
 	if (samplingIssue) return samplingIssue
-	const speech = tts ?? byokOptions(activeProviders).tts.find((m) => m.id === def.voice.tts.model)
+	const speech =
+		tts ?? byokOptions(byokProviders.activeProviders).tts.find((m) => m.id === def.voice.tts.model)
 	// A custom model's voices are known only to its provider.
 	if (speech && !speech.speakers.includes(def.voice.tts.speaker))
 		return `${speech.label} has no voice "${def.voice.tts.speaker}".`
@@ -278,7 +300,7 @@ export async function saveAgentVersion(options: {
 	definition: unknown
 	hareHosts: readonly string[]
 }) {
-	await getAgentInOrg(options)
+	const existing = await getAgentInOrg(options)
 	const parsed = AgentDefinitionV1.safeParse(options.definition)
 	if (!parsed.success) {
 		const issue = parsed.error.issues[0]
@@ -309,23 +331,18 @@ export async function saveAgentVersion(options: {
 			seen.add(sub.agentId)
 		}
 	}
-	const stepAgents = def.workflows.flatMap((workflow) =>
-		workflow.steps.flatMap((step) =>
-			// A step that names its own agent is the same as one that names none.
-			step.type === 'agent' && step.agentId && step.agentId !== options.agentId
-				? [{ agentId: step.agentId, label: `Workflow ${workflow.name}, step ${step.id}:` }]
-				: [],
-		),
-	)
-	const agentProblem = await orgAgentProblem({
-		db: options.db,
-		organizationId: options.organizationId,
-		references: [
-			...def.subAgents.agents.map(({ agentId }) => ({ agentId, label: 'Sub-agent' })),
-			...stepAgents,
-		],
-	})
-	if (agentProblem) throw bad(agentProblem)
+	const references = agentReferences(def, options.agentId)
+	if (references.length > 0) {
+		const current = AgentDefinitionV1.safeParse(existing.definition)
+		const used = current.success ? agentReferences(current.data, options.agentId) : []
+		const agentProblem = await orgAgentProblem({
+			db: options.db,
+			organizationId: options.organizationId,
+			references,
+			alreadyUsed: new Set(used.map(({ agentId }) => agentId)),
+		})
+		if (agentProblem) throw bad(agentProblem)
+	}
 
 	const [last] = await options.db
 		.select({ number: max(agentVersions.number) })
@@ -348,7 +365,13 @@ export async function saveAgentVersion(options: {
 				.set({ activeVersionId: versionId, name: def.name })
 				.where(eq(agents.id, options.agentId)),
 		])
-	} catch {
+	} catch (error) {
+		const [taken] = await options.db
+			.select({ id: agentVersions.id })
+			.from(agentVersions)
+			.where(and(eq(agentVersions.agentId, options.agentId), eq(agentVersions.number, number)))
+			.limit(1)
+		if (!taken || taken.id === versionId) throw error
 		throw new OperationError(
 			'CONFLICT',
 			'Someone else saved this agent at the same time. Reload and try again.',
@@ -368,7 +391,7 @@ export const getAgentSettingsOp = defineOperation({
 	run: async (ctx, input) => {
 		const org = ctx.org
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
-		const [data, catalog, [billing], [templateRow], activeByokProviders] = await Promise.all([
+		const [data, catalog, [billing], [templateRow], { activeProviders }] = await Promise.all([
 			readAgentDefinition({
 				db: ctx.db,
 				organizationId: org.id,
@@ -386,9 +409,9 @@ export const getAgentSettingsOp = defineOperation({
 				.from(agents)
 				.where(and(eq(agents.id, input.agentId), eq(agents.organizationId, org.id)))
 				.limit(1),
-			activeByokProvidersForOrg(ctx.db, org.id),
+			byokProvidersForOrg(ctx.db, org.id),
 		])
-		const options = { ...catalog, byok: byokOptions(activeByokProviders) }
+		const options = { ...catalog, byok: byokOptions(activeProviders) }
 		const orgTimezone = spendTimeZone(billing?.timezone)
 		const setup = templateRow ? (getTemplate(templateRow.templateId)?.setup ?? []) : []
 		return { ...data, options, orgTimezone, setup: [...setup] }
@@ -436,13 +459,13 @@ export const getAgentSettingsSpecOp = defineOperation({
 		const [chat, tts, stt] = await Promise.all(
 			(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(ctx.db, kind)),
 		)
-		const [[billing], activeByokProviders] = await Promise.all([
+		const [[billing], byokProviders] = await Promise.all([
 			ctx.db
 				.select({ timezone: orgBilling.timezone })
 				.from(orgBilling)
 				.where(eq(orgBilling.organizationId, org.id))
 				.limit(1),
-			activeByokProvidersForOrg(ctx.db, org.id),
+			byokProvidersForOrg(ctx.db, org.id),
 		])
 		const catalog = {
 			chat: chat.map(toCatalogModel),
@@ -459,7 +482,7 @@ export const getAgentSettingsSpecOp = defineOperation({
 				sent,
 				catalog,
 				orgTimezone,
-				activeByokProviders,
+				byokProviders,
 			}),
 		}
 	},

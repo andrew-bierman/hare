@@ -13,7 +13,7 @@ import {
 } from '@hare/definition'
 import { effectiveEventCeilingUsd, estimateToMicroUsd } from '@hare/kit'
 import { z } from 'zod'
-import { activeByokProvidersForOrg } from './byok-models'
+import { byokProvidersForOrg } from './byok-models'
 import { defineOperation, type OperationContext, OperationError } from './operation'
 import { REFUSAL_STATUS } from './runs'
 import { AgentIdInput } from './schemas'
@@ -69,8 +69,8 @@ export const startWorkflowRunOp = defineOperation({
 	output: WorkflowRunView,
 	run: async (ctx, input) => {
 		const { agent, owner } = await loadOrgAgent(ctx, input.agentId)
-		if (agent.status === 'suspended') {
-			throw new OperationError('FORBIDDEN', 'This agent is suspended.')
+		if (agent.blocked) {
+			throw new OperationError('FORBIDDEN', agent.blocked.message)
 		}
 		if (!agent.versionId || agent.versionNumber === null) {
 			throw new OperationError('BAD_REQUEST', 'This agent has no saved version.')
@@ -83,7 +83,8 @@ export const startWorkflowRunOp = defineOperation({
 		// A model on the org's own provider key or gateway is not billed, so the run is not gated on spend.
 		const provider = byokProviderOf(def.model.id)
 		const unbilled =
-			provider !== null && (await activeByokProvidersForOrg(ctx.db, owner.orgId)).has(provider)
+			provider !== null &&
+			(await byokProvidersForOrg(ctx.db, owner.orgId)).activeProviders.has(provider)
 		const decision = await evaluateSpendGate(ctx.db, {
 			unbilled,
 			orgId: owner.orgId,

@@ -12,8 +12,18 @@ export const WORKFLOW_LIMITS = {
 	promptChars: 32_000,
 } as const
 
-const WorkflowName = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/)
-const WorkflowStepId = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/)
+const WorkflowName = z
+	.string()
+	.regex(
+		/^[a-z][a-z0-9-]{0,47}$/,
+		'Start with a lowercase letter, then use up to 47 more letters, numbers or dashes',
+	)
+const WorkflowStepId = z
+	.string()
+	.regex(
+		/^[a-z][a-z0-9_]{0,31}$/,
+		'Start with a lowercase letter, then use up to 31 more letters, numbers or underscores',
+	)
 
 export const WORKFLOW_CONDITION_OPS = ['equals', 'not_equals', 'contains', 'exists'] as const
 
@@ -112,9 +122,13 @@ export function workflowTemplateRefs(text: string): WorkflowTemplateRef[] {
 	return refs
 }
 
-function upstreamSteps(from: string, needsOf: Map<string, string[]>): Set<string> {
+/** The ids in `needs` and all they need in turn, directly or through other steps. */
+export function upstreamSteps(
+	needs: readonly string[],
+	needsOf: ReadonlyMap<string, string[]>,
+): Set<string> {
 	const upstream = new Set<string>()
-	const queue = [...(needsOf.get(from) ?? [])]
+	const queue = [...needs]
 	for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
 		if (upstream.has(id)) continue
 		upstream.add(id)
@@ -183,7 +197,7 @@ export function workflowProblems(workflow: { steps: WorkflowStep[] }): WorkflowP
 	problems.push(...cycleProblems(steps, indexOf))
 
 	for (const [index, step] of steps.entries()) {
-		const upstream = upstreamSteps(step.id, needsOf)
+		const upstream = upstreamSteps(needsOf.get(step.id) ?? [], needsOf)
 		const referenceProblem = (id: string): string | null => {
 			if (id === step.id) return 'A step cannot use its own result'
 			if (!indexOf.has(id)) return `No step has the id "${id}"`
@@ -266,6 +280,10 @@ export const WORKFLOW_STEP_STATUSES = [
 ] as const
 export type WorkflowRunStatus = (typeof WORKFLOW_RUN_STATUSES)[number]
 export type WorkflowStepStatus = (typeof WORKFLOW_STEP_STATUSES)[number]
+
+/** Whether a run can still change. */
+export const isRunActive = (status: WorkflowRunStatus) =>
+	status === 'queued' || status === 'running' || status === 'waiting'
 
 export const WorkflowStepRunView = z.object({
 	id: z.string(),

@@ -6,6 +6,8 @@ import {
 	type ByokModelOption,
 	byokModelOptions,
 	byokModelProblem,
+	byokProvidersOf,
+	type ByokProviders,
 } from './byok-models'
 import { agentDefinitionJsonSchema } from './json-schema'
 import {
@@ -203,10 +205,11 @@ function buildFieldElement(options: {
 	canEdit: boolean
 	sent: { model: string; fallback: string }
 	catalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: CatalogModel[] }
-	activeByokProviders: ReadonlySet<string>
+	byokProviders: ByokProviders
 	context: LayoutContext
 }): SettingsElement {
-	const { field, schema, definition, canEdit, sent, catalog, activeByokProviders } = options
+	const { field, schema, definition, canEdit, sent, catalog, byokProviders } = options
+	const { activeProviders: activeByokProviders } = byokProviders
 	const source = field.source ?? { kind: 'schema' }
 	const hint = resolveText(field.hint, options.context)
 	const baseProps: Record<string, unknown> = {
@@ -264,7 +267,7 @@ function buildFieldElement(options: {
 			const problem = byokModelProblem({
 				kind,
 				modelId: current,
-				activeProviders: activeByokProviders,
+				...byokProviders,
 			})
 			pickerOptions.push(
 				problem === null
@@ -434,7 +437,7 @@ export function buildSettingsSpec(input: {
 	/** The organization's billing time zone: the spend day the daily cap counts over. */
 	orgTimezone: string
 	/** Providers with an active BYOK key for the org; custom model IDs for these are valid. */
-	activeByokProviders?: ReadonlySet<string>
+	byokProviders?: ByokProviders
 }): SettingsSpec {
 	const schema = agentDefinitionJsonSchema('input') as JsonSchemaNode
 	const elements: Record<string, SettingsElement> = {}
@@ -473,7 +476,7 @@ export function buildSettingsSpec(input: {
 					canEdit: input.canEdit,
 					sent: input.sent,
 					catalog: input.catalog,
-					activeByokProviders: input.activeByokProviders ?? new Set(),
+					byokProviders: input.byokProviders ?? byokProvidersOf([]),
 					context,
 				})
 				fieldIds.push(field.path)

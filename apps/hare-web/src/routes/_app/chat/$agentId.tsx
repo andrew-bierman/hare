@@ -1,6 +1,13 @@
+import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { useQuery } from '@tanstack/react-query'
 import { ClientOnly, createFileRoute, type ErrorComponentProps, Link } from '@tanstack/react-router'
-import { SlidersHorizontalIcon, TriangleAlertIcon } from 'lucide-react'
+import {
+	PauseIcon,
+	PlayIcon,
+	SlidersHorizontalIcon,
+	TriangleAlertIcon,
+	WorkflowIcon,
+} from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AgentConfigurePane } from '@/components/agent-configure-pane'
 import { Chat } from '@/components/chat'
@@ -28,7 +35,9 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CallStatusBar, VoiceCall } from '@/components/voice-call'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { useSetAgentPaused } from '@/lib/agent-pause'
 import { agentsQuery } from '@/lib/agent-queries'
+import { agentDefinitionQuery } from '@/lib/agent-settings'
 import { isStaleDeployError } from '@/lib/app-version'
 import { handleStaleDeployError } from '@/lib/app-version-client'
 import type { ConnectionStatus } from '@/lib/chat-view'
@@ -46,22 +55,33 @@ export const Route = createFileRoute('/_app/chat/$agentId')({
 function useAgentInfo() {
 	const { agentId } = Route.useParams()
 	const { session } = Route.useRouteContext()
-	const { data } = useQuery(agentsQuery(session.session.activeOrganizationId ?? ''))
+	const { data, isLoading, failureCount, errorUpdateCount } = useQuery(
+		agentsQuery(session.session.activeOrganizationId ?? ''),
+	)
 	const agent = data?.agents.find((a) => a.id === agentId)
-	return { name: agent?.name ?? 'Agent', timezone: agent?.timezone }
+	return {
+		name: agent?.name ?? 'Agent',
+		timezone: agent?.timezone,
+		// A paused agent refuses the connection, so the chat waits for this one answer before it asks for one.
+		// A later refetch must not take an open chat away: it starts again with no failures, but keeps its error count.
+		checking: isLoading && failureCount === 0 && errorUpdateCount === 0,
+		paused: agent?.status === 'suspended',
+		canManage: data ? AGENT_ADMIN_ROLES.includes(data.role) : false,
+	}
 }
 
 function AgentChatPage() {
 	const { agentId } = Route.useParams()
 	const search = Route.useSearch()
 	const { session } = Route.useRouteContext()
-	const { name, timezone } = useAgentInfo()
+	const { name, timezone, checking, paused, canManage } = useAgentInfo()
 	const isMobile = useIsMobile()
 	// A just-created agent (?setup=1) shows configure and chat together for that visit. Every other
 	// time the chat has the whole screen and configuration opens in a sheet.
 	const settingUp = search.setup === 1
 	const [configureOpen, setConfigureOpen] = useState(false)
 	const [mobileTab, setMobileTab] = useState<'chat' | 'configure'>(settingUp ? 'configure' : 'chat')
+	const configureRef = useRef<HTMLButtonElement>(null)
 	const chatContainerRef = useRef<HTMLDivElement>(null)
 	const focusChat = useCallback(() => {
 		chatContainerRef.current?.querySelector('textarea')?.focus()
@@ -88,6 +108,16 @@ function AgentChatPage() {
 			<Chat agentName={name} agentTimezone={timezone} userId={session.user.id} />
 		</div>
 	)
+	if (paused)
+		return (
+			<PausedAgent
+				orgId={session.session.activeOrganizationId ?? ''}
+				agentId={agentId}
+				name={name}
+				canManage={canManage}
+			/>
+		)
+	if (checking) return <SiteHeader title={name}>{loading}</SiteHeader>
 	return (
 		// The chat fills the inset and scrolls inside it (the inset variant has a 0.5rem margin from md up).
 		<div className="flex h-svh flex-col md:h-[calc(100svh-1rem)]">
@@ -102,8 +132,10 @@ function AgentChatPage() {
 					<SiteHeader title={name}>
 						<VoiceCall agentId={agentId} userId={session.user.id} agentName={name} />
 						<ConnectionBadge />
+						<WorkflowsLink agentId={agentId} orgId={session.session.activeOrganizationId ?? ''} />
 						{settingUp ? null : (
 							<Button
+								ref={configureRef}
 								variant="outline"
 								size="sm"
 								className="max-sm:size-8 max-sm:px-0"
@@ -119,7 +151,13 @@ function AgentChatPage() {
 						<>
 							{chatPane}
 							<Sheet open={configureOpen} onOpenChange={setConfigureOpen}>
-								<SheetContent className="w-full gap-0 sm:max-w-xl">
+								<SheetContent
+									className="w-full gap-0 sm:max-w-xl"
+									onCloseAutoFocus={(event) => {
+										event.preventDefault()
+										configureRef.current?.focus()
+									}}
+								>
 									<SheetHeader className="border-b">
 										<SheetTitle>Configure {name}</SheetTitle>
 										<SheetDescription>
@@ -178,6 +216,58 @@ function AgentChatPage() {
 				</HareAgentProvider>
 			</ClientOnly>
 		</div>
+	)
+}
+
+function PausedAgent(props: { orgId: string; agentId: string; name: string; canManage: boolean }) {
+	const { orgId, agentId, name, canManage } = props
+	const setPaused = useSetAgentPaused({ orgId, agentId })
+	return (
+		<>
+			<SiteHeader title={name}>
+				<Button asChild variant="outline" size="sm" className="max-sm:size-8 max-sm:px-0">
+					<Link to="/settings/$agentId" params={{ agentId }}>
+						<SlidersHorizontalIcon />
+						<span className="sr-only sm:not-sr-only">Settings</span>
+					</Link>
+				</Button>
+			</SiteHeader>
+			<Empty>
+				<EmptyHeader>
+					<EmptyMedia variant="icon">
+						<PauseIcon />
+					</EmptyMedia>
+					<EmptyTitle>This agent is paused</EmptyTitle>
+					<EmptyDescription>
+						{canManage
+							? 'Resume it to carry on where the conversation stopped.'
+							: 'An owner or manager of this organization can resume it. Your conversation is kept.'}
+					</EmptyDescription>
+				</EmptyHeader>
+				{canManage && (
+					<EmptyContent>
+						<Button disabled={setPaused.isPending} onClick={() => setPaused.mutate(false)}>
+							<PlayIcon />
+							Resume
+						</Button>
+					</EmptyContent>
+				)}
+			</Empty>
+		</>
+	)
+}
+
+/** Shown once the agent has a workflow to run. */
+function WorkflowsLink({ agentId, orgId }: { agentId: string; orgId: string }) {
+	const { data } = useQuery(agentDefinitionQuery(orgId, agentId))
+	if (!data?.definition.workflows.length) return null
+	return (
+		<Button asChild variant="outline" size="sm" className="max-sm:size-8 max-sm:px-0">
+			<Link to="/workflows/$agentId" params={{ agentId }}>
+				<WorkflowIcon />
+				<span className="sr-only sm:not-sr-only">Workflows</span>
+			</Link>
+		</Button>
 	)
 }
 

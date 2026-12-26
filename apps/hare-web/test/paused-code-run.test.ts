@@ -18,6 +18,7 @@ const render = (props: Partial<Parameters<typeof PausedCodeRunView>[0]> = {}) =>
 			deciding: false,
 			onApprove: () => undefined,
 			onDeny: () => undefined,
+			onRetry: () => undefined,
 			...props,
 		}),
 	)
@@ -37,7 +38,7 @@ describe('PausedCodeRunView', () => {
 			expect(html).not.toContain('Deny')
 		}
 		expect(render()).toContain('no longer waiting')
-		expect(render({ error: 'Offline' })).toContain('Offline')
+		expect(render({ error: 'Offline' })).toMatch(/Offline.*Try again/)
 	})
 
 	it('disables both buttons while a decision is being applied', () => {

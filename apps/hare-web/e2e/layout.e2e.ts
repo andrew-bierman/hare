@@ -1,6 +1,14 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import type { Locator, Page, TestInfo } from '@playwright/test'
-import { createAgent, expect, openSidebar, test } from './fixtures'
+import {
+	createAgent,
+	expect,
+	GATED_WORKFLOW,
+	openSidebar,
+	pauseAgent,
+	saveWorkflows,
+	test,
+} from './fixtures'
 
 // Every signed-in screen must fit its viewport: no sideways scroll and no element sticking out. Also
 // saves a screenshot per screen and width (attached to the report) so layouts can be looked at.
@@ -289,6 +297,57 @@ test.describe('layout fits every viewport', () => {
 			expect(failures, failures.join('\n')).toEqual([])
 		})
 	}
+
+	for (const width of [390, 768, 1440])
+		for (const colorScheme of ['light', 'dark'] as const) {
+			test(`workflow screens at ${width}px, in ${colorScheme}`, async ({
+				page,
+				member: _,
+			}, testInfo) => {
+				await page.emulateMedia({ colorScheme })
+				await page.setViewportSize({ width, height: 900 })
+				const agentId = await createAgent(page, 'Assistant', 'Workflow layout check')
+				await page.goto(`/workflows/${agentId}`)
+				await expect(page.getByText('No workflows', { exact: true })).toBeVisible()
+				await check(page, testInfo, `workflows-empty-${width}-${colorScheme}`)
+
+				await saveWorkflows({ page, agentId, workflows: [GATED_WORKFLOW] })
+				await page.goto(`/workflows/${agentId}`)
+				// Nothing in this input gives a line a place to break.
+				await page.getByLabel('Input', { exact: true }).fill('unbroken'.repeat(40))
+				await page.getByRole('button', { name: 'Run', exact: true }).click()
+				await expect(page.getByRole('region', { name: 'Approval approve' })).toBeVisible()
+				await check(page, testInfo, `workflow-run-${width}-${colorScheme}`)
+
+				await page.goto(`/settings/${agentId}`)
+				await page.getByRole('tab', { name: 'Automations' }).click()
+				for (const step of ['draft', 'approve', 'send'])
+					await page.getByRole('button', { name: `Advanced options for ${step}` }).click()
+				await check(page, testInfo, `workflow-editor-${width}-${colorScheme}`)
+			})
+		}
+
+	test('the paused chat and its settings fit, light and dark', async ({
+		page,
+		member: _,
+	}, testInfo) => {
+		const agentId = await createAgent(page, 'Assistant', 'Paused layout check')
+		await pauseAgent(page, agentId)
+		for (const colorScheme of ['light', 'dark'] as const) {
+			await page.emulateMedia({ colorScheme })
+			for (const width of [390, 768, 1440]) {
+				await page.setViewportSize({ width, height: 900 })
+				for (const [name, path] of [
+					['paused-chat', `/chat/${agentId}`],
+					['paused-settings', `/settings/${agentId}`],
+				] as const) {
+					await page.goto(path)
+					await expect(page.getByText('This agent is paused')).toBeVisible()
+					await check(page, testInfo, `${name}-${width}-${colorScheme}`)
+				}
+			}
+		}
+	})
 
 	test('settings tabs do not overflow or overlap at 390px', async ({
 		page,

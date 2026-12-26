@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { byokModelOptions, byokModelProblem, byokSpeechApi } from './index'
+import { byokModelOptions, byokModelProblem, byokProvidersOf, byokSpeechApi } from './index'
+
+const UNIFIED = 'https://gateway.ai.cloudflare.com/v1/acct/gw/compat'
 
 describe('byokModelOptions', () => {
 	it('lists every suggestion, those with a key first', () => {
@@ -25,6 +27,8 @@ describe('byokSpeechApi', () => {
 		['stt', 'google/gemini-3.5-transcribe', null, null],
 		['stt', 'groq/whisper-large-v3', 'https://api.groq.com/openai/v1', 'openai'],
 		['tts', 'proxy/voice', 'https://proxy.example.com/anthropic', null],
+		['tts', 'cfgateway/openai/tts-1', UNIFIED, null],
+		['tts', 'cfgateway/tts-1', UNIFIED.replace('compat', 'openai'), 'openai'],
 		['tts', 'anthropic/claude-opus-5-6', null, null],
 		['tts', 'minimax/speech-2.8-hd', null, null],
 		['tts', '@cf/deepgram/aura-1', null, null],
@@ -34,25 +38,38 @@ describe('byokSpeechApi', () => {
 })
 
 describe('byokModelProblem', () => {
-	const activeProviders = new Set(['openai', 'groq', 'anthropic'])
+	const providers = byokProvidersOf([
+		...['openai', 'groq', 'anthropic'].map((provider) => ({
+			provider,
+			status: 'active',
+			baseUrl: null,
+		})),
+		{ provider: 'cfgateway', status: 'active', baseUrl: UNIFIED },
+		{ provider: 'old-gateway', status: 'active', baseUrl: UNIFIED.replace('compat', 'openai') },
+	])
 	it('accepts any model of a provider with a key', () => {
 		for (const [kind, modelId] of [
 			['chat', 'openai/some-future-model'],
 			['chat', 'custom-groq/llama'],
 			['tts', 'groq/playai-tts'],
 			['stt', 'openai/gpt-transcribe'],
+			['chat', 'cfgateway/anthropic/some-model'],
+			['chat', 'cfgateway/workers-ai/@cf/meta/some-model'],
+			['chat', 'old-gateway/some-model'],
 		] as const)
-			expect(byokModelProblem({ kind, modelId, activeProviders })).toBeNull()
+			expect(byokModelProblem({ kind, modelId, ...providers })).toBeNull()
 	})
 
 	it('says what is wrong otherwise', () => {
 		const problem = (kind: 'chat' | 'tts' | 'stt', modelId: string) =>
-			byokModelProblem({ kind, modelId, activeProviders })
+			byokModelProblem({ kind, modelId, ...providers })
 		expect(problem('chat', 'google/gemini-3.8-flash')).toContain('needs an active Google key')
 		expect(problem('tts', 'anthropic/claude-opus-5-6')).toContain(
 			'cannot use it for text-to-speech',
 		)
 		expect(problem('stt', '@cf/test/gone')).toBe('That speech-to-text model is not offered.')
+		expect(problem('chat', 'cfgateway/some-model')).toContain('cfgateway/openai/some-model')
+		expect(problem('tts', 'cfgateway/openai/some-voice')).toContain('chat models only')
 		expect(problem('chat', 'dynamic/route')).toBe('That chat model is not offered.')
 	})
 })

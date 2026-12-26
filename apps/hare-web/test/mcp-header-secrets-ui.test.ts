@@ -7,7 +7,7 @@ import {
 	AddMcpServer,
 	McpTransportSelectView,
 	newMcpServer,
-} from '../src/components/agent-settings'
+} from '../src/components/agent-settings/mcp-section'
 import {
 	afterMcpSecretSaved,
 	headerSecretProblems,
@@ -183,9 +183,14 @@ describe('MCP header secret control markup', () => {
 
 		const failed = renderControl({
 			status: null,
-			loadError: 'Could not reach the API.',
+			failed: {
+				error: new Error('Could not reach the API.'),
+				isFetching: false,
+				refetch: () => undefined,
+			},
 		})
 		expect(failed).toContain('Could not load static HTTP header secret')
+		expect(failed).toContain('Try again')
 		expect(failed).toContain('Could not reach the API.')
 		expect(failed).not.toContain('type="password"')
 	})

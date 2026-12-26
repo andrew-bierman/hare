@@ -22,6 +22,35 @@ a `VStack` sibling above or below it, `.safeAreaInset(edge: .top)`, a `.backgrou
 
 `testNothingIsPinnedAboveTheThread` in `HareUITests` enforces this for the chat. Extend it when a new notice is added.
 
+## Large displays, iPhone Duo and folds
+
+Choose layout from the current size classes, the width proposed to the view and Dynamic Type. Never branch on a
+device model, orientation, fixed screen size or global screen bounds. The shell keeps one container across compact
+and wide layouts: `AppTabView` uses `TabView` with `.sidebarAdaptable` on iOS (three tabs on compact iPhone, a
+sidebar with Members and Usage at regular width), Home and Agents use `AgentSplitView` (`NavigationSplitView` with
+the list beside the chat on wide displays), and the Mac uses `AppSplitView`. Preserve selection and navigation state
+when the width class changes across a fold, rotation or Split View; `.defaultTabBarPlacement(.sidebar)` needs
+`#available(iOS 27.0, *)` guarded with `#if compiler(>=6.4)` for Xcode 26 compatibility.
+
+- Shared layout math lives in `HareKit`: `makeLayoutMetrics(width:widthClass:isAccessibilitySize:)` returns a
+  readable `contentWidth` (700pt cap), row-major `columnCount` / `columnWidth` and `usesSplitLayout`. Feed it the
+  proposed width (`.onGeometryChange`), not screen bounds. Compact width and accessibility Dynamic Type sizes stay
+  in one column; regular width reflows rows into two columns once two columns and the gutter fit.
+- Cap long lists, forms and sign-in content with `AdaptiveLayoutMetrics.defaultReadableWidth`
+  (`.frame(maxWidth: ...).frame(maxWidth: .infinity)`), as Home, Agents, Account, Members/Usage, Sign-in, agent
+  settings and Memory do. Connected Apps reflows its server rows into a two-column `LazyVGrid` on wide displays
+  (using a 280pt minimum column width inside the list's row insets). Keep
+  interactive state and selection above any grid or `AnyLayout` branch, and keep stable `ForEach` identity.
+- Compact iPhone keeps the same single-column flows and navigation as before; don't require a wide screen to reach
+  a page or action.
+- Safe areas around folds, camera regions and rounded corners are asymmetric: let standard containers and
+  directional safe areas place content and controls. Don't read `GeometryProxy.safeAreaInsets`, subtract or
+  re-apply insets, or add `.ignoresSafeArea()` to lists and forms. The shell and stock bars own the insets. The ban
+  on pinning headers, banners and notices outside scroll content still applies.
+- UI tests keep compact flows green on iPhone and cover regular width in `AdaptiveLayoutUITests` (sidebar items
+  may surface as buttons, cells or static text; use `sidebarItem(_:in:)`). SwiftUI/Xcode are not available on
+  Linux, so `HareKit` unit tests cover the layout math.
+
 ## Watch, TV and CarPlay
 
 - Shared logic goes in `HareKit`, never copied into `HareWatch/` or `HareTV/`.

@@ -47,6 +47,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useVoiceCall } from '@/components/voice-call'
 import { deleteAccount, deleteAccountErrorMessage } from '@/lib/account'
 import { authClient } from '@/lib/auth-client'
+import { endBrowserPush } from '@/lib/push'
 
 const initials = (name: string) =>
 	name
@@ -120,6 +121,7 @@ export function NavUser({
 			toast.error(error.message || 'Could not sign out. You are still signed in.')
 			return
 		}
+		await endBrowserPush()
 		queryClient.clear()
 		await router.invalidate()
 	}
@@ -145,6 +147,7 @@ export function NavUser({
 		} catch {
 			// Deleting the account already revoked the session; local cleanup still signs the user out.
 		}
+		await endBrowserPush()
 		queryClient.clear()
 		setDeletePending(false)
 		setDeleteOpen(false)

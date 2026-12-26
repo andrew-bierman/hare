@@ -14,6 +14,7 @@ import { SignJWT } from 'jose'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { apiAudience, NATIVE_CLIENT } from '../src/lib/auth'
 import { requireMember } from '../src/lib/auth-guards'
+import { buildProtectedResourceMetadata } from '../src/lib/mcp.server'
 import { auth, signUp } from './helpers'
 
 const db = createDb(env.DB)
@@ -197,7 +198,13 @@ async function mcpBearer(options: {
 		refresh_token?: string
 		scope?: string
 	}>()
-	return { ok: true as const, token: tokens.access_token, scope: tokens.scope, clientId }
+	return {
+		ok: true as const,
+		token: tokens.access_token,
+		refreshToken: tokens.refresh_token,
+		scope: tokens.scope,
+		clientId,
+	}
 }
 
 async function mcpRpc(
@@ -289,9 +296,15 @@ describe('OAuth discovery & dynamic client registration', () => {
 			}>()
 			expect(meta.resource).toBe(`${BASE}/mcp`)
 			expect(meta.authorization_servers).toEqual([`${BASE}/api/auth`])
-			expect(meta.scopes_supported).toEqual(['hare:read', 'hare:write', 'hare:admin'])
+			expect(meta.scopes_supported).toEqual([
+				'hare:read',
+				'hare:write',
+				'hare:admin',
+				'offline_access',
+			])
 			expect(meta.bearer_methods_supported).toContain('header')
 		}
+		expect(buildProtectedResourceMetadata(BASE).scopes_supported).toContain('offline_access')
 	})
 
 	it('serves RFC 8414 authorization-server metadata with PKCE and DCR', async () => {
@@ -763,5 +776,149 @@ describe('/mcp auth, audience binding, scopes, and annotations', () => {
 		})
 		expect(res.status).toBe(403)
 		expect(res.headers.get('www-authenticate')).toContain('error="insufficient_scope"')
+	})
+
+	it('defaults dynamic client registration to hare:read + offline_access and issues refresh tokens', async () => {
+		const owner = await signUp('mcp-dcr-default-offline@example.com')
+		const regRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/register`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				client_name: 'Default Scope MCP Client',
+				redirect_uris: [REDIRECT_URI],
+				token_endpoint_auth_method: 'none',
+				grant_types: ['authorization_code', 'refresh_token'],
+				response_types: ['code'],
+			}),
+		})
+		expect(regRes.status).toBe(201)
+		const reg = await regRes.json<{ client_id: string; scope?: string }>()
+		const registeredScopes = (reg.scope ?? '').split(/\s+/).filter(Boolean)
+		expect(registeredScopes).toContain('hare:read')
+		expect(registeredScopes).toContain('offline_access')
+
+		const { verifier, challenge } = await pkcePair()
+		let cookie = owner.headers.get('cookie') ?? ''
+		const authorizeUrl = `${BASE}/api/auth/oauth2/authorize?${new URLSearchParams({
+			client_id: reg.client_id,
+			response_type: 'code',
+			redirect_uri: REDIRECT_URI,
+			scope: 'hare:read offline_access',
+			state: 'mcp-dcr-default',
+			code_challenge: challenge,
+			code_challenge_method: 'S256',
+		})}`
+		const authRes = await exports.default.fetch(authorizeUrl, {
+			headers: { cookie },
+			redirect: 'manual',
+		})
+		cookie = mergeCookies(cookie, authRes)
+		const location = authRes.headers.get('location') ?? ''
+		expect(location).toContain('/oauth/consent')
+		const oauthQuery = new URL(location, BASE).search.slice(1)
+
+		const consentRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/consent`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', origin: BASE, cookie },
+			body: JSON.stringify({
+				accept: true,
+				scope: 'hare:read offline_access',
+				oauth_query: oauthQuery,
+			}),
+		})
+		expect(consentRes.status).toBe(200)
+		const consentJson = await consentRes.json<{ redirect_uri?: string; url?: string }>()
+		const code =
+			new URL(consentJson.redirect_uri ?? consentJson.url ?? '', BASE).searchParams.get('code') ??
+			''
+		expect(code).toBeTruthy()
+
+		const tokensRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/token`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: new URLSearchParams({
+				client_id: reg.client_id,
+				grant_type: 'authorization_code',
+				code,
+				redirect_uri: REDIRECT_URI,
+				code_verifier: verifier,
+				resource: `${BASE}/mcp`,
+			}),
+		})
+		expect(tokensRes.status).toBe(200)
+		const tokens = await tokensRes.json<{
+			access_token: string
+			refresh_token?: string
+			scope?: string
+		}>()
+		expect(tokens.refresh_token).toBeTruthy()
+		expect((tokens.scope ?? '').split(/\s+/)).toContain('offline_access')
+	})
+
+	it('refreshes MCP tokens and tolerates concurrent refresh reuse within the grace window', async () => {
+		const owner = await signUp('mcp-refresh-rotation@example.com')
+		const issued = await mcpBearer({
+			headers: owner.headers,
+			scope: 'hare:read offline_access',
+		})
+		expect(issued.ok).toBe(true)
+		if (!issued.ok) return
+		expect(issued.refreshToken).toBeTruthy()
+		const initialRefresh = issued.refreshToken as string
+
+		const refreshParams = () =>
+			new URLSearchParams({
+				client_id: issued.clientId,
+				grant_type: 'refresh_token',
+				refresh_token: initialRefresh,
+				resource: `${BASE}/mcp`,
+			})
+
+		const firstRefreshRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/token`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: refreshParams(),
+		})
+		expect(firstRefreshRes.status).toBe(200)
+		const firstTokens = await firstRefreshRes.json<{
+			access_token: string
+			refresh_token?: string
+		}>()
+		expect(firstTokens.access_token).toBeTruthy()
+		expect(firstTokens.refresh_token).toBeTruthy()
+		expect(firstTokens.refresh_token).not.toBe(initialRefresh)
+
+		// A concurrent client reusing the rotated refresh token within refreshTokenReuseInterval
+		// receives the cached response instead of revoking the entire token family.
+		const replayRefreshRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/token`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: refreshParams(),
+		})
+		expect(replayRefreshRes.status).toBe(200)
+		const replayTokens = await replayRefreshRes.json<{
+			access_token: string
+			refresh_token?: string
+		}>()
+		expect(replayTokens.access_token).toBe(firstTokens.access_token)
+
+		// The new rotated refresh token remains valid and usable.
+		const nextRefreshRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/token`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: new URLSearchParams({
+				client_id: issued.clientId,
+				grant_type: 'refresh_token',
+				refresh_token: firstTokens.refresh_token as string,
+				resource: `${BASE}/mcp`,
+			}),
+		})
+		expect(nextRefreshRes.status).toBe(200)
+		const nextTokens = await nextRefreshRes.json<{ access_token: string }>()
+		const mcpRes = await mcpRpc(
+			{ method: 'tools/call', params: { name: 'getMe', arguments: {} } },
+			{ token: nextTokens.access_token },
+		)
+		expect(mcpRes.status).toBe(200)
 	})
 })

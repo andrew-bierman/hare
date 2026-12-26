@@ -568,7 +568,7 @@ describe('HareChat', () => {
 		ws.close()
 	})
 
-	it('refuses a turn when the agent is suspended, without calling the model', async () => {
+	it('refuses a turn when the agent is paused, without calling the model', async () => {
 		const agentId = await seedAgent(definition(), 'suspended')
 		const before = (await (await agent(agentId)).stubCallsForTest()).stream
 		const { ws, frames } = await connect(agentId)
@@ -576,7 +576,7 @@ describe('HareChat', () => {
 		await done(frames, request)
 		const last = frames.filter((f) => f.id === request).at(-1)!
 		expect(last.error).toBe(true)
-		expect(String(last.body)).toMatch(/suspended/)
+		expect(String(last.body)).toMatch(/This agent is paused/)
 		expect((await (await agent(agentId)).stubCallsForTest()).stream).toBe(before)
 		ws.close()
 	})
@@ -595,7 +595,9 @@ describe('HareChat', () => {
 		const { ws, frames } = await connect(agentId)
 		const { request } = sendChat(ws, 'hello')
 		await done(frames, request)
-		expect(String(frames.filter((f) => f.id === request).at(-1)!.body)).toMatch(/suspended/)
+		expect(String(frames.filter((f) => f.id === request).at(-1)!.body)).toMatch(
+			/This organization is suspended/,
+		)
 		ws.close()
 	})
 
@@ -937,7 +939,7 @@ describe('HareChat', () => {
 		expect(seen.tools).not.toContain('set_context')
 	})
 
-	it('refuses voice calls when voice is off on the definition, off on the org, or the agent is suspended', async () => {
+	it('refuses voice calls when voice is off on the definition, off on the org, or the agent is paused', async () => {
 		await seedOrg()
 		// Voice off on definition (default) even if org allows voice
 		await env.DB.prepare('update org_billing set voice_enabled = 1 where organization_id = ?')
@@ -948,11 +950,11 @@ describe('HareChat', () => {
 		expect(resDefOff.allowed).toBe(false)
 		expect(resDefOff.onCallStartError).toMatch(/disabled for this agent/i)
 
-		// Suspended agent refuses even with voice enabled on both definition and org
+		// A paused agent refuses even with voice enabled on both definition and org
 		const suspended = await seedAgent(definition({ voice: { enabled: true } }), 'suspended')
 		const resSuspended = await (await agent(suspended)).voiceCheckForTest()
 		expect(resSuspended.allowed).toBe(false)
-		expect(resSuspended.onCallStartError).toMatch(/suspended/i)
+		expect(resSuspended.onCallStartError).toMatch(/paused/)
 
 		// Org voice off refuses even when definition has voice enabled
 		await env.DB.prepare('update org_billing set voice_enabled = 0 where organization_id = ?')
@@ -2892,12 +2894,12 @@ describe('scheduled tasks', () => {
 			connectInstanceName(agentId, ownerId),
 		)
 
-		// A suspended agent cannot be loaded from D1. Waking must not depend on that.
+		// A paused agent cannot be loaded from D1. Waking must not depend on that.
 		await env.DB.prepare("update agents set status = 'suspended' where id = ?").bind(agentId).run()
 		await evictDurableObject(stub)
 		const asleep = await connectAs({ agentId, userId: ownerId, orgId })
 		expect(await call<unknown[]>(asleep.ws, 'getTurns', [5])).toEqual([])
-		await expect(call(asleep.ws, 'listScheduledTasks')).rejects.toThrow(/suspended/i)
+		await expect(call(asleep.ws, 'listScheduledTasks')).rejects.toThrow(/paused/)
 		asleep.ws.close()
 
 		// The schedule kept its time through the wake, and the owner can still manage it afterwards.

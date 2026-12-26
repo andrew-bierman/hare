@@ -102,7 +102,7 @@ test('pausing a schedule keeps the edit in progress', async ({ page, member: _ }
 
 	await page.getByRole('button', { name: 'Edit', exact: true }).click()
 	await prompt.fill('a carefully rewritten prompt')
-	await page.getByRole('button', { name: 'Pause' }).click()
+	await page.getByRole('button', { name: 'Pause', exact: true }).click()
 	await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible()
 	await expect(prompt).toHaveValue('a carefully rewritten prompt')
 	await page.getByRole('button', { name: 'Save schedule' }).click()

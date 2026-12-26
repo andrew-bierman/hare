@@ -178,10 +178,10 @@ import {
 	buildVendorModel,
 	ByokError,
 	type ByokLeg,
-	type ByokProvider,
 	byokProviderOf,
 	byokReasoningSettings,
 	isDirectByokLeg,
+	type OwnKeyLeg,
 	resolveByokLeg,
 	vendorModelId,
 } from './byok'
@@ -204,7 +204,12 @@ import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 import { kitesurfTool } from './kitesurf'
 import { ByokTTS, byokTranscription, UtteranceSTT } from './speech'
 import { type McpOwner, type McpToolDescriptor, mcpToolKey, proxiedMcpTools } from './subagent-mcp'
-import { MemberWorkflowRuns, type StartRunInput, WORKFLOW_BINDING } from './workflows/member-runs'
+import {
+	type ApprovalNeeded,
+	MemberWorkflowRuns,
+	type StartRunInput,
+	WORKFLOW_BINDING,
+} from './workflows/member-runs'
 import { eventInput } from './workflows/triggers'
 
 export type AgentUnavailableStatus = 'NOT_FOUND' | 'FORBIDDEN' | 'BAD_REQUEST' | 'CONFLICT'
@@ -424,19 +429,9 @@ export interface ModelSpec {
 	maxAttempts?: 1 | 2 | 3 | 4 | 5
 	sessionAffinity?: string
 	/** BYOK leg for the primary model, resolved fail-closed before the turn. */
-	byok?: {
-		provider: ByokProvider
-		apiKey: string
-		gatewayId?: string | null
-		baseUrl?: string | null
-	}
+	byok?: OwnKeyLeg
 	/** BYOK leg for the fallback model, resolved fail-closed before the turn. */
-	fallbackByok?: {
-		provider: ByokProvider
-		apiKey: string
-		gatewayId?: string | null
-		baseUrl?: string | null
-	}
+	fallbackByok?: OwnKeyLeg
 }
 
 /**
@@ -487,6 +482,12 @@ interface CompactionControl {
 	rawCompact: ThinkSession['compact']
 	allowed: Set<symbol>
 	background?: Promise<void>
+}
+
+interface PushNotification {
+	title: string
+	previewText: string | null
+	url: string
 }
 
 /** Compaction summary model calls are bounded so a stuck provider cannot hold a Durable Object open. */
@@ -747,7 +748,11 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	readonly #browser = this.#installBrowser()
-	readonly #workflowRuns = new MemberWorkflowRuns({ agent: this, env: this.env })
+	readonly #workflowRuns = new MemberWorkflowRuns({
+		agent: this,
+		env: this.env,
+		onApprovalNeeded: (approval) => this.#notifyApproval(approval),
+	})
 	#loaded: Loaded | undefined
 	/** Active voice calls, keyed by connection id. */
 	#calls = new Map<string, CallMeter>()
@@ -917,8 +922,7 @@ export class HareChat extends VoiceThink<Env> {
 		if (!row) throw new AgentUnavailableError('This agent does not exist', 'NOT_FOUND')
 		if (identity.orgId && row.organizationId !== identity.orgId)
 			throw new AgentUnavailableError('Sub-agent belongs to a different organization', 'NOT_FOUND')
-		if (row.status === 'suspended')
-			throw new AgentUnavailableError('This agent is suspended', 'FORBIDDEN')
+		if (row.blocked) throw new AgentUnavailableError(row.blocked.message, 'FORBIDDEN')
 		// An open socket, a schedule, a reminder or a webhook outlives the membership it was started under.
 		const role = await memberRoleForOrg(db, {
 			organizationId: row.organizationId,
@@ -946,7 +950,7 @@ export class HareChat extends VoiceThink<Env> {
 						catalog,
 					)
 		const windowOf = (model: string) => catalog.find((c) => c.id === model)?.contextWindow ?? null
-		this.#loaded = {
+		const loaded: Loaded = {
 			row: { ...row, versionId: row.versionId, versionNumber: row.versionNumber },
 			def,
 			efforts: { [fallbackId]: fallbackEffort, [id]: primaryEffort },
@@ -961,8 +965,9 @@ export class HareChat extends VoiceThink<Env> {
 		} else {
 			this.#subAgents.clear()
 		}
+		this.#loaded = loaded
 		this.#applyRuntimeSettings(def)
-		return this.#loaded
+		return loaded
 	}
 
 	/** The current definition, or null when the agent may not run; never throws. */
@@ -1127,14 +1132,7 @@ export class HareChat extends VoiceThink<Env> {
 	/** The BYOK leg for `id` from the last async resolution, or undefined when not resolved. */
 	#cachedByok(id: string): ModelSpec['byok'] | undefined {
 		const leg = this.#byokCache.get(id)
-		return leg?.kind === 'byok'
-			? {
-					provider: leg.provider,
-					apiKey: leg.apiKey,
-					...(leg.gatewayId ? { gatewayId: leg.gatewayId } : {}),
-					...(leg.baseUrl ? { baseUrl: leg.baseUrl } : {}),
-				}
-			: undefined
+		return leg?.kind === 'byok' ? leg : undefined
 	}
 
 	#spec(
@@ -1184,7 +1182,7 @@ export class HareChat extends VoiceThink<Env> {
 		if (byok) {
 			// BYOK legs are vendor model objects with `vendorKey: "request"`: the org's key
 			// rides the request itself, ahead of Unified Billing in the gateway's credential order.
-			const vendor = buildVendorModel(byok.provider, id, byok.apiKey, byok.baseUrl)
+			const vendor = buildVendorModel({ modelId: id, leg: byok })
 			if (isDirectByokLeg(byok)) return vendor
 			return ai(vendor, {
 				headers: DEFAULT_GATEWAY_HEADERS,
@@ -1294,6 +1292,7 @@ export class HareChat extends VoiceThink<Env> {
 			// Used once: from here only the transcriber holds the plaintext key.
 			delete setup?.byok
 			if (byokSpeechApi({ kind: 'stt', modelId: model, baseUrl: leg.baseUrl }) === 'google-live') {
+				if (!leg.apiKey) throw new ByokError(provider, 'missing')
 				return new GeminiLiveSTT({
 					...options,
 					apiKey: leg.apiKey,
@@ -1353,22 +1352,33 @@ export class HareChat extends VoiceThink<Env> {
 		// Registered before anything is awaited: a hang-up meanwhile removes it, and the key with it.
 		const setup: CallSetup = {}
 		this.#callSetups.set(connection.id, setup)
-		let loaded: Loaded
+		let allowed = false
 		try {
-			loaded = await this.#load()
-		} catch {
-			return false
+			let loaded: Loaded
+			try {
+				loaded = await this.#load()
+			} catch {
+				return false
+			}
+			if (!loaded.def.voice.enabled || !loaded.row.voiceEnabled) return false
+			// Speech-to-text is charged from the call's first second, before any turn reaches the turn gate.
+			if ((await this.#gate(loaded, 'user')).action === 'refuse') return false
+			const { stt, tts } = loaded.def.voice
+			const orgId = loaded.row.organizationId
+			// Checked now, though each reply reads the key again: a call that cannot answer should not start.
+			await this.#byokLeg(orgId, tts.model)
+			const sttLeg = await this.#byokLeg(orgId, stt.model)
+			// Connection closed while awaiting setup: do not start a call or re-populate a deleted entry.
+			if (this.#callSetups.get(connection.id) !== setup) return false
+			setup.byok = sttLeg
+			setup.sttModel = stt.model
+			allowed = true
+			return true
+		} finally {
+			if (!allowed && this.#callSetups.get(connection.id) === setup) {
+				this.#callSetups.delete(connection.id)
+			}
 		}
-		if (!loaded.def.voice.enabled || !loaded.row.voiceEnabled) return false
-		// Speech-to-text is charged from the call's first second, before any turn reaches the turn gate.
-		if ((await this.#gate(loaded, 'user')).action === 'refuse') return false
-		const { stt, tts } = loaded.def.voice
-		const orgId = loaded.row.organizationId
-		// Checked now, though each reply reads the key again: a call that cannot answer should not start.
-		await this.#byokLeg(orgId, tts.model)
-		setup.byok = await this.#byokLeg(orgId, stt.model)
-		setup.sttModel = stt.model
-		return true
 	}
 
 	/**
@@ -1387,6 +1397,11 @@ export class HareChat extends VoiceThink<Env> {
 		let loaded: Loaded
 		try {
 			loaded = await this.#load()
+		} catch (error) {
+			// The voice library keeps the call open when this throws: it would transcribe on, unmetered and with no
+			// idle timer. A call that was hung up meanwhile has nothing to end.
+			if (this.#startingCalls.has(connection.id)) this.forceEndCall(connection)
+			throw error
 		} finally {
 			ended = !this.#startingCalls.delete(connection.id)
 		}
@@ -1460,7 +1475,8 @@ export class HareChat extends VoiceThink<Env> {
 		const loaded = this.#loaded
 		if (!call || !loaded) return
 		const { sttModel, ttsChars } = call
-		const billing = await this.#billingFor(loaded, [sttModel, ...ttsChars.keys()])
+		const catalogModels = [sttModel, ...ttsChars.keys()].filter((m) => !byokProviderOf(m))
+		const billing = await this.#billingFor(loaded, catalogModels)
 		const seconds = Math.max(1, Math.ceil((Date.now() - call.startedAt) / 1000))
 		const lines: Array<{ qty: number; price: number; per: number }> = []
 		if (!byokProviderOf(sttModel)) {
@@ -1524,12 +1540,12 @@ export class HareChat extends VoiceThink<Env> {
 		const sub = this.#readSubAgentIdentity()
 		if (!sub) return selfDecision
 		const parent = await loadAgentTurn(db, sub.parentAgentId)
-		if (!parent || parent.status === 'suspended' || !parent.versionId) {
+		if (!parent || parent.blocked || !parent.versionId) {
 			return {
 				action: 'refuse',
 				refusal: {
 					code: 'agent_suspended',
-					message: 'The parent agent is suspended or unavailable.',
+					message: 'The parent agent is paused or unavailable.',
 				},
 			}
 		}
@@ -1880,14 +1896,7 @@ export class HareChat extends VoiceThink<Env> {
 					null,
 					false,
 					undefined,
-					fallbackByok?.kind === 'byok'
-						? {
-								provider: fallbackByok.provider,
-								apiKey: fallbackByok.apiKey,
-								...(fallbackByok.gatewayId ? { gatewayId: fallbackByok.gatewayId } : {}),
-								...(fallbackByok.baseUrl ? { baseUrl: fallbackByok.baseUrl } : {}),
-							}
-						: undefined,
+					fallbackByok?.kind === 'byok' ? fallbackByok : undefined,
 				),
 				sampling: undefined,
 			}),
@@ -2383,14 +2392,7 @@ export class HareChat extends VoiceThink<Env> {
 		])
 		const byokOf = (id: string): ModelSpec['byok'] | undefined => {
 			const leg = byokLegs.get(id)
-			return leg?.kind === 'byok'
-				? {
-						provider: leg.provider,
-						apiKey: leg.apiKey,
-						...(leg.gatewayId ? { gatewayId: leg.gatewayId } : {}),
-						...(leg.baseUrl ? { baseUrl: leg.baseUrl } : {}),
-					}
-				: undefined
+			return leg?.kind === 'byok' ? leg : undefined
 		}
 		return {
 			loaded,
@@ -3598,14 +3600,7 @@ export class HareChat extends VoiceThink<Env> {
 		const allowFallback = checkFallback && (prices.has(def.model.fallbackId) || fallbackByok)
 		const byokOf = (id: string): ModelSpec['byok'] | undefined => {
 			const leg = byokLegs.get(id)
-			return leg?.kind === 'byok'
-				? {
-						provider: leg.provider,
-						apiKey: leg.apiKey,
-						...(leg.gatewayId ? { gatewayId: leg.gatewayId } : {}),
-						...(leg.baseUrl ? { baseUrl: leg.baseUrl } : {}),
-					}
-				: undefined
+			return leg?.kind === 'byok' ? leg : undefined
 		}
 		for (const [id, leg] of byokLegs) if (leg.kind === 'byok') billing.byokModelIds.add(id)
 		const model = this.languageModel(
@@ -3859,25 +3854,44 @@ export class HareChat extends VoiceThink<Env> {
 			this.#reportPostTurnFailure('hook', error)
 		}
 		// Single push trigger point: only when a top-level turn completes with no connected client
-		// (a connected client already sees the reply; sub-agent child facets never push directly).
+		// (a connected client already sees the reply; sub-agent child facets never push directly). An isolated
+		// run answers its caller, and its reply is not in the chat the push would open.
 		if (
 			result.status === 'completed' &&
 			!this.#readSubAgentIdentity() &&
+			!this.#isIsolatedRun() &&
 			![...this.getConnections()].length
 		) {
-			const vapid = this.vapidConfig()
-			if (vapid.privateKey && vapid.publicKey && vapid.subject) {
-				this.#runPostTurnTask('push', () => this.#notifyPush(result, vapid))
-			}
+			this.#notifyPush(() => ({
+				title: this.#loaded?.def.name || 'Hare',
+				previewText: result.message.parts
+					.filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+					.map((part) => part.text)
+					.join(' '),
+				url: `/chat/${encodeURIComponent(this.#identity().agentId)}`,
+			}))
 		}
 	}
 
-	/**
-	 * Delivers Web Push after the reply hook returns; bounded per request and reports failures that the push
-	 * helper itself only logs as warnings.
-	 */
-	async #notifyPush(
-		result: ChatResponseResult,
+	/** Tells the member that a workflow waits for them. Open chats do not show runs, so it does not look for one. */
+	#notifyApproval({ runId, workflow, message }: ApprovalNeeded) {
+		this.#notifyPush(() => ({
+			title: `Approval needed: ${workflow}`,
+			previewText: message,
+			url: `/workflows/${encodeURIComponent(this.#identity().agentId)}?run=${encodeURIComponent(runId)}`,
+		}))
+	}
+
+	/** Sends the member a Web Push in the background, when the platform has keys for it. */
+	#notifyPush(notification: () => PushNotification) {
+		const vapid = this.vapidConfig()
+		if (!vapid.privateKey || !vapid.publicKey || !vapid.subject) return
+		this.#runPostTurnTask('push', () => this.#deliverPush(notification(), vapid))
+	}
+
+	/** Bounded per request; reports the failures that the push helper itself only logs as warnings. */
+	async #deliverPush(
+		notification: PushNotification,
 		vapid: { publicKey?: string; privateKey?: string; subject?: string },
 	) {
 		const failures: unknown[] = []
@@ -3910,20 +3924,13 @@ export class HareChat extends VoiceThink<Env> {
 			}
 		}
 		try {
-			const { agentId, userId } = this.#identity()
-			const previewText = result.message.parts
-				.filter((part): part is { type: 'text'; text: string } => part.type === 'text')
-				.map((part) => part.text)
-				.join(' ')
 			const hareHosts = [this.env.HARE_WEB_ORIGIN, this.env.HARE_AGENTS_ORIGIN].filter(
 				(v): v is string => Boolean(v?.trim()),
 			)
 			await notifyUser({
 				db: createDb(this.env.DB),
-				userId,
-				title: this.#loaded?.def.name || 'Hare',
-				previewText,
-				url: `/chat/${encodeURIComponent(agentId)}`,
+				userId: this.#identity().userId,
+				...notification,
 				vapidPublicKey: vapid.publicKey!,
 				vapidPrivateKey: vapid.privateKey!,
 				vapidSubject: vapid.subject!,

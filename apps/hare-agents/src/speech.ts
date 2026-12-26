@@ -11,9 +11,7 @@ import type {
 	TTSProvider,
 } from 'agents/voice'
 import { VoiceProviderError } from 'agents/voice/errors'
-import { type ByokLeg, vendorModelId } from './byok'
-
-type OwnKeyLeg = Extract<ByokLeg, { kind: 'byok' }>
+import { type OwnKeyLeg, vendorClientSettings, vendorModelId } from './byok'
 
 interface ByokSpeechOptions {
 	/** `<provider>/<model>`, as the definition stores it. */
@@ -22,12 +20,6 @@ interface ByokSpeechOptions {
 	/** Replaced in tests; production uses the global `fetch`. */
 	fetch?: typeof fetch
 }
-
-const clientSettings = ({ leg, fetch }: ByokSpeechOptions) => ({
-	apiKey: leg.apiKey,
-	...(leg.baseUrl?.trim() && { baseURL: leg.baseUrl.trim() }),
-	...(fetch && { fetch }),
-})
 
 /** Text-to-speech on the organization's own key. */
 export class ByokTTS implements TTSProvider {
@@ -40,10 +32,10 @@ export class ByokTTS implements TTSProvider {
 		const id = vendorModelId(modelId)
 		switch (byokSpeechApi({ kind: 'tts', modelId, baseUrl: leg.baseUrl })) {
 			case 'openai':
-				this.#model = createOpenAI(clientSettings(options)).speech(id)
+				this.#model = createOpenAI(vendorClientSettings(options)).speech(id)
 				break
 			case 'google':
-				this.#model = createGoogleGenerativeAI(clientSettings(options)).speech(id)
+				this.#model = createGoogleGenerativeAI(vendorClientSettings(options)).speech(id)
 				break
 			default:
 				throw new VoiceProviderError(`${modelId} cannot be used for text-to-speech`)
@@ -74,7 +66,7 @@ export function byokTranscription(options: ByokSpeechOptions): TranscriptionMode
 	const { modelId, leg } = options
 	if (byokSpeechApi({ kind: 'stt', modelId, baseUrl: leg.baseUrl }) !== 'openai')
 		throw new VoiceProviderError(`${modelId} cannot be used for speech-to-text`)
-	return createOpenAI(clientSettings(options)).transcription(vendorModelId(modelId))
+	return createOpenAI(vendorClientSettings(options)).transcription(vendorModelId(modelId))
 }
 
 /** Keeps only the HTTP status of a failure: a provider's own words can echo the key. */

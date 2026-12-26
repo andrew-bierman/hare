@@ -2,6 +2,12 @@ import { introspectWorkflow, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { connectInstanceName } from '@hare/data/connect'
 import { type WorkflowRpcResponse, WorkflowRunSummary, WorkflowRunView } from '@hare/definition'
+import {
+	base64UrlDecode,
+	decryptPushPayload,
+	generatePushSubscriptionKeys,
+	generateVapidKeys,
+} from '@hare/kit'
 import { describe, expect, it, vi } from 'vitest'
 import { agentRunInstanceName } from '../src/runs'
 import { definition, ledgerOf, publish, seedAgent, seedBillingOrg } from './helpers'
@@ -549,7 +555,7 @@ describe('isolation', () => {
 		expect((await ledgerOf(other.orgId)).charges).toHaveLength(0)
 	})
 
-	it('should stop at the next step once the agent is suspended', async () => {
+	it('should stop at the next step once the agent is paused', async () => {
 		const owner = await seedFlow([approval('gate'), agentStep('after', 'x', { needs: ['gate'] })])
 		const { runId } = await start(owner)
 		await until({ owner, runId }, (r) => step(r, 'gate').status === 'waiting')
@@ -558,7 +564,7 @@ describe('isolation', () => {
 			.run()
 		await rpc.decideWorkflowApproval({ ...owner, runId, stepId: 'gate', approved: true })
 		const run = await until({ owner, runId }, ended)
-		expect(run.error).toBe('Step "after": This agent is suspended.')
+		expect(run.error).toBe('Step "after": This agent is paused.')
 		expect((await ledgerOf(owner.orgId)).charges).toHaveLength(0)
 	})
 
@@ -598,7 +604,7 @@ describe('isolation', () => {
 		await rpc.cancelWorkflowRun({ ...owner, runId })
 	})
 
-	it('should refuse a bad request, an unknown workflow and a suspended agent', async () => {
+	it('should refuse a bad request, an unknown workflow and a paused agent', async () => {
 		const owner = await seedFlow([approval('gate')])
 		const begin = (workflow: string) => rpc.startWorkflowRun({ ...owner, workflow })
 		expect(statusOf(await begin('Not A Name'))).toBe('BAD_REQUEST')
@@ -787,5 +793,126 @@ describe('lifecycle', () => {
 			expect(rows).toEqual([])
 		})
 		await rpc.cancelWorkflowRun({ ...owner, runId: next.runId })
+	})
+})
+
+describe('approval notifications', () => {
+	/** A device of the member's, plus what each push that `instance` (their thread) sends it decrypts to. */
+	async function withDevice(
+		owner: Owner,
+		options: { preview: boolean; status?: number; instance?: string },
+	) {
+		const vapid = await generateVapidKeys()
+		const keys = await generatePushSubscriptionKeys()
+		const endpoint = `https://push.example.com/sub/${crypto.randomUUID()}`
+		await env.DB.prepare('delete from push_subscriptions where user_id = ?').bind(USER).run()
+		await env.DB.prepare(
+			'insert into push_subscriptions (id, user_id, endpoint, p256dh, auth, enabled, preview, created_at, updated_at) values (?, ?, ?, ?, ?, 1, ?, ?, ?)',
+		)
+			.bind(
+				crypto.randomUUID(),
+				USER,
+				endpoint,
+				keys.p256dh,
+				keys.auth,
+				options.preview ? 1 : 0,
+				Date.now(),
+				Date.now(),
+			)
+			.run()
+		const target = options.instance
+			? env.HareChat.get(env.HareChat.idFromName(options.instance))
+			: memberStub(owner)
+		const stub = target as unknown as {
+			configurePushForTest(options: unknown): Promise<void>
+			pushRequestsForTest(): Promise<Array<{ url: string; bodyB64: string }>>
+		}
+		await stub.configurePushForTest({
+			publicKey: vapid.publicKey,
+			privateKey: vapid.privateKey,
+			statuses: { [endpoint]: options.status ?? 201 },
+		})
+		return async () =>
+			Promise.all(
+				(await stub.pushRequestsForTest()).map(async ({ bodyB64 }) =>
+					JSON.parse(await decryptPushPayload({ ...keys, body: base64UrlDecode(bodyB64) })),
+				),
+			)
+	}
+	const waiting = (id: string) => (run: WorkflowRunView) => step(run, id).status === 'waiting'
+
+	it('sends one push when an approval begins to wait, and none when its begin is replayed', async () => {
+		const owner = await seedFlow([approval('ok')])
+		const pushes = await withDevice(owner, { preview: true })
+		const { runId } = await start(owner)
+		await until({ owner, runId }, waiting('ok'))
+		const expected = [
+			{
+				title: 'Approval needed: flow',
+				body: 'Allow ok?',
+				url: `/workflows/${owner.agentId}?run=${runId}`,
+			},
+		]
+		await vi.waitFor(async () => expect(await pushes()).toEqual(expected))
+
+		const replayed = await memberStub(owner).beginWorkflowStep({
+			runId,
+			stepId: 'ok',
+			status: 'waiting',
+			text: 'Allow ok?',
+		})
+		expect(replayed).toEqual({ state: 'started' })
+		// Pushes leave in the background, so give a second one time to show up.
+		await new Promise((resolve) => setTimeout(resolve, 200))
+		expect(await pushes()).toEqual(expected)
+	})
+
+	it('sends no message text when previews are off', async () => {
+		const owner = await seedFlow([approval('ok')])
+		const pushes = await withDevice(owner, { preview: false })
+		const { runId } = await start(owner)
+		await vi.waitFor(async () =>
+			expect(await pushes()).toEqual([
+				{ title: 'Approval needed: flow', url: `/workflows/${owner.agentId}?run=${runId}` },
+			]),
+		)
+	})
+
+	it('sends nothing for an isolated run, whose reply is not in the chat a push would open', async () => {
+		const owner = await seedFlow([agentStep('a', 'unused')])
+		const idempotencyKey = crypto.randomUUID()
+		const instance = await agentRunInstanceName({ ...owner, idempotencyKey })
+		const isolated = await withDevice(owner, { preview: true, instance })
+		expect(await rpc.runAgent({ ...owner, prompt: 'hi', idempotencyKey })).toMatchObject({
+			ok: true,
+		})
+		await new Promise((resolve) => setTimeout(resolve, 200))
+		expect(await isolated()).toEqual([])
+
+		// A run in the member's own thread still tells them: its reply is there to read.
+		const main = await withDevice(owner, { preview: false })
+		await rpc.runAgent({ ...owner, prompt: 'hi', thread: 'main' })
+		await vi.waitFor(async () =>
+			expect(await main()).toEqual([{ title: expect.any(String), url: `/chat/${owner.agentId}` }]),
+		)
+	})
+
+	it('sends nothing for a sleep step', async () => {
+		const owner = await seedFlow([{ id: 'nap', type: 'sleep', minutes: 60 }])
+		const pushes = await withDevice(owner, { preview: true })
+		const { runId } = await start(owner)
+		await until({ owner, runId }, waiting('nap'))
+		await new Promise((resolve) => setTimeout(resolve, 200))
+		expect(await pushes()).toEqual([])
+	})
+
+	it('keeps the approval waiting when the push service fails', async () => {
+		const owner = await seedFlow([approval('ok')])
+		const pushes = await withDevice(owner, { preview: true, status: 500 })
+		const { runId } = await start(owner)
+		await vi.waitFor(async () => expect(await pushes()).toHaveLength(1))
+		expect(step(await read(owner, runId), 'ok').status).toBe('waiting')
+		await rpc.decideWorkflowApproval({ ...owner, runId, stepId: 'ok', approved: true })
+		expect((await until({ owner, runId }, ended)).status).toBe('completed')
 	})
 })

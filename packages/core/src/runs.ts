@@ -5,7 +5,7 @@ import { evaluateSpendGate, loadAgentTurn, type RefusalCode } from '@hare/data'
 import { byokProviderOf, parseDefinition } from '@hare/definition'
 import { effectiveEventCeilingUsd, estimateToMicroUsd } from '@hare/kit'
 import { z } from 'zod'
-import { activeByokProvidersForOrg } from './byok-models'
+import { byokProvidersForOrg } from './byok-models'
 import { defineOperation, OperationError, type OperationErrorStatus } from './operation'
 
 export const RunAgentBodyInput = z.object({
@@ -55,8 +55,8 @@ export const runAgentOp = defineOperation({
 		if (!row || row.organizationId !== org.id) {
 			throw new OperationError('NOT_FOUND', 'Agent not found.')
 		}
-		if (row.status === 'suspended') {
-			throw new OperationError('FORBIDDEN', 'This agent is suspended.')
+		if (row.blocked) {
+			throw new OperationError('FORBIDDEN', row.blocked.message)
 		}
 		if (!row.versionId || row.versionNumber === null) {
 			throw new OperationError('BAD_REQUEST', 'This agent has no saved version.')
@@ -66,7 +66,7 @@ export const runAgentOp = defineOperation({
 		// A model on the org's own provider key or gateway is not billed, so the run is not gated on spend.
 		const provider = byokProviderOf(def.model.id)
 		const unbilled =
-			provider !== null && (await activeByokProvidersForOrg(ctx.db, org.id)).has(provider)
+			provider !== null && (await byokProvidersForOrg(ctx.db, org.id)).activeProviders.has(provider)
 		const decision = await evaluateSpendGate(ctx.db, {
 			unbilled,
 			orgId: org.id,

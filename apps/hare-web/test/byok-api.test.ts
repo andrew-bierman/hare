@@ -19,8 +19,10 @@ function randomKek() {
 /** Stands in for the provider: records what the key probe asked, and answers as told. */
 function stubProvider(answer: () => Response) {
 	const calls: Array<{ url: string; method: string; key: string | null; redirect: string }> = []
+	const gatewayTokens: Array<string | undefined> = []
 	const stub: NonNullable<Parameters<typeof createApi>[0]['fetch']> = async (url, init) => {
 		const { headers } = init
+		gatewayTokens.push(headers['cf-aig-authorization'])
 		calls.push({
 			url,
 			method: init.method,
@@ -33,7 +35,7 @@ function stubProvider(answer: () => Response) {
 		})
 		return answer()
 	}
-	return { calls, fetch: stub }
+	return { calls, gatewayTokens, fetch: stub }
 }
 
 async function seedFixture() {
@@ -85,6 +87,8 @@ describe('BYOK provider-key HTTP routes', () => {
 		)
 		expect(doc.paths[`${path}/rotate`]?.post?.operationId).toBe('rotateOrgProviderKey')
 		expect(doc.paths[`${path}/test`]?.post?.operationId).toBe('testOrgProviderKey')
+		expect(doc.paths[`${path}/check`]?.post?.operationId).toBe('checkProviderConnection')
+		expect(doc.paths[`${path}/models`]?.get?.operationId).toBe('listOrgProviderModels')
 	})
 
 	it('adds, lists, tests, rotates and deletes without leaking plaintext', async () => {
@@ -220,6 +224,66 @@ describe('BYOK provider-key HTTP routes', () => {
 		expect(await runTest()).toEqual({ ok: true })
 	})
 
+	it('checks a Cloudflare AI Gateway before saving it, then lists its models on the saved token', async () => {
+		const fx = await seedFixture()
+		const probe = stubProvider(() => Response.json({ data: [{ id: 'anthropic/some-model' }] }))
+		const api = createApi({
+			db,
+			byokKek: randomKek(),
+			principal: async () => fx.principal,
+			fetch: probe.fetch,
+		})
+		const base = `${BASE}/api/v1/orgs/${fx.orgId}/provider-keys`
+		const send = (path: string, method: string, body?: unknown) =>
+			api.handle(
+				new Request(`${base}${path}`, {
+					method,
+					...(body !== undefined && {
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify(body),
+					}),
+				}),
+			)
+		const gatewayToken = 'cf-gateway-token-4242'
+		const unified = 'https://gateway.ai.cloudflare.com/v1/acct/gw/compat'
+		const gateway = { apiKey: null, gatewayToken, gatewayId: null, baseUrl: unified }
+
+		const check = await send('/cfgateway/check', 'POST', gateway)
+		expect(await check.json()).toEqual({ ok: true })
+		expect(await (await send('', 'GET')).json()).toEqual([])
+
+		const added = await send('/cfgateway', 'PUT', gateway)
+		expect(added.status).toBe(200)
+		const text = await added.text()
+		expect(text).not.toContain(gatewayToken)
+		expect(JSON.parse(text)).toMatchObject({ last4: '4242', baseUrl: unified })
+
+		expect(await (await send('/cfgateway/models', 'GET')).json()).toEqual({
+			models: [{ id: 'cfgateway/anthropic/some-model', label: 'anthropic/some-model' }],
+			detail: null,
+		})
+		expect(probe.calls.map((call) => [call.url, call.key])).toEqual([
+			[`${unified}/models`, null],
+			[`${unified}/models`, null],
+		])
+		expect(probe.gatewayTokens).toEqual([`Bearer ${gatewayToken}`, `Bearer ${gatewayToken}`])
+
+		// A gateway token only makes sense with a gateway, and something must be given.
+		for (const body of [
+			{ gatewayToken, baseUrl: 'https://gw.example.com/v1' },
+			{ baseUrl: unified },
+		]) {
+			for (const [path, method] of [
+				['/cfgateway-2', 'PUT'],
+				['/cfgateway-2/check', 'POST'],
+				['/cfgateway/rotate', 'POST'],
+			] as const)
+				expect((await send(path, method, body)).status, `${method} ${path}`).toBe(400)
+		}
+		const missing = await (await send('/nope/models', 'GET')).json<{ models: unknown[] }>()
+		expect(missing.models).toEqual([])
+	})
+
 	it('saves any number of providers and gateways under names of the org’s own', async () => {
 		const fx = await seedFixture()
 		const api = createApi({ db, byokKek: randomKek(), principal: async () => fx.principal })
@@ -266,6 +330,34 @@ describe('BYOK provider-key HTTP routes', () => {
 			expect(res.status, name).toBe(400)
 			expect(JSON.stringify(await res.json()), name).toContain(reason)
 		}
+	})
+
+	it('rotates only a gateway token against the base URL already saved', async () => {
+		const fx = await seedFixture()
+		const api = createApi({ db, byokKek: randomKek(), principal: async () => fx.principal })
+		const base = `${BASE}/api/v1/orgs/${fx.orgId}/provider-keys/cfgateway`
+		const unified = 'https://gateway.ai.cloudflare.com/v1/acct/gw/compat'
+		const call = (path: string, method: string, body: Record<string, unknown>) =>
+			api.handle(
+				new Request(`${base}${path}`, {
+					method,
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify(body),
+				}),
+			)
+		expect(
+			(await call('', 'PUT', { gatewayToken: 'cf-token-old-1111', baseUrl: unified })).status,
+		).toBe(200)
+		// The saved base URL is a Cloudflare AI Gateway, so a new token needs no base URL repeated.
+		const rotated = await call('/rotate', 'POST', { gatewayToken: 'cf-token-new-2222' })
+		expect(rotated.status).toBe(200)
+		expect(await rotated.json()).toMatchObject({ last4: '2222', baseUrl: unified })
+		// But moving the gateway token to a base URL that is not a gateway is still refused.
+		const moved = await call('/rotate', 'POST', {
+			gatewayToken: 'cf-token-new-3333',
+			baseUrl: 'https://gw.example.com/v1',
+		})
+		expect(moved.status).toBe(400)
 	})
 
 	it('rotate on a missing key is 404 and test on a missing key reports missing', async () => {

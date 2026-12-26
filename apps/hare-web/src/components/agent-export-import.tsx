@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DownloadIcon, FileUpIcon } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -88,6 +88,34 @@ export function ExportAgentButton({
 	)
 }
 
+export async function loadImportPreview<TPreview>(options: {
+	readText: () => Promise<string>
+	requestPreview: (definition: unknown) => Promise<TPreview>
+	isCurrent: () => boolean
+}): Promise<
+	{ ok: true; parsed: unknown; preview: TPreview } | { ok: false; message: string } | null
+> {
+	let json: unknown
+	try {
+		const text = await options.readText()
+		if (!options.isCurrent()) return null
+		json = JSON.parse(text)
+	} catch {
+		return options.isCurrent() ? { ok: false, message: 'That file is not valid JSON.' } : null
+	}
+	try {
+		const preview = await options.requestPreview(json)
+		if (!options.isCurrent()) return null
+		return { ok: true, parsed: json, preview }
+	} catch (error) {
+		if (!options.isCurrent()) return null
+		return {
+			ok: false,
+			message: error instanceof Error ? error.message : 'Could not preview import.',
+		}
+	}
+}
+
 export function ImportAgentDialog({
 	orgId,
 	open: controlledOpen,
@@ -107,15 +135,18 @@ export function ImportAgentDialog({
 	const [preview, setPreview] = useState<Preview | null>(null)
 	const [error, setError] = useState<string | null>(null)
 	const fileRef = useRef<HTMLInputElement>(null)
+	const previewRequestId = useRef(0)
 	const queryClient = useQueryClient()
+
+	useEffect(
+		() => () => {
+			previewRequestId.current += 1
+		},
+		[],
+	)
 
 	const previewMutation = useMutation({
 		mutationFn: (definition: unknown) => previewImportRequest(orgId, definition),
-		onSuccess: (data) => {
-			setPreview(data as unknown as Preview)
-			setError(null)
-		},
-		onError: (err) => setError(err.message),
 	})
 	const importMutation = useMutation({
 		mutationFn: (definition: unknown) => importAgentRequest(orgId, definition),
@@ -132,20 +163,28 @@ export function ImportAgentDialog({
 
 	const onFile = async (file: File | undefined) => {
 		if (!file) return
+		const requestId = ++previewRequestId.current
 		setError(null)
 		setPreview(null)
+		setParsed(null)
 		setFileName(file.name)
-		try {
-			const text = await file.text()
-			const json: unknown = JSON.parse(text)
-			setParsed(json)
-			previewMutation.mutate(json)
-		} catch {
-			setError('That file is not valid JSON.')
+		const outcome = await loadImportPreview({
+			readText: () => file.text(),
+			requestPreview: (definition) => previewMutation.mutateAsync(definition),
+			isCurrent: () => previewRequestId.current === requestId,
+		})
+		if (!outcome) return
+		if (outcome.ok) {
+			setParsed(outcome.parsed)
+			setPreview(outcome.preview)
+			setError(null)
+		} else {
+			setError(outcome.message)
 		}
 	}
 
 	const close = () => {
+		previewRequestId.current += 1
 		setOpen(false)
 		setPreview(null)
 		setParsed(null)

@@ -1,12 +1,15 @@
-import type { APIRequestContext, BrowserContext } from '@playwright/test'
+import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
 import {
 	BASE_URL,
 	test as base,
 	callApi,
 	expect,
+	joinOrg,
+	orgMembers,
 	type SavedAgent,
 	saveMcpServer,
 	scrollUntilVisible,
+	setMemberRole,
 } from './fixtures'
 import { claimMember, type Member } from './seed'
 
@@ -26,21 +29,6 @@ const test = base.extend<{ signIn: (who?: Member) => Promise<BrowserContext> }>(
 		for (const context of opened) await context.close()
 	},
 })
-
-interface OrgMembers {
-	role: string
-	members: Array<{ id: string; userId: string; role: string; email: string }>
-	invitations: Array<{ id: string }>
-}
-
-async function orgMembers(options: { request: APIRequestContext; orgId: string }) {
-	const { status, body } = await callApi<OrgMembers>({
-		request: options.request,
-		path: `/api/v1/orgs/${options.orgId}/members`,
-	})
-	expect(status).toBe(200)
-	return body
-}
 
 const refused = (message: string) => ({ status: 403, body: { error: 'FORBIDDEN', message } })
 
@@ -328,4 +316,147 @@ test('a plain member reads the org but changes nothing until made an admin', asy
 		expect(after.invitations).toHaveLength(1)
 		expect(after.invitations[0].id).not.toBe(pending)
 	})
+})
+
+const memberRow = (page: Page, who: Member) =>
+	page.locator('[data-slot="item"]').filter({ hasText: who.user.email })
+
+const openMenu = (page: Page, who: Member) =>
+	memberRow(page, who)
+		.getByRole('button', { name: /^Actions for / })
+		.click()
+
+const activeOrg = async (request: APIRequestContext) =>
+	(await callApi<{ activeOrganizationId: string }>({ request, path: '/api/v1/me' })).body
+		.activeOrganizationId
+
+test('the owner makes a member a manager who can invite, then removes them', async ({
+	page,
+	member: owner,
+	signIn,
+}) => {
+	const person = await claimMember()
+	const context = await signIn(person)
+	await joinOrg({
+		owner: { request: page.request, orgId: owner.orgId },
+		request: context.request,
+		who: person,
+	})
+	const theirs = await context.newPage()
+	await theirs.goto('/members', { waitUntil: 'networkidle' })
+	await expect(theirs.getByRole('button', { name: 'Create invite link' })).toHaveCount(0)
+
+	await page.goto('/members')
+	await openMenu(page, person)
+	await page.getByRole('menuitem', { name: 'Make manager', exact: true }).click()
+	const dialog = page.getByRole('dialog')
+	await expect(dialog).toContainText(`Make ${person.user.name} manager?`)
+	// Closing without confirming changes nothing and returns to the menu's button.
+	await page.keyboard.press('Escape')
+	await expect(dialog).toBeHidden()
+	await expect(memberRow(page, person).getByRole('button', { name: /^Actions for / })).toBeFocused()
+	await expect(memberRow(page, person).getByText('Member', { exact: true })).toBeVisible()
+	await openMenu(page, person)
+	await page.getByRole('menuitem', { name: 'Make manager', exact: true }).click()
+	await dialog.getByRole('button', { name: 'Make manager', exact: true }).click()
+	await expect(memberRow(page, person).getByText('Manager', { exact: true })).toBeVisible()
+
+	await theirs.reload({ waitUntil: 'networkidle' })
+	await theirs.getByRole('button', { name: 'Create invite link' }).click()
+	await expect(theirs.getByText('Member invite')).toBeVisible()
+
+	await openMenu(page, person)
+	await page.getByRole('menuitem', { name: 'Remove', exact: true }).click()
+	await expect(dialog).toContainText(`Remove ${person.user.name}?`)
+	await dialog.getByRole('button', { name: 'Remove', exact: true }).click()
+	await expect(memberRow(page, person)).toHaveCount(0)
+
+	// Their next page load shows their own organization.
+	await theirs.reload({ waitUntil: 'networkidle' })
+	await expect(memberRow(theirs, person).getByText('Owner', { exact: true })).toBeVisible()
+	await expect(memberRow(theirs, owner)).toHaveCount(0)
+	expect(await activeOrg(context.request)).toBe(person.orgId)
+})
+
+test('a manager has no controls on an owner, and manages everyone else', async ({
+	page,
+	member: owner,
+	signIn,
+}) => {
+	const ref = { request: page.request, orgId: owner.orgId }
+	const [manager, person] = [await claimMember(), await claimMember()]
+	const context = await signIn(manager)
+	await joinOrg({ owner: ref, request: context.request, who: manager, role: 'admin' })
+	await joinOrg({ owner: ref, request: (await signIn(person)).request, who: person })
+	const theirs = await context.newPage()
+	await theirs.goto('/members', { waitUntil: 'networkidle' })
+	await expect(memberRow(theirs, owner)).toBeVisible()
+	await expect(memberRow(theirs, owner).getByRole('button')).toHaveCount(0)
+	await openMenu(theirs, person)
+	await expect(theirs.getByRole('menuitem')).toHaveText(['Make manager', 'Remove'])
+})
+
+test.describe('refused change', () => {
+	// The browser logs a refused request as an error.
+	test.use({ allowConsoleErrors: true })
+
+	test('says why and shows the row as it is now', async ({ page, member: owner, signIn }) => {
+		const [manager, person] = [await claimMember(), await claimMember()]
+		const theirContext = await signIn(manager)
+		const ref = { request: page.request, orgId: owner.orgId }
+		await joinOrg({ owner: ref, request: theirContext.request, who: manager, role: 'admin' })
+		await joinOrg({ owner: ref, request: (await signIn(person)).request, who: person })
+		const theirs = await theirContext.newPage()
+		await theirs.goto('/members', { waitUntil: 'networkidle' })
+		await openMenu(theirs, person)
+		await theirs.getByRole('menuitem', { name: 'Remove', exact: true }).click()
+
+		// The owner makes the same person an owner while the manager's question is open.
+		await setMemberRole({ owner: ref, who: person, role: 'owner' })
+		await theirs.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click()
+		await expect(theirs.locator('[data-sonner-toast][data-type="error"]')).toContainText(
+			'Only another owner can remove an owner.',
+		)
+		await expect(memberRow(theirs, person).getByText('Owner', { exact: true })).toBeVisible()
+		await expect(memberRow(theirs, person).getByRole('button')).toHaveCount(0)
+	})
+})
+
+test('a member can only leave, and then sees their own organization', async ({
+	page,
+	member: owner,
+	signIn,
+}) => {
+	const person = await claimMember()
+	const context = await signIn(person)
+	await joinOrg({
+		owner: { request: page.request, orgId: owner.orgId },
+		request: context.request,
+		who: person,
+	})
+	const theirs = await context.newPage()
+	await theirs.goto('/members', { waitUntil: 'networkidle' })
+	await expect(memberRow(theirs, owner).getByRole('button')).toHaveCount(0)
+	await openMenu(theirs, person)
+	await expect(theirs.getByRole('menuitem')).toHaveText(['Leave organization'])
+	await theirs.getByRole('menuitem').click()
+	await theirs
+		.getByRole('dialog')
+		.getByRole('button', { name: 'Leave organization', exact: true })
+		.click()
+	// The app moves without a reload.
+	await expect(memberRow(theirs, person).getByText('Owner', { exact: true })).toBeVisible()
+	await expect(memberRow(theirs, owner)).toHaveCount(0)
+	expect(await activeOrg(context.request)).toBe(person.orgId)
+	const { members } = await orgMembers({ request: page.request, orgId: owner.orgId })
+	expect(members.map((m) => m.userId)).toEqual([owner.user.id])
+})
+
+test('the only owner is told why they cannot leave', async ({ page, member: owner }) => {
+	await page.goto('/members')
+	await openMenu(page, owner)
+	await expect(page.getByRole('menuitem', { name: 'Leave organization' })).toBeDisabled()
+	await expect(
+		page.getByText('You are the only owner. Make someone else an owner first.'),
+	).toBeVisible()
 })

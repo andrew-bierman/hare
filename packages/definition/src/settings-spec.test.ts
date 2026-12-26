@@ -16,7 +16,7 @@ describe('buildSettingsSpec', () => {
 			sent,
 			catalog: fakeCatalog,
 			orgTimezone: 'UTC',
-			activeByokProviders: new Set(['openai']),
+			byokProviders: { activeProviders: new Set(['openai']), unifiedGateways: new Set() },
 		})
 		const option = (path: string, value: string) =>
 			(spec.elements[path]?.props.options as { value: string }[]).find((o) => o.value === value)
@@ -476,7 +476,7 @@ describe('buildSettingsSpec', () => {
 			sent,
 			catalog: fakeCatalog,
 			orgTimezone: 'UTC',
-			activeByokProviders: new Set(['minimax']),
+			byokProviders: { activeProviders: new Set(['minimax']), unifiedGateways: new Set() },
 		})
 		const options = spec.elements['model.id']?.props.options as Array<{
 			value: string

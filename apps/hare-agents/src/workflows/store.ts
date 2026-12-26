@@ -60,9 +60,6 @@ export interface StepEnd {
 	costMicroUsd?: number
 }
 
-export const isActive = (run: Pick<RunRow, 'status'>) =>
-	run.status === 'queued' || run.status === 'running' || run.status === 'waiting'
-
 export class WorkflowRunStore {
 	#ready = false
 	readonly #rawSql: Sql

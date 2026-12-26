@@ -43,7 +43,7 @@ const slugify = (name: string) =>
  * Moves the app to the session's new active org. Pages read the org from the route context, which the
  * guards fill from the cached session: refetch that first, then run the guards again.
  */
-function useShowActiveOrg() {
+export function useShowActiveOrg() {
 	const queryClient = useQueryClient()
 	const router = useRouter()
 	return async () => {

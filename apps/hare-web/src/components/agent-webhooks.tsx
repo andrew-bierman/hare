@@ -5,6 +5,7 @@ import { CheckIcon, CopyIcon, RefreshCwIcon, Trash2Icon, WebhookIcon } from 'luc
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ConfirmButton } from '@/components/confirm-button'
+import { LoadError } from '@/components/load-error'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { LocalDateTime } from '@/components/local-time'
 import { Badge } from '@/components/ui/badge'
@@ -109,12 +110,7 @@ export function AgentWebhooks({
 	}
 
 	if (query.isError) {
-		return (
-			<Alert variant="destructive">
-				<AlertTitle>Could not load webhook settings</AlertTitle>
-				<AlertDescription>{query.error.message}</AlertDescription>
-			</Alert>
-		)
+		return <LoadError title="Could not load webhook settings" query={query} />
 	}
 
 	const endpoint = query.data

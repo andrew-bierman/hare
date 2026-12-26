@@ -99,35 +99,31 @@ export const subscribePushOp = defineOperation({
 		})
 		if (keyProblem) throw new OperationError('BAD_REQUEST', keyProblem)
 
-		const existing = await ctx.db
-			.select()
-			.from(pushSubscriptions)
-			.where(eq(pushSubscriptions.endpoint, input.endpoint))
-			.limit(1)
-		if (existing[0] && existing[0].userId !== ctx.principal.user.id) {
-			throw new OperationError(
-				'CONFLICT',
-				'This push endpoint is already registered to another user.',
-			)
-		}
-		if (existing[0]) {
-			await ctx.db
-				.update(pushSubscriptions)
-				.set({
-					p256dh: input.p256dh,
-					auth: input.auth,
-					enabled: true,
-					updatedAt: new Date(),
-				})
-				.where(eq(pushSubscriptions.id, existing[0].id))
-		} else {
-			await ctx.db.insert(pushSubscriptions).values({
+		const [saved] = await ctx.db
+			.insert(pushSubscriptions)
+			.values({
 				id: crypto.randomUUID(),
 				userId: ctx.principal.user.id,
 				endpoint: input.endpoint,
 				p256dh: input.p256dh,
 				auth: input.auth,
 			})
+			.onConflictDoUpdate({
+				target: pushSubscriptions.endpoint,
+				set: {
+					p256dh: input.p256dh,
+					auth: input.auth,
+					enabled: true,
+					updatedAt: new Date(),
+				},
+				setWhere: eq(pushSubscriptions.userId, ctx.principal.user.id),
+			})
+			.returning({ id: pushSubscriptions.id })
+		if (!saved) {
+			throw new OperationError(
+				'CONFLICT',
+				'This push endpoint is already registered to another user.',
+			)
 		}
 		return loadPushStatus(ctx)
 	},

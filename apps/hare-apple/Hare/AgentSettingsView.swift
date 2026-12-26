@@ -26,6 +26,9 @@ struct AgentSettingsView: View {
 				if let model, let render = model.renderModel {
 					SettingsSpecForm(model: render)
 						.disabled(model.isSaving)
+						// Wide sheets and inspectors keep a readable form measure; compact sheets are unchanged.
+						.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+						.frame(maxWidth: .infinity)
 				} else if let error = model?.loadError ?? (noOrg ? "No organization is selected." : nil) {
 					ContentUnavailableView {
 						Label("Couldn't Load Settings", systemImage: "exclamationmark.triangle")
@@ -157,6 +160,8 @@ private struct MemorySheet: View {
 				}
 			}
 			.formStyle(.grouped)
+			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+			.frame(maxWidth: .infinity)
 			.navigationTitle("Your Memory")
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {

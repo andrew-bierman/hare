@@ -22,6 +22,7 @@ import {
 	type ByokProvider,
 	byokProviderLabel,
 	byokProviderOf,
+	cloudflareGatewayHeaders,
 	type EffortSetting,
 	PROVIDER_DEFAULT,
 } from '@hare/definition'
@@ -33,7 +34,13 @@ export const DEFAULT_MINIMAX_BASE_URL = 'https://api.minimax.io/v1'
 
 /** What the store says about one org's key for a provider. Plaintext only on `ok`. */
 export type ByokKeyState =
-	| { status: 'ok'; apiKey: string; gatewayId?: string | null; baseUrl?: string | null }
+	| {
+			status: 'ok'
+			apiKey: string | null
+			gatewayToken?: string | null
+			gatewayId?: string | null
+			baseUrl?: string | null
+	  }
 	| { status: 'missing' }
 	| { status: 'revoked' }
 	| { status: 'invalid'; detail?: string }
@@ -84,10 +91,14 @@ export type ByokLeg =
 	| {
 			kind: 'byok'
 			provider: ByokProvider
-			apiKey: string
+			/** Null when the org's Cloudflare AI Gateway holds the provider keys and only its token is sent. */
+			apiKey: string | null
+			gatewayToken?: string | null
 			gatewayId?: string | null
 			baseUrl?: string | null
 	  }
+
+export type OwnKeyLeg = Extract<ByokLeg, { kind: 'byok' }>
 
 /**
  * Resolves one model leg. Non-BYOK models are credits. A BYOK model fails closed: any state
@@ -105,6 +116,7 @@ export async function resolveByokLeg(modelId: string, lookup: ByokKeyLookup): Pr
 		kind: 'byok',
 		provider,
 		apiKey: state.apiKey,
+		...(state.gatewayToken ? { gatewayToken: state.gatewayToken } : {}),
 		...(state.gatewayId ? { gatewayId: state.gatewayId } : {}),
 		...(state.baseUrl ? { baseUrl: state.baseUrl } : {}),
 	}
@@ -122,32 +134,57 @@ export function vendorModelId(modelId: string): string {
 }
 
 /**
+ * The settings every vendor client of a leg shares: its key, its base URL and, for the org's own Cloudflare AI
+ * Gateway, the gateway token. A leg with no provider key sends no credential of the vendor's: the clients insist
+ * on a key, and AI Gateway would take a placeholder for the provider's own.
+ */
+export function vendorClientSettings(options: {
+	leg: Pick<OwnKeyLeg, 'apiKey' | 'gatewayToken' | 'baseUrl'>
+	/** Replaced in tests; production uses the global `fetch`. */
+	fetch?: typeof fetch
+}) {
+	const { apiKey, gatewayToken } = options.leg
+	const baseURL = options.leg.baseUrl?.trim()
+	const send = options.fetch ?? ((input, init) => fetch(input, init))
+	const withoutKey: typeof fetch = (input, init) => {
+		const headers = new Headers(init?.headers)
+		for (const name of ['authorization', 'x-api-key', 'x-goog-api-key']) headers.delete(name)
+		return send(input, { ...init, headers })
+	}
+	return {
+		apiKey: apiKey ?? 'held-by-the-gateway',
+		...(baseURL && { baseURL }),
+		headers: cloudflareGatewayHeaders({ baseUrl: baseURL, gatewayToken }),
+		...(apiKey === null ? { fetch: withoutKey } : options.fetch && { fetch: options.fetch }),
+	}
+}
+
+/**
  * Builds the vendor provider model for a BYOK leg. The apiKey lives only in this object for
  * the turn; it is never logged, stored, or returned to a client.
  */
-export function buildVendorModel(
-	provider: ByokProvider,
-	modelId: string,
-	apiKey: string,
-	baseUrl?: string | null,
-): LanguageModelV4 {
+export function buildVendorModel(options: {
+	modelId: string
+	leg: Omit<OwnKeyLeg, 'kind'>
+	fetch?: typeof fetch
+}): LanguageModelV4 {
+	const { modelId, leg } = options
+	const { provider, baseUrl } = leg
 	const id = vendorModelId(modelId)
-	const customBaseUrl = baseUrl?.trim() || undefined
-	const endpoint = customBaseUrl && { baseURL: customBaseUrl }
-	switch (byokApiStyle({ provider, baseUrl: customBaseUrl })) {
+	const settings = vendorClientSettings(options)
+	switch (byokApiStyle({ provider, baseUrl })) {
 		case 'anthropic':
-			return createAnthropic({ apiKey, ...endpoint })(id)
+			return createAnthropic(settings)(id)
 		case 'openai':
-			return createOpenAI({ apiKey, ...endpoint })(id)
+			return createOpenAI(settings)(id)
 		case 'google':
-			return createGoogleGenerativeAI({ apiKey, ...endpoint })(id)
+			return createGoogleGenerativeAI(settings)(id)
 		case 'openai-compatible':
-			// MiniMax and every provider or gateway of the org's own: chat completions at its base URL.
+			// MiniMax and every provider or gateway of the org's own: chat completions at its base URL. A Cloudflare
+			// AI Gateway's unified endpoint reads the provider from the id (`anthropic/claude-x`).
 			return createOpenAI({
-				apiKey,
-				...(provider === 'minimax'
-					? { baseURL: customBaseUrl ?? DEFAULT_MINIMAX_BASE_URL }
-					: endpoint),
+				...(provider === 'minimax' && { baseURL: DEFAULT_MINIMAX_BASE_URL }),
+				...settings,
 			}).chat(id)
 	}
 }

@@ -62,8 +62,12 @@ private struct HareCommands: Commands {
 				.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command, .control])
 			}
 			if !model.orgs.isEmpty { Divider() }
-			Button("Sign Out") { Task { await model.signOut() } }
-				.disabled(!model.isSignedIn)
+			if model.isDemoMode {
+				Button("Exit Demo") { model.exitDemoMode() }
+			} else {
+				Button("Sign Out") { Task { await model.signOut() } }
+					.disabled(!model.isSignedIn)
+			}
 		}
 	}
 }

@@ -6,13 +6,21 @@ import * as z from 'zod'
 import {
 	addOrgProviderKeyOp,
 	AddOrgProviderKeyBody,
+	checkProviderConnectionOp,
 	deleteOrgProviderKeyOp,
 	listOrgProviderKeysOp,
+	listOrgProviderModelsOp,
 	rotateOrgProviderKeyOp,
 	testOrgProviderKeyOp,
 } from './byok'
 import { getActivityOp } from './activity'
-import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
+import {
+	createAgentOp,
+	listAgentsOp,
+	newAgentOptionsOp,
+	SetAgentPausedBody,
+	setAgentPausedOp,
+} from './agents'
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 import {
 	acceptInviteOp,
@@ -30,6 +38,7 @@ import {
 	setMcpServerSecretOp,
 } from './mcp-secrets'
 import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
+import { searchOpenApiOp, SearchOpenApiQuery } from './openapi-search'
 import {
 	invoke,
 	type Operation,
@@ -190,6 +199,14 @@ export function createApi(deps: ApiDeps) {
 	const list = opRoute(deps, listAgentsOp, { hasBody: false })
 	const options = opRoute(deps, newAgentOptionsOp, { hasBody: false })
 	const create = opRoute(deps, createAgentOp, { hasBody: true })
+	const setPaused = opRoute(deps, setAgentPausedOp, {
+		hasBody: true,
+		bodySchema: SetAgentPausedBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			agentId: params.agentId,
+		}),
+	})
 	const agentSettings = opRoute(deps, getAgentSettingsOp, {
 		hasBody: false,
 		input: (params) => ({ agentId: params.agentId }),
@@ -305,6 +322,19 @@ export function createApi(deps: ApiDeps) {
 		}),
 	})
 	const byokTest = opRoute(deps, testOrgProviderKeyOp, {
+		hasBody: false,
+		input: (params) => ({ orgId: params.orgId, provider: params.provider }),
+	})
+	const byokCheck = opRoute(deps, checkProviderConnectionOp, {
+		hasBody: true,
+		bodySchema: AddOrgProviderKeyBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			orgId: params.orgId,
+			provider: params.provider,
+		}),
+	})
+	const byokModels = opRoute(deps, listOrgProviderModelsOp, {
 		hasBody: false,
 		input: (params) => ({ orgId: params.orgId, provider: params.provider }),
 	})
@@ -429,6 +459,21 @@ export function createApi(deps: ApiDeps) {
 		hasBody: true,
 		bodySchema: ReportMessageInput,
 	})
+	const openApiDeps: ApiDeps = deps.getOpenApiSpec
+		? deps
+		: { ...deps, getOpenApiSpec: getHareOpenApiSpec }
+	const searchOpenApiQuerySchema = z.object({
+		query: SearchOpenApiQuery.shape.query,
+		method: SearchOpenApiQuery.shape.method,
+		pathPrefix: SearchOpenApiQuery.shape.pathPrefix,
+		includeSchemas: z.coerce.boolean().optional(),
+		limit: z.coerce.number().int().min(1).max(50).optional(),
+	})
+	const searchOpenApi = opRoute(openApiDeps, searchOpenApiOp, {
+		hasBody: false,
+		querySchema: searchOpenApiQuerySchema,
+		input: (_params, _body, query) => searchOpenApiQuerySchema.parse(query),
+	})
 
 	return new Elysia({ prefix: '/api/v1', aot: false, adapter: CloudflareAdapter })
 		.use(
@@ -481,10 +526,12 @@ export function createApi(deps: ApiDeps) {
 		.delete('/me', deleteAccount.handler, deleteAccount.hook)
 		.get('/landing', landing.handler, landing.hook)
 		.get('/sign-in-config', signInConfig.handler, signInConfig.hook)
+		.get('/openapi/search', searchOpenApi.handler, searchOpenApi.hook)
 		.post('/agents/:agentId/connect-token', connectToken.handler, connectToken.hook)
 		.get('/orgs/:orgId/agents', list.handler, list.hook)
 		.get('/orgs/:orgId/agents/options', options.handler, options.hook)
 		.post('/orgs/:orgId/agents', create.handler, create.hook)
+		.put('/orgs/:orgId/agents/:agentId/paused', setPaused.handler, setPaused.hook)
 		.get('/orgs/:orgId/agents/:agentId/settings', agentSettings.handler, agentSettings.hook)
 		.get('/orgs/:orgId/agents/:agentId/definition', agentDefinition.handler, agentDefinition.hook)
 		.get(
@@ -543,6 +590,8 @@ export function createApi(deps: ApiDeps) {
 		.put('/orgs/:orgId/provider-keys/:provider', byokAdd.handler, byokAdd.hook)
 		.post('/orgs/:orgId/provider-keys/:provider/rotate', byokRotate.handler, byokRotate.hook)
 		.post('/orgs/:orgId/provider-keys/:provider/test', byokTest.handler, byokTest.hook)
+		.post('/orgs/:orgId/provider-keys/:provider/check', byokCheck.handler, byokCheck.hook)
+		.get('/orgs/:orgId/provider-keys/:provider/models', byokModels.handler, byokModels.hook)
 		.delete('/orgs/:orgId/provider-keys/:provider', byokDelete.handler, byokDelete.hook)
 		.get('/orgs/:orgId/agents/:agentId/webhook', getWebhook.handler, getWebhook.hook)
 		.post('/orgs/:orgId/agents/:agentId/webhook', rotateWebhook.handler, rotateWebhook.hook)
@@ -642,3 +691,24 @@ export function createApi(deps: ApiDeps) {
 }
 
 export type Api = ReturnType<typeof createApi>
+
+let cachedOpenApiSpecPromise: Promise<Record<string, unknown>> | null = null
+
+/** Returns Hare's generated OpenAPI 3.x document, cached per isolate. */
+export function getHareOpenApiSpec(): Promise<Record<string, unknown>> {
+	if (!cachedOpenApiSpecPromise) {
+		cachedOpenApiSpecPromise = (async () => {
+			const api = createApi({
+				db: {} as never,
+				principal: async () => null,
+			})
+			const res = await api.handle(new Request('https://hare.local/api/v1/openapi/json'))
+			if (!res.ok) {
+				cachedOpenApiSpecPromise = null
+				throw new Error(`Failed to generate OpenAPI spec: HTTP ${res.status}`)
+			}
+			return (await res.json()) as Record<string, unknown>
+		})()
+	}
+	return cachedOpenApiSpecPromise
+}

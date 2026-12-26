@@ -66,17 +66,23 @@ describe('connectToken', () => {
 		await expect(issue(stranger.headers, agentId)).rejects.toMatchObject({ statusCode: 404 })
 	})
 
-	it('refuses a suspended agent or org, and an org without credit', async () => {
+	it('refuses a paused agent, a suspended org and an org without credit', async () => {
 		const a = await ownerWithAgent('suspended-agent@example.com')
 		await db.update(agents).set({ status: 'suspended' }).where(eq(agents.id, a.agentId))
-		await expect(issue(a.headers, a.agentId)).rejects.toMatchObject({ statusCode: 403 })
+		await expect(issue(a.headers, a.agentId)).rejects.toMatchObject({
+			statusCode: 403,
+			message: 'This agent is paused.',
+		})
 
 		const b = await ownerWithAgent('suspended-org@example.com')
 		await db
 			.update(orgBilling)
 			.set({ status: 'suspended' })
 			.where(eq(orgBilling.organizationId, b.organizationId))
-		await expect(issue(b.headers, b.agentId)).rejects.toMatchObject({ statusCode: 403 })
+		await expect(issue(b.headers, b.agentId)).rejects.toMatchObject({
+			statusCode: 403,
+			message: 'This organization is suspended.',
+		})
 
 		const c = await ownerWithAgent('broke@example.com', 0)
 		await expect(issue(c.headers, c.agentId)).rejects.toMatchObject({ statusCode: 402 })

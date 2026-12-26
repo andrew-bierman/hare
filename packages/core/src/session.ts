@@ -24,7 +24,7 @@ import { and, asc, eq, inArray, notExists } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import { promoteSuccessor } from './members'
-import { defineOperation, OperationError } from './operation'
+import { assertOrganizationScope, defineOperation, OperationError } from './operation'
 import {
 	AgentIdInput,
 	type LandingData,
@@ -249,36 +249,28 @@ export const createConnectTokenOp = defineOperation({
 		if (!ctx.signConnectToken) {
 			throw new Error('signConnectToken dependency is not configured.')
 		}
-		let organizationId = ctx.principal.activeOrganizationId ?? undefined
-		if (!organizationId) {
-			const [agentRow] = await ctx.db
-				.select({ organizationId: agents.organizationId })
-				.from(agents)
-				.where(eq(agents.id, input.agentId))
-				.limit(1)
-			if (!agentRow) throw new OperationError('NOT_FOUND', 'No such agent in this organization.')
-			const [membership] = await ctx.db
-				.select({ role: member.role })
-				.from(member)
-				.where(
-					and(
-						eq(member.userId, ctx.principal.user.id),
-						eq(member.organizationId, agentRow.organizationId),
-					),
-				)
-				.limit(1)
-			if (!membership) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
-			organizationId = agentRow.organizationId
-		} else {
-			const [membership] = await ctx.db
-				.select({ role: member.role })
-				.from(member)
-				.where(
-					and(eq(member.userId, ctx.principal.user.id), eq(member.organizationId, organizationId)),
-				)
-				.limit(1)
-			if (!membership) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		const [agentRow] = await ctx.db
+			.select({ organizationId: agents.organizationId })
+			.from(agents)
+			.where(eq(agents.id, input.agentId))
+			.limit(1)
+		if (!agentRow) throw new OperationError('NOT_FOUND', 'No such agent in this organization.')
+		if (
+			ctx.principal.activeOrganizationId &&
+			agentRow.organizationId !== ctx.principal.activeOrganizationId
+		) {
+			throw new OperationError('NOT_FOUND', 'No such agent in this organization.')
 		}
+		const organizationId = agentRow.organizationId
+		assertOrganizationScope(ctx.principal, organizationId)
+		const [membership] = await ctx.db
+			.select({ role: member.role })
+			.from(member)
+			.where(
+				and(eq(member.userId, ctx.principal.user.id), eq(member.organizationId, organizationId)),
+			)
+			.limit(1)
+		if (!membership) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
 		return ctx.signConnectToken({
 			userId: ctx.principal.user.id,
 			organizationId,

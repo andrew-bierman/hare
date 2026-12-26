@@ -137,6 +137,38 @@ describe('sessions of someone who is no longer a member', () => {
 		expect((await send({ as: guest, method: 'GET', path: '/' })).status).toBe(200)
 	})
 
+	it.each(['leave', 'remove-member'])(
+		'should give a person a new organization when %s ends their only membership',
+		async (action) => {
+			const founder = await person('founder')
+			const heir = await person('heir')
+			const heirRow = await joinAndSwitch(founder, heir)
+			const { organizationId } = founder
+			const promoted = await send({
+				as: founder,
+				method: 'POST',
+				path: '/api/auth/organization/update-member-role',
+				body: { organizationId, memberId: heirRow.id, role: 'owner' },
+			})
+			expect(promoted.status).toBe(200)
+			const [founderRow] = await memberships(organizationId, founder.user.id)
+			const ended = await send({
+				as: action === 'leave' ? founder : heir,
+				method: 'POST',
+				path: `/api/auth/organization/${action}`,
+				body: { organizationId, memberIdOrEmail: founderRow?.id },
+			})
+			expect(ended.status).toBe(200)
+
+			const active = await activeOrg(founder)
+			expect(active).toBeTruthy()
+			expect(active).not.toBe(organizationId)
+			const [row] = await memberships(active ?? '', founder.user.id)
+			expect(row?.role).toBe('owner')
+			expect(await activeOrg(heir)).toBe(organizationId)
+		},
+	)
+
 	it('should return the other members to their own organization when an org is deleted', async () => {
 		const owner = await person('owner')
 		const guest = await person('guest')

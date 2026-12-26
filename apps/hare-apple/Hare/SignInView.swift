@@ -49,6 +49,13 @@ struct SignInView: View {
 				.buttonStyle(.borderedProminent)
 				.controlSize(.large)
 				.disabled(model.isSigningIn)
+
+				Button("Try Demo") {
+					Task { await model.enterDemoMode() }
+				}
+				.buttonStyle(.bordered)
+				.disabled(model.isSigningIn)
+				.accessibilityIdentifier("tryDemoButton")
 			}
 			VStack(spacing: 6) {
 				Text(
@@ -63,6 +70,8 @@ struct SignInView: View {
 			.padding(.top, 8)
 			.frame(maxWidth: 360)
 		}
+		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+		.frame(maxWidth: .infinity)
 	}
 }
 

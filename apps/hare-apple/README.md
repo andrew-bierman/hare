@@ -33,6 +33,27 @@ Agent settings are laid out by the server (`settings-layout.ts`). `SettingsArran
 instructions and the model first and moves tuning into "Advanced" disclosure groups. It only moves elements, so
 a field it doesn't know stays where the server put it and a save sends the whole definition.
 
+### Large displays, iPhone Duo and folds
+
+Layout follows the width SwiftUI proposes and the current size classes, never device checks, orientation or global
+screen bounds. On iOS, `AppTabView` uses `TabView` with `.sidebarAdaptable` so compact iPhone keeps its Home, Agents
+and Account tabs while iPad and a wide or unfolded Duo show a sidebar that also lists Members and Usage. Home and
+Agents sit in `AgentSplitView`, a `NavigationSplitView` that collapses to a single pushed column on compact width
+and shows the list beside the chat on regular width; the Mac uses `AppSplitView`. Folding to compact returns to
+the list and unfolding restores the selected chat.
+
+`HareKit`'s `AdaptiveLayoutMetrics` / `makeLayoutMetrics(width:widthClass:isAccessibilitySize:)` holds the shared
+layout math, with unit tests in `HareKit/Tests/HareKitTests/AdaptiveLayoutMetricsTests.swift`. Long lists, forms
+and sign-in content (Home, Agents, Account, Members/Usage, Sign-in, agent settings and Memory) cap their readable
+measure at 700pt and center on wide screens; `ConnectedAppsView` reflows its server rows into a two-column,
+row-major grid once two readable columns and their gutter fit (280pt minimum per row, leaving room for list insets). Compact width and accessibility Dynamic Type sizes
+always stay in one column, and controls remain reachable on compact iPhones. Safe areas around folds and camera
+regions are left to the system containers and directional safe areas rather than measured and re-applied.
+
+`HareUITests` keeps the compact-width flows and adds regular-width coverage in `AdaptiveLayoutUITests.swift`
+(Home sections, org pages, Connected Apps actions and agent settings). Regular-width tests skip on compact
+iPhones; the other UI test files skip on regular width.
+
 Voice (S3) is `agents/voice` protocol v1 on a second socket to the same agent, with its own connect token.
 The call button shows only when `getSettings` says the agent's voice is on. `VoiceSession` sends the
 microphone as PCM16 mono 16 kHz (`AVAudioEngine` with voice processing for echo cancellation, and the
@@ -108,7 +129,8 @@ xcodebuild -project Hare.xcodeproj -scheme HareTV -jobs 3 -derivedDataPath ~/.ca
 ```
 
 `HareUITests` launches the Debug build on sample data with `-HareStubData YES`; CI runs it on an iPhone
-simulator, an iPad simulator and the Mac; a test for the other layout skips itself.
+simulator, an iPad simulator and the Mac. A test for the other layout skips itself: `SplitViewUITests` covers the
+side-by-side layout on the iPad and the Mac, and `AdaptiveLayoutUITests` the iPad's wide pages.
 Add `-HareStubMcpServers YES` for connected apps in each state, `-HareStubThread YES` for a sample thread,
 `-HareStubDeleteAccountFails YES` to have account deletion refused, `-HareStubFirstReplyFails YES` to have the first
 reply fail, or `-HareStubActivity sample` for a busy week on Home (`unsupported` acts as a server without the activity
