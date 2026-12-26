@@ -144,6 +144,20 @@ describe('BYOK key form helpers', () => {
 		expect(html).toContain('Hare does not bill model usage that runs on them')
 	})
 
+	it('separates a connection (gateway or key) from a custom model on the add form', () => {
+		const html = render({})
+		expect(html).toContain('>Provider key or custom gateway</button>')
+		expect(html).not.toContain('Another provider or gateway')
+		expect(html).toContain('This adds a connection')
+		expect(html).toContain('It does not choose a model')
+		expect(html).toContain('a custom model is any model ID you then type')
+		expect(html).toContain('Custom gateway presets:')
+		// The Cloudflare form says the same, without the other form's URL field.
+		const cloudflare = render({ form: cloudflareKeyForm([]) })
+		expect(cloudflare).toContain('This adds a connection')
+		expect(cloudflare).toContain('is a custom model you')
+	})
+
 	it('says what a key test found, with the provider’s reason', () => {
 		expect(byokTestFeedback('openai', { ok: true })).toEqual({
 			kind: 'success',
@@ -221,7 +235,7 @@ describe('BYOK key form helpers', () => {
 		expect(html).toContain('Delete')
 		expect(html).toContain('minimax')
 		expect(html).toContain('Gateway ID (optional)')
-		expect(html).toContain('Base URL (optional)')
+		expect(html).toContain('Custom gateway URL (optional)')
 	})
 })
 
@@ -588,11 +602,31 @@ describe('voice model pickers', () => {
 			)
 
 		const noSlash = renderList({ kind: 'tts', initialSearch: 'gpt-4o-mini-tts' })
-		expect(noSlash).toContain('Search catalog or type provider/model...')
+		expect(noSlash).toContain('Search models or type a custom provider/model ID...')
 		expect(noSlash).toContain('&lt;provider&gt;/&lt;model&gt;')
 		expect(noSlash).toContain('openai/gpt-4o-mini-tts')
 		expect(noSlash).toContain('OpenAI, OpenAI-compatible, or Google keys')
 		expect(noSlash).toContain('/compat')
+
+		const typedChat = renderList({
+			kind: 'chat',
+			initialSearch: 'mistral/unlisted-model',
+			keys: [savedKey({ provider: 'mistral' })],
+		})
+		expect(typedChat).toContain('Custom model (what you typed)')
+		expect(typedChat).toContain('Use custom model: mistral/unlisted-model')
+		expect(typedChat).toContain('Custom model, runs on your provider key (BYOK)')
+		expect(typedChat).toContain('That is a custom model.')
+
+		const onGateway = renderList({
+			kind: 'chat',
+			initialSearch: 'mistral/unlisted-model',
+			keys: [savedKey({ provider: 'cfgateway', baseUrl: UNIFIED })],
+		})
+		expect(onGateway).toContain('Custom model, routed through your Cloudflare AI Gateway')
+
+		const noKeys = renderList({ kind: 'chat' })
+		expect(noKeys).toContain('add one under Provider keys (BYOK) on the Usage page')
 
 		const unsupported = renderList({
 			kind: 'tts',
