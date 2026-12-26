@@ -1,6 +1,14 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { createAgent, expect, GATED_WORKFLOW, saveWorkflows, test } from './fixtures'
+import {
+	agentPath,
+	callApi,
+	createAgent,
+	expect,
+	GATED_WORKFLOW,
+	saveWorkflows,
+	test,
+} from './fixtures'
 import { adminMember } from './seed'
 
 // The E2E CI job installs Chromium only, so the iPhone viewport size (same as devices['iPhone 13'])
@@ -128,6 +136,30 @@ test.describe('accessibility', () => {
 			await scan(page, `workflow run ${vp.name}`)
 		})
 	}
+
+	test('a paused agent and a member menu have no serious or critical violations', async ({
+		page,
+		member,
+	}) => {
+		const agentId = await createAgent(page)
+		const paused = await callApi({
+			request: page.request,
+			method: 'PUT',
+			path: `${await agentPath(page, agentId)}/paused`,
+			data: { paused: true },
+		})
+		expect(paused.status).toBe(200)
+		await page.goto(`/chat/${agentId}`)
+		await expect(page.getByText('This agent is paused')).toBeVisible()
+		await scan(page, 'paused chat')
+		await page.goto(`/settings/${agentId}`)
+		await expect(page.getByText('This agent is paused')).toBeVisible()
+		await scan(page, 'paused settings')
+		await page.goto('/members')
+		await page.getByRole('button', { name: `Actions for ${member.user.name}` }).click()
+		await expect(page.getByRole('menuitem', { name: 'Leave organization' })).toBeVisible()
+		await scan(page, 'member menu')
+	})
 
 	test('admin route has no serious or critical violations', async ({ page, context }) => {
 		const admin = await adminMember()

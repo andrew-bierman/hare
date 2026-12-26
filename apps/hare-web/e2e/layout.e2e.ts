@@ -1,6 +1,15 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import type { Locator, Page, TestInfo } from '@playwright/test'
-import { createAgent, expect, GATED_WORKFLOW, openSidebar, saveWorkflows, test } from './fixtures'
+import {
+	agentPath,
+	callApi,
+	createAgent,
+	expect,
+	GATED_WORKFLOW,
+	openSidebar,
+	saveWorkflows,
+	test,
+} from './fixtures'
 
 // Every signed-in screen must fit its viewport: no sideways scroll and no element sticking out. Also
 // saves a screenshot per screen and width (attached to the report) so layouts can be looked at.
@@ -318,6 +327,34 @@ test.describe('layout fits every viewport', () => {
 				await check(page, testInfo, `workflow-editor-${width}-${colorScheme}`)
 			})
 		}
+
+	test('the paused chat and its settings fit, light and dark', async ({
+		page,
+		member: _,
+	}, testInfo) => {
+		const agentId = await createAgent(page, 'Assistant', 'Paused layout check')
+		const paused = await callApi({
+			request: page.request,
+			method: 'PUT',
+			path: `${await agentPath(page, agentId)}/paused`,
+			data: { paused: true },
+		})
+		expect(paused.status).toBe(200)
+		for (const colorScheme of ['light', 'dark'] as const) {
+			await page.emulateMedia({ colorScheme })
+			for (const width of [390, 768, 1440]) {
+				await page.setViewportSize({ width, height: 900 })
+				for (const [name, path] of [
+					['paused-chat', `/chat/${agentId}`],
+					['paused-settings', `/settings/${agentId}`],
+				] as const) {
+					await page.goto(path)
+					await expect(page.getByText('This agent is paused')).toBeVisible()
+					await check(page, testInfo, `${name}-${width}-${colorScheme}`)
+				}
+			}
+		}
+	})
 
 	test('settings tabs do not overflow or overlap at 390px', async ({
 		page,

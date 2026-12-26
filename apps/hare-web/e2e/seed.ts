@@ -26,7 +26,7 @@ const E2E_STATE = '.wrangler/e2e'
 const POOL = `${E2E_STATE}/members.json`
 const CLAIMS = `${E2E_STATE}/claims`
 /** Members a run may claim: every test in both projects, retries and invitees, with room to spare. */
-const POOL_SIZE = 220
+const POOL_SIZE = 260
 /** How many agents the crowded member's org holds, for the long-list scroll check. */
 export const CROWDED_AGENTS = 30
 
