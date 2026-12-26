@@ -51,9 +51,8 @@ final class SplitViewUITests: XCTestCase {
 		XCTAssertTrue(waitForEnabled(send), "Send should enable once there is a message")
 		select(send)
 
-		let reply = app.descendants(matching: .any)
-			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello from the", "Hello from the"))
-			.firstMatch
+		// Looked up by name: a Mac has numeric values, and XCTest hangs when a CONTAINS predicate meets one.
+		let reply = app.descendants(matching: .any)["Hello from the stub agent."].firstMatch
 		XCTAssertTrue(reply.waitForExistence(timeout: 10), "The reply should arrive in the thread")
 		XCTAssertTrue(agentRow("Notes", in: app).exists, "The agent list should stay beside the chat")
 	}
@@ -126,11 +125,12 @@ private func openAgentBesideList(
 	XCTAssertTrue(row.waitForExistence(timeout: 10), "\(name) should be listed", file: file, line: line)
 	select(row)
 	#if os(macOS)
-		let title = app.windows.matching(NSPredicate(format: "title == %@", name)).firstMatch
+		// A Mac window keeps the list's title, so the empty thread says whose chat this is.
+		let opened = app.staticTexts["Start Talking to \(name)"]
 	#else
-		let title = app.navigationBars[name]
+		let opened = app.navigationBars[name]
 	#endif
-	XCTAssertTrue(title.waitForExistence(timeout: 10), "\(name)'s chat should open", file: file, line: line)
+	XCTAssertTrue(opened.waitForExistence(timeout: 10), "\(name)'s chat should open", file: file, line: line)
 }
 
 /// One page of the settings' segmented picker, which macOS exposes as radio buttons.
@@ -146,6 +146,13 @@ private func settingsPage(_ title: String, in app: XCUIApplication) -> XCUIEleme
 @MainActor
 private func switchLabeled(_ label: String, in app: XCUIApplication) -> XCUIElement {
 	let toggle = app.switches[label]
-	if toggle.waitForExistence(timeout: 4) { return toggle }
-	return app.checkBoxes[label]
+	#if os(macOS)
+		// A Mac form exposes the label as text beside an unnamed switch, so take the switch on the same line.
+		let text = app.staticTexts[label].firstMatch
+		if text.waitForExistence(timeout: 8) {
+			let line = text.frame
+			return app.switches.allElementsBoundByIndex.first { abs($0.frame.midY - line.midY) < line.height } ?? toggle
+		}
+	#endif
+	return toggle
 }
