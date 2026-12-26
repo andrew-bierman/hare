@@ -72,13 +72,13 @@ struct AppTabView: View {
 				AccountTab()
 			}
 		}
-		.tabViewStyle(.sidebarAdaptable)
-		.sidebarFirstTabBarPlacement()
-		// System tab-sidebar header; the compact tab bar ignores it.
-		.tabViewSidebarHeader {
-			Text("Hare").font(.headline)
-		}
 		#if os(iOS)
+			.tabViewStyle(.sidebarAdaptable)
+			.sidebarFirstTabBarPlacement()
+			// System tab-sidebar header; the compact tab bar ignores it.
+			.tabViewSidebarHeader {
+				Text("Hare").font(.headline)
+			}
 			.onChange(of: model.selectedAgentID) { _, agentID in
 				// An agent selected from outside the lists needs a tab that shows its chat.
 				if agentID != nil, !currentTab.listsAgents, sizeClass != .compact {
@@ -166,10 +166,6 @@ private struct AccountTab: View {
 				self
 			}
 		}
-	}
-#else
-	extension View {
-		func sidebarFirstTabBarPlacement() -> some View { self }
 	}
 #endif
 

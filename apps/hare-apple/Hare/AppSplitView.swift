@@ -139,22 +139,20 @@ struct AgentSplitView<Content: View>: View {
 		#endif
 	}
 
-	/// Compact rows are plain links whose destination is registered by `agentDestination(when:)`; regular
-	/// rows drive the detail column through the model's selection instead.
-	private var listSelection: Binding<Agent.ID?>? {
-		guard !isCompact else { return nil }
-		return Binding(
-			get: { model.selectedAgentID },
-			set: { model.selectedAgentID = $0 }
-		)
-	}
-
 	var body: some View {
-		NavigationSplitView(
+		// Compact rows are plain links whose destination is registered by `agentDestination(when:)`;
+		// regular rows drive the detail column through the model's selection instead.
+		let selection: Binding<Agent.ID?>? = isCompact
+			? nil
+			: Binding(
+				get: { model.selectedAgentID },
+				set: { model.selectedAgentID = $0 }
+			)
+		return NavigationSplitView(
 			columnVisibility: $columnVisibility,
 			preferredCompactColumn: $preferredCompactColumn
 		) {
-			list(listSelection)
+			list(selection)
 				.agentDestination(when: isCompact)
 				.navigationSplitViewColumnWidth(min: 280, ideal: 320)
 		} detail: {

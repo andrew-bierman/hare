@@ -379,7 +379,7 @@ check(
 check(
     "AgentSplitView drops list selection on compact and pushes through agentDestination",
     bool(
-        re.search(r"guard\s*!\s*isCompact\s+else\s*\{\s*return\s+nil\s*\}", agent_code)
+        re.search(r"let\s+selection\s*:\s*Binding<Agent\.ID\?>\?\s*=\s*isCompact\s*\?\s*nil", agent_code)
         and "agentDestination(when: isCompact)" in agent_code
         and re.search(r"if\s+newValue\s*==\s*\.compact\s*\{\s*preferredCompactColumn\s*=\s*\.sidebar\s*\}", agent_code)
     ),
