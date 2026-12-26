@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// Readable measure for long-form markdown text on wide displays; narrow widths are unaffected.
-private enum MarkdownLayoutMetrics {
-	static let readableWidth: CGFloat = 700
-}
-
 /// Renders markdown with block-level structure (fenced code blocks, headings, lists, blockquotes,
 /// and paragraphs) using stock SwiftUI views.
 struct MarkdownBlockView: View {
@@ -20,14 +15,12 @@ struct MarkdownBlockView: View {
 					Text(attributed)
 						.textSelection(.enabled)
 						.fixedSize(horizontal: false, vertical: true)
-						.frame(maxWidth: MarkdownLayoutMetrics.readableWidth, alignment: .leading)
 						.accessibilityLabel(String(attributed.characters))
 				case .heading(let level, let content):
 					Text(Self.inlineMarkdown(content))
 						.font(Self.headingFont(for: level))
 						.textSelection(.enabled)
 						.fixedSize(horizontal: false, vertical: true)
-						.frame(maxWidth: MarkdownLayoutMetrics.readableWidth, alignment: .leading)
 						.padding(.top, level <= 2 ? 4 : 2)
 				case .codeBlock(let language, let code):
 					CodeBlockView(language: language, code: code)
@@ -42,7 +35,6 @@ struct MarkdownBlockView: View {
 							.fixedSize(horizontal: false, vertical: true)
 					}
 					.padding(.vertical, 2)
-					.frame(maxWidth: MarkdownLayoutMetrics.readableWidth, alignment: .leading)
 				case .listItem(let marker, let content):
 					HStack(alignment: .firstTextBaseline, spacing: 6) {
 						Text(marker)
@@ -52,7 +44,6 @@ struct MarkdownBlockView: View {
 							.textSelection(.enabled)
 							.fixedSize(horizontal: false, vertical: true)
 					}
-					.frame(maxWidth: MarkdownLayoutMetrics.readableWidth, alignment: .leading)
 				}
 			}
 		}
@@ -133,7 +124,7 @@ private struct MarkdownBlock: Identifiable {
 	let kind: Kind
 }
 
-	extension MarkdownBlockView {
+extension MarkdownBlockView {
 	fileprivate static func parse(_ text: String) -> [MarkdownBlock] {
 		let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
 		var blocks: [MarkdownBlock] = []
