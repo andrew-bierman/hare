@@ -56,6 +56,7 @@ Hare is a hosted AI agent platform on Cloudflare Workers, Durable Objects, and t
 - Landing refresh: TestFlight badge, sub-agents, live model catalog (#433)
 - Server query cache is sent to the browser, fixing hydration mismatches on every prefetched page (#438)
 - Layout test at phone, tablet and desktop widths, and fixes for the overflows it found (#439)
+- Workflow screens: build workflows in the agent's settings; run, watch, approve and cancel them on their own page; a push notification when an approval waits
 
 ### Native app (iOS/macOS)
 - Scaffolded universal SwiftUI app (`apps/hare-apple`) and `HareKit` — S1 (#370)
@@ -80,7 +81,6 @@ Hare is a hosted AI agent platform on Cloudflare Workers, Durable Objects, and t
 
 ## In progress
 
-- **Workflow screens** — Build, run, watch and approve workflows in the web app, with a notification when a step waits
 - **People and agent controls** — Change roles, remove members, leave an organization, and pause an agent
 - **D5** — Delete the legacy `hare` Worker (manual, after confirming nothing points at it)
 
