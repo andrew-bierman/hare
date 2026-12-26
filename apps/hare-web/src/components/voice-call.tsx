@@ -513,7 +513,7 @@ function CallControl({
 					size="sm"
 					disabled={isOtherCall}
 					aria-label="Select microphone"
-					className="hidden max-w-44 sm:inline-flex"
+					className="hidden max-w-28 sm:inline-flex lg:max-w-44"
 				>
 					<MicIcon className="size-3.5 shrink-0 text-muted-foreground" />
 					<MicSelectorValue className="truncate" />
