@@ -16,7 +16,8 @@ const triggers = (page: Page) =>
 	page.getByRole('region', { name: 'Schedules and webhooks', exact: true })
 
 /** The endpoint's "Last delivery" status, as saved now. */
-async function expectLastDelivery(page: Page, agentId: string, status: string) {
+async function expectLastDelivery(options: { page: Page; agentId: string; status: string }) {
+	const { page, agentId, status } = options
 	await openAutomations(page, agentId)
 	await expect(page.getByText(status, { exact: true })).toBeVisible()
 }
@@ -66,7 +67,7 @@ test('a signed webhook wakes the agent, and Home lists its run', async ({
 	const sent = await sendEvent({ request, url, secret, id: 'evt_first' })
 	expect(sent).toEqual({ status: 202, body: { ok: true, status: 'queued' } })
 
-	await expectLastDelivery(page, agentId, 'Accepted')
+	await expectLastDelivery({ page, agentId, status: 'Accepted' })
 	await page.goto(`/chat/${agentId}`)
 	await expect(thread(page).getByText('evt_first').first()).toBeVisible()
 	await expect(thread(page).getByText(REPLY, { exact: true })).toBeVisible()
@@ -87,7 +88,7 @@ test('a webhook refuses a forged signature and starts one run for a repeated eve
 
 	const forged = `whsec_${Buffer.from('not the key the page showed').toString('base64')}`
 	expect((await sendEvent({ request, url, secret: forged, id: 'evt_forged' })).status).toBe(401)
-	await expectLastDelivery(page, agentId, 'Rejected')
+	await expectLastDelivery({ page, agentId, status: 'Rejected' })
 
 	expect((await sendEvent({ request, url, secret, id: 'evt_once' })).status).toBe(202)
 	expect(await sendEvent({ request, url, secret, id: 'evt_once' })).toEqual({
@@ -117,7 +118,7 @@ test('rotating the webhook secret retires the old one', async ({ page, request, 
 	const next = await shown.inputValue()
 	expect((await sendEvent({ request, url, secret, id: 'evt_old_secret' })).status).toBe(401)
 	expect((await sendEvent({ request, url, secret: next, id: 'evt_new_secret' })).status).toBe(202)
-	await expectLastDelivery(page, agentId, 'Accepted')
+	await expectLastDelivery({ page, agentId, status: 'Accepted' })
 })
 
 test('a one-minute schedule fires by itself, and Home lists its run', async ({
