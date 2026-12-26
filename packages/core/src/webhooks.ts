@@ -142,7 +142,8 @@ export const createOrRotateWebhookEndpointOp = defineOperation({
 		const now = new Date(ctx.now?.() ?? Date.now())
 
 		if (existing) {
-			await ctx.db
+			// Deleted since it was read: there is no endpoint left to verify the new secret.
+			const rotated = await ctx.db
 				.update(agentWebhookEndpoints)
 				.set({
 					secretCiphertext: ciphertext,
@@ -155,6 +156,13 @@ export const createOrRotateWebhookEndpointOp = defineOperation({
 						eq(agentWebhookEndpoints.organizationId, orgId),
 					),
 				)
+				.returning({ id: agentWebhookEndpoints.id })
+			if (rotated.length === 0) {
+				throw new OperationError(
+					'CONFLICT',
+					'Someone else deleted this endpoint at the same time. Reload, then create it again.',
+				)
+			}
 		} else {
 			// One endpoint per agent: a concurrent create that lost must not hand out a secret nothing verifies.
 			const [created] = await ctx.db
