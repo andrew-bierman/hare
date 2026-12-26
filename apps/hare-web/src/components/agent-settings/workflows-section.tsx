@@ -31,7 +31,9 @@ import { problemNames, SettingsSection } from '../settings-groups'
 import {
 	firstMessage,
 	MoreOptions,
+	revalidate,
 	TextControl,
+	useOpenWithProblem,
 	useProblem,
 	type WorkflowFieldProps,
 } from './workflow-controls'
@@ -101,6 +103,7 @@ export function WorkflowsSection({
 							'workflows',
 							workflows.filter((_, at) => at !== i),
 						)
+						revalidate(form)
 					}}
 				/>
 			))}
@@ -160,10 +163,10 @@ function WorkflowCard({
 	onRemove: () => void
 }) {
 	const name = `workflows[${index}]` as const
-	const [open, setOpen] = useState(startOpen)
 	const rows = useRowKeys(workflow.steps.length)
 	const addRef = useRef<HTMLButtonElement>(null)
 	const hasProblem = useProblem(form, name) !== null
+	const [open, setOpen] = useOpenWithProblem({ startOpen, hasProblem })
 	const advancedProblem = useStore(form.store, (s) =>
 		problemNames(s.fieldMeta).some(
 			(n) => n === `${name}.description` || n === `${name}.maxConcurrency`,
@@ -172,12 +175,15 @@ function WorkflowCard({
 	const stepsProblem = useStore(form.store, (s) =>
 		firstMessage(s.fieldMeta[`${name}.steps`]?.errors ?? []),
 	)
-	const update = (next: Workflow) => form.setFieldValue(name, next)
+	const update = (next: Workflow) => {
+		form.setFieldValue(name, next)
+		revalidate(form)
+	}
 	const title = workflow.name || 'Untitled workflow'
 	const count = workflow.steps.length
 	return (
 		<Collapsible
-			open={open || hasProblem}
+			open={open}
 			onOpenChange={setOpen}
 			className="rounded-lg border"
 			role="group"
@@ -265,7 +271,9 @@ function WorkflowCard({
 												key={type}
 												onSelect={() => {
 													rows.add()
-													update(addStep({ workflow, type }))
+													form.setFieldValue(name, addStep({ workflow, type }))
+													// An empty new step is not a mistake yet, but it may have fixed one.
+													if (!form.state.isValid) revalidate(form)
 												}}
 											>
 												<Icon />

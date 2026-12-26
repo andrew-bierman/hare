@@ -17,6 +17,7 @@ import {
 } from '@/lib/workflow-edit'
 import { SwitchFieldView } from '../settings-fields'
 import {
+	revalidate,
 	type StepName,
 	TextControl,
 	useProblem,
@@ -42,7 +43,10 @@ export function ConditionFields({
 	const pathProblem = useProblem(form, `${name}.when.path`)
 	const valueProblem = useProblem(form, `${name}.when.value`)
 	const first = before.at(-1)
-	const setWhen = (next: WorkflowCondition | undefined) => form.setFieldValue(`${name}.when`, next)
+	const setWhen = (next: WorkflowCondition | undefined) => {
+		form.setFieldValue(`${name}.when`, next)
+		revalidate(form)
+	}
 	const stepIds = [...new Set([...before.map((s) => s.id), ...(when ? [when.step] : [])])]
 	return (
 		<>
@@ -96,7 +100,10 @@ export function ConditionFields({
 							onValueChange={(op) => {
 								const { value, ...rest } = when
 								const next = { ...rest, op: op as WorkflowCondition['op'] }
-								setWhen(op === 'exists' ? next : { ...next, value: value ?? '' })
+								// `null` is a value to compare with, not a missing one.
+								setWhen(
+									op === 'exists' ? next : { ...next, value: value === undefined ? '' : value },
+								)
 							}}
 						>
 							<SelectTrigger id={`${id}-op`} className="w-full">

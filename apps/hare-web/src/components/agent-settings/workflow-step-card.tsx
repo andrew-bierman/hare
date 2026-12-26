@@ -44,6 +44,7 @@ import { problemNames } from '../settings-groups'
 import { ConditionFields } from './workflow-condition-fields'
 import {
 	MoreOptions,
+	revalidate,
 	type StepName,
 	TextControl,
 	useProblem,
@@ -335,9 +336,10 @@ function AgentOptions({
 				<Select
 					value={step.agentId ?? OWN_AGENT}
 					disabled={disabled}
-					onValueChange={(next) =>
+					onValueChange={(next) => {
 						form.setFieldValue(`${name}.agentId`, next === OWN_AGENT ? undefined : next)
-					}
+						revalidate(form)
+					}}
 				>
 					<SelectTrigger
 						id={id}

@@ -25,6 +25,12 @@ export function firstMessage(errors: readonly unknown[]): string | null {
 	return typeof first === 'string' ? first : null
 }
 
+/**
+ * Checks the form again after writing a value no mounted field owns, such as a whole workflow: the form itself
+ * only does that for fields. Problems then appear and clear as they do while typing.
+ */
+export const revalidate = (form: SettingsForm) => void form.validate('change')
+
 /** A text box for a value the form does not hold as plain text. */
 export function TextControl({
 	label,
@@ -63,7 +69,14 @@ export function TextControl({
 	)
 }
 
-/** Less used options. It stays open while one of them needs fixing. */
+/** Open state of a group that a problem inside opens. It stays open once fixed, so the field being typed in stays. */
+export function useOpenWithProblem(options: { startOpen: boolean; hasProblem: boolean }) {
+	const [open, setOpen] = useState(options.startOpen)
+	if (options.hasProblem && !open) setOpen(true)
+	return [open, setOpen] as const
+}
+
+/** Less used options, opened when one of them needs fixing. */
 export function MoreOptions({
 	label,
 	hasProblem,
@@ -73,9 +86,9 @@ export function MoreOptions({
 	hasProblem: boolean
 	children: React.ReactNode
 }) {
-	const [open, setOpen] = useState(false)
+	const [open, setOpen] = useOpenWithProblem({ startOpen: false, hasProblem })
 	return (
-		<Collapsible open={open || hasProblem} onOpenChange={setOpen}>
+		<Collapsible open={open} onOpenChange={setOpen}>
 			<CollapsibleTrigger asChild>
 				<Button
 					type="button"
