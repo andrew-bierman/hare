@@ -1,0 +1,80 @@
+name: Hare Apple App Store Connect Submit
+
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Target platform(s) to update/submit in App Store Connect
+        required: true
+        default: ios
+        type: choice
+        options:
+          - ios
+          - macos
+          - both
+      status_only:
+        description: Only inspect and print App Store Connect status without mutating
+        required: true
+        default: false
+        type: boolean
+      upload_screenshots:
+        description: Upload framed screenshots for selected platform(s) to App Store Connect
+        required: true
+        default: false
+        type: boolean
+      submit_for_review:
+        description: Submit selected platform version(s) for App Review after uploading metadata
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  asc-submit:
+    name: Upload Metadata, Screenshots & Submit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Prepare ASC API Key & Run Submission
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+        run: |
+          for var in APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_API_KEY_BASE64; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required secret: $var"
+              exit 1
+            fi
+          done
+
+          umask 077
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+          printf '%s' "$APP_STORE_CONNECT_API_KEY_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          export ASC_KEY_PATH="$KEY_PATH"
+
+          ARGS=(--platforms "${{ inputs.platforms }}")
+          if [ "${{ inputs.status_only }}" = "true" ]; then
+            ARGS+=(--status-only)
+          fi
+          if [ "${{ inputs.upload_screenshots }}" = "true" ]; then
+            ARGS+=(--upload-screenshots)
+          fi
+          if [ "${{ inputs.submit_for_review }}" = "true" ]; then
+            ARGS+=(--submit)
+          fi
+
+          uv run --with pyjwt --with cryptography python apps/hare-apple/scripts/asc_submit.py "${ARGS[@]}"
+
+      - name: Clean up App Store Connect credentials
+        if: always()
+        run: rm -f "${ASC_KEY_PATH:-}"
