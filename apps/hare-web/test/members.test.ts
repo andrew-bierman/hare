@@ -10,6 +10,7 @@ import {
 	type Principal,
 	revokeInviteOp,
 } from '@hare/core'
+import type { OrgRole } from '@hare/core/schemas'
 import { createDb } from '@hare/data'
 import {
 	invitation as invitationTable,
@@ -19,7 +20,7 @@ import {
 import { and, eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { requireMember } from '../src/lib/auth-guards'
-import { memberActions, type OrgRole } from '../src/lib/member-queries'
+import { memberActions } from '../src/lib/member-queries'
 import { auth, signUp } from './helpers'
 
 const db = createDb(env.DB)

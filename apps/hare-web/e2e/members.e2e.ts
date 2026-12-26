@@ -395,6 +395,43 @@ test('a manager has no controls on an owner, and manages everyone else', async (
 	await expect(theirs.getByRole('menuitem')).toHaveText(['Make manager', 'Remove'])
 })
 
+test.describe('refused change', () => {
+	// The browser logs a refused request as an error.
+	test.use({ allowConsoleErrors: true })
+
+	test('says why and shows the row as it is now', async ({ page, member: owner, signIn }) => {
+		const [manager, person] = [await claimMember(), await claimMember()]
+		const theirContext = await signIn(manager)
+		const ref = { request: page.request, orgId: owner.orgId }
+		await joinOrg({ owner: ref, request: theirContext.request, who: manager, role: 'admin' })
+		await joinOrg({ owner: ref, request: (await signIn(person)).request, who: person })
+		const theirs = await theirContext.newPage()
+		await theirs.goto('/members', { waitUntil: 'networkidle' })
+		await openMenu(theirs, person)
+		await theirs.getByRole('menuitem', { name: 'Remove', exact: true }).click()
+
+		// The owner makes the same person an owner while the manager's question is open.
+		const { members } = await orgMembers(ref)
+		const promoted = await callApi({
+			request: page.request,
+			method: 'POST',
+			path: '/api/auth/organization/update-member-role',
+			data: {
+				organizationId: owner.orgId,
+				memberId: members.find((m) => m.userId === person.user.id)?.id,
+				role: 'owner',
+			},
+		})
+		expect(promoted.status).toBe(200)
+		await theirs.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click()
+		await expect(theirs.locator('[data-sonner-toast][data-type="error"]')).toContainText(
+			'Only another owner can remove an owner.',
+		)
+		await expect(memberRow(theirs, person).getByText('Owner', { exact: true })).toBeVisible()
+		await expect(memberRow(theirs, person).getByRole('button')).toHaveCount(0)
+	})
+})
+
 test('a member can only leave, and then sees their own organization', async ({
 	page,
 	member: owner,

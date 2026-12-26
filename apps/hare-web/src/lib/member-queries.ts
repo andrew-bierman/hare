@@ -1,8 +1,7 @@
+import type { OrgRole } from '@hare/core/schemas'
 import { queryOptions } from '@tanstack/react-query'
 import { apiClient, unwrap } from './api-client'
 import { authClient } from './auth-client'
-
-export type OrgRole = 'owner' | 'admin' | 'member'
 
 interface OrgMember {
 	userId: string
@@ -44,12 +43,14 @@ export async function setMemberRoleRequest(options: {
 }
 
 export async function removeMemberRequest(options: { organizationId: string; memberId: string }) {
-	unwrapAuth(
-		await authClient.organization.removeMember({
-			organizationId: options.organizationId,
-			memberIdOrEmail: options.memberId,
-		}),
-	)
+	const result = await authClient.organization.removeMember({
+		organizationId: options.organizationId,
+		memberIdOrEmail: options.memberId,
+	})
+	// Better Auth answers a manager who removes an owner as if the manager were leaving.
+	if (result.error?.code === 'YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER')
+		throw new Error('Only another owner can remove an owner.')
+	unwrapAuth(result)
 }
 
 export async function leaveOrganizationRequest(organizationId: string) {

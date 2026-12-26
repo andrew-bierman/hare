@@ -1,4 +1,5 @@
 // What the viewer may do to one member of the organization: change their role, remove them, or leave.
+import type { OrgRole } from '@hare/core/schemas'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { MoreHorizontalIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -24,7 +25,6 @@ import {
 	leaveOrganizationRequest,
 	type memberActions,
 	membersQuery,
-	type OrgRole,
 	removeMemberRequest,
 	setMemberRoleRequest,
 } from '@/lib/member-queries'
