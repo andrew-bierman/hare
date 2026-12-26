@@ -83,28 +83,12 @@ private struct CallSheet: View {
 			}
 	}
 
-	@ViewBuilder
 	private var wideLayout: some View {
-		#if os(iOS)
-			if #available(iOS 27.1, *) {
-				CallSplitArrangement(
-					transcript: { transcriptScroll(includingStatus: false) },
-					sidePanel: { sidePanel }
-				)
-			} else {
-				HStack(spacing: 0) {
-					transcriptScroll(includingStatus: false)
-					Divider()
-					sidePanel
-				}
-			}
-		#else
-			HStack(spacing: 0) {
-				transcriptScroll(includingStatus: false)
-				Divider()
-				sidePanel
-			}
-		#endif
+		HStack(spacing: 0) {
+			transcriptScroll(includingStatus: false)
+			Divider()
+			sidePanel
+		}
 	}
 
 	private var sidePanel: some View {
@@ -257,27 +241,3 @@ private struct CallSheet: View {
 		}
 	}
 }
-
-#if os(iOS)
-	/// iPhone Duo and iPad: the live transcript and the call status/controls are peer regions, so the
-	/// system arrangement splits them without either obscuring the other.
-	@available(iOS 27.1, *)
-	private struct CallSplitArrangement<Transcript: View, SidePanel: View>: View {
-		let transcript: Transcript
-		let sidePanel: SidePanel
-
-		init(@ViewBuilder transcript: () -> Transcript, @ViewBuilder sidePanel: () -> SidePanel) {
-			self.transcript = transcript()
-			self.sidePanel = sidePanel()
-		}
-
-		var body: some View {
-			ArrangementView {
-				transcript
-			} secondary: {
-				sidePanel
-			}
-			.arrangementViewStyle(.split.axes(.horizontal))
-		}
-	}
-#endif
