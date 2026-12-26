@@ -172,14 +172,33 @@ export async function readAgentDefinition(options: {
 	}
 }
 
+/** The other agents a definition runs, as sub-agents and in workflow steps, each labelled for the member. */
+function agentReferences(def: AgentDefinition, ownAgentId: string) {
+	return [
+		...def.subAgents.agents.map(({ agentId }) => ({ agentId, label: 'Sub-agent' })),
+		...def.workflows.flatMap((workflow) =>
+			workflow.steps.flatMap((step) =>
+				// A step that names its own agent is the same as one that names none.
+				step.type === 'agent' && step.agentId && step.agentId !== ownAgentId
+					? [{ agentId: step.agentId, label: `Workflow ${workflow.name}, step ${step.id}:` }]
+					: [],
+			),
+		),
+	]
+}
+
 /** D1 takes at most 100 bound parameters per query, and workflow steps can name 200 agents. */
 const AGENT_LOOKUP_CHUNK = 90
 
-/** The first reference to an agent that is outside the organization or suspended, described for the member. */
+/**
+ * The first reference to an agent that is outside the organization or newly refers to a paused one, described
+ * for the member. An agent that already uses a paused one can still be saved.
+ */
 async function orgAgentProblem(options: {
 	db: Db
 	organizationId: string
 	references: { agentId: string; label: string }[]
+	alreadyUsed: Set<string>
 }): Promise<string | null> {
 	const ids = [...new Set(options.references.map((reference) => reference.agentId))]
 	const byId = new Map<string, { name: string; status: string }>()
@@ -198,7 +217,8 @@ async function orgAgentProblem(options: {
 	for (const { agentId, label } of options.references) {
 		const row = byId.get(agentId)
 		if (!row) return `${label} "${agentId}" is not an agent in this organization.`
-		if (row.status === 'suspended') return `${label} "${row.name}" is paused.`
+		if (row.status === 'suspended' && !options.alreadyUsed.has(agentId))
+			return `${label} "${row.name}" is paused.`
 	}
 	return null
 }
@@ -309,23 +329,18 @@ export async function saveAgentVersion(options: {
 			seen.add(sub.agentId)
 		}
 	}
-	const stepAgents = def.workflows.flatMap((workflow) =>
-		workflow.steps.flatMap((step) =>
-			// A step that names its own agent is the same as one that names none.
-			step.type === 'agent' && step.agentId && step.agentId !== options.agentId
-				? [{ agentId: step.agentId, label: `Workflow ${workflow.name}, step ${step.id}:` }]
-				: [],
-		),
-	)
-	const agentProblem = await orgAgentProblem({
-		db: options.db,
-		organizationId: options.organizationId,
-		references: [
-			...def.subAgents.agents.map(({ agentId }) => ({ agentId, label: 'Sub-agent' })),
-			...stepAgents,
-		],
-	})
-	if (agentProblem) throw bad(agentProblem)
+	const references = agentReferences(def, options.agentId)
+	if (references.length > 0) {
+		const current = AgentDefinitionV1.safeParse((await getAgentInOrg(options)).definition)
+		const used = current.success ? agentReferences(current.data, options.agentId) : []
+		const agentProblem = await orgAgentProblem({
+			db: options.db,
+			organizationId: options.organizationId,
+			references,
+			alreadyUsed: new Set(used.map(({ agentId }) => agentId)),
+		})
+		if (agentProblem) throw bad(agentProblem)
+	}
 
 	const [last] = await options.db
 		.select({ number: max(agentVersions.number) })

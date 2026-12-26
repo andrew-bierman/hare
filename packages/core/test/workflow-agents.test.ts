@@ -133,6 +133,17 @@ describe('workflow step agents on save', () => {
 		expect((await activeDefinition(id)).workflows).toEqual([])
 	})
 
+	it('still saves an agent whose sub-agent or step agent was paused later', async () => {
+		const org = await seedOrg()
+		const id = await org.addAgent('Runner')
+		const [helper, buddy] = [await org.addAgent('Helper'), await org.addAgent('Buddy')]
+		const definition = { ...flow(step('a', buddy)), subAgents: { agents: [{ agentId: helper }] } }
+		await org.save(id, definition)
+		await db.update(agents).set({ status: 'suspended' }).where(eq(agents.organizationId, org.orgId))
+		expect((await org.save(id, { ...definition, name: 'Renamed' })).versionNumber).toBe(3)
+		expect((await activeDefinition(id)).name).toBe('Renamed')
+	})
+
 	it('checks more agents than one D1 query can bind', async () => {
 		const org = await seedOrg()
 		const id = await org.addAgent('Runner')
