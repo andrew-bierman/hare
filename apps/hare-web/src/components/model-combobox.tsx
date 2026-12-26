@@ -156,7 +156,7 @@ export function ModelList({
 	return (
 		<Command>
 			<CommandInput
-				placeholder="Search catalog or type provider/model..."
+				placeholder="Search models or type a custom provider/model ID..."
 				value={search}
 				onValueChange={setSearch}
 				className="text-base md:text-sm"
@@ -168,15 +168,19 @@ export function ModelList({
 						: `No listed model matches. Type <provider>/<model>, such as ${example}.`}
 				</CommandEmpty>
 				{(typed || onGateways.length > 0) && (
-					<CommandGroup heading="Use what you typed">
+					<CommandGroup heading="Custom model (what you typed)">
 						{onGateways.map((id) =>
-							item({ id, label: id, detail: 'Runs on your Cloudflare AI Gateway' }),
+							item({
+								id,
+								label: id,
+								detail: 'Custom model, routed through your Cloudflare AI Gateway',
+							}),
 						)}
 						{typed &&
 							item({
 								id: typed,
 								label: `Use custom model: ${typed}`,
-								detail: typedProblem ?? 'Runs on your provider key (BYOK)',
+								detail: typedProblem ?? 'Custom model, runs on your provider key (BYOK)',
 							})}
 					</CommandGroup>
 				)}
@@ -186,7 +190,7 @@ export function ModelList({
 						{live.shown.map((m) => item({ ...m, detail: m.id }))}
 					</CommandGroup>
 				)}
-				<CommandGroup heading="Suggestions for provider keys">{own.map(item)}</CommandGroup>
+				<CommandGroup heading="Suggested for your provider keys">{own.map(item)}</CommandGroup>
 			</CommandList>
 			{showFormatHint && (
 				<p className="border-t bg-muted/40 px-3 py-2 text-muted-foreground text-xs">
@@ -201,8 +205,8 @@ export function ModelList({
 			)}
 			<div className="flex flex-col gap-1 border-t p-2 text-muted-foreground text-xs" role="status">
 				<p>
-					These are suggestions. You can type any model ID your keys can use, such as{' '}
-					<code>{example}</code>.
+					These are suggestions. You can type any model ID your keys or gateways can run, such as{' '}
+					<code>{example}</code>. That is a custom model.
 				</p>
 				{kind !== 'chat' && (
 					<p>
@@ -220,7 +224,10 @@ export function ModelList({
 					<p>Could not list models for {withoutList.join(', ')}. Type the model ID instead.</p>
 				)}
 				{byok.activeProviders.size === 0 && (
-					<p>To use your own Cloudflare AI Gateway or provider, add it on the Usage page.</p>
+					<p>
+						To use your own provider key or gateway, add one under Provider keys (BYOK) on the Usage
+						page.
+					</p>
 				)}
 			</div>
 		</Command>
