@@ -62,6 +62,10 @@ struct ChatView: View {
 
 	private var consentPresentingContent: some View {
 		chatContent
+			#if os(macOS)
+				// Open settings must not squeeze the message field shut.
+				.frame(minWidth: 280)
+			#endif
 			.sheet(isPresented: $showsAIConsent) {
 				AIDataSharingConsentSheet(
 					privacyURL: model.webURL.appending(path: "privacy"),
