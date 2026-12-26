@@ -1,7 +1,7 @@
 // Single registry of every @hare/core operation. Surfaces (HTTP/OpenAPI, MCP, CLI, SDK) read
 // from here so new operations stay visible across all of them.
 import { getActivityOp } from './activity'
-import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
+import { createAgentOp, listAgentsOp, newAgentOptionsOp, setAgentPausedOp } from './agents'
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 import { getMcpConnectionsOp } from './mcp'
 import {
@@ -72,6 +72,7 @@ export const operations: readonly Operation[] = [
 	listAgentsOp,
 	newAgentOptionsOp,
 	createAgentOp,
+	setAgentPausedOp,
 	runAgentOp,
 	// Workflow runs
 	startWorkflowRunOp,

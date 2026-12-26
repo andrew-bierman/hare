@@ -136,7 +136,7 @@ describe('HareAgents.runAgent Workers RPC', () => {
 		expect(suspRes).toEqual({
 			ok: false,
 			status: 'FORBIDDEN',
-			message: 'This agent is suspended.',
+			message: 'This agent is paused.',
 		})
 	})
 

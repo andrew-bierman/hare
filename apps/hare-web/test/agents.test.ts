@@ -538,7 +538,7 @@ describe('agent settings', () => {
 		expect(JSON.stringify(settingsRes.definition.tracing)).not.toContain('supersecret')
 	})
 
-	it('rejects self, unknown, other-org, suspended and duplicate sub-agent ids on save', async () => {
+	it('rejects self, unknown, other-org, paused and duplicate sub-agent ids on save', async () => {
 		const { principal, organizationId, id, def, save } = await seeded('settings-sub@example.com')
 		const other = await seeded('settings-sub-other@example.com')
 		const buddy = await invoke(
@@ -577,7 +577,7 @@ describe('agent settings', () => {
 				...def,
 				subAgents: { ...def.subAgents, agents: [{ agentId: suspended.id, mode: 'wait' }] },
 			}),
-		).rejects.toThrow('suspended')
+		).rejects.toThrow('paused')
 		await expect(
 			save({
 				...def,

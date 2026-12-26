@@ -495,7 +495,7 @@ describe('HareAgents.getMcpConnections Workers RPC', () => {
 				agentId: suspended,
 				userId: 'user-1',
 			}),
-		).toEqual({ ok: false, status: 'FORBIDDEN', message: 'This agent is suspended.' })
+		).toEqual({ ok: false, status: 'FORBIDDEN', message: 'This agent is paused.' })
 		expect(
 			await exports.default.getMcpConnections({ orgId: '', agentId: agentB, userId: 'user-1' }),
 		).toMatchObject({ ok: false, status: 'BAD_REQUEST' })

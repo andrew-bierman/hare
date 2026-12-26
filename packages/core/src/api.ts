@@ -12,7 +12,13 @@ import {
 	testOrgProviderKeyOp,
 } from './byok'
 import { getActivityOp } from './activity'
-import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
+import {
+	createAgentOp,
+	listAgentsOp,
+	newAgentOptionsOp,
+	SetAgentPausedBody,
+	setAgentPausedOp,
+} from './agents'
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 import {
 	acceptInviteOp,
@@ -190,6 +196,14 @@ export function createApi(deps: ApiDeps) {
 	const list = opRoute(deps, listAgentsOp, { hasBody: false })
 	const options = opRoute(deps, newAgentOptionsOp, { hasBody: false })
 	const create = opRoute(deps, createAgentOp, { hasBody: true })
+	const setPaused = opRoute(deps, setAgentPausedOp, {
+		hasBody: true,
+		bodySchema: SetAgentPausedBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			agentId: params.agentId,
+		}),
+	})
 	const agentSettings = opRoute(deps, getAgentSettingsOp, {
 		hasBody: false,
 		input: (params) => ({ agentId: params.agentId }),
@@ -485,6 +499,7 @@ export function createApi(deps: ApiDeps) {
 		.get('/orgs/:orgId/agents', list.handler, list.hook)
 		.get('/orgs/:orgId/agents/options', options.handler, options.hook)
 		.post('/orgs/:orgId/agents', create.handler, create.hook)
+		.put('/orgs/:orgId/agents/:agentId/paused', setPaused.handler, setPaused.hook)
 		.get('/orgs/:orgId/agents/:agentId/settings', agentSettings.handler, agentSettings.hook)
 		.get('/orgs/:orgId/agents/:agentId/definition', agentDefinition.handler, agentDefinition.hook)
 		.get(

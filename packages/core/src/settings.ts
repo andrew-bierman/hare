@@ -198,7 +198,7 @@ async function orgAgentProblem(options: {
 	for (const { agentId, label } of options.references) {
 		const row = byId.get(agentId)
 		if (!row) return `${label} "${agentId}" is not an agent in this organization.`
-		if (row.status === 'suspended') return `${label} "${row.name}" is suspended.`
+		if (row.status === 'suspended') return `${label} "${row.name}" is paused.`
 	}
 	return null
 }

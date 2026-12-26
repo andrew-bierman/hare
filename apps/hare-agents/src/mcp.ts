@@ -43,8 +43,8 @@ export async function readMcpConnections(
 	if (!agent || agent.organizationId !== orgId) {
 		return { ok: false, status: 'NOT_FOUND', message: 'Agent not found.' }
 	}
-	if (agent.status === 'suspended') {
-		return { ok: false, status: 'FORBIDDEN', message: 'This agent is suspended.' }
+	if (agent.blocked) {
+		return { ok: false, status: 'FORBIDDEN', message: agent.blocked.message }
 	}
 	if (!agent.versionId || agent.versionNumber === null) {
 		return { ok: false, status: 'BAD_REQUEST', message: 'This agent has no saved version.' }

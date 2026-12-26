@@ -7,6 +7,7 @@ export {
 	listAgentsOp,
 	NewAgentOptionsOutput,
 	newAgentOptionsOp,
+	setAgentPausedOp,
 } from './agents'
 export { type Api, type ApiDeps, createApi } from './api'
 export { getMcpConnectionsOp, McpConnectionSchema, McpConnectionsOutput } from './mcp'
