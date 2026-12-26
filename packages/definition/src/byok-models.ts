@@ -1,6 +1,7 @@
 // Which models an organization can run on its own provider keys, and why not when it cannot. The settings spec,
 // the web pickers, save and import, and the voice runtime all read this, so they never disagree.
 import { VENDOR_MODELS, type VendorModelKind } from '@hare/kit/browser'
+import { parseCloudflareGatewayUrl } from './cloudflare-gateway'
 import { byokApiStyle, byokProviderOf } from './sampling'
 import { isModelId } from './schema'
 
@@ -66,7 +67,7 @@ export type ByokSpeechApi = 'openai' | 'google' | 'google-live'
 /**
  * The speech API a BYOK voice model is reached through, or null when its provider has none Hare can call. An
  * organization's own provider is taken to be OpenAI-compatible, as its chat models are. Google transcribes
- * only over the Live API, so only its `live` models can.
+ * only over the Live API, so only its `live` models can. A Cloudflare AI Gateway's unified endpoint has chat only.
  */
 export function byokSpeechApi(options: {
 	kind: 'tts' | 'stt'
@@ -76,6 +77,7 @@ export function byokSpeechApi(options: {
 	const provider = byokProviderOf(options.modelId)
 	// MiniMax's chat API is OpenAI-compatible, but its speech API is not.
 	if (!provider || provider === 'minimax') return null
+	if (parseCloudflareGatewayUrl(options.baseUrl)?.unified) return null
 	switch (byokApiStyle({ provider, baseUrl: options.baseUrl })) {
 		case 'openai':
 		case 'openai-compatible':
@@ -88,19 +90,48 @@ export function byokSpeechApi(options: {
 	}
 }
 
+/** The providers an organization has an active key for. */
+export interface ByokProviders {
+	activeProviders: ReadonlySet<string>
+	/** Those that are a Cloudflare AI Gateway's unified endpoint, whose models are `<provider>/<model>`. */
+	unifiedGateways: ReadonlySet<string>
+}
+
+export function byokProvidersOf(
+	keys: ReadonlyArray<{ provider: string; status: string; baseUrl: string | null }>,
+): ByokProviders {
+	const active = keys.filter((k) => k.status === 'active')
+	return {
+		activeProviders: new Set(active.map((k) => k.provider)),
+		unifiedGateways: new Set(
+			active.filter((k) => parseCloudflareGatewayUrl(k.baseUrl)?.unified).map((k) => k.provider),
+		),
+	}
+}
+
 /** Why an organization cannot run a model on its own keys, as a sentence, or null when it can. */
 export function byokModelProblem(options: {
 	kind: VendorModelKind
 	modelId: string
 	activeProviders: ReadonlySet<string>
+	unifiedGateways: ReadonlySet<string>
 	/** What the message calls the model, when its kind does not say enough. */
 	name?: string
 }): string | null {
-	const { kind, modelId, activeProviders, name = KIND_LABELS[kind] } = options
+	const { kind, modelId, activeProviders, unifiedGateways, name = KIND_LABELS[kind] } = options
 	const provider = isModelId(modelId) ? byokProviderOf(modelId) : null
 	if (!provider) return `That ${name} model is not offered.`
 	if (kind !== 'chat' && !byokSpeechApi({ kind, modelId })) {
 		return `${modelId} is not offered: Hare cannot use it for ${KIND_LABELS[kind]}.`
+	}
+	if (unifiedGateways.has(provider)) {
+		if (kind !== 'chat') {
+			return `${modelId} is not offered: a Cloudflare AI Gateway runs chat models only.`
+		}
+		const upstream = modelId.slice(modelId.indexOf('/') + 1)
+		if (!upstream.includes('/')) {
+			return `${modelId} does not say which provider to use. Write it as ${provider}/<provider>/<model>, for example ${provider}/openai/${upstream}.`
+		}
 	}
 	if (activeProviders.has(provider)) return null
 	return `${modelId} is not offered: it ${byokKeyNeededText(provider)}.`

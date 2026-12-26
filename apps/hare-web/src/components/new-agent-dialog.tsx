@@ -35,7 +35,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { agentsQuery, createAgentRequest, newAgentOptionsQuery } from '@/lib/agent-queries'
-import { orgProviderKeysQuery } from '@/lib/byok'
+import { orgByok, orgProviderKeysQuery } from '@/lib/byok'
 import { formatTokenPrice } from '@/lib/format'
 import { modelSourceLabel } from '@/lib/model-source'
 import { browserTimeZone } from '@/lib/usage'
@@ -68,9 +68,7 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 	const navigate = useNavigate()
 	const options = useQuery(newAgentOptionsQuery(orgId))
 	const providerKeys = useQuery(orgProviderKeysQuery(orgId))
-	const activeByokProviders = new Set(
-		(providerKeys.data ?? []).filter((k) => k.status === 'active').map((k) => k.provider),
-	)
+	const byok = orgByok(orgId, providerKeys.data)
 	const create = useMutation({
 		mutationFn: (data: CreateAgentInput) => createAgentRequest(orgId, data),
 		onSuccess: async (created, data) => {
@@ -193,14 +191,14 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 											.join(' · '),
 									}))}
 									byokModels={options.data.byokModels}
-									activeByokProviders={activeByokProviders}
+									byok={byok}
 									onChange={field.handleChange}
 									modal
 								/>
 								<FieldDescription>
 									Prices are catalog rates, before any markup your organization is charged. A model
-									on your own provider key is billed by its provider. Enter any other model ID as
-									provider/model.
+									on your own provider key is billed by its provider. The list is only suggestions:
+									you can type any model ID your keys can use.
 								</FieldDescription>
 								<FieldError errors={field.state.meta.errors} />
 							</Field>

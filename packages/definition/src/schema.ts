@@ -79,9 +79,10 @@ export type WorkersAiModelId = `@cf/${string}` | `@hf/${string}`
 export type GatewayModelId = `${string}/${string}`
 /** Any selectable model id: Workers AI or AI Gateway catalog. */
 export type ModelIdString = WorkersAiModelId | GatewayModelId
+// A gateway of the org's own keeps the upstream id whole: `cfgateway/workers-ai/@cf/<author>/<model>`.
 // No regex flags: the pattern is copied verbatim into the JSON Schema native clients validate with.
 const MODEL_ID_PATTERN =
-	/^(?:@(?:cf|hf)\/[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.:@-]*|(?!dynamic\/)[A-Za-z0-9][\w.-]*(?:\/[A-Za-z0-9][\w.:@-]*){1,4})$/
+	/^(?:@(?:cf|hf)\/[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.:@-]*|(?!dynamic\/)[A-Za-z0-9][\w.-]*(?:\/(?:@(?:cf|hf)\/)?[A-Za-z0-9][\w.:@-]*){1,4})$/
 export function isModelId(value: unknown): value is ModelIdString {
 	return typeof value === 'string' && MODEL_ID_PATTERN.test(value)
 }

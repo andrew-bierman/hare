@@ -6,8 +6,10 @@ import * as z from 'zod'
 import {
 	addOrgProviderKeyOp,
 	AddOrgProviderKeyBody,
+	checkProviderConnectionOp,
 	deleteOrgProviderKeyOp,
 	listOrgProviderKeysOp,
+	listOrgProviderModelsOp,
 	rotateOrgProviderKeyOp,
 	testOrgProviderKeyOp,
 } from './byok'
@@ -308,6 +310,19 @@ export function createApi(deps: ApiDeps) {
 		hasBody: false,
 		input: (params) => ({ orgId: params.orgId, provider: params.provider }),
 	})
+	const byokCheck = opRoute(deps, checkProviderConnectionOp, {
+		hasBody: true,
+		bodySchema: AddOrgProviderKeyBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			orgId: params.orgId,
+			provider: params.provider,
+		}),
+	})
+	const byokModels = opRoute(deps, listOrgProviderModelsOp, {
+		hasBody: false,
+		input: (params) => ({ orgId: params.orgId, provider: params.provider }),
+	})
 	const byokDelete = opRoute(deps, deleteOrgProviderKeyOp, {
 		hasBody: false,
 		input: (params) => ({ orgId: params.orgId, provider: params.provider }),
@@ -543,6 +558,8 @@ export function createApi(deps: ApiDeps) {
 		.put('/orgs/:orgId/provider-keys/:provider', byokAdd.handler, byokAdd.hook)
 		.post('/orgs/:orgId/provider-keys/:provider/rotate', byokRotate.handler, byokRotate.hook)
 		.post('/orgs/:orgId/provider-keys/:provider/test', byokTest.handler, byokTest.hook)
+		.post('/orgs/:orgId/provider-keys/:provider/check', byokCheck.handler, byokCheck.hook)
+		.get('/orgs/:orgId/provider-keys/:provider/models', byokModels.handler, byokModels.hook)
 		.delete('/orgs/:orgId/provider-keys/:provider', byokDelete.handler, byokDelete.hook)
 		.get('/orgs/:orgId/agents/:agentId/webhook', getWebhook.handler, getWebhook.hook)
 		.post('/orgs/:orgId/agents/:agentId/webhook', rotateWebhook.handler, rotateWebhook.hook)

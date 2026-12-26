@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { BYOK_DEFAULT_BASE_URLS, type ProviderFetch, probeProviderKey } from '../src/byok-probe'
+import { BYOK_DEFAULT_BASE_URLS, type ProviderFetch } from '../src/byok-endpoint'
+import { listProviderModels } from '../src/byok-model-list'
+import { probeProviderKey } from '../src/byok-probe'
 
 const KEY = 'sk-test-key-abcdef123456'
 
@@ -133,5 +135,138 @@ describe('probeProviderKey', () => {
 			}),
 		).toMatchObject({ status: 'invalid' })
 		expect(p.calls).toHaveLength(0)
+	})
+})
+
+const UNIFIED = 'https://gateway.ai.cloudflare.com/v1/acct/gw/compat'
+const TOKEN = 'cf-gateway-token-123456'
+
+describe('a Cloudflare AI Gateway', () => {
+	it('is tested with its token in its own header, with or without a provider key', async () => {
+		for (const apiKey of [null, KEY]) {
+			const p = provider(200)
+			expect(
+				await probeProviderKey({
+					provider: 'cfgateway',
+					apiKey,
+					gatewayToken: TOKEN,
+					baseUrl: UNIFIED,
+					fetch: p.fetch,
+				}),
+			).toEqual({ status: 'valid' })
+			expect(p.calls[0].url).toBe(`${UNIFIED}/models`)
+			expect(p.calls[0].headers['cf-aig-authorization']).toBe(`Bearer ${TOKEN}`)
+			expect(p.calls[0].headers.authorization).toBe(apiKey ? `Bearer ${KEY}` : undefined)
+		}
+	})
+
+	it('never has its token sent to another host, or repeated in a verdict', async () => {
+		const elsewhere = provider(200)
+		await probeProviderKey({
+			provider: 'acme',
+			apiKey: KEY,
+			gatewayToken: TOKEN,
+			baseUrl: 'https://gw.acme.dev/v1',
+			fetch: elsewhere.fetch,
+		})
+		expect(JSON.stringify(elsewhere.calls)).not.toContain(TOKEN)
+		const verdict = await probeProviderKey({
+			provider: 'cfgateway',
+			apiKey: null,
+			gatewayToken: TOKEN,
+			baseUrl: UNIFIED,
+			fetch: provider(401).fetch,
+		})
+		expect(verdict).toMatchObject({ status: 'invalid' })
+		expect(JSON.stringify(verdict)).not.toContain(TOKEN)
+	})
+})
+
+describe('listProviderModels', () => {
+	const list = (options: {
+		body?: unknown
+		status?: number
+		provider?: string
+		baseUrl?: string | null
+	}) => {
+		const p = provider(() => Response.json(options.body ?? {}, { status: options.status ?? 200 }))
+		return listProviderModels({
+			provider: options.provider ?? 'cfgateway',
+			apiKey: null,
+			gatewayToken: TOKEN,
+			baseUrl: options.baseUrl === undefined ? UNIFIED : options.baseUrl,
+			fetch: p.fetch,
+		}).then((result) => ({ ...result, url: p.calls[0]?.url }))
+	}
+
+	it('names a gateway’s models as an agent selects them, and drops ids no agent can', async () => {
+		const result = await list({
+			body: {
+				data: [
+					{ id: 'openai/some-model' },
+					{ id: 'workers-ai/@cf/meta/some-model' },
+					{ id: 'openai/some-model' },
+					{ id: 'not a model' },
+					{ id: 7 },
+					null,
+				],
+			},
+		})
+		expect(result).toEqual({
+			url: `${UNIFIED}/models`,
+			detail: null,
+			models: [
+				{ id: 'cfgateway/openai/some-model', label: 'openai/some-model' },
+				{
+					id: 'cfgateway/workers-ai/@cf/meta/some-model',
+					label: 'workers-ai/@cf/meta/some-model',
+				},
+			],
+		})
+	})
+
+	it('reads a vendor’s own list format', async () => {
+		const google = await list({
+			provider: 'google',
+			baseUrl: null,
+			body: {
+				models: [
+					{
+						name: 'models/chatty',
+						displayName: 'Chatty',
+						supportedGenerationMethods: ['generateContent'],
+					},
+					{ name: 'models/embedder', supportedGenerationMethods: ['embedContent'] },
+				],
+			},
+		})
+		expect(google.models).toEqual([{ id: 'google/chatty', label: 'Chatty' }])
+		expect(google.url).toContain('pageSize=1000')
+		const anthropic = await list({
+			provider: 'anthropic',
+			baseUrl: null,
+			body: { data: [{ id: 'writer-1', display_name: 'Writer 1' }] },
+		})
+		expect(anthropic.models).toEqual([{ id: 'anthropic/writer-1', label: 'Writer 1' }])
+	})
+
+	it('returns no models and says why when there is no list to read', async () => {
+		expect(await list({ status: 404 })).toMatchObject({
+			models: [],
+			detail: 'gateway.ai.cloudflare.com did not list its models (HTTP 404).',
+		})
+		expect((await list({ body: { ok: true } })).detail).toMatch(/did not list any models/)
+		expect((await list({ provider: 'acme', baseUrl: null })).detail).toMatch(/no model list/)
+		expect(await list({ baseUrl: 'https://127.0.0.1/v1' })).toMatchObject({
+			models: [],
+			url: undefined,
+		})
+		const down = await listProviderModels({
+			provider: 'openai',
+			apiKey: KEY,
+			baseUrl: null,
+			fetch: () => Promise.reject(new TypeError('down')),
+		})
+		expect(down).toEqual({ models: [], detail: 'api.openai.com did not answer.' })
 	})
 })

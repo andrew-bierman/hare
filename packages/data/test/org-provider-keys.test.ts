@@ -85,7 +85,52 @@ describe('org_provider_keys', () => {
 				provider: 'anthropic',
 				kek: KEK,
 			}),
-		).toEqual({ status: 'ok', apiKey: SECRET, gatewayId: null, baseUrl: null })
+		).toEqual({ status: 'ok', apiKey: SECRET, gatewayToken: null, gatewayId: null, baseUrl: null })
+	})
+
+	it('stores a gateway token beside a provider key or on its own, and replaces both on rotate', async () => {
+		const orgId = await newOrg()
+		const target = { organizationId: orgId, provider: 'cfgateway', kek: KEK }
+		const baseUrl = 'https://gateway.ai.cloudflare.com/v1/acct/gw/compat'
+		const token = 'cf-gateway-token-7777'
+		const both = await addOrgProviderKey(db, {
+			...target,
+			plaintext: SECRET,
+			gatewayToken: token,
+			baseUrl,
+		})
+		expect(both.last4).toBe('abcd')
+		expect(JSON.stringify(both)).not.toContain(token)
+		expect(JSON.stringify(await rowsFor(orgId))).not.toContain(token)
+		expect(await getOrgProviderKeyForRequest(db, target)).toMatchObject({
+			status: 'ok',
+			apiKey: SECRET,
+			gatewayToken: token,
+		})
+
+		const tokenOnly = await rotateOrgProviderKey(db, {
+			...target,
+			plaintext: null,
+			gatewayToken: token,
+		})
+		expect(tokenOnly.last4).toBe('7777')
+		expect(await getOrgProviderKeyForRequest(db, target)).toMatchObject({
+			apiKey: null,
+			gatewayToken: token,
+			baseUrl,
+		})
+		const seen: unknown[] = []
+		await testOrgProviderKey(db, {
+			...target,
+			validate: (key) => {
+				seen.push(key)
+				return { status: 'valid' }
+			},
+		})
+		expect(seen).toEqual([{ apiKey: null, gatewayToken: token, baseUrl, gatewayId: null }])
+		await expect(
+			addOrgProviderKey(db, { ...target, plaintext: null, gatewayToken: ' ' }),
+		).rejects.toThrow(/must not be empty/)
 	})
 
 	it('stores and updates optional gatewayId and baseUrl across add, list, rotate, and request resolution', async () => {
@@ -112,6 +157,7 @@ describe('org_provider_keys', () => {
 		).toEqual({
 			status: 'ok',
 			apiKey: SECRET,
+			gatewayToken: null,
 			gatewayId: 'tern',
 			baseUrl: 'https://api.minimax.io/v1',
 		})
@@ -211,7 +257,12 @@ describe('org_provider_keys', () => {
 		expect(ok).toEqual({ ok: true })
 		// The check is handed the key and where it is used: the saved base URL and gateway.
 		expect(seen).toEqual([
-			{ apiKey: SECRET, baseUrl: 'https://openrouter.ai/api/v1', gatewayId: 'tern' },
+			{
+				apiKey: SECRET,
+				gatewayToken: null,
+				baseUrl: 'https://openrouter.ai/api/v1',
+				gatewayId: 'tern',
+			},
 		])
 		const verifiedAt = async () =>
 			(await getOrgProviderKey(db, { organizationId: orgId, provider: 'anthropic' }))?.verifiedAt
@@ -365,6 +416,7 @@ describe('unlimited providers and gateways', () => {
 			).toEqual({
 				status: 'ok',
 				apiKey: `sk-key-number-${i}-abcd`,
+				gatewayToken: null,
 				gatewayId: null,
 				baseUrl: `https://gw-${i}.example.com/v1`,
 			})

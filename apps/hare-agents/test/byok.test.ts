@@ -146,29 +146,29 @@ describe('buildVendorModel', () => {
 			['minimax', 'minimax/MiniMax-M2.5', 'openai'],
 			['minimax', 'custom-minimax/MiniMax-M2.5', 'openai'],
 		] as const) {
-			const model = buildVendorModel(provider, id, 'test-key') as Exclude<LanguageModel, string>
+			const model = buildVendorModel({
+				modelId: id,
+				leg: { provider, apiKey: 'test-key' },
+			}) as Exclude<LanguageModel, string>
 			expect(model.modelId).toBe(id.slice(id.indexOf('/') + 1))
 			expect(model.provider).toContain(expectedProvider)
 		}
 	})
 
 	it('uses DEFAULT_MINIMAX_BASE_URL or custom baseUrl when building minimax', () => {
-		const defaultModel = buildVendorModel(
-			'minimax',
-			'minimax/MiniMax-M2.5',
-			'test-key',
-		) as unknown as {
+		const defaultModel = buildVendorModel({
+			modelId: 'minimax/MiniMax-M2.5',
+			leg: { provider: 'minimax', apiKey: 'test-key' },
+		}) as unknown as {
 			config: { url: (opts: { path: string }) => string }
 		}
 		expect(defaultModel.config.url({ path: '/chat/completions' })).toBe(
 			`${DEFAULT_MINIMAX_BASE_URL}/chat/completions`,
 		)
-		const customModel = buildVendorModel(
-			'minimax',
-			'custom-minimax/MiniMax-M2.5',
-			'test-key',
-			'https://proxy.example/v1',
-		) as unknown as {
+		const customModel = buildVendorModel({
+			modelId: 'custom-minimax/MiniMax-M2.5',
+			leg: { provider: 'minimax', apiKey: 'test-key', baseUrl: 'https://proxy.example/v1' },
+		}) as unknown as {
 			config: { url: (opts: { path: string }) => string }
 		}
 		expect(customModel.config.url({ path: '/chat/completions' })).toBe(
@@ -177,12 +177,10 @@ describe('buildVendorModel', () => {
 	})
 
 	it('supports arbitrary custom providers with OpenAI-compatible or Anthropic-compatible baseUrls', () => {
-		const openaiCompat = buildVendorModel(
-			'my-custom',
-			'my-custom/model-1',
-			'custom-key',
-			'https://llm.example.com/v1',
-		) as unknown as {
+		const openaiCompat = buildVendorModel({
+			modelId: 'my-custom/model-1',
+			leg: { provider: 'my-custom', apiKey: 'custom-key', baseUrl: 'https://llm.example.com/v1' },
+		}) as unknown as {
 			provider: string
 			modelId: string
 			config: { url: (opts: { path: string }) => string }
@@ -193,17 +191,99 @@ describe('buildVendorModel', () => {
 			'https://llm.example.com/v1/chat/completions',
 		)
 
-		const anthropicCompat = buildVendorModel(
-			'my-anthropic',
-			'custom-my-anthropic/claude-compat',
-			'custom-key',
-			'https://llm.example.com/anthropic/v1',
-		) as unknown as {
+		const anthropicCompat = buildVendorModel({
+			modelId: 'custom-my-anthropic/claude-compat',
+			leg: {
+				provider: 'my-anthropic',
+				apiKey: 'custom-key',
+				baseUrl: 'https://llm.example.com/anthropic/v1',
+			},
+		}) as unknown as {
 			provider: string
 			modelId: string
 		}
 		expect(anthropicCompat.modelId).toBe('claude-compat')
 		expect(anthropicCompat.provider).toContain('anthropic')
+	})
+})
+
+describe('a Cloudflare AI Gateway leg', () => {
+	const gateway = 'https://gateway.ai.cloudflare.com/v1/acct/gw'
+	/** Sends one turn through the leg and returns the request the gateway got. */
+	const send = async (options: {
+		provider?: string
+		modelId: string
+		baseUrl: string
+		apiKey: string | null
+		gatewayToken?: string
+	}) => {
+		const requests: Array<{ url: string; headers: Headers; model: unknown }> = []
+		const { modelId, provider = 'cfgateway', ...secrets } = options
+		await buildVendorModel({
+			modelId,
+			leg: { provider, ...secrets },
+			fetch: async (input, init) => {
+				requests.push({
+					url: String(input),
+					headers: new Headers(init?.headers),
+					model: JSON.parse(init?.body as string).model,
+				})
+				return Response.json({
+					id: 'x',
+					object: 'chat.completion',
+					created: 0,
+					model: 'm',
+					choices: [
+						{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'hi' } },
+					],
+					usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+				})
+			},
+		}).doGenerate({ prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })
+		return requests[0]
+	}
+
+	it('sends any provider’s model to the unified endpoint under its full name', async () => {
+		for (const upstream of ['anthropic/some-model', 'workers-ai/@cf/meta/some-model'])
+			// Even saved under a vendor's name, the unified endpoint takes chat completions.
+			for (const provider of ['cfgateway', 'anthropic']) {
+				const request = await send({
+					provider,
+					modelId: `${provider}/${upstream}`,
+					baseUrl: `${gateway}/compat`,
+					apiKey: null,
+					gatewayToken: 'cf-token',
+				})
+				expect(request.url).toBe(`${gateway}/compat/chat/completions`)
+				expect(request.model).toBe(upstream)
+			}
+	})
+
+	it('sends the gateway token and the provider key each in its own header, and only those saved', async () => {
+		const secrets = async (apiKey: string | null, gatewayToken?: string) => {
+			const { headers } = await send({
+				modelId: 'cfgateway/openai/some-model',
+				baseUrl: `${gateway}/compat`,
+				apiKey,
+				gatewayToken,
+			})
+			return [headers.get('cf-aig-authorization'), headers.get('authorization')]
+		}
+		expect(await secrets(null, 'cf-token')).toEqual(['Bearer cf-token', null])
+		expect(await secrets('sk-key')).toEqual([null, 'Bearer sk-key'])
+		expect(await secrets('sk-key', 'cf-token')).toEqual(['Bearer cf-token', 'Bearer sk-key'])
+	})
+
+	it('keeps a key saved with the older /openai path working as it did', async () => {
+		const request = await send({
+			modelId: 'cfgateway/some-model',
+			baseUrl: `${gateway}/openai`,
+			apiKey: 'sk-key',
+		})
+		expect(request.url).toBe(`${gateway}/openai/chat/completions`)
+		expect(request.model).toBe('some-model')
+		expect(request.headers.get('authorization')).toBe('Bearer sk-key')
+		expect(request.headers.get('cf-aig-authorization')).toBeNull()
 	})
 })
 

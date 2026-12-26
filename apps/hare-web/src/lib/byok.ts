@@ -1,6 +1,6 @@
 // Browser-safe TanStack Query options and Eden API calls for org BYOK provider keys.
 // Keys are write-only: responses carry masked metadata (last4 + status) only, never plaintext.
-import { isModelId } from '@hare/definition'
+import { byokProviderOf, type ByokProviders, byokProvidersOf, isModelId } from '@hare/definition'
 import { queryOptions } from '@tanstack/react-query'
 import { apiClient, unwrap } from './api-client'
 
@@ -13,6 +13,34 @@ export function customModelCandidate(
 	if (!trimmed || !isModelId(trimmed)) return null
 	return models.some((m) => m.id === trimmed) ? null : trimmed
 }
+
+/**
+ * What a typed model would be called on each of the organization's Cloudflare AI Gateways, when it names a
+ * provider the organization has no key for: `anthropic/<model>` becomes `cfgateway/anthropic/<model>`.
+ */
+export function gatewayModelCandidates(
+	input: string,
+	options: ByokProviders & { models: ReadonlyArray<{ id: string }> },
+): string[] {
+	const typed = input.trim()
+	if (!isModelId(typed)) return []
+	const provider = byokProviderOf(typed)
+	if (provider && options.activeProviders.has(provider)) return []
+	const upstream = provider ? typed : `workers-ai/${typed}`
+	return [...options.unifiedGateways]
+		.map((gateway) => `${gateway}/${upstream}`)
+		.filter((id) => isModelId(id) && !options.models.some((m) => m.id === id))
+}
+
+/** The organization's own keys, as a model picker needs them. */
+export interface OrgByok extends ByokProviders {
+	orgId: string
+}
+
+export const orgByok = (
+	orgId: string,
+	keys: readonly OrgProviderKeyMetadata[] | undefined,
+): OrgByok => ({ orgId, ...byokProvidersOf(keys ?? []) })
 
 export type OrgProviderKeyMetadata = {
 	id: string
@@ -51,41 +79,47 @@ async function providerKeyTarget(orgId: string, provider: string) {
 	return v1.orgs({ orgId })['provider-keys']({ provider })
 }
 
-export type ByokKeyOptions = {
-	gatewayId?: string | null
-	baseUrl?: string | null
+/** The model list is live but slow to change; a provider that has none is not asked again and again. */
+const PROVIDER_MODELS_STALE_MS = 10 * 60_000
+
+/** The models a saved provider or gateway lists, asked on the organization's stored key. */
+export const orgProviderModelsQuery = (orgId: string, provider: string) =>
+	queryOptions({
+		queryKey: [...orgProviderKeysQueryKey(orgId), provider, 'models'] as const,
+		queryFn: async () => unwrap(await (await providerKeyTarget(orgId, provider)).models.get()),
+		staleTime: PROVIDER_MODELS_STALE_MS,
+		retry: false,
+	})
+
+export interface ByokKeyRequest {
+	provider: string
+	/** Null when a Cloudflare AI Gateway holds the provider keys and `gatewayToken` is enough. */
+	apiKey: string | null
+	gatewayToken: string | null
+	gatewayId: string | null
+	baseUrl: string | null
 }
 
 export async function addOrgProviderKey(
 	orgId: string,
-	provider: string,
-	apiKey: string,
-	options?: ByokKeyOptions,
+	{ provider, ...body }: ByokKeyRequest,
 ): Promise<OrgProviderKeyMetadata> {
-	const target = await providerKeyTarget(orgId, provider)
-	return unwrap(
-		await target.put({
-			apiKey,
-			...(options?.gatewayId !== undefined && { gatewayId: options.gatewayId }),
-			...(options?.baseUrl !== undefined && { baseUrl: options.baseUrl }),
-		}),
-	)
+	return unwrap(await (await providerKeyTarget(orgId, provider)).put(body))
 }
 
 export async function rotateOrgProviderKey(
 	orgId: string,
-	provider: string,
-	apiKey: string,
-	options?: ByokKeyOptions,
+	{ provider, ...body }: ByokKeyRequest,
 ): Promise<OrgProviderKeyMetadata> {
-	const target = await providerKeyTarget(orgId, provider)
-	return unwrap(
-		await target.rotate.post({
-			apiKey,
-			...(options?.gatewayId !== undefined && { gatewayId: options.gatewayId }),
-			...(options?.baseUrl !== undefined && { baseUrl: options.baseUrl }),
-		}),
-	)
+	return unwrap(await (await providerKeyTarget(orgId, provider)).rotate.post(body))
+}
+
+/** Tests a key that is not saved yet. Nothing is stored. */
+export async function checkProviderConnection(
+	orgId: string,
+	{ provider, ...body }: ByokKeyRequest,
+): Promise<ByokKeyTestResult> {
+	return unwrap(await (await providerKeyTarget(orgId, provider)).check.post(body))
 }
 
 export async function testOrgProviderKey(

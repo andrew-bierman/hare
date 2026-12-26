@@ -1,21 +1,30 @@
 // Org BYOK provider keys (plan §6a). The key value only ever lives in local input state and
 // the request body; list/add/rotate responses carry masked metadata (last4 + status) only.
-import { byokProviderNameProblem, isByokVendor } from '@hare/definition'
+import { parseCloudflareGatewayUrl } from '@hare/definition'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckIcon, KeyRoundIcon, TriangleAlertIcon } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useState } from 'react'
+import {
+	ByokKeyFields,
+	type ByokKeyFormState,
+	byokKeyProblems,
+	byokKeyRequest,
+	initialByokKeyForm,
+	NO_BYOK_KEY_PROBLEMS,
+	rotateKeyForm,
+} from '@/components/byok-key-form'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
+import { Field } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import {
 	addOrgProviderKey,
+	checkProviderConnection,
 	deleteOrgProviderKey,
 	orgProviderKeysQuery,
 	orgProviderKeysQueryKey,
@@ -27,49 +36,7 @@ import {
 
 export const BYOK_KEYS_TITLE = 'Provider keys (BYOK)'
 export const BYOK_KEYS_HINT =
-	'Add as many provider keys and gateways of your own as you need, each under its own name. Hare does not bill model usage that runs on them: your provider does, and it needs no Hare credits. Keys are encrypted at rest and never shown again; if a saved key is revoked or invalid, requests fail instead of falling back to credits. Without a saved key, requests use credits.'
-
-export const BYOK_PROVIDERS = ['google', 'minimax', 'anthropic', 'openai'] as const
-
-/**
- * A gateway the customer runs or pays for themselves: a provider name of their choosing plus the base
- * URL requests go to. `<…>` parts are placeholders the form refuses until they are filled in.
- */
-export const BYOK_GATEWAY_PRESETS = [
-	{ label: 'OpenRouter', provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' },
-	{
-		label: 'Cloudflare AI Gateway',
-		provider: 'cfgateway',
-		baseUrl: 'https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/openai',
-	},
-	{ label: 'LiteLLM', provider: 'litellm', baseUrl: 'https://<your-litellm-host>/v1' },
-] as const
-
-/**
- * `base`, or `base-2`, `base-3`… when that name is taken: each saved provider has its own name, so a
- * second gateway of the same kind is added beside the first instead of replacing its key.
- */
-export function freeProviderName(base: string, existing: readonly string[]): string {
-	if (!existing.includes(base)) return base
-	for (let n = 2; ; n++) {
-		const name = `${base}-${n}`
-		if (!existing.includes(name)) return name
-	}
-}
-
-export interface ByokKeyFormState {
-	provider: string
-	apiKey: string
-	gatewayId: string
-	baseUrl: string
-}
-
-export interface ByokKeyProblems {
-	provider: string | null
-	apiKey: string | null
-	gatewayId: string | null
-	baseUrl: string | null
-}
+	'Add as many provider keys and gateways of your own as you need. Hare does not bill model usage that runs on them: your provider does. Keys are encrypted and never shown again. If a saved key stops working, requests fail instead of using your credits.'
 
 export interface ByokFeedback {
 	kind: 'success' | 'error'
@@ -80,52 +47,6 @@ export interface ByokFeedback {
 export interface ByokPendingAction {
 	action: 'test' | 'delete'
 	provider: string
-}
-
-function isValidHttpUrl(value: string): boolean {
-	try {
-		const url = new URL(value)
-		return url.protocol === 'http:' || url.protocol === 'https:'
-	} catch {
-		return false
-	}
-}
-
-export function byokKeyProblems(input: {
-	provider: string
-	apiKey: string
-	gatewayId?: string
-	baseUrl?: string
-	/** Names already saved, when adding: a new key under one of them would replace it. */
-	existingProviders?: readonly string[]
-}): ByokKeyProblems {
-	const provider = input.provider.trim()
-	const apiKey = input.apiKey
-	const gatewayId = input.gatewayId?.trim() ?? ''
-	const baseUrl = input.baseUrl?.trim() ?? ''
-	return {
-		provider:
-			byokProviderNameProblem(provider) ??
-			(input.existingProviders?.includes(provider)
-				? `A key named ${provider} is already saved. Rotate it, or use another name (e.g. ${freeProviderName(provider, input.existingProviders)}) to add another.`
-				: null),
-		apiKey: !apiKey
-			? 'Enter the provider key.'
-			: /[\r\n]/.test(apiKey)
-				? 'The key must be a single line.'
-				: null,
-		gatewayId: gatewayId.length > 64 ? 'Gateway ID must be 64 characters or fewer.' : null,
-		baseUrl: baseUrl
-			? /[<>]/.test(baseUrl)
-				? 'Replace the <placeholders> in the URL with your own values.'
-				: !isValidHttpUrl(baseUrl)
-					? 'Enter a valid URL (e.g. https://api.minimax.io/v1).'
-					: null
-			: // Only a known vendor has an API of its own to fall back to.
-				!byokProviderNameProblem(provider) && !isByokVendor(provider) && !gatewayId
-				? 'A provider of your own needs a base URL: the endpoint of your gateway.'
-				: null,
-	}
 }
 
 /** What a key test found, in the admin's words. The provider's detail never holds the key. */
@@ -145,13 +66,19 @@ export function byokTestFeedback(provider: string, result: ByokKeyTestResult): B
 	}
 }
 
-export function redactByokKey(message: string, apiKey: string): string {
-	if (!apiKey) return message
-	return message.split(apiKey).join('[redacted]')
+/** What a test of an unsaved form found. A gateway checks its own token, never the provider key beside it. */
+export function byokCheckFeedback(form: ByokKeyFormState, result: ByokKeyTestResult): ByokFeedback {
+	const provider = form.provider.trim()
+	if (!result.ok) return byokTestFeedback(provider, result)
+	const untested =
+		form.kind === 'cloudflare' && form.apiKey.trim()
+			? ' The provider key is checked when an agent first uses it.'
+			: ''
+	return { kind: 'success', message: `${provider} is connected but not saved yet.${untested}` }
 }
 
-export function initialByokKeyForm(): ByokKeyFormState {
-	return { provider: '', apiKey: '', gatewayId: '', baseUrl: '' }
+export function redactByokKey(message: string, secrets: readonly string[]): string {
+	return secrets.filter(Boolean).reduce((text, s) => text.split(s).join('[redacted]'), message)
 }
 
 export function byokKeyStatusLabel(status: OrgProviderKeyMetadata['status']): string {
@@ -174,30 +101,45 @@ export function byokCredentialCount(entries: readonly { credential?: string | nu
 	return entries.filter((e) => e.credential === 'byok').length
 }
 
-function errorMessage(error: unknown, apiKey: string): string {
+function errorMessage(error: unknown, form?: ByokKeyFormState): string {
 	const message = error instanceof Error ? error.message : 'Request failed.'
-	return redactByokKey(message, apiKey)
+	return redactByokKey(message, form ? [form.apiKey.trim(), form.gatewayToken.trim()] : [])
+}
+
+/** Where a saved key's requests go, in the admin's words: a gateway of their own, or its base URL. */
+function KeyEndpoint({ baseUrl }: { baseUrl: string }) {
+	const gateway = parseCloudflareGatewayUrl(baseUrl)
+	if (!gateway) {
+		return <span className="font-mono text-xs text-muted-foreground">{baseUrl}</span>
+	}
+	return (
+		<>
+			<Badge variant="outline">Cloudflare AI Gateway: {gateway.gatewayId}</Badge>
+			{!gateway.unified && (
+				<span className="text-xs text-muted-foreground">
+					One provider only ({baseUrl.split('/').slice(6).join('/')}). To use them all, add the
+					gateway again as a Cloudflare AI Gateway.
+				</span>
+			)}
+		</>
+	)
 }
 
 export function ByokKeysCardView({
 	keys,
 	loading = false,
 	loadError,
-	provider,
-	apiKey,
-	gatewayId = '',
-	baseUrl = '',
-	onProviderChange,
-	onApiKeyChange,
-	onGatewayIdChange,
-	onBaseUrlChange,
+	form,
+	onFormChange,
 	onSubmit,
+	onCheck,
 	showProblems = false,
 	onRotate,
 	onTest,
 	onDelete,
 	disabled = false,
 	submitting = false,
+	checking = false,
 	rotatingProvider = null,
 	onCancelRotate,
 	pending = null,
@@ -206,40 +148,29 @@ export function ByokKeysCardView({
 	keys: OrgProviderKeyMetadata[]
 	loading?: boolean
 	loadError?: string | null
-	provider: string
-	apiKey: string
-	gatewayId?: string
-	baseUrl?: string
-	onProviderChange?: (next: string) => void
-	onApiKeyChange?: (next: string) => void
-	onGatewayIdChange?: (next: string) => void
-	onBaseUrlChange?: (next: string) => void
+	form: ByokKeyFormState
+	onFormChange?: (patch: Partial<ByokKeyFormState>) => void
 	onSubmit?: () => void
+	/** Tests what is in the form, before it is saved. */
+	onCheck?: () => void
 	showProblems?: boolean
 	onRotate?: (provider: string) => void
 	onTest?: (provider: string) => void
 	onDelete?: (provider: string) => void
 	disabled?: boolean
 	submitting?: boolean
+	checking?: boolean
 	rotatingProvider?: string | null
 	onCancelRotate?: () => void
 	pending?: ByokPendingAction | null
 	feedback?: ByokFeedback | null
 }) {
-	const id = useId()
 	const rotating = rotatingProvider !== null
 	const savedProviders = keys.map((key) => key.provider)
-	const problems = byokKeyProblems({
-		provider,
-		apiKey,
-		gatewayId,
-		baseUrl,
-		existingProviders: rotating ? [] : savedProviders,
-	})
-	const visibleProblems = showProblems
-		? problems
-		: { provider: null, apiKey: null, gatewayId: null, baseUrl: null }
-	const locked = disabled || submitting || pending !== null
+	const problems = showProblems
+		? byokKeyProblems(form, rotating ? [] : savedProviders)
+		: NO_BYOK_KEY_PROBLEMS
+	const locked = disabled || submitting || checking || pending !== null
 	const isPending = (action: ByokPendingAction['action'], target: string) =>
 		pending?.action === action && pending.provider === target
 	return (
@@ -281,9 +212,7 @@ export function ByokKeysCardView({
 										gateway: {key.gatewayId}
 									</Badge>
 								) : null}
-								{key.baseUrl ? (
-									<span className="font-mono text-xs text-muted-foreground">{key.baseUrl}</span>
-								) : null}
+								{key.baseUrl ? <KeyEndpoint baseUrl={key.baseUrl} /> : null}
 								{key.verifiedAt ? (
 									<span className="text-xs text-muted-foreground">Verified</span>
 								) : null}
@@ -296,7 +225,7 @@ export function ByokKeysCardView({
 										onClick={() => onTest?.(key.provider)}
 									>
 										{isPending('test', key.provider) && <Spinner />}
-										Test
+										Test connection
 									</Button>
 									<Button
 										type="button"
@@ -331,144 +260,35 @@ export function ByokKeysCardView({
 						<AlertDescription className="break-words">{feedback.message}</AlertDescription>
 					</Alert>
 				)}
-				<FieldGroup className="gap-3">
-					<Field data-invalid={!!visibleProblems.provider}>
-						<FieldLabel htmlFor={`${id}-provider`}>Provider</FieldLabel>
-						<Input
-							id={`${id}-provider`}
-							list={`${id}-provider-list`}
-							value={provider}
-							placeholder="anthropic"
-							autoComplete="off"
-							spellCheck={false}
-							disabled={locked || rotating}
-							onChange={(e) => onProviderChange?.(e.target.value)}
-						/>
-						<datalist id={`${id}-provider-list`}>
-							{BYOK_PROVIDERS.map((name) => (
-								<option key={name} value={name} />
-							))}
-						</datalist>
-						<div className="flex flex-wrap gap-1.5">
-							{BYOK_PROVIDERS.map((name) => (
-								<Button
-									key={name}
-									type="button"
-									variant={provider.trim() === name ? 'secondary' : 'outline'}
-									size="sm"
-									disabled={locked || rotating}
-									onClick={() => onProviderChange?.(name)}
-								>
-									{name}
-								</Button>
-							))}
-						</div>
-						<FieldDescription role="status">
-							{rotating
-								? `Enter a new key for ${rotatingProvider} and choose Rotate key to replace the current one.`
-								: 'A vendor (google, minimax, anthropic, openai) or any name you choose for a gateway or provider of your own; add as many as you like, one key per name (two Cloudflare gateways: cfgateway and cfgateway-2). Agents use its models as <provider>/<model>.'}
-						</FieldDescription>
-						{visibleProblems.provider && <FieldError>{visibleProblems.provider}</FieldError>}
-					</Field>
-					<Field data-invalid={!!visibleProblems.apiKey}>
-						<FieldLabel htmlFor={`${id}-api-key`}>Provider key</FieldLabel>
-						<Input
-							id={`${id}-api-key`}
-							type="password"
-							value={apiKey}
-							placeholder="Enter the provider key"
-							autoComplete="new-password"
-							spellCheck={false}
+				<ByokKeyFields
+					form={form}
+					problems={problems}
+					disabled={locked}
+					rotating={rotating}
+					savedProviders={savedProviders}
+					onChange={(patch) => onFormChange?.(patch)}
+					onSubmit={() => onSubmit?.()}
+				/>
+				<Field orientation="horizontal">
+					<Button type="button" disabled={locked} onClick={() => onSubmit?.()}>
+						{submitting && <Spinner />}
+						{rotating ? 'Rotate key' : 'Add key'}
+					</Button>
+					<Button type="button" variant="outline" disabled={locked} onClick={() => onCheck?.()}>
+						{checking && <Spinner />}
+						Test connection
+					</Button>
+					{rotating && (
+						<Button
+							type="button"
+							variant="outline"
 							disabled={locked}
-							onChange={(e) => onApiKeyChange?.(e.target.value)}
-							onKeyDown={(e) => {
-								if (e.key !== 'Enter') return
-								e.preventDefault()
-								onSubmit?.()
-							}}
-						/>
-						<FieldDescription>
-							Masked, cleared after submit, and never returned by the API.
-						</FieldDescription>
-						{visibleProblems.apiKey && <FieldError>{visibleProblems.apiKey}</FieldError>}
-					</Field>
-					<Field data-invalid={!!visibleProblems.gatewayId}>
-						<FieldLabel htmlFor={`${id}-gateway-id`}>
-							Hare-hosted AI Gateway ID (optional)
-						</FieldLabel>
-						<Input
-							id={`${id}-gateway-id`}
-							value={gatewayId}
-							placeholder="my-gateway"
-							autoComplete="off"
-							spellCheck={false}
-							disabled={locked}
-							onChange={(e) => onGatewayIdChange?.(e.target.value)}
-						/>
-						<FieldDescription>
-							Routes this provider through another Cloudflare AI Gateway on this Hare deployment’s
-							account instead of its default. For a gateway on your own account, use Base URL; a
-							base URL takes precedence over this ID.
-						</FieldDescription>
-						{visibleProblems.gatewayId && <FieldError>{visibleProblems.gatewayId}</FieldError>}
-					</Field>
-					<Field data-invalid={!!visibleProblems.baseUrl}>
-						<FieldLabel htmlFor={`${id}-base-url`}>Base URL (optional)</FieldLabel>
-						<Input
-							id={`${id}-base-url`}
-							value={baseUrl}
-							placeholder="https://api.minimax.io/v1"
-							autoComplete="off"
-							spellCheck={false}
-							disabled={locked}
-							onChange={(e) => onBaseUrlChange?.(e.target.value)}
-						/>
-						<FieldDescription>
-							Requests go straight to this endpoint with your key: a vendor API, or your own gateway
-							(OpenRouter, LiteLLM, a Cloudflare AI Gateway on your account). It is called as an
-							OpenAI-compatible API unless the provider is anthropic or google, or the URL is
-							Anthropic’s API or has an /anthropic path. Leave blank to use the vendor’s standard
-							API.
-						</FieldDescription>
-						<div className="flex flex-wrap items-center gap-1.5" data-byok-gateway-presets>
-							<span className="text-muted-foreground text-xs">Your own gateway:</span>
-							{BYOK_GATEWAY_PRESETS.map((preset) => (
-								<Button
-									key={preset.provider}
-									type="button"
-									variant={baseUrl.trim() === preset.baseUrl ? 'secondary' : 'outline'}
-									size="sm"
-									disabled={locked}
-									onClick={() => {
-										if (!rotating) {
-											onProviderChange?.(freeProviderName(preset.provider, savedProviders))
-										}
-										onBaseUrlChange?.(preset.baseUrl)
-									}}
-								>
-									{preset.label}
-								</Button>
-							))}
-						</div>
-						{visibleProblems.baseUrl && <FieldError>{visibleProblems.baseUrl}</FieldError>}
-					</Field>
-					<Field orientation="horizontal">
-						<Button type="button" disabled={locked} onClick={() => onSubmit?.()}>
-							{submitting && <Spinner />}
-							{rotating ? 'Rotate key' : 'Add key'}
+							onClick={() => onCancelRotate?.()}
+						>
+							Cancel
 						</Button>
-						{rotating && (
-							<Button
-								type="button"
-								variant="outline"
-								disabled={locked}
-								onClick={() => onCancelRotate?.()}
-							>
-								Cancel
-							</Button>
-						)}
-					</Field>
-				</FieldGroup>
+					)}
+				</Field>
 			</CardContent>
 		</Card>
 	)
@@ -492,35 +312,34 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 	}
 
 	const add = useMutation({
-		mutationFn: (input: ByokKeyFormState) =>
-			addOrgProviderKey(orgId, input.provider.trim(), input.apiKey, {
-				gatewayId: input.gatewayId.trim() || null,
-				baseUrl: input.baseUrl.trim() || null,
-			}),
-		onSuccess: () => {
+		mutationFn: (input: ByokKeyFormState) => addOrgProviderKey(orgId, byokKeyRequest(input)),
+		onSuccess: (key) => {
 			void invalidate()
 			resetForm()
-			setFeedback({ kind: 'success', message: 'Provider key saved (masked).' })
+			setFeedback({
+				kind: 'success',
+				message: `${key.provider} saved. Pick its models in an agent’s settings, or type any model ID there.`,
+			})
 		},
-		onError: (error, variables) => {
-			setForm((current) => ({ ...current, apiKey: '' }))
+		onError: (error, form) => {
+			setForm((current) => ({ ...current, apiKey: '', gatewayToken: '' }))
 			setRotatingProvider(null)
-			setFeedback({ kind: 'error', message: errorMessage(error, variables.apiKey) })
+			setFeedback({ kind: 'error', message: errorMessage(error, form) })
 		},
 	})
 	const rotate = useMutation({
-		mutationFn: (input: { provider: string; apiKey: string; gatewayId: string; baseUrl: string }) =>
-			rotateOrgProviderKey(orgId, input.provider, input.apiKey, {
-				gatewayId: input.gatewayId.trim() || null,
-				baseUrl: input.baseUrl.trim() || null,
-			}),
+		mutationFn: (input: ByokKeyFormState) => rotateOrgProviderKey(orgId, byokKeyRequest(input)),
 		onSuccess: () => {
 			void invalidate()
 			resetForm()
 			setFeedback({ kind: 'success', message: 'Provider key rotated (masked).' })
 		},
-		onError: (error, variables) =>
-			setFeedback({ kind: 'error', message: errorMessage(error, variables.apiKey) }),
+		onError: (error, form) => setFeedback({ kind: 'error', message: errorMessage(error, form) }),
+	})
+	const check = useMutation({
+		mutationFn: (input: ByokKeyFormState) => checkProviderConnection(orgId, byokKeyRequest(input)),
+		onSuccess: (result, form) => setFeedback(byokCheckFeedback(form, result)),
+		onError: (error, form) => setFeedback({ kind: 'error', message: errorMessage(error, form) }),
 	})
 	const test = useMutation({
 		mutationFn: (provider: string) => testOrgProviderKey(orgId, provider),
@@ -528,7 +347,7 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 			void invalidate()
 			setFeedback(byokTestFeedback(provider, result))
 		},
-		onError: (error) => setFeedback({ kind: 'error', message: errorMessage(error, '') }),
+		onError: (error) => setFeedback({ kind: 'error', message: errorMessage(error) }),
 	})
 	const remove = useMutation({
 		mutationFn: (provider: string) => deleteOrgProviderKey(orgId, provider),
@@ -537,7 +356,7 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 			if (rotatingProvider === provider) resetForm()
 			setFeedback({ kind: 'success', message: `Key for ${provider} deleted.` })
 		},
-		onError: (error) => setFeedback({ kind: 'error', message: errorMessage(error, '') }),
+		onError: (error) => setFeedback({ kind: 'error', message: errorMessage(error) }),
 	})
 
 	const submitting = add.isPending || rotate.isPending
@@ -547,23 +366,14 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 			? { action: 'delete', provider: remove.variables }
 			: null
 
-	const submit = () => {
-		if (disabled || submitting || pending) return
+	/** Runs `action` with the form once nothing in it needs fixing. */
+	const withValidForm = (action: (form: ByokKeyFormState) => void) => {
+		if (disabled || submitting || check.isPending || pending) return
 		setShowProblems(true)
-		const problems = byokKeyProblems({
-			...form,
-			existingProviders: rotatingProvider ? [] : (query.data ?? []).map((key) => key.provider),
-		})
-		if (problems.provider || problems.apiKey || problems.gatewayId || problems.baseUrl) return
+		const saved = rotatingProvider ? [] : (query.data ?? []).map((key) => key.provider)
+		if (Object.values(byokKeyProblems(form, saved)).some((problem) => problem !== null)) return
 		setFeedback(null)
-		if (rotatingProvider)
-			rotate.mutate({
-				provider: rotatingProvider,
-				apiKey: form.apiKey,
-				gatewayId: form.gatewayId,
-				baseUrl: form.baseUrl,
-			})
-		else add.mutate(form)
+		action(form)
 	}
 
 	return (
@@ -571,30 +381,25 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 			keys={query.data ?? []}
 			loading={query.isPending}
 			loadError={query.isError ? query.error.message : null}
-			provider={form.provider}
-			apiKey={form.apiKey}
-			gatewayId={form.gatewayId}
-			baseUrl={form.baseUrl}
+			form={form}
 			disabled={disabled}
 			submitting={submitting}
+			checking={check.isPending}
 			rotatingProvider={rotatingProvider}
 			pending={pending}
 			feedback={feedback}
-			onProviderChange={(provider) => setForm((c) => ({ ...c, provider }))}
-			onApiKeyChange={(apiKey) => setForm((c) => ({ ...c, apiKey }))}
-			onGatewayIdChange={(gatewayId) => setForm((c) => ({ ...c, gatewayId }))}
-			onBaseUrlChange={(baseUrl) => setForm((c) => ({ ...c, baseUrl }))}
-			onSubmit={submit}
+			onFormChange={(patch) => {
+				if (patch.kind) setShowProblems(false)
+				setForm((current) => ({ ...current, ...patch }))
+			}}
+			onSubmit={() => withValidForm(rotatingProvider ? rotate.mutate : add.mutate)}
+			onCheck={() => withValidForm(check.mutate)}
 			showProblems={showProblems}
 			onRotate={(provider) => {
 				const existing = (query.data ?? []).find((k) => k.provider === provider)
+				if (!existing) return
 				setRotatingProvider(provider)
-				setForm({
-					provider,
-					apiKey: '',
-					gatewayId: existing?.gatewayId ?? '',
-					baseUrl: existing?.baseUrl ?? '',
-				})
+				setForm(rotateKeyForm(existing))
 				setShowProblems(false)
 				setFeedback(null)
 			}}

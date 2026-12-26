@@ -178,10 +178,10 @@ import {
 	buildVendorModel,
 	ByokError,
 	type ByokLeg,
-	type ByokProvider,
 	byokProviderOf,
 	byokReasoningSettings,
 	isDirectByokLeg,
+	type OwnKeyLeg,
 	resolveByokLeg,
 	vendorModelId,
 } from './byok'
@@ -429,19 +429,9 @@ export interface ModelSpec {
 	maxAttempts?: 1 | 2 | 3 | 4 | 5
 	sessionAffinity?: string
 	/** BYOK leg for the primary model, resolved fail-closed before the turn. */
-	byok?: {
-		provider: ByokProvider
-		apiKey: string
-		gatewayId?: string | null
-		baseUrl?: string | null
-	}
+	byok?: OwnKeyLeg
 	/** BYOK leg for the fallback model, resolved fail-closed before the turn. */
-	fallbackByok?: {
-		provider: ByokProvider
-		apiKey: string
-		gatewayId?: string | null
-		baseUrl?: string | null
-	}
+	fallbackByok?: OwnKeyLeg
 }
 
 /**
@@ -1142,14 +1132,7 @@ export class HareChat extends VoiceThink<Env> {
 	/** The BYOK leg for `id` from the last async resolution, or undefined when not resolved. */
 	#cachedByok(id: string): ModelSpec['byok'] | undefined {
 		const leg = this.#byokCache.get(id)
-		return leg?.kind === 'byok'
-			? {
-					provider: leg.provider,
-					apiKey: leg.apiKey,
-					...(leg.gatewayId ? { gatewayId: leg.gatewayId } : {}),
-					...(leg.baseUrl ? { baseUrl: leg.baseUrl } : {}),
-				}
-			: undefined
+		return leg?.kind === 'byok' ? leg : undefined
 	}
 
 	#spec(
@@ -1199,7 +1182,7 @@ export class HareChat extends VoiceThink<Env> {
 		if (byok) {
 			// BYOK legs are vendor model objects with `vendorKey: "request"`: the org's key
 			// rides the request itself, ahead of Unified Billing in the gateway's credential order.
-			const vendor = buildVendorModel(byok.provider, id, byok.apiKey, byok.baseUrl)
+			const vendor = buildVendorModel({ modelId: id, leg: byok })
 			if (isDirectByokLeg(byok)) return vendor
 			return ai(vendor, {
 				headers: DEFAULT_GATEWAY_HEADERS,
@@ -1309,6 +1292,7 @@ export class HareChat extends VoiceThink<Env> {
 			// Used once: from here only the transcriber holds the plaintext key.
 			delete setup?.byok
 			if (byokSpeechApi({ kind: 'stt', modelId: model, baseUrl: leg.baseUrl }) === 'google-live') {
+				if (!leg.apiKey) throw new ByokError(provider, 'missing')
 				return new GeminiLiveSTT({
 					...options,
 					apiKey: leg.apiKey,
@@ -1895,14 +1879,7 @@ export class HareChat extends VoiceThink<Env> {
 					null,
 					false,
 					undefined,
-					fallbackByok?.kind === 'byok'
-						? {
-								provider: fallbackByok.provider,
-								apiKey: fallbackByok.apiKey,
-								...(fallbackByok.gatewayId ? { gatewayId: fallbackByok.gatewayId } : {}),
-								...(fallbackByok.baseUrl ? { baseUrl: fallbackByok.baseUrl } : {}),
-							}
-						: undefined,
+					fallbackByok?.kind === 'byok' ? fallbackByok : undefined,
 				),
 				sampling: undefined,
 			}),
@@ -2398,14 +2375,7 @@ export class HareChat extends VoiceThink<Env> {
 		])
 		const byokOf = (id: string): ModelSpec['byok'] | undefined => {
 			const leg = byokLegs.get(id)
-			return leg?.kind === 'byok'
-				? {
-						provider: leg.provider,
-						apiKey: leg.apiKey,
-						...(leg.gatewayId ? { gatewayId: leg.gatewayId } : {}),
-						...(leg.baseUrl ? { baseUrl: leg.baseUrl } : {}),
-					}
-				: undefined
+			return leg?.kind === 'byok' ? leg : undefined
 		}
 		return {
 			loaded,
@@ -3613,14 +3583,7 @@ export class HareChat extends VoiceThink<Env> {
 		const allowFallback = checkFallback && (prices.has(def.model.fallbackId) || fallbackByok)
 		const byokOf = (id: string): ModelSpec['byok'] | undefined => {
 			const leg = byokLegs.get(id)
-			return leg?.kind === 'byok'
-				? {
-						provider: leg.provider,
-						apiKey: leg.apiKey,
-						...(leg.gatewayId ? { gatewayId: leg.gatewayId } : {}),
-						...(leg.baseUrl ? { baseUrl: leg.baseUrl } : {}),
-					}
-				: undefined
+			return leg?.kind === 'byok' ? leg : undefined
 		}
 		for (const [id, leg] of byokLegs) if (leg.kind === 'byok') billing.byokModelIds.add(id)
 		const model = this.languageModel(

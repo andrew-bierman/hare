@@ -18,6 +18,7 @@ import {
 	FieldTitle,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import type { OrgByok } from '@/lib/byok'
 import { EffortField, ModelPicker } from './model-pickers'
 import { ProviderOptionsFieldView, StopSequencesFieldView } from './sampling-fields'
 import type { RenderAdvancedGroup, SettingsForm } from './settings-form'
@@ -27,14 +28,14 @@ export function ModelSection({
 	disabled,
 	compact,
 	options,
-	activeByokProviders,
+	byok,
 	advancedGroup,
 }: {
 	form: SettingsForm
 	disabled: boolean
 	compact: boolean
 	options: Settings['options']
-	activeByokProviders: ReadonlySet<string>
+	byok: OrgByok
 	advancedGroup: RenderAdvancedGroup
 }) {
 	return (
@@ -68,7 +69,7 @@ export function ModelSection({
 												value={field.state.value}
 												models={options.chat}
 												byokModels={options.byok.chat}
-												activeByokProviders={activeByokProviders}
+												byok={byok}
 												onChange={(id) =>
 													field.handleChange(id as AgentDefinition['model']['fallbackId'])
 												}
@@ -273,7 +274,7 @@ export function ModelSection({
 								value={field.state.value}
 								models={options.chat}
 								byokModels={options.byok.chat}
-								activeByokProviders={activeByokProviders}
+								byok={byok}
 								onChange={(id) => {
 									field.handleChange(id as AgentDefinition['model']['id'])
 									// An effort the new model doesn't take can't be saved; fall back to its own default.

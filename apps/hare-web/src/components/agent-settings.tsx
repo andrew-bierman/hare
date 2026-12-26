@@ -32,7 +32,7 @@ import { Field, FieldSeparator } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { saveAgentRequest } from '@/lib/agent-settings'
-import { orgProviderKeysQuery } from '@/lib/byok'
+import { orgByok, orgProviderKeysQuery } from '@/lib/byok'
 import { BlocksSection, MemorySection } from './agent-settings/context-sections'
 import { AdvancedSection, AgentSection, SpendingSection } from './agent-settings/general-sections'
 import { McpSection } from './agent-settings/mcp-section'
@@ -98,9 +98,7 @@ function VersionForm({
 	const { session } = useRouteContext({ from: '/_app' })
 	const orgId = session.session.activeOrganizationId ?? ''
 	const providerKeys = useQuery(orgProviderKeysQuery(orgId))
-	const activeByokProviders = new Set(
-		(providerKeys.data ?? []).filter((k) => k.status === 'active').map((k) => k.provider),
-	)
+	const byok = orgByok(orgId, providerKeys.data)
 	const capResetText = useCapResetText(settings.orgTimezone)
 	const queryClient = useQueryClient()
 	const save = useMutation({
@@ -174,7 +172,7 @@ function VersionForm({
 			disabled={disabled}
 			compact={compact}
 			options={options}
-			activeByokProviders={activeByokProviders}
+			byok={byok}
 			advancedGroup={advancedGroup}
 		/>
 	)
@@ -204,7 +202,7 @@ function VersionForm({
 			disabled={disabled}
 			compact={compact}
 			options={options}
-			activeByokProviders={activeByokProviders}
+			byok={byok}
 			advancedGroup={advancedGroup}
 		/>
 	)
