@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import {
 	agentPath,
 	callApi,
@@ -20,7 +20,7 @@ const save = async (page: Page, version: number) => {
 	await expect(page.getByText(`Version ${version}`, { exact: true })).toBeVisible()
 }
 
-const step = (page: Page, id: string) =>
+const step = (page: Page | Locator, id: string) =>
 	page.getByRole('group', { name: `Step ${id}`, exact: true })
 
 const addWorkflow = async (page: Page, starter: 'Blank' | 'Draft, approve, send') => {
@@ -51,6 +51,9 @@ test('renaming a step repairs the steps that use it, and the workflow saves', as
 	])
 })
 
+const workflowCard = (page: Page, name: string) =>
+	page.getByRole('group', { name: `Workflow ${name}`, exact: true })
+
 test('a failed save opens the step that uses a missing one and focuses its prompt', async ({
 	page,
 	member: _,
@@ -58,14 +61,129 @@ test('a failed save opens the step that uses a missing one and focuses its promp
 	const agentId = await createAgent(page)
 	await openAutomations(page, agentId)
 	await addWorkflow(page, 'Draft, approve, send')
-	await step(page, 'send').getByLabel('Prompt').fill('Use {{steps.x.text}}')
-	// Close the card and leave the tab: Save has to bring both back.
+	const card = workflowCard(page, 'draft-approve-send')
+	const prompt = step(card, 'send').getByLabel('Prompt')
+	await prompt.fill('Use {{steps.x.text}}')
+	// With two workflows neither opens by itself, so Save has to bring back both the tab and the card.
+	await addWorkflow(page, 'Draft, approve, send')
 	await page.getByRole('tab', { name: 'General' }).click()
 	await page.getByRole('button', { name: 'Save', exact: true }).click()
 
-	const prompt = step(page, 'send').getByLabel('Prompt')
 	await expect(prompt).toBeFocused()
 	await expect(prompt).toHaveAccessibleDescription(/No step has the id "x"/)
+
+	// The card stays open while the fix is typed.
+	await page.keyboard.press('ControlOrMeta+a')
+	await page.keyboard.type('Now it is fixed')
+	await expect(prompt).toBeFocused()
+	await expect(prompt).toHaveValue('Now it is fixed')
+	await save(page, 2)
+})
+
+test('a failed save opens the advanced options that hold the problem', async ({
+	page,
+	member: _,
+}) => {
+	const agentId = await createAgent(page)
+	await openAutomations(page, agentId)
+	await addWorkflow(page, 'Draft, approve, send')
+	const hours = step(page, 'approve').getByLabel('Hours to wait for an answer')
+	await step(page, 'approve').getByRole('button', { name: 'Advanced options for approve' }).click()
+	await hours.fill('999')
+	await page.getByRole('tab', { name: 'General' }).click()
+	await page.getByRole('button', { name: 'Save', exact: true }).click()
+	await expect(hours).toBeFocused()
+	await page.keyboard.press('ControlOrMeta+a')
+	await page.keyboard.type('48')
+	await expect(hours).toBeFocused()
+	await expect(hours).toHaveValue('48')
+	await save(page, 2)
+})
+
+test('a name used twice is reported at once, and goes when either step does', async ({
+	page,
+	member: _,
+}) => {
+	const agentId = await createAgent(page)
+	await openAutomations(page, agentId)
+	await addWorkflow(page, 'Draft, approve, send')
+	const problem = page.getByText('Needs fixing', { exact: true })
+	await step(page, 'send').getByLabel('Step name').fill('approve')
+	await expect(problem).toBeVisible()
+	await page.getByRole('button', { name: 'Remove approve' }).last().click()
+	await expect(problem).toHaveCount(0)
+	await save(page, 2)
+})
+
+test('steps are moved, removed and given a condition, and the saved workflow follows', async ({
+	page,
+	member: _,
+}) => {
+	const agentId = await createAgent(page)
+	await openAutomations(page, agentId)
+	await addWorkflow(page, 'Blank')
+	await step(page, 'step').getByLabel('Prompt').fill('one')
+	for (const [id, prompt] of [
+		['step_2', 'two'],
+		['step_3', 'three'],
+	] as const) {
+		await page.getByRole('button', { name: 'Add step' }).click()
+		await page.getByRole('menuitem').first().click()
+		await step(page, id).getByLabel('Prompt').fill(prompt)
+	}
+
+	// The open group goes along with its step.
+	await step(page, 'step_3').getByRole('button', { name: 'Advanced options for step_3' }).click()
+	await step(page, 'step_3').getByRole('button', { name: 'Move step_3 up' }).click()
+	const third = step(page, 'step_3')
+	await third.getByRole('switch', { name: 'Only run on a condition' }).click()
+	await third.getByLabel('Value', { exact: true }).fill('5')
+	await third.getByLabel('Field in structured output (optional)').fill('items.0.id')
+	await third.getByRole('combobox', { name: 'Condition', exact: true }).click()
+	await page.getByRole('option', { name: 'is', exact: true }).click()
+	await step(page, 'step_2').getByRole('button', { name: 'Remove step_2' }).click()
+	await expect(page.getByRole('button', { name: 'Add step' })).toBeFocused()
+
+	await addWorkflow(page, 'Draft, approve, send')
+	await workflowCard(page, 'draft-approve-send')
+		.getByRole('button', { name: 'Remove workflow' })
+		.click()
+	await save(page, 2)
+	const when = { step: 'step', path: 'items.0.id', op: 'equals', value: 5 }
+	expect((await readDefinition(page, agentId)).workflows).toMatchObject([
+		{
+			name: 'workflow',
+			steps: [
+				{ id: 'step', prompt: 'one', needs: [] },
+				{ id: 'step_3', prompt: 'three', needs: ['step'], when },
+			],
+		},
+	])
+
+	// A save loads the new version into the form, with every group closed again.
+	const openAdvanced = () =>
+		third.getByRole('button', { name: 'Advanced options for step_3' }).click()
+	const choose = async (condition: string) => {
+		await third.getByRole('combobox', { name: 'Condition', exact: true }).click()
+		await page.getByRole('option', { name: condition, exact: true }).click()
+	}
+	const savedCondition = async () => {
+		const [workflow] = (await readDefinition(page, agentId)).workflows as [
+			{ steps: { when?: unknown }[] },
+		]
+		return workflow.steps[1]?.when
+	}
+	await openAdvanced()
+	await third.getByLabel('Value', { exact: true }).fill('null')
+	await choose('is not')
+	await save(page, 3)
+	expect(await savedCondition()).toEqual({ ...when, op: 'not_equals', value: null })
+
+	await openAdvanced()
+	await choose('has a value')
+	await expect(third.getByLabel('Value', { exact: true })).toHaveCount(0)
+	await save(page, 4)
+	expect(await savedCondition()).toEqual({ step: 'step', path: 'items.0.id', op: 'exists' })
 })
 
 test('a workflow with every option set is unchanged by an unrelated save', async ({
@@ -310,6 +428,62 @@ test.describe('refused requests', () => {
 		await expect(page.getByText('This step is not waiting for an answer.')).toBeVisible()
 		await expect(runStep(page, 'approve')).toContainText('Approved')
 		await expect(approval(page)).toHaveCount(0)
+	})
+
+	test('pressing Run again after a lost answer finds the run it had started', async ({
+		page,
+		member: _,
+	}) => {
+		const agentId = await agentWith(page, [GATED_WORKFLOW])
+		await openRuns(page, agentId)
+		const input = page.getByLabel('Input', { exact: true })
+		const keys: string[] = []
+		let release = () => {}
+		const held = new Promise<void>((resolve) => {
+			release = resolve
+		})
+		await page.route('**/workflow-runs', async (route) => {
+			if (route.request().method() !== 'POST') return route.fallback()
+			keys.push(route.request().postDataJSON().idempotencyKey)
+			if (keys.length > 1) return route.fallback()
+			// The server starts the run, and its answer never arrives.
+			await route.fetch()
+			await held
+			await route.abort()
+		})
+		await input.fill('once')
+		await page.getByRole('button', { name: 'Run', exact: true }).click()
+		await expect(input).not.toBeEditable()
+		release()
+		await expect(page.locator('form').getByRole('alert')).toBeVisible()
+		await expect(input).toHaveValue('once')
+
+		await page.getByRole('button', { name: 'Run', exact: true }).click()
+		await expect(approval(page)).toContainText('Draft of once')
+		await expect(page.getByRole('list', { name: 'Runs' }).getByRole('listitem')).toHaveCount(1)
+		expect(keys[1]).toBe(keys[0])
+
+		await startRun(page, 'twice')
+		await expect(page.getByRole('list', { name: 'Runs' }).getByRole('listitem')).toHaveCount(2)
+		expect(keys[2]).not.toBe(keys[0])
+	})
+
+	test('a page that could not load its workflows loads them on Try again', async ({
+		page,
+		member: _,
+	}) => {
+		const agentId = await agentWith(page, [GATED_WORKFLOW])
+		let failing = true
+		await page.route(`**/agents/${agentId}/settings`, (route) =>
+			failing ? route.fulfill({ status: 500, json: { message: 'Down' } }) : route.fallback(),
+		)
+		await page.goto(`/workflows/${agentId}`)
+		await expect(page.getByText("Could not open this agent's workflows")).toBeVisible({
+			timeout: 20_000,
+		})
+		failing = false
+		await page.getByRole('button', { name: 'Try again' }).click()
+		await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled()
 	})
 
 	test('an unknown run says so', async ({ page, member: _ }) => {
