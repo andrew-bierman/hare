@@ -348,7 +348,13 @@ export async function saveAgentVersion(options: {
 				.set({ activeVersionId: versionId, name: def.name })
 				.where(eq(agents.id, options.agentId)),
 		])
-	} catch {
+	} catch (error) {
+		const [taken] = await options.db
+			.select({ id: agentVersions.id })
+			.from(agentVersions)
+			.where(and(eq(agentVersions.agentId, options.agentId), eq(agentVersions.number, number)))
+			.limit(1)
+		if (!taken || taken.id === versionId) throw error
 		throw new OperationError(
 			'CONFLICT',
 			'Someone else saved this agent at the same time. Reload and try again.',

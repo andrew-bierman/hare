@@ -1,5 +1,6 @@
 // Voice calls over a real socket: Gemini Live speech-to-text on the org's own Google key (the test Worker plays
 // Google's server), and what each call is charged. Every test has its own org, so keys and voice flags stay in it.
+import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { addOrgProviderKey, createDb, revokeOrgProviderKey } from '@hare/data'
 import { connectInstanceName } from '@hare/data/connect'
@@ -282,6 +283,29 @@ describe('Gemini Live calls', () => {
 		send('end_call')
 		expect(await callCharges(agentId)).toHaveLength(1)
 		expect(await stub.geminiConnectionsForTest()).toHaveLength(1)
+		ws.close()
+	})
+
+	it('ends the call when the agent stops being available just as it starts', async () => {
+		const { orgId, agentId, stub } = await seedVoiceAgent()
+		await addKey(orgId)
+		// Suspended after the call was allowed, before it was recorded.
+		await runInDurableObject(stub as unknown as DurableObjectStub<TestHareChat>, (chat) => {
+			const allow = chat.beforeCallStart.bind(chat)
+			chat.beforeCallStart = async (connection) => {
+				const allowed = await allow(connection)
+				await env.DB.prepare("update agents set status = 'suspended' where id = ?")
+					.bind(agentId)
+					.run()
+				return allowed
+			}
+		})
+		const { ws, seen } = await startCall(agentId)
+		await seen('status', { status: 'listening' })
+		// Left open, it would go on transcribing with no meter and no idle timer.
+		await vi.waitFor(async () =>
+			expect((await stub.geminiConnectionsForTest()).map((c) => c.closed)).toEqual([true]),
+		)
 		ws.close()
 	})
 
