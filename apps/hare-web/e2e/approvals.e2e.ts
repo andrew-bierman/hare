@@ -62,10 +62,14 @@ test('an approved tool call runs once, and a reload keeps the question until the
 })
 
 test('a denied tool call does not run', async ({ page, member: _ }) => {
-	await openAskingChat(page)
+	const agentId = await openAskingChat(page)
 	await askToSearch(page)
 	await thread(page).getByRole('button', { name: 'Deny', exact: true }).click()
-	await expect(thread(page).getByText('Denied', { exact: true }).first()).toBeVisible()
+	// The page says "Denied" at once; the call's own status changes only when the agent has refused it.
+	const denied = thread(page).getByRole('button', { name: /web search Denied/ })
+	await expect(denied).toBeVisible()
+	await openChat(page, agentId)
+	await expect(denied).toBeVisible()
 	await expect(question(page)).toHaveCount(0)
 	await expect(thread(page).getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
 	await expect(thread(page).getByText(RESULT)).toHaveCount(0)
