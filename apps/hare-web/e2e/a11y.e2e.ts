@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { createAgent, expect, test } from './fixtures'
+import { createAgent, expect, GATED_WORKFLOW, saveWorkflows, test } from './fixtures'
 import { adminMember } from './seed'
 
 // The E2E CI job installs Chromium only, so the iPhone viewport size (same as devices['iPhone 13'])
@@ -104,6 +104,28 @@ test.describe('accessibility', () => {
 				}
 				await scan(page, `${name} ${vp.name}`)
 			}
+		})
+	}
+
+	for (const vp of VIEWPORTS) {
+		test(`the workflow editor and a waiting run have no serious or critical violations (${vp.name})`, async ({
+			page,
+			member: _,
+		}) => {
+			await page.setViewportSize({ width: vp.width, height: vp.height })
+			const agentId = await createAgent(page)
+			await saveWorkflows({ page, agentId, workflows: [GATED_WORKFLOW] })
+			await page.goto(`/settings/${agentId}`)
+			await page.getByRole('tab', { name: 'Automations' }).click()
+			await page.getByRole('button', { name: 'Advanced options for send' }).click()
+			await expect(page.getByRole('switch', { name: 'Only run on a condition' })).toBeVisible()
+			await scan(page, `workflow editor ${vp.name}`)
+
+			await page.goto(`/workflows/${agentId}`)
+			await page.getByLabel('Input', { exact: true }).fill('the news')
+			await page.getByRole('button', { name: 'Run', exact: true }).click()
+			await expect(page.getByRole('region', { name: 'Approval approve' })).toBeVisible()
+			await scan(page, `workflow run ${vp.name}`)
 		})
 	}
 
