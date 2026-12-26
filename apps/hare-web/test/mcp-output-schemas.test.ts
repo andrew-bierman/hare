@@ -342,6 +342,17 @@ describe('MCP output schemas', () => {
 
 		// BYOK provider keys & gateways.
 		await sample(
+			'checkProviderConnection',
+			{
+				orgId: organizationId,
+				provider: 'cfgateway',
+				apiKey: 'sk-schema-byok-1111',
+				gatewayId: 'tern',
+				baseUrl: 'https://gateway.ai.cloudflare.com/v1/acc/tern/compat',
+			},
+			organizationId,
+		)
+		await sample(
 			'addOrgProviderKey',
 			{
 				orgId: organizationId,
@@ -353,6 +364,11 @@ describe('MCP output schemas', () => {
 			organizationId,
 		)
 		await sample('listOrgProviderKeys', { orgId: organizationId }, organizationId)
+		await sample(
+			'listOrgProviderModels',
+			{ orgId: organizationId, provider: 'cfgateway' },
+			organizationId,
+		)
 		await sample(
 			'testOrgProviderKey',
 			{ orgId: organizationId, provider: 'cfgateway' },
