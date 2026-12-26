@@ -1,7 +1,7 @@
 // Linked sign-in methods: list what the user can sign in with, link configured providers, and
 // unlink anything except the last remaining way in.
 import { AppleIcon, Link2Icon, MailIcon, Trash2Icon, UnlinkIcon } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { LocalDateTime } from '@/components/local-time'
 import { LoadError } from '@/components/load-error'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -62,6 +62,26 @@ function ProviderIcon({ providerId }: { providerId: string }) {
 export const LAST_SIGN_IN_METHOD_MESSAGE =
 	'You cannot remove your last sign-in method. Link another sign-in method first.'
 
+export async function fetchLinkedAccounts<TAccount>(options: {
+	listAccounts: () => Promise<{ data?: TAccount[] | null; error?: { message?: string } | null }>
+	isCurrent: () => boolean
+}): Promise<{ ok: true; accounts: TAccount[] } | { ok: false; message: string } | null> {
+	try {
+		const result = await options.listAccounts()
+		if (!options.isCurrent()) return null
+		if (result.error) {
+			return { ok: false, message: result.error.message || 'Could not load linked accounts.' }
+		}
+		return { ok: true, accounts: Array.isArray(result.data) ? result.data : [] }
+	} catch (error) {
+		if (!options.isCurrent()) return null
+		return {
+			ok: false,
+			message: error instanceof Error ? error.message : 'Could not load linked accounts.',
+		}
+	}
+}
+
 export function LinkedAccounts({
 	githubConfigured = false,
 	appleConfigured = false,
@@ -75,22 +95,33 @@ export function LinkedAccounts({
 	const [actionError, setActionError] = useState<string | null>(null)
 	const [linking, setLinking] = useState<LinkableProvider | null>(null)
 	const [unlinking, setUnlinking] = useState<string | null>(null)
+	const mountedRef = useRef(true)
+	const loadIdRef = useRef(0)
+
+	useEffect(() => {
+		mountedRef.current = true
+		return () => {
+			mountedRef.current = false
+			loadIdRef.current += 1
+		}
+	}, [])
 
 	const loadAccounts = useCallback(async () => {
+		const loadId = ++loadIdRef.current
+		const isCurrent = () => mountedRef.current && loadIdRef.current === loadId
 		setLoading(true)
-		try {
-			const result = await authClient.listAccounts()
-			if (result.error) {
-				setLoadError(result.error.message || 'Could not load linked accounts.')
-				return
-			}
+		const outcome = await fetchLinkedAccounts({
+			listAccounts: () => authClient.listAccounts(),
+			isCurrent,
+		})
+		if (!outcome || !isCurrent()) return
+		if (outcome.ok) {
 			setLoadError(null)
-			setAccounts(Array.isArray(result.data) ? result.data : [])
-		} catch (error) {
-			setLoadError(error instanceof Error ? error.message : 'Could not load linked accounts.')
-		} finally {
-			setLoading(false)
+			setAccounts(outcome.accounts)
+		} else {
+			setLoadError(outcome.message)
 		}
+		setLoading(false)
 	}, [])
 
 	useEffect(() => {

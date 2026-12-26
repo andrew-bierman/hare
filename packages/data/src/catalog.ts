@@ -6,7 +6,7 @@ import { modelCatalog, type modelKinds } from './schema'
 
 /** How stale the stored catalog may get before a reader triggers a background refresh. */
 const DEFAULT_CATALOG_MAX_AGE_MS = 5 * 60 * 1000
-let inflightRefresh: Promise<number> | null = null
+const inflightRefreshes = new WeakMap<Db, Promise<number>>()
 
 export type ModelKind = (typeof modelKinds)[number]
 type CatalogRow = typeof modelCatalog.$inferInsert
@@ -152,18 +152,22 @@ export async function ensureFreshCatalog(
 	const { now = new Date(), maxAgeMs = DEFAULT_CATALOG_MAX_AGE_MS, background } = options
 	const fetchedAt = await catalogFetchedAt(db)
 	if (fetchedAt !== null && now.getTime() - fetchedAt.getTime() <= maxAgeMs) return
-	inflightRefresh ??= (async () => {
-		try {
-			return await refreshCatalog(db, await fetch(), now)
-		} catch (error) {
-			console.error('catalog refresh failed', error)
-			return 0
-		} finally {
-			inflightRefresh = null
-		}
-	})()
-	if (fetchedAt !== null && background) background(inflightRefresh)
-	else await inflightRefresh
+	let refresh = inflightRefreshes.get(db)
+	if (!refresh) {
+		refresh = (async () => {
+			try {
+				return await refreshCatalog(db, await fetch(), now)
+			} catch (error) {
+				console.error('catalog refresh failed', error)
+				return 0
+			} finally {
+				inflightRefreshes.delete(db)
+			}
+		})()
+		inflightRefreshes.set(db, refresh)
+	}
+	if (fetchedAt !== null && background) background(refresh)
+	else await refresh
 }
 
 /**
