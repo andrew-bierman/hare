@@ -270,6 +270,17 @@ jobs:
               | sed -E "s/^Test Case '-\[HareUITests\.([^]]*)\]' /- \1: /" | sort -u || true
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check where the watch app is embedded
+        working-directory: apps/hare-apple
+        env:
+          PRODUCTS: ${{ runner.temp }}/DerivedData/Build/Products
+        run: |
+          if [[ "${{ matrix.device }}" == Mac ]]; then
+            scripts/check-watch-embedded.sh --absent "$PRODUCTS/Debug/Hare.app"
+          else
+            scripts/check-watch-embedded.sh "$PRODUCTS/Debug-iphonesimulator/Hare.app"
+          fi
+
       - name: Upload test results
         uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

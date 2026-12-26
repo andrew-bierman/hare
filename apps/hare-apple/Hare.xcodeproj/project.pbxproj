@@ -11,6 +11,7 @@
 		A1000000000000000000005D /* HareSettingsKit in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000005E /* HareSettingsKit */; };
 		A1000000000000000000003A /* HareKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000039 /* HareKit */; };
 		A1000000000000000000004A /* HareKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000049 /* HareKit */; };
+		A1000000000000000000003C /* HareWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = A10000000000000000000030 /* HareWatch.app */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -21,7 +22,28 @@
 			remoteGlobalIDString = A10000000000000000000005;
 			remoteInfo = Hare;
 		};
+		A1000000000000000000003D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000006 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000032;
+			remoteInfo = HareWatch;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A1000000000000000000003F /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				A1000000000000000000003C /* HareWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000004 /* Hare.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Hare.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -148,10 +170,12 @@
 				A10000000000000000000007 /* Sources */,
 				A10000000000000000000008 /* Frameworks */,
 				A10000000000000000000009 /* Resources */,
+				A1000000000000000000003F /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A1000000000000000000003E /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000003 /* Hare */,
@@ -344,6 +368,12 @@
 			isa = PBXTargetDependency;
 			target = A10000000000000000000005 /* Hare */;
 			targetProxy = A1000000000000000000002A /* PBXContainerItemProxy */;
+		};
+		A1000000000000000000003E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = A10000000000000000000032 /* HareWatch */;
+			targetProxy = A1000000000000000000003D /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
