@@ -121,7 +121,7 @@ export function buildProtectedResourceMetadata(baseURL: string) {
 	return {
 		resource: mcpAudience(clean),
 		authorization_servers: [`${clean}/api/auth`],
-		scopes_supported: [...MCP_SCOPES],
+		scopes_supported: [...MCP_SCOPES, 'offline_access'],
 		bearer_methods_supported: ['header'],
 		resource_name: 'Hare MCP',
 		resource_documentation: `${clean}/docs/mcp`,
