@@ -6,6 +6,7 @@ import {
 	byokProviderLabel,
 	isModelId,
 } from '@hare/definition'
+import { GEMINI_LIVE_STT_MODEL_ID, VENDOR_MODELS } from '@hare/kit/browser'
 import { useQueries } from '@tanstack/react-query'
 import { CheckIcon, ChevronsUpDownIcon } from 'lucide-react'
 import { useState } from 'react'
@@ -46,12 +47,38 @@ const byokDetails = (m: ByokModelOption) =>
 const unlisted = (byok: readonly ByokModelOption[], models: ReadonlyArray<{ id: string }>) =>
 	byok.filter((m) => !models.some((listed) => listed.id === m.id))
 
+const UNSUPPORTED_VOICE_PROVIDERS = new Set(['anthropic', 'minimax'])
+const CHAT_GATEWAY_EXAMPLE =
+	VENDOR_MODELS.chat.find((m) => m.id.startsWith('anthropic/'))?.id ?? 'anthropic/<model>'
+const OPENAI_TTS_EXAMPLE =
+	VENDOR_MODELS.tts.find((m) => m.id.startsWith('openai/'))?.id.slice('openai/'.length) ?? '<model>'
+const GOOGLE_TTS_EXAMPLE =
+	VENDOR_MODELS.tts.find((m) => m.id.startsWith('google/'))?.id ?? 'google/<model>'
+const OPENAI_STT_EXAMPLE =
+	VENDOR_MODELS.stt
+		.find((m) => m.id.startsWith('openai/') && m.id.includes('whisper'))
+		?.id.slice('openai/'.length) ?? '<model>'
+
 /** What a model ID the organization can type looks like, on a gateway or key it has. */
 export function modelIdExample(kind: ModelKind, byok: OrgByok): string {
 	const [gateway] = byok.unifiedGateways
-	if (gateway && kind === 'chat') return `${gateway}/anthropic/<model>`
-	const provider = [...byok.activeProviders].find((name) => !byok.unifiedGateways.has(name))
-	return `${provider ?? 'openai'}/<model>`
+	if (kind === 'chat') {
+		if (gateway) return `${gateway}/${CHAT_GATEWAY_EXAMPLE}`
+		const provider = [...byok.activeProviders].find((name) => !byok.unifiedGateways.has(name))
+		return `${provider ?? 'openai'}/<model>`
+	}
+	const voiceProviders = [...byok.activeProviders].filter(
+		(name) => !byok.unifiedGateways.has(name) && !UNSUPPORTED_VOICE_PROVIDERS.has(name),
+	)
+	const provider = voiceProviders.find((name) => name !== 'google') ?? voiceProviders[0]
+	if (kind === 'tts') {
+		return provider === 'google'
+			? GOOGLE_TTS_EXAMPLE
+			: `${provider ?? 'openai'}/${OPENAI_TTS_EXAMPLE}`
+	}
+	return provider === 'google'
+		? GEMINI_LIVE_STT_MODEL_ID
+		: `${provider ?? 'openai'}/${OPENAI_STT_EXAMPLE}`
 }
 
 /** The live models that match what was typed, without those the picker already lists. */
@@ -74,13 +101,14 @@ export function matchingLiveModels(options: {
 }
 
 /** The open list. Mounted only while the picker is open, so providers are asked for their models only then. */
-function ModelList({
+export function ModelList({
 	kind,
 	value,
 	models,
 	byokModels,
 	byok,
 	onChoose,
+	initialSearch = '',
 }: {
 	kind: ModelKind
 	value: string
@@ -88,8 +116,9 @@ function ModelList({
 	byokModels: readonly ByokModelOption[]
 	byok: OrgByok
 	onChoose: (id: string) => void
+	initialSearch?: string
 }) {
-	const [search, setSearch] = useState('')
+	const [search, setSearch] = useState(initialSearch)
 	// Providers list their chat models; which of them speak or transcribe, the lists do not say.
 	const providers = kind === 'chat' ? [...byok.activeProviders] : []
 	const lists = useQueries({
@@ -120,19 +149,23 @@ function ModelList({
 		</CommandItem>
 	)
 	const example = modelIdExample(kind, byok)
+	const trimmedSearch = search.trim()
+	const isExactListed = everyModel.some((m) => m.id === trimmedSearch)
+	const showFormatHint =
+		trimmedSearch.length > 0 && !isExactListed && !typed && onGateways.length === 0
 	return (
 		<Command>
 			<CommandInput
-				placeholder="Search or type any model ID"
+				placeholder="Search catalog or type provider/model..."
 				value={search}
 				onValueChange={setSearch}
 				className="text-base md:text-sm"
 			/>
 			<CommandList>
 				<CommandEmpty>
-					{isModelId(search.trim())
+					{isModelId(trimmedSearch)
 						? 'No listed model matches.'
-						: `No listed model matches. A model ID looks like ${example}.`}
+						: `No listed model matches. Type <provider>/<model>, such as ${example}.`}
 				</CommandEmpty>
 				{(typed || onGateways.length > 0) && (
 					<CommandGroup heading="Use what you typed">
@@ -155,11 +188,28 @@ function ModelList({
 				)}
 				<CommandGroup heading="Suggestions for provider keys">{own.map(item)}</CommandGroup>
 			</CommandList>
+			{showFormatHint && (
+				<p className="border-t bg-muted/40 px-3 py-2 text-muted-foreground text-xs">
+					To use a custom model, type <code>&lt;provider&gt;/&lt;model&gt;</code>, such as{' '}
+					<code>{example}</code>.
+				</p>
+			)}
+			{typed && typedProblem && (
+				<p className="border-t bg-destructive/5 px-3 py-2 text-destructive text-xs" role="alert">
+					{typedProblem}
+				</p>
+			)}
 			<div className="flex flex-col gap-1 border-t p-2 text-muted-foreground text-xs" role="status">
 				<p>
 					These are suggestions. You can type any model ID your keys can use, such as{' '}
 					<code>{example}</code>.
 				</p>
+				{kind !== 'chat' && (
+					<p>
+						Voice supports OpenAI, OpenAI-compatible, or Google keys (Cloudflare AI Gateway requires
+						a single-provider key rather than <code>/compat</code>).
+					</p>
+				)}
 				{lists.some((list) => list.isLoading) && (
 					<p className="flex items-center gap-1.5">
 						<Spinner className="size-3" /> Loading models from your providers

@@ -189,7 +189,10 @@ export function VoiceModelField({
 }) {
 	const id = useId()
 	const selected = models.find((m) => m.id === value)
+	const byokSelected = byokModels.find((m) => m.id === value)
+	const isCustom = !selected && !byokSelected && Boolean(value)
 	const problem = selected ? null : modelProblemText({ kind, modelId: value, byok })
+	const provider = byokProviderOf(value)
 	return (
 		<Field data-invalid={problem !== null}>
 			<FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -203,10 +206,19 @@ export function VoiceModelField({
 				onChange={onChange}
 			/>
 			{problem ? (
-				<FieldError className="break-words">{problem}</FieldError>
+				<>
+					{isCustom && provider && (
+						<FieldDescription className="break-words">Custom model ({value})</FieldDescription>
+					)}
+					<FieldError className="break-words">{problem}</FieldError>
+				</>
 			) : (
-				<FieldDescription>
-					{selected ? voicePrice(selected) : byokBillingText(byokProviderOf(value) ?? '')}
+				<FieldDescription className="break-words">
+					{selected
+						? voicePrice(selected)
+						: isCustom
+							? `Custom model (${value}) · ${byokBillingText(provider ?? '')}`
+							: byokBillingText(provider ?? '')}
 				</FieldDescription>
 			)}
 		</Field>
