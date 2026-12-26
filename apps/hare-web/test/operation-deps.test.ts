@@ -24,6 +24,7 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 			'background',
 			'byokKek',
 			'db',
+			'getOpenApiSpec',
 			'hareHosts',
 			'launched',
 			'mcpSecretKek',

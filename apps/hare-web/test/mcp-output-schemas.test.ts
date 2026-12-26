@@ -8,7 +8,14 @@
 // SDK's own workerd JSON Schema validator (`fromJsonSchema`). New operations must be sampled here.
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { invoke, type Operation, type OperationDeps, operations, type Principal } from '@hare/core'
+import {
+	getHareOpenApiSpec,
+	invoke,
+	type Operation,
+	type OperationDeps,
+	operations,
+	type Principal,
+} from '@hare/core'
 import { createDb } from '@hare/data'
 import { oauthClient, oauthConsent } from '@hare/data/auth-schema'
 import { ledgerEntries, modelCatalog, orgBilling, reconcileRuns } from '@hare/data/schema'
@@ -154,6 +161,9 @@ describe('MCP output schemas', () => {
 			hareHosts: [],
 			webhookBaseUrl: BASE,
 			webhookKek: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))),
+			byokKek: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))),
+			fetch: () => Promise.resolve(new Response('{"data":[]}')),
+			getOpenApiSpec: getHareOpenApiSpec,
 			vapidPublicKey:
 				'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U',
 			signInConfig: {
@@ -255,6 +265,7 @@ describe('MCP output schemas', () => {
 		await sample('revokeConnectedApp', { consentId: consentIds[1] })
 		await sample('getLandingData')
 		await sample('getSignInConfig')
+		await sample('searchOpenApi', { query: 'provider-keys', includeSchemas: true, limit: 5 })
 
 		// Agents.
 		await sample(
@@ -327,6 +338,39 @@ describe('MCP output schemas', () => {
 		)
 		await sample('getMcpServerSecretStatus', { agentId, serverName: 'pigeon' }, organizationId)
 		await sample('clearMcpServerSecret', { agentId, serverName: 'pigeon' }, organizationId)
+
+		// BYOK provider keys & gateways.
+		await sample(
+			'addOrgProviderKey',
+			{
+				orgId: organizationId,
+				provider: 'cfgateway',
+				apiKey: 'sk-schema-byok-1111',
+				gatewayId: 'tern',
+				baseUrl: 'https://gateway.ai.cloudflare.com/v1/acc/tern/compat',
+			},
+			organizationId,
+		)
+		await sample('listOrgProviderKeys', { orgId: organizationId }, organizationId)
+		await sample(
+			'testOrgProviderKey',
+			{ orgId: organizationId, provider: 'cfgateway' },
+			organizationId,
+		)
+		await sample(
+			'rotateOrgProviderKey',
+			{
+				orgId: organizationId,
+				provider: 'cfgateway',
+				apiKey: 'sk-schema-byok-2222',
+			},
+			organizationId,
+		)
+		await sample(
+			'deleteOrgProviderKey',
+			{ orgId: organizationId, provider: 'cfgateway' },
+			organizationId,
+		)
 
 		// Webhooks.
 		await sample('getWebhookEndpoint', { agentId }, organizationId)

@@ -30,6 +30,7 @@ import {
 	setMcpServerSecretOp,
 } from './mcp-secrets'
 import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
+import { searchOpenApiOp, SearchOpenApiQuery } from './openapi-search'
 import {
 	invoke,
 	type Operation,
@@ -429,6 +430,21 @@ export function createApi(deps: ApiDeps) {
 		hasBody: true,
 		bodySchema: ReportMessageInput,
 	})
+	const openApiDeps: ApiDeps = deps.getOpenApiSpec
+		? deps
+		: { ...deps, getOpenApiSpec: getHareOpenApiSpec }
+	const searchOpenApiQuerySchema = z.object({
+		query: SearchOpenApiQuery.shape.query,
+		method: SearchOpenApiQuery.shape.method,
+		pathPrefix: SearchOpenApiQuery.shape.pathPrefix,
+		includeSchemas: z.coerce.boolean().optional(),
+		limit: z.coerce.number().int().min(1).max(50).optional(),
+	})
+	const searchOpenApi = opRoute(openApiDeps, searchOpenApiOp, {
+		hasBody: false,
+		querySchema: searchOpenApiQuerySchema,
+		input: (_params, _body, query) => searchOpenApiQuerySchema.parse(query),
+	})
 
 	return new Elysia({ prefix: '/api/v1', aot: false, adapter: CloudflareAdapter })
 		.use(
@@ -481,6 +497,7 @@ export function createApi(deps: ApiDeps) {
 		.delete('/me', deleteAccount.handler, deleteAccount.hook)
 		.get('/landing', landing.handler, landing.hook)
 		.get('/sign-in-config', signInConfig.handler, signInConfig.hook)
+		.get('/openapi/search', searchOpenApi.handler, searchOpenApi.hook)
 		.post('/agents/:agentId/connect-token', connectToken.handler, connectToken.hook)
 		.get('/orgs/:orgId/agents', list.handler, list.hook)
 		.get('/orgs/:orgId/agents/options', options.handler, options.hook)
@@ -642,3 +659,24 @@ export function createApi(deps: ApiDeps) {
 }
 
 export type Api = ReturnType<typeof createApi>
+
+let cachedOpenApiSpecPromise: Promise<Record<string, unknown>> | null = null
+
+/** Returns Hare's generated OpenAPI 3.x document, cached per isolate. */
+export function getHareOpenApiSpec(): Promise<Record<string, unknown>> {
+	if (!cachedOpenApiSpecPromise) {
+		cachedOpenApiSpecPromise = (async () => {
+			const api = createApi({
+				db: {} as never,
+				principal: async () => null,
+			})
+			const res = await api.handle(new Request('https://hare.local/api/v1/openapi/json'))
+			if (!res.ok) {
+				cachedOpenApiSpecPromise = null
+				throw new Error(`Failed to generate OpenAPI spec: HTTP ${res.status}`)
+			}
+			return (await res.json()) as Record<string, unknown>
+		})()
+	}
+	return cachedOpenApiSpecPromise
+}
