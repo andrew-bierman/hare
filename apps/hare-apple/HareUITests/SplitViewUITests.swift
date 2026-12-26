@@ -9,6 +9,10 @@ final class SplitViewUITests: XCTestCase {
 		let app = try launchSplitView(extraArguments: Self.consented)
 		defer { app.terminate() }
 
+		#if os(iOS)
+			XCTAssertTrue(
+				app.staticTexts["Hare"].waitForExistence(timeout: 10), "Split view sidebar should be titled Hare")
+		#endif
 		// On the Mac, Account is in the Settings window.
 		#if os(macOS)
 			let sections = ["Home", "Agents", "Members", "Usage"]
@@ -26,6 +30,7 @@ final class SplitViewUITests: XCTestCase {
 
 		revealSidebar(in: app)
 		select(app.staticTexts["Home"].firstMatch)
+		XCTAssertTrue(app.staticTexts["Spend"].waitForExistence(timeout: 8), "Sidebar Home should show HomeView")
 		XCTAssertTrue(
 			scrollUntilExists(elementLabeled("Balance and Today's Spend", in: app), in: app),
 			"Sidebar Home should show HomeView")
@@ -79,7 +84,11 @@ final class SplitViewUITests: XCTestCase {
 		#endif
 		XCTAssertTrue(waitForEnabled(save), "An edit should enable Save")
 		select(save)
-		XCTAssertTrue(waitForDisabled(save, timeout: 10), "Save should finish")
+		XCTAssertTrue(waitForDisabled(save, timeout: 10), "Save should start")
+		// Done is off while the save runs, and Save comes back on if it fails.
+		XCTAssertTrue(waitForEnabled(app.buttons["Done"].firstMatch, timeout: 10), "Save should finish")
+		XCTAssertFalse(save.isEnabled, "A saved edit should leave nothing to save")
+		XCTAssertFalse(app.staticTexts["Couldn't Save Settings"].exists, "Save should succeed")
 	}
 }
 
