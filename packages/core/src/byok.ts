@@ -34,8 +34,15 @@ export const OrgProviderKeyMetadataOutput = z.object({
 export type OrgProviderKeyMetadataOutput = z.infer<typeof OrgProviderKeyMetadataOutput>
 
 export const OrgProviderKeyTargetInput = z.object({
-	orgId: z.string().min(1),
-	provider: z.string().trim().min(1).max(64),
+	orgId: z.string().min(1).describe('Organization ID'),
+	provider: z
+		.string()
+		.trim()
+		.min(1)
+		.max(64)
+		.describe(
+			'Provider or gateway name: a vendor (anthropic, openai, google, minimax), a Cloudflare AI Gateway (cfgateway, cfgateway-2), or any custom name with a baseUrl.',
+		),
 })
 export type OrgProviderKeyTargetInput = z.infer<typeof OrgProviderKeyTargetInput>
 
@@ -51,23 +58,45 @@ export const AddOrgProviderKeyBody = z.object({
 	 * Plaintext provider key; encrypted before storage and never returned. Optional only with a `gatewayToken`,
 	 * for a gateway that stores the provider keys or bills for them itself.
 	 */
-	apiKey: secret('Provider key').nullish(),
+	apiKey: secret('Provider key')
+		.nullish()
+		.describe('Plaintext provider or gateway API key; encrypted at rest and never returned.'),
 	/**
 	 * Token for the customer's own Cloudflare AI Gateway, sent as `cf-aig-authorization`. Encrypted and never
 	 * returned. Needs a `baseUrl` on gateway.ai.cloudflare.com.
 	 */
-	gatewayToken: secret('Gateway token').nullish(),
+	gatewayToken: secret('Gateway token')
+		.nullish()
+		.describe(
+			'Optional token for a Cloudflare AI Gateway (sent as cf-aig-authorization); encrypted at rest and never returned. Requires a gateway.ai.cloudflare.com baseUrl.',
+		),
 	/**
 	 * Optional id of a Cloudflare AI Gateway on the deployment's own account to route this provider
 	 * through, in place of the deployment default. Ignored when `baseUrl` is set.
 	 */
-	gatewayId: z.string().trim().min(1).max(64).nullish(),
+	gatewayId: z
+		.string()
+		.trim()
+		.min(1)
+		.max(64)
+		.nullish()
+		.describe(
+			'Optional Cloudflare AI Gateway ID on the deployment account to route this provider through. Ignored when baseUrl is set.',
+		),
 	/**
 	 * Optional base URL requests are sent straight to with this key: a vendor API
 	 * ("https://api.minimax.io/v1") or the customer's own gateway (an OpenRouter, LiteLLM or
 	 * "https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/compat" endpoint).
 	 */
-	baseUrl: z.string().trim().url().max(512).nullish(),
+	baseUrl: z
+		.string()
+		.trim()
+		.url()
+		.max(512)
+		.nullish()
+		.describe(
+			'Optional base URL for a vendor API or custom gateway (e.g. OpenRouter, LiteLLM, or Cloudflare AI Gateway URL).',
+		),
 })
 export type AddOrgProviderKeyBody = z.infer<typeof AddOrgProviderKeyBody>
 

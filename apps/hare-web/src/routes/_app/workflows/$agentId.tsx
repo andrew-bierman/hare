@@ -1,19 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { MessageSquareIcon, SlidersHorizontalIcon } from 'lucide-react'
+import { LoadError } from '@/components/load-error'
 import { SiteHeader } from '@/components/site-header'
 import { Button } from '@/components/ui/button'
-import {
-	Empty,
-	EmptyContent,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyTitle,
-} from '@/components/ui/empty'
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 import { RunDetail, RunForm, RunList } from '@/components/workflow-runs'
 import { agentSettingsQuery } from '@/lib/agent-settings'
-import { messageOf } from '@/lib/workflow-runs'
 
 export const Route = createFileRoute('/_app/workflows/$agentId')({
 	validateSearch: (search: Record<string, unknown>): { run?: string } => ({
@@ -36,17 +30,7 @@ function WorkflowsPage() {
 		return (
 			<>
 				<SiteHeader title="Workflows" />
-				<Empty>
-					<EmptyHeader>
-						<EmptyTitle>Could not open this agent's workflows</EmptyTitle>
-						<EmptyDescription>{messageOf(settings.error)}</EmptyDescription>
-					</EmptyHeader>
-					<EmptyContent>
-						<Button variant="outline" onClick={() => void settings.refetch()}>
-							Try again
-						</Button>
-					</EmptyContent>
-				</Empty>
+				<LoadError title="Could not open this agent's workflows" query={settings} />
 			</>
 		)
 	return (

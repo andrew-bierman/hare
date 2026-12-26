@@ -4,6 +4,7 @@ import { Link, useRouteContext } from '@tanstack/react-router'
 import { BotIcon } from 'lucide-react'
 import { NewAgentDialog } from '@/components/new-agent-dialog'
 import { ImportAgentDialog } from '@/components/agent-export-import'
+import { LoadError } from '@/components/load-error'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -29,7 +30,8 @@ import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
 export function AgentsPage() {
 	const { session } = useRouteContext({ from: '/_app/agents' })
 	const orgId = session.session.activeOrganizationId ?? ''
-	const { data, isPending, isError, error } = useQuery(agentsQuery(orgId))
+	const list = useQuery(agentsQuery(orgId))
+	const { data, isPending, isError } = list
 	const { data: options } = useQuery(newAgentOptionsQuery(orgId))
 	const canCreate = data ? AGENT_ADMIN_ROLES.includes(data.role) : false
 	const templateTitle = (id: string) => options?.templates.find((t) => t.id === id)?.title ?? id
@@ -54,12 +56,7 @@ export function AgentsPage() {
 						))}
 					</ItemGroup>
 				) : isError ? (
-					<Empty>
-						<EmptyHeader>
-							<EmptyTitle>Could not load agents</EmptyTitle>
-							<EmptyDescription>{error.message}</EmptyDescription>
-						</EmptyHeader>
-					</Empty>
+					<LoadError title="Could not load agents" query={list} />
 				) : data.agents.length === 0 ? (
 					<Empty className="border border-dashed">
 						<EmptyHeader>
@@ -95,7 +92,7 @@ export function AgentsPage() {
 									</ItemContent>
 									{agent.status === 'active' ? null : (
 										<ItemActions>
-											<Badge variant="destructive">Suspended</Badge>
+											<Badge variant="secondary">Paused</Badge>
 										</ItemActions>
 									)}
 								</Link>

@@ -2,37 +2,35 @@ import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { CopyIcon, LinkIcon, Trash2Icon, UserIcon } from 'lucide-react'
+import { useState } from 'react'
 import { toast } from 'sonner'
+import { LoadError } from '@/components/load-error'
 import { LocalDateTime } from '@/components/local-time'
+import { MemberMenu, roleLabel } from '@/components/member-menu'
 import { SiteHeader } from '@/components/site-header'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
+import { Field, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import {
 	Item,
 	ItemActions,
 	ItemContent,
 	ItemDescription,
+	ItemFooter,
 	ItemGroup,
 	ItemMedia,
 	ItemTitle,
 } from '@/components/ui/item'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
-import { createInviteLinkRequest, membersQuery, revokeInviteRequest } from '@/lib/member-queries'
-
-/** Org roles as people read them. Better Auth's `admin` org role is shown as Manager so it isn't
- * confused with the hare platform super admin. */
-function roleLabel(role: string) {
-	return role === 'owner'
-		? 'Owner'
-		: role === 'admin'
-			? 'Manager'
-			: role === 'member'
-				? 'Member'
-				: role
-}
+import {
+	createInviteLinkRequest,
+	memberActions,
+	membersQuery,
+	revokeInviteRequest,
+} from '@/lib/member-queries'
 
 export const Route = createFileRoute('/_app/members')({ component: MembersPage })
 
@@ -40,10 +38,10 @@ function inviteUrl(invitationId: string) {
 	return `${window.location.origin}/invite/${invitationId}`
 }
 
-async function copyInviteLink(invitationId: string) {
-	const url = inviteUrl(invitationId)
-	await navigator.clipboard.writeText(url)
-	toast.success('Invite link copied to clipboard')
+/** Focuses a field with its text selected, ready for a copy shortcut. */
+function selectText(input: HTMLInputElement | null) {
+	input?.focus()
+	input?.select()
 }
 
 function MembersPage() {
@@ -51,18 +49,27 @@ function MembersPage() {
 	const { session } = Route.useRouteContext()
 	const orgId = session.session.activeOrganizationId ?? ''
 	const query = membersQuery(orgId)
-	const { data, isPending, isError, error } = useQuery(query)
+	const list = useQuery(query)
+	const { data, isPending, isError } = list
 	const canManage = data ? AGENT_ADMIN_ROLES.includes(data.role) : false
+
+	/** The invite whose link the browser would not copy, shown to copy by hand. */
+	const [uncopied, setUncopied] = useState<string | null>(null)
+	const copyInviteLink = async (invitationId: string) => {
+		try {
+			await navigator.clipboard.writeText(inviteUrl(invitationId))
+			setUncopied(null)
+			toast.success('Invite link copied to clipboard')
+		} catch {
+			setUncopied(invitationId)
+		}
+	}
 
 	const createMutation = useMutation({
 		mutationFn: () => createInviteLinkRequest(orgId),
 		onSuccess: async (inv) => {
 			await queryClient.invalidateQueries({ queryKey: query.queryKey })
-			try {
-				await copyInviteLink(inv.id)
-			} catch {
-				toast.success('Invite link created')
-			}
+			await copyInviteLink(inv.id)
 		},
 		onError: (err) => {
 			toast.error(err.message || 'Could not create invite link')
@@ -102,12 +109,7 @@ function MembersPage() {
 						))}
 					</ItemGroup>
 				) : isError ? (
-					<Empty>
-						<EmptyHeader>
-							<EmptyTitle>Could not load members</EmptyTitle>
-							<EmptyDescription>{error.message}</EmptyDescription>
-						</EmptyHeader>
-					</Empty>
+					<LoadError title="Could not load members" query={list} />
 				) : (
 					<>
 						<div className="flex flex-col gap-3">
@@ -131,6 +133,15 @@ function MembersPage() {
 											<Badge variant={m.role === 'member' ? 'secondary' : 'default'}>
 												{roleLabel(m.role)}
 											</Badge>
+											<MemberMenu
+												orgId={orgId}
+												member={m}
+												actions={memberActions({
+													viewer: { userId: session.user.id, role: data.role },
+													member: m,
+													members: data.members,
+												})}
+											/>
 										</ItemActions>
 									</Item>
 								))}
@@ -181,6 +192,21 @@ function MembersPage() {
 															</Button>
 														) : null}
 													</ItemActions>
+													{uncopied === inv.id ? (
+														<ItemFooter>
+															<Field>
+																<FieldLabel htmlFor={`link-${inv.id}`}>
+																	Copy this link yourself
+																</FieldLabel>
+																<Input
+																	id={`link-${inv.id}`}
+																	ref={selectText}
+																	readOnly
+																	value={inviteUrl(inv.id)}
+																/>
+															</Field>
+														</ItemFooter>
+													) : null}
 												</Item>
 											))}
 										</ItemGroup>

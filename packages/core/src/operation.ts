@@ -148,6 +148,8 @@ export interface OperationDeps {
 		costMicroUsd: number
 	}>
 	workflows?: WorkflowRunner
+	/** Returns Hare's OpenAPI document for the `searchOpenApi` discovery operation. */
+	getOpenApiSpec?: () => Promise<Record<string, unknown>>
 	now?: () => number
 }
 

@@ -1,6 +1,5 @@
-import { signStandardWebhook, WEBHOOK_HEADERS } from '@hare/kit'
-import type { APIRequestContext, Page } from '@playwright/test'
-import { createAgent, expect, scrollUntilVisible, test } from './fixtures'
+import type { Page } from '@playwright/test'
+import { createAgent, expect, scrollUntilVisible, sendEvent, test } from './fixtures'
 
 /** What the stub model answers by default (apps/hare-agents/test/stub.ts). */
 const REPLY = 'Hello from Hare.'
@@ -20,28 +19,6 @@ async function expectLastDelivery(options: { page: Page; agentId: string; status
 	const { page, agentId, status } = options
 	await openAutomations(page, agentId)
 	await expect(page.getByText(status, { exact: true })).toBeVisible()
-}
-
-/** Signs an event as a sender would, with the secret the page showed, and posts it with no session. */
-async function sendEvent(options: {
-	request: APIRequestContext
-	url: string
-	secret: string
-	id: string
-}) {
-	const { request, url, secret, id } = options
-	const timestamp = Math.floor(Date.now() / 1_000)
-	const body = JSON.stringify({ event: 'ping', id })
-	const res = await request.post(url, {
-		data: body,
-		headers: {
-			'content-type': 'application/json',
-			[WEBHOOK_HEADERS.id]: id,
-			[WEBHOOK_HEADERS.timestamp]: String(timestamp),
-			[WEBHOOK_HEADERS.signature]: await signStandardWebhook({ secret, id, timestamp, body }),
-		},
-	})
-	return { status: res.status(), body: await res.json() }
 }
 
 async function createEndpoint(page: Page) {

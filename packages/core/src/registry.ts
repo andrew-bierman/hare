@@ -1,7 +1,16 @@
 // Single registry of every @hare/core operation. Surfaces (HTTP/OpenAPI, MCP, CLI, SDK) read
 // from here so new operations stay visible across all of them.
 import { getActivityOp } from './activity'
-import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
+import { createAgentOp, listAgentsOp, newAgentOptionsOp, setAgentPausedOp } from './agents'
+import {
+	addOrgProviderKeyOp,
+	checkProviderConnectionOp,
+	deleteOrgProviderKeyOp,
+	listOrgProviderKeysOp,
+	listOrgProviderModelsOp,
+	rotateOrgProviderKeyOp,
+	testOrgProviderKeyOp,
+} from './byok'
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 import { getMcpConnectionsOp } from './mcp'
 import {
@@ -17,6 +26,7 @@ import {
 } from './members'
 import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
 import type { Operation } from './operation'
+import { searchOpenApiOp } from './openapi-search'
 import { getPushStatusOp, setPushPreferenceOp, subscribePushOp, unsubscribePushOp } from './push'
 import { reportMessageOp } from './reports'
 import { runAgentOp } from './runs'
@@ -68,10 +78,12 @@ export const operations: readonly Operation[] = [
 	revokeConnectedAppOp,
 	getLandingDataOp,
 	getSignInConfigOp,
+	searchOpenApiOp,
 	// Agents
 	listAgentsOp,
 	newAgentOptionsOp,
 	createAgentOp,
+	setAgentPausedOp,
 	runAgentOp,
 	// Workflow runs
 	startWorkflowRunOp,
@@ -84,6 +96,14 @@ export const operations: readonly Operation[] = [
 	getMcpServerSecretStatusOp,
 	setMcpServerSecretOp,
 	clearMcpServerSecretOp,
+	// BYOK provider keys & gateways
+	listOrgProviderKeysOp,
+	addOrgProviderKeyOp,
+	rotateOrgProviderKeyOp,
+	testOrgProviderKeyOp,
+	checkProviderConnectionOp,
+	listOrgProviderModelsOp,
+	deleteOrgProviderKeyOp,
 	// Settings & versions
 	getAgentSettingsOp,
 	getAgentDefinitionOp,

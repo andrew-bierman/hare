@@ -275,6 +275,27 @@ describe('agent settings', () => {
 		return { ...o, id, def, save, readSettings }
 	}
 
+	it('calls a failed save a conflict only when another save took the version number', async () => {
+		const { id, def, save, principal, organizationId } = await seeded('save-failure@example.com')
+		const raced = await Promise.allSettled([save(def), save(def), save(def)])
+		const lost = raced.flatMap((r) => (r.status === 'rejected' ? [r.reason as unknown] : []))
+		expect(lost.length).toBeLessThan(3)
+		for (const error of lost) expect(error).toMatchObject({ status: 'CONFLICT' })
+
+		// "Reload and try again" would be wrong advice when the database is what failed.
+		const down = createDb(env.DB)
+		down.batch = () => Promise.reject(new Error('D1 is down'))
+		await expect(
+			invoke(
+				saveAgentVersionOp,
+				{ db: down },
+				principal,
+				{ agentId: id, definition: def },
+				organizationId,
+			),
+		).rejects.toThrow('D1 is down')
+	})
+
 	it('saves a new immutable version, makes it active and shows the effort actually sent', async () => {
 		const { id, def, save, readSettings } = await seeded('settings@example.com')
 		const saved = await save({ ...def, name: 'Renamed', model: { ...def.model, id: EFFORT_MODEL } })
@@ -538,7 +559,7 @@ describe('agent settings', () => {
 		expect(JSON.stringify(settingsRes.definition.tracing)).not.toContain('supersecret')
 	})
 
-	it('rejects self, unknown, other-org, suspended and duplicate sub-agent ids on save', async () => {
+	it('rejects self, unknown, other-org, paused and duplicate sub-agent ids on save', async () => {
 		const { principal, organizationId, id, def, save } = await seeded('settings-sub@example.com')
 		const other = await seeded('settings-sub-other@example.com')
 		const buddy = await invoke(
@@ -577,7 +598,7 @@ describe('agent settings', () => {
 				...def,
 				subAgents: { ...def.subAgents, agents: [{ agentId: suspended.id, mode: 'wait' }] },
 			}),
-		).rejects.toThrow('suspended')
+		).rejects.toThrow('paused')
 		await expect(
 			save({
 				...def,

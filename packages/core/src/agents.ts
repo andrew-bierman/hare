@@ -1,14 +1,14 @@
 // Agent operations: list, new-agent options, and create.
-import { type Db, ensureFreshCatalog, offeredModels } from '@hare/data'
+import { type Db, ensureFreshCatalog, offeredModels, suspend } from '@hare/data'
 import { agents, agentVersions } from '@hare/data/schema'
 import { apiV1Agents, byokModelProblem } from '@hare/definition'
 import { fetchCatalog } from '@hare/kit'
 import { offeredTemplates, resolve } from '@hare/templates'
-import { desc, eq } from 'drizzle-orm'
+import { and, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { byokProvidersForOrg, ByokModelOptionOutput, byokOptions } from './byok-models'
 import { defineOperation, type OperationDeps, OperationError } from './operation'
-import { AGENT_ADMIN_ROLES, CreateAgentInput } from './schemas'
+import { AGENT_ADMIN_ROLES, AgentIdInput, CreateAgentInput } from './schemas'
 
 export const CreateAgentOutput = z.object({ id: z.string() })
 
@@ -170,5 +170,30 @@ export const createAgentOp = defineOperation({
 			}),
 		])
 		return { id: agentId }
+	},
+})
+
+export const SetAgentPausedBody = z.object({ paused: z.boolean() })
+export const SetAgentPausedOutput = z.object({ paused: z.boolean() })
+
+export const setAgentPausedOp = defineOperation({
+	name: 'setAgentPaused',
+	summary: 'Pause an agent, so that nothing can start a turn on it, or resume it',
+	permission: { kind: 'org', roles: AGENT_ADMIN_ROLES },
+	mutates: true,
+	http: { method: 'PUT', path: '/orgs/:orgId/agents/:agentId/paused' },
+	input: SetAgentPausedBody.extend(AgentIdInput.shape),
+	output: SetAgentPausedOutput,
+	run: async (ctx, input) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		const [agent] = await ctx.db
+			.select({ id: agents.id })
+			.from(agents)
+			.where(and(eq(agents.id, input.agentId), eq(agents.organizationId, org.id)))
+			.limit(1)
+		if (!agent) throw new OperationError('NOT_FOUND', 'Agent not found.')
+		await suspend(ctx.db, { agentId: agent.id, suspended: input.paused })
+		return { paused: input.paused }
 	},
 })

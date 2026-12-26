@@ -6,9 +6,10 @@ export const Route = createFileRoute('/_app/agents')({
 	loader: ({ context }) => {
 		const orgId = context.session.session.activeOrganizationId
 		if (!orgId) return null
+		// A failed prefetch does not throw: the page itself says so and offers Try again.
 		return Promise.all([
-			context.queryClient.ensureQueryData(agentsQuery(orgId)),
-			context.queryClient.ensureQueryData(newAgentOptionsQuery(orgId)),
+			context.queryClient.prefetchQuery(agentsQuery(orgId)),
+			context.queryClient.prefetchQuery(newAgentOptionsQuery(orgId)),
 		])
 	},
 	component: AgentsPage,

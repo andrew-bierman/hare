@@ -4,7 +4,7 @@ import { ClientOnly } from '@tanstack/react-router'
 import { Suspense, useId, useState } from 'react'
 import { toast } from 'sonner'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { LoadError } from '@/components/load-error'
 import { Button } from '@/components/ui/button'
 import {
 	Field,
@@ -76,14 +76,7 @@ function MemoryEditor() {
 	})
 	if (query.isPending) return <Skeleton className="h-40 w-full" />
 	if (query.isError) {
-		return (
-			<Alert variant="destructive">
-				<AlertTitle>Could not load memory</AlertTitle>
-				<AlertDescription>
-					{query.error instanceof Error ? query.error.message : 'Something went wrong.'}
-				</AlertDescription>
-			</Alert>
-		)
+		return <LoadError title="Could not load memory" query={query} />
 	}
 	const value = draft ?? query.data ?? ''
 	return (

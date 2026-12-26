@@ -69,8 +69,8 @@ export const startWorkflowRunOp = defineOperation({
 	output: WorkflowRunView,
 	run: async (ctx, input) => {
 		const { agent, owner } = await loadOrgAgent(ctx, input.agentId)
-		if (agent.status === 'suspended') {
-			throw new OperationError('FORBIDDEN', 'This agent is suspended.')
+		if (agent.blocked) {
+			throw new OperationError('FORBIDDEN', agent.blocked.message)
 		}
 		if (!agent.versionId || agent.versionNumber === null) {
 			throw new OperationError('BAD_REQUEST', 'This agent has no saved version.')

@@ -14,11 +14,11 @@ import {
 	rotateKeyForm,
 } from '@/components/byok-key-form'
 import { ConfirmButton } from '@/components/confirm-button'
+import { type FailedQuery, LoadError } from '@/components/load-error'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Field } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -128,7 +128,7 @@ function KeyEndpoint({ baseUrl }: { baseUrl: string }) {
 export function ByokKeysCardView({
 	keys,
 	loading = false,
-	loadError,
+	failed,
 	form,
 	onFormChange,
 	onSubmit,
@@ -147,7 +147,7 @@ export function ByokKeysCardView({
 }: {
 	keys: OrgProviderKeyMetadata[]
 	loading?: boolean
-	loadError?: string | null
+	failed?: FailedQuery
 	form: ByokKeyFormState
 	onFormChange?: (patch: Partial<ByokKeyFormState>) => void
 	onSubmit?: () => void
@@ -184,13 +184,8 @@ export function ByokKeysCardView({
 			<CardContent className="flex flex-col gap-4">
 				{loading ? (
 					<Skeleton className="h-10 w-full" />
-				) : loadError ? (
-					<Empty>
-						<EmptyHeader>
-							<EmptyTitle>Could not load provider keys</EmptyTitle>
-							<EmptyDescription>{loadError}</EmptyDescription>
-						</EmptyHeader>
-					</Empty>
+				) : failed ? (
+					<LoadError title="Could not load provider keys" query={failed} />
 				) : keys.length === 0 ? (
 					<p className="text-sm text-muted-foreground">No provider keys yet. Add one below.</p>
 				) : (
@@ -380,7 +375,7 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 		<ByokKeysCardView
 			keys={query.data ?? []}
 			loading={query.isPending}
-			loadError={query.isError ? query.error.message : null}
+			failed={query.isError ? query : undefined}
 			form={form}
 			disabled={disabled}
 			submitting={submitting}

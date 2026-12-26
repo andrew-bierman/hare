@@ -4,6 +4,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { PlugIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 import { LocalDateTime } from '@/components/local-time'
+import { LoadError } from '@/components/load-error'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -30,7 +31,8 @@ function scopeLabel(scope: string) {
 function ConnectedAppsPage() {
 	const queryClient = useQueryClient()
 	const query = connectedAppsQuery()
-	const { data, isPending, isError, error } = useQuery(query)
+	const list = useQuery(query)
+	const { data, isPending, isError } = list
 
 	const revokeMutation = useMutation({
 		mutationFn: (consentId: string) => revokeConnectedAppRequest(consentId),
@@ -61,14 +63,7 @@ function ConnectedAppsPage() {
 						<Skeleton className="h-20 w-full" />
 					</div>
 				) : isError ? (
-					<Empty>
-						<EmptyHeader>
-							<EmptyTitle>Could not load connected apps</EmptyTitle>
-							<EmptyDescription>
-								{error instanceof Error ? error.message : 'Something went wrong.'}
-							</EmptyDescription>
-						</EmptyHeader>
-					</Empty>
+					<LoadError title="Could not load connected apps" query={list} />
 				) : data.apps.length === 0 ? (
 					<Empty>
 						<EmptyHeader>

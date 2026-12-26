@@ -1,5 +1,9 @@
-// Hare service worker: an offline shell only. It never caches API, MCP, or auth
+// Hare service worker: an offline shell and push notifications. It never caches API, MCP, or auth
 // responses, so a stale deploy or a signed-out tab can never resurrect old data.
+
+// One worker controls a scope, so this one has to handle pushes as well.
+importScripts('/push-sw.js')
+
 const CACHE = 'hare-pwa-v1'
 const OFFLINE_URL = '/offline.html'
 

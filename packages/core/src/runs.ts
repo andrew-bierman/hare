@@ -55,8 +55,8 @@ export const runAgentOp = defineOperation({
 		if (!row || row.organizationId !== org.id) {
 			throw new OperationError('NOT_FOUND', 'Agent not found.')
 		}
-		if (row.status === 'suspended') {
-			throw new OperationError('FORBIDDEN', 'This agent is suspended.')
+		if (row.blocked) {
+			throw new OperationError('FORBIDDEN', row.blocked.message)
 		}
 		if (!row.versionId || row.versionNumber === null) {
 			throw new OperationError('BAD_REQUEST', 'This agent has no saved version.')

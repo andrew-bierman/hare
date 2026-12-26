@@ -10,7 +10,7 @@ export interface Refusal {
 
 export const REFUSALS: Record<RefusalCode, string> = {
 	org_suspended: 'This organization is suspended.',
-	agent_suspended: 'This agent is suspended.',
+	agent_suspended: 'This agent is paused.',
 	no_balance: 'Out of credits: add credits to keep chatting.',
 	org_cap: "The organization's daily spend cap is reached. It resets at midnight.",
 	agent_cap: "This agent's daily spend cap is reached. It resets at midnight.",

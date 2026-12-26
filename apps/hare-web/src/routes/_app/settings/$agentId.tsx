@@ -5,15 +5,18 @@ import {
 	FileUpIcon,
 	MessageSquareIcon,
 	MoreHorizontalIcon,
+	PauseIcon,
+	PlayIcon,
 	TriangleAlertIcon,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AgentSettingsForm } from '@/components/agent-settings'
 import {
 	ExportAgentButton,
 	ImportAgentDialog,
 	useExportAgent,
 } from '@/components/agent-export-import'
+import { ConfirmButton } from '@/components/confirm-button'
 import { StaleUpdateFallback } from '@/components/route-fallbacks'
 import { SiteHeader } from '@/components/site-header'
 import { Button } from '@/components/ui/button'
@@ -31,7 +34,10 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from '@/components/ui/empty'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useSetAgentPaused } from '@/lib/agent-pause'
+import { agentsQuery } from '@/lib/agent-queries'
 import { agentSettingsQuery } from '@/lib/agent-settings'
 import { isStaleDeployError } from '@/lib/app-version'
 import { handleStaleDeployError } from '@/lib/app-version-client'
@@ -85,6 +91,61 @@ function AgentSettingsHeaderActions({ orgId, agentId }: { orgId: string; agentId
 			</DropdownMenu>
 			<ImportAgentDialog orgId={orgId} open={importOpen} onOpenChange={setImportOpen} hideTrigger />
 		</>
+	)
+}
+
+/** Says whether the agent runs, with the switch for those who may change it. */
+function AgentPauseBar(props: { orgId: string; agentId: string; canManage: boolean }) {
+	const { orgId, agentId, canManage } = props
+	const { data } = useQuery(agentsQuery(orgId))
+	const setPaused = useSetAgentPaused({ orgId, agentId })
+	const barRef = useRef<HTMLDivElement>(null)
+	// The button that was used goes away with the change, so the bar takes the focus.
+	const change = (paused: boolean) =>
+		setPaused.mutate(paused, { onSuccess: () => barRef.current?.focus() })
+	const agent = data?.agents.find(({ id }) => id === agentId)
+	if (!agent) return null
+	const paused = agent.status === 'suspended'
+	if (!paused && !canManage) return null
+	return (
+		<Item
+			ref={barRef}
+			tabIndex={-1}
+			variant="outline"
+			className="mb-6"
+			role="group"
+			aria-label="Agent status"
+		>
+			<ItemContent>
+				<ItemTitle>{paused ? 'This agent is paused' : 'This agent is active'}</ItemTitle>
+				<ItemDescription>
+					{paused
+						? 'Chats, schedules, webhooks and workflows cannot start on it.'
+						: 'Pause it to stop chats, schedules, webhooks and workflows from starting.'}
+				</ItemDescription>
+			</ItemContent>
+			{canManage && (
+				<ItemActions>
+					{paused ? (
+						<Button size="sm" disabled={setPaused.isPending} onClick={() => change(false)}>
+							<PlayIcon />
+							Resume agent
+						</Button>
+					) : (
+						<ConfirmButton
+							label="Pause agent"
+							icon={<PauseIcon />}
+							variant="outline"
+							size="sm"
+							title={`Pause ${agent.name}?`}
+							description="Nobody can chat with it, and schedules, webhooks and workflows stop starting. Workflow runs in progress fail at their next agent step. Its settings and history stay."
+							pending={setPaused.isPending}
+							onConfirm={() => change(true)}
+						/>
+					)}
+				</ItemActions>
+			)}
+		</Item>
 	)
 }
 
@@ -145,7 +206,10 @@ function AgentSettingsPage() {
 						</EmptyContent>
 					</Empty>
 				) : data ? (
-					<AgentSettingsForm key={agentId} settings={data} userId={session.user.id} />
+					<>
+						<AgentPauseBar orgId={orgId} agentId={agentId} canManage={data.canEdit} />
+						<AgentSettingsForm key={agentId} settings={data} userId={session.user.id} />
+					</>
 				) : (
 					<Skeleton className="h-96 w-full" />
 				)}

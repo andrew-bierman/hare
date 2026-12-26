@@ -187,9 +187,7 @@ describe('GET /api/v1/orgs/:orgId/agents/:agentId/mcp-connections', () => {
 
 	it('maps a refused or missing agent instance to the operation error', async () => {
 		const fx = await seedFixture()
-		const read = vi
-			.fn()
-			.mockRejectedValue(new OperationError('FORBIDDEN', 'This agent is suspended.'))
+		const read = vi.fn().mockRejectedValue(new OperationError('FORBIDDEN', 'This agent is paused.'))
 		const res = await getConnections(
 			makeApi({ principal: makePrincipal(fx.userId), readMcpConnections: read }),
 			fx.orgId,

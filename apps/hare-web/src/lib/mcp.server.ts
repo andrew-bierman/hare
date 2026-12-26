@@ -121,7 +121,7 @@ export function buildProtectedResourceMetadata(baseURL: string) {
 	return {
 		resource: mcpAudience(clean),
 		authorization_servers: [`${clean}/api/auth`],
-		scopes_supported: [...MCP_SCOPES],
+		scopes_supported: [...MCP_SCOPES, 'offline_access'],
 		bearer_methods_supported: ['header'],
 		resource_name: 'Hare MCP',
 		resource_documentation: `${clean}/docs/mcp`,
@@ -383,7 +383,7 @@ export function createHareMcpServer(options: { deps: OperationDeps; principal: P
 	for (const op of operations) {
 		if (isMcpExcludedOperation(op)) continue
 
-		const isObjectInput = op.input instanceof z.ZodObject
+		const objectInput = op.input instanceof z.ZodObject ? op.input : null
 		const inputSchema = buildMcpInputSchema(op)
 		const outputSchema = mcpOutputSchemaFor(op)
 		const requiredScope = mcpScopeForOperation(op)
@@ -415,11 +415,15 @@ export function createHareMcpServer(options: { deps: OperationDeps; principal: P
 
 				if (op.permission.kind === 'org') {
 					orgId = typeof args.orgId === 'string' ? args.orgId : undefined
-					if (isObjectInput) {
-						const { orgId: _ignored, ...rest } = args
-						rawInput = rest
+					if (objectInput) {
+						if ('orgId' in objectInput.shape) {
+							rawInput = args
+						} else {
+							const { orgId: _ignored, ...rest } = args
+							rawInput = rest
+						}
 					}
-				} else if (isObjectInput) {
+				} else if (objectInput) {
 					rawInput = args
 				}
 

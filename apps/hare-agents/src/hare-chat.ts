@@ -922,8 +922,7 @@ export class HareChat extends VoiceThink<Env> {
 		if (!row) throw new AgentUnavailableError('This agent does not exist', 'NOT_FOUND')
 		if (identity.orgId && row.organizationId !== identity.orgId)
 			throw new AgentUnavailableError('Sub-agent belongs to a different organization', 'NOT_FOUND')
-		if (row.status === 'suspended')
-			throw new AgentUnavailableError('This agent is suspended', 'FORBIDDEN')
+		if (row.blocked) throw new AgentUnavailableError(row.blocked.message, 'FORBIDDEN')
 		// An open socket, a schedule, a reminder or a webhook outlives the membership it was started under.
 		const role = await memberRoleForOrg(db, {
 			organizationId: row.organizationId,
@@ -1386,6 +1385,11 @@ export class HareChat extends VoiceThink<Env> {
 		let loaded: Loaded
 		try {
 			loaded = await this.#load()
+		} catch (error) {
+			// The voice library keeps the call open when this throws: it would transcribe on, unmetered and with no
+			// idle timer. A call that was hung up meanwhile has nothing to end.
+			if (this.#startingCalls.has(connection.id)) this.forceEndCall(connection)
+			throw error
 		} finally {
 			ended = !this.#startingCalls.delete(connection.id)
 		}
@@ -1523,12 +1527,12 @@ export class HareChat extends VoiceThink<Env> {
 		const sub = this.#readSubAgentIdentity()
 		if (!sub) return selfDecision
 		const parent = await loadAgentTurn(db, sub.parentAgentId)
-		if (!parent || parent.status === 'suspended' || !parent.versionId) {
+		if (!parent || parent.blocked || !parent.versionId) {
 			return {
 				action: 'refuse',
 				refusal: {
 					code: 'agent_suspended',
-					message: 'The parent agent is suspended or unavailable.',
+					message: 'The parent agent is paused or unavailable.',
 				},
 			}
 		}
@@ -3837,10 +3841,12 @@ export class HareChat extends VoiceThink<Env> {
 			this.#reportPostTurnFailure('hook', error)
 		}
 		// Single push trigger point: only when a top-level turn completes with no connected client
-		// (a connected client already sees the reply; sub-agent child facets never push directly).
+		// (a connected client already sees the reply; sub-agent child facets never push directly). An isolated
+		// run answers its caller, and its reply is not in the chat the push would open.
 		if (
 			result.status === 'completed' &&
 			!this.#readSubAgentIdentity() &&
+			!this.#isIsolatedRun() &&
 			![...this.getConnections()].length
 		) {
 			this.#notifyPush(() => ({

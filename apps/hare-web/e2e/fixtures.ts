@@ -1,3 +1,4 @@
+import { signStandardWebhook, WEBHOOK_HEADERS } from '@hare/kit'
 import {
 	type APIRequestContext,
 	test as base,
@@ -258,4 +259,96 @@ export const GATED_WORKFLOW = {
 		},
 		{ id: 'send', type: 'agent', needs: ['approve'], prompt: 'echo:Sent {{steps.draft.text}}' },
 	],
+}
+
+interface OrgMembers {
+	role: string
+	members: Array<{ id: string; userId: string; role: string; email: string }>
+	invitations: Array<{ id: string }>
+}
+
+export async function orgMembers(options: { request: APIRequestContext; orgId: string }) {
+	const { status, body } = await callApi<OrgMembers>({
+		request: options.request,
+		path: `/api/v1/orgs/${options.orgId}/members`,
+	})
+	expect(status).toBe(200)
+	return body
+}
+
+/** Adds a person to the owner's organization with a role, and makes it the one their app shows. */
+export async function joinOrg(options: {
+	owner: { request: APIRequestContext; orgId: string }
+	request: APIRequestContext
+	who: Member
+	role?: 'owner' | 'admin'
+}) {
+	const { owner, request, who, role } = options
+	const { orgId } = owner
+	const invite = await callApi<{ id: string }>({
+		request: owner.request,
+		method: 'POST',
+		path: `/api/v1/orgs/${orgId}/invites`,
+	})
+	const writes = [
+		{ path: `/api/v1/invites/${invite.body.id}/accept` },
+		{ path: '/api/auth/organization/set-active', data: { organizationId: orgId } },
+	]
+	for (const write of writes)
+		expect((await callApi({ request, method: 'POST', ...write })).status, write.path).toBe(200)
+	if (role) await setMemberRole({ owner, who, role })
+}
+
+export async function setMemberRole(options: {
+	owner: { request: APIRequestContext; orgId: string }
+	who: Member
+	role: 'owner' | 'admin'
+}) {
+	const { owner, who, role } = options
+	const { members } = await orgMembers(owner)
+	const changed = await callApi({
+		request: owner.request,
+		method: 'POST',
+		path: '/api/auth/organization/update-member-role',
+		data: {
+			organizationId: owner.orgId,
+			memberId: members.find((m) => m.userId === who.user.id)?.id,
+			role,
+		},
+	})
+	expect(changed.status).toBe(200)
+}
+
+export async function pauseAgent(page: Page, agentId: string) {
+	// A page that is still opening the agent's chat would have its connection refused.
+	await page.goto('about:blank')
+	const paused = await callApi({
+		request: page.request,
+		method: 'PUT',
+		path: `${await agentPath(page, agentId)}/paused`,
+		data: { paused: true },
+	})
+	expect(paused.status).toBe(200)
+}
+
+/** Signs an event as a sender would, with the secret the page showed, and posts it with no session. */
+export async function sendEvent(options: {
+	request: APIRequestContext
+	url: string
+	secret: string
+	id: string
+}) {
+	const { request, url, secret, id } = options
+	const timestamp = Math.floor(Date.now() / 1_000)
+	const body = JSON.stringify({ event: 'ping', id })
+	const res = await request.post(url, {
+		data: body,
+		headers: {
+			'content-type': 'application/json',
+			[WEBHOOK_HEADERS.id]: id,
+			[WEBHOOK_HEADERS.timestamp]: String(timestamp),
+			[WEBHOOK_HEADERS.signature]: await signStandardWebhook({ secret, id, timestamp, body }),
+		},
+	})
+	return { status: res.status(), body: await res.json() }
 }

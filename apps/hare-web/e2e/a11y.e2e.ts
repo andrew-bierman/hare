@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { createAgent, expect, GATED_WORKFLOW, saveWorkflows, test } from './fixtures'
+import { createAgent, expect, GATED_WORKFLOW, pauseAgent, saveWorkflows, test } from './fixtures'
 import { adminMember } from './seed'
 
 // The E2E CI job installs Chromium only, so the iPhone viewport size (same as devices['iPhone 13'])
@@ -128,6 +128,25 @@ test.describe('accessibility', () => {
 			await scan(page, `workflow run ${vp.name}`)
 		})
 	}
+
+	test('a paused agent and the member controls have no serious or critical violations', async ({
+		page,
+		member,
+	}) => {
+		const agentId = await createAgent(page)
+		await pauseAgent(page, agentId)
+		await page.goto(`/chat/${agentId}`)
+		await expect(page.getByText('This agent is paused')).toBeVisible()
+		await scan(page, 'paused chat')
+		await page.goto(`/settings/${agentId}`)
+		await expect(page.getByText('This agent is paused')).toBeVisible()
+		await scan(page, 'paused settings')
+		await page.goto('/members')
+		await expect(
+			page.getByRole('button', { name: `Actions for ${member.user.name}` }),
+		).toBeVisible()
+		await scan(page, 'member controls')
+	})
 
 	test('admin route has no serious or critical violations', async ({ page, context }) => {
 		const admin = await adminMember()
