@@ -1402,6 +1402,11 @@ export class HareChat extends VoiceThink<Env> {
 		let loaded: Loaded
 		try {
 			loaded = await this.#load()
+		} catch (error) {
+			// The voice library keeps the call open when this throws: it would transcribe on, unmetered and with no
+			// idle timer. A call that was hung up meanwhile has nothing to end.
+			if (this.#startingCalls.has(connection.id)) this.forceEndCall(connection)
+			throw error
 		} finally {
 			ended = !this.#startingCalls.delete(connection.id)
 		}
@@ -3874,10 +3879,12 @@ export class HareChat extends VoiceThink<Env> {
 			this.#reportPostTurnFailure('hook', error)
 		}
 		// Single push trigger point: only when a top-level turn completes with no connected client
-		// (a connected client already sees the reply; sub-agent child facets never push directly).
+		// (a connected client already sees the reply; sub-agent child facets never push directly). An isolated
+		// run answers its caller, and its reply is not in the chat the push would open.
 		if (
 			result.status === 'completed' &&
 			!this.#readSubAgentIdentity() &&
+			!this.#isIsolatedRun() &&
 			![...this.getConnections()].length
 		) {
 			this.#notifyPush(() => ({

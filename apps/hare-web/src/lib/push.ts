@@ -50,17 +50,21 @@ export async function getPushStatus() {
 	return unwrap(await (await apiClient()).v1.push.get())
 }
 
+/**
+ * Subscribes this browser for the signed-in member. Call it only when none of their subscriptions is this
+ * browser's: one found here is then another member's, whose endpoint the server refuses to hand over. It is
+ * replaced, which also ends that member's notifications on this browser.
+ */
 export async function subscribeToPush(options: {
 	registration: ServiceWorkerRegistration
 	publicKey: string
 }): Promise<{ endpoint: string; p256dh: string; auth: string }> {
 	const existing = await options.registration.pushManager.getSubscription()
-	const subscription =
-		existing ??
-		(await options.registration.pushManager.subscribe({
-			userVisibleOnly: true,
-			applicationServerKey: urlBase64ToUint8Array(options.publicKey) as BufferSource,
-		}))
+	await existing?.unsubscribe()
+	const subscription = await options.registration.pushManager.subscribe({
+		userVisibleOnly: true,
+		applicationServerKey: urlBase64ToUint8Array(options.publicKey) as BufferSource,
+	})
 	const p256dhKey = subscription.getKey('p256dh')
 	const authKey = subscription.getKey('auth')
 	if (!p256dhKey || !authKey) {
@@ -84,6 +88,22 @@ export async function unsubscribeFromPush(endpoint: string) {
 		}
 	}
 	return unwrap(await (await apiClient()).v1.push.subscriptions.delete({ endpoint }))
+}
+
+/**
+ * Stops this browser's notifications once its member has signed out, since the next person may not be them.
+ * The server drops the subscription when its next push is answered with 410 Gone.
+ */
+export async function endBrowserPush() {
+	try {
+		if (!isBrowserPushSupported()) return
+		const registration = await navigator.serviceWorker.getRegistration('/')
+		const subscription = await registration?.pushManager.getSubscription()
+		await subscription?.unsubscribe()
+	} catch (error) {
+		// The member is signed out already, so finish that whatever the browser says.
+		console.error('Could not end push notifications on this browser', error)
+	}
 }
 
 export async function setPushPreference(input: {

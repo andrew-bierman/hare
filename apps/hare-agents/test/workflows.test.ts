@@ -797,8 +797,11 @@ describe('lifecycle', () => {
 })
 
 describe('approval notifications', () => {
-	/** A device of the member's, whose pushes are captured, plus what each one decrypts to. */
-	async function withDevice(owner: Owner, options: { preview: boolean; status?: number }) {
+	/** A device of the member's, plus what each push that `instance` (their thread) sends it decrypts to. */
+	async function withDevice(
+		owner: Owner,
+		options: { preview: boolean; status?: number; instance?: string },
+	) {
 		const vapid = await generateVapidKeys()
 		const keys = await generatePushSubscriptionKeys()
 		const endpoint = `https://push.example.com/sub/${crypto.randomUUID()}`
@@ -817,7 +820,10 @@ describe('approval notifications', () => {
 				Date.now(),
 			)
 			.run()
-		const stub = memberStub(owner) as unknown as {
+		const target = options.instance
+			? env.HareChat.get(env.HareChat.idFromName(options.instance))
+			: memberStub(owner)
+		const stub = target as unknown as {
 			configurePushForTest(options: unknown): Promise<void>
 			pushRequestsForTest(): Promise<Array<{ url: string; bodyB64: string }>>
 		}
@@ -869,6 +875,25 @@ describe('approval notifications', () => {
 			expect(await pushes()).toEqual([
 				{ title: 'Approval needed: flow', url: `/workflows/${owner.agentId}?run=${runId}` },
 			]),
+		)
+	})
+
+	it('sends nothing for an isolated run, whose reply is not in the chat a push would open', async () => {
+		const owner = await seedFlow([agentStep('a', 'unused')])
+		const idempotencyKey = crypto.randomUUID()
+		const instance = await agentRunInstanceName({ ...owner, idempotencyKey })
+		const isolated = await withDevice(owner, { preview: true, instance })
+		expect(await rpc.runAgent({ ...owner, prompt: 'hi', idempotencyKey })).toMatchObject({
+			ok: true,
+		})
+		await new Promise((resolve) => setTimeout(resolve, 200))
+		expect(await isolated()).toEqual([])
+
+		// A run in the member's own thread still tells them: its reply is there to read.
+		const main = await withDevice(owner, { preview: false })
+		await rpc.runAgent({ ...owner, prompt: 'hi', thread: 'main' })
+		await vi.waitFor(async () =>
+			expect(await main()).toEqual([{ title: expect.any(String), url: `/chat/${owner.agentId}` }]),
 		)
 	})
 

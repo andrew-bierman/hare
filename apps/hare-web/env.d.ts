@@ -86,3 +86,4 @@ declare namespace Cloudflare {
 }
 
 declare module '*/public/push-sw.js' {}
+declare module '*/public/sw.js' {}

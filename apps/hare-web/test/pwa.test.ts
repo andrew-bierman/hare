@@ -46,6 +46,21 @@ describe('service worker', () => {
 		expect(swSource).not.toContain('caches.match(request)')
 	})
 
+	it('handles pushes too, since it replaces any other worker at the same scope', async () => {
+		const g = globalThis as Record<string, unknown>
+		const { addEventListener, importScripts } = g
+		const imported: string[] = []
+		try {
+			g.addEventListener = () => undefined
+			g.importScripts = (...urls: string[]) => imported.push(...urls)
+			await import('../public/sw.js')
+		} finally {
+			g.addEventListener = addEventListener
+			g.importScripts = importScripts
+		}
+		expect(imported).toEqual(['/push-sw.js'])
+	})
+
 	it('is a safe no-op during SSR when window is unavailable', () => {
 		expect(() => registerPwa()).not.toThrow()
 	})
