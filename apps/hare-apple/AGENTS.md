@@ -41,8 +41,8 @@ when the width class changes across a fold, rotation or Split View; `.defaultTab
   settings and Memory do. Connected Apps reflows its server rows into a two-column `LazyVGrid` on wide displays
   (using a 280pt minimum column width inside the list's row insets). Keep
   interactive state and selection above any grid or `AnyLayout` branch, and keep stable `ForEach` identity.
-- Put `.inspector` outside the `NavigationStack` it sits beside. Inside one, an iPad drops the inspector's own bar,
-  which is how agent settings lost Done and Save.
+- On iOS, put `.inspector` outside the `NavigationStack` it sits beside. Inside one, an iPad drops the inspector's own
+  bar, which is how agent settings lost Done and Save. The Mac shows both bars, so its shell keeps the stack outside.
 - Compact iPhone keeps the same single-column flows and navigation as before; don't require a wide screen to reach
   a page or action.
 - Safe areas around folds, camera regions and rounded corners are asymmetric: let standard containers and

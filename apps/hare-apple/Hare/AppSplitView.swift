@@ -174,7 +174,7 @@ struct AgentChatDetail: View {
 
 	var body: some View {
 		if let agent {
-			ChatView(agent: agent)
+			ChatView(agent: agent, isDetailColumn: true)
 				.id(agent.id)
 		} else {
 			ContentUnavailableView(
