@@ -1,5 +1,6 @@
 import { byokModelOptions } from '@hare/definition'
 import { GEMINI_LIVE_STT_MODEL_ID } from '@hare/kit/browser'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -24,7 +25,7 @@ import {
 	isByokLedgerEntry,
 	redactByokKey,
 } from '../src/components/byok-keys'
-import { matchingLiveModels, modelIdExample } from '../src/components/model-combobox'
+import { matchingLiveModels, modelIdExample, ModelList } from '../src/components/model-combobox'
 import { customModelCandidate, gatewayModelCandidates, orgByok } from '../src/lib/byok'
 
 const render = (props: Partial<Parameters<typeof ByokKeysCardView>[0]> = {}) =>
@@ -320,9 +321,28 @@ describe('model picker suggestions', () => {
 		expect(on('not a model')).toEqual([])
 	})
 
-	it('shows an example the organization can use', () => {
+	it('shows concrete, valid examples per kind and skips unsupported voice providers', () => {
 		expect(modelIdExample('chat', byok)).toMatch(/^cfgateway\/anthropic\//)
-		expect(modelIdExample('tts', byok)).toBe('openai/<model>')
+		expect(modelIdExample('tts', byok)).toBe('openai/gpt-4o-mini-tts')
+		expect(modelIdExample('stt', byok)).toBe('openai/whisper-1')
+
+		const chatOnly = orgByok('org1', [savedKey({ provider: 'anthropic' })])
+		expect(modelIdExample('chat', chatOnly)).toBe('anthropic/<model>')
+		expect(modelIdExample('tts', chatOnly)).toBe('openai/gpt-4o-mini-tts')
+		expect(modelIdExample('stt', chatOnly)).toBe('openai/whisper-1')
+
+		const minimaxOnly = orgByok('org1', [savedKey({ provider: 'minimax' })])
+		expect(modelIdExample('tts', minimaxOnly)).toBe('openai/gpt-4o-mini-tts')
+		expect(modelIdExample('stt', minimaxOnly)).toBe('openai/whisper-1')
+
+		const googleOnly = orgByok('org1', [savedKey({ provider: 'google' })])
+		expect(modelIdExample('tts', googleOnly)).toBe('google/gemini-3.8-flash-tts')
+		expect(modelIdExample('stt', googleOnly)).toBe(GEMINI_LIVE_STT_MODEL_ID)
+
+		const none = orgByok('org1', [])
+		expect(modelIdExample('chat', none)).toBe('openai/<model>')
+		expect(modelIdExample('tts', none)).toBe('openai/gpt-4o-mini-tts')
+		expect(modelIdExample('stt', none)).toBe('openai/whisper-1')
 	})
 
 	it('narrows a long live list as you type and never repeats a listed model', () => {
@@ -538,10 +558,57 @@ describe('voice model pickers', () => {
 		expect(html).not.toContain('data-invalid="true"')
 	})
 
-	it('accepts a typed model of any provider with a key', () => {
+	it('accepts a typed model of any provider with a key and labels custom models', () => {
 		const html = field({ kind: 'tts', value: 'groq/playai-tts', keys: ['groq'] })
+		expect(html).toContain('Custom model (groq/playai-tts)')
 		expect(html).toContain('own groq key')
 		expect(html).not.toContain('data-invalid="true"')
+	})
+
+	it('renders ModelList with clear custom format hints, voice key notes, and provider problems', () => {
+		const renderList = (options: {
+			kind: 'chat' | 'tts' | 'stt'
+			initialSearch?: string
+			keys?: ReturnType<typeof savedKey>[]
+		}) =>
+			renderToStaticMarkup(
+				createElement(
+					QueryClientProvider,
+					{ client: new QueryClient() },
+					createElement(ModelList, {
+						kind: options.kind,
+						value: '',
+						models: [{ id: flux.id, label: flux.label, detail: '$0.0077 per audio minute' }],
+						byokModels: [],
+						byok: orgByok('org1', options.keys ?? []),
+						onChoose: () => {},
+						initialSearch: options.initialSearch,
+					}),
+				),
+			)
+
+		const noSlash = renderList({ kind: 'tts', initialSearch: 'gpt-4o-mini-tts' })
+		expect(noSlash).toContain('Search catalog or type provider/model...')
+		expect(noSlash).toContain('&lt;provider&gt;/&lt;model&gt;')
+		expect(noSlash).toContain('openai/gpt-4o-mini-tts')
+		expect(noSlash).toContain('OpenAI, OpenAI-compatible, or Google keys')
+		expect(noSlash).toContain('/compat')
+
+		const unsupported = renderList({
+			kind: 'tts',
+			initialSearch: 'anthropic/claude-sonnet-4-5',
+			keys: [savedKey({ provider: 'anthropic' })],
+		})
+		expect(unsupported).toContain('role="alert"')
+		expect(unsupported).toContain('cannot use it for text-to-speech')
+
+		const gatewayVoice = renderList({
+			kind: 'stt',
+			initialSearch: 'cfgateway/openai/whisper-1',
+			keys: [savedKey({ provider: 'cfgateway', baseUrl: UNIFIED })],
+		})
+		expect(gatewayVoice).toContain('role="alert"')
+		expect(gatewayVoice).toContain('Cloudflare AI Gateway runs chat models only')
 	})
 
 	it('gives the reason a model cannot be saved', () => {
