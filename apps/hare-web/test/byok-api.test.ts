@@ -332,6 +332,34 @@ describe('BYOK provider-key HTTP routes', () => {
 		}
 	})
 
+	it('rotates only a gateway token against the base URL already saved', async () => {
+		const fx = await seedFixture()
+		const api = createApi({ db, byokKek: randomKek(), principal: async () => fx.principal })
+		const base = `${BASE}/api/v1/orgs/${fx.orgId}/provider-keys/cfgateway`
+		const unified = 'https://gateway.ai.cloudflare.com/v1/acct/gw/compat'
+		const call = (path: string, method: string, body: Record<string, unknown>) =>
+			api.handle(
+				new Request(`${base}${path}`, {
+					method,
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify(body),
+				}),
+			)
+		expect(
+			(await call('', 'PUT', { gatewayToken: 'cf-token-old-1111', baseUrl: unified })).status,
+		).toBe(200)
+		// The saved base URL is a Cloudflare AI Gateway, so a new token needs no base URL repeated.
+		const rotated = await call('/rotate', 'POST', { gatewayToken: 'cf-token-new-2222' })
+		expect(rotated.status).toBe(200)
+		expect(await rotated.json()).toMatchObject({ last4: '2222', baseUrl: unified })
+		// But moving the gateway token to a base URL that is not a gateway is still refused.
+		const moved = await call('/rotate', 'POST', {
+			gatewayToken: 'cf-token-new-3333',
+			baseUrl: 'https://gw.example.com/v1',
+		})
+		expect(moved.status).toBe(400)
+	})
+
 	it('rotate on a missing key is 404 and test on a missing key reports missing', async () => {
 		const fx = await seedFixture()
 		const api = createApi({ db, byokKek: randomKek(), principal: async () => fx.principal })

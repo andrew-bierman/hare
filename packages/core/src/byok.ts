@@ -4,6 +4,7 @@
 import {
 	addOrgProviderKey,
 	deleteOrgProviderKey,
+	getOrgProviderKey,
 	getOrgProviderKeyForRequest,
 	type OrgProviderKeyMetadata,
 	rotateOrgProviderKey,
@@ -243,7 +244,16 @@ export const rotateOrgProviderKeyOp = defineOperation({
 	run: async (ctx, input) => {
 		const orgId = requireOrg(ctx)
 		if (input.orgId !== orgId) throw new OperationError('FORBIDDEN', 'Organization mismatch.')
-		const problem = credentialProblem(input)
+		// A rotation that leaves `baseUrl` out keeps the saved one, so that is the URL a token is judged against.
+		const saved = await getOrgProviderKey(ctx.db, {
+			organizationId: orgId,
+			provider: input.provider,
+		})
+		if (!saved) throw new OperationError('NOT_FOUND', `No BYOK key for ${input.provider} to rotate`)
+		const problem = credentialProblem({
+			...input,
+			baseUrl: input.baseUrl === undefined ? saved.baseUrl : input.baseUrl,
+		})
 		if (problem) throw new OperationError('BAD_REQUEST', problem)
 		try {
 			return toOutput(
