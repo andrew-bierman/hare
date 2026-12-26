@@ -535,13 +535,16 @@ export function createAuth(env: AuthEnv) {
 				allowDynamicClientRegistration: true,
 				allowUnauthenticatedClientRegistration: true,
 				clientRegistrationDefaultApplicationType: 'infer',
-				clientRegistrationDefaultScopes: ['hare:read'],
+				clientRegistrationDefaultScopes: ['hare:read', 'offline_access'],
 				clientRegistrationAllowedScopes: [
 					'hare:read',
 					'hare:write',
 					'hare:admin',
 					'offline_access',
 				],
+				accessTokenExpiresIn: 60 * 60,
+				refreshTokenExpiresIn: 60 * 60 * 24 * 90,
+				refreshTokenReuseInterval: 30,
 				// Nobody manages privileged/skip-consent clients over HTTP: without this, any signed-in
 				// user could create a client that skips consent and phish other users' tokens with it.
 				clientPrivileges: () => false,

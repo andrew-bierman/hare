@@ -9,8 +9,16 @@ export {
 	newAgentOptionsOp,
 	setAgentPausedOp,
 } from './agents'
-export { type Api, type ApiDeps, createApi } from './api'
+export { type Api, type ApiDeps, createApi, getHareOpenApiSpec } from './api'
 export { getMcpConnectionsOp, McpConnectionSchema, McpConnectionsOutput } from './mcp'
+export {
+	OpenApiEndpointMatchSchema,
+	OpenApiParameterSchema,
+	searchOpenApiDocument,
+	searchOpenApiOp,
+	SearchOpenApiOutput,
+	SearchOpenApiQuery,
+} from './openapi-search'
 export {
 	addOrgProviderKeyOp,
 	AddOrgProviderKeyBody,

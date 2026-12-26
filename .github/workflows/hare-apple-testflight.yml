@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - 'apps/hare-apple/**'
+      - '.github/workflows/hare-apple-testflight.yml'
   workflow_dispatch:
     inputs:
       platform:
@@ -17,12 +18,95 @@ on:
         default: both
         options: [both, ios, macos]
 
+permissions:
+  contents: read
+
 concurrency:
   group: hare-apple-testflight-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  resolve-build-number:
+    name: Resolve Next ASC Build Number
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build_number: ${{ steps.asc.outputs.build_number }}
+    steps:
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Query App Store Connect /v1/builds for max + 1
+        id: asc
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          BUNDLE_ID: com.biermancollective.hare
+        run: |
+          set -euo pipefail
+          for var in APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_API_KEY_BASE64; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::Missing required secret: $var"
+              exit 1
+            fi
+          done
+          BUILD_NUM="$(uv run --no-project --with pyjwt --with cryptography python3 - <<'PY'
+          import base64, json, os, time, urllib.parse, urllib.request
+          import jwt
+
+          key_id = os.environ["APP_STORE_CONNECT_API_KEY_ID"].strip()
+          issuer_id = os.environ["APP_STORE_CONNECT_ISSUER_ID"].strip()
+          key_pem = base64.b64decode("".join(os.environ["APP_STORE_CONNECT_API_KEY_BASE64"].split()))
+          bundle_id = os.environ["BUNDLE_ID"]
+
+          now = int(time.time())
+          token = jwt.encode(
+              {"iss": issuer_id, "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"},
+              key_pem,
+              algorithm="ES256",
+              headers={"kid": key_id},
+          )
+
+          def get_json(url: str) -> dict:
+              req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          apps_resp = get_json(
+              f"https://api.appstoreconnect.apple.com/v1/apps?filter[bundleId]={urllib.parse.quote(bundle_id)}"
+          )
+          app = next(
+              (a for a in apps_resp.get("data", []) if (a.get("attributes") or {}).get("bundleId") == bundle_id),
+              None,
+          )
+          if not app:
+              raise SystemExit(f"App {bundle_id} not found in App Store Connect")
+
+          highest = 0
+          next_url = f"https://api.appstoreconnect.apple.com/v1/builds?filter[app]={app['id']}&limit=200"
+          while next_url:
+              resp = get_json(next_url)
+              for b in resp.get("data", []):
+                  ver = str((b.get("attributes") or {}).get("version") or "").strip()
+                  first = ver.split(".", 1)[0]
+                  digits = "".join(ch for ch in first if ch.isdigit())
+                  if digits:
+                      highest = max(highest, int(digits))
+              next_url = (resp.get("links") or {}).get("next")
+
+          print(highest + 1)
+          PY
+          )"
+          if ! [[ "$BUILD_NUM" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Expected positive integer build number, got: $BUILD_NUM"
+            exit 1
+          fi
+          echo "Resolved ASC build number (max + 1): $BUILD_NUM"
+          echo "build_number=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+
   ios:
+    needs: resolve-build-number
     if: inputs.platform != 'macos'
     uses: andrew-bierman/.github/.github/workflows/apple-testflight.yml@main
     with:
@@ -33,11 +117,12 @@ jobs:
       team_id: 666HGMV2LU
       runner: macos-26
       pre_archive_cmd: >-
-        sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ github.run_number }};/'
+        sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.build_number }};/'
         apps/hare-apple/Hare.xcodeproj/project.pbxproj
     secrets: inherit
 
   macos:
+    needs: resolve-build-number
     if: inputs.platform != 'ios'
     uses: andrew-bierman/.github/.github/workflows/apple-testflight.yml@main
     with:
@@ -48,6 +133,6 @@ jobs:
       team_id: 666HGMV2LU
       runner: macos-26
       pre_archive_cmd: >-
-        sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ github.run_number }};/'
+        sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.build_number }};/'
         apps/hare-apple/Hare.xcodeproj/project.pbxproj
     secrets: inherit
