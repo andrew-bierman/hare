@@ -24,7 +24,8 @@
       "height": 2752,
       "corner_radius": 64,
       "bezel_width": 18,
-      "device_family": "ipad"
+      "device_family": "ipad",
+      "slides": ["chat", "settings", "dark"]
     }
   },
   "slides": [
