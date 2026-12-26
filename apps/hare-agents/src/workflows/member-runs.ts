@@ -1,16 +1,17 @@
 // A member's workflow runs, inside that member's HareChat instance: starts the Workflow instances, answers for
 // their state and takes the reports the Workflow sends back.
-import type {
-	AgentWorkflowDefinition,
-	WorkflowRpcErrorStatus,
-	WorkflowRpcResponse,
-	WorkflowRunSummary,
-	WorkflowRunTrigger,
-	WorkflowRunView,
+import {
+	isRunActive,
+	type AgentWorkflowDefinition,
+	type WorkflowRpcErrorStatus,
+	type WorkflowRpcResponse,
+	type WorkflowRunSummary,
+	type WorkflowRunTrigger,
+	type WorkflowRunView,
 } from '@hare/definition'
 import type { Agent } from 'agents'
 import { safeError, stopStepTurn } from './step-turns'
-import { isActive, type RunOwner, type RunRow, type Sql, WorkflowRunStore } from './store'
+import { type RunOwner, type RunRow, type Sql, WorkflowRunStore } from './store'
 
 export const WORKFLOW_BINDING = 'HARE_WORKFLOW'
 const MAX_ACTIVE_RUNS = 5
@@ -60,7 +61,6 @@ const answer = <T>(result: T): WorkflowRpcResponse<T> => ({
 const isMissing = (error: unknown) =>
 	/not[_ ]found/i.test(error instanceof Error ? error.message : String(error))
 
-/** An approval step that has just begun to wait. */
 export interface ApprovalNeeded {
 	runId: string
 	workflow: string
@@ -219,7 +219,7 @@ export class MemberWorkflowRuns {
 		if (!run) return this.#view(runId)
 		const step = this.#store.step(runId, stepId)
 		if (step?.type !== 'approval') return refuse('NOT_FOUND', 'Approval step not found.')
-		if (!isActive(run) || step.status !== 'waiting')
+		if (!isRunActive(run.status) || step.status !== 'waiting')
 			return refuse('CONFLICT', 'This step is not waiting for an answer.')
 		const reason = options.reason?.trim()
 		// The row is the decision; the event only wakes the Workflow, which then reads the row.
@@ -248,7 +248,7 @@ export class MemberWorkflowRuns {
 		const { runId, stepId, status, text = null } = options
 		const run = this.#store.run(runId)
 		const step = this.#store.step(runId, stepId)
-		if (!run || !step || !isActive(run))
+		if (!run || !step || !isRunActive(run.status))
 			return { state: 'ended', value: { ok: false, error: RUN_ENDED } }
 		if (step.endedAt !== null) return { state: 'ended', value: this.#valueOf(runId, stepId) }
 		this.#store.begin({ runId, stepId, status, text })
@@ -314,7 +314,7 @@ export class MemberWorkflowRuns {
 	 */
 	async onWorkflowError(runId: string) {
 		const run = this.#store.run(runId)
-		if (!run || !isActive(run)) return
+		if (!run || !isRunActive(run.status)) return
 		this.#store.checked(runId, 0)
 		await this.#agent.schedule(30, 'checkWorkflowRun' as keyof Agent<Env>, runId)
 	}
@@ -417,7 +417,7 @@ export class MemberWorkflowRuns {
 	/** Ends an active run whose Workflow instance is over or gone, and resends answers that did not arrive. */
 	async #check(run: RunRow, options: { force?: boolean } = {}) {
 		const { runId } = run
-		if (!isActive(run)) return
+		if (!isRunActive(run.status)) return
 		if (!options.force && Date.now() - run.checkedAt < CHECK_EVERY_MS) return
 		this.#store.checked(runId)
 		let status: string

@@ -156,6 +156,16 @@ describe('order', () => {
 		expect(ids(stepsBefore({ workflow, index: 2 }))).toEqual(['a', 'b'])
 		expect(ids(possibleNeeds({ workflow, index: 2 }))).toEqual(['a', 'b'])
 		expect(ids(possibleNeeds({ workflow, index: 0 }))).toEqual([])
+
+		// A step may also join a parallel one, but not one that waits for it.
+		const branched = parse([
+			agent('a', []),
+			agent('b', ['a']),
+			agent('c', ['a']),
+			agent('d', ['b']),
+		])
+		expect(ids(stepsBefore({ workflow: branched, index: 1 }))).toEqual(['a'])
+		expect(ids(possibleNeeds({ workflow: branched, index: 1 }))).toEqual(['a', 'c'])
 	})
 })
 

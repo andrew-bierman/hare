@@ -1,4 +1,5 @@
 // Whether a step runs, decided by an earlier step's result.
+import { WORKFLOW_CONDITION_OPS } from '@hare/definition'
 import { useId, useState } from 'react'
 import { Field, FieldLabel } from '@/components/ui/field'
 import {
@@ -22,12 +23,12 @@ import {
 	type WorkflowFieldProps,
 } from './workflow-controls'
 
-const CONDITION_OPS = [
-	{ value: 'equals', label: 'is' },
-	{ value: 'not_equals', label: 'is not' },
-	{ value: 'contains', label: 'contains' },
-	{ value: 'exists', label: 'has a value' },
-] as const
+const CONDITION_LABEL: Record<WorkflowCondition['op'], string> = {
+	equals: 'is',
+	not_equals: 'is not',
+	contains: 'contains',
+	exists: 'has a value',
+}
 
 export function ConditionFields({
 	form,
@@ -102,9 +103,9 @@ export function ConditionFields({
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								{CONDITION_OPS.map((o) => (
-									<SelectItem key={o.value} value={o.value}>
-										{o.label}
+								{WORKFLOW_CONDITION_OPS.map((op) => (
+									<SelectItem key={op} value={op}>
+										{CONDITION_LABEL[op]}
 									</SelectItem>
 								))}
 							</SelectContent>

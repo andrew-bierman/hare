@@ -29,7 +29,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CallStatusBar, VoiceCall } from '@/components/voice-call'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { agentsQuery } from '@/lib/agent-queries'
-import { agentSettingsQuery } from '@/lib/agent-settings'
+import { agentDefinitionQuery } from '@/lib/agent-settings'
 import { isStaleDeployError } from '@/lib/app-version'
 import { handleStaleDeployError } from '@/lib/app-version-client'
 import type { ConnectionStatus } from '@/lib/chat-view'
@@ -185,7 +185,7 @@ function AgentChatPage() {
 
 /** Shown once the agent has a workflow to run. */
 function WorkflowsLink({ agentId, orgId }: { agentId: string; orgId: string }) {
-	const { data } = useQuery(agentSettingsQuery(orgId, agentId))
+	const { data } = useQuery(agentDefinitionQuery(orgId, agentId))
 	if (!data?.definition.workflows.length) return null
 	return (
 		<Button asChild variant="outline" size="sm" className="max-sm:size-8 max-sm:px-0">

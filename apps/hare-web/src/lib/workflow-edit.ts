@@ -1,7 +1,12 @@
 // Pure edits of a workflow's step list for the settings editor. They keep what the graph already says true:
 // a renamed step keeps its references, and a removed one leaves its place in the order to the step before it.
 // `AgentWorkflowDefinition` stays the only judge of the result, so an edit never rejects anything.
-import { type AgentDefinition, WORKFLOW_LIMITS, workflowTemplateRefs } from '@hare/definition'
+import {
+	type AgentDefinition,
+	upstreamSteps,
+	WORKFLOW_LIMITS,
+	workflowTemplateRefs,
+} from '@hare/definition'
 
 export type Workflow = AgentDefinition['workflows'][number]
 export type WorkflowStep = Workflow['steps'][number]
@@ -166,13 +171,7 @@ export const toWorkflowName = (typed: string) =>
 export function stepsBefore(options: { workflow: Workflow; index: number }): WorkflowStep[] {
 	const { steps } = options.workflow
 	const needsOf = new Map(steps.map((step) => [step.id, step.needs]))
-	const before = new Set<string>()
-	const queue = [...(steps[options.index]?.needs ?? [])]
-	for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
-		if (before.has(id)) continue
-		before.add(id)
-		queue.push(...(needsOf.get(id) ?? []))
-	}
+	const before = upstreamSteps(steps[options.index]?.needs ?? [], needsOf)
 	return steps.filter((step, i) => i !== options.index && before.has(step.id))
 }
 

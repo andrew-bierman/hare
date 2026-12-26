@@ -18,6 +18,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { RunDetail, RunForm, RunList } from '@/components/workflow-runs'
 import { agentSettingsQuery } from '@/lib/agent-settings'
+import { messageOf } from '@/lib/workflow-runs'
 
 export const Route = createFileRoute('/_app/workflows/$agentId')({
 	validateSearch: (search: Record<string, unknown>): { run?: string } => ({
@@ -97,9 +98,7 @@ function WorkflowsError({ error, reset }: ErrorComponentProps) {
 			<Empty>
 				<EmptyHeader>
 					<EmptyTitle>Could not open this agent's workflows</EmptyTitle>
-					<EmptyDescription>
-						{error instanceof Error ? error.message : 'Something went wrong.'}
-					</EmptyDescription>
+					<EmptyDescription>{messageOf(error)}</EmptyDescription>
 				</EmptyHeader>
 				<EmptyContent>
 					<Button variant="outline" onClick={reset}>

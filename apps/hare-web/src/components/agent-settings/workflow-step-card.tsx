@@ -43,7 +43,6 @@ import {
 import { problemNames } from '../settings-groups'
 import { ConditionFields } from './workflow-condition-fields'
 import {
-	firstMessage,
 	MoreOptions,
 	type StepName,
 	TextControl,
@@ -85,9 +84,7 @@ export function StepCard({
 	const title = step.id || `Step ${index + 1}`
 	// What other steps call this one, which stays behind while the name is empty or taken.
 	const referencedAs = useRef(step.id)
-	const idProblem = useStore(form.store, (s) =>
-		firstMessage(s.fieldMeta[`${name}.id`]?.errors ?? []),
-	)
+	const idProblem = useProblem(form, `${name}.id`)
 	const onScreen = [`${name}.id`, `${name}.prompt`, `${name}.message`, `${name}.minutes`]
 	const advancedProblem = useStore(form.store, (s) =>
 		problemNames(s.fieldMeta).some(

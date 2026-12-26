@@ -1,5 +1,10 @@
 // Queries and requests for a member's workflow runs, and what a run's state means on screen.
-import type { WorkflowRunStatus, WorkflowStepRunView, WorkflowStepStatus } from '@hare/definition'
+import {
+	isRunActive,
+	type WorkflowRunStatus,
+	type WorkflowStepRunView,
+	type WorkflowStepStatus,
+} from '@hare/definition'
 import { queryOptions } from '@tanstack/react-query'
 import { apiClient, unwrap } from './api-client'
 
@@ -17,9 +22,6 @@ const runsApi = async (ref: AgentRef) => ({
 		'workflow-runs'
 	],
 })
-
-export const isRunActive = (status: WorkflowRunStatus) =>
-	status === 'queued' || status === 'running' || status === 'waiting'
 
 export const workflowRunsKey = (ref: AgentRef) =>
 	['agents', ref.orgId, ref.agentId, 'workflow-runs'] as const
@@ -92,12 +94,14 @@ const STEP_STATUS_LABEL: Record<WorkflowStepStatus, string> = {
 	cancelled: 'Cancelled',
 }
 
+export const isAwaitingApproval = (step: Pick<WorkflowStepRunView, 'type' | 'status'>) =>
+	step.type === 'approval' && step.status === 'waiting'
+
 export function stepStatusLabel(step: Pick<WorkflowStepRunView, 'type' | 'status'>): string {
-	if (step.type === 'approval' && step.status === 'waiting') return 'Waiting for you'
+	if (isAwaitingApproval(step)) return 'Waiting for you'
 	if (step.type === 'approval' && step.status === 'completed') return 'Approved'
 	return STEP_STATUS_LABEL[step.status]
 }
 
-/** The approvals waiting for an answer. */
-export const waitingApprovals = (steps: readonly WorkflowStepRunView[]) =>
-	steps.filter((step) => step.type === 'approval' && step.status === 'waiting')
+export const messageOf = (error: unknown) =>
+	error instanceof Error ? error.message : 'Something went wrong.'

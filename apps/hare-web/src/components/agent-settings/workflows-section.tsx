@@ -70,10 +70,7 @@ export function WorkflowsSection({
 	const workflows = useStore(form.store, (s) => s.values.workflows)
 	const rows = useRowKeys(workflows.length)
 	const [added, setAdded] = useState<number | null>(null)
-	const listProblem = useStore(form.store, (s) => {
-		const message = s.fieldMeta.workflows?.errors[0]
-		return typeof message === 'string' ? message : null
-	})
+	const listProblem = useStore(form.store, (s) => firstMessage(s.fieldMeta.workflows?.errors ?? []))
 	return (
 		<SettingsSection
 			title="Workflows"
@@ -172,10 +169,9 @@ function WorkflowCard({
 			(n) => n === `${name}.description` || n === `${name}.maxConcurrency`,
 		),
 	)
-	const stepsProblem = useStore(form.store, (s) => {
-		const message = s.fieldMeta[`${name}.steps`]?.errors[0]
-		return typeof message === 'string' ? message : null
-	})
+	const stepsProblem = useStore(form.store, (s) =>
+		firstMessage(s.fieldMeta[`${name}.steps`]?.errors ?? []),
+	)
 	const update = (next: Workflow) => form.setFieldValue(name, next)
 	const title = workflow.name || 'Untitled workflow'
 	const count = workflow.steps.length

@@ -1,6 +1,11 @@
 // An agent's workflow runs: start one, watch its steps, answer its approvals and cancel it.
-import type { WorkflowRunStatus, WorkflowRunView, WorkflowStepRunView } from '@hare/definition'
-import { WORKFLOW_LIMITS } from '@hare/definition'
+import {
+	isRunActive,
+	WORKFLOW_LIMITS,
+	type WorkflowRunStatus,
+	type WorkflowRunView,
+	type WorkflowStepRunView,
+} from '@hare/definition'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { PlayIcon } from 'lucide-react'
@@ -29,19 +34,16 @@ import {
 	type AgentRef,
 	answerApproval,
 	cancelWorkflowRun,
-	isRunActive,
+	isAwaitingApproval,
+	messageOf,
 	RUN_STATUS_LABEL,
 	startWorkflowRun,
 	stepStatusLabel,
 	TRIGGER_LABEL,
-	waitingApprovals,
 	workflowRunQuery,
 	workflowRunsKey,
 	workflowRunsQuery,
 } from '@/lib/workflow-runs'
-
-const messageOf = (error: unknown) =>
-	error instanceof Error ? error.message : 'Something went wrong.'
 
 function RunStatus({ status }: { status: WorkflowRunStatus }) {
 	const variant =
@@ -259,7 +261,7 @@ export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) 
 				</CardDescription>
 			</CardHeader>
 			<CardContent className="flex flex-col gap-5">
-				{waitingApprovals(run.steps).map((step) => (
+				{run.steps.filter(isAwaitingApproval).map((step) => (
 					<Approval key={step.id} agent={agent} runId={runId} step={step} />
 				))}
 				{run.error && (
@@ -289,7 +291,6 @@ export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) 
 }
 
 function RunStep({ step }: { step: WorkflowStepRunView }) {
-	const waiting = step.type === 'approval' && step.status === 'waiting'
 	return (
 		<li className="flex min-w-0 flex-col gap-2 border-l-2 pl-3" aria-label={`Step ${step.id}`}>
 			<div className="flex flex-wrap items-center gap-2">
@@ -303,7 +304,7 @@ function RunStep({ step }: { step: WorkflowStepRunView }) {
 				)}
 			</div>
 			{step.error && <p className="break-words text-destructive text-sm">{step.error}</p>}
-			{step.text && !waiting && (
+			{step.text && !isAwaitingApproval(step) && (
 				<div className="min-w-0 break-words text-sm">
 					<MessageResponse>{step.text}</MessageResponse>
 				</div>
