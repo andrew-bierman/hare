@@ -96,6 +96,7 @@ test('a paused agent starts nothing until it is resumed with its history', async
 	await expect(dialog).toContainText('Workflow runs in progress fail at their next agent step.')
 	await dialog.getByRole('button', { name: 'Pause' }).click()
 	await expect(status).toContainText('This agent is paused')
+	await expect(status).toBeFocused()
 	await page.goto('/agents')
 	await expect(page.getByText('Paused', { exact: true })).toBeVisible()
 

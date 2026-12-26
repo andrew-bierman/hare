@@ -9,7 +9,7 @@ import {
 	PlayIcon,
 	TriangleAlertIcon,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AgentSettingsForm } from '@/components/agent-settings'
 import {
 	ExportAgentButton,
@@ -99,12 +99,23 @@ function AgentPauseBar(props: { orgId: string; agentId: string; canManage: boole
 	const { orgId, agentId, canManage } = props
 	const { data } = useQuery(agentsQuery(orgId))
 	const setPaused = useSetAgentPaused({ orgId, agentId })
+	const barRef = useRef<HTMLDivElement>(null)
+	// The button that was used goes away with the change, so the bar takes the focus.
+	const change = (paused: boolean) =>
+		setPaused.mutate(paused, { onSuccess: () => barRef.current?.focus() })
 	const agent = data?.agents.find(({ id }) => id === agentId)
 	if (!agent) return null
 	const paused = agent.status === 'suspended'
 	if (!paused && !canManage) return null
 	return (
-		<Item variant="outline" className="mb-6" role="group" aria-label="Agent status">
+		<Item
+			ref={barRef}
+			tabIndex={-1}
+			variant="outline"
+			className="mb-6"
+			role="group"
+			aria-label="Agent status"
+		>
 			<ItemContent>
 				<ItemTitle>{paused ? 'This agent is paused' : 'This agent is active'}</ItemTitle>
 				<ItemDescription>
@@ -116,11 +127,7 @@ function AgentPauseBar(props: { orgId: string; agentId: string; canManage: boole
 			{canManage && (
 				<ItemActions>
 					{paused ? (
-						<Button
-							size="sm"
-							disabled={setPaused.isPending}
-							onClick={() => setPaused.mutate(false)}
-						>
+						<Button size="sm" disabled={setPaused.isPending} onClick={() => change(false)}>
 							<PlayIcon />
 							Resume
 						</Button>
@@ -133,7 +140,7 @@ function AgentPauseBar(props: { orgId: string; agentId: string; canManage: boole
 							title={`Pause ${agent.name}?`}
 							description="Nobody can chat with it, and schedules, webhooks and workflows stop starting. Workflow runs in progress fail at their next agent step. Its settings and history stay."
 							pending={setPaused.isPending}
-							onConfirm={() => setPaused.mutate(true)}
+							onConfirm={() => change(true)}
 						/>
 					)}
 				</ItemActions>
