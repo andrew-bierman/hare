@@ -10,12 +10,12 @@ import { DailyBarChart } from '@/components/daily-bar-chart'
 import { type LedgerRow, LedgerList, Money } from '@/components/ledger-list'
 import { CapReset, LocalDateTime } from '@/components/local-time'
 import { PushNotificationsCard } from '@/components/push-notifications'
+import { LoadError } from '@/components/load-error'
 import { SiteHeader } from '@/components/site-header'
 import { TimeZoneCombobox } from '@/components/timezone-combobox'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -159,12 +159,7 @@ function UsagePage() {
 						))}
 					</div>
 				) : summary.isError ? (
-					<Empty>
-						<EmptyHeader>
-							<EmptyTitle>Could not load usage summary</EmptyTitle>
-							<EmptyDescription>{summary.error.message}</EmptyDescription>
-						</EmptyHeader>
-					</Empty>
+					<LoadError title="Could not load usage summary" query={summary} />
 				) : (
 					<>
 						<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -349,12 +344,7 @@ function UsagePage() {
 								))}
 							</div>
 						) : ledger.isError ? (
-							<Empty>
-								<EmptyHeader>
-									<EmptyTitle>Could not load ledger entries</EmptyTitle>
-									<EmptyDescription>{ledger.error.message}</EmptyDescription>
-								</EmptyHeader>
-							</Empty>
+							<LoadError title="Could not load ledger entries" query={ledger} />
 						) : ledger.data.items.length === 0 ? (
 							<p className="text-sm text-muted-foreground">No ledger entries yet.</p>
 						) : (

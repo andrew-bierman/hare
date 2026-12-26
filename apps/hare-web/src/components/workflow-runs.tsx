@@ -13,6 +13,7 @@ import { useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { MessageResponse } from '@/components/ai-elements/message'
 import { ConfirmButton } from '@/components/confirm-button'
+import { LoadError } from '@/components/load-error'
 import { LocalDateTime } from '@/components/local-time'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -167,20 +168,10 @@ export function RunForm({
 }
 
 export function RunList({ agent, openRunId }: { agent: AgentRef; openRunId: string | undefined }) {
-	const { data, isPending, isError, error, refetch } = useQuery(workflowRunsQuery(agent))
+	const runs = useQuery(workflowRunsQuery(agent))
+	const { data, isPending, isError } = runs
 	if (isPending) return <Skeleton className="h-24 w-full" />
-	if (isError && !data)
-		return (
-			<Empty>
-				<EmptyHeader>
-					<EmptyTitle>Could not load runs</EmptyTitle>
-					<EmptyDescription>{messageOf(error)}</EmptyDescription>
-				</EmptyHeader>
-				<Button variant="outline" onClick={() => void refetch()}>
-					Try again
-				</Button>
-			</Empty>
-		)
+	if (isError && !data) return <LoadError title="Could not load runs" query={runs} />
 	if (data.runs.length === 0)
 		return <p className="text-muted-foreground text-sm">Your runs will be listed here.</p>
 	return (
@@ -209,7 +200,8 @@ export function RunList({ agent, openRunId }: { agent: AgentRef; openRunId: stri
 }
 
 export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) {
-	const { data: run, isPending, error, refetch } = useQuery(workflowRunQuery({ ...agent, runId }))
+	const query = useQuery(workflowRunQuery({ ...agent, runId }))
+	const { data: run, isPending, error, refetch } = query
 	const update = useRunUpdate(agent)
 	const cancel = useMutation({
 		mutationFn: () => cancelWorkflowRun({ ...agent, runId }),
@@ -221,22 +213,16 @@ export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) 
 	})
 	if (isPending) return <Skeleton className="h-64 w-full" />
 	if (!run) {
-		const missing = /not found/i.test(messageOf(error))
+		if (!/not found/i.test(messageOf(error)))
+			return <LoadError title="Could not load this run" query={query} />
 		return (
 			<Empty>
 				<EmptyHeader>
-					<EmptyTitle>{missing ? 'Run not found' : 'Could not load this run'}</EmptyTitle>
+					<EmptyTitle>Run not found</EmptyTitle>
 					<EmptyDescription>
-						{missing
-							? 'It may be too old to be kept, or belong to someone else.'
-							: messageOf(error)}
+						It may be too old to be kept, or belong to someone else.
 					</EmptyDescription>
 				</EmptyHeader>
-				{!missing && (
-					<Button variant="outline" onClick={() => void refetch()}>
-						Try again
-					</Button>
-				)}
 			</Empty>
 		)
 	}
