@@ -950,7 +950,7 @@ export class HareChat extends VoiceThink<Env> {
 						catalog,
 					)
 		const windowOf = (model: string) => catalog.find((c) => c.id === model)?.contextWindow ?? null
-		this.#loaded = {
+		const loaded: Loaded = {
 			row: { ...row, versionId: row.versionId, versionNumber: row.versionNumber },
 			def,
 			efforts: { [fallbackId]: fallbackEffort, [id]: primaryEffort },
@@ -965,8 +965,9 @@ export class HareChat extends VoiceThink<Env> {
 		} else {
 			this.#subAgents.clear()
 		}
+		this.#loaded = loaded
 		this.#applyRuntimeSettings(def)
-		return this.#loaded
+		return loaded
 	}
 
 	/** The current definition, or null when the agent may not run; never throws. */
@@ -1351,22 +1352,33 @@ export class HareChat extends VoiceThink<Env> {
 		// Registered before anything is awaited: a hang-up meanwhile removes it, and the key with it.
 		const setup: CallSetup = {}
 		this.#callSetups.set(connection.id, setup)
-		let loaded: Loaded
+		let allowed = false
 		try {
-			loaded = await this.#load()
-		} catch {
-			return false
+			let loaded: Loaded
+			try {
+				loaded = await this.#load()
+			} catch {
+				return false
+			}
+			if (!loaded.def.voice.enabled || !loaded.row.voiceEnabled) return false
+			// Speech-to-text is charged from the call's first second, before any turn reaches the turn gate.
+			if ((await this.#gate(loaded, 'user')).action === 'refuse') return false
+			const { stt, tts } = loaded.def.voice
+			const orgId = loaded.row.organizationId
+			// Checked now, though each reply reads the key again: a call that cannot answer should not start.
+			await this.#byokLeg(orgId, tts.model)
+			const sttLeg = await this.#byokLeg(orgId, stt.model)
+			// Connection closed while awaiting setup: do not start a call or re-populate a deleted entry.
+			if (this.#callSetups.get(connection.id) !== setup) return false
+			setup.byok = sttLeg
+			setup.sttModel = stt.model
+			allowed = true
+			return true
+		} finally {
+			if (!allowed && this.#callSetups.get(connection.id) === setup) {
+				this.#callSetups.delete(connection.id)
+			}
 		}
-		if (!loaded.def.voice.enabled || !loaded.row.voiceEnabled) return false
-		// Speech-to-text is charged from the call's first second, before any turn reaches the turn gate.
-		if ((await this.#gate(loaded, 'user')).action === 'refuse') return false
-		const { stt, tts } = loaded.def.voice
-		const orgId = loaded.row.organizationId
-		// Checked now, though each reply reads the key again: a call that cannot answer should not start.
-		await this.#byokLeg(orgId, tts.model)
-		setup.byok = await this.#byokLeg(orgId, stt.model)
-		setup.sttModel = stt.model
-		return true
 	}
 
 	/**
