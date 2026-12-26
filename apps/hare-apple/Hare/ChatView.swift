@@ -12,6 +12,8 @@ private enum ChatLayoutMetrics {
 
 /// The thread with an agent: messages rendered from `UIMessage` parts, streaming, send while busy with
 /// queued messages, stop, retry, copy, timestamps and the history pager. Stock SwiftUI only.
+///
+/// At regular width on iOS it brings its own `NavigationStack`, so don't put it in another one there.
 struct ChatView: View {
 	let agent: Agent
 	@Environment(AppModel.self) private var model
@@ -28,22 +30,6 @@ struct ChatView: View {
 	@State private var didOfferAIConsent = false
 
 	var body: some View {
-		// Outside the inspector: on an iPad, a title and toolbar set inside it never reach the navigation bar.
-		presentingContent
-			.navigationTitle(agent.name)
-			#if os(iOS)
-				.navigationBarTitleDisplayMode(.inline)
-			#endif
-			.toolbar {
-				ToolbarItem(placement: .primaryAction) {
-					Button("Settings", systemImage: "gearshape") { showsSettings.toggle() }
-						.keyboardShortcut("i", modifiers: [.command, .option])
-						.help("Agent Settings")
-				}
-			}
-	}
-
-	@ViewBuilder private var presentingContent: some View {
 		#if os(iOS)
 			if sizeClass == .compact {
 				// A sheet, not an inspector: on iOS a compact inspector is always
@@ -53,7 +39,8 @@ struct ChatView: View {
 						AgentSettingsView(agent: agent, session: session) { showsSettings = false }
 					}
 			} else {
-				consentPresentingContent
+				// The stack goes inside: an inspector within a stack loses its own bar, and Save with it.
+				NavigationStack { consentPresentingContent }
 					.inspector(isPresented: $showsSettings) {
 						AgentSettingsView(agent: agent, session: session) { showsSettings = false }
 							.inspectorColumnWidth(min: 320, ideal: 380, max: 520)
@@ -101,6 +88,17 @@ struct ChatView: View {
 			} else {
 				ProgressView()
 					.frame(maxWidth: .infinity, maxHeight: .infinity)
+			}
+		}
+		.navigationTitle(agent.name)
+		#if os(iOS)
+			.navigationBarTitleDisplayMode(.inline)
+		#endif
+		.toolbar {
+			ToolbarItem(placement: .primaryAction) {
+				Button("Settings", systemImage: "gearshape") { showsSettings.toggle() }
+					.keyboardShortcut("i", modifiers: [.command, .option])
+					.help("Agent Settings")
 			}
 		}
 		.task(id: agent.id) {

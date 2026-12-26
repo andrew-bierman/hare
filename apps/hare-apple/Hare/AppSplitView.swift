@@ -156,9 +156,7 @@ struct AgentSplitView<Content: View>: View {
 				.agentDestination(when: isCompact)
 				.navigationSplitViewColumnWidth(min: 280, ideal: 320)
 		} detail: {
-			NavigationStack {
-				AgentChatDetail(agent: model.selectedAgent)
-			}
+			AgentChatDetail(agent: model.selectedAgent)
 		}
 		.navigationSplitViewStyle(.balanced)
 		#if os(iOS)
