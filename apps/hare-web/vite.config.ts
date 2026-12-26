@@ -54,6 +54,8 @@ export default defineConfig(({ command }) => {
 							HARE_RL_ENABLED: 'false',
 							// Public test key (test/wrangler.jsonc has the same one), so MCP header secrets can be saved.
 							MCP_SECRET_KEK: 'dGVzdC1rZWstMzItYnl0ZXMtb25seS1mb3ItdGVzdHM=',
+							// Public test key too; hare-agents' wrangler.e2e.jsonc has the same one and reads the secrets back.
+							WEBHOOK_KEK: 'ZTJlLXdlYmhvb2sta2VrLW9ubHktZm9yLXRlc3RzISE=',
 						},
 					}),
 				}),

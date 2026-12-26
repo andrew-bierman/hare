@@ -182,9 +182,14 @@ export function AgentWebhooks({
 			) : (
 				<FieldGroup>
 					<Field>
-						<FieldLabel>Endpoint URL</FieldLabel>
+						<FieldLabel htmlFor="webhook-endpoint-url">Endpoint URL</FieldLabel>
 						<div className="flex items-center gap-2">
-							<Input readOnly value={endpoint.url ?? ''} className="font-mono md:text-xs" />
+							<Input
+								id="webhook-endpoint-url"
+								readOnly
+								value={endpoint.url ?? ''}
+								className="font-mono md:text-xs"
+							/>
 							<Button
 								type="button"
 								variant="outline"

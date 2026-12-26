@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ClientOnly, createFileRoute, type ErrorComponentProps, Link } from '@tanstack/react-router'
-import { SlidersHorizontalIcon, TriangleAlertIcon } from 'lucide-react'
+import { SlidersHorizontalIcon, TriangleAlertIcon, WorkflowIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AgentConfigurePane } from '@/components/agent-configure-pane'
 import { Chat } from '@/components/chat'
@@ -29,6 +29,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CallStatusBar, VoiceCall } from '@/components/voice-call'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { agentsQuery } from '@/lib/agent-queries'
+import { agentDefinitionQuery } from '@/lib/agent-settings'
 import { isStaleDeployError } from '@/lib/app-version'
 import { handleStaleDeployError } from '@/lib/app-version-client'
 import type { ConnectionStatus } from '@/lib/chat-view'
@@ -102,6 +103,7 @@ function AgentChatPage() {
 					<SiteHeader title={name}>
 						<VoiceCall agentId={agentId} userId={session.user.id} agentName={name} />
 						<ConnectionBadge />
+						<WorkflowsLink agentId={agentId} orgId={session.session.activeOrganizationId ?? ''} />
 						{settingUp ? null : (
 							<Button
 								variant="outline"
@@ -178,6 +180,20 @@ function AgentChatPage() {
 				</HareAgentProvider>
 			</ClientOnly>
 		</div>
+	)
+}
+
+/** Shown once the agent has a workflow to run. */
+function WorkflowsLink({ agentId, orgId }: { agentId: string; orgId: string }) {
+	const { data } = useQuery(agentDefinitionQuery(orgId, agentId))
+	if (!data?.definition.workflows.length) return null
+	return (
+		<Button asChild variant="outline" size="sm" className="max-sm:size-8 max-sm:px-0">
+			<Link to="/workflows/$agentId" params={{ agentId }}>
+				<WorkflowIcon />
+				<span className="sr-only sm:not-sr-only">Workflows</span>
+			</Link>
+		</Button>
 	)
 }
 

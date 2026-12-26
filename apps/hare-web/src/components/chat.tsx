@@ -68,7 +68,14 @@ import { Shimmer } from '@/components/ai-elements/shimmer'
 import { Source, Sources, SourcesContent, SourcesTrigger } from '@/components/ai-elements/sources'
 import { SpeechInput } from '@/components/ai-elements/speech-input'
 import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion'
-import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool'
+import {
+	Tool,
+	ToolContent,
+	ToolHeader,
+	ToolInput,
+	ToolOutput,
+	type ToolProps,
+} from '@/components/ai-elements/tool'
 import { ElicitationPrompts } from '@/components/elicitation-prompts'
 import { McpConnectionsNotice } from '@/components/mcp-connections'
 import { PausedCodeRun } from '@/components/paused-code-run'
@@ -617,9 +624,9 @@ function ChatMessage({
 						const code = codeRun(part)
 						const badge = toolBadgeState(part)
 						return (
-							<Tool
+							<ToolCard
 								key={key}
-								defaultOpen={
+								needsAttention={
 									part.state === 'approval-requested' || runs.some((r) => r.status === 'running')
 								}
 							>
@@ -666,7 +673,7 @@ function ChatMessage({
 										<ToolOutput output={part.output} errorText={part.errorText} />
 									)}
 								</ToolContent>
-							</Tool>
+							</ToolCard>
 						)
 					}
 					if (part.type === 'data-agent-progress') {
@@ -746,6 +753,20 @@ function ChatMessage({
 			)}
 		</Message>
 	)
+}
+
+/**
+ * A tool call's card. It opens when something in it starts to need the reader, which can be after it first
+ * showed: a call streams in before its approval request does. It never closes by itself.
+ */
+function ToolCard({ needsAttention, ...props }: ToolProps & { needsAttention: boolean }) {
+	const [open, setOpen] = useState(needsAttention)
+	const [needed, setNeeded] = useState(needsAttention)
+	if (needed !== needsAttention) {
+		setNeeded(needsAttention)
+		if (needsAttention) setOpen(true)
+	}
+	return <Tool open={open} onOpenChange={setOpen} {...props} />
 }
 
 /** Status, live progress, and outcome of a sub-agent run attached to a parent tool call. */

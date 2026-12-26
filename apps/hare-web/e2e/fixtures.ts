@@ -208,3 +208,54 @@ export async function openSidebar(page: Page, isMobile: boolean) {
 		await expect(sheet).toBeVisible({ timeout: 2_000 })
 	}).toPass()
 }
+
+/** The API path of an agent in the signed-in member's organization. */
+export const agentPath = async (page: Page, agentId: string) => {
+	const session = await callApi<{ session: { activeOrganizationId: string } }>({
+		request: page.request,
+		path: '/api/auth/get-session',
+	})
+	return `/api/v1/orgs/${session.body.session.activeOrganizationId}/agents/${agentId}`
+}
+
+type Definition = SavedAgent['definition'] & { workflows: unknown[] }
+
+export const readDefinition = async (page: Page, agentId: string) =>
+	(
+		await callApi<{ definition: Definition }>({
+			request: page.request,
+			path: `${await agentPath(page, agentId)}/definition`,
+		})
+	).body.definition
+
+/** Saves workflows without the settings page, for tests about what comes after. */
+export async function saveWorkflows(options: {
+	page: Page
+	agentId: string
+	workflows: unknown[]
+}) {
+	const { page, agentId, workflows } = options
+	const definition = await readDefinition(page, agentId)
+	const saved = await callApi({
+		request: page.request,
+		method: 'POST',
+		path: `${await agentPath(page, agentId)}/versions`,
+		data: { definition: { ...definition, workflows } },
+	})
+	expect(saved.status).toBe(200)
+}
+
+/** Drafts, waits for an approval, then sends. */
+export const GATED_WORKFLOW = {
+	name: 'gated',
+	steps: [
+		{ id: 'draft', type: 'agent', prompt: 'echo:Draft of {{input}}' },
+		{
+			id: 'approve',
+			type: 'approval',
+			needs: ['draft'],
+			message: 'Send "{{steps.draft.text}}"?',
+		},
+		{ id: 'send', type: 'agent', needs: ['approve'], prompt: 'echo:Sent {{steps.draft.text}}' },
+	],
+}

@@ -3,15 +3,15 @@ name: CI
 on:
   push:
     branches: [main, master]
+  # Every base, so each PR in a stack is checked and not only the one that targets main.
   pull_request:
-    branches: [main, master]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # On PRs, says whether the macOS job has anything to test. Skipped on push, where that job always runs.
+  # On PRs, says whether the macOS jobs have anything to test. Skipped on push, where they always run.
   changes:
     name: Changes
     if: github.event_name == 'pull_request'
@@ -22,15 +22,21 @@ jobs:
       pull-requests: read
     outputs:
       apple: ${{ steps.filter.outputs.apple }}
+      apple_platforms: ${{ steps.filter.outputs.apple_platforms }}
     steps:
       - name: Check for Apple changes
         id: filter
         uses: dorny/paths-filter@v3
         with:
           filters: |
-            apple:
+            apple: &apple
               - 'apps/hare-apple/**'
               - '.github/workflows/ci.yml'
+            # That job also runs the Swift tests that read the published schemas and recorded protocol.
+            apple_platforms:
+              - *apple
+              - 'packages/definition/schema/**'
+              - 'apps/hare-agents/test/fixtures/protocol/**'
 
   lint:
     name: Lint
@@ -254,6 +260,8 @@ jobs:
 
   apple-platforms:
     name: Build (Apple Watch, TV, CarPlay)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.apple_platforms != 'false' }}
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
@@ -291,18 +299,23 @@ jobs:
   test-notify:
     name: Test Status
     runs-on: ubuntu-latest
-    needs: [changes, lint, typecheck, unit-tests, e2e-hare-web, ios-e2e]
+    needs: [changes, lint, typecheck, unit-tests, e2e-hare-web, ios-e2e, apple-platforms]
     if: always()
     steps:
       - name: Check all required jobs succeeded
         run: |
           failed=0
-          for entry in "lint:${{ needs.lint.result }}" "typecheck:${{ needs.typecheck.result }}" "unit-tests:${{ needs.unit-tests.result }}" "e2e-hare-web:${{ needs.e2e-hare-web.result }}" "ios-e2e:${{ needs.ios-e2e.result }}"; do
+          for entry in "lint:${{ needs.lint.result }}" "typecheck:${{ needs.typecheck.result }}" "unit-tests:${{ needs.unit-tests.result }}" "e2e-hare-web:${{ needs.e2e-hare-web.result }}" "ios-e2e:${{ needs.ios-e2e.result }}" "apple-platforms:${{ needs.apple-platforms.result }}"; do
             name="${entry%%:*}"
             result="${entry#*:}"
-            # `changes` found no Apple changes on this PR, so ios-e2e was skipped on purpose.
-            if [[ "$name" == "ios-e2e" && "$result" == "skipped" && "${{ needs.changes.result }}" == "success" && "${{ needs.changes.outputs.apple }}" == "false" ]]; then
-              echo "ios-e2e skipped: no Apple changes."
+            # `changes` found nothing on this PR for a macOS job to test, so it was skipped on purpose.
+            case "$name" in
+              ios-e2e) affected="${{ needs.changes.outputs.apple }}" ;;
+              apple-platforms) affected="${{ needs.changes.outputs.apple_platforms }}" ;;
+              *) affected=true ;;
+            esac
+            if [[ "$result" == "skipped" && "${{ needs.changes.result }}" == "success" && "$affected" == "false" ]]; then
+              echo "$name skipped: no Apple changes."
               continue
             fi
             if [[ "$result" != "success" ]]; then
