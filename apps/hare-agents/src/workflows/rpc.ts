@@ -43,7 +43,7 @@ export function workflowRpc(env: Env): WorkflowRpc {
 			const admitted = await admit({ schema: StartWorkflowRunRpc, raw, env })
 			if (!admitted.ok) return admitted
 			const { input, agent, member } = admitted
-			if (agent.status === 'suspended') return refuse('FORBIDDEN', 'This agent is suspended.')
+			if (agent.blocked) return refuse('FORBIDDEN', agent.blocked.message)
 			if (!agent.versionId || agent.versionNumber === null)
 				return refuse('BAD_REQUEST', 'This agent has no saved version.')
 			const definition = parseDefinition(agent.definition).workflows.find(

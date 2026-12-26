@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { ConfirmButton } from '@/components/confirm-button'
 import { NextRunTime } from '@/components/local-time'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { LoadError } from '@/components/load-error'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -262,12 +262,7 @@ export function SchedulesEditor({
 			{query.isPending ? (
 				<Skeleton className="h-16 w-full" />
 			) : query.isError ? (
-				<Alert variant="destructive">
-					<AlertTitle>Could not load scheduled tasks</AlertTitle>
-					<AlertDescription>
-						{query.error instanceof Error ? query.error.message : 'Something went wrong.'}
-					</AlertDescription>
-				</Alert>
+				<LoadError title="Could not load scheduled tasks" query={query} />
 			) : schedules.length === 0 ? (
 				<FieldDescription>No scheduled tasks yet.</FieldDescription>
 			) : (

@@ -6,6 +6,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { BotOffIcon, PlusIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { LoadError } from '@/components/load-error'
 import { Button } from '@/components/ui/button'
 import { ModelCombobox } from '@/components/model-combobox'
 import {
@@ -104,7 +105,7 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 			</FieldGroup>
 		)
 	if (options.isError)
-		return <FieldError>Could not load templates and models: {options.error.message}</FieldError>
+		return <LoadError title="Could not load templates and models" query={options} />
 	// The catalog fills from Workers AI on a schedule; an empty one has nothing to pick yet.
 	if (models.length === 0)
 		return (

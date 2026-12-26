@@ -2,20 +2,31 @@ import type { ReasoningEffort } from '@hare/kit'
 import { and, eq, inArray, max } from 'drizzle-orm'
 import { member } from './auth-schema'
 import type { Db } from './index'
+import { type Refusal, REFUSALS } from './refusals'
 import { agents, agentVersions, modelCatalog, orgBilling } from './schema'
 
 /** What a HareChat turn reads from D1: the agent's active version and whether it may run. */
 export interface AgentTurnRow {
 	agentId: string
 	organizationId: string
-	/** `suspended` when either the agent or its org is suspended. */
-	status: 'active' | 'suspended'
+	/** Why the agent may not run: its org is suspended, or it is itself paused (stored as `suspended`). */
+	blocked: Refusal | null
 	/** Whether the agent's org allows voice calls (`org_billing.voice_enabled`). */
 	voiceEnabled: boolean
 	versionId: string | null
 	versionNumber: number | null
 	/** Unparsed; the caller validates it against the definition schema. */
 	definition: unknown
+}
+
+function blockedBy(row: { agentStatus: string; orgStatus: string | null }): Refusal | null {
+	const code =
+		row.orgStatus === 'suspended'
+			? 'org_suspended'
+			: row.agentStatus === 'suspended'
+				? 'agent_suspended'
+				: null
+	return code && { code, message: REFUSALS[code] }
 }
 
 /** One read per turn. Null when the agent does not exist. */
@@ -37,11 +48,10 @@ export async function loadAgentTurn(db: Db, agentId: string): Promise<AgentTurnR
 		.where(eq(agents.id, agentId))
 		.limit(1)
 	if (!row) return null
-	const suspended = row.agentStatus === 'suspended' || row.orgStatus === 'suspended'
 	return {
 		agentId: row.agentId,
 		organizationId: row.organizationId,
-		status: suspended ? 'suspended' : 'active',
+		blocked: blockedBy(row),
 		voiceEnabled: row.voiceEnabled ?? true,
 		versionId: row.versionId,
 		versionNumber: row.versionNumber,

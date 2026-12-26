@@ -5,11 +5,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckIcon, KeyRoundIcon, TriangleAlertIcon } from 'lucide-react'
 import { useId, useState } from 'react'
 import { ConfirmButton } from '@/components/confirm-button'
+import { type FailedQuery, LoadError } from '@/components/load-error'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -182,7 +182,7 @@ function errorMessage(error: unknown, apiKey: string): string {
 export function ByokKeysCardView({
 	keys,
 	loading = false,
-	loadError,
+	failed,
 	provider,
 	apiKey,
 	gatewayId = '',
@@ -205,7 +205,7 @@ export function ByokKeysCardView({
 }: {
 	keys: OrgProviderKeyMetadata[]
 	loading?: boolean
-	loadError?: string | null
+	failed?: FailedQuery
 	provider: string
 	apiKey: string
 	gatewayId?: string
@@ -253,13 +253,8 @@ export function ByokKeysCardView({
 			<CardContent className="flex flex-col gap-4">
 				{loading ? (
 					<Skeleton className="h-10 w-full" />
-				) : loadError ? (
-					<Empty>
-						<EmptyHeader>
-							<EmptyTitle>Could not load provider keys</EmptyTitle>
-							<EmptyDescription>{loadError}</EmptyDescription>
-						</EmptyHeader>
-					</Empty>
+				) : failed ? (
+					<LoadError title="Could not load provider keys" query={failed} />
 				) : keys.length === 0 ? (
 					<p className="text-sm text-muted-foreground">No provider keys yet. Add one below.</p>
 				) : (
@@ -570,7 +565,7 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 		<ByokKeysCardView
 			keys={query.data ?? []}
 			loading={query.isPending}
-			loadError={query.isError ? query.error.message : null}
+			failed={query.isError ? query : undefined}
 			provider={form.provider}
 			apiKey={form.apiKey}
 			gatewayId={form.gatewayId}

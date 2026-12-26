@@ -16,6 +16,7 @@ export function PausedCodeRunView({
 	deciding,
 	onApprove,
 	onDeny,
+	onRetry,
 }: {
 	/** The action the run is waiting on; undefined until loaded, or once it was decided elsewhere. */
 	action?: PendingCodeAction
@@ -24,6 +25,7 @@ export function PausedCodeRunView({
 	deciding: boolean
 	onApprove: () => void
 	onDeny: () => void
+	onRetry: () => void
 }) {
 	return (
 		<Alert className="m-3 w-auto">
@@ -37,7 +39,14 @@ export function PausedCodeRunView({
 							: 'This run is no longer waiting for approval'}
 			</AlertTitle>
 			<AlertDescription className="min-w-0">
-				{error && <p>{error}</p>}
+				{error && (
+					<>
+						<p>{error}</p>
+						<Button size="sm" variant="outline" disabled={deciding} onClick={onRetry}>
+							Try again
+						</Button>
+					</>
+				)}
 				{action && (
 					<>
 						<pre className="max-h-60 w-full overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/50 p-3 text-xs">
@@ -86,6 +95,7 @@ export function PausedCodeRun({ executionId }: { executionId: string }) {
 			deciding={decide.isPending || pending.isFetching}
 			onApprove={() => decide.mutate({ approved: true, seq: action?.seq })}
 			onDeny={() => decide.mutate({ approved: false })}
+			onRetry={() => void pending.refetch()}
 		/>
 	)
 }

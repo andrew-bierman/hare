@@ -14,7 +14,7 @@ import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
 import { admin, jwt, organization } from 'better-auth/plugins'
 import { apple, github } from 'better-auth/social-providers'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
-import { and, asc, count, eq, notExists, sql } from 'drizzle-orm'
+import { and, asc, count, eq, isNull, notExists, or, sql } from 'drizzle-orm'
 import { createAppleClientSecret } from './apple-client-secret'
 
 export type AuthEnv = Cloudflare.Env
@@ -158,8 +158,19 @@ const MEMBERSHIP_PATHS = new Set([
 	'/organization/delete',
 ])
 
-/** Moves sessions whose active org is `organizationId`, but whose user has left it, to the user's oldest org. */
-async function moveSessionsOffOrg(db: Db, organizationId: string) {
+/**
+ * Moves sessions whose active org is `organizationId`, but whose user has left it, to the user's oldest
+ * org, as a new session starts. Better Auth has already cleared it on the leaver's own session,
+ * `requestSessionId`. Someone left with no org at all gets a new personal one first.
+ */
+async function moveSessionsOffOrg(options: {
+	db: Db
+	organizationId: string
+	requestSessionId: string | undefined
+	createPersonalOrg: (user: { id: string; name: string }) => Promise<void>
+}) {
+	const { db, organizationId, requestSessionId, createPersonalOrg } = options
+	const onOrg = eq(session.activeOrganizationId, organizationId)
 	const oldestOrg = db
 		.select({ id: member.organizationId })
 		.from(member)
@@ -170,10 +181,22 @@ async function moveSessionsOffOrg(db: Db, organizationId: string) {
 		.select({ id: member.id })
 		.from(member)
 		.where(and(eq(member.organizationId, organizationId), eq(member.userId, session.userId)))
+	const toMove = and(
+		requestSessionId
+			? or(onOrg, and(eq(session.id, requestSessionId), isNull(session.activeOrganizationId)))
+			: onOrg,
+		notExists(membership),
+	)
+	const withoutOrg = await db
+		.selectDistinct({ id: schema.user.id, name: schema.user.name })
+		.from(session)
+		.innerJoin(schema.user, eq(schema.user.id, session.userId))
+		.where(and(toMove, notExists(oldestOrg)))
+	for (const user of withoutOrg) await createPersonalOrg(user)
 	await db
 		.update(session)
 		.set({ activeOrganizationId: sql`${oldestOrg}` })
-		.where(and(eq(session.activeOrganizationId, organizationId), notExists(membership)))
+		.where(toMove)
 }
 
 /** A member holds exactly one role; Better Auth would also store a list ("admin,member"), which nothing reads. */
@@ -253,15 +276,18 @@ export function createAuth(env: AuthEnv) {
 		const existing = personalOrgsInFlight.get(user.id)
 		if (existing) return existing
 		const run = (async () => {
-			try {
-				await auth.api.createOrganization({
+			const slug = `personal-${user.id.toLowerCase()}`
+			const create = (orgSlug: string) =>
+				auth.api.createOrganization({
 					body: {
 						userId: user.id,
 						name: user.name || 'Personal',
-						slug: `personal-${user.id.toLowerCase()}`,
+						slug: orgSlug,
 						metadata: { personal: true },
 					},
 				})
+			try {
+				await create(slug)
 			} catch (error) {
 				if (
 					error instanceof APIError &&
@@ -269,6 +295,12 @@ export function createAuth(env: AuthEnv) {
 					'code' in error.body &&
 					error.body.code === 'ORGANIZATION_ALREADY_EXISTS'
 				) {
+					// They may have handed their personal org to someone else and left it.
+					const membership = await db.query.member.findFirst({
+						columns: { id: true },
+						where: (m, { eq }) => eq(m.userId, user.id),
+					})
+					if (!membership) await create(`${slug}-${crypto.randomUUID().slice(0, 8)}`)
 					return
 				}
 				throw error
@@ -395,9 +427,13 @@ export function createAuth(env: AuthEnv) {
 				if (!orgId) return
 				// Better Auth counts the owners before it writes, so two owners stepping down at once both pass.
 				await promoteSuccessor(db, orgId)
-				// It also clears the active org only on the session that made the request. Every other session
-				// still on an org its user has left moves to that user's oldest one, as a new session does.
-				await moveSessionsOffOrg(db, orgId)
+				const current = await auth.api.getSession({ headers: ctx.headers ?? new Headers() })
+				await moveSessionsOffOrg({
+					db,
+					organizationId: orgId,
+					requestSessionId: current?.session.id,
+					createPersonalOrg,
+				})
 			}),
 		},
 		database: drizzleAdapter(db, { provider: 'sqlite', schema, transaction: false }),

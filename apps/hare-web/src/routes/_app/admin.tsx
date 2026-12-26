@@ -4,6 +4,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { LocalDateTime } from '@/components/local-time'
+import { LoadError } from '@/components/load-error'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,7 +17,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@/components/ui/dialog'
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -170,12 +170,7 @@ function AdminPage() {
 								))}
 							</div>
 						) : orgs.isError ? (
-							<Empty>
-								<EmptyHeader>
-									<EmptyTitle>Could not load organizations</EmptyTitle>
-									<EmptyDescription>{orgs.error.message}</EmptyDescription>
-								</EmptyHeader>
-							</Empty>
+							<LoadError title="Could not load organizations" query={orgs} />
 						) : orgs.data.length === 0 ? (
 							<p className="text-sm text-muted-foreground">No organizations yet.</p>
 						) : (
@@ -268,12 +263,7 @@ function AdminPage() {
 								))}
 							</div>
 						) : reconciles.isError ? (
-							<Empty>
-								<EmptyHeader>
-									<EmptyTitle>Could not load reconcile runs</EmptyTitle>
-									<EmptyDescription>{reconciles.error.message}</EmptyDescription>
-								</EmptyHeader>
-							</Empty>
+							<LoadError title="Could not load reconcile runs" query={reconciles} />
 						) : reconciles.data.length === 0 ? (
 							<p className="text-sm text-muted-foreground">No reconcile runs recorded yet.</p>
 						) : (

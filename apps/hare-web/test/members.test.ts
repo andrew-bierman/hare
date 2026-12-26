@@ -10,6 +10,7 @@ import {
 	type Principal,
 	revokeInviteOp,
 } from '@hare/core'
+import type { OrgRole } from '@hare/core/schemas'
 import { createDb } from '@hare/data'
 import {
 	invitation as invitationTable,
@@ -19,6 +20,7 @@ import {
 import { and, eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { requireMember } from '../src/lib/auth-guards'
+import { memberActions } from '../src/lib/member-queries'
 import { auth, signUp } from './helpers'
 
 const db = createDb(env.DB)
@@ -364,5 +366,45 @@ describe('members and invites operations', () => {
 		})
 		expect(clearCookieRes.status).toBe(200)
 		expect(clearCookieRes.headers.get('set-cookie')).toContain('Max-Age=0')
+	})
+})
+
+describe('what a viewer is offered', () => {
+	const owner = { userId: 'o', role: 'owner' as const }
+	const second = { userId: 'o2', role: 'owner' as const }
+	const admin = { userId: 'a', role: 'admin' as const }
+	const plain = { userId: 'm', role: 'member' as const }
+	const actions = (viewer: { userId: string; role: OrgRole }, member: typeof viewer) =>
+		memberActions({ viewer, member, members: [owner, admin, plain] })
+	const nothing = { roles: [], canRemove: false, leave: 'no' }
+
+	it('lets an owner give anyone else any other role', () => {
+		expect(actions(owner, plain)).toEqual({
+			roles: ['owner', 'admin'],
+			canRemove: true,
+			leave: 'no',
+		})
+		expect(actions(owner, second)).toEqual({
+			roles: ['admin', 'member'],
+			canRemove: true,
+			leave: 'no',
+		})
+	})
+
+	it('keeps owners, and the owner role, out of reach of a manager', () => {
+		expect(actions(admin, owner)).toEqual(nothing)
+		expect(actions(admin, plain)).toEqual({ roles: ['admin'], canRemove: true, leave: 'no' })
+	})
+
+	it('offers a member nothing but leaving', () => {
+		expect(actions(plain, owner)).toEqual(nothing)
+		expect(actions(plain, admin)).toEqual(nothing)
+		expect(actions(plain, plain)).toEqual({ ...nothing, leave: 'yes' })
+	})
+
+	it('lets an owner leave only when another one stays', () => {
+		expect(actions(owner, owner).leave).toBe('only-owner')
+		const members = [owner, second]
+		expect(memberActions({ viewer: owner, member: owner, members }).leave).toBe('yes')
 	})
 })

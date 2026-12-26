@@ -281,6 +281,7 @@ describe('MCP output schemas', () => {
 		const agentId = z.object({ id: z.string() }).parse(samples.get('createAgent')).id
 		await sample('listAgents', undefined, organizationId)
 		await sample('newAgentOptions', undefined, organizationId)
+		await sample('setAgentPaused', { agentId, paused: false }, organizationId)
 		await sample('runAgent', { agentId, prompt: 'Say hello.' }, organizationId)
 		await sample('getMcpConnections', { agentId }, organizationId)
 

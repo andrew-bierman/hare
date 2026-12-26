@@ -313,8 +313,7 @@ test.describe('keyboard', () => {
 		}
 	})
 
-	// Product bug: these sheets have no Radix Trigger, so closing them drops focus on <body>.
-	test.fixme('closing a sheet returns focus to the button that opened it', async ({
+	test('closing a sheet returns focus to the button that opened it', async ({
 		page,
 		member: _,
 		isMobile,

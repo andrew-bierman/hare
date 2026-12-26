@@ -932,8 +932,7 @@ export class HareChat extends VoiceThink<Env> {
 		if (!row) throw new AgentUnavailableError('This agent does not exist', 'NOT_FOUND')
 		if (identity.orgId && row.organizationId !== identity.orgId)
 			throw new AgentUnavailableError('Sub-agent belongs to a different organization', 'NOT_FOUND')
-		if (row.status === 'suspended')
-			throw new AgentUnavailableError('This agent is suspended', 'FORBIDDEN')
+		if (row.blocked) throw new AgentUnavailableError(row.blocked.message, 'FORBIDDEN')
 		// An open socket, a schedule, a reminder or a webhook outlives the membership it was started under.
 		const role = await memberRoleForOrg(db, {
 			organizationId: row.organizationId,
@@ -1544,12 +1543,12 @@ export class HareChat extends VoiceThink<Env> {
 		const sub = this.#readSubAgentIdentity()
 		if (!sub) return selfDecision
 		const parent = await loadAgentTurn(db, sub.parentAgentId)
-		if (!parent || parent.status === 'suspended' || !parent.versionId) {
+		if (!parent || parent.blocked || !parent.versionId) {
 			return {
 				action: 'refuse',
 				refusal: {
 					code: 'agent_suspended',
-					message: 'The parent agent is suspended or unavailable.',
+					message: 'The parent agent is paused or unavailable.',
 				},
 			}
 		}

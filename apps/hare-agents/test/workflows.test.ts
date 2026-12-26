@@ -555,7 +555,7 @@ describe('isolation', () => {
 		expect((await ledgerOf(other.orgId)).charges).toHaveLength(0)
 	})
 
-	it('should stop at the next step once the agent is suspended', async () => {
+	it('should stop at the next step once the agent is paused', async () => {
 		const owner = await seedFlow([approval('gate'), agentStep('after', 'x', { needs: ['gate'] })])
 		const { runId } = await start(owner)
 		await until({ owner, runId }, (r) => step(r, 'gate').status === 'waiting')
@@ -564,7 +564,7 @@ describe('isolation', () => {
 			.run()
 		await rpc.decideWorkflowApproval({ ...owner, runId, stepId: 'gate', approved: true })
 		const run = await until({ owner, runId }, ended)
-		expect(run.error).toBe('Step "after": This agent is suspended.')
+		expect(run.error).toBe('Step "after": This agent is paused.')
 		expect((await ledgerOf(owner.orgId)).charges).toHaveLength(0)
 	})
 
@@ -604,7 +604,7 @@ describe('isolation', () => {
 		await rpc.cancelWorkflowRun({ ...owner, runId })
 	})
 
-	it('should refuse a bad request, an unknown workflow and a suspended agent', async () => {
+	it('should refuse a bad request, an unknown workflow and a paused agent', async () => {
 		const owner = await seedFlow([approval('gate')])
 		const begin = (workflow: string) => rpc.startWorkflowRun({ ...owner, workflow })
 		expect(statusOf(await begin('Not A Name'))).toBe('BAD_REQUEST')

@@ -5,7 +5,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckIcon, TriangleAlertIcon } from 'lucide-react'
 import { useId, useState } from 'react'
 import { ConfirmButton } from '@/components/confirm-button'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { type FailedQuery, LoadError } from '@/components/load-error'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
@@ -86,7 +87,7 @@ export interface McpHeaderSecretControlViewProps {
 	serverName: string
 	status?: McpHeaderSecretStatus | null
 	loading?: boolean
-	loadError?: string | null
+	failed?: FailedQuery
 	headerName: string
 	secret: string
 	onHeaderNameChange?: (next: string) => void
@@ -106,7 +107,7 @@ export function McpHeaderSecretControlView({
 	serverName,
 	status,
 	loading = false,
-	loadError,
+	failed,
 	headerName,
 	secret,
 	onHeaderNameChange,
@@ -158,12 +159,8 @@ export function McpHeaderSecretControlView({
 			</div>
 			<FieldDescription>{MCP_HEADER_SECRET_HINT}</FieldDescription>
 
-			{loadError ? (
-				<Alert variant="destructive">
-					<TriangleAlertIcon />
-					<AlertTitle>Could not load static HTTP header secret</AlertTitle>
-					<AlertDescription>{loadError}</AlertDescription>
-				</Alert>
+			{failed ? (
+				<LoadError title="Could not load static HTTP header secret" query={failed} />
 			) : loading ? (
 				<p className="text-sm text-muted-foreground">Loading static HTTP header secret…</p>
 			) : (
@@ -375,7 +372,7 @@ export function McpHeaderSecretControl({
 		return (
 			<McpHeaderSecretControlView
 				serverName={serverName}
-				loadError={query.error.message}
+				failed={query}
 				headerName=""
 				secret=""
 				editable={active}

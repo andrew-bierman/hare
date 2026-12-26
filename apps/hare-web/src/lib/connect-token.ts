@@ -6,6 +6,7 @@ import {
 	type ConnectClaims,
 	connectInstanceName,
 } from '@hare/data/connect'
+import { REFUSALS } from '@hare/data/refusals'
 import { agents, orgBilling } from '@hare/data/schema'
 import type { HareMode } from '@hare/kit'
 import { APIError } from 'better-auth/api'
@@ -48,10 +49,10 @@ export async function signConnectToken(options: {
 		.where(and(eq(agents.id, agentId), eq(agents.organizationId, organizationId)))
 		.limit(1)
 	if (!row) throw new APIError('NOT_FOUND', { message: 'No such agent in this organization.' })
-	if (row.agentStatus !== 'active')
-		throw new APIError('FORBIDDEN', { message: 'This agent is suspended.' })
 	if (row.billing?.status !== 'active')
-		throw new APIError('FORBIDDEN', { message: 'This organization is suspended.' })
+		throw new APIError('FORBIDDEN', { message: REFUSALS.org_suspended })
+	if (row.agentStatus !== 'active')
+		throw new APIError('FORBIDDEN', { message: REFUSALS.agent_suspended })
 	if (mode !== 'self' && row.billing.balanceMicroUsd <= 0)
 		throw new APIError('PAYMENT_REQUIRED', { message: 'This organization is out of credit.' })
 

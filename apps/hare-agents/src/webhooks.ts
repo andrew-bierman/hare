@@ -141,8 +141,8 @@ export async function handleWebhookRequest(
 	if (agent.organizationId !== endpoint.organizationId) {
 		return json(403, { error: 'FORBIDDEN', message: 'Organization mismatch.' })
 	}
-	if (agent.status === 'suspended') {
-		return json(403, { error: 'FORBIDDEN', message: 'Agent is suspended.' })
+	if (agent.blocked) {
+		return json(403, { error: 'FORBIDDEN', message: agent.blocked.message })
 	}
 
 	let secret: string
