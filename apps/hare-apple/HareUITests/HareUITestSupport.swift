@@ -46,7 +46,7 @@ func launchSignedOutApp(extraArguments: [String] = []) -> XCUIApplication {
 func skipUnlessCompact(_ app: XCUIApplication) throws {
 	let width = app.windows.firstMatch.frame.width
 	if width >= 700 {
-		throw XCTSkip("Compact-width UI test; regular width is covered by the AppSplitView test.")
+		throw XCTSkip("Compact-width UI test; regular width is covered by SplitViewUITests.")
 	}
 }
 
@@ -57,6 +57,16 @@ func skipUnlessRegularWidth(_ app: XCUIApplication) throws {
 	if width < 700 {
 		throw XCTSkip("AppSplitView is only shown at regular width (iPad/Mac).")
 	}
+}
+
+/// Taps, or clicks on a Mac.
+@MainActor
+func select(_ element: XCUIElement) {
+	#if os(macOS)
+		element.click()
+	#else
+		element.tap()
+	#endif
 }
 
 /// Finds a tab bar button, falling back to a plain button if the OS exposes tabs differently.

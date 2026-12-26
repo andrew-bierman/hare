@@ -1,0 +1,145 @@
+import XCTest
+
+/// iPad and Mac: the sidebar, the list and the chat side by side, with agent settings in an inspector.
+final class SplitViewUITests: XCTestCase {
+	private static let consented = ["-HareAIDataSharingAcknowledged", "YES"]
+
+	@MainActor
+	func testSplitViewSidebarSelectsAgentAndHome() throws {
+		let app = try launchSplitView(extraArguments: Self.consented)
+		defer { app.terminate() }
+
+		// On the Mac, Account is in the Settings window.
+		#if os(macOS)
+			let sections = ["Home", "Agents", "Members", "Usage"]
+		#else
+			let sections = ["Home", "Agents", "Members", "Usage", "Account"]
+		#endif
+		for section in sections {
+			XCTAssertTrue(
+				app.staticTexts[section].firstMatch.waitForExistence(timeout: 5),
+				"Split view sidebar should list \(section)")
+		}
+		XCTAssertTrue(revealSearchField("Search Agents", in: app, timeout: 10).exists)
+		openAgentBesideList(named: "Assistant", in: app)
+		XCTAssertTrue(waitForMessageComposer(in: app).exists, "Detail chat should show its composer")
+
+		revealSidebar(in: app)
+		select(app.staticTexts["Home"].firstMatch)
+		XCTAssertTrue(
+			scrollUntilExists(elementLabeled("Balance and Today's Spend", in: app), in: app),
+			"Sidebar Home should show HomeView")
+	}
+
+	@MainActor
+	func testChatAnswersBesideTheAgentList() throws {
+		let app = try launchSplitView(extraArguments: Self.consented)
+		defer { app.terminate() }
+
+		openAgentBesideList(named: "Assistant", in: app)
+		let send = app.buttons["Send"]
+		XCTAssertTrue(send.waitForExistence(timeout: 8), "Chat should show Send")
+		XCTAssertFalse(send.isEnabled, "Send should be disabled while the draft is empty")
+		let composer = waitForMessageComposer(in: app)
+		select(composer)
+		composer.typeText("Hello stub")
+		XCTAssertTrue(waitForEnabled(send), "Send should enable once there is a message")
+		select(send)
+
+		let reply = app.descendants(matching: .any)
+			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello from the", "Hello from the"))
+			.firstMatch
+		XCTAssertTrue(reply.waitForExistence(timeout: 10), "The reply should arrive in the thread")
+		XCTAssertTrue(app.staticTexts["Notes"].firstMatch.exists, "The agent list should stay beside the chat")
+	}
+
+	@MainActor
+	func testAgentSettingsSaveBesideTheChat() throws {
+		let app = try launchSplitView(extraArguments: Self.consented)
+		defer { app.terminate() }
+
+		openAgentBesideList(named: "Assistant", in: app)
+		let settings = app.buttons["Settings"].firstMatch
+		XCTAssertTrue(settings.waitForExistence(timeout: 8), "Chat should offer Settings")
+		select(settings)
+		let tools = settingsPage("Tools", in: app)
+		XCTAssertTrue(tools.waitForExistence(timeout: 10), "Settings should load their pages")
+		let save = app.buttons["Save"].firstMatch
+		XCTAssertTrue(save.exists, "An owner should be offered Save")
+		XCTAssertFalse(save.isEnabled, "Save should wait for an edit")
+		XCTAssertTrue(waitForMessageComposer(in: app).isHittable, "The chat should stay usable beside its settings")
+
+		select(tools)
+		let webSearch = switchLabeled("Web search", in: app)
+		XCTAssertTrue(webSearch.waitForExistence(timeout: 8), "The Tools page should show Web search")
+		#if os(macOS)
+			webSearch.click()
+		#else
+			flipSwitch(webSearch)
+		#endif
+		XCTAssertTrue(waitForEnabled(save), "An edit should enable Save")
+		select(save)
+		XCTAssertTrue(waitForDisabled(save, timeout: 10), "Save should finish")
+	}
+}
+
+/// Launches on the sample data at regular width, or skips on an iPhone.
+@MainActor
+private func launchSplitView(extraArguments: [String]) throws -> XCUIApplication {
+	#if os(iOS)
+		if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+	#endif
+	let app = launchSignedInApp(extraArguments: extraArguments)
+	do {
+		try skipUnlessRegularWidth(app)
+	} catch {
+		app.terminate()
+		throw error
+	}
+	revealSidebar(in: app)
+	return app
+}
+
+/// An iPad may start with the sidebar closed.
+@MainActor
+private func revealSidebar(in app: XCUIApplication) {
+	let members = app.staticTexts["Members"].firstMatch
+	if members.waitForExistence(timeout: 5), members.isHittable { return }
+	let toggle = app.buttons.matching(
+		NSPredicate(format: "identifier == %@ OR label CONTAINS[c] %@", "ToggleSidebar", "Sidebar")
+	).firstMatch
+	if toggle.waitForExistence(timeout: 5) { select(toggle) }
+	XCTAssertTrue(members.waitForExistence(timeout: 5), "The sidebar should open")
+}
+
+@MainActor
+private func openAgentBesideList(
+	named name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+) {
+	let row = app.staticTexts[name].firstMatch
+	XCTAssertTrue(row.waitForExistence(timeout: 10), "\(name) should be listed", file: file, line: line)
+	select(row)
+	#if os(macOS)
+		let title = app.windows.matching(NSPredicate(format: "title == %@", name)).firstMatch
+	#else
+		let title = app.navigationBars[name]
+	#endif
+	XCTAssertTrue(title.waitForExistence(timeout: 10), "\(name)'s chat should open", file: file, line: line)
+}
+
+/// One page of the settings' segmented picker, which macOS exposes as radio buttons.
+@MainActor
+private func settingsPage(_ title: String, in app: XCUIApplication) -> XCUIElement {
+	#if os(macOS)
+		app.radioButtons[title]
+	#else
+		app.segmentedControls.buttons[title]
+	#endif
+}
+
+@MainActor
+private func switchLabeled(_ label: String, in app: XCUIApplication) -> XCUIElement {
+	let toggle = app.switches[label]
+	if toggle.waitForExistence(timeout: 4) { return toggle }
+	return app.checkBoxes[label]
+}
