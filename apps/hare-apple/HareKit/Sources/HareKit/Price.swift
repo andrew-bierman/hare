@@ -3,6 +3,9 @@ import Foundation
 public enum Price {
 	/// Integer micro-USD as dollars: 270000 → "$0.27", 1500 → "$0.0015".
 	public static func usd(_ microUSD: Int) -> String {
+		if microUSD < 0 {
+			return "-\(usd(-microUSD))"
+		}
 		let usd = Double(microUSD) / 1_000_000
 		let formatter = NumberFormatter()
 		formatter.locale = Locale(identifier: "en_US")
@@ -10,6 +13,12 @@ public enum Price {
 		formatter.minimumFractionDigits = 2
 		formatter.maximumFractionDigits = usd < 0.01 ? 4 : 2
 		return "$" + (formatter.string(from: NSNumber(value: usd)) ?? String(usd))
+	}
+
+	/// Signed micro-USD as dollars: 270000 → "+$0.27", -1500 → "-$0.0015", 0 → "$0.00".
+	public static func signedUsd(_ microUSD: Int) -> String {
+		if microUSD > 0 { return "+\(usd(microUSD))" }
+		return usd(microUSD)
 	}
 
 	/// "$0.60 in · $2.50 out / 1M tokens · 256K context".

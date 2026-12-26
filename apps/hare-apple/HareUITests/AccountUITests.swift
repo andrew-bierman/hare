@@ -51,9 +51,9 @@ final class AccountUITests: XCTestCase {
 		XCTAssertTrue(waitForEnabled(app.buttons["deleteAccountButton"]), "The member should be able to try again")
 	}
 
-	/// The app has no provider keys screen: Usage says they are on the web and links there.
+	/// Usage shows native BYOK provider keys and allows adding new ones.
 	@MainActor
-	func testUsagePageSendsProviderKeysToTheWeb() throws {
+	func testUsagePageShowsNativeProviderKeys() throws {
 		let app = launchSignedInApp()
 		defer { app.terminate() }
 		try skipUnlessCompact(app)
@@ -62,11 +62,11 @@ final class AccountUITests: XCTestCase {
 		scrollToAndTap(app.staticTexts["Usage"], in: app)
 		XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout: 8))
 		XCTAssertTrue(
-			app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "provider keys")).firstMatch
-				.waitForExistence(timeout: 5),
-			"Usage should say where provider keys are managed")
-		let link = element("openOnWebLink", in: app)
-		XCTAssertTrue(link.exists && link.isHittable, "Usage should link to the web")
+			app.staticTexts["Provider Keys (BYOK)"].waitForExistence(timeout: 5),
+			"Usage should show the BYOK provider keys section")
+		let addButton = element("addProviderKeyButton", in: app)
+		scrollToAndTap(addButton, in: app)
+		XCTAssertTrue(app.navigationBars["Add Provider Key"].waitForExistence(timeout: 5))
 	}
 
 	/// Opens the Account tab, taps Delete Account and returns the confirmation alert.

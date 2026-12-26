@@ -132,10 +132,10 @@ final class NavigationUITests: XCTestCase {
 		scrollToAndTap(members, in: app)
 		XCTAssertTrue(app.navigationBars["Members"].waitForExistence(timeout: 8))
 		XCTAssertTrue(
-			app.staticTexts["Invite people and change roles on the web for now."].exists,
-			"Members should explain it opens on the web")
+			app.staticTexts["Ada Lovelace"].waitForExistence(timeout: 5),
+			"Members should list organization members")
 		XCTAssertTrue(
-			elementLabeled("Open on the Web", in: app).exists, "Members should link to the web")
+			element("createInviteButton", in: app).exists, "Members should offer Create Invite Link")
 		app.navigationBars["Members"].buttons.element(boundBy: 0).tap()
 		XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 8))
 
@@ -143,10 +143,10 @@ final class NavigationUITests: XCTestCase {
 		scrollToAndTap(usage, in: app)
 		XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout: 8))
 		XCTAssertTrue(
-			app.staticTexts["Balance, spend, caps and your own provider keys are on the web for now."].exists,
-			"Usage should explain that spend and provider keys (BYOK) are on the web")
+			app.staticTexts["$12.45"].waitForExistence(timeout: 5),
+			"Usage should show the organization balance")
 		XCTAssertTrue(
-			elementLabeled("Open on the Web", in: app).exists, "Usage should link to the web")
+			app.staticTexts["Provider Keys (BYOK)"].exists, "Usage should show BYOK provider keys")
 		app.navigationBars["Usage"].buttons.element(boundBy: 0).tap()
 		XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 8))
 
