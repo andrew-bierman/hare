@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "app": {
+    "name": "Hare",
+    "bundle_id": "com.biermancollective.hare",
+    "scheme": "Hare"
+  },
+  "output_dir": "../../../docs/app-store/screenshots",
+  "background": {
+    "gradient": ["#090D16", "#131C2E", "#1E293B"]
+  },
+  "targets": {
+    "iphone-6-9": {
+      "label": "iPhone 6.9\" Display",
+      "width": 1320,
+      "height": 2868,
+      "corner_radius": 88,
+      "bezel_width": 16,
+      "device_family": "iphone"
+    },
+    "ipad-13": {
+      "label": "iPad 13\" Display",
+      "width": 2064,
+      "height": 2752,
+      "corner_radius": 64,
+      "bezel_width": 18,
+      "device_family": "ipad"
+    }
+  },
+  "slides": [
+    {
+      "id": "home",
+      "filename": "01-home.png",
+      "title": "Your Agents at a Glance",
+      "subtitle": "Track live runs, approvals, and recent activity across your workspace.",
+      "accent": "#38BDF8"
+    },
+    {
+      "id": "chat",
+      "filename": "02-chat.png",
+      "title": "Rich Tool-Using Threads",
+      "subtitle": "Follow reasoning, tool calls, code blocks, and approvals in real time.",
+      "accent": "#818CF8"
+    },
+    {
+      "id": "settings",
+      "filename": "03-settings.png",
+      "title": "Connected Apps & Controls",
+      "subtitle": "Configure models, MCP servers, and agent behavior right from the app.",
+      "accent": "#34D399"
+    },
+    {
+      "id": "dark",
+      "filename": "04-dark.png",
+      "title": "Native Dark Mode",
+      "subtitle": "Built for iPhone, iPad, Mac, Watch, and TV with native Apple design.",
+      "accent": "#A78BFA"
+    }
+  ]
+}
