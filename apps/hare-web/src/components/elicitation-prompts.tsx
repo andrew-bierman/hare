@@ -248,16 +248,15 @@ export function ElicitationPrompts() {
 	const hare = useHareAgent()
 	const { agent } = hare
 	const queryClient = useQueryClient()
-	const { queryKey } = callQuery(hare, 'getElicitations')
 	const { data } = useQuery(callQuery(hare, 'getElicitations'))
 	useEffect(() => {
 		const onMessage = (event: MessageEvent) => {
 			const pending = elicitationsFromFrame(event.data)
-			if (pending) queryClient.setQueryData(queryKey, pending)
+			if (pending) queryClient.setQueryData(['hare-chat', hare.agentId, 'getElicitations'], pending)
 		}
 		agent.addEventListener('message', onMessage)
 		return () => agent.removeEventListener('message', onMessage)
-	}, [agent, queryClient, queryKey])
+	}, [agent, hare.agentId, queryClient])
 	const answer = useMutation({
 		mutationFn: ({ id, ...reply }: ElicitationAnswer & { id: string }) =>
 			agent.stub.answerElicitation(id, reply),

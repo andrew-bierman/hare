@@ -83,6 +83,20 @@ const detectSpeechInputMode = (): SpeechInputMode => {
 	return 'none'
 }
 
+export async function acquireAudioStream(options: {
+	getUserMedia: () => Promise<MediaStream>
+	isActive: () => boolean
+}): Promise<MediaStream | null> {
+	const stream = await options.getUserMedia()
+	if (!options.isActive()) {
+		for (const track of stream.getTracks()) {
+			track.stop()
+		}
+		return null
+	}
+	return stream
+}
+
 export const SpeechInput = ({
 	className,
 	onTranscriptionChange,
@@ -98,6 +112,8 @@ export const SpeechInput = ({
 	const mediaRecorderRef = useRef<MediaRecorder | null>(null)
 	const streamRef = useRef<MediaStream | null>(null)
 	const audioChunksRef = useRef<Blob[]>([])
+	const mountedRef = useRef(true)
+	const recordingAttemptRef = useRef(0)
 	const onTranscriptionChangeRef =
 		useRef<SpeechInputProps['onTranscriptionChange']>(onTranscriptionChange)
 	const onAudioRecordedRef = useRef<SpeechInputProps['onAudioRecorded']>(onAudioRecorded)
@@ -167,8 +183,11 @@ export const SpeechInput = ({
 	}, [mode, lang])
 
 	// Cleanup MediaRecorder and stream on unmount
-	useEffect(
-		() => () => {
+	useEffect(() => {
+		mountedRef.current = true
+		return () => {
+			mountedRef.current = false
+			recordingAttemptRef.current += 1
 			if (mediaRecorderRef.current?.state === 'recording') {
 				mediaRecorderRef.current.stop()
 			}
@@ -176,19 +195,26 @@ export const SpeechInput = ({
 				for (const track of streamRef.current.getTracks()) {
 					track.stop()
 				}
+				streamRef.current = null
 			}
-		},
-		[],
-	)
+		}
+	}, [])
 
 	// Start MediaRecorder recording
 	const startMediaRecorder = useCallback(async () => {
 		if (!onAudioRecordedRef.current) {
 			return
 		}
+		const attempt = ++recordingAttemptRef.current
 
 		try {
-			const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+			const stream = await acquireAudioStream({
+				getUserMedia: () => navigator.mediaDevices.getUserMedia({ audio: true }),
+				isActive: () => mountedRef.current && recordingAttemptRef.current === attempt,
+			})
+			if (!stream) {
+				return
+			}
 			streamRef.current = stream
 			const mediaRecorder = new MediaRecorder(stream)
 			audioChunksRef.current = []
@@ -209,23 +235,27 @@ export const SpeechInput = ({
 					type: 'audio/webm',
 				})
 
-				if (audioBlob.size > 0 && onAudioRecordedRef.current) {
+				if (audioBlob.size > 0 && onAudioRecordedRef.current && mountedRef.current) {
 					setIsProcessing(true)
 					try {
 						const transcript = await onAudioRecordedRef.current(audioBlob)
-						if (transcript) {
+						if (transcript && mountedRef.current) {
 							onTranscriptionChangeRef.current?.(transcript)
 						}
 					} catch {
 						// Error handling delegated to the onAudioRecorded caller
 					} finally {
-						setIsProcessing(false)
+						if (mountedRef.current) {
+							setIsProcessing(false)
+						}
 					}
 				}
 			}
 
 			const handleError = () => {
-				setIsListening(false)
+				if (mountedRef.current) {
+					setIsListening(false)
+				}
 				for (const track of stream.getTracks()) {
 					track.stop()
 				}
@@ -238,9 +268,13 @@ export const SpeechInput = ({
 
 			mediaRecorderRef.current = mediaRecorder
 			mediaRecorder.start()
-			setIsListening(true)
+			if (mountedRef.current) {
+				setIsListening(true)
+			}
 		} catch {
-			setIsListening(false)
+			if (mountedRef.current) {
+				setIsListening(false)
+			}
 		}
 	}, [])
 
