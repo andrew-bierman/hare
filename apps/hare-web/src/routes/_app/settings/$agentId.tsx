@@ -129,11 +129,11 @@ function AgentPauseBar(props: { orgId: string; agentId: string; canManage: boole
 					{paused ? (
 						<Button size="sm" disabled={setPaused.isPending} onClick={() => change(false)}>
 							<PlayIcon />
-							Resume
+							Resume agent
 						</Button>
 					) : (
 						<ConfirmButton
-							label="Pause"
+							label="Pause agent"
 							icon={<PauseIcon />}
 							variant="outline"
 							size="sm"
