@@ -95,7 +95,7 @@ export function AgentsPage() {
 									</ItemContent>
 									{agent.status === 'active' ? null : (
 										<ItemActions>
-											<Badge variant="destructive">Suspended</Badge>
+											<Badge variant="secondary">Paused</Badge>
 										</ItemActions>
 									)}
 								</Link>
