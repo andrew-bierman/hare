@@ -325,7 +325,11 @@ jobs:
               CODE_SIGNING_ALLOWED=NO "$@"
           }
           build -scheme HareWatch -destination 'generic/platform=watchOS Simulator'
-          build -scheme HareTV -destination 'generic/platform=tvOS Simulator'
+          build -scheme HareTV -destination 'generic/platform=tvOS Simulator' 2>&1 | tee "$RUNNER_TEMP/tv.log"
+          if grep -i "Assets.xcassets.*warning" "$RUNNER_TEMP/tv.log"; then
+            echo "::error::The Apple TV icon has warnings."
+            exit 1
+          fi
           build -scheme Hare -destination 'generic/platform=iOS Simulator' ENABLE_CARPLAY=1
           plutil -extract UIApplicationSceneManifest.UISceneConfigurations json -o - \
             "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/Hare.app/Info.plist" | grep CarPlaySceneDelegate
