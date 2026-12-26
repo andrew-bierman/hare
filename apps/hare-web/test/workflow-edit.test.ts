@@ -143,6 +143,12 @@ describe('renaming', () => {
 		expect(problems(state.workflow)).toEqual([])
 	})
 
+	it("leaves another step's references alone when both have the same name", () => {
+		const taken = renameStep({ workflow: chain(), index: 2, from: 'c', to: 'a' }).workflow
+		const { workflow } = renameStep({ workflow: taken, index: 2, from: 'a', to: 'last' })
+		expect(needsOf(workflow)).toEqual({ a: [], b: ['a'], last: ['b'] })
+	})
+
 	it('turns what people type into ids the schema takes', () => {
 		expect([toStepId('Draft it!'), toStepId('2nd-step')]).toEqual(['draft_it', 'nd_step'])
 		expect(toWorkflowName('Weekly report')).toBe('weekly-report')

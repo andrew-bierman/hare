@@ -32,17 +32,20 @@ const STEP_BASE_ID: Record<WorkflowStepType, string> = {
 	sleep: 'wait',
 }
 
-function blankStep(options: { type: WorkflowStepType; id: string; needs: string[] }): WorkflowStep {
-	const { type, id, needs } = options
-	const base = { id, needs, join: 'all' as const }
-	switch (type) {
-		case 'agent':
-			return { ...base, type, prompt: '', retries: 2, timeoutMinutes: 10, onError: 'fail' }
-		case 'approval':
-			return { ...base, type, message: '', timeoutHours: 24 }
-		case 'sleep':
-			return { ...base, type, minutes: 60 }
-	}
+/** What a new step of each type starts with, besides its place in the workflow. */
+const NEW_STEP: {
+	[T in WorkflowStepType]: Omit<Extract<WorkflowStep, { type: T }>, 'id' | 'needs'>
+} = {
+	agent: {
+		type: 'agent',
+		join: 'all',
+		prompt: '',
+		retries: 2,
+		timeoutMinutes: 10,
+		onError: 'fail',
+	},
+	approval: { type: 'approval', join: 'all', message: '', timeoutHours: 24 },
+	sleep: { type: 'sleep', join: 'all', minutes: 60 },
 }
 
 /** Adds a step that runs after the last one. */
@@ -54,7 +57,7 @@ export function addStep(options: { workflow: Workflow; type: WorkflowStepType })
 		separator: '_',
 		taken: workflow.steps.map((step) => step.id),
 	})
-	const step = blankStep({ type, id, needs: last ? [last.id] : [] })
+	const step: WorkflowStep = { ...NEW_STEP[type], id, needs: last ? [last.id] : [] }
 	return { ...workflow, steps: [...workflow.steps, step] }
 }
 
@@ -132,7 +135,8 @@ function renameReferences(options: { step: WorkflowStep; from: string; to: strin
 /**
  * Gives the step at `index` the id `to`. `from` is the id its references use, which is not always the step's
  * own: while someone types, the id may be empty or another step's for a moment. References then stay on `from`,
- * so they are never mixed up with the other step's; `referencedAs` is what to pass as `from` next time.
+ * so they are never mixed up with the other step's; `referencedAs` is what to pass as `from` next time. If
+ * `from` is itself another step's id, the references are that step's and stay.
  */
 export function renameStep(options: {
 	workflow: Workflow
@@ -141,9 +145,11 @@ export function renameStep(options: {
 	to: string
 }): { workflow: Workflow; referencedAs: string } {
 	const { workflow, index, from, to } = options
-	const usable = to !== '' && !workflow.steps.some((step, i) => i !== index && step.id === to)
+	const isAnothers = (id: string) => workflow.steps.some((step, i) => i !== index && step.id === id)
+	const usable = to !== '' && !isAnothers(to)
+	const follow = usable && !isAnothers(from)
 	const steps = workflow.steps.map((step, i) => {
-		const kept = usable ? renameReferences({ step, from, to }) : step
+		const kept = follow ? renameReferences({ step, from, to }) : step
 		return i === index ? { ...kept, id: to } : kept
 	})
 	return { workflow: { ...workflow, steps }, referencedAs: usable ? to : from }
@@ -224,7 +230,7 @@ export const WORKFLOW_STARTERS = [
 	{ id: 'blank', label: 'Blank' },
 	{ id: 'draft-approve-send', label: 'Draft, approve, send' },
 ] as const
-export type WorkflowStarterId = (typeof WORKFLOW_STARTERS)[number]['id']
+type WorkflowStarterId = (typeof WORKFLOW_STARTERS)[number]['id']
 
 /** A new workflow from a starter, named so it does not clash with the ones there. */
 export function starterWorkflow(options: {
@@ -242,20 +248,29 @@ export function starterWorkflow(options: {
 		steps: [],
 	}
 	if (starter === 'blank') return addStep({ workflow, type: 'agent' })
-	const draft = blankStep({ type: 'agent', id: 'draft', needs: [] })
-	const approve = blankStep({ type: 'approval', id: 'approve', needs: ['draft'] })
-	const send = blankStep({ type: 'agent', id: 'send', needs: ['approve'] })
 	return {
 		...workflow,
 		description: 'Writes a draft, waits for your approval, then finishes the job.',
 		steps: [
-			{ ...draft, prompt: 'Write a draft for this request:\n\n{{input}}' } as WorkflowStep,
-			{ ...approve, message: 'Go ahead with this draft?\n\n{{steps.draft.text}}' } as WorkflowStep,
 			{
-				...send,
+				...NEW_STEP.agent,
+				id: 'draft',
+				needs: [],
+				prompt: 'Write a draft for this request:\n\n{{input}}',
+			},
+			{
+				...NEW_STEP.approval,
+				id: 'approve',
+				needs: ['draft'],
+				message: 'Go ahead with this draft?\n\n{{steps.draft.text}}',
+			},
+			{
+				...NEW_STEP.agent,
+				id: 'send',
+				needs: ['approve'],
 				prompt:
 					'The draft below was approved. Send or publish it as the request asks.\n\n{{steps.draft.text}}',
-			} as WorkflowStep,
+			},
 		],
 	}
 }
