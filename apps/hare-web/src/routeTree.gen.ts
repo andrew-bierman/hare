@@ -29,6 +29,7 @@ import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
 import { Route as DotwellKnownOauthProtectedResourceMcpRouteImport } from './routes/[.]well-known/oauth-protected-resource/mcp'
 import { Route as AppChatAgentIdRouteImport } from './routes/_app/chat/$agentId'
 import { Route as AppSettingsAgentIdRouteImport } from './routes/_app/settings/$agentId'
+import { Route as AppWorkflowsAgentIdRouteImport } from './routes/_app/workflows/$agentId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
 
@@ -134,6 +135,11 @@ const AppSettingsAgentIdRoute = AppSettingsAgentIdRouteImport.update({
   path: '/settings/$agentId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppWorkflowsAgentIdRoute = AppWorkflowsAgentIdRouteImport.update({
+  id: '/workflows/$agentId',
+  path: '/workflows/$agentId',
+  getParentRoute: () => AppRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -165,6 +171,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/chat/$agentId': typeof AppChatAgentIdRoute
   '/settings/$agentId': typeof AppSettingsAgentIdRoute
+  '/workflows/$agentId': typeof AppWorkflowsAgentIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
 }
@@ -188,6 +195,7 @@ export interface FileRoutesByTo {
   '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/chat/$agentId': typeof AppChatAgentIdRoute
   '/settings/$agentId': typeof AppSettingsAgentIdRoute
+  '/workflows/$agentId': typeof AppWorkflowsAgentIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
 }
@@ -213,6 +221,7 @@ export interface FileRoutesById {
   '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/_app/chat/$agentId': typeof AppChatAgentIdRoute
   '/_app/settings/$agentId': typeof AppSettingsAgentIdRoute
+  '/_app/workflows/$agentId': typeof AppWorkflowsAgentIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
 }
@@ -238,6 +247,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource/mcp'
     | '/chat/$agentId'
     | '/settings/$agentId'
+    | '/workflows/$agentId'
     | '/api/auth/$'
     | '/api/v1/$'
   fileRoutesByTo: FileRoutesByTo
@@ -261,6 +271,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource/mcp'
     | '/chat/$agentId'
     | '/settings/$agentId'
+    | '/workflows/$agentId'
     | '/api/auth/$'
     | '/api/v1/$'
   id:
@@ -285,6 +296,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource/mcp'
     | '/_app/chat/$agentId'
     | '/_app/settings/$agentId'
+    | '/_app/workflows/$agentId'
     | '/api/auth/$'
     | '/api/v1/$'
   fileRoutesById: FileRoutesById
@@ -447,6 +459,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsAgentIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/workflows/$agentId': {
+      id: '/_app/workflows/$agentId'
+      path: '/workflows/$agentId'
+      fullPath: '/workflows/$agentId'
+      preLoaderRoute: typeof AppWorkflowsAgentIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -473,6 +492,7 @@ interface AppRouteChildren {
   AppUsageRoute: typeof AppUsageRoute
   AppChatAgentIdRoute: typeof AppChatAgentIdRoute
   AppSettingsAgentIdRoute: typeof AppSettingsAgentIdRoute
+  AppWorkflowsAgentIdRoute: typeof AppWorkflowsAgentIdRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -484,6 +504,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppUsageRoute: AppUsageRoute,
   AppChatAgentIdRoute: AppChatAgentIdRoute,
   AppSettingsAgentIdRoute: AppSettingsAgentIdRoute,
+  AppWorkflowsAgentIdRoute: AppWorkflowsAgentIdRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

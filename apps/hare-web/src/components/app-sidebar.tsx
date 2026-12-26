@@ -70,7 +70,7 @@ export function AppSidebar({
 											item.to === '/'
 												? pathname === '/'
 												: item.to === '/agents'
-													? pathname === '/agents' || pathname.startsWith('/chat/')
+													? /^\/(agents$|chat\/|workflows\/)/.test(pathname)
 													: pathname.startsWith(item.to)
 										}
 									>
