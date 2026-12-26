@@ -334,6 +334,18 @@ jobs:
           plutil -extract UIApplicationSceneManifest.UISceneConfigurations json -o - \
             "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/Hare.app/Info.plist" | grep CarPlaySceneDelegate
 
+      - name: Archive the iOS app as TestFlight does, unsigned
+        working-directory: apps/hare-apple
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/Hare.xcarchive"
+          xcodebuild archive -quiet -project Hare.xcodeproj -scheme Hare -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" -archivePath "$archive" CODE_SIGNING_ALLOWED=NO
+          scripts/check-watch-embedded.sh "$archive/Products/Applications/Hare.app"
+          # A second app beside Hare.app makes a generic archive, which cannot be exported for the App Store.
+          [[ "$(ls "$archive/Products/Applications")" == Hare.app ]]
+          plutil -extract ApplicationProperties.ApplicationPath raw -o - "$archive/Info.plist"
+
   test-notify:
     name: Test Status
     runs-on: ubuntu-latest
