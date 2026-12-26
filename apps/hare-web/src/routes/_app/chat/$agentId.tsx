@@ -55,7 +55,7 @@ export const Route = createFileRoute('/_app/chat/$agentId')({
 function useAgentInfo() {
 	const { agentId } = Route.useParams()
 	const { session } = Route.useRouteContext()
-	const { data, isLoading, failureCount } = useQuery(
+	const { data, isLoading, failureCount, errorUpdateCount } = useQuery(
 		agentsQuery(session.session.activeOrganizationId ?? ''),
 	)
 	const agent = data?.agents.find((a) => a.id === agentId)
@@ -63,7 +63,8 @@ function useAgentInfo() {
 		name: agent?.name ?? 'Agent',
 		timezone: agent?.timezone,
 		// A paused agent refuses the connection, so the chat waits for this one answer before it asks for one.
-		checking: isLoading && failureCount === 0,
+		// A later refetch must not take an open chat away: it starts again with no failures, but keeps its error count.
+		checking: isLoading && failureCount === 0 && errorUpdateCount === 0,
 		paused: agent?.status === 'suspended',
 		canManage: data ? AGENT_ADMIN_ROLES.includes(data.role) : false,
 	}
