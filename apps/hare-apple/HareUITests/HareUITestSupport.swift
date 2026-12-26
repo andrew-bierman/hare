@@ -129,6 +129,17 @@ func sidebarItem(_ title: String, in app: XCUIApplication, timeout: TimeInterval
 	return app.staticTexts[title].firstMatch
 }
 
+/// Opens the sidebar if it is closed: an iPad may start with its tabs in a bar at the top.
+@MainActor
+func revealSidebar(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+	if sidebarItem("Members", in: app, timeout: 5).isHittable { return }
+	let toggle = app.buttons.matching(
+		NSPredicate(format: "identifier == %@ OR label CONTAINS[c] %@", "ToggleSidebar", "Sidebar")
+	).firstMatch
+	if toggle.waitForExistence(timeout: 5) { select(toggle) }
+	XCTAssertTrue(sidebarItem("Members", in: app, timeout: 5).exists, "The sidebar should open", file: file, line: line)
+}
+
 /// Finds a tab bar button, falling back to a plain button if the OS exposes tabs differently.
 @MainActor
 func tabButton(_ title: String, in app: XCUIApplication) -> XCUIElement {

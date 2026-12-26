@@ -10,8 +10,8 @@ final class SplitViewUITests: XCTestCase {
 		defer { app.terminate() }
 
 		#if os(iOS)
-			XCTAssertTrue(
-				app.staticTexts["Hare"].waitForExistence(timeout: 10), "Split view sidebar should be titled Hare")
+			let header = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Hare")).firstMatch
+			XCTAssertTrue(header.waitForExistence(timeout: 10), "Split view sidebar should be titled Hare")
 		#endif
 		// On the Mac, Account is in the Settings window.
 		#if os(macOS)
@@ -21,7 +21,7 @@ final class SplitViewUITests: XCTestCase {
 		#endif
 		for section in sections {
 			XCTAssertTrue(
-				app.staticTexts[section].firstMatch.waitForExistence(timeout: 5),
+				sidebarItem(section, in: app, timeout: 5).exists,
 				"Split view sidebar should list \(section)")
 		}
 		XCTAssertTrue(revealSearchField("Search Agents", in: app, timeout: 10).exists)
@@ -29,10 +29,12 @@ final class SplitViewUITests: XCTestCase {
 		XCTAssertTrue(waitForMessageComposer(in: app).exists, "Detail chat should show its composer")
 
 		revealSidebar(in: app)
-		select(app.staticTexts["Home"].firstMatch)
-		XCTAssertTrue(app.staticTexts["Spend"].waitForExistence(timeout: 8), "Sidebar Home should show HomeView")
+		select(sidebarItem("Home", in: app))
+		let spend = app.staticTexts["Spend"].firstMatch
+		XCTAssertTrue(spend.waitForExistence(timeout: 8), "Sidebar Home should show HomeView")
 		XCTAssertTrue(
-			scrollUntilExists(elementLabeled("Balance and Today's Spend", in: app), in: app),
+			scrollColumnUntilExists(
+				elementLabeled("Balance and Today's Spend", in: app), in: app, columnX: spend.frame.midX),
 			"Sidebar Home should show HomeView")
 	}
 
@@ -69,7 +71,7 @@ final class SplitViewUITests: XCTestCase {
 		let tools = settingsPage("Tools", in: app)
 		XCTAssertTrue(tools.waitForExistence(timeout: 10), "Settings should load their pages")
 		let save = app.buttons["Save"].firstMatch
-		XCTAssertTrue(save.exists, "An owner should be offered Save")
+		XCTAssertTrue(save.waitForExistence(timeout: 5), "An owner should be offered Save")
 		XCTAssertFalse(save.isEnabled, "Save should wait for an edit")
 		XCTAssertTrue(waitForMessageComposer(in: app).isHittable, "The chat should stay usable beside its settings")
 
@@ -103,18 +105,6 @@ private func launchSplitView(extraArguments: [String]) throws -> XCUIApplication
 	}
 	revealSidebar(in: app)
 	return app
-}
-
-/// An iPad may start with the sidebar closed.
-@MainActor
-private func revealSidebar(in app: XCUIApplication) {
-	let members = app.staticTexts["Members"].firstMatch
-	if members.waitForExistence(timeout: 5), members.isHittable { return }
-	let toggle = app.buttons.matching(
-		NSPredicate(format: "identifier == %@ OR label CONTAINS[c] %@", "ToggleSidebar", "Sidebar")
-	).firstMatch
-	if toggle.waitForExistence(timeout: 5) { select(toggle) }
-	XCTAssertTrue(members.waitForExistence(timeout: 5), "The sidebar should open")
 }
 
 @MainActor
