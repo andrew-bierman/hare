@@ -1,10 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import {
-	createFileRoute,
-	type ErrorComponentProps,
-	Link,
-	useNavigate,
-} from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { MessageSquareIcon, SlidersHorizontalIcon } from 'lucide-react'
 import { SiteHeader } from '@/components/site-header'
 import { Button } from '@/components/ui/button'
@@ -25,7 +20,6 @@ export const Route = createFileRoute('/_app/workflows/$agentId')({
 		run: typeof search.run === 'string' && search.run !== '' ? search.run : undefined,
 	}),
 	component: WorkflowsPage,
-	errorComponent: WorkflowsError,
 })
 
 function WorkflowsPage() {
@@ -34,10 +28,27 @@ function WorkflowsPage() {
 	const { session } = Route.useRouteContext()
 	const orgId = session.session.activeOrganizationId ?? ''
 	const navigate = useNavigate({ from: Route.fullPath })
-	const settings = useQuery({ ...agentSettingsQuery(orgId, agentId), throwOnError: true })
+	const settings = useQuery(agentSettingsQuery(orgId, agentId))
 	const agent = { orgId, agentId }
 	const workflows = settings.data?.definition.workflows
 	const name = settings.data?.agent.name
+	if (settings.isError && !settings.data)
+		return (
+			<>
+				<SiteHeader title="Workflows" />
+				<Empty>
+					<EmptyHeader>
+						<EmptyTitle>Could not open this agent's workflows</EmptyTitle>
+						<EmptyDescription>{messageOf(settings.error)}</EmptyDescription>
+					</EmptyHeader>
+					<EmptyContent>
+						<Button variant="outline" onClick={() => void settings.refetch()}>
+							Try again
+						</Button>
+					</EmptyContent>
+				</Empty>
+			</>
+		)
 	return (
 		<>
 			<SiteHeader title={name ? `${name} workflows` : 'Workflows'}>
@@ -87,25 +98,6 @@ function WorkflowsPage() {
 					)}
 				</div>
 			</div>
-		</>
-	)
-}
-
-function WorkflowsError({ error, reset }: ErrorComponentProps) {
-	return (
-		<>
-			<SiteHeader title="Workflows" />
-			<Empty>
-				<EmptyHeader>
-					<EmptyTitle>Could not open this agent's workflows</EmptyTitle>
-					<EmptyDescription>{messageOf(error)}</EmptyDescription>
-				</EmptyHeader>
-				<EmptyContent>
-					<Button variant="outline" onClick={reset}>
-						Try again
-					</Button>
-				</EmptyContent>
-			</Empty>
 		</>
 	)
 }
