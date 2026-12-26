@@ -59,6 +59,35 @@ func skipUnlessRegularWidth(_ app: XCUIApplication) throws {
 	}
 }
 
+/// Drags vertically inside a regular-width column so a split-view swipe doesn't land in a peer column
+/// (sidebar or chat detail). `columnX` is a screen x-coordinate inside the target column.
+@MainActor
+func dragColumn(
+	in app: XCUIApplication, columnX: CGFloat, from startY: CGFloat, to endY: CGFloat
+) {
+	let window = app.windows.firstMatch
+	let frame = window.frame
+	guard frame.width > 0 else { return }
+	let dx = min(max((columnX - frame.minX) / frame.width, 0.05), 0.95)
+	let start = window.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: startY))
+	let end = window.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: endY))
+	start.press(forDuration: 0.05, thenDragTo: end)
+}
+
+/// Scrolls a regular-width column up until `element` exists. Use a screen x-coordinate from a header or row
+/// already visible in that column so the swipe doesn't land in the sidebar or chat detail beside it.
+@MainActor
+func scrollColumnUntilExists(
+	_ element: XCUIElement, in app: XCUIApplication, columnX: CGFloat, maxSwipes: Int = 12
+) -> Bool {
+	if element.waitForExistence(timeout: 2) { return true }
+	for _ in 0..<maxSwipes {
+		dragColumn(in: app, columnX: columnX, from: 0.65, to: 0.3)
+		if element.waitForExistence(timeout: 1) { return true }
+	}
+	return false
+}
+
 /// A row in the regular-width sidebar. The `.sidebarAdaptable` tab sidebar and the Mac sidebar can expose
 /// rows as buttons, cells or static text depending on OS and presentation; match any of them.
 @MainActor

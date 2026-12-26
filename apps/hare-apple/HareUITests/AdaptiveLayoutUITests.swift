@@ -14,15 +14,17 @@ final class AdaptiveLayoutUITests: XCTestCase {
 
 		sidebarItem("Home", in: app).tap()
 		XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10))
-		XCTAssertTrue(app.staticTexts["Running Now"].waitForExistence(timeout: 10), "Home should lead with live runs")
+		let firstRun = app.staticTexts["Running Now"].firstMatch
+		XCTAssertTrue(firstRun.waitForExistence(timeout: 10), "Home should lead with live runs")
+		let homeX = firstRun.frame.midX
 
 		for text in ["Last 7 Days", "Recent Runs", "Spend"] {
 			XCTAssertTrue(
-				app.staticTexts[text].firstMatch.waitForExistence(timeout: 8),
+				scrollColumnUntilExists(app.staticTexts[text].firstMatch, in: app, columnX: homeX),
 				"Home on a wide display should still show \(text)")
 		}
 		XCTAssertTrue(
-			elementLabeled("Balance and Today's Spend", in: app).exists,
+			scrollColumnUntilExists(elementLabeled("Balance and Today's Spend", in: app), in: app, columnX: homeX),
 			"Home should keep its spend link on a wide display")
 	}
 
@@ -94,16 +96,25 @@ final class AdaptiveLayoutUITests: XCTestCase {
 		XCTAssertTrue(
 			app.navigationBars["Assistant Settings"].waitForExistence(timeout: 10),
 			"Settings should open on a wide display")
-		XCTAssertTrue(
-			app.segmentedControls.buttons["General"].waitForExistence(timeout: 10),
-			"Settings should load their pages")
+		let general = app.segmentedControls.buttons["General"]
+		XCTAssertTrue(general.waitForExistence(timeout: 10), "Settings should load their pages")
+		let settingsX = general.frame.midX
 		for section in ["Identity", "Instructions"] {
 			XCTAssertTrue(
-				app.staticTexts[section].firstMatch.exists, "\(section) should stay on the first settings page")
+				scrollColumnUntilExists(
+					app.staticTexts[section].firstMatch, in: app, columnX: settingsX, maxSwipes: 4),
+				"\(section) should stay reachable on the first settings page")
 		}
-		app.segmentedControls.buttons["Tools"].tap()
+		let tools = app.segmentedControls.buttons["Tools"]
+		var swipes = 0
+		while !(tools.exists && tools.isHittable) && swipes < 4 {
+			dragColumn(in: app, columnX: settingsX, from: 0.3, to: 0.7)
+			swipes += 1
+		}
+		XCTAssertTrue(tools.exists && tools.isHittable, "Settings pages should stay reachable after scrolling")
+		tools.tap()
 		XCTAssertTrue(
-			app.switches["Web search"].waitForExistence(timeout: 8),
+			scrollColumnUntilExists(app.switches["Web search"], in: app, columnX: settingsX, maxSwipes: 4),
 			"Settings controls should stay reachable on a wide display")
 	}
 }
