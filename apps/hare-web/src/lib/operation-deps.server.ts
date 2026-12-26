@@ -1,5 +1,10 @@
 import { env, waitUntil } from 'cloudflare:workers'
-import { type OperationDeps, OperationError, type OperationErrorStatus } from '@hare/core'
+import {
+	type OperationDeps,
+	OperationError,
+	type OperationErrorStatus,
+	getHareOpenApiSpec,
+} from '@hare/core'
 import { createDb } from '@hare/data'
 import { isSelfHosted, parseHareMode } from '@hare/kit'
 import { APIError } from 'better-auth/api'
@@ -59,6 +64,7 @@ export function buildOperationDeps(options: { request?: Request } = {}): Operati
 			emailPasswordEnabled: isSelfHosted(env.HARE_MODE),
 		},
 		vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim() || undefined,
+		getOpenApiSpec: getHareOpenApiSpec,
 		runAgent: runAgentViaBinding,
 		readMcpConnections: readMcpConnectionsViaBinding,
 		workflows: workflowsViaBinding,
