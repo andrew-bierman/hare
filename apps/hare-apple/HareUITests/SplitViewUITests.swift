@@ -55,7 +55,7 @@ final class SplitViewUITests: XCTestCase {
 			.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Hello from the", "Hello from the"))
 			.firstMatch
 		XCTAssertTrue(reply.waitForExistence(timeout: 10), "The reply should arrive in the thread")
-		XCTAssertTrue(app.staticTexts["Notes"].firstMatch.exists, "The agent list should stay beside the chat")
+		XCTAssertTrue(agentRow("Notes", in: app).exists, "The agent list should stay beside the chat")
 	}
 
 	@MainActor
@@ -122,7 +122,7 @@ private func revealSidebar(in app: XCUIApplication) {
 private func openAgentBesideList(
 	named name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
 ) {
-	let row = app.staticTexts[name].firstMatch
+	let row = agentRow(name, in: app)
 	XCTAssertTrue(row.waitForExistence(timeout: 10), "\(name) should be listed", file: file, line: line)
 	select(row)
 	#if os(macOS)

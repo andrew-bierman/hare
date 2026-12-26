@@ -31,9 +31,19 @@ func launchSignedInApp(extraArguments: [String] = []) -> XCUIApplication {
 	app.launchArguments = HareUITestSupport.signedInArguments + extraArguments
 	app.launch()
 	XCTAssertTrue(
-		app.staticTexts["Assistant"].waitForExistence(timeout: 20),
+		agentRow("Assistant", in: app).waitForExistence(timeout: 20),
 		"Stub signed-in launch should load the sample agents")
 	return app
+}
+
+/// An agent's row in a list. A Mac exposes the row as one button labelled "name, model", with no text inside.
+@MainActor
+func agentRow(_ name: String, in app: XCUIApplication) -> XCUIElement {
+	#if os(macOS)
+		app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name), ")).firstMatch
+	#else
+		app.staticTexts[name].firstMatch
+	#endif
 }
 
 /// Launches the app with no stored session so RootView shows SignInView.
