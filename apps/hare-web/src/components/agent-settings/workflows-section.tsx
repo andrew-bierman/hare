@@ -1,0 +1,321 @@
+// The agent's workflows: each a card with its steps in order, edited in the settings form and checked by the
+// definition's own schema. Editing the list itself lives in `lib/workflow-edit.ts`.
+import { WORKFLOW_LIMITS } from '@hare/definition'
+import { useStore } from '@tanstack/react-form'
+import { Link } from '@tanstack/react-router'
+import { ChevronDownIcon, PlayIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldSet } from '@/components/ui/field'
+import {
+	addStep,
+	canAddStep,
+	canAddWorkflow,
+	moveStep,
+	removeStep,
+	starterWorkflow,
+	toWorkflowName,
+	WORKFLOW_STARTERS,
+	type Workflow,
+	type WorkflowStepType,
+} from '@/lib/workflow-edit'
+import { problemNames, SettingsSection } from '../settings-groups'
+import {
+	firstMessage,
+	MoreOptions,
+	TextControl,
+	useProblem,
+	type WorkflowFieldProps,
+} from './workflow-controls'
+import { STEP_TYPES, StepCard } from './workflow-step-card'
+
+/** Stable React keys for rows that move, so an open group and the focus go along with their row. */
+function useRowKeys(count: number) {
+	const next = useRef(count)
+	const [keys, setKeys] = useState(() => Array.from({ length: count }, (_, i) => i))
+	return {
+		keys,
+		add: () => {
+			const key = next.current++
+			setKeys([...keys, key])
+			return key
+		},
+		remove: (index: number) => setKeys(keys.filter((_, i) => i !== index)),
+		move: (index: number, by: -1 | 1) => {
+			const moved = [...keys]
+			moved.splice(index + by, 0, ...moved.splice(index, 1))
+			setKeys(moved)
+		},
+	}
+}
+
+export function WorkflowsSection({
+	form,
+	disabled,
+	agentId,
+	hasSavedWorkflows,
+}: WorkflowFieldProps & {
+	agentId: string
+	/** Only a saved workflow can run. */
+	hasSavedWorkflows: boolean
+}) {
+	const workflows = useStore(form.store, (s) => s.values.workflows)
+	const rows = useRowKeys(workflows.length)
+	const [added, setAdded] = useState<number | null>(null)
+	const listProblem = useStore(form.store, (s) => {
+		const message = s.fieldMeta.workflows?.errors[0]
+		return typeof message === 'string' ? message : null
+	})
+	return (
+		<SettingsSection
+			title="Workflows"
+			description="Steps that run in order, by themselves: agent turns, waits, and approvals from you."
+			footer={
+				hasSavedWorkflows && (
+					<Button asChild variant="outline" size="sm" className="self-start">
+						<Link to="/workflows/$agentId" params={{ agentId }}>
+							<PlayIcon />
+							Run workflows
+						</Link>
+					</Button>
+				)
+			}
+		>
+			{workflows.map((workflow, i) => (
+				<WorkflowCard
+					key={rows.keys[i]}
+					form={form}
+					disabled={disabled}
+					agentId={agentId}
+					workflow={workflow}
+					index={i}
+					startOpen={rows.keys[i] === added || workflows.length === 1}
+					onRemove={() => {
+						rows.remove(i)
+						form.setFieldValue(
+							'workflows',
+							workflows.filter((_, at) => at !== i),
+						)
+					}}
+				/>
+			))}
+			{listProblem && <FieldError errors={[{ message: listProblem }]} />}
+			<Field orientation="horizontal">
+				<DropdownMenu>
+					<DropdownMenuTrigger asChild>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={disabled || !canAddWorkflow(workflows)}
+						>
+							<PlusIcon />
+							Add workflow
+						</Button>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="start">
+						{WORKFLOW_STARTERS.map((starter) => (
+							<DropdownMenuItem
+								key={starter.id}
+								onSelect={() => {
+									setAdded(rows.add())
+									form.setFieldValue('workflows', [
+										...workflows,
+										starterWorkflow({ starter: starter.id, workflows }),
+									])
+								}}
+							>
+								{starter.label}
+							</DropdownMenuItem>
+						))}
+					</DropdownMenuContent>
+				</DropdownMenu>
+				{!canAddWorkflow(workflows) && (
+					<FieldDescription>
+						An agent can have {WORKFLOW_LIMITS.workflowsPerAgent} workflows.
+					</FieldDescription>
+				)}
+			</Field>
+		</SettingsSection>
+	)
+}
+
+function WorkflowCard({
+	form,
+	disabled,
+	agentId,
+	workflow,
+	index,
+	startOpen,
+	onRemove,
+}: WorkflowFieldProps & {
+	agentId: string
+	workflow: Workflow
+	index: number
+	startOpen: boolean
+	onRemove: () => void
+}) {
+	const name = `workflows[${index}]` as const
+	const [open, setOpen] = useState(startOpen)
+	const rows = useRowKeys(workflow.steps.length)
+	const addRef = useRef<HTMLButtonElement>(null)
+	const hasProblem = useProblem(form, name) !== null
+	const advancedProblem = useStore(form.store, (s) =>
+		problemNames(s.fieldMeta).some(
+			(n) => n === `${name}.description` || n === `${name}.maxConcurrency`,
+		),
+	)
+	const stepsProblem = useStore(form.store, (s) => {
+		const message = s.fieldMeta[`${name}.steps`]?.errors[0]
+		return typeof message === 'string' ? message : null
+	})
+	const update = (next: Workflow) => form.setFieldValue(name, next)
+	const title = workflow.name || 'Untitled workflow'
+	const count = workflow.steps.length
+	return (
+		<Collapsible
+			open={open || hasProblem}
+			onOpenChange={setOpen}
+			className="rounded-lg border"
+			role="group"
+			aria-label={`Workflow ${title}`}
+		>
+			<CollapsibleTrigger className="group/trigger flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50">
+				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+					<span className="truncate font-medium text-sm">{title}</span>
+					<span className="text-muted-foreground text-sm">
+						{count} {count === 1 ? 'step' : 'steps'}
+						{workflow.triggers.webhook && ' · starts from the webhook'}
+					</span>
+				</span>
+				{hasProblem && <Badge variant="destructive">Needs fixing</Badge>}
+				<ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/trigger:rotate-180" />
+			</CollapsibleTrigger>
+			<CollapsibleContent className="border-t p-3 sm:p-4">
+				<FieldSet disabled={disabled} aria-label={`${title} settings`}>
+					<FieldGroup>
+						<form.Field name={`${name}.name`}>
+							{(field) => (
+								<TextControl
+									label="Workflow name"
+									hint="Lowercase letters, numbers and dashes. Scheduled tasks use this name."
+									value={field.state.value}
+									problem={firstMessage(field.state.meta.errors)}
+									onChange={(text) => field.handleChange(toWorkflowName(text))}
+									onBlur={field.handleBlur}
+								/>
+							)}
+						</form.Field>
+						<form.AppField name={`${name}.triggers.webhook`}>
+							{(f) => (
+								<f.SwitchField
+									label="Start from the webhook"
+									hint="Each signed event starts a run, with the event as its input, instead of a chat message."
+								/>
+							)}
+						</form.AppField>
+						<ol className="flex flex-col gap-4" aria-label="Steps">
+							{workflow.steps.map((step, i) => (
+								<li key={rows.keys[i]}>
+									<StepCard
+										form={form}
+										disabled={disabled}
+										agentId={agentId}
+										workflow={workflow}
+										workflowName={name}
+										step={step}
+										index={i}
+										onChange={update}
+										onMove={(by) => {
+											rows.move(i, by)
+											update(moveStep({ workflow, index: i, by }))
+										}}
+										onRemove={() => {
+											rows.remove(i)
+											update(removeStep({ workflow, index: i }))
+											addRef.current?.focus()
+										}}
+									/>
+								</li>
+							))}
+						</ol>
+						{stepsProblem && <FieldError errors={[{ message: stepsProblem }]} />}
+						<Field orientation="horizontal">
+							<DropdownMenu>
+								<DropdownMenuTrigger asChild>
+									<Button
+										ref={addRef}
+										type="button"
+										variant="outline"
+										size="sm"
+										disabled={disabled || !canAddStep(workflow)}
+									>
+										<PlusIcon />
+										Add step
+									</Button>
+								</DropdownMenuTrigger>
+								<DropdownMenuContent align="start">
+									{(Object.keys(STEP_TYPES) as WorkflowStepType[]).map((type) => {
+										const { add, icon: Icon } = STEP_TYPES[type]
+										return (
+											<DropdownMenuItem
+												key={type}
+												onSelect={() => {
+													rows.add()
+													update(addStep({ workflow, type }))
+												}}
+											>
+												<Icon />
+												{add}
+											</DropdownMenuItem>
+										)
+									})}
+								</DropdownMenuContent>
+							</DropdownMenu>
+							{!canAddStep(workflow) && (
+								<FieldDescription>
+									A workflow can have {WORKFLOW_LIMITS.steps} steps.
+								</FieldDescription>
+							)}
+						</Field>
+						<MoreOptions label={`Advanced options for ${title}`} hasProblem={advancedProblem}>
+							<form.AppField name={`${name}.description`}>
+								{(f) => <f.TextField label="Description" />}
+							</form.AppField>
+							<form.AppField name={`${name}.maxConcurrency`}>
+								{(f) => (
+									<f.NumberField
+										label="Steps at once"
+										hint="How many steps may run at the same time."
+										min={1}
+										max={WORKFLOW_LIMITS.concurrency}
+									/>
+								)}
+							</form.AppField>
+						</MoreOptions>
+						<Field orientation="horizontal">
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								className="text-destructive"
+								disabled={disabled}
+								onClick={onRemove}
+							>
+								<Trash2Icon />
+								Remove workflow
+							</Button>
+						</Field>
+					</FieldGroup>
+				</FieldSet>
+			</CollapsibleContent>
+		</Collapsible>
+	)
+}

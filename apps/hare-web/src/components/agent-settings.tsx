@@ -42,6 +42,7 @@ import { type RenderAdvancedGroup, useSettingsForm } from './agent-settings/sett
 import { SubAgentsSettings } from './agent-settings/sub-agents-section'
 import { ToolsSection } from './agent-settings/tools-section'
 import { VoiceSection } from './agent-settings/voice-section'
+import { WorkflowsSection } from './agent-settings/workflows-section'
 
 /** Keeps a control scrolled to by keyboard focus above the sticky save bar instead of behind it. */
 const CLEAR_SAVE_BAR = '[&_:is(a,button,input,select,textarea)]:scroll-mb-20'
@@ -61,6 +62,8 @@ export function AgentSettingsForm(props: AgentSettingsFormProps) {
 	const { settings } = props
 	const [opened, setOpened] = useState(settings)
 	const [dirty, setDirty] = useState(false)
+	// Kept here so that a save, which opens the new version, stays on the tab.
+	const [tab, setTab] = useState<SettingsTabId>('general')
 	const outdated = settings.agent.versionNumber !== opened.agent.versionNumber
 	if (outdated && !dirty) setOpened(settings)
 	return (
@@ -70,6 +73,8 @@ export function AgentSettingsForm(props: AgentSettingsFormProps) {
 			settings={outdated ? opened : settings}
 			newerVersion={outdated ? settings.agent.versionNumber : null}
 			onDirtyChange={setDirty}
+			tab={tab}
+			onTabChange={setTab}
 		/>
 	)
 }
@@ -80,10 +85,14 @@ function VersionForm({
 	mode = 'full',
 	newerVersion,
 	onDirtyChange,
+	tab,
+	onTabChange,
 }: AgentSettingsFormProps & {
 	/** The agent's current version, when it moved on from the one these edits started from. */
 	newerVersion: number | null
 	onDirtyChange: (dirty: boolean) => void
+	tab: SettingsTabId
+	onTabChange: (tab: SettingsTabId) => void
 }) {
 	const { agent, definition, options, canEdit } = settings
 	const { session } = useRouteContext({ from: '/_app' })
@@ -107,7 +116,6 @@ function VersionForm({
 		},
 	})
 	const formRef = useRef<HTMLFormElement>(null)
-	const [tab, setTab] = useState<SettingsTabId>('general')
 	const [openGroups, setOpenGroups] = useState<ReadonlySet<AdvancedGroupId>>(new Set())
 	const form = useSettingsForm({
 		definition,
@@ -117,7 +125,7 @@ function VersionForm({
 			revealAndFocusProblem({
 				form: formRef.current,
 				reveal: () => {
-					setTab(target.tab)
+					onTabChange(target.tab)
 					setOpenGroups((open) => new Set([...open, ...target.groups]))
 				},
 			})
@@ -235,6 +243,15 @@ function VersionForm({
 			advancedGroup={advancedGroup}
 		/>
 	)
+	const workflowsSection = (
+		<WorkflowsSection
+			key={discards}
+			form={form}
+			disabled={disabled}
+			agentId={agent.id}
+			hasSavedWorkflows={definition.workflows.length > 0}
+		/>
+	)
 	return (
 		<form
 			ref={formRef}
@@ -269,7 +286,7 @@ function VersionForm({
 			) : (
 				<Tabs
 					value={tab}
-					onValueChange={(next) => setTab(next as SettingsTabId)}
+					onValueChange={(next) => onTabChange(next as SettingsTabId)}
 					className={cn('gap-6', CLEAR_SAVE_BAR)}
 				>
 					<TabsList className="w-full">
@@ -302,6 +319,8 @@ function VersionForm({
 					</TabsContent>
 					<TabsContent value="voice">{voiceSection}</TabsContent>
 					<TabsContent value="automations" className="flex flex-col gap-6">
+						{workflowsSection}
+						<FieldSeparator />
 						{schedulesSection}
 						<FieldSeparator />
 						<AgentWebhooks

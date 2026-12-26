@@ -12,8 +12,18 @@ export const WORKFLOW_LIMITS = {
 	promptChars: 32_000,
 } as const
 
-const WorkflowName = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/)
-const WorkflowStepId = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/)
+const WorkflowName = z
+	.string()
+	.regex(
+		/^[a-z][a-z0-9-]{0,47}$/,
+		'Start with a lowercase letter, then use up to 47 more letters, numbers or dashes',
+	)
+const WorkflowStepId = z
+	.string()
+	.regex(
+		/^[a-z][a-z0-9_]{0,31}$/,
+		'Start with a lowercase letter, then use up to 31 more letters, numbers or underscores',
+	)
 
 export const WORKFLOW_CONDITION_OPS = ['equals', 'not_equals', 'contains', 'exists'] as const
 
