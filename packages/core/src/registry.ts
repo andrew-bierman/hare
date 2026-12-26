@@ -4,8 +4,10 @@ import { getActivityOp } from './activity'
 import { createAgentOp, listAgentsOp, newAgentOptionsOp, setAgentPausedOp } from './agents'
 import {
 	addOrgProviderKeyOp,
+	checkProviderConnectionOp,
 	deleteOrgProviderKeyOp,
 	listOrgProviderKeysOp,
+	listOrgProviderModelsOp,
 	rotateOrgProviderKeyOp,
 	testOrgProviderKeyOp,
 } from './byok'
@@ -99,6 +101,8 @@ export const operations: readonly Operation[] = [
 	addOrgProviderKeyOp,
 	rotateOrgProviderKeyOp,
 	testOrgProviderKeyOp,
+	checkProviderConnectionOp,
+	listOrgProviderModelsOp,
 	deleteOrgProviderKeyOp,
 	// Settings & versions
 	getAgentSettingsOp,

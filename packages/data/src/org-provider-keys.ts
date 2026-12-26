@@ -83,9 +83,37 @@ function assertProvider(provider: string): string {
 	return trimmed
 }
 
-function assertPlaintext(plaintext: string): string {
-	if (!plaintext || !plaintext.trim()) throw new RangeError('BYOK key must not be empty')
-	return plaintext
+/** The secrets one provider is called with. At least one is set. */
+export interface ByokCredential {
+	/** The provider's own key. */
+	apiKey: string | null
+	/** Authenticates to the customer's Cloudflare AI Gateway, which may hold the provider keys itself. */
+	gatewayToken: string | null
+}
+
+/** Marks an encrypted value that holds a `ByokCredential`; any other is a provider key on its own. */
+const CREDENTIAL_PREFIX = 'hare-credential:v1:'
+
+/** The value to encrypt and its masked tail. A key with no gateway token is stored as it is. */
+function packCredential(options: { plaintext: string | null; gatewayToken?: string | null }) {
+	const apiKey = options.plaintext?.trim() ? options.plaintext : null
+	const gatewayToken = normalizeOptionalText(options.gatewayToken)
+	const visible = apiKey ?? gatewayToken
+	if (!visible) throw new RangeError('BYOK key must not be empty')
+	return {
+		secret: gatewayToken
+			? CREDENTIAL_PREFIX + JSON.stringify({ apiKey, gatewayToken } satisfies ByokCredential)
+			: visible,
+		last4: visible.slice(-4),
+	}
+}
+
+function unpackCredential(secret: string): ByokCredential {
+	if (!secret.startsWith(CREDENTIAL_PREFIX)) return { apiKey: secret, gatewayToken: null }
+	const { apiKey, gatewayToken } = JSON.parse(
+		secret.slice(CREDENTIAL_PREFIX.length),
+	) as ByokCredential
+	return { apiKey, gatewayToken }
 }
 
 function normalizeOptionalText(value: string | null | undefined): string | null {
@@ -149,7 +177,9 @@ export async function addOrgProviderKey(
 	options: {
 		organizationId: string
 		provider: string
-		plaintext: string
+		/** The provider's own key; null when the customer's gateway holds it and only `gatewayToken` is needed. */
+		plaintext: string | null
+		gatewayToken?: string | null
 		kek: string
 		gatewayId?: string | null
 		baseUrl?: string | null
@@ -158,13 +188,13 @@ export async function addOrgProviderKey(
 	},
 ): Promise<OrgProviderKeyMetadata> {
 	const provider = assertProvider(options.provider)
-	const plaintext = assertPlaintext(options.plaintext)
+	const { secret, last4 } = packCredential(options)
 	const gatewayId = normalizeOptionalText(options.gatewayId)
 	const baseUrl = normalizeOptionalText(options.baseUrl)
 	const now = options.now ?? new Date()
 	const { ciphertext, iv } = await encryptKey(
 		options.kek,
-		plaintext,
+		secret,
 		byokKeyAad(options.organizationId, provider),
 	)
 	const id = crypto.randomUUID()
@@ -176,7 +206,7 @@ export async function addOrgProviderKey(
 			provider,
 			ciphertext,
 			iv,
-			last4: plaintext.slice(-4),
+			last4,
 			gatewayId,
 			baseUrl,
 			status: 'active',
@@ -191,7 +221,7 @@ export async function addOrgProviderKey(
 			set: {
 				ciphertext,
 				iv,
-				last4: plaintext.slice(-4),
+				last4,
 				gatewayId,
 				baseUrl,
 				status: 'active',
@@ -228,7 +258,7 @@ export async function listOrgProviderKeys(
 }
 
 /**
- * Replaces an existing key with a new plaintext, marking `rotatedAt` and clearing `verifiedAt`
+ * Replaces an existing key, and any gateway token, with new ones, marking `rotatedAt` and clearing `verifiedAt`
  * (the new key is unverified until `testOrgProviderKey`). Throws when no key exists to rotate.
  */
 export async function rotateOrgProviderKey(
@@ -236,7 +266,9 @@ export async function rotateOrgProviderKey(
 	options: {
 		organizationId: string
 		provider: string
-		plaintext: string
+		/** The provider's own key; null when the customer's gateway holds it and only `gatewayToken` is needed. */
+		plaintext: string | null
+		gatewayToken?: string | null
 		kek: string
 		gatewayId?: string | null
 		baseUrl?: string | null
@@ -244,13 +276,13 @@ export async function rotateOrgProviderKey(
 	},
 ): Promise<OrgProviderKeyMetadata> {
 	const provider = assertProvider(options.provider)
-	const plaintext = assertPlaintext(options.plaintext)
+	const { secret, last4 } = packCredential(options)
 	const existing = await findRow(db, options.organizationId, provider)
 	if (!existing) throw new Error(`No BYOK key for ${provider} to rotate`)
 	const now = options.now ?? new Date()
 	const { ciphertext, iv } = await encryptKey(
 		options.kek,
-		plaintext,
+		secret,
 		byokKeyAad(options.organizationId, provider),
 	)
 	await db
@@ -258,7 +290,7 @@ export async function rotateOrgProviderKey(
 		.set({
 			ciphertext,
 			iv,
-			last4: plaintext.slice(-4),
+			last4,
 			...(options.gatewayId !== undefined && {
 				gatewayId: normalizeOptionalText(options.gatewayId),
 			}),
@@ -322,8 +354,7 @@ export type ByokKeyTestResult =
 	| { ok: false; reason: 'invalid' | 'unreachable'; detail?: string }
 
 /** The stored key and where it is used, as handed to a provider check. Never persisted or returned. */
-export interface ByokKeyUnderTest {
-	apiKey: string
+export interface ByokKeyUnderTest extends ByokCredential {
 	baseUrl: string | null
 	gatewayId: string | null
 }
@@ -355,13 +386,15 @@ export async function testOrgProviderKey(
 	const row = await findRow(db, options.organizationId, provider)
 	if (!row) return { ok: false, reason: 'missing' }
 	if (row.status === 'revoked') return { ok: false, reason: 'revoked' }
-	let plaintext: string
+	let credential: ByokCredential
 	try {
-		plaintext = await decryptKey(
-			options.kek,
-			row.ciphertext,
-			row.iv,
-			byokKeyAad(options.organizationId, provider),
+		credential = unpackCredential(
+			await decryptKey(
+				options.kek,
+				row.ciphertext,
+				row.iv,
+				byokKeyAad(options.organizationId, provider),
+			),
 		)
 	} catch {
 		return { ok: false, reason: 'decrypt_failed' }
@@ -369,7 +402,7 @@ export async function testOrgProviderKey(
 	let verdict: ByokKeyVerdict
 	try {
 		verdict = await options.validate({
-			apiKey: plaintext,
+			...credential,
 			baseUrl: row.baseUrl,
 			gatewayId: row.gatewayId,
 		})
@@ -407,7 +440,7 @@ export async function testOrgProviderKey(
 }
 
 export type ByokKeyResolution =
-	| { status: 'ok'; apiKey: string; gatewayId: string | null; baseUrl: string | null }
+	| ({ status: 'ok'; gatewayId: string | null; baseUrl: string | null } & ByokCredential)
 	| { status: 'missing' | 'revoked' | 'invalid' }
 
 /**
@@ -424,13 +457,15 @@ export async function getOrgProviderKeyForRequest(
 	if (!row) return { status: 'missing' }
 	if (row.status === 'revoked') return { status: 'revoked' }
 	try {
-		const apiKey = await decryptKey(
-			options.kek,
-			row.ciphertext,
-			row.iv,
-			byokKeyAad(options.organizationId, provider),
+		const credential = unpackCredential(
+			await decryptKey(
+				options.kek,
+				row.ciphertext,
+				row.iv,
+				byokKeyAad(options.organizationId, provider),
+			),
 		)
-		return { status: 'ok', apiKey, gatewayId: row.gatewayId, baseUrl: row.baseUrl }
+		return { status: 'ok', ...credential, gatewayId: row.gatewayId, baseUrl: row.baseUrl }
 	} catch {
 		return { status: 'invalid' }
 	}
@@ -455,6 +490,9 @@ export async function resolveByokKey(
 	options: { organizationId: string; provider: string; kek: string },
 ): Promise<string> {
 	const resolved = await getOrgProviderKeyForRequest(db, options)
-	if (resolved.status === 'ok') return resolved.apiKey
-	throw new ByokKeyError(resolved.status, assertProvider(options.provider))
+	if (resolved.status === 'ok' && resolved.apiKey) return resolved.apiKey
+	throw new ByokKeyError(
+		resolved.status === 'ok' ? 'missing' : resolved.status,
+		assertProvider(options.provider),
+	)
 }

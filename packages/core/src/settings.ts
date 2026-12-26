@@ -10,6 +10,7 @@ import {
 	apiV1SettingsSpec,
 	buildSettingsSpec,
 	byokModelProblem,
+	byokProvidersOf,
 	type CatalogModel,
 	effectiveEffort,
 	maskEndpointCredentials,
@@ -23,7 +24,7 @@ import { getTemplate, SETUP_STEPS } from '@hare/templates'
 import { and, eq, inArray, max } from 'drizzle-orm'
 import { z } from 'zod'
 import { ensureCatalogFresh } from './agents'
-import { activeByokProvidersForOrg, ByokModelOptionOutput, byokOptions } from './byok-models'
+import { byokProvidersForOrg, ByokModelOptionOutput, byokOptions } from './byok-models'
 import { defineOperation, type OperationDeps, OperationError, type OrgRole } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput, SaveAgentInput } from './schemas'
 
@@ -239,10 +240,10 @@ export async function catalogProblem(options: {
 	const tts = catalog.tts.find((m) => m.id === def.voice.tts.model)
 	const stt = catalog.stt.find((m) => m.id === def.voice.stt.model)
 	// A model the catalog does not list can only run on the organization's own key for its provider.
-	const activeProviders =
+	const byokProviders =
 		chat && fallback && tts && stt
-			? new Set<string>()
-			: await activeByokProvidersForOrg(options.db, options.organizationId)
+			? byokProvidersOf([])
+			: await byokProvidersForOrg(options.db, options.organizationId)
 	const unlisted = [
 		!chat && ({ kind: 'chat', modelId: def.model.id } as const),
 		!fallback && ({ kind: 'chat', modelId: def.model.fallbackId, name: 'fallback' } as const),
@@ -250,7 +251,7 @@ export async function catalogProblem(options: {
 		!stt && ({ kind: 'stt', modelId: def.voice.stt.model } as const),
 	]
 	for (const model of unlisted) {
-		const problem = model && byokModelProblem({ ...model, activeProviders })
+		const problem = model && byokModelProblem({ ...model, ...byokProviders })
 		if (problem) return problem
 	}
 	if (def.responseSchema !== null) {
@@ -277,7 +278,8 @@ export async function catalogProblem(options: {
 		providerOptions: def.model.providerOptions,
 	})
 	if (samplingIssue) return samplingIssue
-	const speech = tts ?? byokOptions(activeProviders).tts.find((m) => m.id === def.voice.tts.model)
+	const speech =
+		tts ?? byokOptions(byokProviders.activeProviders).tts.find((m) => m.id === def.voice.tts.model)
 	// A custom model's voices are known only to its provider.
 	if (speech && !speech.speakers.includes(def.voice.tts.speaker))
 		return `${speech.label} has no voice "${def.voice.tts.speaker}".`
@@ -389,7 +391,7 @@ export const getAgentSettingsOp = defineOperation({
 	run: async (ctx, input) => {
 		const org = ctx.org
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
-		const [data, catalog, [billing], [templateRow], activeByokProviders] = await Promise.all([
+		const [data, catalog, [billing], [templateRow], { activeProviders }] = await Promise.all([
 			readAgentDefinition({
 				db: ctx.db,
 				organizationId: org.id,
@@ -407,9 +409,9 @@ export const getAgentSettingsOp = defineOperation({
 				.from(agents)
 				.where(and(eq(agents.id, input.agentId), eq(agents.organizationId, org.id)))
 				.limit(1),
-			activeByokProvidersForOrg(ctx.db, org.id),
+			byokProvidersForOrg(ctx.db, org.id),
 		])
-		const options = { ...catalog, byok: byokOptions(activeByokProviders) }
+		const options = { ...catalog, byok: byokOptions(activeProviders) }
 		const orgTimezone = spendTimeZone(billing?.timezone)
 		const setup = templateRow ? (getTemplate(templateRow.templateId)?.setup ?? []) : []
 		return { ...data, options, orgTimezone, setup: [...setup] }
@@ -457,13 +459,13 @@ export const getAgentSettingsSpecOp = defineOperation({
 		const [chat, tts, stt] = await Promise.all(
 			(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(ctx.db, kind)),
 		)
-		const [[billing], activeByokProviders] = await Promise.all([
+		const [[billing], byokProviders] = await Promise.all([
 			ctx.db
 				.select({ timezone: orgBilling.timezone })
 				.from(orgBilling)
 				.where(eq(orgBilling.organizationId, org.id))
 				.limit(1),
-			activeByokProvidersForOrg(ctx.db, org.id),
+			byokProvidersForOrg(ctx.db, org.id),
 		])
 		const catalog = {
 			chat: chat.map(toCatalogModel),
@@ -480,7 +482,7 @@ export const getAgentSettingsSpecOp = defineOperation({
 				sent,
 				catalog,
 				orgTimezone,
-				activeByokProviders,
+				byokProviders,
 			}),
 		}
 	},

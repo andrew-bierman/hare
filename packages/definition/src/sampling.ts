@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { parseCloudflareGatewayUrl } from './cloudflare-gateway'
 
 /** Provider families recognized from a model id prefix (no hardcoded model ids). */
 export const MODEL_PROVIDERS = [
@@ -73,12 +74,14 @@ export function byokProviderNameProblem(name: string): string | null {
 export type ByokApiStyle = 'anthropic' | 'openai' | 'google' | 'openai-compatible'
 
 /**
- * The API style of a provider's endpoint. A vendor speaks its own API whatever the base URL. An org's own
+ * The API style of a provider's endpoint. A Cloudflare AI Gateway's unified endpoint is OpenAI-compatible
+ * under any name. Otherwise a vendor speaks its own API whatever the base URL. An org's own
  * provider is OpenAI-compatible (chat completions) unless its base URL is Anthropic's API or has an
  * `/anthropic` path, as Cloudflare AI Gateway and LiteLLM name their Anthropic-compatible routes.
  */
 export function byokApiStyle(options: { provider: string; baseUrl?: string | null }): ByokApiStyle {
 	const { provider } = options
+	if (parseCloudflareGatewayUrl(options.baseUrl)?.unified) return 'openai-compatible'
 	if (provider === 'anthropic' || provider === 'openai' || provider === 'google') return provider
 	if (provider === 'minimax') return 'openai-compatible'
 	const baseUrl = options.baseUrl?.trim()

@@ -4,6 +4,7 @@ import {
 	AgentDefinitionV1,
 	buildExport,
 	byokModelProblem,
+	byokProvidersOf,
 	droppedSubAgentCount,
 	droppedWorkflowAgentCount,
 	importCapabilities,
@@ -16,7 +17,7 @@ import {
 } from '@hare/definition'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { activeByokProvidersForOrg, byokOptions } from './byok-models'
+import { byokProvidersForOrg, byokOptions } from './byok-models'
 import { defineOperation, type OperationDeps, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput } from './schemas'
 import { catalogOptions, catalogProblem } from './settings'
@@ -132,14 +133,14 @@ async function resolveImport(options: {
 		{ kind: 'stt', modelId: def.voice.stt.model },
 	] as const
 	const unlisted = models.filter((m) => !listed(m.kind, m.modelId))
-	const activeProviders =
+	const byokProviders =
 		unlisted.length > 0
-			? await activeByokProvidersForOrg(options.db, options.organizationId)
-			: new Set<string>()
-	const suggested = byokOptions(activeProviders)
+			? await byokProvidersForOrg(options.db, options.organizationId)
+			: byokProvidersOf([])
+	const suggested = byokOptions(byokProviders.activeProviders)
 	const runnable = (kind: 'chat' | 'tts' | 'stt') =>
 		unlisted
-			.filter((m) => m.kind === kind && !byokModelProblem({ ...m, activeProviders }))
+			.filter((m) => m.kind === kind && !byokModelProblem({ ...m, ...byokProviders }))
 			.map(({ modelId }) => {
 				const known = suggested[kind].find((m) => m.id === modelId)
 				return { id: modelId, label: known?.label ?? modelId, speakers: known?.speakers ?? [] }

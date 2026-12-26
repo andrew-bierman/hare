@@ -52,7 +52,7 @@ export class OperationError extends Error {
 	}
 }
 
-import type { ProviderFetch } from './byok-probe'
+import type { ProviderFetch } from './byok-endpoint'
 import type { OrgRole } from './schemas'
 
 export type { OrgRole }
@@ -97,7 +97,7 @@ export interface OperationDeps {
 	mcpSecretKek?: string
 	/** Base64-encoded 32-byte AES-256-GCM key for BYOK provider keys; falls back to `webhookKek`. */
 	byokKek?: string
-	/** Outbound fetch for provider checks (the BYOK key probe); the global `fetch` when omitted. */
+	/** Outbound fetch for provider checks (the BYOK key probe and model list); the global `fetch` when omitted. */
 	fetch?: ProviderFetch
 	/** Public origin used to construct displayed inbound webhook URLs. */
 	webhookBaseUrl?: string

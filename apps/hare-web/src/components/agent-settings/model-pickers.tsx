@@ -20,6 +20,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from '@/components/ui/select'
+import type { OrgByok } from '@/lib/byok'
 import { formatMicroUsd, formatTokenPrice } from '@/lib/format'
 import { modelSourceLabel } from '@/lib/model-source'
 
@@ -98,14 +99,14 @@ export function EffortField({
 function modelProblemText(options: {
 	kind: 'chat' | 'tts' | 'stt'
 	modelId: string
-	activeByokProviders: ReadonlySet<string>
+	byok: OrgByok
 }): string | null {
-	const { kind, modelId, activeByokProviders } = options
-	const problem = byokModelProblem({ kind, modelId, activeProviders: activeByokProviders })
+	const { kind, modelId, byok } = options
+	const problem = byokModelProblem({ kind, modelId, ...byok })
 	if (!problem) return null
 	const provider = isModelId(modelId) ? byokProviderOf(modelId) : null
 	if (!provider) return `${modelId} is no longer offered. Pick another model.`
-	return activeByokProviders.has(provider)
+	return byok.activeProviders.has(provider)
 		? `${problem} Pick another model.`
 		: `${problem} Add one under Provider keys (BYOK) on the Usage page, or pick another model.`
 }
@@ -117,7 +118,7 @@ export function ModelPicker({
 	value,
 	models,
 	byokModels,
-	activeByokProviders,
+	byok,
 	onChange,
 }: {
 	label: string
@@ -125,15 +126,13 @@ export function ModelPicker({
 	value: string
 	models: ChatModel[]
 	byokModels: ByokModel[]
-	activeByokProviders: ReadonlySet<string>
+	byok: OrgByok
 	onChange: (id: string) => void
 }) {
 	const id = useId()
 	const selected = models.find((m) => m.id === value)
 	const provider = isModelId(value) ? byokProviderOf(value) : null
-	const problem = selected
-		? null
-		: modelProblemText({ kind: 'chat', modelId: value, activeByokProviders })
+	const problem = selected ? null : modelProblemText({ kind: 'chat', modelId: value, byok })
 	return (
 		<Field data-invalid={problem !== null}>
 			<FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -143,7 +142,7 @@ export function ModelPicker({
 				value={value}
 				models={models.map((m) => ({ id: m.id, label: m.label, detail: chatDetails(m) }))}
 				byokModels={byokModels}
-				activeByokProviders={activeByokProviders}
+				byok={byok}
 				onChange={onChange}
 			/>
 			{problem ? (
@@ -152,7 +151,7 @@ export function ModelPicker({
 				<FieldDescription>
 					{chatDetails(selected)}
 					{provider &&
-						activeByokProviders.has(provider) &&
+						byok.activeProviders.has(provider) &&
 						` Runs on your ${provider} key: your provider bills it, Hare does not.`}
 				</FieldDescription>
 			) : (
@@ -177,7 +176,7 @@ export function VoiceModelField({
 	value,
 	models,
 	byokModels,
-	activeByokProviders,
+	byok,
 	onChange,
 }: {
 	label: string
@@ -185,12 +184,12 @@ export function VoiceModelField({
 	value: string
 	models: VoiceModel[]
 	byokModels: ByokModel[]
-	activeByokProviders: ReadonlySet<string>
+	byok: OrgByok
 	onChange: (id: string) => void
 }) {
 	const id = useId()
 	const selected = models.find((m) => m.id === value)
-	const problem = selected ? null : modelProblemText({ kind, modelId: value, activeByokProviders })
+	const problem = selected ? null : modelProblemText({ kind, modelId: value, byok })
 	return (
 		<Field data-invalid={problem !== null}>
 			<FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -200,7 +199,7 @@ export function VoiceModelField({
 				value={value}
 				models={models.map((m) => ({ id: m.id, label: m.label, detail: voicePrice(m) }))}
 				byokModels={byokModels}
-				activeByokProviders={activeByokProviders}
+				byok={byok}
 				onChange={onChange}
 			/>
 			{problem ? (

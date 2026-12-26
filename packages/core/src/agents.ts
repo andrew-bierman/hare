@@ -6,7 +6,7 @@ import { fetchCatalog } from '@hare/kit'
 import { offeredTemplates, resolve } from '@hare/templates'
 import { and, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { activeByokProvidersForOrg, ByokModelOptionOutput, byokOptions } from './byok-models'
+import { byokProvidersForOrg, ByokModelOptionOutput, byokOptions } from './byok-models'
 import { defineOperation, type OperationDeps, OperationError } from './operation'
 import { AGENT_ADMIN_ROLES, AgentIdInput, CreateAgentInput } from './schemas'
 
@@ -97,9 +97,9 @@ export const newAgentOptionsOp = defineOperation({
 		const org = ctx.org
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
 		await ensureCatalogFresh(ctx)
-		const [models, activeProviders] = await Promise.all([
+		const [models, { activeProviders }] = await Promise.all([
 			offeredModels(ctx.db, 'chat'),
-			activeByokProvidersForOrg(ctx.db, org.id),
+			byokProvidersForOrg(ctx.db, org.id),
 		])
 		return {
 			templates: offeredTemplates(ctx.live).map((t) => ({
@@ -139,7 +139,7 @@ export const createAgentOp = defineOperation({
 			const problem = byokModelProblem({
 				kind: 'chat',
 				modelId: input.modelId,
-				activeProviders: await activeByokProvidersForOrg(ctx.db, org.id),
+				...(await byokProvidersForOrg(ctx.db, org.id)),
 			})
 			if (problem) throw new OperationError('BAD_REQUEST', problem)
 		}

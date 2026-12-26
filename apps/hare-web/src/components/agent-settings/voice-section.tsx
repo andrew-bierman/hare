@@ -15,6 +15,7 @@ import {
 	MAX_KEYTERMS,
 	parseKeyterms,
 } from '@/lib/voice-keyterms'
+import type { OrgByok } from '@/lib/byok'
 import { VoiceModelField } from './model-pickers'
 import type { RenderAdvancedGroup, SettingsForm } from './settings-form'
 
@@ -23,14 +24,14 @@ export function VoiceSection({
 	disabled,
 	compact,
 	options,
-	activeByokProviders,
+	byok,
 	advancedGroup,
 }: {
 	form: SettingsForm
 	disabled: boolean
 	compact: boolean
 	options: Settings['options']
-	activeByokProviders: ReadonlySet<string>
+	byok: OrgByok
 	advancedGroup: RenderAdvancedGroup
 }) {
 	const keytermsId = useId()
@@ -81,7 +82,7 @@ export function VoiceSection({
 						value={field.state.value}
 						models={options.tts}
 						byokModels={options.byok.tts}
-						activeByokProviders={activeByokProviders}
+						byok={byok}
 						onChange={(id) => {
 							field.handleChange(id as AgentDefinition['voice']['tts']['model'])
 							const speakers = speakersOf(id)
@@ -122,7 +123,7 @@ export function VoiceSection({
 						value={field.state.value}
 						models={options.stt}
 						byokModels={options.byok.stt}
-						activeByokProviders={activeByokProviders}
+						byok={byok}
 						onChange={(id) => field.handleChange(id as AgentDefinition['voice']['stt']['model'])}
 					/>
 				)}
