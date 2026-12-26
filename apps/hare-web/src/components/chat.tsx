@@ -755,7 +755,6 @@ function ChatMessage({
 	)
 }
 
-/** Status, live progress, and outcome of a sub-agent run attached to a parent tool call. */
 /**
  * A tool call's card. It opens when something in it starts to need the reader, which can be after it first
  * showed: a call streams in before its approval request does. It never closes by itself.
@@ -770,6 +769,7 @@ function ToolCard({ needsAttention, ...props }: ToolProps & { needsAttention: bo
 	return <Tool open={open} onOpenChange={setOpen} {...props} />
 }
 
+/** Status, live progress, and outcome of a sub-agent run attached to a parent tool call. */
 function SubAgentRunRow({ run }: { run: AgentToolRun }) {
 	const name = typeof run.display?.name === 'string' ? run.display.name : run.agentType
 	const progressText = [
