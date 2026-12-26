@@ -56,6 +56,19 @@ struct AccountView: View {
 
 	var body: some View {
 		Form {
+			if model.isDemoMode {
+				Section {
+					Label {
+						Text("Demo Mode")
+					} icon: {
+						Image(systemName: "sparkles")
+							.foregroundStyle(.tint)
+					}
+					.accessibilityIdentifier("demoModeBadge")
+				} footer: {
+					Text("You are exploring Hare with sample organizations, agents, and conversations.")
+				}
+			}
 			if let user = model.user {
 				Section {
 					LabeledContent("Name", value: user.name)
@@ -76,29 +89,38 @@ struct AccountView: View {
 					}
 				}
 			}
-			Section {
-				Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-					Task { await model.signOut() }
+			if model.isDemoMode {
+				Section {
+					Button("Exit Demo", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+						model.exitDemoMode()
+					}
+					.accessibilityIdentifier("exitDemoButton")
 				}
-				.disabled(isDeletingAccount)
-				.accessibilityIdentifier("signOutButton")
-			}
-			Section {
-				Button(role: .destructive) {
-					deleteError = nil
-					showsDeleteConfirmation = true
-				} label: {
-					Label(isDeletingAccount ? "Deleting…" : "Delete Account", systemImage: "trash")
+			} else {
+				Section {
+					Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+						Task { await model.signOut() }
+					}
+					.disabled(isDeletingAccount)
+					.accessibilityIdentifier("signOutButton")
 				}
-				.disabled(isDeletingAccount)
-				.accessibilityIdentifier("deleteAccountButton")
-				if let deleteError {
-					Label(deleteError, systemImage: "exclamationmark.triangle")
-						.foregroundStyle(.red)
-						.accessibilityIdentifier("deleteAccountError")
+				Section {
+					Button(role: .destructive) {
+						deleteError = nil
+						showsDeleteConfirmation = true
+					} label: {
+						Label(isDeletingAccount ? "Deleting…" : "Delete Account", systemImage: "trash")
+					}
+					.disabled(isDeletingAccount)
+					.accessibilityIdentifier("deleteAccountButton")
+					if let deleteError {
+						Label(deleteError, systemImage: "exclamationmark.triangle")
+							.foregroundStyle(.red)
+							.accessibilityIdentifier("deleteAccountError")
+					}
+				} footer: {
+					Text("Deleting your account is permanent. Your personal organizations and their data are removed; shared organizations stay with their other members.")
 				}
-			} footer: {
-				Text("Deleting your account is permanent. Your personal organizations and their data are removed; shared organizations stay with their other members.")
 			}
 		}
 		.formStyle(.grouped)

@@ -71,12 +71,19 @@ everything under the next heading to App Store Connect, so keep comments out of 
 
 ### Review notes text
 
-> Hare is an AI agent chat app for iPhone, iPad and Mac. Sign-in on the hosted service uses GitHub
-> OAuth through `https://hare.biermancollective.com`.
+> Hare is an AI agent chat app for iPhone, iPad and Mac.
 >
-> The hosted service is invite-only while billing is being built. Reviewer access uses a
-> single-use invite link or a reviewer GitHub account added to the allowlist; request either
-> through Resolution Center and we will supply it there. No credentials are embedded in this build.
+> **Interactive Demo Mode (no account required):** On the Sign In screen, tap **Try Demo** to
+> enter Interactive Demo Mode immediately without signing in or entering credentials. Demo Mode
+> loads sample organizations, agents, activity, MCP server states, and a sample conversation thread,
+> and lets you chat with a streaming stub agent and browse all tabs and settings. Tap **Exit Demo**
+> in Account to return to the Sign In screen.
+>
+> Live sign-in on the hosted service uses Sign in with Apple or GitHub OAuth through
+> `https://hare.biermancollective.com`. While the hosted service is invite-only, live reviewer
+> access uses a single-use invite link or a reviewer GitHub account added to the allowlist; request
+> either through Resolution Center if you also want to test live cloud sync. No credentials are
+> embedded in this build.
 >
 > To reach the public privacy and support pages without an account:
 >

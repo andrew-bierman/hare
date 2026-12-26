@@ -7,6 +7,7 @@ import Observation
 public final class AppModel {
 	public private(set) var isSignedIn = false
 	public private(set) var isSigningIn = false
+	public private(set) var isDemoMode = false
 	public private(set) var orgs: [Org] = []
 	/// The signed-in user, for the Account screen; nil until loaded.
 	public private(set) var user: Me.User?
@@ -40,12 +41,14 @@ public final class AppModel {
 	/// The org whose agents have loaded, or failed to.
 	private var settledAgents: Loaded<Void>?
 
-	public let client: any HareClient
+	public private(set) var client: any HareClient
+	private let liveClient: any HareClient
 	/// Bumped on sign-out, so a load that started before it drops its result.
 	private var session = 0
 
 	public init(client: any HareClient, webURL: URL = URL(string: "https://hare.biermancollective.com")!) {
 		self.client = client
+		self.liveClient = client
 		self.webURL = webURL
 	}
 
@@ -188,7 +191,37 @@ public final class AppModel {
 		await loadUser()
 	}
 
+	/// Switches to an interactive local demo using `StubHareClient` without touching Keychain or credentials.
+	public func enterDemoMode() async {
+		clear()
+		errorMessage = nil
+		client = StubHareClient(
+			signedIn: true,
+			mcpServers: StubHareClient.sampleMcpServers,
+			activity: .sample,
+			thread: StubHareClient.sampleThread
+		)
+		isDemoMode = true
+		isSignedIn = true
+		await loadOrgs()
+		async let activity: Void = loadActivity()
+		await loadUser()
+		await activity
+	}
+
+	/// Exits demo mode, clears sample state, and restores the live `HareClient` without touching stored credentials.
+	public func exitDemoMode() {
+		clear()
+		errorMessage = nil
+		isDemoMode = false
+		client = liveClient
+	}
+
 	public func signOut() async {
+		if isDemoMode {
+			exitDemoMode()
+			return
+		}
 		clear()
 		await client.signOut()
 	}

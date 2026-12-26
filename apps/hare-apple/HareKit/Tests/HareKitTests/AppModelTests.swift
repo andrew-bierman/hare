@@ -141,6 +141,94 @@ struct AppModelTests {
 		// The Account screen shows it in place; the app-wide alert must not repeat it.
 		#expect(model.errorMessage == nil)
 	}
+
+	@Test func enterAndExitDemoModeTransitionsCleanlyWithoutTouchingLiveClient() async throws {
+		let liveClient = DemoRecordingClient()
+		let model = AppModel(client: liveClient)
+		#expect(!model.isDemoMode)
+		#expect(!model.isSignedIn)
+
+		await model.enterDemoMode()
+
+		#expect(model.isDemoMode)
+		#expect(model.isSignedIn)
+		#expect(model.orgs.map(\.id) == ["org_personal", "org_team"])
+		#expect(model.selectedOrgID == "org_personal")
+		#expect(model.agents.map(\.name) == ["Assistant", "Notes"])
+		#expect(model.user?.name == "Ada Lovelace")
+		#expect(model.activity?.hasRuns == true)
+
+		let agent = try #require(model.agents.first)
+		let chat = try #require(model.chatSession(for: agent))
+		let runTask = Task { await chat.run() }
+		defer { runTask.cancel() }
+		for _ in 0..<50 where chat.status != .connected || chat.messages.isEmpty {
+			try await Task.sleep(for: .milliseconds(10))
+		}
+		#expect(chat.status == .connected)
+		#expect(chat.messages.count == StubHareClient.sampleThread.count)
+
+		chat.draft = "Hello demo"
+		await chat.send()
+		for _ in 0..<50 where chat.isBusy || chat.messages.count <= StubHareClient.sampleThread.count + 1 {
+			try await Task.sleep(for: .milliseconds(10))
+		}
+		#expect(chat.messages.last?.text.contains("Hello from the **stub** agent.") == true)
+		runTask.cancel()
+
+		model.exitDemoMode()
+
+		#expect(!model.isDemoMode)
+		#expect(!model.isSignedIn)
+		#expect(model.orgs.isEmpty && model.agents.isEmpty && model.user == nil && model.activity == nil)
+		#expect(model.selectedOrgID == nil && model.selectedAgentID == nil)
+		#expect(await liveClient.signOutCount == 0)
+
+		// Live client is restored: restore() queries liveClient rather than the stub.
+		await model.restore()
+		#expect(await liveClient.hasSessionCount == 1)
+		#expect(!model.isSignedIn)
+	}
+
+	@Test func signOutInDemoModeExitsDemoWithoutCallingLiveSignOut() async {
+		let liveClient = DemoRecordingClient()
+		let model = AppModel(client: liveClient)
+
+		await model.enterDemoMode()
+		#expect(model.isDemoMode)
+
+		await model.signOut()
+
+		#expect(!model.isDemoMode)
+		#expect(!model.isSignedIn)
+		#expect(await liveClient.signOutCount == 0)
+	}
+}
+
+private actor DemoRecordingClient: HareClient {
+	private(set) var signOutCount = 0
+	private(set) var hasSessionCount = 0
+
+	func hasSession() async -> Bool {
+		hasSessionCount += 1
+		return false
+	}
+	func signIn(using authenticate: WebAuthenticate) async throws {}
+	func signInWithApple(_ credential: AppleSignInCredential) async throws {}
+	func signOut() async { signOutCount += 1 }
+	func orgs() async throws -> [Org] { [] }
+	func agents(orgId: Org.ID) async throws -> [Agent] { [] }
+	func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken { throw CancellationError() }
+	func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket { throw CancellationError() }
+	func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket { throw CancellationError() }
+	func catalog(_ kind: CatalogKind) async throws -> [CatalogModel] { [] }
+	func definitionSchema() async throws -> JSONValue { [:] }
+	func agentDefinition(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentDefinitionResponse {
+		throw CancellationError()
+	}
+	func saveVersion(orgId: Org.ID, agentId: Agent.ID, definition: JSONValue) async throws -> SaveVersionResponse {
+		throw CancellationError()
+	}
 }
 
 /// Returns orgs and agents only after `release()`, so a test can act while a load is in flight.
