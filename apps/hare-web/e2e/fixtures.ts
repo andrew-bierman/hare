@@ -320,6 +320,8 @@ export async function setMemberRole(options: {
 }
 
 export async function pauseAgent(page: Page, agentId: string) {
+	// A page that is still opening the agent's chat would have its connection refused.
+	await page.goto('about:blank')
 	const paused = await callApi({
 		request: page.request,
 		method: 'PUT',
