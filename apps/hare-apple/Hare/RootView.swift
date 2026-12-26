@@ -1,7 +1,13 @@
 import HareKit
 import SwiftUI
 
-/// Sign-in until there is a session, then the app: tabs on iPhone, a split view on iPad and Mac.
+/// Sign-in until there is a session, then the app's adaptive navigation shell.
+///
+/// On iOS the shell is `AppTabView`: a `TabView` with `.sidebarAdaptable` that is a tab bar on compact
+/// iPhone and a sidebar on iPad and iPhone Duo's inner display. On the Mac, `AppSplitView` is the window's
+/// sidebar. Both leave safe areas, the iPhone Duo fold and its camera regions to the system containers
+/// (`TabView`, `NavigationSplitView`, `NavigationStack`), so neither subtracts nor reapplies
+/// `GeometryProxy.safeAreaInsets`.
 struct RootView: View {
 	@Environment(AppModel.self) private var model
 
@@ -14,7 +20,7 @@ struct RootView: View {
 	}
 }
 
-/// The top-level destinations, shared by the iPhone tabs and the iPad and Mac sidebar.
+/// The top-level destinations, shared by the iPhone tabs, the iPad sidebar and the Mac sidebar.
 enum AppSection: String, Hashable, CaseIterable {
 	case home, agents, members, usage, account
 
@@ -39,22 +45,36 @@ enum AppSection: String, Hashable, CaseIterable {
 	}
 }
 
+extension AppSection {
+	/// Sections that list agents and open the selected one's chat beside the list.
+	var listsAgents: Bool {
+		switch self {
+		case .home, .agents: true
+		case .members, .usage, .account: false
+		}
+	}
+
+	/// Sections that stay in the compact tab bar. Members and Usage are listed in the regular-width
+	/// sidebar and stay reachable from Account whenever compact width hides those sidebar tabs.
+	var appearsAsCompactTab: Bool {
+		switch self {
+		case .home, .agents, .account: true
+		case .members, .usage: false
+		}
+	}
+}
+
 struct MainView: View {
 	@Environment(AppModel.self) private var model
-	#if os(iOS)
-		@Environment(\.horizontalSizeClass) private var sizeClass
-	#endif
 
 	var body: some View {
 		Group {
-			#if os(iOS)
-				if sizeClass == .compact {
-					AppTabView()
-				} else {
-					AppSplitView()
-				}
-			#else
+			#if os(macOS)
 				AppSplitView()
+			#else
+				// One container for compact and regular width: its split-view columns collapse on
+				// their own instead of swapping shells and losing navigation state across the Duo fold.
+				AppTabView()
 			#endif
 		}
 		.task(id: model.selectedOrgID) {
