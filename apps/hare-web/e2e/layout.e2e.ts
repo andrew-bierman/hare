@@ -1,12 +1,11 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import type { Locator, Page, TestInfo } from '@playwright/test'
 import {
-	agentPath,
-	callApi,
 	createAgent,
 	expect,
 	GATED_WORKFLOW,
 	openSidebar,
+	pauseAgent,
 	saveWorkflows,
 	test,
 } from './fixtures'
@@ -333,13 +332,7 @@ test.describe('layout fits every viewport', () => {
 		member: _,
 	}, testInfo) => {
 		const agentId = await createAgent(page, 'Assistant', 'Paused layout check')
-		const paused = await callApi({
-			request: page.request,
-			method: 'PUT',
-			path: `${await agentPath(page, agentId)}/paused`,
-			data: { paused: true },
-		})
-		expect(paused.status).toBe(200)
+		await pauseAgent(page, agentId)
 		for (const colorScheme of ['light', 'dark'] as const) {
 			await page.emulateMedia({ colorScheme })
 			for (const width of [390, 768, 1440]) {

@@ -296,19 +296,37 @@ export async function joinOrg(options: {
 	]
 	for (const write of writes)
 		expect((await callApi({ request, method: 'POST', ...write })).status, write.path).toBe(200)
-	if (!role) return
-	const { members } = await orgMembers({ request: owner.request, orgId })
-	const promoted = await callApi({
+	if (role) await setMemberRole({ owner, who, role })
+}
+
+export async function setMemberRole(options: {
+	owner: { request: APIRequestContext; orgId: string }
+	who: Member
+	role: 'owner' | 'admin'
+}) {
+	const { owner, who, role } = options
+	const { members } = await orgMembers(owner)
+	const changed = await callApi({
 		request: owner.request,
 		method: 'POST',
 		path: '/api/auth/organization/update-member-role',
 		data: {
-			organizationId: orgId,
+			organizationId: owner.orgId,
 			memberId: members.find((m) => m.userId === who.user.id)?.id,
 			role,
 		},
 	})
-	expect(promoted.status).toBe(200)
+	expect(changed.status).toBe(200)
+}
+
+export async function pauseAgent(page: Page, agentId: string) {
+	const paused = await callApi({
+		request: page.request,
+		method: 'PUT',
+		path: `${await agentPath(page, agentId)}/paused`,
+		data: { paused: true },
+	})
+	expect(paused.status).toBe(200)
 }
 
 /** Signs an event as a sender would, with the secret the page showed, and posts it with no session. */

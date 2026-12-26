@@ -9,6 +9,7 @@ import {
 	type SavedAgent,
 	saveMcpServer,
 	scrollUntilVisible,
+	setMemberRole,
 } from './fixtures'
 import { claimMember, type Member } from './seed'
 
@@ -411,18 +412,7 @@ test.describe('refused change', () => {
 		await theirs.getByRole('menuitem', { name: 'Remove', exact: true }).click()
 
 		// The owner makes the same person an owner while the manager's question is open.
-		const { members } = await orgMembers(ref)
-		const promoted = await callApi({
-			request: page.request,
-			method: 'POST',
-			path: '/api/auth/organization/update-member-role',
-			data: {
-				organizationId: owner.orgId,
-				memberId: members.find((m) => m.userId === person.user.id)?.id,
-				role: 'owner',
-			},
-		})
-		expect(promoted.status).toBe(200)
+		await setMemberRole({ owner: ref, who: person, role: 'owner' })
 		await theirs.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click()
 		await expect(theirs.locator('[data-sonner-toast][data-type="error"]')).toContainText(
 			'Only another owner can remove an owner.',
