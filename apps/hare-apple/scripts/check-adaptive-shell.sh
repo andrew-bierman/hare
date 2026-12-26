@@ -391,6 +391,19 @@ check(
     and "navigationSplitViewColumnWidth" in split_code,
 )
 
+agent_destination = code_only(
+    block_for("AppTabView.swift", r"(?m)^private\s+struct\s+AgentDestination\b") or ""
+)
+check(
+    "compact chat push records selectedAgentID so unfolding keeps the open chat",
+    re.search(
+        r"\.onAppear\s*\{[\s\S]{0,400}?if\s+model\.selectedAgentID\s*!=\s*id\s*\{\s*model\.selectedAgentID\s*=\s*id\s*\}",
+        agent_destination,
+    )
+    is not None,
+    "AgentDestination must record the pushed agent in the model for the regular detail column",
+)
+
 # 6. No double-applied safe areas or fixed breakpoints in the shell.
 for name in owned:
     code = code_only(sources[name])

@@ -2,9 +2,10 @@ import HareKit
 import SwiftUI
 
 /// iOS shell: Home, Agents and Account tabs (Members and Usage join in the regular-width sidebar),
-/// each in its own navigation stack. `.sidebarAdaptable` keeps one container across the compact tab bar
-/// and the regular-width sidebar on iPad and iPhone Duo's inner display, so a fold or resize preserves
-/// selection and navigation state.
+/// each owning its navigation container. `.sidebarAdaptable` keeps one container across the compact tab
+/// bar and the regular-width sidebar on iPad and iPhone Duo's inner display, so a fold or resize preserves
+/// selection and navigation state. A chat pushed in compact width records its agent in the model so it stays
+/// open in `AgentSplitView`'s detail column after an unfold.
 ///
 /// Home and Agents use `AgentSplitView`, whose `NavigationSplitView` collapses to a single column on
 /// compact width and shows the list beside the chat on large displays. Safe areas, the Duo fold and its
@@ -170,11 +171,6 @@ private struct AccountTab: View {
 #endif
 
 extension View {
-	/// Pushes the chat for an agent row's `NavigationLink(value: agent.id)`.
-	func agentDestination() -> some View {
-		modifier(AgentDestination(enabled: true))
-	}
-
 	/// Registers the chat destination only while the shell is collapsed to a single compact column.
 	/// On regular width the list drives the detail column through its selection binding instead.
 	func agentDestination(when enabled: Bool) -> some View {
@@ -192,6 +188,11 @@ private struct AgentDestination: ViewModifier {
 			content.navigationDestination(for: Agent.ID.self) { id in
 				if let agent = model.agents.first(where: { $0.id == id }) {
 					ChatView(agent: agent)
+						.onAppear {
+							// Compact pushes the chat in the list's stack; recording it here lets an unfold
+							// keep the open chat in the regular-width detail column.
+							if model.selectedAgentID != id { model.selectedAgentID = id }
+						}
 				} else {
 					ContentUnavailableView("Agent Not Found", systemImage: "person.crop.circle.badge.questionmark")
 				}

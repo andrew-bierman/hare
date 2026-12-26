@@ -115,9 +115,9 @@ struct AppSplitView: View {
 /// (iPad and iPhone Duo's inner display).
 ///
 /// On compact width the list gets no selection binding so rows push with `NavigationLink(value:)` and
-/// `agentDestination()`; on regular width the selection binding fills the detail column instead. The
-/// selected agent stays in the model across a fold, and folding back sets `preferredCompactColumn` to the
-/// list so compact width never opens directly on the chat.
+/// `agentDestination(when:)`, which records the pushed agent in the model; on regular width the selection
+/// binding fills the detail column instead. The selected agent therefore stays in the model across a fold, and
+/// folding back sets `preferredCompactColumn` to the list so compact width never opens directly on the chat.
 struct AgentSplitView<Content: View>: View {
 	@Environment(AppModel.self) private var model
 	#if os(iOS)
