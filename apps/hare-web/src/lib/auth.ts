@@ -277,12 +277,12 @@ export function createAuth(env: AuthEnv) {
 		if (existing) return existing
 		const run = (async () => {
 			const slug = `personal-${user.id.toLowerCase()}`
-			const create = (slug: string) =>
+			const create = (orgSlug: string) =>
 				auth.api.createOrganization({
 					body: {
 						userId: user.id,
 						name: user.name || 'Personal',
-						slug,
+						slug: orgSlug,
 						metadata: { personal: true },
 					},
 				})

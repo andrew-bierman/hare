@@ -66,6 +66,7 @@ export function MemberMenu({
 	// Kept while the dialog closes, so its words do not vanish first.
 	const [open, setOpen] = useState(false)
 	const person = member.name || member.email
+	const refresh = () => queryClient.invalidateQueries({ queryKey: membersQuery(orgId).queryKey })
 	const act = useMutation({
 		mutationFn: async (chosen: Choice) => {
 			const target = { organizationId: orgId, memberId: member.id }
@@ -85,13 +86,13 @@ export function MemberMenu({
 					? `Removed ${person}`
 					: `${person} is now ${roleLabel(chosen.role).toLowerCase()}`,
 			)
-			await queryClient.invalidateQueries({ queryKey: membersQuery(orgId).queryKey })
+			await refresh()
 		},
 		// Someone else may have changed the member first, so show the list as it is now.
 		onError: async (error) => {
 			setOpen(false)
 			toast.error(error.message)
-			await queryClient.invalidateQueries({ queryKey: membersQuery(orgId).queryKey })
+			await refresh()
 		},
 	})
 	if (actions.roles.length === 0 && !actions.canRemove && actions.leave === 'no') return null

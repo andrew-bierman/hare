@@ -298,7 +298,7 @@ export async function saveAgentVersion(options: {
 	definition: unknown
 	hareHosts: readonly string[]
 }) {
-	await getAgentInOrg(options)
+	const existing = await getAgentInOrg(options)
 	const parsed = AgentDefinitionV1.safeParse(options.definition)
 	if (!parsed.success) {
 		const issue = parsed.error.issues[0]
@@ -331,7 +331,7 @@ export async function saveAgentVersion(options: {
 	}
 	const references = agentReferences(def, options.agentId)
 	if (references.length > 0) {
-		const current = AgentDefinitionV1.safeParse((await getAgentInOrg(options)).definition)
+		const current = AgentDefinitionV1.safeParse(existing.definition)
 		const used = current.success ? agentReferences(current.data, options.agentId) : []
 		const agentProblem = await orgAgentProblem({
 			db: options.db,
