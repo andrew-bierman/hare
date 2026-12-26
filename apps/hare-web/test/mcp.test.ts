@@ -296,7 +296,12 @@ describe('OAuth discovery & dynamic client registration', () => {
 			}>()
 			expect(meta.resource).toBe(`${BASE}/mcp`)
 			expect(meta.authorization_servers).toEqual([`${BASE}/api/auth`])
-			expect(meta.scopes_supported).toEqual(['hare:read', 'hare:write', 'hare:admin', 'offline_access'])
+			expect(meta.scopes_supported).toEqual([
+				'hare:read',
+				'hare:write',
+				'hare:admin',
+				'offline_access',
+			])
 			expect(meta.bearer_methods_supported).toContain('header')
 		}
 		expect(buildProtectedResourceMetadata(BASE).scopes_supported).toContain('offline_access')
@@ -824,7 +829,8 @@ describe('/mcp auth, audience binding, scopes, and annotations', () => {
 		expect(consentRes.status).toBe(200)
 		const consentJson = await consentRes.json<{ redirect_uri?: string; url?: string }>()
 		const code =
-			new URL(consentJson.redirect_uri ?? consentJson.url ?? '', BASE).searchParams.get('code') ?? ''
+			new URL(consentJson.redirect_uri ?? consentJson.url ?? '', BASE).searchParams.get('code') ??
+			''
 		expect(code).toBeTruthy()
 
 		const tokensRes = await exports.default.fetch(`${BASE}/api/auth/oauth2/token`, {
