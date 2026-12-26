@@ -89,6 +89,32 @@ describe('migrations', () => {
 		})
 		const row = await loadAgentTurn(db, 'agent_no_billing')
 		expect(row?.voiceEnabled).toBe(true)
+		expect(row?.blocked).toBeNull()
+	})
+
+	it('names a suspended org before a paused agent as the reason an agent may not run', async () => {
+		const id = 'org_blocked'
+		await db.insert(organization).values({ id, name: id, slug: id, createdAt: new Date() })
+		await db.insert(orgBilling).values({ organizationId: id })
+		await db.insert(agents).values({
+			id: 'agent_blocked',
+			organizationId: id,
+			name: 'Helper',
+			templateId: 'assistant',
+			status: 'suspended',
+		})
+		expect((await loadAgentTurn(db, 'agent_blocked'))?.blocked).toEqual({
+			code: 'agent_suspended',
+			message: 'This agent is paused.',
+		})
+		await db
+			.update(orgBilling)
+			.set({ status: 'suspended' })
+			.where(eq(orgBilling.organizationId, id))
+		expect((await loadAgentTurn(db, 'agent_blocked'))?.blocked).toEqual({
+			code: 'org_suspended',
+			message: 'This organization is suspended.',
+		})
 	})
 })
 
