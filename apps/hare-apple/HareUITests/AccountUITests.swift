@@ -61,8 +61,11 @@ final class AccountUITests: XCTestCase {
 		openTab("Account", in: app)
 		scrollToAndTap(app.staticTexts["Usage"], in: app)
 		XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout: 8))
+		let providerKeysHeader = app.staticTexts
+			.matching(NSPredicate(format: "label CONTAINS[c] %@", "Provider Keys (BYOK)"))
+			.firstMatch
 		XCTAssertTrue(
-			app.staticTexts["Provider Keys (BYOK)"].waitForExistence(timeout: 5),
+			scrollUntilExists(providerKeysHeader, in: app),
 			"Usage should show the BYOK provider keys section")
 		let addButton = element("addProviderKeyButton", in: app)
 		scrollToAndTap(addButton, in: app)

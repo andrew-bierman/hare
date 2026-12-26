@@ -143,10 +143,14 @@ final class NavigationUITests: XCTestCase {
 		scrollToAndTap(usage, in: app)
 		XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout: 8))
 		XCTAssertTrue(
-			app.staticTexts["$12.45"].waitForExistence(timeout: 5),
+			labeledValueExists("Balance", value: "$12.45", in: app, timeout: 5),
 			"Usage should show the organization balance")
+		let providerKeysHeader = app.staticTexts
+			.matching(NSPredicate(format: "label CONTAINS[c] %@", "Provider Keys (BYOK)"))
+			.firstMatch
 		XCTAssertTrue(
-			app.staticTexts["Provider Keys (BYOK)"].exists, "Usage should show BYOK provider keys")
+			scrollUntilExists(providerKeysHeader, in: app),
+			"Usage should show BYOK provider keys")
 		app.navigationBars["Usage"].buttons.element(boundBy: 0).tap()
 		XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 8))
 

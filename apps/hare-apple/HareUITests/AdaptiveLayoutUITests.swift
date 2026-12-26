@@ -44,7 +44,9 @@ final class AdaptiveLayoutUITests: XCTestCase {
 		XCTAssertTrue(
 			app.navigationBars["Usage"].waitForExistence(timeout: 8),
 			"Usage should open from the regular-width sidebar")
-		XCTAssertTrue(app.staticTexts["$12.45"].waitForExistence(timeout: 5), "Usage should show balance")
+		XCTAssertTrue(
+			labeledValueExists("Balance", value: "$12.45", in: app, timeout: 5),
+			"Usage should show balance")
 
 		sidebarItem("Account", in: app).tap()
 		XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 8))
