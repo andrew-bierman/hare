@@ -204,7 +204,12 @@ import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 import { kitesurfTool } from './kitesurf'
 import { ByokTTS, byokTranscription, UtteranceSTT } from './speech'
 import { type McpOwner, type McpToolDescriptor, mcpToolKey, proxiedMcpTools } from './subagent-mcp'
-import { MemberWorkflowRuns, type StartRunInput, WORKFLOW_BINDING } from './workflows/member-runs'
+import {
+	type ApprovalNeeded,
+	MemberWorkflowRuns,
+	type StartRunInput,
+	WORKFLOW_BINDING,
+} from './workflows/member-runs'
 import { eventInput } from './workflows/triggers'
 
 export type AgentUnavailableStatus = 'NOT_FOUND' | 'FORBIDDEN' | 'BAD_REQUEST' | 'CONFLICT'
@@ -489,6 +494,12 @@ interface CompactionControl {
 	background?: Promise<void>
 }
 
+interface PushNotification {
+	title: string
+	previewText: string | null
+	url: string
+}
+
 /** Compaction summary model calls are bounded so a stuck provider cannot hold a Durable Object open. */
 const COMPACTION_SUMMARY_TIMEOUT_MS = 25_000
 const POST_TURN_COMPACTION_TIMEOUT_MS = 30_000
@@ -747,7 +758,11 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	readonly #browser = this.#installBrowser()
-	readonly #workflowRuns = new MemberWorkflowRuns({ agent: this, env: this.env })
+	readonly #workflowRuns = new MemberWorkflowRuns({
+		agent: this,
+		env: this.env,
+		onApprovalNeeded: (approval) => this.#notifyApproval(approval),
+	})
 	#loaded: Loaded | undefined
 	/** Active voice calls, keyed by connection id. */
 	#calls = new Map<string, CallMeter>()
@@ -3865,19 +3880,36 @@ export class HareChat extends VoiceThink<Env> {
 			!this.#readSubAgentIdentity() &&
 			![...this.getConnections()].length
 		) {
-			const vapid = this.vapidConfig()
-			if (vapid.privateKey && vapid.publicKey && vapid.subject) {
-				this.#runPostTurnTask('push', () => this.#notifyPush(result, vapid))
-			}
+			this.#notifyPush(() => ({
+				title: this.#loaded?.def.name || 'Hare',
+				previewText: result.message.parts
+					.filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+					.map((part) => part.text)
+					.join(' '),
+				url: `/chat/${encodeURIComponent(this.#identity().agentId)}`,
+			}))
 		}
 	}
 
-	/**
-	 * Delivers Web Push after the reply hook returns; bounded per request and reports failures that the push
-	 * helper itself only logs as warnings.
-	 */
-	async #notifyPush(
-		result: ChatResponseResult,
+	/** Tells the member that a workflow waits for them. Open chats do not show runs, so it does not look for one. */
+	#notifyApproval({ runId, workflow, message }: ApprovalNeeded) {
+		this.#notifyPush(() => ({
+			title: `Approval needed: ${workflow}`,
+			previewText: message,
+			url: `/workflows/${encodeURIComponent(this.#identity().agentId)}?run=${encodeURIComponent(runId)}`,
+		}))
+	}
+
+	/** Sends the member a Web Push in the background, when the platform has keys for it. */
+	#notifyPush(notification: () => PushNotification) {
+		const vapid = this.vapidConfig()
+		if (!vapid.privateKey || !vapid.publicKey || !vapid.subject) return
+		this.#runPostTurnTask('push', () => this.#deliverPush(notification(), vapid))
+	}
+
+	/** Bounded per request; reports the failures that the push helper itself only logs as warnings. */
+	async #deliverPush(
+		notification: PushNotification,
 		vapid: { publicKey?: string; privateKey?: string; subject?: string },
 	) {
 		const failures: unknown[] = []
@@ -3910,20 +3942,13 @@ export class HareChat extends VoiceThink<Env> {
 			}
 		}
 		try {
-			const { agentId, userId } = this.#identity()
-			const previewText = result.message.parts
-				.filter((part): part is { type: 'text'; text: string } => part.type === 'text')
-				.map((part) => part.text)
-				.join(' ')
 			const hareHosts = [this.env.HARE_WEB_ORIGIN, this.env.HARE_AGENTS_ORIGIN].filter(
 				(v): v is string => Boolean(v?.trim()),
 			)
 			await notifyUser({
 				db: createDb(this.env.DB),
-				userId,
-				title: this.#loaded?.def.name || 'Hare',
-				previewText,
-				url: `/chat/${encodeURIComponent(agentId)}`,
+				userId: this.#identity().userId,
+				...notification,
 				vapidPublicKey: vapid.publicKey!,
 				vapidPrivateKey: vapid.privateKey!,
 				vapidSubject: vapid.subject!,

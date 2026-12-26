@@ -60,14 +60,27 @@ const answer = <T>(result: T): WorkflowRpcResponse<T> => ({
 const isMissing = (error: unknown) =>
 	/not[_ ]found/i.test(error instanceof Error ? error.message : String(error))
 
+/** An approval step that has just begun to wait. */
+export interface ApprovalNeeded {
+	runId: string
+	workflow: string
+	message: string | null
+}
+
 export class MemberWorkflowRuns {
 	readonly #agent: Agent<Env>
 	readonly #env: Env
 	readonly #store: WorkflowRunStore
+	readonly #onApprovalNeeded: (approval: ApprovalNeeded) => void
 	/** Runs whose instance this object is creating right now. */
 	readonly #creating = new Map<string, Promise<unknown>>()
 
-	constructor(options: { agent: Agent<Env>; env: Env }) {
+	constructor(options: {
+		agent: Agent<Env>
+		env: Env
+		onApprovalNeeded: (approval: ApprovalNeeded) => void
+	}) {
+		this.#onApprovalNeeded = options.onApprovalNeeded
 		this.#agent = options.agent
 		this.#env = options.env
 		this.#store = new WorkflowRunStore(options.agent.sql.bind(options.agent) as Sql)
@@ -239,6 +252,14 @@ export class MemberWorkflowRuns {
 			return { state: 'ended', value: { ok: false, error: RUN_ENDED } }
 		if (step.endedAt !== null) return { state: 'ended', value: this.#valueOf(runId, stepId) }
 		this.#store.begin({ runId, stepId, status, text })
+		// A replay finds the step waiting already, so the member hears about it once.
+		if (step.type === 'approval' && step.status === 'pending' && status === 'waiting') {
+			try {
+				this.#onApprovalNeeded({ runId, workflow: run.workflow, message: text })
+			} catch (error) {
+				console.error('Telling the member about a workflow approval failed', error)
+			}
+		}
 		return { state: 'started' }
 	}
 
