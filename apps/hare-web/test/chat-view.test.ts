@@ -9,6 +9,8 @@ import {
 	codeRun,
 	connectionStatus,
 	decisionError,
+	estimateContextTokens,
+	groupMessageParts,
 	queuedIdsFromFrame,
 	recentWindow,
 	shownMessages,
@@ -261,5 +263,56 @@ describe('code runs', () => {
 		expect(decisionError({ status: 'error' })).toBe('The decision was not applied.')
 		expect(decisionError({ status: 'completed', result: 1 })).toBeNull()
 		expect(decisionError(undefined)).toBeNull()
+	})
+})
+
+describe('context tokens and activity grouping', () => {
+	it('estimates context tokens across text, reasoning, and tool parts', () => {
+		const messages = [
+			msg('u1', 'user', [{ type: 'text', text: '12345678' }]),
+			msg('a1', 'assistant', [
+				{ type: 'reasoning', text: '1234' },
+				{
+					type: 'tool-search',
+					toolCallId: 't1',
+					state: 'output-available',
+					input: { q: 'test' },
+					output: { ok: true },
+				} as UIMessage['parts'][number],
+			]),
+		]
+		expect(estimateContextTokens(messages)).toBeGreaterThan(3)
+		expect(estimateContextTokens([])).toBe(0)
+	})
+
+	it('groups consecutive reasoning and non-approval tools into activity blocks while keeping approvals standalone', () => {
+		const message = msg('a1', 'assistant', [
+			{ type: 'step-start' },
+			{ type: 'reasoning', text: 'thinking' },
+			{
+				type: 'tool-search',
+				toolCallId: 't1',
+				state: 'output-available',
+				input: {},
+				output: {},
+			} as UIMessage['parts'][number],
+			{
+				type: 'tool-write',
+				toolCallId: 't2',
+				state: 'approval-requested',
+				input: {},
+				approval: { id: 'appr_1' },
+			} as UIMessage['parts'][number],
+			{ type: 'source-url', sourceId: 's1', url: 'https://example.com', title: 'Example' },
+			{ type: 'text', text: 'Final answer' },
+		])
+		const blocks = groupMessageParts(message)
+		expect(blocks).toHaveLength(3)
+		expect(blocks[0]?.kind).toBe('activity')
+		if (blocks[0]?.kind === 'activity') {
+			expect(blocks[0].entries).toHaveLength(2)
+		}
+		expect(blocks[1]?.kind).toBe('part')
+		expect(blocks[2]?.kind).toBe('part')
 	})
 })

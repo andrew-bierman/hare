@@ -11,6 +11,7 @@ import { useAgentToolEvents } from 'agents/react'
 import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
 import {
 	CheckIcon,
+	ClockIcon,
 	CopyIcon,
 	FlagIcon,
 	Loader2Icon,
@@ -20,6 +21,7 @@ import {
 	TriangleAlertIcon,
 	Volume2Icon,
 	WifiOffIcon,
+	WrenchIcon,
 	XIcon,
 } from 'lucide-react'
 import { formatUtcDateTime, formatUtcTime, useHydrated } from '@/components/local-time'
@@ -36,6 +38,32 @@ import { toast } from 'sonner'
 import type { StickToBottomContext } from 'use-stick-to-bottom'
 import { useCopyToClipboard, useLocalStorage } from 'usehooks-ts'
 import {
+	Attachment,
+	AttachmentHoverCard,
+	AttachmentHoverCardContent,
+	AttachmentHoverCardTrigger,
+	AttachmentInfo,
+	AttachmentPreview,
+	AttachmentRemove,
+	Attachments,
+} from '@/components/ai-elements/attachments'
+import {
+	AudioPlayer,
+	AudioPlayerControlBar,
+	AudioPlayerDurationDisplay,
+	AudioPlayerElement,
+	AudioPlayerMuteButton,
+	AudioPlayerPlayButton,
+	AudioPlayerTimeDisplay,
+	AudioPlayerTimeRange,
+} from '@/components/ai-elements/audio-player'
+import {
+	ChainOfThought,
+	ChainOfThoughtContent,
+	ChainOfThoughtHeader,
+	ChainOfThoughtStep,
+} from '@/components/ai-elements/chain-of-thought'
+import {
 	Confirmation,
 	ConfirmationAccepted,
 	ConfirmationAction,
@@ -45,10 +73,26 @@ import {
 	ConfirmationTitle,
 } from '@/components/ai-elements/confirmation'
 import {
+	Context,
+	ContextContent,
+	ContextContentBody,
+	ContextContentFooter,
+	ContextContentHeader,
+	ContextModelInfo,
+	ContextTrigger,
+} from '@/components/ai-elements/context'
+import {
 	Conversation,
 	ConversationContent,
 	ConversationScrollButton,
 } from '@/components/ai-elements/conversation'
+import {
+	InlineCitation,
+	InlineCitationCard,
+	InlineCitationCardBody,
+	InlineCitationCardTrigger,
+	InlineCitationSource,
+} from '@/components/ai-elements/inline-citation'
 import {
 	Message,
 	MessageAction,
@@ -58,16 +102,37 @@ import {
 } from '@/components/ai-elements/message'
 import {
 	PromptInput,
+	PromptInputActionAddAttachments,
+	PromptInputActionMenu,
+	PromptInputActionMenuContent,
+	PromptInputActionMenuTrigger,
 	PromptInputButton,
 	PromptInputFooter,
+	PromptInputHeader,
 	PromptInputSubmit,
 	PromptInputTextarea,
+	PromptInputTools,
+	usePromptInputAttachments,
 } from '@/components/ai-elements/prompt-input'
+import {
+	Queue,
+	QueueItem,
+	QueueItemAction,
+	QueueItemActions,
+	QueueItemContent,
+	QueueItemIndicator,
+	QueueList,
+	QueueSection,
+	QueueSectionContent,
+	QueueSectionLabel,
+	QueueSectionTrigger,
+} from '@/components/ai-elements/queue'
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { Source, Sources, SourcesContent, SourcesTrigger } from '@/components/ai-elements/sources'
 import { SpeechInput } from '@/components/ai-elements/speech-input'
 import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion'
+import { Task, TaskContent, TaskItem, TaskTrigger } from '@/components/ai-elements/task'
 import {
 	Tool,
 	ToolContent,
@@ -96,6 +161,8 @@ import {
 	chatErrorText,
 	chatErrorVisibility,
 	codeRun,
+	estimateContextTokens,
+	groupMessageParts,
 	messageText,
 	queuedIdsFromFrame,
 	recentWindow,
@@ -216,7 +283,8 @@ export function Chat({
 		(toolCallId: string) => toolEvents.getRunsForToolCall(toolCallId),
 		[toolEvents],
 	)
-	const models = useHareSettings()?.models ?? []
+	const settings = useHareSettings()
+	const models = settings?.models ?? []
 	// The unsent message survives a reload, per member and agent: people can share a browser.
 	const draftKey = `hare:draft:${userId}:${agentId}`
 	const [input, setInput, clearInput] = useLocalStorage(draftKey, '')
@@ -288,6 +356,18 @@ export function Chat({
 	const answeredBy = turns?.[0]?.answeredBy
 	const charged = turns?.[0]?.costMicroUsd
 	const modelLabel = (id: string) => models.find((m) => m.id === id)?.label ?? id
+	const activeModelId = answeredBy ?? settings?.agent?.model
+	const activeModel = models.find((m) => m.id === activeModelId)
+	const contextWindow = activeModel?.contextWindow ?? null
+	const estimatedTokens = estimateContextTokens(recent)
+	const queuedMessages = shown.filter((m) => queued.has(m.id))
+	const cancelQueued = useMutation({
+		mutationFn: (messageId: string) => agent.stub.cancelQueued(messageId),
+		onSuccess: (cancelled) => {
+			if (!cancelled) toast.info('That message has already started')
+		},
+		onError: (err) => toast.error(err.message),
+	})
 	const retry = () => void regenerate()
 	const stop = () => void agent.stub.stopReply()
 
@@ -420,16 +500,63 @@ export function Chat({
 				<ConversationScrollButton />
 			</Conversation>
 			<ElicitationPrompts />
-			<div className="mx-auto w-full max-w-3xl px-4 pb-4">
+			<div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pb-4">
+				{queuedMessages.length > 0 && (
+					<Queue>
+						<QueueSection defaultOpen>
+							<QueueSectionTrigger>
+								<QueueSectionLabel
+									count={queuedMessages.length}
+									icon={<ClockIcon className="size-3.5" />}
+									label={queuedMessages.length === 1 ? 'queued message' : 'queued messages'}
+								/>
+							</QueueSectionTrigger>
+							<QueueSectionContent>
+								<QueueList>
+									{queuedMessages.map((qm) => (
+										<QueueItem key={qm.id}>
+											<div className="flex items-center gap-2">
+												<QueueItemIndicator />
+												<QueueItemContent>{messageText(qm) || 'Attachment'}</QueueItemContent>
+												<QueueItemActions>
+													<QueueItemAction
+														aria-label="Cancel queued message"
+														disabled={cancelQueued.isPending}
+														onClick={() => cancelQueued.mutate(qm.id)}
+													>
+														<XIcon className="size-3.5" />
+													</QueueItemAction>
+												</QueueItemActions>
+											</div>
+										</QueueItem>
+									))}
+								</QueueList>
+							</QueueSectionContent>
+						</QueueSection>
+					</Queue>
+				)}
+				{speech.speakingId && (
+					<div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-1.5 text-xs">
+						<div className="flex min-w-0 items-center gap-2">
+							<Volume2Icon className="size-3.5 shrink-0 text-primary" />
+							<span className="truncate text-muted-foreground">Reading reply aloud…</span>
+						</div>
+						<Button size="xs" variant="ghost" onClick={speech.stop} aria-label="Stop reading aloud">
+							<SquareIcon className="size-3" /> Stop
+						</Button>
+					</div>
+				)}
 				<PromptInput
-					onSubmit={({ text }) => {
+					multiple
+					onSubmit={({ text, files }) => {
 						const trimmed = text.trim()
-						if (!trimmed) return
+						if (!trimmed && files.length === 0) return
 						// Sending stays open mid-reply: the agent queues the message behind it (L6).
-						void sendMessage({ text: trimmed })
+						void sendMessage(files.length > 0 ? { text: trimmed || ' ', files } : { text: trimmed })
 						clearInput()
 					}}
 				>
+					<ComposerAttachmentsHeader />
 					<PromptInputTextarea
 						value={input}
 						onChange={(e) => setInput(e.target.value)}
@@ -443,21 +570,49 @@ export function Chat({
 						placeholder={`Message ${agentName}`}
 						aria-label="Message"
 					/>
-					<PromptInputFooter className="justify-end">
-						<SpeechInput
-							size="icon-sm"
-							aria-label="Dictate message"
-							onTranscriptionChange={(transcript) =>
-								setInput((prev) => joinTranscript(prev, transcript))
-							}
-						/>
-						{busy && (
-							// Stops the reply in progress only; queued messages keep their turns.
-							<PromptInputButton onClick={stop}>
-								<SquareIcon /> Stop <Kbd className="hidden sm:inline-flex">Esc</Kbd>
-							</PromptInputButton>
-						)}
-						<PromptInputSubmit disabled={!input.trim() || !connected} />
+					<PromptInputFooter className="justify-between">
+						<PromptInputTools>
+							<PromptInputActionMenu>
+								<PromptInputActionMenuTrigger tooltip="Add attachments" />
+								<PromptInputActionMenuContent>
+									<PromptInputActionAddAttachments />
+								</PromptInputActionMenuContent>
+							</PromptInputActionMenu>
+							{contextWindow !== null && contextWindow > 0 && (
+								<Context
+									usedTokens={estimatedTokens}
+									maxTokens={contextWindow}
+									modelLabel={modelLabel(activeModelId ?? '')}
+									costMicroUsd={charged}
+									compactAfterTokens={settings?.agent?.compaction?.compactAfterTokens ?? null}
+								>
+									<ContextTrigger />
+									<ContextContent>
+										<ContextContentHeader />
+										<ContextContentBody>
+											<ContextModelInfo />
+										</ContextContentBody>
+										<ContextContentFooter />
+									</ContextContent>
+								</Context>
+							)}
+						</PromptInputTools>
+						<div className="flex items-center gap-1">
+							<SpeechInput
+								size="icon-sm"
+								aria-label="Dictate message"
+								onTranscriptionChange={(transcript) =>
+									setInput((prev) => joinTranscript(prev, transcript))
+								}
+							/>
+							{busy && (
+								// Stops the reply in progress only; queued messages keep their turns.
+								<PromptInputButton onClick={stop}>
+									<SquareIcon /> Stop <Kbd className="hidden sm:inline-flex">Esc</Kbd>
+								</PromptInputButton>
+							)}
+							<ComposerSubmitButton hasText={Boolean(input.trim())} connected={connected} />
+						</div>
 					</PromptInputFooter>
 				</PromptInput>
 			</div>
@@ -513,7 +668,7 @@ function useReadAloud() {
 
 	useEffect(() => stop, [stop])
 
-	return { supported, speakingId, toggle }
+	return { supported, speakingId, toggle, stop }
 }
 
 /** Ids of the messages waiting behind the reply in progress, as the agent's message frames name them. */
@@ -544,6 +699,33 @@ function useMessageTimes(shown: readonly UIMessage[], busy: boolean) {
 
 function Note({ children }: { children: React.ReactNode }) {
 	return <p className="text-center text-muted-foreground text-xs">{children}</p>
+}
+
+function ComposerAttachmentsHeader() {
+	const attachments = usePromptInputAttachments()
+	if (attachments.files.length === 0) return null
+	return (
+		<PromptInputHeader>
+			<Attachments variant="inline">
+				{attachments.files.map((attachment) => (
+					<Attachment
+						key={attachment.id}
+						data={attachment}
+						onRemove={() => attachments.remove(attachment.id)}
+					>
+						<AttachmentPreview />
+						<AttachmentInfo />
+						<AttachmentRemove />
+					</Attachment>
+				))}
+			</Attachments>
+		</PromptInputHeader>
+	)
+}
+
+function ComposerSubmitButton({ hasText, connected }: { hasText: boolean; connected: boolean }) {
+	const attachments = usePromptInputAttachments()
+	return <PromptInputSubmit disabled={(!hasText && attachments.files.length === 0) || !connected} />
 }
 
 /** A turn: text, the model's reasoning, its tool calls, and a line for any part the chat does not know. */
@@ -589,16 +771,144 @@ function ChatMessage({
 	const sourceParts =
 		message.role === 'assistant'
 			? message.parts.filter(
-					(part): part is Extract<typeof part, { type: 'source-url' }> =>
-						part.type === 'source-url',
+					(part): part is Extract<typeof part, { type: 'source-url' | 'source-document' }> =>
+						part.type === 'source-url' || part.type === 'source-document',
 				)
 			: []
+	const displayBlocks = groupMessageParts(message)
+
+	const renderToolPart = (
+		part: Extract<UIMessage['parts'][number], { toolCallId: string }>,
+		key: string,
+	) => {
+		const title = part.type === 'dynamic-tool' ? toolTitle(part.toolName) : toolTitle(part.type)
+		const approval = part.approval
+		const runs = getRunsForToolCall(part.toolCallId)
+		const code = codeRun(part)
+		const badge = toolBadgeState(part)
+		return (
+			<ToolCard
+				key={key}
+				needsAttention={
+					part.state === 'approval-requested' || runs.some((r) => r.status === 'running')
+				}
+			>
+				{part.type === 'dynamic-tool' ? (
+					<ToolHeader type={part.type} state={badge} toolName={part.toolName} title={title} />
+				) : (
+					<ToolHeader type={part.type} state={badge} title={title} />
+				)}
+				{code?.status === 'paused' && <PausedCodeRun executionId={code.executionId} />}
+				<ToolContent>
+					<ToolInput input={part.input} />
+					{runs.map((run) => (
+						<SubAgentRunRow key={run.runId} run={run} />
+					))}
+					{approval && (
+						<Confirmation approval={approval} state={part.state}>
+							<ConfirmationTitle>
+								<ConfirmationRequest>Allow {title} to run?</ConfirmationRequest>
+								<ConfirmationAccepted>Approved</ConfirmationAccepted>
+								<ConfirmationRejected>Denied</ConfirmationRejected>
+							</ConfirmationTitle>
+							<ConfirmationActions>
+								<ConfirmationAction
+									variant="outline"
+									onClick={() => onApprovalResponse({ id: approval.id, approved: false })}
+								>
+									Deny
+								</ConfirmationAction>
+								<ConfirmationAction
+									variant="default"
+									onClick={() => onApprovalResponse({ id: approval.id, approved: true })}
+								>
+									Approve
+								</ConfirmationAction>
+							</ConfirmationActions>
+						</Confirmation>
+					)}
+					{code?.status !== 'paused' && (
+						<ToolOutput output={part.output} errorText={part.errorText} />
+					)}
+				</ToolContent>
+			</ToolCard>
+		)
+	}
+
 	return (
 		<Message from={message.role}>
 			<MessageContent>
-				{message.parts.map((part, i) => {
-					const key = `${message.id}-${i}`
-					if (part.type === 'source-url') return null
+				{displayBlocks.map((block) => {
+					if (block.kind === 'activity') {
+						const reasoningCount = block.entries.filter((e) => isReasoningUIPart(e.part)).length
+						const toolCount = block.entries.filter((e) => isToolUIPart(e.part)).length
+						const hasRunning = block.entries.some(
+							(e) =>
+								(isReasoningUIPart(e.part) && streaming && e.index === message.parts.length - 1) ||
+								(isToolUIPart(e.part) &&
+									getRunsForToolCall(e.part.toolCallId).some((r) => r.status === 'running')),
+						)
+						const summaryParts = [
+							reasoningCount > 0 ? (hasRunning ? 'Thinking' : 'Reasoning') : null,
+							toolCount > 0 ? `${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}` : null,
+						].filter(Boolean)
+						const headerLabel = summaryParts.join(' · ') || 'Activity'
+						return (
+							<ChainOfThought key={block.id} defaultOpen={hasRunning}>
+								<ChainOfThoughtHeader>{headerLabel}</ChainOfThoughtHeader>
+								<ChainOfThoughtContent>
+									{block.entries.map(({ part, index }) => {
+										const key = `${message.id}-${index}`
+										if (isReasoningUIPart(part)) {
+											return (
+												<Reasoning
+													key={key}
+													isStreaming={streaming && index === message.parts.length - 1}
+												>
+													<ReasoningTrigger />
+													<ReasoningContent>{part.text}</ReasoningContent>
+												</Reasoning>
+											)
+										}
+										if (isToolUIPart(part)) {
+											return (
+												<ChainOfThoughtStep
+													key={key}
+													icon={WrenchIcon}
+													label={renderToolPart(part, key)}
+													status={
+														part.state === 'output-available' || part.state === 'output-error'
+															? 'complete'
+															: 'active'
+													}
+												/>
+											)
+										}
+										if (part.type === 'data-agent-progress') {
+											const data = (
+												part as { data?: { message?: string; phase?: string; fraction?: number } }
+											).data
+											const text =
+												[
+													data?.phase,
+													data?.message,
+													typeof data?.fraction === 'number'
+														? `${Math.round(data.fraction * 100)}%`
+														: undefined,
+												]
+													.filter(Boolean)
+													.join(' · ') || 'Working…'
+											return <ChainOfThoughtStep key={key} label={text} status="active" />
+										}
+										return null
+									})}
+								</ChainOfThoughtContent>
+							</ChainOfThought>
+						)
+					}
+
+					const { part, index } = block.entry
+					const key = `${message.id}-${index}`
 					if (part.type === 'text') {
 						return message.role === 'user' ? (
 							<p key={key} className="whitespace-pre-wrap break-words">
@@ -608,96 +918,49 @@ function ChatMessage({
 							<MessageResponse key={key}>{part.text}</MessageResponse>
 						)
 					}
-					if (isReasoningUIPart(part)) {
+					if (part.type === 'file') {
+						if (part.mediaType?.startsWith('audio/') && part.url) {
+							return (
+								<AudioPlayer key={key} className="max-w-sm">
+									<AudioPlayerElement src={part.url} />
+									<AudioPlayerControlBar>
+										<AudioPlayerPlayButton />
+										<AudioPlayerTimeDisplay />
+										<AudioPlayerTimeRange />
+										<AudioPlayerDurationDisplay />
+										<AudioPlayerMuteButton />
+									</AudioPlayerControlBar>
+								</AudioPlayer>
+							)
+						}
+						const attachment = { ...part, id: key }
 						return (
-							<Reasoning key={key} isStreaming={streaming && i === message.parts.length - 1}>
-								<ReasoningTrigger />
-								<ReasoningContent>{part.text}</ReasoningContent>
-							</Reasoning>
+							<Attachments key={key} variant="inline">
+								<AttachmentHoverCard>
+									<AttachmentHoverCardTrigger asChild>
+										<a href={part.url} target="_blank" rel="noreferrer" className="no-underline">
+											<Attachment data={attachment}>
+												<AttachmentPreview />
+												<AttachmentInfo showMediaType />
+											</Attachment>
+										</a>
+									</AttachmentHoverCardTrigger>
+									{part.mediaType?.startsWith('image/') && part.url && (
+										<AttachmentHoverCardContent>
+											<img
+												alt={part.filename ?? 'Attachment'}
+												className="max-h-48 rounded object-contain"
+												src={part.url}
+											/>
+										</AttachmentHoverCardContent>
+									)}
+								</AttachmentHoverCard>
+							</Attachments>
 						)
 					}
 					if (isToolUIPart(part)) {
-						const title =
-							part.type === 'dynamic-tool' ? toolTitle(part.toolName) : toolTitle(part.type)
-						const approval = part.approval
-						const runs = getRunsForToolCall(part.toolCallId)
-						const code = codeRun(part)
-						const badge = toolBadgeState(part)
-						return (
-							<ToolCard
-								key={key}
-								needsAttention={
-									part.state === 'approval-requested' || runs.some((r) => r.status === 'running')
-								}
-							>
-								{part.type === 'dynamic-tool' ? (
-									<ToolHeader
-										type={part.type}
-										state={badge}
-										toolName={part.toolName}
-										title={title}
-									/>
-								) : (
-									<ToolHeader type={part.type} state={badge} title={title} />
-								)}
-								{code?.status === 'paused' && <PausedCodeRun executionId={code.executionId} />}
-								<ToolContent>
-									<ToolInput input={part.input} />
-									{runs.map((run) => (
-										<SubAgentRunRow key={run.runId} run={run} />
-									))}
-									{approval && (
-										<Confirmation approval={approval} state={part.state}>
-											<ConfirmationTitle>
-												<ConfirmationRequest>Allow {title} to run?</ConfirmationRequest>
-												<ConfirmationAccepted>Approved</ConfirmationAccepted>
-												<ConfirmationRejected>Denied</ConfirmationRejected>
-											</ConfirmationTitle>
-											<ConfirmationActions>
-												<ConfirmationAction
-													variant="outline"
-													onClick={() => onApprovalResponse({ id: approval.id, approved: false })}
-												>
-													Deny
-												</ConfirmationAction>
-												<ConfirmationAction
-													variant="default"
-													onClick={() => onApprovalResponse({ id: approval.id, approved: true })}
-												>
-													Approve
-												</ConfirmationAction>
-											</ConfirmationActions>
-										</Confirmation>
-									)}
-									{code?.status !== 'paused' && (
-										<ToolOutput output={part.output} errorText={part.errorText} />
-									)}
-								</ToolContent>
-							</ToolCard>
-						)
+						return renderToolPart(part, key)
 					}
-					if (part.type === 'data-agent-progress') {
-						const data = (
-							part as { data?: { message?: string; phase?: string; fraction?: number } }
-						).data
-						return (
-							<div key={key} className="flex items-center gap-2 text-muted-foreground text-xs">
-								<Spinner className="size-3" />
-								<span>
-									{[
-										data?.phase,
-										data?.message,
-										typeof data?.fraction === 'number'
-											? `${Math.round(data.fraction * 100)}%`
-											: undefined,
-									]
-										.filter(Boolean)
-										.join(' · ') || 'Working…'}
-								</span>
-							</div>
-						)
-					}
-					if (part.type === 'step-start') return null
 					return (
 						<p key={key} className="text-muted-foreground text-xs">
 							Not shown here: {part.type}
@@ -705,18 +968,42 @@ function ChatMessage({
 					)
 				})}
 				{sourceParts.length > 0 && (
-					<Sources className="mt-2 mb-0">
-						<SourcesTrigger count={sourceParts.length} />
-						<SourcesContent>
-							{sourceParts.map((part, index) => (
-								<Source
-									key={`${message.id}-source-${part.sourceId || index}`}
-									href={part.url}
-									title={part.title ?? part.url}
-								/>
-							))}
-						</SourcesContent>
-					</Sources>
+					<div className="mt-2 space-y-2">
+						<div className="flex flex-wrap items-center gap-1">
+							{sourceParts.map((part, index) => {
+								const url = part.type === 'source-url' ? part.url : undefined
+								const title = part.title ?? url ?? 'Source'
+								if (!url) return null
+								return (
+									<InlineCitation key={`${message.id}-cite-${part.sourceId || index}`}>
+										<InlineCitationCard>
+											<InlineCitationCardTrigger sources={[url]} />
+											<InlineCitationCardBody>
+												<div className="p-3">
+													<InlineCitationSource title={title} url={url} />
+												</div>
+											</InlineCitationCardBody>
+										</InlineCitationCard>
+									</InlineCitation>
+								)
+							})}
+						</div>
+						<Sources className="mb-0">
+							<SourcesTrigger count={sourceParts.length} />
+							<SourcesContent>
+								{sourceParts.map((part, index) => {
+									const url = part.type === 'source-url' ? part.url : undefined
+									return (
+										<Source
+											key={`${message.id}-source-${part.sourceId || index}`}
+											href={url}
+											title={part.title ?? url ?? 'Source'}
+										/>
+									)
+								})}
+							</SourcesContent>
+						</Sources>
+					</div>
 				)}
 			</MessageContent>
 			{queued && <QueuedNote messageId={message.id} />}
@@ -782,25 +1069,31 @@ function SubAgentRunRow({ run }: { run: AgentToolRun }) {
 		.filter(Boolean)
 		.join(' · ')
 	return (
-		<div className="space-y-1 border-t pt-2 text-xs">
-			<div className="flex items-center gap-2">
-				<span className="font-medium">{name}</span>
-				<Badge
-					variant={
-						run.status === 'error' || run.status === 'interrupted' ? 'destructive' : 'secondary'
-					}
-				>
-					{run.status === 'running' && <Spinner className="mr-1 size-3" />}
-					{run.status}
-					{run.reason ? ` (${run.reason})` : ''}
-				</Badge>
-			</div>
-			{progressText && <p className="text-muted-foreground">{progressText}</p>}
-			{run.error && <p className="break-words text-destructive">{run.error}</p>}
-			{run.status === 'completed' && run.summary && (
-				<p className="whitespace-pre-wrap break-words text-muted-foreground">{run.summary}</p>
-			)}
-		</div>
+		<Task defaultOpen={run.status === 'running' || Boolean(run.error)} className="border-t pt-2">
+			<TaskTrigger title={name}>
+				<div className="flex w-full cursor-pointer items-center gap-2 text-xs">
+					<span className="font-medium">{name}</span>
+					<Badge
+						variant={
+							run.status === 'error' || run.status === 'interrupted' ? 'destructive' : 'secondary'
+						}
+					>
+						{run.status === 'running' && <Spinner className="mr-1 size-3" />}
+						{run.status}
+						{run.reason ? ` (${run.reason})` : ''}
+					</Badge>
+				</div>
+			</TaskTrigger>
+			<TaskContent className="mt-1">
+				{progressText && <TaskItem className="text-xs">{progressText}</TaskItem>}
+				{run.error && (
+					<TaskItem className="break-words text-destructive text-xs">{run.error}</TaskItem>
+				)}
+				{run.status === 'completed' && run.summary && (
+					<TaskItem className="whitespace-pre-wrap break-words text-xs">{run.summary}</TaskItem>
+				)}
+			</TaskContent>
+		</Task>
 	)
 }
 

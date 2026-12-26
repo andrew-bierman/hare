@@ -52,6 +52,10 @@ public final class ChatSession {
 	public private(set) var times: [String: Date] = [:]
 	/// Whether the agent takes calls: voice on in its definition and for the org (`getSettings`).
 	public private(set) var voiceEnabled = false
+	/// Active model label, context window capacity, and auto-compact threshold (`getSettings`).
+	public private(set) var modelLabel: String?
+	public private(set) var contextWindow: Int?
+	public private(set) var compactAfterTokens: Int?
 	/// This member's connection state to each MCP server in the definition (`getMcpStatus` and broadcasts).
 	public private(set) var mcpServers: [McpServerStatus] = []
 	/// The servers this member has to sign in to, retry or fix before the agent can use them.
@@ -368,6 +372,16 @@ public final class ChatSession {
 	private func loadSettings() async {
 		guard let settings = try? await call("getSettings") else { return }
 		voiceEnabled = settings["agent"]?["voiceEnabled"]?.bool ?? false
+		let modelId = settings["agent"]?["model"]?.string
+		if let models = settings["models"]?.array,
+			let active = models.first(where: { $0["id"]?.string == modelId })
+		{
+			modelLabel = active["label"]?.string ?? modelId
+			contextWindow = active["contextWindow"]?.number.map(Int.init)
+		} else {
+			modelLabel = modelId
+		}
+		compactAfterTokens = settings["agent"]?["compaction"]?["compactAfterTokens"]?.number.map(Int.init)
 	}
 
 	/// Rereads the definition's MCP servers, such as after its settings are saved: broadcasts only update

@@ -12,6 +12,7 @@ import { PlayIcon } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { MessageResponse } from '@/components/ai-elements/message'
+import { Task, TaskContent, TaskItem, TaskTrigger } from '@/components/ai-elements/task'
 import { ConfirmButton } from '@/components/confirm-button'
 import { LoadError } from '@/components/load-error'
 import { LocalDateTime } from '@/components/local-time'
@@ -283,23 +284,35 @@ export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) 
 
 function RunStep({ step }: { step: WorkflowStepRunView }) {
 	return (
-		<li className="flex min-w-0 flex-col gap-2 border-l-2 pl-3" aria-label={`Step ${step.id}`}>
-			<div className="flex flex-wrap items-center gap-2">
-				<span className="break-all font-medium text-sm">{step.id}</span>
-				<Badge variant={step.status === 'failed' ? 'destructive' : 'outline'}>
-					{step.status === 'running' && <Spinner aria-hidden="true" />}
-					{stepStatusLabel(step)}
-				</Badge>
-				{step.costMicroUsd > 0 && (
-					<span className="text-muted-foreground text-xs">{formatMicroUsd(step.costMicroUsd)}</span>
-				)}
-			</div>
-			{step.error && <p className="break-words text-destructive text-sm">{step.error}</p>}
-			{step.text && !isAwaitingApproval(step) && (
-				<div className="min-w-0 break-words text-sm">
-					<MessageResponse>{step.text}</MessageResponse>
-				</div>
-			)}
+		<li aria-label={`Step ${step.id}`}>
+			<Task
+				defaultOpen={step.status === 'running' || step.status === 'failed' || Boolean(step.text)}
+			>
+				<TaskTrigger title={step.id}>
+					<div className="flex min-w-0 cursor-pointer flex-wrap items-center gap-2">
+						<span className="break-all font-medium text-sm">{step.id}</span>
+						<Badge variant={step.status === 'failed' ? 'destructive' : 'outline'}>
+							{step.status === 'running' && <Spinner aria-hidden="true" />}
+							{stepStatusLabel(step)}
+						</Badge>
+						{step.costMicroUsd > 0 && (
+							<span className="text-muted-foreground text-xs">
+								{formatMicroUsd(step.costMicroUsd)}
+							</span>
+						)}
+					</div>
+				</TaskTrigger>
+				<TaskContent className="mt-2">
+					{step.error && (
+						<TaskItem className="break-words text-destructive text-sm">{step.error}</TaskItem>
+					)}
+					{step.text && !isAwaitingApproval(step) && (
+						<TaskItem className="min-w-0 break-words text-sm text-foreground">
+							<MessageResponse>{step.text}</MessageResponse>
+						</TaskItem>
+					)}
+				</TaskContent>
+			</Task>
 		</li>
 	)
 }
