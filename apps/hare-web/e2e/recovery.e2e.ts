@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, openSidebar, test } from './fixtures'
+import { createAgent, expect, openSidebar, test } from './fixtures'
 import { adminMember } from './seed'
 
 // The failures under test are 500 answers, which the browser logs as errors.
@@ -107,8 +107,70 @@ test('Try again recovers from: Could not load agents', async ({ page, isMobile, 
 		open: async () => {
 			await openSidebar(page, isMobile)
 			await page.getByRole('link', { name: 'Agents', exact: true }).click()
+			// The sidebar stays open over the page on phones.
+			if (isMobile) await page.keyboard.press('Escape')
 		},
 	})
+})
+
+test('a refetch after a failed agent list keeps the open chat', async ({ page, member: _ }) => {
+	const agentId = await createAgent(page)
+	const { recover } = await failing(page, /\/orgs\/[^/]+\/agents$/)
+	await page.goto(`/chat/${agentId}`)
+	const message = page.getByRole('textbox', { name: 'Message' })
+	await message.fill('half a thought')
+	// Coming back to the tab asks for the list again.
+	const refetched = page.waitForResponse(
+		(response) => /\/agents$/.test(new URL(response.url()).pathname) && response.ok(),
+	)
+	recover()
+	await expect(async () => {
+		await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+		await expect(page.getByRole('heading', { level: 1, name: 'Assistant' })).toBeVisible({
+			timeout: 2_000,
+		})
+	}).toPass()
+	await refetched
+	await expect(message).toHaveValue('half a thought')
+})
+
+test('Try again recovers the parts of a page that load by themselves', async ({
+	page,
+	member: _,
+}) => {
+	const agentId = await createAgent(page)
+	const parts = [
+		{
+			path: '/usage',
+			api: /\/provider-keys$/,
+			title: 'Could not load provider keys',
+			shows: 'No provider keys yet.',
+		},
+		{
+			path: '/account',
+			api: /\/list-accounts$/,
+			title: 'Could not load linked accounts',
+			shows: 'Sign-in methods connected to your account.',
+		},
+		{
+			path: `/settings/${agentId}`,
+			tab: 'Automations',
+			api: /\/webhook$/,
+			title: 'Could not load webhook settings',
+			shows: 'No webhook endpoint is configured for this agent.',
+		},
+	]
+	for (const target of parts) {
+		await recovers({
+			page,
+			target,
+			open: async () => {
+				await page.goto(target.path)
+				if (target.tab) await page.getByRole('tab', { name: target.tab }).click()
+			},
+		})
+		await page.unrouteAll()
+	}
 })
 
 test('an invite link the browser will not copy is shown to copy by hand', async ({

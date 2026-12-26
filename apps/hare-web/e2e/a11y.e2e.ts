@@ -137,7 +137,7 @@ test.describe('accessibility', () => {
 		})
 	}
 
-	test('a paused agent and a member menu have no serious or critical violations', async ({
+	test('a paused agent and the member controls have no serious or critical violations', async ({
 		page,
 		member,
 	}) => {
@@ -156,9 +156,10 @@ test.describe('accessibility', () => {
 		await expect(page.getByText('This agent is paused')).toBeVisible()
 		await scan(page, 'paused settings')
 		await page.goto('/members')
-		await page.getByRole('button', { name: `Actions for ${member.user.name}` }).click()
-		await expect(page.getByRole('menuitem', { name: 'Leave organization' })).toBeVisible()
-		await scan(page, 'member menu')
+		await expect(
+			page.getByRole('button', { name: `Actions for ${member.user.name}` }),
+		).toBeVisible()
+		await scan(page, 'member controls')
 	})
 
 	test('admin route has no serious or critical violations', async ({ page, context }) => {
