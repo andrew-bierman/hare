@@ -9,16 +9,13 @@ import {
 } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
 
-export function LoadError({
-	title,
-	query,
-}: {
-	title: string
-	query: { error: unknown; isFetching: boolean; refetch: () => unknown }
-}) {
+/** The part of a query that its load error needs. */
+export type FailedQuery = { error: unknown; isFetching: boolean; refetch: () => unknown }
+
+export function LoadError({ title, query }: { title: string; query: FailedQuery }) {
 	const { error, isFetching, refetch } = query
 	return (
-		<Empty>
+		<Empty role="alert">
 			<EmptyHeader>
 				<EmptyTitle>{title}</EmptyTitle>
 				<EmptyDescription>
@@ -26,7 +23,12 @@ export function LoadError({
 				</EmptyDescription>
 			</EmptyHeader>
 			<EmptyContent>
-				<Button variant="outline" disabled={isFetching} onClick={() => void refetch()}>
+				<Button
+					type="button"
+					variant="outline"
+					disabled={isFetching}
+					onClick={() => void refetch()}
+				>
 					{isFetching && <Spinner />}
 					Try again
 				</Button>

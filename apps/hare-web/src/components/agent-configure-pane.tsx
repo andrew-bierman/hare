@@ -4,16 +4,10 @@ import type { AgentDefinition } from '@hare/definition'
 import type { SetupStep } from '@hare/templates'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
-import {
-	CheckCircle2Icon,
-	ChevronDownIcon,
-	CircleIcon,
-	SettingsIcon,
-	TriangleAlertIcon,
-} from 'lucide-react'
+import { CheckCircle2Icon, ChevronDownIcon, CircleIcon, SettingsIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AgentSettingsForm } from '@/components/agent-settings'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { LoadError } from '@/components/load-error'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -44,7 +38,8 @@ export function AgentConfigurePane({
 }) {
 	const { session } = useRouteContext({ from: '/_app' })
 	const orgId = session.session.activeOrganizationId ?? ''
-	const { data, isPending, isError, error } = useQuery(agentSettingsQuery(orgId, agentId))
+	const settings = useQuery(agentSettingsQuery(orgId, agentId))
+	const { data, isPending, isError } = settings
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
@@ -64,12 +59,7 @@ export function AgentConfigurePane({
 							<Skeleton className="h-64 w-full" />
 						</div>
 					) : isError ? (
-						<Alert variant="destructive">
-							<TriangleAlertIcon />
-							<AlertDescription>
-								Could not load settings: {error instanceof Error ? error.message : String(error)}
-							</AlertDescription>
-						</Alert>
+						<LoadError title="Could not load settings" query={settings} />
 					) : (
 						<>
 							{data.setup.length > 0 && (

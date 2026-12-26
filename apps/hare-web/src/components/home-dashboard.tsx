@@ -14,10 +14,10 @@ import {
 	Triggers,
 } from '@/components/activity-cards'
 import { DailyBarChart } from '@/components/daily-bar-chart'
+import { LoadError } from '@/components/load-error'
 import { NewAgentDialog } from '@/components/new-agent-dialog'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import {
 	Empty,
 	EmptyContent,
@@ -65,17 +65,7 @@ export function HomeDashboard({ orgId }: { orgId: string }) {
 			</SiteHeader>
 			<div className="@container/main flex flex-1 flex-col gap-4 p-4 lg:gap-6 lg:p-6">
 				{agents.error ? (
-					<Empty>
-						<EmptyHeader>
-							<EmptyTitle>Could not load dashboard</EmptyTitle>
-							<EmptyDescription>{agents.error.message}</EmptyDescription>
-						</EmptyHeader>
-						<EmptyContent>
-							<Button variant="outline" onClick={() => void agents.refetch()}>
-								Try again
-							</Button>
-						</EmptyContent>
-					</Empty>
+					<LoadError title="Could not load dashboard" query={agents} />
 				) : !agents.data ? (
 					<Skeleton className="h-40 w-full" />
 				) : agents.data.agents.length === 0 ? (
@@ -118,26 +108,15 @@ export function HomeDashboard({ orgId }: { orgId: string }) {
 
 function ActivityOverview({ orgId }: { orgId: string }) {
 	const [days, setDays] = useState<ActivityRange>(7)
-	const { data, error, refetch } = useQuery({
+	const activity = useQuery({
 		...activityQuery(orgId, days),
 		placeholderData: keepPreviousData,
 	})
+	const { data, error } = activity
 
 	if (!data) {
 		if (!error) return <Skeleton className="h-64 w-full" />
-		return (
-			<Empty className="border border-dashed">
-				<EmptyHeader>
-					<EmptyTitle>Could not load activity</EmptyTitle>
-					<EmptyDescription>{error.message}</EmptyDescription>
-				</EmptyHeader>
-				<EmptyContent>
-					<Button variant="outline" onClick={() => void refetch()}>
-						Try again
-					</Button>
-				</EmptyContent>
-			</Empty>
-		)
+		return <LoadError title="Could not load activity" query={activity} />
 	}
 
 	if (data.live.length === 0 && data.recent.length === 0 && data.triggers.length === 0) {

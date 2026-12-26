@@ -3,6 +3,7 @@
 import { AppleIcon, Link2Icon, MailIcon, Trash2Icon, UnlinkIcon } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { LocalDateTime } from '@/components/local-time'
+import { LoadError } from '@/components/load-error'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -70,11 +71,13 @@ export function LinkedAccounts({
 }) {
 	const [accounts, setAccounts] = useState<LinkedAccount[] | null>(null)
 	const [loadError, setLoadError] = useState<string | null>(null)
+	const [loading, setLoading] = useState(true)
 	const [actionError, setActionError] = useState<string | null>(null)
 	const [linking, setLinking] = useState<LinkableProvider | null>(null)
 	const [unlinking, setUnlinking] = useState<string | null>(null)
 
 	const loadAccounts = useCallback(async () => {
+		setLoading(true)
 		try {
 			const result = await authClient.listAccounts()
 			if (result.error) {
@@ -85,6 +88,8 @@ export function LinkedAccounts({
 			setAccounts(Array.isArray(result.data) ? result.data : [])
 		} catch (error) {
 			setLoadError(error instanceof Error ? error.message : 'Could not load linked accounts.')
+		} finally {
+			setLoading(false)
 		}
 	}, [])
 
@@ -161,10 +166,10 @@ export function LinkedAccounts({
 			</div>
 
 			{loadError ? (
-				<Alert variant="destructive">
-					<AlertTitle>Could not load linked accounts</AlertTitle>
-					<AlertDescription>{loadError}</AlertDescription>
-				</Alert>
+				<LoadError
+					title="Could not load linked accounts"
+					query={{ error: new Error(loadError), isFetching: loading, refetch: loadAccounts }}
+				/>
 			) : accounts === null ? (
 				<div className="space-y-3">
 					<Skeleton className="h-16 w-full" />
