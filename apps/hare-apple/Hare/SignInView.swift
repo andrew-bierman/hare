@@ -47,6 +47,7 @@ struct SignInView: View {
 					}
 				}
 				.buttonStyle(.borderedProminent)
+				.controlSize(.large)
 				.disabled(model.isSigningIn)
 			}
 			VStack(spacing: 6) {
