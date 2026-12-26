@@ -74,9 +74,10 @@ export const orgProviderKeysQuery = (orgId: string) =>
 		enabled: Boolean(orgId),
 	})
 
+/** Wrapped in an object: awaiting a treaty proxy itself would call its `.then` as a route and never settle. */
 async function providerKeyTarget(orgId: string, provider: string) {
 	const { v1 } = await apiClient()
-	return v1.orgs({ orgId })['provider-keys']({ provider })
+	return { target: v1.orgs({ orgId })['provider-keys']({ provider }) }
 }
 
 /** The model list is live but slow to change; a provider that has none is not asked again and again. */
@@ -86,7 +87,10 @@ const PROVIDER_MODELS_STALE_MS = 10 * 60_000
 export const orgProviderModelsQuery = (orgId: string, provider: string) =>
 	queryOptions({
 		queryKey: [...orgProviderKeysQueryKey(orgId), provider, 'models'] as const,
-		queryFn: async () => unwrap(await (await providerKeyTarget(orgId, provider)).models.get()),
+		queryFn: async () => {
+			const { target } = await providerKeyTarget(orgId, provider)
+			return unwrap(await target.models.get())
+		},
 		staleTime: PROVIDER_MODELS_STALE_MS,
 		retry: false,
 	})
@@ -104,14 +108,16 @@ export async function addOrgProviderKey(
 	orgId: string,
 	{ provider, ...body }: ByokKeyRequest,
 ): Promise<OrgProviderKeyMetadata> {
-	return unwrap(await (await providerKeyTarget(orgId, provider)).put(body))
+	const { target } = await providerKeyTarget(orgId, provider)
+	return unwrap(await target.put(body))
 }
 
 export async function rotateOrgProviderKey(
 	orgId: string,
 	{ provider, ...body }: ByokKeyRequest,
 ): Promise<OrgProviderKeyMetadata> {
-	return unwrap(await (await providerKeyTarget(orgId, provider)).rotate.post(body))
+	const { target } = await providerKeyTarget(orgId, provider)
+	return unwrap(await target.rotate.post(body))
 }
 
 /** Tests a key that is not saved yet. Nothing is stored. */
@@ -119,14 +125,15 @@ export async function checkProviderConnection(
 	orgId: string,
 	{ provider, ...body }: ByokKeyRequest,
 ): Promise<ByokKeyTestResult> {
-	return unwrap(await (await providerKeyTarget(orgId, provider)).check.post(body))
+	const { target } = await providerKeyTarget(orgId, provider)
+	return unwrap(await target.check.post(body))
 }
 
 export async function testOrgProviderKey(
 	orgId: string,
 	provider: string,
 ): Promise<ByokKeyTestResult> {
-	const target = await providerKeyTarget(orgId, provider)
+	const { target } = await providerKeyTarget(orgId, provider)
 	return unwrap(await target.test.post())
 }
 
@@ -134,6 +141,6 @@ export async function deleteOrgProviderKey(
 	orgId: string,
 	provider: string,
 ): Promise<{ provider: string; deleted: boolean }> {
-	const target = await providerKeyTarget(orgId, provider)
+	const { target } = await providerKeyTarget(orgId, provider)
 	return unwrap(await target.delete())
 }
