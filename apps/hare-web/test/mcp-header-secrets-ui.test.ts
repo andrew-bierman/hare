@@ -7,7 +7,7 @@ import {
 	AddMcpServer,
 	McpTransportSelectView,
 	newMcpServer,
-} from '../src/components/agent-settings'
+} from '../src/components/agent-settings/mcp-section'
 import {
 	afterMcpSecretSaved,
 	headerSecretProblems,

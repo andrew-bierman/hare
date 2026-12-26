@@ -3,7 +3,7 @@ import { GEMINI_LIVE_STT_MODEL_ID } from '@hare/kit/browser'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ModelPicker, VoiceModelField } from '../src/components/agent-settings'
+import { ModelPicker, VoiceModelField } from '../src/components/agent-settings/model-pickers'
 import {
 	BYOK_GATEWAY_PRESETS,
 	byokCredentialCount,

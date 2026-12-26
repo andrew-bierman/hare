@@ -18,17 +18,19 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import {
 	AddMcpServer,
-	blurStopSequenceEntry,
 	MCP_TRANSPORT_HINT,
 	MCP_TRANSPORT_OPTIONS,
 	MCP_CONNECT_TIMEOUT_FIELD,
 	McpTransportSelectView,
 	mcpServerFieldPath,
 	newMcpServer,
+} from '../src/components/agent-settings/mcp-section'
+import {
+	blurStopSequenceEntry,
 	ProviderOptionsFieldView,
 	StopSequencesFieldView,
-	TOOL_GROUPS,
-} from '../src/components/agent-settings'
+} from '../src/components/agent-settings/sampling-fields'
+import { TOOL_GROUPS } from '../src/components/agent-settings/tools-section'
 import { BrowserEngineField } from '../src/components/browser-engine-field'
 import { Select, SelectItem } from '../src/components/ui/select'
 import { SwitchFieldView } from '../src/components/settings-fields'
