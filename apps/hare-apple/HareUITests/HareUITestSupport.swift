@@ -23,6 +23,10 @@ enum HareUITestSupport {
 /// Launches the app signed in on StubHareClient's sample data.
 @MainActor
 func launchSignedInApp(extraArguments: [String] = []) -> XCUIApplication {
+	#if os(iOS)
+		// An upright iPad hides the agent list behind the chat.
+		if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+	#endif
 	let app = XCUIApplication()
 	app.launchArguments = HareUITestSupport.signedInArguments + extraArguments
 	app.launch()

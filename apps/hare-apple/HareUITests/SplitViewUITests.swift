@@ -95,9 +95,6 @@ final class SplitViewUITests: XCTestCase {
 /// Launches on the sample data at regular width, or skips on an iPhone.
 @MainActor
 private func launchSplitView(extraArguments: [String]) throws -> XCUIApplication {
-	#if os(iOS)
-		if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
-	#endif
 	let app = launchSignedInApp(extraArguments: extraArguments)
 	do {
 		try skipUnlessRegularWidth(app)
