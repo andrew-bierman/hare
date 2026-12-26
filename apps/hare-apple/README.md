@@ -78,8 +78,15 @@ or iPad.
   stopping, retrying and approvals need another device.
 - **HareTV** is a read-only monitor: a card per agent with its live state, and a transcript to read from the couch.
 
-Neither ships yet. HareWatch is not embedded in the iOS app, so the iOS archive and its signing are unchanged, and
-HareTV has no layered app icon, which App Store Connect requires.
+The iOS app contains HareWatch, so a TestFlight build installs both; the Mac app does not
+(`scripts/check-watch-embedded.sh`, run in CI). HareTV has its layered icon and top shelf images, made from the iOS
+icon by `scripts/make-tv-icon.py`. What is left is done in App Store Connect by the account owner:
+
+- **Watch:** nothing to create, since it ships inside the iOS app. Add watch screenshots before App Store review. The
+  first archive needs the App ID `com.biermancollective.hare.watchkitapp`, which cloud-managed signing registers if
+  the API key has the Admin role.
+- **TV:** add the tvOS platform to the Hare app record, then archive the `HareTV` scheme. The TestFlight workflow
+  does not upload it yet.
 
 ## CarPlay (off by default)
 
@@ -121,8 +128,9 @@ xcodebuild -project Hare.xcodeproj -scheme HareTV -jobs 3 -derivedDataPath ~/.ca
   -destination 'generic/platform=tvOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
-`HareUITests` launches the Debug build on sample data with `-HareStubData YES`; CI runs it on an iPhone simulator,
-and `AdaptiveLayoutUITests` covers the regular-width sidebar/Duo layout on an iPad, Mac or wide simulator.
+`HareUITests` launches the Debug build on sample data with `-HareStubData YES`; CI runs it on an iPhone
+simulator, an iPad simulator and the Mac. A test for the other layout skips itself: `SplitViewUITests` covers the
+side-by-side layout on the iPad and the Mac, and `AdaptiveLayoutUITests` the iPad's wide pages.
 Add `-HareStubMcpServers YES` for connected apps in each state, `-HareStubThread YES` for a sample thread,
 `-HareStubDeleteAccountFails YES` to have account deletion refused, `-HareStubFirstReplyFails YES` to have the first
 reply fail, or `-HareStubActivity sample` for a busy week on Home (`unsupported` acts as a server without the activity

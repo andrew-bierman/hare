@@ -23,13 +23,27 @@ enum HareUITestSupport {
 /// Launches the app signed in on StubHareClient's sample data.
 @MainActor
 func launchSignedInApp(extraArguments: [String] = []) -> XCUIApplication {
+	#if os(iOS)
+		// An upright iPad hides the agent list behind the chat.
+		if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+	#endif
 	let app = XCUIApplication()
 	app.launchArguments = HareUITestSupport.signedInArguments + extraArguments
 	app.launch()
 	XCTAssertTrue(
-		app.staticTexts["Assistant"].waitForExistence(timeout: 20),
+		agentRow("Assistant", in: app).waitForExistence(timeout: 20),
 		"Stub signed-in launch should load the sample agents")
 	return app
+}
+
+/// An agent's row in a list. A Mac exposes the row as one button labelled "name, model", with no text inside.
+@MainActor
+func agentRow(_ name: String, in app: XCUIApplication) -> XCUIElement {
+	#if os(macOS)
+		app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name), ")).firstMatch
+	#else
+		app.staticTexts[name].firstMatch
+	#endif
 }
 
 /// Launches the app with no stored session so RootView shows SignInView.
@@ -46,7 +60,7 @@ func launchSignedOutApp(extraArguments: [String] = []) -> XCUIApplication {
 func skipUnlessCompact(_ app: XCUIApplication) throws {
 	let width = app.windows.firstMatch.frame.width
 	if width >= 700 {
-		throw XCTSkip("Compact-width UI test; regular width is covered by AdaptiveLayoutUITests.")
+		throw XCTSkip("Compact-width UI test; SplitViewUITests covers regular width.")
 	}
 }
 
@@ -57,6 +71,16 @@ func skipUnlessRegularWidth(_ app: XCUIApplication) throws {
 	if width < 700 {
 		throw XCTSkip("Regular-width UI tests need iPad/Mac (or a wide Duo display).")
 	}
+}
+
+/// Taps, or clicks on a Mac.
+@MainActor
+func select(_ element: XCUIElement) {
+	#if os(macOS)
+		element.click()
+	#else
+		element.tap()
+	#endif
 }
 
 /// Drags vertically inside a regular-width column so a split-view swipe doesn't land in a peer column
@@ -94,15 +118,27 @@ func scrollColumnUntilExists(
 func sidebarItem(_ title: String, in app: XCUIApplication, timeout: TimeInterval = 10) -> XCUIElement {
 	let deadline = Date().addingTimeInterval(timeout)
 	repeat {
-		let button = app.buttons[title]
+		let button = app.buttons[title].firstMatch
 		if button.exists { return button }
-		let cell = app.cells[title]
+		let cell = app.cells[title].firstMatch
 		if cell.exists { return cell }
-		let text = app.staticTexts[title]
+		let text = app.staticTexts[title].firstMatch
 		if text.exists { return text }
 		RunLoop.current.run(until: Date().addingTimeInterval(0.2))
 	} while Date() < deadline
-	return app.staticTexts[title]
+	return app.staticTexts[title].firstMatch
+}
+
+/// Opens the sidebar if it is closed: an iPad may start with its tabs in a bar at the top.
+@MainActor
+func revealSidebar(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+	if sidebarItem("Members", in: app, timeout: 5).isHittable { return }
+	let toggle = app.buttons.matching(
+		NSPredicate(format: "identifier == %@ OR label CONTAINS[c] %@", "ToggleSidebar", "Sidebar")
+	).firstMatch
+	if toggle.waitForExistence(timeout: 5) { select(toggle) }
+	let members = sidebarItem("Members", in: app, timeout: 5)
+	XCTAssertTrue(members.exists && members.isHittable, "The sidebar should open", file: file, line: line)
 }
 
 /// Finds a tab bar button, falling back to a plain button if the OS exposes tabs differently.

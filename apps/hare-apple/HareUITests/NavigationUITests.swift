@@ -161,30 +161,4 @@ final class NavigationUITests: XCTestCase {
 			waitForDisappearance(of: app.tabBars.firstMatch, timeout: 5),
 			"Signed-out RootView should no longer show the tab bar")
 	}
-
-	@MainActor
-	func testSplitViewSidebarSelectsAgentAndHome() throws {
-		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES"])
-		defer { app.terminate() }
-		try skipUnlessRegularWidth(app)
-
-		let header = app.descendants(matching: .any)
-			.matching(NSPredicate(format: "label == %@", "Hare")).firstMatch
-		XCTAssertTrue(header.waitForExistence(timeout: 10), "Split view sidebar should be titled Hare")
-		for section in ["Home", "Agents", "Members", "Usage", "Account"] {
-			XCTAssertTrue(
-				sidebarItem(section, in: app, timeout: 5).exists,
-				"Split view sidebar should list \(section)")
-		}
-		XCTAssertTrue(revealSearchField("Search Agents", in: app, timeout: 10).exists)
-		XCTAssertTrue(app.staticTexts["Assistant"].waitForExistence(timeout: 10))
-
-		app.staticTexts["Assistant"].firstMatch.tap()
-		XCTAssertTrue(app.navigationBars["Assistant"].waitForExistence(timeout: 10), "Detail should open the chat")
-		XCTAssertTrue(waitForMessageComposer(in: app).exists, "Detail chat should show its composer")
-
-		sidebarItem("Home", in: app).tap()
-		XCTAssertTrue(app.staticTexts["Spend"].waitForExistence(timeout: 8), "Sidebar Home should show HomeView")
-		XCTAssertTrue(elementLabeled("Balance and Today's Spend", in: app).exists)
-	}
 }

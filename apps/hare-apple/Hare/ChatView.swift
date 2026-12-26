@@ -14,6 +14,8 @@ private enum ChatLayoutMetrics {
 /// queued messages, stop, retry, copy, timestamps and the history pager. Stock SwiftUI only.
 struct ChatView: View {
 	let agent: Agent
+	/// In a split view's detail column. On iOS the chat then brings its own `NavigationStack` at regular width.
+	var isDetailColumn = false
 	@Environment(AppModel.self) private var model
 	#if os(iOS)
 		@Environment(\.horizontalSizeClass) private var sizeClass
@@ -29,7 +31,7 @@ struct ChatView: View {
 
 	var body: some View {
 		#if os(iOS)
-			if sizeClass == .compact {
+			if sizeClass == .compact || !isDetailColumn {
 				// A sheet, not an inspector: on iOS a compact inspector is always
 				// installed and can hang the navigation transition.
 				consentPresentingContent
@@ -37,7 +39,8 @@ struct ChatView: View {
 						AgentSettingsView(agent: agent, session: session) { showsSettings = false }
 					}
 			} else {
-				consentPresentingContent
+				// The stack goes inside: an inspector within a stack loses its own bar, and Save with it.
+				NavigationStack { consentPresentingContent }
 					.inspector(isPresented: $showsSettings) {
 						AgentSettingsView(agent: agent, session: session) { showsSettings = false }
 							.inspectorColumnWidth(min: 320, ideal: 380, max: 520)
@@ -54,6 +57,10 @@ struct ChatView: View {
 
 	private var consentPresentingContent: some View {
 		chatContent
+			#if os(macOS)
+				// Open settings must not squeeze the message field shut.
+				.frame(minWidth: 280)
+			#endif
 			.sheet(isPresented: $showsAIConsent) {
 				AIDataSharingConsentSheet(
 					privacyURL: model.webURL.appending(path: "privacy"),

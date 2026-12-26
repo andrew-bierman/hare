@@ -41,13 +41,16 @@ when the width class changes across a fold, rotation or Split View; `.defaultTab
   settings and Memory do. Connected Apps reflows its server rows into a two-column `LazyVGrid` on wide displays
   (using a 280pt minimum column width inside the list's row insets). Keep
   interactive state and selection above any grid or `AnyLayout` branch, and keep stable `ForEach` identity.
+- On iOS, put `.inspector` outside the `NavigationStack` it sits beside. Inside one, an iPad drops the inspector's own
+  bar, which is how agent settings lost Done and Save. The Mac shows both bars, so its shell keeps the stack outside.
 - Compact iPhone keeps the same single-column flows and navigation as before; don't require a wide screen to reach
   a page or action.
 - Safe areas around folds, camera regions and rounded corners are asymmetric: let standard containers and
   directional safe areas place content and controls. Don't read `GeometryProxy.safeAreaInsets`, subtract or
   re-apply insets, or add `.ignoresSafeArea()` to lists and forms. The shell and stock bars own the insets. The ban
   on pinning headers, banners and notices outside scroll content still applies.
-- UI tests keep compact flows green on iPhone and cover regular width in `AdaptiveLayoutUITests` (sidebar items
+- UI tests keep compact flows green on iPhone and cover regular width in `SplitViewUITests` (iPad and Mac) and
+  `AdaptiveLayoutUITests` (iPad), all in CI (sidebar items
   may surface as buttons, cells or static text; use `sidebarItem(_:in:)`). SwiftUI/Xcode are not available on
   Linux, so `HareKit` unit tests cover the layout math.
 

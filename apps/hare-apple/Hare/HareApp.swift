@@ -19,6 +19,10 @@ struct HareApp: App {
 					#endif
 				}
 		}
+		#if os(macOS)
+			// Room for the sidebar, the list, a chat and its settings side by side.
+			.defaultSize(width: 1180, height: 760)
+		#endif
 		.commands {
 			SidebarCommands()
 			InspectorCommands()
