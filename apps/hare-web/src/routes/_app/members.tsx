@@ -4,6 +4,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { CopyIcon, LinkIcon, Trash2Icon, UserIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { LocalDateTime } from '@/components/local-time'
+import { MemberMenu, roleLabel } from '@/components/member-menu'
 import { SiteHeader } from '@/components/site-header'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -20,19 +21,12 @@ import {
 } from '@/components/ui/item'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
-import { createInviteLinkRequest, membersQuery, revokeInviteRequest } from '@/lib/member-queries'
-
-/** Org roles as people read them. Better Auth's `admin` org role is shown as Manager so it isn't
- * confused with the hare platform super admin. */
-function roleLabel(role: string) {
-	return role === 'owner'
-		? 'Owner'
-		: role === 'admin'
-			? 'Manager'
-			: role === 'member'
-				? 'Member'
-				: role
-}
+import {
+	createInviteLinkRequest,
+	memberActions,
+	membersQuery,
+	revokeInviteRequest,
+} from '@/lib/member-queries'
 
 export const Route = createFileRoute('/_app/members')({ component: MembersPage })
 
@@ -131,6 +125,15 @@ function MembersPage() {
 											<Badge variant={m.role === 'member' ? 'secondary' : 'default'}>
 												{roleLabel(m.role)}
 											</Badge>
+											<MemberMenu
+												orgId={orgId}
+												member={m}
+												actions={memberActions({
+													viewer: { userId: session.user.id, role: data.role },
+													member: m,
+													members: data.members,
+												})}
+											/>
 										</ItemActions>
 									</Item>
 								))}
