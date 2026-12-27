@@ -106,7 +106,7 @@ export const ContextTrigger = ({ children, ...props }: ContextTriggerProps) => {
 		<HoverCardTrigger asChild>
 			{children ?? (
 				<Button size="sm" type="button" variant="ghost" {...props}>
-					<span className="font-medium text-muted-foreground text-xs">{renderedPercent}</span>
+					<span className="font-medium text-foreground text-xs">{renderedPercent}</span>
 					<ContextIcon />
 				</Button>
 			)}

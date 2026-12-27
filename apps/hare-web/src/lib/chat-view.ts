@@ -310,9 +310,7 @@ export function groupMessageParts(message: UIMessage): MessageDisplayBlock[] {
 		const isCollapsible =
 			part.type === 'reasoning' ||
 			part.type === 'data-agent-progress' ||
-			(isToolUIPart(part) &&
-				part.state !== 'approval-requested' &&
-				codeRun(part)?.status !== 'paused')
+			(isToolUIPart(part) && !part.approval && codeRun(part)?.status !== 'paused')
 		if (isCollapsible) {
 			activity.push({ part, index })
 		} else {

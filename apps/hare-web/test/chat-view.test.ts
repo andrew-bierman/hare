@@ -303,16 +303,24 @@ describe('context tokens and activity grouping', () => {
 				input: {},
 				approval: { id: 'appr_1' },
 			} as UIMessage['parts'][number],
+			{
+				type: 'tool-write',
+				toolCallId: 't3',
+				state: 'output-denied',
+				input: {},
+				approval: { id: 'appr_2', approved: false },
+			} as UIMessage['parts'][number],
 			{ type: 'source-url', sourceId: 's1', url: 'https://example.com', title: 'Example' },
 			{ type: 'text', text: 'Final answer' },
 		])
 		const blocks = groupMessageParts(message)
-		expect(blocks).toHaveLength(3)
+		expect(blocks).toHaveLength(4)
 		expect(blocks[0]?.kind).toBe('activity')
 		if (blocks[0]?.kind === 'activity') {
 			expect(blocks[0].entries).toHaveLength(2)
 		}
 		expect(blocks[1]?.kind).toBe('part')
 		expect(blocks[2]?.kind).toBe('part')
+		expect(blocks[3]?.kind).toBe('part')
 	})
 })

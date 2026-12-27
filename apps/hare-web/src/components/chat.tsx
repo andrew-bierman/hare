@@ -573,7 +573,10 @@ export function Chat({
 					<PromptInputFooter className="justify-between">
 						<PromptInputTools>
 							<PromptInputActionMenu>
-								<PromptInputActionMenuTrigger tooltip="Add attachments" />
+								<PromptInputActionMenuTrigger
+									tooltip="Add attachments"
+									aria-label="Add attachments"
+								/>
 								<PromptInputActionMenuContent>
 									<PromptInputActionAddAttachments />
 								</PromptInputActionMenuContent>
