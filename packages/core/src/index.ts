@@ -19,6 +19,22 @@ export {
 export { type Api, type ApiDeps, createApi, getHareOpenApiSpec } from './api'
 export { getMcpConnectionsOp, McpConnectionSchema, McpConnectionsOutput } from './mcp'
 export {
+	clearMcpCatalogCache,
+	CURATED_MCP_CATALOG,
+	extractHeaderHints,
+	filterCatalogEntries,
+	ListMcpCatalogOutput,
+	ListMcpCatalogQuery,
+	listMcpCatalogOp,
+	MCP_REGISTRY_BASE_URL,
+	type McpCatalogEntry,
+	McpCatalogEntrySchema,
+	type McpCatalogHeaderHint,
+	McpCatalogHeaderHintSchema,
+	normalizeRegistryServer,
+	suggestMcpServerName,
+} from './mcp-catalog'
+export {
 	OpenApiEndpointMatchSchema,
 	OpenApiParameterSchema,
 	searchOpenApiDocument,

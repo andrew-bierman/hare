@@ -31,6 +31,7 @@ import {
 	revokeInviteOp,
 } from './members'
 import { getMcpConnectionsOp } from './mcp'
+import { listMcpCatalogOp, ListMcpCatalogQuery } from './mcp-catalog'
 import {
 	clearMcpServerSecretOp,
 	getMcpServerSecretStatusOp,
@@ -277,6 +278,11 @@ export function createApi(deps: ApiDeps) {
 			runId: params.runId,
 			stepId: params.stepId,
 		}),
+	})
+	const listMcpCatalog = opRoute(deps, listMcpCatalogOp, {
+		hasBody: false,
+		querySchema: ListMcpCatalogQuery,
+		input: (_params, _body, query) => query,
 	})
 	const mcpConnections = opRoute(deps, getMcpConnectionsOp, {
 		hasBody: false,
@@ -536,6 +542,7 @@ export function createApi(deps: ApiDeps) {
 		.get('/landing', landing.handler, landing.hook)
 		.get('/sign-in-config', signInConfig.handler, signInConfig.hook)
 		.get('/openapi/search', searchOpenApi.handler, searchOpenApi.hook)
+		.get('/mcp/catalog', listMcpCatalog.handler, listMcpCatalog.hook)
 		.post('/agents/:agentId/connect-token', connectToken.handler, connectToken.hook)
 		.post('/agents/:agentId/live/session', createLiveSession.handler, createLiveSession.hook)
 		.get('/orgs/:orgId/agents', list.handler, list.hook)

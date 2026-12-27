@@ -52,6 +52,48 @@ public final class SpecSettingsModel {
 	public var isDirty: Bool { draft != saved }
 	public var canSave: Bool { canEdit && isDirty && !isSaving }
 
+	/// URLs of MCP servers currently configured in the form draft.
+	public var configuredMcpUrls: Set<String> {
+		let items = draft["mcp"]?["servers"]?.array ?? []
+		return Set(items.compactMap { $0["url"]?.string })
+	}
+
+	/// Appends a catalog MCP server to `/definition/mcp/servers`, picking a unique Hare-compatible name.
+	@discardableResult
+	public func addMcpServer(_ entry: McpCatalogEntry) -> String? {
+		guard canEdit, let store = renderModel?.store else { return nil }
+		var items = store.get("/definition/mcp/servers")?.arrayValue ?? []
+		guard items.count < 10 else { return nil }
+		if items.contains(where: { $0.objectValue?["url"]?.stringValue == entry.url }) {
+			return nil
+		}
+		let taken = Set(items.compactMap { $0.objectValue?["name"]?.stringValue })
+		let uniqueName = Self.uniqueMcpServerName(entry.name, taken: taken)
+		items.append(.object([
+			"name": .string(uniqueName),
+			"url": .string(entry.url),
+			"transport": .string(entry.transport),
+			"approval": .string("auto"),
+			"elicitation": .string("off"),
+		]))
+		store.set("/definition/mcp/servers", .array(items))
+		return uniqueName
+	}
+
+	private static func uniqueMcpServerName(_ suggested: String, taken: Set<String>) -> String {
+		let base = String(suggested.prefix(32)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+		let fallback = base.isEmpty ? "mcp-server" : base
+		if !taken.contains(fallback) { return fallback }
+		for index in 2..<100 {
+			let suffix = "-\(index)"
+			let prefix = String(fallback.prefix(32 - suffix.count))
+				.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+			let candidate = "\(prefix)\(suffix)"
+			if !taken.contains(candidate) { return candidate }
+		}
+		return fallback
+	}
+
 	public func load() async {
 		loadError = nil
 		do {

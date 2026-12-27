@@ -137,6 +137,63 @@ public struct CatalogModel: Codable, Hashable, Sendable, Identifiable {
 	}
 }
 
+/// Non-secret header metadata advertised by an MCP catalog entry.
+public struct McpCatalogHeaderHint: Codable, Hashable, Sendable {
+	public let name: String
+	public let description: String?
+	public let isSecret: Bool
+	public let isRequired: Bool
+
+	public init(name: String, description: String? = nil, isSecret: Bool = false, isRequired: Bool = false) {
+		self.name = name
+		self.description = description
+		self.isSecret = isSecret
+		self.isRequired = isRequired
+	}
+}
+
+/// One free, direct remote MCP server returned by `GET /api/v1/mcp/catalog`.
+public struct McpCatalogEntry: Codable, Hashable, Sendable, Identifiable {
+	public let id: String
+	public let name: String
+	public let title: String
+	public let description: String
+	public let url: String
+	public let transport: String
+	public let headers: [McpCatalogHeaderHint]
+	public let websiteUrl: String?
+	public let repositoryUrl: String?
+	public let source: String
+
+	public init(
+		id: String, name: String, title: String, description: String, url: String, transport: String,
+		headers: [McpCatalogHeaderHint] = [], websiteUrl: String? = nil, repositoryUrl: String? = nil,
+		source: String = "registry"
+	) {
+		self.id = id
+		self.name = name
+		self.title = title
+		self.description = description
+		self.url = url
+		self.transport = transport
+		self.headers = headers
+		self.websiteUrl = websiteUrl
+		self.repositoryUrl = repositoryUrl
+		self.source = source
+	}
+}
+
+/// `GET /api/v1/mcp/catalog`: curated and Official MCP Registry remote servers.
+public struct McpCatalogResponse: Codable, Hashable, Sendable {
+	public let entries: [McpCatalogEntry]
+	public let degraded: Bool
+
+	public init(entries: [McpCatalogEntry], degraded: Bool = false) {
+		self.entries = entries
+		self.degraded = degraded
+	}
+}
+
 /// `GET /api/v1/orgs/{orgId}/agents/{agentId}/definition`: the active definition (every default filled in),
 /// whether the caller may edit it, and the reasoning effort each model is actually sent.
 public struct AgentDefinitionResponse: Codable, Hashable, Sendable {
