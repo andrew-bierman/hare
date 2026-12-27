@@ -32,6 +32,39 @@ final class SplitViewUITests: XCTestCase {
 	}
 
 	@MainActor
+	func testHomeShowsTheActivityFeed() throws {
+		#if os(iOS)
+			throw XCTSkip("Mac feed; AdaptiveLayoutUITests covers the iPad's.")
+		#else
+			let app = try launchSplitView(extraArguments: ["-HareStubActivity", "sample"])
+			defer { app.terminate() }
+
+			select(sidebarItem("Home", in: app))
+			for text in ["Running Now", "Last 7 Days", "Recent Runs", "Balance and Today's Spend"] {
+				XCTAssertTrue(
+					scrollListColumnUntilExists(app.descendants(matching: .any)[text].firstMatch, in: app),
+					"Home should show \(text)")
+			}
+		#endif
+	}
+
+	@MainActor
+	func testAccountOpensInTheSettingsWindow() throws {
+		#if os(iOS)
+			throw XCTSkip("Mac Settings window; an iPad lists Account in its sidebar.")
+		#else
+			let app = try launchSplitView(extraArguments: [])
+			defer { app.terminate() }
+
+			app.typeKey(",", modifierFlags: .command)
+			XCTAssertTrue(
+				app.descendants(matching: .any)["ada@example.com"].firstMatch.waitForExistence(timeout: 8),
+				"Settings should show the signed-in account")
+			XCTAssertTrue(element("orgPicker", in: app).exists, "Settings should offer the organization")
+		#endif
+	}
+
+	@MainActor
 	func testSidebarOpensMembersAndUsage() throws {
 		let app = try launchSplitView(extraArguments: [])
 		defer { app.terminate() }
@@ -164,6 +197,20 @@ private func openAgentBesideList(
 		openAgentChat(named: name, in: app, file: file, line: line)
 	#endif
 }
+
+#if os(macOS)
+	/// Scrolls the list column until `element` exists: a Mac can't swipe, and may not build rows out of view.
+	@MainActor
+	private func scrollListColumnUntilExists(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+		if element.waitForExistence(timeout: 10) { return true }
+		let column = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.33, dy: 0.5))
+		for _ in 0..<8 {
+			column.scroll(byDeltaX: 0, deltaY: -200)
+			if element.waitForExistence(timeout: 1) { return true }
+		}
+		return false
+	}
+#endif
 
 /// One page of the settings' segmented picker, which macOS exposes as radio buttons.
 @MainActor
