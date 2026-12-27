@@ -321,7 +321,7 @@ describe('TanStack DB integration', () => {
 		expect(agentsCollection.has('agent-sleeper')).toBe(true)
 		expect(liveAgents.get('agent-sleeper')?.status).toBe('active')
 
-		const pauseTx = agentsCollection.update('agent-sleeper', (draft) => {
+		const pauseTx = agentsCollection.update('agent-sleeper', { optimistic: true }, (draft) => {
 			draft.status = 'suspended'
 		})
 		expect(liveAgents.get('agent-sleeper')?.status).toBe('suspended')
@@ -330,5 +330,13 @@ describe('TanStack DB integration', () => {
 		expect(
 			queryClient.getQueryData<{ agents: AgentRow[] }>(['agents', orgId])?.agents[0]?.status,
 		).toBe('suspended')
+
+		// Resuming with optimistic: false waits for server persistence before flipping to active
+		const resumeTx = agentsCollection.update('agent-sleeper', { optimistic: false }, (draft) => {
+			draft.status = 'active'
+		})
+		expect(liveAgents.get('agent-sleeper')?.status).toBe('suspended')
+		await resumeTx.when('settled')
+		expect(liveAgents.get('agent-sleeper')?.status).toBe('active')
 	})
 })
