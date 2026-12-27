@@ -38,7 +38,7 @@ test('a Cloudflare AI Gateway is added by its IDs, and any of its models can be 
 	const dialog = page.getByRole('dialog').first()
 	const picker = dialog.getByRole('combobox')
 	await picker.click()
-	const search = page.getByPlaceholder('Search catalog or type provider/model...')
+	const search = page.getByPlaceholder('Search models or type a custom provider/model ID...')
 	await expect(page.getByText('These are suggestions.')).toBeVisible()
 	await search.fill('listed-model')
 	await page.getByRole('option', { name: 'groq/listed-model' }).click()

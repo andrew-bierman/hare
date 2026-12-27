@@ -126,19 +126,24 @@ async function resolveImport(options: {
 	if (chat.length === 0) throw new OperationError('BAD_REQUEST', 'No chat models are offered yet.')
 	const listed = (kind: 'chat' | 'tts' | 'stt', modelId: string) =>
 		offered[kind].some((m) => m.id === modelId)
+	const isLiveMode = def.voice.mode === 'live' || def.voice.mode === 'dual'
 	const models = [
 		{ kind: 'chat', modelId: def.model.id },
 		{ kind: 'chat', modelId: def.model.fallbackId },
-		{ kind: 'tts', modelId: def.voice.tts.model },
-		{ kind: 'stt', modelId: def.voice.stt.model },
+		...(isLiveMode
+			? [{ kind: 'live', modelId: def.voice.live.model } as const]
+			: [
+					{ kind: 'tts', modelId: def.voice.tts.model } as const,
+					{ kind: 'stt', modelId: def.voice.stt.model } as const,
+				]),
 	] as const
-	const unlisted = models.filter((m) => !listed(m.kind, m.modelId))
+	const unlisted = models.filter((m) => m.kind === 'live' || !listed(m.kind, m.modelId))
 	const byokProviders =
 		unlisted.length > 0
 			? await byokProvidersForOrg(options.db, options.organizationId)
 			: byokProvidersOf([])
 	const suggested = byokOptions(byokProviders.activeProviders)
-	const runnable = (kind: 'chat' | 'tts' | 'stt') =>
+	const runnable = (kind: 'chat' | 'tts' | 'stt' | 'live') =>
 		unlisted
 			.filter((m) => m.kind === kind && !byokModelProblem({ ...m, ...byokProviders }))
 			.map(({ modelId }) => {
@@ -149,6 +154,7 @@ async function resolveImport(options: {
 		chat: [...chat, ...runnable('chat').map(({ id, label }) => ({ id, label }))],
 		tts: [...tts, ...runnable('tts')],
 		stt: [...stt, ...runnable('stt')],
+		live: runnable('live'),
 	})
 	const problem = await catalogProblem({ ...options, definition, catalog: offered })
 	if (problem) throw new OperationError('BAD_REQUEST', problem)

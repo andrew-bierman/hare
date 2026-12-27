@@ -5,6 +5,7 @@ import { inputRequired, McpServer } from '@modelcontextprotocol/server'
 import { createMcpHandler } from 'agents/mcp/server'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import { ElicitationBroker } from '../src/elicitation'
 import {
 	call,
 	connect,
@@ -196,5 +197,48 @@ describe('HareChat MCP elicitation', () => {
 		expect(answers).toEqual([])
 		expect(frames.some((f) => f.type === 'hare_elicitations')).toBe(false)
 		ws.close()
+	})
+})
+
+describe('ElicitationBroker when a client cannot be told', () => {
+	const url = {
+		mode: 'url',
+		message: 'Finish setup',
+		url: 'https://elicit-mcp.test/setup',
+	} as const
+
+	function broker() {
+		let broken = false
+		const instance = new ElicitationBroker({
+			canPrompt: () => true,
+			publish: () => {
+				if (broken) throw new Error('socket closed')
+			},
+		})
+		return { instance, breakPublishing: () => (broken = true) }
+	}
+
+	it('still resolves a prompt whose answer cannot be announced', async () => {
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const { instance, breakPublishing } = broker()
+		const reply = instance.ask({ server: 'asker', request: url })
+		const [prompt] = instance.list()
+		breakPublishing()
+		instance.answer(prompt!.id, { action: 'decline' })
+		await expect(reply).resolves.toEqual({ action: 'decline' })
+		expect(instance.list()).toEqual([])
+		log.mockRestore()
+	})
+
+	it('still waits for a prompt whose arrival cannot be announced', async () => {
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const { instance, breakPublishing } = broker()
+		breakPublishing()
+		const reply = instance.ask({ server: 'asker', request: url })
+		const [prompt] = instance.list()
+		expect(prompt).toBeDefined()
+		instance.answer(prompt!.id, { action: 'decline' })
+		await expect(reply).resolves.toEqual({ action: 'decline' })
+		log.mockRestore()
 	})
 })

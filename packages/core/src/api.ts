@@ -54,6 +54,7 @@ import {
 	getMeOp,
 	getSignInConfigOp,
 } from './session'
+import { CreateLiveSessionBody, createLiveSessionOp } from './live-session'
 import {
 	getPushStatusOp,
 	PushPreferenceInput,
@@ -195,6 +196,14 @@ export function createApi(deps: ApiDeps) {
 	const connectToken = opRoute(deps, createConnectTokenOp, {
 		hasBody: false,
 		input: (params) => ({ agentId: params.agentId }),
+	})
+	const createLiveSession = opRoute(deps, createLiveSessionOp, {
+		hasBody: true,
+		bodySchema: CreateLiveSessionBody,
+		input: (params, body) => ({
+			agentId: params.agentId,
+			...(body as Record<string, unknown>),
+		}),
 	})
 	const list = opRoute(deps, listAgentsOp, { hasBody: false })
 	const options = opRoute(deps, newAgentOptionsOp, { hasBody: false })
@@ -466,13 +475,13 @@ export function createApi(deps: ApiDeps) {
 		query: SearchOpenApiQuery.shape.query,
 		method: SearchOpenApiQuery.shape.method,
 		pathPrefix: SearchOpenApiQuery.shape.pathPrefix,
-		includeSchemas: z.coerce.boolean().optional(),
+		includeSchemas: z.stringbool().optional(),
 		limit: z.coerce.number().int().min(1).max(50).optional(),
 	})
 	const searchOpenApi = opRoute(openApiDeps, searchOpenApiOp, {
 		hasBody: false,
 		querySchema: searchOpenApiQuerySchema,
-		input: (_params, _body, query) => searchOpenApiQuerySchema.parse(query),
+		input: (_params, _body, query) => query,
 	})
 
 	return new Elysia({ prefix: '/api/v1', aot: false, adapter: CloudflareAdapter })
@@ -528,6 +537,7 @@ export function createApi(deps: ApiDeps) {
 		.get('/sign-in-config', signInConfig.handler, signInConfig.hook)
 		.get('/openapi/search', searchOpenApi.handler, searchOpenApi.hook)
 		.post('/agents/:agentId/connect-token', connectToken.handler, connectToken.hook)
+		.post('/agents/:agentId/live/session', createLiveSession.handler, createLiveSession.hook)
 		.get('/orgs/:orgId/agents', list.handler, list.hook)
 		.get('/orgs/:orgId/agents/options', options.handler, options.hook)
 		.post('/orgs/:orgId/agents', create.handler, create.hook)

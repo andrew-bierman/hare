@@ -1,5 +1,12 @@
 export { getActivityOp } from './activity'
 export {
+	CreateLiveSessionBody,
+	CreateLiveSessionInput,
+	CreateLiveSessionOutput,
+	type CreateLiveSessionResult,
+	createLiveSessionOp,
+} from './live-session'
+export {
 	CreateAgentOutput,
 	createAgentOp,
 	ensureCatalogFresh,

@@ -514,6 +514,115 @@
 					"default": true,
 					"type": "boolean"
 				},
+				"mode": {
+					"default": "pipeline",
+					"type": "string",
+					"enum": ["pipeline", "live", "dual"]
+				},
+				"live": {
+					"default": {},
+					"type": "object",
+					"properties": {
+						"model": {
+							"default": "google/gemini-2.5-flash-native-audio-preview-12-2025",
+							"type": "string",
+							"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/(?:@(?:cf|hf)\\/)?[A-Za-z0-9][\\w.:@-]*){1,4})$"
+						},
+						"speaker": {
+							"default": "Aoede",
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64
+						},
+						"vad": {
+							"default": {},
+							"type": "object",
+							"properties": {
+								"mode": {
+									"default": "server_vad",
+									"type": "string",
+									"enum": ["server_vad", "semantic_vad", "disabled"]
+								},
+								"threshold": {
+									"default": 0.5,
+									"type": "number",
+									"minimum": 0,
+									"maximum": 1
+								},
+								"silenceDurationMs": {
+									"default": 500,
+									"type": "integer",
+									"minimum": 100,
+									"maximum": 5000
+								},
+								"prefixPaddingMs": {
+									"default": 300,
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 2000
+								},
+								"interruptOnSpeech": {
+									"default": true,
+									"type": "boolean"
+								}
+							},
+							"additionalProperties": false
+						},
+						"transcription": {
+							"default": {},
+							"type": "object",
+							"properties": {
+								"enabled": {
+									"default": true,
+									"type": "boolean"
+								},
+								"model": {
+									"default": "gpt-4o-mini-transcribe",
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 128
+								}
+							},
+							"additionalProperties": false
+						},
+						"dual": {
+							"default": {},
+							"type": "object",
+							"properties": {
+								"delegationInstructions": {
+									"default": "For complex reasoning, multi-step tasks, or external tools, call delegate_to_think and summarize the result concisely in speech.",
+									"type": "string",
+									"maxLength": 1000
+								},
+								"thinkTimeoutMs": {
+									"default": 30000,
+									"type": "integer",
+									"minimum": 5000,
+									"maximum": 120000
+								}
+							},
+							"additionalProperties": false
+						},
+						"ephemeral": {
+							"default": {},
+							"type": "object",
+							"properties": {
+								"allowWebRtc": {
+									"default": true,
+									"type": "boolean"
+								},
+								"ttlSeconds": {
+									"default": 300,
+									"type": "integer",
+									"minimum": 60,
+									"maximum": 3600
+								}
+							},
+							"additionalProperties": false
+						}
+					},
+					"additionalProperties": false
+				},
 				"stt": {
 					"default": {},
 					"type": "object",

@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 struct HareWatchApp: App {
-	@State private var model = AppModel(client: HareLaunch.client, webURL: HareLaunch.baseURL)
+	@State private var model = AppModel(client: HareLaunch.client, webURL: HareLaunch.baseURL, cache: HareLaunch.cache)
 
 	var body: some Scene {
 		WindowGroup {

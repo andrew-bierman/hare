@@ -10,16 +10,16 @@ const MAX_MODELS = 5000
 
 const ModelList = z.object({
 	/** OpenAI, Anthropic and every OpenAI-compatible gateway. */
-	data: z.array(z.unknown()).optional(),
+	data: z.array(z.unknown()).nullish(),
 	/** Google. */
-	models: z.array(z.unknown()).optional(),
+	models: z.array(z.unknown()).nullish(),
 })
 const ListedModel = z.object({
-	id: z.string().optional(),
-	name: z.string().optional(),
-	display_name: z.string().optional(),
-	displayName: z.string().optional(),
-	supportedGenerationMethods: z.array(z.string()).optional(),
+	id: z.string().nullish(),
+	name: z.string().nullish(),
+	display_name: z.string().nullish(),
+	displayName: z.string().nullish(),
+	supportedGenerationMethods: z.array(z.string()).nullish(),
 })
 
 export interface ProviderModel {
@@ -37,7 +37,7 @@ export interface ProviderModelList {
 const none = (detail: string): ProviderModelList => ({ models: [], detail })
 
 /** Reads at most `MAX_LIST_BYTES`; null when the answer is longer or is not JSON. */
-async function readJson(response: Response): Promise<unknown> {
+export async function readJson(response: Response): Promise<unknown> {
 	const reader = response.body?.getReader()
 	if (!reader) return null
 	const decoder = new TextDecoder()
@@ -75,7 +75,7 @@ export function parseModelList(provider: string, body: unknown): ProviderModel[]
 		const upstream = model.id ?? model.name?.replace(/^models\//, '')
 		const id = `${provider}/${upstream}`
 		if (!upstream || !isModelId(id)) continue
-		models.set(id, { id, label: model.display_name ?? model.displayName ?? upstream })
+		models.set(id, { id, label: model.display_name || model.displayName || upstream })
 		if (models.size >= MAX_MODELS) break
 	}
 	return [...models.values()]

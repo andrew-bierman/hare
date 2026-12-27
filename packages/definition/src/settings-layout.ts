@@ -29,12 +29,12 @@ export interface LayoutContext {
 /** Fixed text, or text computed from the saved definition when the spec is built. */
 export type LayoutText = string | null | ((context: LayoutContext) => string | null)
 
-export type CatalogKind = 'chat' | 'tts' | 'stt'
+export type CatalogKind = 'chat' | 'tts' | 'stt' | 'live'
 
 type FieldSource =
 	| { kind: 'schema' }
 	| { kind: 'catalog'; catalog: CatalogKind }
-	| { kind: 'speaker' }
+	| { kind: 'speaker'; catalog?: 'tts' | 'live' }
 	| { kind: 'effort' }
 	/** A read-only line: the value is not editable in this client, so it is stated, not bound. */
 	| { kind: 'notice'; text: LayoutText }
@@ -485,9 +485,122 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 			{
 				title: 'Voice',
 				footer:
-					"Speech models from Workers AI's catalog with their prices, plus OpenAI, Google and custom models that run on your organization's own provider key. Calls also need voice turned on for the organization.",
+					'Calls also need voice turned on for the organization. Choose Turn-based for STT → Think → TTS, Live for native realtime audio, or Dual-Model to pair a fast voice model with Think.',
 				fields: [
 					{ path: 'voice.enabled', label: 'Voice calls' },
+					{
+						path: 'voice.mode',
+						label: 'Voice mode',
+						options: {
+							pipeline: 'Turn-based (STT → Think → TTS)',
+							live: 'Live (Native Audio)',
+							dual: 'Dual-Model (Live + Think)',
+						},
+					},
+					{ path: 'voice.turnInstructions', label: 'Voice instructions', multiline: true },
+				],
+			},
+			{
+				title: 'Live Agent',
+				footer:
+					"Full-duplex realtime audio model (Gemini Live or OpenAI Realtime) on your organization's own provider key. Used in Live and Dual-Model modes without separate TTS or STT.",
+				fields: [
+					{
+						path: 'voice.live.model',
+						label: 'Live model',
+						source: { kind: 'catalog', catalog: 'live' },
+					},
+					{
+						path: 'voice.live.speaker',
+						label: 'Live speaker',
+						source: { kind: 'speaker', catalog: 'live' },
+					},
+				],
+			},
+			{
+				title: 'Live Turn Detection & Audio',
+				footer:
+					'Controls server-side voice activity detection (VAD), barge-in, and input transcription.',
+				fields: [
+					{
+						path: 'voice.live.vad.mode',
+						label: 'Turn detection',
+						options: {
+							server_vad: 'Server VAD (silence-based)',
+							semantic_vad: 'Semantic VAD (OpenAI)',
+							disabled: 'Disabled (manual / push-to-talk)',
+						},
+					},
+					{
+						path: 'voice.live.vad.interruptOnSpeech',
+						label: 'Interrupt on speech (barge-in)',
+						hint: 'Stop agent playback immediately when the caller starts speaking.',
+					},
+					{
+						path: 'voice.live.vad.silenceDurationMs',
+						label: 'End-of-turn silence (ms)',
+						step: 50,
+					},
+					{
+						path: 'voice.live.vad.threshold',
+						label: 'VAD sensitivity threshold (0–1)',
+						step: 0.05,
+					},
+					{
+						path: 'voice.live.vad.prefixPaddingMs',
+						label: 'Speech prefix padding (ms)',
+						step: 50,
+					},
+					{
+						path: 'voice.live.transcription.enabled',
+						label: 'Transcribe caller speech',
+					},
+					{
+						path: 'voice.live.transcription.model',
+						label: 'Input transcription model',
+						hint: 'Used by OpenAI Realtime for user transcripts.',
+					},
+				],
+			},
+			{
+				title: 'Dual-Model (Live + Think)',
+				footer:
+					'Used only in Dual-Model (Live + Think) mode, where the realtime voice model delegates complex reasoning and tools to Think on the voice channel.',
+				fields: [
+					{
+						path: 'voice.live.dual.delegationInstructions',
+						label: 'Delegation instructions',
+						multiline: true,
+					},
+					{
+						path: 'voice.live.dual.thinkTimeoutMs',
+						label: 'Think timeout (ms)',
+						step: 1_000,
+					},
+				],
+			},
+			{
+				title: 'Hardware & Ephemeral Sessions',
+				footer:
+					'Controls POST /api/v1/agents/:agentId/live/session for ESP32, WebRTC, and native clients.',
+				fields: [
+					{
+						path: 'voice.live.ephemeral.allowWebRtc',
+						label: 'Allow direct WebRTC / ephemeral tokens',
+						hint: 'When off, clients connect through Hare WebSocket relay only.',
+					},
+					{
+						path: 'voice.live.ephemeral.ttlSeconds',
+						label: 'Session token TTL (seconds)',
+						step: 30,
+					},
+				],
+			},
+			{
+				title: 'Turn-Based Speech',
+				footer:
+					"Used only in Turn-based mode. Speech models from Workers AI's catalog with their prices, plus OpenAI, Google and custom models that run on your organization's own provider key.",
+				fields: [
 					{
 						path: 'voice.tts.model',
 						label: 'Text to speech',
@@ -514,7 +627,6 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						label: 'Shortest transcript (characters)',
 						hint: 'Shorter utterances are ignored as noise.',
 					},
-					{ path: 'voice.turnInstructions', label: 'Voice instructions', multiline: true },
 				],
 			},
 		],

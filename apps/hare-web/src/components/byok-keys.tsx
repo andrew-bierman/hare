@@ -36,7 +36,7 @@ import {
 
 export const BYOK_KEYS_TITLE = 'Provider keys (BYOK)'
 export const BYOK_KEYS_HINT =
-	'Add as many provider keys and gateways of your own as you need. Hare does not bill model usage that runs on them: your provider does. Keys are encrypted and never shown again. If a saved key stops working, requests fail instead of using your credits.'
+	'Add as many provider keys and gateways of your own as you need. A gateway (Cloudflare AI Gateway or your own URL) decides where requests go; a custom model is any model ID you then type in an agent’s settings. Hare does not bill model usage that runs on them: your provider does. Keys are encrypted and never shown again. If a saved key stops working, requests fail instead of using your credits.'
 
 export interface ByokFeedback {
 	kind: 'success' | 'error'

@@ -106,6 +106,7 @@ export interface ImportCatalog {
 	chat: readonly { id: string; label: string; efforts?: readonly string[] }[]
 	tts: readonly { id: string; label: string; speakers: readonly string[] }[]
 	stt: readonly { id: string; label: string }[]
+	live?: readonly { id: string; label: string; speakers: readonly string[] }[]
 }
 
 export type ImportNotice =
@@ -172,6 +173,27 @@ export function previewImport(
 			to: PROVIDER_DEFAULT,
 		})
 		def.model.reasoningEffort = PROVIDER_DEFAULT
+	}
+	const isLiveMode = def.voice.mode === 'live' || def.voice.mode === 'dual'
+	if (isLiveMode && catalog.live && catalog.live.length > 0) {
+		def.voice.live = {
+			...def.voice.live,
+			model: swap(
+				'voice.live.model',
+				def.voice.live.model,
+				catalog.live,
+			) as AgentDefinition['voice']['live']['model'],
+		}
+		const liveSpeakers = catalog.live.find((m) => m.id === def.voice.live.model)?.speakers ?? []
+		if (liveSpeakers.length > 0 && !liveSpeakers.includes(def.voice.live.speaker)) {
+			notices.push({
+				kind: 'setting-reset',
+				field: 'voice.live.speaker',
+				from: def.voice.live.speaker,
+				to: liveSpeakers[0],
+			})
+			def.voice.live.speaker = liveSpeakers[0]
+		}
 	}
 	const { speaker } = def.voice.tts
 	const speakers = catalog.tts.find((m) => m.id === def.voice.tts.model)?.speakers ?? []

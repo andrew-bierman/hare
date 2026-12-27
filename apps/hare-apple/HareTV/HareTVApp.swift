@@ -5,7 +5,7 @@ import UIKit
 /// A read-only monitor for the wall: every agent's live state, and any one thread at reading distance.
 @main
 struct HareTVApp: App {
-	@State private var model = AppModel(client: HareLaunch.client, webURL: HareLaunch.baseURL)
+	@State private var model = AppModel(client: HareLaunch.client, webURL: HareLaunch.baseURL, cache: HareLaunch.cache)
 
 	var body: some Scene {
 		WindowGroup {

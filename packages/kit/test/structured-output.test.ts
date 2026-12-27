@@ -213,6 +213,36 @@ describe('buildStructuredOutput & runtime validation', () => {
 		).rejects.toThrow()
 	})
 
+	it('resolves #/items references, as in a list of trees, against each element', async () => {
+		const schema = {
+			type: 'array',
+			items: {
+				type: 'object',
+				properties: {
+					name: { type: 'string' },
+					children: { type: 'array', items: { $ref: '#/items' } },
+					alias: { $ref: '#/items/properties/name' },
+				},
+				required: ['name'],
+				additionalProperties: false,
+			},
+		}
+		expect(validateResponseSchema(schema).ok).toBe(true)
+		const out = buildStructuredOutput(schema)
+		const tree = [{ name: 'root', alias: 'r', children: [{ name: 'leaf' }] }]
+		expect(
+			await out.parseCompleteOutput({ text: JSON.stringify({ elements: tree }) }, PARSE_CTX),
+		).toEqual(tree)
+		await expect(
+			out.parseCompleteOutput(
+				{ text: '{"elements":[{"name":"root","children":[{"name":1}]}]}' },
+				PARSE_CTX,
+			),
+		).rejects.toMatchObject({
+			cause: { cause: { message: expect.not.stringContaining('Unresolved') } },
+		})
+	})
+
 	it('validateStructuredValue reports invalid paths', () => {
 		const schema = {
 			type: 'object',

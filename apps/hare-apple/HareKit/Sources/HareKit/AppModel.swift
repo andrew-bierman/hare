@@ -16,8 +16,7 @@ public final class AppModel {
 		didSet {
 			// The old org's agents must not show under the new one while its own load.
 			guard selectedOrgID != oldValue else { return }
-			agents = []
-			settledAgents = nil
+			hydrateOrgFromCache(selectedOrgID)
 		}
 	}
 	public var selectedAgentID: Agent.ID?
@@ -35,6 +34,14 @@ public final class AppModel {
 
 	private var loadedActivity: Loaded<Activity>?
 	private var failedActivity: Loaded<ActivityFailure>?
+	private var loadedMembers: Loaded<MembersAndInvitesResponse>?
+	private var failedMembers: Loaded<String>?
+	private var loadedUsageSummary: Loaded<UsageSummary>?
+	private var loadedDailySpend: Loaded<DailySpendResponse>?
+	private var loadedLedger: Loaded<LedgerEntriesResponse>?
+	private var failedUsage: Loaded<String>?
+	private var loadedProviderKeys: Loaded<[OrgProviderKey]>?
+	private var failedProviderKeys: Loaded<String>?
 	/// Numbers activity requests, so a slow older response can't replace a newer one.
 	private var activityRequest = 0
 	private var latestActivityResponse = 0
@@ -43,12 +50,19 @@ public final class AppModel {
 
 	public private(set) var client: any HareClient
 	private let liveClient: any HareClient
+	private let liveCache: any LocalCache
+	private var cache: any LocalCache { isDemoMode ? NoOpLocalCache() : liveCache }
 	/// Bumped on sign-out, so a load that started before it drops its result.
 	private var session = 0
 
-	public init(client: any HareClient, webURL: URL = URL(string: "https://hare.biermancollective.com")!) {
+	public init(
+		client: any HareClient,
+		webURL: URL = URL(string: "https://hare.biermancollective.com")!,
+		cache: any LocalCache = NoOpLocalCache()
+	) {
 		self.client = client
 		self.liveClient = client
+		self.liveCache = cache
 		self.webURL = webURL
 	}
 
@@ -79,6 +93,51 @@ public final class AppModel {
 		failedActivity.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
 	}
 
+	/// The selected org's members and pending invitations; nil until loaded.
+	public var membersData: MembersAndInvitesResponse? {
+		loadedMembers.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// Error message from the selected org's last members load, if any.
+	public var membersError: String? {
+		failedMembers.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// The selected org's usage summary; nil until loaded.
+	public var usageSummary: UsageSummary? {
+		loadedUsageSummary.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// The selected org's daily spend; nil until loaded.
+	public var dailySpend: DailySpendResponse? {
+		loadedDailySpend.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// The selected org's ledger entries; nil until loaded.
+	public var ledgerEntries: LedgerEntriesResponse? {
+		loadedLedger.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// Error message from the selected org's last usage load, if any.
+	public var usageError: String? {
+		failedUsage.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// The selected org's BYOK provider keys.
+	public var providerKeys: [OrgProviderKey] {
+		loadedProviderKeys.flatMap { $0.orgID == selectedOrgID ? $0.value : nil } ?? []
+	}
+
+	/// Error message from the selected org's last provider keys load, if any.
+	public var providerKeysError: String? {
+		failedProviderKeys.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// Invite URL for an invitation id on the configured web origin.
+	public func inviteURL(for invitationId: String) -> URL {
+		webURL.appending(path: "invite").appending(path: invitationId)
+	}
+
 	/// Pull to refresh: orgs with the selected org's agents, then its activity and the user.
 	public func refresh() async {
 		await loadOrgs()
@@ -103,6 +162,7 @@ public final class AppModel {
 			latestActivityResponse = request
 			loadedActivity = Loaded(orgID: orgID, value: activity)
 			failedActivity = nil
+			cache.save(activity, for: .activity(orgID: orgID))
 		} catch {
 			guard isCurrent(), !Self.isCancellation(error) else { return }
 			if error as? SignInError == .notSignedIn {
@@ -119,6 +179,19 @@ public final class AppModel {
 		do {
 			let user = try await client.currentUser()
 			guard isSignedIn, session == self.session else { return }
+			if let user {
+				if let cachedUser = cache.load(Me.User.self, for: .user), cachedUser.id != user.id {
+					cache.clearAll()
+					if !orgs.isEmpty { cache.save(orgs, for: .orgs) }
+					if let selectedOrgID {
+						cache.save(selectedOrgID, for: .selectedOrgID)
+						if !agents.isEmpty { cache.save(agents, for: .agents(orgID: selectedOrgID)) }
+					}
+				}
+				cache.save(user, for: .user)
+			} else {
+				cache.remove(for: .user)
+			}
 			self.user = user
 		} catch {
 			handle(error, session: session)
@@ -129,7 +202,8 @@ public final class AppModel {
 	public func chatSession(for agent: Agent) -> ChatSession? {
 		guard let orgID = selectedOrgID else { return nil }
 		let client = client
-		return ChatSession(agentID: agent.id) {
+		let cache = cache
+		return ChatSession(agentID: agent.id, orgID: orgID, cache: cache) {
 			try await client.openChat(orgId: orgID, agentId: agent.id)
 		}
 	}
@@ -151,12 +225,135 @@ public final class AppModel {
 			conversationId: conversationId, messageId: messageId, reason: reason, details: details)
 	}
 
-	/// On launch: resume a sign-in stored in the Keychain.
+	// MARK: - Members & Invites
+
+	public func loadMembers() async {
+		guard isSignedIn, let orgID = selectedOrgID else { return }
+		let session = session
+		do {
+			let data = try await client.membersAndInvites(orgId: orgID)
+			guard isSignedIn, session == self.session, selectedOrgID == orgID else { return }
+			loadedMembers = Loaded(orgID: orgID, value: data)
+			failedMembers = nil
+		} catch {
+			guard session == self.session, !Self.isCancellation(error) else { return }
+			if error as? SignInError == .notSignedIn {
+				clear()
+				return
+			}
+			guard selectedOrgID == orgID else { return }
+			failedMembers = Loaded(orgID: orgID, value: error.localizedDescription)
+		}
+	}
+
+	public func createInviteLink() async throws -> CreatedInviteResponse {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		let created = try await client.createInviteLink(orgId: orgID)
+		await loadMembers()
+		return created
+	}
+
+	public func revokeInvite(id: String) async throws {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		_ = try await client.revokeInvite(orgId: orgID, invitationId: id)
+		await loadMembers()
+	}
+
+	// MARK: - Usage & Ledger
+
+	public func loadUsage(page: Int = 0, pageSize: Int = 25) async {
+		guard isSignedIn, let orgID = selectedOrgID else { return }
+		let session = session
+		let detectedTimezone = TimeZone.current.identifier
+		do {
+			async let summaryTask = client.usageSummary(orgId: orgID, detectedTimezone: detectedTimezone)
+			async let dailyTask = client.dailySpend(orgId: orgID, days: 14)
+			async let ledgerTask = client.ledgerEntries(orgId: orgID, page: page, pageSize: pageSize)
+			let (summary, daily, ledger) = try await (summaryTask, dailyTask, ledgerTask)
+			guard isSignedIn, session == self.session, selectedOrgID == orgID else { return }
+			loadedUsageSummary = Loaded(orgID: orgID, value: summary)
+			loadedDailySpend = Loaded(orgID: orgID, value: daily)
+			loadedLedger = Loaded(orgID: orgID, value: ledger)
+			failedUsage = nil
+		} catch {
+			guard session == self.session, !Self.isCancellation(error) else { return }
+			if error as? SignInError == .notSignedIn {
+				clear()
+				return
+			}
+			guard selectedOrgID == orgID else { return }
+			failedUsage = Loaded(orgID: orgID, value: error.localizedDescription)
+		}
+	}
+
+	public func setOrgTimezone(_ timezone: String) async throws {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		_ = try await client.setOrgTimezone(orgId: orgID, timezone: timezone)
+		await loadUsage()
+	}
+
+	// MARK: - BYOK Provider Keys
+
+	public func loadProviderKeys() async {
+		guard isSignedIn, let orgID = selectedOrgID else { return }
+		let session = session
+		do {
+			let keys = try await client.providerKeys(orgId: orgID)
+			guard isSignedIn, session == self.session, selectedOrgID == orgID else { return }
+			loadedProviderKeys = Loaded(orgID: orgID, value: keys)
+			failedProviderKeys = nil
+		} catch {
+			guard session == self.session, !Self.isCancellation(error) else { return }
+			if error as? SignInError == .notSignedIn {
+				clear()
+				return
+			}
+			guard selectedOrgID == orgID else { return }
+			failedProviderKeys = Loaded(orgID: orgID, value: error.localizedDescription)
+		}
+	}
+
+	public func addProviderKey(provider: String, input: OrgProviderKeyInput) async throws -> OrgProviderKey {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		let saved = try await client.addProviderKey(orgId: orgID, provider: provider, input: input)
+		await loadProviderKeys()
+		return saved
+	}
+
+	public func rotateProviderKey(provider: String, input: OrgProviderKeyInput) async throws -> OrgProviderKey {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		let updated = try await client.rotateProviderKey(orgId: orgID, provider: provider, input: input)
+		await loadProviderKeys()
+		return updated
+	}
+
+	public func testProviderKey(provider: String) async throws -> TestOrgProviderKeyResult {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		let result = try await client.testProviderKey(orgId: orgID, provider: provider)
+		await loadProviderKeys()
+		return result
+	}
+
+	public func checkProviderConnection(provider: String, input: OrgProviderKeyInput) async throws -> TestOrgProviderKeyResult {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		return try await client.checkProviderConnection(orgId: orgID, provider: provider, input: input)
+	}
+
+	public func deleteProviderKey(provider: String) async throws {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		_ = try await client.deleteProviderKey(orgId: orgID, provider: provider)
+		await loadProviderKeys()
+	}
+
+	/// On launch: resume a sign-in stored in the Keychain, hydrating cached data immediately.
 	public func restore() async {
 		guard !isSignedIn, await client.hasSession() else { return }
 		isSignedIn = true
-		await loadOrgs()
-		await loadUser()
+		hydrateLaunchFromCache()
+		async let orgsTask: Void = loadOrgs()
+		async let userTask: Void = loadUser()
+		async let activityTask: Void = loadActivity()
+		_ = await (orgsTask, userTask, activityTask)
 	}
 
 	/// GitHub sign-in through hare-web (`ASWebAuthenticationSession` via `authenticate`).
@@ -193,7 +390,7 @@ public final class AppModel {
 
 	/// Switches to an interactive local demo using `StubHareClient` without touching Keychain or credentials.
 	public func enterDemoMode() async {
-		clear()
+		clear(wipeCache: false)
 		errorMessage = nil
 		client = StubHareClient(
 			signedIn: true,
@@ -211,7 +408,7 @@ public final class AppModel {
 
 	/// Exits demo mode, clears sample state, and restores the live `HareClient` without touching stored credentials.
 	public func exitDemoMode() {
-		clear()
+		clear(wipeCache: false)
 		errorMessage = nil
 		isDemoMode = false
 		client = liveClient
@@ -250,6 +447,7 @@ public final class AppModel {
 			let orgs = try await client.orgs()
 			guard isSignedIn, session == self.session else { return }
 			self.orgs = orgs
+			cache.save(orgs, for: .orgs)
 			if selectedOrgID == nil || !orgs.contains(where: { $0.id == selectedOrgID }) {
 				selectedOrgID = orgs.first?.id
 			}
@@ -274,6 +472,7 @@ public final class AppModel {
 			guard isSignedIn, session == self.session, selectedOrgID == orgID else { return }
 			self.agents = agents
 			settledAgents = Loaded(orgID: orgID, value: ())
+			cache.save(agents, for: .agents(orgID: orgID))
 			if !agents.contains(where: { $0.id == selectedAgentID }) { selectedAgentID = nil }
 		} catch {
 			handle(error, session: session)
@@ -287,15 +486,64 @@ public final class AppModel {
 		settledAgents = Loaded(orgID: orgID, value: ())
 	}
 
-	private func clear() {
+	private func hydrateLaunchFromCache() {
+		if let cachedUser = cache.load(Me.User.self, for: .user) {
+			user = cachedUser
+		}
+		if let cachedOrgs = cache.load([Org].self, for: .orgs) {
+			orgs = cachedOrgs
+			let savedOrgID = cache.load(Org.ID.self, for: .selectedOrgID)
+			if let savedOrgID, cachedOrgs.contains(where: { $0.id == savedOrgID }) {
+				selectedOrgID = savedOrgID
+			} else {
+				selectedOrgID = cachedOrgs.first?.id
+			}
+		}
+	}
+
+	private func hydrateOrgFromCache(_ orgID: Org.ID?) {
+		guard isSignedIn, let orgID else {
+			agents = []
+			settledAgents = nil
+			return
+		}
+		cache.save(orgID, for: .selectedOrgID)
+		if let cachedAgents = cache.load([Agent].self, for: .agents(orgID: orgID)) {
+			agents = cachedAgents
+			settledAgents = Loaded(orgID: orgID, value: ())
+			if !cachedAgents.contains(where: { $0.id == selectedAgentID }) {
+				selectedAgentID = nil
+			}
+		} else {
+			agents = []
+			settledAgents = nil
+		}
+		if let cachedActivity = cache.load(Activity.self, for: .activity(orgID: orgID)) {
+			loadedActivity = Loaded(orgID: orgID, value: cachedActivity)
+			failedActivity = nil
+		}
+	}
+
+	private func clear(wipeCache: Bool = true) {
 		session += 1
 		isSignedIn = false
+		if wipeCache {
+			liveCache.clearAll()
+		}
 		orgs = []
 		user = nil
 		agents = []
 		settledAgents = nil
 		loadedActivity = nil
 		failedActivity = nil
+		loadedMembers = nil
+		failedMembers = nil
+		loadedUsageSummary = nil
+		loadedDailySpend = nil
+		loadedLedger = nil
+		failedUsage = nil
+		loadedProviderKeys = nil
+		failedProviderKeys = nil
 		selectedOrgID = nil
 		selectedAgentID = nil
 	}

@@ -179,7 +179,7 @@ async function seedRuns(env: Cloudflare.Env, member: Member, agentIds: string[])
 		run(first, 1, null, { toolCalls: 2 }),
 		tools,
 		run(second, 90, 4, { trigger: 'webhook', status: 'error', outputTokens: 0 }),
-		...[1, 2, 3, 5, 6].map((days) =>
+		...[1, 2, 3, 4, 5].map((days) =>
 			run(third, days * 1_440, 12, { trigger: 'schedule', inputTokens: days * 9_000 }),
 		),
 	]

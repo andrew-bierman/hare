@@ -26,6 +26,7 @@ const KIND_LABELS: Readonly<Record<VendorModelKind, string>> = {
 	chat: 'chat',
 	tts: 'text-to-speech',
 	stt: 'speech-to-text',
+	live: 'live voice',
 }
 
 /** A provider's name for people: a vendor's brand, or the name the organization saved its own under. */
@@ -59,6 +60,33 @@ export function byokModelOptions(options: {
 			}
 		})
 		.sort((a, b) => Number(b.hasKey) - Number(a.hasKey))
+}
+
+/** The API that runs a full-duplex live voice model on the organization's own key. */
+export type ByokLiveApi = 'openai-realtime' | 'google-live'
+
+/**
+ * The live realtime API a BYOK live voice model is reached through, or null when its provider has none Hare
+ * can call. Google uses BidiGenerateContent (`google-live`), OpenAI uses Realtime (`openai-realtime`), and
+ * Cloudflare AI Gateway unified endpoints have chat only.
+ */
+export function byokLiveApi(options: {
+	modelId: string
+	baseUrl?: string | null
+}): ByokLiveApi | null {
+	const provider = byokProviderOf(options.modelId)
+	if (!provider || provider === 'minimax') return null
+	if (parseCloudflareGatewayUrl(options.baseUrl)?.unified) return null
+	switch (byokApiStyle({ provider, baseUrl: options.baseUrl })) {
+		case 'openai':
+			return /(?:^|[-/])(?:realtime|live)(?:-|$)/.test(options.modelId) ? 'openai-realtime' : null
+		case 'openai-compatible':
+			return 'openai-realtime'
+		case 'google':
+			return /(?:^|[-/])(?:live|native-audio)(?:-|$)/.test(options.modelId) ? 'google-live' : null
+		case 'anthropic':
+			return null
+	}
 }
 
 /** The API that speaks or transcribes for a speech model on the organization's own key. */
@@ -121,7 +149,10 @@ export function byokModelProblem(options: {
 	const { kind, modelId, activeProviders, unifiedGateways, name = KIND_LABELS[kind] } = options
 	const provider = isModelId(modelId) ? byokProviderOf(modelId) : null
 	if (!provider) return `That ${name} model is not offered.`
-	if (kind !== 'chat' && !byokSpeechApi({ kind, modelId })) {
+	if (kind === 'live' && !byokLiveApi({ modelId })) {
+		return `${modelId} is not offered: Hare cannot use it for ${KIND_LABELS[kind]}.`
+	}
+	if ((kind === 'tts' || kind === 'stt') && !byokSpeechApi({ kind, modelId })) {
 		return `${modelId} is not offered: Hare cannot use it for ${KIND_LABELS[kind]}.`
 	}
 	if (unifiedGateways.has(provider)) {

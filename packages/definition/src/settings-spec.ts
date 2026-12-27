@@ -242,7 +242,7 @@ function buildFieldElement(options: {
 
 	if (source.kind === 'catalog') {
 		const kind = source.catalog
-		const models = catalog[kind]
+		const models = kind === 'live' ? [] : catalog[kind]
 		const pickerOptions: PickerOption[] = models.map((m) => {
 			const price = formatPrice(kind, m.price)
 			// A custom provider model is priced by the gateway account's own pricing rules, not
@@ -291,9 +291,10 @@ function buildFieldElement(options: {
 				options: pickerOptions,
 				custom: CUSTOM_MODEL_ENTRY,
 				// The voices of the old model mean nothing to the new one.
-				...(kind === 'tts' && {
+				...((kind === 'tts' || kind === 'live') && {
 					resets: {
-						path: '/definition/voice/tts/speaker',
+						path:
+							kind === 'live' ? '/definition/voice/live/speaker' : '/definition/voice/tts/speaker',
 						options: speakersByModel({ models, byok }),
 					},
 				}),
@@ -319,8 +320,9 @@ function buildFieldElement(options: {
 	}
 
 	if (source.kind === 'speaker') {
-		const models = catalog.tts
-		const byok = unlistedByokModels({ kind: 'tts', models, activeByokProviders })
+		const kind = source.catalog ?? 'tts'
+		const models = kind === 'live' ? [] : catalog.tts
+		const byok = unlistedByokModels({ kind, models, activeByokProviders })
 		const byModel = Object.entries(speakersByModel({ models, byok })).map(([id, voices]) => [
 			id,
 			voices.map((voice): PickerOption => ({ value: voice, label: voice, detail: null })),
@@ -331,7 +333,7 @@ function buildFieldElement(options: {
 				...baseProps,
 				options: [],
 				optionsBy: {
-					path: '/definition/voice/tts/model',
+					path: kind === 'live' ? '/definition/voice/live/model' : '/definition/voice/tts/model',
 					options: Object.fromEntries(byModel) as Record<string, PickerOption[]>,
 				},
 				// Only the provider knows a custom model's voices, so its speaker is typed.
