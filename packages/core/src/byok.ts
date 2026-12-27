@@ -123,11 +123,17 @@ function credentialProblem(input: AddOrgProviderKeyBody): string | null {
  */
 export function newProviderKeyProblem(input: AddOrgProviderKeyInput): string | null {
 	const problem = byokProviderNameProblem(input.provider) ?? credentialProblem(input)
-	if (problem) return problem
-	if (!isByokVendor(input.provider) && !input.baseUrl && !input.gatewayId) {
-		return 'A provider of your own needs a base URL: the endpoint of your gateway.'
-	}
-	return null
+	return problem ?? endpointProblem(input)
+}
+
+/** Why a provider has nowhere to send its requests, or null: only a vendor has an endpoint of its own. */
+function endpointProblem(input: {
+	provider: string
+	baseUrl?: string | null
+	gatewayId?: string | null
+}): string | null {
+	if (isByokVendor(input.provider) || input.baseUrl || input.gatewayId) return null
+	return 'A provider of your own needs a base URL: the endpoint of your gateway.'
 }
 
 export const ListOrgProviderKeysOutput = z.array(OrgProviderKeyMetadataOutput)
@@ -244,16 +250,18 @@ export const rotateOrgProviderKeyOp = defineOperation({
 	run: async (ctx, input) => {
 		const orgId = requireOrg(ctx)
 		if (input.orgId !== orgId) throw new OperationError('FORBIDDEN', 'Organization mismatch.')
-		// A rotation that leaves `baseUrl` out keeps the saved one, so that is the URL a token is judged against.
+		// A rotation that leaves `baseUrl` or `gatewayId` out keeps the saved one, so the key is judged against those.
 		const saved = await getOrgProviderKey(ctx.db, {
 			organizationId: orgId,
 			provider: input.provider,
 		})
 		if (!saved) throw new OperationError('NOT_FOUND', `No BYOK key for ${input.provider} to rotate`)
-		const problem = credentialProblem({
+		const next = {
 			...input,
 			baseUrl: input.baseUrl === undefined ? saved.baseUrl : input.baseUrl,
-		})
+			gatewayId: input.gatewayId === undefined ? saved.gatewayId : input.gatewayId,
+		}
+		const problem = credentialProblem(next) ?? endpointProblem(next)
 		if (problem) throw new OperationError('BAD_REQUEST', problem)
 		try {
 			return toOutput(

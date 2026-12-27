@@ -118,6 +118,23 @@ export function validateStructuredValue(
 }
 
 /**
+ * Points `#/items` references at the root: each array element is validated on its own, so what the whole
+ * schema calls `#/items` is the root of the element's schema.
+ */
+function rebaseItemRefs(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(rebaseItemRefs)
+	if (typeof value !== 'object' || value === null) return value
+	return Object.fromEntries(
+		Object.entries(value).map(([key, entry]) => [
+			key,
+			key === '$ref' && typeof entry === 'string'
+				? entry.replace(/^#\/items(?=\/|$)/, '#')
+				: rebaseItemRefs(entry),
+		]),
+	)
+}
+
+/**
  * Builds an AI SDK `Output` spec for Think's `TurnConfig.output` from an agent's `responseSchema`.
  * Root `type: "object"` maps to `Output.object`; root `type: "array"` maps to `Output.array`.
  * Runtime validation runs via `@cfworker/json-schema` so invalid model output fails the turn
@@ -127,11 +144,11 @@ export function buildStructuredOutput(schema: ResponseJsonSchema) {
 	const draft = draftFor(schema)
 	if (schema.type === 'array') {
 		const rawItems = (schema.items ?? {}) as Record<string, unknown>
-		const elementSchema: ResponseJsonSchema = {
+		const elementSchema = rebaseItemRefs({
 			...rawItems,
 			...(schema.$defs ? { $defs: schema.$defs } : {}),
 			...(schema.definitions ? { definitions: schema.definitions } : {}),
-		}
+		}) as ResponseJsonSchema
 		const elementValidator = new Validator(elementSchema as Schema, draft, false)
 		const minItems = typeof schema.minItems === 'number' ? schema.minItems : undefined
 		const maxItems = typeof schema.maxItems === 'number' ? schema.maxItems : undefined

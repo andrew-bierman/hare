@@ -1,5 +1,6 @@
 // Org usage and platform admin operations over @hare/data (no Better Auth dependency).
 import {
+	type Db,
 	DEFAULT_MARKUP_BPS,
 	grant,
 	setCaps,
@@ -514,6 +515,16 @@ export const listAdminReconcileRunsOp = defineOperation({
 	},
 })
 
+/** Admin operations take any org id, so a mistyped one is refused here instead of failing a foreign key. */
+async function requireOrganization(db: Db, orgId: string) {
+	const [row] = await db
+		.select({ id: organization.id })
+		.from(organization)
+		.where(eq(organization.id, orgId))
+		.limit(1)
+	if (!row) throw new OperationError('NOT_FOUND', 'No such organization.')
+}
+
 /** Grants credits to an org via `@hare/data`'s `grant` helper. */
 export const grantCreditsOp = defineOperation({
 	name: 'grantCredits',
@@ -528,6 +539,7 @@ export const grantCreditsOp = defineOperation({
 		if (microUsd <= 0) {
 			throw new OperationError('BAD_REQUEST', 'Grant amount must be positive.')
 		}
+		await requireOrganization(ctx.db, input.orgId)
 		const ref = input.ref ?? `grant:${crypto.randomUUID()}`
 		const posted = await grant(ctx.db, {
 			orgId: input.orgId,
@@ -556,6 +568,7 @@ export const setOrgCapsOp = defineOperation({
 		if (dailyCapMicroUsd !== null && dailyCapMicroUsd < 0) {
 			throw new OperationError('BAD_REQUEST', 'Daily cap must not be negative.')
 		}
+		await requireOrganization(ctx.db, input.orgId)
 		await setCaps(ctx.db, {
 			orgId: input.orgId,
 			dailyCapMicroUsd,
@@ -575,6 +588,7 @@ export const setOrgSuspendedOp = defineOperation({
 	input: SetOrgSuspendedInput,
 	output: SetOrgSuspendedOutput,
 	run: async (ctx, input) => {
+		await requireOrganization(ctx.db, input.orgId)
 		await suspend(ctx.db, { orgId: input.orgId, suspended: input.suspended })
 		return {
 			ok: true as const,
@@ -593,6 +607,7 @@ export const setOrgVoiceOp = defineOperation({
 	input: SetOrgVoiceInput,
 	output: SetOrgVoiceOutput,
 	run: async (ctx, input) => {
+		await requireOrganization(ctx.db, input.orgId)
 		await setVoice(ctx.db, { orgId: input.orgId, enabled: input.enabled })
 		return { ok: true as const, voiceEnabled: input.enabled }
 	},
