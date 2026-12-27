@@ -255,6 +255,95 @@ public actor APIClient: HareClient {
 			ReportMessageResponse.self, "reports", method: "POST", body: try JSONEncoder().encode(body))
 	}
 
+	// MARK: - Members & Invites
+
+	public func membersAndInvites(orgId: Org.ID) async throws -> MembersAndInvitesResponse {
+		try await get(MembersAndInvitesResponse.self, "orgs/\(escape(orgId))/members")
+	}
+
+	public func createInviteLink(orgId: Org.ID) async throws -> CreatedInviteResponse {
+		try await call(CreatedInviteResponse.self, "orgs/\(escape(orgId))/invites", method: "POST")
+	}
+
+	public func revokeInvite(orgId: Org.ID, invitationId: String) async throws -> RevokedInviteResponse {
+		try await call(
+			RevokedInviteResponse.self, "orgs/\(escape(orgId))/invites/\(escape(invitationId))", method: "DELETE")
+	}
+
+	// MARK: - Usage & Ledger
+
+	public func usageSummary(orgId: Org.ID, detectedTimezone: String? = nil) async throws -> UsageSummary {
+		var path = "orgs/\(escape(orgId))/usage"
+		if let detectedTimezone, !detectedTimezone.isEmpty,
+			let encoded = detectedTimezone.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)
+		{
+			path += "?detectedTimezone=\(encoded)"
+		}
+		return try await get(UsageSummary.self, path)
+	}
+
+	public func setOrgTimezone(orgId: Org.ID, timezone: String) async throws -> SetOrgTimezoneResponse {
+		let body: JSONValue = ["timezone": .string(timezone)]
+		return try await call(
+			SetOrgTimezoneResponse.self, "orgs/\(escape(orgId))/usage/timezone", method: "PATCH",
+			body: try JSONEncoder().encode(body))
+	}
+
+	public func dailySpend(orgId: Org.ID, days: Int = 30) async throws -> DailySpendResponse {
+		try await get(DailySpendResponse.self, "orgs/\(escape(orgId))/usage/daily?days=\(days)")
+	}
+
+	public func ledgerEntries(orgId: Org.ID, page: Int = 0, pageSize: Int = 25) async throws -> LedgerEntriesResponse {
+		try await get(LedgerEntriesResponse.self, "orgs/\(escape(orgId))/usage/ledger?page=\(page)&pageSize=\(pageSize)")
+	}
+
+	// MARK: - BYOK Provider Keys
+
+	public func providerKeys(orgId: Org.ID) async throws -> [OrgProviderKey] {
+		try await get([OrgProviderKey].self, "orgs/\(escape(orgId))/provider-keys")
+	}
+
+	public func addProviderKey(
+		orgId: Org.ID, provider: String, input: OrgProviderKeyInput
+	) async throws -> OrgProviderKey {
+		try await call(
+			OrgProviderKey.self, "orgs/\(escape(orgId))/provider-keys/\(escape(provider))", method: "PUT",
+			body: try JSONEncoder().encode(input))
+	}
+
+	public func rotateProviderKey(
+		orgId: Org.ID, provider: String, input: OrgProviderKeyInput
+	) async throws -> OrgProviderKey {
+		try await call(
+			OrgProviderKey.self, "orgs/\(escape(orgId))/provider-keys/\(escape(provider))/rotate", method: "POST",
+			body: try JSONEncoder().encode(input))
+	}
+
+	public func testProviderKey(orgId: Org.ID, provider: String) async throws -> TestOrgProviderKeyResult {
+		try await call(
+			TestOrgProviderKeyResult.self, "orgs/\(escape(orgId))/provider-keys/\(escape(provider))/test",
+			method: "POST")
+	}
+
+	public func checkProviderConnection(
+		orgId: Org.ID, provider: String, input: OrgProviderKeyInput
+	) async throws -> TestOrgProviderKeyResult {
+		try await call(
+			TestOrgProviderKeyResult.self, "orgs/\(escape(orgId))/provider-keys/\(escape(provider))/check",
+			method: "POST", body: try JSONEncoder().encode(input))
+	}
+
+	public func providerModels(orgId: Org.ID, provider: String) async throws -> OrgProviderModelsResponse {
+		try await get(
+			OrgProviderModelsResponse.self, "orgs/\(escape(orgId))/provider-keys/\(escape(provider))/models")
+	}
+
+	public func deleteProviderKey(orgId: Org.ID, provider: String) async throws -> DeleteOrgProviderKeyResponse {
+		try await call(
+			DeleteOrgProviderKeyResponse.self, "orgs/\(escape(orgId))/provider-keys/\(escape(provider))",
+			method: "DELETE")
+	}
+
 	// MARK: - Internals
 
 	private func escape(_ segment: String) -> String {

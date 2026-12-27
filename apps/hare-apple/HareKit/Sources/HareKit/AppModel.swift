@@ -35,6 +35,14 @@ public final class AppModel {
 
 	private var loadedActivity: Loaded<Activity>?
 	private var failedActivity: Loaded<ActivityFailure>?
+	private var loadedMembers: Loaded<MembersAndInvitesResponse>?
+	private var failedMembers: Loaded<String>?
+	private var loadedUsageSummary: Loaded<UsageSummary>?
+	private var loadedDailySpend: Loaded<DailySpendResponse>?
+	private var loadedLedger: Loaded<LedgerEntriesResponse>?
+	private var failedUsage: Loaded<String>?
+	private var loadedProviderKeys: Loaded<[OrgProviderKey]>?
+	private var failedProviderKeys: Loaded<String>?
 	/// Numbers activity requests, so a slow older response can't replace a newer one.
 	private var activityRequest = 0
 	private var latestActivityResponse = 0
@@ -77,6 +85,51 @@ public final class AppModel {
 	/// Why the selected org's last activity load failed; nil once one succeeds.
 	public var activityFailure: ActivityFailure? {
 		failedActivity.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// The selected org's members and pending invitations; nil until loaded.
+	public var membersData: MembersAndInvitesResponse? {
+		loadedMembers.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// Error message from the selected org's last members load, if any.
+	public var membersError: String? {
+		failedMembers.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// The selected org's usage summary; nil until loaded.
+	public var usageSummary: UsageSummary? {
+		loadedUsageSummary.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// The selected org's daily spend; nil until loaded.
+	public var dailySpend: DailySpendResponse? {
+		loadedDailySpend.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// The selected org's ledger entries; nil until loaded.
+	public var ledgerEntries: LedgerEntriesResponse? {
+		loadedLedger.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// Error message from the selected org's last usage load, if any.
+	public var usageError: String? {
+		failedUsage.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// The selected org's BYOK provider keys.
+	public var providerKeys: [OrgProviderKey] {
+		loadedProviderKeys.flatMap { $0.orgID == selectedOrgID ? $0.value : nil } ?? []
+	}
+
+	/// Error message from the selected org's last provider keys load, if any.
+	public var providerKeysError: String? {
+		failedProviderKeys.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
+	}
+
+	/// Invite URL for an invitation id on the configured web origin.
+	public func inviteURL(for invitationId: String) -> URL {
+		webURL.appending(path: "invite").appending(path: invitationId)
 	}
 
 	/// Pull to refresh: orgs with the selected org's agents, then its activity and the user.
@@ -149,6 +202,126 @@ public final class AppModel {
 	) async throws {
 		_ = try await client.reportMessage(
 			conversationId: conversationId, messageId: messageId, reason: reason, details: details)
+	}
+
+	// MARK: - Members & Invites
+
+	public func loadMembers() async {
+		guard isSignedIn, let orgID = selectedOrgID else { return }
+		let session = session
+		do {
+			let data = try await client.membersAndInvites(orgId: orgID)
+			guard isSignedIn, session == self.session, selectedOrgID == orgID else { return }
+			loadedMembers = Loaded(orgID: orgID, value: data)
+			failedMembers = nil
+		} catch {
+			guard session == self.session, !Self.isCancellation(error) else { return }
+			if error as? SignInError == .notSignedIn {
+				clear()
+				return
+			}
+			guard selectedOrgID == orgID else { return }
+			failedMembers = Loaded(orgID: orgID, value: error.localizedDescription)
+		}
+	}
+
+	public func createInviteLink() async throws -> CreatedInviteResponse {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		let created = try await client.createInviteLink(orgId: orgID)
+		await loadMembers()
+		return created
+	}
+
+	public func revokeInvite(id: String) async throws {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		_ = try await client.revokeInvite(orgId: orgID, invitationId: id)
+		await loadMembers()
+	}
+
+	// MARK: - Usage & Ledger
+
+	public func loadUsage(page: Int = 0, pageSize: Int = 25) async {
+		guard isSignedIn, let orgID = selectedOrgID else { return }
+		let session = session
+		let detectedTimezone = TimeZone.current.identifier
+		do {
+			async let summaryTask = client.usageSummary(orgId: orgID, detectedTimezone: detectedTimezone)
+			async let dailyTask = client.dailySpend(orgId: orgID, days: 14)
+			async let ledgerTask = client.ledgerEntries(orgId: orgID, page: page, pageSize: pageSize)
+			let (summary, daily, ledger) = try await (summaryTask, dailyTask, ledgerTask)
+			guard isSignedIn, session == self.session, selectedOrgID == orgID else { return }
+			loadedUsageSummary = Loaded(orgID: orgID, value: summary)
+			loadedDailySpend = Loaded(orgID: orgID, value: daily)
+			loadedLedger = Loaded(orgID: orgID, value: ledger)
+			failedUsage = nil
+		} catch {
+			guard session == self.session, !Self.isCancellation(error) else { return }
+			if error as? SignInError == .notSignedIn {
+				clear()
+				return
+			}
+			guard selectedOrgID == orgID else { return }
+			failedUsage = Loaded(orgID: orgID, value: error.localizedDescription)
+		}
+	}
+
+	public func setOrgTimezone(_ timezone: String) async throws {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		_ = try await client.setOrgTimezone(orgId: orgID, timezone: timezone)
+		await loadUsage()
+	}
+
+	// MARK: - BYOK Provider Keys
+
+	public func loadProviderKeys() async {
+		guard isSignedIn, let orgID = selectedOrgID else { return }
+		let session = session
+		do {
+			let keys = try await client.providerKeys(orgId: orgID)
+			guard isSignedIn, session == self.session, selectedOrgID == orgID else { return }
+			loadedProviderKeys = Loaded(orgID: orgID, value: keys)
+			failedProviderKeys = nil
+		} catch {
+			guard session == self.session, !Self.isCancellation(error) else { return }
+			if error as? SignInError == .notSignedIn {
+				clear()
+				return
+			}
+			guard selectedOrgID == orgID else { return }
+			failedProviderKeys = Loaded(orgID: orgID, value: error.localizedDescription)
+		}
+	}
+
+	public func addProviderKey(provider: String, input: OrgProviderKeyInput) async throws -> OrgProviderKey {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		let saved = try await client.addProviderKey(orgId: orgID, provider: provider, input: input)
+		await loadProviderKeys()
+		return saved
+	}
+
+	public func rotateProviderKey(provider: String, input: OrgProviderKeyInput) async throws -> OrgProviderKey {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		let updated = try await client.rotateProviderKey(orgId: orgID, provider: provider, input: input)
+		await loadProviderKeys()
+		return updated
+	}
+
+	public func testProviderKey(provider: String) async throws -> TestOrgProviderKeyResult {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		let result = try await client.testProviderKey(orgId: orgID, provider: provider)
+		await loadProviderKeys()
+		return result
+	}
+
+	public func checkProviderConnection(provider: String, input: OrgProviderKeyInput) async throws -> TestOrgProviderKeyResult {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		return try await client.checkProviderConnection(orgId: orgID, provider: provider, input: input)
+	}
+
+	public func deleteProviderKey(provider: String) async throws {
+		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
+		_ = try await client.deleteProviderKey(orgId: orgID, provider: provider)
+		await loadProviderKeys()
 	}
 
 	/// On launch: resume a sign-in stored in the Keychain.
@@ -296,6 +469,14 @@ public final class AppModel {
 		settledAgents = nil
 		loadedActivity = nil
 		failedActivity = nil
+		loadedMembers = nil
+		failedMembers = nil
+		loadedUsageSummary = nil
+		loadedDailySpend = nil
+		loadedLedger = nil
+		failedUsage = nil
+		loadedProviderKeys = nil
+		failedProviderKeys = nil
 		selectedOrgID = nil
 		selectedAgentID = nil
 	}
