@@ -56,6 +56,8 @@ private struct CallSheet: View {
 				if wide != usesSplitLayout { measuredSplitLayout = wide }
 			}
 			.navigationTitle(agentName)
+			// Bottom-heavy call sheet with no toolbar items: keep vertical bar chrome off the transcript.
+			.duoDisablesVerticalToolbar()
 		}
 		.presentationDetents([.medium, .large])
 		.interactiveDismissDisabled(voice.phase != .idle)
@@ -83,7 +85,33 @@ private struct CallSheet: View {
 			}
 	}
 
+	@ViewBuilder
 	private var wideLayout: some View {
+		#if os(iOS) && compiler(>=6.4) && canImport(SwiftUI, _version: 8.0.85)
+			if #available(iOS 27.1, *) {
+				// Peer transcript and call-controls regions adapt around horizontal or vertical folds automatically.
+				ArrangementView {
+					transcriptScroll(includingStatus: false)
+				} secondary: {
+					sidePanelContent
+						.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+						.splitArrangementLayoutSize(
+							minWidth: 260,
+							idealWidth: CallLayoutMetrics.sidePanelWidth,
+							minHeight: 160,
+							idealHeight: 200
+						)
+				}
+				.arrangementViewStyle(.split)
+			} else {
+				legacyWideLayout
+			}
+		#else
+			legacyWideLayout
+		#endif
+	}
+
+	private var legacyWideLayout: some View {
 		HStack(spacing: 0) {
 			transcriptScroll(includingStatus: false)
 			Divider()
@@ -92,14 +120,18 @@ private struct CallSheet: View {
 	}
 
 	private var sidePanel: some View {
+		sidePanelContent
+			.frame(width: CallLayoutMetrics.sidePanelWidth)
+			.frame(maxHeight: .infinity, alignment: .top)
+	}
+
+	private var sidePanelContent: some View {
 		VStack(alignment: .leading, spacing: 16) {
 			statusRows
 			Spacer(minLength: 0)
 			controls
 		}
 		.padding()
-		.frame(width: CallLayoutMetrics.sidePanelWidth)
-		.frame(maxHeight: .infinity, alignment: .top)
 	}
 
 	private func transcriptScroll(includingStatus: Bool) -> some View {

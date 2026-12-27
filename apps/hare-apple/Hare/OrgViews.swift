@@ -84,12 +84,13 @@ struct MembersView: View {
 		.navigationTitle("Members")
 		.toolbar {
 			if canManage {
-				ToolbarItem(placement: .primaryAction) {
+				PinnedTrailingToolbarItem {
 					Button {
 						Task { await createInvite() }
 					} label: {
 						if isCreatingInvite {
 							ProgressView()
+								.accessibilityLabel("Creating Invite Link")
 						} else {
 							Label("Create Invite Link", systemImage: "link.badge.plus")
 						}
@@ -699,10 +700,10 @@ private struct ProviderKeyEditorSheet: View {
 			.navigationTitle(isRotating ? "Rotate Key" : "Add Provider Key")
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Cancel") { dismiss() }
+					Button("Cancel", systemImage: "xmark") { dismiss() }
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button(isSaving ? "Saving…" : "Save") {
+					Button(isSaving ? "Saving…" : "Save", systemImage: "checkmark") {
 						Task { await save() }
 					}
 					.disabled(!canSubmit)
@@ -783,9 +784,11 @@ private struct TimezonePickerSheet: View {
 			.navigationTitle("Spend-Day Timezone")
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Cancel") { dismiss() }
+					Button("Cancel", systemImage: "xmark") { dismiss() }
 				}
 			}
+			// Lone dismissal button in a searchable sheet: horizontal chrome costs less space than a vertical rail.
+			.duoDisablesVerticalToolbar()
 		}
 	}
 }

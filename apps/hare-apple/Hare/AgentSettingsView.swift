@@ -60,10 +60,10 @@ struct AgentSettingsView: View {
 			.safeAreaInset(edge: .bottom, spacing: 0) {
 				if isMacInspector {
 					HStack {
-						doneButton
+						doneButton.labelStyle(.titleOnly)
 						Spacer()
 						moreMenu.fixedSize()
-						if let model, model.canEdit { saveButton(model) }
+						if let model, model.canEdit { saveButton(model).labelStyle(.titleOnly) }
 					}
 					.padding(12)
 					.background(.bar)
@@ -113,7 +113,7 @@ struct AgentSettingsView: View {
 	}
 
 	private var doneButton: some View {
-		Button("Done") {
+		Button("Done", systemImage: "xmark") {
 			if model?.isDirty == true { confirmsDiscard = true } else { finish() }
 		}
 		.disabled(model?.isSaving == true)
@@ -138,7 +138,7 @@ struct AgentSettingsView: View {
 	}
 
 	private func saveButton(_ model: SpecSettingsModel) -> some View {
-		Button("Save") { Task { await save(model) } }
+		Button("Save", systemImage: "checkmark") { Task { await save(model) } }
 			.disabled(!model.canSave)
 			.keyboardShortcut("s")
 	}
@@ -204,11 +204,11 @@ private struct MemorySheet: View {
 			.navigationTitle("Your Memory")
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Done") { dismiss() }
+					Button("Done", systemImage: "xmark") { dismiss() }
 				}
 				if enabled, session != nil {
 					ToolbarItem(placement: .confirmationAction) {
-						Button("Save") { Task { await save() } }
+						Button("Save", systemImage: "checkmark") { Task { await save() } }
 							.disabled(!canSave)
 							.keyboardShortcut("s")
 					}
@@ -326,9 +326,11 @@ private struct McpCatalogSheet: View {
 			.navigationTitle("MCP Catalog")
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Done") { dismiss() }
+					Button("Done", systemImage: "xmark") { dismiss() }
 				}
 			}
+			// Lone dismissal button in a searchable sheet: horizontal chrome costs less space than a vertical rail.
+			.duoDisablesVerticalToolbar()
 			.task(id: query) {
 				try? await Task.sleep(for: .milliseconds(250))
 				guard !Task.isCancelled else { return }

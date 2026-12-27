@@ -37,9 +37,16 @@ struct HomeView: View {
 		.navigationTitle("Home")
 		.refreshable { await model.refresh() }
 		.toolbar {
-			ToolbarItem {
-				Menu("Organization", systemImage: "building.2") { OrgPicker() }
-					.disabled(model.orgs.count < 2)
+			if model.orgs.count > 1 {
+				PinnedTrailingToolbarItem {
+					organizationMenu
+				}
+			} else {
+				ToolbarItem(placement: .primaryAction) {
+					organizationMenu
+						.disabled(true)
+				}
+				.duoVisibilityPriority(.low)
 			}
 		}
 		.task(id: model.selectedOrgID) {
@@ -58,6 +65,10 @@ struct HomeView: View {
 		.sheet(item: $settingsAgent) { agent in
 			AgentSettingsView(agent: agent, session: nil)
 		}
+	}
+
+	private var organizationMenu: some View {
+		Menu("Organization", systemImage: "building.2") { OrgPicker() }
 	}
 
 	@ViewBuilder
