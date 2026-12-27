@@ -106,8 +106,11 @@ final class SplitViewUITests: XCTestCase {
 		XCTAssertTrue(save.waitForExistence(timeout: 5), "An owner should be offered Save")
 		XCTAssertFalse(save.isEnabled, "Save should wait for an edit")
 		#if os(macOS)
+			// Typed into rather than asked whether it is hittable, which a Mac denies a plain text field.
 			let composer = waitForMessageComposer(in: app)
-			XCTAssertTrue(composer.isHittable, "The chat should stay usable beside its settings: \(composer.frame)")
+			composer.click()
+			composer.typeText("Still here")
+			XCTAssertTrue(waitForEnabled(app.buttons["Send"]), "The chat should stay usable beside its settings")
 		#endif
 
 		select(tools)
