@@ -13,10 +13,6 @@
 		"typecheck": "tsc --noEmit",
 		"types": "wrangler types env.d.ts --include-runtime false"
 	},
-	"portless": {
-		"name": "hare-web",
-		"script": "dev:app"
-	},
 	"dependencies": {
 		"@ai-sdk/react": "^4.0.0",
 		"@better-auth/oauth-provider": "catalog:",
@@ -34,6 +30,8 @@
 		"@streamdown/code": "^2.0.1",
 		"@streamdown/math": "^1.1.0",
 		"@streamdown/mermaid": "^1.0.6",
+		"@tanstack/query-db-collection": "^1.5.5",
+		"@tanstack/react-db": "^1.0.0-rc.1.10",
 		"@tanstack/react-form": "catalog:",
 		"@tanstack/react-query": "catalog:",
 		"@tanstack/react-router": "1.171.0",
@@ -79,5 +77,9 @@
 		"vite": "catalog:",
 		"vitest": "catalog:",
 		"wrangler": "catalog:"
+	},
+	"portless": {
+		"name": "hare-web",
+		"script": "dev:app"
 	}
 }

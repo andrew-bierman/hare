@@ -2,17 +2,27 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { apiClient, unwrap } from './api-client'
+import { getHareDb } from './db'
 
 export function useSetAgentPaused({ orgId, agentId }: { orgId: string; agentId: string }) {
 	const queryClient = useQueryClient()
 	return useMutation({
-		mutationFn: async (paused: boolean) =>
-			unwrap(
+		mutationFn: async (paused: boolean) => {
+			const agents = getHareDb(queryClient).agents(orgId)
+			if (agents.has(agentId)) {
+				const tx = agents.update(agentId, (draft) => {
+					draft.status = paused ? 'suspended' : 'active'
+				})
+				await tx.when('settled')
+				return { paused }
+			}
+			return unwrap(
 				await (await apiClient()).v1.orgs({ orgId }).agents({ agentId }).paused.put({ paused }),
-			),
+			)
+		},
 		onSuccess: async ({ paused }) => {
 			toast.success(paused ? 'Agent paused' : 'Agent resumed')
-			await queryClient.invalidateQueries({ queryKey: ['agents'] })
+			await queryClient.invalidateQueries({ queryKey: ['agents', orgId, agentId] })
 		},
 		onError: (error) => {
 			toast.error(error.message)
