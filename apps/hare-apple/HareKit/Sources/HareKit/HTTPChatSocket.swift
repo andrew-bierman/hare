@@ -40,7 +40,7 @@ public enum HTTPChatError: LocalizedError, Equatable {
 /// stopping, retrying, approvals and the callables need a real socket and are refused.
 actor HTTPChatSocket: ChatSocket {
 	typealias Thread = @Sendable () async throws -> [JSONValue]
-	typealias Run = @Sendable (_ prompt: String, _ idempotencyKey: String) async throws -> AgentRunResult
+	typealias Run = @Sendable (_ prompt: String, _ files: [FileAttachment], _ idempotencyKey: String) async throws -> AgentRunResult
 
 	private let thread: Thread
 	private let run: Run
@@ -84,9 +84,12 @@ actor HTTPChatSocket: ChatSocket {
 				let body = frame["init"]?["body"]?.string.flatMap(JSONValue.parse),
 				body["trigger"] == "submit-message",
 				let raw = body["messages"]?.array?.last,
-				let prompt = try? ChatSession.decode(UIMessage.self, from: raw).text, !prompt.isEmpty
+				let message = try? ChatSession.decode(UIMessage.self, from: raw)
 			else { throw HTTPChatError.unsupported }
-			runs[id] = Task { await perform(id: id, prompt: prompt) }
+			let prompt = message.text
+			let files = message.fileParts
+			guard !prompt.isEmpty || !files.isEmpty else { throw HTTPChatError.unsupported }
+			runs[id] = Task { await perform(id: id, prompt: prompt, files: files) }
 		case "rpc":
 			deliver([
 				"type": "rpc", "id": frame["id"] ?? .null, "success": false, "done": true,
@@ -139,10 +142,10 @@ actor HTTPChatSocket: ChatSocket {
 		deliver(["type": "cf_agent_chat_messages", "messages": .array(messages)])
 	}
 
-	private func perform(id: String, prompt: String) async {
+	private func perform(id: String, prompt: String, files: [FileAttachment]) async {
 		var problem: String?
 		do {
-			let result = try await run(prompt, id)
+			let result = try await run(prompt, files, id)
 			if result.status != "completed" { problem = HTTPChatError.ended(result.status).localizedDescription }
 		} catch {
 			problem = error.localizedDescription

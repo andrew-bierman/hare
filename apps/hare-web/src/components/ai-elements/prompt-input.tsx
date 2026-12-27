@@ -460,6 +460,8 @@ export type PromptInputProps = Omit<HTMLAttributes<HTMLFormElement>, 'onSubmit' 
 	globalDrop?: boolean
 	// Render a hidden input with given name and keep it in sync for native form posts. Default false.
 	syncHiddenInput?: boolean
+	// When true, pass raw `blob:` URLs straight to `onSubmit` instead of converting to base64 data URLs.
+	keepBlobUrls?: boolean
 	// Minimal constraints
 	maxFiles?: number
 	// bytes
@@ -474,6 +476,7 @@ export const PromptInput = ({
 	multiple,
 	globalDrop,
 	syncHiddenInput,
+	keepBlobUrls,
 	maxFiles,
 	maxFileSize,
 	onError,
@@ -521,6 +524,9 @@ export const PromptInput = ({
 				.filter(Boolean)
 
 			return patterns.some((pattern) => {
+				if (pattern.startsWith('.')) {
+					return f.name.toLowerCase().endsWith(pattern.toLowerCase())
+				}
 				if (pattern.endsWith('/*')) {
 					// e.g: image/* -> image/
 					const prefix = pattern.slice(0, -1)
@@ -801,20 +807,22 @@ export const PromptInput = ({
 			}
 
 			try {
-				// Convert blob URLs to data URLs asynchronously
-				const convertedFiles: FileUIPart[] = await Promise.all(
-					files.map(async ({ id: _id, ...item }) => {
-						if (item.url?.startsWith('blob:')) {
-							const dataUrl = await convertBlobUrlToDataUrl(item.url)
-							// If conversion failed, keep the original blob URL
-							return {
-								...item,
-								url: dataUrl ?? item.url,
-							}
-						}
-						return item
-					}),
-				)
+				// Convert blob URLs to data URLs asynchronously unless caller uploads blobs directly
+				const convertedFiles: FileUIPart[] = keepBlobUrls
+					? files.map(({ id: _id, ...item }) => item)
+					: await Promise.all(
+							files.map(async ({ id: _id, ...item }) => {
+								if (item.url?.startsWith('blob:')) {
+									const dataUrl = await convertBlobUrlToDataUrl(item.url)
+									// If conversion failed, keep the original blob URL
+									return {
+										...item,
+										url: dataUrl ?? item.url,
+									}
+								}
+								return item
+							}),
+						)
 
 				const result = onSubmit({ files: convertedFiles, text }, event)
 
@@ -840,7 +848,7 @@ export const PromptInput = ({
 				// Don't clear on error - user may want to retry
 			}
 		},
-		[usingProvider, controller, files, onSubmit, clear],
+		[usingProvider, controller, files, keepBlobUrls, onSubmit, clear],
 	)
 
 	// Render with or without local provider

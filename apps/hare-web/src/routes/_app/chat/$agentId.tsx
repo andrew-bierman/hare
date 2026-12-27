@@ -114,7 +114,7 @@ function AgentChatPage() {
 	const chatPane = (
 		<div ref={chatContainerRef} className="flex h-full min-h-0 flex-col">
 			<Chat
-				orgId={session.session.activeOrganizationId ?? undefined}
+				orgId={session.session.activeOrganizationId ?? ''}
 				agentName={name}
 				agentTimezone={timezone}
 				userId={session.user.id}

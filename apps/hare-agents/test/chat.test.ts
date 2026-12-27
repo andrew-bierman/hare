@@ -3193,4 +3193,128 @@ describe('scheduled tasks', () => {
 			expect(out).toContain('[REDACTED]')
 		}
 	})
+
+	it('stores, serves, lists, deletes, and resolves chat file attachments for HareChat turns', async () => {
+		const agentId = await seedAgent(definition({ tools: { workspace: true } }))
+		const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02])
+		const csvBytes = new TextEncoder().encode('city,temp\nRaleigh,72\n')
+
+		// Upload both files via Workers RPC on HareAgents.
+		const pngUpload = await exports.default.uploadAgentFile({
+			orgId: 'org-1',
+			agentId,
+			userId: 'user-1',
+			filename: 'chart.png',
+			mediaType: 'image/png',
+			bytes: pngBytes,
+			origin: ORIGIN,
+		})
+		expect(pngUpload.ok).toBe(true)
+		if (!pngUpload.ok) throw new Error(pngUpload.message)
+		expect(pngUpload.result.workspacePath).toBe(
+			`/workspace/uploads/${pngUpload.result.id}/chart.png`,
+		)
+
+		const csvUpload = await exports.default.uploadAgentFile({
+			orgId: 'org-1',
+			agentId,
+			userId: 'user-1',
+			filename: 'weather.csv',
+			mediaType: '',
+			bytes: csvBytes,
+			origin: ORIGIN,
+		})
+		expect(csvUpload.ok).toBe(true)
+		if (!csvUpload.ok) throw new Error(csvUpload.message)
+		expect(csvUpload.result.mediaType).toBe('text/csv')
+
+		// Download & list verify isolation and exact bytes.
+		const downloaded = await exports.default.downloadAgentFile({
+			orgId: 'org-1',
+			agentId,
+			userId: 'user-1',
+			fileId: pngUpload.result.id,
+		})
+		expect(downloaded.ok).toBe(true)
+		if (!downloaded.ok || !downloaded.result) throw new Error('expected downloaded file')
+		expect(new Uint8Array(downloaded.result.bytes)).toEqual(pngBytes)
+
+		const listed = await exports.default.listAgentFiles({
+			orgId: 'org-1',
+			agentId,
+			userId: 'user-1',
+			origin: ORIGIN,
+		})
+		expect(listed.ok).toBe(true)
+		if (!listed.ok) throw new Error(listed.message)
+		expect(listed.result.files.map((f) => f.id).sort()).toEqual(
+			[pngUpload.result.id, csvUpload.result.id].sort(),
+		)
+
+		// Run a turn carrying both FileUIParts via runAgent RPC (same path HTTPChatSocket uses).
+		const run = await exports.default.runAgent({
+			orgId: 'org-1',
+			agentId,
+			userId: 'user-1',
+			prompt: 'Analyze these files',
+			files: [
+				{
+					url: pngUpload.result.url,
+					mediaType: pngUpload.result.mediaType,
+					filename: pngUpload.result.filename,
+				},
+				{
+					url: csvUpload.result.url,
+					mediaType: csvUpload.result.mediaType,
+					filename: csvUpload.result.filename,
+				},
+			],
+			thread: 'main',
+		})
+		expect(run.ok).toBe(true)
+
+		// Verify the model received inline PNG bytes + workspace path hint + decoded CSV <attached_file>.
+		const requests = await (await agent(agentId)).streamRequestsForTest()
+		const last = requests.at(-1)?.lastMessage
+		expect(last?.role).toBe('user')
+		expect(last?.parts).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ type: 'text', text: 'Analyze these files' }),
+				expect.objectContaining({
+					type: 'file',
+					mediaType: 'image/png',
+					filename: 'chart.png',
+					bytesLength: pngBytes.byteLength,
+				}),
+				expect.objectContaining({
+					type: 'text',
+					text: expect.stringContaining(pngUpload.result.workspacePath),
+				}),
+				expect.objectContaining({
+					type: 'text',
+					text: expect.stringContaining('<attached_file name="weather.csv" media_type="text/csv"'),
+				}),
+				expect.objectContaining({
+					type: 'text',
+					text: expect.stringContaining('Raleigh,72'),
+				}),
+			]),
+		)
+
+		// Deleting removes both metadata and workspace blob.
+		const deleted = await exports.default.deleteAgentFile({
+			orgId: 'org-1',
+			agentId,
+			userId: 'user-1',
+			fileId: csvUpload.result.id,
+		})
+		expect(deleted).toEqual({ ok: true, result: { deleted: true, id: csvUpload.result.id } })
+		const afterDelete = await exports.default.downloadAgentFile({
+			orgId: 'org-1',
+			agentId,
+			userId: 'user-1',
+			fileId: csvUpload.result.id,
+		})
+		expect(afterDelete).toEqual({ ok: true, result: null })
+	})
 })

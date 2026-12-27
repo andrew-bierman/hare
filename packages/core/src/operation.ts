@@ -75,6 +75,55 @@ export type Permission =
 	| { kind: 'org'; roles?: OrgRole[] }
 	| { kind: 'platformAdmin' }
 
+/** Stored chat attachment metadata returned by upload and list operations. */
+export interface AgentFileMeta {
+	id: string
+	filename: string
+	mediaType: string
+	size: number
+	url: string
+	workspacePath: string
+	createdAt: string
+}
+
+/** Chat attachment store backed by the member's agent instance (implemented by hare-web via HARE_AGENTS). */
+export interface AgentFileStore {
+	upload: (input: {
+		orgId: string
+		agentId: string
+		userId: string
+		filename: string
+		mediaType: string
+		bytes: Uint8Array
+		origin: string
+	}) => Promise<AgentFileMeta>
+	download: (input: {
+		orgId: string
+		agentId: string
+		userId: string
+		fileId: string
+	}) => Promise<{ meta: AgentFileMeta; bytes: Uint8Array } | null>
+	list: (input: {
+		orgId: string
+		agentId: string
+		userId: string
+		origin: string
+	}) => Promise<AgentFileMeta[]>
+	delete: (input: {
+		orgId: string
+		agentId: string
+		userId: string
+		fileId: string
+	}) => Promise<{ deleted: boolean; id: string }>
+}
+
+/** File part passed into `runAgent` (e.g. HTTP-only clients or API runs with attachments). */
+export interface RunAgentFile {
+	url: string
+	mediaType: string
+	filename?: string
+}
+
 /** Workflow runs in one member's own agent instance (implemented by hare-web via HARE_AGENTS). */
 export interface WorkflowRunner {
 	start: (input: StartWorkflowRunRpcInput) => Promise<WorkflowRunView>
@@ -137,6 +186,7 @@ export interface OperationDeps {
 		agentId: string
 		userId: string
 		prompt: string
+		files?: readonly RunAgentFile[]
 		thread?: 'isolated' | 'main'
 		idempotencyKey?: string
 	}) => Promise<{
@@ -149,6 +199,7 @@ export interface OperationDeps {
 		fallback: boolean
 		costMicroUsd: number
 	}>
+	files?: AgentFileStore
 	workflows?: WorkflowRunner
 	/** Returns Hare's OpenAPI document for the `searchOpenApi` discovery operation. */
 	getOpenApiSpec?: () => Promise<Record<string, unknown>>

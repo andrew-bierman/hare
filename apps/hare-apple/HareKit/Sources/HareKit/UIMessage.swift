@@ -19,9 +19,21 @@ public struct UIMessage: Identifiable, Hashable, Sendable, Codable {
 		self.parts = parts
 	}
 
-	/// A user message with one text part, as the chat sends it.
-	public static func user(_ text: String, id: String = UUID().uuidString.lowercased()) -> UIMessage {
-		UIMessage(id: id, role: .user, parts: [["type": "text", "text": .string(text)]])
+	/// A user message with optional text and file parts, as the chat sends it.
+	public static func user(
+		_ text: String, files: [FileAttachment] = [], id: String = UUID().uuidString.lowercased()
+	) -> UIMessage {
+		var parts: [JSONValue] = []
+		if !text.isEmpty {
+			parts.append(["type": "text", "text": .string(text)])
+		}
+		for file in files {
+			parts.append(file.json)
+		}
+		if parts.isEmpty {
+			parts.append(["type": "text", "text": ""])
+		}
+		return UIMessage(id: id, role: .user, parts: parts)
 	}
 
 	/// The message as JSON, keys absent where the AI SDK leaves them undefined.
@@ -37,6 +49,16 @@ public struct UIMessage: Identifiable, Hashable, Sendable, Codable {
 			if case .text(let text, _) = part { return text }
 			return nil
 		}.joined(separator: "\n\n")
+	}
+
+	/// The message's file attachment parts, in display order.
+	public var fileParts: [FileAttachment] {
+		uiParts.compactMap { part in
+			if case .file(let url, let mediaType, let filename) = part {
+				return FileAttachment(url: url, mediaType: mediaType, filename: filename)
+			}
+			return nil
+		}
 	}
 
 	public var uiParts: [UIPart] {

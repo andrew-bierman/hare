@@ -3,13 +3,24 @@
 // before invoking the configured agent runner.
 import { evaluateSpendGate, loadAgentTurn, type RefusalCode } from '@hare/data'
 import { byokProviderOf, parseDefinition } from '@hare/definition'
-import { effectiveEventCeilingUsd, estimateToMicroUsd } from '@hare/kit'
+import {
+	effectiveEventCeilingUsd,
+	estimateToMicroUsd,
+	MAX_ATTACHMENTS_PER_MESSAGE,
+} from '@hare/kit'
 import { z } from 'zod'
 import { byokProvidersForOrg } from './byok-models'
 import { defineOperation, OperationError, type OperationErrorStatus } from './operation'
 
+export const RunAgentFileInput = z.object({
+	url: z.string().url().max(2_048),
+	mediaType: z.string().min(1).max(128),
+	filename: z.string().min(1).max(255).optional(),
+})
+
 export const RunAgentBodyInput = z.object({
-	prompt: z.string().min(1).max(32_000),
+	prompt: z.string().max(32_000).optional().default(''),
+	files: z.array(RunAgentFileInput).max(MAX_ATTACHMENTS_PER_MESSAGE).optional(),
 	thread: z.enum(['isolated', 'main']).optional().default('isolated'),
 	idempotencyKey: z.string().min(1).max(128).optional(),
 })
@@ -50,6 +61,9 @@ export const runAgentOp = defineOperation({
 	run: async (ctx, input) => {
 		const org = ctx.org
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		if (!input.prompt.trim() && (!input.files || input.files.length === 0)) {
+			throw new OperationError('BAD_REQUEST', 'Provide a prompt or at least one file attachment.')
+		}
 
 		const row = await loadAgentTurn(ctx.db, input.agentId)
 		if (!row || row.organizationId !== org.id) {
@@ -93,6 +107,7 @@ export const runAgentOp = defineOperation({
 			agentId: row.agentId,
 			userId: ctx.principal.user.id,
 			prompt: input.prompt,
+			...(input.files && input.files.length > 0 ? { files: input.files } : {}),
 			thread: input.thread,
 			...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
 		})

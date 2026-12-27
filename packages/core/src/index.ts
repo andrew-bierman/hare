@@ -17,6 +17,21 @@ export {
 	setAgentPausedOp,
 } from './agents'
 export { type Api, type ApiDeps, createApi, getHareOpenApiSpec } from './api'
+export {
+	AgentFileMetaSchema,
+	DeleteAgentFileInput,
+	DeleteAgentFileOutput,
+	deleteAgentFileOp,
+	downloadAgentFileBytes,
+	ListAgentFilesInput,
+	ListAgentFilesOutput,
+	listAgentFilesOp,
+	UploadAgentFileBody,
+	UploadAgentFileInput,
+	UploadAgentFileOutput,
+	uploadAgentFileBytes,
+	uploadAgentFileOp,
+} from './files'
 export { getMcpConnectionsOp, McpConnectionSchema, McpConnectionsOutput } from './mcp'
 export {
 	OpenApiEndpointMatchSchema,
@@ -83,6 +98,8 @@ export {
 	revokeConnectedAppOp,
 } from './oauth-clients'
 export {
+	type AgentFileMeta,
+	type AgentFileStore,
 	authorize,
 	defineOperation,
 	type HttpMethod,
@@ -97,11 +114,13 @@ export {
 	type OrgRole,
 	type Permission,
 	type Principal,
+	type RunAgentFile,
 	type WorkflowRunner,
 } from './operation'
 export { operations } from './registry'
 export {
 	RunAgentBodyInput,
+	RunAgentFileInput,
 	RunAgentInput,
 	RunAgentOutput,
 	type RunAgentResult,
