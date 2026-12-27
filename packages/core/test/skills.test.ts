@@ -1,0 +1,176 @@
+// Agent skills HTTP/core operations + SubrequestBudget re-export checks against real D1.
+import { applyD1Migrations } from 'cloudflare:test'
+import { env } from 'cloudflare:workers'
+import { createDb } from '@hare/data'
+import { member, organization, user } from '@hare/data/auth-schema'
+import { agents } from '@hare/data/schema'
+import { SKILL_ARCHIVE_AFTER_MS } from '@hare/kit/browser'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { createApi, createSubrequestBudget, SubrequestBudgetError } from '../src'
+
+const db = createDb(env.DB)
+const DAY_MS = 24 * 60 * 60 * 1000
+
+beforeAll(() => applyD1Migrations(env.DB, env.TEST_MIGRATIONS))
+
+async function seed(role: 'owner' | 'admin' | 'member') {
+	const id = crypto.randomUUID()
+	const [userId, orgId, agentId] = [`user-${id}`, `org-${id}`, `agent-${id}`]
+	const now = new Date()
+	await db.insert(user).values({ id: userId, name: 'S', email: `${id}@example.test` })
+	await db.insert(organization).values({ id: orgId, name: 'Org', slug: orgId, createdAt: now })
+	await db
+		.insert(member)
+		.values({ id: `m-${id}`, organizationId: orgId, userId, role, createdAt: now })
+	await db.insert(agents).values({
+		id: agentId,
+		organizationId: orgId,
+		name: 'Crafty',
+		templateId: 'assistant',
+		templateVersion: 1,
+		createdBy: userId,
+	})
+	return { userId, orgId, agentId }
+}
+
+function apiFor(userId: string, now?: () => number) {
+	return createApi({
+		db,
+		mode: 'hosted',
+		...(now && { now }),
+		principal: async () => ({
+			user: { id: userId, name: 'S', email: `${userId}@example.test`, image: null },
+			isPlatformAdmin: async () => false,
+		}),
+	})
+}
+
+describe('agent skills API operations', () => {
+	it('lets owners/admins save, list, and archive /slug skills and auto-archives stale skills on read', async () => {
+		const fx = await seed('owner')
+		let clock = Date.UTC(2026, 0, 1)
+		const api = apiFor(fx.userId, () => clock)
+
+		const saveRes = await api.handle(
+			new Request(
+				`https://hare.test/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/skills/release-notes`,
+				{
+					method: 'PUT',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({
+						title: 'Release Notes',
+						description: 'Format merged PRs into user-facing release notes.',
+						body: '## Steps\n1. Group by feature and fix.\n2. Keep bullets concise.',
+					}),
+				},
+			),
+		)
+		expect(saveRes.status).toBe(200)
+		const saved = (await saveRes.json()) as {
+			created: boolean
+			skill: { slug: string; command: string; status: string }
+		}
+		expect(saved.created).toBe(true)
+		expect(saved.skill).toMatchObject({
+			slug: 'release-notes',
+			command: '/release-notes',
+			status: 'active',
+		})
+
+		const listRes = await api.handle(
+			new Request(`https://hare.test/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/skills`),
+		)
+		expect(listRes.status).toBe(200)
+		const listed = (await listRes.json()) as { skills: Array<{ slug: string }> }
+		expect(listed.skills.map((s) => s.slug)).toEqual(['release-notes'])
+
+		// Advance clock past 90 days; active listing sweeps & hides the stale skill.
+		clock += SKILL_ARCHIVE_AFTER_MS + DAY_MS
+		const staleListRes = await api.handle(
+			new Request(`https://hare.test/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/skills`),
+		)
+		expect(staleListRes.status).toBe(200)
+		expect(((await staleListRes.json()) as { skills: unknown[] }).skills).toEqual([])
+
+		const archivedListRes = await api.handle(
+			new Request(
+				`https://hare.test/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/skills?status=archived`,
+			),
+		)
+		expect(archivedListRes.status).toBe(200)
+		expect(
+			((await archivedListRes.json()) as { skills: Array<{ slug: string; status: string }> })
+				.skills,
+		).toEqual([expect.objectContaining({ slug: 'release-notes', status: 'archived' })])
+
+		// Re-saving reactivates, then explicit DELETE archives it.
+		const reactivateRes = await api.handle(
+			new Request(
+				`https://hare.test/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/skills/release-notes`,
+				{
+					method: 'PUT',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({
+						title: 'Release Notes',
+						description: 'Format merged PRs into user-facing release notes.',
+						body: '## Steps\n1. Group by feature and fix.',
+					}),
+				},
+			),
+		)
+		expect(reactivateRes.status).toBe(200)
+		expect(((await reactivateRes.json()) as { reactivated: boolean }).reactivated).toBe(true)
+
+		const delRes = await api.handle(
+			new Request(
+				`https://hare.test/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/skills/release-notes`,
+				{ method: 'DELETE' },
+			),
+		)
+		expect(delRes.status).toBe(200)
+		expect(await delRes.json()).toEqual({ archived: true, slug: 'release-notes' })
+	})
+
+	it('allows members to list skills while refusing member writes and cross-org access', async () => {
+		const memberFx = await seed('member')
+		const otherOrgFx = await seed('owner')
+		const memberApi = apiFor(memberFx.userId)
+		const otherApi = apiFor(otherOrgFx.userId)
+
+		const listRes = await memberApi.handle(
+			new Request(
+				`https://hare.test/api/v1/orgs/${memberFx.orgId}/agents/${memberFx.agentId}/skills`,
+			),
+		)
+		expect(listRes.status).toBe(200)
+
+		const writeRes = await memberApi.handle(
+			new Request(
+				`https://hare.test/api/v1/orgs/${memberFx.orgId}/agents/${memberFx.agentId}/skills/blocked`,
+				{
+					method: 'PUT',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ title: 'Blocked', description: 'Nope', body: 'Body' }),
+				},
+			),
+		)
+		expect(writeRes.status).toBe(403)
+
+		const crossOrgRes = await otherApi.handle(
+			new Request(
+				`https://hare.test/api/v1/orgs/${otherOrgFx.orgId}/agents/${memberFx.agentId}/skills`,
+			),
+		)
+		expect(crossOrgRes.status).toBe(404)
+	})
+})
+
+describe('@hare/core SubrequestBudget re-export', () => {
+	it('enforces reserved headroom before exhausting total budget', () => {
+		const budget = createSubrequestBudget({ limit: 5, reserve: 2 })
+		budget.consume({ cost: 3, kind: 'mcp', label: 'mcp_call' })
+		expect(budget.isExhausted()).toBe(true)
+		expect(() => budget.consume({ cost: 1, kind: 'web_search' })).toThrow(SubrequestBudgetError)
+		expect(budget.consume({ cost: 2, kind: 'llm', allowReserve: true }).remainingTotal).toBe(0)
+	})
+})

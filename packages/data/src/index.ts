@@ -78,11 +78,25 @@ export {
 } from './mcp-secrets'
 export { deliverPushNotification, notifyUser, type PushDeliveryResult } from './push'
 export {
+	agentSkills,
 	contentReportReasons,
 	contentReports,
 	contentReportStatuses,
 	DEFAULT_MARKUP_BPS,
+	skillAuthors,
+	skillStatuses,
 } from './schema'
+export {
+	type AgentSkillRow,
+	archiveAgentSkill,
+	archiveStaleAgentSkills,
+	getAgentSkill,
+	listAgentSkills,
+	saveAgentSkill,
+	SkillLimitError,
+	SkillValidationError,
+	touchAgentSkillUsed,
+} from './skills'
 export {
 	RUN_STALE_MS,
 	type RunToolCount,

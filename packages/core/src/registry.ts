@@ -44,6 +44,7 @@ import {
 	getAgentSettingsSpecOp,
 	saveAgentVersionOp,
 } from './settings'
+import { archiveAgentSkillOp, listAgentSkillsOp, saveAgentSkillOp } from './skills'
 import {
 	getDailySpendOp,
 	getUsageSummaryOp,
@@ -111,6 +112,10 @@ export const operations: readonly Operation[] = [
 	getAgentDefinitionOp,
 	getAgentSettingsSpecOp,
 	saveAgentVersionOp,
+	// Agent skills
+	listAgentSkillsOp,
+	saveAgentSkillOp,
+	archiveAgentSkillOp,
 	// Webhooks
 	getWebhookEndpointOp,
 	createOrRotateWebhookEndpointOp,

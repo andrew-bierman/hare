@@ -43,6 +43,14 @@ export interface HareChatCallables {
 	>
 	getMemory(): Promise<string>
 	setMemory(text: string): Promise<string>
+	readToolOutput(input: {
+		id: string
+		offset?: number
+		limit?: number
+		startLine?: number
+		endLine?: number
+		query?: string
+	}): Promise<unknown>
 	stopReply(): Promise<boolean>
 	cancelQueued(messageId: string): Promise<boolean>
 	getMcpStatus(): Promise<McpServerStatus[]>
