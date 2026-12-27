@@ -105,18 +105,24 @@ export const CURATED_MCP_CATALOG: readonly McpCatalogEntry[] = [
 	},
 ]
 
+function trimTrailingHyphens(value: string): string {
+	let end = value.length
+	while (end > 0 && value.charCodeAt(end - 1) === 45) end--
+	return end === value.length ? value : value.slice(0, end)
+}
+
 /** Converts a registry server identifier (e.g. `ac.colleague/meeting-polls`) into a valid Hare MCP name. */
 export function suggestMcpServerName(rawId: string): string {
 	const tail = rawId.includes('/') ? (rawId.split('/').pop() ?? rawId) : rawId
 	let slug = tail
 		.toLowerCase()
-		.replace(/[^a-z0-9-]+/g, '-')
-		.replace(/-+/g, '-')
-		.replace(/^-+|-+$/g, '')
+		.split(/[^a-z0-9]+/)
+		.filter(Boolean)
+		.join('-')
 	if (!slug || !/^[a-z]/.test(slug)) {
-		slug = `mcp-${slug}`.replace(/-+$/, '')
+		slug = trimTrailingHyphens(`mcp-${slug}`)
 	}
-	return slug.slice(0, 32).replace(/-+$/, '') || 'mcp-server'
+	return trimTrailingHyphens(slug.slice(0, 32)) || 'mcp-server'
 }
 
 /** Extracts non-secret header hints from an Official MCP Registry `remote.headers` array. */
