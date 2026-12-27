@@ -180,15 +180,19 @@ final class NavigationUITests: XCTestCase {
 				sidebarItem(section, in: app, timeout: 5).exists,
 				"Split view sidebar should list \(section)")
 		}
-		XCTAssertTrue(revealSearchField("Search Agents", in: app, timeout: 10).exists)
+		sidebarItem("Agents", in: app).tap()
 		XCTAssertTrue(app.staticTexts["Assistant"].waitForExistence(timeout: 10))
 
-		app.staticTexts["Assistant"].firstMatch.tap()
-		XCTAssertTrue(app.navigationBars["Assistant"].waitForExistence(timeout: 10), "Detail should open the chat")
+		openAgentChat(named: "Assistant", in: app)
 		XCTAssertTrue(waitForMessageComposer(in: app).exists, "Detail chat should show its composer")
+		app.navigationBars["Assistant"].buttons.element(boundBy: 0).tap()
+		XCTAssertTrue(app.navigationBars["Agents"].waitForExistence(timeout: 8))
 
 		sidebarItem("Home", in: app).tap()
 		XCTAssertTrue(app.staticTexts["Spend"].waitForExistence(timeout: 8), "Sidebar Home should show HomeView")
 		XCTAssertTrue(elementLabeled("Balance and Today's Spend", in: app).exists)
+
+		sidebarItem("Agents", in: app).tap()
+		XCTAssertTrue(revealSearchField("Search Agents", in: app, timeout: 10).exists)
 	}
 }

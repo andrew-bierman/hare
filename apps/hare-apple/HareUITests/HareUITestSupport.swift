@@ -93,16 +93,26 @@ func scrollColumnUntilExists(
 @MainActor
 func sidebarItem(_ title: String, in app: XCUIApplication, timeout: TimeInterval = 10) -> XCUIElement {
 	let deadline = Date().addingTimeInterval(timeout)
+	var toggledSidebar = false
 	repeat {
-		let button = app.buttons[title]
-		if button.exists { return button }
-		let cell = app.cells[title]
-		if cell.exists { return cell }
-		let text = app.staticTexts[title]
-		if text.exists { return text }
+		let button = app.buttons[title].firstMatch
+		if button.exists, button.isHittable { return button }
+		let text = app.staticTexts[title].firstMatch
+		if text.exists, text.isHittable { return text }
+		let cell = app.cells[title].firstMatch
+		if cell.exists, cell.isHittable { return cell }
+		if !toggledSidebar {
+			let toggle = app.buttons["ToggleSideBar"].firstMatch
+			if toggle.exists, toggle.isHittable {
+				toggle.tap()
+				toggledSidebar = true
+				RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+				continue
+			}
+		}
 		RunLoop.current.run(until: Date().addingTimeInterval(0.2))
 	} while Date() < deadline
-	return app.staticTexts[title]
+	return app.staticTexts[title].firstMatch
 }
 
 /// Finds a tab bar button, falling back to a plain button if the OS exposes tabs differently.
@@ -176,7 +186,8 @@ func menuItemLabeled(_ label: String, in app: XCUIApplication, timeout: TimeInte
 func openAgentChat(
 	named name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
 ) {
-	let row = app.staticTexts[name]
+	let rowButton = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+	let row = rowButton.waitForExistence(timeout: 2) ? rowButton : app.staticTexts[name].firstMatch
 	XCTAssertTrue(row.waitForExistence(timeout: 10), "\(name) row should exist", file: file, line: line)
 	row.tap()
 	XCTAssertTrue(

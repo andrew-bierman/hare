@@ -18,39 +18,50 @@ struct AgentsList: View {
 	}
 
 	var body: some View {
-		List(selection: selection) {
-			ForEach(shown) { agent in
-				NavigationLink(value: agent.id) {
-					AgentRow(agent: agent)
+		list
+			.searchable(text: $query, prompt: "Search Agents")
+			// A wide detail column keeps the list at a readable measure; compact iPhone is unchanged.
+			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+			.frame(maxWidth: .infinity)
+			.navigationTitle("Agents")
+			.refreshable { await model.refresh() }
+			.overlay {
+				if model.agents.isEmpty, model.isLoadingAgents {
+					ProgressView("Loading Agents…")
+						.padding()
+						.frame(maxWidth: .infinity, maxHeight: .infinity)
+				} else if model.agents.isEmpty {
+					ContentUnavailableView(
+						"No Agents", systemImage: "person.crop.circle.badge.questionmark",
+						description: Text("Agents you create on the web show up here.")
+					)
+				} else if shown.isEmpty {
+					ContentUnavailableView.search(text: query)
 				}
-				.agentActions(agent, settings: $settingsAgent)
 			}
-		}
-		// A wide detail column keeps the list at a readable measure; compact iPhone is unchanged.
-		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-		.frame(maxWidth: .infinity)
-		.navigationTitle("Agents")
-		.searchable(text: $query, prompt: "Search Agents")
-		.refreshable { await model.refresh() }
-		.overlay {
-			if model.agents.isEmpty, model.isLoadingAgents {
-				ProgressView("Loading Agents…")
-					.padding()
-					.frame(maxWidth: .infinity, maxHeight: .infinity)
-			} else if model.agents.isEmpty {
-				ContentUnavailableView(
-					"No Agents", systemImage: "person.crop.circle.badge.questionmark",
-					description: Text("Agents you create on the web show up here.")
-				)
-			} else if shown.isEmpty {
-				ContentUnavailableView.search(text: query)
+			.task(id: model.selectedOrgID) {
+				if model.isLoadingAgents { await model.loadAgents() }
 			}
+			.sheet(item: $settingsAgent) { agent in
+				AgentSettingsView(agent: agent, session: nil)
+			}
+	}
+
+	@ViewBuilder
+	private var list: some View {
+		if let selection {
+			List(selection: selection) { rows }
+		} else {
+			List { rows }
 		}
-		.task(id: model.selectedOrgID) {
-			if model.isLoadingAgents { await model.loadAgents() }
-		}
-		.sheet(item: $settingsAgent) { agent in
-			AgentSettingsView(agent: agent, session: nil)
+	}
+
+	private var rows: some View {
+		ForEach(shown) { agent in
+			NavigationLink(value: agent.id) {
+				AgentRow(agent: agent)
+			}
+			.agentActions(agent, settings: $settingsAgent)
 		}
 	}
 }

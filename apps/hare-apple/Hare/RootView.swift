@@ -72,8 +72,8 @@ struct MainView: View {
 			#if os(macOS)
 				AppSplitView()
 			#else
-				// One container for compact and regular width: its split-view columns collapse on
-				// their own instead of swapping shells and losing navigation state across the Duo fold.
+				// One container for compact and regular width: `TabView(.sidebarAdaptable)` morphs
+				// between the compact tab bar and the regular-width sidebar without losing state.
 				AppTabView()
 			#endif
 		}

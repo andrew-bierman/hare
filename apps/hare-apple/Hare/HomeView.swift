@@ -30,11 +30,7 @@ struct HomeView: View {
 	}
 
 	var body: some View {
-		List(selection: selection) {
-			activity
-			agents
-			spend
-		}
+		list
 		// Keep the feed at a readable measure on wide or unfolded displays; compact iPhone is unchanged.
 		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 		.frame(maxWidth: .infinity)
@@ -61,6 +57,23 @@ struct HomeView: View {
 		}
 		.sheet(item: $settingsAgent) { agent in
 			AgentSettingsView(agent: agent, session: nil)
+		}
+	}
+
+	@ViewBuilder
+	private var list: some View {
+		if let selection {
+			List(selection: selection) {
+				activity
+				agents
+				spend
+			}
+		} else {
+			List {
+				activity
+				agents
+				spend
+			}
 		}
 	}
 
