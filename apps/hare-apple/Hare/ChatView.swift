@@ -14,7 +14,7 @@ private enum ChatLayoutMetrics {
 /// queued messages, stop, retry, copy, timestamps and the history pager. Stock SwiftUI only.
 struct ChatView: View {
 	let agent: Agent
-	/// In a split view's detail column. On iOS the chat then brings its own `NavigationStack` at regular width.
+	/// In a split view's detail column. On iOS at regular width, settings then open in a column beside the chat.
 	var isDetailColumn = false
 	@Environment(AppModel.self) private var model
 	#if os(iOS)
@@ -22,7 +22,7 @@ struct ChatView: View {
 	#endif
 	@State private var session: ChatSession?
 	@State private var noOrganization = false
-	/// Debug screenshots: `-HareShowSettings YES` opens the settings inspector.
+	/// Debug screenshots: `-HareShowSettings YES` opens the settings.
 	@State private var showsSettings = UserDefaults.standard.bool(forKey: "HareShowSettings")
 	/// Only gates first use, and stays set once the member agrees.
 	@AppStorage(AIDataSharingConsent.acknowledgedKey) private var aiConsentAcknowledged = false
@@ -39,12 +39,16 @@ struct ChatView: View {
 						AgentSettingsView(agent: agent, session: session) { showsSettings = false }
 					}
 			} else {
-				// The stack goes inside: an inspector within a stack loses its own bar, and Save with it.
-				NavigationStack { consentPresentingContent }
-					.inspector(isPresented: $showsSettings) {
+				// Two stacks side by side, not `.inspector`: in a split view's detail column an iPad draws only one
+				// of the chat's and the inspector's bars, inside a stack or out, so the chat or Save is lost.
+				HStack(spacing: 0) {
+					NavigationStack { consentPresentingContent }
+					if showsSettings {
+						Divider()
 						AgentSettingsView(agent: agent, session: session) { showsSettings = false }
-							.inspectorColumnWidth(min: 320, ideal: 380, max: 520)
+							.frame(minWidth: 320, maxWidth: 380)
 					}
+				}
 			}
 		#else
 			consentPresentingContent
