@@ -466,13 +466,13 @@ export function createApi(deps: ApiDeps) {
 		query: SearchOpenApiQuery.shape.query,
 		method: SearchOpenApiQuery.shape.method,
 		pathPrefix: SearchOpenApiQuery.shape.pathPrefix,
-		includeSchemas: z.coerce.boolean().optional(),
+		includeSchemas: z.stringbool().optional(),
 		limit: z.coerce.number().int().min(1).max(50).optional(),
 	})
 	const searchOpenApi = opRoute(openApiDeps, searchOpenApiOp, {
 		hasBody: false,
 		querySchema: searchOpenApiQuerySchema,
-		input: (_params, _body, query) => searchOpenApiQuerySchema.parse(query),
+		input: (_params, _body, query) => query,
 	})
 
 	return new Elysia({ prefix: '/api/v1', aot: false, adapter: CloudflareAdapter })
