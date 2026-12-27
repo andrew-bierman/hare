@@ -5,7 +5,13 @@
 // keeps the old reply under the edited question and appends a new one (Tern issue #11). Retry of the
 // newest reply works and is offered.
 import { useAgentChat } from '@cloudflare/think/react'
-import { formatMicroUsd, isTimeZone } from '@hare/kit/browser'
+import {
+	CHAT_FILE_ACCEPT,
+	formatMicroUsd,
+	isTimeZone,
+	MAX_ATTACHMENT_BYTES,
+	MAX_ATTACHMENTS_PER_MESSAGE,
+} from '@hare/kit/browser'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { useAgentToolEvents } from 'agents/react'
 import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
@@ -37,26 +43,6 @@ import {
 import { toast } from 'sonner'
 import type { StickToBottomContext } from 'use-stick-to-bottom'
 import { useCopyToClipboard, useLocalStorage } from 'usehooks-ts'
-import {
-	Attachment,
-	AttachmentHoverCard,
-	AttachmentHoverCardContent,
-	AttachmentHoverCardTrigger,
-	AttachmentInfo,
-	AttachmentPreview,
-	AttachmentRemove,
-	Attachments,
-} from '@/components/ai-elements/attachments'
-import {
-	AudioPlayer,
-	AudioPlayerControlBar,
-	AudioPlayerDurationDisplay,
-	AudioPlayerElement,
-	AudioPlayerMuteButton,
-	AudioPlayerPlayButton,
-	AudioPlayerTimeDisplay,
-	AudioPlayerTimeRange,
-} from '@/components/ai-elements/audio-player'
 import {
 	ChainOfThought,
 	ChainOfThoughtContent,
@@ -102,13 +88,8 @@ import {
 } from '@/components/ai-elements/message'
 import {
 	PromptInput,
-	PromptInputActionAddAttachments,
-	PromptInputActionMenu,
-	PromptInputActionMenuContent,
-	PromptInputActionMenuTrigger,
 	PromptInputButton,
 	PromptInputFooter,
-	PromptInputHeader,
 	PromptInputSubmit,
 	PromptInputTextarea,
 	PromptInputTools,
@@ -141,6 +122,12 @@ import {
 	ToolOutput,
 	type ToolProps,
 } from '@/components/ai-elements/tool'
+import {
+	ChatDropOverlay,
+	ComposerAttachButton,
+	ComposerAttachmentsHeader,
+	MessageFileAttachments,
+} from '@/components/chat-attachments'
 import { ElicitationPrompts } from '@/components/elicitation-prompts'
 import { McpConnectionsNotice } from '@/components/mcp-connections'
 import { PausedCodeRun } from '@/components/paused-code-run'
@@ -178,6 +165,7 @@ import {
 	useHareAgent,
 	useHareSettings,
 } from '@/lib/hare-chat'
+import { uploadFilePart } from '@/lib/files'
 import { browserTimeZone } from '@/lib/usage'
 
 type AgentToolRun = ReturnType<ReturnType<typeof useAgentToolEvents>['getRunsForToolCall']>[number]
@@ -190,10 +178,12 @@ const STARTER_SUGGESTIONS = [
 ] as const
 
 export function Chat({
+	orgId,
 	agentName,
 	agentTimezone,
 	userId,
 }: {
+	orgId: string
 	agentName: string
 	agentTimezone?: string
 	userId: string
@@ -372,9 +362,40 @@ export function Chat({
 	const stop = () => void agent.stub.stopReply()
 
 	const speech = useReadAloud()
+	const [isUploading, setIsUploading] = useState(false)
+	const [isDraggingFiles, setIsDraggingFiles] = useState(false)
+	const dragDepthRef = useRef(0)
+
+	useEffect(() => {
+		const hasFiles = (event: DragEvent) =>
+			Array.from(event.dataTransfer?.types ?? []).includes('Files')
+		const onDragEnter = (event: DragEvent) => {
+			if (!hasFiles(event)) return
+			dragDepthRef.current += 1
+			setIsDraggingFiles(true)
+		}
+		const onDragLeave = (event: DragEvent) => {
+			if (!hasFiles(event)) return
+			dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+			if (dragDepthRef.current === 0) setIsDraggingFiles(false)
+		}
+		const onDrop = () => {
+			dragDepthRef.current = 0
+			setIsDraggingFiles(false)
+		}
+		document.addEventListener('dragenter', onDragEnter)
+		document.addEventListener('dragleave', onDragLeave)
+		document.addEventListener('drop', onDrop)
+		return () => {
+			document.removeEventListener('dragenter', onDragEnter)
+			document.removeEventListener('dragleave', onDragLeave)
+			document.removeEventListener('drop', onDrop)
+		}
+	}, [])
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col">
+		<div className="relative flex min-h-0 flex-1 flex-col">
+			<ChatDropOverlay visible={isDraggingFiles} />
 			{(connection === 'reconnecting' || connection === 'offline') && (
 				<div className="mx-auto w-full max-w-3xl px-4 pt-3">
 					<Alert>
@@ -548,15 +569,40 @@ export function Chat({
 				)}
 				<PromptInput
 					multiple
-					onSubmit={({ text, files }) => {
+					globalDrop
+					keepBlobUrls
+					accept={CHAT_FILE_ACCEPT}
+					maxFiles={MAX_ATTACHMENTS_PER_MESSAGE}
+					maxFileSize={MAX_ATTACHMENT_BYTES}
+					onError={(err) => toast.error(err.message)}
+					onSubmit={async ({ text, files }) => {
 						const trimmed = text.trim()
-						if (!trimmed && files.length === 0) return
-						// Sending stays open mid-reply: the agent queues the message behind it (L6).
-						void sendMessage(files.length > 0 ? { text: trimmed || ' ', files } : { text: trimmed })
-						clearInput()
+						if ((!trimmed && files.length === 0) || isUploading) return
+						if (files.length === 0) {
+							// Sending stays open mid-reply: the agent queues the message behind it (L6).
+							void sendMessage({ text: trimmed })
+							clearInput()
+							return
+						}
+						setIsUploading(true)
+						try {
+							const uploaded = await Promise.all(
+								files.map((part) => uploadFilePart({ orgId, agentId, part })),
+							)
+							void sendMessage(trimmed ? { text: trimmed, files: uploaded } : { files: uploaded })
+							clearInput()
+						} catch (uploadError) {
+							toast.error(
+								uploadError instanceof Error ? uploadError.message : 'Could not upload attachment.',
+							)
+							// Rethrow so PromptInput keeps the staged attachments for retry.
+							throw uploadError
+						} finally {
+							setIsUploading(false)
+						}
 					}}
 				>
-					<ComposerAttachmentsHeader />
+					<ComposerAttachmentsHeader disabled={isUploading} />
 					<PromptInputTextarea
 						value={input}
 						onChange={(e) => setInput(e.target.value)}
@@ -572,15 +618,7 @@ export function Chat({
 					/>
 					<PromptInputFooter className="justify-between">
 						<PromptInputTools>
-							<PromptInputActionMenu>
-								<PromptInputActionMenuTrigger
-									tooltip="Add attachments"
-									aria-label="Add attachments"
-								/>
-								<PromptInputActionMenuContent>
-									<PromptInputActionAddAttachments />
-								</PromptInputActionMenuContent>
-							</PromptInputActionMenu>
+							<ComposerAttachButton disabled={isUploading} />
 							{contextWindow !== null && contextWindow > 0 && (
 								<Context
 									usedTokens={estimatedTokens}
@@ -614,7 +652,11 @@ export function Chat({
 									<SquareIcon /> Stop <Kbd className="hidden sm:inline-flex">Esc</Kbd>
 								</PromptInputButton>
 							)}
-							<ComposerSubmitButton hasText={Boolean(input.trim())} connected={connected} />
+							<ComposerSubmitButton
+								hasText={Boolean(input.trim())}
+								connected={connected}
+								uploading={isUploading}
+							/>
 						</div>
 					</PromptInputFooter>
 				</PromptInput>
@@ -704,31 +746,22 @@ function Note({ children }: { children: React.ReactNode }) {
 	return <p className="text-center text-muted-foreground text-xs">{children}</p>
 }
 
-function ComposerAttachmentsHeader() {
+function ComposerSubmitButton({
+	hasText,
+	connected,
+	uploading,
+}: {
+	hasText: boolean
+	connected: boolean
+	uploading: boolean
+}) {
 	const attachments = usePromptInputAttachments()
-	if (attachments.files.length === 0) return null
 	return (
-		<PromptInputHeader>
-			<Attachments variant="inline">
-				{attachments.files.map((attachment) => (
-					<Attachment
-						key={attachment.id}
-						data={attachment}
-						onRemove={() => attachments.remove(attachment.id)}
-					>
-						<AttachmentPreview />
-						<AttachmentInfo />
-						<AttachmentRemove />
-					</Attachment>
-				))}
-			</Attachments>
-		</PromptInputHeader>
+		<PromptInputSubmit
+			status={uploading ? 'submitted' : undefined}
+			disabled={(!hasText && attachments.files.length === 0) || !connected || uploading}
+		/>
 	)
-}
-
-function ComposerSubmitButton({ hasText, connected }: { hasText: boolean; connected: boolean }) {
-	const attachments = usePromptInputAttachments()
-	return <PromptInputSubmit disabled={(!hasText && attachments.files.length === 0) || !connected} />
 }
 
 /** A turn: text, the model's reasoning, its tool calls, and a line for any part the chat does not know. */
@@ -910,6 +943,17 @@ function ChatMessage({
 						)
 					}
 
+					if (block.kind === 'files') {
+						return (
+							<MessageFileAttachments
+								key={block.id}
+								messageId={message.id}
+								entries={block.entries}
+								alignEnd={message.role === 'user'}
+							/>
+						)
+					}
+
 					const { part, index } = block.entry
 					const key = `${message.id}-${index}`
 					if (part.type === 'text') {
@@ -919,46 +963,6 @@ function ChatMessage({
 							</p>
 						) : (
 							<MessageResponse key={key}>{part.text}</MessageResponse>
-						)
-					}
-					if (part.type === 'file') {
-						if (part.mediaType?.startsWith('audio/') && part.url) {
-							return (
-								<AudioPlayer key={key} className="max-w-sm">
-									<AudioPlayerElement src={part.url} />
-									<AudioPlayerControlBar>
-										<AudioPlayerPlayButton />
-										<AudioPlayerTimeDisplay />
-										<AudioPlayerTimeRange />
-										<AudioPlayerDurationDisplay />
-										<AudioPlayerMuteButton />
-									</AudioPlayerControlBar>
-								</AudioPlayer>
-							)
-						}
-						const attachment = { ...part, id: key }
-						return (
-							<Attachments key={key} variant="inline">
-								<AttachmentHoverCard>
-									<AttachmentHoverCardTrigger asChild>
-										<a href={part.url} target="_blank" rel="noreferrer" className="no-underline">
-											<Attachment data={attachment}>
-												<AttachmentPreview />
-												<AttachmentInfo showMediaType />
-											</Attachment>
-										</a>
-									</AttachmentHoverCardTrigger>
-									{part.mediaType?.startsWith('image/') && part.url && (
-										<AttachmentHoverCardContent>
-											<img
-												alt={part.filename ?? 'Attachment'}
-												className="max-h-48 rounded object-contain"
-												src={part.url}
-											/>
-										</AttachmentHoverCardContent>
-									)}
-								</AttachmentHoverCard>
-							</Attachments>
 						)
 					}
 					if (isToolUIPart(part)) {

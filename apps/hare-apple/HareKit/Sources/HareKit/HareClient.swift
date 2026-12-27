@@ -37,6 +37,12 @@ public protocol HareClient: Sendable {
 	func reportMessage(
 		conversationId: Agent.ID, messageId: String, reason: String, details: String?
 	) async throws -> ReportMessageResponse
+	/// Uploads a chat file attachment (`POST /api/v1/orgs/{orgId}/agents/{agentId}/files`).
+	func uploadFile(
+		orgId: Org.ID, agentId: Agent.ID, filename: String, mediaType: String, data: Data
+	) async throws -> UploadedFile
+	/// Downloads a file attachment (attaching Hare's Bearer token only for same-origin `/api/v1` URLs).
+	func downloadFile(url: URL) async throws -> (data: Data, contentType: String?)
 
 	// MARK: - Members & Invites
 
@@ -76,6 +82,14 @@ extension HareClient {
 	public func reportMessage(
 		conversationId: Agent.ID, messageId: String, reason: String, details: String?
 	) async throws -> ReportMessageResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func uploadFile(
+		orgId: Org.ID, agentId: Agent.ID, filename: String, mediaType: String, data: Data
+	) async throws -> UploadedFile {
+		throw URLError(.unsupportedURL)
+	}
+	public func downloadFile(url: URL) async throws -> (data: Data, contentType: String?) {
 		throw URLError(.unsupportedURL)
 	}
 	public func membersAndInvites(orgId: Org.ID) async throws -> MembersAndInvitesResponse {
@@ -404,6 +418,24 @@ public actor StubHareClient: HareClient {
 		ReportMessageResponse(
 			id: "report_stub", status: "open", messageId: messageId, conversationId: conversationId,
 			createdAt: "2026-12-21T00:00:00.000Z")
+	}
+
+	public func uploadFile(
+		orgId: Org.ID, agentId: Agent.ID, filename: String, mediaType: String, data: Data
+	) async throws -> UploadedFile {
+		let id = "file_\(UUID().uuidString.lowercased())"
+		let safeName = AttachmentLimits.sanitizeFilename(filename, mediaType: mediaType)
+		let url = "data:\(mediaType);base64,\(data.base64EncodedString())"
+		return UploadedFile(
+			id: id, filename: safeName, mediaType: mediaType, size: data.count, url: url,
+			workspacePath: "/workspace/uploads/\(id)/\(safeName)", createdAt: "2026-12-27T00:00:00.000Z")
+	}
+
+	public func downloadFile(url: URL) async throws -> (data: Data, contentType: String?) {
+		if let decoded = AttachmentLimits.decodeDataURL(url.absoluteString) {
+			return (decoded.data, decoded.mediaType)
+		}
+		return (Data("Sample attachment".utf8), "text/plain")
 	}
 
 	private var invitesByOrg: [Org.ID: [OrgInvitation]] = [

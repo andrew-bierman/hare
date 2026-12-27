@@ -1,12 +1,20 @@
 // Internal Workers RPC handler for `HareAgents.runAgent` (unreachable over HTTP).
 import { createDb, loadAgentTurn, type RefusalCode } from '@hare/data'
+import { MAX_ATTACHMENTS_PER_MESSAGE } from '@hare/kit'
 import { z } from 'zod'
+
+const InternalRunFile = z.object({
+	url: z.string().url().max(2_048),
+	mediaType: z.string().min(1).max(128),
+	filename: z.string().min(1).max(255).optional(),
+})
 
 const InternalRunBody = z.object({
 	orgId: z.string().min(1),
 	agentId: z.string().min(1),
 	userId: z.string().min(1),
-	prompt: z.string().min(1).max(32_000),
+	prompt: z.string().max(32_000).optional().default(''),
+	files: z.array(InternalRunFile).max(MAX_ATTACHMENTS_PER_MESSAGE).optional(),
 	thread: z.enum(['isolated', 'main']).optional().default('isolated'),
 	idempotencyKey: z.string().min(1).max(128).optional(),
 })
@@ -79,7 +87,14 @@ export async function executeAgentRun(
 			message: parsed.error.issues.map((i) => i.message).join('; ') || 'Invalid run request.',
 		}
 	}
-	const { orgId, agentId, userId, prompt, thread, idempotencyKey } = parsed.data
+	const { orgId, agentId, userId, prompt, files, thread, idempotencyKey } = parsed.data
+	if (!prompt.trim() && (!files || files.length === 0)) {
+		return {
+			ok: false,
+			status: 'BAD_REQUEST',
+			message: 'Provide a prompt or at least one file attachment.',
+		}
+	}
 
 	const db = createDb(env.DB)
 	const agent = await loadAgentTurn(db, agentId)
@@ -100,6 +115,7 @@ export async function executeAgentRun(
 	const stub = env.HareChat.get(env.HareChat.idFromName(doName))
 	const turn = await stub.runAgentTurn({
 		prompt,
+		...(files && files.length > 0 ? { files } : {}),
 		...(idempotencyKey ? { idempotencyKey } : {}),
 		...(internal.origin ? { origin: internal.origin } : {}),
 	})

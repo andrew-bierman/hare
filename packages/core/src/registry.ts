@@ -12,6 +12,7 @@ import {
 	testOrgProviderKeyOp,
 } from './byok'
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
+import { deleteAgentFileOp, listAgentFilesOp, uploadAgentFileOp } from './files'
 import { getMcpConnectionsOp } from './mcp'
 import {
 	clearMcpServerSecretOp,
@@ -87,6 +88,10 @@ export const operations: readonly Operation[] = [
 	createAgentOp,
 	setAgentPausedOp,
 	runAgentOp,
+	// Chat file attachments
+	uploadAgentFileOp,
+	listAgentFilesOp,
+	deleteAgentFileOp,
 	// Workflow runs
 	startWorkflowRunOp,
 	listWorkflowRunsOp,
