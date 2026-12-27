@@ -1,10 +1,12 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { createOrRotateWebhookEndpointOp, invoke, type Principal } from '@hare/core'
+import { createOrRotateWebhookEndpointOp, invoke, OperationError, type Principal } from '@hare/core'
 import { createDb } from '@hare/data'
 import { member, organization, user } from '@hare/data/auth-schema'
-import { agents } from '@hare/data/schema'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { agents, orgBilling } from '@hare/data/schema'
+import { APIError } from 'better-auth/api'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { getAuth } from '../src/lib/auth-guards'
 import { buildOperationDeps } from '../src/lib/operation-deps.server'
 
 const db = createDb(env.DB)
@@ -13,6 +15,7 @@ const BASE = 'https://hare.test'
 beforeAll(async () => {
 	await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
 })
+afterEach(() => vi.restoreAllMocks())
 
 describe('buildOperationDeps (shared REST/MCP context)', () => {
 	it('exposes every field both transports rely on, including the webhook KEK', () => {
@@ -109,5 +112,50 @@ describe('buildOperationDeps (shared REST/MCP context)', () => {
 		expect(result.configured).toBe(true)
 		expect(typeof result.secret).toBe('string')
 		expect(result.secret.length).toBeGreaterThan(0)
+	})
+})
+
+describe('buildOperationDeps signConnectToken failures', () => {
+	/** An org with credit and an active agent, so signing reaches the JWT signer. */
+	async function seedAgent() {
+		const id = crypto.randomUUID().slice(0, 8)
+		const orgId = `org_${id}`
+		const agentId = `agent_${id}`
+		await db
+			.insert(organization)
+			.values({ id: orgId, name: 'Sign Org', slug: `sign-${id}`, createdAt: new Date() })
+		await db.insert(orgBilling).values({ organizationId: orgId, balanceMicroUsd: 1_000_000 })
+		await db.insert(agents).values({
+			id: agentId,
+			organizationId: orgId,
+			name: 'Sign Agent',
+			templateId: 'assistant',
+		})
+		return { orgId, agentId }
+	}
+
+	const sign = async (agentId: string, orgId: string) =>
+		buildOperationDeps().signConnectToken?.({ userId: 'u', organizationId: orgId, agentId })
+
+	it('does not report a signer fault as a client error', async () => {
+		const { orgId, agentId } = await seedAgent()
+		vi.spyOn(getAuth().api, 'signJWT').mockRejectedValue(
+			new APIError('INTERNAL_SERVER_ERROR', { message: 'signing key unavailable' }),
+		)
+		const failure = await sign(agentId, orgId).catch((error: unknown) => error)
+		expect(failure).toBeInstanceOf(Error)
+		expect(failure).not.toMatchObject({ httpStatus: 400 })
+		expect(failure).not.toBeInstanceOf(OperationError)
+	})
+
+	it('keeps a rate-limit refusal as 429', async () => {
+		const { orgId, agentId } = await seedAgent()
+		vi.spyOn(getAuth().api, 'signJWT').mockRejectedValue(
+			new APIError('TOO_MANY_REQUESTS', { message: 'slow down' }),
+		)
+		await expect(sign(agentId, orgId)).rejects.toMatchObject({
+			status: 'TOO_MANY_REQUESTS',
+			httpStatus: 429,
+		})
 	})
 })

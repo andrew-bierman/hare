@@ -23,6 +23,7 @@ const STATUS_MAP: Partial<Record<number, OperationErrorStatus>> = {
 	403: 'FORBIDDEN',
 	404: 'NOT_FOUND',
 	409: 'CONFLICT',
+	429: 'TOO_MANY_REQUESTS',
 }
 
 /**
@@ -73,7 +74,9 @@ export function buildOperationDeps(options: { request?: Request } = {}): Operati
 				return await signConnectToken({ auth: getAuth(), db, ...signOptions })
 			} catch (error) {
 				if (error instanceof APIError) {
-					const status = STATUS_MAP[error.statusCode] ?? 'BAD_REQUEST'
+					// A fault on our side (a 5xx) is not the caller's to fix: let it surface as a server error.
+					const status = STATUS_MAP[error.statusCode]
+					if (!status) throw error
 					throw new OperationError(status, error.body?.message ?? status)
 				}
 				throw error
