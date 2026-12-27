@@ -172,8 +172,11 @@ func revealSearchField(_ prompt: String, in app: XCUIApplication, timeout: TimeI
 		searchButton.tap()
 		if field.waitForExistence(timeout: timeout) { return field }
 	}
-	app.swipeDown()
-	if field.waitForExistence(timeout: timeout) { return field }
+	// A Mac has nothing to pull down: a collapsed toolbar search is still a search field, without the prompt.
+	#if os(iOS)
+		app.swipeDown()
+		if field.waitForExistence(timeout: timeout) { return field }
+	#endif
 	return app.searchFields.firstMatch
 }
 
