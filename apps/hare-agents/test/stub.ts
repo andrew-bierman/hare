@@ -20,6 +20,8 @@ export const REASONING_WORD = 'think first'
 export const FAIL_WORD = 'fail this turn'
 /** The stub model keeps calling a tool on every step, unless the provider is told toolChoice is none. */
 export const TOOL_LOOP_WORD = 'loop tools until the step limit'
+/** The stub model keeps calling web_search on every step, unless the provider is told toolChoice is none. */
+export const WEB_SEARCH_LOOP_WORD = 'loop web search until stopped'
 /** The stub model answers with the rest of the message, so a test sees what one step passed to the next. */
 export const ECHO_PREFIX = 'echo:'
 /** The stub model fails the first turn that carries this whole message and answers any later one. */

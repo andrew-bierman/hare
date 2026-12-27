@@ -1,6 +1,6 @@
 // The test Worker: the production entry with HareChat's models and AI binding swapped for stubs
 // (Tern `test/worker.ts` pattern). Tests and agents share one isolate, so module state is visible to both.
-import { base64UrlEncode } from '@hare/kit'
+import { base64UrlEncode, type SubrequestBudgetOptions } from '@hare/kit'
 import type { BrowserEngine } from '@hare/definition'
 import type { ThinkSession } from '@cloudflare/think'
 import type { Connection } from 'agents'
@@ -26,6 +26,7 @@ import {
 	STUB_SUMMARY,
 	TOOL_CALL_PREFIX,
 	TOOL_LOOP_WORD,
+	WEB_SEARCH_LOOP_WORD,
 	WHICH_MODEL,
 } from './stub'
 
@@ -71,11 +72,16 @@ let streamHold: { promise: Promise<void>; release: () => void } | null = null
 /** Captured tool metadata from the most recent stub stream call, keyed by agent instance name. */
 const lastTurnTools = new Map<string, { tools: string[]; system: string }>()
 
+type StreamRequestPart =
+	| { type: 'text'; text: string }
+	| { type: 'file'; mediaType: string; filename?: string; bytesLength: number }
+	| { type: string }
+
 /** Every stub stream call for an agent, with the tool choice the provider was given. */
 type StreamRequest = {
 	toolChoiceType: string | null
 	tools: string[]
-	lastMessage: { role: string; text: string }
+	lastMessage: { role: string; text: string; parts: StreamRequestPart[] }
 }
 const streamRequests = new Map<string, StreamRequest[]>()
 
@@ -110,6 +116,42 @@ const SAMPLING_CALL_KEYS = [
 const providerOptionCalls = new Map<string, ProviderOptionCall[]>()
 
 type PromptMessage = { role: string; content: unknown }
+
+function summarizeParts(message: PromptMessage | undefined): StreamRequestPart[] {
+	if (!message) return []
+	if (typeof message.content === 'string') return [{ type: 'text', text: message.content }]
+	if (!Array.isArray(message.content)) return []
+	return message.content.map((raw) => {
+		const part = raw as {
+			type?: string
+			text?: string
+			mediaType?: string
+			filename?: string
+			data?: unknown
+		}
+		if (part.type === 'text') return { type: 'text', text: part.text ?? '' }
+		if (part.type === 'file') {
+			const data = part.data
+			let bytesLength = 0
+			if (data instanceof Uint8Array) {
+				bytesLength = data.byteLength
+			} else if (typeof data === 'string') {
+				bytesLength = data.length
+			} else if (data && typeof data === 'object' && 'data' in data) {
+				const inner = (data as { data?: unknown }).data
+				if (inner instanceof Uint8Array) bytesLength = inner.byteLength
+				else if (typeof inner === 'string') bytesLength = inner.length
+			}
+			return {
+				type: 'file',
+				mediaType: part.mediaType ?? '',
+				...(part.filename ? { filename: part.filename } : {}),
+				bytesLength,
+			}
+		}
+		return { type: part.type ?? 'unknown' }
+	})
+}
 
 function textOf(message: PromptMessage | undefined) {
 	if (!message) return ''
@@ -222,13 +264,20 @@ function stubModel(
 			requests.push({
 				toolChoiceType: toolChoiceType ?? null,
 				tools,
-				lastMessage: { role: lastMessage?.role ?? '', text: textOf(lastMessage) },
+				lastMessage: {
+					role: lastMessage?.role ?? '',
+					text: textOf(lastMessage),
+					parts: summarizeParts(lastMessage),
+				},
 			})
 			streamRequests.set(instanceName, requests)
 			const looping = options.prompt.some(
 				(m) => m.role === 'user' && textOf(m).includes(TOOL_LOOP_WORD),
 			)
-			if (looping) {
+			const searchLooping = options.prompt.some(
+				(m) => m.role === 'user' && textOf(m).includes(WEB_SEARCH_LOOP_WORD),
+			)
+			if (looping || searchLooping) {
 				const stream = new ReadableStream({
 					start(controller) {
 						controller.enqueue({ type: 'stream-start', warnings: [] })
@@ -236,8 +285,8 @@ function stubModel(
 							controller.enqueue({
 								type: 'tool-call',
 								toolCallId: `tc-${crypto.randomUUID()}`,
-								toolName: 'huge_tool',
-								input: '{}',
+								toolName: searchLooping ? 'web_search' : 'huge_tool',
+								input: searchLooping ? JSON.stringify({ query: 'hare' }) : '{}',
 							})
 							controller.enqueue({
 								type: 'finish',
@@ -512,6 +561,21 @@ export class HareChat extends ProductionHareChat {
 		threshold: null as number | null,
 		fn: null as CompactionFunction | null,
 	}
+	#budgetOverride: Required<SubrequestBudgetOptions> | null = null
+
+	/** Overrides the turn subrequest budget for tests; pass null to restore defaults. */
+	configureSubrequestBudgetForTest(config: { limit: number; reserve: number } | null) {
+		this.#budgetOverride = config
+	}
+
+	/** Snapshot of the last completed turn's subrequest budget. */
+	lastTurnBudgetForTest() {
+		return this.lastTurnBudgetSnapshot()
+	}
+
+	protected override subrequestBudgetConfig() {
+		return this.#budgetOverride ?? super.subrequestBudgetConfig()
+	}
 
 	/** The last message of every stub stream call, across every instance in this isolate. */
 	streamPromptsForTest() {
@@ -663,6 +727,17 @@ export class HareChat extends ProductionHareChat {
 				description: 'Returns a large string to exercise the tool-result size cap',
 				inputSchema: z.object({}),
 				execute: async () => 'x'.repeat(2_000),
+			}),
+			big_lines_tool: tool({
+				description:
+					'Returns many numbered lines and a secret to exercise DO SQLite tool vault spillover',
+				inputSchema: z.object({}),
+				execute: async () =>
+					Array.from(
+						{ length: 60 },
+						(_, i) =>
+							`line-${String(i + 1).padStart(2, '0')}: payload-item-${i + 1}${i === 40 ? ' NEEDLE_TOKEN sk-proj-1234567890abcdef1234567890' : ''}`,
+					).join('\n'),
 			}),
 		}
 	}

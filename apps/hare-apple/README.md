@@ -38,9 +38,7 @@ a field it doesn't know stays where the server put it and a save sends the whole
 Layout follows the width SwiftUI proposes and the current size classes, never device checks, orientation or global
 screen bounds. On iOS, `AppTabView` uses `TabView` with `.sidebarAdaptable` so compact iPhone keeps its Home, Agents
 and Account tabs while iPad and a wide or unfolded Duo show a sidebar that also lists Members and Usage. Home and
-Agents sit in `AgentSplitView`, a `NavigationSplitView` that collapses to a single pushed column on compact width
-and shows the list beside the chat on regular width; the Mac uses `AppSplitView`. Folding to compact returns to
-the list and unfolding restores the selected chat.
+Agents each own a `NavigationStack` that pushes the chat; the Mac uses `AppSplitView`.
 
 `HareKit`'s `AdaptiveLayoutMetrics` / `makeLayoutMetrics(width:widthClass:isAccessibilitySize:)` holds the shared
 layout math, with unit tests in `HareKit/Tests/HareKitTests/AdaptiveLayoutMetricsTests.swift`. Long lists, forms
@@ -129,8 +127,8 @@ xcodebuild -project Hare.xcodeproj -scheme HareTV -jobs 3 -derivedDataPath ~/.ca
 ```
 
 `HareUITests` launches the Debug build on sample data with `-HareStubData YES`; CI runs it on an iPhone
-simulator, an iPad simulator and the Mac. A test for the other layout skips itself: `SplitViewUITests` covers the
-side-by-side layout on the iPad and the Mac, and `AdaptiveLayoutUITests` the iPad's wide pages.
+simulator, an iPad simulator and the Mac. A test for the other layout skips itself: `SplitViewUITests` covers
+regular width on the iPad and the Mac, and `AdaptiveLayoutUITests` the iPad's wide pages.
 Add `-HareStubMcpServers YES` for connected apps in each state, `-HareStubThread YES` for a sample thread,
 `-HareStubDeleteAccountFails YES` to have account deletion refused, `-HareStubFirstReplyFails YES` to have the first
 reply fail, or `-HareStubActivity sample` for a busy week on Home (`unsupported` acts as a server without the activity

@@ -28,6 +28,13 @@ export interface CodeExecution {
 	tool: Tool
 }
 
+export type PersistCodeOutput = (options: {
+	output: unknown
+	maxChars: number
+	toolCallId: string
+	toolName: string
+}) => unknown
+
 /**
  * A tool as sandboxed code calls it. Codemode passes only the arguments, so this supplies the call options
  * tools read, with an id unique to each call because charges are keyed on it.
@@ -67,22 +74,32 @@ export function executionOutput(options: {
 	output: ProxyToolOutput
 	maxChars: number
 	secrets: readonly string[]
+	persistOutput?: PersistCodeOutput
+	toolCallId?: string
 }): ProxyToolOutput {
 	const { calls: _calls, ...output } = options.output
-	const clean = (value: unknown) =>
-		value === undefined
-			? undefined
-			: capToolResult(redactToolResult(value, options.secrets), options.maxChars)
+	const clean = (value: unknown, kind: 'result' | 'logs' | 'error') => {
+		if (value === undefined) return undefined
+		if (options.persistOutput && kind === 'result') {
+			return options.persistOutput({
+				output: value,
+				maxChars: options.maxChars,
+				toolCallId: options.toolCallId ?? `codemode:${output.executionId}`,
+				toolName: 'execute',
+			})
+		}
+		return capToolResult(redactToolResult(value, options.secrets), options.maxChars)
+	}
 	if (output.status === 'paused') {
 		return truncatePausedExecutionOutput({
 			...output,
 			pending: redactToolResult(output.pending, options.secrets),
 		}) as ProxyToolOutput
 	}
-	const logs = output.logs?.length ? { logs: [String(clean(output.logs.join('\n')))] } : {}
+	const logs = output.logs?.length ? { logs: [String(clean(output.logs.join('\n'), 'logs'))] } : {}
 	return output.status === 'completed'
-		? { ...output, ...logs, result: clean(output.result) }
-		: { ...output, ...logs, error: String(clean(output.error)) }
+		? { ...output, ...logs, result: clean(output.result, 'result') }
+		: { ...output, ...logs, error: String(clean(output.error, 'error')) }
 }
 
 /**
@@ -106,10 +123,11 @@ export function createCodeExecution(options: {
 	tools: ToolSet
 	maxChars: number
 	secrets: () => readonly string[]
+	persistOutput?: PersistCodeOutput
 }): CodeExecution {
-	const { ctx, loader, tools, maxChars, secrets } = options
-	const shape = (output: ProxyToolOutput) =>
-		executionOutput({ output, maxChars, secrets: secrets() })
+	const { ctx, loader, tools, maxChars, secrets, persistOutput } = options
+	const shape = (output: ProxyToolOutput, toolCallId?: string) =>
+		executionOutput({ output, maxChars, secrets: secrets(), persistOutput, toolCallId })
 	const runtime = createCodemodeRuntime({
 		ctx,
 		name: RUNTIME_NAME,
@@ -136,8 +154,13 @@ export function createCodeExecution(options: {
 		runtime,
 		tool: {
 			...base,
-			execute: async (input: { code: string }, callOptions: unknown) =>
-				shape(await base.execute(input, callOptions)),
+			execute: async (input: { code: string }, callOptions: unknown) => {
+				const toolCallId =
+					typeof (callOptions as { toolCallId?: unknown } | undefined)?.toolCallId === 'string'
+						? (callOptions as { toolCallId: string }).toolCallId
+						: undefined
+				return shape(await base.execute(input, callOptions), toolCallId)
+			},
 		} as unknown as Tool,
 	}
 }

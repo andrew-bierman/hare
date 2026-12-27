@@ -1,24 +1,20 @@
 import XCTest
 
-/// iPad and Mac: the sidebar, the list and the chat side by side, with agent settings in an inspector.
+/// iPad and Mac at regular width. A Mac shows the list, the chat and an inspector side by side; an iPad
+/// pushes the chat from the list and opens settings in a sheet.
 final class SplitViewUITests: XCTestCase {
 	private static let consented = ["-HareAIDataSharingAcknowledged", "YES"]
 
 	@MainActor
 	func testSplitViewSidebarSelectsAgentAndHome() throws {
+		#if os(iOS)
+			throw XCTSkip("Mac sidebar; NavigationUITests covers the iPad's.")
+		#endif
 		let app = try launchSplitView(extraArguments: Self.consented)
 		defer { app.terminate() }
 
-		#if os(iOS)
-			let header = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Hare")).firstMatch
-			XCTAssertTrue(header.waitForExistence(timeout: 10), "Split view sidebar should be titled Hare")
-		#endif
 		// On the Mac, Account is in the Settings window.
-		#if os(macOS)
-			let sections = ["Home", "Agents", "Members", "Usage"]
-		#else
-			let sections = ["Home", "Agents", "Members", "Usage", "Account"]
-		#endif
+		let sections = ["Home", "Agents", "Members", "Usage"]
 		for section in sections {
 			XCTAssertTrue(
 				sidebarItem(section, in: app, timeout: 5).exists,
@@ -30,11 +26,8 @@ final class SplitViewUITests: XCTestCase {
 
 		revealSidebar(in: app)
 		select(sidebarItem("Home", in: app))
-		let spend = app.staticTexts["Spend"].firstMatch
-		XCTAssertTrue(spend.waitForExistence(timeout: 8), "Sidebar Home should show HomeView")
 		XCTAssertTrue(
-			scrollColumnUntilExists(
-				elementLabeled("Balance and Today's Spend", in: app), in: app, columnX: spend.frame.midX),
+			elementLabeled("Balance and Today's Spend", in: app).waitForExistence(timeout: 10),
 			"Sidebar Home should show HomeView")
 	}
 
@@ -51,9 +44,13 @@ final class SplitViewUITests: XCTestCase {
 
 		revealSidebar(in: app)
 		select(sidebarItem("Usage", in: app))
-		XCTAssertTrue(
-			app.descendants(matching: .any)["$12.45"].firstMatch.waitForExistence(timeout: 8),
-			"Usage should show the balance")
+		// An iPad reads a labelled row as one element, so the value is only part of its label.
+		#if os(macOS)
+			let balance = app.descendants(matching: .any)["$12.45"].firstMatch.waitForExistence(timeout: 8)
+		#else
+			let balance = labeledValueExists("Balance", value: "$12.45", in: app, timeout: 8)
+		#endif
+		XCTAssertTrue(balance, "Usage should show the balance")
 	}
 
 	@MainActor
@@ -89,7 +86,9 @@ final class SplitViewUITests: XCTestCase {
 		// Looked up by name: a Mac has numeric values, and XCTest hangs when a CONTAINS predicate meets one.
 		let reply = app.descendants(matching: .any)["Hello from the stub agent."].firstMatch
 		XCTAssertTrue(reply.waitForExistence(timeout: 10), "The reply should arrive in the thread")
-		XCTAssertTrue(agentRow("Notes", in: app).exists, "The agent list should stay beside the chat")
+		#if os(macOS)
+			XCTAssertTrue(agentRow("Notes", in: app).exists, "The agent list should stay beside the chat")
+		#endif
 	}
 
 	@MainActor
@@ -106,7 +105,10 @@ final class SplitViewUITests: XCTestCase {
 		let save = app.buttons["Save"].firstMatch
 		XCTAssertTrue(save.waitForExistence(timeout: 5), "An owner should be offered Save")
 		XCTAssertFalse(save.isEnabled, "Save should wait for an edit")
-		XCTAssertTrue(waitForMessageComposer(in: app).isHittable, "The chat should stay usable beside its settings")
+		#if os(macOS)
+			let composer = waitForMessageComposer(in: app)
+			XCTAssertTrue(composer.isHittable, "The chat should stay usable beside its settings: \(composer.frame)")
+		#endif
 
 		select(tools)
 		let webSearch = switchLabeled("Web search", in: app)
@@ -147,16 +149,17 @@ private func launchSplitView(extraArguments: [String]) throws -> XCUIApplication
 private func openAgentBesideList(
 	named name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
 ) {
-	let row = agentRow(name, in: app)
-	XCTAssertTrue(row.waitForExistence(timeout: 10), "\(name) should be listed", file: file, line: line)
-	select(row)
 	#if os(macOS)
+		let row = agentRow(name, in: app)
+		XCTAssertTrue(row.waitForExistence(timeout: 10), "\(name) should be listed", file: file, line: line)
+		select(row)
 		// A Mac window keeps the list's title, so the empty thread says whose chat this is.
 		let opened = app.staticTexts["Start Talking to \(name)"]
+		XCTAssertTrue(opened.waitForExistence(timeout: 10), "\(name)'s chat should open", file: file, line: line)
 	#else
-		let opened = app.navigationBars[name]
+		select(sidebarItem("Agents", in: app))
+		openAgentChat(named: name, in: app, file: file, line: line)
 	#endif
-	XCTAssertTrue(opened.waitForExistence(timeout: 10), "\(name)'s chat should open", file: file, line: line)
 }
 
 /// One page of the settings' segmented picker, which macOS exposes as radio buttons.

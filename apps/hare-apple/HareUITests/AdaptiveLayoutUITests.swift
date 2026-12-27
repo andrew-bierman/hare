@@ -64,6 +64,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
 		defer { app.terminate() }
 		try skipUnlessWideIOS(app)
 
+		sidebarItem("Agents", in: app).tap()
 		openAgentChat(named: "Assistant", in: app)
 		let needYou = app.navigationBars["Assistant"].buttons["3 Connected Apps Need You"]
 		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The toolbar should count the servers that need the member")
@@ -94,6 +95,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
 		defer { app.terminate() }
 		try skipUnlessWideIOS(app)
 
+		sidebarItem("Agents", in: app).tap()
 		openAgentChat(named: "Assistant", in: app)
 		let settingsButton = app.navigationBars["Assistant"].buttons["Settings"]
 		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8), "Chat should offer Settings in a wide layout")
@@ -121,6 +123,27 @@ final class AdaptiveLayoutUITests: XCTestCase {
 		XCTAssertTrue(
 			scrollColumnUntilExists(app.switches["Web search"], in: app, columnX: settingsX, maxSwipes: 4),
 			"Settings controls should stay reachable on a wide display")
+	}
+
+	@MainActor
+	func testRegularWidthUsesSingleSidebarWithoutNestedSplitView() throws {
+		let app = launchSignedInApp(extraArguments: Self.consented)
+		defer { app.terminate() }
+		try skipUnlessWideIOS(app)
+
+		sidebarItem("Home", in: app).tap()
+		XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 8))
+		sidebarItem("Agents", in: app).tap()
+		XCTAssertTrue(app.navigationBars["Agents"].waitForExistence(timeout: 8))
+		sidebarItem("Agents", in: app).tap()
+		openAgentChat(named: "Assistant", in: app)
+		let back = app.navigationBars["Assistant"].buttons.element(boundBy: 0)
+		XCTAssertTrue(
+			back.waitForExistence(timeout: 5),
+			"Regular width should push chat onto Agents' NavigationStack instead of nesting a second sidebar")
+		back.tap()
+		XCTAssertTrue(app.navigationBars["Agents"].waitForExistence(timeout: 8), "Back should return to Agents")
+		XCTAssertTrue(sidebarItem("Home", in: app, timeout: 5).exists, "The single TabView sidebar should stay available")
 	}
 }
 

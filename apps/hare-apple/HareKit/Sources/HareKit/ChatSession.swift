@@ -64,9 +64,24 @@ public final class ChatSession {
 	public private(set) var mcpServers: [McpServerStatus] = []
 	/// The servers this member has to sign in to, retry or fix before the agent can use them.
 	public var mcpServersNeedingAction: [McpServerStatus] { mcpServers.filter(\.needsAction) }
+	/// Uploads one staged attachment for this agent thread before the chat message is sent.
+	public typealias FileUploader = @Sendable (
+		_ filename: String, _ mediaType: String, _ data: Data
+	) async throws -> UploadedFile
+
+	/// Files staged in the composer to upload and send with the next message.
+	public private(set) var pendingAttachments: [PendingAttachment] = []
+	/// True while staged attachments are being uploaded before sending the message.
+	public private(set) var isUploadingAttachments = false
 	/// The unsent message, kept per agent across launches.
 	public var draft: String {
 		didSet { defaults.set(draft, forKey: draftKey) }
+	}
+
+	/// Whether the composer has content (text or staged files) and is ready to send.
+	public var canSendDraft: Bool {
+		status == .connected && !isUploadingAttachments
+			&& (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty)
 	}
 
 	public static let pageSize = 50
@@ -77,6 +92,7 @@ public final class ChatSession {
 	private let orgID: Org.ID?
 	private let cache: any LocalCache
 	private let connector: ChatConnector
+	private let uploader: FileUploader?
 	private let defaults: UserDefaults
 	private let draftKey: String
 	private let retryDelay: @Sendable (Int) -> Duration
@@ -93,7 +109,8 @@ public final class ChatSession {
 
 	public init(
 		agentID: String, orgID: Org.ID? = nil, cache: any LocalCache = NoOpLocalCache(),
-		connector: @escaping ChatConnector, defaults: UserDefaults = .standard,
+		connector: @escaping ChatConnector, uploader: FileUploader? = nil,
+		defaults: UserDefaults = .standard,
 		retryDelay: @escaping @Sendable (Int) -> Duration = { attempt in .seconds(min(1 << min(attempt, 4), 15)) },
 		pingInterval: Duration = .seconds(30)
 	) {
@@ -101,6 +118,7 @@ public final class ChatSession {
 		self.orgID = orgID
 		self.cache = cache
 		self.connector = connector
+		self.uploader = uploader
 		self.defaults = defaults
 		self.retryDelay = retryDelay
 		self.pingInterval = pingInterval
@@ -236,21 +254,73 @@ public final class ChatSession {
 		if status == .connected { status = .reconnecting }
 	}
 
+	// MARK: - Attachments
+
+	/// Validates and stages a file attachment in the composer.
+	public func addPendingAttachment(filename: String, mediaType: String?, data: Data) throws {
+		guard pendingAttachments.count < AttachmentLimits.maxPerMessage else {
+			throw AttachmentError.tooManyFiles(max: AttachmentLimits.maxPerMessage)
+		}
+		guard !data.isEmpty else {
+			throw AttachmentError.emptyFile(filename)
+		}
+		guard data.count <= AttachmentLimits.maxBytes else {
+			throw AttachmentError.tooLarge(filename: filename, maxBytes: AttachmentLimits.maxBytes)
+		}
+		guard let resolvedType = AttachmentLimits.resolveMediaType(filename: filename, declaredMediaType: mediaType) else {
+			throw AttachmentError.unsupportedType(filename)
+		}
+		let safeName = AttachmentLimits.sanitizeFilename(filename, mediaType: resolvedType)
+		pendingAttachments.append(PendingAttachment(filename: safeName, mediaType: resolvedType, data: data))
+		notice = nil
+	}
+
+	public func removePendingAttachment(id: UUID) {
+		pendingAttachments.removeAll { $0.id == id }
+	}
+
+	public func clearPendingAttachments() {
+		pendingAttachments = []
+	}
+
 	// MARK: - Actions
 
-	/// Sends the draft. Allowed while a reply runs: the agent queues it. A message that can't be sent goes
-	/// back to the draft.
+	/// Sends the draft and any staged attachments. Allowed while a reply runs: the agent queues it.
+	/// On upload or send failure, the draft and attachments stay staged for retry.
 	public func send() async {
 		let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-		guard !text.isEmpty, status == .connected else { return }
-		draft = ""
+		let staged = pendingAttachments
+		guard (!text.isEmpty || !staged.isEmpty), status == .connected, !isUploadingAttachments else { return }
 		errorText = nil
 		notice = nil
-		let message = UIMessage.user(text)
+
+		var uploadedFiles: [FileAttachment] = []
+		if !staged.isEmpty {
+			guard let uploader else {
+				notice = AttachmentError.uploadUnavailable.localizedDescription
+				return
+			}
+			isUploadingAttachments = true
+			defer { isUploadingAttachments = false }
+			do {
+				for item in staged {
+					let uploaded = try await uploader(item.filename, item.mediaType, item.data)
+					uploadedFiles.append(uploaded.fileAttachment)
+				}
+			} catch {
+				notice = error.localizedDescription
+				return
+			}
+		}
+
+		draft = ""
+		pendingAttachments = []
+		let message = UIMessage.user(text, files: uploadedFiles)
 		messages.append(message)
 		guard await request(messages: messages, trigger: "submit-message", carrying: message.id) else {
 			messages.removeAll { $0.id == message.id }
 			if draft.isEmpty { draft = text }
+			if pendingAttachments.isEmpty { pendingAttachments = staged }
 			return
 		}
 	}

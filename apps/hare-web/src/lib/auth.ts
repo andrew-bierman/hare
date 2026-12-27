@@ -250,10 +250,16 @@ export function createAuth(env: AuthEnv) {
 					})
 				: undefined)
 		if (appleClientSecret) {
+			const appleAudiences = [appleClientId, appleBundleId].filter(
+				(value, index, all): value is string => Boolean(value) && all.indexOf(value) === index,
+			)
 			const appleProviderOptions = {
 				clientId: appleClientId,
 				clientSecret: appleClientSecret,
 				...(appleBundleId ? { appBundleIdentifier: appleBundleId } : {}),
+				// Better Auth defaults idToken.audience to appBundleIdentifier alone when set; include
+				// clientId too so both native bundle-id tokens and web Services-ID tokens verify.
+				...(appleAudiences.length > 1 ? { audience: appleAudiences } : {}),
 			}
 			socialProviders.apple = {
 				...appleProviderOptions,

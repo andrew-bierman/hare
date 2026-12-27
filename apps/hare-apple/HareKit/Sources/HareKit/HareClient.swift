@@ -26,6 +26,8 @@ public protocol HareClient: Sendable {
 	/// Opens a second socket to the same agent for a voice call, with its own fresh connect token.
 	func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket
 	func catalog(_ kind: CatalogKind) async throws -> [CatalogModel]
+	/// Browses free remote MCP servers from the Official MCP Registry and curated defaults (`GET /api/v1/mcp/catalog`).
+	func mcpCatalog(query: String?, limit: Int) async throws -> McpCatalogResponse
 	/// The published definition JSON Schema (input) that the settings form is built from.
 	func definitionSchema() async throws -> JSONValue
 	func agentDefinition(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentDefinitionResponse
@@ -37,6 +39,12 @@ public protocol HareClient: Sendable {
 	func reportMessage(
 		conversationId: Agent.ID, messageId: String, reason: String, details: String?
 	) async throws -> ReportMessageResponse
+	/// Uploads a chat file attachment (`POST /api/v1/orgs/{orgId}/agents/{agentId}/files`).
+	func uploadFile(
+		orgId: Org.ID, agentId: Agent.ID, filename: String, mediaType: String, data: Data
+	) async throws -> UploadedFile
+	/// Downloads a file attachment (attaching Hare's Bearer token only for same-origin `/api/v1` URLs).
+	func downloadFile(url: URL) async throws -> (data: Data, contentType: String?)
 
 	// MARK: - Members & Invites
 
@@ -76,6 +84,14 @@ extension HareClient {
 	public func reportMessage(
 		conversationId: Agent.ID, messageId: String, reason: String, details: String?
 	) async throws -> ReportMessageResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func uploadFile(
+		orgId: Org.ID, agentId: Agent.ID, filename: String, mediaType: String, data: Data
+	) async throws -> UploadedFile {
+		throw URLError(.unsupportedURL)
+	}
+	public func downloadFile(url: URL) async throws -> (data: Data, contentType: String?) {
 		throw URLError(.unsupportedURL)
 	}
 	public func membersAndInvites(orgId: Org.ID) async throws -> MembersAndInvitesResponse {
@@ -124,6 +140,9 @@ extension HareClient {
 		throw URLError(.unsupportedURL)
 	}
 	public func deleteProviderKey(orgId: Org.ID, provider: String) async throws -> DeleteOrgProviderKeyResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func mcpCatalog(query: String? = nil, limit: Int = 24) async throws -> McpCatalogResponse {
 		throw URLError(.unsupportedURL)
 	}
 }
@@ -268,6 +287,29 @@ public actor StubHareClient: HareClient {
 		Self.sampleCatalog[kind] ?? []
 	}
 
+	public static let sampleMcpCatalogEntries: [McpCatalogEntry] = [
+		McpCatalogEntry(
+			id: "openmemory", name: "openmemory", title: "OpenMemory",
+			description: "Persistent, graph-aware personal memory across conversations.",
+			url: "https://openmemory-api.abbierman101.workers.dev/mcp", transport: "streamable-http",
+			source: "curated"),
+		McpCatalogEntry(
+			id: "cirque", name: "cirque", title: "Cirque",
+			description: "Ski resort snow conditions, lift status, and mountain forecasts.",
+			url: "https://mcp.cirque.ski/mcp", transport: "streamable-http",
+			source: "curated"),
+	]
+
+	public func mcpCatalog(query: String? = nil, limit: Int = 24) async throws -> McpCatalogResponse {
+		let trimmed = query?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+		let filtered = trimmed.isEmpty
+			? Self.sampleMcpCatalogEntries
+			: Self.sampleMcpCatalogEntries.filter {
+				"\($0.id) \($0.name) \($0.title) \($0.description)".lowercased().contains(trimmed)
+			}
+		return McpCatalogResponse(entries: Array(filtered.prefix(limit)), degraded: false)
+	}
+
 	/// The definition schema to build the form from; empty (every row read-only) unless one is given.
 	public func definitionSchema() async throws -> JSONValue { schema }
 
@@ -404,6 +446,24 @@ public actor StubHareClient: HareClient {
 		ReportMessageResponse(
 			id: "report_stub", status: "open", messageId: messageId, conversationId: conversationId,
 			createdAt: "2026-12-21T00:00:00.000Z")
+	}
+
+	public func uploadFile(
+		orgId: Org.ID, agentId: Agent.ID, filename: String, mediaType: String, data: Data
+	) async throws -> UploadedFile {
+		let id = "file_\(UUID().uuidString.lowercased())"
+		let safeName = AttachmentLimits.sanitizeFilename(filename, mediaType: mediaType)
+		let url = "data:\(mediaType);base64,\(data.base64EncodedString())"
+		return UploadedFile(
+			id: id, filename: safeName, mediaType: mediaType, size: data.count, url: url,
+			workspacePath: "/workspace/uploads/\(id)/\(safeName)", createdAt: "2026-12-27T00:00:00.000Z")
+	}
+
+	public func downloadFile(url: URL) async throws -> (data: Data, contentType: String?) {
+		if let decoded = AttachmentLimits.decodeDataURL(url.absoluteString) {
+			return (decoded.data, decoded.mediaType)
+		}
+		return (Data("Sample attachment".utf8), "text/plain")
 	}
 
 	private var invitesByOrg: [Org.ID: [OrgInvitation]] = [

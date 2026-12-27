@@ -189,6 +189,33 @@ describe('MCP output schemas', () => {
 					fallback: false,
 					costMicroUsd: 1_234,
 				}),
+			files: {
+				upload: ({ orgId, agentId, filename, mediaType, bytes, origin }) =>
+					Promise.resolve({
+						id: 'file_11111111-1111-1111-1111-111111111111',
+						filename,
+						mediaType,
+						size: bytes.byteLength,
+						url: `${origin}/api/v1/orgs/${orgId}/agents/${agentId}/files/file_11111111-1111-1111-1111-111111111111`,
+						workspacePath: `/workspace/uploads/file_11111111-1111-1111-1111-111111111111/${filename}`,
+						createdAt: '2026-12-27T00:00:00.000Z',
+					}),
+				download: () => Promise.resolve(null),
+				list: ({ orgId, agentId, origin }) =>
+					Promise.resolve([
+						{
+							id: 'file_11111111-1111-1111-1111-111111111111',
+							filename: 'notes.txt',
+							mediaType: 'text/plain',
+							size: 5,
+							url: `${origin}/api/v1/orgs/${orgId}/agents/${agentId}/files/file_11111111-1111-1111-1111-111111111111`,
+							workspacePath:
+								'/workspace/uploads/file_11111111-1111-1111-1111-111111111111/notes.txt',
+							createdAt: '2026-12-27T00:00:00.000Z',
+						},
+					]),
+				delete: ({ fileId }) => Promise.resolve({ deleted: true, id: fileId }),
+			},
 			readMcpConnections: () =>
 				Promise.resolve({
 					// A member's instance carries the sign-in URL while authenticating; the operation must
@@ -283,12 +310,43 @@ describe('MCP output schemas', () => {
 		await sample('newAgentOptions', undefined, organizationId)
 		await sample('setAgentPaused', { agentId, paused: false }, organizationId)
 		await sample('runAgent', { agentId, prompt: 'Say hello.' }, organizationId)
+		await sample(
+			'uploadAgentFile',
+			{
+				agentId,
+				filename: 'notes.txt',
+				mediaType: 'text/plain',
+				contentBase64: btoa('hello'),
+			},
+			organizationId,
+		)
+		await sample('listAgentFiles', { agentId }, organizationId)
+		await sample(
+			'deleteAgentFile',
+			{ agentId, fileId: 'file_11111111-1111-1111-1111-111111111111' },
+			organizationId,
+		)
 		await sample('getMcpConnections', { agentId }, organizationId)
 
 		// Settings & versions.
 		await sample('getAgentSettings', { agentId }, organizationId)
 		await sample('getAgentDefinition', { agentId }, organizationId)
 		await sample('getAgentSettingsSpec', { agentId }, organizationId)
+
+		// Agent skills.
+		await sample(
+			'saveAgentSkill',
+			{
+				agentId,
+				slug: 'weekly-status',
+				title: 'Weekly Status',
+				description: 'Draft a concise weekly team status update.',
+				body: '1. Summarize shipped work.\n2. List blockers.\n3. List next week goals.',
+			},
+			organizationId,
+		)
+		await sample('listAgentSkills', { agentId, status: 'active' }, organizationId)
+		await sample('archiveAgentSkill', { agentId, slug: 'weekly-status' }, organizationId)
 		const active = z
 			.object({ definition: z.record(z.string(), z.unknown()) })
 			.parse(samples.get('getAgentDefinition')).definition
@@ -462,6 +520,9 @@ describe('MCP output schemas', () => {
 		})
 		await sample('setPushPreference', { preview: true })
 		await sample('unsubscribePush', { endpoint: PUSH_ENDPOINT })
+
+		// Catalog.
+		await sample('listMcpCatalog', { q: 'openmemory', limit: 5 })
 
 		// Moderation.
 		await sample('reportMessage', {

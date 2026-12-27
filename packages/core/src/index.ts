@@ -17,7 +17,38 @@ export {
 	setAgentPausedOp,
 } from './agents'
 export { type Api, type ApiDeps, createApi, getHareOpenApiSpec } from './api'
+export {
+	AgentFileMetaSchema,
+	DeleteAgentFileInput,
+	DeleteAgentFileOutput,
+	deleteAgentFileOp,
+	downloadAgentFileBytes,
+	ListAgentFilesInput,
+	ListAgentFilesOutput,
+	listAgentFilesOp,
+	UploadAgentFileBody,
+	UploadAgentFileInput,
+	UploadAgentFileOutput,
+	uploadAgentFileBytes,
+	uploadAgentFileOp,
+} from './files'
 export { getMcpConnectionsOp, McpConnectionSchema, McpConnectionsOutput } from './mcp'
+export {
+	clearMcpCatalogCache,
+	CURATED_MCP_CATALOG,
+	extractHeaderHints,
+	filterCatalogEntries,
+	ListMcpCatalogOutput,
+	ListMcpCatalogQuery,
+	listMcpCatalogOp,
+	MCP_REGISTRY_BASE_URL,
+	type McpCatalogEntry,
+	McpCatalogEntrySchema,
+	type McpCatalogHeaderHint,
+	McpCatalogHeaderHintSchema,
+	normalizeRegistryServer,
+	suggestMcpServerName,
+} from './mcp-catalog'
 export {
 	OpenApiEndpointMatchSchema,
 	OpenApiParameterSchema,
@@ -83,6 +114,8 @@ export {
 	revokeConnectedAppOp,
 } from './oauth-clients'
 export {
+	type AgentFileMeta,
+	type AgentFileStore,
 	authorize,
 	defineOperation,
 	type HttpMethod,
@@ -97,11 +130,13 @@ export {
 	type OrgRole,
 	type Permission,
 	type Principal,
+	type RunAgentFile,
 	type WorkflowRunner,
 } from './operation'
 export { operations } from './registry'
 export {
 	RunAgentBodyInput,
+	RunAgentFileInput,
 	RunAgentInput,
 	RunAgentOutput,
 	type RunAgentResult,
@@ -122,12 +157,39 @@ export {
 export { deliverPushNotification, notifyUser, type PushDeliveryResult } from '@hare/data'
 export {
 	buildPushPayload,
+	createSubrequestBudget,
+	DEFAULT_READ_TOOL_OUTPUT_CHARS,
+	DEFAULT_SUBREQUEST_LIMIT,
+	DEFAULT_SUBREQUEST_RESERVE,
 	decryptPushPayload,
 	defaultVapidSubject,
 	encryptPushPayload,
 	generatePushSubscriptionKeys,
 	generateVapidKeys,
+	MAX_READ_TOOL_OUTPUT_CHARS,
+	MAX_STORED_TOOL_OUTPUT_CHARS,
+	MAX_STORED_TOOL_OUTPUT_ROWS,
+	MAX_SUBREQUEST_LIMIT,
+	parseSubrequestBudgetConfig,
+	persistAndCapToolResult,
+	READ_TOOL_OUTPUT_TOOL_NAME,
+	readToolOutputSlice,
 	signVapidJwt,
+	sqlToolOutputVault,
+	SubrequestBudget,
+	SubrequestBudgetError,
+	type SubrequestBudgetOptions,
+	type SubrequestBudgetSnapshot,
+	type SubrequestConsumeOptions,
+	type SubrequestConsumeResult,
+	type SubrequestKind,
+	type ToolOutputContentType,
+	type ToolOutputHandleMeta,
+	type ToolOutputRecord,
+	type ToolOutputSlice,
+	type ToolOutputSummary,
+	type ToolOutputVault,
+	toolSubrequestCost,
 	validatePushSubscriptionKeys,
 } from '@hare/kit'
 export {
@@ -186,6 +248,21 @@ export {
 	UsageEntriesInput,
 	UsageSummaryInput,
 } from './schemas'
+export {
+	type AgentSkillDto,
+	AgentSkillSchema,
+	ArchiveAgentSkillInput,
+	ArchiveAgentSkillOutput,
+	archiveAgentSkillOp,
+	ListAgentSkillsInput,
+	ListAgentSkillsOutput,
+	ListAgentSkillsQuery,
+	listAgentSkillsOp,
+	SaveAgentSkillBody,
+	SaveAgentSkillInput,
+	SaveAgentSkillOutput,
+	saveAgentSkillOp,
+} from './skills'
 export {
 	AdminOrgsOutput,
 	AdminReconcileRunsOutput,

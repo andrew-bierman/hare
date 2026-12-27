@@ -14,6 +14,7 @@ declare namespace Cloudflare {
 				agentId: string
 				userId: string
 				prompt: string
+				files?: ReadonlyArray<import('@hare/core').RunAgentFile>
 				thread?: 'isolated' | 'main'
 				idempotencyKey?: string
 			}): Promise<
@@ -31,6 +32,48 @@ declare namespace Cloudflare {
 				userId: string
 			}): Promise<
 				| { ok: true; result: { servers: import('@hare/definition').McpServerConnection[] } }
+				| { ok: false; status: import('@hare/core').OperationErrorStatus; message: string }
+			>
+			uploadAgentFile(input: {
+				orgId: string
+				agentId: string
+				userId: string
+				filename: string
+				mediaType: string
+				bytes: Uint8Array
+				origin: string
+			}): Promise<
+				| { ok: true; result: import('@hare/core').AgentFileMeta }
+				| { ok: false; status: import('@hare/core').OperationErrorStatus; message: string }
+			>
+			downloadAgentFile(input: {
+				orgId: string
+				agentId: string
+				userId: string
+				fileId: string
+			}): Promise<
+				| {
+						ok: true
+						result: { meta: import('@hare/core').AgentFileMeta; bytes: Uint8Array } | null
+				  }
+				| { ok: false; status: import('@hare/core').OperationErrorStatus; message: string }
+			>
+			listAgentFiles(input: {
+				orgId: string
+				agentId: string
+				userId: string
+				origin: string
+			}): Promise<
+				| { ok: true; result: { files: import('@hare/core').AgentFileMeta[] } }
+				| { ok: false; status: import('@hare/core').OperationErrorStatus; message: string }
+			>
+			deleteAgentFile(input: {
+				orgId: string
+				agentId: string
+				userId: string
+				fileId: string
+			}): Promise<
+				| { ok: true; result: { deleted: boolean; id: string } }
 				| { ok: false; status: import('@hare/core').OperationErrorStatus; message: string }
 			>
 		} & import('@hare/definition').WorkflowRpc

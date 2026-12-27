@@ -377,9 +377,69 @@ struct APIClientTests {
 		#expect(try store.load() == nil)
 		#expect(await transport.requests.count == 1)
 	}
+
+	@Test func cookieHeaderParsesSecureCookieWithExpiresAndMultipleAttributes() throws {
+		let response = try #require(
+			HTTPURLResponse(
+				url: base.appending(path: "api/auth/sign-in/social"),
+				statusCode: 200,
+				httpVersion: nil,
+				headerFields: [
+					"Set-Cookie":
+						"__Secure-better-auth.session_token=signed.sig; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Path=/; HttpOnly; Secure; SameSite=Lax"
+				]))
+		#expect(OAuthFlow.cookieHeader(from: response) == "__Secure-better-auth.session_token=signed.sig")
+	}
+
+	@Test func appleSignInMapsAuthorizationErrors() {
+		let canceled = NSError(domain: "com.apple.AuthenticationServices.AuthorizationError", code: 1001)
+		#expect(AppleSignIn.mappedError(canceled) is CancellationError)
+
+		let unknown = NSError(domain: "com.apple.AuthenticationServices.AuthorizationError", code: 1000)
+		#expect(
+			AppleSignIn.mappedError(unknown) as? SignInError
+				== .tokenRequestFailed(
+					"Sign in with Apple could not be completed. Make sure you are signed in to an Apple Account in Settings and try again."))
+
+		let notInteractive = NSError(domain: "com.apple.AuthenticationServices.AuthorizationError", code: 1005)
+		#expect(
+			AppleSignIn.mappedError(notInteractive) as? SignInError
+				== .tokenRequestFailed("Sign in with Apple requires user interaction."))
+	}
 }
 
 private actor Captured {
 	var url: URL?
 	func set(_ url: URL) { self.url = url }
+}
+
+struct McpCatalogTests {
+	@Test func mcpCatalogSendsQueryAndDecodesEntries() async throws {
+		let store = InMemoryTokenStore()
+		try store.save(TokenSet(accessToken: "at1", refreshToken: nil, expiresAt: .distantFuture))
+		let transport = FakeTransport { request in
+			#expect(request.url?.path == "/api/v1/mcp/catalog")
+			let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+			#expect(query.first { $0.name == "q" }?.value == "memory")
+			#expect(query.first { $0.name == "limit" }?.value == "12")
+			return (
+				200,
+				#"{"entries":[{"id":"openmemory","name":"openmemory","title":"OpenMemory","description":"Memory MCP","url":"https://openmemory-api.abbierman101.workers.dev/mcp","transport":"streamable-http","headers":[{"name":"Authorization","description":"Bearer token","isSecret":true,"isRequired":true}],"websiteUrl":null,"repositoryUrl":null,"source":"curated"}],"degraded":false}"#
+			)
+		}
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		let response = try await client.mcpCatalog(query: "memory", limit: 12)
+		#expect(response.degraded == false)
+		#expect(response.entries.count == 1)
+		#expect(response.entries[0].id == "openmemory")
+		#expect(response.entries[0].headers.first?.name == "Authorization")
+	}
+
+	@Test func stubClientFiltersMcpCatalogByQuery() async throws {
+		let client = StubHareClient(signedIn: true)
+		let all = try await client.mcpCatalog()
+		#expect(all.entries.count == 2)
+		let filtered = try await client.mcpCatalog(query: "cirque")
+		#expect(filtered.entries.map(\.id) == ["cirque"])
+	}
 }

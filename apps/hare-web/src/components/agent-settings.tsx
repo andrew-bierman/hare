@@ -12,6 +12,7 @@ import { TriangleAlertIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
+import { AgentSkills } from '@/components/agent-skills'
 import { AgentWebhooks } from '@/components/agent-webhooks'
 import { useCapResetText } from '@/components/local-time'
 import {
@@ -312,6 +313,8 @@ function VersionForm({
 						<FieldSeparator />
 						{memorySection}
 						<AgentMemory agentId={agent.id} userId={userId} enabled={definition.memory.enabled} />
+						<FieldSeparator />
+						<AgentSkills orgId={orgId} agentId={agent.id} canEdit={canEdit} />
 						<FieldSeparator />
 						{blocksSection}
 					</TabsContent>

@@ -46,4 +46,23 @@ public enum AppleSignIn {
 			return digits.count == 1 ? "0" + digits : digits
 		}.joined()
 	}
+
+	/// Maps `ASAuthorizationError` codes to cancellation or user-actionable `SignInError`s.
+	public static func mappedError(_ error: any Error) -> any Error {
+		let ns = error as NSError
+		guard ns.domain == "com.apple.AuthenticationServices.AuthorizationError" else { return error }
+		switch ns.code {
+		case 1001:
+			return CancellationError()
+		case 1000:
+			return SignInError.tokenRequestFailed(
+				"Sign in with Apple could not be completed. Make sure you are signed in to an Apple Account in Settings and try again.")
+		case 1005:
+			return SignInError.tokenRequestFailed("Sign in with Apple requires user interaction.")
+		case 1002, 1003, 1004:
+			return SignInError.tokenRequestFailed(error.localizedDescription)
+		default:
+			return error
+		}
+	}
 }

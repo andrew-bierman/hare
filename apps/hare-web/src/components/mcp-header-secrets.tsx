@@ -63,8 +63,12 @@ export function headerSecretProblems(input: McpHeaderSecretFormState): McpHeader
 /** Form state when a server's status loads (or after it is cleared). The secret is always blank. */
 export function initialMcpHeaderSecretForm(
 	status: Pick<McpHeaderSecretStatus, 'configured' | 'headerName'> | null | undefined,
+	suggestedHeaderName?: string,
 ): McpHeaderSecretFormState {
-	return { headerName: status?.configured ? (status.headerName ?? '') : '', secret: '' }
+	return {
+		headerName: status?.configured ? (status.headerName ?? '') : (suggestedHeaderName ?? ''),
+		secret: '',
+	}
 }
 
 /** Form state after a successful save: adopt the returned header name and drop the secret value. */
@@ -251,17 +255,19 @@ function McpHeaderSecretForm({
 	serverName,
 	status,
 	editable,
+	suggestedHeaderName,
 }: {
 	orgId: string
 	agentId: string
 	serverName: string
 	status: McpHeaderSecretStatus
 	editable: boolean
+	suggestedHeaderName?: string
 }) {
 	const queryClient = useQueryClient()
 	const queryKey = mcpHeaderSecretQuery(orgId, agentId, serverName).queryKey
 	const [form, setForm] = useState<McpHeaderSecretFormState>(() =>
-		initialMcpHeaderSecretForm(status),
+		initialMcpHeaderSecretForm(status, suggestedHeaderName),
 	)
 	const [showProblems, setShowProblems] = useState(false)
 	const [feedback, setFeedback] = useState<McpHeaderSecretFeedback | null>(null)
@@ -347,12 +353,14 @@ export function McpHeaderSecretControl({
 	serverName,
 	disabled = false,
 	editable = true,
+	suggestedHeaderName,
 }: {
 	orgId: string
 	agentId: string
 	serverName: string
 	disabled?: boolean
 	editable?: boolean
+	suggestedHeaderName?: string
 }) {
 	const query = useQuery(mcpHeaderSecretQuery(orgId, agentId, serverName))
 	const active = editable && !disabled
@@ -387,6 +395,7 @@ export function McpHeaderSecretControl({
 			serverName={serverName}
 			status={query.data}
 			editable={active}
+			suggestedHeaderName={suggestedHeaderName}
 		/>
 	)
 }

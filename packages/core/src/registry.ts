@@ -12,7 +12,9 @@ import {
 	testOrgProviderKeyOp,
 } from './byok'
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
+import { deleteAgentFileOp, listAgentFilesOp, uploadAgentFileOp } from './files'
 import { getMcpConnectionsOp } from './mcp'
+import { listMcpCatalogOp } from './mcp-catalog'
 import {
 	clearMcpServerSecretOp,
 	getMcpServerSecretStatusOp,
@@ -44,6 +46,7 @@ import {
 	getAgentSettingsSpecOp,
 	saveAgentVersionOp,
 } from './settings'
+import { archiveAgentSkillOp, listAgentSkillsOp, saveAgentSkillOp } from './skills'
 import {
 	getDailySpendOp,
 	getUsageSummaryOp,
@@ -87,6 +90,10 @@ export const operations: readonly Operation[] = [
 	createAgentOp,
 	setAgentPausedOp,
 	runAgentOp,
+	// Chat file attachments
+	uploadAgentFileOp,
+	listAgentFilesOp,
+	deleteAgentFileOp,
 	// Workflow runs
 	startWorkflowRunOp,
 	listWorkflowRunsOp,
@@ -94,6 +101,7 @@ export const operations: readonly Operation[] = [
 	cancelWorkflowRunOp,
 	decideWorkflowApprovalOp,
 	// MCP servers
+	listMcpCatalogOp,
 	getMcpConnectionsOp,
 	getMcpServerSecretStatusOp,
 	setMcpServerSecretOp,
@@ -111,6 +119,10 @@ export const operations: readonly Operation[] = [
 	getAgentDefinitionOp,
 	getAgentSettingsSpecOp,
 	saveAgentVersionOp,
+	// Agent skills
+	listAgentSkillsOp,
+	saveAgentSkillOp,
+	archiveAgentSkillOp,
 	// Webhooks
 	getWebhookEndpointOp,
 	createOrRotateWebhookEndpointOp,

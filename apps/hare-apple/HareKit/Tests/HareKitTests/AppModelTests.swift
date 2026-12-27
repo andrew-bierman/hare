@@ -38,6 +38,14 @@ struct AppModelTests {
 		#expect(model.errorMessage == nil)
 	}
 
+	@Test func startingAppleSignInClearsStaleErrorWhenCanceled() async {
+		let model = AppModel(client: StubHareClient())
+		model.errorMessage = "Previous error"
+		await model.signIn(using: neverCalled)
+
+		#expect(model.errorMessage == nil)
+	}
+
 	@Test func switchingOrgsScopesAgentsAndClearsAStaleSelection() async {
 		let model = AppModel(client: StubHareClient())
 		await model.signIn(using: neverCalled)

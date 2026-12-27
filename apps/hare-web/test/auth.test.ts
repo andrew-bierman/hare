@@ -435,6 +435,7 @@ type AppleProviderLike = {
 		clientId?: string
 		clientSecret?: string
 		appBundleIdentifier?: string
+		audience?: string | string[]
 	}
 }
 
@@ -559,6 +560,7 @@ describe('apple social provider', () => {
 		expect(apple?.options.clientId).toBe('com.example.hare.web')
 		expect(apple?.options.clientSecret).toBe('test-apple-client-secret')
 		expect(apple?.options.appBundleIdentifier).toBe('com.example.hare')
+		expect(apple?.options.audience).toEqual(['com.example.hare.web', 'com.example.hare'])
 	})
 
 	it('generates an ES256 client secret JWT when only team id, key id, and private key are set', async () => {

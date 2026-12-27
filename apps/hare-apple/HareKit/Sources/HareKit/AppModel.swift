@@ -48,6 +48,11 @@ public final class AppModel {
 	/// The org whose agents have loaded, or failed to.
 	private var settledAgents: Loaded<Void>?
 
+	/// In-memory cache of downloaded attachment bytes keyed by URL string, bounded and cleared on sign-out.
+	private var attachmentCache: [String: (data: Data, contentType: String?)] = [:]
+	private var attachmentCacheOrder: [String] = []
+	private static let maxCachedAttachments = 32
+
 	public private(set) var client: any HareClient
 	private let liveClient: any HareClient
 	private let liveCache: any LocalCache
@@ -203,9 +208,39 @@ public final class AppModel {
 		guard let orgID = selectedOrgID else { return nil }
 		let client = client
 		let cache = cache
-		return ChatSession(agentID: agent.id, orgID: orgID, cache: cache) {
-			try await client.openChat(orgId: orgID, agentId: agent.id)
+		return ChatSession(
+			agentID: agent.id, orgID: orgID, cache: cache,
+			connector: { try await client.openChat(orgId: orgID, agentId: agent.id) },
+			uploader: { filename, mediaType, data in
+				try await client.uploadFile(
+					orgId: orgID, agentId: agent.id, filename: filename, mediaType: mediaType, data: data)
+			}
+		)
+	}
+
+	/// Downloads a file attachment using the authenticated API client, caching small downloads in memory.
+	public func downloadAttachment(urlString: String) async throws -> (data: Data, contentType: String?) {
+		if let cached = attachmentCache[urlString] {
+			return cached
 		}
+		if let decoded = AttachmentLimits.decodeDataURL(urlString) {
+			return (decoded.data, decoded.mediaType)
+		}
+		guard let url = URL(string: urlString) else {
+			throw AttachmentError.invalidURL
+		}
+		let result = try await client.downloadFile(url: url)
+		if result.data.count <= 4 * 1024 * 1024 {
+			if attachmentCache[urlString] == nil {
+				attachmentCacheOrder.append(urlString)
+				if attachmentCacheOrder.count > Self.maxCachedAttachments {
+					let evicted = attachmentCacheOrder.removeFirst()
+					attachmentCache.removeValue(forKey: evicted)
+				}
+			}
+			attachmentCache[urlString] = result
+		}
+		return result
 	}
 
 	/// A voice call with an agent in the selected org; it opens its socket when called.
@@ -374,6 +409,7 @@ public final class AppModel {
 	}
 
 	private func runSignIn(_ operation: () async throws -> Void) async {
+		errorMessage = nil
 		isSigningIn = true
 		defer { isSigningIn = false }
 		do {
@@ -546,6 +582,8 @@ public final class AppModel {
 		failedProviderKeys = nil
 		selectedOrgID = nil
 		selectedAgentID = nil
+		attachmentCache = [:]
+		attachmentCacheOrder = []
 	}
 
 	private func handle(_ error: any Error, session: Int) {

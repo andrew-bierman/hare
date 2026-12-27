@@ -1,7 +1,7 @@
 // hare's own tables in the D1 `hare-db` (binding DB). Better Auth's tables are generated into auth-schema.ts
 // (`bun run auth:schema`). Migrations: `bun run db:generate`, checked by `db:check`.
 // Every money column is an integer in micro-USD (1 USD = 1 000 000).
-import { RUN_STATUSES, RUN_TRIGGERS } from '@hare/kit/browser'
+import { RUN_STATUSES, RUN_TRIGGERS, SKILL_AUTHORS, SKILL_STATUSES } from '@hare/kit/browser'
 import { sql } from 'drizzle-orm'
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { organization, user } from './auth-schema'
@@ -403,5 +403,42 @@ export const contentReports = sqliteTable(
 		index('content_reports_organization_id_idx').on(t.organizationId),
 		index('content_reports_conversation_id_idx').on(t.conversationId),
 		index('content_reports_message_id_idx').on(t.messageId),
+	],
+)
+
+export const skillStatuses = SKILL_STATUSES
+export const skillAuthors = SKILL_AUTHORS
+
+/**
+ * Agent-authored (or admin-curated) reusable markdown skills invocable via `/slug` in chat.
+ * Active skills are summarized concisely in the agent's prompt; unused skills are automatically
+ * archived after 90 days based on `lastUsedAt` / `updatedAt`.
+ */
+export const agentSkills = sqliteTable(
+	'agent_skills',
+	{
+		id: text('id').primaryKey(),
+		organizationId: text('organization_id')
+			.notNull()
+			.references(() => organization.id, { onDelete: 'cascade' }),
+		agentId: text('agent_id')
+			.notNull()
+			.references(() => agents.id, { onDelete: 'cascade' }),
+		slug: text('slug').notNull(),
+		title: text('title').notNull(),
+		description: text('description').notNull(),
+		body: text('body').notNull(),
+		status: text('status', { enum: skillStatuses }).default('active').notNull(),
+		authoredBy: text('authored_by', { enum: skillAuthors }).default('agent').notNull(),
+		createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+		lastUsedAt: integer('last_used_at', { mode: 'timestamp_ms' }),
+		archivedAt: integer('archived_at', { mode: 'timestamp_ms' }),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(t) => [
+		uniqueIndex('agent_skills_agent_id_slug_uidx').on(t.agentId, t.slug),
+		index('agent_skills_agent_id_status_idx').on(t.agentId, t.status),
+		index('agent_skills_organization_id_idx').on(t.organizationId),
 	],
 )

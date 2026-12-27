@@ -27,10 +27,10 @@ a `VStack` sibling above or below it, `.safeAreaInset(edge: .top)`, a `.backgrou
 Choose layout from the current size classes, the width proposed to the view and Dynamic Type. Never branch on a
 device model, orientation, fixed screen size or global screen bounds. The shell keeps one container across compact
 and wide layouts: `AppTabView` uses `TabView` with `.sidebarAdaptable` on iOS (three tabs on compact iPhone, a
-sidebar with Members and Usage at regular width), Home and Agents use `AgentSplitView` (`NavigationSplitView` with
-the list beside the chat on wide displays), and the Mac uses `AppSplitView`. Preserve selection and navigation state
-when the width class changes across a fold, rotation or Split View; `.defaultTabBarPlacement(.sidebar)` needs
-`#available(iOS 27.0, *)` guarded with `#if compiler(>=6.4)` for Xcode 26 compatibility.
+sidebar with Members and Usage at regular width), each tab owning one `NavigationStack` that pushes the chat, and
+the Mac uses `AppSplitView`. Preserve selection and navigation state when the width class changes across a fold,
+rotation or Split View; `.defaultTabBarPlacement(.sidebar)` needs `#available(iOS 27.0, *)` guarded with
+`#if compiler(>=6.4)` for Xcode 26 compatibility.
 
 - Shared layout math lives in `HareKit`: `makeLayoutMetrics(width:widthClass:isAccessibilitySize:)` returns a
   readable `contentWidth` (700pt cap), row-major `columnCount` / `columnWidth` and `usesSplitLayout`. Feed it the
@@ -41,9 +41,8 @@ when the width class changes across a fold, rotation or Split View; `.defaultTab
   settings and Memory do. Connected Apps reflows its server rows into a two-column `LazyVGrid` on wide displays
   (using a 280pt minimum column width inside the list's row insets). Keep
   interactive state and selection above any grid or `AnyLayout` branch, and keep stable `ForEach` identity.
-- Don't use `.inspector` in a split view's detail column on iOS: an iPad draws only one of the two bars there, which
-  cost agent settings their Save and then the chat its title. Settings sit beside the chat in an `HStack` of two
-  `NavigationStack`s; the Mac uses `.inspector`.
+- On iOS, agent settings open in a sheet. The Mac uses `.inspector` and keeps the settings' buttons at its foot: the
+  window toolbar lies over the inspector's divider, which takes the clicks of a button it crosses.
 - Compact iPhone keeps the same single-column flows and navigation as before; don't require a wide screen to reach
   a page or action.
 - Safe areas around folds, camera regions and rounded corners are asymmetric: let standard containers and

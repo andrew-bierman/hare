@@ -15,6 +15,7 @@ import {
 } from '@cloudflare/think'
 import {
 	type AgentTurnRow,
+	archiveStaleAgentSkills,
 	catalogEfforts,
 	catalogFetchedAt,
 	catalogPrices,
@@ -22,6 +23,7 @@ import {
 	createDb,
 	evaluateSpendGate,
 	getMcpServerSecret,
+	listAgentSkills,
 	loadAgentTurn,
 	loadSubAgentSummaries,
 	type Meter,
@@ -79,12 +81,14 @@ import {
 	API_CHANNEL,
 	answeringModel,
 	applySessionCompaction,
+	attachToolOutputHandleToModelOutput,
 	buildStructuredOutput,
-	capToolResult,
 	chargeMicroUsd,
 	checkReminderLimit,
 	checkScheduleMinInterval,
+	createSubrequestBudget,
 	createToolSearchTools,
+	DEFAULT_READ_TOOL_OUTPUT_CHARS,
 	decryptMcpHeaderSecret,
 	defaultVapidSubject,
 	type ExactCost,
@@ -92,30 +96,44 @@ import {
 	estimateToMicroUsd,
 	exactCost,
 	formatEventPrompt,
+	formatSkillsPromptSection,
 	DEFAULT_STT_MODEL_ID,
 	gatewayLogIdOf,
 	type HistoryPageRequest,
 	hasInlineTimezone,
 	isIntervalScheduleExpression,
 	isNonChatTurn,
+	isValidAttachmentId,
+	MAX_ATTACHMENT_BYTES,
+	MAX_READ_TOOL_OUTPUT_CHARS,
 	MAX_SEARCH_LIMIT,
+	MAX_THREAD_FILE_BYTES,
 	mcpHeaderSecretAad,
 	messageTimes,
 	NOVA3_STT_MODEL_ID,
 	pageRawHistory,
 	parseHareMode,
+	parseSubrequestBudgetConfig,
 	parseWebSearchMicroUsd,
+	persistAndCapToolResult,
+	READ_TOOL_OUTPUT_TOOL_NAME,
+	readToolOutputSlice,
 	type ReasoningEffort,
-	redactToolResult,
 	type RunTrigger,
 	reminderPrompt,
 	baseMicroUsd,
+	sanitizeAttachmentFilename,
 	SEARCH_TOOL_NAMES,
 	searchThread,
 	speakable,
 	sqlHistoryStore,
+	sqlToolOutputVault,
 	streamTurnText,
+	type SubrequestBudget,
+	type SubrequestBudgetOptions,
+	type SubrequestBudgetSnapshot,
 	type TokenPrice,
+	toolSubrequestCost,
 	type TurnOrigin,
 	UNSET_MODEL_ID,
 	tokenCost,
@@ -174,6 +192,7 @@ import {
 	wrapLanguageModel,
 } from 'ai'
 import { z } from 'zod'
+import { type ResolvedStoredAttachment, resolveModelMessageAttachments } from './attachments'
 import { withoutScreenshots } from './browser'
 import { contextBlockKey, contextBlockVersions, seededBlockProvider } from './context-blocks'
 import {
@@ -210,6 +229,11 @@ import {
 	type LiveToolDeclaration,
 	LiveVoiceSession,
 } from './live-voice-session'
+import {
+	applyInvokedSkillToTurnMessages,
+	createReadToolOutputTool,
+	createSkillTools,
+} from './native-tools'
 import { ByokTTS, byokTranscription, UtteranceSTT } from './speech'
 import { type McpOwner, type McpToolDescriptor, mcpToolKey, proxiedMcpTools } from './subagent-mcp'
 import {
@@ -522,6 +546,10 @@ const STREAM_PREAMBLE_PARTS = new Set([
 const LAST_STEP_NOTE =
 	'No more tools can run in this turn, so do not call one. Write your final reply now from the results above, in the format this conversation asks for. If something is still left to do, say what.'
 
+/** Sent when the turn's outbound subrequest budget is spent so the reserved headroom finishes the reply cleanly. */
+const BUDGET_EXHAUSTED_NOTE =
+	'This turn has reached its outbound subrequest budget (remaining headroom is reserved for your final reply). Do not call any more tools; write your final answer now from the information already gathered, and note anything left unfinished.'
+
 function isAbortError(error: unknown): boolean {
 	return error instanceof Error && error.name === 'AbortError'
 }
@@ -772,6 +800,12 @@ export class HareChat extends VoiceThink<Env> {
 	#callSetups = new Map<string, CallSetup>()
 	/** Prices and markup of each running turn, by request id. */
 	#billing = new Map<string, TurnBilling>()
+	/** Per-turn outbound subrequest budgets, keyed by request id. */
+	#turnBudgets = new Map<string, SubrequestBudget>()
+	/** Last completed turn's subrequest budget snapshot, for diagnostics and tests. */
+	#lastBudgetSnapshot: SubrequestBudgetSnapshot | null = null
+	/** DO SQLite vault holding full large tool outputs for `read_tool_output` across turns. */
+	readonly #toolVault = sqlToolOutputVault(this.sql.bind(this))
 	/** Last BYOK resolution per model id, so the synchronous `getModel()` can fail closed. */
 	#byokCache = new Map<string, ByokLeg>()
 	/** Steps already charged, by `{turn}:{step}`, so the step gate does not count one twice. */
@@ -783,6 +817,7 @@ export class HareChat extends VoiceThink<Env> {
 	/** Connections whose call is still being set up. */
 	#startingCalls = new Set<string>()
 	#turnTableReady = false
+	#filesTableReady = false
 	#pendingEventsReady = false
 	#compactionControls = new WeakMap<ThinkSession, CompactionControl>()
 	#postTurnErrorsReady = false
@@ -2722,6 +2757,23 @@ export class HareChat extends VoiceThink<Env> {
 				() => this.#reachable,
 				(name) => this.#renderers.get(name),
 			),
+			...createReadToolOutputTool({
+				vault: this.#toolVault,
+				maxResultChars: () => (this.#loaded?.def ?? DEFAULTS).tools.maxResultChars,
+			}),
+			...createSkillTools({
+				db: () => createDb(this.env.DB),
+				owner: async () => {
+					const loaded = this.#loaded ?? (await this.#load())
+					return {
+						organizationId: loaded.row.organizationId,
+						agentId: loaded.row.agentId,
+						userId: this.#identity().userId,
+					}
+				},
+				secrets: () => this.#runtimeSecrets(),
+				scheduleBackground: (task) => this.ctx.waitUntil(task),
+			}),
 			search_history: tool({
 				description:
 					'Full-text search over the whole conversation with the user, including earlier parts no longer in your context. Matches the query as a phrase; use a distinctive word or two. Returns matching messages, best first, with a short snippet and when each was written.',
@@ -2744,6 +2796,33 @@ export class HareChat extends VoiceThink<Env> {
 				}),
 			}),
 		}
+	}
+
+	/** Per-turn subrequest budget config; overridable in tests or via env vars. */
+	protected subrequestBudgetConfig(): Required<SubrequestBudgetOptions> {
+		const env = this.env as Env & {
+			HARE_SUBREQUEST_LIMIT?: string
+			HARE_SUBREQUEST_RESERVE?: string
+		}
+		return parseSubrequestBudgetConfig(env)
+	}
+
+	/** Snapshot of the last completed turn's subrequest budget, for diagnostics and tests. */
+	protected lastTurnBudgetSnapshot(): SubrequestBudgetSnapshot | null {
+		return this.#lastBudgetSnapshot
+	}
+
+	#currentBudget(): SubrequestBudget | undefined {
+		const turn = this.activeTurn?.requestId
+		return turn ? this.#turnBudgets.get(turn) : undefined
+	}
+
+	#consumeToolSubrequest(options: { toolName: string; isMcp?: boolean }) {
+		const budget = this.#currentBudget()
+		if (!budget) return
+		const spec = toolSubrequestCost(options)
+		if (!spec) return
+		budget.consume({ cost: spec.cost, kind: spec.kind, label: options.toolName })
 	}
 
 	/**
@@ -2833,15 +2912,46 @@ export class HareChat extends VoiceThink<Env> {
 			if (mode === 'never') continue
 			const execute = found.execute
 			const needsApproval = mode === 'ask' ? true : found.needsApproval
+			if (name === READ_TOOL_OUTPUT_TOOL_NAME) {
+				capped[name] = {
+					...found,
+					...(needsApproval !== undefined && { needsApproval }),
+				}
+				continue
+			}
+			const ownToModelOutput = found.toModelOutput
 			capped[name] = {
 				...found,
 				...(needsApproval !== undefined && { needsApproval }),
 				execute: async (input: unknown, options: Parameters<typeof execute>[1]) => {
+					const targetName =
+						name === 'call_tool' &&
+						typeof (input as { name?: unknown } | undefined)?.name === 'string'
+							? (input as { name: string }).name
+							: name
+					this.#consumeToolSubrequest({
+						toolName: targetName,
+						isMcp: mcpMeta.has(targetName),
+					})
 					const output: unknown = await execute(input as never, options)
-					return isAsyncIterable(output)
-						? output
-						: capToolResult(redactToolResult(output, this.#runtimeSecrets()), max)
+					if (isAsyncIterable(output)) return output
+					return persistAndCapToolResult({
+						output,
+						maxChars: max,
+						secrets: this.#runtimeSecrets(),
+						toolCallId: options?.toolCallId ?? '',
+						toolName: targetName,
+						turnId: this.activeTurn?.requestId ?? null,
+						vault: this.#toolVault,
+					}).output
 				},
+				...(ownToModelOutput && {
+					toModelOutput: async (arg: Parameters<typeof ownToModelOutput>[0]) =>
+						attachToolOutputHandleToModelOutput({
+							output: arg.output,
+							rendered: await ownToModelOutput(arg),
+						}),
+				}),
 			}
 		}
 
@@ -2907,6 +3017,16 @@ export class HareChat extends VoiceThink<Env> {
 			tools: def ? this.#sandboxTools(def, origin) : {},
 			maxChars: (def ?? DEFAULTS).tools.maxResultChars,
 			secrets: () => this.#runtimeSecrets(),
+			persistOutput: ({ output, maxChars, toolCallId, toolName }) =>
+				persistAndCapToolResult({
+					output,
+					maxChars,
+					secrets: this.#runtimeSecrets(),
+					toolCallId,
+					toolName,
+					turnId: this.activeTurn?.requestId ?? null,
+					vault: this.#toolVault,
+				}).output,
 		})
 		this.codemode = code.runtime
 		return code
@@ -2932,12 +3052,19 @@ export class HareChat extends VoiceThink<Env> {
 			if (name === 'browser') continue
 			const mode = approvalOf(name)
 			if (mode === 'never') continue
+			const hasSubrequestCost = toolSubrequestCost({ toolName: name }) !== null
+			const needsBeforeCall = name === 'web_search' || hasSubrequestCost
 			tools[name] = sandboxTool({
 				tool: found,
 				needsApproval: mode === 'ask' ? true : found.needsApproval,
 				secrets: () => this.#runtimeSecrets(),
-				// The step gate runs between model steps; one run can search many times within a step.
-				...(name === 'web_search' && { beforeCall: () => this.#assertCanSpend(origin) }),
+				// Enforce both the subrequest budget and (for web_search) the spend gate per sandboxed call.
+				...(needsBeforeCall && {
+					beforeCall: async () => {
+						if (name === 'web_search') await this.#assertCanSpend(origin)
+						this.#consumeToolSubrequest({ toolName: name })
+					},
+				}),
 			})
 		}
 		return tools
@@ -3837,6 +3964,7 @@ export class HareChat extends VoiceThink<Env> {
 		try {
 			return await this.#beforeTurnInner(ctx)
 		} catch (error) {
+			if (ctx.requestId) this.#turnBudgets.delete(ctx.requestId)
 			const refusal = runRefusalOf(error)
 			if (refusal && ctx.requestId && isApiChannel(this.activeTurn?.channel))
 				this.#runRefusals.set(ctx.requestId, refusal)
@@ -3918,6 +4046,7 @@ export class HareChat extends VoiceThink<Env> {
 		)
 		if (turn) {
 			this.#billing.set(turn, billing)
+			this.#turnBudgets.set(turn, createSubrequestBudget(this.subrequestBudgetConfig()))
 			this.#ensureTurnTable()
 			this.sql`INSERT OR IGNORE INTO hare_turns (request_id, version_id, model, origin, started_at)
 				VALUES (${turn}, ${row.versionId}, ${turnModelId}, ${origin}, ${Date.now()})`
@@ -3936,6 +4065,31 @@ export class HareChat extends VoiceThink<Env> {
 		else await this.#readyMcp(def, row.organizationId)
 		const config = await super.beforeTurn(ctx)
 		const tools = this.#turnTools(ctx, def, config?.activeTools, origin)
+		const db = createDb(this.env.DB)
+		const now = Date.now()
+		const { skills: activeSkills, staleSlugs } = await listAgentSkills(db, {
+			agentId: row.agentId,
+			status: 'active',
+			now,
+		})
+		if (staleSlugs.length > 0) {
+			this.ctx.waitUntil(
+				archiveStaleAgentSkills(db, now, { agentId: row.agentId }).catch((error: unknown) =>
+					console.error('Archiving stale agent skills failed', error),
+				),
+			)
+		}
+		const skillsPrompt = formatSkillsPromptSection(activeSkills)
+		const turnInstructions = skillsPrompt
+			? `${tools.instructions ?? ctx.system}\n\n${skillsPrompt}`
+			: tools.instructions
+		const invokedSkill = await applyInvokedSkillToTurnMessages({
+			db,
+			agentId: row.agentId,
+			messages: ctx.messages,
+			activeSkills,
+			now,
+		})
 		const nonChat = isNonChatTurn({
 			trigger: ctx.trigger,
 			channel: isApiChannel(this.activeTurn?.channel) ? API_CHANNEL : this.activeTurn?.channel,
@@ -3972,9 +4126,30 @@ export class HareChat extends VoiceThink<Env> {
 			})
 			return gate.action === 'refuse'
 		}
+		// Hard backstop: only stops the loop if even reserved final-reply headroom is spent.
+		// Regular exhaustion winds down gracefully in `beforeStep` with tools disabled.
+		const budgetHardStop = () => {
+			const budget = turn ? this.#turnBudgets.get(turn) : undefined
+			return budget ? budget.remainingTotal() <= 0 : false
+		}
+		const attachments = await resolveModelMessageAttachments({
+			messages: invokedSkill?.messages ?? ctx.messages,
+			orgId: row.organizationId,
+			agentId: row.agentId,
+			workspaceEnabled: def.tools.workspace,
+			readFile: (fileId) =>
+				this.#readAttachmentForTurn({
+					orgId: row.organizationId,
+					agentId: row.agentId,
+					fileId,
+				}),
+		})
+		const overrideMessages = attachments.changed ? attachments.messages : invokedSkill?.messages
 		return {
 			...config,
 			...tools,
+			...(turnInstructions !== undefined && { instructions: turnInstructions }),
+			...(overrideMessages ? { messages: overrideMessages } : {}),
 			model,
 			...(def.loop.maxSteps !== undefined ? { maxSteps: def.loop.maxSteps } : {}),
 			// Mirror requestTimeoutMs onto AI SDK timeout when no AI Gateway is configured (self-host parity).
@@ -3983,27 +4158,48 @@ export class HareChat extends VoiceThink<Env> {
 				(turnLeg?.kind === 'byok' && isDirectByokLeg(turnLeg))) && {
 				timeout: { firstChunkMs: def.model.requestTimeoutMs },
 			}),
-			stopWhen: [...(config?.stopWhen ? [config.stopWhen].flat() : []), stepGate],
+			stopWhen: [...(config?.stopWhen ? [config.stopWhen].flat() : []), stepGate, budgetHardStop],
 			...(structuredOutput !== undefined ? { output: structuredOutput } : {}),
 		}
 	}
 
 	/**
-	 * Force a final text answer on the last allowed step, instead of letting the model start another tool call
-	 * and hit maxSteps with no assistant text at all. Clearing `activeTools` alongside `toolChoice: 'none'`
-	 * causes Think / AI SDK to omit `tools` from the model payload at the schema level. `LAST_STEP_NOTE` tells the
-	 * model so; it is sent with this one request and never stored in the thread.
+	 * Force a final text answer on the last allowed step (or when the outbound subrequest budget is spent),
+	 * instead of letting the model start another tool call and hit maxSteps or Cloudflare's subrequest ceiling
+	 * with no assistant text at all. Clearing `activeTools` alongside `toolChoice: 'none'` causes Think / AI SDK
+	 * to omit `tools` from the model payload at the schema level.
 	 */
 	override async beforeStep(ctx: PrepareStepContext) {
 		// A recovered or retried turn starts its model calls again at step 0: forget the charges of the attempt
 		// that was cut off so the step gate does not count this attempt's first step as already charged.
 		if (ctx.stepNumber === 0) this.#forgetChargedSteps(this.activeTurn?.requestId)
 		const maxSteps = this.#turnMaxSteps ?? this.maxSteps
-		if (maxSteps > 0 && ctx.stepNumber >= maxSteps - 1) {
+		const budget = this.#currentBudget()
+		const atStepLimit = maxSteps > 0 && ctx.stepNumber >= maxSteps - 1
+		const budgetExhausted = budget ? budget.isExhausted() : false
+		if (atStepLimit || budgetExhausted) {
+			budget?.tryConsume({ cost: 1, kind: 'llm', label: 'final-step', allowReserve: true })
 			return {
 				activeTools: [],
 				toolChoice: 'none' as const,
-				messages: [...ctx.messages, { role: 'user' as const, content: LAST_STEP_NOTE }],
+				messages: [
+					...ctx.messages,
+					{
+						role: 'user' as const,
+						content: budgetExhausted ? BUDGET_EXHAUSTED_NOTE : LAST_STEP_NOTE,
+					},
+				],
+			}
+		}
+		if (budget) {
+			const debit = budget.tryConsume({ cost: 1, kind: 'llm', label: `step-${ctx.stepNumber}` })
+			if (!debit.ok) {
+				budget.tryConsume({ cost: 1, kind: 'llm', label: 'final-step', allowReserve: true })
+				return {
+					activeTools: [],
+					toolChoice: 'none' as const,
+					messages: [...ctx.messages, { role: 'user' as const, content: BUDGET_EXHAUSTED_NOTE }],
+				}
 			}
 		}
 	}
@@ -4136,6 +4332,11 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		try {
 			this.#billing.delete(result.requestId)
+			const budget = this.#turnBudgets.get(result.requestId)
+			if (budget) {
+				this.#lastBudgetSnapshot = budget.snapshot()
+				this.#turnBudgets.delete(result.requestId)
+			}
 			this.#forgetChargedSteps(result.requestId)
 			const structured = this.#structuredTurns.get(result.requestId)
 			this.#structuredTurns.delete(result.requestId)
@@ -4409,18 +4610,36 @@ export class HareChat extends VoiceThink<Env> {
 	 */
 	async runAgentTurn(input: {
 		prompt: string
+		files?: ReadonlyArray<{ url: string; mediaType: string; filename?: string }>
 		idempotencyKey?: string
 		origin?: 'api' | 'event'
 	}): Promise<AgentRunOutcome> {
-		const { prompt, idempotencyKey: key } = input
+		const { prompt, files, idempotencyKey: key } = input
 		const channel = input.origin === 'event' ? API_EVENT_CHANNEL : API_CHANNEL
+		const turnInput: string | UIMessage =
+			files && files.length > 0
+				? {
+						id: crypto.randomUUID(),
+						role: 'user',
+						parts: [
+							...(prompt.trim() ? [{ type: 'text' as const, text: prompt }] : []),
+							...files.map((file) => ({
+								type: 'file' as const,
+								url: file.url,
+								mediaType: file.mediaType,
+								...(file.filename ? { filename: file.filename } : {}),
+							})),
+						],
+					}
+				: prompt
+		const fingerprint = files && files.length > 0 ? JSON.stringify({ prompt, files }) : prompt
 		if (!key) {
-			return this.#finishRun(await this.runTurn({ mode: 'wait', input: prompt, channel }))
+			return this.#finishRun(await this.runTurn({ mode: 'wait', input: turnInput, channel }))
 		}
 		this.#ensureRunKeysTable()
 		const [known] = this.sql<{ prompt: string; result: string | null }>`
 			SELECT prompt, result FROM hare_run_keys WHERE key = ${key}`
-		if (known && known.prompt !== prompt) {
+		if (known && known.prompt !== fingerprint) {
 			return {
 				ok: false,
 				kind: 'unavailable',
@@ -4432,8 +4651,10 @@ export class HareChat extends VoiceThink<Env> {
 		const running = this.#keyedRuns.get(key)
 		if (running) return running
 		this.sql`INSERT OR IGNORE INTO hare_run_keys (key, prompt, created_at)
-			VALUES (${key}, ${prompt}, ${Date.now()})`
-		const run = this.#runKeyed({ prompt, key, channel }).finally(() => this.#keyedRuns.delete(key))
+			VALUES (${key}, ${fingerprint}, ${Date.now()})`
+		const run = this.#runKeyed({ input: turnInput, key, channel }).finally(() =>
+			this.#keyedRuns.delete(key),
+		)
 		this.#keyedRuns.set(key, run)
 		return run
 	}
@@ -4442,13 +4663,17 @@ export class HareChat extends VoiceThink<Env> {
 	 * Runs a keyed turn once. The submission is durable, so a retry after an eviction waits for the same turn.
 	 * A turn that failed or was refused frees its key, so the next retry runs again.
 	 */
-	async #runKeyed(run: { prompt: string; key: string; channel: string }): Promise<AgentRunOutcome> {
-		const { prompt, key, channel } = run
+	async #runKeyed(run: {
+		input: string | UIMessage
+		key: string
+		channel: string
+	}): Promise<AgentRunOutcome> {
+		const { input, key, channel } = run
 		const submit = async () => {
 			if (await this.ctx.storage.get(RUN_STOPPED_KEY)) return undefined
 			const submission = await this.runTurn({
 				mode: 'submit',
-				input: prompt,
+				input,
 				channel,
 				idempotencyKey: `${API_CHANNEL}:${key}`,
 			})
@@ -4560,6 +4785,248 @@ export class HareChat extends VoiceThink<Env> {
 		for (const { submissionId } of await this.listSubmissions({ status: ['pending', 'running'] }))
 			await this.cancelSubmission(submissionId)
 		return this.#totalCost()
+	}
+
+	// Chat file attachments stored in this DO's SQLite workspace (`/workspace/uploads/...`).
+	// None is callable from a client socket: all access is authorized by `hare-web` + `HareAgents` RPC.
+
+	#ensureFilesTable() {
+		if (this.#filesTableReady) return
+		this.sql`CREATE TABLE IF NOT EXISTS hare_files (
+			id TEXT PRIMARY KEY,
+			org_id TEXT NOT NULL,
+			agent_id TEXT NOT NULL,
+			user_id TEXT NOT NULL,
+			filename TEXT NOT NULL,
+			media_type TEXT NOT NULL,
+			size_bytes INTEGER NOT NULL,
+			workspace_path TEXT NOT NULL,
+			created_at INTEGER NOT NULL
+		)`
+		this.sql`CREATE INDEX IF NOT EXISTS hare_files_owner_created_idx
+			ON hare_files (org_id, agent_id, user_id, created_at DESC)`
+		this.#filesTableReady = true
+	}
+
+	async #readWorkspaceBytes(path: string): Promise<Uint8Array | null> {
+		try {
+			const result = await this.workspace.fs.readFile(path)
+			if (result instanceof Uint8Array) return result
+			const chunks: Uint8Array[] = []
+			let total = 0
+			for await (const chunk of result) {
+				chunks.push(chunk)
+				total += chunk.byteLength
+			}
+			if (chunks.length === 1 && chunks[0]) return chunks[0]
+			const merged = new Uint8Array(total)
+			let offset = 0
+			for (const chunk of chunks) {
+				merged.set(chunk, offset)
+				offset += chunk.byteLength
+			}
+			return merged
+		} catch (error) {
+			if (
+				typeof error === 'object' &&
+				error !== null &&
+				'code' in error &&
+				(error as { code?: unknown }).code === 'ENOENT'
+			) {
+				return null
+			}
+			throw error
+		}
+	}
+
+	async #readAttachmentForTurn(options: {
+		orgId: string
+		agentId: string
+		fileId: string
+	}): Promise<ResolvedStoredAttachment | null> {
+		if (!isValidAttachmentId(options.fileId)) return null
+		this.#ensureFilesTable()
+		const [row] = this.sql<{
+			id: string
+			filename: string
+			mediaType: string
+			size: number
+			workspacePath: string
+		}>`SELECT id, filename, media_type AS mediaType, size_bytes AS size, workspace_path AS workspacePath
+			FROM hare_files
+			WHERE id = ${options.fileId} AND org_id = ${options.orgId} AND agent_id = ${options.agentId}
+			LIMIT 1`
+		if (!row) return null
+		const bytes = await this.#readWorkspaceBytes(row.workspacePath)
+		if (!bytes) return null
+		return { ...row, bytes }
+	}
+
+	async storeAttachment(input: {
+		orgId: string
+		agentId: string
+		userId: string
+		filename: string
+		mediaType: string
+		bytes: Uint8Array
+	}): Promise<
+		| {
+				ok: true
+				file: {
+					id: string
+					filename: string
+					mediaType: string
+					size: number
+					workspacePath: string
+					createdAt: string
+				}
+		  }
+		| { ok: false; message: string }
+	> {
+		const bytes = input.bytes instanceof Uint8Array ? input.bytes : new Uint8Array(input.bytes)
+		if (bytes.byteLength === 0) return { ok: false, message: 'File is empty.' }
+		if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+			return { ok: false, message: 'File exceeds the 10 MB limit.' }
+		}
+		this.#ensureFilesTable()
+		const used =
+			this.sql<{ total: number }>`SELECT COALESCE(SUM(size_bytes), 0) AS total FROM hare_files`.at(
+				0,
+			)?.total ?? 0
+		if (used + bytes.byteLength > MAX_THREAD_FILE_BYTES) {
+			return {
+				ok: false,
+				message: 'This thread has reached its attachment storage limit. Delete older files first.',
+			}
+		}
+		const id = `file_${crypto.randomUUID()}`
+		const safeFilename = sanitizeAttachmentFilename(input.filename, input.mediaType)
+		const dir = `/workspace/uploads/${id}`
+		const workspacePath = `${dir}/${safeFilename}`
+		const createdAtMs = Date.now()
+		await this.workspace.fs.mkdir(dir, { recursive: true })
+		await this.workspace.fs.writeFile(workspacePath, bytes)
+		this.sql`INSERT INTO hare_files (
+			id, org_id, agent_id, user_id, filename, media_type, size_bytes, workspace_path, created_at
+		) VALUES (
+			${id}, ${input.orgId}, ${input.agentId}, ${input.userId}, ${safeFilename},
+			${input.mediaType}, ${bytes.byteLength}, ${workspacePath}, ${createdAtMs}
+		)`
+		return {
+			ok: true,
+			file: {
+				id,
+				filename: safeFilename,
+				mediaType: input.mediaType,
+				size: bytes.byteLength,
+				workspacePath,
+				createdAt: new Date(createdAtMs).toISOString(),
+			},
+		}
+	}
+
+	async readAttachment(input: {
+		orgId: string
+		agentId: string
+		userId: string
+		fileId: string
+	}): Promise<{
+		meta: {
+			id: string
+			filename: string
+			mediaType: string
+			size: number
+			workspacePath: string
+			createdAt: string
+		}
+		bytes: Uint8Array
+	} | null> {
+		if (!isValidAttachmentId(input.fileId)) return null
+		this.#ensureFilesTable()
+		const [row] = this.sql<{
+			id: string
+			filename: string
+			mediaType: string
+			size: number
+			workspacePath: string
+			createdAt: number
+		}>`SELECT id, filename, media_type AS mediaType, size_bytes AS size,
+			workspace_path AS workspacePath, created_at AS createdAt
+			FROM hare_files
+			WHERE id = ${input.fileId}
+				AND org_id = ${input.orgId}
+				AND agent_id = ${input.agentId}
+				AND user_id = ${input.userId}
+			LIMIT 1`
+		if (!row) return null
+		const bytes = await this.#readWorkspaceBytes(row.workspacePath)
+		if (!bytes) return null
+		return {
+			meta: {
+				id: row.id,
+				filename: row.filename,
+				mediaType: row.mediaType,
+				size: row.size,
+				workspacePath: row.workspacePath,
+				createdAt: new Date(row.createdAt).toISOString(),
+			},
+			bytes,
+		}
+	}
+
+	async listAttachments(input: { orgId: string; agentId: string; userId: string }): Promise<
+		Array<{
+			id: string
+			filename: string
+			mediaType: string
+			size: number
+			workspacePath: string
+			createdAt: string
+		}>
+	> {
+		this.#ensureFilesTable()
+		return this.sql<{
+			id: string
+			filename: string
+			mediaType: string
+			size: number
+			workspacePath: string
+			createdAt: number
+		}>`SELECT id, filename, media_type AS mediaType, size_bytes AS size,
+			workspace_path AS workspacePath, created_at AS createdAt
+			FROM hare_files
+			WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND user_id = ${input.userId}
+			ORDER BY created_at DESC
+			LIMIT 200`.map((row) => ({
+			id: row.id,
+			filename: row.filename,
+			mediaType: row.mediaType,
+			size: row.size,
+			workspacePath: row.workspacePath,
+			createdAt: new Date(row.createdAt).toISOString(),
+		}))
+	}
+
+	async deleteAttachment(input: {
+		orgId: string
+		agentId: string
+		userId: string
+		fileId: string
+	}): Promise<{ deleted: boolean; id: string }> {
+		if (!isValidAttachmentId(input.fileId)) return { deleted: false, id: input.fileId }
+		this.#ensureFilesTable()
+		const [row] = this.sql<{ id: string }>`SELECT id FROM hare_files
+			WHERE id = ${input.fileId}
+				AND org_id = ${input.orgId}
+				AND agent_id = ${input.agentId}
+				AND user_id = ${input.userId}
+			LIMIT 1`
+		if (!row) return { deleted: false, id: input.fileId }
+		await this.workspace.fs
+			.rm(`/workspace/uploads/${input.fileId}`, { recursive: true, force: true })
+			.catch(() => undefined)
+		this.sql`DELETE FROM hare_files WHERE id = ${input.fileId}`
+		return { deleted: true, id: input.fileId }
 	}
 
 	// Workflow runs (src/workflows/member-runs.ts). None is callable from a client socket: the first five serve
@@ -4815,6 +5282,33 @@ export class HareChat extends VoiceThink<Env> {
 	@callable()
 	searchHistory(query: string, limit?: number) {
 		return searchThread(this.session, this.#historyStore(), query, limit)
+	}
+
+	/** Reads a bounded slice of a persisted large tool output from this thread's DO SQLite vault. */
+	@callable()
+	async readToolOutput(input: {
+		id: string
+		offset?: number
+		limit?: number
+		startLine?: number
+		endLine?: number
+		query?: string
+	}) {
+		const loaded = await this.#load()
+		const record = this.#toolVault.get(input.id)
+		if (!record) return null
+		return readToolOutputSlice({
+			record,
+			offset: input.offset,
+			limit: input.limit,
+			startLine: input.startLine,
+			endLine: input.endLine,
+			query: input.query,
+			maxLimit: Math.min(
+				Math.max(loaded.def.tools.maxResultChars, DEFAULT_READ_TOOL_OUTPUT_CHARS),
+				MAX_READ_TOOL_OUTPUT_CHARS,
+			),
+		})
 	}
 
 	#historyStore() {

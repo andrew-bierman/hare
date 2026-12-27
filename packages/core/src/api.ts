@@ -1,5 +1,6 @@
 // Elysia HTTP API generated from @hare/core operations, targeting Cloudflare Workers (aot: false).
 import { openapi } from '@elysiajs/openapi'
+import { contentDispositionHeader, formatAttachmentSize, MAX_ATTACHMENT_BYTES } from '@hare/kit'
 import { Elysia } from 'elysia'
 import { CloudflareAdapter } from 'elysia/adapter/cloudflare-worker'
 import * as z from 'zod'
@@ -23,6 +24,14 @@ import {
 } from './agents'
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 import {
+	deleteAgentFileOp,
+	downloadAgentFileBytes,
+	listAgentFilesOp,
+	UploadAgentFileOutput,
+	uploadAgentFileBytes,
+	uploadAgentFileOp,
+} from './files'
+import {
 	acceptInviteOp,
 	createInviteLinkOp,
 	getInviteInfo,
@@ -31,6 +40,7 @@ import {
 	revokeInviteOp,
 } from './members'
 import { getMcpConnectionsOp } from './mcp'
+import { listMcpCatalogOp, ListMcpCatalogQuery } from './mcp-catalog'
 import {
 	clearMcpServerSecretOp,
 	getMcpServerSecretStatusOp,
@@ -40,6 +50,7 @@ import {
 import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
 import { searchOpenApiOp, SearchOpenApiQuery } from './openapi-search'
 import {
+	authorize,
 	invoke,
 	type Operation,
 	type OperationDeps,
@@ -73,6 +84,13 @@ import {
 	getAgentSettingsSpecOp,
 	saveAgentVersionOp,
 } from './settings'
+import {
+	archiveAgentSkillOp,
+	listAgentSkillsOp,
+	ListAgentSkillsQuery,
+	SaveAgentSkillBody,
+	saveAgentSkillOp,
+} from './skills'
 import {
 	ActivityInput,
 	DailySpendInput,
@@ -151,12 +169,14 @@ function opRoute<
 			params: {
 				orgId?: string
 				agentId?: string
+				fileId?: string
 				serverName?: string
 				provider?: string
 				invitationId?: string
 				consentId?: string
 				runId?: string
 				stepId?: string
+				slug?: string
 			}
 			body?: unknown
 			query?: Record<string, unknown>
@@ -170,10 +190,17 @@ function opRoute<
 				: opts.hasBody
 					? ctx.body
 					: undefined
+			const requestOrigin = new URL(ctx.request.url).origin
 			const requestHost =
 				(ctx.request.headers.get('host') ?? '').split(':')[0] || new URL(ctx.request.url).hostname
 			const hareHosts = [...(deps.hareHosts ?? []), requestHost].filter(Boolean)
-			return invoke(op, { ...deps, hareHosts }, principal, rawInput, ctx.params.orgId)
+			return invoke(
+				op,
+				{ ...deps, hareHosts, webhookBaseUrl: deps.webhookBaseUrl || requestOrigin },
+				principal,
+				rawInput,
+				ctx.params.orgId,
+			)
 		},
 		hook: {
 			...(opts.hasBody ? { body: opts.bodySchema ?? op.input } : {}),
@@ -239,6 +266,27 @@ export function createApi(deps: ApiDeps) {
 					: undefined,
 		}),
 	})
+	const listSkills = opRoute(deps, listAgentSkillsOp, {
+		hasBody: false,
+		querySchema: ListAgentSkillsQuery,
+		input: (params, _body, query) => ({ ...query, agentId: params.agentId }),
+	})
+	const saveSkill = opRoute(deps, saveAgentSkillOp, {
+		hasBody: true,
+		bodySchema: SaveAgentSkillBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			agentId: params.agentId,
+			slug: params.slug,
+		}),
+	})
+	const archiveSkill = opRoute(deps, archiveAgentSkillOp, {
+		hasBody: false,
+		input: (params) => ({
+			agentId: params.agentId,
+			slug: params.slug,
+		}),
+	})
 	const runAgent = opRoute(deps, runAgentOp, {
 		hasBody: true,
 		bodySchema: RunAgentBodyInput,
@@ -246,6 +294,14 @@ export function createApi(deps: ApiDeps) {
 			...(body && typeof body === 'object' ? body : {}),
 			agentId: params.agentId,
 		}),
+	})
+	const listAgentFiles = opRoute(deps, listAgentFilesOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId }),
+	})
+	const deleteAgentFile = opRoute(deps, deleteAgentFileOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId, fileId: params.fileId }),
 	})
 	const startWorkflowRun = opRoute(deps, startWorkflowRunOp, {
 		hasBody: true,
@@ -277,6 +333,11 @@ export function createApi(deps: ApiDeps) {
 			runId: params.runId,
 			stepId: params.stepId,
 		}),
+	})
+	const listMcpCatalog = opRoute(deps, listMcpCatalogOp, {
+		hasBody: false,
+		querySchema: ListMcpCatalogQuery,
+		input: (_params, _body, query) => query,
 	})
 	const mcpConnections = opRoute(deps, getMcpConnectionsOp, {
 		hasBody: false,
@@ -536,6 +597,7 @@ export function createApi(deps: ApiDeps) {
 		.get('/landing', landing.handler, landing.hook)
 		.get('/sign-in-config', signInConfig.handler, signInConfig.hook)
 		.get('/openapi/search', searchOpenApi.handler, searchOpenApi.hook)
+		.get('/mcp/catalog', listMcpCatalog.handler, listMcpCatalog.hook)
 		.post('/agents/:agentId/connect-token', connectToken.handler, connectToken.hook)
 		.post('/agents/:agentId/live/session', createLiveSession.handler, createLiveSession.hook)
 		.get('/orgs/:orgId/agents', list.handler, list.hook)
@@ -550,7 +612,124 @@ export function createApi(deps: ApiDeps) {
 			agentSettingsSpec.hook,
 		)
 		.post('/orgs/:orgId/agents/:agentId/versions', saveVersion.handler, saveVersion.hook)
+		.get('/orgs/:orgId/agents/:agentId/skills', listSkills.handler, listSkills.hook)
+		.put('/orgs/:orgId/agents/:agentId/skills/:slug', saveSkill.handler, saveSkill.hook)
+		.delete('/orgs/:orgId/agents/:agentId/skills/:slug', archiveSkill.handler, archiveSkill.hook)
 		.post('/orgs/:orgId/agents/:agentId/runs', runAgent.handler, runAgent.hook)
+		.get('/orgs/:orgId/agents/:agentId/files', listAgentFiles.handler, listAgentFiles.hook)
+		.post(
+			'/orgs/:orgId/agents/:agentId/files',
+			async ({ request, params, body, set }) => {
+				set.headers['cache-control'] = 'no-store'
+				const principal = await deps.principal(request)
+				const requestOrigin = new URL(request.url).origin
+				const contentType = (request.headers.get('content-type') ?? '').toLowerCase()
+				if (contentType.includes('multipart/form-data')) {
+					const auth = await authorize(deps, principal, { kind: 'org' }, params.orgId)
+					if (!auth.principal) throw new OperationError('UNAUTHORIZED', 'Sign in first.')
+					let fileEntry: unknown
+					let explicitName: string | undefined
+					let explicitType: string | undefined
+					if (body && typeof body === 'object' && 'file' in body) {
+						const record = body as Record<string, unknown>
+						fileEntry = record.file
+						if (typeof record.filename === 'string') explicitName = record.filename
+						if (typeof record.mediaType === 'string') explicitType = record.mediaType
+					} else if (!request.bodyUsed) {
+						try {
+							const form = await request.formData()
+							fileEntry = form.get('file')
+							const nameField = form.get('filename')
+							const typeField = form.get('mediaType')
+							if (typeof nameField === 'string') explicitName = nameField
+							if (typeof typeField === 'string') explicitType = typeField
+						} catch {
+							throw new OperationError('BAD_REQUEST', 'Invalid multipart form data.')
+						}
+					}
+					if (!(fileEntry instanceof Blob)) {
+						throw new OperationError('BAD_REQUEST', 'Upload a file in the "file" form field.')
+					}
+					if (fileEntry.size > MAX_ATTACHMENT_BYTES) {
+						throw new OperationError(
+							'BAD_REQUEST',
+							`File exceeds the ${formatAttachmentSize(MAX_ATTACHMENT_BYTES)} limit.`,
+						)
+					}
+					const filename =
+						explicitName?.trim() ||
+						('name' in fileEntry && typeof fileEntry.name === 'string' && fileEntry.name.trim()
+							? fileEntry.name
+							: 'attachment')
+					const declaredMediaType = explicitType?.trim() || fileEntry.type || ''
+					const bytes = new Uint8Array(await fileEntry.arrayBuffer())
+					return uploadAgentFileBytes({
+						ctx: { ...deps, ...auth, principal: auth.principal },
+						agentId: params.agentId,
+						filename,
+						declaredMediaType,
+						bytes,
+						origin: requestOrigin,
+					})
+				}
+				return invoke(
+					uploadAgentFileOp,
+					{ ...deps, webhookBaseUrl: deps.webhookBaseUrl || requestOrigin },
+					principal,
+					{
+						...(body && typeof body === 'object' ? body : {}),
+						agentId: params.agentId,
+					},
+					params.orgId,
+				)
+			},
+			{
+				response: UploadAgentFileOutput,
+				detail: { summary: uploadAgentFileOp.summary, operationId: uploadAgentFileOp.name },
+			},
+		)
+		.get(
+			'/orgs/:orgId/agents/:agentId/files/:fileId',
+			async ({ request, params, set }) => {
+				set.headers['cache-control'] = 'private, no-store'
+				const principal = await deps.principal(request)
+				const auth = await authorize(deps, principal, { kind: 'org' }, params.orgId)
+				if (!auth.principal) throw new OperationError('UNAUTHORIZED', 'Sign in first.')
+				const { meta, bytes } = await downloadAgentFileBytes({
+					ctx: { ...deps, ...auth, principal: auth.principal },
+					agentId: params.agentId,
+					fileId: params.fileId,
+				})
+				const forceDownload = new URL(request.url).searchParams.get('download') === '1'
+				return new Response(new Uint8Array(bytes), {
+					status: 200,
+					headers: {
+						'content-type': meta.mediaType,
+						'content-disposition': contentDispositionHeader({
+							filename: meta.filename,
+							mediaType: meta.mediaType,
+							forceDownload,
+						}),
+						'content-length': String(bytes.byteLength),
+						'x-content-type-options': 'nosniff',
+						'content-security-policy': "default-src 'none'; sandbox",
+						'cross-origin-resource-policy': 'same-origin',
+						'cache-control': 'private, no-store',
+					},
+				})
+			},
+			{
+				detail: {
+					summary: 'Download a file attached to an agent thread',
+					operationId: 'downloadAgentFile',
+				},
+			},
+		)
+		.delete(
+			'/orgs/:orgId/agents/:agentId/files/:fileId',
+			deleteAgentFile.handler,
+			deleteAgentFile.hook,
+		)
 		.post(
 			'/orgs/:orgId/agents/:agentId/workflow-runs',
 			startWorkflowRun.handler,
