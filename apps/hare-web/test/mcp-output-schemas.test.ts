@@ -506,6 +506,9 @@ describe('MCP output schemas', () => {
 		await sample('setPushPreference', { preview: true })
 		await sample('unsubscribePush', { endpoint: PUSH_ENDPOINT })
 
+		// Catalog.
+		await sample('listMcpCatalog', { q: 'openmemory', limit: 5 })
+
 		// Moderation.
 		await sample('reportMessage', {
 			messageId: 'msg_schema_report',

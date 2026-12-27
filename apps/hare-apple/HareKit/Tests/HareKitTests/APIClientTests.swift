@@ -412,3 +412,34 @@ private actor Captured {
 	var url: URL?
 	func set(_ url: URL) { self.url = url }
 }
+
+struct McpCatalogTests {
+	@Test func mcpCatalogSendsQueryAndDecodesEntries() async throws {
+		let store = InMemoryTokenStore()
+		try store.save(TokenSet(accessToken: "at1", refreshToken: nil, expiresAt: .distantFuture))
+		let transport = FakeTransport { request in
+			#expect(request.url?.path == "/api/v1/mcp/catalog")
+			let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+			#expect(query.first { $0.name == "q" }?.value == "memory")
+			#expect(query.first { $0.name == "limit" }?.value == "12")
+			return (
+				200,
+				#"{"entries":[{"id":"openmemory","name":"openmemory","title":"OpenMemory","description":"Memory MCP","url":"https://openmemory-api.abbierman101.workers.dev/mcp","transport":"streamable-http","headers":[{"name":"Authorization","description":"Bearer token","isSecret":true,"isRequired":true}],"websiteUrl":null,"repositoryUrl":null,"source":"curated"}],"degraded":false}"#
+			)
+		}
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		let response = try await client.mcpCatalog(query: "memory", limit: 12)
+		#expect(response.degraded == false)
+		#expect(response.entries.count == 1)
+		#expect(response.entries[0].id == "openmemory")
+		#expect(response.entries[0].headers.first?.name == "Authorization")
+	}
+
+	@Test func stubClientFiltersMcpCatalogByQuery() async throws {
+		let client = StubHareClient(signedIn: true)
+		let all = try await client.mcpCatalog()
+		#expect(all.entries.count == 2)
+		let filtered = try await client.mcpCatalog(query: "cirque")
+		#expect(filtered.entries.map(\.id) == ["cirque"])
+	}
+}

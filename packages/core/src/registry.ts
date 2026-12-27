@@ -14,6 +14,7 @@ import {
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 import { deleteAgentFileOp, listAgentFilesOp, uploadAgentFileOp } from './files'
 import { getMcpConnectionsOp } from './mcp'
+import { listMcpCatalogOp } from './mcp-catalog'
 import {
 	clearMcpServerSecretOp,
 	getMcpServerSecretStatusOp,
@@ -99,6 +100,7 @@ export const operations: readonly Operation[] = [
 	cancelWorkflowRunOp,
 	decideWorkflowApprovalOp,
 	// MCP servers
+	listMcpCatalogOp,
 	getMcpConnectionsOp,
 	getMcpServerSecretStatusOp,
 	setMcpServerSecretOp,

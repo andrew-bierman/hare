@@ -17,6 +17,7 @@ struct AgentSettingsView: View {
 	@State private var noOrg = false
 	@State private var showsMemory = false
 	@State private var showsConnectedApps = false
+	@State private var showsMcpCatalog = false
 	@State private var confirmsDiscard = false
 	@State private var showsSaveError = false
 
@@ -59,6 +60,9 @@ struct AgentSettingsView: View {
 							Button("Connected Apps", systemImage: "powerplug") { showsConnectedApps = true }
 						}
 						if let model, model.canEdit {
+							Button("Browse MCP Catalog", systemImage: "books.vertical") {
+								showsMcpCatalog = true
+							}
 							Button("Discard Changes", systemImage: "arrow.uturn.backward", role: .destructive) {
 								model.discard()
 							}
@@ -94,6 +98,11 @@ struct AgentSettingsView: View {
 					session: session,
 					enabled: model?.draft["memory"]?["enabled"]?.bool ?? true
 				)
+			}
+			.sheet(isPresented: $showsMcpCatalog) {
+				if let model {
+					McpCatalogSheet(client: app.client, model: model)
+				}
 			}
 		}
 		.task(id: agent.id) {
@@ -196,6 +205,115 @@ private struct MemorySheet: View {
 			let updated = saved?.string ?? draft
 			text = updated
 			draft = updated
+			error = nil
+		} catch {
+			self.error = error.localizedDescription
+		}
+	}
+}
+
+/// Browses free remote MCP servers from the Official MCP Registry and curated defaults.
+private struct McpCatalogSheet: View {
+	let client: any HareClient
+	let model: SpecSettingsModel
+	@Environment(\.dismiss) private var dismiss
+	@State private var query = ""
+	@State private var entries: [McpCatalogEntry] = []
+	@State private var degraded = false
+	@State private var isLoading = false
+	@State private var error: String?
+
+	var body: some View {
+		NavigationStack {
+			List {
+				if degraded {
+					Section {
+						Label(
+							"Official MCP Registry is unreachable; showing curated servers.",
+							systemImage: "wifi.exclamationmark"
+						)
+						.font(.footnote)
+						.foregroundStyle(.secondary)
+					}
+				}
+				if let error {
+					Section {
+						Label(error, systemImage: "exclamationmark.triangle")
+							.foregroundStyle(.red)
+					}
+				} else if isLoading && entries.isEmpty {
+					Section {
+						HStack {
+							ProgressView()
+							Text("Loading catalog…").foregroundStyle(.secondary)
+						}
+					}
+				} else if entries.isEmpty {
+					ContentUnavailableView.search(text: query)
+				} else {
+					Section {
+						ForEach(entries) { entry in
+							let added = model.configuredMcpUrls.contains(entry.url)
+							HStack(alignment: .top, spacing: 12) {
+								VStack(alignment: .leading, spacing: 4) {
+									HStack(spacing: 6) {
+										Text(entry.title).font(.headline)
+										Text(entry.source == "curated" ? "Curated" : "Registry")
+											.font(.caption2)
+											.padding(.horizontal, 6)
+											.padding(.vertical, 2)
+											.background(.secondary.opacity(0.15), in: Capsule())
+									}
+									if !entry.description.isEmpty {
+										Text(entry.description)
+											.font(.subheadline)
+											.foregroundStyle(.secondary)
+											.lineLimit(2)
+									}
+									Text(entry.url)
+										.font(.caption.monospaced())
+										.foregroundStyle(.tertiary)
+										.lineLimit(1)
+									if !entry.headers.isEmpty {
+										Text("Headers: \(entry.headers.map(\.name).joined(separator: ", "))")
+											.font(.caption)
+											.foregroundStyle(.secondary)
+									}
+								}
+								Spacer(minLength: 8)
+								Button(added ? "Added" : "Add") {
+									model.addMcpServer(entry)
+								}
+								.buttonStyle(.bordered)
+								.disabled(added || model.configuredMcpUrls.count >= 10)
+							}
+							.padding(.vertical, 4)
+						}
+					}
+				}
+			}
+			.searchable(text: $query, prompt: "Search MCP servers")
+			.navigationTitle("MCP Catalog")
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) {
+					Button("Done") { dismiss() }
+				}
+			}
+			.task(id: query) {
+				try? await Task.sleep(for: .milliseconds(250))
+				guard !Task.isCancelled else { return }
+				await loadCatalog()
+			}
+		}
+	}
+
+	private func loadCatalog() async {
+		isLoading = true
+		defer { isLoading = false }
+		do {
+			let response = try await client.mcpCatalog(query: query, limit: 24)
+			entries = response.entries
+			degraded = response.degraded
 			error = nil
 		} catch {
 			self.error = error.localizedDescription

@@ -251,6 +251,17 @@ public actor APIClient: HareClient {
 		try await get(CatalogResponse.self, "catalog/\(kind.rawValue)").models
 	}
 
+	public func mcpCatalog(query: String? = nil, limit: Int = 24) async throws -> McpCatalogResponse {
+		var components = URLComponents()
+		components.path = "mcp/catalog"
+		var items = [URLQueryItem(name: "limit", value: String(limit))]
+		if let trimmed = query?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+			items.append(URLQueryItem(name: "q", value: trimmed))
+		}
+		components.queryItems = items
+		return try await get(McpCatalogResponse.self, components.string ?? "mcp/catalog")
+	}
+
 	public func definitionSchema() async throws -> JSONValue {
 		try await get(JSONValue.self, "schemas/agent-definition.v1.input.schema.json")
 	}
