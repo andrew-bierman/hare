@@ -122,6 +122,16 @@ final class SplitViewUITests: XCTestCase {
 			reply.waitForExistence(timeout: 10), "The reply should arrive in the thread\n\(app.debugDescription)")
 		#if os(macOS)
 			XCTAssertTrue(agentRow("Notes", in: app).exists, "The agent list should stay beside the chat")
+		#else
+			// A drag on a short thread, then a second send, must not leave the thread blank.
+			reply.swipeDown()
+			select(composer)
+			composer.typeText("Hello again")
+			XCTAssertTrue(waitForEnabled(send), "Send should enable for a second message")
+			select(send)
+			XCTAssertTrue(
+				app.staticTexts["Hello again"].firstMatch.waitForExistence(timeout: 10),
+				"The second message should stay on screen\n\(app.debugDescription)")
 		#endif
 	}
 
