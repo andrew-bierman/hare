@@ -165,6 +165,21 @@ private struct ChatThread: View {
 		return count == 1 ? "1 Connected App Needs You" : "\(count) Connected Apps Need You"
 	}
 
+	private var personaState: PersonaState {
+		switch session.status {
+		case .connecting, .reconnecting:
+			.thinking
+		case .connected:
+			if session.streaming != nil {
+				.speaking
+			} else if session.isBusy {
+				.thinking
+			} else {
+				.idle
+			}
+		}
+	}
+
 	var body: some View {
 		let shown = session.shown
 		let latestID = session.latestID
@@ -351,6 +366,14 @@ private struct ChatThread: View {
 			ConnectedAppsView(session: session)
 		}
 		.toolbar {
+			ToolbarItem(placement: .principal) {
+				HStack(spacing: 8) {
+					PersonaView(state: personaState, size: 22)
+					Text(agentName)
+						.font(.headline)
+						.lineLimit(1)
+				}
+			}
 			if session.status != .connected {
 				ToolbarItem {
 					if session.status == .reconnecting {
@@ -610,6 +633,18 @@ private struct ActivityGroup: Identifiable {
 		}
 	}
 
+	var hasTools: Bool { toolCount > 0 }
+
+	var symbolName: String {
+		if hasStreamingReasoning {
+			"hourglass"
+		} else if hasTools {
+			"wrench.and.screwdriver"
+		} else {
+			"sparkles"
+		}
+	}
+
 	var title: String {
 		let reasoningTitle = reasoningCount > 0 ? (hasStreamingReasoning ? "Thinking" : "Reasoning") : nil
 		let toolTitle: String? = toolCount > 0 ? "\(toolCount) \(toolCount == 1 ? "tool" : "tools")" : nil
@@ -856,7 +891,7 @@ private struct ActivityGroupRow: View {
 			activityItems
 				.padding(.top, 4)
 		} label: {
-			Label(group.title, systemImage: group.hasStreamingReasoning ? "hourglass" : "sparkles")
+			Label(group.title, systemImage: group.symbolName)
 				.font(.caption.weight(.medium))
 				.foregroundStyle(.secondary)
 				.accessibilityLabel(group.title)

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AgentConfigurePane } from '@/components/agent-configure-pane'
+import { Persona, type PersonaState } from '@/components/ai-elements/persona'
 import { Chat } from '@/components/chat'
 import { StaleUpdateFallback } from '@/components/route-fallbacks'
 import { SiteHeader } from '@/components/site-header'
@@ -33,7 +34,12 @@ import {
 } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { CallStatusBar, VoiceCall } from '@/components/voice-call'
+import {
+	CallStatusBar,
+	useVoiceCall,
+	VoiceCall,
+	voiceStatusToPersonaState,
+} from '@/components/voice-call'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSetAgentPaused } from '@/lib/agent-pause'
 import { agentsQuery } from '@/lib/agent-queries'
@@ -42,6 +48,7 @@ import { isStaleDeployError } from '@/lib/app-version'
 import { handleStaleDeployError } from '@/lib/app-version-client'
 import type { ConnectionStatus } from '@/lib/chat-view'
 import { HareAgentProvider, useConnectionStatus } from '@/lib/hare-chat'
+import { isCallLive } from '@/lib/voice-call'
 
 // Not under /agents/: hare-web passes that prefix to hare-agents (src/server.ts).
 export const Route = createFileRoute('/_app/chat/$agentId')({
@@ -117,19 +124,40 @@ function AgentChatPage() {
 				canManage={canManage}
 			/>
 		)
-	if (checking) return <SiteHeader title={name}>{loading}</SiteHeader>
+	if (checking)
+		return (
+			<SiteHeader title={name} leading={<Persona state="thinking" className="size-6 shrink-0" />}>
+				{loading}
+			</SiteHeader>
+		)
 	return (
 		// The chat fills the inset and scrolls inside it (the inset variant has a 0.5rem margin from md up).
 		<div className="flex h-svh flex-col md:h-[calc(100svh-1rem)]">
-			<ClientOnly fallback={<SiteHeader title={name}>{loading}</SiteHeader>}>
+			<ClientOnly
+				fallback={
+					<SiteHeader
+						title={name}
+						leading={<Persona state="thinking" className="size-6 shrink-0" />}
+					>
+						{loading}
+					</SiteHeader>
+				}
+			>
 				{/* The connect token is fetched before the socket opens; first-load errors reach errorComponent. */}
 				<HareAgentProvider
 					key={agentId}
 					agentId={agentId}
 					userId={session.user.id}
-					fallback={<SiteHeader title={name}>{loading}</SiteHeader>}
+					fallback={
+						<SiteHeader
+							title={name}
+							leading={<Persona state="thinking" className="size-6 shrink-0" />}
+						>
+							{loading}
+						</SiteHeader>
+					}
 				>
-					<SiteHeader title={name}>
+					<SiteHeader title={name} leading={<AgentHeaderPersona agentId={agentId} />}>
 						<VoiceCall agentId={agentId} userId={session.user.id} agentName={name} />
 						<ConnectionBadge />
 						<WorkflowsLink agentId={agentId} orgId={session.session.activeOrganizationId ?? ''} />
@@ -219,12 +247,39 @@ function AgentChatPage() {
 	)
 }
 
+function AgentHeaderPersona({ agentId }: { agentId: string }) {
+	const connection = useConnectionStatus()
+	const { state: callState, voice } = useVoiceCall()
+	const isThisCall = isCallLive(callState.phase) && callState.target?.agentId === agentId
+
+	const personaState: PersonaState = (() => {
+		if (isThisCall) {
+			return voiceStatusToPersonaState({
+				phase: callState.phase,
+				status: voice.status,
+				muted: voice.isMuted,
+			})
+		}
+		switch (connection) {
+			case 'connected':
+				return 'idle'
+			case 'connecting':
+			case 'reconnecting':
+				return 'thinking'
+			case 'offline':
+				return 'asleep'
+		}
+	})()
+
+	return <Persona state={personaState} className="size-6 shrink-0" />
+}
+
 function PausedAgent(props: { orgId: string; agentId: string; name: string; canManage: boolean }) {
 	const { orgId, agentId, name, canManage } = props
 	const setPaused = useSetAgentPaused({ orgId, agentId })
 	return (
 		<>
-			<SiteHeader title={name}>
+			<SiteHeader title={name} leading={<Persona state="asleep" className="size-6 shrink-0" />}>
 				<Button asChild variant="outline" size="sm" className="max-sm:size-8 max-sm:px-0">
 					<Link to="/settings/$agentId" params={{ agentId }}>
 						<SlidersHorizontalIcon />

@@ -27,6 +27,7 @@ import {
 	MicSelectorTrigger,
 	MicSelectorValue,
 } from '@/components/ai-elements/mic-selector'
+import { Persona, type PersonaState } from '@/components/ai-elements/persona'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { connectToken } from '@/lib/connect'
@@ -289,6 +290,27 @@ function useCallElapsed(startedAt: number | null): string | null {
 	return formatCallDuration(now - startedAt)
 }
 
+/** Maps a live voice call's phase and agent status to the corresponding Persona animation state. */
+export function voiceStatusToPersonaState(options: {
+	phase: CallState['phase']
+	status: VoiceAgentStatus
+	muted: boolean
+}): PersonaState {
+	switch (options.phase) {
+		case 'requesting-mic':
+		case 'connecting':
+			return 'thinking'
+		case 'in-call':
+			if (options.muted) return 'asleep'
+			return options.status
+		case 'idle':
+		case 'mic-denied':
+		case 'dropped':
+		case 'error':
+			return 'asleep'
+	}
+}
+
 /** Compact persistent bar shown across the app while a call is live outside its chat route. */
 export function ActiveCallBar() {
 	const { state, voice, endCall, toggleMute } = useVoiceCall()
@@ -308,6 +330,11 @@ export function ActiveCallBar() {
 		muted: voice.isMuted,
 		agentName: state.target.agentName,
 	})
+	const personaState = voiceStatusToPersonaState({
+		phase: state.phase,
+		status: voice.status,
+		muted: voice.isMuted,
+	})
 
 	return (
 		<div
@@ -316,10 +343,7 @@ export function ActiveCallBar() {
 			className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b bg-background/95 px-3 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80"
 		>
 			<div className="flex min-w-0 items-center gap-2">
-				<span
-					className="size-2 shrink-0 rounded-full bg-emerald-500 motion-safe:animate-pulse"
-					aria-hidden="true"
-				/>
+				<Persona state={personaState} className="size-6 shrink-0" />
 				<Link
 					to="/chat/$agentId"
 					params={{ agentId: state.target.agentId }}
@@ -372,8 +396,14 @@ export function CallStatusBar({ agentId, agentName }: { agentId: string; agentNa
 	const isThisCall = isCallLive(state.phase) && state.target?.agentId === agentId
 	const elapsed = useCallElapsed(isThisCall ? state.startedAt : null)
 	if (!isThisCall) return null
+	const personaState = voiceStatusToPersonaState({
+		phase: state.phase,
+		status: voice.status,
+		muted: voice.isMuted,
+	})
 	return (
 		<div className="flex shrink-0 items-center gap-2 border-b px-4 py-1.5 text-xs sm:hidden">
+			<Persona state={personaState} className="size-5 shrink-0" />
 			<span role="status" className="max-w-1/2 shrink-0 truncate font-medium">
 				{callStatusLabel({
 					phase: state.phase,
@@ -432,8 +462,14 @@ function CallControl({
 			muted: voice.isMuted,
 			agentName,
 		})
+		const personaState = voiceStatusToPersonaState({
+			phase: state.phase,
+			status: voice.status,
+			muted: voice.isMuted,
+		})
 		return (
 			<>
+				<Persona state={personaState} className="hidden size-7 shrink-0 sm:inline-flex" />
 				<Badge
 					variant={inCall ? 'default' : 'secondary'}
 					role="status"
@@ -477,7 +513,7 @@ function CallControl({
 					size="sm"
 					disabled={isOtherCall}
 					aria-label="Select microphone"
-					className="hidden max-w-44 sm:inline-flex"
+					className="hidden max-w-28 sm:inline-flex lg:max-w-44"
 				>
 					<MicIcon className="size-3.5 shrink-0 text-muted-foreground" />
 					<MicSelectorValue className="truncate" />
