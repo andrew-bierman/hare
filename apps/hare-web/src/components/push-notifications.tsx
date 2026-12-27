@@ -1,44 +1,54 @@
+// The notifications section of the settings page: the effective state, the user's devices, and
+// the controls that change them. Rendered client-side only, because the browser's permission and
+// install state do not exist on the server.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BellIcon, BellOffIcon } from 'lucide-react'
+import { ClientOnly } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Switch } from '@/components/ui/switch'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
+	detectPushEnvironment,
+	enablePushOnThisDevice,
 	getBrowserPushEndpoint,
 	getPushStatus,
-	isBrowserPushSupported,
-	registerPushWorker,
+	pushBrowserEndpointQueryKey,
+	pushStatusQueryKey,
+	sendTestPush,
 	setPushPreference,
-	subscribeToPush,
 	unsubscribeFromPush,
 } from '@/lib/push'
+import { resolvePushOnboardingState } from '@/lib/push-onboarding'
+import { PushNotificationsPanel, type PushDeviceRow } from '@/components/push-notifications-panel'
 
-const pushQueryKey = ['push'] as const
-const pushBrowserEndpointKey = ['push', 'browser-endpoint'] as const
-
-export function PushNotificationsCard() {
+export function PushNotificationsSection() {
 	const queryClient = useQueryClient()
 	const [busy, setBusy] = useState(false)
-	const status = useQuery({ queryKey: pushQueryKey, queryFn: getPushStatus })
+	const status = useQuery({ queryKey: pushStatusQueryKey, queryFn: getPushStatus })
 	const publicKey = status.data?.publicKey ?? null
 	const browserEndpoint = useQuery({
-		queryKey: pushBrowserEndpointKey,
+		queryKey: pushBrowserEndpointQueryKey,
 		queryFn: getBrowserPushEndpoint,
 		enabled: Boolean(publicKey),
 	})
 
-	const subscription = browserEndpoint.data
-		? status.data?.subscriptions.find((s) => s.endpoint === browserEndpoint.data)
-		: undefined
-	const enabled = subscription?.enabled ?? false
-	const preview = subscription?.preview ?? false
+	const currentEndpoint = browserEndpoint.data
+	const devices: PushDeviceRow[] = (status.data?.subscriptions ?? []).map((subscription) => ({
+		endpoint: subscription.endpoint,
+		enabled: subscription.enabled,
+		preview: subscription.preview,
+		current: subscription.endpoint === currentEndpoint,
+	}))
+	const state = resolvePushOnboardingState(
+		detectPushEnvironment({
+			configured: Boolean(publicKey),
+			subscribed: devices.some((device) => device.current),
+		}),
+	)
 
-	const invalidatePush = async () => {
+	const invalidate = async () => {
 		await Promise.all([
-			queryClient.invalidateQueries({ queryKey: pushQueryKey }),
-			queryClient.invalidateQueries({ queryKey: pushBrowserEndpointKey }),
+			queryClient.invalidateQueries({ queryKey: pushStatusQueryKey }),
+			queryClient.invalidateQueries({ queryKey: pushBrowserEndpointQueryKey }),
 		])
 	}
 
@@ -46,15 +56,9 @@ export function PushNotificationsCard() {
 		if (!publicKey) return
 		setBusy(true)
 		try {
-			const permission = await Notification.requestPermission()
-			if (permission !== 'granted') {
-				toast.error('Notification permission was not granted.')
-				return
-			}
-			const registration = await registerPushWorker()
-			await subscribeToPush({ registration, publicKey })
-			await invalidatePush()
-			toast.success('Push notifications enabled on this device.')
+			await enablePushOnThisDevice(publicKey)
+			await invalidate()
+			toast.success('Push notifications are on for this device.')
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : 'Could not enable push notifications.')
 		} finally {
@@ -62,94 +66,61 @@ export function PushNotificationsCard() {
 		}
 	}
 
-	const removeDevice = async () => {
-		if (!subscription) return
+	const removeDevice = async (endpoint: string) => {
 		setBusy(true)
 		try {
-			await unsubscribeFromPush(subscription.endpoint)
-			await invalidatePush()
-			toast.success('Removed push notifications on this device.')
+			await unsubscribeFromPush(endpoint)
+			await invalidate()
+			toast.success('Removed this device.')
 		} catch (error) {
-			toast.error(error instanceof Error ? error.message : 'Could not disable push notifications.')
+			toast.error(error instanceof Error ? error.message : 'Could not remove this device.')
 		} finally {
 			setBusy(false)
 		}
 	}
 
-	const togglePreference = useMutation({
-		mutationFn: (input: { endpoint?: string; enabled?: boolean; preview?: boolean }) =>
+	const sendTest = async () => {
+		setBusy(true)
+		try {
+			const result = await sendTestPush()
+			await invalidate()
+			toast.success(
+				`Sent a test notification to ${result.delivered} of ${result.targeted} device(s).`,
+			)
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : 'Could not send a test notification.')
+		} finally {
+			setBusy(false)
+		}
+	}
+
+	const toggle = useMutation({
+		mutationFn: (input: { endpoint: string; enabled?: boolean; preview?: boolean }) =>
 			setPushPreference(input),
 		onSuccess: async () => {
-			await queryClient.invalidateQueries({ queryKey: pushQueryKey })
+			await queryClient.invalidateQueries({ queryKey: pushStatusQueryKey })
 		},
 		onError: (error) => toast.error(error.message),
 	})
 
-	if (status.isPending || !publicKey || browserEndpoint.isPending) return null
-
-	return (
-		<Card>
-			<CardHeader>
-				<CardTitle>Push notifications</CardTitle>
-				<CardDescription>
-					Get notified when an agent finishes a background turn while no tab is connected.
-					Notifications never include message content unless you turn on previews.
-				</CardDescription>
-			</CardHeader>
-			<CardContent className="flex flex-col gap-4">
-				{!isBrowserPushSupported() ? (
-					<p className="text-sm text-muted-foreground">
-						Push notifications are not supported in this browser.
-					</p>
-				) : !subscription ? (
-					<div>
-						<Button
-							disabled={busy}
-							onClick={() => {
-								void enable()
-							}}
-						>
-							<BellIcon /> Enable push notifications
-						</Button>
-					</div>
-				) : (
-					<>
-						<div className="flex items-center justify-between gap-4">
-							<span className="text-sm">Notifications on this device</span>
-							<Switch
-								checked={enabled}
-								disabled={busy || togglePreference.isPending}
-								onCheckedChange={(checked) => {
-									togglePreference.mutate({ endpoint: subscription.endpoint, enabled: checked })
-								}}
-								aria-label="Enable push notifications on this device"
-							/>
-						</div>
-						<div className="flex items-center justify-between gap-4">
-							<span className="text-sm">Include a short preview of the message</span>
-							<Switch
-								checked={preview}
-								disabled={!enabled || busy || togglePreference.isPending}
-								onCheckedChange={(checked) => {
-									togglePreference.mutate({ endpoint: subscription.endpoint, preview: checked })
-								}}
-								aria-label="Include message previews in notifications"
-							/>
-						</div>
-						<div>
-							<Button
-								variant="outline"
-								disabled={busy || togglePreference.isPending}
-								onClick={() => {
-									void removeDevice()
-								}}
-							>
-								<BellOffIcon /> Remove this device
-							</Button>
-						</div>
-					</>
-				)}
-			</CardContent>
-		</Card>
+	const panel = (
+		<PushNotificationsPanel
+			state={state}
+			devices={devices}
+			testPush={status.data?.testPush ?? null}
+			busy={busy || toggle.isPending}
+			onEnable={() => {
+				void enable()
+			}}
+			onSendTest={() => {
+				void sendTest()
+			}}
+			onRemove={(endpoint) => {
+				void removeDevice(endpoint)
+			}}
+			onToggle={(input) => toggle.mutate(input)}
+		/>
 	)
+
+	return <ClientOnly fallback={<Skeleton className="h-40 w-full" />}>{panel}</ClientOnly>
 }

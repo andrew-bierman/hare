@@ -27,6 +27,7 @@ import {
 	getPushStatusOp,
 	PushPreferenceInput,
 	PushSubscriptionInput,
+	sendTestPushOp,
 	setPushPreferenceOp,
 	subscribePushOp,
 	UnsubscribePushInput,
@@ -285,6 +286,7 @@ export function createApi(deps: ApiDeps) {
 		hasBody: true,
 		bodySchema: PushPreferenceInput,
 	})
+	const pushTest = opRoute(deps, sendTestPushOp, { hasBody: false })
 
 	return new Elysia({ prefix: '/api/v1', aot: false, adapter: CloudflareAdapter })
 		.use(
@@ -383,6 +385,7 @@ export function createApi(deps: ApiDeps) {
 		.post('/push/subscriptions', pushSubscribe.handler, pushSubscribe.hook)
 		.delete('/push/subscriptions', pushUnsubscribe.handler, pushUnsubscribe.hook)
 		.patch('/push/preferences', pushPreference.handler, pushPreference.hook)
+		.post('/push/test', pushTest.handler, pushTest.hook)
 		.post('/orgs/:orgId/invites', createInvite.handler, createInvite.hook)
 		.delete('/orgs/:orgId/invites/:invitationId', revokeInvite.handler, revokeInvite.hook)
 		.get(

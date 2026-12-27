@@ -25,6 +25,17 @@ declare namespace Cloudflare {
 				  }
 				| { ok: false; status: import('@hare/core').OperationErrorStatus; message: string }
 			>
+			/** Delivers one test notification; hare-agents holds the VAPID private key. */
+			sendTestPush(input: {
+				userId: string
+				subscriptionIds: string[]
+				title: string
+				body: string
+				url: string
+			}): Promise<
+				| { ok: true; result: { delivered: number; pruned: number } }
+				| { ok: false; status: import('@hare/core').OperationErrorStatus; message: string }
+			>
 		}
 		BETTER_AUTH_SECRET?: string
 		/** Public origin of hare-web, e.g. https://hare.biermancollective.com. */

@@ -2,7 +2,7 @@
 import type { Db } from '@hare/data'
 import { member } from '@hare/data/auth-schema'
 import type { Capability } from '@hare/definition'
-import type { HareMode, ModelSearch } from '@hare/kit'
+import type { HareMode, ModelSearch, RateLimitEnv } from '@hare/kit'
 import { and, eq } from 'drizzle-orm'
 import type { z } from 'zod'
 
@@ -81,6 +81,24 @@ export interface OperationDeps {
 	launched?: boolean
 	/** VAPID public key (base64url) for Web Push; absent when push is not configured. */
 	vapidPublicKey?: string
+	/**
+	 * Native Workers Rate Limiting bindings, so an operation that spends money or delivers
+	 * notifications can throttle itself on every surface (REST and MCP).
+	 */
+	rateLimitEnv?: RateLimitEnv
+	/**
+	 * Sends one Web Push notification to the given subscriptions of one user. Implemented by
+	 * hare-web through the hare-agents service binding, which is the only place the VAPID private
+	 * key lives. The delivery loads the subscriptions from D1 by id, so the caller cannot choose
+	 * an endpoint or a key.
+	 */
+	sendTestPush?: (input: {
+		userId: string
+		subscriptionIds: string[]
+		title: string
+		body: string
+		url: string
+	}) => Promise<{ delivered: number; pruned: number }>
 	/** Non-secret sign-in configuration flags. */
 	signInConfig?: {
 		mode: 'hosted' | 'self'

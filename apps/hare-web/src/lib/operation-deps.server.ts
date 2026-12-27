@@ -6,6 +6,7 @@ import { APIError } from 'better-auth/api'
 import { isLaunched } from './auth'
 import { getAuth } from './auth-guards'
 import { signConnectToken } from './connect-token'
+import { sendTestPushViaBinding } from './push-test.server'
 import { runAgentViaBinding } from './run-agent.server'
 
 const STATUS_MAP: Partial<Record<number, OperationErrorStatus>> = {
@@ -53,6 +54,8 @@ export function buildOperationDeps(options: { request?: Request } = {}): Operati
 			emailPasswordEnabled: isSelfHosted(env.HARE_MODE),
 		},
 		vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim() || undefined,
+		rateLimitEnv: env,
+		sendTestPush: sendTestPushViaBinding,
 		runAgent: runAgentViaBinding,
 		signConnectToken: async (signOptions) => {
 			try {

@@ -3,6 +3,7 @@ import {
 	classifyRateLimitBucket,
 	deriveRateLimitKeys,
 	enforceRateLimit,
+	enforceWeightedRateLimit,
 	extractClientIp,
 	isRateLimitActive,
 	isRateLimitEnabled,
@@ -12,6 +13,10 @@ import {
 	rateLimitedResponse,
 	resolveEffectiveRateLimits,
 	resolveRetryAfterSeconds,
+	resolveWeightedRateLimitStatus,
+	WEIGHTED_RATE_LIMITS,
+	weightedRateLimitDelta,
+	weightedRateLimitWindowSeconds,
 } from '../src/rate-limit'
 
 function makeRequest(
@@ -38,6 +43,28 @@ function createMemoryLimiter(limit: number): {
 				const current = counts.get(key) ?? 0
 				if (current >= limit) return { success: false }
 				counts.set(key, current + 1)
+				return { success: true }
+			},
+		},
+	}
+}
+
+/** Counts weighted units, like Cloudflare's native Rate Limiting binding does. */
+function createWeightedLimiter(limit: number): {
+	binding: RateLimitBinding
+	calls: Array<{ key: string; delta: number | undefined }>
+} {
+	const used = new Map<string, number>()
+	const calls: Array<{ key: string; delta: number | undefined }> = []
+	return {
+		calls,
+		binding: {
+			async limit({ key, delta }) {
+				calls.push({ key, delta })
+				const units = delta ?? 1
+				const spent = used.get(key) ?? 0
+				if (spent + units > limit) return { success: false }
+				used.set(key, spent + units)
 				return { success: true }
 			},
 		},
@@ -311,6 +338,75 @@ describe('rate-limit', () => {
 				error: 'TOO_MANY_REQUESTS',
 				message: RATE_LIMIT_MESSAGE,
 			})
+		})
+	})
+
+	describe('weighted rate limits', () => {
+		it('derives the unit cost and the window from the catalog', () => {
+			const policy = WEIGHTED_RATE_LIMITS.push_test
+			// 60 units a minute at 5 calls a minute: each call costs 12 units.
+			expect(weightedRateLimitDelta(policy)).toBe(12)
+			expect(weightedRateLimitWindowSeconds(policy)).toBe(60)
+			expect(policy.binding).toBe('RL_API_WRITE')
+		})
+
+		it('spends from the binding allowance under its own key namespace', async () => {
+			const { binding, calls } = createWeightedLimiter(60)
+			const env = { RL_API_WRITE: binding }
+
+			for (let index = 0; index < 5; index += 1) {
+				expect(
+					await enforceWeightedRateLimit({ env, policy: 'push_test', userId: 'user-1' }),
+				).toBeNull()
+			}
+			const limited = await enforceWeightedRateLimit({
+				env,
+				policy: 'push_test',
+				userId: 'user-1',
+			})
+			expect(limited).toEqual({ retryAfterSeconds: 60 })
+			expect(calls).toHaveLength(6)
+			expect(calls[0]).toEqual({ key: 'push_test:user-1', delta: 12 })
+			// Another user keeps their own allowance.
+			expect(
+				await enforceWeightedRateLimit({ env, policy: 'push_test', userId: 'user-2' }),
+			).toBeNull()
+		})
+
+		it('fails open when the binding is absent or the kill switch is off', async () => {
+			expect(
+				await enforceWeightedRateLimit({ env: {}, policy: 'push_test', userId: 'user-1' }),
+			).toBeNull()
+			const { binding, calls } = createWeightedLimiter(0)
+			expect(
+				await enforceWeightedRateLimit({
+					env: { RL_API_WRITE: binding, HARE_RL_ENABLED: 'false' },
+					policy: 'push_test',
+					userId: 'user-1',
+				}),
+			).toBeNull()
+			expect(calls).toEqual([])
+		})
+
+		it('reports the effective limit so settings can show it', () => {
+			const { binding } = createWeightedLimiter(60)
+			expect(resolveWeightedRateLimitStatus({ env: {}, policy: 'push_test' })).toEqual({
+				active: false,
+				maxCalls: 5,
+				windowSeconds: 60,
+			})
+			expect(
+				resolveWeightedRateLimitStatus({
+					env: { RL_API_WRITE: binding },
+					policy: 'push_test',
+				}),
+			).toEqual({ active: true, maxCalls: 5, windowSeconds: 60 })
+			expect(
+				resolveWeightedRateLimitStatus({
+					env: { RL_API_WRITE: binding, HARE_RL_ENABLED: 'false' },
+					policy: 'push_test',
+				}).active,
+			).toBe(false)
 		})
 	})
 })

@@ -2,6 +2,7 @@ import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { useQuery } from '@tanstack/react-query'
 import { ChartAreaInteractive } from '@/components/chart-area-interactive'
 import { DataTable } from '@/components/data-table'
+import { FirstRunPushPrompt } from '@/components/first-run-push-prompt'
 import { NewAgentDialog } from '@/components/new-agent-dialog'
 import { SectionCards } from '@/components/section-cards'
 import { SiteHeader } from '@/components/site-header'
@@ -75,6 +76,9 @@ export function HomeDashboard({ orgId }: { orgId: string }) {
 					/>
 					<div className="px-4 lg:px-6">
 						<ChartAreaInteractive data={dailyData.days} timeZone={dailyData.timeZone} />
+					</div>
+					<div className="px-4 lg:px-6">
+						<FirstRunPushPrompt hasAgents={agentsData.agents.length > 0} />
 					</div>
 					<DataTable data={tableRows} canCreate={canCreate} orgId={orgId} />
 				</div>

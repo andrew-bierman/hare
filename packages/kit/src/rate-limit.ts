@@ -29,7 +29,7 @@ export type RateLimitRetryAfterEnvVar =
 
 /** Minimal shape of Cloudflare's `RateLimit` binding (`env.RL_*`). */
 export interface RateLimitBinding {
-	limit(options: { key: string }): Promise<{ success: boolean }>
+	limit(options: { key: string; delta?: number }): Promise<{ success: boolean }>
 }
 
 export type RateLimitEnv = Partial<Record<RateLimitBindingName, RateLimitBinding>> &
@@ -110,6 +110,39 @@ export const RATE_LIMIT_BUCKETS: Readonly<Record<RateLimitBucket, RateLimitBucke
 
 export const RATE_LIMIT_MESSAGE = 'Rate limit exceeded. Please try again later.'
 
+/**
+ * Weighted per-operation limits.
+ *
+ * Cloudflare's Rate Limiting API counts one `limit()` call as one unit; `delta` lets an
+ * expensive operation spend several units of the same allowance. These policies spend from an
+ * existing binding's budget under their own key namespace, so their counter stays separate from
+ * that binding's bucket counters and no extra binding is needed.
+ */
+export type WeightedRateLimitName = 'push_test'
+
+export interface WeightedRateLimitSpec {
+	/** Binding whose allowance the operation spends from. */
+	readonly binding: RateLimitBindingName
+	/** Key namespace; keeps this counter apart from the bucket counters of the same binding. */
+	readonly namespace: string
+	/** Calls allowed per window; the units each call costs are derived from the binding's limit. */
+	readonly maxCallsPerPeriod: number
+	/** Retry-After seconds sent with the 429. */
+	readonly retryAfterSeconds: number
+}
+
+export const WEIGHTED_RATE_LIMITS: Readonly<Record<WeightedRateLimitName, WeightedRateLimitSpec>> =
+	{
+		// A test push encrypts and POSTs to every device the user subscribed: five a minute per user,
+		// taken from RL_API_WRITE's 60 units a minute (12 units a call).
+		push_test: {
+			binding: 'RL_API_WRITE',
+			namespace: 'push_test',
+			maxCallsPerPeriod: 5,
+			retryAfterSeconds: 60,
+		},
+	}
+
 const MAX_IP_LENGTH = 64
 const MAX_RETRY_AFTER_SECONDS = 86_400
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
@@ -183,6 +216,65 @@ export function resolveEffectiveRateLimits(env: RateLimitEnv): {
 		}
 	}
 	return { enabled, buckets }
+}
+
+/**
+ * Units one call of a weighted policy costs: the binding's documented limit divided by the
+ * calls the policy allows, so the effective call rate stays the same when the limit changes.
+ */
+export function weightedRateLimitDelta(policy: WeightedRateLimitSpec): number {
+	const bucket = Object.values(RATE_LIMIT_BUCKETS).find((b) => b.binding === policy.binding)
+	const limit = bucket?.defaultLimit ?? 1
+	const calls = Math.max(1, policy.maxCallsPerPeriod)
+	return Math.max(1, Math.ceil(limit / calls))
+}
+
+/** The window the weighted policy's calls are counted in, taken from the binding it spends from. */
+export function weightedRateLimitWindowSeconds(policy: WeightedRateLimitSpec): number {
+	const bucket = Object.values(RATE_LIMIT_BUCKETS).find((b) => b.binding === policy.binding)
+	return bucket?.defaultPeriodSeconds ?? 60
+}
+
+/**
+ * The effective limit for a weighted policy, so settings can show what is actually enforced:
+ * whether the binding is bound and the kill switch is on, how many calls the window allows,
+ * and how long the window is.
+ */
+export function resolveWeightedRateLimitStatus(options: {
+	env: RateLimitEnv
+	policy: WeightedRateLimitName
+}): { active: boolean; maxCalls: number; windowSeconds: number } {
+	const spec = WEIGHTED_RATE_LIMITS[options.policy]
+	const binding = options.env[spec.binding]
+	return {
+		active:
+			Boolean(binding) && typeof binding?.limit === 'function' && isRateLimitEnabled(options.env),
+		maxCalls: spec.maxCallsPerPeriod,
+		windowSeconds: weightedRateLimitWindowSeconds(spec),
+	}
+}
+
+/**
+ * Enforces a weighted limit for one signed-in user.
+ *
+ * Fails open only when the binding is absent (self-host without `ratelimits`) or when
+ * `HARE_RL_ENABLED="false"` (kill switch), matching the bucket limits.
+ */
+export async function enforceWeightedRateLimit(options: {
+	env: RateLimitEnv
+	policy: WeightedRateLimitName
+	userId: string
+}): Promise<{ retryAfterSeconds: number } | null> {
+	const spec = WEIGHTED_RATE_LIMITS[options.policy]
+	if (!spec || !isRateLimitEnabled(options.env)) return null
+	const binding = options.env[spec.binding]
+	if (!binding || typeof binding.limit !== 'function') return null
+	const outcome = await binding.limit({
+		key: `${spec.namespace}:${options.userId}`,
+		delta: weightedRateLimitDelta(spec),
+	})
+	if (outcome.success) return null
+	return { retryAfterSeconds: spec.retryAfterSeconds }
 }
 
 /**

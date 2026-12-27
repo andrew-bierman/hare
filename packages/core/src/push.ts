@@ -1,8 +1,13 @@
-// Web Push operations: subscribe/unsubscribe, preferences, and status. The VAPID private key
-// lives only on hare-agents (never sent to clients); hare-web returns only the public key.
+// Web Push operations: subscribe/unsubscribe, preferences, status, and the test push. The VAPID
+// private key lives only on hare-agents (never sent to clients); hare-web returns only the public key.
 import { pushSubscriptions } from '@hare/data/schema'
 import { mcpUrlProblem } from '@hare/definition'
-import { validatePushSubscriptionKeys } from '@hare/kit'
+import {
+	enforceWeightedRateLimit,
+	RATE_LIMIT_MESSAGE,
+	resolveWeightedRateLimitStatus,
+	validatePushSubscriptionKeys,
+} from '@hare/kit'
 import { and, asc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { defineOperation, type OperationContext, OperationError } from './operation'
@@ -21,6 +26,15 @@ export type UnsubscribePushInput = z.infer<typeof UnsubscribePushInput>
 
 export const PushStatusOutput = z.object({
 	publicKey: z.string().nullable(),
+	/** The effective test-push limit, so the settings show what the server enforces. */
+	testPush: z.object({
+		/** Whether the limit is enforced at all (the binding is bound and the kill switch is on). */
+		active: z.boolean(),
+		/** Test pushes one user may send per window. */
+		maxCalls: z.number(),
+		/** The window length in seconds. */
+		windowSeconds: z.number(),
+	}),
 	subscriptions: z.array(
 		z.object({
 			endpoint: z.string(),
@@ -38,6 +52,16 @@ export const PushPreferenceInput = z.object({
 	preview: z.boolean().optional(),
 })
 export type PushPreferenceInput = z.infer<typeof PushPreferenceInput>
+
+export const SendTestPushOutput = z.object({
+	/** Devices the notification was addressed to. */
+	targeted: z.number(),
+	/** Devices that accepted the notification. */
+	delivered: z.number(),
+	/** Dead endpoints removed while sending. */
+	pruned: z.number(),
+})
+export type SendTestPush = z.infer<typeof SendTestPushOutput>
 
 const EmptyInput = z.void().or(z.undefined())
 
@@ -62,6 +86,10 @@ async function loadPushStatus(ctx: OperationContext): Promise<PushStatus> {
 		.orderBy(asc(pushSubscriptions.createdAt))
 	return {
 		publicKey: ctx.vapidPublicKey ?? null,
+		testPush: resolveWeightedRateLimitStatus({
+			env: ctx.rateLimitEnv ?? {},
+			policy: 'push_test',
+		}),
 		subscriptions: rows.map((row) => ({
 			endpoint: row.endpoint,
 			enabled: row.enabled,
@@ -153,6 +181,53 @@ export const unsubscribePushOp = defineOperation({
 			.returning()
 		if (deleted.length === 0) throw new OperationError('NOT_FOUND', 'No such push subscription.')
 		return loadPushStatus(ctx)
+	},
+})
+
+export const sendTestPushOp = defineOperation({
+	name: 'sendTestPush',
+	summary: "Send one test notification to the signed-in user's own push subscriptions",
+	permission: { kind: 'user' },
+	mutates: true,
+	http: { method: 'POST', path: '/push/test' },
+	input: EmptyInput,
+	output: SendTestPushOutput,
+	run: async (ctx) => {
+		if (!ctx.vapidPublicKey || !ctx.sendTestPush) {
+			throw new OperationError('BAD_REQUEST', 'Push notifications are not configured.')
+		}
+		// The user id comes from the session, never from the request, so a test push can only
+		// ever reach the caller's own devices.
+		const limited = await enforceWeightedRateLimit({
+			env: ctx.rateLimitEnv ?? {},
+			policy: 'push_test',
+			userId: ctx.principal.user.id,
+		})
+		if (limited) {
+			throw new OperationError('TOO_MANY_REQUESTS', RATE_LIMIT_MESSAGE, {
+				'retry-after': String(limited.retryAfterSeconds),
+			})
+		}
+		const rows = await ctx.db
+			.select({ id: pushSubscriptions.id })
+			.from(pushSubscriptions)
+			.where(
+				and(
+					eq(pushSubscriptions.userId, ctx.principal.user.id),
+					eq(pushSubscriptions.enabled, true),
+				),
+			)
+		if (rows.length === 0) {
+			throw new OperationError('BAD_REQUEST', 'No device is subscribed to notifications yet.')
+		}
+		const result = await ctx.sendTestPush({
+			userId: ctx.principal.user.id,
+			subscriptionIds: rows.map((row) => row.id),
+			title: 'Hare',
+			body: 'This is a test notification from Hare.',
+			url: '/',
+		})
+		return { targeted: rows.length, delivered: result.delivered, pruned: result.pruned }
 	},
 })
 

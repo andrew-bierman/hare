@@ -6,6 +6,11 @@ import { authorize } from './authorize'
 import { resolveGatewayId } from './gateway'
 import { type AnalyticsSecrets, reconcileLastHour } from './reconcile'
 import { executeAgentRun, type RunAgentRpcInput, type RunAgentRpcResponse } from './runs'
+import {
+	executeSendTestPush,
+	type SendTestPushRpcInput,
+	type SendTestPushRpcResponse,
+} from './push'
 import { handleWebhookRequest, type WebhookSecrets } from './webhooks'
 
 export { HareChat } from './hare-chat'
@@ -70,6 +75,14 @@ export class HareAgents extends WorkerEntrypoint<Env & AnalyticsSecrets & Webhoo
 	/** Workers RPC entrypoint for hare-web's `HARE_AGENTS` service binding (unreachable over HTTP). */
 	runAgent(input: RunAgentRpcInput): Promise<RunAgentRpcResponse> {
 		return executeAgentRun(input, this.env)
+	}
+
+	/**
+	 * Workers RPC entrypoint for one test notification. hare-agents holds the VAPID private key,
+	 * so hare-web asks it to deliver to the subscriptions it picked.
+	 */
+	sendTestPush(input: SendTestPushRpcInput): Promise<SendTestPushRpcResponse> {
+		return executeSendTestPush(input, this.env)
 	}
 }
 

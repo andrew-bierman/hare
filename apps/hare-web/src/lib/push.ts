@@ -1,6 +1,11 @@
 // Browser-side Web Push helpers: register the service worker and subscribe via PushManager.
 // Server state lives in @hare/core push operations (`/api/v1/push*`).
 import { apiClient, unwrap } from './api-client'
+import type { PushEnvironment } from './push-onboarding'
+
+/** Query keys for the push status and this browser's endpoint, shared by the panel and the prompt. */
+export const pushStatusQueryKey = ['push', 'status'] as const
+export const pushBrowserEndpointQueryKey = ['push', 'browser-endpoint'] as const
 
 function bytesToBase64Url(bytes: Uint8Array): string {
 	let binary = ''
@@ -22,6 +27,48 @@ export function isBrowserPushSupported(): boolean {
 		'PushManager' in window &&
 		'Notification' in window
 	)
+}
+
+/** True on iOS and iPadOS; iPadOS reports itself as a Mac, so the touch points give it away. */
+export function isIosBrowser(): boolean {
+	if (typeof navigator === 'undefined') return false
+	if (/iP(hone|ad|od)/.test(navigator.userAgent)) return true
+	return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1
+}
+
+/** True when the page runs as an installed app rather than a browser tab. */
+export function isStandaloneApp(): boolean {
+	if (typeof window === 'undefined') return false
+	return window.matchMedia?.('(display-mode: standalone)').matches === true
+}
+
+/** Reads the browser's push capabilities for the onboarding state. */
+export function detectPushEnvironment(options: {
+	configured: boolean
+	subscribed: boolean
+}): PushEnvironment {
+	const supported = isBrowserPushSupported()
+	return {
+		configured: options.configured,
+		supported,
+		standalone: isStandaloneApp(),
+		ios: isIosBrowser(),
+		permission: supported ? Notification.permission : 'unsupported',
+		subscribed: options.subscribed,
+	}
+}
+
+/**
+ * Registers this device for push. It has to run inside a user gesture: browsers only grant the
+ * notification permission from a click, never on page load.
+ */
+export async function enablePushOnThisDevice(publicKey: string): Promise<void> {
+	const permission = await Notification.requestPermission()
+	if (permission !== 'granted') {
+		throw new Error('Notification permission was not granted.')
+	}
+	const registration = await registerPushWorker()
+	await subscribeToPush({ registration, publicKey })
 }
 
 export async function registerPushWorker(): Promise<ServiceWorkerRegistration> {
@@ -92,4 +139,13 @@ export async function setPushPreference(input: {
 	preview?: boolean
 }) {
 	return unwrap(await (await apiClient()).v1.push.preferences.patch(input))
+}
+
+/** Sends one test notification to this user's own subscriptions. */
+export async function sendTestPush(): Promise<{
+	targeted: number
+	delivered: number
+	pruned: number
+}> {
+	return unwrap(await (await apiClient()).v1.push.test.post())
 }
