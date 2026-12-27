@@ -57,9 +57,11 @@ struct ConnectedAppsView: View {
 			#endif
 			.toolbar {
 				ToolbarItem(placement: .confirmationAction) {
-					Button("Done") { dismiss() }
+					Button("Done", systemImage: "checkmark") { dismiss() }
 				}
 			}
+			// Lone dismissal button in a sheet: horizontal chrome costs less width than a vertical bar.
+			.duoDisablesVerticalToolbar()
 		}
 		#if os(macOS)
 			// A list has no height of its own in a Mac sheet.

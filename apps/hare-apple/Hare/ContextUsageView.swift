@@ -51,23 +51,7 @@ struct ContextUsageButton: View {
 		Button {
 			isPresented.toggle()
 		} label: {
-			HStack(spacing: 5) {
-				ZStack {
-					Circle()
-						.stroke(.quaternary, lineWidth: 2)
-					Circle()
-						.trim(from: 0, to: fraction)
-						.stroke(fraction > 0.85 ? Color.orange : Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-						.rotationEffect(.degrees(-90))
-				}
-				.frame(width: 16, height: 16)
-				Text(percentText)
-					.font(.caption.monospacedDigit())
-					.foregroundStyle(.secondary)
-			}
-			.padding(.horizontal, 6)
-			.padding(.vertical, 4)
-			.contentShape(Rectangle())
+			adaptiveLabel
 		}
 		.buttonStyle(.plain)
 		.accessibilityLabel("Context window usage: \(percentText)")
@@ -102,5 +86,63 @@ struct ContextUsageButton: View {
 			.padding(12)
 			.frame(minWidth: 220)
 		}
+	}
+
+	@ViewBuilder
+	private var adaptiveLabel: some View {
+		#if os(iOS) && compiler(>=6.4) && canImport(SwiftUI, _version: 8.0.85)
+			if #available(iOS 27.1, *) {
+				ContextUsageAdaptiveLabel(fraction: fraction, percentText: percentText)
+			} else {
+				ContextUsageLabel(fraction: fraction, percentText: percentText, compact: false)
+			}
+		#else
+			ContextUsageLabel(fraction: fraction, percentText: percentText, compact: false)
+		#endif
+	}
+}
+
+#if os(iOS) && compiler(>=6.4) && canImport(SwiftUI, _version: 8.0.85)
+	@available(iOS 27.1, *)
+	private struct ContextUsageAdaptiveLabel: View {
+		let fraction: Double
+		let percentText: String
+		@Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
+
+		var body: some View {
+			// When a vertical bar is supported, drop the horizontal percentage label so the ring fits cleanly
+			// alongside symbol controls; VoiceOver and the popover still report the exact percentage.
+			ContextUsageLabel(fraction: fraction, percentText: percentText, compact: toolbarVerticalEdge != nil)
+		}
+	}
+#endif
+
+private struct ContextUsageLabel: View {
+	let fraction: Double
+	let percentText: String
+	let compact: Bool
+
+	private var ringSize: CGFloat { compact ? 20 : 16 }
+
+	var body: some View {
+		HStack(spacing: 5) {
+			ZStack {
+				Circle()
+					.stroke(.quaternary, lineWidth: 2)
+				Circle()
+					.trim(from: 0, to: fraction)
+					.stroke(fraction > 0.85 ? Color.orange : Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+					.rotationEffect(.degrees(-90))
+			}
+			.frame(width: ringSize, height: ringSize)
+			if !compact {
+				Text(percentText)
+					.font(.caption.monospacedDigit())
+					.foregroundStyle(.secondary)
+			}
+		}
+		.padding(.horizontal, compact ? 4 : 6)
+		.padding(.vertical, 4)
+		.contentShape(Rectangle())
 	}
 }

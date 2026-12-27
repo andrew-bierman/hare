@@ -83,12 +83,14 @@ struct ChatView: View {
 			.navigationBarTitleDisplayMode(.inline)
 		#endif
 		.toolbar {
-			ToolbarItem(placement: .primaryAction) {
+			PinnedTrailingToolbarItem {
 				Button("Settings", systemImage: "gearshape") { showsSettings.toggle() }
 					.keyboardShortcut("i", modifiers: [.command, .option])
 					.help("Agent Settings")
 			}
 		}
+		// Inside a conversation, active actions (Settings, Call, attention states) outrank tab switching.
+		.duoPrefersToolbarItemsInVerticalBar()
 		.task(id: agent.id) {
 			let session = model.chatSession(for: agent)
 			if let session {
@@ -383,12 +385,14 @@ private struct ChatThread: View {
 							.accessibilityLabel("Connecting")
 					}
 				}
+				.duoVisibilityPriority(.high)
 			}
 			if !session.mcpServersNeedingAction.isEmpty {
 				ToolbarItem {
 					Button(connectedAppsTitle, systemImage: "powerplug") { showsConnectedApps = true }
 						.help(connectedAppsTitle)
 				}
+				.duoVisibilityPriority(.high)
 			}
 			if let contextWindow = session.contextWindow, contextWindow > 0 {
 				ToolbarItem {
@@ -401,6 +405,7 @@ private struct ChatThread: View {
 						compactAfterTokens: session.compactAfterTokens
 					)
 				}
+				.duoVisibilityPriority(.low)
 			}
 			// Only agents with voice on (definition and org) take calls, and only after consent.
 			if session.voiceEnabled {
@@ -408,6 +413,7 @@ private struct ChatThread: View {
 					CallButton(agent: agent)
 						.disabled(!aiConsentAcknowledged)
 				}
+				.duoVisibilityPriority(.high)
 			}
 		}
 	}
