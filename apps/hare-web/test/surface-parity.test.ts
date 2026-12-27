@@ -19,6 +19,7 @@ const HTTP_ONLY_HELPER_OPERATION_IDS = new Set([
 	'getInviteInfo',
 	'setInviteCookie',
 	'clearInviteCookie',
+	'downloadAgentFile',
 ])
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const

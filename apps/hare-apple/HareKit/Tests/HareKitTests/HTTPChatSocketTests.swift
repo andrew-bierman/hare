@@ -7,6 +7,7 @@ import Testing
 private actor FakeThread {
 	var messages: [JSONValue] = []
 	private(set) var prompts: [String] = []
+	private(set) var sentFiles: [[FileAttachment]] = []
 	private(set) var isDown = false
 	private var pending: [CheckedContinuation<AgentRunResult, any Error>] = []
 
@@ -18,8 +19,9 @@ private actor FakeThread {
 		return messages
 	}
 
-	func run(_ prompt: String) async throws -> AgentRunResult {
+	func run(_ prompt: String, files: [FileAttachment] = []) async throws -> AgentRunResult {
 		prompts.append(prompt)
+		sentFiles.append(files)
 		return try await withCheckedThrowingContinuation { pending.append($0) }
 	}
 
@@ -40,15 +42,17 @@ private func reply(_ text: String, id: String = "a1") -> UIMessage {
 struct HTTPChatSocketTests {
 	private let agent = FakeThread()
 
-	private func connected() async -> (ChatSession, Task<Void, Never>) {
+	private func connected(uploader: ChatSession.FileUploader? = nil) async -> (ChatSession, Task<Void, Never>) {
 		let agent = agent
 		let session = ChatSession(
 			agentID: "agent-1",
 			connector: {
 				HTTPChatSocket(
-					thread: { try await agent.read() }, run: { prompt, _ in try await agent.run(prompt) },
+					thread: { try await agent.read() },
+					run: { prompt, files, _ in try await agent.run(prompt, files: files) },
 					interval: .milliseconds(5))
 			},
+			uploader: uploader,
 			defaults: TestDefaults.make(), retryDelay: { _ in .milliseconds(1) })
 		let task = Task { await session.run() }
 		await eventually { session.status == .connected && session.hasThread }
@@ -121,5 +125,27 @@ struct HTTPChatSocketTests {
 		#expect(session.shown.map(\.id) == ["u1", "a1"])
 		#expect(session.notice == HTTPChatError.unsupported.localizedDescription)
 		await #expect(throws: ChatError.self) { try await session.call("getMemory") }
+	}
+
+	@Test func aMessageWithFilesOnlyForwardsAttachmentsOverHTTP() async throws {
+		let uploaded = UploadedFile(
+			id: "file_11111111-1111-1111-1111-111111111111",
+			filename: "notes.txt",
+			mediaType: "text/plain",
+			size: 5,
+			url: "https://hare.test/api/v1/orgs/o1/agents/a1/files/file_11111111-1111-1111-1111-111111111111",
+			workspacePath: "/workspace/uploads/file_11111111-1111-1111-1111-111111111111/notes.txt",
+			createdAt: "2026-12-27T00:00:00.000Z"
+		)
+		let (session, task) = await connected(uploader: { _, _, _ in uploaded })
+		defer { task.cancel() }
+		try session.addPendingAttachment(filename: "notes.txt", mediaType: "text/plain", data: Data("hello".utf8))
+		await session.send()
+		await eventually { await agent.sentFiles.count == 1 }
+		#expect(await agent.prompts == [""])
+		#expect(await agent.sentFiles == [[uploaded.fileAttachment]])
+		await agent.finish(storing: [.user("", files: [uploaded.fileAttachment], id: "u1"), reply("Read it.")])
+		await eventually { !session.isBusy }
+		#expect(session.shown.first?.fileParts == [uploaded.fileAttachment])
 	}
 }

@@ -10,6 +10,20 @@ import type {
 import { fetchCatalog, fetchGatewayCatalog, WEBHOOK_REPLAY_RETENTION_MS } from '@hare/kit'
 import { routeAgentRequest } from 'agents'
 import { authorize } from './authorize'
+import {
+	deleteAgentFileRpc,
+	type DeleteAgentFileRpcInput,
+	type DeleteAgentFileRpcResponse,
+	downloadAgentFileRpc,
+	type DownloadAgentFileRpcInput,
+	type DownloadAgentFileRpcResponse,
+	listAgentFilesRpc,
+	type ListAgentFilesRpcInput,
+	type ListAgentFilesRpcResponse,
+	uploadAgentFileRpc,
+	type UploadAgentFileRpcInput,
+	type UploadAgentFileRpcResponse,
+} from './files'
 import { resolveGatewayId } from './gateway'
 import {
 	type McpConnectionsRpcInput,
@@ -109,6 +123,24 @@ export class HareAgents
 	/** Workers RPC entrypoint: one member's MCP connection states (unreachable over HTTP). */
 	getMcpConnections(input: McpConnectionsRpcInput): Promise<McpConnectionsRpcResponse> {
 		return readMcpConnections(input, this.env)
+	}
+
+	// Workers RPC entrypoints for one member's chat file attachments (unreachable over HTTP).
+
+	uploadAgentFile(input: UploadAgentFileRpcInput): Promise<UploadAgentFileRpcResponse> {
+		return uploadAgentFileRpc(input, this.env)
+	}
+
+	downloadAgentFile(input: DownloadAgentFileRpcInput): Promise<DownloadAgentFileRpcResponse> {
+		return downloadAgentFileRpc(input, this.env)
+	}
+
+	listAgentFiles(input: ListAgentFilesRpcInput): Promise<ListAgentFilesRpcResponse> {
+		return listAgentFilesRpc(input, this.env)
+	}
+
+	deleteAgentFile(input: DeleteAgentFileRpcInput): Promise<DeleteAgentFileRpcResponse> {
+		return deleteAgentFileRpc(input, this.env)
 	}
 
 	// Workers RPC entrypoints for one member's workflow runs (unreachable over HTTP).

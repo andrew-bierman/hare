@@ -262,6 +262,8 @@ export function estimateContextTokens(messages: readonly UIMessage[]): number {
 		for (const part of msg.parts) {
 			if (part.type === 'text' || part.type === 'reasoning') {
 				chars += part.text.length
+			} else if (part.type === 'file') {
+				chars += 1_024
 			} else if (isToolUIPart(part)) {
 				if (part.input !== undefined) chars += JSON.stringify(part.input).length
 				if (part.output !== undefined) chars += JSON.stringify(part.output).length
@@ -272,6 +274,71 @@ export function estimateContextTokens(messages: readonly UIMessage[]): number {
 	return Math.ceil(chars / 4)
 }
 
+export type AttachmentDisplayKind =
+	'image' | 'audio' | 'pdf' | 'spreadsheet' | 'code' | 'document' | 'file'
+
+const CODE_MEDIA_TYPES = new Set([
+	'application/json',
+	'application/ld+json',
+	'application/x-ndjson',
+	'application/javascript',
+	'application/typescript',
+	'application/xml',
+	'application/yaml',
+	'application/x-yaml',
+	'application/toml',
+	'application/sql',
+	'text/javascript',
+	'text/typescript',
+	'text/xml',
+	'text/css',
+	'text/html',
+	'text/yaml',
+	'text/x-yaml',
+	'text/sql',
+	'text/x-sql',
+	'text/x-python',
+	'text/x-sh',
+	'text/x-c',
+	'text/x-c++',
+	'text/x-java',
+	'text/x-go',
+	'text/x-rust',
+	'text/x-swift',
+])
+
+/** Classifies a `FileUIPart` for message rendering (image thumbnail, audio player, or file card). */
+export function attachmentDisplayKind(
+	mediaType: string | undefined,
+	filename?: string,
+): AttachmentDisplayKind {
+	const type = (mediaType ?? '').split(';', 1)[0]?.trim().toLowerCase() ?? ''
+	const lowerName = (filename ?? '').toLowerCase()
+	if (type.startsWith('image/')) return 'image'
+	if (type.startsWith('audio/')) return 'audio'
+	if (type === 'application/pdf' || lowerName.endsWith('.pdf')) return 'pdf'
+	if (
+		type === 'text/csv' ||
+		type === 'text/tab-separated-values' ||
+		lowerName.endsWith('.csv') ||
+		lowerName.endsWith('.tsv')
+	) {
+		return 'spreadsheet'
+	}
+	if (
+		CODE_MEDIA_TYPES.has(type) ||
+		/\.(json|jsonl|ndjson|ts|tsx|js|jsx|mjs|py|go|rs|swift|java|c|cpp|h|sql|yaml|yml|toml|xml|sh|css|html)$/.test(
+			lowerName,
+		)
+	) {
+		return 'code'
+	}
+	if (type.startsWith('text/') || lowerName.endsWith('.md') || lowerName.endsWith('.txt')) {
+		return 'document'
+	}
+	return 'file'
+}
+
 export type MessagePartEntry = {
 	part: UIMessage['parts'][number]
 	index: number
@@ -279,17 +346,19 @@ export type MessagePartEntry = {
 
 export type MessageDisplayBlock =
 	| { kind: 'part'; entry: MessagePartEntry }
+	| { kind: 'files'; id: string; entries: MessagePartEntry[] }
 	| { kind: 'activity'; id: string; entries: MessagePartEntry[] }
 
 /**
  * Groups consecutive reasoning, non-approval tool, and agent-progress parts into a single
- * collapsible ChainOfThought block, matching native Apple `ActivityGroup` behavior.
+ * collapsible ChainOfThought block, and consecutive file parts into one Attachments block.
  */
 export function groupMessageParts(message: UIMessage): MessageDisplayBlock[] {
 	const blocks: MessageDisplayBlock[] = []
 	let activity: MessagePartEntry[] = []
+	let files: MessagePartEntry[] = []
 
-	const flush = () => {
+	const flushActivity = () => {
 		if (activity.length === 0) return
 		blocks.push({
 			kind: 'activity',
@@ -297,6 +366,16 @@ export function groupMessageParts(message: UIMessage): MessageDisplayBlock[] {
 			entries: activity,
 		})
 		activity = []
+	}
+
+	const flushFiles = () => {
+		if (files.length === 0) return
+		blocks.push({
+			kind: 'files',
+			id: `${message.id}-files-${files[0]?.index ?? 0}`,
+			entries: files,
+		})
+		files = []
 	}
 
 	message.parts.forEach((part, index) => {
@@ -307,17 +386,25 @@ export function groupMessageParts(message: UIMessage): MessageDisplayBlock[] {
 		) {
 			return
 		}
+		if (part.type === 'file') {
+			flushActivity()
+			files.push({ part, index })
+			return
+		}
 		const isCollapsible =
 			part.type === 'reasoning' ||
 			part.type === 'data-agent-progress' ||
 			(isToolUIPart(part) && !part.approval && codeRun(part)?.status !== 'paused')
 		if (isCollapsible) {
+			flushFiles()
 			activity.push({ part, index })
 		} else {
-			flush()
+			flushActivity()
+			flushFiles()
 			blocks.push({ kind: 'part', entry: { part, index } })
 		}
 	})
-	flush()
+	flushActivity()
+	flushFiles()
 	return blocks
 }

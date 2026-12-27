@@ -1,6 +1,8 @@
 import Accessibility
 import HareKit
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Layout measures for chat. The transcript keeps a readable line length on wide displays, and
 /// activity cards reflow into two columns when the display offers room for both.
@@ -450,73 +452,211 @@ private struct Composer: View {
 	@Bindable var session: ChatSession
 	let aiConsentAcknowledged: Bool
 	@FocusState private var isFocused: Bool
+	@State private var showsPhotoPicker = false
+	@State private var showsFileImporter = false
+	@State private var selectedPhotos: [PhotosPickerItem] = []
+	@State private var attachmentError: String?
+	@State private var isDropTargeted = false
 
 	private var canSend: Bool {
-		aiConsentAcknowledged
-			&& !session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-			&& session.status == .connected
+		aiConsentAcknowledged && session.canSendDraft
+	}
+
+	private var remainingAttachmentSlots: Int {
+		max(0, AttachmentLimits.maxPerMessage - session.pendingAttachments.count)
+	}
+
+	private var canAttachMore: Bool {
+		aiConsentAcknowledged && !session.isUploadingAttachments && remainingAttachmentSlots > 0
 	}
 
 	var body: some View {
-		HStack(alignment: .bottom, spacing: 8) {
-			TextField("Message", text: $session.draft, axis: .vertical)
-				.lineLimit(1...8)
-				.textFieldStyle(.plain)
-				.focused($isFocused)
-				.padding(.vertical, 6)
-				.padding(.leading, 6)
-				.onSubmit(send)
-				.onKeyPress(keys: [.return], phases: .down) { press in
-					if press.modifiers.contains(.shift) {
-						return .ignored
-					}
-					guard canSend else { return .handled }
-					send()
-					return .handled
-				}
+		VStack(alignment: .leading, spacing: 6) {
+			if !session.pendingAttachments.isEmpty {
+				PendingAttachmentStrip(
+					attachments: session.pendingAttachments,
+					disabled: session.isUploadingAttachments,
+					onRemove: { session.removePendingAttachment(id: $0) }
+				)
+			}
 
-			if session.isBusy {
-				Button {
-					Task { await session.stop() }
+			HStack(alignment: .bottom, spacing: 8) {
+				Menu {
+					Button("Photo Library", systemImage: "photo.on.rectangle") {
+						showsPhotoPicker = true
+					}
+					Button("Choose Files", systemImage: "doc") {
+						showsFileImporter = true
+					}
 				} label: {
-					Image(systemName: "stop.circle.fill")
+					Image(systemName: "plus.circle.fill")
 						.font(.title2)
-						.foregroundStyle(.red)
+						.foregroundStyle(canAttachMore ? Color.secondary : Color.secondary.opacity(0.35))
 						.frame(minWidth: 32, minHeight: 32)
 				}
-				.buttonStyle(.plain)
-				.keyboardShortcut(.escape, modifiers: [])
-				.disabled(session.status != .connected)
-				.accessibilityLabel("Stop")
-				.help("Stop generating")
-			}
+				.menuStyle(.borderlessButton)
+				.fixedSize()
+				.disabled(!canAttachMore)
+				.accessibilityLabel("Attach")
+				.help("Attach photos or files")
 
-			// Sending while a reply runs queues the message.
-			Button(action: send) {
-				Image(systemName: "arrow.up.circle.fill")
-					.font(.title2)
-					.foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.4))
-					.frame(minWidth: 32, minHeight: 32)
+				TextField("Message", text: $session.draft, axis: .vertical)
+					.lineLimit(1...8)
+					.textFieldStyle(.plain)
+					.focused($isFocused)
+					.padding(.vertical, 6)
+					.padding(.leading, 2)
+					.onSubmit(send)
+					.onKeyPress(keys: [.return], phases: .down) { press in
+						if press.modifiers.contains(.shift) {
+							return .ignored
+						}
+						guard canSend else { return .handled }
+						send()
+						return .handled
+					}
+
+				if session.isBusy {
+					Button {
+						Task { await session.stop() }
+					} label: {
+						Image(systemName: "stop.circle.fill")
+							.font(.title2)
+							.foregroundStyle(.red)
+							.frame(minWidth: 32, minHeight: 32)
+					}
+					.buttonStyle(.plain)
+					.keyboardShortcut(.escape, modifiers: [])
+					.disabled(session.status != .connected)
+					.accessibilityLabel("Stop")
+					.help("Stop generating")
+				}
+
+				// Sending while a reply runs queues the message.
+				Button(action: send) {
+					if session.isUploadingAttachments {
+						ProgressView()
+							.controlSize(.small)
+							.frame(minWidth: 32, minHeight: 32)
+					} else {
+						Image(systemName: "arrow.up.circle.fill")
+							.font(.title2)
+							.foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.4))
+							.frame(minWidth: 32, minHeight: 32)
+					}
+				}
+				.buttonStyle(.plain)
+				.disabled(!canSend)
+				.accessibilityLabel(session.isUploadingAttachments ? "Uploading" : "Send")
+				.help(session.isBusy ? "Queue message" : "Send message")
 			}
-			.buttonStyle(.plain)
-			.disabled(!canSend)
-			.accessibilityLabel("Send")
-			.help(session.isBusy ? "Queue message" : "Send message")
 		}
 		.padding(.horizontal, 12)
 		.padding(.vertical, 6)
 		.background(.background.secondary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
 		.overlay(
 			RoundedRectangle(cornerRadius: 20, style: .continuous)
-				.strokeBorder(isFocused ? Color.accentColor.opacity(0.5) : Color.secondary.opacity(0.25))
+				.strokeBorder(
+					isDropTargeted
+						? Color.accentColor
+						: (isFocused ? Color.accentColor.opacity(0.5) : Color.secondary.opacity(0.25)),
+					lineWidth: isDropTargeted ? 2 : 1
+				)
 		)
 		.padding(.horizontal)
 		.padding(.vertical, 10)
+		.photosPicker(
+			isPresented: $showsPhotoPicker,
+			selection: $selectedPhotos,
+			maxSelectionCount: max(1, remainingAttachmentSlots),
+			matching: .images
+		)
+		.onChange(of: selectedPhotos) { _, items in
+			guard !items.isEmpty else { return }
+			selectedPhotos = []
+			Task { await importPhotos(items) }
+		}
+		.fileImporter(
+			isPresented: $showsFileImporter,
+			allowedContentTypes: AttachmentPlatformHelper.supportedContentTypes(),
+			allowsMultipleSelection: true
+		) { result in
+			switch result {
+			case .success(let urls):
+				importFiles(urls)
+			case .failure(let error):
+				attachmentError = error.localizedDescription
+			}
+		}
+		.dropDestination(for: URL.self) { urls, _ in
+			guard canAttachMore, !urls.isEmpty else { return false }
+			importFiles(urls)
+			return true
+		} isTargeted: { targeted in
+			isDropTargeted = targeted
+		}
+		.alert("Could Not Attach File", isPresented: Binding(
+			get: { attachmentError != nil },
+			set: { if !$0 { attachmentError = nil } }
+		)) {
+			Button("OK", role: .cancel) { attachmentError = nil }
+		} message: {
+			Text(attachmentError ?? "")
+		}
 	}
 
 	private func send() {
 		guard canSend else { return }
 		Task { await session.send() }
+	}
+
+	private func importPhotos(_ items: [PhotosPickerItem]) async {
+		for item in items {
+			do {
+				guard let data = try await item.loadTransferable(type: Data.self) else { continue }
+				let contentType = item.supportedContentTypes.first
+				let ext = contentType?.preferredFilenameExtension ?? "jpg"
+				let suggestedName = "photo.\(ext)"
+				guard let normalized = AttachmentPlatformHelper.normalizePickedImage(
+					data: data, suggestedFilename: suggestedName, contentType: contentType)
+				else {
+					throw AttachmentError.unsupportedType(suggestedName)
+				}
+				try session.addPendingAttachment(
+					filename: normalized.filename, mediaType: normalized.mediaType, data: normalized.data)
+			} catch {
+				attachmentError = error.localizedDescription
+				break
+			}
+		}
+	}
+
+	private func importFiles(_ urls: [URL]) {
+		for url in urls {
+			let accessed = url.startAccessingSecurityScopedResource()
+			defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+			do {
+				let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey, .nameKey])
+				let filename = values.name ?? url.lastPathComponent
+				if let size = values.fileSize, size > AttachmentLimits.maxBytes {
+					throw AttachmentError.tooLarge(filename: filename, maxBytes: AttachmentLimits.maxBytes)
+				}
+				let data = try Data(contentsOf: url)
+				if let contentType = values.contentType, contentType.conforms(to: .image),
+					let normalized = AttachmentPlatformHelper.normalizePickedImage(
+						data: data, suggestedFilename: filename, contentType: contentType)
+				{
+					try session.addPendingAttachment(
+						filename: normalized.filename, mediaType: normalized.mediaType, data: normalized.data)
+				} else {
+					let declared = values.contentType?.preferredMIMEType
+					try session.addPendingAttachment(filename: filename, mediaType: declared, data: data)
+				}
+			} catch {
+				attachmentError = error.localizedDescription
+				break
+			}
+		}
 	}
 }
 
