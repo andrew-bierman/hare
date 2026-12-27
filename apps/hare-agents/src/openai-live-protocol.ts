@@ -47,13 +47,52 @@ export function openaiRealtimeUrl(options: {
 	return `https://${url.host}${path}?model=${encodeURIComponent(options.model)}`
 }
 
+export interface OpenAIRealtimeVadConfig {
+	mode: 'server_vad' | 'semantic_vad' | 'disabled'
+	threshold?: number
+	silenceDurationMs?: number
+	prefixPaddingMs?: number
+	interruptOnSpeech?: boolean
+}
+
+export interface OpenAIRealtimeTranscriptionConfig {
+	enabled: boolean
+	model?: string
+}
+
 /** Session configuration frame sent right after the OpenAI Realtime WebSocket connects. */
 export function openaiSessionUpdateFrame(options: {
 	voice?: string
 	instructions?: string
 	tools?: readonly OpenAIRealtimeTool[]
+	vad?: OpenAIRealtimeVadConfig
+	transcription?: OpenAIRealtimeTranscriptionConfig
 	transcriptionModel?: string
 }): string {
+	const vad = options.vad
+	const turnDetection =
+		vad?.mode === 'disabled'
+			? null
+			: vad?.mode === 'semantic_vad'
+				? {
+						type: 'semantic_vad',
+						create_response: true,
+						interrupt_response: vad.interruptOnSpeech ?? true,
+					}
+				: {
+						type: 'server_vad',
+						threshold: vad?.threshold ?? 0.5,
+						silence_duration_ms: vad?.silenceDurationMs ?? 500,
+						prefix_padding_ms: vad?.prefixPaddingMs ?? 300,
+						create_response: true,
+						interrupt_response: vad?.interruptOnSpeech ?? true,
+					}
+	const transcriptionEnabled = options.transcription?.enabled ?? true
+	const transcriptionModel =
+		options.transcription?.model ??
+		options.transcriptionModel ??
+		DEFAULT_REALTIME_TRANSCRIPTION_MODEL
+
 	return JSON.stringify({
 		type: 'session.update',
 		session: {
@@ -62,14 +101,8 @@ export function openaiSessionUpdateFrame(options: {
 			...(options.instructions ? { instructions: options.instructions } : {}),
 			input_audio_format: 'pcm16',
 			output_audio_format: 'pcm16',
-			input_audio_transcription: {
-				model: options.transcriptionModel ?? DEFAULT_REALTIME_TRANSCRIPTION_MODEL,
-			},
-			turn_detection: {
-				type: 'server_vad',
-				create_response: true,
-				interrupt_response: true,
-			},
+			...(transcriptionEnabled ? { input_audio_transcription: { model: transcriptionModel } } : {}),
+			turn_detection: turnDetection,
 			...(options.tools && options.tools.length > 0 ? { tools: options.tools } : {}),
 		},
 	})

@@ -16,7 +16,6 @@ import { z } from 'zod'
 import { assertOrganizationScope, defineOperation, OperationError } from './operation'
 
 const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1'
-const TOKEN_TTL_MS = 5 * 60_000
 
 export const CreateLiveSessionBody = z.object({
 	/** WebRTC SDP offer (e.g. from ESP32 or browser WebRTC) for OpenAI Realtime SDP exchange. */
@@ -158,11 +157,14 @@ export const createLiveSessionOp = defineOperation({
 			throw new OperationError('BAD_REQUEST', `${modelId} cannot be used for live voice.`)
 		}
 
-		if (liveApi === 'google-live') {
+		const ttlMs = def.voice.live.ephemeral.ttlSeconds * 1_000
+		if (liveApi === 'google-live' || !def.voice.live.ephemeral.allowWebRtc) {
 			if (input.sdp) {
 				throw new OperationError(
-					'BAD_REQUEST',
-					'WebRTC SDP exchange is only supported for OpenAI Realtime models. Use hare-websocket transport for Gemini Live.',
+					liveApi === 'google-live' ? 'BAD_REQUEST' : 'FORBIDDEN',
+					liveApi === 'google-live'
+						? 'WebRTC SDP exchange is only supported for OpenAI Realtime models. Use hare-websocket transport for Gemini Live.'
+						: 'Direct WebRTC / ephemeral sessions are disabled for this agent; connect via hare-websocket.',
 				)
 			}
 			if (!ctx.signConnectToken) {
@@ -176,11 +178,11 @@ export const createLiveSessionOp = defineOperation({
 			})
 			return {
 				transport: 'hare-websocket',
-				provider: 'google',
+				provider: liveApi === 'google-live' ? 'google' : 'openai',
 				model: modelId,
 				voice,
 				token: signed.token,
-				expiresAt: Date.now() + TOKEN_TTL_MS,
+				expiresAt: Date.now() + ttlMs,
 				instance: connectInstanceName(input.agentId, ctx.principal.user.id),
 				mode: def.voice.mode,
 			}
@@ -188,12 +190,48 @@ export const createLiveSessionOp = defineOperation({
 
 		const vendorModel = modelId.slice(modelId.indexOf('/') + 1)
 		const baseUrl = normalizeOpenAIBaseUrl(keyState.baseUrl)
-		const instructions = [def.instructions, def.voice.turnInstructions].filter(Boolean).join('\n\n')
+		const baseInstructions = [def.instructions, def.voice.turnInstructions]
+			.filter(Boolean)
+			.join('\n\n')
+		const instructions =
+			def.voice.mode === 'dual'
+				? [baseInstructions, def.voice.live.dual.delegationInstructions]
+						.filter(Boolean)
+						.join('\n\n')
+				: baseInstructions
+		const vad = def.voice.live.vad
+		const turnDetection =
+			vad.mode === 'disabled'
+				? null
+				: vad.mode === 'semantic_vad'
+					? {
+							type: 'semantic_vad',
+							create_response: true,
+							interrupt_response: vad.interruptOnSpeech,
+						}
+					: {
+							type: 'server_vad',
+							threshold: vad.threshold,
+							silence_duration_ms: vad.silenceDurationMs,
+							prefix_padding_ms: vad.prefixPaddingMs,
+							create_response: true,
+							interrupt_response: vad.interruptOnSpeech,
+						}
 		const sessionConfig = {
 			type: 'realtime',
 			model: vendorModel,
 			...(instructions ? { instructions } : {}),
-			audio: { output: { voice } },
+			audio: {
+				...(def.voice.live.transcription.enabled
+					? {
+							input: {
+								transcription: { model: def.voice.live.transcription.model },
+								turn_detection: turnDetection,
+							},
+						}
+					: { input: { turn_detection: turnDetection } }),
+				output: { voice },
+			},
 		}
 		const gwHeaders = cloudflareGatewayHeaders({
 			baseUrl: keyState.baseUrl,

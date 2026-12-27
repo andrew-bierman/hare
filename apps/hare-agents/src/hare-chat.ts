@@ -1498,7 +1498,7 @@ export class HareChat extends VoiceThink<Env> {
 			.join('\n\n')
 		const instructions =
 			mode === 'dual'
-				? `${baseInstructions}\n\nFor complex reasoning, multi-step tasks, or external tools, call ${DELEGATE_TOOL_NAME} and summarize the result concisely in speech.`
+				? [baseInstructions, live.dual.delegationInstructions].filter(Boolean).join('\n\n')
 				: baseInstructions
 		const call: CallMeter = {
 			startedAt: Date.now(),
@@ -1519,6 +1519,8 @@ export class HareChat extends VoiceThink<Env> {
 			leg,
 			connection,
 			tools,
+			vad: live.vad,
+			transcription: live.transcription,
 			connect: this.liveSocketConnect(),
 			onActivity: () => {
 				const active = this.#calls.get(connection.id)
@@ -1529,6 +1531,10 @@ export class HareChat extends VoiceThink<Env> {
 				if (active) this.#touchCall(active)
 				if (mode === 'dual' && name === DELEGATE_TOOL_NAME) {
 					const task = typeof args.task === 'string' ? args.task : JSON.stringify(args)
+					const reasonerSignal = AbortSignal.any([
+						signal,
+						AbortSignal.timeout(live.dual.reasonerTimeoutMs),
+					])
 					let text = ''
 					for await (const delta of streamTurnText((callback) =>
 						this.runTurn({
@@ -1536,7 +1542,7 @@ export class HareChat extends VoiceThink<Env> {
 							input: task,
 							channel: VOICE_CHANNEL,
 							callback,
-							signal,
+							signal: reasonerSignal,
 						}),
 					)) {
 						text += delta

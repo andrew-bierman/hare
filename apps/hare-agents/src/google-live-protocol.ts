@@ -115,6 +115,12 @@ export interface GeminiFunctionDeclaration {
 	parameters?: Record<string, unknown>
 }
 
+export interface GeminiLiveVadConfig {
+	mode: 'server_vad' | 'semantic_vad' | 'disabled'
+	silenceDurationMs: number
+	interruptOnSpeech: boolean
+}
+
 /** The first message on a full-duplex Gemini Live Agent connection. */
 export function liveSetupFrame(options: {
 	/** Vendor model id without the `google/` prefix. */
@@ -122,7 +128,21 @@ export function liveSetupFrame(options: {
 	speaker?: string
 	systemInstruction?: string
 	tools?: readonly GeminiFunctionDeclaration[]
+	vad?: GeminiLiveVadConfig
+	transcriptionEnabled?: boolean
 }): string {
+	const vad = options.vad
+	const realtimeInputConfig = vad
+		? {
+				automaticActivityDetection:
+					vad.mode === 'disabled'
+						? { disabled: true }
+						: { disabled: false, silenceDurationMs: vad.silenceDurationMs },
+				activityHandling: vad.interruptOnSpeech
+					? 'START_OF_ACTIVITY_INTERRUPTS'
+					: 'NO_INTERRUPTION',
+			}
+		: undefined
 	return JSON.stringify({
 		setup: {
 			model: `models/${options.model}`,
@@ -144,7 +164,8 @@ export function liveSetupFrame(options: {
 			...(options.tools && options.tools.length > 0
 				? { tools: [{ functionDeclarations: options.tools }] }
 				: {}),
-			inputAudioTranscription: {},
+			...(realtimeInputConfig ? { realtimeInputConfig } : {}),
+			...(options.transcriptionEnabled !== false ? { inputAudioTranscription: {} } : {}),
 			outputAudioTranscription: {},
 		},
 	})

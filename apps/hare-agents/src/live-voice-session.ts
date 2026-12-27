@@ -53,6 +53,17 @@ export interface LiveVoiceSessionOptions {
 	leg: OwnKeyLeg
 	connection: Connection
 	tools: readonly LiveToolDeclaration[]
+	vad?: {
+		mode: 'server_vad' | 'semantic_vad' | 'disabled'
+		threshold: number
+		silenceDurationMs: number
+		prefixPaddingMs: number
+		interruptOnSpeech: boolean
+	}
+	transcription?: {
+		enabled: boolean
+		model: string
+	}
 	onToolCall: (name: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>
 	onActivity?: () => void
 	onTranscriptCommit?: (role: 'user' | 'assistant', text: string) => void
@@ -201,7 +212,7 @@ export class LiveVoiceSession {
 	}
 
 	#sendInitialSetup(): void {
-		const { api, model, speaker, instructions, tools } = this.#opts
+		const { api, model, speaker, instructions, tools, vad, transcription } = this.#opts
 		if (api === 'google-live') {
 			const declarations: GeminiFunctionDeclaration[] = tools.map((t) => ({
 				name: t.name,
@@ -214,6 +225,16 @@ export class LiveVoiceSession {
 					speaker,
 					systemInstruction: instructions,
 					tools: declarations,
+					...(vad
+						? {
+								vad: {
+									mode: vad.mode,
+									silenceDurationMs: vad.silenceDurationMs,
+									interruptOnSpeech: vad.interruptOnSpeech,
+								},
+							}
+						: {}),
+					...(transcription ? { transcriptionEnabled: transcription.enabled } : {}),
 				}),
 			)
 			return
@@ -229,6 +250,8 @@ export class LiveVoiceSession {
 				voice: speaker,
 				instructions,
 				tools: openaiTools,
+				...(vad ? { vad } : {}),
+				...(transcription ? { transcription } : {}),
 			}),
 		)
 	}

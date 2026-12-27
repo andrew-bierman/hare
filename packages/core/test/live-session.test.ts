@@ -18,6 +18,7 @@ async function seed(options: {
 	voiceEnabled?: boolean
 	orgVoiceEnabled?: boolean
 	provider?: 'openai' | 'google' | null
+	allowWebRtc?: boolean
 }) {
 	const id = crypto.randomUUID()
 	const [userId, orgId, agentId, versionId] = [
@@ -63,6 +64,9 @@ async function seed(options: {
 				live: {
 					model: options.liveModel ?? 'openai/gpt-realtime',
 					speaker: 'alloy',
+					ephemeral: {
+						allowWebRtc: options.allowWebRtc ?? true,
+					},
 				},
 			},
 		},
@@ -215,5 +219,33 @@ describe('POST /agents/:agentId/live/session', () => {
 			}),
 		)
 		expect(res2.status).toBe(403)
+	})
+
+	it('forces hare-websocket and refuses SDP when ephemeral.allowWebRtc is false', async () => {
+		const { userId, orgId, agentId } = await seed({
+			voiceMode: 'live',
+			liveModel: 'openai/gpt-realtime',
+			provider: 'openai',
+			allowWebRtc: false,
+		})
+		const api = makeApi({ userId, orgId })
+		const wsRes = await api.fetch(
+			new Request(`http://localhost/api/v1/agents/${agentId}/live/session`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({}),
+			}),
+		)
+		expect(wsRes.status).toBe(200)
+		expect(((await wsRes.json()) as Record<string, unknown>).transport).toBe('hare-websocket')
+
+		const sdpRes = await api.fetch(
+			new Request(`http://localhost/api/v1/agents/${agentId}/live/session`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ sdp: 'v=0\r\ns=offer' }),
+			}),
+		)
+		expect(sdpRes.status).toBe(403)
 	})
 })

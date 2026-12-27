@@ -16,6 +16,7 @@ import {
 	parseKeyterms,
 } from '@/lib/voice-keyterms'
 import type { OrgByok } from '@/lib/byok'
+import { LiveVoiceAdvancedFields, LiveVoiceFields } from './live-voice-fields'
 import { VoiceModelField } from './model-pickers'
 import type { RenderAdvancedGroup, SettingsForm } from './settings-form'
 
@@ -50,24 +51,32 @@ export function VoiceSection({
 				advancedGroup({
 					group: 'voice',
 					children: (
-						<>
-							<form.AppField name="voice.plainSpeech">
-								{(f) => (
-									<f.SwitchField
-										label="Plain speech"
-										hint="Strip markdown and emoji before speaking."
-									/>
-								)}
-							</form.AppField>
-							<form.AppField name="voice.minTranscriptChars">
-								{(f) => (
-									<f.NumberField
-										label="Shortest transcript (characters)"
-										hint="Shorter utterances are ignored as noise."
-									/>
-								)}
-							</form.AppField>
-						</>
+						<form.Subscribe selector={(s) => s.values.voice.mode}>
+							{(voiceMode) =>
+								voiceMode === 'pipeline' ? (
+									<>
+										<form.AppField name="voice.plainSpeech">
+											{(f) => (
+												<f.SwitchField
+													label="Plain speech"
+													hint="Strip markdown and emoji before speaking."
+												/>
+											)}
+										</form.AppField>
+										<form.AppField name="voice.minTranscriptChars">
+											{(f) => (
+												<f.NumberField
+													label="Shortest transcript (characters)"
+													hint="Shorter utterances are ignored as noise."
+												/>
+											)}
+										</form.AppField>
+									</>
+								) : (
+									<LiveVoiceAdvancedFields form={form} />
+								)
+							}
+						</form.Subscribe>
 					),
 				})
 			}
@@ -149,55 +158,14 @@ export function VoiceSection({
 							</form.Field>
 						</>
 					) : (
-						<>
-							<form.Field name="voice.live.model">
-								{(field) => (
-									<VoiceModelField
-										label="Live voice model"
-										kind="live"
-										value={field.state.value}
-										models={[]}
-										byokModels={options.byok.live}
-										byok={byok}
-										onChange={(id) => {
-											field.handleChange(id as AgentDefinition['voice']['live']['model'])
-											const speakers = speakersOf(id)
-											if (speakers && !speakers.includes(form.getFieldValue('voice.live.speaker')))
-												form.setFieldValue('voice.live.speaker', speakers[0] ?? '')
-										}}
-									/>
-								)}
-							</form.Field>
-							<form.Subscribe selector={(s) => s.values.voice.live.model}>
-								{(liveModel) => (
-									<form.AppField name="voice.live.speaker">
-										{(f) => {
-											const speakers = speakersOf(liveModel)
-											return speakers ? (
-												<f.SelectField
-													label="Live speaker"
-													options={speakers.map((s) => ({
-														value: s,
-														label: s.charAt(0).toUpperCase() + s.slice(1),
-													}))}
-												/>
-											) : (
-												<f.TextField
-													label="Live speaker"
-													hint="The voice name as the live model's provider spells it."
-												/>
-											)
-										}}
-									</form.AppField>
-								)}
-							</form.Subscribe>
-							{voiceMode === 'dual' && (
-								<FieldDescription>
-									Dual-Model Live pairs this realtime voice model for speech and barge-in with your
-									agent&apos;s primary chat model for reasoning and tools.
-								</FieldDescription>
-							)}
-						</>
+						<LiveVoiceFields
+							form={form}
+							voiceMode={voiceMode}
+							compact={compact}
+							options={options}
+							byok={byok}
+							speakersOf={speakersOf}
+						/>
 					)
 				}
 			</form.Subscribe>

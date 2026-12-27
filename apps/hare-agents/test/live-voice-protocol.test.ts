@@ -25,6 +25,8 @@ describe('google-live full-duplex protocol', () => {
 				speaker: 'Aoede',
 				systemInstruction: 'Be concise.',
 				tools: [{ name: 'lookup', description: 'Look up', parameters: { type: 'object' } }],
+				vad: { mode: 'disabled', silenceDurationMs: 750, interruptOnSpeech: false },
+				transcriptionEnabled: false,
 			}),
 		)
 		expect(parsed.setup.model).toBe('models/gemini-2.5-flash-native-audio-preview-12-2025')
@@ -40,6 +42,11 @@ describe('google-live full-duplex protocol', () => {
 				],
 			},
 		])
+		expect(parsed.setup.realtimeInputConfig).toEqual({
+			automaticActivityDetection: { disabled: true },
+			activityHandling: 'NO_INTERRUPTION',
+		})
+		expect(parsed.setup.inputAudioTranscription).toBeUndefined()
 	})
 
 	it('builds clientTextFrame and toolResponseFrame', () => {
@@ -112,11 +119,21 @@ describe('openai-live protocol', () => {
 				voice: 'alloy',
 				instructions: 'Help.',
 				tools: [{ type: 'function', name: 'ping', parameters: { type: 'object' } }],
+				vad: {
+					mode: 'semantic_vad',
+					interruptOnSpeech: false,
+				},
+				transcription: { enabled: false },
 			}),
 		)
 		expect(update.type).toBe('session.update')
 		expect(update.session.voice).toBe('alloy')
-		expect(update.session.turn_detection.type).toBe('server_vad')
+		expect(update.session.turn_detection).toEqual({
+			type: 'semantic_vad',
+			create_response: true,
+			interrupt_response: false,
+		})
+		expect(update.session.input_audio_transcription).toBeUndefined()
 
 		const audioFrame = JSON.parse(openaiAudioAppendFrame(new Int16Array([10, 20]).buffer))
 		expect(audioFrame.type).toBe('input_audio_buffer.append')
