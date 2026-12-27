@@ -47,35 +47,26 @@ struct AgentSettingsView: View {
 			}
 			.navigationTitle("\(agent.name) Settings")
 			.toolbar {
-				ToolbarItem(placement: .cancellationAction) {
-					Button("Done") {
-						if model?.isDirty == true { confirmsDiscard = true } else { finish() }
-					}
-					.disabled(model?.isSaving == true)
-				}
-				ToolbarItem(placement: .primaryAction) {
-					Menu("More", systemImage: "ellipsis.circle") {
-						Button("Your Memory", systemImage: "brain") { showsMemory = true }
-						if session?.mcpServers.isEmpty == false {
-							Button("Connected Apps", systemImage: "powerplug") { showsConnectedApps = true }
-						}
-						if let model, model.canEdit {
-							Button("Browse MCP Catalog", systemImage: "books.vertical") {
-								showsMcpCatalog = true
-							}
-							Button("Discard Changes", systemImage: "arrow.uturn.backward", role: .destructive) {
-								model.discard()
-							}
-							.disabled(!model.isDirty || model.isSaving)
-						}
+				if !isMacInspector {
+					ToolbarItem(placement: .cancellationAction) { doneButton }
+					ToolbarItem(placement: .primaryAction) { moreMenu }
+					if let model, model.canEdit {
+						ToolbarItem(placement: .confirmationAction) { saveButton(model) }
 					}
 				}
-				if let model, model.canEdit {
-					ToolbarItem(placement: .confirmationAction) {
-						Button("Save") { Task { await save(model) } }
-							.disabled(!model.canSave)
-							.keyboardShortcut("s")
+			}
+			// The window toolbar is above the inspector's divider, which takes the clicks of a button it
+			// crosses, so a Mac inspector keeps its buttons at its own foot.
+			.safeAreaInset(edge: .bottom, spacing: 0) {
+				if isMacInspector {
+					HStack {
+						doneButton
+						Spacer()
+						moreMenu.fixedSize()
+						if let model, model.canEdit { saveButton(model) }
 					}
+					.padding(12)
+					.background(.bar)
 				}
 			}
 			.interactiveDismissDisabled(model?.isDirty == true)
@@ -111,6 +102,45 @@ struct AgentSettingsView: View {
 			noOrg = model == nil
 			await model?.load()
 		}
+	}
+
+	private var isMacInspector: Bool {
+		#if os(macOS)
+			close != nil
+		#else
+			false
+		#endif
+	}
+
+	private var doneButton: some View {
+		Button("Done") {
+			if model?.isDirty == true { confirmsDiscard = true } else { finish() }
+		}
+		.disabled(model?.isSaving == true)
+	}
+
+	private var moreMenu: some View {
+		Menu("More", systemImage: "ellipsis.circle") {
+			Button("Your Memory", systemImage: "brain") { showsMemory = true }
+			if session?.mcpServers.isEmpty == false {
+				Button("Connected Apps", systemImage: "powerplug") { showsConnectedApps = true }
+			}
+			if let model, model.canEdit {
+				Button("Browse MCP Catalog", systemImage: "books.vertical") {
+					showsMcpCatalog = true
+				}
+				Button("Discard Changes", systemImage: "arrow.uturn.backward", role: .destructive) {
+					model.discard()
+				}
+				.disabled(!model.isDirty || model.isSaving)
+			}
+		}
+	}
+
+	private func saveButton(_ model: SpecSettingsModel) -> some View {
+		Button("Save") { Task { await save(model) } }
+			.disabled(!model.canSave)
+			.keyboardShortcut("s")
 	}
 
 	private func finish() {

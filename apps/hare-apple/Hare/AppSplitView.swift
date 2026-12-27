@@ -51,7 +51,8 @@ struct AppSplitView: View {
 					AgentsList(selection: $model.selectedAgentID)
 				}
 			}
-			.navigationSplitViewColumnWidth(min: 280, ideal: 340)
+			// Narrow enough that the sidebar, list, chat and settings fit a 1024pt display.
+			.navigationSplitViewColumnWidth(min: 240, ideal: 280)
 		} detail: {
 			NavigationStack {
 				AgentChatDetail(agent: model.selectedAgent)

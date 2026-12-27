@@ -1,8 +1,9 @@
 import XCTest
 
-/// Regular-width (iPad/Mac/folded-out) layouts: readable-measure caps, the two-column Connected Apps grid and
+/// Regular-width iOS (iPad/folded-out) layouts: readable-measure caps, the two-column Connected Apps grid and
 /// the org pages must keep every section and action reachable. Compact iPhone behavior stays covered by the
-/// other UI test files, which skip on regular width.
+/// other UI test files, which skip on regular width. These read iOS navigation bars, which a Mac doesn't
+/// have; `SplitViewUITests` covers the Mac.
 final class AdaptiveLayoutUITests: XCTestCase {
 	private static let consented = ["-HareAIDataSharingAcknowledged", "YES"]
 
@@ -10,8 +11,9 @@ final class AdaptiveLayoutUITests: XCTestCase {
 	func testRegularWidthHomeKeepsEverySectionOfTheFeed() throws {
 		let app = launchSignedInApp(extraArguments: ["-HareStubActivity", "sample"])
 		defer { app.terminate() }
-		try skipUnlessRegularWidth(app)
+		try skipUnlessWideIOS(app)
 
+		revealSidebar(in: app)
 		sidebarItem("Home", in: app).tap()
 		XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10))
 		let firstRun = app.staticTexts["Running Now"].firstMatch
@@ -32,8 +34,9 @@ final class AdaptiveLayoutUITests: XCTestCase {
 	func testRegularWidthOrgPagesKeepTheirNativeContent() throws {
 		let app = launchSignedInApp()
 		defer { app.terminate() }
-		try skipUnlessRegularWidth(app)
+		try skipUnlessWideIOS(app)
 
+		revealSidebar(in: app)
 		sidebarItem("Members", in: app).tap()
 		XCTAssertTrue(
 			app.navigationBars["Members"].waitForExistence(timeout: 8),
@@ -59,7 +62,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
 	func testRegularWidthConnectedAppsShowsEveryStateAndAction() throws {
 		let app = launchSignedInApp(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
 		defer { app.terminate() }
-		try skipUnlessRegularWidth(app)
+		try skipUnlessWideIOS(app)
 
 		sidebarItem("Agents", in: app).tap()
 		openAgentChat(named: "Assistant", in: app)
@@ -90,7 +93,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
 	func testRegularWidthAgentSettingsKeepTheirPagesAndControls() throws {
 		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }
-		try skipUnlessRegularWidth(app)
+		try skipUnlessWideIOS(app)
 
 		sidebarItem("Agents", in: app).tap()
 		openAgentChat(named: "Assistant", in: app)
@@ -126,7 +129,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
 	func testRegularWidthUsesSingleSidebarWithoutNestedSplitView() throws {
 		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }
-		try skipUnlessRegularWidth(app)
+		try skipUnlessWideIOS(app)
 
 		sidebarItem("Home", in: app).tap()
 		XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 8))
@@ -142,4 +145,13 @@ final class AdaptiveLayoutUITests: XCTestCase {
 		XCTAssertTrue(app.navigationBars["Agents"].waitForExistence(timeout: 8), "Back should return to Agents")
 		XCTAssertTrue(sidebarItem("Home", in: app, timeout: 5).exists, "The single TabView sidebar should stay available")
 	}
+}
+
+@MainActor
+private func skipUnlessWideIOS(_ app: XCUIApplication) throws {
+	#if os(macOS)
+		throw XCTSkip("Reads iOS navigation bars; SplitViewUITests opens these pages on the Mac.")
+	#else
+		try skipUnlessRegularWidth(app)
+	#endif
 }

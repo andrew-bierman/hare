@@ -177,6 +177,23 @@ final class AgentSettingsUITests: XCTestCase {
 	}
 
 	@MainActor
+	func testMcpCatalogOpensFromSettings() throws {
+		let app = launchSignedInApp(extraArguments: Self.consented)
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentSettings(for: "Assistant", in: app)
+		let more = app.navigationBars["Assistant Settings"].buttons["More"]
+		XCTAssertTrue(more.waitForExistence(timeout: 8), "Settings should have a More menu")
+		more.tap()
+		menuItemLabeled("Browse MCP Catalog", in: app, timeout: 8).tap()
+		XCTAssertTrue(
+			app.navigationBars["MCP Catalog"].waitForExistence(timeout: 8),
+			"The catalog should open from settings")
+	}
+
+	@MainActor
 	func testMemorySavesFromChatSettings() throws {
 		let app = launchSignedInApp(extraArguments: Self.consented)
 		defer { app.terminate() }

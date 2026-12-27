@@ -8,7 +8,7 @@ One stock SwiftUI app for iPhone, iPad and Mac, with small Watch and TV apps bes
 
 **Never** pin a custom header, banner, notice or status bar outside the `ScrollView`, `List` or `Form`. That rules out
 a `VStack` sibling above or below it, `.safeAreaInset(edge: .top)`, a `.background(.bar)` strip and a
-`pinnedViews` header. The only bottom insets are the chat composer and the call controls.
+`pinnedViews` header. The only bottom insets are the chat composer, the call controls and the Mac inspector's settings buttons.
 
 | To show | Use |
 | --- | --- |
@@ -27,10 +27,10 @@ a `VStack` sibling above or below it, `.safeAreaInset(edge: .top)`, a `.backgrou
 Choose layout from the current size classes, the width proposed to the view and Dynamic Type. Never branch on a
 device model, orientation, fixed screen size or global screen bounds. The shell keeps one container across compact
 and wide layouts: `AppTabView` uses `TabView` with `.sidebarAdaptable` on iOS (three tabs on compact iPhone, a
-sidebar with Members and Usage at regular width), Home and Agents use `AgentSplitView` (`NavigationSplitView` with
-the list beside the chat on wide displays), and the Mac uses `AppSplitView`. Preserve selection and navigation state
-when the width class changes across a fold, rotation or Split View; `.defaultTabBarPlacement(.sidebar)` needs
-`#available(iOS 27.0, *)` guarded with `#if compiler(>=6.4)` for Xcode 26 compatibility.
+sidebar with Members and Usage at regular width), each tab owning one `NavigationStack` that pushes the chat, and
+the Mac uses `AppSplitView`. Preserve selection and navigation state when the width class changes across a fold,
+rotation or Split View; `.defaultTabBarPlacement(.sidebar)` needs `#available(iOS 27.0, *)` guarded with
+`#if compiler(>=6.4)` for Xcode 26 compatibility.
 
 - Shared layout math lives in `HareKit`: `makeLayoutMetrics(width:widthClass:isAccessibilitySize:)` returns a
   readable `contentWidth` (700pt cap), row-major `columnCount` / `columnWidth` and `usesSplitLayout`. Feed it the
@@ -41,15 +41,18 @@ when the width class changes across a fold, rotation or Split View; `.defaultTab
   settings and Memory do. Connected Apps reflows its server rows into a two-column `LazyVGrid` on wide displays
   (using a 280pt minimum column width inside the list's row insets). Keep
   interactive state and selection above any grid or `AnyLayout` branch, and keep stable `ForEach` identity.
+- On iOS, agent settings open in a sheet. The Mac uses `.inspector` and keeps the settings' buttons at its foot: the
+  window toolbar lies over the inspector's divider, which takes the clicks of a button it crosses.
 - Compact iPhone keeps the same single-column flows and navigation as before; don't require a wide screen to reach
   a page or action.
 - Safe areas around folds, camera regions and rounded corners are asymmetric: let standard containers and
   directional safe areas place content and controls. Don't read `GeometryProxy.safeAreaInsets`, subtract or
   re-apply insets, or add `.ignoresSafeArea()` to lists and forms. The shell and stock bars own the insets. The ban
   on pinning headers, banners and notices outside scroll content still applies.
-- UI tests keep compact flows green on iPhone and cover regular width in `AdaptiveLayoutUITests` (sidebar items
-  may surface as buttons, cells or static text; use `sidebarItem(_:in:)`). SwiftUI/Xcode are not available on
-  Linux, so `HareKit` unit tests cover the layout math.
+- UI tests keep compact flows green on iPhone and cover regular width in `SplitViewUITests` (iPad and Mac) and
+  `AdaptiveLayoutUITests` (iPad). Sidebar items may surface as buttons, cells or static text; use
+  `sidebarItem(_:in:)`. PRs skip the macOS jobs, so start `ci.yml` by hand to run them on a branch.
+  SwiftUI/Xcode are not available on Linux, so `HareKit` unit tests cover the layout math.
 
 ## Watch, TV and CarPlay
 

@@ -38,13 +38,17 @@ struct ChatView: View {
 			consentPresentingContent
 				.inspector(isPresented: $showsSettings) {
 					AgentSettingsView(agent: agent, session: session) { showsSettings = false }
-						.inspectorColumnWidth(min: 320, ideal: 380, max: 520)
+						.inspectorColumnWidth(min: 280, ideal: 340, max: 520)
 				}
 		#endif
 	}
 
 	private var consentPresentingContent: some View {
 		chatContent
+			#if os(macOS)
+				// Open settings must not squeeze the message field shut.
+				.frame(minWidth: 240)
+			#endif
 			.sheet(isPresented: $showsAIConsent) {
 				AIDataSharingConsentSheet(
 					privacyURL: model.webURL.appending(path: "privacy"),
@@ -247,7 +251,10 @@ private struct ChatThread: View {
 			}
 			.padding(.horizontal)
 			.padding(.bottom, 12)
-			.scrollTargetLayout()
+			// Only once scrolled up, to hold the place while earlier messages load above. With scroll
+			// targets on, an iPad draws a short thread blank after a send. A drag alone ends following,
+			// and a short thread is always near the bottom, so both are checked.
+			.scrollTargetLayout(isEnabled: !following && !isNearBottom)
 			.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 			.frame(maxWidth: .infinity)
 		}
@@ -270,13 +277,13 @@ private struct ChatThread: View {
 			}
 		}
 		.onChange(of: shown.last?.id) { previous, id in
-			guard let id else { return }
+			guard id != nil else { return }
 			// The thread just loaded, or the member sent a message.
 			if previous == nil || shown.last?.role == .user {
 				following = true
 			}
 			if following {
-				scrollPosition.scrollTo(id: id, anchor: .bottom)
+				scrollPosition.scrollTo(edge: .bottom)
 			}
 		}
 		// A failure or notice appears below the last message, so keep it in view too.

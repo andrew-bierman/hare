@@ -38,9 +38,7 @@ a field it doesn't know stays where the server put it and a save sends the whole
 Layout follows the width SwiftUI proposes and the current size classes, never device checks, orientation or global
 screen bounds. On iOS, `AppTabView` uses `TabView` with `.sidebarAdaptable` so compact iPhone keeps its Home, Agents
 and Account tabs while iPad and a wide or unfolded Duo show a sidebar that also lists Members and Usage. Home and
-Agents sit in `AgentSplitView`, a `NavigationSplitView` that collapses to a single pushed column on compact width
-and shows the list beside the chat on regular width; the Mac uses `AppSplitView`. Folding to compact returns to
-the list and unfolding restores the selected chat.
+Agents each own a `NavigationStack` that pushes the chat; the Mac uses `AppSplitView`.
 
 `HareKit`'s `AdaptiveLayoutMetrics` / `makeLayoutMetrics(width:widthClass:isAccessibilitySize:)` holds the shared
 layout math, with unit tests in `HareKit/Tests/HareKitTests/AdaptiveLayoutMetricsTests.swift`. Long lists, forms
@@ -78,8 +76,15 @@ or iPad.
   stopping, retrying and approvals need another device.
 - **HareTV** is a read-only monitor: a card per agent with its live state, and a transcript to read from the couch.
 
-Neither ships yet. HareWatch is not embedded in the iOS app, so the iOS archive and its signing are unchanged, and
-HareTV has no layered app icon, which App Store Connect requires.
+The iOS app contains HareWatch, so a TestFlight build installs both; the Mac app does not
+(`scripts/check-watch-embedded.sh`, run in CI). HareTV has its layered icon and top shelf images, made from the iOS
+icon by `scripts/make-tv-icon.py`. What is left is done in App Store Connect by the account owner:
+
+- **Watch:** nothing to create, since it ships inside the iOS app. Add watch screenshots before App Store review. The
+  first archive needs the App ID `com.biermancollective.hare.watchkitapp`, which cloud-managed signing registers if
+  the API key has the Admin role.
+- **TV:** add the tvOS platform to the Hare app record, then archive the `HareTV` scheme. The TestFlight workflow
+  does not upload it yet.
 
 ## CarPlay (off by default)
 
@@ -121,8 +126,9 @@ xcodebuild -project Hare.xcodeproj -scheme HareTV -jobs 3 -derivedDataPath ~/.ca
   -destination 'generic/platform=tvOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
-`HareUITests` launches the Debug build on sample data with `-HareStubData YES`; CI runs it on an iPhone simulator,
-and `AdaptiveLayoutUITests` covers the regular-width sidebar/Duo layout on an iPad, Mac or wide simulator.
+`HareUITests` launches the Debug build on sample data with `-HareStubData YES`; CI runs it on an iPhone
+simulator, an iPad simulator and the Mac. A test for the other layout skips itself: `SplitViewUITests` covers
+regular width on the iPad and the Mac, and `AdaptiveLayoutUITests` the iPad's wide pages.
 Add `-HareStubMcpServers YES` for connected apps in each state, `-HareStubThread YES` for a sample thread,
 `-HareStubDeleteAccountFails YES` to have account deletion refused, `-HareStubFirstReplyFails YES` to have the first
 reply fail, or `-HareStubActivity sample` for a busy week on Home (`unsupported` acts as a server without the activity

@@ -170,6 +170,9 @@ final class NavigationUITests: XCTestCase {
 	func testSplitViewSidebarSelectsAgentAndHome() throws {
 		let app = launchSignedInApp(extraArguments: ["-HareAIDataSharingAcknowledged", "YES"])
 		defer { app.terminate() }
+		#if os(macOS)
+			throw XCTSkip("Reads iOS navigation bars; SplitViewUITests covers the Mac sidebar.")
+		#endif
 		try skipUnlessRegularWidth(app)
 
 		let header = app.descendants(matching: .any)
