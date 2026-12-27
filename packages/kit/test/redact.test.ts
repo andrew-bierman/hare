@@ -30,6 +30,17 @@ describe('redact', () => {
 		expect(redact(json, [secret])).toBe(JSON.stringify({ value: REDACTED }))
 	})
 
+	it('masks a whole value when a shorter configured value is part of it, in either order', () => {
+		const short = 'tok-abc123'
+		const long = `${short}-private-tail`
+		for (const secrets of [
+			[short, long],
+			[long, short],
+		]) {
+			expect(redact(`a ${long} b ${short}`, secrets)).toBe(`a ${REDACTED} b ${REDACTED}`)
+		}
+	})
+
 	it('ignores missing and very short configured values and leaves plain text alone', () => {
 		const text = 'The build on main failed at step 3.'
 		expect(redact(text, [undefined, '', 'a'])).toBe(text)

@@ -68,6 +68,23 @@ describe('probeProviderKey', () => {
 		}
 	})
 
+	it('reports a key Google answers with HTTP 400 as invalid, but not every bad request', async () => {
+		const ask = (reason: string) =>
+			probeProviderKey({
+				provider: 'google',
+				apiKey: KEY,
+				baseUrl: null,
+				fetch: provider(() =>
+					Response.json({ error: { code: 400, details: [{ reason }] } }, { status: 400 }),
+				).fetch,
+			})
+		expect(await ask('API_KEY_INVALID')).toEqual({
+			status: 'invalid',
+			detail: 'generativelanguage.googleapis.com refused the key (HTTP 400).',
+		})
+		expect(await ask('SOMETHING_ELSE')).toEqual({ status: 'valid' })
+	})
+
 	it('reports a provider that fails, redirects or never answers as unreachable', async () => {
 		const ask = (fetchStub: ProviderFetch, baseUrl: string | null = 'https://gw.acme.dev/v1') =>
 			probeProviderKey({ provider: 'acme', apiKey: KEY, baseUrl, fetch: fetchStub })
@@ -248,6 +265,22 @@ describe('listProviderModels', () => {
 			body: { data: [{ id: 'writer-1', display_name: 'Writer 1' }] },
 		})
 		expect(anthropic.models).toEqual([{ id: 'anthropic/writer-1', label: 'Writer 1' }])
+	})
+
+	it('keeps a model whose optional fields are null or blank', async () => {
+		const result = await list({
+			body: {
+				models: null,
+				data: [
+					{ id: 'acme/one', name: null, display_name: null, supportedGenerationMethods: null },
+					{ id: 'acme/two', display_name: '' },
+				],
+			},
+		})
+		expect(result.models).toEqual([
+			{ id: 'cfgateway/acme/one', label: 'acme/one' },
+			{ id: 'cfgateway/acme/two', label: 'acme/two' },
+		])
 	})
 
 	it('returns no models and says why when there is no list to read', async () => {

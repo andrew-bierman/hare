@@ -54,9 +54,12 @@ const MIN_SECRET_LENGTH = 6
 
 export function redact(text: string, secrets: readonly (string | undefined)[] = []) {
 	let out = text
-	for (const secret of secrets) {
-		const value = secret?.trim()
-		if (!value || value.length < MIN_SECRET_LENGTH) continue
+	// Longest first: masking a value that is part of a longer one would leave the rest of the longer one readable.
+	const values = secrets
+		.map((secret) => secret?.trim() ?? '')
+		.filter((value) => value.length >= MIN_SECRET_LENGTH)
+		.sort((a, b) => b.length - a.length)
+	for (const value of values) {
 		// The value as written, and as it appears inside a JSON string.
 		for (const form of new Set([value, JSON.stringify(value).slice(1, -1)])) {
 			out = out.split(form).join(REDACTED)

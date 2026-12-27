@@ -328,6 +328,20 @@ describe('AI Gateway catalog', () => {
 		})
 	})
 
+	it('leaves a model with a blank price unpriced instead of free', () => {
+		const parsed = parseGatewayCatalog([
+			{ id: 'acme/blank-token', pricing: { prompt: '', completion: ' ' }, context_length: '' },
+			{ id: 'acme/blank-million', pricing: { input: '', output: '' } },
+			{ id: 'acme/zero', pricing: { input: '0', output: 0 } },
+		])
+		expect(parsed.map((m) => m.price)).toEqual([
+			null,
+			null,
+			{ input: 0, cachedInput: 0, output: 0, cacheWrite: null },
+		])
+		expect(parsed[0]?.contextWindow).toBeNull()
+	})
+
 	it('refuses blank or default gateway ids and calls the named gateway endpoint', async () => {
 		await expect(
 			fetchGatewayCatalog({ accountId: 'acc', apiToken: 'tok', gatewayId: 'default' }),
