@@ -23,6 +23,16 @@ public enum HareLaunch {
 		return APIClient(baseURL: baseURL)
 	}
 
+	/// Persistent cache scoped by `baseURL`, disabled when running with `-HareStubData YES`.
+	public static var cache: any LocalCache {
+		#if DEBUG
+			if UserDefaults.standard.bool(forKey: "HareStubData") {
+				return NoOpLocalCache()
+			}
+		#endif
+		return DiskLocalCache(baseURL: baseURL)
+	}
+
 	/// hare-web's origin. Override with the `HARE_BASE_URL` environment variable (Xcode scheme) or user
 	/// default to sign in against a local hare-web; it must equal that server's `BETTER_AUTH_URL`.
 	public static var baseURL: URL {
