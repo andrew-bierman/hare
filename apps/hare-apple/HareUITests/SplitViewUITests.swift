@@ -118,7 +118,8 @@ final class SplitViewUITests: XCTestCase {
 
 		// Looked up by name: a Mac has numeric values, and XCTest hangs when a CONTAINS predicate meets one.
 		let reply = app.descendants(matching: .any)["Hello from the stub agent."].firstMatch
-		XCTAssertTrue(reply.waitForExistence(timeout: 10), "The reply should arrive in the thread")
+		XCTAssertTrue(
+			reply.waitForExistence(timeout: 10), "The reply should arrive in the thread\n\(app.debugDescription)")
 		#if os(macOS)
 			XCTAssertTrue(agentRow("Notes", in: app).exists, "The agent list should stay beside the chat")
 		#endif
