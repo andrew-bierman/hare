@@ -214,7 +214,10 @@ class UtteranceSession implements TranscriberSession {
 		if (!this.#speaking) return
 		const audio = wavFile(this.#chunks)
 		this.#reset()
-		this.#queue = this.#queue.then(() => this.#emit(audio))
+		// A handler that throws must not leave the queue rejected, which would skip every later utterance.
+		this.#queue = this.#queue
+			.then(() => this.#emit(audio))
+			.catch((error: unknown) => console.error(`${this.#label}: a handler failed`, error))
 	}
 
 	async #emit(audio: Uint8Array): Promise<void> {

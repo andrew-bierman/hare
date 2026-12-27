@@ -107,6 +107,28 @@ describe('UtteranceSTT', () => {
 		expect(JSON.stringify([events, log.mock.calls])).not.toContain(KEY)
 	})
 
+	it('keeps transcribing after a handler throws on an utterance', async () => {
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const heard: string[] = []
+		const model = {
+			provider: 'openai.transcription',
+			doGenerate: async () => ({ text: `utterance ${heard.length + 1}` }),
+		} as unknown as TranscriptionModelV4
+		const live = new UtteranceSTT({ modelId: 'openai/whisper-1', model }).createSession({
+			onUtterance: (text) => {
+				heard.push(text)
+				if (heard.length === 1) throw new Error('handler failed')
+			},
+		})
+		for (let i = 0; i < 2; i++) {
+			for (let j = 0; j < 5; j++) live.feed(audio(SPEECH))
+			for (let j = 0; j < 7; j++) live.feed(audio(SILENCE))
+			await vi.advanceTimersByTimeAsync(0)
+		}
+		expect(heard).toEqual(['utterance 1', 'utterance 2'])
+		expect(log).toHaveBeenCalled()
+	})
+
 	it('says nothing after it is closed', async () => {
 		const { live, feed, events, settle } = session(async () => 'late')
 		feed(SPEECH, 5)
