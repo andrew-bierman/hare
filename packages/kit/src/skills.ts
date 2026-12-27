@@ -49,11 +49,10 @@ export interface ParsedSkillInvocation {
 export function normalizeSkillSlug(raw: string): string {
 	return raw
 		.trim()
-		.replace(/^\/+/, '')
 		.toLowerCase()
-		.replace(/[^a-z0-9-]+/g, '-')
-		.replace(/-{2,}/g, '-')
-		.replace(/^-+|-+$/g, '')
+		.split(/[^a-z0-9]+/)
+		.filter(Boolean)
+		.join('-')
 }
 
 export function isValidSkillSlug(slug: string): boolean {
