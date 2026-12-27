@@ -1,0 +1,29 @@
+// `GET /api/v1/openapi/search` reads `includeSchemas` from the query string, where booleans are text.
+import { describe, expect, it } from 'vitest'
+import { createApi } from '../src'
+
+const api = createApi({ db: {} as never, principal: async () => null })
+
+async function search(query: string) {
+	const res = await api.handle(new Request(`https://hare.test/api/v1/openapi/search?${query}`))
+	expect(res.status).toBe(200)
+	return (await res.json()) as {
+		endpoints: Array<{ requestBodySchema: unknown; responseSchema: unknown }>
+	}
+}
+
+describe('openapi search query booleans', () => {
+	it('leaves schemas out for includeSchemas=false', async () => {
+		const { endpoints } = await search('query=provider-keys&includeSchemas=false')
+		expect(endpoints.length).toBeGreaterThan(0)
+		for (const endpoint of endpoints) {
+			expect(endpoint.requestBodySchema).toBeNull()
+			expect(endpoint.responseSchema).toBeNull()
+		}
+	})
+
+	it('includes schemas for includeSchemas=true', async () => {
+		const { endpoints } = await search('query=provider-keys&includeSchemas=true')
+		expect(endpoints.some((e) => e.responseSchema !== null)).toBe(true)
+	})
+})

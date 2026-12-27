@@ -245,6 +245,68 @@ describe('offeredModels', () => {
 			}),
 		).toMatch(/stt/i)
 	})
+
+	it('allows custom/BYOK voice models with any non-empty speaker while still rejecting invalid IDs', async () => {
+		const now = new Date('2026-12-20T00:00:00.000Z')
+		expect(
+			await validateVoiceConfig({
+				db,
+				sttModel: 'openai/whisper-1',
+				ttsModel: 'openai/gpt-4o-mini-tts',
+				ttsSpeaker: 'marin',
+				now,
+			}),
+		).toBeNull()
+		expect(
+			await validateVoiceConfig({
+				db,
+				sttModel: 'myproxy/faster-whisper',
+				ttsModel: 'cfgateway/openai/gpt-4o-mini-tts',
+				ttsSpeaker: 'custom-voice-1',
+				now,
+			}),
+		).toBeNull()
+
+		// Custom TTS model still requires a non-empty speaker
+		expect(
+			await validateVoiceConfig({
+				db,
+				sttModel: 'openai/whisper-1',
+				ttsModel: 'openai/gpt-4o-mini-tts',
+				ttsSpeaker: '   ',
+				now,
+			}),
+		).toMatch(/speaker/i)
+
+		// Invalid non-@cf/ model IDs are rejected
+		expect(
+			await validateVoiceConfig({
+				db,
+				sttModel: 'not-a-model',
+				ttsModel: 'openai/gpt-4o-mini-tts',
+				ttsSpeaker: 'marin',
+				now,
+			}),
+		).toMatch(/stt/i)
+		expect(
+			await validateVoiceConfig({
+				db,
+				sttModel: 'openai/whisper-1',
+				ttsModel: 'dynamic/tts',
+				ttsSpeaker: 'marin',
+				now,
+			}),
+		).toMatch(/tts/i)
+		expect(
+			await validateVoiceConfig({
+				db,
+				sttModel: '',
+				ttsModel: 'openai/gpt-4o-mini-tts',
+				ttsSpeaker: 'marin',
+				now,
+			}),
+		).toMatch(/stt/i)
+	})
 })
 
 describe('ensureFreshCatalog', () => {

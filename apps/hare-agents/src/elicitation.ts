@@ -59,14 +59,23 @@ export class ElicitationBroker {
 				if (!this.#pending.delete(id)) return
 				clearTimeout(timer)
 				signal?.removeEventListener('abort', cancel)
-				this.options.publish(this.list())
 				resolve(reply)
+				this.#publish()
 			}
 			signal?.addEventListener('abort', cancel)
 			const prompt = { ...request, id, server, expiresAt: Date.now() + ELICITATION_TIMEOUT_MS }
 			this.#pending.set(id, { prompt, settle })
-			this.options.publish(this.list())
+			this.#publish()
 		})
+	}
+
+	/** A client that cannot be told must not strand the prompt or the tool call waiting on it. */
+	#publish() {
+		try {
+			this.options.publish(this.list())
+		} catch (error) {
+			console.error('Telling the client about its prompts failed', error)
+		}
 	}
 
 	/** Throws when the prompt is gone or a form answer doesn't fit what was asked. */

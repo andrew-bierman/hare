@@ -268,8 +268,9 @@ function CloudflareFields(props: FieldsProps) {
 	return (
 		<>
 			<FieldDescription>
-				Use every provider your gateway supports: OpenAI, Anthropic, Google, Workers AI, Groq and
-				more. Hare builds the URL for you.
+				Routes to every provider your gateway supports: OpenAI, Anthropic, Google, Workers AI, Groq
+				and more. Hare builds the URL for you. Any model your gateway can run is a custom model you
+				can type in an agent’s settings.
 			</FieldDescription>
 			<TextField {...props} name="accountId" label="Account ID" placeholder="32 letters and digits">
 				<FieldDescription>
@@ -344,8 +345,7 @@ function ProviderFields(props: FieldsProps) {
 					))}
 				</div>
 				<FieldDescription>
-					Pick one, or choose any name for a gateway of your own. Agents use its models as{' '}
-					{'<provider>/<model>'}.
+					Pick a vendor, or name your own gateway. Agents use its models as {'<provider>/<model>'}.
 				</FieldDescription>
 			</TextField>
 			<TextField
@@ -358,15 +358,15 @@ function ProviderFields(props: FieldsProps) {
 			<TextField
 				{...props}
 				name="baseUrl"
-				label="Base URL (optional)"
+				label="Custom gateway URL (optional)"
 				placeholder="https://api.minimax.io/v1"
 			>
 				<FieldDescription>
-					Where requests go with your key. Leave blank for the vendor’s standard API. Your own
-					gateway must be OpenAI-compatible, or have an /anthropic path.
+					A gateway or proxy of your own, which requests go to with your key. Leave blank for the
+					vendor’s standard API. It must be OpenAI-compatible, or have an /anthropic path.
 				</FieldDescription>
 				<div className="flex flex-wrap items-center gap-1.5" data-byok-gateway-presets>
-					<span className="text-muted-foreground text-xs">Your own gateway:</span>
+					<span className="text-muted-foreground text-xs">Custom gateway presets:</span>
 					{BYOK_GATEWAY_PRESETS.map((preset) => (
 						<Button
 							key={preset.provider}
@@ -429,8 +429,12 @@ export function ByokKeyFields(props: FieldsProps) {
 						}}
 					>
 						<ToggleGroupItem value="cloudflare">Cloudflare AI Gateway</ToggleGroupItem>
-						<ToggleGroupItem value="provider">Another provider or gateway</ToggleGroupItem>
+						<ToggleGroupItem value="provider">Provider key or custom gateway</ToggleGroupItem>
 					</ToggleGroup>
+					<FieldDescription>
+						This adds a connection: where requests go and whose key pays. It does not choose a
+						model. You pick or type models, including custom ones, in an agent’s settings.
+					</FieldDescription>
 				</Field>
 			)}
 			{form.kind === 'cloudflare' ? <CloudflareFields {...props} /> : <ProviderFields {...props} />}
