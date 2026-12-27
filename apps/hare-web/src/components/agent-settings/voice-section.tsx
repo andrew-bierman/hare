@@ -89,9 +89,9 @@ export function VoiceSection({
 					<f.SelectField
 						label="Voice mode"
 						options={[
-							{ value: 'pipeline', label: 'Pipeline (STT → LLM → TTS)' },
-							{ value: 'live', label: 'Live Agent (Native)' },
-							{ value: 'dual', label: 'Live Agent (Dual-Model)' },
+							{ value: 'pipeline', label: 'Turn-based (STT → Think → TTS)' },
+							{ value: 'live', label: 'Live (Native Audio)' },
+							{ value: 'dual', label: 'Dual-Model (Live + Think)' },
 						]}
 					/>
 				)}

@@ -636,18 +636,18 @@
 							"type": "object",
 							"properties": {
 								"delegationInstructions": {
-									"default": "For complex reasoning, multi-step tasks, or external tools, call delegate_to_reasoner and summarize the result concisely in speech.",
+									"default": "For complex reasoning, multi-step tasks, or external tools, call delegate_to_think and summarize the result concisely in speech.",
 									"type": "string",
 									"maxLength": 1000
 								},
-								"reasonerTimeoutMs": {
+								"thinkTimeoutMs": {
 									"default": 30000,
 									"type": "integer",
 									"minimum": 5000,
 									"maximum": 120000
 								}
 							},
-							"required": ["delegationInstructions", "reasonerTimeoutMs"],
+							"required": ["delegationInstructions", "thinkTimeoutMs"],
 							"additionalProperties": false
 						},
 						"ephemeral": {

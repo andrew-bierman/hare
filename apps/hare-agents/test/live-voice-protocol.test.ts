@@ -174,7 +174,7 @@ describe('openai-live protocol', () => {
 				JSON.stringify({
 					type: 'response.function_call_arguments.done',
 					call_id: 'call_1',
-					name: 'delegate_to_reasoner',
+					name: 'delegate_to_think',
 					arguments: '{"task":"summarize"}',
 				}),
 			),
@@ -182,7 +182,7 @@ describe('openai-live protocol', () => {
 			{
 				type: 'tool-call',
 				callId: 'call_1',
-				name: 'delegate_to_reasoner',
+				name: 'delegate_to_think',
 				args: { task: 'summarize' },
 			},
 		])

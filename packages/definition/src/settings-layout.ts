@@ -485,16 +485,16 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 			{
 				title: 'Voice',
 				footer:
-					'Calls also need voice turned on for the organization. Choose Pipeline for STT → LLM → TTS, Live Agent for native realtime audio, or Dual-Model to pair a fast voice model with your primary reasoning model.',
+					'Calls also need voice turned on for the organization. Choose Turn-based for STT → Think → TTS, Live for native realtime audio, or Dual-Model to pair a fast voice model with Think.',
 				fields: [
 					{ path: 'voice.enabled', label: 'Voice calls' },
 					{
 						path: 'voice.mode',
 						label: 'Voice mode',
 						options: {
-							pipeline: 'Pipeline (STT → LLM → TTS)',
-							live: 'Live Agent (Native)',
-							dual: 'Live Agent (Dual-Model)',
+							pipeline: 'Turn-based (STT → Think → TTS)',
+							live: 'Live (Native Audio)',
+							dual: 'Dual-Model (Live + Think)',
 						},
 					},
 					{ path: 'voice.turnInstructions', label: 'Voice instructions', multiline: true },
@@ -503,7 +503,7 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 			{
 				title: 'Live Agent',
 				footer:
-					'Full-duplex realtime audio model (Gemini Live or OpenAI Realtime) on your organization key. Used in Live and Dual-Model modes without separate TTS or STT.',
+					"Full-duplex realtime audio model (Gemini Live or OpenAI Realtime) on your organization's own provider key. Used in Live and Dual-Model modes without separate TTS or STT.",
 				fields: [
 					{
 						path: 'voice.live.model',
@@ -563,9 +563,9 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 				],
 			},
 			{
-				title: 'Dual-Model Reasoner',
+				title: 'Dual-Model (Live + Think)',
 				footer:
-					'Used only in Live Agent (Dual-Model) mode, where the realtime model delegates heavy reasoning and tools to your primary chat model.',
+					'Used only in Dual-Model (Live + Think) mode, where the realtime voice model delegates complex reasoning and tools to Think on the voice channel.',
 				fields: [
 					{
 						path: 'voice.live.dual.delegationInstructions',
@@ -573,8 +573,8 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						multiline: true,
 					},
 					{
-						path: 'voice.live.dual.reasonerTimeoutMs',
-						label: 'Reasoner timeout (ms)',
+						path: 'voice.live.dual.thinkTimeoutMs',
+						label: 'Think timeout (ms)',
 						step: 1_000,
 					},
 				],
@@ -597,9 +597,9 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 				],
 			},
 			{
-				title: 'Pipeline Speech',
+				title: 'Turn-Based Speech',
 				footer:
-					"Used only in Pipeline mode. Speech models from Workers AI's catalog with their prices, plus OpenAI, Google and custom models that run on your organization's own provider key.",
+					"Used only in Turn-based mode. Speech models from Workers AI's catalog with their prices, plus OpenAI, Google and custom models that run on your organization's own provider key.",
 				fields: [
 					{
 						path: 'voice.tts.model',

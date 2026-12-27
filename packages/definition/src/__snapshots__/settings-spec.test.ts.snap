@@ -1017,7 +1017,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "voice.turnInstructions",
       ],
       "props": {
-        "footer": "Calls also need voice turned on for the organization. Choose Pipeline for STT → LLM → TTS, Live Agent for native realtime audio, or Dual-Model to pair a fast voice model with your primary reasoning model.",
+        "footer": "Calls also need voice turned on for the organization. Choose Turn-based for STT → Think → TTS, Live for native realtime audio, or Dual-Model to pair a fast voice model with Think.",
         "title": "Voice",
       },
       "type": "Section",
@@ -1028,7 +1028,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "voice.live.speaker",
       ],
       "props": {
-        "footer": "Full-duplex realtime audio model (Gemini Live or OpenAI Realtime) on your organization key. Used in Live and Dual-Model modes without separate TTS or STT.",
+        "footer": "Full-duplex realtime audio model (Gemini Live or OpenAI Realtime) on your organization's own provider key. Used in Live and Dual-Model modes without separate TTS or STT.",
         "title": "Live Agent",
       },
       "type": "Section",
@@ -1052,11 +1052,11 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "section-voice-3": {
       "children": [
         "voice.live.dual.delegationInstructions",
-        "voice.live.dual.reasonerTimeoutMs",
+        "voice.live.dual.thinkTimeoutMs",
       ],
       "props": {
-        "footer": "Used only in Live Agent (Dual-Model) mode, where the realtime model delegates heavy reasoning and tools to your primary chat model.",
-        "title": "Dual-Model Reasoner",
+        "footer": "Used only in Dual-Model (Live + Think) mode, where the realtime voice model delegates complex reasoning and tools to Think on the voice channel.",
+        "title": "Dual-Model (Live + Think)",
       },
       "type": "Section",
     },
@@ -1081,8 +1081,8 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "voice.minTranscriptChars",
       ],
       "props": {
-        "footer": "Used only in Pipeline mode. Speech models from Workers AI's catalog with their prices, plus OpenAI, Google and custom models that run on your organization's own provider key.",
-        "title": "Pipeline Speech",
+        "footer": "Used only in Turn-based mode. Speech models from Workers AI's catalog with their prices, plus OpenAI, Google and custom models that run on your organization's own provider key.",
+        "title": "Turn-Based Speech",
       },
       "type": "Section",
     },
@@ -1565,18 +1565,18 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "type": "TextField",
     },
-    "voice.live.dual.reasonerTimeoutMs": {
+    "voice.live.dual.thinkTimeoutMs": {
       "props": {
         "disabled": false,
         "hint": null,
         "integer": true,
-        "label": "Reasoner timeout (ms)",
+        "label": "Think timeout (ms)",
         "max": 120000,
         "min": 5000,
         "scale": 1,
         "step": 1000,
         "value": {
-          "$bindState": "/definition/voice/live/dual/reasonerTimeoutMs",
+          "$bindState": "/definition/voice/live/dual/thinkTimeoutMs",
         },
       },
       "type": "Stepper",
@@ -2509,17 +2509,17 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "options": [
           {
             "detail": null,
-            "label": "Pipeline (STT → LLM → TTS)",
+            "label": "Turn-based (STT → Think → TTS)",
             "value": "pipeline",
           },
           {
             "detail": null,
-            "label": "Live Agent (Native)",
+            "label": "Live (Native Audio)",
             "value": "live",
           },
           {
             "detail": null,
-            "label": "Live Agent (Dual-Model)",
+            "label": "Dual-Model (Live + Think)",
             "value": "dual",
           },
         ],
@@ -3363,8 +3363,8 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "keyterms": [],
         "live": {
           "dual": {
-            "delegationInstructions": "For complex reasoning, multi-step tasks, or external tools, call delegate_to_reasoner and summarize the result concisely in speech.",
-            "reasonerTimeoutMs": 30000,
+            "delegationInstructions": "For complex reasoning, multi-step tasks, or external tools, call delegate_to_think and summarize the result concisely in speech.",
+            "thinkTimeoutMs": 30000,
           },
           "ephemeral": {
             "allowWebRtc": true,

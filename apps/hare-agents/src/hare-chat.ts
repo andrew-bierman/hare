@@ -1511,6 +1511,7 @@ export class HareChat extends VoiceThink<Env> {
 		this.#calls.set(connection.id, call)
 		this.#touchCall(call)
 
+		let transcriptQueue: Promise<void> = Promise.resolve()
 		const session = new LiveVoiceSession({
 			api,
 			model: vendorModelId(live.model),
@@ -1526,14 +1527,30 @@ export class HareChat extends VoiceThink<Env> {
 				const active = this.#calls.get(connection.id)
 				if (active) this.#touchCall(active)
 			},
+			onTranscriptCommit: (role, text) => {
+				// Think's session is the only history: persist spoken live turns into the thread in order.
+				transcriptQueue = transcriptQueue
+					.then(() =>
+						this.addMessages([
+							{
+								id: crypto.randomUUID(),
+								role,
+								parts: [{ type: 'text', text }],
+							},
+						]),
+					)
+					.catch((error: unknown) =>
+						console.error('Saving live voice transcript to Think session failed', error),
+					)
+			},
 			onToolCall: async (name, args, signal) => {
 				const active = this.#calls.get(connection.id)
 				if (active) this.#touchCall(active)
 				if (mode === 'dual' && name === DELEGATE_TOOL_NAME) {
 					const task = typeof args.task === 'string' ? args.task : JSON.stringify(args)
-					const reasonerSignal = AbortSignal.any([
+					const thinkSignal = AbortSignal.any([
 						signal,
-						AbortSignal.timeout(live.dual.reasonerTimeoutMs),
+						AbortSignal.timeout(live.dual.thinkTimeoutMs),
 					])
 					let text = ''
 					for await (const delta of streamTurnText((callback) =>
@@ -1542,7 +1559,7 @@ export class HareChat extends VoiceThink<Env> {
 							input: task,
 							channel: VOICE_CHANNEL,
 							callback,
-							signal: reasonerSignal,
+							signal: thinkSignal,
 						}),
 					)) {
 						text += delta
@@ -1572,13 +1589,13 @@ export class HareChat extends VoiceThink<Env> {
 				{
 					name: DELEGATE_TOOL_NAME,
 					description:
-						'Delegate complex reasoning, multi-step tasks, or external tool calls to the agent reasoner and get back a concise spoken answer.',
+						'Delegate complex reasoning, multi-step tasks, or MCP/tool execution to Think on the voice channel and get back a concise spoken answer.',
 					parameters: {
 						type: 'object',
 						properties: {
 							task: {
 								type: 'string',
-								description: 'The question or task for the reasoning model to handle.',
+								description: 'The question or task for Think to handle.',
 							},
 						},
 						required: ['task'],

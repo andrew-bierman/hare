@@ -67,20 +67,20 @@ export function LiveVoiceFields({
 			{voiceMode === 'dual' && !compact && (
 				<div className="flex flex-col gap-3 rounded-lg border bg-muted/20 p-3.5">
 					<div>
-						<p className="font-medium text-sm">Dual-Model Reasoner</p>
+						<p className="font-medium text-sm">Dual-Model (Live + Think)</p>
 						<FieldDescription>
-							Pairs this realtime voice model for speech and barge-in with your agent&apos;s primary
-							chat model for reasoning and tools.
+							Pairs this realtime voice model for speech and barge-in with Think (your agent&apos;s
+							primary model and tools) on the voice channel.
 						</FieldDescription>
 					</div>
 					<form.AppField name="voice.live.dual.delegationInstructions">
 						{(f) => <f.TextField label="Delegation instructions" multiline rows={3} />}
 					</form.AppField>
-					<form.AppField name="voice.live.dual.reasonerTimeoutMs">
+					<form.AppField name="voice.live.dual.thinkTimeoutMs">
 						{(f) => (
 							<f.NumberField
-								label="Reasoner timeout (ms)"
-								hint="Maximum time to wait for a delegated reasoning turn (5,000–120,000 ms)."
+								label="Think timeout (ms)"
+								hint="Maximum time to wait for a delegated Think turn (5,000–120,000 ms)."
 							/>
 						)}
 					</form.AppField>

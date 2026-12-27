@@ -1314,17 +1314,17 @@
 					"options": [
 						{
 							"value": "pipeline",
-							"label": "Pipeline (STT → LLM → TTS)",
+							"label": "Turn-based (STT → Think → TTS)",
 							"detail": null
 						},
 						{
 							"value": "live",
-							"label": "Live Agent (Native)",
+							"label": "Live (Native Audio)",
 							"detail": null
 						},
 						{
 							"value": "dual",
-							"label": "Live Agent (Dual-Model)",
+							"label": "Dual-Model (Live + Think)",
 							"detail": null
 						}
 					]
@@ -1346,7 +1346,7 @@
 				"type": "Section",
 				"props": {
 					"title": "Voice",
-					"footer": "Calls also need voice turned on for the organization. Choose Pipeline for STT → LLM → TTS, Live Agent for native realtime audio, or Dual-Model to pair a fast voice model with your primary reasoning model."
+					"footer": "Calls also need voice turned on for the organization. Choose Turn-based for STT → Think → TTS, Live for native realtime audio, or Dual-Model to pair a fast voice model with Think."
 				},
 				"children": ["voice.enabled", "voice.mode", "voice.turnInstructions"]
 			},
@@ -2121,7 +2121,7 @@
 				"type": "Section",
 				"props": {
 					"title": "Live Agent",
-					"footer": "Full-duplex realtime audio model (Gemini Live or OpenAI Realtime) on your organization key. Used in Live and Dual-Model modes without separate TTS or STT."
+					"footer": "Full-duplex realtime audio model (Gemini Live or OpenAI Realtime) on your organization's own provider key. Used in Live and Dual-Model modes without separate TTS or STT."
 				},
 				"children": ["voice.live.model", "voice.live.speaker"]
 			},
@@ -2263,14 +2263,14 @@
 					"multiline": true
 				}
 			},
-			"voice.live.dual.reasonerTimeoutMs": {
+			"voice.live.dual.thinkTimeoutMs": {
 				"type": "Stepper",
 				"props": {
-					"label": "Reasoner timeout (ms)",
+					"label": "Think timeout (ms)",
 					"hint": null,
 					"disabled": false,
 					"value": {
-						"$bindState": "/definition/voice/live/dual/reasonerTimeoutMs"
+						"$bindState": "/definition/voice/live/dual/thinkTimeoutMs"
 					},
 					"min": 5000,
 					"max": 120000,
@@ -2282,10 +2282,10 @@
 			"section-voice-3": {
 				"type": "Section",
 				"props": {
-					"title": "Dual-Model Reasoner",
-					"footer": "Used only in Live Agent (Dual-Model) mode, where the realtime model delegates heavy reasoning and tools to your primary chat model."
+					"title": "Dual-Model (Live + Think)",
+					"footer": "Used only in Dual-Model (Live + Think) mode, where the realtime voice model delegates complex reasoning and tools to Think on the voice channel."
 				},
-				"children": ["voice.live.dual.delegationInstructions", "voice.live.dual.reasonerTimeoutMs"]
+				"children": ["voice.live.dual.delegationInstructions", "voice.live.dual.thinkTimeoutMs"]
 			},
 			"voice.live.ephemeral.allowWebRtc": {
 				"type": "Toggle",
@@ -3065,8 +3065,8 @@
 			"section-voice-5": {
 				"type": "Section",
 				"props": {
-					"title": "Pipeline Speech",
-					"footer": "Used only in Pipeline mode. Speech models from Workers AI's catalog with their prices, plus OpenAI, Google and custom models that run on your organization's own provider key."
+					"title": "Turn-Based Speech",
+					"footer": "Used only in Turn-based mode. Speech models from Workers AI's catalog with their prices, plus OpenAI, Google and custom models that run on your organization's own provider key."
 				},
 				"children": [
 					"voice.tts.model",
@@ -3293,8 +3293,8 @@
 							"model": "gpt-4o-mini-transcribe"
 						},
 						"dual": {
-							"delegationInstructions": "For complex reasoning, multi-step tasks, or external tools, call delegate_to_reasoner and summarize the result concisely in speech.",
-							"reasonerTimeoutMs": 30000
+							"delegationInstructions": "For complex reasoning, multi-step tasks, or external tools, call delegate_to_think and summarize the result concisely in speech.",
+							"thinkTimeoutMs": 30000
 						},
 						"ephemeral": {
 							"allowWebRtc": true,

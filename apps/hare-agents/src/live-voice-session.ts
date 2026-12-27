@@ -30,7 +30,7 @@ const MIC_IDLE_MS = 1_000
 const NORMAL_CLOSURE = 1000
 const OUTPUT_SAMPLE_RATE = 24_000
 
-export const DELEGATE_TOOL_NAME = 'delegate_to_reasoner'
+export const DELEGATE_TOOL_NAME = 'delegate_to_think'
 
 export interface LiveToolDeclaration {
 	name: string

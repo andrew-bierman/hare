@@ -52,7 +52,7 @@ export const LIVE_VAD_MODES = ['server_vad', 'semantic_vad', 'disabled'] as cons
 export type LiveVadMode = (typeof LIVE_VAD_MODES)[number]
 
 export const DEFAULT_DUAL_DELEGATION_INSTRUCTIONS =
-	'For complex reasoning, multi-step tasks, or external tools, call delegate_to_reasoner and summarize the result concisely in speech.'
+	'For complex reasoning, multi-step tasks, or external tools, call delegate_to_think and summarize the result concisely in speech.'
 
 /** Which server-initiated prompts (`elicitation/create`) an MCP server may show in chat. */
 export const MCP_ELICITATION_MODES = ['off', 'form', 'url', 'all'] as const
@@ -277,7 +277,7 @@ export const AgentDefinitionV1 = z
 									.string()
 									.max(1_000)
 									.default(DEFAULT_DUAL_DELEGATION_INSTRUCTIONS),
-								reasonerTimeoutMs: z.number().int().min(5_000).max(120_000).default(30_000),
+								thinkTimeoutMs: z.number().int().min(5_000).max(120_000).default(30_000),
 							})
 							.prefault({}),
 						ephemeral: z

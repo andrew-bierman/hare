@@ -47,6 +47,7 @@ describe('LiveVoiceSession', () => {
 		const { connection, json, binary } = makeConnection()
 		const onToolCall = vi.fn(async (_name, args) => ({ weather: `Sunny in ${args.city}` }))
 
+		const commits: Array<{ role: string; text: string }> = []
 		const session = new LiveVoiceSession({
 			api: 'google-live',
 			model: 'gemini-2.5-flash-native-audio-preview-12-2025',
@@ -55,6 +56,7 @@ describe('LiveVoiceSession', () => {
 			leg: { kind: 'byok', provider: 'google', apiKey: 'AIza-secret' },
 			connection,
 			tools: [{ name: 'weather', description: 'Weather', parameters: { type: 'object' } }],
+			onTranscriptCommit: (role, text) => commits.push({ role, text }),
 			onToolCall,
 			connect: async () => upstream as unknown as WebSocket,
 		})
@@ -92,6 +94,7 @@ describe('LiveVoiceSession', () => {
 		upstream.emit('message', { data: JSON.stringify({ serverContent: { interrupted: true } }) })
 		expect(json).toContainEqual({ type: 'playback_interrupt' })
 		expect(json.at(-1)).toEqual({ type: 'status', status: 'listening' })
+		expect(commits).toEqual([{ role: 'assistant', text: 'Hello there' }])
 
 		// Tool call executes and sends toolResponse upstream
 		upstream.emit('message', {
