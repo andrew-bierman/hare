@@ -10,23 +10,22 @@ struct LocalCacheTests {
 			.appending(path: "hare-cache-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
 	}
 
-	// MARK: - DiskLocalCache
+	// MARK: - SharingLocalCache
 
 	@Test func diskCachePersistsAcrossInstancesAndHandlesMisses() throws {
 		let dir = tempCacheDir()
 		defer { try? FileManager.default.removeItem(at: dir) }
 
-		let writer = DiskLocalCache(directory: dir)
+		let writer = SharingLocalCache(directory: dir)
 		#expect(writer.load([Org].self, for: .orgs) == nil)
 
 		let orgs = StubHareClient.sampleOrgs
 		let user = Me.User(id: "u1", name: "Ada", email: "ada@example.com", image: nil)
 		writer.save(orgs, for: .orgs)
 		writer.save(user, for: .user)
-		writer.flush()
 
 		// Fresh instance reads from disk (cold launch).
-		let reader = DiskLocalCache(directory: dir)
+		let reader = SharingLocalCache(directory: dir)
 		#expect(reader.load([Org].self, for: .orgs) == orgs)
 		#expect(reader.load(Me.User.self, for: .user) == user)
 		#expect(reader.load([Agent].self, for: .agents(orgID: "org_personal")) == nil)
@@ -35,17 +34,14 @@ struct LocalCacheTests {
 	@Test func diskCacheScopesByBaseURL() {
 		let urlA = URL(string: "https://cache-test-a-\(UUID().uuidString).example.com")!
 		let urlB = URL(string: "https://cache-test-b-\(UUID().uuidString).example.com")!
-		let cacheA = DiskLocalCache(baseURL: urlA)
-		let cacheB = DiskLocalCache(baseURL: urlB)
+		let cacheA = SharingLocalCache(baseURL: urlA)
+		let cacheB = SharingLocalCache(baseURL: urlB)
 		defer {
 			cacheA.clearAll()
 			cacheB.clearAll()
-			cacheA.flush()
-			cacheB.flush()
 		}
 
 		cacheA.save(StubHareClient.sampleOrgs, for: .orgs)
-		cacheA.flush()
 
 		#expect(cacheA.load([Org].self, for: .orgs) == StubHareClient.sampleOrgs)
 		#expect(cacheB.load([Org].self, for: .orgs) == nil)
@@ -61,7 +57,7 @@ struct LocalCacheTests {
 
 		let wrongVersionURL = dir.appending(path: CacheKey.user.fileName)
 		let futureEnvelope = CacheEnvelope(
-			schemaVersion: DiskLocalCache.schemaVersion + 1,
+			schemaVersion: SharingLocalCache.schemaVersion + 1,
 			savedAt: Date(),
 			value: Me.User(id: "u1", name: "Ada", email: "ada@example.com", image: nil)
 		)
@@ -69,13 +65,16 @@ struct LocalCacheTests {
 		encoder.dateEncodingStrategy = .iso8601
 		try encoder.encode(futureEnvelope).write(to: wrongVersionURL)
 
-		let cache = DiskLocalCache(directory: dir)
+		let cache = SharingLocalCache(directory: dir)
 		#expect(cache.load([Org].self, for: .orgs) == nil)
 		#expect(cache.load(Me.User.self, for: .user) == nil)
-		cache.flush()
 
-		#expect(!FileManager.default.fileExists(atPath: corruptURL.path()))
-		#expect(!FileManager.default.fileExists(atPath: wrongVersionURL.path()))
+		// FileStorageKey may keep a 0-byte sentinel file for DispatchSource observation;
+		// the corrupt/incompatible payload itself must be cleared.
+		let corruptData = try? Data(contentsOf: corruptURL)
+		let wrongVersionData = try? Data(contentsOf: wrongVersionURL)
+		#expect(corruptData == nil || corruptData?.isEmpty == true)
+		#expect(wrongVersionData == nil || wrongVersionData?.isEmpty == true)
 	}
 
 	// MARK: - AppModel Stale-While-Revalidate
@@ -86,15 +85,14 @@ struct LocalCacheTests {
 
 		// First launch: populate cache.
 		do {
-			let cache = DiskLocalCache(directory: dir)
+			let cache = SharingLocalCache(directory: dir)
 			let first = AppModel(client: StubHareClient(signedIn: true, activity: .sample), cache: cache)
 			await first.restore()
 			await first.loadActivity()
-			cache.flush()
 		}
 
 		// Second launch: gated client holds network responses so we can observe immediate hydration.
-		let cache = DiskLocalCache(directory: dir)
+		let cache = SharingLocalCache(directory: dir)
 		let client = RevalidatingClient()
 		let model = AppModel(client: client, cache: cache)
 
@@ -119,14 +117,13 @@ struct LocalCacheTests {
 		#expect(model.activity?.timeZone == "America/New_York")
 
 		// Updated data is persisted for the next cold launch.
-		cache.flush()
-		let thirdCache = DiskLocalCache(directory: dir)
+		let thirdCache = SharingLocalCache(directory: dir)
 		#expect(thirdCache.load(Me.User.self, for: .user)?.name == "Grace Hopper")
 		#expect(thirdCache.load([Agent].self, for: .agents(orgID: "org_personal"))?.map(\.name) == ["Fresh Assistant"])
 	}
 
 	@Test func switchingOrgsShowsCachedAgentsAndActivityWithNoBlankFlash() async {
-		let cache = InMemoryLocalCache()
+		let cache = SharingLocalCache.inMemory()
 		let model = AppModel(client: StubHareClient(activity: .sample), cache: cache)
 		await model.signIn(using: neverCalled)
 		await model.loadActivity()
@@ -153,26 +150,29 @@ struct LocalCacheTests {
 		let dir = tempCacheDir()
 		defer { try? FileManager.default.removeItem(at: dir) }
 
-		let cache = DiskLocalCache(directory: dir)
+		let cache = SharingLocalCache(directory: dir)
 		let model = AppModel(client: StubHareClient(signedIn: true, activity: .sample), cache: cache)
 		await model.restore()
 		await model.loadActivity()
-		cache.flush()
 
 		#expect(cache.load([Org].self, for: .orgs) != nil)
 
 		await model.signOut()
-		cache.flush()
 
 		#expect(cache.load([Org].self, for: .orgs) == nil)
 		#expect(cache.load(Me.User.self, for: .user) == nil)
 		#expect(cache.load([Agent].self, for: .agents(orgID: "org_personal")) == nil)
 		#expect(cache.load(Activity.self, for: .activity(orgID: "org_personal")) == nil)
-		#expect(!FileManager.default.fileExists(atPath: dir.path()))
+
+		let fresh = SharingLocalCache(directory: dir)
+		#expect(fresh.load([Org].self, for: .orgs) == nil)
+		#expect(fresh.load(Me.User.self, for: .user) == nil)
+		#expect(fresh.load([Agent].self, for: .agents(orgID: "org_personal")) == nil)
+		#expect(fresh.load(Activity.self, for: .activity(orgID: "org_personal")) == nil)
 	}
 
 	@Test func userChangeWithoutSignOutWipesPreviousUsersCache() async {
-		let cache = InMemoryLocalCache()
+		let cache = SharingLocalCache.inMemory()
 		let staleUser = Me.User(id: "user_old", name: "Old User", email: "old@example.com", image: nil)
 		cache.save(staleUser, for: .user)
 		cache.save(Activity.sample(), for: .activity(orgID: "org_other"))
@@ -186,7 +186,7 @@ struct LocalCacheTests {
 	}
 
 	@Test func demoModeDoesNotOverwriteOrWipeLiveCache() async {
-		let cache = InMemoryLocalCache()
+		let cache = SharingLocalCache.inMemory()
 		let realUser = Me.User(id: "user_real", name: "Real User", email: "real@example.com", image: nil)
 		cache.save(realUser, for: .user)
 
@@ -201,7 +201,7 @@ struct LocalCacheTests {
 	// MARK: - ChatSession Cache
 
 	@Test func chatSessionHydratesFromCacheImmediatelyThenUpdatesOnConnect() async throws {
-		let cache = InMemoryLocalCache()
+		let cache = SharingLocalCache.inMemory()
 		let cachedMessages = [
 			UIMessage.user("Cached question", id: "m1"),
 			UIMessage(id: "m2", role: .assistant, parts: [["type": "text", "text": "Cached answer"]]),

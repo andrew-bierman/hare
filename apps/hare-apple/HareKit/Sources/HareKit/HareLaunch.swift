@@ -30,7 +30,7 @@ public enum HareLaunch {
 				return NoOpLocalCache()
 			}
 		#endif
-		return DiskLocalCache(baseURL: baseURL)
+		return SharingLocalCache(baseURL: baseURL)
 	}
 
 	/// hare-web's origin. Override with the `HARE_BASE_URL` environment variable (Xcode scheme) or user

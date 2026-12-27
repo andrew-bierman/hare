@@ -1,5 +1,7 @@
 import CryptoKit
+import Dependencies
 import Foundation
+import Sharing
 
 /// Identifies a cached payload in `LocalCache`.
 public enum CacheKey: Hashable, Sendable {
@@ -56,10 +58,10 @@ public struct CachedChatSession: Codable, Hashable, Sendable {
 	}
 }
 
-/// Synchronous-read, background-write local cache for stale-while-revalidate hydration.
+/// Synchronous-read local cache for stale-while-revalidate hydration.
 public protocol LocalCache: Sendable {
-	func load<T: Decodable & Sendable>(_ type: T.Type, for key: CacheKey) -> T?
-	func save<T: Encodable & Sendable>(_ value: T, for key: CacheKey)
+	func load<T: Codable & Sendable>(_ type: T.Type, for key: CacheKey) -> T?
+	func save<T: Codable & Sendable>(_ value: T, for key: CacheKey)
 	func remove(for key: CacheKey)
 	func clearAll()
 }
@@ -74,16 +76,21 @@ struct CacheEnvelope<Value: Sendable>: Sendable {
 extension CacheEnvelope: Encodable where Value: Encodable {}
 extension CacheEnvelope: Decodable where Value: Decodable {}
 
-/// JSON-backed local cache stored under `Caches`, scoped per server `baseURL` and schema version.
-/// Reads hit an in-memory mirror first (or decode synchronously from disk on cold launch) so `@MainActor`
-/// models hydrate without a blank loading frame; writes and wipes serialize on a background utility queue.
-public final class DiskLocalCache: LocalCache, @unchecked Sendable {
+/// `swift-sharing` (`.fileStorage`) backed local cache, scoped per server `baseURL` and schema version.
+/// Reads hydrate synchronously from `FileStorage` so `@MainActor` models render without a blank loading
+/// frame; `Sharing` handles thread-safe locking, atomic writes, and in-memory test isolation.
+public final class SharingLocalCache: LocalCache, Sendable {
 	public static let schemaVersion = 1
 
+	private struct Entry: Sendable {
+		let shared: any Sendable
+		let clear: @Sendable () -> Void
+	}
+
 	public let directory: URL
-	private let lock = NSLock()
-	private var memory: [CacheKey: any Sendable] = [:]
-	private let writeQueue = DispatchQueue(label: "com.biermancollective.hare.local-cache", qos: .utility)
+	private let fileStorage: FileStorage
+	private let isFileSystem: Bool
+	private let entries = LockIsolated<[CacheKey: Entry]>([:])
 
 	public convenience init(baseURL: URL) {
 		let cachesRoot = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -96,67 +103,102 @@ public final class DiskLocalCache: LocalCache, @unchecked Sendable {
 			.appending(path: "cache", directoryHint: .isDirectory)
 			.appending(path: originHash, directoryHint: .isDirectory)
 			.appending(path: "v\(Self.schemaVersion)", directoryHint: .isDirectory)
-		self.init(directory: dir)
+		self.init(directory: dir, fileStorage: .fileSystem, isFileSystem: true)
 	}
 
-	public init(directory: URL) {
+	public convenience init(directory: URL) {
+		self.init(directory: directory, fileStorage: .fileSystem, isFileSystem: true)
+	}
+
+	/// Isolated in-memory cache backed by `Sharing`'s `FileStorage.inMemory`, for unit tests.
+	public static func inMemory() -> SharingLocalCache {
+		let virtualDir = URL(filePath: "/hare-in-memory-cache/\(UUID().uuidString)", directoryHint: .isDirectory)
+		return SharingLocalCache(directory: virtualDir, fileStorage: .inMemory, isFileSystem: false)
+	}
+
+	private init(directory: URL, fileStorage: FileStorage, isFileSystem: Bool) {
 		self.directory = directory
+		self.fileStorage = fileStorage
+		self.isFileSystem = isFileSystem
 	}
 
-	public func load<T: Decodable & Sendable>(_ type: T.Type, for key: CacheKey) -> T? {
-		if let cached = lock.withLock({ memory[key] as? T }) {
-			return cached
-		}
-		let url = fileURL(for: key)
-		guard let data = try? Data(contentsOf: url) else { return nil }
-		let decoder = JSONDecoder()
-		decoder.dateDecodingStrategy = .iso8601
-		guard let envelope = try? decoder.decode(CacheEnvelope<T>.self, from: data),
-			envelope.schemaVersion == Self.schemaVersion
-		else {
-			// Corrupt or incompatible schema: drop the file silently and treat as a cache miss.
-			writeQueue.async {
-				try? FileManager.default.removeItem(at: url)
-			}
-			return nil
-		}
-		lock.withLock { memory[key] = envelope.value }
-		return envelope.value
+	public func load<T: Codable & Sendable>(_ type: T.Type, for key: CacheKey) -> T? {
+		shared(T.self, for: key).wrappedValue
 	}
 
-	public func save<T: Encodable & Sendable>(_ value: T, for key: CacheKey) {
-		lock.withLock { memory[key] = value }
-		let url = fileURL(for: key)
-		let dir = directory
-		writeQueue.async {
-			let encoder = JSONEncoder()
-			encoder.dateEncodingStrategy = .iso8601
-			let envelope = CacheEnvelope(schemaVersion: Self.schemaVersion, savedAt: Date(), value: value)
-			guard let data = try? encoder.encode(envelope) else { return }
-			try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-			try? data.write(to: url, options: .atomic)
-		}
+	public func save<T: Codable & Sendable>(_ value: T, for key: CacheKey) {
+		shared(T.self, for: key).withLock { $0 = value }
 	}
 
 	public func remove(for key: CacheKey) {
-		_ = lock.withLock { memory.removeValue(forKey: key) }
-		let url = fileURL(for: key)
-		writeQueue.async {
-			try? FileManager.default.removeItem(at: url)
+		if isFileSystem {
+			_ = entries.withValue { $0.removeValue(forKey: key) }
+			try? FileManager.default.removeItem(at: fileURL(for: key))
+		} else {
+			let entry = entries.withValue { $0.removeValue(forKey: key) }
+			entry?.clear()
 		}
 	}
 
 	public func clearAll() {
-		lock.withLock { memory.removeAll() }
-		let dir = directory
-		writeQueue.async {
-			try? FileManager.default.removeItem(at: dir)
+		if isFileSystem {
+			// Drop all Shared instances first so FileStorageKey cancels its DispatchSource
+			// before we delete the directory (otherwise `.delete` recreates an empty file).
+			entries.withValue { $0.removeAll() }
+			try? FileManager.default.removeItem(at: directory)
+		} else {
+			let all = entries.withValue { dict in
+				let values = Array(dict.values)
+				dict.removeAll()
+				return values
+			}
+			for entry in all {
+				entry.clear()
+			}
 		}
 	}
 
-	/// Waits for any pending background writes or deletes to finish (for tests).
-	public func flush() {
-		writeQueue.sync {}
+	private func shared<T: Codable & Sendable>(_ type: T.Type, for key: CacheKey) -> Shared<T?> {
+		entries.withValue { dict in
+			if let existing = dict[key]?.shared as? Shared<T?> {
+				return existing
+			}
+			let url = fileURL(for: key)
+			let dir = directory
+			let storage = fileStorage
+			let removeOnCorrupt = isFileSystem
+			let decode: @Sendable (Data) throws -> T? = { data in
+				let decoder = JSONDecoder()
+				decoder.dateDecodingStrategy = .iso8601
+				guard let envelope = try? decoder.decode(CacheEnvelope<T>.self, from: data),
+					envelope.schemaVersion == Self.schemaVersion
+				else {
+					if removeOnCorrupt {
+						try? FileManager.default.removeItem(at: url)
+					}
+					return nil
+				}
+				return envelope.value
+			}
+			let encode: @Sendable (T?) throws -> Data = { value in
+				guard let value else { return Data() }
+				if removeOnCorrupt {
+					try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+				}
+				let encoder = JSONEncoder()
+				encoder.dateEncodingStrategy = .iso8601
+				return try encoder.encode(
+					CacheEnvelope(schemaVersion: Self.schemaVersion, savedAt: Date(), value: value)
+				)
+			}
+			let box = withDependencies {
+				$0.defaultFileStorage = storage
+			} operation: {
+				Shared<T?>(wrappedValue: nil, .fileStorage(url, decode: decode, encode: encode))
+			}
+			dict[key] = Entry(shared: box, clear: { box.withLock { $0 = nil } })
+			return box
+		}
 	}
 
 	private func fileURL(for key: CacheKey) -> URL {
@@ -164,35 +206,11 @@ public final class DiskLocalCache: LocalCache, @unchecked Sendable {
 	}
 }
 
-/// In-memory cache for isolated unit tests.
-public final class InMemoryLocalCache: LocalCache, @unchecked Sendable {
-	private let lock = NSLock()
-	private var storage: [CacheKey: any Sendable] = [:]
-
-	public init() {}
-
-	public func load<T: Decodable & Sendable>(_ type: T.Type, for key: CacheKey) -> T? {
-		lock.withLock { storage[key] as? T }
-	}
-
-	public func save<T: Encodable & Sendable>(_ value: T, for key: CacheKey) {
-		lock.withLock { storage[key] = value }
-	}
-
-	public func remove(for key: CacheKey) {
-		_ = lock.withLock { storage.removeValue(forKey: key) }
-	}
-
-	public func clearAll() {
-		lock.withLock { storage.removeAll() }
-	}
-}
-
 /// Disabled cache, used when no persistence is desired (e.g., previews or demo mode).
 public struct NoOpLocalCache: LocalCache {
 	public init() {}
-	public func load<T: Decodable & Sendable>(_ type: T.Type, for key: CacheKey) -> T? { nil }
-	public func save<T: Encodable & Sendable>(_ value: T, for key: CacheKey) {}
+	public func load<T: Codable & Sendable>(_ type: T.Type, for key: CacheKey) -> T? { nil }
+	public func save<T: Codable & Sendable>(_ value: T, for key: CacheKey) {}
 	public func remove(for key: CacheKey) {}
 	public func clearAll() {}
 }
