@@ -73,6 +73,9 @@ public final class ChatSession {
 	/// Id prefix of the summary message a compaction shows in place of older messages.
 	public nonisolated static let summaryPrefix = "compaction_"
 
+	private let agentID: String
+	private let orgID: Org.ID?
+	private let cache: any LocalCache
 	private let connector: ChatConnector
 	private let defaults: UserDefaults
 	private let draftKey: String
@@ -89,16 +92,29 @@ public final class ChatSession {
 	private var calls: [String: CheckedContinuation<JSONValue, any Error>] = [:]
 
 	public init(
-		agentID: String, connector: @escaping ChatConnector, defaults: UserDefaults = .standard,
+		agentID: String, orgID: Org.ID? = nil, cache: any LocalCache = NoOpLocalCache(),
+		connector: @escaping ChatConnector, defaults: UserDefaults = .standard,
 		retryDelay: @escaping @Sendable (Int) -> Duration = { attempt in .seconds(min(1 << min(attempt, 4), 15)) },
 		pingInterval: Duration = .seconds(30)
 	) {
+		self.agentID = agentID
+		self.orgID = orgID
+		self.cache = cache
 		self.connector = connector
 		self.defaults = defaults
 		self.retryDelay = retryDelay
 		self.pingInterval = pingInterval
 		draftKey = "hare.draft.\(agentID)"
 		draft = defaults.string(forKey: draftKey) ?? ""
+		if let orgID, let cached = cache.load(CachedChatSession.self, for: .chatSession(orgID: orgID, agentID: agentID)) {
+			messages = cached.messages
+			times = cached.times
+			voiceEnabled = cached.voiceEnabled
+			modelLabel = cached.modelLabel
+			contextWindow = cached.contextWindow
+			compactAfterTokens = cached.compactAfterTokens
+			mcpServers = cached.mcpServers.map { Self.sanitized($0) }
+		}
 	}
 
 	/// Whether a reply runs or a sent message waits for one.
@@ -286,6 +302,7 @@ public final class ChatSession {
 		} else {
 			mcpServers.append(next)
 		}
+		persistCache()
 	}
 
 	/// Withdraws a queued message; false once its turn has started.
@@ -296,6 +313,7 @@ public final class ChatSession {
 		queuedIDs.remove(messageID)
 		// A withdrawn request never answers.
 		openRequests.removeAll { $0.message == messageID }
+		persistCache()
 		return true
 	}
 
@@ -331,6 +349,7 @@ public final class ChatSession {
 		messages = recent + messages.filter { !known.contains($0.id) }
 		hasThread = true
 		hasOlder = page["nextBefore"]?.string != nil
+		persistCache()
 		await loadTimes()
 	}
 
@@ -388,6 +407,7 @@ public final class ChatSession {
 			modelLabel = modelId
 		}
 		compactAfterTokens = settings["agent"]?["compaction"]?["compactAfterTokens"]?.number.map(Int.init)
+		persistCache()
 	}
 
 	/// Rereads the definition's MCP servers, such as after its settings are saved: broadcasts only update
@@ -395,6 +415,7 @@ public final class ChatSession {
 	public func refreshMcpServers() async {
 		guard let result = try? await call("getMcpStatus"), let rows = result.array else { return }
 		mcpServers = rows.compactMap { try? Self.decode(McpServerStatus.self, from: $0) }.map { Self.sanitized($0) }
+		persistCache()
 	}
 
 	private func loadTimes() async {
@@ -403,6 +424,7 @@ public final class ChatSession {
 		for (id, value) in result {
 			if let ms = value.number { times[id] = Date(timeIntervalSince1970: ms / 1000) }
 		}
+		persistCache()
 	}
 
 	// MARK: - Frames
@@ -422,6 +444,7 @@ public final class ChatSession {
 			if let list = frame["messages"]?.array {
 				messages = Self.messages(from: list)
 				hasThread = true
+				persistCache()
 			}
 			queuedIDs = Set(frame["queuedMessageIds"]?.array?.compactMap(\.string) ?? [])
 			if !isBusy { Task { await loadTimes() } }
@@ -430,6 +453,7 @@ public final class ChatSession {
 			handleResponse(id: id, frame: frame)
 		case "cf_agent_mcp_servers":
 			applyMcpServers(frame["mcp"]?["servers"]?.object ?? [:])
+			persistCache()
 		case "agent-tool-event":
 			subAgents.apply(frame)
 		case "cf_agent_message_updated":
@@ -440,6 +464,7 @@ public final class ChatSession {
 			} else {
 				messages.append(updated)
 			}
+			persistCache()
 		case "cf_agent_stream_resuming":
 			guard let id = frame["id"]?.string else { return }
 			// Turns run one at a time, so an earlier one still marked active has ended.
@@ -542,7 +567,25 @@ public final class ChatSession {
 			streaming = nil
 		}
 		openRequests.removeAll { $0.request == id }
+		persistCache()
 		if !isBusy { Task { await loadTimes() } }
+	}
+
+	private func persistCache() {
+		guard let orgID else { return }
+		let recent = Array(messages.suffix(Self.pageSize))
+		let recentIDs = Set(recent.map(\.id))
+		let recentTimes = times.filter { recentIDs.contains($0.key) }
+		let snapshot = CachedChatSession(
+			messages: recent,
+			times: recentTimes,
+			voiceEnabled: voiceEnabled,
+			modelLabel: modelLabel,
+			contextWindow: contextWindow,
+			compactAfterTokens: compactAfterTokens,
+			mcpServers: mcpServers
+		)
+		cache.save(snapshot, for: .chatSession(orgID: orgID, agentID: agentID))
 	}
 
 	// MARK: - JSON

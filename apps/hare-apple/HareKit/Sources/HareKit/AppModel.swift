@@ -16,8 +16,7 @@ public final class AppModel {
 		didSet {
 			// The old org's agents must not show under the new one while its own load.
 			guard selectedOrgID != oldValue else { return }
-			agents = []
-			settledAgents = nil
+			hydrateOrgFromCache(selectedOrgID)
 		}
 	}
 	public var selectedAgentID: Agent.ID?
@@ -51,12 +50,19 @@ public final class AppModel {
 
 	public private(set) var client: any HareClient
 	private let liveClient: any HareClient
+	private let liveCache: any LocalCache
+	private var cache: any LocalCache { isDemoMode ? NoOpLocalCache() : liveCache }
 	/// Bumped on sign-out, so a load that started before it drops its result.
 	private var session = 0
 
-	public init(client: any HareClient, webURL: URL = URL(string: "https://hare.biermancollective.com")!) {
+	public init(
+		client: any HareClient,
+		webURL: URL = URL(string: "https://hare.biermancollective.com")!,
+		cache: any LocalCache = NoOpLocalCache()
+	) {
 		self.client = client
 		self.liveClient = client
+		self.liveCache = cache
 		self.webURL = webURL
 	}
 
@@ -156,6 +162,7 @@ public final class AppModel {
 			latestActivityResponse = request
 			loadedActivity = Loaded(orgID: orgID, value: activity)
 			failedActivity = nil
+			cache.save(activity, for: .activity(orgID: orgID))
 		} catch {
 			guard isCurrent(), !Self.isCancellation(error) else { return }
 			if error as? SignInError == .notSignedIn {
@@ -172,6 +179,19 @@ public final class AppModel {
 		do {
 			let user = try await client.currentUser()
 			guard isSignedIn, session == self.session else { return }
+			if let user {
+				if let cachedUser = cache.load(Me.User.self, for: .user), cachedUser.id != user.id {
+					cache.clearAll()
+					if !orgs.isEmpty { cache.save(orgs, for: .orgs) }
+					if let selectedOrgID {
+						cache.save(selectedOrgID, for: .selectedOrgID)
+						if !agents.isEmpty { cache.save(agents, for: .agents(orgID: selectedOrgID)) }
+					}
+				}
+				cache.save(user, for: .user)
+			} else {
+				cache.remove(for: .user)
+			}
 			self.user = user
 		} catch {
 			handle(error, session: session)
@@ -182,7 +202,8 @@ public final class AppModel {
 	public func chatSession(for agent: Agent) -> ChatSession? {
 		guard let orgID = selectedOrgID else { return nil }
 		let client = client
-		return ChatSession(agentID: agent.id) {
+		let cache = cache
+		return ChatSession(agentID: agent.id, orgID: orgID, cache: cache) {
 			try await client.openChat(orgId: orgID, agentId: agent.id)
 		}
 	}
@@ -324,12 +345,15 @@ public final class AppModel {
 		await loadProviderKeys()
 	}
 
-	/// On launch: resume a sign-in stored in the Keychain.
+	/// On launch: resume a sign-in stored in the Keychain, hydrating cached data immediately.
 	public func restore() async {
 		guard !isSignedIn, await client.hasSession() else { return }
 		isSignedIn = true
-		await loadOrgs()
-		await loadUser()
+		hydrateLaunchFromCache()
+		async let orgsTask: Void = loadOrgs()
+		async let userTask: Void = loadUser()
+		async let activityTask: Void = loadActivity()
+		_ = await (orgsTask, userTask, activityTask)
 	}
 
 	/// GitHub sign-in through hare-web (`ASWebAuthenticationSession` via `authenticate`).
@@ -366,7 +390,7 @@ public final class AppModel {
 
 	/// Switches to an interactive local demo using `StubHareClient` without touching Keychain or credentials.
 	public func enterDemoMode() async {
-		clear()
+		clear(wipeCache: false)
 		errorMessage = nil
 		client = StubHareClient(
 			signedIn: true,
@@ -384,7 +408,7 @@ public final class AppModel {
 
 	/// Exits demo mode, clears sample state, and restores the live `HareClient` without touching stored credentials.
 	public func exitDemoMode() {
-		clear()
+		clear(wipeCache: false)
 		errorMessage = nil
 		isDemoMode = false
 		client = liveClient
@@ -423,6 +447,7 @@ public final class AppModel {
 			let orgs = try await client.orgs()
 			guard isSignedIn, session == self.session else { return }
 			self.orgs = orgs
+			cache.save(orgs, for: .orgs)
 			if selectedOrgID == nil || !orgs.contains(where: { $0.id == selectedOrgID }) {
 				selectedOrgID = orgs.first?.id
 			}
@@ -447,6 +472,7 @@ public final class AppModel {
 			guard isSignedIn, session == self.session, selectedOrgID == orgID else { return }
 			self.agents = agents
 			settledAgents = Loaded(orgID: orgID, value: ())
+			cache.save(agents, for: .agents(orgID: orgID))
 			if !agents.contains(where: { $0.id == selectedAgentID }) { selectedAgentID = nil }
 		} catch {
 			handle(error, session: session)
@@ -460,9 +486,50 @@ public final class AppModel {
 		settledAgents = Loaded(orgID: orgID, value: ())
 	}
 
-	private func clear() {
+	private func hydrateLaunchFromCache() {
+		if let cachedUser = cache.load(Me.User.self, for: .user) {
+			user = cachedUser
+		}
+		if let cachedOrgs = cache.load([Org].self, for: .orgs) {
+			orgs = cachedOrgs
+			let savedOrgID = cache.load(Org.ID.self, for: .selectedOrgID)
+			if let savedOrgID, cachedOrgs.contains(where: { $0.id == savedOrgID }) {
+				selectedOrgID = savedOrgID
+			} else {
+				selectedOrgID = cachedOrgs.first?.id
+			}
+		}
+	}
+
+	private func hydrateOrgFromCache(_ orgID: Org.ID?) {
+		guard isSignedIn, let orgID else {
+			agents = []
+			settledAgents = nil
+			return
+		}
+		cache.save(orgID, for: .selectedOrgID)
+		if let cachedAgents = cache.load([Agent].self, for: .agents(orgID: orgID)) {
+			agents = cachedAgents
+			settledAgents = Loaded(orgID: orgID, value: ())
+			if !cachedAgents.contains(where: { $0.id == selectedAgentID }) {
+				selectedAgentID = nil
+			}
+		} else {
+			agents = []
+			settledAgents = nil
+		}
+		if let cachedActivity = cache.load(Activity.self, for: .activity(orgID: orgID)) {
+			loadedActivity = Loaded(orgID: orgID, value: cachedActivity)
+			failedActivity = nil
+		}
+	}
+
+	private func clear(wipeCache: Bool = true) {
 		session += 1
 		isSignedIn = false
+		if wipeCache {
+			liveCache.clearAll()
+		}
 		orgs = []
 		user = nil
 		agents = []

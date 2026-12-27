@@ -4,7 +4,7 @@ import SwiftUI
 @main
 struct HareApp: App {
 	/// One model for every scene in the process, so they share a sign-in and its token refreshes.
-	static let model = AppModel(client: HareLaunch.client, webURL: HareLaunch.baseURL)
+	static let model = AppModel(client: HareLaunch.client, webURL: HareLaunch.baseURL, cache: HareLaunch.cache)
 	@State private var model = HareApp.model
 
 	var body: some Scene {
