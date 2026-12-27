@@ -274,13 +274,14 @@ private struct ChatThread: View {
 			}
 		}
 		.onChange(of: shown.last?.id) { previous, id in
-			guard let id else { return }
+			guard id != nil else { return }
 			// The thread just loaded, or the member sent a message.
 			if previous == nil || shown.last?.role == .user {
 				following = true
 			}
 			if following {
-				scrollPosition.scrollTo(id: id, anchor: .bottom)
+				// Scrolling to the message's id can leave a short thread blank on iPad.
+				scrollPosition.scrollTo(edge: .bottom)
 			}
 		}
 		// A failure or notice appears below the last message, so keep it in view too.
