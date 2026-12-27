@@ -5,6 +5,8 @@ on:
     branches: [main, master]
   # Every base, so each PR in a stack is checked and not only the one that targets main.
   pull_request:
+  # PRs skip the macOS jobs. Run this workflow by hand to test a branch's Apple apps.
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
