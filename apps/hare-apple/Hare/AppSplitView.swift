@@ -110,67 +110,7 @@ struct AppSplitView: View {
 	}
 }
 
-/// A list column beside the selected agent's chat. `NavigationSplitView` collapses to a single column on
-/// compact iPhone, pushes the chat from the list, and shows list and chat side by side on regular width
-/// (iPad and iPhone Duo's inner display).
-///
-/// On compact width the list gets no selection binding so rows push with `NavigationLink(value:)` and
-/// `agentDestination(when:)`, which records the pushed agent in the model; on regular width the selection
-/// binding fills the detail column instead. The selected agent therefore stays in the model across a fold, and
-/// folding back sets `preferredCompactColumn` to the list so compact width never opens directly on the chat.
-struct AgentSplitView<Content: View>: View {
-	@Environment(AppModel.self) private var model
-	#if os(iOS)
-		@Environment(\.horizontalSizeClass) private var sizeClass
-	#endif
-	@State private var columnVisibility: NavigationSplitViewVisibility = .automatic
-	@State private var preferredCompactColumn: NavigationSplitViewColumn = .sidebar
-	private let list: (Binding<Agent.ID?>?) -> Content
-
-	init(@ViewBuilder list: @escaping (Binding<Agent.ID?>?) -> Content) {
-		self.list = list
-	}
-
-	private var isCompact: Bool {
-		#if os(iOS)
-			sizeClass == .compact
-		#else
-			false
-		#endif
-	}
-
-	var body: some View {
-		// Compact rows are plain links whose destination is registered by `agentDestination(when:)`;
-		// regular rows drive the detail column through the model's selection instead.
-		let selection: Binding<Agent.ID?>? = isCompact
-			? nil
-			: Binding(
-				get: { model.selectedAgentID },
-				set: { model.selectedAgentID = $0 }
-			)
-		return NavigationSplitView(
-			columnVisibility: $columnVisibility,
-			preferredCompactColumn: $preferredCompactColumn
-		) {
-			list(selection)
-				.agentDestination(when: isCompact)
-				.navigationSplitViewColumnWidth(min: 280, ideal: 320)
-		} detail: {
-			NavigationStack {
-				AgentChatDetail(agent: model.selectedAgent)
-			}
-		}
-		.navigationSplitViewStyle(.balanced)
-		#if os(iOS)
-			.onChange(of: sizeClass) { _, newValue in
-				// Folding to compact returns to the list; unfolding restores the selected chat from the model.
-				if newValue == .compact { preferredCompactColumn = .sidebar }
-			}
-		#endif
-	}
-}
-
-/// The chat for the selected agent, or a prompt to pick one.
+/// A list column beside the selected agent's chat, used on macOS via `AppSplitView`.
 struct AgentChatDetail: View {
 	let agent: Agent?
 

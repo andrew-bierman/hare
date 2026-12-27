@@ -17,9 +17,6 @@ private enum ChatLayoutMetrics {
 struct ChatView: View {
 	let agent: Agent
 	@Environment(AppModel.self) private var model
-	#if os(iOS)
-		@Environment(\.horizontalSizeClass) private var sizeClass
-	#endif
 	@State private var session: ChatSession?
 	@State private var noOrganization = false
 	/// Debug screenshots: `-HareShowSettings YES` opens the settings inspector.
@@ -31,20 +28,12 @@ struct ChatView: View {
 
 	var body: some View {
 		#if os(iOS)
-			if sizeClass == .compact {
-				// A sheet, not an inspector: on iOS a compact inspector is always
-				// installed and can hang the navigation transition.
-				consentPresentingContent
-					.sheet(isPresented: $showsSettings) {
-						AgentSettingsView(agent: agent, session: session) { showsSettings = false }
-					}
-			} else {
-				consentPresentingContent
-					.inspector(isPresented: $showsSettings) {
-						AgentSettingsView(agent: agent, session: session) { showsSettings = false }
-							.inspectorColumnWidth(min: 320, ideal: 380, max: 520)
-					}
-			}
+			// Use a sheet on iOS: `ChatView` is pushed onto a `NavigationStack` on both compact and
+			// regular widths, and attaching `.inspector` on a pushed screen can break navigation pushes.
+			consentPresentingContent
+				.sheet(isPresented: $showsSettings) {
+					AgentSettingsView(agent: agent, session: session) { showsSettings = false }
+				}
 		#else
 			consentPresentingContent
 				.inspector(isPresented: $showsSettings) {
