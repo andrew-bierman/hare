@@ -46,6 +46,7 @@ import {
 	workflowRunsKey,
 	workflowRunsQuery,
 } from '@/lib/workflow-runs'
+import { useHareDb, useWorkflowRunsLive } from '@/lib/db'
 
 function RunStatus({ status }: { status: WorkflowRunStatus }) {
 	const variant =
@@ -170,14 +171,16 @@ export function RunForm({
 
 export function RunList({ agent, openRunId }: { agent: AgentRef; openRunId: string | undefined }) {
 	const runs = useQuery(workflowRunsQuery(agent))
+	const liveRuns = useWorkflowRunsLive(agent)
 	const { data, isPending, isError } = runs
+	const items = liveRuns.data ?? data?.runs ?? []
 	if (isPending) return <Skeleton className="h-24 w-full" />
 	if (isError && !data) return <LoadError title="Could not load runs" query={runs} />
-	if (data.runs.length === 0)
+	if (items.length === 0)
 		return <p className="text-muted-foreground text-sm">Your runs will be listed here.</p>
 	return (
 		<ul className="flex flex-col gap-1" aria-label="Runs">
-			{data.runs.map((run) => (
+			{items.map((run) => (
 				<li key={run.runId}>
 					<Link
 						to="/workflows/$agentId"
@@ -201,11 +204,23 @@ export function RunList({ agent, openRunId }: { agent: AgentRef; openRunId: stri
 }
 
 export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) {
+	const db = useHareDb()
 	const query = useQuery(workflowRunQuery({ ...agent, runId }))
 	const { data: run, isPending, error, refetch } = query
 	const update = useRunUpdate(agent)
 	const cancel = useMutation({
-		mutationFn: () => cancelWorkflowRun({ ...agent, runId }),
+		mutationFn: async () => {
+			const runsCollection = db.workflowRuns(agent)
+			if (runsCollection.has(runId)) {
+				await runsCollection
+					.update(runId, (draft) => {
+						draft.status = 'cancelled'
+					})
+					.when('settled')
+				return (await refetch()).data ?? { ...run!, status: 'cancelled' as const }
+			}
+			return cancelWorkflowRun({ ...agent, runId })
+		},
 		onSuccess: update,
 		onError: async (failure) => {
 			toast.error(messageOf(failure))

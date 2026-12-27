@@ -39,6 +39,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useSetAgentPaused } from '@/lib/agent-pause'
 import { agentsQuery } from '@/lib/agent-queries'
 import { agentSettingsQuery } from '@/lib/agent-settings'
+import { useAgentsLive } from '@/lib/db'
 import { isStaleDeployError } from '@/lib/app-version'
 import { handleStaleDeployError } from '@/lib/app-version-client'
 
@@ -98,12 +99,13 @@ function AgentSettingsHeaderActions({ orgId, agentId }: { orgId: string; agentId
 function AgentPauseBar(props: { orgId: string; agentId: string; canManage: boolean }) {
 	const { orgId, agentId, canManage } = props
 	const { data } = useQuery(agentsQuery(orgId))
+	const liveAgents = useAgentsLive(orgId)
 	const setPaused = useSetAgentPaused({ orgId, agentId })
 	const barRef = useRef<HTMLDivElement>(null)
 	// The button that was used goes away with the change, so the bar takes the focus.
 	const change = (paused: boolean) =>
 		setPaused.mutate(paused, { onSuccess: () => barRef.current?.focus() })
-	const agent = data?.agents.find(({ id }) => id === agentId)
+	const agent = (liveAgents.data ?? data?.agents)?.find(({ id }) => id === agentId)
 	if (!agent) return null
 	const paused = agent.status === 'suspended'
 	if (!paused && !canManage) return null

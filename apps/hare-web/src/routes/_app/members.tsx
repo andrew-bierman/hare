@@ -31,6 +31,7 @@ import {
 	membersQuery,
 	revokeInviteRequest,
 } from '@/lib/member-queries'
+import { useMembersLive } from '@/lib/db'
 
 export const Route = createFileRoute('/_app/members')({ component: MembersPage })
 
@@ -51,6 +52,8 @@ function MembersPage() {
 	const query = membersQuery(orgId)
 	const list = useQuery(query)
 	const { data, isPending, isError } = list
+	const liveMembers = useMembersLive(orgId)
+	const members = liveMembers.data ?? data?.members ?? []
 	const canManage = data ? AGENT_ADMIN_ROLES.includes(data.role) : false
 
 	/** The invite whose link the browser would not copy, shown to copy by hand. */
@@ -115,7 +118,7 @@ function MembersPage() {
 						<div className="flex flex-col gap-3">
 							<h2 className="text-sm font-medium text-muted-foreground">Members</h2>
 							<ItemGroup>
-								{data.members.map((m) => (
+								{members.map((m) => (
 									<Item key={m.id} variant="outline">
 										<ItemMedia>
 											<Avatar className="size-8">
@@ -139,7 +142,7 @@ function MembersPage() {
 												actions={memberActions({
 													viewer: { userId: session.user.id, role: data.role },
 													member: m,
-													members: data.members,
+													members,
 												})}
 											/>
 										</ItemActions>
