@@ -51,7 +51,7 @@ when the width class changes across a fold, rotation or Split View; `.defaultTab
   re-apply insets, or add `.ignoresSafeArea()` to lists and forms. The shell and stock bars own the insets. The ban
   on pinning headers, banners and notices outside scroll content still applies.
 - UI tests keep compact flows green on iPhone and cover regular width in `SplitViewUITests` (iPad and Mac) and
-  `AdaptiveLayoutUITests` (iPad), all in CI (sidebar items
+  `AdaptiveLayoutUITests` (iPad). PRs skip the macOS jobs, so start `ci.yml` by hand to run them on a branch (sidebar items
   may surface as buttons, cells or static text; use `sidebarItem(_:in:)`). SwiftUI/Xcode are not available on
   Linux, so `HareKit` unit tests cover the layout math.
 
