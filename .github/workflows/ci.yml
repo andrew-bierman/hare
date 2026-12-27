@@ -204,7 +204,9 @@ jobs:
   ios-e2e:
     name: E2E (Apple ${{ matrix.device }})
     if: github.event_name != 'pull_request'
-    runs-on: macos-26
+    # The wide layouts need GitHub's Macs: `macos-26` also matches a self-hosted one, which has no desktop
+    # for Mac UI tests and picks an iPad mini. `macos-latest` only matches hosted runners.
+    runs-on: ${{ matrix.device == 'iPhone' && 'macos-26' || 'macos-latest' }}
     timeout-minutes: 45
     strategy:
       # `Test Status` needs all three, and one failing layout should not hide another.
