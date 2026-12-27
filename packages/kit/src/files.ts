@@ -409,7 +409,9 @@ export function buildAgentFileUrl(options: {
 	agentId: string
 	fileId: string
 }): string {
-	const base = options.origin.replace(/\/+$/, '')
+	let end = options.origin.length
+	while (end > 0 && options.origin.charCodeAt(end - 1) === 47) end--
+	const base = end === options.origin.length ? options.origin : options.origin.slice(0, end)
 	return `${base}${buildAgentFilePath(options)}`
 }
 
