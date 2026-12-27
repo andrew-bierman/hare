@@ -71,11 +71,16 @@ let streamHold: { promise: Promise<void>; release: () => void } | null = null
 /** Captured tool metadata from the most recent stub stream call, keyed by agent instance name. */
 const lastTurnTools = new Map<string, { tools: string[]; system: string }>()
 
+type StreamRequestPart =
+	| { type: 'text'; text: string }
+	| { type: 'file'; mediaType: string; filename?: string; bytesLength: number }
+	| { type: string }
+
 /** Every stub stream call for an agent, with the tool choice the provider was given. */
 type StreamRequest = {
 	toolChoiceType: string | null
 	tools: string[]
-	lastMessage: { role: string; text: string }
+	lastMessage: { role: string; text: string; parts: StreamRequestPart[] }
 }
 const streamRequests = new Map<string, StreamRequest[]>()
 
@@ -110,6 +115,42 @@ const SAMPLING_CALL_KEYS = [
 const providerOptionCalls = new Map<string, ProviderOptionCall[]>()
 
 type PromptMessage = { role: string; content: unknown }
+
+function summarizeParts(message: PromptMessage | undefined): StreamRequestPart[] {
+	if (!message) return []
+	if (typeof message.content === 'string') return [{ type: 'text', text: message.content }]
+	if (!Array.isArray(message.content)) return []
+	return message.content.map((raw) => {
+		const part = raw as {
+			type?: string
+			text?: string
+			mediaType?: string
+			filename?: string
+			data?: unknown
+		}
+		if (part.type === 'text') return { type: 'text', text: part.text ?? '' }
+		if (part.type === 'file') {
+			const data = part.data
+			let bytesLength = 0
+			if (data instanceof Uint8Array) {
+				bytesLength = data.byteLength
+			} else if (typeof data === 'string') {
+				bytesLength = data.length
+			} else if (data && typeof data === 'object' && 'data' in data) {
+				const inner = (data as { data?: unknown }).data
+				if (inner instanceof Uint8Array) bytesLength = inner.byteLength
+				else if (typeof inner === 'string') bytesLength = inner.length
+			}
+			return {
+				type: 'file',
+				mediaType: part.mediaType ?? '',
+				...(part.filename ? { filename: part.filename } : {}),
+				bytesLength,
+			}
+		}
+		return { type: part.type ?? 'unknown' }
+	})
+}
 
 function textOf(message: PromptMessage | undefined) {
 	if (!message) return ''
@@ -222,7 +263,11 @@ function stubModel(
 			requests.push({
 				toolChoiceType: toolChoiceType ?? null,
 				tools,
-				lastMessage: { role: lastMessage?.role ?? '', text: textOf(lastMessage) },
+				lastMessage: {
+					role: lastMessage?.role ?? '',
+					text: textOf(lastMessage),
+					parts: summarizeParts(lastMessage),
+				},
 			})
 			streamRequests.set(instanceName, requests)
 			const looping = options.prompt.some(

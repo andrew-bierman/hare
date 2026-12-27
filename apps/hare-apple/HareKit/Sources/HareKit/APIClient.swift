@@ -177,7 +177,10 @@ public actor APIClient: HareClient {
 		if chatTransport == .http {
 			return HTTPChatSocket(
 				thread: { try await self.thread(orgId: orgId, agentId: agentId) },
-				run: { try await self.runAgent(orgId: orgId, agentId: agentId, prompt: $0, idempotencyKey: $1) })
+				run: { prompt, files, idempotencyKey in
+					try await self.runAgent(
+						orgId: orgId, agentId: agentId, prompt: prompt, files: files, idempotencyKey: idempotencyKey)
+				})
 		}
 		let token = try await connectToken(orgId: orgId, agentId: agentId)
 		return URLSessionChatSocket(url: URLSessionChatSocket.url(baseURL: baseURL, token: token))
@@ -210,11 +213,29 @@ public actor APIClient: HareClient {
 	}
 
 	/// Runs one turn in the member's own thread and waits for the reply (`POST …/runs`, `thread: "main"`).
-	func runAgent(orgId: Org.ID, agentId: Agent.ID, prompt: String, idempotencyKey: String) async throws -> AgentRunResult {
-		let body: JSONValue = ["prompt": .string(prompt), "thread": "main", "idempotencyKey": .string(idempotencyKey)]
+	func runAgent(
+		orgId: Org.ID, agentId: Agent.ID, prompt: String, files: [FileAttachment] = [], idempotencyKey: String
+	) async throws -> AgentRunResult {
+		var object: [String: JSONValue] = [
+			"prompt": .string(prompt),
+			"thread": "main",
+			"idempotencyKey": .string(idempotencyKey),
+		]
+		if !files.isEmpty {
+			object["files"] = .array(files.map { file in
+				var entry: [String: JSONValue] = [
+					"url": .string(file.url),
+					"mediaType": .string(file.mediaType),
+				]
+				if let filename = file.filename, !filename.isEmpty {
+					entry["filename"] = .string(filename)
+				}
+				return .object(entry)
+			})
+		}
 		return try await call(
 			AgentRunResult.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/runs", method: "POST",
-			body: try JSONEncoder().encode(body), timeout: 600)
+			body: try JSONEncoder().encode(JSONValue.object(object)), timeout: 600)
 	}
 
 	public func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket {
@@ -264,6 +285,77 @@ public actor APIClient: HareClient {
 			messageId: messageId, conversationId: conversationId, reason: reason, details: details)
 		return try await call(
 			ReportMessageResponse.self, "reports", method: "POST", body: try JSONEncoder().encode(body))
+	}
+
+	/// Uploads a chat file attachment via `multipart/form-data`.
+	public func uploadFile(
+		orgId: Org.ID, agentId: Agent.ID, filename: String, mediaType: String, data: Data
+	) async throws -> UploadedFile {
+		guard !data.isEmpty else { throw AttachmentError.emptyFile(filename) }
+		guard data.count <= AttachmentLimits.maxBytes else {
+			throw AttachmentError.tooLarge(filename: filename, maxBytes: AttachmentLimits.maxBytes)
+		}
+		guard let resolvedType = AttachmentLimits.resolveMediaType(filename: filename, declaredMediaType: mediaType) else {
+			throw AttachmentError.unsupportedType(filename)
+		}
+		let safeName = AttachmentLimits.sanitizeFilename(filename, mediaType: resolvedType)
+		var form = MultipartFormData()
+		form.addFile(name: "file", filename: safeName, mediaType: resolvedType, data: data)
+		form.addField(name: "filename", value: safeName)
+		form.addField(name: "mediaType", value: resolvedType)
+		let payload = form.finalize()
+		let contentType = form.contentType
+		let path = "orgs/\(escape(orgId))/agents/\(escape(agentId))/files"
+		let (responseData, response) = try await sendAuthorized { token in
+			var request = URLRequest(url: URL(string: "api/v1/\(path)", relativeTo: baseURL.appending(path: "/"))!.absoluteURL)
+			request.httpMethod = "POST"
+			request.timeoutInterval = 120
+			request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+			request.setValue("application/json", forHTTPHeaderField: "Accept")
+			request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+			request.httpBody = payload
+			return request
+		}
+		guard (200..<300).contains(response.statusCode) else { throw Self.apiError(responseData, response) }
+		return try JSONDecoder().decode(UploadedFile.self, from: responseData)
+	}
+
+	/// Downloads a file attachment, authenticating same-origin `/api/v1` URLs with the bearer token
+	/// and never sending credentials to external origins.
+	public func downloadFile(url: URL) async throws -> (data: Data, contentType: String?) {
+		if url.scheme?.lowercased() == "data" {
+			guard let decoded = AttachmentLimits.decodeDataURL(url.absoluteString) else {
+				throw AttachmentError.invalidURL
+			}
+			return (decoded.data, decoded.mediaType)
+		}
+		if isSameOriginAPIURL(url) {
+			let (data, response) = try await sendAuthorized { token in
+				var request = URLRequest(url: url)
+				request.httpMethod = "GET"
+				request.timeoutInterval = 120
+				request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+				request.setValue("*/*", forHTTPHeaderField: "Accept")
+				return request
+			}
+			guard (200..<300).contains(response.statusCode) else { throw Self.apiError(data, response) }
+			return (data, response.value(forHTTPHeaderField: "Content-Type"))
+		}
+		var request = URLRequest(url: url)
+		request.httpMethod = "GET"
+		request.timeoutInterval = 60
+		let (data, response) = try await transport.send(request)
+		guard (200..<300).contains(response.statusCode) else { throw Self.apiError(data, response) }
+		return (data, response.value(forHTTPHeaderField: "Content-Type"))
+	}
+
+	private func isSameOriginAPIURL(_ url: URL) -> Bool {
+		let targetPort = url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
+		let basePort = baseURL.port ?? (baseURL.scheme?.lowercased() == "https" ? 443 : 80)
+		return url.scheme?.lowercased() == baseURL.scheme?.lowercased()
+			&& url.host?.lowercased() == baseURL.host?.lowercased()
+			&& targetPort == basePort
+			&& url.path.hasPrefix("/api/v1/")
 	}
 
 	// MARK: - Members & Invites
@@ -373,11 +465,17 @@ public actor APIClient: HareClient {
 
 	/// Sends an API request, refreshing a stale token before it and retrying once after a 401.
 	private func send(_ path: String, method: String, body: Data? = nil, timeout: TimeInterval = 60) async throws -> (Data, HTTPURLResponse) {
+		try await sendAuthorized { token in
+			apiRequest(path, method: method, token: token, body: body, timeout: timeout)
+		}
+	}
+
+	private func sendAuthorized(_ buildRequest: (String) -> URLRequest) async throws -> (Data, HTTPURLResponse) {
 		var tokens = try await validTokens()
-		var (data, response) = try await transport.send(apiRequest(path, method: method, token: tokens.accessToken, body: body, timeout: timeout))
+		var (data, response) = try await transport.send(buildRequest(tokens.accessToken))
 		if response.statusCode == 401 {
 			tokens = try await refresh(from: tokens)
-			(data, response) = try await transport.send(apiRequest(path, method: method, token: tokens.accessToken, body: body, timeout: timeout))
+			(data, response) = try await transport.send(buildRequest(tokens.accessToken))
 		}
 		return (data, response)
 	}

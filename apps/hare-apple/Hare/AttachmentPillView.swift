@@ -1,91 +1,339 @@
+import HareKit
+import ImageIO
+import QuickLook
 import SwiftUI
+import UniformTypeIdentifiers
+#if canImport(UIKit)
+	import UIKit
+#elseif canImport(AppKit)
+	import AppKit
+#endif
 
-/// Native attachment pill for `UIPart.file`, matching AI Elements `Attachments` (`variant="inline"`).
+/// Platform helpers for picking, normalizing, previewing, and rendering chat attachments on iOS and macOS.
+enum AttachmentPlatformHelper {
+	/// Supported UTTypes for `.fileImporter`, matching Hare's server MIME allowlist.
+	static func supportedContentTypes() -> [UTType] {
+		var types: [UTType] = [
+			.png, .jpeg, .webP, .gif, .heic,
+			.pdf,
+			.plainText, .utf8PlainText, .json, .commaSeparatedText, .tabSeparatedText,
+			.xml, .yaml, .sourceCode, .html,
+			.mp3, .wav, .mpeg4Audio, .audio,
+		]
+		for ext in ["md", "markdown", "jsonl", "ndjson", "toml", "sql", "ts", "tsx", "rs", "go", "swift", "py", "sh", "log"] {
+			if let type = UTType(filenameExtension: ext) {
+				types.append(type)
+			}
+		}
+		return types
+	}
+
+	/// Normalizes picked photo data. Raster types supported by vision models pass through untouched;
+	/// HEIC/HEIF/other Apple image formats are transcoded to JPEG via ImageIO so all models & web can display them.
+	static func normalizePickedImage(
+		data: Data, suggestedFilename: String?, contentType: UTType?
+	) -> (filename: String, mediaType: String, data: Data)? {
+		let declared = contentType?.preferredMIMEType
+		if let resolved = AttachmentLimits.resolveMediaType(filename: suggestedFilename, declaredMediaType: declared),
+			resolved.hasPrefix("image/")
+		{
+			let name = AttachmentLimits.sanitizeFilename(suggestedFilename, mediaType: resolved)
+			return (name, resolved, data)
+		}
+		// Transcode HEIC/HEIF/TIFF/etc. into JPEG via ImageIO.
+		guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+			let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
+		else { return nil }
+		let mutable = NSMutableData()
+		guard let dest = CGImageDestinationCreateWithData(mutable, UTType.jpeg.identifier as CFString, 1, nil) else {
+			return nil
+		}
+		let options: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.88]
+		CGImageDestinationAddImage(dest, cgImage, options as CFDictionary)
+		guard CGImageDestinationFinalize(dest) else { return nil }
+		let baseName = suggestedFilename.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent }
+		let filename = AttachmentLimits.sanitizeFilename(
+			(baseName?.isEmpty == false ? "\(baseName!).jpg" : "photo.jpg"),
+			mediaType: "image/jpeg"
+		)
+		return (filename, "image/jpeg", mutable as Data)
+	}
+
+	static func swiftUIImage(from data: Data) -> Image? {
+		#if canImport(UIKit)
+			guard let uiImage = UIImage(data: data) else { return nil }
+			return Image(uiImage: uiImage)
+		#elseif canImport(AppKit)
+			guard let nsImage = NSImage(data: data) else { return nil }
+			return Image(nsImage: nsImage)
+		#else
+			return nil
+		#endif
+	}
+
+	static func writePreviewFile(data: Data, filename: String?, mediaType: String) throws -> URL {
+		let safeName = AttachmentLimits.sanitizeFilename(filename, mediaType: mediaType)
+		let dir = FileManager.default.temporaryDirectory
+			.appending(path: "hare-attachments", directoryHint: .isDirectory)
+			.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+		try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+		let target = dir.appending(path: safeName)
+		try data.write(to: target, options: .atomic)
+		return target
+	}
+
+	static func systemImage(for mediaType: String, filename: String?) -> String {
+		let lowerType = AttachmentLimits.normalizeMediaType(mediaType)
+		let lowerName = (filename ?? "").lowercased()
+		if lowerType.hasPrefix("image/") { return "photo" }
+		if lowerType.hasPrefix("video/") { return "film" }
+		if lowerType.hasPrefix("audio/") { return "waveform" }
+		if lowerType == "application/pdf" || lowerName.hasSuffix(".pdf") { return "doc.richtext" }
+		if lowerType == "text/csv" || lowerType == "text/tab-separated-values"
+			|| lowerName.hasSuffix(".csv") || lowerName.hasSuffix(".tsv")
+		{
+			return "tablecells"
+		}
+		if lowerType.contains("json") || lowerType.contains("javascript") || lowerType.contains("typescript")
+			|| lowerType.contains("xml") || lowerType.contains("yaml") || lowerType.contains("sql")
+			|| lowerType.hasPrefix("text/x-")
+		{
+			return "chevron.left.forwardslash.chevron.right"
+		}
+		if lowerType.hasPrefix("text/") || lowerType.contains("document") { return "doc.text" }
+		return "paperclip"
+	}
+}
+
+/// Staged attachment chips rendered inside the chat composer before sending.
+struct PendingAttachmentStrip: View {
+	let attachments: [PendingAttachment]
+	let disabled: Bool
+	let onRemove: (UUID) -> Void
+
+	var body: some View {
+		ScrollView(.horizontal, showsIndicators: false) {
+			HStack(spacing: 8) {
+				ForEach(attachments) { item in
+					HStack(spacing: 6) {
+						if item.isImage, let preview = AttachmentPlatformHelper.swiftUIImage(from: item.data) {
+							preview
+								.resizable()
+								.scaledToFill()
+								.frame(width: 28, height: 28)
+								.clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+						} else {
+							Image(systemName: AttachmentPlatformHelper.systemImage(for: item.mediaType, filename: item.filename))
+								.font(.caption)
+								.foregroundStyle(.secondary)
+								.frame(width: 24, height: 24)
+						}
+
+						VStack(alignment: .leading, spacing: 1) {
+							Text(item.filename)
+								.font(.caption.weight(.medium))
+								.lineLimit(1)
+							Text(AttachmentLimits.formatSize(item.size))
+								.font(.caption2)
+								.foregroundStyle(.secondary)
+								.lineLimit(1)
+						}
+						.frame(maxWidth: 140, alignment: .leading)
+
+						Button {
+							onRemove(item.id)
+						} label: {
+							Image(systemName: "xmark.circle.fill")
+								.font(.caption)
+								.foregroundStyle(.secondary)
+						}
+						.buttonStyle(.plain)
+						.disabled(disabled)
+						.accessibilityLabel("Remove \(item.filename)")
+					}
+					.padding(.horizontal, 8)
+					.padding(.vertical, 5)
+					.background(.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+					.overlay(
+						RoundedRectangle(cornerRadius: 10, style: .continuous)
+							.strokeBorder(.separator.opacity(0.4))
+					)
+				}
+			}
+			.padding(.horizontal, 2)
+		}
+	}
+}
+
+/// Native attachment card & image thumbnail for `UIPart.file`.
+/// Fetches Hare-hosted files through `AppModel.downloadAttachment` (with Bearer auth) and opens previews via QuickLook.
 struct AttachmentPillView: View {
 	let url: String
 	let mediaType: String
 	let filename: String?
 
+	@Environment(AppModel.self) private var model
+	@State private var imageData: Data?
+	@State private var imageLoadFailed = false
+	@State private var isOpening = false
+	@State private var previewURL: URL?
+	@State private var openError: String?
+
+	private var isImage: Bool {
+		AttachmentLimits.normalizeMediaType(mediaType).hasPrefix("image/")
+	}
+
 	private var label: String {
 		if let filename, !filename.isEmpty { return filename }
-		if mediaType.hasPrefix("image/") { return "Image" }
+		if isImage { return "Image" }
 		if mediaType.hasPrefix("video/") { return "Video" }
 		if mediaType.hasPrefix("audio/") { return "Audio" }
-		if mediaType.hasPrefix("text/") || mediaType.contains("pdf") || mediaType.contains("document") {
-			return "Document"
-		}
+		if mediaType == "application/pdf" { return "PDF Document" }
+		if mediaType.hasPrefix("text/") || mediaType.contains("document") { return "Document" }
 		return "Attachment"
 	}
 
 	private var systemImage: String {
-		if mediaType.hasPrefix("image/") { return "photo" }
-		if mediaType.hasPrefix("video/") { return "film" }
-		if mediaType.hasPrefix("audio/") { return "waveform" }
-		if mediaType.hasPrefix("text/") || mediaType.contains("pdf") || mediaType.contains("document") {
-			return "doc.text"
-		}
-		return "paperclip"
-	}
-
-	private var remoteURL: URL? {
-		guard !url.hasPrefix("data:") else { return nil }
-		return URL(string: url)
+		AttachmentPlatformHelper.systemImage(for: mediaType, filename: filename)
 	}
 
 	var body: some View {
 		Group {
-			if let remoteURL {
-				Link(destination: remoteURL) {
-					pillContent
-				}
-				.buttonStyle(.plain)
+			if isImage {
+				imageCard
 			} else {
-				pillContent
+				fileCard
 			}
 		}
-		.accessibilityLabel("\(label), \(mediaType)")
+		.quickLookPreview($previewURL)
+		.alert("Could Not Open Attachment", isPresented: Binding(
+			get: { openError != nil },
+			set: { if !$0 { openError = nil } }
+		)) {
+			Button("OK", role: .cancel) { openError = nil }
+		} message: {
+			Text(openError ?? "")
+		}
+		.task(id: url) {
+			guard isImage, imageData == nil else { return }
+			do {
+				let (data, _) = try await model.downloadAttachment(urlString: url)
+				imageData = data
+				imageLoadFailed = false
+			} catch {
+				imageLoadFailed = true
+			}
+		}
 	}
 
-	private var pillContent: some View {
-		HStack(spacing: 8) {
-			if mediaType.hasPrefix("image/"), let remoteURL {
-				AsyncImage(url: remoteURL) { phase in
-					switch phase {
-					case .success(let image):
-						image
-							.resizable()
-							.scaledToFill()
-					default:
-						Image(systemName: systemImage)
-							.font(.caption)
+	private var imageCard: some View {
+		Button {
+			Task { await openInQuickLook() }
+		} label: {
+			VStack(alignment: .leading, spacing: 0) {
+				if let imageData, let preview = AttachmentPlatformHelper.swiftUIImage(from: imageData) {
+					preview
+						.resizable()
+						.scaledToFit()
+						.frame(maxWidth: 260, maxHeight: 200)
+						.clipped()
+				} else if imageLoadFailed {
+					Label(label, systemImage: "photo")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+						.frame(width: 180, height: 88)
+				} else {
+					ProgressView()
+						.frame(width: 180, height: 100)
+				}
+
+				HStack(spacing: 6) {
+					Text(label)
+						.font(.caption.weight(.medium))
+						.lineLimit(1)
+					Spacer(minLength: 4)
+					if isOpening {
+						ProgressView().controlSize(.mini)
+					} else {
+						Image(systemName: "arrow.up.left.and.arrow.down.right")
+							.font(.caption2)
 							.foregroundStyle(.secondary)
 					}
 				}
-				.frame(width: 22, height: 22)
-				.clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-			} else {
-				Image(systemName: systemImage)
-					.font(.caption)
-					.foregroundStyle(.secondary)
-					.frame(width: 20, height: 20)
+				.padding(.horizontal, 10)
+				.padding(.vertical, 6)
+				.background(.background.secondary)
 			}
-
-			VStack(alignment: .leading, spacing: 1) {
-				Text(label)
-					.font(.caption.weight(.medium))
-					.lineLimit(1)
-				Text(mediaType)
-					.font(.caption2)
-					.foregroundStyle(.secondary)
-					.lineLimit(1)
-			}
+			.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+			.overlay(
+				RoundedRectangle(cornerRadius: 12, style: .continuous)
+					.strokeBorder(.separator.opacity(0.4))
+			)
 		}
-		.padding(.horizontal, 10)
-		.padding(.vertical, 6)
-		.background(.background.secondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-		.overlay(
-			RoundedRectangle(cornerRadius: 10, style: .continuous)
-				.strokeBorder(.separator.opacity(0.35))
-		)
+		.buttonStyle(.plain)
+		.accessibilityLabel("\(label), image")
+	}
+
+	private var fileCard: some View {
+		Button {
+			Task { await openInQuickLook() }
+		} label: {
+			HStack(spacing: 8) {
+				Image(systemName: systemImage)
+					.font(.body)
+					.foregroundStyle(.secondary)
+					.frame(width: 22, height: 22)
+
+				VStack(alignment: .leading, spacing: 1) {
+					Text(label)
+						.font(.caption.weight(.medium))
+						.lineLimit(1)
+					Text(mediaType)
+						.font(.caption2)
+						.foregroundStyle(.secondary)
+						.lineLimit(1)
+				}
+
+				Spacer(minLength: 4)
+
+				if isOpening {
+					ProgressView().controlSize(.mini)
+				} else {
+					Image(systemName: "arrow.down.circle")
+						.font(.callout)
+						.foregroundStyle(.secondary)
+				}
+			}
+			.padding(.horizontal, 10)
+			.padding(.vertical, 7)
+			.frame(maxWidth: 280, alignment: .leading)
+			.background(.background.secondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+			.overlay(
+				RoundedRectangle(cornerRadius: 10, style: .continuous)
+					.strokeBorder(.separator.opacity(0.35))
+			)
+		}
+		.buttonStyle(.plain)
+		.disabled(isOpening)
+		.accessibilityLabel("\(label), \(mediaType)")
+	}
+
+	private func openInQuickLook() async {
+		guard !isOpening else { return }
+		isOpening = true
+		defer { isOpening = false }
+		do {
+			let data: Data
+			if let imageData {
+				data = imageData
+			} else {
+				let downloaded = try await model.downloadAttachment(urlString: url)
+				data = downloaded.data
+			}
+			previewURL = try AttachmentPlatformHelper.writePreviewFile(
+				data: data, filename: filename, mediaType: mediaType)
+		} catch {
+			openError = error.localizedDescription
+		}
 	}
 }

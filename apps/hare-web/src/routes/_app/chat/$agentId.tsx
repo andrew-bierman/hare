@@ -43,6 +43,7 @@ import {
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSetAgentPaused } from '@/lib/agent-pause'
 import { agentsQuery } from '@/lib/agent-queries'
+import { useAgentsLive } from '@/lib/db'
 import { agentDefinitionQuery } from '@/lib/agent-settings'
 import { isStaleDeployError } from '@/lib/app-version'
 import { handleStaleDeployError } from '@/lib/app-version-client'
@@ -62,10 +63,10 @@ export const Route = createFileRoute('/_app/chat/$agentId')({
 function useAgentInfo() {
 	const { agentId } = Route.useParams()
 	const { session } = Route.useRouteContext()
-	const { data, isLoading, failureCount, errorUpdateCount } = useQuery(
-		agentsQuery(session.session.activeOrganizationId ?? ''),
-	)
-	const agent = data?.agents.find((a) => a.id === agentId)
+	const orgId = session.session.activeOrganizationId ?? ''
+	const { data, isLoading, failureCount, errorUpdateCount } = useQuery(agentsQuery(orgId))
+	const liveAgents = useAgentsLive(orgId)
+	const agent = (liveAgents.data ?? data?.agents)?.find((a) => a.id === agentId)
 	return {
 		name: agent?.name ?? 'Agent',
 		timezone: agent?.timezone,
@@ -112,7 +113,12 @@ function AgentChatPage() {
 	)
 	const chatPane = (
 		<div ref={chatContainerRef} className="flex h-full min-h-0 flex-col">
-			<Chat agentName={name} agentTimezone={timezone} userId={session.user.id} />
+			<Chat
+				orgId={session.session.activeOrganizationId ?? ''}
+				agentName={name}
+				agentTimezone={timezone}
+				userId={session.user.id}
+			/>
 		</div>
 	)
 	if (paused)
