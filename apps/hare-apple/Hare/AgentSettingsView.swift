@@ -126,6 +126,9 @@ struct AgentSettingsView: View {
 				Button("Connected Apps", systemImage: "powerplug") { showsConnectedApps = true }
 			}
 			if let model, model.canEdit {
+				Button("Browse MCP Catalog", systemImage: "books.vertical") {
+					showsMcpCatalog = true
+				}
 				Button("Discard Changes", systemImage: "arrow.uturn.backward", role: .destructive) {
 					model.discard()
 				}

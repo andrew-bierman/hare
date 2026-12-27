@@ -8,7 +8,7 @@ One stock SwiftUI app for iPhone, iPad and Mac, with small Watch and TV apps bes
 
 **Never** pin a custom header, banner, notice or status bar outside the `ScrollView`, `List` or `Form`. That rules out
 a `VStack` sibling above or below it, `.safeAreaInset(edge: .top)`, a `.background(.bar)` strip and a
-`pinnedViews` header. The only bottom insets are the chat composer and the call controls.
+`pinnedViews` header. The only bottom insets are the chat composer, the call controls and the Mac inspector's settings buttons.
 
 | To show | Use |
 | --- | --- |
