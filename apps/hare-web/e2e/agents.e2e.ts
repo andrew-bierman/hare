@@ -43,7 +43,8 @@ test('every template creates an agent, and the dialog works on a phone', async (
 			}
 			await page.getByRole('tab', { name: 'Configure' }).click()
 		}
-		await expect(page.getByRole('group', { name: 'Agent' }).getByLabel('Name')).toHaveValue(
+		// The Configure pane renders the same server-built spec, so the agent's name is under its Basics section.
+		await expect(page.locator('#section-basics-agent').getByLabel('Name')).toHaveValue(
 			`My ${template}`,
 		)
 		if (SETUP_TEMPLATES.has(template)) {

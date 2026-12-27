@@ -19,6 +19,11 @@ export default defineConfig({
 	projects: [
 		{ name: 'desktop', use: { ...devices['Desktop Chrome'] } },
 		{ name: 'phone', use: { ...devices['Pixel 7'] } },
+		// WebKit on an iPhone, for the iOS layout: needs `playwright install webkit`, so it is opt-in until CI
+		// installs it too (HARE_E2E_WEBKIT=1).
+		...(process.env.HARE_E2E_WEBKIT === '1'
+			? [{ name: 'iphone', use: { ...devices['iPhone 14'] } }]
+			: []),
 	],
 	webServer: {
 		command:

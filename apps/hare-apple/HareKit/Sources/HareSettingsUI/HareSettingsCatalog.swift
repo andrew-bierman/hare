@@ -37,6 +37,10 @@ extension ComponentRenderContext {
 	fileprivate func string(_ name: String) -> String? { prop(name)?.stringValue }
 	fileprivate var label: String { string("label") ?? element.type }
 	fileprivate var hint: String? { string("hint") }
+	/// The consequence the server wants read before a switch is flipped.
+	fileprivate var helper: String? { string("helper") }
+	/// The control the server picked for this field's kind; the app renders that, and nothing else.
+	fileprivate var control: String? { string("control") }
 	fileprivate var isDisabled: Bool { prop("disabled")?.boolValue ?? false }
 
 	/// The value the field's `$bindState` points at.
@@ -55,16 +59,26 @@ extension ComponentRenderContext {
 	}
 }
 
-/// The field's hint under its control, as the settings form has always shown it.
+/// The field's hint and helper under its control, as the settings form has always shown them.
 private struct Hinted<Content: View>: View {
 	let hint: String?
+	let helper: String?
 	@ViewBuilder let content: Content
+
+	init(hint: String?, helper: String? = nil, @ViewBuilder content: () -> Content) {
+		self.hint = hint
+		self.helper = helper
+		self.content = content()
+	}
 
 	var body: some View {
 		VStack(alignment: .leading) {
 			content
 			if let hint {
 				Text(hint).font(.caption).foregroundStyle(.secondary)
+			}
+			if let helper {
+				Text(helper).font(.caption)
 			}
 		}
 	}
@@ -121,34 +135,117 @@ private struct SectionView: View {
 private struct ToggleRow: View {
 	let ctx: Context
 
-	var body: some View {
-		Toggle(isOn: ctx.bound({ $0?.boolValue ?? false }, { .bool($0) })) {
-			Text(ctx.label)
-			if let hint = ctx.hint { Text(hint) }
+	private struct Mode: Identifiable {
+		let value: String
+		let label: String
+		var id: String { value }
+	}
+
+	/// A tool group: the boolean, plus the approval mode it uses while on, as one segmented choice.
+	private var composite: (modePath: String, modes: [Mode])? {
+		guard ctx.control == "segmented", let object = ctx.prop("composite")?.objectValue,
+			let modePath = object["modePath"]?.stringValue
+		else { return nil }
+		let modes = (object["options"]?.arrayValue ?? []).compactMap { item -> Mode? in
+			guard let value = item.objectValue?["value"]?.stringValue else { return nil }
+			return Mode(value: value, label: item.objectValue?["label"]?.stringValue ?? value)
 		}
-		.disabled(ctx.isDisabled)
+		return (modePath, modes)
+	}
+
+	var body: some View {
+		if let composite, let onPath = ctx.binding("value") {
+			let selection = Binding<String>(
+				get: {
+					let on = ctx.stateValue(at: onPath)?.boolValue ?? false
+					return on ? (ctx.stateValue(at: composite.modePath)?.stringValue ?? "") : "off"
+				},
+				set: { next in
+					if next == "off" {
+						ctx.setState(at: onPath, to: .bool(false))
+					} else {
+						ctx.setState(at: onPath, to: .bool(true))
+						ctx.setState(at: composite.modePath, to: .string(next))
+					}
+				}
+			)
+			Hinted(hint: ctx.hint, helper: ctx.helper) {
+				Picker(ctx.label, selection: selection) {
+					ForEach(composite.modes) { Text($0.label).tag($0.value) }
+				}
+				.pickerStyle(.segmented)
+			}
+			.disabled(ctx.isDisabled)
+		} else {
+			Toggle(isOn: ctx.bound({ $0?.boolValue ?? false }, { .bool($0) })) {
+				Text(ctx.label)
+				if let hint = ctx.hint { Text(hint) }
+			}
+			.disabled(ctx.isDisabled)
+		}
 	}
 }
 
 private struct StepperRow: View {
 	let ctx: Context
 
-	var body: some View {
-		let scale = ctx.prop("scale")?.doubleValue ?? 1
-		let step = ctx.prop("step")?.doubleValue ?? 1
-		let integer = ctx.prop("integer")?.boolValue ?? false
-		let lower = ctx.prop("min")?.doubleValue.map { $0 / scale } ?? -Double.greatestFiniteMagnitude
-		let upper = ctx.prop("max")?.doubleValue.map { $0 / scale } ?? Double.greatestFiniteMagnitude
-		let value = ctx.bound(
+	private var scale: Double { ctx.prop("scale")?.doubleValue ?? 1 }
+	private var step: Double { ctx.prop("step")?.doubleValue ?? 1 }
+	private var integer: Bool { ctx.prop("integer")?.boolValue ?? false }
+	private var nullable: Bool { ctx.prop("nullable")?.boolValue ?? false }
+	private var lower: Double { ctx.prop("min")?.doubleValue.map { $0 / scale } ?? -Double.greatestFiniteMagnitude }
+	private var upper: Double { ctx.prop("max")?.doubleValue.map { $0 / scale } ?? Double.greatestFiniteMagnitude }
+
+	private var number: Binding<Double> {
+		ctx.bound(
 			{ ($0?.doubleValue ?? 0) / scale },
 			{ shown in
 				let stored = shown * scale
 				return .number(integer ? stored.rounded() : stored)
 			}
 		)
-		Hinted(hint: ctx.hint) {
-			Stepper(value: value, in: lower...upper, step: step) {
-				LabeledContent(ctx.label, value: value.wrappedValue.formatted())
+	}
+
+	/// A number the definition leaves blank for the provider's own default.
+	private var isUnset: Bool {
+		guard let path = ctx.binding("value") else { return false }
+		return ctx.stateValue(at: path)?.doubleValue == nil
+	}
+
+	private var unset: Binding<Bool> {
+		Binding(
+			get: { isUnset },
+			set: { wantsUnset in
+				guard let path = ctx.binding("value") else { return }
+				if wantsUnset {
+					ctx.setState(at: path, to: .null)
+				} else {
+					ctx.setState(at: path, to: .number((lower.isFinite ? lower : 0) * scale))
+				}
+			}
+		)
+	}
+
+	@ViewBuilder private var numberControl: some View {
+		if ctx.control == "slider", ctx.prop("min")?.doubleValue != nil, ctx.prop("max")?.doubleValue != nil {
+			VStack(alignment: .leading) {
+				LabeledContent(ctx.label, value: number.wrappedValue.formatted())
+				Slider(value: number, in: lower...upper, step: step)
+			}
+		} else {
+			Stepper(value: number, in: lower...upper, step: step) {
+				LabeledContent(ctx.label, value: number.wrappedValue.formatted())
+			}
+		}
+	}
+
+	var body: some View {
+		Hinted(hint: ctx.hint, helper: ctx.helper) {
+			if nullable {
+				Toggle(ctx.string("placeholder") ?? "Use the default", isOn: unset)
+				if !isUnset { numberControl }
+			} else {
+				numberControl
 			}
 		}
 		.disabled(ctx.isDisabled)
@@ -184,20 +281,31 @@ private struct PickerRow: View {
 		return options(ctx.prop("options"))
 	}
 
-	var body: some View {
+	private var picker: some View {
 		let selection = ctx.bound({ $0?.stringValue ?? "" }, { .string($0) })
 		var shown = shown
 		let current = selection.wrappedValue
 		if !current.isEmpty, !shown.contains(where: { $0.value == current }) {
 			shown.append(Option(value: current, label: current, detail: nil))
 		}
+		return Picker(ctx.label, selection: selection) {
+			ForEach(shown) { option in
+				(Text(option.label) + Text(option.detail.map { " · \($0)" } ?? "").foregroundStyle(.secondary))
+					.tag(option.value)
+			}
+		}
+	}
+
+	var body: some View {
 		let sent = ctx.string("sentValue").map { "Sent: \($0)" }
-		return Hinted(hint: [ctx.hint, sent].compactMap(\.self).joined(separator: " ").nilIfEmpty) {
-			Picker(ctx.label, selection: selection) {
-				ForEach(shown) { option in
-					(Text(option.label) + Text(option.detail.map { " · \($0)" } ?? "").foregroundStyle(.secondary))
-						.tag(option.value)
-				}
+		return Hinted(hint: [ctx.hint, sent].compactMap(\.self).joined(separator: " ").nilIfEmpty, helper: ctx.helper) {
+			// The server's control hint decides the shape: a glanceable segmented control for two or three
+			// options, an inline list of choices for a handful, and a pushed list (with each option's price and
+			// context) for the live catalog.
+			switch ctx.control {
+			case "segmented": picker.pickerStyle(.segmented)
+			case "radio-cards": picker.pickerStyle(.inline)
+			default: picker.pickerStyle(.navigationLink)
 			}
 		}
 		.disabled(ctx.isDisabled)
@@ -209,7 +317,7 @@ private struct TextRow: View {
 
 	var body: some View {
 		let text = ctx.bound({ $0?.stringValue ?? "" }, { .string($0) })
-		Hinted(hint: ctx.hint) {
+		Hinted(hint: ctx.hint, helper: ctx.helper) {
 			if ctx.prop("multiline")?.boolValue == true {
 				TextField(ctx.label, text: text, axis: .vertical)
 					.lineLimit(3...12)

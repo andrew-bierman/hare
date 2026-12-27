@@ -58,6 +58,11 @@ export const fakeCatalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: Cata
 
 export const sent = { model: 'low', fallback: 'provider-default' }
 
+export const fakeOrgAgents = [
+	{ id: 'agent_b', name: 'Researcher' },
+	{ id: 'agent_c', name: 'Notes' },
+]
+
 /** The `/api/v1` settings-spec response for the example: what `bun run schema` writes. */
 export function settingsSpecExample() {
 	return {
@@ -68,6 +73,8 @@ export function settingsSpecExample() {
 			canEdit: true,
 			sent,
 			catalog: fakeCatalog,
+			orgAgents: fakeOrgAgents,
+			orgTimezone: 'America/New_York',
 		}),
 	}
 }

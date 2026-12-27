@@ -6,14 +6,17 @@ import { ExportAgentButton, ImportAgentDialog } from '@/components/agent-export-
 import { SiteHeader } from '@/components/site-header'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { agentSettingsQuery } from '@/lib/agent-settings'
+import { agentSettingsQuery, agentSettingsSpecQuery } from '@/lib/agent-settings'
 
 // Not under /agents/: hare-web passes that prefix to hare-agents (src/server.ts).
 export const Route = createFileRoute('/_app/settings/$agentId')({
-	loader: ({ context, params }) =>
-		context.queryClient.ensureQueryData(
-			agentSettingsQuery(context.session.session.activeOrganizationId ?? '', params.agentId),
-		),
+	loader: ({ context, params }) => {
+		const orgId = context.session.session.activeOrganizationId ?? ''
+		return Promise.all([
+			context.queryClient.ensureQueryData(agentSettingsQuery(orgId, params.agentId)),
+			context.queryClient.ensureQueryData(agentSettingsSpecQuery(orgId, params.agentId)),
+		])
+	},
 	component: AgentSettingsPage,
 })
 
@@ -34,7 +37,7 @@ function AgentSettingsPage() {
 					</Link>
 				</Button>
 			</SiteHeader>
-			<div className="mx-auto w-full max-w-3xl p-4 lg:p-6">
+			<div className="mx-auto w-full max-w-5xl p-4 lg:p-6">
 				{data ? (
 					<AgentSettingsForm
 						key={data.agent.versionNumber}

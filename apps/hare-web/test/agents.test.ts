@@ -308,6 +308,53 @@ describe('agent settings', () => {
 		expect(spec.spec.state.definition).toEqual(definition.definition)
 	})
 
+	it('offers only the caller org’s other agents as sub-agents', async () => {
+		const mine = await seeded('sub-agents-mine@example.com')
+		const other = await seeded('sub-agents-other@example.com')
+		const sibling = await invoke(
+			createAgentOp,
+			{ db },
+			mine.principal,
+			input(),
+			mine.organizationId,
+		)
+		const spec = (
+			await invoke(
+				getAgentSettingsSpecOp,
+				{ db },
+				mine.principal,
+				{ agentId: mine.id },
+				mine.organizationId,
+			)
+		).spec
+		const itemFields = spec.elements['subAgents.agents']?.props.itemFields as
+			| Array<{ key: string; options?: string[] }>
+			| undefined
+		const offered = itemFields?.find((field) => field.key === 'agentId')?.options
+		// The caller's own org, minus the agent being edited; never another org's agent.
+		expect(offered).toEqual([sibling.id])
+		expect(offered).not.toContain(other.id)
+		// The org comes from the session, not from the input: another org's agent is not readable at all.
+		await expect(
+			invoke(
+				getAgentSettingsSpecOp,
+				{ db },
+				mine.principal,
+				{ agentId: other.id },
+				mine.organizationId,
+			),
+		).rejects.toThrow('No such agent in this organization.')
+		await expect(
+			invoke(
+				getAgentSettingsSpecOp,
+				{ db },
+				mine.principal,
+				{ agentId: mine.id },
+				other.organizationId,
+			),
+		).rejects.toThrow()
+	})
+
 	it('lets members read but not save', async () => {
 		const { organizationId, id, def, save, readSettings } = await seeded(
 			'settings-boss@example.com',

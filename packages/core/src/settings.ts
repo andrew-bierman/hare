@@ -353,12 +353,31 @@ export const getAgentSettingsSpecOp = defineOperation({
 		const [chat, tts, stt] = await Promise.all(
 			(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(ctx.db, kind)),
 		)
+		const [orgAgentRows, billingRows] = await Promise.all([
+			// Sub-agent choices come from the caller's own org, never from the request.
+			ctx.db
+				.select({ id: agents.id, name: agents.name })
+				.from(agents)
+				.where(and(eq(agents.organizationId, org.id), eq(agents.status, 'active'))),
+			ctx.db
+				.select({ timezone: orgBilling.timezone })
+				.from(orgBilling)
+				.where(eq(orgBilling.organizationId, org.id))
+				.limit(1),
+		])
 		const catalog = {
 			chat: chat.map(toCatalogModel),
 			tts: tts.map(toCatalogModel),
 			stt: stt.map(toCatalogModel),
 		}
-		return { agent, canEdit, spec: buildSettingsSpec({ definition, canEdit, sent, catalog }) }
+		const orgAgents = orgAgentRows.filter((row) => row.id !== input.agentId)
+		const timezone = billingRows[0]?.timezone
+		const orgTimezone = timezone && isTimeZone(timezone) ? timezone : 'UTC'
+		return {
+			agent,
+			canEdit,
+			spec: buildSettingsSpec({ definition, canEdit, sent, catalog, orgAgents, orgTimezone }),
+		}
 	},
 })
 
