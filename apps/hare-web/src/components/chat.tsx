@@ -7,14 +7,22 @@
 import { useAgentChat } from '@cloudflare/think/react'
 import {
 	CHAT_FILE_ACCEPT,
+	filterSkillsForSlashQuery,
 	formatMicroUsd,
 	isTimeZone,
 	MAX_ATTACHMENT_BYTES,
 	MAX_ATTACHMENTS_PER_MESSAGE,
 } from '@hare/kit/browser'
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
+import {
+	keepPreviousData,
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from '@tanstack/react-query'
 import { useAgentToolEvents } from 'agents/react'
 import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
+import { cn } from 'cn'
 import {
 	CheckIcon,
 	ClockIcon,
@@ -140,6 +148,7 @@ import { Kbd } from '@/components/ui/kbd'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { apiClient, unwrap } from '@/lib/api-client'
+import { agentSkillsQuery } from '@/lib/agent-skills'
 import { registerDraftFlush } from '@/lib/app-version-client'
 import { isSpeechSynthesisSupported, joinTranscript } from '@/lib/browser-speech'
 import {
@@ -190,6 +199,7 @@ export function Chat({
 }) {
 	const hare = useHareAgent()
 	const { agent, agentId } = hare
+	const queryClient = useQueryClient()
 	const {
 		messages,
 		sendMessage,
@@ -360,6 +370,30 @@ export function Chat({
 	})
 	const retry = () => void regenerate()
 	const stop = () => void agent.stub.stopReply()
+
+	// Active `/slug` skills for slash-command autocomplete; refreshed when a turn finishes so
+	// skills authored or archived by the agent mid-chat show up immediately.
+	const skillsQuery = useQuery(agentSkillsQuery(orgId ?? '', agentId, 'active'))
+	const activeSkills = skillsQuery.data?.skills ?? []
+	const wasBusy = useRef(busy)
+	useEffect(() => {
+		if (wasBusy.current && !busy && orgId) {
+			void queryClient.invalidateQueries({ queryKey: ['agents', orgId, agentId, 'skills'] })
+		}
+		wasBusy.current = busy
+	}, [agentId, busy, orgId, queryClient])
+	const [slashDismissedInput, setSlashDismissedInput] = useState<string | null>(null)
+	const [slashIndex, setSlashIndex] = useState(0)
+	const slashMenu =
+		slashDismissedInput === input ? null : filterSkillsForSlashQuery(activeSkills, input)
+	const slashMatches = slashMenu?.matches ?? []
+	const activeSlashIndex =
+		slashMatches.length > 0 ? Math.min(slashIndex, slashMatches.length - 1) : 0
+	const applySlashSkill = (slug: string) => {
+		setInput(`/${slug} `)
+		setSlashDismissedInput(null)
+		setSlashIndex(0)
+	}
 
 	const speech = useReadAloud()
 	const [isUploading, setIsUploading] = useState(false)
@@ -567,6 +601,44 @@ export function Chat({
 						</Button>
 					</div>
 				)}
+				{slashMatches.length > 0 && (
+					<div
+						role="listbox"
+						aria-label="Saved skills"
+						className="overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-sm"
+					>
+						<div className="border-b px-3 py-1.5 text-muted-foreground text-xs">
+							Skills — type <span className="font-mono">/slug</span> or choose one
+						</div>
+						<ul className="max-h-48 overflow-y-auto py-1">
+							{slashMatches.map((skill, index) => (
+								<li key={skill.slug}>
+									<button
+										type="button"
+										role="option"
+										aria-selected={index === activeSlashIndex}
+										className={cn(
+											'flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-sm transition-colors',
+											index === activeSlashIndex
+												? 'bg-accent text-accent-foreground'
+												: 'hover:bg-accent/50',
+										)}
+										onMouseDown={(e) => {
+											e.preventDefault()
+											applySlashSkill(skill.slug)
+										}}
+									>
+										<span className="shrink-0 font-mono text-xs">{skill.command}</span>
+										<span className="shrink-0 font-medium text-xs">{skill.title}</span>
+										<span className="min-w-0 truncate text-muted-foreground text-xs">
+											{skill.description}
+										</span>
+									</button>
+								</li>
+							))}
+						</ul>
+					</div>
+				)}
 				<PromptInput
 					multiple
 					globalDrop
@@ -605,9 +677,40 @@ export function Chat({
 					<ComposerAttachmentsHeader disabled={isUploading} />
 					<PromptInputTextarea
 						value={input}
-						onChange={(e) => setInput(e.target.value)}
-						// Enter sends, Shift+Enter starts a new line, Esc stops the reply.
+						onChange={(e) => {
+							setInput(e.target.value)
+							setSlashDismissedInput(null)
+							setSlashIndex(0)
+						}}
+						// Enter sends (or completes a partial `/slug`), Shift+Enter starts a new line, Esc closes picker or stops reply.
 						onKeyDown={(e) => {
+							if (slashMatches.length > 0) {
+								if (e.key === 'ArrowDown') {
+									e.preventDefault()
+									setSlashIndex((i) => (i + 1) % slashMatches.length)
+									return
+								}
+								if (e.key === 'ArrowUp') {
+									e.preventDefault()
+									setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length)
+									return
+								}
+								if (e.key === 'Escape') {
+									e.preventDefault()
+									setSlashDismissedInput(input)
+									return
+								}
+								const chosen = slashMatches[activeSlashIndex]
+								if (
+									chosen &&
+									(e.key === 'Tab' ||
+										(e.key === 'Enter' && !e.shiftKey && input.toLowerCase() !== `/${chosen.slug}`))
+								) {
+									e.preventDefault()
+									applySlashSkill(chosen.slug)
+									return
+								}
+							}
 							if (e.key === 'Escape' && busy) {
 								e.preventDefault()
 								stop()

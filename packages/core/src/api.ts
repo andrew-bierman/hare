@@ -85,6 +85,13 @@ import {
 	saveAgentVersionOp,
 } from './settings'
 import {
+	archiveAgentSkillOp,
+	listAgentSkillsOp,
+	ListAgentSkillsQuery,
+	SaveAgentSkillBody,
+	saveAgentSkillOp,
+} from './skills'
+import {
 	ActivityInput,
 	DailySpendInput,
 	GrantCreditsBody,
@@ -169,6 +176,7 @@ function opRoute<
 				consentId?: string
 				runId?: string
 				stepId?: string
+				slug?: string
 			}
 			body?: unknown
 			query?: Record<string, unknown>
@@ -256,6 +264,27 @@ export function createApi(deps: ApiDeps) {
 				body && typeof body === 'object' && 'definition' in body
 					? (body as { definition: unknown }).definition
 					: undefined,
+		}),
+	})
+	const listSkills = opRoute(deps, listAgentSkillsOp, {
+		hasBody: false,
+		querySchema: ListAgentSkillsQuery,
+		input: (params, _body, query) => ({ ...query, agentId: params.agentId }),
+	})
+	const saveSkill = opRoute(deps, saveAgentSkillOp, {
+		hasBody: true,
+		bodySchema: SaveAgentSkillBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			agentId: params.agentId,
+			slug: params.slug,
+		}),
+	})
+	const archiveSkill = opRoute(deps, archiveAgentSkillOp, {
+		hasBody: false,
+		input: (params) => ({
+			agentId: params.agentId,
+			slug: params.slug,
 		}),
 	})
 	const runAgent = opRoute(deps, runAgentOp, {
@@ -583,6 +612,9 @@ export function createApi(deps: ApiDeps) {
 			agentSettingsSpec.hook,
 		)
 		.post('/orgs/:orgId/agents/:agentId/versions', saveVersion.handler, saveVersion.hook)
+		.get('/orgs/:orgId/agents/:agentId/skills', listSkills.handler, listSkills.hook)
+		.put('/orgs/:orgId/agents/:agentId/skills/:slug', saveSkill.handler, saveSkill.hook)
+		.delete('/orgs/:orgId/agents/:agentId/skills/:slug', archiveSkill.handler, archiveSkill.hook)
 		.post('/orgs/:orgId/agents/:agentId/runs', runAgent.handler, runAgent.hook)
 		.get('/orgs/:orgId/agents/:agentId/files', listAgentFiles.handler, listAgentFiles.hook)
 		.post(

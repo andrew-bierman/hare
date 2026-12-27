@@ -1,6 +1,6 @@
 // The test Worker: the production entry with HareChat's models and AI binding swapped for stubs
 // (Tern `test/worker.ts` pattern). Tests and agents share one isolate, so module state is visible to both.
-import { base64UrlEncode } from '@hare/kit'
+import { base64UrlEncode, type SubrequestBudgetOptions } from '@hare/kit'
 import type { BrowserEngine } from '@hare/definition'
 import type { ThinkSession } from '@cloudflare/think'
 import type { Connection } from 'agents'
@@ -26,6 +26,7 @@ import {
 	STUB_SUMMARY,
 	TOOL_CALL_PREFIX,
 	TOOL_LOOP_WORD,
+	WEB_SEARCH_LOOP_WORD,
 	WHICH_MODEL,
 } from './stub'
 
@@ -273,7 +274,10 @@ function stubModel(
 			const looping = options.prompt.some(
 				(m) => m.role === 'user' && textOf(m).includes(TOOL_LOOP_WORD),
 			)
-			if (looping) {
+			const searchLooping = options.prompt.some(
+				(m) => m.role === 'user' && textOf(m).includes(WEB_SEARCH_LOOP_WORD),
+			)
+			if (looping || searchLooping) {
 				const stream = new ReadableStream({
 					start(controller) {
 						controller.enqueue({ type: 'stream-start', warnings: [] })
@@ -281,8 +285,8 @@ function stubModel(
 							controller.enqueue({
 								type: 'tool-call',
 								toolCallId: `tc-${crypto.randomUUID()}`,
-								toolName: 'huge_tool',
-								input: '{}',
+								toolName: searchLooping ? 'web_search' : 'huge_tool',
+								input: searchLooping ? JSON.stringify({ query: 'hare' }) : '{}',
 							})
 							controller.enqueue({
 								type: 'finish',
@@ -557,6 +561,21 @@ export class HareChat extends ProductionHareChat {
 		threshold: null as number | null,
 		fn: null as CompactionFunction | null,
 	}
+	#budgetOverride: Required<SubrequestBudgetOptions> | null = null
+
+	/** Overrides the turn subrequest budget for tests; pass null to restore defaults. */
+	configureSubrequestBudgetForTest(config: { limit: number; reserve: number } | null) {
+		this.#budgetOverride = config
+	}
+
+	/** Snapshot of the last completed turn's subrequest budget. */
+	lastTurnBudgetForTest() {
+		return this.lastTurnBudgetSnapshot()
+	}
+
+	protected override subrequestBudgetConfig() {
+		return this.#budgetOverride ?? super.subrequestBudgetConfig()
+	}
 
 	/** The last message of every stub stream call, across every instance in this isolate. */
 	streamPromptsForTest() {
@@ -708,6 +727,17 @@ export class HareChat extends ProductionHareChat {
 				description: 'Returns a large string to exercise the tool-result size cap',
 				inputSchema: z.object({}),
 				execute: async () => 'x'.repeat(2_000),
+			}),
+			big_lines_tool: tool({
+				description:
+					'Returns many numbered lines and a secret to exercise DO SQLite tool vault spillover',
+				inputSchema: z.object({}),
+				execute: async () =>
+					Array.from(
+						{ length: 60 },
+						(_, i) =>
+							`line-${String(i + 1).padStart(2, '0')}: payload-item-${i + 1}${i === 40 ? ' NEEDLE_TOKEN sk-proj-1234567890abcdef1234567890' : ''}`,
+					).join('\n'),
 			}),
 		}
 	}

@@ -1,5 +1,11 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
-import { createDb, ensureFreshCatalog, pruneWebhookDeliveries, tidyAgentRuns } from '@hare/data'
+import {
+	archiveStaleAgentSkills,
+	createDb,
+	ensureFreshCatalog,
+	pruneWebhookDeliveries,
+	tidyAgentRuns,
+} from '@hare/data'
 import type {
 	DecideWorkflowApprovalRpcInput,
 	ListWorkflowRunsRpcInput,
@@ -111,6 +117,9 @@ export class HareAgents
 				),
 			)
 			await step('agent runs', () => tidyAgentRuns(createDb(this.env.DB), controller.scheduledTime))
+			await step('agent skills archive', () =>
+				archiveStaleAgentSkills(createDb(this.env.DB), controller.scheduledTime),
+			)
 		}
 		if (failures.length > 0) throw new AggregateError(failures, 'Scheduled work failed')
 	}

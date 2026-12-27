@@ -332,6 +332,21 @@ describe('MCP output schemas', () => {
 		await sample('getAgentSettings', { agentId }, organizationId)
 		await sample('getAgentDefinition', { agentId }, organizationId)
 		await sample('getAgentSettingsSpec', { agentId }, organizationId)
+
+		// Agent skills.
+		await sample(
+			'saveAgentSkill',
+			{
+				agentId,
+				slug: 'weekly-status',
+				title: 'Weekly Status',
+				description: 'Draft a concise weekly team status update.',
+				body: '1. Summarize shipped work.\n2. List blockers.\n3. List next week goals.',
+			},
+			organizationId,
+		)
+		await sample('listAgentSkills', { agentId, status: 'active' }, organizationId)
+		await sample('archiveAgentSkill', { agentId, slug: 'weekly-status' }, organizationId)
 		const active = z
 			.object({ definition: z.record(z.string(), z.unknown()) })
 			.parse(samples.get('getAgentDefinition')).definition
