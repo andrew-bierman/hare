@@ -326,6 +326,17 @@ describe('Web Push RFC 8291 (aes128gcm) & RFC 8292 (VAPID)', () => {
 		expect(withPreview.body.length).toBeLessThanOrEqual(140)
 		expect(withPreview.body.endsWith('…')).toBe(true)
 
+		// The cut falls inside the emoji, which is dropped whole.
+		const { body } = JSON.parse(
+			buildPushPayload({
+				title: 'Assistant',
+				previewText: `${'a'.repeat(138)}🐇 and more`,
+				previewEnabled: true,
+			}),
+		) as { body: string }
+		// Compared as a boolean: half an emoji in a failure message breaks the test runner's own channel.
+		expect(body === `${'a'.repeat(138)}…`).toBe(true)
+
 		expect(defaultVapidSubject('https://hare.example/some/path')).toBe('https://hare.example')
 		expect(defaultVapidSubject('mailto:ops@hare.example')).toBe('mailto:ops@hare.example')
 		expect(defaultVapidSubject('http://localhost:5173')).toBeUndefined()

@@ -254,3 +254,70 @@ export function decisionError(outcome: unknown) {
 	if (result?.status !== 'error') return null
 	return typeof result.error === 'string' ? result.error : 'The decision was not applied.'
 }
+
+/** Rough token estimate (~4 chars/token) for the active verbatim context window. */
+export function estimateContextTokens(messages: readonly UIMessage[]): number {
+	let chars = 0
+	for (const msg of messages) {
+		for (const part of msg.parts) {
+			if (part.type === 'text' || part.type === 'reasoning') {
+				chars += part.text.length
+			} else if (isToolUIPart(part)) {
+				if (part.input !== undefined) chars += JSON.stringify(part.input).length
+				if (part.output !== undefined) chars += JSON.stringify(part.output).length
+				if (part.errorText) chars += part.errorText.length
+			}
+		}
+	}
+	return Math.ceil(chars / 4)
+}
+
+export type MessagePartEntry = {
+	part: UIMessage['parts'][number]
+	index: number
+}
+
+export type MessageDisplayBlock =
+	| { kind: 'part'; entry: MessagePartEntry }
+	| { kind: 'activity'; id: string; entries: MessagePartEntry[] }
+
+/**
+ * Groups consecutive reasoning, non-approval tool, and agent-progress parts into a single
+ * collapsible ChainOfThought block, matching native Apple `ActivityGroup` behavior.
+ */
+export function groupMessageParts(message: UIMessage): MessageDisplayBlock[] {
+	const blocks: MessageDisplayBlock[] = []
+	let activity: MessagePartEntry[] = []
+
+	const flush = () => {
+		if (activity.length === 0) return
+		blocks.push({
+			kind: 'activity',
+			id: `${message.id}-activity-${activity[0]?.index ?? 0}`,
+			entries: activity,
+		})
+		activity = []
+	}
+
+	message.parts.forEach((part, index) => {
+		if (
+			part.type === 'step-start' ||
+			part.type === 'source-url' ||
+			part.type === 'source-document'
+		) {
+			return
+		}
+		const isCollapsible =
+			part.type === 'reasoning' ||
+			part.type === 'data-agent-progress' ||
+			(isToolUIPart(part) && !part.approval && codeRun(part)?.status !== 'paused')
+		if (isCollapsible) {
+			activity.push({ part, index })
+		} else {
+			flush()
+			blocks.push({ kind: 'part', entry: { part, index } })
+		}
+	})
+	flush()
+	return blocks
+}

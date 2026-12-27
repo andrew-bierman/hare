@@ -266,7 +266,8 @@ export function buildPushPayload(options: {
 	if (options.previewEnabled && collapsed) {
 		payload.body =
 			collapsed.length > PREVIEW_MAX_CHARS
-				? `${collapsed.slice(0, PREVIEW_MAX_CHARS - 1)}…`
+				? // Drops the first half of an emoji the cut would split in two.
+					`${collapsed.slice(0, PREVIEW_MAX_CHARS - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
 				: collapsed
 	}
 	if (options.url) payload.url = options.url

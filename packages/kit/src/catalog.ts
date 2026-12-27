@@ -122,6 +122,8 @@ function enabledUnlessDisabled(value: unknown) {
 }
 
 function amount(value: unknown) {
+	// `Number('')` is 0, which would list a model with a blank price as free.
+	if (typeof value === 'string' && !value.trim()) return undefined
 	const n = typeof value === 'string' ? Number(value) : value
 	return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined
 }

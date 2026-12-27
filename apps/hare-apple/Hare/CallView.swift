@@ -128,13 +128,12 @@ private struct CallSheet: View {
 
 	@ViewBuilder
 	private var statusRows: some View {
-		Label {
+		HStack(spacing: 10) {
+			PersonaView(state: personaState, size: 32)
 			Text(statusText)
-		} icon: {
-			Image(systemName: statusIcon)
-				.foregroundStyle(statusTint)
+				.font(.headline)
 		}
-		.font(.headline)
+		.accessibilityElement(children: .combine)
 
 		if let error = voice.errorText {
 			Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -210,6 +209,26 @@ private struct CallSheet: View {
 		}
 	}
 
+	private var personaState: PersonaState {
+		switch voice.phase {
+		case .idle:
+			.asleep
+		case .requestingMicrophone, .connecting:
+			.thinking
+		case .inCall:
+			if voice.isMuted {
+				.asleep
+			} else {
+				switch voice.status {
+				case .speaking: .speaking
+				case .thinking: .thinking
+				case .listening: .listening
+				case .idle: .idle
+				}
+			}
+		}
+	}
+
 	private var statusText: String {
 		switch voice.phase {
 		case .idle: return "Call ended"
@@ -222,22 +241,6 @@ private struct CallSheet: View {
 			case .thinking: return "Thinking…"
 			case .listening, .idle: return "Listening"
 			}
-		}
-	}
-
-	private var statusIcon: String {
-		switch voice.phase {
-		case .idle: "phone.down"
-		case .requestingMicrophone, .connecting: "phone.arrow.up.right"
-		case .inCall: voice.isMuted ? "mic.slash" : voice.status == .speaking ? "speaker.wave.2" : "waveform"
-		}
-	}
-
-	private var statusTint: Color {
-		switch voice.phase {
-		case .idle: .secondary
-		case .requestingMicrophone, .connecting: .orange
-		case .inCall: voice.isMuted ? .orange : .accentColor
 		}
 	}
 }

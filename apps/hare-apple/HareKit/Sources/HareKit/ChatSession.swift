@@ -56,6 +56,10 @@ public final class ChatSession {
 	public private(set) var voiceMode = "pipeline"
 	/// Live voice model id when `voiceMode` is `live` or `dual`, or nil in `pipeline` mode.
 	public private(set) var liveModel: String?
+	/// Active model label, context window capacity, and auto-compact threshold (`getSettings`).
+	public private(set) var modelLabel: String?
+	public private(set) var contextWindow: Int?
+	public private(set) var compactAfterTokens: Int?
 	/// This member's connection state to each MCP server in the definition (`getMcpStatus` and broadcasts).
 	public private(set) var mcpServers: [McpServerStatus] = []
 	/// The servers this member has to sign in to, retry or fix before the agent can use them.
@@ -374,6 +378,16 @@ public final class ChatSession {
 		voiceEnabled = settings["agent"]?["voiceEnabled"]?.bool ?? false
 		voiceMode = settings["agent"]?["voiceMode"]?.string ?? "pipeline"
 		liveModel = settings["agent"]?["liveModel"]?.string
+		let modelId = settings["agent"]?["model"]?.string
+		if let models = settings["models"]?.array,
+			let active = models.first(where: { $0["id"]?.string == modelId })
+		{
+			modelLabel = active["label"]?.string ?? modelId
+			contextWindow = active["contextWindow"]?.number.map(Int.init)
+		} else {
+			modelLabel = modelId
+		}
+		compactAfterTokens = settings["agent"]?["compaction"]?["compactAfterTokens"]?.number.map(Int.init)
 	}
 
 	/// Rereads the definition's MCP servers, such as after its settings are saved: broadcasts only update
