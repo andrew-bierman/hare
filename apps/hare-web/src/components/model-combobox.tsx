@@ -6,7 +6,7 @@ import {
 	byokProviderLabel,
 	isModelId,
 } from '@hare/definition'
-import { GEMINI_LIVE_STT_MODEL_ID, VENDOR_MODELS } from '@hare/kit/browser'
+import { DEFAULT_LIVE_MODEL_ID, GEMINI_LIVE_STT_MODEL_ID, VENDOR_MODELS } from '@hare/kit/browser'
 import { useQueries } from '@tanstack/react-query'
 import { CheckIcon, ChevronsUpDownIcon } from 'lucide-react'
 import { useState } from 'react'
@@ -28,7 +28,7 @@ import {
 	orgProviderModelsQuery,
 } from '@/lib/byok'
 
-type ModelKind = 'chat' | 'tts' | 'stt'
+type ModelKind = 'chat' | 'tts' | 'stt' | 'live'
 
 interface ListedModel {
 	id: string
@@ -54,6 +54,8 @@ const OPENAI_TTS_EXAMPLE =
 	VENDOR_MODELS.tts.find((m) => m.id.startsWith('openai/'))?.id.slice('openai/'.length) ?? '<model>'
 const GOOGLE_TTS_EXAMPLE =
 	VENDOR_MODELS.tts.find((m) => m.id.startsWith('google/'))?.id ?? 'google/<model>'
+const OPENAI_LIVE_EXAMPLE =
+	VENDOR_MODELS.live.find((m) => m.id.startsWith('openai/'))?.id ?? 'openai/<model>'
 const OPENAI_STT_EXAMPLE =
 	VENDOR_MODELS.stt
 		.find((m) => m.id.startsWith('openai/') && m.id.includes('whisper'))
@@ -75,6 +77,9 @@ export function modelIdExample(kind: ModelKind, byok: OrgByok): string {
 		return provider === 'google'
 			? GOOGLE_TTS_EXAMPLE
 			: `${provider ?? 'openai'}/${OPENAI_TTS_EXAMPLE}`
+	}
+	if (kind === 'live') {
+		return provider === 'openai' ? OPENAI_LIVE_EXAMPLE : DEFAULT_LIVE_MODEL_ID
 	}
 	return provider === 'google'
 		? GEMINI_LIVE_STT_MODEL_ID

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { byokModelOptions, byokModelProblem, byokProvidersOf, byokSpeechApi } from './index'
+import {
+	byokLiveApi,
+	byokModelOptions,
+	byokModelProblem,
+	byokProvidersOf,
+	byokSpeechApi,
+} from './index'
 
 const UNIFIED = 'https://gateway.ai.cloudflare.com/v1/acct/gw/compat'
 
@@ -71,5 +77,33 @@ describe('byokModelProblem', () => {
 		expect(problem('chat', 'cfgateway/some-model')).toContain('cfgateway/openai/some-model')
 		expect(problem('tts', 'cfgateway/openai/some-voice')).toContain('chat models only')
 		expect(problem('chat', 'dynamic/route')).toBe('That chat model is not offered.')
+	})
+
+	it('validates live voice models', () => {
+		expect(byokModelProblem({ kind: 'live', modelId: 'openai/gpt-4o', ...providers })).toContain(
+			'cannot use it for live voice',
+		)
+		expect(
+			byokModelProblem({ kind: 'live', modelId: 'openai/gpt-realtime', ...providers }),
+		).toBeNull()
+	})
+})
+
+describe('byokLiveApi', () => {
+	it.each([
+		['google/gemini-2.5-flash-native-audio-preview-12-2025', null, 'google-live'],
+		['google/gemini-live-2.5-flash-preview', null, 'google-live'],
+		['google/gemini-2.5-flash', null, null],
+		['openai/gpt-realtime', null, 'openai-realtime'],
+		['openai/gpt-realtime-mini', null, 'openai-realtime'],
+		['openai/gpt-live', null, 'openai-realtime'],
+		['openai/gpt-4o-realtime-preview', null, 'openai-realtime'],
+		['openai/gpt-4o', null, null],
+		['custom/realtime-voice', 'https://voice.example.com/v1', 'openai-realtime'],
+		['cfgateway/openai/gpt-realtime', UNIFIED, null],
+		['anthropic/claude-opus-5-6', null, null],
+		['minimax/MiniMax-M4', null, null],
+	] as const)('%s at %s → %s', (modelId, baseUrl, api) => {
+		expect(byokLiveApi({ modelId, baseUrl })).toBe(api)
 	})
 })

@@ -16,10 +16,12 @@ describe('vendor models', () => {
 		expect(providers('chat')).toEqual(new Set(['anthropic', 'openai', 'google', 'minimax']))
 		expect(providers('tts')).toEqual(new Set(['openai', 'google']))
 		expect(providers('stt')).toEqual(new Set(['openai', 'google']))
+		expect(providers('live')).toEqual(new Set(['openai', 'google']))
 	})
 
-	it('gives every text-to-speech model voices, and nothing else any', () => {
+	it('gives every text-to-speech and live model voices, and nothing else any', () => {
 		expect(VENDOR_MODELS.tts.every((m) => m.speakers.length > 0)).toBe(true)
+		expect(VENDOR_MODELS.live.every((m) => m.speakers.length > 0)).toBe(true)
 		expect([...VENDOR_MODELS.chat, ...VENDOR_MODELS.stt].every((m) => !m.speakers.length)).toBe(
 			true,
 		)

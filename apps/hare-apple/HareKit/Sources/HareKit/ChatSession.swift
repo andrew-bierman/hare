@@ -52,6 +52,10 @@ public final class ChatSession {
 	public private(set) var times: [String: Date] = [:]
 	/// Whether the agent takes calls: voice on in its definition and for the org (`getSettings`).
 	public private(set) var voiceEnabled = false
+	/// Active voice call mode (`pipeline`, `live`, or `dual`) from `getSettings`.
+	public private(set) var voiceMode = "pipeline"
+	/// Live voice model id when `voiceMode` is `live` or `dual`, or nil in `pipeline` mode.
+	public private(set) var liveModel: String?
 	/// Active model label, context window capacity, and auto-compact threshold (`getSettings`).
 	public private(set) var modelLabel: String?
 	public private(set) var contextWindow: Int?
@@ -372,6 +376,8 @@ public final class ChatSession {
 	private func loadSettings() async {
 		guard let settings = try? await call("getSettings") else { return }
 		voiceEnabled = settings["agent"]?["voiceEnabled"]?.bool ?? false
+		voiceMode = settings["agent"]?["voiceMode"]?.string ?? "pipeline"
+		liveModel = settings["agent"]?["liveModel"]?.string
 		let modelId = settings["agent"]?["model"]?.string
 		if let models = settings["models"]?.array,
 			let active = models.first(where: { $0["id"]?.string == modelId })

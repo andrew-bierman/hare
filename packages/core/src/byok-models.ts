@@ -22,5 +22,6 @@ export function byokOptions(activeProviders: ReadonlySet<string>) {
 		chat: byokModelOptions({ kind: 'chat', activeProviders }),
 		tts: byokModelOptions({ kind: 'tts', activeProviders }),
 		stt: byokModelOptions({ kind: 'stt', activeProviders }),
+		live: byokModelOptions({ kind: 'live', activeProviders }),
 	}
 }

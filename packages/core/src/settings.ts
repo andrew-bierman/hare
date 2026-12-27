@@ -66,6 +66,7 @@ export const AgentSettingsOutput = apiV1AgentDefinition.extend({
 			chat: z.array(ByokModelOptionOutput),
 			tts: z.array(ByokModelOptionOutput),
 			stt: z.array(ByokModelOptionOutput),
+			live: z.array(ByokModelOptionOutput),
 		}),
 	}),
 	orgTimezone: z.string(),
@@ -237,18 +238,23 @@ export async function catalogProblem(options: {
 	const { definition: def, catalog } = options
 	const chat = catalog.chat.find((m) => m.id === def.model.id)
 	const fallback = catalog.chat.find((m) => m.id === def.model.fallbackId)
-	const tts = catalog.tts.find((m) => m.id === def.voice.tts.model)
-	const stt = catalog.stt.find((m) => m.id === def.voice.stt.model)
+	const isLiveMode = def.voice.mode === 'live' || def.voice.mode === 'dual'
+	const tts = isLiveMode ? undefined : catalog.tts.find((m) => m.id === def.voice.tts.model)
+	const stt = isLiveMode ? undefined : catalog.stt.find((m) => m.id === def.voice.stt.model)
 	// A model the catalog does not list can only run on the organization's own key for its provider.
 	const byokProviders =
-		chat && fallback && tts && stt
+		chat && fallback && (!isLiveMode ? tts && stt : false)
 			? byokProvidersOf([])
 			: await byokProvidersForOrg(options.db, options.organizationId)
 	const unlisted = [
 		!chat && ({ kind: 'chat', modelId: def.model.id } as const),
 		!fallback && ({ kind: 'chat', modelId: def.model.fallbackId, name: 'fallback' } as const),
-		!tts && ({ kind: 'tts', modelId: def.voice.tts.model } as const),
-		!stt && ({ kind: 'stt', modelId: def.voice.stt.model } as const),
+		...(isLiveMode
+			? [{ kind: 'live', modelId: def.voice.live.model } as const]
+			: [
+					!tts && ({ kind: 'tts', modelId: def.voice.tts.model } as const),
+					!stt && ({ kind: 'stt', modelId: def.voice.stt.model } as const),
+				]),
 	]
 	for (const model of unlisted) {
 		const problem = model && byokModelProblem({ ...model, ...byokProviders })
@@ -278,11 +284,20 @@ export async function catalogProblem(options: {
 		providerOptions: def.model.providerOptions,
 	})
 	if (samplingIssue) return samplingIssue
-	const speech =
-		tts ?? byokOptions(byokProviders.activeProviders).tts.find((m) => m.id === def.voice.tts.model)
-	// A custom model's voices are known only to its provider.
-	if (speech && !speech.speakers.includes(def.voice.tts.speaker))
-		return `${speech.label} has no voice "${def.voice.tts.speaker}".`
+	if (isLiveMode) {
+		const liveModel = byokOptions(byokProviders.activeProviders).live.find(
+			(m) => m.id === def.voice.live.model,
+		)
+		if (liveModel && !liveModel.speakers.includes(def.voice.live.speaker))
+			return `${liveModel.label} has no voice "${def.voice.live.speaker}".`
+	} else {
+		const speech =
+			tts ??
+			byokOptions(byokProviders.activeProviders).tts.find((m) => m.id === def.voice.tts.model)
+		// A custom model's voices are known only to its provider.
+		if (speech && !speech.speakers.includes(def.voice.tts.speaker))
+			return `${speech.label} has no voice "${def.voice.tts.speaker}".`
+	}
 	return null
 }
 

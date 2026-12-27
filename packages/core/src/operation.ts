@@ -120,6 +120,8 @@ export interface OperationDeps {
 		agentId: string
 		mode?: HareMode
 	}) => Promise<{ token: string; agent: 'hare-chat'; name: string }>
+	/** Optional fetch override for live session token / SDP exchange tests. */
+	liveFetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 	/**
 	 * Reads one member's connection to each of an agent's MCP servers from that member's own agent
 	 * instance (implemented by hare-web via HARE_AGENTS).
