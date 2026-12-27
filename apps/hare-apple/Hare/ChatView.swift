@@ -54,7 +54,7 @@ struct ChatView: View {
 			consentPresentingContent
 				.inspector(isPresented: $showsSettings) {
 					AgentSettingsView(agent: agent, session: session) { showsSettings = false }
-						.inspectorColumnWidth(min: 320, ideal: 380, max: 520)
+						.inspectorColumnWidth(min: 280, ideal: 340, max: 520)
 				}
 		#endif
 	}
@@ -63,7 +63,7 @@ struct ChatView: View {
 		chatContent
 			#if os(macOS)
 				// Open settings must not squeeze the message field shut.
-				.frame(minWidth: 280)
+				.frame(minWidth: 240)
 			#endif
 			.sheet(isPresented: $showsAIConsent) {
 				AIDataSharingConsentSheet(
