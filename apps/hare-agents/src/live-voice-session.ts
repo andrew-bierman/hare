@@ -96,6 +96,11 @@ export class LiveVoiceSession {
 		return this.#ready
 	}
 
+	/** True once the session closed or failed; a setup that fails at once (no key, bad URL) ends it in the constructor. */
+	get ended(): boolean {
+		return this.#ended
+	}
+
 	sendAudio(pcm16k: ArrayBuffer): void {
 		if (this.#ended || pcm16k.byteLength < 2) return
 		this.#opts.onActivity?.()

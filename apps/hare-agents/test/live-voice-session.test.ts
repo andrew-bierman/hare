@@ -180,4 +180,26 @@ describe('LiveVoiceSession', () => {
 
 		session.close()
 	})
+
+	it('is already ended, and has reported its failure, when setup fails inside the constructor', () => {
+		const { connection, json } = makeConnection()
+		const onFatalError = vi.fn()
+		const session = new LiveVoiceSession({
+			api: 'google-live',
+			model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+			speaker: 'Aoede',
+			instructions: 'Be brief.',
+			// No key: the upstream target cannot even be built, so nothing is awaited before the failure.
+			leg: { kind: 'byok', provider: 'google', apiKey: null },
+			connection,
+			tools: [],
+			onToolCall: vi.fn(),
+			onFatalError,
+		})
+
+		// The owner only learns this after construction, so it must be able to see it then.
+		expect(session.ended).toBe(true)
+		expect(onFatalError).toHaveBeenCalledTimes(1)
+		expect(json).toContainEqual(expect.objectContaining({ type: 'error', retryable: false }))
+	})
 })
