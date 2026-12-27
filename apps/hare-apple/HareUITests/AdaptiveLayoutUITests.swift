@@ -127,7 +127,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
 @MainActor
 private func skipUnlessWideIOS(_ app: XCUIApplication) throws {
 	#if os(macOS)
-		throw XCTSkip("Reads iOS navigation bars; SplitViewUITests covers the Mac.")
+		throw XCTSkip("Reads iOS navigation bars; SplitViewUITests opens these pages on the Mac.")
 	#else
 		try skipUnlessRegularWidth(app)
 	#endif

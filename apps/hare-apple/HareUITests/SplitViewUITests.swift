@@ -39,6 +39,39 @@ final class SplitViewUITests: XCTestCase {
 	}
 
 	@MainActor
+	func testSidebarOpensMembersAndUsage() throws {
+		let app = try launchSplitView(extraArguments: [])
+		defer { app.terminate() }
+
+		// Looked up by name: a Mac has numeric values, and XCTest hangs when a CONTAINS predicate meets one.
+		select(sidebarItem("Members", in: app))
+		XCTAssertTrue(
+			app.descendants(matching: .any)["Ada Lovelace"].firstMatch.waitForExistence(timeout: 8),
+			"Members should list members")
+
+		revealSidebar(in: app)
+		select(sidebarItem("Usage", in: app))
+		XCTAssertTrue(
+			app.descendants(matching: .any)["$12.45"].firstMatch.waitForExistence(timeout: 8),
+			"Usage should show the balance")
+	}
+
+	@MainActor
+	func testConnectedAppsOpenFromTheChat() throws {
+		let app = try launchSplitView(extraArguments: Self.consented + ["-HareStubMcpServers", "YES"])
+		defer { app.terminate() }
+
+		openAgentBesideList(named: "Assistant", in: app)
+		let needYou = app.buttons["3 Connected Apps Need You"].firstMatch
+		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The toolbar should count the servers that need the member")
+		select(needYou)
+		XCTAssertTrue(
+			app.buttons["mcpServer.github.restart"].waitForExistence(timeout: 10),
+			"A ready server should offer Restart")
+		XCTAssertTrue(app.buttons["mcpServer.linear.connect"].exists, "A server awaiting sign-in should offer Connect")
+	}
+
+	@MainActor
 	func testChatAnswersBesideTheAgentList() throws {
 		let app = try launchSplitView(extraArguments: Self.consented)
 		defer { app.terminate() }
@@ -90,6 +123,9 @@ final class SplitViewUITests: XCTestCase {
 		XCTAssertTrue(waitForEnabled(app.buttons["Done"].firstMatch, timeout: 10), "Save should finish")
 		XCTAssertFalse(save.isEnabled, "A saved edit should leave nothing to save")
 		XCTAssertFalse(app.staticTexts["Couldn't Save Settings"].exists, "Save should succeed")
+
+		select(app.buttons["Done"].firstMatch)
+		XCTAssertTrue(waitForDisappearance(of: save), "Done should close the settings")
 	}
 }
 
