@@ -22,7 +22,7 @@ export function useSetAgentPaused({ orgId, agentId }: { orgId: string; agentId: 
 		},
 		onSuccess: async ({ paused }) => {
 			toast.success(paused ? 'Agent paused' : 'Agent resumed')
-			await queryClient.invalidateQueries({ queryKey: ['agents', orgId, agentId] })
+			await queryClient.invalidateQueries({ queryKey: ['agents', orgId] })
 		},
 		onError: (error) => {
 			toast.error(error.message)

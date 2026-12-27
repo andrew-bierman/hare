@@ -283,4 +283,52 @@ describe('TanStack DB integration', () => {
 		await deleteTx.when('settled')
 		expect(agentsCollection.has('agent-2')).toBe(false)
 	})
+
+	it('updates agents collection status for pause/resume and syncs the agents query cache', async () => {
+		const queryClient = makeQueryClient()
+		const orgId = 'org-pause'
+		let serverStatus: AgentRow['status'] = 'active'
+
+		queryClient.setQueryData(['agents', orgId], {
+			role: 'owner' as const,
+			agents: [sampleAgent({ id: 'agent-sleeper', name: 'Sleeper', status: 'active' })],
+		})
+
+		const agentsCollection = createCollection(
+			queryCollectionOptions({
+				id: `test-pause:${orgId}`,
+				queryKey: ['agents', orgId] as const,
+				queryFn: async () => ({
+					role: 'owner' as const,
+					agents: [sampleAgent({ id: 'agent-sleeper', name: 'Sleeper', status: serverStatus })],
+				}),
+				select: (data) => data.agents,
+				queryClient,
+				getKey: (item) => item.id,
+				onUpdate: async ({ transaction, collection }) => {
+					const next = transaction.mutations[0]?.modified
+					if (next) serverStatus = next.status
+					await collection.utils.refetch({ throwOnError: true })
+				},
+			}),
+		)
+
+		const liveAgents = createLiveQueryCollection({
+			query: (q) => q.from({ agent: agentsCollection }),
+		})
+		await liveAgents.preload()
+
+		expect(agentsCollection.has('agent-sleeper')).toBe(true)
+		expect(liveAgents.get('agent-sleeper')?.status).toBe('active')
+
+		const pauseTx = agentsCollection.update('agent-sleeper', (draft) => {
+			draft.status = 'suspended'
+		})
+		expect(liveAgents.get('agent-sleeper')?.status).toBe('suspended')
+		await pauseTx.when('settled')
+		expect(liveAgents.get('agent-sleeper')?.status).toBe('suspended')
+		expect(
+			queryClient.getQueryData<{ agents: AgentRow[] }>(['agents', orgId])?.agents[0]?.status,
+		).toBe('suspended')
+	})
 })
