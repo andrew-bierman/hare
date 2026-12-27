@@ -252,8 +252,9 @@ private struct ChatThread: View {
 			.padding(.horizontal)
 			.padding(.bottom, 12)
 			// Only once scrolled up, to hold the place while earlier messages load above. With scroll
-			// targets on, an iPad draws a short thread blank after a send.
-			.scrollTargetLayout(isEnabled: !following)
+			// targets on, an iPad draws a short thread blank after a send. A drag alone ends following,
+			// and a short thread is always near the bottom, so both are checked.
+			.scrollTargetLayout(isEnabled: !following && !isNearBottom)
 			.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 			.frame(maxWidth: .infinity)
 		}
