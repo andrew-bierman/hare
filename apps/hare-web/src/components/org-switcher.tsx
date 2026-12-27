@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/sidebar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { authClient } from '@/lib/auth-client'
+import { useHareDb, useOrgsLive } from '@/lib/db'
 import { sessionQuery } from '@/lib/session'
 
 const slugify = (name: string) =>
@@ -61,7 +62,9 @@ export function useShowActiveOrg() {
 export function OrgSwitcher() {
 	const { isMobile } = useSidebar()
 	const showActiveOrg = useShowActiveOrg()
-	const { data: orgs } = authClient.useListOrganizations()
+	const { data: betterAuthOrgs } = authClient.useListOrganizations()
+	const liveOrgs = useOrgsLive()
+	const orgs = liveOrgs.data.length > 0 ? liveOrgs.data : betterAuthOrgs
 	const { data: active, isPending } = authClient.useActiveOrganization()
 	const [creating, setCreating] = useState(false)
 
@@ -138,6 +141,7 @@ export function OrgSwitcher() {
 }
 
 function CreateOrgDialog(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
+	const db = useHareDb()
 	const showActiveOrg = useShowActiveOrg()
 	const [error, setError] = useState<string>()
 	const [pending, setPending] = useState(false)
@@ -147,12 +151,21 @@ function CreateOrgDialog(props: { open: boolean; onOpenChange: (open: boolean) =
 		const name = String(new FormData(event.currentTarget).get('name') ?? '').trim()
 		if (!name) return
 		setPending(true)
-		const { error } = await authClient.organization.create({ name, slug: slugify(name) })
-		setPending(false)
-		if (error) return setError(error.message ?? 'Could not create the organization.')
-		setError(undefined)
-		props.onOpenChange(false)
-		await showActiveOrg()
+		try {
+			const tx = db.orgs().insert({
+				id: `optimistic:${crypto.randomUUID()}`,
+				name,
+				slug: slugify(name),
+			})
+			await tx.when('settled')
+			setError(undefined)
+			props.onOpenChange(false)
+			await showActiveOrg()
+		} catch (err) {
+			setError(err instanceof Error ? err.message : 'Could not create the organization.')
+		} finally {
+			setPending(false)
+		}
 	}
 
 	return (

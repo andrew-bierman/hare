@@ -26,12 +26,15 @@ import {
 } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
 import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
+import { useAgentsLive } from '@/lib/db'
 
 export function AgentsPage() {
 	const { session } = useRouteContext({ from: '/_app/agents' })
 	const orgId = session.session.activeOrganizationId ?? ''
 	const list = useQuery(agentsQuery(orgId))
 	const { data, isPending, isError } = list
+	const liveAgents = useAgentsLive(orgId)
+	const agents = liveAgents.data ?? data?.agents ?? []
 	const { data: options } = useQuery(newAgentOptionsQuery(orgId))
 	const canCreate = data ? AGENT_ADMIN_ROLES.includes(data.role) : false
 	const templateTitle = (id: string) => options?.templates.find((t) => t.id === id)?.title ?? id
@@ -57,7 +60,7 @@ export function AgentsPage() {
 					</ItemGroup>
 				) : isError ? (
 					<LoadError title="Could not load agents" query={list} />
-				) : data.agents.length === 0 ? (
+				) : agents.length === 0 ? (
 					<Empty className="border border-dashed">
 						<EmptyHeader>
 							<EmptyMedia variant="icon">
@@ -78,7 +81,7 @@ export function AgentsPage() {
 					</Empty>
 				) : (
 					<ItemGroup>
-						{data.agents.map((agent) => (
+						{agents.map((agent) => (
 							<Item key={agent.id} variant="outline" asChild>
 								<Link to="/chat/$agentId" params={{ agentId: agent.id }}>
 									<ItemMedia variant="icon">

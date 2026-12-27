@@ -28,6 +28,7 @@ import {
 	removeMemberRequest,
 	setMemberRoleRequest,
 } from '@/lib/member-queries'
+import { useHareDb } from '@/lib/db'
 
 /** Org roles as people read them. Better Auth's `admin` org role is shown as Manager so it isn't
  * confused with the hare platform super admin. */
@@ -60,6 +61,7 @@ export function MemberMenu({
 	actions: ReturnType<typeof memberActions>
 }) {
 	const queryClient = useQueryClient()
+	const db = useHareDb()
 	const showActiveOrg = useShowActiveOrg()
 	const trigger = useRef<HTMLButtonElement>(null)
 	const [choice, setChoice] = useState<Choice | null>(null)
@@ -69,10 +71,32 @@ export function MemberMenu({
 	const refresh = () => queryClient.invalidateQueries({ queryKey: membersQuery(orgId).queryKey })
 	const act = useMutation({
 		mutationFn: async (chosen: Choice) => {
-			const target = { organizationId: orgId, memberId: member.id }
-			if (chosen.kind === 'role') await setMemberRoleRequest({ ...target, role: chosen.role })
-			else if (chosen.kind === 'remove') await removeMemberRequest(target)
-			else await leaveOrganizationRequest(orgId)
+			if (chosen.kind === 'leave') {
+				await leaveOrganizationRequest(orgId)
+				return
+			}
+			const members = db.members(orgId)
+			if (chosen.kind === 'role') {
+				if (members.has(member.id)) {
+					await members
+						.update(member.id, (draft) => {
+							draft.role = chosen.role
+						})
+						.when('settled')
+					return
+				}
+				await setMemberRoleRequest({
+					organizationId: orgId,
+					memberId: member.id,
+					role: chosen.role,
+				})
+				return
+			}
+			if (members.has(member.id)) {
+				await members.delete(member.id).when('settled')
+				return
+			}
+			await removeMemberRequest({ organizationId: orgId, memberId: member.id })
 		},
 		onSuccess: async (_, chosen) => {
 			setOpen(false)

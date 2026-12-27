@@ -37,38 +37,48 @@ import {
 	plural,
 } from '@/lib/activity'
 import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
+import { useActivityRunsWithAgents, useAgentsLive } from '@/lib/db'
 import { dailySpendQuery, usageSummaryQuery } from '@/lib/usage'
 
 export function HomeDashboard({ orgId }: { orgId: string }) {
 	const agents = useQuery(agentsQuery(orgId))
+	const liveAgents = useAgentsLive(orgId)
+	const liveActivityRuns = useActivityRunsWithAgents(orgId, 7)
 	const options = useQuery(newAgentOptionsQuery(orgId))
 	const daily = useQuery(dailySpendQuery(orgId))
 	const activity = useQuery(activityQuery(orgId, 7))
+	const agentList = liveAgents.data ?? agents.data?.agents ?? []
 	const canCreate = agents.data ? AGENT_ADMIN_ROLES.includes(agents.data.role) : false
 
 	const modelLabel = (id: string | null) =>
 		(id && options.data?.models.find((m) => m.id === id)?.label) ?? id ?? 'No model'
 
 	/** The later of the agent's last charge and its last run; a run on the org's own keys has no charge. */
-	const lastActivity = (id: string) =>
-		Math.max(
-			daily.data?.lastActivityByAgent[id] ?? 0,
-			activity.data?.topAgents.find((agent) => agent.agentId === id)?.lastRunAt ?? 0,
-		) || null
+	const lastActivity = (id: string) => {
+		const latestRun = (liveActivityRuns.data ?? []).reduce(
+			(max, run) => (run.agentId === id && run.startedAt > max ? run.startedAt : max),
+			0,
+		)
+		return (
+			Math.max(
+				daily.data?.lastActivityByAgent[id] ?? 0,
+				activity.data?.topAgents.find((agent) => agent.agentId === id)?.lastRunAt ?? 0,
+				latestRun,
+			) || null
+		)
+	}
 
 	return (
 		<>
 			<SiteHeader title="Home">
-				{canCreate && (agents.data?.agents.length ?? 0) > 0 ? (
-					<NewAgentDialog orgId={orgId} />
-				) : null}
+				{canCreate && agentList.length > 0 ? <NewAgentDialog orgId={orgId} /> : null}
 			</SiteHeader>
 			<div className="@container/main flex flex-1 flex-col gap-4 p-4 lg:gap-6 lg:p-6">
 				{agents.error ? (
 					<LoadError title="Could not load dashboard" query={agents} />
 				) : !agents.data ? (
 					<Skeleton className="h-40 w-full" />
-				) : agents.data.agents.length === 0 ? (
+				) : agentList.length === 0 ? (
 					<Empty className="border border-dashed">
 						<EmptyHeader>
 							<EmptyMedia variant="icon">
@@ -91,7 +101,7 @@ export function HomeDashboard({ orgId }: { orgId: string }) {
 					<>
 						<ActivityOverview key={orgId} orgId={orgId} />
 						<AgentList
-							agents={agents.data.agents.map((agent) => ({
+							agents={agentList.map((agent) => ({
 								id: agent.id,
 								name: agent.name,
 								modelLabel: modelLabel(agent.modelId),
