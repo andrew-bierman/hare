@@ -17,6 +17,7 @@ jobs:
   dependency-audit:
     name: Dependency Security Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -41,6 +42,7 @@ jobs:
   secret-scanning:
     name: Secret Scanning
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -88,6 +90,7 @@ jobs:
   codeql-analysis:
     name: CodeQL Analysis
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     # Skip in act (local testing) - requires GitHub token
     if: github.actor != 'nektos/act'
     permissions:
@@ -125,6 +128,7 @@ jobs:
   summary:
     name: Security Audit Summary
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     needs: [dependency-audit, secret-scanning, codeql-analysis]
