@@ -1615,6 +1615,9 @@ export class HareChat extends VoiceThink<Env> {
 				void this.#endLiveCall(connection.id)
 			},
 		})
+		// A setup that fails at once (no key, bad base URL) ends the session, and its call, inside the constructor:
+		// registering it now would leave a dead session answering this connection's messages until it closes.
+		if (session.ended) return
 		this.#liveCalls.set(connection.id, session)
 	}
 
