@@ -144,6 +144,9 @@ final class SplitViewUITests: XCTestCase {
 			composer.click()
 			composer.typeText("Still here")
 			XCTAssertTrue(waitForEnabled(app.buttons["Send"]), "The chat should stay usable beside its settings")
+			// Drafts outlive the launch, so leave none for the next test.
+			composer.typeKey("a", modifierFlags: .command)
+			composer.typeKey(.delete, modifierFlags: [])
 		#endif
 
 		select(tools)
