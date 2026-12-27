@@ -153,6 +153,7 @@ private struct ChatThread: View {
 	let onReviewConsent: () -> Void
 	@Environment(AppModel.self) private var model
 	@State private var showsConnectedApps = false
+	@State private var speechReader = SpeechReader()
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
 	@State private var following = true
 	@State private var isNearBottom = true
@@ -215,6 +216,7 @@ private struct ChatThread: View {
 						retry: message.id == latestID
 							? RetryAction(isEnabled: session.canRetry && aiConsentAcknowledged) { Task { await session.retry() } }
 							: nil,
+						speechReader: speechReader,
 						onCancel: { Task { try? await session.cancelQueued(message.id) } },
 						onReport: { try await model.reportMessage(conversationId: agent.id, messageId: message.id) }
 					)
@@ -331,11 +333,18 @@ private struct ChatThread: View {
 		}
 		.animation(.easeInOut(duration: 0.18), value: isNearBottom)
 		.safeAreaInset(edge: .bottom) {
-			Composer(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
-				.frame(maxWidth: ChatLayoutMetrics.readableWidth)
-				.frame(maxWidth: .infinity)
-				.background(.bar)
+			VStack(spacing: 6) {
+				if speechReader.speakingMessageID != nil {
+					ReadAloudBar { speechReader.stop() }
+						.padding(.horizontal)
+				}
+				Composer(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
+			}
+			.frame(maxWidth: ChatLayoutMetrics.readableWidth)
+			.frame(maxWidth: .infinity)
+			.background(.bar)
 		}
+		.onDisappear { speechReader.stop() }
 		.modifier(ChatAnnouncements(session: session, agentName: agentName))
 		.environment(session)
 		.sheet(isPresented: $showsConnectedApps) {
@@ -358,6 +367,18 @@ private struct ChatThread: View {
 				ToolbarItem {
 					Button(connectedAppsTitle, systemImage: "powerplug") { showsConnectedApps = true }
 						.help(connectedAppsTitle)
+				}
+			}
+			if let contextWindow = session.contextWindow, contextWindow > 0 {
+				ToolbarItem {
+					let recent = ContextUsageEstimator.recentWindow(from: session.shown)
+					let used = ContextUsageEstimator.estimateTokens(in: recent)
+					ContextUsageButton(
+						usedTokens: used,
+						maxTokens: contextWindow,
+						modelLabel: session.modelLabel,
+						compactAfterTokens: session.compactAfterTokens
+					)
 				}
 			}
 			// Only agents with voice on (definition and org) take calls, and only after consent.
@@ -633,6 +654,7 @@ private struct MessageRow: View {
 	let failure: String?
 	/// Set on the newest message only.
 	let retry: RetryAction?
+	let speechReader: SpeechReader
 	let onCancel: () -> Void
 	let onReport: () async throws -> Void
 	@State private var reportState: ReportState = .idle
@@ -685,6 +707,12 @@ private struct MessageRow: View {
 		.contextMenu {
 			Button("Copy", systemImage: "doc.on.doc") { Pasteboard.copy(message.text) }
 				.disabled(message.text.isEmpty)
+			if !isUser, !message.text.isEmpty {
+				let isSpeaking = speechReader.speakingMessageID == message.id
+				Button(isSpeaking ? "Stop Reading" : "Read Aloud", systemImage: isSpeaking ? "stop.fill" : "speaker.wave.2") {
+					speechReader.toggle(messageID: message.id, text: message.text)
+				}
+			}
 			if let retry, retry.isEnabled {
 				Button("Retry", systemImage: "arrow.clockwise", action: retry.run)
 			}
@@ -1211,17 +1239,13 @@ private struct PartView: View {
 			Label(data["text"]?.string ?? data["message"]?.string ?? name, systemImage: "info.circle")
 				.foregroundStyle(.secondary)
 		case .file(let url, let mediaType, let filename):
-			if let link = URL(string: url), !url.hasPrefix("data:") {
-				Link(filename ?? mediaType, destination: link)
+			if mediaType.hasPrefix("audio/"), let audioURL = URL(string: url), !url.hasPrefix("data:") {
+				AudioFilePlayerView(url: audioURL, title: filename)
 			} else {
-				Label(filename ?? mediaType, systemImage: "doc")
+				AttachmentPillView(url: url, mediaType: mediaType, filename: filename)
 			}
 		case .source(let url, let title):
-			if let url, let link = URL(string: url) {
-				Link(title ?? url, destination: link)
-			} else {
-				Text(title ?? "Source")
-			}
+			InlineCitationChip(url: url, title: title)
 		case .unknown(let type, let raw):
 			DisclosureGroup("Unsupported content (\(type.isEmpty ? "untyped" : type))") {
 				JSONBlock(title: nil, value: raw)
