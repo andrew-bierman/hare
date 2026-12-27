@@ -152,6 +152,8 @@ private struct ChatThread: View {
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
 	@State private var following = true
 	@State private var isNearBottom = true
+	/// Whether the thread is taller than the view. Scrolling a shorter one can push it off an iPad's screen.
+	@State private var overflows = false
 	@State private var scrollPosition = ScrollPosition(idType: String.self)
 	private var agentName: String { agent.name }
 
@@ -268,8 +270,15 @@ private struct ChatThread: View {
 			isNearBottom = nearBottom
 			if nearBottom { following = true }
 		}
+		.onScrollGeometryChange(for: Bool.self) { geometry in
+			geometry.contentSize.height
+				> geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
+		} action: { _, taller in
+			overflows = taller
+			if taller, following { scrollPosition.scrollTo(edge: .bottom) }
+		}
 		.onChange(of: session.streaming) { _, reply in
-			if following, reply != nil {
+			if following, overflows, reply != nil {
 				scrollPosition.scrollTo(edge: .bottom)
 			}
 		}
@@ -279,16 +288,16 @@ private struct ChatThread: View {
 			if previous == nil || shown.last?.role == .user {
 				following = true
 			}
-			if following {
+			if following, overflows {
 				scrollPosition.scrollTo(id: id, anchor: .bottom)
 			}
 		}
 		// A failure or notice appears below the last message, so keep it in view too.
 		.onChange(of: session.errorText) { _, error in
-			if following, error != nil { scrollPosition.scrollTo(edge: .bottom) }
+			if following, overflows, error != nil { scrollPosition.scrollTo(edge: .bottom) }
 		}
 		.onChange(of: session.notice) { _, notice in
-			if following, notice != nil { scrollPosition.scrollTo(edge: .bottom) }
+			if following, overflows, notice != nil { scrollPosition.scrollTo(edge: .bottom) }
 		}
 		.overlay {
 			if shown.isEmpty, !aiConsentAcknowledged {
