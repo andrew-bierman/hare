@@ -1,5 +1,5 @@
 // Internal Workers RPC handler for `HareAgents.getMcpConnections` (unreachable over HTTP).
-import { createDb, loadAgentTurn } from '@hare/data'
+import { createDb, hasMemberAccess, loadAgentTurn, loadMemberAccess } from '@hare/data'
 import { connectInstanceName } from '@hare/data/connect'
 import type { McpServerConnection } from '@hare/definition'
 import { z } from 'zod'
@@ -39,9 +39,16 @@ export async function readMcpConnections(
 	}
 	const { orgId, agentId, userId } = parsed.data
 
-	const agent = await loadAgentTurn(createDb(env.DB), agentId)
+	const db = createDb(env.DB)
+	const [agent, access] = await Promise.all([
+		loadAgentTurn(db, agentId),
+		loadMemberAccess(db, { agentId, userId }),
+	])
 	if (!agent || agent.organizationId !== orgId) {
 		return { ok: false, status: 'NOT_FOUND', message: 'Agent not found.' }
+	}
+	if (!hasMemberAccess(access)) {
+		return { ok: false, status: 'FORBIDDEN', message: 'Not a member of this organization.' }
 	}
 	if (agent.status === 'suspended') {
 		return { ok: false, status: 'FORBIDDEN', message: 'This agent is suspended.' }

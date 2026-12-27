@@ -48,9 +48,39 @@ export async function connectToken(
 }
 
 const ORG = 'org-1'
+/** The user every helper connects as; an owner of each org these helpers seed. */
+const USER = 'user-1'
 let seeded: Promise<void> | undefined
 
-/** The org, its billing row, and the model catalog the chat tests use. */
+/** The user row (kept when it exists) and their membership of the org, replacing any earlier role. */
+function memberStatements(options: { orgId: string; userId: string; role: 'owner' | 'member' }) {
+	const now = Date.now()
+	return [
+		env.DB.prepare(
+			'insert or ignore into user (id, name, email, email_verified, created_at, updated_at) values (?, ?, ?, 1, ?, ?)',
+		).bind(options.userId, options.userId, `${options.userId}@test.local`, now, now),
+		env.DB.prepare(
+			'insert or replace into member (id, organization_id, user_id, role, created_at) values (?, ?, ?, ?, ?)',
+		).bind(
+			`mem-${options.orgId}-${options.userId}`,
+			options.orgId,
+			options.userId,
+			options.role,
+			now,
+		),
+	]
+}
+
+/** Makes the user a member of the org, creating the user when needed. */
+export async function seedMember(options: {
+	orgId: string
+	userId: string
+	role: 'owner' | 'member'
+}) {
+	await env.DB.batch(memberStatements(options))
+}
+
+/** The org with user-1 as its owner, its billing row, and the model catalog the chat tests use. */
 export function seedOrg() {
 	seeded ??= (async () => {
 		await key()
@@ -59,6 +89,7 @@ export function seedOrg() {
 				'insert or ignore into organization (id, name, slug, created_at) values (?, ?, ?, ?)',
 			).bind(ORG, 'Org', 'org', Date.now()),
 			env.DB.prepare('insert or ignore into org_billing (organization_id) values (?)').bind(ORG),
+			...memberStatements({ orgId: ORG, userId: USER, role: 'owner' }),
 			...grantStatements(ORG, 1_000_000_000),
 			...VOICE_CATALOG.map((m) =>
 				env.DB.prepare(
@@ -96,7 +127,7 @@ function grantStatements(orgId: string, microUsd: number) {
 	]
 }
 
-/** A new org with its own billing row and balance, for tests that change billing state. */
+/** A new org owned by user-1 with its own billing row and balance, for tests that change billing state. */
 export async function seedBillingOrg(options: { balance: number; dailyCap?: number | null }) {
 	await seedOrg()
 	const orgId = `org-${crypto.randomUUID()}`
@@ -107,6 +138,7 @@ export async function seedBillingOrg(options: { balance: number; dailyCap?: numb
 		env.DB.prepare(
 			'insert into org_billing (organization_id, daily_cap_micro_usd) values (?, ?)',
 		).bind(orgId, options.dailyCap ?? null),
+		...memberStatements({ orgId, userId: USER, role: 'owner' }),
 		...(options.balance > 0 ? grantStatements(orgId, options.balance) : []),
 	])
 	return orgId
@@ -211,14 +243,27 @@ export type Frame = Record<string, unknown>
 export type LoggedFrame = { dir: 'in' | 'out'; frame: Frame }
 
 /**
- * An open, accepted socket to the agent's HareChat for user-1, recording its JSON frames (`frames`) and
- * both directions in order (`log`).
+ * An open, accepted socket to the agent's HareChat for `userId`, recording its JSON frames (`frames`) and
+ * both directions in order (`log`). `closed` settles with the close code once the agent closes it.
  */
-export async function connect(agentId: string, params: Record<string, string> = {}) {
-	const name = connectInstanceName(agentId, 'user-1')
-	const token = await connectToken({ aid: agentId, do: name })
+export async function connectAs(options: {
+	agentId: string
+	userId: string
+	params?: Record<string, string>
+}) {
+	const name = connectInstanceName(options.agentId, options.userId)
+	// The token names the agent's own org, as hare-web mints it.
+	const oid = await env.DB.prepare('select organization_id as o from agents where id = ?')
+		.bind(options.agentId)
+		.first<string>('o')
+	const token = await connectToken({
+		aid: options.agentId,
+		sub: options.userId,
+		do: name,
+		...(oid && { oid }),
+	})
 	const res = await exports.default.fetch(
-		`https://hare-agents.test/agents/hare-chat/${name}?${new URLSearchParams({ hare_token: token, ...params })}`,
+		`https://hare-agents.test/agents/hare-chat/${name}?${new URLSearchParams({ hare_token: token, ...options.params })}`,
 		{ headers: { Upgrade: 'websocket', Origin: ORIGIN } },
 	)
 	const ws = res.webSocket as WebSocket
@@ -230,14 +275,21 @@ export async function connect(agentId: string, params: Record<string, string> = 
 		frames.push(frame)
 		log.push({ dir: 'in', frame })
 	})
+	const closed = new Promise<{ code: number; reason: string }>((resolve) => {
+		ws.addEventListener('close', (e) => resolve({ code: e.code, reason: e.reason }))
+	})
 	const send = ws.send.bind(ws)
 	ws.send = (data: string) => {
 		if (typeof data === 'string') log.push({ dir: 'out', frame: JSON.parse(data) as Frame })
 		send(data)
 	}
 	ws.accept()
-	return { ws, frames, log, name }
+	return { ws, frames, log, name, closed }
 }
+
+/** `connectAs` for user-1, the member most tests act as. */
+export const connect = (agentId: string, params: Record<string, string> = {}) =>
+	connectAs({ agentId, userId: USER, params })
 
 /** Sends a chat message the way the stock chat hook does; returns the request and message ids. */
 export function sendChat(ws: WebSocket, text: string) {

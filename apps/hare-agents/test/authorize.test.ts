@@ -1,8 +1,8 @@
 import { env, exports } from 'cloudflare:workers'
 import { generateKeyPair } from 'jose'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { authorize } from '../src/authorize'
-import { connectToken, ORIGIN } from './helpers'
+import { connectToken, ORIGIN, seedOrg } from './helpers'
 
 const NAME = 'agent-1.user-1'
 const ROUTE = { className: 'HareChat', name: NAME }
@@ -16,6 +16,14 @@ const connect = (token: string | null, init: { name?: string; origin?: string } 
 }
 
 describe('connect token', () => {
+	// The token's agent and its org, with user-1 a member: a token is refused once its user is not.
+	beforeAll(async () => {
+		await seedOrg()
+		await env.DB.prepare(
+			"insert or ignore into agents (id, organization_id, name, template_id) values ('agent-1', 'org-1', 'Agent', 'assistant')",
+		).run()
+	})
+
 	it('connects with a valid token', async () => {
 		const res = await connect(await connectToken())
 		expect(res.status).toBe(101)

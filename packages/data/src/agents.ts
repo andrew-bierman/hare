@@ -1,6 +1,6 @@
 import type { ReasoningEffort } from '@hare/kit'
 import { and, eq, inArray, max } from 'drizzle-orm'
-import { member } from './auth-schema'
+import { member, user } from './auth-schema'
 import type { Db } from './index'
 import { agents, agentVersions, modelCatalog, orgBilling } from './schema'
 
@@ -18,7 +18,7 @@ export interface AgentTurnRow {
 	definition: unknown
 }
 
-/** One read per turn. Null when the agent does not exist. */
+/** The agent row a turn runs with, in one query. Null when the agent does not exist. */
 export async function loadAgentTurn(db: Db, agentId: string): Promise<AgentTurnRow | null> {
 	const [row] = await db
 		.select({
@@ -108,19 +108,51 @@ export async function catalogEfforts(db: Db, ids: readonly string[]) {
 	}))
 }
 
-/** The user's role in the organization, or null when not a member. */
-export async function memberRoleForOrg(
+/** A user's standing in the organization that owns an agent. */
+export interface MemberAccess {
+	organizationId: string
+	/** The user's org role, or null when not a member. */
+	role: string | null
+	/** Whether a platform ban is in force; a ban past its `banExpires` has lapsed. */
+	banned: boolean
+}
+
+/**
+ * The agent's org, the user's role in it and whether they are banned, in one query. Null when the agent
+ * does not exist.
+ */
+export async function loadMemberAccess(
 	db: Db,
-	options: { organizationId: string; userId: string },
-): Promise<string | null> {
+	options: { agentId: string; userId: string },
+): Promise<MemberAccess | null> {
 	const [row] = await db
-		.select({ role: member.role })
-		.from(member)
-		.where(
-			and(eq(member.organizationId, options.organizationId), eq(member.userId, options.userId)),
+		.select({
+			organizationId: agents.organizationId,
+			role: member.role,
+			banned: user.banned,
+			banExpires: user.banExpires,
+		})
+		.from(agents)
+		.leftJoin(
+			member,
+			and(eq(member.organizationId, agents.organizationId), eq(member.userId, options.userId)),
 		)
+		.leftJoin(user, eq(user.id, options.userId))
+		.where(eq(agents.id, options.agentId))
 		.limit(1)
-	return row?.role ?? null
+	if (!row) return null
+	return {
+		organizationId: row.organizationId,
+		role: row.role,
+		banned: row.banned === true && (!row.banExpires || row.banExpires.getTime() > Date.now()),
+	}
+}
+
+/** Whether the user may use the agent: its org still lists them as a member and they are not banned. */
+export function hasMemberAccess(
+	access: MemberAccess | null,
+): access is MemberAccess & { role: string } {
+	return access !== null && access.role !== null && !access.banned
 }
 
 /** When the catalog was last refreshed, or null before the first refresh. */

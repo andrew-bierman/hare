@@ -32,6 +32,7 @@ import {
 	call,
 	chargesOf,
 	connect,
+	connectAs,
 	connectToken,
 	definition,
 	done,
@@ -46,6 +47,7 @@ import {
 	publish,
 	seedAgent,
 	seedBillingOrg,
+	seedMember,
 	seedOrg,
 	sendChat,
 	serveFakes,
@@ -565,6 +567,7 @@ describe('HareChat', () => {
 		await env.DB.prepare("update agents set organization_id = 'org-s' where id = ?")
 			.bind(agentId)
 			.run()
+		await seedMember({ orgId: 'org-s', userId: 'user-1', role: 'owner' })
 		const { ws, frames } = await connect(agentId)
 		const { request } = sendChat(ws, 'hello')
 		await done(frames, request)
@@ -2565,41 +2568,6 @@ interface ScheduledTaskRow {
 	lastError: string | null
 }
 
-async function seedMember(options: { orgId: string; userId: string; role: 'owner' | 'member' }) {
-	const now = Date.now()
-	await env.DB.batch([
-		env.DB.prepare(
-			'insert or ignore into user (id, name, email, email_verified, created_at, updated_at) values (?, ?, ?, 1, ?, ?)',
-		).bind(options.userId, options.userId, `${options.userId}@test.local`, now, now),
-		env.DB.prepare(
-			'insert or replace into member (id, organization_id, user_id, role, created_at) values (?, ?, ?, ?, ?)',
-		).bind(
-			`mem-${options.orgId}-${options.userId}`,
-			options.orgId,
-			options.userId,
-			options.role,
-			now,
-		),
-	])
-}
-
-async function connectAs(options: { agentId: string; userId: string; orgId: string }) {
-	const name = connectInstanceName(options.agentId, options.userId)
-	const token = await connectToken({
-		aid: options.agentId,
-		sub: options.userId,
-		oid: options.orgId,
-		do: name,
-	})
-	const res = await exports.default.fetch(
-		`https://hare-agents.test/agents/hare-chat/${name}?hare_token=${token}`,
-		{ headers: { Upgrade: 'websocket', Origin: ORIGIN } },
-	)
-	const ws = res.webSocket as WebSocket
-	ws.accept()
-	return { ws, name }
-}
-
 describe('scheduled tasks', () => {
 	it('defaults Think wall-clock schedules to the active definition timezone and follows updates', async () => {
 		const agentId = await seedAgent(definition({ timezone: 'America/New_York' }))
@@ -2622,18 +2590,45 @@ describe('scheduled tasks', () => {
 
 		const agentId = await seedAgent(definition({ timezone: 'America/New_York' }), 'active', orgA)
 
-		// Outsider (owner of another org, not a member of orgA) is rejected on read and write.
-		const outsider = await connectAs({ agentId, userId: outsiderId, orgId: orgA })
-		await expect(call(outsider.ws, 'listScheduledTasks')).rejects.toThrow(/not a member/i)
-		await expect(
-			call(outsider.ws, 'createScheduledTask', [
-				{ name: 'Intrude', prompt: 'hi', schedule: 'every day at 09:00' },
-			]),
-		).rejects.toThrow(/owner/i)
-		outsider.ws.close()
+		// Outsider (owner of another org, not a member of orgA) cannot connect, and is rejected on read and
+		// write when the instance is reached without a socket.
+		const outsiderName = connectInstanceName(agentId, outsiderId)
+		const outsiderToken = await connectToken({
+			aid: agentId,
+			sub: outsiderId,
+			oid: orgA,
+			do: outsiderName,
+		})
+		const refused = await exports.default.fetch(
+			`https://hare-agents.test/agents/hare-chat/${outsiderName}?hare_token=${outsiderToken}`,
+			{ headers: { Upgrade: 'websocket', Origin: ORIGIN } },
+		)
+		expect(refused.status).toBe(403)
+		const outsider = await getAgentByName(
+			env.HareChat as unknown as DurableObjectNamespace<TestHareChat>,
+			outsiderName,
+		)
+		// The refusal is read inside the instance: one that crosses the RPC boundary is reported unhandled.
+		const refusal = (run: (instance: TestHareChat) => Promise<unknown>) =>
+			runInDurableObject(outsider, (instance) =>
+				run(instance).then(
+					() => null,
+					(error: Error) => error.message,
+				),
+			)
+		expect(await refusal((instance) => instance.listScheduledTasks())).toMatch(/not a member/i)
+		expect(
+			await refusal((instance) =>
+				instance.createScheduledTask({
+					name: 'Intrude',
+					prompt: 'hi',
+					schedule: 'every day at 09:00',
+				}),
+			),
+		).toMatch(/not a member/i)
 
 		// Non-owner member of orgA can list, but cannot create/update/delete.
-		const member = await connectAs({ agentId, userId: memberId, orgId: orgA })
+		const member = await connectAs({ agentId, userId: memberId })
 		expect(await call<ScheduledTaskRow[]>(member.ws, 'listScheduledTasks')).toEqual([])
 		await expect(
 			call(member.ws, 'createScheduledTask', [
@@ -2649,7 +2644,7 @@ describe('scheduled tasks', () => {
 		member.ws.close()
 
 		// Owner: invalid expression or timezone is rejected by the SDK's own parser without persisting.
-		const owner = await connectAs({ agentId, userId: ownerId, orgId: orgA })
+		const owner = await connectAs({ agentId, userId: ownerId })
 		await expect(
 			call(owner.ws, 'createScheduledTask', [
 				{ name: 'Bad DSL', prompt: 'hi', schedule: 'not a valid schedule' },
@@ -2720,7 +2715,7 @@ describe('scheduled tasks', () => {
 			'active',
 			orgId,
 		)
-		const offWs = await connectAs({ agentId: offAgent, userId: ownerId, orgId })
+		const offWs = await connectAs({ agentId: offAgent, userId: ownerId })
 		await expect(
 			call(offWs.ws, 'createScheduledTask', [
 				{ name: 'Blocked', prompt: 'hi', schedule: 'every day at 09:00' },
@@ -2734,7 +2729,7 @@ describe('scheduled tasks', () => {
 			'active',
 			orgId,
 		)
-		const { ws } = await connectAs({ agentId: limitedAgent, userId: ownerId, orgId })
+		const { ws } = await connectAs({ agentId: limitedAgent, userId: ownerId })
 		await expect(
 			call(ws, 'createScheduledTask', [
 				{ name: 'Too frequent', prompt: 'hi', schedule: 'every 10 minutes' },
@@ -2780,7 +2775,7 @@ describe('scheduled tasks', () => {
 		await seedMember({ orgId, userId: ownerId, role: 'owner' })
 
 		const agentId = await seedAgent(definition(), 'active', orgId)
-		const { ws } = await connectAs({ agentId, userId: ownerId, orgId })
+		const { ws } = await connectAs({ agentId, userId: ownerId })
 		const task = await call<ScheduledTaskRow>(ws, 'createScheduledTask', [
 			{ name: 'Status check', prompt: 'Report status', schedule: 'every day at 09:00' },
 		])
@@ -2820,7 +2815,7 @@ describe('scheduled tasks', () => {
 		const ownerId = `owner-${crypto.randomUUID()}`
 		await seedMember({ orgId, userId: ownerId, role: 'owner' })
 		const agentId = await seedAgent(definition({ timezone: 'America/New_York' }), 'active', orgId)
-		const { ws } = await connectAs({ agentId, userId: ownerId, orgId })
+		const { ws } = await connectAs({ agentId, userId: ownerId })
 
 		const ny = await call<ScheduledTaskRow>(ws, 'createScheduledTask', [
 			{ name: 'NY 02:30', prompt: 'Check NY', schedule: 'every day at 02:30' },

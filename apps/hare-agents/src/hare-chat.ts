@@ -21,11 +21,13 @@ import {
 	createDb,
 	evaluateSpendGate,
 	getMcpServerSecret,
+	hasMemberAccess,
 	loadAgentTurn,
+	loadMemberAccess,
 	loadSubAgentSummaries,
+	type MemberAccess,
 	type Meter,
 	markupBps,
-	memberRoleForOrg,
 	notifyUser,
 	offeredModels,
 	getOrgProviderKey,
@@ -181,13 +183,38 @@ import { type ElicitationAnswer, ElicitationBroker } from './elicitation'
 
 export type AgentUnavailableStatus = 'NOT_FOUND' | 'FORBIDDEN' | 'BAD_REQUEST'
 
-/** A turn the agent may not run: unknown agent, no saved version, or the agent or its org suspended. */
+/**
+ * WebSocket close code sent when the member lost access (removed from the org, banned, or the agent is
+ * gone). The SDK client treats 4000-4999 as terminal and does not reconnect.
+ */
+export const ACCESS_REVOKED_CLOSE_CODE = 4403
+const ACCESS_REVOKED_CLOSE_REASON = 'Access revoked'
+/** How long a confirmed membership is reused by callables that read no definition; turns always check fresh. */
+const ACCESS_RECHECK_MS = 30_000
+const NOT_A_MEMBER = 'Not a member of this organization.'
+const SCHEDULE_ACCESS_REVOKED = 'Paused: the member who owns this thread lost access to the agent.'
+
+/**
+ * A turn the agent may not run: unknown agent, no saved version, the agent or its org suspended, or the
+ * member removed or banned.
+ */
 class AgentUnavailableError extends Error {
 	override name = 'AgentUnavailableError'
 	readonly status: AgentUnavailableStatus
 	constructor(message: string, status: AgentUnavailableStatus = 'BAD_REQUEST') {
 		super(message)
 		this.status = status
+	}
+}
+
+/** The member may no longer use the agent; thrown after this instance's access was revoked. */
+class AccessRevokedError extends AgentUnavailableError {
+	override name = 'AccessRevokedError'
+	/** Whether the instance's reminders and scheduled tasks were disarmed too (not for a ban). */
+	readonly disarmed: boolean
+	constructor(options: { message: string; status: AgentUnavailableStatus; disarmed: boolean }) {
+		super(options.message, options.status)
+		this.disarmed = options.disarmed
 	}
 }
 
@@ -236,6 +263,8 @@ interface TurnBilling {
 	markupBps: number
 	prices: Map<string, Record<string, number>>
 	modelId: string
+	/** What the turn was loaded with, so its steps are still charged if access is revoked while it runs. */
+	loaded: Loaded
 	/** Model ids resolved as BYOK legs this turn; their steps charge `byok_fee` with credential `byok`. */
 	byokModelIds: Set<string>
 }
@@ -539,6 +568,8 @@ export function formatModelChatError(error: unknown): unknown {
 interface Loaded {
 	row: AgentTurnRow & { versionId: string; versionNumber: number }
 	def: AgentDefinition
+	/** The member's org role, read with the row. */
+	role: string
 	/** The effort each of the definition's models is sent (L1, L2). */
 	efforts: Record<string, EffortSetting>
 	/** Context windows from `model_catalog` for clamping `maxOutputTokens` per leg. */
@@ -641,6 +672,11 @@ export class HareChat extends VoiceThink<Env> {
 
 	readonly #browser = this.#installBrowser()
 	#loaded: Loaded | undefined
+	/** When this member's access was last confirmed in D1; 0 before the first check and after a revocation. */
+	#accessCheckedAt = 0
+	/** The access read in flight, shared so frames that wait on it are delivered in the order they came. */
+	#accessCheck: Promise<void> | undefined
+	#inboundGateInstalled = false
 	/** Active voice calls, keyed by connection id. */
 	#calls = new Map<string, CallMeter>()
 	/** Prices and markup of each running turn, by request id. */
@@ -790,10 +826,12 @@ export class HareChat extends VoiceThink<Env> {
 	async #load(): Promise<Loaded> {
 		const db = createDb(this.env.DB)
 		const identity = this.#identity()
-		const row = await loadAgentTurn(db, identity.agentId)
+		const [row, access] = await Promise.all([
+			loadAgentTurn(db, identity.agentId),
+			loadMemberAccess(db, identity),
+		])
+		const { role } = await this.#enforceAccess(access)
 		if (!row) throw new AgentUnavailableError('This agent does not exist', 'NOT_FOUND')
-		if (identity.orgId && row.organizationId !== identity.orgId)
-			throw new AgentUnavailableError('Sub-agent belongs to a different organization', 'NOT_FOUND')
 		if (row.status === 'suspended')
 			throw new AgentUnavailableError('This agent is suspended', 'FORBIDDEN')
 		if (!row.versionId || row.versionNumber === null)
@@ -819,6 +857,7 @@ export class HareChat extends VoiceThink<Env> {
 		this.#loaded = {
 			row: { ...row, versionId: row.versionId, versionNumber: row.versionNumber },
 			def,
+			role,
 			efforts: { [fallbackId]: fallbackEffort, [id]: primaryEffort },
 			contextWindows: { [fallbackId]: windowOf(fallbackId), [id]: windowOf(id) },
 		}
@@ -833,6 +872,136 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		this.#applyRuntimeSettings(def)
 		return this.#loaded
+	}
+
+	/**
+	 * Confirms the member may still use the agent: it exists, its org lists them as a member, and they are
+	 * not banned. Otherwise revokes this instance's access and throws. Suspension is not checked here.
+	 */
+	async #enforceAccess(access: MemberAccess | null) {
+		const identity = this.#identity()
+		if (access && identity.orgId && access.organizationId !== identity.orgId)
+			throw new AgentUnavailableError('Sub-agent belongs to a different organization', 'NOT_FOUND')
+		if (hasMemberAccess(access)) {
+			this.#accessCheckedAt = Date.now()
+			return access
+		}
+		// Agent rows go only with their org. A sub-agent facet with no row leaves the cleanup to its root.
+		if (!access && identity.parentAgentId)
+			throw new AgentUnavailableError('This agent does not exist', 'NOT_FOUND')
+		// A ban can lapse, so it leaves the member's reminders and scheduled tasks armed: each is refused,
+		// unbilled, when it fires, and runs again once the ban is over. The cost is that a permanently banned
+		// member's alarms keep waking this instance until they are removed from the org, which disarms them.
+		const disarmed = !access || access.role === null
+		await this.#revokeAccess({ disarm: disarmed })
+		if (!access)
+			throw new AccessRevokedError({
+				message: 'This agent does not exist',
+				status: 'NOT_FOUND',
+				disarmed,
+			})
+		throw new AccessRevokedError({
+			message: access.role === null ? NOT_A_MEMBER : 'This account is banned.',
+			status: 'FORBIDDEN',
+			disarmed,
+		})
+	}
+
+	/**
+	 * The member gate for work that reads no definition, so it keeps working while the agent is suspended.
+	 * A check confirmed within `ACCESS_RECHECK_MS` is reused; `fresh` always reads D1.
+	 */
+	async #assertMember(options: { fresh?: boolean } = {}) {
+		if (!options.fresh && this.#accessConfirmed()) return
+		this.#accessCheck ??= loadMemberAccess(createDb(this.env.DB), this.#identity())
+			.then(async (access) => {
+				await this.#enforceAccess(access)
+			})
+			.finally(() => {
+				this.#accessCheck = undefined
+			})
+		await this.#accessCheck
+	}
+
+	#accessConfirmed() {
+		return Date.now() - this.#accessCheckedAt < ACCESS_RECHECK_MS
+	}
+
+	/**
+	 * Puts the member gate in front of every inbound socket frame. Installed after Think's and the voice
+	 * mixin's own `onMessage` wrappers, so it runs before callable RPC dispatch, the chat protocol frames
+	 * (request, clear, cancel), state frames and call audio; the SDK has no hook that runs earlier. A frame
+	 * from a member who lost access is dropped and the sockets are closed.
+	 */
+	#installInboundGate() {
+		if (this.#inboundGateInstalled) return
+		this.#inboundGateInstalled = true
+		const deliver = this.onMessage.bind(this)
+		this.onMessage = (connection, message) => {
+			// Synchronous while the check is current, so call audio keeps its order and pace.
+			if (this.#accessConfirmed()) return deliver(connection, message)
+			return this.#assertMember().then(
+				() => deliver(connection, message),
+				(error: unknown) => {
+					if (!(error instanceof AgentUnavailableError)) throw error
+				},
+			)
+		}
+	}
+
+	/**
+	 * Stops what this instance does for a member who lost access: ends voice calls and closes the sockets,
+	 * and with `disarm` also cancels reminders and pauses scheduled tasks. Stored data stays. Safe to
+	 * repeat; never throws.
+	 */
+	async #revokeAccess(options: { disarm: boolean }) {
+		this.#accessCheckedAt = 0
+		// A call is charged with the definition it ran with, so end calls before forgetting it.
+		for (const call of [...this.#calls.values()]) {
+			try {
+				this.forceEndCall(call.connection)
+			} catch (error) {
+				console.error('Ending a voice call on revoked access failed', error)
+			}
+		}
+		this.#loaded = undefined
+		if (options.disarm) await this.#disarmSchedules()
+		// A facet's connections are its root's; only the root closes sockets.
+		if (this.parentPath.length > 0) return
+		for (const connection of this.getConnections()) {
+			try {
+				connection.close(ACCESS_REVOKED_CLOSE_CODE, ACCESS_REVOKED_CLOSE_REASON)
+			} catch (error) {
+				console.error('Closing a socket on revoked access failed', error)
+			}
+		}
+	}
+
+	/** Cancels this instance's reminders and pauses its scheduled tasks, so no alarm wakes it again. */
+	async #disarmSchedules() {
+		try {
+			for (const schedule of this.getSchedules()) {
+				if (schedule.callback === REMINDER_CALLBACK) await this.cancelSchedule(schedule.id)
+			}
+		} catch (error) {
+			console.error('Cancelling reminders on revoked access failed', error)
+		}
+		try {
+			if (!this.#hasSchedulesTable()) return
+			// A paused row runs nothing from here on, whatever is still armed.
+			this.sql`UPDATE hare_schedules SET enabled = 0, last_error = ${SCHEDULE_ACCESS_REVOKED},
+				updated_at = ${Date.now()} WHERE enabled = 1`
+			// Not awaited: a revocation can start inside the scheduler's own reconcile (its timezone lookup
+			// loads the agent), and reconciles run one after another, so waiting here would never end. The
+			// fixed timezone keeps this reconcile from loading again; nothing is enabled, so it is unused.
+			this.ctx.waitUntil(
+				this.#reconcileSchedules(DEFAULTS).catch((error: unknown) =>
+					console.error('Disarming scheduled tasks on revoked access failed', error),
+				),
+			)
+		} catch (error) {
+			console.error('Pausing scheduled tasks on revoked access failed', error)
+		}
 	}
 
 	/** The current definition, or null when the agent may not run; never throws. */
@@ -1555,13 +1724,14 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** Writes a compaction summary with the fallback model and charges it on the `compaction` meter. */
 	async #summarize(prompt: string): Promise<string> {
-		const loaded = this.#loaded
-		const fallback = (loaded?.def ?? DEFAULTS).model.fallbackId
+		// An instance that may not run (unavailable agent, member without access) summarizes nothing.
+		const loaded = this.#loaded ?? (await this.#load())
+		const fallback = loaded.def.model.fallbackId
 		const tracing = this.#tracingInstance
-		const fallbackByok = loaded
-			? (await this.#resolveByokLegs(loaded.row.organizationId, [fallback])).get(fallback)
-			: undefined
-		if (loaded && fallbackByok?.kind !== 'byok') {
+		const fallbackByok = (await this.#resolveByokLegs(loaded.row.organizationId, [fallback])).get(
+			fallback,
+		)
+		if (fallbackByok?.kind !== 'byok') {
 			const prices = await catalogPrices(createDb(this.env.DB), [fallback])
 			if (!prices.has(fallback)) {
 				throw new AgentUnavailableError(
@@ -1595,19 +1765,22 @@ export class HareChat extends VoiceThink<Env> {
 					isEnabled: true,
 					integrations: cloudflareTelemetry({
 						tracing,
-						content: (loaded?.def ?? DEFAULTS).tracing.content,
+						content: loaded.def.tracing.content,
 					}),
 				},
 			}),
 		})
-		await this.#chargeCompaction(fallback, result)
+		await this.#chargeCompaction({ loaded, model: fallback, result })
 		return result.text
 	}
 
 	/** Charges a compaction summary (meter `compaction`) at the summarizing model's catalog price. */
-	async #chargeCompaction(model: string, result: { usage: unknown; providerMetadata?: unknown }) {
-		const loaded = this.#loaded
-		if (!loaded) return
+	async #chargeCompaction(options: {
+		loaded: Loaded
+		model: string
+		result: { usage: unknown; providerMetadata?: unknown }
+	}) {
+		const { loaded, model, result } = options
 		const answeredBy = answeringModel(result.providerMetadata) ?? model
 		const gatewayLogId = gatewayLogIdOf(result.providerMetadata)
 		const billing = await this.#billingFor(loaded, [answeredBy])
@@ -1641,6 +1814,7 @@ export class HareChat extends VoiceThink<Env> {
 
 	override async onStart() {
 		await super.onStart()
+		this.#installInboundGate()
 		// A turn left without an end by an eviction or deploy is over: close it so it does not read as still
 		// running. A recovered turn rewrites its row when it answers.
 		this.#sweepIncompleteTurns()
@@ -2424,10 +2598,11 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	async #chargeWebSearch(toolCallId: string) {
-		const loaded = this.#loaded
-		if (!loaded) return
 		const turn = this.activeTurn?.requestId
-		const billing = (turn && this.#billing.get(turn)) || (await this.#billingFor(loaded, []))
+		const turnBilling = turn ? this.#billing.get(turn) : undefined
+		const loaded = this.#loaded ?? turnBilling?.loaded
+		if (!loaded) return
+		const billing = turnBilling ?? (await this.#billingFor(loaded, []))
 		const price = parseWebSearchMicroUsd(this.env.HARE_WEB_SEARCH_MICRO_USD)
 		await this.#charge(loaded, {
 			meter: 'web_search',
@@ -2508,6 +2683,8 @@ export class HareChat extends VoiceThink<Env> {
 			},
 		}
 		try {
+			// Checked before the turn is queued: a member who lost access gets this reminder cancelled, not run.
+			await this.#assertMember({ fresh: true })
 			await this.runTurn({
 				mode: 'submit',
 				input: message,
@@ -2637,15 +2814,6 @@ export class HareChat extends VoiceThink<Env> {
 		)`
 	}
 
-	/** The caller's org role for this agent, or null when not a member. */
-	async #scheduleRole(loaded: Loaded): Promise<string | null> {
-		const { userId } = this.#identity()
-		return memberRoleForOrg(createDb(this.env.DB), {
-			organizationId: loaded.row.organizationId,
-			userId,
-		})
-	}
-
 	#declaredSchedulesSource(): DeclaredSchedules {
 		this.#ensureSchedulesTable()
 		const rows = this.sql<{
@@ -2671,11 +2839,15 @@ export class HareChat extends VoiceThink<Env> {
 		})
 	}
 
-	async #reconcileSchedulesOnStart() {
+	#hasSchedulesTable() {
 		const [table] = this.sql<{ name: string }>`
 			SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'hare_schedules'
 		`
-		if (!table) return
+		return table !== undefined
+	}
+
+	async #reconcileSchedulesOnStart() {
+		if (!this.#hasSchedulesTable()) return
 		const count =
 			this.sql<{ n: number }>`SELECT COUNT(*) AS n FROM hare_schedules WHERE enabled = 1`.at(0)
 				?.n ?? 0
@@ -2694,9 +2866,7 @@ export class HareChat extends VoiceThink<Env> {
 
 	@callable()
 	async listScheduledTasks() {
-		const loaded = await this.#load()
-		const role = await this.#scheduleRole(loaded)
-		if (!role) throw new AgentUnavailableError('Not a member of this organization.')
+		await this.#load()
 		this.#ensureSchedulesTable()
 		const armedById = this.#armedSchedulesById()
 		const rows = this.sql<{
@@ -2748,8 +2918,8 @@ export class HareChat extends VoiceThink<Env> {
 	}) {
 		const loaded = await this.#load()
 		const def = loaded.def
-		const role = await this.#scheduleRole(loaded)
-		if (role !== 'owner') throw new Error('Only the organization owner can add scheduled tasks.')
+		if (loaded.role !== 'owner')
+			throw new Error('Only the organization owner can add scheduled tasks.')
 		if (!def.schedules.enabled) throw new Error('Scheduled tasks are turned off for this agent.')
 		const name = input.name.trim()
 		const prompt = input.prompt.trim()
@@ -2805,8 +2975,8 @@ export class HareChat extends VoiceThink<Env> {
 	}) {
 		const loaded = await this.#load()
 		const def = loaded.def
-		const role = await this.#scheduleRole(loaded)
-		if (role !== 'owner') throw new Error('Only the organization owner can edit scheduled tasks.')
+		if (loaded.role !== 'owner')
+			throw new Error('Only the organization owner can edit scheduled tasks.')
 		this.#ensureSchedulesTable()
 		const [row] = this.sql<{
 			id: string
@@ -2841,16 +3011,18 @@ export class HareChat extends VoiceThink<Env> {
 				: input.timezone !== undefined
 					? input.timezone.trim() || def.timezone
 					: row.timezone || def.timezone
+		// Resuming a task that a revocation paused takes the pause notice with it.
+		const lastError = enabled && row.lastError === SCHEDULE_ACCESS_REVOKED ? null : row.lastError
 		const now = Date.now()
 		this.sql`UPDATE hare_schedules SET name = ${name}, prompt = ${prompt}, schedule = ${schedule},
-			timezone = ${timezone}, enabled = ${enabled ? 1 : 0}, updated_at = ${now}
-			WHERE id = ${row.id}`
+			timezone = ${timezone}, enabled = ${enabled ? 1 : 0}, last_error = ${lastError},
+			updated_at = ${now} WHERE id = ${row.id}`
 		try {
 			await this.#reconcileSchedules(def)
 		} catch (error) {
 			this.sql`UPDATE hare_schedules SET name = ${row.name}, prompt = ${row.prompt},
-				schedule = ${row.schedule}, timezone = ${row.timezone}, enabled = ${row.enabled}
-				WHERE id = ${row.id}`
+				schedule = ${row.schedule}, timezone = ${row.timezone}, enabled = ${row.enabled},
+				last_error = ${row.lastError} WHERE id = ${row.id}`
 			throw error
 		}
 		const armed = enabled ? this.#armedSchedulesById().get(row.id) : undefined
@@ -2863,15 +3035,15 @@ export class HareChat extends VoiceThink<Env> {
 			enabled,
 			nextRunAt: armed?.nextRunAt ?? null,
 			lastRunAt: row.lastRunAt,
-			lastError: row.lastError,
+			lastError,
 		}
 	}
 
 	@callable()
 	async deleteScheduledTask(input: { id: string }) {
 		const loaded = await this.#load()
-		const role = await this.#scheduleRole(loaded)
-		if (role !== 'owner') throw new Error('Only the organization owner can delete scheduled tasks.')
+		if (loaded.role !== 'owner')
+			throw new Error('Only the organization owner can delete scheduled tasks.')
 		this.#ensureSchedulesTable()
 		const [row] = this.sql<{ id: string }>`SELECT id FROM hare_schedules WHERE id = ${input.id}`
 		if (!row) throw new Error('No such scheduled task.')
@@ -2921,6 +3093,8 @@ export class HareChat extends VoiceThink<Env> {
 				}
 			}
 		} catch (error) {
+			// The revocation paused this task and said why on its row; that notice stays.
+			if (error instanceof AccessRevokedError && error.disarmed) return
 			lastError = error instanceof Error ? error.message : String(error)
 		}
 		this
@@ -2945,18 +3119,18 @@ export class HareChat extends VoiceThink<Env> {
 		try {
 			return await this.#beforeTurnInner(ctx)
 		} catch (error) {
-			if (this.#waitTurn) {
-				if (error instanceof SpendRefusedError) {
-					this.#waitTurnError = { kind: 'refused', code: error.code, message: error.message }
-				} else if (error instanceof AgentUnavailableError) {
-					this.#waitTurnError = {
-						kind: 'unavailable',
-						status: error.status,
-						message: error.message,
-					}
-				}
-			}
+			this.#noteWaitTurnError(error)
 			throw error
+		}
+	}
+
+	/** Keeps why a waited (API) turn was refused, so `runAgentTurn` can answer with it. */
+	#noteWaitTurnError(error: unknown) {
+		if (!this.#waitTurn) return
+		if (error instanceof SpendRefusedError) {
+			this.#waitTurnError = { kind: 'refused', code: error.code, message: error.message }
+		} else if (error instanceof AgentUnavailableError) {
+			this.#waitTurnError = { kind: 'unavailable', status: error.status, message: error.message }
 		}
 	}
 
@@ -2993,6 +3167,7 @@ export class HareChat extends VoiceThink<Env> {
 			markupBps: bps,
 			prices,
 			modelId: turnModelId,
+			loaded,
 			byokModelIds: new Set(),
 		}
 		const fallbackByok = byokLegs.get(def.model.fallbackId)?.kind === 'byok'
@@ -3081,6 +3256,14 @@ export class HareChat extends VoiceThink<Env> {
 		// A recovered or retried turn starts its model calls again at step 0: forget the charges of the attempt
 		// that was cut off so the step gate does not count this attempt's first step as already charged.
 		if (ctx.stepNumber === 0) this.#forgetChargedSteps(this.activeTurn?.requestId)
+		// A turn that outlives the member's access stops before its next model call: the steps already taken
+		// were charged in onStepEnd, and the turn ends as an error (FORBIDDEN for an API run), not a reply.
+		try {
+			await this.#assertMember()
+		} catch (error) {
+			this.#noteWaitTurnError(error)
+			throw error
+		}
 		if (
 			this.maxSteps !== undefined &&
 			this.maxSteps !== null &&
@@ -3104,8 +3287,8 @@ export class HareChat extends VoiceThink<Env> {
 				fallback = CASE WHEN model = ${answeredBy} THEN 0 ELSE 1 END
 				WHERE request_id = ${turn}`
 		}
-		const loaded = this.#loaded
 		const billing = turn ? this.#billing.get(turn) : undefined
+		const loaded = this.#loaded ?? billing?.loaded
 		const step = (ctx as { stepNumber?: number }).stepNumber ?? 0
 		if (turn && loaded && billing) {
 			const model = answeredBy ?? billing.modelId
@@ -3502,7 +3685,11 @@ export class HareChat extends VoiceThink<Env> {
 	@callable()
 	async getSettings(): Promise<z.input<typeof hareSettingsResponse>> {
 		const db = createDb(this.env.DB)
-		const loaded = await this.#load().catch(() => undefined)
+		// A suspended or unsaved agent still shows the catalog; a member who lost access is refused.
+		const loaded = await this.#load().catch((error: unknown) => {
+			if (error instanceof AccessRevokedError) throw error
+			return undefined
+		})
 		const chosen = loaded?.def.model.reasoningEffort ?? PROVIDER_DEFAULT
 		const [rows, fetchedAt] = await Promise.all([offeredModels(db, 'chat'), catalogFetchedAt(db)])
 		const usd = (micro: number | undefined) => (micro ?? 0) / 1_000_000

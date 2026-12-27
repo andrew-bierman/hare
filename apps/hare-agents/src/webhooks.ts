@@ -4,8 +4,10 @@
 import {
 	createDb,
 	getWebhookEndpointById,
+	hasMemberAccess,
 	hasWebhookDelivery,
 	loadAgentTurn,
+	loadMemberAccess,
 	recordWebhookDelivery,
 	updateWebhookEndpointStatus,
 } from '@hare/data'
@@ -126,8 +128,12 @@ export async function handleWebhookRequest(
 	})
 	if (endpointLimited) return endpointLimited
 
-	// Defense in depth: verify the agent still exists, is active, and belongs to the endpoint's org.
-	const agent = await loadAgentTurn(db, endpoint.agentId)
+	// Defense in depth: verify the agent still exists, is active, and belongs to the endpoint's org. The
+	// target member's access is read with it and acted on once the signature has verified.
+	const [agent, access] = await Promise.all([
+		loadAgentTurn(db, endpoint.agentId),
+		loadMemberAccess(db, { agentId: endpoint.agentId, userId: endpoint.targetUserId }),
+	])
 	if (!agent) {
 		return json(404, { error: 'NOT_FOUND', message: 'Webhook endpoint not found.' })
 	}
@@ -169,6 +175,17 @@ export async function handleWebhookRequest(
 			receivedAt: nowDate,
 		})
 		return json(401, { error: 'UNAUTHORIZED', message: 'Invalid webhook signature.' })
+	}
+
+	// Only a verified sender learns this. Terminal, not a retryable 503: deliveries to a member who lost
+	// access should stop, and the endpoint's status shows its owner that they were refused.
+	if (!hasMemberAccess(access)) {
+		await updateWebhookEndpointStatus(db, {
+			endpointId: endpoint.id,
+			status: 'rejected',
+			receivedAt: nowDate,
+		})
+		return json(403, { error: 'FORBIDDEN', message: 'Target member no longer has access.' })
 	}
 
 	if (

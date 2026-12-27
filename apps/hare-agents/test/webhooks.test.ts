@@ -1,7 +1,7 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { createDb, pruneWebhookDeliveries } from '@hare/data'
-import { organization, user } from '@hare/data/auth-schema'
+import { member, organization, user } from '@hare/data/auth-schema'
 import { agents, agentWebhookEndpoints, orgBilling, webhookDeliveries } from '@hare/data/schema'
 import {
 	encryptWebhookSecret,
@@ -45,6 +45,13 @@ async function seedFixture(options?: { endpointOrgId?: string; enabled?: boolean
 		emailVerified: true,
 		createdAt: new Date(),
 		updatedAt: new Date(),
+	})
+	await db.insert(member).values({
+		id: `mem-${suffix}`,
+		organizationId: orgA,
+		userId,
+		role: 'member',
+		createdAt: new Date(),
 	})
 	await db.insert(orgBilling).values([
 		{ organizationId: orgA, status: 'active' },

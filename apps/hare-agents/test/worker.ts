@@ -200,7 +200,8 @@ function stubModel(
 			)
 			if (looping) {
 				const stream = new ReadableStream({
-					start(controller) {
+					async start(controller) {
+						if (streamHold) await streamHold.promise
 						controller.enqueue({ type: 'stream-start', warnings: [] })
 						if (toolChoiceType !== 'none') {
 							controller.enqueue({

@@ -3,7 +3,7 @@ import { connectInstanceName } from '@hare/data/connect'
 import { encryptMcpHeaderSecret, mcpHeaderSecretAad } from '@hare/kit'
 import { getAgentByName } from 'agents'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { definition, publish, seedAgent, seedBillingOrg, serveFakes } from './helpers'
+import { definition, publish, seedAgent, seedBillingOrg, seedMember, serveFakes } from './helpers'
 import { fakeMcpServer } from './mcp-server'
 import type { HareChat as TestHareChat } from './worker'
 
@@ -426,6 +426,7 @@ describe('HareAgents.getMcpConnections Workers RPC', () => {
 
 	it('keeps members apart: each signs in for themselves', async () => {
 		const agentId = await seedAgent(mcp({ name: 'secure', url: secured.url }))
+		await seedMember({ orgId: 'org-1', userId: 'user-2', role: 'member' })
 
 		const mine = await exports.default.getMcpConnections({
 			orgId: 'org-1',
