@@ -24,6 +24,7 @@ import {
 	listMembersAndInvitesOp,
 	revokeInviteOp,
 } from './members'
+import { createLiveSessionOp } from './live-session'
 import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
 import type { Operation } from './operation'
 import { searchOpenApiOp } from './openapi-search'
@@ -74,6 +75,7 @@ export const operations: readonly Operation[] = [
 	getMeOp,
 	deleteAccountOp,
 	createConnectTokenOp,
+	createLiveSessionOp,
 	listConnectedAppsOp,
 	revokeConnectedAppOp,
 	getLandingDataOp,

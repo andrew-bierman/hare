@@ -54,6 +54,7 @@ import {
 	getMeOp,
 	getSignInConfigOp,
 } from './session'
+import { CreateLiveSessionBody, createLiveSessionOp } from './live-session'
 import {
 	getPushStatusOp,
 	PushPreferenceInput,
@@ -195,6 +196,14 @@ export function createApi(deps: ApiDeps) {
 	const connectToken = opRoute(deps, createConnectTokenOp, {
 		hasBody: false,
 		input: (params) => ({ agentId: params.agentId }),
+	})
+	const createLiveSession = opRoute(deps, createLiveSessionOp, {
+		hasBody: true,
+		bodySchema: CreateLiveSessionBody,
+		input: (params, body) => ({
+			agentId: params.agentId,
+			...(body as Record<string, unknown>),
+		}),
 	})
 	const list = opRoute(deps, listAgentsOp, { hasBody: false })
 	const options = opRoute(deps, newAgentOptionsOp, { hasBody: false })
@@ -528,6 +537,7 @@ export function createApi(deps: ApiDeps) {
 		.get('/sign-in-config', signInConfig.handler, signInConfig.hook)
 		.get('/openapi/search', searchOpenApi.handler, searchOpenApi.hook)
 		.post('/agents/:agentId/connect-token', connectToken.handler, connectToken.hook)
+		.post('/agents/:agentId/live/session', createLiveSession.handler, createLiveSession.hook)
 		.get('/orgs/:orgId/agents', list.handler, list.hook)
 		.get('/orgs/:orgId/agents/options', options.handler, options.hook)
 		.post('/orgs/:orgId/agents', create.handler, create.hook)

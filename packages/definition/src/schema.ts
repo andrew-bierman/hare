@@ -2,6 +2,9 @@ import {
 	CAP_MODES,
 	type CapMode,
 	DEFAULT_FALLBACK_MODEL_ID,
+	DEFAULT_LIVE_MODEL_ID,
+	DEFAULT_LIVE_SPEAKER,
+	DEFAULT_REALTIME_TRANSCRIPTION_MODEL,
 	DEFAULT_STT_MODEL_ID,
 	DEFAULT_TTS_MODEL_ID,
 	DEFAULT_TTS_SPEAKER,
@@ -39,6 +42,17 @@ export type McpApprovalMode = (typeof MCP_APPROVAL_MODES)[number]
 /** Transport for an MCP server: `auto` negotiates Streamable HTTP with SSE fallback. */
 export const MCP_TRANSPORT_TYPES = ['auto', 'sse', 'streamable-http'] as const
 export type McpTransportType = (typeof MCP_TRANSPORT_TYPES)[number]
+
+/** Voice call architecture: cascaded STT→LLM→TTS pipeline, single-model native live, or dual-model live. */
+export const VOICE_MODES = ['pipeline', 'live', 'dual'] as const
+export type VoiceMode = (typeof VOICE_MODES)[number]
+
+/** Server-side turn detection / VAD strategy for full-duplex live voice sessions. */
+export const LIVE_VAD_MODES = ['server_vad', 'semantic_vad', 'disabled'] as const
+export type LiveVadMode = (typeof LIVE_VAD_MODES)[number]
+
+export const DEFAULT_DUAL_DELEGATION_INSTRUCTIONS =
+	'For complex reasoning, multi-step tasks, or external tools, call delegate_to_think and summarize the result concisely in speech.'
 
 /** Which server-initiated prompts (`elicitation/create`) an MCP server may show in chat. */
 export const MCP_ELICITATION_MODES = ['off', 'form', 'url', 'all'] as const
@@ -237,6 +251,43 @@ export const AgentDefinitionV1 = z
 			.strictObject({
 				/** On by default; calls also need the org's `voice_enabled` (on unless a platform admin turns it off). */
 				enabled: z.boolean().default(true),
+				mode: z.enum(VOICE_MODES).default('pipeline'),
+				live: z
+					.strictObject({
+						model: ModelId.default(DEFAULT_LIVE_MODEL_ID),
+						speaker: z.string().min(1).max(64).default(DEFAULT_LIVE_SPEAKER),
+						vad: z
+							.strictObject({
+								mode: z.enum(LIVE_VAD_MODES).default('server_vad'),
+								threshold: z.number().min(0).max(1).default(0.5),
+								silenceDurationMs: z.number().int().min(100).max(5_000).default(500),
+								prefixPaddingMs: z.number().int().min(0).max(2_000).default(300),
+								interruptOnSpeech: z.boolean().default(true),
+							})
+							.prefault({}),
+						transcription: z
+							.strictObject({
+								enabled: z.boolean().default(true),
+								model: z.string().min(1).max(128).default(DEFAULT_REALTIME_TRANSCRIPTION_MODEL),
+							})
+							.prefault({}),
+						dual: z
+							.strictObject({
+								delegationInstructions: z
+									.string()
+									.max(1_000)
+									.default(DEFAULT_DUAL_DELEGATION_INSTRUCTIONS),
+								thinkTimeoutMs: z.number().int().min(5_000).max(120_000).default(30_000),
+							})
+							.prefault({}),
+						ephemeral: z
+							.strictObject({
+								allowWebRtc: z.boolean().default(true),
+								ttlSeconds: z.number().int().min(60).max(3_600).default(300),
+							})
+							.prefault({}),
+					})
+					.prefault({}),
 				// Ids come from model_catalog (kind stt/tts) and are checked on save: no hardcoded lists (L5).
 				stt: z.strictObject({ model: ModelId.default(DEFAULT_STT_MODEL_ID) }).prefault({}),
 				tts: z

@@ -271,7 +271,14 @@ export const NOVA3_STT_MODEL_ID = '@cf/deepgram/nova-3'
  */
 export const GEMINI_LIVE_STT_MODEL_ID = 'google/gemini-transcribe-live-1'
 
-export type VendorModelKind = 'chat' | 'tts' | 'stt'
+/** Default full-duplex live voice model and speaker (used when `voice.mode` is `live` or `dual`). */
+export const DEFAULT_LIVE_MODEL_ID = 'google/gemini-2.5-flash-native-audio-preview-12-2025'
+export const DEFAULT_LIVE_SPEAKER = 'Aoede'
+
+/** Default Whisper/transcribe model used by OpenAI Realtime `input_audio_transcription`. */
+export const DEFAULT_REALTIME_TRANSCRIPTION_MODEL = 'gpt-4o-mini-transcribe'
+
+export type VendorModelKind = 'chat' | 'tts' | 'stt' | 'live'
 
 export interface VendorModel {
 	/** `<provider>/<vendor model id>`; the provider is the name its key is saved under. */
@@ -373,6 +380,14 @@ export const VENDOR_MODELS: Readonly<Record<VendorModelKind, readonly VendorMode
 		named('openai/gpt-4o-transcribe'),
 		named('openai/gpt-4o-mini-transcribe'),
 		named('openai/whisper-1'),
+	],
+	live: [
+		named(DEFAULT_LIVE_MODEL_ID, GEMINI_VOICES),
+		named('google/gemini-live-2.5-flash-preview', GEMINI_VOICES),
+		named('openai/gpt-realtime', OPENAI_VOICES),
+		named('openai/gpt-realtime-mini', OPENAI_VOICES),
+		named('openai/gpt-4o-realtime-preview', OPENAI_VOICES),
+		named('openai/gpt-4o-mini-realtime-preview', OPENAI_VOICES),
 	],
 }
 

@@ -472,6 +472,14 @@ describe('MCP output schemas', () => {
 
 		// Credential minting (excluded from `/mcp`, still registered and still contract-checked).
 		await sample('createConnectToken', { agentId })
+		await invoke(
+			op('addOrgProviderKey'),
+			deps,
+			principal,
+			{ orgId: organizationId, provider: 'google', apiKey: 'AIza-schema-byok-1111' },
+			organizationId,
+		)
+		await sample('createLiveSession', { agentId })
 
 		// Account deletion is excluded from `/mcp`; sample it last because it deletes the user.
 		await sample('deleteAccount')
