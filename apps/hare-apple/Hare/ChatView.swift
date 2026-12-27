@@ -251,7 +251,9 @@ private struct ChatThread: View {
 			}
 			.padding(.horizontal)
 			.padding(.bottom, 12)
-			.scrollTargetLayout()
+			// Only once scrolled up, to hold the place while earlier messages load above. With scroll
+			// targets on, an iPad draws a short thread blank after a send.
+			.scrollTargetLayout(isEnabled: !following)
 			.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 			.frame(maxWidth: .infinity)
 		}
@@ -274,13 +276,13 @@ private struct ChatThread: View {
 			}
 		}
 		.onChange(of: shown.last?.id) { previous, id in
-			guard let id else { return }
+			guard id != nil else { return }
 			// The thread just loaded, or the member sent a message.
 			if previous == nil || shown.last?.role == .user {
 				following = true
 			}
 			if following {
-				scrollPosition.scrollTo(id: id, anchor: .bottom)
+				scrollPosition.scrollTo(edge: .bottom)
 			}
 		}
 		// A failure or notice appears below the last message, so keep it in view too.
