@@ -124,8 +124,12 @@ public actor APIClient: HareClient {
 			callback.scheme == OAuthClient.callbackScheme
 		else {
 			if authorizeResponse.statusCode >= 500 { throw Self.apiError(authorizeData, authorizeResponse) }
+			let locationPath = authorizeResponse.value(forHTTPHeaderField: "Location")
+				.flatMap { URL(string: $0, relativeTo: baseURL)?.path }
+			let detail = locationPath.map { "HTTP \(authorizeResponse.statusCode) -> \($0)" }
+				?? "HTTP \(authorizeResponse.statusCode)"
 			throw SignInError.tokenRequestFailed(
-				"hare-web did not complete the native redirect (HTTP \(authorizeResponse.statusCode))")
+				"hare-web did not complete the native redirect (\(detail))")
 		}
 		let code = try flow.code(from: callback, expectedState: state)
 		let tokens = try await tokenRequest(flow.codeExchangeRequest(code: code, pkce: pkce))

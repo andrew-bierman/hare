@@ -94,6 +94,7 @@ private struct AppleSignInButton: View {
 
 		func makeUIView(context: Context) -> ASAuthorizationAppleIDButton {
 			let button = ASAuthorizationAppleIDButton(type: .signIn, style: .black)
+			context.coordinator.anchorView = button
 			button.addTarget(
 				context.coordinator, action: #selector(AppleSignInCoordinator.start(_:)), for: .touchUpInside)
 			return button
@@ -101,6 +102,7 @@ private struct AppleSignInButton: View {
 
 		func updateUIView(_ button: ASAuthorizationAppleIDButton, context: Context) {
 			context.coordinator.onCompletion = onCompletion
+			context.coordinator.anchorView = button
 			button.isEnabled = isEnabled
 		}
 	}
@@ -115,6 +117,7 @@ private struct AppleSignInButton: View {
 
 		func makeNSView(context: Context) -> ASAuthorizationAppleIDButton {
 			let button = ASAuthorizationAppleIDButton(type: .signIn, style: .black)
+			context.coordinator.anchorView = button
 			button.target = context.coordinator
 			button.action = #selector(AppleSignInCoordinator.start(_:))
 			return button
@@ -122,6 +125,7 @@ private struct AppleSignInButton: View {
 
 		func updateNSView(_ button: ASAuthorizationAppleIDButton, context: Context) {
 			context.coordinator.onCompletion = onCompletion
+			context.coordinator.anchorView = button
 			button.isEnabled = isEnabled
 		}
 	}
@@ -133,6 +137,7 @@ private final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerD
 	ASAuthorizationControllerPresentationContextProviding {
 
 	var onCompletion: @MainActor (Result<AppleSignInCredential, any Error>) -> Void
+	weak var anchorView: ASAuthorizationAppleIDButton?
 	private var controller: ASAuthorizationController?
 	private var pendingNonce: String?
 
@@ -141,6 +146,7 @@ private final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerD
 	}
 
 	@objc func start(_ sender: Any?) {
+		guard controller == nil else { return }
 		let nonce = AppleSignIn.makeNonce()
 		pendingNonce = nonce
 		let request = ASAuthorizationAppleIDProvider().createRequest()
@@ -154,12 +160,16 @@ private final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerD
 	}
 
 	func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+		if let window = anchorView?.window {
+			return window
+		}
 		#if canImport(UIKit)
-			let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+			let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+			let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
 			return scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first
 				?? UIWindow(frame: .zero)
 		#elseif canImport(AppKit)
-			return NSApp.keyWindow ?? NSApp.mainWindow
+			return NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible)
 				?? NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: false)
 		#endif
 	}
@@ -193,11 +203,7 @@ private final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerD
 	func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: any Error) {
 		self.controller = nil
 		pendingNonce = nil
-		if let authError = error as? ASAuthorizationError, authError.code == .canceled {
-			onCompletion(.failure(CancellationError()))
-		} else {
-			onCompletion(.failure(error))
-		}
+		onCompletion(.failure(AppleSignIn.mappedError(error)))
 	}
 }
 

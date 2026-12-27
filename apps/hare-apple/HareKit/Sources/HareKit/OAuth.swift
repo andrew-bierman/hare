@@ -171,6 +171,19 @@ public struct OAuthFlow: Sendable {
 
 	/// The `Cookie` header for a follow-up request, built from `Set-Cookie` response headers.
 	static func cookieHeader(from response: HTTPURLResponse) -> String? {
+		if let url = response.url {
+			var headerFields: [String: String] = [:]
+			for (key, value) in response.allHeaderFields {
+				if let name = key as? String, let string = value as? String {
+					headerFields[name] = string
+				}
+			}
+			let cookies = HTTPCookie.cookies(withResponseHeaderFields: headerFields, for: url)
+			if !cookies.isEmpty {
+				return cookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+			}
+		}
+
 		var rawValues: [String] = []
 		for (key, value) in response.allHeaderFields {
 			guard let name = key as? String, name.caseInsensitiveCompare("Set-Cookie") == .orderedSame else { continue }
