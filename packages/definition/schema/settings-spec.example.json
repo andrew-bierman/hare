@@ -1302,6 +1302,801 @@
 					}
 				}
 			},
+			"voice.mode": {
+				"type": "Picker",
+				"props": {
+					"label": "Voice mode",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/voice/mode"
+					},
+					"options": [
+						{
+							"value": "pipeline",
+							"label": "Pipeline (STT → LLM → TTS)",
+							"detail": null
+						},
+						{
+							"value": "live",
+							"label": "Live Agent (Native)",
+							"detail": null
+						},
+						{
+							"value": "dual",
+							"label": "Live Agent (Dual-Model)",
+							"detail": null
+						}
+					]
+				}
+			},
+			"voice.live.model": {
+				"type": "Picker",
+				"props": {
+					"label": "Live model",
+					"hint": "Full-duplex realtime audio model (Gemini Live or OpenAI Realtime) on your organization key. Used in Live and Dual-Model modes.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/voice/live/model"
+					},
+					"options": [
+						{
+							"value": "google/gemini-2.5-flash-native-audio-preview-12-2025",
+							"label": "gemini-2.5-flash-native-audio-preview-12-2025",
+							"detail": "Needs an active Google key for this organization"
+						},
+						{
+							"value": "google/gemini-live-2.5-flash-preview",
+							"label": "gemini-live-2.5-flash-preview",
+							"detail": "Needs an active Google key for this organization"
+						},
+						{
+							"value": "openai/gpt-realtime",
+							"label": "gpt-realtime",
+							"detail": "Needs an active OpenAI key for this organization"
+						},
+						{
+							"value": "openai/gpt-realtime-mini",
+							"label": "gpt-realtime-mini",
+							"detail": "Needs an active OpenAI key for this organization"
+						},
+						{
+							"value": "openai/gpt-4o-realtime-preview",
+							"label": "gpt-4o-realtime-preview",
+							"detail": "Needs an active OpenAI key for this organization"
+						},
+						{
+							"value": "openai/gpt-4o-mini-realtime-preview",
+							"label": "gpt-4o-mini-realtime-preview",
+							"detail": "Needs an active OpenAI key for this organization"
+						}
+					],
+					"custom": {
+						"label": "Custom Model",
+						"placeholder": "provider/model",
+						"hint": "Enter any model ID as <provider>/<model>. It runs on the key your organization saved for that provider."
+					},
+					"resets": {
+						"path": "/definition/voice/live/speaker",
+						"options": {
+							"google/gemini-2.5-flash-native-audio-preview-12-2025": [
+								"Kore",
+								"Achernar",
+								"Achird",
+								"Algenib",
+								"Algieba",
+								"Alnilam",
+								"Aoede",
+								"Autonoe",
+								"Callirrhoe",
+								"Charon",
+								"Despina",
+								"Enceladus",
+								"Erinome",
+								"Fenrir",
+								"Gacrux",
+								"Iapetus",
+								"Laomedeia",
+								"Leda",
+								"Orus",
+								"Puck",
+								"Pulcherrima",
+								"Rasalgethi",
+								"Sadachbia",
+								"Sadaltager",
+								"Schedar",
+								"Sulafat",
+								"Umbriel",
+								"Vindemiatrix",
+								"Zephyr",
+								"Zubenelgenubi"
+							],
+							"google/gemini-live-2.5-flash-preview": [
+								"Kore",
+								"Achernar",
+								"Achird",
+								"Algenib",
+								"Algieba",
+								"Alnilam",
+								"Aoede",
+								"Autonoe",
+								"Callirrhoe",
+								"Charon",
+								"Despina",
+								"Enceladus",
+								"Erinome",
+								"Fenrir",
+								"Gacrux",
+								"Iapetus",
+								"Laomedeia",
+								"Leda",
+								"Orus",
+								"Puck",
+								"Pulcherrima",
+								"Rasalgethi",
+								"Sadachbia",
+								"Sadaltager",
+								"Schedar",
+								"Sulafat",
+								"Umbriel",
+								"Vindemiatrix",
+								"Zephyr",
+								"Zubenelgenubi"
+							],
+							"openai/gpt-realtime": [
+								"alloy",
+								"ash",
+								"coral",
+								"echo",
+								"fable",
+								"nova",
+								"onyx",
+								"sage",
+								"shimmer",
+								"ballad",
+								"cedar",
+								"marin",
+								"verse"
+							],
+							"openai/gpt-realtime-mini": [
+								"alloy",
+								"ash",
+								"coral",
+								"echo",
+								"fable",
+								"nova",
+								"onyx",
+								"sage",
+								"shimmer",
+								"ballad",
+								"cedar",
+								"marin",
+								"verse"
+							],
+							"openai/gpt-4o-realtime-preview": [
+								"alloy",
+								"ash",
+								"coral",
+								"echo",
+								"fable",
+								"nova",
+								"onyx",
+								"sage",
+								"shimmer",
+								"ballad",
+								"cedar",
+								"marin",
+								"verse"
+							],
+							"openai/gpt-4o-mini-realtime-preview": [
+								"alloy",
+								"ash",
+								"coral",
+								"echo",
+								"fable",
+								"nova",
+								"onyx",
+								"sage",
+								"shimmer",
+								"ballad",
+								"cedar",
+								"marin",
+								"verse"
+							]
+						}
+					}
+				}
+			},
+			"voice.live.speaker": {
+				"type": "Picker",
+				"props": {
+					"label": "Live speaker",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/voice/live/speaker"
+					},
+					"options": [],
+					"optionsBy": {
+						"path": "/definition/voice/live/model",
+						"options": {
+							"google/gemini-2.5-flash-native-audio-preview-12-2025": [
+								{
+									"value": "Kore",
+									"label": "Kore",
+									"detail": null
+								},
+								{
+									"value": "Achernar",
+									"label": "Achernar",
+									"detail": null
+								},
+								{
+									"value": "Achird",
+									"label": "Achird",
+									"detail": null
+								},
+								{
+									"value": "Algenib",
+									"label": "Algenib",
+									"detail": null
+								},
+								{
+									"value": "Algieba",
+									"label": "Algieba",
+									"detail": null
+								},
+								{
+									"value": "Alnilam",
+									"label": "Alnilam",
+									"detail": null
+								},
+								{
+									"value": "Aoede",
+									"label": "Aoede",
+									"detail": null
+								},
+								{
+									"value": "Autonoe",
+									"label": "Autonoe",
+									"detail": null
+								},
+								{
+									"value": "Callirrhoe",
+									"label": "Callirrhoe",
+									"detail": null
+								},
+								{
+									"value": "Charon",
+									"label": "Charon",
+									"detail": null
+								},
+								{
+									"value": "Despina",
+									"label": "Despina",
+									"detail": null
+								},
+								{
+									"value": "Enceladus",
+									"label": "Enceladus",
+									"detail": null
+								},
+								{
+									"value": "Erinome",
+									"label": "Erinome",
+									"detail": null
+								},
+								{
+									"value": "Fenrir",
+									"label": "Fenrir",
+									"detail": null
+								},
+								{
+									"value": "Gacrux",
+									"label": "Gacrux",
+									"detail": null
+								},
+								{
+									"value": "Iapetus",
+									"label": "Iapetus",
+									"detail": null
+								},
+								{
+									"value": "Laomedeia",
+									"label": "Laomedeia",
+									"detail": null
+								},
+								{
+									"value": "Leda",
+									"label": "Leda",
+									"detail": null
+								},
+								{
+									"value": "Orus",
+									"label": "Orus",
+									"detail": null
+								},
+								{
+									"value": "Puck",
+									"label": "Puck",
+									"detail": null
+								},
+								{
+									"value": "Pulcherrima",
+									"label": "Pulcherrima",
+									"detail": null
+								},
+								{
+									"value": "Rasalgethi",
+									"label": "Rasalgethi",
+									"detail": null
+								},
+								{
+									"value": "Sadachbia",
+									"label": "Sadachbia",
+									"detail": null
+								},
+								{
+									"value": "Sadaltager",
+									"label": "Sadaltager",
+									"detail": null
+								},
+								{
+									"value": "Schedar",
+									"label": "Schedar",
+									"detail": null
+								},
+								{
+									"value": "Sulafat",
+									"label": "Sulafat",
+									"detail": null
+								},
+								{
+									"value": "Umbriel",
+									"label": "Umbriel",
+									"detail": null
+								},
+								{
+									"value": "Vindemiatrix",
+									"label": "Vindemiatrix",
+									"detail": null
+								},
+								{
+									"value": "Zephyr",
+									"label": "Zephyr",
+									"detail": null
+								},
+								{
+									"value": "Zubenelgenubi",
+									"label": "Zubenelgenubi",
+									"detail": null
+								}
+							],
+							"google/gemini-live-2.5-flash-preview": [
+								{
+									"value": "Kore",
+									"label": "Kore",
+									"detail": null
+								},
+								{
+									"value": "Achernar",
+									"label": "Achernar",
+									"detail": null
+								},
+								{
+									"value": "Achird",
+									"label": "Achird",
+									"detail": null
+								},
+								{
+									"value": "Algenib",
+									"label": "Algenib",
+									"detail": null
+								},
+								{
+									"value": "Algieba",
+									"label": "Algieba",
+									"detail": null
+								},
+								{
+									"value": "Alnilam",
+									"label": "Alnilam",
+									"detail": null
+								},
+								{
+									"value": "Aoede",
+									"label": "Aoede",
+									"detail": null
+								},
+								{
+									"value": "Autonoe",
+									"label": "Autonoe",
+									"detail": null
+								},
+								{
+									"value": "Callirrhoe",
+									"label": "Callirrhoe",
+									"detail": null
+								},
+								{
+									"value": "Charon",
+									"label": "Charon",
+									"detail": null
+								},
+								{
+									"value": "Despina",
+									"label": "Despina",
+									"detail": null
+								},
+								{
+									"value": "Enceladus",
+									"label": "Enceladus",
+									"detail": null
+								},
+								{
+									"value": "Erinome",
+									"label": "Erinome",
+									"detail": null
+								},
+								{
+									"value": "Fenrir",
+									"label": "Fenrir",
+									"detail": null
+								},
+								{
+									"value": "Gacrux",
+									"label": "Gacrux",
+									"detail": null
+								},
+								{
+									"value": "Iapetus",
+									"label": "Iapetus",
+									"detail": null
+								},
+								{
+									"value": "Laomedeia",
+									"label": "Laomedeia",
+									"detail": null
+								},
+								{
+									"value": "Leda",
+									"label": "Leda",
+									"detail": null
+								},
+								{
+									"value": "Orus",
+									"label": "Orus",
+									"detail": null
+								},
+								{
+									"value": "Puck",
+									"label": "Puck",
+									"detail": null
+								},
+								{
+									"value": "Pulcherrima",
+									"label": "Pulcherrima",
+									"detail": null
+								},
+								{
+									"value": "Rasalgethi",
+									"label": "Rasalgethi",
+									"detail": null
+								},
+								{
+									"value": "Sadachbia",
+									"label": "Sadachbia",
+									"detail": null
+								},
+								{
+									"value": "Sadaltager",
+									"label": "Sadaltager",
+									"detail": null
+								},
+								{
+									"value": "Schedar",
+									"label": "Schedar",
+									"detail": null
+								},
+								{
+									"value": "Sulafat",
+									"label": "Sulafat",
+									"detail": null
+								},
+								{
+									"value": "Umbriel",
+									"label": "Umbriel",
+									"detail": null
+								},
+								{
+									"value": "Vindemiatrix",
+									"label": "Vindemiatrix",
+									"detail": null
+								},
+								{
+									"value": "Zephyr",
+									"label": "Zephyr",
+									"detail": null
+								},
+								{
+									"value": "Zubenelgenubi",
+									"label": "Zubenelgenubi",
+									"detail": null
+								}
+							],
+							"openai/gpt-realtime": [
+								{
+									"value": "alloy",
+									"label": "alloy",
+									"detail": null
+								},
+								{
+									"value": "ash",
+									"label": "ash",
+									"detail": null
+								},
+								{
+									"value": "coral",
+									"label": "coral",
+									"detail": null
+								},
+								{
+									"value": "echo",
+									"label": "echo",
+									"detail": null
+								},
+								{
+									"value": "fable",
+									"label": "fable",
+									"detail": null
+								},
+								{
+									"value": "nova",
+									"label": "nova",
+									"detail": null
+								},
+								{
+									"value": "onyx",
+									"label": "onyx",
+									"detail": null
+								},
+								{
+									"value": "sage",
+									"label": "sage",
+									"detail": null
+								},
+								{
+									"value": "shimmer",
+									"label": "shimmer",
+									"detail": null
+								},
+								{
+									"value": "ballad",
+									"label": "ballad",
+									"detail": null
+								},
+								{
+									"value": "cedar",
+									"label": "cedar",
+									"detail": null
+								},
+								{
+									"value": "marin",
+									"label": "marin",
+									"detail": null
+								},
+								{
+									"value": "verse",
+									"label": "verse",
+									"detail": null
+								}
+							],
+							"openai/gpt-realtime-mini": [
+								{
+									"value": "alloy",
+									"label": "alloy",
+									"detail": null
+								},
+								{
+									"value": "ash",
+									"label": "ash",
+									"detail": null
+								},
+								{
+									"value": "coral",
+									"label": "coral",
+									"detail": null
+								},
+								{
+									"value": "echo",
+									"label": "echo",
+									"detail": null
+								},
+								{
+									"value": "fable",
+									"label": "fable",
+									"detail": null
+								},
+								{
+									"value": "nova",
+									"label": "nova",
+									"detail": null
+								},
+								{
+									"value": "onyx",
+									"label": "onyx",
+									"detail": null
+								},
+								{
+									"value": "sage",
+									"label": "sage",
+									"detail": null
+								},
+								{
+									"value": "shimmer",
+									"label": "shimmer",
+									"detail": null
+								},
+								{
+									"value": "ballad",
+									"label": "ballad",
+									"detail": null
+								},
+								{
+									"value": "cedar",
+									"label": "cedar",
+									"detail": null
+								},
+								{
+									"value": "marin",
+									"label": "marin",
+									"detail": null
+								},
+								{
+									"value": "verse",
+									"label": "verse",
+									"detail": null
+								}
+							],
+							"openai/gpt-4o-realtime-preview": [
+								{
+									"value": "alloy",
+									"label": "alloy",
+									"detail": null
+								},
+								{
+									"value": "ash",
+									"label": "ash",
+									"detail": null
+								},
+								{
+									"value": "coral",
+									"label": "coral",
+									"detail": null
+								},
+								{
+									"value": "echo",
+									"label": "echo",
+									"detail": null
+								},
+								{
+									"value": "fable",
+									"label": "fable",
+									"detail": null
+								},
+								{
+									"value": "nova",
+									"label": "nova",
+									"detail": null
+								},
+								{
+									"value": "onyx",
+									"label": "onyx",
+									"detail": null
+								},
+								{
+									"value": "sage",
+									"label": "sage",
+									"detail": null
+								},
+								{
+									"value": "shimmer",
+									"label": "shimmer",
+									"detail": null
+								},
+								{
+									"value": "ballad",
+									"label": "ballad",
+									"detail": null
+								},
+								{
+									"value": "cedar",
+									"label": "cedar",
+									"detail": null
+								},
+								{
+									"value": "marin",
+									"label": "marin",
+									"detail": null
+								},
+								{
+									"value": "verse",
+									"label": "verse",
+									"detail": null
+								}
+							],
+							"openai/gpt-4o-mini-realtime-preview": [
+								{
+									"value": "alloy",
+									"label": "alloy",
+									"detail": null
+								},
+								{
+									"value": "ash",
+									"label": "ash",
+									"detail": null
+								},
+								{
+									"value": "coral",
+									"label": "coral",
+									"detail": null
+								},
+								{
+									"value": "echo",
+									"label": "echo",
+									"detail": null
+								},
+								{
+									"value": "fable",
+									"label": "fable",
+									"detail": null
+								},
+								{
+									"value": "nova",
+									"label": "nova",
+									"detail": null
+								},
+								{
+									"value": "onyx",
+									"label": "onyx",
+									"detail": null
+								},
+								{
+									"value": "sage",
+									"label": "sage",
+									"detail": null
+								},
+								{
+									"value": "shimmer",
+									"label": "shimmer",
+									"detail": null
+								},
+								{
+									"value": "ballad",
+									"label": "ballad",
+									"detail": null
+								},
+								{
+									"value": "cedar",
+									"label": "cedar",
+									"detail": null
+								},
+								{
+									"value": "marin",
+									"label": "marin",
+									"detail": null
+								},
+								{
+									"value": "verse",
+									"label": "verse",
+									"detail": null
+								}
+							]
+						}
+					},
+					"textWhenUnlisted": true
+				}
+			},
 			"voice.tts.model": {
 				"type": "Picker",
 				"props": {
@@ -2062,6 +2857,9 @@
 				},
 				"children": [
 					"voice.enabled",
+					"voice.mode",
+					"voice.live.model",
+					"voice.live.speaker",
 					"voice.tts.model",
 					"voice.tts.speaker",
 					"voice.stt.model",
@@ -2264,6 +3062,11 @@
 				},
 				"voice": {
 					"enabled": true,
+					"mode": "pipeline",
+					"live": {
+						"model": "google/gemini-2.5-flash-native-audio-preview-12-2025",
+						"speaker": "Aoede"
+					},
 					"stt": {
 						"model": "@cf/deepgram/flux"
 					},

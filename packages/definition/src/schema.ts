@@ -2,6 +2,8 @@ import {
 	CAP_MODES,
 	type CapMode,
 	DEFAULT_FALLBACK_MODEL_ID,
+	DEFAULT_LIVE_MODEL_ID,
+	DEFAULT_LIVE_SPEAKER,
 	DEFAULT_STT_MODEL_ID,
 	DEFAULT_TTS_MODEL_ID,
 	DEFAULT_TTS_SPEAKER,
@@ -39,6 +41,10 @@ export type McpApprovalMode = (typeof MCP_APPROVAL_MODES)[number]
 /** Transport for an MCP server: `auto` negotiates Streamable HTTP with SSE fallback. */
 export const MCP_TRANSPORT_TYPES = ['auto', 'sse', 'streamable-http'] as const
 export type McpTransportType = (typeof MCP_TRANSPORT_TYPES)[number]
+
+/** Voice call architecture: cascaded STT→LLM→TTS pipeline, single-model native live, or dual-model live. */
+export const VOICE_MODES = ['pipeline', 'live', 'dual'] as const
+export type VoiceMode = (typeof VOICE_MODES)[number]
 
 /** Which server-initiated prompts (`elicitation/create`) an MCP server may show in chat. */
 export const MCP_ELICITATION_MODES = ['off', 'form', 'url', 'all'] as const
@@ -237,6 +243,13 @@ export const AgentDefinitionV1 = z
 			.strictObject({
 				/** On by default; calls also need the org's `voice_enabled` (on unless a platform admin turns it off). */
 				enabled: z.boolean().default(true),
+				mode: z.enum(VOICE_MODES).default('pipeline'),
+				live: z
+					.strictObject({
+						model: ModelId.default(DEFAULT_LIVE_MODEL_ID),
+						speaker: z.string().min(1).max(64).default(DEFAULT_LIVE_SPEAKER),
+					})
+					.prefault({}),
 				// Ids come from model_catalog (kind stt/tts) and are checked on save: no hardcoded lists (L5).
 				stt: z.strictObject({ model: ModelId.default(DEFAULT_STT_MODEL_ID) }).prefault({}),
 				tts: z

@@ -97,7 +97,7 @@ export function EffortField({
 
 /** Why a picker's model cannot be saved, with the way out; the reason is the one the server would give. */
 function modelProblemText(options: {
-	kind: 'chat' | 'tts' | 'stt'
+	kind: 'chat' | 'tts' | 'stt' | 'live'
 	modelId: string
 	byok: OrgByok
 }): string | null {
@@ -180,7 +180,7 @@ export function VoiceModelField({
 	onChange,
 }: {
 	label: string
-	kind: 'tts' | 'stt'
+	kind: 'tts' | 'stt' | 'live'
 	value: string
 	models: VoiceModel[]
 	byokModels: ByokModel[]

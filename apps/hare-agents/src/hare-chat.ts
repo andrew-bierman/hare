@@ -39,6 +39,7 @@ import {
 	updateAgentRun,
 } from '@hare/data'
 import {
+	byokLiveApi,
 	byokSpeechApi,
 	type AgentDefinition,
 	AgentDefinitionV1,
@@ -162,6 +163,7 @@ import {
 import { webFetchTool } from 'agents/webfetch/ai-sdk'
 import { webSearchTool } from 'agents/websearch/ai-sdk'
 import {
+	asSchema,
 	defaultSettingsMiddleware,
 	generateText,
 	type LanguageModel,
@@ -202,6 +204,12 @@ import { type ElicitationAnswer, ElicitationBroker } from './elicitation'
 import { geminiFileSlicingMiddleware } from './google-file-slicing'
 import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 import { kitesurfTool } from './kitesurf'
+import {
+	DELEGATE_TOOL_NAME,
+	type LiveSocketConnect,
+	type LiveToolDeclaration,
+	LiveVoiceSession,
+} from './live-voice-session'
 import { ByokTTS, byokTranscription, UtteranceSTT } from './speech'
 import { type McpOwner, type McpToolDescriptor, mcpToolKey, proxiedMcpTools } from './subagent-mcp'
 import {
@@ -756,6 +764,10 @@ export class HareChat extends VoiceThink<Env> {
 	#loaded: Loaded | undefined
 	/** Active voice calls, keyed by connection id. */
 	#calls = new Map<string, CallMeter>()
+	/** Active full-duplex Live Agent voice sessions, keyed by connection id. */
+	#liveCalls = new Map<string, LiveVoiceSession>()
+	/** Generation counter per connection id so an `end_call` during async setup cancels `start_call`. */
+	#liveStartGen = new Map<string, number>()
 	/** Calls being set up, keyed by connection id; removed when the call starts, fails to, or its socket closes. */
 	#callSetups = new Map<string, CallSetup>()
 	/** Prices and markup of each running turn, by request id. */
@@ -816,6 +828,61 @@ export class HareChat extends VoiceThink<Env> {
 	#toolCounts = new Map<string, RunToolCount[]>()
 	/** The last write to `agent_runs`; the next one waits, so a run never closes before it opens. */
 	#runLog: Promise<void> = Promise.resolve()
+
+	constructor(...args: ConstructorParameters<typeof VoiceThink<Env>>) {
+		super(...args)
+		const voiceOnMessage = this.onMessage.bind(this)
+		this.onMessage = (connection, message) => {
+			const live = this.#liveCalls.get(connection.id)
+			if (live) {
+				if (message instanceof ArrayBuffer) {
+					live.sendAudio(message)
+					return
+				}
+				if (typeof message === 'string') {
+					const parsed = parseVoiceControl(message)
+					if (parsed) {
+						switch (parsed.type) {
+							case 'hello':
+							case 'start_of_speech':
+							case 'end_of_speech':
+								return
+							case 'end_call':
+								this.#liveStartGen.set(
+									connection.id,
+									(this.#liveStartGen.get(connection.id) ?? 0) + 1,
+								)
+								void this.#endLiveCall(connection.id)
+								return
+							case 'interrupt':
+								live.interrupt()
+								return
+							case 'text_message':
+								if (typeof parsed.text === 'string') live.sendText(parsed.text)
+								return
+						}
+					}
+				}
+				return voiceOnMessage(connection, message)
+			}
+			if (typeof message === 'string') {
+				const parsed = parseVoiceControl(message)
+				if (parsed?.type === 'start_call') {
+					if (this.#loaded?.def.voice.mode === 'pipeline') {
+						return voiceOnMessage(connection, message)
+					}
+					const gen = (this.#liveStartGen.get(connection.id) ?? 0) + 1
+					this.#liveStartGen.set(connection.id, gen)
+					void this.#handleStartCallMessage(connection, message, gen, voiceOnMessage)
+					return
+				}
+				if (parsed?.type === 'end_call') {
+					this.#liveStartGen.set(connection.id, (this.#liveStartGen.get(connection.id) ?? 0) + 1)
+				}
+			}
+			return voiceOnMessage(connection, message)
+		}
+	}
 
 	#ensureSubAgentTable() {
 		if (this.#subAgentTableReady) return
@@ -1328,6 +1395,214 @@ export class HareChat extends VoiceThink<Env> {
 		return undefined
 	}
 
+	/** Full-duplex live voice socket seam so tests can play Google/OpenAI; undefined uses the real one. */
+	protected liveSocketConnect(): LiveSocketConnect | undefined {
+		return undefined
+	}
+
+	async #handleStartCallMessage(
+		connection: Connection,
+		rawMessage: string,
+		gen: number,
+		fallback: (connection: Connection, message: string) => void | Promise<void>,
+	): Promise<void> {
+		let loaded: Loaded
+		try {
+			loaded = await this.#load()
+		} catch {
+			if (this.#liveStartGen.get(connection.id) !== gen) return
+			await fallback(connection, rawMessage)
+			return
+		}
+		if (this.#liveStartGen.get(connection.id) !== gen) return
+		if (loaded.def.voice.mode === 'pipeline') {
+			await fallback(connection, rawMessage)
+			return
+		}
+		await this.#startLiveCall(connection, loaded, gen)
+	}
+
+	async #startLiveCall(connection: Connection, loaded: Loaded, gen: number): Promise<void> {
+		if (this.#readSubAgentIdentity()) {
+			connection.send(
+				JSON.stringify({
+					type: 'error',
+					message: 'Voice is disabled for sub-agents',
+					retryable: false,
+				}),
+			)
+			return
+		}
+		if (!loaded.def.voice.enabled || !loaded.row.voiceEnabled) {
+			connection.send(
+				JSON.stringify({
+					type: 'error',
+					message: !loaded.def.voice.enabled
+						? 'Voice is disabled for this agent'
+						: 'Voice is disabled for this organization',
+					retryable: false,
+				}),
+			)
+			return
+		}
+		if ((await this.#gate(loaded, 'user')).action === 'refuse') {
+			connection.send(
+				JSON.stringify({
+					type: 'error',
+					message: 'Call refused by billing limit',
+					retryable: false,
+				}),
+			)
+			return
+		}
+		const { mode, live, turnInstructions } = loaded.def.voice
+		if (mode === 'pipeline') return
+		let leg: ByokLeg
+		try {
+			leg = await this.#byokLeg(loaded.row.organizationId, live.model)
+		} catch (error) {
+			connection.send(
+				JSON.stringify({
+					type: 'error',
+					message: error instanceof Error ? error.message : 'Live voice key error',
+					retryable: false,
+				}),
+			)
+			return
+		}
+		if (leg.kind !== 'byok') {
+			connection.send(
+				JSON.stringify({
+					type: 'error',
+					message: `Live voice model ${live.model} requires a BYOK provider key.`,
+					retryable: false,
+				}),
+			)
+			return
+		}
+		const api = byokLiveApi({ modelId: live.model, baseUrl: leg.baseUrl })
+		if (!api) {
+			connection.send(
+				JSON.stringify({
+					type: 'error',
+					message: `Live voice model ${live.model} is not supported.`,
+					retryable: false,
+				}),
+			)
+			return
+		}
+		const tools = await this.#buildLiveTools(mode)
+		if (this.#liveStartGen.get(connection.id) !== gen) return
+		const baseInstructions = [loaded.def.instructions, turnInstructions]
+			.filter(Boolean)
+			.join('\n\n')
+		const instructions =
+			mode === 'dual'
+				? `${baseInstructions}\n\nFor complex reasoning, multi-step tasks, or external tools, call ${DELEGATE_TOOL_NAME} and summarize the result concisely in speech.`
+				: baseInstructions
+		const call: CallMeter = {
+			startedAt: Date.now(),
+			lastActivity: Date.now(),
+			sttModel: live.model,
+			ttsChars: new Map(),
+			connection,
+			idleTimer: undefined,
+		}
+		this.#calls.set(connection.id, call)
+		this.#touchCall(call)
+
+		const session = new LiveVoiceSession({
+			api,
+			model: vendorModelId(live.model),
+			speaker: live.speaker,
+			instructions,
+			leg,
+			connection,
+			tools,
+			connect: this.liveSocketConnect(),
+			onActivity: () => {
+				const active = this.#calls.get(connection.id)
+				if (active) this.#touchCall(active)
+			},
+			onToolCall: async (name, args, signal) => {
+				const active = this.#calls.get(connection.id)
+				if (active) this.#touchCall(active)
+				if (mode === 'dual' && name === DELEGATE_TOOL_NAME) {
+					const task = typeof args.task === 'string' ? args.task : JSON.stringify(args)
+					let text = ''
+					for await (const delta of streamTurnText((callback) =>
+						this.runTurn({
+							mode: 'stream',
+							input: task,
+							channel: VOICE_CHANNEL,
+							callback,
+							signal,
+						}),
+					)) {
+						text += delta
+					}
+					const spoken = (loaded.def.voice.plainSpeech ? speakable(text) : text) ?? text
+					return { answer: spoken || 'Done.' }
+				}
+				const found = this.getTools()[name]
+				if (!found?.execute) return { error: `Unknown tool: ${name}` }
+				return found.execute(args as never, {
+					toolCallId: `live-${Date.now()}`,
+					messages: [],
+					abortSignal: signal,
+					context: undefined as never,
+				})
+			},
+			onFatalError: () => {
+				void this.#endLiveCall(connection.id)
+			},
+		})
+		this.#liveCalls.set(connection.id, session)
+	}
+
+	async #buildLiveTools(mode: 'live' | 'dual'): Promise<LiveToolDeclaration[]> {
+		if (mode === 'dual') {
+			return [
+				{
+					name: DELEGATE_TOOL_NAME,
+					description:
+						'Delegate complex reasoning, multi-step tasks, or external tool calls to the agent reasoner and get back a concise spoken answer.',
+					parameters: {
+						type: 'object',
+						properties: {
+							task: {
+								type: 'string',
+								description: 'The question or task for the reasoning model to handle.',
+							},
+						},
+						required: ['task'],
+					},
+				},
+			]
+		}
+		const toolSet = this.getTools()
+		const declarations: LiveToolDeclaration[] = []
+		for (const [name, t] of Object.entries(toolSet)) {
+			if (!t?.execute || t.needsApproval) continue
+			const schema = (await asSchema(t.inputSchema).jsonSchema) as Record<string, unknown>
+			declarations.push({
+				name,
+				description: typeof t.description === 'string' ? t.description : name,
+				parameters: schema,
+			})
+		}
+		return declarations
+	}
+
+	async #endLiveCall(connectionId: string): Promise<void> {
+		const session = this.#liveCalls.get(connectionId)
+		if (session) {
+			this.#liveCalls.delete(connectionId)
+			session.close()
+		}
+		await this.#endCall(connectionId)
+	}
+
 	/**
 	 * Spoken turns run on a voice channel whose instructions ask for a short,
 	 * plain spoken reply. Ordinary chat and reminder turns are not on it.
@@ -1434,7 +1709,11 @@ export class HareChat extends VoiceThink<Env> {
 		call.idleTimer = setTimeout(() => {
 			try {
 				if (!this.#calls.has(call.connection.id)) return
-				this.forceEndCall(call.connection)
+				if (this.#liveCalls.has(call.connection.id)) {
+					void this.#endLiveCall(call.connection.id)
+				} else {
+					this.forceEndCall(call.connection)
+				}
 			} catch (error) {
 				console.error('Ending an idle voice call failed', error)
 			}
@@ -1447,8 +1726,9 @@ export class HareChat extends VoiceThink<Env> {
 
 	// A dropped socket ends its call without onCallEnd.
 	override async onClose(connection: Connection, code: number, reason: string, wasClean: boolean) {
+		this.#liveStartGen.delete(connection.id)
 		await super.onClose(connection, code, reason, wasClean)
-		await this.#endCall(connection.id).catch((error: unknown) =>
+		await this.#endLiveCall(connection.id).catch((error: unknown) =>
 			console.error('Charging a dropped voice call failed', error),
 		)
 	}
@@ -4368,6 +4648,8 @@ export class HareChat extends VoiceThink<Env> {
 				requestTimeoutMs: loaded.def.model.requestTimeoutMs,
 				messageConcurrency: loaded.def.loop.messageConcurrency,
 				voiceEnabled: loaded.def.voice.enabled && loaded.row.voiceEnabled,
+				voiceMode: loaded.def.voice.mode,
+				liveModel: loaded.def.voice.mode === 'pipeline' ? null : loaded.def.voice.live.model,
 				gatewayEnabled: Boolean(resolveGatewayId(this.env)),
 				gatewayLogPayloads: false,
 				gatewayMaxAttempts:
@@ -4538,5 +4820,23 @@ export class HareChat extends VoiceThink<Env> {
 			}
 		}
 		return false
+	}
+}
+
+function parseVoiceControl(raw: string): { type: string; text?: unknown } | null {
+	try {
+		const parsed = JSON.parse(raw) as unknown
+		if (
+			typeof parsed === 'object' &&
+			parsed !== null &&
+			!Array.isArray(parsed) &&
+			'type' in parsed &&
+			typeof (parsed as { type: unknown }).type === 'string'
+		) {
+			return parsed as { type: string; text?: unknown }
+		}
+		return null
+	} catch {
+		return null
 	}
 }

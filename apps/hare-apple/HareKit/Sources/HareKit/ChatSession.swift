@@ -52,6 +52,10 @@ public final class ChatSession {
 	public private(set) var times: [String: Date] = [:]
 	/// Whether the agent takes calls: voice on in its definition and for the org (`getSettings`).
 	public private(set) var voiceEnabled = false
+	/// Active voice call mode (`pipeline`, `live`, or `dual`) from `getSettings`.
+	public private(set) var voiceMode = "pipeline"
+	/// Live voice model id when `voiceMode` is `live` or `dual`, or nil in `pipeline` mode.
+	public private(set) var liveModel: String?
 	/// This member's connection state to each MCP server in the definition (`getMcpStatus` and broadcasts).
 	public private(set) var mcpServers: [McpServerStatus] = []
 	/// The servers this member has to sign in to, retry or fix before the agent can use them.
@@ -368,6 +372,8 @@ public final class ChatSession {
 	private func loadSettings() async {
 		guard let settings = try? await call("getSettings") else { return }
 		voiceEnabled = settings["agent"]?["voiceEnabled"]?.bool ?? false
+		voiceMode = settings["agent"]?["voiceMode"]?.string ?? "pipeline"
+		liveModel = settings["agent"]?["liveModel"]?.string
 	}
 
 	/// Rereads the definition's MCP servers, such as after its settings are saved: broadcasts only update

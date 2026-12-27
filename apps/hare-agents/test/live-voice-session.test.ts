@@ -1,0 +1,180 @@
+import { Buffer } from 'node:buffer'
+import type { Connection } from 'agents'
+import { describe, expect, it, vi } from 'vitest'
+import { DELEGATE_TOOL_NAME, LiveVoiceSession } from '../src/live-voice-session'
+
+class FakeWebSocket {
+	binaryType = 'blob'
+	sent: string[] = []
+	closed = false
+	#listeners = new Map<string, Array<(ev: unknown) => void>>()
+
+	addEventListener(type: string, fn: (ev: unknown) => void) {
+		const list = this.#listeners.get(type) ?? []
+		list.push(fn)
+		this.#listeners.set(type, list)
+	}
+
+	send(data: string) {
+		this.sent.push(data)
+	}
+
+	close() {
+		this.closed = true
+	}
+
+	emit(type: string, ev: unknown) {
+		for (const fn of this.#listeners.get(type) ?? []) fn(ev)
+	}
+}
+
+function makeConnection() {
+	const json: Record<string, unknown>[] = []
+	const binary: ArrayBuffer[] = []
+	const connection = {
+		id: 'conn-1',
+		send: (data: string | ArrayBuffer) => {
+			if (typeof data === 'string') json.push(JSON.parse(data) as Record<string, unknown>)
+			else binary.push(data)
+		},
+	} as unknown as Connection
+	return { connection, json, binary }
+}
+
+describe('LiveVoiceSession', () => {
+	it('runs full-duplex Gemini Live audio, barge-in, and tool calls', async () => {
+		const upstream = new FakeWebSocket()
+		const { connection, json, binary } = makeConnection()
+		const onToolCall = vi.fn(async (_name, args) => ({ weather: `Sunny in ${args.city}` }))
+
+		const session = new LiveVoiceSession({
+			api: 'google-live',
+			model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+			speaker: 'Aoede',
+			instructions: 'Be brief.',
+			leg: { kind: 'byok', provider: 'google', apiKey: 'AIza-secret' },
+			connection,
+			tools: [{ name: 'weather', description: 'Weather', parameters: { type: 'object' } }],
+			onToolCall,
+			connect: async () => upstream as unknown as WebSocket,
+		})
+
+		await vi.waitFor(() => expect(upstream.sent.length).toBe(1))
+		expect(JSON.parse(upstream.sent[0]!).setup.model).toBe(
+			'models/gemini-2.5-flash-native-audio-preview-12-2025',
+		)
+
+		// Buffer mic audio before ready, then flush on setupComplete
+		session.sendAudio(new Int16Array([100, 200]).buffer)
+		upstream.emit('message', { data: JSON.stringify({ setupComplete: {} }) })
+
+		expect(json).toContainEqual({ type: 'audio_config', format: 'pcm16', sampleRate: 24_000 })
+		expect(json).toContainEqual({ type: 'status', status: 'listening' })
+		expect(upstream.sent.some((f) => JSON.parse(f).realtimeInput?.audio?.data)).toBe(true)
+
+		// Server sends audio + output transcript
+		const audioB64 = Buffer.from(new Uint8Array([9, 8, 7, 6])).toString('base64')
+		upstream.emit('message', {
+			data: JSON.stringify({
+				serverContent: {
+					outputTranscription: { text: 'Hello there' },
+					modelTurn: {
+						parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: audioB64 } }],
+					},
+				},
+			}),
+		})
+		expect(binary.length).toBe(1)
+		expect(json).toContainEqual({ type: 'status', status: 'speaking' })
+		expect(json).toContainEqual({ type: 'transcript_delta', text: 'Hello there' })
+
+		// Server signals barge-in
+		upstream.emit('message', { data: JSON.stringify({ serverContent: { interrupted: true } }) })
+		expect(json).toContainEqual({ type: 'playback_interrupt' })
+		expect(json.at(-1)).toEqual({ type: 'status', status: 'listening' })
+
+		// Tool call executes and sends toolResponse upstream
+		upstream.emit('message', {
+			data: JSON.stringify({
+				toolCall: { functionCalls: [{ id: 'tc-1', name: 'weather', args: { city: 'NYC' } }] },
+			}),
+		})
+		await vi.waitFor(() => expect(onToolCall).toHaveBeenCalledTimes(1))
+		await vi.waitFor(() => expect(upstream.sent.some((f) => JSON.parse(f).toolResponse)).toBe(true))
+		const toolResp = upstream.sent.map((f) => JSON.parse(f)).find((f) => f.toolResponse)
+		expect(toolResp.toolResponse.functionResponses[0]).toEqual({
+			id: 'tc-1',
+			name: 'weather',
+			response: { weather: 'Sunny in NYC' },
+		})
+
+		session.close()
+		expect(upstream.closed).toBe(true)
+	})
+
+	it('runs OpenAI Realtime dual-model delegation without blocking audio', async () => {
+		const upstream = new FakeWebSocket()
+		const { connection, json } = makeConnection()
+		let resolveDelegate!: (value: unknown) => void
+		const onToolCall = vi.fn(
+			() =>
+				new Promise((resolve) => {
+					resolveDelegate = resolve
+				}),
+		)
+
+		const session = new LiveVoiceSession({
+			api: 'openai-realtime',
+			model: 'gpt-realtime',
+			speaker: 'alloy',
+			instructions: 'Dual mode.',
+			leg: { kind: 'byok', provider: 'openai', apiKey: 'sk-secret' },
+			connection,
+			tools: [
+				{
+					name: DELEGATE_TOOL_NAME,
+					description: 'Delegate to reasoner',
+					parameters: { type: 'object' },
+				},
+			],
+			onToolCall,
+			connect: async (_url, _signal, headers) => {
+				expect(headers?.authorization).toBe('Bearer sk-secret')
+				return upstream as unknown as WebSocket
+			},
+		})
+
+		await vi.waitFor(() => expect(upstream.sent.length).toBe(1))
+		upstream.emit('message', { data: JSON.stringify({ type: 'session.created' }) })
+
+		// Trigger delegation tool call
+		upstream.emit('message', {
+			data: JSON.stringify({
+				type: 'response.function_call_arguments.done',
+				call_id: 'call_42',
+				name: DELEGATE_TOOL_NAME,
+				arguments: '{"task":"check calendar"}',
+			}),
+		})
+		await vi.waitFor(() => expect(onToolCall).toHaveBeenCalledTimes(1))
+
+		// Speech continues unblocked while reasoner is still running
+		session.sendAudio(new Int16Array([50, 60]).buffer)
+		expect(upstream.sent.some((f) => JSON.parse(f).type === 'input_audio_buffer.append')).toBe(true)
+
+		// Reasoner resolves and sends function_call_output + response.create
+		resolveDelegate({ answer: 'You are free at 3pm.' })
+		await vi.waitFor(() =>
+			expect(upstream.sent.some((f) => JSON.parse(f).type === 'conversation.item.create')).toBe(
+				true,
+			),
+		)
+
+		// Client interrupt sends response.cancel + playback_interrupt
+		session.interrupt()
+		expect(upstream.sent.some((f) => JSON.parse(f).type === 'response.cancel')).toBe(true)
+		expect(json).toContainEqual({ type: 'playback_interrupt' })
+
+		session.close()
+	})
+})

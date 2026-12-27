@@ -1,0 +1,469 @@
+// Full-duplex Live Agent voice session over Gemini Live or OpenAI Realtime,
+// speaking `agents/voice` protocol v1 to Hare's web and Apple clients.
+import type { ByokLiveApi } from '@hare/definition'
+import type { Connection } from 'agents'
+import { VoiceProviderError } from 'agents/voice/errors'
+import { type OwnKeyLeg } from './byok'
+import {
+	audioFrame as googleAudioFrame,
+	audioStreamEndFrame as googleAudioStreamEndFrame,
+	clientTextFrame as googleClientTextFrame,
+	type GeminiFunctionDeclaration,
+	geminiLiveUrl,
+	liveSetupFrame as googleLiveSetupFrame,
+	parseLiveServerFrame,
+	toolResponseFrame as googleToolResponseFrame,
+} from './google-live-protocol'
+import {
+	openaiAudioAppendFrame,
+	openaiCancelResponseFrame,
+	type OpenAIRealtimeTool,
+	openaiRealtimeUrl,
+	openaiSessionUpdateFrame,
+	openaiTextMessageFrames,
+	openaiToolOutputFrames,
+	parseOpenAIServerFrame,
+} from './openai-live-protocol'
+
+const SETUP_TIMEOUT_MS = 10_000
+const MIC_IDLE_MS = 1_000
+const NORMAL_CLOSURE = 1000
+const OUTPUT_SAMPLE_RATE = 24_000
+
+export const DELEGATE_TOOL_NAME = 'delegate_to_reasoner'
+
+export interface LiveToolDeclaration {
+	name: string
+	description: string
+	parameters: Record<string, unknown>
+}
+
+export type LiveSocketConnect = (
+	url: string,
+	signal: AbortSignal,
+	headers?: Record<string, string>,
+) => Promise<WebSocket>
+
+export interface LiveVoiceSessionOptions {
+	api: ByokLiveApi
+	/** Vendor model id without the `<provider>/` prefix. */
+	model: string
+	speaker: string
+	instructions: string
+	leg: OwnKeyLeg
+	connection: Connection
+	tools: readonly LiveToolDeclaration[]
+	onToolCall: (name: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>
+	onActivity?: () => void
+	onTranscriptCommit?: (role: 'user' | 'assistant', text: string) => void
+	onFatalError?: (error: Error) => void
+	connect?: LiveSocketConnect
+}
+
+type Timer = ReturnType<typeof setTimeout>
+
+export class LiveVoiceSession {
+	readonly #opts: LiveVoiceSessionOptions
+	readonly #abort = new AbortController()
+	#socket: WebSocket | null = null
+	#ready = false
+	#ended = false
+	#setupTimer: Timer | undefined
+	#idleTimer: Timer | undefined
+	#pendingAudio: ArrayBuffer[] = []
+	#assistantText = ''
+	#assistantTurnOpen = false
+	#status: 'idle' | 'listening' | 'thinking' | 'speaking' = 'idle'
+	#toolAborts = new Map<string, AbortController>()
+
+	constructor(opts: LiveVoiceSessionOptions) {
+		this.#opts = opts
+		void this.#connect()
+	}
+
+	get ready(): boolean {
+		return this.#ready
+	}
+
+	sendAudio(pcm16k: ArrayBuffer): void {
+		if (this.#ended || pcm16k.byteLength < 2) return
+		this.#opts.onActivity?.()
+		if (!this.#ready || !this.#socket) {
+			// Buffer up to ~5s of 16kHz PCM16 while the upstream setup handshake finishes.
+			if (this.#pendingAudio.length < 250) this.#pendingAudio.push(pcm16k.slice(0))
+			return
+		}
+		this.#forwardAudio(pcm16k)
+	}
+
+	sendText(text: string): void {
+		if (this.#ended || !this.#ready || !text.trim()) return
+		this.#opts.onActivity?.()
+		if (this.#opts.api === 'google-live') {
+			this.#sendRaw(googleClientTextFrame(text))
+		} else {
+			for (const frame of openaiTextMessageFrames(text)) this.#sendRaw(frame)
+		}
+	}
+
+	interrupt(): void {
+		if (this.#ended || !this.#ready) return
+		if (this.#opts.api === 'openai-realtime') {
+			this.#sendRaw(openaiCancelResponseFrame())
+		}
+		this.#finishAssistantTurn()
+		this.#sendClientJson({ type: 'playback_interrupt' })
+		this.#setStatus('listening')
+	}
+
+	close(): void {
+		if (this.#ended) return
+		this.#ended = true
+		clearTimeout(this.#setupTimer)
+		clearTimeout(this.#idleTimer)
+		this.#abort.abort()
+		for (const ctrl of this.#toolAborts.values()) ctrl.abort()
+		this.#toolAborts.clear()
+		this.#pendingAudio = []
+		const socket = this.#socket
+		this.#socket = null
+		if (socket) {
+			try {
+				socket.close(NORMAL_CLOSURE)
+			} catch {
+				// Ignore already-closed sockets.
+			}
+		}
+		this.#setStatus('idle')
+	}
+
+	async #connect(): Promise<void> {
+		this.#setupTimer = setTimeout(() => {
+			this.#fail(new VoiceProviderError('Live voice setup timed out'))
+		}, SETUP_TIMEOUT_MS)
+
+		let socket: WebSocket
+		try {
+			const { url, headers } = this.#upstreamTarget()
+			socket = await (this.#opts.connect ?? defaultLiveConnect)(url, this.#abort.signal, headers)
+		} catch (error) {
+			this.#fail(connectError(error))
+			return
+		}
+		if (this.#ended) {
+			try {
+				socket.close(NORMAL_CLOSURE)
+			} catch {
+				// Ignore.
+			}
+			return
+		}
+		this.#socket = socket
+		socket.binaryType = 'arraybuffer'
+		socket.addEventListener('message', (event) => {
+			if (this.#ended) return
+			this.#handleUpstream(event.data as string | ArrayBuffer)
+		})
+		socket.addEventListener('close', ({ code }) => {
+			if (this.#ended) return
+			this.#fail(
+				new VoiceProviderError(`Live voice connection closed (code ${code})`, {
+					closeCode: code,
+				}),
+			)
+		})
+		socket.addEventListener('error', () => {
+			if (this.#ended) return
+			this.#fail(new VoiceProviderError('Live voice connection failed'))
+		})
+
+		this.#sendInitialSetup()
+	}
+
+	#upstreamTarget(): { url: string; headers?: Record<string, string> } {
+		const { api, model, leg } = this.#opts
+		if (api === 'google-live') {
+			if (!leg.apiKey) throw new VoiceProviderError('Google API key is missing')
+			return { url: geminiLiveUrl({ apiKey: leg.apiKey, baseUrl: leg.baseUrl }) }
+		}
+		if (!leg.apiKey && !leg.gatewayToken) {
+			throw new VoiceProviderError('OpenAI API key is missing')
+		}
+		const headers: Record<string, string> = {
+			'OpenAI-Beta': 'realtime=v1',
+		}
+		if (leg.apiKey) headers.authorization = `Bearer ${leg.apiKey}`
+		if (leg.gatewayToken) headers['cf-aig-authorization'] = `Bearer ${leg.gatewayToken}`
+		return {
+			url: openaiRealtimeUrl({ model, baseUrl: leg.baseUrl }),
+			headers,
+		}
+	}
+
+	#sendInitialSetup(): void {
+		const { api, model, speaker, instructions, tools } = this.#opts
+		if (api === 'google-live') {
+			const declarations: GeminiFunctionDeclaration[] = tools.map((t) => ({
+				name: t.name,
+				description: t.description,
+				parameters: t.parameters,
+			}))
+			this.#sendRaw(
+				googleLiveSetupFrame({
+					model,
+					speaker,
+					systemInstruction: instructions,
+					tools: declarations,
+				}),
+			)
+			return
+		}
+		const openaiTools: OpenAIRealtimeTool[] = tools.map((t) => ({
+			type: 'function',
+			name: t.name,
+			description: t.description,
+			parameters: t.parameters,
+		}))
+		this.#sendRaw(
+			openaiSessionUpdateFrame({
+				voice: speaker,
+				instructions,
+				tools: openaiTools,
+			}),
+		)
+	}
+
+	#handleUpstream(data: string | ArrayBuffer): void {
+		if (this.#opts.api === 'google-live') {
+			for (const event of parseLiveServerFrame(data)) {
+				if (this.#ended) return
+				switch (event.type) {
+					case 'ready':
+						this.#onReady()
+						break
+					case 'audio':
+						this.#onOutputAudio(event.data)
+						break
+					case 'input-interim':
+						this.#sendClientJson({ type: 'transcript_interim', text: event.text })
+						break
+					case 'input-final':
+						this.#sendClientJson({ type: 'transcript', role: 'user', text: event.text })
+						this.#opts.onTranscriptCommit?.('user', event.text)
+						break
+					case 'output-transcript':
+						this.#onAssistantDelta(event.text)
+						break
+					case 'interrupted':
+						this.#onBargeIn()
+						break
+					case 'turn-end':
+						this.#finishAssistantTurn()
+						this.#setStatus('listening')
+						break
+					case 'tool-call':
+						for (const call of event.calls) void this.#runToolCall(call.id, call.name, call.args)
+						break
+					case 'tool-cancel':
+						for (const id of event.ids) {
+							this.#toolAborts.get(id)?.abort()
+							this.#toolAborts.delete(id)
+						}
+						break
+					case 'go-away':
+						this.#fail(new VoiceProviderError('Live voice session ended by provider'))
+						break
+				}
+			}
+			return
+		}
+
+		for (const event of parseOpenAIServerFrame(data)) {
+			if (this.#ended) return
+			switch (event.type) {
+				case 'ready':
+					this.#onReady()
+					break
+				case 'speech-started':
+					this.#onBargeIn()
+					break
+				case 'input-transcript':
+					this.#sendClientJson({ type: 'transcript', role: 'user', text: event.text })
+					this.#opts.onTranscriptCommit?.('user', event.text)
+					break
+				case 'audio':
+					this.#onOutputAudio(event.data)
+					break
+				case 'output-transcript-delta':
+					this.#onAssistantDelta(event.text)
+					break
+				case 'output-transcript-done':
+					if (!this.#assistantText && event.text) {
+						this.#onAssistantDelta(event.text)
+					}
+					break
+				case 'tool-call':
+					void this.#runToolCall(event.callId, event.name, event.args)
+					break
+				case 'turn-end':
+					this.#finishAssistantTurn()
+					this.#setStatus('listening')
+					break
+				case 'error':
+					this.#fail(new VoiceProviderError(event.message))
+					break
+			}
+		}
+	}
+
+	#onReady(): void {
+		if (this.#ready) return
+		this.#ready = true
+		clearTimeout(this.#setupTimer)
+		this.#sendClientJson({
+			type: 'audio_config',
+			format: 'pcm16',
+			sampleRate: OUTPUT_SAMPLE_RATE,
+		})
+		this.#setStatus('listening')
+		const buffered = this.#pendingAudio
+		this.#pendingAudio = []
+		for (const chunk of buffered) this.#forwardAudio(chunk)
+	}
+
+	#forwardAudio(pcm16k: ArrayBuffer): void {
+		if (this.#opts.api === 'google-live') {
+			if (!this.#sendRaw(googleAudioFrame(pcm16k))) return
+			clearTimeout(this.#idleTimer)
+			this.#idleTimer = setTimeout(() => {
+				if (!this.#ended && this.#ready) this.#sendRaw(googleAudioStreamEndFrame())
+			}, MIC_IDLE_MS)
+		} else {
+			this.#sendRaw(openaiAudioAppendFrame(pcm16k))
+		}
+	}
+
+	#onOutputAudio(data: ArrayBuffer): void {
+		if (data.byteLength === 0) return
+		this.#opts.onActivity?.()
+		this.#setStatus('speaking')
+		try {
+			this.#opts.connection.send(data)
+		} catch {
+			// Connection may have closed.
+		}
+	}
+
+	#onAssistantDelta(delta: string): void {
+		if (!delta) return
+		if (!this.#assistantTurnOpen) {
+			this.#assistantTurnOpen = true
+			this.#sendClientJson({ type: 'transcript_start', role: 'assistant' })
+		}
+		this.#assistantText += delta
+		this.#sendClientJson({ type: 'transcript_delta', text: delta })
+	}
+
+	#finishAssistantTurn(): void {
+		if (!this.#assistantTurnOpen) return
+		const text = this.#assistantText.trim()
+		this.#assistantTurnOpen = false
+		this.#assistantText = ''
+		this.#sendClientJson({ type: 'transcript_end', text })
+		if (text) this.#opts.onTranscriptCommit?.('assistant', text)
+	}
+
+	#onBargeIn(): void {
+		this.#finishAssistantTurn()
+		this.#sendClientJson({ type: 'playback_interrupt' })
+		this.#setStatus('listening')
+	}
+
+	async #runToolCall(callId: string, name: string, args: Record<string, unknown>): Promise<void> {
+		const ctrl = new AbortController()
+		this.#toolAborts.set(callId, ctrl)
+		const onAbort = () => ctrl.abort()
+		this.#abort.signal.addEventListener('abort', onAbort, { once: true })
+		try {
+			const result = await this.#opts.onToolCall(name, args, ctrl.signal)
+			if (this.#ended || ctrl.signal.aborted) return
+			if (this.#opts.api === 'google-live') {
+				this.#sendRaw(googleToolResponseFrame([{ id: callId, name, response: result }]))
+			} else {
+				for (const frame of openaiToolOutputFrames({ callId, output: result })) {
+					this.#sendRaw(frame)
+				}
+			}
+		} catch (error) {
+			if (this.#ended || ctrl.signal.aborted) return
+			const message = error instanceof Error ? error.message : 'Tool execution failed'
+			if (this.#opts.api === 'google-live') {
+				this.#sendRaw(googleToolResponseFrame([{ id: callId, name, response: { error: message } }]))
+			} else {
+				for (const frame of openaiToolOutputFrames({ callId, output: { error: message } })) {
+					this.#sendRaw(frame)
+				}
+			}
+		} finally {
+			this.#abort.signal.removeEventListener('abort', onAbort)
+			this.#toolAborts.delete(callId)
+		}
+	}
+
+	#setStatus(status: 'idle' | 'listening' | 'thinking' | 'speaking'): void {
+		if (this.#status === status) return
+		this.#status = status
+		this.#sendClientJson({ type: 'status', status })
+	}
+
+	#sendClientJson(payload: Record<string, unknown>): void {
+		try {
+			this.#opts.connection.send(JSON.stringify(payload))
+		} catch {
+			// Ignore closed client sockets.
+		}
+	}
+
+	#sendRaw(frame: string): boolean {
+		try {
+			this.#socket?.send(frame)
+			return true
+		} catch {
+			this.#fail(new VoiceProviderError('Live voice socket send failed'))
+			return false
+		}
+	}
+
+	#fail(error: Error): void {
+		if (this.#ended) return
+		this.close()
+		this.#sendClientJson({ type: 'error', message: error.message, retryable: false })
+		this.#opts.onFatalError?.(error)
+	}
+}
+
+async function defaultLiveConnect(
+	url: string,
+	signal: AbortSignal,
+	headers?: Record<string, string>,
+): Promise<WebSocket> {
+	const response = await fetch(url, {
+		headers: { Upgrade: 'websocket', ...headers },
+		signal,
+	})
+	const socket = response.webSocket
+	if (!socket) throw new VoiceProviderError(`Live voice handshake failed (HTTP ${response.status})`)
+	socket.accept()
+	return socket
+}
+
+function connectError(error: unknown): Error {
+	if (error instanceof VoiceProviderError) return error
+	const status =
+		error instanceof Error && 'status' in error && typeof error.status === 'number'
+			? error.status
+			: undefined
+	return status === undefined
+		? new VoiceProviderError('Live voice connection failed')
+		: new VoiceProviderError(`Live voice connection failed (HTTP ${status})`, { status })
+}

@@ -1,0 +1,220 @@
+// Wire format of the OpenAI Realtime API WebSocket, pure: no sockets, no timers.
+// Supports both `gpt-realtime-*` / `gpt-live-*` and `gpt-4o-realtime-*` models.
+import { Buffer } from 'node:buffer'
+import { DEFAULT_REALTIME_TRANSCRIPTION_MODEL } from '@hare/kit/browser'
+import { BaseUrlError } from './google-live-protocol'
+
+const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1'
+
+export interface OpenAIRealtimeTool {
+	type: 'function'
+	name: string
+	description?: string
+	parameters?: Record<string, unknown>
+}
+
+export type OpenAILiveEvent =
+	| { type: 'ready' }
+	| { type: 'speech-started' }
+	| { type: 'input-transcript'; text: string }
+	| { type: 'audio'; data: ArrayBuffer }
+	| { type: 'output-transcript-delta'; text: string }
+	| { type: 'output-transcript-done'; text: string }
+	| { type: 'tool-call'; callId: string; name: string; args: Record<string, unknown> }
+	| { type: 'turn-end' }
+	| { type: 'error'; message: string; code?: string }
+
+/**
+ * WebSocket upgrade URL for OpenAI Realtime. Workers open outbound sockets with `fetch`, which takes `https:`.
+ * Never include credentials in this URL; pass `Authorization: Bearer <key>` as a header.
+ */
+export function openaiRealtimeUrl(options: {
+	/** Vendor model id without the `openai/` prefix. */
+	model: string
+	baseUrl?: string | null
+}): string {
+	const raw = options.baseUrl?.trim() || DEFAULT_OPENAI_BASE_URL
+	const url = URL.canParse(raw) ? new URL(raw) : null
+	if (url?.protocol !== 'https:' && url?.protocol !== 'wss:') {
+		throw new BaseUrlError('The OpenAI base URL must be a valid https:// or wss:// URL.')
+	}
+	const trimmedPath = url.pathname.replace(/\/+$/, '')
+	const path = trimmedPath.endsWith('/realtime')
+		? trimmedPath
+		: trimmedPath.endsWith('/v1')
+			? `${trimmedPath}/realtime`
+			: `${trimmedPath}/v1/realtime`
+	return `https://${url.host}${path}?model=${encodeURIComponent(options.model)}`
+}
+
+/** Session configuration frame sent right after the OpenAI Realtime WebSocket connects. */
+export function openaiSessionUpdateFrame(options: {
+	voice?: string
+	instructions?: string
+	tools?: readonly OpenAIRealtimeTool[]
+	transcriptionModel?: string
+}): string {
+	return JSON.stringify({
+		type: 'session.update',
+		session: {
+			modalities: ['audio', 'text'],
+			...(options.voice ? { voice: options.voice } : {}),
+			...(options.instructions ? { instructions: options.instructions } : {}),
+			input_audio_format: 'pcm16',
+			output_audio_format: 'pcm16',
+			input_audio_transcription: {
+				model: options.transcriptionModel ?? DEFAULT_REALTIME_TRANSCRIPTION_MODEL,
+			},
+			turn_detection: {
+				type: 'server_vad',
+				create_response: true,
+				interrupt_response: true,
+			},
+			...(options.tools && options.tools.length > 0 ? { tools: options.tools } : {}),
+		},
+	})
+}
+
+/**
+ * Linearly resamples 16 kHz mono 16-bit LE PCM (from `agents/voice` mic capture) to 24 kHz mono 16-bit LE PCM
+ * expected by OpenAI Realtime `pcm16`.
+ */
+export function resample16kTo24k(pcm16k: ArrayBuffer): ArrayBuffer {
+	const inputSamples = Math.floor(pcm16k.byteLength / 2)
+	if (inputSamples === 0) return new ArrayBuffer(0)
+	const input = new Int16Array(pcm16k, 0, inputSamples)
+	const outputSamples = Math.floor((inputSamples * 3) / 2)
+	const output = new Int16Array(outputSamples)
+	for (let i = 0; i < outputSamples; i++) {
+		const pos = (i * 2) / 3
+		const idx = Math.floor(pos)
+		const frac = pos - idx
+		const s0 = input[idx] ?? 0
+		const s1 = input[Math.min(idx + 1, inputSamples - 1)] ?? s0
+		output[i] = Math.round(s0 + (s1 - s0) * frac)
+	}
+	return output.buffer
+}
+
+/** Encodes a 16 kHz PCM16 mic chunk into OpenAI Realtime `input_audio_buffer.append` (resampled to 24 kHz). */
+export function openaiAudioAppendFrame(pcm16k: ArrayBuffer): string {
+	const resampled = resample16kTo24k(pcm16k)
+	return JSON.stringify({
+		type: 'input_audio_buffer.append',
+		audio: Buffer.from(resampled).toString('base64'),
+	})
+}
+
+/** Sends a typed user message + triggers a response in OpenAI Realtime. */
+export function openaiTextMessageFrames(text: string): [string, string] {
+	return [
+		JSON.stringify({
+			type: 'conversation.item.create',
+			item: {
+				type: 'message',
+				role: 'user',
+				content: [{ type: 'input_text', text }],
+			},
+		}),
+		JSON.stringify({ type: 'response.create' }),
+	]
+}
+
+/** Cancels the currently streaming OpenAI Realtime response (barge-in). */
+export function openaiCancelResponseFrame(): string {
+	return JSON.stringify({ type: 'response.cancel' })
+}
+
+/** Sends a tool execution output back to OpenAI Realtime and requests the model to continue speaking. */
+export function openaiToolOutputFrames(options: {
+	callId: string
+	output: unknown
+}): [string, string] {
+	const serialized =
+		typeof options.output === 'string' ? options.output : JSON.stringify(options.output ?? null)
+	return [
+		JSON.stringify({
+			type: 'conversation.item.create',
+			item: {
+				type: 'function_call_output',
+				call_id: options.callId,
+				output: serialized,
+			},
+		}),
+		JSON.stringify({ type: 'response.create' }),
+	]
+}
+
+/** Parses one OpenAI Realtime server frame into typed events. */
+export function parseOpenAIServerFrame(data: string | ArrayBuffer): OpenAILiveEvent[] {
+	const frame = parseJson(typeof data === 'string' ? data : new TextDecoder().decode(data))
+	if (!isRecord(frame) || typeof frame.type !== 'string') return []
+	switch (frame.type) {
+		case 'session.created':
+		case 'session.updated':
+			return [{ type: 'ready' }]
+		case 'input_audio_buffer.speech_started':
+			return [{ type: 'speech-started' }]
+		case 'conversation.item.input_audio_transcription.completed':
+			return typeof frame.transcript === 'string' && frame.transcript.trim()
+				? [{ type: 'input-transcript', text: frame.transcript }]
+				: []
+		case 'response.audio.delta':
+		case 'response.output_audio.delta': {
+			if (typeof frame.delta !== 'string' || frame.delta.length === 0) return []
+			const bytes = Buffer.from(frame.delta, 'base64')
+			return [
+				{
+					type: 'audio',
+					data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+				},
+			]
+		}
+		case 'response.audio_transcript.delta':
+		case 'response.output_audio_transcript.delta':
+			return typeof frame.delta === 'string' && frame.delta.length > 0
+				? [{ type: 'output-transcript-delta', text: frame.delta }]
+				: []
+		case 'response.audio_transcript.done':
+		case 'response.output_audio_transcript.done':
+			return typeof frame.transcript === 'string' && frame.transcript.length > 0
+				? [{ type: 'output-transcript-done', text: frame.transcript }]
+				: []
+		case 'response.function_call_arguments.done': {
+			if (typeof frame.name !== 'string' || typeof frame.call_id !== 'string') return []
+			const args = typeof frame.arguments === 'string' ? parseJsonRecord(frame.arguments) : {}
+			return [{ type: 'tool-call', callId: frame.call_id, name: frame.name, args }]
+		}
+		case 'response.done':
+			return [{ type: 'turn-end' }]
+		case 'error': {
+			const err = isRecord(frame.error) ? frame.error : {}
+			return [
+				{
+					type: 'error',
+					message: typeof err.message === 'string' ? err.message : 'OpenAI Realtime error',
+					...(typeof err.code === 'string' ? { code: err.code } : {}),
+				},
+			]
+		}
+		default:
+			return []
+	}
+}
+
+function parseJson(text: string): unknown {
+	try {
+		return JSON.parse(text)
+	} catch {
+		return null
+	}
+}
+
+function parseJsonRecord(text: string): Record<string, unknown> {
+	const parsed = parseJson(text)
+	return isRecord(parsed) ? parsed : {}
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value)
+}

@@ -256,6 +256,15 @@
 							"default": false,
 							"type": "boolean"
 						},
+						"voiceMode": {
+							"default": "pipeline",
+							"type": "string",
+							"enum": ["pipeline", "live", "dual"]
+						},
+						"liveModel": {
+							"default": null,
+							"type": ["string", "null"]
+						},
 						"gatewayEnabled": {
 							"default": false,
 							"type": "boolean"
@@ -456,6 +465,8 @@
 						"requestTimeoutMs",
 						"messageConcurrency",
 						"voiceEnabled",
+						"voiceMode",
+						"liveModel",
 						"gatewayEnabled",
 						"gatewayLogPayloads",
 						"gatewayMaxAttempts",

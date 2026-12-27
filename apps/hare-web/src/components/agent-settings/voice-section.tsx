@@ -35,9 +35,10 @@ export function VoiceSection({
 	advancedGroup: RenderAdvancedGroup
 }) {
 	const keytermsId = useId()
-	/** The voices a listed text-to-speech model takes; undefined for a custom model, whose provider alone knows. */
+	/** The voices a listed text-to-speech or live model takes; undefined for a custom model, whose provider alone knows. */
 	const speakersOf = (modelId: string) =>
-		[...options.tts, ...options.byok.tts].find((m) => m.id === modelId)?.speakers
+		[...options.tts, ...options.byok.tts, ...options.byok.live].find((m) => m.id === modelId)
+			?.speakers
 
 	return (
 		<SettingsSection
@@ -74,60 +75,132 @@ export function VoiceSection({
 			<form.AppField name="voice.enabled">
 				{(f) => <f.SwitchField label="Voice calls" />}
 			</form.AppField>
-			<form.Field name="voice.tts.model">
-				{(field) => (
-					<VoiceModelField
-						label="Text to speech"
-						kind="tts"
-						value={field.state.value}
-						models={options.tts}
-						byokModels={options.byok.tts}
-						byok={byok}
-						onChange={(id) => {
-							field.handleChange(id as AgentDefinition['voice']['tts']['model'])
-							const speakers = speakersOf(id)
-							if (speakers && !speakers.includes(form.getFieldValue('voice.tts.speaker')))
-								form.setFieldValue('voice.tts.speaker', speakers[0] ?? '')
-						}}
+			<form.AppField name="voice.mode">
+				{(f) => (
+					<f.SelectField
+						label="Voice mode"
+						options={[
+							{ value: 'pipeline', label: 'Pipeline (STT → LLM → TTS)' },
+							{ value: 'live', label: 'Live Agent (Native)' },
+							{ value: 'dual', label: 'Live Agent (Dual-Model)' },
+						]}
 					/>
 				)}
-			</form.Field>
-			<form.Subscribe selector={(s) => s.values.voice.tts.model}>
-				{(tts) => (
-					<form.AppField name="voice.tts.speaker">
-						{(f) => {
-							const speakers = speakersOf(tts)
-							return speakers ? (
-								<f.SelectField
-									label="Speaker"
-									options={speakers.map((s) => ({
-										value: s,
-										label: s.charAt(0).toUpperCase() + s.slice(1),
-									}))}
-								/>
-							) : (
-								<f.TextField
-									label="Speaker"
-									hint="The voice name as the custom model's provider spells it."
-								/>
-							)
-						}}
-					</form.AppField>
-				)}
+			</form.AppField>
+			<form.Subscribe selector={(s) => s.values.voice.mode}>
+				{(voiceMode) =>
+					voiceMode === 'pipeline' ? (
+						<>
+							<form.Field name="voice.tts.model">
+								{(field) => (
+									<VoiceModelField
+										label="Text to speech"
+										kind="tts"
+										value={field.state.value}
+										models={options.tts}
+										byokModels={options.byok.tts}
+										byok={byok}
+										onChange={(id) => {
+											field.handleChange(id as AgentDefinition['voice']['tts']['model'])
+											const speakers = speakersOf(id)
+											if (speakers && !speakers.includes(form.getFieldValue('voice.tts.speaker')))
+												form.setFieldValue('voice.tts.speaker', speakers[0] ?? '')
+										}}
+									/>
+								)}
+							</form.Field>
+							<form.Subscribe selector={(s) => s.values.voice.tts.model}>
+								{(tts) => (
+									<form.AppField name="voice.tts.speaker">
+										{(f) => {
+											const speakers = speakersOf(tts)
+											return speakers ? (
+												<f.SelectField
+													label="Speaker"
+													options={speakers.map((s) => ({
+														value: s,
+														label: s.charAt(0).toUpperCase() + s.slice(1),
+													}))}
+												/>
+											) : (
+												<f.TextField
+													label="Speaker"
+													hint="The voice name as the custom model's provider spells it."
+												/>
+											)
+										}}
+									</form.AppField>
+								)}
+							</form.Subscribe>
+							<form.Field name="voice.stt.model">
+								{(field) => (
+									<VoiceModelField
+										label="Speech to text"
+										kind="stt"
+										value={field.state.value}
+										models={options.stt}
+										byokModels={options.byok.stt}
+										byok={byok}
+										onChange={(id) =>
+											field.handleChange(id as AgentDefinition['voice']['stt']['model'])
+										}
+									/>
+								)}
+							</form.Field>
+						</>
+					) : (
+						<>
+							<form.Field name="voice.live.model">
+								{(field) => (
+									<VoiceModelField
+										label="Live voice model"
+										kind="live"
+										value={field.state.value}
+										models={[]}
+										byokModels={options.byok.live}
+										byok={byok}
+										onChange={(id) => {
+											field.handleChange(id as AgentDefinition['voice']['live']['model'])
+											const speakers = speakersOf(id)
+											if (speakers && !speakers.includes(form.getFieldValue('voice.live.speaker')))
+												form.setFieldValue('voice.live.speaker', speakers[0] ?? '')
+										}}
+									/>
+								)}
+							</form.Field>
+							<form.Subscribe selector={(s) => s.values.voice.live.model}>
+								{(liveModel) => (
+									<form.AppField name="voice.live.speaker">
+										{(f) => {
+											const speakers = speakersOf(liveModel)
+											return speakers ? (
+												<f.SelectField
+													label="Live speaker"
+													options={speakers.map((s) => ({
+														value: s,
+														label: s.charAt(0).toUpperCase() + s.slice(1),
+													}))}
+												/>
+											) : (
+												<f.TextField
+													label="Live speaker"
+													hint="The voice name as the live model's provider spells it."
+												/>
+											)
+										}}
+									</form.AppField>
+								)}
+							</form.Subscribe>
+							{voiceMode === 'dual' && (
+								<FieldDescription>
+									Dual-Model Live pairs this realtime voice model for speech and barge-in with your
+									agent&apos;s primary chat model for reasoning and tools.
+								</FieldDescription>
+							)}
+						</>
+					)
+				}
 			</form.Subscribe>
-			<form.Field name="voice.stt.model">
-				{(field) => (
-					<VoiceModelField
-						label="Speech to text"
-						kind="stt"
-						value={field.state.value}
-						models={options.stt}
-						byokModels={options.byok.stt}
-						byok={byok}
-						onChange={(id) => field.handleChange(id as AgentDefinition['voice']['stt']['model'])}
-					/>
-				)}
-			</form.Field>
 			{!compact && (
 				<>
 					<form.AppField name="voice.turnInstructions">

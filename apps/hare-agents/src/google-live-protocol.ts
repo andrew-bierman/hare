@@ -95,6 +95,144 @@ export function parseServerFrame(data: string | ArrayBuffer): GeminiLiveEvent[] 
 	return events
 }
 
+/** One server frame event for a full-duplex Gemini Live Agent session. */
+export type GeminiLiveAgentEvent =
+	| { type: 'ready' }
+	| { type: 'audio'; data: ArrayBuffer; mimeType: string }
+	| { type: 'text'; text: string }
+	| { type: 'input-interim'; text: string }
+	| { type: 'input-final'; text: string }
+	| { type: 'output-transcript'; text: string }
+	| { type: 'interrupted' }
+	| { type: 'turn-end' }
+	| { type: 'tool-call'; calls: Array<{ id: string; name: string; args: Record<string, unknown> }> }
+	| { type: 'tool-cancel'; ids: string[] }
+	| { type: 'go-away' }
+
+export interface GeminiFunctionDeclaration {
+	name: string
+	description?: string
+	parameters?: Record<string, unknown>
+}
+
+/** The first message on a full-duplex Gemini Live Agent connection. */
+export function liveSetupFrame(options: {
+	/** Vendor model id without the `google/` prefix. */
+	model: string
+	speaker?: string
+	systemInstruction?: string
+	tools?: readonly GeminiFunctionDeclaration[]
+}): string {
+	return JSON.stringify({
+		setup: {
+			model: `models/${options.model}`,
+			generationConfig: {
+				responseModalities: ['AUDIO'],
+				...(options.speaker
+					? {
+							speechConfig: {
+								voiceConfig: {
+									prebuiltVoiceConfig: { voiceName: options.speaker },
+								},
+							},
+						}
+					: {}),
+			},
+			...(options.systemInstruction
+				? { systemInstruction: { parts: [{ text: options.systemInstruction }] } }
+				: {}),
+			...(options.tools && options.tools.length > 0
+				? { tools: [{ functionDeclarations: options.tools }] }
+				: {}),
+			inputAudioTranscription: {},
+			outputAudioTranscription: {},
+		},
+	})
+}
+
+/** Sends a typed user message into an active Gemini Live Agent session. */
+export function clientTextFrame(text: string): string {
+	return JSON.stringify({
+		clientContent: {
+			turns: [{ role: 'user', parts: [{ text }] }],
+			turnComplete: true,
+		},
+	})
+}
+
+/** Sends tool execution results back to an active Gemini Live Agent session. */
+export function toolResponseFrame(
+	responses: ReadonlyArray<{ id: string; name: string; response: unknown }>,
+): string {
+	return JSON.stringify({
+		toolResponse: {
+			functionResponses: responses.map((r) => ({
+				id: r.id,
+				name: r.name,
+				response: isRecord(r.response) ? r.response : { result: r.response },
+			})),
+		},
+	})
+}
+
+/** Parses one server frame for a full-duplex Gemini Live Agent session. */
+export function parseLiveServerFrame(data: string | ArrayBuffer): GeminiLiveAgentEvent[] {
+	const frame = parseJson(typeof data === 'string' ? data : new TextDecoder().decode(data))
+	if (!isRecord(frame)) return []
+	const events: GeminiLiveAgentEvent[] = []
+	if (isRecord(frame.setupComplete)) events.push({ type: 'ready' })
+	if (isRecord(frame.serverContent)) {
+		const content = frame.serverContent
+		if (content.interrupted === true) events.push({ type: 'interrupted' })
+		const interim = transcriptText(content.interimInputTranscription)
+		if (interim) events.push({ type: 'input-interim', text: interim })
+		const inputFinal = transcriptText(content.inputTranscription)
+		if (inputFinal) events.push({ type: 'input-final', text: inputFinal })
+		const outputTranscript = transcriptText(content.outputTranscription)
+		if (outputTranscript) events.push({ type: 'output-transcript', text: outputTranscript })
+		if (isRecord(content.modelTurn) && Array.isArray(content.modelTurn.parts)) {
+			for (const part of content.modelTurn.parts) {
+				if (!isRecord(part)) continue
+				if (
+					isRecord(part.inlineData) &&
+					typeof part.inlineData.data === 'string' &&
+					typeof part.inlineData.mimeType === 'string' &&
+					part.inlineData.mimeType.startsWith('audio/')
+				) {
+					const bytes = Buffer.from(part.inlineData.data, 'base64')
+					events.push({
+						type: 'audio',
+						data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+						mimeType: part.inlineData.mimeType,
+					})
+				} else if (typeof part.text === 'string' && part.text.length > 0) {
+					events.push({ type: 'text', text: part.text })
+				}
+			}
+		}
+		if (content.turnComplete === true || content.generationComplete === true) {
+			events.push({ type: 'turn-end' })
+		}
+	}
+	if (isRecord(frame.toolCall) && Array.isArray(frame.toolCall.functionCalls)) {
+		const calls = frame.toolCall.functionCalls
+			.filter(isRecord)
+			.filter((c) => typeof c.name === 'string')
+			.map((c) => ({
+				id: typeof c.id === 'string' ? c.id : '',
+				name: c.name as string,
+				args: isRecord(c.args) ? c.args : {},
+			}))
+		if (calls.length > 0) events.push({ type: 'tool-call', calls })
+	}
+	if (isRecord(frame.toolCallCancellation) && Array.isArray(frame.toolCallCancellation.ids)) {
+		const ids = frame.toolCallCancellation.ids.filter((id): id is string => typeof id === 'string')
+		if (ids.length > 0) events.push({ type: 'tool-cancel', ids })
+	}
+	if (isRecord(frame.goAway)) events.push({ type: 'go-away' })
+	return events
+}
+
 function parseJson(text: string): unknown {
 	try {
 		return JSON.parse(text)

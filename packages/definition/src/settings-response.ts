@@ -1,7 +1,7 @@
 import { baseSettingsResponse, REASONING_EFFORTS } from '@hare/kit/browser'
 import { z } from 'zod'
 import { EffectiveLegSamplingSchema, PROMPT_CACHING_MODES } from './sampling'
-import { MESSAGE_CONCURRENCY, PROVIDER_DEFAULT } from './schema'
+import { MESSAGE_CONCURRENCY, PROVIDER_DEFAULT, VOICE_MODES } from './schema'
 
 /** Effective compaction layer: a null threshold is one the session does not run (L1). */
 const EffectiveCompactionSchema = z.object({
@@ -30,6 +30,8 @@ export const hareSettingsResponse = baseSettingsResponse.extend({
 			requestTimeoutMs: z.number(),
 			messageConcurrency: z.enum(MESSAGE_CONCURRENCY),
 			voiceEnabled: z.boolean().default(false),
+			voiceMode: z.enum(VOICE_MODES).default('pipeline'),
+			liveModel: z.string().nullable().default(null),
 			gatewayEnabled: z.boolean().default(false),
 			gatewayLogPayloads: z.boolean().default(false),
 			gatewayMaxAttempts: z.number().int().min(1).max(5).nullable().default(null),

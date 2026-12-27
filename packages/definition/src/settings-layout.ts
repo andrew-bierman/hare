@@ -29,12 +29,12 @@ export interface LayoutContext {
 /** Fixed text, or text computed from the saved definition when the spec is built. */
 export type LayoutText = string | null | ((context: LayoutContext) => string | null)
 
-export type CatalogKind = 'chat' | 'tts' | 'stt'
+export type CatalogKind = 'chat' | 'tts' | 'stt' | 'live'
 
 type FieldSource =
 	| { kind: 'schema' }
 	| { kind: 'catalog'; catalog: CatalogKind }
-	| { kind: 'speaker' }
+	| { kind: 'speaker'; catalog?: 'tts' | 'live' }
 	| { kind: 'effort' }
 	/** A read-only line: the value is not editable in this client, so it is stated, not bound. */
 	| { kind: 'notice'; text: LayoutText }
@@ -488,6 +488,26 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 					"Speech models from Workers AI's catalog with their prices, plus OpenAI, Google and custom models that run on your organization's own provider key. Calls also need voice turned on for the organization.",
 				fields: [
 					{ path: 'voice.enabled', label: 'Voice calls' },
+					{
+						path: 'voice.mode',
+						label: 'Voice mode',
+						options: {
+							pipeline: 'Pipeline (STT → LLM → TTS)',
+							live: 'Live Agent (Native)',
+							dual: 'Live Agent (Dual-Model)',
+						},
+					},
+					{
+						path: 'voice.live.model',
+						label: 'Live model',
+						source: { kind: 'catalog', catalog: 'live' },
+						hint: 'Full-duplex realtime audio model (Gemini Live or OpenAI Realtime) on your organization key. Used in Live and Dual-Model modes.',
+					},
+					{
+						path: 'voice.live.speaker',
+						label: 'Live speaker',
+						source: { kind: 'speaker', catalog: 'live' },
+					},
 					{
 						path: 'voice.tts.model',
 						label: 'Text to speech',

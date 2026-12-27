@@ -556,6 +556,29 @@
 					"default": true,
 					"type": "boolean"
 				},
+				"mode": {
+					"default": "pipeline",
+					"type": "string",
+					"enum": ["pipeline", "live", "dual"]
+				},
+				"live": {
+					"type": "object",
+					"properties": {
+						"model": {
+							"default": "google/gemini-2.5-flash-native-audio-preview-12-2025",
+							"type": "string",
+							"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/(?:@(?:cf|hf)\\/)?[A-Za-z0-9][\\w.:@-]*){1,4})$"
+						},
+						"speaker": {
+							"default": "Aoede",
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64
+						}
+					},
+					"required": ["model", "speaker"],
+					"additionalProperties": false
+				},
 				"stt": {
 					"type": "object",
 					"properties": {
@@ -614,6 +637,8 @@
 			},
 			"required": [
 				"enabled",
+				"mode",
+				"live",
 				"stt",
 				"tts",
 				"keyterms",
