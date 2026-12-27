@@ -377,6 +377,35 @@ struct APIClientTests {
 		#expect(try store.load() == nil)
 		#expect(await transport.requests.count == 1)
 	}
+
+	@Test func cookieHeaderParsesSecureCookieWithExpiresAndMultipleAttributes() throws {
+		let response = try #require(
+			HTTPURLResponse(
+				url: base.appending(path: "api/auth/sign-in/social"),
+				statusCode: 200,
+				httpVersion: nil,
+				headerFields: [
+					"Set-Cookie":
+						"__Secure-better-auth.session_token=signed.sig; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Path=/; HttpOnly; Secure; SameSite=Lax"
+				]))
+		#expect(OAuthFlow.cookieHeader(from: response) == "__Secure-better-auth.session_token=signed.sig")
+	}
+
+	@Test func appleSignInMapsAuthorizationErrors() {
+		let canceled = NSError(domain: "com.apple.AuthenticationServices.AuthorizationError", code: 1001)
+		#expect(AppleSignIn.mappedError(canceled) is CancellationError)
+
+		let unknown = NSError(domain: "com.apple.AuthenticationServices.AuthorizationError", code: 1000)
+		#expect(
+			AppleSignIn.mappedError(unknown) as? SignInError
+				== .tokenRequestFailed(
+					"Sign in with Apple could not be completed. Make sure you are signed in to an Apple Account in Settings and try again."))
+
+		let notInteractive = NSError(domain: "com.apple.AuthenticationServices.AuthorizationError", code: 1005)
+		#expect(
+			AppleSignIn.mappedError(notInteractive) as? SignInError
+				== .tokenRequestFailed("Sign in with Apple requires user interaction."))
+	}
 }
 
 private actor Captured {

@@ -409,6 +409,7 @@ public final class AppModel {
 	}
 
 	private func runSignIn(_ operation: () async throws -> Void) async {
+		errorMessage = nil
 		isSigningIn = true
 		defer { isSigningIn = false }
 		do {

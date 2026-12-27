@@ -212,4 +212,33 @@ describe('native Sign in with Apple contract (hare-apple app payload)', () => {
 		)
 		expect(res.status).toBe(401)
 	})
+
+	it('accepts a repeat sign-in without user name/email and tokens issued for either bundle id or web client id', async () => {
+		const testAuth = createAuth(appleTestEnv({ HARE_LAUNCHED: 'true' }))
+		const sub = `001234.native.apple.repeat.${crypto.randomUUID()}`
+		const email = `native-apple-repeat-${crypto.randomUUID()}@privaterelay.appleid.com`
+		for (const auditor of ['com.example.hare', 'com.example.hare.web']) {
+			const rawNonce = crypto.randomUUID()
+			const { token, jwk } = await makeAppleIdToken({
+				sub,
+				email,
+				auditor,
+				hashedNonce: await sha256Hex(rawNonce),
+			})
+			const res = await withAppleJwks(jwk, () =>
+				testAuth.handler(
+					new Request(`${BASE}/api/auth/sign-in/social`, {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({
+							provider: 'apple',
+							idToken: { token, nonce: rawNonce },
+						}),
+					}),
+				),
+			)
+			expect(res.status).toBe(200)
+			expect(cookieHeader(res)).toContain('better-auth.session_token=')
+		}
+	})
 })
