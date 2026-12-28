@@ -21,6 +21,7 @@ struct AgentSettingsView: View {
 	@State private var showsMcpSecrets = false
 	@State private var showsSkills = false
 	@State private var showsWorkflows = false
+	@State private var showsWebhook = false
 	@State private var showsScheduledTasks = false
 	@State private var confirmsDiscard = false
 	@State private var showsSaveError = false
@@ -143,6 +144,16 @@ struct AgentSettingsView: View {
 					)
 				}
 			}
+			.sheet(isPresented: $showsWebhook) {
+				if let orgID = app.selectedOrgID {
+					AgentWebhookSheet(
+						orgID: orgID,
+						agent: agent,
+						canEdit: canManage,
+						workflow: webhookWorkflow
+					)
+				}
+			}
 			.sheet(isPresented: $showsScheduledTasks) {
 				if let model {
 					ScheduledTasksSheet(
@@ -169,6 +180,11 @@ struct AgentSettingsView: View {
 		}
 	}
 
+	private var webhookWorkflow: String? {
+		model?.draft["workflows"]?.array?
+			.first(where: { $0["triggers"]?["webhook"]?.bool == true })?["name"]?.string
+	}
+
 	private var isMacInspector: Bool {
 		#if os(macOS)
 			close != nil
@@ -188,6 +204,7 @@ struct AgentSettingsView: View {
 		Menu("More", systemImage: "ellipsis.circle") {
 			Button("Workflows", systemImage: "point.3.connected.trianglepath.dotted") { showsWorkflows = true }
 			Button("Skills", systemImage: "sparkles") { showsSkills = true }
+			Button("Webhooks", systemImage: "bolt.horizontal") { showsWebhook = true }
 			if model != nil {
 				Button("Scheduled Tasks", systemImage: "calendar.badge.clock") { showsScheduledTasks = true }
 			}
