@@ -68,7 +68,7 @@ struct SettingsArrangementTests {
 			children("advanced-\(page)", in: after)
 		}
 		#expect(groups("page-model").compactMap { title($0, in: after) } == ["Timeout and Caching", "Sampling", "Spend Limits"])
-		#expect(groups("page-chat").compactMap { title($0, in: after) } == ["Turn Limits", "Compaction", "Structured output"])
+		#expect(groups("page-chat").compactMap { title($0, in: after) } == ["Turn Limits", "Compaction", "Structured output", "Tracing"])
 		let compaction = try #require(groups("page-chat").first { title($0, in: after) == "Compaction" })
 		#expect(
 			after["elements"]?[compaction]?["props"]?["footer"]
