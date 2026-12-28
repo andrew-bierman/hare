@@ -78,7 +78,7 @@
 
 		private func item(for agent: Agent) -> CPListItem {
 			let isSuspended = agent.status == .suspended
-			let item = CPListItem(text: agent.name, detailText: isSuspended ? "Suspended" : nil)
+			let item = CPListItem(text: agent.name, detailText: isSuspended ? "Paused" : nil)
 			item.isEnabled = !isSuspended
 			item.handler = { [weak self] _, completion in
 				// Completed at once: the call's own template shows the progress from here.

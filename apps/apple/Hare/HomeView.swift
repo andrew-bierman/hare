@@ -149,7 +149,7 @@ struct HomeView: View {
 			Text("Spend")
 		} footer: {
 			if let org = model.selectedOrg {
-				Text("Opens Usage on the web. Your role in \(org.name) is \(org.role.rawValue).")
+				Text("Opens Usage on the web. Your role in \(org.name) is \(org.role.memberLabel.lowercased()).")
 					.accessibilityIdentifier("homeOrgRole")
 			} else {
 				Text("Opens Usage on the web.")
