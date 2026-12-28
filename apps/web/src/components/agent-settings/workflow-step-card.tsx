@@ -40,7 +40,7 @@ import {
 	type WorkflowStep,
 	type WorkflowStepType,
 } from '@/lib/workflow-edit'
-import { problemNames } from '../settings-groups'
+import { problemNames } from '@/lib/settings-groups'
 import { ConditionFields } from './workflow-condition-fields'
 import {
 	MoreOptions,

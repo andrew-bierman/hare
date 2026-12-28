@@ -5,6 +5,9 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ModelPicker, VoiceModelField } from '../src/components/agent-settings/model-pickers'
+import { ByokKeysCardView } from '../src/components/byok-keys'
+import { matchingLiveModels, modelIdExample, ModelList } from '../src/components/model-combobox'
+import { customModelCandidate, gatewayModelCandidates, orgByok } from '../src/lib/byok'
 import {
 	BYOK_GATEWAY_PRESETS,
 	byokKeyProblems as formProblems,
@@ -15,18 +18,15 @@ import {
 	initialByokKeyForm,
 	NO_BYOK_KEY_PROBLEMS,
 	rotateKeyForm,
-} from '../src/components/byok-key-form'
+} from '../src/lib/byok-key-form'
 import {
 	byokCheckFeedback,
 	byokCredentialCount,
 	byokDeleteDescription,
-	ByokKeysCardView,
 	byokTestFeedback,
 	isByokLedgerEntry,
 	redactByokKey,
-} from '../src/components/byok-keys'
-import { matchingLiveModels, modelIdExample, ModelList } from '../src/components/model-combobox'
-import { customModelCandidate, gatewayModelCandidates, orgByok } from '../src/lib/byok'
+} from '../src/lib/byok-keys-ui'
 
 const render = (props: Partial<Parameters<typeof ByokKeysCardView>[0]> = {}) =>
 	renderToStaticMarkup(

@@ -110,6 +110,119 @@ export function matchingLiveModels(options: {
 	}
 }
 
+function ModelListStatusFooter({
+	kind,
+	example,
+	loadingProviders,
+	moreCount,
+	withoutList,
+	hasActiveProviders,
+}: {
+	kind: ModelKind
+	example: string
+	loadingProviders: boolean
+	moreCount: number
+	withoutList: readonly string[]
+	hasActiveProviders: boolean
+}) {
+	return (
+		<div className="flex flex-col gap-1 border-t p-2 text-muted-foreground text-xs" role="status">
+			<p>
+				These are suggestions. You can type any model ID your keys or gateways can run, such as{' '}
+				<code>{example}</code>. That is a custom model.
+			</p>
+			{kind !== 'chat' && (
+				<p>
+					Voice supports OpenAI, OpenAI-compatible, Google, or MiniMax (TTS) keys (Cloudflare AI
+					Gateway requires a single-provider key rather than <code>/compat</code>).
+				</p>
+			)}
+			{loadingProviders && (
+				<p className="flex items-center gap-1.5">
+					<Spinner className="size-3" /> Loading models from your providers
+				</p>
+			)}
+			{moreCount > 0 && <p>{moreCount} more from your providers. Type to narrow the list.</p>}
+			{withoutList.length > 0 && (
+				<p>Could not list models for {withoutList.join(', ')}. Type the model ID instead.</p>
+			)}
+			{!hasActiveProviders && (
+				<p>
+					To use your own provider key or gateway, add one under Provider keys (BYOK) on the Usage
+					page.
+				</p>
+			)}
+		</div>
+	)
+}
+
+function ModelListGroups({
+	value,
+	models,
+	own,
+	liveShown,
+	typed,
+	typedProblem,
+	onGateways,
+	trimmedSearch,
+	example,
+	onChoose,
+}: {
+	value: string
+	models: readonly ListedModel[]
+	own: readonly ListedModel[]
+	liveShown: readonly { id: string; label: string }[]
+	typed: string | null
+	typedProblem: string | null
+	onGateways: readonly string[]
+	trimmedSearch: string
+	example: string
+	onChoose: (id: string) => void
+}) {
+	const item = (m: ListedModel) => (
+		<CommandItem key={m.id} value={m.id} keywords={[m.label]} onSelect={() => onChoose(m.id)}>
+			<CheckIcon className={m.id === value ? 'shrink-0 opacity-100' : 'shrink-0 opacity-0'} />
+			<div className="flex min-w-0 flex-1 flex-col">
+				<span className="truncate">{m.label}</span>
+				<span className="truncate text-muted-foreground text-xs">{m.detail}</span>
+			</div>
+		</CommandItem>
+	)
+	return (
+		<CommandList>
+			<CommandEmpty>
+				{isModelId(trimmedSearch)
+					? 'No listed model matches.'
+					: `No listed model matches. Type <provider>/<model>, such as ${example}.`}
+			</CommandEmpty>
+			{(typed || onGateways.length > 0) && (
+				<CommandGroup heading="Custom model (what you typed)">
+					{onGateways.map((id) =>
+						item({
+							id,
+							label: id,
+							detail: 'Custom model, routed through your Cloudflare AI Gateway',
+						}),
+					)}
+					{typed &&
+						item({
+							id: typed,
+							label: `Use custom model: ${typed}`,
+							detail: typedProblem ?? 'Custom model, runs on your provider key (BYOK)',
+						})}
+				</CommandGroup>
+			)}
+			<CommandGroup heading="Hare credits">{models.map(item)}</CommandGroup>
+			{liveShown.length > 0 && (
+				<CommandGroup heading="Listed by your providers">
+					{liveShown.map((m) => item({ ...m, detail: m.id }))}
+				</CommandGroup>
+			)}
+			<CommandGroup heading="Suggested for your provider keys">{own.map(item)}</CommandGroup>
+		</CommandList>
+	)
+}
+
 /** The open list. Mounted only while the picker is open, so providers are asked for their models only then. */
 export function ModelList({
 	kind,
@@ -146,18 +259,9 @@ export function ModelList({
 	)
 	const everyModel = [...listed, ...live.shown]
 	const typed = customModelCandidate(search, everyModel)
-	const typedProblem = typed && byokModelProblem({ kind, modelId: typed, ...byok })
+	const typedProblem = typed ? byokModelProblem({ kind, modelId: typed, ...byok }) : null
 	const onGateways =
 		kind === 'chat' ? gatewayModelCandidates(search, { ...byok, models: everyModel }) : []
-	const item = (m: ListedModel) => (
-		<CommandItem key={m.id} value={m.id} keywords={[m.label]} onSelect={() => onChoose(m.id)}>
-			<CheckIcon className={m.id === value ? 'shrink-0 opacity-100' : 'shrink-0 opacity-0'} />
-			<div className="flex min-w-0 flex-1 flex-col">
-				<span className="truncate">{m.label}</span>
-				<span className="truncate text-muted-foreground text-xs">{m.detail}</span>
-			</div>
-		</CommandItem>
-	)
 	const example = modelIdExample(kind, byok)
 	const trimmedSearch = search.trim()
 	const isExactListed = everyModel.some((m) => m.id === trimmedSearch)
@@ -171,37 +275,18 @@ export function ModelList({
 				onValueChange={setSearch}
 				className="text-base md:text-sm"
 			/>
-			<CommandList>
-				<CommandEmpty>
-					{isModelId(trimmedSearch)
-						? 'No listed model matches.'
-						: `No listed model matches. Type <provider>/<model>, such as ${example}.`}
-				</CommandEmpty>
-				{(typed || onGateways.length > 0) && (
-					<CommandGroup heading="Custom model (what you typed)">
-						{onGateways.map((id) =>
-							item({
-								id,
-								label: id,
-								detail: 'Custom model, routed through your Cloudflare AI Gateway',
-							}),
-						)}
-						{typed &&
-							item({
-								id: typed,
-								label: `Use custom model: ${typed}`,
-								detail: typedProblem ?? 'Custom model, runs on your provider key (BYOK)',
-							})}
-					</CommandGroup>
-				)}
-				<CommandGroup heading="Hare credits">{models.map(item)}</CommandGroup>
-				{live.shown.length > 0 && (
-					<CommandGroup heading="Listed by your providers">
-						{live.shown.map((m) => item({ ...m, detail: m.id }))}
-					</CommandGroup>
-				)}
-				<CommandGroup heading="Suggested for your provider keys">{own.map(item)}</CommandGroup>
-			</CommandList>
+			<ModelListGroups
+				value={value}
+				models={models}
+				own={own}
+				liveShown={live.shown}
+				typed={typed}
+				typedProblem={typedProblem}
+				onGateways={onGateways}
+				trimmedSearch={trimmedSearch}
+				example={example}
+				onChoose={onChoose}
+			/>
 			{showFormatHint && (
 				<p className="border-t bg-muted/40 px-3 py-2 text-muted-foreground text-xs">
 					To use a custom model, type <code>&lt;provider&gt;/&lt;model&gt;</code>, such as{' '}
@@ -213,33 +298,14 @@ export function ModelList({
 					{typedProblem}
 				</p>
 			)}
-			<div className="flex flex-col gap-1 border-t p-2 text-muted-foreground text-xs" role="status">
-				<p>
-					These are suggestions. You can type any model ID your keys or gateways can run, such as{' '}
-					<code>{example}</code>. That is a custom model.
-				</p>
-				{kind !== 'chat' && (
-					<p>
-						Voice supports OpenAI, OpenAI-compatible, Google, or MiniMax (TTS) keys (Cloudflare AI
-						Gateway requires a single-provider key rather than <code>/compat</code>).
-					</p>
-				)}
-				{lists.some((list) => list.isLoading) && (
-					<p className="flex items-center gap-1.5">
-						<Spinner className="size-3" /> Loading models from your providers
-					</p>
-				)}
-				{live.more > 0 && <p>{live.more} more from your providers. Type to narrow the list.</p>}
-				{withoutList.length > 0 && (
-					<p>Could not list models for {withoutList.join(', ')}. Type the model ID instead.</p>
-				)}
-				{byok.activeProviders.size === 0 && (
-					<p>
-						To use your own provider key or gateway, add one under Provider keys (BYOK) on the Usage
-						page.
-					</p>
-				)}
-			</div>
+			<ModelListStatusFooter
+				kind={kind}
+				example={example}
+				loadingProviders={lists.some((list) => list.isLoading)}
+				moreCount={live.more}
+				withoutList={withoutList}
+				hasActiveProviders={byok.activeProviders.size > 0}
+			/>
 		</Command>
 	)
 }

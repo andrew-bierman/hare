@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupHasProblem, problemMessage, problemNames } from '../src/components/settings-groups'
+import { groupHasProblem, problemMessage, problemNames } from '../src/lib/settings-groups'
 
 describe('settings group problems', () => {
 	it('lists only invalid form fields', () => {

@@ -4,20 +4,19 @@
 // Ported from Tern `src/client/settings/*` onto shadcn Tabs and Field.
 import type { AgentSettings as Settings } from '@hare/core'
 import type { AgentDefinition } from '@hare/definition'
-import { useStore } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouteContext } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { TriangleAlertIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AgentFiles } from '@/components/agent-files'
 import { AgentMemory } from '@/components/agent-memory'
 import { AgentSkills } from '@/components/agent-skills'
 import { AgentWebhooks } from '@/components/agent-webhooks'
-import { useCapResetText } from '@/components/local-time'
+import { AdvancedGroup } from '@/components/settings-groups'
+import { useCapResetText } from '@/lib/local-time'
 import {
-	AdvancedGroup,
 	type AdvancedGroupId,
 	customizedCount,
 	groupHasProblem,
@@ -26,7 +25,7 @@ import {
 	revealAndFocusProblem,
 	SETTINGS_TABS,
 	type SettingsTabId,
-} from '@/components/settings-groups'
+} from '@/lib/settings-groups'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -120,6 +119,7 @@ function VersionForm({
 	const form = useSettingsForm({
 		definition,
 		save: save.mutateAsync,
+		onDirtyChange,
 		onInvalid: (problems) => {
 			const target = locateProblems({ problems, currentTab: tab })
 			revealAndFocusProblem({
@@ -131,8 +131,6 @@ function VersionForm({
 			})
 		},
 	})
-	const dirty = useStore(form.store, (s) => !s.isDefaultValue)
-	useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange])
 	// Some fields keep the raw text being typed; a discard has to drop that too.
 	const [discards, setDiscards] = useState(0)
 	const disabled = !canEdit || save.isPending
@@ -167,97 +165,102 @@ function VersionForm({
 		</form.Subscribe>
 	)
 
-	const agentSection = <AgentSection form={form} disabled={disabled} compact={compact} />
-	const modelSection = (
-		<ModelSection
-			form={form}
-			disabled={disabled}
-			compact={compact}
-			options={options}
-			byok={byok}
-			advancedGroup={advancedGroup}
-		/>
-	)
-	const spendingSection = (
-		<SpendingSection
-			form={form}
-			disabled={disabled}
-			advancedGroup={advancedGroup}
-			capResetText={capResetText}
-		/>
-	)
-	const advancedSection = (
-		<AdvancedSection
-			form={form}
-			disabled={disabled}
-			advancedGroup={advancedGroup}
-			discards={discards}
-		/>
-	)
-	const blocksSection = <BlocksSection form={form} disabled={disabled} compact={compact} />
-	const toolsSection = (
-		<ToolsSection form={form} disabled={disabled} compact={compact} advancedGroup={advancedGroup} />
-	)
-	const voiceSection = (
-		<VoiceSection
-			form={form}
-			disabled={disabled}
-			compact={compact}
-			options={options}
-			byok={byok}
-			advancedGroup={advancedGroup}
-		/>
-	)
-	const mcpSection = (
-		<McpSection
-			form={form}
-			disabled={disabled}
-			agent={agent}
-			definition={definition}
-			userId={userId}
-			orgId={orgId}
-			canEdit={canEdit}
-			advancedGroup={advancedGroup}
-		/>
-	)
-	const subAgentsSection = (
-		<SubAgentsSettings
-			form={form}
-			disabled={disabled}
-			agent={agent}
-			discards={discards}
-			advancedGroup={advancedGroup}
-		/>
-	)
-	const memorySection = (
-		<MemorySection form={form} disabled={disabled} advancedGroup={advancedGroup} />
-	)
-	const schedulesSection = (
-		<SchedulesSettings
-			form={form}
-			disabled={disabled}
-			agent={agent}
-			definition={definition}
-			userId={userId}
-			canEdit={canEdit}
-			advancedGroup={advancedGroup}
-		/>
-	)
-	const workflowsSection = (
-		<WorkflowsSection
-			key={discards}
-			form={form}
-			disabled={disabled}
-			agentId={agent.id}
-			hasSavedWorkflows={definition.workflows.length > 0}
-		/>
-	)
+	const sections: VersionFormSections = {
+		agent: <AgentSection form={form} disabled={disabled} compact={compact} />,
+		model: (
+			<ModelSection
+				form={form}
+				disabled={disabled}
+				compact={compact}
+				options={options}
+				byok={byok}
+				advancedGroup={advancedGroup}
+			/>
+		),
+		spending: (
+			<SpendingSection
+				form={form}
+				disabled={disabled}
+				advancedGroup={advancedGroup}
+				capResetText={capResetText}
+			/>
+		),
+		advanced: (
+			<AdvancedSection
+				form={form}
+				disabled={disabled}
+				advancedGroup={advancedGroup}
+				discards={discards}
+			/>
+		),
+		blocks: <BlocksSection form={form} disabled={disabled} compact={compact} />,
+		tools: (
+			<ToolsSection
+				form={form}
+				disabled={disabled}
+				compact={compact}
+				advancedGroup={advancedGroup}
+			/>
+		),
+		voice: (
+			<VoiceSection
+				form={form}
+				disabled={disabled}
+				compact={compact}
+				options={options}
+				byok={byok}
+				advancedGroup={advancedGroup}
+			/>
+		),
+		mcp: (
+			<McpSection
+				form={form}
+				disabled={disabled}
+				agent={agent}
+				definition={definition}
+				userId={userId}
+				orgId={orgId}
+				canEdit={canEdit}
+				advancedGroup={advancedGroup}
+			/>
+		),
+		subAgents: (
+			<SubAgentsSettings
+				form={form}
+				disabled={disabled}
+				agent={agent}
+				discards={discards}
+				advancedGroup={advancedGroup}
+			/>
+		),
+		memory: <MemorySection form={form} disabled={disabled} advancedGroup={advancedGroup} />,
+		schedules: (
+			<SchedulesSettings
+				form={form}
+				disabled={disabled}
+				agent={agent}
+				definition={definition}
+				userId={userId}
+				canEdit={canEdit}
+				advancedGroup={advancedGroup}
+			/>
+		),
+		workflows: (
+			<WorkflowsSection
+				key={discards}
+				form={form}
+				disabled={disabled}
+				agentId={agent.id}
+				hasSavedWorkflows={definition.workflows.length > 0}
+			/>
+		),
+	}
+
 	return (
 		<form
 			ref={formRef}
 			className="flex flex-col gap-6"
-			onSubmit={(e) => {
-				e.preventDefault()
+			action={() => {
 				void form.handleSubmit()
 			}}
 		>
@@ -269,131 +272,206 @@ function VersionForm({
 					</AlertDescription>
 				</Alert>
 			)}
-			{compact ? (
-				<div className={cn('flex flex-col gap-6', CLEAR_SAVE_BAR)}>
-					{agentSection}
-					<FieldSeparator />
-					{modelSection}
-					<FieldSeparator />
-					{toolsSection}
-					<FieldSeparator />
-					{mcpSection}
-					<FieldSeparator />
-					{blocksSection}
-					<FieldSeparator />
-					{voiceSection}
-				</div>
-			) : (
-				<Tabs
-					value={tab}
-					onValueChange={(next) => onTabChange(next as SettingsTabId)}
-					className={cn('gap-6', CLEAR_SAVE_BAR)}
-				>
-					<TabsList className="w-full">
-						{SETTINGS_TABS.map(({ id, label }) => (
-							<TabsTrigger key={id} value={id}>
-								{label}
-							</TabsTrigger>
-						))}
-					</TabsList>
-					<TabsContent value="general" className="flex flex-col gap-6">
-						{agentSection}
-						<FieldSeparator />
-						{modelSection}
-						<FieldSeparator />
-						{spendingSection}
-						<FieldSeparator />
-						{advancedSection}
-					</TabsContent>
-					<TabsContent value="capabilities" className="flex flex-col gap-6">
-						{toolsSection}
-						<FieldSeparator />
-						{mcpSection}
-						<FieldSeparator />
-						{subAgentsSection}
-						<FieldSeparator />
-						{memorySection}
-						<AgentMemory agentId={agent.id} userId={userId} enabled={definition.memory.enabled} />
-						<FieldSeparator />
-						<AgentSkills orgId={orgId} agentId={agent.id} canEdit={canEdit} />
-						<FieldSeparator />
-						<AgentFiles orgId={orgId} agentId={agent.id} />
-						<FieldSeparator />
-						{blocksSection}
-					</TabsContent>
-					<TabsContent value="voice">{voiceSection}</TabsContent>
-					<TabsContent value="automations" className="flex flex-col gap-6">
-						{workflowsSection}
-						<FieldSeparator />
-						{schedulesSection}
-						<FieldSeparator />
-						<AgentWebhooks
-							orgId={orgId}
-							agentId={agent.id}
-							canEdit={canEdit}
-							workflow={
-								definition.workflows.find((workflow) => workflow.triggers.webhook)?.name ?? null
-							}
-						/>
-					</TabsContent>
-				</Tabs>
-			)}
-
-			{/* Sticks to the bottom of the nearest scroller: the document on the settings page, the pane's
-			    ScrollArea in chat. Both containers leave the bottom padding to this bar. */}
-			<div className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-3 border-t bg-background px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] in-data-[slot=sheet-content]:bg-popover">
-				{newerVersion !== null && (
-					<Alert>
-						<TriangleAlertIcon />
-						<AlertDescription>
-							Version {newerVersion} was saved while you were editing. Save replaces it with your
-							copy; Discard drops your edits and loads it.
-						</AlertDescription>
-					</Alert>
-				)}
-				{save.error && (
-					<Alert variant="destructive">
-						<TriangleAlertIcon />
-						<AlertDescription className="max-h-24 overflow-y-auto">
-							{save.error.message}
-						</AlertDescription>
-					</Alert>
-				)}
-				<form.Subscribe
-					selector={(s) =>
-						[problemNames(s.fieldMeta).length, s.isDefaultValue, s.isSubmitting] as const
-					}
-				>
-					{([problems, unchanged, submitting]) => (
-						<Field orientation="horizontal" className="flex-wrap">
-							<Button type="submit" disabled={!canEdit || unchanged || submitting}>
-								{submitting && <Spinner />}
-								Save
-							</Button>
-							<Button
-								type="button"
-								variant="outline"
-								disabled={unchanged || submitting}
-								onClick={() => {
-									form.reset()
-									setDiscards((count) => count + 1)
-								}}
-							>
-								Discard
-							</Button>
-							{problems > 0 ? (
-								<span className="text-destructive text-sm">
-									{problems === 1 ? '1 setting needs' : `${problems} settings need`} fixing
-								</span>
-							) : (
-								agent.versionNumber !== null && (
-									<Badge variant="secondary">Version {agent.versionNumber}</Badge>
-								)
-							)}
-						</Field>
-					)}
-				</form.Subscribe>
-			</div>
+			<VersionFormBody
+				compact={compact}
+				tab={tab}
+				onTabChange={onTabChange}
+				sections={sections}
+				agentId={agent.id}
+				orgId={orgId}
+				userId={userId}
+				canEdit={canEdit}
+				definition={definition}
+			/>
+			<VersionFormSaveBar
+				form={form}
+				canEdit={canEdit}
+				versionNumber={agent.versionNumber}
+				newerVersion={newerVersion}
+				saveError={save.error}
+				onDiscard={() => {
+					form.reset()
+					onDirtyChange(false)
+					setDiscards((count) => count + 1)
+				}}
+			/>
 		</form>
+	)
+}
+
+interface VersionFormSections {
+	agent: ReactNode
+	model: ReactNode
+	spending: ReactNode
+	advanced: ReactNode
+	blocks: ReactNode
+	tools: ReactNode
+	voice: ReactNode
+	mcp: ReactNode
+	subAgents: ReactNode
+	memory: ReactNode
+	schedules: ReactNode
+	workflows: ReactNode
+}
+
+function VersionFormBody({
+	compact,
+	tab,
+	onTabChange,
+	sections,
+	agentId,
+	orgId,
+	userId,
+	canEdit,
+	definition,
+}: {
+	compact: boolean
+	tab: SettingsTabId
+	onTabChange: (tab: SettingsTabId) => void
+	sections: VersionFormSections
+	agentId: string
+	orgId: string
+	userId: string
+	canEdit: boolean
+	definition: AgentDefinition
+}) {
+	if (compact) {
+		return (
+			<div className={cn('flex flex-col gap-6', CLEAR_SAVE_BAR)}>
+				{sections.agent}
+				<FieldSeparator />
+				{sections.model}
+				<FieldSeparator />
+				{sections.tools}
+				<FieldSeparator />
+				{sections.mcp}
+				<FieldSeparator />
+				{sections.blocks}
+				<FieldSeparator />
+				{sections.voice}
+			</div>
+		)
+	}
+	return (
+		<Tabs
+			value={tab}
+			onValueChange={(next) => onTabChange(next as SettingsTabId)}
+			className={cn('gap-6', CLEAR_SAVE_BAR)}
+		>
+			<TabsList className="w-full">
+				{SETTINGS_TABS.map(({ id, label }) => (
+					<TabsTrigger key={id} value={id}>
+						{label}
+					</TabsTrigger>
+				))}
+			</TabsList>
+			<TabsContent value="general" className="flex flex-col gap-6">
+				{sections.agent}
+				<FieldSeparator />
+				{sections.model}
+				<FieldSeparator />
+				{sections.spending}
+				<FieldSeparator />
+				{sections.advanced}
+			</TabsContent>
+			<TabsContent value="capabilities" className="flex flex-col gap-6">
+				{sections.tools}
+				<FieldSeparator />
+				{sections.mcp}
+				<FieldSeparator />
+				{sections.subAgents}
+				<FieldSeparator />
+				{sections.memory}
+				<AgentMemory agentId={agentId} userId={userId} enabled={definition.memory.enabled} />
+				<FieldSeparator />
+				<AgentSkills orgId={orgId} agentId={agentId} canEdit={canEdit} />
+				<FieldSeparator />
+				<AgentFiles orgId={orgId} agentId={agentId} />
+				<FieldSeparator />
+				{sections.blocks}
+			</TabsContent>
+			<TabsContent value="voice">{sections.voice}</TabsContent>
+			<TabsContent value="automations" className="flex flex-col gap-6">
+				{sections.workflows}
+				<FieldSeparator />
+				{sections.schedules}
+				<FieldSeparator />
+				<AgentWebhooks
+					orgId={orgId}
+					agentId={agentId}
+					canEdit={canEdit}
+					workflow={
+						definition.workflows.find((workflow) => workflow.triggers.webhook)?.name ?? null
+					}
+				/>
+			</TabsContent>
+		</Tabs>
+	)
+}
+
+function VersionFormSaveBar({
+	form,
+	canEdit,
+	versionNumber,
+	newerVersion,
+	saveError,
+	onDiscard,
+}: {
+	form: ReturnType<typeof useSettingsForm>
+	canEdit: boolean
+	versionNumber: number | null
+	newerVersion: number | null
+	saveError: Error | null
+	onDiscard: () => void
+}) {
+	return (
+		<div className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-3 border-t bg-background px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] in-data-[slot=sheet-content]:bg-popover">
+			{newerVersion !== null && (
+				<Alert>
+					<TriangleAlertIcon />
+					<AlertDescription>
+						Version {newerVersion} was saved while you were editing. Save replaces it with your
+						copy; Discard drops your edits and loads it.
+					</AlertDescription>
+				</Alert>
+			)}
+			{saveError && (
+				<Alert variant="destructive">
+					<TriangleAlertIcon />
+					<AlertDescription className="max-h-24 overflow-y-auto">
+						{saveError.message}
+					</AlertDescription>
+				</Alert>
+			)}
+			<form.Subscribe
+				selector={(s) =>
+					[problemNames(s.fieldMeta).length, s.isDefaultValue, s.isSubmitting] as const
+				}
+			>
+				{([problems, unchanged, submitting]) => (
+					<Field orientation="horizontal" className="flex-wrap">
+						<Button type="submit" disabled={!canEdit || unchanged || submitting}>
+							{submitting && <Spinner />}
+							Save
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={unchanged || submitting}
+							onClick={onDiscard}
+						>
+							Discard
+						</Button>
+						{problems > 0 ? (
+							<span className="text-destructive text-sm">
+								{problems === 1 ? '1 setting needs' : `${problems} settings need`} fixing
+							</span>
+						) : (
+							versionNumber !== null && <Badge variant="secondary">Version {versionNumber}</Badge>
+						)}
+					</Field>
+				)}
+			</form.Subscribe>
+		</div>
 	)
 }

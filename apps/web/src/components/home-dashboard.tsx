@@ -2,7 +2,7 @@ import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { formatMicroUsd } from '@hare/kit/browser'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ActivityIcon, BotIcon, ChevronRightIcon } from 'lucide-react'
+import { ActivityIcon, ChevronRightIcon } from 'lucide-react'
 import { useState } from 'react'
 import {
 	ActivityStats,
@@ -16,16 +16,10 @@ import {
 import { DailyBarChart } from '@/components/daily-bar-chart'
 import { LoadError } from '@/components/load-error'
 import { NewAgentDialog } from '@/components/new-agent-dialog'
+import { NoAgentsEmpty } from '@/components/no-agents-empty'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
-import {
-	Empty,
-	EmptyContent,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyMedia,
-	EmptyTitle,
-} from '@/components/ui/empty'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
@@ -74,44 +68,54 @@ export function HomeDashboard({ orgId }: { orgId: string }) {
 				{canCreate && agentList.length > 0 ? <NewAgentDialog orgId={orgId} /> : null}
 			</SiteHeader>
 			<div className="@container/main flex flex-1 flex-col gap-4 p-4 lg:gap-6 lg:p-6">
-				{agents.error ? (
-					<LoadError title="Could not load dashboard" query={agents} />
-				) : !agents.data ? (
-					<Skeleton className="h-40 w-full" />
-				) : agentList.length === 0 ? (
-					<Empty className="border border-dashed">
-						<EmptyHeader>
-							<EmptyMedia variant="icon">
-								<BotIcon />
-							</EmptyMedia>
-							<EmptyTitle>No agents yet</EmptyTitle>
-							<EmptyDescription>
-								{canCreate
-									? 'Create an agent from a template to start chatting.'
-									: 'An owner or admin of this organization can create one.'}
-							</EmptyDescription>
-						</EmptyHeader>
-						{canCreate ? (
-							<EmptyContent>
-								<NewAgentDialog orgId={orgId} />
-							</EmptyContent>
-						) : null}
-					</Empty>
-				) : (
-					<>
-						<ActivityOverview key={orgId} orgId={orgId} />
-						<AgentList
-							agents={agentList.map((agent) => ({
-								id: agent.id,
-								name: agent.name,
-								modelLabel: modelLabel(agent.modelId),
-								lastActivityMs: lastActivity(agent.id),
-							}))}
-						/>
-					</>
-				)}
+				<DashboardMainSection
+					orgId={orgId}
+					agentsQueryResult={agents}
+					agentItems={agentList.map((agent) => ({
+						id: agent.id,
+						name: agent.name,
+						modelLabel: modelLabel(agent.modelId),
+						lastActivityMs: lastActivity(agent.id),
+					}))}
+					canCreate={canCreate}
+				/>
 				<SpendSummary orgId={orgId} />
 			</div>
+		</>
+	)
+}
+
+function DashboardMainSection({
+	orgId,
+	agentsQueryResult,
+	agentItems,
+	canCreate,
+}: {
+	orgId: string
+	agentsQueryResult: ReturnType<
+		typeof useQuery<Awaited<ReturnType<NonNullable<ReturnType<typeof agentsQuery>['queryFn']>>>>
+	>
+	agentItems: Array<{
+		id: string
+		name: string
+		modelLabel: string
+		lastActivityMs: number | null
+	}>
+	canCreate: boolean
+}) {
+	if (agentsQueryResult.error) {
+		return <LoadError title="Could not load dashboard" query={agentsQueryResult} />
+	}
+	if (!agentsQueryResult.data) {
+		return <Skeleton className="h-40 w-full" />
+	}
+	if (agentItems.length === 0) {
+		return <NoAgentsEmpty orgId={orgId} canCreate={canCreate} />
+	}
+	return (
+		<>
+			<ActivityOverview key={orgId} orgId={orgId} />
+			<AgentList agents={agentItems} />
 		</>
 	)
 }

@@ -1,13 +1,8 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import {
-	CapReset,
-	formatUtcDateTime,
-	formatUtcTime,
-	LocalDateTime,
-	NextRunTime,
-} from '../src/components/local-time'
+import { CapReset, LocalDateTime, NextRunTime } from '../src/components/local-time'
+import { formatUtcDateTime, formatUtcTime } from '../src/lib/local-time'
 
 const instant = new Date('2026-01-02T03:04:05.000Z')
 

@@ -62,6 +62,44 @@ export function draftContent(fields: ElicitationField[], draft: Draft) {
 
 const INPUT_TYPES = { email: 'email', uri: 'url', date: 'date', 'date-time': 'datetime-local' }
 
+function ScalarInputControl({
+	id,
+	field,
+	text,
+	onChange,
+}: {
+	id: string
+	field: Exclude<ElicitationField, { type: 'boolean' | 'multiselect' | 'select' }>
+	text: string
+	onChange: (value: Draft[string]) => void
+}) {
+	if (field.type !== 'text') {
+		return (
+			<Input
+				id={id}
+				required={field.required}
+				type="number"
+				step={field.type === 'number' ? 'any' : undefined}
+				min={field.minimum}
+				max={field.maximum}
+				value={text}
+				onChange={(e) => onChange(e.target.value)}
+			/>
+		)
+	}
+	return (
+		<Input
+			id={id}
+			required={field.required}
+			type={field.format ? INPUT_TYPES[field.format] : 'text'}
+			minLength={field.minLength}
+			maxLength={field.maxLength}
+			value={text}
+			onChange={(e) => onChange(e.target.value)}
+		/>
+	)
+}
+
 function FieldControl({
 	id,
 	field,
@@ -130,27 +168,7 @@ function FieldControl({
 			</select>
 		)
 	}
-	const numeric = field.type === 'number' || field.type === 'integer'
-	return (
-		<Input
-			id={id}
-			required={field.required}
-			type={
-				numeric
-					? 'number'
-					: field.type === 'text' && field.format
-						? INPUT_TYPES[field.format]
-						: 'text'
-			}
-			step={field.type === 'number' ? 'any' : undefined}
-			min={numeric ? field.minimum : undefined}
-			max={numeric ? field.maximum : undefined}
-			minLength={field.type === 'text' ? field.minLength : undefined}
-			maxLength={field.type === 'text' ? field.maxLength : undefined}
-			value={text}
-			onChange={(e) => onChange(e.target.value)}
-		/>
-	)
+	return <ScalarInputControl id={id} field={field} text={text} onChange={onChange} />
 }
 
 /** One waiting question. Everything the server wrote is shown as plain text. */

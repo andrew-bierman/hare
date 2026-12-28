@@ -1,6 +1,7 @@
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
+import { lazy, Suspense } from 'react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart'
+
+const DailyBarChartCanvas = lazy(() => import('./daily-bar-chart-canvas'))
 
 export interface DailyPoint {
 	/** `YYYY-MM-DD` in the org's timezone. */
@@ -41,53 +42,9 @@ export function DailyBarChart({
 			</CardHeader>
 			<CardContent>
 				<div aria-hidden="true">
-					<ChartContainer
-						config={{ value: { label: valueName, color: 'var(--primary)' } }}
-						className="aspect-auto h-44 w-full"
-					>
-						<BarChart data={data} accessibilityLayer={false} margin={{ left: 0, right: 0 }}>
-							<CartesianGrid vertical={false} />
-							<XAxis
-								dataKey="date"
-								tickLine={false}
-								axisLine={false}
-								tickMargin={8}
-								minTickGap={24}
-								tickFormatter={formatDay}
-							/>
-							<YAxis
-								width={52}
-								tickLine={false}
-								axisLine={false}
-								tickCount={4}
-								tickFormatter={formatTick}
-							/>
-							<ChartTooltip
-								content={
-									<ChartTooltipContent
-										labelFormatter={(date) => formatDay(String(date))}
-										formatter={(_value, _name, item) => {
-											const point = item.payload as DailyPoint
-											return (
-												<div className="grid gap-0.5 tabular-nums">
-													<span>{point.label}</span>
-													{point.note ? (
-														<span className="text-muted-foreground">{point.note}</span>
-													) : null}
-												</div>
-											)
-										}}
-									/>
-								}
-							/>
-							<Bar
-								dataKey="value"
-								fill="var(--color-value)"
-								radius={[4, 4, 0, 0]}
-								maxBarSize={24}
-							/>
-						</BarChart>
-					</ChartContainer>
+					<Suspense fallback={<div className="h-44 w-full" />}>
+						<DailyBarChartCanvas valueName={valueName} data={data} formatTick={formatTick} />
+					</Suspense>
 				</div>
 				<table className="sr-only">
 					<caption>{title} by day</caption>

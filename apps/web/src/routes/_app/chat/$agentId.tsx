@@ -8,7 +8,7 @@ import {
 	TriangleAlertIcon,
 	WorkflowIcon,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { AgentConfigurePane } from '@/components/agent-configure-pane'
 import { Persona, type PersonaState } from '@/components/ai-elements/persona'
 import { Chat } from '@/components/chat'
@@ -46,7 +46,6 @@ import { agentsQuery } from '@/lib/agent-queries'
 import { useAgentsLive } from '@/lib/db'
 import { agentDefinitionQuery } from '@/lib/agent-settings'
 import { isStaleDeployError } from '@/lib/app-version'
-import { handleStaleDeployError } from '@/lib/app-version-client'
 import type { ConnectionStatus } from '@/lib/chat-view'
 import { HareAgentProvider, useConnectionStatus } from '@/lib/hare-chat'
 import { isCallLive } from '@/lib/voice-call'
@@ -359,19 +358,12 @@ function ConnectionBadge() {
 
 function ChatError({ error, reset }: ErrorComponentProps) {
 	const { name } = useAgentInfo()
-	const stale = isStaleDeployError(error)
-	const [reloadBlocked, setReloadBlocked] = useState(false)
 
-	useEffect(() => {
-		if (!stale) return
-		if (!handleStaleDeployError()) setReloadBlocked(true)
-	}, [stale])
-
-	if (stale) {
+	if (isStaleDeployError(error)) {
 		return (
 			<>
 				<SiteHeader title={name} />
-				<StaleUpdateFallback blocked={reloadBlocked} />
+				<StaleUpdateFallback />
 			</>
 		)
 	}

@@ -43,13 +43,102 @@ export const Route = createFileRoute('/oauth/consent')({
 	component: ConsentPage,
 })
 
-function ConsentPage() {
-	const search = Route.useSearch()
-	const { session } = Route.useRouteContext()
-	const [submitting, setSubmitting] = useState(false)
-	const [error, setError] = useState<string | null>(null)
-	const [selectedOrgId, setSelectedOrgId] = useState<string | undefined>(undefined)
+function ConsentOrgSection({
+	needsOrgSelection,
+	orgs,
+	activeOrgId,
+	activeOrg,
+	onSelectOrg,
+}: {
+	needsOrgSelection: boolean
+	orgs: Array<{ id: string; name: string }>
+	activeOrgId: string | undefined
+	activeOrg: { id: string; name: string } | undefined
+	onSelectOrg: (id: string) => void
+}) {
+	if (needsOrgSelection) {
+		return (
+			<div className="space-y-1.5">
+				<Label htmlFor="consent-org">Organization</Label>
+				<Select value={activeOrgId} onValueChange={onSelectOrg}>
+					<SelectTrigger id="consent-org" className="w-full">
+						<SelectValue placeholder="Select an organization" />
+					</SelectTrigger>
+					<SelectContent>
+						{orgs.map((org) => (
+							<SelectItem key={org.id} value={org.id}>
+								{org.name}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</div>
+		)
+	}
+	if (!activeOrg) return null
+	return (
+		<div className="rounded-md border bg-muted/50 px-3 py-2 text-sm">
+			<span className="text-muted-foreground">Organization: </span>
+			<span className="font-medium">{activeOrg.name}</span>
+		</div>
+	)
+}
 
+function ConsentScopeList({ requestedScopes }: { requestedScopes: readonly string[] }) {
+	return (
+		<div className="space-y-2.5">
+			<p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+				Requested permissions
+			</p>
+			{requestedScopes.length === 0 ? (
+				<p className="text-sm text-muted-foreground">Basic account access</p>
+			) : (
+				<ul className="space-y-2">
+					{requestedScopes.map((scope) => {
+						const info = isMcpScope(scope) ? MCP_SCOPE_CATALOG[scope] : null
+						return (
+							<li key={scope} className="rounded-md border p-3 text-sm">
+								<div className="font-medium">{info ? info.label : scope}</div>
+								{info ? (
+									<p className="mt-0.5 text-xs text-muted-foreground">{info.description}</p>
+								) : null}
+							</li>
+						)
+					})}
+				</ul>
+			)}
+		</div>
+	)
+}
+
+async function submitOAuthConsent(options: {
+	accept: boolean
+	requestsMcpScope: boolean
+	activeOrgId: string | undefined
+	currentOrgId: string | null | undefined
+	requestedScopes: readonly string[]
+}): Promise<string | null> {
+	const { accept, requestsMcpScope, activeOrgId, currentOrgId, requestedScopes } = options
+	if (accept && requestsMcpScope && activeOrgId && activeOrgId !== currentOrgId) {
+		const setRes = await authClient.organization.setActive({ organizationId: activeOrgId })
+		if (setRes.error) return setRes.error.message ?? 'Could not select organization.'
+	}
+	const res = await authClient.oauth2.consent({
+		accept,
+		...(accept && requestedScopes.length > 0 ? { scope: requestedScopes.join(' ') } : {}),
+	})
+	if (res.error) return res.error.message ?? 'Could not complete authorization.'
+	const data = res.data as { url?: string; redirect_uri?: string } | null
+	const target = data?.url ?? data?.redirect_uri
+	if (target) window.location.href = target
+	return null
+}
+
+function useConsentContext(
+	search: { client_id?: string; scope?: string },
+	sessionOrgId: string | null | undefined,
+	selectedOrgId: string | undefined,
+) {
 	const requestedScopes = (search.scope ?? '')
 		.split(/\s+/)
 		.map((s) => s.trim())
@@ -73,51 +162,62 @@ function ConsentPage() {
 	})
 
 	const orgs = meQuery.data?.orgs ?? []
-	const initialOrgId = session.session.activeOrganizationId ?? meQuery.data?.activeOrganizationId
+	const initialOrgId = sessionOrgId ?? meQuery.data?.activeOrganizationId
 	const activeOrgId = selectedOrgId ?? initialOrgId ?? orgs[0]?.id ?? undefined
 	const activeOrg = orgs.find((o) => o.id === activeOrgId)
 	const needsOrgSelection = !initialOrgId && orgs.length > 0
 	const requestsMcpScope = requestedScopes.some((s) => s.startsWith('hare:'))
-	const isPlatformAdmin = Boolean(meQuery.data?.isPlatformAdmin)
-	const requestsAdminScope = requestedScopes.includes('hare:admin')
-	const adminBlocked = requestsAdminScope && !isPlatformAdmin
+	const adminBlocked = requestedScopes.includes('hare:admin') && !meQuery.data?.isPlatformAdmin
 	const orgMissing = requestsMcpScope && !activeOrgId
-
 	const clientName =
 		(clientQuery.data as { client_name?: string } | null)?.client_name ??
 		search.client_id ??
 		'An application'
 
+	return {
+		requestedScopes,
+		orgs,
+		activeOrgId,
+		activeOrg,
+		needsOrgSelection,
+		requestsMcpScope,
+		adminBlocked,
+		orgMissing,
+		clientName,
+	}
+}
+
+function ConsentPage() {
+	const search = Route.useSearch()
+	const { session } = Route.useRouteContext()
+	const [submitting, setSubmitting] = useState(false)
+	const [error, setError] = useState<string | null>(null)
+	const [selectedOrgId, setSelectedOrgId] = useState<string | undefined>(undefined)
+
+	const {
+		requestedScopes,
+		orgs,
+		activeOrgId,
+		activeOrg,
+		needsOrgSelection,
+		requestsMcpScope,
+		adminBlocked,
+		orgMissing,
+		clientName,
+	} = useConsentContext(search, session.session.activeOrganizationId, selectedOrgId)
+
 	async function decide(accept: boolean) {
 		setError(null)
 		setSubmitting(true)
 		try {
-			if (
-				accept &&
-				requestsMcpScope &&
-				activeOrgId &&
-				activeOrgId !== session.session.activeOrganizationId
-			) {
-				const setRes = await authClient.organization.setActive({ organizationId: activeOrgId })
-				if (setRes.error) {
-					setError(setRes.error.message ?? 'Could not select organization.')
-					return
-				}
-			}
-			const res = await authClient.oauth2.consent({
+			const err = await submitOAuthConsent({
 				accept,
-				...(accept && requestedScopes.length > 0 ? { scope: requestedScopes.join(' ') } : {}),
+				requestsMcpScope,
+				activeOrgId,
+				currentOrgId: session.session.activeOrganizationId,
+				requestedScopes,
 			})
-			if (res.error) {
-				setError(res.error.message ?? 'Could not complete authorization.')
-				return
-			}
-			const url = (res.data as { url?: string; redirect_uri?: string } | null)?.url
-			const redirectUri = (res.data as { redirect_uri?: string } | null)?.redirect_uri
-			const target = url ?? redirectUri
-			if (target) {
-				window.location.href = target
-			}
+			if (err) setError(err)
 		} catch (err) {
 			setError(err instanceof Error ? err.message : 'Could not complete authorization.')
 		} finally {
@@ -140,52 +240,14 @@ function ConsentPage() {
 					</CardDescription>
 				</CardHeader>
 				<CardContent className="space-y-4">
-					{needsOrgSelection ? (
-						<div className="space-y-1.5">
-							<Label htmlFor="consent-org">Organization</Label>
-							<Select value={activeOrgId} onValueChange={setSelectedOrgId}>
-								<SelectTrigger id="consent-org" className="w-full">
-									<SelectValue placeholder="Select an organization" />
-								</SelectTrigger>
-								<SelectContent>
-									{orgs.map((org) => (
-										<SelectItem key={org.id} value={org.id}>
-											{org.name}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						</div>
-					) : activeOrg ? (
-						<div className="rounded-md border bg-muted/50 px-3 py-2 text-sm">
-							<span className="text-muted-foreground">Organization: </span>
-							<span className="font-medium">{activeOrg.name}</span>
-						</div>
-					) : null}
-
-					<div className="space-y-2.5">
-						<p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-							Requested permissions
-						</p>
-						{requestedScopes.length === 0 ? (
-							<p className="text-sm text-muted-foreground">Basic account access</p>
-						) : (
-							<ul className="space-y-2">
-								{requestedScopes.map((scope) => {
-									const info = isMcpScope(scope) ? MCP_SCOPE_CATALOG[scope] : null
-									return (
-										<li key={scope} className="rounded-md border p-3 text-sm">
-											<div className="font-medium">{info ? info.label : scope}</div>
-											{info ? (
-												<p className="mt-0.5 text-xs text-muted-foreground">{info.description}</p>
-											) : null}
-										</li>
-									)
-								})}
-							</ul>
-						)}
-					</div>
-
+					<ConsentOrgSection
+						needsOrgSelection={needsOrgSelection}
+						orgs={orgs}
+						activeOrgId={activeOrgId}
+						activeOrg={activeOrg}
+						onSelectOrg={setSelectedOrgId}
+					/>
+					<ConsentScopeList requestedScopes={requestedScopes} />
 					{adminBlocked ? (
 						<Alert variant="destructive">
 							<ShieldAlertIcon className="size-4" />
@@ -196,7 +258,6 @@ function ConsentPage() {
 							</AlertDescription>
 						</Alert>
 					) : null}
-
 					{error ? (
 						<Alert variant="destructive">
 							<AlertDescription>{error}</AlertDescription>

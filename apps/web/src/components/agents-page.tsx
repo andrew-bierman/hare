@@ -2,19 +2,12 @@ import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
 import { BotIcon } from 'lucide-react'
-import { NewAgentDialog } from '@/components/new-agent-dialog'
 import { ImportAgentDialog } from '@/components/agent-export-import'
 import { LoadError } from '@/components/load-error'
+import { NewAgentDialog } from '@/components/new-agent-dialog'
+import { NoAgentsEmpty } from '@/components/no-agents-empty'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
-import {
-	Empty,
-	EmptyContent,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyMedia,
-	EmptyTitle,
-} from '@/components/ui/empty'
 import {
 	Item,
 	ItemActions,
@@ -27,6 +20,76 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
 import { useAgentsLive } from '@/lib/db'
+
+interface AgentRow {
+	id: string
+	name: string
+	templateId: string
+	modelId: string | null
+	status: string
+}
+
+function AgentsListBody({
+	isPending,
+	isError,
+	list,
+	agents,
+	orgId,
+	canCreate,
+	templateTitle,
+	modelLabel,
+}: {
+	isPending: boolean
+	isError: boolean
+	list: ReturnType<
+		typeof useQuery<Awaited<ReturnType<NonNullable<ReturnType<typeof agentsQuery>['queryFn']>>>>
+	>
+	agents: readonly AgentRow[]
+	orgId: string
+	canCreate: boolean
+	templateTitle: (id: string) => string
+	modelLabel: (id: string | null) => string
+}) {
+	if (isPending) {
+		return (
+			<ItemGroup>
+				<Skeleton className="h-16 w-full" />
+				<Skeleton className="h-16 w-full" />
+				<Skeleton className="h-16 w-full" />
+			</ItemGroup>
+		)
+	}
+	if (isError) {
+		return <LoadError title="Could not load agents" query={list} />
+	}
+	if (agents.length === 0) {
+		return <NoAgentsEmpty orgId={orgId} canCreate={canCreate} />
+	}
+	return (
+		<ItemGroup>
+			{agents.map((agent) => (
+				<Item key={agent.id} variant="outline" asChild>
+					<Link to="/chat/$agentId" params={{ agentId: agent.id }}>
+						<ItemMedia variant="icon">
+							<BotIcon />
+						</ItemMedia>
+						<ItemContent>
+							<ItemTitle>{agent.name}</ItemTitle>
+							<ItemDescription>
+								{templateTitle(agent.templateId)} · {modelLabel(agent.modelId)}
+							</ItemDescription>
+						</ItemContent>
+						{agent.status === 'active' ? null : (
+							<ItemActions>
+								<Badge variant="secondary">Paused</Badge>
+							</ItemActions>
+						)}
+					</Link>
+				</Item>
+			))}
+		</ItemGroup>
+	)
+}
 
 export function AgentsPage() {
 	const { session } = useRouteContext({ from: '/_app/agents' })
@@ -52,57 +115,16 @@ export function AgentsPage() {
 				) : null}
 			</SiteHeader>
 			<div className="flex flex-1 flex-col gap-4 p-4 lg:p-6">
-				{isPending ? (
-					<ItemGroup>
-						{[0, 1, 2].map((i) => (
-							<Skeleton key={i} className="h-16 w-full" />
-						))}
-					</ItemGroup>
-				) : isError ? (
-					<LoadError title="Could not load agents" query={list} />
-				) : agents.length === 0 ? (
-					<Empty className="border border-dashed">
-						<EmptyHeader>
-							<EmptyMedia variant="icon">
-								<BotIcon />
-							</EmptyMedia>
-							<EmptyTitle>No agents yet</EmptyTitle>
-							<EmptyDescription>
-								{canCreate
-									? 'Create an agent from a template to start chatting.'
-									: 'An owner or admin of this organization can create one.'}
-							</EmptyDescription>
-						</EmptyHeader>
-						{canCreate ? (
-							<EmptyContent>
-								<NewAgentDialog orgId={orgId} />
-							</EmptyContent>
-						) : null}
-					</Empty>
-				) : (
-					<ItemGroup>
-						{agents.map((agent) => (
-							<Item key={agent.id} variant="outline" asChild>
-								<Link to="/chat/$agentId" params={{ agentId: agent.id }}>
-									<ItemMedia variant="icon">
-										<BotIcon />
-									</ItemMedia>
-									<ItemContent>
-										<ItemTitle>{agent.name}</ItemTitle>
-										<ItemDescription>
-											{templateTitle(agent.templateId)} · {modelLabel(agent.modelId)}
-										</ItemDescription>
-									</ItemContent>
-									{agent.status === 'active' ? null : (
-										<ItemActions>
-											<Badge variant="secondary">Paused</Badge>
-										</ItemActions>
-									)}
-								</Link>
-							</Item>
-						))}
-					</ItemGroup>
-				)}
+				<AgentsListBody
+					isPending={isPending}
+					isError={isError}
+					list={list}
+					agents={agents}
+					orgId={orgId}
+					canCreate={canCreate}
+					templateTitle={templateTitle}
+					modelLabel={modelLabel}
+				/>
 			</div>
 		</>
 	)

@@ -11,7 +11,7 @@ import {
 	WebhookIcon,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
-import { formatUtcDateTime, useHydrated } from '@/components/local-time'
+import { formatUtcDateTime, useHydrated } from '@/lib/local-time'
 import { Badge } from '@/components/ui/badge'
 import {
 	Card,
