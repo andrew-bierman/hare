@@ -33,6 +33,14 @@ export function nextContextBlock(blocks: readonly ContextBlock[]): ContextBlock 
 	}
 }
 
+/** What the agent actually receives for the current custom context blocks. */
+export function contextBlocksEffectiveLabel(blocks: readonly ContextBlock[]): string {
+	if (blocks.length === 0) return 'Effective: no custom context blocks.'
+	const writable = blocks.filter((block) => block.writable).length
+	const readOnly = blocks.length - writable
+	return `Effective: ${blocks.length} custom context block${blocks.length === 1 ? '' : 's'} (${writable} writable, ${readOnly} read-only).`
+}
+
 /** Why a block's label is rejected before the schema does, or `null` when it is usable. */
 export function contextBlockLabelProblem(
 	blocks: readonly ContextBlock[],

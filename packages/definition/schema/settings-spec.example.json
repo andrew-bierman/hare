@@ -666,7 +666,7 @@
 				"type": "ListEditor",
 				"props": {
 					"label": "Context blocks",
-					"hint": "Extra context blocks the model can read or update. Up to 4 blocks; labels are lowercase letters, digits and underscores, and cannot be role or memory. Changes apply from the next turn.",
+					"hint": "Extra context blocks the model can read or update. Up to 4 blocks; labels are lowercase letters, digits and underscores, and cannot be role or memory. Changes apply from the next turn. Effective: no custom context blocks.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/blocks"
@@ -3389,7 +3389,7 @@
 				"type": "ListEditor",
 				"props": {
 					"label": "Key terms",
-					"hint": "Names or jargon that bias speech-to-text recognition. Up to 100 terms, 1–50 characters each. Changes apply from the next call after saving.",
+					"hint": "Names or jargon that bias speech-to-text recognition. Up to 100 terms, 1–50 characters each. Changes apply from the next call after saving. Effective: no key terms — default speech recognition.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/voice/keyterms"
@@ -3502,7 +3502,7 @@
 				"type": "Stepper",
 				"props": {
 					"label": "Connect timeout (seconds)",
-					"hint": "How long a turn waits for configured MCP servers to connect before starting. 0–15 seconds; 0 means do not wait.",
+					"hint": "How long a turn waits for configured MCP servers to connect before starting. 0–15 seconds; 0 means do not wait. Effective: 5000 ms (5 s) — turns wait up to 5 s for MCP servers to connect.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/mcp/connectTimeoutMs"
