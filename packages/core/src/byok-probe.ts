@@ -65,7 +65,7 @@ export async function probeProviderKey(
 	if (status >= 500 || (status >= 300 && status < 400)) {
 		return { status: 'unreachable', detail: `${host} answered HTTP ${status}.` }
 	}
-	if (status === 404 && options.baseUrl?.trim()) {
+	if (status === 404 && options.baseUrl?.trim() && options.provider !== 'minimax') {
 		return {
 			status: 'unreachable',
 			detail: `${host} has no model list at this base URL (HTTP 404). Check the path, e.g. a trailing /v1.`,

@@ -102,15 +102,26 @@ describe('probeProviderKey', () => {
 		).toEqual({ status: 'unreachable', detail: 'gw.acme.dev did not answer.' })
 		// A custom base URL with no model list is most likely the wrong path.
 		expect(await ask(provider(404).fetch)).toMatchObject({ status: 'unreachable' })
-		// A vendor default without a model list still answered for itself.
+		// A vendor default without a model list still answered for itself, including MiniMax with an explicit base URL.
+		for (const baseUrl of [null, 'https://api.minimax.io/v1', 'https://api-us.minimax.io/v1']) {
+			expect(
+				await probeProviderKey({
+					provider: 'minimax',
+					apiKey: KEY,
+					baseUrl,
+					fetch: provider(404).fetch,
+				}),
+			).toEqual({ status: 'valid' })
+		}
+		// MiniMax auth refusals are still reported as invalid.
 		expect(
 			await probeProviderKey({
 				provider: 'minimax',
 				apiKey: KEY,
-				baseUrl: null,
-				fetch: provider(404).fetch,
+				baseUrl: 'https://api.minimax.io/v1',
+				fetch: provider(401).fetch,
 			}),
-		).toEqual({ status: 'valid' })
+		).toMatchObject({ status: 'invalid' })
 		// Rate limited: reachable, and the key was not refused.
 		expect(await ask(provider(429).fetch)).toEqual({ status: 'valid' })
 	})
@@ -301,5 +312,32 @@ describe('listProviderModels', () => {
 			fetch: () => Promise.reject(new TypeError('down')),
 		})
 		expect(down).toEqual({ models: [], detail: 'api.openai.com did not answer.' })
+	})
+
+	it('falls back to curated MiniMax chat models when /v1/models returns 404 or empty, without masking auth errors', async () => {
+		const on404 = await list({ provider: 'minimax', baseUrl: null, status: 404 })
+		expect(on404.detail).toBeNull()
+		expect(on404.models.map((m) => m.id)).toContain('minimax/MiniMax-M4')
+		expect(on404.models.map((m) => m.id)).toContain('minimax/MiniMax-M2.5')
+
+		const onEmpty = await list({
+			provider: 'minimax',
+			baseUrl: 'https://api-us.minimax.io/v1',
+			body: { data: [] },
+		})
+		expect(onEmpty.detail).toBeNull()
+		expect(onEmpty.models.map((m) => m.id)).toContain('minimax/MiniMax-M4')
+
+		const onLive = await list({
+			provider: 'minimax',
+			baseUrl: null,
+			body: { data: [{ id: 'MiniMax-M5' }] },
+		})
+		expect(onLive.detail).toBeNull()
+		expect(onLive.models).toEqual([{ id: 'minimax/MiniMax-M5', label: 'MiniMax-M5' }])
+
+		const on401 = await list({ provider: 'minimax', baseUrl: null, status: 401 })
+		expect(on401.models).toEqual([])
+		expect(on401.detail).toContain('HTTP 401')
 	})
 })

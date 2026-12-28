@@ -336,6 +336,19 @@ const GEMINI_VOICES = [
 	'Zubenelgenubi',
 ] as const
 
+const MINIMAX_VOICES = [
+	'English_expressive_narrator',
+	'English_CalmWoman',
+	'English_Gentle-voiced_man',
+	'English_radiant_girl',
+	'English_magnetic_voiced_man',
+	'English_compelling_lady1',
+	'English_Upbeat_Woman',
+	'English_Trustworth_Man',
+	'English_ManWithDeepVoice',
+	'English_Aussie_Bloke',
+] as const
+
 const named = (id: string, speakers: readonly string[] = []): VendorModel => ({
 	id,
 	label: labelFor(id),
@@ -364,8 +377,10 @@ export const VENDOR_MODELS: Readonly<Record<VendorModelKind, readonly VendorMode
 		named('google/gemini-3.8-flash'),
 		named('google/gemini-3.5-flash-lite'),
 		named('minimax/MiniMax-M4'),
+		named('minimax/MiniMax-M4-Highspeed'),
 		named('minimax/MiniMax-M3.1-Flash'),
 		named('minimax/MiniMax-M3'),
+		named('minimax/MiniMax-M2.5'),
 	],
 	tts: [
 		named('openai/gpt-4o-mini-tts', OPENAI_VOICES),
@@ -373,6 +388,11 @@ export const VENDOR_MODELS: Readonly<Record<VendorModelKind, readonly VendorMode
 		named('openai/tts-1-hd', OPENAI_BASE_VOICES),
 		named('google/gemini-3.8-flash-tts', GEMINI_VOICES),
 		named('google/gemini-3.8-flash-lite-tts', GEMINI_VOICES),
+		named('minimax/speech-2.8-hd', MINIMAX_VOICES),
+		named('minimax/speech-2.8-turbo', MINIMAX_VOICES),
+		named('minimax/speech-2.6-hd', MINIMAX_VOICES),
+		named('minimax/speech-2.6-turbo', MINIMAX_VOICES),
+		named('minimax/speech-02-hd', MINIMAX_VOICES),
 	],
 	stt: [
 		named(GEMINI_LIVE_STT_MODEL_ID),

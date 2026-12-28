@@ -346,7 +346,7 @@ describe('model picker suggestions', () => {
 		expect(modelIdExample('stt', chatOnly)).toBe('openai/whisper-1')
 
 		const minimaxOnly = orgByok('org1', [savedKey({ provider: 'minimax' })])
-		expect(modelIdExample('tts', minimaxOnly)).toBe('openai/gpt-4o-mini-tts')
+		expect(modelIdExample('tts', minimaxOnly)).toBe('minimax/speech-2.8-hd')
 		expect(modelIdExample('stt', minimaxOnly)).toBe('openai/whisper-1')
 
 		const googleOnly = orgByok('org1', [savedKey({ provider: 'google' })])
@@ -605,7 +605,7 @@ describe('voice model pickers', () => {
 		expect(noSlash).toContain('Search models or type a custom provider/model ID...')
 		expect(noSlash).toContain('&lt;provider&gt;/&lt;model&gt;')
 		expect(noSlash).toContain('openai/gpt-4o-mini-tts')
-		expect(noSlash).toContain('OpenAI, OpenAI-compatible, or Google keys')
+		expect(noSlash).toContain('OpenAI, OpenAI-compatible, Google, or MiniMax (TTS) keys')
 		expect(noSlash).toContain('/compat')
 
 		const typedChat = renderList({
@@ -649,6 +649,12 @@ describe('voice model pickers', () => {
 		const noKey = field({ value: GEMINI_LIVE_STT_MODEL_ID })
 		expect(noKey).toContain('data-invalid="true"')
 		expect(noKey).toContain('needs an active Google key')
+		expect(field({ kind: 'tts', value: 'minimax/speech-2.8-hd', keys: ['minimax'] })).not.toContain(
+			'data-invalid="true"',
+		)
+		expect(field({ kind: 'stt', value: 'minimax/speech-2.8-hd', keys: ['minimax'] })).toContain(
+			'cannot use it for speech-to-text',
+		)
 		expect(
 			field({ kind: 'tts', value: 'anthropic/claude-opus-5-6', keys: ['anthropic'] }),
 		).toContain('cannot use it for text-to-speech')
