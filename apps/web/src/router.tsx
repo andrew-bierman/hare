@@ -3,6 +3,7 @@ import { createRouter } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import { ErrorPage, NotFoundPage, PendingPage } from './components/route-fallbacks'
 import { installStaleDeployListeners, isUpdatePending, reloadApp } from './lib/app-version-client'
+import { attachOfflineQueryPersistence } from './lib/db'
 import { routeTree } from './routeTree.gen'
 
 if (typeof window !== 'undefined') {
@@ -26,6 +27,7 @@ export function getRouter() {
 	// the server rendered (no hydration mismatch) and the loaders' prefetches are not refetched.
 	setupRouterSsrQueryIntegration({ router, queryClient })
 	if (typeof window !== 'undefined') {
+		attachOfflineQueryPersistence(queryClient)
 		// Once a newer deploy is known, turn the next navigation into a full document load so the
 		// browser fetches the new bundle and never hits a stale chunk or server-function ID.
 		router.subscribe('onBeforeNavigate', ({ toLocation, hrefChanged }) => {
