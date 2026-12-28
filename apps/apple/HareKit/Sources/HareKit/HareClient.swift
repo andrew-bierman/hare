@@ -856,7 +856,7 @@ public actor StubHareClient: HareClient {
 		let toolNames = toolFlags.compactMap { pair in
 			tools?[pair.0]?.bool == true ? pair.1 : nil
 		}
-		let mcpServers = (definition["mcp"]?["servers"]?.array ?? []).compactMap { server in
+		let mcpServers = (definition["mcp"]?["servers"]?.array ?? []).compactMap { server -> AgentImportPreviewSummary.McpServer? in
 			guard let name = server["name"]?.string, let url = server["url"]?.string else { return nil }
 			return AgentImportPreviewSummary.McpServer(
 				name: name, url: url, approval: server["approval"]?.string ?? "auto")
