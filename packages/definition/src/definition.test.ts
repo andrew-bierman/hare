@@ -13,6 +13,7 @@ import {
 	capabilitiesOf,
 	effectiveEffort,
 	effectiveFallbackEffort,
+	hareSettingsResponse,
 	hareSettingsResponseJsonSchema,
 	isModelId,
 	LockedOverrideError,
@@ -70,6 +71,7 @@ describe('AgentDefinitionV1', () => {
 			tts: { model: '@cf/deepgram/aura-1', speaker: 'asteria' },
 			turnInstructions: VOICE_TURN_INSTRUCTIONS,
 		})
+		expect(def.voice.live.vad.interruptOnSpeech).toBe(false)
 		expect(def.mcp.servers).toEqual([])
 		expect(def.subAgents).toEqual({
 			agents: [],
@@ -84,6 +86,40 @@ describe('AgentDefinitionV1', () => {
 		})
 		expect(effectiveEventCeilingUsd(def.limits)).toBe(10)
 		expect(def.timezone).toBe('UTC')
+	})
+
+	it('defaults live barge-in off and accepts explicit opt-in', () => {
+		expect(parseDefinition(minimal).voice.live.vad.interruptOnSpeech).toBe(false)
+		expect(
+			parseDefinition({ ...minimal, voice: { live: { vad: { interruptOnSpeech: true } } } }).voice
+				.live.vad.interruptOnSpeech,
+		).toBe(true)
+	})
+
+	it('defaults voiceInterruptOnSpeech to false for older settings responses', () => {
+		const parsed = hareSettingsResponse.parse({
+			models: [],
+			catalog: {
+				source: 'seed',
+				fetchedAt: 0,
+				lastError: null,
+				lastAttemptAt: null,
+			},
+			ttsModels: [],
+			sttModels: [],
+			agent: {
+				id: 'ag_1',
+				versionId: 'ver_1',
+				versionNumber: 1,
+				model: '@cf/google/gemma-4-26b-a4b-it',
+				fallbackModel: '@cf/google/gemma-4-26b-a4b-it',
+				effort: 'provider-default',
+				fallbackEffort: 'provider-default',
+				requestTimeoutMs: 120_000,
+				messageConcurrency: 'queue',
+			},
+		})
+		expect(parsed.agent?.voiceInterruptOnSpeech).toBe(false)
 	})
 
 	it('keeps defaults inside a partially stored section', () => {
