@@ -153,4 +153,11 @@ describe('attachment file helpers', () => {
 		expect(formatAttachmentSize(1536)).toBe('1.5 KB')
 		expect(formatAttachmentSize(2 * 1024 * 1024)).toBe('2 MB')
 	})
+
+	it('formats a size that rounds up to the next unit in that unit', () => {
+		expect(formatAttachmentSize(1024 * 1024 - 1)).toBe('1 MB')
+		expect(formatAttachmentSize(1024 * 1024 - 600)).toBe('1023 KB')
+		expect(formatAttachmentSize(1024 * 1024)).toBe('1 MB')
+		expect(formatAttachmentSize(-1)).toBe('0 B')
+	})
 })

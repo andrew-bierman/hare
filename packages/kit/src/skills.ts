@@ -107,6 +107,16 @@ export function parseSkillInvocation(text: string): ParsedSkillInvocation | null
 	}
 }
 
+/** One line of free text, so a title or description with a newline cannot add lines of its own. */
+function oneLine(value: string): string {
+	return value.replace(/\s+/g, ' ').trim()
+}
+
+/** Escapes a value for a double-quoted attribute of the invoked-skill envelope. */
+function escapeAttribute(value: string): string {
+	return value.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`)
+}
+
 /** Formats active skills concisely for the agent's system prompt; returns `''` when none exist. */
 export function formatSkillsPromptSection(
 	skills: readonly SkillSummary[],
@@ -118,7 +128,9 @@ export function formatSkillsPromptSection(
 	const lines = [
 		'## Saved skills',
 		'Reusable markdown workflows saved for this agent (users can trigger them with `/slug`, or you can read one with `list_skills` when relevant):',
-		...shown.map((skill) => `- \`/${skill.slug}\` (${skill.title}): ${skill.description}`),
+		...shown.map(
+			(skill) => `- \`/${skill.slug}\` (${oneLine(skill.title)}): ${oneLine(skill.description)}`,
+		),
 	]
 	if (skills.length > shown.length) {
 		lines.push(
@@ -137,9 +149,11 @@ export function formatInvokedSkillPrompt(options: { skill: SkillDetail; args: st
 	const requestLine = args
 		? `User request for /${skill.slug}: ${args}`
 		: `Run the /${skill.slug} skill now.`
+	// A title or body that spells the markup would end the envelope early, or read as attributes of its own.
+	const body = skill.body.trim().replace(/<(?=\/\s*invoked_skill)/gi, '<\\')
 	return [
-		`<invoked_skill slug="${skill.slug}" title="${skill.title}">`,
-		skill.body.trim(),
+		`<invoked_skill slug="${escapeAttribute(skill.slug)}" title="${escapeAttribute(skill.title)}">`,
+		body,
 		'</invoked_skill>',
 		'',
 		requestLine,

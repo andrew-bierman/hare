@@ -24,6 +24,7 @@ export interface ToolOutputSlice {
 	matchCount?: number
 	hasMore: boolean
 	nextOffset?: number
+	/** 1-based line the next page starts at; a search page whose first match was cut resumes after that line. */
 	nextStartLine?: number
 	content: string
 }

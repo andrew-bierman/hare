@@ -215,6 +215,67 @@ describe('readToolOutputSlice', () => {
 		expect(found.content).toBe('25: L25: value-25')
 		expect(found.hasMore).toBe(false)
 	})
+
+	it('pages past a first match too long for the page instead of repeating it', () => {
+		const longFirst: ToolOutputRecord = {
+			...record,
+			body: `${'a'.repeat(200)} match\nplain\nmatch her\ntail`,
+			totalChars: 200 + 6 + 6 + 10 + 5,
+			totalLines: 4,
+		}
+		const page1 = readToolOutputSlice({ record: longFirst, query: 'match', limit: 20 })
+		expect(page1.mode).toBe('search')
+		expect(page1.content).toBe(`1: ${'a'.repeat(17)}`)
+		expect(page1.matchCount).toBe(1)
+		expect(page1.hasMore).toBe(true)
+		expect(page1.nextStartLine).toBe(2)
+
+		const page2 = readToolOutputSlice({
+			record: longFirst,
+			query: 'match',
+			startLine: page1.nextStartLine,
+			limit: 20,
+		})
+		expect(page2.content).toBe('3: match her')
+		expect(page2.hasMore).toBe(false)
+		expect(page2.nextStartLine).toBeUndefined()
+	})
+
+	it('reports no further search page when the only match is cut short', () => {
+		const longLast: ToolOutputRecord = {
+			...record,
+			body: `plain\n${'a'.repeat(100)} match`,
+			totalChars: 112,
+			totalLines: 2,
+		}
+		const found = readToolOutputSlice({ record: longLast, query: 'match', limit: 10 })
+		expect(found.content).toBe(`2: ${'a'.repeat(7)}`)
+		expect(found.matchCount).toBe(1)
+		expect(found.hasMore).toBe(false)
+		expect(found.nextStartLine).toBeUndefined()
+	})
+
+	it('resumes a search at the first match that did not fit the page', () => {
+		const twoMatches: ToolOutputRecord = {
+			...record,
+			body: 'match one\nskip\nmatch two',
+			totalChars: 26,
+			totalLines: 3,
+		}
+		const page1 = readToolOutputSlice({ record: twoMatches, query: 'match', limit: 12 })
+		expect(page1.content).toBe('1: match one')
+		expect(page1.hasMore).toBe(true)
+		expect(page1.nextStartLine).toBe(3)
+
+		const page2 = readToolOutputSlice({
+			record: twoMatches,
+			query: 'match',
+			startLine: page1.nextStartLine,
+			limit: 12,
+		})
+		expect(page2.content).toBe('3: match two')
+		expect(page2.hasMore).toBe(false)
+	})
 })
 
 describe('sqlToolOutputVault', () => {
