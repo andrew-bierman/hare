@@ -68,7 +68,8 @@ export async function gatewayCostsByOrg(options: {
 	const accounts = body.data?.viewer?.accounts
 	// An account the token cannot see comes back as no accounts at all, which is not the same as no traffic:
 	// read as zero gateway cost, it would mark every org that spent anything as drifting.
-	if (!accounts?.length) throw new Error('GraphQL: the analytics account is not visible to this token')
+	if (!accounts?.length)
+		throw new Error('GraphQL: the analytics account is not visible to this token')
 	const costs = new Map<string, number>()
 	for (const group of accounts[0]?.aiGatewayRequestsAdaptiveGroups ?? []) {
 		const org = group.dimensions?.org

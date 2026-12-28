@@ -262,7 +262,9 @@ export function parseOpenAIServerFrame(data: string | ArrayBuffer): OpenAILiveEv
 					{
 						type: 'error',
 						message:
-							typeof cause.message === 'string' ? cause.message : 'The OpenAI Realtime response failed',
+							typeof cause.message === 'string'
+								? cause.message
+								: 'The OpenAI Realtime response failed',
 						...(typeof cause.code === 'string' ? { code: cause.code } : {}),
 					},
 				]

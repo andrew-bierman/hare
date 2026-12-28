@@ -324,7 +324,12 @@ describe('openai-live protocol', () => {
 				JSON.stringify({ type: 'response.done', response: { status: 'failed' } }),
 			),
 		).toEqual([{ type: 'error', message: 'The OpenAI Realtime response failed' }])
-		const endings = [{ status: 'cancelled' }, { status: 'completed' }, { status: 'incomplete' }, undefined]
+		const endings = [
+			{ status: 'cancelled' },
+			{ status: 'completed' },
+			{ status: 'incomplete' },
+			undefined,
+		]
 		for (const response of endings) {
 			expect(parseOpenAIServerFrame(JSON.stringify({ type: 'response.done', response }))).toEqual([
 				{ type: 'turn-end' },

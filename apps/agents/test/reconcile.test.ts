@@ -45,7 +45,7 @@ describe('gatewayCostsByOrg', () => {
 				]),
 			),
 		})
-		expect([...result ?? []]).toEqual([
+		expect([...(result ?? [])]).toEqual([
 			['org-1', estimateToMicroUsd(1.75)],
 			['org-2', estimateToMicroUsd(4)],
 		])
