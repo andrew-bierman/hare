@@ -272,4 +272,43 @@ final class ChatAgentUITests: XCTestCase {
 			finalMessage.waitForExistence(timeout: 8) && finalMessage.isHittable,
 			"Tapping Jump to bottom should return to the newest message")
 	}
+
+	/// Flicking up from the bottom of a long thread must stay scrolled up after deceleration settles.
+	@MainActor
+	func testLongThreadAllowsScrollingUpWithoutSnappingBack() throws {
+		let app = launchSignedInApp(
+			extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+
+		let finalMessage = app.staticTexts["Final message at the very bottom of the thread."].firstMatch
+		XCTAssertTrue(
+			finalMessage.waitForExistence(timeout: 10) && finalMessage.isHittable,
+			"Long thread should open at the bottom before scrolling up")
+
+		let thread = app.scrollViews.firstMatch
+		XCTAssertTrue(thread.waitForExistence(timeout: 5), "Chat transcript ScrollView should exist")
+
+		// Flick up from the bottom (default velocity exercises tracking -> interacting -> decelerating).
+		thread.swipeDown(velocity: .default)
+		thread.swipeDown(velocity: .fast)
+
+		let jumpToBottom = app.buttons["Jump to bottom"]
+		XCTAssertTrue(
+			jumpToBottom.waitForExistence(timeout: 8),
+			"Scrolling up should reveal Jump to bottom")
+
+		// Wait past deceleration and any deferred MainActor tasks to confirm no snap-back occurs.
+		RunLoop.current.run(until: Date().addingTimeInterval(2.0))
+
+		XCTAssertFalse(
+			finalMessage.exists && finalMessage.isHittable,
+			"Scrolling up must not snap back to the bottom message after deceleration settles")
+		XCTAssertTrue(
+			jumpToBottom.exists,
+			"Jump to bottom should remain visible while the reader stays scrolled up")
+	}
 }
