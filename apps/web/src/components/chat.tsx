@@ -140,6 +140,8 @@ import {
 import { ElicitationPrompts } from '@/components/elicitation-prompts'
 import { McpConnectionsNotice } from '@/components/mcp-connections'
 import { PausedCodeRun } from '@/components/paused-code-run'
+import { PostTurnErrorsNotice } from '@/components/post-turn-errors'
+import { ThreadSearchTrigger } from '@/components/thread-search-dialog'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -589,6 +591,7 @@ export function Chat({
 				<ConversationScrollButton />
 			</Conversation>
 			<ElicitationPrompts />
+			<PostTurnErrorsNotice />
 			<div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pb-4">
 				{queuedMessages.length > 0 && (
 					<Queue>
@@ -756,6 +759,7 @@ export function Chat({
 					<PromptInputFooter className="justify-between">
 						<PromptInputTools>
 							<ComposerAttachButton disabled={isUploading} />
+							<ThreadSearchTrigger agentName={agentName} disabled={!connected} />
 							{contextWindow !== null && contextWindow > 0 && (
 								<Context
 									usedTokens={estimatedTokens}

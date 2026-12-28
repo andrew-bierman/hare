@@ -43,6 +43,8 @@ export interface HareChatCallables {
 	>
 	getMemory(): Promise<string>
 	setMemory(text: string): Promise<string>
+	getPostTurnErrors(limit?: number): Promise<PostTurnErrorRow[]>
+	searchHistory(query: string, limit?: number): Promise<HistorySearchMatch[]>
 	readToolOutput(input: {
 		id: string
 		offset?: number
@@ -91,6 +93,24 @@ export interface PendingCodeAction {
 	connector: string
 	method: string
 	args: unknown
+}
+
+/** Background post-turn task categories recorded by HareChat. */
+export type PostTurnErrorKind = 'compaction' | 'push' | 'hook'
+
+/** One persisted or broadcast background failure from `HareChat.getPostTurnErrors`. */
+export interface PostTurnErrorRow {
+	kind: PostTurnErrorKind
+	message: string
+	createdAt: number
+}
+
+/** One full-text match returned by `HareChat.searchHistory`. */
+export interface HistorySearchMatch {
+	id: string
+	role: string
+	createdAt: number | null
+	snippet: string
 }
 
 /** One recurring scheduled task as stored on the agent's Durable Object. */
