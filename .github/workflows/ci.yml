@@ -211,11 +211,16 @@ jobs:
         run: bun run test
 
   e2e-hare-web:
-    name: E2E (hare-web)
+    name: E2E (hare-web ${{ matrix.shard }}/4)
     needs: [changes]
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
+    strategy:
+      # `Test Status` gates on all 4 shards, and one failing shard should not cancel the others.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
       WRANGLER_SEND_METRICS: false
     steps:
@@ -258,13 +263,13 @@ jobs:
             echo "GITHUB_CLIENT_SECRET=ci-e2e-not-a-real-secret"
           } > .dev.vars
 
-      - name: Run E2E tests
+      - name: Run E2E tests (shard ${{ matrix.shard }}/4)
         working-directory: apps/web
-        run: bunx playwright test
+        run: bunx playwright test --shard=${{ matrix.shard }}/4
 
-      # The landing page again with sign-up open (the dev server restarts with the flag).
+      # The landing page again with sign-up open (the dev server restarts with the flag); run once on shard 1.
       - name: Run landing E2E with HARE_LAUNCHED=true
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.shard == 1 }}
         working-directory: apps/web
         env:
           HARE_LAUNCHED: 'true'
@@ -274,7 +279,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: playwright-report
+          name: playwright-report-shard-${{ matrix.shard }}
           path: apps/web/playwright-report/
           retention-days: 14
 
@@ -282,7 +287,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-traces
+          name: playwright-traces-shard-${{ matrix.shard }}
           path: apps/web/test-results/
           retention-days: 7
 
