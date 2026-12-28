@@ -281,7 +281,9 @@ describe('listMcpCatalogOp', () => {
 			{ q: 'github', limit: 10 },
 		)
 
-		const githubEntries = result.entries.filter((e) => e.url.includes('api.githubcopilot.com'))
+		const githubEntries = result.entries.filter(
+			(e) => new URL(e.url).hostname === 'api.githubcopilot.com',
+		)
 		expect(githubEntries).toHaveLength(1)
 		expect(githubEntries[0]?.source).toBe('curated')
 	})

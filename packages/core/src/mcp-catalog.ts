@@ -283,6 +283,12 @@ async function fetchRegistryServers(options: {
 	}
 }
 
+function normalizeUrlKey(raw: string): string {
+	let end = raw.length
+	while (end > 0 && raw.charCodeAt(end - 1) === 47) end--
+	return (end === raw.length ? raw : raw.slice(0, end)).toLowerCase()
+}
+
 export const listMcpCatalogOp = defineOperation({
 	name: 'listMcpCatalog',
 	summary: 'Browse free remote MCP servers from the Official MCP Registry and curated defaults',
@@ -323,7 +329,6 @@ export const listMcpCatalogOp = defineOperation({
 		}
 
 		// Merge curated first, then registry entries deduplicated by normalized URL and id.
-		const normalizeUrlKey = (raw: string) => raw.replace(/\/+$/, '').toLowerCase()
 		const seenUrls = new Set(curatedMatches.map((e) => normalizeUrlKey(e.url)))
 		const seenIds = new Set(curatedMatches.map((e) => e.id))
 		const merged: McpCatalogEntry[] = [...curatedMatches]
