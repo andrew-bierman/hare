@@ -5,22 +5,16 @@ import {
 } from '../src/lib/chat-announcements'
 
 describe('formatCompletedReplyAnnouncement', () => {
-	it('normalizes whitespace and prefixes the agent name', () => {
+	it('announces the agent name and word count without duplicating message text', () => {
 		expect(formatCompletedReplyAnnouncement('Planner', '  Hello\n\nworld  ')).toBe(
-			'Planner: Hello world',
+			'Planner replied (2 words).',
 		)
+		expect(formatCompletedReplyAnnouncement('Planner', 'Done')).toBe('Planner replied (1 word).')
 	})
 
 	it('falls back to a short status when a reply has no text', () => {
 		expect(formatCompletedReplyAnnouncement('Planner', '   ')).toBe('Planner replied.')
-	})
-
-	it('truncates long replies to a concise excerpt', () => {
-		const long = 'a'.repeat(300)
-		const formatted = formatCompletedReplyAnnouncement('Hare', long)
-		expect(formatted.startsWith('Hare: ')).toBe(true)
-		expect(formatted.endsWith('…')).toBe(true)
-		expect(formatted.length).toBeLessThanOrEqual('Hare: '.length + 240)
+		expect(formatCompletedReplyAnnouncement('  ', '')).toBe('Agent replied.')
 	})
 })
 
@@ -41,7 +35,7 @@ describe('deriveNextChatAnnouncement', () => {
 			shownError: undefined,
 			agentName: 'Planner',
 		})
-		expect(completed.announcement).toBe('Planner: Final answer')
+		expect(completed.announcement).toBe('Planner replied (2 words).')
 	})
 
 	it('does not announce pre-existing history on initial load', () => {
@@ -57,7 +51,7 @@ describe('deriveNextChatAnnouncement', () => {
 		expect(res.announcement).toBeNull()
 	})
 
-	it('announces new visible errors once without repeating', () => {
+	it('announces new visible errors once without duplicating the error text', () => {
 		const first = deriveNextChatAnnouncement(
 			{ streamingReplyId: null, shownError: undefined },
 			{
@@ -67,7 +61,7 @@ describe('deriveNextChatAnnouncement', () => {
 				agentName: 'Planner',
 			},
 		)
-		expect(first.announcement).toBe('Error: Rate limited')
+		expect(first.announcement).toBe('Planner hit an error.')
 
 		const same = deriveNextChatAnnouncement(first.state, {
 			streamingReplyId: null,
