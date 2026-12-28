@@ -260,8 +260,9 @@ final class ChatAgentUITests: XCTestCase {
 		// Dragging up lets the reader inspect older messages and reveals Jump to bottom.
 		let thread = app.scrollViews.firstMatch
 		XCTAssertTrue(thread.waitForExistence(timeout: 5), "Chat transcript ScrollView should exist")
-		thread.swipeDown(velocity: .fast)
-		thread.swipeDown(velocity: .fast)
+		flickTranscriptUp(in: app, velocity: .fast)
+		RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+		flickTranscriptUp(in: app, velocity: .fast)
 
 		let jumpToBottom = app.buttons["Jump to bottom"]
 		XCTAssertTrue(
@@ -293,8 +294,9 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(thread.waitForExistence(timeout: 5), "Chat transcript ScrollView should exist")
 
 		// Flick up from the bottom (default velocity exercises tracking -> interacting -> decelerating).
-		thread.swipeDown(velocity: .default)
-		thread.swipeDown(velocity: .fast)
+		flickTranscriptUp(in: app, velocity: .default)
+		RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+		flickTranscriptUp(in: app, velocity: .fast)
 
 		let jumpToBottom = app.buttons["Jump to bottom"]
 		XCTAssertTrue(
@@ -310,5 +312,14 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(
 			jumpToBottom.exists,
 			"Jump to bottom should remain visible while the reader stays scrolled up")
+	}
+
+	/// Flicks up through the transcript using window-relative coordinates so back-to-back drags
+	/// do not re-query the decelerating ScrollView accessibility tree and hit XCTest's UI-query timeout.
+	@MainActor
+	private func flickTranscriptUp(in app: XCUIApplication, velocity: XCUIGestureVelocity) {
+		let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+		let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+		start.press(forDuration: 0.02, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: 0)
 	}
 }
