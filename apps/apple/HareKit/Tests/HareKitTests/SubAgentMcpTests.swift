@@ -86,7 +86,7 @@ struct SubAgentMcpTests {
 		#expect(decoded.servers.count == 4)
 		#expect(decoded.servers.first?.signInURL?.absoluteString == "https://login.example.com/linear")
 		#expect(decoded.serversNeedingAction.map(\.name) == ["linear", "sentry", "legacy"])
-		#expect(decoded.serversNeedingAction.allSatisfy(\.needsAction))
+		#expect(decoded.serversNeedingAction.allSatisfy { $0.needsAction })
 	}
 
 	@Test func getSubAgentMcpStatusLoadsOnConnectAndReconnect() async throws {
