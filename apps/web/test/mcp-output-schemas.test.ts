@@ -17,7 +17,12 @@ import {
 	type Principal,
 } from '@hare/core'
 import { createDb } from '@hare/data'
-import { oauthClient, oauthConsent } from '@hare/data/auth-schema'
+import {
+	member as memberTable,
+	oauthClient,
+	oauthConsent,
+	user as userTable,
+} from '@hare/data/auth-schema'
 import { ledgerEntries, modelCatalog, orgBilling, reconcileRuns } from '@hare/data/schema'
 import type { WorkflowRunSummary, WorkflowRunView } from '@hare/definition'
 import { generatePushSubscriptionKeys } from '@hare/kit'
@@ -469,6 +474,43 @@ describe('MCP output schemas', () => {
 			.parse(samples.get('createInviteLink')).id
 		await sample('revokeInvite', { invitationId }, organizationId)
 		await sample('acceptInvite', { invitationId: secondInvitationId })
+		const now = new Date()
+		await db.insert(userTable).values([
+			{
+				id: 'schema_member_user',
+				name: 'Schema Member',
+				email: 'schema-member@example.com',
+				emailVerified: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+			{
+				id: 'schema_second_owner_user',
+				name: 'Schema Second Owner',
+				email: 'schema-second-owner@example.com',
+				emailVerified: true,
+				createdAt: now,
+				updatedAt: now,
+			},
+		])
+		await db.insert(memberTable).values([
+			{
+				id: 'member_schema_1',
+				organizationId,
+				userId: 'schema_member_user',
+				role: 'member',
+				createdAt: now,
+			},
+			{
+				id: 'member_schema_owner',
+				organizationId,
+				userId: 'schema_second_owner_user',
+				role: 'owner',
+				createdAt: now,
+			},
+		])
+		await sample('changeMemberRole', { memberId: 'member_schema_1', role: 'admin' }, organizationId)
+		await sample('removeMember', { memberId: 'member_schema_1' }, organizationId)
 
 		// Usage & platform admin.
 		await db.insert(ledgerEntries).values([
@@ -541,6 +583,9 @@ describe('MCP output schemas', () => {
 			organizationId,
 		)
 		await sample('createLiveSession', { agentId })
+
+		// Leave last among org-scoped samples because it removes the principal from the test org.
+		await sample('leaveOrganization', undefined, organizationId)
 
 		// Account deletion is excluded from `/mcp`; sample it last because it deletes the user.
 		await sample('deleteAccount')

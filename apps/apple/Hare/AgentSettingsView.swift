@@ -151,7 +151,7 @@ struct AgentSettingsView: View {
 			Button("Skills", systemImage: "sparkles") { showsSkills = true }
 			Button("Your Memory", systemImage: "brain") { showsMemory = true }
 			if session?.mcpServers.isEmpty == false {
-				Button("Connected Apps", systemImage: "powerplug") { showsConnectedApps = true }
+				Button("MCP Apps", systemImage: "powerplug") { showsConnectedApps = true }
 			}
 			if canManage {
 				Button {

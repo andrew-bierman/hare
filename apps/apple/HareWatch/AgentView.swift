@@ -10,9 +10,9 @@ struct AgentView: View {
 	var body: some View {
 		Group {
 			if agent.status == .suspended {
-				// The server refuses a suspended agent's thread too, so there is nothing to connect to.
+				// The server refuses a paused agent's thread too, so there is nothing to connect to.
 				ContentUnavailableView(
-					"Suspended", systemImage: "pause.circle",
+					"Paused", systemImage: "pause.circle",
 					description: Text("This agent can't take messages.")
 				)
 			} else if let session {

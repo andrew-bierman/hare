@@ -28,6 +28,9 @@ public final class SpecSettingsModel {
 	/// Bumped by the render model's state store, so `isDirty` re-evaluates as the form is edited.
 	private var revision = 0
 	@ObservationIgnored private var subscription: StateSubscription?
+	/// Live models listed by the org's active BYOK providers for the chat model pickers.
+	@ObservationIgnored private var liveModels: [OrgProviderModelsResponse.ProviderModel] = []
+	private static let liveChatModelPickerIDs = ["model.id", "model.fallbackId"]
 
 	private let client: any HareClient
 	private let orgID: Org.ID
@@ -98,8 +101,40 @@ public final class SpecSettingsModel {
 		loadError = nil
 		do {
 			apply(try await client.settingsSpec(orgId: orgID, agentId: agentID))
+			let live = await fetchLiveProviderModels()
+			guard live != liveModels else { return }
+			liveModels = live
+			guard let current = response else { return }
+			let edited: HareKit.JSONValue? = isDirty ? draft : nil
+			apply(current)
+			if let edited, let value: JSONRenderCore.JSONValue = Self.convert(edited) {
+				renderModel?.store.set("/definition", value)
+			}
 		} catch {
 			loadError = error.localizedDescription
+		}
+	}
+
+	private func fetchLiveProviderModels() async -> [OrgProviderModelsResponse.ProviderModel] {
+		guard let keys = try? await client.providerKeys(orgId: orgID) else { return [] }
+		let providers = Set(keys.filter { $0.status == .active }.map(\.provider)).sorted()
+		guard !providers.isEmpty else { return [] }
+		let client = self.client
+		let orgID = self.orgID
+		return await withTaskGroup(
+			of: (provider: String, models: [OrgProviderModelsResponse.ProviderModel]).self
+		) { group in
+			for provider in providers {
+				group.addTask {
+					let models = (try? await client.providerModels(orgId: orgID, provider: provider))?.models ?? []
+					return (provider, models)
+				}
+			}
+			var byProvider: [String: [OrgProviderModelsResponse.ProviderModel]] = [:]
+			for await result in group {
+				byProvider[result.provider] = result.models
+			}
+			return providers.flatMap { byProvider[$0] ?? [] }
 		}
 	}
 
@@ -128,7 +163,9 @@ public final class SpecSettingsModel {
 	}
 
 	private func apply(_ response: SettingsSpecResponse) {
-		guard let spec: Spec = Self.convert(SettingsArrangement.arrange(response.spec)) else {
+		let arranged = Self.injectingLiveModels(
+			liveModels, into: SettingsArrangement.arrange(response.spec))
+		guard let spec: Spec = Self.convert(arranged) else {
 			loadError = "The settings layout couldn't be read."
 			return
 		}
@@ -140,6 +177,26 @@ public final class SpecSettingsModel {
 		renderModel = model
 		saved = draft
 		revision += 1
+	}
+
+	/// Adds live BYOK provider models beside the static spec options in the chat model pickers.
+	private static func injectingLiveModels(
+		_ liveModels: [OrgProviderModelsResponse.ProviderModel], into spec: HareKit.JSONValue
+	) -> HareKit.JSONValue {
+		guard !liveModels.isEmpty, var elements = spec["elements"]?.object else { return spec }
+		for id in liveChatModelPickerIDs {
+			guard var element = elements[id],
+				var props = element["props"]?.object,
+				let staticOptions = props["options"]?.array
+			else { continue }
+			props["options"] = .array(
+				ProviderModelMerge.merge(live: liveModels, staticSpec: staticOptions))
+			element["props"] = .object(props)
+			elements[id] = element
+		}
+		var updated = spec
+		updated["elements"] = .object(elements)
+		return updated
 	}
 
 	/// Between HareKit's and json-render's JSON types (and `Spec`), through their shared encoding.

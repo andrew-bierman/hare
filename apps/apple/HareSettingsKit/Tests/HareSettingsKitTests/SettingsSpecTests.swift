@@ -110,6 +110,81 @@ struct SettingsSpecTests {
 		#expect(!model.canSave)
 	}
 
+	/// Live models from the org's active BYOK keys join the chat pickers, after the static spec
+	/// options and without duplicating them. Speech pickers keep their static catalog options.
+	@Test func liveProviderModelsJoinChatModelPickers() async throws {
+		let live = [
+			OrgProviderModelsResponse.ProviderModel(id: "openai/gpt-6.3-astra", label: "GPT Astra Listed"),
+			OrgProviderModelsResponse.ProviderModel(id: "openai/gpt-live", label: "GPT Live"),
+			OrgProviderModelsResponse.ProviderModel(id: "openai/gpt-live", label: "GPT Live Duplicate"),
+		]
+		let keys = [
+			OrgProviderKey(id: "key_openai", organizationId: "org_personal", provider: "openai", last4: "1234"),
+			OrgProviderKey(
+				id: "key_anthropic", organizationId: "org_personal", provider: "anthropic", last4: "5678",
+				status: .revoked),
+		]
+		let client = SpecClient(
+			response: try example(), providerKeys: keys, modelsByProvider: ["openai": live])
+		let model = await loaded(client)
+		#expect(model.loadError == nil)
+		let spec = try #require(model.renderModel?.spec)
+		for id in ["model.id", "model.fallbackId"] {
+			let rawOptions: [HareKit.JSONValue] = try #require(
+				SpecSettingsModel.convert(spec.elements[id]?.props["options"]))
+			let options = ProviderModelMerge.options(fromSpec: rawOptions)
+			let astra = options.filter { $0.id == "openai/gpt-6.3-astra" }
+			#expect(astra.count == 1, "\(id) should keep one static entry")
+			#expect(astra.first?.label == "gpt-6.3-astra", "\(id) should keep the static label")
+			let liveOption = try #require(options.first { $0.id == "openai/gpt-live" }, "\(id)")
+			#expect(liveOption.label == "GPT Live")
+			#expect(liveOption.detail == "openai/gpt-live")
+			#expect(options.filter { $0.id == "openai/gpt-live" }.count == 1, "\(id) should dedupe live models")
+		}
+		#expect(await client.requestedProviders == ["openai"], "revoked keys should not be queried")
+		for id in ["voice.tts.model", "voice.stt.model", "voice.live.model"] {
+			let values = (spec.elements[id]?.props["options"]?.arrayValue ?? [])
+				.compactMap { $0.objectValue?["value"]?.stringValue }
+			#expect(!values.contains("openai/gpt-live"), "\(id) should keep static speech options")
+		}
+	}
+
+	/// Saving and reloading the spec keeps the live models in the pickers.
+	@Test func liveProviderModelsSurviveSave() async throws {
+		let live = [OrgProviderModelsResponse.ProviderModel(id: "openai/gpt-live", label: "GPT Live")]
+		let keys = [
+			OrgProviderKey(id: "key_openai", organizationId: "org_personal", provider: "openai", last4: "1234")
+		]
+		let client = SpecClient(
+			response: try example(), providerKeys: keys, modelsByProvider: ["openai": live])
+		let model = await loaded(client)
+		model.renderModel?.store.set("/definition/name", .string("Renamed"))
+		await model.save()
+		#expect(model.saveError == nil)
+		#expect(model.versionNumber == 2)
+		#expect(model.draft["name"]?.string == "Renamed")
+		let spec = try #require(model.renderModel?.spec)
+		let rawOptions: [HareKit.JSONValue] = try #require(
+			SpecSettingsModel.convert(spec.elements["model.id"]?.props["options"]))
+		let options = ProviderModelMerge.options(fromSpec: rawOptions)
+		#expect(options.contains { $0.id == "openai/gpt-live" })
+	}
+
+	/// A failed live model lookup never blocks the settings form or its static options.
+	@Test func failedProviderModelsKeepStaticOptions() async throws {
+		let keys = [
+			OrgProviderKey(id: "key_openai", organizationId: "org_personal", provider: "openai", last4: "1234")
+		]
+		let client = SpecClient(response: try example(), providerKeys: keys, failProviderModels: true)
+		let model = await loaded(client)
+		#expect(model.loadError == nil)
+		let spec = try #require(model.renderModel?.spec)
+		let rawOptions: [HareKit.JSONValue] = SpecSettingsModel.convert(spec.elements["model.id"]?.props["options"]) ?? []
+		let values = ProviderModelMerge.options(fromSpec: rawOptions).map(\.id)
+		#expect(values.contains("openai/gpt-6.3-astra"))
+		#expect(!values.contains("openai/gpt-live"))
+	}
+
 	@Test func theStubSpecRendersWithAFallbackForUnknownTypes() async throws {
 		let model = SpecSettingsModel(client: StubHareClient(signedIn: true), orgID: "org_personal", agentID: "agent_assistant")
 		await model.load()
@@ -123,11 +198,24 @@ struct SettingsSpecTests {
 private actor SpecClient: HareClient {
 	let response: SettingsSpecResponse
 	let refuse: Bool
+	let storedProviderKeys: [OrgProviderKey]
+	let modelsByProvider: [String: [OrgProviderModelsResponse.ProviderModel]]
+	let failProviderModels: Bool
 	private(set) var saved: HareKit.JSONValue?
+	private(set) var requestedProviders: [String] = []
 
-	init(response: SettingsSpecResponse, refuse: Bool = false) {
+	init(
+		response: SettingsSpecResponse,
+		refuse: Bool = false,
+		providerKeys: [OrgProviderKey] = [],
+		modelsByProvider: [String: [OrgProviderModelsResponse.ProviderModel]] = [:],
+		failProviderModels: Bool = false
+	) {
 		self.response = response
 		self.refuse = refuse
+		self.storedProviderKeys = providerKeys
+		self.modelsByProvider = modelsByProvider
+		self.failProviderModels = failProviderModels
 	}
 
 	func hasSession() async -> Bool { true }
@@ -156,5 +244,17 @@ private actor SpecClient: HareClient {
 		if refuse { throw APIError.server(status: 400, error: "BAD_REQUEST", message: "Model @cf/x/y is not offered.") }
 		saved = definition
 		return SaveVersionResponse(versionId: "v2", versionNumber: 2)
+	}
+
+	func providerKeys(orgId: Org.ID) async throws -> [OrgProviderKey] {
+		storedProviderKeys
+	}
+
+	func providerModels(orgId: Org.ID, provider: String) async throws -> OrgProviderModelsResponse {
+		requestedProviders.append(provider)
+		if failProviderModels {
+			throw APIError.server(status: 502, error: "UPSTREAM", message: "List failed.")
+		}
+		return OrgProviderModelsResponse(models: modelsByProvider[provider] ?? [])
 	}
 }

@@ -217,8 +217,14 @@ public actor APIClient: HareClient {
 		try await get(Activity.self, "orgs/\(escape(orgId))/activity?days=\(days)")
 	}
 
+	/// The canonical connect-token endpoint is scoped by agent alone: `POST /api/v1/agents/:agentId/connect-token`.
+	/// `orgId` is kept for source compatibility and is no longer part of the request.
 	public func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken {
-		try await call(ConnectToken.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/connect-token", method: "POST")
+		try await connectToken(agentId: agentId)
+	}
+
+	public func connectToken(agentId: Agent.ID) async throws -> ConnectToken {
+		try await call(ConnectToken.self, "agents/\(escape(agentId))/connect-token", method: "POST")
 	}
 
 	/// A fresh connect token per call, so every reconnect presents a live one.
@@ -421,6 +427,39 @@ public actor APIClient: HareClient {
 	public func revokeInvite(orgId: Org.ID, invitationId: String) async throws -> RevokedInviteResponse {
 		try await call(
 			RevokedInviteResponse.self, "orgs/\(escape(orgId))/invites/\(escape(invitationId))", method: "DELETE")
+	}
+
+	/// `PATCH /api/v1/orgs/:orgId/members/:memberId` with `{role}`.
+	public func changeMemberRole(
+		orgId: Org.ID, memberId: String, role: OrgRole
+	) async throws -> UpdatedMemberRoleResponse {
+		try await call(
+			UpdatedMemberRoleResponse.self,
+			"orgs/\(escape(orgId))/members/\(escape(memberId))",
+			method: "PATCH",
+			body: try JSONEncoder().encode(ChangeMemberRoleBody(role: role)))
+	}
+
+	/// `DELETE /api/v1/orgs/:orgId/members/:memberId`.
+	public func removeMember(orgId: Org.ID, memberId: String) async throws -> RemovedMemberResponse {
+		do {
+			return try await call(
+				RemovedMemberResponse.self,
+				"orgs/\(escape(orgId))/members/\(escape(memberId))",
+				method: "DELETE")
+		} catch APIError.server(let status, let code, let message)
+			where code == "YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER"
+				|| message == "YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER"
+		{
+			throw APIError.server(
+				status: status, error: code, message: "Only another owner can remove an owner.")
+		}
+	}
+
+	/// `POST /api/v1/orgs/:orgId/leave`.
+	public func leaveOrganization(orgId: Org.ID) async throws -> LeaveOrganizationResponse {
+		try await call(
+			LeaveOrganizationResponse.self, "orgs/\(escape(orgId))/leave", method: "POST")
 	}
 
 	// MARK: - Usage & Ledger

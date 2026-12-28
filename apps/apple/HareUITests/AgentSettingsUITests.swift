@@ -127,8 +127,8 @@ final class AgentSettingsUITests: XCTestCase {
 		let needYou = app.navigationBars["Assistant"].buttons["3 Connected Apps Need You"]
 		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The toolbar should count the servers that need the member")
 		needYou.tap()
-		let connectedApps = app.navigationBars["Connected Apps"]
-		XCTAssertTrue(connectedApps.waitForExistence(timeout: 10), "The toolbar button should open Connected Apps")
+		let connectedApps = app.navigationBars["MCP Apps"]
+		XCTAssertTrue(connectedApps.waitForExistence(timeout: 10), "The toolbar button should open MCP Apps")
 
 		let restart = app.buttons["mcpServer.github.restart"]
 		XCTAssertTrue(restart.exists, "A ready server should offer Restart")
@@ -158,8 +158,8 @@ final class AgentSettingsUITests: XCTestCase {
 		openAgentSettings(for: "Assistant", in: app)
 		assertNoConnectedAppsBanner(in: app)
 		app.navigationBars["Assistant Settings"].buttons["More"].tap()
-		menuItemLabeled("Connected Apps", in: app).tap()
-		XCTAssertTrue(app.navigationBars["Connected Apps"].waitForExistence(timeout: 8))
+		menuItemLabeled("MCP Apps", in: app).tap()
+		XCTAssertTrue(app.navigationBars["MCP Apps"].waitForExistence(timeout: 8))
 		let restart = app.buttons["mcpServer.github.restart"]
 		XCTAssertTrue(restart.waitForExistence(timeout: 8))
 		restart.tap()

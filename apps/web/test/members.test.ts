@@ -2,12 +2,15 @@ import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import {
 	acceptInviteOp,
+	changeMemberRoleOp,
 	createInviteLinkOp,
 	getInviteInfo,
 	invoke,
+	leaveOrganizationOp,
 	listMembersAndInvitesOp,
 	OperationError,
 	type Principal,
+	removeMemberOp,
 	revokeInviteOp,
 } from '@hare/core'
 import type { OrgRole } from '@hare/core/schemas'
@@ -366,6 +369,308 @@ describe('members and invites operations', () => {
 		})
 		expect(clearCookieRes.status).toBe(200)
 		expect(clearCookieRes.headers.get('set-cookie')).toContain('Max-Age=0')
+	})
+})
+
+async function memberRow(organizationId: string, userId: string) {
+	const [row] = await db
+		.select()
+		.from(memberTable)
+		.where(and(eq(memberTable.organizationId, organizationId), eq(memberTable.userId, userId)))
+	if (!row) throw new Error('member row missing')
+	return row
+}
+
+function httpSend(person: { headers: Headers }, method: string, path: string, body?: unknown) {
+	const headers = new Headers(person.headers)
+	headers.set('origin', BASE)
+	if (body !== undefined) headers.set('content-type', 'application/json')
+	return exports.default.fetch(
+		new Request(`${BASE}${path}`, {
+			method,
+			headers,
+			body: body === undefined ? undefined : JSON.stringify(body),
+		}),
+	)
+}
+
+describe('member role, removal, and leave operations', () => {
+	it('lets owners and managers change roles without touching owners or themselves', async () => {
+		const o = await owner('m-role-owner@example.com')
+		const admin = await addOrgMember(o.organizationId, 'm-role-admin@example.com', 'admin')
+		const plain = await addOrgMember(o.organizationId, 'm-role-plain@example.com', 'member')
+		const outsider = await signUp('m-role-outsider@example.com')
+		const ownerRow = await memberRow(o.organizationId, o.user.id)
+		const adminRow = await memberRow(o.organizationId, admin.user.id)
+		const plainRow = await memberRow(o.organizationId, plain.user.id)
+
+		await expectErrorStatus(
+			invoke(
+				changeMemberRoleOp,
+				{ db },
+				plain.principal,
+				{ memberId: adminRow.id, role: 'member' },
+				o.organizationId,
+			),
+			'FORBIDDEN',
+		)
+		await expectErrorStatus(
+			invoke(
+				changeMemberRoleOp,
+				{ db },
+				asPrincipal(outsider.user),
+				{ memberId: plainRow.id, role: 'admin' },
+				o.organizationId,
+			),
+			'FORBIDDEN',
+		)
+		expect(
+			await invoke(
+				changeMemberRoleOp,
+				{ db },
+				admin.principal,
+				{ memberId: plainRow.id, role: 'admin' },
+				o.organizationId,
+			),
+		).toEqual({ id: plainRow.id, role: 'admin' })
+		expect(
+			await invoke(
+				changeMemberRoleOp,
+				{ db },
+				admin.principal,
+				{ memberId: plainRow.id, role: 'member' },
+				o.organizationId,
+			),
+		).toEqual({ id: plainRow.id, role: 'member' })
+		await expectErrorStatus(
+			invoke(
+				changeMemberRoleOp,
+				{ db },
+				admin.principal,
+				{ memberId: plainRow.id, role: 'owner' },
+				o.organizationId,
+			),
+			'FORBIDDEN',
+		)
+		await expectErrorStatus(
+			invoke(
+				changeMemberRoleOp,
+				{ db },
+				admin.principal,
+				{ memberId: ownerRow.id, role: 'admin' },
+				o.organizationId,
+			),
+			'FORBIDDEN',
+		)
+		await expectErrorStatus(
+			invoke(
+				changeMemberRoleOp,
+				{ db },
+				o.principal,
+				{ memberId: ownerRow.id, role: 'member' },
+				o.organizationId,
+			),
+			'FORBIDDEN',
+		)
+		expect(
+			await invoke(
+				changeMemberRoleOp,
+				{ db },
+				o.principal,
+				{ memberId: plainRow.id, role: 'owner' },
+				o.organizationId,
+			),
+		).toEqual({ id: plainRow.id, role: 'owner' })
+		expect(
+			await invoke(
+				changeMemberRoleOp,
+				{ db },
+				o.principal,
+				{ memberId: plainRow.id, role: 'admin' },
+				o.organizationId,
+			),
+		).toEqual({ id: plainRow.id, role: 'admin' })
+		await expectErrorStatus(
+			invoke(
+				changeMemberRoleOp,
+				{ db },
+				o.principal,
+				{ memberId: 'missing-member', role: 'admin' },
+				o.organizationId,
+			),
+			'NOT_FOUND',
+		)
+		// Another organization's member id is not visible through this org.
+		const other = await owner('m-role-other@example.com')
+		const otherRow = await memberRow(other.organizationId, other.user.id)
+		await expectErrorStatus(
+			invoke(
+				changeMemberRoleOp,
+				{ db },
+				o.principal,
+				{ memberId: otherRow.id, role: 'admin' },
+				o.organizationId,
+			),
+			'NOT_FOUND',
+		)
+	})
+
+	it('removes non-owners and rejects managers removing owners with the Apple mapping message', async () => {
+		const o = await owner('m-remove-owner@example.com')
+		const admin = await addOrgMember(o.organizationId, 'm-remove-admin@example.com', 'admin')
+		const plain = await addOrgMember(o.organizationId, 'm-remove-plain@example.com', 'member')
+		const secondOwner = await addOrgMember(o.organizationId, 'm-remove-owner2@example.com', 'admin')
+		const ownerRow = await memberRow(o.organizationId, o.user.id)
+		const adminRow = await memberRow(o.organizationId, admin.user.id)
+		const plainRow = await memberRow(o.organizationId, plain.user.id)
+		const secondOwnerRow = await memberRow(o.organizationId, secondOwner.user.id)
+
+		await expectErrorStatus(
+			invoke(removeMemberOp, { db }, plain.principal, { memberId: adminRow.id }, o.organizationId),
+			'FORBIDDEN',
+		)
+		await expect(
+			invoke(removeMemberOp, { db }, admin.principal, { memberId: ownerRow.id }, o.organizationId),
+		).rejects.toMatchObject({
+			status: 'FORBIDDEN',
+			message: 'Only another owner can remove an owner.',
+		})
+		await expectErrorStatus(
+			invoke(removeMemberOp, { db }, o.principal, { memberId: ownerRow.id }, o.organizationId),
+			'FORBIDDEN',
+		)
+		expect(
+			await invoke(
+				removeMemberOp,
+				{ db },
+				admin.principal,
+				{ memberId: plainRow.id },
+				o.organizationId,
+			),
+		).toEqual({ id: plainRow.id })
+		expect(await db.select().from(memberTable).where(eq(memberTable.id, plainRow.id))).toHaveLength(
+			0,
+		)
+		// The owner can remove an admin, and another owner once one exists.
+		expect(
+			await invoke(
+				removeMemberOp,
+				{ db },
+				o.principal,
+				{ memberId: adminRow.id },
+				o.organizationId,
+			),
+		).toEqual({ id: adminRow.id })
+		expect(
+			await invoke(
+				changeMemberRoleOp,
+				{ db },
+				o.principal,
+				{ memberId: secondOwnerRow.id, role: 'owner' },
+				o.organizationId,
+			),
+		).toEqual({ id: secondOwnerRow.id, role: 'owner' })
+		expect(
+			await invoke(
+				removeMemberOp,
+				{ db },
+				o.principal,
+				{ memberId: secondOwnerRow.id },
+				o.organizationId,
+			),
+		).toEqual({ id: secondOwnerRow.id })
+	})
+
+	it('lets members leave and protects the only owner', async () => {
+		const o = await owner('m-leave-owner@example.com')
+		const admin = await addOrgMember(o.organizationId, 'm-leave-admin@example.com', 'admin')
+		const plain = await addOrgMember(o.organizationId, 'm-leave-plain@example.com', 'member')
+		const outsider = await signUp('m-leave-outsider@example.com')
+		const plainRow = await memberRow(o.organizationId, plain.user.id)
+		const adminRow = await memberRow(o.organizationId, admin.user.id)
+
+		expect(
+			await invoke(leaveOrganizationOp, { db }, plain.principal, undefined, o.organizationId),
+		).toEqual({ organizationId: o.organizationId })
+		expect(await db.select().from(memberTable).where(eq(memberTable.id, plainRow.id))).toHaveLength(
+			0,
+		)
+		await expect(
+			invoke(leaveOrganizationOp, { db }, o.principal, undefined, o.organizationId),
+		).rejects.toMatchObject({
+			status: 'FORBIDDEN',
+			message: 'You cannot leave the organization as the only owner.',
+		})
+		await expectErrorStatus(
+			invoke(leaveOrganizationOp, { db }, asPrincipal(outsider.user), undefined, o.organizationId),
+			'FORBIDDEN',
+		)
+		// Promote the admin, then the original owner can leave.
+		expect(
+			await invoke(
+				changeMemberRoleOp,
+				{ db },
+				o.principal,
+				{ memberId: adminRow.id, role: 'owner' },
+				o.organizationId,
+			),
+		).toEqual({ id: adminRow.id, role: 'owner' })
+		expect(
+			await invoke(leaveOrganizationOp, { db }, o.principal, undefined, o.organizationId),
+		).toEqual({ organizationId: o.organizationId })
+		await expectErrorStatus(
+			invoke(listMembersAndInvitesOp, { db }, o.principal, undefined, o.organizationId),
+			'FORBIDDEN',
+		)
+		expect(
+			(
+				await invoke(listMembersAndInvitesOp, { db }, admin.principal, undefined, o.organizationId)
+			).members.map((m) => m.userId),
+		).toEqual([admin.user.id])
+	})
+
+	it('serves People routes over /api/v1 with bearer-compatible cookie auth', async () => {
+		const o = await owner('m-http-members-owner@example.com')
+		const admin = await addOrgMember(o.organizationId, 'm-http-members-admin@example.com', 'admin')
+		const plain = await addOrgMember(o.organizationId, 'm-http-members-plain@example.com', 'member')
+		const adminRow = await memberRow(o.organizationId, admin.user.id)
+		const plainRow = await memberRow(o.organizationId, plain.user.id)
+
+		const denied = await httpSend(
+			plain,
+			'DELETE',
+			`/api/v1/orgs/${o.organizationId}/members/${adminRow.id}`,
+		)
+		expect(denied.status).toBe(403)
+		expect(await denied.json()).toMatchObject({ error: 'FORBIDDEN' })
+
+		const changed = await httpSend(
+			o,
+			'PATCH',
+			`/api/v1/orgs/${o.organizationId}/members/${plainRow.id}`,
+			{ role: 'admin' },
+		)
+		expect(changed.status).toBe(200)
+		expect(await changed.json()).toEqual({ id: plainRow.id, role: 'admin' })
+
+		const removed = await httpSend(
+			o,
+			'DELETE',
+			`/api/v1/orgs/${o.organizationId}/members/${plainRow.id}`,
+		)
+		expect(removed.status).toBe(200)
+		expect(await removed.json()).toEqual({ id: plainRow.id })
+
+		const soleOwner = await httpSend(o, 'POST', `/api/v1/orgs/${o.organizationId}/leave`)
+		expect(soleOwner.status).toBe(403)
+		expect(await soleOwner.json()).toMatchObject({
+			error: 'FORBIDDEN',
+			message: 'You cannot leave the organization as the only owner.',
+		})
+
+		const left = await httpSend(admin, 'POST', `/api/v1/orgs/${o.organizationId}/leave`)
+		expect(left.status).toBe(200)
+		expect(await left.json()).toEqual({ organizationId: o.organizationId })
 	})
 })
 

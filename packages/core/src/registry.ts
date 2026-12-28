@@ -22,8 +22,11 @@ import {
 } from './mcp-secrets'
 import {
 	acceptInviteOp,
+	changeMemberRoleOp,
 	createInviteLinkOp,
+	leaveOrganizationOp,
 	listMembersAndInvitesOp,
+	removeMemberOp,
 	revokeInviteOp,
 } from './members'
 import { createLiveSessionOp } from './live-session'
@@ -134,6 +137,9 @@ export const operations: readonly Operation[] = [
 	importAgentOp,
 	// Members & invites
 	listMembersAndInvitesOp,
+	changeMemberRoleOp,
+	removeMemberOp,
+	leaveOrganizationOp,
 	createInviteLinkOp,
 	revokeInviteOp,
 	acceptInviteOp,

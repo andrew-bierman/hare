@@ -69,8 +69,8 @@ final class AdaptiveLayoutUITests: XCTestCase {
 		let needYou = app.navigationBars["Assistant"].buttons["3 Connected Apps Need You"]
 		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The toolbar should count the servers that need the member")
 		needYou.tap()
-		let connectedApps = app.navigationBars["Connected Apps"]
-		XCTAssertTrue(connectedApps.waitForExistence(timeout: 10), "The toolbar button should open Connected Apps")
+		let connectedApps = app.navigationBars["MCP Apps"]
+		XCTAssertTrue(connectedApps.waitForExistence(timeout: 10), "The toolbar button should open MCP Apps")
 
 		let restart = app.buttons["mcpServer.github.restart"]
 		XCTAssertTrue(restart.waitForExistence(timeout: 8), "A ready server should offer Restart")

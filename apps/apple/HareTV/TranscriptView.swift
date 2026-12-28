@@ -54,8 +54,8 @@ struct TranscriptView: View {
 	@ViewBuilder private var placeholder: some View {
 		if agent.status == .suspended {
 			ContentUnavailableView(
-				"Suspended", systemImage: "pause.circle",
-				description: Text("\(agent.name) is suspended, so its conversation isn't available.")
+				"Paused", systemImage: "pause.circle",
+				description: Text("\(agent.name) is paused, so its conversation isn't available.")
 			)
 		} else if case .unreachable(let reason)? = session?.runState {
 			ContentUnavailableView("Can't Reach Agent", systemImage: "wifi.exclamationmark", description: Text(reason))

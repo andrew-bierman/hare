@@ -33,10 +33,14 @@ import {
 } from './files'
 import {
 	acceptInviteOp,
+	ChangeMemberRoleBody,
+	changeMemberRoleOp,
 	createInviteLinkOp,
 	getInviteInfo,
 	InviteInfoOutput,
+	leaveOrganizationOp,
 	listMembersAndInvitesOp,
+	removeMemberOp,
 	revokeInviteOp,
 } from './members'
 import { getMcpConnectionsOp } from './mcp'
@@ -172,6 +176,7 @@ function opRoute<
 				fileId?: string
 				serverName?: string
 				provider?: string
+				memberId?: string
 				invitationId?: string
 				consentId?: string
 				runId?: string
@@ -442,6 +447,19 @@ export function createApi(deps: ApiDeps) {
 	const previewImport = opRoute(deps, previewImportOp, { hasBody: true })
 	const importAgent = opRoute(deps, importAgentOp, { hasBody: true })
 	const listMembers = opRoute(deps, listMembersAndInvitesOp, { hasBody: false })
+	const changeMemberRole = opRoute(deps, changeMemberRoleOp, {
+		hasBody: true,
+		bodySchema: ChangeMemberRoleBody,
+		input: (params, body) => ({
+			memberId: params.memberId,
+			...(body && typeof body === 'object' ? body : {}),
+		}),
+	})
+	const removeMember = opRoute(deps, removeMemberOp, {
+		hasBody: false,
+		input: (params) => ({ memberId: params.memberId }),
+	})
+	const leaveOrganization = opRoute(deps, leaveOrganizationOp, { hasBody: false })
 	const createInvite = opRoute(deps, createInviteLinkOp, { hasBody: false })
 	const revokeInvite = opRoute(deps, revokeInviteOp, {
 		hasBody: false,
@@ -794,6 +812,9 @@ export function createApi(deps: ApiDeps) {
 		.post('/orgs/:orgId/agents/import/preview', previewImport.handler, previewImport.hook)
 		.post('/orgs/:orgId/agents/import', importAgent.handler, importAgent.hook)
 		.get('/orgs/:orgId/members', listMembers.handler, listMembers.hook)
+		.patch('/orgs/:orgId/members/:memberId', changeMemberRole.handler, changeMemberRole.hook)
+		.delete('/orgs/:orgId/members/:memberId', removeMember.handler, removeMember.hook)
+		.post('/orgs/:orgId/leave', leaveOrganization.handler, leaveOrganization.hook)
 		.get('/orgs/:orgId/activity', activity.handler, activity.hook)
 		.get('/orgs/:orgId/usage', usageSummary.handler, usageSummary.hook)
 		.patch('/orgs/:orgId/usage/timezone', setOrgTimezone.handler, setOrgTimezone.hook)

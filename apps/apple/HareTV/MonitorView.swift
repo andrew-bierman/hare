@@ -166,7 +166,7 @@ private struct AgentCard: View {
 					if isActive {
 						RunStateLabel(state: state)
 					} else {
-						Label("Suspended", systemImage: "pause.circle")
+						Label("Paused", systemImage: "pause.circle")
 							.foregroundStyle(.secondary)
 					}
 				}
