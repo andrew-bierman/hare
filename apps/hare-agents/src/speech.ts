@@ -3,7 +3,7 @@
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
 import type { SpeechModelV4, TranscriptionModelV4 } from '@ai-sdk/provider'
-import { byokSpeechApi } from '@hare/definition'
+import { byokSpeechApi, cloudflareGatewayHeaders } from '@hare/definition'
 import type {
 	Transcriber,
 	TranscriberSession,
@@ -11,7 +11,12 @@ import type {
 	TTSProvider,
 } from 'agents/voice'
 import { VoiceProviderError } from 'agents/voice/errors'
-import { type OwnKeyLeg, vendorClientSettings, vendorModelId } from './byok'
+import {
+	DEFAULT_MINIMAX_BASE_URL,
+	type OwnKeyLeg,
+	vendorClientSettings,
+	vendorModelId,
+} from './byok'
 
 interface ByokSpeechOptions {
 	/** `<provider>/<model>`, as the definition stores it. */
@@ -21,38 +26,123 @@ interface ByokSpeechOptions {
 	fetch?: typeof fetch
 }
 
+/** Decodes a MiniMax hex-encoded audio string into raw bytes, or throws on malformed hex. */
+function decodeHexAudio(hex: string): Uint8Array {
+	if (hex.length === 0) return new Uint8Array(0)
+	if (hex.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hex)) {
+		throw new Error('Malformed MiniMax hex audio payload')
+	}
+	const bytes = new Uint8Array(hex.length / 2)
+	for (let i = 0; i < bytes.length; i++) {
+		bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16)
+	}
+	return bytes
+}
+
+interface MiniMaxT2AResponse {
+	data?: { audio?: unknown } | null
+	base_resp?: { status_code?: unknown } | null
+}
+
+/** Synthesizes speech via MiniMax's native `POST /v1/t2a_v2` endpoint. */
+async function synthesizeMiniMax(options: {
+	modelId: string
+	speaker: string
+	text: string
+	leg: OwnKeyLeg
+	fetch?: typeof fetch
+	signal?: AbortSignal
+}): Promise<Uint8Array> {
+	const base = (options.leg.baseUrl?.trim() || DEFAULT_MINIMAX_BASE_URL).replace(/\/+$/, '')
+	const send = options.fetch ?? ((input, init) => fetch(input, init))
+	const headers: Record<string, string> = {
+		'content-type': 'application/json',
+		...(options.leg.apiKey && { authorization: `Bearer ${options.leg.apiKey}` }),
+		...cloudflareGatewayHeaders({
+			baseUrl: options.leg.baseUrl,
+			gatewayToken: options.leg.gatewayToken,
+		}),
+	}
+	const response = await send(`${base}/t2a_v2`, {
+		method: 'POST',
+		headers,
+		signal: options.signal,
+		body: JSON.stringify({
+			model: options.modelId,
+			text: options.text,
+			stream: false,
+			voice_setting: {
+				voice_id: options.speaker,
+				speed: 1,
+				vol: 1,
+				pitch: 0,
+			},
+			audio_setting: {
+				sample_rate: 32_000,
+				bitrate: 128_000,
+				format: 'mp3',
+				channel: 1,
+			},
+			output_format: 'hex',
+		}),
+	})
+	if (!response.ok) {
+		await response.body?.cancel().catch(() => {})
+		throw Object.assign(new Error('MiniMax TTS HTTP error'), { statusCode: response.status })
+	}
+	const payload = (await response.json()) as MiniMaxT2AResponse
+	const code = payload.base_resp?.status_code
+	if (typeof code === 'number' && code !== 0) {
+		// 1004 / 2049 indicate MiniMax authentication/key rejection.
+		const statusCode = code === 1004 || code === 2049 ? 401 : undefined
+		throw Object.assign(new Error('MiniMax TTS API error'), statusCode ? { statusCode } : {})
+	}
+	const hex = payload.data?.audio
+	if (hex === undefined || hex === null || hex === '') return new Uint8Array(0)
+	if (typeof hex !== 'string') throw new Error('Unexpected MiniMax audio payload')
+	return decodeHexAudio(hex)
+}
+
 /** Text-to-speech on the organization's own key. */
 export class ByokTTS implements TTSProvider {
-	readonly #model: SpeechModelV4
-	readonly #speaker: string
+	readonly #synthesize: (text: string, signal?: AbortSignal) => Promise<Uint8Array>
 	readonly #label: string
 
 	constructor(options: ByokSpeechOptions & { speaker: string }) {
-		const { modelId, leg } = options
+		const { modelId, leg, speaker } = options
 		const id = vendorModelId(modelId)
+		const generate = (model: SpeechModelV4) => async (text: string, signal?: AbortSignal) => {
+			const { audio } = await model.doGenerate({
+				text,
+				voice: speaker,
+				abortSignal: signal,
+			})
+			return typeof audio === 'string'
+				? Uint8Array.from(atob(audio), (c) => c.charCodeAt(0))
+				: audio
+		}
 		switch (byokSpeechApi({ kind: 'tts', modelId, baseUrl: leg.baseUrl })) {
 			case 'openai':
-				this.#model = createOpenAI(vendorClientSettings(options)).speech(id)
+				this.#synthesize = generate(createOpenAI(vendorClientSettings(options)).speech(id))
 				break
 			case 'google':
-				this.#model = createGoogleGenerativeAI(vendorClientSettings(options)).speech(id)
+				this.#synthesize = generate(
+					createGoogleGenerativeAI(vendorClientSettings(options)).speech(id),
+				)
+				break
+			case 'minimax':
+				this.#synthesize = (text, signal) =>
+					synthesizeMiniMax({ modelId: id, speaker, text, leg, fetch: options.fetch, signal })
 				break
 			default:
 				throw new VoiceProviderError(`${modelId} cannot be used for text-to-speech`)
 		}
-		this.#speaker = options.speaker
 		this.#label = `Text-to-speech with ${modelId}`
 	}
 
 	async synthesize(text: string, signal?: AbortSignal): Promise<ArrayBuffer | null> {
 		try {
-			const { audio } = await this.#model.doGenerate({
-				text,
-				voice: this.#speaker,
-				abortSignal: signal,
-			})
-			const bytes =
-				typeof audio === 'string' ? Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)) : audio
+			const bytes = await this.#synthesize(text, signal)
 			return bytes.byteLength > 0 ? new Uint8Array(bytes).buffer : null
 		} catch (error) {
 			if (signal?.aborted) throw error
