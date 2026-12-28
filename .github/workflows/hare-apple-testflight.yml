@@ -115,10 +115,22 @@ jobs:
       scheme: Hare
       export_options_plist: apps/hare-apple/ExportOptions-AppStore.plist
       team_id: 666HGMV2LU
-      runner: macos-26
-      pre_archive_cmd: >-
-        sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.build_number }};/'
-        apps/hare-apple/Hare.xcodeproj/project.pbxproj
+      runner: xcode-27
+      pre_archive_cmd: |
+        set -euo pipefail
+        LATEST_XCODE_27="$(ls -d /Applications/Xcode_27*.app/Contents/Developer 2>/dev/null | sort -V | tail -n 1 || true)"
+        if [ -n "$LATEST_XCODE_27" ]; then
+          export DEVELOPER_DIR="$LATEST_XCODE_27"
+          echo "DEVELOPER_DIR=$LATEST_XCODE_27" >> "$GITHUB_ENV"
+        fi
+        SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+        SDK_MAJOR="${SDK_VERSION%%.*}"
+        echo "Archiving Hare iOS with DEVELOPER_DIR=${DEVELOPER_DIR:-$(xcode-select -p)} (iOS SDK $SDK_VERSION)"
+        if ! [[ "$SDK_MAJOR" =~ ^[0-9]+$ ]] || [ "$SDK_MAJOR" -lt 27 ]; then
+          echo "::error::Refusing to archive iOS TestFlight build with iOS SDK $SDK_VERSION (requires >= 27 for iPhone Duo support)."
+          exit 1
+        fi
+        sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.build_number }};/' apps/hare-apple/Hare.xcodeproj/project.pbxproj
     secrets: inherit
 
   macos:

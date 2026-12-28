@@ -68,6 +68,7 @@ struct ChatView: View {
 					session: session, agent: agent, aiConsentAcknowledged: aiConsentAcknowledged,
 					onReviewConsent: { showsAIConsent = true }
 				)
+				.id(agent.id)
 			} else if noOrganization {
 				ContentUnavailableView(
 					"No Organization Selected", systemImage: "building.2",
@@ -144,6 +145,7 @@ private struct AIDataSharingConsentSheet: View {
 }
 
 private struct ChatThread: View {
+	private static let bottomAnchorID = "hare-chat-bottom-anchor"
 	@Bindable var session: ChatSession
 	let agent: Agent
 	let aiConsentAcknowledged: Bool
@@ -153,8 +155,7 @@ private struct ChatThread: View {
 	@State private var showsElicitations = false
 	@State private var speechReader = SpeechReader()
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
-	@State private var following = true
-	@State private var isNearBottom = true
+	@State private var scrollPolicy = ChatScrollPolicy()
 	@State private var scrollPosition = ScrollPosition(idType: String.self)
 	private var agentName: String { agent.name }
 
@@ -183,209 +184,259 @@ private struct ChatThread: View {
 		}
 	}
 
+	private func scrollToBottomWithoutAnimation(_ action: () -> Void) {
+		var transaction = Transaction()
+		transaction.disablesAnimations = true
+		withTransaction(transaction, action)
+	}
+
 	var body: some View {
 		let shown = session.shown
 		let latestID = session.latestID
 		let failedID = session.failedMessageID
-		ScrollView {
-			LazyVStack(spacing: 12) {
-				if session.hasOlder, !shown.isEmpty {
-					Button {
-						Task { await session.loadOlder() }
-					} label: {
-						if session.isLoadingOlder {
-							HStack(spacing: 6) {
-								ProgressView().controlSize(.small)
-								Text("Loading Earlier Messages…")
+		// Concrete opaque container so `.safeAreaInset` (Composer), `.toolbar`, and `.sheet` stay
+		// attached to a stable host view and never flash the underlying window when `shown` updates.
+		ZStack {
+			if shown.isEmpty {
+				Color.clear
+					.frame(maxWidth: .infinity, maxHeight: .infinity)
+					.overlay {
+						if !aiConsentAcknowledged {
+							ContentUnavailableView {
+								Label("Chat and Voice Are Off", systemImage: "hand.raised")
+							} description: {
+								Text("Agree to AI data sharing to send messages or start calls.")
+							} actions: {
+								Button("Review", action: onReviewConsent)
 							}
-						} else {
-							Text("Load Earlier Messages")
+						} else if !session.isBusy, let error = session.errorText {
+							// With no message there is nothing to retry.
+							ContentUnavailableView(
+								"The Reply Failed", systemImage: "exclamationmark.triangle",
+								description: Text("\(error)\nType a message below to try again.")
+							)
+						} else if session.status == .connected, session.hasThread, !session.isBusy {
+							ContentUnavailableView(
+								"Start Talking to \(agentName)", systemImage: "bubble.left.and.text.bubble.right",
+								description: Text("Type a message below.")
+							)
+						} else if session.status != .connected, let error = session.connectionError {
+							ContentUnavailableView(
+								"Can't Reach the Agent", systemImage: "wifi.exclamationmark",
+								description: Text("\(error)\nRetrying…")
+							)
+						} else if !session.isBusy {
+							ProgressView(session.status == .connected ? "Loading Thread…" : "Connecting…")
+								.padding()
+								.frame(maxWidth: .infinity, maxHeight: .infinity)
 						}
 					}
-					.buttonStyle(.borderless)
-					.font(.caption)
-					.foregroundStyle(.secondary)
-					.disabled(session.isLoadingOlder)
-					.padding(.top, 8)
-					.onAppear {
-						if session.hasThread, !session.isLoadingOlder {
-							Task { await session.loadOlder() }
-						}
-					}
-				} else if !shown.isEmpty {
-					Text("Start of the conversation")
-						.font(.caption)
-						.foregroundStyle(.secondary)
-						.padding(.top, 8)
-				}
-				if let error = session.historyError {
-					Label(error, systemImage: "exclamationmark.triangle")
-						.font(.caption)
-						.foregroundStyle(.secondary)
-				}
-
-				ForEach(shown) { message in
-					MessageRow(
-						message: message,
-						time: session.times[message.id],
-						queued: session.queuedIDs.contains(message.id),
-						streaming: session.streaming?.id == message.id,
-						failure: message.id == failedID ? session.errorText : nil,
-						retry: message.id == latestID
-							? RetryAction(isEnabled: session.canRetry && aiConsentAcknowledged) { Task { await session.retry() } }
-							: nil,
-						speechReader: speechReader,
-						onCancel: { Task { try? await session.cancelQueued(message.id) } },
-						onReport: { try await model.reportMessage(conversationId: agent.id, messageId: message.id) }
-					)
-					.id(message.id)
-				}
-
-				if let notice = session.notice {
-					Label(notice, systemImage: "exclamationmark.circle")
-						.font(.callout)
-						.foregroundStyle(.secondary)
-						.frame(maxWidth: .infinity, alignment: .leading)
-				}
-				if let firstPrompt = session.elicitations.first {
-					HStack(spacing: 10) {
-						Label {
-							VStack(alignment: .leading, spacing: 2) {
-								Text("\(firstPrompt.server) is asking")
-									.font(.subheadline.weight(.medium))
-								Text(firstPrompt.message)
+			} else {
+				// Mount the ScrollView only once messages exist so `.defaultScrollAnchor(.bottom, for: .initialOffset)`
+				// starts LazyVStack layout from the bottom message instead of burning initial offset on an empty list.
+				ScrollViewReader { proxy in
+					ScrollView {
+						LazyVStack(spacing: 12) {
+							if session.hasOlder {
+								Button {
+									Task { await session.loadOlder() }
+								} label: {
+									if session.isLoadingOlder {
+										HStack(spacing: 6) {
+											ProgressView().controlSize(.small)
+											Text("Loading Earlier Messages…")
+										}
+									} else {
+										Text("Load Earlier Messages")
+									}
+								}
+								.buttonStyle(.borderless)
+								.font(.caption)
+								.foregroundStyle(.secondary)
+								.disabled(session.isLoadingOlder)
+								.padding(.top, 8)
+								.onAppear {
+									if session.hasThread, !session.isLoadingOlder, scrollPolicy.shouldAutoLoadOlder {
+										Task { await session.loadOlder() }
+									}
+								}
+							} else {
+								Text("Start of the conversation")
 									.font(.caption)
 									.foregroundStyle(.secondary)
-									.lineLimit(2)
+									.padding(.top, 8)
 							}
-						} icon: {
-							Image(systemName: "questionmark.bubble")
-								.foregroundStyle(.orange)
+							if let error = session.historyError {
+								Label(error, systemImage: "exclamationmark.triangle")
+									.font(.caption)
+									.foregroundStyle(.secondary)
+							}
+
+							ForEach(shown) { message in
+								MessageRow(
+									message: message,
+									time: session.times[message.id],
+									queued: session.queuedIDs.contains(message.id),
+									streaming: session.streaming?.id == message.id,
+									failure: message.id == failedID ? session.errorText : nil,
+									retry: message.id == latestID
+										? RetryAction(isEnabled: session.canRetry && aiConsentAcknowledged) { Task { await session.retry() } }
+										: nil,
+									speechReader: speechReader,
+									onCancel: { Task { try? await session.cancelQueued(message.id) } },
+									onReport: { try await model.reportMessage(conversationId: agent.id, messageId: message.id) }
+								)
+								.id(message.id)
+							}
+
+							if let notice = session.notice {
+								Label(notice, systemImage: "exclamationmark.circle")
+									.font(.callout)
+									.foregroundStyle(.secondary)
+									.frame(maxWidth: .infinity, alignment: .leading)
+							}
+							if let firstPrompt = session.elicitations.first {
+								HStack(spacing: 10) {
+									Label {
+										VStack(alignment: .leading, spacing: 2) {
+											Text("\(firstPrompt.server) is asking")
+												.font(.subheadline.weight(.medium))
+											Text(firstPrompt.message)
+												.font(.caption)
+												.foregroundStyle(.secondary)
+												.lineLimit(2)
+										}
+									} icon: {
+										Image(systemName: "questionmark.bubble")
+											.foregroundStyle(.orange)
+									}
+									Spacer(minLength: 8)
+									Button("Respond", systemImage: "arrow.up.forward.square") {
+										showsElicitations = true
+									}
+									.buttonStyle(.borderedProminent)
+									.controlSize(.small)
+								}
+								.padding(10)
+								.background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+								.overlay(
+									RoundedRectangle(cornerRadius: 12, style: .continuous)
+										.strokeBorder(.orange.opacity(0.35))
+								)
+								.accessibilityIdentifier("elicitationInlinePrompt")
+							}
+							if !aiConsentAcknowledged {
+								HStack {
+									Label("Chat and Voice Are Off", systemImage: "hand.raised")
+										.foregroundStyle(.secondary)
+									Spacer()
+									Button("Review", action: onReviewConsent)
+								}
+								.font(.callout)
+							}
+							Color.clear
+								.frame(height: 1)
+								.id(Self.bottomAnchorID)
 						}
-						Spacer(minLength: 8)
-						Button("Respond", systemImage: "arrow.up.forward.square") {
-							showsElicitations = true
+						.padding(.horizontal)
+						.padding(.bottom, 12)
+						// Only once scrolled up, to hold the place while earlier messages load above. With scroll
+						// targets on, an iPad draws a short thread blank after a send. A drag alone ends following,
+						// and a short thread is always near the bottom, so both are checked.
+						.scrollTargetLayout(isEnabled: scrollPolicy.scrollTargetsEnabled)
+						.frame(maxWidth: ChatLayoutMetrics.readableWidth)
+						.frame(maxWidth: .infinity)
+					}
+					.defaultScrollAnchor(.bottom, for: .initialOffset)
+					.scrollPosition($scrollPosition)
+					.scrollDismissesKeyboard(.interactively)
+					.onScrollPhaseChange { _, phase, _ in
+						scrollPolicy.scrollPhaseChanged(
+							isUserScrolling: phase == .tracking || phase == .interacting || phase == .decelerating)
+					}
+					.onScrollGeometryChange(for: ChatScrollMetrics.self) { geometry in
+						ChatScrollMetrics(
+							contentHeight: Double(geometry.contentSize.height),
+							visibleMaxY: Double(geometry.visibleRect.maxY),
+							visibleHeight: Double(geometry.visibleRect.height)
+						)
+					} action: { old, new in
+						if scrollPolicy.geometryChanged(from: old, to: new, hasMessages: !shown.isEmpty) {
+							Task { @MainActor in
+								if scrollPolicy.following, !scrollPolicy.isUserScrolling {
+									scrollToBottomWithoutAnimation {
+										proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+									}
+								}
+							}
 						}
-						.buttonStyle(.borderedProminent)
-						.controlSize(.small)
 					}
-					.padding(10)
-					.background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-					.overlay(
-						RoundedRectangle(cornerRadius: 12, style: .continuous)
-							.strokeBorder(.orange.opacity(0.35))
-					)
-					.accessibilityIdentifier("elicitationInlinePrompt")
-				}
-				if !shown.isEmpty, !aiConsentAcknowledged {
-					HStack {
-						Label("Chat and Voice Are Off", systemImage: "hand.raised")
-							.foregroundStyle(.secondary)
-						Spacer()
-						Button("Review", action: onReviewConsent)
+					.onChange(of: session.streaming) { _, reply in
+						if scrollPolicy.following, reply != nil, scrollPolicy.isBelowBottom {
+							scrollToBottomWithoutAnimation {
+								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+							}
+						}
 					}
-					.font(.callout)
-				}
-			}
-			.padding(.horizontal)
-			.padding(.bottom, 12)
-			// Only once scrolled up, to hold the place while earlier messages load above. With scroll
-			// targets on, an iPad draws a short thread blank after a send. A drag alone ends following,
-			// and a short thread is always near the bottom, so both are checked.
-			.scrollTargetLayout(isEnabled: !following && !isNearBottom)
-			.frame(maxWidth: ChatLayoutMetrics.readableWidth)
-			.frame(maxWidth: .infinity)
-		}
-		.scrollPosition($scrollPosition)
-		.scrollDismissesKeyboard(.interactively)
-		.onScrollPhaseChange { _, phase, _ in
-			if phase == .tracking || phase == .interacting {
-				following = false
-			}
-		}
-		.onScrollGeometryChange(for: Bool.self) { geometry in
-			geometry.contentSize.height - geometry.visibleRect.maxY < 80
-		} action: { _, nearBottom in
-			isNearBottom = nearBottom
-			if nearBottom { following = true }
-		}
-		.onChange(of: session.streaming) { _, reply in
-			if following, reply != nil {
-				scrollPosition.scrollTo(edge: .bottom)
-			}
-		}
-		.onChange(of: shown.last?.id) { previous, id in
-			guard id != nil else { return }
-			// The thread just loaded, or the member sent a message.
-			if previous == nil || shown.last?.role == .user {
-				following = true
-			}
-			if following {
-				scrollPosition.scrollTo(edge: .bottom)
-			}
-		}
-		// A failure or notice appears below the last message, so keep it in view too.
-		.onChange(of: session.errorText) { _, error in
-			if following, error != nil { scrollPosition.scrollTo(edge: .bottom) }
-		}
-		.onChange(of: session.notice) { _, notice in
-			if following, notice != nil { scrollPosition.scrollTo(edge: .bottom) }
-		}
-		.onChange(of: session.elicitations.map(\.id)) { _, ids in
-			if following, !ids.isEmpty { scrollPosition.scrollTo(edge: .bottom) }
-		}
-		.overlay {
-			if shown.isEmpty, !aiConsentAcknowledged {
-				ContentUnavailableView {
-					Label("Chat and Voice Are Off", systemImage: "hand.raised")
-				} description: {
-					Text("Agree to AI data sharing to send messages or start calls.")
-				} actions: {
-					Button("Review", action: onReviewConsent)
-				}
-			} else if shown.isEmpty, !session.isBusy, let error = session.errorText {
-				// With no message there is nothing to retry.
-				ContentUnavailableView(
-					"The Reply Failed", systemImage: "exclamationmark.triangle",
-					description: Text("\(error)\nType a message below to try again.")
-				)
-			} else if shown.isEmpty, session.status == .connected, session.hasThread, !session.isBusy {
-				ContentUnavailableView(
-					"Start Talking to \(agentName)", systemImage: "bubble.left.and.text.bubble.right",
-					description: Text("Type a message below.")
-				)
-			} else if shown.isEmpty, session.status != .connected, let error = session.connectionError {
-				ContentUnavailableView(
-					"Can't Reach the Agent", systemImage: "wifi.exclamationmark",
-					description: Text("\(error)\nRetrying…")
-				)
-			} else if shown.isEmpty, !session.isBusy {
-				ProgressView(session.status == .connected ? "Loading Thread…" : "Connecting…")
-					.padding()
-					.frame(maxWidth: .infinity, maxHeight: .infinity)
-			}
-		}
-		.overlay(alignment: .bottomTrailing) {
-			if !isNearBottom, !shown.isEmpty {
-				Button {
-					following = true
-					withAnimation(.snappy(duration: 0.25)) {
-						scrollPosition.scrollTo(edge: .bottom)
+					.onChange(of: shown.last?.id, initial: true) { previous, id in
+						let wasFollowing = scrollPolicy.following
+						if scrollPolicy.latestMessageChanged(
+							previousID: previous, newID: id, isUserMessage: shown.last?.role == .user
+						), (previous == nil && shown.count > 1) || !wasFollowing || scrollPolicy.isBelowBottom {
+							scrollToBottomWithoutAnimation {
+								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+							}
+						}
 					}
-				} label: {
-					Image(systemName: "arrow.down")
-						.font(.body.weight(.semibold))
-						.frame(width: 36, height: 36)
+					// A failure or notice appears below the last message, so keep it in view too.
+					.onChange(of: session.errorText) { _, error in
+						if scrollPolicy.following, error != nil {
+							scrollToBottomWithoutAnimation {
+								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+							}
+						}
+					}
+					.onChange(of: session.notice) { _, notice in
+						if scrollPolicy.following, notice != nil {
+							scrollToBottomWithoutAnimation {
+								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+							}
+						}
+					}
+					.onChange(of: session.elicitations.map(\.id)) { _, ids in
+						if scrollPolicy.following, !ids.isEmpty {
+							scrollToBottomWithoutAnimation {
+								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+							}
+						}
+					}
+					.overlay(alignment: .bottomTrailing) {
+						Group {
+							if !scrollPolicy.isNearBottom {
+								Button {
+									scrollPolicy.jumpToBottom()
+									withAnimation(.snappy(duration: 0.25)) {
+										proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+									}
+								} label: {
+									Image(systemName: "arrow.down")
+										.font(.body.weight(.semibold))
+										.frame(width: 36, height: 36)
+								}
+								.buttonStyle(.borderedProminent)
+								.buttonBorderShape(.circle)
+								.shadow(radius: 4, y: 2)
+								.padding()
+								.accessibilityLabel("Jump to bottom")
+								.transition(.scale.combined(with: .opacity))
+							}
+						}
+						.animation(.easeInOut(duration: 0.18), value: scrollPolicy.isNearBottom)
+					}
 				}
-				.buttonStyle(.borderedProminent)
-				.buttonBorderShape(.circle)
-				.shadow(radius: 4, y: 2)
-				.padding()
-				.accessibilityLabel("Jump to bottom")
-				.transition(.scale.combined(with: .opacity))
 			}
 		}
-		.animation(.easeInOut(duration: 0.18), value: isNearBottom)
+		.background(.background, ignoresSafeAreaEdges: .all)
 		.safeAreaInset(edge: .bottom) {
 			VStack(spacing: 6) {
 				if speechReader.speakingMessageID != nil {

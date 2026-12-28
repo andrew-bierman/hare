@@ -13,6 +13,89 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      web: ${{ steps.detect.outputs.web }}
+      apple: ${{ steps.detect.outputs.apple }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect affected targets
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          web=false
+          apple=false
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            web=true
+            apple=true
+            echo "workflow_dispatch: running all targets"
+          else
+            changed=""
+            if [[ "$EVENT_NAME" == "pull_request" ]]; then
+              if [[ -n "$PR_BASE_SHA" && -n "$PR_HEAD_SHA" ]] \
+                && git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null \
+                && git cat-file -e "${PR_HEAD_SHA}^{commit}" 2>/dev/null; then
+                changed="$(git diff --name-only "${PR_BASE_SHA}...${PR_HEAD_SHA}")"
+              else
+                echo "Unable to resolve PR diff range; running all targets as a safety fallback."
+                web=true
+                apple=true
+              fi
+            elif [[ "$EVENT_NAME" == "push" ]]; then
+              if [[ -n "$PUSH_BEFORE" && "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]] \
+                && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+                changed="$(git diff --name-only "${PUSH_BEFORE}" "${PUSH_AFTER}")"
+              else
+                echo "Unable to resolve push base commit; running all targets as a safety fallback."
+                web=true
+                apple=true
+              fi
+            else
+              web=true
+              apple=true
+            fi
+
+            if [[ -n "$changed" ]]; then
+              echo "Changed files:"
+              printf '%s\n' "$changed" | sed 's/^/  /'
+              while IFS= read -r file; do
+                [[ -z "$file" ]] && continue
+                case "$file" in
+                  .github/workflows/ci.yml)
+                    web=true
+                    apple=true
+                    ;;
+                  apps/hare-apple/*|apps/apple/*)
+                    apple=true
+                    ;;
+                  apps/hare-web/*|apps/web/*|apps/hare-agents/*|apps/agents/*|packages/*|templates/*|scripts/*|package.json|bun.lock|bun.lockb|bunfig.toml|.nvmrc|tsconfig.json|tsconfig.*.json|turbo.json|vitest.config.*|wrangler.*|biome.json|biome.jsonc)
+                    web=true
+                    ;;
+                esac
+              done <<< "$changed"
+            fi
+          fi
+
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+          echo "apple=$apple" >> "$GITHUB_OUTPUT"
+          echo "Detected targets: web=$web apple=$apple"
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -129,6 +212,8 @@ jobs:
 
   e2e-hare-web:
     name: E2E (hare-web)
+    needs: [changes]
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -203,7 +288,8 @@ jobs:
 
   ios-e2e:
     name: E2E (Apple ${{ matrix.device }})
-    if: github.event_name != 'pull_request'
+    needs: [changes]
+    if: github.event_name != 'pull_request' && needs.changes.outputs.apple == 'true'
     # The wide layouts need GitHub's Macs: `macos-26` also matches a self-hosted one, which has no desktop
     # for Mac UI tests and picks an iPad mini. `macos-latest` only matches hosted runners.
     runs-on: ${{ matrix.device == 'iPhone' && 'macos-26' || 'macos-latest' }}
@@ -305,7 +391,8 @@ jobs:
 
   apple-platforms:
     name: Build (Apple Watch, TV, CarPlay)
-    if: github.event_name != 'pull_request'
+    needs: [changes]
+    if: github.event_name != 'pull_request' && needs.changes.outputs.apple == 'true'
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
@@ -360,18 +447,35 @@ jobs:
     name: Test Status
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [lint, typecheck, unit-tests, e2e-hare-web, ios-e2e, apple-platforms]
+    needs: [changes, lint, typecheck, unit-tests, e2e-hare-web, ios-e2e, apple-platforms]
     if: always()
     steps:
       - name: Check all required jobs succeeded
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WEB_CHANGED: ${{ needs.changes.outputs.web }}
+          APPLE_CHANGED: ${{ needs.changes.outputs.apple }}
         run: |
           failed=0
-          for entry in "lint:${{ needs.lint.result }}" "typecheck:${{ needs.typecheck.result }}" "unit-tests:${{ needs.unit-tests.result }}" "e2e-hare-web:${{ needs.e2e-hare-web.result }}" "ios-e2e:${{ needs.ios-e2e.result }}" "apple-platforms:${{ needs.apple-platforms.result }}"; do
+          for entry in \
+            "changes:${{ needs.changes.result }}" \
+            "lint:${{ needs.lint.result }}" \
+            "typecheck:${{ needs.typecheck.result }}" \
+            "unit-tests:${{ needs.unit-tests.result }}" \
+            "e2e-hare-web:${{ needs.e2e-hare-web.result }}" \
+            "ios-e2e:${{ needs.ios-e2e.result }}" \
+            "apple-platforms:${{ needs.apple-platforms.result }}"; do
             name="${entry%%:*}"
             result="${entry#*:}"
-            if [[ "$result" == "skipped" && "${{ github.event_name }}" == "pull_request" && ( "$name" == "ios-e2e" || "$name" == "apple-platforms" ) ]]; then
-              echo "$name skipped on pull_request."
-              continue
+            if [[ "$result" == "skipped" ]]; then
+              if [[ "$name" == "e2e-hare-web" && "$WEB_CHANGED" == "false" ]]; then
+                echo "$name skipped (no web/package/config changes)."
+                continue
+              fi
+              if [[ ( "$name" == "ios-e2e" || "$name" == "apple-platforms" ) && ( "$EVENT_NAME" == "pull_request" || "$APPLE_CHANGED" == "false" ) ]]; then
+                echo "$name skipped (${EVENT_NAME}, apple=${APPLE_CHANGED})."
+                continue
+              fi
             fi
             if [[ "$result" != "success" ]]; then
               echo "::error::$name finished with result '$result' (expected 'success')."
