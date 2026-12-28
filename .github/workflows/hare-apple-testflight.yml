@@ -1,7 +1,9 @@
 name: Hare Apple TestFlight
 
 # Archives apps/apple and uploads it to TestFlight through the shared reusable workflow.
-# The build number is this workflow's run number. Secrets: APP_STORE_CONNECT_API_KEY_ID,
+# Build numbers are monotonically increasing: max(ASC /v1/builds max + 1, run_number * 10 + (run_attempt - 1) * 2),
+# with distinct numbers per platform (macOS = base, iOS = base + 1) so parallel uploads, reruns, and
+# back-to-back runs during ASC indexing lag never collide. Secrets: APP_STORE_CONNECT_API_KEY_ID,
 # APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_API_KEY_BASE64 (base64 of the .p8).
 
 on:
@@ -31,18 +33,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      build_number: ${{ steps.asc.outputs.build_number }}
+      macos_build_number: ${{ steps.asc.outputs.macos_build_number }}
+      ios_build_number: ${{ steps.asc.outputs.ios_build_number }}
     steps:
       - name: Install uv
         uses: astral-sh/setup-uv@v7
 
-      - name: Query App Store Connect /v1/builds for max + 1
+      - name: Query App Store Connect /v1/builds and compute monotonic platform build numbers
         id: asc
         env:
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
           BUNDLE_ID: com.biermancollective.hare
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
           for var in APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_API_KEY_BASE64; do
@@ -51,7 +56,7 @@ jobs:
               exit 1
             fi
           done
-          BUILD_NUM="$(uv run --no-project --with pyjwt --with cryptography python3 - <<'PY'
+          BASE_BUILD_NUM="$(uv run --no-project --with pyjwt --with cryptography python3 - <<'PY'
           import base64, json, os, time, urllib.parse, urllib.request
           import jwt
 
@@ -59,6 +64,8 @@ jobs:
           issuer_id = os.environ["APP_STORE_CONNECT_ISSUER_ID"].strip()
           key_pem = base64.b64decode("".join(os.environ["APP_STORE_CONNECT_API_KEY_BASE64"].split()))
           bundle_id = os.environ["BUNDLE_ID"]
+          run_number = int(os.environ["RUN_NUMBER"])
+          run_attempt = int(os.environ["RUN_ATTEMPT"])
 
           now = int(time.time())
           token = jwt.encode(
@@ -95,15 +102,22 @@ jobs:
                       highest = max(highest, int(digits))
               next_url = (resp.get("links") or {}).get("next")
 
-          print(highest + 1)
+          # Guarantee strictly increasing build numbers across back-to-back runs (when ASC /v1/builds
+          # has not yet indexed a freshly uploaded build) and across re-run attempts, while reserving
+          # two distinct numbers per attempt (macOS = base, iOS = base + 1).
+          run_floor = run_number * 10 + (run_attempt - 1) * 2
+          print(max(highest + 1, run_floor))
           PY
           )"
-          if ! [[ "$BUILD_NUM" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::Expected positive integer build number, got: $BUILD_NUM"
+          if ! [[ "$BASE_BUILD_NUM" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Expected positive integer build number, got: $BASE_BUILD_NUM"
             exit 1
           fi
-          echo "Resolved ASC build number (max + 1): $BUILD_NUM"
-          echo "build_number=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+          MACOS_BUILD_NUM="$BASE_BUILD_NUM"
+          IOS_BUILD_NUM="$((BASE_BUILD_NUM + 1))"
+          echo "Resolved monotonic build numbers: macOS=$MACOS_BUILD_NUM, iOS=$IOS_BUILD_NUM (run=${RUN_NUMBER}, attempt=${RUN_ATTEMPT})"
+          echo "macos_build_number=$MACOS_BUILD_NUM" >> "$GITHUB_OUTPUT"
+          echo "ios_build_number=$IOS_BUILD_NUM" >> "$GITHUB_OUTPUT"
 
   ios:
     needs: resolve-build-number
@@ -130,7 +144,7 @@ jobs:
           echo "::error::Refusing to archive iOS TestFlight build with iOS SDK $SDK_VERSION (requires >= 27 for iPhone Duo support)."
           exit 1
         fi
-        sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.build_number }};/' apps/apple/Hare.xcodeproj/project.pbxproj
+        sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.ios_build_number }};/' apps/apple/Hare.xcodeproj/project.pbxproj
     secrets: inherit
 
   macos:
@@ -148,6 +162,6 @@ jobs:
       # rejects targets with entitlements ("Hare requires a provisioning profile") and competes with iOS archives.
       runner: macos-latest
       pre_archive_cmd: >-
-        sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.build_number }};/'
+        sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.macos_build_number }};/'
         apps/apple/Hare.xcodeproj/project.pbxproj
     secrets: inherit
