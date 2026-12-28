@@ -155,7 +155,7 @@ private struct ChatThread: View {
 	@State private var showsElicitations = false
 	@State private var speechReader = SpeechReader()
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
-	@State private var scrollPolicy = ChatScrollPolicy()
+	@State private var scrollPolicy = ChatScrollController()
 	@State private var scrollPosition = ScrollPosition(idType: String.self)
 	private var agentName: String { agent.name }
 

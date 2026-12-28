@@ -354,7 +354,7 @@ check(
     "streaming auto-scroll preserved",
     bool(
         chat_thread
-        and re.search(r"@State\s+(?:private\s+)?var\s+scrollPolicy\s*=\s*ChatScrollPolicy\(\)", chat_thread)
+        and re.search(r"@State\s+(?:private\s+)?var\s+scrollPolicy\s*=\s*ChatScroll(?:Policy|Controller)\(\)", chat_thread)
         and re.search(r"ScrollViewReader\s*\{\s*proxy\s+in\b", chat_thread)
         and re.search(r"\.defaultScrollAnchor\s*\(\s*\.bottom\s*,\s*for\s*:\s*\.initialOffset\s*\)", chat_thread)
         and re.search(r"\.scrollPosition\s*\(\s*\$scrollPosition\s*\)", chat_thread)
