@@ -5,6 +5,23 @@
  */
 import type { Sql } from './sql'
 import { capToolResult, redactToolResult } from './tool-result'
+import {
+	extractToolOutputMeta,
+	extractVaultedToolOutputRef,
+	type ToolOutputContentType,
+	type ToolOutputHandleMeta,
+	type ToolOutputSlice,
+	type VaultedToolOutputRef,
+} from './tool-vault-ref'
+
+export {
+	extractToolOutputMeta,
+	extractVaultedToolOutputRef,
+	type ToolOutputContentType,
+	type ToolOutputHandleMeta,
+	type ToolOutputSlice,
+	type VaultedToolOutputRef,
+}
 
 /** Built-in tool name the model calls to inspect spilled tool outputs. */
 export const READ_TOOL_OUTPUT_TOOL_NAME = 'read_tool_output'
@@ -21,8 +38,6 @@ export const DEFAULT_READ_TOOL_OUTPUT_CHARS = 4_000
 /** Hard ceiling for a single `read_tool_output` slice. */
 export const MAX_READ_TOOL_OUTPUT_CHARS = 16_000
 
-export type ToolOutputContentType = 'text' | 'json'
-
 export interface ToolOutputSummary {
 	id: string
 	toolCallId: string
@@ -37,14 +52,6 @@ export interface ToolOutputSummary {
 
 export interface ToolOutputRecord extends ToolOutputSummary {
 	body: string
-}
-
-/** Handle metadata attached to truncated structured tool outputs so the model can fetch the rest. */
-export interface ToolOutputHandleMeta {
-	id: string
-	totalChars: number
-	totalLines: number
-	hint: string
 }
 
 export interface SaveToolOutputInput {
@@ -398,62 +405,6 @@ export function persistAndCapToolResult(options: {
 	}
 }
 
-/** Reads `_toolOutput` handle metadata from a capped tool output, when present. */
-export function extractToolOutputMeta(output: unknown): ToolOutputHandleMeta | null {
-	const candidate = isPlainRecord(output)
-		? output._toolOutput
-		: Array.isArray(output) && isPlainRecord(output.at(-1))
-			? (output.at(-1) as Record<string, unknown>)._toolOutput
-			: undefined
-	if (!isPlainRecord(candidate)) return null
-	if (
-		typeof candidate.id !== 'string' ||
-		typeof candidate.totalChars !== 'number' ||
-		typeof candidate.totalLines !== 'number' ||
-		typeof candidate.hint !== 'string'
-	) {
-		return null
-	}
-	return {
-		id: candidate.id,
-		totalChars: candidate.totalChars,
-		totalLines: candidate.totalLines,
-		hint: candidate.hint,
-	}
-}
-
-export interface VaultedToolOutputRef {
-	id: string
-	totalChars?: number
-	totalLines?: number
-}
-
-const SPILLED_STRING_HANDLE_RE =
-	/\[truncated (\d+) chars\] \((?:full output saved as |id: )(to_[a-zA-Z0-9_-]+)(?:; call read_tool_output)?\)$/
-
-/** Extracts a vaulted tool output handle from either structured `_toolOutput` metadata or a truncated string preview. */
-export function extractVaultedToolOutputRef(output: unknown): VaultedToolOutputRef | null {
-	const meta = extractToolOutputMeta(output)
-	if (meta) {
-		return {
-			id: meta.id,
-			totalChars: meta.totalChars,
-			totalLines: meta.totalLines,
-		}
-	}
-	if (typeof output === 'string') {
-		const match = SPILLED_STRING_HANDLE_RE.exec(output)
-		if (match?.[2]) {
-			const totalChars = Number(match[1])
-			return {
-				id: match[2],
-				...(Number.isFinite(totalChars) ? { totalChars } : {}),
-			}
-		}
-	}
-	return null
-}
-
 /**
  * Ensures custom `toModelOutput` renderers (such as `web_fetch`, `web_search`, `browser`, and
  * `call_tool`) still surface the saved artifact handle when their own text renderer ignores extra
@@ -490,26 +441,6 @@ export interface ReadToolOutputSliceOptions {
 	query?: string
 	/** Upper bound enforced by the host (typically the agent's `maxResultChars`). */
 	maxLimit?: number
-}
-
-export interface ToolOutputSlice {
-	id: string
-	toolCallId: string
-	toolName: string
-	contentType: ToolOutputContentType
-	totalChars: number
-	totalLines: number
-	truncatedAtStore: boolean
-	mode: 'chars' | 'lines' | 'search'
-	startOffset?: number
-	endOffset?: number
-	startLine?: number
-	endLine?: number
-	matchCount?: number
-	hasMore: boolean
-	nextOffset?: number
-	nextStartLine?: number
-	content: string
 }
 
 /** Reads a bounded character window, line range, or line-level search over a persisted tool output. */
