@@ -101,7 +101,7 @@ private struct AgentRow: View {
 		Label {
 			VStack(alignment: .leading) {
 				Text(agent.name)
-				Text(isActive ? "Active" : "Suspended")
+				Text(isActive ? "Active" : "Paused")
 					.font(.caption)
 					.foregroundStyle(isActive ? Color.secondary : .orange)
 			}
