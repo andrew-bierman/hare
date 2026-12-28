@@ -168,6 +168,51 @@ public actor APIClient: HareClient {
 		try await get(AgentsResponse.self, "orgs/\(escape(orgId))/agents").agents
 	}
 
+	// MARK: - Agent Lifecycle & Skills
+
+	public func agentOptions(orgId: Org.ID) async throws -> AgentOptions {
+		try await get(AgentOptions.self, "orgs/\(escape(orgId))/agents/options")
+	}
+
+	public func createAgent(
+		orgId: Org.ID, templateId: String, name: String, modelId: String
+	) async throws -> CreateAgentResponse {
+		let body = CreateAgentRequest(templateId: templateId, name: name, modelId: modelId)
+		return try await call(
+			CreateAgentResponse.self, "orgs/\(escape(orgId))/agents", method: "POST",
+			body: try JSONEncoder().encode(body))
+	}
+
+	public func setAgentPaused(
+		orgId: Org.ID, agentId: Agent.ID, paused: Bool
+	) async throws -> SetAgentPausedResponse {
+		let body: JSONValue = ["paused": .bool(paused)]
+		return try await call(
+			SetAgentPausedResponse.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/paused", method: "PUT",
+			body: try JSONEncoder().encode(body))
+	}
+
+	public func listAgentSkills(orgId: Org.ID, agentId: Agent.ID) async throws -> [AgentSkill] {
+		try await get(AgentSkillsResponse.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/skills").skills
+	}
+
+	public func saveAgentSkill(
+		orgId: Org.ID, agentId: Agent.ID, slug: String, input: AgentSkillInput
+	) async throws -> SaveAgentSkillResponse {
+		try await call(
+			SaveAgentSkillResponse.self,
+			"orgs/\(escape(orgId))/agents/\(escape(agentId))/skills/\(escape(slug))", method: "PUT",
+			body: try JSONEncoder().encode(input))
+	}
+
+	public func deleteAgentSkill(
+		orgId: Org.ID, agentId: Agent.ID, slug: String
+	) async throws -> DeleteAgentSkillResponse {
+		try await call(
+			DeleteAgentSkillResponse.self,
+			"orgs/\(escape(orgId))/agents/\(escape(agentId))/skills/\(escape(slug))", method: "DELETE")
+	}
+
 	public func activity(orgId: Org.ID, days: Int) async throws -> Activity {
 		try await get(Activity.self, "orgs/\(escape(orgId))/activity?days=\(days)")
 	}

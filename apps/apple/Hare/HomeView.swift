@@ -8,6 +8,10 @@ struct HomeView: View {
 	@Environment(AppModel.self) private var model
 	@Environment(\.scenePhase) private var scenePhase
 	@State private var settingsAgent: Agent?
+	@State private var showsCreateAgent = false
+	@State private var pauseError: String?
+
+	private var canManage: Bool { model.canManageAgents }
 
 	/// Whether to read activity at all: the first load, each org switch, and each return to the app.
 	private struct LoadKey: Hashable {
@@ -48,6 +52,11 @@ struct HomeView: View {
 				}
 				.duoVisibilityPriority(.low)
 			}
+			if canManage {
+				PinnedTrailingToolbarItem {
+					Button("New Agent", systemImage: "plus") { showsCreateAgent = true }
+				}
+			}
 		}
 		.task(id: model.selectedOrgID) {
 			if model.isLoadingAgents { await model.loadAgents() }
@@ -64,6 +73,22 @@ struct HomeView: View {
 		}
 		.sheet(item: $settingsAgent) { agent in
 			AgentSettingsView(agent: agent, session: nil)
+		}
+		.sheet(isPresented: $showsCreateAgent) {
+			if let orgID = model.selectedOrgID {
+				CreateAgentSheet(orgID: orgID)
+			}
+		}
+		.alert(
+			"Couldn't Update Agent",
+			isPresented: Binding(
+				get: { pauseError != nil },
+				set: { if !$0 { pauseError = nil } }
+			)
+		) {
+			Button("OK", role: .cancel) {}
+		} message: {
+			Text(pauseError ?? "")
 		}
 	}
 
@@ -126,15 +151,45 @@ struct HomeView: View {
 				NavigationLink(value: agent.id) {
 					AgentRow(agent: agent)
 				}
-				.agentActions(agent, settings: $settingsAgent)
+				.agentActions(
+					agent,
+					settings: $settingsAgent,
+					canManage: canManage,
+					onTogglePause: { togglePause($0) }
+				)
 			}
 			if model.agents.isEmpty {
 				if model.isLoadingAgents {
 					LoadingRow(title: "Loading agents…")
 				} else {
-					Text("No agents yet. Create one on the web.")
-						.foregroundStyle(.secondary)
+					ContentUnavailableView {
+						Label("No Agents Yet", systemImage: "person.crop.circle.badge.questionmark")
+					} description: {
+						Text(
+							canManage
+								? "Create an agent from a template to start chatting."
+								: "An owner or admin of this organization can create one."
+						)
+					} actions: {
+						if canManage {
+							Button("Create Agent", systemImage: "plus") { showsCreateAgent = true }
+						}
+					}
 				}
+			}
+		}
+	}
+
+	private func togglePause(_ agent: Agent) {
+		guard let orgID = model.selectedOrgID else { return }
+		let paused = agent.status != .suspended
+		Task {
+			do {
+				_ = try await model.client.setAgentPaused(
+					orgId: orgID, agentId: agent.id, paused: paused)
+				await model.loadAgents()
+			} catch {
+				pauseError = error.localizedDescription
 			}
 		}
 	}
