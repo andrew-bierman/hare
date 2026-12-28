@@ -816,6 +816,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       "children": [
         "section-tools-0",
         "section-tools-1",
+        "section-tools-2",
       ],
       "props": {
         "title": "Tools",
@@ -1030,6 +1031,19 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "type": "Section",
     },
+    "section-tools-2": {
+      "children": [
+        "subAgents.agents",
+        "subAgents.maxConcurrent",
+        "subAgents.maxBudgetMs",
+        "subAgents.noProgressBudgetMs",
+      ],
+      "props": {
+        "footer": "Delegate tasks to up to 5 sibling agents in this organization (depth 1). Create another agent in this organization to delegate to it. Milestones are configured on the web.",
+        "title": "Sub-agents",
+      },
+      "type": "Section",
+    },
     "section-voice-0": {
       "children": [
         "voice.enabled",
@@ -1211,6 +1225,82 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "title": "Settings",
       },
       "type": "Form",
+    },
+    "subAgents.agents": {
+      "props": {
+        "disabled": false,
+        "hint": "Sibling agents this agent may delegate to (up to 5). Wait returns the answer in the turn; background runs detached and notifies on completion.",
+        "itemFields": [
+          {
+            "key": "agentId",
+            "kind": "text",
+            "label": "Agent id",
+          },
+          {
+            "key": "mode",
+            "kind": "choice",
+            "label": "Mode",
+            "options": [
+              "wait",
+              "background",
+            ],
+          },
+        ],
+        "label": "Sub-agents",
+        "maxItems": 5,
+        "value": {
+          "$bindState": "/definition/subAgents/agents",
+        },
+      },
+      "type": "ListEditor",
+    },
+    "subAgents.maxBudgetMs": {
+      "props": {
+        "disabled": false,
+        "hint": "Absolute safety ceiling for detached sub-agent runs (1–1440 minutes).",
+        "integer": true,
+        "label": "Max run budget (minutes)",
+        "max": 86400000,
+        "min": 60000,
+        "scale": 60000,
+        "step": 5,
+        "value": {
+          "$bindState": "/definition/subAgents/maxBudgetMs",
+        },
+      },
+      "type": "Stepper",
+    },
+    "subAgents.maxConcurrent": {
+      "props": {
+        "disabled": false,
+        "hint": "Maximum sub-agent runs active at once from one thread (1–5).",
+        "integer": true,
+        "label": "Max concurrent sub-agents",
+        "max": 5,
+        "min": 1,
+        "scale": 1,
+        "step": 1,
+        "value": {
+          "$bindState": "/definition/subAgents/maxConcurrent",
+        },
+      },
+      "type": "Stepper",
+    },
+    "subAgents.noProgressBudgetMs": {
+      "props": {
+        "disabled": false,
+        "hint": "Cancel a detached run that makes no progress for this long (0 disables; otherwise 1–1440 minutes).",
+        "integer": true,
+        "label": "No-progress timeout (minutes)",
+        "max": 86400000,
+        "min": 0,
+        "scale": 60000,
+        "step": 5,
+        "value": {
+          "$bindState": "/definition/subAgents/noProgressBudgetMs",
+        },
+      },
+      "type": "Stepper",
     },
     "timezone": {
       "props": {

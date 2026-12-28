@@ -1304,12 +1304,98 @@
 				},
 				"children": ["schedules.enabled", "schedules.maxPerAgent", "schedules.minIntervalMinutes"]
 			},
+			"subAgents.agents": {
+				"type": "ListEditor",
+				"props": {
+					"label": "Sub-agents",
+					"hint": "Sibling agents this agent may delegate to (up to 5). Wait returns the answer in the turn; background runs detached and notifies on completion.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/subAgents/agents"
+					},
+					"maxItems": 5,
+					"itemFields": [
+						{
+							"key": "agentId",
+							"label": "Agent id",
+							"kind": "text"
+						},
+						{
+							"key": "mode",
+							"label": "Mode",
+							"kind": "choice",
+							"options": ["wait", "background"]
+						}
+					]
+				}
+			},
+			"subAgents.maxConcurrent": {
+				"type": "Stepper",
+				"props": {
+					"label": "Max concurrent sub-agents",
+					"hint": "Maximum sub-agent runs active at once from one thread (1–5).",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/subAgents/maxConcurrent"
+					},
+					"min": 1,
+					"max": 5,
+					"step": 1,
+					"scale": 1,
+					"integer": true
+				}
+			},
+			"subAgents.maxBudgetMs": {
+				"type": "Stepper",
+				"props": {
+					"label": "Max run budget (minutes)",
+					"hint": "Absolute safety ceiling for detached sub-agent runs (1–1440 minutes).",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/subAgents/maxBudgetMs"
+					},
+					"min": 60000,
+					"max": 86400000,
+					"step": 5,
+					"scale": 60000,
+					"integer": true
+				}
+			},
+			"subAgents.noProgressBudgetMs": {
+				"type": "Stepper",
+				"props": {
+					"label": "No-progress timeout (minutes)",
+					"hint": "Cancel a detached run that makes no progress for this long (0 disables; otherwise 1–1440 minutes).",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/subAgents/noProgressBudgetMs"
+					},
+					"min": 0,
+					"max": 86400000,
+					"step": 5,
+					"scale": 60000,
+					"integer": true
+				}
+			},
+			"section-tools-2": {
+				"type": "Section",
+				"props": {
+					"title": "Sub-agents",
+					"footer": "Delegate tasks to up to 5 sibling agents in this organization (depth 1). Create another agent in this organization to delegate to it. Milestones are configured on the web."
+				},
+				"children": [
+					"subAgents.agents",
+					"subAgents.maxConcurrent",
+					"subAgents.maxBudgetMs",
+					"subAgents.noProgressBudgetMs"
+				]
+			},
 			"page-tools": {
 				"type": "Page",
 				"props": {
 					"title": "Tools"
 				},
-				"children": ["section-tools-0", "section-tools-1"]
+				"children": ["section-tools-0", "section-tools-1", "section-tools-2"]
 			},
 			"voice.enabled": {
 				"type": "Toggle",

@@ -350,6 +350,51 @@ describe('agent settings', () => {
 		})
 	})
 
+	it('populates sibling org agents in the subAgents settings spec field and excludes self', async () => {
+		const { principal, organizationId, id } = await seeded('settings-subagents@example.com')
+		const sibling = await invoke(
+			createAgentOp,
+			{ db },
+			principal,
+			{ ...input(), name: 'Specialist' },
+			organizationId,
+		)
+
+		const spec = await invoke(
+			getAgentSettingsSpecOp,
+			{ db },
+			principal,
+			{ agentId: id },
+			organizationId,
+		)
+
+		const subAgentsField = spec.spec.elements['subAgents.agents']
+		expect(subAgentsField?.type).toBe('ListEditor')
+		const itemFields = subAgentsField?.props.itemFields as Array<{
+			key: string
+			label: string
+			kind: string
+			options?: string[]
+		}>
+		expect(itemFields).toEqual([
+			{
+				key: 'agentId',
+				label: 'Agent',
+				kind: 'choice',
+				options: [sibling.id],
+			},
+			{
+				key: 'mode',
+				label: 'Mode',
+				kind: 'choice',
+				options: ['wait', 'background'],
+			},
+		])
+		const footer = spec.spec.elements['section-tools-2']?.props.footer as string
+		expect(footer).toContain(`Specialist (${sibling.id})`)
+		expect(footer).not.toContain(id)
+	})
+
 	it('persists MCP server transport and exposes it in the settings spec', async () => {
 		const { principal, organizationId, id, def, save } = await seeded(
 			'settings-mcp-transport@example.com',
