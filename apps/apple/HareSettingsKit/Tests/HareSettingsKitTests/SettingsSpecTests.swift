@@ -185,6 +185,25 @@ struct SettingsSpecTests {
 		#expect(!values.contains("openai/gpt-live"))
 	}
 
+	/// Loading with live BYOK provider models populates them in a single apply pass and starts clean.
+	@Test func loadWithLiveProviderModelsStartsCleanInOneApply() async throws {
+		let live = [OrgProviderModelsResponse.ProviderModel(id: "openai/gpt-live", label: "GPT Live")]
+		let keys = [
+			OrgProviderKey(id: "key_openai", organizationId: "org_personal", provider: "openai", last4: "1234")
+		]
+		let client = SpecClient(
+			response: try example(), providerKeys: keys, modelsByProvider: ["openai": live])
+		let model = await loaded(client)
+		#expect(model.loadError == nil)
+		#expect(model.applyCount == 1)
+		#expect(!model.isDirty)
+		#expect(!model.canSave)
+		let spec = try #require(model.renderModel?.spec)
+		let rawOptions: [HareKit.JSONValue] = try #require(
+			SpecSettingsModel.convert(spec.elements["model.id"]?.props["options"]))
+		#expect(ProviderModelMerge.options(fromSpec: rawOptions).contains { $0.id == "openai/gpt-live" })
+	}
+
 	@Test func theStubSpecRendersWithAFallbackForUnknownTypes() async throws {
 		let model = SpecSettingsModel(client: StubHareClient(signedIn: true), orgID: "org_personal", agentID: "agent_assistant")
 		await model.load()

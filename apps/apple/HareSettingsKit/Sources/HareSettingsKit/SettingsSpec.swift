@@ -27,6 +27,8 @@ public final class SpecSettingsModel {
 	private var saved: HareKit.JSONValue = .null
 	/// Bumped by the render model's state store, so `isDirty` re-evaluates as the form is edited.
 	private var revision = 0
+	/// Counts how many times `apply(_:)` rebuilt `renderModel` (for regression tests).
+	@ObservationIgnored internal private(set) var applyCount = 0
 	@ObservationIgnored private var subscription: StateSubscription?
 	/// Live models listed by the org's active BYOK providers for the chat model pickers.
 	@ObservationIgnored private var liveModels: [OrgProviderModelsResponse.ProviderModel] = []
@@ -100,16 +102,11 @@ public final class SpecSettingsModel {
 	public func load() async {
 		loadError = nil
 		do {
-			apply(try await client.settingsSpec(orgId: orgID, agentId: agentID))
-			let live = await fetchLiveProviderModels()
-			guard live != liveModels else { return }
-			liveModels = live
-			guard let current = response else { return }
-			let edited: HareKit.JSONValue? = isDirty ? draft : nil
-			apply(current)
-			if let edited, let value: JSONRenderCore.JSONValue = Self.convert(edited) {
-				renderModel?.store.set("/definition", value)
-			}
+			async let spec = client.settingsSpec(orgId: orgID, agentId: agentID)
+			async let live = fetchLiveProviderModels()
+			let loadedSpec = try await spec
+			liveModels = await live
+			apply(loadedSpec)
 		} catch {
 			loadError = error.localizedDescription
 		}
@@ -176,6 +173,7 @@ public final class SpecSettingsModel {
 		}
 		renderModel = model
 		saved = draft
+		applyCount += 1
 		revision += 1
 	}
 
