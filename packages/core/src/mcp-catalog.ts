@@ -11,8 +11,15 @@ const CATALOG_CACHE_MAX_ENTRIES = 50
 const DEFAULT_LIMIT = 24
 const MAX_LIMIT = 100
 
-/** Paid/intermediary proxy domains that require an external subscription rather than direct MCP. */
-const EXCLUDED_INTERMEDIARY_HOSTS = ['composio.dev', 'mcp.composio.dev'] as const
+/** Paid, sunset, or intermediary proxy hosts that should not be surfaced as direct MCP endpoints. */
+const EXCLUDED_INTERMEDIARY_HOSTS = [
+	'composio.dev',
+	'mcp.composio.dev',
+	'server.smithery.ai',
+	'run.tools',
+	'api.universalmcp.app',
+	'mcp.agentapigate.ai',
+] as const
 
 const HTTP_HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 
@@ -51,7 +58,7 @@ export const ListMcpCatalogOutput = z.object({
 })
 export type ListMcpCatalogOutput = z.infer<typeof ListMcpCatalogOutput>
 
-/** Curated built-in remote MCP servers (first-party & free public endpoints, zero subscription). */
+/** Curated built-in remote MCP servers (first-party, keyless, and OAuth 2.1 Streamable HTTP endpoints). */
 export const CURATED_MCP_CATALOG: readonly McpCatalogEntry[] = [
 	{
 		id: 'openmemory',
@@ -101,6 +108,205 @@ export const CURATED_MCP_CATALOG: readonly McpCatalogEntry[] = [
 		headers: [],
 		websiteUrl: 'https://deepwiki.com',
 		repositoryUrl: null,
+		source: 'curated',
+	},
+	{
+		id: 'cloudflare-docs',
+		name: 'cloudflare-docs',
+		title: 'Cloudflare Docs',
+		description: 'Search and read official Cloudflare Workers, D1, R2, and platform documentation.',
+		url: 'https://docs.mcp.cloudflare.com/mcp',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://developers.cloudflare.com',
+		repositoryUrl: 'https://github.com/cloudflare/mcp-server-cloudflare',
+		source: 'curated',
+	},
+	{
+		id: 'github',
+		name: 'github',
+		title: 'GitHub',
+		description:
+			'Search code and manage repositories, issues, pull requests, Actions workflows, and releases.',
+		url: 'https://api.githubcopilot.com/mcp/',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://github.com',
+		repositoryUrl: 'https://github.com/github/github-mcp-server',
+		source: 'curated',
+	},
+	{
+		id: 'linear',
+		name: 'linear',
+		title: 'Linear',
+		description:
+			'Search, create, and update Linear issues, comments, cycles, and project roadmaps.',
+		url: 'https://mcp.linear.app/mcp',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://linear.app/docs/mcp',
+		repositoryUrl: null,
+		source: 'curated',
+	},
+	{
+		id: 'notion',
+		name: 'notion',
+		title: 'Notion',
+		description: 'Search, read, create, and update Notion pages, wikis, comments, and databases.',
+		url: 'https://mcp.notion.com/mcp',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://www.notion.so',
+		repositoryUrl: 'https://github.com/makenotion/notion-mcp-server',
+		source: 'curated',
+	},
+	{
+		id: 'sentry',
+		name: 'sentry',
+		title: 'Sentry',
+		description: 'Inspect Sentry issues, stack traces, releases, and root-cause analysis.',
+		url: 'https://mcp.sentry.dev/mcp',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://sentry.io',
+		repositoryUrl: 'https://github.com/getsentry/toolkit',
+		source: 'curated',
+	},
+	{
+		id: 'cloudflare',
+		name: 'cloudflare',
+		title: 'Cloudflare',
+		description:
+			'Manage Cloudflare Workers, D1, R2, KV, DNS, and observability via Cloudflare Code Mode.',
+		url: 'https://mcp.cloudflare.com/mcp',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://cloudflare.com',
+		repositoryUrl: 'https://github.com/cloudflare/mcp',
+		source: 'curated',
+	},
+	{
+		id: 'supabase',
+		name: 'supabase',
+		title: 'Supabase',
+		description:
+			'Inspect Postgres schemas, run SQL queries, manage branches, migrations, and project logs.',
+		url: 'https://mcp.supabase.com/mcp',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://supabase.com',
+		repositoryUrl: 'https://github.com/supabase/mcp',
+		source: 'curated',
+	},
+	{
+		id: 'neon',
+		name: 'neon',
+		title: 'Neon',
+		description: 'Manage Neon serverless Postgres projects, branches, SQL queries, and migrations.',
+		url: 'https://mcp.neon.tech/mcp',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://neon.tech',
+		repositoryUrl: 'https://github.com/neondatabase/mcp-server-neon',
+		source: 'curated',
+	},
+	{
+		id: 'vercel',
+		name: 'vercel',
+		title: 'Vercel',
+		description: 'Inspect Vercel deployments, build and runtime logs, domains, and project docs.',
+		url: 'https://mcp.vercel.com',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://vercel.com',
+		repositoryUrl: null,
+		source: 'curated',
+	},
+	{
+		id: 'stripe',
+		name: 'stripe',
+		title: 'Stripe',
+		description:
+			'Query Stripe customers, subscriptions, invoices, balances, and Stripe documentation.',
+		url: 'https://mcp.stripe.com',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://stripe.com',
+		repositoryUrl: 'https://github.com/stripe/ai',
+		source: 'curated',
+	},
+	{
+		id: 'figma',
+		name: 'figma',
+		title: 'Figma',
+		description:
+			'Read Figma frames, design tokens, component properties, layout specs, and Code Connect.',
+		url: 'https://mcp.figma.com/mcp',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://www.figma.com',
+		repositoryUrl: 'https://github.com/figma/mcp-server-guide',
+		source: 'curated',
+	},
+	{
+		id: 'exa',
+		name: 'exa',
+		title: 'Exa',
+		description: 'Neural web search, code and docs context lookup, and page content extraction.',
+		url: 'https://mcp.exa.ai/mcp',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://exa.ai',
+		repositoryUrl: 'https://github.com/exa-labs/exa-mcp-server',
+		source: 'curated',
+	},
+	{
+		id: 'semgrep',
+		name: 'semgrep',
+		title: 'Semgrep',
+		description: 'Static security analysis and code vulnerability scanning via Semgrep rules.',
+		url: 'https://mcp.semgrep.ai/mcp',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://semgrep.dev',
+		repositoryUrl: 'https://github.com/semgrep/mcp',
+		source: 'curated',
+	},
+	{
+		id: 'slack',
+		name: 'slack',
+		title: 'Slack',
+		description: 'Search channels and messages, read threads, and draft workspace updates.',
+		url: 'https://mcp.slack.com/mcp',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://docs.slack.dev/ai/mcp-server',
+		repositoryUrl: null,
+		source: 'curated',
+	},
+	{
+		id: 'atlassian',
+		name: 'atlassian',
+		title: 'Atlassian',
+		description: 'Search, create, and update Jira issues and Confluence pages in Atlassian Cloud.',
+		url: 'https://mcp.atlassian.com/v2/mcp',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://www.atlassian.com',
+		repositoryUrl: 'https://github.com/atlassian/atlassian-mcp-server',
+		source: 'curated',
+	},
+	{
+		id: 'posthog',
+		name: 'posthog',
+		title: 'PostHog',
+		description:
+			'Run HogQL analytics queries and inspect PostHog feature flags, experiments, and dashboards.',
+		url: 'https://mcp.posthog.com/mcp',
+		transport: 'streamable-http',
+		headers: [],
+		websiteUrl: 'https://posthog.com',
+		repositoryUrl: 'https://github.com/PostHog/posthog',
 		source: 'curated',
 	},
 ]
@@ -366,14 +572,16 @@ export const listMcpCatalogOp = defineOperation({
 			}
 		}
 
-		// Merge curated first, then registry entries deduplicated by URL and id.
-		const seenUrls = new Set(curatedMatches.map((e) => e.url))
+		// Merge curated first, then registry entries deduplicated by normalized URL and id.
+		const normalizeUrlKey = (raw: string) => raw.replace(/\/+$/, '').toLowerCase()
+		const seenUrls = new Set(curatedMatches.map((e) => normalizeUrlKey(e.url)))
 		const seenIds = new Set(curatedMatches.map((e) => e.id))
 		const merged: McpCatalogEntry[] = [...curatedMatches]
 		for (const entry of registryEntries) {
 			if (merged.length >= limit) break
-			if (seenUrls.has(entry.url) || seenIds.has(entry.id)) continue
-			seenUrls.add(entry.url)
+			const urlKey = normalizeUrlKey(entry.url)
+			if (seenUrls.has(urlKey) || seenIds.has(entry.id)) continue
+			seenUrls.add(urlKey)
 			seenIds.add(entry.id)
 			merged.push(entry)
 		}
