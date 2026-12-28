@@ -65,6 +65,23 @@ public protocol HareClient: Sendable {
 	func catalog(_ kind: CatalogKind) async throws -> [CatalogModel]
 	/// Browses free remote MCP servers from the Official MCP Registry and curated defaults (`GET /api/v1/mcp/catalog`).
 	func mcpCatalog(query: String?, limit: Int) async throws -> McpCatalogResponse
+
+	// MARK: - MCP Header Secrets
+
+	/// Reads an agent MCP server's header-secret status (`GET .../mcp-servers/{serverName}/secret`).
+	/// The response never includes the secret value.
+	func getMcpServerSecretStatus(
+		orgId: Org.ID, agentId: Agent.ID, serverName: String
+	) async throws -> McpServerSecretStatus
+	/// Sets or rotates an agent MCP server's static header secret (`PUT .../mcp-servers/{serverName}/secret`).
+	func setMcpServerSecret(
+		orgId: Org.ID, agentId: Agent.ID, serverName: String, input: McpServerSecretInput
+	) async throws -> McpServerSecretStatus
+	/// Clears an agent MCP server's stored header secret (`DELETE .../mcp-servers/{serverName}/secret`).
+	func clearMcpServerSecret(
+		orgId: Org.ID, agentId: Agent.ID, serverName: String
+	) async throws -> McpServerSecretStatus
+
 	/// The published definition JSON Schema (input) that the settings form is built from.
 	func definitionSchema() async throws -> JSONValue
 	func agentDefinition(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentDefinitionResponse
@@ -223,6 +240,21 @@ extension HareClient {
 		throw URLError(.unsupportedURL)
 	}
 	public func mcpCatalog(query: String? = nil, limit: Int = 24) async throws -> McpCatalogResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func getMcpServerSecretStatus(
+		orgId: Org.ID, agentId: Agent.ID, serverName: String
+	) async throws -> McpServerSecretStatus {
+		throw URLError(.unsupportedURL)
+	}
+	public func setMcpServerSecret(
+		orgId: Org.ID, agentId: Agent.ID, serverName: String, input: McpServerSecretInput
+	) async throws -> McpServerSecretStatus {
+		throw URLError(.unsupportedURL)
+	}
+	public func clearMcpServerSecret(
+		orgId: Org.ID, agentId: Agent.ID, serverName: String
+	) async throws -> McpServerSecretStatus {
 		throw URLError(.unsupportedURL)
 	}
 	public func listWorkflowRuns(

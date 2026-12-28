@@ -63,6 +63,26 @@ public final class SpecSettingsModel {
 		return Set(items.compactMap { $0["url"]?.string })
 	}
 
+	/// Names of MCP servers in the form draft, in definition order.
+	public var configuredMcpServerNames: [String] {
+		Self.mcpServerNames(in: draft)
+	}
+
+	/// Names of MCP servers in the agent's last loaded or saved definition. Header secrets are keyed by
+	/// saved server name, so unsaved additions are excluded until the definitions are saved.
+	public var savedMcpServerNames: [String] {
+		Self.mcpServerNames(in: saved)
+	}
+
+	private static func mcpServerNames(in definition: HareKit.JSONValue) -> [String] {
+		let items = definition["mcp"]?["servers"]?.array ?? []
+		var seen = Set<String>()
+		return items.compactMap { item in
+			guard let name = item["name"]?.string, !name.isEmpty, seen.insert(name).inserted else { return nil }
+			return name
+		}
+	}
+
 	/// Appends a catalog MCP server to `/definition/mcp/servers`, picking a unique Hare-compatible name.
 	@discardableResult
 	public func addMcpServer(_ entry: McpCatalogEntry) -> String? {

@@ -1,0 +1,299 @@
+import HareKit
+import SwiftUI
+
+/// Manages per-server static HTTP header secrets for an agent's configured MCP servers.
+/// Secrets are write-only: the API never returns them, and the field clears after every request settles.
+struct McpSecretsSheet: View {
+	let orgID: Org.ID
+	let agentID: Agent.ID
+	/// Names of the agent's saved MCP servers, in definition order.
+	let serverNames: [String]
+	let canEdit: Bool
+
+	@Environment(\.dismiss) private var dismiss
+
+	var body: some View {
+		NavigationStack {
+			Group {
+				if serverNames.isEmpty {
+					ContentUnavailableView {
+						Label("No MCP Servers", systemImage: "powerplug")
+					} description: {
+						Text("Add and save an MCP server in settings to configure its static HTTP header secret.")
+					}
+				} else {
+					Form {
+						ForEach(serverNames, id: \.self) { serverName in
+							McpServerSecretSection(
+								orgID: orgID,
+								agentID: agentID,
+								serverName: serverName,
+								canEdit: canEdit
+							)
+						}
+					}
+					.formStyle(.grouped)
+				}
+			}
+			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+			.frame(maxWidth: .infinity)
+			.navigationTitle("MCP Header Secrets")
+			#if os(iOS)
+				.navigationBarTitleDisplayMode(.inline)
+			#endif
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) {
+					Button("Done", systemImage: "xmark") { dismiss() }
+				}
+			}
+			// Single dismissal button in a form sheet: horizontal chrome costs less space than a vertical rail.
+			.duoDisablesVerticalToolbar()
+		}
+		#if os(macOS)
+			.frame(minWidth: 460, minHeight: 520)
+		#endif
+	}
+}
+
+/// One configured server's status and write-only secret controls. Header name is public metadata;
+/// the secret lives only in local SecureField state until the request settles, then clears.
+private struct McpServerSecretSection: View {
+	let orgID: Org.ID
+	let agentID: Agent.ID
+	let serverName: String
+	let canEdit: Bool
+
+	@Environment(AppModel.self) private var app
+	@State private var status: McpServerSecretStatus?
+	@State private var headerName = ""
+	@State private var secret = ""
+	@State private var isLoading = true
+	@State private var loadError: String?
+	@State private var isSaving = false
+	@State private var isClearing = false
+	@State private var showsProblems = false
+	@State private var confirmsClear = false
+	@State private var feedback: Feedback?
+
+	private struct Feedback: Equatable {
+		enum Kind: Equatable {
+			case success
+			case error
+		}
+
+		let kind: Kind
+		let message: String
+	}
+
+	private var problems: McpHeaderSecretProblems {
+		McpHeaderSecretRules.problems(headerName: headerName, secret: secret)
+	}
+
+	private var configured: Bool { status?.configured == true }
+	private var busy: Bool { isSaving || isClearing }
+	private var locked: Bool { !canEdit || busy }
+	private var canSubmit: Bool { canEdit && !busy && status != nil }
+	private var configuredHeaderName: String? {
+		guard configured, let name = status?.headerName, !name.isEmpty else { return nil }
+		return name
+	}
+
+	var body: some View {
+		Section {
+			if isLoading && status == nil {
+				HStack(spacing: 8) {
+					ProgressView()
+					Text("Loading header secret status…").foregroundStyle(.secondary)
+				}
+			} else if let loadError, status == nil {
+				Label(loadError, systemImage: "exclamationmark.triangle")
+					.foregroundStyle(.red)
+				Button("Try Again", systemImage: "arrow.clockwise") {
+					Task { await loadStatus() }
+				}
+			} else {
+				statusSummary
+				if canEdit {
+					TextField("Header name", text: $headerName, prompt: Text("Authorization"))
+						.autocorrectionDisabled()
+						#if os(iOS)
+							.textInputAutocapitalization(.never)
+						#endif
+						.disabled(locked)
+						.accessibilityIdentifier("mcpSecretHeaderName-\(serverName)")
+					if showsProblems, let problem = problems.headerName {
+						Text(problem)
+							.font(.caption)
+							.foregroundStyle(.red)
+					}
+					SecureField(
+						"Header secret",
+						text: $secret,
+						prompt: Text(
+							configured ? "Enter a new secret to replace it" : "Enter the secret value")
+					)
+					.autocorrectionDisabled()
+					#if os(iOS)
+						.textInputAutocapitalization(.never)
+					#endif
+					.disabled(locked)
+					.accessibilityIdentifier("mcpSecretValue-\(serverName)")
+					if showsProblems, let problem = problems.secret {
+						Text(problem)
+							.font(.caption)
+							.foregroundStyle(.red)
+					}
+					HStack {
+						Button(configured ? "Update Secret" : "Set Secret", systemImage: "key") {
+							Task { await save() }
+						}
+						.disabled(!canSubmit)
+						if configured {
+							Button("Clear Secret", systemImage: "trash", role: .destructive) {
+								confirmsClear = true
+							}
+							.disabled(!canSubmit)
+						}
+					}
+					.buttonStyle(.bordered)
+				}
+				if let feedback {
+					Label(
+						feedback.message,
+						systemImage: feedback.kind == .success
+							? "checkmark.circle" : "exclamationmark.triangle"
+					)
+					.font(.footnote)
+					.foregroundStyle(feedback.kind == .success ? Color.secondary : Color.red)
+					.accessibilityIdentifier("mcpSecretFeedback-\(serverName)")
+				}
+			}
+		} header: {
+			Text(serverName).font(.headline)
+		} footer: {
+			VStack(alignment: .leading, spacing: 4) {
+				Text(
+					"Sent with every request to this MCP server. The stored secret is never shown again; the header name is public metadata."
+				)
+				if !canEdit {
+					Text("Only organization owners and admins can change MCP header secrets.")
+				}
+			}
+		}
+		.confirmationDialog(
+			"Clear the secret for \(serverName)?",
+			isPresented: $confirmsClear,
+			titleVisibility: .visible
+		) {
+			Button("Clear Secret", systemImage: "trash", role: .destructive) {
+				Task { await clear() }
+			}
+			Button("Cancel", role: .cancel) {}
+		} message: {
+			Text(
+				"Requests to this server will no longer send \(configuredHeaderName ?? "the header"). The stored value cannot be recovered."
+			)
+		}
+		.task(id: serverName) {
+			await loadStatus()
+		}
+	}
+
+	@ViewBuilder
+	private var statusSummary: some View {
+		HStack(spacing: 8) {
+			Image(systemName: configured ? "checkmark.circle.fill" : "circle")
+				.foregroundStyle(configured ? Color.green : Color.secondary)
+			Text(configured ? "Configured" : "Not configured")
+				.font(.subheadline)
+			Spacer(minLength: 8)
+			if let configuredHeaderName {
+				Text(configuredHeaderName)
+					.font(.caption.monospaced())
+					.foregroundStyle(.secondary)
+					.lineLimit(1)
+			}
+		}
+	}
+
+	@MainActor
+	private func loadStatus() async {
+		isLoading = true
+		defer { isLoading = false }
+		do {
+			let next = try await app.client.getMcpServerSecretStatus(
+				orgId: orgID, agentId: agentID, serverName: serverName)
+			apply(next)
+			loadError = nil
+		} catch {
+			guard !Task.isCancelled else { return }
+			loadError = error.localizedDescription
+		}
+	}
+
+	@MainActor
+	private func save() async {
+		guard canEdit, !busy, status != nil else { return }
+		showsProblems = true
+		guard problems.isValid else { return }
+		let trimmedHeaderName = headerName.trimmingCharacters(in: .whitespacesAndNewlines)
+		let submittedSecret = secret
+		feedback = nil
+		isSaving = true
+		defer {
+			isSaving = false
+			secret = ""
+		}
+		do {
+			let next = try await app.client.setMcpServerSecret(
+				orgId: orgID,
+				agentId: agentID,
+				serverName: serverName,
+				input: McpServerSecretInput(headerName: trimmedHeaderName, secret: submittedSecret)
+			)
+			status = next
+			headerName = next.configured ? (next.headerName ?? trimmedHeaderName) : ""
+			showsProblems = false
+			feedback = Feedback(
+				kind: .success,
+				message:
+					"Saved static HTTP header secret for \(serverName) (\(next.headerName ?? trimmedHeaderName))."
+			)
+		} catch {
+			showsProblems = false
+			feedback = Feedback(
+				kind: .error,
+				message: McpHeaderSecretRules.redact(error.localizedDescription, secret: submittedSecret)
+			)
+		}
+	}
+
+	@MainActor
+	private func clear() async {
+		guard canEdit, !busy, status != nil else { return }
+		feedback = nil
+		isClearing = true
+		defer { isClearing = false }
+		do {
+			let next = try await app.client.clearMcpServerSecret(
+				orgId: orgID, agentId: agentID, serverName: serverName)
+			apply(next)
+			showsProblems = false
+			feedback = Feedback(
+				kind: .success,
+				message: "Cleared static HTTP header secret for \(serverName)."
+			)
+		} catch {
+			feedback = Feedback(
+				kind: .error,
+				message: McpHeaderSecretRules.redact(error.localizedDescription, secret: secret)
+			)
+		}
+	}
+
+	private func apply(_ next: McpServerSecretStatus) {
+		status = next
+		headerName = next.configured ? (next.headerName ?? "") : ""
+		secret = ""
+	}
+}
