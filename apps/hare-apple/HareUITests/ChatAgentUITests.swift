@@ -229,4 +229,47 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(app.navigationBars["Assistant"].waitForExistence(timeout: 8), "Should return to the chat")
 		XCTAssertTrue(waitForMessageComposer(in: app, timeout: 5).exists, "Chat composer should still be there")
 	}
+
+	/// Opening a multi-screen markdown thread must land at the bottom, not halfway down estimated heights.
+	@MainActor
+	func testLongThreadOpensAtBottom() throws {
+		let app = launchSignedInApp(
+			extraArguments: ["-HareAIDataSharingAcknowledged", "YES", "-HareStubLongThread", "YES"])
+		defer { app.terminate() }
+		try skipUnlessCompact(app)
+
+		openAgentsTab(in: app)
+		openAgentChat(named: "Assistant", in: app)
+
+		let finalMessage = app.staticTexts["Final message at the very bottom of the thread."].firstMatch
+		XCTAssertTrue(
+			finalMessage.waitForExistence(timeout: 10),
+			"Opening a long thread should land at the bottom with the newest message visible")
+		XCTAssertTrue(
+			finalMessage.isHittable,
+			"The newest message should be visible on screen rather than offscreen below halfway")
+		XCTAssertFalse(
+			app.buttons["Jump to bottom"].exists,
+			"Jump to bottom should stay hidden when the thread opens at the bottom")
+
+		let openingMessage = app.staticTexts["Opening message at the very top of the thread."].firstMatch
+		XCTAssertFalse(
+			openingMessage.exists && openingMessage.isHittable,
+			"The opening message should be scrolled off the top of a multi-screen thread")
+
+		// Dragging up lets the reader inspect older messages and reveals Jump to bottom.
+		let thread = app.scrollViews.firstMatch
+		XCTAssertTrue(thread.waitForExistence(timeout: 5), "Chat transcript ScrollView should exist")
+		thread.swipeDown(velocity: .fast)
+		thread.swipeDown(velocity: .fast)
+
+		let jumpToBottom = app.buttons["Jump to bottom"]
+		XCTAssertTrue(
+			jumpToBottom.waitForExistence(timeout: 8),
+			"Scrolling up in a long thread should show Jump to bottom")
+		jumpToBottom.tap()
+		XCTAssertTrue(
+			finalMessage.waitForExistence(timeout: 8) && finalMessage.isHittable,
+			"Tapping Jump to bottom should return to the newest message")
+	}
 }

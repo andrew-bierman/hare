@@ -202,6 +202,50 @@ public actor StubHareClient: HareClient {
 		]),
 	]
 
+	/// A tall multi-screen thread with markdown, lists, code and tool cards for bottom-anchor scroll tests.
+	public static let longSampleThread: [UIMessage] = {
+		var result: [UIMessage] = [
+			UIMessage.user("Opening message at the very top of the thread.", id: "stub-long-1"),
+		]
+		for index in 2...23 {
+			if index.isMultiple(of: 2) {
+				let reasoningText = JSONValue.string("Reviewing step \(index) across the workspace.")
+				let callID = JSONValue.string("call-long-\(index)")
+				let replyText = JSONValue.string("""
+					Summary for turn **\(index)**:
+
+					- Verified multi-paragraph markdown height during lazy scroll layout.
+					- Checked that code blocks and tool pills expand beyond default row estimates.
+
+					```sh
+					swift test --filter ChatScrollStateTests
+					```
+					""")
+				result.append(
+					UIMessage(id: "stub-long-\(index)", role: .assistant, parts: [
+						["type": "reasoning", "text": reasoningText],
+						["type": "tool-web_search", "toolCallId": callID, "state": "output-available",
+							"input": [:], "output": [:]],
+						["type": "text", "text": replyText],
+					])
+				)
+			} else {
+				result.append(
+					UIMessage.user(
+						"Follow-up question #\(index): confirm the scroll position stays anchored to the newest reply.",
+						id: "stub-long-\(index)"
+					)
+				)
+			}
+		}
+		result.append(
+			UIMessage(id: "stub-long-24", role: .assistant, parts: [
+				["type": "text", "text": "Final message at the very bottom of the thread."],
+			])
+		)
+		return result
+	}()
+
 	private var signedIn: Bool
 
 	private let schema: JSONValue

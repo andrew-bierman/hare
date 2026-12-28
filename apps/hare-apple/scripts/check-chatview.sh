@@ -354,17 +354,23 @@ check(
     "streaming auto-scroll preserved",
     bool(
         chat_thread
-        and re.search(r"@State\s+(?:private\s+)?var\s+following\s*=\s*true\b", chat_thread)
+        and re.search(r"@State\s+(?:private\s+)?var\s+scrollPolicy\s*=\s*ChatScrollPolicy\(\)", chat_thread)
+        and re.search(r"ScrollViewReader\s*\{\s*proxy\s+in\b", chat_thread)
+        and re.search(r"\.defaultScrollAnchor\s*\(\s*\.bottom\s*,\s*for\s*:\s*\.initialOffset\s*\)", chat_thread)
         and re.search(r"\.scrollPosition\s*\(\s*\$scrollPosition\s*\)", chat_thread)
         and re.search(
-            r"\.onChange\s*\(\s*of\s*:\s*session\.streaming\s*\).{0,500}?scrollPosition\.scrollTo\s*\(\s*edge\s*:\s*\.bottom\s*\)",
+            r"\.onChange\s*\(\s*of\s*:\s*session\.streaming\s*\).{0,500}?proxy\.scrollTo\s*\(\s*Self\.bottomAnchorID\s*,\s*anchor\s*:\s*\.bottom\s*\)",
             chat_thread,
             re.S,
         )
-        and re.search(r"scrollPosition\.scrollTo\s*\(\s*id\s*:\s*id\s*,\s*anchor\s*:\s*\.bottom\s*\)", chat_thread)
+        and re.search(
+            r"\.onChange\s*\(\s*of\s*:\s*shown\.last\?\.id\s*,\s*initial\s*:\s*true\s*\).{0,500}?proxy\.scrollTo\s*\(\s*Self\.bottomAnchorID\s*,\s*anchor\s*:\s*\.bottom\s*\)",
+            chat_thread,
+            re.S,
+        )
         and re.search(r"\.onScrollGeometryChange\b", chat_thread)
     ),
-    "expected following/scrollPosition/streaming scrollTo/auto-follow in ChatThread",
+    "expected scrollPolicy/ScrollViewReader/defaultScrollAnchor/scrollPosition/streaming & initial scrollTo/auto-follow in ChatThread",
 )
 
 composer = block_for(r"(?m)^\s*(?:private\s+)?struct\s+Composer\b", "Composer")
