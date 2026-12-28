@@ -260,7 +260,8 @@ function VersionForm({
 		<form
 			ref={formRef}
 			className="flex flex-col gap-6"
-			action={() => {
+			onSubmit={(e) => {
+				e.preventDefault()
 				void form.handleSubmit()
 			}}
 		>
