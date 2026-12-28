@@ -25,7 +25,7 @@ const QUERY = `query ($accountTag: string!, $gateway: string!, $start: Time!, $e
  * ran on an org's own provider key (`credential` metadata `byok`), or null when the secrets are
  * not set. Throws on an API error so the run records the gateway as unchecked.
  */
-async function gatewayCostsByOrg(options: {
+export async function gatewayCostsByOrg(options: {
 	secrets: AnalyticsSecrets
 	gatewayId: string
 	start: Date
@@ -65,8 +65,12 @@ async function gatewayCostsByOrg(options: {
 	}
 	if (!res.ok || body.errors?.length)
 		throw new Error(`GraphQL ${res.status}: ${body.errors?.map((e) => e.message).join('; ')}`)
+	const accounts = body.data?.viewer?.accounts
+	// An account the token cannot see comes back as no accounts at all, which is not the same as no traffic:
+	// read as zero gateway cost, it would mark every org that spent anything as drifting.
+	if (!accounts?.length) throw new Error('GraphQL: the analytics account is not visible to this token')
 	const costs = new Map<string, number>()
-	for (const group of body.data?.viewer?.accounts?.[0]?.aiGatewayRequestsAdaptiveGroups ?? []) {
+	for (const group of accounts[0]?.aiGatewayRequestsAdaptiveGroups ?? []) {
 		const org = group.dimensions?.org
 		// Requests on an org's own provider key cost hare nothing and are booked at zero in the ledger.
 		if (!org || group.dimensions?.credential === 'byok') continue

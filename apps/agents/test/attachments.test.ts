@@ -194,6 +194,46 @@ describe('resolveModelMessageAttachments', () => {
 		}
 	})
 
+	it('never cuts an inlined text attachment through a surrogate pair', async () => {
+		const id = 'file_77777777-7777-7777-7777-777777777777'
+		// The emoji straddles the cut: its high surrogate is the last unit the limit would keep.
+		const text = `${'a'.repeat(MAX_INLINE_TEXT_CHARS - 1)}😀${'b'.repeat(10)}`
+		const bytes = new TextEncoder().encode(text)
+		const resolved = await resolveModelMessageAttachments({
+			messages: [
+				{
+					role: 'user',
+					content: [
+						{
+							type: 'file',
+							data: new URL(
+								buildAgentFileUrl({ origin: ORIGIN, orgId: ORG_ID, agentId: AGENT_ID, fileId: id }),
+							),
+							mediaType: 'text/plain',
+							filename: 'emoji.log',
+						},
+					],
+				},
+			],
+			orgId: ORG_ID,
+			agentId: AGENT_ID,
+			workspaceEnabled: false,
+			readFile: async () =>
+				makeStored({ id, filename: 'emoji.log', mediaType: 'text/plain', bytes }),
+		})
+		const parts = (resolved.messages[0] as Extract<ModelMessage, { role: 'user' }>).content
+		if (!Array.isArray(parts)) throw new Error('expected array parts')
+		const part = parts[0]
+		if (part?.type !== 'text') throw new Error('expected a text part')
+		// A lone surrogate would reach the provider as invalid text in the request body.
+		expect(part.text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+		expect(part.text).not.toMatch(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/)
+		expect(part.text).not.toContain('😀')
+		expect(part.text).toContain(
+			`<attached_file name="emoji.log" media_type="text/plain" bytes="${bytes.byteLength}">\n${'a'.repeat(MAX_INLINE_TEXT_CHARS - 1)}\n[... truncated; showing first ${MAX_INLINE_TEXT_CHARS - 1} of ${text.length} characters.]\n</attached_file>`,
+		)
+	})
+
 	it('blocks cross-agent URLs, omits external URLs (SSRF), decodes data URLs, and handles deleted files', async () => {
 		const foreignId = 'file_55555555-5555-5555-5555-555555555555'
 		const missingId = 'file_66666666-6666-6666-6666-666666666666'

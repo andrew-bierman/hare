@@ -306,4 +306,29 @@ describe('openai-live protocol', () => {
 			},
 		])
 	})
+
+	it('reports a failed OpenAI response as an error, and a cancelled one as the turn ending', () => {
+		expect(
+			parseOpenAIServerFrame(
+				JSON.stringify({
+					type: 'response.done',
+					response: {
+						status: 'failed',
+						status_details: { error: { code: 'server_error', message: 'Upstream exploded' } },
+					},
+				}),
+			),
+		).toEqual([{ type: 'error', message: 'Upstream exploded', code: 'server_error' }])
+		expect(
+			parseOpenAIServerFrame(
+				JSON.stringify({ type: 'response.done', response: { status: 'failed' } }),
+			),
+		).toEqual([{ type: 'error', message: 'The OpenAI Realtime response failed' }])
+		const endings = [{ status: 'cancelled' }, { status: 'completed' }, { status: 'incomplete' }, undefined]
+		for (const response of endings) {
+			expect(parseOpenAIServerFrame(JSON.stringify({ type: 'response.done', response }))).toEqual([
+				{ type: 'turn-end' },
+			])
+		}
+	})
 })

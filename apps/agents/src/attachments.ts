@@ -59,6 +59,18 @@ function extractUrlFromFileData(data: unknown): string | null {
 	return null
 }
 
+/**
+ * Cuts to `limit` UTF-16 units, dropping one more rather than leaving half a surrogate pair behind: a lone
+ * surrogate would reach the provider as invalid text in the request body.
+ */
+function cutWellFormed(text: string, limit: number): string {
+	if (text.length <= limit) return text
+	const last = text.charCodeAt(limit - 1)
+	const next = text.charCodeAt(limit)
+	const splitsPair = last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff
+	return text.slice(0, splitsPair ? limit - 1 : limit)
+}
+
 function formatTextAttachment(options: {
 	filename: string
 	mediaType: string
@@ -69,7 +81,8 @@ function formatTextAttachment(options: {
 	const { filename, mediaType, bytes, workspacePath, workspaceEnabled } = options
 	const decoded = new TextDecoder('utf-8').decode(bytes)
 	const truncated = decoded.length > MAX_INLINE_TEXT_CHARS
-	const body = truncated ? decoded.slice(0, MAX_INLINE_TEXT_CHARS) : decoded
+	const body = cutWellFormed(decoded, MAX_INLINE_TEXT_CHARS)
+	const cut = decoded.length - body.length
 	const attrs = [
 		`name="${escapeAttr(filename)}"`,
 		`media_type="${escapeAttr(mediaType)}"`,
@@ -78,8 +91,8 @@ function formatTextAttachment(options: {
 	].join(' ')
 	const suffix = truncated
 		? workspaceEnabled && workspacePath
-			? `\n[... truncated ${decoded.length - MAX_INLINE_TEXT_CHARS} characters; full file is available at ${workspacePath}.]`
-			: `\n[... truncated; showing first ${MAX_INLINE_TEXT_CHARS} of ${decoded.length} characters.]`
+			? `\n[... truncated ${cut} characters; full file is available at ${workspacePath}.]`
+			: `\n[... truncated; showing first ${body.length} of ${decoded.length} characters.]`
 		: ''
 	return {
 		type: 'text',
