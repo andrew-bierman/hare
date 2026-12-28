@@ -11,7 +11,15 @@ import {
 	estimateContextTokens,
 	groupMessageParts,
 } from '../src/lib/chat-view'
-import { fileDownloadUrl, uploadChatFile, uploadFilePart } from '../src/lib/files'
+import {
+	deleteAgentFile,
+	fileDownloadUrl,
+	listAgentFiles,
+	sortAgentFilesNewestFirst,
+	totalAgentFilesBytes,
+	uploadChatFile,
+	uploadFilePart,
+} from '../src/lib/files'
 import { auth, signUp } from './helpers'
 
 const db = createDb(env.DB)
@@ -126,6 +134,52 @@ describe('web chat file helpers', () => {
 		})
 		expect(passthrough.url).toBe(uploadedMeta.url)
 		expect(fetcher).toHaveBeenCalledTimes(1)
+	})
+
+	it('lists, sorts, totals, and deletes uploaded agent files with error propagation', async () => {
+		const older = {
+			id: 'file_11111111-1111-1111-1111-111111111111',
+			filename: 'older.txt',
+			mediaType: 'text/plain',
+			size: 120,
+			url: 'https://hare.test/api/v1/orgs/org-1/agents/agent-1/files/file_11111111-1111-1111-1111-111111111111',
+			workspacePath: '/workspace/uploads/file_11111111-1111-1111-1111-111111111111/older.txt',
+			createdAt: '2026-12-26T10:00:00.000Z',
+		}
+		const newer = {
+			id: 'file_22222222-2222-2222-2222-222222222222',
+			filename: 'newer.pdf',
+			mediaType: 'application/pdf',
+			size: 2048,
+			url: 'https://hare.test/api/v1/orgs/org-1/agents/agent-1/files/file_22222222-2222-2222-2222-222222222222',
+			workspacePath: '/workspace/uploads/file_22222222-2222-2222-2222-222222222222/newer.pdf',
+			createdAt: '2026-12-28T12:00:00.000Z',
+		}
+
+		const fetcher = vi.fn<typeof fetch>()
+		fetcher.mockResolvedValueOnce(Response.json({ files: [older, newer] }))
+		const listed = await listAgentFiles({ orgId: 'org-1', agentId: 'agent-1', fetcher })
+		expect(listed).toEqual([older, newer])
+		expect(sortAgentFilesNewestFirst(listed).map((f) => f.id)).toEqual([newer.id, older.id])
+		expect(totalAgentFilesBytes(listed)).toBe(2168)
+
+		fetcher.mockResolvedValueOnce(Response.json({ deleted: true, id: older.id }))
+		const deleted = await deleteAgentFile({
+			orgId: 'org-1',
+			agentId: 'agent-1',
+			fileId: older.id,
+			fetcher,
+		})
+		expect(deleted).toEqual({ deleted: true, id: older.id })
+		expect(fetcher).toHaveBeenLastCalledWith(
+			`/api/v1/orgs/org-1/agents/agent-1/files/${older.id}`,
+			expect.objectContaining({ method: 'DELETE', credentials: 'same-origin' }),
+		)
+
+		fetcher.mockResolvedValueOnce(Response.json({ message: 'Agent is paused.' }, { status: 403 }))
+		await expect(
+			deleteAgentFile({ orgId: 'org-1', agentId: 'agent-1', fileId: newer.id, fetcher }),
+		).rejects.toThrow('Agent is paused.')
 	})
 })
 
