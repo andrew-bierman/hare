@@ -137,25 +137,27 @@ export function NavUser({
 		setDeletePending(true)
 		setDeleteError(null)
 		try {
-			await deleteAccount()
-		} catch (error) {
-			setDeleteError(deleteAccountErrorMessage(error))
+			try {
+				await deleteAccount()
+			} catch (error) {
+				setDeleteError(deleteAccountErrorMessage(error))
+				return
+			}
+			endCall()
+			try {
+				await authClient.signOut()
+			} catch {
+				// Deleting the account already revoked the session; local cleanup still signs the user out.
+			}
+			await endBrowserPush()
+			queryClient.clear()
+			await clearOfflineCache()
+			setDeleteOpen(false)
+			await router.invalidate()
+			await router.navigate({ to: '/' })
+		} finally {
 			setDeletePending(false)
-			return
 		}
-		endCall()
-		try {
-			await authClient.signOut()
-		} catch {
-			// Deleting the account already revoked the session; local cleanup still signs the user out.
-		}
-		await endBrowserPush()
-		queryClient.clear()
-		await clearOfflineCache()
-		setDeletePending(false)
-		setDeleteOpen(false)
-		await router.invalidate()
-		await router.navigate({ to: '/' })
 	}
 
 	const identity = (

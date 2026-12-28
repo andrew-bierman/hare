@@ -60,37 +60,43 @@ export function LoginForm({
 	async function startSocialSignIn(provider: SocialSignInProvider) {
 		setPending(true)
 		setFormError(null)
-		const { error } = await signInWithSocial(provider)
-		setPending(false)
-		// On success the browser is already leaving for the provider.
-		if (error) setFormError(error.message || 'Could not start sign-in. Try again in a moment.')
+		try {
+			const { error } = await signInWithSocial(provider)
+			// On success the browser is already leaving for the provider.
+			if (error) setFormError(error.message || 'Could not start sign-in. Try again in a moment.')
+		} finally {
+			setPending(false)
+		}
 	}
 
 	async function submitEmailPassword(event: React.FormEvent<HTMLFormElement>) {
 		event.preventDefault()
 		setPending(true)
 		setFormError(null)
-		const result =
-			mode === 'sign-up'
-				? await authClient.signUp.email({
-						name: name.trim() || email.trim(),
-						email: email.trim(),
-						password,
-						callbackURL: '/',
-					})
-				: await authClient.signIn.email({
-						email: email.trim(),
-						password,
-						callbackURL: '/',
-					})
-		setPending(false)
-		if (result.error) {
-			setFormError(result.error.message || 'Authentication failed.')
-			return
+		try {
+			const result =
+				mode === 'sign-up'
+					? await authClient.signUp.email({
+							name: name.trim() || email.trim(),
+							email: email.trim(),
+							password,
+							callbackURL: '/',
+						})
+					: await authClient.signIn.email({
+							email: email.trim(),
+							password,
+							callbackURL: '/',
+						})
+			if (result.error) {
+				setFormError(result.error.message || 'Authentication failed.')
+				return
+			}
+			queryClient.clear()
+			await clearOfflineCache()
+			await navigate({ to: '/' })
+		} finally {
+			setPending(false)
 		}
-		queryClient.clear()
-		await clearOfflineCache()
-		await navigate({ to: '/' })
 	}
 
 	const description = emailPasswordEnabled

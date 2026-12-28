@@ -138,9 +138,10 @@ function UsagePage() {
 
 	const total = ledger.data?.total ?? 0
 	const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
+	const ledgerItems = useMemo(() => ledger.data?.items ?? [], [ledger.data?.items])
 
 	const table = useReactTable({
-		data: ledger.data?.items ?? [],
+		data: ledgerItems,
 		columns,
 		getCoreRowModel: getCoreRowModel(),
 		manualPagination: true,

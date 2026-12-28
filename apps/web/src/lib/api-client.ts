@@ -13,8 +13,10 @@ export const apiClient = createIsomorphicFn()
 		v1: treaty<Api>(window.location.origin, EDEN_TREATY_OPTIONS).api.v1,
 	}))
 	.server(async () => {
-		const { getApi } = await import('./api.server')
-		const { getRequestHeaders } = await import('@tanstack/react-start/server')
+		const [{ getApi }, { getRequestHeaders }] = await Promise.all([
+			import('./api.server'),
+			import('@tanstack/react-start/server'),
+		])
 		const cookie = getRequestHeaders().get('cookie')
 		return {
 			v1: treaty<Api>(getApi() as unknown as Api, {

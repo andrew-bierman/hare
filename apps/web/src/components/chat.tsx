@@ -38,7 +38,14 @@ import {
 	WrenchIcon,
 	XIcon,
 } from 'lucide-react'
-import { formatUtcDateTime, formatUtcTime, useHydrated } from '@/components/local-time'
+import {
+	formatLocalDateTime,
+	formatLocalTime,
+	formatUtcDateTime,
+	formatUtcTime,
+	useBrowserTimeZone,
+	useHydrated,
+} from '@/components/local-time'
 import {
 	useCallback,
 	useEffect,
@@ -181,7 +188,6 @@ import {
 } from '@/lib/hare-chat'
 import { type CachedChatThread, loadCachedChatThread, saveCachedChatThread } from '@/lib/db'
 import { uploadFilePart } from '@/lib/files'
-import { browserTimeZone } from '@/lib/usage'
 
 type AgentToolRun = ReturnType<ReturnType<typeof useAgentToolEvents>['getRunsForToolCall']>[number]
 
@@ -224,34 +230,55 @@ export function Chat({
 
 	// Bump an epoch whenever the socket is replaced (agent identity changes) or reconnects, so a
 	// connection error recorded on the old socket is recognized as stale once the socket moved on.
-	const observedAgent = useRef(agent)
-	const observedConnection = useRef(connection)
-	const socketEpoch = useRef(0)
-	let socketReplacedThisRender = false
-	if (observedAgent.current !== agent) {
-		observedAgent.current = agent
-		socketEpoch.current += 1
-		socketReplacedThisRender = true
-	}
-	if (connection === 'connected' && observedConnection.current !== 'connected') {
-		socketEpoch.current += 1
-		socketReplacedThisRender = true
-	}
-	observedConnection.current = connection
 	const errorMessage = error?.message
-	const recordedError = useRef<{ message: string; epoch: number } | null>(null)
-	if (errorMessage === undefined) {
-		recordedError.current = null
-	} else if (recordedError.current?.message !== errorMessage) {
-		recordedError.current = {
-			message: errorMessage,
-			epoch: socketEpoch.current - (socketReplacedThisRender ? 1 : 0),
+	const [socketTracker, setSocketTracker] = useState<{
+		agent: typeof agent
+		connection: typeof connection
+		epoch: number
+		recordedError: { message: string; epoch: number } | null
+	}>(() => ({
+		agent,
+		connection,
+		epoch: 0,
+		recordedError: errorMessage === undefined ? null : { message: errorMessage, epoch: 0 },
+	}))
+	let activeTracker = socketTracker
+	if (
+		socketTracker.agent !== agent ||
+		socketTracker.connection !== connection ||
+		(socketTracker.recordedError?.message ?? undefined) !== errorMessage
+	) {
+		let nextEpoch = socketTracker.epoch
+		let socketReplacedThisRender = false
+		if (socketTracker.agent !== agent) {
+			nextEpoch += 1
+			socketReplacedThisRender = true
 		}
+		if (connection === 'connected' && socketTracker.connection !== 'connected') {
+			nextEpoch += 1
+			socketReplacedThisRender = true
+		}
+		let nextRecordedError = socketTracker.recordedError
+		if (errorMessage === undefined) {
+			nextRecordedError = null
+		} else if (nextRecordedError?.message !== errorMessage) {
+			nextRecordedError = {
+				message: errorMessage,
+				epoch: nextEpoch - (socketReplacedThisRender ? 1 : 0),
+			}
+		}
+		activeTracker = {
+			agent,
+			connection,
+			epoch: nextEpoch,
+			recordedError: nextRecordedError,
+		}
+		setSocketTracker(activeTracker)
 	}
 	const socketReplaced =
 		errorMessage !== undefined &&
-		recordedError.current !== null &&
-		socketEpoch.current > recordedError.current.epoch
+		activeTracker.recordedError !== null &&
+		activeTracker.epoch > activeTracker.recordedError.epoch
 
 	const busy = chatBusy({
 		status,
@@ -295,7 +322,9 @@ export function Chat({
 	const draftKey = `hare:draft:${userId}:${agentId}`
 	const [input, setInput, clearInput] = useLocalStorage(draftKey, '')
 	const inputRef = useRef(input)
-	inputRef.current = input
+	useEffect(() => {
+		inputRef.current = input
+	}, [input])
 	useEffect(
 		() =>
 			registerDraftFlush(() => {
@@ -440,10 +469,14 @@ export function Chat({
 		shownError: undefined,
 	})
 	const streamingReplyId = isStreaming && last?.role === 'assistant' ? last.id : null
-	const lastAssistantMessage =
-		last?.role === 'assistant' ? { id: last.id, text: messageText(last) } : null
+	const lastAssistantId = last?.role === 'assistant' ? last.id : null
+	const lastAssistantText = last?.role === 'assistant' ? messageText(last) : null
 	const visibleErrorText = errorVisibility.showError ? errorText : undefined
 	useEffect(() => {
+		const lastAssistantMessage =
+			lastAssistantId !== null && lastAssistantText !== null
+				? { id: lastAssistantId, text: lastAssistantText }
+				: null
 		const { announcement: nextAnnouncement, state } = deriveNextChatAnnouncement(
 			announcementStateRef.current,
 			{
@@ -455,7 +488,7 @@ export function Chat({
 		)
 		announcementStateRef.current = state
 		if (nextAnnouncement) setAnnouncement(nextAnnouncement)
-	}, [agentName, lastAssistantMessage, streamingReplyId, visibleErrorText])
+	}, [agentName, lastAssistantId, lastAssistantText, streamingReplyId, visibleErrorText])
 	const [isUploading, setIsUploading] = useState(false)
 	const [isDraggingFiles, setIsDraggingFiles] = useState(false)
 	const dragDepthRef = useRef(0)
@@ -1225,13 +1258,17 @@ function ChatMessage({
  * showed: a call streams in before its approval request does. It never closes by itself.
  */
 function ToolCard({ needsAttention, ...props }: ToolProps & { needsAttention: boolean }) {
-	const [open, setOpen] = useState(needsAttention)
-	const [needed, setNeeded] = useState(needsAttention)
-	if (needed !== needsAttention) {
-		setNeeded(needsAttention)
-		if (needsAttention) setOpen(true)
+	const [state, setState] = useState(() => ({ open: needsAttention, needed: needsAttention }))
+	if (state.needed !== needsAttention) {
+		setState({ open: needsAttention ? true : state.open, needed: needsAttention })
 	}
-	return <Tool open={open} onOpenChange={setOpen} {...props} />
+	return (
+		<Tool
+			open={state.open}
+			onOpenChange={(next) => setState((prev) => ({ ...prev, open: next }))}
+			{...props}
+		/>
+	)
 }
 
 /** Status, live progress, and outcome of a sub-agent run attached to a parent tool call. */
@@ -1381,7 +1418,7 @@ function CopyAction({ text }: { text: string }) {
 function MessageTime({ time, agentTimezone }: { time: number; agentTimezone?: string }) {
 	const hydrated = useHydrated()
 	const date = new Date(time)
-	const viewerTimezone = hydrated ? browserTimeZone() : undefined
+	const viewerTimezone = useBrowserTimeZone()
 	const showAgentTime =
 		agentTimezone &&
 		isTimeZone(agentTimezone) &&
@@ -1391,23 +1428,12 @@ function MessageTime({ time, agentTimezone }: { time: number; agentTimezone?: st
 		<Tooltip>
 			<TooltipTrigger asChild>
 				<time className="px-1 text-muted-foreground text-xs" dateTime={date.toISOString()}>
-					{hydrated
-						? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-						: formatUtcTime(date)}
+					{hydrated ? formatLocalTime(date) : formatUtcTime(date)}
 				</time>
 			</TooltipTrigger>
 			<TooltipContent>
-				<div>{hydrated ? date.toLocaleString() : formatUtcDateTime(date)}</div>
-				{showAgentTime && (
-					<div>
-						{date.toLocaleTimeString([], {
-							hour: 'numeric',
-							minute: '2-digit',
-							timeZone: agentTimezone,
-						})}{' '}
-						agent time
-					</div>
-				)}
+				<div>{hydrated ? formatLocalDateTime(date) : formatUtcDateTime(date)}</div>
+				{showAgentTime && <div>{formatLocalTime(date, agentTimezone)} agent time</div>}
 			</TooltipContent>
 		</Tooltip>
 	)

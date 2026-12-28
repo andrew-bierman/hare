@@ -273,6 +273,7 @@ function RunsAfter({
 		]),
 	]
 	if (choices.length === 0) return null
+	const needsSet = new Set(step.needs)
 	const setNeeds = (needs: string[]) =>
 		onChange({
 			...workflow,
@@ -288,7 +289,7 @@ function RunsAfter({
 						variant="outline"
 						size="sm"
 						disabled={disabled}
-						pressed={step.needs.includes(id)}
+						pressed={needsSet.has(id)}
 						aria-describedby={problem ? errorId : undefined}
 						data-problem={problem && i === 0 ? true : undefined}
 						onPressedChange={(on) =>

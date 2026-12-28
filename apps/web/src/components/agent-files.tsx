@@ -159,7 +159,11 @@ export function AgentFiles({ orgId, agentId }: { orgId: string; agentId: string 
 									size="icon-sm"
 									aria-label={`Download ${file.filename}`}
 								>
-									<a href={fileDownloadUrl(file.url)} download={file.filename}>
+									<a
+										href={fileDownloadUrl(file.url)}
+										download={file.filename}
+										aria-label={`Download ${file.filename}`}
+									>
 										<DownloadIcon className="size-3.5" />
 									</a>
 								</Button>

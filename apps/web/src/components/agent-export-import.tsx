@@ -131,7 +131,7 @@ export function ImportAgentDialog({
 	const open = controlledOpen ?? uncontrolledOpen
 	const setOpen = controlledOnOpenChange ?? setUncontrolledOpen
 	const [fileName, setFileName] = useState('')
-	const [parsed, setParsed] = useState<unknown>(null)
+	const parsedRef = useRef<unknown>(null)
 	const [preview, setPreview] = useState<Preview | null>(null)
 	const [error, setError] = useState<string | null>(null)
 	const fileRef = useRef<HTMLInputElement>(null)
@@ -155,7 +155,7 @@ export function ImportAgentDialog({
 			toast.success(`Imported ${preview?.preview.name ?? 'agent'} as a new agent`)
 			setOpen(false)
 			setPreview(null)
-			setParsed(null)
+			parsedRef.current = null
 			setFileName('')
 		},
 		onError: (err) => setError(err.message),
@@ -166,7 +166,7 @@ export function ImportAgentDialog({
 		const requestId = ++previewRequestId.current
 		setError(null)
 		setPreview(null)
-		setParsed(null)
+		parsedRef.current = null
 		setFileName(file.name)
 		const outcome = await loadImportPreview({
 			readText: () => file.text(),
@@ -175,7 +175,7 @@ export function ImportAgentDialog({
 		})
 		if (!outcome) return
 		if (outcome.ok) {
-			setParsed(outcome.parsed)
+			parsedRef.current = outcome.parsed
 			setPreview(outcome.preview)
 			setError(null)
 		} else {
@@ -187,7 +187,7 @@ export function ImportAgentDialog({
 		previewRequestId.current += 1
 		setOpen(false)
 		setPreview(null)
-		setParsed(null)
+		parsedRef.current = null
 		setFileName('')
 		setError(null)
 		if (fileRef.current) fileRef.current.value = ''
@@ -282,7 +282,7 @@ export function ImportAgentDialog({
 					<Button
 						type="button"
 						disabled={!preview || importMutation.isPending}
-						onClick={() => parsed !== null && importMutation.mutate(parsed)}
+						onClick={() => parsedRef.current !== null && importMutation.mutate(parsedRef.current)}
 					>
 						{importMutation.isPending ? <Spinner /> : null}
 						Import as new agent

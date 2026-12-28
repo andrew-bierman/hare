@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BellIcon, BellOffIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -17,9 +17,15 @@ import {
 
 const pushQueryKey = ['push'] as const
 const pushBrowserEndpointKey = ['push', 'browser-endpoint'] as const
+const noopSubscribe = () => () => {}
+
+function useBrowserPushSupported(): boolean {
+	return useSyncExternalStore(noopSubscribe, isBrowserPushSupported, () => false)
+}
 
 export function PushNotificationsCard() {
 	const queryClient = useQueryClient()
+	const pushSupported = useBrowserPushSupported()
 	const [busy, setBusy] = useState(false)
 	const status = useQuery({ queryKey: pushQueryKey, queryFn: getPushStatus })
 	const publicKey = status.data?.publicKey ?? null
@@ -97,7 +103,7 @@ export function PushNotificationsCard() {
 				</CardDescription>
 			</CardHeader>
 			<CardContent className="flex flex-col gap-4">
-				{!isBrowserPushSupported() ? (
+				{!pushSupported ? (
 					<p className="text-sm text-muted-foreground">
 						Push notifications are not supported in this browser.
 					</p>

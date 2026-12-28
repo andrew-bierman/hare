@@ -110,18 +110,21 @@ export function LinkedAccounts({
 		const loadId = ++loadIdRef.current
 		const isCurrent = () => mountedRef.current && loadIdRef.current === loadId
 		setLoading(true)
-		const outcome = await fetchLinkedAccounts({
-			listAccounts: () => authClient.listAccounts(),
-			isCurrent,
-		})
-		if (!outcome || !isCurrent()) return
-		if (outcome.ok) {
-			setLoadError(null)
-			setAccounts(outcome.accounts)
-		} else {
-			setLoadError(outcome.message)
+		try {
+			const outcome = await fetchLinkedAccounts({
+				listAccounts: () => authClient.listAccounts(),
+				isCurrent,
+			})
+			if (!outcome || !isCurrent()) return
+			if (outcome.ok) {
+				setLoadError(null)
+				setAccounts(outcome.accounts)
+			} else {
+				setLoadError(outcome.message)
+			}
+		} finally {
+			if (isCurrent()) setLoading(false)
 		}
-		setLoading(false)
 	}, [])
 
 	useEffect(() => {

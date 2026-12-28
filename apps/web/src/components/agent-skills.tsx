@@ -11,6 +11,7 @@ import { ArchiveIcon, ChevronDownIcon, PlusIcon, RotateCcwIcon, SparklesIcon } f
 import { useId, useState } from 'react'
 import { toast } from 'sonner'
 import { LoadError } from '@/components/load-error'
+import { formatLocalDate } from '@/components/local-time'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -168,7 +169,7 @@ function SkillRowCard({
 	onRestore: () => void
 }) {
 	const [open, setOpen] = useState(false)
-	const lastUsed = skill.lastUsedAt ? new Date(skill.lastUsedAt).toLocaleDateString() : 'Never used'
+	const lastUsed = skill.lastUsedAt ? formatLocalDate(new Date(skill.lastUsedAt)) : 'Never used'
 	return (
 		<Card size="sm">
 			<Collapsible open={open} onOpenChange={setOpen}>
