@@ -130,8 +130,9 @@ struct SettingsSpecTests {
 		#expect(model.loadError == nil)
 		let spec = try #require(model.renderModel?.spec)
 		for id in ["model.id", "model.fallbackId"] {
-			let options = ProviderModelMerge.options(
-				fromSpec: try #require(spec.elements[id]?.props["options"]?.arrayValue))
+			let rawOptions: [HareKit.JSONValue] = try #require(
+				SpecSettingsModel.convert(spec.elements[id]?.props["options"]))
+			let options = ProviderModelMerge.options(fromSpec: rawOptions)
 			let astra = options.filter { $0.id == "openai/gpt-6.3-astra" }
 			#expect(astra.count == 1, "\(id) should keep one static entry")
 			#expect(astra.first?.label == "gpt-6.3-astra", "\(id) should keep the static label")
@@ -161,10 +162,11 @@ struct SettingsSpecTests {
 		await model.save()
 		#expect(model.saveError == nil)
 		#expect(model.versionNumber == 2)
-		#expect(model.draft["name"]?.stringValue == "Renamed")
+		#expect(model.draft["name"]?.string == "Renamed")
 		let spec = try #require(model.renderModel?.spec)
-		let options = ProviderModelMerge.options(
-			fromSpec: try #require(spec.elements["model.id"]?.props["options"]?.arrayValue))
+		let rawOptions: [HareKit.JSONValue] = try #require(
+			SpecSettingsModel.convert(spec.elements["model.id"]?.props["options"]))
+		let options = ProviderModelMerge.options(fromSpec: rawOptions)
 		#expect(options.contains { $0.id == "openai/gpt-live" })
 	}
 
@@ -177,9 +179,8 @@ struct SettingsSpecTests {
 		let model = await loaded(client)
 		#expect(model.loadError == nil)
 		let spec = try #require(model.renderModel?.spec)
-		let values = ProviderModelMerge.options(
-			fromSpec: spec.elements["model.id"]?.props["options"]?.arrayValue ?? []
-		).map(\.id)
+		let rawOptions: [HareKit.JSONValue] = SpecSettingsModel.convert(spec.elements["model.id"]?.props["options"]) ?? []
+		let values = ProviderModelMerge.options(fromSpec: rawOptions).map(\.id)
 		#expect(values.contains("openai/gpt-6.3-astra"))
 		#expect(!values.contains("openai/gpt-live"))
 	}

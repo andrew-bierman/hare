@@ -105,7 +105,7 @@ public final class SpecSettingsModel {
 			guard live != liveModels else { return }
 			liveModels = live
 			guard let current = response else { return }
-			let edited = isDirty ? draft : nil
+			let edited: HareKit.JSONValue? = isDirty ? draft : nil
 			apply(current)
 			if let edited, let value: JSONRenderCore.JSONValue = Self.convert(edited) {
 				renderModel?.store.set("/definition", value)
