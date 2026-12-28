@@ -395,6 +395,37 @@ describe('agent settings', () => {
 		expect(footer).not.toContain(id)
 	})
 
+	it('normalizes blank tracing.endpoint strings from native text fields to null on save', async () => {
+		const { principal, organizationId, id, def, save } = await seeded(
+			'settings-tracing-blank@example.com',
+		)
+		const saved = await save({
+			...def,
+			tracing: {
+				enabled: true,
+				endpoint: '  https://otel.example.com/v1/traces  ',
+				content: false,
+			},
+		})
+		expect(saved.versionNumber).toBe(2)
+
+		const cleared = await save({
+			...def,
+			tracing: { enabled: true, endpoint: '   ', content: false },
+		})
+		expect(cleared.versionNumber).toBe(3)
+
+		const spec = await invoke(
+			getAgentSettingsSpecOp,
+			{ db },
+			principal,
+			{ agentId: id },
+			organizationId,
+		)
+		expect(spec.spec.state.definition.tracing.endpoint).toBeNull()
+		expect(spec.spec.elements['tracing.endpoint']?.type).toBe('TextField')
+	})
+
 	it('persists MCP server transport and exposes it in the settings spec', async () => {
 		const { principal, organizationId, id, def, save } = await seeded(
 			'settings-mcp-transport@example.com',

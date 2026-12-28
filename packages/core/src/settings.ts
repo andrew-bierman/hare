@@ -305,6 +305,29 @@ export async function catalogProblem(options: {
  * Validates a definition against the live catalog and MCP host rules, then saves it as the agent's
  * next active version. The caller has checked owner/admin membership.
  */
+/** Normalizes blank native text-field strings on nullable URL fields (e.g. `tracing.endpoint`) to null. */
+function normalizeDefinitionInput(definition: unknown): unknown {
+	if (typeof definition !== 'object' || definition === null || Array.isArray(definition)) {
+		return definition
+	}
+	const record = definition as Record<string, unknown>
+	const tracing = record.tracing
+	if (typeof tracing === 'object' && tracing !== null && !Array.isArray(tracing)) {
+		const tracingRecord = tracing as Record<string, unknown>
+		if (typeof tracingRecord.endpoint === 'string') {
+			const trimmed = tracingRecord.endpoint.trim()
+			return {
+				...record,
+				tracing: {
+					...tracingRecord,
+					endpoint: trimmed === '' ? null : trimmed,
+				},
+			}
+		}
+	}
+	return definition
+}
+
 export async function saveAgentVersion(options: {
 	db: Db
 	ai?: ModelSearch
@@ -316,7 +339,7 @@ export async function saveAgentVersion(options: {
 	hareHosts: readonly string[]
 }) {
 	const existing = await getAgentInOrg(options)
-	const parsed = AgentDefinitionV1.safeParse(options.definition)
+	const parsed = AgentDefinitionV1.safeParse(normalizeDefinitionInput(options.definition))
 	if (!parsed.success) {
 		const issue = parsed.error.issues[0]
 		throw new OperationError(

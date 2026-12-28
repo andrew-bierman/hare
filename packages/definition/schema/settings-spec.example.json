@@ -897,12 +897,60 @@
 				},
 				"children": ["responseSchema"]
 			},
+			"tracing.enabled": {
+				"type": "Toggle",
+				"props": {
+					"label": "Enable OTLP tracing",
+					"hint": "Active by default when an OTLP endpoint (or platform binding) is configured.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/tracing/enabled"
+					}
+				}
+			},
+			"tracing.endpoint": {
+				"type": "TextField",
+				"props": {
+					"label": "OTLP HTTP endpoint",
+					"hint": "Self-host / BYO OTLP/JSON traces endpoint (HTTPS, public host). Leave blank to use the platform OTLP binding if configured, or keep tracing off.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/tracing/endpoint"
+					},
+					"multiline": false
+				}
+			},
+			"tracing.content": {
+				"type": "Toggle",
+				"props": {
+					"label": "Record message & tool payloads",
+					"hint": "Off by default (metadata only: timings, usage, status, ids). Turn on only when debugging with a trusted collector.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/tracing/content"
+					}
+				}
+			},
+			"section-chat-4": {
+				"type": "Section",
+				"props": {
+					"title": "Tracing",
+					"footer": "Sends OpenTelemetry GenAI spans for turns and tool calls. Effective: Platform OTLP binding if configured, otherwise Off (no endpoint set)."
+				},
+				"children": ["tracing.enabled", "tracing.endpoint", "tracing.content"]
+			},
 			"page-chat": {
 				"type": "Page",
 				"props": {
 					"title": "Chat"
 				},
-				"children": ["section-chat-0", "section-chat-1", "section-chat-2", "section-chat-3"]
+				"children": [
+					"section-chat-0",
+					"section-chat-1",
+					"section-chat-2",
+					"section-chat-3",
+					"section-chat-4"
+				]
 			},
 			"tools.toolSearch": {
 				"type": "Toggle",

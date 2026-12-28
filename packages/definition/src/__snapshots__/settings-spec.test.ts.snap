@@ -786,6 +786,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "section-chat-1",
         "section-chat-2",
         "section-chat-3",
+        "section-chat-4",
       ],
       "props": {
         "title": "Chat",
@@ -934,6 +935,18 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       "props": {
         "footer": "Interactive chat and voice replies always stay plain text.",
         "title": "Structured output",
+      },
+      "type": "Section",
+    },
+    "section-chat-4": {
+      "children": [
+        "tracing.enabled",
+        "tracing.endpoint",
+        "tracing.content",
+      ],
+      "props": {
+        "footer": "Sends OpenTelemetry GenAI spans for turns and tool calls. Effective: Platform OTLP binding if configured, otherwise Off (no endpoint set).",
+        "title": "Tracing",
       },
       "type": "Section",
     },
@@ -1636,6 +1649,40 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "Toggle",
+    },
+    "tracing.content": {
+      "props": {
+        "disabled": false,
+        "hint": "Off by default (metadata only: timings, usage, status, ids). Turn on only when debugging with a trusted collector.",
+        "label": "Record message & tool payloads",
+        "value": {
+          "$bindState": "/definition/tracing/content",
+        },
+      },
+      "type": "Toggle",
+    },
+    "tracing.enabled": {
+      "props": {
+        "disabled": false,
+        "hint": "Active by default when an OTLP endpoint (or platform binding) is configured.",
+        "label": "Enable OTLP tracing",
+        "value": {
+          "$bindState": "/definition/tracing/enabled",
+        },
+      },
+      "type": "Toggle",
+    },
+    "tracing.endpoint": {
+      "props": {
+        "disabled": false,
+        "hint": "Self-host / BYO OTLP/JSON traces endpoint (HTTPS, public host). Leave blank to use the platform OTLP binding if configured, or keep tracing off.",
+        "label": "OTLP HTTP endpoint",
+        "multiline": false,
+        "value": {
+          "$bindState": "/definition/tracing/endpoint",
+        },
+      },
+      "type": "TextField",
     },
     "voice.enabled": {
       "props": {

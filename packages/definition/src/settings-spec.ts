@@ -175,6 +175,24 @@ function parseNumberSchema(
 	return null
 }
 
+function stringSchemaOf(node: JsonSchemaNode): JsonSchemaNode | null {
+	if (node.type === 'string') return node
+	if (!Array.isArray(node.anyOf)) return null
+	let stringBranch: JsonSchemaNode | null = null
+	let hasNull = false
+	for (const branch of node.anyOf) {
+		if (!isRecord(branch)) return null
+		if (branch.type === 'string' && !stringBranch) {
+			stringBranch = branch
+		} else if (branch.type === 'null') {
+			hasNull = true
+		} else {
+			return null
+		}
+	}
+	return stringBranch && hasNull ? stringBranch : null
+}
+
 /** The suggested BYOK models of `kind` that the catalog does not already offer at a price. */
 function unlistedByokModels(options: {
 	kind: CatalogKind
@@ -376,11 +394,12 @@ function buildFieldElement(options: {
 		}
 	}
 
-	if (node.type === 'string') {
-		if (Array.isArray(node.enum)) {
+	const stringNode = stringSchemaOf(node)
+	if (stringNode) {
+		if (Array.isArray(stringNode.enum)) {
 			return {
 				type: 'Picker',
-				props: { ...baseProps, options: enumOptions(node, field.options) },
+				props: { ...baseProps, options: enumOptions(stringNode, field.options) },
 			}
 		}
 		return {
