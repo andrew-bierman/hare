@@ -8,27 +8,32 @@ struct ChatScrollStateTests {
 		var policy = ChatScrollPolicy()
 
 		// Initial mount with cached messages triggers scroll to bottom.
-		#expect(policy.latestMessageChanged(previousID: nil, newID: "msg-24", isUserMessage: false))
+		let initialScroll = policy.latestMessageChanged(previousID: nil, newID: "msg-24", isUserMessage: false)
+		#expect(initialScroll)
 		#expect(policy.following)
 		#expect(!policy.shouldAutoLoadOlder)
 
 		// First geometry read lands halfway because LazyVStack only estimated offscreen rows.
 		let estimated = ChatScrollMetrics(contentHeight: 2400, visibleMaxY: 1600, visibleHeight: 700)
-		#expect(policy.geometryChanged(from: estimated, to: estimated, hasMessages: true))
+		let scrollOnInitialGeometry = policy.geometryChanged(from: estimated, to: estimated, hasMessages: true)
+		#expect(scrollOnInitialGeometry)
 		#expect(policy.following)
 		#expect(!policy.shouldAutoLoadOlder)
 
 		// LazyVStack realizes markdown/code rows and expands content height twice before settling.
 		let expanded1 = ChatScrollMetrics(contentHeight: 3900, visibleMaxY: 2400, visibleHeight: 700)
-		#expect(policy.geometryChanged(from: estimated, to: expanded1, hasMessages: true))
+		let scrollAfterExpand1 = policy.geometryChanged(from: estimated, to: expanded1, hasMessages: true)
+		#expect(scrollAfterExpand1)
 		#expect(policy.following)
 
 		let expanded2 = ChatScrollMetrics(contentHeight: 5100, visibleMaxY: 3900, visibleHeight: 700)
-		#expect(policy.geometryChanged(from: expanded1, to: expanded2, hasMessages: true))
+		let scrollAfterExpand2 = policy.geometryChanged(from: expanded1, to: expanded2, hasMessages: true)
+		#expect(scrollAfterExpand2)
 
 		// Once at the true bottom, auto-scroll stops firing and isNearBottom is restored.
 		let settled = ChatScrollMetrics(contentHeight: 5100, visibleMaxY: 5100, visibleHeight: 700)
-		#expect(!policy.geometryChanged(from: expanded2, to: settled, hasMessages: true))
+		let scrollWhenSettled = policy.geometryChanged(from: expanded2, to: settled, hasMessages: true)
+		#expect(!scrollWhenSettled)
 		#expect(policy.isNearBottom)
 		#expect(policy.following)
 	}
@@ -43,12 +48,14 @@ struct ChatScrollStateTests {
 		policy.scrollPhaseChanged(isUserDragging: true)
 		#expect(!policy.following)
 		let draggedSlightly = ChatScrollMetrics(contentHeight: 5020, visibleMaxY: 4960, visibleHeight: 700)
-		#expect(!policy.geometryChanged(from: bottom, to: draggedSlightly, hasMessages: true))
+		let scrollWhileDragging = policy.geometryChanged(from: bottom, to: draggedSlightly, hasMessages: true)
+		#expect(!scrollWhileDragging)
 		#expect(!policy.following)
 
 		// User scrolls further up out of the bottom zone and lifts finger.
 		let midThread = ChatScrollMetrics(contentHeight: 5020, visibleMaxY: 2500, visibleHeight: 700)
-		#expect(!policy.geometryChanged(from: draggedSlightly, to: midThread, hasMessages: true))
+		let scrollMidThread = policy.geometryChanged(from: draggedSlightly, to: midThread, hasMessages: true)
+		#expect(!scrollMidThread)
 		policy.scrollPhaseChanged(isUserDragging: false)
 		#expect(!policy.following)
 		#expect(!policy.isNearBottom)
@@ -57,7 +64,8 @@ struct ChatScrollStateTests {
 
 		// Prepending older messages grows contentHeight: must NOT pull the reader back to bottom.
 		let afterPrepend = ChatScrollMetrics(contentHeight: 7500, visibleMaxY: 4980, visibleHeight: 700)
-		#expect(!policy.geometryChanged(from: midThread, to: afterPrepend, hasMessages: true))
+		let scrollAfterPrepend = policy.geometryChanged(from: midThread, to: afterPrepend, hasMessages: true)
+		#expect(!scrollAfterPrepend)
 		#expect(!policy.following)
 	}
 
@@ -72,7 +80,8 @@ struct ChatScrollStateTests {
 
 		// Decelerating into the bottom zone resumes auto-follow.
 		let bottom = ChatScrollMetrics(contentHeight: 5000, visibleMaxY: 4980, visibleHeight: 700)
-		#expect(!policy.geometryChanged(from: mid, to: bottom, hasMessages: true))
+		let scrollOnReturn = policy.geometryChanged(from: mid, to: bottom, hasMessages: true)
+		#expect(!scrollOnReturn)
 		#expect(policy.following)
 		#expect(policy.isNearBottom)
 
@@ -94,7 +103,8 @@ struct ChatScrollStateTests {
 	func shortThreadKeepsScrollTargetsOff() {
 		var policy = ChatScrollPolicy()
 		let short = ChatScrollMetrics(contentHeight: 220, visibleMaxY: 700, visibleHeight: 700)
-		#expect(!policy.geometryChanged(from: short, to: short, hasMessages: true))
+		let scrollShort = policy.geometryChanged(from: short, to: short, hasMessages: true)
+		#expect(!scrollShort)
 		#expect(policy.isNearBottom)
 		#expect(!policy.scrollTargetsEnabled)
 
@@ -112,6 +122,7 @@ struct ChatScrollStateTests {
 
 		// Keyboard opens: contentHeight unchanged, visibleMaxY shrinks by 300pt.
 		let keyboardOpen = ChatScrollMetrics(contentHeight: 2400, visibleMaxY: 2100, visibleHeight: 400)
-		#expect(policy.geometryChanged(from: full, to: keyboardOpen, hasMessages: true))
+		let scrollOnShrink = policy.geometryChanged(from: full, to: keyboardOpen, hasMessages: true)
+		#expect(scrollOnShrink)
 	}
 }
