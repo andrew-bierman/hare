@@ -695,4 +695,87 @@ struct ChatSessionTests {
 		)
 		#expect(voiceURL.absoluteString == "wss://hare.example.com/agents/hare-chat/agent-1.user-1?hare_token=t.o.k")
 	}
+
+	@Test func stopReconcilesStuckBusyStateWhenServerHasNoActiveTurn() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+		session.draft = "hello"
+		await session.send()
+		let request = try #require(await socket.sent("cf_agent_use_chat_request").first?["id"]?.string)
+		await socket.push(chunk(request, ["type": "start", "messageId": "reply-1"]))
+		await eventually { session.streaming != nil && session.isBusy }
+
+		async let stopping: Void = session.stop()
+		_ = try await answer(socket, "stopReply", with: false)
+		await stopping
+		#expect(session.streaming == nil)
+		#expect(!session.isBusy)
+		task.cancel()
+	}
+
+	@Test func threadSyncClearsStuckSpinnerWhenReplyIsPersistedWithoutDone() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+		session.draft = "hello"
+		await session.send()
+		let userMsg = try #require(session.messages.last)
+		let reply: JSONValue = [
+			"id": "reply-1",
+			"role": "assistant",
+			"parts": [["type": "text", "text": "Done.", "state": "done"]],
+		]
+		await socket.push(["type": "cf_agent_chat_messages", "messages": [userMsg.json, reply], "queuedMessageIds": []])
+		await eventually { !session.isBusy }
+		#expect(session.streaming == nil)
+		#expect(session.messages.last?.id == "reply-1")
+		task.cancel()
+	}
+
+	@Test func steerSendsMessageAndStopsActiveReplyWithoutCancellingSteeringRequest() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+		session.draft = "first"
+		await session.send()
+		let firstRequest = try #require(await socket.sent("cf_agent_use_chat_request").first?["id"]?.string)
+		await socket.push(chunk(firstRequest, ["type": "start", "messageId": "reply-1"]))
+		await eventually { session.streaming != nil }
+
+		session.draft = "actually, focus on tests"
+		async let steering: Void = session.steer()
+		let call = try await answer(socket, "stopReply", with: true)
+		await steering
+		#expect(call["args"] == [])
+		#expect(await socket.sent("cf_agent_use_chat_request").count == 2)
+		#expect(session.isBusy)
+
+		await socket.push(chunk(firstRequest, "", done: true))
+		await eventually { session.streaming == nil }
+		#expect(session.isBusy, "steering request remains open after prior turn finishes")
+		let secondRequest = try #require(await socket.sent("cf_agent_use_chat_request").last?["id"]?.string)
+		await socket.push(chunk(secondRequest, "", done: true))
+		await eventually { !session.isBusy }
+		task.cancel()
+	}
+
+	@Test func steerQueuedStopsActiveTurnForQueuedMessage() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+		session.draft = "first"
+		await session.send()
+		let firstRequest = try #require(await socket.sent("cf_agent_use_chat_request").first?["id"]?.string)
+		await socket.push(chunk(firstRequest, ["type": "start", "messageId": "reply-1"]))
+		await eventually { session.streaming != nil }
+
+		session.draft = "queued steer"
+		await session.send()
+		let queued = try #require(session.messages.last)
+		await socket.push(["type": "cf_agent_chat_messages", "messages": .array(session.messages.map(\.json)), "queuedMessageIds": [.string(queued.id)]])
+		await eventually { session.queuedIDs == [queued.id] }
+
+		async let steering: Void = session.steerQueued(queued.id)
+		let call = try await answer(socket, "stopReply", with: true)
+		await steering
+		#expect(call["args"] == [])
+		task.cancel()
+	}
 }

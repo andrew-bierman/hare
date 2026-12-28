@@ -243,6 +243,10 @@ public final class ChatSession {
 			try? await Task.sleep(for: retryDelay(attempt))
 		}
 		dropSocket()
+		activeRequestID = nil
+		streaming = nil
+		openRequests = []
+		probedRequests = []
 	}
 
 	/// Asks for the reply in progress, if any (stream resume). Naming the requests still open here makes the
@@ -311,6 +315,21 @@ public final class ChatSession {
 	/// Sends the draft and any staged attachments. Allowed while a reply runs: the agent queues it.
 	/// On upload or send failure, the draft and attachments stay staged for retry.
 	public func send() async {
+		await submitDraft(stoppingActiveTurn: false)
+	}
+
+	/// Sends the draft and any staged attachments while stopping the active reply so the agent pivots immediately.
+	public func steer() async {
+		await submitDraft(stoppingActiveTurn: true)
+	}
+
+	/// Stops the active reply so a message already queued behind it runs immediately.
+	public func steerQueued(_ messageID: String) async {
+		guard status == .connected, queuedIDs.contains(messageID) else { return }
+		await stop()
+	}
+
+	private func submitDraft(stoppingActiveTurn: Bool) async {
 		let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
 		let staged = pendingAttachments
 		guard (!text.isEmpty || !staged.isEmpty), status == .connected, !isUploadingAttachments else { return }
@@ -336,15 +355,19 @@ public final class ChatSession {
 			}
 		}
 
+		let hadActiveTurn = isBusy
 		draft = ""
 		pendingAttachments = []
 		let message = UIMessage.user(text, files: uploadedFiles)
 		messages.append(message)
-		guard await request(messages: messages, trigger: "submit-message", carrying: message.id) else {
+		guard let sentRequestID = await request(messages: messages, trigger: "submit-message", carrying: message.id) else {
 			messages.removeAll { $0.id == message.id }
 			if draft.isEmpty { draft = text }
 			if pendingAttachments.isEmpty { pendingAttachments = staged }
 			return
+		}
+		if stoppingActiveTurn, hadActiveTurn {
+			await stopActiveTurn(priorTo: sentRequestID)
 		}
 	}
 
@@ -355,7 +378,7 @@ public final class ChatSession {
 		notice = nil
 		let replaced = Array(messages[(lastUser + 1)...])
 		messages.removeSubrange((lastUser + 1)...)
-		if await !request(messages: messages, trigger: "regenerate-message", carrying: nil) {
+		if await request(messages: messages, trigger: "regenerate-message", carrying: nil) == nil {
 			messages += replaced
 		}
 	}
@@ -363,14 +386,35 @@ public final class ChatSession {
 	/// Stops the reply in progress via the `stopReply` RPC so messages queued behind it keep their turns.
 	/// Falls back to `cf_agent_chat_request_cancel` only when an older agent does not expose `stopReply`.
 	public func stop() async {
+		await stopActiveTurn(priorTo: nil)
+	}
+
+	private func stopActiveTurn(priorTo excludedRequestID: String?) async {
 		guard isBusy else { return }
 		do {
-			_ = try await call("stopReply")
+			let stopped = try await call("stopReply")
+			if stopped == .bool(false) {
+				reconcileStoppedTurn(excluding: excludedRequestID)
+			}
 		} catch ChatError.call {
-			guard let id = activeRequestID ?? openRequests.first?.request else { return }
+			guard let id = activeRequestID ?? openRequests.first(where: { $0.request != excludedRequestID })?.request else {
+				return
+			}
 			try? await socket?.send(Self.encode(["type": "cf_agent_chat_request_cancel", "id": .string(id)]))
 		} catch {
 			// Not connected or transport dropped while stopping; reconnect will reconcile state.
+		}
+	}
+
+	private func reconcileStoppedTurn(excluding excludedRequestID: String?) {
+		if let active = activeRequestID, active != excludedRequestID {
+			finish(active)
+		}
+		if excludedRequestID == nil, queuedIDs.isEmpty {
+			let stale = openRequests.map(\.request)
+			for id in stale { finish(id) }
+			streaming = nil
+			activeRequestID = nil
 		}
 	}
 
@@ -535,11 +579,11 @@ public final class ChatSession {
 		}
 	}
 
-	/// Starts a turn; false, with a notice, when it could not be sent.
-	private func request(messages: [UIMessage], trigger: String, carrying messageID: String?) async -> Bool {
+	/// Starts a turn; returns its request id, or nil with a notice when it could not be sent.
+	private func request(messages: [UIMessage], trigger: String, carrying messageID: String?) async -> String? {
 		guard let socket else {
 			notice = ChatError.notConnected.localizedDescription
-			return false
+			return nil
 		}
 		let id = UUID().uuidString.lowercased()
 		let body: JSONValue = ["messages": .array(messages.map(\.json)), "trigger": .string(trigger)]
@@ -549,11 +593,11 @@ public final class ChatSession {
 				"type": "cf_agent_use_chat_request", "id": .string(id),
 				"init": ["method": "POST", "body": .string(body.jsonString)],
 			]))
-			return true
+			return id
 		} catch {
 			openRequests.removeAll { $0.request == id }
 			notice = error.localizedDescription
-			return false
+			return nil
 		}
 	}
 
@@ -654,6 +698,7 @@ public final class ChatSession {
 				persistCache()
 			}
 			queuedIDs = Set(frame["queuedMessageIds"]?.array?.compactMap(\.string) ?? [])
+			reconcileAfterThreadSync()
 			if !isBusy { Task { await loadTimes() } }
 		case "cf_agent_use_chat_response":
 			guard let id = frame["id"]?.string else { return }
@@ -790,6 +835,28 @@ public final class ChatSession {
 		openRequests.removeAll { $0.request == id }
 		persistCache()
 		if !isBusy { Task { await loadTimes() } }
+	}
+
+	/// Clears any completed or stale request state once `cf_agent_chat_messages` delivers the persisted thread.
+	private func reconcileAfterThreadSync() {
+		let completed = openRequests.compactMap { entry -> String? in
+			guard let messageID = entry.message,
+				messages.contains(where: { $0.id == messageID }),
+				!queuedIDs.contains(messageID),
+				messages.last?.id != messageID,
+				entry.request != activeRequestID || streaming == nil
+			else { return nil }
+			return entry.request
+		}
+		for id in completed {
+			reducers.removeValue(forKey: id)
+			openRequests.removeAll { $0.request == id }
+		}
+		if activeRequestID == nil, queuedIDs.isEmpty, let streamingID = streaming?.id,
+			messages.contains(where: { $0.id == streamingID })
+		{
+			streaming = nil
+		}
 	}
 
 	private func persistCache() {

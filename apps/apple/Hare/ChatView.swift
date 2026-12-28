@@ -226,9 +226,15 @@ private struct ChatThread: View {
 								description: Text("\(error)\nRetrying…")
 							)
 						} else if !session.isBusy {
-							ProgressView(session.status == .connected ? "Loading Thread…" : "Connecting…")
-								.padding()
-								.frame(maxWidth: .infinity, maxHeight: .infinity)
+							VStack(spacing: 10) {
+								ProgressView()
+									.controlSize(.regular)
+								Text(session.status == .connected ? "Loading Conversation…" : "Connecting…")
+									.font(.subheadline)
+									.foregroundStyle(.secondary)
+							}
+							.padding()
+							.frame(maxWidth: .infinity, maxHeight: .infinity)
 						}
 					}
 			} else {
@@ -284,9 +290,14 @@ private struct ChatThread: View {
 										: nil,
 									speechReader: speechReader,
 									onCancel: { Task { try? await session.cancelQueued(message.id) } },
+									onSteer: { Task { await session.steerQueued(message.id) } },
 									onReport: { try await model.reportMessage(conversationId: agent.id, messageId: message.id) }
 								)
 								.id(message.id)
+							}
+
+							if session.isBusy, session.streaming == nil {
+								ChatThinkingRow(isWorking: shown.last?.role == .assistant)
 							}
 
 							if let notice = session.notice {
@@ -706,6 +717,18 @@ private struct Composer: View {
 					.disabled(session.status != .connected)
 					.accessibilityLabel("Stop")
 					.help("Stop generating")
+
+					if canSend {
+						Button(action: steer) {
+							Image(systemName: "arrow.turn.down.right.circle.fill")
+								.font(.title2)
+								.foregroundStyle(Color.accentColor)
+								.frame(minWidth: 32, minHeight: 32)
+						}
+						.buttonStyle(.plain)
+						.accessibilityLabel("Steer")
+						.help("Steer active reply with this message")
+					}
 				}
 
 				// Sending while a reply runs queues the message.
@@ -798,6 +821,11 @@ private struct Composer: View {
 	private func send() {
 		guard canSend else { return }
 		Task { await session.send() }
+	}
+
+	private func steer() {
+		guard canSend else { return }
+		Task { await session.steer() }
 	}
 
 	private func acceptSlashSkillOnReturn() -> Bool {
@@ -1106,6 +1134,30 @@ private struct RetryAction {
 	let run: () -> Void
 }
 
+private struct ChatThinkingRow: View {
+	let isWorking: Bool
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+	var body: some View {
+		HStack {
+			HStack(spacing: 8) {
+				Image(systemName: "ellipsis")
+					.symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
+					.foregroundStyle(.secondary)
+				Text(isWorking ? "Working…" : "Thinking…")
+					.font(.callout)
+					.foregroundStyle(.secondary)
+			}
+			.padding(.horizontal, 12)
+			.padding(.vertical, 8)
+			.background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+			.accessibilityElement(children: .combine)
+			.accessibilityLabel(isWorking ? "Working" : "Thinking")
+			Spacer(minLength: 40)
+		}
+	}
+}
+
 private struct MessageRow: View {
 	let message: UIMessage
 	let time: Date?
@@ -1117,7 +1169,9 @@ private struct MessageRow: View {
 	let retry: RetryAction?
 	let speechReader: SpeechReader
 	let onCancel: () -> Void
+	var onSteer: (() -> Void)? = nil
 	let onReport: () async throws -> Void
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var reportState: ReportState = .idle
 	@State private var showsTimestamp = false
 
@@ -1198,7 +1252,9 @@ private struct MessageRow: View {
 				HStack(spacing: 6) {
 					if streaming {
 						HStack(spacing: 4) {
-							ProgressView().controlSize(.mini)
+							Image(systemName: "ellipsis")
+								.symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
+								.foregroundStyle(.secondary)
 							Text("Replying")
 								.font(.caption2)
 								.foregroundStyle(.secondary)
@@ -1233,6 +1289,12 @@ private struct MessageRow: View {
 					Label("Queued", systemImage: "clock")
 						.font(.caption)
 						.foregroundStyle(.secondary)
+					if let onSteer {
+						Button("Steer Now", action: onSteer)
+							.buttonStyle(.borderless)
+							.font(.caption)
+							.accessibilityLabel("Steer Now")
+					}
 					Button("Cancel", role: .cancel, action: onCancel)
 						.buttonStyle(.borderless)
 						.font(.caption)
