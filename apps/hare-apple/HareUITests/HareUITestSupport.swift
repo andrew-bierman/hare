@@ -371,14 +371,33 @@ func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
 }
 
 /// Flips a SwiftUI Toggle, which is exposed as a Switch row wrapping a nested Switch for the actual control.
-/// Tapping the row's center hits the label, so tap the nested control or the trailing edge.
+/// Tapping the row's center hits the label, so tap the nested control or the trailing edge, and confirm the
+/// value changed so a tap swallowed during a Form or sheet transition is retried cleanly.
 @MainActor
 func flipSwitch(_ row: XCUIElement) {
 	let control = row.switches.firstMatch
-	if control.waitForExistence(timeout: 2) {
+	let hasControl = control.waitForExistence(timeout: 2)
+	let target = hasControl ? control : row
+	let before = target.value as? String
+
+	if hasControl {
 		control.tap()
 	} else {
 		row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+	}
+	guard let before else { return }
+
+	let changed = NSPredicate(format: "value != %@", before)
+	for attempt in 0..<2 {
+		let expectation = XCTNSPredicateExpectation(predicate: changed, object: target)
+		if XCTWaiter.wait(for: [expectation], timeout: 2) == .completed {
+			return
+		}
+		if attempt == 0 || !hasControl {
+			row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+		} else {
+			control.tap()
+		}
 	}
 }
 

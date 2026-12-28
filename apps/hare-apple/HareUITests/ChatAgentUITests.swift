@@ -162,9 +162,16 @@ final class ChatAgentUITests: XCTestCase {
 		XCTAssertTrue(waitForDisappearance(of: retry), "A reply that worked should not show a Retry button")
 		XCTAssertFalse(failure.exists, "Retrying should clear the failure")
 
+		if !reply.isHittable { revealThreadMessages(in: app) }
 		reply.press(forDuration: 1.2)
+		var retryMenuItem = menuItemLabeled("Retry", in: app, timeout: 4)
+		if !retryMenuItem.waitForExistence(timeout: 1) {
+			// A long press right after the failed-row animation can be swallowed; retry once.
+			reply.press(forDuration: 1.5)
+			retryMenuItem = menuItemLabeled("Retry", in: app, timeout: 6)
+		}
 		XCTAssertTrue(
-			menuItemLabeled("Retry", in: app).waitForExistence(timeout: 5),
+			retryMenuItem.waitForExistence(timeout: 5),
 			"The newest reply should offer Retry in its context menu")
 	}
 
