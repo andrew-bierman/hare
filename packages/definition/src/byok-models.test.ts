@@ -12,14 +12,12 @@ const UNIFIED = 'https://gateway.ai.cloudflare.com/v1/acct/gw/compat'
 describe('byokModelOptions', () => {
 	it('lists every suggestion, those with a key first', () => {
 		const options = byokModelOptions({ kind: 'tts', activeProviders: new Set(['google']) })
-		expect(options.map((m) => m.provider)).toEqual([
-			'google',
-			'google',
-			'openai',
-			'openai',
-			'openai',
-		])
-		expect(options.map((m) => m.hasKey)).toEqual([true, true, false, false, false])
+		expect(options.slice(0, 2).map((m) => m.provider)).toEqual(['google', 'google'])
+		expect(options.slice(0, 2).map((m) => m.hasKey)).toEqual([true, true])
+		expect(options.slice(2).every((m) => !m.hasKey && m.provider !== 'google')).toBe(true)
+		expect(new Set(options.map((m) => m.provider))).toEqual(
+			new Set(['google', 'openai', 'minimax']),
+		)
 	})
 })
 
@@ -36,7 +34,10 @@ describe('byokSpeechApi', () => {
 		['tts', 'cfgateway/openai/tts-1', UNIFIED, null],
 		['tts', 'cfgateway/tts-1', UNIFIED.replace('compat', 'openai'), 'openai'],
 		['tts', 'anthropic/claude-opus-5-6', null, null],
-		['tts', 'minimax/speech-2.8-hd', null, null],
+		['tts', 'minimax/speech-2.8-hd', null, 'minimax'],
+		['tts', 'minimax/speech-2.8-hd', 'https://api-us.minimax.io/v1', 'minimax'],
+		['tts', 'minimax/speech-2.8-hd', UNIFIED, null],
+		['stt', 'minimax/speech-2.8-hd', null, null],
 		['tts', '@cf/deepgram/aura-1', null, null],
 	] as const)('%s %s at %s → %s', (kind, modelId, baseUrl, api) => {
 		expect(byokSpeechApi({ kind, modelId, baseUrl })).toBe(api)
@@ -45,7 +46,7 @@ describe('byokSpeechApi', () => {
 
 describe('byokModelProblem', () => {
 	const providers = byokProvidersOf([
-		...['openai', 'groq', 'anthropic'].map((provider) => ({
+		...['openai', 'groq', 'anthropic', 'minimax'].map((provider) => ({
 			provider,
 			status: 'active',
 			baseUrl: null,
@@ -58,6 +59,7 @@ describe('byokModelProblem', () => {
 			['chat', 'openai/some-future-model'],
 			['chat', 'custom-groq/llama'],
 			['tts', 'groq/playai-tts'],
+			['tts', 'minimax/speech-2.8-hd'],
 			['stt', 'openai/gpt-transcribe'],
 			['chat', 'cfgateway/anthropic/some-model'],
 			['chat', 'cfgateway/workers-ai/@cf/meta/some-model'],
@@ -73,6 +75,7 @@ describe('byokModelProblem', () => {
 		expect(problem('tts', 'anthropic/claude-opus-5-6')).toContain(
 			'cannot use it for text-to-speech',
 		)
+		expect(problem('stt', 'minimax/speech-2.8-hd')).toContain('cannot use it for speech-to-text')
 		expect(problem('stt', '@cf/test/gone')).toBe('That speech-to-text model is not offered.')
 		expect(problem('chat', 'cfgateway/some-model')).toContain('cfgateway/openai/some-model')
 		expect(problem('tts', 'cfgateway/openai/some-voice')).toContain('chat models only')

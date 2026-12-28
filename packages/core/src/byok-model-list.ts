@@ -1,6 +1,7 @@
 // The live model list of a provider or gateway the organization has a key for. A list is only a help: any model
 // id can still be typed, so a provider that has none, or does not answer, returns no models and says why.
 import { isModelId } from '@hare/definition'
+import { VENDOR_MODELS } from '@hare/kit/browser'
 import { z } from 'zod'
 import { type ByokConnection, modelsEndpoint, type ProviderFetch } from './byok-endpoint'
 
@@ -35,6 +36,12 @@ export interface ProviderModelList {
 }
 
 const none = (detail: string): ProviderModelList => ({ models: [], detail })
+
+function curatedChatModels(provider: string): ProviderModel[] {
+	return VENDOR_MODELS.chat
+		.filter((m) => m.id.startsWith(`${provider}/`))
+		.map((m) => ({ id: m.id, label: m.label }))
+}
 
 /** Reads at most `MAX_LIST_BYTES`; null when the answer is longer or is not JSON. */
 export async function readJson(response: Response): Promise<unknown> {
@@ -95,10 +102,22 @@ export async function listProviderModels(
 		const response = await endpoint.send()
 		if (!response.ok) {
 			await response.body?.cancel().catch(() => {})
+			// MiniMax's OpenAI-compatible API often omits GET /v1/models (404); fall back to curated models
+			// without masking auth (401/403) or upstream server failures.
+			if (provider === 'minimax' && response.status === 404) {
+				const fallback = curatedChatModels(provider)
+				if (fallback.length > 0) return { models: fallback, detail: null }
+			}
 			return none(`${endpoint.host} did not list its models (HTTP ${response.status}).`)
 		}
 		const models = parseModelList(provider, await readJson(response))
-		if (!models?.length) return none(`${endpoint.host} did not list any models.`)
+		if (!models?.length) {
+			if (provider === 'minimax') {
+				const fallback = curatedChatModels(provider)
+				if (fallback.length > 0) return { models: fallback, detail: null }
+			}
+			return none(`${endpoint.host} did not list any models.`)
+		}
 		return { models, detail: null }
 	} catch {
 		return none(`${endpoint.host} did not answer.`)

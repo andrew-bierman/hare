@@ -478,3 +478,141 @@ describe('Call charges', () => {
 		second.ws.close()
 	})
 })
+
+describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
+	it('sanitizes Gemini tool schemas and buffers early audio sent during async start_call', async () => {
+		const def = definition({
+			tools: { webSearch: true },
+			voice: {
+				enabled: true,
+				mode: 'live',
+				live: {
+					model: 'google/gemini-2.5-flash-native-audio-preview-12-2025',
+					speaker: 'Aoede',
+				},
+			},
+		})
+		const { orgId, agentId, stub } = await seedVoiceAgent(def)
+		await addKey(orgId)
+
+		const { ws, frames } = await connect(agentId)
+		const seen = (type: string, status?: string) =>
+			vi.waitFor(
+				() =>
+					expect(
+						frames.some((f) => f.type === type && (status === undefined || f.status === status)),
+					).toBe(true),
+				{ timeout: 15_000 },
+			)
+		// Send start_call followed immediately by early audio before async setup finishes.
+		ws.send(JSON.stringify({ type: 'start_call', preferred_format: 'pcm16' }))
+		ws.send(JSON.stringify({ type: 'start_of_speech' }))
+		ws.send(new Uint8Array(640).fill(9).buffer)
+
+		await seen('audio_config')
+		await seen('status', 'listening')
+		expect(frames).toContainEqual({ type: 'audio_config', format: 'pcm16', sampleRate: 24_000 })
+
+		const [opened] = await stub.liveConnectionsForTest()
+		expect(opened).toBeDefined()
+		const setupFrame = JSON.parse(opened!.received[0]!)
+		expect(setupFrame.setup.model).toBe('models/gemini-2.5-flash-native-audio-preview-12-2025')
+		expect(setupFrame.setup.tools?.[0]?.functionDeclarations?.length).toBeGreaterThan(0)
+		const serializedTools = JSON.stringify(setupFrame.setup.tools)
+		expect(serializedTools).not.toContain('$schema')
+		expect(serializedTools).not.toContain('additionalProperties')
+
+		// Early audio chunk sent during async start_call must flush upstream once ready.
+		await vi.waitFor(async () => {
+			const [upstream] = await stub.liveConnectionsForTest()
+			const audio = upstream!.received.flatMap(
+				(f) => JSON.parse(f).realtimeInput?.audio?.data ?? [],
+			)
+			expect(audio.map(atob).join('')).toBe('\x09'.repeat(640))
+		})
+
+		ws.send(JSON.stringify({ type: 'end_call' }))
+		await vi.waitFor(async () => {
+			const [upstream] = await stub.liveConnectionsForTest()
+			expect(upstream?.closed).toBe(true)
+		})
+		ws.close()
+	})
+
+	it('uses GA OpenAI Realtime protocol (no beta header) in dual mode', async () => {
+		const def = definition({
+			voice: {
+				enabled: true,
+				mode: 'dual',
+				live: { model: 'openai/gpt-realtime', speaker: 'alloy' },
+			},
+		})
+		const { orgId, agentId, stub } = await seedVoiceAgent(def)
+		await addOrgProviderKey(createDb(env.DB), {
+			organizationId: orgId,
+			provider: 'openai',
+			plaintext: 'sk-live-openai-secret',
+			kek: KEK,
+		})
+
+		const { ws, seen, send } = await startCall(agentId)
+		await seen('status', { status: 'listening' })
+
+		const [opened] = await stub.liveConnectionsForTest()
+		expect(opened?.headers.authorization).toBe('Bearer sk-live-openai-secret')
+		expect(opened?.headers['OpenAI-Beta']).toBeUndefined()
+		const update = JSON.parse(opened!.received[0]!)
+		expect(update.type).toBe('session.update')
+		expect(update.session.type).toBe('realtime')
+		expect(update.session.output_modalities).toEqual(['audio'])
+		expect(update.session.audio.output.voice).toBe('alloy')
+		expect(update.session.tools.map((t: { name: string }) => t.name)).toEqual(['delegate_to_think'])
+
+		send('end_call')
+		await vi.waitFor(async () => {
+			const [upstream] = await stub.liveConnectionsForTest()
+			expect(upstream?.closed).toBe(true)
+		})
+		ws.close()
+	})
+
+	it('connects Google Live via Cloudflare AI Gateway with gatewayToken and no provider apiKey', async () => {
+		const gwBase =
+			'https://gateway.ai.cloudflare.com/v1/0123456789abcdef0123456789abcdef/hare/google-ai-studio'
+		const def = definition({
+			voice: {
+				enabled: true,
+				mode: 'live',
+				live: {
+					model: 'google/gemini-2.5-flash-native-audio-preview-12-2025',
+					speaker: 'Aoede',
+				},
+			},
+		})
+		const { orgId, agentId, stub } = await seedVoiceAgent(def)
+		await addOrgProviderKey(createDb(env.DB), {
+			organizationId: orgId,
+			provider: 'google',
+			plaintext: null,
+			gatewayToken: 'cf-aig-live-token',
+			baseUrl: gwBase,
+			kek: KEK,
+		})
+
+		const { ws, seen, send } = await startCall(agentId)
+		await seen('status', { status: 'listening' })
+
+		const [opened] = await stub.liveConnectionsForTest()
+		expect(opened?.url).toBe(
+			`${gwBase}/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent`,
+		)
+		expect(opened?.headers['cf-aig-authorization']).toBe('Bearer cf-aig-live-token')
+
+		send('end_call')
+		await vi.waitFor(async () => {
+			const [upstream] = await stub.liveConnectionsForTest()
+			expect(upstream?.closed).toBe(true)
+		})
+		ws.close()
+	})
+})

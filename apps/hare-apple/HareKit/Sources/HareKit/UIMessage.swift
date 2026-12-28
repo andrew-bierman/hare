@@ -88,8 +88,34 @@ public enum UIPart: Hashable, Sendable {
 		/// `part.approval`: `id` to answer with, and `approved` once answered.
 		public var approval: JSONValue? = nil
 
+		/// Tool name for sandboxed code execution (`CODE_EXECUTION_TOOL_NAME` in `@hare/definition`).
+		public static let codeExecutionToolName = "execute"
+
 		/// Waiting for the member to approve or deny the call.
 		public var needsApproval: Bool { state == "approval-requested" }
+
+		/// Parsed status when this tool part is a finished `execute` code run, else `nil`.
+		public var codeRun: CodeRunOutput? {
+			guard state == "output-available", name == Self.codeExecutionToolName,
+				let statusRaw = output?["status"]?.string,
+				let status = CodeRunOutput.Status(rawValue: statusRaw),
+				let executionId = output?["executionId"]?.string, !executionId.isEmpty
+			else { return nil }
+			return CodeRunOutput(status: status, executionId: executionId)
+		}
+
+		/// True when a sandboxed code run paused on a tool call awaiting member approval.
+		public var isPausedCodeRun: Bool { codeRun?.status == .paused }
+
+		/// Effective badge state: reflects a code run's own status, since its AI SDK part reads `output-available`.
+		public var effectiveState: String {
+			switch codeRun?.status {
+			case .paused: "approval-requested"
+			case .rejected: "output-denied"
+			case .error: "output-error"
+			case .completed, nil: state
+			}
+		}
 
 		/// The member's answer, once given: true approved, false denied.
 		public var approved: Bool? {

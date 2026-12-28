@@ -35,6 +35,7 @@ struct ChatScrollStateTests {
 		let scrollWhenSettled = policy.geometryChanged(from: expanded2, to: settled, hasMessages: true)
 		#expect(!scrollWhenSettled)
 		#expect(policy.isNearBottom)
+		#expect(!policy.isBelowBottom)
 		#expect(policy.following)
 	}
 
@@ -187,6 +188,7 @@ struct ChatScrollStateTests {
 		let scrollShort = policy.geometryChanged(from: short, to: short, hasMessages: true)
 		#expect(!scrollShort)
 		#expect(policy.isNearBottom)
+		#expect(!policy.isBelowBottom)
 		#expect(!policy.scrollTargetsEnabled)
 
 		policy.scrollPhaseChanged(isUserScrolling: true)

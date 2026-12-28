@@ -36,10 +36,11 @@ public struct ChatScrollMetrics: Equatable, Sendable {
 public struct ChatScrollPolicy: Equatable, Sendable {
 	public var following = true
 	public var isNearBottom = true
+	/// True while the thread is scrollable and measurably above the bottom (> 4pt).
+	public private(set) var isBelowBottom = false
 	/// True across the entire user scroll gesture (`tracking`, `interacting`, and `decelerating`).
 	public var isUserScrolling = false
 	private var didReceiveInitialGeometry = false
-	private var lastIsBelowBottom = false
 	private var lastIsAtBottom = true
 	private var lastDistanceBucket = 0
 	private var gestureStartDistanceBucket = 0
@@ -77,7 +78,7 @@ public struct ChatScrollPolicy: Equatable, Sendable {
 			following = false
 		} else if wasScrolling {
 			let restedAtBottom =
-				!lastIsBelowBottom
+				!isBelowBottom
 				|| (lastIsAtBottom && lastDistanceBucket < gestureStartDistanceBucket)
 			if restedAtBottom {
 				following = true
@@ -93,7 +94,7 @@ public struct ChatScrollPolicy: Equatable, Sendable {
 		didReceiveInitialGeometry = true
 
 		isNearBottom = new.isNearBottom
-		lastIsBelowBottom = new.isBelowBottom
+		isBelowBottom = new.isBelowBottom
 		lastIsAtBottom = new.isAtBottom
 		lastDistanceBucket = new.distanceBucket
 

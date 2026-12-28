@@ -47,13 +47,16 @@ const byokDetails = (m: ByokModelOption) =>
 const unlisted = (byok: readonly ByokModelOption[], models: ReadonlyArray<{ id: string }>) =>
 	byok.filter((m) => !models.some((listed) => listed.id === m.id))
 
-const UNSUPPORTED_VOICE_PROVIDERS = new Set(['anthropic', 'minimax'])
+const UNSUPPORTED_TTS_PROVIDERS = new Set(['anthropic'])
+const UNSUPPORTED_STT_OR_LIVE_PROVIDERS = new Set(['anthropic', 'minimax'])
 const CHAT_GATEWAY_EXAMPLE =
 	VENDOR_MODELS.chat.find((m) => m.id.startsWith('anthropic/'))?.id ?? 'anthropic/<model>'
 const OPENAI_TTS_EXAMPLE =
 	VENDOR_MODELS.tts.find((m) => m.id.startsWith('openai/'))?.id.slice('openai/'.length) ?? '<model>'
 const GOOGLE_TTS_EXAMPLE =
 	VENDOR_MODELS.tts.find((m) => m.id.startsWith('google/'))?.id ?? 'google/<model>'
+const MINIMAX_TTS_EXAMPLE =
+	VENDOR_MODELS.tts.find((m) => m.id.startsWith('minimax/'))?.id ?? 'minimax/<model>'
 const OPENAI_LIVE_EXAMPLE =
 	VENDOR_MODELS.live.find((m) => m.id.startsWith('openai/'))?.id ?? 'openai/<model>'
 const OPENAI_STT_EXAMPLE =
@@ -69,14 +72,16 @@ export function modelIdExample(kind: ModelKind, byok: OrgByok): string {
 		const provider = [...byok.activeProviders].find((name) => !byok.unifiedGateways.has(name))
 		return `${provider ?? 'openai'}/<model>`
 	}
+	const unsupported = kind === 'tts' ? UNSUPPORTED_TTS_PROVIDERS : UNSUPPORTED_STT_OR_LIVE_PROVIDERS
 	const voiceProviders = [...byok.activeProviders].filter(
-		(name) => !byok.unifiedGateways.has(name) && !UNSUPPORTED_VOICE_PROVIDERS.has(name),
+		(name) => !byok.unifiedGateways.has(name) && !unsupported.has(name),
 	)
-	const provider = voiceProviders.find((name) => name !== 'google') ?? voiceProviders[0]
+	const provider =
+		voiceProviders.find((name) => name !== 'google' && name !== 'minimax') ?? voiceProviders[0]
 	if (kind === 'tts') {
-		return provider === 'google'
-			? GOOGLE_TTS_EXAMPLE
-			: `${provider ?? 'openai'}/${OPENAI_TTS_EXAMPLE}`
+		if (provider === 'google') return GOOGLE_TTS_EXAMPLE
+		if (provider === 'minimax') return MINIMAX_TTS_EXAMPLE
+		return `${provider ?? 'openai'}/${OPENAI_TTS_EXAMPLE}`
 	}
 	if (kind === 'live') {
 		return provider === 'openai' ? OPENAI_LIVE_EXAMPLE : DEFAULT_LIVE_MODEL_ID
@@ -215,8 +220,8 @@ export function ModelList({
 				</p>
 				{kind !== 'chat' && (
 					<p>
-						Voice supports OpenAI, OpenAI-compatible, or Google keys (Cloudflare AI Gateway requires
-						a single-provider key rather than <code>/compat</code>).
+						Voice supports OpenAI, OpenAI-compatible, Google, or MiniMax (TTS) keys (Cloudflare AI
+						Gateway requires a single-provider key rather than <code>/compat</code>).
 					</p>
 				)}
 				{lists.some((list) => list.isLoading) && (

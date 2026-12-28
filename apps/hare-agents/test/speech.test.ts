@@ -215,6 +215,68 @@ describe('own-key speech', () => {
 		expect((error as Error).cause).toBeUndefined()
 	})
 
+	it('speaks through MiniMax t2a_v2 and decodes hex audio', async () => {
+		for (const [baseUrl, expectedUrl] of [
+			[undefined, 'https://api.minimax.io/v1/t2a_v2'],
+			['https://api-us.minimax.io/v1/', 'https://api-us.minimax.io/v1/t2a_v2'],
+		] as const) {
+			const { requests, send } = recorded(() =>
+				Response.json({
+					data: { audio: '49443303' },
+					base_resp: { status_code: 0, status_msg: 'success' },
+				}),
+			)
+			const tts = new ByokTTS({
+				modelId: 'minimax/speech-2.8-hd',
+				speaker: 'English_expressive_narrator',
+				leg: leg('minimax', baseUrl),
+				fetch: send,
+			})
+			expect(new Uint8Array((await tts.synthesize('hello'))!)).toEqual(
+				new Uint8Array([0x49, 0x44, 0x33, 0x03]),
+			)
+			expect(requests[0]!.url).toBe(expectedUrl)
+			expect(requests[0]!.headers.get('authorization')).toBe(`Bearer ${KEY}`)
+			expect(await requests[0]!.json()).toMatchObject({
+				model: 'speech-2.8-hd',
+				text: 'hello',
+				stream: false,
+				output_format: 'hex',
+				voice_setting: { voice_id: 'English_expressive_narrator' },
+				audio_setting: { format: 'mp3' },
+			})
+		}
+	})
+
+	it('maps MiniMax t2a_v2 auth and API errors without leaking the key', async () => {
+		const authErr = new ByokTTS({
+			modelId: 'minimax/speech-2.8-hd',
+			speaker: 'English_CalmWoman',
+			leg: leg('minimax'),
+			fetch: recorded(() =>
+				Response.json({ base_resp: { status_code: 1004, status_msg: `bad key ${KEY}` } }),
+			).send,
+		})
+		const e1 = await authErr.synthesize('hi').catch((e: unknown) => e)
+		expect(e1).toMatchObject({
+			message: 'Text-to-speech with minimax/speech-2.8-hd failed (HTTP 401)',
+		})
+		expect(JSON.stringify(e1)).not.toContain(KEY)
+
+		const apiErr = new ByokTTS({
+			modelId: 'minimax/speech-2.8-hd',
+			speaker: 'English_CalmWoman',
+			leg: leg('minimax'),
+			fetch: recorded(() =>
+				Response.json({ base_resp: { status_code: 2022, status_msg: 'model error' } }),
+			).send,
+		})
+		const e2 = await apiErr.synthesize('hi').catch((e: unknown) => e)
+		expect(e2).toMatchObject({
+			message: 'Text-to-speech with minimax/speech-2.8-hd failed',
+		})
+	})
+
 	it('refuses a provider with no speech API', () => {
 		expect(() => byokTranscription({ modelId: 'minimax/x', leg: leg('minimax') })).toThrow(
 			'cannot be used for speech-to-text',

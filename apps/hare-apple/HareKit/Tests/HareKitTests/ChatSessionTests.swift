@@ -385,7 +385,26 @@ struct ChatSessionTests {
 		await socket.push(chunk(request.string!, ["type": "start", "messageId": "reply-1"]))
 		await eventually { session.streaming != nil }
 
-		await session.stop()
+		async let stopping: Void = session.stop()
+		let call = try await answer(socket, "stopReply", with: true)
+		await stopping
+		#expect(call["args"] == [])
+		#expect(await socket.sent("cf_agent_chat_request_cancel").isEmpty)
+		task.cancel()
+	}
+
+	@Test func stopFallsBackToRawCancelWhenStopReplyRPCRefused() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+		session.draft = "answer slowly"
+		await session.send()
+		let request = try #require(await socket.sent("cf_agent_use_chat_request").first?["id"])
+		await socket.push(chunk(request.string!, ["type": "start", "messageId": "reply-1"]))
+		await eventually { session.streaming != nil }
+
+		async let stopping: Void = session.stop()
+		try await refuse(socket, "stopReply", error: "Unknown method stopReply")
+		await stopping
 		#expect(await socket.sent("cf_agent_chat_request_cancel") == [["type": "cf_agent_chat_request_cancel", "id": request]])
 		task.cancel()
 	}
@@ -661,10 +680,19 @@ struct ChatSessionTests {
 	}
 
 	@Test func theSocketURLCarriesTheConnectToken() {
-		let url = URLSessionChatSocket.url(
+		let chatURL = URLSessionChatSocket.url(
 			baseURL: URL(string: "https://hare.example.com")!,
 			token: ConnectToken(token: "t.o.k", agent: "hare-chat", name: "agent-1.user-1")
 		)
-		#expect(url.absoluteString == "wss://hare.example.com/agents/hare-chat/agent-1.user-1?hare_token=t.o.k")
+		#expect(
+			chatURL.absoluteString
+				== "wss://hare.example.com/agents/hare-chat/agent-1.user-1?hare_token=t.o.k&hare_elicitation=1")
+
+		let voiceURL = URLSessionChatSocket.url(
+			baseURL: URL(string: "https://hare.example.com")!,
+			token: ConnectToken(token: "t.o.k", agent: "hare-chat", name: "agent-1.user-1"),
+			supportsElicitation: false
+		)
+		#expect(voiceURL.absoluteString == "wss://hare.example.com/agents/hare-chat/agent-1.user-1?hare_token=t.o.k")
 	}
 }

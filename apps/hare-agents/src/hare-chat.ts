@@ -794,6 +794,11 @@ export class HareChat extends VoiceThink<Env> {
 	#calls = new Map<string, CallMeter>()
 	/** Active full-duplex Live Agent voice sessions, keyed by connection id. */
 	#liveCalls = new Map<string, LiveVoiceSession>()
+	/** In-flight `start_call` setups, keyed by connection id, buffering early audio/controls until ready. */
+	#pendingLiveStarts = new Map<
+		string,
+		{ gen: number; audio: ArrayBuffer[]; pendingText: string[]; interrupted: boolean }
+	>()
 	/** Generation counter per connection id so an `end_call` during async setup cancels `start_call`. */
 	#liveStartGen = new Map<string, number>()
 	/** Calls being set up, keyed by connection id; removed when the call starts, fails to, or its socket closes. */
@@ -908,11 +913,44 @@ export class HareChat extends VoiceThink<Env> {
 					}
 					const gen = (this.#liveStartGen.get(connection.id) ?? 0) + 1
 					this.#liveStartGen.set(connection.id, gen)
+					this.#pendingLiveStarts.set(connection.id, {
+						gen,
+						audio: [],
+						pendingText: [],
+						interrupted: false,
+					})
 					void this.#handleStartCallMessage(connection, message, gen, voiceOnMessage)
 					return
 				}
 				if (parsed?.type === 'end_call') {
 					this.#liveStartGen.set(connection.id, (this.#liveStartGen.get(connection.id) ?? 0) + 1)
+					if (this.#pendingLiveStarts.delete(connection.id)) return
+				}
+			}
+			const pending = this.#pendingLiveStarts.get(connection.id)
+			if (pending) {
+				if (message instanceof ArrayBuffer) {
+					if (pending.audio.length < 250) pending.audio.push(message.slice(0))
+					return
+				}
+				if (typeof message === 'string') {
+					const parsed = parseVoiceControl(message)
+					if (parsed) {
+						switch (parsed.type) {
+							case 'hello':
+							case 'start_of_speech':
+							case 'end_of_speech':
+								return
+							case 'interrupt':
+								pending.interrupted = true
+								return
+							case 'text_message':
+								if (typeof parsed.text === 'string' && pending.pendingText.length < 20) {
+									pending.pendingText.push(parsed.text)
+								}
+								return
+						}
+					}
 				}
 			}
 			return voiceOnMessage(connection, message)
@@ -1435,26 +1473,48 @@ export class HareChat extends VoiceThink<Env> {
 		return undefined
 	}
 
+	#takePendingLiveStart(connectionId: string, gen: number) {
+		const pending = this.#pendingLiveStarts.get(connectionId)
+		if (!pending || pending.gen !== gen) return undefined
+		this.#pendingLiveStarts.delete(connectionId)
+		return pending
+	}
+
 	async #handleStartCallMessage(
 		connection: Connection,
 		rawMessage: string,
 		gen: number,
-		fallback: (connection: Connection, message: string) => void | Promise<void>,
+		fallback: (connection: Connection, message: string | ArrayBuffer) => void | Promise<void>,
 	): Promise<void> {
 		let loaded: Loaded
 		try {
 			loaded = await this.#load()
 		} catch {
+			const pending = this.#takePendingLiveStart(connection.id, gen)
 			if (this.#liveStartGen.get(connection.id) !== gen) return
 			await fallback(connection, rawMessage)
+			if (pending && this.#liveStartGen.get(connection.id) === gen) {
+				for (const chunk of pending.audio) await fallback(connection, chunk)
+			}
 			return
 		}
-		if (this.#liveStartGen.get(connection.id) !== gen) return
+		if (this.#liveStartGen.get(connection.id) !== gen) {
+			this.#takePendingLiveStart(connection.id, gen)
+			return
+		}
 		if (loaded.def.voice.mode === 'pipeline') {
+			const pending = this.#takePendingLiveStart(connection.id, gen)
 			await fallback(connection, rawMessage)
+			if (pending && this.#liveStartGen.get(connection.id) === gen) {
+				for (const chunk of pending.audio) await fallback(connection, chunk)
+			}
 			return
 		}
-		await this.#startLiveCall(connection, loaded, gen)
+		try {
+			await this.#startLiveCall(connection, loaded, gen)
+		} finally {
+			this.#takePendingLiveStart(connection.id, gen)
+		}
 	}
 
 	async #startLiveCall(connection: Connection, loaded: Loaded, gen: number): Promise<void> {
@@ -1619,6 +1679,12 @@ export class HareChat extends VoiceThink<Env> {
 		// registering it now would leave a dead session answering this connection's messages until it closes.
 		if (session.ended) return
 		this.#liveCalls.set(connection.id, session)
+		const pending = this.#takePendingLiveStart(connection.id, gen)
+		if (pending) {
+			for (const chunk of pending.audio) session.sendAudio(chunk)
+			for (const text of pending.pendingText) session.sendText(text)
+			if (pending.interrupted) session.interrupt()
+		}
 	}
 
 	async #buildLiveTools(mode: 'live' | 'dual'): Promise<LiveToolDeclaration[]> {
@@ -1788,6 +1854,7 @@ export class HareChat extends VoiceThink<Env> {
 	// A dropped socket ends its call without onCallEnd.
 	override async onClose(connection: Connection, code: number, reason: string, wasClean: boolean) {
 		this.#liveStartGen.delete(connection.id)
+		this.#pendingLiveStarts.delete(connection.id)
 		await super.onClose(connection, code, reason, wasClean)
 		await this.#endLiveCall(connection.id).catch((error: unknown) =>
 			console.error('Charging a dropped voice call failed', error),

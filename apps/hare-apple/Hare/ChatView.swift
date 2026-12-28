@@ -152,6 +152,7 @@ private struct ChatThread: View {
 	let onReviewConsent: () -> Void
 	@Environment(AppModel.self) private var model
 	@State private var showsConnectedApps = false
+	@State private var showsElicitations = false
 	@State private var speechReader = SpeechReader()
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
 	@State private var scrollPolicy = ChatScrollPolicy()
@@ -161,6 +162,11 @@ private struct ChatThread: View {
 	private var connectedAppsTitle: String {
 		let count = session.mcpServersNeedingAction.count
 		return count == 1 ? "1 Connected App Needs You" : "\(count) Connected Apps Need You"
+	}
+
+	private var elicitationsTitle: String {
+		let count = session.elicitations.count
+		return count == 1 ? "1 App Question" : "\(count) App Questions"
 	}
 
 	private var personaState: PersonaState {
@@ -178,12 +184,18 @@ private struct ChatThread: View {
 		}
 	}
 
+	private func scrollToBottomWithoutAnimation(_ action: () -> Void) {
+		var transaction = Transaction()
+		transaction.disablesAnimations = true
+		withTransaction(transaction, action)
+	}
+
 	var body: some View {
 		let shown = session.shown
 		let latestID = session.latestID
 		let failedID = session.failedMessageID
-		// Concrete container so `.safeAreaInset` (Composer), `.toolbar`, and `.sheet` stay
-		// attached to a stable host view when `shown` transitions between empty and populated.
+		// Concrete opaque container so `.safeAreaInset` (Composer), `.toolbar`, and `.sheet` stay
+		// attached to a stable host view and never flash the underlying window when `shown` updates.
 		ZStack {
 			if shown.isEmpty {
 				Color.clear
@@ -283,6 +295,36 @@ private struct ChatThread: View {
 									.foregroundStyle(.secondary)
 									.frame(maxWidth: .infinity, alignment: .leading)
 							}
+							if let firstPrompt = session.elicitations.first {
+								HStack(spacing: 10) {
+									Label {
+										VStack(alignment: .leading, spacing: 2) {
+											Text("\(firstPrompt.server) is asking")
+												.font(.subheadline.weight(.medium))
+											Text(firstPrompt.message)
+												.font(.caption)
+												.foregroundStyle(.secondary)
+												.lineLimit(2)
+										}
+									} icon: {
+										Image(systemName: "questionmark.bubble")
+											.foregroundStyle(.orange)
+									}
+									Spacer(minLength: 8)
+									Button("Respond", systemImage: "arrow.up.forward.square") {
+										showsElicitations = true
+									}
+									.buttonStyle(.borderedProminent)
+									.controlSize(.small)
+								}
+								.padding(10)
+								.background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+								.overlay(
+									RoundedRectangle(cornerRadius: 12, style: .continuous)
+										.strokeBorder(.orange.opacity(0.35))
+								)
+								.accessibilityIdentifier("elicitationInlinePrompt")
+							}
 							if !aiConsentAcknowledged {
 								HStack {
 									Label("Chat and Voice Are Off", systemImage: "hand.raised")
@@ -306,7 +348,6 @@ private struct ChatThread: View {
 						.frame(maxWidth: .infinity)
 					}
 					.defaultScrollAnchor(.bottom, for: .initialOffset)
-					.defaultScrollAnchor(scrollPolicy.following ? .bottom : .top, for: .sizeChanges)
 					.scrollPosition($scrollPosition)
 					.scrollDismissesKeyboard(.interactively)
 					.onScrollPhaseChange { _, phase, _ in
@@ -323,54 +364,79 @@ private struct ChatThread: View {
 						if scrollPolicy.geometryChanged(from: old, to: new, hasMessages: !shown.isEmpty) {
 							Task { @MainActor in
 								if scrollPolicy.following, !scrollPolicy.isUserScrolling {
-									proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+									scrollToBottomWithoutAnimation {
+										proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+									}
 								}
 							}
 						}
 					}
 					.onChange(of: session.streaming) { _, reply in
-						if scrollPolicy.following, reply != nil {
-							proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+						if scrollPolicy.following, reply != nil, scrollPolicy.isBelowBottom {
+							scrollToBottomWithoutAnimation {
+								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+							}
 						}
 					}
 					.onChange(of: shown.last?.id, initial: true) { previous, id in
+						let wasFollowing = scrollPolicy.following
 						if scrollPolicy.latestMessageChanged(
 							previousID: previous, newID: id, isUserMessage: shown.last?.role == .user
-						) {
-							proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+						), (previous == nil && shown.count > 1) || !wasFollowing || scrollPolicy.isBelowBottom {
+							scrollToBottomWithoutAnimation {
+								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+							}
 						}
 					}
 					// A failure or notice appears below the last message, so keep it in view too.
 					.onChange(of: session.errorText) { _, error in
-						if scrollPolicy.following, error != nil { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
-					}
-					.onChange(of: session.notice) { _, notice in
-						if scrollPolicy.following, notice != nil { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
-					}
-					.overlay(alignment: .bottomTrailing) {
-						if !scrollPolicy.isNearBottom {
-							Button {
-								scrollPolicy.jumpToBottom()
-								withAnimation(.snappy(duration: 0.25)) {
-									proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
-								}
-							} label: {
-								Image(systemName: "arrow.down")
-									.font(.body.weight(.semibold))
-									.frame(width: 36, height: 36)
+						if scrollPolicy.following, error != nil {
+							scrollToBottomWithoutAnimation {
+								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
 							}
-							.buttonStyle(.borderedProminent)
-							.buttonBorderShape(.circle)
-							.shadow(radius: 4, y: 2)
-							.padding()
-							.accessibilityLabel("Jump to bottom")
-							.transition(.scale.combined(with: .opacity))
 						}
 					}
-					.animation(.easeInOut(duration: 0.18), value: scrollPolicy.isNearBottom)
+					.onChange(of: session.notice) { _, notice in
+						if scrollPolicy.following, notice != nil {
+							scrollToBottomWithoutAnimation {
+								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+							}
+						}
+					}
+					.onChange(of: session.elicitations.map(\.id)) { _, ids in
+						if scrollPolicy.following, !ids.isEmpty {
+							scrollToBottomWithoutAnimation {
+								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+							}
+						}
+					}
+					.overlay(alignment: .bottomTrailing) {
+						Group {
+							if !scrollPolicy.isNearBottom {
+								Button {
+									scrollPolicy.jumpToBottom()
+									withAnimation(.snappy(duration: 0.25)) {
+										proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+									}
+								} label: {
+									Image(systemName: "arrow.down")
+										.font(.body.weight(.semibold))
+										.frame(width: 36, height: 36)
+								}
+								.buttonStyle(.borderedProminent)
+								.buttonBorderShape(.circle)
+								.shadow(radius: 4, y: 2)
+								.padding()
+								.accessibilityLabel("Jump to bottom")
+								.transition(.scale.combined(with: .opacity))
+							}
+						}
+						.animation(.easeInOut(duration: 0.18), value: scrollPolicy.isNearBottom)
+					}
 				}
 			}
 		}
+		.background(.background, ignoresSafeAreaEdges: .all)
 		.safeAreaInset(edge: .bottom) {
 			VStack(spacing: 6) {
 				if speechReader.speakingMessageID != nil {
@@ -388,6 +454,9 @@ private struct ChatThread: View {
 		.environment(session)
 		.sheet(isPresented: $showsConnectedApps) {
 			ConnectedAppsView(session: session)
+		}
+		.sheet(isPresented: $showsElicitations) {
+			ElicitationSheetView(session: session)
 		}
 		.toolbar {
 			ToolbarItem(placement: .principal) {
@@ -408,6 +477,16 @@ private struct ChatThread: View {
 							.controlSize(.small)
 							.accessibilityLabel("Connecting")
 					}
+				}
+				.duoVisibilityPriority(.high)
+			}
+			if !session.elicitations.isEmpty {
+				ToolbarItem {
+					Button(elicitationsTitle, systemImage: "questionmark.bubble") {
+						showsElicitations = true
+					}
+					.help(elicitationsTitle)
+					.accessibilityIdentifier("elicitationsToolbarButton")
 				}
 				.duoVisibilityPriority(.high)
 			}
@@ -454,6 +533,12 @@ private struct ChatAnnouncements: ViewModifier {
 			.onChange(of: session.errorText) { _, error in announce(error) }
 			.onChange(of: session.notice) { _, notice in announce(notice) }
 			.onChange(of: session.historyError) { _, error in announce(error) }
+			.onChange(of: session.elicitations.map(\.id)) { previous, current in
+				let added = Set(current).subtracting(previous)
+				if let first = session.elicitations.first(where: { added.contains($0.id) }) {
+					announce("\(first.server) is asking a question.")
+				}
+			}
 			.onChange(of: session.status) { previous, status in
 				if status == .reconnecting {
 					announce("Connection lost. Reconnecting.")
@@ -739,7 +824,7 @@ extension UIMessage {
 		case .reasoning:
 			true
 		case .tool(let tool):
-			!tool.needsApproval
+			!tool.needsApproval && !tool.isPausedCodeRun
 		default:
 			false
 		}
@@ -1260,6 +1345,8 @@ private struct ToolRow: View {
 						.buttonStyle(.borderedProminent)
 				}
 				.disabled(answered || session?.status != .connected)
+			} else if let codeRun = tool.codeRun, codeRun.status == .paused {
+				PausedCodeRunView(executionId: codeRun.executionId)
 			} else if let approved = tool.approved {
 				Label(approved ? "Approved" : "Denied", systemImage: approved ? "checkmark.circle" : "xmark.circle")
 					.font(.caption)
@@ -1276,8 +1363,8 @@ private struct ToolRow: View {
 		.onChange(of: tool.toolCallId) { _, _ in
 			answered = false
 		}
-		.onChange(of: tool.needsApproval, initial: true) { before, needsApproval in
-			guard needsApproval else { return }
+		.onChange(of: tool.needsApproval || tool.isPausedCodeRun, initial: true) { before, needsAttention in
+			guard needsAttention else { return }
 			answered = false
 			// Show what is being approved.
 			expanded = true
@@ -1288,7 +1375,7 @@ private struct ToolRow: View {
 	}
 
 	private var icon: String {
-		switch tool.state {
+		switch tool.effectiveState {
 		case "approval-requested": "hand.raised"
 		case "output-available": "wrench.and.screwdriver"
 		case "output-error": "exclamationmark.triangle"
@@ -1298,7 +1385,7 @@ private struct ToolRow: View {
 	}
 
 	private var stateText: String {
-		switch tool.state {
+		switch tool.effectiveState {
 		case "approval-requested": "Needs approval"
 		case "output-available": "Done"
 		case "output-error": "Failed"
@@ -1308,7 +1395,7 @@ private struct ToolRow: View {
 	}
 
 	private var stateTint: Color {
-		switch tool.state {
+		switch tool.effectiveState {
 		case "approval-requested": .orange
 		case "output-available": .green
 		case "output-error", "output-denied": .red
@@ -1321,6 +1408,118 @@ private struct ToolRow: View {
 		Task {
 			// Offer the buttons again when the answer didn't go out.
 			if await session?.answerApproval(tool, approved: approved) != true { answered = false }
+		}
+	}
+}
+
+/// Inline approval controls for a sandboxed code run paused on a tool call (`tools.codeExecution`).
+/// Loads the exact pending arguments from the agent (`pendingExecutions`) so the member approves what will actually run.
+private struct PausedCodeRunView: View {
+	let executionId: String
+	@Environment(ChatSession.self) private var session: ChatSession?
+	@State private var action: PendingCodeAction?
+	@State private var isLoading = true
+	@State private var isDeciding = false
+	@State private var loadError: String?
+	@State private var decisionError: String?
+	@State private var reloadToken = 0
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 8) {
+			if let action {
+				Text("Allow this code to run \(UIPart.toolTitle(action.method))?")
+					.font(.callout.weight(.medium))
+				JSONBlock(title: "Arguments", value: action.args ?? .object([:]))
+				if let decisionError {
+					Label(decisionError, systemImage: "exclamationmark.triangle")
+						.font(.caption)
+						.foregroundStyle(.red)
+				}
+				HStack(spacing: 8) {
+					Button("Deny", systemImage: "xmark", role: .destructive) {
+						decide(approved: false, seq: nil)
+					}
+					.buttonStyle(.bordered)
+					Button("Approve", systemImage: "checkmark") {
+						decide(approved: true, seq: action.seq)
+					}
+					.buttonStyle(.borderedProminent)
+					if isDeciding {
+						ProgressView().controlSize(.small)
+					}
+				}
+				.disabled(isDeciding || session?.status != .connected)
+			} else if isLoading {
+				HStack(spacing: 6) {
+					ProgressView().controlSize(.small)
+					Text("Loading what this code wants to do…")
+						.font(.callout)
+						.foregroundStyle(.secondary)
+				}
+			} else if let loadError {
+				Text("Could not load what this code wants to do")
+					.font(.callout.weight(.medium))
+				Text(loadError)
+					.font(.caption)
+					.foregroundStyle(.secondary)
+				Button("Try Again", systemImage: "arrow.clockwise") {
+					reloadToken += 1
+				}
+				.buttonStyle(.bordered)
+				.disabled(isDeciding)
+			} else {
+				Text("This run is no longer waiting for approval.")
+					.font(.callout)
+					.foregroundStyle(.secondary)
+			}
+		}
+		.padding(.top, 4)
+		.accessibilityIdentifier("pausedCodeRun.\(executionId)")
+		.task(id: "\(executionId)-\(reloadToken)-\(session?.status == .connected)") {
+			await loadPending()
+		}
+	}
+
+	private func loadPending() async {
+		guard let session else {
+			isLoading = false
+			return
+		}
+		isLoading = true
+		loadError = nil
+		do {
+			let pending = try await session.pendingExecutions(executionId: executionId)
+			let previous = action?.id
+			action = pending.first
+			if let next = pending.first, next.id != previous {
+				AccessibilityNotification.Announcement(
+					"Allow this code to run \(UIPart.toolTitle(next.method))?"
+				).post()
+			}
+		} catch {
+			loadError = error.localizedDescription
+		}
+		isLoading = false
+	}
+
+	private func decide(approved: Bool, seq: Int?) {
+		guard let session, !isDeciding else { return }
+		isDeciding = true
+		decisionError = nil
+		Task {
+			defer { isDeciding = false }
+			do {
+				if approved {
+					try await session.approveExecution(executionId: executionId, seq: seq)
+				} else {
+					try await session.rejectExecution(executionId: executionId)
+				}
+			} catch {
+				decisionError = error.localizedDescription
+				AccessibilityNotification.Announcement(error.localizedDescription).post()
+			}
+			// A resumed run can pause again under the same executionId on its next action.
+			await loadPending()
 		}
 	}
 }

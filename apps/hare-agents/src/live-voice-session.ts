@@ -1,6 +1,6 @@
 // Full-duplex Live Agent voice session over Gemini Live or OpenAI Realtime,
 // speaking `agents/voice` protocol v1 to Hare's web and Apple clients.
-import type { ByokLiveApi } from '@hare/definition'
+import { type ByokLiveApi, cloudflareGatewayHeaders } from '@hare/definition'
 import type { Connection } from 'agents'
 import { VoiceProviderError } from 'agents/voice/errors'
 import { type OwnKeyLeg } from './byok'
@@ -15,6 +15,7 @@ import {
 	toolResponseFrame as googleToolResponseFrame,
 } from './google-live-protocol'
 import {
+	isOpenAIRealtimeBetaModel,
 	openaiAudioAppendFrame,
 	openaiCancelResponseFrame,
 	type OpenAIRealtimeTool,
@@ -198,18 +199,31 @@ export class LiveVoiceSession {
 
 	#upstreamTarget(): { url: string; headers?: Record<string, string> } {
 		const { api, model, leg } = this.#opts
+		const gatewayHeaders = cloudflareGatewayHeaders({
+			baseUrl: leg.baseUrl,
+			gatewayToken: leg.gatewayToken,
+		})
+		const hasGatewayAuth = Boolean(gatewayHeaders['cf-aig-authorization'])
 		if (api === 'google-live') {
-			if (!leg.apiKey) throw new VoiceProviderError('Google API key is missing')
-			return { url: geminiLiveUrl({ apiKey: leg.apiKey, baseUrl: leg.baseUrl }) }
+			if (!leg.apiKey && !hasGatewayAuth) {
+				throw new VoiceProviderError('Google API key is missing')
+			}
+			return {
+				url: geminiLiveUrl({ apiKey: leg.apiKey, baseUrl: leg.baseUrl }),
+				...(hasGatewayAuth ? { headers: gatewayHeaders } : {}),
+			}
 		}
 		if (!leg.apiKey && !leg.gatewayToken) {
 			throw new VoiceProviderError('OpenAI API key is missing')
 		}
-		const headers: Record<string, string> = {
-			'OpenAI-Beta': 'realtime=v1',
+		const headers: Record<string, string> = { ...gatewayHeaders }
+		if (isOpenAIRealtimeBetaModel(model)) {
+			headers['OpenAI-Beta'] = 'realtime=v1'
 		}
 		if (leg.apiKey) headers.authorization = `Bearer ${leg.apiKey}`
-		if (leg.gatewayToken) headers['cf-aig-authorization'] = `Bearer ${leg.gatewayToken}`
+		if (!hasGatewayAuth && leg.gatewayToken) {
+			headers['cf-aig-authorization'] = `Bearer ${leg.gatewayToken}`
+		}
 		return {
 			url: openaiRealtimeUrl({ model, baseUrl: leg.baseUrl }),
 			headers,
@@ -252,6 +266,7 @@ export class LiveVoiceSession {
 		}))
 		this.#sendRaw(
 			openaiSessionUpdateFrame({
+				model,
 				voice: speaker,
 				instructions,
 				tools: openaiTools,

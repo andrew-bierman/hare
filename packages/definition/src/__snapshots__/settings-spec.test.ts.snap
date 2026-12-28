@@ -394,6 +394,11 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
           },
           {
             "detail": "Needs an active MiniMax key for this organization",
+            "label": "MiniMax-M4-Highspeed",
+            "value": "minimax/MiniMax-M4-Highspeed",
+          },
+          {
+            "detail": "Needs an active MiniMax key for this organization",
             "label": "MiniMax-M3.1-Flash",
             "value": "minimax/MiniMax-M3.1-Flash",
           },
@@ -401,6 +406,11 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
             "detail": "Needs an active MiniMax key for this organization",
             "label": "MiniMax-M3",
             "value": "minimax/MiniMax-M3",
+          },
+          {
+            "detail": "Needs an active MiniMax key for this organization",
+            "label": "MiniMax-M2.5",
+            "value": "minimax/MiniMax-M2.5",
           },
         ],
         "value": {
@@ -507,6 +517,11 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
           },
           {
             "detail": "Needs an active MiniMax key for this organization",
+            "label": "MiniMax-M4-Highspeed",
+            "value": "minimax/MiniMax-M4-Highspeed",
+          },
+          {
+            "detail": "Needs an active MiniMax key for this organization",
             "label": "MiniMax-M3.1-Flash",
             "value": "minimax/MiniMax-M3.1-Flash",
           },
@@ -514,6 +529,11 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
             "detail": "Needs an active MiniMax key for this organization",
             "label": "MiniMax-M3",
             "value": "minimax/MiniMax-M3",
+          },
+          {
+            "detail": "Needs an active MiniMax key for this organization",
+            "label": "MiniMax-M2.5",
+            "value": "minimax/MiniMax-M2.5",
           },
         ],
         "value": {
@@ -2629,6 +2649,31 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
             "label": "gemini-3.8-flash-lite-tts",
             "value": "google/gemini-3.8-flash-lite-tts",
           },
+          {
+            "detail": "Needs an active MiniMax key for this organization",
+            "label": "speech-2.8-hd",
+            "value": "minimax/speech-2.8-hd",
+          },
+          {
+            "detail": "Needs an active MiniMax key for this organization",
+            "label": "speech-2.8-turbo",
+            "value": "minimax/speech-2.8-turbo",
+          },
+          {
+            "detail": "Needs an active MiniMax key for this organization",
+            "label": "speech-2.6-hd",
+            "value": "minimax/speech-2.6-hd",
+          },
+          {
+            "detail": "Needs an active MiniMax key for this organization",
+            "label": "speech-2.6-turbo",
+            "value": "minimax/speech-2.6-turbo",
+          },
+          {
+            "detail": "Needs an active MiniMax key for this organization",
+            "label": "speech-02-hd",
+            "value": "minimax/speech-02-hd",
+          },
         ],
         "resets": {
           "options": {
@@ -2699,6 +2744,66 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
               "Vindemiatrix",
               "Zephyr",
               "Zubenelgenubi",
+            ],
+            "minimax/speech-02-hd": [
+              "English_expressive_narrator",
+              "English_CalmWoman",
+              "English_Gentle-voiced_man",
+              "English_radiant_girl",
+              "English_magnetic_voiced_man",
+              "English_compelling_lady1",
+              "English_Upbeat_Woman",
+              "English_Trustworth_Man",
+              "English_ManWithDeepVoice",
+              "English_Aussie_Bloke",
+            ],
+            "minimax/speech-2.6-hd": [
+              "English_expressive_narrator",
+              "English_CalmWoman",
+              "English_Gentle-voiced_man",
+              "English_radiant_girl",
+              "English_magnetic_voiced_man",
+              "English_compelling_lady1",
+              "English_Upbeat_Woman",
+              "English_Trustworth_Man",
+              "English_ManWithDeepVoice",
+              "English_Aussie_Bloke",
+            ],
+            "minimax/speech-2.6-turbo": [
+              "English_expressive_narrator",
+              "English_CalmWoman",
+              "English_Gentle-voiced_man",
+              "English_radiant_girl",
+              "English_magnetic_voiced_man",
+              "English_compelling_lady1",
+              "English_Upbeat_Woman",
+              "English_Trustworth_Man",
+              "English_ManWithDeepVoice",
+              "English_Aussie_Bloke",
+            ],
+            "minimax/speech-2.8-hd": [
+              "English_expressive_narrator",
+              "English_CalmWoman",
+              "English_Gentle-voiced_man",
+              "English_radiant_girl",
+              "English_magnetic_voiced_man",
+              "English_compelling_lady1",
+              "English_Upbeat_Woman",
+              "English_Trustworth_Man",
+              "English_ManWithDeepVoice",
+              "English_Aussie_Bloke",
+            ],
+            "minimax/speech-2.8-turbo": [
+              "English_expressive_narrator",
+              "English_CalmWoman",
+              "English_Gentle-voiced_man",
+              "English_radiant_girl",
+              "English_magnetic_voiced_man",
+              "English_compelling_lady1",
+              "English_Upbeat_Woman",
+              "English_Trustworth_Man",
+              "English_ManWithDeepVoice",
+              "English_Aussie_Bloke",
             ],
             "openai/gpt-4o-mini-tts": [
               "alloy",
@@ -3068,6 +3173,266 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
                 "detail": null,
                 "label": "Zubenelgenubi",
                 "value": "Zubenelgenubi",
+              },
+            ],
+            "minimax/speech-02-hd": [
+              {
+                "detail": null,
+                "label": "English_expressive_narrator",
+                "value": "English_expressive_narrator",
+              },
+              {
+                "detail": null,
+                "label": "English_CalmWoman",
+                "value": "English_CalmWoman",
+              },
+              {
+                "detail": null,
+                "label": "English_Gentle-voiced_man",
+                "value": "English_Gentle-voiced_man",
+              },
+              {
+                "detail": null,
+                "label": "English_radiant_girl",
+                "value": "English_radiant_girl",
+              },
+              {
+                "detail": null,
+                "label": "English_magnetic_voiced_man",
+                "value": "English_magnetic_voiced_man",
+              },
+              {
+                "detail": null,
+                "label": "English_compelling_lady1",
+                "value": "English_compelling_lady1",
+              },
+              {
+                "detail": null,
+                "label": "English_Upbeat_Woman",
+                "value": "English_Upbeat_Woman",
+              },
+              {
+                "detail": null,
+                "label": "English_Trustworth_Man",
+                "value": "English_Trustworth_Man",
+              },
+              {
+                "detail": null,
+                "label": "English_ManWithDeepVoice",
+                "value": "English_ManWithDeepVoice",
+              },
+              {
+                "detail": null,
+                "label": "English_Aussie_Bloke",
+                "value": "English_Aussie_Bloke",
+              },
+            ],
+            "minimax/speech-2.6-hd": [
+              {
+                "detail": null,
+                "label": "English_expressive_narrator",
+                "value": "English_expressive_narrator",
+              },
+              {
+                "detail": null,
+                "label": "English_CalmWoman",
+                "value": "English_CalmWoman",
+              },
+              {
+                "detail": null,
+                "label": "English_Gentle-voiced_man",
+                "value": "English_Gentle-voiced_man",
+              },
+              {
+                "detail": null,
+                "label": "English_radiant_girl",
+                "value": "English_radiant_girl",
+              },
+              {
+                "detail": null,
+                "label": "English_magnetic_voiced_man",
+                "value": "English_magnetic_voiced_man",
+              },
+              {
+                "detail": null,
+                "label": "English_compelling_lady1",
+                "value": "English_compelling_lady1",
+              },
+              {
+                "detail": null,
+                "label": "English_Upbeat_Woman",
+                "value": "English_Upbeat_Woman",
+              },
+              {
+                "detail": null,
+                "label": "English_Trustworth_Man",
+                "value": "English_Trustworth_Man",
+              },
+              {
+                "detail": null,
+                "label": "English_ManWithDeepVoice",
+                "value": "English_ManWithDeepVoice",
+              },
+              {
+                "detail": null,
+                "label": "English_Aussie_Bloke",
+                "value": "English_Aussie_Bloke",
+              },
+            ],
+            "minimax/speech-2.6-turbo": [
+              {
+                "detail": null,
+                "label": "English_expressive_narrator",
+                "value": "English_expressive_narrator",
+              },
+              {
+                "detail": null,
+                "label": "English_CalmWoman",
+                "value": "English_CalmWoman",
+              },
+              {
+                "detail": null,
+                "label": "English_Gentle-voiced_man",
+                "value": "English_Gentle-voiced_man",
+              },
+              {
+                "detail": null,
+                "label": "English_radiant_girl",
+                "value": "English_radiant_girl",
+              },
+              {
+                "detail": null,
+                "label": "English_magnetic_voiced_man",
+                "value": "English_magnetic_voiced_man",
+              },
+              {
+                "detail": null,
+                "label": "English_compelling_lady1",
+                "value": "English_compelling_lady1",
+              },
+              {
+                "detail": null,
+                "label": "English_Upbeat_Woman",
+                "value": "English_Upbeat_Woman",
+              },
+              {
+                "detail": null,
+                "label": "English_Trustworth_Man",
+                "value": "English_Trustworth_Man",
+              },
+              {
+                "detail": null,
+                "label": "English_ManWithDeepVoice",
+                "value": "English_ManWithDeepVoice",
+              },
+              {
+                "detail": null,
+                "label": "English_Aussie_Bloke",
+                "value": "English_Aussie_Bloke",
+              },
+            ],
+            "minimax/speech-2.8-hd": [
+              {
+                "detail": null,
+                "label": "English_expressive_narrator",
+                "value": "English_expressive_narrator",
+              },
+              {
+                "detail": null,
+                "label": "English_CalmWoman",
+                "value": "English_CalmWoman",
+              },
+              {
+                "detail": null,
+                "label": "English_Gentle-voiced_man",
+                "value": "English_Gentle-voiced_man",
+              },
+              {
+                "detail": null,
+                "label": "English_radiant_girl",
+                "value": "English_radiant_girl",
+              },
+              {
+                "detail": null,
+                "label": "English_magnetic_voiced_man",
+                "value": "English_magnetic_voiced_man",
+              },
+              {
+                "detail": null,
+                "label": "English_compelling_lady1",
+                "value": "English_compelling_lady1",
+              },
+              {
+                "detail": null,
+                "label": "English_Upbeat_Woman",
+                "value": "English_Upbeat_Woman",
+              },
+              {
+                "detail": null,
+                "label": "English_Trustworth_Man",
+                "value": "English_Trustworth_Man",
+              },
+              {
+                "detail": null,
+                "label": "English_ManWithDeepVoice",
+                "value": "English_ManWithDeepVoice",
+              },
+              {
+                "detail": null,
+                "label": "English_Aussie_Bloke",
+                "value": "English_Aussie_Bloke",
+              },
+            ],
+            "minimax/speech-2.8-turbo": [
+              {
+                "detail": null,
+                "label": "English_expressive_narrator",
+                "value": "English_expressive_narrator",
+              },
+              {
+                "detail": null,
+                "label": "English_CalmWoman",
+                "value": "English_CalmWoman",
+              },
+              {
+                "detail": null,
+                "label": "English_Gentle-voiced_man",
+                "value": "English_Gentle-voiced_man",
+              },
+              {
+                "detail": null,
+                "label": "English_radiant_girl",
+                "value": "English_radiant_girl",
+              },
+              {
+                "detail": null,
+                "label": "English_magnetic_voiced_man",
+                "value": "English_magnetic_voiced_man",
+              },
+              {
+                "detail": null,
+                "label": "English_compelling_lady1",
+                "value": "English_compelling_lady1",
+              },
+              {
+                "detail": null,
+                "label": "English_Upbeat_Woman",
+                "value": "English_Upbeat_Woman",
+              },
+              {
+                "detail": null,
+                "label": "English_Trustworth_Man",
+                "value": "English_Trustworth_Man",
+              },
+              {
+                "detail": null,
+                "label": "English_ManWithDeepVoice",
+                "value": "English_ManWithDeepVoice",
+              },
+              {
+                "detail": null,
+                "label": "English_Aussie_Bloke",
+                "value": "English_Aussie_Bloke",
               },
             ],
             "openai/gpt-4o-mini-tts": [

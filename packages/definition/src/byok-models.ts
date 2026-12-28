@@ -90,12 +90,13 @@ export function byokLiveApi(options: {
 }
 
 /** The API that speaks or transcribes for a speech model on the organization's own key. */
-export type ByokSpeechApi = 'openai' | 'google' | 'google-live'
+export type ByokSpeechApi = 'openai' | 'google' | 'google-live' | 'minimax'
 
 /**
  * The speech API a BYOK voice model is reached through, or null when its provider has none Hare can call. An
- * organization's own provider is taken to be OpenAI-compatible, as its chat models are. Google transcribes
- * only over the Live API, so only its `live` models can. A Cloudflare AI Gateway's unified endpoint has chat only.
+ * organization's own provider is taken to be OpenAI-compatible, as its chat models are. MiniMax speaks through
+ * its native `t2a_v2` TTS API (and has no OpenAI-compatible STT endpoint). Google transcribes only over the
+ * Live API, so only its `live` models can. A Cloudflare AI Gateway's unified endpoint has chat only.
  */
 export function byokSpeechApi(options: {
 	kind: 'tts' | 'stt'
@@ -103,9 +104,9 @@ export function byokSpeechApi(options: {
 	baseUrl?: string | null
 }): ByokSpeechApi | null {
 	const provider = byokProviderOf(options.modelId)
-	// MiniMax's chat API is OpenAI-compatible, but its speech API is not.
-	if (!provider || provider === 'minimax') return null
+	if (!provider) return null
 	if (parseCloudflareGatewayUrl(options.baseUrl)?.unified) return null
+	if (provider === 'minimax') return options.kind === 'tts' ? 'minimax' : null
 	switch (byokApiStyle({ provider, baseUrl: options.baseUrl })) {
 		case 'openai':
 		case 'openai-compatible':

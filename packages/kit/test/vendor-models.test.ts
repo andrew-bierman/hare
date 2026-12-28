@@ -14,7 +14,7 @@ describe('vendor models', () => {
 		const providers = (kind: keyof typeof VENDOR_MODELS) =>
 			new Set(VENDOR_MODELS[kind].map((m) => m.id.split('/')[0]))
 		expect(providers('chat')).toEqual(new Set(['anthropic', 'openai', 'google', 'minimax']))
-		expect(providers('tts')).toEqual(new Set(['openai', 'google']))
+		expect(providers('tts')).toEqual(new Set(['openai', 'google', 'minimax']))
 		expect(providers('stt')).toEqual(new Set(['openai', 'google']))
 		expect(providers('live')).toEqual(new Set(['openai', 'google']))
 	})

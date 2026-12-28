@@ -244,7 +244,8 @@ public actor APIClient: HareClient {
 
 	public func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket {
 		let token = try await connectToken(orgId: orgId, agentId: agentId)
-		return URLSessionVoiceSocket(url: URLSessionChatSocket.url(baseURL: baseURL, token: token))
+		return URLSessionVoiceSocket(
+			url: URLSessionChatSocket.url(baseURL: baseURL, token: token, supportsElicitation: false))
 	}
 
 	public func catalog(_ kind: CatalogKind) async throws -> [CatalogModel] {
