@@ -132,18 +132,61 @@ jobs:
       runner: xcode-27
       pre_archive_cmd: |
         set -euo pipefail
-        LATEST_XCODE_27="$(ls -d /Applications/Xcode_27*.app/Contents/Developer 2>/dev/null | sort -V | tail -n 1 || true)"
-        if [ -n "$LATEST_XCODE_27" ]; then
-          export DEVELOPER_DIR="$LATEST_XCODE_27"
-          echo "DEVELOPER_DIR=$LATEST_XCODE_27" >> "$GITHUB_ENV"
-        fi
-        SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
-        SDK_MAJOR="${SDK_VERSION%%.*}"
-        echo "Archiving Hare iOS with DEVELOPER_DIR=${DEVELOPER_DIR:-$(xcode-select -p)} (iOS SDK $SDK_VERSION)"
-        if ! [[ "$SDK_MAJOR" =~ ^[0-9]+$ ]] || [ "$SDK_MAJOR" -lt 27 ]; then
-          echo "::error::Refusing to archive iOS TestFlight build with iOS SDK $SDK_VERSION (requires >= 27 for iPhone Duo support)."
-          exit 1
-        fi
+        eval "$(python3 - <<'PY'
+        import glob, os, re, shlex, subprocess, sys
+
+        def parse_ver(raw: str) -> tuple[int, ...]:
+            parts = [int(p) for p in re.findall(r"\d+", raw)]
+            return tuple((parts + [0, 0, 0])[:3])
+
+        candidates = []
+        for dev_dir in sorted(glob.glob("/Applications/Xcode*.app/Contents/Developer")):
+            env = {**os.environ, "DEVELOPER_DIR": dev_dir}
+            sdk = subprocess.run(
+                ["xcrun", "--sdk", "iphoneos", "--show-sdk-version"],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            if sdk.returncode != 0:
+                continue
+            sdk_ver = sdk.stdout.strip()
+            if not re.fullmatch(r"\d+(?:\.\d+)*", sdk_ver):
+                continue
+            xc = subprocess.run(
+                ["xcodebuild", "-version"],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            xc_line = (xc.stdout.splitlines()[0] if xc.returncode == 0 and xc.stdout.splitlines() else "").strip()
+            sdk_tuple = parse_ver(sdk_ver)
+            xc_tuple = parse_ver(xc_line) if xc_line else (0, 0, 0)
+            is_not_beta = 0 if "beta" in dev_dir.lower() else 1
+            candidates.append(((sdk_tuple, xc_tuple, is_not_beta, dev_dir), sdk_ver, xc_line, dev_dir))
+
+        if not candidates:
+            sys.stderr.write("::error::No Xcode installation with an iphoneos SDK found under /Applications/Xcode*.app\n")
+            sys.exit(1)
+
+        for _, sdk_ver, xc_line, dev_dir in candidates:
+            sys.stderr.write(f"Found {xc_line or 'Xcode'} (iOS SDK {sdk_ver}) at {dev_dir}\n")
+
+        candidates.sort(key=lambda item: item[0])
+        (sdk_tuple, _, _, _), sdk_ver, xc_line, dev_dir = candidates[-1]
+        if (sdk_tuple[0], sdk_tuple[1]) < (27, 2):
+            sys.stderr.write(
+                f"::error::Refusing to archive iOS TestFlight build with iOS SDK {sdk_ver} at {dev_dir} (requires >= 27.2 for iPhone Duo support).\n"
+            )
+            sys.exit(1)
+
+        print(f"export DEVELOPER_DIR={shlex.quote(dev_dir)}")
+        print(f"export SDK_VERSION={shlex.quote(sdk_ver)}")
+        print(f"export XCODE_VERSION_LINE={shlex.quote(xc_line)}")
+        PY
+        )"
+        echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+        echo "Archiving Hare iOS with ${XCODE_VERSION_LINE:-$(xcodebuild -version | head -n 1)} at DEVELOPER_DIR=$DEVELOPER_DIR (iOS SDK $SDK_VERSION)"
         sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.ios_build_number }};/' apps/apple/Hare.xcodeproj/project.pbxproj
     secrets: inherit
 
