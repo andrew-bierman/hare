@@ -145,6 +145,7 @@ private struct AIDataSharingConsentSheet: View {
 }
 
 private struct ChatThread: View {
+	private static let bottomAnchorID = "hare-chat-bottom-anchor"
 	@Bindable var session: ChatSession
 	let agent: Agent
 	let aiConsentAcknowledged: Bool
@@ -181,8 +182,9 @@ private struct ChatThread: View {
 		let shown = session.shown
 		let latestID = session.latestID
 		let failedID = session.failedMessageID
-		ScrollView {
-			LazyVStack(spacing: 12) {
+		ScrollViewReader { proxy in
+			ScrollView {
+				LazyVStack(spacing: 12) {
 				if session.hasOlder, !shown.isEmpty {
 					Button {
 						Task { await session.loadOlder() }
@@ -250,6 +252,9 @@ private struct ChatThread: View {
 					}
 					.font(.callout)
 				}
+				Color.clear
+					.frame(height: 1)
+					.id(Self.bottomAnchorID)
 			}
 			.padding(.horizontal)
 			.padding(.bottom, 12)
@@ -274,27 +279,31 @@ private struct ChatThread: View {
 			)
 		} action: { old, new in
 			if scrollPolicy.geometryChanged(from: old, to: new, hasMessages: !shown.isEmpty) {
-				scrollPosition.scrollTo(edge: .bottom)
+				Task { @MainActor in
+					if scrollPolicy.following, !scrollPolicy.isUserDragging {
+						proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+					}
+				}
 			}
 		}
 		.onChange(of: session.streaming) { _, reply in
 			if scrollPolicy.following, reply != nil {
-				scrollPosition.scrollTo(edge: .bottom)
+				proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
 			}
 		}
 		.onChange(of: shown.last?.id, initial: true) { previous, id in
 			if scrollPolicy.latestMessageChanged(
 				previousID: previous, newID: id, isUserMessage: shown.last?.role == .user
 			) {
-				scrollPosition.scrollTo(edge: .bottom)
+				proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
 			}
 		}
 		// A failure or notice appears below the last message, so keep it in view too.
 		.onChange(of: session.errorText) { _, error in
-			if scrollPolicy.following, error != nil { scrollPosition.scrollTo(edge: .bottom) }
+			if scrollPolicy.following, error != nil { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
 		}
 		.onChange(of: session.notice) { _, notice in
-			if scrollPolicy.following, notice != nil { scrollPosition.scrollTo(edge: .bottom) }
+			if scrollPolicy.following, notice != nil { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
 		}
 		.overlay {
 			if shown.isEmpty, !aiConsentAcknowledged {
@@ -332,7 +341,7 @@ private struct ChatThread: View {
 				Button {
 					scrollPolicy.jumpToBottom()
 					withAnimation(.snappy(duration: 0.25)) {
-						scrollPosition.scrollTo(edge: .bottom)
+						proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
 					}
 				} label: {
 					Image(systemName: "arrow.down")
@@ -348,6 +357,7 @@ private struct ChatThread: View {
 			}
 		}
 		.animation(.easeInOut(duration: 0.18), value: scrollPolicy.isNearBottom)
+		}
 		.safeAreaInset(edge: .bottom) {
 			VStack(spacing: 6) {
 				if speechReader.speakingMessageID != nil {
