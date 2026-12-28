@@ -64,11 +64,17 @@ public struct URLSessionChatSocket: ChatSocket, @unchecked Sendable {
 
 	/// The agent socket for a connect token: hare-web forwards `/agents/*` to hare-agents, so the app
 	/// connects to the same origin it signs in to. Native clients send no `Origin`.
-	public static func url(baseURL: URL, token: ConnectToken) -> URL {
+	/// When `supportsElicitation` is true, advertises `hare_elicitation=1` so the agent tags this socket
+	/// as capable of rendering MCP elicitation prompts.
+	public static func url(baseURL: URL, token: ConnectToken, supportsElicitation: Bool = true) -> URL {
 		var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
 		components.scheme = components.scheme == "http" ? "ws" : "wss"
 		components.path = "/agents/\(token.agent)/\(token.name)"
-		components.queryItems = [URLQueryItem(name: "hare_token", value: token.token)]
+		var items = [URLQueryItem(name: "hare_token", value: token.token)]
+		if supportsElicitation {
+			items.append(URLQueryItem(name: ElicitationPrompt.clientQueryParam, value: "1"))
+		}
+		components.queryItems = items
 		return components.url!
 	}
 }

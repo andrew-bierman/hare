@@ -64,7 +64,8 @@ actor HTTPChatSocket: ChatSocket {
 	/// `GET /agents/{agent}/{name}/get-messages`, behind the same connect token as the socket.
 	static func threadURL(baseURL: URL, token: ConnectToken) -> URL {
 		var components = URLComponents(
-			url: URLSessionChatSocket.url(baseURL: baseURL, token: token), resolvingAgainstBaseURL: false)!
+			url: URLSessionChatSocket.url(baseURL: baseURL, token: token, supportsElicitation: false),
+			resolvingAgainstBaseURL: false)!
 		components.scheme = baseURL.scheme
 		components.path += "/get-messages"
 		return components.url!
