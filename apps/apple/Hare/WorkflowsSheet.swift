@@ -504,8 +504,8 @@ private struct WorkflowStepCard: View {
 					.textSelection(.enabled)
 			}
 
-			if let output = step.output, output != .null, let rendered = prettyJSON(output) {
-				Text(rendered)
+			if let output = step.output, output != .null {
+				Text(output.prettyString)
 					.font(.caption.monospaced())
 					.foregroundStyle(.secondary)
 					.textSelection(.enabled)
@@ -547,13 +547,6 @@ private struct WorkflowStepCard: View {
 			}
 		}
 		.padding(.vertical, 4)
-	}
-
-	private func prettyJSON(_ value: JSONValue) -> String? {
-		let encoder = JSONEncoder()
-		encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-		guard let data = try? encoder.encode(value) else { return nil }
-		return String(data: data, encoding: .utf8)
 	}
 }
 

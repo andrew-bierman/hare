@@ -91,7 +91,7 @@ struct WorkflowRunsTests {
 		let draft = detail.steps[0]
 		#expect(!draft.isAwaitingApproval)
 		#expect(draft.statusLabel == "Completed")
-		#expect(draft.output?["items"]?.int == 4)
+		#expect(draft.output?["items"]?.number == 4)
 
 		let approval = detail.steps[1]
 		#expect(approval.isAwaitingApproval)
