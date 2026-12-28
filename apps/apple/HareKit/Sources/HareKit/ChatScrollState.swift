@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// Quantized scroll geometry snapshot observed from SwiftUI's `onScrollGeometryChange`.
 public struct ChatScrollMetrics: Equatable, Sendable {
@@ -131,5 +132,68 @@ public struct ChatScrollPolicy: Equatable, Sendable {
 	/// Explicit tap on Jump-to-Bottom.
 	public mutating func jumpToBottom() {
 		following = true
+	}
+}
+
+/// Observable wrapper around ``ChatScrollPolicy`` that only notifies SwiftUI when the two
+/// view-rendered flags (`isNearBottom` and `scrollTargetsEnabled`) actually change.
+///
+/// Storing `ChatScrollPolicy` directly in `@State` causes every 4pt `onScrollGeometryChange`
+/// distance-bucket update during a drag or momentum flick to invalidate the entire chat view
+/// hierarchy on every frame, saturating the main thread during long-thread scrolling.
+@MainActor
+@Observable
+public final class ChatScrollController {
+	@ObservationIgnored
+	public private(set) var policy: ChatScrollPolicy
+
+	public private(set) var isNearBottom: Bool
+	public private(set) var scrollTargetsEnabled: Bool
+
+	public init(policy: ChatScrollPolicy = ChatScrollPolicy()) {
+		self.policy = policy
+		isNearBottom = policy.isNearBottom
+		scrollTargetsEnabled = policy.scrollTargetsEnabled
+	}
+
+	public var following: Bool { policy.following }
+	public var isUserScrolling: Bool { policy.isUserScrolling }
+	public var isBelowBottom: Bool { policy.isBelowBottom }
+	public var shouldAutoLoadOlder: Bool { policy.shouldAutoLoadOlder }
+
+	public func scrollPhaseChanged(isUserScrolling scrolling: Bool) {
+		policy.scrollPhaseChanged(isUserScrolling: scrolling)
+		syncObservedState()
+	}
+
+	public func geometryChanged(
+		from old: ChatScrollMetrics, to new: ChatScrollMetrics, hasMessages: Bool
+	) -> Bool {
+		let shouldScroll = policy.geometryChanged(from: old, to: new, hasMessages: hasMessages)
+		syncObservedState()
+		return shouldScroll
+	}
+
+	public func latestMessageChanged(
+		previousID: String?, newID: String?, isUserMessage: Bool
+	) -> Bool {
+		let shouldScroll = policy.latestMessageChanged(
+			previousID: previousID, newID: newID, isUserMessage: isUserMessage)
+		syncObservedState()
+		return shouldScroll
+	}
+
+	public func jumpToBottom() {
+		policy.jumpToBottom()
+		syncObservedState()
+	}
+
+	private func syncObservedState() {
+		if isNearBottom != policy.isNearBottom {
+			isNearBottom = policy.isNearBottom
+		}
+		if scrollTargetsEnabled != policy.scrollTargetsEnabled {
+			scrollTargetsEnabled = policy.scrollTargetsEnabled
+		}
 	}
 }

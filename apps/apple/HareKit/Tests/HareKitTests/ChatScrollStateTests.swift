@@ -1,4 +1,5 @@
 import HareKit
+import Observation
 import Testing
 
 @Suite("ChatScrollPolicy")
@@ -207,5 +208,69 @@ struct ChatScrollStateTests {
 		let keyboardOpen = ChatScrollMetrics(contentHeight: 2400, visibleMaxY: 2100, visibleHeight: 400)
 		let scrollOnShrink = policy.geometryChanged(from: full, to: keyboardOpen, hasMessages: true)
 		#expect(scrollOnShrink)
+	}
+
+	@Test("ChatScrollController ignores 4pt distance-bucket churn and only notifies on UI flag transitions")
+	@MainActor
+	func controllerOnlyNotifiesOnObservedTransitions() {
+		final class Counter: @unchecked Sendable {
+			var count = 0
+		}
+		let controller = ChatScrollController()
+		let bottom = ChatScrollMetrics(contentHeight: 5000, visibleMaxY: 5000, visibleHeight: 700)
+		_ = controller.geometryChanged(from: bottom, to: bottom, hasMessages: true)
+		controller.scrollPhaseChanged(isUserScrolling: true)
+
+		// Track observations across dozens of 4pt distance-bucket updates inside the bottom zone (< 80pt).
+		let nearBottomInvalidations = Counter()
+		let scrollTargetsInvalidations = Counter()
+		withObservationTracking {
+			_ = controller.isNearBottom
+		} onChange: {
+			nearBottomInvalidations.count += 1
+		}
+		withObservationTracking {
+			_ = controller.scrollTargetsEnabled
+		} onChange: {
+			scrollTargetsInvalidations.count += 1
+		}
+
+		var previous = bottom
+		for offset in stride(from: 4.0, through: 76.0, by: 4.0) {
+			let next = ChatScrollMetrics(contentHeight: 5000, visibleMaxY: 5000 - offset, visibleHeight: 700)
+			_ = controller.geometryChanged(from: previous, to: next, hasMessages: true)
+			previous = next
+		}
+		#expect(nearBottomInvalidations.count == 0)
+		#expect(scrollTargetsInvalidations.count == 0)
+		#expect(controller.isNearBottom)
+		#expect(!controller.scrollTargetsEnabled)
+
+		// Crossing past the 80pt threshold invalidates each observed flag exactly once.
+		let pastThreshold = ChatScrollMetrics(contentHeight: 5000, visibleMaxY: 4880, visibleHeight: 700)
+		_ = controller.geometryChanged(from: previous, to: pastThreshold, hasMessages: true)
+		#expect(nearBottomInvalidations.count == 1)
+		#expect(scrollTargetsInvalidations.count == 1)
+		#expect(!controller.isNearBottom)
+		#expect(controller.scrollTargetsEnabled)
+
+		// Further 4pt upward deceleration updates must NOT invalidate observed UI flags again.
+		withObservationTracking {
+			_ = controller.isNearBottom
+			_ = controller.scrollTargetsEnabled
+		} onChange: {
+			nearBottomInvalidations.count += 1
+		}
+		previous = pastThreshold
+		for offset in stride(from: 124.0, through: 2400.0, by: 20.0) {
+			let next = ChatScrollMetrics(contentHeight: 5000, visibleMaxY: 5000 - offset, visibleHeight: 700)
+			_ = controller.geometryChanged(from: previous, to: next, hasMessages: true)
+			previous = next
+		}
+		controller.scrollPhaseChanged(isUserScrolling: false)
+		#expect(nearBottomInvalidations.count == 1)
+		#expect(!controller.following)
+		#expect(!controller.isNearBottom)
+		#expect(controller.scrollTargetsEnabled)
 	}
 }
