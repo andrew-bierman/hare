@@ -364,6 +364,40 @@ public actor APIClient: HareClient {
 		return try await get(McpCatalogResponse.self, components.string ?? "mcp/catalog")
 	}
 
+	// MARK: - MCP Header Secrets
+
+	public func getMcpServerSecretStatus(
+		orgId: Org.ID, agentId: Agent.ID, serverName: String
+	) async throws -> McpServerSecretStatus {
+		try await get(
+			McpServerSecretStatus.self,
+			mcpServerSecretPath(orgId: orgId, agentId: agentId, serverName: serverName))
+	}
+
+	public func setMcpServerSecret(
+		orgId: Org.ID, agentId: Agent.ID, serverName: String, input: McpServerSecretInput
+	) async throws -> McpServerSecretStatus {
+		try await call(
+			McpServerSecretStatus.self,
+			mcpServerSecretPath(orgId: orgId, agentId: agentId, serverName: serverName),
+			method: "PUT",
+			body: try JSONEncoder().encode(input))
+	}
+
+	public func clearMcpServerSecret(
+		orgId: Org.ID, agentId: Agent.ID, serverName: String
+	) async throws -> McpServerSecretStatus {
+		try await call(
+			McpServerSecretStatus.self,
+			mcpServerSecretPath(orgId: orgId, agentId: agentId, serverName: serverName),
+			method: "DELETE")
+	}
+
+	/// Percent-encodes every path segment, including `serverName`, so a slash in a server name stays one segment.
+	private func mcpServerSecretPath(orgId: Org.ID, agentId: Agent.ID, serverName: String) -> String {
+		"orgs/\(escape(orgId))/agents/\(escape(agentId))/mcp-servers/\(escape(serverName))/secret"
+	}
+
 	public func definitionSchema() async throws -> JSONValue {
 		try await get(JSONValue.self, "schemas/agent-definition.v1.input.schema.json")
 	}

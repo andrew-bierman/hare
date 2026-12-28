@@ -204,6 +204,20 @@ struct SettingsSpecTests {
 		#expect(ProviderModelMerge.options(fromSpec: rawOptions).contains { $0.id == "openai/gpt-live" })
 	}
 
+	@Test func savedMcpServerNamesExcludeUnsavedDraftServers() async throws {
+		let model = await loaded(SpecClient(response: try example()))
+		#expect(model.savedMcpServerNames.isEmpty)
+		let entry = McpCatalogEntry(
+			id: "github", name: "github", title: "GitHub", description: "Issues and pull requests",
+			url: "https://mcp.github.com", transport: "streamable-http")
+		let added = try #require(model.addMcpServer(entry))
+		#expect(model.configuredMcpServerNames == [added])
+		#expect(model.savedMcpServerNames.isEmpty)
+		await model.save()
+		#expect(model.saveError == nil)
+		#expect(model.savedMcpServerNames == [added])
+	}
+
 	@Test func theStubSpecRendersWithAFallbackForUnknownTypes() async throws {
 		let model = SpecSettingsModel(client: StubHareClient(signedIn: true), orgID: "org_personal", agentID: "agent_assistant")
 		await model.load()

@@ -18,6 +18,7 @@ struct AgentSettingsView: View {
 	@State private var showsMemory = false
 	@State private var showsConnectedApps = false
 	@State private var showsMcpCatalog = false
+	@State private var showsMcpSecrets = false
 	@State private var showsSkills = false
 	@State private var showsWorkflows = false
 	@State private var showsScheduledTasks = false
@@ -118,6 +119,16 @@ struct AgentSettingsView: View {
 					McpCatalogSheet(client: app.client, model: model)
 				}
 			}
+			.sheet(isPresented: $showsMcpSecrets) {
+				if let model, let orgID = app.selectedOrgID {
+					McpSecretsSheet(
+						orgID: orgID,
+						agentID: agent.id,
+						serverNames: model.savedMcpServerNames,
+						canEdit: model.canEdit
+					)
+				}
+			}
 			.sheet(isPresented: $showsSkills) {
 				if let orgID = app.selectedOrgID {
 					SkillsSheet(orgID: orgID, agent: agent, canEdit: canManage)
@@ -181,6 +192,9 @@ struct AgentSettingsView: View {
 				Button("Scheduled Tasks", systemImage: "calendar.badge.clock") { showsScheduledTasks = true }
 			}
 			Button("Your Memory", systemImage: "brain") { showsMemory = true }
+			if model != nil {
+				Button("MCP Header Secrets", systemImage: "key.fill") { showsMcpSecrets = true }
+			}
 			if session?.mcpServers.isEmpty == false {
 				Button("MCP Apps", systemImage: "powerplug") { showsConnectedApps = true }
 			}
