@@ -38,7 +38,7 @@ struct SignInView: View {
 				.accessibilityLabel("Sign in with Apple")
 				.disabled(model.isSigningIn)
 
-				Button("Sign In with GitHub") {
+				GitHubSignInButton {
 					let session = webAuthenticationSession
 					Task {
 						await model.signIn { url, scheme in
@@ -46,8 +46,7 @@ struct SignInView: View {
 						}
 					}
 				}
-				.buttonStyle(.borderedProminent)
-				.controlSize(.large)
+				.frame(width: 280, height: 44)
 				.disabled(model.isSigningIn)
 
 				Button("Try Demo") {
@@ -72,6 +71,149 @@ struct SignInView: View {
 		}
 		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 		.frame(maxWidth: .infinity)
+	}
+}
+
+/// GitHub sign-in button styled to match `ASAuthorizationAppleIDButton` geometry, typography, and contrast.
+private struct GitHubSignInButton: View {
+	let action: () -> Void
+
+	var body: some View {
+		Button(action: action) {
+			HStack(spacing: 8) {
+				GitHubMark()
+					.frame(width: 18, height: 18)
+				Text("Sign In with GitHub")
+					.font(.system(size: 17, weight: .semibold))
+			}
+			.frame(maxWidth: .infinity, maxHeight: .infinity)
+		}
+		.buttonStyle(GitHubSignInButtonStyle())
+		.accessibilityLabel("Sign In with GitHub")
+	}
+}
+
+private struct GitHubSignInButtonStyle: ButtonStyle {
+	@Environment(\.colorScheme) private var colorScheme
+	@Environment(\.isEnabled) private var isEnabled
+
+	func makeBody(configuration: Configuration) -> some View {
+		let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+		configuration.label
+			.foregroundStyle(.white)
+			.background(Color(red: 0.141, green: 0.161, blue: 0.184), in: shape)
+			.overlay {
+				if colorScheme == .dark {
+					shape.strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+				}
+			}
+			.opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1.0) : 0.5)
+	}
+}
+
+private struct GitHubMark: Shape {
+	func path(in rect: CGRect) -> Path {
+		// Standard 24x24 GitHub Octocat mark scaled to `rect`.
+		let sx = rect.width / 24
+		let sy = rect.height / 24
+		var path = Path()
+		path.move(to: CGPoint(x: 12 * sx, y: 2 * sy))
+		path.addCurve(
+			to: CGPoint(x: 2 * sx, y: 12.26 * sy),
+			control1: CGPoint(x: 6.48 * sx, y: 2 * sy),
+			control2: CGPoint(x: 2 * sx, y: 6.59 * sy))
+		path.addCurve(
+			to: CGPoint(x: 8.84 * sx, y: 22 * sy),
+			control1: CGPoint(x: 2 * sx, y: 16.79 * sy),
+			control2: CGPoint(x: 4.86 * sx, y: 20.64 * sy))
+		path.addCurve(
+			to: CGPoint(x: 9.5 * sx, y: 21.33 * sy),
+			control1: CGPoint(x: 9.34 * sx, y: 22.09 * sy),
+			control2: CGPoint(x: 9.5 * sx, y: 21.77 * sy))
+		path.addLine(to: CGPoint(x: 9.5 * sx, y: 19.31 * sy))
+		path.addCurve(
+			to: CGPoint(x: 6.67 * sx, y: 18.08 * sy),
+			control1: CGPoint(x: 6.73 * sx, y: 19.93 * sy),
+			control2: CGPoint(x: 6.14 * sx, y: 18.08 * sy))
+		path.addCurve(
+			to: CGPoint(x: 5.56 * sx, y: 16.62 * sy),
+			control1: CGPoint(x: 6.22 * sx, y: 16.92 * sy),
+			control2: CGPoint(x: 5.56 * sx, y: 16.62 * sy))
+		path.addCurve(
+			to: CGPoint(x: 5.47 * sx, y: 16.21 * sy),
+			control1: CGPoint(x: 4.65 * sx, y: 16 * sy),
+			control2: CGPoint(x: 5.63 * sx, y: 16.21 * sy))
+		path.addCurve(
+			to: CGPoint(x: 7 * sx, y: 17.26 * sy),
+			control1: CGPoint(x: 6.47 * sx, y: 16.29 * sy),
+			control2: CGPoint(x: 7 * sx, y: 17.26 * sy))
+		path.addCurve(
+			to: CGPoint(x: 9.54 * sx, y: 18.1 * sy),
+			control1: CGPoint(x: 7.89 * sx, y: 18.82 * sy),
+			control2: CGPoint(x: 9.34 * sx, y: 18.37 * sy))
+		path.addCurve(
+			to: CGPoint(x: 10.17 * sx, y: 16.71 * sy),
+			control1: CGPoint(x: 9.63 * sx, y: 17.45 * sy),
+			control2: CGPoint(x: 9.89 * sx, y: 17.01 * sy))
+		path.addCurve(
+			to: CGPoint(x: 5.64 * sx, y: 11.71 * sy),
+			control1: CGPoint(x: 7.95 * sx, y: 16.45 * sy),
+			control2: CGPoint(x: 5.64 * sx, y: 15.58 * sy))
+		path.addCurve(
+			to: CGPoint(x: 6.7 * sx, y: 8.6 * sy),
+			control1: CGPoint(x: 5.64 * sx, y: 10.61 * sy),
+			control2: CGPoint(x: 6.02 * sx, y: 9.61 * sy))
+		path.addCurve(
+			to: CGPoint(x: 6.8 * sx, y: 5.53 * sy),
+			control1: CGPoint(x: 6.59 * sx, y: 8.33 * sy),
+			control2: CGPoint(x: 6.24 * sx, y: 7.25 * sy))
+		path.addCurve(
+			to: CGPoint(x: 9.55 * sx, y: 6.6 * sy),
+			control1: CGPoint(x: 6.8 * sx, y: 5.53 * sy),
+			control2: CGPoint(x: 7.66 * sx, y: 5.25 * sy))
+		path.addCurve(
+			to: CGPoint(x: 12 * sx, y: 6.27 * sy),
+			control1: CGPoint(x: 10.36 * sx, y: 6.37 * sy),
+			control2: CGPoint(x: 11.18 * sx, y: 6.27 * sy))
+		path.addCurve(
+			to: CGPoint(x: 14.45 * sx, y: 6.6 * sy),
+			control1: CGPoint(x: 12.82 * sx, y: 6.27 * sy),
+			control2: CGPoint(x: 13.64 * sx, y: 6.37 * sy))
+		path.addCurve(
+			to: CGPoint(x: 17.2 * sx, y: 5.53 * sy),
+			control1: CGPoint(x: 16.34 * sx, y: 5.25 * sy),
+			control2: CGPoint(x: 17.2 * sx, y: 5.53 * sy))
+		path.addCurve(
+			to: CGPoint(x: 17.3 * sx, y: 8.6 * sy),
+			control1: CGPoint(x: 17.76 * sx, y: 7.25 * sy),
+			control2: CGPoint(x: 17.41 * sx, y: 8.33 * sy))
+		path.addCurve(
+			to: CGPoint(x: 18.36 * sx, y: 11.71 * sy),
+			control1: CGPoint(x: 17.98 * sx, y: 9.61 * sy),
+			control2: CGPoint(x: 18.36 * sx, y: 10.61 * sy))
+		path.addCurve(
+			to: CGPoint(x: 13.82 * sx, y: 16.7 * sy),
+			control1: CGPoint(x: 18.36 * sx, y: 15.59 * sy),
+			control2: CGPoint(x: 16.04 * sx, y: 16.45 * sy))
+		path.addCurve(
+			to: CGPoint(x: 14.5 * sx, y: 18.59 * sy),
+			control1: CGPoint(x: 14.17 * sx, y: 17.01 * sy),
+			control2: CGPoint(x: 14.5 * sx, y: 17.63 * sy))
+		path.addLine(to: CGPoint(x: 14.5 * sx, y: 21.33 * sy))
+		path.addCurve(
+			to: CGPoint(x: 15.16 * sx, y: 22 * sy),
+			control1: CGPoint(x: 14.5 * sx, y: 21.77 * sy),
+			control2: CGPoint(x: 14.67 * sx, y: 22.09 * sy))
+		path.addCurve(
+			to: CGPoint(x: 22 * sx, y: 12.26 * sy),
+			control1: CGPoint(x: 19.14 * sx, y: 20.64 * sy),
+			control2: CGPoint(x: 22 * sx, y: 16.79 * sy))
+		path.addCurve(
+			to: CGPoint(x: 12 * sx, y: 2 * sy),
+			control1: CGPoint(x: 22 * sx, y: 6.59 * sy),
+			control2: CGPoint(x: 17.52 * sx, y: 2 * sy))
+		path.closeSubpath()
+		return path
 	}
 }
 

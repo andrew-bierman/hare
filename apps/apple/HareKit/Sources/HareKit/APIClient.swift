@@ -61,6 +61,7 @@ public actor APIClient: HareClient {
 	private let store: any TokenStore
 	private let chatTransport: ChatTransport
 	private var refreshing: Task<TokenSet, any Error>?
+	private var onSessionInvalidated: (@Sendable () -> Void)?
 	/// Connect tokens for reading threads over HTTP, by agent, reused until shortly before they expire.
 	private var threadTokens: [Agent.ID: (token: ConnectToken, fetchedAt: Date)] = [:]
 
@@ -73,6 +74,10 @@ public actor APIClient: HareClient {
 		self.store = store
 		self.transport = transport
 		self.chatTransport = chatTransport
+	}
+
+	public func setSessionInvalidatedHandler(_ handler: (@Sendable () -> Void)?) {
+		onSessionInvalidated = handler
 	}
 
 	public func hasSession() async -> Bool {
@@ -786,7 +791,10 @@ public actor APIClient: HareClient {
 	}
 
 	private func validTokens() async throws -> TokenSet {
-		guard let tokens = try store.load() else { throw SignInError.notSignedIn }
+		guard let tokens = try store.load() else {
+			onSessionInvalidated?()
+			throw SignInError.notSignedIn
+		}
 		return tokens.isStale() ? try await refresh(from: tokens) : tokens
 	}
 
@@ -795,6 +803,7 @@ public actor APIClient: HareClient {
 		if let refreshing { return try await refreshing.value }
 		guard let refreshToken = tokens.refreshToken else {
 			try? store.clear()
+			onSessionInvalidated?()
 			throw SignInError.notSignedIn
 		}
 		let task = Task { try await tokenRequest(flow.refreshRequest(refreshToken: refreshToken)) }
@@ -807,6 +816,7 @@ public actor APIClient: HareClient {
 		} catch let error as SignInError {
 			// The refresh token was refused: the sign-in is over.
 			try? store.clear()
+			onSessionInvalidated?()
 			throw error == .notSignedIn ? error : SignInError.notSignedIn
 		}
 	}
@@ -814,8 +824,10 @@ public actor APIClient: HareClient {
 	private func tokenRequest(_ request: URLRequest) async throws -> TokenSet {
 		let (data, response) = try await transport.send(request)
 		guard response.statusCode == 200 else {
-			// A server error is not a refusal: keep the sign-in and let the caller retry.
-			if response.statusCode >= 500 { throw Self.apiError(data, response) }
+			// Server errors, timeouts, and rate limits are not refusals: keep the sign-in and let the caller retry.
+			if response.statusCode >= 500 || response.statusCode == 408 || response.statusCode == 429 {
+				throw Self.apiError(data, response)
+			}
 			struct OAuthErrorBody: Decodable { let error: String }
 			let reason = (try? JSONDecoder().decode(OAuthErrorBody.self, from: data))?.error ?? "HTTP \(response.statusCode)"
 			throw SignInError.tokenRequestFailed(reason)

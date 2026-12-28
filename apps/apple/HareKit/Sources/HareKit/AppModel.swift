@@ -86,6 +86,34 @@ public final class AppModel {
 		self.liveClient = client
 		self.liveCache = cache
 		self.webURL = webURL
+		Task { @MainActor [weak self] in
+			await self?.registerSessionInvalidationHandler()
+		}
+	}
+
+	private func registerSessionInvalidationHandler() async {
+		await liveClient.setSessionInvalidatedHandler { [weak self] in
+			Task { @MainActor [weak self] in
+				self?.handleSessionInvalidated()
+			}
+		}
+	}
+
+	/// Transitions cleanly back to the sign-in screen when the live session is invalidated.
+	public func handleSessionInvalidated() {
+		guard isSignedIn, !isDemoMode else { return }
+		clear()
+	}
+
+	private func performAuthenticated<T>(_ operation: () async throws -> T) async throws -> T {
+		do {
+			return try await operation()
+		} catch {
+			if error as? SignInError == .notSignedIn {
+				clear()
+			}
+			throw error
+		}
 	}
 
 	public var selectedAgent: Agent? {
@@ -296,10 +324,26 @@ public final class AppModel {
 		let cache = cache
 		return ChatSession(
 			agentID: agent.id, orgID: orgID, cache: cache,
-			connector: { try await client.openChat(orgId: orgID, agentId: agent.id) },
-			uploader: { filename, mediaType, data in
-				try await client.uploadFile(
-					orgId: orgID, agentId: agent.id, filename: filename, mediaType: mediaType, data: data)
+			connector: { [weak self] in
+				do {
+					return try await client.openChat(orgId: orgID, agentId: agent.id)
+				} catch {
+					if error as? SignInError == .notSignedIn {
+						Task { @MainActor [weak self] in self?.handleSessionInvalidated() }
+					}
+					throw error
+				}
+			},
+			uploader: { [weak self] filename, mediaType, data in
+				do {
+					return try await client.uploadFile(
+						orgId: orgID, agentId: agent.id, filename: filename, mediaType: mediaType, data: data)
+				} catch {
+					if error as? SignInError == .notSignedIn {
+						Task { @MainActor [weak self] in self?.handleSessionInvalidated() }
+					}
+					throw error
+				}
 			}
 		)
 	}
@@ -315,7 +359,7 @@ public final class AppModel {
 		guard let url = URL(string: urlString) else {
 			throw AttachmentError.invalidURL
 		}
-		let result = try await client.downloadFile(url: url)
+		let result = try await performAuthenticated { try await client.downloadFile(url: url) }
 		if result.data.count <= 4 * 1024 * 1024 {
 			if attachmentCache[urlString] == nil {
 				attachmentCacheOrder.append(urlString)
@@ -334,7 +378,16 @@ public final class AppModel {
 		guard let orgID = selectedOrgID else { return nil }
 		let client = client
 		return VoiceSession(
-			connector: { try await client.openVoice(orgId: orgID, agentId: agent.id) },
+			connector: { [weak self] in
+				do {
+					return try await client.openVoice(orgId: orgID, agentId: agent.id)
+				} catch {
+					if error as? SignInError == .notSignedIn {
+						Task { @MainActor [weak self] in self?.handleSessionInvalidated() }
+					}
+					throw error
+				}
+			},
 			allowBargeIn: allowBargeIn
 		)
 	}
@@ -373,8 +426,10 @@ public final class AppModel {
 	public func reportMessage(
 		conversationId: Agent.ID, messageId: String, reason: String = "other", details: String? = nil
 	) async throws {
-		_ = try await client.reportMessage(
-			conversationId: conversationId, messageId: messageId, reason: reason, details: details)
+		_ = try await performAuthenticated {
+			try await client.reportMessage(
+				conversationId: conversationId, messageId: messageId, reason: reason, details: details)
+		}
 	}
 
 	// MARK: - Members & Invites
@@ -400,14 +455,14 @@ public final class AppModel {
 
 	public func createInviteLink() async throws -> CreatedInviteResponse {
 		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		let created = try await client.createInviteLink(orgId: orgID)
+		let created = try await performAuthenticated { try await client.createInviteLink(orgId: orgID) }
 		await loadMembers()
 		return created
 	}
 
 	public func revokeInvite(id: String) async throws {
 		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		_ = try await client.revokeInvite(orgId: orgID, invitationId: id)
+		_ = try await performAuthenticated { try await client.revokeInvite(orgId: orgID, invitationId: id) }
 		await loadMembers()
 	}
 
@@ -440,7 +495,7 @@ public final class AppModel {
 
 	public func setOrgTimezone(_ timezone: String) async throws {
 		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		_ = try await client.setOrgTimezone(orgId: orgID, timezone: timezone)
+		_ = try await performAuthenticated { try await client.setOrgTimezone(orgId: orgID, timezone: timezone) }
 		await loadUsage()
 	}
 
@@ -467,38 +522,49 @@ public final class AppModel {
 
 	public func addProviderKey(provider: String, input: OrgProviderKeyInput) async throws -> OrgProviderKey {
 		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		let saved = try await client.addProviderKey(orgId: orgID, provider: provider, input: input)
+		let saved = try await performAuthenticated {
+			try await client.addProviderKey(orgId: orgID, provider: provider, input: input)
+		}
 		await loadProviderKeys()
 		return saved
 	}
 
 	public func rotateProviderKey(provider: String, input: OrgProviderKeyInput) async throws -> OrgProviderKey {
 		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		let updated = try await client.rotateProviderKey(orgId: orgID, provider: provider, input: input)
+		let updated = try await performAuthenticated {
+			try await client.rotateProviderKey(orgId: orgID, provider: provider, input: input)
+		}
 		await loadProviderKeys()
 		return updated
 	}
 
 	public func testProviderKey(provider: String) async throws -> TestOrgProviderKeyResult {
 		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		let result = try await client.testProviderKey(orgId: orgID, provider: provider)
+		let result = try await performAuthenticated {
+			try await client.testProviderKey(orgId: orgID, provider: provider)
+		}
 		await loadProviderKeys()
 		return result
 	}
 
 	public func checkProviderConnection(provider: String, input: OrgProviderKeyInput) async throws -> TestOrgProviderKeyResult {
 		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		return try await client.checkProviderConnection(orgId: orgID, provider: provider, input: input)
+		return try await performAuthenticated {
+			try await client.checkProviderConnection(orgId: orgID, provider: provider, input: input)
+		}
 	}
 
 	public func deleteProviderKey(provider: String) async throws {
 		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		_ = try await client.deleteProviderKey(orgId: orgID, provider: provider)
+		_ = try await performAuthenticated {
+			try await client.deleteProviderKey(orgId: orgID, provider: provider)
+		}
 		await loadProviderKeys()
 	}
 
 	/// On launch: resume a sign-in stored in the Keychain, hydrating cached data immediately.
 	public func restore() async {
+		await registerSessionInvalidationHandler()
 		guard !isSignedIn, await client.hasSession() else { return }
 		isSignedIn = true
 		hydrateLaunchFromCache()
@@ -526,6 +592,7 @@ public final class AppModel {
 	}
 
 	private func runSignIn(_ operation: () async throws -> Void) async {
+		await registerSessionInvalidationHandler()
 		errorMessage = nil
 		isSigningIn = true
 		defer { isSigningIn = false }
@@ -572,6 +639,7 @@ public final class AppModel {
 			exitDemoMode()
 			return
 		}
+		errorMessage = nil
 		clear()
 		await client.signOut()
 	}
