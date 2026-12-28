@@ -14,7 +14,15 @@ import type { ToolOutputSlice } from '@hare/kit/browser'
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAgent } from 'agents/react'
 import type { UIMessage } from 'ai'
-import { createContext, use, useRef, useState, useSyncExternalStore } from 'react'
+import {
+	createContext,
+	use,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from 'react'
 import { connectionStatus } from './chat-view'
 import { connectToken } from './connect'
 
@@ -142,7 +150,14 @@ export function httpsUrl(url: string | null) {
 type HareAgentSocket = ReturnType<typeof useAgent>
 export type HareAgent = Omit<HareAgentSocket, 'stub'> & { stub: HareChatCallables }
 
-const HareAgentContext = createContext<{ agent: HareAgent; agentId: string } | null>(null)
+const HareAgentContext = createContext<{
+	agent: HareAgent
+	agentId: string
+	identified: boolean
+	ready: Promise<void>
+	state: unknown
+	connectionError: unknown
+} | null>(null)
 
 /**
  * Fetches a connect token and opens the socket to the signed-in member's thread with an agent.
@@ -221,14 +236,16 @@ function HareAgentSocketProvider({
 	const socketRef = useRef<HareAgent | null>(null)
 	const lastTokenRef = useRef(token)
 	const ignoringCloseRef = useRef(false)
-	if (token !== lastTokenRef.current) {
+	// Declared before useAgent so this effect runs before usePartySocket's reconnect effect.
+	useEffect(() => {
+		if (token === lastTokenRef.current) return
 		lastTokenRef.current = token
 		// usePartySocket reuses the same PartySocket instance when `query` changes and calls reconnect(),
 		// which closes any in-flight or open socket and emits `onClose` on that same instance.
 		if (socketRef.current && socketRef.current.readyState !== WebSocket.CLOSED) {
 			ignoringCloseRef.current = true
 		}
-	}
+	}, [token])
 	const agent = useAgent({
 		agent: 'hare-chat',
 		name: connectInstanceName(agentId, userId),
@@ -264,8 +281,17 @@ function HareAgentSocketProvider({
 					}),
 			),
 	}) as unknown as HareAgent
-	socketRef.current = agent
-	return <HareAgentContext value={{ agent, agentId }}>{children}</HareAgentContext>
+	useEffect(() => {
+		socketRef.current = agent
+	}, [agent])
+	// `useAgent` mutates reactive properties (`identified`, `ready`, `state`, `connectionError`) on
+	// the same `PartySocket` instance, so include them explicitly for context propagation.
+	const { identified, ready, state, connectionError } = agent
+	const contextValue = useMemo(
+		() => ({ agent, agentId, identified, ready, state, connectionError }),
+		[agent, agentId, identified, ready, state, connectionError],
+	)
+	return <HareAgentContext value={contextValue}>{children}</HareAgentContext>
 }
 
 /** The socket and the agent it reaches. */
@@ -310,7 +336,7 @@ function subscribeOnline(onChange: () => void) {
 
 /** Whether the socket is up, coming up, coming back, or the device is offline. */
 export function useConnectionStatus() {
-	const { identified } = useHareAgent().agent
+	const { identified } = useHareAgent()
 	const online = useSyncExternalStore(
 		subscribeOnline,
 		() => navigator.onLine,

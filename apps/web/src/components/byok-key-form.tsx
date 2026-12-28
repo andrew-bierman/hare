@@ -33,10 +33,11 @@ export const BYOK_GATEWAY_PRESETS = [
  * second gateway of the same kind is added beside the first instead of replacing its key.
  */
 export function freeProviderName(base: string, existing: readonly string[]): string {
-	if (!existing.includes(base)) return base
+	const taken = new Set(existing)
+	if (!taken.has(base)) return base
 	for (let n = 2; ; n++) {
 		const name = `${base}-${n}`
-		if (!existing.includes(name)) return name
+		if (!taken.has(name)) return name
 	}
 }
 

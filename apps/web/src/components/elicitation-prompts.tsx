@@ -78,6 +78,7 @@ function FieldControl({
 			<input
 				id={id}
 				type="checkbox"
+				aria-label={field.label}
 				className="size-4 self-start"
 				checked={value === true}
 				onChange={(e) => onChange(e.target.checked)}
@@ -86,6 +87,7 @@ function FieldControl({
 	}
 	if (field.type === 'multiselect') {
 		const chosen = Array.isArray(value) ? value : []
+		const chosenSet = new Set(chosen)
 		return (
 			<div id={id} className="flex flex-col gap-1">
 				{field.options.map((option) => (
@@ -93,7 +95,7 @@ function FieldControl({
 						<input
 							type="checkbox"
 							className="size-4"
-							checked={chosen.includes(option.value)}
+							checked={chosenSet.has(option.value)}
 							onChange={(e) =>
 								onChange(
 									e.target.checked
@@ -113,6 +115,7 @@ function FieldControl({
 		return (
 			<select
 				id={id}
+				aria-label={field.label}
 				required={field.required}
 				className="h-8 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base md:text-sm dark:bg-input/30"
 				value={text}

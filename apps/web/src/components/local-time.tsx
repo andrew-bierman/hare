@@ -1,7 +1,35 @@
 import { useSyncExternalStore } from 'react'
 import { formatCapReset } from '@/lib/format'
+import { browserTimeZone } from '@/lib/usage'
 
 const noopSubscribe = () => () => {}
+
+const defaultDateTimeFormatter = new Intl.DateTimeFormat()
+const defaultTimeFormatter = new Intl.DateTimeFormat(undefined, {
+	hour: 'numeric',
+	minute: '2-digit',
+})
+const defaultDateFormatter = new Intl.DateTimeFormat()
+const nextRunFormatter = new Intl.DateTimeFormat(undefined, {
+	month: 'short',
+	day: 'numeric',
+	hour: 'numeric',
+	minute: '2-digit',
+})
+const timeZoneTimeFormatters = new Map<string, Intl.DateTimeFormat>()
+
+function getTimeZoneTimeFormatter(timeZone: string): Intl.DateTimeFormat {
+	let formatter = timeZoneTimeFormatters.get(timeZone)
+	if (!formatter) {
+		formatter = new Intl.DateTimeFormat(undefined, {
+			hour: 'numeric',
+			minute: '2-digit',
+			timeZone,
+		})
+		timeZoneTimeFormatters.set(timeZone, formatter)
+	}
+	return formatter
+}
 
 /** True only after client hydration completes; false during SSR and the first client render. */
 export function useHydrated(): boolean {
@@ -12,6 +40,11 @@ export function useHydrated(): boolean {
 	)
 }
 
+/** Hydration-safe browser IANA timezone (undefined on SSR/first client render). */
+export function useBrowserTimeZone(): string | undefined {
+	return useSyncExternalStore(noopSubscribe, browserTimeZone, () => undefined)
+}
+
 /** Deterministic UTC timestamp string used during SSR and initial hydration. */
 export function formatUtcDateTime(value: Date | number | string): string {
 	return `${new Date(value).toISOString().slice(0, 16).replace('T', ' ')} UTC`
@@ -20,6 +53,20 @@ export function formatUtcDateTime(value: Date | number | string): string {
 /** Deterministic UTC clock time (HH:mm UTC) used during SSR and initial hydration. */
 export function formatUtcTime(value: Date | number | string): string {
 	return `${new Date(value).toISOString().slice(11, 16)} UTC`
+}
+
+export function formatLocalTime(date: Date, timeZone?: string): string {
+	return timeZone
+		? getTimeZoneTimeFormatter(timeZone).format(date)
+		: defaultTimeFormatter.format(date)
+}
+
+export function formatLocalDateTime(date: Date): string {
+	return defaultDateTimeFormatter.format(date)
+}
+
+export function formatLocalDate(date: Date): string {
+	return defaultDateFormatter.format(date)
 }
 
 /** Renders a timestamp deterministically in UTC on SSR/hydration, then in the viewer's local locale/timezone. */
@@ -35,7 +82,9 @@ export function LocalDateTime({
 	return (
 		<time dateTime={date.toISOString()}>
 			{hydrated
-				? date.toLocaleString(options ? 'en-US' : undefined, options)
+				? options
+					? new Intl.DateTimeFormat('en-US', options).format(date)
+					: defaultDateTimeFormatter.format(date)
 				: formatUtcDateTime(date)}
 		</time>
 	)
@@ -63,14 +112,7 @@ export function NextRunTime({ value }: { value: number | null }) {
 	const date = new Date(value)
 	return (
 		<time dateTime={date.toISOString()}>
-			{hydrated
-				? date.toLocaleString(undefined, {
-						month: 'short',
-						day: 'numeric',
-						hour: 'numeric',
-						minute: '2-digit',
-					})
-				: formatUtcDateTime(date)}
+			{hydrated ? nextRunFormatter.format(date) : formatUtcDateTime(date)}
 		</time>
 	)
 }

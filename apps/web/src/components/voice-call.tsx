@@ -101,9 +101,11 @@ export function VoiceCallProvider({ children }: { children: ReactNode }) {
 	const [voice, setVoice] = useState<LiveVoiceSnapshot>(IDLE_VOICE_SNAPSHOT)
 	const [micDeviceId, setMicDeviceId] = useState<string | undefined>(undefined)
 	const micDeviceIdRef = useRef(micDeviceId)
-	micDeviceIdRef.current = micDeviceId
 	const stateRef = useRef(state)
-	stateRef.current = state
+	useEffect(() => {
+		micDeviceIdRef.current = micDeviceId
+		stateRef.current = state
+	}, [micDeviceId, state])
 	const controlsRef = useRef<VoiceControls | null>(null)
 	// Changes on every start and end, so a slow start can tell that it was given up.
 	const attemptRef = useRef(0)

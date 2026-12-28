@@ -91,24 +91,28 @@ function SetupChecklist({
 	onComplete?: () => void
 }) {
 	const summary = setupStepSummary(steps, definition)
-	const [open, setOpen] = useState(!summary.allDone)
+	const [openOverride, setOpenOverride] = useState<{ forAllDone: boolean; open: boolean } | null>(
+		null,
+	)
+	const open = openOverride?.forAllDone === summary.allDone ? openOverride.open : !summary.allDone
 	const handledInitial = useRef(false)
 	const prevAllDone = useRef(summary.allDone)
 	const onCompleteRef = useRef(onComplete)
-	onCompleteRef.current = onComplete
+
+	useEffect(() => {
+		onCompleteRef.current = onComplete
+	}, [onComplete])
 
 	useEffect(() => {
 		if (!handledInitial.current) {
 			handledInitial.current = true
 			if (summary.allDone && focusOnInitialComplete) {
-				setOpen(false)
 				onCompleteRef.current?.()
 			}
 			prevAllDone.current = summary.allDone
 			return
 		}
 		if (!prevAllDone.current && summary.allDone) {
-			setOpen(false)
 			onCompleteRef.current?.()
 		}
 		prevAllDone.current = summary.allDone
@@ -116,7 +120,10 @@ function SetupChecklist({
 
 	return (
 		<Card size="sm">
-			<Collapsible open={open} onOpenChange={setOpen}>
+			<Collapsible
+				open={open}
+				onOpenChange={(next) => setOpenOverride({ forAllDone: summary.allDone, open: next })}
+			>
 				<CardHeader>
 					<CollapsibleTrigger asChild>
 						<button
