@@ -813,7 +813,8 @@ public extension ByokKeyForm {
 
 	private func lineProblem(_ value: String, name: String) -> String? {
 		let text = trimmed(value)
-		return text.contains("\r") || text.contains("\n") ? "The \(name) must be a single line." : nil
+		return text.unicodeScalars.contains { $0 == "\r" || $0 == "\n" }
+			? "The \(name) must be a single line." : nil
 	}
 
 	private func endpointProblem() -> String? {
