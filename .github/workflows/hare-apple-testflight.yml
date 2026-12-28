@@ -143,7 +143,10 @@ jobs:
       scheme: Hare
       export_options_plist: apps/apple/ExportOptions-AppStore.plist
       team_id: 666HGMV2LU
-      runner: macos-26
+      # Use GitHub-hosted macOS (`macos-latest` -> macos-26-arm64 / Xcode 26.6) instead of `macos-26`,
+      # which also matches self-hosted `macmini-andrew-hare` (Xcode 27.3) where ad-hoc `CODE_SIGN_STYLE=Manual`
+      # rejects targets with entitlements ("Hare requires a provisioning profile") and competes with iOS archives.
+      runner: macos-latest
       pre_archive_cmd: >-
         sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.build_number }};/'
         apps/apple/Hare.xcodeproj/project.pbxproj
