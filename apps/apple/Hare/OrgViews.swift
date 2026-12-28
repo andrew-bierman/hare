@@ -1241,6 +1241,7 @@ struct AccountView: View {
 	@State private var showsDeleteConfirmation = false
 	@State private var isDeletingAccount = false
 	@State private var deleteError: String?
+	@State private var showsNotificationPreferences = false
 
 	var body: some View {
 		Form {
@@ -1276,6 +1277,12 @@ struct AccountView: View {
 						}
 					}
 				}
+			}
+			Section("Notifications") {
+				Button("Notification Preferences", systemImage: "bell.badge") {
+					showsNotificationPreferences = true
+				}
+				.accessibilityIdentifier("notificationPreferencesButton")
 			}
 			if model.isDemoMode {
 				Section {
@@ -1315,6 +1322,9 @@ struct AccountView: View {
 		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 		.frame(maxWidth: .infinity)
 		.navigationTitle("Account")
+		.sheet(isPresented: $showsNotificationPreferences) {
+			NotificationPreferencesSheet()
+		}
 		.alert("Delete Account?", isPresented: $showsDeleteConfirmation) {
 			Button("Delete Account", role: .destructive) {
 				Task { await deleteAccount() }

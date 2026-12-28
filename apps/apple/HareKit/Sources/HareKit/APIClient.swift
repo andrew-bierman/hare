@@ -238,6 +238,48 @@ public actor APIClient: HareClient {
 			body: try JSONEncoder().encode(body))
 	}
 
+	// MARK: - APNs Push Devices & Notification Preferences
+
+	public func pushDevices() async throws -> [PushDevice] {
+		try await get(PushDevicesResponse.self, "me/push-devices").devices
+	}
+
+	public func registerPushDevice(
+		token: String, platform: PushDevice.Platform
+	) async throws -> PushDevice {
+		let body = RegisterPushDeviceRequest(token: token, platform: platform)
+		return try await call(
+			PushDevice.self, "me/push-devices", method: "POST",
+			body: try JSONEncoder().encode(body))
+	}
+
+	public func unregisterPushDevice(token: String) async throws -> DeletePushDeviceResponse {
+		let payload = ["token": token]
+		return try await call(
+			DeletePushDeviceResponse.self, "me/push-devices", method: "DELETE",
+			body: try JSONEncoder().encode(payload))
+	}
+
+	public func notificationPreferences() async throws -> NotificationPreferences {
+		try await get(NotificationPreferences.self, "me/notification-preferences")
+	}
+
+	public func updateNotificationPreferences(
+		_ preferences: NotificationPreferences
+	) async throws -> NotificationPreferences {
+		try await call(
+			NotificationPreferences.self, "me/notification-preferences", method: "PUT",
+			body: try JSONEncoder().encode(preferences))
+	}
+
+	public func updateNotificationPreferences(
+		_ update: NotificationPreferencesUpdate
+	) async throws -> NotificationPreferences {
+		try await call(
+			NotificationPreferences.self, "me/notification-preferences", method: "PUT",
+			body: try JSONEncoder().encode(update))
+	}
+
 	// MARK: - DAG Workflows & Approvals
 
 	public func listWorkflowRuns(

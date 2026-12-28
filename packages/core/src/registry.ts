@@ -30,6 +30,13 @@ import {
 	revokeInviteOp,
 } from './members'
 import { createLiveSessionOp } from './live-session'
+import {
+	getNotificationPreferencesOp,
+	listPushDevicesOp,
+	registerPushDeviceOp,
+	unregisterPushDeviceOp,
+	updateNotificationPreferencesOp,
+} from './notifications'
 import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
 import type { Operation } from './operation'
 import { searchOpenApiOp } from './openapi-search'
@@ -156,6 +163,12 @@ export const operations: readonly Operation[] = [
 	setOrgCapsOp,
 	setOrgSuspendedOp,
 	setOrgVoiceOp,
+	// APNs devices & notification preferences
+	listPushDevicesOp,
+	registerPushDeviceOp,
+	unregisterPushDeviceOp,
+	getNotificationPreferencesOp,
+	updateNotificationPreferencesOp,
 	// Web Push
 	getPushStatusOp,
 	subscribePushOp,

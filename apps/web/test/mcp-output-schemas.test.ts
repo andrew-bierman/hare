@@ -552,6 +552,18 @@ describe('MCP output schemas', () => {
 		await sample('setOrgSuspended', { orgId: organizationId, suspended: false })
 		await sample('setOrgVoice', { orgId: organizationId, enabled: true })
 
+		// APNs devices & notification preferences.
+		await sample('listPushDevices')
+		await sample('registerPushDevice', { token: 'a'.repeat(64), platform: 'ios' })
+		await sample('getNotificationPreferences')
+		await sample('updateNotificationPreferences', {
+			runCompleted: false,
+			approvalRequired: true,
+			scheduledTaskFailed: true,
+			quietHoursEnabled: true,
+		})
+		await sample('unregisterPushDevice', { token: 'a'.repeat(64) })
+
 		// Web Push.
 		const pushKeys = await generatePushSubscriptionKeys()
 		await sample('getPushStatus')
