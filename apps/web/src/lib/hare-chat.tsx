@@ -150,7 +150,14 @@ export function httpsUrl(url: string | null) {
 type HareAgentSocket = ReturnType<typeof useAgent>
 export type HareAgent = Omit<HareAgentSocket, 'stub'> & { stub: HareChatCallables }
 
-const HareAgentContext = createContext<{ agent: HareAgent; agentId: string } | null>(null)
+const HareAgentContext = createContext<{
+	agent: HareAgent
+	agentId: string
+	identified: boolean
+	ready: Promise<void>
+	state: unknown
+	connectionError: unknown
+} | null>(null)
 
 /**
  * Fetches a connect token and opens the socket to the signed-in member's thread with an agent.
@@ -277,7 +284,13 @@ function HareAgentSocketProvider({
 	useEffect(() => {
 		socketRef.current = agent
 	}, [agent])
-	const contextValue = useMemo(() => ({ agent, agentId }), [agent, agentId])
+	// `useAgent` mutates reactive properties (`identified`, `ready`, `state`, `connectionError`) on
+	// the same `PartySocket` instance, so include them explicitly for context propagation.
+	const { identified, ready, state, connectionError } = agent
+	const contextValue = useMemo(
+		() => ({ agent, agentId, identified, ready, state, connectionError }),
+		[agent, agentId, identified, ready, state, connectionError],
+	)
 	return <HareAgentContext value={contextValue}>{children}</HareAgentContext>
 }
 
@@ -323,7 +336,7 @@ function subscribeOnline(onChange: () => void) {
 
 /** Whether the socket is up, coming up, coming back, or the device is offline. */
 export function useConnectionStatus() {
-	const { identified } = useHareAgent().agent
+	const { identified } = useHareAgent()
 	const online = useSyncExternalStore(
 		subscribeOnline,
 		() => navigator.onLine,
