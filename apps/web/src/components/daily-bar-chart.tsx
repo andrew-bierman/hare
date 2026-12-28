@@ -1,8 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
-const DailyBarChartCanvas = lazy(() => import('./daily-bar-chart-canvas'))
-
 export interface DailyPoint {
 	/** `YYYY-MM-DD` in the org's timezone. */
 	date: string
@@ -19,6 +17,68 @@ const formatDay = (date: string) =>
 		day: 'numeric',
 		timeZone: 'UTC',
 	})
+
+const DailyBarChartCanvas = lazy(async () => {
+	const [
+		{ Bar, BarChart, CartesianGrid, XAxis, YAxis },
+		{ ChartContainer, ChartTooltip, ChartTooltipContent },
+	] = await Promise.all([import('recharts'), import('@/components/ui/chart')])
+	function LazyDailyBarChartCanvas({
+		valueName,
+		data,
+		formatTick,
+	}: {
+		valueName: string
+		data: DailyPoint[]
+		formatTick: (value: number) => string
+	}) {
+		return (
+			<ChartContainer
+				config={{ value: { label: valueName, color: 'var(--primary)' } }}
+				className="aspect-auto h-44 w-full"
+			>
+				<BarChart data={data} accessibilityLayer={false} margin={{ left: 0, right: 0 }}>
+					<CartesianGrid vertical={false} />
+					<XAxis
+						dataKey="date"
+						tickLine={false}
+						axisLine={false}
+						tickMargin={8}
+						minTickGap={24}
+						tickFormatter={formatDay}
+					/>
+					<YAxis
+						width={52}
+						tickLine={false}
+						axisLine={false}
+						tickCount={4}
+						tickFormatter={formatTick}
+					/>
+					<ChartTooltip
+						content={
+							<ChartTooltipContent
+								labelFormatter={(date) => formatDay(String(date))}
+								formatter={(_value, _name, item) => {
+									const point = item.payload as DailyPoint
+									return (
+										<div className="grid gap-0.5 tabular-nums">
+											<span>{point.label}</span>
+											{point.note ? (
+												<span className="text-muted-foreground">{point.note}</span>
+											) : null}
+										</div>
+									)
+								}}
+							/>
+						}
+					/>
+					<Bar dataKey="value" fill="var(--color-value)" radius={[4, 4, 0, 0]} maxBarSize={24} />
+				</BarChart>
+			</ChartContainer>
+		)
+	}
+	return { default: LazyDailyBarChartCanvas }
+})
 
 /** One bar per day. The plot is hidden from assistive tech, which reads the same days as a table. */
 export function DailyBarChart({

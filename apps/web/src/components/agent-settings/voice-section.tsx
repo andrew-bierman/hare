@@ -15,6 +15,7 @@ import {
 	MAX_KEYTERMS,
 	parseKeyterms,
 } from '@/lib/voice-keyterms'
+import { useListKeys } from '@/lib/list-keys'
 import type { OrgByok } from '@/lib/byok'
 import { LiveVoiceAdvancedFields, LiveVoiceFields } from './live-voice-fields'
 import { VoiceModelField } from './model-pickers'
@@ -36,6 +37,7 @@ export function VoiceSection({
 	advancedGroup: RenderAdvancedGroup
 }) {
 	const keytermsId = useId()
+	const keytermKeys = useListKeys(form.state.values.voice.keyterms.length)
 	/** The voices a listed text-to-speech or live model takes; undefined for a custom model, whose provider alone knows. */
 	const speakersOf = (modelId: string) =>
 		[...options.tts, ...options.byok.tts, ...options.byok.live].find((m) => m.id === modelId)
@@ -195,7 +197,7 @@ export function VoiceSection({
 													const label = `Key term ${i + 1}`
 													const id = `${keytermsId}-${i}`
 													return (
-														<Field key={i} data-invalid={!!problem}>
+														<Field key={keytermKeys.keyAt(i)} data-invalid={!!problem}>
 															<FieldLabel htmlFor={id} className="sr-only">
 																{label}
 															</FieldLabel>
@@ -220,6 +222,7 @@ export function VoiceSection({
 																			return
 																		}
 																		if (parsed.length > 1) {
+																			keytermKeys.replaceRange(i, parsed.length)
 																			field.setValue([
 																				...keyterms.slice(0, i),
 																				...parsed,
@@ -234,7 +237,10 @@ export function VoiceSection({
 																	size="icon"
 																	disabled={disabled}
 																	aria-label={`Remove key term ${i + 1}`}
-																	onClick={() => field.removeValue(i)}
+																	onClick={() => {
+																		keytermKeys.removeAt(i)
+																		field.removeValue(i)
+																	}}
 																>
 																	<Trash2Icon />
 																</Button>
@@ -248,7 +254,10 @@ export function VoiceSection({
 														type="button"
 														variant="outline"
 														disabled={disabled || keyterms.length >= MAX_KEYTERMS}
-														onClick={() => field.pushValue('')}
+														onClick={() => {
+															keytermKeys.append()
+															field.pushValue('')
+														}}
 													>
 														<PlusIcon />
 														Add key term

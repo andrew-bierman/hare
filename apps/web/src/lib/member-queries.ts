@@ -89,3 +89,15 @@ export async function setInviteCookieRequest(invitationId: string) {
 export async function clearInviteCookieRequest() {
 	return unwrap(await (await apiClient()).v1.invites.cookie.delete())
 }
+
+/** Org roles as people read them. Better Auth's `admin` org role is shown as Manager so it isn't
+ * confused with the hare platform super admin. */
+export function roleLabel(role: string) {
+	return role === 'owner'
+		? 'Owner'
+		: role === 'admin'
+			? 'Manager'
+			: role === 'member'
+				? 'Member'
+				: role
+}

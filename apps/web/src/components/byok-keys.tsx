@@ -302,11 +302,18 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 		},
 		onError: (error, form) => setFeedback({ kind: 'error', message: errorMessage(error, form) }),
 	})
-	const check = useMutation({
-		mutationFn: (input: ByokKeyFormState) => checkProviderConnection(orgId, byokKeyRequest(input)),
-		onSuccess: (result, form) => setFeedback(byokCheckFeedback(form, result)),
-		onError: (error, form) => setFeedback({ kind: 'error', message: errorMessage(error, form) }),
-	})
+	const [checking, setChecking] = useState(false)
+	const runCheck = async (input: ByokKeyFormState) => {
+		setChecking(true)
+		try {
+			const result = await checkProviderConnection(orgId, byokKeyRequest(input))
+			setFeedback(byokCheckFeedback(input, result))
+		} catch (error) {
+			setFeedback({ kind: 'error', message: errorMessage(error, input) })
+		} finally {
+			setChecking(false)
+		}
+	}
 	const test = useMutation({
 		mutationFn: (provider: string) => testOrgProviderKey(orgId, provider),
 		onSuccess: (result, provider) => {
@@ -334,7 +341,7 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 
 	/** Runs `action` with the form once nothing in it needs fixing. */
 	const withValidForm = (action: (form: ByokKeyFormState) => void) => {
-		if (disabled || submitting || check.isPending || pending) return
+		if (disabled || submitting || checking || pending) return
 		setShowProblems(true)
 		const saved = rotatingProvider ? [] : (query.data ?? []).map((key) => key.provider)
 		if (Object.values(byokKeyProblems(form, saved)).some((problem) => problem !== null)) return
@@ -350,7 +357,7 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 			form={form}
 			disabled={disabled}
 			submitting={submitting}
-			checking={check.isPending}
+			checking={checking}
 			rotatingProvider={rotatingProvider}
 			pending={pending}
 			feedback={feedback}
@@ -359,7 +366,7 @@ export function ByokKeysCard({ orgId, disabled = false }: { orgId: string; disab
 				setForm((current) => ({ ...current, ...patch }))
 			}}
 			onSubmit={() => withValidForm(rotatingProvider ? rotate.mutate : add.mutate)}
-			onCheck={() => withValidForm(check.mutate)}
+			onCheck={() => withValidForm((input) => void runCheck(input))}
 			showProblems={showProblems}
 			onRotate={(provider) => {
 				const existing = (query.data ?? []).find((k) => k.provider === provider)

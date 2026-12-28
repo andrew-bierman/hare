@@ -20,17 +20,6 @@ export type StepName = `workflows[${number}].steps[${number}]`
 export const useProblem = (form: SettingsForm, name: string) =>
 	useStore(form.store, (s) => problemMessage({ fieldMeta: s.fieldMeta, name }))
 
-export function firstMessage(errors: readonly unknown[]): string | null {
-	const [first] = errors
-	return typeof first === 'string' ? first : null
-}
-
-/**
- * Checks the form again after writing a value no mounted field owns, such as a whole workflow: the form itself
- * only does that for fields. Problems then appear and clear as they do while typing.
- */
-export const revalidate = (form: SettingsForm) => void form.validate('change')
-
 /** A text box for a value the form does not hold as plain text. */
 export function TextControl({
 	label,

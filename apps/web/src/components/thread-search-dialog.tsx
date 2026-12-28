@@ -1,5 +1,5 @@
 // Full-text search dialog over the agent's entire thread history, including compacted messages.
-import { useMutation } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { SearchIcon } from 'lucide-react'
 import { useState } from 'react'
 import { PromptInputButton } from '@/components/ai-elements/prompt-input'
@@ -34,14 +34,18 @@ export function ThreadSearchTrigger({
 	agentName: string
 	disabled?: boolean
 }) {
-	const { agent } = useHareAgent()
+	const { agent, agentId } = useHareAgent()
 	const [open, setOpen] = useState(false)
 	const [draft, setDraft] = useState('')
-	const [submittedQuery, setSubmittedQuery] = useState<string | null>(null)
+	const [submitted, setSubmitted] = useState<{ query: string; nonce: number } | null>(null)
 	const [validationError, setValidationError] = useState<string | null>(null)
 
-	const search = useMutation({
-		mutationFn: (query: string) => agent.stub.searchHistory(query, SEARCH_LIMIT),
+	const search = useQuery({
+		queryKey: ['hare-chat', agentId, 'searchHistory', submitted?.query, submitted?.nonce],
+		queryFn: () => agent.stub.searchHistory(submitted?.query ?? '', SEARCH_LIMIT),
+		enabled: submitted !== null,
+		staleTime: 0,
+		retry: false,
 	})
 
 	const handleSubmit = (event: React.FormEvent) => {
@@ -52,10 +56,11 @@ export function ThreadSearchTrigger({
 			return
 		}
 		setValidationError(null)
-		setSubmittedQuery(checked.query)
-		search.mutate(checked.query)
+		setSubmitted((prev) => ({ query: checked.query, nonce: (prev?.nonce ?? 0) + 1 }))
 	}
 
+	const submittedQuery = submitted?.query ?? null
+	const searching = search.isFetching
 	const matches: readonly HistorySearchMatch[] = search.data ?? []
 
 	return (
@@ -95,8 +100,8 @@ export function ThreadSearchTrigger({
 						maxLength={MAX_THREAD_SEARCH_CHARS + 20}
 						autoFocus
 					/>
-					<Button type="submit" size="sm" disabled={search.isPending || disabled}>
-						{search.isPending ? <Spinner /> : 'Search'}
+					<Button type="submit" size="sm" disabled={searching || disabled}>
+						{searching ? <Spinner /> : 'Search'}
 					</Button>
 				</form>
 				{validationError && <p className="text-destructive text-xs">{validationError}</p>}
@@ -105,7 +110,7 @@ export function ThreadSearchTrigger({
 						{search.error instanceof Error ? search.error.message : 'Search failed.'}
 					</p>
 				)}
-				{submittedQuery !== null && !search.isPending && !search.isError && (
+				{submittedQuery !== null && !searching && !search.isError && (
 					<div className="max-h-80 space-y-2 overflow-y-auto pr-1">
 						{matches.length === 0 ? (
 							<p className="py-6 text-center text-muted-foreground text-xs">

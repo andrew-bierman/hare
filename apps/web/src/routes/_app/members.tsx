@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { LoadError } from '@/components/load-error'
 import { LocalDateTime } from '@/components/local-time'
-import { MemberMenu, roleLabel } from '@/components/member-menu'
+import { MemberMenu } from '@/components/member-menu'
 import { SiteHeader } from '@/components/site-header'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -30,6 +30,7 @@ import {
 	memberActions,
 	membersQuery,
 	revokeInviteRequest,
+	roleLabel,
 } from '@/lib/member-queries'
 import { useMembersLive } from '@/lib/db'
 

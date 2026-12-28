@@ -3,18 +3,17 @@ import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { AgentWebhooks } from '../src/components/agent-webhooks'
-import {
-	ScheduleRunFields,
-	SchedulesEditor,
-	workflowChange,
-} from '../src/components/schedules-section'
+import { ScheduleRunFields, SchedulesEditor } from '../src/components/schedules-section'
 import { agentWebhookQuery } from '../src/lib/agent-webhooks'
 import type { ScheduledTaskRow } from '../src/lib/hare-chat'
+import { workflowChange } from '../src/lib/schedules-ui'
 
 const LIST_KEY = ['hare-chat', 'agent-1', 'listScheduledTasks']
 
 vi.mock('@/lib/hare-chat', () => ({
 	useHareAgent: () => ({ agentId: 'agent-1', agent: { stub: {} } }),
+}))
+vi.mock('@/lib/hare-chat-helpers', () => ({
 	callQuery: () => ({ queryKey: LIST_KEY, queryFn: () => [] }),
 }))
 // Radix Select renders its items only once opened, which static markup never does.

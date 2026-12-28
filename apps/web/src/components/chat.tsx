@@ -13,13 +13,7 @@ import {
 	MAX_ATTACHMENT_BYTES,
 	MAX_ATTACHMENTS_PER_MESSAGE,
 } from '@hare/kit/browser'
-import {
-	keepPreviousData,
-	useInfiniteQuery,
-	useMutation,
-	useQuery,
-	useQueryClient,
-} from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAgentToolEvents } from 'agents/react'
 import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
 import { cn } from 'cn'
@@ -169,6 +163,7 @@ import {
 	chatErrorText,
 	chatErrorVisibility,
 	codeRun,
+	contentReportPayload,
 	estimateContextTokens,
 	groupMessageParts,
 	messageText,
@@ -180,13 +175,8 @@ import {
 	toolTitle,
 } from '@/lib/chat-view'
 import { type ChatAnnouncementState, deriveNextChatAnnouncement } from '@/lib/chat-announcements'
-import {
-	callQuery,
-	type HareAgent,
-	useConnectionStatus,
-	useHareAgent,
-	useHareSettings,
-} from '@/lib/hare-chat'
+import { type HareAgent, useConnectionStatus, useHareAgent, useHareSettings } from '@/lib/hare-chat'
+import { callQuery } from '@/lib/hare-chat-helpers'
 import { type CachedChatThread, loadCachedChatThread, saveCachedChatThread } from '@/lib/db'
 import { uploadFilePart } from '@/lib/files'
 
@@ -1013,6 +1003,25 @@ function ChatConversationArea({
 	)
 }
 
+function useCancelQueuedMessage(agent: HareAgent) {
+	const [isPending, setIsPending] = useState(false)
+	const cancel = useCallback(
+		async (messageId: string) => {
+			setIsPending(true)
+			try {
+				const cancelled = await agent.stub.cancelQueued(messageId)
+				if (!cancelled) toast.info('That message has already started')
+			} catch (err) {
+				toast.error(err instanceof Error ? err.message : 'Could not cancel queued message')
+			} finally {
+				setIsPending(false)
+			}
+		},
+		[agent],
+	)
+	return { isPending, cancel }
+}
+
 export function Chat({
 	orgId,
 	agentName,
@@ -1108,13 +1117,7 @@ export function Chat({
 	const contextWindow = models.find((m) => m.id === activeModelId)?.contextWindow ?? null
 	const estimatedTokens = estimateContextTokens(recent)
 	const queuedMessages = shown.filter((m) => queued.has(m.id))
-	const cancelQueued = useMutation({
-		mutationFn: (messageId: string) => agent.stub.cancelQueued(messageId),
-		onSuccess: (cancelled) => {
-			if (!cancelled) toast.info('That message has already started')
-		},
-		onError: (err) => toast.error(err.message),
-	})
+	const cancelQueued = useCancelQueuedMessage(agent)
 	const retry = () => void regenerate()
 	const stop = () => void agent.stub.stopReply()
 
@@ -1171,7 +1174,7 @@ export function Chat({
 				<ChatQueuedMessages
 					queuedMessages={queuedMessages}
 					cancelling={cancelQueued.isPending}
-					onCancel={(id) => cancelQueued.mutate(id)}
+					onCancel={(id) => void cancelQueued.cancel(id)}
 				/>
 				{speech.speakingId && (
 					<div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-1.5 text-xs">
@@ -1734,32 +1737,21 @@ function SubAgentRunRow({ run }: { run: AgentToolRun }) {
 /** Marks a message as waiting for its turn, with a way to withdraw it. */
 function QueuedNote({ messageId }: { messageId: string }) {
 	const { agent } = useHareAgent()
-	const cancel = useMutation({
-		mutationFn: () => agent.stub.cancelQueued(messageId),
-		onSuccess: (cancelled) => {
-			if (!cancelled) toast.info('That message has already started')
-		},
-		onError: (error) => toast.error(error.message),
-	})
+	const cancelQueued = useCancelQueuedMessage(agent)
 	return (
 		<div className="flex items-center justify-end gap-1">
 			<Badge variant="outline">Queued</Badge>
 			<Button
 				variant="ghost"
 				size="xs"
-				disabled={cancel.isPending}
-				onClick={() => cancel.mutate()}
+				disabled={cancelQueued.isPending}
+				onClick={() => void cancelQueued.cancel(messageId)}
 				aria-label="Cancel queued message"
 			>
 				<XIcon /> Cancel
 			</Button>
 		</div>
 	)
-}
-
-/** The POST /api/v1/reports body shared by the web chat report action and its tests. */
-export function contentReportPayload(messageId: string, conversationId: string) {
-	return { messageId, conversationId, reason: 'other' as const }
 }
 
 /** The report control's presentation: idle, waiting on the request, and reported. */
@@ -1800,19 +1792,26 @@ function ReportMessageAction({
 	messageId: string
 	conversationId: string
 }) {
-	const report = useMutation({
-		mutationFn: async () => {
+	const [status, setStatus] = useState<'idle' | 'pending' | 'reported'>('idle')
+	const handleReport = async () => {
+		setStatus('pending')
+		try {
 			const { v1 } = await apiClient()
-			return unwrap(await v1.reports.post(contentReportPayload(messageId, conversationId)))
-		},
-		onSuccess: () => toast.success('Message reported. Thank you.'),
-		onError: (error) => toast.error(`Could not report message: ${error.message}`),
-	})
+			unwrap(await v1.reports.post(contentReportPayload(messageId, conversationId)))
+			setStatus('reported')
+			toast.success('Message reported. Thank you.')
+		} catch (error) {
+			setStatus('idle')
+			toast.error(
+				`Could not report message: ${error instanceof Error ? error.message : 'Request failed'}`,
+			)
+		}
+	}
 	return (
 		<ReportMessageActionView
-			pending={report.isPending}
-			reported={report.isSuccess}
-			onReport={() => report.mutate()}
+			pending={status === 'pending'}
+			reported={status === 'reported'}
+			onReport={() => void handleReport()}
 		/>
 	)
 }

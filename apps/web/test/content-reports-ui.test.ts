@@ -1,7 +1,8 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { contentReportPayload, ReportMessageActionView } from '../src/components/chat'
+import { ReportMessageActionView } from '../src/components/chat'
+import { contentReportPayload } from '../src/lib/chat-view'
 
 const render = (pending: boolean, reported: boolean) =>
 	renderToStaticMarkup(

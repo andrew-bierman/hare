@@ -408,3 +408,8 @@ export function groupMessageParts(message: UIMessage): MessageDisplayBlock[] {
 	flushFiles()
 	return blocks
 }
+
+/** The POST /api/v1/reports body shared by the web chat report action and its tests. */
+export function contentReportPayload(messageId: string, conversationId: string) {
+	return { messageId, conversationId, reason: 'other' as const }
+}

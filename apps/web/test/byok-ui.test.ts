@@ -6,8 +6,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ModelPicker, VoiceModelField } from '../src/components/agent-settings/model-pickers'
 import { ByokKeysCardView } from '../src/components/byok-keys'
-import { matchingLiveModels, modelIdExample, ModelList } from '../src/components/model-combobox'
+import { ModelList } from '../src/components/model-combobox'
 import { customModelCandidate, gatewayModelCandidates, orgByok } from '../src/lib/byok'
+import { matchingLiveModels, modelIdExample } from '../src/lib/model-combobox'
 import {
 	BYOK_GATEWAY_PRESETS,
 	byokKeyProblems as formProblems,

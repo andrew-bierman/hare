@@ -7,7 +7,8 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { decisionError, toolTitle } from '@/lib/chat-view'
-import { callQuery, type PendingCodeAction, useHareAgent } from '@/lib/hare-chat'
+import { type PendingCodeAction, useHareAgent } from '@/lib/hare-chat'
+import { callQuery } from '@/lib/hare-chat-helpers'
 
 export function PausedCodeRunView({
 	action,

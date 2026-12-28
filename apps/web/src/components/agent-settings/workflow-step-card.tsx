@@ -2,14 +2,7 @@
 import { useStore } from '@tanstack/react-form'
 import { useQuery } from '@tanstack/react-query'
 import { useRouteContext } from '@tanstack/react-router'
-import {
-	ArrowDownIcon,
-	ArrowUpIcon,
-	BotIcon,
-	ClockIcon,
-	Trash2Icon,
-	UserCheckIcon,
-} from 'lucide-react'
+import { ArrowDownIcon, ArrowUpIcon, Trash2Icon } from 'lucide-react'
 import { useId, useRef } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -38,24 +31,17 @@ import {
 	toStepId,
 	type Workflow,
 	type WorkflowStep,
-	type WorkflowStepType,
 } from '@/lib/workflow-edit'
 import { problemNames } from '@/lib/settings-groups'
+import { revalidate, STEP_TYPES } from '@/lib/workflow-controls'
 import { ConditionFields } from './workflow-condition-fields'
 import {
 	MoreOptions,
-	revalidate,
 	type StepName,
 	TextControl,
 	useProblem,
 	type WorkflowFieldProps,
 } from './workflow-controls'
-
-export const STEP_TYPES = {
-	agent: { label: 'Agent', add: 'Ask an agent', icon: BotIcon },
-	approval: { label: 'Approval', add: 'Wait for approval', icon: UserCheckIcon },
-	sleep: { label: 'Wait', add: 'Wait a while', icon: ClockIcon },
-} as const satisfies Record<WorkflowStepType, { label: string; add: string; icon: typeof BotIcon }>
 
 const OWN_AGENT = 'this-agent'
 

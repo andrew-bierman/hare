@@ -16,8 +16,8 @@ import {
 	type WorkflowStep,
 } from '@/lib/workflow-edit'
 import { SwitchFieldView } from '../settings-fields'
+import { revalidate } from '@/lib/workflow-controls'
 import {
-	revalidate,
 	type StepName,
 	TextControl,
 	useProblem,

@@ -86,6 +86,7 @@ export function RunForm({
 	const [input, setInput] = useState('')
 	// One key per filled-in form: a double press, or a retry after a lost answer, starts one run.
 	const key = useRef<string | null>(null)
+	const queryClient = useQueryClient()
 	const update = useRunUpdate(agent)
 	const start = useMutation({
 		mutationFn: () => {
@@ -102,6 +103,7 @@ export function RunForm({
 			setInput('')
 			onStarted(run.runId)
 			await update(run)
+			await queryClient.invalidateQueries({ queryKey: workflowRunsQuery(agent).queryKey })
 		},
 	})
 	const changed = () => {

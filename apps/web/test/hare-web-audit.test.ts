@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { loadImportPreview } from '../src/components/agent-export-import'
 import { acquireAudioStream } from '../src/components/ai-elements/speech-input'
-import { fetchLinkedAccounts } from '../src/components/linked-accounts'
+import { loadImportPreview } from '../src/lib/export-import'
+import { fetchLinkedAccounts } from '../src/lib/linked-accounts'
 
 function deferred<T>() {
 	let resolve!: (value: T) => void

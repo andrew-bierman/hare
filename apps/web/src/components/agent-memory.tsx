@@ -17,7 +17,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
-import { callQuery, HareAgentProvider, useHareAgent } from '@/lib/hare-chat'
+import { HareAgentProvider, useHareAgent } from '@/lib/hare-chat'
+import { callQuery } from '@/lib/hare-chat-helpers'
 
 export function AgentMemory({
 	agentId,

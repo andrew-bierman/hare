@@ -29,16 +29,15 @@ import {
 } from '@/lib/workflow-edit'
 import { SettingsSection } from '@/components/settings-groups'
 import { problemNames } from '@/lib/settings-groups'
+import { firstMessage, revalidate, STEP_TYPES } from '@/lib/workflow-controls'
 import {
-	firstMessage,
 	MoreOptions,
-	revalidate,
 	TextControl,
 	useOpenWithProblem,
 	useProblem,
 	type WorkflowFieldProps,
 } from './workflow-controls'
-import { STEP_TYPES, StepCard } from './workflow-step-card'
+import { StepCard } from './workflow-step-card'
 
 /** Stable React keys for rows that move, so an open group and the focus go along with their row. */
 function useRowKeys(count: number) {

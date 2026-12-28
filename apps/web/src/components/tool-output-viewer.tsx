@@ -26,7 +26,8 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { callQuery, useHareAgent } from '@/lib/hare-chat'
+import { useHareAgent } from '@/lib/hare-chat'
+import { callQuery } from '@/lib/hare-chat-helpers'
 
 const SLICE_LIMIT_CHARS = 8_000
 
