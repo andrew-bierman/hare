@@ -251,8 +251,26 @@ export function parseOpenAIServerFrame(data: string | ArrayBuffer): OpenAILiveEv
 			const args = typeof frame.arguments === 'string' ? parseJsonRecord(frame.arguments) : {}
 			return [{ type: 'tool-call', callId: frame.call_id, name: frame.name, args }]
 		}
-		case 'response.done':
+		case 'response.done': {
+			// A response that failed says so only here, inside `response`; without this the session would
+			// report the turn as over and wait for speech that never comes. A cancelled one is our own barge-in.
+			const response = isRecord(frame.response) ? frame.response : {}
+			if (response.status === 'failed') {
+				const details = isRecord(response.status_details) ? response.status_details : {}
+				const cause = isRecord(details.error) ? details.error : {}
+				return [
+					{
+						type: 'error',
+						message:
+							typeof cause.message === 'string'
+								? cause.message
+								: 'The OpenAI Realtime response failed',
+						...(typeof cause.code === 'string' ? { code: cause.code } : {}),
+					},
+				]
+			}
 			return [{ type: 'turn-end' }]
+		}
 		case 'error': {
 			const err = isRecord(frame.error) ? frame.error : {}
 			return [
