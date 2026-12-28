@@ -68,6 +68,7 @@ struct ChatView: View {
 					session: session, agent: agent, aiConsentAcknowledged: aiConsentAcknowledged,
 					onReviewConsent: { showsAIConsent = true }
 				)
+				.id(agent.id)
 			} else if noOrganization {
 				ContentUnavailableView(
 					"No Organization Selected", systemImage: "building.2",
@@ -152,8 +153,7 @@ private struct ChatThread: View {
 	@State private var showsConnectedApps = false
 	@State private var speechReader = SpeechReader()
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
-	@State private var following = true
-	@State private var isNearBottom = true
+	@State private var scrollPolicy = ChatScrollPolicy()
 	@State private var scrollPosition = ScrollPosition(idType: String.self)
 	private var agentName: String { agent.name }
 
@@ -202,7 +202,7 @@ private struct ChatThread: View {
 					.disabled(session.isLoadingOlder)
 					.padding(.top, 8)
 					.onAppear {
-						if session.hasThread, !session.isLoadingOlder {
+						if session.hasThread, !session.isLoadingOlder, scrollPolicy.shouldAutoLoadOlder {
 							Task { await session.loadOlder() }
 						}
 					}
@@ -256,44 +256,45 @@ private struct ChatThread: View {
 			// Only once scrolled up, to hold the place while earlier messages load above. With scroll
 			// targets on, an iPad draws a short thread blank after a send. A drag alone ends following,
 			// and a short thread is always near the bottom, so both are checked.
-			.scrollTargetLayout(isEnabled: !following && !isNearBottom)
+			.scrollTargetLayout(isEnabled: scrollPolicy.scrollTargetsEnabled)
 			.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 			.frame(maxWidth: .infinity)
 		}
+		.defaultScrollAnchor(.bottom, for: .initialOffset)
 		.scrollPosition($scrollPosition)
 		.scrollDismissesKeyboard(.interactively)
 		.onScrollPhaseChange { _, phase, _ in
-			if phase == .tracking || phase == .interacting {
-				following = false
-			}
+			scrollPolicy.scrollPhaseChanged(isUserDragging: phase == .tracking || phase == .interacting)
 		}
-		.onScrollGeometryChange(for: Bool.self) { geometry in
-			geometry.contentSize.height - geometry.visibleRect.maxY < 80
-		} action: { _, nearBottom in
-			isNearBottom = nearBottom
-			if nearBottom { following = true }
-		}
-		.onChange(of: session.streaming) { _, reply in
-			if following, reply != nil {
+		.onScrollGeometryChange(for: ChatScrollMetrics.self) { geometry in
+			ChatScrollMetrics(
+				contentHeight: Double(geometry.contentSize.height),
+				visibleMaxY: Double(geometry.visibleRect.maxY),
+				visibleHeight: Double(geometry.visibleRect.height)
+			)
+		} action: { old, new in
+			if scrollPolicy.geometryChanged(from: old, to: new, hasMessages: !shown.isEmpty) {
 				scrollPosition.scrollTo(edge: .bottom)
 			}
 		}
-		.onChange(of: shown.last?.id) { previous, id in
-			guard id != nil else { return }
-			// The thread just loaded, or the member sent a message.
-			if previous == nil || shown.last?.role == .user {
-				following = true
+		.onChange(of: session.streaming) { _, reply in
+			if scrollPolicy.following, reply != nil {
+				scrollPosition.scrollTo(edge: .bottom)
 			}
-			if following {
+		}
+		.onChange(of: shown.last?.id, initial: true) { previous, id in
+			if scrollPolicy.latestMessageChanged(
+				previousID: previous, newID: id, isUserMessage: shown.last?.role == .user
+			) {
 				scrollPosition.scrollTo(edge: .bottom)
 			}
 		}
 		// A failure or notice appears below the last message, so keep it in view too.
 		.onChange(of: session.errorText) { _, error in
-			if following, error != nil { scrollPosition.scrollTo(edge: .bottom) }
+			if scrollPolicy.following, error != nil { scrollPosition.scrollTo(edge: .bottom) }
 		}
 		.onChange(of: session.notice) { _, notice in
-			if following, notice != nil { scrollPosition.scrollTo(edge: .bottom) }
+			if scrollPolicy.following, notice != nil { scrollPosition.scrollTo(edge: .bottom) }
 		}
 		.overlay {
 			if shown.isEmpty, !aiConsentAcknowledged {
@@ -327,9 +328,9 @@ private struct ChatThread: View {
 			}
 		}
 		.overlay(alignment: .bottomTrailing) {
-			if !isNearBottom, !shown.isEmpty {
+			if !scrollPolicy.isNearBottom, !shown.isEmpty {
 				Button {
-					following = true
+					scrollPolicy.jumpToBottom()
 					withAnimation(.snappy(duration: 0.25)) {
 						scrollPosition.scrollTo(edge: .bottom)
 					}
@@ -346,7 +347,7 @@ private struct ChatThread: View {
 				.transition(.scale.combined(with: .opacity))
 			}
 		}
-		.animation(.easeInOut(duration: 0.18), value: isNearBottom)
+		.animation(.easeInOut(duration: 0.18), value: scrollPolicy.isNearBottom)
 		.safeAreaInset(edge: .bottom) {
 			VStack(spacing: 6) {
 				if speechReader.speakingMessageID != nil {

@@ -11,13 +11,20 @@ public enum HareLaunch {
 		#if DEBUG
 			let defaults = UserDefaults.standard
 			if defaults.bool(forKey: "HareStubData") {
+				let thread: [UIMessage] = if defaults.bool(forKey: "HareStubLongThread") {
+					StubHareClient.longSampleThread
+				} else if defaults.bool(forKey: "HareStubThread") {
+					StubHareClient.sampleThread
+				} else {
+					[]
+				}
 				return StubHareClient(
 					signedIn: true,
 					deleteAccountFails: defaults.bool(forKey: "HareStubDeleteAccountFails"),
 					mcpServers: defaults.bool(forKey: "HareStubMcpServers") ? StubHareClient.sampleMcpServers : [],
 					activity: defaults.string(forKey: "HareStubActivity").flatMap(StubActivity.init(rawValue:)) ?? .empty,
 					firstReplyFails: defaults.bool(forKey: "HareStubFirstReplyFails"),
-					thread: defaults.bool(forKey: "HareStubThread") ? StubHareClient.sampleThread : [])
+					thread: thread)
 			}
 		#endif
 		return APIClient(baseURL: baseURL)
