@@ -39,6 +39,15 @@ public protocol HareClient: Sendable {
 		orgId: Org.ID, agentId: Agent.ID, slug: String
 	) async throws -> DeleteAgentSkillResponse
 
+	// MARK: - Agent Export & Import
+
+	/// Exports the agent's active definition as portable JSON (`GET .../agents/{agentId}/export`).
+	func exportAgent(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentExportResponse
+	/// Previews an import against the live catalog (`POST .../agents/import/preview`).
+	func previewImport(orgId: Org.ID, definition: JSONValue) async throws -> AgentImportPreviewResponse
+	/// Imports an agent as a new agent in the org (`POST .../agents/import`).
+	func importAgent(orgId: Org.ID, definition: JSONValue) async throws -> AgentImportResponse
+
 	// MARK: - DAG Workflows & Approvals
 
 	/// Lists the signed-in member's recent workflow runs on an agent (`GET .../workflow-runs`).
@@ -205,6 +214,19 @@ extension HareClient {
 		try await deleteAgentWebhook(orgId: orgId, agentId: agentId)
 	}
 
+	public func exportAgent(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentExportResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func previewImport(
+		orgId: Org.ID, definition: JSONValue
+	) async throws -> AgentImportPreviewResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func importAgent(
+		orgId: Org.ID, definition: JSONValue
+	) async throws -> AgentImportResponse {
+		throw URLError(.unsupportedURL)
+	}
 	public func activity(orgId: Org.ID, days: Int) async throws -> Activity {
 		throw URLError(.unsupportedURL)
 	}
@@ -642,6 +664,126 @@ public actor StubHareClient: HareClient {
 			archivedAt: stubTimestamp, createdAt: existing.createdAt, updatedAt: stubTimestamp)
 		skillsByAgent[agentId] = list
 		return DeleteAgentSkillResponse(archived: true, slug: normalized)
+	}
+
+	public func exportAgent(
+		orgId: Org.ID, agentId: Agent.ID
+	) async throws -> AgentExportResponse {
+		let read = try await agentDefinition(orgId: orgId, agentId: agentId)
+		let summary = Self.previewSummary(from: read.definition)
+		let droppedSubAgents = read.definition["subAgents"]?["agents"]?.array?.count ?? 0
+		let droppedWorkflowAgents = (read.definition["workflows"]?.array ?? []).reduce(0) { count, workflow in
+			let steps = workflow["steps"]?.array ?? []
+			return count
+				+ steps.filter { step in
+					step["type"]?.string == "agent" && step["agentId"] != nil
+				}.count
+		}
+		return AgentExportResponse(
+			exportedAt: stubTimestamp, definition: read.definition,
+			capabilities: summary.capabilities, droppedSubAgents: droppedSubAgents,
+			droppedWorkflowAgents: droppedWorkflowAgents, preview: summary)
+	}
+
+	public func previewImport(
+		orgId: Org.ID, definition: JSONValue
+	) async throws -> AgentImportPreviewResponse {
+		let resolved = try Self.unwrapImportDefinition(definition)
+		let summary = Self.previewSummary(from: resolved)
+		return AgentImportPreviewResponse(
+			definition: resolved, notices: [], capabilities: summary.capabilities, preview: summary)
+	}
+
+	public func importAgent(
+		orgId: Org.ID, definition: JSONValue
+	) async throws -> AgentImportResponse {
+		let preview = try await previewImport(orgId: orgId, definition: definition)
+		let id = "agent_imported_\(nextAgentNumber)"
+		nextAgentNumber += 1
+		let agent = Agent(
+			id: id, name: preview.preview.name, templateId: "imported", status: .active,
+			createdAt: stubTimestamp, modelId: preview.preview.model.id)
+		createdAgentsByOrg[orgId, default: []].insert(agent, at: 0)
+		return AgentImportResponse(
+			id: id, definition: preview.definition, notices: preview.notices,
+			capabilities: preview.capabilities, preview: preview.preview)
+	}
+
+	private static func unwrapImportDefinition(_ input: JSONValue) throws -> JSONValue {
+		guard input.object != nil else {
+			throw APIError.server(
+				status: 400, error: "BAD_REQUEST",
+				message: "Import a JSON file with an agent definition.")
+		}
+		if input["format"] != nil || input["exportedAt"] != nil {
+			guard input["format"]?.string == AgentExportFormat.identifier else {
+				throw APIError.server(
+					status: 400, error: "BAD_REQUEST",
+					message: "Not a hare agent export: format: invalid.")
+			}
+			guard input["version"]?.number == Double(AgentExportFormat.version) else {
+				throw APIError.server(
+					status: 400, error: "BAD_REQUEST",
+					message: "Not a hare agent export: version: invalid.")
+			}
+			guard let definition = input["definition"], definition.object != nil else {
+				throw APIError.server(
+					status: 400, error: "BAD_REQUEST",
+					message: "Exported definition is invalid.")
+			}
+			return definition
+		}
+		return input
+	}
+
+	private static func previewSummary(from definition: JSONValue) -> AgentImportPreviewSummary {
+		let model = definition["model"]
+		let modelID = model?["id"]?.string ?? ""
+		let fallbackID = model?["fallbackId"]?.string ?? modelID
+		let effort = model?["reasoningEffort"]?.string ?? "provider-default"
+		let voice = definition["voice"]
+		let tts = voice?["tts"]
+		let stt = voice?["stt"]
+		let enabled = voice?["enabled"]?.bool ?? false
+
+		let toolFlags: [(String, String)] = [
+			("toolSearch", "tool-search"),
+			("webSearch", "web-search"),
+			("webFetch", "web-fetch"),
+			("reminders", "reminders"),
+			("historySearch", "history-search"),
+			("workspace", "workspace"),
+			("codeExecution", "code-execution"),
+			("browser", "browser"),
+		]
+		let tools = definition["tools"]
+		let toolNames = toolFlags.compactMap { pair in
+			tools?[pair.0]?.bool == true ? pair.1 : nil
+		}
+		let mcpServers = (definition["mcp"]?["servers"]?.array ?? []).compactMap { server in
+			guard let name = server["name"]?.string, let url = server["url"]?.string else { return nil }
+			return AgentImportPreviewSummary.McpServer(
+				name: name, url: url, approval: server["approval"]?.string ?? "auto")
+		}
+		var capabilities = ["chat"]
+		if tools?["webSearch"]?.bool == true || tools?["webFetch"]?.bool == true {
+			capabilities.append("web")
+		}
+		if tools?["reminders"]?.bool == true { capabilities.append("reminders") }
+		if tools?["workspace"]?.bool == true { capabilities.append("workspace") }
+		if tools?["codeExecution"]?.bool == true { capabilities.append("code") }
+		if tools?["browser"]?.bool == true { capabilities.append("browser") }
+		if !mcpServers.isEmpty { capabilities.append("mcp-client") }
+		if enabled { capabilities.append("voice") }
+		if definition["workflows"]?.array?.isEmpty == false { capabilities.append("workflows") }
+
+		return AgentImportPreviewSummary(
+			name: definition["name"]?.string ?? "Agent",
+			model: .init(id: modelID, fallbackId: fallbackID, reasoningEffort: effort),
+			voice: .init(
+				enabled: enabled, ttsModel: tts?["model"]?.string ?? "",
+				sttModel: stt?["model"]?.string ?? "", speaker: tts?["speaker"]?.string ?? ""),
+			tools: toolNames, mcpServers: mcpServers, capabilities: capabilities)
 	}
 
 	public func listWorkflowRuns(

@@ -23,6 +23,7 @@ struct AgentSettingsView: View {
 	@State private var showsWorkflows = false
 	@State private var showsWebhook = false
 	@State private var showsScheduledTasks = false
+	@State private var showsExportImport = false
 	@State private var confirmsDiscard = false
 	@State private var showsSaveError = false
 	@State private var isPaused = false
@@ -152,6 +153,9 @@ struct AgentSettingsView: View {
 						canEdit: canManage,
 						workflow: webhookWorkflow
 					)
+			.sheet(isPresented: $showsExportImport) {
+				if let orgID = app.selectedOrgID {
+					AgentExportImportSheet(orgID: orgID, agent: agent)
 				}
 			}
 			.sheet(isPresented: $showsScheduledTasks) {
@@ -207,6 +211,9 @@ struct AgentSettingsView: View {
 			Button("Webhooks", systemImage: "bolt.horizontal") { showsWebhook = true }
 			if model != nil {
 				Button("Scheduled Tasks", systemImage: "calendar.badge.clock") { showsScheduledTasks = true }
+			}
+			Button("Export / Import", systemImage: "arrow.up.arrow.down") {
+				showsExportImport = true
 			}
 			Button("Your Memory", systemImage: "brain") { showsMemory = true }
 			if model != nil {
