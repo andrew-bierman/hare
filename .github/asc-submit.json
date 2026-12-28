@@ -1,51 +1,52 @@
 {
-	"bundle_id": "com.biermancollective.hare",
-	"version": "apps/apple/Hare.xcodeproj/project.pbxproj",
-	"metadata_doc": "docs/app-store-listing.md",
-	"screenshots_dir": "docs/app-store/screenshots",
-	"free_pricing": true,
-	"age_rating": {
-		"preset": "4+"
-	},
-	"review": {
-		"demo_account_required": false
-	},
-	"metadata": {
-		"subtitle": {
-			"field": "Subtitle"
-		},
-		"privacy_url": {
-			"field": "Privacy Policy URL"
-		},
-		"promotional_text": {
-			"field": "Promotional text"
-		},
-		"keywords": {
-			"field": "Keywords"
-		},
-		"description": {
-			"section": "Description draft"
-		},
-		"copyright": "© 2026 Bierman Collective LLC",
-		"marketing_url": {
-			"field": "Marketing URL"
-		},
-		"support_url": {
-			"field": "Support URL"
-		},
-		"review_notes": {
-			"section": "Review notes text"
-		}
-	},
-	"primary_category": "PRODUCTIVITY",
-	"secondary_category": "DEVELOPER_TOOLS",
-	"platforms": {
-		"ios": {
-			"screenshots": {
-				"iphone-6-9": "APP_IPHONE_67",
-				"ipad-13": "APP_IPAD_PRO_3GEN_129"
-			}
-		},
-		"macos": {}
-	}
+  "bundle_id": "com.biermancollective.hare",
+  "version": "apps/apple/Hare.xcodeproj/project.pbxproj",
+  "metadata_doc": "docs/app-store-listing.md",
+  "screenshots_dir": "docs/app-store/screenshots",
+  "free_pricing": true,
+  "age_rating": {
+    "preset": "4+"
+  },
+  "review": {
+    "demo_account_required": false
+  },
+  "metadata": {
+    "subtitle": {
+      "field": "Subtitle"
+    },
+    "privacy_url": {
+      "field": "Privacy Policy URL"
+    },
+    "promotional_text": {
+      "field": "Promotional text"
+    },
+    "keywords": {
+      "field": "Keywords"
+    },
+    "description": {
+      "section": "Description draft"
+    },
+    "copyright": "\u00a9 2026 Bierman Collective LLC",
+    "marketing_url": {
+      "field": "Marketing URL"
+    },
+    "support_url": {
+      "field": "Support URL"
+    },
+    "review_notes": {
+      "section": "Review notes text"
+    }
+  },
+  "primary_category": "PRODUCTIVITY",
+  "secondary_category": "DEVELOPER_TOOLS",
+  "platforms": {
+    "ios": {
+      "screenshots": {
+        "iphone-6-9": "APP_IPHONE_67",
+        "ipad-13": "APP_IPAD_PRO_3GEN_129"
+      }
+    },
+    "macos": {}
+  },
+  "content_rights": "DOES_NOT_USE_THIRD_PARTY_CONTENT"
 }
