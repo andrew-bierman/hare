@@ -142,6 +142,7 @@ import { McpConnectionsNotice } from '@/components/mcp-connections'
 import { PausedCodeRun } from '@/components/paused-code-run'
 import { PostTurnErrorsNotice } from '@/components/post-turn-errors'
 import { ThreadSearchTrigger } from '@/components/thread-search-dialog'
+import { VaultedToolOutputControl } from '@/components/tool-output-viewer'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -1005,7 +1006,10 @@ function ChatMessage({
 						</Confirmation>
 					)}
 					{code?.status !== 'paused' && (
-						<ToolOutput output={part.output} errorText={part.errorText} />
+						<>
+							<ToolOutput output={part.output} errorText={part.errorText} />
+							<VaultedToolOutputControl output={part.output} />
+						</>
 					)}
 				</ToolContent>
 			</ToolCard>
