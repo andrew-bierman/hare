@@ -1,3 +1,4 @@
+import { mcpUrlProblem } from '@hare/definition'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
 	clearMcpCatalogCache,
@@ -6,6 +7,7 @@ import {
 	extractHeaderHints,
 	invoke,
 	listMcpCatalogOp,
+	McpCatalogEntrySchema,
 	normalizeRegistryServer,
 	type Principal,
 	suggestMcpServerName,
@@ -72,6 +74,10 @@ describe('normalizeRegistryServer', () => {
 			'https://localhost/mcp',
 			'https://user:pass@mcp.example.com/mcp',
 			'https://mcp.composio.dev/mcp',
+			'https://server.smithery.ai/@vendor/server/mcp',
+			'https://vendor.run.tools/mcp',
+			'https://api.universalmcp.app/mcp',
+			'https://mcp.agentapigate.ai/mcp',
 			'https://hare.example.com/mcp',
 		]
 		for (const url of badUrls) {
@@ -122,6 +128,56 @@ describe('normalizeRegistryServer', () => {
 				source: 'registry',
 			},
 		})
+	})
+})
+
+describe('CURATED_MCP_CATALOG', () => {
+	it('contains valid, unique, first-party HTTPS Streamable HTTP entries', () => {
+		const ids = new Set<string>()
+		const names = new Set<string>()
+		const urls = new Set<string>()
+
+		expect(CURATED_MCP_CATALOG.length).toBeGreaterThanOrEqual(20)
+		for (const entry of CURATED_MCP_CATALOG) {
+			expect(McpCatalogEntrySchema.parse(entry)).toEqual(entry)
+			expect(entry.source).toBe('curated')
+			expect(entry.transport).toBe('streamable-http')
+			expect(entry.name).toMatch(/^[a-z][a-z0-9-]{0,31}$/)
+			expect(entry.url.startsWith('https://')).toBe(true)
+			expect(mcpUrlProblem(entry.url, { hareHosts: [] })).toBeNull()
+			expect(ids.has(entry.id)).toBe(false)
+			expect(names.has(entry.name)).toBe(false)
+			const normalizedUrl = entry.url.replace(/\/+$/, '').toLowerCase()
+			expect(urls.has(normalizedUrl)).toBe(false)
+			ids.add(entry.id)
+			names.add(entry.name)
+			urls.add(normalizedUrl)
+		}
+
+		for (const expectedId of [
+			'openmemory',
+			'cirque',
+			'context7',
+			'deepwiki',
+			'cloudflare-docs',
+			'github',
+			'linear',
+			'notion',
+			'sentry',
+			'cloudflare',
+			'supabase',
+			'neon',
+			'vercel',
+			'stripe',
+			'figma',
+			'exa',
+			'semgrep',
+			'slack',
+			'atlassian',
+			'posthog',
+		]) {
+			expect(ids.has(expectedId)).toBe(true)
+		}
 	})
 })
 
@@ -198,5 +254,33 @@ describe('listMcpCatalogOp', () => {
 		expect(result.entries).toHaveLength(1)
 		expect(result.entries[0]?.id).toBe('cirque')
 		expect(result.entries[0]?.url).toBe(CURATED_MCP_CATALOG.find((e) => e.id === 'cirque')?.url)
+	})
+
+	it('deduplicates registry entries whose URL matches a curated server modulo trailing slash', async () => {
+		const fakeFetch = (async () =>
+			Response.json({
+				servers: [
+					{
+						server: {
+							name: 'com.github/github-mcp-server',
+							title: 'GitHub MCP',
+							description: 'Duplicate from registry',
+							remotes: [{ type: 'streamable-http', url: 'https://api.githubcopilot.com/mcp' }],
+						},
+						_meta: { 'io.modelcontextprotocol.registry/official': { isLatest: true } },
+					},
+				],
+			})) as unknown as typeof fetch
+
+		const result = await invoke(
+			listMcpCatalogOp,
+			{ db: {} as never, fetch: fakeFetch as never },
+			TEST_PRINCIPAL,
+			{ q: 'github', limit: 10 },
+		)
+
+		const githubEntries = result.entries.filter((e) => e.url.includes('api.githubcopilot.com'))
+		expect(githubEntries).toHaveLength(1)
+		expect(githubEntries[0]?.source).toBe('curated')
 	})
 })
