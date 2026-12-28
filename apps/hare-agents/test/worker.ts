@@ -556,6 +556,14 @@ export class HareChat extends ProductionHareChat {
 	/** Gemini Live connections this instance opened, as the server end sees them. */
 	#gemini: Array<{ server: WebSocket; url: string; received: string[]; closed: boolean }> = []
 	#geminiDown = false
+	/** Full-duplex Live Agent connections (Gemini Live / OpenAI Realtime) opened via `liveSocketConnect`. */
+	#live: Array<{
+		server: WebSocket
+		url: string
+		headers: Record<string, string>
+		received: string[]
+		closed: boolean
+	}> = []
 	#compaction = {
 		registered: false,
 		threshold: null as number | null,
@@ -929,6 +937,48 @@ export class HareChat extends ProductionHareChat {
 	geminiGoDownForTest() {
 		this.#geminiDown = true
 		for (const { server } of this.#gemini) server.close(1011, 'stub failure')
+	}
+
+	/** Plays Gemini Live or OpenAI Realtime for `LiveVoiceSession` integration tests. */
+	protected override liveSocketConnect() {
+		return async (url: string, _signal: AbortSignal, headers?: Record<string, string>) => {
+			const { 0: client, 1: server } = new WebSocketPair()
+			const connection = {
+				server,
+				url,
+				headers: { ...headers },
+				received: [] as string[],
+				closed: false,
+			}
+			this.#live.push(connection)
+			server.addEventListener('message', ({ data }) => {
+				const text = typeof data === 'string' ? data : new TextDecoder().decode(data as ArrayBuffer)
+				connection.received.push(text)
+				const parsed = JSON.parse(text) as Record<string, unknown>
+				if ('setup' in parsed) {
+					server.send(JSON.stringify({ setupComplete: {} }))
+				} else if (parsed.type === 'session.update') {
+					server.send(JSON.stringify({ type: 'session.created' }))
+				}
+			})
+			server.addEventListener('close', () => (connection.closed = true))
+			server.accept()
+			client.accept()
+			return client
+		}
+	}
+
+	liveConnectionsForTest() {
+		return this.#live.map(({ url, headers, received, closed }) => ({
+			url,
+			headers,
+			received,
+			closed,
+		}))
+	}
+
+	liveSendForTest(index: number, payload: Record<string, unknown>) {
+		this.#live[index]?.server.send(JSON.stringify(payload))
 	}
 
 	/** Models the agent ran on its Workers AI binding. */

@@ -22,16 +22,20 @@ export class BaseUrlError extends Error {
 	override name = 'BaseUrlError'
 }
 
-/** The WebSocket upgrade URL. It carries the API key, so it must never reach a log or an error message. */
-export function geminiLiveUrl(options: { apiKey: string; baseUrl?: string | null }): string {
+/** The WebSocket upgrade URL. It carries the API key when set, so it must never reach a log or an error message. */
+export function geminiLiveUrl(options: {
+	apiKey?: string | null
+	baseUrl?: string | null
+}): string {
 	const base = parseBaseUrl(options.baseUrl?.trim() || DEFAULT_BASE_URL)
 	// Base URLs are stored in the AI SDK's form, which ends in the REST API version; the socket path has its own.
 	const prefix = base.pathname
 		.replace(/\/+$/, '')
 		.replace(/\/v1(?:alpha|beta)$/, '')
 		.replace(/\/+$/, '')
+	const query = options.apiKey ? `?key=${encodeURIComponent(options.apiKey)}` : ''
 	// Workers open outbound sockets with `fetch`, which takes https: and not wss:.
-	return `https://${base.host}${prefix}${LIVE_PATH}?key=${encodeURIComponent(options.apiKey)}`
+	return `https://${base.host}${prefix}${LIVE_PATH}${query}`
 }
 
 function parseBaseUrl(baseUrl: string): URL {
@@ -121,6 +125,99 @@ export interface GeminiLiveVadConfig {
 	interruptOnSpeech: boolean
 }
 
+const GEMINI_SCHEMA_FORMATS = new Set(['enum', 'date-time', 'int32', 'int64', 'float', 'double'])
+
+/**
+ * Converts a JSON Schema object (e.g. from Zod v4 `asSchema(...).jsonSchema`) into the strict OpenAPI 3.0
+ * subset accepted by Gemini Live `BidiGenerateContent` `functionDeclarations[].parameters`.
+ * Strips unsupported keywords like `$schema`, `additionalProperties`, and `default` that otherwise cause
+ * Gemini Live to reject setup with WebSocket close code 1007.
+ */
+export function sanitizeGeminiSchema(schema: unknown): Record<string, unknown> {
+	if (!isRecord(schema)) return {}
+
+	// Collapse Zod `.nullable()` union `{ anyOf: [T, { type: 'null' }] }` into `{ ...T, nullable: true }`.
+	if (Array.isArray(schema.anyOf)) {
+		const branches = schema.anyOf.filter(isRecord)
+		const nonNull = branches.filter((b) => b.type !== 'null')
+		const hasNull = nonNull.length < branches.length
+		if (hasNull && nonNull.length === 1) {
+			const collapsed = sanitizeGeminiSchema(nonNull[0])
+			if (typeof schema.description === 'string' && !collapsed.description) {
+				collapsed.description = schema.description
+			}
+			collapsed.nullable = true
+			return collapsed
+		}
+	}
+
+	const out: Record<string, unknown> = {}
+
+	if (typeof schema.type === 'string') {
+		out.type = schema.type
+	} else if (Array.isArray(schema.type)) {
+		const types = schema.type.filter((t): t is string => typeof t === 'string')
+		const nonNull = types.filter((t) => t !== 'null')
+		if (nonNull[0]) out.type = nonNull[0]
+		if (nonNull.length < types.length) out.nullable = true
+	}
+
+	if (typeof schema.description === 'string') out.description = schema.description
+	if (typeof schema.nullable === 'boolean') out.nullable = schema.nullable
+	if (typeof schema.format === 'string' && GEMINI_SCHEMA_FORMATS.has(schema.format)) {
+		out.format = schema.format
+	}
+	if (Array.isArray(schema.enum)) {
+		const values = schema.enum.filter((v): v is string => typeof v === 'string')
+		if (values.length > 0) out.enum = values
+	} else if (typeof schema.const === 'string') {
+		out.enum = [schema.const]
+		if (!out.type) out.type = 'string'
+	}
+
+	if (isRecord(schema.properties)) {
+		const props: Record<string, unknown> = {}
+		for (const [key, value] of Object.entries(schema.properties)) {
+			props[key] = sanitizeGeminiSchema(value)
+		}
+		out.properties = props
+		if (Array.isArray(schema.required)) {
+			const required = schema.required.filter(
+				(r): r is string => typeof r === 'string' && Object.hasOwn(props, r),
+			)
+			if (required.length > 0) out.required = required
+		}
+	} else if (Array.isArray(schema.required)) {
+		const required = schema.required.filter((r): r is string => typeof r === 'string')
+		if (required.length > 0) out.required = required
+	}
+
+	if (isRecord(schema.items)) {
+		out.items = sanitizeGeminiSchema(schema.items)
+	}
+
+	if (Array.isArray(schema.anyOf)) {
+		const branches = schema.anyOf.filter(isRecord).map((b) => sanitizeGeminiSchema(b))
+		if (branches.length > 0) out.anyOf = branches
+	}
+
+	for (const key of [
+		'minItems',
+		'maxItems',
+		'minLength',
+		'maxLength',
+		'minimum',
+		'maximum',
+	] as const) {
+		if (typeof schema[key] === 'number' && Number.isFinite(schema[key])) {
+			out[key] = schema[key]
+		}
+	}
+	if (typeof schema.pattern === 'string') out.pattern = schema.pattern
+
+	return out
+}
+
 /** The first message on a full-duplex Gemini Live Agent connection. */
 export function liveSetupFrame(options: {
 	/** Vendor model id without the `google/` prefix. */
@@ -143,6 +240,11 @@ export function liveSetupFrame(options: {
 					: 'NO_INTERRUPTION',
 			}
 		: undefined
+	const functionDeclarations = options.tools?.map((t) => ({
+		name: t.name,
+		...(t.description !== undefined ? { description: t.description } : {}),
+		...(t.parameters !== undefined ? { parameters: sanitizeGeminiSchema(t.parameters) } : {}),
+	}))
 	return JSON.stringify({
 		setup: {
 			model: `models/${options.model}`,
@@ -161,8 +263,8 @@ export function liveSetupFrame(options: {
 			...(options.systemInstruction
 				? { systemInstruction: { parts: [{ text: options.systemInstruction }] } }
 				: {}),
-			...(options.tools && options.tools.length > 0
-				? { tools: [{ functionDeclarations: options.tools }] }
+			...(functionDeclarations && functionDeclarations.length > 0
+				? { tools: [{ functionDeclarations }] }
 				: {}),
 			...(realtimeInputConfig ? { realtimeInputConfig } : {}),
 			...(options.transcriptionEnabled !== false ? { inputAudioTranscription: {} } : {}),
