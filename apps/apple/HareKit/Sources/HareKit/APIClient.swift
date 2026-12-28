@@ -213,6 +213,56 @@ public actor APIClient: HareClient {
 			"orgs/\(escape(orgId))/agents/\(escape(agentId))/skills/\(escape(slug))", method: "DELETE")
 	}
 
+	// MARK: - DAG Workflows & Approvals
+
+	public func listWorkflowRuns(
+		orgId: Org.ID, agentId: Agent.ID, limit: Int = 20
+	) async throws -> [WorkflowRunSummary] {
+		let clamped = min(max(limit, 1), 100)
+		return try await get(
+			WorkflowRunsResponse.self,
+			"orgs/\(escape(orgId))/agents/\(escape(agentId))/workflow-runs?limit=\(clamped)"
+		).runs
+	}
+
+	public func getWorkflowRun(
+		orgId: Org.ID, agentId: Agent.ID, runId: String
+	) async throws -> WorkflowRunDetail {
+		try await get(
+			WorkflowRunDetail.self,
+			"orgs/\(escape(orgId))/agents/\(escape(agentId))/workflow-runs/\(escape(runId))")
+	}
+
+	public func startWorkflowRun(
+		orgId: Org.ID, agentId: Agent.ID, workflow: String, input: String, idempotencyKey: String? = nil
+	) async throws -> WorkflowRunDetail {
+		let body = StartWorkflowRunRequest(workflow: workflow, input: input, idempotencyKey: idempotencyKey)
+		return try await call(
+			WorkflowRunDetail.self,
+			"orgs/\(escape(orgId))/agents/\(escape(agentId))/workflow-runs", method: "POST",
+			body: try JSONEncoder().encode(body))
+	}
+
+	public func cancelWorkflowRun(
+		orgId: Org.ID, agentId: Agent.ID, runId: String
+	) async throws -> WorkflowRunDetail {
+		try await call(
+			WorkflowRunDetail.self,
+			"orgs/\(escape(orgId))/agents/\(escape(agentId))/workflow-runs/\(escape(runId))/cancel",
+			method: "POST")
+	}
+
+	public func decideWorkflowApproval(
+		orgId: Org.ID, agentId: Agent.ID, runId: String, stepId: String, approved: Bool, reason: String? = nil
+	) async throws -> WorkflowRunDetail {
+		let body = DecideWorkflowApprovalRequest(approved: approved, reason: reason)
+		return try await call(
+			WorkflowRunDetail.self,
+			"orgs/\(escape(orgId))/agents/\(escape(agentId))/workflow-runs/\(escape(runId))/approvals/\(escape(stepId))",
+			method: "POST",
+			body: try JSONEncoder().encode(body))
+	}
+
 	public func activity(orgId: Org.ID, days: Int) async throws -> Activity {
 		try await get(Activity.self, "orgs/\(escape(orgId))/activity?days=\(days)")
 	}
