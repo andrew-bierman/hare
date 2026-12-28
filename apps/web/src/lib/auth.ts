@@ -192,7 +192,7 @@ async function moveSessionsOffOrg(options: {
 		.from(session)
 		.innerJoin(schema.user, eq(schema.user.id, session.userId))
 		.where(and(toMove, notExists(oldestOrg)))
-	for (const user of withoutOrg) await createPersonalOrg(user)
+	await Promise.all(withoutOrg.map((user) => createPersonalOrg(user)))
 	await db
 		.update(session)
 		.set({ activeOrganizationId: sql`${oldestOrg}` })

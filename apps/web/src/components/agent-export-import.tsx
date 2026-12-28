@@ -116,6 +116,60 @@ export async function loadImportPreview<TPreview>(options: {
 	}
 }
 
+function formatImportNotice(notice: Preview['notices'][number]): string {
+	switch (notice.kind) {
+		case 'model-swapped':
+			return `${String(notice.field)}: ${String(notice.from)} is not offered here, using ${String(notice.to)} instead.`
+		case 'setting-reset':
+			return `${String(notice.field)}: ${String(notice.from)} is not available on this model, using ${String(notice.to)} instead.`
+		case 'subagents-dropped':
+			return `${String(notice.count)} sub-agent link(s) will be dropped — they belong to another organization.`
+		case 'workflow-agents-dropped':
+			return `${String(notice.count)} workflow step(s) will run on the imported agent — the agents they name belong to another organization.`
+		default:
+			return JSON.stringify(notice)
+	}
+}
+
+function ImportPreviewSummary({ preview }: { preview: Preview }) {
+	const { model, voice, tools, mcpServers, name } = preview.preview
+	return (
+		<div className="flex flex-col gap-3 text-sm">
+			<p className="font-medium">{name}</p>
+			<p>
+				Model: {model.id}
+				{model.fallbackId !== model.id && ` (fallback: ${model.fallbackId})`}
+			</p>
+			{voice.enabled && (
+				<p>
+					Voice: {voice.ttsModel} / {voice.sttModel}
+				</p>
+			)}
+			{tools.length > 0 && <p>Tools: {tools.join(', ')}</p>}
+			{mcpServers.length > 0 && (
+				<div>
+					<p className="font-medium">MCP servers</p>
+					<ul className="list-disc pl-5">
+						{mcpServers.map((server) => (
+							<li key={server.name}>
+								{server.name} — {server.url} ({server.approval})
+							</li>
+						))}
+					</ul>
+				</div>
+			)}
+			{preview.notices.length > 0 && (
+				<ul className="list-disc pl-5">
+					{preview.notices.map((notice) => {
+						const text = formatImportNotice(notice)
+						return <li key={text}>{text}</li>
+					})}
+				</ul>
+			)}
+		</div>
+	)
+}
+
 export function ImportAgentDialog({
 	orgId,
 	open: controlledOpen,
@@ -229,51 +283,7 @@ export function ImportAgentDialog({
 						<p className="text-sm text-muted-foreground">Selected: {fileName}</p>
 					)}
 					{error && <p className="text-sm text-destructive">{error}</p>}
-					{preview && (
-						<div className="flex flex-col gap-3 text-sm">
-							<p className="font-medium">{preview.preview.name}</p>
-							<p>
-								Model: {preview.preview.model.id}
-								{preview.preview.model.fallbackId !== preview.preview.model.id &&
-									` (fallback: ${preview.preview.model.fallbackId})`}
-							</p>
-							{preview.preview.voice.enabled && (
-								<p>
-									Voice: {preview.preview.voice.ttsModel} / {preview.preview.voice.sttModel}
-								</p>
-							)}
-							{preview.preview.tools.length > 0 && <p>Tools: {preview.preview.tools.join(', ')}</p>}
-							{preview.preview.mcpServers.length > 0 && (
-								<div>
-									<p className="font-medium">MCP servers</p>
-									<ul className="list-disc pl-5">
-										{preview.preview.mcpServers.map((server) => (
-											<li key={server.name}>
-												{server.name} — {server.url} ({server.approval})
-											</li>
-										))}
-									</ul>
-								</div>
-							)}
-							{preview.notices.length > 0 && (
-								<ul className="list-disc pl-5">
-									{preview.notices.map((notice, index) => (
-										<li key={index}>
-											{notice.kind === 'model-swapped'
-												? `${String(notice.field)}: ${String(notice.from)} is not offered here, using ${String(notice.to)} instead.`
-												: notice.kind === 'setting-reset'
-													? `${String(notice.field)}: ${String(notice.from)} is not available on this model, using ${String(notice.to)} instead.`
-													: notice.kind === 'subagents-dropped'
-														? `${String(notice.count)} sub-agent link(s) will be dropped — they belong to another organization.`
-														: notice.kind === 'workflow-agents-dropped'
-															? `${String(notice.count)} workflow step(s) will run on the imported agent — the agents they name belong to another organization.`
-															: JSON.stringify(notice)}
-										</li>
-									))}
-								</ul>
-							)}
-						</div>
-					)}
+					{preview && <ImportPreviewSummary preview={preview} />}
 				</div>
 				<DialogFooter>
 					<Button type="button" variant="outline" onClick={close}>

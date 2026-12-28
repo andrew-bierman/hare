@@ -11,7 +11,7 @@ import { ArchiveIcon, ChevronDownIcon, PlusIcon, RotateCcwIcon, SparklesIcon } f
 import { useId, useState } from 'react'
 import { toast } from 'sonner'
 import { LoadError } from '@/components/load-error'
-import { formatLocalDate } from '@/components/local-time'
+import { formatLocalDate } from '@/lib/local-time'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'

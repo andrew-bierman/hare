@@ -2,7 +2,7 @@
 import type { AgentDefinition } from '@hare/definition'
 import type { ReactNode } from 'react'
 import { useAppForm } from '@/components/settings-fields'
-import { type AdvancedGroupId, problemNames } from '@/components/settings-groups'
+import { type AdvancedGroupId, problemNames } from '@/lib/settings-groups'
 import { validateAgentDefinition } from '@/lib/agent-settings-validation'
 
 export function useSettingsForm(options: {
@@ -10,10 +10,16 @@ export function useSettingsForm(options: {
 	save: (value: AgentDefinition) => Promise<unknown>
 	/** Shows where the first problem is; gets the names of the fields that failed. */
 	onInvalid: (problems: string[]) => void
+	onDirtyChange?: (dirty: boolean) => void
 }) {
 	return useAppForm({
 		defaultValues: options.definition,
 		validators: { onChange: validateAgentDefinition },
+		listeners: options.onDirtyChange
+			? {
+					onChange: ({ formApi }) => options.onDirtyChange?.(!formApi.state.isDefaultValue),
+				}
+			: undefined,
 		// Save stays enabled so pressing it can show where the problem is.
 		canSubmitWhenInvalid: true,
 		onSubmitInvalid: ({ formApi }) => options.onInvalid(problemNames(formApi.state.fieldMeta)),

@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { problemMessage } from '../settings-groups'
+import { problemMessage } from '@/lib/settings-groups'
 import type { SettingsForm } from './settings-form'
 
 export interface WorkflowFieldProps {

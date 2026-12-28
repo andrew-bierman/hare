@@ -407,9 +407,7 @@ export async function saveCachedChatThread(
 		}
 		if (chatEntries.length > maxThreads) {
 			chatEntries.sort((a, b) => b.savedAt - a.savedAt)
-			for (const stale of chatEntries.slice(maxThreads)) {
-				await store.delete(stale.key)
-			}
+			await Promise.all(chatEntries.slice(maxThreads).map((stale) => store.delete(stale.key)))
 		}
 	} catch {
 		// Ignore storage quota or private-browsing failures.

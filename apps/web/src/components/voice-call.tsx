@@ -221,7 +221,9 @@ function VoiceSocketBridge({
 	const statusRef = useRef<VoiceAgentStatus>('idle')
 	const manuallyInterruptedRef = useRef(false)
 	const micDeviceIdRef = useRef(micDeviceId)
-	micDeviceIdRef.current = micDeviceId
+	useEffect(() => {
+		micDeviceIdRef.current = micDeviceId
+	}, [micDeviceId])
 
 	const instanceName = connectInstanceName(target.agentId, target.userId)
 	const transport = useMemo(
@@ -259,8 +261,10 @@ function VoiceSocketBridge({
 		enabled: true,
 	})
 
-	statusRef.current = voice.status
-	if (voice.status !== 'speaking') manuallyInterruptedRef.current = false
+	useEffect(() => {
+		statusRef.current = voice.status
+		if (voice.status !== 'speaking') manuallyInterruptedRef.current = false
+	}, [voice.status])
 
 	const interrupt = useCallback(() => {
 		if (statusRef.current !== 'speaking') return
@@ -532,6 +536,86 @@ export function VoiceCall({
 	)
 }
 
+function ActiveCallControls({
+	agentName,
+	elapsed,
+	phase,
+	voice,
+	interrupt,
+	toggleMute,
+	endCall,
+}: {
+	agentName: string
+	elapsed: string | null
+	phase: CallState['phase']
+	voice: LiveVoiceSnapshot
+	interrupt: () => void
+	toggleMute: () => void
+	endCall: () => void
+}) {
+	const inCall = phase === 'in-call'
+	const label = callStatusLabel({
+		phase,
+		status: voice.status,
+		muted: voice.isMuted,
+		agentName,
+	})
+	const personaState = voiceStatusToPersonaState({
+		phase,
+		status: voice.status,
+		muted: voice.isMuted,
+	})
+	return (
+		<>
+			<Persona state={personaState} className="hidden size-7 shrink-0 sm:inline-flex" />
+			<Badge
+				variant={inCall ? 'default' : 'secondary'}
+				role="status"
+				aria-live="polite"
+				className="hidden max-w-60 truncate sm:inline-flex"
+			>
+				{inCall && voice.interimTranscript
+					? voice.interimTranscript
+					: elapsed
+						? `${label} · ${elapsed}`
+						: label}
+			</Badge>
+			{inCall && voice.status === 'speaking' && (
+				<Button
+					variant="outline"
+					size="sm"
+					className="max-sm:size-8 max-sm:px-0 max-sm:has-data-[icon=inline-start]:pl-0"
+					onClick={interrupt}
+					aria-label="Interrupt"
+				>
+					<HandIcon data-icon="inline-start" />
+					<span className="max-sm:sr-only">Interrupt</span>
+				</Button>
+			)}
+			{inCall && (
+				<Button
+					variant="outline"
+					size="icon"
+					onClick={toggleMute}
+					aria-label={voice.isMuted ? 'Unmute' : 'Mute'}
+					aria-pressed={voice.isMuted}
+				>
+					{voice.isMuted ? <MicOffIcon /> : <MicIcon />}
+				</Button>
+			)}
+			<Button
+				variant="destructive"
+				size="sm"
+				className="max-sm:size-8 max-sm:px-0 max-sm:has-data-[icon=inline-start]:pl-0"
+				onClick={endCall}
+			>
+				<PhoneOffIcon data-icon="inline-start" />
+				<span className="max-sm:sr-only">End</span>
+			</Button>
+		</>
+	)
+}
+
 function CallControl({
 	agentId,
 	userId,
@@ -550,66 +634,16 @@ function CallControl({
 	const elapsed = useCallElapsed(isThisCall ? state.startedAt : null)
 
 	if (isThisCall) {
-		const inCall = state.phase === 'in-call'
-		const label = callStatusLabel({
-			phase: state.phase,
-			status: voice.status,
-			muted: voice.isMuted,
-			agentName,
-		})
-		const personaState = voiceStatusToPersonaState({
-			phase: state.phase,
-			status: voice.status,
-			muted: voice.isMuted,
-		})
 		return (
-			<>
-				<Persona state={personaState} className="hidden size-7 shrink-0 sm:inline-flex" />
-				<Badge
-					variant={inCall ? 'default' : 'secondary'}
-					role="status"
-					aria-live="polite"
-					className="hidden max-w-60 truncate sm:inline-flex"
-				>
-					{inCall && voice.interimTranscript
-						? voice.interimTranscript
-						: elapsed
-							? `${label} · ${elapsed}`
-							: label}
-				</Badge>
-				{inCall && voice.status === 'speaking' && (
-					<Button
-						variant="outline"
-						size="sm"
-						className="max-sm:size-8 max-sm:px-0 max-sm:has-data-[icon=inline-start]:pl-0"
-						onClick={interrupt}
-						aria-label="Interrupt"
-					>
-						<HandIcon data-icon="inline-start" />
-						<span className="max-sm:sr-only">Interrupt</span>
-					</Button>
-				)}
-				{inCall && (
-					<Button
-						variant="outline"
-						size="icon"
-						onClick={toggleMute}
-						aria-label={voice.isMuted ? 'Unmute' : 'Mute'}
-						aria-pressed={voice.isMuted}
-					>
-						{voice.isMuted ? <MicOffIcon /> : <MicIcon />}
-					</Button>
-				)}
-				<Button
-					variant="destructive"
-					size="sm"
-					className="max-sm:size-8 max-sm:px-0 max-sm:has-data-[icon=inline-start]:pl-0"
-					onClick={endCall}
-				>
-					<PhoneOffIcon data-icon="inline-start" />
-					<span className="max-sm:sr-only">End</span>
-				</Button>
-			</>
+			<ActiveCallControls
+				agentName={agentName}
+				elapsed={elapsed}
+				phase={state.phase}
+				voice={voice}
+				interrupt={interrupt}
+				toggleMute={toggleMute}
+				endCall={endCall}
+			/>
 		)
 	}
 

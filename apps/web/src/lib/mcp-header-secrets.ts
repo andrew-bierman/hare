@@ -79,3 +79,71 @@ export const mcpHeaderSecretQuery = mcpServerSecretQuery
 export const getMcpHeaderSecretStatus = getSecretStatus
 export const putMcpHeaderSecret = putSecret
 export const deleteMcpHeaderSecret = deleteSecret
+
+export const MCP_HEADER_SECRET_TITLE = 'Static HTTP header secret'
+export const MCP_HEADER_SECRET_HINT =
+	'Sent with every request to this MCP server. The stored secret is never shown again; the header name is public metadata.'
+export const MCP_HEADER_NAME_MAX = 256
+const MCP_HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+
+export interface McpHeaderSecretFormState {
+	headerName: string
+	secret: string
+}
+
+export interface McpHeaderSecretProblems {
+	headerName: string | null
+	secret: string | null
+}
+
+export interface McpHeaderSecretFeedback {
+	kind: 'success' | 'error'
+	message: string
+}
+
+/** Validates the pair the PUT endpoint accepts: HTTP token header name plus one-line non-empty value. */
+export function headerSecretProblems(input: McpHeaderSecretFormState): McpHeaderSecretProblems {
+	const headerName = input.headerName.trim()
+	let headerNameProblem: string | null = null
+	if (!headerName) {
+		headerNameProblem = 'Enter a header name.'
+	} else if (headerName.length > MCP_HEADER_NAME_MAX) {
+		headerNameProblem = `Header name must be ${MCP_HEADER_NAME_MAX} characters or fewer.`
+	} else if (!MCP_HEADER_NAME_PATTERN.test(headerName)) {
+		headerNameProblem =
+			'Use HTTP header name characters only: letters, digits, and ! # $ % & * + - . ^ _ ` | ~.'
+	}
+	const secretProblem = !input.secret
+		? 'Enter the secret value.'
+		: /[\r\n]/.test(input.secret)
+			? 'The secret must be a single line.'
+			: null
+	return { headerName: headerNameProblem, secret: secretProblem }
+}
+
+/** Form state when a server's status loads (or after it is cleared). The secret is always blank. */
+export function initialMcpHeaderSecretForm(
+	status: Pick<McpHeaderSecretStatus, 'configured' | 'headerName'> | null | undefined,
+	suggestedHeaderName?: string,
+): McpHeaderSecretFormState {
+	return {
+		headerName: status?.configured ? (status.headerName ?? '') : (suggestedHeaderName ?? ''),
+		secret: '',
+	}
+}
+
+/** Form state after a successful save: adopt the returned header name and drop the secret value. */
+export function afterMcpSecretSaved(
+	status: Pick<McpHeaderSecretStatus, 'configured' | 'headerName'>,
+): McpHeaderSecretFormState {
+	return {
+		headerName: status.configured ? (status.headerName ?? '') : '',
+		secret: '',
+	}
+}
+
+/** Replaces any occurrence of a submitted secret in an error message before it can be shown. */
+export function redactHeaderSecret(message: string, secret: string): string {
+	if (!secret) return message
+	return message.split(secret).join('[redacted]')
+}

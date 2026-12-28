@@ -80,6 +80,51 @@ export function VaultedToolOutputBanner({
 	)
 }
 
+function ToolOutputSliceBody({
+	loading,
+	error,
+	slice,
+	onRetry,
+}: {
+	loading: boolean
+	error?: string
+	slice: ToolOutputSlice | null | undefined
+	onRetry: () => void
+}) {
+	if (loading) {
+		return (
+			<div className="flex items-center gap-2 text-muted-foreground text-xs">
+				<Loader2Icon className="size-3.5 animate-spin" />
+				<span>Loading vaulted output…</span>
+			</div>
+		)
+	}
+	if (error) {
+		return (
+			<div className="flex items-center justify-between gap-2 text-destructive text-xs">
+				<span>Failed to load vaulted output: {error}</span>
+				<Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={onRetry}>
+					Retry
+				</Button>
+			</div>
+		)
+	}
+	if (slice === null) {
+		return (
+			<p className="text-muted-foreground text-xs">
+				This output is no longer in the thread vault (only the most recent 200 outputs are
+				retained).
+			</p>
+		)
+	}
+	if (!slice) return null
+	return (
+		<pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">
+			{slice.content || '(empty slice)'}
+		</pre>
+	)
+}
+
 /** Pure body of the vaulted tool output viewer dialog, testable without a live Agent socket. */
 export function ToolOutputViewerView({
 	outputRef,
@@ -215,45 +260,37 @@ export function ToolOutputViewerView({
 			</div>
 
 			<div className="min-h-0 flex-1 overflow-auto rounded-md border bg-muted/40 p-3">
-				{loading && (
-					<div className="flex items-center gap-2 text-muted-foreground text-xs">
-						<Loader2Icon className="size-3.5 animate-spin" />
-						<span>Loading vaulted output…</span>
-					</div>
-				)}
-				{!loading && error && (
-					<div className="flex items-center justify-between gap-2 text-destructive text-xs">
-						<span>Failed to load vaulted output: {error}</span>
-						<Button
-							type="button"
-							size="sm"
-							variant="outline"
-							className="h-7 text-xs"
-							onClick={onRetry}
-						>
-							Retry
-						</Button>
-					</div>
-				)}
-				{!loading && !error && slice === null && (
-					<p className="text-muted-foreground text-xs">
-						This output is no longer in the thread vault (only the most recent 200 outputs are
-						retained).
-					</p>
-				)}
-				{!loading && !error && slice && (
-					<pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">
-						{slice.content || '(empty slice)'}
-					</pre>
-				)}
+				<ToolOutputSliceBody loading={loading} error={error} slice={slice} onRetry={onRetry} />
 			</div>
 		</div>
 	)
 }
 
+function buildToolOutputQueryInput(
+	outputRef: VaultedToolOutputRef,
+	activeQuery: string,
+	currentCursor: ToolOutputCursor,
+) {
+	return {
+		id: outputRef.id,
+		limit: SLICE_LIMIT_CHARS,
+		...(activeQuery
+			? {
+					query: activeQuery,
+					...(currentCursor.startLine ? { startLine: currentCursor.startLine } : {}),
+				}
+			: { offset: currentCursor.offset ?? 0 }),
+	}
+}
+
 /** Connected control rendered below a tool output when a vaulted full-output handle is present. */
 export function VaultedToolOutputControl({ output }: { output: unknown }) {
 	const outputRef = extractVaultedToolOutputRef(output)
+	if (!outputRef) return null
+	return <VaultedToolOutputDialog outputRef={outputRef} />
+}
+
+function VaultedToolOutputDialog({ outputRef }: { outputRef: VaultedToolOutputRef }) {
 	const [open, setOpen] = useState(false)
 	const [searchDraft, setSearchDraft] = useState('')
 	const [activeQuery, setActiveQuery] = useState('')
@@ -263,31 +300,13 @@ export function VaultedToolOutputControl({ output }: { output: unknown }) {
 
 	const hare = useHareAgent()
 	const currentCursor = history.at(-1) ?? { offset: 0 }
-
-	const queryInput = outputRef
-		? {
-				id: outputRef.id,
-				limit: SLICE_LIMIT_CHARS,
-				...(activeQuery
-					? {
-							query: activeQuery,
-							...(currentCursor.startLine ? { startLine: currentCursor.startLine } : {}),
-						}
-					: { offset: currentCursor.offset ?? 0 }),
-			}
-		: null
+	const queryInput = buildToolOutputQueryInput(outputRef, activeQuery, currentCursor)
 
 	const { data, isLoading, error, refetch } = useQuery({
-		...callQuery(
-			hare,
-			'readToolOutput',
-			queryInput ?? { id: '', offset: 0, limit: SLICE_LIMIT_CHARS },
-		),
-		enabled: open && queryInput !== null,
+		...callQuery(hare, 'readToolOutput', queryInput),
+		enabled: open,
 		staleTime: 60_000,
 	})
-
-	if (!outputRef) return null
 
 	const handleNextPage = () => {
 		if (!data?.hasMore) return

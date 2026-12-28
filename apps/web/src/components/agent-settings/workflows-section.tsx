@@ -27,7 +27,8 @@ import {
 	type Workflow,
 	type WorkflowStepType,
 } from '@/lib/workflow-edit'
-import { problemNames, SettingsSection } from '../settings-groups'
+import { SettingsSection } from '@/components/settings-groups'
+import { problemNames } from '@/lib/settings-groups'
 import {
 	firstMessage,
 	MoreOptions,

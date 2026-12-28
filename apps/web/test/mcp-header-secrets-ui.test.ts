@@ -9,17 +9,20 @@ import {
 	newMcpServer,
 } from '../src/components/agent-settings/mcp-section'
 import {
+	McpHeaderSecretControl,
+	McpHeaderSecretControlView,
+} from '../src/components/mcp-header-secrets'
+import {
 	afterMcpSecretSaved,
 	headerSecretProblems,
 	initialMcpHeaderSecretForm,
 	MCP_HEADER_NAME_MAX,
 	MCP_HEADER_SECRET_HINT,
 	MCP_HEADER_SECRET_TITLE,
-	McpHeaderSecretControl,
-	McpHeaderSecretControlView,
+	type McpHeaderSecretStatus,
+	mcpHeaderSecretQuery,
 	redactHeaderSecret,
-} from '../src/components/mcp-header-secrets'
-import { type McpHeaderSecretStatus, mcpHeaderSecretQuery } from '../src/lib/mcp-header-secrets'
+} from '../src/lib/mcp-header-secrets'
 
 const unconfigured = { configured: false, headerName: null, updatedAt: null }
 const configured = {

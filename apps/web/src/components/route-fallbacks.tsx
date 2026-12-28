@@ -40,17 +40,9 @@ export function NotFoundPage() {
 
 export function ErrorPage({ error, reset }: ErrorComponentProps) {
 	const router = useRouter()
-	const stale = isStaleDeployError(error)
-	const [reloadBlocked, setReloadBlocked] = useState(false)
 
-	useEffect(() => {
-		if (!stale) return
-		const reloaded = handleStaleDeployError()
-		if (!reloaded) setReloadBlocked(true)
-	}, [stale])
-
-	if (stale) {
-		return <StaleUpdateFallback blocked={reloadBlocked} />
+	if (isStaleDeployError(error)) {
+		return <StaleUpdateFallback />
 	}
 
 	const message = error instanceof Error ? error.message : String(error)
@@ -90,7 +82,13 @@ export function ErrorPage({ error, reset }: ErrorComponentProps) {
 	)
 }
 
-export function StaleUpdateFallback({ blocked }: { blocked: boolean }) {
+export function StaleUpdateFallback() {
+	const [blocked, setBlocked] = useState(false)
+
+	useEffect(() => {
+		if (!handleStaleDeployError()) setBlocked(true)
+	}, [])
+
 	return (
 		<div className="flex min-h-svh flex-col items-center justify-center bg-background p-6">
 			<Empty className="max-w-md flex-none">

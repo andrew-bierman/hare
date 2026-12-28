@@ -34,14 +34,14 @@ import { TOOL_GROUPS } from '../src/components/agent-settings/tools-section'
 import { BrowserEngineField } from '../src/components/browser-engine-field'
 import { Select, SelectItem } from '../src/components/ui/select'
 import { SwitchFieldView } from '../src/components/settings-fields'
+import { AdvancedGroup } from '../src/components/settings-groups'
 import {
 	ADVANCED_GROUPS,
-	AdvancedGroup,
 	type AdvancedGroupId,
 	customizedCount,
 	locateProblems,
 	SETTINGS_TABS,
-} from '../src/components/settings-groups'
+} from '../src/lib/settings-groups'
 import { LOOP_FIELDS, MEDIA_EVICTION_FIELD } from '../src/lib/agent-loop-settings'
 import {
 	ANTHROPIC_THINKING_BUDGET_MAX,

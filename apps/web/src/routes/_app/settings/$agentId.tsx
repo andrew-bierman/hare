@@ -9,7 +9,7 @@ import {
 	PlayIcon,
 	TriangleAlertIcon,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { AgentSettingsForm } from '@/components/agent-settings'
 import {
 	ExportAgentButton,
@@ -41,7 +41,6 @@ import { agentsQuery } from '@/lib/agent-queries'
 import { agentSettingsQuery } from '@/lib/agent-settings'
 import { useAgentsLive } from '@/lib/db'
 import { isStaleDeployError } from '@/lib/app-version'
-import { handleStaleDeployError } from '@/lib/app-version-client'
 
 // Not under /agents/: hare-web passes that prefix to hare-agents (src/server.ts).
 export const Route = createFileRoute('/_app/settings/$agentId')({
@@ -223,19 +222,12 @@ function AgentSettingsPage() {
 function SettingsError({ error, reset }: ErrorComponentProps) {
 	const router = useRouter()
 	const { agentId } = Route.useParams()
-	const stale = isStaleDeployError(error)
-	const [reloadBlocked, setReloadBlocked] = useState(false)
 
-	useEffect(() => {
-		if (!stale) return
-		if (!handleStaleDeployError()) setReloadBlocked(true)
-	}, [stale])
-
-	if (stale) {
+	if (isStaleDeployError(error)) {
 		return (
 			<>
 				<SiteHeader title="Settings" />
-				<StaleUpdateFallback blocked={reloadBlocked} />
+				<StaleUpdateFallback />
 			</>
 		)
 	}

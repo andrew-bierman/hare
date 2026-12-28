@@ -45,7 +45,7 @@ import {
 	formatUtcTime,
 	useBrowserTimeZone,
 	useHydrated,
-} from '@/components/local-time'
+} from '@/lib/local-time'
 import {
 	useCallback,
 	useEffect,
@@ -164,6 +164,7 @@ import { registerDraftFlush } from '@/lib/app-version-client'
 import { isSpeechSynthesisSupported, joinTranscript } from '@/lib/browser-speech'
 import {
 	awaitingOutput,
+	type ConnectionStatus,
 	chatBusy,
 	chatErrorText,
 	chatErrorVisibility,
@@ -198,39 +199,13 @@ const STARTER_SUGGESTIONS = [
 	'Help me draft a plan',
 ] as const
 
-export function Chat({
-	orgId,
-	agentName,
-	agentTimezone,
-	userId,
-}: {
-	orgId: string
-	agentName: string
-	agentTimezone?: string
-	userId: string
-}) {
-	const hare = useHareAgent()
-	const { agent, agentId } = hare
-	const queryClient = useQueryClient()
-	const {
-		messages,
-		sendMessage,
-		regenerate,
-		status,
-		error,
-		addToolApprovalResponse,
-		isStreaming,
-		isServerStreaming,
-		isRecovering,
-		isToolContinuation,
-		clearError,
-	} = useAgentChat({ agent })
-	const connection = useConnectionStatus()
-	const connected = connection === 'connected'
-
+function useSocketErrorTracker(
+	agent: HareAgent,
+	connection: ConnectionStatus,
+	errorMessage: string | undefined,
+): boolean {
 	// Bump an epoch whenever the socket is replaced (agent identity changes) or reconnects, so a
 	// connection error recorded on the old socket is recognized as stale once the socket moved on.
-	const errorMessage = error?.message
 	const [socketTracker, setSocketTracker] = useState<{
 		agent: typeof agent
 		connection: typeof connection
@@ -275,10 +250,799 @@ export function Chat({
 		}
 		setSocketTracker(activeTracker)
 	}
-	const socketReplaced =
+	return (
 		errorMessage !== undefined &&
 		activeTracker.recordedError !== null &&
 		activeTracker.epoch > activeTracker.recordedError.epoch
+	)
+}
+
+function useFileDragOverlay(): boolean {
+	const [isDraggingFiles, setIsDraggingFiles] = useState(false)
+	const dragDepthRef = useRef(0)
+
+	useEffect(() => {
+		const hasFiles = (event: DragEvent) =>
+			Array.from(event.dataTransfer?.types ?? []).includes('Files')
+		const onDragEnter = (event: DragEvent) => {
+			if (!hasFiles(event)) return
+			dragDepthRef.current += 1
+			setIsDraggingFiles(true)
+		}
+		const onDragLeave = (event: DragEvent) => {
+			if (!hasFiles(event)) return
+			dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+			if (dragDepthRef.current === 0) setIsDraggingFiles(false)
+		}
+		const onDrop = () => {
+			dragDepthRef.current = 0
+			setIsDraggingFiles(false)
+		}
+		document.addEventListener('dragenter', onDragEnter)
+		document.addEventListener('dragleave', onDragLeave)
+		document.addEventListener('drop', onDrop)
+		return () => {
+			document.removeEventListener('dragenter', onDragEnter)
+			document.removeEventListener('dragleave', onDragLeave)
+			document.removeEventListener('drop', onDrop)
+		}
+	}, [])
+
+	return isDraggingFiles
+}
+
+function ChatConnectionBanner({ connection }: { connection: ConnectionStatus }) {
+	if (connection !== 'reconnecting' && connection !== 'offline') return null
+	return (
+		<div className="mx-auto w-full max-w-3xl px-4 pt-3">
+			<Alert>
+				{connection === 'reconnecting' ? <Spinner /> : <WifiOffIcon />}
+				<AlertTitle>{connection === 'offline' ? 'You are offline' : 'Reconnecting…'}</AlertTitle>
+				<AlertDescription>
+					{connection === 'offline'
+						? 'Showing your last messages. Reconnection will resume when you are back online.'
+						: 'Showing your last messages while reconnecting to the agent.'}
+				</AlertDescription>
+			</Alert>
+		</div>
+	)
+}
+
+function ChatErrorAlert({
+	agentName,
+	errorText,
+	rawMessage,
+	onRetry,
+}: {
+	agentName: string
+	errorText: string
+	rawMessage: string
+	onRetry: () => void
+}) {
+	return (
+		<Alert variant="destructive">
+			<TriangleAlertIcon />
+			<AlertTitle>{agentName} could not answer</AlertTitle>
+			<AlertDescription>
+				<p>{errorText}</p>
+				{rawMessage !== errorText && (
+					<Collapsible>
+						<CollapsibleTrigger asChild>
+							<Button size="xs" variant="link" className="px-0">
+								Details
+							</Button>
+						</CollapsibleTrigger>
+						<CollapsibleContent>
+							<p className="break-words">{rawMessage}</p>
+						</CollapsibleContent>
+					</Collapsible>
+				)}
+			</AlertDescription>
+			<AlertAction>
+				<Button size="xs" variant="outline" onClick={onRetry}>
+					Retry
+				</Button>
+			</AlertAction>
+		</Alert>
+	)
+}
+
+function ChatQueuedMessages({
+	queuedMessages,
+	cancelling,
+	onCancel,
+}: {
+	queuedMessages: readonly UIMessage[]
+	cancelling: boolean
+	onCancel: (messageId: string) => void
+}) {
+	if (queuedMessages.length === 0) return null
+	return (
+		<Queue>
+			<QueueSection defaultOpen>
+				<QueueSectionTrigger>
+					<QueueSectionLabel
+						count={queuedMessages.length}
+						icon={<ClockIcon className="size-3.5" />}
+						label={queuedMessages.length === 1 ? 'queued message' : 'queued messages'}
+					/>
+				</QueueSectionTrigger>
+				<QueueSectionContent>
+					<QueueList>
+						{queuedMessages.map((qm) => (
+							<QueueItem key={qm.id}>
+								<div className="flex items-center gap-2">
+									<QueueItemIndicator />
+									<QueueItemContent>{messageText(qm) || 'Attachment'}</QueueItemContent>
+									<QueueItemActions>
+										<QueueItemAction
+											aria-label="Cancel queued message"
+											disabled={cancelling}
+											onClick={() => onCancel(qm.id)}
+										>
+											<XIcon className="size-3.5" />
+										</QueueItemAction>
+									</QueueItemActions>
+								</div>
+							</QueueItem>
+						))}
+					</QueueList>
+				</QueueSectionContent>
+			</QueueSection>
+		</Queue>
+	)
+}
+
+function ChatSlashMenu({
+	matches,
+	activeIndex,
+	onSelect,
+}: {
+	matches: ReadonlyArray<{ slug: string; command: string; title: string; description: string }>
+	activeIndex: number
+	onSelect: (slug: string) => void
+}) {
+	if (matches.length === 0) return null
+	return (
+		<div
+			role="listbox"
+			aria-label="Saved skills"
+			className="overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-sm"
+		>
+			<div className="border-b px-3 py-1.5 text-muted-foreground text-xs">
+				Skills — type <span className="font-mono">/slug</span> or choose one
+			</div>
+			<ul className="max-h-48 overflow-y-auto py-1">
+				{matches.map((skill, index) => (
+					<li key={skill.slug}>
+						<button
+							type="button"
+							role="option"
+							aria-selected={index === activeIndex}
+							className={cn(
+								'flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-sm transition-colors',
+								index === activeIndex ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50',
+							)}
+							onMouseDown={(e) => {
+								e.preventDefault()
+								onSelect(skill.slug)
+							}}
+						>
+							<span className="shrink-0 font-mono text-xs">{skill.command}</span>
+							<span className="shrink-0 font-medium text-xs">{skill.title}</span>
+							<span className="min-w-0 truncate text-muted-foreground text-xs">
+								{skill.description}
+							</span>
+						</button>
+					</li>
+				))}
+			</ul>
+		</div>
+	)
+}
+
+function ChatEmptyState({
+	agentName,
+	onSelectStarter,
+}: {
+	agentName: string
+	onSelectStarter: (text: string) => void
+}) {
+	return (
+		<Empty>
+			<EmptyHeader>
+				<EmptyMedia variant="icon">
+					<MessageSquareIcon />
+				</EmptyMedia>
+				<EmptyTitle>Start talking to {agentName}</EmptyTitle>
+				<EmptyDescription>Type a message below or pick a starter.</EmptyDescription>
+			</EmptyHeader>
+			<Suggestions className="w-full flex-wrap justify-center pt-2">
+				{STARTER_SUGGESTIONS.map((suggestion) => (
+					<Suggestion key={suggestion} suggestion={suggestion} onClick={onSelectStarter} />
+				))}
+			</Suggestions>
+		</Empty>
+	)
+}
+
+function ChatComposer({
+	orgId,
+	agentId,
+	agentName,
+	input,
+	setInput,
+	clearInput,
+	connected,
+	busy,
+	isUploading,
+	setIsUploading,
+	sendMessage,
+	stop,
+	slashMatches,
+	activeSlashIndex,
+	setSlashIndex,
+	setSlashDismissedInput,
+	applySlashSkill,
+	contextWindow,
+	estimatedTokens,
+	activeModelLabel,
+	charged,
+	compactAfterTokens,
+}: {
+	orgId: string
+	agentId: string
+	agentName: string
+	input: string
+	setInput: React.Dispatch<React.SetStateAction<string>>
+	clearInput: () => void
+	connected: boolean
+	busy: boolean
+	isUploading: boolean
+	setIsUploading: (next: boolean) => void
+	sendMessage: ReturnType<typeof useAgentChat>['sendMessage']
+	stop: () => void
+	slashMatches: ReadonlyArray<{ slug: string; command: string; title: string; description: string }>
+	activeSlashIndex: number
+	setSlashIndex: React.Dispatch<React.SetStateAction<number>>
+	setSlashDismissedInput: (value: string | null) => void
+	applySlashSkill: (slug: string) => void
+	contextWindow: number | null
+	estimatedTokens: number
+	activeModelLabel: string
+	charged: number | undefined
+	compactAfterTokens: number | null
+}) {
+	const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+		if (slashMatches.length > 0) {
+			if (e.key === 'ArrowDown') {
+				e.preventDefault()
+				setSlashIndex((i) => (i + 1) % slashMatches.length)
+				return
+			}
+			if (e.key === 'ArrowUp') {
+				e.preventDefault()
+				setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length)
+				return
+			}
+			if (e.key === 'Escape') {
+				e.preventDefault()
+				setSlashDismissedInput(input)
+				return
+			}
+			const chosen = slashMatches[activeSlashIndex]
+			if (
+				chosen &&
+				(e.key === 'Tab' ||
+					(e.key === 'Enter' && !e.shiftKey && input.toLowerCase() !== `/${chosen.slug}`))
+			) {
+				e.preventDefault()
+				applySlashSkill(chosen.slug)
+				return
+			}
+		}
+		if (e.key === 'Escape' && busy) {
+			e.preventDefault()
+			stop()
+		}
+	}
+
+	return (
+		<PromptInput
+			multiple
+			globalDrop
+			keepBlobUrls
+			accept={CHAT_FILE_ACCEPT}
+			maxFiles={MAX_ATTACHMENTS_PER_MESSAGE}
+			maxFileSize={MAX_ATTACHMENT_BYTES}
+			onError={(err) => toast.error(err.message)}
+			onSubmit={async ({ text, files }) => {
+				const trimmed = text.trim()
+				if ((!trimmed && files.length === 0) || isUploading) return
+				if (files.length === 0) {
+					// Sending stays open mid-reply: the agent queues the message behind it (L6).
+					void sendMessage({ text: trimmed })
+					clearInput()
+					return
+				}
+				setIsUploading(true)
+				try {
+					const uploaded = await Promise.all(
+						files.map((part) => uploadFilePart({ orgId, agentId, part })),
+					)
+					void sendMessage(trimmed ? { text: trimmed, files: uploaded } : { files: uploaded })
+					clearInput()
+				} catch (uploadError) {
+					toast.error(
+						uploadError instanceof Error ? uploadError.message : 'Could not upload attachment.',
+					)
+					// Rethrow so PromptInput keeps the staged attachments for retry.
+					throw uploadError
+				} finally {
+					setIsUploading(false)
+				}
+			}}
+		>
+			<ComposerAttachmentsHeader disabled={isUploading} />
+			<PromptInputTextarea
+				value={input}
+				onChange={(e) => {
+					setInput(e.target.value)
+					setSlashDismissedInput(null)
+					setSlashIndex(0)
+				}}
+				onKeyDown={handleKeyDown}
+				placeholder={`Message ${agentName}`}
+				aria-label="Message"
+			/>
+			<PromptInputFooter className="justify-between">
+				<PromptInputTools>
+					<ComposerAttachButton disabled={isUploading} />
+					<ThreadSearchTrigger agentName={agentName} disabled={!connected} />
+					{contextWindow !== null && contextWindow > 0 && (
+						<Context
+							usedTokens={estimatedTokens}
+							maxTokens={contextWindow}
+							modelLabel={activeModelLabel}
+							costMicroUsd={charged}
+							compactAfterTokens={compactAfterTokens}
+						>
+							<ContextTrigger />
+							<ContextContent>
+								<ContextContentHeader />
+								<ContextContentBody>
+									<ContextModelInfo />
+								</ContextContentBody>
+								<ContextContentFooter />
+							</ContextContent>
+						</Context>
+					)}
+				</PromptInputTools>
+				<div className="flex items-center gap-1">
+					<SpeechInput
+						size="icon-sm"
+						aria-label="Dictate message"
+						onTranscriptionChange={(transcript) =>
+							setInput((prev) => joinTranscript(prev, transcript))
+						}
+					/>
+					{busy && (
+						// Stops the reply in progress only; queued messages keep their turns.
+						<PromptInputButton onClick={stop}>
+							<SquareIcon /> Stop <Kbd className="hidden sm:inline-flex">Esc</Kbd>
+						</PromptInputButton>
+					)}
+					<ComposerSubmitButton
+						hasText={Boolean(input.trim())}
+						connected={connected}
+						uploading={isUploading}
+					/>
+				</div>
+			</PromptInputFooter>
+		</PromptInput>
+	)
+}
+
+function useChatDraft(userId: string, agentId: string) {
+	// The unsent message survives a reload, per member and agent: people can share a browser.
+	const draftKey = `hare:draft:${userId}:${agentId}`
+	const [input, setInput, clearInput] = useLocalStorage(draftKey, '')
+	const inputRef = useRef(input)
+	useEffect(() => {
+		inputRef.current = input
+	}, [input])
+	useEffect(
+		() =>
+			registerDraftFlush(() => {
+				if (inputRef.current) localStorage.setItem(draftKey, JSON.stringify(inputRef.current))
+				else localStorage.removeItem(draftKey)
+			}),
+		[draftKey],
+	)
+	return { input, setInput, clearInput }
+}
+
+function useChatThreadHistory({
+	userId,
+	agentId,
+	agent,
+	messages,
+	connected,
+	busy,
+	conversation,
+}: {
+	userId: string
+	agentId: string
+	agent: HareAgent
+	messages: readonly UIMessage[]
+	connected: boolean
+	busy: boolean
+	conversation: React.RefObject<StickToBottomContext | null>
+}) {
+	const keepOffset = useRef<number | null>(null)
+	const threadCacheKey = `${userId}:${agentId}`
+	const [cachedEntry, setCachedEntry] = useState<{
+		key: string
+		thread: CachedChatThread | null
+	} | null>(null)
+	const cachedThread = cachedEntry?.key === threadCacheKey ? cachedEntry.thread : null
+	useEffect(() => {
+		let active = true
+		void loadCachedChatThread(userId, agentId).then((thread) => {
+			if (active) setCachedEntry({ key: threadCacheKey, thread })
+		})
+		return () => {
+			active = false
+		}
+	}, [agentId, threadCacheKey, userId])
+
+	const activeMessages = messages.length > 0 ? messages : (cachedThread?.messages ?? [])
+	const recent = recentWindow(activeMessages)
+	const windowStart = messages.length > 0 ? recent[0]?.id : undefined
+	const history = useInfiniteQuery({
+		queryKey: ['hare-chat', agentId, 'getHistoryPage', windowStart],
+		queryFn: ({ pageParam }) => agent.stub.getHistoryPage({ before: pageParam, limit: PAGE_SIZE }),
+		initialPageParam: windowStart,
+		getNextPageParam: (page) => page.nextBefore ?? undefined,
+		enabled: false,
+	})
+	const older = history.data?.pages.flatMap((page) => page.messages).reverse() ?? []
+	const atStart = history.data !== undefined && !history.hasNextPage
+	const shown = shownMessages(activeMessages, recent, older)
+
+	useLayoutEffect(() => {
+		const el = conversation.current?.scrollRef.current
+		if (!el || keepOffset.current === null || !history.data) return
+		el.scrollTop = el.scrollHeight - keepOffset.current
+		keepOffset.current = null
+	}, [history.data, conversation])
+
+	async function loadOlder() {
+		if (!connected || !windowStart || history.isFetching || atStart) return
+		const el = conversation.current?.scrollRef.current
+		if (el) keepOffset.current = el.scrollHeight - el.scrollTop
+		const result = await history.fetchNextPage({ cancelRefetch: false })
+		if (result.isError) keepOffset.current = null
+	}
+
+	const onReachTop = useEffectEvent(() => void loadOlder())
+	useEffect(() => {
+		const el = conversation.current?.scrollRef.current
+		if (!el) return
+		const onScroll = () => {
+			if (el.scrollTop === 0) onReachTop()
+		}
+		el.addEventListener('scroll', onScroll, { passive: true })
+		return () => el.removeEventListener('scroll', onScroll)
+	}, [conversation])
+
+	const liveTimes = useMessageTimes(messages.length > 0 ? shown : [], busy)
+	const times = useMemo(
+		() => (cachedThread ? { ...cachedThread.times, ...liveTimes } : liveTimes),
+		[cachedThread, liveTimes],
+	)
+
+	useEffect(() => {
+		if (busy || messages.length === 0) return
+		const timer = setTimeout(() => {
+			void saveCachedChatThread(userId, agentId, { messages: [...messages], times })
+		}, 500)
+		return () => clearTimeout(timer)
+	}, [agentId, busy, messages, times, userId])
+
+	return { recent, shown, times, isFetchingHistory: history.isFetching, atStart, loadOlder }
+}
+
+function useChatSlashMenu({
+	orgId,
+	agentId,
+	busy,
+	input,
+	setInput,
+}: {
+	orgId: string
+	agentId: string
+	busy: boolean
+	input: string
+	setInput: React.Dispatch<React.SetStateAction<string>>
+}) {
+	const queryClient = useQueryClient()
+	const skillsQuery = useQuery(agentSkillsQuery(orgId, agentId, 'active'))
+	const activeSkills = skillsQuery.data?.skills ?? []
+	const wasBusy = useRef(busy)
+	useEffect(() => {
+		if (wasBusy.current && !busy && orgId) {
+			void queryClient.invalidateQueries({ queryKey: ['agents', orgId, agentId, 'skills'] })
+		}
+		wasBusy.current = busy
+	}, [agentId, busy, orgId, queryClient])
+	const [slashDismissedInput, setSlashDismissedInput] = useState<string | null>(null)
+	const [slashIndex, setSlashIndex] = useState(0)
+	const slashMenu =
+		slashDismissedInput === input ? null : filterSkillsForSlashQuery(activeSkills, input)
+	const slashMatches = slashMenu?.matches ?? []
+	const activeSlashIndex =
+		slashMatches.length > 0 ? Math.min(slashIndex, slashMatches.length - 1) : 0
+	const applySlashSkill = (slug: string) => {
+		setInput(`/${slug} `)
+		setSlashDismissedInput(null)
+		setSlashIndex(0)
+	}
+	return {
+		slashMatches,
+		activeSlashIndex,
+		setSlashIndex,
+		setSlashDismissedInput,
+		applySlashSkill,
+	}
+}
+
+function useChatAnnouncements({
+	agentName,
+	isStreaming,
+	last,
+	visibleErrorText,
+}: {
+	agentName: string
+	isStreaming: boolean
+	last: UIMessage | undefined
+	visibleErrorText: string | undefined
+}) {
+	const [announcement, setAnnouncement] = useState('')
+	const announcementStateRef = useRef<ChatAnnouncementState>({
+		streamingReplyId: null,
+		shownError: undefined,
+	})
+	const streamingReplyId = isStreaming && last?.role === 'assistant' ? last.id : null
+	const lastAssistantId = last?.role === 'assistant' ? last.id : null
+	const lastAssistantText = last?.role === 'assistant' ? messageText(last) : null
+	useEffect(() => {
+		const lastAssistantMessage =
+			lastAssistantId !== null && lastAssistantText !== null
+				? { id: lastAssistantId, text: lastAssistantText }
+				: null
+		const { announcement: nextAnnouncement, state } = deriveNextChatAnnouncement(
+			announcementStateRef.current,
+			{
+				streamingReplyId,
+				lastAssistantMessage,
+				shownError: visibleErrorText,
+				agentName,
+			},
+		)
+		announcementStateRef.current = state
+		if (nextAnnouncement) setAnnouncement(nextAnnouncement)
+	}, [agentName, lastAssistantId, lastAssistantText, streamingReplyId, visibleErrorText])
+	return announcement
+}
+
+function ChatMessageList({
+	shown,
+	agentId,
+	agentTimezone,
+	last,
+	busy,
+	isStreaming,
+	queued,
+	times,
+	answeredByLabel,
+	charged,
+	onLoadOlder,
+	onRetry,
+	speech,
+	onApprovalResponse,
+	getRunsForToolCall,
+}: {
+	shown: readonly UIMessage[]
+	agentId: string
+	agentTimezone: string | undefined
+	last: UIMessage | undefined
+	busy: boolean
+	isStreaming: boolean
+	queued: ReadonlySet<string>
+	times: Record<string, number>
+	answeredByLabel: string | undefined
+	charged: number | undefined
+	onLoadOlder: () => void
+	onRetry: () => void
+	speech: ReturnType<typeof useReadAloud>
+	onApprovalResponse: (response: { id: string; approved: boolean }) => void
+	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
+}) {
+	return (
+		<>
+			{shown.map((message) => {
+				if (message.id.startsWith(SUMMARY_ID_PREFIX)) {
+					return (
+						<Note key={message.id}>
+							Earlier messages are summarized for the model.{' '}
+							<Button variant="link" size="xs" className="h-auto p-0" onClick={onLoadOlder}>
+								Show them
+							</Button>
+						</Note>
+					)
+				}
+				const isSettledLastAssistant = !busy && message === last && message.role === 'assistant'
+				const messageSpeech =
+					speech.supported && message.role === 'assistant'
+						? {
+								speaking: speech.speakingId === message.id,
+								onToggle: (text: string) => speech.toggle(message.id, text),
+							}
+						: undefined
+				return (
+					<ChatMessage
+						key={message.id}
+						message={message}
+						conversationId={agentId}
+						streaming={isStreaming && message === last}
+						queued={queued.has(message.id)}
+						time={times[message.id]}
+						agentTimezone={agentTimezone}
+						answeredBy={isSettledLastAssistant ? answeredByLabel : undefined}
+						charged={isSettledLastAssistant ? charged : undefined}
+						onRetry={isSettledLastAssistant ? onRetry : undefined}
+						speech={messageSpeech}
+						onApprovalResponse={onApprovalResponse}
+						getRunsForToolCall={getRunsForToolCall}
+					/>
+				)
+			})}
+		</>
+	)
+}
+
+function ChatConversationArea({
+	conversation,
+	agentId,
+	agentName,
+	agentTimezone,
+	shown,
+	last,
+	busy,
+	isStreaming,
+	isRecovering,
+	queued,
+	times,
+	answeredByLabel,
+	charged,
+	isFetchingHistory,
+	atStart,
+	showEmpty,
+	error,
+	showError,
+	errorText,
+	onSendStarter,
+	onLoadOlder,
+	onRetry,
+	speech,
+	onApprovalResponse,
+	getRunsForToolCall,
+}: {
+	conversation: React.RefObject<StickToBottomContext | null>
+	agentId: string
+	agentName: string
+	agentTimezone: string | undefined
+	shown: readonly UIMessage[]
+	last: UIMessage | undefined
+	busy: boolean
+	isStreaming: boolean
+	isRecovering: boolean
+	queued: ReadonlySet<string>
+	times: Record<string, number>
+	answeredByLabel: string | undefined
+	charged: number | undefined
+	isFetchingHistory: boolean
+	atStart: boolean
+	showEmpty: boolean
+	error: Error | undefined
+	showError: boolean
+	errorText: string
+	onSendStarter: (text: string) => void
+	onLoadOlder: () => void
+	onRetry: () => void
+	speech: ReturnType<typeof useReadAloud>
+	onApprovalResponse: (response: { id: string; approved: boolean }) => void
+	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
+}) {
+	const shimmerText = isRecovering
+		? 'Recovering…'
+		: last?.role === 'assistant'
+			? 'Working…'
+			: 'Thinking…'
+	return (
+		<Conversation contextRef={conversation} className="min-h-0">
+			<ConversationContent className="mx-auto w-full max-w-3xl px-4">
+				<McpConnectionsNotice />
+				{isFetchingHistory && <Note>Loading earlier messages…</Note>}
+				{atStart && <Note>Start of the conversation</Note>}
+				{showEmpty && <ChatEmptyState agentName={agentName} onSelectStarter={onSendStarter} />}
+				<ChatMessageList
+					shown={shown}
+					agentId={agentId}
+					agentTimezone={agentTimezone}
+					last={last}
+					busy={busy}
+					isStreaming={isStreaming}
+					queued={queued}
+					times={times}
+					answeredByLabel={answeredByLabel}
+					charged={charged}
+					onLoadOlder={onLoadOlder}
+					onRetry={onRetry}
+					speech={speech}
+					onApprovalResponse={onApprovalResponse}
+					getRunsForToolCall={getRunsForToolCall}
+				/>
+				{error && showError && (
+					<ChatErrorAlert
+						agentName={agentName}
+						errorText={errorText}
+						rawMessage={error.message}
+						onRetry={onRetry}
+					/>
+				)}
+				{busy && (isRecovering || awaitingOutput(last)) && (
+					<Shimmer className="text-sm" duration={1.5}>
+						{shimmerText}
+					</Shimmer>
+				)}
+			</ConversationContent>
+			<ConversationScrollButton />
+		</Conversation>
+	)
+}
+
+export function Chat({
+	orgId,
+	agentName,
+	agentTimezone,
+	userId,
+}: {
+	orgId: string
+	agentName: string
+	agentTimezone?: string
+	userId: string
+}) {
+	const hare = useHareAgent()
+	const { agent, agentId } = hare
+	const {
+		messages,
+		sendMessage,
+		regenerate,
+		status,
+		error,
+		addToolApprovalResponse,
+		isStreaming,
+		isServerStreaming,
+		isRecovering,
+		isToolContinuation,
+		clearError,
+	} = useAgentChat({ agent })
+	const connection = useConnectionStatus()
+	const connected = connection === 'connected'
+	const errorMessage = error?.message
+	const socketReplaced = useSocketErrorTracker(agent, connection, errorMessage)
 
 	const busy = chatBusy({
 		status,
@@ -310,6 +1074,7 @@ export function Chat({
 		lastClearedError.current = error
 		clearError()
 	}, [clearError, error, errorVisibility.clearError])
+
 	const queued = useQueuedMessageIds(agent)
 	const toolEvents = useAgentToolEvents({ agent })
 	const getRunsForToolCall = useCallback(
@@ -318,103 +1083,19 @@ export function Chat({
 	)
 	const settings = useHareSettings()
 	const models = settings?.models ?? []
-	// The unsent message survives a reload, per member and agent: people can share a browser.
-	const draftKey = `hare:draft:${userId}:${agentId}`
-	const [input, setInput, clearInput] = useLocalStorage(draftKey, '')
-	const inputRef = useRef(input)
-	useEffect(() => {
-		inputRef.current = input
-	}, [input])
-	useEffect(
-		() =>
-			registerDraftFlush(() => {
-				if (inputRef.current) localStorage.setItem(draftKey, JSON.stringify(inputRef.current))
-				else localStorage.removeItem(draftKey)
-			}),
-		[draftKey],
-	)
+	const { input, setInput, clearInput } = useChatDraft(userId, agentId)
 	const conversation = useRef<StickToBottomContext>(null)
-	const keepOffset = useRef<number | null>(null)
-
-	// Hydrate recent messages from IndexedDB while the WebSocket connects or when offline.
-	const threadCacheKey = `${userId}:${agentId}`
-	const [cachedEntry, setCachedEntry] = useState<{
-		key: string
-		thread: CachedChatThread | null
-	} | null>(null)
-	const cachedThread = cachedEntry?.key === threadCacheKey ? cachedEntry.thread : null
-	useEffect(() => {
-		let active = true
-		void loadCachedChatThread(userId, agentId).then((thread) => {
-			if (active) setCachedEntry({ key: threadCacheKey, thread })
-		})
-		return () => {
-			active = false
-		}
-	}, [agentId, threadCacheKey, userId])
-
-	const activeMessages = messages.length > 0 ? messages : (cachedThread?.messages ?? [])
-
-	// Messages after the newest summary are verbatim; older ones come from the pager, keyed by the
-	// window's start so a compaction that moves it pages again from there.
-	const recent = recentWindow(activeMessages)
-	const windowStart = messages.length > 0 ? recent[0]?.id : undefined
-	const history = useInfiniteQuery({
-		queryKey: ['hare-chat', agentId, 'getHistoryPage', windowStart],
-		queryFn: ({ pageParam }) => agent.stub.getHistoryPage({ before: pageParam, limit: PAGE_SIZE }),
-		initialPageParam: windowStart,
-		getNextPageParam: (page) => page.nextBefore ?? undefined,
-		enabled: false,
+	const { recent, shown, times, isFetchingHistory, atStart, loadOlder } = useChatThreadHistory({
+		userId,
+		agentId,
+		agent,
+		messages,
+		connected,
+		busy,
+		conversation,
 	})
-	const older = history.data?.pages.flatMap((page) => page.messages).reverse() ?? []
-	const atStart = history.data !== undefined && !history.hasNextPage
-	const shown = shownMessages(activeMessages, recent, older)
 
-	// After prepending a page, keep the reader where they were.
-	useLayoutEffect(() => {
-		const el = conversation.current?.scrollRef.current
-		if (!el || keepOffset.current === null || !history.data) return
-		el.scrollTop = el.scrollHeight - keepOffset.current
-		keepOffset.current = null
-	}, [history.data])
-
-	async function loadOlder() {
-		if (!connected || !windowStart || history.isFetching || atStart) return
-		const el = conversation.current?.scrollRef.current
-		if (el) keepOffset.current = el.scrollHeight - el.scrollTop
-		const result = await history.fetchNextPage({ cancelRefetch: false })
-		if (result.isError) keepOffset.current = null
-	}
-
-	// Reaching the top of the thread pages older messages in.
-	const onReachTop = useEffectEvent(() => void loadOlder())
-	useEffect(() => {
-		const el = conversation.current?.scrollRef.current
-		if (!el) return
-		const onScroll = () => {
-			if (el.scrollTop === 0) onReachTop()
-		}
-		el.addEventListener('scroll', onScroll, { passive: true })
-		return () => el.removeEventListener('scroll', onScroll)
-	}, [])
-
-	// Queued messages are drawn after the reply in progress; that reply is still the turn's last message.
 	const last = shown.filter((m) => !queued.has(m.id)).at(-1)
-	const liveTimes = useMessageTimes(messages.length > 0 ? shown : [], busy)
-	const times = useMemo(
-		() => (cachedThread ? { ...cachedThread.times, ...liveTimes } : liveTimes),
-		[cachedThread, liveTimes],
-	)
-
-	// Persist settled recent messages + timestamps to IndexedDB for instant cold-start hydration.
-	useEffect(() => {
-		if (busy || messages.length === 0) return
-		const timer = setTimeout(() => {
-			void saveCachedChatThread(userId, agentId, { messages, times })
-		}, 500)
-		return () => clearTimeout(timer)
-	}, [agentId, busy, messages, times, userId])
-	// Refetched each time a turn ends (always stale), so the newest reply's cost and model show at once.
 	const { data: turns } = useQuery({
 		...callQuery(hare, 'getTurns', 1),
 		enabled: !busy,
@@ -424,8 +1105,7 @@ export function Chat({
 	const charged = turns?.[0]?.costMicroUsd
 	const modelLabel = (id: string) => models.find((m) => m.id === id)?.label ?? id
 	const activeModelId = answeredBy ?? settings?.agent?.model
-	const activeModel = models.find((m) => m.id === activeModelId)
-	const contextWindow = activeModel?.contextWindow ?? null
+	const contextWindow = models.find((m) => m.id === activeModelId)?.contextWindow ?? null
 	const estimatedTokens = estimateContextTokens(recent)
 	const queuedMessages = shown.filter((m) => queued.has(m.id))
 	const cancelQueued = useMutation({
@@ -438,87 +1118,18 @@ export function Chat({
 	const retry = () => void regenerate()
 	const stop = () => void agent.stub.stopReply()
 
-	// Active `/slug` skills for slash-command autocomplete; refreshed when a turn finishes so
-	// skills authored or archived by the agent mid-chat show up immediately.
-	const skillsQuery = useQuery(agentSkillsQuery(orgId ?? '', agentId, 'active'))
-	const activeSkills = skillsQuery.data?.skills ?? []
-	const wasBusy = useRef(busy)
-	useEffect(() => {
-		if (wasBusy.current && !busy && orgId) {
-			void queryClient.invalidateQueries({ queryKey: ['agents', orgId, agentId, 'skills'] })
-		}
-		wasBusy.current = busy
-	}, [agentId, busy, orgId, queryClient])
-	const [slashDismissedInput, setSlashDismissedInput] = useState<string | null>(null)
-	const [slashIndex, setSlashIndex] = useState(0)
-	const slashMenu =
-		slashDismissedInput === input ? null : filterSkillsForSlashQuery(activeSkills, input)
-	const slashMatches = slashMenu?.matches ?? []
-	const activeSlashIndex =
-		slashMatches.length > 0 ? Math.min(slashIndex, slashMatches.length - 1) : 0
-	const applySlashSkill = (slug: string) => {
-		setInput(`/${slug} `)
-		setSlashDismissedInput(null)
-		setSlashIndex(0)
-	}
-
+	const slash = useChatSlashMenu({ orgId, agentId, busy, input, setInput })
 	const speech = useReadAloud()
-	const [announcement, setAnnouncement] = useState('')
-	const announcementStateRef = useRef<ChatAnnouncementState>({
-		streamingReplyId: null,
-		shownError: undefined,
+	const announcement = useChatAnnouncements({
+		agentName,
+		isStreaming,
+		last,
+		visibleErrorText: errorVisibility.showError ? errorText : undefined,
 	})
-	const streamingReplyId = isStreaming && last?.role === 'assistant' ? last.id : null
-	const lastAssistantId = last?.role === 'assistant' ? last.id : null
-	const lastAssistantText = last?.role === 'assistant' ? messageText(last) : null
-	const visibleErrorText = errorVisibility.showError ? errorText : undefined
-	useEffect(() => {
-		const lastAssistantMessage =
-			lastAssistantId !== null && lastAssistantText !== null
-				? { id: lastAssistantId, text: lastAssistantText }
-				: null
-		const { announcement: nextAnnouncement, state } = deriveNextChatAnnouncement(
-			announcementStateRef.current,
-			{
-				streamingReplyId,
-				lastAssistantMessage,
-				shownError: visibleErrorText,
-				agentName,
-			},
-		)
-		announcementStateRef.current = state
-		if (nextAnnouncement) setAnnouncement(nextAnnouncement)
-	}, [agentName, lastAssistantId, lastAssistantText, streamingReplyId, visibleErrorText])
 	const [isUploading, setIsUploading] = useState(false)
-	const [isDraggingFiles, setIsDraggingFiles] = useState(false)
-	const dragDepthRef = useRef(0)
-
-	useEffect(() => {
-		const hasFiles = (event: DragEvent) =>
-			Array.from(event.dataTransfer?.types ?? []).includes('Files')
-		const onDragEnter = (event: DragEvent) => {
-			if (!hasFiles(event)) return
-			dragDepthRef.current += 1
-			setIsDraggingFiles(true)
-		}
-		const onDragLeave = (event: DragEvent) => {
-			if (!hasFiles(event)) return
-			dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
-			if (dragDepthRef.current === 0) setIsDraggingFiles(false)
-		}
-		const onDrop = () => {
-			dragDepthRef.current = 0
-			setIsDraggingFiles(false)
-		}
-		document.addEventListener('dragenter', onDragEnter)
-		document.addEventListener('dragleave', onDragLeave)
-		document.addEventListener('drop', onDrop)
-		return () => {
-			document.removeEventListener('dragenter', onDragEnter)
-			document.removeEventListener('dragleave', onDragLeave)
-			document.removeEventListener('drop', onDrop)
-		}
-	}, [])
+	const isDraggingFiles = useFileDragOverlay()
+	const showEmpty =
+		shown.length === 0 && connected && status === 'ready' && !busy && !errorVisibility.showError
 
 	return (
 		<div className="relative flex min-h-0 flex-1 flex-col">
@@ -526,167 +1137,42 @@ export function Chat({
 			<div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
 				{announcement}
 			</div>
-			{(connection === 'reconnecting' || connection === 'offline') && (
-				<div className="mx-auto w-full max-w-3xl px-4 pt-3">
-					<Alert>
-						{connection === 'reconnecting' ? <Spinner /> : <WifiOffIcon />}
-						<AlertTitle>
-							{connection === 'offline' ? 'You are offline' : 'Reconnecting…'}
-						</AlertTitle>
-						<AlertDescription>
-							{connection === 'offline'
-								? 'Showing your last messages. Reconnection will resume when you are back online.'
-								: 'Showing your last messages while reconnecting to the agent.'}
-						</AlertDescription>
-					</Alert>
-				</div>
-			)}
-			<Conversation contextRef={conversation} className="min-h-0">
-				<ConversationContent className="mx-auto w-full max-w-3xl px-4">
-					<McpConnectionsNotice />
-					{history.isFetching && <Note>Loading earlier messages…</Note>}
-					{atStart && <Note>Start of the conversation</Note>}
-					{shown.length === 0 &&
-						connected &&
-						status === 'ready' &&
-						!busy &&
-						!errorVisibility.showError && (
-							<Empty>
-								<EmptyHeader>
-									<EmptyMedia variant="icon">
-										<MessageSquareIcon />
-									</EmptyMedia>
-									<EmptyTitle>Start talking to {agentName}</EmptyTitle>
-									<EmptyDescription>Type a message below or pick a starter.</EmptyDescription>
-								</EmptyHeader>
-								<Suggestions className="w-full flex-wrap justify-center pt-2">
-									{STARTER_SUGGESTIONS.map((suggestion) => (
-										<Suggestion
-											key={suggestion}
-											suggestion={suggestion}
-											onClick={(text) => void sendMessage({ text })}
-										/>
-									))}
-								</Suggestions>
-							</Empty>
-						)}
-					{shown.map((message) =>
-						message.id.startsWith(SUMMARY_ID_PREFIX) ? (
-							<Note key={message.id}>
-								Earlier messages are summarized for the model.{' '}
-								<Button
-									variant="link"
-									size="xs"
-									className="h-auto p-0"
-									onClick={() => void loadOlder()}
-								>
-									Show them
-								</Button>
-							</Note>
-						) : (
-							<ChatMessage
-								key={message.id}
-								message={message}
-								conversationId={agentId}
-								streaming={isStreaming && message === last}
-								queued={queued.has(message.id)}
-								time={times[message.id]}
-								agentTimezone={agentTimezone}
-								answeredBy={
-									!busy && message === last && message.role === 'assistant' && answeredBy
-										? modelLabel(answeredBy)
-										: undefined
-								}
-								charged={
-									!busy && message === last && message.role === 'assistant' ? charged : undefined
-								}
-								onRetry={
-									!busy && message === last && message.role === 'assistant' ? retry : undefined
-								}
-								speech={
-									speech.supported && message.role === 'assistant'
-										? {
-												speaking: speech.speakingId === message.id,
-												onToggle: (text: string) => speech.toggle(message.id, text),
-											}
-										: undefined
-								}
-								onApprovalResponse={addToolApprovalResponse}
-								getRunsForToolCall={getRunsForToolCall}
-							/>
-						),
-					)}
-					{error && errorVisibility.showError && (
-						<Alert variant="destructive">
-							<TriangleAlertIcon />
-							<AlertTitle>{agentName} could not answer</AlertTitle>
-							<AlertDescription>
-								<p>{errorText}</p>
-								{error.message !== errorText && (
-									<Collapsible>
-										<CollapsibleTrigger asChild>
-											<Button size="xs" variant="link" className="px-0">
-												Details
-											</Button>
-										</CollapsibleTrigger>
-										<CollapsibleContent>
-											<p className="break-words">{error.message}</p>
-										</CollapsibleContent>
-									</Collapsible>
-								)}
-							</AlertDescription>
-							<AlertAction>
-								<Button size="xs" variant="outline" onClick={retry}>
-									Retry
-								</Button>
-							</AlertAction>
-						</Alert>
-					)}
-					{busy && (isRecovering || awaitingOutput(last)) && (
-						<Shimmer className="text-sm" duration={1.5}>
-							{isRecovering ? 'Recovering…' : last?.role === 'assistant' ? 'Working…' : 'Thinking…'}
-						</Shimmer>
-					)}
-				</ConversationContent>
-				<ConversationScrollButton />
-			</Conversation>
+			<ChatConnectionBanner connection={connection} />
+			<ChatConversationArea
+				conversation={conversation}
+				agentId={agentId}
+				agentName={agentName}
+				agentTimezone={agentTimezone}
+				shown={shown}
+				last={last}
+				busy={busy}
+				isStreaming={isStreaming}
+				isRecovering={isRecovering}
+				queued={queued}
+				times={times}
+				answeredByLabel={answeredBy ? modelLabel(answeredBy) : undefined}
+				charged={charged}
+				isFetchingHistory={isFetchingHistory}
+				atStart={atStart}
+				showEmpty={showEmpty}
+				error={error}
+				showError={errorVisibility.showError}
+				errorText={errorText}
+				onSendStarter={(text) => void sendMessage({ text })}
+				onLoadOlder={() => void loadOlder()}
+				onRetry={retry}
+				speech={speech}
+				onApprovalResponse={addToolApprovalResponse}
+				getRunsForToolCall={getRunsForToolCall}
+			/>
 			<ElicitationPrompts />
 			<PostTurnErrorsNotice />
 			<div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pb-4">
-				{queuedMessages.length > 0 && (
-					<Queue>
-						<QueueSection defaultOpen>
-							<QueueSectionTrigger>
-								<QueueSectionLabel
-									count={queuedMessages.length}
-									icon={<ClockIcon className="size-3.5" />}
-									label={queuedMessages.length === 1 ? 'queued message' : 'queued messages'}
-								/>
-							</QueueSectionTrigger>
-							<QueueSectionContent>
-								<QueueList>
-									{queuedMessages.map((qm) => (
-										<QueueItem key={qm.id}>
-											<div className="flex items-center gap-2">
-												<QueueItemIndicator />
-												<QueueItemContent>{messageText(qm) || 'Attachment'}</QueueItemContent>
-												<QueueItemActions>
-													<QueueItemAction
-														aria-label="Cancel queued message"
-														disabled={cancelQueued.isPending}
-														onClick={() => cancelQueued.mutate(qm.id)}
-													>
-														<XIcon className="size-3.5" />
-													</QueueItemAction>
-												</QueueItemActions>
-											</div>
-										</QueueItem>
-									))}
-								</QueueList>
-							</QueueSectionContent>
-						</QueueSection>
-					</Queue>
-				)}
+				<ChatQueuedMessages
+					queuedMessages={queuedMessages}
+					cancelling={cancelQueued.isPending}
+					onCancel={(id) => cancelQueued.mutate(id)}
+				/>
 				{speech.speakingId && (
 					<div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-1.5 text-xs">
 						<div className="flex min-w-0 items-center gap-2">
@@ -698,169 +1184,35 @@ export function Chat({
 						</Button>
 					</div>
 				)}
-				{slashMatches.length > 0 && (
-					<div
-						role="listbox"
-						aria-label="Saved skills"
-						className="overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-sm"
-					>
-						<div className="border-b px-3 py-1.5 text-muted-foreground text-xs">
-							Skills — type <span className="font-mono">/slug</span> or choose one
-						</div>
-						<ul className="max-h-48 overflow-y-auto py-1">
-							{slashMatches.map((skill, index) => (
-								<li key={skill.slug}>
-									<button
-										type="button"
-										role="option"
-										aria-selected={index === activeSlashIndex}
-										className={cn(
-											'flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-sm transition-colors',
-											index === activeSlashIndex
-												? 'bg-accent text-accent-foreground'
-												: 'hover:bg-accent/50',
-										)}
-										onMouseDown={(e) => {
-											e.preventDefault()
-											applySlashSkill(skill.slug)
-										}}
-									>
-										<span className="shrink-0 font-mono text-xs">{skill.command}</span>
-										<span className="shrink-0 font-medium text-xs">{skill.title}</span>
-										<span className="min-w-0 truncate text-muted-foreground text-xs">
-											{skill.description}
-										</span>
-									</button>
-								</li>
-							))}
-						</ul>
-					</div>
-				)}
-				<PromptInput
-					multiple
-					globalDrop
-					keepBlobUrls
-					accept={CHAT_FILE_ACCEPT}
-					maxFiles={MAX_ATTACHMENTS_PER_MESSAGE}
-					maxFileSize={MAX_ATTACHMENT_BYTES}
-					onError={(err) => toast.error(err.message)}
-					onSubmit={async ({ text, files }) => {
-						const trimmed = text.trim()
-						if ((!trimmed && files.length === 0) || isUploading) return
-						if (files.length === 0) {
-							// Sending stays open mid-reply: the agent queues the message behind it (L6).
-							void sendMessage({ text: trimmed })
-							clearInput()
-							return
-						}
-						setIsUploading(true)
-						try {
-							const uploaded = await Promise.all(
-								files.map((part) => uploadFilePart({ orgId, agentId, part })),
-							)
-							void sendMessage(trimmed ? { text: trimmed, files: uploaded } : { files: uploaded })
-							clearInput()
-						} catch (uploadError) {
-							toast.error(
-								uploadError instanceof Error ? uploadError.message : 'Could not upload attachment.',
-							)
-							// Rethrow so PromptInput keeps the staged attachments for retry.
-							throw uploadError
-						} finally {
-							setIsUploading(false)
-						}
-					}}
-				>
-					<ComposerAttachmentsHeader disabled={isUploading} />
-					<PromptInputTextarea
-						value={input}
-						onChange={(e) => {
-							setInput(e.target.value)
-							setSlashDismissedInput(null)
-							setSlashIndex(0)
-						}}
-						// Enter sends (or completes a partial `/slug`), Shift+Enter starts a new line, Esc closes picker or stops reply.
-						onKeyDown={(e) => {
-							if (slashMatches.length > 0) {
-								if (e.key === 'ArrowDown') {
-									e.preventDefault()
-									setSlashIndex((i) => (i + 1) % slashMatches.length)
-									return
-								}
-								if (e.key === 'ArrowUp') {
-									e.preventDefault()
-									setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length)
-									return
-								}
-								if (e.key === 'Escape') {
-									e.preventDefault()
-									setSlashDismissedInput(input)
-									return
-								}
-								const chosen = slashMatches[activeSlashIndex]
-								if (
-									chosen &&
-									(e.key === 'Tab' ||
-										(e.key === 'Enter' && !e.shiftKey && input.toLowerCase() !== `/${chosen.slug}`))
-								) {
-									e.preventDefault()
-									applySlashSkill(chosen.slug)
-									return
-								}
-							}
-							if (e.key === 'Escape' && busy) {
-								e.preventDefault()
-								stop()
-							}
-						}}
-						placeholder={`Message ${agentName}`}
-						aria-label="Message"
-					/>
-					<PromptInputFooter className="justify-between">
-						<PromptInputTools>
-							<ComposerAttachButton disabled={isUploading} />
-							<ThreadSearchTrigger agentName={agentName} disabled={!connected} />
-							{contextWindow !== null && contextWindow > 0 && (
-								<Context
-									usedTokens={estimatedTokens}
-									maxTokens={contextWindow}
-									modelLabel={modelLabel(activeModelId ?? '')}
-									costMicroUsd={charged}
-									compactAfterTokens={settings?.agent?.compaction?.compactAfterTokens ?? null}
-								>
-									<ContextTrigger />
-									<ContextContent>
-										<ContextContentHeader />
-										<ContextContentBody>
-											<ContextModelInfo />
-										</ContextContentBody>
-										<ContextContentFooter />
-									</ContextContent>
-								</Context>
-							)}
-						</PromptInputTools>
-						<div className="flex items-center gap-1">
-							<SpeechInput
-								size="icon-sm"
-								aria-label="Dictate message"
-								onTranscriptionChange={(transcript) =>
-									setInput((prev) => joinTranscript(prev, transcript))
-								}
-							/>
-							{busy && (
-								// Stops the reply in progress only; queued messages keep their turns.
-								<PromptInputButton onClick={stop}>
-									<SquareIcon /> Stop <Kbd className="hidden sm:inline-flex">Esc</Kbd>
-								</PromptInputButton>
-							)}
-							<ComposerSubmitButton
-								hasText={Boolean(input.trim())}
-								connected={connected}
-								uploading={isUploading}
-							/>
-						</div>
-					</PromptInputFooter>
-				</PromptInput>
+				<ChatSlashMenu
+					matches={slash.slashMatches}
+					activeIndex={slash.activeSlashIndex}
+					onSelect={slash.applySlashSkill}
+				/>
+				<ChatComposer
+					orgId={orgId}
+					agentId={agentId}
+					agentName={agentName}
+					input={input}
+					setInput={setInput}
+					clearInput={clearInput}
+					connected={connected}
+					busy={busy}
+					isUploading={isUploading}
+					setIsUploading={setIsUploading}
+					sendMessage={sendMessage}
+					stop={stop}
+					slashMatches={slash.slashMatches}
+					activeSlashIndex={slash.activeSlashIndex}
+					setSlashIndex={slash.setSlashIndex}
+					setSlashDismissedInput={slash.setSlashDismissedInput}
+					applySlashSkill={slash.applySlashSkill}
+					contextWindow={contextWindow}
+					estimatedTokens={estimatedTokens}
+					activeModelLabel={modelLabel(activeModelId ?? '')}
+					charged={charged}
+					compactAfterTokens={settings?.agent?.compaction?.compactAfterTokens ?? null}
+				/>
 			</div>
 		</div>
 	)
@@ -965,6 +1317,261 @@ function ComposerSubmitButton({
 	)
 }
 
+function ChatToolPartCard({
+	part,
+	onApprovalResponse,
+	getRunsForToolCall,
+}: {
+	part: Extract<UIMessage['parts'][number], { toolCallId: string }>
+	onApprovalResponse: (response: { id: string; approved: boolean }) => void
+	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
+}) {
+	const title = part.type === 'dynamic-tool' ? toolTitle(part.toolName) : toolTitle(part.type)
+	const approval = part.approval
+	const runs = getRunsForToolCall(part.toolCallId)
+	const code = codeRun(part)
+	const badge = toolBadgeState(part)
+	return (
+		<ToolCard
+			needsAttention={
+				part.state === 'approval-requested' || runs.some((r) => r.status === 'running')
+			}
+		>
+			{part.type === 'dynamic-tool' ? (
+				<ToolHeader type={part.type} state={badge} toolName={part.toolName} title={title} />
+			) : (
+				<ToolHeader type={part.type} state={badge} title={title} />
+			)}
+			{code?.status === 'paused' && <PausedCodeRun executionId={code.executionId} />}
+			<ToolContent>
+				<ToolInput input={part.input} />
+				{runs.map((run) => (
+					<SubAgentRunRow key={run.runId} run={run} />
+				))}
+				{approval && (
+					<Confirmation approval={approval} state={part.state}>
+						<ConfirmationTitle>
+							<ConfirmationRequest>Allow {title} to run?</ConfirmationRequest>
+							<ConfirmationAccepted>Approved</ConfirmationAccepted>
+							<ConfirmationRejected>Denied</ConfirmationRejected>
+						</ConfirmationTitle>
+						<ConfirmationActions>
+							<ConfirmationAction
+								variant="outline"
+								onClick={() => onApprovalResponse({ id: approval.id, approved: false })}
+							>
+								Deny
+							</ConfirmationAction>
+							<ConfirmationAction
+								variant="default"
+								onClick={() => onApprovalResponse({ id: approval.id, approved: true })}
+							>
+								Approve
+							</ConfirmationAction>
+						</ConfirmationActions>
+					</Confirmation>
+				)}
+				{code?.status !== 'paused' && (
+					<>
+						<ToolOutput output={part.output} errorText={part.errorText} />
+						<VaultedToolOutputControl output={part.output} />
+					</>
+				)}
+			</ToolContent>
+		</ToolCard>
+	)
+}
+
+function ChatActivityBlock({
+	messageId,
+	totalParts,
+	entries,
+	streaming,
+	onApprovalResponse,
+	getRunsForToolCall,
+}: {
+	messageId: string
+	totalParts: number
+	entries: Extract<ReturnType<typeof groupMessageParts>[number], { kind: 'activity' }>['entries']
+	streaming: boolean
+	onApprovalResponse: (response: { id: string; approved: boolean }) => void
+	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
+}) {
+	const reasoningCount = entries.filter((e) => isReasoningUIPart(e.part)).length
+	const toolCount = entries.filter((e) => isToolUIPart(e.part)).length
+	const hasRunning = entries.some(
+		(e) =>
+			(isReasoningUIPart(e.part) && streaming && e.index === totalParts - 1) ||
+			(isToolUIPart(e.part) &&
+				getRunsForToolCall(e.part.toolCallId).some((r) => r.status === 'running')),
+	)
+	const summaryParts = [
+		reasoningCount > 0 ? (hasRunning ? 'Thinking' : 'Reasoning') : null,
+		toolCount > 0 ? `${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}` : null,
+	].filter(Boolean)
+	const headerLabel = summaryParts.join(' · ') || 'Activity'
+	return (
+		<ChainOfThought defaultOpen={hasRunning}>
+			<ChainOfThoughtHeader>{headerLabel}</ChainOfThoughtHeader>
+			<ChainOfThoughtContent>
+				{entries.map(({ part, index }) => {
+					const key = `${messageId}-${index}`
+					if (isReasoningUIPart(part)) {
+						return (
+							<Reasoning key={key} isStreaming={streaming && index === totalParts - 1}>
+								<ReasoningTrigger />
+								<ReasoningContent>{part.text}</ReasoningContent>
+							</Reasoning>
+						)
+					}
+					if (isToolUIPart(part)) {
+						return (
+							<ChainOfThoughtStep
+								key={key}
+								icon={WrenchIcon}
+								label={
+									<ChatToolPartCard
+										part={part}
+										onApprovalResponse={onApprovalResponse}
+										getRunsForToolCall={getRunsForToolCall}
+									/>
+								}
+								status={
+									part.state === 'output-available' || part.state === 'output-error'
+										? 'complete'
+										: 'active'
+								}
+							/>
+						)
+					}
+					if (part.type === 'data-agent-progress') {
+						const data = (
+							part as { data?: { message?: string; phase?: string; fraction?: number } }
+						).data
+						const text =
+							[
+								data?.phase,
+								data?.message,
+								typeof data?.fraction === 'number'
+									? `${Math.round(data.fraction * 100)}%`
+									: undefined,
+							]
+								.filter(Boolean)
+								.join(' · ') || 'Working…'
+						return <ChainOfThoughtStep key={key} label={text} status="active" />
+					}
+					return null
+				})}
+			</ChainOfThoughtContent>
+		</ChainOfThought>
+	)
+}
+
+function ChatMessageSources({
+	messageId,
+	sourceParts,
+}: {
+	messageId: string
+	sourceParts: ReadonlyArray<
+		Extract<UIMessage['parts'][number], { type: 'source-url' | 'source-document' }>
+	>
+}) {
+	if (sourceParts.length === 0) return null
+	return (
+		<div className="mt-2 space-y-2">
+			<div className="flex flex-wrap items-center gap-1">
+				{sourceParts.map((part) => {
+					const url = part.type === 'source-url' ? part.url : undefined
+					const title = part.title ?? url ?? 'Source'
+					if (!url) return null
+					return (
+						<InlineCitation key={`${messageId}-cite-${part.sourceId || url}`}>
+							<InlineCitationCard>
+								<InlineCitationCardTrigger sources={[url]} />
+								<InlineCitationCardBody>
+									<div className="p-3">
+										<InlineCitationSource title={title} url={url} />
+									</div>
+								</InlineCitationCardBody>
+							</InlineCitationCard>
+						</InlineCitation>
+					)
+				})}
+			</div>
+			<Sources className="mb-0">
+				<SourcesTrigger count={sourceParts.length} />
+				<SourcesContent>
+					{sourceParts.map((part) => {
+						const url = part.type === 'source-url' ? part.url : undefined
+						const title = part.title ?? url ?? 'Source'
+						return (
+							<Source
+								key={`${messageId}-source-${part.sourceId || url || title}`}
+								href={url}
+								title={title}
+							/>
+						)
+					})}
+				</SourcesContent>
+			</Sources>
+		</div>
+	)
+}
+
+function ChatMessageBlock({
+	block,
+	message,
+	streaming,
+	onApprovalResponse,
+	getRunsForToolCall,
+}: {
+	block: ReturnType<typeof groupMessageParts>[number]
+	message: UIMessage
+	streaming: boolean
+	onApprovalResponse: (response: { id: string; approved: boolean }) => void
+	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
+}) {
+	if (block.kind === 'activity') {
+		return (
+			<ChatActivityBlock
+				messageId={message.id}
+				totalParts={message.parts.length}
+				entries={block.entries}
+				streaming={streaming}
+				onApprovalResponse={onApprovalResponse}
+				getRunsForToolCall={getRunsForToolCall}
+			/>
+		)
+	}
+	if (block.kind === 'files') {
+		return (
+			<MessageFileAttachments
+				messageId={message.id}
+				entries={block.entries}
+				alignEnd={message.role === 'user'}
+			/>
+		)
+	}
+	const { part } = block.entry
+	if (part.type === 'text') {
+		return message.role === 'user' ? (
+			<p className="whitespace-pre-wrap break-words">{part.text}</p>
+		) : (
+			<MessageResponse>{part.text}</MessageResponse>
+		)
+	}
+	if (isToolUIPart(part)) {
+		return (
+			<ChatToolPartCard
+				part={part}
+				onApprovalResponse={onApprovalResponse}
+				getRunsForToolCall={getRunsForToolCall}
+			/>
+		)
+	}
+	return <p className="text-muted-foreground text-xs">Not shown here: {part.type}</p>
+}
+
 /** A turn: text, the model's reasoning, its tool calls, and a line for any part the chat does not know. */
 function ChatMessage({
 	message,
@@ -1014,208 +1621,20 @@ function ChatMessage({
 			: []
 	const displayBlocks = groupMessageParts(message)
 
-	const renderToolPart = (
-		part: Extract<UIMessage['parts'][number], { toolCallId: string }>,
-		key: string,
-	) => {
-		const title = part.type === 'dynamic-tool' ? toolTitle(part.toolName) : toolTitle(part.type)
-		const approval = part.approval
-		const runs = getRunsForToolCall(part.toolCallId)
-		const code = codeRun(part)
-		const badge = toolBadgeState(part)
-		return (
-			<ToolCard
-				key={key}
-				needsAttention={
-					part.state === 'approval-requested' || runs.some((r) => r.status === 'running')
-				}
-			>
-				{part.type === 'dynamic-tool' ? (
-					<ToolHeader type={part.type} state={badge} toolName={part.toolName} title={title} />
-				) : (
-					<ToolHeader type={part.type} state={badge} title={title} />
-				)}
-				{code?.status === 'paused' && <PausedCodeRun executionId={code.executionId} />}
-				<ToolContent>
-					<ToolInput input={part.input} />
-					{runs.map((run) => (
-						<SubAgentRunRow key={run.runId} run={run} />
-					))}
-					{approval && (
-						<Confirmation approval={approval} state={part.state}>
-							<ConfirmationTitle>
-								<ConfirmationRequest>Allow {title} to run?</ConfirmationRequest>
-								<ConfirmationAccepted>Approved</ConfirmationAccepted>
-								<ConfirmationRejected>Denied</ConfirmationRejected>
-							</ConfirmationTitle>
-							<ConfirmationActions>
-								<ConfirmationAction
-									variant="outline"
-									onClick={() => onApprovalResponse({ id: approval.id, approved: false })}
-								>
-									Deny
-								</ConfirmationAction>
-								<ConfirmationAction
-									variant="default"
-									onClick={() => onApprovalResponse({ id: approval.id, approved: true })}
-								>
-									Approve
-								</ConfirmationAction>
-							</ConfirmationActions>
-						</Confirmation>
-					)}
-					{code?.status !== 'paused' && (
-						<>
-							<ToolOutput output={part.output} errorText={part.errorText} />
-							<VaultedToolOutputControl output={part.output} />
-						</>
-					)}
-				</ToolContent>
-			</ToolCard>
-		)
-	}
-
 	return (
 		<Message from={message.role}>
 			<MessageContent>
-				{displayBlocks.map((block) => {
-					if (block.kind === 'activity') {
-						const reasoningCount = block.entries.filter((e) => isReasoningUIPart(e.part)).length
-						const toolCount = block.entries.filter((e) => isToolUIPart(e.part)).length
-						const hasRunning = block.entries.some(
-							(e) =>
-								(isReasoningUIPart(e.part) && streaming && e.index === message.parts.length - 1) ||
-								(isToolUIPart(e.part) &&
-									getRunsForToolCall(e.part.toolCallId).some((r) => r.status === 'running')),
-						)
-						const summaryParts = [
-							reasoningCount > 0 ? (hasRunning ? 'Thinking' : 'Reasoning') : null,
-							toolCount > 0 ? `${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}` : null,
-						].filter(Boolean)
-						const headerLabel = summaryParts.join(' · ') || 'Activity'
-						return (
-							<ChainOfThought key={block.id} defaultOpen={hasRunning}>
-								<ChainOfThoughtHeader>{headerLabel}</ChainOfThoughtHeader>
-								<ChainOfThoughtContent>
-									{block.entries.map(({ part, index }) => {
-										const key = `${message.id}-${index}`
-										if (isReasoningUIPart(part)) {
-											return (
-												<Reasoning
-													key={key}
-													isStreaming={streaming && index === message.parts.length - 1}
-												>
-													<ReasoningTrigger />
-													<ReasoningContent>{part.text}</ReasoningContent>
-												</Reasoning>
-											)
-										}
-										if (isToolUIPart(part)) {
-											return (
-												<ChainOfThoughtStep
-													key={key}
-													icon={WrenchIcon}
-													label={renderToolPart(part, key)}
-													status={
-														part.state === 'output-available' || part.state === 'output-error'
-															? 'complete'
-															: 'active'
-													}
-												/>
-											)
-										}
-										if (part.type === 'data-agent-progress') {
-											const data = (
-												part as { data?: { message?: string; phase?: string; fraction?: number } }
-											).data
-											const text =
-												[
-													data?.phase,
-													data?.message,
-													typeof data?.fraction === 'number'
-														? `${Math.round(data.fraction * 100)}%`
-														: undefined,
-												]
-													.filter(Boolean)
-													.join(' · ') || 'Working…'
-											return <ChainOfThoughtStep key={key} label={text} status="active" />
-										}
-										return null
-									})}
-								</ChainOfThoughtContent>
-							</ChainOfThought>
-						)
-					}
-
-					if (block.kind === 'files') {
-						return (
-							<MessageFileAttachments
-								key={block.id}
-								messageId={message.id}
-								entries={block.entries}
-								alignEnd={message.role === 'user'}
-							/>
-						)
-					}
-
-					const { part, index } = block.entry
-					const key = `${message.id}-${index}`
-					if (part.type === 'text') {
-						return message.role === 'user' ? (
-							<p key={key} className="whitespace-pre-wrap break-words">
-								{part.text}
-							</p>
-						) : (
-							<MessageResponse key={key}>{part.text}</MessageResponse>
-						)
-					}
-					if (isToolUIPart(part)) {
-						return renderToolPart(part, key)
-					}
-					return (
-						<p key={key} className="text-muted-foreground text-xs">
-							Not shown here: {part.type}
-						</p>
-					)
-				})}
-				{sourceParts.length > 0 && (
-					<div className="mt-2 space-y-2">
-						<div className="flex flex-wrap items-center gap-1">
-							{sourceParts.map((part, index) => {
-								const url = part.type === 'source-url' ? part.url : undefined
-								const title = part.title ?? url ?? 'Source'
-								if (!url) return null
-								return (
-									<InlineCitation key={`${message.id}-cite-${part.sourceId || index}`}>
-										<InlineCitationCard>
-											<InlineCitationCardTrigger sources={[url]} />
-											<InlineCitationCardBody>
-												<div className="p-3">
-													<InlineCitationSource title={title} url={url} />
-												</div>
-											</InlineCitationCardBody>
-										</InlineCitationCard>
-									</InlineCitation>
-								)
-							})}
-						</div>
-						<Sources className="mb-0">
-							<SourcesTrigger count={sourceParts.length} />
-							<SourcesContent>
-								{sourceParts.map((part, index) => {
-									const url = part.type === 'source-url' ? part.url : undefined
-									return (
-										<Source
-											key={`${message.id}-source-${part.sourceId || index}`}
-											href={url}
-											title={part.title ?? url ?? 'Source'}
-										/>
-									)
-								})}
-							</SourcesContent>
-						</Sources>
-					</div>
-				)}
+				{displayBlocks.map((block) => (
+					<ChatMessageBlock
+						key={block.kind === 'part' ? `${message.id}-${block.entry.index}` : block.id}
+						block={block}
+						message={message}
+						streaming={streaming}
+						onApprovalResponse={onApprovalResponse}
+						getRunsForToolCall={getRunsForToolCall}
+					/>
+				))}
+				<ChatMessageSources messageId={message.id} sourceParts={sourceParts} />
 			</MessageContent>
 			{queued && <QueuedNote messageId={message.id} />}
 			{!streaming && !queued && (

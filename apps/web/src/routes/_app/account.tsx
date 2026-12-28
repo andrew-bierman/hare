@@ -1,6 +1,5 @@
 import { createFileRoute, type ErrorComponentProps, useRouter } from '@tanstack/react-router'
 import { TriangleAlertIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
 import { LinkedAccounts } from '@/components/linked-accounts'
 import { StaleUpdateFallback } from '@/components/route-fallbacks'
 import { SiteHeader } from '@/components/site-header'
@@ -14,7 +13,6 @@ import {
 	EmptyTitle,
 } from '@/components/ui/empty'
 import { isStaleDeployError } from '@/lib/app-version'
-import { handleStaleDeployError } from '@/lib/app-version-client'
 import { getSignInConfig } from '@/lib/auth-config'
 
 export const Route = createFileRoute('/_app/account')({
@@ -46,19 +44,12 @@ function AccountPage() {
 
 function AccountError({ error, reset }: ErrorComponentProps) {
 	const router = useRouter()
-	const stale = isStaleDeployError(error)
-	const [reloadBlocked, setReloadBlocked] = useState(false)
 
-	useEffect(() => {
-		if (!stale) return
-		if (!handleStaleDeployError()) setReloadBlocked(true)
-	}, [stale])
-
-	if (stale) {
+	if (isStaleDeployError(error)) {
 		return (
 			<>
 				<SiteHeader title="Account" />
-				<StaleUpdateFallback blocked={reloadBlocked} />
+				<StaleUpdateFallback />
 			</>
 		)
 	}

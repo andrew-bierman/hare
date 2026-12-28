@@ -33,11 +33,12 @@ export const mcpCatalogQuery = (query: string, limit = 24) =>
 /** Picks a unique Hare-compatible MCP server name (`<= 32` chars) given already-configured names. */
 export function uniqueMcpServerName(suggested: string, taken: readonly string[]): string {
 	const base = suggested.slice(0, 32).replace(/-+$/, '') || 'mcp-server'
-	if (!taken.includes(base)) return base
+	const takenSet = new Set(taken)
+	if (!takenSet.has(base)) return base
 	for (let i = 2; i < 100; i += 1) {
 		const suffix = `-${i}`
 		const candidate = `${base.slice(0, 32 - suffix.length).replace(/-+$/, '')}${suffix}`
-		if (!taken.includes(candidate)) return candidate
+		if (!takenSet.has(candidate)) return candidate
 	}
 	return `${base.slice(0, 24)}-${Date.now().toString(36).slice(-7)}`
 }
