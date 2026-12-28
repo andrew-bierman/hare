@@ -444,6 +444,7 @@ private struct ChatThread: View {
 						.padding(.horizontal)
 				}
 				Composer(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
+					.environment(\.skillAutocompleteAgentID, agent.id)
 			}
 			.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 			.frame(maxWidth: .infinity)
@@ -562,12 +563,21 @@ private struct ChatAnnouncements: ViewModifier {
 private struct Composer: View {
 	@Bindable var session: ChatSession
 	let aiConsentAcknowledged: Bool
+	@Environment(AppModel.self) private var model
+	@Environment(\.skillAutocompleteAgentID) private var agentID: Agent.ID?
 	@FocusState private var isFocused: Bool
 	@State private var showsPhotoPicker = false
 	@State private var showsFileImporter = false
 	@State private var selectedPhotos: [PhotosPickerItem] = []
 	@State private var attachmentError: String?
 	@State private var isDropTargeted = false
+	@State private var skills: [AgentSkill] = []
+	@State private var isLoadingSkills = false
+	@State private var caretUTF16Offset = 0
+	@State private var slashMatch: SkillSlashMatch?
+	@State private var slashMatches: [AgentSkill] = []
+	@State private var slashIndex = 0
+	@State private var dismissedSlashInput: String?
 
 	private var canSend: Bool {
 		aiConsentAcknowledged && session.canSendDraft
@@ -581,8 +591,25 @@ private struct Composer: View {
 		aiConsentAcknowledged && !session.isUploadingAttachments && remainingAttachmentSlots > 0
 	}
 
+	private var activeSlashIndex: Int {
+		slashMatches.isEmpty ? 0 : min(slashIndex, slashMatches.count - 1)
+	}
+
+	private var activeSlashSkill: AgentSkill? {
+		guard slashMatches.indices.contains(activeSlashIndex) else { return nil }
+		return slashMatches[activeSlashIndex]
+	}
+
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
+			if !slashMatches.isEmpty {
+				SkillAutocompleteMenu(
+					skills: slashMatches,
+					activeIndex: activeSlashIndex,
+					onSelect: { applySlashSkill($0.slug) }
+				)
+				.accessibilityIdentifier("skillSlashMenu")
+			}
 			if !session.pendingAttachments.isEmpty {
 				PendingAttachmentStrip(
 					attachments: session.pendingAttachments,
@@ -617,14 +644,46 @@ private struct Composer: View {
 					.focused($isFocused)
 					.padding(.vertical, 6)
 					.padding(.leading, 2)
-					.onSubmit(send)
+					.onSubmit(submit)
 					.onKeyPress(keys: [.return], phases: .down) { press in
 						if press.modifiers.contains(.shift) {
 							return .ignored
 						}
+						if acceptSlashSkillOnReturn() {
+							return .handled
+						}
 						guard canSend else { return .handled }
 						send()
 						return .handled
+					}
+					.onKeyPress(keys: [.downArrow], phases: .down) { _ in
+						guard !slashMatches.isEmpty else { return .ignored }
+						slashIndex = (activeSlashIndex + 1) % slashMatches.count
+						return .handled
+					}
+					.onKeyPress(keys: [.upArrow], phases: .down) { _ in
+						guard !slashMatches.isEmpty else { return .ignored }
+						slashIndex = (activeSlashIndex - 1 + slashMatches.count) % slashMatches.count
+						return .handled
+					}
+					.onKeyPress(keys: [.tab], phases: .down) { _ in
+						guard let chosen = activeSlashSkill else { return .ignored }
+						applySlashSkill(chosen.slug)
+						return .handled
+					}
+					.onKeyPress(keys: [.escape], phases: .down) { _ in
+						guard !slashMatches.isEmpty else { return .ignored }
+						dismissSlashMenu()
+						return .handled
+					}
+					.onChange(of: session.draft) { previous, current in
+						dismissedSlashInput = nil
+						let hadMatch = slashMatch != nil
+						updateCaret(from: previous, to: current)
+						refreshMatches(resetIndex: true)
+						if slashMatch != nil, !hadMatch {
+							Task { await loadSkills() }
+						}
 					}
 
 				if session.isBusy {
@@ -714,11 +773,121 @@ private struct Composer: View {
 		} message: {
 			Text(attachmentError ?? "")
 		}
+		.task(id: agentID) {
+			caretUTF16Offset = session.draft.utf16.count
+			await loadSkills()
+		}
+		.onChange(of: session.isBusy) { wasBusy, isBusy in
+			if wasBusy, !isBusy {
+				Task { await loadSkills() }
+			}
+		}
+	}
+
+	private func submit() {
+		if acceptSlashSkillOnReturn() { return }
+		send()
 	}
 
 	private func send() {
 		guard canSend else { return }
 		Task { await session.send() }
+	}
+
+	private func acceptSlashSkillOnReturn() -> Bool {
+		guard let chosen = activeSlashSkill else { return false }
+		if session.draft.lowercased() == "/\(chosen.slug)" { return false }
+		applySlashSkill(chosen.slug)
+		return true
+	}
+
+	private func applySlashSkill(_ slug: String) {
+		guard let match = slashMatch else { return }
+		let replacement = "/\(slug) "
+		let updated = replacingUTF16Range(in: session.draft, range: match.range, with: replacement)
+		let caret = min(match.range.lowerBound + replacement.utf16.count, updated.utf16.count)
+		session.draft = updated
+		caretUTF16Offset = caret
+		dismissedSlashInput = nil
+		slashIndex = 0
+		slashMatch = nil
+		slashMatches = []
+		isFocused = true
+	}
+
+	private func dismissSlashMenu() {
+		dismissedSlashInput = session.draft
+		slashMatch = nil
+		slashMatches = []
+	}
+
+	private func refreshMatches(resetIndex: Bool = false) {
+		guard dismissedSlashInput != session.draft else {
+			slashMatch = nil
+			slashMatches = []
+			return
+		}
+		guard let match = SkillSlashAutocomplete.match(in: session.draft, caretUTF16Offset: caretUTF16Offset) else {
+			slashMatch = nil
+			slashMatches = []
+			slashIndex = 0
+			return
+		}
+		let query = match.query
+		let matches = skills.filter { skill in
+			query.isEmpty
+				|| skill.slug.lowercased().contains(query)
+				|| skill.title.lowercased().contains(query)
+				|| skill.description.lowercased().contains(query)
+		}
+		slashMatch = match
+		slashMatches = matches
+		if resetIndex || slashIndex >= matches.count {
+			slashIndex = 0
+		}
+	}
+
+	private func updateCaret(from previous: String, to current: String) {
+		guard !current.isEmpty else {
+			caretUTF16Offset = 0
+			return
+		}
+		let oldUnits = Array(previous.utf16)
+		let newUnits = Array(current.utf16)
+		var prefix = 0
+		while prefix < oldUnits.count, prefix < newUnits.count, oldUnits[prefix] == newUnits[prefix] {
+			prefix += 1
+		}
+		var suffix = 0
+		while suffix < oldUnits.count - prefix, suffix < newUnits.count - prefix,
+			oldUnits[oldUnits.count - 1 - suffix] == newUnits[newUnits.count - 1 - suffix]
+		{
+			suffix += 1
+		}
+		caretUTF16Offset = prefix + (newUnits.count - prefix - suffix)
+	}
+
+	private func replacingUTF16Range(in text: String, range: Range<Int>, with replacement: String) -> String {
+		let length = text.utf16.count
+		let lowerOffset = min(max(range.lowerBound, 0), length)
+		let upperOffset = min(max(range.upperBound, lowerOffset), length)
+		let lower = String.Index(utf16Offset: lowerOffset, in: text)
+		let upper = String.Index(utf16Offset: upperOffset, in: text)
+		return text.replacingCharacters(in: lower..<upper, with: replacement)
+	}
+
+	@MainActor
+	private func loadSkills() async {
+		guard !isLoadingSkills, let orgID = model.selectedOrgID, let agentID else { return }
+		isLoadingSkills = true
+		defer { isLoadingSkills = false }
+		do {
+			let loaded = try await model.client.listAgentSkills(orgId: orgID, agentId: agentID)
+			skills = loaded.filter { $0.status == .active }
+		} catch {
+			// Skill suggestions are optional; keep the previous list when the fetch fails.
+		}
+		refreshMatches()
 	}
 
 	private func importPhotos(_ items: [PhotosPickerItem]) async {
