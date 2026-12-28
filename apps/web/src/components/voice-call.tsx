@@ -14,6 +14,7 @@ import {
 	useReducer,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from 'react'
 import { toast } from 'sonner'
 import {
@@ -27,7 +28,7 @@ import {
 	MicSelectorTrigger,
 	MicSelectorValue,
 } from '@/components/ai-elements/mic-selector'
-import { Persona, type PersonaState } from '@/components/ai-elements/persona'
+import { Persona } from '@/components/ai-elements/persona'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { connectToken } from '@/lib/connect'
@@ -50,6 +51,7 @@ import {
 	shouldGateVoiceMic,
 	type VoiceAgentStatus,
 	voiceInterruptThreshold,
+	voiceStatusToPersonaState,
 } from '@/lib/voice-call'
 
 const PROBLEM_TOAST = { id: 'call-problem', duration: Number.POSITIVE_INFINITY, closeButton: true }
@@ -95,10 +97,47 @@ export function useVoiceCall() {
 	return value
 }
 
+interface VoiceSnapshotStore {
+	getSnapshot: () => LiveVoiceSnapshot
+	subscribe: (listener: () => void) => () => void
+	set: (next: LiveVoiceSnapshot) => void
+}
+
+function createVoiceSnapshotStore(): VoiceSnapshotStore {
+	let current = IDLE_VOICE_SNAPSHOT
+	const listeners = new Set<() => void>()
+	return {
+		getSnapshot: () => current,
+		subscribe: (listener) => {
+			listeners.add(listener)
+			return () => {
+				listeners.delete(listener)
+			}
+		},
+		set: (next) => {
+			if (
+				current.status === next.status &&
+				current.isMuted === next.isMuted &&
+				current.interimTranscript === next.interimTranscript &&
+				current.connected === next.connected
+			) {
+				return
+			}
+			current = next
+			for (const listener of listeners) listener()
+		},
+	}
+}
+
 /** Mounted in `_app` so an active call survives route navigation across the app. */
 export function VoiceCallProvider({ children }: { children: ReactNode }) {
 	const [state, dispatch] = useReducer(callReducer, INITIAL_CALL_STATE)
-	const [voice, setVoice] = useState<LiveVoiceSnapshot>(IDLE_VOICE_SNAPSHOT)
+	const [snapshotStore] = useState(createVoiceSnapshotStore)
+	const voice = useSyncExternalStore(
+		snapshotStore.subscribe,
+		snapshotStore.getSnapshot,
+		snapshotStore.getSnapshot,
+	)
 	const [micDeviceId, setMicDeviceId] = useState<string | undefined>(undefined)
 	const micDeviceIdRef = useRef(micDeviceId)
 	const stateRef = useRef(state)
@@ -149,10 +188,10 @@ export function VoiceCallProvider({ children }: { children: ReactNode }) {
 		attemptRef.current++
 		controlsRef.current?.endCall()
 		controlsRef.current = null
-		setVoice(IDLE_VOICE_SNAPSHOT)
+		snapshotStore.set(IDLE_VOICE_SNAPSHOT)
 		toast.dismiss(PROBLEM_TOAST.id)
 		dispatch({ type: 'end' })
-	}, [])
+	}, [snapshotStore])
 
 	const toggleMute = useCallback(() => {
 		controlsRef.current?.toggleMute()
@@ -191,7 +230,7 @@ export function VoiceCallProvider({ children }: { children: ReactNode }) {
 					micDeviceId={micDeviceId}
 					dispatch={dispatch}
 					controlsRef={controlsRef}
-					onSnapshot={setVoice}
+					snapshotStore={snapshotStore}
 				/>
 			)}
 			{children}
@@ -206,7 +245,7 @@ function VoiceSocketBridge({
 	micDeviceId,
 	dispatch,
 	controlsRef,
-	onSnapshot,
+	snapshotStore,
 }: {
 	target: ActiveCallTarget
 	token: string
@@ -214,7 +253,7 @@ function VoiceSocketBridge({
 	micDeviceId: string | undefined
 	dispatch: React.Dispatch<CallEvent>
 	controlsRef: React.RefObject<VoiceControls | null>
-	onSnapshot: (snapshot: LiveVoiceSnapshot) => void
+	snapshotStore: VoiceSnapshotStore
 }) {
 	const started = useRef(false)
 	const allowBargeIn = target.allowBargeIn ?? false
@@ -280,13 +319,13 @@ function VoiceSocketBridge({
 	}, [controlsRef, voice.endCall, voice.toggleMute, interrupt])
 
 	useEffect(() => {
-		onSnapshot({
+		snapshotStore.set({
 			status: voice.status,
 			isMuted: voice.isMuted,
 			interimTranscript: voice.interimTranscript,
 			connected: voice.connected,
 		})
-	}, [onSnapshot, voice.status, voice.isMuted, voice.interimTranscript, voice.connected])
+	}, [snapshotStore, voice.status, voice.isMuted, voice.interimTranscript, voice.connected])
 
 	useEffect(() => {
 		if (phase !== 'connecting' || !voice.connected || started.current) return
@@ -335,7 +374,7 @@ function VoiceSocketBridge({
 		if (next.phase === 'error' || next.phase === 'dropped') {
 			voice.endCall()
 			started.current = false
-			onSnapshot(IDLE_VOICE_SNAPSHOT)
+			snapshotStore.set(IDLE_VOICE_SNAPSHOT)
 			if (next.error) toast.error(next.error, PROBLEM_TOAST)
 		}
 		dispatch({
@@ -354,7 +393,7 @@ function VoiceSocketBridge({
 		voice.error,
 		voice.endCall,
 		dispatch,
-		onSnapshot,
+		snapshotStore,
 	])
 
 	return null
@@ -370,27 +409,6 @@ function useCallElapsed(startedAt: number | null): string | null {
 	}, [startedAt])
 	if (startedAt === null) return null
 	return formatCallDuration(now - startedAt)
-}
-
-/** Maps a live voice call's phase and agent status to the corresponding Persona animation state. */
-export function voiceStatusToPersonaState(options: {
-	phase: CallState['phase']
-	status: VoiceAgentStatus
-	muted: boolean
-}): PersonaState {
-	switch (options.phase) {
-		case 'requesting-mic':
-		case 'connecting':
-			return 'thinking'
-		case 'in-call':
-			if (options.muted) return 'asleep'
-			return options.status
-		case 'idle':
-		case 'mic-denied':
-		case 'dropped':
-		case 'error':
-			return 'asleep'
-	}
 }
 
 /** Compact persistent bar shown across the app while a call is live outside its chat route. */

@@ -8,8 +8,27 @@ const UPDATE_TOAST_ID = 'hare-update'
 const VERSION_CHECK_INTERVAL_MS = 5 * 60_000
 
 const draftFlushers = new Set<() => void>()
+const reloadBlockedListeners = new Set<() => void>()
 let updatePending = false
 let toastShown = false
+let staleReloadBlocked = false
+
+export function subscribeStaleReloadBlocked(listener: () => void): () => void {
+	reloadBlockedListeners.add(listener)
+	return () => {
+		reloadBlockedListeners.delete(listener)
+	}
+}
+
+export function isStaleReloadBlocked(): boolean {
+	return staleReloadBlocked
+}
+
+function markStaleReloadBlocked(): void {
+	if (staleReloadBlocked) return
+	staleReloadBlocked = true
+	for (const listener of reloadBlockedListeners) listener()
+}
 
 /** Register a synchronous callback that persists an in-progress draft before reload/navigation. */
 export function registerDraftFlush(flush: () => void): () => void {
@@ -79,6 +98,7 @@ export function handleStaleDeployError(href?: string): boolean {
 		last = 0
 	}
 	if (!shouldReload(now, last)) {
+		markStaleReloadBlocked()
 		showUpdateToast()
 		return false
 	}

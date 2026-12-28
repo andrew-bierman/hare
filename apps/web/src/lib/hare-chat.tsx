@@ -11,7 +11,7 @@ import {
 	type SubAgentMcpStatus,
 } from '@hare/definition'
 import type { ToolOutputSlice } from '@hare/kit/browser'
-import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAgent } from 'agents/react'
 import type { UIMessage } from 'ai'
 import {
@@ -25,6 +25,7 @@ import {
 } from 'react'
 import { connectionStatus } from './chat-view'
 import { connectToken } from './connect'
+import { httpsUrl } from './hare-chat-helpers'
 
 /** The member's answer to an MCP server's prompt. */
 export interface ElicitationAnswer {
@@ -136,15 +137,6 @@ export interface ScheduledTaskRow {
 	nextRunAt: number | null
 	lastRunAt: number | null
 	lastError: string | null
-}
-
-/** The URL when it is https, else null; MCP sign-in URLs come from the server's own metadata. */
-export function httpsUrl(url: string | null) {
-	try {
-		return url && new URL(url).protocol === 'https:' ? url : null
-	} catch {
-		return null
-	}
 }
 
 type HareAgentSocket = ReturnType<typeof useAgent>
@@ -299,21 +291,6 @@ export function useHareAgent() {
 	const value = use(HareAgentContext)
 	if (!value) throw new Error('useHareAgent needs a HareAgentProvider')
 	return value
-}
-
-/** A callable as query options, keyed under the agent so a reconnect refetches them all. */
-export function callQuery<K extends keyof HareChatCallables>(
-	{ agent, agentId }: ReturnType<typeof useHareAgent>,
-	method: K,
-	...args: Parameters<HareChatCallables[K]>
-) {
-	const run = agent.stub[method] as (
-		...a: Parameters<HareChatCallables[K]>
-	) => Promise<Awaited<ReturnType<HareChatCallables[K]>>>
-	return queryOptions({
-		queryKey: ['hare-chat', agentId, method, ...args] as const,
-		queryFn: () => run(...args),
-	})
 }
 
 /** The agent's settings: the models offered and the active definition. */

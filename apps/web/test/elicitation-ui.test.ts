@@ -2,12 +2,8 @@ import type { ElicitationPrompt } from '@hare/definition'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import {
-	draftContent,
-	ElicitationPromptView,
-	elicitationsFromFrame,
-	initialDraft,
-} from '../src/components/elicitation-prompts'
+import { ElicitationPromptView } from '../src/components/elicitation-prompts'
+import { draftContent, elicitationsFromFrame, initialDraft } from '../src/lib/elicitation-ui'
 
 const render = (prompt: ElicitationPrompt) =>
 	renderToStaticMarkup(createElement(ElicitationPromptView, { prompt, onAnswer: () => {} }))

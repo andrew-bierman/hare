@@ -471,3 +471,24 @@ export function createBrowserVoiceAudioInput(
 
 	return input
 }
+
+/** Maps a live voice call's phase and agent status to the corresponding Persona animation state. */
+export function voiceStatusToPersonaState(options: {
+	phase: CallState['phase']
+	status: VoiceAgentStatus
+	muted: boolean
+}): 'idle' | 'listening' | 'thinking' | 'speaking' | 'asleep' {
+	switch (options.phase) {
+		case 'requesting-mic':
+		case 'connecting':
+			return 'thinking'
+		case 'in-call':
+			if (options.muted) return 'asleep'
+			return options.status
+		case 'idle':
+		case 'mic-denied':
+		case 'dropped':
+		case 'error':
+			return 'asleep'
+	}
+}

@@ -34,12 +34,7 @@ import {
 } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import {
-	CallStatusBar,
-	useVoiceCall,
-	VoiceCall,
-	voiceStatusToPersonaState,
-} from '@/components/voice-call'
+import { CallStatusBar, useVoiceCall, VoiceCall } from '@/components/voice-call'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSetAgentPaused } from '@/lib/agent-pause'
 import { agentsQuery } from '@/lib/agent-queries'
@@ -48,7 +43,7 @@ import { agentDefinitionQuery } from '@/lib/agent-settings'
 import { isStaleDeployError } from '@/lib/app-version'
 import type { ConnectionStatus } from '@/lib/chat-view'
 import { HareAgentProvider, useConnectionStatus } from '@/lib/hare-chat'
-import { isCallLive } from '@/lib/voice-call'
+import { isCallLive, voiceStatusToPersonaState } from '@/lib/voice-call'
 
 // Not under /agents/: hare-web passes that prefix to hare-agents (src/server.ts).
 export const Route = createFileRoute('/_app/chat/$agentId')({

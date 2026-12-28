@@ -96,3 +96,16 @@ export function providerOptionsFieldErrors(providerOptions: unknown): Record<str
 	}
 	return fields
 }
+
+/** Applies one entry's blur: trims it, or rejects (removes) it when blank after trimming. */
+export function blurStopSequenceEntry(
+	entries: readonly string[],
+	index: number,
+	raw: string,
+): string[] {
+	const normalized = normalizeStopSequences([raw])
+	const next = [...entries]
+	if (normalized.length === 0) next.splice(index, 1)
+	else next[index] = normalized[0]
+	return next
+}

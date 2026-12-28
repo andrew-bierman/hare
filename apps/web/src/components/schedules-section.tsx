@@ -21,16 +21,12 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
-import { callQuery, HareAgentProvider, type ScheduledTaskRow, useHareAgent } from '@/lib/hare-chat'
+import { HareAgentProvider, type ScheduledTaskRow, useHareAgent } from '@/lib/hare-chat'
+import { callQuery } from '@/lib/hare-chat-helpers'
+import { workflowChange } from '@/lib/schedules-ui'
 
 /** The picker's value for no workflow; workflow names cannot contain underscores. */
 const CHAT_REPLY = '__chat__'
-
-/** The `workflow` part of a create or update call: nothing unless the choice differs from the saved task. */
-export function workflowChange(options: { chosen: string | null; saved?: string | null }) {
-	const { chosen, saved = null } = options
-	return chosen === saved ? {} : { workflow: chosen }
-}
 
 export function SchedulesSection({
 	agentId,

@@ -10,6 +10,7 @@ import {
 	MAX_CONTEXT_BLOCKS,
 	nextContextBlock,
 } from '@/lib/context-blocks'
+import { useListKeys } from '@/lib/list-keys'
 import type { RenderAdvancedGroup, SettingsForm } from './settings-form'
 
 export function MemorySection({
@@ -49,6 +50,7 @@ export function BlocksSection({
 	disabled: boolean
 	compact: boolean
 }) {
+	const rowKeys = useListKeys(form.state.values.blocks.length)
 	return (
 		<SettingsSection
 			title="Context blocks"
@@ -68,7 +70,7 @@ export function BlocksSection({
 				{(field) => (
 					<FieldGroup>
 						{field.state.value.map((block, i) => (
-							<Card key={i} size="sm">
+							<Card key={rowKeys.keyAt(i)} size="sm">
 								<CardHeader>
 									<CardTitle>Block {i + 1}</CardTitle>
 									<CardAction>
@@ -78,7 +80,10 @@ export function BlocksSection({
 											size="icon"
 											disabled={disabled}
 											aria-label={`Remove block ${block.label || i + 1}`}
-											onClick={() => field.removeValue(i)}
+											onClick={() => {
+												rowKeys.removeAt(i)
+												field.removeValue(i)
+											}}
 										>
 											<Trash2Icon />
 										</Button>
@@ -133,7 +138,10 @@ export function BlocksSection({
 								type="button"
 								variant="outline"
 								disabled={disabled || field.state.value.length >= MAX_CONTEXT_BLOCKS}
-								onClick={() => field.pushValue(nextContextBlock(field.state.value))}
+								onClick={() => {
+									rowKeys.append()
+									field.pushValue(nextContextBlock(field.state.value))
+								}}
 							>
 								<PlusIcon />
 								Add block

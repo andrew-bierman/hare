@@ -26,21 +26,10 @@ import {
 	type memberActions,
 	membersQuery,
 	removeMemberRequest,
+	roleLabel,
 	setMemberRoleRequest,
 } from '@/lib/member-queries'
 import { useHareDb } from '@/lib/db'
-
-/** Org roles as people read them. Better Auth's `admin` org role is shown as Manager so it isn't
- * confused with the hare platform super admin. */
-export function roleLabel(role: string) {
-	return role === 'owner'
-		? 'Owner'
-		: role === 'admin'
-			? 'Manager'
-			: role === 'member'
-				? 'Member'
-				: role
-}
 
 const ROLE_MEANING: Record<OrgRole, string> = {
 	owner: 'Owners can do everything, including removing other owners.',

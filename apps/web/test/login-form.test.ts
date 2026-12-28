@@ -1,13 +1,9 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import {
-	LoginForm,
-	type LoginFormProps,
-	signInWithSocial,
-	socialSignInOptions,
-} from '../src/components/login-form'
+import { LoginForm, type LoginFormProps } from '../src/components/login-form'
 import type { authClient } from '../src/lib/auth-client'
+import { signInWithSocial, socialSignInOptions } from '../src/lib/social-sign-in'
 
 vi.mock('@tanstack/react-router', () => ({
 	useNavigate: () => vi.fn(),

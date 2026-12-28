@@ -3,11 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import {
-	AddMcpServer,
-	McpTransportSelectView,
-	newMcpServer,
-} from '../src/components/agent-settings/mcp-section'
+import { AddMcpServer, McpTransportSelectView } from '../src/components/agent-settings/mcp-section'
+import { newMcpServer } from '../src/lib/mcp-section'
 import {
 	McpHeaderSecretControl,
 	McpHeaderSecretControlView,

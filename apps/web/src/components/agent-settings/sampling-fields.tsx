@@ -8,10 +8,10 @@ import { Input } from '@/components/ui/input'
 import {
 	ANTHROPIC_THINKING_BUDGET_MAX,
 	ANTHROPIC_THINKING_BUDGET_MIN,
+	blurStopSequenceEntry,
 	GOOGLE_THINKING_BUDGET_MAX,
 	GOOGLE_THINKING_BUDGET_MIN,
 	MAX_STOP_SEQUENCES,
-	normalizeStopSequences,
 	OPENAI_TEXT_VERBOSITY_LEVELS,
 	PROVIDER_OPTIONS_FIELD_NAME,
 	PROVIDER_OPTIONS_HINT,
@@ -20,6 +20,7 @@ import {
 	STOP_SEQUENCES_HINT,
 	stopSequenceProblem,
 } from '@/lib/agent-sampling'
+import { useListKeys } from '@/lib/list-keys'
 
 export interface StopSequencesFieldViewProps {
 	idPrefix: string
@@ -27,19 +28,6 @@ export interface StopSequencesFieldViewProps {
 	disabled?: boolean
 	errors?: Array<{ message?: string }>
 	onChange: (next: string[]) => void
-}
-
-/** Applies one entry's blur: trims it, or rejects (removes) it when blank after trimming. */
-export function blurStopSequenceEntry(
-	entries: readonly string[],
-	index: number,
-	raw: string,
-): string[] {
-	const normalized = normalizeStopSequences([raw])
-	const next = [...entries]
-	if (normalized.length === 0) next.splice(index, 1)
-	else next[index] = normalized[0]
-	return next
 }
 
 /** Presentational Stop sequences control, exported so its rendered markup can be tested without a form. */
@@ -50,6 +38,7 @@ export function StopSequencesFieldView({
 	errors,
 	onChange,
 }: StopSequencesFieldViewProps) {
+	const rowKeys = useListKeys(value.length)
 	const problems = value.map((sequence) => stopSequenceProblem(sequence))
 
 	function replaceEntry(index: number, next: string) {
@@ -59,11 +48,13 @@ export function StopSequencesFieldView({
 	}
 
 	function removeEntry(index: number) {
+		rowKeys.removeAt(index)
 		onChange(value.filter((_, i) => i !== index))
 	}
 
 	function blurEntry(index: number, raw: string) {
 		const next = blurStopSequenceEntry(value, index, raw)
+		if (next.length < value.length) rowKeys.removeAt(index)
 		const changed = next.length !== value.length || next.some((entry, i) => entry !== value[i])
 		if (changed) onChange(next)
 	}
@@ -78,7 +69,7 @@ export function StopSequencesFieldView({
 				const problem = problems[i]
 				const id = `${idPrefix}-${i}`
 				return (
-					<Field key={i} data-invalid={!!problem}>
+					<Field key={rowKeys.keyAt(i)} data-invalid={!!problem}>
 						<FieldLabel htmlFor={id} className="sr-only">
 							Stop sequence {i + 1}
 						</FieldLabel>
@@ -116,7 +107,10 @@ export function StopSequencesFieldView({
 					type="button"
 					variant="outline"
 					disabled={disabled || value.length >= MAX_STOP_SEQUENCES}
-					onClick={() => onChange([...value, ''])}
+					onClick={() => {
+						rowKeys.append()
+						onChange([...value, ''])
+					}}
 				>
 					<PlusIcon />
 					Add stop sequence

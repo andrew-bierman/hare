@@ -1,11 +1,6 @@
 // The questions a connected MCP server is waiting on (`elicitation/create`): a form, or a page to open.
 // The agent sends the whole waiting list on every change; answers go back over the same socket.
-import {
-	ELICITATION_FRAME,
-	type ElicitationField,
-	type ElicitationPrompt,
-	type ElicitationValue,
-} from '@hare/definition'
+import type { ElicitationField, ElicitationPrompt } from '@hare/definition'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { MessageCircleQuestionIcon } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
@@ -14,51 +9,9 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { callQuery, type ElicitationAnswer, httpsUrl, useHareAgent } from '@/lib/hare-chat'
-
-/** What a form's controls hold, by field key: inputs give strings, checkboxes the rest. */
-export type Draft = Record<string, string | boolean | string[]>
-
-export function initialDraft(fields: ElicitationField[]): Draft {
-	return Object.fromEntries(
-		fields.flatMap((field) => {
-			if (field.default === undefined) return []
-			if (typeof field.default === 'number') return [[field.key, String(field.default)]]
-			if (field.type === 'text' && field.format === 'date-time') {
-				return [[field.key, localDateTime(field.default as string)]]
-			}
-			return [[field.key, field.default]]
-		}),
-	)
-}
-
-/** A time as the `datetime-local` input holds it, so a default is shown before it is sent. */
-function localDateTime(value: string) {
-	const time = new Date(value)
-	return new Date(time.getTime() - time.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
-}
-
-/** The answer to send: untouched or emptied inputs are left out, numbers and times converted. */
-export function draftContent(fields: ElicitationField[], draft: Draft) {
-	const content: Record<string, ElicitationValue> = {}
-	for (const field of fields) {
-		const value = draft[field.key]
-		if (field.type === 'boolean') {
-			if (value !== undefined || field.required) content[field.key] = value === true
-		} else if (field.type === 'multiselect') {
-			const chosen = Array.isArray(value) ? value : []
-			if (chosen.length > 0 || field.required) content[field.key] = chosen
-		} else if (typeof value === 'string' && value !== '') {
-			if (field.type === 'number' || field.type === 'integer') content[field.key] = Number(value)
-			else if (field.type === 'text' && field.format === 'date-time') {
-				// The picker gives local time without a zone.
-				const time = new Date(value)
-				content[field.key] = Number.isNaN(time.getTime()) ? value : time.toISOString()
-			} else content[field.key] = value
-		}
-	}
-	return content
-}
+import { type Draft, draftContent, elicitationsFromFrame, initialDraft } from '@/lib/elicitation-ui'
+import { type ElicitationAnswer, useHareAgent } from '@/lib/hare-chat'
+import { callQuery, httpsUrl } from '@/lib/hare-chat-helpers'
 
 const INPUT_TYPES = { email: 'email', uri: 'url', date: 'date', 'date-time': 'datetime-local' }
 
@@ -281,6 +234,11 @@ export function ElicitationPrompts() {
 	const answer = useMutation({
 		mutationFn: ({ id, ...reply }: ElicitationAnswer & { id: string }) =>
 			agent.stub.answerElicitation(id, reply),
+		onSuccess: () => {
+			void queryClient.invalidateQueries({
+				queryKey: ['hare-chat', hare.agentId, 'getElicitations'],
+			})
+		},
 		onError: (error) => toast.error(error.message),
 	})
 	if (!data?.length) return null
@@ -296,17 +254,4 @@ export function ElicitationPrompts() {
 			))}
 		</div>
 	)
-}
-
-/** The waiting list a socket message carries, or null when it is some other frame. */
-export function elicitationsFromFrame(data: unknown): ElicitationPrompt[] | null {
-	if (typeof data !== 'string' || !data.includes(ELICITATION_FRAME)) return null
-	try {
-		const frame = JSON.parse(data) as { type?: unknown; pending?: unknown }
-		return frame.type === ELICITATION_FRAME && Array.isArray(frame.pending)
-			? (frame.pending as ElicitationPrompt[])
-			: null
-	} catch {
-		return null
-	}
 }

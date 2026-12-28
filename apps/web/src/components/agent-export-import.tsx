@@ -16,7 +16,12 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { agentsQuery } from '@/lib/agent-queries'
-import { exportAgentQuery, importAgentRequest, previewImportRequest } from '@/lib/export-import'
+import {
+	exportAgentQuery,
+	importAgentRequest,
+	loadImportPreview,
+	previewImportRequest,
+} from '@/lib/export-import'
 
 type Preview = {
 	definition: unknown
@@ -86,34 +91,6 @@ export function ExportAgentButton({
 			Export
 		</Button>
 	)
-}
-
-export async function loadImportPreview<TPreview>(options: {
-	readText: () => Promise<string>
-	requestPreview: (definition: unknown) => Promise<TPreview>
-	isCurrent: () => boolean
-}): Promise<
-	{ ok: true; parsed: unknown; preview: TPreview } | { ok: false; message: string } | null
-> {
-	let json: unknown
-	try {
-		const text = await options.readText()
-		if (!options.isCurrent()) return null
-		json = JSON.parse(text)
-	} catch {
-		return options.isCurrent() ? { ok: false, message: 'That file is not valid JSON.' } : null
-	}
-	try {
-		const preview = await options.requestPreview(json)
-		if (!options.isCurrent()) return null
-		return { ok: true, parsed: json, preview }
-	} catch (error) {
-		if (!options.isCurrent()) return null
-		return {
-			ok: false,
-			message: error instanceof Error ? error.message : 'Could not preview import.',
-		}
-	}
 }
 
 function formatImportNotice(notice: Preview['notices'][number]): string {

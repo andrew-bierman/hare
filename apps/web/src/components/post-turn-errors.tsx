@@ -6,7 +6,8 @@ import { LocalDateTime } from '@/components/local-time'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { callQuery, type PostTurnErrorRow, useHareAgent } from '@/lib/hare-chat'
+import { type PostTurnErrorRow, useHareAgent } from '@/lib/hare-chat'
+import { callQuery } from '@/lib/hare-chat-helpers'
 import {
 	mergePostTurnErrors,
 	postTurnErrorFromFrame,

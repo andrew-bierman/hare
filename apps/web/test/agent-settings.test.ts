@@ -16,36 +16,20 @@ import { FormApi } from '@tanstack/react-form'
 import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { AddMcpServer, McpTransportSelectView } from '../src/components/agent-settings/mcp-section'
 import {
-	AddMcpServer,
-	MCP_TRANSPORT_HINT,
-	MCP_TRANSPORT_OPTIONS,
-	MCP_CONNECT_TIMEOUT_FIELD,
-	McpTransportSelectView,
-	mcpServerFieldPath,
-	newMcpServer,
-} from '../src/components/agent-settings/mcp-section'
-import {
-	blurStopSequenceEntry,
 	ProviderOptionsFieldView,
 	StopSequencesFieldView,
 } from '../src/components/agent-settings/sampling-fields'
-import { TOOL_GROUPS } from '../src/components/agent-settings/tools-section'
 import { BrowserEngineField } from '../src/components/browser-engine-field'
-import { Select, SelectItem } from '../src/components/ui/select'
 import { SwitchFieldView } from '../src/components/settings-fields'
 import { AdvancedGroup } from '../src/components/settings-groups'
-import {
-	ADVANCED_GROUPS,
-	type AdvancedGroupId,
-	customizedCount,
-	locateProblems,
-	SETTINGS_TABS,
-} from '../src/lib/settings-groups'
+import { Select, SelectItem } from '../src/components/ui/select'
 import { LOOP_FIELDS, MEDIA_EVICTION_FIELD } from '../src/lib/agent-loop-settings'
 import {
 	ANTHROPIC_THINKING_BUDGET_MAX,
 	ANTHROPIC_THINKING_BUDGET_MIN,
+	blurStopSequenceEntry,
 	GOOGLE_THINKING_BUDGET_MAX,
 	GOOGLE_THINKING_BUDGET_MIN,
 	MAX_STOP_SEQUENCES,
@@ -61,6 +45,21 @@ import {
 	stopSequenceProblem,
 	stopSequencesFieldErrors,
 } from '../src/lib/agent-sampling'
+import { TOOL_GROUPS } from '../src/lib/agent-tools'
+import {
+	MCP_CONNECT_TIMEOUT_FIELD,
+	MCP_TRANSPORT_HINT,
+	MCP_TRANSPORT_OPTIONS,
+	mcpServerFieldPath,
+	newMcpServer,
+} from '../src/lib/mcp-section'
+import {
+	ADVANCED_GROUPS,
+	type AdvancedGroupId,
+	customizedCount,
+	locateProblems,
+	SETTINGS_TABS,
+} from '../src/lib/settings-groups'
 import { validateAgentDefinition } from '../src/lib/agent-settings-validation'
 import { scaledNumberInput } from '../src/lib/settings-number'
 

@@ -15,23 +15,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { authClient } from '@/lib/auth-client'
 import { clearOfflineCache } from '@/lib/db'
-
-export type SocialSignInProvider = 'github' | 'apple'
-
-export function socialSignInOptions(provider: SocialSignInProvider) {
-	return {
-		provider,
-		callbackURL: '/',
-		errorCallbackURL: '/sign-in',
-	}
-}
-
-export async function signInWithSocial(
-	provider: SocialSignInProvider,
-	client: Pick<typeof authClient, 'signIn'> = authClient,
-) {
-	return client.signIn.social(socialSignInOptions(provider))
-}
+import { signInWithSocial, type SocialSignInProvider } from '@/lib/social-sign-in'
 
 export interface LoginFormProps extends React.ComponentProps<'div'> {
 	error?: string

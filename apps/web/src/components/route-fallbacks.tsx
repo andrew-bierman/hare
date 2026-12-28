@@ -1,6 +1,6 @@
 import { type ErrorComponentProps, Link, useRouter } from '@tanstack/react-router'
 import { FileQuestionIcon, TriangleAlertIcon } from 'lucide-react'
-import { Component, type ReactNode, useEffect, useState } from 'react'
+import { Component, type ReactNode, useEffect, useSyncExternalStore } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -13,7 +13,12 @@ import {
 } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
 import { isStaleDeployError } from '@/lib/app-version'
-import { handleStaleDeployError, reloadApp } from '@/lib/app-version-client'
+import {
+	handleStaleDeployError,
+	isStaleReloadBlocked,
+	reloadApp,
+	subscribeStaleReloadBlocked,
+} from '@/lib/app-version-client'
 
 export function NotFoundPage() {
 	return (
@@ -83,10 +88,14 @@ export function ErrorPage({ error, reset }: ErrorComponentProps) {
 }
 
 export function StaleUpdateFallback() {
-	const [blocked, setBlocked] = useState(false)
+	const blocked = useSyncExternalStore(
+		subscribeStaleReloadBlocked,
+		isStaleReloadBlocked,
+		() => false,
+	)
 
 	useEffect(() => {
-		if (!handleStaleDeployError()) setBlocked(true)
+		handleStaleDeployError()
 	}, [])
 
 	return (

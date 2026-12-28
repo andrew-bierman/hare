@@ -4,7 +4,7 @@ import {
 	mcpNoticeRows,
 	mcpNoticeSignature,
 	subAgentMcpRefetchInterval,
-} from '../src/components/mcp-connections'
+} from '../src/lib/mcp-connections-ui'
 
 const server = (name: string, state: McpServerStatus['state']): McpServerStatus => ({
 	name,
