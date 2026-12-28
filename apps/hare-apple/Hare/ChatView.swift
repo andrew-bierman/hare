@@ -182,7 +182,9 @@ private struct ChatThread: View {
 		let shown = session.shown
 		let latestID = session.latestID
 		let failedID = session.failedMessageID
-		Group {
+		// Concrete container so `.safeAreaInset` (Composer), `.toolbar`, and `.sheet` stay
+		// attached to a stable host view when `shown` transitions between empty and populated.
+		ZStack {
 			if shown.isEmpty {
 				Color.clear
 					.frame(maxWidth: .infinity, maxHeight: .infinity)
