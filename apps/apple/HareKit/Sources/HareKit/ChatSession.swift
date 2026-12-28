@@ -546,6 +546,39 @@ public final class ChatSession {
 		persistCache()
 	}
 
+	// MARK: - Scheduled Tasks
+
+	/// Lists the recurring prompts saved on this agent instance (`listScheduledTasks` RPC).
+	public func listScheduledTasks() async throws -> [ScheduledTask] {
+		let result = try await call("listScheduledTasks")
+		guard let rows = result.array else {
+			throw ChatError.call("The agent returned an invalid scheduled task list.")
+		}
+		return try rows.map { try Self.decode(ScheduledTask.self, from: $0) }
+	}
+
+	/// Creates a recurring prompt for this agent instance (`createScheduledTask` RPC).
+	public func createScheduledTask(_ input: CreateScheduledTaskInput) async throws -> ScheduledTask {
+		let result = try await call("createScheduledTask", [try Self.jsonArgument(input)])
+		return try Self.decode(ScheduledTask.self, from: result)
+	}
+
+	/// Edits, pauses or resumes a scheduled task (`updateScheduledTask` RPC).
+	public func updateScheduledTask(_ input: UpdateScheduledTaskInput) async throws -> ScheduledTask {
+		let result = try await call("updateScheduledTask", [try Self.jsonArgument(input)])
+		return try Self.decode(ScheduledTask.self, from: result)
+	}
+
+	/// Deletes a scheduled task (`deleteScheduledTask` RPC), returning true once the agent confirms it.
+	@discardableResult
+	public func deleteScheduledTask(id: String) async throws -> Bool {
+		let result = try await call("deleteScheduledTask", [["id": .string(id)]])
+		guard result["deleted"]?.bool == true else {
+			throw ChatError.call("The agent did not confirm deleting the scheduled task.")
+		}
+		return true
+	}
+
 	private func loadTimes() async {
 		let ids = shown.map(\.id).filter { times[$0] == nil }
 		guard !ids.isEmpty, let result = try? await call("getMessageTimes", [.array(ids.map { .string($0) })]).object else { return }
@@ -733,5 +766,10 @@ public final class ChatSession {
 
 	nonisolated static func decode<T: Decodable>(_ type: T.Type, from value: JSONValue) throws -> T {
 		try JSONDecoder().decode(type, from: JSONEncoder().encode(value))
+	}
+
+	/// Encodes an RPC argument into the `JSONValue` shape `call` sends.
+	private nonisolated static func jsonArgument<T: Encodable>(_ value: T) throws -> JSONValue {
+		try decode(JSONValue.self, from: JSONEncoder().encode(value))
 	}
 }

@@ -20,6 +20,7 @@ struct AgentSettingsView: View {
 	@State private var showsMcpCatalog = false
 	@State private var showsSkills = false
 	@State private var showsWorkflows = false
+	@State private var showsScheduledTasks = false
 	@State private var confirmsDiscard = false
 	@State private var showsSaveError = false
 	@State private var isPaused = false
@@ -131,6 +132,22 @@ struct AgentSettingsView: View {
 					)
 				}
 			}
+			.sheet(isPresented: $showsScheduledTasks) {
+				if let model {
+					ScheduledTasksSheet(
+						agent: agent,
+						session: session,
+						enabled: model.draft["schedules"]?["enabled"]?.bool ?? true,
+						canEdit: app.selectedOrg?.role == .owner,
+						defaultTimezone: model.draft["timezone"]?.string ?? agent.timezone,
+						maxPerAgent: model.draft["schedules"]?["maxPerAgent"]?.number.map { Int($0) }
+							?? 10,
+						minIntervalMinutes: model.draft["schedules"]?["minIntervalMinutes"]?.number
+							.map { Int($0) } ?? 5,
+						workflows: model.draft["workflows"]?.array?.compactMap { $0["name"]?.string } ?? []
+					)
+				}
+			}
 		}
 		.task(id: agent.id) {
 			isPaused = agent.status == .suspended
@@ -160,6 +177,9 @@ struct AgentSettingsView: View {
 		Menu("More", systemImage: "ellipsis.circle") {
 			Button("Workflows", systemImage: "point.3.connected.trianglepath.dotted") { showsWorkflows = true }
 			Button("Skills", systemImage: "sparkles") { showsSkills = true }
+			if model != nil {
+				Button("Scheduled Tasks", systemImage: "calendar.badge.clock") { showsScheduledTasks = true }
+			}
 			Button("Your Memory", systemImage: "brain") { showsMemory = true }
 			if session?.mcpServers.isEmpty == false {
 				Button("MCP Apps", systemImage: "powerplug") { showsConnectedApps = true }
