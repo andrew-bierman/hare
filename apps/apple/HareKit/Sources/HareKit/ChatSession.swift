@@ -67,6 +67,19 @@ public final class ChatSession {
 	public private(set) var mcpServers: [McpServerStatus] = []
 	/// The servers this member has to sign in to, retry or fix before the agent can use them.
 	public var mcpServersNeedingAction: [McpServerStatus] { mcpServers.filter(\.needsAction) }
+	/// Each sub-agent's MCP servers as its own instance sees them (`getSubAgentMcpStatus`). A sub-agent's
+	/// sign-in is broadcast only to its own socket, so this list is refreshed rather than broadcast.
+	public private(set) var subAgentMcpServers: [SubAgentMcpStatus] = []
+	/// Every server needing the member, this agent's and each sub-agent's, for the toolbar count.
+	public var mcpServersNeedingActionCount: Int {
+		mcpServersNeedingAction.count + subAgentMcpServers.reduce(0) { $0 + $1.serversNeedingAction.count }
+	}
+	/// Whether any sub-agent server is still working toward a state a refresh could settle.
+	public var hasUnfinishedSubAgentMcpServers: Bool {
+		subAgentMcpServers.contains { agent in
+			agent.servers.contains { $0.state != .ready && $0.state != .rejected }
+		}
+	}
 	/// MCP server elicitation prompts waiting for this member's answer (`getElicitations` and `hare_elicitations`).
 	public private(set) var elicitations: [ElicitationPrompt] = []
 	/// Uploads one staged attachment for this agent thread before the chat message is sent.
@@ -90,6 +103,8 @@ public final class ChatSession {
 	}
 
 	public static let pageSize = 50
+	/// How often sub-agent MCP servers are reread while one is unfinished; their sign-in completes on their own socket.
+	public nonisolated static let subAgentMcpRefreshInterval: Duration = .seconds(5)
 	/// Id prefix of the summary message a compaction shows in place of older messages.
 	public nonisolated static let summaryPrefix = "compaction_"
 
@@ -204,6 +219,7 @@ public final class ChatSession {
 				defer { heartbeat.cancel() }
 				try await socket.send(resumeRequest())
 				Task { await refreshMcpServers() }
+				Task { await refreshSubAgentMcpServers() }
 				Task { await refreshElicitations() }
 				try await withTaskCancellationHandler {
 					while true {
@@ -432,6 +448,27 @@ public final class ChatSession {
 		persistCache()
 	}
 
+	/// Connects one of a sub-agent's MCP servers on that sub-agent's own instance, or returns its sign-in
+	/// URL while it awaits OAuth. The sub-agent's row is updated in place and returned.
+	@discardableResult
+	public func connectSubAgentMcpServer(agentId: String, name: String) async throws -> McpServerStatus {
+		let result = try await call("connectSubAgentMcpServer", [.string(agentId), .string(name)])
+		let next = Self.sanitized(try Self.decode(McpServerStatus.self, from: result))
+		if let agentIndex = subAgentMcpServers.firstIndex(where: { $0.agentId == agentId }) {
+			let agent = subAgentMcpServers[agentIndex]
+			var servers = agent.servers
+			if let index = servers.firstIndex(where: { $0.name == next.name }) {
+				servers[index] = next
+			} else {
+				servers.append(next)
+			}
+			subAgentMcpServers[agentIndex] = SubAgentMcpStatus(
+				agentId: agent.agentId, agentName: agent.agentName, servers: servers
+			)
+		}
+		return next
+	}
+
 	/// Withdraws a queued message; false once its turn has started.
 	@discardableResult
 	public func cancelQueued(_ messageID: String) async throws -> Bool {
@@ -544,6 +581,14 @@ public final class ChatSession {
 		guard let result = try? await call("getMcpStatus"), let rows = result.array else { return }
 		mcpServers = rows.compactMap { try? Self.decode(McpServerStatus.self, from: $0) }.map { Self.sanitized($0) }
 		persistCache()
+	}
+
+	/// Rereads each sub-agent's MCP servers. Unlike this agent's servers, a sub-agent's sign-in completion
+	/// is broadcast only to that sub-agent's sockets, so callers poll this while any server is unfinished.
+	public func refreshSubAgentMcpServers() async {
+		guard let result = try? await call("getSubAgentMcpStatus"), let rows = result.array else { return }
+		subAgentMcpServers = rows.compactMap { try? Self.decode(SubAgentMcpStatus.self, from: $0) }
+			.map { Self.sanitized($0) }
 	}
 
 	// MARK: - Scheduled Tasks
@@ -672,9 +717,11 @@ public final class ChatSession {
 		}
 	}
 
-	/// The URL when it is https, else nil: sign-in URLs come from the server's own metadata.
+	/// The URL when it is https with a host, else nil: sign-in URLs come from the server's own metadata.
 	private static func httpsURL(_ raw: String?) -> String? {
-		guard let raw, let url = URL(string: raw), url.scheme?.lowercased() == "https" else { return nil }
+		guard let raw, let url = URL(string: raw), url.scheme?.lowercased() == "https",
+			let host = url.host(), !host.isEmpty
+		else { return nil }
 		return raw
 	}
 
@@ -683,6 +730,14 @@ public final class ChatSession {
 		McpServerStatus(
 			name: status.name, url: status.url, state: status.state,
 			authUrl: httpsURL(status.authUrl), error: status.error
+		)
+	}
+
+	/// Drops any non-https sign-in URL from every server a sub-agent reports.
+	private static func sanitized(_ status: SubAgentMcpStatus) -> SubAgentMcpStatus {
+		SubAgentMcpStatus(
+			agentId: status.agentId, agentName: status.agentName,
+			servers: status.servers.map { Self.sanitized($0) }
 		)
 	}
 

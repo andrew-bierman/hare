@@ -160,7 +160,7 @@ private struct ChatThread: View {
 	private var agentName: String { agent.name }
 
 	private var connectedAppsTitle: String {
-		let count = session.mcpServersNeedingAction.count
+		let count = session.mcpServersNeedingActionCount
 		return count == 1 ? "1 Connected App Needs You" : "\(count) Connected Apps Need You"
 	}
 
@@ -451,6 +451,12 @@ private struct ChatThread: View {
 			.background(.bar)
 		}
 		.onDisappear { speechReader.stop() }
+		.task(id: session.hasUnfinishedSubAgentMcpServers) {
+			guard session.hasUnfinishedSubAgentMcpServers else { return }
+			while (try? await Task.sleep(for: ChatSession.subAgentMcpRefreshInterval)) != nil {
+				await session.refreshSubAgentMcpServers()
+			}
+		}
 		.modifier(ChatAnnouncements(session: session, agentName: agentName))
 		.environment(session)
 		.sheet(isPresented: $showsConnectedApps) {
@@ -491,7 +497,7 @@ private struct ChatThread: View {
 				}
 				.duoVisibilityPriority(.high)
 			}
-			if !session.mcpServersNeedingAction.isEmpty {
+			if session.mcpServersNeedingActionCount > 0 {
 				ToolbarItem {
 					Button(connectedAppsTitle, systemImage: "powerplug") { showsConnectedApps = true }
 						.help(connectedAppsTitle)

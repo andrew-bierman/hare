@@ -4,13 +4,13 @@ import SwiftUI
 
 /// This member's connection to each of the agent's MCP servers, opened from the chat toolbar and the settings
 /// menu. Ready servers can be restarted, failed ones retried, and servers awaiting sign-in opened in the browser;
-/// refused URLs only say why.
+/// refused URLs only say why. Servers a sub-agent needs the member to connect are listed under its name.
 struct ConnectedAppsView: View {
 	let session: ChatSession
 	@Environment(\.dismiss) private var dismiss
 	@Environment(\.openURL) private var openURL
 	@State private var busyServer: String?
-	/// Why the last restart or retry failed.
+	/// Why the last restart, retry or connect failed.
 	@State private var connectError: String?
 	/// The measured list width; rows reflow into two columns on wide displays but stay one column on compact
 	/// width and at accessibility Dynamic Type sizes.
@@ -20,13 +20,51 @@ struct ConnectedAppsView: View {
 		@Environment(\.horizontalSizeClass) private var sizeClass
 	#endif
 
+	private struct SubAgentRef {
+		let id: String
+		let name: String
+	}
+
+	private struct SubAgentConnection: Identifiable {
+		let agentId: String
+		let agentName: String
+		let server: McpServerStatus
+		var id: String { "\(agentId):\(server.name)" }
+	}
+
+	private var subAgentRows: [SubAgentConnection] {
+		session.subAgentMcpServers.flatMap { agent in
+			agent.serversNeedingAction.map { server in
+				SubAgentConnection(agentId: agent.agentId, agentName: agent.agentName, server: server)
+			}
+		}
+	}
+
 	var body: some View {
 		NavigationStack {
 			List {
-				Section {
-					serverRows
-				} footer: {
-					Text("MCP Apps are the agent's connected MCP servers. It can use their tools once each is connected.")
+				if !session.mcpServers.isEmpty {
+					Section {
+						laidOutRows(session.mcpServers) { server in
+							row(for: server, subAgent: nil)
+						}
+					} footer: {
+						Text("MCP Apps are the agent's connected MCP servers. It can use their tools once each is connected.")
+					}
+				}
+				ForEach(session.subAgentMcpServers.filter { !$0.serversNeedingAction.isEmpty }) { agent in
+					Section {
+						laidOutRows(connections(for: agent)) { connection in
+							row(
+								for: connection.server,
+								subAgent: SubAgentRef(id: connection.agentId, name: connection.agentName)
+							)
+						}
+					} header: {
+						Text(agent.agentName)
+					} footer: {
+						Text("MCP Apps \(agent.agentName) needs you to connect. The sign-in is kept by \(agent.agentName).")
+					}
 				}
 				if let connectError {
 					Section {
@@ -44,7 +82,7 @@ struct ConnectedAppsView: View {
 				}
 			}
 			.overlay {
-				if session.mcpServers.isEmpty {
+				if session.mcpServers.isEmpty && subAgentRows.isEmpty {
 					ContentUnavailableView(
 						"No MCP Apps", systemImage: "powerplug",
 						description: Text("Add MCP servers in this agent's settings.")
@@ -63,15 +101,27 @@ struct ConnectedAppsView: View {
 			// Lone dismissal button in a sheet: horizontal chrome costs less width than a vertical bar.
 			.duoDisablesVerticalToolbar()
 		}
+		.task {
+			await session.refreshSubAgentMcpServers()
+		}
 		#if os(macOS)
 			// A list has no height of its own in a Mac sheet.
 			.frame(minWidth: 420, minHeight: 320)
 		#endif
 	}
 
+	private func connections(for agent: SubAgentMcpStatus) -> [SubAgentConnection] {
+		agent.serversNeedingAction.map { server in
+			SubAgentConnection(agentId: agent.agentId, agentName: agent.agentName, server: server)
+		}
+	}
+
 	/// The compact list rows, or a two-column grid when the measured width and width class have room for both.
 	@ViewBuilder
-	private var serverRows: some View {
+	private func laidOutRows<Row: Identifiable, Content: View>(
+		_ rows: [Row],
+		@ViewBuilder content: @escaping (Row) -> Content
+	) -> some View {
 		// 280pt minimum leaves room for the list's row insets once two columns are laid out inside it.
 		let metrics = makeLayoutMetrics(
 			width: listWidth, widthClass: widthClass, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
@@ -84,14 +134,14 @@ struct ConnectedAppsView: View {
 				alignment: .leading,
 				spacing: metrics.spacing
 			) {
-				ForEach(session.mcpServers) { server in
-					row(for: server)
+				ForEach(rows) { row in
+					content(row)
 				}
 			}
 			.frame(maxWidth: metrics.contentWidth, alignment: .leading)
 		} else {
-			ForEach(session.mcpServers) { server in
-				row(for: server)
+			ForEach(rows) { row in
+				content(row)
 			}
 		}
 	}
@@ -104,60 +154,105 @@ struct ConnectedAppsView: View {
 		return .regular
 	}
 
-	private func row(for server: McpServerStatus) -> some View {
+	private func row(for server: McpServerStatus, subAgent: SubAgentRef?) -> some View {
 		HStack {
 			VStack(alignment: .leading) {
 				Text(server.name)
 				Text(server.stateText)
 					.font(.caption)
 					.foregroundStyle(.secondary)
-					.accessibilityIdentifier("mcpServer.\(server.name).state")
+					.accessibilityIdentifier(identifier("state", server: server, subAgent: subAgent))
 			}
 			Spacer()
-			control(for: server)
+			control(for: server, subAgent: subAgent)
 				.buttonStyle(.bordered)
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
 	}
 
 	@ViewBuilder
-	private func control(for server: McpServerStatus) -> some View {
+	private func control(for server: McpServerStatus, subAgent: SubAgentRef?) -> some View {
 		switch server.state {
 		case .authenticating:
 			Button("Connect") {
-				if let url = server.signInURL { openURL(url) }
+				if let subAgent {
+					connectAndOpen(server, subAgent: subAgent)
+				} else if let url = server.signInURL {
+					openURL(url)
+				}
 			}
-			.disabled(server.signInURL == nil)
-			.accessibilityLabel("Connect \(server.name)")
-			.accessibilityIdentifier("mcpServer.\(server.name).connect")
+			.disabled(subAgent == nil ? server.signInURL == nil : busyServer != nil)
+			.accessibilityLabel("Connect \(accessibleName(for: server, subAgent: subAgent))")
+			.accessibilityIdentifier(identifier("connect", server: server, subAgent: subAgent))
 		case .failed:
-			Button("Retry") { reconnect(server) }
+			Button("Retry") { reconnect(server, subAgent: subAgent) }
 				.disabled(busyServer != nil)
-				.accessibilityLabel("Retry \(server.name)")
-				.accessibilityIdentifier("mcpServer.\(server.name).retry")
+				.accessibilityLabel("Retry \(accessibleName(for: server, subAgent: subAgent))")
+				.accessibilityIdentifier(identifier("retry", server: server, subAgent: subAgent))
 		case .connected, .ready, .connecting, .discovering:
-			Button("Restart") { reconnect(server) }
+			Button("Restart") { reconnect(server, subAgent: subAgent) }
 				.disabled(busyServer != nil)
-				.accessibilityLabel("Restart \(server.name)")
-				.accessibilityIdentifier("mcpServer.\(server.name).restart")
+				.accessibilityLabel("Restart \(accessibleName(for: server, subAgent: subAgent))")
+				.accessibilityIdentifier(identifier("restart", server: server, subAgent: subAgent))
 		case .rejected:
 			EmptyView()
 		}
 	}
 
-	private func reconnect(_ server: McpServerStatus) {
+	private func accessibleName(for server: McpServerStatus, subAgent: SubAgentRef?) -> String {
+		if let subAgent { return "\(server.name) for \(subAgent.name)" }
+		return server.name
+	}
+
+	private func identifier(_ action: String, server: McpServerStatus, subAgent: SubAgentRef?) -> String {
+		if let subAgent {
+			return "mcpServer.subAgent.\(subAgent.id).\(server.name).\(action)"
+		}
+		return "mcpServer.\(server.name).\(action)"
+	}
+
+	private func busyKey(for server: McpServerStatus, subAgent: SubAgentRef?) -> String {
+		if let subAgent { return "\(subAgent.id):\(server.name)" }
+		return server.name
+	}
+
+	/// Calls the sub-agent's connect RPC and opens the sign-in URL the answer carries.
+	private func connectAndOpen(_ server: McpServerStatus, subAgent: SubAgentRef) {
 		guard busyServer == nil else { return }
-		busyServer = server.name
+		busyServer = busyKey(for: server, subAgent: subAgent)
 		Task {
 			defer { busyServer = nil }
 			do {
-				try await session.connectMcpServer(name: server.name)
+				let next = try await session.connectSubAgentMcpServer(agentId: subAgent.id, name: server.name)
 				connectError = nil
+				if let url = next.signInURL { openURL(url) }
 			} catch {
-				let message = "\(server.name): \(error.localizedDescription)"
-				connectError = message
-				AccessibilityNotification.Announcement(message).post()
+				report(error, server: server, subAgent: subAgent)
 			}
 		}
+	}
+
+	private func reconnect(_ server: McpServerStatus, subAgent: SubAgentRef?) {
+		guard busyServer == nil else { return }
+		busyServer = busyKey(for: server, subAgent: subAgent)
+		Task {
+			defer { busyServer = nil }
+			do {
+				if let subAgent {
+					_ = try await session.connectSubAgentMcpServer(agentId: subAgent.id, name: server.name)
+				} else {
+					try await session.connectMcpServer(name: server.name)
+				}
+				connectError = nil
+			} catch {
+				report(error, server: server, subAgent: subAgent)
+			}
+		}
+	}
+
+	private func report(_ error: any Error, server: McpServerStatus, subAgent: SubAgentRef?) {
+		let message = "\(accessibleName(for: server, subAgent: subAgent)): \(error.localizedDescription)"
+		connectError = message
+		AccessibilityNotification.Announcement(message).post()
 	}
 }

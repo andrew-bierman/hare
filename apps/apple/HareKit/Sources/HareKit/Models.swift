@@ -485,9 +485,9 @@ public struct McpServerStatus: Codable, Hashable, Sendable, Identifiable {
 
 	/// The sign-in page to open, only ever an https URL.
 	public var signInURL: URL? {
-		guard let authUrl, let url = URL(string: authUrl), url.scheme?.lowercased() == "https", url.host() != nil else {
-			return nil
-		}
+		guard let authUrl, let url = URL(string: authUrl), url.scheme?.lowercased() == "https",
+			let host = url.host(), !host.isEmpty
+		else { return nil }
 		return url
 	}
 
@@ -502,6 +502,24 @@ public struct McpServerStatus: Codable, Hashable, Sendable, Identifiable {
 		case .connected, .ready: detail ?? "Connected"
 		}
 	}
+}
+
+/// One sub-agent's MCP servers as that sub-agent's own instance sees them (`SubAgentMcpStatus` in
+/// @hare/definition). Its sign-in happens on the sub-agent's instance, not this one's.
+public struct SubAgentMcpStatus: Codable, Hashable, Sendable, Identifiable {
+	public var id: String { agentId }
+	public let agentId: String
+	public let agentName: String
+	public let servers: [McpServerStatus]
+
+	public init(agentId: String, agentName: String, servers: [McpServerStatus]) {
+		self.agentId = agentId
+		self.agentName = agentName
+		self.servers = servers
+	}
+
+	/// The sub-agent's servers this member has to sign in to, retry or fix before it can use them.
+	public var serversNeedingAction: [McpServerStatus] { servers.filter(\.needsAction) }
 }
 
 /// `POST /api/v1/reports`: a message report queued for moderation review.
