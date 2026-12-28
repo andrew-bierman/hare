@@ -18,8 +18,14 @@ struct AgentSettingsView: View {
 	@State private var showsMemory = false
 	@State private var showsConnectedApps = false
 	@State private var showsMcpCatalog = false
+	@State private var showsSkills = false
 	@State private var confirmsDiscard = false
 	@State private var showsSaveError = false
+	@State private var isPaused = false
+	@State private var isPausing = false
+	@State private var pauseError: String?
+
+	private var canManage: Bool { app.canManageAgents }
 
 	var body: some View {
 		NavigationStack {
@@ -48,7 +54,10 @@ struct AgentSettingsView: View {
 			.navigationTitle("\(agent.name) Settings")
 			.toolbar {
 				if !isMacInspector {
-					ToolbarItem(placement: .cancellationAction) { doneButton }
+					ToolbarItemGroup(placement: .cancellationAction) {
+						doneButton
+						if isPaused { PausedBadge() }
+					}
 					ToolbarItem(placement: .primaryAction) { moreMenu }
 					if let model, model.canEdit {
 						ToolbarItem(placement: .confirmationAction) { saveButton(model) }
@@ -61,6 +70,7 @@ struct AgentSettingsView: View {
 				if isMacInspector {
 					HStack {
 						doneButton.labelStyle(.titleOnly)
+						if isPaused { PausedBadge() }
 						Spacer()
 						moreMenu.fixedSize()
 						if let model, model.canEdit { saveButton(model).labelStyle(.titleOnly) }
@@ -81,6 +91,17 @@ struct AgentSettingsView: View {
 			} message: {
 				Text(model?.saveError ?? "")
 			}
+			.alert(
+				"Couldn't Update Agent",
+				isPresented: Binding(
+					get: { pauseError != nil },
+					set: { if !$0 { pauseError = nil } }
+				)
+			) {
+				Button("OK", role: .cancel) {}
+			} message: {
+				Text(pauseError ?? "")
+			}
 			.sheet(isPresented: $showsConnectedApps) {
 				if let session { ConnectedAppsView(session: session) }
 			}
@@ -95,8 +116,14 @@ struct AgentSettingsView: View {
 					McpCatalogSheet(client: app.client, model: model)
 				}
 			}
+			.sheet(isPresented: $showsSkills) {
+				if let orgID = app.selectedOrgID {
+					SkillsSheet(orgID: orgID, agent: agent, canEdit: canManage)
+				}
+			}
 		}
 		.task(id: agent.id) {
+			isPaused = agent.status == .suspended
 			let model = app.agentSettings(for: agent)
 			self.model = model
 			noOrg = model == nil
@@ -121,9 +148,21 @@ struct AgentSettingsView: View {
 
 	private var moreMenu: some View {
 		Menu("More", systemImage: "ellipsis.circle") {
+			Button("Skills", systemImage: "sparkles") { showsSkills = true }
 			Button("Your Memory", systemImage: "brain") { showsMemory = true }
 			if session?.mcpServers.isEmpty == false {
 				Button("Connected Apps", systemImage: "powerplug") { showsConnectedApps = true }
+			}
+			if canManage {
+				Button {
+					Task { await togglePaused() }
+				} label: {
+					Label(
+						isPaused ? "Resume agent" : "Pause agent",
+						systemImage: isPaused ? "play.circle" : "pause.circle"
+					)
+				}
+				.disabled(isPausing)
 			}
 			if let model, model.canEdit {
 				Button("Browse MCP Catalog", systemImage: "books.vertical") {
@@ -145,6 +184,22 @@ struct AgentSettingsView: View {
 
 	private func finish() {
 		if let close { close() } else { dismiss() }
+	}
+
+	@MainActor
+	private func togglePaused() async {
+		guard !isPausing, let orgID = app.selectedOrgID else { return }
+		let paused = !isPaused
+		isPausing = true
+		defer { isPausing = false }
+		do {
+			_ = try await app.client.setAgentPaused(
+				orgId: orgID, agentId: agent.id, paused: paused)
+			isPaused = paused
+			await app.loadAgents()
+		} catch {
+			pauseError = error.localizedDescription
+		}
 	}
 
 	/// Saves, then rereads the connected apps: the new version may add or remove some.

@@ -80,6 +80,208 @@ public struct Agent: Identifiable, Hashable, Codable, Sendable {
 	}
 }
 
+/// `GET /api/v1/orgs/{orgId}/agents/options`: templates, priced chat models, and BYOK chat models
+/// offered when creating an agent.
+public struct AgentOptions: Codable, Hashable, Sendable {
+	public struct Template: Identifiable, Codable, Hashable, Sendable {
+		public let id: String
+		public let title: String
+		public let description: String
+		public let category: String
+		/// The template's suggested chat model; nil when the template has none.
+		public let modelId: String?
+
+		public init(id: String, title: String, description: String, category: String, modelId: String? = nil) {
+			self.id = id
+			self.title = title
+			self.description = description
+			self.category = category
+			self.modelId = modelId
+		}
+	}
+
+	public struct Model: Identifiable, Codable, Hashable, Sendable {
+		/// Integer micro-USD prices per million tokens.
+		public struct Price: Codable, Hashable, Sendable {
+			public let input: Int
+			public let output: Int
+			public let cachedInput: Int?
+
+			public init(input: Int, output: Int, cachedInput: Int? = nil) {
+				self.input = input
+				self.output = output
+				self.cachedInput = cachedInput
+			}
+		}
+
+		public let id: String
+		public let label: String
+		public let price: Price
+		public let contextWindow: Int?
+
+		public init(id: String, label: String, price: Price, contextWindow: Int? = nil) {
+			self.id = id
+			self.label = label
+			self.price = price
+			self.contextWindow = contextWindow
+		}
+	}
+
+	/// A chat model that runs on the organization's own provider key (`hasKey` false until one is saved).
+	public struct ByokModel: Identifiable, Codable, Hashable, Sendable {
+		public let id: String
+		public let label: String
+		public let provider: String
+		public let hasKey: Bool
+		public let speakers: [String]
+
+		public init(id: String, label: String, provider: String, hasKey: Bool, speakers: [String] = []) {
+			self.id = id
+			self.label = label
+			self.provider = provider
+			self.hasKey = hasKey
+			self.speakers = speakers
+		}
+	}
+
+	public let templates: [Template]
+	public let models: [Model]
+	public let byokModels: [ByokModel]
+
+	public init(templates: [Template], models: [Model], byokModels: [ByokModel] = []) {
+		self.templates = templates
+		self.models = models
+		self.byokModels = byokModels
+	}
+}
+
+/// Body for `POST /api/v1/orgs/{orgId}/agents`.
+public struct CreateAgentRequest: Encodable, Hashable, Sendable {
+	public let templateId: String
+	public let name: String
+	public let modelId: String
+	/// Creator's IANA timezone; omitted when nil so the server defaults to UTC.
+	public let timezone: String?
+
+	public init(templateId: String, name: String, modelId: String, timezone: String? = nil) {
+		self.templateId = templateId
+		self.name = name
+		self.modelId = modelId
+		self.timezone = timezone
+	}
+}
+
+/// `POST /api/v1/orgs/{orgId}/agents`: the new agent's id.
+public struct CreateAgentResponse: Codable, Hashable, Sendable {
+	public let id: String
+
+	public init(id: String) {
+		self.id = id
+	}
+}
+
+/// `PUT /api/v1/orgs/{orgId}/agents/{agentId}/paused`: whether the agent is now paused.
+public struct SetAgentPausedResponse: Codable, Hashable, Sendable {
+	public let paused: Bool
+
+	public init(paused: Bool) {
+		self.paused = paused
+	}
+}
+
+/// One of an agent's `/slug` markdown skills (`GET .../skills`).
+public struct AgentSkill: Identifiable, Codable, Hashable, Sendable {
+	public enum Status: String, Codable, Sendable {
+		case active, archived
+	}
+
+	public enum Author: String, Codable, Sendable {
+		case agent, user
+	}
+
+	public let id: String
+	public let agentId: String
+	public let slug: String
+	/// Always the canonical slash form, e.g. `/weekly-status`.
+	public let command: String
+	public let title: String
+	public let description: String
+	public let body: String
+	public let status: Status
+	public let authoredBy: Author
+	public let lastUsedAt: String?
+	public let archivedAt: String?
+	public let createdAt: String
+	public let updatedAt: String
+
+	public init(
+		id: String, agentId: String, slug: String, command: String? = nil, title: String, description: String,
+		body: String, status: Status = .active, authoredBy: Author = .user, lastUsedAt: String? = nil,
+		archivedAt: String? = nil, createdAt: String = "2026-12-28T00:00:00.000Z",
+		updatedAt: String = "2026-12-28T00:00:00.000Z"
+	) {
+		self.id = id
+		self.agentId = agentId
+		self.slug = slug
+		self.command = command ?? "/\(slug)"
+		self.title = title
+		self.description = description
+		self.body = body
+		self.status = status
+		self.authoredBy = authoredBy
+		self.lastUsedAt = lastUsedAt
+		self.archivedAt = archivedAt
+		self.createdAt = createdAt
+		self.updatedAt = updatedAt
+	}
+}
+
+/// Body for create-or-update of an agent skill (`PUT .../skills/{slug}`).
+public struct AgentSkillInput: Encodable, Hashable, Sendable {
+	public let title: String
+	public let description: String
+	public let body: String
+
+	public init(title: String, description: String, body: String) {
+		self.title = title
+		self.description = description
+		self.body = body
+	}
+}
+
+/// `GET /api/v1/orgs/{orgId}/agents/{agentId}/skills`.
+public struct AgentSkillsResponse: Codable, Hashable, Sendable {
+	public let skills: [AgentSkill]
+
+	public init(skills: [AgentSkill]) {
+		self.skills = skills
+	}
+}
+
+/// `PUT /api/v1/orgs/{orgId}/agents/{agentId}/skills/{slug}`.
+public struct SaveAgentSkillResponse: Codable, Hashable, Sendable {
+	public let skill: AgentSkill
+	public let created: Bool
+	public let reactivated: Bool
+
+	public init(skill: AgentSkill, created: Bool, reactivated: Bool) {
+		self.skill = skill
+		self.created = created
+		self.reactivated = reactivated
+	}
+}
+
+/// `DELETE /api/v1/orgs/{orgId}/agents/{agentId}/skills/{slug}`.
+public struct DeleteAgentSkillResponse: Codable, Hashable, Sendable {
+	public let archived: Bool
+	public let slug: String
+
+	public init(archived: Bool, slug: String) {
+		self.archived = archived
+		self.slug = slug
+	}
+}
+
 /// `POST /api/v1/orgs/{orgId}/agents/{agentId}/connect-token`: a five-minute token for the agent
 /// WebSocket, `/agents/{agent}/{name}?hare_token={token}`. Fetch a fresh one on every reconnect.
 public struct ConnectToken: Codable, Hashable, Sendable {

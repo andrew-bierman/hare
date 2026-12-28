@@ -18,6 +18,26 @@ public protocol HareClient: Sendable {
 	/// The signed-in user (`GET /api/v1/me`), for the Account screen.
 	func currentUser() async throws -> Me.User?
 	func agents(orgId: Org.ID) async throws -> [Agent]
+	/// Templates, priced chat models, and BYOK chat models offered for creating a new agent.
+	func agentOptions(orgId: Org.ID) async throws -> AgentOptions
+	/// Creates an agent from an offered template (`POST /api/v1/orgs/{orgId}/agents`).
+	func createAgent(
+		orgId: Org.ID, templateId: String, name: String, modelId: String
+	) async throws -> CreateAgentResponse
+	/// Pauses or resumes an agent (`PUT /api/v1/orgs/{orgId}/agents/{agentId}/paused`).
+	func setAgentPaused(
+		orgId: Org.ID, agentId: Agent.ID, paused: Bool
+	) async throws -> SetAgentPausedResponse
+	/// The agent's active `/slug` skills (`GET /api/v1/orgs/{orgId}/agents/{agentId}/skills`).
+	func listAgentSkills(orgId: Org.ID, agentId: Agent.ID) async throws -> [AgentSkill]
+	/// Creates or updates an agent skill (`PUT /api/v1/orgs/{orgId}/agents/{agentId}/skills/{slug}`).
+	func saveAgentSkill(
+		orgId: Org.ID, agentId: Agent.ID, slug: String, input: AgentSkillInput
+	) async throws -> SaveAgentSkillResponse
+	/// Archives an agent skill (`DELETE /api/v1/orgs/{orgId}/agents/{agentId}/skills/{slug}`).
+	func deleteAgentSkill(
+		orgId: Org.ID, agentId: Agent.ID, slug: String
+	) async throws -> DeleteAgentSkillResponse
 	/// Live runs, recent outcomes and totals over the last `days` days (`GET /api/v1/orgs/{orgId}/activity`).
 	func activity(orgId: Org.ID, days: Int) async throws -> Activity
 	func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken
@@ -75,6 +95,32 @@ public protocol HareClient: Sendable {
 extension HareClient {
 	public func currentUser() async throws -> Me.User? { nil }
 	public func deleteAccount() async throws { throw URLError(.unsupportedURL) }
+	public func agentOptions(orgId: Org.ID) async throws -> AgentOptions {
+		throw URLError(.unsupportedURL)
+	}
+	public func createAgent(
+		orgId: Org.ID, templateId: String, name: String, modelId: String
+	) async throws -> CreateAgentResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func setAgentPaused(
+		orgId: Org.ID, agentId: Agent.ID, paused: Bool
+	) async throws -> SetAgentPausedResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func listAgentSkills(orgId: Org.ID, agentId: Agent.ID) async throws -> [AgentSkill] {
+		throw URLError(.unsupportedURL)
+	}
+	public func saveAgentSkill(
+		orgId: Org.ID, agentId: Agent.ID, slug: String, input: AgentSkillInput
+	) async throws -> SaveAgentSkillResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func deleteAgentSkill(
+		orgId: Org.ID, agentId: Agent.ID, slug: String
+	) async throws -> DeleteAgentSkillResponse {
+		throw URLError(.unsupportedURL)
+	}
 	public func activity(orgId: Org.ID, days: Int) async throws -> Activity {
 		throw URLError(.unsupportedURL)
 	}
@@ -163,6 +209,28 @@ public actor StubHareClient: HareClient {
 		],
 	]
 
+	public static let sampleAgentOptions = AgentOptions(
+		templates: [
+			AgentOptions.Template(
+				id: "assistant", title: "Assistant",
+				description: "A helpful general-purpose assistant.", category: "General",
+				modelId: "@cf/moonshotai/kimi-k2.6"),
+			AgentOptions.Template(
+				id: "coder", title: "Coder",
+				description: "Writes and reviews code with a concise style.", category: "Engineering",
+				modelId: nil),
+		],
+		models: (StubHareClient.sampleCatalog[.chat] ?? []).map { model in
+			AgentOptions.Model(
+				id: model.id, label: model.label,
+				price: .init(
+					input: model.price["input"] ?? 0, output: model.price["output"] ?? 0,
+					cachedInput: model.price["cachedInput"]),
+				contextWindow: model.contextWindow)
+		},
+		byokModels: []
+	)
+
 	/// One MCP server in each state a member can act on, for the connected apps UI.
 	public static let sampleMcpServers = [
 		McpServerStatus(name: "github", url: "https://mcp.example.com/github", state: .ready),
@@ -248,6 +316,28 @@ public actor StubHareClient: HareClient {
 
 	private var signedIn: Bool
 
+	private var pausedAgentIDs: Set<Agent.ID> = []
+	private var createdAgentsByOrg: [Org.ID: [Agent]] = [:]
+	private var nextAgentNumber = 1
+	private let stubTimestamp = "2026-12-28T00:00:00.000Z"
+	private var skillsByAgent: [Agent.ID: [AgentSkill]] = [
+		"agent_assistant": [
+			AgentSkill(
+				id: "skill_stub_1", agentId: "agent_assistant", slug: "weekly-status",
+				title: "Weekly Status", description: "Draft a concise weekly status update.",
+				body: "1. Summarize shipped work\n2. List blockers\n3. List next priorities",
+				authoredBy: .user, createdAt: "2026-12-21T00:00:00.000Z",
+				updatedAt: "2026-12-21T00:00:00.000Z"),
+			AgentSkill(
+				id: "skill_stub_2", agentId: "agent_assistant", slug: "release-notes",
+				title: "Release Notes", description: "Turn merged changes into concise release notes.",
+				body: "Group changes into highlights, fixes, and breaking changes.",
+				authoredBy: .agent, createdAt: "2026-12-22T00:00:00.000Z",
+				updatedAt: "2026-12-22T00:00:00.000Z"),
+		],
+	]
+	private var nextSkillNumber = 3
+
 	private let schema: JSONValue
 	private let deleteAccountFails: Bool
 	private let mcpServers: [McpServerStatus]
@@ -285,7 +375,99 @@ public actor StubHareClient: HareClient {
 	}
 
 	public func agents(orgId: Org.ID) async throws -> [Agent] {
-		Self.sampleAgents[orgId] ?? []
+		let created = createdAgentsByOrg[orgId] ?? []
+		let base = Self.sampleAgents[orgId] ?? []
+		return (created + base).map { agent in
+			guard pausedAgentIDs.contains(agent.id) else { return agent }
+			return Agent(
+				id: agent.id, name: agent.name, templateId: agent.templateId, status: .suspended,
+				createdAt: agent.createdAt, modelId: agent.modelId, timezone: agent.timezone)
+		}
+	}
+
+	public func agentOptions(orgId: Org.ID) async throws -> AgentOptions {
+		Self.sampleAgentOptions
+	}
+
+	public func createAgent(
+		orgId: Org.ID, templateId: String, name: String, modelId: String
+	) async throws -> CreateAgentResponse {
+		let id = "agent_created_\(nextAgentNumber)"
+		nextAgentNumber += 1
+		let agent = Agent(
+			id: id, name: name, templateId: templateId, status: .active, createdAt: stubTimestamp,
+			modelId: modelId)
+		createdAgentsByOrg[orgId, default: []].insert(agent, at: 0)
+		return CreateAgentResponse(id: id)
+	}
+
+	public func setAgentPaused(
+		orgId: Org.ID, agentId: Agent.ID, paused: Bool
+	) async throws -> SetAgentPausedResponse {
+		if paused {
+			pausedAgentIDs.insert(agentId)
+		} else {
+			pausedAgentIDs.remove(agentId)
+		}
+		return SetAgentPausedResponse(paused: paused)
+	}
+
+	public func listAgentSkills(orgId: Org.ID, agentId: Agent.ID) async throws -> [AgentSkill] {
+		(skillsByAgent[agentId] ?? []).filter { $0.status == .active }
+	}
+
+	public func saveAgentSkill(
+		orgId: Org.ID, agentId: Agent.ID, slug: String, input: AgentSkillInput
+	) async throws -> SaveAgentSkillResponse {
+		let normalized = Self.normalizeSkillSlug(slug)
+		let title = input.title.trimmingCharacters(in: .whitespacesAndNewlines)
+		let description = input.description.trimmingCharacters(in: .whitespacesAndNewlines)
+		let body = input.body.trimmingCharacters(in: .whitespacesAndNewlines)
+		var list = skillsByAgent[agentId] ?? []
+		if let index = list.firstIndex(where: { $0.slug == normalized }) {
+			let existing = list[index]
+			let skill = AgentSkill(
+				id: existing.id, agentId: agentId, slug: normalized, title: title, description: description,
+				body: body, status: .active, authoredBy: .user, lastUsedAt: existing.lastUsedAt,
+				archivedAt: nil, createdAt: existing.createdAt, updatedAt: stubTimestamp)
+			list[index] = skill
+			skillsByAgent[agentId] = list
+			return SaveAgentSkillResponse(skill: skill, created: false, reactivated: existing.status == .archived)
+		}
+		let id = "skill_stub_\(nextSkillNumber)"
+		nextSkillNumber += 1
+		let skill = AgentSkill(
+			id: id, agentId: agentId, slug: normalized, title: title, description: description,
+			body: body, status: .active, authoredBy: .user, createdAt: stubTimestamp,
+			updatedAt: stubTimestamp)
+		list.append(skill)
+		skillsByAgent[agentId] = list
+		return SaveAgentSkillResponse(skill: skill, created: true, reactivated: false)
+	}
+
+	public func deleteAgentSkill(
+		orgId: Org.ID, agentId: Agent.ID, slug: String
+	) async throws -> DeleteAgentSkillResponse {
+		let normalized = Self.normalizeSkillSlug(slug)
+		var list = skillsByAgent[agentId] ?? []
+		guard let index = list.firstIndex(where: { $0.slug == normalized }) else {
+			return DeleteAgentSkillResponse(archived: false, slug: normalized)
+		}
+		let existing = list[index]
+		list[index] = AgentSkill(
+			id: existing.id, agentId: existing.agentId, slug: existing.slug, command: existing.command,
+			title: existing.title, description: existing.description, body: existing.body,
+			status: .archived, authoredBy: existing.authoredBy, lastUsedAt: existing.lastUsedAt,
+			archivedAt: stubTimestamp, createdAt: existing.createdAt, updatedAt: stubTimestamp)
+		skillsByAgent[agentId] = list
+		return DeleteAgentSkillResponse(archived: true, slug: normalized)
+	}
+
+	private static func normalizeSkillSlug(_ raw: String) -> String {
+		let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789")
+		let pieces = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+			.split { !allowed.contains($0) }
+		return pieces.joined(separator: "-")
 	}
 
 	public func activity(orgId: Org.ID, days: Int) async throws -> Activity {
