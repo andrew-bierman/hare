@@ -5210,6 +5210,7 @@ export class HareChat extends VoiceThink<Env> {
 				voiceEnabled: loaded.def.voice.enabled && loaded.row.voiceEnabled,
 				voiceMode: loaded.def.voice.mode,
 				liveModel: loaded.def.voice.mode === 'pipeline' ? null : loaded.def.voice.live.model,
+				voiceInterruptOnSpeech: loaded.def.voice.live.vad.interruptOnSpeech,
 				gatewayEnabled: Boolean(resolveGatewayId(this.env)),
 				gatewayLogPayloads: false,
 				gatewayMaxAttempts:

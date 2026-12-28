@@ -229,17 +229,19 @@ export function liveSetupFrame(options: {
 	transcriptionEnabled?: boolean
 }): string {
 	const vad = options.vad
-	const realtimeInputConfig = vad
-		? {
-				automaticActivityDetection:
-					vad.mode === 'disabled'
-						? { disabled: true }
-						: { disabled: false, silenceDurationMs: vad.silenceDurationMs },
-				activityHandling: vad.interruptOnSpeech
-					? 'START_OF_ACTIVITY_INTERRUPTS'
-					: 'NO_INTERRUPTION',
-			}
-		: undefined
+	const activityHandling =
+		(vad?.interruptOnSpeech ?? false) ? 'START_OF_ACTIVITY_INTERRUPTS' : 'NO_INTERRUPTION'
+	const realtimeInputConfig = {
+		...(vad
+			? {
+					automaticActivityDetection:
+						vad.mode === 'disabled'
+							? { disabled: true }
+							: { disabled: false, silenceDurationMs: vad.silenceDurationMs },
+				}
+			: {}),
+		activityHandling,
+	}
 	const functionDeclarations = options.tools?.map((t) => ({
 		name: t.name,
 		...(t.description !== undefined ? { description: t.description } : {}),
@@ -266,7 +268,7 @@ export function liveSetupFrame(options: {
 			...(functionDeclarations && functionDeclarations.length > 0
 				? { tools: [{ functionDeclarations }] }
 				: {}),
-			...(realtimeInputConfig ? { realtimeInputConfig } : {}),
+			realtimeInputConfig,
 			...(options.transcriptionEnabled !== false ? { inputAudioTranscription: {} } : {}),
 			outputAudioTranscription: {},
 		},

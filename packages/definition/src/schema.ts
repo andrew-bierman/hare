@@ -262,7 +262,7 @@ export const AgentDefinitionV1 = z
 								threshold: z.number().min(0).max(1).default(0.5),
 								silenceDurationMs: z.number().int().min(100).max(5_000).default(500),
 								prefixPaddingMs: z.number().int().min(0).max(2_000).default(300),
-								interruptOnSpeech: z.boolean().default(true),
+								interruptOnSpeech: z.boolean().default(false),
 							})
 							.prefault({}),
 						transcription: z

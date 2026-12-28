@@ -84,7 +84,7 @@ export function openaiSessionUpdateFrame(options: {
 				? {
 						type: 'semantic_vad',
 						create_response: true,
-						interrupt_response: vad.interruptOnSpeech ?? true,
+						interrupt_response: vad.interruptOnSpeech ?? false,
 					}
 				: {
 						type: 'server_vad',
@@ -92,7 +92,7 @@ export function openaiSessionUpdateFrame(options: {
 						silence_duration_ms: vad?.silenceDurationMs ?? 500,
 						prefix_padding_ms: vad?.prefixPaddingMs ?? 300,
 						create_response: true,
-						interrupt_response: vad?.interruptOnSpeech ?? true,
+						interrupt_response: vad?.interruptOnSpeech ?? false,
 					}
 	const transcriptionEnabled = options.transcription?.enabled ?? true
 	const transcriptionModel =

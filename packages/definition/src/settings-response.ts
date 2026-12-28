@@ -32,6 +32,7 @@ export const hareSettingsResponse = baseSettingsResponse.extend({
 			voiceEnabled: z.boolean().default(false),
 			voiceMode: z.enum(VOICE_MODES).default('pipeline'),
 			liveModel: z.string().nullable().default(null),
+			voiceInterruptOnSpeech: z.boolean().default(false),
 			gatewayEnabled: z.boolean().default(false),
 			gatewayLogPayloads: z.boolean().default(false),
 			gatewayMaxAttempts: z.number().int().min(1).max(5).nullable().default(null),
