@@ -200,9 +200,27 @@ struct APIClientTests {
 	@Test func aRefusedRefreshSignsOut() async throws {
 		let store = InMemoryTokenStore(TokenSet(accessToken: "old", refreshToken: "rt1", expiresAt: .now))
 		let transport = FakeTransport { _ in (400, #"{"error":"invalid_grant"}"#) }
+		let invalidated = ClientFlag()
 		let client = APIClient(baseURL: base, store: store, transport: transport)
+		await client.setSessionInvalidatedHandler { Task { await invalidated.set() } }
 		await #expect(throws: SignInError.notSignedIn) { try await client.orgs() }
 		#expect(try store.load() == nil)
+		await Task.yield()
+		#expect(await invalidated.value)
+	}
+
+	@Test func transientRateLimitOrTimeoutRefreshKeepsTheSignIn() async throws {
+		for status in [408, 429] {
+			let store = InMemoryTokenStore(TokenSet(accessToken: "old", refreshToken: "rt1", expiresAt: .now))
+			let transport = FakeTransport { _ in (status, #"{"error":"rate_limited","message":"Try again"}"#) }
+			let invalidated = ClientFlag()
+			let client = APIClient(baseURL: base, store: store, transport: transport)
+			await client.setSessionInvalidatedHandler { Task { await invalidated.set() } }
+			await #expect(throws: APIError.self) { try await client.orgs() }
+			#expect(try store.load() != nil)
+			await Task.yield()
+			#expect(await !invalidated.value)
+		}
 	}
 
 	@Test func aServerErrorKeepsTheSignIn() async throws {
@@ -412,6 +430,11 @@ struct APIClientTests {
 			AppleSignIn.mappedError(notInteractive) as? SignInError
 				== .tokenRequestFailed("Sign in with Apple requires user interaction."))
 	}
+}
+
+private actor ClientFlag {
+	private(set) var value = false
+	func set() { value = true }
 }
 
 private actor Captured {

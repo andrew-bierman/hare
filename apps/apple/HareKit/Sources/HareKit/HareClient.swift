@@ -8,6 +8,8 @@ public typealias WebAuthenticate = @Sendable (_ url: URL, _ callbackScheme: Stri
 public protocol HareClient: Sendable {
 	/// Whether a stored sign-in exists (tokens in the Keychain).
 	func hasSession() async -> Bool
+	/// Registers a callback invoked when the client clears an invalid/expired session.
+	func setSessionInvalidatedHandler(_ handler: (@Sendable () -> Void)?) async
 	func signIn(using authenticate: WebAuthenticate) async throws
 	/// Verifies a native Apple credential with hare-web and exchanges it for API tokens.
 	func signInWithApple(_ credential: AppleSignInCredential) async throws
@@ -172,6 +174,7 @@ public protocol HareClient: Sendable {
 }
 
 extension HareClient {
+	public func setSessionInvalidatedHandler(_ handler: (@Sendable () -> Void)?) async {}
 	public func currentUser() async throws -> Me.User? { nil }
 	public func deleteAccount() async throws { throw URLError(.unsupportedURL) }
 	public func pushDevices() async throws -> [PushDevice] { throw URLError(.unsupportedURL) }

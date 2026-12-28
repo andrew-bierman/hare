@@ -391,4 +391,71 @@ struct StaleLoadTests {
 		await load.value
 		#expect(model.activity == nil)
 	}
+
+	@Test func sessionInvalidationTransitionsCleanlyToSignedOut() async throws {
+		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: "rt", expiresAt: .distantFuture))
+		let rejectRefresh = Flag()
+		let transport = AppModelFakeTransport { request in
+			if request.url?.path == "/api/auth/oauth2/token" {
+				return (400, #"{"error":"invalid_grant"}"#)
+			}
+			if await rejectRefresh.value {
+				return (401, #"{"error":"UNAUTHORIZED","message":"expired"}"#)
+			}
+			if request.url?.path == "/api/v1/me" {
+				return (200, #"{"user":{"id":"u1","name":"Test","email":"t@example.com"},"orgs":[{"id":"o1","name":"Org","slug":"org","role":"owner"}]}"#)
+			}
+			return (200, #"{"agents":[]}"#)
+		}
+		let client = APIClient(baseURL: URL(string: "https://hare.test")!, store: store, transport: transport)
+		let model = AppModel(client: client)
+		await model.restore()
+		#expect(model.isSignedIn)
+
+		await rejectRefresh.set()
+		// Even a direct client call (e.g. from a sheet) must route back to sign-in instead of leaving limbo.
+		await #expect(throws: SignInError.notSignedIn) { _ = try await model.client.orgs() }
+		for _ in 0..<10 where model.isSignedIn { await Task.yield() }
+		#expect(!model.isSignedIn)
+		#expect(model.orgs.isEmpty)
+	}
+
+	@Test func notSignedInFromAuthenticatedActionTransitionsToSignedOut() async {
+		let model = AppModel(client: NotSignedInActionClient())
+		await model.signIn(using: neverCalled)
+		#expect(model.isSignedIn)
+
+		await #expect(throws: SignInError.notSignedIn) { _ = try await model.createInviteLink() }
+		#expect(!model.isSignedIn)
+		#expect(model.orgs.isEmpty)
+	}
+}
+
+private actor AppModelFakeTransport: HTTPTransport {
+	private let handler: @Sendable (URLRequest) async throws -> (Int, String)
+	init(_ handler: @escaping @Sendable (URLRequest) async throws -> (Int, String)) { self.handler = handler }
+	func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+		let (status, body) = try await handler(request)
+		let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+		return (Data(body.utf8), response)
+	}
+}
+
+private actor Flag {
+	private(set) var value = false
+	func set() { value = true }
+}
+
+private struct NotSignedInActionClient: HareClient {
+	func hasSession() async -> Bool { true }
+	func signIn(using authenticate: WebAuthenticate) async throws {}
+	func signInWithApple(_ credential: AppleSignInCredential) async throws {}
+	func signOut() async {}
+	func orgs() async throws -> [Org] {
+		[Org(id: "org_1", name: "Personal", slug: "personal", role: .owner)]
+	}
+	func agents(orgId: Org.ID) async throws -> [Agent] { [] }
+	func createInviteLink(orgId: Org.ID) async throws -> CreatedInviteResponse {
+		throw SignInError.notSignedIn
+	}
 }

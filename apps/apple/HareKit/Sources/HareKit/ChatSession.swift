@@ -235,6 +235,7 @@ public final class ChatSession {
 				connectionError = error.localizedDescription
 				if case SignInError.notSignedIn = error {
 					notice = error.localizedDescription
+					break
 				}
 			}
 			dropSocket()
