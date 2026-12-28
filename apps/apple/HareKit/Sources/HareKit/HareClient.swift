@@ -1443,6 +1443,8 @@ public actor StubChatSocket: ChatSocket {
 			reply(to: id, with: .string(memory))
 		case "getMcpStatus":
 			reply(to: id, with: .array(mcpServers.map(Self.json)))
+		case "getSubAgentMcpStatus":
+			reply(to: id, with: .array([]))
 		case "getElicitations":
 			reply(to: id, with: .array([]))
 		case "stopReply":
