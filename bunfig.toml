@@ -42,9 +42,9 @@ inlineConfig = false
 "import/no-restricted-paths" = ["error", {
 	zones = [
 		{ target = "./packages", from = "./apps", message = "packages/* must not import from apps/*." },
-		{ target = "./apps/hare-web", from = "./apps/hare-agents", message = "app 'hare-web' must not import from app 'hare-agents'." },
-		{ target = "./apps/hare-agents", from = "./apps/hare-web", message = "app 'hare-agents' must not import from app 'hare-web'." },
-		{ target = "./apps/hare-web/src/lib", from = ["./apps/hare-web/src/components", "./apps/hare-web/src/routes"], message = "lib must not import components/routes; keep components/routes above lib." },
+		{ target = "./apps/web", from = "./apps/agents", message = "app 'hare-web' must not import from app 'hare-agents'." },
+		{ target = "./apps/agents", from = "./apps/web", message = "app 'hare-agents' must not import from app 'hare-web'." },
+		{ target = "./apps/web/src/lib", from = ["./apps/web/src/components", "./apps/web/src/routes"], message = "lib must not import components/routes; keep components/routes above lib." },
 	],
 }]
 
@@ -161,9 +161,9 @@ files = ["scripts/db/check-drizzle-migrations.ts"]
 	],
 }]
 
-# apps/hare-agents/src: D1 raw SQL + os.tmpdir() + model IDs + /tmp + TODO.
+# apps/agents/src: D1 raw SQL + os.tmpdir() + model IDs + /tmp + TODO.
 [[lint.overrides]]
-files = ["apps/hare-agents/src/**"]
+files = ["apps/agents/src/**"]
 [lint.overrides.rules]
 "bun/no-restricted-text" = ["error", {
 	patterns = [
@@ -185,9 +185,9 @@ files = ["apps/hare-agents/src/**"]
 	{ selector = "CallExpression[callee.object.name='os'][callee.property.name='tmpdir']", message = "references os.tmpdir(); use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
 ]
 
-# apps/hare-web/src: D1 raw SQL + createServerFn + raw fetch('/api/...') + os.tmpdir() + *.server imports + model IDs + /tmp + TODO.
+# apps/web/src: D1 raw SQL + createServerFn + raw fetch('/api/...') + os.tmpdir() + *.server imports + model IDs + /tmp + TODO.
 [[lint.overrides]]
-files = ["apps/hare-web/src/**"]
+files = ["apps/web/src/**"]
 [lint.overrides.rules]
 "bun/no-restricted-text" = ["error", {
 	patterns = [
@@ -217,9 +217,9 @@ files = ["apps/hare-web/src/**"]
 	],
 }]
 
-# apps/hare-web/src/lib: also enforce FSD boundary (no @/components or @/routes) via no-restricted-imports.
+# apps/web/src/lib: also enforce FSD boundary (no @/components or @/routes) via no-restricted-imports.
 [[lint.overrides]]
-files = ["apps/hare-web/src/lib/**"]
+files = ["apps/web/src/lib/**"]
 [lint.overrides.rules]
 "no-restricted-imports" = ["error", {
 	patterns = [
@@ -228,9 +228,9 @@ files = ["apps/hare-web/src/lib/**"]
 	],
 }]
 
-# apps/hare-web/src/lib/api-client*.ts & app-version-client.ts: allow raw fetch('/api/...').
+# apps/web/src/lib/api-client*.ts & app-version-client.ts: allow raw fetch('/api/...').
 [[lint.overrides]]
-files = ["apps/hare-web/src/lib/api-client*.ts", "apps/hare-web/src/lib/app-version-client.ts"]
+files = ["apps/web/src/lib/api-client*.ts", "apps/web/src/lib/app-version-client.ts"]
 [lint.overrides.rules]
 "eslint/no-restricted-syntax" = [
 	"error",
@@ -246,9 +246,9 @@ files = ["apps/hare-web/src/lib/api-client*.ts", "apps/hare-web/src/lib/app-vers
 	{ selector = "CallExpression[callee.object.name='os'][callee.property.name='tmpdir']", message = "references os.tmpdir(); use ~/.cache/hare-revamp/tmp or TMPDIR instead." },
 ]
 
-# apps/hare-web/src/components: also ban full @hare/kit runtime import.
+# apps/web/src/components: also ban full @hare/kit runtime import.
 [[lint.overrides]]
-files = ["apps/hare-web/src/components/**"]
+files = ["apps/web/src/components/**"]
 [lint.overrides.rules]
 "no-restricted-imports" = ["error", {
 	paths = [
@@ -262,20 +262,20 @@ files = ["apps/hare-web/src/components/**"]
 # Allowlist *.server.ts and server route files to import *.server modules at runtime.
 [[lint.overrides]]
 files = [
-	"apps/hare-web/src/**/*.server.ts",
-	"apps/hare-web/src/routes/api/v1/$.ts",
-	"apps/hare-web/src/routes/mcp.ts",
-	"apps/hare-web/src/routes/[.]well-known/oauth-protected-resource.ts",
-	"apps/hare-web/src/routes/[.]well-known/oauth-protected-resource/mcp.ts",
-	"apps/hare-web/src/routes/*well-known/oauth-protected-resource.ts",
-	"apps/hare-web/src/routes/*well-known/oauth-protected-resource/mcp.ts",
+	"apps/web/src/**/*.server.ts",
+	"apps/web/src/routes/api/v1/$.ts",
+	"apps/web/src/routes/mcp.ts",
+	"apps/web/src/routes/[.]well-known/oauth-protected-resource.ts",
+	"apps/web/src/routes/[.]well-known/oauth-protected-resource/mcp.ts",
+	"apps/web/src/routes/*well-known/oauth-protected-resource.ts",
+	"apps/web/src/routes/*well-known/oauth-protected-resource/mcp.ts",
 ]
 [lint.overrides.rules]
 "no-restricted-imports" = "off"
 
-# Re-enable the FSD boundary rule for server modules under apps/hare-web/src/lib/.
+# Re-enable the FSD boundary rule for server modules under apps/web/src/lib/.
 [[lint.overrides]]
-files = ["apps/hare-web/src/lib/**/*.server.ts"]
+files = ["apps/web/src/lib/**/*.server.ts"]
 [lint.overrides.rules]
 "no-restricted-imports" = ["error", {
 	patterns = [
@@ -283,9 +283,9 @@ files = ["apps/hare-web/src/lib/**/*.server.ts"]
 	],
 }]
 
-# Re-enable the @hare/kit runtime ban for server modules under apps/hare-web/src/components/.
+# Re-enable the @hare/kit runtime ban for server modules under apps/web/src/components/.
 [[lint.overrides]]
-files = ["apps/hare-web/src/components/**/*.server.ts"]
+files = ["apps/web/src/components/**/*.server.ts"]
 [lint.overrides.rules]
 "no-restricted-imports" = ["error", {
 	paths = [
@@ -293,21 +293,21 @@ files = ["apps/hare-web/src/components/**/*.server.ts"]
 	],
 }]
 
-# Test files in packages/templates, packages/definition, apps/hare-web/src/components may import @hare/kit.
+# Test files in packages/templates, packages/definition, apps/web/src/components may import @hare/kit.
 [[lint.overrides]]
 files = [
 	"packages/templates/src/**/*.test.ts",
 	"packages/templates/src/**/*.test.tsx",
 	"packages/definition/src/**/*.test.ts",
-	"apps/hare-web/src/components/**/*.test.ts",
-	"apps/hare-web/src/components/**/*.test.tsx",
+	"apps/web/src/components/**/*.test.ts",
+	"apps/web/src/components/**/*.test.tsx",
 ]
 [lint.overrides.rules]
 "no-restricted-imports" = "off"
 
-# apps/hare-web/e2e: waitForTimeout, .only, .skip without reason, os.tmpdir().
+# apps/web/e2e: waitForTimeout, .only, .skip without reason, os.tmpdir().
 [[lint.overrides]]
-files = ["apps/hare-web/e2e/**"]
+files = ["apps/web/e2e/**"]
 [lint.overrides.rules]
 "eslint/no-restricted-syntax" = [
 	"error",

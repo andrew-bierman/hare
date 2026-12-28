@@ -3,12 +3,12 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 const repoRoot = path.resolve(import.meta.dirname, '..')
-const DEFAULT_ASSETS_DIR = path.join(repoRoot, 'apps/hare-web/dist/client/assets')
+const DEFAULT_ASSETS_DIR = path.join(repoRoot, 'apps/web/dist/client/assets')
 export const FORBIDDEN_CLIENT_TOKENS = ['elysia', 'drizzle-orm', 'better-auth/api'] as const
 
 export function checkClientBundleDir(assetsDir = DEFAULT_ASSETS_DIR): string[] {
 	if (!existsSync(assetsDir)) {
-		return [`Client bundle directory not found: ${assetsDir}. Run apps/hare-web build first.`]
+		return [`Client bundle directory not found: ${assetsDir}. Run apps/web build first.`]
 	}
 	const jsFiles = readdirSync(assetsDir).filter((name) => name.endsWith('.js'))
 	if (jsFiles.length === 0) {
@@ -20,7 +20,7 @@ export function checkClientBundleDir(assetsDir = DEFAULT_ASSETS_DIR): string[] {
 		for (const token of FORBIDDEN_CLIENT_TOKENS) {
 			if (content.includes(token)) {
 				violations.push(
-					`apps/hare-web/dist/client/assets/${name} contains server-only token '${token}'; keep it behind a .server.ts module.`,
+					`apps/web/dist/client/assets/${name} contains server-only token '${token}'; keep it behind a .server.ts module.`,
 				)
 			}
 		}

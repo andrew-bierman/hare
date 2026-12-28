@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { createAgent, expect, scrollUntilVisible, sendEvent, test } from './fixtures'
 
-/** What the stub model answers by default (apps/hare-agents/test/stub.ts). */
+/** What the stub model answers by default (apps/agents/test/stub.ts). */
 const REPLY = 'Hello from Hare.'
 
 const openAutomations = async (page: Page, agentId: string) => {

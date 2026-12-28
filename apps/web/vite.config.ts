@@ -31,9 +31,7 @@ export default defineConfig(({ command }) => {
 				// One `vite dev` serves both Workers; hare-agents deploys on its own.
 				auxiliaryWorkers: [
 					{
-						configPath: e2e
-							? '../hare-agents/test/wrangler.e2e.jsonc'
-							: '../hare-agents/wrangler.jsonc',
+						configPath: e2e ? '../agents/test/wrangler.e2e.jsonc' : '../agents/wrangler.jsonc',
 						...(devOrigin && {
 							config: (config) => ({
 								vars: { ...config.vars, HARE_WEB_ORIGIN: devOrigin },

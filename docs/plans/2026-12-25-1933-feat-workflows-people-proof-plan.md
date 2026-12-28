@@ -16,7 +16,7 @@ execution: code
 - **Authority hierarchy:** Requirements R1-R16 win on behavior, KTD1-KTD8 on mechanism. Units carry only local deltas.
 - **Stop conditions:** Stop and report if a unit needs a D1 migration, a production secret, a deploy, signing, or an App Store Connect change, or if a change would drop a stored workflow, run or membership.
 - **Execution profile:** Four PRs. PR1, PR2 and PR3 are a stack. PR4 is Apple only, on PR1.
-- **Finisher:** `ce-work` implements, runs `ce-code-review`, and leaves every PR open, reviewed and green for the owner's yes. It merges nothing. A push to `main` deploys both Workers to production through Cloudflare Workers Builds; one that touches `packages/data/migrations/**` also migrates the production database; one that touches `apps/hare-apple/**` also uploads iOS and macOS builds to TestFlight.
+- **Finisher:** `ce-work` implements, runs `ce-code-review`, and leaves every PR open, reviewed and green for the owner's yes. It merges nothing. A push to `main` deploys both Workers to production through Cloudflare Workers Builds; one that touches `packages/data/migrations/**` also migrates the production database; one that touches `apps/apple/**` also uploads iOS and macOS builds to TestFlight.
 
 ---
 
@@ -32,8 +32,8 @@ This plan adds those screens, makes failed loads recoverable, and tests automati
 
 Everything below was read at `7cc6a3d`, the head of `main`.
 
-- **Workflows.** `packages/core/src/workflows.ts` has start, list, get, cancel and approve operations. `apps/hare-web/src` shows only their names, in the schedule picker and webhook text. `SETTINGS_TABS` lists a `workflows` field that no control edits. An approval step waits until it times out and nobody is told: `notifyUser` is called only after chat turns.
-- **People.** `apps/hare-web/src/routes/_app/members.tsx` shows a role badge and no action. Better Auth's role, remove and leave endpoints work and are guarded.
+- **Workflows.** `packages/core/src/workflows.ts` has start, list, get, cancel and approve operations. `apps/web/src` shows only their names, in the schedule picker and webhook text. `SETTINGS_TABS` lists a `workflows` field that no control edits. An approval step waits until it times out and nobody is told: `notifyUser` is called only after chat turns.
+- **People.** `apps/web/src/routes/_app/members.tsx` shows a role badge and no action. Better Auth's role, remove and leave endpoints work and are guarded.
 - **Agents.** Chat, runs, webhooks, workflows and connect tokens all check `agents.status`, but no operation writes it.
 - **Errors.** Agents, Members, Usage, Connected apps and Admin show "Could not load" with no retry. A refused clipboard makes Copy invite fail silently.
 - **Proof.** The suite is real: two Workers, local D1, stub models. With no `WEBHOOK_KEK` in its config it cannot even create a webhook: that answers 400. No browser test approves a tool call, fires a schedule or completes a connected app's sign-in. One test is `fixme` for a real focus bug.
@@ -127,7 +127,7 @@ Confirmed by running the E2E server at this SHA: a workflow with an approval com
 
 ### Sources
 
-- `docs/development.md`, `docs/ROADMAP.md`, `apps/hare-apple/AGENTS.md`, and `apps/hare-agents/test/stub.ts` for the `echo:` and `call:<tool>:<json>` prompts.
+- `docs/development.md`, `docs/ROADMAP.md`, `apps/apple/AGENTS.md`, and `apps/agents/test/stub.ts` for the `echo:` and `call:<tool>:<json>` prompts.
 
 ### Open Questions
 
@@ -150,7 +150,7 @@ Waits on: nothing.
 - **Goal:** A broken automation fails a browser test.
 - **Requirements:** R12
 - **Dependencies:** none
-- **Files:** `apps/hare-web/vite.config.ts`, `apps/hare-agents/test/wrangler.e2e.jsonc`, new `apps/hare-web/e2e/automations.e2e.ts`, `apps/hare-web/e2e/seed.ts`
+- **Files:** `apps/web/vite.config.ts`, `apps/agents/test/wrangler.e2e.jsonc`, new `apps/web/e2e/automations.e2e.ts`, `apps/web/e2e/seed.ts`
 - **Approach:** Give both E2E Workers the same public test `WEBHOOK_KEK`. Sign events with the secret the page shows once.
 - **Test scenarios:**
   - Create the endpoint in Automations and send a signed event: 202, "Accepted" shows, the reply is in the main thread, and Home lists a webhook run.
@@ -163,7 +163,7 @@ Waits on: nothing.
 - **Goal:** Consent controls are proved in the page.
 - **Requirements:** R12
 - **Dependencies:** none
-- **Files:** new `apps/hare-web/e2e/approvals.e2e.ts`, new `apps/hare-web/e2e/connected-apps.e2e.ts`
+- **Files:** new `apps/web/e2e/approvals.e2e.ts`, new `apps/web/e2e/connected-apps.e2e.ts`
 - **Approach:** Per KTD5. Set web search to Ask and tool search off, then send `call:web_search:{"query":"hare"}`. Register a public client signed out, as `registerMcpClient` in `test/mcp.test.ts` does, and catch the redirect on a local listener.
 - **Test scenarios:**
   - Approve runs the tool once and shows its result; Deny shows it was denied; a reload keeps the question.
@@ -190,7 +190,7 @@ Waits on: PR1, as its base branch.
 - **Goal:** Sections can change separately.
 - **Requirements:** R1
 - **Dependencies:** U1
-- **Files:** `apps/hare-web/src/components/agent-settings.tsx`, new `apps/hare-web/src/components/agent-settings/*.tsx`, importing tests
+- **Files:** `apps/web/src/components/agent-settings.tsx`, new `apps/web/src/components/agent-settings/*.tsx`, importing tests
 - **Approach:** Per KTD2. One commit that only moves code.
 - **Test scenarios:** Existing `agent-settings`, `voice-keyterms`, `elicitation-ui`, `settings.e2e` and `unsaved-edits.e2e` tests pass with assertions untouched.
 - **Verification:** No file in the folder is over 700 lines.
@@ -227,7 +227,7 @@ Waits on: PR1, as its base branch.
 - **Goal:** A waiting approval is noticed when no tab is open.
 - **Requirements:** R6
 - **Dependencies:** U6
-- **Files:** `apps/hare-agents/src/workflows/member-runs.ts`, `apps/hare-agents/src/hare-chat.ts`, `apps/hare-agents/test/workflows.test.ts`
+- **Files:** `apps/agents/src/workflows/member-runs.ts`, `apps/agents/src/hare-chat.ts`, `apps/agents/test/workflows.test.ts`
 - **Approach:** Per KTD6. Reuse the bounded delivery in `#notifyPush` by giving it a title, preview and URL. Title: `Approval needed: {workflow}`. URL: `/workflows/{agentId}?run={runId}`. The approval message is preview text.
 - **Test scenarios:** One push for a waiting approval; none on replay or for a sleep step; a push service error leaves the step waiting; previews off sends no message text.
 - **Verification:** Existing push tests pass.
@@ -277,7 +277,7 @@ Waits on: PR1, as its base branch. Merging it uploads iOS and macOS builds.
 - **Goal:** The split-view layout is tested.
 - **Requirements:** R15
 - **Dependencies:** U3
-- **Files:** `.github/workflows/ci.yml`, `apps/hare-apple/HareUITests/*.swift`, `apps/hare-apple/README.md`
+- **Files:** `.github/workflows/ci.yml`, `apps/apple/HareUITests/*.swift`, `apps/apple/README.md`
 - **Approach:** Turn `ios-e2e` into a matrix of iPhone, iPad and Mac with `fail-fast: false`. Keep the job id, so `Test Status` depends on all three. Fix real layout failures in the app.
 - **Test scenarios:** `testSplitViewSidebarSelectsAgentAndHome` runs on iPad and Mac; chat and agent settings pass on all three.
 - **Verification:** The PR lists tests run and skipped per platform; none is skipped on all three.
@@ -287,7 +287,7 @@ Waits on: PR1, as its base branch. Merging it uploads iOS and macOS builds.
 - **Goal:** Both companion apps are ready to ship.
 - **Requirements:** R16
 - **Dependencies:** U11
-- **Files:** `Hare.xcodeproj/project.pbxproj`, new `HareTV/Assets.xcassets`, new `scripts/check-watch-embedded.sh`, `.github/workflows/ci.yml`, `apps/hare-apple/README.md`
+- **Files:** `Hare.xcodeproj/project.pbxproj`, new `HareTV/Assets.xcassets`, new `scripts/check-watch-embedded.sh`, `.github/workflows/ci.yml`, `apps/apple/README.md`
 - **Approach:** Per KTD8. Build the TV icon as a layered image stack plus top shelf images, from the existing icon art.
 - **Test scenarios:** The iOS simulator build contains `Watch/HareWatch.app` with the matching companion id and version; the Mac build has no watch app; HareTV builds with no icon warnings; `check-carplay-off.sh` still passes.
 - **Verification:** The README says what is ready and what the owner still does.
@@ -299,13 +299,13 @@ Waits on: PR1, as its base branch. Merging it uploads iOS and macOS builds.
 | Check | Command | Where |
 | --- | --- | --- |
 | Types, lint, format, unit | `bun run check` | Linux |
-| Client bundle | `bun run --cwd apps/hare-web build && bun run check:client-bundle` | Linux |
-| Browser E2E | `cd apps/hare-web && bunx playwright install chromium && bunx playwright test` | Linux |
+| Client bundle | `bun run --cwd apps/web build && bun run check:client-bundle` | Linux |
+| Browser E2E | `cd apps/web && bunx playwright install chromium && bunx playwright test` | Linux |
 | Apple | jobs `ios-e2e` and `apple-platforms` | hosted macOS CI |
 | No migration | `git diff --name-only origin/main... -- packages/data/migrations` prints nothing | anywhere |
 
 Use the Bun version pinned in `package.json` and the Node version in `.nvmrc`.
-E2E needs `apps/hare-web/.dev.vars` with throwaway values, as CI's "Write .dev.vars" step makes. Never commit it.
+E2E needs `apps/web/.dev.vars` with throwaway values, as CI's "Write .dev.vars" step makes. Never commit it.
 A skipped job is not evidence. Record the tested SHA in each PR.
 
 ### Polish checklist

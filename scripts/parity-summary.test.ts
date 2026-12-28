@@ -57,7 +57,7 @@ const SAMPLE_DOC = `# Sample parity
 
 function extractPublicThinkMembers(): string[] {
 	const candidates = [
-		path.join(repoRoot, 'apps/hare-agents/node_modules/@cloudflare/think'),
+		path.join(repoRoot, 'apps/agents/node_modules/@cloudflare/think'),
 		path.join(repoRoot, 'node_modules/@cloudflare/think'),
 	]
 	const thinkDir = candidates.find((dir) => existsSync(path.join(dir, 'package.json')))

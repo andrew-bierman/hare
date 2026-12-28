@@ -72,7 +72,7 @@ packages/
   `maxWorkers: 3`, as Tern does. Pure packages test in workerd too.
 - **Local dev.** hare-web runs hare-agents as an auxiliary Worker through `@cloudflare/vite-plugin`, so one
   `bun run dev` serves both Workers.
-- **How the browser reaches hare-agents (decided in F4).** hare-web's entry (`apps/hare-web/src/server.ts`) passes
+- **How the browser reaches hare-agents (decided in F4).** hare-web's entry (`apps/web/src/server.ts`) passes
   `/agents/*` to hare-agents over a service binding (`HARE_AGENTS`), so the browser opens the agent WebSocket on
   hare-web's own origin. The same path works in `vite dev`, where the binding resolves to the auxiliary Worker and
   nothing else can reach it, and in prod, where no second hostname, CORS or cookie scope is needed. The hop adds no
@@ -237,7 +237,7 @@ export type AgentDefinition = z.infer<typeof AgentDefinitionV1>
 
 ## 5. HareChat and the Tern helpers
 
-`HareChat extends withVoice(Think)` lives in `apps/hare-agents/src/hare-chat.ts`. Each Think hook reads the
+`HareChat extends withVoice(Think)` lives in `apps/agents/src/hare-chat.ts`. Each Think hook reads the
 cached definition:
 
 | Hook | From |
@@ -434,7 +434,7 @@ Workers AI models (`@cf/…`) are Cloudflare's own and cannot take a customer ke
 
 ## 6b. Native app (SwiftUI)
 
-One universal SwiftUI app for iPhone, iPad and Mac from one codebase, in `apps/hare-apple`. Android comes later and
+One universal SwiftUI app for iPhone, iPad and Mac from one codebase, in `apps/apple`. Android comes later and
 speaks the same contract. Stock SwiftUI at defaults (the native twin of L7): `NavigationSplitView`, `List`, `Form`,
 `DisclosureGroup`, system fonts and colors, no custom styling. No webviews; json-render's SwiftUI package is used
 only for agent-generated UI, later.
@@ -512,7 +512,7 @@ for A5.
 | **D1** 🔥 Dead code | Delete `packages/security`, `packages/docs`, `packages/cli`, `todos/`, `tasks/`, `.ralph-tui/`, stale `docs/plans/*`, and leftover Hono deps. Fix `CLAUDE.md`/`README.md` (Elysia, not Hono, and the revamp pointer) | Existing suite stays green | — |
 | **D2** 🔥 Tauri | Delete `apps/tauri`, the `tauri:*`/`build:tauri` scripts, `scripts/sync-tauri-routes.ts`, and the `sync-tauri` check | Existing suite | D1 |
 | **D3** 🔥 SDK | Delete `packages/sdk`, `apps/web/content/sdk`, and the docs routes importing `hareai`. Andrew runs `npm deprecate hareai` | Existing suite | D2 |
-| **F1** 🏗️ Scaffold | Empty `apps/hare-web` (Start + Tailwind 4 + shadcn init + AI Elements registry) and `apps/hare-agents` (Worker, `HareChat` stub, DO migration `v1`); `packages/{definition,kit,data}` skeletons; pins, check-catalog exception, vitest projects, turbo tasks; auxiliary-worker dev | One workerd smoke test per app; `bun check` green | — |
+| **F1** 🏗️ Scaffold | Empty `apps/web` (Start + Tailwind 4 + shadcn init + AI Elements registry) and `apps/agents` (Worker, `HareChat` stub, DO migration `v1`); `packages/{definition,kit,data}` skeletons; pins, check-catalog exception, vitest projects, turbo tasks; auxiliary-worker dev | One workerd smoke test per app; `bun check` green | — |
 | **F2** 🗃️ Data | `@hare/data` schema (§2) incl. Better Auth tables generated for the plugins; migration `0000`; `db:check` + `db:sql-ratchet`; `db-migrate.yml` → the new `migrations_dir` with recovery-point check; `scripts/check-pending-migrations.sh` | `applyD1Migrations` in vitest; `ref` uniqueness; `db:check` passes on a clean tree and fails on drift | F1 |
 | **F3** 🔐 Auth + orgs | Better Auth in hare-web (§4); sign-in page; org switcher + create org; personal org + `org_billing` hook; auth middleware for server functions; platform admin bootstrapped through the admin plugin's `adminUserIds` (Andrew signs in with GitHub after R1 and is made admin; nothing is imported) | Sign-up creates personal org and billing row; non-member denied; admin-only guard; JWKS served | F2 |
 | **F4** 🔑 Connect token | `connectToken` server function; hare-agents `authorize` hooks; header stripping | Valid token connects; wrong `do`/`cls`, expired, missing, or wrong-origin token gets 403; spoofed `x-hare-*` dropped | F3 |
@@ -532,7 +532,7 @@ for A5.
 | **W5** ✉️ Invites (low priority, last) | Org invite by link through the org plugin (no email) | Invitee joins with member role; expired link refused | F3, W1; scheduled after every other M1 unit |
 | **W7** 🪟 Configure and try side by side | Agent page (`/chat/$agentId`) splits into resizable **Configure** + live **Chat** panes on desktop (shadcn `Resizable`) and `Chat` / `Configure` `Tabs` on mobile (`useIsMobile`). Configure reuses `AgentSettingsForm` (compact mode: name, instructions, context blocks, model + effective effort, tools, voice, MCP) and links to **All settings** (`/settings/$agentId`). Creating an agent navigates to `/chat/$agentId?setup=1` with a template `setup` checklist (`add-mcp-server`, `enable-voice`, `fill-block:<label>`) exposed through `agentSettings`; it collapses (shadcn `Collapsible`) and focuses the chat input when every step is satisfied. No new API or data layer | Desktop shows resizable Configure + Chat; mobile shows tabs; a new agent lands on Configure with its setup checklist which collapses when complete and focuses chat; All settings remains reachable | W3 |
 | **S0** 📜 Client contract | §6b: hare-web `/api/v1` JSON routes (orgs, agents, connect token, catalog, definition versions) behind a Better Auth bearer; `oauthProvider` with the public PKCE client `hare-apple` (moved up from M2); the definition JSON Schema (`agentDefinitionJsonSchema`, input and output) and `hareSettingsResponse` served as JSON Schema; `docs/revamp/05-client-protocol.md` documenting the agent WebSocket frames pinned to `agents` 0.37.1, with recorded frame fixtures | Schema snapshots fail on any change; `/api/v1` refuses a missing, expired or non-member bearer; the bearer connect token equals the server function's; PKCE sign-in against local hare-web; fixtures are recorded from a real `HareChat` turn | F4, A4, W3 |
-| **S1** 📱 App shell | `apps/hare-apple` (§6b): one multiplatform target for iPhone, iPad and Mac plus the `HareKit` package; sign-in screen, then `NavigationSplitView` with orgs and agents in the sidebar and chat in the detail. Stock SwiftUI, no custom styling. The scaffold uses a stub client; the real one follows S0 | `HareKit` decodes the S0 fixtures; `xcodebuild` builds for the iOS Simulator and macOS; a macOS CI job runs both | S0 (scaffold first) |
+| **S1** 📱 App shell | `apps/apple` (§6b): one multiplatform target for iPhone, iPad and Mac plus the `HareKit` package; sign-in screen, then `NavigationSplitView` with orgs and agents in the sidebar and chat in the detail. Stock SwiftUI, no custom styling. The scaffold uses a stub client; the real one follows S0 | `HareKit` decodes the S0 fixtures; `xcodebuild` builds for the iOS Simulator and macOS; a macOS CI job runs both | S0 (scaffold first) |
 | **S2** 💬 Native chat | Agent WebSocket client (`URLSessionWebSocketTask`) with a fresh connect token per connect; a chunk reducer that turns `cf_agent_use_chat_response` bodies into `UIMessage`s, as the AI SDK's `processUIMessageStream` does; native rows per part (text as Markdown, reasoning and tools in `DisclosureGroup`, hare `data-*` notices) and an unknown-part row with its raw JSON. Send while busy with queued messages and cancel (`cancelQueued`), stop (`cf_agent_chat_request_cancel`), retry (`trigger: 'regenerate-message'`), stream resume, history pager, draft kept per agent (L6, L8) | The reducer replays recorded streams to the same `UIMessage` JSON the TS reducer produces; unknown part renders; queue and cancel; reconnect fetches a new token and resumes | S1, W2 |
 | **S3** 🎙️ Native voice | `agents/voice` protocol v1 (§6b) on its own socket to the same DO: `AVAudioEngine` capture resampled to PCM16 mono 16 kHz, `pcm16` playback through `AVAudioPlayerNode`, `AVAudioSession` voice-chat mode for echo cancellation, barge-in through `interrupt`, live transcript. Shown only when `voiceEnabled` | Protocol fixtures; resampler test (48 kHz → 16 kHz); `playback_interrupt` stops playback; a disabled agent gets no call button | S2, A8 |
 | **S4** 🔔 Push | `push_devices` table (user, org, APNs token, environment); `/api/v1/devices` register and remove; `HareChat` sends an APNs alert when a reminder fires or a reply finishes with no client connected, via a token-signed request with the `.p8` key as a secret **[verify: Workers `fetch` reaches APNs over HTTP/2; else a relay]**; the app registers, asks permission, and a tap opens the agent's chat. Andrew creates the APNs key and bundle id; agents never touch App Store Connect | Devices are scoped to their user; a reminder with no connection sends one push (APNs mocked at the `fetch` boundary); a 410 deletes the device; a connected client gets no push | S1, A6 |
@@ -635,9 +635,9 @@ Two Workers Builds projects on `andrew-bierman/hare`, both with root directory `
 | | hare-web | hare-agents |
 |---|---|---|
 | Build | `bun install --frozen-lockfile && bun run --filter hare-web build` | `bun install --frozen-lockfile` |
-| Deploy (main) | `scripts/check-pending-migrations.sh && bun run --cwd apps/hare-web deploy` | `scripts/check-pending-migrations.sh && bunx wrangler deploy -c apps/hare-agents/wrangler.jsonc` |
+| Deploy (main) | `scripts/check-pending-migrations.sh && bun run --cwd apps/web deploy` | `scripts/check-pending-migrations.sh && bunx wrangler deploy -c apps/agents/wrangler.jsonc` |
 | Non-main branches | `wrangler versions upload` (preview URLs) | No builds (DO Workers have no preview URLs) |
-| Watch paths | `apps/hare-web/**`, `packages/{definition,data,kit}/**`, `bun.lock` | `apps/hare-agents/**`, `packages/{definition,data,kit}/**`, `bun.lock` |
+| Watch paths | `apps/web/**`, `packages/{definition,data,kit}/**`, `bun.lock` | `apps/agents/**`, `packages/{definition,data,kit}/**`, `bun.lock` |
 | Domain | `hare.biermancollective.com` | `hare-agents.biermancollective.com` |
 
 Andrew's dashboard steps, which are not code:

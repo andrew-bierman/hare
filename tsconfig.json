@@ -15,11 +15,11 @@
 		"types": ["bun", "vite/client", "@cloudflare/workers-types"]
 	},
 	"include": [
-		"apps/hare-web/**/*.ts",
-		"apps/hare-web/**/*.tsx",
-		"apps/hare-web/**/*.d.ts",
-		"apps/hare-agents/**/*.ts",
-		"apps/hare-agents/**/*.d.ts",
+		"apps/web/**/*.ts",
+		"apps/web/**/*.tsx",
+		"apps/web/**/*.d.ts",
+		"apps/agents/**/*.ts",
+		"apps/agents/**/*.d.ts",
 		"packages/**/*.ts",
 		"packages/**/*.tsx",
 		"packages/**/*.d.ts"

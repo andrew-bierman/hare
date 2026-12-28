@@ -60,7 +60,7 @@ Hare is a hosted AI agent platform on Cloudflare Workers, Durable Objects, and t
 - People and agent controls: change roles, remove members, leave an organization, pause an agent; every page that fails to load offers Try again
 
 ### Native app (iOS/macOS)
-- Scaffolded universal SwiftUI app (`apps/hare-apple`) and `HareKit` — S1 (#370)
+- Scaffolded universal SwiftUI app (`apps/apple`) and `HareKit` — S1 (#370)
 - Native client contract: OAuth PKCE sign-in, `/api/v1`, real `HareKit` client, catalog/definition/version routes — S0 (#372, #373)
 - Native chat over agent WebSocket with recorded protocol fixtures — S2 (#375)
 - Native agent settings generated from the definition JSON Schema — S5 (#384)

@@ -1,4 +1,4 @@
-// hare-web's Playwright E2E runs this in place of hare-agents (apps/hare-web/vite.config.ts, HARE_E2E=1):
+// hare-web's Playwright E2E runs this in place of hare-agents (apps/web/vite.config.ts, HARE_E2E=1):
 // the test Worker with stub models, so chat streams offline. Local only, never deployed.
 {
 	"name": "hare-agents",
@@ -11,7 +11,7 @@
 		"AI_GATEWAY_ID": "hare-e2e",
 		"HARE_ENV": "e2e",
 		"HARE_WEB_SEARCH_MICRO_USD": "250",
-		// Public test key, the same one hare-web's E2E config has (apps/hare-web/vite.config.ts): webhook
+		// Public test key, the same one hare-web's E2E config has (apps/web/vite.config.ts): webhook
 		// secrets are encrypted there and decrypted here.
 		"WEBHOOK_KEK": "ZTJlLXdlYmhvb2sta2VrLW9ubHktZm9yLXRlc3RzISE="
 	},

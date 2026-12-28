@@ -26,10 +26,10 @@ key or any generated secret.
 | `APPLE_PRIVATE_KEY` | Contents of the `.p8` private key (secret-generation input) |
 | `APPLE_APP_BUNDLE_IDENTIFIER` | `com.biermancollective.hare`, the audience for native id-token sign-in |
 
-Set the secret values with `wrangler secret put` from `apps/hare-web`:
+Set the secret values with `wrangler secret put` from `apps/web`:
 
 ```sh
-cd apps/hare-web
+cd apps/web
 
 # Either provide the client secret directly:
 bunx wrangler secret put APPLE_CLIENT_SECRET
@@ -41,7 +41,7 @@ bunx wrangler secret put APPLE_PRIVATE_KEY < /path/to/AuthKey_<KEY_ID>.p8
 ```
 
 `APPLE_CLIENT_ID` and `APPLE_APP_BUNDLE_IDENTIFIER` are identifiers, not secrets: list them as Worker
-`vars` in `apps/hare-web/wrangler.jsonc` (with `.dev.vars` overrides for local dev). Use either
+`vars` in `apps/web/wrangler.jsonc` (with `.dev.vars` overrides for local dev). Use either
 `APPLE_CLIENT_SECRET` or `APPLE_TEAM_ID` + `APPLE_KEY_ID` + `APPLE_PRIVATE_KEY`.
 
 **Optional provider.** When the Apple variables are unset, `hare-web` registers no Apple provider and

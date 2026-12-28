@@ -1,6 +1,6 @@
 name: Hare Apple TestFlight
 
-# Archives apps/hare-apple and uploads it to TestFlight through the shared reusable workflow.
+# Archives apps/apple and uploads it to TestFlight through the shared reusable workflow.
 # The build number is this workflow's run number. Secrets: APP_STORE_CONNECT_API_KEY_ID,
 # APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_API_KEY_BASE64 (base64 of the .p8).
 
@@ -8,7 +8,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'apps/hare-apple/**'
+      - 'apps/apple/**'
       - '.github/workflows/hare-apple-testflight.yml'
   workflow_dispatch:
     inputs:
@@ -111,9 +111,9 @@ jobs:
     uses: andrew-bierman/.github/.github/workflows/apple-testflight.yml@main
     with:
       platform: ios
-      project: apps/hare-apple/Hare.xcodeproj
+      project: apps/apple/Hare.xcodeproj
       scheme: Hare
-      export_options_plist: apps/hare-apple/ExportOptions-AppStore.plist
+      export_options_plist: apps/apple/ExportOptions-AppStore.plist
       team_id: 666HGMV2LU
       runner: xcode-27
       pre_archive_cmd: |
@@ -130,7 +130,7 @@ jobs:
           echo "::error::Refusing to archive iOS TestFlight build with iOS SDK $SDK_VERSION (requires >= 27 for iPhone Duo support)."
           exit 1
         fi
-        sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.build_number }};/' apps/hare-apple/Hare.xcodeproj/project.pbxproj
+        sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.build_number }};/' apps/apple/Hare.xcodeproj/project.pbxproj
     secrets: inherit
 
   macos:
@@ -139,12 +139,12 @@ jobs:
     uses: andrew-bierman/.github/.github/workflows/apple-testflight.yml@main
     with:
       platform: macos
-      project: apps/hare-apple/Hare.xcodeproj
+      project: apps/apple/Hare.xcodeproj
       scheme: Hare
-      export_options_plist: apps/hare-apple/ExportOptions-AppStore.plist
+      export_options_plist: apps/apple/ExportOptions-AppStore.plist
       team_id: 666HGMV2LU
       runner: macos-26
       pre_archive_cmd: >-
         sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.build_number }};/'
-        apps/hare-apple/Hare.xcodeproj/project.pbxproj
+        apps/apple/Hare.xcodeproj/project.pbxproj
     secrets: inherit

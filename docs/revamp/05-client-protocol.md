@@ -6,8 +6,8 @@ What a native client (the SwiftUI app now, Android later) speaks to a hosted cha
 
 ## Fixtures
 
-`apps/hare-agents/test/fixtures/protocol/*.json` are recorded from real `HareChat` turns against the stub
-models in `apps/hare-agents/test`, one socket per file:
+`apps/agents/test/fixtures/protocol/*.json` are recorded from real `HareChat` turns against the stub
+models in `apps/agents/test`, one socket per file:
 
 | Fixture | Shows |
 |---|---|
@@ -28,7 +28,7 @@ Each file holds `frames` (`{ dir: "out" | "in", frame }` in the order they cross
 `id-NN` in order of appearance and times a fixed value; frame bodies stay JSON strings, as sent.
 
 - **Record** after an `agents`, `think` or `ai` bump:
-  `cd apps/hare-agents && RECORD_PROTOCOL_FIXTURES=1 bunx vitest run -u -t 'client protocol fixtures'`.
+  `cd apps/agents && RECORD_PROTOCOL_FIXTURES=1 bunx vitest run -u -t 'client protocol fixtures'`.
 - **TypeScript** (every run): each scenario runs again, and fails if the agent sent a frame or chunk shape
   that no recording has, or if the AI SDK reducer no longer builds the recorded `replies` from the recorded
   frames. Timing moves frames between runs, so a run is not diffed against the file.
@@ -93,7 +93,7 @@ A request withdrawn with `cancelQueued` never gets a response frame; the client 
 | `getMessageTimes` | `[ids]` | `{ [id]: epochMs }` |
 | `cancelQueued` | `[messageId]` | `true` when the queued message was withdrawn, `false` once its turn started |
 | `stopReply` | `[]` | Stops the reply in progress (the web chat's stop; the app sends the cancel frame) |
-| `getSettings`, `getTurns`, `getMemory`, `setMemory`, `searchHistory` | | As in `apps/hare-agents/src/hare-chat.ts` |
+| `getSettings`, `getTurns`, `getMemory`, `setMemory`, `searchHistory` | | As in `apps/agents/src/hare-chat.ts` |
 
 ## Messages and parts
 

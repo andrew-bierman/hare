@@ -158,7 +158,7 @@ struct VoiceSignalTests {
 	}
 }
 
-/// Replays the voice call recorded from a real HareChat (`apps/hare-agents/test/fixtures/protocol/voice.json`).
+/// Replays the voice call recorded from a real HareChat (`apps/agents/test/fixtures/protocol/voice.json`).
 struct VoiceFixtureTests {
 	let frames: [JSONValue]
 

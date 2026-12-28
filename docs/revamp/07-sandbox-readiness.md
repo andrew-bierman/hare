@@ -19,7 +19,7 @@ All of these come before the field is added to `AgentDefinitionV1`.
 
 | # | Gate | Today |
 |---|---|---|
-| 1 | Something executes: a container binding with an exec and file API | `apps/hare-agents/wrangler.jsonc` has no container |
+| 1 | Something executes: a container binding with an exec and file API | `apps/agents/wrangler.jsonc` has no container |
 | 2 | The setting appears only where the binding exists | `tools.browser` shows the runtime half: `HareChat` leaves the tool out when its bindings are missing. Its setting still shows, and save and import don't check. `liveCapabilities()` filters templates only |
 | 3 | Tool names are distinct and mapped to an approval group | `exec`, `read` and `write` belong to `workspace`. `approvalFor` returns `always` for an unmapped tool, so a missed mapping would run code **without asking** |
 | 4 | Time, output and concurrency are bounded, and stopping a turn kills the process | Undecided |
@@ -54,7 +54,7 @@ tools: {
 
 ## Tests that hold this line
 
-- `apps/hare-agents/test/sandbox-upstream.test.ts` fails when an SDK upgrade makes `createSandboxTools` real.
+- `apps/agents/test/sandbox-upstream.test.ts` fails when an SDK upgrade makes `createSandboxTools` real.
 - `packages/definition/src/sandbox-readiness.test.ts` fails if the field, a control or the `containers` capability
   appears early.
 - `scripts/parity-summary.test.ts` keeps the parity row `planned`.

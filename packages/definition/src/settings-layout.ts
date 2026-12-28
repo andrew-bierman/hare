@@ -205,7 +205,7 @@ export const NATIVE_ELEMENT_TYPES = [
 ] as const
 
 /**
- * Ported from `apps/hare-apple/HareKit/Sources/HareKit/SettingsLayout.swift`
+ * Ported from `apps/apple/HareKit/Sources/HareKit/SettingsLayout.swift`
  * (tabs model, chat, tools, voice, mcp; memory is omitted because it is not part of the definition).
  */
 export const SETTINGS_LAYOUT: LayoutTab[] = [

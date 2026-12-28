@@ -23,18 +23,18 @@ bd close <id>         # Complete work
 bd dolt push          # Push beads data to remote
 ```
 
-## Native SwiftUI / Apple HIG (`apps/hare-apple`)
+## Native SwiftUI / Apple HIG (`apps/apple`)
 
 Never pin custom headers, banners or status bars outside a `ScrollView`/`List`. Use `NavigationStack` titles,
 `.toolbar`, `Menu`, `.sheet`, `Form`/`Section` and `ContentUnavailableView`. Read
-[`apps/hare-apple/AGENTS.md`](apps/hare-apple/AGENTS.md) before changing any view there.
+[`apps/apple/AGENTS.md`](apps/apple/AGENTS.md) before changing any view there.
 
 ## Surface Parity (UI / REST API / MCP)
 
 UI, REST API (`/api/v1` + OpenAPI), and MCP (`/mcp`) capabilities must stay in sync:
 - Every `@hare/core` operation (`defineOperation`) MUST be registered in `packages/core/src/registry.ts` (`operations`) and mounted in `packages/core/src/api.ts`.
 - Any operation not explicitly listed in `MCP_EXCLUDED_OPERATIONS` (`packages/core/src/oauth-clients.ts`) is automatically exposed on `/mcp`; never add REST/UI-only capability gaps without an explicit exclusion reason.
-- New operations must be sampled in `apps/hare-web/test/mcp-output-schemas.test.ts` and verified by `apps/hare-web/test/surface-parity.test.ts`.
+- New operations must be sampled in `apps/web/test/mcp-output-schemas.test.ts` and verified by `apps/web/test/surface-parity.test.ts`.
 
 ## Non-Interactive Shell Commands
 
