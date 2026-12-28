@@ -3651,7 +3651,7 @@
 							"threshold": 0.5,
 							"silenceDurationMs": 500,
 							"prefixPaddingMs": 300,
-							"interruptOnSpeech": true
+							"interruptOnSpeech": false
 						},
 						"transcription": {
 							"enabled": true,

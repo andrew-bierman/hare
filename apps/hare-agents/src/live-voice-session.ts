@@ -328,7 +328,7 @@ export class LiveVoiceSession {
 					this.#onReady()
 					break
 				case 'speech-started':
-					this.#onBargeIn()
+					if (this.#opts.vad?.interruptOnSpeech) this.#onBargeIn()
 					break
 				case 'input-transcript':
 					this.#sendClientJson({ type: 'transcript', role: 'user', text: event.text })

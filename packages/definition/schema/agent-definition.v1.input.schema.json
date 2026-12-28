@@ -562,7 +562,7 @@
 									"maximum": 2000
 								},
 								"interruptOnSpeech": {
-									"default": true,
+									"default": false,
 									"type": "boolean"
 								}
 							},

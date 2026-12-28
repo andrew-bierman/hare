@@ -517,10 +517,12 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 		expect(opened).toBeDefined()
 		const setupFrame = JSON.parse(opened!.received[0]!)
 		expect(setupFrame.setup.model).toBe('models/gemini-2.5-flash-native-audio-preview-12-2025')
+		expect(setupFrame.setup.realtimeInputConfig.activityHandling).toBe('NO_INTERRUPTION')
 		expect(setupFrame.setup.tools?.[0]?.functionDeclarations?.length).toBeGreaterThan(0)
 		const serializedTools = JSON.stringify(setupFrame.setup.tools)
 		expect(serializedTools).not.toContain('$schema')
 		expect(serializedTools).not.toContain('additionalProperties')
+		expect((await stub.getSettings()).agent?.voiceInterruptOnSpeech).toBe(false)
 
 		// Early audio chunk sent during async start_call must flush upstream once ready.
 		await vi.waitFor(async () => {
@@ -539,12 +541,16 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 		ws.close()
 	})
 
-	it('uses GA OpenAI Realtime protocol (no beta header) in dual mode', async () => {
+	it('uses GA OpenAI Realtime protocol (no beta header) in dual mode and respects opt-in interruptOnSpeech', async () => {
 		const def = definition({
 			voice: {
 				enabled: true,
 				mode: 'dual',
-				live: { model: 'openai/gpt-realtime', speaker: 'alloy' },
+				live: {
+					model: 'openai/gpt-realtime',
+					speaker: 'alloy',
+					vad: { interruptOnSpeech: true },
+				},
 			},
 		})
 		const { orgId, agentId, stub } = await seedVoiceAgent(def)
@@ -554,6 +560,8 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 			plaintext: 'sk-live-openai-secret',
 			kek: KEK,
 		})
+
+		expect((await stub.getSettings()).agent?.voiceInterruptOnSpeech).toBe(true)
 
 		const { ws, seen, send } = await startCall(agentId)
 		await seen('status', { status: 'listening' })
@@ -565,6 +573,7 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 		expect(update.type).toBe('session.update')
 		expect(update.session.type).toBe('realtime')
 		expect(update.session.output_modalities).toEqual(['audio'])
+		expect(update.session.audio.input.turn_detection.interrupt_response).toBe(true)
 		expect(update.session.audio.output.voice).toBe('alloy')
 		expect(update.session.tools.map((t: { name: string }) => t.name)).toEqual(['delegate_to_think'])
 

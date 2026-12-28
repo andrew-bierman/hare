@@ -50,6 +50,25 @@ describe('google-live full-duplex protocol', () => {
 			activityHandling: 'NO_INTERRUPTION',
 		})
 		expect(parsed.setup.inputAudioTranscription).toBeUndefined()
+
+		// Default (omitted vad) must also disable barge-in; explicit opt-in enables it.
+		const defaultSetup = JSON.parse(
+			liveSetupFrame({ model: 'gemini-2.5-flash-native-audio-preview-12-2025' }),
+		)
+		expect(defaultSetup.setup.realtimeInputConfig).toEqual({
+			activityHandling: 'NO_INTERRUPTION',
+		})
+
+		const optInSetup = JSON.parse(
+			liveSetupFrame({
+				model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+				vad: { mode: 'server_vad', silenceDurationMs: 500, interruptOnSpeech: true },
+			}),
+		)
+		expect(optInSetup.setup.realtimeInputConfig).toEqual({
+			automaticActivityDetection: { disabled: false, silenceDurationMs: 500 },
+			activityHandling: 'START_OF_ACTIVITY_INTERRUPTS',
+		})
 	})
 
 	it('sanitizes Zod v4 JSON Schema keywords in functionDeclarations and omits ?key when apiKey is null', () => {
@@ -221,6 +240,19 @@ describe('openai-live protocol', () => {
 			interrupt_response: false,
 		})
 		expect(betaUpdate.session.input_audio_transcription).toBeUndefined()
+
+		// Default (omitted vad) disables barge-in in both GA and beta; explicit opt-in enables it.
+		const defaultGa = JSON.parse(openaiSessionUpdateFrame({ model: 'gpt-realtime' }))
+		expect(defaultGa.session.audio.input.turn_detection.interrupt_response).toBe(false)
+		const defaultBeta = JSON.parse(openaiSessionUpdateFrame({ model: 'gpt-4o-realtime-preview' }))
+		expect(defaultBeta.session.turn_detection.interrupt_response).toBe(false)
+		const optInGa = JSON.parse(
+			openaiSessionUpdateFrame({
+				model: 'gpt-realtime',
+				vad: { mode: 'server_vad', interruptOnSpeech: true },
+			}),
+		)
+		expect(optInGa.session.audio.input.turn_detection.interrupt_response).toBe(true)
 
 		const audioFrame = JSON.parse(openaiAudioAppendFrame(new Int16Array([10, 20]).buffer))
 		expect(audioFrame.type).toBe('input_audio_buffer.append')

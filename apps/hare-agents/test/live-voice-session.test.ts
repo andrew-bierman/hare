@@ -265,4 +265,62 @@ describe('LiveVoiceSession', () => {
 		expect(JSON.parse(upstream.sent[0]!).session.modalities).toEqual(['audio', 'text'])
 		session.close()
 	})
+
+	it('only interrupts playback on OpenAI speech-started when interruptOnSpeech is enabled', async () => {
+		const upstreamOff = new FakeWebSocket()
+		const connOff = makeConnection()
+		const sessionOff = new LiveVoiceSession({
+			api: 'openai-realtime',
+			model: 'gpt-realtime',
+			speaker: 'alloy',
+			instructions: 'No barge-in.',
+			leg: { kind: 'byok', provider: 'openai', apiKey: 'sk-test' },
+			connection: connOff.connection,
+			tools: [],
+			vad: {
+				mode: 'server_vad',
+				threshold: 0.5,
+				silenceDurationMs: 500,
+				prefixPaddingMs: 300,
+				interruptOnSpeech: false,
+			},
+			onToolCall: vi.fn(),
+			connect: async () => upstreamOff as unknown as WebSocket,
+		})
+		await vi.waitFor(() => expect(upstreamOff.sent.length).toBe(1))
+		upstreamOff.emit('message', { data: JSON.stringify({ type: 'session.created' }) })
+		upstreamOff.emit('message', {
+			data: JSON.stringify({ type: 'input_audio_buffer.speech_started' }),
+		})
+		expect(connOff.json).not.toContainEqual({ type: 'playback_interrupt' })
+		sessionOff.close()
+
+		const upstreamOn = new FakeWebSocket()
+		const connOn = makeConnection()
+		const sessionOn = new LiveVoiceSession({
+			api: 'openai-realtime',
+			model: 'gpt-realtime',
+			speaker: 'alloy',
+			instructions: 'Allow barge-in.',
+			leg: { kind: 'byok', provider: 'openai', apiKey: 'sk-test' },
+			connection: connOn.connection,
+			tools: [],
+			vad: {
+				mode: 'server_vad',
+				threshold: 0.5,
+				silenceDurationMs: 500,
+				prefixPaddingMs: 300,
+				interruptOnSpeech: true,
+			},
+			onToolCall: vi.fn(),
+			connect: async () => upstreamOn as unknown as WebSocket,
+		})
+		await vi.waitFor(() => expect(upstreamOn.sent.length).toBe(1))
+		upstreamOn.emit('message', { data: JSON.stringify({ type: 'session.created' }) })
+		upstreamOn.emit('message', {
+			data: JSON.stringify({ type: 'input_audio_buffer.speech_started' }),
+		})
+		expect(connOn.json).toContainEqual({ type: 'playback_interrupt' })
+		sessionOn.close()
+	})
 })
