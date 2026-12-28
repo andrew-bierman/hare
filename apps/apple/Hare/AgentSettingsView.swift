@@ -153,6 +153,8 @@ struct AgentSettingsView: View {
 						canEdit: canManage,
 						workflow: webhookWorkflow
 					)
+				}
+			}
 			.sheet(isPresented: $showsExportImport) {
 				if let orgID = app.selectedOrgID {
 					AgentExportImportSheet(orgID: orgID, agent: agent)
