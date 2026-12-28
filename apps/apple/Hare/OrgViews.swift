@@ -573,36 +573,71 @@ private struct ProviderKeyEditorSheet: View {
 		case rotate(OrgProviderKey)
 	}
 
+	private enum Kind: String, CaseIterable {
+		case cloudflare
+		case provider
+
+		var title: String {
+			switch self {
+			case .cloudflare: "Cloudflare AI Gateway"
+			case .provider: "Provider or Custom Gateway"
+			}
+		}
+	}
+
+	private struct GatewayPreset: Identifiable {
+		let label: String
+		let provider: String
+		let baseUrl: String
+
+		var id: String { provider }
+	}
+
+	private static let vendors = ["google", "minimax", "anthropic", "openai"]
+	private static let gatewayPresets = [
+		GatewayPreset(label: "OpenRouter", provider: "openrouter", baseUrl: "https://openrouter.ai/api/v1"),
+		GatewayPreset(label: "LiteLLM", provider: "litellm", baseUrl: "https://<your-litellm-host>/v1"),
+	]
+
 	@Environment(\.dismiss) private var dismiss
 	@Environment(AppModel.self) private var model
 
 	let mode: Mode
 	let onSave: (String, OrgProviderKeyInput) async throws -> Void
 
+	@State private var kind: Kind
 	@State private var provider: String
 	@State private var apiKey = ""
-	@State private var baseUrl: String
-	@State private var gatewayId: String
+	@State private var accountId: String
+	@State private var cloudflareGatewayId: String
 	@State private var gatewayToken = ""
+	@State private var gatewayId: String
+	@State private var baseUrl: String
+	@State private var attempted = false
 	@State private var isChecking = false
 	@State private var isSaving = false
 	@State private var checkFeedback: String?
 	@State private var errorMessage: String?
-
-	private static let presets = ["openai", "anthropic", "google", "minimax", "cfgateway"]
 
 	init(mode: Mode, onSave: @escaping (String, OrgProviderKeyInput) async throws -> Void) {
 		self.mode = mode
 		self.onSave = onSave
 		switch mode {
 		case .add:
+			_kind = State(initialValue: .provider)
 			_provider = State(initialValue: "openai")
-			_baseUrl = State(initialValue: "")
+			_accountId = State(initialValue: "")
+			_cloudflareGatewayId = State(initialValue: "")
 			_gatewayId = State(initialValue: "")
+			_baseUrl = State(initialValue: "")
 		case .rotate(let key):
+			let gateway = Self.unifiedCloudflareGateway(in: key.baseUrl)
+			_kind = State(initialValue: gateway == nil ? .provider : .cloudflare)
 			_provider = State(initialValue: key.provider)
-			_baseUrl = State(initialValue: key.baseUrl ?? "")
+			_accountId = State(initialValue: gateway?.accountId ?? "")
+			_cloudflareGatewayId = State(initialValue: gateway?.gatewayId ?? "")
 			_gatewayId = State(initialValue: key.gatewayId ?? "")
+			_baseUrl = State(initialValue: key.baseUrl ?? "")
 		}
 	}
 
@@ -611,68 +646,197 @@ private struct ProviderKeyEditorSheet: View {
 		return false
 	}
 
-	private var currentInput: OrgProviderKeyInput {
-		OrgProviderKeyInput(
-			apiKey: apiKey,
-			gatewayToken: gatewayToken,
-			gatewayId: gatewayId,
-			baseUrl: baseUrl
-		)
+	private var existingProviders: [String] {
+		model.providerKeys.map(\.provider).filter { name in
+			if case .rotate(let key) = mode { return name != key.provider }
+			return true
+		}
 	}
 
-	private var canSubmit: Bool {
-		!provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-			&& (currentInput.apiKey != nil || currentInput.gatewayToken != nil)
-			&& !isSaving
-			&& !isChecking
+	private var trimmedProvider: String {
+		provider.trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
+	private var trimmedAccountId: String {
+		accountId.trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
+	private var trimmedCloudflareGatewayId: String {
+		cloudflareGatewayId.trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
+	private var cloudflareBaseUrl: String {
+		"https://gateway.ai.cloudflare.com/v1/\(trimmedAccountId)/\(trimmedCloudflareGatewayId)/compat"
+	}
+
+	private var currentInput: OrgProviderKeyInput {
+		switch kind {
+		case .cloudflare:
+			OrgProviderKeyInput(
+				apiKey: apiKey,
+				gatewayToken: gatewayToken,
+				gatewayId: nil,
+				baseUrl: cloudflareBaseUrl
+			)
+		case .provider:
+			OrgProviderKeyInput(
+				apiKey: apiKey,
+				gatewayToken: nil,
+				gatewayId: gatewayId,
+				baseUrl: baseUrl
+			)
+		}
+	}
+
+	// MARK: Validation (mirrors apps/web/src/components/byok-key-form.tsx)
+
+	private var providerProblem: String? {
+		let name = trimmedProvider
+		if name.isEmpty { return "Enter a provider name." }
+		if name.count > 64 { return "Provider name must be 64 characters or fewer." }
+		let lowercased = name.range(of: "^[a-z0-9][a-z0-9_.-]*$", options: .regularExpression) != nil
+		if !lowercased {
+			return "Use lowercase letters, digits, dots, dashes or underscores: model IDs start with this name."
+		}
+		if name == "dynamic" { return "\"dynamic\" is reserved. Choose another name." }
+		if name.hasPrefix("custom-") {
+			let rest = String(name.dropFirst("custom-".count))
+			let fallback = rest.isEmpty ? "name" : rest
+			return "Save it as \"\(fallback)\": the custom- prefix belongs to the model ID."
+		}
+		if !isRotating, existingProviders.contains(name) {
+			let suggestion = Self.freeProviderName(name, existing: existingProviders)
+			return "A key named \(name) is already saved. Rotate it, or use another name (e.g. \(suggestion)) to add another."
+		}
+		return nil
+	}
+
+	private var apiKeyProblem: String? {
+		let value = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+		if kind == .provider, value.isEmpty { return "Enter the provider key." }
+		if value.contains("\r") || value.contains("\n") { return "The key must be a single line." }
+		return nil
+	}
+
+	private var accountIdProblem: String? {
+		guard kind == .cloudflare else { return nil }
+		if trimmedAccountId.isEmpty { return "Enter your Cloudflare account ID." }
+		let hex = trimmedAccountId.range(of: "^[a-fA-F0-9]{32}$", options: .regularExpression) != nil
+		return hex ? nil : "An account ID is 32 letters and digits (0-9, a-f)."
+	}
+
+	private var cloudflareGatewayIdProblem: String? {
+		guard kind == .cloudflare else { return nil }
+		let value = trimmedCloudflareGatewayId
+		if value.isEmpty { return "Enter your gateway ID." }
+		let valid = value.range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) != nil
+		return valid ? nil : "A gateway ID is up to 64 letters, digits, dashes or underscores."
+	}
+
+	private var gatewayTokenProblem: String? {
+		guard kind == .cloudflare else { return nil }
+		let token = gatewayToken.trimmingCharacters(in: .whitespacesAndNewlines)
+		if token.isEmpty, apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+			return "Enter a gateway token, a provider key, or both."
+		}
+		return lineProblem(gatewayToken, name: "token")
+	}
+
+	private var gatewayIdProblem: String? {
+		guard kind == .provider else { return nil }
+		let value = gatewayId.trimmingCharacters(in: .whitespacesAndNewlines)
+		return value.count > 64 ? "Gateway ID must be 64 characters or fewer." : nil
+	}
+
+	private var baseUrlProblem: String? {
+		guard kind == .provider else { return nil }
+		let value = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+		if value.isEmpty {
+			if !Self.vendors.contains(trimmedProvider),
+				gatewayId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+			{
+				return "A provider of your own needs a base URL: the endpoint of your gateway."
+			}
+			return nil
+		}
+		if value.contains("<") || value.contains(">") {
+			return "Replace the <placeholders> in the URL with your own values."
+		}
+		guard let url = URL(string: value), let scheme = url.scheme?.lowercased(),
+			scheme == "http" || scheme == "https", url.host != nil
+		else {
+			return "Enter a valid URL (e.g. https://api.minimax.io/v1)."
+		}
+		return nil
+	}
+
+	private var firstProblem: String? {
+		[providerProblem, apiKeyProblem, accountIdProblem, cloudflareGatewayIdProblem, gatewayTokenProblem,
+			gatewayIdProblem, baseUrlProblem].compactMap(\.self).first
+	}
+
+	private var isBusy: Bool { isSaving || isChecking }
+
+	private func lineProblem(_ value: String, name: String) -> String? {
+		let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+		return trimmed.contains("\r") || trimmed.contains("\n") ? "The \(name) must be a single line." : nil
+	}
+
+	private func shownProblem(_ problem: String?, fieldValue: String) -> String? {
+		guard let problem else { return nil }
+		return attempted || !fieldValue.isEmpty ? problem : nil
+	}
+
+	private var kindSelection: Binding<Kind> {
+		Binding(
+			get: { kind },
+			set: { newKind in
+				guard newKind != kind else { return }
+				kind = newKind
+				attempted = false
+				checkFeedback = nil
+				errorMessage = nil
+				if newKind == .cloudflare {
+					provider = Self.freeProviderName("cfgateway", existing: existingProviders)
+					if cloudflareGatewayId.isEmpty { cloudflareGatewayId = "default" }
+				} else {
+					if provider.isEmpty || provider.hasPrefix("cfgateway") { provider = "openai" }
+				}
+			}
+		)
 	}
 
 	var body: some View {
 		NavigationStack {
 			Form {
-				Section("Provider") {
-					if isRotating {
-						LabeledContent("Provider", value: provider)
-					} else {
-						Picker("Preset", selection: $provider) {
-							ForEach(Self.presets, id: \.self) { name in
-								Text(name).tag(name)
+				if isRotating {
+					Section {
+						Text("Enter a new key for \(trimmedProvider) and choose Rotate to replace the current one.")
+							.font(.callout)
+							.foregroundStyle(.secondary)
+					}
+				} else {
+					Section {
+						Picker("Connection Type", selection: kindSelection) {
+							ForEach(Kind.allCases, id: \.self) { option in
+								Text(option.title).tag(option)
 							}
 						}
-						TextField("Provider Name", text: $provider)
-							#if os(iOS)
-							.textInputAutocapitalization(.never)
-							#endif
-							.autocorrectionDisabled()
+						.pickerStyle(.segmented)
+						.accessibilityIdentifier("byokKindPicker")
+					} footer: {
+						Text("This adds a connection: where requests go and whose key pays. Pick or type models for an agent in its settings.")
 					}
-					SecureField("API Key", text: $apiKey)
-						.autocorrectionDisabled()
 				}
 
-				Section {
-					TextField("Base URL (optional)", text: $baseUrl)
-						#if os(iOS)
-						.textInputAutocapitalization(.never)
-						.keyboardType(.URL)
-						#endif
-						.autocorrectionDisabled()
-					TextField("Gateway ID (optional)", text: $gatewayId)
-						#if os(iOS)
-						.textInputAutocapitalization(.never)
-						#endif
-						.autocorrectionDisabled()
-					SecureField("Gateway Token (optional)", text: $gatewayToken)
-						.autocorrectionDisabled()
-				} header: {
-					Text("Cloudflare AI Gateway / Custom Endpoint")
-				} footer: {
-					Text("For a Cloudflare AI Gateway, enter its gateway.ai.cloudflare.com base URL and optional cf-aig-authorization token.")
-				}
+				cloudflareSection
+				providerSection
 
 				if let checkFeedback {
 					Section {
 						Label(checkFeedback, systemImage: "checkmark.circle")
 							.foregroundStyle(.green)
+							.accessibilityIdentifier("byokCheckFeedback")
 					}
 				}
 
@@ -680,6 +844,7 @@ private struct ProviderKeyEditorSheet: View {
 					Section {
 						Label(errorMessage, systemImage: "exclamationmark.triangle")
 							.foregroundStyle(.red)
+							.accessibilityIdentifier("byokError")
 					}
 				}
 
@@ -689,11 +854,13 @@ private struct ProviderKeyEditorSheet: View {
 					} label: {
 						if isChecking {
 							ProgressView()
+								.accessibilityLabel("Testing Connection")
 						} else {
 							Text("Test Connection")
 						}
 					}
-					.disabled(!canSubmit)
+					.disabled(isBusy)
+					.accessibilityIdentifier("byokTestConnectionButton")
 				}
 			}
 			.formStyle(.grouped)
@@ -703,23 +870,205 @@ private struct ProviderKeyEditorSheet: View {
 					Button("Cancel", systemImage: "xmark") { dismiss() }
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button(isSaving ? "Saving…" : "Save", systemImage: "checkmark") {
+					Button(isRotating ? "Rotate" : "Save", systemImage: "checkmark") {
 						Task { await save() }
 					}
-					.disabled(!canSubmit)
+					.disabled(isBusy)
+					.accessibilityIdentifier("byokSaveButton")
 				}
 			}
 		}
 	}
 
+	@ViewBuilder
+	private var cloudflareSection: some View {
+		if kind == .cloudflare {
+			Section {
+				TextField("Account ID", text: $accountId)
+					#if os(iOS)
+						.textInputAutocapitalization(.never)
+					#endif
+					.autocorrectionDisabled()
+					.accessibilityIdentifier("byokAccountIDField")
+				if let problem = shownProblem(accountIdProblem, fieldValue: trimmedAccountId) {
+					FieldProblem(problem: problem)
+				}
+				TextField("Gateway ID", text: $cloudflareGatewayId)
+					#if os(iOS)
+						.textInputAutocapitalization(.never)
+					#endif
+					.autocorrectionDisabled()
+					.accessibilityIdentifier("byokCloudflareGatewayIDField")
+				if let problem = shownProblem(cloudflareGatewayIdProblem, fieldValue: trimmedCloudflareGatewayId) {
+					FieldProblem(problem: problem)
+				}
+				SecureField("Gateway Token", text: $gatewayToken)
+					.autocorrectionDisabled()
+					.accessibilityIdentifier("byokCloudflareGatewayTokenField")
+				if let problem = shownProblem(gatewayTokenProblem, fieldValue: gatewayToken) {
+					FieldProblem(problem: problem)
+				}
+				SecureField("Provider Key (optional)", text: $apiKey)
+					.autocorrectionDisabled()
+					.accessibilityIdentifier("byokAPIKeyField")
+				if let problem = shownProblem(apiKeyProblem, fieldValue: apiKey) {
+					FieldProblem(problem: problem)
+				}
+				providerNameField
+				if let problem = shownProblem(providerProblem, fieldValue: trimmedProvider) {
+					FieldProblem(problem: problem)
+				}
+			} header: {
+				Text("Cloudflare AI Gateway")
+			} footer: {
+				Text("Routes to every provider your gateway supports: OpenAI, Anthropic, Google, Workers AI and more. Hare builds the URL for you. Any model your gateway can run is a custom model you can type in an agent's settings.")
+			}
+		}
+	}
+
+	@ViewBuilder
+	private var providerSection: some View {
+		if kind == .provider {
+			Section {
+				TextField("Provider", text: $provider)
+					#if os(iOS)
+						.textInputAutocapitalization(.never)
+					#endif
+					.autocorrectionDisabled()
+					.disabled(isRotating)
+					.accessibilityIdentifier("byokProviderField")
+				vendorButtons
+				if let problem = shownProblem(providerProblem, fieldValue: trimmedProvider) {
+					FieldProblem(problem: problem)
+				}
+				SecureField("Provider Key", text: $apiKey)
+					.autocorrectionDisabled()
+					.accessibilityIdentifier("byokAPIKeyField")
+				if let problem = shownProblem(apiKeyProblem, fieldValue: apiKey) {
+					FieldProblem(problem: problem)
+				}
+			} header: {
+				Text("Provider")
+			} footer: {
+				Text("Pick a vendor, or name your own gateway. Agents use its models as <provider>/<model>.")
+			}
+
+			Section {
+				TextField("Custom Gateway URL (optional)", text: $baseUrl)
+					#if os(iOS)
+						.textInputAutocapitalization(.never)
+						.keyboardType(.URL)
+					#endif
+					.autocorrectionDisabled()
+					.accessibilityIdentifier("byokBaseURLField")
+				if let problem = shownProblem(baseUrlProblem, fieldValue: baseUrl) {
+					FieldProblem(problem: problem)
+				}
+				gatewayPresetButtons
+				TextField("Hare-hosted AI Gateway ID (optional)", text: $gatewayId)
+					#if os(iOS)
+						.textInputAutocapitalization(.never)
+					#endif
+					.autocorrectionDisabled()
+					.accessibilityIdentifier("byokGatewayIDField")
+				if let problem = shownProblem(gatewayIdProblem, fieldValue: gatewayId) {
+					FieldProblem(problem: problem)
+				}
+			} header: {
+				Text("Custom Endpoint")
+			} footer: {
+				Text("A gateway or proxy of your own, which requests go to with your key. Leave blank for the vendor's standard API. It must be OpenAI-compatible, or have an /anthropic path.")
+			}
+		}
+	}
+
+	@ViewBuilder
+	private var providerNameField: some View {
+		if isRotating {
+			LabeledContent("Name in Hare", value: trimmedProvider)
+		} else {
+			TextField("Name in Hare", text: $provider)
+				#if os(iOS)
+					.textInputAutocapitalization(.never)
+				#endif
+				.autocorrectionDisabled()
+				.accessibilityIdentifier("byokProviderNameField")
+		}
+	}
+
+	private var vendorButtons: some View {
+		ScrollView(.horizontal, showsIndicators: false) {
+			HStack(spacing: 8) {
+				ForEach(Self.vendors, id: \.self) { name in
+					Button(name) {
+						guard !isRotating else { return }
+						provider = name
+					}
+					.buttonStyle(.bordered)
+					.controlSize(.small)
+					.disabled(isRotating)
+					.accessibilityIdentifier("byokVendor-\(name)")
+				}
+			}
+		}
+	}
+
+	private var gatewayPresetButtons: some View {
+		ScrollView(.horizontal, showsIndicators: false) {
+			HStack(spacing: 8) {
+				ForEach(Self.gatewayPresets) { preset in
+					Button(preset.label) {
+						baseUrl = preset.baseUrl
+						if !isRotating {
+							provider = Self.freeProviderName(preset.provider, existing: existingProviders)
+						}
+					}
+					.buttonStyle(.bordered)
+					.controlSize(.small)
+					.accessibilityIdentifier("byokGatewayPreset-\(preset.provider)")
+				}
+			}
+		}
+	}
+
+	private static func freeProviderName(_ base: String, existing: [String]) -> String {
+		if !existing.contains(base) { return base }
+		var next = 2
+		while existing.contains("\(base)-\(next)") { next += 1 }
+		return "\(base)-\(next)"
+	}
+
+	/// Reads the account and gateway IDs out of a unified Cloudflare AI Gateway base URL.
+	private static func unifiedCloudflareGateway(in baseUrl: String?) -> (accountId: String, gatewayId: String)? {
+		guard let raw = baseUrl?.trimmingCharacters(in: .whitespacesAndNewlines),
+			let components = URLComponents(string: raw),
+			components.scheme == "https",
+			components.host == "gateway.ai.cloudflare.com"
+		else { return nil }
+		let parts = components.path.split(separator: "/").map(String.init)
+		guard parts.count == 4, parts[0] == "v1", parts[3] == "compat" else { return nil }
+		return (parts[1], parts[2])
+	}
+
 	@MainActor
 	private func checkConnection() async {
+		attempted = true
+		guard let firstProblem else {
+			await performCheck()
+			return
+		}
+		errorMessage = firstProblem
+		checkFeedback = nil
+	}
+
+	@MainActor
+	private func performCheck() async {
 		isChecking = true
 		checkFeedback = nil
 		errorMessage = nil
 		defer { isChecking = false }
 		let input = currentInput
-		let name = provider.trimmingCharacters(in: .whitespacesAndNewlines)
+		let name = trimmedProvider
 		do {
 			let result = try await model.checkProviderConnection(provider: name, input: input)
 			if result.ok {
@@ -735,17 +1084,38 @@ private struct ProviderKeyEditorSheet: View {
 
 	@MainActor
 	private func save() async {
+		attempted = true
+		guard let firstProblem else {
+			await performSave()
+			return
+		}
+		errorMessage = firstProblem
+		checkFeedback = nil
+	}
+
+	@MainActor
+	private func performSave() async {
 		isSaving = true
 		errorMessage = nil
 		defer { isSaving = false }
 		let input = currentInput
-		let name = provider.trimmingCharacters(in: .whitespacesAndNewlines)
+		let name = trimmedProvider
 		do {
 			try await onSave(name, input)
 			dismiss()
 		} catch {
 			errorMessage = input.redact(error.localizedDescription)
 		}
+	}
+}
+
+private struct FieldProblem: View {
+	let problem: String
+
+	var body: some View {
+		Label(problem, systemImage: "exclamationmark.circle")
+			.font(.caption)
+			.foregroundStyle(.red)
 	}
 }
 
