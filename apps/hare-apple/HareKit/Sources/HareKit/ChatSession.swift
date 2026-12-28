@@ -52,6 +52,9 @@ public final class ChatSession {
 	public private(set) var times: [String: Date] = [:]
 	/// Whether the agent takes calls: voice on in its definition and for the org (`getSettings`).
 	public private(set) var voiceEnabled = false
+	/// Whether speaking over the agent interrupts its reply (`voice.live.vad.interruptOnSpeech`).
+	/// Defaults to `false` so speaker bleed and ambient noise do not interrupt mid-reply.
+	public private(set) var voiceInterruptOnSpeech = false
 	/// Active voice call mode (`pipeline`, `live`, or `dual`) from `getSettings`.
 	public private(set) var voiceMode = "pipeline"
 	/// Live voice model id when `voiceMode` is `live` or `dual`, or nil in `pipeline` mode.
@@ -465,6 +468,7 @@ public final class ChatSession {
 	private func loadSettings() async {
 		guard let settings = try? await call("getSettings") else { return }
 		voiceEnabled = settings["agent"]?["voiceEnabled"]?.bool ?? false
+		voiceInterruptOnSpeech = settings["agent"]?["voiceInterruptOnSpeech"]?.bool ?? false
 		voiceMode = settings["agent"]?["voiceMode"]?.string ?? "pipeline"
 		liveModel = settings["agent"]?["liveModel"]?.string
 		let modelId = settings["agent"]?["model"]?.string

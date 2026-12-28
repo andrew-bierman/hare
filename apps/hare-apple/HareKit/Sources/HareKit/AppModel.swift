@@ -19,8 +19,18 @@ public final class AppModel {
 			hydrateOrgFromCache(selectedOrgID)
 		}
 	}
+	public struct ActiveCall: Identifiable {
+		public let agent: Agent
+		public let session: VoiceSession
+		public var id: VoiceSession.ID { session.id }
+	}
+
 	public var selectedAgentID: Agent.ID?
 	public var errorMessage: String?
+	/// Active voice call, owned by the app model so dismissing the call sheet, switching views,
+	/// folding iPhone Duo, or locking the screen keeps the call running until explicitly ended.
+	public private(set) var activeCall: ActiveCall?
+	public var isCallSheetPresented = false
 
 	/// How far back Home looks, and how often it rereads activity while a run is live.
 	public static let activityDays = 7
@@ -244,12 +254,43 @@ public final class AppModel {
 	}
 
 	/// A voice call with an agent in the selected org; it opens its socket when called.
-	public func voiceSession(for agent: Agent) -> VoiceSession? {
+	public func voiceSession(for agent: Agent, allowBargeIn: Bool = false) -> VoiceSession? {
 		guard let orgID = selectedOrgID else { return nil }
 		let client = client
-		return VoiceSession {
-			try await client.openVoice(orgId: orgID, agentId: agent.id)
+		return VoiceSession(
+			connector: { try await client.openVoice(orgId: orgID, agentId: agent.id) },
+			allowBargeIn: allowBargeIn
+		)
+	}
+
+	/// Starts a voice call with `agent`, or reopens the call sheet if that call is already active.
+	public func startCall(with agent: Agent, allowBargeIn: Bool = false) {
+		if let active = activeCall, active.session.phase != .idle {
+			if active.agent.id == agent.id {
+				isCallSheetPresented = true
+				return
+			}
+			active.session.hangUp()
 		}
+		guard let voice = voiceSession(for: agent, allowBargeIn: allowBargeIn) else { return }
+		activeCall = ActiveCall(agent: agent, session: voice)
+		isCallSheetPresented = true
+		Task { await voice.call() }
+	}
+
+	/// Minimizes the call sheet without hanging up an active call.
+	public func dismissCallSheet() {
+		isCallSheetPresented = false
+		if activeCall?.session.phase == .idle {
+			activeCall = nil
+		}
+	}
+
+	/// Explicitly ends the active voice call and clears it.
+	public func endActiveCall() {
+		activeCall?.session.hangUp()
+		isCallSheetPresented = false
+		activeCall = nil
 	}
 
 	/// Reports a message in the chat with `conversationId` for moderation review.
@@ -561,6 +602,7 @@ public final class AppModel {
 	}
 
 	private func clear(wipeCache: Bool = true) {
+		endActiveCall()
 		session += 1
 		isSignedIn = false
 		if wipeCache {

@@ -80,6 +80,18 @@ struct MainView: View {
 		.task(id: model.selectedOrgID) {
 			await model.loadAgents()
 		}
+		.sheet(
+			isPresented: Binding(
+				get: { model.isCallSheetPresented && model.activeCall != nil },
+				set: { presented in
+					if !presented { model.dismissCallSheet() }
+				}
+			)
+		) {
+			if let active = model.activeCall {
+				CallSheet(voice: active.session, agentName: active.agent.name)
+			}
+		}
 		.alert(
 			"Something Went Wrong",
 			isPresented: Binding(

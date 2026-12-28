@@ -1,21 +1,27 @@
 import HareKit
 import SwiftUI
 
-/// Calls the agent. The call runs on its own socket to the same agent; spoken turns land in the thread too.
+/// Calls the agent. The call lives on `AppModel` so dismissing the sheet, switching tabs, folding
+/// iPhone Duo, or locking the screen keeps the call running until explicitly ended.
 struct CallButton: View {
 	let agent: Agent
+	var allowBargeIn = false
 	@Environment(AppModel.self) private var model
-	@State private var voice: VoiceSession?
+
+	private var isInActiveCall: Bool {
+		model.activeCall?.session.phase != .idle && model.activeCall != nil
+	}
 
 	var body: some View {
-		Button("Call", systemImage: "phone") {
-			guard let voice = model.voiceSession(for: agent) else { return }
-			self.voice = voice
-			Task { await voice.call() }
-		}
-		.disabled(voice != nil)
-		.sheet(item: $voice) { voice in
-			CallSheet(voice: voice, agentName: agent.name)
+		if isInActiveCall {
+			Button("In Call", systemImage: "phone.fill") {
+				model.isCallSheetPresented = true
+			}
+			.tint(.green)
+		} else {
+			Button("Call", systemImage: "phone") {
+				model.startCall(with: agent, allowBargeIn: allowBargeIn)
+			}
 		}
 	}
 }
@@ -29,8 +35,8 @@ private enum CallLayoutMetrics {
 	static let sidePanelWidth: CGFloat = 320
 }
 
-/// The call in progress: what the agent is doing, the live transcript, mute and end.
-private struct CallSheet: View {
+/// The call in progress: what the agent is doing, the live transcript, mute, interrupt, and end.
+struct CallSheet: View {
 	let voice: VoiceSession
 	let agentName: String
 	@Environment(\.dismiss) private var dismiss
@@ -56,12 +62,17 @@ private struct CallSheet: View {
 				if wide != usesSplitLayout { measuredSplitLayout = wide }
 			}
 			.navigationTitle(agentName)
-			// Bottom-heavy call sheet with no toolbar items: keep vertical bar chrome off the transcript.
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) {
+					Button("Minimize", systemImage: "chevron.down") {
+						dismiss()
+					}
+				}
+			}
+			// Single-button call sheet: keep vertical bar chrome off the transcript.
 			.duoDisablesVerticalToolbar()
 		}
 		.presentationDetents([.medium, .large])
-		.interactiveDismissDisabled(voice.phase != .idle)
-		.onDisappear { voice.hangUp() }
 	}
 
 	/// Starts from the size class so the first frame picks the right layout, then follows the measured
@@ -205,7 +216,7 @@ private struct CallSheet: View {
 	}
 
 	private var controls: some View {
-		HStack(spacing: 16) {
+		HStack(spacing: 12) {
 			if voice.phase == .inCall {
 				Button {
 					voice.toggleMute()
@@ -216,6 +227,17 @@ private struct CallSheet: View {
 				.buttonStyle(.bordered)
 				.controlSize(.large)
 				.tint(voice.isMuted ? .orange : .primary)
+
+				if voice.isAgentSpeaking {
+					Button {
+						voice.interrupt()
+					} label: {
+						Label("Interrupt", systemImage: "hand.raised.fill")
+							.frame(maxWidth: .infinity)
+					}
+					.buttonStyle(.bordered)
+					.controlSize(.large)
+				}
 			}
 
 			if voice.phase == .idle {
