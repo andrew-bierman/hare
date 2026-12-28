@@ -2,6 +2,14 @@
 	"bundle_id": "com.biermancollective.hare",
 	"version": "apps/apple/Hare.xcodeproj/project.pbxproj",
 	"metadata_doc": "docs/app-store-listing.md",
+	"screenshots_dir": "docs/app-store/screenshots",
+	"free_pricing": true,
+	"age_rating": {
+		"preset": "4+"
+	},
+	"review": {
+		"demo_account_required": false
+	},
 	"metadata": {
 		"subtitle": {
 			"field": "Subtitle"
@@ -18,6 +26,7 @@
 		"description": {
 			"section": "Description draft"
 		},
+		"copyright": "© 2026 Bierman Collective LLC",
 		"marketing_url": {
 			"field": "Marketing URL"
 		},
@@ -29,8 +38,14 @@
 		}
 	},
 	"primary_category": "PRODUCTIVITY",
+	"secondary_category": "DEVELOPER_TOOLS",
 	"platforms": {
-		"ios": {},
+		"ios": {
+			"screenshots": {
+				"iphone-6-9": "APP_IPHONE_67",
+				"ipad-13": "APP_IPAD_PRO_3GEN_129"
+			}
+		},
 		"macos": {}
 	}
 }
