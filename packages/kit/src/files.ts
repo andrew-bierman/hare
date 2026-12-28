@@ -450,12 +450,13 @@ export function parseAgentFileUrl(
 export function formatAttachmentSize(bytes: number): string {
 	if (!Number.isFinite(bytes) || bytes < 0) return '0 B'
 	if (bytes < 1024) return `${Math.round(bytes)} B`
+	const scale = (value: number) => (value >= 100 ? Math.round(value) : Number(value.toFixed(1)))
 	if (bytes < 1024 * 1024) {
-		const kb = bytes / 1024
-		return `${kb >= 100 ? Math.round(kb) : Number(kb.toFixed(1))} KB`
+		const kb = scale(bytes / 1024)
+		// A size just under a megabyte rounds to `1024 KB`; show it as the megabyte it is.
+		if (kb < 1024) return `${kb} KB`
 	}
-	const mb = bytes / (1024 * 1024)
-	return `${mb >= 100 ? Math.round(mb) : Number(mb.toFixed(1))} MB`
+	return `${scale(bytes / (1024 * 1024))} MB`
 }
 
 /** Encodes bytes to standard base64 in chunks so large files never overflow the JS call stack. */

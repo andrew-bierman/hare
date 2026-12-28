@@ -484,11 +484,15 @@ export function readToolOutputSlice(options: ReadToolOutputSliceOptions): ToolOu
 			const formatted = `${i + 1}: ${line}`
 			const addition = matched.length === 0 ? formatted.length : formatted.length + 1
 			if (usedChars + addition > limit) {
-				if (matched.length === 0) {
+				// A first match longer than the whole page is shown cut, so the next page must start after it;
+				// pointing back at the same line would hand the caller this page again, forever.
+				const cutFirstMatch = matched.length === 0
+				if (cutFirstMatch) {
 					matched.push(sliceWellFormed(formatted, limit))
 				}
-				hasMore = true
-				nextStartLine = i + 1
+				const nextLine = cutFirstMatch ? i + 2 : i + 1
+				hasMore = nextLine <= lines.length
+				if (hasMore) nextStartLine = nextLine
 				break
 			}
 			matched.push(formatted)

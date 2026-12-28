@@ -227,19 +227,23 @@ export function parseSubrequestBudgetConfig(env: {
 	HARE_SUBREQUEST_LIMIT?: string
 	HARE_SUBREQUEST_RESERVE?: string
 }): Required<SubrequestBudgetOptions> {
-	const parsePositive = (raw: string | undefined, fallback: number, min: number, max: number) => {
-		if (!raw?.trim()) return fallback
-		const parsed = Number.parseInt(raw.trim(), 10)
-		if (!Number.isFinite(parsed) || parsed < min) return fallback
+	// Only whole non-negative numbers count, so a mistyped value falls back instead of parsing as its prefix.
+	const parseBounded = (raw: string | undefined, fallback: number, min: number, max: number) => {
+		const bounded = Math.min(Math.max(fallback, min), max)
+		const trimmed = raw?.trim()
+		if (!trimmed || !/^\d+$/.test(trimmed)) return bounded
+		const parsed = Number.parseInt(trimmed, 10)
+		if (parsed < min) return bounded
 		return Math.min(parsed, max)
 	}
-	const limit = parsePositive(
+	const limit = parseBounded(
 		env.HARE_SUBREQUEST_LIMIT,
 		DEFAULT_SUBREQUEST_LIMIT,
 		1,
 		MAX_SUBREQUEST_LIMIT,
 	)
-	const reserve = parsePositive(
+	// The default reserve is bounded too: a limit lowered below it must not keep a reserve above the limit.
+	const reserve = parseBounded(
 		env.HARE_SUBREQUEST_RESERVE,
 		DEFAULT_SUBREQUEST_RESERVE,
 		0,

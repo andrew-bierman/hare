@@ -90,6 +90,36 @@ describe('parseSubrequestBudgetConfig & toolSubrequestCost', () => {
 		).toEqual({ limit: 5, reserve: 4 })
 	})
 
+	it('bounds the default reserve by the limit and rejects values that are not whole numbers', () => {
+		// The fallback reserve is bounded like an explicit one, so a lowered limit never reserves more than it has.
+		expect(parseSubrequestBudgetConfig({ HARE_SUBREQUEST_LIMIT: '5' })).toEqual({
+			limit: 5,
+			reserve: 4,
+		})
+		expect(parseSubrequestBudgetConfig({ HARE_SUBREQUEST_LIMIT: '1' })).toEqual({
+			limit: 1,
+			reserve: 0,
+		})
+		expect(parseSubrequestBudgetConfig({ HARE_SUBREQUEST_LIMIT: ' 42 ' })).toEqual({
+			limit: 42,
+			reserve: DEFAULT_SUBREQUEST_RESERVE,
+		})
+		expect(parseSubrequestBudgetConfig({ HARE_SUBREQUEST_LIMIT: '1000' })).toEqual({
+			limit: 900,
+			reserve: DEFAULT_SUBREQUEST_RESERVE,
+		})
+		for (const raw of ['10abc', 'abc', '1e3', '-3', '0']) {
+			expect(parseSubrequestBudgetConfig({ HARE_SUBREQUEST_LIMIT: raw })).toEqual({
+				limit: DEFAULT_SUBREQUEST_LIMIT,
+				reserve: DEFAULT_SUBREQUEST_RESERVE,
+			})
+		}
+		expect(parseSubrequestBudgetConfig({ HARE_SUBREQUEST_RESERVE: '2abc' })).toEqual({
+			limit: DEFAULT_SUBREQUEST_LIMIT,
+			reserve: DEFAULT_SUBREQUEST_RESERVE,
+		})
+	})
+
 	it('assigns outbound costs to network tools and null to local DO tools', () => {
 		expect(toolSubrequestCost({ toolName: 'web_search' })).toEqual({
 			cost: 2,
