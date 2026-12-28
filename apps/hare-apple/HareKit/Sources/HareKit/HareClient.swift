@@ -688,6 +688,12 @@ public actor StubChatSocket: ChatSocket {
 			reply(to: id, with: .string(memory))
 		case "getMcpStatus":
 			reply(to: id, with: .array(mcpServers.map(Self.json)))
+		case "getElicitations":
+			reply(to: id, with: .array([]))
+		case "stopReply":
+			reply(to: id, with: .bool(true))
+		case "pendingExecutions":
+			reply(to: id, with: .array([]))
 		case "connectMcpServer":
 			// Retrying the failed server works; restarting any other one fails, so both outcomes can be shown.
 			guard let index = mcpServers.firstIndex(where: { $0.name == argument }), mcpServers[index].state == .failed else {

@@ -64,6 +64,8 @@ public final class ChatSession {
 	public private(set) var mcpServers: [McpServerStatus] = []
 	/// The servers this member has to sign in to, retry or fix before the agent can use them.
 	public var mcpServersNeedingAction: [McpServerStatus] { mcpServers.filter(\.needsAction) }
+	/// MCP server elicitation prompts waiting for this member's answer (`getElicitations` and `hare_elicitations`).
+	public private(set) var elicitations: [ElicitationPrompt] = []
 	/// Uploads one staged attachment for this agent thread before the chat message is sent.
 	public typealias FileUploader = @Sendable (
 		_ filename: String, _ mediaType: String, _ data: Data
@@ -199,6 +201,7 @@ public final class ChatSession {
 				defer { heartbeat.cancel() }
 				try await socket.send(resumeRequest())
 				Task { await refreshMcpServers() }
+				Task { await refreshElicitations() }
 				try await withTaskCancellationHandler {
 					while true {
 						let text = try await socket.receive()
@@ -337,10 +340,61 @@ public final class ChatSession {
 		}
 	}
 
-	/// Stops the reply in progress; queued messages keep their turns.
+	/// Stops the reply in progress via the `stopReply` RPC so messages queued behind it keep their turns.
+	/// Falls back to `cf_agent_chat_request_cancel` only when an older agent does not expose `stopReply`.
 	public func stop() async {
-		guard let id = activeRequestID ?? openRequests.first?.request else { return }
-		try? await socket?.send(Self.encode(["type": "cf_agent_chat_request_cancel", "id": .string(id)]))
+		guard isBusy else { return }
+		do {
+			_ = try await call("stopReply")
+		} catch ChatError.call {
+			guard let id = activeRequestID ?? openRequests.first?.request else { return }
+			try? await socket?.send(Self.encode(["type": "cf_agent_chat_request_cancel", "id": .string(id)]))
+		} catch {
+			// Not connected or transport dropped while stopping; reconnect will reconcile state.
+		}
+	}
+
+	/// Loads MCP elicitation prompts currently waiting for an answer on this thread.
+	public func refreshElicitations() async {
+		guard let result = try? await call("getElicitations"), let rows = result.array else { return }
+		elicitations = rows.compactMap { try? Self.decode(ElicitationPrompt.self, from: $0) }
+	}
+
+	/// Sends the member's answer to a pending MCP elicitation prompt (`answerElicitation` RPC).
+	public func answerElicitation(
+		id: String, action: ElicitationAction, content: [String: JSONValue]? = nil
+	) async throws {
+		let payload = ElicitationDraft.answerPayload(action: action, content: content)
+		_ = try await call("answerElicitation", [.string(id), payload])
+		elicitations.removeAll { $0.id == id }
+	}
+
+	/// Loads pending code execution actions awaiting approval (`pendingExecutions` RPC).
+	public func pendingExecutions(executionId: String? = nil) async throws -> [PendingCodeAction] {
+		let args: [JSONValue] = executionId.map { [.string($0)] } ?? []
+		let result = try await call("pendingExecutions", args)
+		guard let rows = result.array else { return [] }
+		return rows.compactMap { try? Self.decode(PendingCodeAction.self, from: $0) }
+	}
+
+	/// Approves the paused code execution action at `seq` so the sandboxed run resumes (`approveExecution` RPC).
+	public func approveExecution(executionId: String, seq: Int? = nil) async throws {
+		var args: [JSONValue] = [.string(executionId)]
+		if let seq { args.append(.number(Double(seq))) }
+		let outcome = try await call("approveExecution", args)
+		if let problem = CodeExecutionDecision.error(from: outcome) {
+			throw ChatError.call(problem)
+		}
+	}
+
+	/// Rejects the paused code execution action, ending the paused run (`rejectExecution` RPC).
+	public func rejectExecution(executionId: String, reason: String? = nil) async throws {
+		var args: [JSONValue] = [.string(executionId)]
+		if let reason, !reason.isEmpty { args.append(.string(reason)) }
+		let outcome = try await call("rejectExecution", args)
+		if let problem = CodeExecutionDecision.error(from: outcome) {
+			throw ChatError.call(problem)
+		}
 	}
 
 	/// Answers a tool call waiting in `approval-requested`. Approving runs the tool and the agent continues
@@ -524,6 +578,10 @@ public final class ChatSession {
 		case "cf_agent_mcp_servers":
 			applyMcpServers(frame["mcp"]?["servers"]?.object ?? [:])
 			persistCache()
+		case ElicitationPrompt.frameType:
+			if let pending = ElicitationPrompt.parseFrame(frame) {
+				elicitations = pending
+			}
 		case "agent-tool-event":
 			subAgents.apply(frame)
 		case "cf_agent_message_updated":
