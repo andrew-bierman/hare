@@ -17,6 +17,19 @@ public protocol HareClient: Sendable {
 	func orgs() async throws -> [Org]
 	/// The signed-in user (`GET /api/v1/me`), for the Account screen.
 	func currentUser() async throws -> Me.User?
+	// MARK: - APNs Push Devices & Notification Preferences
+	/// The APNs devices registered to the signed-in user (`GET /api/v1/me/push-devices`).
+	func pushDevices() async throws -> [PushDevice]
+	/// Registers or refreshes an APNs device token for the signed-in user (`POST /api/v1/me/push-devices`).
+	func registerPushDevice(token: String, platform: PushDevice.Platform) async throws -> PushDevice
+	/// Removes an APNs device token owned by the signed-in user (`DELETE /api/v1/me/push-devices`).
+	func unregisterPushDevice(token: String) async throws -> DeletePushDeviceResponse
+	/// The signed-in user's notification preferences (`GET /api/v1/me/notification-preferences`).
+	func notificationPreferences() async throws -> NotificationPreferences
+	/// Updates the signed-in user's notification preferences (`PUT /api/v1/me/notification-preferences`).
+	func updateNotificationPreferences(_ preferences: NotificationPreferences) async throws -> NotificationPreferences
+	/// Updates selected notification preferences without resending untouched fields.
+	func updateNotificationPreferences(_ update: NotificationPreferencesUpdate) async throws -> NotificationPreferences
 	func agents(orgId: Org.ID) async throws -> [Agent]
 	/// Templates, priced chat models, and BYOK chat models offered for creating a new agent.
 	func agentOptions(orgId: Org.ID) async throws -> AgentOptions
@@ -155,6 +168,47 @@ public protocol HareClient: Sendable {
 extension HareClient {
 	public func currentUser() async throws -> Me.User? { nil }
 	public func deleteAccount() async throws { throw URLError(.unsupportedURL) }
+	public func pushDevices() async throws -> [PushDevice] { throw URLError(.unsupportedURL) }
+	public func registerPushDevice(
+		token: String, platform: PushDevice.Platform
+	) async throws -> PushDevice { throw URLError(.unsupportedURL) }
+	public func unregisterPushDevice(token: String) async throws -> DeletePushDeviceResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func notificationPreferences() async throws -> NotificationPreferences {
+		throw URLError(.unsupportedURL)
+	}
+	public func updateNotificationPreferences(
+		_ preferences: NotificationPreferences
+	) async throws -> NotificationPreferences { throw URLError(.unsupportedURL) }
+	public func updateNotificationPreferences(
+		_ update: NotificationPreferencesUpdate
+	) async throws -> NotificationPreferences { throw URLError(.unsupportedURL) }
+	public func listPushDevices() async throws -> [PushDevice] { try await pushDevices() }
+	public func deletePushDevice(token: String) async throws -> DeletePushDeviceResponse {
+		try await unregisterPushDevice(token: token)
+	}
+	public func removePushDevice(token: String) async throws -> DeletePushDeviceResponse {
+		try await unregisterPushDevice(token: token)
+	}
+	public func registerDevice(
+		token: String, platform: PushDevice.Platform
+	) async throws -> PushDevice { try await registerPushDevice(token: token, platform: platform) }
+	public func unregisterDevice(token: String) async throws -> DeletePushDeviceResponse {
+		try await unregisterPushDevice(token: token)
+	}
+	public func getNotificationPreferences() async throws -> NotificationPreferences {
+		try await notificationPreferences()
+	}
+	public func listNotificationPreferences() async throws -> NotificationPreferences {
+		try await notificationPreferences()
+	}
+	public func setNotificationPreferences(
+		_ preferences: NotificationPreferences
+	) async throws -> NotificationPreferences { try await updateNotificationPreferences(preferences) }
+	public func registerPushDevice(_ request: RegisterPushDeviceRequest) async throws -> PushDevice {
+		try await registerPushDevice(token: request.token, platform: request.platform)
+	}
 	public func agentOptions(orgId: Org.ID) async throws -> AgentOptions {
 		throw URLError(.unsupportedURL)
 	}
@@ -476,6 +530,9 @@ public actor StubHareClient: HareClient {
 	private var pausedAgentIDs: Set<Agent.ID> = []
 	private var createdAgentsByOrg: [Org.ID: [Agent]] = [:]
 	private var nextAgentNumber = 1
+	private var stubPushDevices: [PushDevice] = []
+	private var stubNotificationPreferences = NotificationPreferences.defaults
+	private var nextPushDeviceNumber = 1
 	private let stubTimestamp = "2026-12-28T00:00:00.000Z"
 	private var skillsByAgent: [Agent.ID: [AgentSkill]] = [
 		"agent_assistant": [
@@ -1385,6 +1442,56 @@ public actor StubHareClient: HareClient {
 		keysByOrg[orgId]?.removeAll { $0.provider == provider }
 		let after = keysByOrg[orgId]?.count ?? 0
 		return DeleteOrgProviderKeyResponse(provider: provider, deleted: after < before)
+	}
+
+	// MARK: - APNs Push Devices & Notification Preferences
+
+	public func pushDevices() async throws -> [PushDevice] { stubPushDevices }
+
+	public func registerPushDevice(
+		token: String, platform: PushDevice.Platform
+	) async throws -> PushDevice {
+		if let index = stubPushDevices.firstIndex(where: { $0.token == token }) {
+			let refreshed = PushDevice(
+				id: stubPushDevices[index].id, token: token, platform: platform,
+				createdAt: stubPushDevices[index].createdAt, updatedAt: stubTimestamp)
+			stubPushDevices[index] = refreshed
+			return refreshed
+		}
+		let device = PushDevice(
+			id: "pd_stub_\(nextPushDeviceNumber)", token: token, platform: platform,
+			createdAt: stubTimestamp, updatedAt: stubTimestamp)
+		nextPushDeviceNumber += 1
+		stubPushDevices.append(device)
+		return device
+	}
+
+	public func unregisterPushDevice(token: String) async throws -> DeletePushDeviceResponse {
+		let before = stubPushDevices.count
+		stubPushDevices.removeAll { $0.token == token }
+		return DeletePushDeviceResponse(deleted: stubPushDevices.count < before)
+	}
+
+	public func notificationPreferences() async throws -> NotificationPreferences {
+		stubNotificationPreferences
+	}
+
+	public func updateNotificationPreferences(
+		_ preferences: NotificationPreferences
+	) async throws -> NotificationPreferences {
+		stubNotificationPreferences = preferences
+		return preferences
+	}
+
+	public func updateNotificationPreferences(
+		_ update: NotificationPreferencesUpdate
+	) async throws -> NotificationPreferences {
+		stubNotificationPreferences = stubNotificationPreferences.setting(
+			runCompleted: update.runCompleted,
+			approvalRequired: update.approvalRequired,
+			scheduledTaskFailed: update.scheduledTaskFailed,
+			quietHoursEnabled: update.quietHoursEnabled)
+		return stubNotificationPreferences
 	}
 }
 

@@ -314,6 +314,45 @@ export const pushSubscriptions = sqliteTable(
 	(t) => [index('push_subscriptions_user_id_idx').on(t.userId)],
 )
 
+export const pushDevicePlatforms = ['ios', 'macos', 'watchos'] as const
+
+/**
+ * One APNs device token per native app installation. `token` is unique across all users: a second user
+ * registering the same token gets a conflict instead of taking over the first user's registration.
+ */
+export const pushDevices = sqliteTable(
+	'push_devices',
+	{
+		id: text('id').primaryKey(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		platform: text('platform', { enum: pushDevicePlatforms }).notNull(),
+		token: text('token').notNull().unique(),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(t) => [index('push_devices_user_id_idx').on(t.userId)],
+)
+
+/**
+ * Per-user APNs notification preferences. A missing row means the defaults below; the row is created
+ * lazily on the first update. Quiet hours only carry the on/off flag for now.
+ */
+export const notificationPreferences = sqliteTable('notification_preferences', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	runCompleted: integer('run_completed', { mode: 'boolean' }).default(true).notNull(),
+	approvalRequired: integer('approval_required', { mode: 'boolean' }).default(true).notNull(),
+	scheduledTaskFailed: integer('scheduled_task_failed', { mode: 'boolean' })
+		.default(true)
+		.notNull(),
+	quietHoursEnabled: integer('quiet_hours_enabled', { mode: 'boolean' }).default(false).notNull(),
+	createdAt: createdAt(),
+	updatedAt: updatedAt(),
+})
+
 /**
  * One row per agent turn, mirrored from the agent's own `hare_turns` so an org can see its runs without waking
  * every agent. Counts and timings only: never message content, tool input or tool output. Best effort, so

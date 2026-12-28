@@ -63,6 +63,16 @@ import {
 	type Principal,
 } from './operation'
 import {
+	getNotificationPreferencesOp,
+	listPushDevicesOp,
+	RegisterPushDeviceInput,
+	registerPushDeviceOp,
+	UnregisterPushDeviceInput,
+	unregisterPushDeviceOp,
+	UpdateNotificationPreferencesInput,
+	updateNotificationPreferencesOp,
+} from './notifications'
+import {
 	createConnectTokenOp,
 	deleteAccountOp,
 	getLandingDataOp,
@@ -530,6 +540,22 @@ export function createApi(deps: ApiDeps) {
 		input: (params) => ({ consentId: params.consentId }),
 	})
 
+	const pushDevices = opRoute(deps, listPushDevicesOp, { hasBody: false })
+	const registerPushDevice = opRoute(deps, registerPushDeviceOp, {
+		hasBody: true,
+		bodySchema: RegisterPushDeviceInput,
+	})
+	const unregisterPushDevice = opRoute(deps, unregisterPushDeviceOp, {
+		hasBody: true,
+		bodySchema: UnregisterPushDeviceInput,
+	})
+	const notificationPreferences = opRoute(deps, getNotificationPreferencesOp, {
+		hasBody: false,
+	})
+	const updateNotificationPreferences = opRoute(deps, updateNotificationPreferencesOp, {
+		hasBody: true,
+		bodySchema: UpdateNotificationPreferencesInput,
+	})
 	const pushStatus = opRoute(deps, getPushStatusOp, { hasBody: false })
 	const pushSubscribe = opRoute(deps, subscribePushOp, {
 		hasBody: true,
@@ -844,6 +870,19 @@ export function createApi(deps: ApiDeps) {
 		.patch('/admin/orgs/:orgId/caps', setOrgCaps.handler, setOrgCaps.hook)
 		.patch('/admin/orgs/:orgId/status', setOrgSuspended.handler, setOrgSuspended.hook)
 		.patch('/admin/orgs/:orgId/voice', setOrgVoice.handler, setOrgVoice.hook)
+		.get('/me/push-devices', pushDevices.handler, pushDevices.hook)
+		.post('/me/push-devices', registerPushDevice.handler, registerPushDevice.hook)
+		.delete('/me/push-devices', unregisterPushDevice.handler, unregisterPushDevice.hook)
+		.get(
+			'/me/notification-preferences',
+			notificationPreferences.handler,
+			notificationPreferences.hook,
+		)
+		.put(
+			'/me/notification-preferences',
+			updateNotificationPreferences.handler,
+			updateNotificationPreferences.hook,
+		)
 		.get('/push', pushStatus.handler, pushStatus.hook)
 		.post('/push/subscriptions', pushSubscribe.handler, pushSubscribe.hook)
 		.delete('/push/subscriptions', pushUnsubscribe.handler, pushUnsubscribe.hook)
