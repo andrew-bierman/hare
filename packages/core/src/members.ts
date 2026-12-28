@@ -3,7 +3,7 @@
 // email and acceptInvite claims the invitation and inserts the member row in one transaction.
 import type { Db } from '@hare/data'
 import { invitation, member, organization, user } from '@hare/data/auth-schema'
-import { and, asc, desc, eq, exists, gt, inArray, like, notExists, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, exists, gt, inArray, like, ne, notExists, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import { assertOrganizationScope, defineOperation, OperationError } from './operation'
@@ -65,6 +65,18 @@ export const AcceptedInviteOutput = z.object({
 	organizationId: z.string(),
 	role: OrgRoleSchema,
 })
+
+export const MemberIdInput = z.object({ memberId: z.string().min(1) })
+export const ChangeMemberRoleBody = z.object({ role: OrgRoleSchema })
+export const ChangeMemberRoleInput = ChangeMemberRoleBody.extend({
+	memberId: z.string().min(1),
+})
+export const UpdatedMemberRoleOutput = z.object({
+	id: z.string(),
+	role: OrgRoleSchema,
+})
+export const RemovedMemberOutput = z.object({ id: z.string() })
+export const LeftOrganizationOutput = z.object({ organizationId: z.string() })
 
 /** Gives an org left without an owner its oldest remaining admin, else its oldest member, as owner. */
 export function promoteSuccessor(db: Db, organizationId: string) {
@@ -334,5 +346,119 @@ export const acceptInviteOp = defineOperation({
 		if (!membership) throw new OperationError('BAD_REQUEST', 'This invitation is no longer valid.')
 
 		return { organizationId: membership.organizationId, role: membership.role as OrgRole }
+	},
+})
+
+export const changeMemberRoleOp = defineOperation({
+	name: 'changeMemberRole',
+	summary: "Change an organization member's role",
+	permission: { kind: 'org', roles: AGENT_ADMIN_ROLES },
+	mutates: true,
+	http: { method: 'PATCH', path: '/orgs/:orgId/members/:memberId' },
+	input: ChangeMemberRoleInput,
+	output: UpdatedMemberRoleOutput,
+	run: async (ctx, input) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		const [target] = await ctx.db
+			.select({ id: member.id, userId: member.userId, role: member.role })
+			.from(member)
+			.where(and(eq(member.organizationId, org.id), eq(member.id, input.memberId)))
+			.limit(1)
+		if (!target) throw new OperationError('NOT_FOUND', 'Member not found.')
+		// Matches Web memberActions: nobody changes their own role, and managers cannot touch owners.
+		if (target.userId === ctx.principal.user.id)
+			throw new OperationError('FORBIDDEN', 'You cannot change your own role.')
+		if (org.role !== 'owner') {
+			if (target.role === 'owner')
+				throw new OperationError('FORBIDDEN', "Only another owner can change an owner's role.")
+			if (input.role === 'owner')
+				throw new OperationError('FORBIDDEN', 'Only an owner can make someone an owner.')
+		}
+		if (target.role === input.role) return { id: target.id, role: target.role }
+		const [updated] = await ctx.db
+			.update(member)
+			.set({ role: input.role })
+			.where(and(eq(member.id, target.id), eq(member.organizationId, org.id)))
+			.returning({ id: member.id, role: member.role })
+		if (!updated) throw new OperationError('NOT_FOUND', 'Member not found.')
+		// A concurrent demotion can leave no owner; give the org its oldest remaining manager/member.
+		if (target.role === 'owner' && input.role !== 'owner') await promoteSuccessor(ctx.db, org.id)
+		return { id: updated.id, role: updated.role as OrgRole }
+	},
+})
+
+export const removeMemberOp = defineOperation({
+	name: 'removeMember',
+	summary: 'Remove a member from an organization',
+	permission: { kind: 'org', roles: AGENT_ADMIN_ROLES },
+	mutates: true,
+	http: { method: 'DELETE', path: '/orgs/:orgId/members/:memberId' },
+	input: MemberIdInput,
+	output: RemovedMemberOutput,
+	run: async (ctx, input) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		const [target] = await ctx.db
+			.select({ id: member.id, userId: member.userId, role: member.role })
+			.from(member)
+			.where(and(eq(member.organizationId, org.id), eq(member.id, input.memberId)))
+			.limit(1)
+		if (!target) throw new OperationError('NOT_FOUND', 'Member not found.')
+		if (target.userId === ctx.principal.user.id)
+			throw new OperationError('FORBIDDEN', 'Use Leave organization to remove yourself.')
+		// Better Auth answers a manager who removes an owner as if the manager were leaving; keep that
+		// mapping in the API contract so Apple/Web show the same human message.
+		if (org.role !== 'owner' && target.role === 'owner')
+			throw new OperationError('FORBIDDEN', 'Only another owner can remove an owner.')
+		const [removed] = await ctx.db
+			.delete(member)
+			.where(and(eq(member.id, target.id), eq(member.organizationId, org.id)))
+			.returning({ id: member.id })
+		if (!removed) throw new OperationError('NOT_FOUND', 'Member not found.')
+		await promoteSuccessor(ctx.db, org.id)
+		return { id: removed.id }
+	},
+})
+
+export const leaveOrganizationOp = defineOperation({
+	name: 'leaveOrganization',
+	summary: 'Leave an organization',
+	permission: { kind: 'org' },
+	mutates: true,
+	http: { method: 'POST', path: '/orgs/:orgId/leave' },
+	input: EmptyInput,
+	output: LeftOrganizationOutput,
+	run: async (ctx) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		const [caller] = await ctx.db
+			.select({ id: member.id, role: member.role })
+			.from(member)
+			.where(and(eq(member.organizationId, org.id), eq(member.userId, ctx.principal.user.id)))
+			.limit(1)
+		if (!caller) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		const otherOwner = alias(member, 'other_owner')
+		const anotherOwner = ctx.db
+			.select({ id: otherOwner.id })
+			.from(otherOwner)
+			.where(
+				and(
+					eq(otherOwner.organizationId, org.id),
+					eq(otherOwner.role, 'owner'),
+					ne(otherOwner.id, caller.id),
+				),
+			)
+		// The exists check runs with the delete, so two owners leaving at once still leaves one.
+		const [removed] = await ctx.db
+			.delete(member)
+			.where(
+				and(eq(member.id, caller.id), caller.role === 'owner' ? exists(anotherOwner) : undefined),
+			)
+			.returning({ id: member.id })
+		if (!removed)
+			throw new OperationError('FORBIDDEN', 'You cannot leave the organization as the only owner.')
+		await promoteSuccessor(ctx.db, org.id)
+		return { organizationId: org.id }
 	},
 })
