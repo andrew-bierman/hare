@@ -209,21 +209,24 @@ public actor StubHareClient: HareClient {
 		]
 		for index in 2...23 {
 			if index.isMultiple(of: 2) {
+				let reasoningText = JSONValue.string("Reviewing step \(index) across the workspace.")
+				let callID = JSONValue.string("call-long-\(index)")
+				let replyText = JSONValue.string("""
+					Summary for turn **\(index)**:
+
+					- Verified multi-paragraph markdown height during lazy scroll layout.
+					- Checked that code blocks and tool pills expand beyond default row estimates.
+
+					```sh
+					swift test --filter ChatScrollStateTests
+					```
+					""")
 				result.append(
 					UIMessage(id: "stub-long-\(index)", role: .assistant, parts: [
-						["type": "reasoning", "text": "Reviewing step \(index) across the workspace."],
-						["type": "tool-web_search", "toolCallId": "call-long-\(index)", "state": "output-available",
+						["type": "reasoning", "text": reasoningText],
+						["type": "tool-web_search", "toolCallId": callID, "state": "output-available",
 							"input": [:], "output": [:]],
-						["type": "text", "text": """
-							Summary for turn **\(index)**:
-
-							- Verified multi-paragraph markdown height during lazy scroll layout.
-							- Checked that code blocks and tool pills expand beyond default row estimates.
-
-							```sh
-							swift test --filter ChatScrollStateTests
-							```
-							"""],
+						["type": "text", "text": replyText],
 					])
 				)
 			} else {
