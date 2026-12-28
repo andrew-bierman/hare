@@ -182,7 +182,9 @@ private struct ChatThread: View {
 		let shown = session.shown
 		let latestID = session.latestID
 		let failedID = session.failedMessageID
-		Group {
+		// Concrete container so `.safeAreaInset` (Composer), `.toolbar`, and `.sheet` stay
+		// attached to a stable host view when `shown` transitions between empty and populated.
+		ZStack {
 			if shown.isEmpty {
 				Color.clear
 					.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -308,7 +310,8 @@ private struct ChatThread: View {
 					.scrollPosition($scrollPosition)
 					.scrollDismissesKeyboard(.interactively)
 					.onScrollPhaseChange { _, phase, _ in
-						scrollPolicy.scrollPhaseChanged(isUserDragging: phase == .tracking || phase == .interacting)
+						scrollPolicy.scrollPhaseChanged(
+							isUserScrolling: phase == .tracking || phase == .interacting || phase == .decelerating)
 					}
 					.onScrollGeometryChange(for: ChatScrollMetrics.self) { geometry in
 						ChatScrollMetrics(
@@ -319,7 +322,7 @@ private struct ChatThread: View {
 					} action: { old, new in
 						if scrollPolicy.geometryChanged(from: old, to: new, hasMessages: !shown.isEmpty) {
 							Task { @MainActor in
-								if scrollPolicy.following, !scrollPolicy.isUserDragging {
+								if scrollPolicy.following, !scrollPolicy.isUserScrolling {
 									proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
 								}
 							}
