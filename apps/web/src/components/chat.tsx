@@ -171,6 +171,7 @@ import {
 	toolBadgeState,
 	toolTitle,
 } from '@/lib/chat-view'
+import { type ChatAnnouncementState, deriveNextChatAnnouncement } from '@/lib/chat-announcements'
 import {
 	callQuery,
 	type HareAgent,
@@ -433,6 +434,28 @@ export function Chat({
 	}
 
 	const speech = useReadAloud()
+	const [announcement, setAnnouncement] = useState('')
+	const announcementStateRef = useRef<ChatAnnouncementState>({
+		streamingReplyId: null,
+		shownError: undefined,
+	})
+	const streamingReplyId = isStreaming && last?.role === 'assistant' ? last.id : null
+	const lastAssistantMessage =
+		last?.role === 'assistant' ? { id: last.id, text: messageText(last) } : null
+	const visibleErrorText = errorVisibility.showError ? errorText : undefined
+	useEffect(() => {
+		const { announcement: nextAnnouncement, state } = deriveNextChatAnnouncement(
+			announcementStateRef.current,
+			{
+				streamingReplyId,
+				lastAssistantMessage,
+				shownError: visibleErrorText,
+				agentName,
+			},
+		)
+		announcementStateRef.current = state
+		if (nextAnnouncement) setAnnouncement(nextAnnouncement)
+	}, [agentName, lastAssistantMessage, streamingReplyId, visibleErrorText])
 	const [isUploading, setIsUploading] = useState(false)
 	const [isDraggingFiles, setIsDraggingFiles] = useState(false)
 	const dragDepthRef = useRef(0)
@@ -467,6 +490,9 @@ export function Chat({
 	return (
 		<div className="relative flex min-h-0 flex-1 flex-col">
 			<ChatDropOverlay visible={isDraggingFiles} />
+			<div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+				{announcement}
+			</div>
 			{(connection === 'reconnecting' || connection === 'offline') && (
 				<div className="mx-auto w-full max-w-3xl px-4 pt-3">
 					<Alert>
