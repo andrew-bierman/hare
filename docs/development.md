@@ -22,9 +22,9 @@ Linting and formatting use Bun's built-ins. Formatting settings live in `bunfig.
 App-specific commands:
 
 ```sh
-bun run --cwd apps/hare-web dev       # run only hare-web (under portless)
-bun run --cwd apps/hare-web dev:app   # run only hare-web without portless
-bun run --cwd apps/hare-web test:e2e  # Playwright end-to-end tests
+bun run --cwd apps/web dev       # run only hare-web (under portless)
+bun run --cwd apps/web dev:app   # run only hare-web without portless
+bun run --cwd apps/web test:e2e  # Playwright end-to-end tests
 bun run db:sql-ratchet                # check the raw D1 SQL ratchet (also runs in CI)
 ```
 
@@ -39,12 +39,12 @@ bun run db:sql-ratchet                # check the raw D1 SQL ratchet (also runs 
   bunx portless list             # list all active routes
   bunx portless get hare-web     # print this checkout's URL
   ```
-- **Escape hatch (no proxy):** `bun run dev:raw` (sets `PORTLESS=0`, passed through by `turbo.json`), or `bun run --cwd apps/hare-web dev:app`.
+- **Escape hatch (no proxy):** `bun run dev:raw` (sets `PORTLESS=0`, passed through by `turbo.json`), or `bun run --cwd apps/web dev:app`.
 - **Without HTTPS / port 443:** the first default run starts an HTTPS proxy on port 443 and installs a local CA (may prompt for `sudo`). To run plain HTTP on an unprivileged port instead, set `PORTLESS_HTTPS=0 PORTLESS_PORT=1355`.
 
 ### Auth and origin config
 
-In `apps/hare-web/vite.config.ts`, `command === 'serve'` (outside `HARE_E2E`) passes `PORTLESS_URL` into both Workers as `BETTER_AUTH_URL` (`hare-web`) and `HARE_WEB_ORIGIN` (`hare-agents`). That keeps Better Auth's `baseURL`, `trustedOrigins`, GitHub OAuth `redirect_uri`, and `hare-agents`' connect-token issuer and `Origin` checks aligned with the active portless URL.
+In `apps/web/vite.config.ts`, `command === 'serve'` (outside `HARE_E2E`) passes `PORTLESS_URL` into both Workers as `BETTER_AUTH_URL` (`hare-web`) and `HARE_WEB_ORIGIN` (`hare-agents`). That keeps Better Auth's `baseURL`, `trustedOrigins`, GitHub OAuth `redirect_uri`, and `hare-agents`' connect-token issuer and `Origin` checks aligned with the active portless URL.
 
 Leave `BETTER_AUTH_URL` and `HARE_WEB_ORIGIN` commented out in `.dev.vars` (see `.dev.vars.example`); Wrangler's `.dev.vars` overrides `vite.config.ts` vars. Only set them when running `bun run dev:raw`, Playwright E2E (`http://localhost:5173`), or a custom origin. Your local GitHub OAuth app's callback URL must match `<origin>/api/auth/callback/github`.
 
@@ -76,9 +76,9 @@ Each `hare-web` build embeds a build ID (`WORKERS_CI_COMMIT_SHA`, `GITHUB_SHA`, 
 
 | Path | What it is |
 | --- | --- |
-| `apps/hare-web` | TanStack Start web app, Better Auth, OAuth provider, `/api/v1` |
-| `apps/hare-agents` | Durable Object host (`HareChat`: Think and `agents/voice`) and cron triggers |
-| `apps/hare-apple` | Universal SwiftUI app for iOS, iPadOS and macOS, Watch and TV apps, plus `HareKit` |
+| `apps/web` | TanStack Start web app, Better Auth, OAuth provider, `/api/v1` |
+| `apps/agents` | Durable Object host (`HareChat`: Think and `agents/voice`) and cron triggers |
+| `apps/apple` | Universal SwiftUI app for iOS, iPadOS and macOS, Watch and TV apps, plus `HareKit` |
 | `packages/core` | `@hare/core`: operations layer and Elysia `/api/v1` API |
 | `packages/data` | `@hare/data`: Drizzle schema, migrations and queries |
 | `packages/definition` | `@hare/definition`: the agent definition schema, templates and `resolve()` |

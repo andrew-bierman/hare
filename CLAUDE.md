@@ -5,7 +5,7 @@ Apple apps. Read [`docs/development.md`](docs/development.md) first: it has the 
 URLs, how deploys work and what each package holds. More detail:
 
 - [`AGENTS.md`](AGENTS.md): rules for every agent, and non-interactive shell use
-- [`apps/hare-apple/AGENTS.md`](apps/hare-apple/AGENTS.md): read before changing any SwiftUI view
+- [`apps/apple/AGENTS.md`](apps/apple/AGENTS.md): read before changing any SwiftUI view
 - [`docs/ROADMAP.md`](docs/ROADMAP.md): what has shipped and what is next
 - [`docs/revamp/`](docs/revamp/): the design behind the current architecture
 - [`docs/mcp.md`](docs/mcp.md): the MCP server and its scopes
@@ -16,12 +16,12 @@ URLs, how deploys work and what each package holds. More detail:
 bun run check        # typecheck, lint, format check and Vitest, as CI runs them
 bun run check:fix    # apply lint and format fixes
 bun run test <path>  # one test file; never `bun test`, which is Bun's own runner
-bun run test:e2e     # Playwright, in apps/hare-web/e2e
+bun run test:e2e     # Playwright, in apps/web/e2e
 bun run db:check     # after a change to the Drizzle schema
 ```
 
 Use the Bun version pinned in `package.json` and the Node version in `.nvmrc`. The E2E run needs
-`apps/hare-web/.dev.vars`; copy `apps/hare-web/.dev.vars.example` and set `BETTER_AUTH_URL` to
+`apps/web/.dev.vars`; copy `apps/web/.dev.vars.example` and set `BETTER_AUTH_URL` to
 `http://localhost:5173`.
 
 Merging to `main` deploys both Workers to production. Never run `wrangler deploy` or a remote migration
@@ -46,17 +46,17 @@ from a shell.
 - **Clean refactors.** Replace things fully and update every call site in the same PR. No compatibility
   shims, unused exports or `// removed` comments.
 - **State.** TanStack Query for server state, TanStack Form for the settings form, React state for the rest.
-- **UI.** shadcn/ui from `apps/hare-web/src/components/ui`, with `cn()` for conditional classes.
+- **UI.** shadcn/ui from `apps/web/src/components/ui`, with `cn()` for conditional classes.
 
 ## Tests
 
 - Vitest runs inside `workerd`. Tests sit in `apps/*/test`, `packages/*/test` or beside the source as
   `*.test.ts`.
 - Playwright drives the real web app against both Workers and a local D1. Only outside
-  services are stubbed, in [`apps/hare-agents/test/worker.ts`](apps/hare-agents/test/worker.ts): models,
-  speech, web search and the browser. [`stub.ts`](apps/hare-agents/test/stub.ts) lists the prompts the stub
+  services are stubbed, in [`apps/agents/test/worker.ts`](apps/agents/test/worker.ts): models,
+  speech, web search and the browser. [`stub.ts`](apps/agents/test/stub.ts) lists the prompts the stub
   model understands, such as `echo:` and `call:<tool>:<json>`.
-- E2E tests claim a fresh member from the pool in `apps/hare-web/e2e/seed.ts`. Raise `POOL_SIZE` when a
+- E2E tests claim a fresh member from the pool in `apps/web/e2e/seed.ts`. Raise `POOL_SIZE` when a
   run uses it up.
 - Mock at the edges only, and never skip or weaken a test to get a green run.
 

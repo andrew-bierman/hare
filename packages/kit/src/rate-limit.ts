@@ -54,8 +54,8 @@ export interface RateLimitBucketSpec {
 
 /**
  * Single catalog of Hare's rate-limit buckets. Binding names, namespace IDs, and
- * defaults here mirror `ratelimits` in `apps/hare-web/wrangler.jsonc` and
- * `apps/hare-agents/wrangler.jsonc`.
+ * defaults here mirror `ratelimits` in `apps/web/wrangler.jsonc` and
+ * `apps/agents/wrangler.jsonc`.
  */
 export const RATE_LIMIT_BUCKETS: Readonly<Record<RateLimitBucket, RateLimitBucketSpec>> = {
 	auth: {

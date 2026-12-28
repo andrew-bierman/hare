@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// The native OAuth client hare-web registers (`NATIVE_CLIENT` in apps/hare-web/src/lib/auth.ts): public,
+/// The native OAuth client hare-web registers (`NATIVE_CLIENT` in apps/web/src/lib/auth.ts): public,
 /// authorization code with PKCE (S256), no client secret.
 public enum OAuthClient {
 	public static let clientId = "hare-apple"

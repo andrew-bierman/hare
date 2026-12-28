@@ -1,7 +1,7 @@
 import { cloudflareTest } from '@cloudflare/vitest-plugin'
 import { defineConfig } from 'vitest/config'
 
-const revampApps = ['apps/hare-web', 'apps/hare-agents']
+const revampApps = ['apps/web', 'apps/agents']
 // Pure packages share one project with no bindings; packages/data has its own (D1 + migrations).
 const purePackages = ['packages/definition', 'packages/kit', 'packages/templates']
 

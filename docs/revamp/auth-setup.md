@@ -1,7 +1,7 @@
 # hare-web auth setup (F3)
 
 Better Auth 1.6 runs in hare-web at `/api/auth/*` with GitHub sign-in and the `organization`, `admin` and
-`jwt` plugins. The JWKS is served at `/api/auth/jwks`. Code: `apps/hare-web/src/lib/auth.ts`.
+`jwt` plugins. The JWKS is served at `/api/auth/jwks`. Code: `apps/web/src/lib/auth.ts`.
 
 ## GitHub OAuth app (create by hand; not done by any agent)
 
@@ -21,8 +21,8 @@ Better Auth 1.6 runs in hare-web at `/api/auth/*` with GitHub sign-in and the `o
 | `HARE_LAUNCHED` | var (`wrangler.jsonc`) | `"false"` (default) keeps sign-up closed and hides pricing; `"true"` opens GitHub sign-up to any account and shows the pricing section on `/` |
 | `HARE_ADMIN_USER_IDS` | secret | comma-separated Better Auth user ids of platform admins; a secret (not in `wrangler.jsonc`) so admin can't be granted through a PR, and deploys don't reset it |
 
-Set secrets with `wrangler secret put <NAME>` in `apps/hare-web`; for local dev put them in
-`apps/hare-web/.dev.vars` (gitignored) along with `BETTER_AUTH_URL=http://localhost:5173`.
+Set secrets with `wrangler secret put <NAME>` in `apps/web`; for local dev put them in
+`apps/web/.dev.vars` (gitignored) along with `BETTER_AUTH_URL=http://localhost:5173`.
 
 ## Rules the config enforces
 
@@ -37,6 +37,6 @@ Set secrets with `wrangler secret put <NAME>` in `apps/hare-web`; for local dev 
 - **Platform admin bootstrap.** After R1, Andrew signs in with GitHub once, reads his user id from the `user`
   table, and sets it as the `HARE_ADMIN_USER_IDS` secret on hare-web (dashboard or `wrangler secret put`).
 
-Server functions use the middlewares in `apps/hare-web/src/lib/auth-guards.ts`: `authMiddleware` (signed in),
+Server functions use the middlewares in `apps/web/src/lib/auth-guards.ts`: `authMiddleware` (signed in),
 `memberMiddleware` (member of the active org), `orgAdminMiddleware` (owner or admin) and
 `platformAdminMiddleware`.

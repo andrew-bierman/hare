@@ -245,7 +245,7 @@ public enum ElicitationDraftValue: Hashable, Sendable {
 	case selected([String])
 }
 
-/// Pure form-draft helpers mirroring `apps/hare-web/src/components/elicitation-prompts.tsx`.
+/// Pure form-draft helpers mirroring `apps/web/src/components/elicitation-prompts.tsx`.
 public enum ElicitationDraft {
 	/// Builds the initial draft from field defaults.
 	public static func initial(for fields: [ElicitationField]) -> [String: ElicitationDraftValue] {

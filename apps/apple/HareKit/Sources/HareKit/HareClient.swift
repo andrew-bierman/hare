@@ -190,7 +190,7 @@ public actor StubHareClient: HareClient {
 				One check still fails. Run it again with:
 
 				```sh
-				bun run test apps/hare-agents
+				bun run test apps/agents
 				```
 				"""],
 		]),

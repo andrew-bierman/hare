@@ -1,7 +1,7 @@
 # App Store Listing
 
 Draft App Store metadata and App Review notes for Hare for iPhone, iPad and Mac
-(`apps/hare-apple`). The hosted service lives at `https://hare.biermancollective.com`; the public
+(`apps/apple`). The hosted service lives at `https://hare.biermancollective.com`; the public
 privacy and support pages live at `/privacy` and `/support` on that same origin.
 
 Everything in this file is a draft for App Store Connect. Do not put real credentials, API keys,
@@ -22,7 +22,7 @@ Character counts follow App Store Connect limits.
 | Support URL | `https://hare.biermancollective.com/support` | Public, no account required; links to GitHub issues for contact |
 | Privacy Policy URL | `https://hare.biermancollective.com/privacy` | Public, no account required |
 | Marketing URL | `https://hare.biermancollective.com` | Optional |
-| Bundle ID | `com.biermancollective.hare` | From `apps/hare-apple/README.md` |
+| Bundle ID | `com.biermancollective.hare` | From `apps/apple/README.md` |
 
 ### Description draft
 

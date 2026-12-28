@@ -1,7 +1,7 @@
 import Foundation
 
 /// Structured status from a `tools.codeExecution` (`execute`) tool part's output.
-/// Matches `codeRun` in `apps/hare-web/src/lib/chat-view.ts`.
+/// Matches `codeRun` in `apps/web/src/lib/chat-view.ts`.
 public struct CodeRunOutput: Hashable, Sendable {
 	public enum Status: String, Codable, Hashable, Sendable {
 		case paused

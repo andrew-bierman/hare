@@ -19,7 +19,7 @@
         "vitest": "catalog:",
       },
     },
-    "apps/hare-agents": {
+    "apps/agents": {
       "name": "hare-agents",
       "dependencies": {
         "@ai-sdk/anthropic": "catalog:",
@@ -43,7 +43,7 @@
         "wrangler": "catalog:",
       },
     },
-    "apps/hare-web": {
+    "apps/web": {
       "name": "hare-web",
       "dependencies": {
         "@ai-sdk/react": "^4.0.0",
@@ -1436,9 +1436,9 @@
 
     "hachure-fill": ["hachure-fill@0.5.2", "", {}, "sha512-3GKBOn+m2LX9iq+JC1064cSFprJY4jL1jCXTcpnfER5HYE2l/4EfWSGzkPa/ZDBmYI0ZOEj5VHV/eKnPGkHuOg=="],
 
-    "hare-agents": ["hare-agents@workspace:apps/hare-agents"],
+    "hare-agents": ["hare-agents@workspace:apps/agents"],
 
-    "hare-web": ["hare-web@workspace:apps/hare-web"],
+    "hare-web": ["hare-web@workspace:apps/web"],
 
     "has-symbols": ["has-symbols@1.1.0", "", {}, "sha512-1cDNdwJ2Jaohmb3sg4OmKaMBwuC48sYni5HUw2DvsC8LjGTLK9h+eb1X6RyuOHe4hT0ULCW68iomhjUoKUqlPQ=="],
 

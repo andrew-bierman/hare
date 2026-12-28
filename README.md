@@ -72,7 +72,7 @@ Two Workers and a native client:
 
 - **`hare-web`** is a TanStack Start app: the UI, sign-in, organizations and the `/api/v1` API.
 - **`hare-agents`** hosts each agent as a Durable Object, built on `Think` and `agents/voice`. It reads the current definition on every turn and checks spend caps before running.
-- **`apps/hare-apple`** is a SwiftUI app for iOS, iPadOS and macOS that talks to the same API.
+- **`apps/apple`** is a SwiftUI app for iOS, iPadOS and macOS that talks to the same API.
 - **D1** stores agents, auth, the model catalog and the ledger. **AI Gateway** and **Workers AI** serve the models.
 
 ```mermaid

@@ -81,10 +81,10 @@ jobs:
                     web=true
                     apple=true
                     ;;
-                  apps/hare-apple/*|apps/apple/*)
+                  apps/apple/*)
                     apple=true
                     ;;
-                  apps/hare-web/*|apps/web/*|apps/hare-agents/*|apps/agents/*|packages/*|templates/*|scripts/*|package.json|bun.lock|bun.lockb|bunfig.toml|.nvmrc|tsconfig.json|tsconfig.*.json|turbo.json|vitest.config.*|wrangler.*|biome.json|biome.jsonc)
+                  apps/web/*|apps/agents/*|packages/*|templates/*|scripts/*|package.json|bun.lock|bun.lockb|bunfig.toml|.nvmrc|tsconfig.json|tsconfig.*.json|turbo.json|vitest.config.*|wrangler.*|biome.json|biome.jsonc)
                     web=true
                     ;;
                 esac
@@ -164,7 +164,7 @@ jobs:
 
       - name: Build hare-web and check client bundle
         run: |
-          cd apps/hare-web && bun run build
+          cd apps/web && bun run build
           cd ../.. && bun run check:client-bundle
 
   unit-tests:
@@ -245,12 +245,12 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Install Playwright with dependencies
-        working-directory: apps/hare-web
+        working-directory: apps/web
         run: bunx playwright install --with-deps chromium
 
       # Local-only values: the dev server and the seed read the same .dev.vars.
       - name: Write .dev.vars
-        working-directory: apps/hare-web
+        working-directory: apps/web
         run: |
           {
             echo "BETTER_AUTH_SECRET=ci-e2e-secret-$(openssl rand -hex 16)"
@@ -259,13 +259,13 @@ jobs:
           } > .dev.vars
 
       - name: Run E2E tests
-        working-directory: apps/hare-web
+        working-directory: apps/web
         run: bunx playwright test
 
       # The landing page again with sign-up open (the dev server restarts with the flag).
       - name: Run landing E2E with HARE_LAUNCHED=true
         if: ${{ !cancelled() }}
-        working-directory: apps/hare-web
+        working-directory: apps/web
         env:
           HARE_LAUNCHED: 'true'
         run: bunx playwright test landing --output test-results/launched --reporter=list
@@ -275,7 +275,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: playwright-report
-          path: apps/hare-web/playwright-report/
+          path: apps/web/playwright-report/
           retention-days: 14
 
       - name: Upload Playwright traces
@@ -283,7 +283,7 @@ jobs:
         if: failure()
         with:
           name: playwright-traces
-          path: apps/hare-web/test-results/
+          path: apps/web/test-results/
           retention-days: 7
 
   ios-e2e:
@@ -333,7 +333,7 @@ jobs:
           echo "Using $DEVICE simulator $udid"
 
       - name: Run HareUITests
-        working-directory: apps/hare-apple
+        working-directory: apps/apple
         env:
           SIM_UDID: ${{ steps.sim.outputs.udid }}
         run: |
@@ -368,7 +368,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check where the watch app is embedded
-        working-directory: apps/hare-apple
+        working-directory: apps/apple
         env:
           PRODUCTS: ${{ runner.temp }}/DerivedData/Build/Products
         run: |
@@ -402,19 +402,19 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Test HareKit and HareSettingsKit
-        working-directory: apps/hare-apple
+        working-directory: apps/apple
         run: |
           swift test --package-path HareKit
           swift test --package-path HareSettingsKit
 
       - name: Check that CarPlay is off by default
-        working-directory: apps/hare-apple
+        working-directory: apps/apple
         env:
           DERIVED_DATA: ${{ runner.temp }}/DerivedData
         run: scripts/check-carplay-off.sh
 
       - name: Build HareWatch, HareTV and the CarPlay opt-in
-        working-directory: apps/hare-apple
+        working-directory: apps/apple
         run: |
           set -euo pipefail
           build() {
@@ -432,7 +432,7 @@ jobs:
             "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/Hare.app/Info.plist" | grep CarPlaySceneDelegate
 
       - name: Archive the iOS app as TestFlight does, unsigned
-        working-directory: apps/hare-apple
+        working-directory: apps/apple
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/Hare.xcarchive"

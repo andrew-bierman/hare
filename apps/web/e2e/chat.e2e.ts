@@ -10,7 +10,7 @@ import {
 	test,
 } from './fixtures'
 
-// hare-agents' test Worker answers with stub models (apps/hare-agents/test/stub.ts): "Hello from Hare."
+// hare-agents' test Worker answers with stub models (apps/agents/test/stub.ts): "Hello from Hare."
 // by default, and 30 words at 50 ms each for a message containing "slowly".
 const REPLY = 'Hello from Hare.'
 const SLOW_REPLY = Array(30).fill('word').join(' ')

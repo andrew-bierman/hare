@@ -23,7 +23,7 @@ export interface ElicitationAnswer {
 	content?: Record<string, unknown>
 }
 
-/** HareChat's callables the chat uses (`apps/hare-agents/src/hare-chat.ts`). */
+/** HareChat's callables the chat uses (`apps/agents/src/hare-chat.ts`). */
 export interface HareChatCallables {
 	getSettings(): Promise<unknown>
 	getHistoryPage(request: {

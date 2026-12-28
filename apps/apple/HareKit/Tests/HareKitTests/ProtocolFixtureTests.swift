@@ -4,9 +4,9 @@ import Testing
 @testable import HareKit
 
 /// Replays the client protocol fixtures recorded from real HareChat turns
-/// (`apps/hare-agents/test/fixtures/protocol`, see `docs/revamp/05-client-protocol.md`).
+/// (`apps/agents/test/fixtures/protocol`, see `docs/revamp/05-client-protocol.md`).
 struct ProtocolFixtureTests {
-	static let directory = ContractTests.repoRoot.appending(path: "apps/hare-agents/test/fixtures/protocol")
+	static let directory = ContractTests.repoRoot.appending(path: "apps/agents/test/fixtures/protocol")
 	static let scenarios = ["text", "tool-call", "reasoning", "error", "regenerate", "queue", "stop", "resume", "history", "voice", "approval", "sub-agent"]
 
 	static func fixture(_ name: String) throws -> JSONValue {

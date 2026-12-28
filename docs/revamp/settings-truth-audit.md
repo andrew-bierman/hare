@@ -4,10 +4,10 @@ Unit: `settings-truth-audit`. Audited on 2026-09-01 against `main`.
 
 The settings surfaces are:
 
-- `apps/hare-web/src/components/agent-settings.tsx` — the web settings form (hand-built controls).
+- `apps/web/src/components/agent-settings.tsx` — the web settings form (hand-built controls).
 - `packages/definition/src/settings-spec.ts` — the server-built json-render spec every native client renders
   (J1), laid out by `packages/definition/src/settings-layout.ts`.
-- The enforcement lives in `apps/hare-agents/src/hare-chat.ts` (the turn), `packages/data/src/ledger.ts` (spend
+- The enforcement lives in `apps/agents/src/hare-chat.ts` (the turn), `packages/data/src/ledger.ts` (spend
   gates), `packages/kit/src/compaction.ts` (compaction) and `packages/definition/src/{effort,sampling,approval}.ts`
   (effective values).
 
@@ -71,12 +71,12 @@ cannot.
 | --- | --- |
 | The default fallback, STT and TTS ids moved to the catalog | `packages/kit/src/catalog.ts`, `packages/definition/src/schema.ts` |
 | A lint rule bans model-id literals in `packages/definition/src/**` (test files excepted) | `bunfig.toml` |
-| `effortLabel` and `PROVIDER_DEFAULT_TEXT` are shared by the web and the spec | `packages/definition/src/effort.ts`, `apps/hare-web/src/components/agent-settings.tsx` |
+| `effortLabel` and `PROVIDER_DEFAULT_TEXT` are shared by the web and the spec | `packages/definition/src/effort.ts`, `apps/web/src/components/agent-settings.tsx` |
 | The layout moved to its own module and gained dynamic hints and footers (text computed from the saved definition) | `packages/definition/src/settings-layout.ts`, `packages/definition/src/settings-spec.ts` |
 | The fallback leg's effort, the per-leg sampling clamps, the effective prompt caching and the org's billing time zone are stated | `packages/definition/src/settings-layout.ts` |
 | The response schema is stated instead of emitted as an unmapped element | `packages/definition/src/settings-layout.ts` |
 | The built-in tools' approval modes are on the native surface | `packages/definition/src/settings-layout.ts` |
-| The web states the chat leg's sampling clamps too, and its fallback and timeout hints match the spec | `apps/hare-web/src/components/agent-settings.tsx` |
+| The web states the chat leg's sampling clamps too, and its fallback and timeout hints match the spec | `apps/web/src/components/agent-settings.tsx` |
 | The spec knows the organization's billing time zone | `packages/core/src/settings.ts`, `packages/definition/src/settings-spec.ts` |
 | Tests for each fix, plus a guard that the spec only emits natively renderable element types | `packages/definition/src/settings-truth.test.ts` |
 

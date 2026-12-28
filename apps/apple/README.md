@@ -23,7 +23,7 @@ Chat (S2) talks to the agent WebSocket directly (`docs/revamp/05-client-protocol
 `URLSessionChatSocket` with a fresh connect token on every connect and reconnect, and `MessageStreamReducer`
 turns the streamed AI SDK chunks into `UIMessage` parts, as `ai`'s `processUIMessageStream` does. Parts the app
 doesn't know render as raw JSON. `ProtocolFixtureTests` replays the frames recorded from real HareChat turns
-in `apps/hare-agents/test/fixtures/protocol`.
+in `apps/agents/test/fixtures/protocol`.
 
 Home leads with `GET /api/v1/orgs/{orgId}/activity`. `AppModel` keeps what it loads tagged with its org, so
 switching never shows another org's numbers, and `HomeView` rereads it every 10 seconds only while a run is live
@@ -105,7 +105,7 @@ entitlement, change the setting in the `Hare` target.
 ## Build and test (headless, Xcode 16+)
 
 ```sh
-cd apps/hare-apple
+cd apps/apple
 
 # Unit tests
 swift test --package-path HareKit

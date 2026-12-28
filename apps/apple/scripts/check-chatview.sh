@@ -11,7 +11,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
-DEFAULT_CHATVIEW="$REPO_ROOT/apps/hare-apple/Hare/ChatView.swift"
+DEFAULT_CHATVIEW="$REPO_ROOT/apps/apple/Hare/ChatView.swift"
 CHATVIEW_PATH="${1:-$DEFAULT_CHATVIEW}"
 
 if [[ $# -gt 1 ]]; then

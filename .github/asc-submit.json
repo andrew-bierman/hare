@@ -1,6 +1,6 @@
 {
 	"bundle_id": "com.biermancollective.hare",
-	"version": "apps/hare-apple/Hare.xcodeproj/project.pbxproj",
+	"version": "apps/apple/Hare.xcodeproj/project.pbxproj",
 	"metadata_doc": "docs/app-store-listing.md",
 	"metadata": {
 		"subtitle": {

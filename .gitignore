@@ -54,7 +54,7 @@ test-results
 # Generated route trees (TanStack Router)
 **/routeTree.gen.ts
 # hare-web commits its tree so a clean checkout typechecks without a build
-!apps/hare-web/src/routeTree.gen.ts
+!apps/web/src/routeTree.gen.ts
 
 # Wrangler and Miniflare local state
 .wrangler

@@ -11,7 +11,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
-HARE_DIR="${1:-$REPO_ROOT/apps/hare-apple/Hare}"
+HARE_DIR="${1:-$REPO_ROOT/apps/apple/Hare}"
 
 if [[ $# -gt 1 ]]; then
 	echo "Usage: $0 [path/to/Hare]" >&2
