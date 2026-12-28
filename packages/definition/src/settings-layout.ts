@@ -188,6 +188,37 @@ function compactionFooter(context: LayoutContext): string {
 	return compactionSummary(effectiveCompaction(context.definition.session))
 }
 
+/** The MCP connect timeout: the wait a turn actually applies, in milliseconds and seconds. */
+function mcpConnectTimeoutHint(context: LayoutContext): string {
+	const ms = context.definition.mcp.connectTimeoutMs
+	const effective =
+		ms === 0
+			? '0 ms — turns start without waiting for MCP servers'
+			: `${ms} ms (${ms / 1000} s) — turns wait up to ${ms / 1000} s for MCP servers to connect`
+	return `How long a turn waits for configured MCP servers to connect before starting. 0–15 seconds; 0 means do not wait. Effective: ${effective}.`
+}
+
+/** Context blocks: how many custom blocks the model gets, and which of them it may update. */
+function contextBlocksHint(context: LayoutContext): string {
+	const blocks = context.definition.blocks
+	const base =
+		'Extra context blocks the model can read or update. Up to 4 blocks; labels are lowercase letters, digits and underscores, and cannot be role or memory. Changes apply from the next turn.'
+	if (blocks.length === 0) return `${base} Effective: no custom context blocks.`
+	const writable = blocks.filter((block) => block.writable).length
+	const readOnly = blocks.length - writable
+	return `${base} Effective: ${blocks.length} custom context block${blocks.length === 1 ? '' : 's'} (${writable} writable, ${readOnly} read-only).`
+}
+
+/** Voice key terms: what speech recognition actually receives for this definition. */
+function voiceKeytermsHint(context: LayoutContext): string {
+	const count = context.definition.voice.keyterms.length
+	const effective =
+		count === 0
+			? 'no key terms — default speech recognition'
+			: `${count} key term${count === 1 ? '' : 's'} sent to speech recognition`
+	return `Names or jargon that bias speech-to-text recognition. Up to 100 terms, 1–50 characters each. Changes apply from the next call after saving. Effective: ${effective}.`
+}
+
 /**
  * The element types the settings spec may use: the one hare catalog every renderer shares (J1). A type
  * outside this list has no native control, so the spec must not emit it.
@@ -316,7 +347,7 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 					{
 						path: 'blocks',
 						label: 'Context blocks',
-						hint: 'Extra context blocks the model can read or update. Up to 4 blocks; labels are lowercase letters, digits and underscores, and cannot be role or memory. Changes apply from the next turn.',
+						hint: contextBlocksHint,
 					},
 				],
 			},
@@ -615,7 +646,7 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 					{
 						path: 'voice.keyterms',
 						label: 'Key terms',
-						hint: 'Names or jargon that bias speech-to-text recognition. Up to 100 terms, 1–50 characters each. Changes apply from the next call after saving.',
+						hint: voiceKeytermsHint,
 					},
 					{
 						path: 'voice.plainSpeech',
@@ -644,7 +675,7 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 					{
 						path: 'mcp.connectTimeoutMs',
 						label: 'Connect timeout (seconds)',
-						hint: 'How long a turn waits for configured MCP servers to connect before starting. 0–15 seconds; 0 means do not wait.',
+						hint: mcpConnectTimeoutHint,
 						scale: 1000,
 						step: 1,
 					},

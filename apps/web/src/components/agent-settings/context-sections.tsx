@@ -3,9 +3,10 @@ import { PlusIcon, Trash2Icon } from 'lucide-react'
 import { SettingsSection } from '@/components/settings-groups'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Field, FieldGroup } from '@/components/ui/field'
+import { Field, FieldDescription, FieldGroup } from '@/components/ui/field'
 import {
 	CONTEXT_BLOCK_LABEL_HINT,
+	contextBlocksEffectiveLabel,
 	MAX_CONTEXT_BLOCKS,
 	nextContextBlock,
 } from '@/lib/context-blocks'
@@ -53,6 +54,15 @@ export function BlocksSection({
 			title="Context blocks"
 			description={`Named notes the agent always sees. Up to ${MAX_CONTEXT_BLOCKS}.`}
 			disabled={disabled}
+			footer={
+				<form.Subscribe selector={(s) => s.values.blocks}>
+					{(blocks) => (
+						<FieldDescription className="font-medium text-foreground/80">
+							{contextBlocksEffectiveLabel(blocks)}
+						</FieldDescription>
+					)}
+				</form.Subscribe>
+			}
 		>
 			<form.Field name="blocks" mode="array">
 				{(field) => (

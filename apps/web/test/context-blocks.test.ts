@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
 	CONTEXT_BLOCK_LABEL_PATTERN,
 	contextBlockLabelProblem,
+	contextBlocksEffectiveLabel,
 	MAX_CONTEXT_BLOCKS,
 	nextContextBlock,
 	RESERVED_CONTEXT_BLOCK_LABELS,
@@ -34,6 +35,20 @@ describe('context-blocks', () => {
 		expect(nextContextBlock([]).label).toBe('context_1')
 		expect(nextContextBlock([block('context_1'), block('context_2')]).label).toBe('context_3')
 		expect(MAX_CONTEXT_BLOCKS).toBe(4)
+	})
+
+	it('states the effective custom blocks the agent receives', () => {
+		expect(contextBlocksEffectiveLabel([])).toBe('Effective: no custom context blocks.')
+		expect(contextBlocksEffectiveLabel([block('notes')])).toBe(
+			'Effective: 1 custom context block (1 writable, 0 read-only).',
+		)
+		expect(
+			contextBlocksEffectiveLabel([
+				block('notes'),
+				{ ...block('reference'), writable: false },
+				{ ...block('archive'), writable: false },
+			]),
+		).toBe('Effective: 3 custom context blocks (1 writable, 2 read-only).')
 	})
 
 	it('reports reserved, malformed, and duplicate labels', () => {

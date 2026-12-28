@@ -77,6 +77,43 @@ describe('the settings spec tells the truth', () => {
 		expect(hint).toContain("daily spend cap follows the organization's billing time zone")
 	})
 
+	it('states the effective MCP connect timeout, context blocks, and voice key terms', () => {
+		const defaults = spec()
+		expect(defaults.elements['mcp.connectTimeoutMs']?.props.hint).toContain(
+			'Effective: 5000 ms (5 s) — turns wait up to 5 s for MCP servers to connect.',
+		)
+		expect(defaults.elements.blocks?.props.hint).toContain('Effective: no custom context blocks.')
+		expect(defaults.elements['voice.keyterms']?.props.hint).toContain(
+			'Effective: no key terms — default speech recognition.',
+		)
+
+		const custom = spec(
+			parseDefinition({
+				...defaultDefinition,
+				mcp: { ...defaultDefinition.mcp, connectTimeoutMs: 0 },
+				blocks: [
+					{ label: 'notes', description: 'Running notes', writable: true },
+					{ label: 'reference', description: 'Reference', writable: false },
+				],
+				voice: { ...defaultDefinition.voice, keyterms: ['Hare', 'Nova-3'] },
+			}),
+		)
+		expect(custom.elements['mcp.connectTimeoutMs']?.props.hint).toContain(
+			'Effective: 0 ms — turns start without waiting for MCP servers.',
+		)
+		expect(custom.elements.blocks?.props.hint).toContain(
+			'Effective: 2 custom context blocks (1 writable, 1 read-only).',
+		)
+		expect(custom.elements['voice.keyterms']?.props.hint).toContain(
+			'Effective: 2 key terms sent to speech recognition.',
+		)
+		expect(
+			spec(parseDefinition({ ...defaultDefinition, voice: { keyterms: ['Hare'] } })).elements[
+				'voice.keyterms'
+			]?.props.hint,
+		).toContain('Effective: 1 key term sent to speech recognition.')
+	})
+
 	it('states the response schema instead of emitting an element no renderer knows', () => {
 		const element = spec().elements.responseSchema
 		expect(element?.type).toBe('Notice')
