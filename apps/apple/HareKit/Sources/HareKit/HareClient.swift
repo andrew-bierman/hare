@@ -51,6 +51,12 @@ public protocol HareClient: Sendable {
 	func membersAndInvites(orgId: Org.ID) async throws -> MembersAndInvitesResponse
 	func createInviteLink(orgId: Org.ID) async throws -> CreatedInviteResponse
 	func revokeInvite(orgId: Org.ID, invitationId: String) async throws -> RevokedInviteResponse
+	/// Changes a member's org role (`PATCH /api/v1/orgs/{orgId}/members/{memberId}`).
+	func changeMemberRole(orgId: Org.ID, memberId: String, role: OrgRole) async throws -> UpdatedMemberRoleResponse
+	/// Removes a member from the org (`DELETE /api/v1/orgs/{orgId}/members/{memberId}`).
+	func removeMember(orgId: Org.ID, memberId: String) async throws -> RemovedMemberResponse
+	/// Leaves the org (`POST /api/v1/orgs/{orgId}/leave`).
+	func leaveOrganization(orgId: Org.ID) async throws -> LeaveOrganizationResponse
 
 	// MARK: - Usage & Ledger
 
@@ -101,6 +107,17 @@ extension HareClient {
 		throw URLError(.unsupportedURL)
 	}
 	public func revokeInvite(orgId: Org.ID, invitationId: String) async throws -> RevokedInviteResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func changeMemberRole(
+		orgId: Org.ID, memberId: String, role: OrgRole
+	) async throws -> UpdatedMemberRoleResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func removeMember(orgId: Org.ID, memberId: String) async throws -> RemovedMemberResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func leaveOrganization(orgId: Org.ID) async throws -> LeaveOrganizationResponse {
 		throw URLError(.unsupportedURL)
 	}
 	public func usageSummary(orgId: Org.ID, detectedTimezone: String?) async throws -> UsageSummary {
@@ -279,7 +296,7 @@ public actor StubHareClient: HareClient {
 		}
 		signedIn = false
 	}
-	public func orgs() async throws -> [Org] { Self.sampleOrgs }
+	public func orgs() async throws -> [Org] { Self.sampleOrgs.filter { !leftOrgs.contains($0.id) } }
 	public func currentUser() async throws -> Me.User? {
 		Me.User(id: "user_stub", name: "Ada Lovelace", email: "ada@example.com", image: nil)
 	}
@@ -515,6 +532,8 @@ public actor StubHareClient: HareClient {
 			OrgInvitation(id: "inv_sample_1", role: .member, expiresAt: "2027-01-01T00:00:00.000Z")
 		]
 	]
+	private var leftOrgs: Set<Org.ID> = []
+	private var membersByOrg: [Org.ID: [OrgMember]] = [:]
 	private var timezoneByOrg: [Org.ID: String] = [
 		"org_personal": "America/New_York",
 		"org_team": "UTC",
@@ -533,13 +552,51 @@ public actor StubHareClient: HareClient {
 
 	public func membersAndInvites(orgId: Org.ID) async throws -> MembersAndInvitesResponse {
 		let role = Self.sampleOrgs.first { $0.id == orgId }?.role ?? .member
-		let members = [
-			OrgMember(id: "mem_ada", userId: "user_stub", role: role, name: "Ada Lovelace", email: "ada@example.com"),
-			OrgMember(id: "mem_grace", userId: "user_grace", role: .admin, name: "Grace Hopper", email: "grace@example.com"),
-		]
+		if membersByOrg[orgId] == nil {
+			membersByOrg[orgId] = [
+				OrgMember(id: "mem_ada", userId: "user_stub", role: role, name: "Ada Lovelace", email: "ada@example.com"),
+				OrgMember(id: "mem_grace", userId: "user_grace", role: .admin, name: "Grace Hopper", email: "grace@example.com"),
+			]
+		}
+		let members = membersByOrg[orgId] ?? []
 		let invitations = role == .member ? [] : (invitesByOrg[orgId] ?? [])
 		return MembersAndInvitesResponse(
 			role: role, organizationId: orgId, members: members, invitations: invitations)
+	}
+
+	public func changeMemberRole(
+		orgId: Org.ID, memberId: String, role: OrgRole
+	) async throws -> UpdatedMemberRoleResponse {
+		_ = try await membersAndInvites(orgId: orgId)
+		guard var members = membersByOrg[orgId],
+			let index = members.firstIndex(where: { $0.id == memberId })
+		else {
+			throw APIError.server(status: 404, error: "NOT_FOUND", message: "Member not found.")
+		}
+		let current = members[index]
+		members[index] = OrgMember(
+			id: current.id, userId: current.userId, role: role, name: current.name,
+			email: current.email, image: current.image)
+		membersByOrg[orgId] = members
+		return UpdatedMemberRoleResponse(id: memberId, role: role)
+	}
+
+	public func removeMember(orgId: Org.ID, memberId: String) async throws -> RemovedMemberResponse {
+		_ = try await membersAndInvites(orgId: orgId)
+		guard var members = membersByOrg[orgId],
+			let index = members.firstIndex(where: { $0.id == memberId })
+		else {
+			throw APIError.server(status: 404, error: "NOT_FOUND", message: "Member not found.")
+		}
+		members.remove(at: index)
+		membersByOrg[orgId] = members
+		return RemovedMemberResponse(id: memberId)
+	}
+
+	public func leaveOrganization(orgId: Org.ID) async throws -> LeaveOrganizationResponse {
+		leftOrgs.insert(orgId)
+		membersByOrg[orgId] = nil
+		return LeaveOrganizationResponse(organizationId: orgId)
 	}
 
 	public func createInviteLink(orgId: Org.ID) async throws -> CreatedInviteResponse {

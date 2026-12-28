@@ -164,7 +164,7 @@ struct APIClientTests {
 		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: nil, expiresAt: .distantFuture))
 		let transport = FakeTransport { request in
 			switch request.url?.path {
-			case "/api/v1/orgs/o1/agents/a1/connect-token": (200, #"{"token":"ct","agent":"hare-chat","name":"a1.u1"}"#)
+			case "/api/v1/agents/a1/connect-token": (200, #"{"token":"ct","agent":"hare-chat","name":"a1.u1"}"#)
 			case "/agents/hare-chat/a1.u1/get-messages": (200, #"[{"id":"m1","role":"user","parts":[]}]"#)
 			case "/api/v1/orgs/o1/agents/a1/runs": (200, #"{"requestId":"r","status":"completed","text":"Hi","output":null}"#)
 			default: (404, "")
@@ -235,7 +235,7 @@ struct APIClientTests {
 		#expect(request.url?.absoluteString == "https://hare.test/api/v1/orgs/o1/activity?days=7")
 	}
 
-	@Test func connectTokenPostsToTheAgent() async throws {
+	@Test func connectTokenPostsToTheCanonicalAgentPath() async throws {
 		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: nil, expiresAt: .distantFuture))
 		let transport = FakeTransport { _ in (200, #"{"token":"t","agent":"hare-chat","name":"a1.u1"}"#) }
 		let client = APIClient(baseURL: base, store: store, transport: transport)
@@ -243,7 +243,13 @@ struct APIClientTests {
 		#expect(token.name == "a1.u1")
 		let request = try #require(await transport.requests.first)
 		#expect(request.httpMethod == "POST")
-		#expect(request.url?.path == "/api/v1/orgs/o1/agents/a1/connect-token")
+		#expect(request.url?.path == "/api/v1/agents/a1/connect-token")
+		#expect(request.url?.path.contains("/orgs/") == false)
+
+		_ = try await client.connectToken(agentId: "a1")
+		#expect(await transport.requests.map(\.url?.path) == [
+			"/api/v1/agents/a1/connect-token", "/api/v1/agents/a1/connect-token",
+		])
 	}
 
 	@Test func saveVersionPostsTheDefinition() async throws {
