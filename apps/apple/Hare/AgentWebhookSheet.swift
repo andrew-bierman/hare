@@ -1,0 +1,375 @@
+import HareKit
+import SwiftUI
+
+/// Manages an agent's inbound Standard Webhooks endpoint: inspect its URL and last delivery,
+/// create or rotate the one-time signing secret, toggle delivery, and delete with confirmation.
+struct AgentWebhookSheet: View {
+	let orgID: Org.ID
+	let agent: Agent
+	let canEdit: Bool
+	/// The saved workflow whose trigger is `webhook`, if one exists.
+	let workflow: String?
+
+	@Environment(AppModel.self) private var app
+	@Environment(\.dismiss) private var dismiss
+	@State private var webhook: AgentWebhook?
+	@State private var isLoading = false
+	@State private var loadError: String?
+	@State private var actionError: String?
+	@State private var isWorking = false
+	@State private var revealedSecret: String?
+	@State private var copiedTarget: CopyTarget?
+	@State private var confirmsRotate = false
+	@State private var confirmsDelete = false
+
+	private enum CopyTarget {
+		case url
+		case secret
+	}
+
+	var body: some View {
+		NavigationStack {
+			List {
+				if let loadError {
+					Section {
+						Label(loadError, systemImage: "exclamationmark.triangle")
+							.foregroundStyle(.red)
+						Button("Try Again", systemImage: "arrow.clockwise") {
+							Task { await load() }
+						}
+					}
+				}
+				if let webhook {
+					if let revealedSecret {
+						secretSection(revealedSecret)
+					}
+					if webhook.configured {
+						configuredSections(webhook)
+					} else {
+						unconfiguredSection
+					}
+				}
+			}
+			.overlay {
+				if webhook == nil && isLoading {
+					ProgressView("Loading Webhook…")
+				}
+			}
+			.refreshable { await load() }
+			.navigationTitle("Webhook")
+			#if os(iOS)
+				.navigationBarTitleDisplayMode(.inline)
+			#endif
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) {
+					Button("Done", systemImage: "xmark") { dismiss() }
+				}
+			}
+			.confirmationDialog(
+				"Rotate Signing Secret?",
+				isPresented: $confirmsRotate,
+				titleVisibility: .visible
+			) {
+				Button("Rotate Secret", systemImage: "arrow.triangle.2.circlepath", role: .destructive) {
+					Task { await createOrRotate() }
+				}
+				Button("Cancel", systemImage: "xmark", role: .cancel) {}
+			} message: {
+				Text(
+					"The current secret stops working right away. Update every sender with the new secret after rotating."
+				)
+			}
+			.confirmationDialog(
+				"Delete Webhook Endpoint?",
+				isPresented: $confirmsDelete,
+				titleVisibility: .visible
+			) {
+				Button("Delete Webhook", systemImage: "trash", role: .destructive) {
+					Task { await delete() }
+				}
+				Button("Cancel", systemImage: "xmark", role: .cancel) {}
+			} message: {
+				Text("Its URL and signing secret stop working right away, and its delivery history is removed. This cannot be undone.")
+			}
+			.alert(
+				"Couldn't Update Webhook",
+				isPresented: Binding(
+					get: { actionError != nil },
+					set: { if !$0 { actionError = nil } }
+				)
+			) {
+				Button("OK", role: .cancel) {}
+			} message: {
+				Text(actionError ?? "")
+			}
+			.task { await load() }
+		}
+		.duoDisablesVerticalToolbar()
+		#if os(macOS)
+			.frame(minWidth: 460, minHeight: 420)
+		#endif
+	}
+
+	@ViewBuilder
+	private func secretSection(_ secret: String) -> some View {
+		Section {
+			VStack(alignment: .leading, spacing: 4) {
+				Label("Copy your signing secret now", systemImage: "key.fill")
+					.font(.headline)
+				Text("This secret is shown only once. Leaving this sheet hides it for good.")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+			}
+			HStack(alignment: .center, spacing: 8) {
+				Text(secret)
+					.font(.caption.monospaced())
+					.textSelection(.enabled)
+					.accessibilityIdentifier("webhook.secret")
+				Spacer(minLength: 8)
+				Button(
+					copiedTarget == .secret ? "Copied" : "Copy",
+					systemImage: copiedTarget == .secret ? "checkmark" : "doc.on.doc"
+				) {
+					copy(secret, as: .secret)
+				}
+				.buttonStyle(.borderless)
+				.accessibilityIdentifier("webhook.copySecret")
+			}
+			Button("I've Saved It", systemImage: "checkmark") {
+				revealedSecret = nil
+				if copiedTarget == .secret { copiedTarget = nil }
+			}
+			.accessibilityIdentifier("webhook.secretSaved")
+		} header: {
+			Text("Signing Secret")
+		} footer: {
+			Text(
+				"Use this secret to verify the webhook-signature header on incoming deliveries. Store it somewhere safe before leaving."
+			)
+		}
+	}
+
+	@ViewBuilder
+	private func configuredSections(_ webhook: AgentWebhook) -> some View {
+		Section {
+			if let url = webhook.url {
+				VStack(alignment: .leading, spacing: 4) {
+					Text("Endpoint URL")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+					Text(url)
+						.font(.caption.monospaced())
+						.textSelection(.enabled)
+						.accessibilityIdentifier("webhook.url")
+				}
+				Button(
+					copiedTarget == .url ? "Copied URL" : "Copy URL",
+					systemImage: copiedTarget == .url ? "checkmark" : "doc.on.doc"
+				) {
+					copy(url, as: .url)
+				}
+				.buttonStyle(.borderless)
+				.accessibilityIdentifier("webhook.copyURL")
+			} else {
+				Text("Endpoint URL unavailable.")
+					.foregroundStyle(.secondary)
+			}
+		} header: {
+			Text("Inbound Webhooks")
+		} footer: {
+			Text(
+				"Receive signed Standard Webhooks POST requests (webhook-id, webhook-timestamp, and webhook-signature) here."
+			)
+		}
+
+		Section {
+			Toggle(
+				"Enabled",
+				isOn: Binding(
+					get: { webhook.enabled },
+					set: { enabled in Task { await setEnabled(enabled) } }
+				)
+			)
+			.disabled(!canEdit || isWorking)
+			.accessibilityIdentifier("webhook.enabled")
+		} header: {
+			Text("Delivery")
+		} footer: {
+			Text(eventsDescription)
+		}
+
+		Section {
+			LabeledContent("Last delivery") {
+				HStack(spacing: 6) {
+					Image(systemName: deliveryStatusSymbol(webhook.lastStatus))
+						.foregroundStyle(deliveryStatusTone(webhook.lastStatus))
+					Text(deliveryStatusLabel(webhook.lastStatus))
+						.foregroundStyle(.secondary)
+				}
+			}
+			if let received = webhook.lastReceivedAt {
+				LabeledContent("Last received", value: formatWebhookDate(received))
+			}
+			if let updated = webhook.updatedAt {
+				LabeledContent("Updated", value: formatWebhookDate(updated))
+			}
+		} header: {
+			Text("Activity")
+		}
+
+		if canEdit {
+			Section {
+				Button("Rotate Secret", systemImage: "arrow.triangle.2.circlepath") {
+					confirmsRotate = true
+				}
+				.disabled(isWorking)
+				.accessibilityIdentifier("webhook.rotate")
+				Button("Delete Webhook", systemImage: "trash", role: .destructive) {
+					confirmsDelete = true
+				}
+				.disabled(isWorking)
+				.accessibilityIdentifier("webhook.delete")
+			} footer: {
+				Text("Rotating replaces the signing secret immediately. Deleting removes the endpoint and its replay history.")
+			}
+		}
+	}
+
+	@ViewBuilder
+	private var unconfiguredSection: some View {
+		Section {
+			if canEdit {
+				Button("Create Webhook", systemImage: "plus") {
+					Task { await createOrRotate() }
+				}
+				.disabled(isWorking)
+				.accessibilityIdentifier("webhook.create")
+			} else {
+				Label(
+					"Only organization owners and admins can create a webhook endpoint.",
+					systemImage: "lock"
+				)
+				.font(.subheadline)
+				.foregroundStyle(.secondary)
+			}
+		} header: {
+			Text("Inbound Webhooks")
+		} footer: {
+			Text(eventsDescription)
+		}
+	}
+
+	private var eventsDescription: String {
+		if let workflow, !workflow.isEmpty {
+			return "Signed deliveries start the \(workflow) workflow with the event payload as input."
+		}
+		return "Signed deliveries wake this agent in your main thread. Events that arrive during a voice call wait until the call ends."
+	}
+
+	@MainActor
+	private func load() async {
+		guard !isLoading, !isWorking else { return }
+		if webhook == nil { loadError = nil }
+		isLoading = true
+		defer { isLoading = false }
+		do {
+			webhook = try await app.client.getAgentWebhook(orgId: orgID, agentId: agent.id)
+			loadError = nil
+		} catch {
+			loadError = error.localizedDescription
+		}
+	}
+
+	@MainActor
+	private func createOrRotate() async {
+		guard canEdit, !isWorking else { return }
+		isWorking = true
+		defer { isWorking = false }
+		do {
+			let created = try await app.client.createOrRotateAgentWebhook(
+				orgId: orgID, agentId: agent.id)
+			webhook = created.endpoint
+			revealedSecret = created.secret
+			copiedTarget = nil
+			loadError = nil
+		} catch {
+			actionError = error.localizedDescription
+		}
+	}
+
+	@MainActor
+	private func setEnabled(_ enabled: Bool) async {
+		guard canEdit, !isWorking, let current = webhook else { return }
+		isWorking = true
+		webhook = current.settingEnabled(enabled)
+		defer { isWorking = false }
+		do {
+			webhook = try await app.client.setAgentWebhookEnabled(
+				orgId: orgID, agentId: agent.id, enabled: enabled)
+		} catch {
+			webhook = current
+			actionError = error.localizedDescription
+		}
+	}
+
+	@MainActor
+	private func delete() async {
+		guard canEdit, !isWorking else { return }
+		isWorking = true
+		defer { isWorking = false }
+		do {
+			_ = try await app.client.deleteAgentWebhook(orgId: orgID, agentId: agent.id)
+			webhook = .unconfigured
+			revealedSecret = nil
+			copiedTarget = nil
+		} catch {
+			actionError = error.localizedDescription
+		}
+	}
+
+	private func copy(_ text: String, as target: CopyTarget) {
+		Pasteboard.copy(text)
+		copiedTarget = target
+		Task { @MainActor in
+			try? await Task.sleep(for: .seconds(1.5))
+			if copiedTarget == target { copiedTarget = nil }
+		}
+	}
+}
+
+private func deliveryStatusLabel(_ status: WebhookDelivery?) -> String {
+	switch status {
+	case .accepted: "Accepted"
+	case .duplicate: "Duplicate ignored"
+	case .rejected: "Rejected"
+	case .unknown(let value): value.isEmpty ? "Unknown" : value
+	case nil: "No deliveries yet"
+	}
+}
+
+private func deliveryStatusSymbol(_ status: WebhookDelivery?) -> String {
+	switch status {
+	case .accepted: "checkmark.circle.fill"
+	case .duplicate: "arrow.triangle.2.circlepath.circle.fill"
+	case .rejected: "xmark.octagon.fill"
+	case .unknown, nil: "circle"
+	}
+}
+
+private func deliveryStatusTone(_ status: WebhookDelivery?) -> Color {
+	switch status {
+	case .accepted: .green
+	case .duplicate: .orange
+	case .rejected: .red
+	case .unknown, nil: .secondary
+	}
+}
+
+private func formatWebhookDate(_ value: String) -> String {
+	let parser = ISO8601DateFormatter()
+	parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+	if let date = parser.date(from: value) ?? ISO8601DateFormatter().date(from: value) {
+		return date.formatted(date: .abbreviated, time: .shortened)
+	}
+	return value
+}

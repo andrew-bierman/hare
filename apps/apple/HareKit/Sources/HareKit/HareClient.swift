@@ -55,6 +55,17 @@ public protocol HareClient: Sendable {
 	func decideWorkflowApproval(
 		orgId: Org.ID, agentId: Agent.ID, runId: String, stepId: String, approved: Bool, reason: String?
 	) async throws -> WorkflowRunDetail
+
+	// MARK: - Agent Webhooks
+
+	/// Reads the agent's inbound webhook endpoint and last delivery status (`GET .../webhook`).
+	func getAgentWebhook(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentWebhook
+	/// Creates the inbound webhook or rotates its signing secret (`POST .../webhook`). The secret is shown once.
+	func createOrRotateAgentWebhook(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentWebhookCreated
+	/// Enables or disables the inbound webhook endpoint (`PATCH .../webhook`).
+	func setAgentWebhookEnabled(orgId: Org.ID, agentId: Agent.ID, enabled: Bool) async throws -> AgentWebhook
+	/// Deletes the inbound webhook endpoint and its replay history (`DELETE .../webhook`).
+	func deleteAgentWebhook(orgId: Org.ID, agentId: Agent.ID) async throws -> DeleteAgentWebhookResponse
 	/// Live runs, recent outcomes and totals over the last `days` days (`GET /api/v1/orgs/{orgId}/activity`).
 	func activity(orgId: Org.ID, days: Int) async throws -> Activity
 	func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken
@@ -144,6 +155,39 @@ extension HareClient {
 	) async throws -> DeleteAgentSkillResponse {
 		throw URLError(.unsupportedURL)
 	}
+	public func getAgentWebhook(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentWebhook {
+		throw URLError(.unsupportedURL)
+	}
+	public func createOrRotateAgentWebhook(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentWebhookCreated {
+		throw URLError(.unsupportedURL)
+	}
+	public func setAgentWebhookEnabled(
+		orgId: Org.ID, agentId: Agent.ID, enabled: Bool
+	) async throws -> AgentWebhook {
+		throw URLError(.unsupportedURL)
+	}
+	public func deleteAgentWebhook(orgId: Org.ID, agentId: Agent.ID) async throws -> DeleteAgentWebhookResponse {
+		throw URLError(.unsupportedURL)
+	}
+
+	// Core operation-name aliases for the webhook endpoints.
+	public func getWebhookEndpoint(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentWebhook {
+		try await getAgentWebhook(orgId: orgId, agentId: agentId)
+	}
+	public func createOrRotateWebhookEndpoint(
+		orgId: Org.ID, agentId: Agent.ID
+	) async throws -> AgentWebhookCreated {
+		try await createOrRotateAgentWebhook(orgId: orgId, agentId: agentId)
+	}
+	public func setWebhookEndpointEnabled(
+		orgId: Org.ID, agentId: Agent.ID, enabled: Bool
+	) async throws -> AgentWebhook {
+		try await setAgentWebhookEnabled(orgId: orgId, agentId: agentId, enabled: enabled)
+	}
+	public func deleteWebhookEndpoint(orgId: Org.ID, agentId: Agent.ID) async throws -> DeleteAgentWebhookResponse {
+		try await deleteAgentWebhook(orgId: orgId, agentId: agentId)
+	}
+
 	public func activity(orgId: Org.ID, days: Int) async throws -> Activity {
 		throw URLError(.unsupportedURL)
 	}
@@ -430,6 +474,18 @@ public actor StubHareClient: HareClient {
 		],
 	]
 	private var nextWorkflowRunNumber = 2
+	private var webhooksByAgent: [Agent.ID: AgentWebhook] = [
+		"agent_assistant": AgentWebhook(
+			configured: true,
+			endpointId: "wh_stub_1",
+			url: "https://hare.example/hooks/agents/agent_assistant/wh_stub_1",
+			enabled: true,
+			targetUserId: "user_stub",
+			createdAt: "2026-12-28T00:00:00.000Z",
+			updatedAt: "2026-12-28T00:00:00.000Z")
+	]
+	private var nextWebhookNumber = 2
+	private var nextWebhookSecretNumber = 1
 
 	private let schema: JSONValue
 	private let deleteAccountFails: Bool
@@ -670,6 +726,56 @@ public actor StubHareClient: HareClient {
 		list[index] = updated
 		workflowRunsByAgent[agentId] = list
 		return updated
+	}
+
+	public func getAgentWebhook(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentWebhook {
+		guard let webhook = webhooksByAgent[agentId], webhook.configured else { return .unconfigured }
+		return webhook
+	}
+
+	public func createOrRotateAgentWebhook(
+		orgId: Org.ID, agentId: Agent.ID
+	) async throws -> AgentWebhookCreated {
+		let existing = webhooksByAgent[agentId]
+		let endpointID: String
+		if let currentID = existing?.endpointId, existing?.configured == true {
+			endpointID = currentID
+		} else {
+			endpointID = "wh_stub_\(nextWebhookNumber)"
+			nextWebhookNumber += 1
+		}
+		let endpoint = AgentWebhook(
+			configured: true,
+			endpointId: endpointID,
+			url: "https://hare.example/hooks/agents/\(agentId)/\(endpointID)",
+			enabled: existing?.enabled ?? true,
+			targetUserId: existing?.targetUserId ?? "user_stub",
+			createdAt: existing?.createdAt ?? stubTimestamp,
+			updatedAt: stubTimestamp,
+			lastReceivedAt: existing?.lastReceivedAt,
+			lastStatus: existing?.lastStatus)
+		webhooksByAgent[agentId] = endpoint
+		let secret = "whsec_stub_\(nextWebhookSecretNumber)"
+		nextWebhookSecretNumber += 1
+		return AgentWebhookCreated(endpoint: endpoint, secret: secret)
+	}
+
+	public func setAgentWebhookEnabled(
+		orgId: Org.ID, agentId: Agent.ID, enabled: Bool
+	) async throws -> AgentWebhook {
+		guard let existing = webhooksByAgent[agentId], existing.configured else {
+			throw APIError.server(status: 404, error: "NOT_FOUND", message: "Webhook endpoint not found.")
+		}
+		let updated = existing.settingEnabled(enabled)
+		webhooksByAgent[agentId] = updated
+		return updated
+	}
+
+	public func deleteAgentWebhook(
+		orgId: Org.ID, agentId: Agent.ID
+	) async throws -> DeleteAgentWebhookResponse {
+		let deleted = webhooksByAgent.removeValue(forKey: agentId)?.configured == true
+		return DeleteAgentWebhookResponse(deleted: deleted)
 	}
 
 	private static func normalizeSkillSlug(_ raw: String) -> String {

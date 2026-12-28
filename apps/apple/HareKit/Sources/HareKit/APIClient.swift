@@ -263,6 +263,39 @@ public actor APIClient: HareClient {
 			body: try JSONEncoder().encode(body))
 	}
 
+	// MARK: - Agent Webhooks
+
+	public func getAgentWebhook(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentWebhook {
+		try await get(AgentWebhook.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/webhook")
+	}
+
+	/// Creates the agent's inbound webhook or rotates its signing secret. The returned `secret` is shown once.
+	public func createOrRotateAgentWebhook(
+		orgId: Org.ID, agentId: Agent.ID
+	) async throws -> AgentWebhookCreated {
+		try await call(
+			AgentWebhookCreated.self,
+			"orgs/\(escape(orgId))/agents/\(escape(agentId))/webhook", method: "POST")
+	}
+
+	public func setAgentWebhookEnabled(
+		orgId: Org.ID, agentId: Agent.ID, enabled: Bool
+	) async throws -> AgentWebhook {
+		let input = AgentWebhookEnabledInput(enabled: enabled)
+		return try await call(
+			AgentWebhook.self,
+			"orgs/\(escape(orgId))/agents/\(escape(agentId))/webhook", method: "PATCH",
+			body: try JSONEncoder().encode(input))
+	}
+
+	public func deleteAgentWebhook(
+		orgId: Org.ID, agentId: Agent.ID
+	) async throws -> DeleteAgentWebhookResponse {
+		try await call(
+			DeleteAgentWebhookResponse.self,
+			"orgs/\(escape(orgId))/agents/\(escape(agentId))/webhook", method: "DELETE")
+	}
+
 	public func activity(orgId: Org.ID, days: Int) async throws -> Activity {
 		try await get(Activity.self, "orgs/\(escape(orgId))/activity?days=\(days)")
 	}
