@@ -11,6 +11,7 @@ import { cn } from 'cn'
 import { TriangleAlertIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { AgentFiles } from '@/components/agent-files'
 import { AgentMemory } from '@/components/agent-memory'
 import { AgentSkills } from '@/components/agent-skills'
 import { AgentWebhooks } from '@/components/agent-webhooks'
@@ -315,6 +316,8 @@ function VersionForm({
 						<AgentMemory agentId={agent.id} userId={userId} enabled={definition.memory.enabled} />
 						<FieldSeparator />
 						<AgentSkills orgId={orgId} agentId={agent.id} canEdit={canEdit} />
+						<FieldSeparator />
+						<AgentFiles orgId={orgId} agentId={agent.id} />
 						<FieldSeparator />
 						{blocksSection}
 					</TabsContent>
