@@ -19,6 +19,7 @@ struct AgentSettingsView: View {
 	@State private var showsConnectedApps = false
 	@State private var showsMcpCatalog = false
 	@State private var showsSkills = false
+	@State private var showsWorkflows = false
 	@State private var confirmsDiscard = false
 	@State private var showsSaveError = false
 	@State private var isPaused = false
@@ -121,6 +122,15 @@ struct AgentSettingsView: View {
 					SkillsSheet(orgID: orgID, agent: agent, canEdit: canManage)
 				}
 			}
+			.sheet(isPresented: $showsWorkflows) {
+				if let orgID = app.selectedOrgID {
+					WorkflowsSheet(
+						orgID: orgID,
+						agent: agent,
+						initialWorkflows: AgentWorkflowOption.extract(from: model?.draft ?? [:])
+					)
+				}
+			}
 		}
 		.task(id: agent.id) {
 			isPaused = agent.status == .suspended
@@ -148,6 +158,7 @@ struct AgentSettingsView: View {
 
 	private var moreMenu: some View {
 		Menu("More", systemImage: "ellipsis.circle") {
+			Button("Workflows", systemImage: "point.3.connected.trianglepath.dotted") { showsWorkflows = true }
 			Button("Skills", systemImage: "sparkles") { showsSkills = true }
 			Button("Your Memory", systemImage: "brain") { showsMemory = true }
 			if session?.mcpServers.isEmpty == false {

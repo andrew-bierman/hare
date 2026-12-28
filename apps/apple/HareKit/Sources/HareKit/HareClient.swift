@@ -38,6 +38,23 @@ public protocol HareClient: Sendable {
 	func deleteAgentSkill(
 		orgId: Org.ID, agentId: Agent.ID, slug: String
 	) async throws -> DeleteAgentSkillResponse
+
+	// MARK: - DAG Workflows & Approvals
+
+	/// Lists the signed-in member's recent workflow runs on an agent (`GET .../workflow-runs`).
+	func listWorkflowRuns(orgId: Org.ID, agentId: Agent.ID, limit: Int) async throws -> [WorkflowRunSummary]
+	/// Fetches one workflow run with every step (`GET .../workflow-runs/{runId}`).
+	func getWorkflowRun(orgId: Org.ID, agentId: Agent.ID, runId: String) async throws -> WorkflowRunDetail
+	/// Starts one of the agent's saved workflows (`POST .../workflow-runs`).
+	func startWorkflowRun(
+		orgId: Org.ID, agentId: Agent.ID, workflow: String, input: String, idempotencyKey: String?
+	) async throws -> WorkflowRunDetail
+	/// Cancels an active workflow run (`POST .../workflow-runs/{runId}/cancel`).
+	func cancelWorkflowRun(orgId: Org.ID, agentId: Agent.ID, runId: String) async throws -> WorkflowRunDetail
+	/// Approves or rejects a workflow approval step (`POST .../workflow-runs/{runId}/approvals/{stepId}`).
+	func decideWorkflowApproval(
+		orgId: Org.ID, agentId: Agent.ID, runId: String, stepId: String, approved: Bool, reason: String?
+	) async throws -> WorkflowRunDetail
 	/// Live runs, recent outcomes and totals over the last `days` days (`GET /api/v1/orgs/{orgId}/activity`).
 	func activity(orgId: Org.ID, days: Int) async throws -> Activity
 	func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken
@@ -208,6 +225,31 @@ extension HareClient {
 	public func mcpCatalog(query: String? = nil, limit: Int = 24) async throws -> McpCatalogResponse {
 		throw URLError(.unsupportedURL)
 	}
+	public func listWorkflowRuns(
+		orgId: Org.ID, agentId: Agent.ID, limit: Int = 20
+	) async throws -> [WorkflowRunSummary] {
+		throw URLError(.unsupportedURL)
+	}
+	public func getWorkflowRun(
+		orgId: Org.ID, agentId: Agent.ID, runId: String
+	) async throws -> WorkflowRunDetail {
+		throw URLError(.unsupportedURL)
+	}
+	public func startWorkflowRun(
+		orgId: Org.ID, agentId: Agent.ID, workflow: String, input: String, idempotencyKey: String? = nil
+	) async throws -> WorkflowRunDetail {
+		throw URLError(.unsupportedURL)
+	}
+	public func cancelWorkflowRun(
+		orgId: Org.ID, agentId: Agent.ID, runId: String
+	) async throws -> WorkflowRunDetail {
+		throw URLError(.unsupportedURL)
+	}
+	public func decideWorkflowApproval(
+		orgId: Org.ID, agentId: Agent.ID, runId: String, stepId: String, approved: Bool, reason: String? = nil
+	) async throws -> WorkflowRunDetail {
+		throw URLError(.unsupportedURL)
+	}
 }
 
 /// Fixed data for previews and tests.
@@ -354,6 +396,40 @@ public actor StubHareClient: HareClient {
 		],
 	]
 	private var nextSkillNumber = 3
+	private var workflowRunsByAgent: [Agent.ID: [WorkflowRunDetail]] = [
+		"agent_assistant": [
+			WorkflowRunDetail(
+				runId: "wfr_stub_1",
+				agentId: "agent_assistant",
+				workflow: "release-prep",
+				trigger: .api,
+				status: .waiting,
+				costMicroUsd: 14_200,
+				createdAt: 1_766_880_000_000,
+				input: "Prepare release notes for v1.4",
+				steps: [
+					WorkflowStepRun(
+						id: "draft",
+						type: .agent,
+						status: .completed,
+						text: "Drafted release summary with 4 highlights and 2 bug fixes.",
+						costMicroUsd: 14_200,
+						startedAt: 1_766_880_001_000,
+						endedAt: 1_766_880_006_000),
+					WorkflowStepRun(
+						id: "approve",
+						type: .approval,
+						status: .waiting,
+						text: "Publish the drafted release notes to #announcements?",
+						startedAt: 1_766_880_006_500),
+					WorkflowStepRun(
+						id: "publish",
+						type: .agent,
+						status: .pending),
+				]),
+		],
+	]
+	private var nextWorkflowRunNumber = 2
 
 	private let schema: JSONValue
 	private let deleteAccountFails: Bool
@@ -478,6 +554,122 @@ public actor StubHareClient: HareClient {
 			archivedAt: stubTimestamp, createdAt: existing.createdAt, updatedAt: stubTimestamp)
 		skillsByAgent[agentId] = list
 		return DeleteAgentSkillResponse(archived: true, slug: normalized)
+	}
+
+	public func listWorkflowRuns(
+		orgId: Org.ID, agentId: Agent.ID, limit: Int = 20
+	) async throws -> [WorkflowRunSummary] {
+		let runs = workflowRunsByAgent[agentId] ?? []
+		return Array(runs.prefix(max(1, limit)).map(\.summary))
+	}
+
+	public func getWorkflowRun(
+		orgId: Org.ID, agentId: Agent.ID, runId: String
+	) async throws -> WorkflowRunDetail {
+		guard let run = (workflowRunsByAgent[agentId] ?? []).first(where: { $0.runId == runId }) else {
+			throw APIError.server(status: 404, error: "NOT_FOUND", message: "Workflow run not found.")
+		}
+		return run
+	}
+
+	public func startWorkflowRun(
+		orgId: Org.ID, agentId: Agent.ID, workflow: String, input: String, idempotencyKey: String? = nil
+	) async throws -> WorkflowRunDetail {
+		let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+		let run = WorkflowRunDetail(
+			runId: "wfr_stub_\(nextWorkflowRunNumber)",
+			agentId: agentId,
+			workflow: workflow,
+			trigger: .api,
+			status: .waiting,
+			costMicroUsd: 0,
+			createdAt: nowMs,
+			input: input,
+			steps: [
+				WorkflowStepRun(
+					id: "draft",
+					type: .agent,
+					status: .completed,
+					text: "Processed input: \(input)",
+					startedAt: nowMs,
+					endedAt: nowMs + 500),
+				WorkflowStepRun(
+					id: "approve",
+					type: .approval,
+					status: .waiting,
+					text: "Approve continuing workflow \(workflow)?",
+					startedAt: nowMs + 500),
+			])
+		nextWorkflowRunNumber += 1
+		var list = workflowRunsByAgent[agentId] ?? []
+		list.insert(run, at: 0)
+		workflowRunsByAgent[agentId] = list
+		return run
+	}
+
+	public func cancelWorkflowRun(
+		orgId: Org.ID, agentId: Agent.ID, runId: String
+	) async throws -> WorkflowRunDetail {
+		var list = workflowRunsByAgent[agentId] ?? []
+		guard let index = list.firstIndex(where: { $0.runId == runId }) else {
+			throw APIError.server(status: 404, error: "NOT_FOUND", message: "Workflow run not found.")
+		}
+		let existing = list[index]
+		let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+		let updatedSteps = existing.steps.map { step in
+			step.status == .pending || step.status == .running || step.status == .waiting
+				? WorkflowStepRun(
+					id: step.id, type: step.type, status: .cancelled, text: step.text,
+					output: step.output, error: step.error, costMicroUsd: step.costMicroUsd,
+					startedAt: step.startedAt, endedAt: nowMs)
+				: step
+		}
+		let updated = WorkflowRunDetail(
+			runId: existing.runId, agentId: existing.agentId, workflow: existing.workflow,
+			trigger: existing.trigger, status: .cancelled, error: existing.error,
+			costMicroUsd: existing.costMicroUsd, createdAt: existing.createdAt, endedAt: nowMs,
+			input: existing.input, steps: updatedSteps)
+		list[index] = updated
+		workflowRunsByAgent[agentId] = list
+		return updated
+	}
+
+	public func decideWorkflowApproval(
+		orgId: Org.ID, agentId: Agent.ID, runId: String, stepId: String, approved: Bool, reason: String? = nil
+	) async throws -> WorkflowRunDetail {
+		var list = workflowRunsByAgent[agentId] ?? []
+		guard let index = list.firstIndex(where: { $0.runId == runId }) else {
+			throw APIError.server(status: 404, error: "NOT_FOUND", message: "Workflow run not found.")
+		}
+		let existing = list[index]
+		let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+		let trimmedReason = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
+		let updatedSteps = existing.steps.map { step -> WorkflowStepRun in
+			if step.id == stepId {
+				return WorkflowStepRun(
+					id: step.id, type: step.type, status: approved ? .completed : .failed,
+					text: step.text, output: step.output,
+					error: approved ? nil : (trimmedReason?.isEmpty == false ? trimmedReason : "Rejected"),
+					costMicroUsd: step.costMicroUsd, startedAt: step.startedAt, endedAt: nowMs)
+			}
+			if step.status == .pending {
+				return WorkflowStepRun(
+					id: step.id, type: step.type, status: approved ? .completed : .skipped,
+					text: approved ? "Completed after approval." : nil,
+					output: step.output, error: step.error, costMicroUsd: step.costMicroUsd,
+					startedAt: approved ? nowMs : nil, endedAt: nowMs)
+			}
+			return step
+		}
+		let updated = WorkflowRunDetail(
+			runId: existing.runId, agentId: existing.agentId, workflow: existing.workflow,
+			trigger: existing.trigger, status: approved ? .completed : .failed,
+			error: approved ? nil : (trimmedReason?.isEmpty == false ? trimmedReason : "Rejected"),
+			costMicroUsd: existing.costMicroUsd, createdAt: existing.createdAt, endedAt: nowMs,
+			input: existing.input, steps: updatedSteps)
+		list[index] = updated
+		workflowRunsByAgent[agentId] = list
+		return updated
 	}
 
 	private static func normalizeSkillSlug(_ raw: String) -> String {
