@@ -259,6 +259,7 @@ struct AgentSkillsTests {
 			"DELETE /api/v1/orgs/org_1/agents/agent_1/skills/weekly-status",
 			"GET /api/v1/orgs/org_1/agents/agent_1/skills",
 			"PUT /api/v1/orgs/org_1/agents/agent_1/skills/weekly-status",
+			"GET /api/v1/orgs/org_1/agents/agent_1/skills",
 		])
 		for request in requests {
 			#expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer tok_skills")
