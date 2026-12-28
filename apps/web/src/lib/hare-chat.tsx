@@ -10,6 +10,7 @@ import {
 	type McpServerStatus,
 	type SubAgentMcpStatus,
 } from '@hare/definition'
+import type { ToolOutputSlice } from '@hare/kit/browser'
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAgent } from 'agents/react'
 import type { UIMessage } from 'ai'
@@ -52,7 +53,7 @@ export interface HareChatCallables {
 		startLine?: number
 		endLine?: number
 		query?: string
-	}): Promise<unknown>
+	}): Promise<ToolOutputSlice | null>
 	stopReply(): Promise<boolean>
 	cancelQueued(messageId: string): Promise<boolean>
 	getMcpStatus(): Promise<McpServerStatus[]>

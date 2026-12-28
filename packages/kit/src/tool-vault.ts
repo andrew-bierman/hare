@@ -422,6 +422,38 @@ export function extractToolOutputMeta(output: unknown): ToolOutputHandleMeta | n
 	}
 }
 
+export interface VaultedToolOutputRef {
+	id: string
+	totalChars?: number
+	totalLines?: number
+}
+
+const SPILLED_STRING_HANDLE_RE =
+	/\[truncated (\d+) chars\] \((?:full output saved as |id: )(to_[a-zA-Z0-9_-]+)(?:; call read_tool_output)?\)$/
+
+/** Extracts a vaulted tool output handle from either structured `_toolOutput` metadata or a truncated string preview. */
+export function extractVaultedToolOutputRef(output: unknown): VaultedToolOutputRef | null {
+	const meta = extractToolOutputMeta(output)
+	if (meta) {
+		return {
+			id: meta.id,
+			totalChars: meta.totalChars,
+			totalLines: meta.totalLines,
+		}
+	}
+	if (typeof output === 'string') {
+		const match = SPILLED_STRING_HANDLE_RE.exec(output)
+		if (match?.[2]) {
+			const totalChars = Number(match[1])
+			return {
+				id: match[2],
+				...(Number.isFinite(totalChars) ? { totalChars } : {}),
+			}
+		}
+	}
+	return null
+}
+
 /**
  * Ensures custom `toModelOutput` renderers (such as `web_fetch`, `web_search`, `browser`, and
  * `call_tool`) still surface the saved artifact handle when their own text renderer ignores extra
