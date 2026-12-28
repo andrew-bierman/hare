@@ -45,7 +45,9 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 	private var pending = 0
 	/// Bumped by `stopPlayback`, so speech decoded or finishing after it is dropped.
 	private var generation = 0
+	private var isStarted = false
 	private var continuation: AsyncStream<VoiceChunk>.Continuation?
+	private var observers: [NSObjectProtocol] = []
 
 	public init() {}
 
@@ -79,7 +81,50 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 		engine.prepare()
 		try engine.start()
 		player.play()
+		lock.withLock { isStarted = true }
+		installObservers()
 		return stream
+	}
+
+	private func installObservers() {
+		let center = NotificationCenter.default
+		var tokens: [NSObjectProtocol] = []
+		// Recover audio engine after route changes (screen lock, Bluetooth, Duo fold) while call is active.
+		tokens.append(
+			center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+				self?.resumeEngineIfNeeded()
+			}
+		)
+		#if os(iOS)
+		tokens.append(
+			center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] note in
+				guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+					let type = AVAudioSession.InterruptionType(rawValue: raw)
+				else { return }
+				if type == .ended {
+					self?.resumeEngineIfNeeded()
+				}
+			}
+		)
+		#endif
+		lock.withLock { observers = tokens }
+	}
+
+	private func resumeEngineIfNeeded() {
+		queue.async { [weak self] in
+			guard let self else { return }
+			let active = self.lock.withLock { self.isStarted }
+			guard active else { return }
+			#if os(iOS)
+			try? AVAudioSession.sharedInstance().setActive(true)
+			#endif
+			if !self.engine.isRunning {
+				try? self.engine.start()
+			}
+			if !self.player.isPlaying, self.engine.isRunning {
+				self.player.play()
+			}
+		}
 	}
 
 	public func play(_ audio: Data, format: VoiceAudioFormat, sampleRate: Int) {
@@ -108,6 +153,15 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 	}
 
 	public func stop() {
+		let tokens = lock.withLock {
+			isStarted = false
+			let current = observers
+			observers = []
+			return current
+		}
+		for token in tokens {
+			NotificationCenter.default.removeObserver(token)
+		}
 		stopPlayback()
 		engine.inputNode.removeTap(onBus: 0)
 		engine.stop()

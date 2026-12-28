@@ -513,7 +513,7 @@ private struct ChatThread: View {
 			// Only agents with voice on (definition and org) take calls, and only after consent.
 			if session.voiceEnabled {
 				ToolbarItem {
-					CallButton(agent: agent)
+					CallButton(agent: agent, allowBargeIn: session.voiceInterruptOnSpeech)
 						.disabled(!aiConsentAcknowledged)
 				}
 				.duoVisibilityPriority(.high)

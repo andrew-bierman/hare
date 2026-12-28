@@ -138,8 +138,18 @@ struct VoiceSignalTests {
 		#expect(LinearResampler.pcm16([0, 1, -1, 2]) == Data([0x00, 0x00, 0xFF, 0x7F, 0x01, 0x80, 0xFF, 0x7F]))
 	}
 
-	@Test func detectsSpeechAndBargeIn() {
+	@Test func detectsSpeechAndIgnoresPlaybackByDefault() {
 		var detector = SpeechDetector()
+		#expect(detector.process(level: 0.1, playing: false, now: 0) == [.startOfSpeech])
+		#expect(detector.process(level: 0.0, playing: false, now: 0.1) == [])
+		#expect(detector.process(level: 0.0, playing: false, now: 0.6) == [.endOfSpeech])
+		// Default allowBargeIn = false prevents speaker bleed / noise from interrupting replies.
+		#expect(detector.process(level: 0.1, playing: true, now: 1) == [])
+		#expect(detector.process(level: 0.1, playing: true, now: 1.1) == [])
+	}
+
+	@Test func detectsSpeechAndBargeInWhenEnabled() {
+		var detector = SpeechDetector(allowBargeIn: true)
 		#expect(detector.process(level: 0.1, playing: false, now: 0) == [.startOfSpeech])
 		#expect(detector.process(level: 0.0, playing: false, now: 0.1) == [])
 		#expect(detector.process(level: 0.0, playing: false, now: 0.6) == [.endOfSpeech])
@@ -213,10 +223,13 @@ struct VoiceSessionTests {
 	let audio = FakeAudio()
 
 	/// Starts a call and waits until the agent has answered it.
-	func inCall() async -> (VoiceSession, Task<Void, Never>) {
+	func inCall(allowBargeIn: Bool = false) async -> (VoiceSession, Task<Void, Never>) {
 		let socket = socket
 		let audio = audio
-		let session = VoiceSession(connector: { socket }, makeAudio: { audio }, permission: { true }, clock: { 0 })
+		let session = VoiceSession(
+			connector: { socket }, makeAudio: { audio }, permission: { true }, clock: { 0 },
+			allowBargeIn: allowBargeIn
+		)
 		let task = Task { await session.call() }
 		socket.push(["type": "welcome", "protocol_version": 1])
 		socket.push(["type": "status", "status": "idle"])
@@ -258,8 +271,26 @@ struct VoiceSessionTests {
 		await task.value
 	}
 
-	@Test func speakingOverTheAgentInterruptsIt() async {
+	@Test func speakingOverTheAgentDoesNotInterruptByDefault() async {
 		let (session, task) = await inCall()
+		socket.push(.data(Data([1, 2])))
+		await eventually { audio.isPlaying }
+		audio.speak(level: 0.2)
+		audio.speak(level: 0.2)
+		try? await Task.sleep(for: .milliseconds(50))
+		#expect(audio.isPlaying)
+		#expect(!socket.json.contains(VoiceClientMessage.interrupt.json))
+		#expect(socket.audioFrames == 0)
+		// Explicit user-initiated interrupt still stops playback and notifies the server.
+		session.interrupt()
+		#expect(!audio.isPlaying)
+		#expect(socket.json.contains(VoiceClientMessage.interrupt.json))
+		session.hangUp()
+		await task.value
+	}
+
+	@Test func speakingOverTheAgentInterruptsWhenBargeInEnabled() async {
+		let (session, task) = await inCall(allowBargeIn: true)
 		socket.push(.data(Data([1, 2])))
 		await eventually { audio.isPlaying }
 		audio.speak(level: 0.2)

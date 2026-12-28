@@ -32,13 +32,14 @@ public final class VoiceSession: Identifiable {
 		"Microphone access is off. Allow the microphone for Hare in Settings, then call again."
 	public static let dropped = "Call dropped. Everything said so far is in the thread."
 
+	public let allowBargeIn: Bool
 	private let connector: VoiceConnector
 	private let makeAudio: @Sendable () -> any VoiceAudio
 	private let permission: MicrophonePermission
 	private let clock: @Sendable () -> TimeInterval
 	private var socket: (any VoiceSocket)?
 	private var audio: (any VoiceAudio)?
-	private var detector = SpeechDetector()
+	private var detector: SpeechDetector
 	private var format = VoiceAudioFormat.mp3
 	private var sampleRate = 16_000
 	/// The agent answered `start_call` (`audio_config` or a non-idle status).
@@ -46,15 +47,23 @@ public final class VoiceSession: Identifiable {
 	private var hungUp = false
 	private var nextLine = 0
 
+	/// Whether the agent is currently speaking (either by status or active audio playback).
+	public var isAgentSpeaking: Bool {
+		status == .speaking || audio?.isPlaying == true
+	}
+
 	public init(
 		connector: @escaping VoiceConnector, makeAudio: @escaping @Sendable () -> any VoiceAudio = { EngineVoiceAudio() },
 		permission: @escaping MicrophonePermission = VoicePermission.request,
-		clock: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+		clock: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+		allowBargeIn: Bool = false
 	) {
 		self.connector = connector
 		self.makeAudio = makeAudio
 		self.permission = permission
 		self.clock = clock
+		self.allowBargeIn = allowBargeIn
+		self.detector = SpeechDetector(allowBargeIn: allowBargeIn)
 	}
 
 	/// Places a call and returns when it ends: hung up, dropped, or refused.
@@ -110,6 +119,14 @@ public final class VoiceSession: Identifiable {
 		if isMuted, detector.reset() { send(.endOfSpeech) }
 	}
 
+	/// Explicitly interrupts the agent's current spoken reply (user-initiated).
+	public func interrupt() {
+		guard phase == .inCall else { return }
+		_ = detector.reset()
+		audio?.stopPlayback()
+		send(.interrupt)
+	}
+
 	// MARK: - Frames
 
 	private func receive(from socket: any VoiceSocket) async {
@@ -149,7 +166,7 @@ public final class VoiceSession: Identifiable {
 			interim = text.isEmpty ? nil : text
 		case .transcript(let role, let text):
 			interim = nil
-			if role == .user, audio?.isPlaying == true { audio?.stopPlayback() }
+			if role == .user, allowBargeIn, audio?.isPlaying == true { audio?.stopPlayback() }
 			append(role, text)
 		case .transcriptStart(let role):
 			append(role, "")
@@ -184,6 +201,12 @@ public final class VoiceSession: Identifiable {
 		for await chunk in chunks {
 			if phase == .idle { return }
 			guard !isMuted else { continue }
+			// Half-duplex gating when barge-in is disabled: suppress mic frames while the agent is speaking
+			// so speaker bleed and ambient noise cannot trigger client or server-side interruption.
+			if !allowBargeIn, isAgentSpeaking {
+				if detector.reset() { send(.endOfSpeech) }
+				continue
+			}
 			socket?.send(.data(chunk.pcm))
 			for event in detector.process(level: chunk.level, playing: audio?.isPlaying == true, now: clock()) {
 				switch event {

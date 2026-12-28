@@ -51,7 +51,8 @@ public struct LinearResampler: Sendable {
 }
 
 /// Turns microphone levels into the protocol's speech events, with the web client's defaults: speech starts
-/// above 0.04 RMS and ends after 0.5 s below it; two chunks above 0.05 while the agent speaks interrupt it.
+/// above 0.04 RMS and ends after 0.5 s below it. Automatic barge-in while the agent is speaking is off by
+/// default (`allowBargeIn = false`) so speaker bleed and ambient noise do not interrupt replies.
 public struct SpeechDetector: Sendable {
 	public enum Event: Equatable, Sendable {
 		case startOfSpeech, endOfSpeech, interrupt
@@ -61,15 +62,24 @@ public struct SpeechDetector: Sendable {
 	public var silenceDuration: TimeInterval = 0.5
 	public var interruptThreshold: Float = 0.05
 	public var interruptChunks = 2
+	public var allowBargeIn: Bool
 
 	public private(set) var isSpeaking = false
 	private var silentSince: TimeInterval?
 	private var loudChunks = 0
 
-	public init() {}
+	public init(allowBargeIn: Bool = false) {
+		self.allowBargeIn = allowBargeIn
+	}
 
 	/// One chunk's level at time `now` (seconds), with whether the agent's speech is playing.
 	public mutating func process(level: Float, playing: Bool, now: TimeInterval) -> [Event] {
+		if playing, !allowBargeIn {
+			loudChunks = 0
+			silentSince = nil
+			isSpeaking = false
+			return []
+		}
 		var events: [Event] = []
 		if playing, level > interruptThreshold {
 			loudChunks += 1
