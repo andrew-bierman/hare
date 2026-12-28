@@ -26,7 +26,7 @@
 		"description": {
 			"section": "Description draft"
 		},
-		"copyright": "© 2026 Bierman Collective LLC",
+		"copyright": "\u00a9 2026 Bierman Collective LLC",
 		"marketing_url": {
 			"field": "Marketing URL"
 		},
@@ -47,5 +47,6 @@
 			}
 		},
 		"macos": {}
-	}
+	},
+	"content_rights": "DOES_NOT_USE_THIRD_PARTY_CONTENT"
 }
