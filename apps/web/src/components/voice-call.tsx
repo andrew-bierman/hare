@@ -2,8 +2,8 @@
 // Spoken turns run in the same Think thread as typed ones; this only drives the call.
 import { connectInstanceName } from '@hare/data/connect'
 import { Link, useMatchRoute } from '@tanstack/react-router'
-import { useVoiceAgent } from 'agents/voice/react'
-import { ArrowLeftIcon, MicIcon, MicOffIcon, PhoneIcon, PhoneOffIcon } from 'lucide-react'
+import { useVoiceAgent, WebSocketVoiceTransport } from 'agents/voice/react'
+import { ArrowLeftIcon, HandIcon, MicIcon, MicOffIcon, PhoneIcon, PhoneOffIcon } from 'lucide-react'
 import {
 	createContext,
 	type ReactNode,
@@ -39,12 +39,17 @@ import {
 	CONNECT_TIMEOUT_MESSAGE,
 	callReducer,
 	callStatusLabel,
+	createBrowserVoiceAudioInput,
 	formatCallDuration,
 	INITIAL_CALL_STATE,
+	InterruptibleVoiceTransport,
 	isCallLive,
 	MIC_DENIED_MESSAGE,
+	MIC_UNAVAILABLE_MESSAGE,
 	prepareCall,
+	shouldGateVoiceMic,
 	type VoiceAgentStatus,
+	voiceInterruptThreshold,
 } from '@/lib/voice-call'
 
 const PROBLEM_TOAST = { id: 'call-problem', duration: Number.POSITIVE_INFINITY, closeButton: true }
@@ -68,6 +73,7 @@ const IDLE_VOICE_SNAPSHOT: LiveVoiceSnapshot = {
 interface VoiceControls {
 	endCall: () => void
 	toggleMute: () => void
+	interrupt: () => void
 }
 
 interface VoiceCallContextValue {
@@ -78,6 +84,7 @@ interface VoiceCallContextValue {
 	startCall: (target: ActiveCallTarget) => Promise<void>
 	endCall: () => void
 	toggleMute: () => void
+	interrupt: () => void
 }
 
 const VoiceCallContext = createContext<VoiceCallContextValue | null>(null)
@@ -149,9 +156,22 @@ export function VoiceCallProvider({ children }: { children: ReactNode }) {
 		controlsRef.current?.toggleMute()
 	}, [])
 
+	const interrupt = useCallback(() => {
+		controlsRef.current?.interrupt()
+	}, [])
+
 	const value = useMemo<VoiceCallContextValue>(
-		() => ({ state, voice, micDeviceId, setMicDeviceId, startCall, endCall, toggleMute }),
-		[state, voice, micDeviceId, startCall, endCall, toggleMute],
+		() => ({
+			state,
+			voice,
+			micDeviceId,
+			setMicDeviceId,
+			startCall,
+			endCall,
+			toggleMute,
+			interrupt,
+		}),
+		[state, voice, micDeviceId, startCall, endCall, toggleMute, interrupt],
 	)
 
 	const socketActive =
@@ -166,6 +186,7 @@ export function VoiceCallProvider({ children }: { children: ReactNode }) {
 					target={state.target}
 					token={state.token}
 					phase={state.phase}
+					micDeviceId={micDeviceId}
 					dispatch={dispatch}
 					controlsRef={controlsRef}
 					onSnapshot={setVoice}
@@ -180,6 +201,7 @@ function VoiceSocketBridge({
 	target,
 	token,
 	phase,
+	micDeviceId,
 	dispatch,
 	controlsRef,
 	onSnapshot,
@@ -187,24 +209,69 @@ function VoiceSocketBridge({
 	target: ActiveCallTarget
 	token: string
 	phase: CallState['phase']
+	micDeviceId: string | undefined
 	dispatch: React.Dispatch<CallEvent>
 	controlsRef: React.RefObject<VoiceControls | null>
 	onSnapshot: (snapshot: LiveVoiceSnapshot) => void
 }) {
 	const started = useRef(false)
+	const allowBargeIn = target.allowBargeIn ?? false
+	const statusRef = useRef<VoiceAgentStatus>('idle')
+	const manuallyInterruptedRef = useRef(false)
+	const micDeviceIdRef = useRef(micDeviceId)
+	micDeviceIdRef.current = micDeviceId
+
+	const instanceName = connectInstanceName(target.agentId, target.userId)
+	const transport = useMemo(
+		() =>
+			new InterruptibleVoiceTransport(
+				new WebSocketVoiceTransport({
+					agent: 'hare-chat',
+					name: instanceName,
+					query: { hare_token: token },
+				}),
+			),
+		[instanceName, token],
+	)
+	const audioInput = useMemo(
+		() =>
+			createBrowserVoiceAudioInput({
+				getDeviceId: () => micDeviceIdRef.current,
+				shouldGate: () =>
+					shouldGateVoiceMic({
+						allowBargeIn,
+						status: statusRef.current,
+						manuallyInterrupted: manuallyInterruptedRef.current,
+					}),
+			}),
+		[allowBargeIn],
+	)
+
 	const voice = useVoiceAgent({
 		agent: 'hare-chat',
-		name: connectInstanceName(target.agentId, target.userId),
+		name: instanceName,
 		query: { hare_token: token },
+		transport,
+		audioInput,
+		interruptThreshold: voiceInterruptThreshold(allowBargeIn),
 		enabled: true,
 	})
 
+	statusRef.current = voice.status
+	if (voice.status !== 'speaking') manuallyInterruptedRef.current = false
+
+	const interrupt = useCallback(() => {
+		if (statusRef.current !== 'speaking') return
+		manuallyInterruptedRef.current = true
+		transport.interrupt()
+	}, [transport])
+
 	useEffect(() => {
-		controlsRef.current = { endCall: voice.endCall, toggleMute: voice.toggleMute }
+		controlsRef.current = { endCall: voice.endCall, toggleMute: voice.toggleMute, interrupt }
 		return () => {
 			controlsRef.current = null
 		}
-	}, [controlsRef, voice.endCall, voice.toggleMute])
+	}, [controlsRef, voice.endCall, voice.toggleMute, interrupt])
 
 	useEffect(() => {
 		onSnapshot({
@@ -218,8 +285,17 @@ function VoiceSocketBridge({
 	useEffect(() => {
 		if (phase !== 'connecting' || !voice.connected || started.current) return
 		started.current = true
-		void voice.startCall()
-	}, [phase, voice.connected, voice.startCall])
+		void voice.startCall().catch((error: unknown) => {
+			if (!started.current) return
+			started.current = false
+			const blocked =
+				error instanceof DOMException &&
+				(error.name === 'NotAllowedError' || error.name === 'SecurityError')
+			const message = blocked ? MIC_DENIED_MESSAGE : MIC_UNAVAILABLE_MESSAGE
+			toast.error(message, PROBLEM_TOAST)
+			dispatch({ type: 'start-failed', message })
+		})
+	}, [phase, voice.connected, voice.startCall, dispatch])
 
 	useEffect(() => {
 		if (phase !== 'connecting') return
@@ -313,7 +389,7 @@ export function voiceStatusToPersonaState(options: {
 
 /** Compact persistent bar shown across the app while a call is live outside its chat route. */
 export function ActiveCallBar() {
-	const { state, voice, endCall, toggleMute } = useVoiceCall()
+	const { state, voice, endCall, toggleMute, interrupt } = useVoiceCall()
 	const matchRoute = useMatchRoute()
 	const elapsed = useCallElapsed(state.startedAt)
 
@@ -370,6 +446,12 @@ export function ActiveCallBar() {
 						<span className="hidden sm:inline">Back to chat</span>
 					</Link>
 				</Button>
+				{inCall && voice.status === 'speaking' && (
+					<Button variant="outline" size="sm" onClick={interrupt} aria-label="Interrupt">
+						<HandIcon data-icon="inline-start" />
+						<span className="hidden sm:inline">Interrupt</span>
+					</Button>
+				)}
 				{inCall && (
 					<Button
 						variant="outline"
@@ -434,21 +516,32 @@ export function VoiceCall({
 	userId: string
 	agentName: string
 }) {
-	const voiceEnabled = useHareSettings()?.agent?.voiceEnabled ?? false
+	const agentSettings = useHareSettings()?.agent
+	const voiceEnabled = agentSettings?.voiceEnabled ?? false
+	const allowBargeIn = agentSettings?.voiceInterruptOnSpeech ?? false
 	if (!voiceEnabled) return null
-	return <CallControl agentId={agentId} userId={userId} agentName={agentName} />
+	return (
+		<CallControl
+			agentId={agentId}
+			userId={userId}
+			agentName={agentName}
+			allowBargeIn={allowBargeIn}
+		/>
+	)
 }
 
 function CallControl({
 	agentId,
 	userId,
 	agentName,
+	allowBargeIn,
 }: {
 	agentId: string
 	userId: string
 	agentName: string
+	allowBargeIn: boolean
 }) {
-	const { state, voice, micDeviceId, setMicDeviceId, startCall, endCall, toggleMute } =
+	const { state, voice, micDeviceId, setMicDeviceId, startCall, endCall, toggleMute, interrupt } =
 		useVoiceCall()
 	const isThisCall = isCallLive(state.phase) && state.target?.agentId === agentId
 	const isOtherCall = isCallLive(state.phase) && state.target?.agentId !== agentId
@@ -482,6 +575,18 @@ function CallControl({
 							? `${label} · ${elapsed}`
 							: label}
 				</Badge>
+				{inCall && voice.status === 'speaking' && (
+					<Button
+						variant="outline"
+						size="sm"
+						className="max-sm:size-8 max-sm:px-0 max-sm:has-data-[icon=inline-start]:pl-0"
+						onClick={interrupt}
+						aria-label="Interrupt"
+					>
+						<HandIcon data-icon="inline-start" />
+						<span className="max-sm:sr-only">Interrupt</span>
+					</Button>
+				)}
 				{inCall && (
 					<Button
 						variant="outline"
@@ -540,7 +645,7 @@ function CallControl({
 				size="sm"
 				disabled={isOtherCall}
 				title={isOtherCall && state.target ? `In a call with ${state.target.agentName}` : undefined}
-				onClick={() => void startCall({ agentId, userId, agentName })}
+				onClick={() => void startCall({ agentId, userId, agentName, allowBargeIn })}
 			>
 				<PhoneIcon data-icon="inline-start" />
 				Call

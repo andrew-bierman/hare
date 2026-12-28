@@ -1,15 +1,22 @@
-import { describe, expect, it } from 'vitest'
+import type { VoiceTransport } from 'agents/voice/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
 	CALL_DROPPED_MESSAGE,
 	type CallEvent,
 	callReducer,
 	callStatusLabel,
+	computeAudioRms,
+	createBrowserVoiceAudioInput,
+	floatTo16BitPcm,
 	formatCallDuration,
 	INITIAL_CALL_STATE,
+	InterruptibleVoiceTransport,
 	isCallLive,
 	MIC_DENIED_MESSAGE,
 	MIC_UNAVAILABLE_MESSAGE,
 	prepareCall,
+	shouldGateVoiceMic,
+	voiceInterruptThreshold,
 } from '../src/lib/voice-call'
 
 const agentA = { agentId: 'agent-a', userId: 'user-1', agentName: 'Alpha' }
@@ -269,5 +276,207 @@ describe('prepareCall', () => {
 			})
 			expect(event).toBeNull()
 		}
+	})
+})
+
+describe('barge-in policy and audio helpers', () => {
+	it('disables automatic RMS barge-in threshold unless allowBargeIn is enabled', () => {
+		expect(voiceInterruptThreshold(false)).toBe(Number.POSITIVE_INFINITY)
+		expect(voiceInterruptThreshold(true)).toBeUndefined()
+	})
+
+	it('gates the microphone only while speaking with barge-in disabled and no manual interrupt', () => {
+		expect(
+			shouldGateVoiceMic({ allowBargeIn: false, status: 'speaking', manuallyInterrupted: false }),
+		).toBe(true)
+		expect(
+			shouldGateVoiceMic({ allowBargeIn: false, status: 'speaking', manuallyInterrupted: true }),
+		).toBe(false)
+		expect(
+			shouldGateVoiceMic({ allowBargeIn: true, status: 'speaking', manuallyInterrupted: false }),
+		).toBe(false)
+		expect(
+			shouldGateVoiceMic({ allowBargeIn: false, status: 'listening', manuallyInterrupted: false }),
+		).toBe(false)
+		expect(
+			shouldGateVoiceMic({ allowBargeIn: false, status: 'thinking', manuallyInterrupted: false }),
+		).toBe(false)
+		expect(
+			shouldGateVoiceMic({ allowBargeIn: false, status: 'idle', manuallyInterrupted: false }),
+		).toBe(false)
+	})
+
+	it('computes RMS and clamped 16-bit little-endian PCM', () => {
+		expect(computeAudioRms(new Float32Array(0))).toBe(0)
+		expect(computeAudioRms(new Float32Array([0.5, -0.5, 0.5, -0.5]))).toBeCloseTo(0.5, 5)
+
+		const pcm = floatTo16BitPcm(new Float32Array([-2, -1, 0, 1, 2]))
+		const view = new DataView(pcm)
+		expect(view.byteLength).toBe(10)
+		expect(view.getInt16(0, true)).toBe(-32_768)
+		expect(view.getInt16(2, true)).toBe(-32_768)
+		expect(view.getInt16(4, true)).toBe(0)
+		expect(view.getInt16(6, true)).toBe(32_767)
+		expect(view.getInt16(8, true)).toBe(32_767)
+	})
+})
+
+describe('InterruptibleVoiceTransport', () => {
+	function makeFakeTransport(connected: boolean) {
+		const sentJson: Record<string, unknown>[] = []
+		const sentBinary: ArrayBuffer[] = []
+		const inner: VoiceTransport = {
+			get connected() {
+				return connected
+			},
+			onopen: null,
+			onclose: null,
+			onerror: null,
+			onmessage: null,
+			sendJSON: (data) => sentJson.push(data),
+			sendBinary: (data) => sentBinary.push(data),
+			connect: vi.fn(),
+			disconnect: vi.fn(),
+		}
+		return { inner, sentJson, sentBinary }
+	}
+
+	it('sends interrupt and dispatches local playback_interrupt when connected', () => {
+		const { inner, sentJson } = makeFakeTransport(true)
+		const transport = new InterruptibleVoiceTransport(inner)
+		const received: unknown[] = []
+		transport.onmessage = (data) => received.push(data)
+
+		expect(transport.interrupt()).toBe(true)
+		expect(sentJson).toEqual([{ type: 'interrupt' }])
+		expect(received).toEqual([JSON.stringify({ type: 'playback_interrupt' })])
+	})
+
+	it('is a no-op when disconnected', () => {
+		const { inner, sentJson } = makeFakeTransport(false)
+		const transport = new InterruptibleVoiceTransport(inner)
+		const received: unknown[] = []
+		transport.onmessage = (data) => received.push(data)
+
+		expect(transport.interrupt()).toBe(false)
+		expect(sentJson).toEqual([])
+		expect(received).toEqual([])
+	})
+})
+
+describe('createBrowserVoiceAudioInput', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals()
+	})
+
+	function installMockAudioBrowser(options?: {
+		holdGetUserMedia?: (constraints?: MediaStreamConstraints) => Promise<MediaStream>
+	}) {
+		const trackStop = vi.fn()
+		const fakeStream = { getTracks: () => [{ stop: trackStop }] } as unknown as MediaStream
+		const getUserMedia = vi.fn(
+			options?.holdGetUserMedia ??
+				((_constraints?: MediaStreamConstraints) => Promise.resolve(fakeStream)),
+		)
+		const disconnect = vi.fn()
+		const connect = vi.fn()
+		const close = vi.fn(() => Promise.resolve())
+		const addModule = vi.fn(() => Promise.resolve())
+		let workletOnMessage: ((event: MessageEvent) => void) | null = null
+
+		class MockAudioContext {
+			state = 'running'
+			destination = {}
+			audioWorklet = { addModule }
+			resume = vi.fn(() => Promise.resolve())
+			createMediaStreamSource = vi.fn(() => ({ connect, disconnect }))
+			createGain = vi.fn(() => ({ gain: { value: 1 }, connect, disconnect }))
+			close = close
+		}
+
+		class MockAudioWorkletNode {
+			port = {
+				get onmessage() {
+					return workletOnMessage
+				},
+				set onmessage(fn: ((event: MessageEvent) => void) | null) {
+					workletOnMessage = fn
+				},
+			}
+			connect = connect
+			disconnect = disconnect
+		}
+
+		vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
+		vi.stubGlobal('AudioContext', MockAudioContext)
+		vi.stubGlobal('AudioWorkletNode', MockAudioWorkletNode)
+		const createObjectURL = vi.fn(() => 'blob:mock-worklet')
+		const revokeObjectURL = vi.fn()
+		vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL })
+
+		return {
+			fakeStream,
+			getUserMedia,
+			trackStop,
+			close,
+			addModule,
+			revokeObjectURL,
+			emitSamples(samples: Float32Array) {
+				workletOnMessage?.({ data: { type: 'audio', samples } } as MessageEvent)
+			},
+		}
+	}
+
+	it('honors selected deviceId and gates mic PCM while shouldGate returns true', async () => {
+		const mock = installMockAudioBrowser()
+		let gated = true
+		const audioData: ArrayBuffer[] = []
+		const audioLevels: number[] = []
+		const input = createBrowserVoiceAudioInput({
+			getDeviceId: () => 'usb-mic-1',
+			shouldGate: () => gated,
+		})
+		input.onAudioData = (pcm) => audioData.push(pcm)
+		input.onAudioLevel = (rms) => audioLevels.push(rms)
+
+		await input.start()
+		expect(mock.getUserMedia).toHaveBeenCalledTimes(1)
+		const audioConstraints = mock.getUserMedia.mock.calls[0]?.[0]?.audio
+		expect(audioConstraints).toMatchObject({ deviceId: { ideal: 'usb-mic-1' } })
+		expect(mock.revokeObjectURL).toHaveBeenCalledWith('blob:mock-worklet')
+
+		// While agent is speaking (gated), suppress PCM and emit 0 RMS.
+		mock.emitSamples(new Float32Array([0.4, -0.4, 0.4, -0.4]))
+		expect(audioData).toHaveLength(0)
+		expect(audioLevels).toEqual([0])
+
+		// Once agent stops speaking or user clicks Interrupt, audio resumes immediately.
+		gated = false
+		mock.emitSamples(new Float32Array([0.5, -0.5, 0.5, -0.5]))
+		expect(audioData).toHaveLength(1)
+		expect(audioData[0]?.byteLength).toBe(8)
+		expect(audioLevels).toHaveLength(2)
+		expect(audioLevels[1]).toBeCloseTo(0.5, 5)
+
+		input.stop()
+		expect(mock.trackStop).toHaveBeenCalledTimes(1)
+		expect(mock.close).toHaveBeenCalledTimes(1)
+	})
+
+	it('stops newly acquired tracks if stop() is called while getUserMedia is pending', async () => {
+		let resolveStream!: (stream: MediaStream) => void
+		const pending = new Promise<MediaStream>((resolve) => {
+			resolveStream = resolve
+		})
+		const mock = installMockAudioBrowser({ holdGetUserMedia: () => pending })
+		const input = createBrowserVoiceAudioInput({ shouldGate: () => false })
+
+		const starting = input.start()
+		input.stop()
+		resolveStream(mock.fakeStream)
+		await starting
+
+		expect(mock.trackStop).toHaveBeenCalledTimes(1)
+		expect(mock.addModule).not.toHaveBeenCalled()
 	})
 })
