@@ -11,6 +11,9 @@ struct HareApp: App {
 		WindowGroup {
 			RootView()
 				.environment(model)
+				.onOpenURL { url in
+					_ = model.handleIncomingURL(url)
+				}
 				.task {
 					await model.restore()
 					#if DEBUG

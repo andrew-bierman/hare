@@ -92,6 +92,21 @@ struct MainView: View {
 				CallSheet(voice: active.session, agentName: active.agent.name)
 			}
 		}
+		.sheet(
+			isPresented: Binding(
+				get: { model.pendingInviteID != nil },
+				set: { presented in
+					if !presented { model.pendingInviteID = nil }
+				}
+			)
+		) {
+			if let invitationID = model.pendingInviteID {
+				JoinInviteSheet(initialInviteID: invitationID, isDeepLink: true) {
+					model.pendingInviteID = nil
+				}
+				.environment(model)
+			}
+		}
 		.alert(
 			"Something Went Wrong",
 			isPresented: Binding(

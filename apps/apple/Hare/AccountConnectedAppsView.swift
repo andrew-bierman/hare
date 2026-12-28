@@ -1,0 +1,277 @@
+import HareKit
+import SwiftUI
+
+/// Lists external OAuth applications authorized by the signed-in user (`GET /api/v1/me/connected-apps`)
+/// and allows revoking access (`DELETE /api/v1/me/connected-apps/:consentId`).
+struct AccountConnectedAppsView: View {
+	@Environment(AppModel.self) private var model
+	@State private var isLoading = false
+	@State private var revokingConsentID: String?
+	@State private var pendingRevoke: ConnectedOAuthApp?
+	@State private var actionError: String?
+
+	var body: some View {
+		Group {
+			if model.hasLoadedConnectedApps {
+				if model.connectedApps.isEmpty {
+					ContentUnavailableView {
+						Label("No Connected Apps", systemImage: "powerplug")
+					} description: {
+						Text("When you authorize an MCP client or external app, it will appear here so you can review its permissions or revoke access.")
+					}
+					.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+					.frame(maxWidth: .infinity, maxHeight: .infinity)
+				} else {
+					Form {
+						Section {
+							ForEach(model.connectedApps) { app in
+								ConnectedOAuthAppRow(
+									app: app,
+									isRevoking: revokingConsentID == app.consentId,
+									onRevoke: { pendingRevoke = app }
+								)
+							}
+						} header: {
+							Text("Authorized Applications")
+						} footer: {
+							Text("MCP clients and external apps authorized to act on your behalf. Revoking access immediately invalidates their tokens.")
+						}
+					}
+					.formStyle(.grouped)
+					.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+					.frame(maxWidth: .infinity)
+				}
+			} else if let error = model.connectedAppsError {
+				ContentUnavailableView {
+					Label("Couldn't Load Connected Apps", systemImage: "powerplug")
+				} description: {
+					Text(error)
+				} actions: {
+					Button("Try Again", systemImage: "arrow.clockwise") {
+						Task { await load() }
+					}
+				}
+				.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+				.frame(maxWidth: .infinity, maxHeight: .infinity)
+			} else {
+				ProgressView("Loading connected apps…")
+					.frame(maxWidth: .infinity, maxHeight: .infinity)
+			}
+		}
+		.navigationTitle("Connected Apps")
+		#if os(iOS)
+			.navigationBarTitleDisplayMode(.inline)
+		#endif
+		.toolbar {
+			ToolbarItem(placement: .primaryAction) {
+				Button("Refresh", systemImage: "arrow.clockwise") {
+					Task { await load() }
+				}
+				.disabled(isLoading)
+				.accessibilityIdentifier("connectedAppsRefreshButton")
+			}
+		}
+		.refreshable {
+			await load()
+		}
+		.task {
+			await load()
+		}
+		.confirmationDialog(
+			"Revoke \(pendingRevoke?.displayName ?? "Connected App")?",
+			isPresented: Binding(
+				get: { pendingRevoke != nil },
+				set: { if !$0 { pendingRevoke = nil } }
+			),
+			titleVisibility: .visible,
+			presenting: pendingRevoke
+		) { app in
+			Button("Revoke Access", role: .destructive) {
+				pendingRevoke = nil
+				Task { await revoke(app) }
+			}
+			Button("Cancel", role: .cancel) { pendingRevoke = nil }
+		} message: { app in
+			Text("Revoking \(app.displayName) immediately invalidates its refresh and access tokens.")
+		}
+		.alert(
+			"Connected Apps",
+			isPresented: Binding(
+				get: { actionError != nil },
+				set: { if !$0 { actionError = nil } }
+			)
+		) {
+			Button("OK", role: .cancel) {}
+		} message: {
+			Text(actionError ?? "")
+		}
+	}
+
+	@MainActor
+	private func load() async {
+		guard !isLoading else { return }
+		isLoading = true
+		defer { isLoading = false }
+		await model.loadConnectedApps()
+	}
+
+	@MainActor
+	private func revoke(_ app: ConnectedOAuthApp) async {
+		guard revokingConsentID == nil else { return }
+		revokingConsentID = app.consentId
+		defer { revokingConsentID = nil }
+		do {
+			try await model.revokeConnectedApp(consentId: app.consentId)
+		} catch {
+			actionError = error.localizedDescription
+		}
+	}
+}
+
+private struct ConnectedOAuthAppRow: View {
+	let app: ConnectedOAuthApp
+	let isRevoking: Bool
+	let onRevoke: () -> Void
+
+	private var updatedLabel: String {
+		let parser = ISO8601DateFormatter()
+		parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+		if let date = parser.date(from: app.updatedAt) ?? ISO8601DateFormatter().date(from: app.updatedAt) {
+			return date.formatted(date: .abbreviated, time: .shortened)
+		}
+		return app.updatedAt
+	}
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 6) {
+			HStack(alignment: .firstTextBaseline, spacing: 8) {
+				Text(app.displayName)
+					.font(.headline)
+				if app.clientDisabled {
+					Text("Disabled")
+						.font(.caption2.weight(.medium))
+						.padding(.horizontal, 6)
+						.padding(.vertical, 2)
+						.background(.secondary.opacity(0.15), in: Capsule())
+				}
+				Spacer()
+				Button("Revoke", systemImage: "trash", role: .destructive, action: onRevoke)
+					.buttonStyle(.bordered)
+					.controlSize(.small)
+					.disabled(isRevoking)
+					.accessibilityIdentifier("revokeConnectedApp.\(app.consentId)")
+			}
+			if !app.scopes.isEmpty {
+				Text(app.scopes.map(ConnectedOAuthApp.scopeLabel).joined(separator: " · "))
+					.font(.subheadline)
+					.foregroundStyle(.secondary)
+			}
+			Text("\(app.organizationName.map { "Organization: \($0)" } ?? "All organizations") · Updated \(updatedLabel)")
+				.font(.caption)
+				.foregroundStyle(.secondary)
+		}
+		.padding(.vertical, 4)
+		.accessibilityIdentifier("connectedApp.\(app.consentId)")
+	}
+}
+
+/// Accepts an organization invite link (from a `hare://invite/<id>` / universal deep link or pasted input)
+/// via `POST /api/v1/invites/:invitationId/accept`.
+struct JoinInviteSheet: View {
+	@Environment(AppModel.self) private var model
+	@Environment(\.dismiss) private var dismiss
+	@State private var inviteInput: String
+	@State private var isAccepting = false
+	@State private var acceptError: String?
+	let isDeepLink: Bool
+	let onDismiss: () -> Void
+
+	init(initialInviteID: String? = nil, isDeepLink: Bool = false, onDismiss: @escaping () -> Void = {}) {
+		_inviteInput = State(initialValue: initialInviteID ?? "")
+		self.isDeepLink = isDeepLink
+		self.onDismiss = onDismiss
+	}
+
+	private var resolvedInvitationID: String? {
+		InviteDeepLink.invitationID(fromInput: inviteInput)
+	}
+
+	var body: some View {
+		NavigationStack {
+			Form {
+				Section {
+					TextField("Invite link or code", text: $inviteInput)
+						.autocorrectionDisabled()
+						#if os(iOS)
+							.textInputAutocapitalization(.never)
+							.keyboardType(.URL)
+						#endif
+						.submitLabel(.join)
+						.onSubmit {
+							if resolvedInvitationID != nil && !isAccepting {
+								Task { await accept() }
+							}
+						}
+						.disabled(isAccepting)
+						.accessibilityIdentifier("inviteLinkField")
+				} header: {
+					Text("Organization Invite")
+				} footer: {
+					Text(
+						isDeepLink
+							? "Accept this invitation to join the organization and switch to its workspace."
+							: "Paste a Hare invite URL (for example https://…/invite/…) or invitation ID."
+					)
+				}
+				if let acceptError {
+					Section {
+						Label(acceptError, systemImage: "exclamationmark.triangle")
+							.foregroundStyle(.red)
+							.accessibilityIdentifier("joinInviteError")
+					}
+				}
+			}
+			.formStyle(.grouped)
+			.navigationTitle("Join Organization")
+			#if os(iOS)
+				.navigationBarTitleDisplayMode(.inline)
+			#endif
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) {
+					Button("Cancel", systemImage: "xmark") {
+						onDismiss()
+						dismiss()
+					}
+					.disabled(isAccepting)
+					.accessibilityIdentifier("joinInviteCancelButton")
+				}
+				ToolbarItem(placement: .confirmationAction) {
+					Button("Join", systemImage: "checkmark") {
+						Task { await accept() }
+					}
+					.disabled(resolvedInvitationID == nil || isAccepting)
+					.accessibilityIdentifier("joinInviteConfirmButton")
+				}
+			}
+			.duoDisablesVerticalToolbar()
+		}
+		#if os(macOS)
+			.frame(minWidth: 420, minHeight: 240)
+		#endif
+	}
+
+	@MainActor
+	private func accept() async {
+		guard !isAccepting, let invitationID = resolvedInvitationID else { return }
+		isAccepting = true
+		acceptError = nil
+		defer { isAccepting = false }
+		do {
+			_ = try await model.acceptInvite(invitationId: invitationID)
+			onDismiss()
+			dismiss()
+		} catch {
+			acceptError = error.localizedDescription
+		}
+	}
+}
