@@ -47,6 +47,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useVoiceCall } from '@/components/voice-call'
 import { deleteAccount, deleteAccountErrorMessage } from '@/lib/account'
 import { authClient } from '@/lib/auth-client'
+import { clearOfflineCache } from '@/lib/db'
 import { endBrowserPush } from '@/lib/push'
 
 const initials = (name: string) =>
@@ -123,6 +124,7 @@ export function NavUser({
 		}
 		await endBrowserPush()
 		queryClient.clear()
+		await clearOfflineCache()
 		await router.invalidate()
 	}
 
@@ -149,6 +151,7 @@ export function NavUser({
 		}
 		await endBrowserPush()
 		queryClient.clear()
+		await clearOfflineCache()
 		setDeletePending(false)
 		setDeleteOpen(false)
 		await router.invalidate()

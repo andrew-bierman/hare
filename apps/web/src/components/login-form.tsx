@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { authClient } from '@/lib/auth-client'
+import { clearOfflineCache } from '@/lib/db'
 
 export type SocialSignInProvider = 'github' | 'apple'
 
@@ -88,6 +89,7 @@ export function LoginForm({
 			return
 		}
 		queryClient.clear()
+		await clearOfflineCache()
 		await navigate({ to: '/' })
 	}
 

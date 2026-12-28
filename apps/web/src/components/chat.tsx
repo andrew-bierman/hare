@@ -44,6 +44,7 @@ import {
 	useEffect,
 	useEffectEvent,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -174,6 +175,7 @@ import {
 	useHareAgent,
 	useHareSettings,
 } from '@/lib/hare-chat'
+import { type CachedChatThread, loadCachedChatThread, saveCachedChatThread } from '@/lib/db'
 import { uploadFilePart } from '@/lib/files'
 import { browserTimeZone } from '@/lib/usage'
 
@@ -301,10 +303,29 @@ export function Chat({
 	const conversation = useRef<StickToBottomContext>(null)
 	const keepOffset = useRef<number | null>(null)
 
+	// Hydrate recent messages from IndexedDB while the WebSocket connects or when offline.
+	const threadCacheKey = `${userId}:${agentId}`
+	const [cachedEntry, setCachedEntry] = useState<{
+		key: string
+		thread: CachedChatThread | null
+	} | null>(null)
+	const cachedThread = cachedEntry?.key === threadCacheKey ? cachedEntry.thread : null
+	useEffect(() => {
+		let active = true
+		void loadCachedChatThread(userId, agentId).then((thread) => {
+			if (active) setCachedEntry({ key: threadCacheKey, thread })
+		})
+		return () => {
+			active = false
+		}
+	}, [agentId, threadCacheKey, userId])
+
+	const activeMessages = messages.length > 0 ? messages : (cachedThread?.messages ?? [])
+
 	// Messages after the newest summary are verbatim; older ones come from the pager, keyed by the
 	// window's start so a compaction that moves it pages again from there.
-	const recent = recentWindow(messages)
-	const windowStart = recent[0]?.id
+	const recent = recentWindow(activeMessages)
+	const windowStart = messages.length > 0 ? recent[0]?.id : undefined
 	const history = useInfiniteQuery({
 		queryKey: ['hare-chat', agentId, 'getHistoryPage', windowStart],
 		queryFn: ({ pageParam }) => agent.stub.getHistoryPage({ before: pageParam, limit: PAGE_SIZE }),
@@ -314,7 +335,7 @@ export function Chat({
 	})
 	const older = history.data?.pages.flatMap((page) => page.messages).reverse() ?? []
 	const atStart = history.data !== undefined && !history.hasNextPage
-	const shown = shownMessages(messages, recent, older)
+	const shown = shownMessages(activeMessages, recent, older)
 
 	// After prepending a page, keep the reader where they were.
 	useLayoutEffect(() => {
@@ -325,7 +346,7 @@ export function Chat({
 	}, [history.data])
 
 	async function loadOlder() {
-		if (!windowStart || history.isFetching || atStart) return
+		if (!connected || !windowStart || history.isFetching || atStart) return
 		const el = conversation.current?.scrollRef.current
 		if (el) keepOffset.current = el.scrollHeight - el.scrollTop
 		const result = await history.fetchNextPage({ cancelRefetch: false })
@@ -346,7 +367,20 @@ export function Chat({
 
 	// Queued messages are drawn after the reply in progress; that reply is still the turn's last message.
 	const last = shown.filter((m) => !queued.has(m.id)).at(-1)
-	const times = useMessageTimes(shown, busy)
+	const liveTimes = useMessageTimes(messages.length > 0 ? shown : [], busy)
+	const times = useMemo(
+		() => (cachedThread ? { ...cachedThread.times, ...liveTimes } : liveTimes),
+		[cachedThread, liveTimes],
+	)
+
+	// Persist settled recent messages + timestamps to IndexedDB for instant cold-start hydration.
+	useEffect(() => {
+		if (busy || messages.length === 0) return
+		const timer = setTimeout(() => {
+			void saveCachedChatThread(userId, agentId, { messages, times })
+		}, 500)
+		return () => clearTimeout(timer)
+	}, [agentId, busy, messages, times, userId])
 	// Refetched each time a turn ends (always stale), so the newest reply's cost and model show at once.
 	const { data: turns } = useQuery({
 		...callQuery(hare, 'getTurns', 1),
