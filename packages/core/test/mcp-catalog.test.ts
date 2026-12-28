@@ -257,24 +257,26 @@ describe('listMcpCatalogOp', () => {
 	})
 
 	it('deduplicates registry entries whose URL matches a curated server modulo trailing slash', async () => {
-		const fakeFetch = (async () =>
-			Response.json({
-				servers: [
-					{
-						server: {
-							name: 'com.github/github-mcp-server',
-							title: 'GitHub MCP',
-							description: 'Duplicate from registry',
-							remotes: [{ type: 'streamable-http', url: 'https://api.githubcopilot.com/mcp' }],
+		const fakeFetch = (() =>
+			Promise.resolve(
+				Response.json({
+					servers: [
+						{
+							server: {
+								name: 'com.github/github-mcp-server',
+								title: 'GitHub MCP',
+								description: 'Duplicate from registry',
+								remotes: [{ type: 'streamable-http', url: 'https://api.githubcopilot.com/mcp' }],
+							},
+							_meta: { 'io.modelcontextprotocol.registry/official': { isLatest: true } },
 						},
-						_meta: { 'io.modelcontextprotocol.registry/official': { isLatest: true } },
-					},
-				],
-			})) as unknown as typeof fetch
+					],
+				}),
+			)) as unknown as typeof fetch
 
 		const result = await invoke(
 			listMcpCatalogOp,
-			{ db: {} as never, fetch: fakeFetch as never },
+			{ db: {} as never, fetch: fakeFetch },
 			TEST_PRINCIPAL,
 			{ q: 'github', limit: 10 },
 		)
