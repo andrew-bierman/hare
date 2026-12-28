@@ -24,6 +24,8 @@ export interface LayoutContext {
 	sent: { model: string; fallback: string }
 	/** The organization's billing time zone: the spend day starts at midnight there. */
 	orgTimezone: string
+	/** Sibling agents in the same organization that this agent may delegate to. */
+	availableSubAgents?: ReadonlyArray<{ id: string; name: string }>
 }
 
 /** Fixed text, or text computed from the saved definition when the spec is built. */
@@ -217,6 +219,17 @@ function voiceKeytermsHint(context: LayoutContext): string {
 			? 'no key terms — default speech recognition'
 			: `${count} key term${count === 1 ? '' : 's'} sent to speech recognition`
 	return `Names or jargon that bias speech-to-text recognition. Up to 100 terms, 1–50 characters each. Changes apply from the next call after saving. Effective: ${effective}.`
+}
+
+/** Lists sibling agents in the org by name and ID so native pickers map IDs to names cleanly. */
+function subAgentsFooter(context: LayoutContext): string {
+	const base = 'Delegate tasks to up to 5 sibling agents in this organization (depth 1).'
+	const siblings = context.availableSubAgents ?? []
+	if (siblings.length === 0) {
+		return `${base} Create another agent in this organization to delegate to it. Milestones are configured on the web.`
+	}
+	const roster = siblings.map((agent) => `${agent.name} (${agent.id})`).join(', ')
+	return `${base} Available agents: ${roster}. Milestones are configured on the web.`
 }
 
 /**
@@ -504,6 +517,36 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						path: 'schedules.minIntervalMinutes',
 						label: 'Minimum interval (minutes)',
 						hint: 'Shortest gap allowed between scheduled runs (1–60).',
+					},
+				],
+			},
+			{
+				title: 'Sub-agents',
+				footer: subAgentsFooter,
+				fields: [
+					{
+						path: 'subAgents.agents',
+						label: 'Sub-agents',
+						hint: 'Sibling agents this agent may delegate to (up to 5). Wait returns the answer in the turn; background runs detached and notifies on completion.',
+					},
+					{
+						path: 'subAgents.maxConcurrent',
+						label: 'Max concurrent sub-agents',
+						hint: 'Maximum sub-agent runs active at once from one thread (1–5).',
+					},
+					{
+						path: 'subAgents.maxBudgetMs',
+						label: 'Max run budget (minutes)',
+						hint: 'Absolute safety ceiling for detached sub-agent runs (1–1440 minutes).',
+						scale: 60_000,
+						step: 5,
+					},
+					{
+						path: 'subAgents.noProgressBudgetMs',
+						label: 'No-progress timeout (minutes)',
+						hint: 'Cancel a detached run that makes no progress for this long (0 disables; otherwise 1–1440 minutes).',
+						scale: 60_000,
+						step: 5,
 					},
 				],
 			},

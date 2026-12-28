@@ -21,7 +21,7 @@ import {
 import { type ModelSearch, supportsStructuredOutput, validateResponseSchema } from '@hare/kit'
 import { REASONING_EFFORTS } from '@hare/kit/browser'
 import { getTemplate, SETUP_STEPS } from '@hare/templates'
-import { and, eq, inArray, max } from 'drizzle-orm'
+import { and, asc, eq, inArray, max, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import { ensureCatalogFresh } from './agents'
 import { byokProvidersForOrg, ByokModelOptionOutput, byokOptions } from './byok-models'
@@ -474,13 +474,18 @@ export const getAgentSettingsSpecOp = defineOperation({
 		const [chat, tts, stt] = await Promise.all(
 			(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(ctx.db, kind)),
 		)
-		const [[billing], byokProviders] = await Promise.all([
+		const [[billing], byokProviders, availableSubAgents] = await Promise.all([
 			ctx.db
 				.select({ timezone: orgBilling.timezone })
 				.from(orgBilling)
 				.where(eq(orgBilling.organizationId, org.id))
 				.limit(1),
 			byokProvidersForOrg(ctx.db, org.id),
+			ctx.db
+				.select({ id: agents.id, name: agents.name })
+				.from(agents)
+				.where(and(eq(agents.organizationId, org.id), ne(agents.id, input.agentId)))
+				.orderBy(asc(agents.name)),
 		])
 		const catalog = {
 			chat: chat.map(toCatalogModel),
@@ -498,6 +503,7 @@ export const getAgentSettingsSpecOp = defineOperation({
 				catalog,
 				orgTimezone,
 				byokProviders,
+				availableSubAgents,
 			}),
 		}
 	},

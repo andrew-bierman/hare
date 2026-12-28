@@ -404,15 +404,40 @@ function buildFieldElement(options: {
 
 	if (node.type === 'array' && isRecord(node.items) && node.items.type === 'object') {
 		const itemProps = isRecord(node.items.properties) ? node.items.properties : {}
-		const itemFields = Object.entries(itemProps).map(([key, propSchema]) => {
+		const configuredSubAgentIds =
+			field.path === 'subAgents.agents'
+				? definition.subAgents.agents.map((entry) => entry.agentId)
+				: []
+		const subAgentChoices =
+			field.path === 'subAgents.agents'
+				? Array.from(
+						new Set([
+							...(options.context.availableSubAgents ?? []).map((agent) => agent.id),
+							...configuredSubAgentIds,
+						]),
+					)
+				: []
+		type ListItemField =
+			| { key: string; label: string; kind: 'toggle' }
+			| { key: string; label: string; kind: 'choice'; options: string[] }
+			| { key: string; label: string; kind: 'text' }
+		const itemFields = Object.entries(itemProps).flatMap<ListItemField>(([key, propSchema]) => {
+			if (field.path === 'subAgents.agents' && key === 'agentId' && subAgentChoices.length > 0) {
+				return [{ key, label: 'Agent', kind: 'choice' as const, options: subAgentChoices }]
+			}
 			if (isRecord(propSchema) && propSchema.type === 'boolean') {
-				return { key, label: capitalize(key), kind: 'toggle' as const }
+				return [{ key, label: capitalize(key), kind: 'toggle' as const }]
 			}
 			if (isRecord(propSchema) && propSchema.type === 'string' && Array.isArray(propSchema.enum)) {
 				const choices = propSchema.enum.filter((v): v is string => typeof v === 'string')
-				return { key, label: capitalize(key), kind: 'choice' as const, options: choices }
+				return [{ key, label: capitalize(key), kind: 'choice' as const, options: choices }]
 			}
-			return { key, label: capitalize(key), kind: 'text' as const }
+			// Nested object/array sub-fields (e.g. subAgents.agents[].milestones) are not scalar ListEditor
+			// controls; omitting them keeps existing values intact on save without writing empty strings.
+			if (isRecord(propSchema) && (propSchema.type === 'object' || propSchema.type === 'array')) {
+				return []
+			}
+			return [{ key, label: capitalize(key), kind: 'text' as const }]
 		})
 		return {
 			type: 'ListEditor',
@@ -440,6 +465,8 @@ export function buildSettingsSpec(input: {
 	orgTimezone: string
 	/** Providers with an active BYOK key for the org; custom model IDs for these are valid. */
 	byokProviders?: ByokProviders
+	/** Sibling agents in the same organization that this agent may delegate to. */
+	availableSubAgents?: ReadonlyArray<{ id: string; name: string }>
 }): SettingsSpec {
 	const schema = agentDefinitionJsonSchema('input') as JsonSchemaNode
 	const elements: Record<string, SettingsElement> = {}
@@ -449,6 +476,7 @@ export function buildSettingsSpec(input: {
 		catalog: input.catalog,
 		sent: input.sent,
 		orgTimezone: input.orgTimezone,
+		availableSubAgents: input.availableSubAgents,
 	}
 
 	if (!input.canEdit) {

@@ -535,6 +535,77 @@ describe('buildSettingsSpec', () => {
 		expect(spec.elements['model.sampling.maxOutputTokens']?.props.max).toBe(4096)
 	})
 
+	it('exposes subAgents settings with sibling agent choices and omits non-scalar milestone objects', () => {
+		const definition = parseDefinition({
+			name: 'Coordinator',
+			model: defaultDefinition.model,
+			instructions: 'Delegate specialist tasks.',
+			subAgents: {
+				agents: [
+					{
+						agentId: 'agent_legacy',
+						mode: 'background',
+						milestones: { names: ['plan', 'done'], mode: 'narrate' },
+					},
+				],
+				maxConcurrent: 3,
+				maxBudgetMs: 900_000,
+				noProgressBudgetMs: 300_000,
+			},
+		})
+		const spec = buildSettingsSpec({
+			definition,
+			canEdit: true,
+			sent,
+			catalog: fakeCatalog,
+			orgTimezone: 'UTC',
+			availableSubAgents: [
+				{ id: 'agent_researcher', name: 'Researcher' },
+				{ id: 'agent_reviewer', name: 'Reviewer' },
+			],
+		})
+
+		const agentsEditor = spec.elements['subAgents.agents']
+		expect(agentsEditor).toMatchObject({
+			type: 'ListEditor',
+			props: {
+				maxItems: 5,
+				value: { $bindState: '/definition/subAgents/agents' },
+				itemFields: [
+					{
+						key: 'agentId',
+						label: 'Agent',
+						kind: 'choice',
+						options: ['agent_researcher', 'agent_reviewer', 'agent_legacy'],
+					},
+					{
+						key: 'mode',
+						label: 'Mode',
+						kind: 'choice',
+						options: ['wait', 'background'],
+					},
+				],
+			},
+		})
+
+		expect(spec.elements['subAgents.maxConcurrent']).toMatchObject({
+			type: 'Stepper',
+			props: { min: 1, max: 5, step: 1, scale: 1, integer: true },
+		})
+		expect(spec.elements['subAgents.maxBudgetMs']).toMatchObject({
+			type: 'Stepper',
+			props: { min: 60_000, max: 86_400_000, step: 5, scale: 60_000, integer: true },
+		})
+		expect(spec.elements['subAgents.noProgressBudgetMs']).toMatchObject({
+			type: 'Stepper',
+			props: { min: 0, max: 86_400_000, step: 5, scale: 60_000, integer: true },
+		})
+
+		const sectionFooter = spec.elements['section-tools-2']?.props.footer as string
+		expect(sectionFooter).toContain('Researcher (agent_researcher)')
+		expect(sectionFooter).toContain('Reviewer (agent_reviewer)')
+	})
+
 	it('matches the settings spec snapshot', () => {
 		const spec = buildSettingsSpec({
 			definition: defaultDefinition,
