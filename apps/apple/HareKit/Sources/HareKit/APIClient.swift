@@ -213,6 +213,31 @@ public actor APIClient: HareClient {
 			"orgs/\(escape(orgId))/agents/\(escape(agentId))/skills/\(escape(slug))", method: "DELETE")
 	}
 
+	// MARK: - Agent Export & Import
+
+	public func exportAgent(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentExportResponse {
+		try await get(
+			AgentExportResponse.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/export")
+	}
+
+	public func previewImport(
+		orgId: Org.ID, definition: JSONValue
+	) async throws -> AgentImportPreviewResponse {
+		let body: JSONValue = ["definition": definition]
+		return try await call(
+			AgentImportPreviewResponse.self, "orgs/\(escape(orgId))/agents/import/preview",
+			method: "POST", body: try JSONEncoder().encode(body))
+	}
+
+	public func importAgent(
+		orgId: Org.ID, definition: JSONValue
+	) async throws -> AgentImportResponse {
+		let body: JSONValue = ["definition": definition]
+		return try await call(
+			AgentImportResponse.self, "orgs/\(escape(orgId))/agents/import", method: "POST",
+			body: try JSONEncoder().encode(body))
+	}
+
 	// MARK: - DAG Workflows & Approvals
 
 	public func listWorkflowRuns(

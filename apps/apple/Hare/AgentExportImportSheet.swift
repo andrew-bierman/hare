@@ -1,0 +1,369 @@
+import HareKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Native export/import sheet: copy or share the current agent as portable JSON, and paste or choose
+/// an exported JSON file to preview before importing it as a new agent.
+struct AgentExportImportSheet: View {
+	let orgID: Org.ID
+	let agent: Agent
+
+	@Environment(AppModel.self) private var app
+	@Environment(\.dismiss) private var dismiss
+
+	@State private var export: AgentExportResponse?
+	@State private var exportJSON = ""
+	@State private var isLoadingExport = false
+	@State private var exportError: String?
+	@State private var copiedExport = false
+
+	@State private var importText = ""
+	@State private var previewedText = ""
+	@State private var preview: AgentImportPreviewResponse?
+	@State private var previewInput: JSONValue?
+	@State private var previewError: String?
+	@State private var isPreviewing = false
+	@State private var previewGeneration = 0
+	@State private var showsFileImporter = false
+	@State private var isImporting = false
+	@State private var importError: String?
+
+	private var trimmedImportText: String {
+		importText.trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
+	var body: some View {
+		NavigationStack {
+			Form {
+				exportSection
+				importSection
+				previewSection
+			}
+			.formStyle(.grouped)
+			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+			.frame(maxWidth: .infinity)
+			.navigationTitle("Export / Import")
+			#if os(iOS)
+				.navigationBarTitleDisplayMode(.inline)
+			#endif
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) {
+					Button("Done", systemImage: "xmark") { dismiss() }
+						.disabled(isImporting)
+				}
+			}
+			.interactiveDismissDisabled(isImporting)
+			.fileImporter(
+				isPresented: $showsFileImporter,
+				allowedContentTypes: [.json],
+				allowsMultipleSelection: false
+			) { result in
+				switch result {
+				case .success(let urls):
+					guard let url = urls.first else { return }
+					Task { await loadImportFile(url) }
+				case .failure(let error):
+					previewError = error.localizedDescription
+				}
+			}
+			.onChange(of: importText) { _, newValue in
+				guard newValue != previewedText else { return }
+				previewGeneration += 1
+				isPreviewing = false
+				preview = nil
+				previewInput = nil
+				previewError = nil
+			}
+			.alert(
+				"Couldn't Import Agent",
+				isPresented: Binding(
+					get: { importError != nil },
+					set: { if !$0 { importError = nil } }
+				)
+			) {
+				Button("OK", role: .cancel) {}
+			} message: {
+				Text(importError ?? "")
+			}
+			.task(id: agent.id) { await loadExport() }
+		}
+		.duoDisablesVerticalToolbar()
+		#if os(macOS)
+			.frame(minWidth: 520, minHeight: 560)
+		#endif
+	}
+
+	@ViewBuilder
+	private var exportSection: some View {
+		Section {
+			if isLoadingExport {
+				HStack(spacing: 8) {
+					ProgressView()
+					Text("Preparing export…")
+				}
+			} else if let export {
+				LabeledContent("Name", value: export.preview.name)
+				LabeledContent("Model", value: export.preview.model.id)
+				if !export.preview.tools.isEmpty {
+					LabeledContent("Tools", value: export.preview.tools.joined(separator: ", "))
+				}
+				if export.droppedSubAgents > 0 {
+					Label(
+						"\(export.droppedSubAgents) sub-agent link(s) were omitted because they belong to another organization.",
+						systemImage: "exclamationmark.triangle"
+					)
+					.font(.callout)
+					.foregroundStyle(.orange)
+				}
+				if export.droppedWorkflowAgents > 0 {
+					Label(
+						"\(export.droppedWorkflowAgents) workflow step agent(s) were omitted because they belong to another organization.",
+						systemImage: "exclamationmark.triangle"
+					)
+					.font(.callout)
+					.foregroundStyle(.orange)
+				}
+				if !exportJSON.isEmpty {
+					Button(
+						copiedExport ? "Copied" : "Copy JSON",
+						systemImage: copiedExport ? "checkmark" : "doc.on.doc"
+					) {
+						Pasteboard.copy(exportJSON)
+						copiedExport = true
+					}
+					.accessibilityIdentifier("copyAgentExport")
+					ShareLink(item: exportJSON) {
+						Label("Share JSON", systemImage: "square.and.arrow.up")
+					}
+					.accessibilityIdentifier("shareAgentExport")
+					DisclosureGroup("JSON") {
+						Text(exportJSON)
+							.font(.caption.monospaced())
+							.textSelection(.enabled)
+							.frame(maxWidth: .infinity, alignment: .leading)
+					}
+				}
+			} else if let exportError {
+				Label(exportError, systemImage: "exclamationmark.triangle")
+					.foregroundStyle(.red)
+				Button("Try Again", systemImage: "arrow.clockwise") {
+					Task { await loadExport() }
+				}
+			}
+		} header: {
+			Text("Export \(agent.name)")
+		} footer: {
+			Text(
+				"Copy or share this JSON to recreate the agent in another organization. Org-specific links and workflow step agents are omitted."
+			)
+		}
+	}
+
+	@ViewBuilder
+	private var importSection: some View {
+		Section {
+			TextField(
+				"Exported Agent JSON", text: $importText,
+				prompt: Text("Paste exported agent JSON here"), axis: .vertical
+			)
+			.lineLimit(5...12)
+			.font(.caption.monospaced())
+			.autocorrectionDisabled()
+			#if os(iOS)
+				.textInputAutocapitalization(.never)
+			#endif
+			.disabled(isImporting)
+			.accessibilityIdentifier("importAgentJSON")
+			Button("Choose JSON File…", systemImage: "doc.text") {
+				showsFileImporter = true
+			}
+			.disabled(isPreviewing || isImporting)
+			Button("Preview Import", systemImage: "eye") {
+				Task { await requestPreview() }
+			}
+			.disabled(trimmedImportText.isEmpty || isPreviewing || isImporting)
+			.accessibilityIdentifier("previewAgentImport")
+			if isPreviewing {
+				HStack(spacing: 8) {
+					ProgressView()
+					Text("Checking import…")
+						.foregroundStyle(.secondary)
+				}
+			}
+			if let previewError {
+				Label(previewError, systemImage: "exclamationmark.triangle")
+					.foregroundStyle(.red)
+			}
+		} header: {
+			Text("Import")
+		} footer: {
+			Text(
+				"Import creates a new agent in this organization. It never overwrites an existing one. Preview the resolved definition before applying it."
+			)
+		}
+	}
+
+	@ViewBuilder
+	private var previewSection: some View {
+		if let preview {
+			Section {
+				LabeledContent("Name", value: preview.preview.name)
+				LabeledContent("Model", value: modelDescription(preview.preview.model))
+				if preview.preview.voice.enabled {
+					LabeledContent(
+						"Voice",
+						value:
+							"\(preview.preview.voice.ttsModel) / \(preview.preview.voice.sttModel) · \(preview.preview.voice.speaker)"
+					)
+				}
+				if !preview.preview.tools.isEmpty {
+					LabeledContent("Tools", value: preview.preview.tools.joined(separator: ", "))
+				}
+				if !preview.preview.mcpServers.isEmpty {
+					ForEach(preview.preview.mcpServers) { server in
+						VStack(alignment: .leading, spacing: 2) {
+							Text("MCP: \(server.name)")
+								.font(.subheadline)
+							Text("\(server.url) (\(server.approval))")
+								.font(.caption)
+								.foregroundStyle(.secondary)
+						}
+					}
+				}
+				ForEach(preview.notices.indices, id: \.self) { index in
+					let notice = preview.notices[index]
+					Label(notice.displayMessage, systemImage: "exclamationmark.triangle")
+						.font(.callout)
+						.foregroundStyle(.orange)
+				}
+				if app.canManageAgents {
+					Button("Import as New Agent", systemImage: "square.and.arrow.down") {
+						Task { await applyImport() }
+					}
+					.disabled(isImporting || previewInput == nil)
+					.accessibilityIdentifier("confirmAgentImport")
+				} else {
+					Text("Only organization owners and admins can import agents.")
+						.font(.callout)
+						.foregroundStyle(.secondary)
+				}
+				if isImporting {
+					HStack(spacing: 8) {
+						ProgressView()
+						Text("Importing…")
+							.foregroundStyle(.secondary)
+					}
+				}
+			} header: {
+				Text("Import Preview")
+			} footer: {
+				Text(
+					"This creates a new agent in \(app.selectedOrg?.name ?? "this organization"). Existing agents are not changed."
+				)
+			}
+		}
+	}
+
+	private func modelDescription(_ model: AgentImportPreviewSummary.Model) -> String {
+		model.fallbackId == model.id
+			? model.id
+			: "\(model.id) (fallback: \(model.fallbackId))"
+	}
+
+	@MainActor
+	private func loadExport() async {
+		guard !isLoadingExport else { return }
+		isLoadingExport = true
+		exportError = nil
+		defer { isLoadingExport = false }
+		do {
+			let result = try await app.client.exportAgent(orgId: orgID, agentId: agent.id)
+			let text = try result.encodedJSONString()
+			export = result
+			exportJSON = text
+			copiedExport = false
+		} catch {
+			export = nil
+			exportJSON = ""
+			exportError = error.localizedDescription
+		}
+	}
+
+	@MainActor
+	private func loadImportFile(_ url: URL) async {
+		let accessed = url.startAccessingSecurityScopedResource()
+		defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+		do {
+			let data = try Data(contentsOf: url)
+			guard let text = String(data: data, encoding: .utf8) else {
+				preview = nil
+				previewInput = nil
+				previewError = "The selected file is not UTF-8 text."
+				return
+			}
+			previewGeneration += 1
+			isPreviewing = false
+			preview = nil
+			previewInput = nil
+			previewError = nil
+			previewedText = text
+			importText = text
+			await requestPreview()
+		} catch {
+			preview = nil
+			previewInput = nil
+			previewError = error.localizedDescription
+		}
+	}
+
+	@MainActor
+	private func requestPreview() async {
+		let rawText = importText
+		guard !trimmedImportText.isEmpty else {
+			previewError = "Paste exported agent JSON or choose a file first."
+			return
+		}
+		guard let parsed = JSONValue.parse(rawText) else {
+			previewGeneration += 1
+			isPreviewing = false
+			preview = nil
+			previewInput = nil
+			previewError = "That isn't valid JSON."
+			return
+		}
+		previewGeneration += 1
+		let generation = previewGeneration
+		isPreviewing = true
+		previewError = nil
+		preview = nil
+		previewInput = nil
+		defer {
+			if previewGeneration == generation { isPreviewing = false }
+		}
+		do {
+			let response = try await app.client.previewImport(orgId: orgID, definition: parsed)
+			guard previewGeneration == generation, importText == rawText else { return }
+			preview = response
+			previewInput = parsed
+			previewedText = rawText
+		} catch {
+			guard previewGeneration == generation else { return }
+			previewError = error.localizedDescription
+		}
+	}
+
+	@MainActor
+	private func applyImport() async {
+		guard !isImporting, let input = previewInput, preview != nil else { return }
+		isImporting = true
+		importError = nil
+		defer { isImporting = false }
+		do {
+			_ = try await app.client.importAgent(orgId: orgID, definition: input)
+			await app.loadAgents()
+			dismiss()
+		} catch {
+			importError = error.localizedDescription
+		}
+	}
+}
