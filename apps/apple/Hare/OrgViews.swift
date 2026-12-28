@@ -1242,6 +1242,7 @@ struct AccountView: View {
 	@State private var isDeletingAccount = false
 	@State private var deleteError: String?
 	@State private var showsNotificationPreferences = false
+	@State private var showsJoinInviteSheet = false
 
 	var body: some View {
 		Form {
@@ -1277,6 +1278,18 @@ struct AccountView: View {
 						}
 					}
 				}
+				Button("Join via Invite Link…", systemImage: "link.badge.plus") {
+					showsJoinInviteSheet = true
+				}
+				.accessibilityIdentifier("joinViaInviteButton")
+			}
+			Section("Authorized Apps") {
+				NavigationLink {
+					AccountConnectedAppsView()
+				} label: {
+					Label("Connected Apps", systemImage: "powerplug")
+				}
+				.accessibilityIdentifier("accountConnectedAppsLink")
 			}
 			Section("Notifications") {
 				Button("Notification Preferences", systemImage: "bell.badge") {
@@ -1324,6 +1337,12 @@ struct AccountView: View {
 		.navigationTitle("Account")
 		.sheet(isPresented: $showsNotificationPreferences) {
 			NotificationPreferencesSheet()
+		}
+		.sheet(isPresented: $showsJoinInviteSheet) {
+			JoinInviteSheet {
+				showsJoinInviteSheet = false
+			}
+			.environment(model)
 		}
 		.alert("Delete Account?", isPresented: $showsDeleteConfirmation) {
 			Button("Delete Account", role: .destructive) {

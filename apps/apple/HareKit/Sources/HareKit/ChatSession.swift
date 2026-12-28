@@ -825,6 +825,6 @@ public final class ChatSession {
 
 	/// Encodes an RPC argument into the `JSONValue` shape `call` sends.
 	private nonisolated static func jsonArgument<T: Encodable>(_ value: T) throws -> JSONValue {
-		try decode(JSONValue.self, from: JSONEncoder().encode(value))
+		try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
 	}
 }

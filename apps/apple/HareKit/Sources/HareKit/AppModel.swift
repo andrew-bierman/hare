@@ -31,6 +31,13 @@ public final class AppModel {
 	/// folding iPhone Duo, or locking the screen keeps the call running until explicitly ended.
 	public private(set) var activeCall: ActiveCall?
 	public var isCallSheetPresented = false
+	/// OAuth apps authorized by the signed-in account (`GET /api/v1/me/connected-apps`).
+	public private(set) var connectedApps: [ConnectedOAuthApp] = []
+	public private(set) var hasLoadedConnectedApps = false
+	public private(set) var connectedAppsError: String?
+	/// Invitation ID captured from an incoming `hare://invite/<id>` or universal invite URL.
+	/// Preserved across sign-in so an invite tapped while signed out can be accepted once signed in.
+	public var pendingInviteID: String?
 
 	/// How far back Home looks, and how often it rereads activity while a run is live.
 	public static let activityDays = 7
@@ -151,6 +158,75 @@ public final class AppModel {
 	/// Invite URL for an invitation id on the configured web origin.
 	public func inviteURL(for invitationId: String) -> URL {
 		webURL.appending(path: "invite").appending(path: invitationId)
+	}
+
+	/// Handles an incoming custom-scheme or universal link, queuing invite links for confirmation.
+	@discardableResult
+	public func handleIncomingURL(_ url: URL) -> Bool {
+		guard let invitationId = InviteDeepLink.invitationID(from: url) else { return false }
+		pendingInviteID = invitationId
+		return true
+	}
+
+	/// Loads OAuth applications authorized for the signed-in user (`GET /api/v1/me/connected-apps`).
+	public func loadConnectedApps() async {
+		guard isSignedIn else { return }
+		let session = session
+		connectedAppsError = nil
+		do {
+			let apps = try await client.connectedApps()
+			guard isSignedIn, session == self.session else { return }
+			connectedApps = apps
+			hasLoadedConnectedApps = true
+			connectedAppsError = nil
+		} catch {
+			guard isSignedIn, session == self.session, !Self.isCancellation(error) else { return }
+			if error as? SignInError == .notSignedIn {
+				clear()
+				return
+			}
+			connectedAppsError = error.localizedDescription
+		}
+	}
+
+	/// Revokes a connected OAuth application (`DELETE /api/v1/me/connected-apps/:consentId`).
+	public func revokeConnectedApp(consentId: String) async throws {
+		let session = session
+		do {
+			_ = try await client.revokeConnectedApp(consentId: consentId)
+			guard isSignedIn, session == self.session else { return }
+			connectedApps.removeAll { $0.consentId == consentId }
+			hasLoadedConnectedApps = true
+		} catch {
+			if error as? SignInError == .notSignedIn {
+				clear()
+			}
+			throw error
+		}
+	}
+
+	/// Accepts an organization invite link (`POST /api/v1/invites/:invitationId/accept`), refreshes orgs,
+	/// and switches to the joined organization.
+	@discardableResult
+	public func acceptInvite(invitationId: String) async throws -> AcceptedInviteResponse {
+		let session = session
+		do {
+			let accepted = try await client.acceptInvite(invitationId: invitationId)
+			guard isSignedIn, session == self.session else { return accepted }
+			if pendingInviteID == invitationId {
+				pendingInviteID = nil
+			}
+			await loadOrgs()
+			if orgs.contains(where: { $0.id == accepted.organizationId }) {
+				selectedOrgID = accepted.organizationId
+			}
+			return accepted
+		} catch {
+			if error as? SignInError == .notSignedIn {
+				clear()
+			}
+			throw error
+		}
 	}
 
 	/// Pull to refresh: orgs with the selected org's agents, then its activity and the user.
@@ -622,6 +698,9 @@ public final class AppModel {
 		failedUsage = nil
 		loadedProviderKeys = nil
 		failedProviderKeys = nil
+		connectedApps = []
+		hasLoadedConnectedApps = false
+		connectedAppsError = nil
 		selectedOrgID = nil
 		selectedAgentID = nil
 		attachmentCache = [:]

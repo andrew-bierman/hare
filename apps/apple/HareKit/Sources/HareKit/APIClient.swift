@@ -613,6 +613,25 @@ public actor APIClient: HareClient {
 			RevokedInviteResponse.self, "orgs/\(escape(orgId))/invites/\(escape(invitationId))", method: "DELETE")
 	}
 
+	/// `POST /api/v1/invites/:invitationId/accept`.
+	public func acceptInvite(invitationId: String) async throws -> AcceptedInviteResponse {
+		try await call(
+			AcceptedInviteResponse.self, "invites/\(escape(invitationId))/accept", method: "POST")
+	}
+
+	// MARK: - Connected OAuth Apps
+
+	/// `GET /api/v1/me/connected-apps`.
+	public func connectedApps() async throws -> [ConnectedOAuthApp] {
+		try await get(ConnectedOAuthAppsResponse.self, "me/connected-apps").apps
+	}
+
+	/// `DELETE /api/v1/me/connected-apps/:consentId`.
+	public func revokeConnectedApp(consentId: String) async throws -> RevokedConnectedOAuthAppResponse {
+		try await call(
+			RevokedConnectedOAuthAppResponse.self, "me/connected-apps/\(escape(consentId))", method: "DELETE")
+	}
+
 	/// `PATCH /api/v1/orgs/:orgId/members/:memberId` with `{role}`.
 	public func changeMemberRole(
 		orgId: Org.ID, memberId: String, role: OrgRole

@@ -14,6 +14,10 @@ public protocol HareClient: Sendable {
 	func signOut() async
 	/// Permanently deletes the signed-in account (`DELETE /api/v1/me`) and clears the local sign-in.
 	func deleteAccount() async throws
+	/// OAuth client consents granted by the signed-in user (`GET /api/v1/me/connected-apps`).
+	func connectedApps() async throws -> [ConnectedOAuthApp]
+	/// Revokes a connected OAuth application (`DELETE /api/v1/me/connected-apps/{consentId}`).
+	func revokeConnectedApp(consentId: String) async throws -> RevokedConnectedOAuthAppResponse
 	func orgs() async throws -> [Org]
 	/// The signed-in user (`GET /api/v1/me`), for the Account screen.
 	func currentUser() async throws -> Me.User?
@@ -138,6 +142,8 @@ public protocol HareClient: Sendable {
 	func membersAndInvites(orgId: Org.ID) async throws -> MembersAndInvitesResponse
 	func createInviteLink(orgId: Org.ID) async throws -> CreatedInviteResponse
 	func revokeInvite(orgId: Org.ID, invitationId: String) async throws -> RevokedInviteResponse
+	/// Accepts a pending invite link and joins its organization (`POST /api/v1/invites/{invitationId}/accept`).
+	func acceptInvite(invitationId: String) async throws -> AcceptedInviteResponse
 	/// Changes a member's org role (`PATCH /api/v1/orgs/{orgId}/members/{memberId}`).
 	func changeMemberRole(orgId: Org.ID, memberId: String, role: OrgRole) async throws -> UpdatedMemberRoleResponse
 	/// Removes a member from the org (`DELETE /api/v1/orgs/{orgId}/members/{memberId}`).
@@ -208,6 +214,12 @@ extension HareClient {
 	) async throws -> NotificationPreferences { try await updateNotificationPreferences(preferences) }
 	public func registerPushDevice(_ request: RegisterPushDeviceRequest) async throws -> PushDevice {
 		try await registerPushDevice(token: request.token, platform: request.platform)
+	}
+	public func connectedApps() async throws -> [ConnectedOAuthApp] {
+		throw URLError(.unsupportedURL)
+	}
+	public func revokeConnectedApp(consentId: String) async throws -> RevokedConnectedOAuthAppResponse {
+		throw URLError(.unsupportedURL)
 	}
 	public func agentOptions(orgId: Org.ID) async throws -> AgentOptions {
 		throw URLError(.unsupportedURL)
@@ -307,6 +319,9 @@ extension HareClient {
 		throw URLError(.unsupportedURL)
 	}
 	public func revokeInvite(orgId: Org.ID, invitationId: String) async throws -> RevokedInviteResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func acceptInvite(invitationId: String) async throws -> AcceptedInviteResponse {
 		throw URLError(.unsupportedURL)
 	}
 	public func changeMemberRole(
@@ -597,6 +612,20 @@ public actor StubHareClient: HareClient {
 	]
 	private var nextWebhookNumber = 2
 	private var nextWebhookSecretNumber = 1
+	private var joinedOrgs: [Org] = []
+	private var connectedAppsState: [ConnectedOAuthApp] = [
+		ConnectedOAuthApp(
+			consentId: "consent_stub_1",
+			clientId: "claude-desktop",
+			clientName: "Claude Desktop",
+			clientUri: "https://claude.ai",
+			clientDisabled: false,
+			scopes: ["hare:read", "hare:write"],
+			organizationId: "org_personal",
+			organizationName: "Personal",
+			createdAt: "2026-12-20T12:00:00.000Z",
+			updatedAt: "2026-12-26T18:30:00.000Z"),
+	]
 
 	private let schema: JSONValue
 	private let deleteAccountFails: Bool
@@ -629,7 +658,17 @@ public actor StubHareClient: HareClient {
 		}
 		signedIn = false
 	}
-	public func orgs() async throws -> [Org] { Self.sampleOrgs.filter { !leftOrgs.contains($0.id) } }
+	public func orgs() async throws -> [Org] {
+		(Self.sampleOrgs + joinedOrgs).filter { !leftOrgs.contains($0.id) }
+	}
+	public func connectedApps() async throws -> [ConnectedOAuthApp] { connectedAppsState }
+	public func revokeConnectedApp(consentId: String) async throws -> RevokedConnectedOAuthAppResponse {
+		guard let index = connectedAppsState.firstIndex(where: { $0.consentId == consentId }) else {
+			throw APIError.server(status: 404, error: "NOT_FOUND", message: "Connected application not found.")
+		}
+		connectedAppsState.remove(at: index)
+		return RevokedConnectedOAuthAppResponse(revoked: true, consentId: consentId)
+	}
 	public func currentUser() async throws -> Me.User? {
 		Me.User(id: "user_stub", name: "Ada Lovelace", email: "ada@example.com", image: nil)
 	}
@@ -817,7 +856,7 @@ public actor StubHareClient: HareClient {
 		let toolNames = toolFlags.compactMap { pair in
 			tools?[pair.0]?.bool == true ? pair.1 : nil
 		}
-		let mcpServers = (definition["mcp"]?["servers"]?.array ?? []).compactMap { server in
+		let mcpServers = (definition["mcp"]?["servers"]?.array ?? []).compactMap { server -> AgentImportPreviewSummary.McpServer? in
 			guard let name = server["name"]?.string, let url = server["url"]?.string else { return nil }
 			return AgentImportPreviewSummary.McpServer(
 				name: name, url: url, approval: server["approval"]?.string ?? "auto")
@@ -1324,6 +1363,24 @@ public actor StubHareClient: HareClient {
 	public func revokeInvite(orgId: Org.ID, invitationId: String) async throws -> RevokedInviteResponse {
 		invitesByOrg[orgId]?.removeAll { $0.id == invitationId }
 		return RevokedInviteResponse(id: invitationId, status: "canceled")
+	}
+
+	public func acceptInvite(invitationId: String) async throws -> AcceptedInviteResponse {
+		let trimmed = invitationId.trimmingCharacters(in: .whitespacesAndNewlines)
+		if trimmed == "expired" {
+			throw APIError.server(status: 400, error: "BAD_REQUEST", message: "This invitation has expired.")
+		}
+		if trimmed == "revoked" {
+			throw APIError.server(status: 400, error: "BAD_REQUEST", message: "This invitation has been revoked.")
+		}
+		let orgId = "org_invited_\(trimmed)"
+		if !joinedOrgs.contains(where: { $0.id == orgId }),
+			!Self.sampleOrgs.contains(where: { $0.id == orgId })
+		{
+			joinedOrgs.append(Org(id: orgId, name: "Invited Workspace", slug: "invited-\(trimmed)", role: .member))
+		}
+		leftOrgs.remove(orgId)
+		return AcceptedInviteResponse(organizationId: orgId, role: .member)
 	}
 
 	public func usageSummary(orgId: Org.ID, detectedTimezone: String?) async throws -> UsageSummary {

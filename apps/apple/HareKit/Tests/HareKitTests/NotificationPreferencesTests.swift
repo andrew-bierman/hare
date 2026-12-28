@@ -167,8 +167,9 @@ struct NotificationPreferencesTests {
 			"/api/v1/me/push-devices",
 			"/api/v1/me/push-devices",
 			"/api/v1/me/push-devices",
+			"/api/v1/me/push-devices",
 		])
-		#expect(requests.map { $0.httpMethod } == ["GET", "POST", "POST", "GET", "DELETE"])
+		#expect(requests.map { $0.httpMethod } == ["GET", "POST", "POST", "GET", "DELETE", "GET"])
 	}
 
 	@Test func getsAndUpdatesPreferences() async throws {
