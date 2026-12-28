@@ -1,6 +1,7 @@
 import type { CatalogModel } from './api-v1'
 import { compactionSummary, effectiveCompaction } from './compaction'
 import { effortLabel } from './effort'
+import { maskEndpointCredentials } from './mcp-url'
 import { effectivePromptCaching, effectiveSampling, promptCachingLabel } from './sampling'
 import {
 	TOOL_APPROVAL_GROUPS,
@@ -232,6 +233,18 @@ function subAgentsFooter(context: LayoutContext): string {
 	return `${base} Available agents: ${roster}. Milestones are configured on the web.`
 }
 
+/** OTLP tracing section footer: states the effective tracing target and payload mode. */
+function tracingFooter(context: LayoutContext): string {
+	const { tracing } = context.definition
+	const maskedEndpoint = tracing.endpoint ? maskEndpointCredentials(tracing.endpoint) : null
+	const effective = !tracing.enabled
+		? 'Off (disabled for this agent)'
+		: maskedEndpoint
+			? `On (${tracing.content ? 'full content' : 'metadata only'}) → ${maskedEndpoint}`
+			: 'Platform OTLP binding if configured, otherwise Off (no endpoint set)'
+	return `Sends OpenTelemetry GenAI spans for turns and tool calls. Effective: ${effective}.`
+}
+
 /**
  * The element types the settings spec may use: the one hare catalog every renderer shares (J1). A type
  * outside this list has no native control, so the spec must not emit it.
@@ -439,6 +452,27 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						path: 'responseSchema',
 						label: 'Response schema (JSON Schema)',
 						source: { kind: 'notice', text: responseSchemaNotice },
+					},
+				],
+			},
+			{
+				title: 'Tracing',
+				footer: tracingFooter,
+				fields: [
+					{
+						path: 'tracing.enabled',
+						label: 'Enable OTLP tracing',
+						hint: 'Active by default when an OTLP endpoint (or platform binding) is configured.',
+					},
+					{
+						path: 'tracing.endpoint',
+						label: 'OTLP HTTP endpoint',
+						hint: 'Self-host / BYO OTLP/JSON traces endpoint (HTTPS, public host). Leave blank to use the platform OTLP binding if configured, or keep tracing off.',
+					},
+					{
+						path: 'tracing.content',
+						label: 'Record message & tool payloads',
+						hint: 'Off by default (metadata only: timings, usage, status, ids). Turn on only when debugging with a trusted collector.',
 					},
 				],
 			},

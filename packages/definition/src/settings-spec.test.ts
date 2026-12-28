@@ -606,6 +606,58 @@ describe('buildSettingsSpec', () => {
 		expect(sectionFooter).toContain('Reviewer (agent_reviewer)')
 	})
 
+	it('exposes OTLP tracing controls and masks endpoint credentials in the section footer', () => {
+		const definition = parseDefinition({
+			name: 'Traced',
+			model: defaultDefinition.model,
+			instructions: 'Trace turns.',
+			tracing: {
+				enabled: true,
+				endpoint: 'https://user:secret@otel.example.com/v1/traces',
+				content: true,
+			},
+		})
+		const spec = buildSettingsSpec({
+			definition,
+			canEdit: true,
+			sent,
+			catalog: fakeCatalog,
+			orgTimezone: 'UTC',
+		})
+
+		expect(spec.elements['tracing.enabled']).toMatchObject({
+			type: 'Toggle',
+			props: { value: { $bindState: '/definition/tracing/enabled' } },
+		})
+		expect(spec.elements['tracing.endpoint']).toMatchObject({
+			type: 'TextField',
+			props: { value: { $bindState: '/definition/tracing/endpoint' }, multiline: false },
+		})
+		expect(spec.elements['tracing.content']).toMatchObject({
+			type: 'Toggle',
+			props: { value: { $bindState: '/definition/tracing/content' } },
+		})
+
+		const footer = spec.elements['section-chat-4']?.props.footer as string
+		expect(footer).toContain('On (full content)')
+		expect(footer).toContain('https://***:***@otel.example.com/v1/traces')
+		expect(footer).not.toContain('secret')
+
+		const disabledSpec = buildSettingsSpec({
+			definition: parseDefinition({
+				...definition,
+				tracing: { enabled: false, endpoint: null, content: false },
+			}),
+			canEdit: true,
+			sent,
+			catalog: fakeCatalog,
+			orgTimezone: 'UTC',
+		})
+		expect(disabledSpec.elements['section-chat-4']?.props.footer).toContain(
+			'Off (disabled for this agent)',
+		)
+	})
+
 	it('matches the settings spec snapshot', () => {
 		const spec = buildSettingsSpec({
 			definition: defaultDefinition,
