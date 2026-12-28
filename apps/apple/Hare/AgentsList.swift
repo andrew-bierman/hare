@@ -80,7 +80,7 @@ struct AgentRow: View {
 					Text(agent.name)
 						.font(.body.weight(.medium))
 					if agent.status == .suspended {
-						Text("Suspended")
+						Text("Paused")
 							.font(.caption2.weight(.medium))
 							.foregroundStyle(.orange)
 							.padding(.horizontal, 6)

@@ -26,7 +26,7 @@ struct ConnectedAppsView: View {
 				Section {
 					serverRows
 				} footer: {
-					Text("The agent can use an app's tools once it is connected.")
+					Text("MCP Apps are the agent's connected MCP servers. It can use their tools once each is connected.")
 				}
 				if let connectError {
 					Section {
@@ -46,12 +46,12 @@ struct ConnectedAppsView: View {
 			.overlay {
 				if session.mcpServers.isEmpty {
 					ContentUnavailableView(
-						"No Connected Apps", systemImage: "powerplug",
+						"No MCP Apps", systemImage: "powerplug",
 						description: Text("Add MCP servers in this agent's settings.")
 					)
 				}
 			}
-			.navigationTitle("Connected Apps")
+			.navigationTitle("MCP Apps")
 			#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
 			#endif

@@ -123,7 +123,7 @@ struct AgentSettingsView: View {
 		Menu("More", systemImage: "ellipsis.circle") {
 			Button("Your Memory", systemImage: "brain") { showsMemory = true }
 			if session?.mcpServers.isEmpty == false {
-				Button("Connected Apps", systemImage: "powerplug") { showsConnectedApps = true }
+				Button("MCP Apps", systemImage: "powerplug") { showsConnectedApps = true }
 			}
 			if let model, model.canEdit {
 				Button("Browse MCP Catalog", systemImage: "books.vertical") {
