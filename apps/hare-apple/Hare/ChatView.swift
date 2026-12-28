@@ -178,12 +178,18 @@ private struct ChatThread: View {
 		}
 	}
 
+	private func scrollToBottomWithoutAnimation(_ action: () -> Void) {
+		var transaction = Transaction()
+		transaction.disablesAnimations = true
+		withTransaction(transaction, action)
+	}
+
 	var body: some View {
 		let shown = session.shown
 		let latestID = session.latestID
 		let failedID = session.failedMessageID
-		// Concrete container so `.safeAreaInset` (Composer), `.toolbar`, and `.sheet` stay
-		// attached to a stable host view when `shown` transitions between empty and populated.
+		// Concrete opaque container so `.safeAreaInset` (Composer), `.toolbar`, and `.sheet` stay
+		// attached to a stable host view and never flash the underlying window when `shown` updates.
 		ZStack {
 			if shown.isEmpty {
 				Color.clear
@@ -306,7 +312,6 @@ private struct ChatThread: View {
 						.frame(maxWidth: .infinity)
 					}
 					.defaultScrollAnchor(.bottom, for: .initialOffset)
-					.defaultScrollAnchor(scrollPolicy.following ? .bottom : .top, for: .sizeChanges)
 					.scrollPosition($scrollPosition)
 					.scrollDismissesKeyboard(.interactively)
 					.onScrollPhaseChange { _, phase, _ in
@@ -323,54 +328,72 @@ private struct ChatThread: View {
 						if scrollPolicy.geometryChanged(from: old, to: new, hasMessages: !shown.isEmpty) {
 							Task { @MainActor in
 								if scrollPolicy.following, !scrollPolicy.isUserScrolling {
-									proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+									scrollToBottomWithoutAnimation {
+										proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+									}
 								}
 							}
 						}
 					}
 					.onChange(of: session.streaming) { _, reply in
-						if scrollPolicy.following, reply != nil {
-							proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+						if scrollPolicy.following, reply != nil, scrollPolicy.isBelowBottom {
+							scrollToBottomWithoutAnimation {
+								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+							}
 						}
 					}
 					.onChange(of: shown.last?.id, initial: true) { previous, id in
+						let wasFollowing = scrollPolicy.following
 						if scrollPolicy.latestMessageChanged(
 							previousID: previous, newID: id, isUserMessage: shown.last?.role == .user
-						) {
-							proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+						), (previous == nil && shown.count > 1) || !wasFollowing || scrollPolicy.isBelowBottom {
+							scrollToBottomWithoutAnimation {
+								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+							}
 						}
 					}
 					// A failure or notice appears below the last message, so keep it in view too.
 					.onChange(of: session.errorText) { _, error in
-						if scrollPolicy.following, error != nil { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
-					}
-					.onChange(of: session.notice) { _, notice in
-						if scrollPolicy.following, notice != nil { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
-					}
-					.overlay(alignment: .bottomTrailing) {
-						if !scrollPolicy.isNearBottom {
-							Button {
-								scrollPolicy.jumpToBottom()
-								withAnimation(.snappy(duration: 0.25)) {
-									proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
-								}
-							} label: {
-								Image(systemName: "arrow.down")
-									.font(.body.weight(.semibold))
-									.frame(width: 36, height: 36)
+						if scrollPolicy.following, error != nil {
+							scrollToBottomWithoutAnimation {
+								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
 							}
-							.buttonStyle(.borderedProminent)
-							.buttonBorderShape(.circle)
-							.shadow(radius: 4, y: 2)
-							.padding()
-							.accessibilityLabel("Jump to bottom")
-							.transition(.scale.combined(with: .opacity))
 						}
 					}
-					.animation(.easeInOut(duration: 0.18), value: scrollPolicy.isNearBottom)
+					.onChange(of: session.notice) { _, notice in
+						if scrollPolicy.following, notice != nil {
+							scrollToBottomWithoutAnimation {
+								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+							}
+						}
+					}
+					.overlay(alignment: .bottomTrailing) {
+						Group {
+							if !scrollPolicy.isNearBottom {
+								Button {
+									scrollPolicy.jumpToBottom()
+									withAnimation(.snappy(duration: 0.25)) {
+										proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+									}
+								} label: {
+									Image(systemName: "arrow.down")
+										.font(.body.weight(.semibold))
+										.frame(width: 36, height: 36)
+								}
+								.buttonStyle(.borderedProminent)
+								.buttonBorderShape(.circle)
+								.shadow(radius: 4, y: 2)
+								.padding()
+								.accessibilityLabel("Jump to bottom")
+								.transition(.scale.combined(with: .opacity))
+							}
+						}
+						.animation(.easeInOut(duration: 0.18), value: scrollPolicy.isNearBottom)
+					}
 				}
 			}
 		}
+		.background(.background, ignoresSafeAreaEdges: .all)
 		.safeAreaInset(edge: .bottom) {
 			VStack(spacing: 6) {
 				if speechReader.speakingMessageID != nil {
