@@ -143,11 +143,13 @@ describe('LiveVoiceSession', () => {
 			onToolCall,
 			connect: async (_url, _signal, headers) => {
 				expect(headers?.authorization).toBe('Bearer sk-secret')
+				expect(headers?.['OpenAI-Beta']).toBeUndefined()
 				return upstream as unknown as WebSocket
 			},
 		})
 
 		await vi.waitFor(() => expect(upstream.sent.length).toBe(1))
+		expect(JSON.parse(upstream.sent[0]!).session.type).toBe('realtime')
 		upstream.emit('message', { data: JSON.stringify({ type: 'session.created' }) })
 
 		// Trigger delegation tool call
@@ -201,5 +203,66 @@ describe('LiveVoiceSession', () => {
 		expect(session.ended).toBe(true)
 		expect(onFatalError).toHaveBeenCalledTimes(1)
 		expect(json).toContainEqual(expect.objectContaining({ type: 'error', retryable: false }))
+	})
+
+	it('connects Google Live through Cloudflare AI Gateway with gatewayToken and apiKey: null', async () => {
+		const upstream = new FakeWebSocket()
+		const { connection } = makeConnection()
+		let seenUrl = ''
+		let seenHeaders: Record<string, string> | undefined
+		const session = new LiveVoiceSession({
+			api: 'google-live',
+			model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+			speaker: 'Aoede',
+			instructions: 'Be brief.',
+			leg: {
+				kind: 'byok',
+				provider: 'google',
+				apiKey: null,
+				gatewayToken: 'cf-gw-secret',
+				baseUrl:
+					'https://gateway.ai.cloudflare.com/v1/0123456789abcdef0123456789abcdef/hare/google-ai-studio',
+			},
+			connection,
+			tools: [],
+			onToolCall: vi.fn(),
+			connect: async (url, _signal, headers) => {
+				seenUrl = url
+				seenHeaders = headers
+				return upstream as unknown as WebSocket
+			},
+		})
+
+		await vi.waitFor(() => expect(upstream.sent.length).toBe(1))
+		expect(seenUrl).toBe(
+			'https://gateway.ai.cloudflare.com/v1/0123456789abcdef0123456789abcdef/hare/google-ai-studio/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent',
+		)
+		expect(seenHeaders).toEqual({ 'cf-aig-authorization': 'Bearer cf-gw-secret' })
+		session.close()
+	})
+
+	it('sends OpenAI-Beta header and flat beta session.update only for legacy -preview models', async () => {
+		const upstream = new FakeWebSocket()
+		const { connection } = makeConnection()
+		let seenHeaders: Record<string, string> | undefined
+		const session = new LiveVoiceSession({
+			api: 'openai-realtime',
+			model: 'gpt-4o-realtime-preview',
+			speaker: 'alloy',
+			instructions: 'Legacy preview.',
+			leg: { kind: 'byok', provider: 'openai', apiKey: 'sk-preview' },
+			connection,
+			tools: [],
+			onToolCall: vi.fn(),
+			connect: async (_url, _signal, headers) => {
+				seenHeaders = headers
+				return upstream as unknown as WebSocket
+			},
+		})
+
+		await vi.waitFor(() => expect(upstream.sent.length).toBe(1))
+		expect(seenHeaders?.['OpenAI-Beta']).toBe('realtime=v1')
+		expect(JSON.parse(upstream.sent[0]!).session.modalities).toEqual(['audio', 'text'])
+		session.close()
 	})
 })

@@ -60,8 +60,15 @@ export interface OpenAIRealtimeTranscriptionConfig {
 	model?: string
 }
 
+/** Legacy `-preview` Realtime models (e.g. `gpt-4o-realtime-preview`) require the beta header and flat session schema. */
+export function isOpenAIRealtimeBetaModel(model: string): boolean {
+	return /(?:^|-)preview(?:$|-)/i.test(model)
+}
+
 /** Session configuration frame sent right after the OpenAI Realtime WebSocket connects. */
 export function openaiSessionUpdateFrame(options: {
+	/** Vendor model id without the `openai/` prefix; defaults to GA Realtime protocol unless `-preview`. */
+	model?: string
 	voice?: string
 	instructions?: string
 	tools?: readonly OpenAIRealtimeTool[]
@@ -93,16 +100,42 @@ export function openaiSessionUpdateFrame(options: {
 		options.transcriptionModel ??
 		DEFAULT_REALTIME_TRANSCRIPTION_MODEL
 
+	if (isOpenAIRealtimeBetaModel(options.model ?? '')) {
+		return JSON.stringify({
+			type: 'session.update',
+			session: {
+				modalities: ['audio', 'text'],
+				...(options.voice ? { voice: options.voice } : {}),
+				...(options.instructions ? { instructions: options.instructions } : {}),
+				input_audio_format: 'pcm16',
+				output_audio_format: 'pcm16',
+				...(transcriptionEnabled
+					? { input_audio_transcription: { model: transcriptionModel } }
+					: {}),
+				turn_detection: turnDetection,
+				...(options.tools && options.tools.length > 0 ? { tools: options.tools } : {}),
+			},
+		})
+	}
+
+	// GA OpenAI Realtime schema (`gpt-realtime`, `gpt-realtime-mini`, etc.), matching `packages/core/src/live-session.ts`.
 	return JSON.stringify({
 		type: 'session.update',
 		session: {
-			modalities: ['audio', 'text'],
-			...(options.voice ? { voice: options.voice } : {}),
+			type: 'realtime',
+			output_modalities: ['audio'],
 			...(options.instructions ? { instructions: options.instructions } : {}),
-			input_audio_format: 'pcm16',
-			output_audio_format: 'pcm16',
-			...(transcriptionEnabled ? { input_audio_transcription: { model: transcriptionModel } } : {}),
-			turn_detection: turnDetection,
+			audio: {
+				input: {
+					format: { type: 'audio/pcm', rate: 24_000 },
+					...(transcriptionEnabled ? { transcription: { model: transcriptionModel } } : {}),
+					turn_detection: turnDetection,
+				},
+				output: {
+					format: { type: 'audio/pcm', rate: 24_000 },
+					...(options.voice ? { voice: options.voice } : {}),
+				},
+			},
 			...(options.tools && options.tools.length > 0 ? { tools: options.tools } : {}),
 		},
 	})

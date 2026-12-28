@@ -2,11 +2,14 @@ import { Buffer } from 'node:buffer'
 import { describe, expect, it } from 'vitest'
 import {
 	clientTextFrame,
+	geminiLiveUrl,
 	liveSetupFrame,
 	parseLiveServerFrame,
+	sanitizeGeminiSchema,
 	toolResponseFrame,
 } from '../src/google-live-protocol'
 import {
+	isOpenAIRealtimeBetaModel,
 	openaiAudioAppendFrame,
 	openaiCancelResponseFrame,
 	openaiRealtimeUrl,
@@ -47,6 +50,56 @@ describe('google-live full-duplex protocol', () => {
 			activityHandling: 'NO_INTERRUPTION',
 		})
 		expect(parsed.setup.inputAudioTranscription).toBeUndefined()
+	})
+
+	it('sanitizes Zod v4 JSON Schema keywords in functionDeclarations and omits ?key when apiKey is null', () => {
+		const rawSchema = {
+			$schema: 'https://json-schema.org/draft/2020-12/schema',
+			type: 'object',
+			additionalProperties: false,
+			title: 'SearchInput',
+			properties: {
+				query: { type: 'string', description: 'Search query', default: 'news', format: 'uri' },
+				title: { type: ['string', 'null'], description: 'Filter by title' },
+				default: { anyOf: [{ type: 'number', minimum: 1 }, { type: 'null' }] },
+				tags: {
+					type: 'array',
+					items: { type: 'string', additionalProperties: false },
+					maxItems: 5,
+				},
+			},
+			required: ['query', 'missing_prop'],
+		}
+		expect(sanitizeGeminiSchema(rawSchema)).toEqual({
+			type: 'object',
+			properties: {
+				query: { type: 'string', description: 'Search query' },
+				title: { type: 'string', description: 'Filter by title', nullable: true },
+				default: { type: 'number', minimum: 1, nullable: true },
+				tags: { type: 'array', items: { type: 'string' }, maxItems: 5 },
+			},
+			required: ['query'],
+		})
+
+		const setup = JSON.parse(
+			liveSetupFrame({
+				model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+				tools: [{ name: 'search', description: 'Search web', parameters: rawSchema }],
+			}),
+		)
+		const serialized = JSON.stringify(setup.setup.tools)
+		expect(serialized).not.toContain('$schema')
+		expect(serialized).not.toContain('additionalProperties')
+
+		expect(
+			geminiLiveUrl({
+				apiKey: null,
+				baseUrl:
+					'https://gateway.ai.cloudflare.com/v1/0123456789abcdef0123456789abcdef/hare/google-ai-studio',
+			}),
+		).toBe(
+			'https://gateway.ai.cloudflare.com/v1/0123456789abcdef0123456789abcdef/hare/google-ai-studio/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent',
+		)
 	})
 
 	it('builds clientTextFrame and toolResponseFrame', () => {
@@ -113,9 +166,14 @@ describe('openai-live protocol', () => {
 		expect(resampled[0]).toBe(0)
 	})
 
-	it('builds session.update, audio append, text message, cancel, and tool output frames', () => {
-		const update = JSON.parse(
+	it('builds GA session.update for gpt-realtime and legacy beta session.update for -preview models', () => {
+		expect(isOpenAIRealtimeBetaModel('gpt-realtime')).toBe(false)
+		expect(isOpenAIRealtimeBetaModel('gpt-realtime-mini')).toBe(false)
+		expect(isOpenAIRealtimeBetaModel('gpt-4o-realtime-preview')).toBe(true)
+
+		const gaUpdate = JSON.parse(
 			openaiSessionUpdateFrame({
+				model: 'gpt-realtime',
 				voice: 'alloy',
 				instructions: 'Help.',
 				tools: [{ type: 'function', name: 'ping', parameters: { type: 'object' } }],
@@ -126,14 +184,43 @@ describe('openai-live protocol', () => {
 				transcription: { enabled: false },
 			}),
 		)
-		expect(update.type).toBe('session.update')
-		expect(update.session.voice).toBe('alloy')
-		expect(update.session.turn_detection).toEqual({
+		expect(gaUpdate.type).toBe('session.update')
+		expect(gaUpdate.session.type).toBe('realtime')
+		expect(gaUpdate.session.output_modalities).toEqual(['audio'])
+		expect(gaUpdate.session.modalities).toBeUndefined()
+		expect(gaUpdate.session.audio).toEqual({
+			input: {
+				format: { type: 'audio/pcm', rate: 24_000 },
+				turn_detection: {
+					type: 'semantic_vad',
+					create_response: true,
+					interrupt_response: false,
+				},
+			},
+			output: {
+				format: { type: 'audio/pcm', rate: 24_000 },
+				voice: 'alloy',
+			},
+		})
+
+		const betaUpdate = JSON.parse(
+			openaiSessionUpdateFrame({
+				model: 'gpt-4o-realtime-preview',
+				voice: 'alloy',
+				instructions: 'Help.',
+				vad: { mode: 'semantic_vad', interruptOnSpeech: false },
+				transcription: { enabled: false },
+			}),
+		)
+		expect(betaUpdate.session.modalities).toEqual(['audio', 'text'])
+		expect(betaUpdate.session.voice).toBe('alloy')
+		expect(betaUpdate.session.input_audio_format).toBe('pcm16')
+		expect(betaUpdate.session.turn_detection).toEqual({
 			type: 'semantic_vad',
 			create_response: true,
 			interrupt_response: false,
 		})
-		expect(update.session.input_audio_transcription).toBeUndefined()
+		expect(betaUpdate.session.input_audio_transcription).toBeUndefined()
 
 		const audioFrame = JSON.parse(openaiAudioAppendFrame(new Int16Array([10, 20]).buffer))
 		expect(audioFrame.type).toBe('input_audio_buffer.append')
