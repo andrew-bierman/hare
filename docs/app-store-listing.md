@@ -16,8 +16,8 @@ Character counts follow App Store Connect limits.
 | --- | --- | --- |
 | App name | `Hare` | 4 / 30 |
 | Subtitle | `Build and chat with AI agents` | 29 / 30 |
-| Promotional text | `Design agents as config: pick a template, choose a model, connect tools and MCP, and talk by chat or voice. Every turn shows its cost.` | 134 / 170 |
-| Keywords | `AI agent,builder,agents,chat,voice,MCP,automation,LLM,templates,teams,cost` | 74 / 100, comma-separated, no spaces |
+| Promotional text | `Create custom AI agents in minutes: pick a template, choose a model, connect tools and voice, and track live per-turn spend on iPhone, iPad, and Mac.` | 149 / 170 |
+| Keywords | `AI agent,assistant,agents,chat,voice,automation,workflows,templates,teams,productivity,tools` | 92 / 100, comma-separated, no spaces |
 | Primary category | `Productivity` | Secondary option: `Developer Tools` |
 | Support URL | `https://hare.biermancollective.com/support` | Public, no account required; links to GitHub issues for contact |
 | Privacy Policy URL | `https://hare.biermancollective.com/privacy` | Public, no account required |
@@ -26,30 +26,31 @@ Character counts follow App Store Connect limits.
 
 ### Description draft
 
-Hare turns an AI agent into a settings page. Pick a template, choose a model from a live catalog,
-switch on the tools you want, connect remote MCP servers, and start chatting — on iPhone, iPad and
-Mac.
+Hare makes creating a custom AI agent as simple as adjusting settings. Start from a ready-made
+template, choose your preferred AI model, turn on the tools you need, connect external apps, and
+start talking—across iPhone, iPad, Mac, and the web.
 
-Agents are config, not code: instructions, model, tools, voice and approval rules live in one
-versioned definition, and every save is a version you can go back to.
+No coding required: your agent's instructions, model, voice, tools, and approval rules live in one
+clean workspace, with full version history so you can roll back any change anytime.
 
-- **Templates.** Start from an assistant, web researcher, notes keeper, planner, support agent, MCP
-  connector or voice assistant.
-- **Live model catalog.** Models, reasoning effort and prices come from Cloudflare's catalog.
-- **Chat and voice.** Stream replies in chat or talk to an agent in a live voice call.
-- **Tools and MCP.** Built-in web search, web fetch, reminders and history search, plus remote MCP
-  servers with OAuth. Choose per tool whether the agent asks before it runs.
-- **Sub-agents and background runs.** An agent can hand work to other agents in your organization
-  and stream progress back.
-- **Memory and reminders.** Persistent agent memory and reminders that carry across sessions.
-- **Spend you can see.** Per-turn cost in chat, daily caps per agent and per organization, and an
-  append-only ledger behind it.
-- **Teams.** Organizations with Owner, Manager and Member roles, and invite links.
+- **Ready-Made Templates.** Launch a personal assistant, web researcher, notes keeper, planner,
+  support helper, or voice companion in seconds.
+- **Flexible Model Choice.** Pick from a live catalog of leading AI models with clear per-turn
+  pricing, or bring your own API keys.
+- **Chat & Live Voice Calls.** Stream answers in chat or talk naturally with your agent in a live
+  voice conversation.
+- **Tools & Connected Apps.** Enable web search, page reading, reminders, and thread search, plus
+  connect external tools with one-tap sign-in and per-tool approval controls.
+- **Background Workflows & Schedules.** Automate recurring tasks, run multi-step workflows, and let
+  agents delegate background work while streaming progress back to you.
+- **Persistent Memory.** Agents remember helpful context and reminders across every session.
+- **Transparent Spend Tracking.** See exact per-turn costs right in chat, set daily spending caps
+  per agent or team, and review full usage history.
+- **Built for Teams.** Share organizations with Owner, Manager, and Member roles and instant invite
+  links.
 
-Hare runs on Cloudflare's Agents SDK, so an idle agent costs nothing.
-
-Requires a Hare account. The hosted service is invite-only while billing is being built; ask for an
-invite or sign in with GitHub.
+Try Hare immediately with the built-in Interactive Demo—no account required. Live cloud sync
+requires a Hare account.
 
 ### Public page references
 

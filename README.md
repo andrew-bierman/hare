@@ -4,7 +4,7 @@
 
 <h1 align="center">Hare</h1>
 
-<p align="center">Build AI agents as config: models, tools, MCP, voice and sub-agents. Chat with them on the web, iPhone, iPad and Mac.</p>
+<p align="center">Create custom AI agents without writing code—choose a model, connect tools and voice, automate workflows, and chat across the web, iPhone, iPad, and Mac.</p>
 
 <p align="center">
   <a href="https://github.com/andrew-bierman/hare/actions/workflows/ci.yml"><img src="https://github.com/andrew-bierman/hare/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
