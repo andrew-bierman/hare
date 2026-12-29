@@ -14,8 +14,10 @@ struct HomeView: View {
 	@State private var showsUsage = false
 	@State private var pauseError: String?
 	@State private var pauseFeedbackCount = 0
+	@State private var refreshFeedbackCount = 0
 
 	private var canManage: Bool { model.canManageAgents }
+	private var knownAgentIDs: Set<Agent.ID> { Set(model.agents.map(\.id)) }
 
 	/// Whether to read activity at all: the first load, each org switch, and each return to the app.
 	private struct LoadKey: Hashable {
@@ -43,9 +45,13 @@ struct HomeView: View {
 		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 		.frame(maxWidth: .infinity)
 		.navigationTitle("Home")
-		.refreshable { await model.refresh() }
+		.refreshable {
+			await model.refresh()
+			refreshFeedbackCount += 1
+		}
 		.hareSensoryFeedback(.selection, trigger: model.selectedOrgID)
 		.hareSensoryFeedback(.success, trigger: pauseFeedbackCount)
+		.hareSensoryFeedback(.impact, trigger: refreshFeedbackCount)
 		.animation(HareMotion.animation(HareMotion.standard, reduceMotion: reduceMotion), value: model.agents.count)
 		.toolbar {
 			if model.orgs.count > 1 {
@@ -152,8 +158,9 @@ struct HomeView: View {
 			}
 		}
 		if let activity = model.activity {
+			let agentIDs = knownAgentIDs
 			if activity.hasRuns {
-				ActivitySections(activity: activity, selection: selection)
+				ActivitySections(activity: activity, knownAgentIDs: agentIDs, selection: selection)
 			} else {
 				Section {
 					ContentUnavailableView(
@@ -161,7 +168,7 @@ struct HomeView: View {
 						description: Text("Chat with an agent, or give it a schedule or webhook, and its runs show up here.")
 					)
 				}
-				TriggersSection(triggers: activity.triggers, selection: selection)
+				TriggersSection(triggers: activity.triggers, knownAgentIDs: agentIDs, selection: selection)
 			}
 		} else if model.activityFailure == nil, model.selectedOrgID != nil {
 			Section {
@@ -175,6 +182,7 @@ struct HomeView: View {
 			ForEach(model.agents) { agent in
 				NavigationLink(value: agent.id) {
 					AgentRow(agent: agent)
+						.equatable()
 				}
 				.agentActions(
 					agent,

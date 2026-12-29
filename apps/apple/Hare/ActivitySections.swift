@@ -7,13 +7,16 @@ import SwiftUI
 /// with nothing in it is left out.
 struct ActivitySections: View {
 	let activity: Activity
+	let knownAgentIDs: Set<Agent.ID>
 	/// The split view's selection; nil inside a navigation stack.
 	let selection: Binding<Agent.ID?>?
 
 	var body: some View {
 		Section("Running Now") {
 			ForEach(activity.live, id: \.rowID) { run in
-				AgentLink(agentID: run.agentId, selection: selection) { LiveRunRow(run: run) }
+				AgentLink(agentID: run.agentId, knownAgentIDs: knownAgentIDs, selection: selection) {
+					LiveRunRow(run: run).equatable()
+				}
 			}
 			if activity.live.isEmpty {
 				Text("Nothing is running.")
@@ -21,34 +24,38 @@ struct ActivitySections: View {
 			}
 		}
 		if activity.totals.runs > 0 {
-			Section("Last \(activity.days) Days") { TotalsRows(totals: activity.totals) }
+			Section("Last \(activity.days) Days") { TotalsRows(totals: activity.totals).equatable() }
 		}
 		if !activity.recent.isEmpty {
 			Section("Recent Runs") {
 				ForEach(activity.recent, id: \.rowID) { run in
-					AgentLink(agentID: run.agentId, selection: selection) { RecentRunRow(run: run) }
+					AgentLink(agentID: run.agentId, knownAgentIDs: knownAgentIDs, selection: selection) {
+						RecentRunRow(run: run).equatable()
+					}
 				}
 			}
 		}
 		if !activity.topAgents.isEmpty {
 			Section("Top Agents") {
 				ForEach(activity.topAgents, id: \.rowID) { agent in
-					AgentLink(agentID: agent.agentId, selection: selection) {
+					AgentLink(agentID: agent.agentId, knownAgentIDs: knownAgentIDs, selection: selection) {
 						ActivityRow(
 							title: agent.agentName, detail: ActivityFormat.detail(agent), symbol: "person.crop.circle",
-							date: agent.lastRunDate)
+							date: agent.lastRunDate
+						)
+						.equatable()
 					}
 				}
 			}
 		}
 		if !activity.tools.isEmpty {
 			Section("Tools & MCP") {
-				ForEach(activity.tools, id: \.rowID) { ToolRow(tool: $0) }
+				ForEach(activity.tools, id: \.rowID) { ToolRow(tool: $0).equatable() }
 			}
 		}
-		TriggersSection(triggers: activity.triggers, selection: selection)
+		TriggersSection(triggers: activity.triggers, knownAgentIDs: knownAgentIDs, selection: selection)
 		if activity.hasDailyTokens {
-			Section("Tokens per Day") { TokensChart(days: activity.daily) }
+			Section("Tokens per Day") { TokensChart(days: activity.daily).equatable() }
 		}
 	}
 }
@@ -56,6 +63,7 @@ struct ActivitySections: View {
 /// Schedules and webhooks. The server lists every endpoint, so a long list starts short.
 struct TriggersSection: View {
 	let triggers: [Activity.Trigger]
+	let knownAgentIDs: Set<Agent.ID>
 	let selection: Binding<Agent.ID?>?
 	@State private var showsAll = false
 
@@ -65,10 +73,12 @@ struct TriggersSection: View {
 		if !triggers.isEmpty {
 			Section("Triggers") {
 				ForEach(showsAll ? triggers : Array(triggers.prefix(Self.short)), id: \.rowID) { trigger in
-					AgentLink(agentID: trigger.agentId, selection: selection) {
+					AgentLink(agentID: trigger.agentId, knownAgentIDs: knownAgentIDs, selection: selection) {
 						ActivityRow(
 							title: trigger.agentName, detail: ActivityFormat.detail(trigger),
-							symbol: trigger.isOff ? "pause.circle" : trigger.kind.symbol, date: trigger.lastRunDate)
+							symbol: trigger.isOff ? "pause.circle" : trigger.kind.symbol, date: trigger.lastRunDate
+						)
+						.equatable()
 					}
 				}
 				if !showsAll, triggers.count > Self.short {
@@ -85,12 +95,12 @@ struct TriggersSection: View {
 /// agent isn't listed is only text.
 private struct AgentLink<Label: View>: View {
 	let agentID: Agent.ID
+	let knownAgentIDs: Set<Agent.ID>
 	let selection: Binding<Agent.ID?>?
 	@ViewBuilder let label: Label
-	@Environment(AppModel.self) private var model
 
 	var body: some View {
-		if !model.agents.contains(where: { $0.id == agentID }) {
+		if !knownAgentIDs.contains(agentID) {
 			label
 		} else if let selection {
 			Button {
@@ -106,13 +116,21 @@ private struct AgentLink<Label: View>: View {
 }
 
 /// A name over one line of detail, with an icon before and a relative time after.
-private struct ActivityRow: View {
+private struct ActivityRow: View, Equatable {
 	let title: String
 	let detail: String
 	let symbol: String
 	var tint: Color = HareColors.secondaryLabel
 	var date: Date?
 	@ScaledMetric(relativeTo: .title3) private var symbolWidth: CGFloat = 24
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.title == rhs.title
+			&& lhs.detail == rhs.detail
+			&& lhs.symbol == rhs.symbol
+			&& lhs.tint == rhs.tint
+			&& lhs.date == rhs.date
+	}
 
 	var body: some View {
 		HStack(spacing: HareSpacing.md) {
@@ -139,15 +157,21 @@ private struct ActivityRow: View {
 	}
 }
 
-private struct LiveRunRow: View {
+private struct LiveRunRow: View, Equatable {
 	let run: ActivityRun
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@ScaledMetric(relativeTo: .title3) private var symbolWidth: CGFloat = 24
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.run == rhs.run
+	}
 
 	var body: some View {
 		HStack(spacing: HareSpacing.md) {
 			Image(systemName: run.status.symbol)
 				.font(HareTypography.title3)
 				.foregroundStyle(run.status.tint)
+				.symbolEffect(.pulse, isActive: run.status == .running && !reduceMotion)
 				.frame(width: symbolWidth)
 				.accessibilityHidden(true)
 			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
@@ -170,8 +194,12 @@ private struct LiveRunRow: View {
 	}
 }
 
-private struct RecentRunRow: View {
+private struct RecentRunRow: View, Equatable {
 	let run: ActivityRun
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.run == rhs.run
+	}
 
 	var body: some View {
 		ActivityRow(
@@ -180,8 +208,12 @@ private struct RecentRunRow: View {
 	}
 }
 
-private struct TotalsRows: View {
+private struct TotalsRows: View, Equatable {
 	let totals: Activity.Totals
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.totals == rhs.totals
+	}
 
 	var body: some View {
 		LabeledContent("Runs", value: totals.runs.formatted())
@@ -198,8 +230,12 @@ private struct TotalsRows: View {
 	}
 }
 
-private struct ToolRow: View {
+private struct ToolRow: View, Equatable {
 	let tool: Activity.Tool
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.tool == rhs.tool
+	}
 
 	var body: some View {
 		LabeledContent {
@@ -214,32 +250,79 @@ private struct ToolRow: View {
 	}
 }
 
-private struct TokensChart: View {
-	private struct Bar: Identifiable {
+private struct TokensChart: View, Equatable {
+	private struct Bar: Identifiable, Equatable {
 		let id: String
 		let date: Date
 		let day: Activity.Day
 	}
 
+	private let days: [Activity.Day]
 	private let bars: [Bar]
+	@State private var selectedDate: Date?
 	@ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 160
 
 	init(days: [Activity.Day]) {
-		bars = days.compactMap { day in
+		self.days = days
+		self.bars = days.compactMap { day in
 			ActivityFormat.day(day.date).map { Bar(id: day.date, date: $0, day: day) }
 		}
 	}
 
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.days == rhs.days
+	}
+
+	private var selectedBar: Bar? {
+		guard let selectedDate else { return nil }
+		return bars.first { Calendar.current.isDate($0.date, inSameDayAs: selectedDate) }
+	}
+
 	var body: some View {
-		Chart(bars) { bar in
-			BarMark(
-				x: .value("Day", bar.date, unit: .day),
-				y: .value("Tokens", bar.day.tokens)
-			)
-			.accessibilityLabel(Text(bar.date, format: .dateTime.weekday(.wide).month(.wide).day()))
-			.accessibilityValue(
-				Text("\(ActivityFormat.compact(bar.day.tokens)) tokens, \(ActivityFormat.count(bar.day.runs, "run"))"))
+		Chart {
+			ForEach(bars) { bar in
+				BarMark(
+					x: .value("Day", bar.date, unit: .day),
+					y: .value("Tokens", bar.day.tokens)
+				)
+				.foregroundStyle(
+					selectedBar == nil || selectedBar?.id == bar.id
+						? HareColors.accent
+						: HareColors.accent.opacity(0.35)
+				)
+				.cornerRadius(4)
+				.accessibilityLabel(Text(bar.date, format: .dateTime.weekday(.wide).month(.wide).day()))
+				.accessibilityValue(
+					Text("\(ActivityFormat.compact(bar.day.tokens)) tokens, \(ActivityFormat.count(bar.day.runs, "run"))"))
+			}
+
+			if let selectedBar {
+				RuleMark(x: .value("Selected Day", selectedBar.date, unit: .day))
+					.foregroundStyle(HareColors.secondaryLabel.opacity(0.35))
+					.lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+					.annotation(
+						position: .top,
+						spacing: HareSpacing.xs,
+						overflowResolution: .init(x: .fit(to: .chart), y: .disabled)
+					) {
+						VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+							Text(selectedBar.date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+								.font(HareTypography.caption2.weight(.semibold))
+							Text(
+								"\(ActivityFormat.compact(selectedBar.day.tokens)) tokens · \(ActivityFormat.count(selectedBar.day.runs, "run"))"
+							)
+							.font(HareTypography.caption2.monospacedDigit())
+							.foregroundStyle(HareColors.secondaryLabel)
+						}
+						.padding(.horizontal, HareSpacing.sm)
+						.padding(.vertical, HareSpacing.xs)
+						.hareGlassSurface(cornerRadius: HareRadius.sm)
+						.accessibilityHidden(true)
+					}
+			}
 		}
+		.chartXSelection(value: $selectedDate)
+		.hareSensoryFeedback(.selection, trigger: selectedBar?.id)
 		.chartXAxis {
 			AxisMarks(values: .stride(by: .day)) { _ in
 				AxisValueLabel(format: Date.FormatStyle().weekday(.narrow), centered: true)
@@ -254,6 +337,7 @@ private struct TokensChart: View {
 		.frame(height: chartHeight)
 		.padding(.vertical, HareSpacing.sm)
 		.accessibilityLabel("Tokens per day")
+		.accessibilityHint("Touch and drag across bars to inspect daily tokens and runs.")
 		.accessibilityIdentifier("tokensChart")
 	}
 }

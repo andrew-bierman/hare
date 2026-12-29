@@ -8,19 +8,37 @@ struct AgentsList: View {
 	let selection: Binding<Agent.ID?>?
 	@Environment(AppModel.self) private var model
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	enum StatusFilter: String, CaseIterable, Identifiable {
+		case all = "All"
+		case active = "Active"
+		case paused = "Paused"
+		var id: String { rawValue }
+	}
+
 	@State private var query = ""
+	@State private var statusFilter: StatusFilter = .all
 	@State private var settingsAgent: Agent?
 	@State private var showsCreateAgent = false
 	@State private var pauseError: String?
 	@State private var pauseFeedbackCount = 0
 
 	private var canManage: Bool { model.canManageAgents }
+	private var hasPausedAgents: Bool { model.agents.contains { $0.status == .suspended } }
 
 	private var shown: [Agent] {
 		let query = query.trimmingCharacters(in: .whitespaces)
-		guard !query.isEmpty else { return model.agents }
-		return model.agents.filter {
-			$0.name.localizedStandardContains(query) || ($0.modelId ?? "").localizedStandardContains(query)
+		let effectiveFilter: StatusFilter = hasPausedAgents ? statusFilter : .all
+		return model.agents.filter { agent in
+			switch effectiveFilter {
+			case .all: break
+			case .active:
+				guard agent.status == .active else { return false }
+			case .paused:
+				guard agent.status == .suspended else { return false }
+			}
+			guard !query.isEmpty else { return true }
+			return agent.name.localizedStandardContains(query)
+				|| (agent.modelId ?? "").localizedStandardContains(query)
 		}
 	}
 
@@ -33,6 +51,7 @@ struct AgentsList: View {
 			.navigationTitle("Agents")
 			.hareSensoryFeedback(.success, trigger: pauseFeedbackCount)
 			.hareSensoryFeedback(.selection, trigger: selection?.wrappedValue)
+			.hareSensoryFeedback(.selection, trigger: statusFilter)
 			.animation(HareMotion.animation(HareMotion.standard, reduceMotion: reduceMotion), value: shown.count)
 			.toolbar {
 				if canManage {
@@ -72,7 +91,17 @@ struct AgentsList: View {
 						}
 					}
 				} else if shown.isEmpty {
-					ContentUnavailableView.search(text: query)
+					if statusFilter != .all, query.trimmingCharacters(in: .whitespaces).isEmpty {
+						ContentUnavailableView {
+							Label("No \(statusFilter.rawValue) Agents", systemImage: "line.3.horizontal.decrease.circle")
+						} description: {
+							Text("Change the status filter to view all agents in this organization.")
+						} actions: {
+							Button("Clear Filters") { statusFilter = .all }
+						}
+					} else {
+						ContentUnavailableView.search(text: query)
+					}
 				}
 			}
 			.task(id: model.selectedOrgID) {
@@ -102,9 +131,30 @@ struct AgentsList: View {
 	@ViewBuilder
 	private var list: some View {
 		if let selection {
-			List(selection: selection) { rows }
+			List(selection: selection) {
+				statusFilterSection
+				rows
+			}
 		} else {
-			List { rows }
+			List {
+				statusFilterSection
+				rows
+			}
+		}
+	}
+
+	@ViewBuilder
+	private var statusFilterSection: some View {
+		if hasPausedAgents {
+			Section {
+				Picker("Status", selection: $statusFilter) {
+					ForEach(StatusFilter.allCases) { filter in
+						Text(filter.rawValue).tag(filter)
+					}
+				}
+				.pickerStyle(.segmented)
+				.labelsHidden()
+			}
 		}
 	}
 
@@ -112,6 +162,7 @@ struct AgentsList: View {
 		ForEach(shown) { agent in
 			NavigationLink(value: agent.id) {
 				AgentRow(agent: agent)
+					.equatable()
 			}
 			.agentActions(
 				agent,
@@ -138,9 +189,13 @@ struct AgentsList: View {
 	}
 }
 
-struct AgentRow: View {
+struct AgentRow: View, Equatable {
 	let agent: Agent
 	@ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 24
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.agent == rhs.agent
+	}
 
 	var body: some View {
 		HStack(spacing: HareSpacing.md) {
