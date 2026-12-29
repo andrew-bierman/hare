@@ -55,6 +55,7 @@ struct ReadAloudBar: View {
 			Image(systemName: "speaker.wave.2.fill")
 				.font(HareTypography.caption)
 				.foregroundStyle(HareColors.accent)
+				.accessibilityHidden(true)
 			Text("Reading reply aloud…")
 				.font(HareTypography.caption)
 				.foregroundStyle(.secondary)
@@ -66,7 +67,7 @@ struct ReadAloudBar: View {
 		}
 		.padding(.horizontal, HareSpacing.md)
 		.padding(.vertical, HareSpacing.xs)
-		.background(.background.secondary, in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous))
+		.hareSurface(.regular, cornerRadius: HareRadius.md)
 		.overlay(
 			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
 				.strokeBorder(HareColors.separator.opacity(0.35))
@@ -87,18 +88,18 @@ struct AudioFilePlayerView: View {
 				togglePlay()
 			} label: {
 				Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
-					.font(.title3)
+					.font(HareTypography.title3)
 			}
 			.buttonStyle(.plain)
 			.accessibilityLabel(isPlaying ? "Pause audio" : "Play audio")
 			.accessibilityHint(isPlaying ? "Pauses audio playback" : "Plays the audio attachment")
 
-			VStack(alignment: .leading, spacing: 1) {
+			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 				Text(title ?? "Audio")
 					.font(HareTypography.caption.weight(.medium))
 					.lineLimit(1)
 				Text(isPlaying ? "Playing" : "Tap to play")
-					.font(.caption2)
+					.font(HareTypography.caption2)
 					.foregroundStyle(.secondary)
 			}
 
@@ -106,7 +107,7 @@ struct AudioFilePlayerView: View {
 		}
 		.padding(.horizontal, HareSpacing.sm)
 		.padding(.vertical, HareSpacing.xs)
-		.background(.background.secondary, in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous))
+		.hareSurface(.regular, cornerRadius: HareRadius.md)
 		.overlay(
 			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
 				.strokeBorder(HareColors.separator.opacity(0.35))
