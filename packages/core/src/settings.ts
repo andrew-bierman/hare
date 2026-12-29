@@ -152,10 +152,6 @@ export async function readAgentDefinition(options: {
 	if (!row.definition) {
 		throw new OperationError('NOT_FOUND', 'This agent has no active definition version.')
 	}
-	const [version] = await options.db
-		.select({ number: max(agentVersions.number) })
-		.from(agentVersions)
-		.where(eq(agentVersions.agentId, row.id))
 	const parsed = AgentDefinitionV1.parse(row.definition)
 	const definition = parsed.tracing.endpoint
 		? {
@@ -166,11 +162,18 @@ export async function readAgentDefinition(options: {
 				},
 			}
 		: parsed
+	const [[version], sent] = await Promise.all([
+		options.db
+			.select({ number: max(agentVersions.number) })
+			.from(agentVersions)
+			.where(eq(agentVersions.agentId, row.id)),
+		sentEfforts({ db: options.db }, definition),
+	])
 	return {
 		agent: { id: row.id, name: row.name, versionNumber: version?.number ?? null },
 		canEdit: AGENT_ADMIN_ROLES.includes(options.role),
 		definition,
-		sent: await sentEfforts({ db: options.db }, definition),
+		sent,
 	}
 }
 
