@@ -109,4 +109,45 @@ struct AdminParityTests {
 		let requests = await transport.requests
 		#expect(requests.map(\.httpMethod) == ["POST", "PATCH", "PATCH", "PATCH"])
 	}
+
+	@Test func adminEdgeCasesClearDailyCapOmitRefAndDecodeDrift() async throws {
+		let (client, transport) = try makeAdminClient { request in
+			switch request.url?.path {
+			case "/api/v1/admin/orgs/org_1/grant":
+				return (200, #"{"posted":true,"microUsd":5000000,"ref":"auto"}"#)
+			case "/api/v1/admin/orgs/org_1/caps":
+				return (200, #"{"ok":true,"dailyCapMicroUsd":null,"markupBps":10000}"#)
+			case "/api/v1/admin/reconcile-runs":
+				return (
+					200,
+					#"[{"id":"rec_2","windowStart":1700000000000,"windowEnd":1700003600000,"organizationId":"org_1","organizationName":"Personal","ledgerBaseMicroUsd":2000,"gatewayMicroUsd":null,"gatewayChecked":false,"balanceDriftMicroUsd":-500,"status":"drift","at":1700003600000}]"#
+				)
+			default:
+				return (404, "{}")
+			}
+		}
+
+		let grant = try await client.grantOrgCredits(orgId: "org_1", amountUsd: "5.00")
+		#expect(grant.microUsd == 5_000_000)
+
+		let caps = try await client.setOrgCaps(orgId: "org_1", dailyCapUsd: nil, markupBps: 10_000)
+		#expect(caps.dailyCapMicroUsd == nil)
+		#expect(caps.markupBps == 10_000)
+
+		let runs = try await client.adminReconcileRuns()
+		#expect(runs.first?.status == .drift)
+		#expect(runs.first?.gatewayChecked == false)
+		#expect(runs.first?.gatewayMicroUsd == nil)
+		#expect(runs.first?.balanceDriftMicroUsd == -500)
+
+		let requests = await transport.requests
+		#expect(requests.count == 3)
+		let grantBody = try JSONSerialization.jsonObject(with: requests[0].httpBody ?? Data()) as? [String: Any]
+		#expect(grantBody?["amountUsd"] as? String == "5.00")
+		#expect(grantBody?["ref"] == nil)
+
+		let capsBody = try JSONSerialization.jsonObject(with: requests[1].httpBody ?? Data()) as? [String: Any]
+		#expect(capsBody?["dailyCapUsd"] is NSNull)
+		#expect(capsBody?["markupBps"] as? Int == 10_000)
+	}
 }
