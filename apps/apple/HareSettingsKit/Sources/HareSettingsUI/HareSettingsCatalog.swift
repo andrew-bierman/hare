@@ -469,7 +469,7 @@ private struct UnknownRow: View {
 
 	var body: some View {
 		LabeledContent(ctx.label) {
-			Text("Edit on the web")
+			Text("Update app to edit")
 		}
 		.foregroundStyle(.secondary)
 	}

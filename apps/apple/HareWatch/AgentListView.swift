@@ -42,7 +42,7 @@ struct AgentListView: View {
 				} else {
 					ContentUnavailableView(
 						"No Agents", systemImage: "person.crop.circle.badge.questionmark",
-						description: Text("Agents you create on the web show up here.")
+						description: Text("Agents you create in Hare on iPhone, iPad, or Mac show up here.")
 					)
 				}
 			}
