@@ -33,7 +33,6 @@ import {
 	offeredModels,
 	getOrgProviderKey,
 	getOrgProviderKeyForRequest,
-	type Refusal,
 	type RunToolCount,
 	type SpendGateDecision,
 	startAgentRun,
@@ -66,12 +65,8 @@ import {
 	type McpServerStatus,
 	type McpElicitationMode,
 	type McpToolAnnotations,
-	type MilestoneMode,
-	type ModelProviderOptions,
-	type ModelSampling,
 	modelProviderOf,
 	type SubAgentMcpStatus,
-	type SubAgentMode,
 	mcpUrlProblem,
 	parseElicitation,
 	otlpEndpointProblem,
@@ -212,7 +207,6 @@ import {
 	byokProviderOf,
 	byokReasoningSettings,
 	isDirectByokLeg,
-	type OwnKeyLeg,
 	resolveByokLeg,
 	vendorModelId,
 } from './byok'
@@ -256,90 +250,43 @@ import {
 import { StepBoundaryFence, stepTurnKey } from './workflows/step-turns'
 import { eventInput } from './workflows/triggers'
 
-export type AgentUnavailableStatus = 'NOT_FOUND' | 'FORBIDDEN' | 'BAD_REQUEST' | 'CONFLICT'
+import {
+	AgentUnavailableError,
+	type AgentUnavailableStatus,
+	API_EVENT_CHANNEL,
+	type AgentRunOutcome,
+	RUN_STOPPED,
+	RUN_STOPPED_KEY,
+	type RunRefusal,
+	runRefusalOf,
+	SpendRefusedError,
+	turnOriginFor,
+} from './hare-chat-errors'
+import {
+	type FallbackModel,
+	formatModelChatError,
+	type ModelSpec,
+	providerOptionsForLeg,
+	withReasoningFallback,
+} from './hare-chat-model-helpers'
+import {
+	applyInlineWorkerOverrides,
+	type InlineWorkerConfig,
+	isSubAgentInput,
+	subAgentDetachedConfig,
+	type SubAgentIdentity,
+	type SubAgentInput,
+	subAgentSlug,
+} from './hare-chat-subagent-helpers'
 
-/** A turn the agent may not run: unknown agent, no saved version, or the agent or its org suspended. */
-class AgentUnavailableError extends Error {
-	override name = 'AgentUnavailableError'
-	readonly status: AgentUnavailableStatus
-	constructor(message: string, status: AgentUnavailableStatus = 'BAD_REQUEST') {
-		super(message)
-		this.status = status
-	}
-}
-
-/** The ledger refused the turn: suspended, out of credits, or a daily cap reached. The message is the notice. */
-class SpendRefusedError extends AgentUnavailableError {
-	override name = 'SpendRefusedError'
-	readonly code: Refusal['code']
-	constructor(refusal: Refusal) {
-		super(
-			refusal.message,
-			refusal.code === 'org_suspended' || refusal.code === 'agent_suspended'
-				? 'FORBIDDEN'
-				: 'BAD_REQUEST',
-		)
-		this.code = refusal.code
-	}
-}
-
-/**
- * Classifies whether a turn was started directly by a user (typed or spoken), by an API/MCP run,
- * or by a non-interactive trigger (schedule, submission, sub-agent tool call).
- */
-export function turnOriginFor(input: {
-	trigger?: string
-	channel?: string
-	voiceChannel?: string
-}): TurnOrigin {
-	if (input.channel === API_CHANNEL) {
-		return 'api'
-	}
-	if (input.channel === API_EVENT_CHANNEL) return 'event'
-	if (
-		input.trigger === 'scheduled' ||
-		input.trigger === 'submission' ||
-		input.trigger === 'agent-tool'
-	) {
-		return 'event'
-	}
-	if (input.channel && input.voiceChannel && input.channel === input.voiceChannel) {
-		return 'user'
-	}
-	return 'user'
-}
-
-/** Why an API run was refused before any model call. */
-type RunRefusal =
-	| { kind: 'refused'; code: Refusal['code']; message: string }
-	| { kind: 'unavailable'; status: AgentUnavailableStatus; message: string }
-
-/** What an API run returns over RPC. */
-type AgentRunOutcome =
-	| {
-			ok: true
-			result: {
-				requestId: string
-				status: string
-				text: string
-				outputJson: string | null
-				model: string | null
-				answeredBy: string | null
-				fallback: boolean
-				costMicroUsd: number
-			}
-	  }
-	| ({ ok: false } & RunRefusal)
-
-/** The refusal an error stands for, or undefined for an unexpected failure. */
-function runRefusalOf(error: unknown): RunRefusal | undefined {
-	if (error instanceof SpendRefusedError)
-		return { kind: 'refused', code: error.code, message: error.message }
-	if (error instanceof AgentUnavailableError)
-		return { kind: 'unavailable', status: error.status, message: error.message }
-	if (error instanceof ByokError)
-		return { kind: 'unavailable', status: 'BAD_REQUEST', message: error.message }
-	return undefined
+export type { AgentUnavailableStatus, InlineWorkerConfig, ModelSpec }
+export {
+	applyInlineWorkerOverrides,
+	formatModelChatError,
+	providerOptionsForLeg,
+	subAgentDetachedConfig,
+	turnOriginFor,
+	withReasoningFallback,
 }
 
 /** Prices, markup, and selected model for one turn, read in beforeTurn; every charge in the turn uses them. */
@@ -394,8 +341,6 @@ function voiceRate(price: Record<string, number> | undefined, kind: 'stt' | 'tts
 const REMINDER_CALLBACK = 'runReminder'
 const VOICE_CHANNEL = 'voice'
 /** An isolated run that a schedule or webhook started. A channel is stored with its turn, so recovery keeps it. */
-const API_EVENT_CHANNEL = 'api-event'
-
 const isApiChannel = (channel: string | undefined) =>
 	channel === API_CHANNEL || channel === API_EVENT_CHANNEL
 
@@ -459,66 +404,6 @@ const DEFAULTS = AgentDefinitionV1.parse({
 	instructions: '',
 })
 
-/** One model call's routing: the model, its fallback, the effort each is sent, and the gateway metadata. */
-export interface ModelSpec {
-	id: string
-	fallbackId?: string
-	efforts: Record<string, EffortSetting>
-	contextWindows?: Record<string, number | null>
-	sampling?: ModelSampling
-	providerOptions?: ModelProviderOptions
-	requestTimeoutMs: number
-	metadata: GatewayMetadata
-	eventId?: string
-	maxAttempts?: 1 | 2 | 3 | 4 | 5
-	sessionAffinity?: string
-	/** BYOK leg for the primary model, resolved fail-closed before the turn. */
-	byok?: OwnKeyLeg
-	/** BYOK leg for the fallback model, resolved fail-closed before the turn. */
-	fallbackByok?: OwnKeyLeg
-}
-
-/**
- * Vendor-matched `providerOptions` for one model leg. Only the options belonging to the leg's provider
- * family are sent, null fields are omitted, and any `cloudflare` key is stripped so definitions cannot
- * change gateway routing or metadata.
- */
-export function providerOptionsForLeg(
-	modelId: string,
-	providerOptions: ModelProviderOptions | undefined,
-): Record<string, Record<string, string | number | boolean>> | undefined {
-	if (!providerOptions) return undefined
-	const provider = modelProviderOf(modelId)
-	if (provider === 'anthropic') {
-		const thinkingBudgetTokens = providerOptions.anthropic?.thinkingBudgetTokens
-		return thinkingBudgetTokens !== null && thinkingBudgetTokens !== undefined
-			? { anthropic: { thinkingBudgetTokens } }
-			: undefined
-	}
-	if (provider === 'openai') {
-		const openai: Record<string, string | number | boolean> = {}
-		const parallelToolCalls = providerOptions.openai?.parallelToolCalls
-		if (parallelToolCalls !== null && parallelToolCalls !== undefined) {
-			openai.parallelToolCalls = parallelToolCalls
-		}
-		const textVerbosity = providerOptions.openai?.textVerbosity
-		if (textVerbosity !== null && textVerbosity !== undefined) {
-			openai.textVerbosity = textVerbosity
-		}
-		return Object.keys(openai).length > 0 ? { openai } : undefined
-	}
-	if (provider === 'google') {
-		const thinkingBudget = providerOptions.google?.thinkingBudget
-		return thinkingBudget !== null && thinkingBudget !== undefined
-			? { google: { thinkingBudget } }
-			: undefined
-	}
-	return undefined
-}
-
-type FallbackModel = ReturnType<typeof wrapLanguageModel>
-
-/** A post-turn failure the user should be able to see, not just a swallowed console warning. */
 type PostTurnErrorKind = 'compaction' | 'push' | 'hook'
 
 /** Per-session compaction control: explicit `compact()` calls run now; append-triggered auto-compaction defers. */
@@ -539,149 +424,12 @@ const COMPACTION_SUMMARY_TIMEOUT_MS = 25_000
 const POST_TURN_COMPACTION_TIMEOUT_MS = 30_000
 const POST_TURN_PUSH_TIMEOUT_MS = 10_000
 
-const STREAM_PREAMBLE_PARTS = new Set([
-	'stream-start',
-	'response-metadata',
-	'text-start',
-	'reasoning-start',
-	'reasoning-delta',
-	'reasoning-end',
-	'raw',
-])
-
-/**
- * Ends the last step's request, telling the model that its tools are gone. Without it a model still working
- * through a task calls the next tool anyway, and with no tools in the request the provider returns the call as
- * reply text (DeepSeek's `<｜DSML｜ calls>`). DeepSeek often ignores this in the system prompt, but not as the
- * last user message.
- */
 const LAST_STEP_NOTE =
 	'No more tools can run in this turn, so do not call one. Write your final reply now from the results above, in the format this conversation asks for. If something is still left to do, say what.'
 
 /** Sent when the turn's outbound subrequest budget is spent so the reserved headroom finishes the reply cleanly. */
 const BUDGET_EXHAUSTED_NOTE =
 	'This turn has reached its outbound subrequest budget (remaining headroom is reserved for your final reply). Do not call any more tools; write your final answer now from the information already gathered, and note anything left unfinished.'
-
-function isAbortError(error: unknown): boolean {
-	return error instanceof Error && error.name === 'AbortError'
-}
-
-/**
- * Wraps a primary and fallback language model so that a primary stream failing or timing out
- * after `reasoning-delta` (before any `text-delta`, `tool-input-start`, `tool-call`, or non-error
- * `finish`) still falls back cleanly instead of committing on thinking tokens alone.
- */
-export function withReasoningFallback(
-	primary: FallbackModel,
-	fallback: FallbackModel,
-): FallbackModel {
-	return {
-		specificationVersion: primary.specificationVersion,
-		provider: primary.provider,
-		modelId: primary.modelId,
-		supportedUrls: primary.supportedUrls,
-		doGenerate(options) {
-			return Promise.resolve(primary.doGenerate(options)).catch((error) => {
-				if (isAbortError(error) || options.abortSignal?.aborted) throw error
-				return fallback.doGenerate(options)
-			})
-		},
-		async doStream(options) {
-			let result: Awaited<ReturnType<FallbackModel['doStream']>>
-			try {
-				result = await primary.doStream(options)
-			} catch (error) {
-				if (isAbortError(error) || options.abortSignal?.aborted) throw error
-				return await fallback.doStream(options)
-			}
-			const reader = result.stream.getReader()
-			const preamble: unknown[] = []
-			let committed = false
-			try {
-				for (;;) {
-					const { done, value } = await reader.read()
-					if (done) {
-						committed = true
-						break
-					}
-					if (value.type === 'error') {
-						break
-					}
-					if (
-						value.type === 'finish' &&
-						(typeof value.finishReason === 'string'
-							? value.finishReason === 'error'
-							: value.finishReason.unified === 'error')
-					) {
-						break
-					}
-					preamble.push(value)
-					if (!STREAM_PREAMBLE_PARTS.has(value.type)) {
-						committed = true
-						break
-					}
-				}
-			} catch (error) {
-				if (isAbortError(error) || options.abortSignal?.aborted) {
-					await reader.cancel().catch(() => void 0)
-					throw error
-				}
-			}
-			if (!committed) {
-				await reader.cancel().catch(() => void 0)
-				if (options.abortSignal?.aborted) {
-					throw options.abortSignal.reason ?? new DOMException('Aborted', 'AbortError')
-				}
-				return await fallback.doStream(options)
-			}
-			return {
-				...result,
-				stream: new ReadableStream({
-					start(controller) {
-						for (const part of preamble) controller.enqueue(part as never)
-					},
-					async pull(controller) {
-						const { done, value } = await reader.read()
-						if (done) controller.close()
-						else controller.enqueue(value)
-					},
-					cancel(reason) {
-						return reader.cancel(reason)
-					},
-				}),
-			}
-		},
-	}
-}
-
-/** Formats timeout, rate-limit, and upstream gateway errors clearly while preserving other errors. */
-export function formatModelChatError(error: unknown): unknown {
-	if (error instanceof SpendRefusedError || error instanceof AgentUnavailableError) return error
-	const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
-	if (!message) return error
-	if (/cf-aig-request-timeout|\b408\b|\b504\b|timed?\s*out|gateway timeout/i.test(message)) {
-		return message.startsWith('The model timed out')
-			? error
-			: new Error(
-					`The model timed out before answering (${message}). Try again or increase the request timeout.`,
-				)
-	}
-	if (/\b429\b|rate.?limit|too many requests/i.test(message)) {
-		return message.startsWith('The model provider rate-limited')
-			? error
-			: new Error(
-					`The model provider rate-limited this request (${message}). Try again in a moment.`,
-				)
-	}
-	if (
-		/\b50[023]\b|bad gateway|service unavailable|ai gateway|upstream|provider.?error/i.test(message)
-	) {
-		return message.startsWith('The model provider returned an error')
-			? error
-			: new Error(`The model provider returned an error (${message}). Try again in a moment.`)
-	}
-	return error
-}
 
 interface Loaded {
 	row: AgentTurnRow & { versionId: string; versionNumber: number }
@@ -690,129 +438,6 @@ interface Loaded {
 	efforts: Record<string, EffortSetting>
 	/** Context windows from `model_catalog` for clamping `maxOutputTokens` per leg. */
 	contextWindows: Record<string, number | null>
-}
-
-export interface InlineWorkerConfig {
-	name: string
-	instructions: string
-	modelId?: string
-	toolsAllowlist: string[]
-}
-
-/** Applies inline worker overrides (instructions, model, least-privilege tools, depth-1 isolation). */
-export function applyInlineWorkerOverrides(
-	def: AgentDefinition,
-	worker: InlineWorkerConfig,
-): AgentDefinition {
-	const allow = new Set(worker.toolsAllowlist)
-	return {
-		...def,
-		instructions: worker.instructions,
-		model: {
-			...def.model,
-			...(worker.modelId ? { id: worker.modelId as AgentDefinition['model']['id'] } : {}),
-		},
-		memory: {
-			...def.memory,
-			enabled: false,
-		},
-		tools: {
-			...def.tools,
-			toolSearch: allow.has('toolSearch'),
-			webSearch: allow.has('webSearch'),
-			webFetch: allow.has('webFetch'),
-			reminders: allow.has('reminders'),
-			historySearch: allow.has('historySearch'),
-			workspace: allow.has('workspace'),
-			codeExecution: allow.has('codeExecution'),
-			browser: allow.has('browser'),
-		},
-		subAgents: {
-			...def.subAgents,
-			agents: [],
-			workers: [],
-		},
-	}
-}
-
-/** Trusted identity persisted inside a sub-agent child facet's own SQLite table. */
-interface SubAgentIdentity {
-	subAgentId: string
-	parentAgentId: string
-	userId: string
-	orgId: string
-	inlineWorker?: InlineWorkerConfig
-}
-
-/** Envelope sent from parent to child on `runAgentTool`; never part of the model's `inputSchema`. */
-interface SubAgentInput {
-	__hareSubAgent: true
-	task: string
-	subAgentId: string
-	parentAgentId: string
-	userId: string
-	orgId: string
-	inlineWorker?: InlineWorkerConfig
-}
-
-function isSubAgentInput(value: unknown): value is SubAgentInput {
-	if (!value || typeof value !== 'object') return false
-	const v = value as Record<string, unknown>
-	return (
-		v.__hareSubAgent === true &&
-		typeof v.task === 'string' &&
-		typeof v.subAgentId === 'string' &&
-		typeof v.parentAgentId === 'string' &&
-		typeof v.userId === 'string' &&
-		typeof v.orgId === 'string'
-	)
-}
-
-function subAgentSlug(name: string, fallback: string) {
-	const slug = name
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '_')
-		.replace(/^_+|_+$/g, '')
-		.slice(0, 40)
-	return slug || fallback.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 24)
-}
-
-/**
- * Detached config for a background sub-agent. `onMilestones` is sent only when the entry opts in
- * (background mode and non-empty names); wait entries and empty names omit the field entirely.
- */
-export function subAgentDetachedConfig(
-	def: AgentDefinition,
-	entry: {
-		mode: SubAgentMode
-		milestones?: { names: string[]; mode?: MilestoneMode }
-	},
-): {
-	notify: true
-	maxBudgetMs: number
-	noProgressBudgetMs: number
-	onMilestones?: { names: string[]; mode: MilestoneMode }
-} {
-	const names = entry.milestones?.names
-	const onMilestones =
-		entry.mode === 'background' && names && names.length > 0
-			? { names, mode: entry.milestones?.mode ?? 'narrate' }
-			: undefined
-	return {
-		notify: true,
-		maxBudgetMs: def.subAgents.maxBudgetMs,
-		noProgressBudgetMs: def.subAgents.noProgressBudgetMs,
-		...(onMilestones && { onMilestones }),
-	}
-}
-
-/** Set in an isolated run's instance once the run is stopped. */
-const RUN_STOPPED_KEY = 'hare:run-stopped'
-const RUN_STOPPED: AgentRunOutcome = {
-	ok: false,
-	kind: 'unavailable',
-	status: 'BAD_REQUEST',
-	message: 'This run was stopped.',
 }
 
 const VoiceThink = withVoice(Think)
