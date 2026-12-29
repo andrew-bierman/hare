@@ -1,4 +1,6 @@
+import { connectInstanceName } from '@hare/data/connect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { workflowRpc } from '../src/workflows/rpc'
 
 const { createDbMock, loadAgentTurnMock } = vi.hoisted(() => ({
 	createDbMock: vi.fn(() => ({})),
@@ -9,9 +11,6 @@ vi.mock('@hare/data', () => ({
 	createDb: createDbMock,
 	loadAgentTurn: loadAgentTurnMock,
 }))
-
-import { connectInstanceName } from '@hare/data/connect'
-import { workflowRpc } from '../src/workflows/rpc'
 
 function makeEnv() {
 	const member = {
