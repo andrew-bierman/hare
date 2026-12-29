@@ -4,7 +4,7 @@ import { env } from 'cloudflare:workers'
 import { createDb } from '@hare/data'
 import { member, organization, user } from '@hare/data/auth-schema'
 import { agents, agentVersions, modelCatalog } from '@hare/data/schema'
-import { buildDefaultDefinition } from '@hare/definition'
+import { parseDefinition } from '@hare/definition'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { createApi } from '../src'
@@ -76,15 +76,10 @@ async function seedOrg(role: 'owner' | 'admin' | 'member') {
 		.insert(member)
 		.values({ id: `m-${id}`, organizationId: orgId, userId, role, createdAt: now })
 
-	const def = buildDefaultDefinition({
+	const def = parseDefinition({
 		name: 'Portable Bot',
+		instructions: 'Run.',
 		model: { id: 'anthropic/claude-sonnet-4-5', fallbackId: 'openai/gpt-4o-mini' },
-		voice: {
-			mode: 'tts_stt',
-			tts: { model: 'openai/tts-1', speaker: 'alloy' },
-			stt: { model: 'openai/whisper-1' },
-			live: { model: 'google/gemini-live' },
-		},
 	})
 
 	await db.insert(agents).values({
