@@ -31,8 +31,8 @@ import {
 	markupBps,
 	memberRoleForOrg,
 	offeredModels,
-	getOrgProviderKey,
 	getOrgProviderKeyForRequest,
+	getOrgProviderKeysForRequest,
 	type RunToolCount,
 	type SpendGateDecision,
 	startAgentRun,
@@ -937,22 +937,36 @@ export class HareChat extends VoiceThink<Env> {
 		orgId: string,
 		modelIds: readonly string[],
 	): Promise<Map<string, ByokLeg>> {
-		const db = createDb(this.env.DB)
 		const resolved = new Map<string, ByokLeg>()
-		for (const id of modelIds) {
-			const provider = byokProviderOf(id)
+		const providersByModel = modelIds.map((id) => [id, byokProviderOf(id)] as const)
+		const uniqueProviders = [
+			...new Set(
+				providersByModel
+					.map(([, provider]) => provider)
+					.filter((provider): provider is NonNullable<typeof provider> => provider !== null),
+			),
+		]
+		const keyStates =
+			uniqueProviders.length > 0
+				? await getOrgProviderKeysForRequest(createDb(this.env.DB), {
+						organizationId: orgId,
+						providers: uniqueProviders,
+						kek: this.env.BYOK_KEK ?? this.env.WEBHOOK_KEK ?? '',
+					})
+				: null
+		for (const [id, provider] of providersByModel) {
 			if (!provider) {
 				resolved.set(id, { kind: 'credits' })
 				this.#byokCache.set(id, { kind: 'credits' })
 				continue
 			}
-			const stored = await getOrgProviderKey(db, { organizationId: orgId, provider })
-			if (!stored) {
+			const state = keyStates?.get(provider)
+			if (!state || state.status === 'missing') {
 				resolved.set(id, { kind: 'credits' })
 				this.#byokCache.set(id, { kind: 'credits' })
 				continue
 			}
-			const leg = await this.#byokLeg(orgId, id)
+			const leg = await resolveByokLeg(id, () => Promise.resolve(state))
 			resolved.set(id, leg)
 			this.#byokCache.set(id, leg)
 		}
@@ -1636,22 +1650,24 @@ export class HareChat extends VoiceThink<Env> {
 		const { pendingMicroUsd = 0, unbilled = false } = options
 		const db = createDb(this.env.DB)
 		const mode = parseHareMode(this.env.HARE_MODE)
-		const selfDecision = await evaluateSpendGate(db, {
-			pendingMicroUsd,
-			unbilled,
-			orgId: loaded.row.organizationId,
-			agentId: loaded.row.agentId,
-			// The definition allows any decimal; round to the nearest micro-USD rather than refuse every turn.
-			agentCapMicroUsd: estimateToMicroUsd(loaded.def.limits.dailyCapUsd),
-			capMode: loaded.def.limits.capMode,
-			eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(loaded.def.limits)),
-			origin,
-			mode,
-		})
-		if (selfDecision.action === 'refuse') return selfDecision
 		const sub = this.#readSubAgentIdentity()
+		const [selfDecision, parent] = await Promise.all([
+			evaluateSpendGate(db, {
+				pendingMicroUsd,
+				unbilled,
+				orgId: loaded.row.organizationId,
+				agentId: loaded.row.agentId,
+				// The definition allows any decimal; round to the nearest micro-USD rather than refuse every turn.
+				agentCapMicroUsd: estimateToMicroUsd(loaded.def.limits.dailyCapUsd),
+				capMode: loaded.def.limits.capMode,
+				eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(loaded.def.limits)),
+				origin,
+				mode,
+			}),
+			sub ? loadAgentTurn(db, sub.parentAgentId) : Promise.resolve(null),
+		])
+		if (selfDecision.action === 'refuse') return selfDecision
 		if (!sub) return selfDecision
-		const parent = await loadAgentTurn(db, sub.parentAgentId)
 		if (!parent || parent.blocked || !parent.versionId) {
 			return {
 				action: 'refuse',

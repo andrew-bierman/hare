@@ -328,12 +328,39 @@ export async function evaluateSpendGate(
 	if (agent?.status === 'suspended') return refuse('agent_suspended')
 	if (input.unbilled) return { action: 'allow', downgraded: false }
 	if (mode !== 'self' && (!org || org.balanceMicroUsd - pending <= 0)) return refuse('no_balance')
+	const needOrgSpent = Boolean(org && org.dailyCapMicroUsd !== null)
+	const needAgentSpent =
+		capMode === 'soft_events'
+			? origin !== 'user' && (eventCeilingMicroUsd !== null || agentCapMicroUsd !== null)
+			: agentCapMicroUsd !== null
+	if (!needOrgSpent && !needAgentSpent) return { action: 'allow', downgraded: false }
 	const timeZone = org && isTimeZone(org.timezone) ? org.timezone : 'UTC'
 	const since = dayStart(now, timeZone)
-	const [orgSpent, agentSpent] = await Promise.all([
-		spentSince(db, { orgId, since }),
-		spentSince(db, { orgId, agentId, since }),
-	])
+	let orgSpent = 0
+	let agentSpent = 0
+	if (needOrgSpent && needAgentSpent) {
+		const [row] = await db
+			.select({
+				orgSpent: sum(ledgerEntries.microUsd),
+				agentSpent: sql<
+					string | number | null
+				>`sum(case when ${ledgerEntries.agentId} = ${agentId} or ${ledgerEntries.parentAgentId} = ${agentId} then ${ledgerEntries.microUsd} else 0 end)`,
+			})
+			.from(ledgerEntries)
+			.where(
+				and(
+					eq(ledgerEntries.organizationId, orgId),
+					eq(ledgerEntries.kind, 'charge'),
+					gte(ledgerEntries.at, new Date(since)),
+				),
+			)
+		orgSpent = -Number(row?.orgSpent ?? 0)
+		agentSpent = -Number(row?.agentSpent ?? 0)
+	} else if (needOrgSpent) {
+		orgSpent = await spentSince(db, { orgId, since })
+	} else {
+		agentSpent = await spentSince(db, { orgId, agentId, since })
+	}
 	if (org && org.dailyCapMicroUsd !== null && orgSpent + pending >= org.dailyCapMicroUsd)
 		return refuse('org_cap')
 	const totalAgent = agentSpent + pending

@@ -554,4 +554,59 @@ describe('properties (fast-check)', () => {
 			refusal: { code: 'agent_suspended' },
 		})
 	})
+
+	it('evaluates org cap and agent cap (including parentAgentId rollup) in a single query when both apply', async () => {
+		const o = await newOrg(1_000_000)
+		const childId = `agent-${crypto.randomUUID()}`
+		const otherId = `agent-${crypto.randomUUID()}`
+		await db.insert(agents).values([
+			{ id: childId, organizationId: o.orgId, name: 'Child', templateId: 'assistant' },
+			{ id: otherId, organizationId: o.orgId, name: 'Other', templateId: 'assistant' },
+		])
+		await setCaps(db, { orgId: o.orgId, dailyCapMicroUsd: 1_000 })
+
+		// Sub-agent charge rolls up to parent (400) + unrelated agent charge (400) = 800 org total.
+		await charge(db, {
+			orgId: o.orgId,
+			agentId: childId,
+			parentAgentId: o.agentId,
+			ref: `${o.orgId}:combo-sub:tokens`,
+			chargeMicroUsd: 400,
+			baseMicroUsd: 400,
+			meter: 'tokens',
+		})
+		await charge(db, {
+			orgId: o.orgId,
+			agentId: otherId,
+			ref: `${o.orgId}:combo-other:tokens`,
+			chargeMicroUsd: 400,
+			baseMicroUsd: 400,
+			meter: 'tokens',
+		})
+
+		// Below both org cap (1000) and parent agent cap (500) -> allowed.
+		expect(
+			await evaluateSpendGate(db, { orgId: o.orgId, agentId: o.agentId, agentCapMicroUsd: 500 }),
+		).toEqual({ action: 'allow', downgraded: false })
+
+		// Pending 100 crosses parent agent cap (400 + 100 >= 500) before org cap (800 + 100 < 1000).
+		expect(
+			await evaluateSpendGate(db, {
+				orgId: o.orgId,
+				agentId: o.agentId,
+				agentCapMicroUsd: 500,
+				pendingMicroUsd: 100,
+			}),
+		).toMatchObject({ action: 'refuse', refusal: { code: 'agent_cap' } })
+
+		// Pending 200 crosses org cap (800 + 200 >= 1000) even with generous agent cap (900).
+		expect(
+			await evaluateSpendGate(db, {
+				orgId: o.orgId,
+				agentId: o.agentId,
+				agentCapMicroUsd: 900,
+				pendingMicroUsd: 200,
+			}),
+		).toMatchObject({ action: 'refuse', refusal: { code: 'org_cap' } })
+	})
 })

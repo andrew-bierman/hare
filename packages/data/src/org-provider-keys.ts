@@ -2,7 +2,7 @@
 // key per org + provider, plaintext never stored or returned. List/get return masked metadata only
 // (`last4` + status); decryption happens only in `getOrgProviderKeyForRequest` / `resolveByokKey`
 // (runtime, for `vendorKey: "request"`) and `testOrgProviderKey` (validate, then discard).
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import type { Db } from './index'
 import { orgProviderKeys } from './schema'
 
@@ -443,6 +443,24 @@ export type ByokKeyResolution =
 	| ({ status: 'ok'; gatewayId: string | null; baseUrl: string | null } & ByokCredential)
 	| { status: 'missing' | 'revoked' | 'invalid' }
 
+async function resolveRowForRequest(
+	row: typeof orgProviderKeys.$inferSelect | null | undefined,
+	organizationId: string,
+	provider: string,
+	kek: string,
+): Promise<ByokKeyResolution> {
+	if (!row) return { status: 'missing' }
+	if (row.status === 'revoked') return { status: 'revoked' }
+	try {
+		const credential = unpackCredential(
+			await decryptKey(kek, row.ciphertext, row.iv, byokKeyAad(organizationId, provider)),
+		)
+		return { status: 'ok', ...credential, gatewayId: row.gatewayId, baseUrl: row.baseUrl }
+	} catch {
+		return { status: 'invalid' }
+	}
+}
+
 /**
  * Resolves the org's key for one request (`vendorKey: "request"`). Fail-closed: returns a
  * non-`ok` status when the key is missing, revoked, or undecryptable (wrong KEK / tampered /
@@ -454,21 +472,60 @@ export async function getOrgProviderKeyForRequest(
 ): Promise<ByokKeyResolution> {
 	const provider = assertProvider(options.provider)
 	const row = await findRow(db, options.organizationId, provider)
-	if (!row) return { status: 'missing' }
-	if (row.status === 'revoked') return { status: 'revoked' }
-	try {
-		const credential = unpackCredential(
-			await decryptKey(
-				options.kek,
-				row.ciphertext,
-				row.iv,
-				byokKeyAad(options.organizationId, provider),
-			),
-		)
-		return { status: 'ok', ...credential, gatewayId: row.gatewayId, baseUrl: row.baseUrl }
-	} catch {
-		return { status: 'invalid' }
+	return resolveRowForRequest(row, options.organizationId, provider, options.kek)
+}
+
+const BYOK_LOOKUP_CHUNK = 90
+
+/**
+ * Batch-resolves the org's keys for `providers` in minimal D1 round-trips and decrypts them
+ * concurrently, keyed by normalized provider name. Fail-closed per provider.
+ */
+export async function getOrgProviderKeysForRequest(
+	db: Db,
+	options: { organizationId: string; providers: readonly string[]; kek: string },
+): Promise<Map<string, ByokKeyResolution>> {
+	const uniqueProviders = [...new Set(options.providers.map((p) => assertProvider(p)))]
+	const resolved = new Map<string, ByokKeyResolution>()
+	if (uniqueProviders.length === 0) return resolved
+
+	const chunks: string[][] = []
+	for (let i = 0; i < uniqueProviders.length; i += BYOK_LOOKUP_CHUNK) {
+		chunks.push(uniqueProviders.slice(i, i + BYOK_LOOKUP_CHUNK))
 	}
+	const rowsByProvider = new Map<string, typeof orgProviderKeys.$inferSelect>()
+	const chunkResults = await Promise.all(
+		chunks.map((chunk) =>
+			db
+				.select()
+				.from(orgProviderKeys)
+				.where(
+					and(
+						eq(orgProviderKeys.organizationId, options.organizationId),
+						inArray(orgProviderKeys.provider, chunk),
+					),
+				),
+		),
+	)
+	for (const rows of chunkResults) {
+		for (const row of rows) rowsByProvider.set(row.provider, row)
+	}
+	const entries = await Promise.all(
+		uniqueProviders.map(
+			async (provider) =>
+				[
+					provider,
+					await resolveRowForRequest(
+						rowsByProvider.get(provider),
+						options.organizationId,
+						provider,
+						options.kek,
+					),
+				] as const,
+		),
+	)
+	for (const [provider, state] of entries) resolved.set(provider, state)
+	return resolved
 }
 
 /** Error thrown by `resolveByokKey`; `code` distinguishes missing / revoked / invalid. */
