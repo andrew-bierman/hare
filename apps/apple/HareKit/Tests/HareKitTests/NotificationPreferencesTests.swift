@@ -231,4 +231,21 @@ struct NotificationPreferencesTests {
 		#expect(removed.deleted)
 		#expect(try await client.pushDevices().isEmpty)
 	}
+
+	@Test func pushDevicePlatformMetadataAndShortToken() {
+		let platforms: [PushDevicePlatform] = [.ios, .ipados, .macos, .watchos, .tvos]
+		#expect(Set(platforms.map(\.displayName)).count == platforms.count)
+		#expect(Set(platforms.map(\.systemImage)).count == platforms.count)
+
+		let device = PushDevice(
+			id: "pd_1",
+			token: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
+			platform: .ios,
+			createdAt: "2026-12-28T00:00:00.000Z",
+			updatedAt: "2026-12-28T00:00:00.000Z"
+		)
+		#expect(device.shortToken.count < device.token.count)
+		#expect(device.shortToken.hasPrefix("abcdef"))
+		#expect(device.shortToken.hasSuffix("7890"))
+	}
 }
