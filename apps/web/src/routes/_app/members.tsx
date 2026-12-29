@@ -1,8 +1,8 @@
 import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { CopyIcon, LinkIcon, Trash2Icon, UserIcon } from 'lucide-react'
-import { useState } from 'react'
+import { CopyIcon, LinkIcon, SearchIcon, Trash2Icon, UserIcon } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { LoadError } from '@/components/load-error'
 import { LocalDateTime } from '@/components/local-time'
@@ -54,7 +54,21 @@ function MembersPage() {
 	const list = useQuery(query)
 	const { data, isPending, isError } = list
 	const liveMembers = useMembersLive(orgId)
-	const members = liveMembers.data ?? data?.members ?? []
+	const members = useMemo(
+		() => liveMembers.data ?? data?.members ?? [],
+		[liveMembers.data, data?.members],
+	)
+	const [memberSearch, setMemberSearch] = useState('')
+	const filteredMembers = useMemo(() => {
+		const q = memberSearch.trim().toLowerCase()
+		if (!q) return members
+		return members.filter(
+			(m) =>
+				m.name.toLowerCase().includes(q) ||
+				m.email.toLowerCase().includes(q) ||
+				roleLabel(m.role).toLowerCase().includes(q),
+		)
+	}, [members, memberSearch])
 	const canManage = data ? AGENT_ADMIN_ROLES.includes(data.role) : false
 
 	/** The invite whose link the browser would not copy, shown to copy by hand. */
@@ -117,39 +131,60 @@ function MembersPage() {
 				) : (
 					<>
 						<div className="flex flex-col gap-3">
-							<h2 className="text-sm font-medium text-muted-foreground">Members</h2>
-							<ItemGroup>
-								{members.map((m) => (
-									<Item key={m.id} variant="outline">
-										<ItemMedia>
-											<Avatar className="size-8">
-												<AvatarImage src={m.image ?? undefined} alt={m.name} />
-												<AvatarFallback>
-													<UserIcon className="size-4" />
-												</AvatarFallback>
-											</Avatar>
-										</ItemMedia>
-										<ItemContent>
-											<ItemTitle>{m.name}</ItemTitle>
-											<ItemDescription>{m.email}</ItemDescription>
-										</ItemContent>
-										<ItemActions>
-											<Badge variant={m.role === 'member' ? 'secondary' : 'default'}>
-												{roleLabel(m.role)}
-											</Badge>
-											<MemberMenu
-												orgId={orgId}
-												member={m}
-												actions={memberActions({
-													viewer: { userId: session.user.id, role: data.role },
-													member: m,
-													members,
-												})}
-											/>
-										</ItemActions>
-									</Item>
-								))}
-							</ItemGroup>
+							<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+								<h2 className="text-sm font-medium text-muted-foreground">Members</h2>
+								{members.length > 1 && (
+									<div className="relative max-w-xs flex-1">
+										<SearchIcon
+											aria-hidden="true"
+											className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+										/>
+										<Input
+											value={memberSearch}
+											onChange={(e) => setMemberSearch(e.target.value)}
+											placeholder="Filter members by name, email, or role…"
+											aria-label="Filter members"
+											className="pl-8"
+										/>
+									</div>
+								)}
+							</div>
+							{filteredMembers.length === 0 ? (
+								<p className="text-sm text-muted-foreground">No members match this filter.</p>
+							) : (
+								<ItemGroup>
+									{filteredMembers.map((m) => (
+										<Item key={m.id} variant="outline">
+											<ItemMedia>
+												<Avatar className="size-8">
+													<AvatarImage src={m.image ?? undefined} alt={m.name} />
+													<AvatarFallback>
+														<UserIcon className="size-4" />
+													</AvatarFallback>
+												</Avatar>
+											</ItemMedia>
+											<ItemContent>
+												<ItemTitle>{m.name}</ItemTitle>
+												<ItemDescription>{m.email}</ItemDescription>
+											</ItemContent>
+											<ItemActions>
+												<Badge variant={m.role === 'member' ? 'secondary' : 'default'}>
+													{roleLabel(m.role)}
+												</Badge>
+												<MemberMenu
+													orgId={orgId}
+													member={m}
+													actions={memberActions({
+														viewer: { userId: session.user.id, role: data.role },
+														member: m,
+														members,
+													})}
+												/>
+											</ItemActions>
+										</Item>
+									))}
+								</ItemGroup>
+							)}
 						</div>
 
 						{canManage || data.invitations.length > 0 ? (
