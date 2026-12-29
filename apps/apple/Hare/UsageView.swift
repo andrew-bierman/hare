@@ -118,8 +118,8 @@ struct UsageView: View {
 			refreshFeedbackCount += 1
 		}
 		.hareSensoryFeedback(.impact, trigger: refreshFeedbackCount)
-		.hareSensoryFeedback(.success, trigger: feedbackMessage)
-		.hareSensoryFeedback(.error, trigger: actionError)
+		.sensoryFeedback(trigger: feedbackMessage) { _, message in message == nil ? nil : .success }
+		.sensoryFeedback(trigger: actionError) { _, message in message == nil ? nil : .error }
 		.task(id: model.selectedOrgID) {
 			await load()
 		}
