@@ -13,7 +13,6 @@ import {
 	useState,
 } from 'react'
 import type { BundledLanguage, BundledTheme, HighlighterGeneric, ThemedToken } from 'shiki'
-import { createHighlighter } from 'shiki'
 import { Button } from '@/components/ui/button'
 import {
 	Select,
@@ -122,39 +121,83 @@ const CodeBlockContext = createContext<CodeBlockContextType>({
 	code: '',
 })
 
-// Highlighter cache (singleton per language)
-const highlighterCache = new Map<
-	string,
-	Promise<HighlighterGeneric<BundledLanguage, BundledTheme>>
->()
+// Shared Shiki highlighter singleton (lazy-loaded on first highlight request)
+let sharedHighlighterPromise: Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> | null =
+	null
+const languageLoadCache = new Map<string, Promise<boolean>>()
 
-// Token cache
+const MAX_TOKEN_CACHE_ENTRIES = 200
+// Bounded LRU token cache (Map preserves insertion order; delete+set promotes on hit)
 const tokensCache = new Map<string, TokenizedCode>()
 
 // Subscribers for async token updates
 const subscribers = new Map<string, Set<(result: TokenizedCode) => void>>()
 
-const getTokensCacheKey = (code: string, language: BundledLanguage) => {
-	const start = code.slice(0, 100)
-	const end = code.length > 100 ? code.slice(-100) : ''
-	return `${language}:${code.length}:${start}:${end}`
+const fnv1aHash = (input: string): string => {
+	let hash = 0x811c9dc5
+	for (let i = 0; i < input.length; i += 1) {
+		hash ^= input.charCodeAt(i)
+		hash = Math.imul(hash, 0x01000193)
+	}
+	return (hash >>> 0).toString(36)
 }
 
-const getHighlighter = (
-	language: BundledLanguage,
-): Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> => {
-	const cached = highlighterCache.get(language)
-	if (cached) {
-		return cached
+const getTokensCacheKey = (code: string, language: BundledLanguage) =>
+	code.length <= 2048
+		? `${language}:${code.length}:${code}`
+		: `${language}:${code.length}:${fnv1aHash(code)}:${code.slice(0, 64)}:${code.slice(-64)}`
+
+const setCachedTokens = (key: string, value: TokenizedCode) => {
+	if (tokensCache.has(key)) {
+		tokensCache.delete(key)
+	} else if (tokensCache.size >= MAX_TOKEN_CACHE_ENTRIES) {
+		const oldestKey = tokensCache.keys().next().value
+		if (oldestKey !== undefined) {
+			tokensCache.delete(oldestKey)
+		}
 	}
+	tokensCache.set(key, value)
+}
 
-	const highlighterPromise = createHighlighter({
-		langs: [language],
-		themes: ['github-light', 'github-dark'],
-	})
+export const getCachedTokens = (code: string, language: BundledLanguage): TokenizedCode | null => {
+	const key = getTokensCacheKey(code, language)
+	const cached = tokensCache.get(key)
+	if (!cached) return null
+	// Promote on LRU hit
+	tokensCache.delete(key)
+	tokensCache.set(key, cached)
+	return cached
+}
 
-	highlighterCache.set(language, highlighterPromise)
-	return highlighterPromise
+const getSharedHighlighter = (): Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> => {
+	if (!sharedHighlighterPromise) {
+		sharedHighlighterPromise = import('shiki').then(({ createHighlighter }) =>
+			createHighlighter({
+				langs: ['text'],
+				themes: ['github-light', 'github-dark'],
+			}),
+		)
+	}
+	return sharedHighlighterPromise
+}
+
+const ensureLanguageLoaded = (
+	highlighter: HighlighterGeneric<BundledLanguage, BundledTheme>,
+	language: BundledLanguage,
+): Promise<boolean> => {
+	if (highlighter.getLoadedLanguages().includes(language)) {
+		return Promise.resolve(true)
+	}
+	const inflight = languageLoadCache.get(language)
+	if (inflight) {
+		return inflight
+	}
+	const loadPromise = highlighter
+		.loadLanguage(language)
+		.then(() => true)
+		.catch(() => false)
+	languageLoadCache.set(language, loadPromise)
+	return loadPromise
 }
 
 // Create raw tokens for immediate display while highlighting loads
@@ -183,7 +226,7 @@ export const highlightCode = (
 	const tokensCacheKey = getTokensCacheKey(code, language)
 
 	// Return cached result if available
-	const cached = tokensCache.get(tokensCacheKey)
+	const cached = getCachedTokens(code, language)
 	if (cached) {
 		return cached
 	}
@@ -196,12 +239,12 @@ export const highlightCode = (
 		subscribers.get(tokensCacheKey)?.add(callback)
 	}
 
-	// Start highlighting in background - fire-and-forget async pattern
-	getHighlighter(language)
+	// Start highlighting in background using the shared lazy-loaded Shiki singleton
+	getSharedHighlighter()
 		// oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-then)
-		.then((highlighter) => {
-			const availableLangs = highlighter.getLoadedLanguages()
-			const langToUse = availableLangs.includes(language) ? language : 'text'
+		.then(async (highlighter) => {
+			const loaded = await ensureLanguageLoaded(highlighter, language)
+			const langToUse = loaded ? language : 'text'
 
 			const result = highlighter.codeToTokens(code, {
 				lang: langToUse,
@@ -217,8 +260,8 @@ export const highlightCode = (
 				tokens: result.tokens,
 			}
 
-			// Cache the result
-			tokensCache.set(tokensCacheKey, tokenized)
+			// Cache the result in bounded LRU
+			setCachedTokens(tokensCacheKey, tokenized)
 
 			// Notify all subscribers
 			const subs = subscribers.get(tokensCacheKey)
@@ -354,56 +397,59 @@ export const CodeBlockActions = ({
 	</div>
 )
 
-export const CodeBlockContent = ({
-	code,
-	language,
-	showLineNumbers = false,
-}: {
-	code: string
-	language: BundledLanguage
-	showLineNumbers?: boolean
-}) => {
-	// Memoized raw tokens for immediate display
-	const rawTokens = useMemo(() => createRawTokens(code), [code])
+export const CodeBlockContent = memo(
+	({
+		code,
+		language,
+		showLineNumbers = false,
+	}: {
+		code: string
+		language: BundledLanguage
+		showLineNumbers?: boolean
+	}) => {
+		// Memoized raw tokens for immediate display
+		const rawTokens = useMemo(() => createRawTokens(code), [code])
 
-	// Synchronous cache lookup — avoids setState in effect for cached results
-	const syncTokens = useMemo(
-		() => highlightCode(code, language) ?? rawTokens,
-		[code, language, rawTokens],
-	)
+		// Pure synchronous cache lookup — avoids side-effecting Shiki loads during render
+		const syncTokens = useMemo(
+			() => getCachedTokens(code, language) ?? rawTokens,
+			[code, language, rawTokens],
+		)
 
-	// Async highlighting result (populated after shiki loads)
-	const [asyncTokens, setAsyncTokens] = useState<TokenizedCode | null>(null)
-	const asyncKeyRef = useRef({ code, language })
+		// Async highlighting result (populated after shiki loads)
+		const [asyncTokens, setAsyncTokens] = useState<TokenizedCode | null>(null)
+		const asyncKeyRef = useRef({ code, language })
 
-	// Invalidate stale async tokens synchronously during render
-	if (asyncKeyRef.current.code !== code || asyncKeyRef.current.language !== language) {
-		asyncKeyRef.current = { code, language }
-		setAsyncTokens(null)
-	}
-
-	useEffect(() => {
-		let cancelled = false
-
-		highlightCode(code, language, (result) => {
-			if (!cancelled) {
-				setAsyncTokens(result)
-			}
-		})
-
-		return () => {
-			cancelled = true
+		// Invalidate stale async tokens synchronously during render
+		if (asyncKeyRef.current.code !== code || asyncKeyRef.current.language !== language) {
+			asyncKeyRef.current = { code, language }
+			setAsyncTokens(null)
 		}
-	}, [code, language])
 
-	const tokenized = asyncTokens ?? syncTokens
+		useEffect(() => {
+			if (getCachedTokens(code, language)) return
+			let cancelled = false
 
-	return (
-		<div className="relative overflow-auto">
-			<CodeBlockBody showLineNumbers={showLineNumbers} tokenized={tokenized} />
-		</div>
-	)
-}
+			highlightCode(code, language, (result) => {
+				if (!cancelled) {
+					setAsyncTokens(result)
+				}
+			})
+
+			return () => {
+				cancelled = true
+			}
+		}, [code, language])
+
+		const tokenized = asyncTokens ?? syncTokens
+
+		return (
+			<div className="relative overflow-auto">
+				<CodeBlockBody showLineNumbers={showLineNumbers} tokenized={tokenized} />
+			</div>
+		)
+	},
+)
 
 export const CodeBlock = ({
 	code,
