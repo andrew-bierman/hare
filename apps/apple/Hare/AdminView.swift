@@ -4,14 +4,41 @@ import SwiftUI
 
 /// Native Platform Admin view matching `apps/web/src/routes/_app/admin.tsx`.
 struct AdminView: View {
+	private enum OrgStatusFilter: String, CaseIterable, Identifiable {
+		case all = "All"
+		case active = "Active"
+		case suspended = "Suspended"
+		var id: String { rawValue }
+	}
+
 	@Environment(AppModel.self) private var model
 	@State private var orgs: [AdminOrg] = []
 	@State private var reconcileRuns: [AdminReconcileRun] = []
+	@State private var searchQuery = ""
+	@State private var statusFilter: OrgStatusFilter = .all
 	@State private var isLoading = false
 	@State private var loadError: String?
 	@State private var actionError: String?
 	@State private var grantTarget: AdminOrg?
 	@State private var capsTarget: AdminOrg?
+
+	private var filteredOrgs: [AdminOrg] {
+		let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+		return orgs.filter { org in
+			switch statusFilter {
+			case .all:
+				break
+			case .active:
+				guard org.status == .active else { return false }
+			case .suspended:
+				guard org.status == .suspended else { return false }
+			}
+			guard !query.isEmpty else { return true }
+			return org.name.localizedStandardContains(query)
+				|| org.slug.localizedStandardContains(query)
+				|| org.id.localizedStandardContains(query)
+		}
+	}
 
 	var body: some View {
 		Group {
@@ -44,11 +71,32 @@ struct AdminView: View {
 			} else {
 				Form {
 					Section("Organizations") {
+						if !orgs.isEmpty {
+							Picker("Status", selection: $statusFilter) {
+								ForEach(OrgStatusFilter.allCases) { filter in
+									Text(filter.rawValue).tag(filter)
+								}
+							}
+							.pickerStyle(.segmented)
+							.accessibilityLabel("Filter organizations by status")
+						}
 						if orgs.isEmpty {
 							Text("No organizations yet.")
 								.foregroundStyle(.secondary)
+						} else if filteredOrgs.isEmpty {
+							VStack(alignment: .leading, spacing: HareSpacing.sm) {
+								Text("No organizations match the current filter.")
+									.font(HareTypography.callout)
+									.foregroundStyle(.secondary)
+								Button("Clear Filters") {
+									searchQuery = ""
+									statusFilter = .all
+								}
+								.buttonStyle(.borderless)
+							}
+							.padding(.vertical, HareSpacing.xs)
 						} else {
-							ForEach(orgs) { org in
+							ForEach(filteredOrgs) { org in
 								AdminOrgRow(
 									org: org,
 									onGrant: { grantTarget = org },
@@ -84,6 +132,7 @@ struct AdminView: View {
 					}
 				}
 				.formStyle(.grouped)
+				.searchable(text: $searchQuery, prompt: "Search organizations")
 				.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 				.frame(maxWidth: .infinity)
 			}
@@ -91,6 +140,7 @@ struct AdminView: View {
 		.navigationTitle("Platform Admin")
 		.refreshable { await load() }
 		.task { await load() }
+		.hareSensoryFeedback(.error, trigger: actionError)
 		.sheet(item: $grantTarget) { org in
 			GrantCreditsSheet(org: org) { amountUsd in
 				try await model.client.grantOrgCredits(
