@@ -7,6 +7,7 @@ import {
 	assistantTemplate,
 	geminiDocsTemplate,
 	getTemplate,
+	hareGuideTemplate,
 	integrationTemplates,
 	LockedOverrideError,
 	liveCapabilities,
@@ -46,6 +47,7 @@ describe('template registry', () => {
 		expect(getTemplate('notes')).toBe(notesTemplate)
 		expect(getTemplate('planner')).toBe(plannerTemplate)
 		expect(getTemplate('support')).toBe(supportTemplate)
+		expect(getTemplate('hare-guide')).toBe(hareGuideTemplate)
 		expect(getTemplate('mcp-connector')).toBe(mcpConnectorTemplate)
 		expect(getTemplate('gemini-docs')).toBe(geminiDocsTemplate)
 		expect(getTemplate('voice-assistant')).toBe(voiceAssistantTemplate)
@@ -141,6 +143,7 @@ describe('template registry', () => {
 		expect(offeredTemplates()).toContain(notesTemplate)
 		expect(offeredTemplates()).toContain(plannerTemplate)
 		expect(offeredTemplates()).toContain(supportTemplate)
+		expect(offeredTemplates()).toContain(hareGuideTemplate)
 		expect(offeredTemplates()).toContain(voiceAssistantTemplate)
 		expect(offeredTemplates()).not.toContain(mcpConnectorTemplate)
 		expect(offeredTemplates()).not.toContain(geminiDocsTemplate)
@@ -214,6 +217,19 @@ describe('template registry', () => {
 			'Duplicate template title: assistant',
 		])
 		expect(dupResult.warnings).toHaveLength(1)
+	})
+
+	it('ships hare-guide as a first-party agent template backed by Hare /mcp', () => {
+		expect(templateKindOf(hareGuideTemplate)).toBe('agent')
+		expect(hareGuideTemplate.mcpServers).toEqual(['hare'])
+		expect(hareGuideTemplate.setup).toEqual(['add-mcp-server'])
+		expect(hareGuideTemplate.definition.instructions).toContain('getAgentSettingsSpec')
+		expect(hareGuideTemplate.definition.instructions).toContain('getAgentDefinition')
+		expect(hareGuideTemplate.definition.instructions).toContain('confirmation')
+		const resolved = resolve(hareGuideTemplate)
+		expect(resolved.tools.toolSearch).toBe(true)
+		expect(resolved.tools.webSearch).toBe(false)
+		expect(resolved.mcp.servers).toEqual([])
 	})
 
 	it('matches the M1 batch 1 template specs', () => {
