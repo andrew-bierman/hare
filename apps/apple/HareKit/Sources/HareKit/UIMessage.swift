@@ -45,19 +45,21 @@ public struct UIMessage: Identifiable, Hashable, Sendable, Codable {
 
 	/// The message's text parts joined, for copying.
 	public var text: String {
-		uiParts.compactMap { part in
-			if case .text(let text, _) = part { return text }
-			return nil
-		}.joined(separator: "\n\n")
+		var texts: [String] = []
+		for part in parts where part["type"]?.string == "text" {
+			if let text = part["text"]?.string { texts.append(text) }
+		}
+		return texts.joined(separator: "\n\n")
 	}
 
 	/// The message's file attachment parts, in display order.
 	public var fileParts: [FileAttachment] {
-		uiParts.compactMap { part in
-			if case .file(let url, let mediaType, let filename) = part {
-				return FileAttachment(url: url, mediaType: mediaType, filename: filename)
-			}
-			return nil
+		parts.compactMap { part in
+			guard part["type"]?.string == "file",
+				let url = part["url"]?.string,
+				let mediaType = part["mediaType"]?.string
+			else { return nil }
+			return FileAttachment(url: url, mediaType: mediaType, filename: part["filename"]?.string)
 		}
 	}
 
@@ -164,8 +166,11 @@ public enum UIPart: Hashable, Sendable {
 		}
 	}
 
+	private static let toolPrefixRegex = /^tool_[A-Za-z0-9]+_/
+
 	/// A tool's display name: no `tool_<server id>_` MCP prefix, spaces for underscores (as the web chat).
 	public static func toolTitle(_ name: String) -> String {
-		name.replacing(/^tool_[A-Za-z0-9]+_/, with: "").replacingOccurrences(of: "_", with: " ")
+		let stripped = name.hasPrefix("tool_") ? name.replacing(toolPrefixRegex, with: "") : name
+		return stripped.replacingOccurrences(of: "_", with: " ")
 	}
 }
