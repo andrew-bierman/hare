@@ -1,9 +1,12 @@
 import { parseDefinition } from '@hare/definition'
 import { describe, expect, it } from 'vitest'
 import {
+	AsyncToolStore,
 	formatAsyncToolCompletion,
 	isAsyncEligibleTool,
 	resolveAsyncToolCall,
+	type SqlExec,
+	type SqlValue,
 	toolDetachedConfig,
 } from '../src/async-tools'
 import { mcpToolRefusalReason } from '../src/mcp'
@@ -177,8 +180,9 @@ describe('async tool calls (#706)', () => {
 		fence.enter('workflow:run-1:step-1')
 		expect(fence.isFenced).toBe(true)
 
-		const delivery = fence.runBehindFence(async () => {
+		const delivery = fence.runBehindFence(() => {
 			events.push('delivered')
+			return Promise.resolve()
 		})
 		await Promise.resolve()
 		expect(events).toEqual([])
@@ -187,5 +191,160 @@ describe('async tool calls (#706)', () => {
 		await delivery
 		expect(fence.isFenced).toBe(false)
 		expect(events).toEqual(['delivered'])
+	})
+
+	it('persists, lists, finishes, and queues deliveries in AsyncToolStore', () => {
+		const rows = new Map<
+			string,
+			{
+				handleId: string
+				threadId: string
+				toolCallId: string
+				toolName: string
+				serverId: string | null
+				status: 'running' | 'completed' | 'timed_out' | 'failed' | 'cancelled'
+				startedAt: number
+				deadlineAt: number
+				endedAt: number | null
+				summary: string | null
+				error: string | null
+				scheduleId: string | null
+				deliveryPending: number
+				deliveryText: string | null
+			}
+		>()
+
+		const sql: SqlExec = ((strings: TemplateStringsArray, ...values: SqlValue[]) => {
+			const q = strings.join('?').replace(/\s+/g, ' ').trim()
+			if (q.startsWith('CREATE TABLE') || q.startsWith('CREATE INDEX')) return []
+			if (q.startsWith('INSERT INTO hare_async_tools')) {
+				const [
+					handleId,
+					threadId,
+					toolCallId,
+					toolName,
+					serverId,
+					startedAt,
+					deadlineAt,
+					scheduleId,
+				] = values as [string, string, string, string, string | null, number, number, string | null]
+				rows.set(handleId, {
+					handleId,
+					threadId,
+					toolCallId,
+					toolName,
+					serverId,
+					status: 'running',
+					startedAt,
+					deadlineAt,
+					endedAt: null,
+					summary: null,
+					error: null,
+					scheduleId,
+					deliveryPending: 0,
+					deliveryText: null,
+				})
+				return []
+			}
+			if (q.includes('WHERE handle_id = ? LIMIT 1')) {
+				const row = rows.get(values[0] as string)
+				return row ? [row] : []
+			}
+			if (q.includes('SELECT COUNT(*) AS n FROM hare_async_tools')) {
+				const threadId = values[0] as string
+				const n = [...rows.values()].filter(
+					(r) => r.threadId === threadId && r.status === 'running',
+				).length
+				return [{ n }]
+			}
+			if (q.includes('WHERE server_id = ? AND status =')) {
+				const serverId = values[0] as string
+				return [...rows.values()].filter((r) => r.serverId === serverId && r.status === 'running')
+			}
+			if (q.includes('WHERE thread_id = ? ORDER BY started_at DESC')) {
+				const [threadId, limit] = values as [string, number]
+				return [...rows.values()]
+					.filter((r) => r.threadId === threadId)
+					.sort((a, b) => b.startedAt - a.startedAt)
+					.slice(0, limit)
+			}
+			if (q.includes('RETURNING handle_id AS handleId')) {
+				const [status, endedAt, summary, error, handleId] = values as [
+					'completed' | 'timed_out' | 'failed' | 'cancelled',
+					number,
+					string | null,
+					string | null,
+					string,
+				]
+				const row = rows.get(handleId)
+				if (!row || row.status !== 'running') return []
+				row.status = status
+				row.endedAt = endedAt
+				row.summary = summary
+				row.error = error
+				return [{ handleId }]
+			}
+			if (q.includes('SET delivery_pending = 1')) {
+				const [text, handleId] = values as [string, string]
+				const row = rows.get(handleId)
+				if (row) {
+					row.deliveryPending = 1
+					row.deliveryText = text
+				}
+				return []
+			}
+			if (q.includes('WHERE thread_id = ? AND delivery_pending = 1')) {
+				const threadId = values[0] as string
+				return [...rows.values()]
+					.filter((r) => r.threadId === threadId && r.deliveryPending === 1 && r.deliveryText)
+					.map((r) => ({ handleId: r.handleId, text: r.deliveryText! }))
+			}
+			if (q.includes('SET delivery_pending = 0')) {
+				const row = rows.get(values[0] as string)
+				if (row) row.deliveryPending = 0
+				return []
+			}
+			return []
+		}) as SqlExec
+
+		const store = new AsyncToolStore(sql)
+		store.insert({
+			handleId: 'tool_a',
+			threadId: 't1',
+			toolCallId: 'tc_1',
+			toolName: 'tool_github_pr',
+			serverId: 'github',
+			startedAt: 100,
+			deadlineAt: 10_100,
+			scheduleId: 'sched_1',
+		})
+		store.insert({
+			handleId: 'tool_b',
+			threadId: 't1',
+			toolCallId: 'tc_2',
+			toolName: 'web_fetch',
+			serverId: null,
+			startedAt: 200,
+			deadlineAt: 10_200,
+			scheduleId: 'sched_2',
+		})
+
+		expect(store.countRunning('t1')).toBe(2)
+		expect(store.listRunningByServer('github').map((r) => r.handleId)).toEqual(['tool_a'])
+		expect(store.list('t1', 10).map((r) => r.handleId)).toEqual(['tool_b', 'tool_a'])
+
+		expect(
+			store.finish({ handleId: 'tool_a', status: 'completed', endedAt: 500, summary: 'ok' }),
+		).toBe(true)
+		expect(store.finish({ handleId: 'tool_a', status: 'cancelled', endedAt: 600 })).toBe(false)
+		expect(store.countRunning('t1')).toBe(1)
+		expect(store.get('tool_a')?.summary).toBe('ok')
+
+		store.queueDelivery('tool_a', 'Background tool finished')
+		expect(store.listPendingDeliveries('t1')).toEqual([
+			{ handleId: 'tool_a', text: 'Background tool finished' },
+		])
+		store.clearPendingDelivery('tool_a')
+		expect(store.listPendingDeliveries('t1')).toEqual([])
 	})
 })
