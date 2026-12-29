@@ -120,9 +120,9 @@ async function resolveImport(options: {
 	definition: unknown
 	hareHosts: readonly string[]
 }) {
+	const def = unwrapImportInput(options.definition)
 	const offered = await catalogOptions(options)
 	const { chat, tts, stt } = offered
-	const def = unwrapImportInput(options.definition)
 	if (chat.length === 0) throw new OperationError('BAD_REQUEST', 'No chat models are offered yet.')
 	const listed = (kind: 'chat' | 'tts' | 'stt', modelId: string) =>
 		offered[kind].some((m) => m.id === modelId)
