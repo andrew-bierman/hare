@@ -12,6 +12,13 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { SETTINGS_LAYOUT } from '../packages/definition/src/settings-layout'
+import { buildSettingsSpec } from '../packages/definition/src/settings-spec'
+import {
+	defaultDefinition,
+	fakeCatalog,
+	sent,
+} from '../packages/definition/src/settings-spec.example'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const DEFAULT_ROUTES_DIR = 'apps/web/src/routes'
@@ -19,8 +26,27 @@ const DEFAULT_MANIFEST_PATH = 'docs/apple-parity-allowlist.json'
 
 export type AllowlistKind = 'web-only' | 'gap' | 'layout' | 'server-endpoint'
 
+export interface SectionWebOnlyEntry {
+	section: string
+	reason: string
+}
+
+export interface SectionGapEntry {
+	section: string
+	issue: string
+	reason: string
+}
+
+export interface SectionInventory {
+	web: string[]
+	native: string[]
+	webOnly?: SectionWebOnlyEntry[]
+	openGaps?: SectionGapEntry[]
+}
+
 export interface NativeMapping {
 	nativeViews: string[]
+	sections: SectionInventory
 	notes?: string
 }
 
@@ -41,6 +67,98 @@ export interface ParityCheckResult {
 	mappedCount: number
 	allowlistedCount: number
 	errors: string[]
+}
+
+function normalizeSectionName(name: string): string {
+	return name.trim().toLowerCase()
+}
+
+function validateSectionInventory(
+	route: string,
+	sections: SectionInventory | undefined,
+	errors: string[],
+): void {
+	if (!sections || !Array.isArray(sections.web) || !Array.isArray(sections.native)) {
+		errors.push(
+			`Mapping for "${route}" must include a "sections" inventory with "web" and "native" arrays.`,
+		)
+		return
+	}
+	if (sections.web.length === 0) {
+		errors.push(`Mapping for "${route}" must list at least one web section in "sections.web".`)
+	}
+	if (sections.native.length === 0) {
+		errors.push(
+			`Mapping for "${route}" must list at least one native section in "sections.native".`,
+		)
+	}
+
+	const webSet = new Set(sections.web.map(normalizeSectionName))
+	const nativeSet = new Set(sections.native.map(normalizeSectionName))
+	const webOnlySet = new Set<string>()
+	const openGapSet = new Set<string>()
+
+	for (const entry of sections.webOnly ?? []) {
+		if (!entry.section || entry.section.trim().length === 0) {
+			errors.push(`Route "${route}" has a sections.webOnly entry with an empty "section".`)
+			continue
+		}
+		if (!entry.reason || entry.reason.trim().length === 0) {
+			errors.push(
+				`Route "${route}" sections.webOnly entry "${entry.section}" must include a non-empty "reason".`,
+			)
+		}
+		const norm = normalizeSectionName(entry.section)
+		if (!webSet.has(norm)) {
+			errors.push(
+				`Route "${route}" sections.webOnly entry "${entry.section}" is not listed in sections.web.`,
+			)
+		}
+		if (nativeSet.has(norm)) {
+			errors.push(
+				`Route "${route}" sections.webOnly entry "${entry.section}" is already in sections.native.`,
+			)
+		}
+		webOnlySet.add(norm)
+	}
+
+	for (const entry of sections.openGaps ?? []) {
+		if (!entry.section || entry.section.trim().length === 0) {
+			errors.push(`Route "${route}" has a sections.openGaps entry with an empty "section".`)
+			continue
+		}
+		if (!entry.issue || !/^#\d+$/.test(entry.issue.trim())) {
+			errors.push(
+				`Route "${route}" sections.openGaps entry "${entry.section}" must reference a tracking issue (e.g. "#693").`,
+			)
+		}
+		if (!entry.reason || entry.reason.trim().length === 0) {
+			errors.push(
+				`Route "${route}" sections.openGaps entry "${entry.section}" must include a non-empty "reason".`,
+			)
+		}
+		const norm = normalizeSectionName(entry.section)
+		if (!webSet.has(norm)) {
+			errors.push(
+				`Route "${route}" sections.openGaps entry "${entry.section}" is not listed in sections.web.`,
+			)
+		}
+		if (nativeSet.has(norm)) {
+			errors.push(
+				`Route "${route}" sections.openGaps entry "${entry.section}" is already implemented in sections.native.`,
+			)
+		}
+		openGapSet.add(norm)
+	}
+
+	for (const webSection of sections.web) {
+		const norm = normalizeSectionName(webSection)
+		if (!nativeSet.has(norm) && !webOnlySet.has(norm) && !openGapSet.has(norm)) {
+			errors.push(
+				`Route "${route}" web section "${webSection}" is missing from sections.native (native is a subset of web; implement it natively, or add it to sections.webOnly or sections.openGaps).`,
+			)
+		}
+	}
 }
 
 const VALID_KINDS = new Set<AllowlistKind>(['web-only', 'gap', 'layout', 'server-endpoint'])
@@ -143,7 +261,10 @@ export function checkAppleParity(options?: {
 				errors.push(`Native view "${viewPath}" referenced by route "${route}" does not exist.`)
 			}
 		}
+		validateSectionInventory(route, mapping.sections, errors)
 	}
+
+	checkSettingsSpecParity(root, errors)
 
 	for (const [route, entry] of Object.entries(allowlist)) {
 		if (!discoveredSet.has(route)) {
@@ -173,6 +294,50 @@ export function checkAppleParity(options?: {
 		mappedCount: Object.keys(mappings).length,
 		allowlistedCount: Object.keys(allowlist).length,
 		errors,
+	}
+}
+
+function checkSettingsSpecParity(root: string, errors: string[]): void {
+	const catalogPath = path.resolve(
+		root,
+		'apps/apple/HareSettingsKit/Sources/HareSettingsUI/HareSettingsCatalog.swift',
+	)
+	if (!existsSync(catalogPath)) return
+
+	const catalogSource = readFileSync(catalogPath, 'utf8')
+	const typesMatch = catalogSource.match(/public static let types = \[([^\]]+)\]/)
+	if (!typesMatch) {
+		errors.push('Could not parse HareSettingsCatalog.types in HareSettingsCatalog.swift.')
+		return
+	}
+	const nativeTypes = new Set(Array.from(typesMatch[1]!.matchAll(/"([^"]+)"/g), (m) => m[1]!))
+
+	const spec = buildSettingsSpec({
+		definition: defaultDefinition,
+		canEdit: true,
+		sent,
+		catalog: fakeCatalog,
+		orgTimezone: 'UTC',
+		availableSubAgents: [{ id: 'sub-1', name: 'Helper' }],
+	})
+
+	for (const tab of SETTINGS_LAYOUT) {
+		for (const section of tab.sections) {
+			for (const field of section.fields) {
+				const el = spec.elements[field.path]
+				if (!el) {
+					errors.push(`Settings spec missing element for LayoutField "${field.path}".`)
+					continue
+				}
+				if (el.type === 'Unknown') {
+					errors.push(`LayoutField "${field.path}" fell back to Unknown in buildSettingsSpec.`)
+				} else if (!nativeTypes.has(el.type)) {
+					errors.push(
+						`LayoutField "${field.path}" emitted "${el.type}" which is not registered in HareSettingsCatalog.swift.`,
+					)
+				}
+			}
+		}
 	}
 }
 
