@@ -84,33 +84,17 @@
 					"Schedule editor",
 					"Sampling hints"
 				],
-				"native": ["Model", "Chat", "Tools", "Voice", "MCP"],
-				"openGaps": [
-					{
-						"section": "Live model pricing & context window",
-						"issue": "#693",
-						"reason": "Native PickerRow renders model labels without price/context-window detail from web model-pickers.tsx (PR 3 agent settings)."
-					},
-					{
-						"section": "Sub-agent editor",
-						"issue": "#693",
-						"reason": "Native ListEditorRow omits nested sub-agent fields/milestones present in web sub-agents-section.tsx (PR 3 agent settings)."
-					},
-					{
-						"section": "Workflow step cards",
-						"issue": "#693",
-						"reason": "Native WorkflowsSheet needs parity audit against web workflows-section.tsx / workflow-step-card.tsx (PR 3 agent settings)."
-					},
-					{
-						"section": "Schedule editor",
-						"issue": "#693",
-						"reason": "Native ScheduledTasksSheet needs parity audit against web schedules-settings.tsx (PR 3 agent settings)."
-					},
-					{
-						"section": "Sampling hints",
-						"issue": "#693",
-						"reason": "Native StepperRow/spec lacks rich per-provider sampling hints from web sampling-fields.tsx (PR 3 agent settings)."
-					}
+				"native": [
+					"Model",
+					"Chat",
+					"Tools",
+					"Voice",
+					"MCP",
+					"Live model pricing & context window",
+					"Sub-agent editor",
+					"Workflow step cards",
+					"Schedule editor",
+					"Sampling hints"
 				]
 			}
 		},

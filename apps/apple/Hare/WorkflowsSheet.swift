@@ -26,21 +26,56 @@ struct WorkflowsSheet: View {
 				if !workflows.isEmpty {
 					Section {
 						ForEach(workflows) { workflow in
-							HStack(spacing: 10) {
-								VStack(alignment: .leading, spacing: 2) {
-									Text(workflow.name)
-										.font(.body.weight(.medium))
-									if let description = workflow.description {
-										Text(description)
-											.font(.caption)
-											.foregroundStyle(.secondary)
-											.lineLimit(2)
+							DisclosureGroup {
+								if workflow.steps.isEmpty {
+									Text("No steps configured.")
+										.font(.caption)
+										.foregroundStyle(.secondary)
+								} else {
+									ForEach(Array(workflow.steps.enumerated()), id: \.element.id) { index, step in
+										VStack(alignment: .leading, spacing: 4) {
+											HStack(spacing: 6) {
+												Text("\(index + 1). \(step.id)")
+													.font(.subheadline.weight(.medium))
+												Text(step.type)
+													.font(.caption2)
+													.padding(.horizontal, 6)
+													.padding(.vertical, 2)
+													.background(.quaternary, in: Capsule())
+												Spacer(minLength: 4)
+												if let next = step.next {
+													Text("→ \(next)")
+														.font(.caption)
+														.foregroundStyle(.secondary)
+												}
+											}
+											if let prompt = step.prompt {
+												Text(prompt)
+													.font(.caption)
+													.foregroundStyle(.secondary)
+													.lineLimit(2)
+											}
+										}
+										.padding(.vertical, 2)
 									}
 								}
-								Spacer(minLength: 8)
-								Text(workflow.stepCount == 1 ? "1 step" : "\(workflow.stepCount) steps")
-									.font(.caption)
-									.foregroundStyle(.secondary)
+							} label: {
+								HStack(spacing: 10) {
+									VStack(alignment: .leading, spacing: 2) {
+										Text(workflow.name)
+											.font(.body.weight(.medium))
+										if let description = workflow.description {
+											Text(description)
+												.font(.caption)
+												.foregroundStyle(.secondary)
+												.lineLimit(2)
+										}
+									}
+									Spacer(minLength: 8)
+									Text(workflow.stepCount == 1 ? "1 step" : "\(workflow.stepCount) steps")
+										.font(.caption)
+										.foregroundStyle(.secondary)
+								}
 							}
 						}
 					} header: {

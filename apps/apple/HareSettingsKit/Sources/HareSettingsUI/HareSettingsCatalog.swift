@@ -332,11 +332,13 @@ private struct PickerRow: View {
 		let selection = Binding(
 			get: { ctx.boundValue?.stringValue ?? "" },
 			set: { choose($0) })
+		let currentOptions = dependentOptions ?? options(ctx.prop("options"))
+		let selectedDetail = currentOptions.first(where: { $0.value == selection.wrappedValue })?.detail
 		let sent = ctx.string("sentValue").map { "Sent: \($0)" }
 		let recommended = ctx.string("recommended").map { "Recommended: \($0)." }
 		let isEmptyDependent = dependentOptions?.isEmpty == true
 		let disabledHint = isEmptyDependent ? "Not supported by the selected model." : nil
-		let hint = [ctx.hint, recommended, sent, disabledHint].compactMap(\.self).joined(separator: " ").nilIfEmpty
+		let hint = [selectedDetail, ctx.hint, recommended, sent, disabledHint].compactMap(\.self).joined(separator: " ").nilIfEmpty
 		if dependentOptions == nil, ctx.prop("textWhenUnlisted")?.boolValue == true {
 			Hinted(hint: hint) {
 				TextField(ctx.label, text: selection)
@@ -483,6 +485,12 @@ private struct ListEditorRow: View {
 						itemControl(field, index: index, items: items)
 							.accessibilityIdentifier("settings.\(ctx.key).\(index).\(field.key)")
 					}
+					if ctx.prop("supportsMilestones")?.boolValue == true {
+						milestonesControl(index: index, items: items)
+					}
+					if ctx.prop("supportsToolsAllowlist")?.boolValue == true {
+						toolsAllowlistControl(index: index, items: items)
+					}
 				}
 			}
 			.swipeActions {
@@ -557,6 +565,79 @@ private struct ListEditorRow: View {
 			TextField(field.label, text: Binding(get: { value.wrappedValue?.stringValue ?? "" }, set: { value.wrappedValue = .string($0) }))
 				.verbatimEntry(["name", "label", "url"].contains(field.key), isURL: field.key == "url")
 		}
+	}
+
+	@ViewBuilder
+	private func milestonesControl(index: Int, items: Binding<[Value]>) -> some View {
+		let namesBinding = Binding<String>(
+			get: {
+				guard items.wrappedValue.indices.contains(index),
+					let names = items.wrappedValue[index].objectValue?["milestones"]?.objectValue?["names"]?.arrayValue
+				else { return "" }
+				return names.compactMap(\.stringValue).joined(separator: ", ")
+			},
+			set: { raw in
+				guard items.wrappedValue.indices.contains(index) else { return }
+				var object = items.wrappedValue[index].objectValue ?? [:]
+				let parsed = raw
+					.split(separator: ",")
+					.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+					.filter { !$0.isEmpty }
+				if parsed.isEmpty {
+					object.removeValue(forKey: "milestones")
+				} else {
+					var milestones = object["milestones"]?.objectValue ?? [:]
+					milestones["names"] = .array(parsed.map(Value.string))
+					if milestones["mode"] == nil { milestones["mode"] = .string("narrate") }
+					object["milestones"] = .object(milestones)
+				}
+				items.wrappedValue[index] = .object(object)
+			}
+		)
+		let modeBinding = Binding<String>(
+			get: {
+				guard items.wrappedValue.indices.contains(index) else { return "narrate" }
+				return items.wrappedValue[index].objectValue?["milestones"]?.objectValue?["mode"]?.stringValue ?? "narrate"
+			},
+			set: { newMode in
+				guard items.wrappedValue.indices.contains(index) else { return }
+				var object = items.wrappedValue[index].objectValue ?? [:]
+				var milestones = object["milestones"]?.objectValue ?? ["names": .array([])]
+				milestones["mode"] = .string(newMode)
+				object["milestones"] = .object(milestones)
+				items.wrappedValue[index] = .object(object)
+			}
+		)
+		TextField("Milestone names (comma-separated)", text: namesBinding)
+			.verbatimEntry(true, isURL: false)
+		Picker("Milestone mode", selection: modeBinding) {
+			Text("Narrate").tag("narrate")
+			Text("React").tag("react")
+		}
+	}
+
+	@ViewBuilder
+	private func toolsAllowlistControl(index: Int, items: Binding<[Value]>) -> some View {
+		let binding = Binding<String>(
+			get: {
+				guard items.wrappedValue.indices.contains(index),
+					let list = items.wrappedValue[index].objectValue?["toolsAllowlist"]?.arrayValue
+				else { return "" }
+				return list.compactMap(\.stringValue).joined(separator: ", ")
+			},
+			set: { raw in
+				guard items.wrappedValue.indices.contains(index) else { return }
+				var object = items.wrappedValue[index].objectValue ?? [:]
+				let parsed = raw
+					.split(separator: ",")
+					.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+					.filter { !$0.isEmpty }
+				object["toolsAllowlist"] = .array(parsed.map(Value.string))
+				items.wrappedValue[index] = .object(object)
+			}
+		)
+		TextField("Tools allowlist (comma-separated)", text: binding)
+			.verbatimEntry(true, isURL: false)
 	}
 }
 

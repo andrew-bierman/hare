@@ -336,12 +336,41 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 				title: 'Sampling',
 				footer: samplingFooter,
 				fields: [
-					{ path: 'model.sampling.temperature', label: 'Temperature', step: 0.1 },
-					{ path: 'model.sampling.topP', label: 'Top P', step: 0.05 },
-					{ path: 'model.sampling.maxOutputTokens', label: 'Max output tokens', step: 64 },
-					{ path: 'model.sampling.presencePenalty', label: 'Presence penalty', step: 0.1 },
-					{ path: 'model.sampling.frequencyPenalty', label: 'Frequency penalty', step: 0.1 },
-					{ path: 'model.sampling.seed', label: 'Seed' },
+					{
+						path: 'model.sampling.temperature',
+						label: 'Temperature',
+						hint: '0–1 for Anthropic, 0–2 for other providers.',
+						step: 0.1,
+					},
+					{
+						path: 'model.sampling.topP',
+						label: 'Top P',
+						hint: 'Nucleus sampling (0–1). Anthropic disallows setting both temperature and top P.',
+						step: 0.05,
+					},
+					{
+						path: 'model.sampling.maxOutputTokens',
+						label: 'Max output tokens',
+						hint: 'Maximum tokens per reply (capped by the selected model).',
+						step: 64,
+					},
+					{
+						path: 'model.sampling.presencePenalty',
+						label: 'Presence penalty',
+						hint: 'Penalizes repeated topics (-2 to 2). Ignored on Anthropic.',
+						step: 0.1,
+					},
+					{
+						path: 'model.sampling.frequencyPenalty',
+						label: 'Frequency penalty',
+						hint: 'Penalizes repeated tokens (-2 to 2). Ignored on Anthropic.',
+						step: 0.1,
+					},
+					{
+						path: 'model.sampling.seed',
+						label: 'Seed',
+						hint: 'Deterministic sampling seed (0–2,147,483,647). Ignored on Anthropic.',
+					},
 					{
 						path: 'model.sampling.stopSequences',
 						label: 'Stop sequences',
