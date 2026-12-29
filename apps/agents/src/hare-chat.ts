@@ -215,7 +215,7 @@ import { type ElicitationAnswer, ElicitationBroker } from './elicitation'
 import { geminiFileSlicingMiddleware } from './google-file-slicing'
 import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 import { kitesurfTool } from './kitesurf'
-import { mcpToolRefusalReason } from './mcp'
+import { HareMcpSecretStateStore, mcpToolRefusalReason, redactMcpSecrets } from './mcp'
 import {
 	DELEGATE_TOOL_NAME,
 	type LiveSocketConnect,
@@ -528,7 +528,8 @@ export class HareChat extends VoiceThink<Env> {
 	#codeDecision: Promise<unknown> = Promise.resolve()
 	/** The MCP reconcile in progress; the next one waits for it. */
 	#mcpSync: Promise<void> = Promise.resolve()
-	#mcpSecretStateReady = false
+	/** DO SQLite store for MCP header secret fingerprints (`hare_mcp_secret_state`). */
+	readonly #mcpSecrets = new HareMcpSecretStateStore(this.sql.bind(this))
 	/** The context block sync in progress; the next one waits for it. */
 	#blockSync: Promise<void> = Promise.resolve()
 	/** The definition settings each declared context block was built from, by label. */
@@ -2187,40 +2188,7 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
-	#ensureMcpSecretStateTable() {
-		if (this.#mcpSecretStateReady) return
-		this.sql`CREATE TABLE IF NOT EXISTS hare_mcp_secret_state (
-			server_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL)`
-		this.#mcpSecretStateReady = true
-	}
-
-	#mcpFingerprint(serverId: string): string | null {
-		this.#ensureMcpSecretStateTable()
-		const [row] = this.sql<{ fingerprint: string }>`SELECT fingerprint FROM hare_mcp_secret_state
-			WHERE server_id = ${serverId}`
-		return row?.fingerprint ?? null
-	}
-
-	#setMcpFingerprint(serverId: string, fingerprint: string) {
-		this.#ensureMcpSecretStateTable()
-		this
-			.sql`INSERT INTO hare_mcp_secret_state (server_id, fingerprint) VALUES (${serverId}, ${fingerprint})
-			ON CONFLICT(server_id) DO UPDATE SET fingerprint = excluded.fingerprint`
-	}
-
-	#clearMcpFingerprint(serverId: string) {
-		this.#ensureMcpSecretStateTable()
-		this.sql`DELETE FROM hare_mcp_secret_state WHERE server_id = ${serverId}`
-	}
-
-	/** Keeps secret values out of connection-error logs. */
-	#redactMcpSecrets(error: unknown, secrets: string[]): string {
-		let message = error instanceof Error ? error.message : String(error)
-		for (const secret of secrets) {
-			if (secret) message = message.split(secret).join('[redacted]')
-		}
-		return message
-	}
+	// Keeps #reconcileMcp clean; actual state lives in HareMcpSecretStateStore.
 
 	/**
 	 * Makes this instance's MCP connections match the definition: a server whose name, URL, transport,
@@ -2298,10 +2266,10 @@ export class HareChat extends VoiceThink<Env> {
 				new URL(server.server_url).href !== want.url ||
 				!row ||
 				this.#registeredMcpTransport(row.server_options) !== want.transport ||
-				(this.#mcpFingerprint(id) ?? 'none') !== want.fingerprint
+				(this.#mcpSecrets.get(id) ?? 'none') !== want.fingerprint
 			) {
 				await this.removeMcpServer(id)
-				this.#clearMcpFingerprint(id)
+				this.#mcpSecrets.clear(id)
 			}
 		}
 		const current = this.getMcpServers().servers
@@ -2319,7 +2287,7 @@ export class HareChat extends VoiceThink<Env> {
 					...(capability && { client: { capabilities: { elicitation: capability } } }),
 				}).catch((error: unknown) =>
 					console.error(
-						`MCP server ${name} did not connect: ${this.#redactMcpSecrets(error, Object.values(want.headers ?? {}))}`,
+						`MCP server ${name} did not connect: ${redactMcpSecrets(error, Object.values(want.headers ?? {}))}`,
 					),
 				)
 			})
@@ -2334,8 +2302,8 @@ export class HareChat extends VoiceThink<Env> {
 		clearTimeout(timer)
 		const present = this.getMcpServers().servers
 		for (const [name, want] of wanted) {
-			if (present[name] && (this.#mcpFingerprint(name) ?? 'none') !== want.fingerprint)
-				this.#setMcpFingerprint(name, want.fingerprint)
+			if (present[name] && (this.#mcpSecrets.get(name) ?? 'none') !== want.fingerprint)
+				this.#mcpSecrets.set(name, want.fingerprint)
 		}
 	}
 
