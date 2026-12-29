@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Rough token estimate (~4 chars/token) for the active verbatim context window, matching `estimateContextTokens` on web.
@@ -55,35 +56,39 @@ struct ContextUsageButton: View {
 		}
 		.buttonStyle(.plain)
 		.accessibilityLabel("Context window usage: \(percentText)")
+		.accessibilityHint("Shows estimated token usage, model capacity, and auto-compact threshold.")
+		.accessibilityIdentifier("contextUsageButton")
 		.help("Context window usage")
 		.popover(isPresented: $isPresented) {
-			VStack(alignment: .leading, spacing: 10) {
+			VStack(alignment: .leading, spacing: HareSpacing.sm) {
 				HStack {
 					Text(percentText)
-						.font(.subheadline.weight(.semibold))
+						.font(HareTypography.subheadline.weight(.semibold))
 					Spacer()
 					Text("\(usedTokens.formatted(.number.notation(.compactName))) / \(maxTokens.formatted(.number.notation(.compactName)))")
-						.font(.caption.monospaced())
+						.font(HareTypography.caption.monospacedDigit())
 						.foregroundStyle(.secondary)
 				}
 				ProgressView(value: fraction)
-					.tint(fraction > 0.85 ? .orange : .accentColor)
+					.tint(fraction > 0.85 ? .orange : HareColors.accent)
+					.accessibilityLabel("Context window usage")
+					.accessibilityValue("\(percentText), \(usedTokens) of \(maxTokens) tokens")
 
 				if modelLabel != nil || compactAfterTokens != nil {
 					Divider()
-					VStack(alignment: .leading, spacing: 4) {
+					VStack(alignment: .leading, spacing: HareSpacing.xs) {
 						if let modelLabel {
 							LabeledContent("Model", value: modelLabel)
-								.font(.caption)
+								.font(HareTypography.caption)
 						}
 						if let compactAfterTokens {
 							LabeledContent("Auto-compact", value: compactAfterTokens.formatted(.number.notation(.compactName)))
-								.font(.caption)
+								.font(HareTypography.caption)
 						}
 					}
 				}
 			}
-			.padding(12)
+			.padding(HareSpacing.md)
 			.frame(minWidth: 220)
 		}
 	}
@@ -131,13 +136,13 @@ private struct ContextUsageLabel: View {
 					.stroke(.quaternary, lineWidth: 2)
 				Circle()
 					.trim(from: 0, to: fraction)
-					.stroke(fraction > 0.85 ? Color.orange : Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+					.stroke(fraction > 0.85 ? Color.orange : HareColors.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
 					.rotationEffect(.degrees(-90))
 			}
 			.frame(width: ringSize, height: ringSize)
 			if !compact {
 				Text(percentText)
-					.font(.caption.monospacedDigit())
+					.font(HareTypography.caption.monospacedDigit())
 					.foregroundStyle(.secondary)
 			}
 		}
