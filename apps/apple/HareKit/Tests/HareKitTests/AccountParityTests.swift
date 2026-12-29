@@ -159,5 +159,52 @@ struct AccountParityTests {
 		await model.signOut()
 		#expect(model.connectedApps.isEmpty)
 		#expect(model.hasLoadedConnectedApps == false)
+		#expect(model.linkedAccounts.isEmpty)
+		#expect(model.hasLoadedLinkedAccounts == false)
+	}
+
+	@Test("APIClient and AppModel load and unlink linked sign-in methods")
+	@MainActor
+	func linkedAccountsFlow() async throws {
+		let store = InMemoryTokenStore(
+			TokenSet(accessToken: "tok_access", refreshToken: "tok_refresh", expiresAt: .distantFuture)
+		)
+		let transport = AccountParityTransport { request in
+			let method = request.httpMethod ?? "GET"
+			let path = request.url?.path ?? ""
+			switch (method, path) {
+			case ("GET", "/api/v1/me/linked-accounts"):
+				return (
+					200,
+					"""
+					{"accounts":[{"id":"acc_1","providerId":"github","accountId":"123","createdAt":"2026-12-01T10:00:00.000Z","updatedAt":"2026-12-01T10:00:00.000Z"},{"id":"acc_2","providerId":"apple","accountId":"456","createdAt":"2026-12-02T10:00:00.000Z","updatedAt":"2026-12-02T10:00:00.000Z"}]}
+					"""
+				)
+			case ("DELETE", "/api/v1/me/linked-accounts/acc_2"):
+				return (200, #"{"unlinked":true,"accountId":"acc_2"}"#)
+			default:
+				return (404, #"{"error":"NOT_FOUND","message":"Unexpected route"}"#)
+			}
+		}
+
+		let client = APIClient(baseURL: parityBaseURL, store: store, transport: transport)
+		let accounts = try await client.linkedAccounts()
+		#expect(accounts.count == 2)
+		#expect(accounts[0].providerDisplayName == "GitHub")
+		#expect(accounts[1].providerDisplayName == "Apple")
+
+		let unlinked = try await client.unlinkAccount(accountId: "acc_2")
+		#expect(unlinked == UnlinkedAccountResponse(unlinked: true, accountId: "acc_2"))
+
+		let stub = StubHareClient(signedIn: true)
+		let model = AppModel(client: stub, webURL: parityBaseURL)
+		await model.enterDemoMode()
+		await model.loadLinkedAccounts()
+		#expect(model.hasLoadedLinkedAccounts)
+		#expect(model.linkedAccounts.count == 2)
+
+		try await model.unlinkAccount(accountId: "acc_stub_apple")
+		#expect(model.linkedAccounts.count == 1)
+		#expect(model.linkedAccounts[0].providerId == "github")
 	}
 }

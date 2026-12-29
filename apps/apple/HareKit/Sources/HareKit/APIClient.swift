@@ -637,6 +637,19 @@ public actor APIClient: HareClient {
 			RevokedConnectedOAuthAppResponse.self, "me/connected-apps/\(escape(consentId))", method: "DELETE")
 	}
 
+	// MARK: - Linked Sign-In Methods
+
+	/// `GET /api/v1/me/linked-accounts`.
+	public func linkedAccounts() async throws -> [LinkedAccount] {
+		try await get(LinkedAccountsResponse.self, "me/linked-accounts").accounts
+	}
+
+	/// `DELETE /api/v1/me/linked-accounts/:accountId`.
+	public func unlinkAccount(accountId: String) async throws -> UnlinkedAccountResponse {
+		try await call(
+			UnlinkedAccountResponse.self, "me/linked-accounts/\(escape(accountId))", method: "DELETE")
+	}
+
 	/// `PATCH /api/v1/orgs/:orgId/members/:memberId` with `{role}`.
 	public func changeMemberRole(
 		orgId: Org.ID, memberId: String, role: OrgRole

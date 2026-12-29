@@ -80,6 +80,69 @@ public struct RevokedConnectedOAuthAppResponse: Codable, Hashable, Sendable {
 	}
 }
 
+// MARK: - Linked Sign-In Methods
+
+/// A sign-in provider account linked to the signed-in user (`GET /api/v1/me/linked-accounts`).
+public struct LinkedAccount: Identifiable, Hashable, Codable, Sendable {
+	public let id: String
+	public let providerId: String
+	public let accountId: String
+	public let createdAt: String
+	public let updatedAt: String
+
+	public init(
+		id: String,
+		providerId: String,
+		accountId: String,
+		createdAt: String,
+		updatedAt: String
+	) {
+		self.id = id
+		self.providerId = providerId
+		self.accountId = accountId
+		self.createdAt = createdAt
+		self.updatedAt = updatedAt
+	}
+
+	public var providerDisplayName: String {
+		switch providerId {
+		case "github": "GitHub"
+		case "apple": "Apple"
+		case "credential": "Email and password"
+		default: providerId.prefix(1).uppercased() + providerId.dropFirst()
+		}
+	}
+
+	public var providerSystemImage: String {
+		switch providerId {
+		case "github": "chevron.left.forwardslash.chevron.right"
+		case "apple": "apple.logo"
+		case "credential": "envelope"
+		default: "link"
+		}
+	}
+}
+
+/// `GET /api/v1/me/linked-accounts`.
+public struct LinkedAccountsResponse: Codable, Hashable, Sendable {
+	public let accounts: [LinkedAccount]
+
+	public init(accounts: [LinkedAccount]) {
+		self.accounts = accounts
+	}
+}
+
+/// `DELETE /api/v1/me/linked-accounts/:accountId`.
+public struct UnlinkedAccountResponse: Codable, Hashable, Sendable {
+	public let unlinked: Bool
+	public let accountId: String
+
+	public init(unlinked: Bool, accountId: String) {
+		self.unlinked = unlinked
+		self.accountId = accountId
+	}
+}
+
 // MARK: - Invite Acceptance & Deep Links
 
 /// `POST /api/v1/invites/:invitationId/accept`.

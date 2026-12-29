@@ -51,6 +51,7 @@ import {
 	SetMcpServerSecretBody,
 	setMcpServerSecretOp,
 } from './mcp-secrets'
+import { listLinkedAccountsOp, unlinkAccountOp } from './linked-accounts'
 import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
 import { searchOpenApiOp, SearchOpenApiQuery } from './openapi-search'
 import {
@@ -539,6 +540,11 @@ export function createApi(deps: ApiDeps) {
 		hasBody: false,
 		input: (params) => ({ consentId: params.consentId }),
 	})
+	const linkedAccounts = opRoute(deps, listLinkedAccountsOp, { hasBody: false })
+	const unlinkAccount = opRoute(deps, unlinkAccountOp, {
+		hasBody: false,
+		input: (params) => ({ accountId: params.accountId }),
+	})
 
 	const pushDevices = opRoute(deps, listPushDevicesOp, { hasBody: false })
 	const registerPushDevice = opRoute(deps, registerPushDeviceOp, {
@@ -864,6 +870,8 @@ export function createApi(deps: ApiDeps) {
 		)
 		.get('/me/connected-apps', connectedApps.handler, connectedApps.hook)
 		.delete('/me/connected-apps/:consentId', revokeConnectedApp.handler, revokeConnectedApp.hook)
+		.get('/me/linked-accounts', linkedAccounts.handler, linkedAccounts.hook)
+		.delete('/me/linked-accounts/:accountId', unlinkAccount.handler, unlinkAccount.hook)
 		.get('/admin/orgs', adminOrgs.handler, adminOrgs.hook)
 		.get('/admin/reconcile-runs', adminReconcileRuns.handler, adminReconcileRuns.hook)
 		.post('/admin/orgs/:orgId/grant', grantCredits.handler, grantCredits.hook)

@@ -35,6 +35,10 @@ public final class AppModel {
 	public private(set) var connectedApps: [ConnectedOAuthApp] = []
 	public private(set) var hasLoadedConnectedApps = false
 	public private(set) var connectedAppsError: String?
+	/// Sign-in methods linked to the signed-in account (`GET /api/v1/me/linked-accounts`).
+	public private(set) var linkedAccounts: [LinkedAccount] = []
+	public private(set) var hasLoadedLinkedAccounts = false
+	public private(set) var linkedAccountsError: String?
 	/// Invitation ID captured from an incoming `hare://invite/<id>` or universal invite URL.
 	/// Preserved across sign-in so an invite tapped while signed out can be accepted once signed in.
 	public var pendingInviteID: String?
@@ -108,6 +112,43 @@ public final class AppModel {
 	private func performAuthenticated<T>(_ operation: () async throws -> T) async throws -> T {
 		do {
 			return try await operation()
+		} catch {
+			if error as? SignInError == .notSignedIn {
+				clear()
+			}
+			throw error
+		}
+	}
+
+	/// Loads sign-in methods linked to the signed-in user (`GET /api/v1/me/linked-accounts`).
+	public func loadLinkedAccounts() async {
+		guard isSignedIn else { return }
+		let session = session
+		linkedAccountsError = nil
+		do {
+			let accounts = try await client.linkedAccounts()
+			guard isSignedIn, session == self.session else { return }
+			linkedAccounts = accounts
+			hasLoadedLinkedAccounts = true
+			linkedAccountsError = nil
+		} catch {
+			guard isSignedIn, session == self.session, !Self.isCancellation(error) else { return }
+			if error as? SignInError == .notSignedIn {
+				clear()
+				return
+			}
+			linkedAccountsError = error.localizedDescription
+		}
+	}
+
+	/// Unlinks a sign-in method from the signed-in user (`DELETE /api/v1/me/linked-accounts/:accountId`).
+	public func unlinkAccount(accountId: String) async throws {
+		let session = session
+		do {
+			_ = try await client.unlinkAccount(accountId: accountId)
+			guard isSignedIn, session == self.session else { return }
+			linkedAccounts.removeAll { $0.id == accountId }
+			hasLoadedLinkedAccounts = true
 		} catch {
 			if error as? SignInError == .notSignedIn {
 				clear()
@@ -236,6 +277,43 @@ public final class AppModel {
 		}
 	}
 
+	/// Loads sign-in methods linked to the signed-in user (`GET /api/v1/me/linked-accounts`).
+	public func loadLinkedAccounts() async {
+		guard isSignedIn else { return }
+		let session = session
+		linkedAccountsError = nil
+		do {
+			let accounts = try await client.linkedAccounts()
+			guard isSignedIn, session == self.session else { return }
+			linkedAccounts = accounts
+			hasLoadedLinkedAccounts = true
+			linkedAccountsError = nil
+		} catch {
+			guard isSignedIn, session == self.session, !Self.isCancellation(error) else { return }
+			if error as? SignInError == .notSignedIn {
+				clear()
+				return
+			}
+			linkedAccountsError = error.localizedDescription
+		}
+	}
+
+	/// Unlinks a sign-in method from the signed-in user (`DELETE /api/v1/me/linked-accounts/:accountId`).
+	public func unlinkAccount(accountId: String) async throws {
+		let session = session
+		do {
+			_ = try await client.unlinkAccount(accountId: accountId)
+			guard isSignedIn, session == self.session else { return }
+			linkedAccounts.removeAll { $0.id == accountId }
+			hasLoadedLinkedAccounts = true
+		} catch {
+			if error as? SignInError == .notSignedIn {
+				clear()
+			}
+			throw error
+		}
+	}
+
 	/// Accepts an organization invite link (`POST /api/v1/invites/:invitationId/accept`), refreshes orgs,
 	/// and switches to the joined organization.
 	@discardableResult
@@ -252,6 +330,43 @@ public final class AppModel {
 				selectedOrgID = accepted.organizationId
 			}
 			return accepted
+		} catch {
+			if error as? SignInError == .notSignedIn {
+				clear()
+			}
+			throw error
+		}
+	}
+
+	/// Loads sign-in methods linked to the signed-in user (`GET /api/v1/me/linked-accounts`).
+	public func loadLinkedAccounts() async {
+		guard isSignedIn else { return }
+		let session = session
+		linkedAccountsError = nil
+		do {
+			let accounts = try await client.linkedAccounts()
+			guard isSignedIn, session == self.session else { return }
+			linkedAccounts = accounts
+			hasLoadedLinkedAccounts = true
+			linkedAccountsError = nil
+		} catch {
+			guard isSignedIn, session == self.session, !Self.isCancellation(error) else { return }
+			if error as? SignInError == .notSignedIn {
+				clear()
+				return
+			}
+			linkedAccountsError = error.localizedDescription
+		}
+	}
+
+	/// Unlinks a sign-in method from the signed-in user (`DELETE /api/v1/me/linked-accounts/:accountId`).
+	public func unlinkAccount(accountId: String) async throws {
+		let session = session
+		do {
+			_ = try await client.unlinkAccount(accountId: accountId)
+			guard isSignedIn, session == self.session else { return }
+			linkedAccounts.removeAll { $0.id == accountId }
+			hasLoadedLinkedAccounts = true
 		} catch {
 			if error as? SignInError == .notSignedIn {
 				clear()
@@ -784,6 +899,9 @@ public final class AppModel {
 		connectedApps = []
 		hasLoadedConnectedApps = false
 		connectedAppsError = nil
+		linkedAccounts = []
+		hasLoadedLinkedAccounts = false
+		linkedAccountsError = nil
 		selectedOrgID = nil
 		selectedAgentID = nil
 		attachmentCache = [:]

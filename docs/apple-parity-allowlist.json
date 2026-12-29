@@ -9,18 +9,12 @@
 				"web": ["Account settings", "Linked sign-in methods"],
 				"native": [
 					"Account settings",
+					"Linked sign-in methods",
 					"Organization",
 					"Authorized Apps",
 					"Notifications",
 					"Support",
 					"Administration"
-				],
-				"openGaps": [
-					{
-						"section": "Linked sign-in methods",
-						"issue": "#693",
-						"reason": "Native AccountView does not yet render linked GitHub/Apple sign-in methods (PR 2 org pages)."
-					}
 				]
 			}
 		},
@@ -133,20 +127,10 @@
 					"Today by agent",
 					"Recent daily spend",
 					"Provider keys",
+					"BYOK usage summary",
+					"Spend-day timezone",
 					"Push notifications",
 					"Ledger"
-				],
-				"openGaps": [
-					{
-						"section": "BYOK usage summary",
-						"issue": "#693",
-						"reason": "Native UsageView does not yet render the BYOK usage summary card (PR 2 org pages)."
-					},
-					{
-						"section": "Spend-day timezone",
-						"issue": "#693",
-						"reason": "Native UsageView does not yet expose the org spend-day timezone selector (PR 2 org pages)."
-					}
 				]
 			}
 		},

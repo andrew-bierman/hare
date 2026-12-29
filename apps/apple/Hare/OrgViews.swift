@@ -419,6 +419,10 @@ struct UsageView: View {
 					)
 
 					if let ledger = model.ledgerEntries {
+						let byokCount = ledger.items.filter { $0.credential == "byok" }.count
+						if byokCount > 0 {
+							ByokUsageSection(byokCount: byokCount)
+						}
 						LedgerSection(ledger: ledger)
 					}
 				}
@@ -684,6 +688,22 @@ private struct ProviderKeyRow: View {
 			}
 		}
 		.accessibilityIdentifier("providerKeyRow-\(key.provider)")
+	}
+}
+
+private struct ByokUsageSection: View {
+	let byokCount: Int
+
+	var body: some View {
+		Section {
+			LabeledContent("Usage on Your Own Keys", value: "\(byokCount)")
+				.monospacedDigit()
+				.accessibilityIdentifier("byokUsageCount")
+		} header: {
+			Text("BYOK Usage")
+		} footer: {
+			Text("Model steps that ran on your own provider keys or gateways. Hare does not bill these: your provider does.")
+		}
 	}
 }
 
@@ -1244,6 +1264,9 @@ struct AccountView: View {
 	@State private var deleteError: String?
 	@State private var showsNotificationPreferences = false
 	@State private var showsJoinInviteSheet = false
+	@State private var unlinkingAccountID: String?
+	@State private var linkedAccountError: String?
+	@Environment(\.openURL) private var openURL
 
 	var body: some View {
 		Form {
@@ -1291,6 +1314,42 @@ struct AccountView: View {
 					Label("Connected Apps", systemImage: "powerplug")
 				}
 				.accessibilityIdentifier("accountConnectedAppsLink")
+			}
+			Section {
+				if let error = model.linkedAccountsError, model.linkedAccounts.isEmpty {
+					Label(error, systemImage: "exclamationmark.triangle")
+						.foregroundStyle(.red)
+				} else if !model.hasLoadedLinkedAccounts && model.linkedAccounts.isEmpty {
+					LoadingRow(title: "Loading linked sign-in methods…")
+				} else if model.linkedAccounts.isEmpty {
+					Text("No sign-in methods linked yet.")
+						.foregroundStyle(.secondary)
+				} else {
+					let isLastMethod = model.linkedAccounts.count <= 1
+					ForEach(model.linkedAccounts) { account in
+						LabeledContent {
+							Button("Unlink") {
+								Task { await unlink(account) }
+							}
+							.disabled(isLastMethod || unlinkingAccountID != nil)
+							.accessibilityIdentifier("unlinkAccountButton-\(account.providerId)")
+						} label: {
+							Label(account.providerDisplayName, systemImage: account.providerSystemImage)
+						}
+					}
+				}
+				if let linkedAccountError {
+					Label(linkedAccountError, systemImage: "exclamationmark.triangle")
+						.foregroundStyle(.red)
+				}
+				Button("Manage or Link on Web", systemImage: "safari") {
+					openURL(model.serverURL.appending(path: "account"))
+				}
+				.accessibilityIdentifier("manageLinkedAccountsWebButton")
+			} header: {
+				Text("Linked Sign-In Methods")
+			} footer: {
+				Text("Sign-in methods connected to your account. Keep at least one so you can get back in.")
 			}
 			Section("Notifications") {
 				Button("Notification Preferences", systemImage: "bell.badge") {
@@ -1354,7 +1413,11 @@ struct AccountView: View {
 		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 		.frame(maxWidth: .infinity)
 		.navigationTitle("Account")
-		.task { await model.checkPlatformAdmin() }
+		.task {
+			async let admin: Void = model.checkPlatformAdmin()
+			async let linked: Void = model.loadLinkedAccounts()
+			_ = await (admin, linked)
+		}
 		.sheet(isPresented: $showsNotificationPreferences) {
 			NotificationPreferencesSheet()
 		}
@@ -1384,6 +1447,19 @@ struct AccountView: View {
 			try await model.deleteAccount()
 		} catch {
 			deleteError = error.localizedDescription
+		}
+	}
+
+	@MainActor
+	private func unlink(_ account: LinkedAccount) async {
+		guard unlinkingAccountID == nil else { return }
+		linkedAccountError = nil
+		unlinkingAccountID = account.id
+		defer { unlinkingAccountID = nil }
+		do {
+			try await model.unlinkAccount(accountId: account.id)
+		} catch {
+			linkedAccountError = error.localizedDescription
 		}
 	}
 }

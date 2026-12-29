@@ -20,6 +20,10 @@ public protocol HareClient: Sendable {
 	func connectedApps() async throws -> [ConnectedOAuthApp]
 	/// Revokes a connected OAuth application (`DELETE /api/v1/me/connected-apps/{consentId}`).
 	func revokeConnectedApp(consentId: String) async throws -> RevokedConnectedOAuthAppResponse
+	/// Sign-in methods linked to the signed-in user (`GET /api/v1/me/linked-accounts`).
+	func linkedAccounts() async throws -> [LinkedAccount]
+	/// Unlinks a sign-in method from the signed-in user (`DELETE /api/v1/me/linked-accounts/{accountId}`).
+	func unlinkAccount(accountId: String) async throws -> UnlinkedAccountResponse
 	func orgs() async throws -> [Org]
 	/// The signed-in user (`GET /api/v1/me`), for the Account screen.
 	func currentUser() async throws -> Me.User?
@@ -232,6 +236,12 @@ extension HareClient {
 		throw URLError(.unsupportedURL)
 	}
 	public func revokeConnectedApp(consentId: String) async throws -> RevokedConnectedOAuthAppResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func linkedAccounts() async throws -> [LinkedAccount] {
+		throw URLError(.unsupportedURL)
+	}
+	public func unlinkAccount(accountId: String) async throws -> UnlinkedAccountResponse {
 		throw URLError(.unsupportedURL)
 	}
 	public func agentOptions(orgId: Org.ID) async throws -> AgentOptions {
@@ -658,6 +668,20 @@ public actor StubHareClient: HareClient {
 			createdAt: "2026-12-20T12:00:00.000Z",
 			updatedAt: "2026-12-26T18:30:00.000Z"),
 	]
+	private var linkedAccountsState: [LinkedAccount] = [
+		LinkedAccount(
+			id: "acc_stub_github",
+			providerId: "github",
+			accountId: "12345",
+			createdAt: "2026-12-01T10:00:00.000Z",
+			updatedAt: "2026-12-01T10:00:00.000Z"),
+		LinkedAccount(
+			id: "acc_stub_apple",
+			providerId: "apple",
+			accountId: "001234.abcd",
+			createdAt: "2026-12-10T10:00:00.000Z",
+			updatedAt: "2026-12-10T10:00:00.000Z"),
+	]
 
 	private let schema: JSONValue
 	private let deleteAccountFails: Bool
@@ -700,6 +724,20 @@ public actor StubHareClient: HareClient {
 		}
 		connectedAppsState.remove(at: index)
 		return RevokedConnectedOAuthAppResponse(revoked: true, consentId: consentId)
+	}
+	public func linkedAccounts() async throws -> [LinkedAccount] { linkedAccountsState }
+	public func unlinkAccount(accountId: String) async throws -> UnlinkedAccountResponse {
+		guard let index = linkedAccountsState.firstIndex(where: { $0.id == accountId }) else {
+			throw APIError.server(status: 404, error: "NOT_FOUND", message: "Linked sign-in method not found.")
+		}
+		guard linkedAccountsState.count > 1 else {
+			throw APIError.server(
+				status: 400,
+				error: "BAD_REQUEST",
+				message: "Keep at least one sign-in method linked so you can sign back in.")
+		}
+		linkedAccountsState.remove(at: index)
+		return UnlinkedAccountResponse(unlinked: true, accountId: accountId)
 	}
 	public func currentUser() async throws -> Me.User? {
 		Me.User(id: "user_stub", name: "Ada Lovelace", email: "ada@example.com", image: nil)
