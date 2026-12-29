@@ -24,8 +24,8 @@ export async function prefetchOnClient<
 	const { queryClient, query, isServer = typeof window === 'undefined' } = options
 	// Offline, a fetch waits for the connection, and the navigation would wait with it.
 	if (isServer || !onlineManager.isOnline()) return
-	const prefetched = queryClient.prefetchQuery(query)
-	// Data the page can already show is refreshed behind it instead of holding the navigation back.
+	// Data the page can already show is left to the page, which refreshes it with its own retries.
+	// A prefetch is not retried, and a page that opened during one would share its one attempt.
 	if (queryClient.getQueryData(query.queryKey) !== undefined) return
-	await prefetched
+	await queryClient.prefetchQuery(query)
 }
