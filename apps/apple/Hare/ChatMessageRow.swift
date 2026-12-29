@@ -2,7 +2,7 @@ import HareKit
 import HareUI
 import SwiftUI
 
-struct IdentifiedPart: Identifiable {
+struct IdentifiedPart: Identifiable, Equatable {
 	let id: String
 	let part: UIPart
 }
@@ -90,7 +90,7 @@ enum MessageDisplayItem: Identifiable {
 }
 
 /// A run of consecutive reasoning and non-approval tool parts rendered as one collapsed pill.
-struct ActivityGroup: Identifiable {
+struct ActivityGroup: Identifiable, Equatable {
 	let id: String
 	let items: [IdentifiedPart]
 	let reasoningCount: Int
@@ -320,6 +320,7 @@ struct MessageRow: View, Equatable {
 							.equatable()
 					case .activity(let group):
 						ActivityGroupRow(group: group)
+							.equatable()
 					}
 				}
 			}
