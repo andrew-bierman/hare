@@ -117,7 +117,7 @@ function createFakeWorkflowSql() {
 			return [...runs.values()].filter((r) => r.ended_at === null)
 		}
 
-		if (q.includes('FROM hare_workflow_runs WHERE ended_at IS NOT NULL')) {
+		if (q.includes('ended_at IS NOT NULL ORDER BY')) {
 			const offset = values[0] as number
 			return [...runs.values()]
 				.filter((r) => r.ended_at !== null)
