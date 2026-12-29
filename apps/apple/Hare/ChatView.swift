@@ -167,6 +167,7 @@ private struct ChatThread: View {
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@ScaledMetric(relativeTo: .body) private var jumpButtonSize: CGFloat = 36
 	@State private var showsConnectedApps = false
+	@State private var showsContext = false
 	@State private var showsElicitations = false
 	@State private var speechReader = SpeechReader()
 	@State private var replyCompletedTrigger = 0
@@ -486,6 +487,9 @@ private struct ChatThread: View {
 		.sheet(isPresented: $showsConnectedApps) {
 			ConnectedAppsView(session: session)
 		}
+		.sheet(isPresented: $showsContext) {
+			ChatContextSheet(session: session)
+		}
 		.sheet(isPresented: $showsElicitations) {
 			ElicitationSheetView(session: session)
 		}
@@ -529,6 +533,12 @@ private struct ChatThread: View {
 				}
 				.duoVisibilityPriority(.high)
 			}
+			ToolbarItem {
+				Button("Context", systemImage: "square.stack.3d.up") { showsContext = true }
+					.help("Context: Memory & Connected Apps")
+					.accessibilityIdentifier("contextToolbarButton")
+			}
+			.duoVisibilityPriority(.low)
 			if let contextWindow = session.contextWindow, contextWindow > 0 {
 				ToolbarItem {
 					let recent = ContextUsageEstimator.recentWindow(from: session.shown)
