@@ -317,6 +317,7 @@ struct MessageRow: View, Equatable {
 					switch item {
 					case .part(let partItem):
 						PartView(part: partItem.part)
+							.equatable()
 					case .activity(let group):
 						ActivityGroupRow(group: group)
 					}
