@@ -142,8 +142,9 @@ function createFakeWorkflowSql() {
 		}
 
 		if (q.includes('FROM hare_workflow_steps WHERE run_id =')) {
+			const [runId, stepId] = values as [string, string | undefined]
 			return [...steps.values()]
-				.filter((s) => s.run_id === values[0])
+				.filter((s) => s.run_id === runId && (!q.includes('AND step_id =') || s.step_id === stepId))
 				.sort((a, b) => (a.position as number) - (b.position as number))
 				.map((s): StepRow => ({
 					stepId: s.step_id as string,
@@ -158,6 +159,33 @@ function createFakeWorkflowSql() {
 					endedAt: s.ended_at as number | null,
 					eventPending: s.event_pending as number,
 				}))
+		}
+
+		if (q.includes('LEFT JOIN hare_workflow_steps')) {
+			const limit = values[0] as number
+			return [...runs.values()]
+				.sort(
+					(a, b) =>
+						(b.created_at as number) - (a.created_at as number) ||
+						(b.rowid as number) - (a.rowid as number),
+				)
+				.slice(0, limit)
+				.map((r) => {
+					const runSteps = [...steps.values()].filter((s) => s.run_id === r.run_id)
+					return {
+						runId: r.run_id,
+						agentId: r.agent_id,
+						workflow: r.workflow,
+						trigger: r.trigger_kind,
+						status: r.status,
+						error: r.error,
+						createdAt: r.created_at,
+						endedAt: r.ended_at,
+						costMicroUsd: runSteps.reduce((sum, s) => sum + (s.cost_micro_usd as number), 0),
+						hasWaiting: runSteps.some((s) => s.status === 'waiting') ? 1 : 0,
+						hasRunning: runSteps.some((s) => s.status === 'running') ? 1 : 0,
+					}
+				})
 		}
 
 		if (q.includes('UPDATE hare_workflow_steps SET status =') && q.includes("status = 'pending'")) {
@@ -253,6 +281,40 @@ function createFakeWorkflowSql() {
 					s.event_pending = 0
 				}
 			}
+			return []
+		}
+
+		if (q.includes('DELETE FROM hare_workflow_steps WHERE run_id IN')) {
+			const offset = values[0] as number
+			const oldIds = new Set(
+				[...runs.values()]
+					.filter((r) => r.ended_at !== null)
+					.sort(
+						(a, b) =>
+							(b.created_at as number) - (a.created_at as number) ||
+							(b.rowid as number) - (a.rowid as number),
+					)
+					.slice(offset)
+					.map((r) => r.run_id as string),
+			)
+			for (const [k, s] of steps.entries()) {
+				if (oldIds.has(s.run_id as string)) steps.delete(k)
+			}
+			return []
+		}
+
+		if (q.includes('DELETE FROM hare_workflow_runs WHERE run_id IN')) {
+			const offset = values[0] as number
+			const oldIds = [...runs.values()]
+				.filter((r) => r.ended_at !== null)
+				.sort(
+					(a, b) =>
+						(b.created_at as number) - (a.created_at as number) ||
+						(b.rowid as number) - (a.rowid as number),
+				)
+				.slice(offset)
+				.map((r) => r.run_id as string)
+			for (const id of oldIds) runs.delete(id)
 			return []
 		}
 
@@ -363,5 +425,36 @@ describe('WorkflowRunStore', () => {
 		const pruned = store.prune()
 		expect(pruned).toHaveLength(2)
 		expect(store.active().map((r) => r.runId)).toEqual(['run_102'])
+	})
+
+	it('recentSummaries returns aggregated cost and waiting status in one query and step() filters by stepId', () => {
+		const { store } = createFakeWorkflowSql()
+		const owner = { orgId: 'org_1', agentId: 'agent_1', userId: 'user_1' }
+		store.insert({
+			runId: 'run_wait',
+			owner,
+			workflow: 'triage',
+			trigger: 'api',
+			input: 'x',
+			idempotencyKey: null,
+			steps: [agentStep('s1'), approvalStep('s2')],
+		})
+		store.begin({ runId: 'run_wait', stepId: 's1', status: 'running', text: null })
+		store.endStep({
+			runId: 'run_wait',
+			stepId: 's1',
+			end: { status: 'completed', costMicroUsd: 250 },
+		})
+		store.begin({ runId: 'run_wait', stepId: 's2', status: 'waiting', text: 'Need approval' })
+
+		expect(store.step('run_wait', 's2')?.status).toBe('waiting')
+		expect(store.step('run_wait', 'missing')).toBeUndefined()
+		expect(store.recentSummaries(10)).toEqual([
+			expect.objectContaining({
+				runId: 'run_wait',
+				status: 'waiting',
+				costMicroUsd: 250,
+			}),
+		])
 	})
 })

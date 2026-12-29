@@ -104,8 +104,9 @@ export class MemberWorkflowRuns {
 		if (earlier) await this.#dropUnstarted(earlier)
 		const repeated = known()
 		if (repeated) return repeated
-		if (this.#store.active().length >= MAX_ACTIVE_RUNS) {
-			await Promise.all(this.#store.active().map((run) => this.#check(run, { force: true })))
+		const activeRuns = this.#store.active()
+		if (activeRuns.length >= MAX_ACTIVE_RUNS) {
+			await Promise.all(activeRuns.map((run) => this.#check(run, { force: true })))
 			// Another start may have run during the check.
 			const raced = known()
 			if (raced) return raced
@@ -197,7 +198,7 @@ export class MemberWorkflowRuns {
 
 	async list(limit: number): Promise<WorkflowRpcResponse<WorkflowRunSummary[]>> {
 		await Promise.all(this.#store.active().map((run) => this.#check(run)))
-		return answer(this.#store.recent(limit).map((run) => this.#store.summary(run)))
+		return answer(this.#store.recentSummaries(limit))
 	}
 
 	async cancel(runId: string): Promise<WorkflowRpcResponse<WorkflowRunView>> {
@@ -450,8 +451,12 @@ export class MemberWorkflowRuns {
 				releaseKey: status === 'unknown' && run.status === 'queued',
 			})
 		} else {
-			for (const step of this.#store.steps(runId))
-				if (step.eventPending) await this.#sendDecision(runId, step.stepId)
+			await Promise.all(
+				this.#store
+					.steps(runId)
+					.filter((step) => step.eventPending)
+					.map((step) => this.#sendDecision(runId, step.stepId)),
+			)
 		}
 	}
 }
