@@ -257,7 +257,11 @@ export function ChatMessage({
 						</span>
 					)}
 					{charged !== undefined && (
-						<span className="px-1 text-muted-foreground text-xs" title="Charged for this turn">
+						<span
+							className="px-1 text-muted-foreground text-xs"
+							title="Charged for this turn"
+							aria-label={`Charged ${formatMicroUsd(charged)} for this turn`}
+						>
 							{formatMicroUsd(charged)}
 						</span>
 					)}

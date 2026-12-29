@@ -325,6 +325,11 @@ function CallControl({
 				size="sm"
 				disabled={isOtherCall}
 				title={isOtherCall && state.target ? `In a call with ${state.target.agentName}` : undefined}
+				aria-label={
+					isOtherCall && state.target
+						? `Call unavailable: in a call with ${state.target.agentName}`
+						: `Call ${agentName}`
+				}
 				onClick={() => void startCall({ agentId, userId, agentName, allowBargeIn })}
 			>
 				<PhoneIcon data-icon="inline-start" />
