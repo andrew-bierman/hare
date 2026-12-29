@@ -20,6 +20,7 @@ beforeAll(async () => {
 			{
 				id: 'anthropic/claude-sonnet-4-5',
 				kind: 'chat',
+				source: 'gateway',
 				label: 'Claude Sonnet 4.5',
 				provider: 'anthropic',
 				functionCalling: true,
@@ -30,6 +31,7 @@ beforeAll(async () => {
 			{
 				id: 'openai/gpt-4o-mini',
 				kind: 'chat',
+				source: 'gateway',
 				label: 'GPT-4o Mini',
 				provider: 'openai',
 				functionCalling: true,
@@ -40,6 +42,7 @@ beforeAll(async () => {
 			{
 				id: 'openai/tts-1',
 				kind: 'tts',
+				source: 'gateway',
 				label: 'OpenAI TTS-1',
 				provider: 'openai',
 				functionCalling: false,
@@ -50,6 +53,7 @@ beforeAll(async () => {
 			{
 				id: 'openai/whisper-1',
 				kind: 'stt',
+				source: 'gateway',
 				label: 'OpenAI Whisper-1',
 				provider: 'openai',
 				functionCalling: false,
