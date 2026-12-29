@@ -3,6 +3,7 @@ import exampleFile from '../schema/settings-spec.example.json'
 import {
 	BROWSER_ENGINE_HINT,
 	BROWSER_ENGINE_LABELS,
+	SETTINGS_LAYOUT,
 	buildSettingsSpec,
 	parseDefinition,
 } from './index'
@@ -733,5 +734,38 @@ describe('buildSettingsSpec', () => {
 
 	it('matches the committed example the SwiftUI tests render (bun run schema)', () => {
 		expect(exampleFile).toEqual(settingsSpecExample())
+	})
+
+	it('renders every LayoutField without Unknown fallback and only uses supported element types', () => {
+		const spec = buildSettingsSpec({
+			definition: defaultDefinition,
+			canEdit: true,
+			sent,
+			catalog: fakeCatalog,
+			orgTimezone: 'UTC',
+			availableSubAgents: [{ id: 'sub-1', name: 'Helper' }],
+		})
+
+		const supportedFieldTypes = new Set([
+			'Picker',
+			'TextField',
+			'Toggle',
+			'Stepper',
+			'ListEditor',
+			'Notice',
+		])
+
+		const allFields = SETTINGS_LAYOUT.flatMap((tab) => tab.sections.flatMap((s) => s.fields))
+		expect(allFields.length).toBeGreaterThan(0)
+
+		for (const field of allFields) {
+			const el = spec.elements[field.path]
+			expect(el, `missing element for LayoutField "${field.path}"`).toBeDefined()
+			expect(el!.type, `LayoutField "${field.path}" fell back to Unknown`).not.toBe('Unknown')
+			expect(
+				supportedFieldTypes.has(el!.type),
+				`element "${field.path}" has unsupported type "${el!.type}"`,
+			).toBe(true)
+		}
 	})
 })

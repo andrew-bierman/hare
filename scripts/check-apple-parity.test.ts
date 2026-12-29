@@ -53,7 +53,10 @@ describe('checkAppleParity', () => {
 			['apps/apple/Hare/HomeView.swift'],
 			{
 				mappings: {
-					'index.tsx': { nativeViews: ['apps/apple/Hare/HomeView.swift'] },
+					'index.tsx': {
+						nativeViews: ['apps/apple/Hare/HomeView.swift'],
+						sections: { web: ['Home'], native: ['Home'] },
+					},
 				},
 				allowlist: {},
 			},
@@ -67,7 +70,10 @@ describe('checkAppleParity', () => {
 	it('fails when a mapped native view does not exist on disk', () => {
 		const dir = createTempRepo(['index.tsx'], [], {
 			mappings: {
-				'index.tsx': { nativeViews: ['apps/apple/Hare/MissingView.swift'] },
+				'index.tsx': {
+					nativeViews: ['apps/apple/Hare/MissingView.swift'],
+					sections: { web: ['Home'], native: ['Home'] },
+				},
 			},
 			allowlist: {},
 		})
@@ -112,8 +118,14 @@ describe('checkAppleParity', () => {
 	it('fails when a manifest references a deleted web route', () => {
 		const dir = createTempRepo(['index.tsx'], ['apps/apple/Hare/HomeView.swift'], {
 			mappings: {
-				'index.tsx': { nativeViews: ['apps/apple/Hare/HomeView.swift'] },
-				'_app/removed.tsx': { nativeViews: ['apps/apple/Hare/HomeView.swift'] },
+				'index.tsx': {
+					nativeViews: ['apps/apple/Hare/HomeView.swift'],
+					sections: { web: ['Home'], native: ['Home'] },
+				},
+				'_app/removed.tsx': {
+					nativeViews: ['apps/apple/Hare/HomeView.swift'],
+					sections: { web: ['Removed'], native: ['Removed'] },
+				},
 			},
 			allowlist: {},
 		})
@@ -121,5 +133,71 @@ describe('checkAppleParity', () => {
 		const result = checkAppleParity({ root: dir })
 		expect(result.ok).toBe(false)
 		expect(result.errors[0]).toContain('_app/removed.tsx')
+	})
+
+	it('fails when a mapping omits its section inventory', () => {
+		const dir = createTempRepo(['index.tsx'], ['apps/apple/Hare/HomeView.swift'], {
+			mappings: {
+				'index.tsx': {
+					nativeViews: ['apps/apple/Hare/HomeView.swift'],
+				} as unknown as ParityManifest['mappings'][string],
+			},
+			allowlist: {},
+		})
+
+		const result = checkAppleParity({ root: dir })
+		expect(result.ok).toBe(false)
+		expect(result.errors[0]).toContain('sections')
+	})
+
+	it('fails when native sections are a subset of web sections without webOnly or openGaps', () => {
+		const dir = createTempRepo(['_app/usage.tsx'], ['apps/apple/Hare/OrgViews.swift'], {
+			mappings: {
+				'_app/usage.tsx': {
+					nativeViews: ['apps/apple/Hare/OrgViews.swift'],
+					sections: {
+						web: ['Overview', 'Ledger', 'BYOK usage summary'],
+						native: ['Overview', 'Ledger'],
+					},
+				},
+			},
+			allowlist: {},
+		})
+
+		const result = checkAppleParity({ root: dir })
+		expect(result.ok).toBe(false)
+		expect(result.errors[0]).toContain('BYOK usage summary')
+	})
+
+	it('passes when missing native sections are explicitly tracked in openGaps or webOnly', () => {
+		const dir = createTempRepo(['_app/usage.tsx'], ['apps/apple/Hare/OrgViews.swift'], {
+			mappings: {
+				'_app/usage.tsx': {
+					nativeViews: ['apps/apple/Hare/OrgViews.swift'],
+					sections: {
+						web: ['Overview', 'Ledger', 'BYOK usage summary', 'Export CSV'],
+						native: ['Overview', 'Ledger'],
+						openGaps: [
+							{
+								section: 'BYOK usage summary',
+								issue: '#693',
+								reason: 'Tracked for PR 2',
+							},
+						],
+						webOnly: [
+							{
+								section: 'Export CSV',
+								reason: 'Web-only download helper',
+							},
+						],
+					},
+				},
+			},
+			allowlist: {},
+		})
+
+		const result = checkAppleParity({ root: dir })
+		expect(result.ok).toBe(true)
+		expect(result.errors).toEqual([])
 	})
 })
