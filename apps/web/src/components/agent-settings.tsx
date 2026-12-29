@@ -8,12 +8,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouteContext } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { TriangleAlertIcon } from 'lucide-react'
-import { type ReactNode, useRef, useState } from 'react'
+import { lazy, type ReactNode, Suspense, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { AgentFiles } from '@/components/agent-files'
-import { AgentMemory } from '@/components/agent-memory'
-import { AgentSkills } from '@/components/agent-skills'
-import { AgentWebhooks } from '@/components/agent-webhooks'
+import { Skeleton } from '@/components/ui/skeleton'
 import { AdvancedGroup } from '@/components/settings-groups'
 import { useCapResetText } from '@/lib/local-time'
 import {
@@ -44,6 +41,30 @@ import { SubAgentsSettings } from './agent-settings/sub-agents-section'
 import { ToolsSection } from './agent-settings/tools-section'
 import { VoiceSection } from './agent-settings/voice-section'
 import { WorkflowsSection } from './agent-settings/workflows-section'
+
+const loadAgentFiles = () =>
+	import('@/components/agent-files').then((m) => ({ default: m.AgentFiles }))
+const loadAgentMemory = () =>
+	import('@/components/agent-memory').then((m) => ({ default: m.AgentMemory }))
+const loadAgentSkills = () =>
+	import('@/components/agent-skills').then((m) => ({ default: m.AgentSkills }))
+const loadAgentWebhooks = () =>
+	import('@/components/agent-webhooks').then((m) => ({ default: m.AgentWebhooks }))
+
+const AgentFiles = lazy(loadAgentFiles)
+const AgentMemory = lazy(loadAgentMemory)
+const AgentSkills = lazy(loadAgentSkills)
+const AgentWebhooks = lazy(loadAgentWebhooks)
+
+function preloadTabChunks(tab: SettingsTabId) {
+	if (tab === 'capabilities') {
+		void loadAgentMemory()
+		void loadAgentSkills()
+		void loadAgentFiles()
+	} else if (tab === 'automations') {
+		void loadAgentWebhooks()
+	}
+}
 
 /** Keeps a control scrolled to by keyboard focus above the sticky save bar instead of behind it. */
 const CLEAR_SAVE_BAR = '[&_:is(a,button,input,select,textarea)]:scroll-mb-20'
@@ -369,7 +390,12 @@ function VersionFormBody({
 		>
 			<TabsList className="w-full">
 				{SETTINGS_TABS.map(({ id, label }) => (
-					<TabsTrigger key={id} value={id}>
+					<TabsTrigger
+						key={id}
+						value={id}
+						onMouseEnter={() => preloadTabChunks(id)}
+						onFocus={() => preloadTabChunks(id)}
+					>
 						{label}
 					</TabsTrigger>
 				))}
@@ -391,16 +417,18 @@ function VersionFormBody({
 				{sections.subAgents}
 				<FieldSeparator />
 				{sections.memory}
-				<AgentMemory
-					agentId={agentId}
-					userId={userId}
-					enabled={definition.memory.enabled}
-					maxTokens={definition.memory.maxTokens}
-				/>
-				<FieldSeparator />
-				<AgentSkills orgId={orgId} agentId={agentId} canEdit={canEdit} />
-				<FieldSeparator />
-				<AgentFiles orgId={orgId} agentId={agentId} />
+				<Suspense fallback={<Skeleton className="h-32 w-full" />}>
+					<AgentMemory
+						agentId={agentId}
+						userId={userId}
+						enabled={definition.memory.enabled}
+						maxTokens={definition.memory.maxTokens}
+					/>
+					<FieldSeparator />
+					<AgentSkills orgId={orgId} agentId={agentId} canEdit={canEdit} />
+					<FieldSeparator />
+					<AgentFiles orgId={orgId} agentId={agentId} />
+				</Suspense>
 				<FieldSeparator />
 				{sections.blocks}
 			</TabsContent>
@@ -410,14 +438,16 @@ function VersionFormBody({
 				<FieldSeparator />
 				{sections.schedules}
 				<FieldSeparator />
-				<AgentWebhooks
-					orgId={orgId}
-					agentId={agentId}
-					canEdit={canEdit}
-					workflow={
-						definition.workflows.find((workflow) => workflow.triggers.webhook)?.name ?? null
-					}
-				/>
+				<Suspense fallback={<Skeleton className="h-32 w-full" />}>
+					<AgentWebhooks
+						orgId={orgId}
+						agentId={agentId}
+						canEdit={canEdit}
+						workflow={
+							definition.workflows.find((workflow) => workflow.triggers.webhook)?.name ?? null
+						}
+					/>
+				</Suspense>
 			</TabsContent>
 		</Tabs>
 	)
