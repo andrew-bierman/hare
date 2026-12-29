@@ -48,7 +48,7 @@ struct ChatComposer: View {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: HareSpacing.xs) {
 			if !slashMatches.isEmpty {
 				SkillAutocompleteMenu(
 					skills: slashMatches,
@@ -65,7 +65,7 @@ struct ChatComposer: View {
 				)
 			}
 
-			HStack(alignment: .bottom, spacing: 8) {
+			HStack(alignment: .bottom, spacing: HareSpacing.sm) {
 				Menu {
 					Button("Photo Library", systemImage: "photo.on.rectangle") {
 						showsPhotoPicker = true
@@ -89,7 +89,7 @@ struct ChatComposer: View {
 					.lineLimit(1...8)
 					.textFieldStyle(.plain)
 					.focused($isFocused)
-					.padding(.vertical, 6)
+					.padding(.vertical, HareSpacing.xs)
 					.padding(.leading, 2)
 					.onSubmit(submit)
 					.onKeyPress(keys: [.return], phases: .down) { press in
@@ -153,7 +153,7 @@ struct ChatComposer: View {
 						Button(action: steer) {
 							Image(systemName: "arrow.turn.down.right.circle.fill")
 								.font(.title2)
-								.foregroundStyle(Color.accentColor)
+								.foregroundStyle(HareColors.accent)
 								.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
 						}
 						.buttonStyle(.plain)
@@ -171,18 +171,23 @@ struct ChatComposer: View {
 					} else {
 						Image(systemName: "arrow.up.circle.fill")
 							.font(.title2)
-							.foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.4))
+							.foregroundStyle(canSend ? HareColors.accent : Color.secondary.opacity(0.4))
 							.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
 					}
 				}
 				.buttonStyle(.plain)
+				.keyboardShortcut(.return, modifiers: .command)
 				.disabled(!canSend)
-				.accessibilityLabel(session.isUploadingAttachments ? "Uploading" : "Send")
+				.accessibilityLabel(
+					session.isUploadingAttachments
+						? "Uploading"
+						: (session.isBusy ? "Queue message" : "Send")
+				)
 				.help(session.isBusy ? "Queue message" : "Send message")
 			}
 		}
 		.padding(.horizontal, HareSpacing.md)
-		.padding(.vertical, 6)
+		.padding(.vertical, HareSpacing.xs)
 		.hareGlassSurface(cornerRadius: HareRadius.xl, interactive: true)
 		.overlay(
 			RoundedRectangle(cornerRadius: HareRadius.xl, style: .continuous)
