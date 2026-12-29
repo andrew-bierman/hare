@@ -1,9 +1,19 @@
 // shadcn block sidebar-07: org switcher in the header, navigation, the user in the footer.
 import { Link, useLocation } from '@tanstack/react-router'
-import { BotIcon, HomeIcon, PlugIcon, ReceiptTextIcon, ShieldIcon, UsersIcon } from 'lucide-react'
+import {
+	BotIcon,
+	HomeIcon,
+	PlugIcon,
+	ReceiptTextIcon,
+	SearchIcon,
+	ShieldIcon,
+	UsersIcon,
+} from 'lucide-react'
 import type * as React from 'react'
+import { useCommandPalette } from '@/components/command-palette'
 import { NavUser } from '@/components/nav-user'
 import { OrgSwitcher } from '@/components/org-switcher'
+import { Kbd } from '@/components/ui/kbd'
 import {
 	Sidebar,
 	SidebarContent,
@@ -50,6 +60,7 @@ export function AppSidebar({
 	isPlatformAdmin?: boolean
 }) {
 	const pathname = useLocation({ select: (location) => location.pathname })
+	const { openCommandPalette, preloadCommandPalette } = useCommandPalette()
 	const visible = isPlatformAdmin ? [...groups, platformGroup] : groups
 	return (
 		<Sidebar collapsible="icon" {...props}>
@@ -57,6 +68,27 @@ export function AppSidebar({
 				<OrgSwitcher />
 			</SidebarHeader>
 			<SidebarContent>
+				<SidebarGroup className="pb-0">
+					<SidebarMenu>
+						<SidebarMenuItem>
+							<SidebarMenuButton
+								type="button"
+								variant="outline"
+								tooltip="Quick switch (⌘J)"
+								aria-keyshortcuts="Meta+J Control+J"
+								onMouseEnter={preloadCommandPalette}
+								onFocus={preloadCommandPalette}
+								onClick={openCommandPalette}
+							>
+								<SearchIcon aria-hidden="true" className="text-muted-foreground" />
+								<span className="truncate">Quick switch</span>
+								<Kbd aria-hidden="true" className="ml-auto group-data-[collapsible=icon]:hidden">
+									⌘J
+								</Kbd>
+							</SidebarMenuButton>
+						</SidebarMenuItem>
+					</SidebarMenu>
+				</SidebarGroup>
 				{visible.map((group) => (
 					<SidebarGroup key={group.label ?? 'main'}>
 						{group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}

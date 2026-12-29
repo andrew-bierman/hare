@@ -19,7 +19,11 @@ export const Route = createFileRoute('/_app')({
 function AppLayout() {
 	const { session, isPlatformAdmin } = Route.useRouteContext()
 	return (
-		<AppShell user={session.user} isPlatformAdmin={isPlatformAdmin}>
+		<AppShell
+			user={session.user}
+			orgId={session.session.activeOrganizationId ?? ''}
+			isPlatformAdmin={isPlatformAdmin}
+		>
 			<Outlet />
 		</AppShell>
 	)

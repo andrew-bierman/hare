@@ -219,6 +219,7 @@ test.describe('keyboard', () => {
 			const sidebar = page.locator('[data-slot="sidebar-container"]')
 			const stops = [
 				orgSwitcher(page),
+				sidebar.getByRole('button', { name: 'Quick switch', exact: true }),
 				...['Home', 'Agents', 'Members', 'Usage', 'Connected apps'].map((name) =>
 					sidebar.getByRole('link', { name, exact: true }),
 				),
@@ -230,6 +231,37 @@ test.describe('keyboard', () => {
 				await expect(stop).toBeFocused()
 			}
 			await expectFocusIndicator(sidebar.getByRole('link', { name: 'Agents', exact: true }))
+		})
+
+		test('command palette switches agents and global keyboard shortcuts navigate', async ({
+			page,
+			member: _,
+		}) => {
+			const targetId = await createAgent(page, 'Assistant', 'Zephyr Navigator')
+			await page.goto('/')
+			await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible()
+
+			await page.keyboard.press('Control+j')
+			const palette = page.getByRole('dialog', { name: 'Quick switch & commands' })
+			await expect(palette).toBeVisible()
+			const search = palette.getByPlaceholder('Jump to agent, page, or action…')
+			await search.fill('Zephyr Navigator')
+			await expect(palette.getByRole('option', { name: /Zephyr Navigator/ })).toBeVisible()
+			await page.keyboard.press('Enter')
+			await expect(page).toHaveURL(new RegExp(`/chat/${targetId}$`))
+			await expect(page.getByRole('heading', { name: 'Zephyr Navigator' })).toBeVisible()
+
+			await page.locator('h1').click()
+			await page.keyboard.press('g')
+			await page.keyboard.press('u')
+			await expect(page).toHaveURL(/\/usage$/)
+			await expect(page.getByRole('heading', { name: 'Usage' })).toBeVisible()
+
+			await page.keyboard.press('?')
+			const shortcuts = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+			await expect(shortcuts).toBeVisible()
+			await page.keyboard.press('Escape')
+			await expect(shortcuts).toBeHidden()
 		})
 	})
 
