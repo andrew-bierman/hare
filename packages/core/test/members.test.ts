@@ -1,0 +1,620 @@
+import type { Db } from '@hare/data'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+	acceptInviteOp,
+	changeMemberRoleOp,
+	createInviteLinkOp,
+	getInviteInfo,
+	leaveOrganizationOp,
+	listMembersAndInvitesOp,
+	removeMemberOp,
+	revokeInviteOp,
+} from '../src/members'
+import { OperationError, type Principal } from '../src/operation'
+
+function makePrincipal(overrides: Partial<Principal> = {}): Principal {
+	return {
+		user: { id: 'user-1', name: 'Andrew', email: 'a@hare.test', image: null },
+		activeOrganizationId: 'org-1',
+		isPlatformAdmin: async () => false,
+		...overrides,
+	}
+}
+
+afterEach(() => {
+	vi.restoreAllMocks()
+})
+
+describe('getInviteInfo', () => {
+	it('returns null when invitation is missing', async () => {
+		const db = {
+			select: () => ({
+				from: () => ({
+					innerJoin: () => ({
+						where: () => ({
+							limit: async () => [],
+						}),
+					}),
+				}),
+			}),
+		} as unknown as Db
+
+		await expect(getInviteInfo({ db, invitationId: 'inv-missing' })).resolves.toBeNull()
+	})
+
+	it('computes expired and valid flags from status and expiresAt', async () => {
+		vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
+		const future = new Date(1_700_000_060_000)
+		const past = new Date(1_699_999_000_000)
+
+		const makeDb = (row: {
+			id: string
+			organizationId: string
+			organizationName: string
+			role: string | null
+			status: string
+			expiresAt: Date
+		}) =>
+			({
+				select: () => ({
+					from: () => ({
+						innerJoin: () => ({
+							where: () => ({
+								limit: async () => [row],
+							}),
+						}),
+					}),
+				}),
+			}) as unknown as Db
+
+		await expect(
+			getInviteInfo({
+				db: makeDb({
+					id: 'inv-1',
+					organizationId: 'org-1',
+					organizationName: 'Acme',
+					role: null,
+					status: 'pending',
+					expiresAt: future,
+				}),
+				invitationId: 'inv-1',
+			}),
+		).resolves.toEqual({
+			id: 'inv-1',
+			organizationId: 'org-1',
+			organizationName: 'Acme',
+			role: 'member',
+			status: 'pending',
+			expiresAt: future.toISOString(),
+			expired: false,
+			valid: true,
+		})
+
+		await expect(
+			getInviteInfo({
+				db: makeDb({
+					id: 'inv-2',
+					organizationId: 'org-1',
+					organizationName: 'Acme',
+					role: 'admin',
+					status: 'pending',
+					expiresAt: past,
+				}),
+				invitationId: 'inv-2',
+			}),
+		).resolves.toMatchObject({
+			expired: true,
+			valid: false,
+			role: 'admin',
+		})
+	})
+})
+
+describe('listMembersAndInvitesOp & createInviteLinkOp & revokeInviteOp', () => {
+	it('listMembersAndInvitesOp maps members and pending invitations', async () => {
+		const expiresAt = new Date('2026-05-01T00:00:00.000Z')
+		let selectCall = 0
+		const db = {
+			select: () => {
+				selectCall += 1
+				if (selectCall === 1) {
+					return {
+						from: () => ({
+							innerJoin: () => ({
+								where: () => ({
+									orderBy: async () => [
+										{
+											id: 'mem-1',
+											userId: 'user-1',
+											role: 'owner',
+											name: 'Andrew',
+											email: 'a@hare.test',
+											image: null,
+										},
+									],
+								}),
+							}),
+						}),
+					}
+				}
+				return {
+					from: () => ({
+						where: async () => [{ id: 'inv-1', role: null, expiresAt }],
+					}),
+				}
+			},
+		} as unknown as Db
+
+		const out = await listMembersAndInvitesOp.run(
+			{ db, principal: makePrincipal(), org: { id: 'org-1', role: 'owner' } },
+			undefined,
+		)
+
+		expect(out).toEqual({
+			role: 'owner',
+			organizationId: 'org-1',
+			members: [
+				{
+					id: 'mem-1',
+					userId: 'user-1',
+					role: 'owner',
+					name: 'Andrew',
+					email: 'a@hare.test',
+					image: null,
+				},
+			],
+			invitations: [{ id: 'inv-1', role: 'member', expiresAt: expiresAt.toISOString() }],
+		})
+	})
+
+	it('createInviteLinkOp creates a synthetic link invite with 48h expiry', async () => {
+		vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
+		const inserted: unknown[] = []
+		const db = {
+			insert: () => ({
+				values: async (val: unknown) => {
+					inserted.push(val)
+				},
+			}),
+		} as unknown as Db
+
+		const out = await createInviteLinkOp.run(
+			{ db, principal: makePrincipal(), org: { id: 'org-1', role: 'admin' } },
+			undefined,
+		)
+
+		expect(out).toMatchObject({
+			organizationId: 'org-1',
+			role: 'member',
+			status: 'pending',
+			expiresAt: new Date(1_700_000_000_000 + 48 * 60 * 60 * 1000).toISOString(),
+		})
+		expect(inserted[0]).toMatchObject({
+			organizationId: 'org-1',
+			role: 'member',
+			status: 'pending',
+			inviterId: 'user-1',
+		})
+		expect((inserted[0] as { email: string }).email).toMatch(/@invite\.hare\.invalid$/)
+	})
+
+	it('revokeInviteOp handles success, idempotent canceled, missing NOT_FOUND, and accepted CONFLICT', async () => {
+		const okDb = {
+			update: () => ({
+				set: () => ({
+					where: () => ({
+						returning: async () => [{ id: 'inv-1', status: 'canceled' }],
+					}),
+				}),
+			}),
+		} as unknown as Db
+
+		await expect(
+			revokeInviteOp.run(
+				{ db: okDb, principal: makePrincipal(), org: { id: 'org-1', role: 'admin' } },
+				{ invitationId: 'inv-1' },
+			),
+		).resolves.toEqual({ id: 'inv-1', status: 'canceled' })
+
+		const makeFallbackDb = (existingRows: Array<{ status: string }>) =>
+			({
+				update: () => ({
+					set: () => ({
+						where: () => ({
+							returning: async () => [],
+						}),
+					}),
+				}),
+				select: () => ({
+					from: () => ({
+						where: () => ({
+							limit: async () => existingRows,
+						}),
+					}),
+				}),
+			}) as unknown as Db
+
+		await expect(
+			revokeInviteOp.run(
+				{
+					db: makeFallbackDb([{ status: 'canceled' }]),
+					principal: makePrincipal(),
+					org: { id: 'org-1', role: 'admin' },
+				},
+				{ invitationId: 'inv-1' },
+			),
+		).resolves.toEqual({ id: 'inv-1', status: 'canceled' })
+
+		await expect(
+			revokeInviteOp.run(
+				{
+					db: makeFallbackDb([]),
+					principal: makePrincipal(),
+					org: { id: 'org-1', role: 'admin' },
+				},
+				{ invitationId: 'inv-missing' },
+			),
+		).rejects.toMatchObject({ status: 'NOT_FOUND' })
+
+		await expect(
+			revokeInviteOp.run(
+				{
+					db: makeFallbackDb([{ status: 'accepted' }]),
+					principal: makePrincipal(),
+					org: { id: 'org-1', role: 'admin' },
+				},
+				{ invitationId: 'inv-used' },
+			),
+		).rejects.toMatchObject({ status: 'CONFLICT' })
+	})
+})
+
+describe('acceptInviteOp', () => {
+	it('rejects canceled, used, expired, and mismatched-email invites', async () => {
+		vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
+		const future = new Date(1_700_000_060_000)
+		const past = new Date(1_699_999_000_000)
+
+		const makeInviteDb = (
+			inv: Record<string, unknown> | null,
+			userRow?: { email: string; emailVerified: boolean },
+		) => {
+			let selectCount = 0
+			return {
+				select: () => ({
+					from: () => ({
+						where: () => ({
+							limit: async () => {
+								selectCount += 1
+								if (selectCount === 1) return inv ? [inv] : []
+								return userRow ? [userRow] : []
+							},
+						}),
+					}),
+				}),
+			} as unknown as Db
+		}
+
+		await expect(
+			acceptInviteOp.run(
+				{ db: makeInviteDb(null), principal: makePrincipal({ activeOrganizationId: null }) },
+				{ invitationId: 'inv-1' },
+			),
+		).rejects.toMatchObject({ status: 'BAD_REQUEST', message: 'Invitation not found.' })
+
+		await expect(
+			acceptInviteOp.run(
+				{
+					db: makeInviteDb({
+						id: 'inv-1',
+						organizationId: 'org-1',
+						status: 'canceled',
+						email: 'x@invite.hare.invalid',
+						expiresAt: future,
+					}),
+					principal: makePrincipal(),
+				},
+				{ invitationId: 'inv-1' },
+			),
+		).rejects.toMatchObject({
+			status: 'BAD_REQUEST',
+			message: 'This invitation has been revoked.',
+		})
+
+		await expect(
+			acceptInviteOp.run(
+				{
+					db: makeInviteDb({
+						id: 'inv-1',
+						organizationId: 'org-1',
+						status: 'pending',
+						email: 'x@invite.hare.invalid',
+						expiresAt: past,
+					}),
+					principal: makePrincipal(),
+				},
+				{ invitationId: 'inv-1' },
+			),
+		).rejects.toMatchObject({
+			status: 'BAD_REQUEST',
+			message: 'This invitation has expired.',
+		})
+
+		await expect(
+			acceptInviteOp.run(
+				{
+					db: makeInviteDb(
+						{
+							id: 'inv-1',
+							organizationId: 'org-1',
+							status: 'pending',
+							email: 'other@hare.test',
+							expiresAt: future,
+						},
+						{ email: 'a@hare.test', emailVerified: true },
+					),
+					principal: makePrincipal(),
+				},
+				{ invitationId: 'inv-1' },
+			),
+		).rejects.toMatchObject({
+			status: 'FORBIDDEN',
+			message: 'This invitation is for another email address.',
+		})
+	})
+
+	it('returns existing membership without modifying invitation, or batches join when new', async () => {
+		vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
+		const future = new Date(1_700_000_060_000)
+
+		let selectCount = 0
+		const existingMemberDb = {
+			select: () => ({
+				from: () => ({
+					where: () => ({
+						limit: async () => {
+							selectCount += 1
+							if (selectCount === 1) {
+								return [
+									{
+										id: 'inv-1',
+										organizationId: 'org-1',
+										status: 'pending',
+										email: 'x@invite.hare.invalid',
+										expiresAt: future,
+									},
+								]
+							}
+							return [{ organizationId: 'org-1', role: 'admin' }]
+						},
+					}),
+				}),
+			}),
+		} as unknown as Db
+
+		await expect(
+			acceptInviteOp.run(
+				{ db: existingMemberDb, principal: makePrincipal() },
+				{ invitationId: 'inv-1' },
+			),
+		).resolves.toEqual({ organizationId: 'org-1', role: 'admin' })
+
+		let joinSelectCount = 0
+		const batchSpy = vi.fn(async () => [[{ organizationId: 'org-1', role: 'member' }], []])
+		const joinDb = {
+			select: () => ({
+				from: () => ({
+					where: () => ({
+						limit: async () => {
+							joinSelectCount += 1
+							if (joinSelectCount === 1) {
+								return [
+									{
+										id: 'inv-1',
+										organizationId: 'org-1',
+										status: 'pending',
+										email: 'x@invite.hare.invalid',
+										expiresAt: future,
+									},
+								]
+							}
+							return []
+						},
+					}),
+				}),
+			}),
+			insert: () => ({
+				select: () => ({
+					returning: () => ({}),
+				}),
+			}),
+			update: () => ({
+				set: () => ({
+					where: () => ({}),
+				}),
+			}),
+			batch: batchSpy,
+		} as unknown as Db
+
+		await expect(
+			acceptInviteOp.run({ db: joinDb, principal: makePrincipal() }, { invitationId: 'inv-1' }),
+		).resolves.toEqual({ organizationId: 'org-1', role: 'member' })
+		expect(batchSpy).toHaveBeenCalledTimes(1)
+	})
+})
+
+describe('changeMemberRoleOp & removeMemberOp & leaveOrganizationOp', () => {
+	it('changeMemberRoleOp enforces self-change and owner-protection rules', async () => {
+		const makeMemberDb = (target: { id: string; userId: string; role: string } | null) =>
+			({
+				select: () => ({
+					from: () => ({
+						where: () => ({
+							limit: async () => (target ? [target] : []),
+							orderBy: () => ({
+								limit: async () => [],
+							}),
+						}),
+					}),
+				}),
+			}) as unknown as Db
+
+		await expect(
+			changeMemberRoleOp.run(
+				{
+					db: makeMemberDb({ id: 'm-1', userId: 'user-1', role: 'owner' }),
+					principal: makePrincipal(),
+					org: { id: 'org-1', role: 'owner' },
+				},
+				{ memberId: 'm-1', role: 'admin' },
+			),
+		).rejects.toMatchObject({ status: 'FORBIDDEN' })
+
+		await expect(
+			changeMemberRoleOp.run(
+				{
+					db: makeMemberDb({ id: 'm-2', userId: 'user-2', role: 'owner' }),
+					principal: makePrincipal(),
+					org: { id: 'org-1', role: 'admin' },
+				},
+				{ memberId: 'm-2', role: 'member' },
+			),
+		).rejects.toMatchObject({
+			status: 'FORBIDDEN',
+			message: "Only another owner can change an owner's role.",
+		})
+
+		await expect(
+			changeMemberRoleOp.run(
+				{
+					db: makeMemberDb({ id: 'm-2', userId: 'user-2', role: 'member' }),
+					principal: makePrincipal(),
+					org: { id: 'org-1', role: 'admin' },
+				},
+				{ memberId: 'm-2', role: 'owner' },
+			),
+		).rejects.toMatchObject({
+			status: 'FORBIDDEN',
+			message: 'Only an owner can make someone an owner.',
+		})
+	})
+
+	it('removeMemberOp prevents self-removal and admin removing owner, and removes valid target', async () => {
+		const makeDb = (target: { id: string; userId: string; role: string } | null) =>
+			({
+				select: () => ({
+					from: () => ({
+						where: () => ({
+							limit: async () => (target ? [target] : []),
+							orderBy: () => ({
+								limit: async () => [],
+							}),
+						}),
+					}),
+				}),
+				delete: () => ({
+					where: () => ({
+						returning: async () => (target ? [{ id: target.id }] : []),
+					}),
+				}),
+				update: () => ({
+					set: () => ({
+						where: async () => undefined,
+					}),
+				}),
+			}) as unknown as Db
+
+		await expect(
+			removeMemberOp.run(
+				{
+					db: makeDb({ id: 'm-1', userId: 'user-1', role: 'owner' }),
+					principal: makePrincipal(),
+					org: { id: 'org-1', role: 'owner' },
+				},
+				{ memberId: 'm-1' },
+			),
+		).rejects.toMatchObject({
+			status: 'FORBIDDEN',
+			message: 'Use Leave organization to remove yourself.',
+		})
+
+		await expect(
+			removeMemberOp.run(
+				{
+					db: makeDb({ id: 'm-2', userId: 'user-2', role: 'owner' }),
+					principal: makePrincipal(),
+					org: { id: 'org-1', role: 'admin' },
+				},
+				{ memberId: 'm-2' },
+			),
+		).rejects.toMatchObject({
+			status: 'FORBIDDEN',
+			message: 'Only another owner can remove an owner.',
+		})
+
+		await expect(
+			removeMemberOp.run(
+				{
+					db: makeDb({ id: 'm-2', userId: 'user-2', role: 'member' }),
+					principal: makePrincipal(),
+					org: { id: 'org-1', role: 'admin' },
+				},
+				{ memberId: 'm-2' },
+			),
+		).resolves.toEqual({ id: 'm-2' })
+	})
+
+	it('leaveOrganizationOp blocks sole owner and allows non-sole member to leave', async () => {
+		const soleOwnerDb = {
+			select: () => ({
+				from: () => ({
+					where: () => ({
+						limit: async () => [{ id: 'm-1', role: 'owner' }],
+					}),
+				}),
+			}),
+			delete: () => ({
+				where: () => ({
+					returning: async () => [],
+				}),
+			}),
+		} as unknown as Db
+
+		await expect(
+			leaveOrganizationOp.run(
+				{ db: soleOwnerDb, principal: makePrincipal(), org: { id: 'org-1', role: 'owner' } },
+				undefined,
+			),
+		).rejects.toThrow(OperationError)
+
+		const memberDb = {
+			select: () => ({
+				from: () => ({
+					where: () => ({
+						limit: async () => [{ id: 'm-2', role: 'member' }],
+						orderBy: () => ({
+							limit: async () => [],
+						}),
+					}),
+				}),
+			}),
+			delete: () => ({
+				where: () => ({
+					returning: async () => [{ id: 'm-2' }],
+				}),
+			}),
+			update: () => ({
+				set: () => ({
+					where: async () => undefined,
+				}),
+			}),
+		} as unknown as Db
+
+		await expect(
+			leaveOrganizationOp.run(
+				{ db: memberDb, principal: makePrincipal(), org: { id: 'org-1', role: 'member' } },
+				undefined,
+			),
+		).resolves.toEqual({ organizationId: 'org-1' })
+	})
+})
