@@ -259,6 +259,18 @@ struct LocalCacheTests {
 		let updated = try #require(cache.load(CachedChatSession.self, for: .chatSession(orgID: "org_1", agentID: "agent_1")))
 		#expect(updated.messages.map(\.id) == ["m1", "m2", "m3"])
 	}
+
+	@Test func clearAllRemovesPersistedEntries() throws {
+		let dir = tempCacheDir()
+		defer { try? FileManager.default.removeItem(at: dir) }
+
+		let cache = SharingLocalCache(directory: dir)
+		cache.save(StubHareClient.sampleOrgs, for: .orgs)
+		#expect(cache.load([Org].self, for: .orgs) == StubHareClient.sampleOrgs)
+
+		cache.clearAll()
+		#expect(cache.load([Org].self, for: .orgs) == nil)
+	}
 }
 
 private actor RevalidatingClient: HareClient {
