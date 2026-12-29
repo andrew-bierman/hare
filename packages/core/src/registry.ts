@@ -37,6 +37,7 @@ import {
 	unregisterPushDeviceOp,
 	updateNotificationPreferencesOp,
 } from './notifications'
+import { listLinkedAccountsOp, unlinkAccountOp } from './linked-accounts'
 import { listConnectedAppsOp, revokeConnectedAppOp } from './oauth-clients'
 import type { Operation } from './operation'
 import { searchOpenApiOp } from './openapi-search'
@@ -91,6 +92,8 @@ export const operations: readonly Operation[] = [
 	createLiveSessionOp,
 	listConnectedAppsOp,
 	revokeConnectedAppOp,
+	listLinkedAccountsOp,
+	unlinkAccountOp,
 	getLandingDataOp,
 	getSignInConfigOp,
 	searchOpenApiOp,
