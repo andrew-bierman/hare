@@ -163,7 +163,10 @@ export class WorkflowRunStore {
 	}
 
 	step(runId: string, stepId: string): StepRow | undefined {
-		return this.steps(runId).find((s) => s.stepId === stepId)
+		return this.#sql<StepRow>`SELECT step_id AS stepId, type, agent_id AS agentId, status, text,
+			output_json AS outputJson, error, cost_micro_usd AS costMicroUsd, started_at AS startedAt,
+			ended_at AS endedAt, event_pending AS eventPending
+			FROM hare_workflow_steps WHERE run_id = ${runId} AND step_id = ${stepId} LIMIT 1`[0]
 	}
 
 	/** Marks a step under way. The caller has checked that its run is active. */
@@ -235,11 +238,58 @@ export class WorkflowRunStore {
 	prune(): string[] {
 		const old = this.#sql<{ run_id: string }>`SELECT run_id FROM hare_workflow_runs
 			WHERE ended_at IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ${FINISHED_RUNS_KEPT}`
-		for (const { run_id } of old) {
-			this.#sql`DELETE FROM hare_workflow_steps WHERE run_id = ${run_id}`
-			this.#sql`DELETE FROM hare_workflow_runs WHERE run_id = ${run_id}`
-		}
+		if (old.length === 0) return []
+		this.#sql`DELETE FROM hare_workflow_steps WHERE run_id IN (
+			SELECT run_id FROM hare_workflow_runs
+			WHERE ended_at IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ${FINISHED_RUNS_KEPT}
+		)`
+		this.#sql`DELETE FROM hare_workflow_runs WHERE run_id IN (
+			SELECT run_id FROM hare_workflow_runs
+			WHERE ended_at IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ${FINISHED_RUNS_KEPT}
+		)`
 		return old.map((r) => r.run_id)
+	}
+
+	/** Fetches up to `limit` recent run summaries in a single SQLite query (eliminates N+1 step reads). */
+	recentSummaries(limit: number): WorkflowRunSummary[] {
+		const rows = this.#sql<{
+			runId: string
+			agentId: string
+			workflow: string
+			trigger: WorkflowRunTrigger
+			status: WorkflowRunStatus
+			error: string | null
+			createdAt: number
+			endedAt: number | null
+			costMicroUsd: number
+			hasWaiting: number
+			hasRunning: number
+		}>`SELECT r.run_id AS runId, r.agent_id AS agentId, r.workflow, r.trigger_kind AS trigger,
+			r.status, r.error, r.created_at AS createdAt, r.ended_at AS endedAt,
+			COALESCE(SUM(s.cost_micro_usd), 0) AS costMicroUsd,
+			COALESCE(MAX(CASE WHEN s.status = 'waiting' THEN 1 ELSE 0 END), 0) AS hasWaiting,
+			COALESCE(MAX(CASE WHEN s.status = 'running' THEN 1 ELSE 0 END), 0) AS hasRunning
+			FROM (
+				SELECT rowid AS row_num, run_id, agent_id, workflow, trigger_kind, status, error, created_at, ended_at
+				FROM hare_workflow_runs
+				ORDER BY created_at DESC, rowid DESC
+				LIMIT ${limit}
+			) r
+			LEFT JOIN hare_workflow_steps s ON s.run_id = r.run_id
+			GROUP BY r.run_id
+			ORDER BY r.created_at DESC, r.row_num DESC`
+		return rows.map((r) => ({
+			runId: r.runId,
+			agentId: r.agentId,
+			workflow: r.workflow,
+			trigger: r.trigger,
+			status:
+				r.status === 'running' && r.hasWaiting === 1 && r.hasRunning === 0 ? 'waiting' : r.status,
+			error: r.error,
+			costMicroUsd: r.costMicroUsd,
+			createdAt: r.createdAt,
+			endedAt: r.endedAt,
+		}))
 	}
 
 	summary(run: RunRow, steps = this.steps(run.runId)): WorkflowRunSummary {
