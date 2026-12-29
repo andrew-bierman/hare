@@ -1363,12 +1363,12 @@
 				"type": "ListEditor",
 				"props": {
 					"label": "Sub-agents",
-					"hint": "Sibling agents this agent may delegate to (up to 5). Wait returns the answer in the turn; background runs detached and notifies on completion.",
+					"hint": "Sibling agents this agent may delegate to (up to 20). Wait returns the answer in the turn; background runs detached and notifies on completion.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/subAgents/agents"
 					},
-					"maxItems": 5,
+					"maxItems": 20,
 					"itemFields": [
 						{
 							"key": "agentId",
@@ -1384,20 +1384,102 @@
 					]
 				}
 			},
+			"subAgents.workers": {
+				"type": "ListEditor",
+				"props": {
+					"label": "Inline workers",
+					"hint": "Inline worker subagents this agent can spawn in parallel (up to 20).",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/subAgents/workers"
+					},
+					"maxItems": 20,
+					"itemFields": [
+						{
+							"key": "name",
+							"label": "Name",
+							"kind": "text"
+						},
+						{
+							"key": "templateId",
+							"label": "Template id",
+							"kind": "text"
+						},
+						{
+							"key": "description",
+							"label": "Description",
+							"kind": "text"
+						},
+						{
+							"key": "instructions",
+							"label": "Instructions",
+							"kind": "text"
+						},
+						{
+							"key": "modelId",
+							"label": "Model id",
+							"kind": "text"
+						},
+						{
+							"key": "mode",
+							"label": "Mode",
+							"kind": "choice",
+							"options": ["wait", "background"]
+						},
+						{
+							"key": "maxConcurrent",
+							"label": "Max concurrent",
+							"kind": "text"
+						}
+					]
+				}
+			},
 			"subAgents.maxConcurrent": {
 				"type": "Stepper",
 				"props": {
 					"label": "Max concurrent sub-agents",
-					"hint": "Maximum sub-agent runs active at once from one thread (1–5).",
+					"hint": "Maximum sub-agent runs active at once from one thread (1–20).",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/subAgents/maxConcurrent"
 					},
 					"min": 1,
-					"max": 5,
+					"max": 20,
 					"step": 1,
 					"scale": 1,
 					"integer": true
+				}
+			},
+			"subAgents.threadMaxSpawns": {
+				"type": "Stepper",
+				"props": {
+					"label": "Max spawns per thread",
+					"hint": "Maximum total sub-agent spawns allowed per parent thread (0 disables; 1–200).",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/subAgents/threadMaxSpawns"
+					},
+					"min": 0,
+					"max": 200,
+					"step": 1,
+					"scale": 1,
+					"integer": true
+				}
+			},
+			"subAgents.threadBudgetUsd": {
+				"type": "Stepper",
+				"props": {
+					"label": "Thread sub-agent budget (USD)",
+					"hint": "Optional per-thread USD ceiling for sub-agent fan-out. Leave empty for no separate cap.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/subAgents/threadBudgetUsd"
+					},
+					"min": 0,
+					"max": 1000,
+					"step": 0.5,
+					"scale": 1,
+					"integer": false
 				}
 			},
 			"subAgents.maxBudgetMs": {
@@ -1436,11 +1518,14 @@
 				"type": "Section",
 				"props": {
 					"title": "Sub-agents",
-					"footer": "Delegate tasks to up to 5 sibling agents in this organization (depth 1). Create another agent in this organization to delegate to it. Milestones are configured on the web."
+					"footer": "Delegate tasks to up to 20 sibling agents or inline workers in this organization (depth 1). Create another agent in this organization to delegate to it. Milestones are configured on the web."
 				},
 				"children": [
 					"subAgents.agents",
+					"subAgents.workers",
 					"subAgents.maxConcurrent",
+					"subAgents.threadMaxSpawns",
+					"subAgents.threadBudgetUsd",
 					"subAgents.maxBudgetMs",
 					"subAgents.noProgressBudgetMs"
 				]
@@ -3932,9 +4017,12 @@
 				},
 				"subAgents": {
 					"agents": [],
+					"workers": [],
 					"maxBudgetMs": 1800000,
 					"noProgressBudgetMs": 600000,
-					"maxConcurrent": 2
+					"maxConcurrent": 2,
+					"threadMaxSpawns": 20,
+					"threadBudgetUsd": null
 				},
 				"workflows": [],
 				"timezone": "UTC",

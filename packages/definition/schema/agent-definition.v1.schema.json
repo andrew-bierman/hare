@@ -776,7 +776,7 @@
 			"properties": {
 				"agents": {
 					"default": [],
-					"maxItems": 5,
+					"maxItems": 20,
 					"type": "array",
 					"items": {
 						"type": "object",
@@ -815,6 +815,59 @@
 						"additionalProperties": false
 					}
 				},
+				"workers": {
+					"default": [],
+					"maxItems": 20,
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"name": {
+								"type": "string",
+								"pattern": "^[a-z][a-z0-9_-]{0,31}$"
+							},
+							"templateId": {
+								"default": "worker",
+								"type": "string",
+								"minLength": 1
+							},
+							"description": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 200
+							},
+							"instructions": {
+								"type": "string",
+								"maxLength": 16000
+							},
+							"modelId": {
+								"type": "string",
+								"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/(?:@(?:cf|hf)\\/)?[A-Za-z0-9][\\w.:@-]*){1,4})$"
+							},
+							"toolsAllowlist": {
+								"default": ["workspace", "toolSearch"],
+								"maxItems": 10,
+								"type": "array",
+								"items": {
+									"type": "string",
+									"minLength": 1
+								}
+							},
+							"mode": {
+								"default": "wait",
+								"type": "string",
+								"enum": ["wait", "background"]
+							},
+							"maxConcurrent": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 20
+							}
+						},
+						"required": ["name", "templateId", "description", "toolsAllowlist", "mode"],
+						"additionalProperties": false
+					}
+				},
 				"maxBudgetMs": {
 					"default": 1800000,
 					"type": "integer",
@@ -839,10 +892,37 @@
 					"default": 2,
 					"type": "integer",
 					"minimum": 1,
-					"maximum": 5
+					"maximum": 20
+				},
+				"threadMaxSpawns": {
+					"default": 20,
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 200
+				},
+				"threadBudgetUsd": {
+					"default": null,
+					"anyOf": [
+						{
+							"type": "number",
+							"minimum": 0,
+							"maximum": 1000
+						},
+						{
+							"type": "null"
+						}
+					]
 				}
 			},
-			"required": ["agents", "maxBudgetMs", "noProgressBudgetMs", "maxConcurrent"],
+			"required": [
+				"agents",
+				"workers",
+				"maxBudgetMs",
+				"noProgressBudgetMs",
+				"maxConcurrent",
+				"threadMaxSpawns",
+				"threadBudgetUsd"
+			],
 			"additionalProperties": false
 		},
 		"workflows": {
