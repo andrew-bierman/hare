@@ -9,8 +9,8 @@ import {
 } from '@hare/definition'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly } from '@tanstack/react-router'
-import { BookOpenIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react'
-import { Suspense, useEffect, useId, useState } from 'react'
+import { PlusIcon, Trash2Icon } from 'lucide-react'
+import { Suspense, useId, useState } from 'react'
 import { McpConnection } from '@/components/mcp-connections'
 import { McpHeaderSecretControl } from '@/components/mcp-header-secrets'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
@@ -47,16 +47,13 @@ import { Spinner } from '@/components/ui/spinner'
 import { mcpConnectTimeoutEffective } from '@/lib/format'
 import { HareAgentProvider, useHareAgent } from '@/lib/hare-chat'
 import { callQuery } from '@/lib/hare-chat-helpers'
-import {
-	type McpCatalogEntry,
-	type McpCatalogHeaderHint,
-	mcpCatalogQuery,
-	uniqueMcpServerName,
-} from '@/lib/mcp-catalog'
+import { type McpCatalogHeaderHint, uniqueMcpServerName } from '@/lib/mcp-catalog'
+import { McpCatalogBrowser, McpCatalogBrowserView } from './mcp-catalog-browser'
+
+export { McpCatalogBrowserView }
 import {
 	MCP_CONNECT_TIMEOUT_FIELD,
 	MCP_TRANSPORT_HINT,
-	MCP_TRANSPORT_LABELS,
 	MCP_TRANSPORT_OPTIONS,
 	mcpServerFieldPath,
 	newMcpServer,
@@ -469,181 +466,5 @@ export function AddMcpServer({
 				</Button>
 			</Field>
 		</FieldGroup>
-	)
-}
-
-/** Presentational MCP catalog browser, exported so its markup can be tested without a query client. */
-export function McpCatalogBrowserView({
-	open,
-	query,
-	entries,
-	configuredUrls,
-	loading = false,
-	degraded = false,
-	error = null,
-	disabled = false,
-	onToggleOpen,
-	onQueryChange,
-	onAdd,
-}: {
-	open: boolean
-	query: string
-	entries: readonly McpCatalogEntry[]
-	configuredUrls: ReadonlySet<string>
-	loading?: boolean
-	degraded?: boolean
-	error?: string | null
-	disabled?: boolean
-	onToggleOpen: () => void
-	onQueryChange: (next: string) => void
-	onAdd: (entry: McpCatalogEntry) => void
-}) {
-	const id = useId()
-	return (
-		<FieldGroup className="gap-3 rounded-lg border border-border/70 bg-muted/20 p-3">
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div className="flex flex-col gap-0.5">
-					<FieldTitle>Browse MCP catalog</FieldTitle>
-					<FieldDescription>
-						Free, direct remote MCP servers from the Official MCP Registry and curated defaults.
-					</FieldDescription>
-				</div>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					disabled={disabled}
-					onClick={onToggleOpen}
-				>
-					<BookOpenIcon />
-					{open ? 'Hide catalog' : 'Browse catalog'}
-				</Button>
-			</div>
-
-			{open && (
-				<div className="flex flex-col gap-3">
-					<Field>
-						<FieldLabel htmlFor={`${id}-catalog-search`} className="sr-only">
-							Search MCP catalog
-						</FieldLabel>
-						<div className="relative">
-							<SearchIcon className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-							<Input
-								id={`${id}-catalog-search`}
-								value={query}
-								placeholder="Search Official MCP Registry & curated servers..."
-								className="pl-8"
-								disabled={disabled}
-								onChange={(e) => onQueryChange(e.target.value)}
-							/>
-						</div>
-					</Field>
-
-					{degraded && (
-						<p className="text-xs text-muted-foreground">
-							Official MCP Registry is currently unreachable; showing curated servers.
-						</p>
-					)}
-
-					{error ? (
-						<FieldError>{error}</FieldError>
-					) : loading ? (
-						<div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
-							<Spinner />
-							<span>Loading catalog…</span>
-						</div>
-					) : entries.length === 0 ? (
-						<p className="py-2 text-sm text-muted-foreground">
-							No matching remote MCP servers found.
-						</p>
-					) : (
-						<ItemGroup className="max-h-80 gap-2 overflow-y-auto pr-1">
-							{entries.map((entry) => {
-								const alreadyAdded = configuredUrls.has(entry.url)
-								return (
-									<Item key={`${entry.source}:${entry.id}`} variant="outline" size="sm">
-										<ItemContent className="min-w-0">
-											<ItemTitle className="flex flex-wrap items-center gap-1.5">
-												<span>{entry.title}</span>
-												<Badge variant={entry.source === 'curated' ? 'secondary' : 'outline'}>
-													{entry.source === 'curated' ? 'Curated' : 'Community'}
-												</Badge>
-												{entry.requiresAuth && <Badge variant="outline">Sign-in required</Badge>}
-												<Badge variant="outline">{MCP_TRANSPORT_LABELS[entry.transport]}</Badge>
-											</ItemTitle>
-											{entry.description && (
-												<ItemDescription className="line-clamp-2">
-													{entry.description}
-												</ItemDescription>
-											)}
-											<ItemDescription className="truncate font-mono text-xs">
-												{entry.url}
-											</ItemDescription>
-											{entry.headers.length > 0 && (
-												<ItemDescription className="text-xs">
-													Headers: {entry.headers.map((h) => h.name).join(', ')}
-												</ItemDescription>
-											)}
-										</ItemContent>
-										<ItemActions>
-											<Button
-												type="button"
-												variant="outline"
-												size="sm"
-												disabled={disabled || alreadyAdded}
-												onClick={() => onAdd(entry)}
-											>
-												{alreadyAdded ? 'Added' : 'Add'}
-											</Button>
-										</ItemActions>
-									</Item>
-								)
-							})}
-						</ItemGroup>
-					)}
-				</div>
-			)}
-		</FieldGroup>
-	)
-}
-
-function McpCatalogBrowser({
-	servers,
-	disabled,
-	onAddFromCatalog,
-}: {
-	servers: McpServer[]
-	disabled: boolean
-	onAddFromCatalog: (entry: McpCatalogEntry) => void
-}) {
-	const [open, setOpen] = useState(false)
-	const [query, setQuery] = useState('')
-	const [debouncedQuery, setDebouncedQuery] = useState('')
-
-	useEffect(() => {
-		const timer = setTimeout(() => setDebouncedQuery(query), 250)
-		return () => clearTimeout(timer)
-	}, [query])
-
-	const catalog = useQuery({
-		...mcpCatalogQuery(debouncedQuery),
-		enabled: open,
-	})
-	const configuredUrls = new Set(servers.map((s) => s.url))
-
-	return (
-		<McpCatalogBrowserView
-			open={open}
-			query={query}
-			entries={catalog.data?.entries ?? []}
-			configuredUrls={configuredUrls}
-			loading={open && catalog.isPending}
-			degraded={catalog.data?.degraded ?? false}
-			error={catalog.isError ? catalog.error.message : null}
-			disabled={disabled}
-			onToggleOpen={() => setOpen((prev) => !prev)}
-			onQueryChange={setQuery}
-			onAdd={onAddFromCatalog}
-		/>
 	)
 }
