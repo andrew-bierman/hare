@@ -1,0 +1,111 @@
+{
+	"$schema": "./apple-parity-allowlist.schema.json",
+	"description": "Maps every route in apps/web/src/routes to its native SwiftUI view(s) in apps/apple or an explicit allowlist entry. Checked in CI by scripts/check-apple-parity.ts.",
+	"mappings": {
+		"_app/account.tsx": {
+			"nativeViews": ["apps/apple/Hare/OrgViews.swift"],
+			"notes": "AccountView"
+		},
+		"_app/agents.tsx": {
+			"nativeViews": ["apps/apple/Hare/AgentsList.swift"]
+		},
+		"_app/chat/$agentId.tsx": {
+			"nativeViews": ["apps/apple/Hare/ChatView.swift"]
+		},
+		"_app/connected-apps.tsx": {
+			"nativeViews": [
+				"apps/apple/Hare/AccountConnectedAppsView.swift",
+				"apps/apple/Hare/ConnectedAppsView.swift"
+			]
+		},
+		"_app/members.tsx": {
+			"nativeViews": ["apps/apple/Hare/OrgViews.swift"],
+			"notes": "MembersView"
+		},
+		"_app/settings/$agentId.tsx": {
+			"nativeViews": ["apps/apple/Hare/AgentSettingsView.swift"]
+		},
+		"_app/usage.tsx": {
+			"nativeViews": ["apps/apple/Hare/OrgViews.swift"],
+			"notes": "UsageView"
+		},
+		"_app/workflows/$agentId.tsx": {
+			"nativeViews": ["apps/apple/Hare/WorkflowsSheet.swift"]
+		},
+		"index.tsx": {
+			"nativeViews": ["apps/apple/Hare/HomeView.swift", "apps/apple/Hare/RootView.swift"]
+		},
+		"invite/$invitationId.tsx": {
+			"nativeViews": ["apps/apple/Hare/AccountConnectedAppsView.swift"]
+		},
+		"sign-in.tsx": {
+			"nativeViews": ["apps/apple/Hare/SignInView.swift"]
+		}
+	},
+	"allowlist": {
+		"__root.tsx": {
+			"kind": "layout",
+			"reason": "TanStack Router root document shell."
+		},
+		"_app.tsx": {
+			"kind": "layout",
+			"reason": "TanStack Router authenticated app shell layout."
+		},
+		"_app/admin.tsx": {
+			"kind": "gap",
+			"issue": "#693",
+			"reason": "Admin spend caps and grant-credits dialog do not yet have a native view."
+		},
+		"[.]well-known/oauth-authorization-server.ts": {
+			"kind": "server-endpoint",
+			"reason": "OAuth authorization server metadata endpoint, not a UI page."
+		},
+		"[.]well-known/oauth-protected-resource.ts": {
+			"kind": "server-endpoint",
+			"reason": "OAuth protected resource metadata endpoint, not a UI page."
+		},
+		"[.]well-known/oauth-protected-resource/mcp.ts": {
+			"kind": "server-endpoint",
+			"reason": "MCP OAuth protected resource metadata endpoint, not a UI page."
+		},
+		"api/auth/$.ts": {
+			"kind": "server-endpoint",
+			"reason": "Better Auth API handler, not a UI page."
+		},
+		"api/v1/$.ts": {
+			"kind": "server-endpoint",
+			"reason": "REST API v1 handler consumed by native and web, not a UI page."
+		},
+		"api/version.ts": {
+			"kind": "server-endpoint",
+			"reason": "Version JSON endpoint, not a UI page."
+		},
+		"mcp.ts": {
+			"kind": "server-endpoint",
+			"reason": "Streamable HTTP MCP server endpoint (/mcp), not a UI page."
+		},
+		"oauth/consent.tsx": {
+			"kind": "web-only",
+			"reason": "Third-party OAuth consent and connected-app web sign-in flow; kept on the web."
+		},
+		"privacy.tsx": {
+			"kind": "web-only",
+			"reason": "Public privacy policy page; kept on the web and linked from native."
+		},
+		"support.tsx": {
+			"kind": "gap",
+			"issue": "#693",
+			"reason": "Support page does not yet have a native view."
+		}
+	},
+	"nativeWebHandoffs": {
+		"watchos-companion-sign-in": {
+			"kind": "web-only",
+			"reason": "Companion web sign-in on watchOS is intentionally kept on the web (#693, #695)."
+		},
+		"connected-app-oauth-sign-in": {
+			"kind": "web-only",
+			"reason": "Connected-app OAuth sign-in flow is intentionally kept on the web (#693, #695)."
+		}
+	}
+}

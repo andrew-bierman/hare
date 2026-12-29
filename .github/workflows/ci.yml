@@ -150,6 +150,9 @@ jobs:
       - name: Check raw D1 SQL ratchet
         run: bun run db:sql-ratchet
 
+      - name: Check web-to-native parity
+        run: bun run check:apple-parity
+
   typecheck:
     name: Type Check
     runs-on: ubuntu-latest
