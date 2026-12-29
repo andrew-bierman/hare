@@ -23,6 +23,7 @@ Style
 export const geminiDocsTemplate = {
 	id: 'gemini-docs',
 	version: 1,
+	kind: 'integration',
 	title: 'Gemini API Docs',
 	description: 'Answers Gemini API and SDK questions from the current Google docs',
 	category: 'developer',

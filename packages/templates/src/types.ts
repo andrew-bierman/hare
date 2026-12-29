@@ -8,10 +8,21 @@ import type {
 
 export type { Capability, DeepPartial, JsonPointer }
 
+export const TEMPLATE_KINDS = ['agent', 'worker', 'integration'] as const
+export type TemplateKind = (typeof TEMPLATE_KINDS)[number]
+
 export type TemplateCategory =
 	'general' | 'research' | 'productivity' | 'voice' | 'integrations' | 'support' | 'developer'
 
 export type TemplateHost = 'chat' | 'task' | 'mcp'
+
+export type TemplateTrigger = 'manual' | 'cron' | 'event'
+
+export interface TemplateLimits {
+	maxTurns?: number
+	maxParallelSubagents?: number
+	budgetUsd?: number
+}
 
 /** Known post-create checklist steps (`04-templates.md` §2–§3). */
 export const SETUP_STEPS = ['add-mcp-server', 'enable-voice', 'fill-block:product'] as const
@@ -35,6 +46,8 @@ export interface TemplateUpstream {
 export interface Template extends TemplateDefinition {
 	id: string
 	version: number
+	/** Defaults to `'agent'` when omitted. */
+	kind?: TemplateKind
 	title: string
 	description: string
 	category: TemplateCategory
@@ -45,6 +58,15 @@ export interface Template extends TemplateDefinition {
 	setup: readonly SetupStep[]
 	starters: readonly string[]
 	secrets: readonly TemplateSecret[]
+	recommendedModel?: string
+	toolsAllowlist?: readonly string[]
+	defaultMaxConcurrent?: number
+	suggestedSubagents?: readonly string[]
+	mcpServers?: readonly string[]
+	skills?: readonly string[]
+	limits?: TemplateLimits
+	handoffs?: readonly string[]
+	triggers?: readonly TemplateTrigger[]
 	extension?: { entry: string }
 	upstream?: TemplateUpstream
 }

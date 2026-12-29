@@ -85,18 +85,30 @@ public struct Agent: Identifiable, Hashable, Codable, Sendable {
 public struct AgentOptions: Codable, Hashable, Sendable {
 	public struct Template: Identifiable, Codable, Hashable, Sendable {
 		public let id: String
+		public let kind: String?
 		public let title: String
 		public let description: String
 		public let category: String
 		/// The template's suggested chat model; nil when the template has none.
 		public let modelId: String?
+		public let recommendedModel: String?
 
-		public init(id: String, title: String, description: String, category: String, modelId: String? = nil) {
+		public init(
+			id: String,
+			kind: String? = nil,
+			title: String,
+			description: String,
+			category: String,
+			modelId: String? = nil,
+			recommendedModel: String? = nil
+		) {
 			self.id = id
+			self.kind = kind
 			self.title = title
 			self.description = description
 			self.category = category
 			self.modelId = modelId
+			self.recommendedModel = recommendedModel
 		}
 	}
 

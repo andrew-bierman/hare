@@ -3,9 +3,11 @@ import { parseCatalog } from '@hare/kit'
 import { describe, expect, it } from 'vitest'
 import fixture from '../../kit/test/fixtures/workers-ai-models.json'
 import {
+	agentTemplates,
 	assistantTemplate,
 	geminiDocsTemplate,
 	getTemplate,
+	integrationTemplates,
 	LockedOverrideError,
 	liveCapabilities,
 	mcpConnectorTemplate,
@@ -17,8 +19,12 @@ import {
 	supportTemplate,
 	TEMPLATES,
 	type Template,
+	templateKindOf,
+	validateTemplateRegistry,
 	voiceAssistantTemplate,
 	webResearcherTemplate,
+	workerTemplate,
+	workerTemplates,
 } from '../src'
 
 type FixtureEntry = { task?: { name?: string } }
@@ -43,6 +49,7 @@ describe('template registry', () => {
 		expect(getTemplate('mcp-connector')).toBe(mcpConnectorTemplate)
 		expect(getTemplate('gemini-docs')).toBe(geminiDocsTemplate)
 		expect(getTemplate('voice-assistant')).toBe(voiceAssistantTemplate)
+		expect(getTemplate('worker')).toBe(workerTemplate)
 		expect(getTemplate('does-not-exist')).toBeUndefined()
 	})
 
@@ -128,15 +135,23 @@ describe('template registry', () => {
 		).toBe(false)
 	})
 
-	it('filters out templates with non-live capabilities', () => {
+	it('filters out templates with non-live capabilities and defaults to agent kind', () => {
 		expect(offeredTemplates()).toContain(assistantTemplate)
 		expect(offeredTemplates()).toContain(webResearcherTemplate)
 		expect(offeredTemplates()).toContain(notesTemplate)
 		expect(offeredTemplates()).toContain(plannerTemplate)
 		expect(offeredTemplates()).toContain(supportTemplate)
-		expect(offeredTemplates()).toContain(mcpConnectorTemplate)
-		expect(offeredTemplates()).toContain(geminiDocsTemplate)
 		expect(offeredTemplates()).toContain(voiceAssistantTemplate)
+		expect(offeredTemplates()).not.toContain(mcpConnectorTemplate)
+		expect(offeredTemplates()).not.toContain(geminiDocsTemplate)
+		expect(offeredTemplates()).not.toContain(workerTemplate)
+
+		expect(agentTemplates()).toEqual(offeredTemplates())
+		expect(integrationTemplates()).toEqual([mcpConnectorTemplate, geminiDocsTemplate])
+		expect(workerTemplates()).toEqual([workerTemplate])
+		expect(offeredTemplates(liveCapabilities(), { kind: 'all' })).toContain(mcpConnectorTemplate)
+		expect(offeredTemplates(liveCapabilities(), { kind: 'all' })).toContain(geminiDocsTemplate)
+		expect(offeredTemplates(liveCapabilities(), { kind: 'all' })).toContain(workerTemplate)
 
 		const noWeb = offeredTemplates(liveCapabilities({ web: false }))
 		expect(noWeb).not.toContain(assistantTemplate)
@@ -144,7 +159,6 @@ describe('template registry', () => {
 		expect(noWeb).not.toContain(supportTemplate)
 		expect(noWeb).toContain(notesTemplate)
 		expect(noWeb).toContain(plannerTemplate)
-		expect(noWeb).toContain(mcpConnectorTemplate)
 		expect(noWeb).toContain(voiceAssistantTemplate)
 
 		const noReminders = offeredTemplates(liveCapabilities({ reminders: false }))
@@ -154,13 +168,13 @@ describe('template registry', () => {
 		expect(noReminders).toContain(webResearcherTemplate)
 		expect(noReminders).toContain(notesTemplate)
 		expect(noReminders).toContain(supportTemplate)
-		expect(noReminders).toContain(mcpConnectorTemplate)
 
 		const noWorkspace = offeredTemplates(liveCapabilities({ workspace: false }))
 		expect(noWorkspace).not.toContain(notesTemplate)
 		expect(noWorkspace).toContain(assistantTemplate)
+		expect(workerTemplates(liveCapabilities({ workspace: false }))).toEqual([])
 
-		const noMcp = offeredTemplates(liveCapabilities({ 'mcp-client': false }))
+		const noMcp = offeredTemplates(liveCapabilities({ 'mcp-client': false }), { kind: 'all' })
 		expect(noMcp).not.toContain(mcpConnectorTemplate)
 		expect(noMcp).not.toContain(geminiDocsTemplate)
 		expect(noMcp).toContain(assistantTemplate)
@@ -168,6 +182,38 @@ describe('template registry', () => {
 		const noVoice = offeredTemplates(liveCapabilities({ voice: false }))
 		expect(noVoice).not.toContain(voiceAssistantTemplate)
 		expect(noVoice).toContain(assistantTemplate)
+	})
+
+	it('defines worker template with least-privilege tools and validates registry invariants', () => {
+		expect(templateKindOf(assistantTemplate)).toBe('agent')
+		expect(templateKindOf(mcpConnectorTemplate)).toBe('integration')
+		expect(templateKindOf(geminiDocsTemplate)).toBe('integration')
+		expect(templateKindOf(workerTemplate)).toBe('worker')
+
+		const worker = resolve(workerTemplate)
+		expect(worker.memory.enabled).toBe(false)
+		expect(worker.tools.workspace).toBe(true)
+		expect(worker.tools.toolSearch).toBe(true)
+		expect(worker.tools.webSearch).toBe(false)
+		expect(worker.tools.webFetch).toBe(false)
+		expect(worker.tools.reminders).toBe(false)
+		expect(worker.tools.historySearch).toBe(false)
+		expect(worker.loop.maxSteps).toBe(15)
+		expect(workerTemplate.defaultMaxConcurrent).toBe(3)
+		expect(workerTemplate.toolsAllowlist).toEqual(['workspace', 'toolSearch'])
+
+		expect(validateTemplateRegistry()).toEqual({ errors: [], warnings: [] })
+
+		const dupResult = validateTemplateRegistry([
+			assistantTemplate,
+			{ ...assistantTemplate, title: 'assistant' },
+			{ ...workerTemplate, id: 'long-desc', title: 'Long Desc', description: 'a'.repeat(201) },
+		])
+		expect(dupResult.errors).toEqual([
+			'Duplicate template id: assistant',
+			'Duplicate template title: assistant',
+		])
+		expect(dupResult.warnings).toHaveLength(1)
 	})
 
 	it('matches the M1 batch 1 template specs', () => {

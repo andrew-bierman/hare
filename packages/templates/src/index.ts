@@ -8,8 +8,21 @@ export {
 export { MCP_CONNECTOR_INSTRUCTIONS, mcpConnectorTemplate } from './mcp-connector/template'
 export { NOTES_INSTRUCTIONS, notesTemplate } from './notes/template'
 export { PLANNER_INSTRUCTIONS, plannerTemplate } from './planner/template'
-export { getTemplate, offeredTemplates, TEMPLATES } from './registry'
+export {
+	agentTemplates,
+	getTemplate,
+	integrationTemplates,
+	MAX_TEMPLATE_DESCRIPTION_LENGTH,
+	type OfferedTemplatesOptions,
+	offeredTemplates,
+	TEMPLATES,
+	type TemplateValidationResult,
+	templateKindOf,
+	validateTemplateRegistry,
+	workerTemplates,
+} from './registry'
 export { SUPPORT_INSTRUCTIONS, supportTemplate } from './support/template'
 export * from './types'
 export { VOICE_ASSISTANT_INSTRUCTIONS, voiceAssistantTemplate } from './voice-assistant/template'
 export { WEB_RESEARCHER_INSTRUCTIONS, webResearcherTemplate } from './web-researcher/template'
+export { WORKER_INSTRUCTIONS, workerTemplate } from './worker/template'

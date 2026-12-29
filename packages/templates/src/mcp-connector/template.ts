@@ -20,6 +20,7 @@ Style
 export const mcpConnectorTemplate = {
 	id: 'mcp-connector',
 	version: 1,
+	kind: 'integration',
 	title: 'MCP Connector',
 	description: 'Connects to remote MCP servers over OAuth and uses their tools',
 	category: 'integrations',
