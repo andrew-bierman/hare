@@ -81,3 +81,55 @@ export async function readMcpConnections(
 		},
 	}
 }
+
+export type SqlExec = <T = Record<string, unknown>>(
+	strings: TemplateStringsArray,
+	...values: (string | number | boolean | null)[]
+) => T[]
+
+/** Keeps secret values out of MCP connection-error logs. */
+export function redactMcpSecrets(error: unknown, secrets: string[]): string {
+	let message = error instanceof Error ? error.message : String(error)
+	for (const secret of secrets) {
+		if (secret) message = message.split(secret).join('[redacted]')
+	}
+	return message
+}
+
+/**
+ * Durable Object SQLite store for MCP header secret fingerprints (`hare_mcp_secret_state`).
+ */
+export class HareMcpSecretStateStore {
+	readonly #sql: SqlExec
+	#ready = false
+
+	constructor(sql: SqlExec) {
+		this.#sql = sql
+	}
+
+	ensureTable() {
+		if (this.#ready) return
+		this.#sql`CREATE TABLE IF NOT EXISTS hare_mcp_secret_state (
+			server_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL)`
+		this.#ready = true
+	}
+
+	get(serverId: string): string | null {
+		this.ensureTable()
+		const [row] = this.#sql<{ fingerprint: string }>`SELECT fingerprint FROM hare_mcp_secret_state
+			WHERE server_id = ${serverId}`
+		return row?.fingerprint ?? null
+	}
+
+	set(serverId: string, fingerprint: string) {
+		this.ensureTable()
+		this
+			.#sql`INSERT INTO hare_mcp_secret_state (server_id, fingerprint) VALUES (${serverId}, ${fingerprint})
+			ON CONFLICT(server_id) DO UPDATE SET fingerprint = excluded.fingerprint`
+	}
+
+	clear(serverId: string) {
+		this.ensureTable()
+		this.#sql`DELETE FROM hare_mcp_secret_state WHERE server_id = ${serverId}`
+	}
+}
