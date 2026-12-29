@@ -207,4 +207,16 @@ struct AccountParityTests {
 		#expect(model.linkedAccounts.count == 1)
 		#expect(model.linkedAccounts[0].providerId == "github")
 	}
+
+	@Test("LinkedAccount.providerDisplayName falls back cleanly for unknown providers")
+	func linkedAccountUnknownProviderDisplayName() {
+		let custom = LinkedAccount(
+			id: "acc_3",
+			providerId: "okta",
+			accountId: "789",
+			createdAt: "2026-12-03T10:00:00.000Z",
+			updatedAt: "2026-12-03T10:00:00.000Z"
+		)
+		#expect(custom.providerDisplayName == "Okta")
+	}
 }
