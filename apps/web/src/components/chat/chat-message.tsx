@@ -11,7 +11,7 @@ import {
 	Volume2Icon,
 	XIcon,
 } from 'lucide-react'
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useCopyToClipboard } from 'usehooks-ts'
 import {
@@ -161,7 +161,7 @@ function ChatMessageBlock({
 }
 
 /** A turn: text, the model's reasoning, its tool calls, and a line for any part the chat does not know. */
-export function ChatMessage({
+export const ChatMessage = memo(function ChatMessage({
 	message,
 	conversationId,
 	streaming,
@@ -171,7 +171,9 @@ export function ChatMessage({
 	answeredBy,
 	charged,
 	onRetry,
-	speech,
+	speechSupported = false,
+	speaking = false,
+	onToggleSpeech,
 	onApprovalResponse,
 	getRunsForToolCall,
 	getAsyncRunsForToolCall,
@@ -194,8 +196,12 @@ export function ChatMessage({
 	charged?: number
 	/** Answers the question again; offered on the newest reply once it is done. */
 	onRetry?: () => void
-	/** Browser speechSynthesis toggle for assistant messages when supported. */
-	speech?: { speaking: boolean; onToggle: (text: string) => void }
+	/** Whether browser speechSynthesis is available for assistant messages. */
+	speechSupported?: boolean
+	/** Whether this message is currently being read aloud. */
+	speaking?: boolean
+	/** Toggles browser speechSynthesis for an assistant message. */
+	onToggleSpeech?: (messageId: string, text: string) => void
 	/** Responds to a pending tool approval request. */
 	onApprovalResponse: (response: { id: string; approved: boolean }) => void
 	/** Live/retained sub-agent runs keyed by parent tool call id. */
@@ -204,15 +210,18 @@ export function ChatMessage({
 	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
 	onCancelAsyncTool: (handleId: string) => Promise<unknown>
 }) {
-	const text = messageText(message)
-	const sourceParts =
-		message.role === 'assistant'
-			? message.parts.filter(
-					(part): part is Extract<typeof part, { type: 'source-url' | 'source-document' }> =>
-						part.type === 'source-url' || part.type === 'source-document',
-				)
-			: []
-	const displayBlocks = groupMessageParts(message)
+	const text = useMemo(() => messageText(message), [message])
+	const sourceParts = useMemo(
+		() =>
+			message.role === 'assistant'
+				? message.parts.filter(
+						(part): part is Extract<typeof part, { type: 'source-url' | 'source-document' }> =>
+							part.type === 'source-url' || part.type === 'source-document',
+					)
+				: [],
+		[message],
+	)
+	const displayBlocks = useMemo(() => groupMessageParts(message), [message])
 
 	return (
 		<Message from={message.role}>
@@ -235,13 +244,13 @@ export function ChatMessage({
 			{!streaming && !queued && (
 				<MessageActions className={message.role === 'user' ? 'flex-wrap justify-end' : 'flex-wrap'}>
 					{text && <CopyAction text={text} />}
-					{text && speech && (
+					{text && speechSupported && onToggleSpeech && message.role === 'assistant' && (
 						<MessageAction
-							tooltip={speech.speaking ? 'Stop reading' : 'Read aloud'}
-							aria-pressed={speech.speaking}
-							onClick={() => speech.onToggle(text)}
+							tooltip={speaking ? 'Stop reading' : 'Read aloud'}
+							aria-pressed={speaking}
+							onClick={() => onToggleSpeech(message.id, text)}
 						>
-							{speech.speaking ? <SquareIcon /> : <Volume2Icon />}
+							{speaking ? <SquareIcon /> : <Volume2Icon />}
 						</MessageAction>
 					)}
 					{onRetry && (
@@ -269,7 +278,7 @@ export function ChatMessage({
 			)}
 		</Message>
 	)
-}
+})
 
 /**
  * A tool call's card. It opens when something in it starts to need the reader, which can be after it first

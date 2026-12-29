@@ -107,13 +107,7 @@ function ChatMessageList({
 					)
 				}
 				const isSettledLastAssistant = !busy && message === last && message.role === 'assistant'
-				const messageSpeech =
-					speech.supported && message.role === 'assistant'
-						? {
-								speaking: speech.speakingId === message.id,
-								onToggle: (text: string) => speech.toggle(message.id, text),
-							}
-						: undefined
+				const isAssistant = message.role === 'assistant'
 				return (
 					<ChatMessage
 						key={message.id}
@@ -126,7 +120,9 @@ function ChatMessageList({
 						answeredBy={isSettledLastAssistant ? answeredByLabel : undefined}
 						charged={isSettledLastAssistant ? charged : undefined}
 						onRetry={isSettledLastAssistant ? onRetry : undefined}
-						speech={messageSpeech}
+						speechSupported={isAssistant && speech.supported}
+						speaking={isAssistant && speech.speakingId === message.id}
+						onToggleSpeech={isAssistant && speech.supported ? speech.toggle : undefined}
 						onApprovalResponse={onApprovalResponse}
 						getRunsForToolCall={getRunsForToolCall}
 						getAsyncRunsForToolCall={getAsyncRunsForToolCall}
@@ -342,7 +338,8 @@ export function Chat({
 	const estimatedTokens = estimateContextTokens(recent)
 	const queuedMessages = shown.filter((m) => queued.has(m.id))
 	const cancelQueued = useCancelQueuedMessage(agent)
-	const retry = () => void regenerate()
+	const retry = useCallback(() => void regenerate(), [regenerate])
+	const loadOlderCallback = useCallback(() => void loadOlder(), [loadOlder])
 	const stop = () => void agent.stub.stopReply()
 
 	const slash = useChatSlashMenu({ orgId, agentId, busy, input, setInput })
@@ -386,7 +383,7 @@ export function Chat({
 				showError={errorVisibility.showError}
 				errorText={errorText}
 				onSendStarter={(text) => void sendMessage({ text })}
-				onLoadOlder={() => void loadOlder()}
+				onLoadOlder={loadOlderCallback}
 				onRetry={retry}
 				speech={speech}
 				onApprovalResponse={addToolApprovalResponse}
