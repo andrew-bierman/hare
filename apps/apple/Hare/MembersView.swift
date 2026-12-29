@@ -375,7 +375,7 @@ private struct InviteRow: View {
 		HStack {
 			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 				Text("Invite link (\(invite.role.memberLabel))")
-				Text("Expires \(OrgDateFormatter.shortDate(fromISO: invite.expiresAt))")
+				Text("Expires \(HareISO8601.shortDate(fromISO: invite.expiresAt))")
 					.font(HareTypography.caption)
 					.foregroundStyle(.secondary)
 			}

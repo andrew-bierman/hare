@@ -138,12 +138,7 @@ private struct ConnectedOAuthAppRow: View {
 	let onRevoke: () -> Void
 
 	private var updatedLabel: String {
-		let parser = ISO8601DateFormatter()
-		parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-		if let date = parser.date(from: app.updatedAt) ?? ISO8601DateFormatter().date(from: app.updatedAt) {
-			return date.formatted(date: .abbreviated, time: .shortened)
-		}
-		return app.updatedAt
+		HareISO8601.shortDate(fromISO: app.updatedAt)
 	}
 
 	var body: some View {
