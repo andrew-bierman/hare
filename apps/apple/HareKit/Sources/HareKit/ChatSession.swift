@@ -483,7 +483,26 @@ public final class ChatSession {
 	/// Connects one of the definition's MCP servers for this member, or returns its sign-in URL while it
 	/// awaits OAuth; the result also arrives as a `cf_agent_mcp_servers` broadcast on every open socket.
 	public func connectMcpServer(name: String) async throws {
-		let result = try await call("connectMcpServer", [.string(name)])
+		try await callMcpControl("connectMcpServer", name: name)
+	}
+
+	/// Disconnects one of the definition's MCP servers without removing it from the definition.
+	public func disconnectMcpServer(name: String) async throws {
+		try await callMcpControl("disconnectMcpServer", name: name)
+	}
+
+	/// Refreshes tool discovery for one of the definition's MCP servers.
+	public func refreshMcpTools(name: String) async throws {
+		try await callMcpControl("refreshMcpTools", name: name)
+	}
+
+	/// Clears the active OAuth/session connection for an MCP server while keeping its definition.
+	public func signOutMcpServer(name: String) async throws {
+		try await callMcpControl("signOutMcpServer", name: name)
+	}
+
+	private func callMcpControl(_ method: String, name: String) async throws {
+		let result = try await call(method, [.string(name)])
 		let next = Self.sanitized(try Self.decode(McpServerStatus.self, from: result))
 		if let index = mcpServers.firstIndex(where: { $0.name == next.name }) {
 			mcpServers[index] = next

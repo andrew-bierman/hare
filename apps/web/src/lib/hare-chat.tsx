@@ -67,6 +67,9 @@ export interface HareChatCallables {
 	cancelQueued(messageId: string): Promise<boolean>
 	getMcpStatus(): Promise<McpServerStatus[]>
 	connectMcpServer(name: string): Promise<McpServerStatus>
+	disconnectMcpServer(name: string): Promise<McpServerStatus>
+	refreshMcpTools(name: string): Promise<McpServerStatus>
+	signOutMcpServer(name: string): Promise<McpServerStatus>
 	getSubAgentMcpStatus(): Promise<SubAgentMcpStatus[]>
 	connectSubAgentMcpServer(agentId: string, name: string): Promise<McpServerStatus>
 	getElicitations(): Promise<ElicitationPrompt[]>

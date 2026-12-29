@@ -71,9 +71,77 @@ export function McpConnection({
 		},
 		onError: (error) => toast.error(error.message),
 	})
+	const control = useMutation({
+		mutationFn: (action: 'disconnect' | 'refresh' | 'signOut') => {
+			if (action === 'disconnect') return hare.agent.stub.disconnectMcpServer(status.name)
+			if (action === 'refresh') return hare.agent.stub.refreshMcpTools(status.name)
+			return hare.agent.stub.signOutMcpServer(status.name)
+		},
+		onSuccess: (next) => {
+			queryClient.setQueryData<McpServerStatus[]>(callQuery(hare, 'getMcpStatus').queryKey, (all) =>
+				all?.map((s) => (s.name === next.name ? next : s)),
+			)
+		},
+		onError: (error) => toast.error(error.message),
+	})
+	const isBusy = retry.isPending || control.isPending
+	const toolLabel =
+		typeof status.toolCount === 'number'
+			? `${status.toolCount} tool${status.toolCount === 1 ? '' : 's'}`
+			: null
+
 	switch (status.state) {
 		case 'ready':
-			return <Badge variant="secondary">Connected</Badge>
+		case 'connected':
+			return (
+				<div className="flex flex-wrap items-center gap-1.5">
+					<Badge variant="secondary">Connected</Badge>
+					{toolLabel && <Badge variant="outline">{toolLabel}</Badge>}
+					{!subAgentId && (
+						<>
+							<Button
+								type="button"
+								size="sm"
+								variant="outline"
+								disabled={isBusy}
+								onClick={() => control.mutate('refresh')}
+							>
+								{control.isPending && <Spinner />}
+								Refresh tools
+							</Button>
+							<Button
+								type="button"
+								size="sm"
+								variant="outline"
+								disabled={isBusy}
+								onClick={() => retry.mutate()}
+							>
+								Reconnect
+							</Button>
+							<Button
+								type="button"
+								size="sm"
+								variant="outline"
+								disabled={isBusy}
+								onClick={() => control.mutate('disconnect')}
+							>
+								Disconnect
+							</Button>
+							{status.authState === 'authenticated' && (
+								<Button
+									type="button"
+									size="sm"
+									variant="ghost"
+									disabled={isBusy}
+									onClick={() => control.mutate('signOut')}
+								>
+									Sign out
+								</Button>
+							)}
+						</>
+					)}
+				</div>
+			)
 		case 'rejected':
 			return <Badge variant="destructive">Refused</Badge>
 		case 'authenticating': {
@@ -98,7 +166,7 @@ export function McpConnection({
 					type="button"
 					size="sm"
 					variant="outline"
-					disabled={retry.isPending}
+					disabled={isBusy}
 					onClick={() => retry.mutate()}
 				>
 					{retry.isPending && <Spinner />}
@@ -107,10 +175,23 @@ export function McpConnection({
 			)
 		default:
 			return (
-				<Badge variant="outline">
-					<Spinner />
-					Connecting
-				</Badge>
+				<div className="flex items-center gap-1.5">
+					<Badge variant="outline">
+						<Spinner />
+						Connecting
+					</Badge>
+					{!subAgentId && (
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							disabled={isBusy}
+							onClick={() => control.mutate('disconnect')}
+						>
+							Disconnect
+						</Button>
+					)}
+				</div>
 			)
 	}
 }

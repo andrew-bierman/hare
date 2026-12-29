@@ -471,6 +471,18 @@ describe('HareAgents.getMcpConnections Workers RPC', () => {
 			userId: 'user-2',
 		})
 		expect(stillWaiting.ok && stillWaiting.result.servers[0]?.state).toBe('authenticating')
+
+		// user-1 can refresh tools, disconnect, and sign out without affecting user-2 or removing the server.
+		const refreshed = await (await agent(agentId, 'user-1')).refreshMcpTools('secure')
+		expect(refreshed.name).toBe('secure')
+		expect(refreshed.lastCheckedAt).toBeTruthy()
+
+		const disconnected = await (await agent(agentId, 'user-1')).disconnectMcpServer('secure')
+		expect(disconnected.state).toBe('failed')
+		expect(disconnected.error).toBe('Disconnected by user.')
+
+		const signedOut = await (await agent(agentId, 'user-1')).signOutMcpServer('secure')
+		expect(signedOut.name).toBe('secure')
 	})
 
 	it('enforces cross-org isolation, unknown agents, suspension, and a missing version', async () => {

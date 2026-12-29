@@ -2869,16 +2869,41 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** The definition's servers with this member's connection state. */
 	#mcpStatus(def: AgentDefinition): McpServerStatus[] {
-		const servers = this.getMcpServers().servers
-		return def.mcp.servers.map(({ name, url }) => {
+		const mcpState = this.getMcpServers()
+		const servers = mcpState.servers
+		const toolsByServer = new Map<string, string[]>()
+		for (const tool of mcpState.tools ?? []) {
+			const list = toolsByServer.get(tool.serverId)
+			if (list) list.push(tool.name)
+			else toolsByServer.set(tool.serverId, [tool.name])
+		}
+		const checkedAt = new Date().toISOString()
+		return def.mcp.servers.map(({ name, url, transport }) => {
 			const problem = this.#mcpProblem(url)
 			const server = problem ? undefined : servers[name]
+			const state = problem ? 'rejected' : (server?.state ?? 'connecting')
+			const authUrl = server?.state === 'authenticating' ? httpsOnly(server.auth_url) : null
+			const serverTools = problem ? [] : (toolsByServer.get(name) ?? [])
+			const authState =
+				state === 'authenticating'
+					? 'authenticating'
+					: server?.auth_url
+						? 'authenticated'
+						: state === 'ready' || state === 'connected'
+							? 'none'
+							: undefined
 			return {
 				name,
 				url,
-				state: problem ? 'rejected' : (server?.state ?? 'connecting'),
-				authUrl: server?.state === 'authenticating' ? httpsOnly(server.auth_url) : null,
+				state,
+				authUrl,
 				error: problem ?? server?.error ?? null,
+				transport,
+				...(authState ? { authState } : {}),
+				lastCheckedAt: checkedAt,
+				...(state === 'ready' || state === 'connected' ? { lastConnectedAt: checkedAt } : {}),
+				toolCount: serverTools.length,
+				tools: serverTools,
 			}
 		})
 	}
@@ -5500,6 +5525,64 @@ export class HareChat extends VoiceThink<Env> {
 			)
 		}
 		return this.#mcpStatus(def).find((s) => s.name === name) ?? status
+	}
+
+	/** Disconnects one of the definition's MCP servers for this member without removing it. */
+	@callable()
+	async disconnectMcpServer(name: string): Promise<McpServerStatus> {
+		const { def } = await this.#load()
+		const entry = def.mcp.servers.find((s) => s.name === name)
+		if (!entry) throw new Error(`No MCP server named ${name}`)
+		if (this.getMcpServers().servers[name]) {
+			await this.removeMcpServer(name).catch((error: unknown) =>
+				console.error(`MCP server ${name} did not disconnect`, error),
+			)
+		}
+		return {
+			name: entry.name,
+			url: entry.url,
+			state: 'failed',
+			authUrl: null,
+			error: 'Disconnected by user.',
+			transport: entry.transport,
+			lastCheckedAt: new Date().toISOString(),
+			toolCount: 0,
+			tools: [],
+		}
+	}
+
+	/** Refreshes tool discovery for one of the definition's MCP servers. */
+	@callable()
+	async refreshMcpTools(name: string): Promise<McpServerStatus> {
+		return this.connectMcpServer(name)
+	}
+
+	/** Clears the active OAuth/session connection for an MCP server while keeping its definition. */
+	@callable()
+	async signOutMcpServer(name: string): Promise<McpServerStatus> {
+		const { def, row } = await this.#load()
+		const entry = def.mcp.servers.find((s) => s.name === name)
+		if (!entry) throw new Error(`No MCP server named ${name}`)
+		if (this.getMcpServers().servers[name]) {
+			await this.removeMcpServer(name).catch((error: unknown) =>
+				console.error(`MCP server ${name} sign-out failed`, error),
+			)
+		}
+		await this.#reconcileMcp(def, row.organizationId)
+		return (
+			this.#mcpStatus(def).find((s) => s.name === name) ?? {
+				name: entry.name,
+				url: entry.url,
+				state: 'authenticating',
+				authUrl: null,
+				error: null,
+				transport: entry.transport,
+				authState: 'authenticating',
+				lastCheckedAt: new Date().toISOString(),
+				toolCount: 0,
+				tools: [],
+			}
+		)
 	}
 
 	/**
