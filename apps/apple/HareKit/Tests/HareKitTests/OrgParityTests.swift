@@ -285,4 +285,11 @@ struct OrgParityTests {
 		#expect(model.usageSummary == nil)
 		#expect(model.providerKeys.isEmpty)
 	}
+
+	@Test func priceFormatsZeroAndSubCentMicroUsd() {
+		#expect(Price.usd(0) == "$0.00")
+		#expect(Price.usd(10_000) == "$0.01")
+		#expect(Price.usd(500) == "$0.0005")
+		#expect(Price.usd(1_234_560_000) == "$1,234.56")
+	}
 }
