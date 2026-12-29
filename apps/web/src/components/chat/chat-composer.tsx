@@ -6,7 +6,8 @@ import {
 } from '@hare/kit/browser'
 import type { UIMessage } from 'ai'
 import { cn } from 'cn'
-import { ClockIcon, SquareIcon, XIcon } from 'lucide-react'
+import { ClockIcon, HistoryIcon, RotateCcwIcon, SquareIcon, XIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import {
 	Context,
@@ -42,10 +43,20 @@ import {
 import { SpeechInput } from '@/components/ai-elements/speech-input'
 import { ComposerAttachButton, ComposerAttachmentsHeader } from '@/components/chat-attachments'
 import { ThreadSearchTrigger } from '@/components/thread-search-dialog'
+import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { joinTranscript } from '@/lib/browser-speech'
 import { messageText } from '@/lib/chat-view'
 import { uploadFilePart } from '@/lib/files'
+import {
+	INITIAL_PROMPT_HISTORY_CURSOR,
+	isCaretOnFirstLine,
+	isCaretOnLastLine,
+	type PromptHistoryCursor,
+	readPromptHistory,
+	recordPromptHistory,
+	stepPromptHistory,
+} from '@/lib/prompt-history'
 
 export function ChatQueuedMessages({
 	queuedMessages,
@@ -188,6 +199,36 @@ export function ChatComposer({
 	charged: number | undefined
 	compactAfterTokens: number | null
 }) {
+	const [historyState, setHistoryState] = useState<{
+		agentId: string
+		entries: string[]
+		cursor: PromptHistoryCursor
+	}>(() => ({
+		agentId,
+		entries: [],
+		cursor: INITIAL_PROMPT_HISTORY_CURSOR,
+	}))
+
+	useEffect(() => {
+		setHistoryState({
+			agentId,
+			entries: readPromptHistory(agentId),
+			cursor: INITIAL_PROMPT_HISTORY_CURSOR,
+		})
+	}, [agentId])
+
+	const activeHistory =
+		historyState.agentId === agentId
+			? historyState
+			: { agentId, entries: [], cursor: INITIAL_PROMPT_HISTORY_CURSOR }
+
+	const restoreHistoryDraft = () => {
+		if (activeHistory.cursor.index === null) return
+		const draft = activeHistory.cursor.savedDraft
+		setHistoryState((prev) => ({ ...prev, cursor: INITIAL_PROMPT_HISTORY_CURSOR }))
+		setInput(draft)
+	}
+
 	const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
 		if (slashMatches.length > 0) {
 			if (e.key === 'ArrowDown') {
@@ -216,9 +257,54 @@ export function ChatComposer({
 				return
 			}
 		}
-		if (e.key === 'Escape' && busy) {
-			e.preventDefault()
-			stop()
+
+		if (
+			slashMatches.length === 0 &&
+			!e.metaKey &&
+			!e.ctrlKey &&
+			!e.altKey &&
+			!e.shiftKey &&
+			(e.key === 'ArrowUp' || e.key === 'ArrowDown')
+		) {
+			const textarea = e.currentTarget
+			const direction = e.key === 'ArrowUp' ? 'older' : 'newer'
+			const atBoundary =
+				direction === 'older'
+					? isCaretOnFirstLine(textarea.value, textarea.selectionStart, textarea.selectionEnd)
+					: activeHistory.cursor.index !== null &&
+						isCaretOnLastLine(textarea.value, textarea.selectionStart, textarea.selectionEnd)
+			if (atBoundary) {
+				const step = stepPromptHistory(
+					activeHistory.entries,
+					activeHistory.cursor,
+					input,
+					direction,
+				)
+				if (step) {
+					e.preventDefault()
+					setHistoryState((prev) => ({ ...prev, cursor: step.cursor }))
+					setInput(step.nextValue)
+					setSlashDismissedInput(null)
+					setSlashIndex(0)
+					requestAnimationFrame(() => {
+						const end = step.nextValue.length
+						textarea.setSelectionRange(end, end)
+					})
+					return
+				}
+			}
+		}
+
+		if (e.key === 'Escape') {
+			if (activeHistory.cursor.index !== null && !busy) {
+				e.preventDefault()
+				restoreHistoryDraft()
+				return
+			}
+			if (busy) {
+				e.preventDefault()
+				stop()
+			}
 		}
 	}
 
@@ -234,9 +320,22 @@ export function ChatComposer({
 			onSubmit={async ({ text, files }) => {
 				const trimmed = text.trim()
 				if ((!trimmed && files.length === 0) || isUploading) return
+				const recordSent = () => {
+					if (!trimmed) {
+						setHistoryState((prev) => ({ ...prev, cursor: INITIAL_PROMPT_HISTORY_CURSOR }))
+						return
+					}
+					const nextEntries = recordPromptHistory(agentId, trimmed)
+					setHistoryState({
+						agentId,
+						entries: nextEntries,
+						cursor: INITIAL_PROMPT_HISTORY_CURSOR,
+					})
+				}
 				if (files.length === 0) {
 					// Sending stays open mid-reply: the agent queues the message behind it (L6).
 					void sendMessage({ text: trimmed })
+					recordSent()
 					clearInput()
 					return
 				}
@@ -246,6 +345,7 @@ export function ChatComposer({
 						files.map((part) => uploadFilePart({ orgId, agentId, part })),
 					)
 					void sendMessage(trimmed ? { text: trimmed, files: uploaded } : { files: uploaded })
+					recordSent()
 					clearInput()
 				} catch (uploadError) {
 					toast.error(
@@ -259,12 +359,36 @@ export function ChatComposer({
 			}}
 		>
 			<ComposerAttachmentsHeader disabled={isUploading} />
+			{activeHistory.cursor.index !== null && (
+				<div className="flex items-center justify-between gap-2 border-b bg-muted/30 px-3 py-1 text-muted-foreground text-xs">
+					<span className="inline-flex items-center gap-1.5">
+						<HistoryIcon className="size-3.5" aria-hidden="true" />
+						<span>
+							Prompt history {activeHistory.entries.length - activeHistory.cursor.index} of{' '}
+							{activeHistory.entries.length}
+						</span>
+					</span>
+					<Button
+						type="button"
+						variant="ghost"
+						size="xs"
+						className="h-5 px-1.5 text-xs"
+						onClick={restoreHistoryDraft}
+					>
+						<RotateCcwIcon className="size-3" aria-hidden="true" />
+						Restore draft
+					</Button>
+				</div>
+			)}
 			<PromptInputTextarea
 				value={input}
 				onChange={(e) => {
 					setInput(e.target.value)
 					setSlashDismissedInput(null)
 					setSlashIndex(0)
+					if (activeHistory.cursor.index !== null) {
+						setHistoryState((prev) => ({ ...prev, cursor: INITIAL_PROMPT_HISTORY_CURSOR }))
+					}
 				}}
 				onKeyDown={handleKeyDown}
 				placeholder={`Message ${agentName}`}
