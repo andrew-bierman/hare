@@ -471,4 +471,19 @@ struct McpCatalogTests {
 		let filtered = try await client.mcpCatalog(query: "cirque")
 		#expect(filtered.entries.map(\.id) == ["cirque"])
 	}
+
+	@Test func mcpCatalogOmitsBlankQueryUsesDefaultLimitAndDecodesDegraded() async throws {
+		let store = InMemoryTokenStore()
+		try store.save(TokenSet(accessToken: "at1", refreshToken: nil, expiresAt: .distantFuture))
+		let transport = FakeTransport { request in
+			let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+			#expect(query.first { $0.name == "q" } == nil)
+			#expect(query.first { $0.name == "limit" }?.value == "24")
+			return (200, #"{"entries":[],"degraded":true}"#)
+		}
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		let response = try await client.mcpCatalog(query: "  \n  ")
+		#expect(response.degraded)
+		#expect(response.entries.isEmpty)
+	}
 }
