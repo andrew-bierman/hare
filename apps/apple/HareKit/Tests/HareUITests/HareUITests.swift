@@ -35,6 +35,7 @@ struct HareUITests {
 		_ = HareListRow(title: "Row", subtitle: "Detail")
 		_ = HareSkeletonPlaceholder(isLoading: true) { Text("Placeholder") }
 		_ = HareInlineErrorView("Failed to load", onRetry: {})
+		_ = HareShimmer("Thinking…")
 		_ = HareGlassContainer { Text("Glass") }
 		_ = HareDismissButton {}
 		_ = HareRefreshButton {}

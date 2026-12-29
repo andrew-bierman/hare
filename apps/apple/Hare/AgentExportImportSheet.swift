@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -99,9 +100,14 @@ struct AgentExportImportSheet: View {
 	private var exportSection: some View {
 		Section {
 			if isLoadingExport {
-				HStack(spacing: 8) {
-					ProgressView()
-					Text("Preparing export…")
+				HareSkeletonPlaceholder {
+					VStack(alignment: .leading, spacing: HareSpacing.xs) {
+						Text("Agent Name")
+							.font(HareTypography.body)
+						Text("Model and configured tools")
+							.font(HareTypography.caption)
+					}
+					.padding(.vertical, HareSpacing.xs)
 				}
 			} else if let export {
 				LabeledContent("Name", value: export.preview.name)
@@ -146,9 +152,7 @@ struct AgentExportImportSheet: View {
 					}
 				}
 			} else if let exportError {
-				Label(exportError, systemImage: "exclamationmark.triangle")
-					.foregroundStyle(.red)
-				Button("Try Again", systemImage: "arrow.clockwise") {
+				HareInlineErrorView(exportError) {
 					Task { await loadExport() }
 				}
 			}
@@ -186,15 +190,16 @@ struct AgentExportImportSheet: View {
 			.disabled(trimmedImportText.isEmpty || isPreviewing || isImporting)
 			.accessibilityIdentifier("previewAgentImport")
 			if isPreviewing {
-				HStack(spacing: 8) {
-					ProgressView()
-					Text("Checking import…")
-						.foregroundStyle(.secondary)
+				HareSkeletonPlaceholder {
+					VStack(alignment: .leading, spacing: HareSpacing.xs) {
+						Text("Checking import…")
+							.font(HareTypography.body)
+					}
+					.padding(.vertical, HareSpacing.xs)
 				}
 			}
 			if let previewError {
-				Label(previewError, systemImage: "exclamationmark.triangle")
-					.foregroundStyle(.red)
+				HareInlineErrorView(previewError)
 			}
 		} header: {
 			Text("Import")
