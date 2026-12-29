@@ -1,3 +1,4 @@
+import HareUI
 import SwiftUI
 
 enum PersonaState: String, Sendable, Equatable, CaseIterable {
@@ -22,10 +23,16 @@ enum PersonaVariant: String, Sendable, Equatable, CaseIterable {
 struct PersonaView: View {
 	let state: PersonaState
 	var variant: PersonaVariant = .obsidian
-	var size: CGFloat = 28
+	@ScaledMetric private var scaledSize: CGFloat
 
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@Environment(\.colorScheme) private var colorScheme
+
+	init(state: PersonaState, variant: PersonaVariant = .obsidian, size: CGFloat = 28) {
+		self.state = state
+		self.variant = variant
+		_scaledSize = ScaledMetric(wrappedValue: size, relativeTo: .title3)
+	}
 
 	var body: some View {
 		TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || state == .asleep)) { context in
@@ -34,7 +41,8 @@ struct PersonaView: View {
 				drawPersona(in: &graphics, size: canvasSize, time: elapsed)
 			}
 		}
-		.frame(width: size, height: size)
+		.frame(width: scaledSize, height: scaledSize)
+		.hareSensoryFeedback(.selection, trigger: state)
 		.accessibilityHidden(true)
 	}
 
@@ -152,53 +160,53 @@ struct PersonaView: View {
 		case .obsidian:
 			if colorScheme == .dark {
 				(
-					Color(red: 0.89, green: 0.91, blue: 0.94),
-					Color(red: 0.39, green: 0.45, blue: 0.55),
-					Color(red: 0.06, green: 0.09, blue: 0.16),
-					Color(red: 0.58, green: 0.64, blue: 0.72)
+					HareColors.label.opacity(0.9),
+					HareColors.secondaryLabel,
+					HareColors.background,
+					HareColors.secondaryLabel.opacity(0.8)
 				)
 			} else {
 				(
-					Color(red: 0.78, green: 0.82, blue: 0.88),
-					Color(red: 0.28, green: 0.33, blue: 0.41),
-					Color(red: 0.09, green: 0.13, blue: 0.20),
-					Color(red: 0.39, green: 0.45, blue: 0.55)
+					HareColors.secondaryBackground,
+					HareColors.secondaryLabel,
+					HareColors.label.opacity(0.85),
+					HareColors.secondaryLabel
 				)
 			}
 		case .mana:
 			(
-				Color(red: 0.77, green: 0.71, blue: 0.99),
-				Color(red: 0.39, green: 0.40, blue: 0.95),
-				Color(red: 0.12, green: 0.11, blue: 0.29),
-				Color(red: 0.51, green: 0.55, blue: 0.97)
+				Color.purple.opacity(0.45),
+				Color.indigo,
+				Color.indigo.opacity(0.85),
+				Color.purple
 			)
 		case .opal:
 			(
-				Color(red: 0.98, green: 0.81, blue: 0.91),
-				Color(red: 0.37, green: 0.92, blue: 0.83),
-				Color(red: 0.07, green: 0.31, blue: 0.29),
-				Color(red: 0.40, green: 0.91, blue: 0.98)
+				Color.pink.opacity(0.45),
+				Color.teal,
+				Color.teal.opacity(0.85),
+				Color.mint
 			)
 		case .halo:
 			(
-				Color(red: 1.0, green: 0.94, blue: 0.54),
-				Color(red: 0.96, green: 0.62, blue: 0.04),
-				Color(red: 0.27, green: 0.10, blue: 0.01),
-				Color(red: 0.98, green: 0.75, blue: 0.14)
+				Color.yellow.opacity(0.6),
+				HareColors.warning,
+				Color.orange.opacity(0.85),
+				Color.yellow
 			)
 		case .glint:
 			(
-				Color(red: 0.65, green: 0.95, blue: 0.82),
-				Color(red: 0.06, green: 0.73, blue: 0.51),
-				Color(red: 0.02, green: 0.31, blue: 0.23),
-				Color(red: 0.20, green: 0.83, blue: 0.60)
+				Color.mint.opacity(0.55),
+				HareColors.success,
+				Color.green.opacity(0.85),
+				Color.mint
 			)
 		case .command:
 			(
-				Color(red: 0.58, green: 0.77, blue: 0.99),
-				Color(red: 0.15, green: 0.39, blue: 0.92),
-				Color(red: 0.06, green: 0.09, blue: 0.16),
-				Color(red: 0.38, green: 0.65, blue: 0.98)
+				Color.cyan.opacity(0.55),
+				HareColors.info,
+				Color.blue.opacity(0.85),
+				Color.cyan
 			)
 		}
 	}
