@@ -1,4 +1,5 @@
 import HareKit
+import HareSettingsKit
 import HareUI
 import SwiftUI
 
