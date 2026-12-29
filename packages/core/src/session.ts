@@ -1,5 +1,5 @@
 // Session, connect-token, landing, and sign-in config operations.
-import { type Db, DEFAULT_MARKUP_BPS, offeredModels } from '@hare/data'
+import { type Db, DEFAULT_MARKUP_BPS, type offeredModels, offeredModelsByKind } from '@hare/data'
 import {
 	account,
 	member,
@@ -76,11 +76,7 @@ export async function loadLandingData(options: {
 	if (!options.launched) return { launched: false }
 
 	const markupBps = DEFAULT_MARKUP_BPS
-	const [chatRows, ttsRows, sttRows] = await Promise.all([
-		offeredModels(options.db, 'chat'),
-		offeredModels(options.db, 'tts'),
-		offeredModels(options.db, 'stt'),
-	])
+	const { chat: chatRows, tts: ttsRows, stt: sttRows } = await offeredModelsByKind(options.db)
 
 	const chat: PricedChatModel[] = chatRows.flatMap((row) => {
 		if (!row.price || row.price.input === undefined || row.price.output === undefined) return []
@@ -249,28 +245,28 @@ export const createConnectTokenOp = defineOperation({
 		if (!ctx.signConnectToken) {
 			throw new Error('signConnectToken dependency is not configured.')
 		}
-		const [agentRow] = await ctx.db
-			.select({ organizationId: agents.organizationId })
+		const [row] = await ctx.db
+			.select({ organizationId: agents.organizationId, role: member.role })
 			.from(agents)
+			.leftJoin(
+				member,
+				and(
+					eq(member.organizationId, agents.organizationId),
+					eq(member.userId, ctx.principal.user.id),
+				),
+			)
 			.where(eq(agents.id, input.agentId))
 			.limit(1)
-		if (!agentRow) throw new OperationError('NOT_FOUND', 'No such agent in this organization.')
+		if (!row) throw new OperationError('NOT_FOUND', 'No such agent in this organization.')
 		if (
 			ctx.principal.activeOrganizationId &&
-			agentRow.organizationId !== ctx.principal.activeOrganizationId
+			row.organizationId !== ctx.principal.activeOrganizationId
 		) {
 			throw new OperationError('NOT_FOUND', 'No such agent in this organization.')
 		}
-		const organizationId = agentRow.organizationId
+		const organizationId = row.organizationId
 		assertOrganizationScope(ctx.principal, organizationId)
-		const [membership] = await ctx.db
-			.select({ role: member.role })
-			.from(member)
-			.where(
-				and(eq(member.userId, ctx.principal.user.id), eq(member.organizationId, organizationId)),
-			)
-			.limit(1)
-		if (!membership) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		if (!row.role) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
 		return ctx.signConnectToken({
 			userId: ctx.principal.user.id,
 			organizationId,

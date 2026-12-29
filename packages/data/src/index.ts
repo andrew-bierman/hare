@@ -26,6 +26,7 @@ export {
 	ensureFreshCatalog,
 	type ModelKind,
 	offeredModels,
+	offeredModelsByKind,
 	refreshCatalog,
 	toMicroUsd,
 	validateVoiceConfig,
