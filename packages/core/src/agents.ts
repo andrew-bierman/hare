@@ -101,9 +101,8 @@ export const newAgentOptionsOp = defineOperation({
 	run: async (ctx) => {
 		const org = ctx.org
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
-		await ensureCatalogFresh(ctx)
 		const [models, { activeProviders }] = await Promise.all([
-			offeredModels(ctx.db, 'chat'),
+			ensureCatalogFresh(ctx).then(() => offeredModels(ctx.db, 'chat')),
 			byokProvidersForOrg(ctx.db, org.id),
 		])
 		return {
