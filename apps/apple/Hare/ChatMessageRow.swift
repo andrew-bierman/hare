@@ -168,17 +168,20 @@ struct ChatThinkingRow: View {
 
 	var body: some View {
 		HStack {
-			HStack(spacing: 8) {
+			HStack(spacing: HareSpacing.sm) {
 				Image(systemName: "ellipsis")
 					.symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
 					.foregroundStyle(.secondary)
 				Text(isWorking ? "Working…" : "Thinking…")
-					.font(.callout)
+					.font(HareTypography.callout)
 					.foregroundStyle(.secondary)
 			}
-			.padding(.horizontal, 12)
-			.padding(.vertical, 8)
-			.background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+			.padding(.horizontal, HareSpacing.md)
+			.padding(.vertical, HareSpacing.sm)
+			.background(
+				HareColors.secondaryBackground.opacity(0.7),
+				in: RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
+			)
 			.accessibilityElement(children: .combine)
 			.accessibilityLabel(isWorking ? "Working" : "Thinking")
 			Spacer(minLength: 40)
