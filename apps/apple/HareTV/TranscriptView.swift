@@ -67,6 +67,7 @@ struct TranscriptView: View {
 					Button("Try Again", systemImage: "arrow.clockwise") {
 						Task { await session.run() }
 					}
+					.accessibilityHint("Reconnects to \(agent.name)")
 				}
 			}
 		} else if let session, session.hasThread {
@@ -144,6 +145,8 @@ private struct TranscriptScroll: View {
 				}
 			}
 			.focused($focus, equals: .loadEarlier)
+			.accessibilityLabel(session.isLoadingOlder ? "Loading Earlier Messages" : "Load Earlier Messages")
+			.accessibilityHint("Loads older messages in this conversation")
 			if let error = session.historyError {
 				Text(error)
 					.font(.callout)
