@@ -121,7 +121,7 @@ export class AsyncToolStore {
 
 	ensureTable() {
 		if (this.#ready) return
-		this.#sql`CREATE TABLE IF NOT EXISTS hare_async_tools (
+		void this.#sql`CREATE TABLE IF NOT EXISTS hare_async_tools (
 			handle_id TEXT PRIMARY KEY,
 			thread_id TEXT NOT NULL,
 			tool_call_id TEXT NOT NULL,
@@ -137,7 +137,7 @@ export class AsyncToolStore {
 			delivery_pending INTEGER NOT NULL DEFAULT 0,
 			delivery_text TEXT
 		)`
-		this.#sql`CREATE INDEX IF NOT EXISTS hare_async_tools_thread_idx
+		void this.#sql`CREATE INDEX IF NOT EXISTS hare_async_tools_thread_idx
 			ON hare_async_tools (thread_id, started_at DESC)`
 		this.#ready = true
 	}
@@ -153,7 +153,7 @@ export class AsyncToolStore {
 		scheduleId: string | null
 	}) {
 		this.ensureTable()
-		this.#sql`INSERT INTO hare_async_tools (
+		void this.#sql`INSERT INTO hare_async_tools (
 			handle_id, thread_id, tool_call_id, tool_name, server_id,
 			status, started_at, deadline_at, schedule_id
 		) VALUES (
@@ -253,7 +253,7 @@ export class AsyncToolStore {
 
 	queueDelivery(handleId: string, text: string) {
 		this.ensureTable()
-		this.#sql`UPDATE hare_async_tools
+		void this.#sql`UPDATE hare_async_tools
 			SET delivery_pending = 1, delivery_text = ${text}
 			WHERE handle_id = ${handleId}`
 	}
@@ -270,7 +270,7 @@ export class AsyncToolStore {
 
 	clearPendingDelivery(handleId: string) {
 		this.ensureTable()
-		this.#sql`UPDATE hare_async_tools
+		void this.#sql`UPDATE hare_async_tools
 			SET delivery_pending = 0
 			WHERE handle_id = ${handleId}`
 	}
