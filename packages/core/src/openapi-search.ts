@@ -1,9 +1,15 @@
 // Cloudflare-style OpenAPI discovery operation: lets MCP and HTTP callers search Hare's live
 // OpenAPI spec by keyword, HTTP method, path prefix, or operationId and inspect parameters/schemas.
 import * as z from 'zod'
+import {
+	clearOpenApiIndexCache,
+	OPENAPI_HTTP_METHODS,
+	openApiIndexOf,
+	type OpenApiIndexEntry,
+} from './openapi-search-index'
 import { defineOperation, OperationError } from './operation'
 
-const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
+const HTTP_METHODS = OPENAPI_HTTP_METHODS
 
 export const SearchOpenApiQuery = z.object({
 	query: z
@@ -61,171 +67,61 @@ export const SearchOpenApiOutput = z.object({
 })
 export type SearchOpenApiOutput = z.infer<typeof SearchOpenApiOutput>
 
-type JsonRecord = Record<string, unknown>
-
-function isRecord(value: unknown): value is JsonRecord {
-	return typeof value === 'object' && value !== null && !Array.isArray(value)
+function matchOf(entry: OpenApiIndexEntry, includeSchemas: boolean) {
+	return {
+		method: entry.method,
+		path: entry.path,
+		operationId: entry.operationId,
+		summary: entry.summary,
+		description: entry.description,
+		parameters: entry.parameters.map((p) => ({
+			name: p.name,
+			in: p.in,
+			required: p.required,
+			schema: includeSchemas ? p.schema : null,
+		})),
+		requestBodySchema: includeSchemas ? entry.requestBodySchema : null,
+		responseSchema: includeSchemas ? entry.responseSchema : null,
+	}
 }
 
-function resolveRef(node: unknown, spec: JsonRecord, visited: Set<string> = new Set()): unknown {
-	if (!isRecord(node)) {
-		if (Array.isArray(node)) return node.map((item) => resolveRef(item, spec, visited))
-		return node
-	}
-
-	const ref = typeof node.$ref === 'string' ? node.$ref : null
-	if (ref && ref.startsWith('#/') && !visited.has(ref)) {
-		const parts = ref
-			.slice(2)
-			.split('/')
-			.map((p) => p.replace(/~1/g, '/').replace(/~0/g, '~'))
-		let current: unknown = spec
-		for (const part of parts) {
-			if (!isRecord(current) || !(part in current)) {
-				current = undefined
-				break
-			}
-			current = current[part]
-		}
-		if (current !== undefined) {
-			const nextVisited = new Set(visited)
-			nextVisited.add(ref)
-			return resolveRef(current, spec, nextVisited)
-		}
-	}
-
-	const out: JsonRecord = {}
-	for (const [k, v] of Object.entries(node)) {
-		out[k] = resolveRef(v, spec, visited)
-	}
-	return out
-}
-
-function collectSchemaTerms(node: unknown, out: string[], depth = 0): void {
-	if (depth > 5 || !node) return
-	if (Array.isArray(node)) {
-		for (const item of node) collectSchemaTerms(item, out, depth + 1)
-		return
-	}
-	if (!isRecord(node)) return
-
-	if (typeof node.description === 'string') out.push(node.description)
-	if (typeof node.title === 'string') out.push(node.title)
-	if (isRecord(node.properties)) {
-		for (const [propName, propSchema] of Object.entries(node.properties)) {
-			out.push(propName)
-			collectSchemaTerms(propSchema, out, depth + 1)
-		}
-	}
-	if (node.items) collectSchemaTerms(node.items, out, depth + 1)
-	if (Array.isArray(node.anyOf)) collectSchemaTerms(node.anyOf, out, depth + 1)
-	if (Array.isArray(node.oneOf)) collectSchemaTerms(node.oneOf, out, depth + 1)
-	if (Array.isArray(node.allOf)) collectSchemaTerms(node.allOf, out, depth + 1)
-}
-
-function extractRequestBodySchema(operation: JsonRecord, spec: JsonRecord): unknown | null {
-	if (!isRecord(operation.requestBody) || !isRecord(operation.requestBody.content)) return null
-	const jsonMedia =
-		operation.requestBody.content['application/json'] ??
-		Object.values(operation.requestBody.content)[0]
-	if (!isRecord(jsonMedia) || jsonMedia.schema === undefined) return null
-	return resolveRef(jsonMedia.schema, spec)
-}
-
-function extractResponseSchema(operation: JsonRecord, spec: JsonRecord): unknown | null {
-	if (!isRecord(operation.responses)) return null
-	const responseEntry =
-		operation.responses['200'] ??
-		operation.responses['201'] ??
-		Object.entries(operation.responses).find(([status]) => status.startsWith('2'))?.[1]
-	if (!isRecord(responseEntry) || !isRecord(responseEntry.content)) return null
-	const jsonMedia =
-		responseEntry.content['application/json'] ?? Object.values(responseEntry.content)[0]
-	if (!isRecord(jsonMedia) || jsonMedia.schema === undefined) return null
-	return resolveRef(jsonMedia.schema, spec)
-}
-
+/**
+ * Searches an OpenAPI document by keyword, method and path prefix.
+ *
+ * The document's references are resolved once per document (see `openapi-search-index`), so a
+ * repeated search only scores text instead of rebuilding the whole document.
+ */
 export function searchOpenApiDocument(
-	spec: JsonRecord,
+	spec: Record<string, unknown>,
 	input: SearchOpenApiQuery,
 ): SearchOpenApiOutput {
-	const paths = isRecord(spec.paths) ? spec.paths : {}
+	const entries = openApiIndexOf(spec)
 	const tokens = (input.query ?? '').toLowerCase().split(/\s+/).filter(Boolean)
 	const methodFilter = input.method?.toUpperCase()
 	const pathPrefix = input.pathPrefix?.trim()
 	const includeSchemas = input.includeSchemas ?? false
 	const limit = input.limit ?? 20
 
-	const scored: Array<{
-		score: number
-		match: z.infer<typeof OpenApiEndpointMatchSchema>
-	}> = []
+	const scored: Array<{ score: number; match: ReturnType<typeof matchOf> }> = []
 
-	for (const [path, rawPathItem] of Object.entries(paths)) {
-		if (pathPrefix && !path.startsWith(pathPrefix)) continue
-		if (!isRecord(rawPathItem)) continue
+	for (const entry of entries) {
+		if (pathPrefix && !entry.path.startsWith(pathPrefix)) continue
+		if (methodFilter && entry.method !== methodFilter) continue
 
-		for (const rawMethod of HTTP_METHODS) {
-			const op = rawPathItem[rawMethod.toLowerCase()]
-			if (!isRecord(op)) continue
-			if (methodFilter && rawMethod !== methodFilter) continue
+		let score = 1
+		if (tokens.length > 0) {
+			if (!tokens.every((t) => entry.haystack.includes(t))) continue
 
-			const operationId = typeof op.operationId === 'string' ? op.operationId : null
-			const summary = typeof op.summary === 'string' ? op.summary : null
-			const description = typeof op.description === 'string' ? op.description : null
-
-			const rawParams = Array.isArray(op.parameters) ? op.parameters : []
-			const parameters = rawParams
-				.map((p) => resolveRef(p, spec))
-				.filter(isRecord)
-				.map((p) => ({
-					name: typeof p.name === 'string' ? p.name : '',
-					in: typeof p.in === 'string' ? p.in : 'query',
-					required: Boolean(p.required),
-					schema: includeSchemas ? (p.schema ?? null) : null,
-				}))
-				.filter((p) => p.name.length > 0)
-
-			const requestBodySchema = extractRequestBodySchema(op, spec)
-			const responseSchema = extractResponseSchema(op, spec)
-
-			let score = 1
-			if (tokens.length > 0) {
-				const schemaTerms: string[] = []
-				collectSchemaTerms(requestBodySchema, schemaTerms)
-				collectSchemaTerms(responseSchema, schemaTerms)
-				for (const p of parameters) schemaTerms.push(p.name)
-
-				const primary = [rawMethod, path, operationId ?? '', summary ?? '', description ?? '']
-					.join(' ')
-					.toLowerCase()
-				const full = `${primary} ${schemaTerms.join(' ').toLowerCase()}`
-
-				if (!tokens.every((t) => full.includes(t))) continue
-
-				score = 0
-				for (const t of tokens) {
-					if (operationId?.toLowerCase().includes(t)) score += 10
-					if (path.toLowerCase().includes(t)) score += 8
-					if (primary.includes(t)) score += 4
-					else score += 1
-				}
+			score = 0
+			for (const t of tokens) {
+				if (entry.operationIdLower?.includes(t)) score += 10
+				if (entry.pathLower.includes(t)) score += 8
+				if (entry.primary.includes(t)) score += 4
+				else score += 1
 			}
-
-			scored.push({
-				score,
-				match: {
-					method: rawMethod,
-					path,
-					operationId,
-					summary,
-					description,
-					parameters,
-					requestBodySchema: includeSchemas ? requestBodySchema : null,
-					responseSchema: includeSchemas ? responseSchema : null,
-				},
-			})
 		}
+
+		scored.push({ score, match: matchOf(entry, includeSchemas) })
 	}
 
 	scored.sort((a, b) => b.score - a.score || a.match.path.localeCompare(b.match.path))
@@ -253,3 +149,5 @@ export const searchOpenApiOp = defineOperation({
 		return searchOpenApiDocument(spec, input)
 	},
 })
+
+export { clearOpenApiIndexCache, openApiIndexOf }

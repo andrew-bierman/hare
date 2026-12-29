@@ -50,6 +50,8 @@ export {
 	suggestMcpServerName,
 } from './mcp-catalog'
 export {
+	clearOpenApiIndexCache,
+	openApiIndexOf,
 	OpenApiEndpointMatchSchema,
 	OpenApiParameterSchema,
 	searchOpenApiDocument,
