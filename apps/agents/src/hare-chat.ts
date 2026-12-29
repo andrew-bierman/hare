@@ -468,6 +468,8 @@ export class HareChat extends VoiceThink<Env> {
 		onApprovalNeeded: (approval) => this.#notifyApproval(approval),
 	})
 	#loaded: Loaded | undefined
+	/** Coalesces concurrent `#load()` calls onto a single in-flight D1 read sequence. */
+	#inFlightLoad: Promise<Loaded> | null = null
 	/** Active voice calls, keyed by connection id. */
 	#calls = new Map<string, CallMeter>()
 	/** Active full-duplex Live Agent voice sessions, keyed by connection id. */
@@ -733,7 +735,16 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/** Reads the active version from D1; parses the definition only when the version changed. */
-	async #load(): Promise<Loaded> {
+	#load(): Promise<Loaded> {
+		if (this.#inFlightLoad) return this.#inFlightLoad
+		const pending = this.#loadOnce().finally(() => {
+			if (this.#inFlightLoad === pending) this.#inFlightLoad = null
+		})
+		this.#inFlightLoad = pending
+		return pending
+	}
+
+	async #loadOnce(): Promise<Loaded> {
 		const db = createDb(this.env.DB)
 		const identity = this.#identity()
 		const row = await loadAgentTurn(db, identity.agentId)
@@ -741,13 +752,6 @@ export class HareChat extends VoiceThink<Env> {
 		if (identity.orgId && row.organizationId !== identity.orgId)
 			throw new AgentUnavailableError('Sub-agent belongs to a different organization', 'NOT_FOUND')
 		if (row.blocked) throw new AgentUnavailableError(row.blocked.message, 'FORBIDDEN')
-		// An open socket, a schedule, a reminder or a webhook outlives the membership it was started under.
-		const role = await memberRoleForOrg(db, {
-			organizationId: row.organizationId,
-			userId: identity.userId,
-		})
-		if (role === null)
-			throw new AgentUnavailableError('Not a member of this organization.', 'FORBIDDEN')
 		if (!row.versionId || row.versionNumber === null)
 			throw new AgentUnavailableError('This agent has no saved version')
 		const baseDef =
@@ -758,7 +762,24 @@ export class HareChat extends VoiceThink<Env> {
 			? applyInlineWorkerOverrides(baseDef, identity.inlineWorker)
 			: baseDef
 		const { id, fallbackId } = def.model
-		const catalog = await catalogEfforts(db, [id, fallbackId])
+		const wantSubAgents = !identity.parentAgentId && def.subAgents.agents.length > 0
+		// Run membership check, model catalog lookup, and sub-agent summary lookup concurrently.
+		const [role, catalog, summaries] = await Promise.all([
+			// An open socket, a schedule, a reminder or a webhook outlives the membership it was started under.
+			memberRoleForOrg(db, {
+				organizationId: row.organizationId,
+				userId: identity.userId,
+			}),
+			catalogEfforts(db, [id, fallbackId]),
+			wantSubAgents
+				? loadSubAgentSummaries(
+						db,
+						def.subAgents.agents.map((a) => a.agentId),
+					)
+				: Promise.resolve(null),
+		])
+		if (role === null)
+			throw new AgentUnavailableError('Not a member of this organization.', 'FORBIDDEN')
 		const primaryEffort = effectiveEffort(
 			{ model: { id, reasoningEffort: def.model.reasoningEffort } },
 			catalog,
@@ -777,11 +798,7 @@ export class HareChat extends VoiceThink<Env> {
 			efforts: { [fallbackId]: fallbackEffort, [id]: primaryEffort },
 			contextWindows: { [fallbackId]: windowOf(fallbackId), [id]: windowOf(id) },
 		}
-		if (!identity.parentAgentId && def.subAgents.agents.length > 0) {
-			const summaries = await loadSubAgentSummaries(
-				db,
-				def.subAgents.agents.map((a) => a.agentId),
-			)
+		if (summaries) {
 			this.#subAgents = new Map(summaries.map((s) => [s.agentId, s]))
 		} else {
 			this.#subAgents.clear()
