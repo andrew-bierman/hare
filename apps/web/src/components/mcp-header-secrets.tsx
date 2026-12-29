@@ -123,7 +123,7 @@ function McpHeaderSecretFields({
 				{visibleProblems.secret && <FieldError>{visibleProblems.secret}</FieldError>}
 			</Field>
 			<Field orientation="horizontal" className="flex-wrap">
-				<Button type="button" disabled={locked} onClick={() => onSubmit?.()}>
+				<Button type="button" disabled={locked} aria-busy={saving} onClick={() => onSubmit?.()}>
 					{saving && <Spinner />}
 					{configured ? 'Update secret' : 'Set secret'}
 				</Button>
@@ -154,7 +154,7 @@ function McpHeaderSecretHeader({
 	shownHeaderName: string | null | undefined
 }) {
 	return (
-		<div className="flex flex-wrap items-center gap-2">
+		<div className="flex flex-wrap items-center gap-2" aria-live="polite">
 			<span className="text-sm font-medium">{MCP_HEADER_SECRET_TITLE}</span>
 			{loading ? (
 				<Spinner />

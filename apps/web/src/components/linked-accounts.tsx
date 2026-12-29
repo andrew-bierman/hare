@@ -208,10 +208,11 @@ export function LinkedAccounts({
 										variant="outline"
 										size="sm"
 										aria-label={`Unlink ${providerLabel(account.providerId)}`}
+										aria-busy={unlinking === account.id}
 										disabled={lastMethod || unlinking !== null}
 										onClick={() => void unlink(account)}
 									>
-										<UnlinkIcon className="mr-1.5 size-3.5" />
+										<UnlinkIcon aria-hidden="true" className="mr-1.5 size-3.5" />
 										Unlink
 									</Button>
 								</ItemActions>
@@ -223,7 +224,7 @@ export function LinkedAccounts({
 
 			{isLastMethod ? (
 				<Alert>
-					<Trash2Icon />
+					<Trash2Icon aria-hidden="true" />
 					<AlertTitle>Your only sign-in method</AlertTitle>
 					<AlertDescription>{LAST_SIGN_IN_METHOD_MESSAGE}</AlertDescription>
 				</Alert>
@@ -231,7 +232,7 @@ export function LinkedAccounts({
 
 			{actionError ? (
 				<Alert variant="destructive">
-					<Trash2Icon />
+					<Trash2Icon aria-hidden="true" />
 					<AlertTitle>Could not update linked accounts</AlertTitle>
 					<AlertDescription>{actionError}</AlertDescription>
 				</Alert>
@@ -260,10 +261,11 @@ export function LinkedAccounts({
 									<Button
 										variant="outline"
 										size="sm"
+										aria-busy={linking === provider.id}
 										disabled={linking !== null || unlinking !== null}
 										onClick={() => void link(provider.id)}
 									>
-										<Link2Icon className="mr-1.5 size-3.5" />
+										<Link2Icon aria-hidden="true" className="mr-1.5 size-3.5" />
 										Link {provider.label}
 									</Button>
 								</ItemActions>
