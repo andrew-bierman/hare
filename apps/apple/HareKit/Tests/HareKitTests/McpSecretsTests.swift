@@ -220,4 +220,10 @@ struct McpSecretsTests {
 				orgId: "org_1", agentId: "agent_1", serverName: "linear")
 		}
 	}
+
+	@Test func carriageReturnInSecretIsRejected() {
+		let problems = McpHeaderSecretRules.problems(headerName: "Authorization", secret: "tok\ren")
+		#expect(!problems.isValid)
+		#expect(problems.secret == "The secret must be a single line.")
+	}
 }
