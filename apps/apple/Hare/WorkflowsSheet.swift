@@ -30,11 +30,11 @@ struct WorkflowsSheet: View {
 							DisclosureGroup {
 								if workflow.steps.isEmpty {
 									Text("No steps configured.")
-										.font(.caption)
+										.font(HareTypography.caption)
 										.foregroundStyle(.secondary)
 								} else {
 									ForEach(Array(workflow.steps.enumerated()), id: \.element.id) { index, step in
-										VStack(alignment: .leading, spacing: 4) {
+										VStack(alignment: .leading, spacing: HareSpacing.xs) {
 											HStack(spacing: HareSpacing.xs) {
 												Text("\(index + 1). \(step.id)")
 													.font(HareTypography.subheadline.weight(.medium))
@@ -42,13 +42,13 @@ struct WorkflowsSheet: View {
 												Spacer(minLength: HareSpacing.xs)
 												if let next = step.next {
 													Text("→ \(next)")
-														.font(.caption)
+														.font(HareTypography.caption)
 														.foregroundStyle(.secondary)
 												}
 											}
 											if let prompt = step.prompt {
 												Text(prompt)
-													.font(.caption)
+													.font(HareTypography.caption)
 													.foregroundStyle(.secondary)
 													.lineLimit(2)
 											}
@@ -57,20 +57,20 @@ struct WorkflowsSheet: View {
 									}
 								}
 							} label: {
-								HStack(spacing: 10) {
+								HStack(spacing: HareSpacing.sm) {
 									VStack(alignment: .leading, spacing: 2) {
 										Text(workflow.name)
-											.font(.body.weight(.medium))
+											.font(HareTypography.body.weight(.medium))
 										if let description = workflow.description {
 											Text(description)
-												.font(.caption)
+												.font(HareTypography.caption)
 												.foregroundStyle(.secondary)
 												.lineLimit(2)
 										}
 									}
-									Spacer(minLength: 8)
+									Spacer(minLength: HareSpacing.sm)
 									Text(workflow.stepCount == 1 ? "1 step" : "\(workflow.stepCount) steps")
-										.font(.caption)
+										.font(HareTypography.caption)
 										.foregroundStyle(.secondary)
 								}
 							}
@@ -215,15 +215,15 @@ private struct WorkflowRunSummaryRow: View {
 	let run: WorkflowRunSummary
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 4) {
-			HStack(alignment: .firstTextBaseline, spacing: 8) {
+		VStack(alignment: .leading, spacing: HareSpacing.xs) {
+			HStack(alignment: .firstTextBaseline, spacing: HareSpacing.sm) {
 				Text(run.workflow)
-					.font(.body.weight(.medium))
+					.font(HareTypography.body.weight(.medium))
 					.lineLimit(1)
 				Spacer(minLength: HareSpacing.sm)
 				HareBadge(run.status.displayLabel, tone: statusTone(for: run.status))
 			}
-			HStack(spacing: 8) {
+			HStack(spacing: HareSpacing.sm) {
 				Text(run.trigger.displayLabel)
 				Text("·")
 				Text(run.createdDate, style: .relative)
@@ -232,13 +232,10 @@ private struct WorkflowRunSummaryRow: View {
 					Text(Price.usd(run.costMicroUsd))
 				}
 			}
-			.font(.caption)
+			.font(HareTypography.caption)
 			.foregroundStyle(.secondary)
 			if let error = run.error, !error.isEmpty {
-				Text(error)
-					.font(.caption)
-					.foregroundStyle(.red)
-					.lineLimit(2)
+				HareInlineErrorView(error)
 			}
 		}
 		.padding(.vertical, 2)
