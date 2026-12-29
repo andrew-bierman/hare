@@ -19,10 +19,12 @@ struct CallButton: View {
 				model.isCallSheetPresented = true
 			}
 			.tint(.green)
+			.accessibilityHint("Opens the active voice call sheet.")
 		} else {
 			Button("Call", systemImage: "phone") {
 				model.startCall(with: agent, allowBargeIn: allowBargeIn)
 			}
+			.accessibilityHint("Starts a voice call with \(agent.name).")
 		}
 	}
 }
@@ -191,15 +193,15 @@ struct CallSheet: View {
 	private var transcriptRows: some View {
 		if voice.transcript.isEmpty, voice.interim == nil {
 			Text("Transcript will appear here as you speak.")
-				.font(.callout)
+				.font(HareTypography.callout)
 				.foregroundStyle(.secondary)
-				.padding(.top, 8)
+				.padding(.top, HareSpacing.sm)
 		} else {
 			ForEach(voice.transcript) { line in
-				VStack(alignment: .leading, spacing: 4) {
+				VStack(alignment: .leading, spacing: HareSpacing.xs) {
 					Text(line.role == .user ? "You" : agentName)
-						.font(.caption.weight(.semibold))
-						.foregroundStyle(line.role == .user ? Color.accentColor : .secondary)
+						.font(HareTypography.caption.weight(.semibold))
+						.foregroundStyle(line.role == .user ? HareColors.accent : .secondary)
 					Text(line.text)
 						.textSelection(.enabled)
 				}
@@ -212,14 +214,14 @@ struct CallSheet: View {
 			if let interim = voice.interim {
 				Text(interim)
 					.foregroundStyle(.secondary)
-					.padding(.horizontal, 4)
+					.padding(.horizontal, HareSpacing.xs)
 					.id("interim")
 			}
 		}
 	}
 
 	private var controls: some View {
-		HStack(spacing: 12) {
+		HStack(spacing: HareSpacing.md) {
 			if voice.phase == .inCall {
 				Button {
 					voice.toggleMute()
@@ -230,6 +232,8 @@ struct CallSheet: View {
 				.buttonStyle(.bordered)
 				.controlSize(.large)
 				.tint(voice.isMuted ? .orange : .primary)
+				.accessibilityHint("Toggles your microphone during the call.")
+				.accessibilityIdentifier("callMuteButton")
 
 				if voice.isAgentSpeaking {
 					Button {
@@ -240,6 +244,8 @@ struct CallSheet: View {
 					}
 					.buttonStyle(.bordered)
 					.controlSize(.large)
+					.accessibilityHint("Stops the agent from speaking so you can talk.")
+					.accessibilityIdentifier("callInterruptButton")
 				}
 			}
 
@@ -262,6 +268,8 @@ struct CallSheet: View {
 				.buttonStyle(.borderedProminent)
 				.controlSize(.large)
 				.tint(.red)
+				.accessibilityHint("Ends the active voice call.")
+				.accessibilityIdentifier("callEndButton")
 			}
 		}
 	}
