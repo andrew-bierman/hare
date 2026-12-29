@@ -23,10 +23,7 @@ struct ActivityGroupRow: View {
 		}
 		.padding(.horizontal, HareSpacing.sm)
 		.padding(.vertical, HareSpacing.sm)
-		.background(
-			HareColors.secondaryBackground.opacity(0.65),
-			in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-		)
+		.hareSurface(.thin, cornerRadius: HareRadius.md)
 		.overlay(
 			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
 				.strokeBorder(HareColors.separator.opacity(0.3))
@@ -267,10 +264,12 @@ struct PausedCodeRunView: View {
 						decide(approved: false, seq: nil)
 					}
 					.buttonStyle(.bordered)
+					.accessibilityHint("Denies this code execution request")
 					Button("Approve", systemImage: "checkmark") {
 						decide(approved: true, seq: action.seq)
 					}
 					.buttonStyle(.borderedProminent)
+					.accessibilityHint("Approves this code execution request")
 					if isDeciding {
 						ProgressView().controlSize(.small)
 					}
@@ -284,15 +283,9 @@ struct PausedCodeRunView: View {
 						.foregroundStyle(.secondary)
 				}
 			} else if let loadError {
-				Text("Could not load what this code wants to do")
-					.font(HareTypography.callout.weight(.medium))
-				Text(loadError)
-					.font(HareTypography.caption)
-					.foregroundStyle(.secondary)
-				Button("Try Again", systemImage: "arrow.clockwise") {
+				HareInlineErrorView("Could not load what this code wants to do: \(loadError)", onRetry: {
 					reloadToken += 1
-				}
-				.buttonStyle(.bordered)
+				})
 				.disabled(isDeciding)
 			} else {
 				Text("This run is no longer waiting for approval.")
