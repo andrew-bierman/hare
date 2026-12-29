@@ -366,7 +366,7 @@ function RunStep({ step }: { step: WorkflowStepRunView }) {
 											size="xs"
 											onClick={() => handleCopy(outputJson)}
 										>
-											{copied ? <CheckIcon /> : <CopyIcon />}
+											{copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
 											{copied ? 'Copied' : 'Copy JSON'}
 										</Button>
 									</div>
@@ -428,10 +428,19 @@ function Approval({
 				/>
 			</Field>
 			<div className="flex gap-2">
-				<Button disabled={answer.isPending} onClick={() => answer.mutate(true)}>
+				<Button
+					aria-busy={answer.isPending}
+					disabled={answer.isPending}
+					onClick={() => answer.mutate(true)}
+				>
 					Approve
 				</Button>
-				<Button variant="outline" disabled={answer.isPending} onClick={() => answer.mutate(false)}>
+				<Button
+					variant="outline"
+					aria-busy={answer.isPending}
+					disabled={answer.isPending}
+					onClick={() => answer.mutate(false)}
+				>
 					Reject
 				</Button>
 			</div>
