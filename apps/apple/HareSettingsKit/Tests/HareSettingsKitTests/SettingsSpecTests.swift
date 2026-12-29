@@ -250,6 +250,18 @@ struct SettingsSpecTests {
 		#expect(model.draft["memory"]?["maxTokens"]?.int == 4_000)
 		#expect(model.isDirty)
 	}
+
+	@Test func catalogRegistersAllCoreSettingsComponents() {
+		let expected = [
+			"AgentSettings", "Page", "Section", "Disclosure",
+			"Toggle", "Stepper", "Picker", "TextField", "ListEditor", "Notice",
+		]
+		let registry = HareSettingsCatalog.registry()
+		for type in expected {
+			#expect(HareSettingsCatalog.types.contains(type))
+			#expect(registry.canRender(type))
+		}
+	}
 }
 
 /// Serves one spec; records saves, or refuses them the way `/api/v1` does.

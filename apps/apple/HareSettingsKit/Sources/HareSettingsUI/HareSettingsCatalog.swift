@@ -230,6 +230,7 @@ private struct DisclosureView: View {
 		} label: {
 			Text(title)
 				.accessibilityIdentifier("settings.disclosure.\(title)")
+				.accessibilityHint("Toggles \(title) settings")
 		}
 	}
 }
@@ -294,6 +295,7 @@ private struct StepperRow: View {
 				Label(warning, systemImage: "exclamationmark.triangle")
 					.font(.caption)
 					.foregroundStyle(.orange)
+					.accessibilityLabel("Warning: \(warning)")
 			}
 		}
 		.disabled(ctx.isDisabled)
@@ -497,11 +499,13 @@ private struct ListEditorRow: View {
 				Button("Delete", systemImage: "trash", role: .destructive) {
 					items.wrappedValue.remove(at: index)
 				}
+				.accessibilityLabel("Delete \(ctx.label.singular) \(index + 1)")
 			}
 			.contextMenu {
 				Button("Delete", systemImage: "trash", role: .destructive) {
 					items.wrappedValue.remove(at: index)
 				}
+				.accessibilityLabel("Delete \(ctx.label.singular) \(index + 1)")
 			}
 		}
 		.disabled(ctx.isDisabled)
@@ -645,8 +649,11 @@ private struct NoticeRow: View {
 	let ctx: Context
 
 	var body: some View {
-		Label(ctx.string("text") ?? "", systemImage: ctx.string("tone") == "warning" ? "exclamationmark.triangle" : "info.circle")
-			.foregroundStyle(.secondary)
+		let text = ctx.string("text") ?? ""
+		let isWarning = ctx.string("tone") == "warning"
+		Label(text, systemImage: isWarning ? "exclamationmark.triangle" : "info.circle")
+			.foregroundStyle(isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+			.accessibilityLabel(isWarning ? "Warning: \(text)" : text)
 	}
 }
 
