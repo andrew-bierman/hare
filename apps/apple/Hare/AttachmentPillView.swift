@@ -260,8 +260,9 @@ struct AttachmentPillView: View {
 						ProgressView().controlSize(.mini)
 					} else {
 						Image(systemName: "arrow.up.left.and.arrow.down.right")
-							.font(.caption2)
+							.font(HareTypography.caption2)
 							.foregroundStyle(.secondary)
+							.accessibilityHidden(true)
 					}
 				}
 				.padding(.horizontal, HareSpacing.sm)
@@ -288,13 +289,14 @@ struct AttachmentPillView: View {
 					.font(HareTypography.body)
 					.foregroundStyle(.secondary)
 					.frame(width: 22, height: 22)
+					.accessibilityHidden(true)
 
-				VStack(alignment: .leading, spacing: 1) {
+				VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 					Text(label)
 						.font(HareTypography.caption.weight(.medium))
 						.lineLimit(1)
 					Text(mediaType)
-						.font(.caption2)
+						.font(HareTypography.caption2)
 						.foregroundStyle(.secondary)
 						.lineLimit(1)
 				}
@@ -307,12 +309,13 @@ struct AttachmentPillView: View {
 					Image(systemName: "arrow.down.circle")
 						.font(HareTypography.callout)
 						.foregroundStyle(.secondary)
+						.accessibilityHidden(true)
 				}
 			}
 			.padding(.horizontal, HareSpacing.sm)
 			.padding(.vertical, HareSpacing.xs)
 			.frame(maxWidth: 280, alignment: .leading)
-			.background(.background.secondary, in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous))
+			.hareSurface(.regular, cornerRadius: HareRadius.md)
 			.overlay(
 				RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
 					.strokeBorder(HareColors.separator.opacity(0.35))
