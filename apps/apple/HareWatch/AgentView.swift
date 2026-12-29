@@ -121,6 +121,11 @@ private struct QuickPrompt: View {
 			.onSubmit { Task { await session.send() } }
 			// `send` does nothing while disconnected, which would look like a lost message.
 			.disabled(session.status != .connected)
+			.accessibilityHint(
+				session.status == .connected
+					? "Type a message and submit to send."
+					: "Waiting for connection before sending."
+			)
 	}
 }
 
@@ -174,5 +179,6 @@ private struct TranscriptRow: View {
 					.foregroundStyle(.secondary)
 			}
 		}
+		.accessibilityElement(children: .combine)
 	}
 }
