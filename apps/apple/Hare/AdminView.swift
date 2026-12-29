@@ -66,16 +66,17 @@ struct AdminView: View {
 						Section("Recent Reconcile Runs") {
 							ForEach(reconcileRuns.prefix(20)) { run in
 								HStack {
-									VStack(alignment: .leading, spacing: 2) {
+									VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 										Text(run.organizationName)
-											.font(.subheadline.weight(.medium))
-										Text(run.status == .ok ? "OK" : "Drift")
-											.font(.caption)
-											.foregroundStyle(run.status == .ok ? Color.secondary : Color.red)
+											.font(HareTypography.subheadline.weight(.medium))
+										HareBadge(
+											run.status == .ok ? "OK" : "Drift",
+											tone: run.status == .ok ? .neutral : .danger
+										)
 									}
 									Spacer()
 									Text(Price.usd(run.balanceDriftMicroUsd))
-										.font(.subheadline.monospacedDigit())
+										.font(HareTypography.subheadline.monospacedDigit())
 										.foregroundStyle(.secondary)
 								}
 							}
@@ -162,16 +163,17 @@ private struct AdminOrgRow: View {
 	let onToggleSuspended: (Bool) -> Void
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 8) {
+		VStack(alignment: .leading, spacing: HareSpacing.sm) {
 			HStack {
-				VStack(alignment: .leading, spacing: 2) {
-					Text(org.name).font(.headline)
-					Text(org.slug).font(.caption).foregroundStyle(.secondary)
+				VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+					Text(org.name).font(HareTypography.headline)
+					Text(org.slug).font(HareTypography.caption).foregroundStyle(.secondary)
 				}
 				Spacer()
-				Text(org.status == .active ? "Active" : "Suspended")
-					.font(.caption.weight(.medium))
-					.foregroundStyle(org.status == .active ? Color.secondary : Color.red)
+				HareBadge(
+					org.status == .active ? "Active" : "Suspended",
+					tone: org.status == .active ? .success : .danger
+				)
 			}
 			LabeledContent("Balance", value: Price.usd(org.balanceMicroUsd))
 			LabeledContent(
@@ -189,8 +191,10 @@ private struct AdminOrgRow: View {
 			HStack {
 				Button("Grant Credits", action: onGrant)
 					.buttonStyle(.bordered)
+					.accessibilityHint("Grants USD credits to \(org.name)")
 				Button("Caps & Markup", action: onCaps)
 					.buttonStyle(.bordered)
+					.accessibilityHint("Edits daily cap and markup for \(org.name)")
 				Spacer()
 				Button(
 					org.status == .active ? "Suspend" : "Reactivate",
@@ -199,10 +203,15 @@ private struct AdminOrgRow: View {
 					onToggleSuspended(org.status == .active)
 				}
 				.buttonStyle(.bordered)
+				.accessibilityHint(
+					org.status == .active
+						? "Suspends \(org.name)"
+						: "Reactivates \(org.name)"
+				)
 			}
-			.font(.caption)
+			.font(HareTypography.caption)
 		}
-		.padding(.vertical, 4)
+		.padding(.vertical, HareSpacing.xs)
 	}
 }
 
