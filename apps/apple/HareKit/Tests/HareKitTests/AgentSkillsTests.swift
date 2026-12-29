@@ -347,4 +347,16 @@ struct AgentSkillsTests {
 		#expect(!missing.archived)
 		#expect(missing.slug == "does-not-exist")
 	}
+
+	@Test func slugNormalizationHandlesLeadingSlashesAndWhitespace() async throws {
+		let client = StubHareClient(signedIn: true)
+		let saved = try await client.saveAgentSkill(
+			orgId: "org_personal",
+			agentId: "agent_assistant",
+			slug: "  ///Daily Standup--2026  ",
+			input: AgentSkillInput(title: "Daily Standup", description: "Standup summary.", body: "1. Updates")
+		)
+		#expect(saved.skill.slug == "daily-standup-2026")
+		#expect(saved.skill.command == "/daily-standup-2026")
+	}
 }
