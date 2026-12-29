@@ -85,4 +85,12 @@ struct AdaptiveLayoutMetricsTests {
 		#expect(sanitized.usesSplitLayout)
 		#expect(sanitized.columnWidth >= 0)
 	}
+
+	@Test func narrowRegularWidthCapsContentWidthToProposedWidth() {
+		let metrics = makeLayoutMetrics(width: 520, widthClass: .regular, isAccessibilitySize: true)
+		#expect(metrics.contentWidth == 520)
+		#expect(metrics.columnCount == 1)
+		#expect(metrics.columnWidth == 520)
+		#expect(metrics.usesSplitLayout == false)
+	}
 }

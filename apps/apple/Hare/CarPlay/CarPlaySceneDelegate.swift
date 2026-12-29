@@ -54,7 +54,7 @@
 				let (stream, continuation) = AsyncStream<Void>.makeStream()
 				withObservationTracking {
 					// Everything `render` reads from the model.
-					_ = (model.isSignedIn, model.agents, model.errorMessage)
+					_ = (model.isSignedIn, model.agents, model.errorMessage, model.selectedOrg?.name)
 				} onChange: {
 					continuation.finish()
 				}
@@ -65,6 +65,7 @@
 		}
 
 		private func render() {
+			list.title = model.selectedOrg?.name ?? "Hare"
 			let emptyText =
 				if isLoading { "Loading agents…" }
 				else if !model.isSignedIn { "Sign in on iPhone" }
