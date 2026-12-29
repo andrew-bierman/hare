@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// The selected org's agents, searchable. Rows push the chat (iPhone) or select it (split view).
@@ -6,10 +7,12 @@ struct AgentsList: View {
 	/// The split view's selection; nil inside a navigation stack, where rows push instead.
 	let selection: Binding<Agent.ID?>?
 	@Environment(AppModel.self) private var model
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var query = ""
 	@State private var settingsAgent: Agent?
 	@State private var showsCreateAgent = false
 	@State private var pauseError: String?
+	@State private var pauseFeedbackCount = 0
 
 	private var canManage: Bool { model.canManageAgents }
 
@@ -28,19 +31,31 @@ struct AgentsList: View {
 			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 			.frame(maxWidth: .infinity)
 			.navigationTitle("Agents")
+			.hareSensoryFeedback(.success, trigger: pauseFeedbackCount)
+			.hareSensoryFeedback(.selection, trigger: selection?.wrappedValue)
+			.animation(HareMotion.animation(HareMotion.standard, reduceMotion: reduceMotion), value: shown.count)
 			.toolbar {
 				if canManage {
 					PinnedTrailingToolbarItem {
 						Button("New Agent", systemImage: "plus") { showsCreateAgent = true }
+							.accessibilityLabel("New Agent")
+							.accessibilityHint("Create a new agent from a template.")
 					}
 				}
 			}
 			.refreshable { await model.refresh() }
 			.overlay {
 				if model.agents.isEmpty, model.isLoadingAgents {
-					ProgressView("Loading Agents…")
-						.padding()
-						.frame(maxWidth: .infinity, maxHeight: .infinity)
+					List {
+						HareSkeletonPlaceholder(isLoading: true) {
+							VStack(alignment: .leading, spacing: HareSpacing.sm) {
+								HareListRow(title: "Loading assistant", subtitle: "Model and status")
+								HareListRow(title: "Loading researcher", subtitle: "Model and status")
+								HareListRow(title: "Loading planner", subtitle: "Model and status")
+							}
+						}
+					}
+					.accessibilityLabel("Loading agents")
 				} else if model.agents.isEmpty {
 					ContentUnavailableView {
 						Label("No Agents", systemImage: "person.crop.circle.badge.questionmark")
@@ -113,6 +128,7 @@ struct AgentsList: View {
 			do {
 				_ = try await model.client.setAgentPaused(
 					orgId: orgID, agentId: agent.id, paused: paused)
+				pauseFeedbackCount += 1
 				await model.loadAgents()
 			} catch {
 				pauseError = error.localizedDescription
@@ -123,39 +139,38 @@ struct AgentsList: View {
 
 struct AgentRow: View {
 	let agent: Agent
+	@ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 24
 
 	var body: some View {
-		HStack(spacing: 12) {
+		HStack(spacing: HareSpacing.md) {
 			Image(systemName: agent.status == .active ? "person.crop.circle" : "pause.circle")
-				.font(.title3)
-				.foregroundStyle(agent.status == .active ? Color.accentColor : .secondary)
-				.frame(width: 24)
-			VStack(alignment: .leading, spacing: 2) {
-				HStack(spacing: 6) {
+				.font(HareTypography.title3)
+				.foregroundStyle(agent.status == .active ? HareColors.accent : HareColors.secondaryLabel)
+				.frame(width: iconWidth)
+				.accessibilityHidden(true)
+			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+				HStack(spacing: HareSpacing.xs) {
 					Text(agent.name)
-						.font(.body.weight(.medium))
+						.font(HareTypography.body.weight(.medium))
 					if agent.status == .suspended {
 						PausedBadge()
 					}
 				}
 				Text(agent.modelId ?? "No version yet")
-					.font(.caption)
-					.foregroundStyle(.secondary)
+					.font(HareTypography.caption)
+					.foregroundStyle(HareColors.secondaryLabel)
 			}
 		}
-		.padding(.vertical, 2)
+		.padding(.vertical, HareSpacing.xxs)
+		.accessibilityElement(children: .combine)
+		.accessibilityHint("Open chat with \(agent.name).")
 	}
 }
 
 /// Status badge shown wherever an agent is paused (web terminology: "Paused").
 struct PausedBadge: View {
 	var body: some View {
-		Text("Paused")
-			.font(.caption2.weight(.medium))
-			.foregroundStyle(.orange)
-			.padding(.horizontal, 6)
-			.padding(.vertical, 2)
-			.background(.orange.opacity(0.15), in: Capsule())
+		HareBadge("Paused", tone: .warning)
 			.accessibilityLabel("Paused")
 	}
 }
@@ -182,7 +197,7 @@ extension View {
 							systemImage: paused ? "play.circle" : "pause.circle"
 						)
 					}
-					.tint(paused ? .green : .orange)
+					.tint(paused ? HareColors.success : HareColors.warning)
 				}
 			}
 			.contextMenu {
