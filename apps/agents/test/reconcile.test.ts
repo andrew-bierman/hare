@@ -66,4 +66,23 @@ describe('gatewayCostsByOrg', () => {
 			/GraphQL 502/,
 		)
 	})
+
+	it('should surface a clean GraphQL status error when the gateway returns non-JSON HTML', async () => {
+		const htmlFetch = (async () =>
+			new Response('<html>502 Bad Gateway</html>', {
+				status: 502,
+				headers: { 'content-type': 'text/html' },
+			})) as unknown as typeof fetch
+		await expect(costs({ fetch: htmlFetch })).rejects.toThrow(/GraphQL 502:.*502 Bad Gateway/)
+	})
+
+	it('should fail closed when the 10000-group analytics query limit is reached', async () => {
+		const groups = Array.from({ length: 10_000 }, (_, i) => ({
+			sum: { cost: 0.01 },
+			dimensions: { org: `org-${i}` },
+		}))
+		await expect(costs({ fetch: send(accounts(groups)) })).rejects.toThrow(
+			/limit \(10000\) reached/,
+		)
+	})
 })

@@ -50,7 +50,8 @@ export async function gatewayCostsByOrg(options: {
 			},
 		}),
 	})
-	const body = (await res.json()) as {
+	const raw = await res.text()
+	type GraphqlBody = {
 		data?: {
 			viewer?: {
 				accounts?: Array<{
@@ -63,15 +64,26 @@ export async function gatewayCostsByOrg(options: {
 		}
 		errors?: Array<{ message?: string }> | null
 	}
-	if (!res.ok || body.errors?.length)
-		throw new Error(`GraphQL ${res.status}: ${body.errors?.map((e) => e.message).join('; ')}`)
-	const accounts = body.data?.viewer?.accounts
+	let body: GraphqlBody
+	try {
+		body = JSON.parse(raw) as GraphqlBody
+	} catch {
+		if (!res.ok) throw new Error(`GraphQL ${res.status}: ${raw.slice(0, 200)}`)
+		throw new Error(`GraphQL ${res.status}: invalid JSON response`)
+	}
+	if (!res.ok || body?.errors?.length)
+		throw new Error(
+			`GraphQL ${res.status}: ${body?.errors?.map((e) => e.message).join('; ') ?? raw.slice(0, 200)}`,
+		)
+	const accounts = body?.data?.viewer?.accounts
 	// An account the token cannot see comes back as no accounts at all, which is not the same as no traffic:
 	// read as zero gateway cost, it would mark every org that spent anything as drifting.
 	if (!accounts?.length)
 		throw new Error('GraphQL: the analytics account is not visible to this token')
+	const groups = accounts[0]?.aiGatewayRequestsAdaptiveGroups ?? []
+	if (groups.length >= 10_000) throw new Error('GraphQL: adaptive groups limit (10000) reached')
 	const costs = new Map<string, number>()
-	for (const group of accounts[0]?.aiGatewayRequestsAdaptiveGroups ?? []) {
+	for (const group of groups) {
 		const org = group.dimensions?.org
 		// Requests on an org's own provider key cost hare nothing and are booked at zero in the ledger.
 		if (!org || group.dimensions?.credential === 'byok') continue
