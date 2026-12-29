@@ -273,4 +273,21 @@ struct ChatScrollStateTests {
 		#expect(!controller.isNearBottom)
 		#expect(controller.scrollTargetsEnabled)
 	}
+
+	@Test("jumpToBottomTapped re-engages following and clears scrollTargetsEnabled")
+	func jumpToBottomReengagesFollowing() {
+		let controller = ChatScrollController()
+		let bottom = ChatScrollMetrics(contentHeight: 5000, visibleMaxY: 5000, visibleHeight: 700)
+		_ = controller.geometryChanged(from: bottom, to: bottom, hasMessages: true)
+		controller.scrollPhaseChanged(isUserScrolling: true)
+		let scrolledUp = ChatScrollMetrics(contentHeight: 5000, visibleMaxY: 2000, visibleHeight: 700)
+		_ = controller.geometryChanged(from: bottom, to: scrolledUp, hasMessages: true)
+		controller.scrollPhaseChanged(isUserScrolling: false)
+		#expect(!controller.following)
+		#expect(controller.scrollTargetsEnabled)
+
+		controller.jumpToBottomTapped()
+		#expect(controller.following)
+		#expect(!controller.scrollTargetsEnabled)
+	}
 }

@@ -37,6 +37,11 @@ struct TranscriptEntryTests {
 			#"Unsupported content (hologram): {"type":"hologram","x":1}"#,
 		])
 	}
+
+	@Test func emptyAndWhitespaceOnlyTextEmitsNoEntries() {
+		#expect(entries("").isEmpty)
+		#expect(entries("   \n\n\t  ").isEmpty)
+	}
 }
 
 @MainActor
