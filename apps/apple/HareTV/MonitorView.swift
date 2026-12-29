@@ -80,7 +80,7 @@ struct MonitorView: View {
 				if isLoaded {
 					ContentUnavailableView(
 						"No Agents", systemImage: "person.crop.circle.badge.questionmark",
-						description: Text("Agents you create on the web show up here.")
+						description: Text("Agents you create in Hare on iPhone, iPad, or Mac show up here.")
 					)
 				} else if loadFailed {
 					ContentUnavailableView(
@@ -91,7 +91,7 @@ struct MonitorView: View {
 					// The user loads after the orgs, so there really are none.
 					ContentUnavailableView(
 						"No Organizations", systemImage: "building.2",
-						description: Text("Create or join an organization on the web.")
+						description: Text("Create an organization in Hare on iPhone, iPad, or Mac, or accept an invite.")
 					)
 				} else {
 					ProgressView("Loading Agents…")
