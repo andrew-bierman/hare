@@ -50,7 +50,12 @@ struct HareUITests {
 		_ = HareRefreshButton {}
 		_ = HareMinimizeButton {}
 		_ = Text("Surface").hareSurface(.regular)
+		_ = Text("Thin").hareSurface(.thin)
+		_ = Text("UltraThin").hareSurface(.ultraThin)
+		_ = Text("Elevated").hareSurface(.elevated)
 		_ = Text("Glass Surface").hareGlassSurface()
 		_ = Text("Haptic").hareSensoryFeedback(.success, trigger: 0)
+		_ = Button("Primary") {}.buttonStyle(HarePrimaryButtonStyle())
+		_ = Button("Secondary") {}.buttonStyle(HareSecondaryButtonStyle())
 	}
 }
