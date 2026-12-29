@@ -224,6 +224,16 @@ export const AgentDefinitionV1 = z
 						browser: z.enum(BUILTIN_APPROVAL_MODES).default('ask'),
 					})
 					.prefault({}),
+				/** Background (async) tool execution allowlist and budget defaults (`#706`). */
+				async: z
+					.strictObject({
+						enabled: z.boolean().default(false),
+						tools: z.array(z.string().min(1).max(128)).max(50).default([]),
+						maxConcurrent: z.number().int().min(1).max(20).default(5),
+						defaultBudgetMs: z.number().int().min(5_000).max(600_000).default(120_000),
+						maxBudgetMs: z.number().int().min(5_000).max(600_000).default(600_000),
+					})
+					.prefault({}),
 			})
 			.prefault({}),
 		mcp: z

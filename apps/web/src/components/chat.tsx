@@ -5,6 +5,7 @@
 // keeps the old reply under the edited question and appends a new one (Tern issue #11). Retry of the
 // newest reply works and is offered.
 import { useAgentChat } from '@cloudflare/think/react'
+import type { AsyncToolRunInfo } from '@hare/definition'
 import {
 	CHAT_FILE_ACCEPT,
 	filterSkillsForSlashQuery,
@@ -175,7 +176,13 @@ import {
 	toolTitle,
 } from '@/lib/chat-view'
 import { type ChatAnnouncementState, deriveNextChatAnnouncement } from '@/lib/chat-announcements'
-import { type HareAgent, useConnectionStatus, useHareAgent, useHareSettings } from '@/lib/hare-chat'
+import {
+	type HareAgent,
+	useAsyncToolRuns,
+	useConnectionStatus,
+	useHareAgent,
+	useHareSettings,
+} from '@/lib/hare-chat'
 import { callQuery } from '@/lib/hare-chat-helpers'
 import { type CachedChatThread, loadCachedChatThread, saveCachedChatThread } from '@/lib/db'
 import { uploadFilePart } from '@/lib/files'
@@ -842,6 +849,8 @@ function ChatMessageList({
 	speech,
 	onApprovalResponse,
 	getRunsForToolCall,
+	getAsyncRunsForToolCall,
+	onCancelAsyncTool,
 }: {
 	shown: readonly UIMessage[]
 	agentId: string
@@ -858,6 +867,8 @@ function ChatMessageList({
 	speech: ReturnType<typeof useReadAloud>
 	onApprovalResponse: (response: { id: string; approved: boolean }) => void
 	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
+	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
+	onCancelAsyncTool: (handleId: string) => Promise<unknown>
 }) {
 	return (
 		<>
@@ -895,6 +906,8 @@ function ChatMessageList({
 						speech={messageSpeech}
 						onApprovalResponse={onApprovalResponse}
 						getRunsForToolCall={getRunsForToolCall}
+						getAsyncRunsForToolCall={getAsyncRunsForToolCall}
+						onCancelAsyncTool={onCancelAsyncTool}
 					/>
 				)
 			})}
@@ -928,6 +941,8 @@ function ChatConversationArea({
 	speech,
 	onApprovalResponse,
 	getRunsForToolCall,
+	getAsyncRunsForToolCall,
+	onCancelAsyncTool,
 }: {
 	conversation: React.RefObject<StickToBottomContext | null>
 	agentId: string
@@ -954,6 +969,8 @@ function ChatConversationArea({
 	speech: ReturnType<typeof useReadAloud>
 	onApprovalResponse: (response: { id: string; approved: boolean }) => void
 	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
+	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
+	onCancelAsyncTool: (handleId: string) => Promise<unknown>
 }) {
 	const shimmerText = isRecovering
 		? 'Recovering…'
@@ -983,6 +1000,8 @@ function ChatConversationArea({
 					speech={speech}
 					onApprovalResponse={onApprovalResponse}
 					getRunsForToolCall={getRunsForToolCall}
+					getAsyncRunsForToolCall={getAsyncRunsForToolCall}
+					onCancelAsyncTool={onCancelAsyncTool}
 				/>
 				{error && showError && (
 					<ChatErrorAlert
@@ -1090,6 +1109,7 @@ export function Chat({
 		(toolCallId: string) => toolEvents.getRunsForToolCall(toolCallId),
 		[toolEvents],
 	)
+	const { getAsyncRunsForToolCall, cancelAsyncTool } = useAsyncToolRuns()
 	const settings = useHareSettings()
 	const models = settings?.models ?? []
 	const { input, setInput, clearInput } = useChatDraft(userId, agentId)
@@ -1167,6 +1187,8 @@ export function Chat({
 				speech={speech}
 				onApprovalResponse={addToolApprovalResponse}
 				getRunsForToolCall={getRunsForToolCall}
+				getAsyncRunsForToolCall={getAsyncRunsForToolCall}
+				onCancelAsyncTool={cancelAsyncTool}
 			/>
 			<ElicitationPrompts />
 			<PostTurnErrorsNotice />
@@ -1324,20 +1346,27 @@ function ChatToolPartCard({
 	part,
 	onApprovalResponse,
 	getRunsForToolCall,
+	getAsyncRunsForToolCall,
+	onCancelAsyncTool,
 }: {
 	part: Extract<UIMessage['parts'][number], { toolCallId: string }>
 	onApprovalResponse: (response: { id: string; approved: boolean }) => void
 	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
+	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
+	onCancelAsyncTool: (handleId: string) => Promise<unknown>
 }) {
 	const title = part.type === 'dynamic-tool' ? toolTitle(part.toolName) : toolTitle(part.type)
 	const approval = part.approval
 	const runs = getRunsForToolCall(part.toolCallId)
+	const asyncRuns = getAsyncRunsForToolCall(part.toolCallId)
 	const code = codeRun(part)
 	const badge = toolBadgeState(part)
 	return (
 		<ToolCard
 			needsAttention={
-				part.state === 'approval-requested' || runs.some((r) => r.status === 'running')
+				part.state === 'approval-requested' ||
+				runs.some((r) => r.status === 'running') ||
+				asyncRuns.some((r) => r.status === 'running')
 			}
 		>
 			{part.type === 'dynamic-tool' ? (
@@ -1350,6 +1379,9 @@ function ChatToolPartCard({
 				<ToolInput input={part.input} />
 				{runs.map((run) => (
 					<SubAgentRunRow key={run.runId} run={run} />
+				))}
+				{asyncRuns.map((run) => (
+					<BackgroundRunRow key={run.handleId} run={run} onCancel={onCancelAsyncTool} />
 				))}
 				{approval && (
 					<Confirmation approval={approval} state={part.state}>
@@ -1392,6 +1424,8 @@ function ChatActivityBlock({
 	streaming,
 	onApprovalResponse,
 	getRunsForToolCall,
+	getAsyncRunsForToolCall,
+	onCancelAsyncTool,
 }: {
 	messageId: string
 	totalParts: number
@@ -1399,6 +1433,8 @@ function ChatActivityBlock({
 	streaming: boolean
 	onApprovalResponse: (response: { id: string; approved: boolean }) => void
 	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
+	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
+	onCancelAsyncTool: (handleId: string) => Promise<unknown>
 }) {
 	const reasoningCount = entries.filter((e) => isReasoningUIPart(e.part)).length
 	const toolCount = entries.filter((e) => isToolUIPart(e.part)).length
@@ -1406,7 +1442,8 @@ function ChatActivityBlock({
 		(e) =>
 			(isReasoningUIPart(e.part) && streaming && e.index === totalParts - 1) ||
 			(isToolUIPart(e.part) &&
-				getRunsForToolCall(e.part.toolCallId).some((r) => r.status === 'running')),
+				(getRunsForToolCall(e.part.toolCallId).some((r) => r.status === 'running') ||
+					getAsyncRunsForToolCall(e.part.toolCallId).some((r) => r.status === 'running'))),
 	)
 	const summaryParts = [
 		reasoningCount > 0 ? (hasRunning ? 'Thinking' : 'Reasoning') : null,
@@ -1437,6 +1474,8 @@ function ChatActivityBlock({
 										part={part}
 										onApprovalResponse={onApprovalResponse}
 										getRunsForToolCall={getRunsForToolCall}
+										getAsyncRunsForToolCall={getAsyncRunsForToolCall}
+										onCancelAsyncTool={onCancelAsyncTool}
 									/>
 								}
 								status={
@@ -1527,12 +1566,16 @@ function ChatMessageBlock({
 	streaming,
 	onApprovalResponse,
 	getRunsForToolCall,
+	getAsyncRunsForToolCall,
+	onCancelAsyncTool,
 }: {
 	block: ReturnType<typeof groupMessageParts>[number]
 	message: UIMessage
 	streaming: boolean
 	onApprovalResponse: (response: { id: string; approved: boolean }) => void
 	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
+	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
+	onCancelAsyncTool: (handleId: string) => Promise<unknown>
 }) {
 	if (block.kind === 'activity') {
 		return (
@@ -1543,6 +1586,8 @@ function ChatMessageBlock({
 				streaming={streaming}
 				onApprovalResponse={onApprovalResponse}
 				getRunsForToolCall={getRunsForToolCall}
+				getAsyncRunsForToolCall={getAsyncRunsForToolCall}
+				onCancelAsyncTool={onCancelAsyncTool}
 			/>
 		)
 	}
@@ -1569,6 +1614,8 @@ function ChatMessageBlock({
 				part={part}
 				onApprovalResponse={onApprovalResponse}
 				getRunsForToolCall={getRunsForToolCall}
+				getAsyncRunsForToolCall={getAsyncRunsForToolCall}
+				onCancelAsyncTool={onCancelAsyncTool}
 			/>
 		)
 	}
@@ -1589,6 +1636,8 @@ function ChatMessage({
 	speech,
 	onApprovalResponse,
 	getRunsForToolCall,
+	getAsyncRunsForToolCall,
+	onCancelAsyncTool,
 }: {
 	message: UIMessage
 	/** The thread the message belongs to (the agent id for agent threads). */
@@ -1613,6 +1662,9 @@ function ChatMessage({
 	onApprovalResponse: (response: { id: string; approved: boolean }) => void
 	/** Live/retained sub-agent runs keyed by parent tool call id. */
 	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
+	/** Live/persisted background tool runs keyed by parent tool call id. */
+	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
+	onCancelAsyncTool: (handleId: string) => Promise<unknown>
 }) {
 	const text = messageText(message)
 	const sourceParts =
@@ -1635,6 +1687,8 @@ function ChatMessage({
 						streaming={streaming}
 						onApprovalResponse={onApprovalResponse}
 						getRunsForToolCall={getRunsForToolCall}
+						getAsyncRunsForToolCall={getAsyncRunsForToolCall}
+						onCancelAsyncTool={onCancelAsyncTool}
 					/>
 				))}
 				<ChatMessageSources messageId={message.id} sourceParts={sourceParts} />
@@ -1728,6 +1782,78 @@ function SubAgentRunRow({ run }: { run: AgentToolRun }) {
 				)}
 				{run.status === 'completed' && run.summary && (
 					<TaskItem className="whitespace-pre-wrap break-words text-xs">{run.summary}</TaskItem>
+				)}
+			</TaskContent>
+		</Task>
+	)
+}
+
+function formatElapsedDuration(ms: number): string {
+	const totalSeconds = Math.max(0, Math.floor(ms / 1000))
+	const minutes = Math.floor(totalSeconds / 60)
+	const seconds = totalSeconds % 60
+	return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`
+}
+
+/** Status, elapsed timer, cancel action, and late result/error of a background tool run (`#706`). */
+function BackgroundRunRow({
+	run,
+	onCancel,
+}: {
+	run: AsyncToolRunInfo
+	onCancel: (handleId: string) => Promise<unknown>
+}) {
+	const [now, setNow] = useState(() => Date.now())
+	const [cancelling, setCancelling] = useState(false)
+	useEffect(() => {
+		if (run.status !== 'running') return
+		const timer = setInterval(() => setNow(Date.now()), 1000)
+		return () => clearInterval(timer)
+	}, [run.status])
+	const elapsed = formatElapsedDuration((run.endedAt ?? now) - run.startedAt)
+	const isError =
+		run.status === 'failed' || run.status === 'timed_out' || run.status === 'cancelled'
+	return (
+		<Task defaultOpen={run.status === 'running' || Boolean(run.error)} className="border-t pt-2">
+			<TaskTrigger title={run.toolName}>
+				<div className="flex w-full cursor-pointer items-center justify-between gap-2 text-xs">
+					<div className="flex min-w-0 items-center gap-2">
+						<span className="truncate font-medium">{run.toolName}</span>
+						<Badge variant={isError ? 'destructive' : 'secondary'}>
+							{run.status === 'running' && <Spinner className="mr-1 size-3" />}
+							{run.status}
+						</Badge>
+						<span className="text-muted-foreground tabular-nums">{elapsed}</span>
+					</div>
+					{run.status === 'running' && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="xs"
+							disabled={cancelling}
+							onClick={(e) => {
+								e.stopPropagation()
+								setCancelling(true)
+								void onCancel(run.handleId).finally(() => setCancelling(false))
+							}}
+						>
+							<XIcon className="mr-1 size-3" />
+							Cancel
+						</Button>
+					)}
+				</div>
+			</TaskTrigger>
+			<TaskContent className="mt-1">
+				{run.error && (
+					<TaskItem className="break-words text-destructive text-xs">{run.error}</TaskItem>
+				)}
+				{run.status === 'completed' && run.summary && (
+					<TaskItem className="whitespace-pre-wrap break-words text-xs">{run.summary}</TaskItem>
+				)}
+				{run.status === 'timed_out' && !run.error && (
+					<TaskItem className="text-destructive text-xs">
+						Timed out after reaching its budget.
+					</TaskItem>
 				)}
 			</TaskContent>
 		</Task>

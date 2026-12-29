@@ -1594,6 +1594,10 @@ private struct ToolRow: View {
 				SubAgentRow(run: run)
 			}
 
+			ForEach(session?.asyncTools.runs(forToolCall: tool.toolCallId) ?? []) { run in
+				BackgroundRunRow(run: run)
+			}
+
 			if tool.needsApproval {
 				Text("\(UIPart.toolTitle(tool.name)) needs your approval to run.")
 					.font(.callout)
@@ -1779,6 +1783,134 @@ private struct PausedCodeRunView: View {
 			}
 			// A resumed run can pause again under the same executionId on its next action.
 			await loadPending()
+		}
+	}
+}
+
+/// A background (async) tool run attached to a tool call: spinner, elapsed timer, Cancel action,
+/// and expandable late result or error (`#706`, `#695`).
+private struct BackgroundRunRow: View {
+	let run: AsyncToolRun
+	@Environment(ChatSession.self) private var session: ChatSession?
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	@State private var expanded = false
+	@State private var cancelling = false
+	@State private var cancelError: String?
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: HareSpacing.xs) {
+			HStack(spacing: HareSpacing.sm) {
+				if run.status == .running {
+					ProgressView().controlSize(.small)
+				} else {
+					Image(systemName: icon)
+						.foregroundStyle(badgeTone.foregroundColor)
+						.accessibilityHidden(true)
+				}
+				Text(UIPart.toolTitle(run.toolName))
+					.font(HareTypography.subheadline.weight(.medium))
+					.lineLimit(1)
+				HareBadge(statusLabel, tone: badgeTone)
+				elapsedLabel
+				Spacer(minLength: HareSpacing.xs)
+				if run.status == .running {
+					Button("Cancel", systemImage: "xmark") {
+						cancelRun()
+					}
+					.font(HareTypography.caption)
+					.buttonStyle(.bordered)
+					.controlSize(.mini)
+					.disabled(cancelling || session?.status != .connected)
+				} else if run.summary != nil || run.error != nil {
+					Button(expanded ? "Hide" : "Details") {
+						withAnimation(HareMotion.animation(HareMotion.snappy, reduceMotion: reduceMotion)) {
+							expanded.toggle()
+						}
+					}
+					.font(HareTypography.caption)
+					.buttonStyle(.borderless)
+				}
+			}
+
+			if let cancelError {
+				HareInlineErrorView(cancelError)
+			}
+
+			if expanded || run.error != nil || run.status == .timedOut {
+				if let error = run.error {
+					HareInlineErrorView(error)
+				} else if run.status == .timedOut {
+					HareInlineErrorView("Timed out after reaching its budget.")
+				}
+				if expanded, let summary = run.summary, !summary.isEmpty {
+					Text(summary)
+						.font(HareTypography.callout)
+						.foregroundStyle(.secondary)
+						.textSelection(.enabled)
+				}
+			}
+		}
+		.padding(HareSpacing.sm)
+		.background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: HareRadius.sm, style: .continuous))
+	}
+
+	@ViewBuilder
+	private var elapsedLabel: some View {
+		if run.status == .running {
+			TimelineView(.periodic(from: .now, by: 1)) { context in
+				Text(AsyncToolRun.elapsedText(from: run.startedAt, to: context.date.timeIntervalSince1970 * 1000))
+					.font(HareTypography.caption)
+					.foregroundStyle(.secondary)
+					.monospacedDigit()
+			}
+		} else if let endedAt = run.endedAt {
+			Text(AsyncToolRun.elapsedText(from: run.startedAt, to: endedAt))
+				.font(HareTypography.caption)
+				.foregroundStyle(.secondary)
+				.monospacedDigit()
+		}
+	}
+
+	private var statusLabel: String {
+		switch run.status {
+		case .running: "Running"
+		case .completed: "Done"
+		case .timedOut: "Timed out"
+		case .failed: "Failed"
+		case .cancelled: "Cancelled"
+		}
+	}
+
+	private var badgeTone: HareBadgeTone {
+		switch run.status {
+		case .running: .info
+		case .completed: .success
+		case .timedOut, .cancelled: .warning
+		case .failed: .error
+		}
+	}
+
+	private var icon: String {
+		switch run.status {
+		case .running: "clock"
+		case .completed: "checkmark.circle.fill"
+		case .timedOut: "clock.badge.exclamationmark"
+		case .failed: "exclamationmark.triangle.fill"
+		case .cancelled: "xmark.circle"
+		}
+	}
+
+	private func cancelRun() {
+		guard let session, !cancelling else { return }
+		cancelling = true
+		cancelError = nil
+		Task {
+			defer { cancelling = false }
+			do {
+				try await session.cancelAsyncTool(handleId: run.handleId)
+			} catch {
+				cancelError = error.localizedDescription
+			}
 		}
 	}
 }

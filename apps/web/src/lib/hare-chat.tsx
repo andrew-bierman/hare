@@ -2,6 +2,8 @@
 // Ported from Tern `src/client/agent.tsx` and `src/client/tern.ts`, with the connect token added.
 import { connectInstanceName } from '@hare/data/connect'
 import {
+	type AsyncToolEventFrame,
+	type AsyncToolRunInfo,
 	ELICITATION_CLIENT_PARAM,
 	type ElicitationAction,
 	type ElicitationPrompt,
@@ -70,6 +72,8 @@ export interface HareChatCallables {
 	disconnectMcpServer(name: string): Promise<McpServerStatus>
 	refreshMcpTools(name: string): Promise<McpServerStatus>
 	signOutMcpServer(name: string): Promise<McpServerStatus>
+	listAsyncTools(limit?: number): Promise<AsyncToolRunInfo[]>
+	cancelAsyncTool(handleId: string): Promise<{ handleId: string; cancelled: boolean }>
 	getSubAgentMcpStatus(): Promise<SubAgentMcpStatus[]>
 	connectSubAgentMcpServer(agentId: string, name: string): Promise<McpServerStatus>
 	getElicitations(): Promise<ElicitationPrompt[]>
@@ -312,6 +316,77 @@ function subscribeOnline(onChange: () => void) {
 		window.removeEventListener('online', onChange)
 		window.removeEventListener('offline', onChange)
 	}
+}
+
+/** Live and persisted background tool runs for the active thread (`#706`). */
+export function useAsyncToolRuns() {
+	const { agent, agentId, identified } = useHareAgent()
+	const queryClient = useQueryClient()
+	const queryKey = ['hare-chat', agentId, 'listAsyncTools', 50] as const
+	const { data: runs = [] } = useQuery({
+		queryKey,
+		queryFn: () => agent.stub.listAsyncTools(50),
+		enabled: identified,
+	})
+
+	useEffect(() => {
+		const handleMessage = (event: MessageEvent) => {
+			if (typeof event.data !== 'string') return
+			let parsed: unknown
+			try {
+				parsed = JSON.parse(event.data)
+			} catch {
+				return
+			}
+			if (
+				!parsed ||
+				typeof parsed !== 'object' ||
+				(parsed as { type?: unknown }).type !== 'hare_async_tool_event'
+			) {
+				return
+			}
+			const frame = parsed as AsyncToolEventFrame
+			const next: AsyncToolRunInfo = {
+				handleId: frame.event.handleId,
+				threadId: frame.event.threadId,
+				toolCallId: frame.event.toolCallId,
+				toolName: frame.event.toolName,
+				serverId: frame.event.serverId ?? null,
+				status: frame.event.status,
+				startedAt: frame.event.startedAt,
+				deadlineAt: frame.event.deadlineAt,
+				endedAt: frame.event.endedAt ?? null,
+				summary: frame.event.summary ?? null,
+				error: frame.event.error ?? null,
+			}
+			queryClient.setQueryData<AsyncToolRunInfo[]>(queryKey, (prev = []) => {
+				const idx = prev.findIndex((r) => r.handleId === next.handleId)
+				if (idx === -1) return [next, ...prev]
+				const copy = [...prev]
+				copy[idx] = next
+				return copy
+			})
+		}
+		agent.addEventListener('message', handleMessage)
+		return () => agent.removeEventListener('message', handleMessage)
+	}, [agent, agentId, queryClient])
+
+	const getAsyncRunsForToolCall = useMemo(() => {
+		const byToolCall = new Map<string, AsyncToolRunInfo[]>()
+		for (const run of runs) {
+			const list = byToolCall.get(run.toolCallId)
+			if (list) list.push(run)
+			else byToolCall.set(run.toolCallId, [run])
+		}
+		return (toolCallId: string) => byToolCall.get(toolCallId) ?? []
+	}, [runs])
+
+	const cancelAsyncTool = useMemo(
+		() => (handleId: string) => agent.stub.cancelAsyncTool(handleId),
+		[agent],
+	)
+
+	return { runs, getAsyncRunsForToolCall, cancelAsyncTool }
 }
 
 /** Whether the socket is up, coming up, coming back, or the device is offline. */
