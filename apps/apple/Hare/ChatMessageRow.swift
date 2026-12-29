@@ -1,0 +1,415 @@
+import HareKit
+import HareUI
+import SwiftUI
+
+struct IdentifiedPart: Identifiable {
+	let id: String
+	let part: UIPart
+}
+
+extension UIMessage {
+	var identifiedParts: [IdentifiedPart] {
+		var toolCounts: [String: Int] = [:]
+		return uiParts.enumerated().map { index, part in
+			let partID: String
+			switch part {
+			case .tool(let tool):
+				let seen = toolCounts[tool.toolCallId, default: 0]
+				toolCounts[tool.toolCallId] = seen + 1
+				partID = seen == 0 ? "\(id)-tool-\(tool.toolCallId)" : "\(id)-tool-\(tool.toolCallId)-\(seen)"
+			default:
+				partID = "\(id)-part-\(index)-\(part.kindKey)"
+			}
+			return IdentifiedPart(id: partID, part: part)
+		}
+	}
+
+	/// Message content in display order: runs of reasoning and already-answered tool parts collapse into one compact
+	/// activity group; anything waiting for approval stays a standalone, expanded tool card.
+	var displayItems: [MessageDisplayItem] {
+		var items: [MessageDisplayItem] = []
+		var activity: [IdentifiedPart] = []
+
+		func flushActivity() {
+			guard !activity.isEmpty else { return }
+			items.append(.activity(ActivityGroup(items: activity)))
+			activity.removeAll()
+		}
+
+		for item in identifiedParts {
+			// Step boundaries render nothing, so they do not break an activity run.
+			if case .stepStart = item.part { continue }
+			if Self.isCollapsibleActivity(item.part) {
+				activity.append(item)
+			} else {
+				flushActivity()
+				items.append(.part(item))
+			}
+		}
+		flushActivity()
+		return items
+	}
+
+	private static func isCollapsibleActivity(_ part: UIPart) -> Bool {
+		switch part {
+		case .reasoning:
+			true
+		case .tool(let tool):
+			!tool.needsApproval && !tool.isPausedCodeRun
+		default:
+			false
+		}
+	}
+}
+
+extension UIPart {
+	fileprivate var kindKey: String {
+		switch self {
+		case .text: "text"
+		case .reasoning: "reasoning"
+		case .tool: "tool"
+		case .stepStart: "stepStart"
+		case .data(let name, _): "data-\(name)"
+		case .file: "file"
+		case .source: "source"
+		case .unknown(let type, _): "unknown-\(type)"
+		}
+	}
+}
+
+enum MessageDisplayItem: Identifiable {
+	case part(IdentifiedPart)
+	case activity(ActivityGroup)
+
+	var id: String {
+		switch self {
+		case .part(let item): item.id
+		case .activity(let group): group.id
+		}
+	}
+}
+
+/// A run of consecutive reasoning and non-approval tool parts rendered as one collapsed pill.
+struct ActivityGroup: Identifiable {
+	let id: String
+	let items: [IdentifiedPart]
+	let reasoningCount: Int
+	let toolCount: Int
+	let hasStreamingReasoning: Bool
+
+	init(items: [IdentifiedPart]) {
+		self.items = items
+		// Keyed on the first part so the pill keeps its identity while more activity streams in.
+		self.id = "activity-\(items.first?.id ?? "empty")"
+		self.reasoningCount = items.reduce(0) { count, item in
+			if case .reasoning = item.part { return count + 1 }
+			return count
+		}
+		self.toolCount = items.reduce(0) { count, item in
+			if case .tool = item.part { return count + 1 }
+			return count
+		}
+		self.hasStreamingReasoning = items.contains { item in
+			if case .reasoning(_, let streaming) = item.part { return streaming }
+			return false
+		}
+	}
+
+	var hasTools: Bool { toolCount > 0 }
+
+	var symbolName: String {
+		if hasStreamingReasoning {
+			"hourglass"
+		} else if hasTools {
+			"wrench.and.screwdriver"
+		} else {
+			"sparkles"
+		}
+	}
+
+	var title: String {
+		let reasoningTitle = reasoningCount > 0 ? (hasStreamingReasoning ? "Thinking" : "Reasoning") : nil
+		let toolTitle: String? = toolCount > 0 ? "\(toolCount) \(toolCount == 1 ? "tool" : "tools")" : nil
+		return switch (reasoningTitle, toolTitle) {
+		case (let reasoning?, let tools?):
+			"\(reasoning) · \(tools)"
+		case (let reasoning?, nil):
+			reasoning
+		case (nil, let tools?):
+			tools
+		case (nil, nil):
+			"Activity"
+		}
+	}
+
+	/// Alternating columns for the two-column activity card reflow.
+	func cardColumn(for item: IdentifiedPart) -> Int? {
+		guard let index = items.firstIndex(where: { $0.id == item.id }) else { return nil }
+		return index % 2
+	}
+}
+
+enum ReportState: Equatable {
+	case idle
+	case reporting
+	case reported
+	case failed(String)
+}
+
+/// Asks for a new answer to the last question.
+struct RetryAction {
+	let isEnabled: Bool
+	let run: () -> Void
+}
+
+struct ChatThinkingRow: View {
+	let isWorking: Bool
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+	var body: some View {
+		HStack {
+			HStack(spacing: 8) {
+				Image(systemName: "ellipsis")
+					.symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
+					.foregroundStyle(.secondary)
+				Text(isWorking ? "Working…" : "Thinking…")
+					.font(.callout)
+					.foregroundStyle(.secondary)
+			}
+			.padding(.horizontal, 12)
+			.padding(.vertical, 8)
+			.background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+			.accessibilityElement(children: .combine)
+			.accessibilityLabel(isWorking ? "Working" : "Thinking")
+			Spacer(minLength: 40)
+		}
+	}
+}
+
+struct MessageRow: View {
+	let message: UIMessage
+	let time: Date?
+	let queued: Bool
+	let streaming: Bool
+	/// Why the turn that stopped at this message failed.
+	let failure: String?
+	/// Set on the newest message only.
+	let retry: RetryAction?
+	let speechReader: SpeechReader
+	let onCancel: () -> Void
+	var onSteer: (() -> Void)? = nil
+	let onReport: () async throws -> Void
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	@State private var reportState: ReportState = .idle
+	@State private var showsTimestamp = false
+
+	private var isUser: Bool { message.role == .user }
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 8) {
+			bubble
+			if let failure {
+				VStack(alignment: .leading, spacing: 8) {
+					Label(failure, systemImage: "exclamationmark.triangle")
+						.foregroundStyle(.red)
+					if let retry {
+						Button("Retry", systemImage: "arrow.clockwise", action: retry.run)
+							.buttonStyle(.borderless)
+							.disabled(!retry.isEnabled)
+					}
+				}
+				.font(.callout)
+				.frame(maxWidth: .infinity, alignment: .leading)
+			}
+		}
+	}
+
+	private var bubble: some View {
+		Group {
+			if isUser {
+				HStack {
+					Spacer(minLength: 48)
+					messageContent
+						.padding(12)
+						.background(
+							Color.accentColor.opacity(0.14),
+							in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+						)
+						.overlay(
+							RoundedRectangle(cornerRadius: 16, style: .continuous)
+								.strokeBorder(Color.accentColor.opacity(0.22))
+						)
+				}
+			} else {
+				messageContent
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.padding(.vertical, 4)
+					.contentShape(Rectangle())
+			}
+		}
+		.contextMenu {
+			Button("Copy", systemImage: "doc.on.doc") { Pasteboard.copy(message.text) }
+				.disabled(message.text.isEmpty)
+			if !isUser, !message.text.isEmpty {
+				let isSpeaking = speechReader.speakingMessageID == message.id
+				Button(isSpeaking ? "Stop Reading" : "Read Aloud", systemImage: isSpeaking ? "stop.fill" : "speaker.wave.2") {
+					speechReader.toggle(messageID: message.id, text: message.text)
+				}
+			}
+			if let retry, retry.isEnabled {
+				Button("Retry", systemImage: "arrow.clockwise", action: retry.run)
+			}
+			if time != nil {
+				Button(showsTimestamp ? "Hide Timestamp" : "Show Timestamp", systemImage: "clock") {
+					showsTimestamp.toggle()
+				}
+			}
+			Button {
+				report()
+			} label: {
+				Label(reportTitle, systemImage: reportIcon)
+			}
+			.disabled(reportState == .reporting || reportState == .reported)
+			.accessibilityLabel(reportAccessibilityLabel)
+		}
+	}
+
+	private var messageContent: some View {
+		VStack(alignment: .leading, spacing: 6) {
+			if streaming || (showsTimestamp && time != nil) {
+				HStack(spacing: 6) {
+					if streaming {
+						HStack(spacing: 4) {
+							Image(systemName: "ellipsis")
+								.symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
+								.foregroundStyle(.secondary)
+							Text("Replying")
+								.font(.caption2)
+								.foregroundStyle(.secondary)
+						}
+						.accessibilityLabel("Replying")
+					}
+					if showsTimestamp, let time {
+						Text(time, format: .dateTime.hour().minute())
+							.font(.caption2)
+							.foregroundStyle(.secondary)
+					}
+				}
+			}
+
+			if message.id.hasPrefix(ChatSession.summaryPrefix) {
+				DisclosureGroup("Earlier conversation, summarized") {
+					Text(message.text)
+				}
+			} else {
+				ForEach(message.displayItems) { item in
+					switch item {
+					case .part(let partItem):
+						PartView(part: partItem.part)
+					case .activity(let group):
+						ActivityGroupRow(group: group)
+					}
+				}
+			}
+
+			if queued {
+				HStack(spacing: 8) {
+					Label("Queued", systemImage: "clock")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+					if let onSteer {
+						Button("Steer Now", action: onSteer)
+							.buttonStyle(.borderless)
+							.font(.caption)
+							.accessibilityLabel("Steer Now")
+					}
+					Button("Cancel", role: .cancel, action: onCancel)
+						.buttonStyle(.borderless)
+						.font(.caption)
+						.accessibilityLabel("Cancel Queued Message")
+				}
+			}
+
+			switch reportState {
+			case .reporting:
+				Label("Reporting message…", systemImage: "hourglass")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+					.accessibilityLabel("Reporting message")
+			case .reported:
+				Label("Message reported. Thank you.", systemImage: "checkmark.circle")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+					.accessibilityLabel("Message reported")
+			case .failed(let error):
+				Label("Could not report message: \(error)", systemImage: "exclamationmark.triangle")
+					.font(.caption)
+					.foregroundStyle(.red)
+					.accessibilityLabel("Could not report message: \(error)")
+			case .idle:
+				EmptyView()
+			}
+		}
+	}
+
+	private var reportTitle: String {
+		switch reportState {
+		case .reporting: "Reporting…"
+		case .reported: "Message Reported"
+		case .failed, .idle: "Report Message"
+		}
+	}
+
+	private var reportIcon: String {
+		switch reportState {
+		case .reporting: "hourglass"
+		case .reported: "checkmark.circle"
+		case .failed, .idle: "flag"
+		}
+	}
+
+	private var reportAccessibilityLabel: String {
+		switch reportState {
+		case .reporting: "Reporting message"
+		case .reported: "Message reported"
+		case .failed, .idle: "Report Message"
+		}
+	}
+
+	private func report() {
+		guard reportState != .reporting, reportState != .reported else { return }
+		reportState = .reporting
+		Task {
+			do {
+				try await onReport()
+				reportState = .reported
+				AccessibilityNotification.Announcement("Message reported. Thank you.").post()
+			} catch {
+				reportState = .failed(error.localizedDescription)
+				AccessibilityNotification.Announcement("Could not report message. \(error.localizedDescription)").post()
+			}
+		}
+	}
+}
+
+/// Compact, collapsed-by-default pill for a run of thinking and tool activity.
+
+enum Pasteboard {
+	static func copy(_ text: String) {
+		#if os(macOS)
+			NSPasteboard.general.clearContents()
+			NSPasteboard.general.setString(text, forType: .string)
+		#else
+			UIPasteboard.general.string = text
+		#endif
+	}
+}
+
+#Preview {
+	let model = AppModel(client: StubHareClient(signedIn: true))
+	return NavigationStack {
+		ChatView(agent: StubHareClient.sampleAgents["org_personal"]![0])
+	}
+	.environment(model)
+	.task { await model.restore() }
+}
