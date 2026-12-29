@@ -29,12 +29,10 @@ interface CachedJwksEntry {
 }
 
 const jwksCache = new WeakMap<D1Database, CachedJwksEntry>()
-const jwksInFlight = new WeakMap<D1Database, Promise<JwksKeyResolver>>()
 
 /** Clears the cached JWKS verifier for a D1 binding (primarily for tests). */
 export function clearAuthorizeJwksCache(db: D1Database) {
 	jwksCache.delete(db)
-	jwksInFlight.delete(db)
 }
 
 async function resolveJwksVerifier(
@@ -49,25 +47,15 @@ async function resolveJwksVerifier(
 	if (options.forceRefresh && cached && now < cached.unmatchedCooldownUntil) {
 		return { resolver: cached.resolver, fromCache: false }
 	}
-	const existing = jwksInFlight.get(db)
-	if (existing) {
-		return { resolver: await existing, fromCache: false }
-	}
-	const loadPromise = readJwks(createDb(db))
-		.then((jwksData) => {
-			const resolver = createLocalJWKSet(jwksData)
-			jwksCache.set(db, {
-				resolver,
-				expiresAt: Date.now() + JWKS_CACHE_TTL_MS,
-				unmatchedCooldownUntil: 0,
-			})
-			return resolver
-		})
-		.finally(() => {
-			jwksInFlight.delete(db)
-		})
-	jwksInFlight.set(db, loadPromise)
-	return { resolver: await loadPromise, fromCache: false }
+	// Only the settled keys are shared: a Workers request must not await another request's D1 read,
+	// which never resolves if that request is cancelled.
+	const resolver = createLocalJWKSet(await readJwks(createDb(db)))
+	jwksCache.set(db, {
+		resolver,
+		expiresAt: Date.now() + JWKS_CACHE_TTL_MS,
+		unmatchedCooldownUntil: 0,
+	})
+	return { resolver, fromCache: false }
 }
 
 const forbidden = () => new Response('Forbidden', { status: 403 })
