@@ -14,6 +14,13 @@ struct ChatContextSheet: View {
 	let session: ChatSession
 	@Environment(\.dismiss) private var dismiss
 	@State private var selectedTab: Tab = .memory
+	@State private var isRefreshingApps = false
+	@State private var didPickInitialTab = false
+
+	private var appsTabLabel: String {
+		let count = session.mcpServersNeedingActionCount
+		return count > 0 ? "Apps (\(count))" : Tab.apps.rawValue
+	}
 
 	var body: some View {
 		NavigationStack {
@@ -29,16 +36,37 @@ struct ChatContextSheet: View {
 			#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
 			#endif
+			.onAppear {
+				guard !didPickInitialTab else { return }
+				didPickInitialTab = true
+				if session.mcpServersNeedingActionCount > 0 {
+					selectedTab = .apps
+				}
+			}
 			.toolbar {
 				ToolbarItem(placement: .principal) {
 					Picker("Context section", selection: $selectedTab) {
-						ForEach(Tab.allCases) { tab in
-							Text(tab.rawValue).tag(tab)
-						}
+						Text(Tab.memory.rawValue).tag(Tab.memory)
+						Text(appsTabLabel).tag(Tab.apps)
 					}
 					.pickerStyle(.segmented)
 					.labelsHidden()
 					.frame(maxWidth: 260)
+				}
+				if selectedTab == .apps {
+					ToolbarItem(placement: .automatic) {
+						Button("Refresh", systemImage: "arrow.clockwise") {
+							guard !isRefreshingApps else { return }
+							isRefreshingApps = true
+							Task {
+								defer { isRefreshingApps = false }
+								await session.refreshMcpServers()
+								await session.refreshSubAgentMcpServers()
+							}
+						}
+						.disabled(isRefreshingApps || session.status != .connected)
+						.accessibilityLabel("Refresh connected apps")
+					}
 				}
 				ToolbarItem(placement: .confirmationAction) {
 					Button("Done") { dismiss() }
