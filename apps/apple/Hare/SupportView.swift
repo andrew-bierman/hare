@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Native Help & Support screen matching `apps/web/src/routes/support.tsx`.
@@ -44,9 +45,11 @@ struct SupportView: View {
 				Link(destination: URL(string: "https://github.com/andrew-bierman/hare/issues")!) {
 					Label("Open a Support Issue on GitHub", systemImage: "exclamationmark.bubble")
 				}
+				.accessibilityHint("Opens the Hare GitHub issues page in your browser")
 				Link(destination: URL(string: "https://github.com/andrew-bierman/hare/blob/main/docs/self-hosting.md")!) {
 					Label("Self-Hosting Guide", systemImage: "book")
 				}
+				.accessibilityHint("Opens the Hare self-hosting guide in your browser")
 			} header: {
 				Text("Contact Us")
 			} footer: {
@@ -55,14 +58,14 @@ struct SupportView: View {
 
 			Section("Topics") {
 				ForEach(Self.topics) { topic in
-					VStack(alignment: .leading, spacing: 4) {
+					VStack(alignment: .leading, spacing: HareSpacing.xs) {
 						Text(topic.title)
-							.font(.headline)
+							.font(HareTypography.headline)
 						Text(topic.description)
-							.font(.subheadline)
+							.font(HareTypography.subheadline)
 							.foregroundStyle(.secondary)
 					}
-					.padding(.vertical, 2)
+					.padding(.vertical, HareSpacing.xxs)
 				}
 			}
 		}

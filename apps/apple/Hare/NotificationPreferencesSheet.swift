@@ -68,10 +68,11 @@ struct NotificationPreferencesSheet: View {
 					} else {
 						ForEach(devices) { device in
 							Label {
-								VStack(alignment: .leading, spacing: 2) {
+								VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 									Text(device.platform.displayName)
+										.font(HareTypography.body)
 									Text(device.shortToken)
-										.font(.caption.monospaced())
+										.font(HareTypography.caption.monospaced())
 										.foregroundStyle(.secondary)
 								}
 							} icon: {
@@ -81,6 +82,7 @@ struct NotificationPreferencesSheet: View {
 								Button("Remove", systemImage: "trash", role: .destructive) {
 									deviceToRemove = device
 								}
+								.accessibilityHint("Removes \(device.platform.displayName) from push notifications")
 							}
 							.contextMenu {
 								Button("Remove Device", systemImage: "trash", role: .destructive) {
@@ -116,6 +118,7 @@ struct NotificationPreferencesSheet: View {
 						Task { await save() }
 					}
 					.disabled(!hasChanges || isSaving || isLoading)
+					.accessibilityHint("Saves notification preference changes")
 				}
 			}
 			.confirmationDialog(
