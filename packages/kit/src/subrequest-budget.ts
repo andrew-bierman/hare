@@ -252,16 +252,19 @@ export function parseSubrequestBudgetConfig(env: {
 	return { limit, reserve }
 }
 
+const LOCAL_TOOL_NAMES = new Set(['tool_status', 'tool_cancel'])
+
 /**
  * Conservative outbound subrequest cost for a tool call, or `null` for purely local in-DO tools
- * (like `read_tool_output`, `search_history`, `search_tools`, reminders, workspace files, and skills)
- * that do not call external networks.
+ * (like `read_tool_output`, `search_history`, `search_tools`, `tool_status`, `tool_cancel`,
+ * reminders, workspace files, and skills) that do not call external networks.
  */
 export function toolSubrequestCost(options: {
 	toolName: string
 	isMcp?: boolean
 }): { cost: number; kind: SubrequestKind } | null {
 	const { toolName, isMcp = false } = options
+	if (!isMcp && LOCAL_TOOL_NAMES.has(toolName)) return null
 	if (toolName === 'web_search') return { cost: 2, kind: 'web_search' }
 	if (toolName === 'web_fetch') return { cost: 2, kind: 'web_fetch' }
 	if (toolName === 'browser') return { cost: 3, kind: 'browser' }

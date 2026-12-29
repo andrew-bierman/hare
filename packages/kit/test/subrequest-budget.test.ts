@@ -139,5 +139,11 @@ describe('parseSubrequestBudgetConfig & toolSubrequestCost', () => {
 		expect(toolSubrequestCost({ toolName: 'search_history' })).toBeNull()
 		expect(toolSubrequestCost({ toolName: 'save_skill' })).toBeNull()
 		expect(toolSubrequestCost({ toolName: 'list_skills' })).toBeNull()
+		expect(toolSubrequestCost({ toolName: 'tool_status' })).toBeNull()
+		expect(toolSubrequestCost({ toolName: 'tool_cancel' })).toBeNull()
+		expect(toolSubrequestCost({ toolName: 'tool_status', isMcp: true })).toEqual({
+			cost: 2,
+			kind: 'mcp',
+		})
 	})
 })
