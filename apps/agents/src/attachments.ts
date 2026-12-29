@@ -246,37 +246,32 @@ export async function resolveModelMessageAttachments(options: {
 }): Promise<{ messages: ModelMessage[]; changed: boolean }> {
 	const { messages, orgId, agentId, workspaceEnabled, readFile } = options
 	let anyChanged = false
-	const nextMessages: ModelMessage[] = []
 
-	for (const message of messages) {
-		if (message.role !== 'user' || typeof message.content === 'string') {
-			nextMessages.push(message)
-			continue
-		}
-		let messageChanged = false
-		const nextParts: UserPart[] = []
-		for (const part of message.content) {
-			if (part.type !== 'file') {
-				nextParts.push(part)
-				continue
+	const nextMessages = await Promise.all(
+		messages.map(async (message): Promise<ModelMessage> => {
+			if (message.role !== 'user' || typeof message.content === 'string') {
+				return message
 			}
-			const resolved = await resolveUserFilePart({
-				part,
-				orgId,
-				agentId,
-				workspaceEnabled,
-				readFile,
-			})
-			if (resolved.changed) messageChanged = true
-			nextParts.push(...resolved.parts)
-		}
-		if (messageChanged) {
+			let messageChanged = false
+			const resolvedParts = await Promise.all(
+				message.content.map(async (part): Promise<UserPart[]> => {
+					if (part.type !== 'file') return [part]
+					const resolved = await resolveUserFilePart({
+						part,
+						orgId,
+						agentId,
+						workspaceEnabled,
+						readFile,
+					})
+					if (resolved.changed) messageChanged = true
+					return resolved.parts
+				}),
+			)
+			if (!messageChanged) return message
 			anyChanged = true
-			nextMessages.push({ ...message, content: nextParts })
-		} else {
-			nextMessages.push(message)
-		}
-	}
+			return { ...message, content: resolvedParts.flat() }
+		}),
+	)
 
 	return { messages: anyChanged ? nextMessages : messages, changed: anyChanged }
 }
