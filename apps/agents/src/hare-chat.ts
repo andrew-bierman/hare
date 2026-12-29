@@ -100,11 +100,8 @@ import {
 	hasInlineTimezone,
 	isIntervalScheduleExpression,
 	isNonChatTurn,
-	isValidAttachmentId,
-	MAX_ATTACHMENT_BYTES,
 	MAX_READ_TOOL_OUTPUT_CHARS,
 	MAX_SEARCH_LIMIT,
-	MAX_THREAD_FILE_BYTES,
 	mcpHeaderSecretAad,
 	messageTimes,
 	NOVA3_STT_MODEL_ID,
@@ -119,7 +116,6 @@ import {
 	type RunTrigger,
 	reminderPrompt,
 	baseMicroUsd,
-	sanitizeAttachmentFilename,
 	SEARCH_TOOL_NAMES,
 	searchThread,
 	speakable,
@@ -166,6 +162,7 @@ import { type OTLPSink, type OTLPTracing, otlpTracing } from 'agents/observabili
 import { cloudflareTelemetry } from 'agents/observability/ai'
 import { scheduleSchema } from 'agents/schedule'
 import { createCompactFunction } from 'agents/sessions'
+import { HareAttachmentStore, type StoredAttachmentMeta } from './hare-chat-attachments'
 import {
 	type Transcriber,
 	type TTSProvider,
@@ -510,7 +507,11 @@ export class HareChat extends VoiceThink<Env> {
 	/** Connections whose call is still being set up. */
 	#startingCalls = new Set<string>()
 	#turnTableReady = false
-	#filesTableReady = false
+	/** DO SQLite + workspace store for user-uploaded thread attachments (`hare_files`). */
+	readonly #attachments = new HareAttachmentStore({
+		sql: this.sql.bind(this),
+		getFs: () => this.workspace.fs,
+	})
 	#pendingEventsReady = false
 	#compactionControls = new WeakMap<ThinkSession, CompactionControl>()
 	#postTurnErrorsReady = false
@@ -5148,76 +5149,12 @@ export class HareChat extends VoiceThink<Env> {
 	// Chat file attachments stored in this DO's SQLite workspace (`/workspace/uploads/...`).
 	// None is callable from a client socket: all access is authorized by `hare-web` + `HareAgents` RPC.
 
-	#ensureFilesTable() {
-		if (this.#filesTableReady) return
-		this.sql`CREATE TABLE IF NOT EXISTS hare_files (
-			id TEXT PRIMARY KEY,
-			org_id TEXT NOT NULL,
-			agent_id TEXT NOT NULL,
-			user_id TEXT NOT NULL,
-			filename TEXT NOT NULL,
-			media_type TEXT NOT NULL,
-			size_bytes INTEGER NOT NULL,
-			workspace_path TEXT NOT NULL,
-			created_at INTEGER NOT NULL
-		)`
-		this.sql`CREATE INDEX IF NOT EXISTS hare_files_owner_created_idx
-			ON hare_files (org_id, agent_id, user_id, created_at DESC)`
-		this.#filesTableReady = true
-	}
-
-	async #readWorkspaceBytes(path: string): Promise<Uint8Array | null> {
-		try {
-			const result = await this.workspace.fs.readFile(path)
-			if (result instanceof Uint8Array) return result
-			const chunks: Uint8Array[] = []
-			let total = 0
-			for await (const chunk of result) {
-				chunks.push(chunk)
-				total += chunk.byteLength
-			}
-			if (chunks.length === 1 && chunks[0]) return chunks[0]
-			const merged = new Uint8Array(total)
-			let offset = 0
-			for (const chunk of chunks) {
-				merged.set(chunk, offset)
-				offset += chunk.byteLength
-			}
-			return merged
-		} catch (error) {
-			if (
-				typeof error === 'object' &&
-				error !== null &&
-				'code' in error &&
-				(error as { code?: unknown }).code === 'ENOENT'
-			) {
-				return null
-			}
-			throw error
-		}
-	}
-
 	async #readAttachmentForTurn(options: {
 		orgId: string
 		agentId: string
 		fileId: string
 	}): Promise<ResolvedStoredAttachment | null> {
-		if (!isValidAttachmentId(options.fileId)) return null
-		this.#ensureFilesTable()
-		const [row] = this.sql<{
-			id: string
-			filename: string
-			mediaType: string
-			size: number
-			workspacePath: string
-		}>`SELECT id, filename, media_type AS mediaType, size_bytes AS size, workspace_path AS workspacePath
-			FROM hare_files
-			WHERE id = ${options.fileId} AND org_id = ${options.orgId} AND agent_id = ${options.agentId}
-			LIMIT 1`
-		if (!row) return null
-		const bytes = await this.#readWorkspaceBytes(row.workspacePath)
-		if (!bytes) return null
-		return { ...row, bytes }
+		return this.#attachments.readForTurn(options)
 	}
 
 	async storeAttachment(input: {
@@ -5227,60 +5164,8 @@ export class HareChat extends VoiceThink<Env> {
 		filename: string
 		mediaType: string
 		bytes: Uint8Array
-	}): Promise<
-		| {
-				ok: true
-				file: {
-					id: string
-					filename: string
-					mediaType: string
-					size: number
-					workspacePath: string
-					createdAt: string
-				}
-		  }
-		| { ok: false; message: string }
-	> {
-		const bytes = input.bytes instanceof Uint8Array ? input.bytes : new Uint8Array(input.bytes)
-		if (bytes.byteLength === 0) return { ok: false, message: 'File is empty.' }
-		if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
-			return { ok: false, message: 'File exceeds the 10 MB limit.' }
-		}
-		this.#ensureFilesTable()
-		const used =
-			this.sql<{ total: number }>`SELECT COALESCE(SUM(size_bytes), 0) AS total FROM hare_files`.at(
-				0,
-			)?.total ?? 0
-		if (used + bytes.byteLength > MAX_THREAD_FILE_BYTES) {
-			return {
-				ok: false,
-				message: 'This thread has reached its attachment storage limit. Delete older files first.',
-			}
-		}
-		const id = `file_${crypto.randomUUID()}`
-		const safeFilename = sanitizeAttachmentFilename(input.filename, input.mediaType)
-		const dir = `/workspace/uploads/${id}`
-		const workspacePath = `${dir}/${safeFilename}`
-		const createdAtMs = Date.now()
-		await this.workspace.fs.mkdir(dir, { recursive: true })
-		await this.workspace.fs.writeFile(workspacePath, bytes)
-		this.sql`INSERT INTO hare_files (
-			id, org_id, agent_id, user_id, filename, media_type, size_bytes, workspace_path, created_at
-		) VALUES (
-			${id}, ${input.orgId}, ${input.agentId}, ${input.userId}, ${safeFilename},
-			${input.mediaType}, ${bytes.byteLength}, ${workspacePath}, ${createdAtMs}
-		)`
-		return {
-			ok: true,
-			file: {
-				id,
-				filename: safeFilename,
-				mediaType: input.mediaType,
-				size: bytes.byteLength,
-				workspacePath,
-				createdAt: new Date(createdAtMs).toISOString(),
-			},
-		}
+	}): Promise<{ ok: true; file: StoredAttachmentMeta } | { ok: false; message: string }> {
+		return this.#attachments.store(input)
 	}
 
 	async readAttachment(input: {
@@ -5288,81 +5173,16 @@ export class HareChat extends VoiceThink<Env> {
 		agentId: string
 		userId: string
 		fileId: string
-	}): Promise<{
-		meta: {
-			id: string
-			filename: string
-			mediaType: string
-			size: number
-			workspacePath: string
-			createdAt: string
-		}
-		bytes: Uint8Array
-	} | null> {
-		if (!isValidAttachmentId(input.fileId)) return null
-		this.#ensureFilesTable()
-		const [row] = this.sql<{
-			id: string
-			filename: string
-			mediaType: string
-			size: number
-			workspacePath: string
-			createdAt: number
-		}>`SELECT id, filename, media_type AS mediaType, size_bytes AS size,
-			workspace_path AS workspacePath, created_at AS createdAt
-			FROM hare_files
-			WHERE id = ${input.fileId}
-				AND org_id = ${input.orgId}
-				AND agent_id = ${input.agentId}
-				AND user_id = ${input.userId}
-			LIMIT 1`
-		if (!row) return null
-		const bytes = await this.#readWorkspaceBytes(row.workspacePath)
-		if (!bytes) return null
-		return {
-			meta: {
-				id: row.id,
-				filename: row.filename,
-				mediaType: row.mediaType,
-				size: row.size,
-				workspacePath: row.workspacePath,
-				createdAt: new Date(row.createdAt).toISOString(),
-			},
-			bytes,
-		}
+	}): Promise<{ meta: StoredAttachmentMeta; bytes: Uint8Array } | null> {
+		return this.#attachments.read(input)
 	}
 
-	async listAttachments(input: { orgId: string; agentId: string; userId: string }): Promise<
-		Array<{
-			id: string
-			filename: string
-			mediaType: string
-			size: number
-			workspacePath: string
-			createdAt: string
-		}>
-	> {
-		this.#ensureFilesTable()
-		return this.sql<{
-			id: string
-			filename: string
-			mediaType: string
-			size: number
-			workspacePath: string
-			createdAt: number
-		}>`SELECT id, filename, media_type AS mediaType, size_bytes AS size,
-			workspace_path AS workspacePath, created_at AS createdAt
-			FROM hare_files
-			WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND user_id = ${input.userId}
-			ORDER BY created_at DESC
-			LIMIT 200`.map((row) => ({
-			id: row.id,
-			filename: row.filename,
-			mediaType: row.mediaType,
-			size: row.size,
-			workspacePath: row.workspacePath,
-			createdAt: new Date(row.createdAt).toISOString(),
-		}))
+	async listAttachments(input: {
+		orgId: string
+		agentId: string
+		userId: string
+	}): Promise<StoredAttachmentMeta[]> {
+		return this.#attachments.list(input)
 	}
 
 	async deleteAttachment(input: {
@@ -5371,20 +5191,7 @@ export class HareChat extends VoiceThink<Env> {
 		userId: string
 		fileId: string
 	}): Promise<{ deleted: boolean; id: string }> {
-		if (!isValidAttachmentId(input.fileId)) return { deleted: false, id: input.fileId }
-		this.#ensureFilesTable()
-		const [row] = this.sql<{ id: string }>`SELECT id FROM hare_files
-			WHERE id = ${input.fileId}
-				AND org_id = ${input.orgId}
-				AND agent_id = ${input.agentId}
-				AND user_id = ${input.userId}
-			LIMIT 1`
-		if (!row) return { deleted: false, id: input.fileId }
-		await this.workspace.fs
-			.rm(`/workspace/uploads/${input.fileId}`, { recursive: true, force: true })
-			.catch(() => undefined)
-		this.sql`DELETE FROM hare_files WHERE id = ${input.fileId}`
-		return { deleted: true, id: input.fileId }
+		return this.#attachments.delete(input)
 	}
 
 	// Workflow runs (src/workflows/member-runs.ts). None is callable from a client socket: the first five serve
