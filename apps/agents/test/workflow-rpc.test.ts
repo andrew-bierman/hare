@@ -37,15 +37,18 @@ const VALID_AGENT = {
 	blocked: null,
 	versionId: 'ver_1',
 	versionNumber: 1,
-	definition: JSON.stringify({
+	definition: {
+		name: 'Test agent',
+		instructions: 'Be brief.',
+		model: { id: '@cf/test/plain', fallbackId: '@cf/test/fallback' },
 		workflows: [
 			{
 				name: 'triage',
 				trigger: 'manual',
-				steps: [{ id: 's1', type: 'prompt', prompt: 'Summarize' }],
+				steps: [{ id: 's1', type: 'agent', prompt: 'Summarize' }],
 			},
 		],
-	}),
+	},
 }
 
 describe('workflowRpc', () => {
