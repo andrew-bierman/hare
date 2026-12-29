@@ -5789,7 +5789,7 @@ export class HareChat extends VoiceThink<Env> {
 		const key = stepTurnKey(input.runId, input.stepId)
 		this.#stepFence.enter(key)
 		try {
-			return await this.#workflowRuns.begin(input)
+			return this.#workflowRuns.begin(input)
 		} finally {
 			this.#stepFence.leave(key)
 			void this.#flushPendingAsyncToolDeliveries()
