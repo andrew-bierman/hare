@@ -10,13 +10,7 @@
 		"AgentWebhookSheet.swift": {
 			"fixedTaskSleep": 1
 		},
-		"AttachmentPillView.swift": {
-			"fixedTextWidth": 1
-		},
 		"CarPlay/CarPlayCall.swift": {
-			"fixedTaskSleep": 1
-		},
-		"ChatView.swift": {
 			"fixedTaskSleep": 1
 		},
 		"ConnectedAppsView.swift": {
@@ -27,9 +21,6 @@
 		},
 		"ElicitationSheetView.swift": {
 			"redundantCheckmarkButton": 1
-		},
-		"MarkdownBlockView.swift": {
-			"fixedTaskSleep": 1
 		},
 		"NotificationPreferencesSheet.swift": {
 			"redundantCheckmarkButton": 1

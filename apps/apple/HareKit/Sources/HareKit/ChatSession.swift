@@ -636,6 +636,17 @@ public final class ChatSession {
 			.map { Self.sanitized($0) }
 	}
 
+	/// Polls sub-agent MCP server status with exponential backoff (5s -> 10s -> 20s -> 30s) until all finish or the task cancels.
+	public func refreshSubAgentMcpServersWithBackoff() async {
+		var delaySeconds: Int64 = 5
+		while hasUnfinishedSubAgentMcpServers, !Task.isCancelled {
+			guard (try? await Task.sleep(for: .seconds(delaySeconds))) != nil else { return }
+			guard hasUnfinishedSubAgentMcpServers, !Task.isCancelled else { return }
+			await refreshSubAgentMcpServers()
+			delaySeconds = min(delaySeconds * 2, 30)
+		}
+	}
+
 	// MARK: - Scheduled Tasks
 
 	/// Lists the recurring prompts saved on this agent instance (`listScheduledTasks` RPC).

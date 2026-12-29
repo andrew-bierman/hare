@@ -1,5 +1,6 @@
 import Accessibility
 import HareKit
+import HareUI
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -8,7 +9,7 @@ import UniformTypeIdentifiers
 /// activity cards reflow into two columns when the display offers room for both.
 private enum ChatLayoutMetrics {
 	static let readableWidth: CGFloat = 700
-	static let cardSpacing: CGFloat = 6
+	static let cardSpacing: CGFloat = HareSpacing.xs
 	static let minimumCardColumnWidth: CGFloat = 260
 }
 
@@ -75,8 +76,20 @@ struct ChatView: View {
 					description: Text("Select an organization to open this agent.")
 				)
 			} else {
-				ProgressView()
-					.frame(maxWidth: .infinity, maxHeight: .infinity)
+				HareSkeletonPlaceholder(isLoading: true) {
+					VStack(alignment: .leading, spacing: HareSpacing.md) {
+						RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+							.fill(HareColors.secondaryBackground)
+							.frame(height: 52)
+						RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+							.fill(HareColors.secondaryBackground)
+							.frame(height: 84)
+					}
+					.padding(HareSpacing.lg)
+					.frame(maxWidth: ChatLayoutMetrics.readableWidth)
+				}
+				.frame(maxWidth: .infinity, maxHeight: .infinity)
+				.accessibilityLabel("Loading conversation")
 			}
 		}
 		.navigationTitle(agent.name)
@@ -151,13 +164,20 @@ private struct ChatThread: View {
 	let aiConsentAcknowledged: Bool
 	let onReviewConsent: () -> Void
 	@Environment(AppModel.self) private var model
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	@ScaledMetric(relativeTo: .body) private var jumpButtonSize: CGFloat = 36
 	@State private var showsConnectedApps = false
 	@State private var showsElicitations = false
 	@State private var speechReader = SpeechReader()
+	@State private var replyCompletedTrigger = 0
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
 	@State private var scrollPolicy = ChatScrollController()
 	@State private var scrollPosition = ScrollPosition(idType: String.self)
 	private var agentName: String { agent.name }
+
+	private var bottomAccessoryKey: String {
+		"\(session.errorText ?? "")|\(session.notice ?? "")|\(session.elicitations.map(\.id).joined(separator: ","))"
+	}
 
 	private var connectedAppsTitle: String {
 		let count = session.mcpServersNeedingActionCount
@@ -226,14 +246,18 @@ private struct ChatThread: View {
 								description: Text("\(error)\nRetrying…")
 							)
 						} else if !session.isBusy {
-							VStack(spacing: 10) {
-								ProgressView()
-									.controlSize(.regular)
-								Text(session.status == .connected ? "Loading Conversation…" : "Connecting…")
-									.font(.subheadline)
-									.foregroundStyle(.secondary)
+							HareSkeletonPlaceholder(isLoading: true) {
+								VStack(spacing: HareSpacing.md) {
+									RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+										.fill(HareColors.secondaryBackground)
+										.frame(height: 56)
+									Text(session.status == .connected ? "Loading Conversation…" : "Connecting…")
+										.font(HareTypography.subheadline)
+										.foregroundStyle(HareColors.secondaryLabel)
+								}
+								.padding(HareSpacing.lg)
+								.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 							}
-							.padding()
 							.frame(maxWidth: .infinity, maxHeight: .infinity)
 						}
 					}
@@ -273,9 +297,7 @@ private struct ChatThread: View {
 									.padding(.top, 8)
 							}
 							if let error = session.historyError {
-								Label(error, systemImage: "exclamationmark.triangle")
-									.font(.caption)
-									.foregroundStyle(.secondary)
+								HareInlineErrorView(error)
 							}
 
 							ForEach(shown) { message in
@@ -328,12 +350,13 @@ private struct ChatThread: View {
 									.buttonStyle(.borderedProminent)
 									.controlSize(.small)
 								}
-								.padding(10)
-								.background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+								.padding(HareSpacing.sm)
+								.hareSurface(.regular, cornerRadius: HareRadius.md)
 								.overlay(
-									RoundedRectangle(cornerRadius: 12, style: .continuous)
-										.strokeBorder(.orange.opacity(0.35))
+									RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+										.strokeBorder(HareColors.warning.opacity(0.35))
 								)
+								.accessibilityElement(children: .contain)
 								.accessibilityIdentifier("elicitationInlinePrompt")
 							}
 							if !aiConsentAcknowledged {
@@ -400,22 +423,9 @@ private struct ChatThread: View {
 						}
 					}
 					// A failure or notice appears below the last message, so keep it in view too.
-					.onChange(of: session.errorText) { _, error in
-						if scrollPolicy.following, error != nil {
-							scrollToBottomWithoutAnimation {
-								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
-							}
-						}
-					}
-					.onChange(of: session.notice) { _, notice in
-						if scrollPolicy.following, notice != nil {
-							scrollToBottomWithoutAnimation {
-								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
-							}
-						}
-					}
-					.onChange(of: session.elicitations.map(\.id)) { _, ids in
-						if scrollPolicy.following, !ids.isEmpty {
+					.onChange(of: bottomAccessoryKey) { _, _ in
+						let hasAccessory = session.errorText != nil || session.notice != nil || !session.elicitations.isEmpty
+						if scrollPolicy.following, hasAccessory {
 							scrollToBottomWithoutAnimation {
 								proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
 							}
@@ -426,23 +436,24 @@ private struct ChatThread: View {
 							if !scrollPolicy.isNearBottom {
 								Button {
 									scrollPolicy.jumpToBottom()
-									withAnimation(.snappy(duration: 0.25)) {
+									withAnimation(HareMotion.animation(HareMotion.snappy, reduceMotion: reduceMotion)) {
 										proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
 									}
 								} label: {
 									Image(systemName: "arrow.down")
 										.font(.body.weight(.semibold))
-										.frame(width: 36, height: 36)
+										.frame(width: jumpButtonSize, height: jumpButtonSize)
 								}
-								.buttonStyle(.borderedProminent)
-								.buttonBorderShape(.circle)
+								.buttonStyle(.plain)
+								.hareGlassSurface(cornerRadius: HareRadius.pill, interactive: true)
 								.shadow(radius: 4, y: 2)
 								.padding()
 								.accessibilityLabel("Jump to bottom")
+								.accessibilityHint("Scrolls to the latest message")
 								.transition(.scale.combined(with: .opacity))
 							}
 						}
-						.animation(.easeInOut(duration: 0.18), value: scrollPolicy.isNearBottom)
+						.animation(HareMotion.animation(.easeInOut(duration: 0.18), reduceMotion: reduceMotion), value: scrollPolicy.isNearBottom)
 					}
 				}
 			}
@@ -459,14 +470,16 @@ private struct ChatThread: View {
 			}
 			.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 			.frame(maxWidth: .infinity)
-			.background(.bar)
 		}
 		.onDisappear { speechReader.stop() }
-		.task(id: session.hasUnfinishedSubAgentMcpServers) {
-			guard session.hasUnfinishedSubAgentMcpServers else { return }
-			while (try? await Task.sleep(for: ChatSession.subAgentMcpRefreshInterval)) != nil {
-				await session.refreshSubAgentMcpServers()
+		.onChange(of: session.streaming?.id) { oldID, newID in
+			if oldID != nil, newID == nil {
+				replyCompletedTrigger += 1
 			}
+		}
+		.hareSensoryFeedback(.success, trigger: replyCompletedTrigger)
+		.task(id: session.hasUnfinishedSubAgentMcpServers) {
+			await session.refreshSubAgentMcpServersWithBackoff()
 		}
 		.modifier(ChatAnnouncements(session: session, agentName: agentName))
 		.environment(session)
@@ -478,10 +491,11 @@ private struct ChatThread: View {
 		}
 		.toolbar {
 			ToolbarItem(placement: .principal) {
-				HStack(spacing: 8) {
+				HStack(spacing: HareSpacing.sm) {
 					PersonaView(state: personaState, size: 22)
+						.accessibilityHidden(true)
 					Text(agentName)
-						.font(.headline)
+						.font(HareTypography.headline)
 						.lineLimit(1)
 				}
 			}
@@ -582,12 +596,15 @@ private struct Composer: View {
 	let aiConsentAcknowledged: Bool
 	@Environment(AppModel.self) private var model
 	@Environment(\.skillAutocompleteAgentID) private var agentID: Agent.ID?
+	@ScaledMetric(relativeTo: .title2) private var composerButtonSize: CGFloat = 32
 	@FocusState private var isFocused: Bool
 	@State private var showsPhotoPicker = false
 	@State private var showsFileImporter = false
 	@State private var selectedPhotos: [PhotosPickerItem] = []
 	@State private var attachmentError: String?
 	@State private var isDropTargeted = false
+	@State private var sendTrigger = 0
+	@State private var stopTrigger = 0
 	@State private var skills: [AgentSkill] = []
 	@State private var isLoadingSkills = false
 	@State private var caretUTF16Offset = 0
@@ -647,7 +664,7 @@ private struct Composer: View {
 					Image(systemName: "plus.circle.fill")
 						.font(.title2)
 						.foregroundStyle(canAttachMore ? Color.secondary : Color.secondary.opacity(0.35))
-						.frame(minWidth: 32, minHeight: 32)
+						.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
 				}
 				.menuStyle(.borderlessButton)
 				.fixedSize()
@@ -705,12 +722,13 @@ private struct Composer: View {
 
 				if session.isBusy {
 					Button {
+						stopTrigger += 1
 						Task { await session.stop() }
 					} label: {
 						Image(systemName: "stop.circle.fill")
 							.font(.title2)
 							.foregroundStyle(.red)
-							.frame(minWidth: 32, minHeight: 32)
+							.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
 					}
 					.buttonStyle(.plain)
 					.keyboardShortcut(.escape, modifiers: [])
@@ -723,7 +741,7 @@ private struct Composer: View {
 							Image(systemName: "arrow.turn.down.right.circle.fill")
 								.font(.title2)
 								.foregroundStyle(Color.accentColor)
-								.frame(minWidth: 32, minHeight: 32)
+								.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
 						}
 						.buttonStyle(.plain)
 						.accessibilityLabel("Steer")
@@ -736,12 +754,12 @@ private struct Composer: View {
 					if session.isUploadingAttachments {
 						ProgressView()
 							.controlSize(.small)
-							.frame(minWidth: 32, minHeight: 32)
+							.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
 					} else {
 						Image(systemName: "arrow.up.circle.fill")
 							.font(.title2)
 							.foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.4))
-							.frame(minWidth: 32, minHeight: 32)
+							.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
 					}
 				}
 				.buttonStyle(.plain)
@@ -750,18 +768,20 @@ private struct Composer: View {
 				.help(session.isBusy ? "Queue message" : "Send message")
 			}
 		}
-		.padding(.horizontal, 12)
+		.padding(.horizontal, HareSpacing.md)
 		.padding(.vertical, 6)
-		.background(.background.secondary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+		.hareGlassSurface(cornerRadius: HareRadius.xl, interactive: true)
 		.overlay(
-			RoundedRectangle(cornerRadius: 20, style: .continuous)
+			RoundedRectangle(cornerRadius: HareRadius.xl, style: .continuous)
 				.strokeBorder(
 					isDropTargeted
-						? Color.accentColor
-						: (isFocused ? Color.accentColor.opacity(0.5) : Color.secondary.opacity(0.25)),
+						? HareColors.accent
+						: (isFocused ? HareColors.accent.opacity(0.5) : HareColors.separator.opacity(0.5)),
 					lineWidth: isDropTargeted ? 2 : 1
 				)
 		)
+		.hareSensoryFeedback(.impact, trigger: sendTrigger)
+		.hareSensoryFeedback(.warning, trigger: stopTrigger)
 		.padding(.horizontal)
 		.padding(.vertical, 10)
 		.photosPicker(
@@ -820,11 +840,13 @@ private struct Composer: View {
 
 	private func send() {
 		guard canSend else { return }
+		sendTrigger += 1
 		Task { await session.send() }
 	}
 
 	private func steer() {
 		guard canSend else { return }
+		sendTrigger += 1
 		Task { await session.steer() }
 	}
 
