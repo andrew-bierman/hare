@@ -189,13 +189,30 @@ export async function verifyStandardWebhook(options: {
 	return { ok: true, webhookId, timestamp }
 }
 
-/** Imports a base64-encoded 32-byte AES-256-GCM key-encryption key (`WEBHOOK_KEK`). */
-async function importKek(kek: string): Promise<CryptoKey> {
-	const raw = base64ToBytes(kek.trim())
+const MAX_KEK_CACHE_SIZE = 16
+const kekCache = new Map<string, Promise<CryptoKey>>()
+
+/** Imports and caches a base64-encoded 32-byte AES-256-GCM key-encryption key (`WEBHOOK_KEK`). */
+function importKek(kek: string): Promise<CryptoKey> {
+	const trimmed = kek.trim()
+	const cached = kekCache.get(trimmed)
+	if (cached) return cached
+	const raw = base64ToBytes(trimmed)
 	if (!raw || raw.length !== 32) {
-		throw new Error('WEBHOOK_KEK must be a base64-encoded 32-byte key.')
+		return Promise.reject(new Error('WEBHOOK_KEK must be a base64-encoded 32-byte key.'))
 	}
-	return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
+	const pending = crypto.subtle
+		.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
+		.catch((error: unknown) => {
+			kekCache.delete(trimmed)
+			throw error
+		})
+	if (kekCache.size >= MAX_KEK_CACHE_SIZE) {
+		const oldest = kekCache.keys().next().value
+		if (oldest !== undefined) kekCache.delete(oldest)
+	}
+	kekCache.set(trimmed, pending)
+	return pending
 }
 
 /** Builds the AAD binding an encrypted webhook secret to its org, agent, and endpoint. */
