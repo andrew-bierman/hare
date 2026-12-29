@@ -55,6 +55,10 @@ struct TranscriptEntryTests {
 		#expect(message.text == "First\n\nSecond")
 		#expect(message.fileParts.map(\.filename) == ["a.png"])
 		#expect(UIPart.toolTitle("tool_abc123_send_email") == "send email")
+		#expect(UIPart.toolTitle("tool__double_underscore") == "tool  double underscore")
+		#expect(UIPart.toolTitle("tool_abc-1_dash") == "tool abc-1 dash")
+		#expect(UIPart.toolTitle("tool_abc") == "tool abc")
+		#expect(UIPart.toolTitle("tool_a_") == "")
 		#expect(UIPart.toolTitle("web_search") == "web search")
 	}
 }

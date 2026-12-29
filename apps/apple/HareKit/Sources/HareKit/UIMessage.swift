@@ -166,11 +166,32 @@ public enum UIPart: Hashable, Sendable {
 		}
 	}
 
-	private static let toolPrefixRegex = /^tool_[A-Za-z0-9]+_/
+	/// Strips a leading `tool_<alphanumeric server id>_` MCP prefix without allocating a regex.
+	private static func stripToolPrefix(_ name: String) -> Substring {
+		guard name.hasPrefix("tool_") else { return name[...] }
+		let utf8 = name.utf8
+		var idx = utf8.index(utf8.startIndex, offsetBy: 5)
+		let serverStart = idx
+		while idx < utf8.endIndex {
+			let byte = utf8[idx]
+			let isASCIIAlnum = (byte >= 0x30 && byte <= 0x39)
+				|| (byte >= 0x41 && byte <= 0x5A)
+				|| (byte >= 0x61 && byte <= 0x7A)
+			if isASCIIAlnum {
+				utf8.formIndex(after: &idx)
+			} else {
+				break
+			}
+		}
+		guard idx > serverStart, idx < utf8.endIndex, utf8[idx] == 0x5F else {
+			return name[...]
+		}
+		let afterUnderscore = utf8.index(after: idx)
+		return name[afterUnderscore...]
+	}
 
 	/// A tool's display name: no `tool_<server id>_` MCP prefix, spaces for underscores (as the web chat).
 	public static func toolTitle(_ name: String) -> String {
-		let stripped = name.hasPrefix("tool_") ? name.replacing(toolPrefixRegex, with: "") : name
-		return stripped.replacingOccurrences(of: "_", with: " ")
+		stripToolPrefix(name).replacingOccurrences(of: "_", with: " ")
 	}
 }

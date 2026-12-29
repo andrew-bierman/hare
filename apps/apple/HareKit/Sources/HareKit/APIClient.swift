@@ -60,6 +60,8 @@ public actor APIClient: HareClient {
 	private let transport: any HTTPTransport
 	private let store: any TokenStore
 	private let chatTransport: ChatTransport
+	private let encoder = JSONEncoder()
+	private let decoder = JSONDecoder()
 	private var refreshing: Task<TokenSet, any Error>?
 	private var onSessionInvalidated: (@Sendable () -> Void)?
 	/// Connect tokens for reading threads over HTTP, by agent, reused until shortly before they expire.
@@ -106,9 +108,9 @@ public actor APIClient: HareClient {
 				let error: String?
 				let code: String?
 			}
-			let body = try? JSONDecoder().decode(AppleErrorBody.self, from: data)
+			let body = try? decoder.decode(AppleErrorBody.self, from: data)
 			let reason = body?.message ?? body?.error ?? body?.code ?? "HTTP \(response.statusCode)"
-			if response.statusCode >= 500 { throw Self.apiError(data, response) }
+			if response.statusCode >= 500 { throw apiError(data, response) }
 			throw SignInError.denied(reason)
 		}
 		guard let cookie = OAuthFlow.cookieHeader(from: response) else {
@@ -128,7 +130,7 @@ public actor APIClient: HareClient {
 			let callback = URL(string: location, relativeTo: baseURL)?.absoluteURL,
 			callback.scheme == OAuthClient.callbackScheme
 		else {
-			if authorizeResponse.statusCode >= 500 { throw Self.apiError(authorizeData, authorizeResponse) }
+			if authorizeResponse.statusCode >= 500 { throw apiError(authorizeData, authorizeResponse) }
 			let locationPath = authorizeResponse.value(forHTTPHeaderField: "Location")
 				.flatMap { URL(string: $0, relativeTo: baseURL)?.path }
 			let detail = locationPath.map { "HTTP \(authorizeResponse.statusCode) -> \($0)" }
@@ -150,7 +152,7 @@ public actor APIClient: HareClient {
 
 	public func deleteAccount() async throws {
 		let (data, response) = try await send("me", method: "DELETE")
-		guard (200..<300).contains(response.statusCode) else { throw Self.apiError(data, response) }
+		guard (200..<300).contains(response.statusCode) else { throw apiError(data, response) }
 		refreshing?.cancel()
 		refreshing = nil
 		threadTokens = [:]
@@ -185,7 +187,7 @@ public actor APIClient: HareClient {
 		let body = CreateAgentRequest(templateId: templateId, name: name, modelId: modelId)
 		return try await call(
 			CreateAgentResponse.self, "orgs/\(escape(orgId))/agents", method: "POST",
-			body: try JSONEncoder().encode(body))
+			body: try encoder.encode(body))
 	}
 
 	public func setAgentPaused(
@@ -194,7 +196,7 @@ public actor APIClient: HareClient {
 		let body: JSONValue = ["paused": .bool(paused)]
 		return try await call(
 			SetAgentPausedResponse.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/paused", method: "PUT",
-			body: try JSONEncoder().encode(body))
+			body: try encoder.encode(body))
 	}
 
 	public func listAgentSkills(orgId: Org.ID, agentId: Agent.ID) async throws -> [AgentSkill] {
@@ -207,7 +209,7 @@ public actor APIClient: HareClient {
 		try await call(
 			SaveAgentSkillResponse.self,
 			"orgs/\(escape(orgId))/agents/\(escape(agentId))/skills/\(escape(slug))", method: "PUT",
-			body: try JSONEncoder().encode(input))
+			body: try encoder.encode(input))
 	}
 
 	public func deleteAgentSkill(
@@ -231,7 +233,7 @@ public actor APIClient: HareClient {
 		let body: JSONValue = ["definition": definition]
 		return try await call(
 			AgentImportPreviewResponse.self, "orgs/\(escape(orgId))/agents/import/preview",
-			method: "POST", body: try JSONEncoder().encode(body))
+			method: "POST", body: try encoder.encode(body))
 	}
 
 	public func importAgent(
@@ -240,7 +242,7 @@ public actor APIClient: HareClient {
 		let body: JSONValue = ["definition": definition]
 		return try await call(
 			AgentImportResponse.self, "orgs/\(escape(orgId))/agents/import", method: "POST",
-			body: try JSONEncoder().encode(body))
+			body: try encoder.encode(body))
 	}
 
 	// MARK: - APNs Push Devices & Notification Preferences
@@ -255,14 +257,14 @@ public actor APIClient: HareClient {
 		let body = RegisterPushDeviceRequest(token: token, platform: platform)
 		return try await call(
 			PushDevice.self, "me/push-devices", method: "POST",
-			body: try JSONEncoder().encode(body))
+			body: try encoder.encode(body))
 	}
 
 	public func unregisterPushDevice(token: String) async throws -> DeletePushDeviceResponse {
 		let payload = ["token": token]
 		return try await call(
 			DeletePushDeviceResponse.self, "me/push-devices", method: "DELETE",
-			body: try JSONEncoder().encode(payload))
+			body: try encoder.encode(payload))
 	}
 
 	public func notificationPreferences() async throws -> NotificationPreferences {
@@ -274,7 +276,7 @@ public actor APIClient: HareClient {
 	) async throws -> NotificationPreferences {
 		try await call(
 			NotificationPreferences.self, "me/notification-preferences", method: "PUT",
-			body: try JSONEncoder().encode(preferences))
+			body: try encoder.encode(preferences))
 	}
 
 	public func updateNotificationPreferences(
@@ -282,7 +284,7 @@ public actor APIClient: HareClient {
 	) async throws -> NotificationPreferences {
 		try await call(
 			NotificationPreferences.self, "me/notification-preferences", method: "PUT",
-			body: try JSONEncoder().encode(update))
+			body: try encoder.encode(update))
 	}
 
 	// MARK: - DAG Workflows & Approvals
@@ -312,7 +314,7 @@ public actor APIClient: HareClient {
 		return try await call(
 			WorkflowRunDetail.self,
 			"orgs/\(escape(orgId))/agents/\(escape(agentId))/workflow-runs", method: "POST",
-			body: try JSONEncoder().encode(body))
+			body: try encoder.encode(body))
 	}
 
 	public func cancelWorkflowRun(
@@ -332,7 +334,7 @@ public actor APIClient: HareClient {
 			WorkflowRunDetail.self,
 			"orgs/\(escape(orgId))/agents/\(escape(agentId))/workflow-runs/\(escape(runId))/approvals/\(escape(stepId))",
 			method: "POST",
-			body: try JSONEncoder().encode(body))
+			body: try encoder.encode(body))
 	}
 
 	// MARK: - Agent Webhooks
@@ -357,7 +359,7 @@ public actor APIClient: HareClient {
 		return try await call(
 			AgentWebhook.self,
 			"orgs/\(escape(orgId))/agents/\(escape(agentId))/webhook", method: "PATCH",
-			body: try JSONEncoder().encode(input))
+			body: try encoder.encode(input))
 	}
 
 	public func deleteAgentWebhook(
@@ -404,8 +406,8 @@ public actor APIClient: HareClient {
 			threadTokens[agentId] = nil
 			(data, response) = try await transport.send(threadRequest(orgId: orgId, agentId: agentId))
 		}
-		guard response.statusCode == 200 else { throw Self.apiError(data, response) }
-		return try JSONDecoder().decode([JSONValue].self, from: data)
+		guard response.statusCode == 200 else { throw apiError(data, response) }
+		return try decoder.decode([JSONValue].self, from: data)
 	}
 
 	private func threadRequest(orgId: Org.ID, agentId: Agent.ID) async throws -> URLRequest {
@@ -445,7 +447,7 @@ public actor APIClient: HareClient {
 		}
 		return try await call(
 			AgentRunResult.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/runs", method: "POST",
-			body: try JSONEncoder().encode(JSONValue.object(object)), timeout: 600)
+			body: try encoder.encode(JSONValue.object(object)), timeout: 600)
 	}
 
 	public func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket {
@@ -486,7 +488,7 @@ public actor APIClient: HareClient {
 			McpServerSecretStatus.self,
 			mcpServerSecretPath(orgId: orgId, agentId: agentId, serverName: serverName),
 			method: "PUT",
-			body: try JSONEncoder().encode(input))
+			body: try encoder.encode(input))
 	}
 
 	public func clearMcpServerSecret(
@@ -519,7 +521,7 @@ public actor APIClient: HareClient {
 		let body: JSONValue = ["definition": definition]
 		return try await call(
 			SaveVersionResponse.self, "orgs/\(escape(orgId))/agents/\(escape(agentId))/versions", method: "POST",
-			body: try JSONEncoder().encode(body))
+			body: try encoder.encode(body))
 	}
 
 	/// Reports a message for moderation review (`POST /api/v1/reports`).
@@ -529,7 +531,7 @@ public actor APIClient: HareClient {
 		let body = ReportMessageRequest(
 			messageId: messageId, conversationId: conversationId, reason: reason, details: details)
 		return try await call(
-			ReportMessageResponse.self, "reports", method: "POST", body: try JSONEncoder().encode(body))
+			ReportMessageResponse.self, "reports", method: "POST", body: try encoder.encode(body))
 	}
 
 	/// Uploads a chat file attachment via `multipart/form-data`.
@@ -561,8 +563,8 @@ public actor APIClient: HareClient {
 			request.httpBody = payload
 			return request
 		}
-		guard (200..<300).contains(response.statusCode) else { throw Self.apiError(responseData, response) }
-		return try JSONDecoder().decode(UploadedFile.self, from: responseData)
+		guard (200..<300).contains(response.statusCode) else { throw apiError(responseData, response) }
+		return try decoder.decode(UploadedFile.self, from: responseData)
 	}
 
 	/// Downloads a file attachment, authenticating same-origin `/api/v1` URLs with the bearer token
@@ -583,14 +585,14 @@ public actor APIClient: HareClient {
 				request.setValue("*/*", forHTTPHeaderField: "Accept")
 				return request
 			}
-			guard (200..<300).contains(response.statusCode) else { throw Self.apiError(data, response) }
+			guard (200..<300).contains(response.statusCode) else { throw apiError(data, response) }
 			return (data, response.value(forHTTPHeaderField: "Content-Type"))
 		}
 		var request = URLRequest(url: url)
 		request.httpMethod = "GET"
 		request.timeoutInterval = 60
 		let (data, response) = try await transport.send(request)
-		guard (200..<300).contains(response.statusCode) else { throw Self.apiError(data, response) }
+		guard (200..<300).contains(response.statusCode) else { throw apiError(data, response) }
 		return (data, response.value(forHTTPHeaderField: "Content-Type"))
 	}
 
@@ -658,7 +660,7 @@ public actor APIClient: HareClient {
 			UpdatedMemberRoleResponse.self,
 			"orgs/\(escape(orgId))/members/\(escape(memberId))",
 			method: "PATCH",
-			body: try JSONEncoder().encode(ChangeMemberRoleBody(role: role)))
+			body: try encoder.encode(ChangeMemberRoleBody(role: role)))
 	}
 
 	/// `DELETE /api/v1/orgs/:orgId/members/:memberId`.
@@ -699,7 +701,7 @@ public actor APIClient: HareClient {
 		let body: JSONValue = ["timezone": .string(timezone)]
 		return try await call(
 			SetOrgTimezoneResponse.self, "orgs/\(escape(orgId))/usage/timezone", method: "PATCH",
-			body: try JSONEncoder().encode(body))
+			body: try encoder.encode(body))
 	}
 
 	public func dailySpend(orgId: Org.ID, days: Int = 30) async throws -> DailySpendResponse {
@@ -721,7 +723,7 @@ public actor APIClient: HareClient {
 	) async throws -> OrgProviderKey {
 		try await call(
 			OrgProviderKey.self, "orgs/\(escape(orgId))/provider-keys/\(escape(provider))", method: "PUT",
-			body: try JSONEncoder().encode(input))
+			body: try encoder.encode(input))
 	}
 
 	public func rotateProviderKey(
@@ -729,7 +731,7 @@ public actor APIClient: HareClient {
 	) async throws -> OrgProviderKey {
 		try await call(
 			OrgProviderKey.self, "orgs/\(escape(orgId))/provider-keys/\(escape(provider))/rotate", method: "POST",
-			body: try JSONEncoder().encode(input))
+			body: try encoder.encode(input))
 	}
 
 	public func testProviderKey(orgId: Org.ID, provider: String) async throws -> TestOrgProviderKeyResult {
@@ -743,7 +745,7 @@ public actor APIClient: HareClient {
 	) async throws -> TestOrgProviderKeyResult {
 		try await call(
 			TestOrgProviderKeyResult.self, "orgs/\(escape(orgId))/provider-keys/\(escape(provider))/check",
-			method: "POST", body: try JSONEncoder().encode(input))
+			method: "POST", body: try encoder.encode(input))
 	}
 
 	public func providerModels(orgId: Org.ID, provider: String) async throws -> OrgProviderModelsResponse {
@@ -778,7 +780,7 @@ public actor APIClient: HareClient {
 		if let ref { body["ref"] = .string(ref) }
 		return try await call(
 			GrantCreditsResponse.self, "admin/orgs/\(escape(orgId))/grant", method: "POST",
-			body: try JSONEncoder().encode(JSONValue.object(body)))
+			body: try encoder.encode(JSONValue.object(body)))
 	}
 
 	public func setOrgCaps(
@@ -790,21 +792,21 @@ public actor APIClient: HareClient {
 		]
 		return try await call(
 			SetOrgCapsResponse.self, "admin/orgs/\(escape(orgId))/caps", method: "PATCH",
-			body: try JSONEncoder().encode(body))
+			body: try encoder.encode(body))
 	}
 
 	public func setOrgSuspended(orgId: Org.ID, suspended: Bool) async throws -> SetOrgSuspendedResponse {
 		let body: JSONValue = ["suspended": .bool(suspended)]
 		return try await call(
 			SetOrgSuspendedResponse.self, "admin/orgs/\(escape(orgId))/status", method: "PATCH",
-			body: try JSONEncoder().encode(body))
+			body: try encoder.encode(body))
 	}
 
 	public func setOrgVoice(orgId: Org.ID, enabled: Bool) async throws -> SetOrgVoiceResponse {
 		let body: JSONValue = ["enabled": .bool(enabled)]
 		return try await call(
 			SetOrgVoiceResponse.self, "admin/orgs/\(escape(orgId))/voice", method: "PATCH",
-			body: try JSONEncoder().encode(body))
+			body: try encoder.encode(body))
 	}
 
 	// MARK: - Internals
@@ -819,8 +821,8 @@ public actor APIClient: HareClient {
 
 	private func call<T: Decodable>(_ type: T.Type, _ path: String, method: String, body: Data? = nil, timeout: TimeInterval = 60) async throws -> T {
 		let (data, response) = try await send(path, method: method, body: body, timeout: timeout)
-		guard (200..<300).contains(response.statusCode) else { throw Self.apiError(data, response) }
-		return try JSONDecoder().decode(T.self, from: data)
+		guard (200..<300).contains(response.statusCode) else { throw apiError(data, response) }
+		return try decoder.decode(T.self, from: data)
 	}
 
 	/// Sends an API request, refreshing a stale token before it and retrying once after a 401.
@@ -889,17 +891,17 @@ public actor APIClient: HareClient {
 		guard response.statusCode == 200 else {
 			// Server errors, timeouts, and rate limits are not refusals: keep the sign-in and let the caller retry.
 			if response.statusCode >= 500 || response.statusCode == 408 || response.statusCode == 429 {
-				throw Self.apiError(data, response)
+				throw apiError(data, response)
 			}
 			struct OAuthErrorBody: Decodable { let error: String }
-			let reason = (try? JSONDecoder().decode(OAuthErrorBody.self, from: data))?.error ?? "HTTP \(response.statusCode)"
+			let reason = (try? decoder.decode(OAuthErrorBody.self, from: data))?.error ?? "HTTP \(response.statusCode)"
 			throw SignInError.tokenRequestFailed(reason)
 		}
 		return try OAuthFlow.tokens(from: data)
 	}
 
-	private static func apiError(_ data: Data, _ response: HTTPURLResponse) -> APIError {
-		let body = try? JSONDecoder().decode(APIErrorBody.self, from: data)
+	private func apiError(_ data: Data, _ response: HTTPURLResponse) -> APIError {
+		let body = try? decoder.decode(APIErrorBody.self, from: data)
 		return .server(
 			status: response.statusCode,
 			error: body?.error ?? "HTTP_\(response.statusCode)",
