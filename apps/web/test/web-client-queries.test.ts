@@ -1,3 +1,4 @@
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as ApiClientModule from '../src/lib/api-client'
 import { createRecordingApiClient, type RecordingApiClient } from './recording-api'
@@ -532,6 +533,27 @@ describe('usage queries and timezone request', () => {
 			method: 'get',
 			arg: { query: { page: 2, pageSize: 25 } },
 		})
+	})
+
+	it('keeps the ledger rows while paging, but not across organizations', () => {
+		const queryClient = new QueryClient()
+		const firstPage = ledgerEntriesQuery('org-1', { page: 0, pageSize: 25 })
+		const rows = { items: [], total: 30 }
+		queryClient.setQueryData<unknown>(firstPage.queryKey, rows)
+		// Never subscribed, so it reports the cache without fetching.
+		const observer = new QueryObserver(queryClient, firstPage)
+		expect(observer.getCurrentResult()).toMatchObject({ data: rows, isPlaceholderData: false })
+
+		observer.setOptions(ledgerEntriesQuery('org-1', { page: 1, pageSize: 25 }))
+		expect(observer.getCurrentResult()).toMatchObject({
+			data: rows,
+			isPending: false,
+			isError: false,
+			isPlaceholderData: true,
+		})
+
+		observer.setOptions(ledgerEntriesQuery('org-2', { page: 1, pageSize: 25 }))
+		expect(observer.getCurrentResult()).toMatchObject({ data: undefined, isPending: true })
 	})
 
 	it('saves an explicit org timezone', async () => {

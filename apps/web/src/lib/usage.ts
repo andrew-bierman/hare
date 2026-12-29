@@ -45,6 +45,9 @@ export const ledgerEntriesQuery = (orgId: string, options: { page: number; pageS
 				}),
 			),
 		enabled: Boolean(orgId),
+		// Paging keeps the old rows until the new page arrives, but never shows another org's.
+		placeholderData: (previous, previousQuery) =>
+			previousQuery?.queryKey[1] === orgId ? previous : undefined,
 	})
 
 export async function saveOrgTimezoneRequest(orgId: string, input: SetOrgTimezoneInput) {
