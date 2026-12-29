@@ -281,19 +281,20 @@ struct MessageRow: View {
 			if streaming || (showsTimestamp && time != nil) {
 				HStack(spacing: 6) {
 					if streaming {
-						HStack(spacing: 4) {
+						HStack(spacing: HareSpacing.xs) {
 							Image(systemName: "ellipsis")
 								.symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
 								.foregroundStyle(.secondary)
+								.accessibilityHidden(true)
 							Text("Replying")
-								.font(.caption2)
+								.font(HareTypography.caption2)
 								.foregroundStyle(.secondary)
 						}
 						.accessibilityLabel("Replying")
 					}
 					if showsTimestamp, let time {
 						Text(time, format: .dateTime.hour().minute())
-							.font(.caption2)
+							.font(HareTypography.caption2)
 							.foregroundStyle(.secondary)
 					}
 				}
@@ -315,19 +316,21 @@ struct MessageRow: View {
 			}
 
 			if queued {
-				HStack(spacing: 8) {
+				HStack(spacing: HareSpacing.sm) {
 					Label("Queued", systemImage: "clock")
-						.font(.caption)
+						.font(HareTypography.caption)
 						.foregroundStyle(.secondary)
 					if let onSteer {
 						Button("Steer Now", action: onSteer)
 							.buttonStyle(.borderless)
-							.font(.caption)
+							.font(HareTypography.caption)
 							.accessibilityLabel("Steer Now")
+							.accessibilityHint("Stops the active reply and sends this message now")
 					}
 					Button("Cancel", role: .cancel, action: onCancel)
 						.buttonStyle(.borderless)
-						.font(.caption)
+						.font(HareTypography.caption)
+						.accessibilityHint("Removes this queued message")
 						.accessibilityLabel("Cancel Queued Message")
 				}
 			}
