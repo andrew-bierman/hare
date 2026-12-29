@@ -8,7 +8,7 @@ import {
 } from '@hare/definition'
 import { useQueries } from '@tanstack/react-query'
 import { CheckIcon, ChevronsUpDownIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
 	Command,
@@ -39,8 +39,10 @@ const byokDetails = (m: ByokModelOption) =>
 	m.hasKey ? byokBillingText(m.provider) : `Needs an active ${byokProviderLabel(m.provider)} key`
 
 /** The suggested BYOK models the catalog does not already offer at a price. */
-const unlisted = (byok: readonly ByokModelOption[], models: ReadonlyArray<{ id: string }>) =>
-	byok.filter((m) => !models.some((listed) => listed.id === m.id))
+const unlisted = (byok: readonly ByokModelOption[], models: ReadonlyArray<{ id: string }>) => {
+	const listedIds = new Set(models.map((listed) => listed.id))
+	return byok.filter((m) => !listedIds.has(m.id))
+}
 
 function ModelListStatusFooter({
 	kind,
@@ -179,17 +181,20 @@ export function ModelList({
 	const lists = useQueries({
 		queries: providers.map((provider) => orgProviderModelsQuery(byok.orgId, provider)),
 	})
-	const own = unlisted(byokModels, models).map((m) => ({ ...m, detail: byokDetails(m) }))
-	const listed = [...models, ...own]
-	const live = matchingLiveModels({
-		models: lists.flatMap((list) => list.data?.models ?? []),
-		listed,
-		search,
-	})
+	const own = useMemo(
+		() => unlisted(byokModels, models).map((m) => ({ ...m, detail: byokDetails(m) })),
+		[byokModels, models],
+	)
+	const listed = useMemo(() => [...models, ...own], [models, own])
+	const liveModels = useMemo(() => lists.flatMap((list) => list.data?.models ?? []), [lists])
+	const live = useMemo(
+		() => matchingLiveModels({ models: liveModels, listed, search }),
+		[liveModels, listed, search],
+	)
 	const withoutList = providers.filter(
 		(_, i) => lists[i].isError || lists[i].data?.models.length === 0,
 	)
-	const everyModel = [...listed, ...live.shown]
+	const everyModel = useMemo(() => [...listed, ...live.shown], [listed, live.shown])
 	const typed = customModelCandidate(search, everyModel)
 	const typedProblem = typed ? byokModelProblem({ kind, modelId: typed, ...byok }) : null
 	const onGateways =
@@ -264,7 +269,10 @@ export function ModelCombobox({
 	modal?: boolean
 }) {
 	const [open, setOpen] = useState(false)
-	const selected = [...models, ...byokModels].find((m) => m.id === value)
+	const selected = useMemo(
+		() => models.find((m) => m.id === value) ?? byokModels.find((m) => m.id === value),
+		[models, byokModels, value],
+	)
 	return (
 		<Popover modal={modal} open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
