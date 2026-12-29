@@ -35,6 +35,7 @@ struct AgentListView: View {
 						Label("Can't Load Agents", systemImage: "wifi.exclamationmark")
 					} actions: {
 						Button("Try Again") { Task { await refresh() } }
+							.accessibilityHint("Reloads agents for the selected organization")
 					}
 				} else if isLoading {
 					ProgressView("Loading Agents…")
@@ -55,6 +56,7 @@ struct AgentListView: View {
 					}
 				}
 				Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
+					.accessibilityHint("Signs out of your Hare account on this Watch")
 			}
 		}
 		.navigationTitle("Agents")
@@ -111,6 +113,7 @@ private struct AgentRow: View {
 		}
 		.accessibilityElement(children: .combine)
 		.accessibilityLabel("\(agent.name), \(isActive ? "Active" : "Paused")")
+		.accessibilityHint("Opens conversation with \(agent.name)")
 	}
 }
 
