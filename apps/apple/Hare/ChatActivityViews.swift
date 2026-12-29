@@ -2,7 +2,7 @@ import HareKit
 import HareUI
 import SwiftUI
 
-struct ActivityGroupRow: View {
+struct ActivityGroupRow: View, Equatable {
 	let group: ActivityGroup
 	@State private var isExpanded = false
 	@Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -10,6 +10,10 @@ struct ActivityGroupRow: View {
 	#if os(iOS)
 		@Environment(\.horizontalSizeClass) private var sizeClass
 	#endif
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.group == rhs.group
+	}
 
 	var body: some View {
 		DisclosureGroup(isExpanded: $isExpanded) {
@@ -182,14 +186,13 @@ struct ChatToolRow: View {
 	@Environment(ChatSession.self) private var session: ChatSession?
 	@State private var answered = false
 	var body: some View {
-		VStack(alignment: .leading, spacing: 8) {
+		VStack(alignment: .leading, spacing: HareSpacing.sm) {
 			HareAIToolCard(
 				part: tool,
 				inputText: tool.input?.string ?? tool.input?.prettyString,
 				outputText: tool.output?.string ?? tool.output?.prettyString,
 				initiallyExpanded: tool.needsApproval || tool.isPausedCodeRun
 			)
-			.hareAIElementsTheme()
 
 			ForEach(session?.subAgents.runs(forToolCall: tool.toolCallId) ?? []) { run in
 				SubAgentRow(run: run)
@@ -201,23 +204,26 @@ struct ChatToolRow: View {
 
 			if tool.needsApproval {
 				Text("\(UIPart.toolTitle(tool.name)) needs your approval to run.")
-					.font(.callout)
+					.font(HareTypography.callout)
 				HStack {
 					Button("Deny", systemImage: "xmark", role: .destructive) { answer(false) }
 						.buttonStyle(.bordered)
+						.accessibilityHint("Denies this tool call")
 					Button("Approve", systemImage: "checkmark") { answer(true) }
 						.buttonStyle(.borderedProminent)
+						.accessibilityHint("Approves this tool call")
 				}
 				.disabled(answered || session?.status != .connected)
 			} else if let codeRun = tool.codeRun, codeRun.status == .paused {
 				PausedCodeRunView(executionId: codeRun.executionId)
 			} else if let approved = tool.approved {
 				Label(approved ? "Approved" : "Denied", systemImage: approved ? "checkmark.circle" : "xmark.circle")
-					.font(.caption)
-					.foregroundStyle(approved ? .green : .secondary)
+					.font(HareTypography.caption)
+					.foregroundStyle(approved ? HareColors.success : HareColors.secondaryLabel)
 			}
 		}
 		.frame(maxHeight: .infinity, alignment: .topLeading)
+		.hareSensoryFeedback(.selection, trigger: tool.approved)
 		.onChange(of: tool.toolCallId) { _, _ in
 			answered = false
 		}
