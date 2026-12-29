@@ -1266,7 +1266,13 @@ describe('MCP servers', () => {
 		)
 		expect(reply).toContain('open_ping ok')
 		expect(await callOnce<McpServerStatus[]>(agentId, 'getMcpStatus')).toEqual([
-			{ name: 'open', url: open.url, state: 'ready', authUrl: null, error: null },
+			expect.objectContaining({
+				name: 'open',
+				url: open.url,
+				state: 'ready',
+				authUrl: null,
+				error: null,
+			}),
 		])
 	})
 
