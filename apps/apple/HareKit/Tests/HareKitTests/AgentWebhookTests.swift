@@ -427,4 +427,15 @@ struct AgentWebhookTests {
 				orgId: "org_personal", agentId: "agent_support", enabled: false)
 		}
 	}
+
+	@Test func unconfiguredWebhookHasNilOptionalFields() {
+		let webhook = AgentWebhook.unconfigured
+		#expect(!webhook.configured)
+		#expect(webhook.endpointId == nil)
+		#expect(webhook.url == nil)
+		#expect(!webhook.enabled)
+		#expect(webhook.targetUserId == nil)
+		#expect(webhook.lastReceivedAt == nil)
+		#expect(webhook.lastStatus == nil)
+	}
 }
