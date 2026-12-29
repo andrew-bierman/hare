@@ -127,12 +127,12 @@ describe('activity view-model helpers', () => {
 			'Stopped · Schedule · 1 tool call',
 		)
 
-		expect(
-			formatTriggerDetail({ kind: 'webhook', enabled: true, lastDelivery: 'accepted' }),
-		).toBe('Webhook · Last delivery accepted')
-		expect(
-			formatTriggerDetail({ kind: 'webhook', enabled: false, lastDelivery: 'rejected' }),
-		).toBe('Webhook · Off · Last delivery rejected')
+		expect(formatTriggerDetail({ kind: 'webhook', enabled: true, lastDelivery: 'accepted' })).toBe(
+			'Webhook · Last delivery accepted',
+		)
+		expect(formatTriggerDetail({ kind: 'webhook', enabled: false, lastDelivery: 'rejected' })).toBe(
+			'Webhook · Off · Last delivery rejected',
+		)
 		expect(formatTriggerDetail({ kind: 'schedule', enabled: null, lastDelivery: null })).toBe(
 			'Schedule',
 		)
