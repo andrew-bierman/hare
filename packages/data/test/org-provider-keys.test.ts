@@ -12,6 +12,7 @@ import {
 	evaluateSpendGate,
 	getOrgProviderKey,
 	getOrgProviderKeyForRequest,
+	getOrgProviderKeysForRequest,
 	grant,
 	listOrgProviderKeys,
 	resolveByokKey,
@@ -497,5 +498,51 @@ describe('BYOK usage is recorded, never billed', () => {
 			.set({ status: 'suspended' })
 			.where(eq(orgBilling.organizationId, orgId))
 		expect(await gate(true)).toMatchObject({ action: 'refuse', refusal: { code: 'org_suspended' } })
+	})
+
+	it('batch-resolves active, revoked, missing, and invalid provider keys via getOrgProviderKeysForRequest', async () => {
+		const orgId = await newOrg()
+		await addOrgProviderKey(db, {
+			organizationId: orgId,
+			provider: 'anthropic',
+			plaintext: SECRET,
+			kek: KEK,
+			gatewayId: 'gw-1',
+		})
+		await addOrgProviderKey(db, {
+			organizationId: orgId,
+			provider: 'openai',
+			plaintext: 'sk-openai-1234',
+			kek: KEK,
+		})
+		await revokeOrgProviderKey(db, { organizationId: orgId, provider: 'openai' })
+
+		expect(
+			(await getOrgProviderKeysForRequest(db, { organizationId: orgId, providers: [], kek: KEK }))
+				.size,
+		).toBe(0)
+
+		const batch = await getOrgProviderKeysForRequest(db, {
+			organizationId: orgId,
+			providers: ['anthropic', 'openai', 'google', 'anthropic'],
+			kek: KEK,
+		})
+		expect(batch.size).toBe(3)
+		expect(batch.get('anthropic')).toEqual({
+			status: 'ok',
+			apiKey: SECRET,
+			gatewayToken: null,
+			gatewayId: 'gw-1',
+			baseUrl: null,
+		})
+		expect(batch.get('openai')).toEqual({ status: 'revoked' })
+		expect(batch.get('google')).toEqual({ status: 'missing' })
+
+		const wrongKek = await getOrgProviderKeysForRequest(db, {
+			organizationId: orgId,
+			providers: ['anthropic'],
+			kek: makeKek(),
+		})
+		expect(wrongKek.get('anthropic')).toEqual({ status: 'invalid' })
 	})
 })

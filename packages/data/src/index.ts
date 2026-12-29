@@ -57,6 +57,7 @@ export {
 	deleteOrgProviderKey,
 	getOrgProviderKey,
 	getOrgProviderKeyForRequest,
+	getOrgProviderKeysForRequest,
 	listOrgProviderKeys,
 	type ByokKeyResolution,
 	type ByokKeyTestResult,
