@@ -77,7 +77,7 @@ describe('connect token', () => {
 						return target.prepare(sql)
 					}
 				}
-				const value: unknown = target[prop as keyof D1Database]
+				const value: unknown = Reflect.get(target, prop)
 				return typeof value === 'function'
 					? (value as (...args: unknown[]) => unknown).bind(target)
 					: value
