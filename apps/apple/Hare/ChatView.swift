@@ -442,7 +442,7 @@ private struct ChatThread: View {
 									}
 								} label: {
 									Image(systemName: "arrow.down")
-										.font(.body.weight(.semibold))
+										.font(HareTypography.body.weight(.semibold))
 										.frame(width: jumpButtonSize, height: jumpButtonSize)
 								}
 								.buttonStyle(.plain)
@@ -451,7 +451,7 @@ private struct ChatThread: View {
 								.padding()
 								.accessibilityLabel("Jump to bottom")
 								.accessibilityHint("Scrolls to the latest message")
-								.transition(.scale.combined(with: .opacity))
+								.transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
 							}
 						}
 						.animation(HareMotion.animation(.easeInOut(duration: 0.18), reduceMotion: reduceMotion), value: scrollPolicy.isNearBottom)
@@ -461,7 +461,7 @@ private struct ChatThread: View {
 		}
 		.background(.background, ignoresSafeAreaEdges: .all)
 		.safeAreaInset(edge: .bottom) {
-			VStack(spacing: 6) {
+			VStack(spacing: HareSpacing.xs) {
 				if speechReader.speakingMessageID != nil {
 					ReadAloudBar { speechReader.stop() }
 						.padding(.horizontal)
