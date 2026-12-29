@@ -328,7 +328,7 @@ function CallControl({
 				aria-label={
 					isOtherCall && state.target
 						? `Call unavailable: in a call with ${state.target.agentName}`
-						: `Call ${agentName}`
+						: undefined
 				}
 				onClick={() => void startCall({ agentId, userId, agentName, allowBargeIn })}
 			>
