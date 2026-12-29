@@ -105,5 +105,25 @@ final class StabilityAndDynamicTypeUITests: XCTestCase {
 		XCTAssertGreaterThan(send.frame.width, 0)
 		XCTAssertGreaterThan(send.frame.height, 0)
 	}
+
+	@MainActor
+	func testAccessibilityDynamicTypeSizesKeepHomeAndAgentsHittable() throws {
+		let app = launchSignedInApp(
+			extraArguments: Self.consented + [
+				"-UIPreferredContentSizeCategoryName",
+				"UICTContentSizeCategoryAccessibilityExtraLarge",
+			]
+		)
+		defer { app.terminate() }
+
+		let assistant = app.buttons["Assistant"].firstMatch
+		XCTAssertTrue(assistant.waitForExistence(timeout: 8), "Home agent row should remain visible at Accessibility Extra Large")
+		XCTAssertGreaterThan(assistant.frame.height, 0)
+
+		openAgentsTab(in: app)
+		let agentsTitle = app.navigationBars["Agents"].firstMatch
+		XCTAssertTrue(agentsTitle.waitForExistence(timeout: 8), "Agents tab should remain reachable at Accessibility Extra Large")
+		XCTAssertTrue(app.buttons["Assistant"].firstMatch.waitForExistence(timeout: 8))
+	}
 	#endif
 }
