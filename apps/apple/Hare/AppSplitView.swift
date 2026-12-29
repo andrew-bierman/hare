@@ -106,6 +106,7 @@ struct AppSplitView: View {
 					OrgPicker()
 				}
 				.disabled(model.orgs.count < 2)
+				.accessibilityHint("Switch active organization.")
 			}
 		}
 	}
