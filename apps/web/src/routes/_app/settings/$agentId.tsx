@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, type ErrorComponentProps, Link, useRouter } from '@tanstack/react-router'
 import {
+	CopyIcon,
 	DownloadIcon,
 	FileUpIcon,
 	MessageSquareIcon,
@@ -36,6 +37,8 @@ import {
 } from '@/components/ui/empty'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
+import { useDuplicateAgent } from '@/lib/agent-duplicate'
 import { useSetAgentPaused } from '@/lib/agent-pause'
 import { agentsQuery } from '@/lib/agent-queries'
 import { agentSettingsQuery } from '@/lib/agent-settings'
@@ -53,9 +56,15 @@ export const Route = createFileRoute('/_app/settings/$agentId')({
 	errorComponent: SettingsError,
 })
 
-function AgentSettingsHeaderActions({ orgId, agentId }: { orgId: string; agentId: string }) {
+function AgentSettingsHeaderActions(props: {
+	orgId: string
+	agentId: string
+	canManage: boolean
+}) {
+	const { orgId, agentId, canManage } = props
 	const [importOpen, setImportOpen] = useState(false)
 	const { exportAgent, isPending } = useExportAgent(orgId, agentId)
+	const duplicate = useDuplicateAgent({ orgId, agentId })
 
 	return (
 		<>
@@ -65,6 +74,18 @@ function AgentSettingsHeaderActions({ orgId, agentId }: { orgId: string; agentId
 					<FileUpIcon />
 					Import agent
 				</Button>
+				{canManage && (
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={duplicate.isPending}
+						onClick={() => duplicate.mutate()}
+					>
+						{duplicate.isPending ? <Spinner /> : <CopyIcon />}
+						Duplicate
+					</Button>
+				)}
 			</div>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
@@ -87,6 +108,12 @@ function AgentSettingsHeaderActions({ orgId, agentId }: { orgId: string; agentId
 						<FileUpIcon />
 						Import agent
 					</DropdownMenuItem>
+					{canManage && (
+						<DropdownMenuItem disabled={duplicate.isPending} onSelect={() => duplicate.mutate()}>
+							<CopyIcon />
+							Duplicate
+						</DropdownMenuItem>
+					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<ImportAgentDialog orgId={orgId} open={importOpen} onOpenChange={setImportOpen} hideTrigger />
@@ -158,7 +185,13 @@ function AgentSettingsPage() {
 	return (
 		<>
 			<SiteHeader title={data ? `${data.agent.name} settings` : 'Settings'}>
-				{orgId ? <AgentSettingsHeaderActions orgId={orgId} agentId={agentId} /> : null}
+				{orgId ? (
+					<AgentSettingsHeaderActions
+						orgId={orgId}
+						agentId={agentId}
+						canManage={data?.canEdit ?? false}
+					/>
+				) : null}
 				<Button variant="outline" size="sm" asChild>
 					<Link to="/chat/$agentId" params={{ agentId }}>
 						<MessageSquareIcon />
