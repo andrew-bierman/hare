@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Lists external OAuth applications authorized by the signed-in user (`GET /api/v1/me/connected-apps`)
@@ -150,11 +151,7 @@ private struct ConnectedOAuthAppRow: View {
 				Text(app.displayName)
 					.font(.headline)
 				if app.clientDisabled {
-					Text("Disabled")
-						.font(.caption2.weight(.medium))
-						.padding(.horizontal, 6)
-						.padding(.vertical, 2)
-						.background(.secondary.opacity(0.15), in: Capsule())
+					HareBadge("Disabled", tone: .neutral)
 				}
 				Spacer()
 				Button("Revoke", systemImage: "trash", role: .destructive, action: onRevoke)
@@ -227,8 +224,7 @@ struct JoinInviteSheet: View {
 				}
 				if let acceptError {
 					Section {
-						Label(acceptError, systemImage: "exclamationmark.triangle")
-							.foregroundStyle(.red)
+						HareInlineErrorView(acceptError)
 							.accessibilityIdentifier("joinInviteError")
 					}
 				}
