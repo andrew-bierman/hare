@@ -111,7 +111,7 @@ private struct ElicitationPromptSection: View {
 	var body: some View {
 		Section {
 			Text(prompt.message)
-				.font(.body)
+				.font(HareTypography.body)
 				.fixedSize(horizontal: false, vertical: true)
 
 			switch prompt.mode {
@@ -133,11 +133,11 @@ private struct ElicitationPromptSection: View {
 	private func urlContent(rawURL: String) -> some View {
 		let validURL = prompt.httpsURL
 		let host = validURL?.host ?? "an invalid address"
-		VStack(alignment: .leading, spacing: 4) {
+		VStack(alignment: .leading, spacing: HareSpacing.xs) {
 			Text("Opens \(host)")
-				.font(.subheadline.weight(.medium))
+				.font(HareTypography.subheadline.weight(.medium))
 			Text(rawURL)
-				.font(.caption)
+				.font(HareTypography.caption)
 				.foregroundStyle(.secondary)
 				.textSelection(.enabled)
 		}
@@ -147,6 +147,7 @@ private struct ElicitationPromptSection: View {
 			}
 			.buttonStyle(.bordered)
 			.disabled(isBusy)
+			.accessibilityHint("Declines this request from \(prompt.server).")
 
 			Spacer()
 
@@ -157,6 +158,7 @@ private struct ElicitationPromptSection: View {
 			}
 			.buttonStyle(.borderedProminent)
 			.disabled(isBusy || validURL == nil)
+			.accessibilityHint("Opens \(host) in your browser and accepts.")
 		}
 	}
 
@@ -177,6 +179,7 @@ private struct ElicitationPromptSection: View {
 			}
 			.buttonStyle(.bordered)
 			.disabled(isBusy)
+			.accessibilityHint("Declines this request from \(prompt.server).")
 
 			Spacer()
 
@@ -192,6 +195,7 @@ private struct ElicitationPromptSection: View {
 			}
 			.buttonStyle(.borderedProminent)
 			.disabled(isBusy)
+			.accessibilityHint("Submits your answer to \(prompt.server).")
 		}
 	}
 
