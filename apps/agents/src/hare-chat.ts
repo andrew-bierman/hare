@@ -399,6 +399,7 @@ import {
 	type PostTurnErrorKind,
 	type PushNotification,
 } from './hare-chat-post-turn'
+import { HarePendingEventStore } from './hare-chat-pending-events'
 import { HareTurnStore } from './hare-chat-turns'
 
 /** Per-session compaction control: explicit `compact()` calls run now; append-triggered auto-compaction defers. */
@@ -510,7 +511,8 @@ export class HareChat extends VoiceThink<Env> {
 		sql: this.sql.bind(this),
 		getFs: () => this.workspace.fs,
 	})
-	#pendingEventsReady = false
+	/** DO SQLite store for webhook events held during an active voice call (`hare_pending_events`). */
+	readonly #pendingEvents = new HarePendingEventStore(this.sql.bind(this))
 	#compactionControls = new WeakMap<ThinkSession, CompactionControl>()
 	/** DO SQLite store for post-turn background failures (`hare_post_turn_errors`). */
 	readonly #postTurnErrors = new HarePostTurnErrorStore({
@@ -3415,9 +3417,12 @@ export class HareChat extends VoiceThink<Env> {
 			receivedAt,
 		}
 		if (this.#calls.size > 0) {
-			this.#ensurePendingEventsTable()
-			this.sql`INSERT OR IGNORE INTO hare_pending_events (webhook_id, prompt, metadata, received_at)
-				VALUES (${event.webhookId}, ${prompt}, ${JSON.stringify(metadata)}, ${receivedAt})`
+			this.#pendingEvents.hold({
+				webhookId: event.webhookId,
+				prompt,
+				metadata,
+				receivedAt,
+			})
 			return { status: 'held' }
 		}
 		await this.#submitEventTurn({ webhookId: event.webhookId, prompt, metadata })
@@ -3447,50 +3452,12 @@ export class HareChat extends VoiceThink<Env> {
 		})
 	}
 
-	#ensurePendingEventsTable() {
-		if (this.#pendingEventsReady) return
-		this.sql`CREATE TABLE IF NOT EXISTS hare_pending_events (
-			webhook_id TEXT PRIMARY KEY,
-			prompt TEXT NOT NULL,
-			metadata TEXT NOT NULL,
-			received_at INTEGER NOT NULL)`
-		this.#pendingEventsReady = true
-	}
-
 	async #flushPendingEvents() {
-		if (this.#calls.size > 0) return
-		this.#ensurePendingEventsTable()
-		const rows = this.sql<{
-			webhookId: string
-			prompt: string
-			metadata: string
-			receivedAt: number
-		}>`SELECT webhook_id AS webhookId, prompt, metadata, received_at AS receivedAt
-			FROM hare_pending_events ORDER BY received_at ASC`
-		for (const row of rows) {
-			if (this.#calls.size > 0) return
-			let metadata: { origin: 'event'; webhookId: string; receivedAt: number }
-			try {
-				metadata = JSON.parse(row.metadata) as typeof metadata
-			} catch {
-				metadata = { origin: 'event', webhookId: row.webhookId, receivedAt: row.receivedAt }
-			}
-			try {
-				await this.#submitEventTurn({
-					webhookId: row.webhookId,
-					prompt: row.prompt,
-					metadata,
-				})
-				this.sql`DELETE FROM hare_pending_events WHERE webhook_id = ${row.webhookId}`
-			} catch (error) {
-				if (error instanceof AgentUnavailableError) {
-					console.warn(`Held webhook event ${row.webhookId} not run: ${error.message}`)
-					this.sql`DELETE FROM hare_pending_events WHERE webhook_id = ${row.webhookId}`
-					continue
-				}
-				throw error
-			}
-		}
+		await this.#pendingEvents.flush({
+			hasActiveCall: () => this.#calls.size > 0,
+			submit: (event) => this.#submitEventTurn(event),
+			isUnavailable: (error) => error instanceof AgentUnavailableError,
+		})
 	}
 
 	#ensureSchedulesTable() {
