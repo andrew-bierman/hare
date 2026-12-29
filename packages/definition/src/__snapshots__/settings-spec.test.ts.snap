@@ -4057,6 +4057,13 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
           "webSearch": "always",
           "workspace": "ask",
         },
+        "async": {
+          "defaultBudgetMs": 120000,
+          "enabled": false,
+          "maxBudgetMs": 600000,
+          "maxConcurrent": 5,
+          "tools": [],
+        },
         "browser": false,
         "browserEngine": "chromium",
         "codeExecution": false,

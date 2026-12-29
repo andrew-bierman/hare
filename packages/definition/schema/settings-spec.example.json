@@ -3968,6 +3968,13 @@
 						"workspace": "ask",
 						"codeExecution": "ask",
 						"browser": "ask"
+					},
+					"async": {
+						"enabled": false,
+						"tools": [],
+						"maxConcurrent": 5,
+						"defaultBudgetMs": 120000,
+						"maxBudgetMs": 600000
 					}
 				},
 				"mcp": {

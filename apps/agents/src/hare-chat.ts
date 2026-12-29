@@ -46,6 +46,8 @@ import {
 	type AgentDefinition,
 	AgentDefinitionV1,
 	approvalFor,
+	type AsyncToolRunInfo,
+	type AsyncToolRunStatus,
 	CODE_EXECUTION_TOOL_NAME,
 	type BrowserEngine,
 	type EffortSetting,
@@ -193,6 +195,14 @@ import {
 } from 'ai'
 import { z } from 'zod'
 import { type ResolvedStoredAttachment, resolveModelMessageAttachments } from './attachments'
+import {
+	ASYNC_TOOL_NAMES,
+	AsyncToolStore,
+	formatAsyncToolCompletion,
+	makeAsyncToolEventFrame,
+	resolveAsyncToolCall,
+	toolDetachedConfig,
+} from './async-tools'
 import { withoutScreenshots } from './browser'
 import { contextBlockKey, contextBlockVersions, seededBlockProvider } from './context-blocks'
 import {
@@ -223,6 +233,7 @@ import { type ElicitationAnswer, ElicitationBroker } from './elicitation'
 import { geminiFileSlicingMiddleware } from './google-file-slicing'
 import { type GeminiLiveConnect, GeminiLiveSTT } from './google-live'
 import { kitesurfTool } from './kitesurf'
+import { mcpToolRefusalReason } from './mcp'
 import {
 	DELEGATE_TOOL_NAME,
 	type LiveSocketConnect,
@@ -242,6 +253,7 @@ import {
 	type StartRunInput,
 	WORKFLOW_BINDING,
 } from './workflows/member-runs'
+import { StepBoundaryFence, stepTurnKey } from './workflows/step-turns'
 import { eventInput } from './workflows/triggers'
 
 export type AgentUnavailableStatus = 'NOT_FOUND' | 'FORBIDDEN' | 'BAD_REQUEST' | 'CONFLICT'
@@ -856,6 +868,12 @@ export class HareChat extends VoiceThink<Env> {
 	#lastBudgetSnapshot: SubrequestBudgetSnapshot | null = null
 	/** DO SQLite vault holding full large tool outputs for `read_tool_output` across turns. */
 	readonly #toolVault = sqlToolOutputVault(this.sql.bind(this))
+	/** DO SQLite store for background (async) tool runs (`#706`). */
+	readonly #asyncTools = new AsyncToolStore(this.sql.bind(this))
+	/** Active in-memory abort controllers for running async tools, keyed by handleId. */
+	#asyncToolAborts = new Map<string, AbortController>()
+	/** Step-boundary fence preventing late async tool completions from racing workflow transitions. */
+	readonly #stepFence = new StepBoundaryFence()
 	/** Last BYOK resolution per model id, so the synchronous `getModel()` can fail closed. */
 	#byokCache = new Map<string, ByokLeg>()
 	/** Steps already charged, by `{turn}:{step}`, so the step gate does not count one twice. */
@@ -2482,6 +2500,7 @@ export class HareChat extends VoiceThink<Env> {
 		// onStart is the input gate: a throw here drops the frame or alarm that woke the agent, so the
 		// schedule reconcile reports its own failures instead of raising them.
 		await this.#reconcileSchedulesOnStart()
+		await this.#reconcileAsyncToolsOnStart()
 	}
 
 	/**
@@ -2948,6 +2967,7 @@ export class HareChat extends VoiceThink<Env> {
 				vault: this.#toolVault,
 				maxResultChars: () => (this.#loaded?.def ?? DEFAULTS).tools.maxResultChars,
 			}),
+			...this.#asyncControlTools(),
 			...createSkillTools({
 				db: () => createDb(this.env.DB),
 				owner: async () => {
@@ -3056,6 +3076,8 @@ export class HareChat extends VoiceThink<Env> {
 			cancel_reminder: def.tools.reminders,
 			search_history: def.tools.historySearch,
 			browser: def.tools.browser,
+			tool_status: def.tools.async.enabled,
+			tool_cancel: def.tools.async.enabled,
 		}
 		for (const name of WORKSPACE_TOOL_NAMES) enabledMap[name] = def.tools.workspace
 
@@ -3099,7 +3121,10 @@ export class HareChat extends VoiceThink<Env> {
 			if (mode === 'never') continue
 			const execute = found.execute
 			const needsApproval = mode === 'ask' ? true : found.needsApproval
-			if (name === READ_TOOL_OUTPUT_TOOL_NAME) {
+			if (
+				name === READ_TOOL_OUTPUT_TOOL_NAME ||
+				(ASYNC_TOOL_NAMES as readonly string[]).includes(name)
+			) {
 				capped[name] = {
 					...found,
 					...(needsApproval !== undefined && { needsApproval }),
@@ -3111,16 +3136,62 @@ export class HareChat extends VoiceThink<Env> {
 				...found,
 				...(needsApproval !== undefined && { needsApproval }),
 				execute: async (input: unknown, options: Parameters<typeof execute>[1]) => {
-					const targetName =
+					const isCallTool =
 						name === 'call_tool' &&
 						typeof (input as { name?: unknown } | undefined)?.name === 'string'
-							? (input as { name: string }).name
-							: name
+					const targetName = isCallTool ? (input as { name: string }).name : name
+					const targetInput = isCallTool ? (input as { input?: unknown }).input : input
+					const asyncDecision = resolveAsyncToolCall({
+						def,
+						toolName: targetName,
+						input: targetInput,
+					})
+					if (asyncDecision.async) {
+						const serverId = mcpMeta.get(targetName)?.serverId ?? null
+						if (serverId) {
+							const status = this.#mcpStatus(def).find((s) => s.name === serverId)
+							const refusal = mcpToolRefusalReason(status)
+							if (refusal) return { error: refusal }
+						}
+						const nextInput = isCallTool
+							? { ...(input as Record<string, unknown>), input: asyncDecision.cleanInput }
+							: asyncDecision.cleanInput
+						return this.#startAsyncToolRun({
+							def,
+							toolName: targetName,
+							toolCallId: options?.toolCallId ?? '',
+							serverId,
+							turnId: this.activeTurn?.requestId ?? null,
+							run: async (signal) => {
+								this.#consumeToolSubrequest({
+									toolName: targetName,
+									isMcp: mcpMeta.has(targetName),
+								})
+								const output: unknown = await execute(nextInput as never, {
+									...options,
+									abortSignal: signal,
+								})
+								if (isAsyncIterable(output)) return output
+								return persistAndCapToolResult({
+									output,
+									maxChars: max,
+									secrets: this.#runtimeSecrets(),
+									toolCallId: options?.toolCallId ?? '',
+									toolName: targetName,
+									turnId: this.activeTurn?.requestId ?? null,
+									vault: this.#toolVault,
+								}).output
+							},
+						})
+					}
+					const cleanCallInput = isCallTool
+						? { ...(input as Record<string, unknown>), input: asyncDecision.cleanInput }
+						: asyncDecision.cleanInput
 					this.#consumeToolSubrequest({
 						toolName: targetName,
 						isMcp: mcpMeta.has(targetName),
 					})
-					const output: unknown = await execute(input as never, options)
+					const output: unknown = await execute(cleanCallInput as never, options)
 					if (isAsyncIterable(output)) return output
 					return persistAndCapToolResult({
 						output,
@@ -3145,9 +3216,30 @@ export class HareChat extends VoiceThink<Env> {
 		const codeApproval = approvalOf(CODE_EXECUTION_TOOL_NAME)
 		const code = codeApproval === 'never' ? null : this.#codeExecution(def, origin)
 		if (code) {
+			const codeExecute = code.tool.execute
 			capped[CODE_EXECUTION_TOOL_NAME] = {
 				...code.tool,
 				...(codeApproval === 'ask' && { needsApproval: true }),
+				...(codeExecute && {
+					execute: async (input: unknown, options: Parameters<typeof codeExecute>[1]) => {
+						const asyncDecision = resolveAsyncToolCall({
+							def,
+							toolName: CODE_EXECUTION_TOOL_NAME,
+							input,
+						})
+						if (asyncDecision.async) {
+							return this.#startAsyncToolRun({
+								def,
+								toolName: CODE_EXECUTION_TOOL_NAME,
+								toolCallId: options?.toolCallId ?? '',
+								serverId: null,
+								turnId: this.activeTurn?.requestId ?? null,
+								run: () => codeExecute(asyncDecision.cleanInput, options),
+							})
+						}
+						return codeExecute(asyncDecision.cleanInput, options)
+					},
+				}),
 			}
 			active.push(CODE_EXECUTION_TOOL_NAME)
 		}
@@ -5101,10 +5193,331 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** For an isolated run's own instance: stops its turn, refuses any more, and returns all it spent. */
 	async stopIsolatedRun(): Promise<number> {
-		await this.ctx.storage.put(RUN_STOPPED_KEY, true)
-		for (const { submissionId } of await this.listSubmissions({ status: ['pending', 'running'] }))
-			await this.cancelSubmission(submissionId)
-		return this.#totalCost()
+		this.#stepFence.enter(this.name)
+		try {
+			await this.ctx.storage.put(RUN_STOPPED_KEY, true)
+			for (const { submissionId } of await this.listSubmissions({ status: ['pending', 'running'] }))
+				await this.cancelSubmission(submissionId)
+			for (const row of this.#asyncTools.list(this.session.sessionId)) {
+				if (row.status === 'running') {
+					await this.#cancelAsyncToolRun(row.handleId)
+				}
+			}
+			return this.#totalCost()
+		} finally {
+			this.#stepFence.leave(this.name)
+		}
+	}
+
+	#asyncControlTools(): ToolSet {
+		return {
+			tool_status: tool({
+				description:
+					'Check the status and result of a background tool run started earlier in this thread.',
+				inputSchema: z.object({
+					handleId: z
+						.string()
+						.min(1)
+						.describe('The handleId returned when the background tool started'),
+				}),
+				execute: async ({ handleId }) => {
+					const row = this.#asyncTools.get(handleId)
+					if (!row || row.threadId !== this.session.sessionId) {
+						return { found: false, error: `No background tool run found for "${handleId}".` }
+					}
+					const elapsedMs = (row.endedAt ?? Date.now()) - row.startedAt
+					return {
+						found: true,
+						handleId: row.handleId,
+						toolCallId: row.toolCallId,
+						toolName: row.toolName,
+						status: row.status,
+						startedAt: row.startedAt,
+						deadlineAt: row.deadlineAt,
+						elapsedMs,
+						...(row.endedAt !== null && row.endedAt !== undefined && { endedAt: row.endedAt }),
+						...(row.summary !== null && row.summary !== undefined && { summary: row.summary }),
+						...(row.error !== null && row.error !== undefined && { error: row.error }),
+					}
+				},
+			}),
+			tool_cancel: tool({
+				description: 'Cancel a running background tool by its handleId.',
+				inputSchema: z.object({
+					handleId: z.string().min(1).describe('The handleId of the background tool run to cancel'),
+				}),
+				execute: async ({ handleId }) => {
+					const row = this.#asyncTools.get(handleId)
+					if (!row || row.threadId !== this.session.sessionId) {
+						return {
+							handleId,
+							cancelled: false,
+							error: `No background tool run found for "${handleId}".`,
+						}
+					}
+					const cancelled = await this.#cancelAsyncToolRun(handleId)
+					return { handleId, status: cancelled ? 'cancelled' : row.status, cancelled }
+				},
+			}),
+		}
+	}
+
+	#summarizeAsyncToolOutput(output: unknown): string {
+		if (typeof output === 'string') return output
+		try {
+			return JSON.stringify(output, null, 2)
+		} catch {
+			return String(output)
+		}
+	}
+
+	async #startAsyncToolRun(options: {
+		def: AgentDefinition
+		toolName: string
+		toolCallId: string
+		serverId: string | null
+		turnId: string | null
+		run: (signal: AbortSignal) => Promise<unknown>
+	}): Promise<{ handleId: string; toolCallId: string; status: 'running' } | { error: string }> {
+		const threadId = this.session.sessionId
+		if (this.#asyncTools.countRunning(threadId) >= options.def.tools.async.maxConcurrent) {
+			return {
+				error: `Too many background tools running (max ${options.def.tools.async.maxConcurrent}). Wait for one to finish or cancel one with tool_cancel.`,
+			}
+		}
+		const handleId = `tool_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`
+		const startedAt = Date.now()
+		const config = toolDetachedConfig(options.def, options.toolName)
+		const deadlineAt = startedAt + config.maxBudgetMs
+		const schedule = await this.schedule<{ handleId: string }>(
+			new Date(deadlineAt),
+			'onAsyncToolDeadline',
+			{ handleId },
+		)
+		this.#asyncTools.insert({
+			handleId,
+			threadId,
+			toolCallId: options.toolCallId,
+			toolName: options.toolName,
+			serverId: options.serverId,
+			startedAt,
+			deadlineAt,
+			scheduleId: schedule.id,
+		})
+		const controller = new AbortController()
+		this.#asyncToolAborts.set(handleId, controller)
+		this.broadcast(
+			JSON.stringify(
+				makeAsyncToolEventFrame({
+					handleId,
+					threadId,
+					toolCallId: options.toolCallId,
+					toolName: options.toolName,
+					serverId: options.serverId,
+					status: 'running',
+					startedAt,
+					deadlineAt,
+				}),
+			),
+		)
+
+		const task = (async () => {
+			try {
+				const output = await options.run(controller.signal)
+				const endedAt = Date.now()
+				const summary = this.#summarizeAsyncToolOutput(output)
+				if (!this.#asyncTools.finish({ handleId, status: 'completed', endedAt, summary })) {
+					return
+				}
+				await this.cancelSchedule(schedule.id).catch(() => false)
+				this.broadcast(
+					JSON.stringify(
+						makeAsyncToolEventFrame({
+							handleId,
+							threadId,
+							toolCallId: options.toolCallId,
+							toolName: options.toolName,
+							serverId: options.serverId,
+							status: 'completed',
+							startedAt,
+							deadlineAt,
+							endedAt,
+							summary,
+						}),
+					),
+				)
+				await this.#deliverAsyncToolCompletion(
+					{ handleId, threadId, toolName: options.toolName },
+					{ status: 'completed', summary },
+				)
+			} catch (err) {
+				if (controller.signal.aborted) return
+				const endedAt = Date.now()
+				const error =
+					err instanceof Error ? err.message : typeof err === 'string' ? err : 'Unknown error'
+				if (!this.#asyncTools.finish({ handleId, status: 'failed', endedAt, error })) {
+					return
+				}
+				await this.cancelSchedule(schedule.id).catch(() => false)
+				this.broadcast(
+					JSON.stringify(
+						makeAsyncToolEventFrame({
+							handleId,
+							threadId,
+							toolCallId: options.toolCallId,
+							toolName: options.toolName,
+							serverId: options.serverId,
+							status: 'failed',
+							startedAt,
+							deadlineAt,
+							endedAt,
+							error,
+						}),
+					),
+				)
+				await this.#deliverAsyncToolCompletion(
+					{ handleId, threadId, toolName: options.toolName },
+					{ status: 'failed', error },
+				)
+			} finally {
+				this.#asyncToolAborts.delete(handleId)
+			}
+		})()
+
+		this.ctx.waitUntil(task)
+		return {
+			handleId,
+			toolCallId: options.toolCallId,
+			status: 'running',
+		}
+	}
+
+	/** Scheduled DO alarm callback enforcing `maxBudgetMs` on background tool runs even across hibernation. */
+	async onAsyncToolDeadline(payload: { handleId: string }) {
+		const row = this.#asyncTools.get(payload.handleId)
+		if (!row || row.status !== 'running') return
+		this.#asyncToolAborts.get(payload.handleId)?.abort('budget-exceeded')
+		this.#asyncToolAborts.delete(payload.handleId)
+		const endedAt = Date.now()
+		if (!this.#asyncTools.finish({ handleId: payload.handleId, status: 'timed_out', endedAt })) {
+			return
+		}
+		this.broadcast(
+			JSON.stringify(
+				makeAsyncToolEventFrame({
+					handleId: row.handleId,
+					threadId: row.threadId,
+					toolCallId: row.toolCallId,
+					toolName: row.toolName,
+					serverId: row.serverId,
+					status: 'timed_out',
+					startedAt: row.startedAt,
+					deadlineAt: row.deadlineAt,
+					endedAt,
+				}),
+			),
+		)
+		await this.#deliverAsyncToolCompletion(row, { status: 'timed_out' })
+	}
+
+	async #cancelAsyncToolRun(handleId: string): Promise<boolean> {
+		const row = this.#asyncTools.get(handleId)
+		if (!row || row.status !== 'running') return false
+		this.#asyncToolAborts.get(handleId)?.abort('cancelled')
+		this.#asyncToolAborts.delete(handleId)
+		const endedAt = Date.now()
+		if (!this.#asyncTools.finish({ handleId, status: 'cancelled', endedAt })) return false
+		if (row.scheduleId) {
+			await this.cancelSchedule(row.scheduleId).catch(() => false)
+		}
+		this.broadcast(
+			JSON.stringify(
+				makeAsyncToolEventFrame({
+					handleId: row.handleId,
+					threadId: row.threadId,
+					toolCallId: row.toolCallId,
+					toolName: row.toolName,
+					serverId: row.serverId,
+					status: 'cancelled',
+					startedAt: row.startedAt,
+					deadlineAt: row.deadlineAt,
+					endedAt,
+				}),
+			),
+		)
+		return true
+	}
+
+	async #deliverAsyncToolCompletion(
+		run: { handleId: string; threadId: string; toolName: string },
+		result: {
+			status: Exclude<AsyncToolRunStatus, 'running'>
+			summary?: string | null
+			error?: string | null
+		},
+	) {
+		const text = formatAsyncToolCompletion(run, result)
+		if (!text) return
+		// Isolated workflow step turns must never start a post-step turn after stopping or settling.
+		if (this.#isIsolatedRun()) {
+			if (await this.ctx.storage.get(RUN_STOPPED_KEY)) return
+			const pending = await this.harness.session().pending()
+			if (!pending.some((op) => op.status === 'running')) return
+		}
+		if (this.#stepFence.isFenced) {
+			this.#asyncTools.queueDelivery(run.handleId, text)
+			return
+		}
+		await this.#submitAsyncToolCompletion(run.handleId, text)
+	}
+
+	async #submitAsyncToolCompletion(handleId: string, text: string) {
+		await this.#stepFence.runBehindFence(async () => {
+			const session = this.harness.session()
+			for (const op of await session.pending()) {
+				if (op.status === 'running') await session.wait(op.operationId)
+			}
+			await this.submitMessages(
+				[
+					{
+						id: crypto.randomUUID(),
+						role: 'user',
+						parts: [{ type: 'text', text }],
+					},
+				],
+				{
+					idempotencyKey: `async-tool-finish:${handleId}`,
+					metadata: {
+						source: 'async-tool',
+						handleId,
+					},
+				},
+			)
+			this.#asyncTools.clearPendingDelivery(handleId)
+		})
+	}
+
+	async #flushPendingAsyncToolDeliveries() {
+		if (this.#stepFence.isFenced) return
+		for (const item of this.#asyncTools.listPendingDeliveries(this.session.sessionId)) {
+			await this.#submitAsyncToolCompletion(item.handleId, item.text).catch((err: unknown) =>
+				console.error('Delivering fenced async tool completion failed', err),
+			)
+		}
+	}
+
+	async #reconcileAsyncToolsOnStart() {
+		try {
+			const now = Date.now()
+			for (const row of this.#asyncTools.list(this.session.sessionId)) {
+				if (row.status === 'running' && row.deadlineAt <= now) {
+					await this.onAsyncToolDeadline({ handleId: row.handleId })
+				}
+			}
+			await this.#flushPendingAsyncToolDeliveries()
+		} catch (error) {
+			console.error('Reconciling async tools on start failed', error)
+		}
 	}
 
 	// Chat file attachments stored in this DO's SQLite workspace (`/workspace/uploads/...`).
@@ -5373,19 +5786,47 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	async beginWorkflowStep(input: Parameters<MemberWorkflowRuns['begin']>[0]) {
-		return this.#workflowRuns.begin(input)
+		const key = stepTurnKey(input.runId, input.stepId)
+		this.#stepFence.enter(key)
+		try {
+			return this.#workflowRuns.begin(input)
+		} finally {
+			this.#stepFence.leave(key)
+			void this.#flushPendingAsyncToolDeliveries()
+		}
 	}
 
 	async completeWorkflowStep(input: Parameters<MemberWorkflowRuns['complete']>[0]) {
-		this.#workflowRuns.complete(input)
+		const key = stepTurnKey(input.runId, input.stepId)
+		this.#stepFence.enter(key)
+		try {
+			this.#workflowRuns.complete(input)
+		} finally {
+			this.#stepFence.leave(key)
+			void this.#flushPendingAsyncToolDeliveries()
+		}
 	}
 
 	async skipWorkflowStep(input: Parameters<MemberWorkflowRuns['skip']>[0]) {
-		this.#workflowRuns.skip(input)
+		const key = stepTurnKey(input.runId, input.stepId)
+		this.#stepFence.enter(key)
+		try {
+			this.#workflowRuns.skip(input)
+		} finally {
+			this.#stepFence.leave(key)
+			void this.#flushPendingAsyncToolDeliveries()
+		}
 	}
 
 	async failWorkflowStep(input: Parameters<MemberWorkflowRuns['fail']>[0]) {
-		return this.#workflowRuns.fail(input)
+		const key = stepTurnKey(input.runId, input.stepId)
+		this.#stepFence.enter(key)
+		try {
+			return await this.#workflowRuns.fail(input)
+		} finally {
+			this.#stepFence.leave(key)
+			void this.#flushPendingAsyncToolDeliveries()
+		}
 	}
 
 	async closeWorkflowApproval(input: Parameters<MemberWorkflowRuns['closeApproval']>[0]) {
@@ -5527,12 +5968,31 @@ export class HareChat extends VoiceThink<Env> {
 		return this.#mcpStatus(def).find((s) => s.name === name) ?? status
 	}
 
+	/** Lists persisted background tool runs for this thread. */
+	@callable()
+	async listAsyncTools(limit = 50): Promise<AsyncToolRunInfo[]> {
+		return this.#asyncTools.list(this.session.sessionId, limit)
+	}
+
+	/** Cancels a running background tool run for this thread. */
+	@callable()
+	async cancelAsyncTool(handleId: string): Promise<{ handleId: string; cancelled: boolean }> {
+		const row = this.#asyncTools.get(handleId)
+		if (!row || row.threadId !== this.session.sessionId) {
+			return { handleId, cancelled: false }
+		}
+		return { handleId, cancelled: await this.#cancelAsyncToolRun(handleId) }
+	}
+
 	/** Disconnects one of the definition's MCP servers for this member without removing it. */
 	@callable()
 	async disconnectMcpServer(name: string): Promise<McpServerStatus> {
 		const { def } = await this.#load()
 		const entry = def.mcp.servers.find((s) => s.name === name)
 		if (!entry) throw new Error(`No MCP server named ${name}`)
+		for (const row of this.#asyncTools.listRunningByServer(name)) {
+			await this.#cancelAsyncToolRun(row.handleId)
+		}
 		if (this.getMcpServers().servers[name]) {
 			await this.removeMcpServer(name).catch((error: unknown) =>
 				console.error(`MCP server ${name} did not disconnect`, error),
@@ -5563,6 +6023,9 @@ export class HareChat extends VoiceThink<Env> {
 		const { def, row } = await this.#load()
 		const entry = def.mcp.servers.find((s) => s.name === name)
 		if (!entry) throw new Error(`No MCP server named ${name}`)
+		for (const asyncRow of this.#asyncTools.listRunningByServer(name)) {
+			await this.#cancelAsyncToolRun(asyncRow.handleId)
+		}
 		if (this.getMcpServers().servers[name]) {
 			await this.removeMcpServer(name).catch((error: unknown) =>
 				console.error(`MCP server ${name} sign-out failed`, error),
@@ -5727,7 +6190,7 @@ function parseVoiceControl(raw: string): { type: string; text?: unknown } | null
 			parsed !== null &&
 			!Array.isArray(parsed) &&
 			'type' in parsed &&
-			typeof (parsed as { type: unknown }).type === 'string'
+			typeof parsed.type === 'string'
 		) {
 			return parsed as { type: string; text?: unknown }
 		}

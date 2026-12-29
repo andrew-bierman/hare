@@ -1,8 +1,28 @@
 // Internal Workers RPC handler for `HareAgents.getMcpConnections` (unreachable over HTTP).
 import { createDb, loadAgentTurn } from '@hare/data'
 import { connectInstanceName } from '@hare/data/connect'
-import type { McpServerConnection } from '@hare/definition'
+import type { McpServerConnection, McpServerStatus } from '@hare/definition'
 import { z } from 'zod'
+
+/**
+ * Checks `#707` `disabled` and `authState` / `state` before spawning a background MCP tool run.
+ * Returns null when the server is callable, or a human-readable refusal reason otherwise.
+ */
+export function mcpToolRefusalReason(status: McpServerStatus | undefined): string | null {
+	if (!status) return 'MCP server is not configured.'
+	if (status.disabled) return `MCP server "${status.name}" is disabled.`
+	if (status.authState === 'authenticating' || status.authState === 'expired') {
+		return `MCP server "${status.name}" requires authentication (${status.authState}).`
+	}
+	if (
+		status.state === 'authenticating' ||
+		status.state === 'failed' ||
+		status.state === 'rejected'
+	) {
+		return `MCP server "${status.name}" is not connected (${status.state}).`
+	}
+	return null
+}
 
 const InternalInput = z.object({
 	orgId: z.string().min(1),

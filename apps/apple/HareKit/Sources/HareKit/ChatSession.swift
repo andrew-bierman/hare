@@ -32,6 +32,8 @@ public final class ChatSession {
 	public private(set) var queuedIDs: Set<String> = []
 	/// Sub-agent runs under this thread's tool calls (`agent-tool-event`), live while this socket is open.
 	public private(set) var subAgents = SubAgentRuns()
+	/// Background (async) tool runs under this thread's tool calls (`hare_async_tool_event`).
+	public private(set) var asyncTools = AsyncToolRuns()
 	/// The reply streaming now, as the chunks so far describe it.
 	public private(set) var streaming: UIMessage?
 	/// The last turn's error, until the next send or retry.
@@ -461,6 +463,19 @@ public final class ChatSession {
 		}
 	}
 
+	/// Cancels a running background tool (`cancelAsyncTool` RPC).
+	public func cancelAsyncTool(handleId: String) async throws {
+		_ = try await call("cancelAsyncTool", [.string(handleId)])
+	}
+
+	/// Loads persisted background tool runs for this thread (`listAsyncTools` RPC).
+	public func loadAsyncTools() async {
+		guard let result = try? await call("listAsyncTools", [.number(50)]),
+			  let rows = result.array
+		else { return }
+		asyncTools.replaceAll(rows.compactMap { try? Self.decode(AsyncToolRun.self, from: $0) })
+	}
+
 	/// Answers a tool call waiting in `approval-requested`. Approving runs the tool and the agent continues
 	/// the turn; denying tells the model the member said no. False when the answer could not be sent.
 	public func answerApproval(_ tool: UIPart.ToolPart, approved: Bool) async -> Bool {
@@ -730,6 +745,7 @@ public final class ChatSession {
 			queuedIDs = Set(frame["queuedMessageIds"]?.array?.compactMap(\.string) ?? [])
 			reconcileAfterThreadSync()
 			if !isBusy { Task { await loadTimes() } }
+			Task { await loadAsyncTools() }
 		case "cf_agent_use_chat_response":
 			guard let id = frame["id"]?.string else { return }
 			handleResponse(id: id, frame: frame)
@@ -742,6 +758,8 @@ public final class ChatSession {
 			}
 		case "agent-tool-event":
 			subAgents.apply(frame)
+		case "hare_async_tool_event":
+			asyncTools.apply(frame)
 		case "cf_agent_message_updated":
 			// The agent changed a stored message in place, such as a tool part after an approval.
 			guard let raw = frame["message"], let updated = try? Self.decode(UIMessage.self, from: raw) else { return }

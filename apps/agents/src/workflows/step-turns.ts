@@ -8,6 +8,40 @@ import type { RunOwner } from './store'
 export const stepTurnKey = (runId: string, stepId: string) => `workflow:${runId}:${stepId}`
 
 /**
+ * Step-boundary fence for background tool completions (`#706`).
+ * Holds late-arriving detached tool completion deliveries while a workflow step is transitioning
+ * so they never race or corrupt a step boundary.
+ */
+export class StepBoundaryFence {
+	readonly #active = new Set<string>()
+	readonly #waiters: Array<() => void> = []
+
+	enter(stepKey: string) {
+		this.#active.add(stepKey)
+	}
+
+	leave(stepKey: string) {
+		this.#active.delete(stepKey)
+		if (this.#active.size === 0) {
+			while (this.#waiters.length > 0) {
+				this.#waiters.shift()?.()
+			}
+		}
+	}
+
+	get isFenced(): boolean {
+		return this.#active.size > 0
+	}
+
+	async runBehindFence<T>(fn: () => Promise<T>): Promise<T> {
+		if (this.#active.size > 0) {
+			await new Promise<void>((resolve) => this.#waiters.push(resolve))
+		}
+		return fn()
+	}
+}
+
+/**
  * Stops the step's turn if it is still going, keeps the key from starting another, and returns everything
  * the step spent. Zero for an agent outside the organization, whose instances are never touched.
  */
