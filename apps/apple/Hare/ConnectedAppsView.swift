@@ -9,6 +9,32 @@ import SwiftUI
 struct ConnectedAppsView: View {
 	let session: ChatSession
 	@Environment(\.dismiss) private var dismiss
+
+	var body: some View {
+		NavigationStack {
+			ConnectedAppsListContent(session: session)
+				.navigationTitle("MCP Apps")
+				#if os(iOS)
+					.navigationBarTitleDisplayMode(.inline)
+				#endif
+				.toolbar {
+					ToolbarItem(placement: .confirmationAction) {
+						Button("Done") { dismiss() }
+					}
+				}
+				// Lone dismissal button in a sheet: horizontal chrome costs less width than a vertical bar.
+				.duoDisablesVerticalToolbar()
+		}
+		#if os(macOS)
+			// A list has no height of its own in a Mac sheet.
+			.frame(minWidth: 420, minHeight: 320)
+		#endif
+	}
+}
+
+/// Shared MCP server list used by both `ConnectedAppsView` and `ChatContextSheet`.
+struct ConnectedAppsListContent: View {
+	let session: ChatSession
 	@Environment(\.openURL) private var openURL
 	@State private var busyServer: String?
 	/// Why the last restart, retry or connect failed.
@@ -89,25 +115,10 @@ struct ConnectedAppsView: View {
 					)
 				}
 			}
-			.navigationTitle("MCP Apps")
-			#if os(iOS)
-				.navigationBarTitleDisplayMode(.inline)
-			#endif
-			.toolbar {
-				ToolbarItem(placement: .confirmationAction) {
-					Button("Done") { dismiss() }
-				}
-			}
-			// Lone dismissal button in a sheet: horizontal chrome costs less width than a vertical bar.
-			.duoDisablesVerticalToolbar()
 		}
 		.task {
 			await session.refreshSubAgentMcpServers()
 		}
-		#if os(macOS)
-			// A list has no height of its own in a Mac sheet.
-			.frame(minWidth: 420, minHeight: 320)
-		#endif
 	}
 
 	private func connections(for agent: SubAgentMcpStatus) -> [SubAgentConnection] {
