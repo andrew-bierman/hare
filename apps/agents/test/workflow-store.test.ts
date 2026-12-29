@@ -1,0 +1,345 @@
+import { describe, expect, it } from 'vitest'
+import { type RunRow, type Sql, type StepRow, WorkflowRunStore } from '../src/workflows/store'
+
+function createFakeWorkflowSql() {
+	const runs = new Map<string, Record<string, string | number | null>>()
+	const steps = new Map<string, Record<string, string | number | null>>()
+	let rowSeq = 0
+
+	const sql: Sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+		const q = strings.join('?')
+		if (q.includes('CREATE TABLE')) return []
+
+		if (q.includes('INSERT INTO hare_workflow_runs')) {
+			const [
+				run_id,
+				org_id,
+				agent_id,
+				user_id,
+				workflow,
+				trigger_kind,
+				input,
+				idempotency_key,
+				created_at,
+				checked_at,
+			] = values as [
+				string,
+				string,
+				string,
+				string,
+				string,
+				string,
+				string,
+				string | null,
+				number,
+				number,
+			]
+			runs.set(run_id, {
+				rowid: ++rowSeq,
+				run_id,
+				org_id,
+				agent_id,
+				user_id,
+				workflow,
+				trigger_kind,
+				input,
+				idempotency_key,
+				status: 'queued',
+				error: null,
+				created_at,
+				ended_at: null,
+				checked_at,
+			})
+			return []
+		}
+
+		if (q.includes('INSERT INTO hare_workflow_steps')) {
+			const [run_id, step_id, position, type, agent_id] = values as [
+				string,
+				string,
+				number,
+				string,
+				string | null,
+			]
+			steps.set(`${run_id}:${step_id}`, {
+				run_id,
+				step_id,
+				position,
+				type,
+				agent_id,
+				status: 'pending',
+				text: null,
+				output_json: null,
+				error: null,
+				cost_micro_usd: 0,
+				started_at: null,
+				ended_at: null,
+				event_pending: 0,
+			})
+			return []
+		}
+
+		if (q.includes('FROM hare_workflow_runs WHERE run_id =')) {
+			const r = runs.get(values[0] as string)
+			return r ? [r] : []
+		}
+
+		if (q.includes('FROM hare_workflow_runs WHERE idempotency_key =')) {
+			return [...runs.values()].filter((r) => r.idempotency_key === values[0])
+		}
+
+		if (q.includes('FROM hare_workflow_runs WHERE ended_at IS NULL')) {
+			return [...runs.values()].filter((r) => r.ended_at === null)
+		}
+
+		if (q.includes('FROM hare_workflow_runs WHERE ended_at IS NOT NULL')) {
+			const offset = values[0] as number
+			return [...runs.values()]
+				.filter((r) => r.ended_at !== null)
+				.sort(
+					(a, b) =>
+						(b.created_at as number) - (a.created_at as number) ||
+						(b.rowid as number) - (a.rowid as number),
+				)
+				.slice(offset)
+				.map((r) => ({ run_id: r.run_id }))
+		}
+
+		if (q.includes('FROM hare_workflow_runs ORDER BY created_at DESC')) {
+			const limit = values[0] as number
+			return [...runs.values()]
+				.sort(
+					(a, b) =>
+						(b.created_at as number) - (a.created_at as number) ||
+						(b.rowid as number) - (a.rowid as number),
+				)
+				.slice(0, limit)
+		}
+
+		if (q.includes('FROM hare_workflow_steps WHERE run_id =')) {
+			return [...steps.values()]
+				.filter((s) => s.run_id === values[0])
+				.sort((a, b) => (a.position as number) - (b.position as number))
+				.map((s): StepRow => ({
+					stepId: s.step_id as string,
+					type: s.type as StepRow['type'],
+					agentId: s.agent_id as string | null,
+					status: s.status as StepRow['status'],
+					text: s.text as string | null,
+					outputJson: s.output_json as string | null,
+					error: s.error as string | null,
+					costMicroUsd: s.cost_micro_usd as number,
+					startedAt: s.started_at as number | null,
+					endedAt: s.ended_at as number | null,
+					eventPending: s.event_pending as number,
+				}))
+		}
+
+		if (q.includes('UPDATE hare_workflow_steps SET status =') && q.includes("status = 'pending'")) {
+			const [status, text, started_at, run_id, step_id] = values as [
+				string,
+				string | null,
+				number,
+				string,
+				string,
+			]
+			const s = steps.get(`${run_id}:${step_id}`)
+			if (s && s.status === 'pending') {
+				s.status = status
+				s.text = text
+				s.started_at = started_at
+			}
+			return []
+		}
+
+		if (q.includes("UPDATE hare_workflow_runs SET status = 'running'")) {
+			const [checked_at, run_id] = values as [number, string]
+			const r = runs.get(run_id)
+			if (r && r.ended_at === null) {
+				r.status = 'running'
+				r.checked_at = checked_at
+			}
+			return []
+		}
+
+		if (q.includes('UPDATE hare_workflow_steps SET status =') && q.includes('RETURNING step_id')) {
+			const [status, text, output_json, error, cost, ended_at, event_pending, run_id, step_id] =
+				values as [
+					string,
+					string | null,
+					string | null,
+					string | null,
+					number,
+					number,
+					number,
+					string,
+					string,
+				]
+			const r = runs.get(run_id)
+			const s = steps.get(`${run_id}:${step_id}`)
+			if (!r || r.ended_at !== null || !s || s.ended_at !== null) return []
+			s.status = status
+			s.text = text
+			s.output_json = output_json
+			s.error = error
+			s.cost_micro_usd = Math.max(s.cost_micro_usd as number, cost)
+			s.ended_at = ended_at
+			s.event_pending = event_pending
+			return [{ step_id }]
+		}
+
+		if (q.includes('SET cost_micro_usd = MAX')) {
+			const [cost, run_id, step_id] = values as [number, string, string]
+			const s = steps.get(`${run_id}:${step_id}`)
+			if (s) s.cost_micro_usd = Math.max(s.cost_micro_usd as number, cost)
+			return []
+		}
+
+		if (q.includes('SET event_pending = 0') && q.includes('step_id =')) {
+			const [run_id, step_id] = values as [string, string]
+			const s = steps.get(`${run_id}:${step_id}`)
+			if (s) s.event_pending = 0
+			return []
+		}
+
+		if (q.includes('UPDATE hare_workflow_runs SET status =') && q.includes('RETURNING run_id')) {
+			const [status, error, ended_at, releaseFlag, run_id] = values as [
+				string,
+				string | null,
+				number,
+				number,
+				string,
+			]
+			const r = runs.get(run_id)
+			if (!r || r.ended_at !== null) return []
+			r.status = status
+			r.error = error
+			r.ended_at = ended_at
+			if (releaseFlag === 1) r.idempotency_key = null
+			return [{ run_id }]
+		}
+
+		if (q.includes("UPDATE hare_workflow_steps SET status = 'cancelled'")) {
+			const [ended_at, run_id] = values as [number, string]
+			for (const s of steps.values()) {
+				if (s.run_id === run_id && s.ended_at === null) {
+					s.status = 'cancelled'
+					s.ended_at = ended_at
+					s.event_pending = 0
+				}
+			}
+			return []
+		}
+
+		if (q.includes('DELETE FROM hare_workflow_steps WHERE run_id =')) {
+			const run_id = values[0] as string
+			for (const [k, s] of steps.entries()) {
+				if (s.run_id === run_id) steps.delete(k)
+			}
+			return []
+		}
+
+		if (q.includes('DELETE FROM hare_workflow_runs WHERE run_id =')) {
+			runs.delete(values[0] as string)
+			return []
+		}
+
+		return []
+	}) as Sql
+
+	return { store: new WorkflowRunStore(sql) }
+}
+
+describe('WorkflowRunStore', () => {
+	it('tracks lifecycle from queued -> waiting -> completed and enforces monotonic transitions', () => {
+		const { store } = createFakeWorkflowSql()
+		const owner = { orgId: 'org_1', agentId: 'agent_1', userId: 'user_1' }
+		store.insert({
+			runId: 'run_1',
+			owner,
+			workflow: 'triage',
+			trigger: 'api',
+			input: 'hello',
+			idempotencyKey: 'idem_1',
+			steps: [
+				{ id: 's1', type: 'agent', prompt: 'Go' },
+				{ id: 's2', type: 'approval', message: 'Approve?' },
+			],
+		})
+
+		const inserted = store.run('run_1') as RunRow
+		expect(inserted.status).toBe('queued')
+		expect(store.runByKey('idem_1')?.runId).toBe('run_1')
+
+		store.begin({ runId: 'run_1', stepId: 's2', status: 'waiting', text: 'Need approval' })
+		expect(store.summary(store.run('run_1') as RunRow).status).toBe('waiting')
+
+		expect(
+			store.endStep({
+				runId: 'run_1',
+				stepId: 's1',
+				end: { status: 'completed', outputJson: '{"ok":true}', costMicroUsd: 50 },
+			}),
+		).toBe(true)
+		expect(
+			store.endStep({
+				runId: 'run_1',
+				stepId: 's1',
+				end: { status: 'failed', error: 'late error', costMicroUsd: 10 },
+			}),
+		).toBe(false)
+		store.raiseStepCost({ runId: 'run_1', stepId: 's1', costMicroUsd: 120 })
+		expect(store.step('run_1', 's1')?.costMicroUsd).toBe(120)
+
+		expect(store.endRun({ runId: 'run_1', status: 'completed' })).toBe(true)
+		expect(store.endRun({ runId: 'run_1', status: 'failed' })).toBe(false)
+		expect(store.step('run_1', 's2')?.status).toBe('cancelled')
+		expect(store.summary(store.run('run_1') as RunRow).costMicroUsd).toBe(120)
+	})
+
+	it('releases idempotency key when requested and safely parses malformed step outputJson in view()', () => {
+		const { store } = createFakeWorkflowSql()
+		const owner = { orgId: 'org_1', agentId: 'agent_1', userId: 'user_1' }
+		store.insert({
+			runId: 'run_bad_json',
+			owner,
+			workflow: 'triage',
+			trigger: 'api',
+			input: 'hi',
+			idempotencyKey: 'idem_release',
+			steps: [{ id: 's1', type: 'agent', prompt: 'Go' }],
+		})
+
+		store.endStep({
+			runId: 'run_bad_json',
+			stepId: 's1',
+			end: { status: 'completed', outputJson: '{not-valid-json' },
+		})
+		const view = store.view(store.run('run_bad_json') as RunRow)
+		expect(view.steps[0]?.output).toBeNull()
+
+		expect(store.endRun({ runId: 'run_bad_json', status: 'failed', releaseKey: true })).toBe(true)
+		expect(store.runByKey('idem_release')).toBeUndefined()
+	})
+
+	it('prunes finished runs past 100 while keeping active runs', () => {
+		const { store } = createFakeWorkflowSql()
+		const owner = { orgId: 'org_1', agentId: 'agent_1', userId: 'user_1' }
+		for (let i = 0; i < 103; i++) {
+			const runId = `run_${i}`
+			store.insert({
+				runId,
+				owner,
+				workflow: 'triage',
+				trigger: 'api',
+				input: 'x',
+				idempotencyKey: null,
+				steps: [{ id: 's1', type: 'agent', prompt: 'Go' }],
+			})
+			if (i < 102) store.endRun({ runId, status: 'completed' })
+		}
+		const pruned = store.prune()
+		expect(pruned).toHaveLength(2)
+		expect(store.active().map((r) => r.runId)).toEqual(['run_102'])
+	})
+})
