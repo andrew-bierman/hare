@@ -133,42 +133,55 @@ struct SubAgentRow: View {
 	let run: SubAgentRun
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 6) {
-			HStack(spacing: 8) {
-				Label {
-					Text(run.name)
-						.font(.subheadline.weight(.medium))
-				} icon: {
-					if run.status == .running {
-						ProgressView().controlSize(.small)
-					} else {
-						Image(systemName: icon)
-					}
+		VStack(alignment: .leading, spacing: HareSpacing.xs) {
+			HStack(spacing: HareSpacing.sm) {
+				if run.status == .running {
+					ProgressView().controlSize(.small)
+				} else {
+					Image(systemName: icon)
+						.foregroundStyle(badgeTone.foregroundColor)
+						.accessibilityHidden(true)
 				}
-				Spacer(minLength: 8)
-				StatusBadge(text: statusText, tint: statusTint)
+				Text(run.name)
+					.font(HareTypography.subheadline.weight(.medium))
+					.lineLimit(1)
+				Spacer(minLength: HareSpacing.xs)
+				HareBadge(statusText, tone: badgeTone)
 			}
+			.accessibilityElement(children: .combine)
+			.accessibilityLabel("\(run.name), \(statusText)")
 			if run.status == .running {
 				if let progress = run.progress {
 					if let fraction = progress.fraction {
 						ProgressView(progress.text, value: fraction)
 					} else {
-						Text(progress.text).font(.caption).foregroundStyle(.secondary)
+						Text(progress.text)
+							.font(HareTypography.caption)
+							.foregroundStyle(.secondary)
 					}
 				}
 				if !run.text.isEmpty {
-					Text(run.text).font(.callout).foregroundStyle(.secondary).lineLimit(4)
+					Text(run.text)
+						.font(HareTypography.callout)
+						.foregroundStyle(.secondary)
+						.lineLimit(4)
 				}
 			}
 			if let error = run.error {
-				Text(error).font(.callout).foregroundStyle(.red)
+				HareInlineErrorView(error)
 			}
 			if run.status == .completed, let summary = run.summary {
-				Text(summary).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+				Text(summary)
+					.font(HareTypography.callout)
+					.foregroundStyle(.secondary)
+					.textSelection(.enabled)
 			}
 		}
-		.padding(8)
-		.background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+		.padding(HareSpacing.sm)
+		.background(
+			HareColors.secondaryBackground.opacity(0.65),
+			in: RoundedRectangle(cornerRadius: HareRadius.sm, style: .continuous)
+		)
 	}
 
 	private var statusText: String {
@@ -182,12 +195,12 @@ struct SubAgentRow: View {
 		return run.reason.map { "\(status) (\($0))" } ?? status
 	}
 
-	private var statusTint: Color {
+	private var badgeTone: HareBadgeTone {
 		switch run.status {
-		case .running: .blue
-		case .completed: .green
-		case .error, .interrupted: .red
-		case .aborted: .orange
+		case .running: .info
+		case .completed: .success
+		case .error, .interrupted: .danger
+		case .aborted: .warning
 		}
 	}
 
