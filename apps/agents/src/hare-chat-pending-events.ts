@@ -1,0 +1,85 @@
+export type SqlExec = <T = Record<string, unknown>>(
+	strings: TemplateStringsArray,
+	...values: (string | number | boolean | null)[]
+) => T[]
+
+export interface PendingEventMetadata {
+	origin: 'event'
+	webhookId: string
+	receivedAt: number
+}
+
+export interface PendingEventItem {
+	webhookId: string
+	prompt: string
+	metadata: PendingEventMetadata
+}
+
+/**
+ * Durable Object SQLite store for webhook events held during an active voice call (`hare_pending_events`).
+ */
+export class HarePendingEventStore {
+	readonly #sql: SqlExec
+	#ready = false
+
+	constructor(sql: SqlExec) {
+		this.#sql = sql
+	}
+
+	ensureTable() {
+		if (this.#ready) return
+		this.#sql`CREATE TABLE IF NOT EXISTS hare_pending_events (
+			webhook_id TEXT PRIMARY KEY,
+			prompt TEXT NOT NULL,
+			metadata TEXT NOT NULL,
+			received_at INTEGER NOT NULL)`
+		this.#ready = true
+	}
+
+	hold(event: PendingEventItem & { receivedAt: number }) {
+		this.ensureTable()
+		this.#sql`INSERT OR IGNORE INTO hare_pending_events (webhook_id, prompt, metadata, received_at)
+			VALUES (${event.webhookId}, ${event.prompt}, ${JSON.stringify(event.metadata)}, ${event.receivedAt})`
+	}
+
+	async flush(options: {
+		hasActiveCall: () => boolean
+		submit: (event: PendingEventItem) => Promise<void>
+		isUnavailable: (error: unknown) => boolean
+	}) {
+		if (options.hasActiveCall()) return
+		this.ensureTable()
+		const rows = this.#sql<{
+			webhookId: string
+			prompt: string
+			metadata: string
+			receivedAt: number
+		}>`SELECT webhook_id AS webhookId, prompt, metadata, received_at AS receivedAt
+			FROM hare_pending_events ORDER BY received_at ASC`
+		for (const row of rows) {
+			if (options.hasActiveCall()) return
+			let metadata: PendingEventMetadata
+			try {
+				metadata = JSON.parse(row.metadata) as PendingEventMetadata
+			} catch {
+				metadata = { origin: 'event', webhookId: row.webhookId, receivedAt: row.receivedAt }
+			}
+			try {
+				await options.submit({
+					webhookId: row.webhookId,
+					prompt: row.prompt,
+					metadata,
+				})
+				this.#sql`DELETE FROM hare_pending_events WHERE webhook_id = ${row.webhookId}`
+			} catch (error) {
+				if (options.isUnavailable(error)) {
+					const message = error instanceof Error ? error.message : String(error)
+					console.warn(`Held webhook event ${row.webhookId} not run: ${message}`)
+					this.#sql`DELETE FROM hare_pending_events WHERE webhook_id = ${row.webhookId}`
+					continue
+				}
+				throw error
+			}
+		}
+	}
+}
