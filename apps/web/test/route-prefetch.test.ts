@@ -59,20 +59,15 @@ describe('prefetchOnClient', () => {
 		})
 	})
 
-	it('refreshes stale data without waiting for it', async () => {
-		let answer: (value: string) => void = () => {}
-		const query = greeting(
-			() =>
-				new Promise<string>((resolve) => {
-					answer = resolve
-				}),
-		)
+	it('leaves stale data for the page to refresh', async () => {
+		const queryFn = vi.fn(async () => 'new')
+		const query = greeting(queryFn)
 		queryClient.setQueryData(query.queryKey, 'old', { updatedAt: 1 })
 		await prefetchOnClient({ queryClient, query, isServer: false })
+		// A page that opened during a prefetch would share its one attempt, which is not retried.
+		expect(queryFn).not.toHaveBeenCalled()
 		expect(queryClient.getQueryData(query.queryKey)).toBe('old')
-		expect(queryClient.getQueryState(query.queryKey)?.fetchStatus).toBe('fetching')
-		answer('new')
-		await vi.waitFor(() => expect(queryClient.getQueryData(query.queryKey)).toBe('new'))
+		expect(queryClient.getQueryState(query.queryKey)?.fetchStatus).toBe('idle')
 	})
 
 	it('resolves at once while offline', async () => {
