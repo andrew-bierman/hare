@@ -54,7 +54,8 @@ describe('renderTemplate', () => {
 	})
 
 	it('should leave braces that are not a reference alone', () => {
-		const template = 'Use {{name}}, {{}}, {{steps.a.text.x}} and {"a":{"b":1}}'
+		const template =
+			'Use {{name}}, {{}}, {{steps.a.text.x}}, {{steps.a.output.}}, {{steps.a.output.items..0}} and {"a":{"b":1}}'
 		expect(render({ template, steps: { a: { text: 'x', output } } })).toBe(template)
 	})
 
