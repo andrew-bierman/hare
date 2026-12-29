@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Lists an agent's saved DAG workflows and recent runs, starts new runs, cancels active runs,
@@ -34,15 +35,11 @@ struct WorkflowsSheet: View {
 								} else {
 									ForEach(Array(workflow.steps.enumerated()), id: \.element.id) { index, step in
 										VStack(alignment: .leading, spacing: 4) {
-											HStack(spacing: 6) {
+											HStack(spacing: HareSpacing.xs) {
 												Text("\(index + 1). \(step.id)")
-													.font(.subheadline.weight(.medium))
-												Text(step.type)
-													.font(.caption2)
-													.padding(.horizontal, 6)
-													.padding(.vertical, 2)
-													.background(.quaternary, in: Capsule())
-												Spacer(minLength: 4)
+													.font(HareTypography.subheadline.weight(.medium))
+												HareBadge(step.type, tone: .neutral)
+												Spacer(minLength: HareSpacing.xs)
 												if let next = step.next {
 													Text("→ \(next)")
 														.font(.caption)
@@ -99,9 +96,7 @@ struct WorkflowsSheet: View {
 
 				if let loadError {
 					Section {
-						Label(loadError, systemImage: "exclamationmark.triangle")
-							.foregroundStyle(.red)
-						Button("Try Again", systemImage: "arrow.clockwise") {
+						HareInlineErrorView(loadError) {
 							Task { await load() }
 						}
 					}
@@ -225,8 +220,8 @@ private struct WorkflowRunSummaryRow: View {
 				Text(run.workflow)
 					.font(.body.weight(.medium))
 					.lineLimit(1)
-				Spacer(minLength: 8)
-				WorkflowStatusBadge(label: run.status.displayLabel, tone: statusTone(for: run.status))
+				Spacer(minLength: HareSpacing.sm)
+				HareBadge(run.status.displayLabel, tone: statusTone(for: run.status))
 			}
 			HStack(spacing: 8) {
 				Text(run.trigger.displayLabel)
@@ -292,8 +287,7 @@ private struct StartWorkflowSheet: View {
 				}
 				if let error {
 					Section {
-						Label(error, systemImage: "exclamationmark.triangle")
-							.foregroundStyle(.red)
+						HareInlineErrorView(error)
 					}
 				}
 			}
@@ -369,7 +363,7 @@ private struct WorkflowRunDetailView: View {
 				List {
 					Section("Run") {
 						LabeledContent("Status") {
-							WorkflowStatusBadge(label: run.status.displayLabel, tone: statusTone(for: run.status))
+							HareBadge(run.status.displayLabel, tone: statusTone(for: run.status))
 						}
 						LabeledContent("Trigger", value: run.trigger.displayLabel)
 						LabeledContent("Started") {
@@ -389,8 +383,7 @@ private struct WorkflowRunDetailView: View {
 							}
 						}
 						if let error = run.error, !error.isEmpty {
-							Label(error, systemImage: "exclamationmark.triangle")
-								.foregroundStyle(.red)
+							HareInlineErrorView(error)
 						}
 					}
 
@@ -540,7 +533,7 @@ private struct WorkflowStepCard: View {
 					.font(.caption2)
 					.foregroundStyle(.secondary)
 				Spacer(minLength: 8)
-				WorkflowStatusBadge(label: step.statusLabel, tone: stepStatusTone(for: step))
+				HareBadge(step.statusLabel, tone: stepStatusTone(for: step))
 			}
 
 			if let text = step.text, !text.isEmpty {
@@ -557,9 +550,7 @@ private struct WorkflowStepCard: View {
 			}
 
 			if let error = step.error, !error.isEmpty {
-				Label(error, systemImage: "exclamationmark.triangle")
-					.font(.caption)
-					.foregroundStyle(.red)
+				HareInlineErrorView(error)
 			}
 
 			if step.costMicroUsd > 0 {
@@ -595,54 +586,22 @@ private struct WorkflowStepCard: View {
 	}
 }
 
-private enum StatusTone {
-	case neutral
-	case active
-	case warning
-	case positive
-	case destructive
-
-	var color: Color {
-		switch self {
-		case .neutral: .secondary
-		case .active: .blue
-		case .warning: .orange
-		case .positive: .green
-		case .destructive: .red
-		}
-	}
-}
-
-private struct WorkflowStatusBadge: View {
-	let label: String
-	let tone: StatusTone
-
-	var body: some View {
-		Text(label)
-			.font(.caption.weight(.medium))
-			.foregroundStyle(tone.color)
-			.padding(.horizontal, 8)
-			.padding(.vertical, 2)
-			.background(tone.color.opacity(0.14), in: Capsule())
-	}
-}
-
-private func statusTone(for status: WorkflowRunStatus) -> StatusTone {
+private func statusTone(for status: WorkflowRunStatus) -> HareBadgeTone {
 	switch status {
-	case .queued, .running: .active
+	case .queued, .running: .info
 	case .waiting: .warning
-	case .completed: .positive
-	case .failed: .destructive
+	case .completed: .success
+	case .failed: .error
 	case .cancelled: .neutral
 	}
 }
 
-private func stepStatusTone(for step: WorkflowStepRun) -> StatusTone {
+private func stepStatusTone(for step: WorkflowStepRun) -> HareBadgeTone {
 	switch step.status {
 	case .pending, .skipped, .cancelled: .neutral
-	case .running: .active
+	case .running: .info
 	case .waiting: .warning
-	case .completed: .positive
-	case .failed: .destructive
+	case .completed: .success
+	case .failed: .error
 	}
 }
