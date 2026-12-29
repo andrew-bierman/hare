@@ -1,0 +1,426 @@
+// Lazy-loaded command palette dialog: multi-agent switcher, workspace navigation, org switcher, and actions.
+import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import {
+	BotIcon,
+	Building2Icon,
+	HomeIcon,
+	KeyboardIcon,
+	MessageSquareIcon,
+	MonitorIcon,
+	MoonIcon,
+	PanelLeftIcon,
+	PlugIcon,
+	ReceiptTextIcon,
+	ShieldIcon,
+	SlidersHorizontalIcon,
+	SunIcon,
+	UserIcon,
+	UsersIcon,
+	WorkflowIcon,
+} from 'lucide-react'
+import { useTheme } from 'next-themes'
+import { useMemo } from 'react'
+import { toast } from 'sonner'
+import { useShowActiveOrg } from '@/components/org-switcher'
+import { Badge } from '@/components/ui/badge'
+import {
+	Command,
+	CommandEmpty,
+	CommandGroup,
+	CommandInput,
+	CommandItem,
+	CommandList,
+	CommandSeparator,
+	CommandShortcut,
+} from '@/components/ui/command'
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+} from '@/components/ui/dialog'
+import { Kbd, KbdGroup } from '@/components/ui/kbd'
+import { useSidebar } from '@/components/ui/sidebar'
+import { Skeleton } from '@/components/ui/skeleton'
+import { agentsQuery } from '@/lib/agent-queries'
+import { authClient } from '@/lib/auth-client'
+import {
+	compactModelLabel,
+	type NavigationDestination,
+	orderAgentsForSwitcher,
+	readRecentAgentIds,
+	recordRecentAgentId,
+} from '@/lib/command-palette'
+import { useAgentsLive, useOrgsLive } from '@/lib/db'
+
+interface WorkspaceNavItem {
+	readonly to: NavigationDestination
+	readonly label: string
+	readonly chord: string
+	readonly keywords: readonly string[]
+	readonly icon: typeof HomeIcon
+}
+
+const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItem[] = [
+	{ to: '/', label: 'Home', chord: 'G H', keywords: ['dashboard', 'overview'], icon: HomeIcon },
+	{ to: '/agents', label: 'Agents', chord: 'G A', keywords: ['bots', 'assistants'], icon: BotIcon },
+	{
+		to: '/members',
+		label: 'Members',
+		chord: 'G M',
+		keywords: ['team', 'invites'],
+		icon: UsersIcon,
+	},
+	{
+		to: '/usage',
+		label: 'Usage',
+		chord: 'G U',
+		keywords: ['billing', 'spend', 'byok', 'keys'],
+		icon: ReceiptTextIcon,
+	},
+	{
+		to: '/connected-apps',
+		label: 'Connected apps',
+		chord: 'G C',
+		keywords: ['mcp', 'oauth', 'integrations'],
+		icon: PlugIcon,
+	},
+	{
+		to: '/account',
+		label: 'Account',
+		chord: 'G S',
+		keywords: ['profile', 'preferences', 'sign out'],
+		icon: UserIcon,
+	},
+] as const
+
+const ADMIN_NAV_ITEM: WorkspaceNavItem = {
+	to: '/admin',
+	label: 'Admin',
+	chord: 'G D',
+	keywords: ['platform', 'organizations', 'super admin'],
+	icon: ShieldIcon,
+}
+
+export function CommandPaletteDialog({
+	open,
+	onOpenChange,
+	orgId,
+	isPlatformAdmin,
+	pathname,
+	routeAgentId,
+	onOpenShortcuts,
+}: {
+	open: boolean
+	onOpenChange: (open: boolean) => void
+	orgId: string
+	isPlatformAdmin: boolean
+	pathname: string
+	routeAgentId: string | null
+	onOpenShortcuts: () => void
+}) {
+	const navigate = useNavigate()
+	const { toggleSidebar } = useSidebar()
+	const { theme, setTheme } = useTheme()
+	const showActiveOrg = useShowActiveOrg()
+
+	const agentsQueryResult = useQuery(agentsQuery(orgId))
+	const liveAgents = useAgentsLive(orgId)
+	const { data: betterAuthOrgs } = authClient.useListOrganizations()
+	const liveOrgs = useOrgsLive()
+	const orgs = liveOrgs.data.length > 0 ? liveOrgs.data : (betterAuthOrgs ?? [])
+
+	const recentIds = useMemo(() => readRecentAgentIds(orgId), [orgId])
+	const orderedAgents = useMemo(() => {
+		const rawAgents =
+			liveAgents.data && liveAgents.data.length > 0
+				? liveAgents.data
+				: (agentsQueryResult.data?.agents ?? [])
+		return orderAgentsForSwitcher(rawAgents, recentIds, routeAgentId)
+	}, [agentsQueryResult.data?.agents, liveAgents.data, recentIds, routeAgentId])
+
+	const currentAgent = useMemo(
+		() => (routeAgentId ? (orderedAgents.find((a) => a.id === routeAgentId) ?? null) : null),
+		[orderedAgents, routeAgentId],
+	)
+
+	const navItems = useMemo(
+		() => (isPlatformAdmin ? [...WORKSPACE_NAV_ITEMS, ADMIN_NAV_ITEM] : WORKSPACE_NAV_ITEMS),
+		[isPlatformAdmin],
+	)
+
+	const runAndClose = (action: () => void) => {
+		onOpenChange(false)
+		action()
+	}
+
+	const switchOrg = (organizationId: string, orgName: string) => {
+		onOpenChange(false)
+		void authClient.organization
+			.setActive({ organizationId })
+			.then(async ({ error }) => {
+				if (error) throw new Error(error.message)
+				await showActiveOrg()
+				toast.success(`Switched to ${orgName}`)
+			})
+			.catch((error: unknown) => {
+				toast.error(
+					(error instanceof Error && error.message) || 'Could not switch the organization.',
+				)
+			})
+	}
+
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent
+				showCloseButton={false}
+				className="top-1/3 translate-y-0 overflow-hidden rounded-xl! p-0 sm:max-w-xl"
+			>
+				<DialogHeader className="sr-only">
+					<DialogTitle>Quick switch &amp; commands</DialogTitle>
+					<DialogDescription>
+						Jump to an agent, page, organization, or workspace action.
+					</DialogDescription>
+				</DialogHeader>
+				<Command>
+					<CommandInput placeholder="Jump to agent, page, or action…" />
+					<CommandList className="max-h-88">
+						<CommandEmpty>No matching agents, pages, or commands.</CommandEmpty>
+
+						{orgId ? (
+							<CommandGroup heading="Agents">
+								{agentsQueryResult.isPending && orderedAgents.length === 0 ? (
+									<div className="space-y-1.5 px-2 py-1.5" aria-hidden="true">
+										<Skeleton className="h-7 w-full" />
+										<Skeleton className="h-7 w-4/5" />
+									</div>
+								) : orderedAgents.length === 0 ? (
+									<CommandItem
+										value="Create or view agents"
+										onSelect={() => runAndClose(() => void navigate({ to: '/agents' }))}
+									>
+										<BotIcon />
+										<span>No agents yet — open Agents</span>
+									</CommandItem>
+								) : (
+									orderedAgents.map((agent) => {
+										const modelLabel = compactModelLabel(agent.modelId)
+										return (
+											<CommandItem
+												key={agent.id}
+												value={`${agent.name} ${agent.id}`}
+												keywords={[agent.name, agent.status, modelLabel ?? '']}
+												onSelect={() =>
+													runAndClose(() => {
+														recordRecentAgentId(orgId, agent.id)
+														void navigate({
+															to: '/chat/$agentId',
+															params: { agentId: agent.id },
+															search: { setup: undefined },
+														})
+													})
+												}
+											>
+												<span
+													aria-hidden="true"
+													className={
+														agent.status === 'active'
+															? 'size-2 shrink-0 rounded-full bg-emerald-500'
+															: 'size-2 shrink-0 rounded-full bg-amber-500/80'
+													}
+												/>
+												<BotIcon className="text-muted-foreground" />
+												<span className="min-w-0 truncate font-medium">{agent.name}</span>
+												<div className="ml-auto flex shrink-0 items-center gap-1.5">
+													{modelLabel ? (
+														<span className="hidden max-w-36 truncate text-muted-foreground text-xs sm:inline">
+															{modelLabel}
+														</span>
+													) : null}
+													{agent.status === 'suspended' ? (
+														<Badge variant="outline" className="text-[11px]">
+															Paused
+														</Badge>
+													) : null}
+													{agent.isCurrent ? (
+														<Badge variant="secondary" className="text-[11px]">
+															Current
+														</Badge>
+													) : agent.isRecent ? (
+														<span className="text-muted-foreground text-[11px]">Recent</span>
+													) : null}
+												</div>
+											</CommandItem>
+										)
+									})
+								)}
+							</CommandGroup>
+						) : null}
+
+						{routeAgentId ? (
+							<>
+								<CommandSeparator />
+								<CommandGroup
+									heading={currentAgent ? `Current agent · ${currentAgent.name}` : 'Current agent'}
+								>
+									{!pathname.startsWith('/chat/') ? (
+										<CommandItem
+											value={`Open chat ${currentAgent?.name ?? routeAgentId}`}
+											onSelect={() =>
+												runAndClose(
+													() =>
+														void navigate({
+															to: '/chat/$agentId',
+															params: { agentId: routeAgentId },
+															search: { setup: undefined },
+														}),
+												)
+											}
+										>
+											<MessageSquareIcon />
+											<span>Open chat</span>
+										</CommandItem>
+									) : null}
+									{!pathname.startsWith('/workflows/') ? (
+										<CommandItem
+											value={`Open workflows ${currentAgent?.name ?? routeAgentId}`}
+											onSelect={() =>
+												runAndClose(
+													() =>
+														void navigate({
+															to: '/workflows/$agentId',
+															params: { agentId: routeAgentId },
+														}),
+												)
+											}
+										>
+											<WorkflowIcon />
+											<span>Open workflows</span>
+										</CommandItem>
+									) : null}
+									{!pathname.startsWith('/settings/') ? (
+										<CommandItem
+											value={`Open settings ${currentAgent?.name ?? routeAgentId}`}
+											onSelect={() =>
+												runAndClose(
+													() =>
+														void navigate({
+															to: '/settings/$agentId',
+															params: { agentId: routeAgentId },
+														}),
+												)
+											}
+										>
+											<SlidersHorizontalIcon />
+											<span>Open settings</span>
+										</CommandItem>
+									) : null}
+								</CommandGroup>
+							</>
+						) : null}
+
+						<CommandSeparator />
+						<CommandGroup heading="Navigate">
+							{navItems.map((item) => (
+								<CommandItem
+									key={item.to}
+									value={item.label}
+									keywords={[...item.keywords]}
+									onSelect={() => runAndClose(() => void navigate({ to: item.to }))}
+								>
+									<item.icon />
+									<span>{item.label}</span>
+									<CommandShortcut>{item.chord}</CommandShortcut>
+								</CommandItem>
+							))}
+						</CommandGroup>
+
+						{orgs.length > 1 ? (
+							<>
+								<CommandSeparator />
+								<CommandGroup heading="Switch organization">
+									{orgs.map((org) => (
+										<CommandItem
+											key={org.id}
+											value={`Switch organization ${org.name}`}
+											keywords={['org', 'workspace', org.slug]}
+											data-checked={org.id === orgId}
+											onSelect={() => {
+												if (org.id === orgId) {
+													onOpenChange(false)
+													return
+												}
+												switchOrg(org.id, org.name)
+											}}
+										>
+											<Building2Icon />
+											<span className="truncate">{org.name}</span>
+											{org.id === orgId ? (
+												<Badge variant="secondary" className="ml-auto text-[11px]">
+													Active
+												</Badge>
+											) : null}
+										</CommandItem>
+									))}
+								</CommandGroup>
+							</>
+						) : null}
+
+						<CommandSeparator />
+						<CommandGroup heading="Actions">
+							<CommandItem value="Toggle sidebar" onSelect={() => runAndClose(toggleSidebar)}>
+								<PanelLeftIcon />
+								<span>Toggle sidebar</span>
+								<CommandShortcut>⌘B</CommandShortcut>
+							</CommandItem>
+							<CommandItem
+								value="Theme: Light"
+								keywords={['appearance', 'color', 'mode']}
+								data-checked={theme === 'light'}
+								onSelect={() => runAndClose(() => setTheme('light'))}
+							>
+								<SunIcon />
+								<span>Theme: Light</span>
+							</CommandItem>
+							<CommandItem
+								value="Theme: Dark"
+								keywords={['appearance', 'color', 'mode']}
+								data-checked={theme === 'dark'}
+								onSelect={() => runAndClose(() => setTheme('dark'))}
+							>
+								<MoonIcon />
+								<span>Theme: Dark</span>
+							</CommandItem>
+							<CommandItem
+								value="Theme: System"
+								keywords={['appearance', 'color', 'mode', 'auto']}
+								data-checked={theme === 'system'}
+								onSelect={() => runAndClose(() => setTheme('system'))}
+							>
+								<MonitorIcon />
+								<span>Theme: System</span>
+							</CommandItem>
+							<CommandItem
+								value="Keyboard shortcuts"
+								keywords={['help', 'hotkeys', 'keys']}
+								onSelect={onOpenShortcuts}
+							>
+								<KeyboardIcon />
+								<span>Keyboard shortcuts</span>
+								<CommandShortcut>?</CommandShortcut>
+							</CommandItem>
+						</CommandGroup>
+					</CommandList>
+					<div className="flex items-center justify-between border-t px-3 py-1.5 text-muted-foreground text-xs">
+						<span>↑↓ navigate · ↵ select · Esc close</span>
+						<KbdGroup>
+							<Kbd>⌘J</Kbd>
+						</KbdGroup>
+					</div>
+				</Command>
+			</DialogContent>
+		</Dialog>
+	)
+}

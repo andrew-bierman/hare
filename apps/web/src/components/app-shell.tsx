@@ -1,14 +1,17 @@
 import type * as React from 'react'
 import { AppSidebar } from '@/components/app-sidebar'
-import { ActiveCallBar } from '@/components/voice-call'
+import { CommandPaletteProvider } from '@/components/command-palette'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
+import { ActiveCallBar } from '@/components/voice-call'
 
 export function AppShell({
 	user,
+	orgId = '',
 	isPlatformAdmin,
 	children,
 }: {
 	user: { name: string; email: string; image?: string | null }
+	orgId?: string
 	isPlatformAdmin: boolean
 	children: React.ReactNode
 }) {
@@ -21,11 +24,13 @@ export function AppShell({
 				} as React.CSSProperties
 			}
 		>
-			<AppSidebar user={user} isPlatformAdmin={isPlatformAdmin} variant="inset" />
-			<SidebarInset>
-				<ActiveCallBar />
-				{children}
-			</SidebarInset>
+			<CommandPaletteProvider orgId={orgId} isPlatformAdmin={isPlatformAdmin}>
+				<AppSidebar user={user} isPlatformAdmin={isPlatformAdmin} variant="inset" />
+				<SidebarInset>
+					<ActiveCallBar />
+					{children}
+				</SidebarInset>
+			</CommandPaletteProvider>
 		</SidebarProvider>
 	)
 }

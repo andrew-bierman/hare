@@ -42,9 +42,10 @@ function HomeRoute() {
 	const landing = Route.useLoaderData()
 
 	if (session) {
+		const orgId = session.session.activeOrganizationId ?? ''
 		return (
-			<AppShell user={session.user} isPlatformAdmin={isPlatformAdmin}>
-				<HomeDashboard orgId={session.session.activeOrganizationId ?? ''} />
+			<AppShell user={session.user} orgId={orgId} isPlatformAdmin={isPlatformAdmin}>
+				<HomeDashboard orgId={orgId} />
 			</AppShell>
 		)
 	}
