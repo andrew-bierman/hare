@@ -1,0 +1,395 @@
+import type { AsyncToolRunInfo } from '@hare/definition'
+import { formatMicroUsd, isTimeZone } from '@hare/kit/browser'
+import { isToolUIPart, type UIMessage } from 'ai'
+import {
+	CheckIcon,
+	CopyIcon,
+	FlagIcon,
+	Loader2Icon,
+	RefreshCwIcon,
+	SquareIcon,
+	Volume2Icon,
+	XIcon,
+} from 'lucide-react'
+import { useState } from 'react'
+import { toast } from 'sonner'
+import { useCopyToClipboard } from 'usehooks-ts'
+import {
+	InlineCitation,
+	InlineCitationCard,
+	InlineCitationCardBody,
+	InlineCitationCardTrigger,
+	InlineCitationSource,
+} from '@/components/ai-elements/inline-citation'
+import {
+	Message,
+	MessageAction,
+	MessageActions,
+	MessageContent,
+	MessageResponse,
+} from '@/components/ai-elements/message'
+import { Source, Sources, SourcesContent, SourcesTrigger } from '@/components/ai-elements/sources'
+import { MessageFileAttachments } from '@/components/chat-attachments'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { apiClient, unwrap } from '@/lib/api-client'
+import { contentReportPayload, groupMessageParts, messageText } from '@/lib/chat-view'
+import { useHareAgent } from '@/lib/hare-chat'
+import {
+	formatLocalDateTime,
+	formatLocalTime,
+	formatUtcDateTime,
+	formatUtcTime,
+	useBrowserTimeZone,
+	useHydrated,
+} from '@/lib/local-time'
+import { type AgentToolRun, ChatActivityBlock, ChatToolPartCard } from './chat-activity'
+import { useCancelQueuedMessage } from './chat-hooks'
+
+function ChatMessageSources({
+	messageId,
+	sourceParts,
+}: {
+	messageId: string
+	sourceParts: ReadonlyArray<
+		Extract<UIMessage['parts'][number], { type: 'source-url' | 'source-document' }>
+	>
+}) {
+	if (sourceParts.length === 0) return null
+	return (
+		<div className="mt-2 space-y-2">
+			<div className="flex flex-wrap items-center gap-1">
+				{sourceParts.map((part) => {
+					const url = part.type === 'source-url' ? part.url : undefined
+					const title = part.title ?? url ?? 'Source'
+					if (!url) return null
+					return (
+						<InlineCitation key={`${messageId}-cite-${part.sourceId || url}`}>
+							<InlineCitationCard>
+								<InlineCitationCardTrigger sources={[url]} />
+								<InlineCitationCardBody>
+									<div className="p-3">
+										<InlineCitationSource title={title} url={url} />
+									</div>
+								</InlineCitationCardBody>
+							</InlineCitationCard>
+						</InlineCitation>
+					)
+				})}
+			</div>
+			<Sources className="mb-0">
+				<SourcesTrigger count={sourceParts.length} />
+				<SourcesContent>
+					{sourceParts.map((part) => {
+						const url = part.type === 'source-url' ? part.url : undefined
+						const title = part.title ?? url ?? 'Source'
+						return (
+							<Source
+								key={`${messageId}-source-${part.sourceId || url || title}`}
+								href={url}
+								title={title}
+							/>
+						)
+					})}
+				</SourcesContent>
+			</Sources>
+		</div>
+	)
+}
+
+function ChatMessageBlock({
+	block,
+	message,
+	streaming,
+	onApprovalResponse,
+	getRunsForToolCall,
+	getAsyncRunsForToolCall,
+	onCancelAsyncTool,
+}: {
+	block: ReturnType<typeof groupMessageParts>[number]
+	message: UIMessage
+	streaming: boolean
+	onApprovalResponse: (response: { id: string; approved: boolean }) => void
+	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
+	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
+	onCancelAsyncTool: (handleId: string) => Promise<unknown>
+}) {
+	if (block.kind === 'activity') {
+		return (
+			<ChatActivityBlock
+				messageId={message.id}
+				totalParts={message.parts.length}
+				entries={block.entries}
+				streaming={streaming}
+				onApprovalResponse={onApprovalResponse}
+				getRunsForToolCall={getRunsForToolCall}
+				getAsyncRunsForToolCall={getAsyncRunsForToolCall}
+				onCancelAsyncTool={onCancelAsyncTool}
+			/>
+		)
+	}
+	if (block.kind === 'files') {
+		return (
+			<MessageFileAttachments
+				messageId={message.id}
+				entries={block.entries}
+				alignEnd={message.role === 'user'}
+			/>
+		)
+	}
+	const { part } = block.entry
+	if (part.type === 'text') {
+		return message.role === 'user' ? (
+			<p className="whitespace-pre-wrap break-words">{part.text}</p>
+		) : (
+			<MessageResponse>{part.text}</MessageResponse>
+		)
+	}
+	if (isToolUIPart(part)) {
+		return (
+			<ChatToolPartCard
+				part={part}
+				onApprovalResponse={onApprovalResponse}
+				getRunsForToolCall={getRunsForToolCall}
+				getAsyncRunsForToolCall={getAsyncRunsForToolCall}
+				onCancelAsyncTool={onCancelAsyncTool}
+			/>
+		)
+	}
+	return <p className="text-muted-foreground text-xs">Not shown here: {part.type}</p>
+}
+
+/** A turn: text, the model's reasoning, its tool calls, and a line for any part the chat does not know. */
+export function ChatMessage({
+	message,
+	conversationId,
+	streaming,
+	queued,
+	time,
+	agentTimezone,
+	answeredBy,
+	charged,
+	onRetry,
+	speech,
+	onApprovalResponse,
+	getRunsForToolCall,
+	getAsyncRunsForToolCall,
+	onCancelAsyncTool,
+}: {
+	message: UIMessage
+	/** The thread the message belongs to (the agent id for agent threads). */
+	conversationId: string
+	/** The newest message while the model is still writing it. */
+	streaming: boolean
+	/** Sent mid-reply and still waiting for its turn. */
+	queued: boolean
+	/** When it was stored, in epoch milliseconds; unknown while it streams. */
+	time?: number
+	/** The agent's configured IANA timezone, shown in the time tooltip when it differs from the viewer's. */
+	agentTimezone?: string
+	/** The model that answered, on the newest reply. */
+	answeredBy?: string
+	/** What the newest reply's turn was charged, in micro-USD (markup included). */
+	charged?: number
+	/** Answers the question again; offered on the newest reply once it is done. */
+	onRetry?: () => void
+	/** Browser speechSynthesis toggle for assistant messages when supported. */
+	speech?: { speaking: boolean; onToggle: (text: string) => void }
+	/** Responds to a pending tool approval request. */
+	onApprovalResponse: (response: { id: string; approved: boolean }) => void
+	/** Live/retained sub-agent runs keyed by parent tool call id. */
+	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
+	/** Live/persisted background tool runs keyed by parent tool call id. */
+	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
+	onCancelAsyncTool: (handleId: string) => Promise<unknown>
+}) {
+	const text = messageText(message)
+	const sourceParts =
+		message.role === 'assistant'
+			? message.parts.filter(
+					(part): part is Extract<typeof part, { type: 'source-url' | 'source-document' }> =>
+						part.type === 'source-url' || part.type === 'source-document',
+				)
+			: []
+	const displayBlocks = groupMessageParts(message)
+
+	return (
+		<Message from={message.role}>
+			<MessageContent>
+				{displayBlocks.map((block) => (
+					<ChatMessageBlock
+						key={block.kind === 'part' ? `${message.id}-${block.entry.index}` : block.id}
+						block={block}
+						message={message}
+						streaming={streaming}
+						onApprovalResponse={onApprovalResponse}
+						getRunsForToolCall={getRunsForToolCall}
+						getAsyncRunsForToolCall={getAsyncRunsForToolCall}
+						onCancelAsyncTool={onCancelAsyncTool}
+					/>
+				))}
+				<ChatMessageSources messageId={message.id} sourceParts={sourceParts} />
+			</MessageContent>
+			{queued && <QueuedNote messageId={message.id} />}
+			{!streaming && !queued && (
+				<MessageActions className={message.role === 'user' ? 'flex-wrap justify-end' : 'flex-wrap'}>
+					{text && <CopyAction text={text} />}
+					{text && speech && (
+						<MessageAction
+							tooltip={speech.speaking ? 'Stop reading' : 'Read aloud'}
+							aria-pressed={speech.speaking}
+							onClick={() => speech.onToggle(text)}
+						>
+							{speech.speaking ? <SquareIcon /> : <Volume2Icon />}
+						</MessageAction>
+					)}
+					{onRetry && (
+						<MessageAction tooltip="Retry" onClick={onRetry}>
+							<RefreshCwIcon />
+						</MessageAction>
+					)}
+					<ReportMessageAction messageId={message.id} conversationId={conversationId} />
+					{time !== undefined && <MessageTime time={time} agentTimezone={agentTimezone} />}
+					{answeredBy && (
+						<span className="max-w-full truncate px-1 text-muted-foreground text-xs">
+							{answeredBy}
+						</span>
+					)}
+					{charged !== undefined && (
+						<span className="px-1 text-muted-foreground text-xs" title="Charged for this turn">
+							{formatMicroUsd(charged)}
+						</span>
+					)}
+				</MessageActions>
+			)}
+		</Message>
+	)
+}
+
+/**
+ * A tool call's card. It opens when something in it starts to need the reader, which can be after it first
+ * showed: a call streams in before its approval request does. It never closes by itself.
+ */
+
+export function QueuedNote({ messageId }: { messageId: string }) {
+	const { agent } = useHareAgent()
+	const cancelQueued = useCancelQueuedMessage(agent)
+	return (
+		<div className="flex items-center justify-end gap-1">
+			<Badge variant="outline">Queued</Badge>
+			<Button
+				variant="ghost"
+				size="xs"
+				disabled={cancelQueued.isPending}
+				onClick={() => void cancelQueued.cancel(messageId)}
+				aria-label="Cancel queued message"
+			>
+				<XIcon /> Cancel
+			</Button>
+		</div>
+	)
+}
+
+/** The report control's presentation: idle, waiting on the request, and reported. */
+export function ReportMessageActionView({
+	pending,
+	reported,
+	onReport,
+}: {
+	pending: boolean
+	reported: boolean
+	onReport: () => void
+}) {
+	const label = pending ? 'Reporting message' : reported ? 'Message reported' : 'Report Message'
+	return (
+		<MessageAction
+			tooltip={label}
+			label={label}
+			aria-label={label}
+			aria-busy={pending}
+			disabled={pending || reported}
+			onClick={onReport}
+		>
+			{pending ? (
+				<Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+			) : reported ? (
+				<CheckIcon aria-hidden="true" />
+			) : (
+				<FlagIcon aria-hidden="true" />
+			)}
+		</MessageAction>
+	)
+}
+
+function ReportMessageAction({
+	messageId,
+	conversationId,
+}: {
+	messageId: string
+	conversationId: string
+}) {
+	const [status, setStatus] = useState<'idle' | 'pending' | 'reported'>('idle')
+	const handleReport = async () => {
+		setStatus('pending')
+		try {
+			const { v1 } = await apiClient()
+			unwrap(await v1.reports.post(contentReportPayload(messageId, conversationId)))
+			setStatus('reported')
+			toast.success('Message reported. Thank you.')
+		} catch (error) {
+			setStatus('idle')
+			toast.error(
+				`Could not report message: ${error instanceof Error ? error.message : 'Request failed'}`,
+			)
+		}
+	}
+	return (
+		<ReportMessageActionView
+			pending={status === 'pending'}
+			reported={status === 'reported'}
+			onReport={() => void handleReport()}
+		/>
+	)
+}
+
+function CopyAction({ text }: { text: string }) {
+	const [copied, copy] = useCopyToClipboard()
+	return (
+		<MessageAction
+			tooltip="Copy"
+			onClick={() =>
+				void copy(text).then((ok) => {
+					if (!ok) toast.error('Could not copy the message')
+				})
+			}
+		>
+			{copied === text ? <CheckIcon /> : <CopyIcon />}
+		</MessageAction>
+	)
+}
+
+/** The time a message was written in the viewer's local time; full date (and agent time if different) on hover. */
+function MessageTime({ time, agentTimezone }: { time: number; agentTimezone?: string }) {
+	const hydrated = useHydrated()
+	const date = new Date(time)
+	const viewerTimezone = useBrowserTimeZone()
+	const showAgentTime =
+		agentTimezone &&
+		isTimeZone(agentTimezone) &&
+		viewerTimezone !== undefined &&
+		agentTimezone !== viewerTimezone
+	return (
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<time className="px-1 text-muted-foreground text-xs" dateTime={date.toISOString()}>
+					{hydrated ? formatLocalTime(date) : formatUtcTime(date)}
+				</time>
+			</TooltipTrigger>
+			<TooltipContent>
+				<div>{hydrated ? formatLocalDateTime(date) : formatUtcDateTime(date)}</div>
+				{showAgentTime && <div>{formatLocalTime(date, agentTimezone)} agent time</div>}
+			</TooltipContent>
+		</Tooltip>
+	)
+}
