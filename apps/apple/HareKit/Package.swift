@@ -10,6 +10,7 @@ let package = Package(
 	],
 	dependencies: [
 		.package(url: "https://github.com/pointfreeco/swift-sharing", from: "2.0.0"),
+		.package(url: "https://github.com/andrew-bierman/swift-ai-elements", branch: "main"),
 	],
 	targets: [
 		.target(
@@ -20,7 +21,10 @@ let package = Package(
 		),
 		.target(
 			name: "HareUI",
-			dependencies: ["HareKit"]
+			dependencies: [
+				"HareKit",
+				.product(name: "AIElementsSwift", package: "swift-ai-elements"),
+			]
 		),
 		.testTarget(
 			name: "HareKitTests",
