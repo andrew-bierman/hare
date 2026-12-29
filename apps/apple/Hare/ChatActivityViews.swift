@@ -14,19 +14,22 @@ struct ActivityGroupRow: View {
 	var body: some View {
 		DisclosureGroup(isExpanded: $isExpanded) {
 			activityItems
-				.padding(.top, 4)
+				.padding(.top, HareSpacing.xs)
 		} label: {
 			Label(group.title, systemImage: group.symbolName)
-				.font(.caption.weight(.medium))
+				.font(HareTypography.caption.weight(.medium))
 				.foregroundStyle(.secondary)
 				.accessibilityLabel(group.title)
 		}
-		.padding(.horizontal, 10)
-		.padding(.vertical, 8)
-		.background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+		.padding(.horizontal, HareSpacing.sm)
+		.padding(.vertical, HareSpacing.sm)
+		.background(
+			HareColors.secondaryBackground.opacity(0.65),
+			in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+		)
 		.overlay(
-			RoundedRectangle(cornerRadius: 12, style: .continuous)
-				.strokeBorder(.separator.opacity(0.3))
+			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+				.strokeBorder(HareColors.separator.opacity(0.3))
 		)
 	}
 
@@ -251,17 +254,15 @@ struct PausedCodeRunView: View {
 	@State private var reloadToken = 0
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 8) {
+		VStack(alignment: .leading, spacing: HareSpacing.sm) {
 			if let action {
 				Text("Allow this code to run \(UIPart.toolTitle(action.method))?")
-					.font(.callout.weight(.medium))
+					.font(HareTypography.callout.weight(.medium))
 				JSONBlock(title: "Arguments", value: action.args ?? .object([:]))
 				if let decisionError {
-					Label(decisionError, systemImage: "exclamationmark.triangle")
-						.font(.caption)
-						.foregroundStyle(.red)
+					HareInlineErrorView(decisionError)
 				}
-				HStack(spacing: 8) {
+				HStack(spacing: HareSpacing.sm) {
 					Button("Deny", systemImage: "xmark", role: .destructive) {
 						decide(approved: false, seq: nil)
 					}
@@ -276,17 +277,17 @@ struct PausedCodeRunView: View {
 				}
 				.disabled(isDeciding || session?.status != .connected)
 			} else if isLoading {
-				HStack(spacing: 6) {
+				HStack(spacing: HareSpacing.xs) {
 					ProgressView().controlSize(.small)
 					Text("Loading what this code wants to do…")
-						.font(.callout)
+						.font(HareTypography.callout)
 						.foregroundStyle(.secondary)
 				}
 			} else if let loadError {
 				Text("Could not load what this code wants to do")
-					.font(.callout.weight(.medium))
+					.font(HareTypography.callout.weight(.medium))
 				Text(loadError)
-					.font(.caption)
+					.font(HareTypography.caption)
 					.foregroundStyle(.secondary)
 				Button("Try Again", systemImage: "arrow.clockwise") {
 					reloadToken += 1
@@ -295,11 +296,11 @@ struct PausedCodeRunView: View {
 				.disabled(isDeciding)
 			} else {
 				Text("This run is no longer waiting for approval.")
-					.font(.callout)
+					.font(HareTypography.callout)
 					.foregroundStyle(.secondary)
 			}
 		}
-		.padding(.top, 4)
+		.padding(.top, HareSpacing.xs)
 		.accessibilityIdentifier("pausedCodeRun.\(executionId)")
 		.task(id: "\(executionId)-\(reloadToken)-\(session?.status == .connected)") {
 			await loadPending()
