@@ -62,6 +62,7 @@ struct HomeView: View {
 			if canManage {
 				PinnedTrailingToolbarItem {
 					Button("New Agent", systemImage: "plus") { showsCreateAgent = true }
+						.keyboardShortcut("n")
 						.accessibilityLabel("New Agent")
 						.accessibilityHint("Create a new agent from a template.")
 				}
