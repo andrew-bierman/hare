@@ -680,12 +680,56 @@ interface Loaded {
 	contextWindows: Record<string, number | null>
 }
 
+export interface InlineWorkerConfig {
+	name: string
+	instructions: string
+	modelId?: string
+	toolsAllowlist: string[]
+}
+
+/** Applies inline worker overrides (instructions, model, least-privilege tools, depth-1 isolation). */
+export function applyInlineWorkerOverrides(
+	def: AgentDefinition,
+	worker: InlineWorkerConfig,
+): AgentDefinition {
+	const allow = new Set(worker.toolsAllowlist)
+	return {
+		...def,
+		instructions: worker.instructions,
+		model: {
+			...def.model,
+			...(worker.modelId ? { id: worker.modelId as AgentDefinition['model']['id'] } : {}),
+		},
+		memory: {
+			...def.memory,
+			enabled: false,
+		},
+		tools: {
+			...def.tools,
+			toolSearch: allow.has('toolSearch'),
+			webSearch: allow.has('webSearch'),
+			webFetch: allow.has('webFetch'),
+			reminders: allow.has('reminders'),
+			historySearch: allow.has('historySearch'),
+			workspace: allow.has('workspace'),
+			codeExecution: allow.has('codeExecution'),
+			browser: allow.has('browser'),
+		},
+		subAgents: {
+			...def.subAgents,
+			agents: [],
+			workers: [],
+		},
+	}
+}
+
 /** Trusted identity persisted inside a sub-agent child facet's own SQLite table. */
 interface SubAgentIdentity {
 	subAgentId: string
 	parentAgentId: string
 	userId: string
 	orgId: string
+	inlineWorker?: InlineWorkerConfig
 }
 
 /** Envelope sent from parent to child on `runAgentTool`; never part of the model's `inputSchema`. */
@@ -696,6 +740,7 @@ interface SubAgentInput {
 	parentAgentId: string
 	userId: string
 	orgId: string
+	inlineWorker?: InlineWorkerConfig
 }
 
 function isSubAgentInput(value: unknown): value is SubAgentInput {
@@ -965,7 +1010,27 @@ export class HareChat extends VoiceThink<Env> {
 			parent_agent_id TEXT NOT NULL,
 			user_id TEXT NOT NULL,
 			org_id TEXT NOT NULL)`
+		this.sql`CREATE TABLE IF NOT EXISTS hare_sub_agent_inline (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			config_json TEXT NOT NULL)`
+		this.sql`CREATE TABLE IF NOT EXISTS hare_sub_agent_budget (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			spawns INTEGER NOT NULL DEFAULT 0)`
 		this.#subAgentTableReady = true
+	}
+
+	#consumeSubAgentSpawns(count: number, maxSpawns: number): { allowed: boolean; used: number } {
+		this.#ensureSubAgentTable()
+		const [row] = this.sql<{
+			spawns: number
+		}>`SELECT spawns FROM hare_sub_agent_budget WHERE id = 1`
+		const used = row?.spawns ?? 0
+		if (maxSpawns > 0 && used + count > maxSpawns) {
+			return { allowed: false, used }
+		}
+		const next = used + count
+		this.sql`INSERT OR REPLACE INTO hare_sub_agent_budget (id, spawns) VALUES (1, ${next})`
+		return { allowed: true, used: next }
 	}
 
 	#readSubAgentIdentity(): SubAgentIdentity | undefined {
@@ -975,15 +1040,33 @@ export class HareChat extends VoiceThink<Env> {
 		const [row] = this.sql<SubAgentIdentity>`SELECT sub_agent_id AS subAgentId,
 			parent_agent_id AS parentAgentId, user_id AS userId, org_id AS orgId
 			FROM hare_sub_agent WHERE id = 1`
-		if (row) this.#subAgentIdentity = row
-		return row
+		if (!row) return undefined
+		const [inlineRow] = this.sql<{ configJson: string }>`SELECT config_json AS configJson
+			FROM hare_sub_agent_inline WHERE id = 1`
+		let inlineWorker: InlineWorkerConfig | undefined
+		if (inlineRow?.configJson) {
+			try {
+				inlineWorker = JSON.parse(inlineRow.configJson) as InlineWorkerConfig
+			} catch {
+				// Ignore malformed inline config
+			}
+		}
+		const resolved: SubAgentIdentity = { ...row, ...(inlineWorker && { inlineWorker }) }
+		this.#subAgentIdentity = resolved
+		return resolved
 	}
 
 	/**
 	 * Top-level instances are `{agentId}.{userId}`. Sub-agent child facets read the trusted identity
 	 * persisted on `startAgentToolRun`, so every turn still resolves the sub-agent, parent, user and org.
 	 */
-	#identity(): { agentId: string; userId: string; parentAgentId?: string; orgId?: string } {
+	#identity(): {
+		agentId: string
+		userId: string
+		parentAgentId?: string
+		orgId?: string
+		inlineWorker?: InlineWorkerConfig
+	} {
 		const sub = this.#readSubAgentIdentity()
 		if (sub) {
 			return {
@@ -991,6 +1074,7 @@ export class HareChat extends VoiceThink<Env> {
 				userId: sub.userId,
 				parentAgentId: sub.parentAgentId,
 				orgId: sub.orgId,
+				inlineWorker: sub.inlineWorker,
 			}
 		}
 		const dot = this.name.lastIndexOf('.')
@@ -1012,11 +1096,16 @@ export class HareChat extends VoiceThink<Env> {
 			this
 				.sql`INSERT OR REPLACE INTO hare_sub_agent (id, sub_agent_id, parent_agent_id, user_id, org_id)
 				VALUES (1, ${input.subAgentId}, ${input.parentAgentId}, ${input.userId}, ${input.orgId})`
+			if (input.inlineWorker) {
+				this.sql`INSERT OR REPLACE INTO hare_sub_agent_inline (id, config_json)
+					VALUES (1, ${JSON.stringify(input.inlineWorker)})`
+			}
 			this.#subAgentIdentity = {
 				subAgentId: input.subAgentId,
 				parentAgentId: input.parentAgentId,
 				userId: input.userId,
 				orgId: input.orgId,
+				...(input.inlineWorker && { inlineWorker: input.inlineWorker }),
 			}
 		}
 		return super.startAgentToolRun(input, options)
@@ -1072,10 +1161,13 @@ export class HareChat extends VoiceThink<Env> {
 			throw new AgentUnavailableError('Not a member of this organization.', 'FORBIDDEN')
 		if (!row.versionId || row.versionNumber === null)
 			throw new AgentUnavailableError('This agent has no saved version')
-		const def =
+		const baseDef =
 			this.#loaded?.row.versionId === row.versionId
 				? this.#loaded.def
 				: parseDefinition(row.definition)
+		const def = identity.inlineWorker
+			? applyInlineWorkerOverrides(baseDef, identity.inlineWorker)
+			: baseDef
 		const { id, fallbackId } = def.model
 		const catalog = await catalogEfforts(db, [id, fallbackId])
 		const primaryEffort = effectiveEffort(
@@ -3211,7 +3303,10 @@ export class HareChat extends VoiceThink<Env> {
 	/** Switchable tools built per turn according to the agent definition, and its sub-agents. */
 	#definitionTools(def: AgentDefinition): ToolSet {
 		const tools = this.#builtinTools(def)
-		if (!this.#readSubAgentIdentity() && def.subAgents.agents.length > 0) {
+		if (
+			!this.#readSubAgentIdentity() &&
+			(def.subAgents.agents.length > 0 || def.subAgents.workers.length > 0)
+		) {
 			Object.assign(tools, this.#subAgentTools(def))
 		}
 		return tools
@@ -3313,13 +3408,23 @@ export class HareChat extends VoiceThink<Env> {
 					execute: async (
 						input: { task: string },
 						execOptions: Parameters<typeof baseExecute>[1],
-					) => baseExecute(wrapInput(input.task), execOptions),
+					) => {
+						const budget = this.#consumeSubAgentSpawns(1, def.subAgents.threadMaxSpawns)
+						if (!budget.allowed) {
+							return `Sub-agent spawn budget exceeded for this thread (${budget.used}/${def.subAgents.threadMaxSpawns}).`
+						}
+						return baseExecute(wrapInput(input.task), execOptions)
+					},
 				}
 			} else {
 				tools[toolName] = tool({
 					description,
 					inputSchema,
 					execute: async (input: { task: string }, execOptions) => {
+						const budget = this.#consumeSubAgentSpawns(1, def.subAgents.threadMaxSpawns)
+						if (!budget.allowed) {
+							return `Sub-agent spawn budget exceeded for this thread (${budget.used}/${def.subAgents.threadMaxSpawns}).`
+						}
 						const runId = execOptions.toolCallId
 							? `agent-tool:${execOptions.toolCallId}`
 							: undefined
@@ -3333,6 +3438,126 @@ export class HareChat extends VoiceThink<Env> {
 					},
 				})
 			}
+		}
+
+		for (const worker of def.subAgents.workers) {
+			const slug = subAgentSlug(worker.name, 'worker')
+			const perKindMax = worker.maxConcurrent ?? def.subAgents.maxConcurrent
+			const inlineWorker: InlineWorkerConfig = {
+				name: worker.name,
+				instructions:
+					worker.instructions ??
+					`You are worker "${worker.name}". Complete the delegated task concisely and report the result.`,
+				...(worker.modelId && { modelId: worker.modelId }),
+				toolsAllowlist: [...worker.toolsAllowlist],
+			}
+			const wrapWorkerInput = (task: string): SubAgentInput => ({
+				__hareSubAgent: true,
+				task,
+				subAgentId: loaded.row.agentId,
+				parentAgentId: loaded.row.agentId,
+				userId: identity.userId,
+				orgId: loaded.row.organizationId,
+				inlineWorker,
+			})
+
+			let askName = `ask_${slug}`
+			for (let n = 2; used.has(askName); n++) askName = `ask_${slug}_${n}`
+			used.add(askName)
+
+			let spawnName = `spawn_${slug}`
+			for (let n = 2; used.has(spawnName); n++) spawnName = `spawn_${slug}_${n}`
+			used.add(spawnName)
+
+			const singleBase = agentTool(ChildClass, {
+				description: `Delegate a task to inline worker ${worker.name}. ${worker.description}`,
+				displayName: worker.name,
+				inputSchema,
+			})
+			const singleExecute = singleBase.execute
+			if (!singleExecute) throw new Error(`Inline worker tool ${askName} has no execute handler`)
+
+			tools[askName] =
+				worker.mode === 'wait'
+					? {
+							...singleBase,
+							execute: async (
+								input: { task: string },
+								execOptions: Parameters<typeof singleExecute>[1],
+							) => {
+								const budget = this.#consumeSubAgentSpawns(1, def.subAgents.threadMaxSpawns)
+								if (!budget.allowed) {
+									return `Sub-agent spawn budget exceeded for this thread (${budget.used}/${def.subAgents.threadMaxSpawns}).`
+								}
+								return singleExecute(wrapWorkerInput(input.task), execOptions)
+							},
+						}
+					: tool({
+							description: `Delegate a background task to inline worker ${worker.name}. ${worker.description}`,
+							inputSchema,
+							execute: async (input: { task: string }, execOptions) => {
+								const budget = this.#consumeSubAgentSpawns(1, def.subAgents.threadMaxSpawns)
+								if (!budget.allowed) {
+									return `Sub-agent spawn budget exceeded for this thread (${budget.used}/${def.subAgents.threadMaxSpawns}).`
+								}
+								const runId = execOptions.toolCallId
+									? `agent-tool:${execOptions.toolCallId}`
+									: undefined
+								return this.runAgentTool(ChildClass, {
+									input: wrapWorkerInput(input.task),
+									runId,
+									parentToolCallId: execOptions.toolCallId,
+									display: { name: worker.name },
+									detached: subAgentDetachedConfig(def, { mode: 'background' }),
+								})
+							},
+						})
+
+			const batchSchema = z.object({
+				tasks: z
+					.array(z.string().min(1))
+					.min(1)
+					.max(perKindMax)
+					.describe(`Up to ${perKindMax} independent tasks to run in parallel on ${worker.name}`),
+			})
+			tools[spawnName] = tool({
+				description: `Spawn up to ${perKindMax} parallel "${worker.name}" workers. ${worker.description}`,
+				inputSchema: batchSchema,
+				execute: async (input: { tasks: string[] }, execOptions) => {
+					const budget = this.#consumeSubAgentSpawns(
+						input.tasks.length,
+						def.subAgents.threadMaxSpawns,
+					)
+					if (!budget.allowed) {
+						return `Sub-agent spawn budget exceeded for this thread (${budget.used}/${def.subAgents.threadMaxSpawns}).`
+					}
+					if (worker.mode === 'background') {
+						return Promise.all(
+							input.tasks.map((task, idx) =>
+								this.runAgentTool(ChildClass, {
+									input: wrapWorkerInput(task),
+									runId: execOptions.toolCallId
+										? `agent-tool:${execOptions.toolCallId}:${idx}`
+										: undefined,
+									parentToolCallId: execOptions.toolCallId,
+									display: { name: `${worker.name} #${idx + 1}` },
+									detached: subAgentDetachedConfig(def, { mode: 'background' }),
+								}),
+							),
+						)
+					}
+					return Promise.all(
+						input.tasks.map((task, idx) =>
+							singleExecute(wrapWorkerInput(task), {
+								...execOptions,
+								toolCallId: execOptions.toolCallId
+									? `${execOptions.toolCallId}:${idx}`
+									: `worker:${idx}`,
+							}),
+						),
+					)
+				},
+			})
 		}
 		return tools
 	}

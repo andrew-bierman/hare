@@ -569,7 +569,7 @@ describe('buildSettingsSpec', () => {
 		expect(agentsEditor).toMatchObject({
 			type: 'ListEditor',
 			props: {
-				maxItems: 5,
+				maxItems: 20,
 				value: { $bindState: '/definition/subAgents/agents' },
 				itemFields: [
 					{
@@ -590,7 +590,7 @@ describe('buildSettingsSpec', () => {
 
 		expect(spec.elements['subAgents.maxConcurrent']).toMatchObject({
 			type: 'Stepper',
-			props: { min: 1, max: 5, step: 1, scale: 1, integer: true },
+			props: { min: 1, max: 20, step: 1, scale: 1, integer: true },
 		})
 		expect(spec.elements['subAgents.maxBudgetMs']).toMatchObject({
 			type: 'Stepper',

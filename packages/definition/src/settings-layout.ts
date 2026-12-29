@@ -258,7 +258,8 @@ function voiceKeytermsHint(context: LayoutContext): string {
 
 /** Lists sibling agents in the org by name and ID so native pickers map IDs to names cleanly. */
 function subAgentsFooter(context: LayoutContext): string {
-	const base = 'Delegate tasks to up to 5 sibling agents in this organization (depth 1).'
+	const base =
+		'Delegate tasks to up to 20 sibling agents or inline workers in this organization (depth 1).'
 	const siblings = context.availableSubAgents ?? []
 	if (siblings.length === 0) {
 		return `${base} Create another agent in this organization to delegate to it. Milestones are configured on the web.`
@@ -595,12 +596,28 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 					{
 						path: 'subAgents.agents',
 						label: 'Sub-agents',
-						hint: 'Sibling agents this agent may delegate to (up to 5). Wait returns the answer in the turn; background runs detached and notifies on completion.',
+						hint: 'Sibling agents this agent may delegate to (up to 20). Wait returns the answer in the turn; background runs detached and notifies on completion.',
+					},
+					{
+						path: 'subAgents.workers',
+						label: 'Inline workers',
+						hint: 'Inline worker subagents this agent can spawn in parallel (up to 20).',
 					},
 					{
 						path: 'subAgents.maxConcurrent',
 						label: 'Max concurrent sub-agents',
-						hint: 'Maximum sub-agent runs active at once from one thread (1–5).',
+						hint: 'Maximum sub-agent runs active at once from one thread (1–20).',
+					},
+					{
+						path: 'subAgents.threadMaxSpawns',
+						label: 'Max spawns per thread',
+						hint: 'Maximum total sub-agent spawns allowed per parent thread (0 disables; 1–200).',
+					},
+					{
+						path: 'subAgents.threadBudgetUsd',
+						label: 'Thread sub-agent budget (USD)',
+						hint: 'Optional per-thread USD ceiling for sub-agent fan-out. Leave empty for no separate cap.',
+						step: 0.5,
 					},
 					{
 						path: 'subAgents.maxBudgetMs',

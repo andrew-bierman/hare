@@ -329,7 +329,26 @@ export const AgentDefinitionV1 = z
 								.optional(),
 						}),
 					)
-					.max(5)
+					.max(20)
+					.default([]),
+				/** Inline worker subagents that a parent can spawn N-in-parallel without separate org agents. */
+				workers: z
+					.array(
+						z.strictObject({
+							name: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/),
+							templateId: z.string().min(1).default('worker'),
+							description: z.string().min(1).max(200),
+							instructions: z.string().max(16_000).optional(),
+							modelId: ModelId.optional(),
+							toolsAllowlist: z
+								.array(z.string().min(1))
+								.max(10)
+								.default(['workspace', 'toolSearch']),
+							mode: z.enum(SUB_AGENT_MODES).default('wait'),
+							maxConcurrent: z.number().int().min(1).max(20).optional(),
+						}),
+					)
+					.max(20)
 					.default([]),
 				/** Absolute safety ceiling (ms) for detached runs. */
 				maxBudgetMs: z.number().int().min(60_000).max(86_400_000).default(1_800_000),
@@ -338,7 +357,11 @@ export const AgentDefinitionV1 = z
 					.union([z.literal(0), z.number().int().min(60_000).max(86_400_000)])
 					.default(600_000),
 				/** Max concurrent sub-agent runs from one parent thread. */
-				maxConcurrent: z.number().int().min(1).max(5).default(2),
+				maxConcurrent: z.number().int().min(1).max(20).default(2),
+				/** Max total sub-agent spawns allowed per parent thread (0 disables cap). */
+				threadMaxSpawns: z.number().int().min(0).max(200).default(20),
+				/** Optional per-thread USD ceiling for sub-agent fan-out; null disables separate cap. */
+				threadBudgetUsd: z.number().min(0).max(1_000).nullable().default(null),
 			})
 			.prefault({}),
 		/** Multi-step workflows a member can start: a graph of agent, approval and sleep steps. */
