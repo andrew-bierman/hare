@@ -70,6 +70,7 @@ struct AccountConnectedAppsView: View {
 				}
 				.labelStyle(.iconOnly)
 				.accessibilityLabel("Refresh")
+				.accessibilityHint("Reloads connected applications")
 				.disabled(isLoading)
 				.accessibilityIdentifier("connectedAppsRefreshButton")
 			}
@@ -146,10 +147,10 @@ private struct ConnectedOAuthAppRow: View {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 6) {
-			HStack(alignment: .firstTextBaseline, spacing: 8) {
+		VStack(alignment: .leading, spacing: HareSpacing.xs) {
+			HStack(alignment: .firstTextBaseline, spacing: HareSpacing.sm) {
 				Text(app.displayName)
-					.font(.headline)
+					.font(HareTypography.headline)
 				if app.clientDisabled {
 					HareBadge("Disabled", tone: .neutral)
 				}
@@ -158,18 +159,19 @@ private struct ConnectedOAuthAppRow: View {
 					.buttonStyle(.bordered)
 					.controlSize(.small)
 					.disabled(isRevoking)
+					.accessibilityHint("Revokes OAuth access for \(app.displayName)")
 					.accessibilityIdentifier("revokeConnectedApp.\(app.consentId)")
 			}
 			if !app.scopes.isEmpty {
 				Text(app.scopes.map(ConnectedOAuthApp.scopeLabel).joined(separator: " · "))
-					.font(.subheadline)
+					.font(HareTypography.subheadline)
 					.foregroundStyle(.secondary)
 			}
 			Text("\(app.organizationName.map { "Organization: \($0)" } ?? "All organizations") · Updated \(updatedLabel)")
-				.font(.caption)
+				.font(HareTypography.caption)
 				.foregroundStyle(.secondary)
 		}
-		.padding(.vertical, 4)
+		.padding(.vertical, HareSpacing.xs)
 		.accessibilityIdentifier("connectedApp.\(app.consentId)")
 	}
 }
@@ -250,6 +252,7 @@ struct JoinInviteSheet: View {
 						Task { await accept() }
 					}
 					.disabled(resolvedInvitationID == nil || isAccepting)
+					.accessibilityHint("Accepts the organization invite")
 					.accessibilityIdentifier("joinInviteConfirmButton")
 				}
 			}
