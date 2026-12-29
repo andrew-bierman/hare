@@ -1,6 +1,12 @@
 // Agent settings and versions operations: read active definition, settings screen data, native
 // settings-spec, and save a validated new immutable version.
-import { catalogEfforts, type Db, offeredModels, spendTimeZone } from '@hare/data'
+import {
+	catalogEfforts,
+	type Db,
+	type offeredModels,
+	offeredModelsByKind,
+	spendTimeZone,
+} from '@hare/data'
 import { agents, agentVersions, orgBilling } from '@hare/data/schema'
 import {
 	type AgentDefinition,
@@ -105,9 +111,7 @@ async function getAgentInOrg(options: { db: Db; organizationId: string; agentId:
 /** The offered chat, TTS and STT models, with prices (micro-USD) and the efforts and speakers each takes. */
 export async function catalogOptions(deps: Pick<OperationDeps, 'db' | 'ai' | 'background'>) {
 	await ensureCatalogFresh(deps)
-	const [chat, tts, stt] = await Promise.all(
-		(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(deps.db, kind)),
-	)
+	const { chat, tts, stt } = await offeredModelsByKind(deps.db)
 	const voiceModel = (m: (typeof tts)[number]) => ({
 		id: m.id,
 		label: m.label,
@@ -492,7 +496,7 @@ export const getAgentSettingsSpecOp = defineOperation({
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
 		const [
 			{ agent, canEdit, definition, sent },
-			[chat, tts, stt],
+			{ chat, tts, stt },
 			[billing],
 			byokProviders,
 			availableSubAgents,
@@ -503,9 +507,7 @@ export const getAgentSettingsSpecOp = defineOperation({
 				agentId: input.agentId,
 				role: org.role,
 			}),
-			ensureCatalogFresh(ctx).then(() =>
-				Promise.all((['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(ctx.db, kind))),
-			),
+			ensureCatalogFresh(ctx).then(() => offeredModelsByKind(ctx.db)),
 			ctx.db
 				.select({ timezone: orgBilling.timezone })
 				.from(orgBilling)

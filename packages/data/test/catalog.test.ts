@@ -8,6 +8,7 @@ import {
 	createDb,
 	ensureFreshCatalog,
 	offeredModels,
+	offeredModelsByKind,
 	refreshCatalog,
 	toMicroUsd,
 	validateVoiceConfig,
@@ -450,5 +451,42 @@ describe('gateway catalog refresh', () => {
 		await refreshCatalog(db, { ...fetchedFixture, gatewayModels: [] }, t3)
 		const afterPrune = await offeredModels(db, 'chat', t3)
 		expect(afterPrune.map((m) => m.id)).not.toContain('anthropic/test-priced')
+	})
+
+	it('offeredModelsByKind matches offeredModels for chat, tts, and stt in one query', async () => {
+		const t = new Date('2026-12-20T00:00:00.000Z')
+		await refreshCatalog(db, fetchedFixture, t)
+		const [chat, tts, stt, grouped] = await Promise.all([
+			offeredModels(db, 'chat', t),
+			offeredModels(db, 'tts', t),
+			offeredModels(db, 'stt', t),
+			offeredModelsByKind(db, t),
+		])
+		expect(grouped).toEqual({ chat, tts, stt })
+	})
+
+	it('coalesces concurrent ensureFreshCatalog calls across separate Drizzle wrappers on the same D1 binding', async () => {
+		await db.delete(modelCatalog)
+		let resolveFetch: ((value: typeof fetchedFixture) => void) | undefined
+		let markStarted: (() => void) | undefined
+		const fetchStarted = new Promise<void>((resolve) => {
+			markStarted = resolve
+		})
+		const fetch = vi.fn(
+			() =>
+				new Promise<typeof fetchedFixture>((resolve) => {
+					resolveFetch = resolve
+					markStarted?.()
+				}),
+		)
+		const dbA = createDb(env.DB)
+		const dbB = createDb(env.DB)
+		const p1 = ensureFreshCatalog(dbA, fetch, { now: fetchedAt })
+		const p2 = ensureFreshCatalog(dbB, fetch, { now: fetchedAt })
+		await fetchStarted
+		await new Promise((resolve) => setTimeout(resolve, 25))
+		resolveFetch?.(fetchedFixture)
+		await Promise.all([p1, p2])
+		expect(fetch).toHaveBeenCalledTimes(1)
 	})
 })
