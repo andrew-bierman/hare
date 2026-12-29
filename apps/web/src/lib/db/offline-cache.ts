@@ -21,6 +21,7 @@ export const MAX_CACHED_CHAT_MESSAGES = 50
 export const MAX_CACHED_CHAT_THREADS = 20
 
 const OWNER_META_KEY = 'meta:owner'
+const CHAT_INDEX_PREFIX = 'meta:chat-index:'
 const QUERY_PREFIX = 'query:'
 const CHAT_PREFIX = 'chat:'
 const DEFAULT_DEBOUNCE_MS = 150
@@ -123,6 +124,18 @@ function chatStorageKey(userId: string, agentId: string): string {
 	return `${CHAT_PREFIX}${userId}:${agentId}`
 }
 
+function chatIndexKey(userId: string): string {
+	return `${CHAT_INDEX_PREFIX}${userId}`
+}
+
+function isChatIndex(value: unknown): value is Record<string, number> {
+	if (!isRecord(value)) return false
+	for (const ts of Object.values(value)) {
+		if (typeof ts !== 'number' || !Number.isFinite(ts)) return false
+	}
+	return true
+}
+
 /** Wipes all persisted queries and cached chat threads (called on sign-out, delete, or user switch). */
 export async function clearOfflineCache(
 	store: OfflineKeyValueStore = getDefaultOfflineStore(),
@@ -181,12 +194,13 @@ export async function hydrateOfflineQueries(
 	if (!sameOwner) return 0
 
 	const allEntries = await store.entries<unknown>()
+	const staleKeys: string[] = []
 	let hydrated = 0
 
 	for (const [key, raw] of allEntries) {
 		if (!key.startsWith(prefix)) continue
 		if (!isValidEnvelope<PersistedQueryEntry>(raw, now, maxAgeMs)) {
-			void store.delete(key)
+			staleKeys.push(key)
 			continue
 		}
 		const payload = raw.value
@@ -195,7 +209,7 @@ export async function hydrateOfflineQueries(
 			!Array.isArray(payload.queryKey) ||
 			!isPersistableQueryKey(payload.queryKey)
 		) {
-			void store.delete(key)
+			staleKeys.push(key)
 			continue
 		}
 		const existing = queryClient.getQueryState(payload.queryKey)
@@ -204,6 +218,10 @@ export async function hydrateOfflineQueries(
 		}
 		queryClient.setQueryData(payload.queryKey, payload.data, { updatedAt: raw.savedAt })
 		hydrated += 1
+	}
+
+	if (staleKeys.length > 0) {
+		await Promise.allSettled(staleKeys.map((key) => store.delete(key)))
 	}
 
 	return hydrated
@@ -395,20 +413,38 @@ export async function saveCachedChatThread(
 
 	try {
 		await reconcileOfflineCacheOwner(userId, store)
-		await store.set(key, envelope)
+		const indexKey = chatIndexKey(userId)
+		const existingIndex = await store.get<unknown>(indexKey)
+		let index: Record<string, number>
+		if (isChatIndex(existingIndex)) {
+			index = { ...existingIndex }
+		} else {
+			// Seed index once from any legacy pre-index cached threads.
+			const prefix = `${CHAT_PREFIX}${userId}:`
+			const entries = await store.entries<unknown>()
+			index = {}
+			for (const [entryKey, raw] of entries) {
+				if (!entryKey.startsWith(prefix)) continue
+				index[entryKey] = isRecord(raw) && typeof raw.savedAt === 'number' ? raw.savedAt : 0
+			}
+		}
 
-		const prefix = `${CHAT_PREFIX}${userId}:`
-		const entries = await store.entries<unknown>()
-		const chatEntries: Array<{ key: string; savedAt: number }> = []
-		for (const [entryKey, raw] of entries) {
-			if (!entryKey.startsWith(prefix)) continue
-			const savedAt = isRecord(raw) && typeof raw.savedAt === 'number' ? raw.savedAt : 0
-			chatEntries.push({ key: entryKey, savedAt })
-		}
+		index[key] = now
+		const evictedKeys: string[] = []
+		const chatEntries = Object.entries(index)
 		if (chatEntries.length > maxThreads) {
-			chatEntries.sort((a, b) => b.savedAt - a.savedAt)
-			await Promise.all(chatEntries.slice(maxThreads).map((stale) => store.delete(stale.key)))
+			chatEntries.sort((a, b) => b[1] - a[1])
+			for (const [staleKey] of chatEntries.slice(maxThreads)) {
+				delete index[staleKey]
+				evictedKeys.push(staleKey)
+			}
 		}
+
+		await Promise.all([
+			store.set(key, envelope),
+			store.set(indexKey, index),
+			...evictedKeys.map((staleKey) => store.delete(staleKey)),
+		])
 	} catch {
 		// Ignore storage quota or private-browsing failures.
 	}

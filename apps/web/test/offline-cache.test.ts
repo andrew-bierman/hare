@@ -13,6 +13,7 @@ import {
 	OFFLINE_CACHE_SCHEMA_VERSION,
 	saveCachedChatThread,
 } from '../src/lib/db'
+import type { OfflineKeyValueStore } from '../src/lib/db/offline-cache'
 
 function makeQueryClient() {
 	return new QueryClient({
@@ -270,5 +271,52 @@ describe('Web offline cache (IndexedDB / TanStack DB persistence)', () => {
 		await clearOfflineCache(store)
 		expect(await loadCachedChatThread('user-1', 'agent-2', { store, now: () => clock })).toBeNull()
 		expect(await loadCachedChatThread('user-1', 'agent-3', { store, now: () => clock })).toBeNull()
+	})
+
+	it('avoids full-store entries() scans after chat LRU index is initialized', async () => {
+		const backing = createMemoryOfflineStore()
+		let entriesCalls = 0
+		const store: OfflineKeyValueStore = {
+			get: (k) => backing.get(k),
+			set: (k, v) => backing.set(k, v),
+			delete: (k) => backing.delete(k),
+			clear: () => backing.clear(),
+			entries: () => {
+				entriesCalls += 1
+				return backing.entries()
+			},
+		}
+		let clock = 1_700_000_000_000
+
+		await saveCachedChatThread(
+			'user-1',
+			'agent-1',
+			{ messages: [makeMessage('m1', 'one')], times: { m1: 1 } },
+			{ store, now: () => clock, maxThreads: 2 },
+		)
+		expect(entriesCalls).toBe(1)
+
+		clock += 1_000
+		await saveCachedChatThread(
+			'user-1',
+			'agent-2',
+			{ messages: [makeMessage('m2', 'two')], times: { m2: 2 } },
+			{ store, now: () => clock, maxThreads: 2 },
+		)
+		clock += 1_000
+		await saveCachedChatThread(
+			'user-1',
+			'agent-3',
+			{ messages: [makeMessage('m3', 'three')], times: { m3: 3 } },
+			{ store, now: () => clock, maxThreads: 2 },
+		)
+
+		// Subsequent saves use the metadata index without re-scanning all cached entries.
+		expect(entriesCalls).toBe(1)
+		expect(await loadCachedChatThread('user-1', 'agent-1', { store, now: () => clock })).toBeNull()
+		expect(
+			(await loadCachedChatThread('user-1', 'agent-3', { store, now: () => clock }))?.messages[0]
+				?.id,
+		).toBe('m3')
 	})
 })
