@@ -8,7 +8,7 @@ struct MarkdownBlockView: View {
 
 	var body: some View {
 		let blocks = Self.parse(text)
-		VStack(alignment: .leading, spacing: 8) {
+		VStack(alignment: .leading, spacing: HareSpacing.sm) {
 			ForEach(blocks) { block in
 				switch block.kind {
 				case .paragraph(let content):
@@ -22,11 +22,11 @@ struct MarkdownBlockView: View {
 						.font(Self.headingFont(for: level))
 						.textSelection(.enabled)
 						.fixedSize(horizontal: false, vertical: true)
-						.padding(.top, level <= 2 ? 4 : 2)
+						.padding(.top, level <= 2 ? HareSpacing.xs : HareSpacing.xxs)
 				case .codeBlock(let language, let code):
 					CodeBlockView(language: language, code: code)
 				case .blockquote(let content):
-					HStack(alignment: .top, spacing: 10) {
+					HStack(alignment: .top, spacing: HareSpacing.sm) {
 						RoundedRectangle(cornerRadius: 1.5)
 							.fill(.tertiary)
 							.frame(width: 3)
@@ -35,7 +35,7 @@ struct MarkdownBlockView: View {
 							.textSelection(.enabled)
 							.fixedSize(horizontal: false, vertical: true)
 					}
-					.padding(.vertical, 2)
+					.padding(.vertical, HareSpacing.xxs)
 				case .listItem(let marker, let content):
 					HStack(alignment: .firstTextBaseline, spacing: HareSpacing.xs) {
 						Text(marker)
@@ -86,11 +86,11 @@ private struct CodeBlockView: View {
 	@State private var copied = false
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: HareSpacing.xs) {
 			HStack {
 				if let language, !language.isEmpty {
 					Text(language)
-						.font(.caption.monospaced())
+						.font(HareTypography.caption.monospaced())
 						.foregroundStyle(.secondary)
 				}
 				Spacer(minLength: 0)
@@ -100,10 +100,11 @@ private struct CodeBlockView: View {
 						copied = true
 					} label: {
 						Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-							.font(.caption)
+							.font(HareTypography.caption)
 					}
 					.buttonStyle(.borderless)
 					.foregroundStyle(.secondary)
+					.accessibilityHint("Copies the code block to the clipboard")
 					.task(id: copied) {
 						guard copied else { return }
 						try? await ContinuousClock().sleep(for: .seconds(1.5))
@@ -113,16 +114,16 @@ private struct CodeBlockView: View {
 			}
 			ScrollView(.horizontal, showsIndicators: false) {
 				Text(code)
-					.font(.callout.monospaced())
+					.font(HareTypography.callout.monospaced())
 					.textSelection(.enabled)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 		}
-		.padding(10)
-		.background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+		.padding(HareSpacing.sm)
+		.background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous))
 		.overlay(
-			RoundedRectangle(cornerRadius: 10, style: .continuous)
-				.strokeBorder(.separator.opacity(0.4))
+			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+				.strokeBorder(HareColors.separator.opacity(0.4))
 		)
 	}
 }
