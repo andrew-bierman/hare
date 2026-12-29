@@ -1,7 +1,7 @@
 // Full-text search dialog over the agent's entire thread history, including compacted messages.
 import { useQuery } from '@tanstack/react-query'
 import { SearchIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PromptInputButton } from '@/components/ai-elements/prompt-input'
 import { LocalDateTime } from '@/components/local-time'
 import { Badge } from '@/components/ui/badge'
@@ -12,7 +12,6 @@ import {
 	DialogDescription,
 	DialogHeader,
 	DialogTitle,
-	DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
@@ -34,8 +33,56 @@ export function ThreadSearchTrigger({
 	agentName: string
 	disabled?: boolean
 }) {
-	const { agent, agentId } = useHareAgent()
 	const [open, setOpen] = useState(false)
+
+	useEffect(() => {
+		if (disabled) return
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.defaultPrevented) return
+			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+				event.preventDefault()
+				setOpen((prev) => !prev)
+			}
+		}
+		window.addEventListener('keydown', onKeyDown)
+		return () => window.removeEventListener('keydown', onKeyDown)
+	}, [disabled])
+
+	return (
+		<>
+			<PromptInputButton
+				disabled={disabled}
+				tooltip="Search thread history (⌘K)"
+				aria-label="Search thread history"
+				aria-keyshortcuts="Meta+K Control+K"
+				onClick={() => setOpen(true)}
+			>
+				<SearchIcon className="size-4" />
+			</PromptInputButton>
+			{open ? (
+				<ThreadSearchDialog
+					agentName={agentName}
+					disabled={disabled}
+					open={open}
+					onOpenChange={setOpen}
+				/>
+			) : null}
+		</>
+	)
+}
+
+function ThreadSearchDialog({
+	agentName,
+	disabled,
+	open,
+	onOpenChange,
+}: {
+	agentName: string
+	disabled?: boolean
+	open: boolean
+	onOpenChange: (open: boolean) => void
+}) {
+	const { agent, agentId } = useHareAgent()
 	const [draft, setDraft] = useState('')
 	const [submitted, setSubmitted] = useState<{ query: string; nonce: number } | null>(null)
 	const [validationError, setValidationError] = useState<string | null>(null)
@@ -67,19 +114,10 @@ export function ThreadSearchTrigger({
 		<Dialog
 			open={open}
 			onOpenChange={(nextOpen) => {
-				setOpen(nextOpen)
+				onOpenChange(nextOpen)
 				if (!nextOpen) setValidationError(null)
 			}}
 		>
-			<DialogTrigger asChild>
-				<PromptInputButton
-					disabled={disabled}
-					tooltip="Search thread history"
-					aria-label="Search thread history"
-				>
-					<SearchIcon className="size-4" />
-				</PromptInputButton>
-			</DialogTrigger>
 			<DialogContent className="sm:max-w-lg">
 				<DialogHeader>
 					<DialogTitle>Search {agentName} history</DialogTitle>
