@@ -13,6 +13,7 @@ struct UsageView: View {
 	@State private var testingProvider: String?
 	@State private var feedbackMessage: String?
 	@State private var actionError: String?
+	@State private var refreshFeedbackCount = 0
 
 	private var canManage: Bool {
 		if let summary = model.usageSummary {
@@ -114,7 +115,11 @@ struct UsageView: View {
 		.navigationTitle("Usage")
 		.refreshable {
 			await load()
+			refreshFeedbackCount += 1
 		}
+		.hareSensoryFeedback(.impact, trigger: refreshFeedbackCount)
+		.hareSensoryFeedback(.success, trigger: feedbackMessage)
+		.hareSensoryFeedback(.error, trigger: actionError)
 		.task(id: model.selectedOrgID) {
 			await load()
 		}
@@ -270,6 +275,7 @@ private struct ProviderKeysSection: View {
 						onRotate: { onRotate(key) },
 						onDelete: { onDelete(key) }
 					)
+					.equatable()
 				}
 			}
 			if canManage {
@@ -288,13 +294,19 @@ private func byokDeleteDescription(provider: String) -> String {
 	"Agents stop using this key. \(provider) models with a Hare price are billed to your credits instead. Agents using a custom model that relies on this key stop working until you change their model or add a new key. The stored key cannot be recovered."
 }
 
-private struct ProviderKeyRow: View {
+private struct ProviderKeyRow: View, Equatable {
 	let key: OrgProviderKey
 	let canManage: Bool
 	let isTesting: Bool
 	let onTest: () -> Void
 	let onRotate: () -> Void
 	let onDelete: () -> Void
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.key == rhs.key
+			&& lhs.canManage == rhs.canManage
+			&& lhs.isTesting == rhs.isTesting
+	}
 
 	var body: some View {
 		HStack {
@@ -384,14 +396,19 @@ private struct LedgerSection: View {
 			} else {
 				ForEach(ledger.items) { entry in
 					LedgerEntryRow(entry: entry)
+						.equatable()
 				}
 			}
 		}
 	}
 }
 
-private struct LedgerEntryRow: View {
+private struct LedgerEntryRow: View, Equatable {
 	let entry: LedgerEntry
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.entry == rhs.entry
+	}
 
 	private var title: String {
 		switch entry.kind {
@@ -461,9 +478,7 @@ private struct TimezonePickerSheet: View {
 			.navigationTitle("Spend-Day Timezone")
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Cancel", systemImage: "xmark") { dismiss() }
-						.labelStyle(.iconOnly)
-						.accessibilityLabel("Cancel")
+					HareDismissButton { dismiss() }
 				}
 			}
 			// Lone dismissal button in a searchable sheet: horizontal chrome costs less space than a vertical rail.
