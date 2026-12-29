@@ -10,6 +10,7 @@ import {
 	recordWebhookDelivery,
 	updateWebhookEndpointStatus,
 } from '@hare/data'
+import { connectInstanceName } from '@hare/data/connect'
 import {
 	decryptWebhookSecret,
 	enforceRateLimit,
@@ -209,7 +210,7 @@ export async function handleWebhookRequest(
 		return json(200, { ok: true, status: 'duplicate' })
 	}
 
-	const doName = `${endpoint.agentId}.${endpoint.targetUserId}`
+	const doName = connectInstanceName(endpoint.agentId, endpoint.targetUserId)
 	const stub = env.HareChat.get(env.HareChat.idFromName(doName))
 	let result: { status: 'queued' | 'held' | 'started' }
 	try {
