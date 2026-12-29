@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Manages an agent's recurring scheduled tasks: list them, create or edit one, pause or resume one,
@@ -117,9 +118,7 @@ struct ScheduledTasksSheet: View {
 			List {
 				if let loadError {
 					Section {
-						Label(loadError, systemImage: "exclamationmark.triangle")
-							.foregroundStyle(.red)
-						Button("Try Again", systemImage: "arrow.clockwise") {
+						HareInlineErrorView(loadError) {
 							Task { await load() }
 						}
 					}
@@ -127,10 +126,16 @@ struct ScheduledTasksSheet: View {
 				Section {
 					if tasks.isEmpty {
 						if isLoading || (loadError == nil && activeSession?.status != .connected) {
-							HStack(spacing: 8) {
-								ProgressView()
-								Text("Loading Scheduled Tasks…")
-									.foregroundStyle(.secondary)
+							ForEach(0..<3, id: \.self) { _ in
+								HareSkeletonPlaceholder {
+									VStack(alignment: .leading, spacing: HareSpacing.xs) {
+										Text("Scheduled Task Name")
+											.font(HareTypography.body)
+										Text("Cron schedule and next run")
+											.font(HareTypography.caption)
+									}
+									.padding(.vertical, HareSpacing.xs)
+								}
 							}
 						}
 					} else {

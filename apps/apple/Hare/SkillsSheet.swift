@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Manages an agent's reusable `/slug` markdown skills: list active skills, create or update one, and delete.
@@ -52,9 +53,9 @@ struct SkillsSheet: View {
 				}
 				if let loadError {
 					Section {
-						Label(loadError, systemImage: "exclamationmark.triangle")
-							.foregroundStyle(.red)
-						Button("Try Again", systemImage: "arrow.clockwise") { Task { await load() } }
+						HareInlineErrorView(loadError) {
+							Task { await load() }
+						}
 					}
 				}
 			}
