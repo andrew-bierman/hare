@@ -43,6 +43,7 @@ struct ActivityGroupRow: View {
 		return layout {
 			ForEach(group.items) { item in
 				PartView(part: item.part)
+					.equatable()
 					.frame(maxHeight: .infinity, alignment: .topLeading)
 					.cardColumn(group.cardColumn(for: item))
 			}
@@ -347,21 +348,7 @@ struct PausedCodeRunView: View {
 /// A background (async) tool run attached to a tool call: spinner, elapsed timer, Cancel action,
 /// and expandable late result or error (`#706`, `#695`).
 
-struct StatusBadge: View {
-	let text: String
-	let tint: Color
-
-	var body: some View {
-		Text(text)
-			.font(.caption2.weight(.medium))
-			.foregroundStyle(tint)
-			.padding(.horizontal, 7)
-			.padding(.vertical, 2)
-			.background(tint.opacity(0.14), in: Capsule())
-	}
-}
-
-struct PartView: View {
+struct PartView: View, Equatable {
 	let part: UIPart
 
 	var body: some View {
@@ -401,17 +388,17 @@ struct PartView: View {
 	}
 }
 
-struct JSONBlock: View {
+struct JSONBlock: View, Equatable {
 	let title: String?
 	let value: JSONValue
 
 	var body: some View {
 		VStack(alignment: .leading) {
 			if let title {
-				Text(title).font(.caption).foregroundStyle(.secondary)
+				Text(title).font(HareTypography.caption).foregroundStyle(.secondary)
 			}
 			Text(value.string ?? value.prettyString)
-				.font(.caption.monospaced())
+				.font(HareTypography.caption.monospaced())
 				.textSelection(.enabled)
 		}
 	}
