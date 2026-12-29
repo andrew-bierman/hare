@@ -122,5 +122,8 @@ struct SettingsArrangementTests {
 		let spec: JSONValue = ["root": "f", "elements": ["f": ["type": "Form", "children": ["name"]], "name": ["type": "TextField"]]]
 		#expect(SettingsArrangement.arrange(spec) == spec)
 		#expect(SettingsArrangement.arrange(.null) == .null)
+		#expect(SettingsArrangement.arrange([:]) == [:])
+		let missingRoot: JSONValue = ["elements": [:]]
+		#expect(SettingsArrangement.arrange(missingRoot) == missingRoot)
 	}
 }
