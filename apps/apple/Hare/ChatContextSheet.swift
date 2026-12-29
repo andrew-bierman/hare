@@ -60,8 +60,9 @@ struct ChatContextSheet: View {
 							isRefreshingApps = true
 							Task {
 								defer { isRefreshingApps = false }
-								await session.refreshMcpServers()
-								await session.refreshSubAgentMcpServers()
+								async let mcp: Void = session.refreshMcpServers()
+								async let sub: Void = session.refreshSubAgentMcpServers()
+								_ = await (mcp, sub)
 							}
 						}
 						.disabled(isRefreshingApps || session.status != .connected)
