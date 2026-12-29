@@ -209,4 +209,16 @@ struct WorkflowRunsTests {
 			orgId: "org_personal", agentId: "agent_assistant", runId: started.runId)
 		#expect(cancelled.status == .cancelled)
 	}
+
+	@Test("WorkflowRunStatus distinguishes active and terminal states with distinct labels")
+	func statusAndTriggerDisplayLabels() {
+		let active: [WorkflowRunStatus] = [.queued, .running, .waiting]
+		let terminal: [WorkflowRunStatus] = [.completed, .failed, .cancelled]
+		#expect(active.allSatisfy(\.isActive))
+		#expect(terminal.allSatisfy { !$0.isActive })
+		#expect(Set((active + terminal).map(\.displayLabel)).count == 6)
+
+		let triggers: [WorkflowRunTrigger] = [.api, .webhook, .schedule]
+		#expect(Set(triggers.map(\.displayLabel)).count == triggers.count)
+	}
 }
