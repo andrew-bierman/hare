@@ -4,23 +4,61 @@ import SwiftUI
 
 /// Rough token estimate (~4 chars/token) for the active verbatim context window, matching `estimateContextTokens` on web.
 enum ContextUsageEstimator {
+	@MainActor
+	private static let messageCharCache: NSCache<NSString, NSNumber> = {
+		let cache = NSCache<NSString, NSNumber>()
+		cache.countLimit = 512
+		return cache
+	}()
+
+	@MainActor
 	static func estimateTokens(in messages: [UIMessage]) -> Int {
 		var chars = 0
 		for message in messages {
-			for part in message.uiParts {
-				switch part {
-				case .text(let text, _), .reasoning(let text, _):
-					chars += text.count
-				case .tool(let tool):
-					if let input = tool.input { chars += input.prettyString.count }
-					if let output = tool.output { chars += output.prettyString.count }
-					if let errorText = tool.errorText { chars += errorText.count }
-				default:
-					break
-				}
-			}
+			chars += charCount(for: message)
 		}
 		return (chars + 3) / 4
+	}
+
+	@MainActor
+	private static func charCount(for message: UIMessage) -> Int {
+		let key = "\(message.id):\(message.parts.count):\(message.text.count)" as NSString
+		if let cached = messageCharCache.object(forKey: key) {
+			return cached.intValue
+		}
+		var chars = 0
+		for part in message.uiParts {
+			switch part {
+			case .text(let text, _), .reasoning(let text, _):
+				chars += text.count
+			case .tool(let tool):
+				if let input = tool.input { chars += jsonCharCount(input) }
+				if let output = tool.output { chars += jsonCharCount(output) }
+				if let errorText = tool.errorText { chars += errorText.count }
+			default:
+				break
+			}
+		}
+		messageCharCache.setObject(NSNumber(value: chars), forKey: key)
+		return chars
+	}
+
+	/// Estimates JSON character count in-place without allocating pretty-printed strings on every stream chunk.
+	private static func jsonCharCount(_ value: JSONValue) -> Int {
+		switch value {
+		case .null:
+			4
+		case .bool(let flag):
+			flag ? 4 : 5
+		case .number:
+			6
+		case .string(let text):
+			text.count + 2
+		case .array(let items):
+			2 + items.reduce(0) { $0 + jsonCharCount($1) + 2 }
+		case .object(let entries):
+			2 + entries.reduce(0) { $0 + $1.key.count + 4 + jsonCharCount($1.value) + 2 }
+		}
 	}
 
 	static func recentWindow(from messages: [UIMessage]) -> [UIMessage] {
