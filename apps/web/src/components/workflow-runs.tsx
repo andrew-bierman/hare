@@ -11,7 +11,6 @@ import { Link } from '@tanstack/react-router'
 import { CheckIcon, CopyIcon, PlayIcon } from 'lucide-react'
 import { memo, useId, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { useCopyToClipboard } from 'usehooks-ts'
 import { MessageResponse } from '@/components/ai-elements/message'
 import { Task, TaskContent, TaskItem, TaskTrigger } from '@/components/ai-elements/task'
 import { ConfirmButton } from '@/components/confirm-button'
@@ -33,6 +32,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { formatMicroUsd } from '@/lib/format'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 import {
 	type AgentRef,
 	answerApproval,
@@ -341,8 +341,7 @@ export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) 
 }
 
 const RunStep = memo(function RunStep({ step }: { step: WorkflowStepRunView }) {
-	const [, copy] = useCopyToClipboard()
-	const [copied, setCopied] = useState(false)
+	const { copied, copy } = useCopyFeedback()
 	const outputJson = useMemo(() => formatStepOutput(step.output), [step.output])
 	const duration = formatRunDuration(step.startedAt, step.endedAt)
 	const hasBody = Boolean(
@@ -362,11 +361,7 @@ const RunStep = memo(function RunStep({ step }: { step: WorkflowStepRunView }) {
 		</>
 	)
 	const handleCopy = (value: string) => {
-		void copy(value).then((ok) => {
-			if (!ok) return
-			setCopied(true)
-			window.setTimeout(() => setCopied(false), 1500)
-		})
+		void copy(value)
 	}
 	return (
 		<li aria-label={`Step ${step.id}`}>

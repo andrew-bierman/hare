@@ -10,7 +10,7 @@ import {
 	Trash2Icon,
 	UploadIcon,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ConfirmButton } from '@/components/confirm-button'
 import { LoadError } from '@/components/load-error'
@@ -29,20 +29,14 @@ import {
 	type UploadedChatFile,
 	uploadChatFile,
 } from '@/lib/files'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 export function AgentFiles({ orgId, agentId }: { orgId: string; agentId: string }) {
 	const queryClient = useQueryClient()
 	const fileInputRef = useRef<HTMLInputElement>(null)
-	const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const query = useQuery(agentFilesQuery(orgId, agentId))
-	const [copiedId, setCopiedId] = useState<string | null>(null)
+	const { copied: copiedId, copy } = useCopyFeedback<string>()
 	const [search, setSearch] = useState('')
-
-	useEffect(() => {
-		return () => {
-			if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
-		}
-	}, [])
 
 	const upload = useMutation({
 		mutationFn: (file: File) => uploadChatFile({ orgId, agentId, file }),
@@ -68,18 +62,11 @@ export function AgentFiles({ orgId, agentId }: { orgId: string; agentId: string 
 		onError: (error) => toast.error(error.message),
 	})
 
-	const copyWorkspacePath = async (file: UploadedChatFile) => {
-		try {
-			await navigator.clipboard.writeText(file.workspacePath)
-			setCopiedId(file.id)
-			if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
-			copyTimerRef.current = setTimeout(() => {
-				copyTimerRef.current = null
-				setCopiedId((cur) => (cur === file.id ? null : cur))
-			}, 1500)
-		} catch {
-			toast.error('Could not copy workspace path.')
-		}
+	const copyWorkspacePath = (file: UploadedChatFile) => {
+		void copy(file.workspacePath, {
+			key: file.id,
+			errorMessage: 'Could not copy workspace path.',
+		})
 	}
 
 	const files = useMemo(() => sortAgentFilesNewestFirst(query.data ?? []), [query.data])
