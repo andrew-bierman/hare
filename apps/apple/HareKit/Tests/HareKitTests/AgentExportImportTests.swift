@@ -540,4 +540,13 @@ struct AgentExportImportTests {
 				])
 		}
 	}
+
+	@Test("AgentImportNotice formats modelSwapped displayMessage clearly")
+	func noticeDisplayMessageFormatsModelSwapped() {
+		let notice = AgentImportNotice.modelSwapped(
+			field: "model.id", from: "openai/gpt-4o", to: "@cf/moonshotai/kimi-k2.6")
+		#expect(notice.displayMessage.contains("model.id"))
+		#expect(notice.displayMessage.contains("openai/gpt-4o"))
+		#expect(notice.displayMessage.contains("@cf/moonshotai/kimi-k2.6"))
+	}
 }
