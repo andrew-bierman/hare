@@ -71,6 +71,7 @@ export {
 export {
 	clearMcpServerSecret,
 	getMcpServerSecret,
+	getMcpServerSecrets,
 	getMcpServerSecretStatus,
 	type McpServerSecretRecord,
 	type McpServerSecretStatus,
