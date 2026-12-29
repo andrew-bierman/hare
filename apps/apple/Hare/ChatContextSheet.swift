@@ -66,10 +66,12 @@ struct ChatContextSheet: View {
 						}
 						.disabled(isRefreshingApps || session.status != .connected)
 						.accessibilityLabel("Refresh connected apps")
+						.accessibilityHint("Reloads connected MCP apps and sub-agent app statuses.")
 					}
 				}
 				ToolbarItem(placement: .confirmationAction) {
 					Button("Done") { dismiss() }
+						.accessibilityHint("Closes the context sheet.")
 				}
 			}
 		}

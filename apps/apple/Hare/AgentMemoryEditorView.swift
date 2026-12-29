@@ -61,8 +61,15 @@ struct AgentMemoryEditorForm: View {
 						.accessibilityIdentifier("memoryEditor")
 					actionRow
 				} else if error == nil {
-					ProgressView()
-						.frame(maxWidth: .infinity, alignment: .center)
+					HareSkeletonPlaceholder(isLoading: true) {
+						VStack(alignment: .leading, spacing: HareSpacing.sm) {
+							Text("Token Budget")
+								.font(HareTypography.caption)
+							Text("Loading your saved agent memory across conversations.")
+								.font(HareTypography.body)
+						}
+					}
+					.accessibilityLabel("Loading memory")
 				}
 				if let error {
 					HareInlineErrorView(error)
