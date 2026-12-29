@@ -487,17 +487,22 @@ export const getAgentSettingsSpecOp = defineOperation({
 	run: async (ctx, input) => {
 		const org = ctx.org
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
-		const { agent, canEdit, definition, sent } = await readAgentDefinition({
-			db: ctx.db,
-			organizationId: org.id,
-			agentId: input.agentId,
-			role: org.role,
-		})
-		await ensureCatalogFresh(ctx)
-		const [chat, tts, stt] = await Promise.all(
-			(['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(ctx.db, kind)),
-		)
-		const [[billing], byokProviders, availableSubAgents] = await Promise.all([
+		const [
+			{ agent, canEdit, definition, sent },
+			[chat, tts, stt],
+			[billing],
+			byokProviders,
+			availableSubAgents,
+		] = await Promise.all([
+			readAgentDefinition({
+				db: ctx.db,
+				organizationId: org.id,
+				agentId: input.agentId,
+				role: org.role,
+			}),
+			ensureCatalogFresh(ctx).then(() =>
+				Promise.all((['chat', 'tts', 'stt'] as const).map((kind) => offeredModels(ctx.db, kind))),
+			),
 			ctx.db
 				.select({ timezone: orgBilling.timezone })
 				.from(orgBilling)
