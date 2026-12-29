@@ -201,4 +201,20 @@ struct PeopleTests {
 		#expect(model.orgs.map(\.id) == ["org_team"])
 		#expect(model.selectedOrgID == "org_team")
 	}
+
+	@Test func membersCannotManageOthersAndCanLeaveSelf() {
+		let viewer = member("m1", userId: "u1", role: .member)
+		let owner = member("m2", userId: "u2", role: .owner)
+		let all = [viewer, owner]
+
+		let selfActions = MemberActionRules.actions(viewer: viewer, member: viewer, members: all)
+		#expect(selfActions.roles.isEmpty)
+		#expect(!selfActions.canRemove)
+		#expect(selfActions.leave == .yes)
+
+		let ownerActions = MemberActionRules.actions(viewer: viewer, member: owner, members: all)
+		#expect(ownerActions.roles.isEmpty)
+		#expect(!ownerActions.canRemove)
+		#expect(ownerActions.leave == .no)
+	}
 }
