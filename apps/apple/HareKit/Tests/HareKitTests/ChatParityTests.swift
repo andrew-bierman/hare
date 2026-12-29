@@ -218,4 +218,42 @@ struct ChatParityTests {
 		#expect(rejectCall["args"] == [.string("exec-9"), .string("Not now")])
 		task.cancel()
 	}
+
+	@Test func validationErrorChecksBoundsAndOptionsAcrossFieldTypes() {
+		let fields: [ElicitationField] = [
+			ElicitationField(key: "title", label: "Title", required: true, kind: .text(format: nil, minLength: 3, maxLength: 5, defaultValue: nil)),
+			ElicitationField(key: "score", label: "Score", required: false, kind: .number(minimum: 0.5, maximum: 2.5, defaultValue: nil)),
+			ElicitationField(
+				key: "team", label: "Team", required: true,
+				kind: .select(options: [.init(value: "eng", label: "Engineering")], defaultValue: nil)),
+			ElicitationField(
+				key: "labels", label: "Labels", required: false,
+				kind: .multiselect(
+					options: [.init(value: "a", label: "A"), .init(value: "b", label: "B")],
+					minItems: 1, maxItems: 1, defaultValue: nil)),
+		]
+		var draft: [String: ElicitationDraftValue] = [
+			"title": .text("ab"),
+			"team": .text("eng"),
+		]
+		#expect(ElicitationDraft.validationError(fields: fields, draft: draft) == "Title: must be at least 3 characters.")
+		draft["title"] = .text("abcdef")
+		#expect(ElicitationDraft.validationError(fields: fields, draft: draft) == "Title: must be at most 5 characters.")
+		draft["title"] = .text("abc")
+
+		draft["score"] = .text("nan")
+		#expect(ElicitationDraft.validationError(fields: fields, draft: draft) == "Score: enter a valid number.")
+		draft["score"] = .text("3.0")
+		#expect(ElicitationDraft.validationError(fields: fields, draft: draft) == "Score: must be at most 2.5.")
+		draft["score"] = .text("1.5")
+
+		draft["team"] = .text("sales")
+		#expect(ElicitationDraft.validationError(fields: fields, draft: draft) == "Team: choose one of the listed options.")
+		draft["team"] = .text("eng")
+
+		draft["labels"] = .selected(["a", "b"])
+		#expect(ElicitationDraft.validationError(fields: fields, draft: draft) == "Labels: choose at most 1.")
+		draft["labels"] = .selected(["a"])
+		#expect(ElicitationDraft.validationError(fields: fields, draft: draft) == nil)
+	}
 }
