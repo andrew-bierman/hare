@@ -1,0 +1,145 @@
+import { describe, expect, it, vi } from 'vitest'
+import { loadAgentTurn, loadSubAgentSummaries } from '../src/agents'
+import type { Db } from '../src/index'
+import { REFUSALS } from '../src/refusals'
+
+function makeAgentTurnDb(rows: unknown[]) {
+	return {
+		select: () => ({
+			from: () => ({
+				leftJoin: () => ({
+					leftJoin: () => ({
+						where: () => ({
+							limit: async () => rows,
+						}),
+					}),
+				}),
+			}),
+		}),
+	} as unknown as Db
+}
+
+describe('data/agents', () => {
+	it('loadAgentTurn returns null when agent does not exist', async () => {
+		await expect(loadAgentTurn(makeAgentTurnDb([]), 'missing-id')).resolves.toBeNull()
+	})
+
+	it('loadAgentTurn prioritizes org_suspended over agent_suspended and defaults voiceEnabled to true', async () => {
+		const orgAndAgentSuspended = await loadAgentTurn(
+			makeAgentTurnDb([
+				{
+					agentId: 'ag-1',
+					organizationId: 'org-1',
+					agentStatus: 'suspended',
+					orgStatus: 'suspended',
+					voiceEnabled: null,
+					versionId: 'v-1',
+					versionNumber: 3,
+					definition: { name: 'Hare' },
+				},
+			]),
+			'ag-1',
+		)
+		expect(orgAndAgentSuspended).toEqual({
+			agentId: 'ag-1',
+			organizationId: 'org-1',
+			blocked: { code: 'org_suspended', message: REFUSALS.org_suspended },
+			voiceEnabled: true,
+			versionId: 'v-1',
+			versionNumber: 3,
+			definition: { name: 'Hare' },
+		})
+
+		const agentSuspendedOnly = await loadAgentTurn(
+			makeAgentTurnDb([
+				{
+					agentId: 'ag-2',
+					organizationId: 'org-1',
+					agentStatus: 'suspended',
+					orgStatus: 'active',
+					voiceEnabled: false,
+					versionId: null,
+					versionNumber: null,
+					definition: null,
+				},
+			]),
+			'ag-2',
+		)
+		expect(agentSuspendedOnly?.blocked).toEqual({
+			code: 'agent_suspended',
+			message: REFUSALS.agent_suspended,
+		})
+		expect(agentSuspendedOnly?.voiceEnabled).toBe(false)
+
+		const active = await loadAgentTurn(
+			makeAgentTurnDb([
+				{
+					agentId: 'ag-3',
+					organizationId: 'org-1',
+					agentStatus: 'active',
+					orgStatus: 'active',
+					voiceEnabled: true,
+					versionId: 'v-2',
+					versionNumber: 4,
+					definition: {},
+				},
+			]),
+			'ag-3',
+		)
+		expect(active?.blocked).toBeNull()
+	})
+
+	it('loadSubAgentSummaries short-circuits on empty input and maps status and description', async () => {
+		const selectMock = vi.fn()
+		await expect(
+			loadSubAgentSummaries({ select: selectMock } as unknown as Db, []),
+		).resolves.toEqual([])
+		expect(selectMock).not.toHaveBeenCalled()
+
+		const db = {
+			select: () => ({
+				from: () => ({
+					leftJoin: () => ({
+						leftJoin: () => ({
+							where: async () => [
+								{
+									agentId: 'sub-1',
+									organizationId: 'org-1',
+									name: 'Researcher',
+									status: 'active',
+									orgStatus: 'active',
+									definition: { description: 'Finds docs' },
+								},
+								{
+									agentId: 'sub-2',
+									organizationId: 'org-1',
+									name: 'Reviewer',
+									status: 'active',
+									orgStatus: 'suspended',
+									definition: { description: 123 },
+								},
+							],
+						}),
+					}),
+				}),
+			}),
+		} as unknown as Db
+
+		await expect(loadSubAgentSummaries(db, ['sub-1', 'sub-2'])).resolves.toEqual([
+			{
+				agentId: 'sub-1',
+				organizationId: 'org-1',
+				name: 'Researcher',
+				status: 'active',
+				description: 'Finds docs',
+			},
+			{
+				agentId: 'sub-2',
+				organizationId: 'org-1',
+				name: 'Reviewer',
+				status: 'suspended',
+				description: '',
+			},
+		])
+	})
+})
