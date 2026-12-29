@@ -60,7 +60,12 @@ export function ThreadSearchTrigger({
 				<SearchIcon className="size-4" />
 			</PromptInputButton>
 			{open ? (
-				<ThreadSearchDialog agentName={agentName} open={open} onOpenChange={setOpen} />
+				<ThreadSearchDialog
+					agentName={agentName}
+					disabled={disabled}
+					open={open}
+					onOpenChange={setOpen}
+				/>
 			) : null}
 		</>
 	)
@@ -68,10 +73,12 @@ export function ThreadSearchTrigger({
 
 function ThreadSearchDialog({
 	agentName,
+	disabled,
 	open,
 	onOpenChange,
 }: {
 	agentName: string
+	disabled?: boolean
 	open: boolean
 	onOpenChange: (open: boolean) => void
 }) {
@@ -121,7 +128,6 @@ function ThreadSearchDialog({
 				</DialogHeader>
 				<form onSubmit={handleSubmit} className="flex items-center gap-2">
 					<Input
-						autoFocus
 						value={draft}
 						onChange={(e) => {
 							setDraft(e.target.value)
