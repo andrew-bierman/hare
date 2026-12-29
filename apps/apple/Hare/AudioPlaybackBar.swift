@@ -1,4 +1,5 @@
 import AVFoundation
+import HareUI
 import Observation
 import SwiftUI
 
@@ -50,24 +51,25 @@ struct ReadAloudBar: View {
 	let onStop: () -> Void
 
 	var body: some View {
-		HStack(spacing: 8) {
+		HStack(spacing: HareSpacing.sm) {
 			Image(systemName: "speaker.wave.2.fill")
-				.font(.caption)
-				.foregroundStyle(Color.accentColor)
+				.font(HareTypography.caption)
+				.foregroundStyle(HareColors.accent)
 			Text("Reading reply aloud…")
-				.font(.caption)
+				.font(HareTypography.caption)
 				.foregroundStyle(.secondary)
 			Spacer()
 			Button("Stop", systemImage: "stop.fill", action: onStop)
 				.buttonStyle(.borderless)
-				.font(.caption)
+				.font(HareTypography.caption)
+				.accessibilityHint("Stops reading the reply aloud")
 		}
-		.padding(.horizontal, 12)
-		.padding(.vertical, 6)
-		.background(.background.secondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+		.padding(.horizontal, HareSpacing.md)
+		.padding(.vertical, HareSpacing.xs)
+		.background(.background.secondary, in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous))
 		.overlay(
-			RoundedRectangle(cornerRadius: 10, style: .continuous)
-				.strokeBorder(.separator.opacity(0.3))
+			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+				.strokeBorder(HareColors.separator.opacity(0.35))
 		)
 	}
 }
@@ -80,7 +82,7 @@ struct AudioFilePlayerView: View {
 	@State private var isPlaying = false
 
 	var body: some View {
-		HStack(spacing: 10) {
+		HStack(spacing: HareSpacing.sm) {
 			Button {
 				togglePlay()
 			} label: {
@@ -89,24 +91,25 @@ struct AudioFilePlayerView: View {
 			}
 			.buttonStyle(.plain)
 			.accessibilityLabel(isPlaying ? "Pause audio" : "Play audio")
+			.accessibilityHint(isPlaying ? "Pauses audio playback" : "Plays the audio attachment")
 
 			VStack(alignment: .leading, spacing: 1) {
 				Text(title ?? "Audio")
-					.font(.caption.weight(.medium))
+					.font(HareTypography.caption.weight(.medium))
 					.lineLimit(1)
 				Text(isPlaying ? "Playing" : "Tap to play")
 					.font(.caption2)
 					.foregroundStyle(.secondary)
 			}
 
-			Spacer(minLength: 8)
+			Spacer(minLength: HareSpacing.sm)
 		}
-		.padding(.horizontal, 10)
-		.padding(.vertical, 6)
-		.background(.background.secondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+		.padding(.horizontal, HareSpacing.sm)
+		.padding(.vertical, HareSpacing.xs)
+		.background(.background.secondary, in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous))
 		.overlay(
-			RoundedRectangle(cornerRadius: 10, style: .continuous)
-				.strokeBorder(.separator.opacity(0.35))
+			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+				.strokeBorder(HareColors.separator.opacity(0.35))
 		)
 		.onDisappear {
 			player?.pause()

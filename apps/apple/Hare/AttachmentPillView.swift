@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import ImageIO
 import QuickLook
 import SwiftUI
@@ -113,25 +114,25 @@ struct PendingAttachmentStrip: View {
 
 	var body: some View {
 		ScrollView(.horizontal, showsIndicators: false) {
-			HStack(spacing: 8) {
+			HStack(spacing: HareSpacing.sm) {
 				ForEach(attachments) { item in
-					HStack(spacing: 6) {
+					HStack(spacing: HareSpacing.xs) {
 						if item.isImage, let preview = AttachmentPlatformHelper.swiftUIImage(from: item.data) {
 							preview
 								.resizable()
 								.scaledToFill()
 								.frame(width: 28, height: 28)
-								.clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+								.clipShape(RoundedRectangle(cornerRadius: HareRadius.sm, style: .continuous))
 						} else {
 							Image(systemName: AttachmentPlatformHelper.systemImage(for: item.mediaType, filename: item.filename))
-								.font(.caption)
+								.font(HareTypography.caption)
 								.foregroundStyle(.secondary)
 								.frame(width: 24, height: 24)
 						}
 
 						VStack(alignment: .leading, spacing: 1) {
 							Text(item.filename)
-								.font(.caption.weight(.medium))
+								.font(HareTypography.caption.weight(.medium))
 								.lineLimit(1)
 							Text(AttachmentLimits.formatSize(item.size))
 								.font(.caption2)
@@ -144,23 +145,24 @@ struct PendingAttachmentStrip: View {
 							onRemove(item.id)
 						} label: {
 							Image(systemName: "xmark.circle.fill")
-								.font(.caption)
+								.font(HareTypography.caption)
 								.foregroundStyle(.secondary)
 						}
 						.buttonStyle(.plain)
 						.disabled(disabled)
 						.accessibilityLabel("Remove \(item.filename)")
+						.accessibilityHint("Removes \(item.filename) from the draft")
 					}
-					.padding(.horizontal, 8)
-					.padding(.vertical, 5)
-					.background(.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+					.padding(.horizontal, HareSpacing.sm)
+					.padding(.vertical, HareSpacing.xs)
+					.background(.background, in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous))
 					.overlay(
-						RoundedRectangle(cornerRadius: 10, style: .continuous)
-							.strokeBorder(.separator.opacity(0.4))
+						RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+							.strokeBorder(HareColors.separator.opacity(0.4))
 					)
 				}
 			}
-			.padding(.horizontal, 2)
+			.padding(.horizontal, HareSpacing.xxs)
 		}
 	}
 }
@@ -239,9 +241,9 @@ struct AttachmentPillView: View {
 						.clipped()
 				} else if imageLoadFailed {
 					Label(label, systemImage: "photo")
-						.font(.caption)
+						.font(HareTypography.caption)
 						.foregroundStyle(.secondary)
-						.padding(.horizontal, 16)
+						.padding(.horizontal, HareSpacing.lg)
 						.padding(.vertical, 28)
 						.frame(minWidth: 160, minHeight: 88)
 				} else {
@@ -249,11 +251,11 @@ struct AttachmentPillView: View {
 						.frame(width: 180, height: 100)
 				}
 
-				HStack(spacing: 6) {
+				HStack(spacing: HareSpacing.xs) {
 					Text(label)
-						.font(.caption.weight(.medium))
+						.font(HareTypography.caption.weight(.medium))
 						.lineLimit(1)
-					Spacer(minLength: 4)
+					Spacer(minLength: HareSpacing.xs)
 					if isOpening {
 						ProgressView().controlSize(.mini)
 					} else {
@@ -262,33 +264,34 @@ struct AttachmentPillView: View {
 							.foregroundStyle(.secondary)
 					}
 				}
-				.padding(.horizontal, 10)
-				.padding(.vertical, 6)
+				.padding(.horizontal, HareSpacing.sm)
+				.padding(.vertical, HareSpacing.xs)
 				.background(.background.secondary)
 			}
-			.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+			.clipShape(RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous))
 			.overlay(
-				RoundedRectangle(cornerRadius: 12, style: .continuous)
-					.strokeBorder(.separator.opacity(0.4))
+				RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
+					.strokeBorder(HareColors.separator.opacity(0.4))
 			)
 		}
 		.buttonStyle(.plain)
 		.accessibilityLabel("\(label), image")
+		.accessibilityHint("Opens image attachment in Quick Look")
 	}
 
 	private var fileCard: some View {
 		Button {
 			Task { await openInQuickLook() }
 		} label: {
-			HStack(spacing: 8) {
+			HStack(spacing: HareSpacing.sm) {
 				Image(systemName: systemImage)
-					.font(.body)
+					.font(HareTypography.body)
 					.foregroundStyle(.secondary)
 					.frame(width: 22, height: 22)
 
 				VStack(alignment: .leading, spacing: 1) {
 					Text(label)
-						.font(.caption.weight(.medium))
+						.font(HareTypography.caption.weight(.medium))
 						.lineLimit(1)
 					Text(mediaType)
 						.font(.caption2)
@@ -296,28 +299,29 @@ struct AttachmentPillView: View {
 						.lineLimit(1)
 				}
 
-				Spacer(minLength: 4)
+				Spacer(minLength: HareSpacing.xs)
 
 				if isOpening {
 					ProgressView().controlSize(.mini)
 				} else {
 					Image(systemName: "arrow.down.circle")
-						.font(.callout)
+						.font(HareTypography.callout)
 						.foregroundStyle(.secondary)
 				}
 			}
-			.padding(.horizontal, 10)
-			.padding(.vertical, 7)
+			.padding(.horizontal, HareSpacing.sm)
+			.padding(.vertical, HareSpacing.xs)
 			.frame(maxWidth: 280, alignment: .leading)
-			.background(.background.secondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+			.background(.background.secondary, in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous))
 			.overlay(
-				RoundedRectangle(cornerRadius: 10, style: .continuous)
-					.strokeBorder(.separator.opacity(0.35))
+				RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+					.strokeBorder(HareColors.separator.opacity(0.35))
 			)
 		}
 		.buttonStyle(.plain)
 		.disabled(isOpening)
 		.accessibilityLabel("\(label), \(mediaType)")
+		.accessibilityHint("Opens attachment in Quick Look")
 	}
 
 	private func openInQuickLook() async {
