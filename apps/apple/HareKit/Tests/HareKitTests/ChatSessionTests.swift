@@ -778,4 +778,24 @@ struct ChatSessionTests {
 		#expect(call["args"] == [])
 		task.cancel()
 	}
+
+	@Test func sendIgnoresBlankDraftPreservesAttachmentsWithoutUploaderAndSteerQueuedIgnoresUnknownID() async throws {
+		let session = session()
+		let (socket, task) = try await connected(session)
+
+		session.draft = "   \n\t  "
+		await session.send()
+		#expect(await socket.sent("cf_agent_use_chat_request").isEmpty)
+		#expect(session.messages.isEmpty)
+
+		await session.steerQueued("not-queued")
+		#expect(await socket.sent("rpc").filter { $0["method"]?.string == "stopReply" }.isEmpty)
+
+		try session.addPendingAttachment(filename: "note.txt", mediaType: "text/plain", data: Data("hi".utf8))
+		await session.send()
+		#expect(session.notice == AttachmentError.uploadUnavailable.localizedDescription)
+		#expect(session.pendingAttachments.count == 1)
+		#expect(await socket.sent("cf_agent_use_chat_request").isEmpty)
+		task.cancel()
+	}
 }
