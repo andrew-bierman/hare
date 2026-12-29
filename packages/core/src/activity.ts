@@ -66,21 +66,13 @@ export const getActivityOp = defineOperation({
 		const { db, org } = ctx
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
 		const now = ctx.now ? ctx.now() : Date.now()
-		const [billing] = await db
-			.select({ timezone: orgBilling.timezone })
-			.from(orgBilling)
-			.where(eq(orgBilling.organizationId, org.id))
-			.limit(1)
-		const timeZone = spendTimeZone(billing?.timezone)
-		const { days, start } = recentDays({ now, timeZone, count: input.days })
-
 		const inOrg = eq(agentRuns.organizationId, org.id)
-		const inWindow = and(inOrg, gte(agentRuns.startedAt, new Date(start)))
-		const failedRuns = sql<number>`sum(${inArray(agentRuns.status, [...FAILED])})`
-		const tokens = sql<number>`sum(${agentRuns.inputTokens} + ${agentRuns.outputTokens})`
-		const bucket = sql<number>`cast(${agentRuns.startedAt} / ${sql.raw(String(BUCKET_MS))} as integer)`
-
-		const [live, recent, byAgent, buckets, byTrigger, endpoints, tools] = await Promise.all([
+		const [[billing], live, recent, endpoints] = await Promise.all([
+			db
+				.select({ timezone: orgBilling.timezone })
+				.from(orgBilling)
+				.where(eq(orgBilling.organizationId, org.id))
+				.limit(1),
 			db
 				.select(runFields)
 				.from(agentRuns)
@@ -101,6 +93,27 @@ export const getActivityOp = defineOperation({
 				.where(and(inOrg, ne(agentRuns.status, 'running')))
 				.orderBy(desc(agentRuns.startedAt))
 				.limit(RECENT_LIMIT),
+			db
+				.select({
+					agentId: agentWebhookEndpoints.agentId,
+					agentName: agents.name,
+					enabled: agentWebhookEndpoints.enabled,
+					lastStatus: agentWebhookEndpoints.lastStatus,
+					lastReceivedAt: agentWebhookEndpoints.lastReceivedAt,
+				})
+				.from(agentWebhookEndpoints)
+				.innerJoin(agents, eq(agents.id, agentWebhookEndpoints.agentId))
+				.where(eq(agentWebhookEndpoints.organizationId, org.id)),
+		])
+		const timeZone = spendTimeZone(billing?.timezone)
+		const { days, start } = recentDays({ now, timeZone, count: input.days })
+
+		const inWindow = and(inOrg, gte(agentRuns.startedAt, new Date(start)))
+		const failedRuns = sql<number>`sum(${inArray(agentRuns.status, [...FAILED])})`
+		const tokens = sql<number>`sum(${agentRuns.inputTokens} + ${agentRuns.outputTokens})`
+		const bucket = sql<number>`cast(${agentRuns.startedAt} / ${sql.raw(String(BUCKET_MS))} as integer)`
+
+		const [byAgent, buckets, byTrigger, tools] = await Promise.all([
 			db
 				.select({
 					agentId: agentRuns.agentId,
@@ -135,17 +148,6 @@ export const getActivityOp = defineOperation({
 				.innerJoin(agents, eq(agents.id, agentRuns.agentId))
 				.where(and(inWindow, inArray(agentRuns.trigger, ['schedule', 'webhook'])))
 				.groupBy(agentRuns.agentId, agents.name, agentRuns.trigger),
-			db
-				.select({
-					agentId: agentWebhookEndpoints.agentId,
-					agentName: agents.name,
-					enabled: agentWebhookEndpoints.enabled,
-					lastStatus: agentWebhookEndpoints.lastStatus,
-					lastReceivedAt: agentWebhookEndpoints.lastReceivedAt,
-				})
-				.from(agentWebhookEndpoints)
-				.innerJoin(agents, eq(agents.id, agentWebhookEndpoints.agentId))
-				.where(eq(agentWebhookEndpoints.organizationId, org.id)),
 			db
 				.select({
 					tool: agentRunTools.tool,
