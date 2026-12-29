@@ -120,7 +120,6 @@ import {
 	getDailySpendOp,
 	getUsageSummaryOp,
 	grantCreditsOp,
-	IsPlatformAdminOutput,
 	listAdminOrgsOp,
 	listAdminReconcileRunsOp,
 	listLedgerEntriesOp,
@@ -129,6 +128,7 @@ import {
 	setOrgTimezoneOp,
 	setOrgVoiceOp,
 } from './usage-admin'
+import { IsPlatformAdminOutput } from './usage-admin-schemas'
 import {
 	createOrRotateWebhookEndpointOp,
 	deleteWebhookEndpointOp,
