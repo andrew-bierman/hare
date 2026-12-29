@@ -83,10 +83,13 @@ struct MonitorView: View {
 						description: Text("Agents you create in Hare on iPhone, iPad, or Mac show up here.")
 					)
 				} else if loadFailed {
-					ContentUnavailableView(
-						"Can't Load Agents", systemImage: "exclamationmark.triangle",
-						description: Text("Choose Refresh to try again.")
-					)
+					ContentUnavailableView {
+						Label("Can't Load Agents", systemImage: "exclamationmark.triangle")
+					} description: {
+						Text("Unable to load agents for this organization.")
+					} actions: {
+						Button("Try Again", systemImage: "arrow.clockwise") { Task { await refresh() } }
+					}
 				} else if model.user != nil, model.orgs.isEmpty {
 					// The user loads after the orgs, so there really are none.
 					ContentUnavailableView(
@@ -182,6 +185,7 @@ private struct AgentCard: View {
 			.frame(maxWidth: .infinity, alignment: .leading)
 		}
 		.buttonStyle(.card)
+		.accessibilityHint("Opens agent transcript")
 		.task(id: isActive) {
 			guard isActive else {
 				self.session = nil

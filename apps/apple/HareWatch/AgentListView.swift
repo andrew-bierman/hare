@@ -109,6 +109,8 @@ private struct AgentRow: View {
 			Image(systemName: isActive ? "person.crop.circle" : "pause.circle")
 				.foregroundStyle(isActive ? Color.accentColor : .orange)
 		}
+		.accessibilityElement(children: .combine)
+		.accessibilityLabel("\(agent.name), \(isActive ? "Active" : "Paused")")
 	}
 }
 

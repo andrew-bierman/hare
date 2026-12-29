@@ -21,10 +21,19 @@ struct HareUITests {
 	}
 
 	@Test func badgeTonesExposeDistinctSemanticColors() {
+		#expect(HareBadgeTone.neutral.foregroundColor == HareColors.secondaryLabel)
 		#expect(HareBadgeTone.success.foregroundColor == HareColors.success)
 		#expect(HareBadgeTone.warning.foregroundColor == HareColors.warning)
 		#expect(HareBadgeTone.error.foregroundColor == HareColors.error)
 		#expect(HareBadgeTone.info.foregroundColor == HareColors.info)
+	}
+
+	@Test func hapticKindsMapToExpectedSensoryFeedback() {
+		#expect(HareHapticKind.success.sensoryFeedback == .success)
+		#expect(HareHapticKind.warning.sensoryFeedback == .warning)
+		#expect(HareHapticKind.error.sensoryFeedback == .error)
+		#expect(HareHapticKind.impact.sensoryFeedback == .impact(weight: .light))
+		#expect(HareHapticKind.selection.sensoryFeedback == .selection)
 	}
 
 	@MainActor
