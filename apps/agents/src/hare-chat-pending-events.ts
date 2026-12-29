@@ -15,6 +15,27 @@ export interface PendingEventItem {
 	metadata: PendingEventMetadata
 }
 
+function parsePendingEventMetadata(
+	raw: string,
+	webhookId: string,
+	receivedAt: number,
+): PendingEventMetadata {
+	try {
+		const parsed: unknown = JSON.parse(raw)
+		if (
+			parsed !== null &&
+			typeof parsed === 'object' &&
+			!Array.isArray(parsed) &&
+			(parsed as { origin?: unknown }).origin === 'event'
+		) {
+			return parsed as PendingEventMetadata
+		}
+	} catch {
+		// Fall back to reconstructed metadata below when stored JSON is malformed.
+	}
+	return { origin: 'event', webhookId, receivedAt }
+}
+
 /**
  * Durable Object SQLite store for webhook events held during an active voice call (`hare_pending_events`).
  */
@@ -58,12 +79,7 @@ export class HarePendingEventStore {
 			FROM hare_pending_events ORDER BY received_at ASC`
 		for (const row of rows) {
 			if (options.hasActiveCall()) return
-			let metadata: PendingEventMetadata
-			try {
-				metadata = JSON.parse(row.metadata) as PendingEventMetadata
-			} catch {
-				metadata = { origin: 'event', webhookId: row.webhookId, receivedAt: row.receivedAt }
-			}
+			const metadata = parsePendingEventMetadata(row.metadata, row.webhookId, row.receivedAt)
 			try {
 				await options.submit({
 					webhookId: row.webhookId,

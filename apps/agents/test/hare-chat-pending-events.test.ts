@@ -1,67 +1,231 @@
-import { describe, expect, it } from 'vitest'
-import { HarePendingEventStore, type SqlExec } from '../src/hare-chat-pending-events'
+import { describe, expect, it, vi } from 'vitest'
+import {
+	HarePendingEventStore,
+	type PendingEventItem,
+	type SqlExec,
+} from '../src/hare-chat-pending-events'
 
-function createFakePendingStore() {
-	const rows = new Map<
-		string,
-		{ webhook_id: string; prompt: string; metadata: string; received_at: number }
-	>()
+interface StoredPendingEventRow {
+	webhookId: string
+	prompt: string
+	metadata: string
+	receivedAt: number
+}
 
-	const sql: SqlExec = ((strings: TemplateStringsArray, ...values: unknown[]) => {
-		const query = strings.join('?')
-		if (query.includes('CREATE TABLE')) return []
-		if (query.includes('INSERT OR IGNORE INTO hare_pending_events')) {
-			const [webhook_id, prompt, metadata, received_at] = values as [string, string, string, number]
-			if (!rows.has(webhook_id)) rows.set(webhook_id, { webhook_id, prompt, metadata, received_at })
+function createFakePendingEventsSql() {
+	let tableExists = false
+	let rows: StoredPendingEventRow[] = []
+
+	const sql: SqlExec = <T = Record<string, unknown>>(
+		strings: TemplateStringsArray,
+		...values: (string | number | boolean | null)[]
+	): T[] => {
+		const query = strings.join('?').replace(/\s+/g, ' ').trim()
+
+		if (query.startsWith('CREATE TABLE IF NOT EXISTS hare_pending_events')) {
+			tableExists = true
 			return []
 		}
-		if (query.includes('DELETE FROM hare_pending_events')) {
-			rows.delete(values[0] as string)
+
+		if (query.startsWith('INSERT OR IGNORE INTO hare_pending_events')) {
+			const [webhookId, prompt, metadata, receivedAt] = values as [string, string, string, number]
+			if (!rows.some((row) => row.webhookId === webhookId)) {
+				rows.push({ webhookId, prompt, metadata, receivedAt })
+			}
 			return []
 		}
-		if (query.includes('FROM hare_pending_events')) {
-			return [...rows.values()]
-				.sort((a, b) => a.received_at - b.received_at)
-				.map((r) => ({
-					webhookId: r.webhook_id,
-					prompt: r.prompt,
-					metadata: r.metadata,
-					receivedAt: r.received_at,
-				}))
-		}
-		return []
-	}) as SqlExec
 
-	return { store: new HarePendingEventStore(sql), rows }
+		if (
+			query.startsWith(
+				'SELECT webhook_id AS webhookId, prompt, metadata, received_at AS receivedAt',
+			)
+		) {
+			return [...rows].sort((a, b) => a.receivedAt - b.receivedAt) as T[]
+		}
+
+		if (query.startsWith('DELETE FROM hare_pending_events WHERE webhook_id =')) {
+			const [webhookId] = values as [string]
+			rows = rows.filter((row) => row.webhookId !== webhookId)
+			return []
+		}
+
+		throw new Error(`Unexpected SQL query in fake pending-events store: ${query}`)
+	}
+
+	return {
+		sql,
+		hasTable: () => tableExists,
+		getRows: () => [...rows],
+		setRawMetadata: (webhookId: string, metadata: string) => {
+			const target = rows.find((row) => row.webhookId === webhookId)
+			if (target) target.metadata = metadata
+		},
+	}
 }
 
 describe('HarePendingEventStore', () => {
-	it('holds events in order, drops unavailable ones, and stops if a call resumes', async () => {
-		const { store, rows } = createFakePendingStore()
+	it('holds events in FIFO order and ignores duplicate webhookIds', async () => {
+		const db = createFakePendingEventsSql()
+		const store = new HarePendingEventStore(db.sql)
+
 		store.hold({
-			webhookId: 'w1',
-			prompt: 'first',
-			metadata: { origin: 'event', webhookId: 'w1', receivedAt: 10 },
-			receivedAt: 10,
+			webhookId: 'wh-2',
+			prompt: 'Second',
+			metadata: { origin: 'event', webhookId: 'wh-2', receivedAt: 200 },
+			receivedAt: 200,
 		})
 		store.hold({
-			webhookId: 'w2',
-			prompt: 'second',
-			metadata: { origin: 'event', webhookId: 'w2', receivedAt: 20 },
-			receivedAt: 20,
+			webhookId: 'wh-1',
+			prompt: 'First',
+			metadata: { origin: 'event', webhookId: 'wh-1', receivedAt: 100 },
+			receivedAt: 100,
+		})
+		store.hold({
+			webhookId: 'wh-1',
+			prompt: 'Duplicate should be ignored',
+			metadata: { origin: 'event', webhookId: 'wh-1', receivedAt: 999 },
+			receivedAt: 999,
 		})
 
-		const delivered: string[] = []
+		expect(db.hasTable()).toBe(true)
+		expect(db.getRows()).toHaveLength(2)
+
+		const submitted: PendingEventItem[] = []
 		await store.flush({
 			hasActiveCall: () => false,
-			submit: async (ev) => {
-				if (ev.webhookId === 'w1') throw new Error('unavailable')
-				delivered.push(ev.webhookId)
+			submit: async (event) => {
+				submitted.push(event)
 			},
-			isUnavailable: (err) => err instanceof Error && err.message === 'unavailable',
+			isUnavailable: () => false,
 		})
 
-		expect(delivered).toEqual(['w2'])
-		expect(rows.size).toBe(0)
+		expect(submitted.map((e) => e.webhookId)).toEqual(['wh-1', 'wh-2'])
+		expect(submitted[0]?.prompt).toBe('First')
+		expect(db.getRows()).toHaveLength(0)
+	})
+
+	it('skips flush when a voice call is active and pauses mid-flush if a call starts', async () => {
+		const db = createFakePendingEventsSql()
+		const store = new HarePendingEventStore(db.sql)
+
+		let activeCall = true
+		await store.flush({
+			hasActiveCall: () => activeCall,
+			submit: async () => {
+				throw new Error('should not submit while call is active')
+			},
+			isUnavailable: () => false,
+		})
+		expect(db.hasTable()).toBe(false)
+
+		store.hold({
+			webhookId: 'wh-1',
+			prompt: 'First',
+			metadata: { origin: 'event', webhookId: 'wh-1', receivedAt: 100 },
+			receivedAt: 100,
+		})
+		store.hold({
+			webhookId: 'wh-2',
+			prompt: 'Second',
+			metadata: { origin: 'event', webhookId: 'wh-2', receivedAt: 200 },
+			receivedAt: 200,
+		})
+
+		activeCall = false
+		const submitted: string[] = []
+		await store.flush({
+			hasActiveCall: () => activeCall,
+			submit: async (event) => {
+				submitted.push(event.webhookId)
+				activeCall = true
+			},
+			isUnavailable: () => false,
+		})
+
+		expect(submitted).toEqual(['wh-1'])
+		expect(db.getRows().map((r) => r.webhookId)).toEqual(['wh-2'])
+	})
+
+	it('falls back to reconstructed metadata on malformed or non-event JSON', async () => {
+		const db = createFakePendingEventsSql()
+		const store = new HarePendingEventStore(db.sql)
+
+		store.hold({
+			webhookId: 'wh-bad',
+			prompt: 'Malformed',
+			metadata: { origin: 'event', webhookId: 'wh-bad', receivedAt: 100 },
+			receivedAt: 100,
+		})
+		store.hold({
+			webhookId: 'wh-null',
+			prompt: 'Null JSON',
+			metadata: { origin: 'event', webhookId: 'wh-null', receivedAt: 200 },
+			receivedAt: 200,
+		})
+		store.hold({
+			webhookId: 'wh-wrong-origin',
+			prompt: 'Wrong origin',
+			metadata: { origin: 'event', webhookId: 'wh-wrong-origin', receivedAt: 300 },
+			receivedAt: 300,
+		})
+
+		db.setRawMetadata('wh-bad', '{not-json')
+		db.setRawMetadata('wh-null', 'null')
+		db.setRawMetadata('wh-wrong-origin', JSON.stringify({ origin: 'user', webhookId: 'x' }))
+
+		const submitted: PendingEventItem[] = []
+		await store.flush({
+			hasActiveCall: () => false,
+			submit: async (event) => {
+				submitted.push(event)
+			},
+			isUnavailable: () => false,
+		})
+
+		expect(submitted.map((e) => e.metadata)).toEqual([
+			{ origin: 'event', webhookId: 'wh-bad', receivedAt: 100 },
+			{ origin: 'event', webhookId: 'wh-null', receivedAt: 200 },
+			{ origin: 'event', webhookId: 'wh-wrong-origin', receivedAt: 300 },
+		])
+		expect(db.getRows()).toHaveLength(0)
+	})
+
+	it('drops unavailable events and continues, while rethrowing transient errors', async () => {
+		const db = createFakePendingEventsSql()
+		const store = new HarePendingEventStore(db.sql)
+		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+		store.hold({
+			webhookId: 'wh-unavail',
+			prompt: 'Unavailable',
+			metadata: { origin: 'event', webhookId: 'wh-unavail', receivedAt: 100 },
+			receivedAt: 100,
+		})
+		store.hold({
+			webhookId: 'wh-transient',
+			prompt: 'Transient',
+			metadata: { origin: 'event', webhookId: 'wh-transient', receivedAt: 200 },
+			receivedAt: 200,
+		})
+
+		try {
+			await expect(
+				store.flush({
+					hasActiveCall: () => false,
+					submit: async (event) => {
+						if (event.webhookId === 'wh-unavail') {
+							throw new Error('Agent disabled')
+						}
+						throw new Error('Temporary network error')
+					},
+					isUnavailable: (error) => error instanceof Error && error.message === 'Agent disabled',
+				}),
+			).rejects.toThrow('Temporary network error')
+
+			expect(warnSpy).toHaveBeenCalledWith('Held webhook event wh-unavail not run: Agent disabled')
+			expect(db.getRows().map((r) => r.webhookId)).toEqual(['wh-transient'])
+		} finally {
+			warnSpy.mockRestore()
+		}
 	})
 })
