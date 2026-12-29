@@ -1,29 +1,3 @@
 {
-	"files": {
-		"AccountConnectedAppsView.swift": {
-			"redundantCheckmarkButton": 1
-		},
-		"AgentSettingsView.swift": {
-			"fixedTaskSleep": 1,
-			"redundantCheckmarkButton": 2
-		},
-		"ConnectedAppsView.swift": {
-			"redundantCheckmarkButton": 1
-		},
-		"CreateAgentSheet.swift": {
-			"redundantCheckmarkButton": 1
-		},
-		"ElicitationSheetView.swift": {
-			"redundantCheckmarkButton": 1
-		},
-		"NotificationPreferencesSheet.swift": {
-			"redundantCheckmarkButton": 1
-		},
-		"ScheduledTasksSheet.swift": {
-			"redundantCheckmarkButton": 1
-		},
-		"SkillsSheet.swift": {
-			"redundantCheckmarkButton": 1
-		}
-	}
+	"files": {}
 }
