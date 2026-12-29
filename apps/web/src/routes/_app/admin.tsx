@@ -1,23 +1,17 @@
 import { formatMicroUsd, microUsdToUsd } from '@hare/kit/browser'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { useState } from 'react'
+import { SearchIcon } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { LocalDateTime } from '@/components/local-time'
+import { CapsMarkupDialog, GrantCreditsDialog } from '@/components/admin/admin-dialogs'
+import { AdminReconcileRunsCard } from '@/components/admin/admin-reconcile-card'
+import { AdminMoney, type AdminOrg, formatMarkup } from '@/components/admin/admin-types'
 import { LoadError } from '@/components/load-error'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
@@ -45,30 +39,7 @@ export const Route = createFileRoute('/_app/admin')({
 	component: AdminPage,
 })
 
-interface AdminOrg {
-	id: string
-	name: string
-	slug: string
-	createdAt: number
-	balanceMicroUsd: number
-	dailyCapMicroUsd: number | null
-	markupBps: number
-	voiceEnabled: boolean
-	status: 'active' | 'suspended'
-}
-
-function Money({ microUsd }: { microUsd: number | null }) {
-	if (microUsd === null) return <span className="text-muted-foreground">No cap</span>
-	return (
-		<span title={`${microUsdToUsd(microUsd)} USD (${microUsd.toLocaleString('en-US')} µ$)`}>
-			{formatMicroUsd(microUsd)} USD
-		</span>
-	)
-}
-
-function formatMarkup(bps: number) {
-	return `${(bps / 10_000).toFixed(2)}× (${bps} bps)`
-}
+type StatusFilter = 'all' | 'active' | 'suspended'
 
 function AdminOrganizationsCard({
 	orgs,
@@ -87,6 +58,19 @@ function AdminOrganizationsCard({
 	onOpenCaps: (org: AdminOrg) => void
 	onToggleSuspend: (orgId: string, suspended: boolean) => void
 }) {
+	const [search, setSearch] = useState('')
+	const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+
+	const filteredOrgs = useMemo(() => {
+		const list = orgs.data ?? []
+		const q = search.trim().toLowerCase()
+		return list.filter((org) => {
+			if (statusFilter !== 'all' && org.status !== statusFilter) return false
+			if (!q) return true
+			return org.name.toLowerCase().includes(q) || org.slug.toLowerCase().includes(q)
+		})
+	}, [orgs.data, search, statusFilter])
+
 	return (
 		<Card>
 			<CardHeader>
@@ -109,295 +93,107 @@ function AdminOrganizationsCard({
 				) : orgs.data.length === 0 ? (
 					<p className="text-sm text-muted-foreground">No organizations yet.</p>
 				) : (
-					<Table>
-						<TableHeader>
-							<TableRow>
-								<TableHead>Organization</TableHead>
-								<TableHead>Status</TableHead>
-								<TableHead className="text-right">Balance (USD)</TableHead>
-								<TableHead className="text-right">Daily cap (USD)</TableHead>
-								<TableHead>Markup</TableHead>
-								<TableHead>Voice (on by default)</TableHead>
-								<TableHead className="text-right">Actions</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{orgs.data.map((org) => (
-								<TableRow key={org.id}>
-									<TableCell>
-										<div className="font-medium">{org.name}</div>
-										<div className="text-xs text-muted-foreground">{org.slug}</div>
-									</TableCell>
-									<TableCell>
-										<Badge variant={org.status === 'active' ? 'secondary' : 'destructive'}>
-											{org.status === 'active' ? 'Active' : 'Suspended'}
-										</Badge>
-									</TableCell>
-									<TableCell className="text-right tabular-nums">
-										<Money microUsd={org.balanceMicroUsd} />
-									</TableCell>
-									<TableCell className="text-right tabular-nums">
-										<Money microUsd={org.dailyCapMicroUsd} />
-									</TableCell>
-									<TableCell className="text-xs tabular-nums">
-										{formatMarkup(org.markupBps)}
-									</TableCell>
-									<TableCell>
-										<Switch
-											checked={org.voiceEnabled}
-											disabled={voicePending}
-											aria-label={`Allow voice calls for ${org.name} (on by default; off blocks voice calls)`}
-											onCheckedChange={(enabled) => onToggleVoice(org.id, enabled)}
-										/>
-									</TableCell>
-									<TableCell className="text-right">
-										<div className="flex flex-wrap justify-end gap-2">
-											<Button variant="outline" size="sm" onClick={() => onOpenGrant(org)}>
-												Grant
-											</Button>
-											<Button variant="outline" size="sm" onClick={() => onOpenCaps(org)}>
-												Caps
-											</Button>
-											<Button
-												variant={org.status === 'active' ? 'destructive' : 'outline'}
-												size="sm"
-												disabled={suspendPending}
-												onClick={() => onToggleSuspend(org.id, org.status === 'active')}
-											>
-												{org.status === 'active' ? 'Suspend' : 'Unsuspend'}
-											</Button>
-										</div>
-									</TableCell>
-								</TableRow>
-							))}
-						</TableBody>
-					</Table>
-				)}
-			</CardContent>
-		</Card>
-	)
-}
-
-function AdminReconcileRunsCard({
-	reconciles,
-}: {
-	reconciles: ReturnType<
-		typeof useQuery<Awaited<ReturnType<NonNullable<typeof adminReconcileRunsQuery.queryFn>>>>
-	>
-}) {
-	const hasGateway = reconciles.data?.some((run) => run.gatewayChecked) ?? false
-	return (
-		<Card>
-			<CardHeader>
-				<CardTitle>Recent reconcile runs</CardTitle>
-				<CardDescription>
-					Hourly balance invariant and AI Gateway cost checks (all amounts in USD).
-				</CardDescription>
-			</CardHeader>
-			<CardContent>
-				{reconciles.isPending ? (
-					<div className="flex flex-col gap-2">
-						<Skeleton className="h-10 w-full" />
-						<Skeleton className="h-10 w-full" />
-						<Skeleton className="h-10 w-full" />
-					</div>
-				) : reconciles.isError ? (
-					<LoadError title="Could not load reconcile runs" query={reconciles} />
-				) : reconciles.data.length === 0 ? (
-					<p className="text-sm text-muted-foreground">No reconcile runs recorded yet.</p>
-				) : (
-					<>
-						{hasGateway ? null : (
-							<p className="mb-3 text-xs text-muted-foreground">
-								AI Gateway cost checks are skipped until{' '}
-								<code className="font-mono">AI_GATEWAY_ID</code>,{' '}
-								<code className="font-mono">CF_ACCOUNT_ID</code>, and{' '}
-								<code className="font-mono">CF_ANALYTICS_TOKEN</code> are set on{' '}
-								<code className="font-mono">hare-agents</code>.
-							</p>
-						)}
-						<Table>
-							<TableHeader>
-								<TableRow>
-									<TableHead>Recorded</TableHead>
-									<TableHead>Organization</TableHead>
-									<TableHead>Window</TableHead>
-									<TableHead className="text-right">Ledger base (USD)</TableHead>
-									{hasGateway ? <TableHead className="text-right">Gateway (USD)</TableHead> : null}
-									<TableHead className="text-right">Balance drift (USD)</TableHead>
-									<TableHead>Status</TableHead>
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{reconciles.data.map((run) => (
-									<TableRow key={run.id}>
-										<TableCell>
-											<LocalDateTime value={run.at} />
-										</TableCell>
-										<TableCell>{run.organizationName}</TableCell>
-										<TableCell className="text-xs text-muted-foreground">
-											{new Date(run.windowStart).toISOString().slice(0, 16)}Z →{' '}
-											{new Date(run.windowEnd).toISOString().slice(0, 16)}Z
-										</TableCell>
-										<TableCell className="text-right tabular-nums">
-											<Money microUsd={run.ledgerBaseMicroUsd} />
-										</TableCell>
-										{hasGateway ? (
-											<TableCell className="text-right tabular-nums">
-												{run.gatewayChecked ? (
-													<Money microUsd={run.gatewayMicroUsd} />
-												) : (
-													<span className="text-muted-foreground">Unchecked</span>
-												)}
-											</TableCell>
-										) : null}
-										<TableCell className="text-right tabular-nums">
-											<Money microUsd={run.balanceDriftMicroUsd} />
-										</TableCell>
-										<TableCell>
-											<Badge variant={run.status === 'ok' ? 'secondary' : 'destructive'}>
-												{run.status}
-											</Badge>
-										</TableCell>
-									</TableRow>
+					<div className="flex flex-col gap-4">
+						<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+							<div className="relative max-w-xs flex-1">
+								<SearchIcon
+									aria-hidden="true"
+									className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+								/>
+								<Input
+									value={search}
+									onChange={(e) => setSearch(e.target.value)}
+									placeholder="Filter by name or slug…"
+									aria-label="Filter organizations by name or slug"
+									className="pl-8"
+								/>
+							</div>
+							<div className="flex items-center gap-1.5" role="group" aria-label="Filter by status">
+								{(['all', 'active', 'suspended'] as const).map((status) => (
+									<Button
+										key={status}
+										type="button"
+										size="sm"
+										variant={statusFilter === status ? 'default' : 'outline'}
+										aria-pressed={statusFilter === status}
+										onClick={() => setStatusFilter(status)}
+									>
+										{status === 'all' ? 'All' : status === 'active' ? 'Active' : 'Suspended'}
+									</Button>
 								))}
-							</TableBody>
-						</Table>
-					</>
+							</div>
+						</div>
+						{filteredOrgs.length === 0 ? (
+							<p className="text-sm text-muted-foreground">No organizations match this filter.</p>
+						) : (
+							<Table>
+								<TableHeader>
+									<TableRow>
+										<TableHead>Organization</TableHead>
+										<TableHead>Status</TableHead>
+										<TableHead className="text-right">Balance (USD)</TableHead>
+										<TableHead className="text-right">Daily cap (USD)</TableHead>
+										<TableHead>Markup</TableHead>
+										<TableHead>Voice (on by default)</TableHead>
+										<TableHead className="text-right">Actions</TableHead>
+									</TableRow>
+								</TableHeader>
+								<TableBody>
+									{filteredOrgs.map((org) => (
+										<TableRow key={org.id}>
+											<TableCell>
+												<div className="font-medium">{org.name}</div>
+												<div className="text-xs text-muted-foreground">{org.slug}</div>
+											</TableCell>
+											<TableCell>
+												<Badge variant={org.status === 'active' ? 'secondary' : 'destructive'}>
+													{org.status === 'active' ? 'Active' : 'Suspended'}
+												</Badge>
+											</TableCell>
+											<TableCell className="text-right tabular-nums">
+												<AdminMoney microUsd={org.balanceMicroUsd} />
+											</TableCell>
+											<TableCell className="text-right tabular-nums">
+												<AdminMoney microUsd={org.dailyCapMicroUsd} />
+											</TableCell>
+											<TableCell className="text-xs tabular-nums">
+												{formatMarkup(org.markupBps)}
+											</TableCell>
+											<TableCell>
+												<Switch
+													checked={org.voiceEnabled}
+													disabled={voicePending}
+													aria-label={`Allow voice calls for ${org.name} (on by default; off blocks voice calls)`}
+													onCheckedChange={(enabled) => onToggleVoice(org.id, enabled)}
+												/>
+											</TableCell>
+											<TableCell className="text-right">
+												<div className="flex flex-wrap justify-end gap-2">
+													<Button variant="outline" size="sm" onClick={() => onOpenGrant(org)}>
+														Grant
+													</Button>
+													<Button variant="outline" size="sm" onClick={() => onOpenCaps(org)}>
+														Caps
+													</Button>
+													<Button
+														variant={org.status === 'active' ? 'destructive' : 'outline'}
+														size="sm"
+														disabled={suspendPending}
+														onClick={() => onToggleSuspend(org.id, org.status === 'active')}
+													>
+														{org.status === 'active' ? 'Suspend' : 'Unsuspend'}
+													</Button>
+												</div>
+											</TableCell>
+										</TableRow>
+									))}
+								</TableBody>
+							</Table>
+						)}
+					</div>
 				)}
 			</CardContent>
 		</Card>
-	)
-}
-
-function GrantCreditsDialog({
-	target,
-	amount,
-	pending,
-	onAmountChange,
-	onClose,
-	onSubmit,
-}: {
-	target: { org: AdminOrg; ref: string } | null
-	amount: string
-	pending: boolean
-	onAmountChange: (value: string) => void
-	onClose: () => void
-	onSubmit: () => void
-}) {
-	return (
-		<Dialog open={target !== null} onOpenChange={(open) => (!open ? onClose() : undefined)}>
-			<DialogContent>
-				<DialogHeader>
-					<DialogTitle>Grant credits</DialogTitle>
-					<DialogDescription>
-						Add prepaid credits to {target?.org.name}. Writes an append-only grant entry.
-					</DialogDescription>
-				</DialogHeader>
-				<form
-					className="flex flex-col gap-4"
-					onSubmit={(e) => {
-						e.preventDefault()
-						onSubmit()
-					}}
-				>
-					<Field>
-						<FieldLabel htmlFor="grant-amount">Amount (USD)</FieldLabel>
-						<Input
-							id="grant-amount"
-							inputMode="decimal"
-							value={amount}
-							onChange={(e) => onAmountChange(e.target.value)}
-							placeholder="10.00"
-							required
-						/>
-						<FieldDescription>Up to 6 decimal places. Idempotency ref is fixed.</FieldDescription>
-					</Field>
-					<DialogFooter>
-						<Button type="button" variant="outline" onClick={onClose}>
-							Cancel
-						</Button>
-						<Button type="submit" disabled={pending}>
-							Grant credits
-						</Button>
-					</DialogFooter>
-				</form>
-			</DialogContent>
-		</Dialog>
-	)
-}
-
-function CapsMarkupDialog({
-	target,
-	capUsd,
-	markupBps,
-	pending,
-	onCapUsdChange,
-	onMarkupBpsChange,
-	onClose,
-	onSubmit,
-}: {
-	target: AdminOrg | null
-	capUsd: string
-	markupBps: string
-	pending: boolean
-	onCapUsdChange: (value: string) => void
-	onMarkupBpsChange: (value: string) => void
-	onClose: () => void
-	onSubmit: () => void
-}) {
-	return (
-		<Dialog open={target !== null} onOpenChange={(open) => (!open ? onClose() : undefined)}>
-			<DialogContent>
-				<DialogHeader>
-					<DialogTitle>Caps &amp; markup</DialogTitle>
-					<DialogDescription>
-						Configure daily spend limit and markup for {target?.name}.
-					</DialogDescription>
-				</DialogHeader>
-				<form
-					className="flex flex-col gap-4"
-					onSubmit={(e) => {
-						e.preventDefault()
-						onSubmit()
-					}}
-				>
-					<Field>
-						<FieldLabel htmlFor="daily-cap-usd">Daily cap (USD)</FieldLabel>
-						<Input
-							id="daily-cap-usd"
-							inputMode="decimal"
-							value={capUsd}
-							onChange={(e) => onCapUsdChange(e.target.value)}
-							placeholder="Leave empty for no cap"
-						/>
-						<FieldDescription>
-							Org-wide daily spend cap in USD. Resets at midnight in the organization&apos;s
-							timezone.
-						</FieldDescription>
-					</Field>
-					<Field>
-						<FieldLabel htmlFor="markup-bps">Markup (basis points)</FieldLabel>
-						<Input
-							id="markup-bps"
-							inputMode="numeric"
-							value={markupBps}
-							onChange={(e) => onMarkupBpsChange(e.target.value)}
-							required
-						/>
-						<FieldDescription>10000 = 1.00× (cost), 12500 = 1.25×.</FieldDescription>
-					</Field>
-					<DialogFooter>
-						<Button type="button" variant="outline" onClick={onClose}>
-							Cancel
-						</Button>
-						<Button type="submit" disabled={pending}>
-							Save
-						</Button>
-					</DialogFooter>
-				</form>
-			</DialogContent>
-		</Dialog>
 	)
 }
 
