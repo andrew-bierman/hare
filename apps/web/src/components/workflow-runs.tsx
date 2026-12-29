@@ -8,9 +8,10 @@ import {
 } from '@hare/definition'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { PlayIcon } from 'lucide-react'
+import { CheckIcon, CopyIcon, PlayIcon } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { useCopyToClipboard } from 'usehooks-ts'
 import { MessageResponse } from '@/components/ai-elements/message'
 import { Task, TaskContent, TaskItem, TaskTrigger } from '@/components/ai-elements/task'
 import { ConfirmButton } from '@/components/confirm-button'
@@ -36,6 +37,8 @@ import {
 	type AgentRef,
 	answerApproval,
 	cancelWorkflowRun,
+	formatRunDuration,
+	formatStepOutput,
 	isAwaitingApproval,
 	messageOf,
 	RUN_STATUS_LABEL,
@@ -267,6 +270,10 @@ export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) 
 				<CardDescription>
 					{TRIGGER_LABEL[run.trigger]} · <LocalDateTime value={run.createdAt} /> ·{' '}
 					{formatMicroUsd(run.costMicroUsd)}
+					{(() => {
+						const duration = formatRunDuration(run.createdAt, run.endedAt)
+						return duration ? ` · ${duration}` : null
+					})()}
 				</CardDescription>
 			</CardHeader>
 			<CardContent className="flex flex-col gap-5">
@@ -300,7 +307,13 @@ export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) 
 }
 
 function RunStep({ step }: { step: WorkflowStepRunView }) {
-	const hasBody = Boolean(step.error || (step.text && !isAwaitingApproval(step)))
+	const [, copy] = useCopyToClipboard()
+	const [copied, setCopied] = useState(false)
+	const outputJson = formatStepOutput(step.output)
+	const duration = formatRunDuration(step.startedAt, step.endedAt)
+	const hasBody = Boolean(
+		step.error || outputJson !== null || (step.text && !isAwaitingApproval(step)),
+	)
 	const summary = (
 		<>
 			<span className="break-all font-medium text-sm">{step.id}</span>
@@ -308,11 +321,19 @@ function RunStep({ step }: { step: WorkflowStepRunView }) {
 				{step.status === 'running' && <Spinner aria-hidden="true" />}
 				{stepStatusLabel(step)}
 			</Badge>
+			{duration && <span className="text-muted-foreground text-xs tabular-nums">{duration}</span>}
 			{step.costMicroUsd > 0 && (
 				<span className="text-muted-foreground text-xs">{formatMicroUsd(step.costMicroUsd)}</span>
 			)}
 		</>
 	)
+	const handleCopy = (value: string) => {
+		void copy(value).then((ok) => {
+			if (!ok) return
+			setCopied(true)
+			window.setTimeout(() => setCopied(false), 1500)
+		})
+	}
 	return (
 		<li aria-label={`Step ${step.id}`}>
 			{hasBody ? (
@@ -332,6 +353,25 @@ function RunStep({ step }: { step: WorkflowStepRunView }) {
 						{step.text && !isAwaitingApproval(step) && (
 							<TaskItem className="min-w-0 break-words text-sm text-foreground">
 								<MessageResponse>{step.text}</MessageResponse>
+							</TaskItem>
+						)}
+						{outputJson !== null && (
+							<TaskItem className="min-w-0">
+								<div className="rounded-md border bg-muted/40">
+									<div className="flex items-center justify-between border-b px-2.5 py-1 text-muted-foreground text-xs">
+										<span>Structured output</span>
+										<Button
+											type="button"
+											variant="ghost"
+											size="xs"
+											onClick={() => handleCopy(outputJson)}
+										>
+											{copied ? <CheckIcon /> : <CopyIcon />}
+											{copied ? 'Copied' : 'Copy JSON'}
+										</Button>
+									</div>
+									<pre className="max-h-64 overflow-auto p-2.5 font-mono text-xs">{outputJson}</pre>
+								</div>
 							</TaskItem>
 						)}
 					</TaskContent>

@@ -7,6 +7,7 @@ import {
 } from '@hare/definition'
 import { queryOptions } from '@tanstack/react-query'
 import { apiClient, unwrap } from './api-client'
+import { formatDuration } from './activity'
 
 /** How often an open page asks again while a run it shows can still change. */
 const POLL_MS = 2_000
@@ -105,3 +106,18 @@ export function stepStatusLabel(step: Pick<WorkflowStepRunView, 'type' | 'status
 
 export const messageOf = (error: unknown) =>
 	error instanceof Error ? error.message : 'Something went wrong.'
+
+export function formatRunDuration(startedAt: number | null, endedAt: number | null): string | null {
+	if (startedAt === null || endedAt === null || endedAt < startedAt) return null
+	return formatDuration(endedAt - startedAt)
+}
+
+export function formatStepOutput(output: unknown): string | null {
+	if (output === null || output === undefined) return null
+	if (typeof output === 'string') return output
+	try {
+		return JSON.stringify(output, null, 2) ?? null
+	} catch {
+		return String(output)
+	}
+}
