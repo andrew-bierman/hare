@@ -27,6 +27,8 @@ struct InlineCitationChip: View {
 		}
 		.buttonStyle(.plain)
 		.accessibilityLabel("Citation: \(title ?? hostLabel)")
+		.accessibilityHint("Shows source link details")
+		.help(title ?? hostLabel)
 		.popover(isPresented: $isPresented) {
 			VStack(alignment: .leading, spacing: HareSpacing.sm) {
 				if let title, !title.isEmpty {
@@ -38,6 +40,7 @@ struct InlineCitationChip: View {
 					Link(destination.absoluteString, destination: destination)
 						.font(HareTypography.caption)
 						.lineLimit(2)
+						.accessibilityHint("Opens source link in browser")
 				} else if let url {
 					Text(url)
 						.font(HareTypography.caption)
