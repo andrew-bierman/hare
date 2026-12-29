@@ -58,7 +58,17 @@ struct TranscriptView: View {
 				description: Text("\(agent.name) is paused, so its conversation isn't available.")
 			)
 		} else if case .unreachable(let reason)? = session?.runState {
-			ContentUnavailableView("Can't Reach Agent", systemImage: "wifi.exclamationmark", description: Text(reason))
+			ContentUnavailableView {
+				Label("Can't Reach Agent", systemImage: "wifi.exclamationmark")
+			} description: {
+				Text(reason)
+			} actions: {
+				if let session {
+					Button("Try Again", systemImage: "arrow.clockwise") {
+						Task { await session.run() }
+					}
+				}
+			}
 		} else if let session, session.hasThread {
 			ContentUnavailableView(
 				"No Messages Yet", systemImage: "bubble.left.and.bubble.right",
