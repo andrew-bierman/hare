@@ -336,7 +336,7 @@ private struct ProviderKeyRow: View {
 			} else {
 				HareBadge(
 					key.status == .active ? "Active" : "Revoked",
-					tone: key.status == .active ? .success : .danger
+					tone: key.status == .active ? .success : .error
 				)
 			}
 			if canManage {

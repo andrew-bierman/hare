@@ -31,7 +31,7 @@ enum AttachmentPlatformHelper {
 
 	/// Normalizes picked photo data. Raster types supported by vision models pass through untouched;
 	/// HEIC/HEIF/other Apple image formats are transcoded to JPEG via ImageIO so all models & web can display them.
-	static func normalizePickedImage(
+	nonisolated static func normalizePickedImage(
 		data: Data, suggestedFilename: String?, contentType: UTType?
 	) -> (filename: String, mediaType: String, data: Data)? {
 		let declared = contentType?.preferredMIMEType
@@ -58,6 +58,19 @@ enum AttachmentPlatformHelper {
 			mediaType: "image/jpeg"
 		)
 		return (filename, "image/jpeg", mutable as Data)
+	}
+
+	/// Decodes a downscaled, EXIF-oriented `CGImage` off the main thread via ImageIO so staging or
+	/// scrolling multi-megapixel photos never stalls keystrokes or scroll frame pacing.
+	nonisolated static func thumbnailCGImage(from data: Data, maxPixelSize: Int) -> CGImage? {
+		guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+		let options: [CFString: Any] = [
+			kCGImageSourceCreateThumbnailFromImageAlways: true,
+			kCGImageSourceCreateThumbnailWithTransform: true,
+			kCGImageSourceShouldCacheImmediately: true,
+			kCGImageSourceThumbnailMaxPixelSize: max(1, maxPixelSize),
+		]
+		return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
 	}
 
 	static func swiftUIImage(from data: Data) -> Image? {
@@ -106,60 +119,106 @@ enum AttachmentPlatformHelper {
 	}
 }
 
+/// Bounded `@MainActor` cache of decoded SwiftUI attachment thumbnails keyed by pending UUID or remote URL.
+@MainActor
+private enum AttachmentImageCache {
+	private final class ImageBox: NSObject {
+		let image: Image
+		init(_ image: Image) { self.image = image }
+	}
+
+	private static let cache: NSCache<NSString, ImageBox> = {
+		let cache = NSCache<NSString, ImageBox>()
+		cache.countLimit = 128
+		return cache
+	}()
+
+	static func image(forKey key: String) -> Image? {
+		cache.object(forKey: key as NSString)?.image
+	}
+
+	static func insert(_ image: Image, forKey key: String) {
+		cache.setObject(ImageBox(image), forKey: key as NSString)
+	}
+
+	static func pendingThumbnail(for item: PendingAttachment) -> Image? {
+		let key = "pending:\(item.id.uuidString)"
+		if let cached = image(forKey: key) {
+			return cached
+		}
+		let built: Image?
+		if let cgImage = AttachmentPlatformHelper.thumbnailCGImage(from: item.data, maxPixelSize: 96) {
+			built = Image(decorative: cgImage, scale: 1.0)
+		} else {
+			built = AttachmentPlatformHelper.swiftUIImage(from: item.data)
+		}
+		if let built {
+			insert(built, forKey: key)
+		}
+		return built
+	}
+}
+
 /// Staged attachment chips rendered inside the chat composer before sending.
-struct PendingAttachmentStrip: View {
+struct PendingAttachmentStrip: View, Equatable {
 	let attachments: [PendingAttachment]
 	let disabled: Bool
 	let onRemove: (UUID) -> Void
 
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.attachments == rhs.attachments && lhs.disabled == rhs.disabled
+	}
+
 	var body: some View {
 		ScrollView(.horizontal, showsIndicators: false) {
-			HStack(spacing: HareSpacing.sm) {
-				ForEach(attachments) { item in
-					HStack(spacing: HareSpacing.xs) {
-						if item.isImage, let preview = AttachmentPlatformHelper.swiftUIImage(from: item.data) {
-							preview
-								.resizable()
-								.scaledToFill()
-								.frame(width: 28, height: 28)
-								.clipShape(RoundedRectangle(cornerRadius: HareRadius.sm, style: .continuous))
-						} else {
-							Image(systemName: AttachmentPlatformHelper.systemImage(for: item.mediaType, filename: item.filename))
-								.font(HareTypography.caption)
-								.foregroundStyle(.secondary)
-								.frame(width: 24, height: 24)
-						}
+			HareGlassContainer(spacing: HareSpacing.sm) {
+				HStack(spacing: HareSpacing.sm) {
+					ForEach(attachments) { item in
+						HStack(spacing: HareSpacing.xs) {
+							if item.isImage, let preview = AttachmentImageCache.pendingThumbnail(for: item) {
+								preview
+									.resizable()
+									.scaledToFill()
+									.frame(width: 28, height: 28)
+									.clipShape(RoundedRectangle(cornerRadius: HareRadius.sm, style: .continuous))
+							} else {
+								Image(systemName: AttachmentPlatformHelper.systemImage(for: item.mediaType, filename: item.filename))
+									.font(HareTypography.caption)
+									.foregroundStyle(.secondary)
+									.frame(width: 24, height: 24)
+							}
 
-						VStack(alignment: .leading, spacing: 1) {
-							Text(item.filename)
-								.font(HareTypography.caption.weight(.medium))
-								.lineLimit(1)
-							Text(AttachmentLimits.formatSize(item.size))
-								.font(.caption2)
-								.foregroundStyle(.secondary)
-								.lineLimit(1)
-						}
-						.frame(maxWidth: 140, alignment: .leading)
+							VStack(alignment: .leading, spacing: 1) {
+								Text(item.filename)
+									.font(HareTypography.caption.weight(.medium))
+									.lineLimit(1)
+								Text(AttachmentLimits.formatSize(item.size))
+									.font(.caption2)
+									.foregroundStyle(.secondary)
+									.lineLimit(1)
+							}
+							.frame(maxWidth: 140, alignment: .leading)
 
-						Button {
-							onRemove(item.id)
-						} label: {
-							Image(systemName: "xmark.circle.fill")
-								.font(HareTypography.caption)
-								.foregroundStyle(.secondary)
+							Button {
+								onRemove(item.id)
+							} label: {
+								Image(systemName: "xmark.circle.fill")
+									.font(HareTypography.caption)
+									.foregroundStyle(.secondary)
+							}
+							.buttonStyle(.plain)
+							.disabled(disabled)
+							.accessibilityLabel("Remove \(item.filename)")
+							.accessibilityHint("Removes \(item.filename) from the draft")
 						}
-						.buttonStyle(.plain)
-						.disabled(disabled)
-						.accessibilityLabel("Remove \(item.filename)")
-						.accessibilityHint("Removes \(item.filename) from the draft")
+						.padding(.horizontal, HareSpacing.sm)
+						.padding(.vertical, HareSpacing.xs)
+						.hareSurface(.thin, cornerRadius: HareRadius.md)
+						.overlay(
+							RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+								.strokeBorder(HareColors.separator.opacity(0.4))
+						)
 					}
-					.padding(.horizontal, HareSpacing.sm)
-					.padding(.vertical, HareSpacing.xs)
-					.background(.background, in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous))
-					.overlay(
-						RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-							.strokeBorder(HareColors.separator.opacity(0.4))
-					)
 				}
 			}
 			.padding(.horizontal, HareSpacing.xxs)
@@ -169,17 +228,22 @@ struct PendingAttachmentStrip: View {
 
 /// Native attachment card & image thumbnail for `UIPart.file`.
 /// Fetches Hare-hosted files through `AppModel.downloadAttachment` (with Bearer auth) and opens previews via QuickLook.
-struct AttachmentPillView: View {
+struct AttachmentPillView: View, Equatable {
 	let url: String
 	let mediaType: String
 	let filename: String?
 
 	@Environment(AppModel.self) private var model
 	@State private var imageData: Data?
+	@State private var previewImage: Image?
 	@State private var imageLoadFailed = false
 	@State private var isOpening = false
 	@State private var previewURL: URL?
 	@State private var openError: String?
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.url == rhs.url && lhs.mediaType == rhs.mediaType && lhs.filename == rhs.filename
+	}
 
 	private var isImage: Bool {
 		AttachmentLimits.normalizeMediaType(mediaType).hasPrefix("image/")
@@ -217,13 +281,37 @@ struct AttachmentPillView: View {
 			Text(openError ?? "")
 		}
 		.task(id: url) {
-			guard isImage, imageData == nil else { return }
+			guard isImage else { return }
+			if let cached = AttachmentImageCache.image(forKey: url) {
+				previewImage = cached
+				imageLoadFailed = false
+				return
+			}
+			guard imageData == nil else { return }
 			do {
 				let (data, _) = try await model.downloadAttachment(urlString: url)
+				guard !Task.isCancelled else { return }
 				imageData = data
-				imageLoadFailed = false
+				let cgImage = await Task.detached(priority: .userInitiated) {
+					AttachmentPlatformHelper.thumbnailCGImage(from: data, maxPixelSize: 560)
+				}.value
+				guard !Task.isCancelled else { return }
+				if let cgImage {
+					let rendered = Image(decorative: cgImage, scale: 1.0)
+					AttachmentImageCache.insert(rendered, forKey: url)
+					previewImage = rendered
+					imageLoadFailed = false
+				} else if let fallback = AttachmentPlatformHelper.swiftUIImage(from: data) {
+					AttachmentImageCache.insert(fallback, forKey: url)
+					previewImage = fallback
+					imageLoadFailed = false
+				} else {
+					imageLoadFailed = true
+				}
 			} catch {
-				imageLoadFailed = true
+				if !Task.isCancelled {
+					imageLoadFailed = true
+				}
 			}
 		}
 	}
@@ -233,7 +321,7 @@ struct AttachmentPillView: View {
 			Task { await openInQuickLook() }
 		} label: {
 			VStack(alignment: .leading, spacing: 0) {
-				if let imageData, let preview = AttachmentPlatformHelper.swiftUIImage(from: imageData) {
+				if let preview = previewImage ?? AttachmentImageCache.image(forKey: url) {
 					preview
 						.resizable()
 						.scaledToFit()

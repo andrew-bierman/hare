@@ -119,7 +119,7 @@ struct AdminView: View {
 											.font(HareTypography.subheadline.weight(.medium))
 										HareBadge(
 											run.status == .ok ? "OK" : "Drift",
-											tone: run.status == .ok ? .neutral : .danger
+											tone: run.status == .ok ? .neutral : .error
 										)
 									}
 									Spacer()
@@ -222,7 +222,7 @@ private struct AdminOrgRow: View {
 				Spacer()
 				HareBadge(
 					org.status == .active ? "Active" : "Suspended",
-					tone: org.status == .active ? .success : .danger
+					tone: org.status == .active ? .success : .error
 				)
 			}
 			LabeledContent("Balance", value: Price.usd(org.balanceMicroUsd))
