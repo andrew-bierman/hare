@@ -4,43 +4,95 @@ import SwiftUI
 
 /// Manages an agent's reusable `/slug` markdown skills: list active skills, create or update one, and delete.
 struct SkillsSheet: View {
+	private enum AuthorFilter: String, CaseIterable, Identifiable {
+		case all = "All"
+		case agent = "Agent"
+		case admin = "Admin"
+		var id: String { rawValue }
+	}
+
 	let orgID: Org.ID
 	let agent: Agent
 	let canEdit: Bool
 	@Environment(AppModel.self) private var app
 	@Environment(\.dismiss) private var dismiss
 	@State private var skills: [AgentSkill] = []
+	@State private var searchQuery = ""
+	@State private var authorFilter: AuthorFilter = .all
 	@State private var isLoading = false
 	@State private var loadError: String?
 	@State private var actionError: String?
 	@State private var editorTarget: SkillEditorTarget?
 
+	private var filteredSkills: [AgentSkill] {
+		let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+		return skills.filter { skill in
+			switch authorFilter {
+			case .all:
+				break
+			case .agent:
+				guard skill.authoredBy == .agent else { return false }
+			case .admin:
+				guard skill.authoredBy != .agent else { return false }
+			}
+			guard !query.isEmpty else { return true }
+			return skill.command.localizedStandardContains(query)
+				|| skill.slug.localizedStandardContains(query)
+				|| skill.title.localizedStandardContains(query)
+				|| skill.description.localizedStandardContains(query)
+		}
+	}
+
 	var body: some View {
 		NavigationStack {
 			List {
 				Section {
-					ForEach(skills, id: \.id) { skill in
-						Button {
-							editorTarget = SkillEditorTarget(id: "edit-\(skill.id)", skill: skill)
-						} label: {
-							SkillRow(skill: skill)
+					if skills.count > 1 {
+						Picker("Author", selection: $authorFilter) {
+							ForEach(AuthorFilter.allCases) { filter in
+								Text(filter.rawValue).tag(filter)
+							}
 						}
-						.buttonStyle(.plain)
-						.accessibilityHint(canEdit ? "Opens skill editor for \(skill.command)." : "Views \(skill.command).")
-						.swipeActions(edge: .trailing) {
-							if canEdit {
-								Button("Delete", systemImage: "trash", role: .destructive) {
-									Task { await delete(skill) }
+						.pickerStyle(.segmented)
+						.accessibilityLabel("Filter skills by author")
+					}
+					if !skills.isEmpty && filteredSkills.isEmpty {
+						VStack(alignment: .leading, spacing: HareSpacing.sm) {
+							Text("No skills match the current filter.")
+								.font(HareTypography.callout)
+								.foregroundStyle(.secondary)
+							Button("Clear Filters") {
+								searchQuery = ""
+								authorFilter = .all
+							}
+							.buttonStyle(.borderless)
+						}
+						.padding(.vertical, HareSpacing.xs)
+					} else {
+						ForEach(filteredSkills, id: \.id) { skill in
+							Button {
+								editorTarget = SkillEditorTarget(id: "edit-\(skill.id)", skill: skill)
+							} label: {
+								SkillRow(skill: skill)
+									.equatable()
+							}
+							.buttonStyle(.plain)
+							.accessibilityHint(canEdit ? "Opens skill editor for \(skill.command)." : "Views \(skill.command).")
+							.swipeActions(edge: .trailing) {
+								if canEdit {
+									Button("Delete", systemImage: "trash", role: .destructive) {
+										Task { await delete(skill) }
+									}
 								}
 							}
-						}
-						.contextMenu {
-							Button("Edit", systemImage: "pencil") {
-								editorTarget = SkillEditorTarget(id: "edit-\(skill.id)", skill: skill)
-							}
-							if canEdit {
-								Button("Delete", systemImage: "trash", role: .destructive) {
-									Task { await delete(skill) }
+							.contextMenu {
+								Button("Edit", systemImage: "pencil") {
+									editorTarget = SkillEditorTarget(id: "edit-\(skill.id)", skill: skill)
+								}
+								if canEdit {
+									Button("Delete", systemImage: "trash", role: .destructive) {
+										Task { await delete(skill) }
+									}
 								}
 							}
 						}
@@ -60,6 +112,7 @@ struct SkillsSheet: View {
 					}
 				}
 			}
+			.searchable(text: $searchQuery, prompt: "Search skills")
 			.overlay {
 				if skills.isEmpty {
 					if isLoading {
@@ -117,6 +170,7 @@ struct SkillsSheet: View {
 			} message: {
 				Text(actionError ?? "")
 			}
+			.hareSensoryFeedback(.error, trigger: actionError)
 			.task { await load() }
 		}
 		.modifier(SingleButtonToolbarAdaptation(disablesVertical: !canEdit))
@@ -150,7 +204,7 @@ struct SkillsSheet: View {
 }
 
 /// Applies `.duoDisablesVerticalToolbar()` only when the sheet has a single toolbar button.
-private struct SingleButtonToolbarAdaptation: ViewModifier {
+struct SingleButtonToolbarAdaptation: ViewModifier {
 	let disablesVertical: Bool
 
 	func body(content: Content) -> some View {
@@ -167,8 +221,12 @@ private struct SkillEditorTarget: Identifiable {
 	let skill: AgentSkill?
 }
 
-private struct SkillRow: View {
+private struct SkillRow: View, Equatable {
 	let skill: AgentSkill
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.skill == rhs.skill
+	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.xs) {
@@ -190,188 +248,8 @@ private struct SkillRow: View {
 					.lineLimit(2)
 			}
 		}
-		.padding(.vertical, 2)
+		.padding(.vertical, HareSpacing.xxs)
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.contentShape(Rectangle())
-	}
-}
-
-/// Creates a skill from `/slug` or updates the existing skill with that slug.
-private struct SkillEditorSheet: View {
-	let orgID: Org.ID
-	let agent: Agent
-	let canEdit: Bool
-	let existing: AgentSkill?
-	let onSaved: () -> Void
-	@Environment(AppModel.self) private var app
-	@Environment(\.dismiss) private var dismiss
-	@State private var slug: String
-	@State private var title: String
-	@State private var summary: String
-	@State private var bodyText: String
-	@State private var isSaving = false
-	@State private var saveError: String?
-	@State private var showsSaveError = false
-
-	init(
-		orgID: Org.ID,
-		agent: Agent,
-		canEdit: Bool,
-		existing: AgentSkill?,
-		onSaved: @escaping () -> Void
-	) {
-		self.orgID = orgID
-		self.agent = agent
-		self.canEdit = canEdit
-		self.existing = existing
-		self.onSaved = onSaved
-		_slug = State(initialValue: existing?.slug ?? "")
-		_title = State(initialValue: existing?.title ?? "")
-		_summary = State(initialValue: existing?.description ?? "")
-		_bodyText = State(initialValue: existing?.body ?? "")
-	}
-
-	private var normalizedSlug: String {
-		normalizeSkillSlug(slug)
-	}
-
-	private var trimmedTitle: String {
-		title.trimmingCharacters(in: .whitespacesAndNewlines)
-	}
-
-	private var trimmedSummary: String {
-		summary.trimmingCharacters(in: .whitespacesAndNewlines)
-	}
-
-	private var trimmedBody: String {
-		bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
-	}
-
-	private var canSave: Bool {
-		canEdit
-			&& isValidSkillSlug(normalizedSlug)
-			&& !trimmedTitle.isEmpty
-			&& !trimmedSummary.isEmpty
-			&& !trimmedBody.isEmpty
-			&& !isSaving
-	}
-
-	var body: some View {
-		NavigationStack {
-			Form {
-				Section {
-					TextField("Slug", text: $slug, prompt: Text("weekly-status"))
-						.autocorrectionDisabled()
-						#if os(iOS)
-							.textInputAutocapitalization(.never)
-						#endif
-						.disabled(!canEdit || isSaving || existing != nil)
-						.accessibilityIdentifier("skillSlug")
-				} header: {
-					Text("Slash Command")
-				} footer: {
-					VStack(alignment: .leading, spacing: 2) {
-						Text("Invoked as /\(normalizedSlug.isEmpty ? "slug" : normalizedSlug) in chat.")
-						if existing != nil {
-							Text("The slug can't be changed after the skill is created.")
-						} else if !slug.isEmpty, !isValidSkillSlug(normalizedSlug) {
-							Text("Slugs use lowercase letters, numbers, and hyphens, starting with a letter (max 48 characters).")
-								.foregroundStyle(.red)
-						}
-					}
-				}
-				Section("Title") {
-					TextField("Title", text: $title, prompt: Text("Weekly Status"))
-						.disabled(!canEdit || isSaving)
-						.accessibilityIdentifier("skillTitle")
-				}
-				Section("Description") {
-					TextField("Description", text: $summary, prompt: Text("Draft a concise weekly status update."))
-						.disabled(!canEdit || isSaving)
-						.accessibilityIdentifier("skillDescription")
-				}
-				Section("Markdown Instructions") {
-					TextEditor(text: $bodyText)
-						.frame(minHeight: 120)
-						.disabled(!canEdit || isSaving)
-						.accessibilityIdentifier("skillBody")
-				}
-			}
-			.formStyle(.grouped)
-			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
-			.frame(maxWidth: .infinity)
-			.navigationTitle(existing == nil ? "New Skill" : (canEdit ? "Edit Skill" : "Skill"))
-			#if os(iOS)
-				.navigationBarTitleDisplayMode(.inline)
-			#endif
-			.toolbar {
-				ToolbarItem(placement: .cancellationAction) {
-					Button(canEdit ? "Cancel" : "Done", systemImage: "xmark") { dismiss() }
-						.labelStyle(.iconOnly)
-						.accessibilityLabel(canEdit ? "Cancel" : "Done")
-						.disabled(isSaving)
-				}
-				if canEdit {
-					ToolbarItem(placement: .confirmationAction) {
-						Button("Save") { Task { await save() } }
-							.disabled(!canSave)
-					}
-				}
-			}
-			.interactiveDismissDisabled(isSaving)
-			.alert("Couldn't Save Skill", isPresented: $showsSaveError) {
-				Button("OK", role: .cancel) {}
-			} message: {
-				Text(saveError ?? "")
-			}
-		}
-		.modifier(SingleButtonToolbarAdaptation(disablesVertical: !canEdit))
-		#if os(macOS)
-			.frame(minWidth: 460, minHeight: 460)
-		#endif
-	}
-
-	@MainActor
-	private func save() async {
-		guard canSave else { return }
-		isSaving = true
-		defer { isSaving = false }
-		let input = AgentSkillInput(
-			title: trimmedTitle,
-			description: trimmedSummary,
-			body: trimmedBody
-		)
-		do {
-			_ = try await app.client.saveAgentSkill(
-				orgId: orgID, agentId: agent.id, slug: normalizedSlug, input: input)
-			onSaved()
-			dismiss()
-		} catch {
-			saveError = error.localizedDescription
-			showsSaveError = true
-		}
-	}
-}
-
-/// Mirrors `@hare/kit`'s `normalizeSkillSlug`: trim, lowercase, split on non-alphanumerics, join with hyphens.
-private func normalizeSkillSlug(_ raw: String) -> String {
-	let lowered = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-	let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789")
-	return lowered.components(separatedBy: allowed.inverted)
-		.filter { !$0.isEmpty }
-		.joined(separator: "-")
-}
-
-/// Mirrors `@hare/kit`'s `SKILL_SLUG_REGEX`: lowercase letter followed by 0–47 lowercase letters, digits or hyphens.
-private func isValidSkillSlug(_ slug: String) -> Bool {
-	let scalars = Array(slug.unicodeScalars)
-	guard (1...48).contains(scalars.count),
-		let first = scalars.first,
-		(97...122).contains(first.value)
-	else { return false }
-	return scalars.allSatisfy { scalar in
-		(97...122).contains(scalar.value)
-			|| (48...57).contains(scalar.value)
-			|| scalar.value == 45
 	}
 }
