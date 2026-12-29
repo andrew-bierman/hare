@@ -199,9 +199,15 @@ export const DuplicateAgentBody = z.object({
 	name: z.string().trim().min(1, 'Name is required').max(AGENT_NAME_MAX).optional(),
 })
 
-/** Shortens a long source name rather than the suffix, so the copy never has its source's name. */
+/**
+ * Shortens a long source name rather than the suffix, so the copy never has its source's name. The cut
+ * moves back one place when it would split a surrogate pair and leave half a character.
+ */
 function copyName(name: string) {
-	return `${name.slice(0, AGENT_NAME_MAX - COPY_SUFFIX.length).trimEnd()}${COPY_SUFFIX}`
+	const cut = AGENT_NAME_MAX - COPY_SUFFIX.length
+	const last = name.charCodeAt(cut - 1)
+	const end = last >= 0xd800 && last <= 0xdbff ? cut - 1 : cut
+	return `${name.slice(0, end).trimEnd()}${COPY_SUFFIX}`
 }
 
 /** A step that names its own agent means "this agent", so in the copy it must not run the source. */

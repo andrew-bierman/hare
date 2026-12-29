@@ -166,6 +166,15 @@ describe('duplicateAgent', () => {
 		expect((await stored(body.id)).agent?.name).toBe(`${'x'.repeat(75)} copy`)
 	})
 
+	it('should not cut a long source name in the middle of a character', async () => {
+		// The emoji is two UTF-16 units, at 74 and 75; a cut at 75 would keep only the first.
+		const fx = await seed({ role: 'owner', name: `${'x'.repeat(74)}😀yyyy` })
+		const { body } = await duplicate(fx)
+		const { agent, versions } = await stored(body.id)
+		expect(agent?.name).toBe(`${'x'.repeat(74)} copy`)
+		expect(parseDefinition(versions[0]?.definition).name).toBe(`${'x'.repeat(74)} copy`)
+	})
+
 	it.each([{ name: '   ' }, { name: 'x'.repeat(81) }])(
 		'should refuse the name in %j',
 		async (body) => {
