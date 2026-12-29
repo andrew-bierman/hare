@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Native organization members & invitations view backed by `/api/v1/orgs/:orgId/members` and `/invites`.
@@ -82,8 +83,32 @@ struct MembersView: View {
 				.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 				.frame(maxWidth: .infinity)
 			} else {
-				ProgressView("Loading members…")
-					.frame(maxWidth: .infinity, maxHeight: .infinity)
+				HareSkeletonPlaceholder(isLoading: true) {
+					VStack(alignment: .leading, spacing: HareSpacing.md) {
+						HareCard {
+							VStack(alignment: .leading, spacing: HareSpacing.sm) {
+								Text("Organization Owner")
+									.font(HareTypography.headline)
+								Text("owner@example.com")
+									.font(HareTypography.caption)
+							}
+							.frame(maxWidth: .infinity, alignment: .leading)
+						}
+						HareCard {
+							VStack(alignment: .leading, spacing: HareSpacing.sm) {
+								Text("Team Member")
+									.font(HareTypography.headline)
+								Text("member@example.com")
+									.font(HareTypography.caption)
+							}
+							.frame(maxWidth: .infinity, alignment: .leading)
+						}
+					}
+					.padding(HareSpacing.lg)
+					.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+				}
+				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+				.accessibilityLabel("Loading members")
 			}
 		}
 		.navigationTitle("Members")
@@ -287,10 +312,11 @@ private struct MemberRow: View {
 					.foregroundStyle(.secondary)
 			}
 			Spacer(minLength: 8)
-			Text(member.role.memberLabel)
-				.font(.subheadline)
-				.foregroundStyle(member.role == .member ? .secondary : .primary)
-				.accessibilityIdentifier("memberRole-\(member.id)")
+			HareBadge(
+				member.role.memberLabel,
+				tone: member.role == .owner ? .info : (member.role == .admin ? .success : .neutral)
+			)
+			.accessibilityIdentifier("memberRole-\(member.id)")
 			if isActing {
 				ProgressView()
 			} else if hasMenu {
@@ -442,8 +468,32 @@ struct UsageView: View {
 				.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 				.frame(maxWidth: .infinity)
 			} else {
-				ProgressView("Loading usage…")
-					.frame(maxWidth: .infinity, maxHeight: .infinity)
+				HareSkeletonPlaceholder(isLoading: true) {
+					VStack(alignment: .leading, spacing: HareSpacing.md) {
+						HareCard {
+							VStack(alignment: .leading, spacing: HareSpacing.sm) {
+								Text("Overview")
+									.font(HareTypography.headline)
+								Text("Balance · Today's Spend · Daily Cap")
+									.font(HareTypography.caption)
+							}
+							.frame(maxWidth: .infinity, alignment: .leading)
+						}
+						HareCard {
+							VStack(alignment: .leading, spacing: HareSpacing.sm) {
+								Text("Provider Keys")
+									.font(HareTypography.headline)
+								Text("OpenAI · Anthropic")
+									.font(HareTypography.caption)
+							}
+							.frame(maxWidth: .infinity, alignment: .leading)
+						}
+					}
+					.padding(HareSpacing.lg)
+					.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+				}
+				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+				.accessibilityLabel("Loading usage")
 			}
 		}
 		.navigationTitle("Usage")
@@ -879,15 +929,14 @@ private struct ProviderKeyEditorSheet: View {
 				if let checkFeedback {
 					Section {
 						Label(checkFeedback, systemImage: "checkmark.circle")
-							.foregroundStyle(.green)
+							.foregroundStyle(HareColors.success)
 							.accessibilityIdentifier("byokCheckFeedback")
 					}
 				}
 
 				if let errorMessage {
 					Section {
-						Label(errorMessage, systemImage: "exclamationmark.triangle")
-							.foregroundStyle(.red)
+						HareInlineErrorView(errorMessage)
 							.accessibilityIdentifier("byokError")
 					}
 				}
@@ -923,6 +972,8 @@ private struct ProviderKeyEditorSheet: View {
 					.accessibilityIdentifier("byokSaveButton")
 				}
 			}
+			.hareSensoryFeedback(.success, trigger: checkFeedback != nil)
+			.hareSensoryFeedback(.error, trigger: errorMessage != nil)
 		}
 	}
 
@@ -1404,8 +1455,7 @@ struct AccountView: View {
 					.disabled(isDeletingAccount)
 					.accessibilityIdentifier("deleteAccountButton")
 					if let deleteError {
-						Label(deleteError, systemImage: "exclamationmark.triangle")
-							.foregroundStyle(.red)
+						HareInlineErrorView(deleteError)
 							.accessibilityIdentifier("deleteAccountError")
 					}
 				} footer: {
