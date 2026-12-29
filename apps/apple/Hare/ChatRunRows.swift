@@ -34,6 +34,7 @@ struct BackgroundRunRow: View {
 					.buttonStyle(.bordered)
 					.controlSize(.mini)
 					.disabled(cancelling || session?.status != .connected)
+					.accessibilityHint("Cancels the running \(UIPart.toolTitle(run.toolName)) task")
 				} else if run.summary != nil || run.error != nil {
 					Button(expanded ? "Hide" : "Details") {
 						withAnimation(HareMotion.animation(HareMotion.snappy, reduceMotion: reduceMotion)) {
@@ -42,6 +43,7 @@ struct BackgroundRunRow: View {
 					}
 					.font(HareTypography.caption)
 					.buttonStyle(.borderless)
+					.accessibilityHint(expanded ? "Hides run details" : "Shows run details")
 				}
 			}
 
@@ -64,7 +66,7 @@ struct BackgroundRunRow: View {
 			}
 		}
 		.padding(HareSpacing.sm)
-		.background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: HareRadius.sm, style: .continuous))
+		.hareSurface(.ultraThin, cornerRadius: HareRadius.sm)
 	}
 
 	@ViewBuilder
@@ -178,10 +180,7 @@ struct SubAgentRow: View {
 			}
 		}
 		.padding(HareSpacing.sm)
-		.background(
-			HareColors.secondaryBackground.opacity(0.65),
-			in: RoundedRectangle(cornerRadius: HareRadius.sm, style: .continuous)
-		)
+		.hareSurface(.thin, cornerRadius: HareRadius.sm)
 	}
 
 	private var statusText: String {
