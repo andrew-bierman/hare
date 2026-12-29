@@ -475,15 +475,4 @@ private struct NotSignedInActionClient: HareClient {
 	func createInviteLink(orgId: Org.ID) async throws -> CreatedInviteResponse {
 		throw SignInError.notSignedIn
 	}
-	func connectToken(orgId: Org.ID, agentId: Agent.ID) async throws -> ConnectToken { throw CancellationError() }
-	func openChat(orgId: Org.ID, agentId: Agent.ID) async throws -> any ChatSocket { throw CancellationError() }
-	func openVoice(orgId: Org.ID, agentId: Agent.ID) async throws -> any VoiceSocket { throw CancellationError() }
-	func catalog(_ kind: CatalogKind) async throws -> [CatalogModel] { [] }
-	func definitionSchema() async throws -> JSONValue { [:] }
-	func agentDefinition(orgId: Org.ID, agentId: Agent.ID) async throws -> AgentDefinitionResponse {
-		throw CancellationError()
-	}
-	func saveVersion(orgId: Org.ID, agentId: Agent.ID, definition: JSONValue) async throws -> SaveVersionResponse {
-		throw CancellationError()
-	}
 }
