@@ -9,7 +9,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { CheckIcon, CopyIcon, PlayIcon } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { memo, useId, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useCopyToClipboard } from 'usehooks-ts'
 import { MessageResponse } from '@/components/ai-elements/message'
@@ -174,37 +174,71 @@ export function RunForm({
 	)
 }
 
+type RunStatusFilter = 'all' | 'active' | 'failed'
+
 export function RunList({ agent, openRunId }: { agent: AgentRef; openRunId: string | undefined }) {
+	const queryClient = useQueryClient()
 	const runs = useQuery(workflowRunsQuery(agent))
 	const liveRuns = useWorkflowRunsLive(agent)
+	const [statusFilter, setStatusFilter] = useState<RunStatusFilter>('all')
 	const { data, isPending, isError } = runs
-	const items = liveRuns.data ?? data?.runs ?? []
+	const items = useMemo(() => liveRuns.data ?? data?.runs ?? [], [liveRuns.data, data?.runs])
+	const filteredItems = useMemo(() => {
+		if (statusFilter === 'all') return items
+		if (statusFilter === 'active') return items.filter((r) => isRunActive(r.status))
+		return items.filter((r) => r.status === 'failed')
+	}, [items, statusFilter])
+	const prefetchRun = (runId: string) => {
+		void queryClient.prefetchQuery(workflowRunQuery({ ...agent, runId }))
+	}
 	if (isPending) return <Skeleton className="h-24 w-full" />
 	if (isError && !data) return <LoadError title="Could not load runs" query={runs} />
 	if (items.length === 0)
 		return <p className="text-muted-foreground text-sm">Your runs will be listed here.</p>
 	return (
-		<ul className="flex flex-col gap-1" aria-label="Runs">
-			{items.map((run) => (
-				<li key={run.runId}>
-					<Link
-						to="/workflows/$agentId"
-						params={{ agentId: agent.agentId }}
-						search={{ run: run.runId }}
-						aria-current={run.runId === openRunId ? 'true' : undefined}
-						className="flex items-center gap-3 rounded-lg px-3 py-2 outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current]:bg-muted"
+		<div className="flex flex-col gap-2">
+			<div className="flex items-center gap-1" role="group" aria-label="Filter runs by status">
+				{(['all', 'active', 'failed'] as const).map((filter) => (
+					<Button
+						key={filter}
+						type="button"
+						size="xs"
+						variant={statusFilter === filter ? 'default' : 'outline'}
+						aria-pressed={statusFilter === filter}
+						onClick={() => setStatusFilter(filter)}
 					>
-						<span className="flex min-w-0 flex-1 flex-col">
-							<span className="truncate font-medium text-sm">{run.workflow}</span>
-							<span className="text-muted-foreground text-xs">
-								<LocalDateTime value={run.createdAt} />
-							</span>
-						</span>
-						<RunStatus status={run.status} />
-					</Link>
-				</li>
-			))}
-		</ul>
+						{filter === 'all' ? 'All' : filter === 'active' ? 'Active' : 'Failed'}
+					</Button>
+				))}
+			</div>
+			{filteredItems.length === 0 ? (
+				<p className="text-muted-foreground text-sm">No runs match this filter.</p>
+			) : (
+				<ul className="flex flex-col gap-1" aria-label="Runs">
+					{filteredItems.map((run) => (
+						<li key={run.runId}>
+							<Link
+								to="/workflows/$agentId"
+								params={{ agentId: agent.agentId }}
+								search={{ run: run.runId }}
+								aria-current={run.runId === openRunId ? 'true' : undefined}
+								onMouseEnter={() => prefetchRun(run.runId)}
+								onFocus={() => prefetchRun(run.runId)}
+								className="flex items-center gap-3 rounded-lg px-3 py-2 outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current]:bg-muted"
+							>
+								<span className="flex min-w-0 flex-1 flex-col">
+									<span className="truncate font-medium text-sm">{run.workflow}</span>
+									<span className="text-muted-foreground text-xs">
+										<LocalDateTime value={run.createdAt} />
+									</span>
+								</span>
+								<RunStatus status={run.status} />
+							</Link>
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
 	)
 }
 
@@ -306,10 +340,10 @@ export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) 
 	)
 }
 
-function RunStep({ step }: { step: WorkflowStepRunView }) {
+const RunStep = memo(function RunStep({ step }: { step: WorkflowStepRunView }) {
 	const [, copy] = useCopyToClipboard()
 	const [copied, setCopied] = useState(false)
-	const outputJson = formatStepOutput(step.output)
+	const outputJson = useMemo(() => formatStepOutput(step.output), [step.output])
 	const duration = formatRunDuration(step.startedAt, step.endedAt)
 	const hasBody = Boolean(
 		step.error || outputJson !== null || (step.text && !isAwaitingApproval(step)),
@@ -381,7 +415,7 @@ function RunStep({ step }: { step: WorkflowStepRunView }) {
 			)}
 		</li>
 	)
-}
+})
 
 function Approval({
 	agent,
