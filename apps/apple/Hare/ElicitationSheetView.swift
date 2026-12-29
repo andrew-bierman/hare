@@ -43,9 +43,11 @@ struct ElicitationSheetView: View {
 			.toolbar {
 				ToolbarItem(placement: .confirmationAction) {
 					Button("Done") { dismiss() }
+						.accessibilityHint("Closes app questions")
 				}
 			}
 			.duoDisablesVerticalToolbar()
+			.hareSensoryFeedback(.error, trigger: submitError)
 			.alert(
 				"Could Not Send Answer",
 				isPresented: Binding(

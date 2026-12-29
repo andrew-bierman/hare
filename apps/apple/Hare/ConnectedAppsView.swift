@@ -20,6 +20,7 @@ struct ConnectedAppsView: View {
 				.toolbar {
 					ToolbarItem(placement: .confirmationAction) {
 						Button("Done") { dismiss() }
+							.accessibilityHint("Closes MCP Apps")
 					}
 				}
 				// Lone dismissal button in a sheet: horizontal chrome costs less width than a vertical bar.
