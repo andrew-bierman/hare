@@ -17,11 +17,9 @@ function toBase64Url(bytes: Uint8Array): string {
 }
 
 async function generatePushKeys(): Promise<{ p256dh: string; auth: string }> {
-	const pair = (await crypto.subtle.generateKey(
-		{ name: 'ECDH', namedCurve: 'P-256' },
-		true,
-		['deriveBits'],
-	)) as CryptoKeyPair
+	const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, [
+		'deriveBits',
+	])) as CryptoKeyPair
 	const rawPub = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))
 	const auth = crypto.getRandomValues(new Uint8Array(16))
 	return { p256dh: toBase64Url(rawPub), auth: toBase64Url(auth) }
@@ -107,7 +105,7 @@ describe('push API operations', () => {
 		expect(subBody.subscriptions[0]).toMatchObject({
 			endpoint,
 			enabled: true,
-			preview: true,
+			preview: false,
 		})
 
 		const hijackRes = await apiB.handle(
