@@ -59,6 +59,7 @@ struct MonitorView: View {
 				.disabled(isRefreshing)
 				.accessibilityHint("Reloads agents for the selected organization")
 			Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") { confirmsSignOut = true }
+				.accessibilityHint("Signs out of your Hare account on this TV")
 				.confirmationDialog("Sign out of Hare on this TV?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
 					Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
 					Button("Cancel", role: .cancel) {}
