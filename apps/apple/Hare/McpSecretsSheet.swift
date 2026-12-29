@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Manages per-server static HTTP header secrets for an agent's configured MCP servers.
@@ -103,14 +104,17 @@ private struct McpServerSecretSection: View {
 	var body: some View {
 		Section {
 			if isLoading && status == nil {
-				HStack(spacing: 8) {
-					ProgressView()
-					Text("Loading header secret status…").foregroundStyle(.secondary)
+				HareSkeletonPlaceholder {
+					VStack(alignment: .leading, spacing: HareSpacing.xs) {
+						Text("Header secret status")
+							.font(HareTypography.body)
+						Text("Checking configured header name")
+							.font(HareTypography.caption)
+					}
+					.padding(.vertical, HareSpacing.xs)
 				}
 			} else if let loadError, status == nil {
-				Label(loadError, systemImage: "exclamationmark.triangle")
-					.foregroundStyle(.red)
-				Button("Try Again", systemImage: "arrow.clockwise") {
+				HareInlineErrorView(loadError) {
 					Task { await loadStatus() }
 				}
 			} else {
