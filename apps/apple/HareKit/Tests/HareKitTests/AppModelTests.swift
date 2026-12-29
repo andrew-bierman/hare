@@ -429,6 +429,24 @@ struct StaleLoadTests {
 		#expect(!model.isSignedIn)
 		#expect(model.orgs.isEmpty)
 	}
+
+	@Test func inviteURLAndSelectionHelpersResolveExpectedValues() async {
+		let defaultModel = AppModel(client: StubHareClient())
+		#expect(defaultModel.inviteURL(for: "inv_123").absoluteString == "https://hare.biermancollective.com/invite/inv_123")
+
+		let customModel = AppModel(
+			client: StubHareClient(),
+			webURL: URL(string: "https://staging.hare.test")!
+		)
+		#expect(customModel.inviteURL(for: "inv_abc").absoluteString == "https://staging.hare.test/invite/inv_abc")
+
+		await customModel.signIn(using: neverCalled)
+		#expect(customModel.selectedOrg?.id == "org_personal")
+		customModel.selectedAgentID = "agent_assistant"
+		#expect(customModel.selectedAgent?.name == "Assistant")
+		customModel.selectedAgentID = "missing"
+		#expect(customModel.selectedAgent == nil)
+	}
 }
 
 private actor AppModelFakeTransport: HTTPTransport {
