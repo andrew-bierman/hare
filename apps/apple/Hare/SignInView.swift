@@ -57,19 +57,21 @@ struct SignInView: View {
 				}
 				.buttonStyle(.bordered)
 				.disabled(model.isSigningIn)
+				.accessibilityHint("Explores Hare in read-only demo mode without signing in")
 				.accessibilityIdentifier("tryDemoButton")
 			}
-			VStack(spacing: 6) {
+			VStack(spacing: HareSpacing.xs) {
 				Text(
 					"Chat and voice data may be sent to third-party AI providers, subject to their terms and privacy policies."
 				)
-				.font(.footnote)
+				.font(HareTypography.footnote)
 				.foregroundStyle(.secondary)
 				.multilineTextAlignment(.center)
 				Link("Privacy Policy", destination: model.webURL.appending(path: "privacy"))
-					.font(.footnote)
+					.font(HareTypography.footnote)
+					.accessibilityHint("Opens the Hare privacy policy in your browser")
 			}
-			.padding(.top, 8)
+			.padding(.top, HareSpacing.sm)
 			.frame(maxWidth: 360)
 		}
 		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
@@ -92,6 +94,7 @@ private struct GitHubSignInButton: View {
 		}
 		.buttonStyle(GitHubSignInButtonStyle())
 		.accessibilityLabel("Sign In with GitHub")
+		.accessibilityHint("Opens GitHub authentication in a browser sheet")
 	}
 }
 
