@@ -2,7 +2,7 @@ import type { AsyncToolRunInfo } from '@hare/definition'
 import type { useAgentToolEvents } from 'agents/react'
 import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
 import { WrenchIcon, XIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import {
 	ChainOfThought,
 	ChainOfThoughtContent,
@@ -44,7 +44,7 @@ export function Note({ children }: { children: React.ReactNode }) {
 	return <p className="text-center text-muted-foreground text-xs">{children}</p>
 }
 
-export function ChatToolPartCard({
+export const ChatToolPartCard = memo(function ChatToolPartCard({
 	part,
 	onApprovalResponse,
 	getRunsForToolCall,
@@ -117,9 +117,9 @@ export function ChatToolPartCard({
 			</ToolContent>
 		</ToolCard>
 	)
-}
+})
 
-export function ChatActivityBlock({
+export const ChatActivityBlock = memo(function ChatActivityBlock({
 	messageId,
 	totalParts,
 	entries,
@@ -209,7 +209,7 @@ export function ChatActivityBlock({
 			</ChainOfThoughtContent>
 		</ChainOfThought>
 	)
-}
+})
 
 function ToolCard({ needsAttention, ...props }: ToolProps & { needsAttention: boolean }) {
 	const [state, setState] = useState(() => ({ open: needsAttention, needed: needsAttention }))
@@ -226,7 +226,7 @@ function ToolCard({ needsAttention, ...props }: ToolProps & { needsAttention: bo
 }
 
 /** Status, live progress, and outcome of a sub-agent run attached to a parent tool call. */
-function SubAgentRunRow({ run }: { run: AgentToolRun }) {
+const SubAgentRunRow = memo(function SubAgentRunRow({ run }: { run: AgentToolRun }) {
 	const name = typeof run.display?.name === 'string' ? run.display.name : run.agentType
 	const progressText = [
 		run.progress?.phase,
@@ -264,7 +264,7 @@ function SubAgentRunRow({ run }: { run: AgentToolRun }) {
 			</TaskContent>
 		</Task>
 	)
-}
+})
 
 function formatElapsedDuration(ms: number): string {
 	const totalSeconds = Math.max(0, Math.floor(ms / 1000))
@@ -274,7 +274,7 @@ function formatElapsedDuration(ms: number): string {
 }
 
 /** Status, elapsed timer, cancel action, and late result/error of a background tool run (`#706`). */
-export function BackgroundRunRow({
+export const BackgroundRunRow = memo(function BackgroundRunRow({
 	run,
 	onCancel,
 }: {
@@ -336,6 +336,6 @@ export function BackgroundRunRow({
 			</TaskContent>
 		</Task>
 	)
-}
+})
 
 /** Marks a message as waiting for its turn, with a way to withdraw it. */
