@@ -41,7 +41,7 @@ struct ElicitationSheetView: View {
 			#endif
 			.toolbar {
 				ToolbarItem(placement: .confirmationAction) {
-					Button("Done", systemImage: "checkmark") { dismiss() }
+					Button("Done") { dismiss() }
 				}
 			}
 			.duoDisablesVerticalToolbar()

@@ -84,6 +84,8 @@ struct SkillsSheet: View {
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button("Done", systemImage: "xmark") { dismiss() }
+						.labelStyle(.iconOnly)
+						.accessibilityLabel("Done")
 				}
 				if canEdit {
 					ToolbarItem(placement: .primaryAction) {
@@ -302,11 +304,13 @@ private struct SkillEditorSheet: View {
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button(canEdit ? "Cancel" : "Done", systemImage: "xmark") { dismiss() }
+						.labelStyle(.iconOnly)
+						.accessibilityLabel(canEdit ? "Cancel" : "Done")
 						.disabled(isSaving)
 				}
 				if canEdit {
 					ToolbarItem(placement: .confirmationAction) {
-						Button("Save", systemImage: "checkmark") { Task { await save() } }
+						Button("Save") { Task { await save() } }
 							.disabled(!canSave)
 					}
 				}

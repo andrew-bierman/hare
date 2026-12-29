@@ -45,10 +45,12 @@ struct CreateAgentSheet: View {
 				.toolbar {
 					ToolbarItem(placement: .cancellationAction) {
 						Button("Cancel", systemImage: "xmark") { dismiss() }
+							.labelStyle(.iconOnly)
+							.accessibilityLabel("Cancel")
 							.disabled(isCreating)
 					}
 					ToolbarItem(placement: .confirmationAction) {
-						Button("Create", systemImage: "checkmark") { Task { await create() } }
+						Button("Create") { Task { await create() } }
 							.disabled(!canCreate)
 					}
 				}

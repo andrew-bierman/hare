@@ -132,11 +132,15 @@ struct WorkflowsSheet: View {
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button("Done", systemImage: "xmark") { dismiss() }
+						.labelStyle(.iconOnly)
+						.accessibilityLabel("Done")
 				}
 				ToolbarItemGroup(placement: .primaryAction) {
 					Button("Refresh", systemImage: "arrow.clockwise") {
 						Task { await load() }
 					}
+					.labelStyle(.iconOnly)
+					.accessibilityLabel("Refresh")
 					.disabled(isLoading)
 					if !workflows.isEmpty {
 						Button("Run", systemImage: "play") {
@@ -300,6 +304,8 @@ private struct StartWorkflowSheet: View {
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button("Cancel", systemImage: "xmark") { dismiss() }
+						.labelStyle(.iconOnly)
+						.accessibilityLabel("Cancel")
 						.disabled(isStarting)
 				}
 				ToolbarItem(placement: .confirmationAction) {
@@ -425,6 +431,8 @@ private struct WorkflowRunDetailView: View {
 				Button("Refresh", systemImage: "arrow.clockwise") {
 					Task { await load() }
 				}
+				.labelStyle(.iconOnly)
+				.accessibilityLabel("Refresh")
 				.disabled(isLoading)
 				if run?.status.isActive == true {
 					Button("Cancel Run", systemImage: "stop.circle", role: .destructive) {

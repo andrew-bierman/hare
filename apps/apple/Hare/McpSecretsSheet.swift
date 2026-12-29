@@ -44,6 +44,8 @@ struct McpSecretsSheet: View {
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button("Done", systemImage: "xmark") { dismiss() }
+						.labelStyle(.iconOnly)
+						.accessibilityLabel("Done")
 				}
 			}
 			// Single dismissal button in a form sheet: horizontal chrome costs less space than a vertical rail.

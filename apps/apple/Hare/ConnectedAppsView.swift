@@ -95,7 +95,7 @@ struct ConnectedAppsView: View {
 			#endif
 			.toolbar {
 				ToolbarItem(placement: .confirmationAction) {
-					Button("Done", systemImage: "checkmark") { dismiss() }
+					Button("Done") { dismiss() }
 				}
 			}
 			// Lone dismissal button in a sheet: horizontal chrome costs less width than a vertical bar.

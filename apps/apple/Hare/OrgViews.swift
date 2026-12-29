@@ -892,9 +892,11 @@ private struct ProviderKeyEditorSheet: View {
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button("Cancel", systemImage: "xmark") { dismiss() }
+						.labelStyle(.iconOnly)
+						.accessibilityLabel("Cancel")
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button(isRotating ? "Rotate" : "Save", systemImage: "checkmark") {
+					Button(isRotating ? "Rotate" : "Save") {
 						Task { await save() }
 					}
 					.disabled(isBusy)
@@ -1201,6 +1203,8 @@ private struct TimezonePickerSheet: View {
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button("Cancel", systemImage: "xmark") { dismiss() }
+						.labelStyle(.iconOnly)
+						.accessibilityLabel("Cancel")
 				}
 			}
 			// Lone dismissal button in a searchable sheet: horizontal chrome costs less space than a vertical rail.

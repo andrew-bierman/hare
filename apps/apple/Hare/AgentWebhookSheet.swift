@@ -63,6 +63,8 @@ struct AgentWebhookSheet: View {
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button("Done", systemImage: "xmark") { dismiss() }
+						.labelStyle(.iconOnly)
+						.accessibilityLabel("Done")
 				}
 			}
 			.confirmationDialog(

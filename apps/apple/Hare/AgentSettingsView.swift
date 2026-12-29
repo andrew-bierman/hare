@@ -203,6 +203,8 @@ struct AgentSettingsView: View {
 		Button("Done", systemImage: "xmark") {
 			if model?.isDirty == true { confirmsDiscard = true } else { finish() }
 		}
+		.labelStyle(.iconOnly)
+		.accessibilityLabel("Done")
 		.disabled(model?.isSaving == true)
 	}
 
@@ -248,7 +250,7 @@ struct AgentSettingsView: View {
 	}
 
 	private func saveButton(_ model: SpecSettingsModel) -> some View {
-		Button("Save", systemImage: "checkmark") { Task { await save(model) } }
+		Button("Save") { Task { await save(model) } }
 			.disabled(!model.canSave)
 			.keyboardShortcut("s")
 	}
@@ -331,10 +333,12 @@ private struct MemorySheet: View {
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button("Done", systemImage: "xmark") { dismiss() }
+						.labelStyle(.iconOnly)
+						.accessibilityLabel("Done")
 				}
 				if enabled, session != nil {
 					ToolbarItem(placement: .confirmationAction) {
-						Button("Save", systemImage: "checkmark") { Task { await save() } }
+						Button("Save") { Task { await save() } }
 							.disabled(!canSave)
 							.keyboardShortcut("s")
 					}
@@ -453,6 +457,8 @@ private struct McpCatalogSheet: View {
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button("Done", systemImage: "xmark") { dismiss() }
+						.labelStyle(.iconOnly)
+						.accessibilityLabel("Done")
 				}
 			}
 			// Lone dismissal button in a searchable sheet: horizontal chrome costs less space than a vertical rail.

@@ -67,6 +67,8 @@ struct CallSheet: View {
 					Button("Minimize", systemImage: "chevron.down") {
 						dismiss()
 					}
+					.labelStyle(.iconOnly)
+					.accessibilityLabel("Minimize")
 				}
 			}
 			// Single-button call sheet: keep vertical bar chrome off the transcript.
