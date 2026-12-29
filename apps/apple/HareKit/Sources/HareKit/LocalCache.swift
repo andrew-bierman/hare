@@ -17,15 +17,25 @@ public enum CacheKey: Hashable, Sendable {
 		case .user: "user.json"
 		case .orgs: "orgs.json"
 		case .selectedOrgID: "selected-org.json"
-		case .agents(let orgID): "agents-\(Self.digest(orgID)).json"
-		case .activity(let orgID): "activity-\(Self.digest(orgID)).json"
-		case .chatSession(let orgID, let agentID): "chat-\(Self.digest("\(orgID)/\(agentID)")).json"
+		case .agents(let orgID): "agents-\(sha256Hex(orgID)).json"
+		case .activity(let orgID): "activity-\(sha256Hex(orgID)).json"
+		case .chatSession(let orgID, let agentID): "chat-\(sha256Hex("\(orgID)/\(agentID)")).json"
 		}
 	}
+}
 
-	private static func digest(_ input: String) -> String {
-		let hash = SHA256.hash(data: Data(input.utf8))
-		return hash.map { String(format: "%02x", $0) }.joined()
+private let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+
+func sha256Hex(_ input: String) -> String {
+	let digest = SHA256.hash(data: Data(input.utf8))
+	return String(unsafeUninitializedCapacity: 64) { buffer in
+		var index = 0
+		for byte in digest {
+			buffer[index] = hexDigits[Int(byte >> 4)]
+			buffer[index + 1] = hexDigits[Int(byte & 0x0F)]
+			index += 2
+		}
+		return index
 	}
 }
 
@@ -95,9 +105,7 @@ public final class SharingLocalCache: LocalCache, Sendable {
 	public convenience init(baseURL: URL) {
 		let cachesRoot = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
 			?? FileManager.default.temporaryDirectory
-		let originHash = SHA256.hash(data: Data(baseURL.absoluteString.utf8))
-			.map { String(format: "%02x", $0) }
-			.joined()
+		let originHash = sha256Hex(baseURL.absoluteString)
 		let dir = cachesRoot
 			.appending(path: "com.biermancollective.hare", directoryHint: .isDirectory)
 			.appending(path: "cache", directoryHint: .isDirectory)
