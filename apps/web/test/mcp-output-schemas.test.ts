@@ -18,6 +18,7 @@ import {
 } from '@hare/core'
 import { createDb } from '@hare/data'
 import {
+	account as accountTable,
 	member as memberTable,
 	oauthClient,
 	oauthConsent,
@@ -278,6 +279,17 @@ describe('MCP output schemas', () => {
 				updatedAt: new Date(),
 			})),
 		)
+		const linkedAccountIds = [crypto.randomUUID(), crypto.randomUUID()]
+		await db.insert(accountTable).values(
+			linkedAccountIds.map((id, index) => ({
+				id,
+				accountId: `gh_schema_${index}`,
+				providerId: index === 0 ? 'github' : 'apple',
+				userId: user.id,
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			})),
+		)
 		await db.insert(reconcileRuns).values({
 			id: crypto.randomUUID(),
 			windowStart: new Date(Date.now() - 3_600_000),
@@ -295,6 +307,8 @@ describe('MCP output schemas', () => {
 		await sample('getMe')
 		await sample('listConnectedApps')
 		await sample('revokeConnectedApp', { consentId: consentIds[1] })
+		await sample('listLinkedAccounts')
+		await sample('unlinkAccount', { accountId: linkedAccountIds[0] })
 		await sample('getLandingData')
 		await sample('getSignInConfig')
 		await sample('searchOpenApi', { query: 'provider-keys', includeSchemas: true, limit: 5 })
