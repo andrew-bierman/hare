@@ -143,23 +143,23 @@ struct CallSheet: View {
 	}
 
 	private var sidePanelContent: some View {
-		VStack(alignment: .leading, spacing: 16) {
+		VStack(alignment: .leading, spacing: HareSpacing.lg) {
 			statusRows
 			Spacer(minLength: 0)
 			controls
 		}
-		.padding()
+		.padding(HareSpacing.lg)
 	}
 
 	private func transcriptScroll(includingStatus: Bool) -> some View {
 		ScrollView {
-			LazyVStack(alignment: .leading, spacing: 12) {
+			LazyVStack(alignment: .leading, spacing: HareSpacing.md) {
 				if includingStatus {
 					statusRows
 				}
 				transcriptRows
 			}
-			.padding()
+			.padding(HareSpacing.lg)
 			.scrollTargetLayout()
 			.frame(maxWidth: CallLayoutMetrics.readableWidth)
 			.frame(maxWidth: .infinity)
@@ -177,16 +177,15 @@ struct CallSheet: View {
 
 	@ViewBuilder
 	private var statusRows: some View {
-		HStack(spacing: 10) {
+		HStack(spacing: HareSpacing.sm) {
 			PersonaView(state: personaState, size: 32)
 			Text(statusText)
-				.font(.headline)
+				.font(HareTypography.headline)
 		}
 		.accessibilityElement(children: .combine)
 
 		if let error = voice.errorText {
-			Label(error, systemImage: "exclamationmark.triangle.fill")
-				.foregroundStyle(.red)
+			HareInlineErrorView(error)
 		}
 	}
 
