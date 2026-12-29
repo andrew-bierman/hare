@@ -447,6 +447,18 @@ struct StaleLoadTests {
 		customModel.selectedAgentID = "missing"
 		#expect(customModel.selectedAgent == nil)
 	}
+
+	@Test func refreshPopulatesUserActivityAndUsageInParallel() async {
+		let model = AppModel(client: StubHareClient(activity: .sample))
+		await model.signIn(using: neverCalled)
+		await model.refresh()
+
+		#expect(model.user?.id == "user_1")
+		#expect(model.orgs.count == 2)
+		#expect(model.agents.count == 2)
+		#expect(model.activity?.hasRuns == true)
+		#expect(model.usageSummary != nil)
+	}
 }
 
 private actor AppModelFakeTransport: HTTPTransport {

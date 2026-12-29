@@ -322,12 +322,14 @@ public final class AppModel {
 		}
 	}
 
-	/// Pull to refresh: orgs with the selected org's agents, then its activity and the user.
+	/// Pull to refresh: orgs (with the selected org's agents) and the user in parallel, then activity and usage in parallel.
 	public func refresh() async {
-		await loadOrgs()
-		async let activity: Void = loadActivity()
-		await loadUser()
-		await activity
+		async let orgsTask: Void = loadOrgs()
+		async let userTask: Void = loadUser()
+		_ = await (orgsTask, userTask)
+		async let activityTask: Void = loadActivity()
+		async let usageTask: Void = loadUsage()
+		_ = await (activityTask, usageTask)
 	}
 
 	/// Loads the selected org's activity. A failure is kept for Home to show in place: an older server has no
@@ -680,8 +682,9 @@ public final class AppModel {
 		}
 		errorMessage = nil
 		isSignedIn = true
-		await loadOrgs()
-		await loadUser()
+		async let orgsTask: Void = loadOrgs()
+		async let userTask: Void = loadUser()
+		_ = await (orgsTask, userTask)
 	}
 
 	/// Switches to an interactive local demo using `StubHareClient` without touching Keychain or credentials.
@@ -696,10 +699,12 @@ public final class AppModel {
 		)
 		isDemoMode = true
 		isSignedIn = true
-		await loadOrgs()
-		async let activity: Void = loadActivity()
-		await loadUser()
-		await activity
+		async let orgsTask: Void = loadOrgs()
+		async let userTask: Void = loadUser()
+		_ = await (orgsTask, userTask)
+		async let activityTask: Void = loadActivity()
+		async let usageTask: Void = loadUsage()
+		_ = await (activityTask, usageTask)
 	}
 
 	/// Exits demo mode, clears sample state, and restores the live `HareClient` without touching stored credentials.
