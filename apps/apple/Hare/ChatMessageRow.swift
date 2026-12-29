@@ -172,16 +172,14 @@ struct ChatThinkingRow: View {
 				Image(systemName: "ellipsis")
 					.symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
 					.foregroundStyle(.secondary)
+					.accessibilityHidden(true)
 				Text(isWorking ? "Working…" : "Thinking…")
 					.font(HareTypography.callout)
 					.foregroundStyle(.secondary)
 			}
 			.padding(.horizontal, HareSpacing.md)
 			.padding(.vertical, HareSpacing.sm)
-			.background(
-				HareColors.secondaryBackground.opacity(0.7),
-				in: RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
-			)
+			.hareSurface(.regular, cornerRadius: HareRadius.lg)
 			.accessibilityElement(children: .combine)
 			.accessibilityLabel(isWorking ? "Working" : "Thinking")
 			Spacer(minLength: 40)
@@ -189,7 +187,7 @@ struct ChatThinkingRow: View {
 	}
 }
 
-struct MessageRow: View {
+struct MessageRow: View, Equatable {
 	let message: UIMessage
 	let time: Date?
 	let queued: Bool
@@ -205,6 +203,16 @@ struct MessageRow: View {
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var reportState: ReportState = .idle
 	@State private var showsTimestamp = false
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.message == rhs.message
+			&& lhs.time == rhs.time
+			&& lhs.queued == rhs.queued
+			&& lhs.streaming == rhs.streaming
+			&& lhs.failure == rhs.failure
+			&& lhs.retry?.isEnabled == rhs.retry?.isEnabled
+			&& lhs.speechReader === rhs.speechReader
+	}
 
 	private var isUser: Bool { message.role == .user }
 
