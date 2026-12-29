@@ -278,7 +278,7 @@ export function SchedulesEditor({
 								{schedule.workflow ? ` · workflow: ${schedule.workflow}` : ''}
 							</p>
 							{schedule.lastError && (
-								<p className="mt-1 break-words text-sm text-destructive">
+								<p role="alert" className="mt-1 break-words text-sm text-destructive">
 									Last run failed: {schedule.lastError}
 								</p>
 							)}
@@ -288,6 +288,7 @@ export function SchedulesEditor({
 										type="button"
 										size="sm"
 										variant="outline"
+										aria-label={`Edit ${schedule.name}`}
 										onClick={() => startEdit(schedule)}
 									>
 										Edit
@@ -296,6 +297,7 @@ export function SchedulesEditor({
 										type="button"
 										size="sm"
 										variant="outline"
+										aria-label={`${schedule.enabled ? 'Pause' : 'Resume'} ${schedule.name}`}
 										disabled={update.isPending}
 										onClick={() => update.mutate({ id: schedule.id, enabled: !schedule.enabled })}
 									>
