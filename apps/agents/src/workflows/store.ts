@@ -60,6 +60,15 @@ export interface StepEnd {
 	costMicroUsd?: number
 }
 
+function parseStepOutput(outputJson: string | null): unknown {
+	if (outputJson === null) return null
+	try {
+		return JSON.parse(outputJson) as unknown
+	} catch {
+		return null
+	}
+}
+
 export class WorkflowRunStore {
 	#ready = false
 	readonly #rawSql: Sql
@@ -259,7 +268,7 @@ export class WorkflowRunStore {
 				type: s.type,
 				status: s.status,
 				text: s.text,
-				output: s.outputJson === null ? null : (JSON.parse(s.outputJson) as unknown),
+				output: parseStepOutput(s.outputJson),
 				error: s.error,
 				costMicroUsd: s.costMicroUsd,
 				startedAt: s.startedAt,
