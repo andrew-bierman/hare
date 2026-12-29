@@ -91,7 +91,7 @@ describe('McpCatalogBrowserView', () => {
 						source: 'curated',
 					},
 				],
-				configuredUrls: new Set(),
+				configuredUrls: new Set<string>(),
 				onToggleOpen: () => {},
 				onQueryChange: () => {},
 				onAdd: () => {},
