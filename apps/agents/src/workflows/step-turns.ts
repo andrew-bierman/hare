@@ -65,9 +65,25 @@ export async function stopStepTurn(options: {
 
 const MAX_ERROR_CHARS = 500
 
+function extractErrorMessage(error: unknown): string {
+	if (error instanceof Error) return error.message
+	if (typeof error === 'string') return error
+	if (error === null || error === undefined) return ''
+	if (typeof error === 'object') {
+		const record = error as { message?: unknown }
+		if (typeof record.message === 'string') return record.message
+		try {
+			return JSON.stringify(error)
+		} catch {
+			return ''
+		}
+	}
+	return typeof error === 'number' || typeof error === 'boolean' ? String(error) : ''
+}
+
 /** An error's message as a member may read it: no stack, no secrets, bounded. */
 export function safeError(error: unknown, env: Env): string {
-	const message = error instanceof Error ? error.message : String(error ?? '')
+	const message = extractErrorMessage(error)
 	const [withoutStack = ''] = message.split(/\n\s+at /)
 	const text = redact(withoutStack, [
 		env.BYOK_KEK,
