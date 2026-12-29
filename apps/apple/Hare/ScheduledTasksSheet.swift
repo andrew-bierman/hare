@@ -177,7 +177,7 @@ struct ScheduledTasksSheet: View {
 
 	@ViewBuilder
 	private func taskRow(_ task: ScheduledTask) -> some View {
-		HStack(alignment: .top, spacing: 12) {
+		HStack(alignment: .top, spacing: HareSpacing.md) {
 			Group {
 				if canEdit {
 					Button {
@@ -204,6 +204,7 @@ struct ScheduledTasksSheet: View {
 				.labelsHidden()
 				.disabled(busyTaskID != nil)
 				.accessibilityLabel(task.enabled ? "Pause \(task.name)" : "Resume \(task.name)")
+				.accessibilityHint(task.enabled ? "Pauses this scheduled task." : "Resumes this scheduled task.")
 				.accessibilityIdentifier("schedule.\(task.id).enabled")
 			}
 		}
@@ -330,24 +331,21 @@ private struct ScheduledTaskRow: View {
 	let task: ScheduledTask
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 4) {
-			HStack(alignment: .firstTextBaseline, spacing: 8) {
+		VStack(alignment: .leading, spacing: HareSpacing.xs) {
+			HStack(alignment: .firstTextBaseline, spacing: HareSpacing.sm) {
 				Text(task.name)
-					.font(.headline)
-				Spacer(minLength: 8)
+					.font(HareTypography.headline)
+				Spacer(minLength: HareSpacing.sm)
 				Text(statusText)
-					.font(.caption)
+					.font(HareTypography.caption)
 					.foregroundStyle(.secondary)
 			}
 			Text(detailText)
-				.font(.subheadline)
+				.font(HareTypography.subheadline)
 				.foregroundStyle(.secondary)
 				.lineLimit(2)
 			if let lastError = task.lastError, !lastError.isEmpty {
-				Text("Last run failed: \(lastError)")
-					.font(.caption)
-					.foregroundStyle(.red)
-					.lineLimit(3)
+				HareInlineErrorView("Last run failed: \(lastError)")
 			}
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
