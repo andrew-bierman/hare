@@ -197,6 +197,7 @@ private struct EntryView: View {
 	let entry: TranscriptEntry
 	let agentName: String
 	let isFocused: Bool
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 12) {
@@ -210,7 +211,7 @@ private struct EntryView: View {
 		.padding(24)
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.background(Color.primary.opacity(isFocused ? 0.12 : 0), in: .rect(cornerRadius: 20))
-		.animation(.easeOut(duration: 0.15), value: isFocused)
+		.animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isFocused)
 		.accessibilityElement(children: .combine)
 	}
 
