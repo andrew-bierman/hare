@@ -20,6 +20,7 @@ struct SkillAutocompleteMenu: View {
 	let activeIndex: Int
 	let onSelect: (AgentSkill) -> Void
 	@ScaledMetric(relativeTo: .caption) private var rowHeight: CGFloat = 46
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
 	private var menuHeight: CGFloat {
 		min(CGFloat(min(skills.count, 4)) * rowHeight + 8, 220)
@@ -48,7 +49,7 @@ struct SkillAutocompleteMenu: View {
 			}
 			.onChange(of: activeIndex) { _, index in
 				guard skills.indices.contains(index) else { return }
-				withAnimation(.easeInOut(duration: 0.12)) {
+				withAnimation(HareMotion.animation(.easeInOut(duration: 0.12), reduceMotion: reduceMotion)) {
 					proxy.scrollTo(skills[index].id, anchor: .center)
 				}
 			}
