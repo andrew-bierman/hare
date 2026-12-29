@@ -56,6 +56,8 @@ struct MonitorView: View {
 			}
 			Spacer()
 			Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }
+				.disabled(isRefreshing)
+				.accessibilityHint("Reloads agents for the selected organization")
 			Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") { confirmsSignOut = true }
 				.confirmationDialog("Sign out of Hare on this TV?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
 					Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
@@ -89,6 +91,7 @@ struct MonitorView: View {
 						Text("Unable to load agents for this organization.")
 					} actions: {
 						Button("Try Again", systemImage: "arrow.clockwise") { Task { await refresh() } }
+							.disabled(isRefreshing)
 					}
 				} else if model.user != nil, model.orgs.isEmpty {
 					// The user loads after the orgs, so there really are none.
