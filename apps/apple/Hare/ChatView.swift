@@ -316,6 +316,7 @@ private struct ChatThread: View {
 									onSteer: { Task { await session.steerQueued(message.id) } },
 									onReport: { try await model.reportMessage(conversationId: agent.id, messageId: message.id) }
 								)
+								.equatable()
 								.id(message.id)
 							}
 
