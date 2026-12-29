@@ -50,6 +50,92 @@ struct AIElementsBridgeTests {
 		#expect(theme.accent == HareColors.accent)
 		#expect(theme.muted == HareColors.secondaryLabel)
 		#expect(theme.glassCornerRadius == HareRadius.lg)
+
+		let palette = HareAIElementsTheme.codePalette
+		#expect(palette.string == HareColors.success)
+		#expect(palette.comment == HareColors.secondaryLabel)
+		#expect(palette.number == HareColors.warning)
+		#expect(palette.plain == HareColors.label)
+	}
+
+	@Test func mapsFenceTagsToAICodeLanguage() {
+		#expect(hareCodeLanguage(for: "swift") == .swift)
+		#expect(hareCodeLanguage(for: "  SWIFT title=App.swift ") == .swift)
+		#expect(hareCodeLanguage(for: "ts") == .typescript)
+		#expect(hareCodeLanguage(for: "tsx") == .typescript)
+		#expect(hareCodeLanguage(for: "javascript") == .typescript)
+		#expect(hareCodeLanguage(for: "py") == .python)
+		#expect(hareCodeLanguage(for: "python3") == .python)
+		#expect(hareCodeLanguage(for: "jsonc") == .json)
+		#expect(hareCodeLanguage(for: "zsh") == .bash)
+		#expect(hareCodeLanguage(for: "golang") == .go)
+		#expect(hareCodeLanguage(for: "sql") == .plainText)
+		#expect(hareCodeLanguage(for: nil) == .plainText)
+		#expect(hareCodeLanguage(for: "   ") == .plainText)
+	}
+
+	@Test func resolvesCodeBlockTitleOnlyForUnknownLanguageTags() {
+		#expect(hareCodeBlockTitle(for: "swift", resolvedLanguage: .swift) == nil)
+		#expect(hareCodeBlockTitle(for: "tsx", resolvedLanguage: .typescript) == nil)
+		#expect(hareCodeBlockTitle(for: "plaintext", resolvedLanguage: .plainText) == nil)
+		#expect(hareCodeBlockTitle(for: "text", resolvedLanguage: .plainText) == nil)
+		#expect(hareCodeBlockTitle(for: "txt", resolvedLanguage: .plainText) == nil)
+		#expect(hareCodeBlockTitle(for: "sql", resolvedLanguage: .plainText) == "sql")
+		#expect(hareCodeBlockTitle(for: "yaml title=config.yml", resolvedLanguage: .plainText) == "yaml")
+	}
+
+	@MainActor
+	@Test func hareAICodeBlockEquatableAndInstantiation() {
+		let a = HareAICodeBlock(code: "let x = 1", languageTag: "swift")
+		let b = HareAICodeBlock(code: "let x = 1", languageTag: "swift")
+		let c = HareAICodeBlock(code: "let x = 2", languageTag: "swift")
+		let d = HareAICodeBlock(code: "let x = 1", languageTag: "ts", showsLineNumbers: true)
+		#expect(a == b)
+		#expect(a != c)
+		#expect(a != d)
 	}
 }
 #endif
+
+@Suite("HareUI Markdown table parser")
+struct MarkdownTableParserTests {
+	@Test func parsesAlignedGFMTableWithEscapedAndCodePipes() {
+		let lines = [
+			"| Name | Expression | Amount |",
+			"| :--- | :---: | ---: |",
+			"| Alpha | `a | b` | $12.50 |",
+			"| Beta \\| Two | ok | $4.00 |",
+			"After paragraph",
+		]
+		let parsed = HareMarkdownTableParser.parseTable(in: lines, startingAt: 0)
+		#expect(parsed != nil)
+		#expect(parsed?.nextIndex == 4)
+		#expect(parsed?.table.headers == ["Name", "Expression", "Amount"])
+		#expect(parsed?.table.alignments == [.leading, .center, .trailing])
+		#expect(parsed?.table.rows == [
+			["Alpha", "`a | b`", "$12.50"],
+			["Beta | Two", "ok", "$4.00"],
+		])
+	}
+
+	@Test func normalizesRaggedRowsAndRejectsInvalidSeparators() {
+		let lines = [
+			"Key | Value",
+			"--- | ---",
+			"OnlyOne |",
+			"A | B | Extra",
+		]
+		let parsed = HareMarkdownTableParser.parseTable(in: lines, startingAt: 0)
+		#expect(parsed?.table.rows == [
+			["OnlyOne", ""],
+			["A", "B"],
+		])
+
+		let invalid = [
+			"| A | B |",
+			"| not-a-sep | --- |",
+		]
+		#expect(HareMarkdownTableParser.parseTable(in: invalid, startingAt: 0) == nil)
+		#expect(!HareMarkdownTableParser.startsTable(headerLine: invalid[0], separatorLine: invalid[1]))
+	}
+}

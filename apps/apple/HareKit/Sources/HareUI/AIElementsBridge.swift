@@ -14,6 +14,96 @@ public enum HareAIElementsTheme {
 			glassCornerRadius: HareRadius.lg
 		)
 	}
+
+	/// Dynamic system-color syntax palette for `AICodeBlock` across light, dark, and high-contrast appearances.
+	public static var codePalette: AICodePalette {
+		AICodePalette(
+			keyword: .purple,
+			string: HareColors.success,
+			comment: HareColors.secondaryLabel,
+			number: HareColors.warning,
+			plain: HareColors.label
+		)
+	}
+}
+
+/// Maps a Markdown fenced code block info string (e.g. `"tsx"`, `"swift title=App.swift"`) onto `AICodeLanguage`.
+public func hareCodeLanguage(for fenceTag: String?) -> AICodeLanguage {
+	guard let raw = fenceTag?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+		return .plainText
+	}
+	let token = raw.split(whereSeparator: \.isWhitespace).first.map(String.init)?.lowercased() ?? ""
+	switch token {
+	case "swift":
+		return .swift
+	case "ts", "tsx", "typescript", "js", "jsx", "javascript", "mjs", "cjs":
+		return .typescript
+	case "py", "python", "python3":
+		return .python
+	case "json", "jsonc", "jsonl", "ndjson":
+		return .json
+	case "sh", "bash", "zsh", "shell", "console":
+		return .bash
+	case "go", "golang":
+		return .go
+	default:
+		return .plainText
+	}
+}
+
+/// Returns an explicit header title when a Markdown fence tag names a format not directly represented
+/// by `AICodeLanguage` (e.g. `"sql"`, `"yaml"`, `"rust"`), keeping known languages concise.
+public func hareCodeBlockTitle(for fenceTag: String?, resolvedLanguage: AICodeLanguage) -> String? {
+	guard resolvedLanguage == .plainText,
+		let raw = fenceTag?.trimmingCharacters(in: .whitespacesAndNewlines),
+		!raw.isEmpty
+	else {
+		return nil
+	}
+	let token = raw.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
+	let lower = token.lowercased()
+	if token.isEmpty || lower == "text" || lower == "plaintext" || lower == "txt" {
+		return nil
+	}
+	return token
+}
+
+/// Bridges a Markdown fenced code block onto `AIElementsSwift.AICodeBlock` with Hare theme tokens,
+/// syntax highlighting, Liquid Glass header, line-wrap/line-number controls, and `Equatable` diffing.
+public struct HareAICodeBlock: View, Equatable {
+	private let code: String
+	private let languageTag: String?
+	private let showsLineNumbers: Bool?
+
+	public init(
+		code: String,
+		languageTag: String? = nil,
+		showsLineNumbers: Bool? = nil
+	) {
+		self.code = code
+		self.languageTag = languageTag
+		self.showsLineNumbers = showsLineNumbers
+	}
+
+	nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.code == rhs.code
+			&& lhs.languageTag == rhs.languageTag
+			&& lhs.showsLineNumbers == rhs.showsLineNumbers
+	}
+
+	public var body: some View {
+		let language = hareCodeLanguage(for: languageTag)
+		let title = hareCodeBlockTitle(for: languageTag, resolvedLanguage: language)
+		let lineNumbers = showsLineNumbers ?? (AICodeTokenizer.lineCount(for: code) >= 3)
+		AICodeBlock(
+			code,
+			language: language,
+			title: title,
+			showsLineNumbers: lineNumbers,
+			palette: HareAIElementsTheme.codePalette
+		)
+		.hareAIElementsTheme()
+	}
 }
 
 public extension View {

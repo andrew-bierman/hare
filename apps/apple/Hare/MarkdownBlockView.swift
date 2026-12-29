@@ -1,10 +1,14 @@
 import HareUI
 import SwiftUI
 
-/// Renders markdown with block-level structure (fenced code blocks, headings, lists, blockquotes,
-/// and paragraphs) using stock SwiftUI views.
-struct MarkdownBlockView: View {
+/// Renders markdown with block-level structure (syntax-highlighted fenced code blocks, GFM tables,
+/// headings, lists, blockquotes, and paragraphs) using stock SwiftUI views and `HareUI`.
+struct MarkdownBlockView: View, Equatable {
 	let text: String
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.text == rhs.text
+	}
 
 	var body: some View {
 		let blocks = MarkdownRenderCache.blocks(for: text, parse: Self.parse)
@@ -25,7 +29,11 @@ struct MarkdownBlockView: View {
 						.padding(.top, level <= 2 ? HareSpacing.xs : HareSpacing.xxs)
 						.accessibilityAddTraits(.isHeader)
 				case .codeBlock(let language, let code):
-					CodeBlockView(language: language, code: code)
+					HareAICodeBlock(code: code, languageTag: language)
+						.equatable()
+				case .table(let table):
+					MarkdownTableView(table: table)
+						.equatable()
 				case .blockquote(let content):
 					HStack(alignment: .top, spacing: HareSpacing.sm) {
 						RoundedRectangle(cornerRadius: 1.5)
@@ -74,7 +82,7 @@ struct MarkdownBlockView: View {
 		}
 	}
 
-	private static func inlineMarkdown(_ source: String) -> AttributedString {
+	fileprivate static func inlineMarkdown(_ source: String) -> AttributedString {
 		MarkdownRenderCache.inlineMarkdown(source) { raw in
 			(try? AttributedString(
 				markdown: raw,
@@ -131,52 +139,93 @@ private enum MarkdownRenderCache {
 	}
 }
 
-private struct CodeBlockView: View {
-	let language: String?
-	let code: String
-	@State private var copied = false
+private extension HareMarkdownTableAlignment {
+	var horizontalAlignment: HorizontalAlignment {
+		switch self {
+		case .leading: .leading
+		case .center: .center
+		case .trailing: .trailing
+		}
+	}
+
+	var textAlignment: TextAlignment {
+		switch self {
+		case .leading: .leading
+		case .center: .center
+		case .trailing: .trailing
+		}
+	}
+}
+
+private struct MarkdownTableView: View, Equatable {
+	let table: HareMarkdownTable
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.table == rhs.table
+	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: HareSpacing.xs) {
-			HStack {
-				if let language, !language.isEmpty {
-					Text(language)
-						.font(HareTypography.caption.monospaced())
-						.foregroundStyle(.secondary)
-				}
-				Spacer(minLength: 0)
-				if !code.isEmpty {
-					Button {
-						Pasteboard.copy(code)
-						copied = true
-					} label: {
-						Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-							.font(HareTypography.caption)
-					}
-					.buttonStyle(.borderless)
-					.foregroundStyle(.secondary)
-					.accessibilityHint("Copies the code block to the clipboard")
-					.task(id: copied) {
-						guard copied else { return }
-						try? await ContinuousClock().sleep(for: .seconds(1.5))
-						if !Task.isCancelled { copied = false }
+		ScrollView(.horizontal, showsIndicators: false) {
+			Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+				GridRow {
+					ForEach(Array(table.headers.enumerated()), id: \.offset) { col, header in
+						let align = alignment(for: col)
+						Text(MarkdownBlockView.inlineMarkdown(header))
+							.font(HareTypography.caption.weight(.semibold))
+							.foregroundStyle(HareColors.label)
+							.multilineTextAlignment(align.textAlignment)
+							.textSelection(.enabled)
+							.padding(.horizontal, HareSpacing.sm)
+							.padding(.vertical, HareSpacing.xs)
+							.gridColumnAlignment(align.horizontalAlignment)
 					}
 				}
-			}
-			ScrollView(.horizontal, showsIndicators: false) {
-				Text(code)
-					.font(HareTypography.callout.monospaced())
-					.textSelection(.enabled)
-					.frame(maxWidth: .infinity, alignment: .leading)
+				.background(HareColors.secondaryBackground.opacity(0.75))
+
+				if !table.rows.isEmpty {
+					Divider()
+						.gridCellUnsizedAxes(.horizontal)
+				}
+
+				ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
+					GridRow {
+						ForEach(Array(row.enumerated()), id: \.offset) { col, cell in
+							let align = alignment(for: col)
+							Text(MarkdownBlockView.inlineMarkdown(cell))
+								.font(HareTypography.callout)
+								.foregroundStyle(HareColors.label)
+								.multilineTextAlignment(align.textAlignment)
+								.textSelection(.enabled)
+								.padding(.horizontal, HareSpacing.sm)
+								.padding(.vertical, HareSpacing.xs)
+								.gridColumnAlignment(align.horizontalAlignment)
+						}
+					}
+					.background(
+						rowIndex.isMultiple(of: 2)
+							? Color.clear
+							: HareColors.secondaryBackground.opacity(0.35)
+					)
+					if rowIndex + 1 < table.rows.count {
+						Divider()
+							.opacity(0.45)
+							.gridCellUnsizedAxes(.horizontal)
+					}
+				}
 			}
 		}
-		.padding(HareSpacing.sm)
 		.hareSurface(.ultraThin, cornerRadius: HareRadius.md)
-		.hareSensoryFeedback(.success, trigger: copied)
+		.clipShape(RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous))
 		.overlay(
 			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
 				.strokeBorder(HareColors.separator.opacity(0.4))
 		)
+		.accessibilityElement(children: .contain)
+		.accessibilityLabel("Table with \(table.headers.count) columns and \(table.rows.count) rows")
+	}
+
+	private func alignment(for column: Int) -> HareMarkdownTableAlignment {
+		table.alignments.indices.contains(column) ? table.alignments[column] : .leading
 	}
 }
 
@@ -185,6 +234,7 @@ private struct MarkdownBlock: Identifiable {
 		case paragraph(String)
 		case heading(level: Int, String)
 		case codeBlock(language: String?, String)
+		case table(HareMarkdownTable)
 		case blockquote(String)
 		case listItem(marker: String, String)
 		case taskItem(checked: Bool, String)
@@ -238,6 +288,13 @@ extension MarkdownBlockView {
 				continue
 			}
 
+			// GFM pipe table (header row + separator row + optional body rows).
+			if let parsed = HareMarkdownTableParser.parseTable(in: lines, startingAt: index) {
+				appendBlock(.table(parsed.table), tag: "table")
+				index = parsed.nextIndex
+				continue
+			}
+
 			// ATX heading (# through ######).
 			if let heading = parseHeading(trimmed) {
 				appendBlock(.heading(level: heading.level, heading.text), tag: "h\(heading.level)")
@@ -286,8 +343,11 @@ extension MarkdownBlockView {
 			while index < lines.count {
 				let candidate = lines[index]
 				let candidateTrimmed = candidate.trimmingCharacters(in: .whitespaces)
+				let startsTable = index + 1 < lines.count
+					&& HareMarkdownTableParser.startsTable(headerLine: candidate, separatorLine: lines[index + 1])
 				if candidateTrimmed.isEmpty
 					|| candidateTrimmed.hasPrefix("```")
+					|| startsTable
 					|| candidateTrimmed.hasPrefix(">")
 					|| isThematicBreak(candidateTrimmed)
 					|| parseHeading(candidateTrimmed) != nil
@@ -310,6 +370,7 @@ extension MarkdownBlockView {
 		case .paragraph(let content): "p:\(content)"
 		case .heading(let level, let content): "h\(level):\(content)"
 		case .codeBlock(let language, let code): "code:\(language ?? ""):\(code)"
+		case .table(let table): "table:\(table.contentKey)"
 		case .blockquote(let content): "quote:\(content)"
 		case .listItem(let marker, let content): "list:\(marker):\(content)"
 		case .taskItem(let checked, let content): "task:\(checked):\(content)"
@@ -360,9 +421,21 @@ extension MarkdownBlockView {
 		if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("+ ") {
 			return ("•", String(line.dropFirst(2)))
 		}
-		if let match = line.wholeMatch(of: /^(\d+)\.\s+(.*)$/) {
-			return ("\(match.1).", String(match.2))
+		var digitEnd = line.startIndex
+		while digitEnd < line.endIndex, line[digitEnd].isASCII, line[digitEnd].isNumber {
+			line.formIndex(after: &digitEnd)
 		}
-		return nil
+		guard digitEnd > line.startIndex, digitEnd < line.endIndex, line[digitEnd] == "." else {
+			return nil
+		}
+		let afterDot = line.index(after: digitEnd)
+		guard afterDot < line.endIndex, line[afterDot].isWhitespace else {
+			return nil
+		}
+		var textStart = afterDot
+		while textStart < line.endIndex, line[textStart].isWhitespace {
+			line.formIndex(after: &textStart)
+		}
+		return ("\(line[..<digitEnd]).", String(line[textStart...]))
 	}
 }
