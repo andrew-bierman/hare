@@ -3,7 +3,7 @@ import {
 	type ToolOutputSlice,
 	type VaultedToolOutputRef,
 } from '@hare/kit/browser'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
 	CheckIcon,
 	ChevronLeftIcon,
@@ -14,7 +14,7 @@ import {
 	SearchIcon,
 	XIcon,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useCopyToClipboard } from 'usehooks-ts'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -287,12 +287,28 @@ function buildToolOutputQueryInput(
 /** Connected control rendered below a tool output when a vaulted full-output handle is present. */
 export function VaultedToolOutputControl({ output }: { output: unknown }) {
 	const outputRef = extractVaultedToolOutputRef(output)
+	const [open, setOpen] = useState(false)
 	if (!outputRef) return null
-	return <VaultedToolOutputDialog outputRef={outputRef} />
+	return (
+		<>
+			<VaultedToolOutputBanner outputRef={outputRef} onInspect={() => setOpen(true)} />
+			{open ? (
+				<VaultedToolOutputDialog outputRef={outputRef} open={open} onOpenChange={setOpen} />
+			) : null}
+		</>
+	)
 }
 
-function VaultedToolOutputDialog({ outputRef }: { outputRef: VaultedToolOutputRef }) {
-	const [open, setOpen] = useState(false)
+function VaultedToolOutputDialog({
+	outputRef,
+	open,
+	onOpenChange,
+}: {
+	outputRef: VaultedToolOutputRef
+	open: boolean
+	onOpenChange: (open: boolean) => void
+}) {
+	const queryClient = useQueryClient()
 	const [searchDraft, setSearchDraft] = useState('')
 	const [activeQuery, setActiveQuery] = useState('')
 	const [history, setHistory] = useState<ToolOutputCursor[]>([{ offset: 0 }])
@@ -308,6 +324,23 @@ function VaultedToolOutputDialog({ outputRef }: { outputRef: VaultedToolOutputRe
 		enabled: open,
 		staleTime: 60_000,
 	})
+
+	// Prefetch next slice so paging through large vaulted outputs renders instantaneously.
+	useEffect(() => {
+		if (!open || !data?.hasMore) return
+		const nextCursor: ToolOutputCursor | null =
+			activeQuery && data.nextStartLine !== undefined
+				? { startLine: data.nextStartLine }
+				: data.nextOffset !== undefined
+					? { offset: data.nextOffset }
+					: null
+		if (!nextCursor) return
+		const nextInput = buildToolOutputQueryInput(outputRef, activeQuery, nextCursor)
+		void queryClient.prefetchQuery({
+			...callQuery(hare, 'readToolOutput', nextInput),
+			staleTime: 60_000,
+		})
+	}, [queryClient, hare, open, outputRef, activeQuery, data])
 
 	const handleNextPage = () => {
 		if (!data?.hasMore) return
@@ -344,40 +377,37 @@ function VaultedToolOutputDialog({ outputRef }: { outputRef: VaultedToolOutputRe
 	}
 
 	return (
-		<>
-			<VaultedToolOutputBanner outputRef={outputRef} onInspect={() => setOpen(true)} />
-			<Dialog open={open} onOpenChange={setOpen}>
-				<DialogContent className="flex max-h-[85vh] flex-col sm:max-w-3xl">
-					<DialogHeader>
-						<DialogTitle className="flex items-center gap-2 text-base">
-							<span>
-								{data?.toolName ? `Vaulted output: ${data.toolName}` : 'Vaulted tool output'}
-							</span>
-						</DialogTitle>
-						<DialogDescription className="text-xs">
-							Handle <code className="rounded bg-muted px-1 py-0.5">{outputRef.id}</code>
-							{formatStats(outputRef) ? ` · ${formatStats(outputRef)}` : ''}
-						</DialogDescription>
-					</DialogHeader>
-					<ToolOutputViewerView
-						outputRef={outputRef}
-						slice={data}
-						loading={isLoading}
-						error={error instanceof Error ? error.message : error ? String(error) : undefined}
-						searchDraft={searchDraft}
-						activeQuery={activeQuery}
-						canGoBack={history.length > 1}
-						copied={copied}
-						onSearchDraftChange={setSearchDraft}
-						onSearchSubmit={handleSearchSubmit}
-						onClearSearch={handleClearSearch}
-						onPrevPage={handlePrevPage}
-						onNextPage={handleNextPage}
-						onCopy={handleCopy}
-						onRetry={() => void refetch()}
-					/>
-				</DialogContent>
-			</Dialog>
-		</>
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent className="flex max-h-[85vh] flex-col sm:max-w-3xl">
+				<DialogHeader>
+					<DialogTitle className="flex items-center gap-2 text-base">
+						<span>
+							{data?.toolName ? `Vaulted output: ${data.toolName}` : 'Vaulted tool output'}
+						</span>
+					</DialogTitle>
+					<DialogDescription className="text-xs">
+						Handle <code className="rounded bg-muted px-1 py-0.5">{outputRef.id}</code>
+						{formatStats(outputRef) ? ` · ${formatStats(outputRef)}` : ''}
+					</DialogDescription>
+				</DialogHeader>
+				<ToolOutputViewerView
+					outputRef={outputRef}
+					slice={data}
+					loading={isLoading}
+					error={error instanceof Error ? error.message : error ? String(error) : undefined}
+					searchDraft={searchDraft}
+					activeQuery={activeQuery}
+					canGoBack={history.length > 1}
+					copied={copied}
+					onSearchDraftChange={setSearchDraft}
+					onSearchSubmit={handleSearchSubmit}
+					onClearSearch={handleClearSearch}
+					onPrevPage={handlePrevPage}
+					onNextPage={handleNextPage}
+					onCopy={handleCopy}
+					onRetry={() => void refetch()}
+				/>
+			</DialogContent>
+		</Dialog>
 	)
 }

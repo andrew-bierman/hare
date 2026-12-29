@@ -35,13 +35,45 @@ import {
 } from '@/lib/activity'
 import { toolTitle } from '@/lib/chat-view'
 
-/** The current time, moving every `everyMs`; null until hydrated, so the server and client agree. */
+interface Ticker {
+	listeners: Set<(now: number) => void>
+	timer: ReturnType<typeof setInterval> | null
+}
+
+const tickers = new Map<number, Ticker>()
+
+function subscribeTicker(everyMs: number, listener: (now: number) => void): () => void {
+	let ticker = tickers.get(everyMs)
+	if (!ticker) {
+		ticker = { listeners: new Set(), timer: null }
+		tickers.set(everyMs, ticker)
+	}
+	ticker.listeners.add(listener)
+	if (ticker.timer === null) {
+		ticker.timer = setInterval(() => {
+			const now = Date.now()
+			for (const cb of ticker.listeners) cb(now)
+		}, everyMs)
+	}
+	return () => {
+		ticker.listeners.delete(listener)
+		if (ticker.listeners.size === 0 && ticker.timer !== null) {
+			clearInterval(ticker.timer)
+			ticker.timer = null
+		}
+	}
+}
+
+/**
+ * Shared module-level clock so N `Ago`/`Elapsed` rows share one `setInterval` per interval
+ * instead of each mounting its own timer. Returns null until hydrated, so server and client agree.
+ */
 function useNow(everyMs: number): number | null {
 	const hydrated = useHydrated()
-	const [now, setNow] = useState(() => Date.now())
+	const [now, setNow] = useState<number | null>(null)
 	useEffect(() => {
-		const timer = setInterval(() => setNow(Date.now()), everyMs)
-		return () => clearInterval(timer)
+		setNow(Date.now())
+		return subscribeTicker(everyMs, setNow)
 	}, [everyMs])
 	return hydrated ? now : null
 }
