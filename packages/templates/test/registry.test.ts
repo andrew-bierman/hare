@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import fixture from '../../kit/test/fixtures/workers-ai-models.json'
 import {
 	agentTemplates,
+	approvalReportTemplate,
 	assistantTemplate,
 	browserAgentTemplate,
 	coderTemplate,
@@ -55,6 +56,7 @@ describe('template registry', () => {
 		expect(getTemplate('voice-assistant')).toBe(voiceAssistantTemplate)
 		expect(getTemplate('coder')).toBe(coderTemplate)
 		expect(getTemplate('browser-agent')).toBe(browserAgentTemplate)
+		expect(getTemplate('approval-report')).toBe(approvalReportTemplate)
 		expect(getTemplate('worker')).toBe(workerTemplate)
 		expect(getTemplate('does-not-exist')).toBeUndefined()
 	})
@@ -330,6 +332,49 @@ describe('template registry', () => {
 		const noBrowser = offeredTemplates(liveCapabilities({ browser: false }))
 		expect(noBrowser).not.toContain(browserAgentTemplate)
 		expect(noBrowser).toContain(webResearcherTemplate)
+	})
+
+	it('ships approval-report with a workflow that publishes only after approval', () => {
+		expect(templateKindOf(approvalReportTemplate)).toBe('agent')
+		const report = resolve(approvalReportTemplate)
+		expect(report.tools).toMatchObject({
+			codeExecution: false,
+			browser: false,
+			workspace: false,
+			webSearch: false,
+			webFetch: false,
+			reminders: false,
+		})
+		expect(report.workflows).toHaveLength(1)
+		expect(report.workflows[0]).toMatchObject({
+			name: 'report',
+			triggers: { webhook: false },
+			steps: [
+				{
+					id: 'draft',
+					type: 'agent',
+					needs: [],
+					prompt: expect.stringContaining('{{input}}'),
+				},
+				{
+					id: 'approve',
+					type: 'approval',
+					needs: ['draft'],
+					message: expect.stringContaining('{{steps.draft.text}}'),
+				},
+				{
+					id: 'publish',
+					type: 'agent',
+					needs: ['approve'],
+					prompt: expect.stringContaining('{{steps.draft.text}}'),
+				},
+			],
+		})
+
+		expect(offeredTemplates()).toContain(approvalReportTemplate)
+		const noWorkflows = offeredTemplates(liveCapabilities({ workflows: false }))
+		expect(noWorkflows).not.toContain(approvalReportTemplate)
+		expect(noWorkflows).toContain(plannerTemplate)
 	})
 
 	it('ships gemini-docs with the Gemini API docs MCP server connected', () => {
