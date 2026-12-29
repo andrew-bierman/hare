@@ -7,9 +7,7 @@ import {
 	CopyIcon,
 	WrenchIcon,
 } from 'lucide-react'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
-import { useCopyToClipboard } from 'usehooks-ts'
+import { memo, useCallback, useMemo, useState } from 'react'
 import {
 	ChainOfThought,
 	ChainOfThoughtContent,
@@ -48,6 +46,7 @@ import {
 	summarizeToolOutput,
 	toolPartDisplayTitle,
 } from '@/lib/tool-call-summary'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 import { type AgentToolRun, BackgroundRunRow, SubAgentRunRow } from './chat-run-rows'
 
 export { type AgentToolRun, BackgroundRunRow }
@@ -62,30 +61,10 @@ export function Note({ children }: { children: React.ReactNode }) {
 }
 
 function CopyToolPayloadButton({ label, text }: { label: string; text: string }) {
-	const [, copy] = useCopyToClipboard()
-	const [copied, setCopied] = useState(false)
-	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-	useEffect(
-		() => () => {
-			if (timerRef.current !== null) clearTimeout(timerRef.current)
-		},
-		[],
-	)
+	const { copied, copy } = useCopyFeedback()
 
 	const handleCopy = () => {
-		void copy(text).then((ok) => {
-			if (!ok) {
-				toast.error(`Could not copy ${label.toLowerCase()}`)
-				return
-			}
-			setCopied(true)
-			if (timerRef.current !== null) clearTimeout(timerRef.current)
-			timerRef.current = setTimeout(() => {
-				setCopied(false)
-				timerRef.current = null
-			}, 1500)
-		})
+		void copy(text, { errorMessage: `Could not copy ${label.toLowerCase()}` })
 	}
 
 	return (

@@ -27,6 +27,7 @@ import {
 	deleteWebhook,
 	setWebhookEnabled,
 } from '@/lib/agent-webhooks'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 function statusBadge(status: 'accepted' | 'duplicate' | 'rejected' | null) {
 	switch (status) {
@@ -56,16 +57,10 @@ export function AgentWebhooks({
 	const queryClient = useQueryClient()
 	const query = useQuery(agentWebhookQuery(orgId, agentId))
 	const [revealedSecret, setRevealedSecret] = useState<string | null>(null)
-	const [copied, setCopied] = useState<'url' | 'secret' | null>(null)
+	const { copied, copy } = useCopyFeedback<'url' | 'secret'>()
 
-	const copyText = async (text: string, which: 'url' | 'secret') => {
-		try {
-			await navigator.clipboard.writeText(text)
-			setCopied(which)
-			setTimeout(() => setCopied((cur) => (cur === which ? null : cur)), 1500)
-		} catch {
-			toast.error('Could not copy to clipboard.')
-		}
+	const copyText = (text: string, which: 'url' | 'secret') => {
+		void copy(text, { key: which, errorMessage: 'Could not copy to clipboard.' })
 	}
 
 	const rotate = useMutation({
