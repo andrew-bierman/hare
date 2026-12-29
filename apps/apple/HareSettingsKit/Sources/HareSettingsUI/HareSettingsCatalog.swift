@@ -77,6 +77,7 @@ private struct FormRoot: View {
 	@State private var page: String?
 	@State private var initialModelID: String?
 	@State private var offeredForModel: String?
+	@State private var appliedRecommendationsCount = 0
 
 	private var pages: [(id: String, title: String)] {
 		(ctx.prop("pages")?.arrayValue ?? []).compactMap { item in
@@ -129,11 +130,13 @@ private struct FormRoot: View {
 			guard let value else { continue }
 			ctx.setState(at: path, to: value)
 		}
+		appliedRecommendationsCount += 1
 		offeredForModel = nil
 	}
 
 	var body: some View {
 		let pages = pages
+		let pageIDs = Set(pages.map(\.id))
 		let selected = page ?? pages.first?.id
 		Form {
 			if pages.count > 1 {
@@ -163,12 +166,14 @@ private struct FormRoot: View {
 			}
 			ForEach(ctx.identifiedChildren) { child in
 				// Pages show one at a time; anything else (a notice) always shows.
-				if !pages.contains(where: { $0.id == child.id }) || child.id == selected {
+				if !pageIDs.contains(child.id) || child.id == selected {
 					child.content
 				}
 			}
 		}
 		.formStyle(.grouped)
+		.sensoryFeedback(.selection, trigger: selected)
+		.sensoryFeedback(.success, trigger: appliedRecommendationsCount)
 		.onAppear {
 			if initialModelID == nil { initialModelID = currentModelID }
 		}
@@ -216,6 +221,7 @@ private struct FooterText: View {
 /// spec has none.
 private struct DisclosureView: View {
 	let ctx: Context
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var isExpanded = false
 
 	var body: some View {
@@ -230,8 +236,10 @@ private struct DisclosureView: View {
 		} label: {
 			Text(title)
 				.accessibilityIdentifier("settings.disclosure.\(title)")
+				.accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
 				.accessibilityHint("Toggles \(title) settings")
 		}
+		.animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isExpanded)
 	}
 }
 
@@ -351,7 +359,7 @@ private struct PickerRow: View {
 		} else if let custom = CustomEntry(ctx.prop("custom")) {
 			// Every provider's models make a long list: it gets a screen of its own rather than a menu.
 			Hinted(hint: hint) {
-				picker(selection).listPickerStyle()
+				picker(selection, options: currentOptions).listPickerStyle()
 					.accessibilityIdentifier("settings.\(ctx.key)")
 			}
 			.disabled(ctx.isDisabled)
@@ -359,13 +367,13 @@ private struct PickerRow: View {
 				CustomEntryRow(entry: custom, key: ctx.key, choose: choose)
 			}
 		} else {
-			Hinted(hint: hint) { picker(selection) }
+			Hinted(hint: hint) { picker(selection, options: currentOptions) }
 				.disabled(ctx.isDisabled || isEmptyDependent)
 		}
 	}
 
-	private func picker(_ selection: Binding<String>) -> some View {
-		var shown = dependentOptions ?? options(ctx.prop("options"))
+	private func picker(_ selection: Binding<String>, options baseOptions: [Option]) -> some View {
+		var shown = baseOptions
 		let current = selection.wrappedValue
 		if !current.isEmpty, !shown.contains(where: { $0.value == current }) {
 			shown.append(Option(value: current, label: current, detail: nil))
