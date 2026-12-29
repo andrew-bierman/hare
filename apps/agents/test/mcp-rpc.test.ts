@@ -1,6 +1,18 @@
 import { connectInstanceName } from '@hare/data/connect'
+import type { McpServerStatus } from '@hare/definition'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mcpToolRefusalReason, readMcpConnections } from '../src/mcp'
+
+function mcpStatus(overrides: Partial<McpServerStatus> = {}): McpServerStatus {
+	return {
+		name: 'github',
+		url: 'https://mcp.example',
+		state: 'ready',
+		authUrl: null,
+		error: null,
+		...overrides,
+	}
+}
 
 const { createDbMock, loadAgentTurnMock } = vi.hoisted(() => ({
 	createDbMock: vi.fn(() => ({})),
@@ -35,28 +47,16 @@ const VALID_AGENT = {
 describe('mcpToolRefusalReason', () => {
 	it('returns human-readable refusals for missing, disabled, unauthenticated, and disconnected servers', () => {
 		expect(mcpToolRefusalReason(undefined)).toBe('MCP server is not configured.')
-		expect(
-			mcpToolRefusalReason({
-				name: 'github',
-				url: 'https://mcp.example',
-				state: 'ready',
-				disabled: true,
-			}),
-		).toBe('MCP server "github" is disabled.')
-		expect(
-			mcpToolRefusalReason({
-				name: 'github',
-				url: 'https://mcp.example',
-				state: 'ready',
-				authState: 'expired',
-			}),
-		).toBe('MCP server "github" requires authentication (expired).')
-		expect(
-			mcpToolRefusalReason({ name: 'github', url: 'https://mcp.example', state: 'failed' }),
-		).toBe('MCP server "github" is not connected (failed).')
-		expect(
-			mcpToolRefusalReason({ name: 'github', url: 'https://mcp.example', state: 'ready' }),
-		).toBeNull()
+		expect(mcpToolRefusalReason(mcpStatus({ disabled: true }))).toBe(
+			'MCP server "github" is disabled.',
+		)
+		expect(mcpToolRefusalReason(mcpStatus({ authState: 'expired' }))).toBe(
+			'MCP server "github" requires authentication (expired).',
+		)
+		expect(mcpToolRefusalReason(mcpStatus({ state: 'failed' }))).toBe(
+			'MCP server "github" is not connected (failed).',
+		)
+		expect(mcpToolRefusalReason(mcpStatus())).toBeNull()
 	})
 })
 
