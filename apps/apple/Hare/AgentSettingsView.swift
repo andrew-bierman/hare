@@ -31,6 +31,7 @@ struct AgentSettingsView: View {
 	@State private var isPausing = false
 	@State private var pauseError: String?
 	@State private var saveSuccessCount = 0
+	@State private var pauseFeedbackCount = 0
 
 	private var canManage: Bool { app.canManageAgents }
 
@@ -80,10 +81,21 @@ struct AgentSettingsView: View {
 					ToolbarItemGroup(placement: .cancellationAction) {
 						doneButton
 						if isPaused { PausedBadge() }
+						if model?.isDirty == true, model?.isSaving != true {
+							HareBadge("Unsaved", tone: .warning)
+								.accessibilityLabel("Unsaved changes")
+						}
 					}
 					ToolbarItem(placement: .primaryAction) { moreMenu }
 					if let model, model.canEdit {
-						ToolbarItem(placement: .confirmationAction) { saveButton(model) }
+						ToolbarItemGroup(placement: .confirmationAction) {
+							if model.isSaving {
+								ProgressView()
+									.controlSize(.small)
+									.accessibilityLabel("Saving settings")
+							}
+							saveButton(model)
+						}
 					}
 				}
 			}
@@ -94,9 +106,20 @@ struct AgentSettingsView: View {
 					HStack {
 						doneButton.labelStyle(.titleOnly)
 						if isPaused { PausedBadge() }
+						if model?.isDirty == true, model?.isSaving != true {
+							HareBadge("Unsaved", tone: .warning)
+								.accessibilityLabel("Unsaved changes")
+						}
 						Spacer()
 						moreMenu.fixedSize()
-						if let model, model.canEdit { saveButton(model).labelStyle(.titleOnly) }
+						if let model, model.canEdit {
+							if model.isSaving {
+								ProgressView()
+									.controlSize(.small)
+									.accessibilityLabel("Saving settings")
+							}
+							saveButton(model).labelStyle(.titleOnly)
+						}
 					}
 					.padding(HareSpacing.md)
 					.background(.bar)
@@ -204,6 +227,7 @@ struct AgentSettingsView: View {
 			await model?.load()
 		}
 		.hareSensoryFeedback(.success, trigger: saveSuccessCount)
+		.hareSensoryFeedback(.success, trigger: pauseFeedbackCount)
 		.hareSensoryFeedback(.error, trigger: showsSaveError)
 	}
 
@@ -290,6 +314,7 @@ struct AgentSettingsView: View {
 			_ = try await app.client.setAgentPaused(
 				orgId: orgID, agentId: agent.id, paused: paused)
 			isPaused = paused
+			pauseFeedbackCount += 1
 			await app.loadAgents()
 		} catch {
 			pauseError = error.localizedDescription
@@ -321,135 +346,9 @@ private struct MemorySheet: View {
 				.navigationTitle("Your Memory")
 				.toolbar {
 					ToolbarItem(placement: .cancellationAction) {
-						Button("Done", systemImage: "xmark") { dismiss() }
-							.labelStyle(.iconOnly)
-							.accessibilityLabel("Done")
+						HareDismissButton { dismiss() }
 					}
 				}
-		}
-	}
-}
-
-/// Browses free remote MCP servers from the Official MCP Registry and curated defaults.
-private struct McpCatalogSheet: View {
-	let client: any HareClient
-	let model: SpecSettingsModel
-	@Environment(\.dismiss) private var dismiss
-	@State private var query = ""
-	@State private var entries: [McpCatalogEntry] = []
-	@State private var degraded = false
-	@State private var isLoading = false
-	@State private var error: String?
-
-	var body: some View {
-		NavigationStack {
-			List {
-				if degraded {
-					Section {
-						Label(
-							"Official MCP Registry is unreachable; showing curated servers.",
-							systemImage: "wifi.exclamationmark"
-						)
-						.font(.footnote)
-						.foregroundStyle(.secondary)
-					}
-				}
-				if let error {
-					Section {
-						HareInlineErrorView(error) {
-							Task { await loadCatalog() }
-						}
-					}
-				} else if isLoading && entries.isEmpty {
-					Section {
-						ForEach(0..<4, id: \.self) { _ in
-							HareSkeletonPlaceholder {
-								VStack(alignment: .leading, spacing: HareSpacing.xs) {
-									Text("MCP Server Name")
-										.font(HareTypography.headline)
-									Text("Description of the remote MCP server")
-										.font(HareTypography.subheadline)
-								}
-								.padding(.vertical, HareSpacing.xs)
-							}
-						}
-					}
-				} else if entries.isEmpty {
-					ContentUnavailableView.search(text: query)
-				} else {
-					Section {
-						ForEach(entries) { entry in
-							let added = model.configuredMcpUrls.contains(entry.url)
-							HStack(alignment: .top, spacing: HareSpacing.md) {
-								VStack(alignment: .leading, spacing: HareSpacing.xs) {
-									HStack(spacing: HareSpacing.xs) {
-										Text(entry.title).font(HareTypography.headline)
-										HareBadge(
-											entry.source == "curated" ? "Curated" : "Community",
-											tone: entry.source == "curated" ? .info : .neutral
-										)
-										if entry.requiresAuth == true {
-											HareBadge("Sign-in required", tone: .warning)
-										}
-									}
-									if !entry.description.isEmpty {
-										Text(entry.description)
-											.font(HareTypography.subheadline)
-											.foregroundStyle(HareColors.secondaryLabel)
-											.lineLimit(2)
-									}
-									Text(entry.url)
-										.font(HareTypography.caption.monospaced())
-										.foregroundStyle(HareColors.tertiaryLabel)
-										.lineLimit(1)
-									if !entry.headers.isEmpty {
-										Text("Headers: \(entry.headers.map(\.name).joined(separator: ", "))")
-											.font(HareTypography.caption)
-											.foregroundStyle(HareColors.secondaryLabel)
-									}
-								}
-								Spacer(minLength: HareSpacing.sm)
-								Button(added ? "Added" : "Add") {
-									model.addMcpServer(entry)
-								}
-								.buttonStyle(.bordered)
-								.disabled(added || model.configuredMcpUrls.count >= 10)
-							}
-							.padding(.vertical, HareSpacing.xs)
-						}
-					}
-				}
-			}
-			.searchable(text: $query, prompt: "Search MCP servers")
-			.navigationTitle("MCP Catalog")
-			.toolbar {
-				ToolbarItem(placement: .cancellationAction) {
-					Button("Done", systemImage: "xmark") { dismiss() }
-						.labelStyle(.iconOnly)
-						.accessibilityLabel("Done")
-				}
-			}
-			// Lone dismissal button in a searchable sheet: horizontal chrome costs less space than a vertical rail.
-			.duoDisablesVerticalToolbar()
-			.task(id: query) {
-				let clock = ContinuousClock()
-				try? await clock.sleep(for: .milliseconds(250))
-				guard !Task.isCancelled else { return }
-				await loadCatalog()
-			}
-		}
-	}
-
-	private func loadCatalog() async {
-		isLoading = true
-		defer { isLoading = false }
-		do {
-			let response = try await client.mcpCatalog(query: query, limit: 24)
-			entries = response.entries
-			degraded = response.degraded
-			error = nil
-		} catch {
-			self.error = error.localizedDescription
 		}
 	}
 }
