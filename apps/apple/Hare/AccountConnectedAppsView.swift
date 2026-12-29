@@ -6,10 +6,24 @@ import SwiftUI
 /// and allows revoking access (`DELETE /api/v1/me/connected-apps/:consentId`).
 struct AccountConnectedAppsView: View {
 	@Environment(AppModel.self) private var model
+	@State private var searchQuery = ""
 	@State private var isLoading = false
 	@State private var revokingConsentID: String?
 	@State private var pendingRevoke: ConnectedOAuthApp?
 	@State private var actionError: String?
+
+	private var filteredApps: [ConnectedOAuthApp] {
+		let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !query.isEmpty else { return model.connectedApps }
+		return model.connectedApps.filter { app in
+			app.displayName.localizedStandardContains(query)
+				|| (app.organizationName?.localizedStandardContains(query) ?? false)
+				|| app.scopes.contains {
+					$0.localizedStandardContains(query)
+						|| ConnectedOAuthApp.scopeLabel($0).localizedStandardContains(query)
+				}
+		}
+	}
 
 	var body: some View {
 		Group {
@@ -25,12 +39,26 @@ struct AccountConnectedAppsView: View {
 				} else {
 					Form {
 						Section {
-							ForEach(model.connectedApps) { app in
-								ConnectedOAuthAppRow(
-									app: app,
-									isRevoking: revokingConsentID == app.consentId,
-									onRevoke: { pendingRevoke = app }
-								)
+							if filteredApps.isEmpty {
+								VStack(alignment: .leading, spacing: HareSpacing.sm) {
+									Text("No connected apps match \"\(searchQuery.trimmingCharacters(in: .whitespacesAndNewlines))\".")
+										.font(HareTypography.callout)
+										.foregroundStyle(.secondary)
+									Button("Clear Search") {
+										searchQuery = ""
+									}
+									.buttonStyle(.borderless)
+								}
+								.padding(.vertical, HareSpacing.xs)
+							} else {
+								ForEach(filteredApps) { app in
+									ConnectedOAuthAppRow(
+										app: app,
+										isRevoking: revokingConsentID == app.consentId,
+										onRevoke: { pendingRevoke = app }
+									)
+									.equatable()
+								}
 							}
 						} header: {
 							Text("Authorized Applications")
@@ -39,6 +67,7 @@ struct AccountConnectedAppsView: View {
 						}
 					}
 					.formStyle(.grouped)
+					.searchable(text: $searchQuery, prompt: "Search connected apps")
 					.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 					.frame(maxWidth: .infinity)
 				}
@@ -109,6 +138,7 @@ struct AccountConnectedAppsView: View {
 		} message: {
 			Text(actionError ?? "")
 		}
+		.hareSensoryFeedback(.error, trigger: actionError)
 	}
 
 	@MainActor
@@ -132,10 +162,14 @@ struct AccountConnectedAppsView: View {
 	}
 }
 
-private struct ConnectedOAuthAppRow: View {
+private struct ConnectedOAuthAppRow: View, Equatable {
 	let app: ConnectedOAuthApp
 	let isRevoking: Bool
 	let onRevoke: () -> Void
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.app == rhs.app && lhs.isRevoking == rhs.isRevoking
+	}
 
 	private var updatedLabel: String {
 		HareISO8601.shortDate(fromISO: app.updatedAt)
@@ -252,6 +286,7 @@ struct JoinInviteSheet: View {
 				}
 			}
 			.duoDisablesVerticalToolbar()
+			.hareSensoryFeedback(.error, trigger: acceptError)
 		}
 		#if os(macOS)
 			.frame(minWidth: 420, minHeight: 240)

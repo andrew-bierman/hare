@@ -4,7 +4,17 @@ import SwiftUI
 
 /// Native organization members & invitations view backed by `/api/v1/orgs/:orgId/members` and `/invites`.
 struct MembersView: View {
+	private enum RoleFilter: String, CaseIterable, Identifiable {
+		case all = "All"
+		case owner = "Owners"
+		case admin = "Managers"
+		case member = "Members"
+		var id: String { rawValue }
+	}
+
 	@Environment(AppModel.self) private var model
+	@State private var searchQuery = ""
+	@State private var roleFilter: RoleFilter = .all
 	@State private var isLoading = false
 	@State private var isCreatingInvite = false
 	@State private var revokingInviteID: String?
@@ -18,24 +28,83 @@ struct MembersView: View {
 		return role == .owner || role == .admin
 	}
 
+	private var trimmedQuery: String {
+		searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
+	private func filteredMembers(from members: [OrgMember]) -> [OrgMember] {
+		let query = trimmedQuery
+		return members.filter { member in
+			switch roleFilter {
+			case .all:
+				break
+			case .owner:
+				guard member.role == .owner else { return false }
+			case .admin:
+				guard member.role == .admin else { return false }
+			case .member:
+				guard member.role == .member else { return false }
+			}
+			guard !query.isEmpty else { return true }
+			return member.name.localizedStandardContains(query)
+				|| member.email.localizedStandardContains(query)
+				|| member.role.memberLabel.localizedStandardContains(query)
+		}
+	}
+
+	private func filteredInvitations(from invitations: [OrgInvitation]) -> [OrgInvitation] {
+		let query = trimmedQuery
+		guard !query.isEmpty else { return invitations }
+		return invitations.filter { invite in
+			invite.role.memberLabel.localizedStandardContains(query)
+				|| invite.id.localizedStandardContains(query)
+		}
+	}
+
 	var body: some View {
 		Group {
 			if let data = model.membersData {
+				let visibleMembers = filteredMembers(from: data.members)
+				let visibleInvites = filteredInvitations(from: data.invitations)
 				Form {
 					Section("Members") {
-						ForEach(data.members) { member in
-							let actions = MemberActionRules.actions(
-								viewerUserID: model.user?.id ?? "",
-								viewerRole: data.role,
-								member: member,
-								members: data.members
-							)
-							MemberRow(
-								member: member,
-								actions: actions,
-								isActing: actingMemberID == member.id
-							) { choice in
-								pendingAction = choice
+						if data.members.count > 1 {
+							Picker("Role", selection: $roleFilter) {
+								ForEach(RoleFilter.allCases) { filter in
+									Text(filter.rawValue).tag(filter)
+								}
+							}
+							.pickerStyle(.segmented)
+							.accessibilityLabel("Filter members by role")
+						}
+						if visibleMembers.isEmpty && !data.members.isEmpty {
+							VStack(alignment: .leading, spacing: HareSpacing.sm) {
+								Text("No members match the current filter.")
+									.font(HareTypography.callout)
+									.foregroundStyle(.secondary)
+								Button("Clear Filters") {
+									searchQuery = ""
+									roleFilter = .all
+								}
+								.buttonStyle(.borderless)
+							}
+							.padding(.vertical, HareSpacing.xs)
+						} else {
+							ForEach(visibleMembers) { member in
+								let actions = MemberActionRules.actions(
+									viewerUserID: model.user?.id ?? "",
+									viewerRole: data.role,
+									member: member,
+									members: data.members
+								)
+								MemberRow(
+									member: member,
+									actions: actions,
+									isActing: actingMemberID == member.id
+								) { choice in
+									pendingAction = choice
+								}
+								.equatable()
 							}
 						}
 					}
@@ -45,8 +114,12 @@ struct MembersView: View {
 							if data.invitations.isEmpty {
 								Text("No pending invite links.")
 									.foregroundStyle(.secondary)
+							} else if visibleInvites.isEmpty {
+								Text("No pending invites match \"\(trimmedQuery)\".")
+									.font(HareTypography.callout)
+									.foregroundStyle(.secondary)
 							} else {
-								ForEach(data.invitations) { invite in
+								ForEach(visibleInvites) { invite in
 									InviteRow(
 										invite: invite,
 										inviteURL: model.inviteURL(for: invite.id),
@@ -56,6 +129,7 @@ struct MembersView: View {
 										onCopy: { copyInvite(invite.id) },
 										onRevoke: { Task { await revokeInvite(invite.id) } }
 									)
+									.equatable()
 								}
 							}
 						} header: {
@@ -68,6 +142,7 @@ struct MembersView: View {
 					}
 				}
 				.formStyle(.grouped)
+				.searchable(text: $searchQuery, prompt: "Search members or invites")
 				.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 				.frame(maxWidth: .infinity)
 			} else if let error = model.membersError {
@@ -137,6 +212,8 @@ struct MembersView: View {
 		} message: {
 			Text(actionError ?? "")
 		}
+		.hareSensoryFeedback(.success, trigger: copiedInviteID)
+		.hareSensoryFeedback(.error, trigger: actionError)
 		.confirmationDialog(
 			confirmationTitle,
 			isPresented: Binding(
@@ -300,11 +377,17 @@ private func copyToPasteboard(_ text: String) {
 	#endif
 }
 
-private struct MemberRow: View {
+private struct MemberRow: View, Equatable {
 	let member: OrgMember
 	let actions: MemberActionRules
 	let isActing: Bool
 	let onChoose: (MemberActionChoice) -> Void
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.member == rhs.member
+			&& lhs.actions == rhs.actions
+			&& lhs.isActing == rhs.isActing
+	}
 
 	private var person: String { memberDisplayName(member) }
 
@@ -362,7 +445,7 @@ private struct MemberRow: View {
 	}
 }
 
-private struct InviteRow: View {
+private struct InviteRow: View, Equatable {
 	let invite: OrgInvitation
 	let inviteURL: URL
 	let canManage: Bool
@@ -370,6 +453,14 @@ private struct InviteRow: View {
 	let isCopied: Bool
 	let onCopy: () -> Void
 	let onRevoke: () -> Void
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.invite == rhs.invite
+			&& lhs.inviteURL == rhs.inviteURL
+			&& lhs.canManage == rhs.canManage
+			&& lhs.isRevoking == rhs.isRevoking
+			&& lhs.isCopied == rhs.isCopied
+	}
 
 	var body: some View {
 		HStack {
