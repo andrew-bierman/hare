@@ -1,5 +1,6 @@
 import Charts
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Home's activity, busiest question first: what is running, how the week went, and what drove it. A section
@@ -108,56 +109,62 @@ private struct ActivityRow: View {
 	let title: String
 	let detail: String
 	let symbol: String
-	var tint: Color = .secondary
+	var tint: Color = HareColors.secondaryLabel
 	var date: Date?
+	@ScaledMetric(relativeTo: .title3) private var symbolWidth: CGFloat = 24
 
 	var body: some View {
-		HStack(spacing: 12) {
+		HStack(spacing: HareSpacing.md) {
 			Image(systemName: symbol)
-				.font(.title3)
+				.font(HareTypography.title3)
 				.foregroundStyle(tint)
-				.frame(width: 24)
+				.frame(width: symbolWidth)
 				.accessibilityHidden(true)
-			VStack(alignment: .leading, spacing: 2) {
+			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 				Text(title)
+					.font(HareTypography.body)
 				Text(detail)
-					.font(.caption)
-					.foregroundStyle(.secondary)
+					.font(HareTypography.caption)
+					.foregroundStyle(HareColors.secondaryLabel)
 			}
-			Spacer(minLength: 8)
+			Spacer(minLength: HareSpacing.sm)
 			if let date {
 				Text(date, format: .relative(presentation: .named))
-					.font(.caption)
-					.foregroundStyle(.secondary)
+					.font(HareTypography.caption)
+					.foregroundStyle(HareColors.secondaryLabel)
 			}
 		}
+		.accessibilityElement(children: .combine)
 	}
 }
 
 private struct LiveRunRow: View {
 	let run: ActivityRun
+	@ScaledMetric(relativeTo: .title3) private var symbolWidth: CGFloat = 24
 
 	var body: some View {
-		HStack(spacing: 12) {
+		HStack(spacing: HareSpacing.md) {
 			Image(systemName: run.status.symbol)
-				.font(.title3)
+				.font(HareTypography.title3)
 				.foregroundStyle(run.status.tint)
-				.frame(width: 24)
+				.frame(width: symbolWidth)
 				.accessibilityHidden(true)
-			VStack(alignment: .leading, spacing: 2) {
+			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 				Text(run.agentName)
+					.font(HareTypography.body)
 				Text(ActivityFormat.liveDetail(run))
-					.font(.caption)
-					.foregroundStyle(.secondary)
+					.font(HareTypography.caption)
+					.foregroundStyle(HareColors.secondaryLabel)
 			}
-			Spacer(minLength: 8)
+			Spacer(minLength: HareSpacing.sm)
 			// Counts up by itself. A start ahead of this device's clock would count down instead.
 			Text(min(run.startDate, .now), style: .timer)
-				.font(.caption)
+				.font(HareTypography.caption)
 				.monospacedDigit()
 				.multilineTextAlignment(.trailing)
-				.foregroundStyle(.secondary)
+				.foregroundStyle(HareColors.secondaryLabel)
 		}
+		.accessibilityElement(children: .combine)
 		.accessibilityIdentifier("liveRun")
 	}
 }
@@ -212,6 +219,7 @@ private struct TokensChart: View {
 	}
 
 	private let bars: [Bar]
+	@ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 160
 
 	init(days: [Activity.Day]) {
 		bars = days.compactMap { day in
@@ -240,8 +248,8 @@ private struct TokensChart: View {
 				AxisValueLabel(format: IntegerFormatStyle<Int>().notation(.compactName))
 			}
 		}
-		.frame(height: 160)
-		.padding(.vertical, 8)
+		.frame(height: chartHeight)
+		.padding(.vertical, HareSpacing.sm)
 		.accessibilityIdentifier("tokensChart")
 	}
 }
@@ -250,11 +258,11 @@ extension RunStatus {
 	/// Always beside the status's own symbol and label, never the only sign of it.
 	fileprivate var tint: Color {
 		switch self {
-		case .running: .accentColor
-		case .completed: .green
-		case .error: .red
-		case .interrupted: .orange
-		case .aborted, .unknown: .secondary
+		case .running: HareColors.accent
+		case .completed: HareColors.success
+		case .error: HareColors.error
+		case .interrupted: HareColors.warning
+		case .aborted, .unknown: HareColors.secondaryLabel
 		}
 	}
 }

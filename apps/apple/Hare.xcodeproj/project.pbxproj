@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A1000000000000000000000B /* HareKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000010 /* HareKit */; };
+		A10000000000000000000060 /* HareUI in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000061 /* HareUI */; };
 		A1000000000000000000005D /* HareSettingsKit in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000005E /* HareSettingsKit */; };
 		A1000000000000000000003A /* HareKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000039 /* HareKit */; };
 		A1000000000000000000004A /* HareKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000049 /* HareKit */; };
@@ -107,6 +108,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1000000000000000000000B /* HareKit in Frameworks */,
+				A10000000000000000000060 /* HareUI in Frameworks */,
 				A1000000000000000000005D /* HareSettingsKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -183,6 +185,7 @@
 			name = Hare;
 			packageProductDependencies = (
 				A10000000000000000000010 /* HareKit */,
+				A10000000000000000000061 /* HareUI */,
 				A1000000000000000000005E /* HareSettingsKit */,
 			);
 			productName = Hare;
@@ -719,6 +722,10 @@
 		A10000000000000000000010 /* HareKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = HareKit;
+		};
+		A10000000000000000000061 /* HareUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HareUI;
 		};
 		A1000000000000000000005E /* HareSettingsKit */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// The org at a glance: what its agents are doing, how the last week went, then its agents and spend.
@@ -7,10 +8,12 @@ struct HomeView: View {
 	let selection: Binding<Agent.ID?>?
 	@Environment(AppModel.self) private var model
 	@Environment(\.scenePhase) private var scenePhase
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var settingsAgent: Agent?
 	@State private var showsCreateAgent = false
 	@State private var showsUsage = false
 	@State private var pauseError: String?
+	@State private var pauseFeedbackCount = 0
 
 	private var canManage: Bool { model.canManageAgents }
 
@@ -41,6 +44,9 @@ struct HomeView: View {
 		.frame(maxWidth: .infinity)
 		.navigationTitle("Home")
 		.refreshable { await model.refresh() }
+		.hareSensoryFeedback(.selection, trigger: model.selectedOrgID)
+		.hareSensoryFeedback(.success, trigger: pauseFeedbackCount)
+		.animation(HareMotion.animation(HareMotion.standard, reduceMotion: reduceMotion), value: model.agents.count)
 		.toolbar {
 			if model.orgs.count > 1 {
 				PinnedTrailingToolbarItem {
@@ -56,6 +62,8 @@ struct HomeView: View {
 			if canManage {
 				PinnedTrailingToolbarItem {
 					Button("New Agent", systemImage: "plus") { showsCreateAgent = true }
+						.accessibilityLabel("New Agent")
+						.accessibilityHint("Create a new agent from a template.")
 				}
 			}
 		}
@@ -72,9 +80,7 @@ struct HomeView: View {
 		}
 		.task(id: pollKey) {
 			guard pollKey.load.isOnScreen, pollKey.hasLiveRuns else { return }
-			while (try? await Task.sleep(for: AppModel.activityPollInterval)) != nil {
-				await model.loadActivity()
-			}
+			await model.pollLiveActivity()
 		}
 		.sheet(item: $settingsAgent) { agent in
 			AgentSettingsView(agent: agent, session: nil)
@@ -89,7 +95,7 @@ struct HomeView: View {
 				UsageView()
 					.toolbar {
 						ToolbarItem(placement: .cancellationAction) {
-							Button("Done") { showsUsage = false }
+							HareDismissButton { showsUsage = false }
 						}
 					}
 			}
@@ -109,6 +115,8 @@ struct HomeView: View {
 
 	private var organizationMenu: some View {
 		Menu("Organization", systemImage: "building.2") { OrgPicker() }
+			.accessibilityLabel("Organization")
+			.accessibilityHint("Switch active organization.")
 	}
 
 	@ViewBuilder
@@ -132,15 +140,14 @@ struct HomeView: View {
 	private var activity: some View {
 		if let failure = model.activityFailure {
 			Section {
-				LabeledContent {
-					Button("Try Again") { Task { await model.loadActivity() } }
-						.buttonStyle(.borderless)
-						.accessibilityIdentifier("activityRetry")
-				} label: {
-					Label(failure.message, systemImage: "chart.bar.xaxis")
-						.foregroundStyle(.secondary)
-						.accessibilityIdentifier("activityUnavailable")
+				HareInlineErrorView(
+					failure.message,
+					retryTitle: "Try Again",
+					retryAccessibilityIdentifier: "activityRetry"
+				) {
+					Task { await model.loadActivity() }
 				}
+				.accessibilityIdentifier("activityUnavailable")
 			}
 		}
 		if let activity = model.activity {
@@ -156,7 +163,9 @@ struct HomeView: View {
 				TriggersSection(triggers: activity.triggers, selection: selection)
 			}
 		} else if model.activityFailure == nil, model.selectedOrgID != nil {
-			Section { LoadingRow(title: "Loading activity…") }
+			Section {
+				ActivitySkeletonRows()
+			}
 		}
 	}
 
@@ -175,7 +184,7 @@ struct HomeView: View {
 			}
 			if model.agents.isEmpty {
 				if model.isLoadingAgents {
-					LoadingRow(title: "Loading agents…")
+					AgentsSkeletonRows()
 				} else {
 					ContentUnavailableView {
 						Label("No Agents Yet", systemImage: "person.crop.circle.badge.questionmark")
@@ -202,6 +211,7 @@ struct HomeView: View {
 			do {
 				_ = try await model.client.setAgentPaused(
 					orgId: orgID, agentId: agent.id, paused: paused)
+				pauseFeedbackCount += 1
 				await model.loadAgents()
 			} catch {
 				pauseError = error.localizedDescription
@@ -226,33 +236,48 @@ struct HomeView: View {
 				} label: {
 					Label("Balance and Today's Spend", systemImage: "creditcard")
 				}
+				.accessibilityHint("View organization balance, daily spend, and provider keys.")
 			} else {
 				Button {
 					showsUsage = true
 				} label: {
 					Label("Balance and Today's Spend", systemImage: "creditcard")
 				}
+				.accessibilityHint("View organization balance, daily spend, and provider keys.")
 			}
 		} header: {
 			Text("Spend")
 		} footer: {
 			if let org = model.selectedOrg {
 				Text("Your role in \(org.name) is \(org.role.memberLabel.lowercased()).")
+					.font(HareTypography.footnote)
+					.foregroundStyle(HareColors.secondaryLabel)
 					.accessibilityIdentifier("homeOrgRole")
 			}
 		}
 	}
 }
 
-private struct LoadingRow: View {
-	let title: LocalizedStringKey
-
+private struct ActivitySkeletonRows: View {
 	var body: some View {
-		HStack(spacing: 8) {
-			ProgressView().controlSize(.small)
-			Text(title).foregroundStyle(.secondary)
+		HareSkeletonPlaceholder(isLoading: true) {
+			VStack(alignment: .leading, spacing: HareSpacing.sm) {
+				HareListRow(title: "Loading recent activity", subtitle: "Runs and token totals")
+				HareListRow(title: "Loading agent summary", subtitle: "Last 7 days")
+			}
 		}
-		.frame(maxWidth: .infinity, alignment: .center)
-		.padding(.vertical, 4)
+		.accessibilityLabel("Loading activity")
+	}
+}
+
+private struct AgentsSkeletonRows: View {
+	var body: some View {
+		HareSkeletonPlaceholder(isLoading: true) {
+			VStack(alignment: .leading, spacing: HareSpacing.sm) {
+				HareListRow(title: "Loading assistant", subtitle: "Model and timezone")
+				HareListRow(title: "Loading researcher", subtitle: "Model and timezone")
+			}
+		}
+		.accessibilityLabel("Loading agents")
 	}
 }

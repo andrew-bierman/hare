@@ -28,9 +28,6 @@
 		"ElicitationSheetView.swift": {
 			"redundantCheckmarkButton": 1
 		},
-		"HomeView.swift": {
-			"fixedTaskSleep": 1
-		},
 		"MarkdownBlockView.swift": {
 			"fixedTaskSleep": 1
 		},
