@@ -1,5 +1,6 @@
 export { LIVE_CAPABILITIES, LockedOverrideError, liveCapabilities, resolve } from '@hare/definition'
 export { ASSISTANT_INSTRUCTIONS, assistantTemplate } from './assistant/template'
+export { BROWSER_AGENT_INSTRUCTIONS, browserAgentTemplate } from './browser-agent/template'
 export { CODER_INSTRUCTIONS, coderTemplate } from './coder/template'
 export {
 	GEMINI_DOCS_INSTRUCTIONS,
