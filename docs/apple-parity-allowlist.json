@@ -26,8 +26,8 @@
 			"nativeViews": ["apps/apple/Hare/AgentSettingsView.swift"]
 		},
 		"_app/usage.tsx": {
-			"nativeViews": ["apps/apple/Hare/OrgViews.swift"],
-			"notes": "UsageView"
+			"nativeViews": ["apps/apple/Hare/OrgViews.swift", "apps/apple/Hare/HomeView.swift"],
+			"notes": "UsageView + HomeView inline Spend summary"
 		},
 		"_app/workflows/$agentId.tsx": {
 			"nativeViews": ["apps/apple/Hare/WorkflowsSheet.swift"]
