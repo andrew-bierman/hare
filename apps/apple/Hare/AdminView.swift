@@ -1,0 +1,322 @@
+import HareKit
+import SwiftUI
+
+/// Native Platform Admin view matching `apps/web/src/routes/_app/admin.tsx`.
+struct AdminView: View {
+	@Environment(AppModel.self) private var model
+	@State private var orgs: [AdminOrg] = []
+	@State private var reconcileRuns: [AdminReconcileRun] = []
+	@State private var isLoading = false
+	@State private var loadError: String?
+	@State private var actionError: String?
+	@State private var grantTarget: AdminOrg?
+	@State private var capsTarget: AdminOrg?
+
+	var body: some View {
+		Group {
+			if isLoading && orgs.isEmpty {
+				ProgressView("Loading admin data…")
+					.frame(maxWidth: .infinity, maxHeight: .infinity)
+			} else if let loadError, orgs.isEmpty {
+				ContentUnavailableView {
+					Label("Couldn't Load Admin", systemImage: "shield.slash")
+				} description: {
+					Text(loadError)
+				} actions: {
+					Button("Try Again") { Task { await load() } }
+				}
+			} else {
+				Form {
+					Section("Organizations") {
+						if orgs.isEmpty {
+							Text("No organizations yet.")
+								.foregroundStyle(.secondary)
+						} else {
+							ForEach(orgs) { org in
+								AdminOrgRow(
+									org: org,
+									onGrant: { grantTarget = org },
+									onCaps: { capsTarget = org },
+									onToggleVoice: { enabled in Task { await toggleVoice(org, enabled: enabled) } },
+									onToggleSuspended: { suspended in
+										Task { await toggleSuspended(org, suspended: suspended) }
+									}
+								)
+							}
+						}
+					}
+
+					if !reconcileRuns.isEmpty {
+						Section("Recent Reconcile Runs") {
+							ForEach(reconcileRuns.prefix(20)) { run in
+								HStack {
+									VStack(alignment: .leading, spacing: 2) {
+										Text(run.organizationName)
+											.font(.subheadline.weight(.medium))
+										Text(run.status == .ok ? "OK" : "Drift")
+											.font(.caption)
+											.foregroundStyle(run.status == .ok ? Color.secondary : Color.red)
+									}
+									Spacer()
+									Text(Price.usd(run.balanceDriftMicroUsd))
+										.font(.subheadline.monospacedDigit())
+										.foregroundStyle(.secondary)
+								}
+							}
+						}
+					}
+				}
+				.formStyle(.grouped)
+				.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+				.frame(maxWidth: .infinity)
+			}
+		}
+		.navigationTitle("Platform Admin")
+		.refreshable { await load() }
+		.task { await load() }
+		.sheet(item: $grantTarget) { org in
+			GrantCreditsSheet(org: org) { amountUsd in
+				try await model.client.grantOrgCredits(
+					orgId: org.id,
+					amountUsd: amountUsd,
+					ref: "grant:\(UUID().uuidString.lowercased())"
+				)
+				await load()
+			}
+		}
+		.sheet(item: $capsTarget) { org in
+			EditOrgCapsSheet(org: org) { dailyCapUsd, markupBps in
+				_ = try await model.client.setOrgCaps(
+					orgId: org.id,
+					dailyCapUsd: dailyCapUsd,
+					markupBps: markupBps
+				)
+				await load()
+			}
+		}
+		.alert("Admin Action Failed", isPresented: Binding(
+			get: { actionError != nil },
+			set: { if !$0 { actionError = nil } }
+		)) {
+			Button("OK", role: .cancel) {}
+		} message: {
+			Text(actionError ?? "")
+		}
+	}
+
+	private func load() async {
+		isLoading = true
+		loadError = nil
+		defer { isLoading = false }
+		do {
+			async let orgsTask = model.client.adminOrgs()
+			async let runsTask = model.client.adminReconcileRuns()
+			let (loadedOrgs, loadedRuns) = try await (orgsTask, runsTask)
+			orgs = loadedOrgs
+			reconcileRuns = loadedRuns
+		} catch {
+			loadError = error.localizedDescription
+		}
+	}
+
+	private func toggleVoice(_ org: AdminOrg, enabled: Bool) async {
+		do {
+			_ = try await model.client.setOrgVoice(orgId: org.id, enabled: enabled)
+			await load()
+		} catch {
+			actionError = error.localizedDescription
+		}
+	}
+
+	private func toggleSuspended(_ org: AdminOrg, suspended: Bool) async {
+		do {
+			_ = try await model.client.setOrgSuspended(orgId: org.id, suspended: suspended)
+			await load()
+		} catch {
+			actionError = error.localizedDescription
+		}
+	}
+}
+
+private struct AdminOrgRow: View {
+	let org: AdminOrg
+	let onGrant: () -> Void
+	let onCaps: () -> Void
+	let onToggleVoice: (Bool) -> Void
+	let onToggleSuspended: (Bool) -> Void
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 8) {
+			HStack {
+				VStack(alignment: .leading, spacing: 2) {
+					Text(org.name).font(.headline)
+					Text(org.slug).font(.caption).foregroundStyle(.secondary)
+				}
+				Spacer()
+				Text(org.status == .active ? "Active" : "Suspended")
+					.font(.caption.weight(.medium))
+					.foregroundStyle(org.status == .active ? Color.secondary : Color.red)
+			}
+			LabeledContent("Balance", value: Price.usd(org.balanceMicroUsd))
+			LabeledContent(
+				"Daily Cap",
+				value: org.dailyCapMicroUsd.map(Price.usd) ?? "No cap"
+			)
+			LabeledContent(
+				"Markup",
+				value: String(format: "%.2f× (%d bps)", Double(org.markupBps) / 10_000.0, org.markupBps)
+			)
+			Toggle("Voice Enabled", isOn: Binding(
+				get: { org.voiceEnabled },
+				set: { onToggleVoice($0) }
+			))
+			HStack {
+				Button("Grant Credits", action: onGrant)
+					.buttonStyle(.bordered)
+				Button("Caps & Markup", action: onCaps)
+					.buttonStyle(.bordered)
+				Spacer()
+				Button(
+					org.status == .active ? "Suspend" : "Reactivate",
+					role: org.status == .active ? .destructive : nil
+				) {
+					onToggleSuspended(org.status == .active)
+				}
+				.buttonStyle(.bordered)
+			}
+			.font(.caption)
+		}
+		.padding(.vertical, 4)
+	}
+}
+
+private struct GrantCreditsSheet: View {
+	let org: AdminOrg
+	let onSubmit: (String) async throws -> Void
+	@Environment(\.dismiss) private var dismiss
+	@State private var amountUsd = ""
+	@State private var isSubmitting = false
+	@State private var errorMessage: String?
+
+	var body: some View {
+		NavigationStack {
+			Form {
+				Section("Organization") {
+					LabeledContent("Name", value: org.name)
+					LabeledContent("Current Balance", value: Price.usd(org.balanceMicroUsd))
+				}
+				Section("Grant Amount (USD)") {
+					TextField("e.g. 10.00", text: $amountUsd)
+						#if os(iOS)
+							.keyboardType(.decimalPad)
+						#endif
+				}
+				if let errorMessage {
+					Section {
+						Label(errorMessage, systemImage: "exclamationmark.triangle")
+							.foregroundStyle(.red)
+					}
+				}
+			}
+			.navigationTitle("Grant Credits")
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) {
+					Button("Cancel") { dismiss() }
+				}
+				ToolbarItem(placement: .confirmationAction) {
+					Button(isSubmitting ? "Granting…" : "Grant") {
+						Task { await submit() }
+					}
+					.disabled(isSubmitting || amountUsd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+				}
+			}
+		}
+	}
+
+	private func submit() async {
+		isSubmitting = true
+		errorMessage = nil
+		defer { isSubmitting = false }
+		do {
+			try await onSubmit(amountUsd.trimmingCharacters(in: .whitespacesAndNewlines))
+			dismiss()
+		} catch {
+			errorMessage = error.localizedDescription
+		}
+	}
+}
+
+private struct EditOrgCapsSheet: View {
+	let org: AdminOrg
+	let onSubmit: (String?, Int) async throws -> Void
+	@Environment(\.dismiss) private var dismiss
+	@State private var dailyCapUsd: String
+	@State private var markupBpsText: String
+	@State private var isSubmitting = false
+	@State private var errorMessage: String?
+
+	init(org: AdminOrg, onSubmit: @escaping (String?, Int) async throws -> Void) {
+		self.org = org
+		self.onSubmit = onSubmit
+		_dailyCapUsd = State(
+			initialValue: org.dailyCapMicroUsd.map { String(format: "%.2f", Double($0) / 1_000_000.0) } ?? ""
+		)
+		_markupBpsText = State(initialValue: "\(org.markupBps)")
+	}
+
+	var body: some View {
+		NavigationStack {
+			Form {
+				Section {
+					TextField("Daily cap USD (blank = no cap)", text: $dailyCapUsd)
+						#if os(iOS)
+							.keyboardType(.decimalPad)
+						#endif
+					TextField("Markup (bps, e.g. 10000 = 1.00×)", text: $markupBpsText)
+						#if os(iOS)
+							.keyboardType(.numberPad)
+						#endif
+				} header: {
+					Text(org.name)
+				}
+				if let errorMessage {
+					Section {
+						Label(errorMessage, systemImage: "exclamationmark.triangle")
+							.foregroundStyle(.red)
+					}
+				}
+			}
+			.navigationTitle("Caps & Markup")
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) {
+					Button("Cancel") { dismiss() }
+				}
+				ToolbarItem(placement: .confirmationAction) {
+					Button(isSubmitting ? "Saving…" : "Save") {
+						Task { await submit() }
+					}
+					.disabled(isSubmitting)
+				}
+			}
+		}
+	}
+
+	private func submit() async {
+		guard let markupBps = Int(markupBpsText.trimmingCharacters(in: .whitespacesAndNewlines)),
+			markupBps >= 10_000
+		else {
+			errorMessage = "Markup must be at least 10000 bps (1.00×)."
+			return
+		}
+		isSubmitting = true
+		errorMessage = nil
+		defer { isSubmitting = false }
+		let trimmedCap = dailyCapUsd.trimmingCharacters(in: .whitespacesAndNewlines)
+		do {
+			try await onSubmit(trimmedCap.isEmpty ? nil : trimmedCap, markupBps)
+			dismiss()
+		} catch {
+			errorMessage = error.localizedDescription
+		}
+	}
+}

@@ -559,6 +559,7 @@ private struct OverviewSection: View {
 				LabeledContent("Turns Today", value: "\(turnsToday)")
 			}
 			LabeledContent("Status", value: summary.status == .active ? "Active" : "Suspended")
+			LabeledContent("Voice", value: summary.voiceEnabled ? "Enabled" : "Disabled by admin")
 			LabeledContent("Mode", value: summary.mode == .hosted ? "Hosted" : "Self-hosted")
 			if summary.canManageTimezone {
 				Button(action: onChangeTimezone) {
@@ -1297,6 +1298,24 @@ struct AccountView: View {
 				}
 				.accessibilityIdentifier("notificationPreferencesButton")
 			}
+			Section("Support") {
+				NavigationLink {
+					SupportView()
+				} label: {
+					Label("Help & Support", systemImage: "questionmark.circle")
+				}
+				.accessibilityIdentifier("supportLink")
+			}
+			if model.isPlatformAdmin {
+				Section("Administration") {
+					NavigationLink {
+						AdminView()
+					} label: {
+						Label("Platform Admin", systemImage: "shield.lefthalf.filled")
+					}
+					.accessibilityIdentifier("platformAdminLink")
+				}
+			}
 			if model.isDemoMode {
 				Section {
 					Button("Exit Demo", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
@@ -1335,6 +1354,7 @@ struct AccountView: View {
 		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 		.frame(maxWidth: .infinity)
 		.navigationTitle("Account")
+		.task { await model.checkPlatformAdmin() }
 		.sheet(isPresented: $showsNotificationPreferences) {
 			NotificationPreferencesSheet()
 		}
