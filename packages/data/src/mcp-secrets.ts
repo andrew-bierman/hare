@@ -1,5 +1,5 @@
 // Data access helpers for per-agent MCP server header secrets (encrypted at rest; status never returns plaintext).
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import type { Db } from './index'
 import { agentMcpServerSecrets } from './schema'
 
@@ -108,6 +108,51 @@ export async function getMcpServerSecret(
 		)
 		.limit(1)
 	return row ?? null
+}
+
+const SECRET_LOOKUP_CHUNK = 90
+
+/**
+ * Batch-reads encrypted header secrets for `(agentId, serverNames)` in minimal D1 round-trips,
+ * keyed by `serverName`. Callers must never expose the returned fields.
+ */
+export async function getMcpServerSecrets(
+	db: Db,
+	options: { agentId: string; serverNames: readonly string[] },
+): Promise<Map<string, McpServerSecretRecord>> {
+	const uniqueNames = [...new Set(options.serverNames)]
+	const byServer = new Map<string, McpServerSecretRecord>()
+	if (uniqueNames.length === 0) return byServer
+	const chunks: string[][] = []
+	for (let i = 0; i < uniqueNames.length; i += SECRET_LOOKUP_CHUNK) {
+		chunks.push(uniqueNames.slice(i, i + SECRET_LOOKUP_CHUNK))
+	}
+	const results = await Promise.all(
+		chunks.map((chunk) =>
+			db
+				.select({
+					serverName: agentMcpServerSecrets.serverName,
+					organizationId: agentMcpServerSecrets.organizationId,
+					headerName: agentMcpServerSecrets.headerName,
+					ciphertext: agentMcpServerSecrets.ciphertext,
+					iv: agentMcpServerSecrets.iv,
+					updatedAt: agentMcpServerSecrets.updatedAt,
+				})
+				.from(agentMcpServerSecrets)
+				.where(
+					and(
+						eq(agentMcpServerSecrets.agentId, options.agentId),
+						inArray(agentMcpServerSecrets.serverName, chunk),
+					),
+				),
+		),
+	)
+	for (const rows of results) {
+		for (const { serverName, ...record } of rows) {
+			byServer.set(serverName, record)
+		}
+	}
+	return byServer
 }
 
 /** Deletes the stored secret for `(agentId, serverName)`. Returns whether a row was removed. */

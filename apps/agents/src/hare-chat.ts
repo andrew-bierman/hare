@@ -22,7 +22,8 @@ import {
 	charge,
 	createDb,
 	evaluateSpendGate,
-	getMcpServerSecret,
+	getMcpServerSecrets,
+	type McpServerSecretRecord,
 	listAgentSkills,
 	loadAgentTurn,
 	loadSubAgentSummaries,
@@ -2228,56 +2229,55 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	async #syncMcp(def: AgentDefinition, organizationId: string) {
-		const db = createDb(this.env.DB)
 		const { agentId } = this.#identity()
 		const kek = this.env.MCP_SECRET_KEK?.trim() || this.env.WEBHOOK_KEK?.trim()
 		this.#configureElicitation(def)
-		const wanted = new Map<
-			string,
-			{
-				url: string
-				transport: AgentDefinition['mcp']['servers'][number]['transport']
-				headers?: Record<string, string>
-				elicitation: McpElicitationMode
-				fingerprint: string
-			}
-		>()
-		for (const s of def.mcp.servers) {
-			if (this.#mcpProblem(s.url)) continue
-			const url = new URL(s.url).href
-			const secret = await getMcpServerSecret(db, { agentId, serverName: s.name })
-			let headers: Record<string, string> | undefined
-			let fingerprint = 'none'
-			if (secret) {
-				const stamp = secret.updatedAt.toISOString()
-				if (!kek) {
-					console.error(
-						`MCP server ${s.name} header secret is unavailable: missing MCP_SECRET_KEK or WEBHOOK_KEK`,
-					)
-					fingerprint = `secret:${secret.headerName}:${stamp}:unavailable`
-				} else {
-					try {
-						const value = await decryptMcpHeaderSecret({
-							kek,
-							ciphertext: secret.ciphertext,
-							iv: secret.iv,
-							aad: mcpHeaderSecretAad({ organizationId, agentId, serverName: s.name }),
-						})
-						headers = { [secret.headerName]: value }
-						fingerprint = `secret:${secret.headerName}:${stamp}:ok`
-					} catch {
+		const validServers = def.mcp.servers.filter((s) => !this.#mcpProblem(s.url))
+		const secretsByServer =
+			validServers.length > 0
+				? await getMcpServerSecrets(createDb(this.env.DB), {
+						agentId,
+						serverNames: validServers.map((s) => s.name),
+					})
+				: new Map<string, McpServerSecretRecord>()
+		const wantedEntries = await Promise.all(
+			validServers.map(async (s) => {
+				const url = new URL(s.url).href
+				const secret = secretsByServer.get(s.name)
+				let headers: Record<string, string> | undefined
+				let fingerprint = 'none'
+				if (secret) {
+					const stamp = secret.updatedAt.toISOString()
+					if (!kek) {
 						console.error(
-							`MCP server ${s.name} header secret could not be decrypted; connecting without it`,
+							`MCP server ${s.name} header secret is unavailable: missing MCP_SECRET_KEK or WEBHOOK_KEK`,
 						)
 						fingerprint = `secret:${secret.headerName}:${stamp}:unavailable`
+					} else {
+						try {
+							const value = await decryptMcpHeaderSecret({
+								kek,
+								ciphertext: secret.ciphertext,
+								iv: secret.iv,
+								aad: mcpHeaderSecretAad({ organizationId, agentId, serverName: s.name }),
+							})
+							headers = { [secret.headerName]: value }
+							fingerprint = `secret:${secret.headerName}:${stamp}:ok`
+						} catch {
+							console.error(
+								`MCP server ${s.name} header secret could not be decrypted; connecting without it`,
+							)
+							fingerprint = `secret:${secret.headerName}:${stamp}:unavailable`
+						}
 					}
 				}
-			}
-			// What a server is told it may ask is fixed at its handshake, so a changed setting reconnects it.
-			if (s.elicitation !== 'off') fingerprint += `|elicitation:${s.elicitation}`
-			const { transport, elicitation } = s
-			wanted.set(s.name, { url, transport, headers, elicitation, fingerprint })
-		}
+				// What a server is told it may ask is fixed at its handshake, so a changed setting reconnects it.
+				if (s.elicitation !== 'off') fingerprint += `|elicitation:${s.elicitation}`
+				const { transport, elicitation } = s
+				return [s.name, { url, transport, headers, elicitation, fingerprint }] as const
+			}),
+		)
+		const wanted = new Map(wantedEntries)
 		const registered = new Map(this.mcp.listServers().map((server) => [server.id, server]))
 		const removals: Promise<void>[] = []
 		for (const [id, server] of Object.entries(this.getMcpServers().servers)) {

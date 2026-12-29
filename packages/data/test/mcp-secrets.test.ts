@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import {
 	clearMcpServerSecret,
 	createDb,
+	getMcpServerSecrets,
 	getMcpServerSecretStatus,
 	setMcpServerSecret,
 } from '../src'
@@ -174,5 +175,46 @@ describe('agent_mcp_server_secrets data helpers', () => {
 		await db.delete(organization).where(eq(organization.id, orgId))
 		expect(await rowsFor(agentId)).toHaveLength(0)
 		expect(await db.select().from(agents).where(eq(agents.id, agentId))).toHaveLength(0)
+	})
+
+	it('batch-loads secrets by serverNames via getMcpServerSecrets', async () => {
+		const { orgId, agentId } = await newOrgAndAgent()
+		await setMcpServerSecret(db, {
+			agentId,
+			serverName: 'github',
+			organizationId: orgId,
+			headerName: 'Authorization',
+			ciphertext: 'Y2lwaGVydGV4dC0x',
+			iv: 'aXYtMQ==',
+		})
+		await setMcpServerSecret(db, {
+			agentId,
+			serverName: 'linear',
+			organizationId: orgId,
+			headerName: 'X-Api-Key',
+			ciphertext: 'Y2lwaGVydGV4dC0y',
+			iv: 'aXYtMg==',
+		})
+
+		expect((await getMcpServerSecrets(db, { agentId, serverNames: [] })).size).toBe(0)
+
+		const batch = await getMcpServerSecrets(db, {
+			agentId,
+			serverNames: ['github', 'linear', 'github', 'missing'],
+		})
+		expect(batch.size).toBe(2)
+		expect(batch.get('github')).toMatchObject({
+			organizationId: orgId,
+			headerName: 'Authorization',
+			ciphertext: 'Y2lwaGVydGV4dC0x',
+			iv: 'aXYtMQ==',
+		})
+		expect(batch.get('linear')).toMatchObject({
+			organizationId: orgId,
+			headerName: 'X-Api-Key',
+			ciphertext: 'Y2lwaGVydGV4dC0y',
+			iv: 'aXYtMg==',
+		})
+		expect(batch.get('missing')).toBeUndefined()
 	})
 })
