@@ -398,6 +398,7 @@ import {
 	type PostTurnErrorKind,
 	type PushNotification,
 } from './hare-chat-post-turn'
+import { HareTurnStore } from './hare-chat-turns'
 
 /** Per-session compaction control: explicit `compact()` calls run now; append-triggered auto-compaction defers. */
 interface CompactionControl {
@@ -501,7 +502,8 @@ export class HareChat extends VoiceThink<Env> {
 	#keyedRuns = new Map<string, Promise<AgentRunOutcome>>()
 	/** Connections whose call is still being set up. */
 	#startingCalls = new Set<string>()
-	#turnTableReady = false
+	/** DO SQLite store for turn execution ledger & billing metadata (`hare_turns`). */
+	readonly #turns = new HareTurnStore(this.sql.bind(this))
 	/** DO SQLite + workspace store for user-uploaded thread attachments (`hare_files`). */
 	readonly #attachments = new HareAttachmentStore({
 		sql: this.sql.bind(this),
@@ -1767,9 +1769,7 @@ export class HareChat extends VoiceThink<Env> {
 			...(input.credential && { credential: input.credential }),
 		})
 		if (charged && input.turn) {
-			this.#ensureTurnTable()
-			this.sql`UPDATE hare_turns SET cost_micro_usd = cost_micro_usd + ${amount}
-				WHERE request_id = ${input.turn}`
+			this.#turns.addCost(input.turn, amount)
 		}
 		return charged ? amount : 0
 	}
@@ -3783,9 +3783,12 @@ export class HareChat extends VoiceThink<Env> {
 		if (turn) {
 			this.#billing.set(turn, billing)
 			this.#turnBudgets.set(turn, createSubrequestBudget(this.subrequestBudgetConfig()))
-			this.#ensureTurnTable()
-			this.sql`INSERT OR IGNORE INTO hare_turns (request_id, version_id, model, origin, started_at)
-				VALUES (${turn}, ${row.versionId}, ${turnModelId}, ${origin}, ${Date.now()})`
+			this.#turns.recordStart({
+				requestId: turn,
+				versionId: row.versionId,
+				model: turnModelId,
+				origin,
+			})
 			const run = {
 				id: this.#runId(turn),
 				orgId: row.organizationId,
@@ -3948,10 +3951,7 @@ export class HareChat extends VoiceThink<Env> {
 		const answeredBy = answeringModel(ctx.providerMetadata)
 		const gatewayLogId = gatewayLogIdOf(ctx.providerMetadata)
 		if (turn && answeredBy) {
-			this.#ensureTurnTable()
-			this.sql`UPDATE hare_turns SET answered_by = ${answeredBy},
-				fallback = CASE WHEN model = ${answeredBy} THEN 0 ELSE 1 END
-				WHERE request_id = ${turn}`
+			this.#turns.recordAnsweredBy(turn, answeredBy)
 		}
 		if (turn) {
 			const { input, output } = usageOf(ctx.usage)
@@ -4081,15 +4081,11 @@ export class HareChat extends VoiceThink<Env> {
 				const output = this.harness.operationOutput(this.harness.session().id, result.requestId)
 				if (output !== undefined) structuredJson = JSON.stringify(output)
 			}
-			this.#ensureTurnTable()
-			if (structuredJson !== null) {
-				this.sql`UPDATE hare_turns SET status = ${result.status}, ended_at = ${Date.now()},
-					structured_output = ${structuredJson}
-					WHERE request_id = ${result.requestId}`
-			} else {
-				this.sql`UPDATE hare_turns SET status = ${result.status}, ended_at = ${Date.now()}
-					WHERE request_id = ${result.requestId}`
-			}
+			this.#turns.recordEnd({
+				requestId: result.requestId,
+				status: result.status,
+				structuredJson,
+			})
 		} catch (error) {
 			this.#reportPostTurnFailure('hook', error)
 		}
@@ -4207,9 +4203,7 @@ export class HareChat extends VoiceThink<Env> {
 	 */
 	#stepChargeRef(turn: string, meter: 'tokens' | 'byok_fee', gatewayLogId: string | undefined) {
 		if (gatewayLogId) return `${turn}:log:${gatewayLogId}:${meter}`
-		this.#ensureTurnTable()
-		const seq = this.sql<{ charge_seq: number }>`UPDATE hare_turns SET charge_seq = charge_seq + 1
-			WHERE request_id = ${turn} RETURNING charge_seq`.at(0)?.charge_seq
+		const seq = this.#turns.nextChargeSeq(turn)
 		// No turn row (a turn that never reached beforeTurn): a random ref still keeps the charge unique.
 		return seq === undefined
 			? `${turn}:call:${crypto.randomUUID()}:${meter}`
@@ -4218,31 +4212,9 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** Closes turns left without an end by an eviction or deploy; they are no longer running. */
 	#sweepIncompleteTurns() {
-		this.#ensureTurnTable()
-		const swept = this.sql<{ requestId: string }>`UPDATE hare_turns
-			SET status = 'interrupted', ended_at = ${Date.now()} WHERE ended_at IS NULL
-			RETURNING request_id AS requestId`
-		for (const { requestId } of swept) this.#updateRun(requestId, { status: 'interrupted' })
-	}
-
-	#ensureTurnTable() {
-		if (this.#turnTableReady) return
-		this.sql`CREATE TABLE IF NOT EXISTS hare_turns (
-			request_id TEXT PRIMARY KEY, version_id TEXT NOT NULL, model TEXT NOT NULL,
-			answered_by TEXT, fallback INTEGER NOT NULL DEFAULT 0, status TEXT,
-			started_at INTEGER NOT NULL, ended_at INTEGER, cost_micro_usd INTEGER NOT NULL DEFAULT 0,
-			origin TEXT NOT NULL DEFAULT 'user', structured_output TEXT, charge_seq INTEGER NOT NULL DEFAULT 0)`
-		// Tables made before the ledger lack the cost column.
-		const columns = this.sql<{ name: string }>`PRAGMA table_info(hare_turns)`
-		if (!columns.some((c) => c.name === 'cost_micro_usd'))
-			this.sql`ALTER TABLE hare_turns ADD COLUMN cost_micro_usd INTEGER NOT NULL DEFAULT 0`
-		if (!columns.some((c) => c.name === 'origin'))
-			this.sql`ALTER TABLE hare_turns ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'`
-		if (!columns.some((c) => c.name === 'structured_output'))
-			this.sql`ALTER TABLE hare_turns ADD COLUMN structured_output TEXT`
-		if (!columns.some((c) => c.name === 'charge_seq'))
-			this.sql`ALTER TABLE hare_turns ADD COLUMN charge_seq INTEGER NOT NULL DEFAULT 0`
-		this.#turnTableReady = true
+		for (const requestId of this.#turns.sweepIncomplete()) {
+			this.#updateRun(requestId, { status: 'interrupted' })
+		}
 	}
 
 	/**
@@ -4251,29 +4223,7 @@ export class HareChat extends VoiceThink<Env> {
 	 */
 	@callable()
 	getTurns(limit = 20) {
-		this.#ensureTurnTable()
-		const n = Math.min(Math.max(Math.trunc(Number(limit)) || 20, 1), 100)
-		return this.sql<{
-			requestId: string
-			versionId: string
-			model: string
-			answeredBy: string | null
-			fallback: number
-			status: string | null
-			startedAt: number
-			endedAt: number | null
-			costMicroUsd: number
-			origin: TurnOrigin
-			structuredOutput: string | null
-		}>`SELECT request_id AS requestId, version_id AS versionId, model, answered_by AS answeredBy,
-			fallback, status, started_at AS startedAt, ended_at AS endedAt, cost_micro_usd AS costMicroUsd,
-			origin, structured_output AS structuredOutput
-			FROM hare_turns ORDER BY started_at DESC LIMIT ${n}`.map((t) => ({
-			...t,
-			fallback: t.fallback === 1,
-			structuredOutput:
-				t.structuredOutput !== null ? (JSON.parse(t.structuredOutput) as unknown) : null,
-		}))
+		return this.#turns.list(limit)
 	}
 
 	/**
@@ -4397,12 +4347,7 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** Everything this instance has spent. In an isolated run's instance that is the run, failed attempts included. */
 	#totalCost() {
-		this.#ensureTurnTable()
-		return (
-			this.sql<{
-				cost: number
-			}>`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost FROM hare_turns`.at(0)?.cost ?? 0
-		)
+		return this.#turns.totalCost()
 	}
 
 	#ensureRunKeysTable() {
@@ -4420,18 +4365,9 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		const outputJson = waitResult.output !== undefined ? JSON.stringify(waitResult.output) : null
 		if (waitResult.status === 'completed' && outputJson !== null) {
-			this.#ensureTurnTable()
-			this.sql`UPDATE hare_turns SET structured_output = ${outputJson}
-				WHERE request_id = ${waitResult.requestId}`
+			this.#turns.setStructuredOutput(waitResult.requestId, outputJson)
 		}
-		this.#ensureTurnTable()
-		const [turnRow] = this.sql<{
-			model: string
-			answeredBy: string | null
-			fallback: number
-			costMicroUsd: number
-		}>`SELECT model, answered_by AS answeredBy, fallback, cost_micro_usd AS costMicroUsd
-			FROM hare_turns WHERE request_id = ${waitResult.requestId} LIMIT 1`
+		const turnRow = this.#turns.getOutcomeRow(waitResult.requestId)
 		const text =
 			waitResult.message?.parts
 				.filter((p): p is { type: 'text'; text: string } => p.type === 'text')
