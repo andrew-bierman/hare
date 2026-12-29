@@ -70,7 +70,7 @@ struct ContextUsageButton: View {
 						.foregroundStyle(.secondary)
 				}
 				ProgressView(value: fraction)
-					.tint(fraction > 0.85 ? .orange : HareColors.accent)
+					.tint(fraction > 0.85 ? HareColors.warning : HareColors.accent)
 					.accessibilityLabel("Context window usage")
 					.accessibilityValue("\(percentText), \(usedTokens) of \(maxTokens) tokens")
 
@@ -136,18 +136,19 @@ private struct ContextUsageLabel: View {
 					.stroke(.quaternary, lineWidth: 2)
 				Circle()
 					.trim(from: 0, to: fraction)
-					.stroke(fraction > 0.85 ? Color.orange : HareColors.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+					.stroke(fraction > 0.85 ? HareColors.warning : HareColors.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
 					.rotationEffect(.degrees(-90))
 			}
 			.frame(width: ringSize, height: ringSize)
+			.accessibilityHidden(true)
 			if !compact {
 				Text(percentText)
 					.font(HareTypography.caption.monospacedDigit())
 					.foregroundStyle(.secondary)
 			}
 		}
-		.padding(.horizontal, compact ? 4 : 6)
-		.padding(.vertical, 4)
+		.padding(.horizontal, compact ? HareSpacing.xs : 6)
+		.padding(.vertical, HareSpacing.xs)
 		.contentShape(Rectangle())
 	}
 }
