@@ -21,8 +21,13 @@ function createFakeTurnStore() {
 		}
 	>()
 
+	const indexes: string[] = []
 	const sql: SqlExec = ((strings: TemplateStringsArray, ...values: unknown[]) => {
 		const query = strings.join('?')
+		if (query.includes('CREATE INDEX')) {
+			indexes.push(query.replace(/\s+/g, ' ').trim())
+			return []
+		}
 		if (query.includes('CREATE TABLE') || query.includes('ALTER TABLE')) return []
 		if (query.includes('PRAGMA table_info')) {
 			return [
@@ -109,12 +114,12 @@ function createFakeTurnStore() {
 		return []
 	}) as SqlExec
 
-	return new HareTurnStore(sql)
+	return { store: new HareTurnStore(sql), indexes }
 }
 
 describe('HareTurnStore', () => {
-	it('records turns, accumulates costs, increments charge_seq, and sweeps incomplete turns', () => {
-		const store = createFakeTurnStore()
+	it('records turns, creates started_at and incomplete indexes, accumulates costs, increments charge_seq, and sweeps incomplete turns', () => {
+		const { store, indexes } = createFakeTurnStore()
 		store.recordStart({
 			requestId: 'req-1',
 			versionId: 'v1',
@@ -137,5 +142,9 @@ describe('HareTurnStore', () => {
 			costMicroUsd: 250,
 			fallback: false,
 		})
+		expect(indexes).toEqual([
+			'CREATE INDEX IF NOT EXISTS hare_turns_started_at_idx ON hare_turns (started_at DESC)',
+			'CREATE INDEX IF NOT EXISTS hare_turns_incomplete_idx ON hare_turns (request_id) WHERE ended_at IS NULL',
+		])
 	})
 })

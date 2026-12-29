@@ -14,6 +14,7 @@ interface StoredPendingEventRow {
 
 function createFakePendingEventsSql() {
 	let tableExists = false
+	let hasReceivedAtIndex = false
 	let rows: StoredPendingEventRow[] = []
 
 	const sql: SqlExec = <T = Record<string, unknown>>(
@@ -24,6 +25,11 @@ function createFakePendingEventsSql() {
 
 		if (query.startsWith('CREATE TABLE IF NOT EXISTS hare_pending_events')) {
 			tableExists = true
+			return []
+		}
+
+		if (query.startsWith('CREATE INDEX IF NOT EXISTS hare_pending_events_received_at_idx')) {
+			hasReceivedAtIndex = true
 			return []
 		}
 
@@ -55,6 +61,7 @@ function createFakePendingEventsSql() {
 	return {
 		sql,
 		hasTable: () => tableExists,
+		hasIndex: () => hasReceivedAtIndex,
 		getRows: () => [...rows],
 		setRawMetadata: (webhookId: string, metadata: string) => {
 			const target = rows.find((row) => row.webhookId === webhookId)
@@ -88,6 +95,7 @@ describe('HarePendingEventStore', () => {
 		})
 
 		expect(db.hasTable()).toBe(true)
+		expect(db.hasIndex()).toBe(true)
 		expect(db.getRows()).toHaveLength(2)
 
 		const submitted: PendingEventItem[] = []

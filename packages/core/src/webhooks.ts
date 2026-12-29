@@ -104,8 +104,10 @@ export const getWebhookEndpointOp = defineOperation({
 	run: async (ctx, input) => {
 		const orgId = ctx.org?.id
 		if (!orgId) throw new OperationError('FORBIDDEN', 'Organization required.')
-		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
-		const row = await getWebhookEndpoint(ctx.db, input.agentId)
+		const [, row] = await Promise.all([
+			requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId }),
+			getWebhookEndpoint(ctx.db, input.agentId),
+		])
 		return toOutput(row, ctx.webhookBaseUrl)
 	},
 })
@@ -128,9 +130,10 @@ export const createOrRotateWebhookEndpointOp = defineOperation({
 				'Inbound webhooks are not configured on this deployment (missing WEBHOOK_KEK).',
 			)
 		}
-		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
-
-		const existing = await getWebhookEndpoint(ctx.db, input.agentId)
+		const [, existing] = await Promise.all([
+			requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId }),
+			getWebhookEndpoint(ctx.db, input.agentId),
+		])
 		const endpointId = existing?.id ?? crypto.randomUUID()
 		const secret = generateWebhookSecret()
 		const aad = webhookSecretAad({
@@ -141,9 +144,10 @@ export const createOrRotateWebhookEndpointOp = defineOperation({
 		const { ciphertext, iv } = await encryptWebhookSecret({ kek, plaintext: secret, aad })
 		const now = new Date(ctx.now?.() ?? Date.now())
 
+		let savedRow: Awaited<ReturnType<typeof getWebhookEndpoint>>
 		if (existing) {
 			// Deleted since it was read: there is no endpoint left to verify the new secret.
-			const rotated = await ctx.db
+			const [rotated] = await ctx.db
 				.update(agentWebhookEndpoints)
 				.set({
 					secretCiphertext: ciphertext,
@@ -156,13 +160,14 @@ export const createOrRotateWebhookEndpointOp = defineOperation({
 						eq(agentWebhookEndpoints.organizationId, orgId),
 					),
 				)
-				.returning({ id: agentWebhookEndpoints.id })
-			if (rotated.length === 0) {
+				.returning()
+			if (!rotated) {
 				throw new OperationError(
 					'CONFLICT',
 					'Someone else deleted this endpoint at the same time. Reload, then create it again.',
 				)
 			}
+			savedRow = rotated
 		} else {
 			// One endpoint per agent: a concurrent create that lost must not hand out a secret nothing verifies.
 			const [created] = await ctx.db
@@ -180,17 +185,17 @@ export const createOrRotateWebhookEndpointOp = defineOperation({
 					updatedAt: now,
 				})
 				.onConflictDoNothing({ target: agentWebhookEndpoints.agentId })
-				.returning({ id: agentWebhookEndpoints.id })
+				.returning()
 			if (!created) {
 				throw new OperationError(
 					'CONFLICT',
 					'Someone else created this endpoint at the same time. Reload, or rotate its secret.',
 				)
 			}
+			savedRow = created
 		}
 
-		const row = await getWebhookEndpoint(ctx.db, input.agentId)
-		return { ...toOutput(row, ctx.webhookBaseUrl), secret }
+		return { ...toOutput(savedRow, ctx.webhookBaseUrl), secret }
 	},
 })
 

@@ -79,6 +79,8 @@ export class HareScheduleStore {
 		const columns = this.#sql<{ name: string }>`PRAGMA table_info(hare_schedules)`
 		if (!columns.some((c) => c.name === 'workflow'))
 			this.#sql`ALTER TABLE hare_schedules ADD COLUMN workflow TEXT`
+		this.#sql`CREATE INDEX IF NOT EXISTS hare_schedules_enabled_idx
+			ON hare_schedules (id) WHERE enabled = 1`
 		this.#tableReady = true
 	}
 

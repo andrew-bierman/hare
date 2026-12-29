@@ -25,8 +25,13 @@ function createFakeScheduleStore() {
 		}
 	>()
 
+	let hasEnabledIndex = false
 	const sql: SqlExec = ((strings: TemplateStringsArray, ...values: unknown[]) => {
 		const query = strings.join('?')
+		if (query.includes('CREATE INDEX IF NOT EXISTS hare_schedules_enabled_idx')) {
+			hasEnabledIndex = true
+			return []
+		}
 		if (query.includes('CREATE TABLE') || query.includes('ALTER TABLE')) return []
 		if (query.includes('PRAGMA table_info')) return [{ name: 'workflow' }]
 		if (query.includes('COUNT(*)')) return [{ n: rows.size }]
@@ -110,16 +115,19 @@ function createFakeScheduleStore() {
 		return []
 	}) as SqlExec
 
-	return new HareScheduleStore({
-		sql,
-		getScheduler: () => ({}) as unknown as ScheduleBackend,
-		onRun: async () => {},
-	})
+	return {
+		store: new HareScheduleStore({
+			sql,
+			getScheduler: () => ({}) as unknown as ScheduleBackend,
+			onRun: async () => {},
+		}),
+		hasEnabledIndex: () => hasEnabledIndex,
+	}
 }
 
 describe('HareScheduleStore', () => {
-	it('enforces owner role and creates/updates/deletes tasks', async () => {
-		const store = createFakeScheduleStore()
+	it('enforces owner role, creates enabled partial index, and creates/updates/deletes tasks', async () => {
+		const { store, hasEnabledIndex } = createFakeScheduleStore()
 		const def = AgentDefinitionV1.parse({
 			name: 'Test',
 			description: 'Test agent',
@@ -142,6 +150,7 @@ describe('HareScheduleStore', () => {
 			'owner',
 		)
 		expect(created.enabled).toBe(true)
+		expect(hasEnabledIndex()).toBe(true)
 		expect(store.list()).toHaveLength(1)
 
 		const updated = await store.update({ id: created.id, enabled: false }, def, 'owner')

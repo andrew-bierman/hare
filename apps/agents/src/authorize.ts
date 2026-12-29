@@ -8,12 +8,67 @@ import {
 	type ConnectClaims,
 	readJwks,
 } from '@hare/data/connect'
-import { createLocalJWKSet, jwtVerify } from 'jose'
+import { createLocalJWKSet, errors, jwtVerify } from 'jose'
 
 /** Identity headers the DO trusts. Any client-sent `x-hare-*` header is dropped first. */
 const USER_HEADER = 'x-hare-user'
 const ORG_HEADER = 'x-hare-org'
 const AGENT_HEADER = 'x-hare-agent'
+
+/** In-isolate TTL for the Better Auth public JWKS resolver. */
+const JWKS_CACHE_TTL_MS = 5 * 60 * 1_000
+/** Minimum interval between forced D1 refreshes triggered by unknown `kid` tokens. */
+const JWKS_UNMATCHED_COOLDOWN_MS = 10_000
+
+type JwksKeyResolver = ReturnType<typeof createLocalJWKSet>
+
+interface CachedJwksEntry {
+	resolver: JwksKeyResolver
+	expiresAt: number
+	unmatchedCooldownUntil: number
+}
+
+const jwksCache = new WeakMap<D1Database, CachedJwksEntry>()
+const jwksInFlight = new WeakMap<D1Database, Promise<JwksKeyResolver>>()
+
+/** Clears the cached JWKS verifier for a D1 binding (primarily for tests). */
+export function clearAuthorizeJwksCache(db: D1Database) {
+	jwksCache.delete(db)
+	jwksInFlight.delete(db)
+}
+
+async function resolveJwksVerifier(
+	db: D1Database,
+	options: { forceRefresh?: boolean } = {},
+): Promise<{ resolver: JwksKeyResolver; fromCache: boolean }> {
+	const now = Date.now()
+	const cached = jwksCache.get(db)
+	if (!options.forceRefresh && cached && now < cached.expiresAt) {
+		return { resolver: cached.resolver, fromCache: true }
+	}
+	if (options.forceRefresh && cached && now < cached.unmatchedCooldownUntil) {
+		return { resolver: cached.resolver, fromCache: false }
+	}
+	const existing = jwksInFlight.get(db)
+	if (existing) {
+		return { resolver: await existing, fromCache: false }
+	}
+	const loadPromise = readJwks(createDb(db))
+		.then((jwksData) => {
+			const resolver = createLocalJWKSet(jwksData)
+			jwksCache.set(db, {
+				resolver,
+				expiresAt: Date.now() + JWKS_CACHE_TTL_MS,
+				unmatchedCooldownUntil: 0,
+			})
+			return resolver
+		})
+		.finally(() => {
+			jwksInFlight.delete(db)
+		})
+	jwksInFlight.set(db, loadPromise)
+	return { resolver: await loadPromise, fromCache: false }
+}
 
 const forbidden = () => new Response('Forbidden', { status: 403 })
 
@@ -57,19 +112,37 @@ export async function authorize(
 
 	const token = new URL(request.url).searchParams.get(CONNECT_TOKEN_PARAM)
 	if (!token) return forbidden()
+	const verifyOptions = {
+		issuer,
+		audience: CONNECT_AUDIENCE,
+		algorithms: ['EdDSA'],
+		requiredClaims: ['exp', 'sub', 'oid', 'aid', 'cls', 'do'],
+	}
 	let claims: ConnectClaims
 	try {
-		const { payload } = await jwtVerify<ConnectClaims>(
-			token,
-			createLocalJWKSet(await readJwks(createDb(env.DB))),
-			{
-				issuer,
-				audience: CONNECT_AUDIENCE,
-				algorithms: ['EdDSA'],
-				requiredClaims: ['exp', 'sub', 'oid', 'aid', 'cls', 'do'],
-			},
-		)
-		claims = payload
+		const { resolver, fromCache } = await resolveJwksVerifier(env.DB)
+		try {
+			;({ payload: claims } = await jwtVerify<ConnectClaims>(token, resolver, verifyOptions))
+		} catch (error) {
+			if (fromCache && error instanceof errors.JWKSNoMatchingKey) {
+				const refreshed = await resolveJwksVerifier(env.DB, { forceRefresh: true })
+				try {
+					;({ payload: claims } = await jwtVerify<ConnectClaims>(
+						token,
+						refreshed.resolver,
+						verifyOptions,
+					))
+				} catch (retryError) {
+					if (retryError instanceof errors.JWKSNoMatchingKey) {
+						const entry = jwksCache.get(env.DB)
+						if (entry) entry.unmatchedCooldownUntil = Date.now() + JWKS_UNMATCHED_COOLDOWN_MS
+					}
+					throw retryError
+				}
+			} else {
+				throw error
+			}
+		}
 	} catch {
 		return forbidden()
 	}

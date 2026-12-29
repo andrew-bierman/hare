@@ -54,6 +54,10 @@ export class HareTurnStore {
 			this.#sql`ALTER TABLE hare_turns ADD COLUMN structured_output TEXT`
 		if (!columns.some((c) => c.name === 'charge_seq'))
 			this.#sql`ALTER TABLE hare_turns ADD COLUMN charge_seq INTEGER NOT NULL DEFAULT 0`
+		this.#sql`CREATE INDEX IF NOT EXISTS hare_turns_started_at_idx
+			ON hare_turns (started_at DESC)`
+		this.#sql`CREATE INDEX IF NOT EXISTS hare_turns_incomplete_idx
+			ON hare_turns (request_id) WHERE ended_at IS NULL`
 		this.#ready = true
 	}
 
