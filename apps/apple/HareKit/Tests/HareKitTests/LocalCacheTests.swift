@@ -47,6 +47,12 @@ struct LocalCacheTests {
 		#expect(cacheB.load([Org].self, for: .orgs) == nil)
 	}
 
+	@Test func sha256HexProducesDeterministicLowercase64CharDigest() {
+		// Known SHA-256("") = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+		#expect(sha256Hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+		#expect(CacheKey.agents(orgID: "org_123").fileName == "agents-\(sha256Hex("org_123")).json")
+	}
+
 	@Test func corruptAndIncompatibleSchemaFilesAreDeletedAndReturnNil() throws {
 		let dir = tempCacheDir()
 		defer { try? FileManager.default.removeItem(at: dir) }
