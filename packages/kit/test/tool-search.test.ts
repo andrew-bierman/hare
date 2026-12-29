@@ -88,4 +88,32 @@ describe('tool search', () => {
 		expect(await render('web_search', 'raw')).toEqual({ type: 'text', value: 'trimmed: raw' })
 		expect(await render('web_fetch', { url: 'u' })).toEqual({ type: 'json', value: { url: 'u' } })
 	})
+
+	it('matches 2-character domain terms like pr and ci while ignoring 2-char stop words', () => {
+		const domainCatalog: Record<string, Tool> = {
+			...registry,
+			tool_github_pr: tool({
+				description: 'Create or list a GitHub PR',
+				inputSchema: z.object({}),
+			}),
+			tool_ci_status: tool({
+				description: 'Check CI build status',
+				inputSchema: z.object({}),
+			}),
+		}
+		expect(rankTools('pr', domainCatalog).map(([name]) => name)).toEqual(['tool_github_pr'])
+		expect(rankTools('ci', domainCatalog).map(([name]) => name)).toEqual(['tool_ci_status'])
+		expect(rankTools('in to of', domainCatalog)).toEqual([])
+	})
+
+	it('passes through running async tool handles without invoking custom toModelOutput', async () => {
+		const { tools } = searchTools()
+		const handle = { handleId: 'tool_abc', toolCallId: 'c1', status: 'running' }
+		const rendered = await tools.call_tool?.toModelOutput?.({
+			toolCallId: 'c1',
+			input: { name: 'web_search', input: {} },
+			output: handle,
+		})
+		expect(rendered).toEqual({ type: 'json', value: handle })
+	})
 })

@@ -76,6 +76,9 @@ export function createToolSearchTools(
 				return found.execute(parsed.value, options)
 			},
 			toModelOutput: async ({ toolCallId, input, output }) => {
+				if (isRunningAsyncToolHandle(output)) {
+					return { type: 'json', value: output as never }
+				}
 				const own = renderer(input.name)?.toModelOutput
 				if (own) return own({ toolCallId, input: input.input as never, output: output as never })
 				return typeof output === 'string'
@@ -92,7 +95,7 @@ function descriptionOf(found: Tool): string | undefined {
 
 /** Catalog entries ranked by how many words of `query` their name and description share. */
 export function rankTools(query: string, entries: Record<string, Tool>): Array<[string, Tool]> {
-	const words = tokens(query).filter((word) => word.length > 2 && !STOP_WORDS.has(word))
+	const words = tokens(query).filter((word) => word.length >= 2 && !STOP_WORDS.has(word))
 	return Object.entries(entries)
 		.map(([name, entry]) => {
 			const nameWords = tokens(name)
@@ -127,7 +130,34 @@ const STOP_WORDS = new Set([
 	'you',
 	'are',
 	'our',
+	'to',
+	'of',
+	'in',
+	'on',
+	'at',
+	'by',
+	'is',
+	'it',
+	'as',
+	'or',
+	'an',
+	'be',
+	'do',
+	'go',
+	'if',
+	'me',
+	'my',
+	'no',
+	'so',
+	'up',
+	'we',
 ])
+
+function isRunningAsyncToolHandle(output: unknown): boolean {
+	if (!output || typeof output !== 'object') return false
+	const record = output as Record<string, unknown>
+	return typeof record.handleId === 'string' && record.status === 'running'
+}
 
 function tokens(text: string): string[] {
 	return text.toLowerCase().match(/[a-z0-9]+/g) ?? []
