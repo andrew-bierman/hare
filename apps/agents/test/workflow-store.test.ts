@@ -1,5 +1,30 @@
+import type { WorkflowStep } from '@hare/definition'
 import { describe, expect, it } from 'vitest'
 import { type RunRow, type Sql, type StepRow, WorkflowRunStore } from '../src/workflows/store'
+
+function agentStep(id: string, prompt = 'Go'): WorkflowStep {
+	return {
+		id,
+		type: 'agent',
+		prompt,
+		retries: 0,
+		timeoutMinutes: 5,
+		onError: 'fail',
+		needs: [],
+		join: 'all',
+	}
+}
+
+function approvalStep(id: string, message = 'Approve?'): WorkflowStep {
+	return {
+		id,
+		type: 'approval',
+		message,
+		timeoutHours: 24,
+		needs: [],
+		join: 'all',
+	}
+}
 
 function createFakeWorkflowSql() {
 	const runs = new Map<string, Record<string, string | number | null>>()
@@ -261,10 +286,7 @@ describe('WorkflowRunStore', () => {
 			trigger: 'api',
 			input: 'hello',
 			idempotencyKey: 'idem_1',
-			steps: [
-				{ id: 's1', type: 'agent', prompt: 'Go' },
-				{ id: 's2', type: 'approval', message: 'Approve?' },
-			],
+			steps: [agentStep('s1'), approvalStep('s2')],
 		})
 
 		const inserted = store.run('run_1') as RunRow
@@ -307,7 +329,7 @@ describe('WorkflowRunStore', () => {
 			trigger: 'api',
 			input: 'hi',
 			idempotencyKey: 'idem_release',
-			steps: [{ id: 's1', type: 'agent', prompt: 'Go' }],
+			steps: [agentStep('s1')],
 		})
 
 		store.endStep({
@@ -334,7 +356,7 @@ describe('WorkflowRunStore', () => {
 				trigger: 'api',
 				input: 'x',
 				idempotencyKey: null,
-				steps: [{ id: 's1', type: 'agent', prompt: 'Go' }],
+				steps: [agentStep('s1')],
 			})
 			if (i < 102) store.endRun({ runId, status: 'completed' })
 		}
