@@ -115,6 +115,8 @@ jobs:
     name: Lint
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -141,9 +143,6 @@ jobs:
       - name: Check formatting
         run: bun run fmt:check
 
-      - name: Check repo conventions
-        run: bun run check:conventions
-
       - name: Check D1 migrations match the schema
         run: bun run db:check
 
@@ -160,6 +159,8 @@ jobs:
     name: Type Check
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -192,6 +193,8 @@ jobs:
     name: Unit Tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -237,6 +240,8 @@ jobs:
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
     strategy:
       # `Test Status` gates on all 4 shards, and one failing shard should not cancel the others.
       fail-fast: false

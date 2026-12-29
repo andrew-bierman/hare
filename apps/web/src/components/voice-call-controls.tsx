@@ -1,6 +1,6 @@
 import { Link, useMatchRoute } from '@tanstack/react-router'
 import { ArrowLeftIcon, HandIcon, MicIcon, MicOffIcon, PhoneIcon, PhoneOffIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 import {
 	MicSelector,
 	MicSelectorContent,
@@ -16,6 +16,7 @@ import { Persona } from '@/components/ai-elements/persona'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useHareSettings } from '@/lib/hare-chat'
+import { getSecondTickerSnapshot, subscribeSecondTicker } from '@/lib/tool-call-summary'
 import {
 	type CallState,
 	callStatusLabel,
@@ -25,16 +26,16 @@ import {
 } from '@/lib/voice-call'
 import { type LiveVoiceSnapshot, useVoiceCall } from './voice-call'
 
+const noopSubscribe = () => () => {}
+
 function useCallElapsed(startedAt: number | null): string | null {
-	const [now, setNow] = useState(() => Date.now())
-	useEffect(() => {
-		if (startedAt === null) return
-		setNow(Date.now())
-		const id = window.setInterval(() => setNow(Date.now()), 1000)
-		return () => window.clearInterval(id)
-	}, [startedAt])
+	const now = useSyncExternalStore(
+		startedAt !== null ? subscribeSecondTicker : noopSubscribe,
+		getSecondTickerSnapshot,
+		() => startedAt ?? 0,
+	)
 	if (startedAt === null) return null
-	return formatCallDuration(now - startedAt)
+	return formatCallDuration(Math.max(0, now - startedAt))
 }
 
 /** Compact persistent bar shown across the app while a call is live outside its chat route. */
