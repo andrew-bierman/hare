@@ -12,6 +12,7 @@
 		"build": "turbo build",
 		"check": "bun run typecheck && bun run lint && bun run fmt:check && bun run test",
 		"check:apple-parity": "bun run scripts/check-apple-parity.ts",
+		"check:apple-ui-hygiene": "bun run scripts/check-apple-ui-hygiene.ts",
 		"check:client-bundle": "bun scripts/check-client-bundle.ts",
 		"check:conventions": "bun run lint",
 		"check:fix": "bun run lint:fix && bun run fmt",

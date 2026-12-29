@@ -153,6 +153,9 @@ jobs:
       - name: Check web-to-native parity
         run: bun run check:apple-parity
 
+      - name: Check Apple UI hygiene
+        run: bun run check:apple-ui-hygiene
+
   typecheck:
     name: Type Check
     runs-on: ubuntu-latest
