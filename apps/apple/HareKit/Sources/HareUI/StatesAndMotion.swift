@@ -104,3 +104,40 @@ public struct HareInlineErrorView: View {
 		.background(HareColors.error.opacity(0.1), in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous))
 	}
 }
+
+/// Reduce-Motion-aware shimmer status label for streaming and in-progress states.
+public struct HareShimmer: View {
+	private let text: String
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	@State private var phase: CGFloat = -1
+
+	public init(_ text: String) {
+		self.text = text
+	}
+
+	public var body: some View {
+		Text(verbatim: text)
+			.foregroundStyle(HareColors.secondaryLabel)
+			.overlay {
+				if !reduceMotion {
+					LinearGradient(
+						stops: [
+							.init(color: .clear, location: 0),
+							.init(color: HareColors.label.opacity(0.75), location: 0.5),
+							.init(color: .clear, location: 1),
+						],
+						startPoint: UnitPoint(x: phase - 0.35, y: 0.5),
+						endPoint: UnitPoint(x: phase + 0.35, y: 0.5)
+					)
+					.mask(Text(verbatim: text))
+					.allowsHitTesting(false)
+					.accessibilityHidden(true)
+					.onAppear {
+						withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) {
+							phase = 2
+						}
+					}
+				}
+			}
+	}
+}
