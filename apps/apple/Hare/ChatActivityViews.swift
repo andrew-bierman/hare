@@ -180,30 +180,15 @@ struct ChatToolRow: View {
 	let tool: UIPart.ToolPart
 	@Environment(ChatSession.self) private var session: ChatSession?
 	@State private var answered = false
-	@State private var expanded = false
-
 	var body: some View {
 		VStack(alignment: .leading, spacing: 8) {
-			DisclosureGroup(isExpanded: $expanded) {
-				VStack(alignment: .leading, spacing: 6) {
-					if let input = tool.input { JSONBlock(title: "Input", value: input) }
-					if let output = tool.output { JSONBlock(title: "Output", value: output) }
-					if let error = tool.errorText {
-						Text(error)
-							.font(.callout)
-							.foregroundStyle(.red)
-					}
-				}
-				.padding(.top, 4)
-			} label: {
-				HStack(spacing: 8) {
-					Label(UIPart.toolTitle(tool.name), systemImage: icon)
-						.font(.subheadline.weight(.medium))
-						.accessibilityValue(stateText)
-					Spacer(minLength: 8)
-					StatusBadge(text: stateText, tint: stateTint)
-				}
-			}
+			HareAIToolCard(
+				part: tool,
+				inputText: tool.input?.string ?? tool.input?.prettyString,
+				outputText: tool.output?.string ?? tool.output?.prettyString,
+				initiallyExpanded: tool.needsApproval || tool.isPausedCodeRun
+			)
+			.hareAIElementsTheme()
 
 			ForEach(session?.subAgents.runs(forToolCall: tool.toolCallId) ?? []) { run in
 				SubAgentRow(run: run)
@@ -231,53 +216,16 @@ struct ChatToolRow: View {
 					.foregroundStyle(approved ? .green : .secondary)
 			}
 		}
-		.padding(10)
 		.frame(maxHeight: .infinity, alignment: .topLeading)
-		.background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-		.overlay(
-			RoundedRectangle(cornerRadius: 12, style: .continuous)
-				.strokeBorder(.separator.opacity(0.4))
-		)
 		.onChange(of: tool.toolCallId) { _, _ in
 			answered = false
 		}
 		.onChange(of: tool.needsApproval || tool.isPausedCodeRun, initial: true) { before, needsAttention in
 			guard needsAttention else { return }
 			answered = false
-			// Show what is being approved.
-			expanded = true
 			if !before {
 				AccessibilityNotification.Announcement("\(UIPart.toolTitle(tool.name)) needs your approval to run.").post()
 			}
-		}
-	}
-
-	private var icon: String {
-		switch tool.effectiveState {
-		case "approval-requested": "hand.raised"
-		case "output-available": "wrench.and.screwdriver"
-		case "output-error": "exclamationmark.triangle"
-		case "output-denied": "xmark.circle"
-		default: "hourglass"
-		}
-	}
-
-	private var stateText: String {
-		switch tool.effectiveState {
-		case "approval-requested": "Needs approval"
-		case "output-available": "Done"
-		case "output-error": "Failed"
-		case "output-denied": "Denied"
-		default: "Running"
-		}
-	}
-
-	private var stateTint: Color {
-		switch tool.effectiveState {
-		case "approval-requested": .orange
-		case "output-available": .green
-		case "output-error", "output-denied": .red
-		default: .secondary
 		}
 	}
 
@@ -427,11 +375,8 @@ struct PartView: View {
 		case .text(let text, _):
 			MarkdownBlockView(text: text)
 		case .reasoning(let text, let streaming):
-			DisclosureGroup(streaming ? "Thinking…" : "Reasoning") {
-				Text(text)
-					.foregroundStyle(.secondary)
-					.textSelection(.enabled)
-			}
+			HareAIReasoningDisclosure(summary: text, isStreaming: streaming)
+				.hareAIElementsTheme()
 		case .tool(let tool):
 			ChatToolRow(tool: tool)
 		case .stepStart:
