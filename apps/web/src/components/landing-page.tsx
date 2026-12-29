@@ -1,4 +1,4 @@
-import { TEMPLATES } from '@hare/templates'
+import { agentTemplates } from '@hare/templates'
 import { Link } from '@tanstack/react-router'
 import {
 	AudioLinesIcon,
@@ -174,7 +174,7 @@ export function LandingPage({ data }: { data: LandingData }) {
 						</p>
 					</div>
 					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-						{TEMPLATES.map((template) => (
+						{agentTemplates().map((template) => (
 							<Card key={template.id}>
 								<CardHeader>
 									<div className="flex flex-wrap items-center justify-between gap-2">

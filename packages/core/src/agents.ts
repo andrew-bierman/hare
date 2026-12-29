@@ -3,7 +3,7 @@ import { type Db, ensureFreshCatalog, offeredModels, suspend } from '@hare/data'
 import { agents, agentVersions } from '@hare/data/schema'
 import { apiV1Agents, byokModelProblem } from '@hare/definition'
 import { fetchCatalog } from '@hare/kit'
-import { offeredTemplates, resolve } from '@hare/templates'
+import { offeredTemplates, resolve, TEMPLATE_KINDS, templateKindOf } from '@hare/templates'
 import { and, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { byokProvidersForOrg, ByokModelOptionOutput, byokOptions } from './byok-models'
@@ -16,10 +16,15 @@ export const NewAgentOptionsOutput = z.object({
 	templates: z.array(
 		z.object({
 			id: z.string(),
+			kind: z.enum(TEMPLATE_KINDS).default('agent'),
 			title: z.string(),
 			description: z.string(),
 			category: z.string(),
 			modelId: z.string().nullable(),
+			recommendedModel: z.string().nullable().optional(),
+			toolsAllowlist: z.array(z.string()).optional(),
+			defaultMaxConcurrent: z.number().int().optional(),
+			suggestedSubagents: z.array(z.string()).optional(),
 		}),
 	),
 	models: z.array(
@@ -104,10 +109,17 @@ export const newAgentOptionsOp = defineOperation({
 		return {
 			templates: offeredTemplates(ctx.live).map((t) => ({
 				id: t.id,
+				kind: templateKindOf(t),
 				title: t.title,
 				description: t.description,
 				category: t.category,
 				modelId: t.definition.model?.id ?? null,
+				recommendedModel: t.recommendedModel ?? null,
+				...(t.toolsAllowlist ? { toolsAllowlist: [...t.toolsAllowlist] } : {}),
+				...(t.defaultMaxConcurrent !== undefined
+					? { defaultMaxConcurrent: t.defaultMaxConcurrent }
+					: {}),
+				...(t.suggestedSubagents ? { suggestedSubagents: [...t.suggestedSubagents] } : {}),
 			})),
 			models: models.map((m) => ({
 				id: m.id,
@@ -131,7 +143,9 @@ export const createAgentOp = defineOperation({
 	run: async (ctx, input) => {
 		const org = ctx.org
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
-		const template = offeredTemplates(ctx.live).find((t) => t.id === input.templateId)
+		const template = offeredTemplates(ctx.live, { kind: 'all' }).find(
+			(t) => t.id === input.templateId,
+		)
 		if (!template) throw new OperationError('BAD_REQUEST', 'That template is not offered.')
 		await ensureCatalogFresh(ctx)
 		const models = await offeredModels(ctx.db, 'chat')
