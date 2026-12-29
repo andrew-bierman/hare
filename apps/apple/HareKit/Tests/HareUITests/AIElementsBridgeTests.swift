@@ -26,15 +26,18 @@ struct AIElementsBridgeTests {
 	}
 
 	@MainActor
-	@Test func bridgeViewsInstantiateWithHareTheme() {
-		let part = UIPart.ToolPart(
-			name: "web_search",
-			toolCallId: "call_1",
-			state: "output-available",
-			input: .object(["query": .string("hare")]),
-			output: .object(["ok": .bool(true)]),
-			errorText: nil
-		)
+	@Test func bridgeViewsInstantiateWithHareTheme() throws {
+		let json: JSONValue = .object([
+			"type": .string("tool-web_search"),
+			"toolCallId": .string("call_1"),
+			"state": .string("output-available"),
+			"input": .object(["query": .string("hare")]),
+			"output": .object(["ok": .bool(true)]),
+		])
+		guard case .tool(let part) = UIPart(json) else {
+			Issue.record("Expected .tool part")
+			return
+		}
 		_ = HareAIToolCard(part: part, inputText: "{\"query\":\"hare\"}", outputText: "{\"ok\":true}")
 		_ = HareAIReasoningDisclosure(summary: "Checked docs", isStreaming: false, elapsedSeconds: 1.2)
 		_ = Text("Themed").hareAIElementsTheme()
