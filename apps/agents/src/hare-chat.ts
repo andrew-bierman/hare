@@ -29,7 +29,6 @@ import {
 	type Meter,
 	markupBps,
 	memberRoleForOrg,
-	notifyUser,
 	offeredModels,
 	getOrgProviderKey,
 	getOrgProviderKeyForRequest,
@@ -393,7 +392,12 @@ const DEFAULTS = AgentDefinitionV1.parse({
 	instructions: '',
 })
 
-type PostTurnErrorKind = 'compaction' | 'push' | 'hook'
+import {
+	deliverBoundedPush,
+	HarePostTurnErrorStore,
+	type PostTurnErrorKind,
+	type PushNotification,
+} from './hare-chat-post-turn'
 
 /** Per-session compaction control: explicit `compact()` calls run now; append-triggered auto-compaction defers. */
 interface CompactionControl {
@@ -402,16 +406,9 @@ interface CompactionControl {
 	background?: Promise<void>
 }
 
-interface PushNotification {
-	title: string
-	previewText: string | null
-	url: string
-}
-
 /** Compaction summary model calls are bounded so a stuck provider cannot hold a Durable Object open. */
 const COMPACTION_SUMMARY_TIMEOUT_MS = 25_000
 const POST_TURN_COMPACTION_TIMEOUT_MS = 30_000
-const POST_TURN_PUSH_TIMEOUT_MS = 10_000
 
 const LAST_STEP_NOTE =
 	'No more tools can run in this turn, so do not call one. Write your final reply now from the results above, in the format this conversation asks for. If something is still left to do, say what.'
@@ -512,7 +509,11 @@ export class HareChat extends VoiceThink<Env> {
 	})
 	#pendingEventsReady = false
 	#compactionControls = new WeakMap<ThinkSession, CompactionControl>()
-	#postTurnErrorsReady = false
+	/** DO SQLite store for post-turn background failures (`hare_post_turn_errors`). */
+	readonly #postTurnErrors = new HarePostTurnErrorStore({
+		sql: this.sql.bind(this),
+		broadcast: (message) => this.broadcast(message),
+	})
 	/** What tool search reaches this turn; replaced in beforeTurn before any tool runs. */
 	#reachable: Record<string, Tool> = {}
 	/** The last tool built under each name, so call_tool renders its output as that tool would. */
@@ -4133,53 +4134,18 @@ export class HareChat extends VoiceThink<Env> {
 		notification: PushNotification,
 		vapid: { publicKey?: string; privateKey?: string; subject?: string },
 	) {
-		const failures: unknown[] = []
-		const boundedFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-			const controller = new AbortController()
-			const timeoutError = new Error(
-				`Push notification timed out after ${POST_TURN_PUSH_TIMEOUT_MS}ms`,
-			)
-			let timer: ReturnType<typeof setTimeout> | undefined
-			const timeout = new Promise<never>((_, reject) => {
-				timer = setTimeout(() => {
-					controller.abort(timeoutError)
-					reject(timeoutError)
-				}, POST_TURN_PUSH_TIMEOUT_MS)
-			})
-			try {
-				const response = await Promise.race([
-					this.pushFetch(input, { ...init, signal: controller.signal }),
-					timeout,
-				])
-				if (!response.ok && response.status !== 404 && response.status !== 410) {
-					failures.push(new Error(`Push endpoint returned ${response.status}`))
-				}
-				return response
-			} catch (error) {
-				failures.push(error)
-				throw error
-			} finally {
-				if (timer !== undefined) clearTimeout(timer)
-			}
-		}
-		try {
-			const hareHosts = [this.env.HARE_WEB_ORIGIN, this.env.HARE_AGENTS_ORIGIN].filter(
-				(v): v is string => Boolean(v?.trim()),
-			)
-			await notifyUser({
-				db: createDb(this.env.DB),
-				userId: this.#identity().userId,
-				...notification,
-				vapidPublicKey: vapid.publicKey!,
-				vapidPrivateKey: vapid.privateKey!,
-				vapidSubject: vapid.subject!,
-				allowEndpoint: (endpoint) => mcpUrlProblem(endpoint, { hareHosts }) === null,
-				fetch: boundedFetch,
-			})
-		} catch (error) {
-			failures.push(error)
-		}
-		for (const failure of failures) this.#reportPostTurnFailure('push', failure)
+		const hareHosts = [this.env.HARE_WEB_ORIGIN, this.env.HARE_AGENTS_ORIGIN].filter(
+			(v): v is string => Boolean(v?.trim()),
+		)
+		await deliverBoundedPush({
+			db: this.env.DB,
+			userId: this.#identity().userId,
+			notification,
+			vapid,
+			hareHosts,
+			pushFetch: (input, init) => this.pushFetch(input, init),
+			onFailure: (failure) => this.#reportPostTurnFailure('push', failure),
+		})
 	}
 
 	/** Runs post-turn work on waitUntil so it never delays the reply or a following turn. */
@@ -4200,41 +4166,13 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** Logs and records a post-turn failure and tells connected clients, never throwing into the turn path. */
 	#reportPostTurnFailure(kind: PostTurnErrorKind, error: unknown) {
-		const message = error instanceof Error ? error.message : String(error)
-		if (kind === 'compaction') console.error('Session compaction failed', error)
-		else if (kind === 'push') console.error('Push notification failed', error)
-		else console.error('Post-turn hook failed', error)
-		const createdAt = Date.now()
-		try {
-			this.#ensurePostTurnErrorsTable()
-			this.sql`INSERT INTO hare_post_turn_errors (kind, message, created_at)
-				VALUES (${kind}, ${message}, ${createdAt})`
-		} catch (recordError) {
-			console.error('Post-turn failure could not be recorded', recordError)
-		}
-		try {
-			this.broadcast(JSON.stringify({ type: 'hare_post_turn_error', kind, message, createdAt }))
-		} catch (broadcastError) {
-			console.error('Post-turn failure could not be broadcast', broadcastError)
-		}
-	}
-
-	#ensurePostTurnErrorsTable() {
-		if (this.#postTurnErrorsReady) return
-		this.sql`CREATE TABLE IF NOT EXISTS hare_post_turn_errors (
-			id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, message TEXT NOT NULL,
-			created_at INTEGER NOT NULL)`
-		this.#postTurnErrorsReady = true
+		this.#postTurnErrors.report(kind, error)
 	}
 
 	/** Recent post-turn failures, newest first, so compaction/push errors are visible even with no client. */
 	@callable()
 	getPostTurnErrors(limit = 20) {
-		this.#ensurePostTurnErrorsTable()
-		const n = Math.min(Math.max(Math.trunc(Number(limit)) || 20, 1), 100)
-		return this.sql<{ kind: PostTurnErrorKind; message: string; createdAt: number }>`
-			SELECT kind, message, created_at AS createdAt FROM hare_post_turn_errors
-			ORDER BY id DESC LIMIT ${n}`
+		return this.#postTurnErrors.list(limit)
 	}
 
 	/** VAPID configuration from Worker env; no-op when unconfigured. */
