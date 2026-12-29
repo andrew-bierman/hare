@@ -96,6 +96,15 @@ struct AttachmentModelTests {
 		#expect(inlineType == "text/plain")
 		#expect(await transport.requests.count == requestCountBefore)
 	}
+
+	@Test func decodeDataURLRejectsMalformedInputsAndFormatSizeScales() {
+		#expect(AttachmentLimits.decodeDataURL("https://example.com/a.txt") == nil)
+		#expect(AttachmentLimits.decodeDataURL("data:text/plain,hello") == nil)
+		#expect(AttachmentLimits.decodeDataURL("data:text/plain;base64,not!valid!") == nil)
+		#expect(AttachmentLimits.formatSize(0) == "0 B")
+		#expect(AttachmentLimits.formatSize(512) == "512 B")
+		#expect(AttachmentLimits.formatSize(1024 * 1024) == "1.0 MB")
+	}
 }
 
 @MainActor
