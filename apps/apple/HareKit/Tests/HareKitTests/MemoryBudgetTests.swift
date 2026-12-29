@@ -36,7 +36,15 @@ struct MemoryBudgetTests {
 	@Test func fallsBackToDefaultBudgetWhenMaxIsNonPositiveOrNil() {
 		let nilMax = MemoryBudget.state(for: "hi", maxTokens: nil)
 		let zeroMax = MemoryBudget.state(for: "hi", maxTokens: 0)
+		let negativeMax = MemoryBudget.state(for: "hi", maxTokens: -50)
 		#expect(nilMax.maxTokens == MemoryBudget.defaultMaxTokens)
 		#expect(zeroMax.maxTokens == MemoryBudget.defaultMaxTokens)
+		#expect(negativeMax.maxTokens == MemoryBudget.defaultMaxTokens)
+
+		let exactFull = MemoryBudget.state(for: String(repeating: "a", count: 400), maxTokens: 100)
+		#expect(exactFull.percent == 100)
+		#expect(exactFull.ratio == 1)
+		#expect(exactFull.status == .near)
+		#expect(exactFull.overByTokens == 0)
 	}
 }
