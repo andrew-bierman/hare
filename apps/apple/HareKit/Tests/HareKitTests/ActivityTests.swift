@@ -126,4 +126,10 @@ struct ActivityFormatTests {
 		#expect(calendar.dateComponents([.year, .month, .day], from: date) == DateComponents(year: 2026, month: 12, day: 25))
 		#expect(ActivityFormat.day("soon", calendar: calendar) == nil)
 	}
+
+	@Test func zeroCountsAndCompactBoundariesFormatCleanly() {
+		#expect(ActivityFormat.compact(0, locale: us) == "0")
+		#expect(ActivityFormat.compact(1_000, locale: us) == "1K")
+		#expect(ActivityFormat.count(0, "run", locale: us) == "0 runs")
+	}
 }
