@@ -393,7 +393,7 @@ function VaultedToolOutputDialog({
 					searchDraft={searchDraft}
 					activeQuery={activeQuery}
 					canGoBack={history.length > 1}
-					copied={copied}
+					copied={copied === true}
 					onSearchDraftChange={setSearchDraft}
 					onSearchSubmit={handleSearchSubmit}
 					onClearSearch={handleClearSearch}
