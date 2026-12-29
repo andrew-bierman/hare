@@ -3,7 +3,7 @@
 	"description": "Maps every route in apps/web/src/routes to its native SwiftUI view(s) in apps/apple, a per-route web/native section inventory, or an explicit allowlist entry. Checked in CI by scripts/check-apple-parity.ts.",
 	"mappings": {
 		"_app/account.tsx": {
-			"nativeViews": ["apps/apple/Hare/OrgViews.swift"],
+			"nativeViews": ["apps/apple/Hare/AccountView.swift"],
 			"notes": "AccountView",
 			"sections": {
 				"web": ["Account settings", "Linked sign-in methods"],
@@ -56,7 +56,7 @@
 			}
 		},
 		"_app/members.tsx": {
-			"nativeViews": ["apps/apple/Hare/OrgViews.swift"],
+			"nativeViews": ["apps/apple/Hare/MembersView.swift"],
 			"notes": "MembersView",
 			"sections": {
 				"web": ["Members", "Pending invites"],
@@ -93,7 +93,7 @@
 			}
 		},
 		"_app/usage.tsx": {
-			"nativeViews": ["apps/apple/Hare/OrgViews.swift", "apps/apple/Hare/HomeView.swift"],
+			"nativeViews": ["apps/apple/Hare/UsageView.swift", "apps/apple/Hare/HomeView.swift"],
 			"notes": "UsageView + HomeView inline Spend summary",
 			"sections": {
 				"web": [
