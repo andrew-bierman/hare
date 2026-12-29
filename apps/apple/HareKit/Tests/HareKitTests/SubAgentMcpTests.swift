@@ -299,4 +299,16 @@ struct SubAgentMcpTests {
 		#expect(session.hasUnfinishedSubAgentMcpServers)
 		task.cancel()
 	}
+
+	@Test func allReadySubAgentsReportZeroActionNeeded() throws {
+		let decoded = try ChatSession.decode(
+			SubAgentMcpStatus.self,
+			from: subAgent("sub-1", "Researcher", [
+				mcpStatus("github", state: "ready"),
+				mcpStatus("linear", state: "ready"),
+			])
+		)
+		#expect(decoded.serversNeedingAction.isEmpty)
+		#expect(decoded.servers.allSatisfy { !$0.needsAction })
+	}
 }
