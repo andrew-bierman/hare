@@ -209,19 +209,18 @@ struct MessageRow: View {
 	private var isUser: Bool { message.role == .user }
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 8) {
+		VStack(alignment: .leading, spacing: HareSpacing.sm) {
 			bubble
 			if let failure {
-				VStack(alignment: .leading, spacing: 8) {
-					Label(failure, systemImage: "exclamationmark.triangle")
-						.foregroundStyle(.red)
+				VStack(alignment: .leading, spacing: HareSpacing.sm) {
+					HareInlineErrorView(failure)
 					if let retry {
 						Button("Retry", systemImage: "arrow.clockwise", action: retry.run)
 							.buttonStyle(.borderless)
 							.disabled(!retry.isEnabled)
 					}
 				}
-				.font(.callout)
+				.font(HareTypography.callout)
 				.frame(maxWidth: .infinity, alignment: .leading)
 			}
 		}
@@ -233,20 +232,20 @@ struct MessageRow: View {
 				HStack {
 					Spacer(minLength: 48)
 					messageContent
-						.padding(12)
+						.padding(HareSpacing.md)
 						.background(
-							Color.accentColor.opacity(0.14),
-							in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+							HareColors.accent.opacity(0.14),
+							in: RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
 						)
 						.overlay(
-							RoundedRectangle(cornerRadius: 16, style: .continuous)
-								.strokeBorder(Color.accentColor.opacity(0.22))
+							RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
+								.strokeBorder(HareColors.accent.opacity(0.22))
 						)
 				}
 			} else {
 				messageContent
 					.frame(maxWidth: .infinity, alignment: .leading)
-					.padding(.vertical, 4)
+					.padding(.vertical, HareSpacing.xs)
 					.contentShape(Rectangle())
 			}
 		}
