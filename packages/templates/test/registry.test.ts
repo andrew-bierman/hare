@@ -5,6 +5,7 @@ import fixture from '../../kit/test/fixtures/workers-ai-models.json'
 import {
 	agentTemplates,
 	assistantTemplate,
+	browserAgentTemplate,
 	coderTemplate,
 	geminiDocsTemplate,
 	getTemplate,
@@ -53,6 +54,7 @@ describe('template registry', () => {
 		expect(getTemplate('gemini-docs')).toBe(geminiDocsTemplate)
 		expect(getTemplate('voice-assistant')).toBe(voiceAssistantTemplate)
 		expect(getTemplate('coder')).toBe(coderTemplate)
+		expect(getTemplate('browser-agent')).toBe(browserAgentTemplate)
 		expect(getTemplate('worker')).toBe(workerTemplate)
 		expect(getTemplate('does-not-exist')).toBeUndefined()
 	})
@@ -307,6 +309,27 @@ describe('template registry', () => {
 		expect(noCode).not.toContain(coderTemplate)
 		expect(noCode).toContain(notesTemplate)
 		expect(offeredTemplates(liveCapabilities({ workspace: false }))).not.toContain(coderTemplate)
+	})
+
+	it('ships browser-agent with the browser, told to read pages without screenshots', () => {
+		expect(templateKindOf(browserAgentTemplate)).toBe('agent')
+		const browserAgent = resolve(browserAgentTemplate)
+		expect(browserAgent.tools).toMatchObject({
+			browser: true,
+			codeExecution: false,
+			workspace: false,
+			webSearch: false,
+			webFetch: false,
+			reminders: false,
+			approval: { browser: 'ask' },
+		})
+		expect(browserAgent.instructions).toContain('Runtime.evaluate')
+		expect(browserAgent.instructions).toContain('Screenshots are not available')
+
+		expect(offeredTemplates()).toContain(browserAgentTemplate)
+		const noBrowser = offeredTemplates(liveCapabilities({ browser: false }))
+		expect(noBrowser).not.toContain(browserAgentTemplate)
+		expect(noBrowser).toContain(webResearcherTemplate)
 	})
 
 	it('ships gemini-docs with the Gemini API docs MCP server connected', () => {
