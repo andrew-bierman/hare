@@ -75,7 +75,7 @@ struct ChatComposer: View {
 					}
 				} label: {
 					Image(systemName: "plus.circle.fill")
-						.font(.title2)
+						.font(HareTypography.title2)
 						.foregroundStyle(canAttachMore ? Color.secondary : Color.secondary.opacity(0.35))
 						.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
 				}
@@ -83,6 +83,7 @@ struct ChatComposer: View {
 				.fixedSize()
 				.disabled(!canAttachMore)
 				.accessibilityLabel("Attach")
+				.accessibilityHint("Attach photos or files")
 				.help("Attach photos or files")
 
 				TextField("Message", text: $session.draft, axis: .vertical)
@@ -90,7 +91,7 @@ struct ChatComposer: View {
 					.textFieldStyle(.plain)
 					.focused($isFocused)
 					.padding(.vertical, HareSpacing.xs)
-					.padding(.leading, 2)
+					.padding(.leading, HareSpacing.xxs)
 					.onSubmit(submit)
 					.onKeyPress(keys: [.return], phases: .down) { press in
 						if press.modifiers.contains(.shift) {
@@ -139,7 +140,7 @@ struct ChatComposer: View {
 						Task { await session.stop() }
 					} label: {
 						Image(systemName: "stop.circle.fill")
-							.font(.title2)
+							.font(HareTypography.title2)
 							.foregroundStyle(.red)
 							.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
 					}
@@ -147,17 +148,19 @@ struct ChatComposer: View {
 					.keyboardShortcut(.escape, modifiers: [])
 					.disabled(session.status != .connected)
 					.accessibilityLabel("Stop")
+					.accessibilityHint("Stops the active reply")
 					.help("Stop generating")
 
 					if canSend {
 						Button(action: steer) {
 							Image(systemName: "arrow.turn.down.right.circle.fill")
-								.font(.title2)
+								.font(HareTypography.title2)
 								.foregroundStyle(HareColors.accent)
 								.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
 						}
 						.buttonStyle(.plain)
 						.accessibilityLabel("Steer")
+						.accessibilityHint("Stops the active reply and sends this message immediately")
 						.help("Steer active reply with this message")
 					}
 				}
@@ -170,7 +173,7 @@ struct ChatComposer: View {
 							.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
 					} else {
 						Image(systemName: "arrow.up.circle.fill")
-							.font(.title2)
+							.font(HareTypography.title2)
 							.foregroundStyle(canSend ? HareColors.accent : Color.secondary.opacity(0.4))
 							.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
 					}
@@ -183,6 +186,7 @@ struct ChatComposer: View {
 						? "Uploading"
 						: (session.isBusy ? "Queue message" : "Send")
 				)
+				.accessibilityHint(session.isBusy ? "Queues message behind the active reply" : "Sends message")
 				.help(session.isBusy ? "Queue message" : "Send message")
 			}
 		}
