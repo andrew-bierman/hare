@@ -76,53 +76,8 @@ struct WorkflowsSheet: View {
 								.foregroundStyle(.secondary)
 						} else {
 							ForEach(filteredWorkflows) { workflow in
-								DisclosureGroup {
-									if workflow.steps.isEmpty {
-										Text("No steps configured.")
-											.font(HareTypography.caption)
-											.foregroundStyle(.secondary)
-									} else {
-										ForEach(Array(workflow.steps.enumerated()), id: \.element.id) { index, step in
-											VStack(alignment: .leading, spacing: HareSpacing.xs) {
-												HStack(spacing: HareSpacing.xs) {
-													Text("\(index + 1). \(step.id)")
-														.font(HareTypography.subheadline.weight(.medium))
-													HareBadge(step.type, tone: .neutral)
-													Spacer(minLength: HareSpacing.xs)
-													if let next = step.next {
-														Text("→ \(next)")
-															.font(HareTypography.caption)
-															.foregroundStyle(.secondary)
-													}
-												}
-												if let prompt = step.prompt {
-													Text(prompt)
-														.font(HareTypography.caption)
-														.foregroundStyle(.secondary)
-														.lineLimit(2)
-												}
-											}
-											.padding(.vertical, HareSpacing.xxs)
-										}
-									}
-								} label: {
-									HStack(spacing: HareSpacing.sm) {
-										VStack(alignment: .leading, spacing: HareSpacing.xxs) {
-											Text(workflow.name)
-												.font(HareTypography.body.weight(.medium))
-											if let description = workflow.description {
-												Text(description)
-													.font(HareTypography.caption)
-													.foregroundStyle(.secondary)
-													.lineLimit(2)
-											}
-										}
-										Spacer(minLength: HareSpacing.sm)
-										Text(workflow.stepCount == 1 ? "1 step" : "\(workflow.stepCount) steps")
-											.font(HareTypography.caption)
-											.foregroundStyle(.secondary)
-									}
-								}
+								WorkflowOptionRow(workflow: workflow)
+									.equatable()
 							}
 						}
 					} header: {
@@ -201,9 +156,7 @@ struct WorkflowsSheet: View {
 			}
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Done", systemImage: "xmark") { dismiss() }
-						.labelStyle(.iconOnly)
-						.accessibilityLabel("Done")
+					HareDismissButton { dismiss() }
 				}
 				ToolbarItemGroup(placement: .primaryAction) {
 					Button("Refresh", systemImage: "arrow.clockwise") {
@@ -229,6 +182,7 @@ struct WorkflowsSheet: View {
 					path.append(started.runId)
 				}
 			}
+			.hareSensoryFeedback(.selection, trigger: runStatusFilter)
 			.hareSensoryFeedback(.error, trigger: loadError)
 			.task {
 				workflows = initialWorkflows
@@ -283,6 +237,64 @@ struct WorkflowsSheet: View {
 			runs[index] = summary
 		} else {
 			runs.insert(summary, at: 0)
+		}
+	}
+}
+
+private struct WorkflowOptionRow: View, Equatable {
+	let workflow: AgentWorkflowOption
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.workflow == rhs.workflow
+	}
+
+	var body: some View {
+		DisclosureGroup {
+			if workflow.steps.isEmpty {
+				Text("No steps configured.")
+					.font(HareTypography.caption)
+					.foregroundStyle(.secondary)
+			} else {
+				ForEach(Array(workflow.steps.enumerated()), id: \.element.id) { index, step in
+					VStack(alignment: .leading, spacing: HareSpacing.xs) {
+						HStack(spacing: HareSpacing.xs) {
+							Text("\(index + 1). \(step.id)")
+								.font(HareTypography.subheadline.weight(.medium))
+							HareBadge(step.type, tone: .neutral)
+							Spacer(minLength: HareSpacing.xs)
+							if let next = step.next {
+								Text("→ \(next)")
+									.font(HareTypography.caption)
+									.foregroundStyle(.secondary)
+							}
+						}
+						if let prompt = step.prompt {
+							Text(prompt)
+								.font(HareTypography.caption)
+								.foregroundStyle(.secondary)
+								.lineLimit(2)
+						}
+					}
+					.padding(.vertical, HareSpacing.xxs)
+				}
+			}
+		} label: {
+			HStack(spacing: HareSpacing.sm) {
+				VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+					Text(workflow.name)
+						.font(HareTypography.body.weight(.medium))
+					if let description = workflow.description {
+						Text(description)
+							.font(HareTypography.caption)
+							.foregroundStyle(.secondary)
+							.lineLimit(2)
+					}
+				}
+				Spacer(minLength: HareSpacing.sm)
+				Text(workflow.stepCount == 1 ? "1 step" : "\(workflow.stepCount) steps")
+					.font(HareTypography.caption)
+					.foregroundStyle(.secondary)
+			}
 		}
 	}
 }
