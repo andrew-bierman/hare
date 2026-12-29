@@ -5,13 +5,15 @@ import SwiftUI
 #if !os(watchOS) && !os(tvOS)
 /// Maps `HareUI` design tokens onto `AIElementsSwift`'s theme environment.
 public enum HareAIElementsTheme {
-	public static let standard = AIElementsTheme(
-		surface: HareColors.secondaryBackground,
-		border: HareColors.secondaryLabel.opacity(0.16),
-		accent: HareColors.accent,
-		muted: HareColors.secondaryLabel,
-		glassCornerRadius: HareRadius.lg
-	)
+	public static var standard: AIElementsTheme {
+		AIElementsTheme(
+			surface: HareColors.secondaryBackground,
+			border: HareColors.secondaryLabel.opacity(0.16),
+			accent: HareColors.accent,
+			muted: HareColors.secondaryLabel,
+			glassCornerRadius: HareRadius.lg
+		)
+	}
 }
 
 public extension View {
