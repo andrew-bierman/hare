@@ -21,12 +21,12 @@
 						{
 							"value": "@cf/google/gemma-4-26b-a4b-it",
 							"label": "Gemma 4 26B",
-							"detail": "$0.50 in · $1.20 out per M tokens"
+							"detail": "$0.50 in · $1.20 out per M tokens · 128K context"
 						},
 						{
 							"value": "@cf/meta/llama-4-scout-17b-16e-instruct",
 							"label": "llama-4-scout-17b-16e-instruct",
-							"detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens"
+							"detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens · 200K context"
 						},
 						{
 							"value": "anthropic/claude-opus-5-6",
@@ -233,12 +233,12 @@
 						{
 							"value": "@cf/google/gemma-4-26b-a4b-it",
 							"label": "Gemma 4 26B",
-							"detail": "$0.50 in · $1.20 out per M tokens"
+							"detail": "$0.50 in · $1.20 out per M tokens · 128K context"
 						},
 						{
 							"value": "@cf/meta/llama-4-scout-17b-16e-instruct",
 							"label": "llama-4-scout-17b-16e-instruct",
-							"detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens"
+							"detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens · 200K context"
 						},
 						{
 							"value": "anthropic/claude-opus-5-6",
@@ -388,7 +388,7 @@
 				"type": "Stepper",
 				"props": {
 					"label": "Temperature",
-					"hint": null,
+					"hint": "0–1 for Anthropic, 0–2 for other providers.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/model/sampling/temperature"
@@ -405,7 +405,7 @@
 				"type": "Stepper",
 				"props": {
 					"label": "Top P",
-					"hint": null,
+					"hint": "Nucleus sampling (0–1). Anthropic disallows setting both temperature and top P.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/model/sampling/topP"
@@ -421,7 +421,7 @@
 				"type": "Stepper",
 				"props": {
 					"label": "Max output tokens",
-					"hint": null,
+					"hint": "Maximum tokens per reply (capped by the selected model).",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/model/sampling/maxOutputTokens"
@@ -438,7 +438,7 @@
 				"type": "Stepper",
 				"props": {
 					"label": "Presence penalty",
-					"hint": null,
+					"hint": "Penalizes repeated topics (-2 to 2). Ignored on Anthropic.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/model/sampling/presencePenalty"
@@ -454,7 +454,7 @@
 				"type": "Stepper",
 				"props": {
 					"label": "Frequency penalty",
-					"hint": null,
+					"hint": "Penalizes repeated tokens (-2 to 2). Ignored on Anthropic.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/model/sampling/frequencyPenalty"
@@ -470,7 +470,7 @@
 				"type": "Stepper",
 				"props": {
 					"label": "Seed",
-					"hint": null,
+					"hint": "Deterministic sampling seed (0–2,147,483,647). Ignored on Anthropic.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/model/sampling/seed"
@@ -1381,7 +1381,8 @@
 							"kind": "choice",
 							"options": ["wait", "background"]
 						}
-					]
+					],
+					"supportsMilestones": true
 				}
 			},
 			"subAgents.workers": {
@@ -1431,7 +1432,8 @@
 							"label": "Max concurrent",
 							"kind": "text"
 						}
-					]
+					],
+					"supportsToolsAllowlist": true
 				}
 			},
 			"subAgents.maxConcurrent": {

@@ -254,17 +254,38 @@ public struct DecideWorkflowApprovalRequest: Codable, Hashable, Sendable {
 }
 
 /// Summary of a saved workflow parsed from an agent's definition (`definition.workflows`).
+public struct AgentWorkflowStepSummary: Hashable, Sendable, Identifiable {
+	public let id: String
+	public let type: String
+	public let prompt: String?
+	public let next: String?
+
+	public init(id: String, type: String, prompt: String? = nil, next: String? = nil) {
+		self.id = id
+		self.type = type
+		self.prompt = prompt
+		self.next = next
+	}
+}
+
 public struct AgentWorkflowOption: Hashable, Sendable, Identifiable {
 	public let name: String
 	public let description: String?
 	public let stepCount: Int
+	public let steps: [AgentWorkflowStepSummary]
 
 	public var id: String { name }
 
-	public init(name: String, description: String? = nil, stepCount: Int = 0) {
+	public init(
+		name: String,
+		description: String? = nil,
+		stepCount: Int = 0,
+		steps: [AgentWorkflowStepSummary] = []
+	) {
 		self.name = name
 		self.description = description
 		self.stepCount = stepCount
+		self.steps = steps
 	}
 
 	/// Extracts saved workflow summaries from a raw agent definition JSON value.
@@ -275,11 +296,22 @@ public struct AgentWorkflowOption: Hashable, Sendable, Identifiable {
 				!name.isEmpty
 			else { return nil }
 			let description = item["description"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
-			let stepCount = item["steps"]?.array?.count ?? 0
+			let rawSteps = item["steps"]?.array ?? []
+			let steps: [AgentWorkflowStepSummary] = rawSteps.compactMap { step in
+				guard let id = step["id"]?.string, let type = step["type"]?.string else { return nil }
+				let prompt = step["prompt"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+				let next = step["next"]?.string
+				return AgentWorkflowStepSummary(
+					id: id,
+					type: type,
+					prompt: prompt?.isEmpty == false ? prompt : nil,
+					next: next)
+			}
 			return AgentWorkflowOption(
 				name: name,
 				description: description?.isEmpty == false ? description : nil,
-				stepCount: stepCount)
+				stepCount: rawSteps.count,
+				steps: steps)
 		}
 	}
 }

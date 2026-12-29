@@ -81,6 +81,13 @@ function formatUsd(microUsd: number): string {
 	return `$${(microUsd / 1_000_000).toFixed(2)}`
 }
 
+function contextText(tokens: number | null): string | null {
+	if (!tokens) return null
+	return tokens >= 1_000_000
+		? `${Number((tokens / 1_000_000).toFixed(1))}M context`
+		: `${Math.round(tokens / 1000)}K context`
+}
+
 function formatPrice(kind: CatalogKind, price: Record<string, number>): string | null {
 	const entries = Object.entries(price)
 	if (entries.length === 0) return null
@@ -268,12 +275,13 @@ function buildFieldElement(options: {
 		const models = kind === 'live' ? [] : catalog[kind]
 		const pickerOptions: PickerOption[] = models.map((m) => {
 			const price = formatPrice(kind, m.price)
+			const context = kind === 'chat' ? contextText(m.contextWindow) : null
 			// A custom provider model is priced by the gateway account's own pricing rules, not
 			// by a public catalog: say so next to the price the agent is actually charged.
 			const detail =
 				kind === 'chat' && isCustomProviderModelId(m.id)
-					? [price, 'AI Gateway custom provider'].filter(Boolean).join(' · ')
-					: price
+					? [price, context, 'AI Gateway custom provider'].filter(Boolean).join(' · ')
+					: [price, context].filter(Boolean).join(' · ')
 			return { value: m.id, label: m.label, detail: detail || null }
 		})
 		const byok = unlistedByokModels({ kind, models, activeByokProviders })
@@ -486,6 +494,8 @@ function buildFieldElement(options: {
 				...baseProps,
 				maxItems: typeof node.maxItems === 'number' ? node.maxItems : null,
 				itemFields,
+				...(field.path === 'subAgents.agents' ? { supportsMilestones: true } : {}),
+				...(field.path === 'subAgents.workers' ? { supportsToolsAllowlist: true } : {}),
 			},
 		}
 	}

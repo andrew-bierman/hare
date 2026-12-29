@@ -309,12 +309,12 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "label": "Fallback model",
         "options": [
           {
-            "detail": "$0.50 in · $1.20 out per M tokens",
+            "detail": "$0.50 in · $1.20 out per M tokens · 128K context",
             "label": "Gemma 4 26B",
             "value": "@cf/google/gemma-4-26b-a4b-it",
           },
           {
-            "detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens",
+            "detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens · 200K context",
             "label": "llama-4-scout-17b-16e-instruct",
             "value": "@cf/meta/llama-4-scout-17b-16e-instruct",
           },
@@ -432,12 +432,12 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "label": "Chat model",
         "options": [
           {
-            "detail": "$0.50 in · $1.20 out per M tokens",
+            "detail": "$0.50 in · $1.20 out per M tokens · 128K context",
             "label": "Gemma 4 26B",
             "value": "@cf/google/gemma-4-26b-a4b-it",
           },
           {
-            "detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens",
+            "detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens · 200K context",
             "label": "llama-4-scout-17b-16e-instruct",
             "value": "@cf/meta/llama-4-scout-17b-16e-instruct",
           },
@@ -651,7 +651,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "model.sampling.frequencyPenalty": {
       "props": {
         "disabled": false,
-        "hint": null,
+        "hint": "Penalizes repeated tokens (-2 to 2). Ignored on Anthropic.",
         "integer": false,
         "label": "Frequency penalty",
         "max": 2,
@@ -667,7 +667,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "model.sampling.maxOutputTokens": {
       "props": {
         "disabled": false,
-        "hint": null,
+        "hint": "Maximum tokens per reply (capped by the selected model).",
         "integer": true,
         "label": "Max output tokens",
         "max": 128000,
@@ -684,7 +684,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "model.sampling.presencePenalty": {
       "props": {
         "disabled": false,
-        "hint": null,
+        "hint": "Penalizes repeated topics (-2 to 2). Ignored on Anthropic.",
         "integer": false,
         "label": "Presence penalty",
         "max": 2,
@@ -700,7 +700,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "model.sampling.seed": {
       "props": {
         "disabled": false,
-        "hint": null,
+        "hint": "Deterministic sampling seed (0–2,147,483,647). Ignored on Anthropic.",
         "integer": true,
         "label": "Seed",
         "max": 2147483647,
@@ -731,7 +731,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "model.sampling.temperature": {
       "props": {
         "disabled": false,
-        "hint": null,
+        "hint": "0–1 for Anthropic, 0–2 for other providers.",
         "integer": false,
         "label": "Temperature",
         "max": 2,
@@ -748,7 +748,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "model.sampling.topP": {
       "props": {
         "disabled": false,
-        "hint": null,
+        "hint": "Nucleus sampling (0–1). Anthropic disallows setting both temperature and top P.",
         "integer": false,
         "label": "Top P",
         "max": 1,
@@ -1384,6 +1384,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         ],
         "label": "Sub-agents",
         "maxItems": 20,
+        "supportsMilestones": true,
         "value": {
           "$bindState": "/definition/subAgents/agents",
         },
@@ -1517,6 +1518,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         ],
         "label": "Inline workers",
         "maxItems": 20,
+        "supportsToolsAllowlist": true,
         "value": {
           "$bindState": "/definition/subAgents/workers",
         },
