@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// The active agent whose `/slug` skills the composer should autocomplete.
@@ -27,7 +28,7 @@ struct SkillAutocompleteMenu: View {
 	var body: some View {
 		ScrollViewReader { proxy in
 			ScrollView {
-				VStack(alignment: .leading, spacing: 2) {
+				VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 					ForEach(Array(skills.enumerated()), id: \.element.id) { index, skill in
 						Button {
 							onSelect(skill)
@@ -38,11 +39,12 @@ struct SkillAutocompleteMenu: View {
 						.id(skill.id)
 						.accessibilityLabel("\(skill.command), \(skill.title)")
 						.accessibilityValue(skill.description)
+						.accessibilityHint("Inserts \(skill.command) into the message")
 						.accessibilityAddTraits(index == activeIndex ? [.isSelected] : [])
 						.accessibilityIdentifier("skillSlashOption-\(skill.slug)")
 					}
 				}
-				.padding(4)
+				.padding(HareSpacing.xs)
 			}
 			.onChange(of: activeIndex) { _, index in
 				guard skills.indices.contains(index) else { return }
@@ -53,22 +55,22 @@ struct SkillAutocompleteMenu: View {
 		}
 		.frame(maxWidth: .infinity)
 		.frame(height: menuHeight)
-		.background(.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+		.background(.background, in: RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous))
 		.overlay(
-			RoundedRectangle(cornerRadius: 14, style: .continuous)
-				.strokeBorder(Color.secondary.opacity(0.2), lineWidth: 1)
+			RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
+				.strokeBorder(HareColors.separator.opacity(0.45), lineWidth: 1)
 		)
 		.accessibilityElement(children: .contain)
 		.accessibilityLabel("Saved skills")
 	}
 
 	private func row(_ skill: AgentSkill, isActive: Bool) -> some View {
-		VStack(alignment: .leading, spacing: 2) {
-			HStack(alignment: .firstTextBaseline, spacing: 8) {
+		VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+			HStack(alignment: .firstTextBaseline, spacing: HareSpacing.sm) {
 				Text(skill.command)
-					.font(.caption.monospaced().weight(.semibold))
+					.font(HareTypography.caption.monospaced().weight(.semibold))
 				Text(skill.title)
-					.font(.caption.weight(.medium))
+					.font(HareTypography.caption.weight(.medium))
 					.lineLimit(1)
 				Spacer(minLength: 0)
 			}
@@ -79,12 +81,12 @@ struct SkillAutocompleteMenu: View {
 					.lineLimit(1)
 			}
 		}
-		.padding(.horizontal, 8)
-		.padding(.vertical, 6)
+		.padding(.horizontal, HareSpacing.sm)
+		.padding(.vertical, HareSpacing.xs)
 		.frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
 		.background(
-			isActive ? Color.accentColor.opacity(0.15) : Color.clear,
-			in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+			isActive ? HareColors.accent.opacity(0.15) : Color.clear,
+			in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
 		)
 		.contentShape(Rectangle())
 	}

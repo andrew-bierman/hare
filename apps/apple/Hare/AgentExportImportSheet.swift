@@ -120,7 +120,7 @@ struct AgentExportImportSheet: View {
 						"\(export.droppedSubAgents) sub-agent link(s) were omitted because they belong to another organization.",
 						systemImage: "exclamationmark.triangle"
 					)
-					.font(.callout)
+					.font(HareTypography.callout)
 					.foregroundStyle(.orange)
 				}
 				if export.droppedWorkflowAgents > 0 {
@@ -128,7 +128,7 @@ struct AgentExportImportSheet: View {
 						"\(export.droppedWorkflowAgents) workflow step agent(s) were omitted because they belong to another organization.",
 						systemImage: "exclamationmark.triangle"
 					)
-					.font(.callout)
+					.font(HareTypography.callout)
 					.foregroundStyle(.orange)
 				}
 				if !exportJSON.isEmpty {
@@ -139,14 +139,16 @@ struct AgentExportImportSheet: View {
 						Pasteboard.copy(exportJSON)
 						copiedExport = true
 					}
+					.accessibilityHint("Copies the exported agent JSON to the clipboard")
 					.accessibilityIdentifier("copyAgentExport")
 					ShareLink(item: exportJSON) {
 						Label("Share JSON", systemImage: "square.and.arrow.up")
 					}
+					.accessibilityHint("Shares the exported agent JSON")
 					.accessibilityIdentifier("shareAgentExport")
 					DisclosureGroup("JSON") {
 						Text(exportJSON)
-							.font(.caption.monospaced())
+							.font(HareTypography.caption.monospaced())
 							.textSelection(.enabled)
 							.frame(maxWidth: .infinity, alignment: .leading)
 					}
@@ -173,7 +175,7 @@ struct AgentExportImportSheet: View {
 				prompt: Text("Paste exported agent JSON here"), axis: .vertical
 			)
 			.lineLimit(5...12)
-			.font(.caption.monospaced())
+			.font(HareTypography.caption.monospaced())
 			.autocorrectionDisabled()
 			#if os(iOS)
 				.textInputAutocapitalization(.never)
@@ -184,10 +186,12 @@ struct AgentExportImportSheet: View {
 				showsFileImporter = true
 			}
 			.disabled(isPreviewing || isImporting)
+			.accessibilityHint("Opens the file picker to select an exported agent JSON file")
 			Button("Preview Import", systemImage: "eye") {
 				Task { await requestPreview() }
 			}
 			.disabled(trimmedImportText.isEmpty || isPreviewing || isImporting)
+			.accessibilityHint("Validates the JSON and previews the agent before importing")
 			.accessibilityIdentifier("previewAgentImport")
 			if isPreviewing {
 				HareSkeletonPlaceholder {
@@ -228,11 +232,11 @@ struct AgentExportImportSheet: View {
 				}
 				if !preview.preview.mcpServers.isEmpty {
 					ForEach(preview.preview.mcpServers) { server in
-						VStack(alignment: .leading, spacing: 2) {
+						VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 							Text("MCP: \(server.name)")
-								.font(.subheadline)
+								.font(HareTypography.subheadline)
 							Text("\(server.url) (\(server.approval))")
-								.font(.caption)
+								.font(HareTypography.caption)
 								.foregroundStyle(.secondary)
 						}
 					}
@@ -240,7 +244,7 @@ struct AgentExportImportSheet: View {
 				ForEach(preview.notices.indices, id: \.self) { index in
 					let notice = preview.notices[index]
 					Label(notice.displayMessage, systemImage: "exclamationmark.triangle")
-						.font(.callout)
+						.font(HareTypography.callout)
 						.foregroundStyle(.orange)
 				}
 				if app.canManageAgents {
@@ -248,16 +252,18 @@ struct AgentExportImportSheet: View {
 						Task { await applyImport() }
 					}
 					.disabled(isImporting || previewInput == nil)
+					.accessibilityHint("Creates a new agent from this previewed definition")
 					.accessibilityIdentifier("confirmAgentImport")
 				} else {
 					Text("Only organization owners and admins can import agents.")
-						.font(.callout)
+						.font(HareTypography.callout)
 						.foregroundStyle(.secondary)
 				}
 				if isImporting {
-					HStack(spacing: 8) {
+					HStack(spacing: HareSpacing.sm) {
 						ProgressView()
 						Text("Importing…")
+							.font(HareTypography.callout)
 							.foregroundStyle(.secondary)
 					}
 				}
