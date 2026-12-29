@@ -14,7 +14,11 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { SETTINGS_LAYOUT } from '../packages/definition/src/settings-layout'
 import { buildSettingsSpec } from '../packages/definition/src/settings-spec'
-import { defaultDefinition, fakeCatalog, sent } from '../packages/definition/src/settings-spec.example'
+import {
+	defaultDefinition,
+	fakeCatalog,
+	sent,
+} from '../packages/definition/src/settings-spec.example'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const DEFAULT_ROUTES_DIR = 'apps/web/src/routes'
