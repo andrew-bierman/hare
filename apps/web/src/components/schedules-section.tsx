@@ -288,7 +288,6 @@ export function SchedulesEditor({
 										type="button"
 										size="sm"
 										variant="outline"
-										aria-label={`Edit ${schedule.name}`}
 										onClick={() => startEdit(schedule)}
 									>
 										Edit
@@ -297,7 +296,6 @@ export function SchedulesEditor({
 										type="button"
 										size="sm"
 										variant="outline"
-										aria-label={`${schedule.enabled ? 'Pause' : 'Resume'} ${schedule.name}`}
 										disabled={update.isPending}
 										onClick={() => update.mutate({ id: schedule.id, enabled: !schedule.enabled })}
 									>
