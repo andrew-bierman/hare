@@ -224,7 +224,7 @@ export const ChatMessage = memo(function ChatMessage({
 	const displayBlocks = useMemo(() => groupMessageParts(message), [message])
 
 	return (
-		<Message from={message.role}>
+		<Message from={message.role} data-message-id={message.id}>
 			<MessageContent>
 				{displayBlocks.map((block) => (
 					<ChatMessageBlock
