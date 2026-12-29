@@ -19,10 +19,8 @@ import {
 	TableRow,
 } from '@/components/ui/table'
 import { costSourceLabel, credentialLabel, ledgerEntryLabel } from '@/lib/ledger-labels'
-import { ledgerEntriesQuery } from '@/lib/usage'
+import { ledgerEntriesQuery, USAGE_LEDGER_PAGE_SIZE } from '@/lib/usage'
 import type { UsageSummaryData } from './usage-summary-section'
-
-export const USAGE_LEDGER_PAGE_SIZE = 25
 
 export type LedgerEntriesData = Awaited<
 	ReturnType<NonNullable<ReturnType<typeof ledgerEntriesQuery>['queryFn']>>

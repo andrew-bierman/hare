@@ -26,8 +26,11 @@ import {
 	filterConnectedApps,
 	summarizeConnectedApps,
 } from '@/lib/mcp-management'
+import { prefetchOnClient } from '@/lib/route-prefetch'
 
 export const Route = createFileRoute('/_app/connected-apps')({
+	loader: ({ context: { queryClient } }) =>
+		prefetchOnClient({ queryClient, query: connectedAppsQuery() }),
 	component: ConnectedAppsPage,
 })
 
