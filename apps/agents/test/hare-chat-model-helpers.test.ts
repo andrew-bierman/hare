@@ -34,14 +34,14 @@ describe('providerOptionsForLeg', () => {
 			openai: { parallelToolCalls: true, textVerbosity: null },
 			google: { thinkingBudget: null },
 		}
-		expect(providerOptionsForLeg('@cf/anthropic/claude-sonnet-4-5', opts)).toEqual({
+		expect(providerOptionsForLeg('anthropic/claude-sonnet-4-5', opts)).toEqual({
 			anthropic: { thinkingBudgetTokens: 4096 },
 		})
 		expect(providerOptionsForLeg('openai/gpt-4o', opts)).toEqual({
 			openai: { parallelToolCalls: true },
 		})
 		expect(providerOptionsForLeg('google/gemini-2.5-pro', opts)).toBeUndefined()
-		expect(providerOptionsForLeg('workers-ai/llama-3.3', opts)).toBeUndefined()
+		expect(providerOptionsForLeg('@cf/meta/llama-3.3', opts)).toBeUndefined()
 		expect(providerOptionsForLeg('openai/gpt-4o', undefined)).toBeUndefined()
 	})
 })
