@@ -1,3 +1,4 @@
+import HareUI
 import SwiftUI
 
 /// Native inline citation pill with a detail popover, matching AI Elements `InlineCitation`.
@@ -22,37 +23,28 @@ struct InlineCitationChip: View {
 		Button {
 			isPresented.toggle()
 		} label: {
-			HStack(spacing: 4) {
-				Image(systemName: "link")
-					.font(.caption2)
-				Text(hostLabel)
-					.font(.caption.weight(.medium))
-					.lineLimit(1)
-			}
-			.padding(.horizontal, 8)
-			.padding(.vertical, 3)
-			.background(.secondary.opacity(0.14), in: Capsule())
+			HareBadge(hostLabel, systemImage: "link", tone: .neutral)
 		}
 		.buttonStyle(.plain)
 		.accessibilityLabel("Citation: \(title ?? hostLabel)")
 		.popover(isPresented: $isPresented) {
-			VStack(alignment: .leading, spacing: 8) {
+			VStack(alignment: .leading, spacing: HareSpacing.sm) {
 				if let title, !title.isEmpty {
 					Text(title)
-						.font(.subheadline.weight(.medium))
+						.font(HareTypography.subheadline.weight(.medium))
 						.fixedSize(horizontal: false, vertical: true)
 				}
 				if let destination {
 					Link(destination.absoluteString, destination: destination)
-						.font(.caption)
+						.font(HareTypography.caption)
 						.lineLimit(2)
 				} else if let url {
 					Text(url)
-						.font(.caption)
-						.foregroundStyle(.secondary)
+						.font(HareTypography.caption)
+						.foregroundStyle(HareColors.secondaryLabel)
 				}
 			}
-			.padding(12)
+			.padding(HareSpacing.md)
 			.frame(minWidth: 220, maxWidth: 320, alignment: .leading)
 		}
 	}

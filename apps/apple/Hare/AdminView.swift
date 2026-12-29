@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Native Platform Admin view matching `apps/web/src/routes/_app/admin.tsx`.
@@ -15,8 +16,23 @@ struct AdminView: View {
 	var body: some View {
 		Group {
 			if isLoading && orgs.isEmpty {
-				ProgressView("Loading admin data…")
-					.frame(maxWidth: .infinity, maxHeight: .infinity)
+				Form {
+					Section("Organizations") {
+						ForEach(0..<4, id: \.self) { _ in
+							HareSkeletonPlaceholder {
+								VStack(alignment: .leading, spacing: HareSpacing.xs) {
+									Text("Organization Name")
+										.font(HareTypography.body)
+									Text("Balance and daily cap")
+										.font(HareTypography.caption)
+								}
+								.padding(.vertical, HareSpacing.xs)
+							}
+						}
+					}
+				}
+				.formStyle(.grouped)
+				.accessibilityLabel("Loading admin data")
 			} else if let loadError, orgs.isEmpty {
 				ContentUnavailableView {
 					Label("Couldn't Load Admin", systemImage: "shield.slash")
@@ -213,8 +229,7 @@ private struct GrantCreditsSheet: View {
 				}
 				if let errorMessage {
 					Section {
-						Label(errorMessage, systemImage: "exclamationmark.triangle")
-							.foregroundStyle(.red)
+						HareInlineErrorView(errorMessage)
 					}
 				}
 			}
@@ -281,8 +296,7 @@ private struct EditOrgCapsSheet: View {
 				}
 				if let errorMessage {
 					Section {
-						Label(errorMessage, systemImage: "exclamationmark.triangle")
-							.foregroundStyle(.red)
+						HareInlineErrorView(errorMessage)
 					}
 				}
 			}
