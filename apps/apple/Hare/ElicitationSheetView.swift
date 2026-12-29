@@ -380,29 +380,10 @@ private struct ElicitationDateField: View {
 	}
 
 	private static func format(_ date: Date, includesTime: Bool) -> String {
-		if includesTime {
-			let formatter = ISO8601DateFormatter()
-			formatter.formatOptions = [.withInternetDateTime]
-			formatter.timeZone = TimeZone(secondsFromGMT: 0)
-			return formatter.string(from: date)
-		}
-		let formatter = ISO8601DateFormatter()
-		formatter.formatOptions = [.withFullDate]
-		formatter.timeZone = TimeZone.current
-		return formatter.string(from: date)
+		includesTime ? HareISO8601.formatDateTime(date) : HareISO8601.formatFullDate(date)
 	}
 
 	private static func parse(_ raw: String, includesTime: Bool) -> Date? {
-		guard !raw.isEmpty else { return nil }
-		let formatter = ISO8601DateFormatter()
-		if includesTime {
-			formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-			if let d = formatter.date(from: raw) { return d }
-			formatter.formatOptions = [.withInternetDateTime]
-			return formatter.date(from: raw)
-		}
-		formatter.formatOptions = [.withFullDate]
-		formatter.timeZone = TimeZone.current
-		return formatter.date(from: raw)
+		includesTime ? HareISO8601.parseDateTime(raw) : HareISO8601.parseFullDate(raw)
 	}
 }

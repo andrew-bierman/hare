@@ -405,7 +405,7 @@ private struct LedgerEntryRow: View {
 		var parts: [String] = []
 		if let model = entry.model { parts.append(model) }
 		if let credential = entry.credential { parts.append(credential == "byok" ? "BYOK" : "Credits") }
-		parts.append(OrgDateFormatter.shortDate(fromEpochMs: entry.at))
+		parts.append(HareISO8601.shortDate(fromEpochMs: entry.at))
 		return parts.joined(separator: " · ")
 	}
 

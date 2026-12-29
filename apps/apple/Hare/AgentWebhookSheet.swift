@@ -220,10 +220,10 @@ struct AgentWebhookSheet: View {
 				}
 			}
 			if let received = webhook.lastReceivedAt {
-				LabeledContent("Last received", value: formatWebhookDate(received))
+				LabeledContent("Last received", value: HareISO8601.shortDate(fromISO: received))
 			}
 			if let updated = webhook.updatedAt {
-				LabeledContent("Updated", value: formatWebhookDate(updated))
+				LabeledContent("Updated", value: HareISO8601.shortDate(fromISO: updated))
 			}
 		} header: {
 			Text("Activity")
@@ -374,13 +374,4 @@ private func deliveryStatusTone(_ status: WebhookDelivery?) -> Color {
 	case .rejected: .red
 	case .unknown, nil: .secondary
 	}
-}
-
-private func formatWebhookDate(_ value: String) -> String {
-	let parser = ISO8601DateFormatter()
-	parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-	if let date = parser.date(from: value) ?? ISO8601DateFormatter().date(from: value) {
-		return date.formatted(date: .abbreviated, time: .shortened)
-	}
-	return value
 }
