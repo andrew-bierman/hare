@@ -42,6 +42,21 @@ struct TranscriptEntryTests {
 		#expect(entries("").isEmpty)
 		#expect(entries("   \n\n\t  ").isEmpty)
 	}
+
+	@Test func uiMessageTextFilePartsAndToolTitleSkipIrrelevantParts() {
+		let message = UIMessage(id: "m", role: .assistant, parts: [
+			["type": "step-start"],
+			["type": "text", "text": "First"],
+			["type": "tool-web_search", "toolCallId": "c1", "state": "output-available", "output": ["ok": true]],
+			["type": "file", "url": "https://hare.test/a.png", "mediaType": "image/png", "filename": "a.png"],
+			["type": "file", "url": "https://hare.test/missing-type.bin"],
+			["type": "text", "text": "Second"],
+		])
+		#expect(message.text == "First\n\nSecond")
+		#expect(message.fileParts.map(\.filename) == ["a.png"])
+		#expect(UIPart.toolTitle("tool_abc123_send_email") == "send email")
+		#expect(UIPart.toolTitle("web_search") == "web search")
+	}
 }
 
 @MainActor
