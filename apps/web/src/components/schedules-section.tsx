@@ -278,7 +278,7 @@ export function SchedulesEditor({
 								{schedule.workflow ? ` · workflow: ${schedule.workflow}` : ''}
 							</p>
 							{schedule.lastError && (
-								<p className="mt-1 break-words text-sm text-destructive">
+								<p role="alert" className="mt-1 break-words text-sm text-destructive">
 									Last run failed: {schedule.lastError}
 								</p>
 							)}

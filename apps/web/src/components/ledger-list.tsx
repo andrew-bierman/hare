@@ -25,9 +25,18 @@ export interface LedgerRow {
 }
 
 export function Money({ microUsd }: { microUsd: number | null }) {
-	if (microUsd === null) return <span className="text-muted-foreground">—</span>
+	if (microUsd === null) {
+		return (
+			<span className="text-muted-foreground" aria-label="Not applicable">
+				—
+			</span>
+		)
+	}
 	return (
-		<span title={`${microUsdToUsd(microUsd)} USD (${microUsd.toLocaleString('en-US')} µ$)`}>
+		<span
+			title={`${microUsdToUsd(microUsd)} USD (${microUsd.toLocaleString('en-US')} µ$)`}
+			aria-label={`${microUsdToUsd(microUsd)} USD`}
+		>
 			{formatMicroUsd(microUsd)} USD
 		</span>
 	)
