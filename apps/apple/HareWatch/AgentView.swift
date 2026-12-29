@@ -36,6 +36,7 @@ private struct AgentThread: View {
 	let session: ChatSession
 	@AppStorage(AIDataSharingConsent.acknowledgedKey) private var consentAcknowledged = false
 	@State private var showsConsent = false
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
 	/// The newest messages, whole: a reply cut to its last blocks would lose its beginning.
 	private static let shownMessages = 4
@@ -74,7 +75,7 @@ private struct AgentThread: View {
 			}
 			.onChange(of: landedReply) { old, new in
 				guard old != nil, let new, !new.isEmpty else { return }
-				withAnimation { proxy.scrollTo(new, anchor: .top) }
+				withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(new, anchor: .top) }
 			}
 		}
 		.sheet(isPresented: $showsConsent) {

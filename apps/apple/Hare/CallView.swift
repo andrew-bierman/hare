@@ -43,6 +43,7 @@ struct CallSheet: View {
 	let voice: VoiceSession
 	let agentName: String
 	@Environment(\.dismiss) private var dismiss
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var scrollPosition = ScrollPosition(idType: String.self)
 	/// Set once the measured width crosses the split threshold, so resizing does not update it every step.
 	@State private var measuredSplitLayout: Bool?
@@ -165,7 +166,7 @@ struct CallSheet: View {
 		}
 		.scrollPosition($scrollPosition)
 		.onChange(of: voice.transcript.count) { _, _ in
-			withAnimation(.easeOut(duration: 0.2)) {
+			withAnimation(HareMotion.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion)) {
 				scrollPosition.scrollTo(edge: .bottom)
 			}
 		}
