@@ -13,7 +13,7 @@ import {
 } from './fixtures'
 import { claimMember } from './seed'
 
-const SETUP_TEMPLATES = new Set(['Support', 'Voice Assistant', 'MCP Connector'])
+const SETUP_TEMPLATES = new Set(['Support', 'Voice Assistant', 'MCP Connector', 'Hare Guide'])
 
 test('every template creates an agent, and the dialog works on a phone', async ({
 	page,

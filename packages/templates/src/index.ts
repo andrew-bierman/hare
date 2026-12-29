@@ -5,6 +5,7 @@ export {
 	GEMINI_DOCS_MCP_URL,
 	geminiDocsTemplate,
 } from './gemini-docs/template'
+export { HARE_GUIDE_INSTRUCTIONS, hareGuideTemplate } from './hare-guide/template'
 export { MCP_CONNECTOR_INSTRUCTIONS, mcpConnectorTemplate } from './mcp-connector/template'
 export { NOTES_INSTRUCTIONS, notesTemplate } from './notes/template'
 export { PLANNER_INSTRUCTIONS, plannerTemplate } from './planner/template'
