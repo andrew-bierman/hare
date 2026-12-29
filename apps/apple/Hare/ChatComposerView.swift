@@ -4,6 +4,12 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+private struct PreparedAttachment: Sendable {
+	let filename: String
+	let mediaType: String?
+	let data: Data
+}
+
 struct ChatComposer: View {
 	@Bindable var session: ChatSession
 	let aiConsentAcknowledged: Bool
@@ -15,6 +21,7 @@ struct ChatComposer: View {
 	@State private var showsFileImporter = false
 	@State private var selectedPhotos: [PhotosPickerItem] = []
 	@State private var attachmentError: String?
+	@State private var isImportingAttachments = false
 	@State private var isDropTargeted = false
 	@State private var sendTrigger = 0
 	@State private var stopTrigger = 0
@@ -35,7 +42,7 @@ struct ChatComposer: View {
 	}
 
 	private var canAttachMore: Bool {
-		aiConsentAcknowledged && !session.isUploadingAttachments && remainingAttachmentSlots > 0
+		aiConsentAcknowledged && !session.isUploadingAttachments && !isImportingAttachments && remainingAttachmentSlots > 0
 	}
 
 	private var activeSlashIndex: Int {
@@ -63,6 +70,7 @@ struct ChatComposer: View {
 					disabled: session.isUploadingAttachments,
 					onRemove: { session.removePendingAttachment(id: $0) }
 				)
+				.equatable()
 			}
 
 			HStack(alignment: .bottom, spacing: HareSpacing.sm) {
@@ -74,10 +82,16 @@ struct ChatComposer: View {
 						showsFileImporter = true
 					}
 				} label: {
-					Image(systemName: "plus.circle.fill")
-						.font(HareTypography.title2)
-						.foregroundStyle(canAttachMore ? Color.secondary : Color.secondary.opacity(0.35))
-						.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
+					if isImportingAttachments {
+						ProgressView()
+							.controlSize(.small)
+							.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
+					} else {
+						Image(systemName: "plus.circle.fill")
+							.font(HareTypography.title2)
+							.foregroundStyle(canAttachMore ? Color.secondary : Color.secondary.opacity(0.35))
+							.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
+					}
 				}
 				.menuStyle(.borderlessButton)
 				.fixedSize()
@@ -134,60 +148,64 @@ struct ChatComposer: View {
 						}
 					}
 
-				if session.isBusy {
-					Button {
-						stopTrigger += 1
-						Task { await session.stop() }
-					} label: {
-						Image(systemName: "stop.circle.fill")
-							.font(HareTypography.title2)
-							.foregroundStyle(.red)
-							.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
-					}
-					.buttonStyle(.plain)
-					.keyboardShortcut(.escape, modifiers: [])
-					.disabled(session.status != .connected)
-					.accessibilityLabel("Stop")
-					.accessibilityHint("Stops the active reply")
-					.help("Stop generating")
+				HareGlassContainer(spacing: HareSpacing.xs) {
+					HStack(spacing: HareSpacing.xs) {
+						if session.isBusy {
+							Button {
+								stopTrigger += 1
+								Task { await session.stop() }
+							} label: {
+								Image(systemName: "stop.circle.fill")
+									.font(HareTypography.title2)
+									.foregroundStyle(.red)
+									.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
+							}
+							.buttonStyle(.plain)
+							.keyboardShortcut(.escape, modifiers: [])
+							.disabled(session.status != .connected)
+							.accessibilityLabel("Stop")
+							.accessibilityHint("Stops the active reply")
+							.help("Stop generating")
 
-					if canSend {
-						Button(action: steer) {
-							Image(systemName: "arrow.turn.down.right.circle.fill")
-								.font(HareTypography.title2)
-								.foregroundStyle(HareColors.accent)
-								.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
+							if canSend {
+								Button(action: steer) {
+									Image(systemName: "arrow.turn.down.right.circle.fill")
+										.font(HareTypography.title2)
+										.foregroundStyle(HareColors.accent)
+										.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
+								}
+								.buttonStyle(.plain)
+								.accessibilityLabel("Steer")
+								.accessibilityHint("Stops the active reply and sends this message immediately")
+								.help("Steer active reply with this message")
+							}
+						}
+
+						// Sending while a reply runs queues the message.
+						Button(action: send) {
+							if session.isUploadingAttachments {
+								ProgressView()
+									.controlSize(.small)
+									.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
+							} else {
+								Image(systemName: "arrow.up.circle.fill")
+									.font(HareTypography.title2)
+									.foregroundStyle(canSend ? HareColors.accent : Color.secondary.opacity(0.4))
+									.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
+							}
 						}
 						.buttonStyle(.plain)
-						.accessibilityLabel("Steer")
-						.accessibilityHint("Stops the active reply and sends this message immediately")
-						.help("Steer active reply with this message")
+						.keyboardShortcut(.return, modifiers: .command)
+						.disabled(!canSend)
+						.accessibilityLabel(
+							session.isUploadingAttachments
+								? "Uploading"
+								: (session.isBusy ? "Queue message" : "Send")
+						)
+						.accessibilityHint(session.isBusy ? "Queues message behind the active reply" : "Sends message")
+						.help(session.isBusy ? "Queue message" : "Send message")
 					}
 				}
-
-				// Sending while a reply runs queues the message.
-				Button(action: send) {
-					if session.isUploadingAttachments {
-						ProgressView()
-							.controlSize(.small)
-							.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
-					} else {
-						Image(systemName: "arrow.up.circle.fill")
-							.font(HareTypography.title2)
-							.foregroundStyle(canSend ? HareColors.accent : Color.secondary.opacity(0.4))
-							.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
-					}
-				}
-				.buttonStyle(.plain)
-				.keyboardShortcut(.return, modifiers: .command)
-				.disabled(!canSend)
-				.accessibilityLabel(
-					session.isUploadingAttachments
-						? "Uploading"
-						: (session.isBusy ? "Queue message" : "Send")
-				)
-				.accessibilityHint(session.isBusy ? "Queues message behind the active reply" : "Sends message")
-				.help(session.isBusy ? "Queue message" : "Send message")
 			}
 		}
 		.padding(.horizontal, HareSpacing.md)
@@ -330,19 +348,31 @@ struct ChatComposer: View {
 			caretUTF16Offset = 0
 			return
 		}
-		let oldUnits = Array(previous.utf16)
-		let newUnits = Array(current.utf16)
+		let oldUTF16 = previous.utf16
+		let newUTF16 = current.utf16
+		let oldCount = oldUTF16.count
+		let newCount = newUTF16.count
+
+		var oldStart = oldUTF16.startIndex
+		var newStart = newUTF16.startIndex
 		var prefix = 0
-		while prefix < oldUnits.count, prefix < newUnits.count, oldUnits[prefix] == newUnits[prefix] {
+		while oldStart < oldUTF16.endIndex, newStart < newUTF16.endIndex, oldUTF16[oldStart] == newUTF16[newStart] {
+			oldUTF16.formIndex(after: &oldStart)
+			newUTF16.formIndex(after: &newStart)
 			prefix += 1
 		}
+
+		var oldEnd = oldUTF16.endIndex
+		var newEnd = newUTF16.endIndex
 		var suffix = 0
-		while suffix < oldUnits.count - prefix, suffix < newUnits.count - prefix,
-			oldUnits[oldUnits.count - 1 - suffix] == newUnits[newUnits.count - 1 - suffix]
-		{
+		let maxSuffix = min(oldCount - prefix, newCount - prefix)
+		while suffix < maxSuffix {
+			oldUTF16.formIndex(before: &oldEnd)
+			newUTF16.formIndex(before: &newEnd)
+			if oldUTF16[oldEnd] != newUTF16[newEnd] { break }
 			suffix += 1
 		}
-		caretUTF16Offset = prefix + (newUnits.count - prefix - suffix)
+		caretUTF16Offset = prefix + (newCount - prefix - suffix)
 	}
 
 	private func replacingUTF16Range(in text: String, range: Range<Int>, with replacement: String) -> String {
@@ -369,15 +399,19 @@ struct ChatComposer: View {
 	}
 
 	private func importPhotos(_ items: [PhotosPickerItem]) async {
+		isImportingAttachments = true
+		defer { isImportingAttachments = false }
 		for item in items {
 			do {
 				guard let data = try await item.loadTransferable(type: Data.self) else { continue }
 				let contentType = item.supportedContentTypes.first
 				let ext = contentType?.preferredFilenameExtension ?? "jpg"
 				let suggestedName = "photo.\(ext)"
-				guard let normalized = AttachmentPlatformHelper.normalizePickedImage(
-					data: data, suggestedFilename: suggestedName, contentType: contentType)
-				else {
+				let normalized = await Task.detached(priority: .userInitiated) {
+					AttachmentPlatformHelper.normalizePickedImage(
+						data: data, suggestedFilename: suggestedName, contentType: contentType)
+				}.value
+				guard let normalized else {
 					throw AttachmentError.unsupportedType(suggestedName)
 				}
 				try session.addPendingAttachment(
@@ -390,30 +424,59 @@ struct ChatComposer: View {
 	}
 
 	private func importFiles(_ urls: [URL]) {
-		for url in urls {
-			let accessed = url.startAccessingSecurityScopedResource()
-			defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-			do {
-				let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey, .nameKey])
-				let filename = values.name ?? url.lastPathComponent
-				if let size = values.fileSize, size > AttachmentLimits.maxBytes {
-					throw AttachmentError.tooLarge(filename: filename, maxBytes: AttachmentLimits.maxBytes)
+		Task { await loadFiles(urls) }
+	}
+
+	private func loadFiles(_ urls: [URL]) async {
+		guard !urls.isEmpty else { return }
+		isImportingAttachments = true
+		defer { isImportingAttachments = false }
+		let result: Result<[PreparedAttachment], any Error> = await Task.detached(priority: .userInitiated) {
+			var prepared: [PreparedAttachment] = []
+			prepared.reserveCapacity(urls.count)
+			for url in urls {
+				let accessed = url.startAccessingSecurityScopedResource()
+				defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+				do {
+					let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey, .nameKey])
+					let filename = values.name ?? url.lastPathComponent
+					if let size = values.fileSize, size > AttachmentLimits.maxBytes {
+						return .failure(AttachmentError.tooLarge(filename: filename, maxBytes: AttachmentLimits.maxBytes))
+					}
+					let data = try Data(contentsOf: url)
+					if let contentType = values.contentType, contentType.conforms(to: .image),
+						let normalized = AttachmentPlatformHelper.normalizePickedImage(
+							data: data, suggestedFilename: filename, contentType: contentType)
+					{
+						prepared.append(PreparedAttachment(
+							filename: normalized.filename,
+							mediaType: normalized.mediaType,
+							data: normalized.data
+						))
+					} else {
+						let declared = values.contentType?.preferredMIMEType
+						prepared.append(PreparedAttachment(filename: filename, mediaType: declared, data: data))
+					}
+				} catch {
+					return .failure(error)
 				}
-				let data = try Data(contentsOf: url)
-				if let contentType = values.contentType, contentType.conforms(to: .image),
-					let normalized = AttachmentPlatformHelper.normalizePickedImage(
-						data: data, suggestedFilename: filename, contentType: contentType)
-				{
-					try session.addPendingAttachment(
-						filename: normalized.filename, mediaType: normalized.mediaType, data: normalized.data)
-				} else {
-					let declared = values.contentType?.preferredMIMEType
-					try session.addPendingAttachment(filename: filename, mediaType: declared, data: data)
-				}
-			} catch {
-				attachmentError = error.localizedDescription
-				break
 			}
+			return .success(prepared)
+		}.value
+
+		switch result {
+		case .success(let prepared):
+			for item in prepared {
+				do {
+					try session.addPendingAttachment(
+						filename: item.filename, mediaType: item.mediaType, data: item.data)
+				} catch {
+					attachmentError = error.localizedDescription
+					break
+				}
+			}
+		case .failure(let error):
+			attachmentError = error.localizedDescription
 		}
 	}
 }

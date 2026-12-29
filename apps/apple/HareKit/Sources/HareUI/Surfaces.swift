@@ -39,9 +39,16 @@ private struct HareSurfaceModifier: ViewModifier {
 	}
 }
 
+/// Visual style for Liquid Glass surfaces on iOS 26 / macOS 26+.
+public enum HareGlassStyle: Sendable, Equatable {
+	case regular
+	case clear
+	case interactive
+}
+
 private struct HareGlassSurfaceModifier: ViewModifier {
+	let style: HareGlassStyle
 	let cornerRadius: CGFloat
-	let interactive: Bool
 	@Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
 	func body(content: Content) -> some View {
@@ -51,7 +58,7 @@ private struct HareGlassSurfaceModifier: ViewModifier {
 		} else {
 			#if compiler(>=6.2)
 			if #available(iOS 26.0, macOS 26.0, watchOS 26.0, tvOS 26.0, *) {
-				content.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+				content.glassEffect(glass, in: shape)
 			} else {
 				content.background(.regularMaterial, in: shape)
 			}
@@ -60,6 +67,50 @@ private struct HareGlassSurfaceModifier: ViewModifier {
 			#endif
 		}
 	}
+
+	#if compiler(>=6.2)
+	@available(iOS 26.0, macOS 26.0, watchOS 26.0, tvOS 26.0, *)
+	private var glass: Glass {
+		switch style {
+		case .regular: .regular
+		case .clear: .clear
+		case .interactive: .regular.interactive()
+		}
+	}
+	#endif
+}
+
+private struct HareGlassCapsuleModifier: ViewModifier {
+	let style: HareGlassStyle
+	@Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+	func body(content: Content) -> some View {
+		let shape = Capsule()
+		if reduceTransparency {
+			content.background(HareColors.secondaryBackground, in: shape)
+		} else {
+			#if compiler(>=6.2)
+			if #available(iOS 26.0, macOS 26.0, watchOS 26.0, tvOS 26.0, *) {
+				content.glassEffect(glass, in: shape)
+			} else {
+				content.background(.regularMaterial, in: shape)
+			}
+			#else
+			content.background(.regularMaterial, in: shape)
+			#endif
+		}
+	}
+
+	#if compiler(>=6.2)
+	@available(iOS 26.0, macOS 26.0, watchOS 26.0, tvOS 26.0, *)
+	private var glass: Glass {
+		switch style {
+		case .regular: .regular
+		case .clear: .clear
+		case .interactive: .regular.interactive()
+		}
+	}
+	#endif
 }
 
 /// Groups sibling glass surfaces on platforms that support Liquid Glass, falling back transparently on older OSes.
@@ -101,6 +152,21 @@ extension View {
 		cornerRadius: CGFloat = HareRadius.lg,
 		interactive: Bool = false
 	) -> some View {
-		modifier(HareGlassSurfaceModifier(cornerRadius: cornerRadius, interactive: interactive))
+		hareGlassSurface(style: interactive ? .interactive : .regular, cornerRadius: cornerRadius)
+	}
+
+	/// Applies a styled Liquid Glass rounded-rectangle surface that respects Reduce Transparency.
+	public func hareGlassSurface(
+		style: HareGlassStyle,
+		cornerRadius: CGFloat = HareRadius.lg
+	) -> some View {
+		modifier(HareGlassSurfaceModifier(style: style, cornerRadius: cornerRadius))
+	}
+
+	/// Applies native `Capsule()` Liquid Glass on iOS 26 / macOS 26+, falling back cleanly on older OSes.
+	public func hareGlassCapsule(
+		style: HareGlassStyle = .interactive
+	) -> some View {
+		modifier(HareGlassCapsuleModifier(style: style))
 	}
 }

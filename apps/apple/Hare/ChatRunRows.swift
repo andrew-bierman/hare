@@ -2,13 +2,18 @@ import HareKit
 import HareUI
 import SwiftUI
 
-struct BackgroundRunRow: View {
+struct BackgroundRunRow: View, Equatable {
 	let run: AsyncToolRun
 	@Environment(ChatSession.self) private var session: ChatSession?
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var expanded = false
 	@State private var cancelling = false
 	@State private var cancelError: String?
+	@State private var cancelFeedbackCount = 0
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.run == rhs.run
+	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.xs) {
@@ -67,6 +72,7 @@ struct BackgroundRunRow: View {
 		}
 		.padding(HareSpacing.sm)
 		.hareSurface(.ultraThin, cornerRadius: HareRadius.sm)
+		.hareSensoryFeedback(.warning, trigger: cancelFeedbackCount)
 	}
 
 	@ViewBuilder
@@ -119,6 +125,7 @@ struct BackgroundRunRow: View {
 		guard let session, !cancelling else { return }
 		cancelling = true
 		cancelError = nil
+		cancelFeedbackCount += 1
 		Task {
 			defer { cancelling = false }
 			do {
@@ -131,8 +138,12 @@ struct BackgroundRunRow: View {
 }
 
 /// A sub-agent working for a tool call: its status, progress and live text, then its answer or error.
-struct SubAgentRow: View {
+struct SubAgentRow: View, Equatable {
 	let run: SubAgentRun
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.run == rhs.run
+	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.xs) {
@@ -157,9 +168,8 @@ struct SubAgentRow: View {
 					if let fraction = progress.fraction {
 						ProgressView(progress.text, value: fraction)
 					} else {
-						Text(progress.text)
+						HareShimmer(progress.text)
 							.font(HareTypography.caption)
-							.foregroundStyle(.secondary)
 					}
 				}
 				if !run.text.isEmpty {
@@ -198,7 +208,7 @@ struct SubAgentRow: View {
 		switch run.status {
 		case .running: .info
 		case .completed: .success
-		case .error, .interrupted: .danger
+		case .error, .interrupted: .error
 		case .aborted: .warning
 		}
 	}
