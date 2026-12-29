@@ -8,10 +8,8 @@ name: Hare Apple TestFlight
 
 on:
   push:
-    branches: [main]
-    paths:
-      - 'apps/apple/**'
-      - '.github/workflows/hare-apple-testflight.yml'
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       platform:
@@ -19,6 +17,10 @@ on:
         type: choice
         default: both
         options: [both, ios, macos]
+      force_upload:
+        description: Bypass 60m upload cooldown and already-uploaded guards
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,11 +37,13 @@ jobs:
     outputs:
       macos_build_number: ${{ steps.asc.outputs.macos_build_number }}
       ios_build_number: ${{ steps.asc.outputs.ios_build_number }}
+      upload_macos: ${{ steps.asc.outputs.upload_macos }}
+      upload_ios: ${{ steps.asc.outputs.upload_ios }}
     steps:
       - name: Install uv
         uses: astral-sh/setup-uv@v7
 
-      - name: Query App Store Connect /v1/builds and compute monotonic platform build numbers
+      - name: Query App Store Connect /v1/builds and evaluate upload guards
         id: asc
         env:
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
@@ -48,6 +52,9 @@ jobs:
           BUNDLE_ID: com.biermancollective.hare
           RUN_NUMBER: ${{ github.run_number }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
+          REQUESTED_PLATFORM: ${{ inputs.platform || 'both' }}
+          FORCE_UPLOAD: ${{ inputs.force_upload == true }}
+          COOLDOWN_MINUTES: '60'
         run: |
           set -euo pipefail
           for var in APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_API_KEY_BASE64; do
@@ -56,8 +63,9 @@ jobs:
               exit 1
             fi
           done
-          BASE_BUILD_NUM="$(uv run --no-project --with pyjwt --with cryptography python3 - <<'PY'
+          uv run --no-project --with pyjwt --with cryptography python3 - <<'PY'
           import base64, json, os, time, urllib.parse, urllib.request
+          from datetime import datetime, timezone
           import jwt
 
           key_id = os.environ["APP_STORE_CONNECT_API_KEY_ID"].strip()
@@ -66,8 +74,26 @@ jobs:
           bundle_id = os.environ["BUNDLE_ID"]
           run_number = int(os.environ["RUN_NUMBER"])
           run_attempt = int(os.environ["RUN_ATTEMPT"])
+          requested_platform = (os.environ.get("REQUESTED_PLATFORM") or "both").strip().lower()
+          force_upload = (os.environ.get("FORCE_UPLOAD") or "").strip().lower() == "true"
+          cooldown_minutes = int(os.environ.get("COOLDOWN_MINUTES") or "60")
+
+          def parse_iso8601(raw: str | None) -> datetime | None:
+              if not raw:
+                  return None
+              text = raw.strip()
+              if not text:
+                  return None
+              if text.endswith("Z"):
+                  text = text[:-1] + "+00:00"
+              try:
+                  dt = datetime.fromisoformat(text)
+              except ValueError:
+                  return None
+              return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
           now = int(time.time())
+          now_dt = datetime.fromtimestamp(now, tz=timezone.utc)
           token = jwt.encode(
               {"iss": issuer_id, "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"},
               key_pem,
@@ -91,37 +117,91 @@ jobs:
               raise SystemExit(f"App {bundle_id} not found in App Store Connect")
 
           highest = 0
-          next_url = f"https://api.appstoreconnect.apple.com/v1/builds?filter[app]={app['id']}&limit=200"
+          builds_by_platform: dict[str, set[str]] = {"IOS": set(), "MAC_OS": set()}
+          latest_by_platform: dict[str, datetime] = {}
+
+          next_url = (
+              f"https://api.appstoreconnect.apple.com/v1/builds"
+              f"?filter[app]={app['id']}&include=preReleaseVersion&limit=200"
+          )
           while next_url:
               resp = get_json(next_url)
+              prv_platforms = {
+                  item["id"]: str((item.get("attributes") or {}).get("platform") or "").upper()
+                  for item in resp.get("included", [])
+                  if item.get("type") == "preReleaseVersions" and item.get("id")
+              }
               for b in resp.get("data", []):
-                  ver = str((b.get("attributes") or {}).get("version") or "").strip()
+                  attrs = b.get("attributes") or {}
+                  ver = str(attrs.get("version") or "").strip()
                   first = ver.split(".", 1)[0]
                   digits = "".join(ch for ch in first if ch.isdigit())
                   if digits:
                       highest = max(highest, int(digits))
+
+                  rel_id = (((b.get("relationships") or {}).get("preReleaseVersion") or {}).get("data") or {}).get("id")
+                  plat = prv_platforms.get(rel_id, "")
+                  if plat in builds_by_platform:
+                      if ver:
+                          builds_by_platform[plat].add(ver)
+                      uploaded_at = parse_iso8601(attrs.get("uploadedDate"))
+                      if uploaded_at and (plat not in latest_by_platform or uploaded_at > latest_by_platform[plat]):
+                          latest_by_platform[plat] = uploaded_at
               next_url = (resp.get("links") or {}).get("next")
 
           # Guarantee strictly increasing build numbers across back-to-back runs (when ASC /v1/builds
           # has not yet indexed a freshly uploaded build) and across re-run attempts, while reserving
           # two distinct numbers per attempt (macOS = base, iOS = base + 1).
           run_floor = run_number * 10 + (run_attempt - 1) * 2
-          print(max(highest + 1, run_floor))
+          base_build = max(highest + 1, run_floor)
+          if base_build < 1:
+              raise SystemExit(f"Expected positive integer build number, got: {base_build}")
+
+          targets = {
+              "macos": ("MAC_OS", str(base_build)),
+              "ios": ("IOS", str(base_build + 1)),
+          }
+          decisions: dict[str, bool] = {}
+          for plat_key, (asc_plat, target_build) in targets.items():
+              if requested_platform not in ("both", plat_key):
+                  decisions[plat_key] = False
+                  continue
+              if force_upload:
+                  print(f"::notice::force_upload=true; uploading {plat_key} build {target_build}.")
+                  decisions[plat_key] = True
+                  continue
+              if target_build in builds_by_platform[asc_plat]:
+                  print(f"::notice::Build {target_build} for {plat_key} is already in App Store Connect; skipping upload.")
+                  decisions[plat_key] = False
+                  continue
+              latest = latest_by_platform.get(asc_plat)
+              if cooldown_minutes > 0 and latest is not None:
+                  elapsed = (now_dt - latest).total_seconds()
+                  if 0 <= elapsed < cooldown_minutes * 60:
+                      elapsed_m = int(elapsed // 60)
+                      wait_m = max(1, int((cooldown_minutes * 60 - elapsed + 59) // 60))
+                      print(
+                          f"::notice::Cooldown active for {plat_key}: last build uploaded {elapsed_m}m ago "
+                          f"({latest.isoformat()}); wait {wait_m}m or dispatch with force_upload=true."
+                      )
+                      decisions[plat_key] = False
+                      continue
+              decisions[plat_key] = True
+
+          print(
+              f"Resolved monotonic build numbers: macOS={base_build} (upload={decisions['macos']}), "
+              f"iOS={base_build + 1} (upload={decisions['ios']}) [run={run_number}, attempt={run_attempt}]"
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"macos_build_number={base_build}\n")
+              out.write(f"ios_build_number={base_build + 1}\n")
+              out.write(f"upload_macos={'true' if decisions['macos'] else 'false'}\n")
+              out.write(f"upload_ios={'true' if decisions['ios'] else 'false'}\n")
           PY
-          )"
-          if ! [[ "$BASE_BUILD_NUM" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::Expected positive integer build number, got: $BASE_BUILD_NUM"
-            exit 1
-          fi
-          MACOS_BUILD_NUM="$BASE_BUILD_NUM"
-          IOS_BUILD_NUM="$((BASE_BUILD_NUM + 1))"
-          echo "Resolved monotonic build numbers: macOS=$MACOS_BUILD_NUM, iOS=$IOS_BUILD_NUM (run=${RUN_NUMBER}, attempt=${RUN_ATTEMPT})"
-          echo "macos_build_number=$MACOS_BUILD_NUM" >> "$GITHUB_OUTPUT"
-          echo "ios_build_number=$IOS_BUILD_NUM" >> "$GITHUB_OUTPUT"
 
   ios:
     needs: resolve-build-number
-    if: inputs.platform != 'macos'
+    if: needs.resolve-build-number.outputs.upload_ios == 'true'
     uses: andrew-bierman/.github/.github/workflows/apple-testflight.yml@main
     with:
       platform: ios
@@ -130,6 +210,9 @@ jobs:
       export_options_plist: apps/apple/ExportOptions-AppStore.plist
       team_id: 666HGMV2LU
       runner: xcode-27
+      bundle_id: com.biermancollective.hare
+      cooldown_minutes: 60
+      force_upload: ${{ inputs.force_upload == true }}
       pre_archive_cmd: |
         set -euo pipefail
         eval "$(python3 - <<'PY'
@@ -192,7 +275,7 @@ jobs:
 
   macos:
     needs: resolve-build-number
-    if: inputs.platform != 'ios'
+    if: needs.resolve-build-number.outputs.upload_macos == 'true'
     uses: andrew-bierman/.github/.github/workflows/apple-testflight.yml@main
     with:
       platform: macos
@@ -204,6 +287,9 @@ jobs:
       # which also matches self-hosted `macmini-andrew-hare` (Xcode 27.3) where ad-hoc `CODE_SIGN_STYLE=Manual`
       # rejects targets with entitlements ("Hare requires a provisioning profile") and competes with iOS archives.
       runner: macos-latest
+      bundle_id: com.biermancollective.hare
+      cooldown_minutes: 60
+      force_upload: ${{ inputs.force_upload == true }}
       pre_archive_cmd: >-
         sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.macos_build_number }};/'
         apps/apple/Hare.xcodeproj/project.pbxproj
