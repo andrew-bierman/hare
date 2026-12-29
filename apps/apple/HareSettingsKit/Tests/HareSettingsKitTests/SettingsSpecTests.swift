@@ -225,6 +225,31 @@ struct SettingsSpecTests {
 		#expect(spec.elements.values.contains { !HareSettingsCatalog.types.contains($0.type) })
 		#expect(HareSettingsCatalog.registry().canRender("FutureWidget"))
 	}
+
+	@Test func exampleSpecCarriesRecommendationsAndAppliesThemExplicitly() async throws {
+		let model = await loaded(SpecClient(response: try example()))
+		let spec = try #require(model.renderModel?.spec)
+		let compactProps = try #require(spec.elements["session.compactAfterTokens"]?.props)
+		#expect(compactProps["recommended"]?.doubleValue == 80_000)
+		#expect(compactProps["min"]?.doubleValue == 4_000)
+		#expect(compactProps["max"]?.doubleValue == 128_000)
+
+		let memoryProps = try #require(spec.elements["memory.maxTokens"]?.props)
+		#expect(memoryProps["recommended"]?.doubleValue == 4_000)
+		#expect(memoryProps["min"]?.doubleValue == 100)
+		#expect(memoryProps["max"]?.doubleValue == 16_000)
+
+		let byModel = try #require(spec.elements["settings"]?.props["recommendationsByModel"]?.objectValue)
+		#expect(!byModel.isEmpty)
+
+		model.renderModel?.store.set("/definition/memory/maxTokens", .number(12_000))
+		#expect(model.draft["memory"]?["maxTokens"]?.int == 12_000)
+
+		let firstModelID = try #require(spec.elements["model.id"]?.props["options"]?.arrayValue?.first?.objectValue?["value"]?.stringValue)
+		model.applyRecommendations(for: firstModelID)
+		#expect(model.draft["memory"]?["maxTokens"]?.int == 4_000)
+		#expect(model.isDirty)
+	}
 }
 
 /// Serves one spec; records saves, or refuses them the way `/api/v1` does.

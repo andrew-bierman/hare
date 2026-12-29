@@ -191,6 +191,7 @@ function VersionForm({
 				disabled={disabled}
 				advancedGroup={advancedGroup}
 				discards={discards}
+				chatModels={options.chat}
 			/>
 		),
 		blocks: <BlocksSection form={form} disabled={disabled} compact={compact} />,
@@ -233,7 +234,14 @@ function VersionForm({
 				advancedGroup={advancedGroup}
 			/>
 		),
-		memory: <MemorySection form={form} disabled={disabled} advancedGroup={advancedGroup} />,
+		memory: (
+			<MemorySection
+				form={form}
+				disabled={disabled}
+				advancedGroup={advancedGroup}
+				chatModels={options.chat}
+			/>
+		),
 		schedules: (
 			<SchedulesSettings
 				form={form}

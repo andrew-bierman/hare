@@ -84,12 +84,14 @@ function TextField({
 function NumberField({
 	label,
 	hint,
+	warning,
 	scale = 1,
 	step,
 	min,
 	max,
 	inputMode = 'numeric',
 }: Labelled & {
+	warning?: string | null
 	scale?: number
 	step?: number
 	min?: number
@@ -122,6 +124,11 @@ function NumberField({
 				}
 			/>
 			{hint && <FieldDescription>{hint}</FieldDescription>}
+			{warning && (
+				<p className="text-amber-700 text-sm dark:text-amber-400" role="status">
+					{warning}
+				</p>
+			)}
 			{invalid && <FieldError id={errorId(id)} errors={errors} />}
 		</Field>
 	)

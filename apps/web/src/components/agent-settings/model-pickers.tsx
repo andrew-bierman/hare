@@ -9,6 +9,7 @@ import {
 	effortLabel,
 	isModelId,
 	PROVIDER_DEFAULT_TEXT,
+	recommendModelSettings,
 } from '@hare/definition'
 import { useId } from 'react'
 import { ModelCombobox } from '@/components/model-combobox'
@@ -60,12 +61,18 @@ export function EffortField({
 	onChange: (effort: AgentDefinition['model']['reasoningEffort']) => void
 }) {
 	const id = useId()
-	const takes = models.find((m) => m.id === model.id)?.efforts ?? []
-	if (takes.length === 0)
+	const selected = models.find((m) => m.id === model.id)
+	const rec = recommendModelSettings(selected).model.reasoningEffort
+	const takes = rec.efforts
+	if (rec.disabled || takes.length === 0)
 		return (
 			<Field>
 				<FieldLabel>Reasoning effort</FieldLabel>
-				<FieldDescription>{PROVIDER_DEFAULT_TEXT}</FieldDescription>
+				<FieldDescription>
+					{selected && selected.supportsReasoning === false
+						? `${selected.label} does not support reasoning effort.`
+						: PROVIDER_DEFAULT_TEXT}
+				</FieldDescription>
 			</Field>
 		)
 	return (
@@ -86,11 +93,11 @@ export function EffortField({
 					))}
 				</SelectContent>
 			</Select>
-			{model.reasoningEffort === 'provider-default' && (
-				<FieldDescription>
-					Hare sends the model's lowest level unless you pick another.
-				</FieldDescription>
-			)}
+			<FieldDescription>
+				Recommended: {effortLabel(rec.recommended)}.
+				{model.reasoningEffort === 'provider-default' &&
+					" Hare sends the model's lowest level unless you pick another."}
+			</FieldDescription>
 		</Field>
 	)
 }
