@@ -8,7 +8,7 @@ import {
 	TriangleAlertIcon,
 	WorkflowIcon,
 } from 'lucide-react'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AgentConfigurePane } from '@/components/agent-configure-pane'
 import { Persona, type PersonaState } from '@/components/ai-elements/persona'
 import { Chat } from '@/components/chat'
@@ -73,6 +73,13 @@ function useAgentInfo() {
 	}
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+	if (!(target instanceof HTMLElement)) return false
+	if (target.isContentEditable) return true
+	const tag = target.tagName
+	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+}
+
 function AgentChatPage() {
 	const { agentId } = Route.useParams()
 	const search = Route.useSearch()
@@ -97,6 +104,30 @@ function AgentChatPage() {
 		}
 		focusChat()
 	}, [isMobile, focusChat])
+
+	useEffect(() => {
+		if (paused || checking) return
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.defaultPrevented) return
+			if (!settingUp && (event.metaKey || event.ctrlKey) && event.key === '.') {
+				event.preventDefault()
+				setConfigureOpen((open) => !open)
+				return
+			}
+			if (
+				event.key === '/' &&
+				!event.metaKey &&
+				!event.ctrlKey &&
+				!event.altKey &&
+				!isEditableTarget(event.target)
+			) {
+				event.preventDefault()
+				focusChat()
+			}
+		}
+		window.addEventListener('keydown', onKeyDown)
+		return () => window.removeEventListener('keydown', onKeyDown)
+	}, [paused, checking, settingUp, focusChat])
 	const loading = <Spinner className="m-auto" />
 	const configurePane = (
 		<AgentConfigurePane
@@ -174,6 +205,8 @@ function AgentChatPage() {
 								variant="outline"
 								size="sm"
 								className="max-sm:size-8 max-sm:px-0"
+								title="Configure (⌘.)"
+								aria-keyshortcuts="Meta+Period Control+Period"
 								onClick={() => setConfigureOpen(true)}
 							>
 								<SlidersHorizontalIcon />
