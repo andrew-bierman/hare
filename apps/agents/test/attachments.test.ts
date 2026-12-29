@@ -309,4 +309,94 @@ describe('resolveModelMessageAttachments', () => {
 			},
 		])
 	})
+
+	it('resolves attachments across messages and parts concurrently while preserving order', async () => {
+		const idA = 'file_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+		const idB = 'file_bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+		const idC = 'file_cccccccc-cccc-cccc-cccc-cccccccccccc'
+		let inFlight = 0
+		let maxInFlight = 0
+		let resolveRelease!: () => void
+		const releasePromise = new Promise<void>((resolve) => {
+			resolveRelease = resolve
+		})
+
+		const resolved = await resolveModelMessageAttachments({
+			messages: [
+				{
+					role: 'user',
+					content: [
+						{
+							type: 'file',
+							data: new URL(
+								buildAgentFileUrl({
+									origin: ORIGIN,
+									orgId: ORG_ID,
+									agentId: AGENT_ID,
+									fileId: idA,
+								}),
+							),
+							mediaType: 'text/plain',
+							filename: 'a.txt',
+						},
+						{
+							type: 'file',
+							data: new URL(
+								buildAgentFileUrl({
+									origin: ORIGIN,
+									orgId: ORG_ID,
+									agentId: AGENT_ID,
+									fileId: idB,
+								}),
+							),
+							mediaType: 'text/plain',
+							filename: 'b.txt',
+						},
+					],
+				},
+				{
+					role: 'user',
+					content: [
+						{
+							type: 'file',
+							data: new URL(
+								buildAgentFileUrl({
+									origin: ORIGIN,
+									orgId: ORG_ID,
+									agentId: AGENT_ID,
+									fileId: idC,
+								}),
+							),
+							mediaType: 'text/plain',
+							filename: 'c.txt',
+						},
+					],
+				},
+			],
+			orgId: ORG_ID,
+			agentId: AGENT_ID,
+			workspaceEnabled: false,
+			readFile: async (id) => {
+				inFlight += 1
+				maxInFlight = Math.max(maxInFlight, inFlight)
+				if (inFlight === 3) resolveRelease()
+				await releasePromise
+				inFlight -= 1
+				return makeStored({
+					id,
+					filename: `${id}.txt`,
+					mediaType: 'text/plain',
+					bytes: new TextEncoder().encode(id),
+				})
+			},
+		})
+
+		expect(maxInFlight).toBe(3)
+		expect(resolved.changed).toBe(true)
+		const m0 = (resolved.messages[0] as Extract<ModelMessage, { role: 'user' }>).content
+		const m1 = (resolved.messages[1] as Extract<ModelMessage, { role: 'user' }>).content
+		expect(Array.isArray(m0) && m0[0]?.type === 'text' && m0[0].text).toContain(idA)
+		expect(Array.isArray(m0) && m0[1]?.type === 'text' && m0[1].text).toContain(idB)
+		expect(Array.isArray(m1) && m1[0]?.type === 'text' && m1[0].text).toContain(idC)
+	})
 })

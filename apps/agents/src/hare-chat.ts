@@ -1389,17 +1389,20 @@ export class HareChat extends VoiceThink<Env> {
 			]
 		}
 		const toolSet = this.getTools()
-		const declarations: LiveToolDeclaration[] = []
-		for (const [name, t] of Object.entries(toolSet)) {
-			if (!t?.execute || t.needsApproval) continue
-			const schema = (await asSchema(t.inputSchema).jsonSchema) as Record<string, unknown>
-			declarations.push({
-				name,
-				description: typeof t.description === 'string' ? t.description : name,
-				parameters: schema,
-			})
-		}
-		return declarations
+		const eligibleTools = Object.entries(toolSet).filter(
+			(entry): entry is [string, NonNullable<(typeof toolSet)[string]>] =>
+				Boolean(entry[1]?.execute && !entry[1].needsApproval),
+		)
+		return Promise.all(
+			eligibleTools.map(async ([name, t]): Promise<LiveToolDeclaration> => {
+				const schema = (await asSchema(t.inputSchema).jsonSchema) as Record<string, unknown>
+				return {
+					name,
+					description: typeof t.description === 'string' ? t.description : name,
+					parameters: schema,
+				}
+			}),
+		)
 	}
 
 	async #endLiveCall(connectionId: string): Promise<void> {
@@ -1449,8 +1452,10 @@ export class HareChat extends VoiceThink<Env> {
 			const { stt, tts } = loaded.def.voice
 			const orgId = loaded.row.organizationId
 			// Checked now, though each reply reads the key again: a call that cannot answer should not start.
-			await this.#byokLeg(orgId, tts.model)
-			const sttLeg = await this.#byokLeg(orgId, stt.model)
+			const [, sttLeg] = await Promise.all([
+				this.#byokLeg(orgId, tts.model),
+				this.#byokLeg(orgId, stt.model),
+			])
 			// Connection closed while awaiting setup: do not start a call or re-populate a deleted entry.
 			if (this.#callSetups.get(connection.id) !== setup) return false
 			setup.byok = sttLeg
@@ -2068,8 +2073,7 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		// onStart is the input gate: a throw here drops the frame or alarm that woke the agent, so the
 		// schedule reconcile reports its own failures instead of raising them.
-		await this.#reconcileSchedulesOnStart()
-		await this.#reconcileAsyncToolsOnStart()
+		await Promise.all([this.#reconcileSchedulesOnStart(), this.#reconcileAsyncToolsOnStart()])
 	}
 
 	/**
@@ -2258,6 +2262,7 @@ export class HareChat extends VoiceThink<Env> {
 			wanted.set(s.name, { url, transport, headers, elicitation, fingerprint })
 		}
 		const registered = new Map(this.mcp.listServers().map((server) => [server.id, server]))
+		const removals: Promise<void>[] = []
 		for (const [id, server] of Object.entries(this.getMcpServers().servers)) {
 			const want = wanted.get(id)
 			const row = registered.get(id)
@@ -2268,10 +2273,14 @@ export class HareChat extends VoiceThink<Env> {
 				this.#registeredMcpTransport(row.server_options) !== want.transport ||
 				(this.#mcpSecrets.get(id) ?? 'none') !== want.fingerprint
 			) {
-				await this.removeMcpServer(id)
-				this.#mcpSecrets.clear(id)
+				removals.push(
+					this.removeMcpServer(id).then(() => {
+						this.#mcpSecrets.clear(id)
+					}),
+				)
 			}
 		}
+		if (removals.length > 0) await Promise.all(removals)
 		const current = this.getMcpServers().servers
 		const adds = [...wanted]
 			.filter(([name]) => !current[name])
