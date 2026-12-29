@@ -8,8 +8,10 @@ import {
 	TriangleAlertIcon,
 	WorkflowIcon,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { AgentConfigurePane } from '@/components/agent-configure-pane'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+const loadAgentConfigurePane = () =>
+	import('@/components/agent-configure-pane').then((m) => ({ default: m.AgentConfigurePane }))
+const AgentConfigurePane = lazy(loadAgentConfigurePane)
 import { Persona, type PersonaState } from '@/components/ai-elements/persona'
 import { Chat } from '@/components/chat'
 import { ChatContextTrigger } from '@/components/chat-context-sheet'
@@ -130,12 +132,14 @@ function AgentChatPage() {
 	}, [paused, checking, settingUp, focusChat])
 	const loading = <Spinner className="m-auto" />
 	const configurePane = (
-		<AgentConfigurePane
-			agentId={agentId}
-			userId={session.user.id}
-			showSetup={settingUp}
-			onSetupComplete={handleSetupComplete}
-		/>
+		<Suspense fallback={<div className="flex flex-1 p-6">{loading}</div>}>
+			<AgentConfigurePane
+				agentId={agentId}
+				userId={session.user.id}
+				showSetup={settingUp}
+				onSetupComplete={handleSetupComplete}
+			/>
+		</Suspense>
 	)
 	const chatPane = (
 		<div ref={chatContainerRef} className="flex h-full min-h-0 flex-col">
@@ -207,6 +211,8 @@ function AgentChatPage() {
 								className="max-sm:size-8 max-sm:px-0"
 								title="Configure (⌘.)"
 								aria-keyshortcuts="Meta+Period Control+Period"
+								onMouseEnter={() => void loadAgentConfigurePane()}
+								onFocus={() => void loadAgentConfigurePane()}
 								onClick={() => setConfigureOpen(true)}
 							>
 								<SlidersHorizontalIcon />
