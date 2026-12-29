@@ -73,6 +73,7 @@ struct TriggersSection: View {
 				}
 				if !showsAll, triggers.count > Self.short {
 					Button("Show All \(triggers.count)") { showsAll = true }
+						.accessibilityHint("Reveals all \(triggers.count) triggers")
 				}
 			}
 		}
@@ -203,10 +204,12 @@ private struct ToolRow: View {
 	var body: some View {
 		LabeledContent {
 			Text(ActivityFormat.detail(tool))
-				.font(.caption)
+				.font(HareTypography.caption.monospacedDigit())
 		} label: {
 			Text(tool.tool)
+				.font(HareTypography.body)
 			Text(tool.server ?? "Built in")
+				.font(HareTypography.caption)
 		}
 	}
 }
@@ -250,6 +253,7 @@ private struct TokensChart: View {
 		}
 		.frame(height: chartHeight)
 		.padding(.vertical, HareSpacing.sm)
+		.accessibilityLabel("Tokens per day")
 		.accessibilityIdentifier("tokensChart")
 	}
 }
