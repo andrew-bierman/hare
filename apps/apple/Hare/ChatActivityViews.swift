@@ -357,6 +357,10 @@ struct PausedCodeRunView: View {
 struct PartView: View, Equatable {
 	let part: UIPart
 
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.part == rhs.part
+	}
+
 	var body: some View {
 		switch part {
 		case .text(let text, _):
@@ -397,6 +401,10 @@ struct PartView: View, Equatable {
 struct JSONBlock: View, Equatable {
 	let title: String?
 	let value: JSONValue
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.title == rhs.title && lhs.value == rhs.value
+	}
 
 	var body: some View {
 		VStack(alignment: .leading) {
