@@ -1,3 +1,4 @@
+import Accessibility
 import HareKit
 import HareUI
 import SwiftUI
@@ -91,6 +92,19 @@ struct AgentMemoryEditorForm: View {
 		.onChange(of: text) { _, _ in
 			isDirty = canSave
 		}
+		.onChange(of: budget.status) { previous, current in
+			guard text != nil, previous != current else { return }
+			switch current {
+			case .ok:
+				break
+			case .near:
+				AccessibilityNotification.Announcement("Memory is approaching its token budget.").post()
+			case .over:
+				AccessibilityNotification.Announcement(
+					"Memory is over budget by \(budget.overByTokens) tokens."
+				).post()
+			}
+		}
 		.hareSensoryFeedback(.success, trigger: saveCount)
 	}
 
@@ -129,15 +143,26 @@ struct AgentMemoryEditorForm: View {
 				if let text { draft = text }
 			}
 			.disabled(draft == text || isSaving)
+			.accessibilityHint("Discards unsaved memory edits.")
 			.accessibilityIdentifier("memoryRevertButton")
 
 			Button("Clear", role: .destructive) {
 				draft = ""
 			}
 			.disabled(draft.isEmpty || isSaving)
+			.accessibilityHint("Clears the memory draft.")
 			.accessibilityIdentifier("memoryClearButton")
 
 			Spacer()
+
+			if !draft.isEmpty {
+				ShareLink(item: draft) {
+					Label("Share", systemImage: "square.and.arrow.up")
+						.labelStyle(.iconOnly)
+				}
+				.accessibilityLabel("Share memory")
+				.accessibilityIdentifier("memoryShareButton")
+			}
 
 			Button(isSaving ? "Saving..." : "Save") {
 				Task { await save() }
@@ -145,6 +170,7 @@ struct AgentMemoryEditorForm: View {
 			.buttonStyle(.borderedProminent)
 			.disabled(!canSave)
 			.keyboardShortcut("s")
+			.accessibilityHint("Saves your updated memory for this agent.")
 			.accessibilityIdentifier("memorySaveButton")
 		}
 	}
@@ -159,6 +185,7 @@ struct AgentMemoryEditorForm: View {
 			draft = updated
 			error = nil
 			saveCount += 1
+			AccessibilityNotification.Announcement("Memory saved.").post()
 		} catch {
 			self.error = error.localizedDescription
 		}
