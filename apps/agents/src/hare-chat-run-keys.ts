@@ -36,7 +36,12 @@ export class HareRunKeyStore<TOutcome> {
 			return { kind: 'conflict' }
 		}
 		if (known?.result) {
-			return { kind: 'cached', outcome: JSON.parse(known.result) as TOutcome }
+			try {
+				return { kind: 'cached', outcome: JSON.parse(known.result) as TOutcome }
+			} catch {
+				// Corrupted cached JSON should not permanently brick this idempotency key.
+				this.release(key)
+			}
 		}
 		const running = this.#inFlight.get(key)
 		if (running) {
