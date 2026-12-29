@@ -47,3 +47,54 @@ it('should read gateway models even when a reader has just refreshed the catalog
 		.first()
 	expect(row).toEqual({ source: 'gateway' })
 })
+
+it('should fetch Workers AI and AI Gateway catalogs concurrently on scheduled refresh', async () => {
+	const scheduledTime = Date.now()
+	let workersStarted!: () => void
+	let releaseWorkers!: () => void
+	const workersGate = new Promise<void>((resolve) => {
+		releaseWorkers = resolve
+	})
+	const workersReady = new Promise<void>((resolve) => {
+		workersStarted = resolve
+	})
+	let gatewaySawConcurrentWorkers = false
+	const originalFetch = globalThis.fetch
+	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+		if (url.includes('/gateways/hare/models')) {
+			await workersReady
+			gatewaySawConcurrentWorkers = true
+			releaseWorkers()
+			return Response.json({
+				success: true,
+				result: [{ id: GATEWAY_MODEL, cost_in: 0.000003, cost_out: 0.000015 }],
+			})
+		}
+		return originalFetch(input, init)
+	}) as typeof fetch
+
+	try {
+		const worker = new HareAgents(createExecutionContext(), {
+			...env,
+			AI: {
+				models: async ({ task }: { task?: string } = {}) => {
+					workersStarted()
+					await workersGate
+					return (models as Array<{ task?: { name?: string } }>).filter(
+						(m) => m.task?.name === task,
+					)
+				},
+			},
+			AI_GATEWAY_ID: 'hare',
+			CF_ACCOUNT_ID: 'account',
+			CF_ANALYTICS_TOKEN: 'token',
+		} as never)
+		await worker.scheduled(
+			createScheduledController({ scheduledTime: new Date(scheduledTime), cron: '0 */6 * * *' }),
+		)
+		expect(gatewaySawConcurrentWorkers).toBe(true)
+	} finally {
+		globalThis.fetch = originalFetch
+	}
+})
