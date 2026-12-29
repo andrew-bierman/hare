@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useCopyToClipboard } from 'usehooks-ts'
+import { ArtifactPreview } from '@/components/artifact-preview'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -85,16 +86,18 @@ function ToolOutputSliceBody({
 	loading,
 	error,
 	slice,
+	activeQuery,
 	onRetry,
 }: {
 	loading: boolean
 	error?: string
 	slice: ToolOutputSlice | null | undefined
+	activeQuery: string
 	onRetry: () => void
 }) {
 	if (loading) {
 		return (
-			<div className="flex items-center gap-2 text-muted-foreground text-xs">
+			<div className="flex items-center gap-2 p-3 text-muted-foreground text-xs">
 				<Loader2Icon className="size-3.5 animate-spin" />
 				<span>Loading vaulted output…</span>
 			</div>
@@ -102,7 +105,7 @@ function ToolOutputSliceBody({
 	}
 	if (error) {
 		return (
-			<div className="flex items-center justify-between gap-2 text-destructive text-xs">
+			<div className="flex items-center justify-between gap-2 p-3 text-destructive text-xs">
 				<span>Failed to load vaulted output: {error}</span>
 				<Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={onRetry}>
 					Retry
@@ -112,7 +115,7 @@ function ToolOutputSliceBody({
 	}
 	if (slice === null) {
 		return (
-			<p className="text-muted-foreground text-xs">
+			<p className="p-3 text-muted-foreground text-xs">
 				This output is no longer in the thread vault (only the most recent 200 outputs are
 				retained).
 			</p>
@@ -120,9 +123,15 @@ function ToolOutputSliceBody({
 	}
 	if (!slice) return null
 	return (
-		<pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">
-			{slice.content || '(empty slice)'}
-		</pre>
+		<ArtifactPreview
+			content={slice.content}
+			contentType={slice.contentType}
+			toolName={slice.toolName}
+			id={slice.id}
+			startLine={slice.startLine ?? 1}
+			highlightQuery={activeQuery}
+			className="min-h-0 flex-1"
+		/>
 	)
 }
 
@@ -260,8 +269,14 @@ export function ToolOutputViewerView({
 				</div>
 			</div>
 
-			<div className="min-h-0 flex-1 overflow-auto rounded-md border bg-muted/40 p-3">
-				<ToolOutputSliceBody loading={loading} error={error} slice={slice} onRetry={onRetry} />
+			<div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border bg-muted/40">
+				<ToolOutputSliceBody
+					loading={loading}
+					error={error}
+					slice={slice}
+					activeQuery={activeQuery}
+					onRetry={onRetry}
+				/>
 			</div>
 		</div>
 	)
@@ -378,7 +393,7 @@ function VaultedToolOutputDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="flex max-h-[85vh] flex-col sm:max-w-3xl">
+			<DialogContent className="flex max-h-[85vh] flex-col sm:max-w-4xl">
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2 text-base">
 						<span>
