@@ -10,7 +10,7 @@ import {
 	UnplugIcon,
 	WebhookIcon,
 } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useSyncExternalStore } from 'react'
 import { formatUtcDateTime, useHydrated } from '@/lib/local-time'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -35,14 +35,51 @@ import {
 } from '@/lib/activity'
 import { toolTitle } from '@/lib/chat-view'
 
-/** The current time, moving every `everyMs`; null until hydrated, so the server and client agree. */
+interface Ticker {
+	now: number
+	listeners: Set<() => void>
+	timer: ReturnType<typeof setInterval> | null
+}
+
+const tickers = new Map<number, Ticker>()
+
+function getTicker(everyMs: number): Ticker {
+	let ticker = tickers.get(everyMs)
+	if (!ticker) {
+		ticker = { now: Date.now(), listeners: new Set(), timer: null }
+		tickers.set(everyMs, ticker)
+	}
+	return ticker
+}
+
+/**
+ * Shared module-level clock (`useSyncExternalStore`) so N `Ago`/`Elapsed` rows share one timer
+ * per interval instead of each mounting its own `setInterval`. Returns null until hydrated.
+ */
 function useNow(everyMs: number): number | null {
 	const hydrated = useHydrated()
-	const [now, setNow] = useState(() => Date.now())
-	useEffect(() => {
-		const timer = setInterval(() => setNow(Date.now()), everyMs)
-		return () => clearInterval(timer)
-	}, [everyMs])
+	const now = useSyncExternalStore(
+		(onStoreChange) => {
+			const ticker = getTicker(everyMs)
+			ticker.listeners.add(onStoreChange)
+			if (ticker.timer === null) {
+				ticker.now = Date.now()
+				ticker.timer = setInterval(() => {
+					ticker.now = Date.now()
+					for (const listener of ticker.listeners) listener()
+				}, everyMs)
+			}
+			return () => {
+				ticker.listeners.delete(onStoreChange)
+				if (ticker.listeners.size === 0 && ticker.timer !== null) {
+					clearInterval(ticker.timer)
+					ticker.timer = null
+				}
+			}
+		},
+		() => getTicker(everyMs).now,
+		() => 0,
+	)
 	return hydrated ? now : null
 }
 
