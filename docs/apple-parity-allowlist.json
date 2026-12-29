@@ -9,6 +9,9 @@
 		"_app/agents.tsx": {
 			"nativeViews": ["apps/apple/Hare/AgentsList.swift"]
 		},
+		"_app/admin.tsx": {
+			"nativeViews": ["apps/apple/Hare/AdminView.swift"]
+		},
 		"_app/chat/$agentId.tsx": {
 			"nativeViews": ["apps/apple/Hare/ChatView.swift"]
 		},
@@ -40,6 +43,9 @@
 		},
 		"sign-in.tsx": {
 			"nativeViews": ["apps/apple/Hare/SignInView.swift"]
+		},
+		"support.tsx": {
+			"nativeViews": ["apps/apple/Hare/SupportView.swift"]
 		}
 	},
 	"allowlist": {
@@ -50,11 +56,6 @@
 		"_app.tsx": {
 			"kind": "layout",
 			"reason": "TanStack Router authenticated app shell layout."
-		},
-		"_app/admin.tsx": {
-			"kind": "gap",
-			"issue": "#693",
-			"reason": "Admin spend caps and grant-credits dialog do not yet have a native view."
 		},
 		"[.]well-known/oauth-authorization-server.ts": {
 			"kind": "server-endpoint",
@@ -91,11 +92,6 @@
 		"privacy.tsx": {
 			"kind": "web-only",
 			"reason": "Public privacy policy page; kept on the web and linked from native."
-		},
-		"support.tsx": {
-			"kind": "gap",
-			"issue": "#693",
-			"reason": "Support page does not yet have a native view."
 		}
 	},
 	"nativeWebHandoffs": {

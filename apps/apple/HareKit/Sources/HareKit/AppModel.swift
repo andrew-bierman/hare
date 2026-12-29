@@ -124,6 +124,9 @@ public final class AppModel {
 		orgs.first { $0.id == selectedOrgID }
 	}
 
+	/// Whether the signed-in user is a platform admin (`/api/v1/admin/me`).
+	public private(set) var isPlatformAdmin = false
+
 	/// The web app, for what `/api/v1` doesn't serve yet (members, usage).
 	public let webURL: URL
 
@@ -493,6 +496,17 @@ public final class AppModel {
 		}
 	}
 
+	public func checkPlatformAdmin() async {
+		guard isSignedIn, !isDemoMode else {
+			isPlatformAdmin = false
+			return
+		}
+		let session = session
+		let result = (try? await client.isPlatformAdmin()) ?? false
+		guard isSignedIn, session == self.session else { return }
+		isPlatformAdmin = result
+	}
+
 	public func setOrgTimezone(_ timezone: String) async throws {
 		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
 		_ = try await performAuthenticated { try await client.setOrgTimezone(orgId: orgID, timezone: timezone) }
@@ -749,6 +763,7 @@ public final class AppModel {
 		endActiveCall()
 		session += 1
 		isSignedIn = false
+		isPlatformAdmin = false
 		if wipeCache {
 			liveCache.clearAll()
 		}

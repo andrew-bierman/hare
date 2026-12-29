@@ -171,6 +171,16 @@ public protocol HareClient: Sendable {
 	) async throws -> TestOrgProviderKeyResult
 	func providerModels(orgId: Org.ID, provider: String) async throws -> OrgProviderModelsResponse
 	func deleteProviderKey(orgId: Org.ID, provider: String) async throws -> DeleteOrgProviderKeyResponse
+
+	// MARK: - Platform Admin
+
+	func isPlatformAdmin() async throws -> Bool
+	func adminOrgs() async throws -> [AdminOrg]
+	func adminReconcileRuns() async throws -> [AdminReconcileRun]
+	func grantOrgCredits(orgId: Org.ID, amountUsd: String, ref: String?) async throws -> GrantCreditsResponse
+	func setOrgCaps(orgId: Org.ID, dailyCapUsd: String?, markupBps: Int) async throws -> SetOrgCapsResponse
+	func setOrgSuspended(orgId: Org.ID, suspended: Bool) async throws -> SetOrgSuspendedResponse
+	func setOrgVoice(orgId: Org.ID, enabled: Bool) async throws -> SetOrgVoiceResponse
 }
 
 extension HareClient {
@@ -418,6 +428,25 @@ extension HareClient {
 	public func decideWorkflowApproval(
 		orgId: Org.ID, agentId: Agent.ID, runId: String, stepId: String, approved: Bool, reason: String? = nil
 	) async throws -> WorkflowRunDetail {
+		throw URLError(.unsupportedURL)
+	}
+	public func isPlatformAdmin() async throws -> Bool { false }
+	public func adminOrgs() async throws -> [AdminOrg] { throw URLError(.unsupportedURL) }
+	public func adminReconcileRuns() async throws -> [AdminReconcileRun] { throw URLError(.unsupportedURL) }
+	public func grantOrgCredits(
+		orgId: Org.ID, amountUsd: String, ref: String? = nil
+	) async throws -> GrantCreditsResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func setOrgCaps(
+		orgId: Org.ID, dailyCapUsd: String?, markupBps: Int
+	) async throws -> SetOrgCapsResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func setOrgSuspended(orgId: Org.ID, suspended: Bool) async throws -> SetOrgSuspendedResponse {
+		throw URLError(.unsupportedURL)
+	}
+	public func setOrgVoice(orgId: Org.ID, enabled: Bool) async throws -> SetOrgVoiceResponse {
 		throw URLError(.unsupportedURL)
 	}
 }

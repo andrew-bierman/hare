@@ -744,6 +744,56 @@ public actor APIClient: HareClient {
 			method: "DELETE")
 	}
 
+	// MARK: - Platform Admin
+
+	public func isPlatformAdmin() async throws -> Bool {
+		try await get(IsPlatformAdminResponse.self, "admin/me").isPlatformAdmin
+	}
+
+	public func adminOrgs() async throws -> [AdminOrg] {
+		try await get([AdminOrg].self, "admin/orgs")
+	}
+
+	public func adminReconcileRuns() async throws -> [AdminReconcileRun] {
+		try await get([AdminReconcileRun].self, "admin/reconcile-runs")
+	}
+
+	public func grantOrgCredits(
+		orgId: Org.ID, amountUsd: String, ref: String? = nil
+	) async throws -> GrantCreditsResponse {
+		var body: [String: JSONValue] = ["amountUsd": .string(amountUsd)]
+		if let ref { body["ref"] = .string(ref) }
+		return try await call(
+			GrantCreditsResponse.self, "admin/orgs/\(escape(orgId))/grant", method: "POST",
+			body: try JSONEncoder().encode(JSONValue.object(body)))
+	}
+
+	public func setOrgCaps(
+		orgId: Org.ID, dailyCapUsd: String?, markupBps: Int
+	) async throws -> SetOrgCapsResponse {
+		let body: JSONValue = [
+			"dailyCapUsd": dailyCapUsd.map(JSONValue.string) ?? .null,
+			"markupBps": .number(Double(markupBps)),
+		]
+		return try await call(
+			SetOrgCapsResponse.self, "admin/orgs/\(escape(orgId))/caps", method: "PATCH",
+			body: try JSONEncoder().encode(body))
+	}
+
+	public func setOrgSuspended(orgId: Org.ID, suspended: Bool) async throws -> SetOrgSuspendedResponse {
+		let body: JSONValue = ["suspended": .bool(suspended)]
+		return try await call(
+			SetOrgSuspendedResponse.self, "admin/orgs/\(escape(orgId))/status", method: "PATCH",
+			body: try JSONEncoder().encode(body))
+	}
+
+	public func setOrgVoice(orgId: Org.ID, enabled: Bool) async throws -> SetOrgVoiceResponse {
+		let body: JSONValue = ["enabled": .bool(enabled)]
+		return try await call(
+			SetOrgVoiceResponse.self, "admin/orgs/\(escape(orgId))/voice", method: "PATCH",
+			body: try JSONEncoder().encode(body))
+	}
+
 	// MARK: - Internals
 
 	private func escape(_ segment: String) -> String {
