@@ -117,6 +117,7 @@ struct AgentChatDetail: View {
 
 	var body: some View {
 		if let agent {
+			// Resets ChatSession state when switching agents in the split-view detail column.
 			ChatView(agent: agent)
 				.id(agent.id)
 		} else {

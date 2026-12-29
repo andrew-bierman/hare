@@ -1,6 +1,7 @@
 @preconcurrency import AuthenticationServices
 import Foundation
 import HareKit
+import HareUI
 import SwiftUI
 
 #if canImport(UIKit)
@@ -15,6 +16,8 @@ import AppKit
 struct SignInView: View {
 	@Environment(AppModel.self) private var model
 	@Environment(\.webAuthenticationSession) private var webAuthenticationSession
+	@ScaledMetric(relativeTo: .body) private var signInButtonWidth: CGFloat = 280
+	@ScaledMetric(relativeTo: .body) private var signInButtonHeight: CGFloat = 44
 
 	var body: some View {
 		ContentUnavailableView {
@@ -34,7 +37,7 @@ struct SignInView: View {
 						model.signInWithAppleFailed(error)
 					}
 				}
-				.frame(width: 280, height: 44)
+				.frame(maxWidth: signInButtonWidth, minHeight: signInButtonHeight)
 				.accessibilityLabel("Sign in with Apple")
 				.disabled(model.isSigningIn)
 
@@ -46,7 +49,7 @@ struct SignInView: View {
 						}
 					}
 				}
-				.frame(width: 280, height: 44)
+				.frame(maxWidth: signInButtonWidth, minHeight: signInButtonHeight)
 				.disabled(model.isSigningIn)
 
 				Button("Try Demo") {
@@ -80,11 +83,10 @@ private struct GitHubSignInButton: View {
 
 	var body: some View {
 		Button(action: action) {
-			HStack(spacing: 8) {
-				GitHubMark()
-					.frame(width: 18, height: 18)
+			HStack(spacing: HareSpacing.sm) {
+				GitHubMarkIcon()
 				Text("Sign In with GitHub")
-					.font(.system(size: 17, weight: .semibold))
+					.font(HareTypography.headline)
 			}
 			.frame(maxWidth: .infinity, maxHeight: .infinity)
 		}
@@ -93,18 +95,31 @@ private struct GitHubSignInButton: View {
 	}
 }
 
+private struct GitHubMarkIcon: View {
+	@ScaledMetric(relativeTo: .headline) private var size: CGFloat = 18
+
+	var body: some View {
+		GitHubMark()
+			.frame(width: size, height: size)
+			.accessibilityHidden(true)
+	}
+}
+
 private struct GitHubSignInButtonStyle: ButtonStyle {
 	@Environment(\.colorScheme) private var colorScheme
 	@Environment(\.isEnabled) private var isEnabled
 
 	func makeBody(configuration: Configuration) -> some View {
-		let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+		let shape = RoundedRectangle(cornerRadius: HareRadius.sm, style: .continuous)
 		configuration.label
-			.foregroundStyle(.white)
-			.background(Color(red: 0.141, green: 0.161, blue: 0.184), in: shape)
+			.foregroundStyle(colorScheme == .dark ? HareColors.label : .white)
+			.background(
+				colorScheme == .dark ? HareColors.secondaryBackground : HareColors.label,
+				in: shape
+			)
 			.overlay {
 				if colorScheme == .dark {
-					shape.strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+					shape.strokeBorder(HareColors.separator, lineWidth: 1)
 				}
 			}
 			.opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1.0) : 0.5)

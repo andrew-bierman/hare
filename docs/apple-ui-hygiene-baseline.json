@@ -7,12 +7,6 @@
 			"fixedTaskSleep": 1,
 			"redundantCheckmarkButton": 2
 		},
-		"AgentWebhookSheet.swift": {
-			"fixedTaskSleep": 1
-		},
-		"CarPlay/CarPlayCall.swift": {
-			"fixedTaskSleep": 1
-		},
 		"ConnectedAppsView.swift": {
 			"redundantCheckmarkButton": 1
 		},
@@ -28,15 +22,8 @@
 		"ScheduledTasksSheet.swift": {
 			"redundantCheckmarkButton": 1
 		},
-		"SignInView.swift": {
-			"colorLiteral": 1,
-			"fixedTextWidth": 1
-		},
 		"SkillsSheet.swift": {
 			"redundantCheckmarkButton": 1
-		},
-		"WorkflowsSheet.swift": {
-			"fixedTaskSleep": 2
 		}
 	}
 }
