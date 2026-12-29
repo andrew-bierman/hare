@@ -343,4 +343,16 @@ struct VoiceSessionTests {
 		#expect(session.errorText == VoiceSession.microphoneDenied)
 		#expect(session.phase == .idle)
 	}
+
+	@Test func toggleMuteTogglesStateWithoutDroppingCall() async {
+		let (session, task) = await inCall()
+		#expect(!session.isMuted)
+		session.toggleMute()
+		#expect(session.isMuted)
+		session.toggleMute()
+		#expect(!session.isMuted)
+		#expect(session.phase == .inCall)
+		session.hangUp()
+		await task.value
+	}
 }
