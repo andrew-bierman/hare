@@ -1,4 +1,5 @@
 import { type Capability, LIVE_CAPABILITIES } from '@hare/definition'
+import { approvalReportTemplate } from './approval-report/template'
 import { assistantTemplate } from './assistant/template'
 import { browserAgentTemplate } from './browser-agent/template'
 import { coderTemplate } from './coder/template'
@@ -27,6 +28,7 @@ export const TEMPLATES: readonly Template[] = [
 	voiceAssistantTemplate,
 	coderTemplate,
 	browserAgentTemplate,
+	approvalReportTemplate,
 	workerTemplate,
 ]
 
