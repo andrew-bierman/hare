@@ -26,6 +26,7 @@ export function getPath({ value, path }: { value: unknown; path: string }): unkn
 
 /** Cuts to `limit` UTF-16 units, dropping one more rather than splitting a surrogate pair. */
 export function truncateText({ text, limit }: { text: string; limit: number }): string {
+	if (limit <= 0) return ''
 	if (text.length <= limit) return text
 	const splitsPair = /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(text.slice(limit - 1, limit + 1))
 	return text.slice(0, splitsPair ? limit - 1 : limit)
