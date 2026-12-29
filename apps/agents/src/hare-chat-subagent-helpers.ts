@@ -113,3 +113,95 @@ export function subAgentDetachedConfig(
 		...(onMilestones && { onMilestones }),
 	}
 }
+
+export type SqlExec = <T = Record<string, unknown>>(
+	strings: TemplateStringsArray,
+	...values: (string | number | boolean | null)[]
+) => T[]
+
+/**
+ * Durable Object SQLite store for sub-agent facet identity, inline worker config, and spawn budget.
+ */
+export class HareSubAgentStore {
+	readonly #sql: SqlExec
+	#identity: SubAgentIdentity | undefined
+	#tableReady = false
+
+	constructor(sql: SqlExec) {
+		this.#sql = sql
+	}
+
+	ensureTable() {
+		if (this.#tableReady) return
+		this.#sql`CREATE TABLE IF NOT EXISTS hare_sub_agent (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			sub_agent_id TEXT NOT NULL,
+			parent_agent_id TEXT NOT NULL,
+			user_id TEXT NOT NULL,
+			org_id TEXT NOT NULL)`
+		this.#sql`CREATE TABLE IF NOT EXISTS hare_sub_agent_inline (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			config_json TEXT NOT NULL)`
+		this.#sql`CREATE TABLE IF NOT EXISTS hare_sub_agent_budget (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			spawns INTEGER NOT NULL DEFAULT 0)`
+		this.#tableReady = true
+	}
+
+	consumeSpawns(count: number, maxSpawns: number): { allowed: boolean; used: number } {
+		this.ensureTable()
+		const [row] = this.#sql<{
+			spawns: number
+		}>`SELECT spawns FROM hare_sub_agent_budget WHERE id = 1`
+		const used = row?.spawns ?? 0
+		if (maxSpawns > 0 && used + count > maxSpawns) {
+			return { allowed: false, used }
+		}
+		const next = used + count
+		this.#sql`INSERT OR REPLACE INTO hare_sub_agent_budget (id, spawns) VALUES (1, ${next})`
+		return { allowed: true, used: next }
+	}
+
+	readIdentity(hasParent: boolean): SubAgentIdentity | undefined {
+		if (this.#identity) return this.#identity
+		if (!hasParent) return undefined
+		this.ensureTable()
+		const [row] = this.#sql<SubAgentIdentity>`SELECT sub_agent_id AS subAgentId,
+			parent_agent_id AS parentAgentId, user_id AS userId, org_id AS orgId
+			FROM hare_sub_agent WHERE id = 1`
+		if (!row) return undefined
+		const [inlineRow] = this.#sql<{ configJson: string }>`SELECT config_json AS configJson
+			FROM hare_sub_agent_inline WHERE id = 1`
+		let inlineWorker: InlineWorkerConfig | undefined
+		if (inlineRow?.configJson) {
+			try {
+				inlineWorker = JSON.parse(inlineRow.configJson) as InlineWorkerConfig
+			} catch {
+				// Ignore malformed inline config
+			}
+		}
+		const resolved: SubAgentIdentity = { ...row, ...(inlineWorker && { inlineWorker }) }
+		this.#identity = resolved
+		return resolved
+	}
+
+	saveIdentity(input: SubAgentInput): SubAgentIdentity {
+		this.ensureTable()
+		this
+			.#sql`INSERT OR REPLACE INTO hare_sub_agent (id, sub_agent_id, parent_agent_id, user_id, org_id)
+			VALUES (1, ${input.subAgentId}, ${input.parentAgentId}, ${input.userId}, ${input.orgId})`
+		if (input.inlineWorker) {
+			this.#sql`INSERT OR REPLACE INTO hare_sub_agent_inline (id, config_json)
+				VALUES (1, ${JSON.stringify(input.inlineWorker)})`
+		}
+		const resolved: SubAgentIdentity = {
+			subAgentId: input.subAgentId,
+			parentAgentId: input.parentAgentId,
+			userId: input.userId,
+			orgId: input.orgId,
+			...(input.inlineWorker && { inlineWorker: input.inlineWorker }),
+		}
+		this.#identity = resolved
+		return resolved
+	}
+}
