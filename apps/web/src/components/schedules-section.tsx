@@ -2,7 +2,8 @@
 // Stored per agent instance (Durable Object) via the Agents SDK Scheduler; the owner edits them here.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly } from '@tanstack/react-router'
-import { Suspense, useState } from 'react'
+import { SearchIcon } from 'lucide-react'
+import { memo, Suspense, useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { ConfirmButton } from '@/components/confirm-button'
 import { NextRunTime } from '@/components/local-time'
@@ -139,6 +140,71 @@ export function ScheduleRunFields({
 	)
 }
 
+type ScheduleStatusFilter = 'all' | 'active' | 'paused'
+
+const ScheduleRow = memo(function ScheduleRow({
+	schedule,
+	canEdit,
+	updating,
+	removing,
+	onEdit,
+	onToggleEnabled,
+	onDelete,
+}: {
+	schedule: ScheduledTaskRow
+	canEdit: boolean
+	updating: boolean
+	removing: boolean
+	onEdit: (item: ScheduledTaskRow) => void
+	onToggleEnabled: (id: string, enabled: boolean) => void
+	onDelete: (id: string) => void
+}) {
+	return (
+		<li className="rounded-lg border p-3">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<span className="min-w-0 break-words font-medium">{schedule.name}</span>
+				<span className="text-sm text-muted-foreground">
+					{schedule.enabled ? 'On' : 'Off'} · next: <NextRunTime value={schedule.nextRunAt} />
+				</span>
+			</div>
+			<p className="mt-1 break-words text-sm text-muted-foreground">
+				{schedule.schedule}
+				{schedule.timezone ? ` · ${schedule.timezone}` : ''}
+				{schedule.workflow ? ` · workflow: ${schedule.workflow}` : ''}
+			</p>
+			{schedule.lastError && (
+				<p role="alert" className="mt-1 break-words text-sm text-destructive">
+					Last run failed: {schedule.lastError}
+				</p>
+			)}
+			{canEdit && (
+				<div className="mt-2 flex flex-wrap gap-2">
+					<Button type="button" size="sm" variant="outline" onClick={() => onEdit(schedule)}>
+						Edit
+					</Button>
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						disabled={updating}
+						onClick={() => onToggleEnabled(schedule.id, !schedule.enabled)}
+					>
+						{schedule.enabled ? 'Pause' : 'Resume'}
+					</Button>
+					<ConfirmButton
+						label="Delete"
+						size="sm"
+						title={`Delete ${schedule.name}?`}
+						description="It will not run again. This cannot be undone."
+						disabled={removing}
+						onConfirm={() => onDelete(schedule.id)}
+					/>
+				</div>
+			)}
+		</li>
+	)
+})
+
 export function SchedulesEditor({
 	canEdit,
 	maxPerAgent,
@@ -155,13 +221,31 @@ export function SchedulesEditor({
 	const hare = useHareAgent()
 	const queryClient = useQueryClient()
 	const query = useQuery(callQuery(hare, 'listScheduledTasks'))
-	const schedules: ScheduledTaskRow[] = query.data ?? []
+	const schedules: ScheduledTaskRow[] = useMemo(() => query.data ?? [], [query.data])
+	const [search, setSearch] = useState('')
+	const [statusFilter, setStatusFilter] = useState<ScheduleStatusFilter>('all')
 	const [name, setName] = useState('')
 	const [prompt, setPrompt] = useState('')
 	const [workflow, setWorkflow] = useState<string | null>(null)
 	const [scheduleExpr, setScheduleExpr] = useState('')
 	const [timezone, setTimezone] = useState(defaultTimezone)
 	const [editingId, setEditingId] = useState<string | null>(null)
+
+	const filteredSchedules = useMemo(() => {
+		const q = search.trim().toLowerCase()
+		return schedules.filter((item) => {
+			if (statusFilter === 'active' && !item.enabled) return false
+			if (statusFilter === 'paused' && item.enabled) return false
+			if (!q) return true
+			return (
+				item.name.toLowerCase().includes(q) ||
+				item.prompt.toLowerCase().includes(q) ||
+				item.schedule.toLowerCase().includes(q) ||
+				(item.timezone?.toLowerCase().includes(q) ?? false) ||
+				(item.workflow?.toLowerCase().includes(q) ?? false)
+			)
+		})
+	}, [schedules, search, statusFilter])
 
 	const resetForm = () => {
 		setEditingId(null)
@@ -172,14 +256,17 @@ export function SchedulesEditor({
 		setTimezone(defaultTimezone)
 	}
 
-	const startEdit = (item: ScheduledTaskRow) => {
-		setEditingId(item.id)
-		setName(item.name)
-		setPrompt(item.prompt)
-		setWorkflow(item.workflow ?? null)
-		setScheduleExpr(item.schedule)
-		setTimezone(item.timezone ?? defaultTimezone)
-	}
+	const startEdit = useCallback(
+		(item: ScheduledTaskRow) => {
+			setEditingId(item.id)
+			setName(item.name)
+			setPrompt(item.prompt)
+			setWorkflow(item.workflow ?? null)
+			setScheduleExpr(item.schedule)
+			setTimezone(item.timezone ?? defaultTimezone)
+		},
+		[defaultTimezone],
+	)
 
 	const refresh = () =>
 		queryClient.invalidateQueries({ queryKey: ['hare-chat', hare.agentId, 'listScheduledTasks'] })
@@ -233,6 +320,12 @@ export function SchedulesEditor({
 			toast.error(error instanceof Error ? error.message : 'Could not delete schedule'),
 	})
 
+	const handleToggleEnabled = useCallback(
+		(id: string, enabled: boolean) => update.mutate({ id, enabled }),
+		[update],
+	)
+	const handleDelete = useCallback((id: string) => remove.mutate(id), [remove])
+
 	const saving = create.isPending || update.isPending
 	const canSubmit = Boolean(!saving && name.trim() && prompt.trim() && scheduleExpr.trim())
 	const submitForm = () => {
@@ -262,58 +355,61 @@ export function SchedulesEditor({
 			) : schedules.length === 0 ? (
 				<FieldDescription>No scheduled tasks yet.</FieldDescription>
 			) : (
-				<ul className="space-y-3">
-					{schedules.map((schedule) => (
-						<li key={schedule.id} className="rounded-lg border p-3">
-							<div className="flex flex-wrap items-center justify-between gap-2">
-								<span className="min-w-0 break-words font-medium">{schedule.name}</span>
-								<span className="text-sm text-muted-foreground">
-									{schedule.enabled ? 'On' : 'Off'} · next:{' '}
-									<NextRunTime value={schedule.nextRunAt} />
-								</span>
+				<div className="space-y-3">
+					{schedules.length > 1 && (
+						<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+							<div className="relative max-w-xs flex-1">
+								<SearchIcon
+									aria-hidden="true"
+									className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+								/>
+								<Input
+									value={search}
+									onChange={(e) => setSearch(e.target.value)}
+									placeholder="Filter schedules…"
+									aria-label="Filter scheduled tasks"
+									className="pl-8"
+								/>
 							</div>
-							<p className="mt-1 break-words text-sm text-muted-foreground">
-								{schedule.schedule}
-								{schedule.timezone ? ` · ${schedule.timezone}` : ''}
-								{schedule.workflow ? ` · workflow: ${schedule.workflow}` : ''}
-							</p>
-							{schedule.lastError && (
-								<p role="alert" className="mt-1 break-words text-sm text-destructive">
-									Last run failed: {schedule.lastError}
-								</p>
-							)}
-							{canEdit && (
-								<div className="mt-2 flex flex-wrap gap-2">
+							<div
+								className="flex items-center gap-1.5"
+								role="group"
+								aria-label="Filter schedules by status"
+							>
+								{(['all', 'active', 'paused'] as const).map((status) => (
 									<Button
+										key={status}
 										type="button"
-										size="sm"
-										variant="outline"
-										onClick={() => startEdit(schedule)}
+										size="xs"
+										variant={statusFilter === status ? 'default' : 'outline'}
+										aria-pressed={statusFilter === status}
+										onClick={() => setStatusFilter(status)}
 									>
-										Edit
+										{status === 'all' ? 'All' : status === 'active' ? 'Active' : 'Paused'}
 									</Button>
-									<Button
-										type="button"
-										size="sm"
-										variant="outline"
-										disabled={update.isPending}
-										onClick={() => update.mutate({ id: schedule.id, enabled: !schedule.enabled })}
-									>
-										{schedule.enabled ? 'Pause' : 'Resume'}
-									</Button>
-									<ConfirmButton
-										label="Delete"
-										size="sm"
-										title={`Delete ${schedule.name}?`}
-										description="It will not run again. This cannot be undone."
-										disabled={remove.isPending}
-										onConfirm={() => remove.mutate(schedule.id)}
-									/>
-								</div>
-							)}
-						</li>
-					))}
-				</ul>
+								))}
+							</div>
+						</div>
+					)}
+					{filteredSchedules.length === 0 ? (
+						<FieldDescription>No scheduled tasks match this filter.</FieldDescription>
+					) : (
+						<ul className="space-y-3">
+							{filteredSchedules.map((schedule) => (
+								<ScheduleRow
+									key={schedule.id}
+									schedule={schedule}
+									canEdit={canEdit}
+									updating={update.isPending}
+									removing={remove.isPending}
+									onEdit={startEdit}
+									onToggleEnabled={handleToggleEnabled}
+									onDelete={handleDelete}
+								/>
+							))}
+						</ul>
+					)}
+				</div>
 			)}
 			{canEdit && (
 				<FieldGroup
