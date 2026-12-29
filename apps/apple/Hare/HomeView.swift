@@ -9,6 +9,7 @@ struct HomeView: View {
 	@Environment(\.scenePhase) private var scenePhase
 	@State private var settingsAgent: Agent?
 	@State private var showsCreateAgent = false
+	@State private var showsUsage = false
 	@State private var pauseError: String?
 
 	private var canManage: Bool { model.canManageAgents }
@@ -63,7 +64,11 @@ struct HomeView: View {
 		}
 		// Both tasks end when Home goes off screen: another tab, a pushed chat, or the background.
 		.task(id: loadKey) {
-			if loadKey.isOnScreen { await model.loadActivity() }
+			if loadKey.isOnScreen {
+				async let activity: Void = model.loadActivity()
+				async let usage: Void = model.loadUsage()
+				_ = await (activity, usage)
+			}
 		}
 		.task(id: pollKey) {
 			guard pollKey.load.isOnScreen, pollKey.hasLiveRuns else { return }
@@ -77,6 +82,16 @@ struct HomeView: View {
 		.sheet(isPresented: $showsCreateAgent) {
 			if let orgID = model.selectedOrgID {
 				CreateAgentSheet(orgID: orgID)
+			}
+		}
+		.sheet(isPresented: $showsUsage) {
+			NavigationStack {
+				UsageView()
+					.toolbar {
+						ToolbarItem(placement: .cancellationAction) {
+							Button("Done") { showsUsage = false }
+						}
+					}
 			}
 		}
 		.alert(
@@ -196,18 +211,34 @@ struct HomeView: View {
 
 	private var spend: some View {
 		Section {
-			// `/api/v1` has no balance or spend endpoint yet; the web Usage page has both.
-			Link(destination: model.webURL.appending(path: "usage")) {
-				Label("Balance and Today's Spend", systemImage: "creditcard")
+			if let summary = model.usageSummary {
+				LabeledContent(
+					"Balance",
+					value: summary.mode == .selfHosted ? "Self-hosted" : Price.usd(summary.balanceMicroUsd)
+				)
+				.accessibilityIdentifier("homeBalance")
+				LabeledContent("Today's Spend", value: Price.usd(summary.todayOrgSpendMicroUsd))
+					.accessibilityIdentifier("homeTodaySpend")
+			}
+			if selection == nil {
+				NavigationLink {
+					UsageView()
+				} label: {
+					Label("Balance and Today's Spend", systemImage: "creditcard")
+				}
+			} else {
+				Button {
+					showsUsage = true
+				} label: {
+					Label("Balance and Today's Spend", systemImage: "creditcard")
+				}
 			}
 		} header: {
 			Text("Spend")
 		} footer: {
 			if let org = model.selectedOrg {
-				Text("Opens Usage on the web. Your role in \(org.name) is \(org.role.memberLabel.lowercased()).")
+				Text("Your role in \(org.name) is \(org.role.memberLabel.lowercased()).")
 					.accessibilityIdentifier("homeOrgRole")
-			} else {
-				Text("Opens Usage on the web.")
 			}
 		}
 	}

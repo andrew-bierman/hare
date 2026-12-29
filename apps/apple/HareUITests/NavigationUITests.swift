@@ -17,12 +17,17 @@ final class NavigationUITests: XCTestCase {
 		XCTAssertTrue(app.staticTexts["Notes"].exists, "Home should list the second sample agent")
 		XCTAssertTrue(
 			scrollUntilExists(elementLabeled("Balance and Today's Spend", in: app), in: app),
-			"Home should link to Usage on the web")
+			"Home should link to Usage natively")
 		XCTAssertTrue(
 			scrollUntilExists(
 				app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Your role in Personal is owner")).firstMatch,
 				in: app),
 			"Home should say which org this is and the member's role in it")
+
+		elementLabeled("Balance and Today's Spend", in: app).tap()
+		XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout: 8), "Tapping Spend should open native UsageView")
+		app.navigationBars.buttons.element(boundBy: 0).tap()
+		XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 8))
 
 		XCTAssertTrue(tabButton("Home", in: app).exists)
 		XCTAssertTrue(tabButton("Agents", in: app).exists)
