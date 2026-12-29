@@ -1,8 +1,15 @@
 import type { AsyncToolRunInfo } from '@hare/definition'
-import type { useAgentToolEvents } from 'agents/react'
 import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
-import { WrenchIcon, XIcon } from 'lucide-react'
-import { memo, useEffect, useState } from 'react'
+import {
+	CheckIcon,
+	ChevronsDownUpIcon,
+	ChevronsUpDownIcon,
+	CopyIcon,
+	WrenchIcon,
+} from 'lucide-react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
+import { useCopyToClipboard } from 'usehooks-ts'
 import {
 	ChainOfThought,
 	ChainOfThoughtContent,
@@ -19,7 +26,6 @@ import {
 	ConfirmationTitle,
 } from '@/components/ai-elements/confirmation'
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning'
-import { Task, TaskContent, TaskItem, TaskTrigger } from '@/components/ai-elements/task'
 import {
 	Tool,
 	ToolContent,
@@ -34,35 +40,90 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import type { groupMessageParts } from '@/lib/chat-view'
-import { codeRun, toolBadgeState, toolTitle } from '@/lib/chat-view'
+import { codeRun, toolBadgeState } from '@/lib/chat-view'
+import {
+	formatToolCopyText,
+	summarizeActivityEntries,
+	summarizeToolInput,
+	summarizeToolOutput,
+	toolPartDisplayTitle,
+} from '@/lib/tool-call-summary'
+import { type AgentToolRun, BackgroundRunRow, SubAgentRunRow } from './chat-run-rows'
 
-export type AgentToolRun = ReturnType<
-	ReturnType<typeof useAgentToolEvents>['getRunsForToolCall']
->[number]
+export { type AgentToolRun, BackgroundRunRow }
+
+export interface BulkExpandSignal {
+	readonly open: boolean
+	readonly version: number
+}
 
 export function Note({ children }: { children: React.ReactNode }) {
 	return <p className="text-center text-muted-foreground text-xs">{children}</p>
 }
 
+function CopyToolPayloadButton({ label, text }: { label: string; text: string }) {
+	const [, copy] = useCopyToClipboard()
+	const [copied, setCopied] = useState(false)
+	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+	useEffect(
+		() => () => {
+			if (timerRef.current !== null) clearTimeout(timerRef.current)
+		},
+		[],
+	)
+
+	const handleCopy = () => {
+		void copy(text).then((ok) => {
+			if (!ok) {
+				toast.error(`Could not copy ${label.toLowerCase()}`)
+				return
+			}
+			setCopied(true)
+			if (timerRef.current !== null) clearTimeout(timerRef.current)
+			timerRef.current = setTimeout(() => {
+				setCopied(false)
+				timerRef.current = null
+			}, 1500)
+		})
+	}
+
+	return (
+		<Button type="button" variant="ghost" size="xs" onClick={handleCopy}>
+			{copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+			<span>{copied ? 'Copied' : label}</span>
+		</Button>
+	)
+}
+
 export const ChatToolPartCard = memo(function ChatToolPartCard({
 	part,
+	bulkExpand,
 	onApprovalResponse,
 	getRunsForToolCall,
 	getAsyncRunsForToolCall,
 	onCancelAsyncTool,
 }: {
 	part: Extract<UIMessage['parts'][number], { toolCallId: string }>
+	bulkExpand?: BulkExpandSignal
 	onApprovalResponse: (response: { id: string; approved: boolean }) => void
 	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
 	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
 	onCancelAsyncTool: (handleId: string) => Promise<unknown>
 }) {
-	const title = part.type === 'dynamic-tool' ? toolTitle(part.toolName) : toolTitle(part.type)
+	const title = toolPartDisplayTitle(part)
 	const approval = part.approval
 	const runs = getRunsForToolCall(part.toolCallId)
 	const asyncRuns = getAsyncRunsForToolCall(part.toolCallId)
 	const code = codeRun(part)
 	const badge = toolBadgeState(part)
+	const inputPreview = useMemo(() => summarizeToolInput(part.input), [part.input])
+	const outputSummary = useMemo(
+		() => summarizeToolOutput(part.output, part.errorText),
+		[part.output, part.errorText],
+	)
+	const inputCopyText = useMemo(() => formatToolCopyText(part.input), [part.input])
+
 	return (
 		<ToolCard
 			needsAttention={
@@ -70,14 +131,41 @@ export const ChatToolPartCard = memo(function ChatToolPartCard({
 				runs.some((r) => r.status === 'running') ||
 				asyncRuns.some((r) => r.status === 'running')
 			}
+			bulkExpand={bulkExpand}
 		>
 			{part.type === 'dynamic-tool' ? (
 				<ToolHeader type={part.type} state={badge} toolName={part.toolName} title={title} />
 			) : (
 				<ToolHeader type={part.type} state={badge} title={title} />
 			)}
+			{(inputPreview || outputSummary) && (
+				<div className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/20 px-3 py-1.5 text-xs">
+					<span className="min-w-0 truncate font-mono text-muted-foreground">
+						{inputPreview ?? ''}
+					</span>
+					{outputSummary && (
+						<Badge
+							variant={outputSummary.kind === 'error' ? 'destructive' : 'outline'}
+							className="shrink-0 font-normal text-[11px] tabular-nums"
+						>
+							{outputSummary.label}
+						</Badge>
+					)}
+				</div>
+			)}
 			{code?.status === 'paused' && <PausedCodeRun executionId={code.executionId} />}
 			<ToolContent>
+				{(inputCopyText || outputSummary?.copyText) && (
+					<div className="flex flex-wrap items-center justify-end gap-1">
+						{inputCopyText && <CopyToolPayloadButton label="Copy input" text={inputCopyText} />}
+						{outputSummary?.copyText && (
+							<CopyToolPayloadButton
+								label={outputSummary.kind === 'error' ? 'Copy error' : 'Copy result'}
+								text={outputSummary.copyText}
+							/>
+						)}
+					</div>
+				)}
 				<ToolInput input={part.input} />
 				{runs.map((run) => (
 					<SubAgentRunRow key={run.runId} run={run} />
@@ -138,24 +226,82 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
 	onCancelAsyncTool: (handleId: string) => Promise<unknown>
 }) {
-	const reasoningCount = entries.filter((e) => isReasoningUIPart(e.part)).length
-	const toolCount = entries.filter((e) => isToolUIPart(e.part)).length
-	const hasRunning = entries.some(
-		(e) =>
-			(isReasoningUIPart(e.part) && streaming && e.index === totalParts - 1) ||
-			(isToolUIPart(e.part) &&
-				(getRunsForToolCall(e.part.toolCallId).some((r) => r.status === 'running') ||
-					getAsyncRunsForToolCall(e.part.toolCallId).some((r) => r.status === 'running'))),
+	const [bulkExpand, setBulkExpand] = useState<BulkExpandSignal | undefined>(undefined)
+	const allExpanded = bulkExpand?.open ?? false
+
+	const hasRunningToolRun = useCallback(
+		(toolCallId: string) =>
+			getRunsForToolCall(toolCallId).some((r) => r.status === 'running') ||
+			getAsyncRunsForToolCall(toolCallId).some((r) => r.status === 'running'),
+		[getAsyncRunsForToolCall, getRunsForToolCall],
 	)
-	const summaryParts = [
-		reasoningCount > 0 ? (hasRunning ? 'Thinking' : 'Reasoning') : null,
-		toolCount > 0 ? `${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}` : null,
-	].filter(Boolean)
-	const headerLabel = summaryParts.join(' · ') || 'Activity'
+
+	const summary = useMemo(
+		() =>
+			summarizeActivityEntries(entries, {
+				streaming,
+				totalParts,
+				hasRunningToolRun,
+			}),
+		[entries, hasRunningToolRun, streaming, totalParts],
+	)
+
 	return (
-		<ChainOfThought defaultOpen={hasRunning}>
-			<ChainOfThoughtHeader>{headerLabel}</ChainOfThoughtHeader>
+		<ChainOfThought defaultOpen={summary.hasRunning || summary.approvalCount > 0}>
+			<ChainOfThoughtHeader>
+				<span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+					<span>{summary.headerLabel}</span>
+					{summary.toolPreview && (
+						<span className="max-w-56 truncate font-normal text-muted-foreground text-xs">
+							({summary.toolPreview})
+						</span>
+					)}
+					{summary.runningCount > 0 && (
+						<Badge variant="secondary" className="gap-1 font-normal text-[11px]">
+							<Spinner className="size-2.5" />
+							{summary.runningCount} running
+						</Badge>
+					)}
+					{summary.approvalCount > 0 && (
+						<Badge variant="outline" className="font-normal text-[11px]">
+							{summary.approvalCount} awaiting approval
+						</Badge>
+					)}
+					{summary.errorCount > 0 && (
+						<Badge variant="destructive" className="font-normal text-[11px]">
+							{summary.errorCount} failed
+						</Badge>
+					)}
+				</span>
+			</ChainOfThoughtHeader>
 			<ChainOfThoughtContent>
+				{summary.toolCount >= 2 && (
+					<div className="flex justify-end">
+						<Button
+							type="button"
+							variant="ghost"
+							size="xs"
+							onClick={() =>
+								setBulkExpand((prev) => ({
+									open: !allExpanded,
+									version: (prev?.version ?? 0) + 1,
+								}))
+							}
+						>
+							{allExpanded ? (
+								<>
+									<ChevronsDownUpIcon className="size-3.5" />
+									Collapse all tools
+								</>
+							) : (
+								<>
+									<ChevronsUpDownIcon className="size-3.5" />
+									Expand all tools
+								</>
+							)}
+						</Button>
+					</div>
+				)}
 				{entries.map(({ part, index }) => {
 					const key = `${messageId}-${index}`
 					if (isReasoningUIPart(part)) {
@@ -174,6 +320,7 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 								label={
 									<ChatToolPartCard
 										part={part}
+										bulkExpand={bulkExpand}
 										onApprovalResponse={onApprovalResponse}
 										getRunsForToolCall={getRunsForToolCall}
 										getAsyncRunsForToolCall={getAsyncRunsForToolCall}
@@ -211,10 +358,25 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 	)
 })
 
-function ToolCard({ needsAttention, ...props }: ToolProps & { needsAttention: boolean }) {
-	const [state, setState] = useState(() => ({ open: needsAttention, needed: needsAttention }))
-	if (state.needed !== needsAttention) {
-		setState({ open: needsAttention ? true : state.open, needed: needsAttention })
+function ToolCard({
+	needsAttention,
+	bulkExpand,
+	...props
+}: ToolProps & { needsAttention: boolean; bulkExpand?: BulkExpandSignal }) {
+	const [state, setState] = useState(() => ({
+		open: bulkExpand ? bulkExpand.open || needsAttention : needsAttention,
+		needed: needsAttention,
+		bulkVersion: bulkExpand?.version ?? 0,
+	}))
+	const incomingVersion = bulkExpand?.version ?? 0
+	if (state.needed !== needsAttention || state.bulkVersion !== incomingVersion) {
+		const nextOpen =
+			state.bulkVersion !== incomingVersion && bulkExpand
+				? bulkExpand.open || needsAttention
+				: needsAttention
+					? true
+					: state.open
+		setState({ open: nextOpen, needed: needsAttention, bulkVersion: incomingVersion })
 	}
 	return (
 		<Tool
@@ -224,118 +386,3 @@ function ToolCard({ needsAttention, ...props }: ToolProps & { needsAttention: bo
 		/>
 	)
 }
-
-/** Status, live progress, and outcome of a sub-agent run attached to a parent tool call. */
-const SubAgentRunRow = memo(function SubAgentRunRow({ run }: { run: AgentToolRun }) {
-	const name = typeof run.display?.name === 'string' ? run.display.name : run.agentType
-	const progressText = [
-		run.progress?.phase,
-		run.progress?.message,
-		typeof run.progress?.fraction === 'number'
-			? `${Math.round(run.progress.fraction * 100)}%`
-			: undefined,
-	]
-		.filter(Boolean)
-		.join(' · ')
-	return (
-		<Task defaultOpen={run.status === 'running' || Boolean(run.error)} className="border-t pt-2">
-			<TaskTrigger title={name}>
-				<div className="flex w-full cursor-pointer items-center gap-2 text-xs">
-					<span className="font-medium">{name}</span>
-					<Badge
-						variant={
-							run.status === 'error' || run.status === 'interrupted' ? 'destructive' : 'secondary'
-						}
-					>
-						{run.status === 'running' && <Spinner className="mr-1 size-3" />}
-						{run.status}
-						{run.reason ? ` (${run.reason})` : ''}
-					</Badge>
-				</div>
-			</TaskTrigger>
-			<TaskContent className="mt-1">
-				{progressText && <TaskItem className="text-xs">{progressText}</TaskItem>}
-				{run.error && (
-					<TaskItem className="break-words text-destructive text-xs">{run.error}</TaskItem>
-				)}
-				{run.status === 'completed' && run.summary && (
-					<TaskItem className="whitespace-pre-wrap break-words text-xs">{run.summary}</TaskItem>
-				)}
-			</TaskContent>
-		</Task>
-	)
-})
-
-function formatElapsedDuration(ms: number): string {
-	const totalSeconds = Math.max(0, Math.floor(ms / 1000))
-	const minutes = Math.floor(totalSeconds / 60)
-	const seconds = totalSeconds % 60
-	return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`
-}
-
-/** Status, elapsed timer, cancel action, and late result/error of a background tool run (`#706`). */
-export const BackgroundRunRow = memo(function BackgroundRunRow({
-	run,
-	onCancel,
-}: {
-	run: AsyncToolRunInfo
-	onCancel: (handleId: string) => Promise<unknown>
-}) {
-	const [now, setNow] = useState(() => Date.now())
-	const [cancelling, setCancelling] = useState(false)
-	useEffect(() => {
-		if (run.status !== 'running') return
-		const timer = setInterval(() => setNow(Date.now()), 1000)
-		return () => clearInterval(timer)
-	}, [run.status])
-	const elapsed = formatElapsedDuration((run.endedAt ?? now) - run.startedAt)
-	const isError =
-		run.status === 'failed' || run.status === 'timed_out' || run.status === 'cancelled'
-	return (
-		<Task defaultOpen={run.status === 'running' || Boolean(run.error)} className="border-t pt-2">
-			<TaskTrigger title={run.toolName}>
-				<div className="flex w-full cursor-pointer items-center justify-between gap-2 text-xs">
-					<div className="flex min-w-0 items-center gap-2">
-						<span className="truncate font-medium">{run.toolName}</span>
-						<Badge variant={isError ? 'destructive' : 'secondary'}>
-							{run.status === 'running' && <Spinner className="mr-1 size-3" />}
-							{run.status}
-						</Badge>
-						<span className="text-muted-foreground tabular-nums">{elapsed}</span>
-					</div>
-					{run.status === 'running' && (
-						<Button
-							type="button"
-							variant="ghost"
-							size="xs"
-							disabled={cancelling}
-							onClick={(e) => {
-								e.stopPropagation()
-								setCancelling(true)
-								void onCancel(run.handleId).finally(() => setCancelling(false))
-							}}
-						>
-							<XIcon className="mr-1 size-3" />
-							Cancel
-						</Button>
-					)}
-				</div>
-			</TaskTrigger>
-			<TaskContent className="mt-1">
-				{run.error && (
-					<TaskItem className="break-words text-destructive text-xs">{run.error}</TaskItem>
-				)}
-				{run.status === 'completed' && run.summary && (
-					<TaskItem className="whitespace-pre-wrap break-words text-xs">{run.summary}</TaskItem>
-				)}
-				{run.status === 'timed_out' && !run.error && (
-					<TaskItem className="text-destructive text-xs">
-						Timed out after reaching its budget.
-					</TaskItem>
-				)}
-			</TaskContent>
-		</Task>
-	)
-})
-
-/** Marks a message as waiting for its turn, with a way to withdraw it. */
