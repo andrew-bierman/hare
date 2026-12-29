@@ -23,6 +23,7 @@ struct MarkdownBlockView: View {
 						.textSelection(.enabled)
 						.fixedSize(horizontal: false, vertical: true)
 						.padding(.top, level <= 2 ? HareSpacing.xs : HareSpacing.xxs)
+						.accessibilityAddTraits(.isHeader)
 				case .codeBlock(let language, let code):
 					CodeBlockView(language: language, code: code)
 				case .blockquote(let content):
@@ -30,8 +31,9 @@ struct MarkdownBlockView: View {
 						RoundedRectangle(cornerRadius: 1.5)
 							.fill(.tertiary)
 							.frame(width: 3)
+							.accessibilityHidden(true)
 						Text(Self.inlineMarkdown(content))
-							.foregroundStyle(.secondary)
+							.foregroundStyle(HareColors.secondaryLabel)
 							.textSelection(.enabled)
 							.fixedSize(horizontal: false, vertical: true)
 					}
@@ -66,9 +68,9 @@ struct MarkdownBlockView: View {
 
 	private static func headingFont(for level: Int) -> Font {
 		switch level {
-		case 1: .title3.bold()
-		case 2: .headline
-		default: .subheadline.bold()
+		case 1: HareTypography.title3.bold()
+		case 2: HareTypography.headline
+		default: HareTypography.subheadline.bold()
 		}
 	}
 
@@ -120,7 +122,8 @@ private struct CodeBlockView: View {
 			}
 		}
 		.padding(HareSpacing.sm)
-		.background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous))
+		.hareSurface(.ultraThin, cornerRadius: HareRadius.md)
+		.hareSensoryFeedback(.success, trigger: copied)
 		.overlay(
 			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
 				.strokeBorder(HareColors.separator.opacity(0.4))
