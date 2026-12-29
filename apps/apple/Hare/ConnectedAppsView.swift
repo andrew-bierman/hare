@@ -166,23 +166,22 @@ struct ConnectedAppsListContent: View {
 	}
 
 	private func row(for server: McpServerStatus, subAgent: SubAgentRef?) -> some View {
-		HStack(alignment: .top, spacing: 8) {
+		HStack(alignment: .top, spacing: HareSpacing.sm) {
 			VStack(alignment: .leading, spacing: 2) {
-				HStack(spacing: 6) {
+				HStack(spacing: HareSpacing.xs) {
 					Text(server.name)
+						.font(HareTypography.body)
 					if let toolCount = server.toolCount, toolCount > 0 {
-						Text("\(toolCount) tools")
-							.font(.caption2)
-							.foregroundStyle(.secondary)
+						HareBadge("\(toolCount) tools", tone: .neutral)
 					}
 				}
 				Text(server.stateText)
-					.font(.caption)
+					.font(HareTypography.caption)
 					.foregroundStyle(.secondary)
 					.accessibilityIdentifier(identifier("state", server: server, subAgent: subAgent))
 				if let transport = server.transport {
 					Text(transport)
-						.font(.caption2)
+						.font(HareTypography.caption2)
 						.foregroundStyle(.tertiary)
 				}
 			}
@@ -206,11 +205,13 @@ struct ConnectedAppsListContent: View {
 			}
 			.disabled(subAgent == nil ? server.signInURL == nil : busyServer != nil)
 			.accessibilityLabel("Connect \(accessibleName(for: server, subAgent: subAgent))")
+			.accessibilityHint("Opens sign-in in your browser for this connected app.")
 			.accessibilityIdentifier(identifier("connect", server: server, subAgent: subAgent))
 		case .failed:
 			Button("Retry") { reconnect(server, subAgent: subAgent) }
 				.disabled(busyServer != nil)
 				.accessibilityLabel("Retry \(accessibleName(for: server, subAgent: subAgent))")
+				.accessibilityHint("Attempts to reconnect this MCP server.")
 				.accessibilityIdentifier(identifier("retry", server: server, subAgent: subAgent))
 		case .connected, .ready:
 			if subAgent == nil {
