@@ -12,6 +12,7 @@ import { useCallback, useRef, useState } from 'react'
 import { AgentConfigurePane } from '@/components/agent-configure-pane'
 import { Persona, type PersonaState } from '@/components/ai-elements/persona'
 import { Chat } from '@/components/chat'
+import { ChatContextTrigger } from '@/components/chat-context-sheet'
 import { StaleUpdateFallback } from '@/components/route-fallbacks'
 import { SiteHeader } from '@/components/site-header'
 import { Badge } from '@/components/ui/badge'
@@ -160,6 +161,12 @@ function AgentChatPage() {
 					<SiteHeader title={name} leading={<AgentHeaderPersona agentId={agentId} />}>
 						<VoiceCall agentId={agentId} userId={session.user.id} agentName={name} />
 						<ConnectionBadge />
+						<ChatContextTrigger
+							orgId={session.session.activeOrganizationId ?? ''}
+							agentId={agentId}
+							userId={session.user.id}
+							agentName={name}
+						/>
 						<WorkflowsLink agentId={agentId} orgId={session.session.activeOrganizationId ?? ''} />
 						{settingUp ? null : (
 							<Button
