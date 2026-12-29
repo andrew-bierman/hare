@@ -123,6 +123,10 @@ struct ProviderModelsTests {
 		let searched = ProviderModelMerge.merge(
 			static: [ProviderModelOption(id: "static", label: "Static")], live: live, search: "MODEL-3")
 		#expect(searched.map(\.id) == ["static", "openai/model-3"])
+
+		let whitespaceSearch = ProviderModelMerge.merge(
+			static: [ProviderModelOption(id: "static", label: "Static")], live: live, search: "   ")
+		#expect(whitespaceSearch.count == 6)
 	}
 
 	@Test func specJSONEmitsValueLabelDetailObjects() {
