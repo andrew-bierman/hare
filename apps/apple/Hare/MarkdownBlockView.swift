@@ -1,3 +1,4 @@
+import HareUI
 import SwiftUI
 
 /// Renders markdown with block-level structure (fenced code blocks, headings, lists, blockquotes,
@@ -36,14 +37,28 @@ struct MarkdownBlockView: View {
 					}
 					.padding(.vertical, 2)
 				case .listItem(let marker, let content):
-					HStack(alignment: .firstTextBaseline, spacing: 6) {
+					HStack(alignment: .firstTextBaseline, spacing: HareSpacing.xs) {
 						Text(marker)
-							.foregroundStyle(.secondary)
+							.foregroundStyle(HareColors.secondaryLabel)
 							.monospacedDigit()
 						Text(Self.inlineMarkdown(content))
 							.textSelection(.enabled)
 							.fixedSize(horizontal: false, vertical: true)
 					}
+				case .taskItem(let checked, let content):
+					HStack(alignment: .firstTextBaseline, spacing: HareSpacing.xs) {
+						Image(systemName: checked ? "checkmark.square.fill" : "square")
+							.foregroundStyle(checked ? HareColors.accent : HareColors.secondaryLabel)
+							.accessibilityLabel(checked ? "Completed" : "Incomplete")
+						Text(Self.inlineMarkdown(content))
+							.foregroundStyle(checked ? HareColors.secondaryLabel : HareColors.label)
+							.strikethrough(checked)
+							.textSelection(.enabled)
+							.fixedSize(horizontal: false, vertical: true)
+					}
+				case .thematicBreak:
+					Divider()
+						.padding(.vertical, HareSpacing.xs)
 				}
 			}
 		}
@@ -119,6 +134,8 @@ private struct MarkdownBlock: Identifiable {
 		case codeBlock(language: String?, String)
 		case blockquote(String)
 		case listItem(marker: String, String)
+		case taskItem(checked: Bool, String)
+		case thematicBreak
 	}
 
 	let id: String
@@ -190,6 +207,20 @@ extension MarkdownBlockView {
 				continue
 			}
 
+			// Thematic break (---, ***, ___).
+			if isThematicBreak(trimmed) {
+				appendBlock(.thematicBreak, tag: "hr")
+				index += 1
+				continue
+			}
+
+			// Task list item (- [ ] / - [x]).
+			if let task = parseTaskItem(trimmed) {
+				appendBlock(.taskItem(checked: task.checked, task.text), tag: "task")
+				index += 1
+				continue
+			}
+
 			// Unordered or ordered list item.
 			if let item = parseListItem(trimmed) {
 				appendBlock(.listItem(marker: item.marker, item.text), tag: "list")
@@ -205,7 +236,9 @@ extension MarkdownBlockView {
 				if candidateTrimmed.isEmpty
 					|| candidateTrimmed.hasPrefix("```")
 					|| candidateTrimmed.hasPrefix(">")
+					|| isThematicBreak(candidateTrimmed)
 					|| parseHeading(candidateTrimmed) != nil
+					|| parseTaskItem(candidateTrimmed) != nil
 					|| parseListItem(candidateTrimmed) != nil
 				{
 					break
@@ -226,6 +259,8 @@ extension MarkdownBlockView {
 		case .codeBlock(let language, let code): "code:\(language ?? ""):\(code)"
 		case .blockquote(let content): "quote:\(content)"
 		case .listItem(let marker, let content): "list:\(marker):\(content)"
+		case .taskItem(let checked, let content): "task:\(checked):\(content)"
+		case .thematicBreak: "hr"
 		}
 	}
 
@@ -245,6 +280,27 @@ extension MarkdownBlockView {
 		let rest = line.dropFirst(hashes.count)
 		guard rest.first == " " else { return nil }
 		return (hashes.count, String(rest.dropFirst()).trimmingCharacters(in: .whitespaces))
+	}
+
+	private static func isThematicBreak(_ line: String) -> Bool {
+		let compact = line.filter { !$0.isWhitespace }
+		guard compact.count >= 3, let marker = compact.first, marker == "-" || marker == "*" || marker == "_" else {
+			return false
+		}
+		return compact.allSatisfy { $0 == marker }
+	}
+
+	private static func parseTaskItem(_ line: String) -> (checked: Bool, text: String)? {
+		if line.hasPrefix("- [ ] ") || line.hasPrefix("* [ ] ") || line.hasPrefix("+ [ ] ") {
+			return (false, String(line.dropFirst(6)))
+		}
+		if line.hasPrefix("- [x] ") || line.hasPrefix("- [X] ")
+			|| line.hasPrefix("* [x] ") || line.hasPrefix("* [X] ")
+			|| line.hasPrefix("+ [x] ") || line.hasPrefix("+ [X] ")
+		{
+			return (true, String(line.dropFirst(6)))
+		}
+		return nil
 	}
 
 	private static func parseListItem(_ line: String) -> (marker: String, text: String)? {
