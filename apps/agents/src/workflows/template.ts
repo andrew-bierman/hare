@@ -1,4 +1,4 @@
-import { WORKFLOW_LIMITS } from '@hare/definition'
+import { WORKFLOW_LIMITS, workflowTemplateRefs, type WorkflowTemplateRef } from '@hare/definition'
 
 /** What a completed step exposes to templates and conditions. */
 export interface StepValues {
@@ -11,9 +11,6 @@ export interface TemplateScope {
 	/** Completed steps only: a skipped or failed step has no entry and renders as nothing. */
 	steps: ReadonlyMap<string, StepValues>
 }
-
-const PLACEHOLDER = /\{\{([^{}]*)\}\}/g
-const STEP_REFERENCE = /^steps\.([a-z][a-z0-9_]*)\.(?:(text)|output(?:\.(.+))?)$/
 
 /** Reads a dot path from JSON-like data. Own properties and array indexes only, so prototypes stay out of reach. */
 export function getPath({ value, path }: { value: unknown; path: string }): unknown {
@@ -39,17 +36,17 @@ function stringify(value: unknown): string {
 	return JSON.stringify(value) ?? ''
 }
 
-function resolve({ reference, scope }: { reference: string; scope: TemplateScope }) {
-	if (reference === 'input') return scope.input
-	const match = STEP_REFERENCE.exec(reference)
-	if (!match) return undefined
-	const [, id = '', text, path] = match
-	const step = scope.steps.get(id)
+function resolveRef({ ref, scope }: { ref: WorkflowTemplateRef; scope: TemplateScope }) {
+	if (ref.kind === 'invalid') return undefined
+	if (ref.kind === 'input') return scope.input
+	const step = scope.steps.get(ref.stepId)
 	if (!step) return ''
-	if (text) return step.text
+	if (ref.kind === 'text') return step.text
 	// A null output means the step has no structured output, unlike a null found inside one.
 	if (step.output === null) return ''
-	return stringify(path === undefined ? step.output : getPath({ value: step.output, path }))
+	return stringify(
+		ref.path === null ? step.output : getPath({ value: step.output, path: ref.path }),
+	)
 }
 
 /**
@@ -66,10 +63,10 @@ export function renderTemplate({
 	const limit = WORKFLOW_LIMITS.promptChars
 	let text = ''
 	let end = 0
-	for (const match of template.matchAll(PLACEHOLDER)) {
-		text += template.slice(end, match.index)
-		text += resolve({ reference: match[1]?.trim() ?? '', scope }) ?? match[0]
-		end = match.index + match[0].length
+	for (const ref of workflowTemplateRefs(template)) {
+		text += template.slice(end, ref.start)
+		text += resolveRef({ ref, scope }) ?? template.slice(ref.start, ref.end)
+		end = ref.end
 		// Repeated references to large results could otherwise build a string far past the limit.
 		if (text.length > limit) return truncateText({ text, limit })
 	}
