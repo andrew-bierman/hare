@@ -48,14 +48,17 @@ struct CreateAgentSheet: View {
 						Button("Cancel", systemImage: "xmark") { dismiss() }
 							.labelStyle(.iconOnly)
 							.accessibilityLabel("Cancel")
+							.accessibilityHint("Dismisses without creating an agent")
 							.disabled(isCreating)
 					}
 					ToolbarItem(placement: .confirmationAction) {
 						Button("Create") { Task { await create() } }
 							.disabled(!canCreate)
+							.accessibilityHint("Creates the new agent")
 					}
 				}
 				.interactiveDismissDisabled(isCreating)
+				.hareSensoryFeedback(.error, trigger: showsCreateError)
 				.alert("Couldn't Create Agent", isPresented: $showsCreateError) {
 					Button("OK", role: .cancel) {}
 				} message: {
@@ -140,6 +143,8 @@ struct CreateAgentSheet: View {
 				Text(loadError)
 			} actions: {
 				Button("Try Again", systemImage: "arrow.clockwise") { Task { await loadOptions() } }
+					.disabled(isLoading)
+					.accessibilityHint("Reloads available templates and models")
 			}
 			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 			.frame(maxWidth: .infinity)
