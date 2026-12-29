@@ -65,18 +65,18 @@ export function ChatContextTrigger({
 				type="button"
 				variant="outline"
 				size="sm"
-				className="max-sm:size-8 max-sm:px-0"
-				aria-label="Memory and connected apps"
+				className="max-lg:size-8 max-lg:px-0"
+				title="Context (MCP apps & memory)"
 				onClick={() => setOpen(true)}
 			>
 				<PlugIcon />
-				<span className="sr-only sm:not-sr-only">Context</span>
+				<span className="sr-only lg:not-sr-only">Context</span>
 				{summary.needingAction > 0 ? (
-					<Badge variant="destructive" className="max-sm:hidden">
+					<Badge variant="destructive" className="max-lg:hidden">
 						{summary.needingAction}
 					</Badge>
 				) : summary.totalServers > 0 ? (
-					<Badge variant="secondary" className="max-sm:hidden tabular-nums">
+					<Badge variant="secondary" className="max-lg:hidden tabular-nums">
 						{summary.connectedServers}/{summary.totalServers}
 					</Badge>
 				) : null}
