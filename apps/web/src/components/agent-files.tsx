@@ -13,7 +13,7 @@ import {
 	UploadIcon,
 	XIcon,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ArtifactPreview } from '@/components/artifact-preview'
 import { ConfirmButton } from '@/components/confirm-button'
@@ -41,6 +41,7 @@ import {
 	type UploadedChatFile,
 	uploadChatFile,
 } from '@/lib/files'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 import { cn } from '@/lib/utils'
 
 /** Pure preview body for an uploaded agent file, exported so its markup can be tested directly. */
@@ -189,7 +190,7 @@ function AgentFilePreviewDialog({
 	onOpenChange: (open: boolean) => void
 }) {
 	const [searchQuery, setSearchQuery] = useState('')
-	const [copied, setCopied] = useState(false)
+	const { copied, copy } = useCopyFeedback()
 
 	const textQuery = useQuery({
 		queryKey: ['agent-file-preview', file.id, file.url],
@@ -206,15 +207,7 @@ function AgentFilePreviewDialog({
 
 	const handleCopyContent = () => {
 		if (!textQuery.data) return
-		void navigator.clipboard
-			.writeText(textQuery.data)
-			.then(() => {
-				setCopied(true)
-				setTimeout(() => setCopied(false), 1500)
-			})
-			.catch(() => {
-				toast.error('Could not copy file contents.')
-			})
+		void copy(textQuery.data, { errorMessage: 'Could not copy file contents.' })
 	}
 
 	return (
@@ -260,21 +253,14 @@ function AgentFilePreviewDialog({
 export function AgentFiles({ orgId, agentId }: { orgId: string; agentId: string }) {
 	const queryClient = useQueryClient()
 	const fileInputRef = useRef<HTMLInputElement>(null)
-	const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const query = useQuery(agentFilesQuery(orgId, agentId))
-	const [copiedId, setCopiedId] = useState<string | null>(null)
+	const { copied: copiedId, copy } = useCopyFeedback<string>()
 	const [filterQuery, setFilterQuery] = useState('')
 	const [dragActive, setDragActive] = useState(false)
 	const [previewTarget, setPreviewTarget] = useState<{
 		file: UploadedChatFile
 		mode: 'image' | 'text'
 	} | null>(null)
-
-	useEffect(() => {
-		return () => {
-			if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
-		}
-	}, [])
 
 	const upload = useMutation({
 		mutationFn: (file: File) => uploadChatFile({ orgId, agentId, file }),
@@ -301,18 +287,11 @@ export function AgentFiles({ orgId, agentId }: { orgId: string; agentId: string 
 		onError: (error) => toast.error(error.message),
 	})
 
-	const copyWorkspacePath = async (file: UploadedChatFile) => {
-		try {
-			await navigator.clipboard.writeText(file.workspacePath)
-			setCopiedId(file.id)
-			if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
-			copyTimerRef.current = setTimeout(() => {
-				copyTimerRef.current = null
-				setCopiedId((cur) => (cur === file.id ? null : cur))
-			}, 1500)
-		} catch {
-			toast.error('Could not copy workspace path.')
-		}
+	const copyWorkspacePath = (file: UploadedChatFile) => {
+		void copy(file.workspacePath, {
+			key: file.id,
+			errorMessage: 'Could not copy workspace path.',
+		})
 	}
 
 	const files = useMemo(() => sortAgentFilesNewestFirst(query.data ?? []), [query.data])

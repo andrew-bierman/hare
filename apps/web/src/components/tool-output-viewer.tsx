@@ -15,7 +15,6 @@ import {
 	XIcon,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useCopyToClipboard } from 'usehooks-ts'
 import { ArtifactPreview } from '@/components/artifact-preview'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,6 +28,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { useHareAgent } from '@/lib/hare-chat'
 import { callQuery } from '@/lib/hare-chat-helpers'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 const SLICE_LIMIT_CHARS = 8_000
 
@@ -327,8 +327,7 @@ function VaultedToolOutputDialog({
 	const [searchDraft, setSearchDraft] = useState('')
 	const [activeQuery, setActiveQuery] = useState('')
 	const [history, setHistory] = useState<ToolOutputCursor[]>([{ offset: 0 }])
-	const [, copy] = useCopyToClipboard()
-	const [copied, setCopied] = useState(false)
+	const { copied, copy } = useCopyFeedback()
 
 	const hare = useHareAgent()
 	const currentCursor = history.at(-1) ?? { offset: 0 }
@@ -384,11 +383,7 @@ function VaultedToolOutputDialog({
 
 	const handleCopy = () => {
 		if (!data?.content) return
-		void copy(data.content).then((ok) => {
-			if (!ok) return
-			setCopied(true)
-			setTimeout(() => setCopied(false), 1500)
-		})
+		void copy(data.content)
 	}
 
 	return (
@@ -413,7 +408,7 @@ function VaultedToolOutputDialog({
 					searchDraft={searchDraft}
 					activeQuery={activeQuery}
 					canGoBack={history.length > 1}
-					copied={copied}
+					copied={copied === true}
 					onSearchDraftChange={setSearchDraft}
 					onSearchSubmit={handleSearchSubmit}
 					onClearSearch={handleClearSearch}
