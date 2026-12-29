@@ -1,5 +1,6 @@
 import Accessibility
 import HareKit
+import HareUI
 import SwiftUI
 
 /// This member's connection to each of the agent's MCP servers, opened from the chat toolbar and the settings
@@ -68,8 +69,7 @@ struct ConnectedAppsView: View {
 				}
 				if let connectError {
 					Section {
-						Label(connectError, systemImage: "exclamationmark.triangle")
-							.foregroundStyle(.red)
+						HareInlineErrorView(connectError)
 							.accessibilityIdentifier("mcpConnectError")
 					}
 				}

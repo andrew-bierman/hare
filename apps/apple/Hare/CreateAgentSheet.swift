@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 extension AppModel {
@@ -143,8 +144,25 @@ struct CreateAgentSheet: View {
 			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 			.frame(maxWidth: .infinity)
 		} else {
-			ProgressView("Loading templates and models…")
-				.frame(maxWidth: .infinity, maxHeight: .infinity)
+			Form {
+				Section {
+					ForEach(0..<3, id: \.self) { _ in
+						HareSkeletonPlaceholder {
+							VStack(alignment: .leading, spacing: HareSpacing.xs) {
+								Text("Agent Name")
+									.font(HareTypography.body)
+								Text("Template and model")
+									.font(HareTypography.caption)
+							}
+							.padding(.vertical, HareSpacing.xs)
+						}
+					}
+				}
+			}
+			.formStyle(.grouped)
+			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+			.frame(maxWidth: .infinity)
+			.accessibilityLabel("Loading templates and models")
 		}
 	}
 

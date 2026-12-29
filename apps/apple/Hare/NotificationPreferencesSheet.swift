@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Per-account APNs notification preferences and registered devices.
@@ -22,9 +23,7 @@ struct NotificationPreferencesSheet: View {
 			List {
 				if let loadError {
 					Section {
-						Label(loadError, systemImage: "exclamationmark.triangle")
-							.foregroundStyle(.red)
-						Button("Try Again", systemImage: "arrow.clockwise") {
+						HareInlineErrorView(loadError) {
 							Task { await load() }
 						}
 					}

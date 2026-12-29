@@ -1,5 +1,6 @@
 import Accessibility
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Native SwiftUI sheet presenting pending MCP elicitation prompts (`elicitation/create`) — form or URL mode.
@@ -166,9 +167,7 @@ private struct ElicitationPromptSection: View {
 		}
 
 		if let validationMessage {
-			Label(validationMessage, systemImage: "exclamationmark.triangle")
-				.font(.callout)
-				.foregroundStyle(.red)
+			HareInlineErrorView(validationMessage)
 		}
 
 		HStack {
