@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Manages an agent's inbound Standard Webhooks endpoint: inspect its URL and last delivery,
@@ -105,6 +106,13 @@ struct AgentWebhookSheet: View {
 				Text(actionError ?? "")
 			}
 			.task { await load() }
+			.task(id: copiedTarget) {
+				guard copiedTarget != nil else { return }
+				try? await ContinuousClock().sleep(for: .seconds(1.5))
+				guard !Task.isCancelled else { return }
+				copiedTarget = nil
+			}
+			.hareSensoryFeedback(.selection, trigger: copiedTarget)
 		}
 		.duoDisablesVerticalToolbar()
 		#if os(macOS)
@@ -332,10 +340,6 @@ struct AgentWebhookSheet: View {
 	private func copy(_ text: String, as target: CopyTarget) {
 		Pasteboard.copy(text)
 		copiedTarget = target
-		Task { @MainActor in
-			try? await Task.sleep(for: .seconds(1.5))
-			if copiedTarget == target { copiedTarget = nil }
-		}
 	}
 }
 

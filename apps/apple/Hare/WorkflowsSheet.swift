@@ -165,8 +165,9 @@ struct WorkflowsSheet: View {
 			}
 			.task(id: hasActiveRuns) {
 				guard hasActiveRuns else { return }
+				let clock = ContinuousClock()
 				while !Task.isCancelled {
-					try? await Task.sleep(for: .seconds(2))
+					try? await clock.sleep(for: .seconds(2))
 					guard !Task.isCancelled else { break }
 					await refreshRunsSilently()
 				}
@@ -458,8 +459,9 @@ private struct WorkflowRunDetailView: View {
 		}
 		.task(id: isActive) {
 			guard isActive else { return }
+			let clock = ContinuousClock()
 			while !Task.isCancelled {
-				try? await Task.sleep(for: .seconds(2))
+				try? await clock.sleep(for: .seconds(2))
 				guard !Task.isCancelled else { break }
 				if let updated = try? await app.client.getWorkflowRun(
 					orgId: orgID, agentId: agent.id, runId: runID)
