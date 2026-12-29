@@ -18,7 +18,7 @@ struct AgentView: View {
 			} else if let session {
 				AgentThread(agent: agent, session: session)
 			} else {
-				ProgressView()
+				ProgressView("Connecting…")
 			}
 		}
 		.navigationTitle(agent.name)
@@ -57,6 +57,7 @@ private struct AgentThread: View {
 					} else {
 						// Nothing is sent from this watch before the member agrees.
 						Button("Review AI Data Sharing", systemImage: "hand.raised") { showsConsent = true }
+							.accessibilityHint("Opens AI data sharing disclosure before sending messages")
 					}
 				}
 				if session.hasThread {
@@ -109,6 +110,7 @@ private struct RunStateRow: View {
 					.foregroundStyle(.orange)
 			}
 		}
+		.accessibilityElement(children: .combine)
 	}
 }
 
@@ -148,7 +150,9 @@ private struct ConsentSheet: View {
 						onAgree()
 						dismiss()
 					}
+					.accessibilityHint("Allows sending messages from this Watch")
 					Button("Not Now", role: .cancel) { dismiss() }
+						.accessibilityHint("Dismisses without agreeing")
 				}
 			}
 			.navigationTitle("AI Data Sharing")
