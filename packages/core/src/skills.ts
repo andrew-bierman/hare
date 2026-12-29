@@ -130,14 +130,16 @@ export const listAgentSkillsOp = defineOperation({
 	run: async (ctx, input) => {
 		const orgId = ctx.org?.id
 		if (!orgId) throw new OperationError('FORBIDDEN', 'Organization required.')
-		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
 		const now = ctx.now?.() ?? Date.now()
 		const status = input.status ?? 'active'
-		const { skills, staleSlugs } = await listAgentSkills(ctx.db, {
-			agentId: input.agentId,
-			status,
-			now,
-		})
+		const [, { skills, staleSlugs }] = await Promise.all([
+			requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId }),
+			listAgentSkills(ctx.db, {
+				agentId: input.agentId,
+				status,
+				now,
+			}),
+		])
 		if (staleSlugs.length > 0) {
 			const sweep = archiveStaleAgentSkills(ctx.db, now, { agentId: input.agentId })
 			if (ctx.background) ctx.background(sweep)
