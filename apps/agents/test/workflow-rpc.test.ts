@@ -44,7 +44,6 @@ const VALID_AGENT = {
 		workflows: [
 			{
 				name: 'triage',
-				trigger: 'manual',
 				steps: [{ id: 's1', type: 'agent', prompt: 'Summarize' }],
 			},
 		],
