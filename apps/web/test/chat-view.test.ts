@@ -1,5 +1,5 @@
 import type { UIMessage } from 'ai'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
 	awaitingOutput,
 	chatBusy,
@@ -283,6 +283,27 @@ describe('context tokens and activity grouping', () => {
 		]
 		expect(estimateContextTokens(messages)).toBeGreaterThan(3)
 		expect(estimateContextTokens([])).toBe(0)
+	})
+
+	it('reuses tool part counts across calls and recounts when the part changes', () => {
+		const big = { rows: 'x'.repeat(4_000) }
+		const part = {
+			type: 'tool-search',
+			toolCallId: 't1',
+			state: 'output-available',
+			input: {},
+			output: big,
+		} as UIMessage['parts'][number]
+		const message = msg('a1', 'assistant', [part])
+		const stringify = vi.spyOn(JSON, 'stringify')
+		const first = estimateContextTokens([message])
+		const calls = stringify.mock.calls.length
+		expect(estimateContextTokens([message])).toBe(first)
+		expect(estimateContextTokens([msg('a1', 'assistant', [part])])).toBe(first)
+		expect(stringify.mock.calls.length).toBe(calls)
+		stringify.mockRestore()
+		;(part as { output: unknown }).output = { rows: 'x'.repeat(8_000) }
+		expect(estimateContextTokens([message])).toBeGreaterThan(first)
 	})
 
 	it('groups consecutive reasoning and non-approval tools into activity blocks while keeping approvals standalone', () => {

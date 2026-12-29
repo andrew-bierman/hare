@@ -255,21 +255,46 @@ export function decisionError(outcome: unknown) {
 	return typeof result.error === 'string' ? result.error : 'The decision was not applied.'
 }
 
+type PartCharsEntry = { input: unknown; output: unknown; errorText: unknown; chars: number }
+
+/**
+ * Per-part character counts. The estimate runs on every streamed chunk, and `JSON.stringify` of large
+ * tool inputs/outputs dominated it; settled parts keep their identity between chunks, so their count is
+ * reused. The entry is validated against the fields it was derived from, so in-place edits still recount.
+ */
+const partCharsCache = new WeakMap<object, PartCharsEntry>()
+
+function partChars(part: UIMessage['parts'][number]): number {
+	if (part.type === 'text' || part.type === 'reasoning') return part.text.length
+	if (part.type === 'file') return 1_024
+	if (!isToolUIPart(part)) return 0
+	const cached = partCharsCache.get(part)
+	if (
+		cached &&
+		cached.input === part.input &&
+		cached.output === part.output &&
+		cached.errorText === part.errorText
+	) {
+		return cached.chars
+	}
+	let chars = 0
+	if (part.input !== undefined) chars += JSON.stringify(part.input)?.length ?? 0
+	if (part.output !== undefined) chars += JSON.stringify(part.output)?.length ?? 0
+	if (part.errorText) chars += part.errorText.length
+	partCharsCache.set(part, {
+		input: part.input,
+		output: part.output,
+		errorText: part.errorText,
+		chars,
+	})
+	return chars
+}
+
 /** Rough token estimate (~4 chars/token) for the active verbatim context window. */
 export function estimateContextTokens(messages: readonly UIMessage[]): number {
 	let chars = 0
 	for (const msg of messages) {
-		for (const part of msg.parts) {
-			if (part.type === 'text' || part.type === 'reasoning') {
-				chars += part.text.length
-			} else if (part.type === 'file') {
-				chars += 1_024
-			} else if (isToolUIPart(part)) {
-				if (part.input !== undefined) chars += JSON.stringify(part.input).length
-				if (part.output !== undefined) chars += JSON.stringify(part.output).length
-				if (part.errorText) chars += part.errorText.length
-			}
-		}
+		for (const part of msg.parts) chars += partChars(part)
 	}
 	return Math.ceil(chars / 4)
 }
