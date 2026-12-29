@@ -60,11 +60,14 @@ export const getUsageSummaryOp = defineOperation({
 		const canManageTimezone = AGENT_ADMIN_ROLES.includes(org.role)
 		const { detectedTimezone } = input
 
-		let [billing] = await ctx.db
-			.select()
-			.from(orgBilling)
-			.where(eq(orgBilling.organizationId, org.id))
-			.limit(1)
+		const [initialBillingRows, orgAgents] = await Promise.all([
+			ctx.db.select().from(orgBilling).where(eq(orgBilling.organizationId, org.id)).limit(1),
+			ctx.db
+				.select({ id: agents.id, name: agents.name })
+				.from(agents)
+				.where(eq(agents.organizationId, org.id)),
+		])
+		let billing = initialBillingRows[0]
 
 		if (canManageTimezone && detectedTimezone && detectedTimezone !== 'UTC') {
 			if (!billing) {
@@ -90,36 +93,25 @@ export const getUsageSummaryOp = defineOperation({
 		const sinceMs = dayStart(ctx.now ? ctx.now() : Date.now(), timeZone)
 		const since = new Date(sinceMs)
 
-		const [orgAgents, [todayTotal], perAgent] = await Promise.all([
-			ctx.db
-				.select({ id: agents.id, name: agents.name })
-				.from(agents)
-				.where(eq(agents.organizationId, org.id)),
-			ctx.db
-				.select({ spent: sum(ledgerEntries.microUsd) })
-				.from(ledgerEntries)
-				.where(
-					and(
-						eq(ledgerEntries.organizationId, org.id),
-						eq(ledgerEntries.kind, 'charge'),
-						gte(ledgerEntries.at, since),
-					),
+		const perAgent = await ctx.db
+			.select({
+				agentId: ledgerEntries.agentId,
+				spent: sum(ledgerEntries.microUsd),
+			})
+			.from(ledgerEntries)
+			.where(
+				and(
+					eq(ledgerEntries.organizationId, org.id),
+					eq(ledgerEntries.kind, 'charge'),
+					gte(ledgerEntries.at, since),
 				),
-			ctx.db
-				.select({
-					agentId: ledgerEntries.agentId,
-					spent: sum(ledgerEntries.microUsd),
-				})
-				.from(ledgerEntries)
-				.where(
-					and(
-						eq(ledgerEntries.organizationId, org.id),
-						eq(ledgerEntries.kind, 'charge'),
-						gte(ledgerEntries.at, since),
-					),
-				)
-				.groupBy(ledgerEntries.agentId),
-		])
+			)
+			.groupBy(ledgerEntries.agentId)
+
+		const todayOrgSpendMicroUsd = perAgent.reduce(
+			(total, row) => total + -Number(row.spent ?? 0),
+			0,
+		)
 
 		const nameById = new Map(orgAgents.map((a) => [a.id, a.name]))
 		const todayByAgent = perAgent
@@ -141,7 +133,7 @@ export const getUsageSummaryOp = defineOperation({
 			timezone: timeZone,
 			canManageTimezone,
 			todayStartMs: sinceMs,
-			todayOrgSpendMicroUsd: -Number(todayTotal?.spent ?? 0),
+			todayOrgSpendMicroUsd,
 			todayByAgent,
 		}
 	},
@@ -178,11 +170,21 @@ export const getDailySpendOp = defineOperation({
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
 		const now = ctx.now ? ctx.now() : Date.now()
 		const daysCount = Math.max(1, Math.min(90, input.days ?? 30))
-		const [billing] = await ctx.db
-			.select({ timezone: orgBilling.timezone })
-			.from(orgBilling)
-			.where(eq(orgBilling.organizationId, org.id))
-			.limit(1)
+		const [[billing], activityRows] = await Promise.all([
+			ctx.db
+				.select({ timezone: orgBilling.timezone })
+				.from(orgBilling)
+				.where(eq(orgBilling.organizationId, org.id))
+				.limit(1),
+			ctx.db
+				.select({
+					agentId: ledgerEntries.agentId,
+					lastAt: max(ledgerEntries.at),
+				})
+				.from(ledgerEntries)
+				.where(and(eq(ledgerEntries.organizationId, org.id), isNotNull(ledgerEntries.agentId)))
+				.groupBy(ledgerEntries.agentId),
+		])
 		const timeZone = spendTimeZone(billing?.timezone)
 
 		const todayStart = new Date(dayStart(now, timeZone))
@@ -193,7 +195,7 @@ export const getDailySpendOp = defineOperation({
 		// 15-minute buckets keep row counts bounded while preserving exact local day boundaries for all IANA zones.
 		const bucketExpr = sql<number>`cast(${ledgerEntries.at} / 900000 as integer)`
 
-		const [bucketRows, [turnsRow], activityRows] = await Promise.all([
+		const [bucketRows, [turnsRow]] = await Promise.all([
 			ctx.db
 				.select({
 					bucket: bucketExpr,
@@ -218,14 +220,6 @@ export const getDailySpendOp = defineOperation({
 						gte(ledgerEntries.at, todayStart),
 					),
 				),
-			ctx.db
-				.select({
-					agentId: ledgerEntries.agentId,
-					lastAt: max(ledgerEntries.at),
-				})
-				.from(ledgerEntries)
-				.where(and(eq(ledgerEntries.organizationId, org.id), isNotNull(ledgerEntries.agentId)))
-				.groupBy(ledgerEntries.agentId),
 		])
 
 		const spendByDay = new Map<string, number>()
