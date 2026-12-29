@@ -400,6 +400,7 @@ import {
 	type PushNotification,
 } from './hare-chat-post-turn'
 import { HarePendingEventStore } from './hare-chat-pending-events'
+import { HareRunKeyStore } from './hare-chat-run-keys'
 import { HareTurnStore } from './hare-chat-turns'
 
 /** Per-session compaction control: explicit `compact()` calls run now; append-triggered auto-compaction defers. */
@@ -500,8 +501,8 @@ export class HareChat extends VoiceThink<Env> {
 	#chargedSteps = new Set<string>()
 	/** Turns that attached `TurnConfig.output`, keyed by requestId. */
 	#structuredTurns = new Map<string, { wait: boolean }>()
-	/** Keyed API runs in progress, so a retry sent meanwhile joins the first instead of racing it. */
-	#keyedRuns = new Map<string, Promise<AgentRunOutcome>>()
+	/** DO SQLite + in-memory store for idempotent API run keys (`hare_run_keys`). */
+	readonly #runKeys = new HareRunKeyStore<AgentRunOutcome>(this.sql.bind(this))
 	/** Connections whose call is still being set up. */
 	#startingCalls = new Set<string>()
 	/** DO SQLite store for turn execution ledger & billing metadata (`hare_turns`). */
@@ -4166,10 +4167,8 @@ export class HareChat extends VoiceThink<Env> {
 		if (!key) {
 			return this.#finishRun(await this.runTurn({ mode: 'wait', input: turnInput, channel }))
 		}
-		this.#ensureRunKeysTable()
-		const [known] = this.sql<{ prompt: string; result: string | null }>`
-			SELECT prompt, result FROM hare_run_keys WHERE key = ${key}`
-		if (known && known.prompt !== fingerprint) {
+		const lookup = this.#runKeys.lookupOrReserve(key, fingerprint)
+		if (lookup.kind === 'conflict') {
 			return {
 				ok: false,
 				kind: 'unavailable',
@@ -4177,16 +4176,9 @@ export class HareChat extends VoiceThink<Env> {
 				message: 'This idempotency key was already used with a different prompt.',
 			}
 		}
-		if (known?.result) return JSON.parse(known.result) as AgentRunOutcome
-		const running = this.#keyedRuns.get(key)
-		if (running) return running
-		this.sql`INSERT OR IGNORE INTO hare_run_keys (key, prompt, created_at)
-			VALUES (${key}, ${fingerprint}, ${Date.now()})`
-		const run = this.#runKeyed({ input: turnInput, key, channel }).finally(() =>
-			this.#keyedRuns.delete(key),
-		)
-		this.#keyedRuns.set(key, run)
-		return run
+		if (lookup.kind === 'cached') return lookup.outcome
+		if (lookup.kind === 'running') return lookup.promise
+		return this.#runKeys.track(key, this.#runKeyed({ input: turnInput, key, channel }))
 	}
 
 	/**
@@ -4240,10 +4232,10 @@ export class HareChat extends VoiceThink<Env> {
 		} finally {
 			// Nobody stops an isolated run by hand, so one cut short there is worth running again.
 			if (outcome?.ok && (done || !this.#isIsolatedRun())) {
-				this.sql`UPDATE hare_run_keys SET result = ${JSON.stringify(outcome)} WHERE key = ${key}`
+				this.#runKeys.saveResult(key, outcome)
 			} else {
 				await this.deleteSubmission(submissionId)
-				this.sql`DELETE FROM hare_run_keys WHERE key = ${key}`
+				this.#runKeys.release(key)
 			}
 		}
 	}
@@ -4255,11 +4247,6 @@ export class HareChat extends VoiceThink<Env> {
 	/** Everything this instance has spent. In an isolated run's instance that is the run, failed attempts included. */
 	#totalCost() {
 		return this.#turns.totalCost()
-	}
-
-	#ensureRunKeysTable() {
-		this.sql`CREATE TABLE IF NOT EXISTS hare_run_keys (
-			key TEXT PRIMARY KEY, prompt TEXT NOT NULL, result TEXT, created_at INTEGER NOT NULL)`
 	}
 
 	/** A settled API turn as the caller sees it: its reply, or why it was refused. Throws when it failed. */
