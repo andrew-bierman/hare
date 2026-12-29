@@ -176,7 +176,7 @@ struct ActivityCardLayout: Layout {
 }
 
 /// A tool call: its input and output, and Approve / Deny while it waits for the member.
-struct ToolRow: View {
+struct ChatToolRow: View {
 	let tool: UIPart.ToolPart
 	@Environment(ChatSession.self) private var session: ChatSession?
 	@State private var answered = false
@@ -433,7 +433,7 @@ struct PartView: View {
 					.textSelection(.enabled)
 			}
 		case .tool(let tool):
-			ToolRow(tool: tool)
+			ChatToolRow(tool: tool)
 		case .stepStart:
 			EmptyView()
 		case .data("agent-progress", let data):
