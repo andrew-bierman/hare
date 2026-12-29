@@ -22,7 +22,6 @@ beforeAll(async () => {
 				kind: 'chat',
 				source: 'gateway',
 				label: 'Claude Sonnet 4.5',
-				provider: 'anthropic',
 				functionCalling: true,
 				price: { input: 3_000_000, output: 15_000_000 },
 				efforts: ['low', 'medium', 'high'],
@@ -33,7 +32,6 @@ beforeAll(async () => {
 				kind: 'chat',
 				source: 'gateway',
 				label: 'GPT-4o Mini',
-				provider: 'openai',
 				functionCalling: true,
 				price: { input: 150_000, output: 600_000 },
 				efforts: [],
@@ -44,9 +42,9 @@ beforeAll(async () => {
 				kind: 'tts',
 				source: 'gateway',
 				label: 'OpenAI TTS-1',
-				provider: 'openai',
 				functionCalling: false,
 				price: { perChar: 15 },
+				voices: ['asteria'],
 				efforts: [],
 				fetchedAt: now,
 			},
@@ -55,13 +53,12 @@ beforeAll(async () => {
 				kind: 'stt',
 				source: 'gateway',
 				label: 'OpenAI Whisper-1',
-				provider: 'openai',
 				functionCalling: false,
 				price: { perSecond: 100 },
 				efforts: [],
 				fetchedAt: now,
 			},
-		])
+		] satisfies (typeof modelCatalog.$inferInsert)[])
 		.onConflictDoNothing()
 })
 
