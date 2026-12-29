@@ -798,4 +798,58 @@ struct ChatSessionTests {
 		#expect(await socket.sent("cf_agent_use_chat_request").isEmpty)
 		task.cancel()
 	}
+
+	@Test func sendUploadsMultipleAttachmentsInParallelPreservingOrder() async throws {
+		actor UploadBarrier {
+			private var started: [String] = []
+			private var waiters: [CheckedContinuation<Void, Never>] = []
+
+			func enter(_ filename: String) async {
+				started.append(filename)
+				if started.count == 2 {
+					waiters.forEach { $0.resume() }
+					waiters.removeAll()
+					return
+				}
+				await withCheckedContinuation { waiters.append($0) }
+			}
+
+			func count() -> Int { started.count }
+		}
+
+		let barrier = UploadBarrier()
+		let agent = FakeAgent()
+		let session = ChatSession(
+			agentID: "agent-1",
+			connector: { await agent.connect() },
+			uploader: { filename, mediaType, data in
+				await barrier.enter(filename)
+				return UploadedFile(
+					id: "file_\(filename)",
+					filename: filename,
+					mediaType: mediaType,
+					size: data.count,
+					url: "https://hare.test/files/\(filename)",
+					workspacePath: "/workspace/uploads/\(filename)",
+					createdAt: "2026-12-29T00:00:00.000Z"
+				)
+			},
+			defaults: TestDefaults.make(),
+			retryDelay: { _ in .milliseconds(1) }
+		)
+		let task = Task { await session.run() }
+		await eventually { await agent.latest != nil }
+		let socket = try #require(await agent.latest)
+		await socket.push(["type": "cf_agent_chat_messages", "messages": []])
+		await socket.push(["type": "cf_agent_identity", "name": "agent-1.user-1", "agent": "hare-chat"])
+		await eventually { session.status == .connected }
+
+		try session.addPendingAttachment(filename: "first.txt", mediaType: "text/plain", data: Data("one".utf8))
+		try session.addPendingAttachment(filename: "second.txt", mediaType: "text/plain", data: Data("two".utf8))
+		await session.send()
+
+		#expect(await barrier.count() == 2)
+		#expect(session.messages.last?.fileParts.map(\.filename) == ["first.txt", "second.txt"])
+		task.cancel()
+	}
 }

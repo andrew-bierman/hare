@@ -347,9 +347,18 @@ public final class ChatSession {
 			isUploadingAttachments = true
 			defer { isUploadingAttachments = false }
 			do {
-				for item in staged {
-					let uploaded = try await uploader(item.filename, item.mediaType, item.data)
-					uploadedFiles.append(uploaded.fileAttachment)
+				uploadedFiles = try await withThrowingTaskGroup(of: (Int, FileAttachment).self) { group in
+					for (index, item) in staged.enumerated() {
+						group.addTask {
+							let uploaded = try await uploader(item.filename, item.mediaType, item.data)
+							return (index, uploaded.fileAttachment)
+						}
+					}
+					var ordered = Array<FileAttachment?>(repeating: nil, count: staged.count)
+					for try await (index, attachment) in group {
+						ordered[index] = attachment
+					}
+					return ordered.compactMap { $0 }
 				}
 			} catch {
 				notice = error.localizedDescription
