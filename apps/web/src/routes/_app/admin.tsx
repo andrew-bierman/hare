@@ -31,11 +31,17 @@ import {
 	setOrgSuspendedRequest,
 	setOrgVoiceRequest,
 } from '@/lib/admin'
+import { prefetchOnClient } from '@/lib/route-prefetch'
 
 export const Route = createFileRoute('/_app/admin')({
 	beforeLoad: ({ context }) => {
 		if (!context.isPlatformAdmin) throw redirect({ to: '/' })
 	},
+	loader: ({ context: { queryClient } }) =>
+		Promise.all([
+			prefetchOnClient({ queryClient, query: adminOrgsQuery }),
+			prefetchOnClient({ queryClient, query: adminReconcileRunsQuery }),
+		]),
 	component: AdminPage,
 })
 

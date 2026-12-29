@@ -19,8 +19,11 @@ import {
 } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
 import { connectedAppsQuery, revokeConnectedAppRequest } from '@/lib/connected-apps-queries'
+import { prefetchOnClient } from '@/lib/route-prefetch'
 
 export const Route = createFileRoute('/_app/connected-apps')({
+	loader: ({ context: { queryClient } }) =>
+		prefetchOnClient({ queryClient, query: connectedAppsQuery() }),
 	component: ConnectedAppsPage,
 })
 

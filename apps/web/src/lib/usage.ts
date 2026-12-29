@@ -33,6 +33,8 @@ export const dailySpendQuery = (orgId: string) =>
 		enabled: Boolean(orgId),
 	})
 
+export const USAGE_LEDGER_PAGE_SIZE = 25
+
 export const ledgerEntriesQuery = (orgId: string, options: { page: number; pageSize: number }) =>
 	queryOptions({
 		queryKey: ['usage', orgId, 'ledger', options.page, options.pageSize] as const,
