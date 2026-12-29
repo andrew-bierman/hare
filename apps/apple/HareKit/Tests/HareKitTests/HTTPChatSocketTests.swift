@@ -148,4 +148,13 @@ struct HTTPChatSocketTests {
 		await eventually { !session.isBusy }
 		#expect(session.shown.first?.fileParts == [uploaded.fileAttachment])
 	}
+
+	@Test func threadURLPreservesSchemeAppendsGetMessagesAndOmitsElicitation() {
+		let token = ConnectToken(token: "tok_1", agent: "hare-agent", name: "ag_123")
+		let httpsURL = HTTPChatSocket.threadURL(baseURL: URL(string: "https://hare.test")!, token: token)
+		#expect(httpsURL.absoluteString == "https://hare.test/agents/hare-agent/ag_123/get-messages?hare_token=tok_1")
+
+		let httpURL = HTTPChatSocket.threadURL(baseURL: URL(string: "http://localhost:8787")!, token: token)
+		#expect(httpURL.absoluteString == "http://localhost:8787/agents/hare-agent/ag_123/get-messages?hare_token=tok_1")
+	}
 }
