@@ -304,14 +304,14 @@ private struct MemberRow: View {
 	}
 
 	var body: some View {
-		HStack(alignment: .center, spacing: 8) {
-			VStack(alignment: .leading, spacing: 2) {
+		HStack(alignment: .center, spacing: HareSpacing.sm) {
+			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 				Text(person)
 				Text(member.email)
-					.font(.caption)
+					.font(HareTypography.caption)
 					.foregroundStyle(.secondary)
 			}
-			Spacer(minLength: 8)
+			Spacer(minLength: HareSpacing.sm)
 			HareBadge(
 				member.role.memberLabel,
 				tone: member.role == .owner ? .info : (member.role == .admin ? .success : .neutral)
@@ -364,23 +364,27 @@ private struct InviteRow: View {
 
 	var body: some View {
 		HStack {
-			VStack(alignment: .leading, spacing: 2) {
+			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 				Text("Invite link (\(invite.role.memberLabel))")
 				Text("Expires \(OrgDateFormatter.shortDate(fromISO: invite.expiresAt))")
-					.font(.caption)
+					.font(HareTypography.caption)
 					.foregroundStyle(.secondary)
 			}
 			Spacer()
 			Button(isCopied ? "Copied" : "Copy", action: onCopy)
 				.buttonStyle(.borderless)
+				.accessibilityHint("Copies the invite link to the clipboard")
 			ShareLink(item: inviteURL) {
 				Image(systemName: "square.and.arrow.up")
 			}
 			.buttonStyle(.borderless)
+			.accessibilityLabel("Share invite link")
+			.accessibilityHint("Opens the share sheet for this invite link")
 			if canManage {
 				Button("Revoke", role: .destructive, action: onRevoke)
 					.buttonStyle(.borderless)
 					.disabled(isRevoking)
+					.accessibilityHint("Revokes this organization invite")
 			}
 		}
 		.accessibilityIdentifier("inviteRow-\(invite.id)")
@@ -683,33 +687,33 @@ private struct ProviderKeyRow: View {
 
 	var body: some View {
 		HStack {
-			VStack(alignment: .leading, spacing: 2) {
-				HStack(spacing: 6) {
+			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+				HStack(spacing: HareSpacing.xs) {
 					Text(key.provider)
 						.fontWeight(.medium)
 					Text("•••• \(key.last4)")
-						.font(.caption.monospaced())
+						.font(HareTypography.caption.monospaced())
 						.foregroundStyle(.secondary)
 				}
 				if let gatewayId = key.gatewayId, !gatewayId.isEmpty {
 					Text("gateway: \(gatewayId)")
-						.font(.caption.monospaced())
+						.font(HareTypography.caption.monospaced())
 						.foregroundStyle(.secondary)
 				}
 				if let baseUrl = key.baseUrl, !baseUrl.isEmpty {
 					if let gateway = ByokCatalog.parseCloudflareGatewayUrl(baseUrl) {
 						Text("Cloudflare AI Gateway: \(gateway.gatewayId)")
-							.font(.caption)
+							.font(HareTypography.caption)
 							.foregroundStyle(.secondary)
 						if !gateway.unified {
 							let path = baseUrl.split(separator: "/").dropFirst(6).joined(separator: "/")
 							Text("One provider only (\(path)). To use them all, add the gateway again as a Cloudflare AI Gateway.")
-								.font(.caption)
+								.font(HareTypography.caption)
 								.foregroundStyle(.secondary)
 						}
 					} else {
 						Text(baseUrl)
-							.font(.caption)
+							.font(HareTypography.caption)
 							.foregroundStyle(.secondary)
 							.lineLimit(1)
 					}
@@ -719,9 +723,10 @@ private struct ProviderKeyRow: View {
 			if isTesting {
 				ProgressView()
 			} else {
-				Text(key.status == .active ? "Active" : "Revoked")
-					.font(.caption)
-					.foregroundStyle(key.status == .active ? Color.secondary : Color.red)
+				HareBadge(
+					key.status == .active ? "Active" : "Revoked",
+					tone: key.status == .active ? .success : .danger
+				)
 			}
 			if canManage {
 				Menu {
