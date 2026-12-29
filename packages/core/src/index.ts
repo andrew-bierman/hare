@@ -144,6 +144,7 @@ export {
 	RevokedConnectedAppOutput,
 	revokeConnectedAppOp,
 } from './oauth-clients'
+export { listLinkedAccountsOp, unlinkAccountOp } from './linked-accounts'
 export {
 	type AgentFileMeta,
 	type AgentFileStore,
