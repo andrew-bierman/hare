@@ -2,6 +2,12 @@ import type { CatalogModel } from './api-v1'
 import { compactionSummary, effectiveCompaction } from './compaction'
 import { effortLabel } from './effort'
 import { maskEndpointCredentials } from './mcp-url'
+import {
+	type NumericRecommendation,
+	overflowWarningForField,
+	recommendationForField,
+	recommendModelSettings,
+} from './recommendations'
 import { effectivePromptCaching, effectiveSampling, promptCachingLabel } from './sampling'
 import {
 	TOOL_APPROVAL_GROUPS,
@@ -51,6 +57,8 @@ export interface LayoutField {
 	step?: number
 	multiline?: boolean
 	options?: Record<string, string>
+	recommendation?: (context: LayoutContext) => NumericRecommendation | null
+	warning?: LayoutText
 }
 
 export interface LayoutSection {
@@ -100,6 +108,32 @@ const APPROVAL_FIELDS: LayoutField[] = TOOL_APPROVAL_GROUPS.map((group) => ({
 /** The context window the catalog lists for a model, or null when it lists none. */
 function contextWindowOf(context: LayoutContext, modelId: string): number | null {
 	return context.catalog.chat.find((m) => m.id === modelId)?.contextWindow ?? null
+}
+
+/** The primary chat model row from the catalog, if listed. */
+export function primaryCatalogModel(context: LayoutContext): CatalogModel | undefined {
+	return context.catalog.chat.find((m) => m.id === context.definition.model.id)
+}
+
+/** Model-dependent recommendation for a numeric field path in the layout, if applicable. */
+export function modelFieldRecommendation(
+	context: LayoutContext,
+	path: string,
+): NumericRecommendation | null {
+	return recommendationForField(recommendModelSettings(primaryCatalogModel(context)), path)
+}
+
+/** Inline overflow warning for a numeric field path against the selected model, if exceeded. */
+export function modelFieldWarning(
+	context: LayoutContext,
+	path: string,
+	value: number | null | undefined,
+): string | null {
+	return overflowWarningForField({
+		path,
+		value,
+		model: primaryCatalogModel(context),
+	})
 }
 
 /**

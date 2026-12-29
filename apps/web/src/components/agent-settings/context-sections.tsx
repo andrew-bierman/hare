@@ -1,4 +1,10 @@
 // What the agent keeps in view: memory about each member, and named context blocks.
+import type { AgentSettings as Settings } from '@hare/core'
+import {
+	overflowWarningForField,
+	recommendationHint,
+	recommendModelSettings,
+} from '@hare/definition'
 import { PlusIcon, Trash2Icon } from 'lucide-react'
 import { SettingsSection } from '@/components/settings-groups'
 import { Button } from '@/components/ui/button'
@@ -17,10 +23,12 @@ export function MemorySection({
 	form,
 	disabled,
 	advancedGroup,
+	chatModels = [],
 }: {
 	form: SettingsForm
 	disabled: boolean
 	advancedGroup: RenderAdvancedGroup
+	chatModels?: Settings['options']['chat']
 }) {
 	return (
 		<SettingsSection
@@ -30,9 +38,38 @@ export function MemorySection({
 			footer={advancedGroup({
 				group: 'memory',
 				children: (
-					<form.AppField name="memory.maxTokens">
-						{(f) => <f.NumberField label="Memory size (tokens)" />}
-					</form.AppField>
+					<form.Subscribe
+						selector={(s) => ({
+							modelId: s.values.model.id,
+							maxTokens: s.values.memory.maxTokens,
+						})}
+					>
+						{({ modelId, maxTokens }) => {
+							const chatModel = chatModels.find((m) => m.id === modelId)
+							const rec = recommendModelSettings(chatModel)
+							const memRec = rec.memory.maxTokens
+							const warning = overflowWarningForField({
+								path: 'memory.maxTokens',
+								value: maxTokens,
+								model: chatModel,
+								recommendations: rec,
+							})
+							return (
+								<form.AppField name="memory.maxTokens">
+									{(f) => (
+										<f.NumberField
+											label="Memory size (tokens)"
+											min={memRec.min}
+											max={memRec.max}
+											step={100}
+											hint={recommendationHint(memRec, { unit: 'tokens' })}
+											warning={warning}
+										/>
+									)}
+								</form.AppField>
+							)
+						}}
+					</form.Subscribe>
 				),
 			})}
 		>

@@ -75,12 +75,61 @@ private struct Hinted<Content: View>: View {
 private struct FormRoot: View {
 	let ctx: Context
 	@State private var page: String?
+	@State private var initialModelID: String?
+	@State private var offeredForModel: String?
 
 	private var pages: [(id: String, title: String)] {
 		(ctx.prop("pages")?.arrayValue ?? []).compactMap { item in
 			guard let id = item.objectValue?["id"]?.stringValue else { return nil }
 			return (id, item.objectValue?["title"]?.stringValue ?? id)
 		}
+	}
+
+	private var currentModelID: String? {
+		ctx.stateValue(at: "/definition/model/id")?.stringValue
+	}
+
+	private var pendingOffer: (modelID: String, label: String, rec: [String: Value])? {
+		guard let modelID = offeredForModel,
+			modelID == currentModelID,
+			let rec = ctx.prop("recommendationsByModel")?.objectValue?[modelID]?.objectValue,
+			hasRecommendationDiff(rec)
+		else { return nil }
+		let label = ctx.prop("modelStatsByModel")?.objectValue?[modelID]?.objectValue?["label"]?.stringValue ?? modelID
+		return (modelID, label, rec)
+	}
+
+	private func hasRecommendationDiff(_ rec: [String: Value]) -> Bool {
+		let checks: [(path: String, recommended: Value?)] = [
+			("/definition/memory/maxTokens", rec["memory"]?.objectValue?["maxTokens"]?.objectValue?["recommended"]),
+			("/definition/session/compactAfterTokens", rec["session"]?.objectValue?["compactAfterTokens"]?.objectValue?["recommended"]),
+			("/definition/session/keepRecentTokens", rec["session"]?.objectValue?["keepRecentTokens"]?.objectValue?["recommended"]),
+			("/definition/session/overflowGuardTokens", rec["session"]?.objectValue?["overflowGuardTokens"]?.objectValue?["recommended"]),
+			("/definition/model/sampling/maxOutputTokens", rec["model"]?.objectValue?["sampling"]?.objectValue?["maxOutputTokens"]?.objectValue?["recommended"]),
+			("/definition/model/sampling/temperature", rec["model"]?.objectValue?["sampling"]?.objectValue?["temperature"]?.objectValue?["recommended"]),
+			("/definition/model/reasoningEffort", rec["model"]?.objectValue?["reasoningEffort"]?.objectValue?["recommended"]),
+		]
+		return checks.contains { path, recommended in
+			guard let recommended else { return false }
+			return ctx.stateValue(at: path) != recommended
+		}
+	}
+
+	private func applyRecommendations(_ rec: [String: Value]) {
+		let updates: [(String, Value?)] = [
+			("/definition/memory/maxTokens", rec["memory"]?.objectValue?["maxTokens"]?.objectValue?["recommended"]),
+			("/definition/session/compactAfterTokens", rec["session"]?.objectValue?["compactAfterTokens"]?.objectValue?["recommended"]),
+			("/definition/session/keepRecentTokens", rec["session"]?.objectValue?["keepRecentTokens"]?.objectValue?["recommended"]),
+			("/definition/session/overflowGuardTokens", rec["session"]?.objectValue?["overflowGuardTokens"]?.objectValue?["recommended"]),
+			("/definition/model/sampling/maxOutputTokens", rec["model"]?.objectValue?["sampling"]?.objectValue?["maxOutputTokens"]?.objectValue?["recommended"]),
+			("/definition/model/sampling/temperature", rec["model"]?.objectValue?["sampling"]?.objectValue?["temperature"]?.objectValue?["recommended"]),
+			("/definition/model/reasoningEffort", rec["model"]?.objectValue?["reasoningEffort"]?.objectValue?["recommended"]),
+		]
+		for (path, value) in updates {
+			guard let value else { continue }
+			ctx.setState(at: path, to: value)
+		}
+		offeredForModel = nil
 	}
 
 	var body: some View {
@@ -94,6 +143,24 @@ private struct FormRoot: View {
 				.pickerStyle(.segmented)
 				.labelsHidden()
 			}
+			if let offer = pendingOffer {
+				Section {
+					VStack(alignment: .leading, spacing: 8) {
+						Text("Apply recommended memory, compaction, and sampling settings for \(offer.label)?")
+							.font(.subheadline)
+						HStack {
+							Button("Apply recommendations") {
+								applyRecommendations(offer.rec)
+							}
+							.buttonStyle(.borderedProminent)
+							Button("Dismiss") {
+								offeredForModel = nil
+							}
+							.buttonStyle(.bordered)
+						}
+					}
+				}
+			}
 			ForEach(ctx.identifiedChildren) { child in
 				// Pages show one at a time; anything else (a notice) always shows.
 				if !pages.contains(where: { $0.id == child.id }) || child.id == selected {
@@ -102,6 +169,13 @@ private struct FormRoot: View {
 			}
 		}
 		.formStyle(.grouped)
+		.onAppear {
+			if initialModelID == nil { initialModelID = currentModelID }
+		}
+		.onChange(of: currentModelID) { _, next in
+			guard let next, next != initialModelID else { return }
+			offeredForModel = next
+		}
 	}
 }
 
@@ -175,6 +249,23 @@ private struct ToggleRow: View {
 private struct StepperRow: View {
 	let ctx: Context
 
+	private var recommendationText: String? {
+		guard let recProp = ctx.prop("recommended") else { return nil }
+		let scale = ctx.prop("scale")?.doubleValue ?? 1
+		let minVal = ctx.prop("min")?.doubleValue.map { ($0 / scale).formatted() }
+		let maxVal = ctx.prop("max")?.doubleValue.map { ($0 / scale).formatted() }
+		let recStr: String
+		if let num = recProp.doubleValue {
+			recStr = (num / scale).formatted()
+		} else {
+			recStr = "provider default"
+		}
+		if let minVal, let maxVal {
+			return "Recommended: \(recStr) (range \(minVal)–\(maxVal))."
+		}
+		return "Recommended: \(recStr)."
+	}
+
 	var body: some View {
 		let scale = ctx.prop("scale")?.doubleValue ?? 1
 		let step = ctx.prop("step")?.doubleValue ?? 1
@@ -188,9 +279,21 @@ private struct StepperRow: View {
 				return .number(integer ? stored.rounded() : stored)
 			}
 		)
-		Hinted(hint: ctx.hint) {
-			Stepper(value: value, in: lower...upper, step: step) {
-				LabeledContent(ctx.label, value: value.wrappedValue.formatted())
+		let combinedHint = [ctx.hint, recommendationText].compactMap(\.self).joined(separator: " ").nilIfEmpty
+		let warning = ctx.string("warning")
+			?? (ctx.prop("max")?.doubleValue != nil && value.wrappedValue > upper
+				? "Exceeds recommended maximum (\((upper).formatted()))."
+				: nil)
+		VStack(alignment: .leading, spacing: 4) {
+			Hinted(hint: combinedHint) {
+				Stepper(value: value, in: lower...upper, step: step) {
+					LabeledContent(ctx.label, value: value.wrappedValue.formatted())
+				}
+			}
+			if let warning {
+				Label(warning, systemImage: "exclamationmark.triangle")
+					.font(.caption)
+					.foregroundStyle(.orange)
 			}
 		}
 		.disabled(ctx.isDisabled)
@@ -230,7 +333,10 @@ private struct PickerRow: View {
 			get: { ctx.boundValue?.stringValue ?? "" },
 			set: { choose($0) })
 		let sent = ctx.string("sentValue").map { "Sent: \($0)" }
-		let hint = [ctx.hint, sent].compactMap(\.self).joined(separator: " ").nilIfEmpty
+		let recommended = ctx.string("recommended").map { "Recommended: \($0)." }
+		let isEmptyDependent = dependentOptions?.isEmpty == true
+		let disabledHint = isEmptyDependent ? "Not supported by the selected model." : nil
+		let hint = [ctx.hint, recommended, sent, disabledHint].compactMap(\.self).joined(separator: " ").nilIfEmpty
 		if dependentOptions == nil, ctx.prop("textWhenUnlisted")?.boolValue == true {
 			Hinted(hint: hint) {
 				TextField(ctx.label, text: selection)
@@ -250,7 +356,7 @@ private struct PickerRow: View {
 			}
 		} else {
 			Hinted(hint: hint) { picker(selection) }
-				.disabled(ctx.isDisabled)
+				.disabled(ctx.isDisabled || isEmptyDependent)
 		}
 	}
 

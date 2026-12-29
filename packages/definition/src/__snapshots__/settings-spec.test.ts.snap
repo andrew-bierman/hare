@@ -288,6 +288,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "label": "Memory size (tokens)",
         "max": 16000,
         "min": 100,
+        "recommended": 4000,
         "scale": 1,
         "step": 100,
         "value": {
@@ -623,6 +624,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
           },
           "path": "/definition/model/id",
         },
+        "recommended": "medium",
         "sentValue": "low",
         "value": {
           "$bindState": "/definition/model/reasoningEffort",
@@ -668,8 +670,9 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "hint": null,
         "integer": true,
         "label": "Max output tokens",
-        "max": 131072,
+        "max": 128000,
         "min": 64,
+        "recommended": 12800,
         "scale": 1,
         "step": 64,
         "value": {
@@ -733,6 +736,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "label": "Temperature",
         "max": 2,
         "min": 0,
+        "recommended": null,
         "scale": 1,
         "step": 0.1,
         "value": {
@@ -1139,8 +1143,9 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "hint": "Measured by Think's own token estimate for the thread.",
         "integer": true,
         "label": "Compact after (tokens)",
-        "max": 2000000,
+        "max": 128000,
         "min": 4000,
+        "recommended": 80000,
         "scale": 1,
         "step": 1000,
         "value": {
@@ -1166,8 +1171,9 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "hint": "Left verbatim after a compaction; fewer than the trigger.",
         "integer": true,
         "label": "Keep recent (tokens)",
-        "max": 1000000,
+        "max": 64000,
         "min": 1000,
+        "recommended": 20000,
         "scale": 1,
         "step": 1000,
         "value": {
@@ -1193,8 +1199,9 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "hint": "Compact before a step whose reported input would pass this. 0 turns it off.",
         "integer": true,
         "label": "Overflow guard (tokens)",
-        "max": 2000000,
+        "max": 128000,
         "min": 0,
+        "recommended": 100000,
         "scale": 1,
         "step": 1000,
         "value": {
@@ -1213,6 +1220,18 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       ],
       "props": {
         "canEdit": true,
+        "modelStatsByModel": {
+          "@cf/google/gemma-4-26b-a4b-it": {
+            "contextWindow": 128000,
+            "label": "Gemma 4 26B",
+            "maxOutputTokens": null,
+          },
+          "@cf/meta/llama-4-scout-17b-16e-instruct": {
+            "contextWindow": 200000,
+            "label": "llama-4-scout-17b-16e-instruct",
+            "maxOutputTokens": null,
+          },
+        },
         "pages": [
           {
             "id": "page-model",
@@ -1235,6 +1254,107 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
             "title": "MCP",
           },
         ],
+        "recommendationsByModel": {
+          "@cf/google/gemma-4-26b-a4b-it": {
+            "memory": {
+              "maxTokens": {
+                "max": 16000,
+                "min": 100,
+                "recommended": 4000,
+              },
+            },
+            "model": {
+              "reasoningEffort": {
+                "disabled": false,
+                "efforts": [
+                  "low",
+                  "medium",
+                  "high",
+                ],
+                "recommended": "medium",
+                "supported": true,
+              },
+              "sampling": {
+                "maxOutputTokens": {
+                  "max": 128000,
+                  "min": 64,
+                  "recommended": 12800,
+                },
+                "temperature": {
+                  "max": 2,
+                  "min": 0,
+                  "recommended": null,
+                },
+              },
+            },
+            "session": {
+              "compactAfterTokens": {
+                "max": 128000,
+                "min": 4000,
+                "recommended": 80000,
+              },
+              "keepRecentTokens": {
+                "max": 64000,
+                "min": 1000,
+                "recommended": 20000,
+              },
+              "overflowGuardTokens": {
+                "max": 128000,
+                "min": 0,
+                "recommended": 100000,
+              },
+            },
+          },
+          "@cf/meta/llama-4-scout-17b-16e-instruct": {
+            "memory": {
+              "maxTokens": {
+                "max": 16000,
+                "min": 100,
+                "recommended": 6300,
+              },
+            },
+            "model": {
+              "reasoningEffort": {
+                "disabled": false,
+                "efforts": [
+                  "low",
+                  "high",
+                ],
+                "recommended": "low",
+                "supported": true,
+              },
+              "sampling": {
+                "maxOutputTokens": {
+                  "max": 131072,
+                  "min": 64,
+                  "recommended": 20032,
+                },
+                "temperature": {
+                  "max": 2,
+                  "min": 0,
+                  "recommended": null,
+                },
+              },
+            },
+            "session": {
+              "compactAfterTokens": {
+                "max": 200000,
+                "min": 4000,
+                "recommended": 125000,
+              },
+              "keepRecentTokens": {
+                "max": 100000,
+                "min": 1000,
+                "recommended": 31000,
+              },
+              "overflowGuardTokens": {
+                "max": 200000,
+                "min": 0,
+                "recommended": 156000,
+              },
+            },
+          },
+        },
         "title": "Settings",
       },
       "type": "Form",

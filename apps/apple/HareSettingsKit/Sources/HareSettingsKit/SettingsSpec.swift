@@ -57,6 +57,28 @@ public final class SpecSettingsModel {
 	public var isDirty: Bool { draft != saved }
 	public var canSave: Bool { canEdit && isDirty && !isSaving }
 
+	/// Applies the server-provided recommendations for `modelID` to the form store without saving.
+	public func applyRecommendations(for modelID: String) {
+		guard canEdit,
+			let store = renderModel?.store,
+			let rec = renderModel?.spec.elements["settings"]?.props["recommendationsByModel"]?
+				.objectValue?[modelID]?.objectValue
+		else { return }
+		let updates: [(String, JSONRenderCore.JSONValue?)] = [
+			("/definition/memory/maxTokens", rec["memory"]?.objectValue?["maxTokens"]?.objectValue?["recommended"]),
+			("/definition/session/compactAfterTokens", rec["session"]?.objectValue?["compactAfterTokens"]?.objectValue?["recommended"]),
+			("/definition/session/keepRecentTokens", rec["session"]?.objectValue?["keepRecentTokens"]?.objectValue?["recommended"]),
+			("/definition/session/overflowGuardTokens", rec["session"]?.objectValue?["overflowGuardTokens"]?.objectValue?["recommended"]),
+			("/definition/model/sampling/maxOutputTokens", rec["model"]?.objectValue?["sampling"]?.objectValue?["maxOutputTokens"]?.objectValue?["recommended"]),
+			("/definition/model/sampling/temperature", rec["model"]?.objectValue?["sampling"]?.objectValue?["temperature"]?.objectValue?["recommended"]),
+			("/definition/model/reasoningEffort", rec["model"]?.objectValue?["reasoningEffort"]?.objectValue?["recommended"]),
+		]
+		for (path, value) in updates {
+			guard let value else { continue }
+			store.set(path, value)
+		}
+	}
+
 	/// URLs of MCP servers currently configured in the form draft.
 	public var configuredMcpUrls: Set<String> {
 		let items = draft["mcp"]?["servers"]?.array ?? []

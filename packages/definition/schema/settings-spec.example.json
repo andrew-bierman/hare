@@ -140,6 +140,7 @@
 					"value": {
 						"$bindState": "/definition/model/reasoningEffort"
 					},
+					"recommended": "medium",
 					"options": [
 						{
 							"value": "none",
@@ -394,6 +395,7 @@
 					},
 					"min": 0,
 					"max": 2,
+					"recommended": null,
 					"step": 0.1,
 					"scale": 1,
 					"integer": false
@@ -425,7 +427,8 @@
 						"$bindState": "/definition/model/sampling/maxOutputTokens"
 					},
 					"min": 64,
-					"max": 131072,
+					"max": 128000,
+					"recommended": 12800,
 					"step": 64,
 					"scale": 1,
 					"integer": true
@@ -657,6 +660,7 @@
 					},
 					"min": 100,
 					"max": 16000,
+					"recommended": 4000,
 					"step": 100,
 					"scale": 1,
 					"integer": true
@@ -819,7 +823,8 @@
 						"$bindState": "/definition/session/compactAfterTokens"
 					},
 					"min": 4000,
-					"max": 2000000,
+					"max": 128000,
+					"recommended": 80000,
 					"step": 1000,
 					"scale": 1,
 					"integer": true
@@ -835,7 +840,8 @@
 						"$bindState": "/definition/session/keepRecentTokens"
 					},
 					"min": 1000,
-					"max": 1000000,
+					"max": 64000,
+					"recommended": 20000,
 					"step": 1000,
 					"scale": 1,
 					"integer": true
@@ -851,7 +857,8 @@
 						"$bindState": "/definition/session/overflowGuardTokens"
 					},
 					"min": 0,
-					"max": 2000000,
+					"max": 128000,
+					"recommended": 100000,
 					"step": 1000,
 					"scale": 1,
 					"integer": true
@@ -3689,7 +3696,113 @@
 							"id": "page-mcp",
 							"title": "MCP"
 						}
-					]
+					],
+					"recommendationsByModel": {
+						"@cf/google/gemma-4-26b-a4b-it": {
+							"memory": {
+								"maxTokens": {
+									"recommended": 4000,
+									"min": 100,
+									"max": 16000
+								}
+							},
+							"session": {
+								"compactAfterTokens": {
+									"recommended": 80000,
+									"min": 4000,
+									"max": 128000
+								},
+								"keepRecentTokens": {
+									"recommended": 20000,
+									"min": 1000,
+									"max": 64000
+								},
+								"overflowGuardTokens": {
+									"recommended": 100000,
+									"min": 0,
+									"max": 128000
+								}
+							},
+							"model": {
+								"sampling": {
+									"maxOutputTokens": {
+										"recommended": 12800,
+										"min": 64,
+										"max": 128000
+									},
+									"temperature": {
+										"recommended": null,
+										"min": 0,
+										"max": 2
+									}
+								},
+								"reasoningEffort": {
+									"supported": true,
+									"disabled": false,
+									"efforts": ["low", "medium", "high"],
+									"recommended": "medium"
+								}
+							}
+						},
+						"@cf/meta/llama-4-scout-17b-16e-instruct": {
+							"memory": {
+								"maxTokens": {
+									"recommended": 6300,
+									"min": 100,
+									"max": 16000
+								}
+							},
+							"session": {
+								"compactAfterTokens": {
+									"recommended": 125000,
+									"min": 4000,
+									"max": 200000
+								},
+								"keepRecentTokens": {
+									"recommended": 31000,
+									"min": 1000,
+									"max": 100000
+								},
+								"overflowGuardTokens": {
+									"recommended": 156000,
+									"min": 0,
+									"max": 200000
+								}
+							},
+							"model": {
+								"sampling": {
+									"maxOutputTokens": {
+										"recommended": 20032,
+										"min": 64,
+										"max": 131072
+									},
+									"temperature": {
+										"recommended": null,
+										"min": 0,
+										"max": 2
+									}
+								},
+								"reasoningEffort": {
+									"supported": true,
+									"disabled": false,
+									"efforts": ["low", "high"],
+									"recommended": "low"
+								}
+							}
+						}
+					},
+					"modelStatsByModel": {
+						"@cf/google/gemma-4-26b-a4b-it": {
+							"label": "Gemma 4 26B",
+							"contextWindow": 128000,
+							"maxOutputTokens": null
+						},
+						"@cf/meta/llama-4-scout-17b-16e-instruct": {
+							"label": "llama-4-scout-17b-16e-instruct",
+							"contextWindow": 200000,
+							"maxOutputTokens": null
+						}
+					}
 				},
 				"children": ["page-model", "page-chat", "page-tools", "page-voice", "page-mcp"]
 			}

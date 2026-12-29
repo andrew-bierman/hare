@@ -658,6 +658,68 @@ describe('buildSettingsSpec', () => {
 		)
 	})
 
+	it('carries model-dependent recommendations, overflow warnings, and disables reasoning when unsupported', () => {
+		const smallCatalog = {
+			...fakeCatalog,
+			chat: [
+				{
+					...fakeCatalog.chat[0],
+					contextWindow: 32_000,
+					maxOutputTokens: 4_096,
+					supportsReasoning: false,
+					efforts: [],
+				},
+			],
+		}
+		const overflowingDef = parseDefinition({
+			...defaultDefinition,
+			memory: { enabled: true, maxTokens: 8_000 },
+			session: {
+				compactAfterTokens: 80_000,
+				keepRecentTokens: 20_000,
+				overflowGuardTokens: 100_000,
+			},
+			model: {
+				...defaultDefinition.model,
+				sampling: { maxOutputTokens: 8_192 },
+			},
+		})
+		const spec = buildSettingsSpec({
+			definition: overflowingDef,
+			canEdit: true,
+			sent,
+			catalog: smallCatalog,
+			orgTimezone: 'UTC',
+		})
+
+		expect(spec.elements['memory.maxTokens']?.props).toMatchObject({
+			min: 100,
+			max: 4_800,
+			recommended: 1_000,
+		})
+		expect(spec.elements['memory.maxTokens']?.props.warning).toContain('4,800 tokens')
+
+		expect(spec.elements['session.compactAfterTokens']?.props).toMatchObject({
+			min: 4_000,
+			max: 32_000,
+			recommended: 20_000,
+		})
+		expect(spec.elements['session.compactAfterTokens']?.props.warning).toContain('32,000 tokens')
+
+		expect(spec.elements['model.sampling.maxOutputTokens']?.props).toMatchObject({
+			min: 64,
+			max: 4_096,
+			recommended: 4_096,
+		})
+		expect(spec.elements['model.sampling.maxOutputTokens']?.props.warning).toContain('4,096 tokens')
+
+		expect(spec.elements['model.reasoningEffort']?.props).toMatchObject({
+			disabled: true,
+			recommended: 'provider-default',
+		})
+		expect(spec.elements.settings?.props.recommendationsByModel).toBeDefined()
+	})
+
 	it('matches the settings spec snapshot', () => {
 		const spec = buildSettingsSpec({
 			definition: defaultDefinition,

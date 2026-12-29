@@ -1,9 +1,13 @@
 // The General tab's own sections: who the agent is, what it may spend, and the advanced groups.
+import type { AgentSettings as Settings } from '@hare/core'
 import {
 	compactionSummary,
 	effectiveCompaction,
 	maskEndpointCredentials,
 	otlpEndpointProblem,
+	overflowWarningForField,
+	recommendationHint,
+	recommendModelSettings,
 } from '@hare/definition'
 import {
 	effectiveEventCeilingUsd,
@@ -177,11 +181,13 @@ export function AdvancedSection({
 	disabled,
 	advancedGroup,
 	discards,
+	chatModels = [],
 }: {
 	form: SettingsForm
 	disabled: boolean
 	advancedGroup: RenderAdvancedGroup
 	discards: number
+	chatModels?: Settings['options']['chat']
 }) {
 	return (
 		<SettingsSection
@@ -226,55 +232,94 @@ export function AdvancedSection({
 					{advancedGroup({
 						group: 'compaction',
 						children: (
-							<>
-								<form.AppField name="session.compaction.enabled">
-									{(f) => (
-										<f.SwitchField
-											label="Compaction"
-											hint="Off keeps the whole history, so a long thread can overflow the model."
-										/>
-									)}
-								</form.AppField>
-								<form.AppField name="session.compactAfterTokens">
-									{(f) => (
-										<f.NumberField
-											label="Compact after (tokens)"
-											hint="Measured by Think's own token estimate for the thread."
-										/>
-									)}
-								</form.AppField>
-								<form.AppField name="session.keepRecentTokens">
-									{(f) => (
-										<f.NumberField
-											label="Keep recent (tokens)"
-											hint="Left verbatim after a compaction; fewer than the trigger."
-										/>
-									)}
-								</form.AppField>
-								<form.AppField name="session.overflowGuardTokens">
-									{(f) => (
-										<f.NumberField
-											label="Overflow guard (tokens)"
-											hint="Compact before a step whose reported input would pass this. 0 turns it off."
-										/>
-									)}
-								</form.AppField>
-								<form.AppField name={MEDIA_EVICTION_FIELD.name}>
-									{(f) => (
-										<f.SwitchField
-											label={MEDIA_EVICTION_FIELD.label}
-											hint={MEDIA_EVICTION_FIELD.hint}
-										/>
-									)}
-								</form.AppField>
-								<form.Subscribe selector={(s) => s.values.session}>
-									{(session) => (
-										<FieldDescription className="font-medium text-foreground/80">
-											{compactionSummary(effectiveCompaction(session))}
-										</FieldDescription>
-									)}
-								</form.Subscribe>
-							</>
+							<form.Subscribe
+								selector={(s) => ({
+									modelId: s.values.model.id,
+									session: s.values.session,
+								})}
+							>
+								{({ modelId, session }) => {
+									const chatModel = chatModels.find((m) => m.id === modelId)
+									const rec = recommendModelSettings(chatModel)
+									const compactRec = rec.session.compactAfterTokens
+									const keepRec = rec.session.keepRecentTokens
+									const guardRec = rec.session.overflowGuardTokens
+									return (
+										<>
+											<form.AppField name="session.compaction.enabled">
+												{(f) => (
+													<f.SwitchField
+														label="Compaction"
+														hint="Off keeps the whole history, so a long thread can overflow the model."
+													/>
+												)}
+											</form.AppField>
+											<form.AppField name="session.compactAfterTokens">
+												{(f) => (
+													<f.NumberField
+														label="Compact after (tokens)"
+														min={compactRec.min}
+														max={compactRec.max}
+														step={1000}
+														hint={`Measured by Think's own token estimate for the thread. ${recommendationHint(compactRec, { unit: 'tokens' })}`}
+														warning={overflowWarningForField({
+															path: 'session.compactAfterTokens',
+															value: session.compactAfterTokens,
+															model: chatModel,
+															recommendations: rec,
+														})}
+													/>
+												)}
+											</form.AppField>
+											<form.AppField name="session.keepRecentTokens">
+												{(f) => (
+													<f.NumberField
+														label="Keep recent (tokens)"
+														min={keepRec.min}
+														max={keepRec.max}
+														step={1000}
+														hint={`Left verbatim after a compaction; fewer than the trigger. ${recommendationHint(keepRec, { unit: 'tokens' })}`}
+														warning={overflowWarningForField({
+															path: 'session.keepRecentTokens',
+															value: session.keepRecentTokens,
+															model: chatModel,
+															recommendations: rec,
+														})}
+													/>
+												)}
+											</form.AppField>
+											<form.AppField name="session.overflowGuardTokens">
+												{(f) => (
+													<f.NumberField
+														label="Overflow guard (tokens)"
+														min={guardRec.min}
+														max={guardRec.max}
+														step={1000}
+														hint={`Compact before a step whose reported input would pass this. 0 turns it off. ${recommendationHint(guardRec, { unit: 'tokens' })}`}
+														warning={overflowWarningForField({
+															path: 'session.overflowGuardTokens',
+															value: session.overflowGuardTokens,
+															model: chatModel,
+															recommendations: rec,
+														})}
+													/>
+												)}
+											</form.AppField>
+											<form.AppField name={MEDIA_EVICTION_FIELD.name}>
+												{(f) => (
+													<f.SwitchField
+														label={MEDIA_EVICTION_FIELD.label}
+														hint={MEDIA_EVICTION_FIELD.hint}
+													/>
+												)}
+											</form.AppField>
+											<FieldDescription className="font-medium text-foreground/80">
+												{compactionSummary(effectiveCompaction(session))}
+											</FieldDescription>
+										</>
+									)
+								}}
+							</form.Subscribe>
 						),
 					})}
 					{advancedGroup({

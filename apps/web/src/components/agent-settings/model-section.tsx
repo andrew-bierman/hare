@@ -2,13 +2,22 @@
 import type { AgentSettings as Settings } from '@hare/core'
 import {
 	type AgentDefinition,
+	applyModelRecommendations,
 	effectiveEffort,
 	effectivePromptCaching,
 	effectiveSampling,
 	effortLabel,
+	hasRecommendationDiff,
+	overflowWarningForField,
 	promptCachingLabel,
+	recommendationForField,
+	recommendationHint,
+	recommendModelSettings,
 } from '@hare/definition'
+import { useState } from 'react'
 import { SettingsSection } from '@/components/settings-groups'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import {
 	Field,
 	FieldDescription,
@@ -38,6 +47,7 @@ export function ModelSection({
 	byok: OrgByok
 	advancedGroup: RenderAdvancedGroup
 }) {
+	const [offeredForModel, setOfferedForModel] = useState<string | null>(null)
 	return (
 		<SettingsSection
 			title="Model"
@@ -182,45 +192,89 @@ export function ModelSection({
 																step: 1,
 															},
 														] as const
-													).map((item) => (
-														<form.Field key={item.key} name={`model.sampling.${item.key}`}>
-															{(field) => {
-																const problem = field.state.meta.errors[0]
-																return (
-																	<Field data-invalid={!!problem}>
-																		<FieldLabel htmlFor={`sampling-${item.key}`}>
-																			{item.label}
-																		</FieldLabel>
-																		<Input
-																			id={`sampling-${item.key}`}
-																			type="number"
-																			// The iPhone decimal keypad has no minus key.
-																			inputMode={item.min < 0 ? undefined : 'decimal'}
-																			min={item.min}
-																			max={item.max}
-																			step={item.step}
-																			placeholder="provider-default"
-																			value={
-																				field.state.value === null ? '' : String(field.state.value)
-																			}
-																			aria-invalid={!!problem}
-																			data-problem={!!problem || undefined}
-																			onChange={(e) => {
-																				const raw = e.target.value.trim()
-																				if (raw === '') {
-																					field.handleChange(null)
-																					return
+													).map((item) => {
+														const fieldPath = `model.sampling.${item.key}` as const
+														const modelRec = recommendModelSettings(chatModel)
+														const fieldRec = recommendationForField(modelRec, fieldPath)
+														const effectiveMin = fieldRec
+															? Math.max(item.min, fieldRec.min)
+															: item.min
+														const effectiveMax = fieldRec
+															? Math.min(item.max, fieldRec.max)
+															: item.max
+														return (
+															<form.Field key={item.key} name={fieldPath}>
+																{(field) => {
+																	const problem = field.state.meta.errors[0]
+																	const warning = fieldRec
+																		? overflowWarningForField({
+																				path: fieldPath,
+																				value: field.state.value,
+																				model: chatModel,
+																				recommendations: modelRec,
+																			})
+																		: null
+																	return (
+																		<Field data-invalid={!!problem}>
+																			<FieldLabel htmlFor={`sampling-${item.key}`}>
+																				{item.label}
+																			</FieldLabel>
+																			<Input
+																				id={`sampling-${item.key}`}
+																				type="number"
+																				// The iPhone decimal keypad has no minus key.
+																				inputMode={effectiveMin < 0 ? undefined : 'decimal'}
+																				min={effectiveMin}
+																				max={effectiveMax}
+																				step={item.step}
+																				placeholder={
+																					fieldRec?.recommended !== null &&
+																					fieldRec?.recommended !== undefined
+																						? String(fieldRec.recommended)
+																						: 'provider-default'
 																				}
-																				const n = Number(raw)
-																				if (Number.isFinite(n)) field.handleChange(n)
-																			}}
-																		/>
-																		{problem && <FieldError>{String(problem)}</FieldError>}
-																	</Field>
-																)
-															}}
-														</form.Field>
-													))}
+																				value={
+																					field.state.value === null
+																						? ''
+																						: String(field.state.value)
+																				}
+																				aria-invalid={!!problem}
+																				data-problem={!!problem || undefined}
+																				onChange={(e) => {
+																					const raw = e.target.value.trim()
+																					if (raw === '') {
+																						field.handleChange(null)
+																						return
+																					}
+																					const n = Number(raw)
+																					if (Number.isFinite(n)) field.handleChange(n)
+																				}}
+																			/>
+																			{fieldRec && (
+																				<FieldDescription>
+																					{recommendationHint(
+																						fieldRec,
+																						item.key === 'maxOutputTokens'
+																							? { unit: 'tokens' }
+																							: undefined,
+																					)}
+																				</FieldDescription>
+																			)}
+																			{warning && (
+																				<p
+																					className="text-amber-700 text-sm dark:text-amber-400"
+																					role="status"
+																				>
+																					{warning}
+																				</p>
+																			)}
+																			{problem && <FieldError>{String(problem)}</FieldError>}
+																		</Field>
+																	)
+																}}
+															</form.Field>
+														)
+													})}
 												</div>
 												{chatEff.clamped.length > 0 && (
 													<p className="text-amber-700 text-sm dark:text-amber-400">
@@ -267,23 +321,95 @@ export function ModelSection({
 		>
 			<form.Field name="model.id">
 				{(field) => (
-					<form.Subscribe selector={(s) => s.values.model.reasoningEffort}>
-						{(chosen) => (
-							<ModelPicker
-								label="Chat model"
-								value={field.state.value}
-								models={options.chat}
-								byokModels={options.byok.chat}
-								byok={byok}
-								onChange={(id) => {
-									field.handleChange(id as AgentDefinition['model']['id'])
-									// An effort the new model doesn't take can't be saved; fall back to its own default.
-									const takes = options.chat.find((m) => m.id === id)?.efforts ?? []
-									if (chosen !== 'provider-default' && !takes.includes(chosen))
-										form.setFieldValue('model.reasoningEffort', 'provider-default')
-								}}
-							/>
-						)}
+					<form.Subscribe selector={(s) => s.values}>
+						{(values) => {
+							const chosen = values.model.reasoningEffort
+							const selectedModel = options.chat.find((m) => m.id === values.model.id)
+							const showOffer =
+								!disabled &&
+								offeredForModel === values.model.id &&
+								selectedModel !== undefined &&
+								hasRecommendationDiff(values, selectedModel)
+							return (
+								<>
+									<ModelPicker
+										label="Chat model"
+										value={field.state.value}
+										models={options.chat}
+										byokModels={options.byok.chat}
+										byok={byok}
+										onChange={(id) => {
+											field.handleChange(id as AgentDefinition['model']['id'])
+											const nextModel = options.chat.find((m) => m.id === id)
+											// An effort the new model doesn't take can't be saved; fall back to its own default.
+											const takes = nextModel?.efforts ?? []
+											if (chosen !== 'provider-default' && !takes.includes(chosen)) {
+												form.setFieldValue('model.reasoningEffort', 'provider-default')
+											}
+											setOfferedForModel(nextModel ? id : null)
+										}}
+									/>
+									{showOffer && (
+										<Alert>
+											<AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+												<span>
+													Apply recommended memory, compaction, and sampling settings for{' '}
+													{selectedModel.label}?
+												</span>
+												<div className="flex items-center gap-2">
+													<Button
+														type="button"
+														size="sm"
+														onClick={() => {
+															const next = applyModelRecommendations(
+																form.state.values,
+																selectedModel,
+															)
+															form.setFieldValue('memory.maxTokens', next.memory.maxTokens)
+															form.setFieldValue(
+																'session.compactAfterTokens',
+																next.session.compactAfterTokens,
+															)
+															form.setFieldValue(
+																'session.keepRecentTokens',
+																next.session.keepRecentTokens,
+															)
+															form.setFieldValue(
+																'session.overflowGuardTokens',
+																next.session.overflowGuardTokens,
+															)
+															form.setFieldValue(
+																'model.sampling.maxOutputTokens',
+																next.model.sampling.maxOutputTokens,
+															)
+															form.setFieldValue(
+																'model.sampling.temperature',
+																next.model.sampling.temperature,
+															)
+															form.setFieldValue(
+																'model.reasoningEffort',
+																next.model.reasoningEffort,
+															)
+															setOfferedForModel(null)
+														}}
+													>
+														Apply recommendations
+													</Button>
+													<Button
+														type="button"
+														size="sm"
+														variant="ghost"
+														onClick={() => setOfferedForModel(null)}
+													>
+														Dismiss
+													</Button>
+												</div>
+											</AlertDescription>
+										</Alert>
+									)}
+								</>
+							)
+						}}
 					</form.Subscribe>
 				)}
 			</form.Field>

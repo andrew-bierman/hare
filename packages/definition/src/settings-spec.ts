@@ -11,6 +11,11 @@ import {
 } from './byok-models'
 import { agentDefinitionJsonSchema } from './json-schema'
 import {
+	overflowWarningForField,
+	recommendationForField,
+	recommendModelSettings,
+} from './recommendations'
+import {
 	type CatalogKind,
 	SETTINGS_LAYOUT,
 	type LayoutContext,
@@ -322,14 +327,20 @@ function buildFieldElement(options: {
 
 	if (source.kind === 'effort') {
 		const node = schemaNodeAt(schema, field.path)
+		const primaryRec = recommendModelSettings(primary)
 		const byModel: Record<string, PickerOption[]> = {}
 		for (const m of catalog.chat) {
-			byModel[m.id] = m.efforts.map((effort) => ({ value: effort, label: effort, detail: null }))
+			const modelRec = recommendModelSettings(m)
+			byModel[m.id] = modelRec.model.reasoningEffort.disabled
+				? []
+				: m.efforts.map((effort) => ({ value: effort, label: effort, detail: null }))
 		}
 		return {
 			type: 'Picker',
 			props: {
 				...baseProps,
+				disabled: !canEdit || primaryRec.model.reasoningEffort.disabled,
+				recommended: primaryRec.model.reasoningEffort.recommended,
 				options: enumOptions(node, field.options),
 				optionsBy: { path: '/definition/model/id', options: byModel },
 				sentValue: sent.model,
@@ -375,18 +386,29 @@ function buildFieldElement(options: {
 
 	const num = parseNumberSchema(node)
 	if (num) {
-		const max =
-			field.path === 'model.sampling.maxOutputTokens' &&
-			primary?.maxOutputTokens !== null &&
-			primary?.maxOutputTokens !== undefined
-				? Math.min(num.max ?? primary.maxOutputTokens, primary.maxOutputTokens)
-				: num.max
+		const primaryRec = recommendModelSettings(primary)
+		const fieldRec = field.recommendation
+			? field.recommendation(options.context)
+			: recommendationForField(primaryRec, field.path)
+		const currentValue = valueAt(definition, field.path)
+		const min = fieldRec ? Math.max(num.min ?? fieldRec.min, fieldRec.min) : num.min
+		const max = fieldRec ? Math.min(num.max ?? fieldRec.max, fieldRec.max) : num.max
+		const warning = fieldRec
+			? overflowWarningForField({
+					path: field.path,
+					value: typeof currentValue === 'number' ? currentValue : null,
+					model: primary,
+					recommendations: primaryRec,
+				})
+			: null
 		return {
 			type: 'Stepper',
 			props: {
 				...baseProps,
-				min: num.min,
+				min,
 				max,
+				...(fieldRec ? { recommended: fieldRec.recommended } : {}),
+				...(warning ? { warning } : {}),
 				step: field.step ?? 1,
 				scale: field.scale ?? 1,
 				integer: num.integer,
@@ -555,6 +577,19 @@ export function buildSettingsSpec(input: {
 			title: 'Settings',
 			canEdit: input.canEdit,
 			pages: SETTINGS_LAYOUT.map((tab) => ({ id: `page-${tab.id}`, title: tab.title })),
+			recommendationsByModel: Object.fromEntries(
+				input.catalog.chat.map((m) => [m.id, recommendModelSettings(m)]),
+			),
+			modelStatsByModel: Object.fromEntries(
+				input.catalog.chat.map((m) => [
+					m.id,
+					{
+						label: m.label,
+						contextWindow: m.contextWindow,
+						maxOutputTokens: m.maxOutputTokens ?? null,
+					},
+				]),
+			),
 		},
 		children: rootChildren,
 	}
