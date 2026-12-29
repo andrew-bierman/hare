@@ -6,6 +6,8 @@ import type { MCPServersState } from 'agents'
 /** The SDK's connection state, plus `rejected` when hare refuses the server's URL. */
 export type McpConnectionState = MCPServersState['servers'][string]['state'] | 'rejected'
 
+export type McpAuthState = 'none' | 'authenticated' | 'authenticating' | 'expired'
+
 /** One of the definition's MCP servers as this member's instance sees it. */
 export interface McpServerStatus {
 	name: string
@@ -15,6 +17,14 @@ export interface McpServerStatus {
 	authUrl: string | null
 	/** May hold provider text: render as plain text only. */
 	error: string | null
+	transport?: 'streamable-http' | 'sse' | 'auto'
+	authState?: McpAuthState
+	lastCheckedAt?: string | null
+	lastConnectedAt?: string | null
+	toolCount?: number
+	tools?: string[]
+	recentToolsUsed?: string[]
+	disabled?: boolean
 }
 
 /**

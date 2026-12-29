@@ -155,13 +155,25 @@ struct ConnectedAppsView: View {
 	}
 
 	private func row(for server: McpServerStatus, subAgent: SubAgentRef?) -> some View {
-		HStack {
-			VStack(alignment: .leading) {
-				Text(server.name)
+		HStack(alignment: .top, spacing: 8) {
+			VStack(alignment: .leading, spacing: 2) {
+				HStack(spacing: 6) {
+					Text(server.name)
+					if let toolCount = server.toolCount, toolCount > 0 {
+						Text("\(toolCount) tools")
+							.font(.caption2)
+							.foregroundStyle(.secondary)
+					}
+				}
 				Text(server.stateText)
 					.font(.caption)
 					.foregroundStyle(.secondary)
 					.accessibilityIdentifier(identifier("state", server: server, subAgent: subAgent))
+				if let transport = server.transport {
+					Text(transport)
+						.font(.caption2)
+						.foregroundStyle(.tertiary)
+				}
 			}
 			Spacer()
 			control(for: server, subAgent: subAgent)
@@ -189,7 +201,34 @@ struct ConnectedAppsView: View {
 				.disabled(busyServer != nil)
 				.accessibilityLabel("Retry \(accessibleName(for: server, subAgent: subAgent))")
 				.accessibilityIdentifier(identifier("retry", server: server, subAgent: subAgent))
-		case .connected, .ready, .connecting, .discovering:
+		case .connected, .ready:
+			if subAgent == nil {
+				Menu("Controls") {
+					Button("Reconnect", systemImage: "arrow.clockwise") {
+						reconnect(server, subAgent: subAgent)
+					}
+					Button("Refresh Tools", systemImage: "wrench.and.screwdriver") {
+						runControl(server) { try await session.refreshMcpTools(name: server.name) }
+					}
+					Button("Disconnect", systemImage: "bolt.slash") {
+						runControl(server) { try await session.disconnectMcpServer(name: server.name) }
+					}
+					if server.authState == "authenticated" {
+						Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+							runControl(server) { try await session.signOutMcpServer(name: server.name) }
+						}
+					}
+				}
+				.disabled(busyServer != nil)
+				.accessibilityLabel("Controls \(accessibleName(for: server, subAgent: subAgent))")
+				.accessibilityIdentifier(identifier("restart", server: server, subAgent: subAgent))
+			} else {
+				Button("Restart") { reconnect(server, subAgent: subAgent) }
+					.disabled(busyServer != nil)
+					.accessibilityLabel("Restart \(accessibleName(for: server, subAgent: subAgent))")
+					.accessibilityIdentifier(identifier("restart", server: server, subAgent: subAgent))
+			}
+		case .connecting, .discovering:
 			Button("Restart") { reconnect(server, subAgent: subAgent) }
 				.disabled(busyServer != nil)
 				.accessibilityLabel("Restart \(accessibleName(for: server, subAgent: subAgent))")
@@ -246,6 +285,23 @@ struct ConnectedAppsView: View {
 				connectError = nil
 			} catch {
 				report(error, server: server, subAgent: subAgent)
+			}
+		}
+	}
+
+	private func runControl(
+		_ server: McpServerStatus,
+		operation: @escaping @Sendable () async throws -> Void
+	) {
+		guard busyServer == nil else { return }
+		busyServer = busyKey(for: server, subAgent: nil)
+		Task {
+			defer { busyServer = nil }
+			do {
+				try await operation()
+				connectError = nil
+			} catch {
+				report(error, server: server, subAgent: nil)
 			}
 		}
 	}

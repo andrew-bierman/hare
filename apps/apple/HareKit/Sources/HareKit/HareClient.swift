@@ -1172,8 +1172,8 @@ public actor StubHareClient: HareClient {
 		McpCatalogEntry(
 			id: "openmemory", name: "openmemory", title: "OpenMemory",
 			description: "Persistent, graph-aware personal memory across conversations.",
-			url: "https://openmemory-api.abbierman101.workers.dev/mcp", transport: "streamable-http",
-			source: "curated"),
+			url: "https://openmemory.biermancollective.com/mcp", transport: "streamable-http",
+			source: "curated", requiresAuth: true, category: "data"),
 		McpCatalogEntry(
 			id: "cirque", name: "cirque", title: "Cirque",
 			description: "Ski resort snow conditions, lift status, and mountain forecasts.",

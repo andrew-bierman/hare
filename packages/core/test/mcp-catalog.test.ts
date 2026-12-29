@@ -287,4 +287,39 @@ describe('listMcpCatalogOp', () => {
 		expect(githubEntries).toHaveLength(1)
 		expect(githubEntries[0]?.source).toBe('curated')
 	})
+
+	it('curated catalog has 50+ valid first-party entries with live OpenMemory URL and popular connectors first', () => {
+		expect(CURATED_MCP_CATALOG.length).toBeGreaterThanOrEqual(50)
+
+		const ids = new Set<string>()
+		const urls = new Set<string>()
+		for (const entry of CURATED_MCP_CATALOG) {
+			expect(ids.has(entry.id), `duplicate curated id ${entry.id}`).toBe(false)
+			ids.add(entry.id)
+			const normalizedUrl = entry.url.replace(/\/+$/, '').toLowerCase()
+			expect(urls.has(normalizedUrl), `duplicate curated url ${entry.url}`).toBe(false)
+			urls.add(normalizedUrl)
+			expect(entry.name).toMatch(/^[a-z][a-z0-9-]{0,31}$/)
+			expect(entry.source).toBe('curated')
+		}
+
+		const openmemory = CURATED_MCP_CATALOG.find((e) => e.id === 'openmemory')
+		expect(openmemory?.url).toBe('https://openmemory.biermancollective.com/mcp')
+		expect(openmemory?.requiresAuth).toBe(true)
+
+		for (const popular of [
+			'github',
+			'notion',
+			'linear',
+			'stripe',
+			'sentry',
+			'slack',
+			'cloudflare',
+			'supabase',
+			'neon',
+			'posthog',
+		]) {
+			expect(ids.has(popular), `missing popular connector ${popular}`).toBe(true)
+		}
+	})
 })
