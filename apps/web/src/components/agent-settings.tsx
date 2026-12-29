@@ -391,7 +391,12 @@ function VersionFormBody({
 				{sections.subAgents}
 				<FieldSeparator />
 				{sections.memory}
-				<AgentMemory agentId={agentId} userId={userId} enabled={definition.memory.enabled} />
+				<AgentMemory
+					agentId={agentId}
+					userId={userId}
+					enabled={definition.memory.enabled}
+					maxTokens={definition.memory.maxTokens}
+				/>
 				<FieldSeparator />
 				<AgentSkills orgId={orgId} agentId={agentId} canEdit={canEdit} />
 				<FieldSeparator />
