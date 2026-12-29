@@ -98,26 +98,26 @@ describe('workflowRpc', () => {
 			...VALID_AGENT,
 			blocked: { code: 'agent_suspended', message: 'This agent is paused.' },
 		})
-		expect(
-			await rpc.startWorkflowRun({ ...VALID_OWNER, workflow: 'triage', input: 'hi' }),
-		).toEqual({
-			ok: false,
-			status: 'FORBIDDEN',
-			message: 'This agent is paused.',
-		})
+		expect(await rpc.startWorkflowRun({ ...VALID_OWNER, workflow: 'triage', input: 'hi' })).toEqual(
+			{
+				ok: false,
+				status: 'FORBIDDEN',
+				message: 'This agent is paused.',
+			},
+		)
 
 		loadAgentTurnMock.mockResolvedValueOnce({
 			...VALID_AGENT,
 			versionId: null,
 			versionNumber: null,
 		})
-		expect(
-			await rpc.startWorkflowRun({ ...VALID_OWNER, workflow: 'triage', input: 'hi' }),
-		).toEqual({
-			ok: false,
-			status: 'BAD_REQUEST',
-			message: 'This agent has no saved version.',
-		})
+		expect(await rpc.startWorkflowRun({ ...VALID_OWNER, workflow: 'triage', input: 'hi' })).toEqual(
+			{
+				ok: false,
+				status: 'BAD_REQUEST',
+				message: 'This agent has no saved version.',
+			},
+		)
 
 		loadAgentTurnMock.mockResolvedValueOnce(VALID_AGENT)
 		expect(
