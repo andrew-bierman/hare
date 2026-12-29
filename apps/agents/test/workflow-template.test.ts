@@ -107,6 +107,8 @@ describe('truncateText', () => {
 		expect(truncateText({ text: 'abcd', limit: 3 })).toBe('abc')
 		expect(truncateText({ text: 'ab😀', limit: 3 })).toBe('ab')
 		expect(truncateText({ text: 'a😀b', limit: 3 })).toBe('a😀')
+		expect(truncateText({ text: 'abc', limit: 0 })).toBe('')
+		expect(truncateText({ text: 'abcdef', limit: -2 })).toBe('')
 	})
 })
 
