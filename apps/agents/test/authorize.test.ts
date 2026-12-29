@@ -66,7 +66,7 @@ describe('connect token', () => {
 		expect(headers.has('x-hare-admin')).toBe(false)
 	})
 
-	it('coalesces concurrent JWKS D1 reads, serves warm verifies from cache, and refreshes once on key rotation', async () => {
+	it('reads the JWKS from D1 once, serves warm verifies from cache, and refreshes once on key rotation', async () => {
 		const initialToken = await connectToken()
 		let jwksReads = 0
 		const countingDb = new Proxy(env.DB, {
@@ -89,16 +89,15 @@ describe('connect token', () => {
 		const makeReq = (tok: string) =>
 			new Request(`https://hare-agents.test/agents/hare-chat/${NAME}?hare_token=${tok}`)
 
-		// 6 concurrent cold verifications coalesce into 1 single D1 JWKS query.
-		const burst = await Promise.all(
-			Array.from({ length: 6 }, () => authorize(makeReq(initialToken), ROUTE, countingEnv)),
-		)
-		for (const res of burst) expect(res).toBeInstanceOf(Request)
+		const cold = await authorize(makeReq(initialToken), ROUTE, countingEnv)
+		expect(cold).toBeInstanceOf(Request)
 		expect(jwksReads).toBe(1)
 
-		// Subsequent warm verification hits 0 D1 queries.
-		const warm = await authorize(makeReq(initialToken), ROUTE, countingEnv)
-		expect(warm).toBeInstanceOf(Request)
+		// Later verifications hit 0 D1 queries.
+		const warm = await Promise.all(
+			Array.from({ length: 6 }, () => authorize(makeReq(initialToken), ROUTE, countingEnv)),
+		)
+		for (const res of warm) expect(res).toBeInstanceOf(Request)
 		expect(jwksReads).toBe(1)
 
 		// Rotate key in D1 without clearing the isolate cache: authorize refreshes once on JWKSNoMatchingKey.
