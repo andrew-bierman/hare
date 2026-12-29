@@ -33,9 +33,7 @@ struct AgentWebhookSheet: View {
 			List {
 				if let loadError {
 					Section {
-						Label(loadError, systemImage: "exclamationmark.triangle")
-							.foregroundStyle(.red)
-						Button("Try Again", systemImage: "arrow.clockwise") {
+						HareInlineErrorView(loadError) {
 							Task { await load() }
 						}
 					}
@@ -123,19 +121,19 @@ struct AgentWebhookSheet: View {
 	@ViewBuilder
 	private func secretSection(_ secret: String) -> some View {
 		Section {
-			VStack(alignment: .leading, spacing: 4) {
+			VStack(alignment: .leading, spacing: HareSpacing.xs) {
 				Label("Copy your signing secret now", systemImage: "key.fill")
-					.font(.headline)
+					.font(HareTypography.headline)
 				Text("This secret is shown only once. Leaving this sheet hides it for good.")
-					.font(.caption)
+					.font(HareTypography.caption)
 					.foregroundStyle(.secondary)
 			}
-			HStack(alignment: .center, spacing: 8) {
+			HStack(alignment: .center, spacing: HareSpacing.sm) {
 				Text(secret)
-					.font(.caption.monospaced())
+					.font(HareTypography.caption.monospaced())
 					.textSelection(.enabled)
 					.accessibilityIdentifier("webhook.secret")
-				Spacer(minLength: 8)
+				Spacer(minLength: HareSpacing.sm)
 				Button(
 					copiedTarget == .secret ? "Copied" : "Copy",
 					systemImage: copiedTarget == .secret ? "checkmark" : "doc.on.doc"
@@ -143,12 +141,14 @@ struct AgentWebhookSheet: View {
 					copy(secret, as: .secret)
 				}
 				.buttonStyle(.borderless)
+				.accessibilityHint("Copies the one-time webhook signing secret to the clipboard")
 				.accessibilityIdentifier("webhook.copySecret")
 			}
 			Button("I've Saved It", systemImage: "checkmark") {
 				revealedSecret = nil
 				if copiedTarget == .secret { copiedTarget = nil }
 			}
+			.accessibilityHint("Hides the signing secret after you have stored it safely")
 			.accessibilityIdentifier("webhook.secretSaved")
 		} header: {
 			Text("Signing Secret")
@@ -163,12 +163,12 @@ struct AgentWebhookSheet: View {
 	private func configuredSections(_ webhook: AgentWebhook) -> some View {
 		Section {
 			if let url = webhook.url {
-				VStack(alignment: .leading, spacing: 4) {
+				VStack(alignment: .leading, spacing: HareSpacing.xs) {
 					Text("Endpoint URL")
-						.font(.caption)
+						.font(HareTypography.caption)
 						.foregroundStyle(.secondary)
 					Text(url)
-						.font(.caption.monospaced())
+						.font(HareTypography.caption.monospaced())
 						.textSelection(.enabled)
 						.accessibilityIdentifier("webhook.url")
 				}
@@ -179,9 +179,11 @@ struct AgentWebhookSheet: View {
 					copy(url, as: .url)
 				}
 				.buttonStyle(.borderless)
+				.accessibilityHint("Copies the webhook endpoint URL to the clipboard")
 				.accessibilityIdentifier("webhook.copyURL")
 			} else {
 				Text("Endpoint URL unavailable.")
+					.font(HareTypography.callout)
 					.foregroundStyle(.secondary)
 			}
 		} header: {
@@ -210,7 +212,7 @@ struct AgentWebhookSheet: View {
 
 		Section {
 			LabeledContent("Last delivery") {
-				HStack(spacing: 6) {
+				HStack(spacing: HareSpacing.xs) {
 					Image(systemName: deliveryStatusSymbol(webhook.lastStatus))
 						.foregroundStyle(deliveryStatusTone(webhook.lastStatus))
 					Text(deliveryStatusLabel(webhook.lastStatus))
@@ -233,11 +235,13 @@ struct AgentWebhookSheet: View {
 					confirmsRotate = true
 				}
 				.disabled(isWorking)
+				.accessibilityHint("Generates a new signing secret and invalidates the current one")
 				.accessibilityIdentifier("webhook.rotate")
 				Button("Delete Webhook", systemImage: "trash", role: .destructive) {
 					confirmsDelete = true
 				}
 				.disabled(isWorking)
+				.accessibilityHint("Deletes this webhook endpoint and its delivery history")
 				.accessibilityIdentifier("webhook.delete")
 			} footer: {
 				Text("Rotating replaces the signing secret immediately. Deleting removes the endpoint and its replay history.")
@@ -253,13 +257,14 @@ struct AgentWebhookSheet: View {
 					Task { await createOrRotate() }
 				}
 				.disabled(isWorking)
+				.accessibilityHint("Creates an inbound webhook endpoint and generates its signing secret")
 				.accessibilityIdentifier("webhook.create")
 			} else {
 				Label(
 					"Only organization owners and admins can create a webhook endpoint.",
 					systemImage: "lock"
 				)
-				.font(.subheadline)
+				.font(HareTypography.subheadline)
 				.foregroundStyle(.secondary)
 			}
 		} header: {
