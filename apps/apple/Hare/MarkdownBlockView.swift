@@ -7,7 +7,7 @@ struct MarkdownBlockView: View {
 	let text: String
 
 	var body: some View {
-		let blocks = Self.parse(text)
+		let blocks = MarkdownRenderCache.blocks(for: text, parse: Self.parse)
 		VStack(alignment: .leading, spacing: HareSpacing.sm) {
 			ForEach(blocks) { block in
 				switch block.kind {
@@ -75,10 +75,59 @@ struct MarkdownBlockView: View {
 	}
 
 	private static func inlineMarkdown(_ source: String) -> AttributedString {
-		(try? AttributedString(
-			markdown: source,
-			options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-		)) ?? AttributedString(source)
+		MarkdownRenderCache.inlineMarkdown(source) { raw in
+			(try? AttributedString(
+				markdown: raw,
+				options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+			)) ?? AttributedString(raw)
+		}
+	}
+}
+
+/// Bounded `@MainActor` caches for parsed markdown blocks and inline `AttributedString` spans
+/// so streaming updates and list/scroll re-evaluations reuse completed blocks in O(1).
+@MainActor
+private enum MarkdownRenderCache {
+	private final class BlocksBox: NSObject {
+		let blocks: [MarkdownBlock]
+		init(_ blocks: [MarkdownBlock]) { self.blocks = blocks }
+	}
+
+	private final class AttributedBox: NSObject {
+		let attributed: AttributedString
+		init(_ attributed: AttributedString) { self.attributed = attributed }
+	}
+
+	private static let blocksCache: NSCache<NSString, BlocksBox> = {
+		let cache = NSCache<NSString, BlocksBox>()
+		cache.countLimit = 256
+		return cache
+	}()
+
+	private static let inlineCache: NSCache<NSString, AttributedBox> = {
+		let cache = NSCache<NSString, AttributedBox>()
+		cache.countLimit = 1024
+		return cache
+	}()
+
+	static func blocks(for text: String, parse: (String) -> [MarkdownBlock]) -> [MarkdownBlock] {
+		let key = text as NSString
+		if let cached = blocksCache.object(forKey: key) {
+			return cached.blocks
+		}
+		let parsed = parse(text)
+		blocksCache.setObject(BlocksBox(parsed), forKey: key)
+		return parsed
+	}
+
+	static func inlineMarkdown(_ source: String, build: (String) -> AttributedString) -> AttributedString {
+		let key = source as NSString
+		if let cached = inlineCache.object(forKey: key) {
+			return cached.attributed
+		}
+		let built = build(source)
+		inlineCache.setObject(AttributedBox(built), forKey: key)
+		return built
 	}
 }
 
