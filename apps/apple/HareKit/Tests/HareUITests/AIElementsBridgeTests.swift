@@ -40,7 +40,16 @@ struct AIElementsBridgeTests {
 		}
 		_ = HareAIToolCard(part: part, inputText: "{\"query\":\"hare\"}", outputText: "{\"ok\":true}")
 		_ = HareAIReasoningDisclosure(summary: "Checked docs", isStreaming: false, elapsedSeconds: 1.2)
+		_ = HareAIReasoningDisclosure(summary: "", isStreaming: true, elapsedSeconds: nil)
 		_ = Text("Themed").hareAIElementsTheme()
+	}
+
+	@Test func hareAIElementsThemeMapsDesignTokens() {
+		let theme = HareAIElementsTheme.standard
+		#expect(theme.surface == HareColors.secondaryBackground)
+		#expect(theme.accent == HareColors.accent)
+		#expect(theme.muted == HareColors.secondaryLabel)
+		#expect(theme.glassCornerRadius == HareRadius.lg)
 	}
 }
 #endif
