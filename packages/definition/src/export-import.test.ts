@@ -179,4 +179,15 @@ describe('export/import', () => {
 		expect(importMcpProblems(def, { hareHosts: ['hare.example.com'] })).toHaveLength(1)
 		expect(importMcpProblems(def, { hareHosts: ['hare.example.com'] })[0]).toContain('bad')
 	})
+
+	it('includes async-tools in importPreviewSummary when tools.async.enabled is true', () => {
+		const off = parseDefinition(base)
+		expect(importPreviewSummary(off).tools).not.toContain('async-tools')
+
+		const on = parseDefinition({
+			...base,
+			tools: { async: { enabled: true, tools: ['web_fetch'] } },
+		})
+		expect(importPreviewSummary(on).tools).toContain('async-tools')
+	})
 })

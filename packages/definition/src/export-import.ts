@@ -244,6 +244,7 @@ export function importPreviewSummary(definition: AgentDefinition): ImportPreview
 	if (definition.tools.workspace) tools.push('workspace')
 	if (definition.tools.codeExecution) tools.push('code-execution')
 	if (definition.tools.browser) tools.push('browser')
+	if (definition.tools.async.enabled) tools.push('async-tools')
 	return {
 		name: definition.name,
 		model: {
