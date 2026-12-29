@@ -7,8 +7,15 @@ import {
 	type SkillStatus,
 } from '@hare/kit/browser'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArchiveIcon, ChevronDownIcon, PlusIcon, RotateCcwIcon, SparklesIcon } from 'lucide-react'
-import { useId, useState } from 'react'
+import {
+	ArchiveIcon,
+	ChevronDownIcon,
+	PlusIcon,
+	RotateCcwIcon,
+	SearchIcon,
+	SparklesIcon,
+} from 'lucide-react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { LoadError } from '@/components/load-error'
 import { formatLocalDate } from '@/lib/local-time'
@@ -44,11 +51,19 @@ export function AgentSkills({
 	canEdit: boolean
 }) {
 	const [filter, setFilter] = useState<SkillStatus>('active')
+	const [authorFilter, setAuthorFilter] = useState<'all' | 'agent' | 'admin'>('all')
+	const [search, setSearch] = useState('')
 	const [creating, setCreating] = useState(false)
 	const queryClient = useQueryClient()
 	const query = useQuery(agentSkillsQuery(orgId, agentId, filter))
 	const invalidate = () =>
 		queryClient.invalidateQueries({ queryKey: ['agents', orgId, agentId, 'skills'] })
+	const prefetchTab = useCallback(
+		(status: SkillStatus) => {
+			void queryClient.prefetchQuery(agentSkillsQuery(orgId, agentId, status))
+		},
+		[queryClient, orgId, agentId],
+	)
 
 	const archive = useMutation({
 		mutationFn: (slug: string) => archiveAgentSkillRequest({ orgId, agentId, slug }),
@@ -74,7 +89,23 @@ export function AgentSkills({
 		onError: (error) => toast.error(error.message),
 	})
 
-	const skills = query.data?.skills ?? []
+	const skills = useMemo(() => query.data?.skills ?? [], [query.data?.skills])
+	const filteredSkills = useMemo(() => {
+		const q = search.trim().toLowerCase()
+		return skills.filter((skill) => {
+			if (authorFilter === 'agent' && skill.authoredBy !== 'agent') return false
+			if (authorFilter === 'admin' && skill.authoredBy === 'agent') return false
+			if (!q) return true
+			return (
+				skill.command.toLowerCase().includes(q) ||
+				skill.title.toLowerCase().includes(q) ||
+				skill.description.toLowerCase().includes(q)
+			)
+		})
+	}, [skills, authorFilter, search])
+
+	const handleArchive = useCallback((slug: string) => archive.mutate(slug), [archive])
+	const handleRestore = useCallback((skill: AgentSkillDto) => restore.mutate(skill), [restore])
 
 	return (
 		<FieldSet>
@@ -90,6 +121,8 @@ export function AgentSkills({
 						type="button"
 						size="xs"
 						variant={filter === 'active' ? 'secondary' : 'ghost'}
+						onMouseEnter={() => prefetchTab('active')}
+						onFocus={() => prefetchTab('active')}
 						onClick={() => setFilter('active')}
 					>
 						Active
@@ -98,6 +131,8 @@ export function AgentSkills({
 						type="button"
 						size="xs"
 						variant={filter === 'archived' ? 'secondary' : 'ghost'}
+						onMouseEnter={() => prefetchTab('archived')}
+						onFocus={() => prefetchTab('archived')}
 						onClick={() => setFilter('archived')}
 					>
 						Archived
@@ -135,25 +170,66 @@ export function AgentSkills({
 						: 'No archived skills.'}
 				</FieldDescription>
 			) : (
-				<div className="flex flex-col gap-2">
-					{skills.map((skill) => (
-						<SkillRowCard
-							key={skill.id}
-							skill={skill}
-							canEdit={canEdit}
-							archiving={archive.isPending && archive.variables === skill.slug}
-							restoring={restore.isPending && restore.variables?.slug === skill.slug}
-							onArchive={() => archive.mutate(skill.slug)}
-							onRestore={() => restore.mutate(skill)}
-						/>
-					))}
+				<div className="flex flex-col gap-3">
+					{skills.length > 1 && (
+						<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+							<div className="relative max-w-xs flex-1">
+								<SearchIcon
+									aria-hidden="true"
+									className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+								/>
+								<Input
+									value={search}
+									onChange={(e) => setSearch(e.target.value)}
+									placeholder="Filter skills by /slug, title, or description…"
+									aria-label="Filter skills"
+									className="pl-8"
+								/>
+							</div>
+							<div
+								className="flex items-center gap-1"
+								role="group"
+								aria-label="Filter skills by author"
+							>
+								{(['all', 'agent', 'admin'] as const).map((author) => (
+									<Button
+										key={author}
+										type="button"
+										size="xs"
+										variant={authorFilter === author ? 'default' : 'outline'}
+										aria-pressed={authorFilter === author}
+										onClick={() => setAuthorFilter(author)}
+									>
+										{author === 'all' ? 'All' : author === 'agent' ? 'Agent' : 'Admin'}
+									</Button>
+								))}
+							</div>
+						</div>
+					)}
+					{filteredSkills.length === 0 ? (
+						<FieldDescription>No skills match this filter.</FieldDescription>
+					) : (
+						<div className="flex flex-col gap-2">
+							{filteredSkills.map((skill) => (
+								<SkillRowCard
+									key={skill.id}
+									skill={skill}
+									canEdit={canEdit}
+									archiving={archive.isPending && archive.variables === skill.slug}
+									restoring={restore.isPending && restore.variables?.slug === skill.slug}
+									onArchive={handleArchive}
+									onRestore={handleRestore}
+								/>
+							))}
+						</div>
+					)}
 				</div>
 			)}
 		</FieldSet>
 	)
 }
 
-function SkillRowCard({
+const SkillRowCard = memo(function SkillRowCard({
 	skill,
 	canEdit,
 	archiving,
@@ -165,8 +241,8 @@ function SkillRowCard({
 	canEdit: boolean
 	archiving: boolean
 	restoring: boolean
-	onArchive: () => void
-	onRestore: () => void
+	onArchive: (slug: string) => void
+	onRestore: (skill: AgentSkillDto) => void
 }) {
 	const [open, setOpen] = useState(false)
 	const lastUsed = skill.lastUsedAt ? formatLocalDate(new Date(skill.lastUsedAt)) : 'Never used'
@@ -192,7 +268,7 @@ function SkillRowCard({
 									size="xs"
 									variant="ghost"
 									disabled={archiving}
-									onClick={onArchive}
+									onClick={() => onArchive(skill.slug)}
 								>
 									{archiving ? <Spinner /> : <ArchiveIcon />}
 									Archive
@@ -203,7 +279,7 @@ function SkillRowCard({
 									size="xs"
 									variant="outline"
 									disabled={restoring}
-									onClick={onRestore}
+									onClick={() => onRestore(skill)}
 								>
 									{restoring ? <Spinner /> : <RotateCcwIcon />}
 									Restore
@@ -228,7 +304,7 @@ function SkillRowCard({
 			</Collapsible>
 		</Card>
 	)
-}
+})
 
 function NewSkillCard({
 	orgId,
