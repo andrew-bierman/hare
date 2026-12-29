@@ -129,7 +129,7 @@ private struct McpServerSecretSection: View {
 						.accessibilityIdentifier("mcpSecretHeaderName-\(serverName)")
 					if showsProblems, let problem = problems.headerName {
 						Text(problem)
-							.font(.caption)
+							.font(HareTypography.caption)
 							.foregroundStyle(.red)
 					}
 					SecureField(
@@ -146,19 +146,21 @@ private struct McpServerSecretSection: View {
 					.accessibilityIdentifier("mcpSecretValue-\(serverName)")
 					if showsProblems, let problem = problems.secret {
 						Text(problem)
-							.font(.caption)
+							.font(HareTypography.caption)
 							.foregroundStyle(.red)
 					}
-					HStack {
+					HStack(spacing: HareSpacing.sm) {
 						Button(configured ? "Update Secret" : "Set Secret", systemImage: "key") {
 							Task { await save() }
 						}
 						.disabled(!canSubmit)
+						.accessibilityHint("Saves the static HTTP header secret for \(serverName)")
 						if configured {
 							Button("Clear Secret", systemImage: "trash", role: .destructive) {
 								confirmsClear = true
 							}
 							.disabled(!canSubmit)
+							.accessibilityHint("Removes the stored HTTP header secret for \(serverName)")
 						}
 					}
 					.buttonStyle(.bordered)
@@ -169,15 +171,15 @@ private struct McpServerSecretSection: View {
 						systemImage: feedback.kind == .success
 							? "checkmark.circle" : "exclamationmark.triangle"
 					)
-					.font(.footnote)
+					.font(HareTypography.footnote)
 					.foregroundStyle(feedback.kind == .success ? Color.secondary : Color.red)
 					.accessibilityIdentifier("mcpSecretFeedback-\(serverName)")
 				}
 			}
 		} header: {
-			Text(serverName).font(.headline)
+			Text(serverName).font(HareTypography.headline)
 		} footer: {
-			VStack(alignment: .leading, spacing: 4) {
+			VStack(alignment: .leading, spacing: HareSpacing.xs) {
 				Text(
 					"Sent with every request to this MCP server. The stored secret is never shown again; the header name is public metadata."
 				)
@@ -207,15 +209,15 @@ private struct McpServerSecretSection: View {
 
 	@ViewBuilder
 	private var statusSummary: some View {
-		HStack(spacing: 8) {
+		HStack(spacing: HareSpacing.sm) {
 			Image(systemName: configured ? "checkmark.circle.fill" : "circle")
 				.foregroundStyle(configured ? Color.green : Color.secondary)
 			Text(configured ? "Configured" : "Not configured")
-				.font(.subheadline)
-			Spacer(minLength: 8)
+				.font(HareTypography.subheadline)
+			Spacer(minLength: HareSpacing.sm)
 			if let configuredHeaderName {
 				Text(configuredHeaderName)
-					.font(.caption.monospaced())
+					.font(HareTypography.caption.monospaced())
 					.foregroundStyle(.secondary)
 					.lineLimit(1)
 			}
