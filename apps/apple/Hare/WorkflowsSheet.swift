@@ -5,6 +5,14 @@ import SwiftUI
 /// Lists an agent's saved DAG workflows and recent runs, starts new runs, cancels active runs,
 /// and approves or rejects waiting approval steps.
 struct WorkflowsSheet: View {
+	private enum RunStatusFilter: String, CaseIterable, Identifiable {
+		case all = "All"
+		case active = "Active"
+		case completed = "Completed"
+		case failed = "Failed"
+		var id: String { rawValue }
+	}
+
 	let orgID: Org.ID
 	let agent: Agent
 	let initialWorkflows: [AgentWorkflowOption]
@@ -12,6 +20,8 @@ struct WorkflowsSheet: View {
 	@Environment(\.dismiss) private var dismiss
 	@State private var workflows: [AgentWorkflowOption] = []
 	@State private var runs: [WorkflowRunSummary] = []
+	@State private var searchQuery = ""
+	@State private var runStatusFilter: RunStatusFilter = .all
 	@State private var isLoading = false
 	@State private var loadError: String?
 	@State private var showsStartSheet = false
@@ -21,57 +31,97 @@ struct WorkflowsSheet: View {
 		runs.contains { $0.status.isActive }
 	}
 
+	private var trimmedQuery: String {
+		searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
+	private var filteredWorkflows: [AgentWorkflowOption] {
+		let query = trimmedQuery
+		guard !query.isEmpty else { return workflows }
+		return workflows.filter { workflow in
+			workflow.name.localizedStandardContains(query)
+				|| (workflow.description?.localizedStandardContains(query) ?? false)
+		}
+	}
+
+	private var filteredRuns: [WorkflowRunSummary] {
+		let query = trimmedQuery
+		return runs.filter { run in
+			switch runStatusFilter {
+			case .all:
+				break
+			case .active:
+				guard run.status.isActive else { return false }
+			case .completed:
+				guard run.status == .completed else { return false }
+			case .failed:
+				guard run.status == .failed || run.status == .cancelled else { return false }
+			}
+			guard !query.isEmpty else { return true }
+			return run.workflow.localizedStandardContains(query)
+				|| run.trigger.displayLabel.localizedStandardContains(query)
+				|| run.status.displayLabel.localizedStandardContains(query)
+				|| (run.error?.localizedStandardContains(query) ?? false)
+		}
+	}
+
 	var body: some View {
 		NavigationStack(path: $path) {
 			List {
 				if !workflows.isEmpty {
 					Section {
-						ForEach(workflows) { workflow in
-							DisclosureGroup {
-								if workflow.steps.isEmpty {
-									Text("No steps configured.")
-										.font(HareTypography.caption)
-										.foregroundStyle(.secondary)
-								} else {
-									ForEach(Array(workflow.steps.enumerated()), id: \.element.id) { index, step in
-										VStack(alignment: .leading, spacing: HareSpacing.xs) {
-											HStack(spacing: HareSpacing.xs) {
-												Text("\(index + 1). \(step.id)")
-													.font(HareTypography.subheadline.weight(.medium))
-												HareBadge(step.type, tone: .neutral)
-												Spacer(minLength: HareSpacing.xs)
-												if let next = step.next {
-													Text("→ \(next)")
+						if filteredWorkflows.isEmpty {
+							Text("No saved workflows match \"\(trimmedQuery)\".")
+								.font(HareTypography.callout)
+								.foregroundStyle(.secondary)
+						} else {
+							ForEach(filteredWorkflows) { workflow in
+								DisclosureGroup {
+									if workflow.steps.isEmpty {
+										Text("No steps configured.")
+											.font(HareTypography.caption)
+											.foregroundStyle(.secondary)
+									} else {
+										ForEach(Array(workflow.steps.enumerated()), id: \.element.id) { index, step in
+											VStack(alignment: .leading, spacing: HareSpacing.xs) {
+												HStack(spacing: HareSpacing.xs) {
+													Text("\(index + 1). \(step.id)")
+														.font(HareTypography.subheadline.weight(.medium))
+													HareBadge(step.type, tone: .neutral)
+													Spacer(minLength: HareSpacing.xs)
+													if let next = step.next {
+														Text("→ \(next)")
+															.font(HareTypography.caption)
+															.foregroundStyle(.secondary)
+													}
+												}
+												if let prompt = step.prompt {
+													Text(prompt)
 														.font(HareTypography.caption)
 														.foregroundStyle(.secondary)
+														.lineLimit(2)
 												}
 											}
-											if let prompt = step.prompt {
-												Text(prompt)
+											.padding(.vertical, HareSpacing.xxs)
+										}
+									}
+								} label: {
+									HStack(spacing: HareSpacing.sm) {
+										VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+											Text(workflow.name)
+												.font(HareTypography.body.weight(.medium))
+											if let description = workflow.description {
+												Text(description)
 													.font(HareTypography.caption)
 													.foregroundStyle(.secondary)
 													.lineLimit(2)
 											}
 										}
-										.padding(.vertical, 2)
+										Spacer(minLength: HareSpacing.sm)
+										Text(workflow.stepCount == 1 ? "1 step" : "\(workflow.stepCount) steps")
+											.font(HareTypography.caption)
+											.foregroundStyle(.secondary)
 									}
-								}
-							} label: {
-								HStack(spacing: HareSpacing.sm) {
-									VStack(alignment: .leading, spacing: 2) {
-										Text(workflow.name)
-											.font(HareTypography.body.weight(.medium))
-										if let description = workflow.description {
-											Text(description)
-												.font(HareTypography.caption)
-												.foregroundStyle(.secondary)
-												.lineLimit(2)
-										}
-									}
-									Spacer(minLength: HareSpacing.sm)
-									Text(workflow.stepCount == 1 ? "1 step" : "\(workflow.stepCount) steps")
-										.font(HareTypography.caption)
-										.foregroundStyle(.secondary)
 								}
 							}
 						}
@@ -81,9 +131,33 @@ struct WorkflowsSheet: View {
 				}
 
 				Section {
-					ForEach(runs) { run in
-						NavigationLink(value: run.runId) {
-							WorkflowRunSummaryRow(run: run)
+					if !runs.isEmpty {
+						Picker("Run Status", selection: $runStatusFilter) {
+							ForEach(RunStatusFilter.allCases) { filter in
+								Text(filter.rawValue).tag(filter)
+							}
+						}
+						.pickerStyle(.segmented)
+						.accessibilityLabel("Filter runs by status")
+					}
+					if !runs.isEmpty && filteredRuns.isEmpty {
+						VStack(alignment: .leading, spacing: HareSpacing.sm) {
+							Text("No runs match the current filter.")
+								.font(HareTypography.callout)
+								.foregroundStyle(.secondary)
+							Button("Clear Filters") {
+								searchQuery = ""
+								runStatusFilter = .all
+							}
+							.buttonStyle(.borderless)
+						}
+						.padding(.vertical, HareSpacing.xs)
+					} else {
+						ForEach(filteredRuns) { run in
+							NavigationLink(value: run.runId) {
+								WorkflowRunSummaryRow(run: run)
+									.equatable()
+							}
 						}
 					}
 				} header: {
@@ -102,6 +176,7 @@ struct WorkflowsSheet: View {
 					}
 				}
 			}
+			.searchable(text: $searchQuery, prompt: "Search workflows or runs")
 			.overlay {
 				if runs.isEmpty && workflows.isEmpty {
 					if isLoading {
@@ -154,6 +229,7 @@ struct WorkflowsSheet: View {
 					path.append(started.runId)
 				}
 			}
+			.hareSensoryFeedback(.error, trigger: loadError)
 			.task {
 				workflows = initialWorkflows
 				await load()
@@ -211,8 +287,12 @@ struct WorkflowsSheet: View {
 	}
 }
 
-private struct WorkflowRunSummaryRow: View {
+private struct WorkflowRunSummaryRow: View, Equatable {
 	let run: WorkflowRunSummary
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.run == rhs.run
+	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.xs) {
@@ -221,7 +301,7 @@ private struct WorkflowRunSummaryRow: View {
 					.font(HareTypography.body.weight(.medium))
 					.lineLimit(1)
 				Spacer(minLength: HareSpacing.sm)
-				HareBadge(run.status.displayLabel, tone: statusTone(for: run.status))
+				HareBadge(run.status.displayLabel, tone: workflowRunStatusTone(for: run.status))
 			}
 			HStack(spacing: HareSpacing.sm) {
 				Text(run.trigger.displayLabel)
@@ -238,367 +318,16 @@ private struct WorkflowRunSummaryRow: View {
 				HareInlineErrorView(error)
 			}
 		}
-		.padding(.vertical, 2)
+		.padding(.vertical, HareSpacing.xxs)
 	}
 }
 
-private struct StartWorkflowSheet: View {
-	let orgID: Org.ID
-	let agent: Agent
-	let workflows: [AgentWorkflowOption]
-	let onStarted: (WorkflowRunDetail) -> Void
-	@Environment(AppModel.self) private var app
-	@Environment(\.dismiss) private var dismiss
-	@State private var selectedWorkflow = ""
-	@State private var input = ""
-	@State private var isStarting = false
-	@State private var error: String?
-
-	private var canStart: Bool {
-		!selectedWorkflow.isEmpty && !isStarting
-	}
-
-	var body: some View {
-		NavigationStack {
-			Form {
-				Section("Workflow") {
-					Picker("Workflow", selection: $selectedWorkflow) {
-						ForEach(workflows) { workflow in
-							Text(workflow.name).tag(workflow.name)
-						}
-					}
-					if let description = workflows.first(where: { $0.name == selectedWorkflow })?.description {
-						Text(description)
-							.font(.caption)
-							.foregroundStyle(.secondary)
-					}
-				}
-				Section {
-					TextField("Input", text: $input, prompt: Text("What should this run work on?"), axis: .vertical)
-						.lineLimit(3...10)
-						.disabled(isStarting)
-				} header: {
-					Text("Input")
-				} footer: {
-					Text("Passed to the workflow's first step. Optional if the workflow needs no input.")
-				}
-				if let error {
-					Section {
-						HareInlineErrorView(error)
-					}
-				}
-			}
-			.formStyle(.grouped)
-			.navigationTitle("Run Workflow")
-			#if os(iOS)
-				.navigationBarTitleDisplayMode(.inline)
-			#endif
-			.toolbar {
-				ToolbarItem(placement: .cancellationAction) {
-					Button("Cancel", systemImage: "xmark") { dismiss() }
-						.labelStyle(.iconOnly)
-						.accessibilityLabel("Cancel")
-						.disabled(isStarting)
-				}
-				ToolbarItem(placement: .confirmationAction) {
-					Button("Start", systemImage: "play.fill") { Task { await start() } }
-						.disabled(!canStart)
-				}
-			}
-			.onAppear {
-				if selectedWorkflow.isEmpty {
-					selectedWorkflow = workflows.first?.name ?? ""
-				}
-			}
-		}
-		#if os(macOS)
-			.frame(minWidth: 420, minHeight: 320)
-		#endif
-	}
-
-	@MainActor
-	private func start() async {
-		guard canStart else { return }
-		isStarting = true
-		defer { isStarting = false }
-		do {
-			let run = try await app.client.startWorkflowRun(
-				orgId: orgID,
-				agentId: agent.id,
-				workflow: selectedWorkflow,
-				input: input,
-				idempotencyKey: UUID().uuidString)
-			onStarted(run)
-			dismiss()
-		} catch {
-			self.error = error.localizedDescription
-		}
-	}
-}
-
-private struct WorkflowRunDetailView: View {
-	let orgID: Org.ID
-	let agent: Agent
-	let runID: String
-	let onUpdated: (WorkflowRunDetail) -> Void
-	@Environment(AppModel.self) private var app
-	@State private var run: WorkflowRunDetail?
-	@State private var isLoading = false
-	@State private var loadError: String?
-	@State private var actionError: String?
-	@State private var isCancelling = false
-	@State private var decidingStepID: String?
-	@State private var approvalReasons: [String: String] = [:]
-
-	private var isActive: Bool {
-		run?.status.isActive ?? false
-	}
-
-	var body: some View {
-		Group {
-			if let run {
-				List {
-					Section("Run") {
-						LabeledContent("Status") {
-							HareBadge(run.status.displayLabel, tone: statusTone(for: run.status))
-						}
-						LabeledContent("Trigger", value: run.trigger.displayLabel)
-						LabeledContent("Started") {
-							Text(run.createdDate, style: .relative)
-						}
-						if run.costMicroUsd > 0 {
-							LabeledContent("Cost", value: Price.usd(run.costMicroUsd))
-						}
-						if !run.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-							VStack(alignment: .leading, spacing: 4) {
-								Text("Input")
-									.font(.caption)
-									.foregroundStyle(.secondary)
-								Text(run.input)
-									.font(.callout)
-									.textSelection(.enabled)
-							}
-						}
-						if let error = run.error, !error.isEmpty {
-							HareInlineErrorView(error)
-						}
-					}
-
-					Section("Steps") {
-						ForEach(run.steps) { step in
-							WorkflowStepCard(
-								step: step,
-								reason: Binding(
-									get: { approvalReasons[step.id] ?? "" },
-									set: { approvalReasons[step.id] = $0 }
-								),
-								isDeciding: decidingStepID == step.id,
-								onDecide: { approved in
-									Task { await decide(stepID: step.id, approved: approved) }
-								}
-							)
-						}
-					}
-				}
-			} else if let loadError {
-				ContentUnavailableView {
-					Label("Couldn't Load Run", systemImage: "exclamationmark.triangle")
-				} description: {
-					Text(loadError)
-				} actions: {
-					Button("Try Again", systemImage: "arrow.clockwise") { Task { await load() } }
-				}
-			} else {
-				ProgressView("Loading Run…")
-					.frame(maxWidth: .infinity, maxHeight: .infinity)
-			}
-		}
-		.navigationTitle(run?.workflow ?? "Workflow Run")
-		#if os(iOS)
-			.navigationBarTitleDisplayMode(.inline)
-		#endif
-		.toolbar {
-			ToolbarItemGroup(placement: .primaryAction) {
-				Button("Refresh", systemImage: "arrow.clockwise") {
-					Task { await load() }
-				}
-				.labelStyle(.iconOnly)
-				.accessibilityLabel("Refresh")
-				.disabled(isLoading)
-				if run?.status.isActive == true {
-					Button("Cancel Run", systemImage: "stop.circle", role: .destructive) {
-						Task { await cancel() }
-					}
-					.disabled(isCancelling)
-				}
-			}
-		}
-		.alert(
-			"Workflow Action Failed",
-			isPresented: Binding(
-				get: { actionError != nil },
-				set: { if !$0 { actionError = nil } }
-			)
-		) {
-			Button("OK", role: .cancel) {}
-		} message: {
-			Text(actionError ?? "")
-		}
-		.task(id: runID) {
-			await load()
-		}
-		.task(id: isActive) {
-			guard isActive else { return }
-			let clock = ContinuousClock()
-			while !Task.isCancelled {
-				try? await clock.sleep(for: .seconds(2))
-				guard !Task.isCancelled else { break }
-				if let updated = try? await app.client.getWorkflowRun(
-					orgId: orgID, agentId: agent.id, runId: runID)
-				{
-					run = updated
-					onUpdated(updated)
-				}
-			}
-		}
-	}
-
-	@MainActor
-	private func load() async {
-		guard !isLoading else { return }
-		isLoading = true
-		defer { isLoading = false }
-		do {
-			let fetched = try await app.client.getWorkflowRun(
-				orgId: orgID, agentId: agent.id, runId: runID)
-			run = fetched
-			onUpdated(fetched)
-			loadError = nil
-		} catch {
-			loadError = error.localizedDescription
-		}
-	}
-
-	@MainActor
-	private func cancel() async {
-		guard !isCancelling else { return }
-		isCancelling = true
-		defer { isCancelling = false }
-		do {
-			let updated = try await app.client.cancelWorkflowRun(
-				orgId: orgID, agentId: agent.id, runId: runID)
-			run = updated
-			onUpdated(updated)
-		} catch {
-			actionError = error.localizedDescription
-		}
-	}
-
-	@MainActor
-	private func decide(stepID: String, approved: Bool) async {
-		guard decidingStepID == nil else { return }
-		decidingStepID = stepID
-		defer { decidingStepID = nil }
-		do {
-			let updated = try await app.client.decideWorkflowApproval(
-				orgId: orgID,
-				agentId: agent.id,
-				runId: runID,
-				stepId: stepID,
-				approved: approved,
-				reason: approvalReasons[stepID])
-			run = updated
-			onUpdated(updated)
-		} catch {
-			actionError = error.localizedDescription
-		}
-	}
-}
-
-private struct WorkflowStepCard: View {
-	let step: WorkflowStepRun
-	@Binding var reason: String
-	let isDeciding: Bool
-	let onDecide: (Bool) -> Void
-
-	var body: some View {
-		VStack(alignment: .leading, spacing: 8) {
-			HStack(alignment: .firstTextBaseline, spacing: 8) {
-				Text(step.id)
-					.font(.body.weight(.medium))
-				Text(step.type.rawValue)
-					.font(.caption2)
-					.foregroundStyle(.secondary)
-				Spacer(minLength: 8)
-				HareBadge(step.statusLabel, tone: stepStatusTone(for: step))
-			}
-
-			if let text = step.text, !text.isEmpty {
-				Text(text)
-					.font(.callout)
-					.textSelection(.enabled)
-			}
-
-			if let output = step.output, output != .null {
-				Text(output.prettyString)
-					.font(.caption.monospaced())
-					.foregroundStyle(.secondary)
-					.textSelection(.enabled)
-			}
-
-			if let error = step.error, !error.isEmpty {
-				HareInlineErrorView(error)
-			}
-
-			if step.costMicroUsd > 0 {
-				Text("Cost: \(Price.usd(step.costMicroUsd))")
-					.font(.caption)
-					.foregroundStyle(.secondary)
-			}
-
-			if step.isAwaitingApproval {
-				VStack(alignment: .leading, spacing: 8) {
-					TextField("Optional note", text: $reason, axis: .vertical)
-						.lineLimit(1...4)
-						.textFieldStyle(.roundedBorder)
-						.disabled(isDeciding)
-					HStack(spacing: 10) {
-						Button("Approve", systemImage: "checkmark.circle.fill") {
-							onDecide(true)
-						}
-						.buttonStyle(.borderedProminent)
-						.disabled(isDeciding)
-
-						Button("Reject", systemImage: "xmark.circle", role: .destructive) {
-							onDecide(false)
-						}
-						.buttonStyle(.bordered)
-						.disabled(isDeciding)
-					}
-				}
-				.padding(.top, 4)
-			}
-		}
-		.padding(.vertical, 4)
-	}
-}
-
-private func statusTone(for status: WorkflowRunStatus) -> HareBadgeTone {
+func workflowRunStatusTone(for status: WorkflowRunStatus) -> HareBadgeTone {
 	switch status {
 	case .queued, .running: .info
 	case .waiting: .warning
 	case .completed: .success
 	case .failed: .error
 	case .cancelled: .neutral
-	}
-}
-
-private func stepStatusTone(for step: WorkflowStepRun) -> HareBadgeTone {
-	switch step.status {
-	case .pending, .skipped, .cancelled: .neutral
-	case .running: .info
-	case .waiting: .warning
-	case .completed: .success
-	case .failed: .error
 	}
 }
