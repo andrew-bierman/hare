@@ -11,7 +11,7 @@ export const MCP_REGISTRY_BASE_URL = 'https://registry.modelcontextprotocol.io/v
 const REGISTRY_TIMEOUT_MS = 5_000
 const CATALOG_CACHE_TTL_MS = 5 * 60 * 1_000
 const CATALOG_CACHE_MAX_ENTRIES = 50
-const DEFAULT_LIMIT = 24
+const DEFAULT_LIMIT = 60
 const MAX_LIMIT = 100
 
 /** Paid, sunset, or intermediary proxy hosts that should not be surfaced as direct MCP endpoints. */
@@ -46,11 +46,14 @@ export const McpCatalogEntrySchema = z.object({
 	websiteUrl: z.string().nullable(),
 	repositoryUrl: z.string().nullable(),
 	source: z.enum(['registry', 'curated']),
+	requiresAuth: z.boolean().optional(),
+	category: z.string().optional(),
 })
 export type McpCatalogEntry = z.infer<typeof McpCatalogEntrySchema>
 
 export const ListMcpCatalogQuery = z.object({
 	q: z.string().trim().max(200).optional(),
+	category: z.string().trim().max(50).optional(),
 	limit: z.coerce.number().int().min(1).max(MAX_LIMIT).optional().default(DEFAULT_LIMIT),
 })
 export type ListMcpCatalogQuery = z.infer<typeof ListMcpCatalogQuery>
@@ -299,10 +302,13 @@ export const listMcpCatalogOp = defineOperation({
 	output: ListMcpCatalogOutput,
 	run: async (ctx, input) => {
 		const query = input.q?.trim() || undefined
+		const category = input.category?.trim().toLowerCase() || undefined
 		const limit = input.limit ?? DEFAULT_LIMIT
 		const hareHosts = ctx.hareHosts ?? []
 		const curatedMatches = filterCatalogEntries(CURATED_MCP_CATALOG, query).filter(
-			(entry) => mcpUrlProblem(entry.url, { hareHosts }) === null,
+			(entry) =>
+				mcpUrlProblem(entry.url, { hareHosts }) === null &&
+				(!category || entry.category?.toLowerCase() === category),
 		)
 
 		const now = ctx.now?.() ?? Date.now()

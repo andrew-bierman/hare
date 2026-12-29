@@ -378,11 +378,13 @@ public struct McpCatalogEntry: Codable, Hashable, Sendable, Identifiable {
 	public let websiteUrl: String?
 	public let repositoryUrl: String?
 	public let source: String
+	public let requiresAuth: Bool?
+	public let category: String?
 
 	public init(
 		id: String, name: String, title: String, description: String, url: String, transport: String,
 		headers: [McpCatalogHeaderHint] = [], websiteUrl: String? = nil, repositoryUrl: String? = nil,
-		source: String = "registry"
+		source: String = "registry", requiresAuth: Bool? = nil, category: String? = nil
 	) {
 		self.id = id
 		self.name = name
@@ -394,6 +396,8 @@ public struct McpCatalogEntry: Codable, Hashable, Sendable, Identifiable {
 		self.websiteUrl = websiteUrl
 		self.repositoryUrl = repositoryUrl
 		self.source = source
+		self.requiresAuth = requiresAuth
+		self.category = category
 	}
 }
 
@@ -478,13 +482,34 @@ public struct McpServerStatus: Codable, Hashable, Sendable, Identifiable {
 	public let authUrl: String?
 	/// May hold provider text: render as plain text only.
 	public let error: String?
+	public let transport: String?
+	public let authState: String?
+	public let lastCheckedAt: String?
+	public let lastConnectedAt: String?
+	public let toolCount: Int?
+	public let tools: [String]?
+	public let recentToolsUsed: [String]?
+	public let disabled: Bool?
 
-	public init(name: String, url: String, state: State, authUrl: String? = nil, error: String? = nil) {
+	public init(
+		name: String, url: String, state: State, authUrl: String? = nil, error: String? = nil,
+		transport: String? = nil, authState: String? = nil, lastCheckedAt: String? = nil,
+		lastConnectedAt: String? = nil, toolCount: Int? = nil, tools: [String]? = nil,
+		recentToolsUsed: [String]? = nil, disabled: Bool? = nil
+	) {
 		self.name = name
 		self.url = url
 		self.state = state
 		self.authUrl = authUrl
 		self.error = error
+		self.transport = transport
+		self.authState = authState
+		self.lastCheckedAt = lastCheckedAt
+		self.lastConnectedAt = lastConnectedAt
+		self.toolCount = toolCount
+		self.tools = tools
+		self.recentToolsUsed = recentToolsUsed
+		self.disabled = disabled
 	}
 
 	/// Whether the member has to act before the agent can use this server: sign in, retry, or fix a URL.

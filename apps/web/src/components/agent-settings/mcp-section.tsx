@@ -566,8 +566,9 @@ export function McpCatalogBrowserView({
 											<ItemTitle className="flex flex-wrap items-center gap-1.5">
 												<span>{entry.title}</span>
 												<Badge variant={entry.source === 'curated' ? 'secondary' : 'outline'}>
-													{entry.source === 'curated' ? 'Curated' : 'Registry'}
+													{entry.source === 'curated' ? 'Curated' : 'Community'}
 												</Badge>
+												{entry.requiresAuth && <Badge variant="outline">Sign-in required</Badge>}
 												<Badge variant="outline">{MCP_TRANSPORT_LABELS[entry.transport]}</Badge>
 											</ItemTitle>
 											{entry.description && (

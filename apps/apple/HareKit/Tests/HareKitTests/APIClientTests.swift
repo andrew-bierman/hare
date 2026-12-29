@@ -453,7 +453,7 @@ struct McpCatalogTests {
 			#expect(query.first { $0.name == "limit" }?.value == "12")
 			return (
 				200,
-				#"{"entries":[{"id":"openmemory","name":"openmemory","title":"OpenMemory","description":"Memory MCP","url":"https://openmemory-api.abbierman101.workers.dev/mcp","transport":"streamable-http","headers":[{"name":"Authorization","description":"Bearer token","isSecret":true,"isRequired":true}],"websiteUrl":null,"repositoryUrl":null,"source":"curated"}],"degraded":false}"#
+				#"{"entries":[{"id":"openmemory","name":"openmemory","title":"OpenMemory","description":"Memory MCP","url":"https://openmemory.biermancollective.com/mcp","transport":"streamable-http","headers":[{"name":"Authorization","description":"Bearer token","isSecret":true,"isRequired":true}],"websiteUrl":null,"repositoryUrl":null,"source":"curated","requiresAuth":true,"category":"data"}],"degraded":false}"#
 			)
 		}
 		let client = APIClient(baseURL: base, store: store, transport: transport)

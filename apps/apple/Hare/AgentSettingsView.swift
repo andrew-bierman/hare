@@ -418,11 +418,18 @@ private struct McpCatalogSheet: View {
 								VStack(alignment: .leading, spacing: 4) {
 									HStack(spacing: 6) {
 										Text(entry.title).font(.headline)
-										Text(entry.source == "curated" ? "Curated" : "Registry")
+										Text(entry.source == "curated" ? "Curated" : "Community")
 											.font(.caption2)
 											.padding(.horizontal, 6)
 											.padding(.vertical, 2)
 											.background(.secondary.opacity(0.15), in: Capsule())
+										if entry.requiresAuth == true {
+											Text("Sign-in required")
+												.font(.caption2)
+												.padding(.horizontal, 6)
+												.padding(.vertical, 2)
+												.background(.secondary.opacity(0.15), in: Capsule())
+										}
 									}
 									if !entry.description.isEmpty {
 										Text(entry.description)
