@@ -36,6 +36,13 @@ UI, REST API (`/api/v1` + OpenAPI), and MCP (`/mcp`) capabilities must stay in s
 - Any operation not explicitly listed in `MCP_EXCLUDED_OPERATIONS` (`packages/core/src/oauth-clients.ts`) is automatically exposed on `/mcp`; never add REST/UI-only capability gaps without an explicit exclusion reason.
 - New operations must be sampled in `apps/web/test/mcp-output-schemas.test.ts` and verified by `apps/web/test/surface-parity.test.ts`.
 
+## Web / Native Parity (`apps/web` vs `apps/apple`)
+
+Anything a user can do on the web (`apps/web/src/routes`) should be available natively in `apps/apple` without sending them to a browser:
+- Every new web page route MUST include a corresponding native view mapping or an explicit allowlist entry with a reason in [`docs/apple-parity-allowlist.json`](docs/apple-parity-allowlist.json) in the same PR (enforced in CI by `bun run check:apple-parity`).
+- Only true web-only flows (such as privacy policy, connected-app OAuth sign-in, and watchOS companion web sign-in) belong in the permanent allowlist; temporary gaps must use `"kind": "gap"` with a tracking issue.
+- Prefer server-driven UI (`json-render` spec, as used by `AgentSettingsView`) for new settings so new settings do not require a native app release.
+
 ## Non-Interactive Shell Commands
 
 **ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.
