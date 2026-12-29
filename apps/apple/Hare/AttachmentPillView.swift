@@ -241,7 +241,9 @@ struct AttachmentPillView: View {
 					Label(label, systemImage: "photo")
 						.font(.caption)
 						.foregroundStyle(.secondary)
-						.frame(width: 180, height: 88)
+						.padding(.horizontal, 16)
+						.padding(.vertical, 28)
+						.frame(minWidth: 160, minHeight: 88)
 				} else {
 					ProgressView()
 						.frame(width: 180, height: 100)

@@ -83,16 +83,17 @@ private struct CodeBlockView: View {
 					Button {
 						Pasteboard.copy(code)
 						copied = true
-						Task {
-							try? await Task.sleep(for: .seconds(1.5))
-							copied = false
-						}
 					} label: {
 						Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
 							.font(.caption)
 					}
 					.buttonStyle(.borderless)
 					.foregroundStyle(.secondary)
+					.task(id: copied) {
+						guard copied else { return }
+						try? await ContinuousClock().sleep(for: .seconds(1.5))
+						if !Task.isCancelled { copied = false }
+					}
 				}
 			}
 			ScrollView(.horizontal, showsIndicators: false) {
