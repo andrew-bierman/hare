@@ -1,5 +1,6 @@
 import HareKit
 import HareSettingsKit
+import HareUI
 import SwiftUI
 
 /// An agent's settings, rendered from the json-render spec hare-web serves (J1) with stock SwiftUI controls,
@@ -29,6 +30,7 @@ struct AgentSettingsView: View {
 	@State private var isPaused = false
 	@State private var isPausing = false
 	@State private var pauseError: String?
+	@State private var saveSuccessCount = 0
 
 	private var canManage: Bool { app.canManageAgents }
 
@@ -52,8 +54,24 @@ struct AgentSettingsView: View {
 						}
 					}
 				} else {
-					ProgressView()
-						.frame(maxWidth: .infinity, maxHeight: .infinity)
+					Form {
+						Section {
+							ForEach(0..<4, id: \.self) { _ in
+								HareSkeletonPlaceholder {
+									VStack(alignment: .leading, spacing: HareSpacing.xs) {
+										Text("Setting Title")
+											.font(HareTypography.body)
+										Text("Secondary setting description")
+											.font(HareTypography.caption)
+									}
+								}
+							}
+						}
+					}
+					.formStyle(.grouped)
+					.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+					.frame(maxWidth: .infinity)
+					.accessibilityLabel("Loading agent settings")
 				}
 			}
 			.navigationTitle("\(agent.name) Settings")
@@ -80,7 +98,7 @@ struct AgentSettingsView: View {
 						moreMenu.fixedSize()
 						if let model, model.canEdit { saveButton(model).labelStyle(.titleOnly) }
 					}
-					.padding(12)
+					.padding(HareSpacing.md)
 					.background(.bar)
 				}
 			}
@@ -184,6 +202,8 @@ struct AgentSettingsView: View {
 			noOrg = model == nil
 			await model?.load()
 		}
+		.hareSensoryFeedback(.success, trigger: saveSuccessCount)
+		.hareSensoryFeedback(.error, trigger: showsSaveError)
 	}
 
 	private var webhookWorkflow: String? {
@@ -279,6 +299,7 @@ struct AgentSettingsView: View {
 	private func save(_ model: SpecSettingsModel) async {
 		await model.save()
 		if model.saveError == nil {
+			saveSuccessCount += 1
 			await session?.refreshMcpServers()
 		} else {
 			showsSaveError = true
@@ -295,6 +316,7 @@ private struct MemorySheet: View {
 	@State private var draft = ""
 	@State private var error: String?
 	@State private var isSaving = false
+	@State private var saveCount = 0
 
 	private var canSave: Bool {
 		enabled && text != nil && draft != text && !isSaving
@@ -318,7 +340,7 @@ private struct MemorySheet: View {
 							.frame(maxWidth: .infinity, alignment: .center)
 					}
 					if let error {
-						Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+						HareInlineErrorView(error)
 					}
 				} header: {
 					Text("Memory")
@@ -354,6 +376,7 @@ private struct MemorySheet: View {
 					self.error = error.localizedDescription
 				}
 			}
+			.hareSensoryFeedback(.success, trigger: saveCount)
 		}
 	}
 
@@ -366,6 +389,7 @@ private struct MemorySheet: View {
 			text = updated
 			draft = updated
 			error = nil
+			saveCount += 1
 		} catch {
 			self.error = error.localizedDescription
 		}
@@ -398,14 +422,22 @@ private struct McpCatalogSheet: View {
 				}
 				if let error {
 					Section {
-						Label(error, systemImage: "exclamationmark.triangle")
-							.foregroundStyle(.red)
+						HareInlineErrorView(error) {
+							Task { await loadCatalog() }
+						}
 					}
 				} else if isLoading && entries.isEmpty {
 					Section {
-						HStack {
-							ProgressView()
-							Text("Loading catalog…").foregroundStyle(.secondary)
+						ForEach(0..<4, id: \.self) { _ in
+							HareSkeletonPlaceholder {
+								VStack(alignment: .leading, spacing: HareSpacing.xs) {
+									Text("MCP Server Name")
+										.font(HareTypography.headline)
+									Text("Description of the remote MCP server")
+										.font(HareTypography.subheadline)
+								}
+								.padding(.vertical, HareSpacing.xs)
+							}
 						}
 					}
 				} else if entries.isEmpty {
@@ -414,47 +446,42 @@ private struct McpCatalogSheet: View {
 					Section {
 						ForEach(entries) { entry in
 							let added = model.configuredMcpUrls.contains(entry.url)
-							HStack(alignment: .top, spacing: 12) {
-								VStack(alignment: .leading, spacing: 4) {
-									HStack(spacing: 6) {
-										Text(entry.title).font(.headline)
-										Text(entry.source == "curated" ? "Curated" : "Community")
-											.font(.caption2)
-											.padding(.horizontal, 6)
-											.padding(.vertical, 2)
-											.background(.secondary.opacity(0.15), in: Capsule())
+							HStack(alignment: .top, spacing: HareSpacing.md) {
+								VStack(alignment: .leading, spacing: HareSpacing.xs) {
+									HStack(spacing: HareSpacing.xs) {
+										Text(entry.title).font(HareTypography.headline)
+										HareBadge(
+											entry.source == "curated" ? "Curated" : "Community",
+											tone: entry.source == "curated" ? .info : .neutral
+										)
 										if entry.requiresAuth == true {
-											Text("Sign-in required")
-												.font(.caption2)
-												.padding(.horizontal, 6)
-												.padding(.vertical, 2)
-												.background(.secondary.opacity(0.15), in: Capsule())
+											HareBadge("Sign-in required", tone: .warning)
 										}
 									}
 									if !entry.description.isEmpty {
 										Text(entry.description)
-											.font(.subheadline)
-											.foregroundStyle(.secondary)
+											.font(HareTypography.subheadline)
+											.foregroundStyle(HareColors.secondaryLabel)
 											.lineLimit(2)
 									}
 									Text(entry.url)
-										.font(.caption.monospaced())
-										.foregroundStyle(.tertiary)
+										.font(HareTypography.caption.monospaced())
+										.foregroundStyle(HareColors.tertiaryLabel)
 										.lineLimit(1)
 									if !entry.headers.isEmpty {
 										Text("Headers: \(entry.headers.map(\.name).joined(separator: ", "))")
-											.font(.caption)
-											.foregroundStyle(.secondary)
+											.font(HareTypography.caption)
+											.foregroundStyle(HareColors.secondaryLabel)
 									}
 								}
-								Spacer(minLength: 8)
+								Spacer(minLength: HareSpacing.sm)
 								Button(added ? "Added" : "Add") {
 									model.addMcpServer(entry)
 								}
 								.buttonStyle(.bordered)
 								.disabled(added || model.configuredMcpUrls.count >= 10)
 							}
-							.padding(.vertical, 4)
+							.padding(.vertical, HareSpacing.xs)
 						}
 					}
 				}
@@ -471,7 +498,8 @@ private struct McpCatalogSheet: View {
 			// Lone dismissal button in a searchable sheet: horizontal chrome costs less space than a vertical rail.
 			.duoDisablesVerticalToolbar()
 			.task(id: query) {
-				try? await Task.sleep(for: .milliseconds(250))
+				let clock = ContinuousClock()
+				try? await clock.sleep(for: .milliseconds(250))
 				guard !Task.isCancelled else { return }
 				await loadCatalog()
 			}
