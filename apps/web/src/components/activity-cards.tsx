@@ -10,7 +10,7 @@ import {
 	UnplugIcon,
 	WebhookIcon,
 } from 'lucide-react'
-import { type ReactNode, useSyncExternalStore } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { formatUtcDateTime, useHydrated } from '@/lib/local-time'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -36,50 +36,45 @@ import {
 import { toolTitle } from '@/lib/chat-view'
 
 interface Ticker {
-	now: number
-	listeners: Set<() => void>
+	listeners: Set<(now: number) => void>
 	timer: ReturnType<typeof setInterval> | null
 }
 
 const tickers = new Map<number, Ticker>()
 
-function getTicker(everyMs: number): Ticker {
+function subscribeTicker(everyMs: number, listener: (now: number) => void): () => void {
 	let ticker = tickers.get(everyMs)
 	if (!ticker) {
-		ticker = { now: Date.now(), listeners: new Set(), timer: null }
+		ticker = { listeners: new Set(), timer: null }
 		tickers.set(everyMs, ticker)
 	}
-	return ticker
+	ticker.listeners.add(listener)
+	if (ticker.timer === null) {
+		ticker.timer = setInterval(() => {
+			const now = Date.now()
+			for (const cb of ticker.listeners) cb(now)
+		}, everyMs)
+	}
+	return () => {
+		ticker.listeners.delete(listener)
+		if (ticker.listeners.size === 0 && ticker.timer !== null) {
+			clearInterval(ticker.timer)
+			ticker.timer = null
+		}
+	}
 }
 
 /**
- * Shared module-level clock (`useSyncExternalStore`) so N `Ago`/`Elapsed` rows share one timer
- * per interval instead of each mounting its own `setInterval`. Returns null until hydrated.
+ * Shared module-level clock so N `Ago`/`Elapsed` rows share one `setInterval` per interval
+ * instead of each mounting its own timer. Returns null until hydrated, so server and client agree.
  */
 function useNow(everyMs: number): number | null {
 	const hydrated = useHydrated()
-	const now = useSyncExternalStore(
-		(onStoreChange) => {
-			const ticker = getTicker(everyMs)
-			ticker.listeners.add(onStoreChange)
-			if (ticker.timer === null) {
-				ticker.now = Date.now()
-				ticker.timer = setInterval(() => {
-					ticker.now = Date.now()
-					for (const listener of ticker.listeners) listener()
-				}, everyMs)
-			}
-			return () => {
-				ticker.listeners.delete(onStoreChange)
-				if (ticker.listeners.size === 0 && ticker.timer !== null) {
-					clearInterval(ticker.timer)
-					ticker.timer = null
-				}
-			}
-		},
-		() => getTicker(everyMs).now,
-		() => 0,
-	)
+	const [now, setNow] = useState<number | null>(null)
+	useEffect(() => {
+		setNow(Date.now())
+		return subscribeTicker(everyMs, setNow)
+	}, [everyMs])
 	return hydrated ? now : null
 }
 
