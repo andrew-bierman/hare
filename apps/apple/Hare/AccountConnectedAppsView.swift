@@ -67,6 +67,8 @@ struct AccountConnectedAppsView: View {
 				Button("Refresh", systemImage: "arrow.clockwise") {
 					Task { await load() }
 				}
+				.labelStyle(.iconOnly)
+				.accessibilityLabel("Refresh")
 				.disabled(isLoading)
 				.accessibilityIdentifier("connectedAppsRefreshButton")
 			}
@@ -242,11 +244,13 @@ struct JoinInviteSheet: View {
 						onDismiss()
 						dismiss()
 					}
+					.labelStyle(.iconOnly)
+					.accessibilityLabel("Cancel")
 					.disabled(isAccepting)
 					.accessibilityIdentifier("joinInviteCancelButton")
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button("Join", systemImage: "checkmark") {
+					Button("Join") {
 						Task { await accept() }
 					}
 					.disabled(resolvedInvitationID == nil || isAccepting)

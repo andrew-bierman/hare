@@ -109,9 +109,11 @@ struct NotificationPreferencesSheet: View {
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button("Done", systemImage: "xmark") { dismiss() }
+						.labelStyle(.iconOnly)
+						.accessibilityLabel("Done")
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button("Save", systemImage: "checkmark") {
+					Button("Save") {
 						Task { await save() }
 					}
 					.disabled(!hasChanges || isSaving || isLoading)

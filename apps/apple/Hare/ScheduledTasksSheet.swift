@@ -39,6 +39,8 @@ struct ScheduledTasksSheet: View {
 				.toolbar {
 					ToolbarItem(placement: .cancellationAction) {
 						Button("Done", systemImage: "xmark") { dismiss() }
+							.labelStyle(.iconOnly)
+							.accessibilityLabel("Done")
 					}
 					if canEdit && enabled {
 						PinnedTrailingToolbarItem {
@@ -536,10 +538,12 @@ private struct ScheduledTaskEditorSheet: View {
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button("Cancel", systemImage: "xmark") { dismiss() }
+						.labelStyle(.iconOnly)
+						.accessibilityLabel("Cancel")
 						.disabled(isSaving)
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button("Save", systemImage: "checkmark") { Task { await save() } }
+					Button("Save") { Task { await save() } }
 						.disabled(!canSave)
 				}
 			}
