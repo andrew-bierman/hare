@@ -509,4 +509,24 @@ struct ScheduledTasksTests {
 			try await session.deleteScheduledTask(id: "s1")
 		}
 	}
+
+	@Test func scheduledTaskRunDatesConvertEpochMillisecondsAndNil() throws {
+		let withDates = try ChatSession.decode(
+			ScheduledTask.self,
+			from: row(
+				id: "s_dates",
+				nextRunAt: .number(1_700_000_000_000),
+				lastRunAt: .number(1_699_000_000_000)
+			)
+		)
+		#expect(withDates.nextRunDate == Date(timeIntervalSince1970: 1_700_000_000))
+		#expect(withDates.lastRunDate == Date(timeIntervalSince1970: 1_699_000_000))
+
+		let withoutDates = try ChatSession.decode(
+			ScheduledTask.self,
+			from: row(id: "s_nil", nextRunAt: .null, lastRunAt: .null)
+		)
+		#expect(withoutDates.nextRunDate == nil)
+		#expect(withoutDates.lastRunDate == nil)
+	}
 }
