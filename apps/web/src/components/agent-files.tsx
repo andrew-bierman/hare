@@ -240,7 +240,7 @@ function AgentFilePreviewDialog({
 								: undefined
 					}
 					searchQuery={searchQuery}
-					copied={copied}
+					copied={copied === true}
 					onSearchQueryChange={setSearchQuery}
 					onCopyContent={handleCopyContent}
 					onRetry={() => void textQuery.refetch()}
