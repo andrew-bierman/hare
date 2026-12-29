@@ -1,0 +1,241 @@
+import HareKit
+import HareUI
+import SwiftUI
+
+/// Creates a scheduled task or edits an existing one. The workflow choice only sends `workflow` when
+/// it differs from the saved task, and sends an explicit null to return to a chat turn.
+struct ScheduledTaskEditorSheet: View {
+	let session: ChatSession?
+	let existing: ScheduledTask?
+	let workflows: [String]
+	let defaultTimezone: String
+	let maxPerAgent: Int
+	let minIntervalMinutes: Int
+	let onSaved: () -> Void
+
+	@Environment(\.dismiss) private var dismiss
+	@State private var name: String
+	@State private var prompt: String
+	@State private var schedule: String
+	@State private var timezone: String
+	@State private var workflow: ScheduledTaskRunTarget
+	@State private var isSaving = false
+	@State private var saveError: String?
+	@State private var showsSaveError = false
+
+	init(
+		session: ChatSession?,
+		task: ScheduledTask?,
+		workflows: [String],
+		defaultTimezone: String,
+		maxPerAgent: Int,
+		minIntervalMinutes: Int,
+		onSaved: @escaping () -> Void
+	) {
+		self.session = session
+		existing = task
+		self.workflows = workflows
+		self.defaultTimezone = defaultTimezone
+		self.maxPerAgent = maxPerAgent
+		self.minIntervalMinutes = minIntervalMinutes
+		self.onSaved = onSaved
+		_name = State(initialValue: task?.name ?? "")
+		_prompt = State(initialValue: task?.prompt ?? "")
+		_schedule = State(initialValue: task?.schedule ?? "")
+		_timezone = State(initialValue: task?.timezone ?? defaultTimezone)
+		_workflow = State(initialValue: task?.runTarget ?? .chat)
+	}
+
+	private var trimmedName: String {
+		name.trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
+	private var trimmedPrompt: String {
+		prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
+	private var trimmedSchedule: String {
+		schedule.trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
+	private var trimmedTimezone: String {
+		timezone.trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
+	private var nameTooLong: Bool { trimmedName.count > 80 }
+	private var promptTooLong: Bool { trimmedPrompt.count > 2000 }
+
+	private var canSave: Bool {
+		!isSaving
+			&& !trimmedName.isEmpty && !nameTooLong
+			&& !trimmedPrompt.isEmpty && !promptTooLong
+			&& !trimmedSchedule.isEmpty
+	}
+
+	private var promptTitle: String {
+		workflow == .chat ? "Prompt" : "Workflow input"
+	}
+
+	private var promptPlaceholder: String {
+		workflow == .chat
+			? "What should the agent do when this fires?"
+			: "What should the workflow start with?"
+	}
+
+	/// The agent's saved workflows, plus a task's saved workflow if the agent no longer has it.
+	private var workflowChoices: [String] {
+		var choices = workflows
+		if case .workflow(let saved) = workflow, !choices.contains(saved) {
+			choices.append(saved)
+		}
+		return choices
+	}
+
+	var body: some View {
+		NavigationStack {
+			Form {
+				Section {
+					TextField("Name", text: $name, prompt: Text("Morning brief"))
+						.disabled(isSaving)
+						.accessibilityIdentifier("scheduleName")
+				} header: {
+					Text("Name")
+				} footer: {
+					if nameTooLong {
+						Text("Use at most 80 characters.")
+							.foregroundStyle(.red)
+					}
+				}
+				Section {
+					if !workflowChoices.isEmpty {
+						Picker("Runs", selection: $workflow) {
+							Text("Chat reply").tag(ScheduledTaskRunTarget.chat)
+							ForEach(workflowChoices, id: \.self) { workflowName in
+								Text(workflowName).tag(ScheduledTaskRunTarget.workflow(workflowName))
+							}
+						}
+						.disabled(isSaving)
+						.accessibilityIdentifier("scheduleWorkflow")
+					}
+					TextField(
+						promptTitle,
+						text: $prompt,
+						prompt: Text(promptPlaceholder),
+						axis: .vertical
+					)
+					.lineLimit(3...8)
+					.disabled(isSaving)
+					.accessibilityIdentifier("schedulePrompt")
+				} header: {
+					Text("Run")
+				} footer: {
+					if promptTooLong {
+						Text("Use at most 2000 characters.")
+							.foregroundStyle(.red)
+					}
+				}
+				Section {
+					TextField("Schedule", text: $schedule, prompt: Text("every day at 09:00"))
+						.autocorrectionDisabled()
+						#if os(iOS)
+							.textInputAutocapitalization(.never)
+						#endif
+						.disabled(isSaving)
+						.accessibilityIdentifier("scheduleExpression")
+				} header: {
+					Text("Schedule")
+				} footer: {
+					Text(
+						"Supports \"every 15 minutes\", \"every 2 hours\", \"every day at 09:00\", \"every weekday at 09:00\", or \"every week on mon,thu at 18:30\". Minimum interval: \(minIntervalMinutes) minutes. At most \(maxPerAgent) schedules per agent."
+					)
+				}
+				Section {
+					TextField("Timezone", text: $timezone, prompt: Text(defaultTimezone))
+						.autocorrectionDisabled()
+						#if os(iOS)
+							.textInputAutocapitalization(.never)
+						#endif
+						.disabled(isSaving)
+						.accessibilityIdentifier("scheduleTimezone")
+				} header: {
+					Text("Timezone")
+				} footer: {
+					Text("Leave blank to use the agent's timezone (\(defaultTimezone)).")
+				}
+			}
+			.formStyle(.grouped)
+			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+			.frame(maxWidth: .infinity)
+			.navigationTitle(existing == nil ? "New Schedule" : "Edit Schedule")
+			#if os(iOS)
+				.navigationBarTitleDisplayMode(.inline)
+			#endif
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) {
+					Button("Cancel", systemImage: "xmark") { dismiss() }
+						.labelStyle(.iconOnly)
+						.accessibilityLabel("Cancel")
+						.disabled(isSaving)
+				}
+				ToolbarItem(placement: .confirmationAction) {
+					Button("Save") { Task { await save() } }
+						.disabled(!canSave)
+				}
+			}
+			.interactiveDismissDisabled(isSaving)
+			.alert("Couldn't Save Schedule", isPresented: $showsSaveError) {
+				Button("OK", role: .cancel) {}
+			} message: {
+				Text(saveError ?? "")
+			}
+			.hareSensoryFeedback(.error, trigger: showsSaveError)
+		}
+		#if os(macOS)
+			.frame(minWidth: 460, minHeight: 460)
+		#endif
+	}
+
+	@MainActor
+	private func save() async {
+		guard canSave else { return }
+		guard let session else {
+			saveError = "Not connected to the agent."
+			showsSaveError = true
+			return
+		}
+		isSaving = true
+		defer { isSaving = false }
+		let timezoneInput = trimmedTimezone.isEmpty ? nil : trimmedTimezone
+		do {
+			if let existing {
+				let change = UpdateScheduledTaskInput.workflowChange(
+					chosen: workflow,
+					saved: existing.workflow
+				)
+				let input = UpdateScheduledTaskInput(
+					id: existing.id,
+					name: trimmedName,
+					prompt: trimmedPrompt,
+					schedule: trimmedSchedule,
+					timezone: timezoneInput,
+					workflow: change
+				)
+				_ = try await session.updateScheduledTask(input)
+			} else {
+				let input = CreateScheduledTaskInput(
+					name: trimmedName,
+					prompt: trimmedPrompt,
+					schedule: trimmedSchedule,
+					timezone: timezoneInput,
+					workflow: workflow.workflowName
+				)
+				_ = try await session.createScheduledTask(input)
+			}
+			onSaved()
+			dismiss()
+		} catch {
+			saveError = error.localizedDescription
+			showsSaveError = true
+		}
+	}
+}
