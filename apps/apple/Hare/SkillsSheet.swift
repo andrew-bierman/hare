@@ -26,6 +26,7 @@ struct SkillsSheet: View {
 							SkillRow(skill: skill)
 						}
 						.buttonStyle(.plain)
+						.accessibilityHint(canEdit ? "Opens skill editor for \(skill.command)." : "Views \(skill.command).")
 						.swipeActions(edge: .trailing) {
 							if canEdit {
 								Button("Delete", systemImage: "trash", role: .destructive) {
@@ -170,20 +171,21 @@ private struct SkillRow: View {
 	let skill: AgentSkill
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 4) {
-			HStack(spacing: 6) {
+		VStack(alignment: .leading, spacing: HareSpacing.xs) {
+			HStack(spacing: HareSpacing.xs) {
 				Text(skill.command)
-					.font(.headline.monospaced())
+					.font(HareTypography.headline.monospaced())
 				Spacer()
-				Text(skill.authoredBy == .agent ? "Agent-authored" : "Admin-authored")
-					.font(.caption2.weight(.medium))
-					.foregroundStyle(.secondary)
+				HareBadge(
+					skill.authoredBy == .agent ? "Agent-authored" : "Admin-authored",
+					tone: skill.authoredBy == .agent ? .info : .neutral
+				)
 			}
 			Text(skill.title)
-				.font(.subheadline.weight(.medium))
+				.font(HareTypography.subheadline.weight(.medium))
 			if !skill.description.isEmpty {
 				Text(skill.description)
-					.font(.caption)
+					.font(HareTypography.caption)
 					.foregroundStyle(.secondary)
 					.lineLimit(2)
 			}
