@@ -5,6 +5,7 @@ import fixture from '../../kit/test/fixtures/workers-ai-models.json'
 import {
 	agentTemplates,
 	assistantTemplate,
+	coderTemplate,
 	geminiDocsTemplate,
 	getTemplate,
 	hareGuideTemplate,
@@ -51,6 +52,7 @@ describe('template registry', () => {
 		expect(getTemplate('mcp-connector')).toBe(mcpConnectorTemplate)
 		expect(getTemplate('gemini-docs')).toBe(geminiDocsTemplate)
 		expect(getTemplate('voice-assistant')).toBe(voiceAssistantTemplate)
+		expect(getTemplate('coder')).toBe(coderTemplate)
 		expect(getTemplate('worker')).toBe(workerTemplate)
 		expect(getTemplate('does-not-exist')).toBeUndefined()
 	})
@@ -285,6 +287,26 @@ describe('template registry', () => {
 		expect(() => resolve(voiceAssistantTemplate, { voice: { enabled: false } })).toThrow(
 			LockedOverrideError,
 		)
+	})
+
+	it('ships coder with sandboxed code and files that ask first', () => {
+		expect(templateKindOf(coderTemplate)).toBe('agent')
+		const coder = resolve(coderTemplate)
+		expect(coder.tools).toMatchObject({
+			codeExecution: true,
+			workspace: true,
+			browser: false,
+			webSearch: false,
+			webFetch: false,
+			reminders: false,
+			approval: { codeExecution: 'ask', workspace: 'ask' },
+		})
+
+		expect(offeredTemplates()).toContain(coderTemplate)
+		const noCode = offeredTemplates(liveCapabilities({ code: false }))
+		expect(noCode).not.toContain(coderTemplate)
+		expect(noCode).toContain(notesTemplate)
+		expect(offeredTemplates(liveCapabilities({ workspace: false }))).not.toContain(coderTemplate)
 	})
 
 	it('ships gemini-docs with the Gemini API docs MCP server connected', () => {
