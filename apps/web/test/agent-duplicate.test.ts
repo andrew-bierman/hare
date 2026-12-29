@@ -42,7 +42,7 @@ import { useDuplicateAgent } from '../src/lib/agent-duplicate'
 
 let client: RecordingApiClient
 
-function options() {
+function useOptions() {
 	useDuplicateAgent({ orgId: 'org-1', agentId: 'agent-1' })
 	if (!state.options) throw new Error('Mutation was not configured')
 	return state.options
@@ -62,7 +62,7 @@ describe('useDuplicateAgent', () => {
 	it('posts to the duplicate endpoint and returns the new id', async () => {
 		client.respond(() => ({ data: { id: 'agent-2' }, error: null, status: 200 }))
 
-		await expect(options().mutationFn()).resolves.toEqual({ id: 'agent-2' })
+		await expect(useOptions().mutationFn()).resolves.toEqual({ id: 'agent-2' })
 		expect(client.calls).toEqual([
 			{
 				path: ['v1', 'orgs', { orgId: 'org-1' }, 'agents', { agentId: 'agent-1' }, 'duplicate'],
@@ -77,11 +77,11 @@ describe('useDuplicateAgent', () => {
 			data: null,
 			error: { value: { message: 'Your role cannot do this.' } },
 		}))
-		await expect(options().mutationFn()).rejects.toThrow('Your role cannot do this.')
+		await expect(useOptions().mutationFn()).rejects.toThrow('Your role cannot do this.')
 	})
 
 	it('refreshes the agent list, then opens the copy', async () => {
-		await options().onSuccess({ id: 'agent-2' })
+		await useOptions().onSuccess({ id: 'agent-2' })
 
 		expect(state.queryClient.invalidateQueries).toHaveBeenCalledWith({
 			queryKey: ['agents', 'org-1'],
@@ -94,7 +94,7 @@ describe('useDuplicateAgent', () => {
 	})
 
 	it('shows the failure message in a toast', () => {
-		options().onError(new Error('Agent not found.'))
+		useOptions().onError(new Error('Agent not found.'))
 		expect(state.toast.error).toHaveBeenCalledWith('Agent not found.')
 		expect(state.navigate).not.toHaveBeenCalled()
 	})

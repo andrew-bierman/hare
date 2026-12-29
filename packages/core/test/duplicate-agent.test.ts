@@ -92,7 +92,7 @@ async function duplicate(options: {
 			body: JSON.stringify(body),
 		}),
 	)
-	return { status: res.status, body: await res.json<{ id: string }>() }
+	return { status: res.status, body: (await res.json()) as { id: string } }
 }
 
 async function stored(agentId: string) {
