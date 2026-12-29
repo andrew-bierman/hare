@@ -12,8 +12,37 @@ export interface PushDeliveryResult {
 }
 
 /**
+ * How many subscriptions are contacted at once. A push service answers in hundreds of milliseconds, so
+ * contacting them one after another makes the last device wait for every earlier one; a member rarely
+ * has more subscriptions than this, and the cap keeps a large account from flooding the push services.
+ */
+const MAX_CONCURRENT_DELIVERIES = 8
+
+/** Runs `task` over `items` with at most `limit` of them in flight. `task` must not reject. */
+async function runWithConcurrency<T>(
+	items: readonly T[],
+	limit: number,
+	task: (item: T) => Promise<void>,
+): Promise<void> {
+	const queue = [...items]
+	const worker = async () => {
+		for (;;) {
+			const item = queue.shift()
+			if (item === undefined) return
+			await task(item)
+		}
+	}
+	const workers = Math.min(Math.max(limit, 1), queue.length)
+	await Promise.all(Array.from({ length: workers }, worker))
+}
+
+/**
  * Sends a Web Push notification to every enabled subscription owned by `userId`.
  * Expired endpoints (HTTP 404 or 410 from the push service) are pruned from D1 immediately.
+ *
+ * The subscriptions are contacted concurrently, and the work that does not depend on the subscriber
+ * (the payload, and the VAPID token, which is bound to the push service origin rather than to the
+ * endpoint) is done once and shared.
  */
 export async function deliverPushNotification(options: {
 	db: Db
@@ -33,31 +62,52 @@ export async function deliverPushNotification(options: {
 		.where(and(eq(pushSubscriptions.userId, options.userId), eq(pushSubscriptions.enabled, true)))
 	if (rows.length === 0) return { delivered: 0, pruned: 0 }
 	const send = options.fetch ?? fetch
+	// The payload only depends on whether the subscriber asked for a preview, so it is built once per flag.
+	const payloads = new Map<boolean, string>()
+	const payloadFor = (preview: boolean): string => {
+		const cached = payloads.get(preview)
+		if (cached !== undefined) return cached
+		const payload = buildPushPayload({
+			title: options.title,
+			previewText: options.previewText,
+			previewEnabled: preview,
+			url: options.url,
+		})
+		payloads.set(preview, payload)
+		return payload
+	}
+	// A VAPID token is valid for the push service origin it names, so every subscription on that origin
+	// shares one signature instead of signing the same token again for each device.
+	const tokens = new Map<string, Promise<string>>()
+	const tokenFor = (audience: string): Promise<string> => {
+		const cached = tokens.get(audience)
+		if (cached) return cached
+		const pending = signVapidJwt({
+			publicKeyB64: options.vapidPublicKey,
+			privateKeyB64: options.vapidPrivateKey,
+			audience,
+			subject: options.vapidSubject,
+		})
+		tokens.set(audience, pending)
+		// A failed signature is not kept: the next delivery to that origin tries again.
+		void pending.catch(() => {
+			if (tokens.get(audience) === pending) tokens.delete(audience)
+		})
+		return pending
+	}
+
 	let delivered = 0
 	let pruned = 0
-	for (const row of rows) {
-		if (options.allowEndpoint && !options.allowEndpoint(row.endpoint)) {
-			continue
-		}
+	const deliver = async (row: (typeof rows)[number]) => {
 		try {
-			const payload = buildPushPayload({
-				title: options.title,
-				previewText: options.previewText,
-				previewEnabled: row.preview,
-				url: options.url,
-			})
+			const payload = payloadFor(row.preview)
 			const { body, headers } = await encryptPushPayload({
 				p256dh: row.p256dh,
 				auth: row.auth,
 				payload,
 			})
 			const audience = new URL(row.endpoint).origin
-			const jwt = await signVapidJwt({
-				publicKeyB64: options.vapidPublicKey,
-				privateKeyB64: options.vapidPrivateKey,
-				audience,
-				subject: options.vapidSubject,
-			})
+			const jwt = await tokenFor(audience)
 			const response = await send(row.endpoint, {
 				method: 'POST',
 				headers: {
@@ -77,6 +127,10 @@ export async function deliverPushNotification(options: {
 			console.warn(`Web Push delivery failed for subscription ${row.id}`, error)
 		}
 	}
+	const targets = rows.filter(
+		(row) => !options.allowEndpoint || options.allowEndpoint(row.endpoint),
+	)
+	await runWithConcurrency(targets, MAX_CONCURRENT_DELIVERIES, deliver)
 	return { delivered, pruned }
 }
 
