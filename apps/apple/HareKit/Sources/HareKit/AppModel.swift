@@ -43,6 +43,27 @@ public final class AppModel {
 	public static let activityDays = 7
 	public static let activityPollInterval: Duration = .seconds(10)
 
+	/// Polls live activity with exponential backoff on consecutive failures while the task stays active.
+	public func pollLiveActivity(
+		baseInterval: Duration = AppModel.activityPollInterval,
+		maxInterval: Duration = .seconds(60)
+	) async {
+		var delay = baseInterval
+		while !Task.isCancelled {
+			do {
+				try await Task.sleep(for: delay)
+			} catch {
+				return
+			}
+			await loadActivity()
+			if activityFailure == nil {
+				delay = baseInterval
+			} else {
+				delay = min(delay * 2, maxInterval)
+			}
+		}
+	}
+
 	/// Something loaded for one org, so it is never shown for another.
 	private struct Loaded<Value> {
 		let orgID: Org.ID?

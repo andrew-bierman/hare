@@ -63,15 +63,18 @@ public struct HareSkeletonPlaceholder<Content: View>: View {
 public struct HareInlineErrorView: View {
 	private let message: String
 	private let retryTitle: String
+	private let retryAccessibilityIdentifier: String?
 	private let onRetry: (() -> Void)?
 
 	public init(
 		_ message: String,
 		retryTitle: String = "Try Again",
+		retryAccessibilityIdentifier: String? = nil,
 		onRetry: (() -> Void)? = nil
 	) {
 		self.message = message
 		self.retryTitle = retryTitle
+		self.retryAccessibilityIdentifier = retryAccessibilityIdentifier
 		self.onRetry = onRetry
 	}
 
@@ -85,9 +88,16 @@ public struct HareInlineErrorView: View {
 				.foregroundStyle(HareColors.label)
 				.frame(maxWidth: .infinity, alignment: .leading)
 			if let onRetry {
-				Button(retryTitle, action: onRetry)
-					.font(HareTypography.caption.weight(.semibold))
-					.buttonStyle(.bordered)
+				if let retryAccessibilityIdentifier {
+					Button(retryTitle, action: onRetry)
+						.font(HareTypography.caption.weight(.semibold))
+						.buttonStyle(.bordered)
+						.accessibilityIdentifier(retryAccessibilityIdentifier)
+				} else {
+					Button(retryTitle, action: onRetry)
+						.font(HareTypography.caption.weight(.semibold))
+						.buttonStyle(.bordered)
+				}
 			}
 		}
 		.padding(HareSpacing.md)
