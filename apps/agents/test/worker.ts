@@ -1,7 +1,7 @@
 // The test Worker: the production entry with HareChat's models and AI binding swapped for stubs
 // (Tern `test/worker.ts` pattern). Tests and agents share one isolate, so module state is visible to both.
 import { base64UrlEncode, type SubrequestBudgetOptions } from '@hare/kit'
-import type { BrowserEngine } from '@hare/definition'
+import { type BrowserEngine, PROVIDER_DEFAULT } from '@hare/definition'
 import type { ThinkSession } from '@cloudflare/think'
 import type { Connection } from 'agents'
 import { type Transcriber, WorkersAINova3STT } from 'agents/voice'
@@ -12,6 +12,7 @@ import { GeminiLiveSTT } from '../src/google-live'
 import { FakeGptLiveServer } from './gptlive-fake-server'
 import { UtteranceSTT } from '../src/speech'
 import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
+import { creditsReasoningEffort } from '../src/hare-chat-model-helpers'
 import {
 	BIG_INPUT_WORD,
 	BIG_JSON_WORD,
@@ -66,6 +67,9 @@ const summaryStub = { delayMs: 0, msPerTargetToken: 0, fail: false }
 
 /** Every compaction summary call, by agent instance: the output size its prompt asked for. */
 const summaryTargets = new Map<string, number[]>()
+
+/** Every compaction summary call, by agent instance: the reasoning effort option its model was created with. */
+const summaryEfforts = new Map<string, Array<ReturnType<typeof creditsReasoningEffort>>>()
 
 /** The AI Gateway log id the stub models report, set per test through the stub agent. */
 const gatewayLogStub = { logId: '' }
@@ -215,6 +219,7 @@ function stubModel(
 	spec: ModelSpec,
 	instanceName: string,
 	legId: string,
+	reasoningEffort: ReturnType<typeof creditsReasoningEffort>,
 ): Exclude<LanguageModel, string> {
 	const isFallback = legId !== spec.id
 	const finishMetadata = () => ({
@@ -233,6 +238,10 @@ function stubModel(
 			recordProviderOptions(instanceName, 'generate', legId, options?.providerOptions)
 			recordSampling({ instanceName, call: 'generate', modelId: legId, settings: { ...options } })
 			stubCalls.summaries++
+			summaryEfforts.set(instanceName, [
+				...(summaryEfforts.get(instanceName) ?? []),
+				reasoningEffort,
+			])
 			const target = Number(/Target ~(\d+) tokens/.exec(JSON.stringify(options.prompt))?.[1] ?? 0)
 			if (target) {
 				summaryTargets.set(instanceName, [...(summaryTargets.get(instanceName) ?? []), target])
@@ -688,6 +697,11 @@ export class HareChat extends ProductionHareChat {
 		return [...(summaryTargets.get(this.name) ?? [])]
 	}
 
+	/** The reasoning effort each compaction summary call's model was given, oldest first. */
+	summaryEffortsForTest() {
+		return [...(summaryEfforts.get(this.name) ?? [])]
+	}
+
 	/** Every stub stream call this instance made, with the tool choice passed to the provider. */
 	streamRequestsForTest(): StreamRequest[] {
 		return [...(streamRequests.get(this.name) ?? [])]
@@ -849,8 +863,10 @@ export class HareChat extends ProductionHareChat {
 
 	protected override createModel(spec: ModelSpec, id: string): Exclude<LanguageModel, string> {
 		if (this.#production) return super.createModel(spec, id)
+		// Same option the production credits leg is created with, recorded as the provider receives it.
+		const reasoningEffort = creditsReasoningEffort(spec.efforts[id] ?? PROVIDER_DEFAULT)
 		return wrapLanguageModel({
-			model: stubModel(spec, this.name, id),
+			model: stubModel(spec, this.name, id, reasoningEffort),
 			middleware: defaultSettingsMiddleware({ settings: {} }),
 		})
 	}

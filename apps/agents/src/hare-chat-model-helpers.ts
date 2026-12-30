@@ -3,11 +3,21 @@ import {
 	type ModelProviderOptions,
 	type ModelSampling,
 	modelProviderOf,
+	PROVIDER_DEFAULT,
 } from '@hare/definition'
 import type { wrapLanguageModel } from 'ai'
 import type { OwnKeyLeg } from './byok'
 import type { GatewayMetadata } from './gateway'
 import { AgentUnavailableError, SpendRefusedError } from './hare-chat-errors'
+
+/**
+ * The `reasoningEffort` option a credits leg is created with: null turns reasoning off, and undefined
+ * omits the option so the provider uses its own default.
+ */
+export function creditsReasoningEffort(effort: EffortSetting): EffortSetting | null | undefined {
+	if (effort === PROVIDER_DEFAULT) return undefined
+	return effort === 'none' ? null : effort
+}
 
 /** One model call's routing: the model, its fallback, the effort each is sent, and the gateway metadata. */
 export interface ModelSpec {

@@ -224,7 +224,7 @@
 				"type": "Picker",
 				"props": {
 					"label": "Fallback model",
-					"hint": "Answers when the chat model fails or times out, and writes compaction summaries. Reasoning effort sent: Low. A chat model on your own key (BYOK) falls back only to a model that is also on your own key, never to Hare credits.",
+					"hint": "Answers when the chat model fails or times out, and writes compaction summaries. Reasoning effort sent: Low. Compaction summary effort: Low. A chat model on your own key (BYOK) falls back only to a model that is also on your own key, never to Hare credits.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/model/fallbackId"

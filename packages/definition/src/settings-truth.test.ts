@@ -27,8 +27,36 @@ describe('the settings spec tells the truth', () => {
 	it('states the reasoning effort the fallback leg is sent', () => {
 		const hint = spec().elements['model.fallbackId']?.props.hint as string
 		expect(hint).toContain('Reasoning effort sent: Low.')
+		expect(hint).toContain('Compaction summary effort: Low.')
 		expect(hint).toContain('falls back only to a model that is also on your own key')
 		expect(hint).not.toContain('no fallback leg runs')
+	})
+
+	it('states that a compaction summary runs with reasoning off where the fallback allows it', () => {
+		const definition = parseDefinition({
+			name: 'A',
+			model: { id: DEFAULT_CHAT_MODEL_ID, fallbackId: '@cf/test/thinker' },
+			instructions: 'Be helpful.',
+		})
+		const catalog = {
+			...fakeCatalog,
+			chat: [
+				...fakeCatalog.chat,
+				{
+					...fakeCatalog.chat[1]!,
+					id: '@cf/test/thinker',
+					efforts: ['none', 'low', 'high'],
+				},
+			],
+		}
+		const hint = buildSettingsSpec({
+			definition,
+			canEdit: true,
+			sent,
+			catalog,
+			orgTimezone: 'UTC',
+		}).elements['model.fallbackId']?.props.hint as string
+		expect(hint).toContain('Compaction summary effort: Off.')
 	})
 
 	it('says when the fallback model is the chat model, so no fallback leg runs', () => {

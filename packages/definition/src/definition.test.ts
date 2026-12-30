@@ -20,6 +20,7 @@ import {
 	MCP_TRANSPORT_TYPES,
 	parseDefinition,
 	resolve,
+	summaryEffort,
 	type TemplateDefinition,
 	WITHHELD_KEYS,
 } from './index'
@@ -535,6 +536,21 @@ describe('effectiveFallbackEffort', () => {
 				catalog,
 			),
 		).toBe('max')
+	})
+})
+
+describe('summaryEffort', () => {
+	it('turns reasoning off where the model takes "none", whatever the agent chose', () => {
+		expect(summaryEffort({ id: 'm', efforts: ['none', 'low', 'high'] })).toBe('none')
+		expect(summaryEffort({ id: 'm', efforts: ['none'] })).toBe('none')
+	})
+
+	it('sends the lowest level to a model that always reasons', () => {
+		expect(summaryEffort({ id: 'm', efforts: ['low', 'medium', 'high', 'max'] })).toBe('low')
+	})
+
+	it('sends nothing to a model that lists no efforts', () => {
+		expect(summaryEffort({ id: 'm', efforts: [] })).toBe('provider-default')
 	})
 })
 

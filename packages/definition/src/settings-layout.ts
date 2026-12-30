@@ -1,7 +1,7 @@
 import type { CatalogModel } from './api-v1'
 import { compactionSummary, effectiveCompaction } from './compaction'
 import { subrequestBudgetSummary, type TurnSubrequestBudget } from './turn-budget'
-import { effortLabel } from './effort'
+import { effortLabel, summaryEffort } from './effort'
 import { maskEndpointCredentials } from './mcp-url'
 import {
 	type NumericRecommendation,
@@ -144,11 +144,15 @@ export function modelFieldWarning(
  * fallback is the chat model). The chat model's own effort is shown on the reasoning-effort field.
  */
 function fallbackHint(context: LayoutContext): string {
-	const { definition, sent } = context
+	const { definition, sent, catalog } = context
 	const same = definition.model.fallbackId === definition.model.id
+	const fallbackEfforts =
+		catalog.chat.find((m) => m.id === definition.model.fallbackId)?.efforts ?? []
+	const summary = summaryEffort({ id: definition.model.fallbackId, efforts: fallbackEfforts })
 	return (
 		'Answers when the chat model fails or times out, and writes compaction summaries.' +
 		` Reasoning effort sent: ${effortLabel(sent.fallback)}.` +
+		` Compaction summary effort: ${effortLabel(summary)}.` +
 		(same
 			? ' Same as the chat model, so no fallback leg runs.'
 			: ' A chat model on your own key (BYOK) falls back only to a model that is also on your own key, never to Hare credits.')

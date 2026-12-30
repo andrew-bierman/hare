@@ -13,6 +13,7 @@ import {
 	recommendationForField,
 	recommendationHint,
 	recommendModelSettings,
+	summaryEffort,
 } from '@hare/definition'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { SettingsSection } from '@/components/settings-groups'
@@ -168,6 +169,12 @@ export const ModelSection = memo(function ModelSection({
 														},
 														options.chat,
 													),
+												)}. Compaction summary effort: ${effortLabel(
+													summaryEffort({
+														id: model.fallbackId,
+														efforts:
+															options.chat.find((m) => m.id === model.fallbackId)?.efforts ?? [],
+													}),
 												)}.${model.fallbackId === model.id ? ' Same as the chat model, so no fallback leg runs.' : ''}`}
 												value={field.state.value}
 												models={options.chat}

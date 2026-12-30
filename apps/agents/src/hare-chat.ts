@@ -72,6 +72,7 @@ import {
 	otlpEndpointProblem,
 	PROVIDER_DEFAULT,
 	parseDefinition,
+	summaryEffort,
 } from '@hare/definition'
 import { connectInstanceName } from '@hare/data/connect'
 import {
@@ -264,6 +265,7 @@ import {
 	turnOriginFor,
 } from './hare-chat-errors'
 import {
+	creditsReasoningEffort,
 	type FallbackModel,
 	formatModelChatError,
 	type ModelSpec,
@@ -453,6 +455,8 @@ interface Loaded {
 	def: AgentDefinition
 	/** The effort each of the definition's models is sent (L1, L2). */
 	efforts: Record<string, EffortSetting>
+	/** The efforts `model_catalog` lists for each of the definition's models; empty for one it does not know. */
+	listedEfforts: Record<string, ReasoningEffort[]>
 	/** Context windows from `model_catalog` for clamping `maxOutputTokens` per leg. */
 	contextWindows: Record<string, number | null>
 }
@@ -897,10 +901,12 @@ export class HareChat extends VoiceThink<Env> {
 						catalog,
 					)
 		const windowOf = (model: string) => catalog.find((c) => c.id === model)?.contextWindow ?? null
+		const effortsOf = (model: string) => catalog.find((c) => c.id === model)?.efforts ?? []
 		const loaded: Loaded = {
 			row: { ...row, versionId: row.versionId, versionNumber: row.versionNumber },
 			def,
 			efforts: { [fallbackId]: fallbackEffort, [id]: primaryEffort },
+			listedEfforts: { [fallbackId]: effortsOf(fallbackId), [id]: effortsOf(id) },
 			contextWindows: { [fallbackId]: windowOf(fallbackId), [id]: windowOf(id) },
 		}
 		if (summaries) {
@@ -1190,13 +1196,13 @@ export class HareChat extends VoiceThink<Env> {
 				...(spec.sessionAffinity && { sessionAffinity: spec.sessionAffinity }),
 			})
 		}
-		const effort = spec.efforts[id] ?? PROVIDER_DEFAULT
+		const reasoningEffort = creditsReasoningEffort(spec.efforts[id] ?? PROVIDER_DEFAULT)
 		return ai(id as CloudflareLanguageModelId, {
 			headers: DEFAULT_GATEWAY_HEADERS,
 			...(spec.sessionAffinity && { sessionAffinity: spec.sessionAffinity }),
 			// The option's type lists low, medium and high, but any level is sent as `reasoning_effort`.
-			...(effort !== PROVIDER_DEFAULT && {
-				reasoningEffort: (effort === 'none' ? null : effort) as ModelOptions['reasoningEffort'],
+			...(reasoningEffort !== undefined && {
+				reasoningEffort: reasoningEffort as ModelOptions['reasoningEffort'],
 			}),
 		})
 	}
@@ -2391,6 +2397,13 @@ export class HareChat extends VoiceThink<Env> {
 					undefined,
 					fallbackByok?.kind === 'byok' ? fallbackByok : undefined,
 				),
+				// The summary has its own small output cap, which reasoning can use up before any text is written.
+				efforts: {
+					[fallback]: summaryEffort({
+						id: fallback,
+						efforts: loaded?.listedEfforts[fallback] ?? [],
+					}),
+				},
 				sampling: undefined,
 				// The summary has its own limit; the chat request timeout must not cut it short.
 				requestTimeoutMs: timeoutMs,
