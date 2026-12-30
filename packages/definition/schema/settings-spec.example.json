@@ -537,6 +537,125 @@
 					"multiline": true
 				}
 			},
+			"persona.shape": {
+				"type": "Picker",
+				"props": {
+					"label": "Persona shape",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/shape"
+					},
+					"options": [
+						{
+							"value": "auto",
+							"label": "Automatic: picked for this agent",
+							"detail": null
+						},
+						{
+							"value": "orb",
+							"label": "Orb",
+							"detail": null
+						},
+						{
+							"value": "pebble",
+							"label": "Pebble",
+							"detail": null
+						},
+						{
+							"value": "ghost",
+							"label": "Ghost",
+							"detail": null
+						},
+						{
+							"value": "bot",
+							"label": "Bot",
+							"detail": null
+						}
+					]
+				}
+			},
+			"persona.color": {
+				"type": "Picker",
+				"props": {
+					"label": "Persona colour",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/color"
+					},
+					"options": [
+						{
+							"value": "auto",
+							"label": "Automatic: picked for this agent",
+							"detail": null
+						},
+						{
+							"value": "graphite",
+							"label": "Graphite",
+							"detail": null
+						},
+						{
+							"value": "indigo",
+							"label": "Indigo",
+							"detail": null
+						},
+						{
+							"value": "teal",
+							"label": "Teal",
+							"detail": null
+						},
+						{
+							"value": "green",
+							"label": "Green",
+							"detail": null
+						},
+						{
+							"value": "amber",
+							"label": "Amber",
+							"detail": null
+						},
+						{
+							"value": "rose",
+							"label": "Rose",
+							"detail": null
+						}
+					]
+				}
+			},
+			"persona.temperament": {
+				"type": "Picker",
+				"props": {
+					"label": "Persona temperament",
+					"hint": null,
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/persona/temperament"
+					},
+					"options": [
+						{
+							"value": "auto",
+							"label": "Automatic: picked for this agent",
+							"detail": null
+						},
+						{
+							"value": "calm",
+							"label": "Calm: round eyes, slow movement",
+							"detail": null
+						},
+						{
+							"value": "cheerful",
+							"label": "Cheerful: wide eyes, a bit of bounce",
+							"detail": null
+						},
+						{
+							"value": "focused",
+							"label": "Focused: narrow eyes, very still",
+							"detail": null
+						}
+					]
+				}
+			},
 			"limits.dailyCapUsd": {
 				"type": "Stepper",
 				"props": {
@@ -613,6 +732,9 @@
 				"children": [
 					"name",
 					"description",
+					"persona.shape",
+					"persona.color",
+					"persona.temperament",
 					"limits.dailyCapUsd",
 					"limits.capMode",
 					"limits.eventHardCeilingUsd",
@@ -3917,6 +4039,11 @@
 				"host": "chat",
 				"name": "A",
 				"description": "",
+				"persona": {
+					"shape": "auto",
+					"color": "auto",
+					"temperament": "auto"
+				},
 				"model": {
 					"id": "@cf/google/gemma-4-26b-a4b-it",
 					"fallbackId": "@cf/meta/llama-4-scout-17b-16e-instruct",

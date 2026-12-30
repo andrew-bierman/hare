@@ -3,6 +3,7 @@ import { compactionSummary, effectiveCompaction } from './compaction'
 import { subrequestBudgetSummary, type TurnSubrequestBudget } from './turn-budget'
 import { effortLabel } from './effort'
 import { maskEndpointCredentials } from './mcp-url'
+import { PERSONA_COLOR_LABELS, PERSONA_SHAPE_LABELS, PERSONA_TEMPERAMENT_LABELS } from './persona'
 import {
 	type NumericRecommendation,
 	overflowWarningForField,
@@ -75,6 +76,8 @@ export interface LayoutTab {
 	title: string
 	sections: LayoutSection[]
 }
+
+const AUTOMATIC = 'Automatic: picked for this agent'
 
 /** Labels for each built-in approval choice, keyed by the modes AgentDefinitionV1 accepts. */
 const APPROVAL_OPTIONS: Record<BuiltinApprovalMode, string> = {
@@ -387,6 +390,21 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 				fields: [
 					{ path: 'name', label: 'Name' },
 					{ path: 'description', label: 'Description', multiline: true },
+					{
+						path: 'persona.shape',
+						label: 'Persona shape',
+						options: { auto: AUTOMATIC, ...PERSONA_SHAPE_LABELS },
+					},
+					{
+						path: 'persona.color',
+						label: 'Persona colour',
+						options: { auto: AUTOMATIC, ...PERSONA_COLOR_LABELS },
+					},
+					{
+						path: 'persona.temperament',
+						label: 'Persona temperament',
+						options: { auto: AUTOMATIC, ...PERSONA_TEMPERAMENT_LABELS },
+					},
 					{
 						path: 'limits.dailyCapUsd',
 						label: 'Daily spend cap (USD)',
