@@ -45,7 +45,6 @@ import {
 } from '@/components/ai-elements/queue'
 import { SpeechInput } from '@/components/ai-elements/speech-input'
 import { ComposerAttachButton, ComposerAttachmentsHeader } from '@/components/chat-attachments'
-import { ThreadSearchTrigger } from '@/components/thread-search-dialog'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { joinTranscript } from '@/lib/browser-speech'
@@ -398,7 +397,6 @@ export function ChatComposer({
 			<PromptInputFooter className="justify-between">
 				<PromptInputTools>
 					<ComposerAttachButton disabled={isUploading} />
-					<ThreadSearchTrigger agentName={agentName} disabled={!connected} />
 					{contextWindow !== null && contextWindow > 0 && (
 						<Context
 							usedTokens={estimatedTokens}

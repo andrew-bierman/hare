@@ -8,7 +8,7 @@ export function SiteHeader({
 	leading,
 	children,
 }: {
-	title: string
+	title: React.ReactNode
 	leading?: React.ReactNode
 	children?: React.ReactNode
 }) {

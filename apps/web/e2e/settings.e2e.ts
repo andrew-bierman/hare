@@ -424,7 +424,7 @@ test.describe('MCP header secret refusals', () => {
 	})
 })
 
-test('an existing agent opens as a full chat, and Configure opens in a sheet', async ({
+test('an existing agent opens as a full chat, and its setup opens in a sheet', async ({
 	page,
 	member: _,
 }) => {
@@ -433,7 +433,7 @@ test('an existing agent opens as a full chat, and Configure opens in a sheet', a
 	await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
 	await expect(page.getByRole('group', { name: 'Agent' })).toBeHidden()
 
-	await page.getByRole('button', { name: 'Configure' }).click()
+	await page.getByRole('button', { name: 'Agent panel' }).click()
 	const sheet = page.getByRole('dialog')
 	await expect(sheet.getByRole('group', { name: 'Agent' }).getByLabel('Name')).toBeVisible()
 	// Closing the sheet returns to the chat, which stays usable.
@@ -541,7 +541,7 @@ test('a read-only member can open the advanced groups but not change them', asyn
 	await expect(saveButton(page)).toBeDisabled()
 })
 
-test('mobile settings header collapses secondary actions and shows all tabs in one row', async ({
+test('the settings header keeps secondary actions in a menu and shows all tabs in one row', async ({
 	page,
 	member: _,
 }) => {
@@ -634,7 +634,7 @@ test.describe('settings error resilience', () => {
 			}),
 		)
 
-		await page.getByRole('button', { name: 'Configure' }).click()
+		await page.getByRole('button', { name: 'Agent panel' }).click()
 		await page.getByRole('link', { name: 'All settings' }).first().click()
 		await expect(page).toHaveURL(new RegExp(`/settings/${agentId}$`))
 		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()

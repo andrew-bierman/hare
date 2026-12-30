@@ -23,6 +23,7 @@ import { ElicitationPrompts } from '@/components/elicitation-prompts'
 import { McpConnectionsNotice } from '@/components/mcp-connections'
 import { PostTurnErrorsNotice } from '@/components/post-turn-errors'
 import { Button } from '@/components/ui/button'
+import { CallDock } from '@/components/voice-call'
 import {
 	awaitingOutput,
 	chatBusy,
@@ -425,6 +426,7 @@ export function Chat({
 						</Button>
 					</div>
 				)}
+				<CallDock agentId={agentId} agentName={agentName} />
 				<ChatSlashMenu
 					matches={slash.slashMatches}
 					activeIndex={slash.activeSlashIndex}

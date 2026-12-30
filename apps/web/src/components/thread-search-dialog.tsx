@@ -1,9 +1,7 @@
 // Full-text search dialog over the agent's entire thread history, including compacted messages.
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { SearchIcon } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useDebounceValue } from 'usehooks-ts'
-import { PromptInputButton } from '@/components/ai-elements/prompt-input'
 import { LocalDateTime } from '@/components/local-time'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,51 +27,6 @@ function roleLabel(role: string): string {
 	if (role === 'user') return 'You'
 	if (role === 'assistant') return 'Assistant'
 	return role
-}
-
-export function ThreadSearchTrigger({
-	agentName,
-	disabled,
-}: {
-	agentName: string
-	disabled?: boolean
-}) {
-	const [open, setOpen] = useState(false)
-
-	useEffect(() => {
-		if (disabled) return
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.defaultPrevented) return
-			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-				event.preventDefault()
-				setOpen((prev) => !prev)
-			}
-		}
-		window.addEventListener('keydown', onKeyDown)
-		return () => window.removeEventListener('keydown', onKeyDown)
-	}, [disabled])
-
-	return (
-		<>
-			<PromptInputButton
-				disabled={disabled}
-				tooltip="Search thread history (⌘K)"
-				aria-label="Search thread history"
-				aria-keyshortcuts="Meta+K Control+K"
-				onClick={() => setOpen(true)}
-			>
-				<SearchIcon className="size-4" />
-			</PromptInputButton>
-			{open ? (
-				<ThreadSearchDialog
-					agentName={agentName}
-					disabled={disabled}
-					open={open}
-					onOpenChange={setOpen}
-				/>
-			) : null}
-		</>
-	)
 }
 
 function Highlighted({ text, query }: { text: string; query: string }) {
@@ -110,7 +63,7 @@ function revealMessage(messageId: string): boolean {
 	return true
 }
 
-function ThreadSearchDialog({
+export function ThreadSearchDialog({
 	agentName,
 	disabled,
 	open,

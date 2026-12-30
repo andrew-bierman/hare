@@ -2,7 +2,7 @@ import type { McpServerStatus, SubAgentMcpStatus } from '@hare/definition'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ChatContextMcpPanel } from '../src/components/chat-context-sheet'
+import { ChatContextMcpPanel } from '../src/components/agent-inspector'
 import { McpToolsInspectorView } from '../src/components/mcp-tools-dialog'
 import { filterMcpContextServers, filterMcpTools, inspectMcpServer } from '../src/lib/mcp-inspector'
 

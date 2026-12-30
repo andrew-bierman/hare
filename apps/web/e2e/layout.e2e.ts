@@ -276,10 +276,10 @@ test.describe('layout fits every viewport', () => {
 					failures.push((error as Error).message ?? name)
 				}
 			}
-			// The configure sheet over a chat.
+			// The agent panel over a chat.
 			await page.goto(`/chat/${agentId}`)
-			await page.getByRole('button', { name: 'Configure' }).click()
-			const sheet = page.getByRole('dialog', { name: /^Configure/ })
+			await page.getByRole('button', { name: 'Agent panel' }).click()
+			const sheet = page.getByRole('dialog', { name: 'Layout check' })
 			await expect(sheet).toBeVisible()
 			await sheet.evaluate((el) =>
 				Promise.all(
@@ -290,7 +290,7 @@ test.describe('layout fits every viewport', () => {
 				),
 			)
 			try {
-				await check(page, testInfo, `configure-sheet-${vp.name}`)
+				await check(page, testInfo, `agent-panel-${vp.name}`)
 			} catch (error) {
 				failures.push((error as Error).message ?? 'configure sheet')
 			}
@@ -379,24 +379,24 @@ test.describe('layout fits every viewport', () => {
 			const agentId = await createAgent(page, 'Assistant', 'Controls check')
 			const trigger = page.locator('[data-sidebar="trigger"]')
 			const header = page.locator('main > div > header, main > header')
-			const headerControls = header.locator('button, a, h1, [data-slot="badge"]')
+			const headerControls = header.locator('button, a, h1:not(:has(button)), [data-slot="badge"]')
 
 			await page.goto(`/chat/${agentId}`)
-			const configure = header.getByRole('button', { name: 'Configure' })
+			const panel = header.getByRole('button', { name: 'Agent panel' })
 			await expectReachable('chat', {
 				'sidebar trigger': trigger,
 				call: header.getByRole('button', { name: 'Call' }),
-				configure,
+				panel,
 				composer: page.getByRole('textbox', { name: 'Message' }),
 			})
 			await expectApart('chat header', headerControls)
 
-			await configure.click()
-			const sheet = page.getByRole('dialog', { name: /^Configure/ })
+			await panel.click()
+			const sheet = page.getByRole('dialog', { name: 'Controls check' })
 			const close = sheet.getByRole('button', { name: 'Close' })
 			const allSettings = sheet.getByRole('link', { name: 'All settings' }).first()
-			await expectReachable('configure sheet', { close, 'all settings': allSettings })
-			await expectApart('configure sheet header', allSettings.or(close))
+			await expectReachable('agent panel', { close, 'all settings': allSettings })
+			await expectApart('agent panel header', allSettings.or(close))
 			await close.click()
 			await expect(sheet).toBeHidden()
 
@@ -420,9 +420,7 @@ test.describe('layout fits every viewport', () => {
 			await expectReachable('settings', {
 				'sidebar trigger': trigger,
 				chat: header.getByRole('link', { name: 'Chat' }),
-				...(isPhone
-					? { 'more actions': header.getByRole('button', { name: 'More actions' }) }
-					: { import: header.getByRole('button', { name: 'Import agent' }) }),
+				'more actions': header.getByRole('button', { name: 'More actions' }),
 			})
 			await expectApart('settings header', headerControls)
 

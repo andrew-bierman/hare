@@ -29,11 +29,14 @@ export function AgentConfigurePane({
 	agentId,
 	userId,
 	showSetup,
+	showHeader,
 	onSetupComplete,
 }: {
 	agentId: string
 	userId: string
 	showSetup?: boolean
+	/** For the pane beside the chat; the inspector sheet has its own title and link. */
+	showHeader?: boolean
 	onSetupComplete?: () => void
 }) {
 	const { session } = useRouteContext({ from: '/_app' })
@@ -42,15 +45,17 @@ export function AgentConfigurePane({
 	const { data, isPending, isError } = settings
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
-				<span className="font-medium text-sm">Configure</span>
-				<Button variant="outline" size="sm" asChild>
-					<Link to="/settings/$agentId" params={{ agentId }}>
-						<SettingsIcon />
-						All settings
-					</Link>
-				</Button>
-			</div>
+			{showHeader && (
+				<div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
+					<span className="font-medium text-sm">Configure</span>
+					<Button variant="outline" size="sm" asChild>
+						<Link to="/settings/$agentId" params={{ agentId }}>
+							<SettingsIcon />
+							All settings
+						</Link>
+					</Button>
+				</div>
+			)}
 			<ScrollArea className="min-h-0 flex-1">
 				<div className="flex flex-col gap-4 p-4 pb-0">
 					{isPending ? (

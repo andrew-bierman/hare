@@ -475,3 +475,22 @@ test('the slash menu lists saved skills and fills the message box from the keybo
 	await expect(messageBox(page)).toHaveValue('/brief ')
 	await expect(messageBox(page)).toBeFocused()
 })
+
+test("conversation search opens from the agent's menu and by keyboard", async ({
+	page,
+	member: _,
+}) => {
+	await openChat(page)
+	const title = page.getByRole('heading').getByRole('button')
+	const dialog = page.getByRole('dialog', { name: /history$/ })
+
+	await title.click()
+	await page.getByRole('menuitem', { name: 'Search conversation' }).click()
+	await expect(dialog).toBeVisible()
+	await page.keyboard.press('Escape')
+	await expect(dialog).toBeHidden()
+	await expect(title).toBeFocused()
+
+	await page.keyboard.press('Control+k')
+	await expect(dialog).toBeVisible()
+})

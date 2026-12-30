@@ -65,7 +65,7 @@ test("going back to another agent's settings does not carry edits over", async (
 	// The phone sidebar stays open over the page after a link in it is followed.
 	if (isMobile) await page.keyboard.press('Escape')
 	await page.getByRole('link', { name: `Beta ${run}` }).click()
-	await page.getByRole('button', { name: 'Configure' }).click()
+	await page.getByRole('button', { name: 'Agent panel' }).click()
 	await page.getByRole('link', { name: 'All settings' }).first().click()
 	await expect(page.getByRole('heading', { name: `Beta ${run} settings` })).toBeVisible()
 	await description(page).fill('for Beta only')

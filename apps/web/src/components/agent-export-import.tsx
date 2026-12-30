@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CheckIcon, CopyIcon, DownloadIcon, FileUpIcon } from 'lucide-react'
+import { CheckIcon, CopyIcon, FileUpIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -86,32 +86,6 @@ export function useExportAgent(orgId: string, agentId: string) {
 		prefetchExport,
 		isPending,
 	}
-}
-
-export function ExportAgentButton({
-	orgId,
-	agentId,
-	disabled,
-}: {
-	orgId: string
-	agentId: string
-	disabled?: boolean
-}) {
-	const { exportAgent, prefetchExport, isPending } = useExportAgent(orgId, agentId)
-	return (
-		<Button
-			type="button"
-			variant="outline"
-			size="sm"
-			disabled={disabled || isPending}
-			onMouseEnter={prefetchExport}
-			onFocus={prefetchExport}
-			onClick={exportAgent}
-		>
-			{isPending ? <Spinner /> : <DownloadIcon />}
-			Export
-		</Button>
-	)
 }
 
 function formatImportNotice(notice: Preview['notices'][number]): string {

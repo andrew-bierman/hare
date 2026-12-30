@@ -1,23 +1,17 @@
 import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { useQuery } from '@tanstack/react-query'
 import { ClientOnly, createFileRoute, type ErrorComponentProps, Link } from '@tanstack/react-router'
-import {
-	PauseIcon,
-	PlayIcon,
-	SlidersHorizontalIcon,
-	TriangleAlertIcon,
-	WorkflowIcon,
-} from 'lucide-react'
+import { PauseIcon, PlayIcon, SlidersHorizontalIcon, TriangleAlertIcon } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 const loadAgentConfigurePane = () =>
 	import('@/components/agent-configure-pane').then((m) => ({ default: m.AgentConfigurePane }))
 const AgentConfigurePane = lazy(loadAgentConfigurePane)
 import { Persona, type PersonaState } from '@/components/ai-elements/persona'
+import { AgentInspector } from '@/components/agent-inspector'
 import { Chat } from '@/components/chat'
-import { ChatContextTrigger } from '@/components/chat-context-sheet'
+import { AgentTitleMenu, ConnectionBadge } from '@/components/chat-header'
 import { StaleUpdateFallback } from '@/components/route-fallbacks'
 import { SiteHeader } from '@/components/site-header'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
 	Empty,
@@ -28,23 +22,14 @@ import {
 	EmptyTitle,
 } from '@/components/ui/empty'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
-import {
-	Sheet,
-	SheetContent,
-	SheetDescription,
-	SheetHeader,
-	SheetTitle,
-} from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { CallStatusBar, useVoiceCall, VoiceCall } from '@/components/voice-call'
+import { useVoiceCall, VoiceCall } from '@/components/voice-call'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSetAgentPaused } from '@/lib/agent-pause'
 import { agentsQuery } from '@/lib/agent-queries'
 import { useAgentsLive } from '@/lib/db'
-import { agentDefinitionQuery } from '@/lib/agent-settings'
 import { isStaleDeployError } from '@/lib/app-version'
-import type { ConnectionStatus } from '@/lib/chat-view'
 import { HareAgentProvider, useConnectionStatus } from '@/lib/hare-chat'
 import { isCallLive, voiceStatusToPersonaState } from '@/lib/voice-call'
 
@@ -89,11 +74,11 @@ function AgentChatPage() {
 	const { name, timezone, checking, paused, canManage } = useAgentInfo()
 	const isMobile = useIsMobile()
 	// A just-created agent (?setup=1) shows configure and chat together for that visit. Every other
-	// time the chat has the whole screen and configuration opens in a sheet.
+	// time the chat has the whole screen and configuration opens in the inspector.
 	const settingUp = search.setup === 1
-	const [configureOpen, setConfigureOpen] = useState(false)
+	const [inspectorOpen, setInspectorOpen] = useState(false)
 	const [mobileTab, setMobileTab] = useState<'chat' | 'configure'>(settingUp ? 'configure' : 'chat')
-	const configureRef = useRef<HTMLButtonElement>(null)
+	const inspectorRef = useRef<HTMLButtonElement>(null)
 	const chatContainerRef = useRef<HTMLDivElement>(null)
 	const focusChat = useCallback(() => {
 		chatContainerRef.current?.querySelector('textarea')?.focus()
@@ -111,9 +96,9 @@ function AgentChatPage() {
 		if (paused || checking) return
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.defaultPrevented) return
-			if (!settingUp && (event.metaKey || event.ctrlKey) && event.key === '.') {
+			if ((event.metaKey || event.ctrlKey) && event.key === '.') {
 				event.preventDefault()
-				setConfigureOpen((open) => !open)
+				setInspectorOpen((open) => !open)
 				return
 			}
 			if (
@@ -129,7 +114,12 @@ function AgentChatPage() {
 		}
 		window.addEventListener('keydown', onKeyDown)
 		return () => window.removeEventListener('keydown', onKeyDown)
-	}, [paused, checking, settingUp, focusChat])
+	}, [paused, checking, focusChat])
+	const { state: call } = useVoiceCall()
+	const onCall = isCallLive(call.phase) && call.target?.agentId === agentId
+	useEffect(() => {
+		if (onCall) setMobileTab('chat')
+	}, [onCall])
 	const loading = <Spinner className="m-auto" />
 	const configurePane = (
 		<Suspense fallback={<div className="flex flex-1 p-6">{loading}</div>}>
@@ -137,6 +127,7 @@ function AgentChatPage() {
 				agentId={agentId}
 				userId={session.user.id}
 				showSetup={settingUp}
+				showHeader={settingUp}
 				onSetupComplete={handleSetupComplete}
 			/>
 		</Suspense>
@@ -193,62 +184,32 @@ function AgentChatPage() {
 						</SiteHeader>
 					}
 				>
-					<SiteHeader title={name} leading={<AgentHeaderPersona agentId={agentId} />}>
-						<VoiceCall agentId={agentId} userId={session.user.id} agentName={name} />
+					<SiteHeader
+						title={
+							<AgentTitleMenu
+								orgId={session.session.activeOrganizationId ?? ''}
+								agentId={agentId}
+								agentName={name}
+							/>
+						}
+						leading={<AgentHeaderPersona agentId={agentId} />}
+					>
 						<ConnectionBadge />
-						<ChatContextTrigger
+						<VoiceCall agentId={agentId} userId={session.user.id} agentName={name} />
+						<AgentInspector
 							orgId={session.session.activeOrganizationId ?? ''}
 							agentId={agentId}
 							userId={session.user.id}
 							agentName={name}
+							open={inspectorOpen}
+							onOpenChange={setInspectorOpen}
+							triggerRef={inspectorRef}
+							onPrepare={() => void loadAgentConfigurePane()}
+							setup={settingUp ? undefined : configurePane}
 						/>
-						<WorkflowsLink agentId={agentId} orgId={session.session.activeOrganizationId ?? ''} />
-						{settingUp ? null : (
-							<Button
-								ref={configureRef}
-								variant="outline"
-								size="sm"
-								className="max-sm:size-8 max-sm:px-0"
-								title="Configure (⌘.)"
-								aria-keyshortcuts="Meta+Period Control+Period"
-								onMouseEnter={() => void loadAgentConfigurePane()}
-								onFocus={() => void loadAgentConfigurePane()}
-								onClick={() => setConfigureOpen(true)}
-							>
-								<SlidersHorizontalIcon />
-								<span className="sr-only sm:not-sr-only">Configure</span>
-							</Button>
-						)}
 					</SiteHeader>
-					<CallStatusBar agentId={agentId} agentName={name} />
 					{!settingUp ? (
-						<>
-							{chatPane}
-							<Sheet open={configureOpen} onOpenChange={setConfigureOpen}>
-								<SheetContent
-									className="w-full gap-0 sm:max-w-xl"
-									onCloseAutoFocus={(event) => {
-										event.preventDefault()
-										configureRef.current?.focus()
-									}}
-								>
-									<SheetHeader className="border-b">
-										<SheetTitle>Configure {name}</SheetTitle>
-										<SheetDescription>
-											Changes apply to the next message.{' '}
-											<Link
-												to="/settings/$agentId"
-												params={{ agentId }}
-												className="underline underline-offset-4"
-											>
-												All settings
-											</Link>
-										</SheetDescription>
-									</SheetHeader>
-									<div className="min-h-0 flex-1">{configurePane}</div>
-								</SheetContent>
-							</Sheet>
-						</>
+						chatPane
 					) : isMobile ? (
 						<Tabs
 							value={mobileTab}
@@ -355,45 +316,6 @@ function PausedAgent(props: { orgId: string; agentId: string; name: string; canM
 				)}
 			</Empty>
 		</>
-	)
-}
-
-/** Shown once the agent has a workflow to run. */
-function WorkflowsLink({ agentId, orgId }: { agentId: string; orgId: string }) {
-	const { data } = useQuery(agentDefinitionQuery(orgId, agentId))
-	if (!data?.definition.workflows.length) return null
-	return (
-		<Button asChild variant="outline" size="sm" className="max-sm:size-8 max-sm:px-0">
-			<Link to="/workflows/$agentId" params={{ agentId }}>
-				<WorkflowIcon />
-				<span className="sr-only sm:not-sr-only">Workflows</span>
-			</Link>
-		</Button>
-	)
-}
-
-const STATUS_LABEL: Record<ConnectionStatus, string> = {
-	connected: 'Connected',
-	connecting: 'Connecting',
-	reconnecting: 'Reconnecting',
-	offline: 'Offline',
-}
-
-/** On phones a healthy connection is only a dot, its label kept for screen readers. */
-function ConnectionBadge() {
-	const status = useConnectionStatus()
-	if (status === 'connected') {
-		return (
-			<Badge variant="secondary" className="max-sm:size-2 max-sm:bg-emerald-500 max-sm:p-0">
-				<span className="max-sm:sr-only">{STATUS_LABEL[status]}</span>
-			</Badge>
-		)
-	}
-	return (
-		<Badge variant="outline">
-			{status === 'offline' ? null : <Spinner />}
-			{STATUS_LABEL[status]}
-		</Badge>
 	)
 }
 

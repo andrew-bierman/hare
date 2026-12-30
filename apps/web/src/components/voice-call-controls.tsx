@@ -10,7 +10,6 @@ import {
 	MicSelectorLabel,
 	MicSelectorList,
 	MicSelectorTrigger,
-	MicSelectorValue,
 } from '@/components/ai-elements/mic-selector'
 import { Persona } from '@/components/ai-elements/persona'
 import { Badge } from '@/components/ui/badge'
@@ -18,13 +17,12 @@ import { Button } from '@/components/ui/button'
 import { useHareSettings } from '@/lib/hare-chat'
 import { getSecondTickerSnapshot, subscribeSecondTicker } from '@/lib/tool-call-summary'
 import {
-	type CallState,
 	callStatusLabel,
 	formatCallDuration,
 	isCallLive,
 	voiceStatusToPersonaState,
 } from '@/lib/voice-call'
-import { type LiveVoiceSnapshot, useVoiceCall } from './voice-call'
+import { useVoiceCall } from './voice-call'
 
 const noopSubscribe = () => () => {}
 
@@ -123,41 +121,107 @@ export function ActiveCallBar() {
 	)
 }
 
-/** The call's status under the chat header on phones, where the header has no room for its badge. */
-export function CallStatusBar({ agentId, agentName }: { agentId: string; agentName: string }) {
-	const { state, voice } = useVoiceCall()
+/** The call on its own chat: state, live caption and controls, above the composer. */
+export function CallDock({ agentId, agentName }: { agentId: string; agentName: string }) {
+	const { state, voice, setMicDeviceId, endCall, toggleMute, interrupt } = useVoiceCall()
 	const isThisCall = isCallLive(state.phase) && state.target?.agentId === agentId
 	const elapsed = useCallElapsed(isThisCall ? state.startedAt : null)
 	if (!isThisCall) return null
+	const inCall = state.phase === 'in-call'
+	// Named by the track itself, so it is the device in use even when the list has no match for it.
+	const micLabel = voice.activeMic?.label || 'Default microphone'
+	const label = callStatusLabel({
+		phase: state.phase,
+		status: voice.status,
+		muted: voice.isMuted,
+		agentName,
+	})
 	const personaState = voiceStatusToPersonaState({
 		phase: state.phase,
 		status: voice.status,
 		muted: voice.isMuted,
 	})
 	return (
-		<div className="flex shrink-0 items-center gap-2 border-b px-4 py-1.5 text-xs sm:hidden">
-			<Persona state={personaState} className="size-5 shrink-0" />
-			<span role="status" className="max-w-1/2 shrink-0 truncate font-medium">
-				{callStatusLabel({
-					phase: state.phase,
-					status: voice.status,
-					muted: voice.isMuted,
-					agentName,
-				})}
-			</span>
-			{state.phase === 'in-call' && voice.interimTranscript && (
-				<span className="min-w-0 truncate text-muted-foreground">{voice.interimTranscript}</span>
-			)}
-			{elapsed && (
-				<span className="ml-auto shrink-0 font-mono text-muted-foreground tabular-nums">
-					{elapsed}
-				</span>
+		<div
+			role="region"
+			aria-label="Call"
+			className="flex flex-col gap-2 rounded-xl border bg-card p-3 shadow-xs"
+		>
+			<div className="flex items-center gap-3">
+				<Persona state={personaState} className="size-10 shrink-0" />
+				<div className="flex min-w-0 flex-1 flex-col">
+					<div className="flex items-baseline gap-2 text-sm">
+						<span role="status" className="truncate font-medium">
+							{label}
+						</span>
+						{elapsed && (
+							<span className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">
+								{elapsed}
+							</span>
+						)}
+					</div>
+					{inCall && voice.interimTranscript && (
+						<p className="line-clamp-2 text-muted-foreground text-sm">{voice.interimTranscript}</p>
+					)}
+				</div>
+				<div className="flex shrink-0 items-center gap-1.5">
+					{inCall && voice.status === 'speaking' && (
+						<Button variant="outline" size="icon-sm" onClick={interrupt} aria-label="Interrupt">
+							<HandIcon />
+						</Button>
+					)}
+					{inCall && (
+						<Button
+							variant="outline"
+							size="icon-sm"
+							onClick={toggleMute}
+							aria-label={voice.isMuted ? 'Unmute' : 'Mute'}
+							aria-pressed={voice.isMuted}
+						>
+							{voice.isMuted ? <MicOffIcon /> : <MicIcon />}
+						</Button>
+					)}
+					<Button variant="destructive" size="sm" onClick={endCall}>
+						<PhoneOffIcon data-icon="inline-start" />
+						End
+					</Button>
+				</div>
+			</div>
+			{/* Mounted once capture runs: before permission the browser lists devices without names. */}
+			{inCall && (
+				<MicSelector value={voice.activeMic?.deviceId} onValueChange={setMicDeviceId}>
+					<MicSelectorTrigger
+						size="sm"
+						variant="ghost"
+						aria-label={`Select microphone: ${micLabel}`}
+						className="max-w-full self-start text-muted-foreground"
+					>
+						<MicIcon className="size-3.5 shrink-0" />
+						<span className="truncate">{micLabel}</span>
+					</MicSelectorTrigger>
+					<MicSelectorContent className="min-w-64">
+						<MicSelectorInput />
+						<MicSelectorList>
+							{(devices) =>
+								devices.length === 0 ? (
+									<MicSelectorEmpty />
+								) : (
+									devices.map((device) => (
+										<MicSelectorItem key={device.deviceId} value={device.deviceId}>
+											<MicSelectorLabel device={device} />
+										</MicSelectorItem>
+									))
+								)
+							}
+						</MicSelectorList>
+					</MicSelectorContent>
+				</MicSelector>
 			)}
 		</div>
 	)
 }
 
-/** Shown in the chat header only when the agent's definition has voice enabled. */
+/** The header's Call button, shown when the agent's definition has voice enabled. */
 export function VoiceCall({
 	agentId,
 	userId,
@@ -167,175 +231,24 @@ export function VoiceCall({
 	userId: string
 	agentName: string
 }) {
+	const { state, startCall } = useVoiceCall()
 	const agentSettings = useHareSettings()?.agent
-	const voiceEnabled = agentSettings?.voiceEnabled ?? false
-	const allowBargeIn = agentSettings?.voiceInterruptOnSpeech ?? false
-	if (!voiceEnabled) return null
+	const live = isCallLive(state.phase)
+	// During this agent's call the controls are in the dock.
+	if (!agentSettings?.voiceEnabled || (live && state.target?.agentId === agentId)) return null
+	const allowBargeIn = agentSettings.voiceInterruptOnSpeech ?? false
+	const other = live ? state.target?.agentName : undefined
 	return (
-		<CallControl
-			agentId={agentId}
-			userId={userId}
-			agentName={agentName}
-			allowBargeIn={allowBargeIn}
-		/>
-	)
-}
-
-function ActiveCallControls({
-	agentName,
-	elapsed,
-	phase,
-	voice,
-	interrupt,
-	toggleMute,
-	endCall,
-}: {
-	agentName: string
-	elapsed: string | null
-	phase: CallState['phase']
-	voice: LiveVoiceSnapshot
-	interrupt: () => void
-	toggleMute: () => void
-	endCall: () => void
-}) {
-	const inCall = phase === 'in-call'
-	const label = callStatusLabel({
-		phase,
-		status: voice.status,
-		muted: voice.isMuted,
-		agentName,
-	})
-	const personaState = voiceStatusToPersonaState({
-		phase,
-		status: voice.status,
-		muted: voice.isMuted,
-	})
-	return (
-		<>
-			<Persona state={personaState} className="hidden size-7 shrink-0 sm:inline-flex" />
-			<Badge
-				variant={inCall ? 'default' : 'secondary'}
-				role="status"
-				aria-live="polite"
-				className="hidden max-w-60 truncate sm:inline-flex"
-			>
-				{inCall && voice.interimTranscript
-					? voice.interimTranscript
-					: elapsed
-						? `${label} · ${elapsed}`
-						: label}
-			</Badge>
-			{inCall && voice.status === 'speaking' && (
-				<Button
-					variant="outline"
-					size="sm"
-					className="max-sm:size-8 max-sm:px-0 max-sm:has-data-[icon=inline-start]:pl-0"
-					onClick={interrupt}
-					aria-label="Interrupt"
-				>
-					<HandIcon data-icon="inline-start" />
-					<span className="max-sm:sr-only">Interrupt</span>
-				</Button>
-			)}
-			{inCall && (
-				<Button
-					variant="outline"
-					size="icon"
-					onClick={toggleMute}
-					aria-label={voice.isMuted ? 'Unmute' : 'Mute'}
-					aria-pressed={voice.isMuted}
-				>
-					{voice.isMuted ? <MicOffIcon /> : <MicIcon />}
-				</Button>
-			)}
-			<Button
-				variant="destructive"
-				size="sm"
-				className="max-sm:size-8 max-sm:px-0 max-sm:has-data-[icon=inline-start]:pl-0"
-				onClick={endCall}
-			>
-				<PhoneOffIcon data-icon="inline-start" />
-				<span className="max-sm:sr-only">End</span>
-			</Button>
-		</>
-	)
-}
-
-function CallControl({
-	agentId,
-	userId,
-	agentName,
-	allowBargeIn,
-}: {
-	agentId: string
-	userId: string
-	agentName: string
-	allowBargeIn: boolean
-}) {
-	const { state, voice, micDeviceId, setMicDeviceId, startCall, endCall, toggleMute, interrupt } =
-		useVoiceCall()
-	const isThisCall = isCallLive(state.phase) && state.target?.agentId === agentId
-	const isOtherCall = isCallLive(state.phase) && state.target?.agentId !== agentId
-	const elapsed = useCallElapsed(isThisCall ? state.startedAt : null)
-
-	if (isThisCall) {
-		return (
-			<ActiveCallControls
-				agentName={agentName}
-				elapsed={elapsed}
-				phase={state.phase}
-				voice={voice}
-				interrupt={interrupt}
-				toggleMute={toggleMute}
-				endCall={endCall}
-			/>
-		)
-	}
-
-	return (
-		<div className="flex items-center gap-1.5">
-			<MicSelector value={micDeviceId} onValueChange={setMicDeviceId}>
-				<MicSelectorTrigger
-					size="sm"
-					disabled={isOtherCall}
-					aria-label="Select microphone"
-					className="hidden max-w-28 sm:inline-flex lg:max-w-44"
-				>
-					<MicIcon className="size-3.5 shrink-0 text-muted-foreground" />
-					<MicSelectorValue className="truncate" />
-				</MicSelectorTrigger>
-				<MicSelectorContent>
-					<MicSelectorInput />
-					<MicSelectorList>
-						{(devices) =>
-							devices.length === 0 ? (
-								<MicSelectorEmpty />
-							) : (
-								devices.map((device) => (
-									<MicSelectorItem key={device.deviceId} value={device.deviceId}>
-										<MicSelectorLabel device={device} />
-									</MicSelectorItem>
-								))
-							)
-						}
-					</MicSelectorList>
-				</MicSelectorContent>
-			</MicSelector>
-			<Button
-				variant="outline"
-				size="sm"
-				disabled={isOtherCall}
-				title={isOtherCall && state.target ? `In a call with ${state.target.agentName}` : undefined}
-				aria-label={
-					isOtherCall && state.target
-						? `Call unavailable: in a call with ${state.target.agentName}`
-						: undefined
-				}
-				onClick={() => void startCall({ agentId, userId, agentName, allowBargeIn })}
-			>
-				<PhoneIcon data-icon="inline-start" />
-				Call
-			</Button>
-		</div>
+		<Button
+			variant="outline"
+			size="sm"
+			disabled={live}
+			title={other ? `In a call with ${other}` : undefined}
+			aria-label={other ? `Call unavailable: in a call with ${other}` : undefined}
+			onClick={() => void startCall({ agentId, userId, agentName, allowBargeIn })}
+		>
+			<PhoneIcon data-icon="inline-start" />
+			Call
+		</Button>
 	)
 }
