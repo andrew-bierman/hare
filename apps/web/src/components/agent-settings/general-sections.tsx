@@ -82,7 +82,7 @@ export const AgentSection = memo(function AgentSection({
 					/>
 				)}
 			</form.AppField>
-			<InstructionsStats form={form} />
+			{!compact && <InstructionsStats form={form} />}
 		</SettingsSection>
 	)
 })
