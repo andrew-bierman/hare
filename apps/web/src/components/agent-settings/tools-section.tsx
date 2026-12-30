@@ -1,7 +1,9 @@
-// Which tools the agent may use, and whether each asks first.
+// Which tools the agent may use, summary/bulk approval controls, and whether each asks first.
 import { useId } from 'react'
 import { BrowserEngineField } from '@/components/browser-engine-field'
 import { SettingsSection } from '@/components/settings-groups'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import {
 	Select,
@@ -11,7 +13,80 @@ import {
 	SelectValue,
 } from '@/components/ui/select'
 import { TOOL_GROUPS } from '@/lib/agent-tools'
+import { summarizeToolCapabilities, type ToolCapabilitiesSummary } from '@/lib/response-schema-ui'
 import type { RenderAdvancedGroup, SettingsForm } from './settings-form'
+
+/** Presentational summary strip and bulk policy actions for tool capabilities, exported for SSR testing. */
+export function ToolsSummaryBar({
+	summary,
+	disabled,
+	onApplyBulk,
+}: {
+	summary: ToolCapabilitiesSummary
+	disabled: boolean
+	onApplyBulk: (mode: ToolGroupSetting) => void
+}) {
+	return (
+		<div
+			className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs"
+			data-tools-summary-bar
+		>
+			<div className="flex flex-wrap items-center gap-1.5">
+				<span className="font-medium text-foreground tabular-nums">
+					{summary.enabled} / {summary.total} tools enabled
+				</span>
+				{summary.alwaysCount > 0 && (
+					<Badge variant="secondary" className="tabular-nums">
+						{summary.alwaysCount} Always
+					</Badge>
+				)}
+				{summary.askCount > 0 && (
+					<Badge variant="outline" className="tabular-nums">
+						{summary.askCount} Ask
+					</Badge>
+				)}
+				{summary.offCount > 0 && (
+					<Badge variant="outline" className="text-muted-foreground tabular-nums">
+						{summary.offCount} Off
+					</Badge>
+				)}
+			</div>
+			<div
+				className="flex flex-wrap items-center gap-1"
+				role="group"
+				aria-label="Bulk tool approval presets"
+			>
+				<Button
+					type="button"
+					size="xs"
+					variant="outline"
+					disabled={disabled}
+					onClick={() => onApplyBulk('ask')}
+				>
+					All Ask
+				</Button>
+				<Button
+					type="button"
+					size="xs"
+					variant="outline"
+					disabled={disabled}
+					onClick={() => onApplyBulk('always')}
+				>
+					All Always
+				</Button>
+				<Button
+					type="button"
+					size="xs"
+					variant="ghost"
+					disabled={disabled || summary.enabled === 0}
+					onClick={() => onApplyBulk('off')}
+				>
+					All Off
+				</Button>
+			</div>
+		</div>
+	)
+}
 
 export function ToolsSection({
 	form,
@@ -25,6 +100,18 @@ export function ToolsSection({
 	advancedGroup: RenderAdvancedGroup
 }) {
 	const toolsId = useId()
+
+	function applyBulk(next: ToolGroupSetting) {
+		for (const [name] of TOOL_GROUPS) {
+			if (next === 'off') {
+				form.setFieldValue(`tools.${name}`, false)
+			} else {
+				form.setFieldValue(`tools.${name}`, true)
+				form.setFieldValue(`tools.approval.${name}`, next)
+			}
+		}
+	}
+
 	return (
 		<SettingsSection
 			title="Tools"
@@ -47,6 +134,15 @@ export function ToolsSection({
 				})
 			}
 		>
+			<form.Subscribe selector={(s) => s.values.tools}>
+				{(tools) => (
+					<ToolsSummaryBar
+						summary={summarizeToolCapabilities(tools)}
+						disabled={disabled}
+						onApplyBulk={applyBulk}
+					/>
+				)}
+			</form.Subscribe>
 			<form.AppField name="tools.toolSearch">
 				{(f) => (
 					<f.SwitchField
