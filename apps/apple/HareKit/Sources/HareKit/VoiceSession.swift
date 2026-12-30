@@ -1,6 +1,20 @@
 import Foundation
 import Observation
 
+/// The system's side of a call (`CallKitCall` on iOS): it shows the session as a phone call on the lock screen, in
+/// the car and on headsets, and takes mute and hang up from there. One instance per call.
+@MainActor
+public protocol SystemCall: AnyObject {
+	/// Places the call. True once the system has taken it and activated the audio session; false if it won't
+	/// take it, and the app then runs the audio session itself.
+	func begin(_ voice: VoiceSession) async -> Bool
+	/// The agent answered.
+	func connected()
+	func setMuted(_ muted: Bool)
+	/// The call is over; `byRemote` when it wasn't hung up here. Safe to repeat.
+	func end(byRemote: Bool)
+}
+
 /// One voice call with an agent over `agents/voice` protocol v1, on its own socket to the same DO as chat.
 /// Spoken turns run in the same thread as typed ones, so the chat shows them too; this drives the call:
 /// microphone up, speech down, barge-in, and the live transcript. Ported from the web `VoiceClient`.
@@ -34,7 +48,8 @@ public final class VoiceSession: Identifiable {
 
 	public let allowBargeIn: Bool
 	private let connector: VoiceConnector
-	private let makeAudio: @Sendable () -> any VoiceAudio
+	private let makeAudio: (@Sendable () -> any VoiceAudio)?
+	private let systemCall: (any SystemCall)?
 	private let permission: MicrophonePermission
 	private let clock: @Sendable () -> TimeInterval
 	private var socket: (any VoiceSocket)?
@@ -53,13 +68,14 @@ public final class VoiceSession: Identifiable {
 	}
 
 	public init(
-		connector: @escaping VoiceConnector, makeAudio: @escaping @Sendable () -> any VoiceAudio = { EngineVoiceAudio() },
+		connector: @escaping VoiceConnector, makeAudio: (@Sendable () -> any VoiceAudio)? = nil,
 		permission: @escaping MicrophonePermission = VoicePermission.request,
 		clock: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-		allowBargeIn: Bool = false
+		allowBargeIn: Bool = false, systemCall: (any SystemCall)? = nil
 	) {
 		self.connector = connector
 		self.makeAudio = makeAudio
+		self.systemCall = systemCall
 		self.permission = permission
 		self.clock = clock
 		self.allowBargeIn = allowBargeIn
@@ -78,6 +94,8 @@ public final class VoiceSession: Identifiable {
 		}
 		guard !hungUp else { return finish() }
 		phase = .connecting
+		let inSystemCall = await systemCall?.begin(self) ?? false
+		guard !hungUp else { return finish() }
 		do {
 			let socket = try await connector()
 			self.socket = socket
@@ -88,7 +106,7 @@ public final class VoiceSession: Identifiable {
 			send(.hello)
 			// The agent picks the format (`audio_config`); pcm16 skips decoding when it can.
 			send(.startCall(preferredFormat: .pcm16))
-			let audio = makeAudio()
+			let audio = makeAudio?() ?? EngineVoiceAudio(activatesSession: !inSystemCall)
 			self.audio = audio
 			let chunks = try audio.start()
 			await withTaskGroup(of: Void.self) { group in
@@ -111,12 +129,24 @@ public final class VoiceSession: Identifiable {
 		send(.endCall)
 		socket?.close()
 		audio?.stop()
+		systemCall?.end(byRemote: false)
 		if phase == .requestingMicrophone { phase = .idle }
 	}
 
 	public func toggleMute() {
-		isMuted.toggle()
-		if isMuted, detector.reset() { send(.endOfSpeech) }
+		setMuted(!isMuted)
+	}
+
+	public func setMuted(_ muted: Bool) {
+		guard muted != isMuted else { return }
+		isMuted = muted
+		if muted, detector.reset() { send(.endOfSpeech) }
+		systemCall?.setMuted(muted)
+	}
+
+	/// The system gave the audio session back, say after Siri.
+	public func audioSessionActivated() {
+		audio?.resume()
 	}
 
 	/// Explicitly interrupts the agent's current spoken reply (user-initiated).
@@ -193,7 +223,9 @@ public final class VoiceSession: Identifiable {
 
 	private func acknowledge() {
 		acknowledged = true
-		if phase == .connecting { phase = .inCall }
+		guard phase == .connecting else { return }
+		phase = .inCall
+		systemCall?.connected()
 	}
 
 	private func append(_ role: VoiceRole, _ text: String) {
@@ -243,6 +275,7 @@ public final class VoiceSession: Identifiable {
 
 	private func finish() {
 		if !hungUp, errorText == nil { errorText = Self.dropped }
+		systemCall?.end(byRemote: !hungUp)
 		socket = nil
 		audio = nil
 		interim = nil

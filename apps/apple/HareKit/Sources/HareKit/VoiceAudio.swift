@@ -22,7 +22,13 @@ public protocol VoiceAudio: AnyObject, Sendable {
 	func stopPlayback()
 	/// Whether agent speech is queued or playing.
 	var isPlaying: Bool { get }
+	/// Restarts the engine if the system stopped it.
+	func resume()
 	func stop()
+}
+
+extension VoiceAudio {
+	public func resume() {}
 }
 
 /// Asks for the microphone; false when the person refused it before or now.
@@ -60,8 +66,20 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 	private var isStarted = false
 	private var continuation: AsyncStream<VoiceChunk>.Continuation?
 	private var observers: [NSObjectProtocol] = []
+	/// False in a system call, where CallKit activates and deactivates the session.
+	private let activatesSession: Bool
 
-	public init() {}
+	public init(activatesSession: Bool = true) {
+		self.activatesSession = activatesSession
+	}
+
+	#if os(iOS)
+		/// The session a call runs in, used by the app and by `CallKitCall`.
+		static func configureSession() throws {
+			try AVAudioSession.sharedInstance().setCategory(
+				.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP])
+		}
+	#endif
 
 	public var isPlaying: Bool {
 		lock.withLock { pending > 0 }
@@ -69,27 +87,21 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 
 	public func start() throws -> AsyncStream<VoiceChunk> {
 		#if os(iOS)
-		let session = AVAudioSession.sharedInstance()
-		try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP])
-		try session.setActive(true)
+		if activatesSession {
+			try Self.configureSession()
+			try AVAudioSession.sharedInstance().setActive(true)
+		}
 		#endif
 		let input = engine.inputNode
 		// Some Mac input devices refuse voice processing; a call without echo cancellation still works with
 		// headphones, so that isn't fatal.
 		try? input.setVoiceProcessingEnabled(true)
-		let format = input.outputFormat(forBus: 0)
 		engine.attach(player)
 		engine.connect(player, to: engine.mainMixerNode, format: playbackFormat)
 
 		let (stream, continuation) = AsyncStream.makeStream(of: VoiceChunk.self, bufferingPolicy: .bufferingNewest(100))
 		self.continuation = continuation
-		let capture = CaptureState(resampler: LinearResampler(from: format.sampleRate))
-		// About 100 ms per chunk at 48 kHz, as the web client sends.
-		input.installTap(onBus: 0, bufferSize: 4_800, format: format) { buffer, _ in
-			guard let channel = buffer.floatChannelData?[0] else { return }
-			let ptr = UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))
-			continuation.yield(capture.processChunk(ptr))
-		}
+		installTap(continuation)
 		engine.prepare()
 		try engine.start()
 		player.play()
@@ -98,13 +110,29 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 		return stream
 	}
 
+	private func installTap(_ continuation: AsyncStream<VoiceChunk>.Continuation) {
+		let input = engine.inputNode
+		let format = input.outputFormat(forBus: 0)
+		let capture = CaptureState(resampler: LinearResampler(from: format.sampleRate))
+		// About 100 ms per chunk at 48 kHz, as the web client sends.
+		input.installTap(onBus: 0, bufferSize: 4_800, format: format) { buffer, _ in
+			guard let channel = buffer.floatChannelData?[0] else { return }
+			let ptr = UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))
+			continuation.yield(capture.processChunk(ptr))
+		}
+	}
+
+	public func resume() {
+		resumeEngineIfNeeded()
+	}
+
 	private func installObservers() {
 		let center = NotificationCenter.default
 		var tokens: [NSObjectProtocol] = []
-		// Recover audio engine after route changes (screen lock, Bluetooth, Duo fold) while call is active.
+		// Recover audio engine after route changes (screen lock, Bluetooth, the car, Duo fold) while call is active.
 		tokens.append(
 			center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
-				self?.resumeEngineIfNeeded()
+				self?.resumeEngineIfNeeded(retap: true)
 			}
 		)
 		#if os(iOS)
@@ -122,15 +150,20 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 		lock.withLock { observers = tokens }
 	}
 
-	private func resumeEngineIfNeeded() {
+	/// `retap` after a configuration change: the new microphone, such as a car's, may run at another rate.
+	private func resumeEngineIfNeeded(retap: Bool = false) {
 		queue.async { [weak self] in
 			guard let self else { return }
 			let active = self.lock.withLock { self.isStarted }
 			guard active else { return }
 			#if os(iOS)
-			try? AVAudioSession.sharedInstance().setActive(true)
+			if self.activatesSession { try? AVAudioSession.sharedInstance().setActive(true) }
 			#endif
 			if !self.engine.isRunning {
+				if retap, let continuation = self.continuation {
+					self.engine.inputNode.removeTap(onBus: 0)
+					self.installTap(continuation)
+				}
 				try? self.engine.start()
 			}
 			if !self.player.isPlaying, self.engine.isRunning {
@@ -175,16 +208,19 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 			NotificationCenter.default.removeObserver(token)
 		}
 		stopPlayback()
-		engine.inputNode.removeTap(onBus: 0)
-		engine.stop()
-		queue.async { [weak self] in
-			self?.cachedConverter = nil
-			self?.cachedConverterKey = nil
+		// On the queue, so a route change can't put the tap back while it is being removed.
+		queue.sync {
+			engine.inputNode.removeTap(onBus: 0)
+			engine.stop()
+			cachedConverter = nil
+			cachedConverterKey = nil
+			continuation?.finish()
+			continuation = nil
 		}
-		continuation?.finish()
-		continuation = nil
 		#if os(iOS)
-		try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+		if activatesSession {
+			try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+		}
 		#endif
 	}
 

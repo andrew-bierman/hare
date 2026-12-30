@@ -86,6 +86,22 @@ icon by `scripts/make-tv-icon.py`. What is left is done in App Store Connect by 
 - **TV:** add the tvOS platform to the Hare app record, then archive the `HareTV` scheme. The TestFlight workflow
   does not upload it yet.
 
+## Calls as phone calls (CallKit)
+
+On iPhone and iPad, a voice call is registered with CallKit (`HareKit/CallKitCall.swift`), so it shows as a call on
+the lock screen, in the Dynamic Island, on headsets and in a car over Bluetooth or wired CarPlay's phone screen,
+with mute and hang up from each. This needs no CarPlay entitlement, only the `voip` background mode. CallKit owns
+the audio session: the engine starts when the system activates it. If the system won't take the call, the app runs
+the audio itself as before. Calls are left out of the Phone app's Recents, there is no hold (answering a phone call
+ends the Hare call), and there are no incoming calls or VoIP pushes.
+
+CallKit is not used in China (`HandsFreeCall.allowsCallKit`, by device region or App Store storefront): App Review
+rejects apps that show it there. Review may still object to a China listing that contains CallKit, so leaving China
+mainland out of the app's availability is the sure way.
+
+The car's call screen has no Interrupt button. With interrupt-on-speech off, the microphone is closed while the
+agent speaks, so a reply can only be cut short on the phone.
+
 ## CarPlay (off by default)
 
 `Hare/CarPlay/` is a voice-first CarPlay app: opening Hare in the car calls the agent spoken to last, and the list
@@ -130,8 +146,9 @@ xcodebuild -project Hare.xcodeproj -scheme Hare -derivedDataPath ~/.cache/hare-a
 ## Siri and Shortcuts
 
 `Hare/Intents/StartCallIntent.swift` is in every build and needs no entitlement: "Call Assistant in Hare" or "Talk
-to Hare" starts a voice call, with the agent spoken to last when none is named. It opens the app, and uses the car's
-screen instead when Hare is open in CarPlay. The logic both share (recent agents, call states, the reasons a call
+to Hare" starts a voice call, with the agent spoken to last when none is named. On iPhone and iPad it starts the
+call through CallKit without opening the app, also from a locked device; it opens the app first if the microphone
+isn't allowed yet or CallKit isn't used. It uses the car's screen instead when Hare is open in CarPlay. The logic both share (recent agents, call states, the reasons a call
 can't start) is `HandsFreeCall` in `HareKit`, tested in `HandsFreeCallTests`.
 
 ## Build and test (headless, Xcode 16+)
