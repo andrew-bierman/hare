@@ -34,6 +34,7 @@ struct ProviderKeyEditorSheet: View {
 	@State private var isSaving = false
 	@State private var checkFeedback: String?
 	@State private var errorMessage: String?
+	@State private var presetSelectionCount = 0
 
 	init(mode: Mode, onSave: @escaping (ByokKeySubmission) async throws -> Void) {
 		self.mode = mode
@@ -149,6 +150,8 @@ struct ProviderKeyEditorSheet: View {
 				}
 			}
 			.formStyle(.grouped)
+			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+			.frame(maxWidth: .infinity)
 			.navigationTitle(isRotating ? "Rotate Key" : "Add Provider Key")
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
@@ -165,12 +168,14 @@ struct ProviderKeyEditorSheet: View {
 							Task { await save() }
 						}
 						.disabled(isBusy)
+						.keyboardShortcut("s", modifiers: .command)
 						.accessibilityIdentifier("byokSaveButton")
 					}
 				}
 			}
 			.interactiveDismissDisabled(isSaving)
 			.hareSensoryFeedback(.selection, trigger: form.kind)
+			.hareSensoryFeedback(.selection, trigger: presetSelectionCount)
 			.sensoryFeedback(.success, trigger: checkFeedback) { _, feedback in
 				feedback != nil
 			}
@@ -322,16 +327,22 @@ struct ProviderKeyEditorSheet: View {
 
 	private var vendorButtons: some View {
 		ScrollView(.horizontal, showsIndicators: false) {
-			HStack(spacing: 8) {
-				ForEach(Self.vendors, id: \.self) { name in
-					Button(name) {
-						guard !isRotating else { return }
-						form.provider = name
+			HareGlassContainer(spacing: HareSpacing.xs) {
+				HStack(spacing: HareSpacing.xs) {
+					ForEach(Self.vendors, id: \.self) { name in
+						let isSelected = trimmedProvider.caseInsensitiveCompare(name) == .orderedSame
+						Button(name) {
+							guard !isRotating else { return }
+							form.provider = name
+							presetSelectionCount += 1
+						}
+						.buttonStyle(.bordered)
+						.tint(isSelected ? HareColors.accent : nil)
+						.controlSize(.small)
+						.disabled(isRotating)
+						.accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+						.accessibilityIdentifier("byokVendor-\(name)")
 					}
-					.buttonStyle(.bordered)
-					.controlSize(.small)
-					.disabled(isRotating)
-					.accessibilityIdentifier("byokVendor-\(name)")
 				}
 			}
 		}
@@ -339,18 +350,24 @@ struct ProviderKeyEditorSheet: View {
 
 	private var gatewayPresetButtons: some View {
 		ScrollView(.horizontal, showsIndicators: false) {
-			HStack(spacing: 8) {
-				ForEach(Self.gatewayPresets) { preset in
-					Button(preset.label) {
-						form.baseUrl = preset.baseUrl
-						if !isRotating {
-							form.provider = ByokCatalog.freeProviderName(
-								preset.provider, existing: existingProviders)
+			HareGlassContainer(spacing: HareSpacing.xs) {
+				HStack(spacing: HareSpacing.xs) {
+					ForEach(Self.gatewayPresets) { preset in
+						let isSelected = trimmed(form.baseUrl).caseInsensitiveCompare(preset.baseUrl) == .orderedSame
+						Button(preset.label) {
+							form.baseUrl = preset.baseUrl
+							if !isRotating {
+								form.provider = ByokCatalog.freeProviderName(
+									preset.provider, existing: existingProviders)
+							}
+							presetSelectionCount += 1
 						}
+						.buttonStyle(.bordered)
+						.tint(isSelected ? HareColors.accent : nil)
+						.controlSize(.small)
+						.accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+						.accessibilityIdentifier("byokGatewayPreset-\(preset.provider)")
 					}
-					.buttonStyle(.bordered)
-					.controlSize(.small)
-					.accessibilityIdentifier("byokGatewayPreset-\(preset.provider)")
 				}
 			}
 		}
@@ -431,12 +448,16 @@ func byokTestFeedback(
 	}
 }
 
-private struct FieldProblem: View {
+private struct FieldProblem: View, Equatable {
 	let problem: String
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.problem == rhs.problem
+	}
 
 	var body: some View {
 		Label(problem, systemImage: "exclamationmark.circle")
-			.font(.caption)
-			.foregroundStyle(.red)
+			.font(HareTypography.caption)
+			.foregroundStyle(HareColors.error)
 	}
 }

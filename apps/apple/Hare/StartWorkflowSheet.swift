@@ -11,8 +11,14 @@ struct StartWorkflowSheet: View {
 	@Environment(\.dismiss) private var dismiss
 	@State private var selectedWorkflow = ""
 	@State private var input = ""
+	@State private var showsStepGraph = false
 	@State private var isStarting = false
 	@State private var error: String?
+	@ScaledMetric(relativeTo: .body) private var graphHeight: CGFloat = 220
+
+	private var selectedOption: AgentWorkflowOption? {
+		workflows.first { $0.name == selectedWorkflow }
+	}
 
 	private var canStart: Bool {
 		!selectedWorkflow.isEmpty && !isStarting
@@ -27,10 +33,19 @@ struct StartWorkflowSheet: View {
 							Text(workflow.name).tag(workflow.name)
 						}
 					}
-					if let description = workflows.first(where: { $0.name == selectedWorkflow })?.description {
+					if let description = selectedOption?.description {
 						Text(description)
 							.font(HareTypography.caption)
 							.foregroundStyle(.secondary)
+					}
+					if let steps = selectedOption?.steps, !steps.isEmpty {
+						DisclosureGroup("Preview Steps (\(steps.count))", isExpanded: $showsStepGraph) {
+							HareAIWorkflowCanvas(graph: HareWorkflowGraph.from(steps: steps))
+								.equatable()
+								.frame(height: graphHeight)
+								.padding(.vertical, HareSpacing.xs)
+						}
+						.accessibilityIdentifier("startWorkflowStepGraphToggle")
 					}
 				}
 				Section {
@@ -49,6 +64,8 @@ struct StartWorkflowSheet: View {
 				}
 			}
 			.formStyle(.grouped)
+			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+			.frame(maxWidth: .infinity)
 			.navigationTitle("Run Workflow")
 			#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
@@ -66,10 +83,13 @@ struct StartWorkflowSheet: View {
 					} else {
 						Button("Start", systemImage: "play.fill") { Task { await start() } }
 							.disabled(!canStart)
+							.keyboardShortcut(.return, modifiers: .command)
 					}
 				}
 			}
 			.interactiveDismissDisabled(isStarting)
+			.hareSensoryFeedback(.selection, trigger: selectedWorkflow)
+			.hareSensoryFeedback(.selection, trigger: showsStepGraph)
 			.sensoryFeedback(.error, trigger: error) { _, err in
 				err != nil
 			}
