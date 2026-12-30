@@ -110,15 +110,23 @@ class ApiClientTest {
     }
 
     @Test
-    fun neverSendsBearerToDifferentOrigin() = runTest {
+    fun redirectToAnotherOriginDoesNotCarryTheBearer() = runTest {
         val now = 1_000_000L
         val store = InMemoryTokenStore(TokenSet("secret-tok", "rt-1", now + 300_000L))
         val client = ApiClient(server.url("/").toString(), store, OkHttpClient(), clock = { now })
 
-        otherServer.enqueue(MockResponse().setResponseCode(200).setBody("ok"))
-        val (status, _) = client.fetchUrl(otherServer.url("/file"))
-        assertEquals(200, status)
-        val req = otherServer.takeRequest()
-        assertNull(req.getHeader("Authorization"))
+        server.enqueue(
+            MockResponse().setResponseCode(307).setHeader("Location", otherServer.url("/api/v1/me").toString()),
+        )
+        otherServer.enqueue(MockResponse().setResponseCode(404).setBody("{}"))
+        var failed = false
+        try {
+            client.me()
+        } catch (_: ApiException) {
+            failed = true
+        }
+        assertTrue(failed)
+        assertEquals("Bearer secret-tok", server.takeRequest().getHeader("Authorization"))
+        assertNull(otherServer.takeRequest().getHeader("Authorization"))
     }
 }

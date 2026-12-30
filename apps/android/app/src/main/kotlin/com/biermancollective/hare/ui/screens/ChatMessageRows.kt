@@ -200,7 +200,7 @@ private fun ToolRow(
                 )
                 Spacer(modifier = Modifier.padding(horizontal = 4.dp))
                 Text(
-                    text = tool.state,
+                    text = stringResource(toolStateLabel(tool.state)),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -249,4 +249,14 @@ private fun RawJsonRow(label: String, json: JsonElement) {
             }
         }
     }
+}
+
+/** The tool part's protocol state in plain words; a state this version does not know reads as working. */
+private fun toolStateLabel(state: String): Int = when (state) {
+    "output-available" -> R.string.tool_state_done
+    "output-error" -> R.string.tool_state_failed
+    "output-denied" -> R.string.tool_state_denied
+    "approval-requested" -> R.string.tool_state_needs_approval
+    "approval-responded" -> R.string.tool_state_answered
+    else -> R.string.tool_state_working
 }

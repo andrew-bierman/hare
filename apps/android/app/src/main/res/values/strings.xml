@@ -41,4 +41,10 @@
     <string name="error_no_pending_request">No sign-in request was waiting for this callback.</string>
     <string name="error_not_signed_in">Sign in first.</string>
     <string name="error_no_browser">No browser available to complete sign-in.</string>
+    <string name="tool_state_working">Working</string>
+    <string name="tool_state_done">Done</string>
+    <string name="tool_state_failed">Failed</string>
+    <string name="tool_state_denied">Denied</string>
+    <string name="tool_state_needs_approval">Needs approval</string>
+    <string name="tool_state_answered">Answered</string>
 </resources>
