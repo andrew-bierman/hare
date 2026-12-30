@@ -6,6 +6,12 @@ import SwiftUI
 /// Shared memory editor with live token budget meter, near/over-limit guidance, Revert, Clear, and Save.
 /// Used by both `AgentSettingsView`'s `MemorySheet` and `ChatContextSheet`.
 struct AgentMemoryEditorForm: View {
+	private enum EditorMode: String, CaseIterable, Identifiable {
+		case edit = "Edit"
+		case cards = "Cards"
+		var id: String { rawValue }
+	}
+
 	let session: ChatSession?
 	let enabled: Bool
 	let maxTokens: Int?
@@ -13,6 +19,7 @@ struct AgentMemoryEditorForm: View {
 	@Binding var isSaving: Bool
 	@State private var text: String?
 	@State private var draft = ""
+	@State private var mode: EditorMode = .edit
 	@State private var error: String?
 	@State private var saveCount = 0
 	@State private var copyCount = 0
@@ -56,10 +63,33 @@ struct AgentMemoryEditorForm: View {
 					Text("Open a chat with this agent to see your memory.").foregroundStyle(.secondary)
 				} else if text != nil {
 					budgetSummary
-					TextField("Memory", text: $draft, prompt: Text("Nothing yet."), axis: .vertical)
-						.lineLimit(6...20)
-						.disabled(isSaving)
-						.accessibilityIdentifier("memoryEditor")
+					if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+						Picker("Memory View", selection: $mode) {
+							ForEach(EditorMode.allCases) { option in
+								Text(option.rawValue).tag(option)
+							}
+						}
+						.pickerStyle(.segmented)
+						.accessibilityLabel("Memory view mode")
+						.accessibilityIdentifier("memoryViewModePicker")
+					}
+					if mode == .cards, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+						HareAIMemoryList(
+							title: "Saved Memories",
+							entries: HareMemoryParser.parse(draft),
+							onEdit: { _ in mode = .edit },
+							onForget: isSaving ? nil : { entry in
+								draft = HareMemoryParser.removing(lineIndex: entry.lineIndex, from: draft)
+							}
+						)
+						.equatable()
+						.listRowInsets(EdgeInsets(top: HareSpacing.xs, leading: 0, bottom: HareSpacing.xs, trailing: 0))
+					} else {
+						TextField("Memory", text: $draft, prompt: Text("Nothing yet."), axis: .vertical)
+							.lineLimit(6...20)
+							.disabled(isSaving)
+							.accessibilityIdentifier("memoryEditor")
+					}
 					actionRow
 				} else if error == nil {
 					HareSkeletonPlaceholder(isLoading: true) {
@@ -113,10 +143,13 @@ struct AgentMemoryEditorForm: View {
 				).post()
 			}
 		}
+		.hareSensoryFeedback(.selection, trigger: mode)
 		.hareSensoryFeedback(.success, trigger: saveCount)
 		.hareSensoryFeedback(.success, trigger: copyCount)
 		.hareSensoryFeedback(.warning, trigger: budget.status)
-		.hareSensoryFeedback(.error, trigger: error != nil)
+		.sensoryFeedback(.error, trigger: error) { _, value in
+			value != nil
+		}
 	}
 
 	@ViewBuilder
