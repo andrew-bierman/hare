@@ -90,7 +90,8 @@ test('a paused agent starts nothing until it is resumed with its history', async
 
 	await page.goto(`/settings/${agentId}`)
 	const status = page.getByRole('group', { name: 'Agent status' })
-	await status.getByRole('button', { name: 'Pause' }).click()
+	await page.getByRole('button', { name: 'More actions' }).click()
+	await page.getByRole('menuitem', { name: 'Pause agent' }).click()
 	const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'))
 	await expect(dialog).toContainText('Pause Sleeper?')
 	await expect(dialog).toContainText('Workflow runs in progress fail at their next agent step.')

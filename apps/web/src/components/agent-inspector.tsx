@@ -1,8 +1,9 @@
+// The chat's one side panel: the agent's setup, its connected apps, the member's memory and its files.
 import type { McpServerStatus, SubAgentMcpStatus } from '@hare/definition'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { BrainIcon, FileIcon, PlugIcon, SearchIcon, XIcon } from 'lucide-react'
-import { type ReactNode, useMemo, useRef, useState } from 'react'
+import { PanelRightIcon, SearchIcon, XIcon } from 'lucide-react'
+import { type ReactNode, type RefObject, useMemo, useState } from 'react'
 import { AgentFiles } from '@/components/agent-files'
 import { AgentMemory } from '@/components/agent-memory'
 import { LocalDateTime } from '@/components/local-time'
@@ -299,23 +300,32 @@ export function ChatContextMcpPanel({
 	)
 }
 
-export function ChatContextTrigger({
+type InspectorTab = 'setup' | 'apps' | 'memory' | 'files'
+
+export function AgentInspector({
 	orgId,
 	agentId,
 	userId,
 	agentName,
+	open,
+	onOpenChange,
+	triggerRef,
+	onPrepare,
+	setup,
 }: {
 	orgId: string
 	agentId: string
 	userId: string
 	agentName: string
+	open: boolean
+	onOpenChange: (open: boolean) => void
+	triggerRef: RefObject<HTMLButtonElement | null>
+	/** Called when the button is about to be used, to load the setup form early. */
+	onPrepare: () => void
+	/** Left out while the setup form is already beside the chat. */
+	setup?: ReactNode
 }) {
 	const hare = useHareAgent()
-	const [open, setOpen] = useState(false)
-	const [activeTab, setActiveTab] = useState('mcp')
-	const [mcpSearch, setMcpSearch] = useState('')
-	const [mcpFilter, setMcpFilter] = useState<McpContextFilter>('all')
-	const triggerRef = useRef<HTMLButtonElement>(null)
 	const ownQuery = useQuery(callQuery(hare, 'getMcpStatus'))
 	const subAgentsQuery = useQuery({
 		...callQuery(hare, 'getSubAgentMcpStatus'),
@@ -330,74 +340,90 @@ export function ChatContextTrigger({
 	const subAgents = subAgentsQuery.data ?? []
 	const summary = summarizeMcpConnections({ own, subAgents })
 	const memoryEnabled = settingsQuery.data?.definition.memory.enabled ?? true
+	const [chosen, setChosen] = useState<InspectorTab>('setup')
+	const tab = chosen === 'setup' && !setup ? 'apps' : chosen
+	const [mcpSearch, setMcpSearch] = useState('')
+	const [mcpFilter, setMcpFilter] = useState<McpContextFilter>('all')
 
 	return (
 		<>
 			<Button
 				ref={triggerRef}
 				type="button"
-				variant="outline"
-				size="sm"
-				className="max-lg:size-8 max-lg:px-0"
-				title="Context (MCP apps, memory & files)"
-				onClick={() => setOpen(true)}
+				variant="ghost"
+				size="icon-sm"
+				className="relative"
+				title="Agent panel (⌘.)"
+				aria-label={
+					summary.needingAction > 0
+						? `Agent panel, ${summary.needingAction} apps need attention`
+						: 'Agent panel'
+				}
+				aria-keyshortcuts="Meta+Period Control+Period"
+				onMouseEnter={onPrepare}
+				onFocus={onPrepare}
+				onClick={() => {
+					if (summary.needingAction > 0) setChosen('apps')
+					onOpenChange(true)
+				}}
 			>
-				<PlugIcon />
-				<span className="sr-only lg:not-sr-only">Context</span>
-				{summary.needingAction > 0 ? (
-					<Badge variant="destructive" className="max-lg:hidden">
-						{summary.needingAction}
-					</Badge>
-				) : summary.totalServers > 0 ? (
-					<Badge variant="secondary" className="max-lg:hidden tabular-nums">
-						{summary.connectedServers}/{summary.totalServers}
-					</Badge>
-				) : null}
+				<PanelRightIcon />
+				{summary.needingAction > 0 && (
+					<span className="absolute top-1 right-1 size-2 rounded-full bg-destructive" />
+				)}
 			</Button>
-			<Sheet open={open} onOpenChange={setOpen}>
+			<Sheet open={open} onOpenChange={onOpenChange}>
 				<SheetContent
-					className="w-full gap-0 sm:max-w-lg"
+					className="w-full gap-0 sm:max-w-xl"
 					onCloseAutoFocus={(event) => {
 						event.preventDefault()
 						triggerRef.current?.focus()
 					}}
 				>
 					<SheetHeader className="border-b">
-						<SheetTitle>{agentName} context</SheetTitle>
+						<SheetTitle>{agentName}</SheetTitle>
 						<SheetDescription>
-							Inspect live MCP apps, manage personal memory, and preview workspace files without
-							leaving chat.
+							Changes apply to the next message.{' '}
+							<Link
+								to="/settings/$agentId"
+								params={{ agentId }}
+								className="underline underline-offset-4"
+							>
+								All settings
+							</Link>
 						</SheetDescription>
 					</SheetHeader>
 					<Tabs
-						value={activeTab}
-						onValueChange={setActiveTab}
+						value={tab}
+						onValueChange={(value) => setChosen(value as InspectorTab)}
 						className="flex min-h-0 flex-1 flex-col gap-0"
 					>
 						<div className="shrink-0 border-b px-4 py-2">
 							<TabsList className="w-full">
-								<TabsTrigger value="mcp" className="gap-1.5">
-									<PlugIcon className="size-3.5" />
-									MCP Apps
+								{setup && <TabsTrigger value="setup">Setup</TabsTrigger>}
+								<TabsTrigger value="apps" className="gap-1.5">
+									Apps
 									{summary.totalServers > 0 && (
 										<Badge variant="secondary" className="tabular-nums">
 											{summary.connectedServers}/{summary.totalServers}
 										</Badge>
 									)}
 								</TabsTrigger>
-								<TabsTrigger value="memory" className="gap-1.5">
-									<BrainIcon className="size-3.5" />
-									Memory
-								</TabsTrigger>
-								{orgId && (
-									<TabsTrigger value="files" className="gap-1.5">
-										<FileIcon className="size-3.5" />
-										Files
-									</TabsTrigger>
-								)}
+								<TabsTrigger value="memory">Memory</TabsTrigger>
+								{orgId && <TabsTrigger value="files">Files</TabsTrigger>}
 							</TabsList>
 						</div>
-						<TabsContent value="mcp" className="min-h-0 flex-1">
+						{setup && (
+							// Kept mounted so unsaved edits survive a look at another tab.
+							<TabsContent
+								value="setup"
+								forceMount
+								className="min-h-0 flex-1 data-[state=inactive]:hidden"
+							>
+								{setup}
+							</TabsContent>
+						)}
+						<TabsContent value="apps" className="min-h-0 flex-1">
 							<ScrollArea className="h-full">
 								<div className="p-4">
 									<ChatContextMcpPanel
@@ -412,15 +438,6 @@ export function ChatContextTrigger({
 										renderActions={(status, subAgentId) => (
 											<McpConnection status={status} subAgentId={subAgentId} />
 										)}
-										settingsLink={
-											<Link
-												to="/settings/$agentId"
-												params={{ agentId }}
-												className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
-											>
-												Configure
-											</Link>
-										}
 									/>
 								</div>
 							</ScrollArea>
@@ -428,7 +445,7 @@ export function ChatContextTrigger({
 						<TabsContent value="memory" className="min-h-0 flex-1">
 							<ScrollArea className="h-full">
 								<div className="p-4">
-									{activeTab === 'memory' && (
+									{tab === 'memory' && (
 										<AgentMemory agentId={agentId} userId={userId} enabled={memoryEnabled} />
 									)}
 								</div>
@@ -438,7 +455,7 @@ export function ChatContextTrigger({
 							<TabsContent value="files" className="min-h-0 flex-1">
 								<ScrollArea className="h-full">
 									<div className="p-4">
-										{activeTab === 'files' && <AgentFiles orgId={orgId} agentId={agentId} />}
+										{tab === 'files' && <AgentFiles orgId={orgId} agentId={agentId} />}
 									</div>
 								</ScrollArea>
 							</TabsContent>

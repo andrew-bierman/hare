@@ -307,7 +307,8 @@ test('a workflow is built, run, approved and finished in the browser', async ({
 	await save(page, 2)
 
 	await page.goto(`/chat/${agentId}`)
-	await page.getByRole('link', { name: 'Workflows', exact: true }).click()
+	await page.getByRole('heading').getByRole('button').click()
+	await page.getByRole('menuitem', { name: 'Workflows' }).click()
 	await startRun(page, 'the news')
 	await expect(approval(page)).toContainText('Draft of the news')
 	await expect(runStep(page, 'draft')).toContainText('Completed')

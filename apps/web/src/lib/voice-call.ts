@@ -348,8 +348,12 @@ class HareVoiceCaptureProcessor extends AudioWorkletProcessor {
 registerProcessor('hare-voice-capture-processor', HareVoiceCaptureProcessor);
 `
 
+export type CaptureDevice = { deviceId: string | undefined; label: string }
+
 export interface BrowserVoiceAudioInputOptions {
 	getDeviceId?: () => string | undefined
+	/** Told which microphone the browser opened, which may not be the one asked for. */
+	onDevice?: (device: CaptureDevice) => void
 	shouldGate: () => boolean
 }
 
@@ -412,6 +416,8 @@ export function createBrowserVoiceAudioInput(
 				return
 			}
 			stream = nextStream
+			const [track] = nextStream.getAudioTracks()
+			if (track) options.onDevice?.({ deviceId: track.getSettings().deviceId, label: track.label })
 
 			const ctx = new AudioContext({ sampleRate: 48_000 })
 			audioContext = ctx

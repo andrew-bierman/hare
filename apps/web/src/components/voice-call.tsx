@@ -19,6 +19,7 @@ import { connectToken } from '@/lib/connect'
 import {
 	type ActiveCallTarget,
 	type CallEvent,
+	type CaptureDevice,
 	type CallState,
 	CONNECT_TIMEOUT_MESSAGE,
 	callReducer,
@@ -33,7 +34,7 @@ import {
 	type VoiceAgentStatus,
 	voiceInterruptThreshold,
 } from '@/lib/voice-call'
-export { ActiveCallBar, CallStatusBar, VoiceCall } from './voice-call-controls'
+export { ActiveCallBar, CallDock, VoiceCall } from './voice-call-controls'
 
 const PROBLEM_TOAST = { id: 'call-problem', duration: Number.POSITIVE_INFINITY, closeButton: true }
 /** Covers a socket that never opens and a server that never answers; neither reports an end by itself. */
@@ -44,6 +45,8 @@ export interface LiveVoiceSnapshot {
 	isMuted: boolean
 	interimTranscript: string | null
 	connected: boolean
+	/** The microphone the browser is actually capturing from; unset until capture starts. */
+	activeMic: CaptureDevice | undefined
 }
 
 const IDLE_VOICE_SNAPSHOT: LiveVoiceSnapshot = {
@@ -51,6 +54,7 @@ const IDLE_VOICE_SNAPSHOT: LiveVoiceSnapshot = {
 	isMuted: false,
 	interimTranscript: null,
 	connected: false,
+	activeMic: undefined,
 }
 
 interface VoiceControls {
@@ -100,7 +104,8 @@ function createVoiceSnapshotStore(): VoiceSnapshotStore {
 				current.status === next.status &&
 				current.isMuted === next.isMuted &&
 				current.interimTranscript === next.interimTranscript &&
-				current.connected === next.connected
+				current.connected === next.connected &&
+				current.activeMic === next.activeMic
 			) {
 				return
 			}
@@ -257,10 +262,12 @@ function VoiceSocketBridge({
 			),
 		[instanceName, token],
 	)
+	const [activeMic, setActiveMic] = useState<CaptureDevice | undefined>(undefined)
 	const audioInput = useMemo(
 		() =>
 			createBrowserVoiceAudioInput({
 				getDeviceId: () => micDeviceIdRef.current,
+				onDevice: setActiveMic,
 				shouldGate: () =>
 					shouldGateVoiceMic({
 						allowBargeIn,
@@ -280,6 +287,18 @@ function VoiceSocketBridge({
 		interruptThreshold: voiceInterruptThreshold(allowBargeIn),
 		enabled: true,
 	})
+
+	// Capture reads the chosen microphone only when it starts, so a change during a call restarts it.
+	const appliedMicRef = useRef(micDeviceId)
+	useEffect(() => {
+		if (appliedMicRef.current === micDeviceId) return
+		appliedMicRef.current = micDeviceId
+		if (phase !== 'in-call') return
+		audioInput.stop()
+		void Promise.resolve(audioInput.start()).catch(() => {
+			toast.error(MIC_UNAVAILABLE_MESSAGE, PROBLEM_TOAST)
+		})
+	}, [micDeviceId, phase, audioInput])
 
 	useEffect(() => {
 		statusRef.current = voice.status
@@ -305,8 +324,16 @@ function VoiceSocketBridge({
 			isMuted: voice.isMuted,
 			interimTranscript: voice.interimTranscript,
 			connected: voice.connected,
+			activeMic,
 		})
-	}, [snapshotStore, voice.status, voice.isMuted, voice.interimTranscript, voice.connected])
+	}, [
+		snapshotStore,
+		voice.status,
+		voice.isMuted,
+		voice.interimTranscript,
+		voice.connected,
+		activeMic,
+	])
 
 	useEffect(() => {
 		if (phase !== 'connecting' || !voice.connected || started.current) return

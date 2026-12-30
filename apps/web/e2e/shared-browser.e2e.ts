@@ -90,6 +90,7 @@ test('signing out ends a voice call and releases the microphone', async ({
 	await page.getByRole('button', { name: 'Call', exact: true }).click()
 	await expect(page.getByRole('button', { name: 'End', exact: true })).toBeVisible()
 	await expect(page.getByRole('button', { name: 'Mute' })).toBeVisible()
+	await expect(page.getByRole('button', { name: /^Select microphone: ./ })).toBeVisible()
 	await expect.poll(liveTracks).toBe(1)
 
 	await clickSignOut({ page, member, isMobile })

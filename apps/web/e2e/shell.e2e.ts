@@ -304,21 +304,21 @@ test.describe('keyboard', () => {
 		})
 	})
 
-	test('chat controls show focus and the configure sheet traps it', async ({ page, member: _ }) => {
+	test('chat controls show focus and the agent panel traps it', async ({ page, member: _ }) => {
 		const agentId = await createAgent(page, 'Assistant', 'Keyboard check')
 		await page.goto(`/chat/${agentId}`)
-		const configure = page.getByRole('button', { name: 'Configure' })
+		const panel = page.getByRole('button', { name: 'Agent panel' })
 		const composer = page.getByRole('textbox', { name: 'Message' })
-		await expect(configure).toBeVisible()
+		await expect(panel).toBeVisible()
 		await expectFocusIndicator(sidebarTrigger(page))
 		await expectFocusIndicator(
 			composer,
 			page.locator('[data-slot="input-group"]').filter({ has: composer }),
 		)
-		await expectFocusIndicator(configure)
+		await expectFocusIndicator(panel)
 
 		await page.keyboard.press('Enter')
-		const sheet = page.getByRole('dialog', { name: /^Configure/ })
+		const sheet = page.getByRole('dialog', { name: 'Keyboard check' })
 		await expect(sheet).toBeVisible()
 		await expect(sheet.locator(':focus')).toHaveCount(1)
 		await expectFocusTrapped(page, {
@@ -352,7 +352,7 @@ test.describe('keyboard', () => {
 	}) => {
 		const agentId = await createAgent(page, 'Assistant', 'Focus return check')
 		await page.goto(`/chat/${agentId}`)
-		const openers = [page.getByRole('button', { name: 'Configure' })]
+		const openers = [page.getByRole('button', { name: 'Agent panel' })]
 		if (isMobile) openers.push(sidebarTrigger(page))
 		for (const opener of openers) {
 			await opener.focus()
