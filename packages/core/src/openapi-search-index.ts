@@ -37,6 +37,9 @@ function isRecord(value: unknown): value is JsonRecord {
 	return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+const TILDE_1_RE = /~1/g
+const TILDE_0_RE = /~0/g
+
 function resolveRefWithMemo(
 	node: unknown,
 	spec: JsonRecord,
@@ -59,20 +62,21 @@ function resolveRefWithMemo(
 		if (visited.has(ref)) {
 			// Cycle detected: keep raw node shape (matching original resolveRef) and skip memoizing ancestors.
 			const out: JsonRecord = {}
-			for (const [k, v] of Object.entries(node)) {
-				out[k] = resolveRefWithMemo(v, spec, visited, memo).value
+			for (const k in node) {
+				if (!Object.hasOwn(node, k)) continue
+				out[k] = resolveRefWithMemo(node[k], spec, visited, memo).value
 			}
 			return { value: out, hasCycle: true }
 		}
 		if (memo?.has(ref)) {
 			return { value: memo.get(ref), hasCycle: false }
 		}
-		const parts = ref
-			.slice(2)
-			.split('/')
-			.map((p) => p.replace(/~1/g, '/').replace(/~0/g, '~'))
+		const parts = ref.slice(2).split('/')
 		let current: unknown = spec
-		for (const part of parts) {
+		for (const rawPart of parts) {
+			const part = rawPart.includes('~')
+				? rawPart.replace(TILDE_1_RE, '/').replace(TILDE_0_RE, '~')
+				: rawPart
 			if (!isRecord(current) || !(part in current)) {
 				current = undefined
 				break
@@ -93,8 +97,9 @@ function resolveRefWithMemo(
 
 	let hasCycle = false
 	const out: JsonRecord = {}
-	for (const [k, v] of Object.entries(node)) {
-		const res = resolveRefWithMemo(v, spec, visited, memo)
+	for (const k in node) {
+		if (!Object.hasOwn(node, k)) continue
+		const res = resolveRefWithMemo(node[k], spec, visited, memo)
 		out[k] = res.value
 		if (res.hasCycle) hasCycle = true
 	}
@@ -105,10 +110,11 @@ function resolveRefWithMemo(
 export function resolveRef(
 	node: unknown,
 	spec: JsonRecord,
-	visited: Set<string> = new Set(),
+	visited?: Set<string>,
 	memo?: Map<string, unknown>,
 ): unknown {
-	return resolveRefWithMemo(node, spec, new Set(visited), memo).value
+	const activeVisited = visited ? new Set(visited) : new Set<string>()
+	return resolveRefWithMemo(node, spec, activeVisited, memo).value
 }
 
 /** Collects the searchable words of a schema: its descriptions, titles and property names. */
@@ -123,9 +129,10 @@ export function collectSchemaTerms(node: unknown, out: string[], depth = 0): voi
 	if (typeof node.description === 'string') out.push(node.description)
 	if (typeof node.title === 'string') out.push(node.title)
 	if (isRecord(node.properties)) {
-		for (const [propName, propSchema] of Object.entries(node.properties)) {
+		for (const propName in node.properties) {
+			if (!Object.hasOwn(node.properties, propName)) continue
 			out.push(propName)
-			collectSchemaTerms(propSchema, out, depth + 1)
+			collectSchemaTerms(node.properties[propName], out, depth + 1)
 		}
 	}
 	if (node.items) collectSchemaTerms(node.items, out, depth + 1)
@@ -137,6 +144,7 @@ export function collectSchemaTerms(node: unknown, out: string[], depth = 0): voi
 function requestBodySchemaOf(
 	operation: JsonRecord,
 	spec: JsonRecord,
+	visited: Set<string>,
 	memo: Map<string, unknown>,
 ): unknown {
 	if (!isRecord(operation.requestBody) || !isRecord(operation.requestBody.content)) return null
@@ -144,24 +152,30 @@ function requestBodySchemaOf(
 		operation.requestBody.content['application/json'] ??
 		Object.values(operation.requestBody.content)[0]
 	if (!isRecord(jsonMedia) || jsonMedia.schema === undefined) return null
-	return resolveRef(jsonMedia.schema, spec, new Set(), memo)
+	return resolveRefWithMemo(jsonMedia.schema, spec, visited, memo).value
 }
 
 function responseSchemaOf(
 	operation: JsonRecord,
 	spec: JsonRecord,
+	visited: Set<string>,
 	memo: Map<string, unknown>,
 ): unknown {
 	if (!isRecord(operation.responses)) return null
-	const responseEntry =
-		operation.responses['200'] ??
-		operation.responses['201'] ??
-		Object.entries(operation.responses).find(([status]) => status.startsWith('2'))?.[1]
+	let responseEntry: unknown = operation.responses['200'] ?? operation.responses['201']
+	if (responseEntry === undefined) {
+		for (const status in operation.responses) {
+			if (Object.hasOwn(operation.responses, status) && status.startsWith('2')) {
+				responseEntry = operation.responses[status]
+				break
+			}
+		}
+	}
 	if (!isRecord(responseEntry) || !isRecord(responseEntry.content)) return null
 	const jsonMedia =
 		responseEntry.content['application/json'] ?? Object.values(responseEntry.content)[0]
 	if (!isRecord(jsonMedia) || jsonMedia.schema === undefined) return null
-	return resolveRef(jsonMedia.schema, spec, new Set(), memo)
+	return resolveRefWithMemo(jsonMedia.schema, spec, visited, memo).value
 }
 
 /** Every endpoint of the document, in document order, with its references resolved. */
@@ -170,6 +184,7 @@ export function buildOpenApiIndex(spec: JsonRecord): OpenApiIndexEntry[] {
 	const entries: OpenApiIndexEntry[] = []
 	// Memoize cycle-free `$ref` targets across endpoints so shared schemas resolve once.
 	const refMemo = new Map<string, unknown>()
+	const visited = new Set<string>()
 
 	for (const [path, rawPathItem] of Object.entries(paths)) {
 		if (!isRecord(rawPathItem)) continue
@@ -182,20 +197,24 @@ export function buildOpenApiIndex(spec: JsonRecord): OpenApiIndexEntry[] {
 			const summary = typeof op.summary === 'string' ? op.summary : null
 			const description = typeof op.description === 'string' ? op.description : null
 
-			const rawParams = Array.isArray(op.parameters) ? op.parameters : []
-			const parameters = rawParams
-				.map((p) => resolveRef(p, spec, new Set(), refMemo))
-				.filter(isRecord)
-				.map((p) => ({
-					name: typeof p.name === 'string' ? p.name : '',
-					in: typeof p.in === 'string' ? p.in : 'query',
-					required: Boolean(p.required),
-					schema: p.schema ?? null,
-				}))
-				.filter((p) => p.name.length > 0)
+			const parameters: OpenApiIndexParameter[] = []
+			if (Array.isArray(op.parameters)) {
+				for (const rawParam of op.parameters) {
+					const resolved = resolveRefWithMemo(rawParam, spec, visited, refMemo).value
+					if (!isRecord(resolved)) continue
+					const name = typeof resolved.name === 'string' ? resolved.name : ''
+					if (name.length === 0) continue
+					parameters.push({
+						name,
+						in: typeof resolved.in === 'string' ? resolved.in : 'query',
+						required: Boolean(resolved.required),
+						schema: resolved.schema ?? null,
+					})
+				}
+			}
 
-			const requestBodySchema = requestBodySchemaOf(op, spec, refMemo)
-			const responseSchema = responseSchemaOf(op, spec, refMemo)
+			const requestBodySchema = requestBodySchemaOf(op, spec, visited, refMemo)
+			const responseSchema = responseSchemaOf(op, spec, visited, refMemo)
 
 			const schemaTerms: string[] = []
 			collectSchemaTerms(requestBodySchema, schemaTerms)

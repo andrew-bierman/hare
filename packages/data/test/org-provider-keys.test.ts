@@ -592,6 +592,50 @@ describe('BYOK usage is recorded, never billed', () => {
 			).toMatchObject({ status: 'ok', apiKey: ROTATED })
 			// Fresh KEK was imported once and reused across add, rotate, and decrypt.
 			expect(importSpy).toHaveBeenCalledTimes(1)
+
+			// Metadata reads never select ciphertext or iv columns.
+			queries.length = 0
+			await getOrgProviderKey(countedDb, { organizationId: orgId, provider: 'anthropic' })
+			await listOrgProviderKeys(countedDb, { organizationId: orgId })
+			expect(queries).toHaveLength(2)
+			for (const sql of queries) {
+				expect(sql).not.toContain('ciphertext')
+				expect(sql).not.toContain('"iv"')
+			}
+
+			// Concurrent cold multi-provider decryption coalesces importKey to 1 call.
+			const freshBatchKek = makeKek()
+			const org2 = await newOrg()
+			await Promise.all([
+				addOrgProviderKey(db, {
+					organizationId: org2,
+					provider: 'openai',
+					plaintext: 'sk-openai-batch-1',
+					kek: freshBatchKek,
+				}),
+				addOrgProviderKey(db, {
+					organizationId: org2,
+					provider: 'google',
+					plaintext: 'AIza-google-batch-2',
+					kek: freshBatchKek,
+				}),
+			])
+			// Fresh KEK was imported only once across concurrent adds and subsequent batch decrypt.
+			expect(importSpy).toHaveBeenCalledTimes(2)
+			const batchResolved = await getOrgProviderKeysForRequest(db, {
+				organizationId: org2,
+				providers: ['openai', 'google'],
+				kek: freshBatchKek,
+			})
+			expect(batchResolved.get('openai')).toMatchObject({
+				status: 'ok',
+				apiKey: 'sk-openai-batch-1',
+			})
+			expect(batchResolved.get('google')).toMatchObject({
+				status: 'ok',
+				apiKey: 'AIza-google-batch-2',
+			})
+			expect(importSpy).toHaveBeenCalledTimes(2)
 		} finally {
 			importSpy.mockRestore()
 		}

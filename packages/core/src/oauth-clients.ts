@@ -81,6 +81,8 @@ export const RevokedConnectedAppOutput = z.object({
 	consentId: z.string(),
 })
 
+const WHITESPACE_RE = /\s+/
+
 function normalizeScopes(raw: unknown): string[] {
 	if (Array.isArray(raw)) return raw.filter((s): s is string => typeof s === 'string')
 	if (typeof raw === 'string') {
@@ -94,7 +96,7 @@ function normalizeScopes(raw: unknown): string[] {
 				// fall through to whitespace split
 			}
 		}
-		return trimmed.split(/\s+/).filter(Boolean)
+		return trimmed.split(WHITESPACE_RE).filter(Boolean)
 	}
 	return []
 }

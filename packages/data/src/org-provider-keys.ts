@@ -9,14 +9,19 @@ import { orgProviderKeys } from './schema'
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
+const BASE64_ENCODE_CHUNK = 0x4000
+const BASE64_RE = /^[A-Za-z0-9+/]+=*$/
+
 function bytesToBase64(bytes: Uint8Array): string {
 	let binary = ''
-	for (const byte of bytes) binary += String.fromCharCode(byte)
+	for (let i = 0; i < bytes.byteLength; i += BASE64_ENCODE_CHUNK) {
+		binary += String.fromCharCode(...bytes.subarray(i, i + BASE64_ENCODE_CHUNK))
+	}
 	return btoa(binary)
 }
 
 function base64ToBytes(value: string): Uint8Array<ArrayBuffer> | null {
-	if (!value || !/^[A-Za-z0-9+/]+=*$/.test(value)) return null
+	if (!value || !BASE64_RE.test(value)) return null
 	try {
 		const binary = atob(value)
 		const out = new Uint8Array(binary.length)
@@ -28,18 +33,23 @@ function base64ToBytes(value: string): Uint8Array<ArrayBuffer> | null {
 }
 
 const MAX_CACHED_KEKS = 16
-const kekCache = new Map<string, CryptoKey>()
+const kekCache = new Map<string, Promise<CryptoKey>>()
 
-/** Imports a base64-encoded 32-byte AES-256-GCM key-encryption key (`BYOK_KEK`), caching resolved CryptoKeys. */
-async function importKek(kek: string): Promise<CryptoKey> {
+/** Imports a base64-encoded 32-byte AES-256-GCM key-encryption key (`BYOK_KEK`), coalescing and caching resolved CryptoKeys. */
+function importKek(kek: string): Promise<CryptoKey> {
 	const trimmed = kek.trim()
 	const cached = kekCache.get(trimmed)
-	if (cached) return cached
+	if (cached) {
+		// Refresh LRU recency.
+		kekCache.delete(trimmed)
+		kekCache.set(trimmed, cached)
+		return cached
+	}
 	const raw = base64ToBytes(trimmed)
 	if (!raw || raw.length !== 32) {
-		throw new Error('BYOK_KEK must be a base64-encoded 32-byte key.')
+		return Promise.reject(new Error('BYOK_KEK must be a base64-encoded 32-byte key.'))
 	}
-	const key = await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, [
+	const pending = crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, [
 		'encrypt',
 		'decrypt',
 	])
@@ -47,8 +57,11 @@ async function importKek(kek: string): Promise<CryptoKey> {
 		const oldest = kekCache.keys().next().value
 		if (oldest !== undefined) kekCache.delete(oldest)
 	}
-	kekCache.set(trimmed, key)
-	return key
+	kekCache.set(trimmed, pending)
+	void pending.catch(() => {
+		if (kekCache.get(trimmed) === pending) kekCache.delete(trimmed)
+	})
+	return pending
 }
 
 /** AAD binding a stored key to its org and provider, so a row copied to another org fails to decrypt. */
@@ -151,6 +164,21 @@ export interface OrgProviderKeyMetadata {
 	createdAt: Date
 	updatedAt: Date
 }
+
+const METADATA_COLUMNS = {
+	id: orgProviderKeys.id,
+	organizationId: orgProviderKeys.organizationId,
+	provider: orgProviderKeys.provider,
+	last4: orgProviderKeys.last4,
+	gatewayId: orgProviderKeys.gatewayId,
+	baseUrl: orgProviderKeys.baseUrl,
+	status: orgProviderKeys.status,
+	verifiedAt: orgProviderKeys.verifiedAt,
+	rotatedAt: orgProviderKeys.rotatedAt,
+	createdBy: orgProviderKeys.createdBy,
+	createdAt: orgProviderKeys.createdAt,
+	updatedAt: orgProviderKeys.updatedAt,
+} as const
 
 function toMetadata(row: typeof orgProviderKeys.$inferSelect): OrgProviderKeyMetadata {
 	return {
@@ -255,8 +283,18 @@ export async function getOrgProviderKey(
 	db: Db,
 	options: { organizationId: string; provider: string },
 ): Promise<OrgProviderKeyMetadata | null> {
-	const row = await findRow(db, options.organizationId, assertProvider(options.provider))
-	return row ? toMetadata(row) : null
+	const provider = assertProvider(options.provider)
+	const [row] = await db
+		.select(METADATA_COLUMNS)
+		.from(orgProviderKeys)
+		.where(
+			and(
+				eq(orgProviderKeys.organizationId, options.organizationId),
+				eq(orgProviderKeys.provider, provider),
+			),
+		)
+		.limit(1)
+	return row ?? null
 }
 
 /** Masked metadata for every key of an org. Never returns plaintext. */
@@ -264,12 +302,11 @@ export async function listOrgProviderKeys(
 	db: Db,
 	options: { organizationId: string },
 ): Promise<OrgProviderKeyMetadata[]> {
-	const rows = await db
-		.select()
+	return db
+		.select(METADATA_COLUMNS)
 		.from(orgProviderKeys)
 		.where(eq(orgProviderKeys.organizationId, options.organizationId))
 		.orderBy(orgProviderKeys.provider)
-	return rows.map(toMetadata)
 }
 
 /**
@@ -502,26 +539,39 @@ export async function getOrgProviderKeysForRequest(
 	const resolved = new Map<string, ByokKeyResolution>()
 	if (uniqueProviders.length === 0) return resolved
 
-	const chunks: string[][] = []
-	for (let i = 0; i < uniqueProviders.length; i += BYOK_LOOKUP_CHUNK) {
-		chunks.push(uniqueProviders.slice(i, i + BYOK_LOOKUP_CHUNK))
-	}
 	const rowsByProvider = new Map<string, typeof orgProviderKeys.$inferSelect>()
-	const chunkResults = await Promise.all(
-		chunks.map((chunk) =>
-			db
-				.select()
-				.from(orgProviderKeys)
-				.where(
-					and(
-						eq(orgProviderKeys.organizationId, options.organizationId),
-						inArray(orgProviderKeys.provider, chunk),
-					),
+	if (uniqueProviders.length <= BYOK_LOOKUP_CHUNK) {
+		const rows = await db
+			.select()
+			.from(orgProviderKeys)
+			.where(
+				and(
+					eq(orgProviderKeys.organizationId, options.organizationId),
+					inArray(orgProviderKeys.provider, uniqueProviders),
 				),
-		),
-	)
-	for (const rows of chunkResults) {
+			)
 		for (const row of rows) rowsByProvider.set(row.provider, row)
+	} else {
+		const chunks: string[][] = []
+		for (let i = 0; i < uniqueProviders.length; i += BYOK_LOOKUP_CHUNK) {
+			chunks.push(uniqueProviders.slice(i, i + BYOK_LOOKUP_CHUNK))
+		}
+		const chunkResults = await Promise.all(
+			chunks.map((chunk) =>
+				db
+					.select()
+					.from(orgProviderKeys)
+					.where(
+						and(
+							eq(orgProviderKeys.organizationId, options.organizationId),
+							inArray(orgProviderKeys.provider, chunk),
+						),
+					),
+			),
+		)
+		for (const rows of chunkResults) {
+			for (const row of rows) rowsByProvider.set(row.provider, row)
+		}
 	}
 	const entries = await Promise.all(
 		uniqueProviders.map(

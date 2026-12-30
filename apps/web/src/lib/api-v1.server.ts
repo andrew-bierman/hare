@@ -18,6 +18,9 @@ import { ensureCatalogFresh } from './catalog.server'
 import { signConnectToken } from './connect-token'
 
 const CATALOG_KINDS = new Set<ModelKind>(['chat', 'tts', 'stt'])
+const BEARER_TOKEN_RE = /^Bearer\s+(\S+)$/i
+const WHITESPACE_RE = /\s+/
+const API_V1_PREFIX = '/api/v1'
 
 /** In-isolate TTL for the Better Auth public JWKS resolver on `/api/v1` bearer checks. */
 const JWKS_CACHE_TTL_MS = 5 * 60 * 1_000
@@ -103,7 +106,7 @@ export interface ApiCtx {
 const unauthorized = (message: string) => new APIError('UNAUTHORIZED', { message })
 
 async function verifyNativeBearerSubject(ctx: ApiCtx & { request: Request }): Promise<string> {
-	const token = /^Bearer\s+(\S+)$/i.exec(ctx.request.headers.get('authorization') ?? '')?.[1]
+	const token = BEARER_TOKEN_RE.exec(ctx.request.headers.get('authorization') ?? '')?.[1]
 	if (!token) throw unauthorized('Send an access token as `Authorization: Bearer`.')
 	const authContext = await ctx.auth.$context
 	const baseURL = authContext.options.baseURL
@@ -140,10 +143,9 @@ async function verifyNativeBearerSubject(ctx: ApiCtx & { request: Request }): Pr
 		}
 		userId = payload.sub
 		azp = typeof payload.azp === 'string' ? payload.azp : undefined
-		const scopes = (typeof payload.scope === 'string' ? payload.scope : '')
-			.split(/\s+/)
-			.filter(Boolean)
-		hasMcpScope = scopes.some((s) => s.startsWith('hare:'))
+		const rawScope = typeof payload.scope === 'string' ? payload.scope : ''
+		hasMcpScope =
+			rawScope.includes('hare:') && rawScope.split(WHITESPACE_RE).some((s) => s.startsWith('hare:'))
 		hasOrgBinding = typeof payload.org_id === 'string' && payload.org_id.length > 0
 	} catch {
 		throw unauthorized('The access token is invalid or expired.')
@@ -237,16 +239,26 @@ const errorResponse = (status: number, error: string, message: string) =>
 
 /** Routes one `/api/v1/*` request. Errors come back as `{ error, message }` (apiV1Error). */
 export async function handleApiV1(ctx: ApiCtx & { request: Request }) {
-	const path = new URL(ctx.request.url).pathname.replace(/^\/api\/v1/, '')
-	const matches = ROUTES.map((route) => ({ route, match: route.pattern.exec(path) })).filter(
-		(m) => m.match,
-	)
-	if (matches.length === 0) return errorResponse(404, 'NOT_FOUND', 'No such route.')
-	const hit = matches.find((m) => m.route.method === ctx.request.method)
-	if (!hit?.match) return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Method not allowed.')
+	const pathname = new URL(ctx.request.url).pathname
+	const path = pathname.startsWith(API_V1_PREFIX) ? pathname.slice(API_V1_PREFIX.length) : pathname
+	let matchedAny = false
+	let hitRoute: Route | undefined
+	let hitMatch: RegExpExecArray | null = null
+	for (const route of ROUTES) {
+		const match = route.pattern.exec(path)
+		if (!match) continue
+		matchedAny = true
+		if (route.method === ctx.request.method) {
+			hitRoute = route
+			hitMatch = match
+			break
+		}
+	}
+	if (!matchedAny) return errorResponse(404, 'NOT_FOUND', 'No such route.')
+	if (!hitRoute || !hitMatch) return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Method not allowed.')
 	let params: string[]
 	try {
-		params = hit.match.slice(1).map(decodeURIComponent)
+		params = hitMatch.slice(1).map(decodeURIComponent)
 	} catch {
 		return errorResponse(400, 'BAD_REQUEST', 'Malformed path.')
 	}
@@ -255,7 +267,7 @@ export async function handleApiV1(ctx: ApiCtx & { request: Request }) {
 		if (ipLimited) return ipLimited
 	}
 	try {
-		const body = await hit.route.run(ctx, params)
+		const body = await hitRoute.run(ctx, params)
 		if (body instanceof Response) return body
 		return Response.json(body, { headers: { 'cache-control': 'no-store' } })
 	} catch (error) {
