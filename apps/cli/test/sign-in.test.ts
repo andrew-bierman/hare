@@ -28,6 +28,9 @@ async function startServer() {
 		refresh: '',
 		scope: '',
 		challenge: '',
+		/** How the next agent runs end before they are answered. */
+		broken: [] as Array<'stream' | 'cut' | 'socket' | 'status'>,
+		runKeys: [] as unknown[],
 	}
 	const handle = async (req: IncomingMessage, res: ServerResponse) => {
 		const origin = `http://${req.headers.host}`
@@ -100,7 +103,7 @@ async function startServer() {
 		const { id, method, params } = JSON.parse(await readBody(req)) as {
 			id?: number
 			method: string
-			params?: { name?: string; protocolVersion?: string }
+			params?: { name?: string; protocolVersion?: string; arguments?: Record<string, unknown> }
 		}
 		if (id === undefined) return res.writeHead(202).end()
 		const reply = (result: unknown) => json(200, { jsonrpc: '2.0', id, result })
@@ -117,6 +120,19 @@ async function startServer() {
 				{},
 				{ 'www-authenticate': 'Bearer error="insufficient_scope", scope="hare:write"' },
 			)
+		}
+		if (params?.name === 'runAgent') {
+			state.runKeys.push(params.arguments?.idempotencyKey)
+			const broken = state.broken.shift()
+			if (broken === 'status') return json(502, {})
+			if (broken === 'socket') return req.socket.destroy()
+			res.writeHead(200, { 'content-type': 'text/event-stream' })
+			res.write(': open\n\n')
+			if (broken === 'stream') return res.end()
+			if (broken === 'cut') return setTimeout(() => req.socket.destroy(), 20)
+			const run = { text: 'Reviewed', costMicroUsd: 1, model: null, answeredBy: null }
+			const result = { content: [{ type: 'text', text: JSON.stringify(run) }] }
+			return res.end(`data: ${JSON.stringify({ jsonrpc: '2.0', id, result })}\n\n`)
 		}
 		const me = { user: { name: 'Ada', email: 'ada@hare.test' }, orgs: [] }
 		return reply({ content: [{ type: 'text', text: JSON.stringify(me) }] })
@@ -222,6 +238,17 @@ describe('signing in', () => {
 		expect(exitCode).toBe(EXIT.failed)
 		expect(stderr).toContain('needs the hare:write scope')
 		expect(stderr).toContain('read-only')
+	})
+
+	it('gets a reply through every way a connection can be lost', async () => {
+		const server = await startServer()
+		const { hare } = await machine(server)
+		await hare('login', '--server', server.origin)
+		server.state.broken = ['stream', 'cut', 'socket', 'status']
+		const { exitCode, stdout } = await hare('run', 'agent_1', 'hi')
+		expect({ exitCode, stdout }).toEqual({ exitCode: EXIT.ok, stdout: 'Reviewed' })
+		expect(server.state.runKeys).toHaveLength(5)
+		expect(new Set(server.state.runKeys).size).toBe(1)
 	})
 
 	it('signs out here and on the server', async () => {

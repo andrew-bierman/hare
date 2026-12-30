@@ -2,6 +2,7 @@ import { parseFlags } from '../args'
 import { type Command, type Context, resolveAgent, textInput, withApi } from '../context'
 import { CliError, usageError } from '../errors'
 import { dollars, printable, printJson, printTable } from '../output'
+import { UnansweredError, untilAnswered } from '../retry'
 import type { HareApi } from '../session'
 
 interface RunSummary {
@@ -36,6 +37,7 @@ hare workflow cancel <agent> <run>
 
   [input…]   The workflow's input. Pass - to read it from a pipe.
   --wait     Follow the run until it ends or needs an approval. Fails unless it completes.
+             A lost connection is picked up again.
   --key KEY  Idempotency key: the same key returns the run it first started.
 
 Every form takes --org ID and --json.`
@@ -77,7 +79,16 @@ async function follow(options: {
 		}
 		if (!ACTIVE.has(run.status) || waitingStep(run)) return run
 		await ctx.io.sleep(delay)
-		run = await api.call<RunView>('getWorkflowRun', { ...args, runId: run.runId })
+		const { runId } = run
+		run = await untilAnswered({
+			io: ctx.io,
+			call: () => api.call<RunView>('getWorkflowRun', { ...args, runId }),
+		}).catch((error: unknown) => {
+			if (!(error instanceof UnansweredError)) throw error
+			throw new CliError(`${error.message} The run goes on without this command.`, {
+				hint: `Follow it again with \`hare workflow show ${args.agentId} ${runId} --wait\`.`,
+			})
+		})
 	}
 }
 
@@ -94,14 +105,21 @@ const VERBS: Record<string, { operands: string[]; more?: boolean; run: Verb }> =
 	start: {
 		operands: ['workflow'],
 		more: true,
-		run: async ({ ctx, api, args, rest: [workflow, ...words], flags }) =>
-			api.call<RunView>('startWorkflowRun', {
-				...args,
-				workflow,
-				// No input is a valid input, so only `-` reads the pipe.
-				input: words.length > 0 ? await textInput(ctx.io, words) : '',
-				idempotencyKey: flags.key ?? crypto.randomUUID(),
-			}),
+		run: async ({ ctx, api, args, rest: [workflow, ...words], flags }) => {
+			// No input is a valid input, so only `-` reads the pipe.
+			const input = words.length > 0 ? await textInput(ctx.io, words) : ''
+			const idempotencyKey = flags.key ?? crypto.randomUUID()
+			return untilAnswered({
+				io: ctx.io,
+				call: () =>
+					api.call<RunView>('startWorkflowRun', { ...args, workflow, input, idempotencyKey }),
+			}).catch((error: unknown) => {
+				if (!(error instanceof UnansweredError)) throw error
+				throw new CliError(`${error.message} The run may have started.`, {
+					hint: `Repeat the command with --key ${idempotencyKey} to get that run, not a second one.`,
+				})
+			})
+		},
 	},
 	list: {
 		operands: [],

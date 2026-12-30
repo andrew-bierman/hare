@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CliError, EXIT } from '../src/errors'
-import { TimedOutError } from '../src/session'
+import { TimedOutError, UnansweredError } from '../src/retry'
 import { operation, runWith } from './helpers'
 
 const agent = (id: string, name: string) => ({ id, name, status: 'active', modelId: 'm/1' })
@@ -109,6 +109,52 @@ describe('hare run', () => {
 		expect(stderr()).toContain(`--key ${String(calls[0].args.idempotencyKey)}`)
 	})
 
+	it('picks up a lost reply with the same key', async () => {
+		let attempts = 0
+		const { exitCode, stdout, stderr, calls } = await runWith({
+			argv: ['run', 'agent_1', 'hi'],
+			handlers: {
+				runAgent: () => {
+					if (++attempts < 3) throw new UnansweredError('The connection was lost.')
+					return { text: 'Done', costMicroUsd: 1, model: null, answeredBy: null, fallback: false }
+				},
+			},
+		})
+		expect(exitCode).toBe(EXIT.ok)
+		expect(stdout()).toBe('Done')
+		expect(calls).toHaveLength(3)
+		expect(new Set(calls.map(({ args }) => args.idempotencyKey)).size).toBe(1)
+		// Said once, however many tries it takes.
+		expect(stderr().match(/Trying again/g)).toHaveLength(1)
+	})
+
+	it('gives up on a long outage and hands over the key', async () => {
+		const { exitCode, stderr, calls } = await runWith({
+			argv: ['run', 'agent_1', 'hi'],
+			handlers: {
+				runAgent: () => {
+					throw new UnansweredError('Could not reach Hare.')
+				},
+			},
+		})
+		expect(exitCode).toBe(EXIT.failed)
+		expect(calls).toHaveLength(9)
+		expect(stderr()).toContain(`--key ${String(calls[0].args.idempotencyKey)}`)
+	})
+
+	it('does not repeat a refusal', async () => {
+		const { exitCode, calls } = await runWith({
+			argv: ['run', 'agent_1', 'hi'],
+			handlers: {
+				runAgent: () => {
+					throw new CliError('No balance left.')
+				},
+			},
+		})
+		expect(exitCode).toBe(EXIT.failed)
+		expect(calls).toHaveLength(1)
+	})
+
 	it('refuses an empty prompt before it connects', async () => {
 		const { exitCode, calls } = await runWith({ argv: ['run', 'agent_1'], handlers })
 		expect(exitCode).toBe(EXIT.usage)
@@ -154,6 +200,54 @@ describe('hare workflow', () => {
 		])
 		expect(calls[0].args).toMatchObject({ workflow: 'nightly', input: 'go' })
 		expect(stderr()).toBe('nap: waiting\nnap: completed')
+	})
+
+	it('keeps following, and starts one run, through lost connections', async () => {
+		const answers = [
+			() => view('queued', []),
+			() => view('running', []),
+			() => view('completed', []),
+		]
+		let calls = 0
+		const flaky = () => {
+			if (calls++ % 2 === 0) throw new UnansweredError('The connection was lost.')
+			return answers.shift()?.()
+		}
+		const result = await runWith({
+			argv: ['workflow', 'start', 'agent_1', 'nightly', '--wait'],
+			handlers: { startWorkflowRun: flaky, getWorkflowRun: flaky },
+		})
+		expect(result.exitCode).toBe(EXIT.ok)
+		const [first, second] = result.calls
+		expect(second).toEqual(first)
+		expect(result.calls).toHaveLength(6)
+	})
+
+	it('says how to follow a run again when it loses touch', async () => {
+		let polls = 0
+		const { exitCode, stderr } = await runWith({
+			argv: ['workflow', 'show', 'agent_1', 'run_1', '--wait'],
+			handlers: {
+				getWorkflowRun: () => {
+					if (polls++ > 0) throw new UnansweredError('Could not reach Hare.')
+					return view('running', [])
+				},
+			},
+		})
+		expect(exitCode).toBe(EXIT.failed)
+		expect(stderr()).toContain('hare workflow show agent_1 run_1 --wait')
+	})
+
+	it('does not repeat a decision, which carries no key', async () => {
+		const { calls } = await runWith({
+			argv: ['workflow', 'approve', 'agent_1', 'run_1', 'ok'],
+			handlers: {
+				decideWorkflowApproval: () => {
+					throw new UnansweredError('The connection was lost.')
+				},
+			},
+		})
+		expect(calls).toHaveLength(1)
 	})
 
 	it('stops at an approval, fails, and gives the command to answer it', async () => {
