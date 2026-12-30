@@ -1,7 +1,7 @@
 // Workflow run progress bar, live elapsed duration leaf, and ArtifactPreview-powered step output card.
 import { isRunActive, type WorkflowStepRunView } from '@hare/definition'
 import { CheckIcon, CopyIcon, SearchIcon, XIcon } from 'lucide-react'
-import { memo, useMemo, useSyncExternalStore } from 'react'
+import { memo, useCallback, useMemo, useSyncExternalStore } from 'react'
 import { ArtifactPreview } from '@/components/artifact-preview'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -68,10 +68,12 @@ export const LiveRunDuration = memo(function LiveRunDuration({
 	className?: string
 }) {
 	const ticking = active && startedAt !== null && endedAt === null
+	// Deterministic server snapshot (0 elapsed at `startedAt`) avoids hydration mismatches.
+	const getServerSnapshot = useCallback(() => startedAt ?? 0, [startedAt])
 	const now = useSyncExternalStore(
 		ticking ? subscribeSecondTicker : noopSubscribe,
 		getSecondTickerSnapshot,
-		getSecondTickerSnapshot,
+		getServerSnapshot,
 	)
 
 	const text =

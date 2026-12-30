@@ -147,6 +147,8 @@ describe('Workflow run observability status counts and live duration leaf', () =
 			}),
 		)
 		expect(activeHtml).toContain('data-live-duration="true"')
+		// SSR uses a deterministic snapshot so hydration cannot mismatch.
+		expect(activeHtml).toContain('0ms')
 
 		const inactiveWithoutEnd = renderToStaticMarkup(
 			createElement(LiveRunDuration, {

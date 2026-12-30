@@ -173,7 +173,7 @@ interface BulkStepToggle {
 const stepHasBody = (step: WorkflowStepRunView): boolean =>
 	Boolean(
 		step.error ||
-		(step.output !== null && step.output !== undefined) ||
+		formatStepOutput(step.output) !== null ||
 		(step.text && !isAwaitingApproval(step)),
 	)
 

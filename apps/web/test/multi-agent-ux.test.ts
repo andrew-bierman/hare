@@ -101,11 +101,16 @@ describe('workflow run observability helpers', () => {
 			{ runId: 'run_101', workflow: 'weekly-digest', status: 'completed' as const },
 			{ runId: 'run_202', workflow: 'incident-triage', status: 'running' as const },
 			{ runId: 'run_303', workflow: 'deploy-check', status: 'failed' as const },
+			{ runId: 'run_404', workflow: 'deploy-check', status: 'cancelled' as const },
 		]
 		expect(filterWorkflowRuns(runs, { status: 'completed' }).map((r) => r.runId)).toEqual([
 			'run_101',
 		])
 		expect(filterWorkflowRuns(runs, { status: 'active' }).map((r) => r.runId)).toEqual(['run_202'])
+		expect(filterWorkflowRuns(runs, { status: 'failed' }).map((r) => r.runId)).toEqual([
+			'run_303',
+			'run_404',
+		])
 		expect(
 			filterWorkflowRuns(runs, { status: 'all', query: 'triage' }).map((r) => r.runId),
 		).toEqual(['run_202'])

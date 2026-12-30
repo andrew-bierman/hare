@@ -283,7 +283,8 @@ export function filterWorkflowRuns<T extends WorkflowRunSummaryLike>(
 	return runs.filter((run) => {
 		if (options.status === 'active' && !isRunActive(run.status)) return false
 		if (options.status === 'completed' && run.status !== 'completed') return false
-		if (options.status === 'failed' && run.status !== 'failed') return false
+		if (options.status === 'failed' && run.status !== 'failed' && run.status !== 'cancelled')
+			return false
 		if (!needle) return true
 		return run.workflow.toLowerCase().includes(needle) || run.runId.toLowerCase().includes(needle)
 	})
