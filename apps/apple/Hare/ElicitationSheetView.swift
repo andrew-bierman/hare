@@ -54,7 +54,9 @@ struct ElicitationSheetView: View {
 			}
 			.duoDisablesVerticalToolbar()
 			.hareSensoryFeedback(.success, trigger: answerSuccessCount)
-			.hareSensoryFeedback(.error, trigger: submitError)
+			.hareSensoryFeedback(.error, trigger: submitError) { _, error in
+				error != nil
+			}
 			.alert(
 				"Could Not Send Answer",
 				isPresented: Binding(

@@ -24,7 +24,7 @@ struct AgentWebhookSheet: View {
 	@State private var confirmsDelete = false
 	@State private var actionSuccessCount = 0
 
-	private enum CopyTarget {
+	private enum CopyTarget: Equatable {
 		case url
 		case secret
 	}
@@ -63,6 +63,8 @@ struct AgentWebhookSheet: View {
 					.accessibilityLabel("Loading webhook")
 				}
 			}
+			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+			.frame(maxWidth: .infinity)
 			.refreshable { await load() }
 			.navigationTitle("Webhook")
 			#if os(iOS)
@@ -124,9 +126,13 @@ struct AgentWebhookSheet: View {
 				guard !Task.isCancelled else { return }
 				copiedTarget = nil
 			}
-			.hareSensoryFeedback(.selection, trigger: copiedTarget)
+			.hareSensoryFeedback(.selection, trigger: copiedTarget) { _, target in
+				target != nil
+			}
 			.hareSensoryFeedback(.success, trigger: actionSuccessCount)
-			.hareSensoryFeedback(.error, trigger: actionError != nil)
+			.hareSensoryFeedback(.error, trigger: actionError) { _, error in
+				error != nil
+			}
 		}
 		.duoDisablesVerticalToolbar()
 		#if os(macOS)

@@ -34,9 +34,18 @@ struct ScheduledTasksSheet: View {
 	@State private var pendingDelete: ScheduledTask?
 	@State private var editorTarget: ScheduledTaskEditorTarget?
 	@State private var ownedSession: ChatSession?
+	@State private var actionSuccessCount = 0
 
 	private var activeSession: ChatSession? {
 		session ?? ownedSession
+	}
+
+	private var isAtCapacity: Bool {
+		maxPerAgent > 0 && tasks.count >= maxPerAgent
+	}
+
+	private var healthSummary: ScheduleHealthSummary {
+		ScheduleHealthSummary(tasks: tasks, maxPerAgent: maxPerAgent)
 	}
 
 	private var filteredTasks: [ScheduledTask] {
@@ -76,7 +85,12 @@ struct ScheduledTasksSheet: View {
 							Button("Add", systemImage: "plus") {
 								editorTarget = ScheduledTaskEditorTarget(task: nil)
 							}
-							.disabled(activeSession == nil)
+							.disabled(activeSession == nil || isAtCapacity)
+							.accessibilityHint(
+								isAtCapacity
+									? "Maximum of \(maxPerAgent) scheduled tasks reached"
+									: "Creates a new scheduled task"
+							)
 						}
 						.duoVisibilityPriority(.high)
 					}
@@ -122,7 +136,8 @@ struct ScheduledTasksSheet: View {
 					Text(actionError ?? "")
 				}
 				.hareSensoryFeedback(.selection, trigger: statusFilter)
-				.sensoryFeedback(.error, trigger: actionError) { _, error in
+				.hareSensoryFeedback(.success, trigger: actionSuccessCount)
+				.hareSensoryFeedback(.error, trigger: actionError) { _, error in
 					error != nil
 				}
 				.task { await prepareSession() }
@@ -153,6 +168,14 @@ struct ScheduledTasksSheet: View {
 						HareInlineErrorView(loadError) {
 							Task { await load() }
 						}
+					}
+				}
+				if !tasks.isEmpty {
+					Section {
+						ScheduleHealthHeaderCard(summary: healthSummary)
+							.equatable()
+							.listRowInsets(EdgeInsets(top: HareSpacing.xs, leading: 0, bottom: HareSpacing.xs, trailing: 0))
+							.listRowBackground(Color.clear)
 					}
 				}
 				Section {
@@ -205,6 +228,8 @@ struct ScheduledTasksSheet: View {
 				}
 			}
 			.searchable(text: $searchQuery, prompt: "Search scheduled tasks")
+			.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
+			.frame(maxWidth: .infinity)
 			.refreshable { await load() }
 			.overlay {
 				if tasks.isEmpty && !isLoading && loadError == nil && activeSession?.status == .connected {
@@ -278,6 +303,10 @@ struct ScheduledTasksSheet: View {
 				Button("Edit", systemImage: "pencil") {
 					editorTarget = ScheduledTaskEditorTarget(task: task)
 				}
+				Button("Duplicate", systemImage: "doc.on.doc") {
+					Task { await duplicate(task) }
+				}
+				.disabled(busyTaskID != nil || isAtCapacity)
 				Button("Delete", systemImage: "trash", role: .destructive) {
 					pendingDelete = task
 				}
@@ -339,8 +368,37 @@ struct ScheduledTasksSheet: View {
 				UpdateScheduledTaskInput(id: task.id, enabled: enabled)
 			)
 			replace(updated)
+			actionSuccessCount += 1
 		} catch {
 			replace(task)
+			actionError = error.localizedDescription
+		}
+	}
+
+	@MainActor
+	private func duplicate(_ task: ScheduledTask) async {
+		guard canEdit, !isAtCapacity, busyTaskID == nil, let session = activeSession else { return }
+		busyTaskID = task.id
+		defer { busyTaskID = nil }
+		actionError = nil
+		let suffix = " Copy"
+		let trimmedName = task.name.trimmingCharacters(in: .whitespacesAndNewlines)
+		let maxBase = 80 - suffix.count
+		let base = trimmedName.count > maxBase ? String(trimmedName.prefix(maxBase)) : trimmedName
+		let copyName = (base.isEmpty ? "Schedule" : base) + suffix
+		do {
+			let created = try await session.createScheduledTask(
+				CreateScheduledTaskInput(
+					name: copyName,
+					prompt: task.prompt,
+					schedule: task.schedule,
+					timezone: task.timezone,
+					workflow: task.workflow
+				)
+			)
+			replace(created)
+			actionSuccessCount += 1
+		} catch {
 			actionError = error.localizedDescription
 		}
 	}
@@ -354,9 +412,102 @@ struct ScheduledTasksSheet: View {
 		do {
 			_ = try await session.deleteScheduledTask(id: task.id)
 			tasks.removeAll { $0.id == task.id }
+			actionSuccessCount += 1
 		} catch {
 			actionError = error.localizedDescription
 		}
+	}
+}
+
+private struct ScheduleHealthSummary: Equatable {
+	let total: Int
+	let maxPerAgent: Int
+	let active: Int
+	let paused: Int
+	let failing: Int
+
+	init(tasks: [ScheduledTask], maxPerAgent: Int) {
+		self.total = tasks.count
+		self.maxPerAgent = maxPerAgent
+		var activeCount = 0
+		var pausedCount = 0
+		var failingCount = 0
+		for task in tasks {
+			if task.enabled {
+				activeCount += 1
+			} else {
+				pausedCount += 1
+			}
+			if let error = task.lastError, !error.isEmpty {
+				failingCount += 1
+			}
+		}
+		self.active = activeCount
+		self.paused = pausedCount
+		self.failing = failingCount
+	}
+
+	var isAtCapacity: Bool {
+		maxPerAgent > 0 && total >= maxPerAgent
+	}
+}
+
+private struct ScheduleHealthHeaderCard: View, Equatable {
+	let summary: ScheduleHealthSummary
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.summary == rhs.summary
+	}
+
+	private var statusSymbol: String {
+		if summary.failing > 0 { return "exclamationmark.triangle.fill" }
+		if summary.isAtCapacity { return "gauge.with.dots.needle.100percent" }
+		return "calendar.badge.clock"
+	}
+
+	private var statusTint: Color {
+		if summary.failing > 0 { return HareColors.error }
+		if summary.isAtCapacity { return HareColors.warning }
+		return HareColors.accent
+	}
+
+	var body: some View {
+		HStack(spacing: HareSpacing.sm) {
+			Image(systemName: statusSymbol)
+				.foregroundStyle(statusTint)
+				.accessibilityHidden(true)
+			Text(
+				summary.maxPerAgent > 0
+					? "\(summary.total) of \(summary.maxPerAgent) schedules"
+					: "\(summary.total) schedules"
+			)
+			.font(HareTypography.subheadline.weight(.medium))
+			.monospacedDigit()
+			Spacer(minLength: HareSpacing.xs)
+			if summary.active > 0 {
+				HareBadge("\(summary.active) on", tone: .success)
+			}
+			if summary.paused > 0 {
+				HareBadge("\(summary.paused) off", tone: .neutral)
+			}
+			if summary.failing > 0 {
+				HareBadge("\(summary.failing) failing", tone: .error)
+			} else if summary.isAtCapacity {
+				HareBadge("At limit", tone: .warning)
+			}
+		}
+		.padding(.horizontal, HareSpacing.md)
+		.padding(.vertical, HareSpacing.sm)
+		.hareGlassSurface(style: .regular, cornerRadius: HareRadius.md)
+		.overlay(
+			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+				.strokeBorder(
+					summary.failing > 0
+						? HareColors.error.opacity(0.35)
+						: HareColors.separator.opacity(0.3)
+				)
+		)
+		.accessibilityElement(children: .combine)
 	}
 }
 
