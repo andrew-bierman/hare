@@ -17,6 +17,7 @@ struct AgentSettingsView: View {
 	@State private var model: SpecSettingsModel?
 	@State private var noOrg = false
 	@State private var showsMemory = false
+	@State private var showsAppearance = false
 	@State private var showsConnectedApps = false
 	@State private var showsMcpCatalog = false
 	@State private var showsMcpSecrets = false
@@ -219,6 +220,9 @@ struct AgentSettingsView: View {
 				AgentExportImportSheet(orgID: orgID, agent: agent)
 			}
 		}
+		.sheet(isPresented: $showsAppearance) {
+			PersonaCustomiseView(agentID: agent.id, agentName: agent.name)
+		}
 		.sheet(isPresented: $showsScheduledTasks) {
 			if let model {
 				ScheduledTasksSheet(
@@ -261,6 +265,11 @@ struct AgentSettingsView: View {
 
 	private var moreMenu: some View {
 		Menu("More", systemImage: "ellipsis.circle") {
+			Button {
+				showsAppearance = true
+			} label: {
+				Label("Appearance", systemImage: "face.smiling")
+			}
 			Button("Workflows", systemImage: "point.3.connected.trianglepath.dotted") { showsWorkflows = true }
 			Button("Skills", systemImage: "sparkles") { showsSkills = true }
 			Button("Webhooks", systemImage: "bolt.horizontal") { showsWebhook = true }

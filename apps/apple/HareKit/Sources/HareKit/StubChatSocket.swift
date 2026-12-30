@@ -12,13 +12,16 @@ public actor StubChatSocket: ChatSocket {
 	/// Whether the next reply fails, as a provider error does. Only the first one can.
 	private var nextReplyFails: Bool
 
-	public init(mcpServers: [McpServerStatus] = [], firstReplyFails: Bool = false, thread: [UIMessage] = []) {
+	public init(
+		mcpServers: [McpServerStatus] = [], firstReplyFails: Bool = false, thread: [UIMessage] = [],
+		initialFrames: [JSONValue] = []
+	) {
 		self.mcpServers = mcpServers
 		nextReplyFails = firstReplyFails
 		inbox = [
 			#"{"type":"cf_agent_identity","name":"stub","agent":"hare-chat"}"#,
 			JSONValue.object(["type": "cf_agent_chat_messages", "messages": .array(thread.map(\.json))]).jsonString,
-		]
+		] + initialFrames.map(\.jsonString)
 	}
 
 	public func send(_ text: String) async throws {
@@ -60,6 +63,12 @@ public actor StubChatSocket: ChatSocket {
 		case "getElicitations":
 			reply(to: id, with: .array([]))
 		case "stopReply":
+			reply(to: id, with: .bool(true))
+		case "cancelTask":
+			deliver(JSONValue.object([
+				"type": "agent-tool-event", "parentToolCallId": "call-1",
+				"event": ["kind": "aborted", "runId": .string(argument), "reason": "Cancelled"],
+			]).jsonString)
 			reply(to: id, with: .bool(true))
 		case "pendingExecutions":
 			reply(to: id, with: .array([]))

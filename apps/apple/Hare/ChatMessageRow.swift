@@ -189,19 +189,17 @@ struct RetryAction {
 }
 
 struct ChatThinkingRow: View, Equatable {
+	let agentID: Agent.ID
 	let isWorking: Bool
-	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
 	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-		lhs.isWorking == rhs.isWorking
+		lhs.agentID == rhs.agentID && lhs.isWorking == rhs.isWorking
 	}
 
 	var body: some View {
 		HStack {
 			HStack(spacing: HareSpacing.sm) {
-				Image(systemName: "ellipsis")
-					.symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
-					.foregroundStyle(.secondary)
+				AgentPersonaView(agentID: agentID, state: isWorking ? .tool : .thinking, size: 28)
 					.accessibilityHidden(true)
 				HareShimmer(isWorking ? "Working…" : "Thinking…")
 					.font(HareTypography.callout)

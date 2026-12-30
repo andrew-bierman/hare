@@ -73,7 +73,7 @@ extension ChatSession {
 
 	/// Asks for a new answer to the last user message, replacing the reply after it.
 	public func retry() async {
-		guard status == .connected, !isBusy, let lastUser = messages.lastIndex(where: { $0.role == .user }) else { return }
+		guard status == .connected, !isBusy, let lastUser = messages.lastIndex(where: { $0.countsAsUserMessage }) else { return }
 		errorText = nil
 		notice = nil
 		let replaced = Array(messages[(lastUser + 1)...])
@@ -166,6 +166,11 @@ extension ChatSession {
 	/// Cancels a running background tool (`cancelAsyncTool` RPC).
 	public func cancelAsyncTool(handleId: String) async throws {
 		_ = try await call("cancelAsyncTool", [.string(handleId)])
+	}
+
+	/// Stops a sub-agent run this instance started (`cancelTask` RPC, as the web chat's Stop).
+	public func cancelTask(runId: String) async throws {
+		_ = try await call("cancelTask", [.string(runId)])
 	}
 
 	/// Loads persisted background tool runs for this thread (`listAsyncTools` RPC).
