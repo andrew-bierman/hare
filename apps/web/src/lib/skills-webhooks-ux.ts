@@ -72,13 +72,16 @@ export function buildWebhookCurlSnippet(options: {
 	url: string
 	secret?: string | null
 	workflow?: string | null
+	/** JSON body to sign; defaults to the ping/test event payload. */
+	payload?: string
 }): string {
 	const safeUrl = escapeSingleQuotedShell(options.url)
 	const secretValue = options.secret?.trim()
 		? escapeSingleQuotedShell(options.secret.trim())
 		: 'whsec_YOUR_WEBHOOK_SECRET'
 	const eventName = options.workflow ? `workflow.${options.workflow}.test` : 'agent.ping'
-	const payload = JSON.stringify({ event: eventName, message: 'Hello from webhook test' })
+	const payload =
+		options.payload ?? JSON.stringify({ event: eventName, message: 'Hello from webhook test' })
 	const safePayload = escapeSingleQuotedShell(payload)
 
 	return [
