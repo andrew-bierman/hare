@@ -50,4 +50,13 @@ describe('redact', () => {
 		const text = '-----BEGIN  -----'.repeat(2000)
 		expect(redact(text)).toBe(text)
 	})
+
+	it('handles empty strings and masks multiple distinct token shapes in one pass', () => {
+		expect(redact('')).toBe('')
+		expect(redact('', ['some-long-secret'])).toBe('')
+		const mixed = `openai=sk-proj-${'a1'.repeat(10)} slack=xoxb-1234567890-xyz gh=ghp_${'b'.repeat(24)} aws=ASIA0123456789ABCDEF`
+		expect(redact(mixed)).toBe(
+			`openai=${REDACTED} slack=${REDACTED} gh=${REDACTED} aws=${REDACTED}`,
+		)
+	})
 })

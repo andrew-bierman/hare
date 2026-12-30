@@ -276,6 +276,44 @@ describe('readToolOutputSlice', () => {
 		expect(page2.content).toBe('3: match two')
 		expect(page2.hasMore).toBe(false)
 	})
+
+	it('handles empty bodies, trailing newlines, and out-of-range line slices without splitting', () => {
+		const empty: ToolOutputRecord = { ...record, body: '', totalChars: 0, totalLines: 0 }
+		expect(readToolOutputSlice({ record: empty, startLine: 1, endLine: 5 })).toMatchObject({
+			mode: 'lines',
+			startLine: 1,
+			endLine: 0,
+			hasMore: false,
+			content: '',
+		})
+		expect(readToolOutputSlice({ record: empty, query: 'anything' })).toMatchObject({
+			mode: 'search',
+			matchCount: 0,
+			hasMore: false,
+			content: '',
+		})
+
+		const trailing: ToolOutputRecord = {
+			...record,
+			body: 'first\nsecond\n',
+			totalChars: 13,
+			totalLines: 3,
+		}
+		expect(readToolOutputSlice({ record: trailing, startLine: 2, endLine: 3 })).toMatchObject({
+			mode: 'lines',
+			startLine: 2,
+			endLine: 3,
+			hasMore: false,
+			content: 'second\n',
+		})
+		expect(readToolOutputSlice({ record: trailing, startLine: 99 })).toMatchObject({
+			mode: 'lines',
+			startLine: 4,
+			endLine: 3,
+			hasMore: false,
+			content: '',
+		})
+	})
 })
 
 describe('sqlToolOutputVault', () => {

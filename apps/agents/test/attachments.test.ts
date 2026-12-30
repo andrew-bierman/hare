@@ -399,4 +399,46 @@ describe('resolveModelMessageAttachments', () => {
 		expect(Array.isArray(m0) && m0[1]?.type === 'text' && m0[1].text).toContain(idB)
 		expect(Array.isArray(m1) && m1[0]?.type === 'text' && m1[0].text).toContain(idC)
 	})
+
+	it('deduplicates repeated references to the same stored file ID within a turn', async () => {
+		const sharedId = 'file_dddddddd-dddd-dddd-dddd-dddddddddddd'
+		let reads = 0
+		const sharedUrl = new URL(
+			buildAgentFileUrl({ origin: ORIGIN, orgId: ORG_ID, agentId: AGENT_ID, fileId: sharedId }),
+		)
+		const resolved = await resolveModelMessageAttachments({
+			messages: [
+				{
+					role: 'user',
+					content: [
+						{ type: 'file', data: sharedUrl, mediaType: 'text/plain', filename: 'notes.txt' },
+					],
+				},
+				{
+					role: 'user',
+					content: [
+						{ type: 'file', data: sharedUrl, mediaType: 'text/plain', filename: 'notes.txt' },
+					],
+				},
+			],
+			orgId: ORG_ID,
+			agentId: AGENT_ID,
+			workspaceEnabled: false,
+			readFile: async (id) => {
+				reads += 1
+				return makeStored({
+					id,
+					filename: 'notes.txt',
+					mediaType: 'text/plain',
+					bytes: new TextEncoder().encode('hello once'),
+				})
+			},
+		})
+		expect(reads).toBe(1)
+		expect(resolved.changed).toBe(true)
+		const m0 = (resolved.messages[0] as Extract<ModelMessage, { role: 'user' }>).content
+		const m1 = (resolved.messages[1] as Extract<ModelMessage, { role: 'user' }>).content
+		expect(Array.isArray(m0) && m0[0]?.type === 'text' && m0[0].text).toContain('hello once')
+		expect(Array.isArray(m1) && m1[0]?.type === 'text' && m1[0].text).toContain('hello once')
+	})
 })

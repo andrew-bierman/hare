@@ -220,7 +220,7 @@ class GeminiLiveSession implements TranscriberSession {
 	}
 
 	#sendBacklog(connection: Connection): void {
-		for (const chunk of this.#backlog.unsent()) {
+		for (let chunk = this.#backlog.peekUnsent(); chunk; chunk = this.#backlog.peekUnsent()) {
 			if (!this.#send({ connection, frame: audioFrame(chunk) })) return
 			this.#backlog.sent++
 			clearTimeout(this.#idleTimer)
@@ -361,9 +361,12 @@ class GeminiLiveSession implements TranscriberSession {
 	}
 }
 
-/** The audio since the last emitted utterance, bounded by dropping the oldest. */
+const BACKLOG_COMPACT_THRESHOLD = 64
+
+/** The audio since the last emitted utterance, bounded by dropping the oldest in O(1) amortized time. */
 class AudioBacklog {
-	#chunks: ArrayBuffer[] = []
+	#chunks: Array<ArrayBuffer | undefined> = []
+	#head = 0
 	#bytes = 0
 	/** The oldest audio was dropped, so a replay cannot reproduce the whole utterance. */
 	#truncated = false
@@ -375,16 +378,20 @@ class AudioBacklog {
 	push(chunk: ArrayBuffer): void {
 		this.#chunks.push(chunk)
 		this.#bytes += chunk.byteLength
-		while (this.#bytes > MAX_BACKLOG_BYTES) {
-			this.#bytes -= this.#chunks.shift()?.byteLength ?? 0
+		while (this.#bytes > MAX_BACKLOG_BYTES && this.#head < this.#chunks.length) {
+			const dropped = this.#chunks[this.#head]
+			this.#chunks[this.#head] = undefined
+			this.#head += 1
+			this.#bytes -= dropped?.byteLength ?? 0
 			this.sent = Math.max(0, this.sent - 1)
 			this.transcribed = Math.max(0, this.transcribed - 1)
 			this.#truncated = true
 		}
+		this.#maybeCompact()
 	}
 
-	unsent(): ArrayBuffer[] {
-		return this.#chunks.slice(this.sent)
+	peekUnsent(): ArrayBuffer | undefined {
+		return this.#chunks[this.#head + this.sent]
 	}
 
 	/**
@@ -397,27 +404,64 @@ class AudioBacklog {
 	}
 
 	dropSent(): void {
-		for (const chunk of this.#chunks.splice(0, this.sent)) this.#bytes -= chunk.byteLength
+		const count = Math.min(this.sent, this.#chunks.length - this.#head)
+		for (let i = 0; i < count; i++) {
+			const dropped = this.#chunks[this.#head]
+			this.#chunks[this.#head] = undefined
+			this.#head += 1
+			this.#bytes -= dropped?.byteLength ?? 0
+		}
+		this.sent = 0
+		this.transcribed = 0
+		this.#truncated = false
+		if (this.#head === this.#chunks.length) {
+			this.#chunks.length = 0
+			this.#head = 0
+		} else {
+			this.#maybeCompact()
+		}
+	}
+
+	clear(): void {
+		this.#chunks.length = 0
+		this.#head = 0
+		this.#bytes = 0
 		this.sent = 0
 		this.transcribed = 0
 		this.#truncated = false
 	}
 
-	clear(): void {
-		this.sent = this.#chunks.length
-		this.dropSent()
+	#maybeCompact(): void {
+		if (this.#head >= BACKLOG_COMPACT_THRESHOLD && this.#head * 2 >= this.#chunks.length) {
+			this.#chunks = this.#chunks.slice(this.#head)
+			this.#head = 0
+		}
 	}
 }
 
+const WORD_PATTERN = /[\p{L}\p{N}]+/gu
+
 /** Whether two transcripts are likely versions of the same speech: they share half the words of the shorter. */
 function resembles(a: string, b: string): boolean {
-	const [shorter, longer] = [wordsOf(a), wordsOf(b)].sort((x, y) => x.size - y.size)
-	if (!shorter?.size || !longer) return false
-	return [...shorter].filter((word) => longer.has(word)).length * 2 >= shorter.size
+	if (!a || !b) return false
+	const wordsA = wordsOf(a)
+	if (wordsA.size === 0) return false
+	const wordsB = wordsOf(b)
+	if (wordsB.size === 0) return false
+	const [shorter, longer] = wordsA.size <= wordsB.size ? [wordsA, wordsB] : [wordsB, wordsA]
+	const needed = Math.ceil(shorter.size / 2)
+	let shared = 0
+	for (const word of shorter) {
+		if (longer.has(word)) {
+			shared += 1
+			if (shared >= needed) return true
+		}
+	}
+	return false
 }
 
 function wordsOf(text: string): Set<string> {
-	return new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu))
+	return new Set(text.toLowerCase().match(WORD_PATTERN))
 }
 
 const connectWebSocket: GeminiLiveConnect = async (url, signal) => {

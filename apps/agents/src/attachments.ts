@@ -71,6 +71,8 @@ function cutWellFormed(text: string, limit: number): string {
 	return text.slice(0, splitsPair ? limit - 1 : limit)
 }
 
+const utf8Decoder = new TextDecoder('utf-8')
+
 function formatTextAttachment(options: {
 	filename: string
 	mediaType: string
@@ -79,7 +81,7 @@ function formatTextAttachment(options: {
 	workspaceEnabled: boolean
 }): TextPart {
 	const { filename, mediaType, bytes, workspacePath, workspaceEnabled } = options
-	const decoded = new TextDecoder('utf-8').decode(bytes)
+	const decoded = utf8Decoder.decode(bytes)
 	const truncated = decoded.length > MAX_INLINE_TEXT_CHARS
 	const body = cutWellFormed(decoded, MAX_INLINE_TEXT_CHARS)
 	const cut = decoded.length - body.length
@@ -233,6 +235,14 @@ async function resolveUserFilePart(options: {
 	}
 }
 
+function hasUserFilePart(message: ModelMessage): boolean {
+	if (message.role !== 'user' || typeof message.content === 'string') return false
+	for (const part of message.content) {
+		if (part.type === 'file') return true
+	}
+	return false
+}
+
 /**
  * Rewrites user `file` parts in `messages` into model-ready inline bytes or text blocks.
  * Returns `{ changed: false, messages }` when no message contained a resolvable file part.
@@ -245,11 +255,27 @@ export async function resolveModelMessageAttachments(options: {
 	readFile: AttachmentReader
 }): Promise<{ messages: ModelMessage[]; changed: boolean }> {
 	const { messages, orgId, agentId, workspaceEnabled, readFile } = options
+	if (!messages.some(hasUserFilePart)) {
+		return { messages, changed: false }
+	}
 	let anyChanged = false
+	const inFlightReads = new Map<string, Promise<ResolvedStoredAttachment | null>>()
+	const readFileDeduped: AttachmentReader = (fileId) => {
+		let pending = inFlightReads.get(fileId)
+		if (!pending) {
+			pending = readFile(fileId)
+			inFlightReads.set(fileId, pending)
+		}
+		return pending
+	}
 
 	const nextMessages = await Promise.all(
 		messages.map(async (message): Promise<ModelMessage> => {
-			if (message.role !== 'user' || typeof message.content === 'string') {
+			if (
+				!hasUserFilePart(message) ||
+				message.role !== 'user' ||
+				typeof message.content === 'string'
+			) {
 				return message
 			}
 			let messageChanged = false
@@ -261,7 +287,7 @@ export async function resolveModelMessageAttachments(options: {
 						orgId,
 						agentId,
 						workspaceEnabled,
-						readFile,
+						readFile: readFileDeduped,
 					})
 					if (resolved.changed) messageChanged = true
 					return resolved.parts
