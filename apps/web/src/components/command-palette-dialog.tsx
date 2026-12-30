@@ -54,6 +54,7 @@ import {
 	recordRecentAgentId,
 } from '@/lib/command-palette'
 import { useAgentsLive, useOrgsLive } from '@/lib/db'
+import { orderOrgsForSwitcher, readRecentOrgIds } from '@/lib/org-switcher'
 
 interface WorkspaceNavItem {
 	readonly to: NavigationDestination
@@ -130,7 +131,15 @@ export function CommandPaletteDialog({
 	const liveAgents = useAgentsLive(orgId)
 	const { data: betterAuthOrgs } = authClient.useListOrganizations()
 	const liveOrgs = useOrgsLive()
-	const orgs = liveOrgs.data.length > 0 ? liveOrgs.data : (betterAuthOrgs ?? [])
+	const orgs = useMemo(
+		() =>
+			orderOrgsForSwitcher<{ id: string; name: string; slug: string }>(
+				liveOrgs.data.length > 0 ? liveOrgs.data : (betterAuthOrgs ?? []),
+				readRecentOrgIds(localStorage),
+				orgId,
+			),
+		[liveOrgs.data, betterAuthOrgs, orgId],
+	)
 
 	const recentIds = useMemo(() => readRecentAgentIds(orgId), [orgId])
 	const orderedAgents = useMemo(() => {
