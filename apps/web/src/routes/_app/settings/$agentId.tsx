@@ -41,9 +41,13 @@ import { agentsQuery } from '@/lib/agent-queries'
 import { agentSettingsQuery } from '@/lib/agent-settings'
 import { useAgentsLive } from '@/lib/db'
 import { isStaleDeployError } from '@/lib/app-version'
+import { SETTINGS_TABS, type SettingsTabId } from '@/lib/settings-groups'
 
 // Not under /agents/: hare-web passes that prefix to hare-agents (src/server.ts).
 export const Route = createFileRoute('/_app/settings/$agentId')({
+	validateSearch: (search: Record<string, unknown>): { tab?: SettingsTabId } => ({
+		tab: SETTINGS_TABS.find(({ id }) => id === search.tab)?.id,
+	}),
 	loader: ({ context, params }) => {
 		const orgId = context.session.session.activeOrganizationId
 		if (!orgId) return null
@@ -178,6 +182,7 @@ function AgentPausedNotice(props: {
 }
 
 function AgentSettingsPage() {
+	const { tab } = Route.useSearch()
 	const { agentId } = Route.useParams()
 	const { session } = Route.useRouteContext()
 	const orgId = session.session.activeOrganizationId ?? ''
@@ -255,7 +260,12 @@ function AgentSettingsPage() {
 							userId={session.user.id}
 							definition={data.definition}
 						/>
-						<AgentSettingsForm key={agentId} settings={data} userId={session.user.id} />
+						<AgentSettingsForm
+							key={agentId}
+							settings={data}
+							userId={session.user.id}
+							initialTab={tab}
+						/>
 					</>
 				) : (
 					<Skeleton className="h-96 w-full" />

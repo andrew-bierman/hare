@@ -513,3 +513,13 @@ test.describe('refused requests', () => {
 		await expect(page.getByLabel('Input', { exact: true })).toHaveValue('sixth')
 	})
 })
+
+test('an agent with no workflows offers to add one', async ({ page, member: _ }) => {
+	const agentId = await createAgent(page)
+	await page.goto(`/workflows/${agentId}`)
+	await page.getByRole('link', { name: 'Add a workflow' }).click()
+	await expect(page.getByRole('tab', { name: 'Automations' })).toHaveAttribute(
+		'aria-selected',
+		'true',
+	)
+})
