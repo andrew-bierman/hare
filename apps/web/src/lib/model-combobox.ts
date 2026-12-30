@@ -2,6 +2,7 @@ import { DEFAULT_LIVE_MODEL_ID, GEMINI_LIVE_STT_MODEL_ID, VENDOR_MODELS } from '
 import type { OrgByok } from '@/lib/byok'
 
 export type ModelKind = 'chat' | 'tts' | 'stt' | 'live'
+export type ModelSourceFilter = 'all' | 'credits' | 'byok'
 
 /** A gateway can list thousands of models; typing narrows them to these many. */
 const MAX_LIVE_MODELS = 50
@@ -21,6 +22,38 @@ const OPENAI_STT_EXAMPLE =
 	VENDOR_MODELS.stt
 		.find((m) => m.id.startsWith('openai/') && m.id.includes('whisper'))
 		?.id.slice('openai/'.length) ?? '<model>'
+
+const KNOWN_PROVIDER_LABELS: Readonly<Record<string, string>> = {
+	'@cf': 'Cloudflare',
+	openai: 'OpenAI',
+	anthropic: 'Anthropic',
+	google: 'Google',
+	gemini: 'Google',
+	minimax: 'MiniMax',
+	mistral: 'Mistral',
+	xai: 'xAI',
+	deepseek: 'DeepSeek',
+	meta: 'Meta',
+	groq: 'Groq',
+	openrouter: 'OpenRouter',
+	perplexity: 'Perplexity',
+	cohere: 'Cohere',
+	together: 'Together',
+	fireworks: 'Fireworks',
+	cfgateway: 'CF Gateway',
+}
+
+/** Extracts a concise human-readable provider badge label from a model ID prefix. */
+export function modelProviderBadge(modelId: string): string | null {
+	const trimmed = modelId.trim()
+	if (!trimmed) return null
+	const slash = trimmed.indexOf('/')
+	if (slash <= 0) return null
+	const prefix = trimmed.slice(0, slash).toLowerCase()
+	if (KNOWN_PROVIDER_LABELS[prefix]) return KNOWN_PROVIDER_LABELS[prefix]
+	if (prefix.startsWith('@')) return prefix.slice(1).toUpperCase()
+	return prefix.charAt(0).toUpperCase() + prefix.slice(1)
+}
 
 /** What a model ID the organization can type looks like, on a gateway or key it has. */
 export function modelIdExample(kind: ModelKind, byok: OrgByok): string {

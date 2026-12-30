@@ -7,8 +7,9 @@ import {
 	isModelId,
 } from '@hare/definition'
 import { useQueries } from '@tanstack/react-query'
-import { CheckIcon, ChevronsUpDownIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { CheckIcon, ChevronsUpDownIcon, CopyIcon } from 'lucide-react'
+import { memo, useMemo, useState } from 'react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
 	Command,
@@ -26,7 +27,14 @@ import {
 	type OrgByok,
 	orgProviderModelsQuery,
 } from '@/lib/byok'
-import { matchingLiveModels, modelIdExample, type ModelKind } from '@/lib/model-combobox'
+import {
+	matchingLiveModels,
+	modelIdExample,
+	type ModelKind,
+	modelProviderBadge,
+	type ModelSourceFilter,
+} from '@/lib/model-combobox'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 interface ListedModel {
 	id: string
@@ -44,7 +52,7 @@ const unlisted = (byok: readonly ByokModelOption[], models: ReadonlyArray<{ id: 
 	return byok.filter((m) => !listedIds.has(m.id))
 }
 
-function ModelListStatusFooter({
+const ModelListStatusFooter = memo(function ModelListStatusFooter({
 	kind,
 	example,
 	loadingProviders,
@@ -88,10 +96,11 @@ function ModelListStatusFooter({
 			)}
 		</div>
 	)
-}
+})
 
-function ModelListGroups({
+const ModelListGroups = memo(function ModelListGroups({
 	value,
+	sourceFilter,
 	models,
 	own,
 	liveShown,
@@ -103,6 +112,7 @@ function ModelListGroups({
 	onChoose,
 }: {
 	value: string
+	sourceFilter: ModelSourceFilter
 	models: readonly ListedModel[]
 	own: readonly ListedModel[]
 	liveShown: readonly { id: string; label: string }[]
@@ -113,15 +123,28 @@ function ModelListGroups({
 	example: string
 	onChoose: (id: string) => void
 }) {
-	const item = (m: ListedModel) => (
-		<CommandItem key={m.id} value={m.id} keywords={[m.label]} onSelect={() => onChoose(m.id)}>
-			<CheckIcon className={m.id === value ? 'shrink-0 opacity-100' : 'shrink-0 opacity-0'} />
-			<div className="flex min-w-0 flex-1 flex-col">
-				<span className="truncate">{m.label}</span>
-				<span className="truncate text-muted-foreground text-xs">{m.detail}</span>
-			</div>
-		</CommandItem>
-	)
+	const showCredits = sourceFilter !== 'byok'
+	const showByok = sourceFilter !== 'credits'
+
+	const item = (m: ListedModel) => {
+		const provider = modelProviderBadge(m.id)
+		return (
+			<CommandItem key={m.id} value={m.id} keywords={[m.label]} onSelect={() => onChoose(m.id)}>
+				<CheckIcon className={m.id === value ? 'shrink-0 opacity-100' : 'shrink-0 opacity-0'} />
+				<div className="flex min-w-0 flex-1 flex-col">
+					<div className="flex items-center gap-1.5">
+						<span className="truncate">{m.label}</span>
+						{provider && (
+							<Badge variant="outline" className="h-4 shrink-0 px-1 font-normal text-[10px]">
+								{provider}
+							</Badge>
+						)}
+					</div>
+					<span className="truncate text-muted-foreground text-xs">{m.detail}</span>
+				</div>
+			</CommandItem>
+		)
+	}
 	return (
 		<CommandList>
 			<CommandEmpty>
@@ -146,16 +169,18 @@ function ModelListGroups({
 						})}
 				</CommandGroup>
 			)}
-			<CommandGroup heading="Hare credits">{models.map(item)}</CommandGroup>
-			{liveShown.length > 0 && (
+			{showCredits && <CommandGroup heading="Hare credits">{models.map(item)}</CommandGroup>}
+			{showByok && liveShown.length > 0 && (
 				<CommandGroup heading="Listed by your providers">
 					{liveShown.map((m) => item({ ...m, detail: m.id }))}
 				</CommandGroup>
 			)}
-			<CommandGroup heading="Suggested for your provider keys">{own.map(item)}</CommandGroup>
+			{showByok && (
+				<CommandGroup heading="Suggested for your provider keys">{own.map(item)}</CommandGroup>
+			)}
 		</CommandList>
 	)
-}
+})
 
 /** The open list. Mounted only while the picker is open, so providers are asked for their models only then. */
 export function ModelList({
@@ -176,8 +201,13 @@ export function ModelList({
 	initialSearch?: string
 }) {
 	const [search, setSearch] = useState(initialSearch)
+	const [sourceFilter, setSourceFilter] = useState<ModelSourceFilter>('all')
+	const { copied, copy } = useCopyFeedback()
 	// Providers list their chat models; which of them speak or transcribe, the lists do not say.
-	const providers = kind === 'chat' ? [...byok.activeProviders] : []
+	const providers = useMemo(
+		() => (kind === 'chat' ? [...byok.activeProviders] : []),
+		[kind, byok.activeProviders],
+	)
 	const lists = useQueries({
 		queries: providers.map((provider) => orgProviderModelsQuery(byok.orgId, provider)),
 	})
@@ -191,8 +221,9 @@ export function ModelList({
 		() => matchingLiveModels({ models: liveModels, listed, search }),
 		[liveModels, listed, search],
 	)
-	const withoutList = providers.filter(
-		(_, i) => lists[i].isError || lists[i].data?.models.length === 0,
+	const withoutList = useMemo(
+		() => providers.filter((_, i) => lists[i].isError || lists[i].data?.models.length === 0),
+		[lists, providers],
 	)
 	const everyModel = useMemo(() => [...listed, ...live.shown], [listed, live.shown])
 	const typed = customModelCandidate(search, everyModel)
@@ -204,6 +235,9 @@ export function ModelList({
 	const isExactListed = everyModel.some((m) => m.id === trimmedSearch)
 	const showFormatHint =
 		trimmedSearch.length > 0 && !isExactListed && !typed && onGateways.length === 0
+	const byokCount = own.length + live.shown.length
+	const showSourceFilter = models.length > 0 && byokCount > 0
+
 	return (
 		<Command>
 			<CommandInput
@@ -212,8 +246,37 @@ export function ModelList({
 				onValueChange={setSearch}
 				className="text-base md:text-sm"
 			/>
+			{showSourceFilter && (
+				<div
+					className="flex flex-wrap items-center gap-1 border-b bg-muted/20 px-2 py-1.5"
+					role="group"
+					aria-label="Filter model source"
+					data-model-source-filter
+				>
+					{(
+						[
+							['all', `All (${models.length + byokCount})`],
+							['credits', `Hare credits (${models.length})`],
+							['byok', `Your keys (${byokCount})`],
+						] as const
+					).map(([filterKey, label]) => (
+						<Button
+							key={filterKey}
+							type="button"
+							size="xs"
+							variant={sourceFilter === filterKey ? 'secondary' : 'ghost'}
+							className="h-6 px-2 text-[11px] tabular-nums"
+							aria-pressed={sourceFilter === filterKey}
+							onClick={() => setSourceFilter(filterKey)}
+						>
+							{label}
+						</Button>
+					))}
+				</div>
+			)}
 			<ModelListGroups
 				value={value}
+				sourceFilter={sourceFilter}
 				models={models}
 				own={own}
 				liveShown={live.shown}
@@ -234,6 +297,24 @@ export function ModelList({
 				<p className="border-t bg-destructive/5 px-3 py-2 text-destructive text-xs" role="alert">
 					{typedProblem}
 				</p>
+			)}
+			{value && (
+				<div className="flex items-center justify-between gap-2 border-t bg-muted/20 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+					<span className="min-w-0 truncate font-mono" title={value}>
+						Selected: {value}
+					</span>
+					<Button
+						type="button"
+						size="xs"
+						variant="ghost"
+						className="h-5 shrink-0 px-1.5 text-[11px]"
+						aria-label={`Copy model ID ${value}`}
+						onClick={() => void copy(value)}
+					>
+						{copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+						<span>{copied ? 'Copied' : 'Copy ID'}</span>
+					</Button>
+				</div>
 			)}
 			<ModelListStatusFooter
 				kind={kind}
@@ -273,6 +354,7 @@ export function ModelCombobox({
 		() => models.find((m) => m.id === value) ?? byokModels.find((m) => m.id === value),
 		[models, byokModels, value],
 	)
+	const provider = useMemo(() => (value ? modelProviderBadge(value) : null), [value])
 	return (
 		<Popover modal={modal} open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
@@ -281,9 +363,16 @@ export function ModelCombobox({
 					variant="outline"
 					role="combobox"
 					aria-expanded={open}
-					className="w-full justify-between font-normal"
+					className="w-full justify-between gap-2 font-normal"
 				>
-					<span className="truncate">{selected?.label ?? (value || 'Select a model')}</span>
+					<span className="flex min-w-0 items-center gap-1.5">
+						<span className="truncate">{selected?.label ?? (value || 'Select a model')}</span>
+						{provider && (
+							<Badge variant="outline" className="h-4 shrink-0 px-1 font-normal text-[10px]">
+								{provider}
+							</Badge>
+						)}
+					</span>
 					<ChevronsUpDownIcon className="shrink-0 opacity-50" />
 				</Button>
 			</PopoverTrigger>

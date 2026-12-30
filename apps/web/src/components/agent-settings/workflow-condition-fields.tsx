@@ -1,6 +1,8 @@
 // Whether a step runs, decided by an earlier step's result.
 import { WORKFLOW_CONDITION_OPS } from '@hare/definition'
-import { useId, useState } from 'react'
+import { GitBranchIcon } from 'lucide-react'
+import { useId, useMemo, useState } from 'react'
+import { Badge } from '@/components/ui/badge'
 import { Field, FieldLabel } from '@/components/ui/field'
 import {
 	Select,
@@ -16,7 +18,7 @@ import {
 	type WorkflowStep,
 } from '@/lib/workflow-edit'
 import { SwitchFieldView } from '../settings-fields'
-import { revalidate } from '@/lib/workflow-controls'
+import { formatWorkflowConditionSummary, revalidate } from '@/lib/workflow-controls'
 import {
 	type StepName,
 	TextControl,
@@ -48,6 +50,7 @@ export function ConditionFields({
 		revalidate(form)
 	}
 	const stepIds = [...new Set([...before.map((s) => s.id), ...(when ? [when.step] : [])])]
+	const summary = useMemo(() => (when ? formatWorkflowConditionSummary(when) : null), [when])
 	return (
 		<>
 			<SwitchFieldView
@@ -66,6 +69,31 @@ export function ConditionFields({
 			/>
 			{when && (
 				<>
+					{summary && (
+						<div
+							className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/30 px-2.5 py-1.5 text-xs"
+							data-workflow-condition-preview
+						>
+							<GitBranchIcon className="size-3.5 shrink-0 text-muted-foreground" />
+							<span className="text-muted-foreground">Runs only when</span>
+							<code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
+								{summary.target}
+							</code>
+							<span className="text-muted-foreground">{summary.verb}</span>
+							{summary.valueDisplay !== null && (
+								<>
+									<code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
+										{summary.valueDisplay}
+									</code>
+									{summary.valueKind && when.path !== undefined && (
+										<Badge variant="outline" className="h-4 px-1 font-normal text-[10px]">
+											{summary.valueKind}
+										</Badge>
+									)}
+								</>
+							)}
+						</div>
+					)}
 					<form.AppField name={`${name}.when.step`}>
 						{(f) => (
 							<f.SelectField
