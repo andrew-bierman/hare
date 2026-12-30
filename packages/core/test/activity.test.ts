@@ -216,4 +216,38 @@ describe('getActivity', () => {
 			httpStatus: 403,
 		})
 	})
+
+	it('computes activity in two D1 batch round-trips including even-count median duration', async () => {
+		const org = await seedOrg()
+		const agentId = await seedAgent(org.orgId, 'Batcher')
+		await seedRun({ orgId: org.orgId, agentId, startedAt: NOW - 10 * MINUTE, ms: 1_000 })
+		await seedRun({ orgId: org.orgId, agentId, startedAt: NOW - 9 * MINUTE, ms: 2_000 })
+		await seedRun({ orgId: org.orgId, agentId, startedAt: NOW - 8 * MINUTE, ms: 5_000 })
+		await seedRun({ orgId: org.orgId, agentId, startedAt: NOW - 7 * MINUTE, ms: 9_000 })
+
+		let batchCalls = 0
+		const wrappedD1 = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === 'batch') {
+					return (stmts: D1PreparedStatement[]) => {
+						batchCalls += 1
+						return target.batch(stmts)
+					}
+				}
+				const value = Reflect.get(target, prop, target)
+				return typeof value === 'function' ? value.bind(target) : value
+			},
+		})
+		const activity = await invoke(
+			getActivityOp,
+			{ db: createDb(wrappedD1), now: () => NOW },
+			org.principal,
+			{},
+			org.orgId,
+		)
+		// 2 D1 batches total (initial + window incl. median), no 3rd round-trip for median.
+		expect(batchCalls).toBe(2)
+		expect(activity.totals.completed).toBe(4)
+		expect(activity.totals.medianDurationMs).toBe(2_000)
+	})
 })

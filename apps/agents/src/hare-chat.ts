@@ -928,16 +928,14 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
-	 * Resolves BYOK legs for `modelIds` against the org's stored keys, fail-closed: once an org
-	 * has a key for a provider, a missing, revoked, or invalid key throws a `ByokError` before
-	 * any model call, so the turn never falls through to Unified Billing credits. An org with
-	 * no stored key for a provider runs on credits, as before.
+	 * Resolves BYOK legs for `modelIds` against the org's stored keys, capturing per-model `ByokError`
+	 * failures without throwing so callers can evaluate the spend gate before failing closed.
 	 */
-	async #resolveByokLegs(
+	async #resolveByokResults(
 		orgId: string,
 		modelIds: readonly string[],
-	): Promise<Map<string, ByokLeg>> {
-		const resolved = new Map<string, ByokLeg>()
+	): Promise<Map<string, { ok: true; leg: ByokLeg } | { ok: false; error: ByokError }>> {
+		const resolved = new Map<string, { ok: true; leg: ByokLeg } | { ok: false; error: ByokError }>()
 		const providersByModel = modelIds.map((id) => [id, byokProviderOf(id)] as const)
 		const uniqueProviders = [
 			...new Set(
@@ -956,19 +954,48 @@ export class HareChat extends VoiceThink<Env> {
 				: null
 		for (const [id, provider] of providersByModel) {
 			if (!provider) {
-				resolved.set(id, { kind: 'credits' })
-				this.#byokCache.set(id, { kind: 'credits' })
+				const leg: ByokLeg = { kind: 'credits' }
+				resolved.set(id, { ok: true, leg })
+				this.#byokCache.set(id, leg)
 				continue
 			}
 			const state = keyStates?.get(provider)
 			if (!state || state.status === 'missing') {
-				resolved.set(id, { kind: 'credits' })
-				this.#byokCache.set(id, { kind: 'credits' })
+				const leg: ByokLeg = { kind: 'credits' }
+				resolved.set(id, { ok: true, leg })
+				this.#byokCache.set(id, leg)
 				continue
 			}
-			const leg = await resolveByokLeg(id, () => Promise.resolve(state))
-			resolved.set(id, leg)
-			this.#byokCache.set(id, leg)
+			try {
+				const leg = await resolveByokLeg(id, () => Promise.resolve(state))
+				resolved.set(id, { ok: true, leg })
+				this.#byokCache.set(id, leg)
+			} catch (error) {
+				if (error instanceof ByokError) {
+					resolved.set(id, { ok: false, error })
+				} else {
+					throw error
+				}
+			}
+		}
+		return resolved
+	}
+
+	/**
+	 * Resolves BYOK legs for `modelIds` against the org's stored keys, fail-closed: once an org
+	 * has a key for a provider, a missing, revoked, or invalid key throws a `ByokError` before
+	 * any model call, so the turn never falls through to Unified Billing credits. An org with
+	 * no stored key for a provider runs on credits, as before.
+	 */
+	async #resolveByokLegs(
+		orgId: string,
+		modelIds: readonly string[],
+	): Promise<Map<string, ByokLeg>> {
+		const results = await this.#resolveByokResults(orgId, modelIds)
+		const resolved = new Map<string, ByokLeg>()
+		for (const [id, entry] of results) {
+			if (!entry.ok) throw entry.error
+			resolved.set(id, entry.leg)
 		}
 		return resolved
 	}
@@ -3636,28 +3663,56 @@ export class HareChat extends VoiceThink<Env> {
 		const loaded = await this.#load()
 		const { def, row } = loaded
 		this.#turnMaxSteps = def.loop.maxSteps
+		const db = createDb(this.env.DB)
+		const now = Date.now()
+		const modelIds =
+			def.model.fallbackId === def.model.id ? [def.model.id] : [def.model.id, def.model.fallbackId]
+		const isVoiceChannel = this.activeTurn?.channel === VOICE_CHANNEL
+		const primaryNeedsByokLookup = !isVoiceChannel && byokProviderOf(def.model.id) !== null
+
+		// Start read-only BYOK key resolution (once for both primary and fallback), billing metadata,
+		// and active skill listing concurrently right after #load().
+		const byokPromise = this.#resolveByokResults(row.organizationId, modelIds)
+		const billingPromise = this.#billingFor(loaded, [def.model.id, def.model.fallbackId])
+		const skillsPromise = listAgentSkills(db, {
+			agentId: row.agentId,
+			status: 'active',
+			now,
+		})
+		// Guard speculative promises against unhandled rejection if the spend gate refuses early.
+		void byokPromise.catch(() => undefined)
+		void billingPromise.catch(() => undefined)
+		void skillsPromise.catch(() => undefined)
+
 		// A turn whose model runs on the org's own provider key or gateway is not billed, so it is not
 		// gated on the balance or a spend cap either. A voice turn is the exception: hare pays for its
 		// speech. A stored key that cannot be used does not unlock the gate; it fails the turn below.
-		const ownKey =
-			this.activeTurn?.channel !== VOICE_CHANNEL &&
-			(await this.#runsOnOwnKey(loaded).catch((error: unknown) => {
-				if (error instanceof ByokError) return false
-				throw error
-			}))
-		const decision = await this.#gate(loaded, origin, { unbilled: ownKey })
+		let ownKey = false
+		let decision: SpendGateDecision
+		let byokResults: Awaited<typeof byokPromise>
+		if (primaryNeedsByokLookup) {
+			byokResults = await byokPromise
+			const primaryEntry = byokResults.get(def.model.id)
+			ownKey = Boolean(primaryEntry?.ok && primaryEntry.leg.kind === 'byok')
+			decision = await this.#gate(loaded, origin, { unbilled: ownKey })
+		} else {
+			decision = await this.#gate(loaded, origin, { unbilled: false })
+			if (decision.action === 'refuse') throw new SpendRefusedError(decision.refusal)
+			byokResults = await byokPromise
+		}
 		if (decision.action === 'refuse') throw new SpendRefusedError(decision.refusal)
 		const turnModelId = decision.downgraded ? def.model.fallbackId : def.model.id
 		const checkFallback = !decision.downgraded && def.model.fallbackId !== turnModelId
-		const [{ markupBps: bps, prices }, byokLegs] = await Promise.all([
-			this.#billingFor(loaded, [def.model.id, def.model.fallbackId]),
-			// Resolve BYOK legs fail-closed before any model call: a missing, revoked, or invalid
-			// key throws here, so the turn never falls through to Unified Billing credits.
-			this.#resolveByokLegs(row.organizationId, [
-				turnModelId,
-				...(checkFallback ? [def.model.fallbackId] : []),
-			]),
-		])
+		const checkedModels = checkFallback ? [turnModelId, def.model.fallbackId] : [turnModelId]
+		// Resolve BYOK legs fail-closed before any model call: a missing, revoked, or invalid
+		// key throws here, so the turn never falls through to Unified Billing credits.
+		const byokLegs = new Map<string, ByokLeg>()
+		for (const id of checkedModels) {
+			const entry = byokResults.get(id)
+			if (entry && !entry.ok) throw entry.error
+			if (entry?.ok) byokLegs.set(id, entry.leg)
+		}
+		const { markupBps: bps, prices } = await billingPromise
 		const turnLeg = byokLegs.get(turnModelId)
 		const turnByok = turnLeg?.kind === 'byok'
 		// No unmetered spend: refuse the turn if the selected model has no catalog price and no BYOK key.
@@ -3718,17 +3773,7 @@ export class HareChat extends VoiceThink<Env> {
 			this.#logRun((db) => startAgentRun(db, run))
 		}
 		const sub = this.#readSubAgentIdentity()
-		if (sub) await this.#loadProxiedMcp(sub, def)
-		else await this.#readyMcp(def, row.organizationId)
-		const config = await super.beforeTurn(ctx)
-		const tools = this.#turnTools(ctx, def, config?.activeTools, origin)
-		const db = createDb(this.env.DB)
-		const now = Date.now()
-		const { skills: activeSkills, staleSlugs } = await listAgentSkills(db, {
-			agentId: row.agentId,
-			status: 'active',
-			now,
-		})
+		const { skills: activeSkills, staleSlugs } = await skillsPromise
 		if (staleSlugs.length > 0) {
 			this.ctx.waitUntil(
 				archiveStaleAgentSkills(db, now, { agentId: row.agentId }).catch((error: unknown) =>
@@ -3736,17 +3781,37 @@ export class HareChat extends VoiceThink<Env> {
 				),
 			)
 		}
+		const [config, { invokedSkill, attachments }] = await Promise.all([
+			(sub ? this.#loadProxiedMcp(sub, def) : this.#readyMcp(def, row.organizationId)).then(() =>
+				super.beforeTurn(ctx),
+			),
+			applyInvokedSkillToTurnMessages({
+				db,
+				agentId: row.agentId,
+				messages: ctx.messages,
+				activeSkills,
+				now,
+			}).then(async (invoked) => ({
+				invokedSkill: invoked,
+				attachments: await resolveModelMessageAttachments({
+					messages: invoked?.messages ?? ctx.messages,
+					orgId: row.organizationId,
+					agentId: row.agentId,
+					workspaceEnabled: def.tools.workspace,
+					readFile: (fileId) =>
+						this.#readAttachmentForTurn({
+							orgId: row.organizationId,
+							agentId: row.agentId,
+							fileId,
+						}),
+				}),
+			})),
+		])
+		const tools = this.#turnTools(ctx, def, config?.activeTools, origin)
 		const skillsPrompt = formatSkillsPromptSection(activeSkills)
 		const turnInstructions = skillsPrompt
 			? `${tools.instructions ?? ctx.system}\n\n${skillsPrompt}`
 			: tools.instructions
-		const invokedSkill = await applyInvokedSkillToTurnMessages({
-			db,
-			agentId: row.agentId,
-			messages: ctx.messages,
-			activeSkills,
-			now,
-		})
 		const nonChat = isNonChatTurn({
 			trigger: ctx.trigger,
 			channel: isApiChannel(this.activeTurn?.channel) ? API_CHANNEL : this.activeTurn?.channel,
@@ -3789,18 +3854,6 @@ export class HareChat extends VoiceThink<Env> {
 			const budget = turn ? this.#turnBudgets.get(turn) : undefined
 			return budget ? budget.remainingTotal() <= 0 : false
 		}
-		const attachments = await resolveModelMessageAttachments({
-			messages: invokedSkill?.messages ?? ctx.messages,
-			orgId: row.organizationId,
-			agentId: row.agentId,
-			workspaceEnabled: def.tools.workspace,
-			readFile: (fileId) =>
-				this.#readAttachmentForTurn({
-					orgId: row.organizationId,
-					agentId: row.agentId,
-					fileId,
-				}),
-		})
 		const overrideMessages = attachments.changed ? attachments.messages : invokedSkill?.messages
 		return {
 			...config,
@@ -4759,9 +4812,12 @@ export class HareChat extends VoiceThink<Env> {
 	@callable()
 	async getSettings(): Promise<z.input<typeof hareSettingsResponse>> {
 		const db = createDb(this.env.DB)
-		const loaded = await this.#load().catch(() => undefined)
+		const [loaded, rows, fetchedAt] = await Promise.all([
+			this.#load().catch(() => undefined),
+			offeredModels(db, 'chat'),
+			catalogFetchedAt(db),
+		])
 		const chosen = loaded?.def.model.reasoningEffort ?? PROVIDER_DEFAULT
-		const [rows, fetchedAt] = await Promise.all([offeredModels(db, 'chat'), catalogFetchedAt(db)])
 		const usd = (micro: number | undefined) => (micro ?? 0) / 1_000_000
 		const version = this.env.CF_VERSION_METADATA
 		return {
@@ -4897,9 +4953,11 @@ export class HareChat extends VoiceThink<Env> {
 		const { def } = await this.#load()
 		const entry = def.mcp.servers.find((s) => s.name === name)
 		if (!entry) throw new Error(`No MCP server named ${name}`)
-		for (const row of this.#asyncTools.listRunningByServer(name)) {
-			await this.#cancelAsyncToolRun(row.handleId)
-		}
+		await Promise.all(
+			this.#asyncTools
+				.listRunningByServer(name)
+				.map((row) => this.#cancelAsyncToolRun(row.handleId)),
+		)
 		if (this.getMcpServers().servers[name]) {
 			await this.removeMcpServer(name).catch((error: unknown) =>
 				console.error(`MCP server ${name} did not disconnect`, error),
@@ -4930,9 +4988,11 @@ export class HareChat extends VoiceThink<Env> {
 		const { def, row } = await this.#load()
 		const entry = def.mcp.servers.find((s) => s.name === name)
 		if (!entry) throw new Error(`No MCP server named ${name}`)
-		for (const asyncRow of this.#asyncTools.listRunningByServer(name)) {
-			await this.#cancelAsyncToolRun(asyncRow.handleId)
-		}
+		await Promise.all(
+			this.#asyncTools
+				.listRunningByServer(name)
+				.map((asyncRow) => this.#cancelAsyncToolRun(asyncRow.handleId)),
+		)
 		if (this.getMcpServers().servers[name]) {
 			await this.removeMcpServer(name).catch((error: unknown) =>
 				console.error(`MCP server ${name} sign-out failed`, error),

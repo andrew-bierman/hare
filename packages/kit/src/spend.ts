@@ -79,26 +79,92 @@ export function stepCost(usage: StepUsage, price: ModelPrice | undefined): numbe
 	)
 }
 
+const MAX_TZ_CACHE = 128
+const DAY_MS = 86_400_000
+
+const validTimeZones = new Map<string, boolean>()
+const dayKeyFormatters = new Map<string, Intl.DateTimeFormat>()
+const offsetFormatters = new Map<string, Intl.DateTimeFormat>()
+
+function isUtcZone(timeZone: string): boolean {
+	return timeZone === 'UTC' || timeZone === 'Etc/UTC'
+}
+
+function setBounded<V>(cache: Map<string, V>, key: string, value: V): V {
+	if (cache.size >= MAX_TZ_CACHE) {
+		const oldest = cache.keys().next().value
+		if (oldest !== undefined) cache.delete(oldest)
+	}
+	cache.set(key, value)
+	return value
+}
+
+function getDayKeyFormatter(timeZone: string): Intl.DateTimeFormat {
+	const cached = dayKeyFormatters.get(timeZone)
+	if (cached) return cached
+	return setBounded(
+		dayKeyFormatters,
+		timeZone,
+		new Intl.DateTimeFormat('en-US', {
+			timeZone,
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit',
+		}),
+	)
+}
+
+function getOffsetFormatter(timeZone: string): Intl.DateTimeFormat {
+	const cached = offsetFormatters.get(timeZone)
+	if (cached) return cached
+	return setBounded(
+		offsetFormatters,
+		timeZone,
+		new Intl.DateTimeFormat('en-US', {
+			timeZone,
+			hourCycle: 'h23',
+			year: 'numeric',
+			month: 'numeric',
+			day: 'numeric',
+			hour: 'numeric',
+			minute: 'numeric',
+			second: 'numeric',
+		}),
+	)
+}
+
 /** Whether `timeZone` is an IANA timezone this runtime knows. */
 export function isTimeZone(timeZone: string) {
+	if (isUtcZone(timeZone)) return true
+	const cached = validTimeZones.get(timeZone)
+	if (cached !== undefined) return cached
 	try {
-		new Intl.DateTimeFormat('en-US', { timeZone })
-		return true
+		getDayKeyFormatter(timeZone)
+		return setBounded(validTimeZones, timeZone, true)
 	} catch {
-		return false
+		return setBounded(validTimeZones, timeZone, false)
 	}
 }
 
 /** The calendar day (`YYYY-MM-DD`) that `at` falls on in `timeZone`. */
 export function dayKey(at: number, timeZone: string) {
-	const parts = new Intl.DateTimeFormat('en-US', {
-		timeZone,
-		year: 'numeric',
-		month: '2-digit',
-		day: '2-digit',
-	}).formatToParts(at)
-	const part = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
-	return `${part('year')}-${part('month')}-${part('day')}`
+	if (isUtcZone(timeZone)) {
+		const d = new Date(at)
+		const y = String(d.getUTCFullYear()).padStart(4, '0')
+		const m = String(d.getUTCMonth() + 1).padStart(2, '0')
+		const day = String(d.getUTCDate()).padStart(2, '0')
+		return `${y}-${m}-${day}`
+	}
+	const parts = getDayKeyFormatter(timeZone).formatToParts(at)
+	let year = ''
+	let month = ''
+	let day = ''
+	for (const p of parts) {
+		if (p.type === 'year') year = p.value
+		else if (p.type === 'month') month = p.value
+		else if (p.type === 'day') day = p.value
+	}
+	return `${year}-${month}-${day}`
 }
 
 /**
@@ -123,18 +189,37 @@ export function gatewayLogIdOf(providerMetadata: unknown): string | undefined {
 
 /** Milliseconds `timeZone` is ahead of UTC at the instant `at`. */
 function zoneOffsetMs(at: number, timeZone: string) {
-	const parts = new Intl.DateTimeFormat('en-US', {
-		timeZone,
-		hourCycle: 'h23',
-		year: 'numeric',
-		month: 'numeric',
-		day: 'numeric',
-		hour: 'numeric',
-		minute: 'numeric',
-		second: 'numeric',
-	}).formatToParts(at)
-	const n = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0)
-	const local = Date.UTC(n('year'), n('month') - 1, n('day'), n('hour'), n('minute'), n('second'))
+	if (isUtcZone(timeZone)) return 0
+	const parts = getOffsetFormatter(timeZone).formatToParts(at)
+	let year = 0
+	let month = 0
+	let day = 0
+	let hour = 0
+	let minute = 0
+	let second = 0
+	for (const p of parts) {
+		switch (p.type) {
+			case 'year':
+				year = Number(p.value)
+				break
+			case 'month':
+				month = Number(p.value)
+				break
+			case 'day':
+				day = Number(p.value)
+				break
+			case 'hour':
+				hour = Number(p.value)
+				break
+			case 'minute':
+				minute = Number(p.value)
+				break
+			case 'second':
+				second = Number(p.value)
+				break
+		}
+	}
+	const local = Date.UTC(year, month - 1, day, hour, minute, second)
 	return local - (at - (at % 1000))
 }
 
@@ -143,18 +228,25 @@ function zoneOffsetMs(at: number, timeZone: string) {
  * 23 or 25 hours long, so the start is found from the zone's offset at midnight, not at `at`.
  */
 export function dayStart(at: number, timeZone: string) {
-	const [y, m, d] = dayKey(at, timeZone).split('-').map(Number) as [number, number, number]
+	if (isUtcZone(timeZone)) {
+		return Math.floor(at / DAY_MS) * DAY_MS
+	}
+	const targetDay = dayKey(at, timeZone)
+	const [y, m, d] = targetDay.split('-').map(Number) as [number, number, number]
 	const midnightUtc = Date.UTC(y, m - 1, d)
 	const guess = midnightUtc - zoneOffsetMs(midnightUtc, timeZone)
 	// The offset at the first guess can differ from the one at local midnight; one correction settles it.
 	const start = midnightUtc - zoneOffsetMs(guess, timeZone)
 	// Where DST skips midnight, no instant reads 00:00 and the correction lands in the day before; the first
 	// guess is then the moment the clocks change, which is when the day begins.
-	return dayKey(start, timeZone) === dayKey(at, timeZone) ? start : guess
+	return dayKey(start, timeZone) === targetDay ? start : guess
 }
 
 /** The instant (epoch ms) the next calendar day begins in `timeZone` after `at`. */
 export function nextDayStart(at: number, timeZone: string) {
+	if (isUtcZone(timeZone)) {
+		return dayStart(at, timeZone) + DAY_MS
+	}
 	// Jump 26 hours past today's start so a 25-hour fall-back DST day still lands on tomorrow.
 	return dayStart(dayStart(at, timeZone) + 26 * 60 * 60 * 1000, timeZone)
 }
@@ -163,13 +255,14 @@ export function nextDayStart(at: number, timeZone: string) {
 export function recentDays(options: { now: number; timeZone: string; count: number }) {
 	const { now, timeZone, count } = options
 	let start = dayStart(now, timeZone)
-	const days = [dayKey(start, timeZone)]
-	while (days.length < count) {
+	const reversed = [dayKey(start, timeZone)]
+	while (reversed.length < count) {
 		// Step back safely inside the previous local calendar day (handles 23h/25h DST days).
 		start = dayStart(start - 12 * 3_600_000, timeZone)
-		days.unshift(dayKey(start, timeZone))
+		reversed.push(dayKey(start, timeZone))
 	}
-	return { days, start }
+	reversed.reverse()
+	return { days: reversed, start }
 }
 
 /** Human-readable reset countdown for a daily spend cap. */
