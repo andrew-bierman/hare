@@ -41,6 +41,7 @@ struct ConnectedAppsListContent: View {
 	/// Why the last restart, retry or connect failed.
 	@State private var connectError: String?
 	@State private var actionSuccessCount = 0
+	@State private var inspectedServer: McpServerStatus?
 	/// The measured list width; rows reflow into two columns on wide displays but stay one column on compact
 	/// width and at accessibility Dynamic Type sizes.
 	@State private var listWidth: CGFloat?
@@ -71,6 +72,14 @@ struct ConnectedAppsListContent: View {
 
 	var body: some View {
 		List {
+			if session.mcpServers.count >= 2 {
+				Section {
+					HareMCPFleetHeaderCard(summary: hareMCPFleetSummary(from: session.mcpServers))
+						.equatable()
+						.listRowInsets(EdgeInsets())
+						.listRowBackground(Color.clear)
+				}
+			}
 			if !session.mcpServers.isEmpty {
 				Section {
 					laidOutRows(session.mcpServers) { server in
@@ -117,9 +126,40 @@ struct ConnectedAppsListContent: View {
 			}
 		}
 		.hareSensoryFeedback(.success, trigger: actionSuccessCount)
-		.hareSensoryFeedback(.error, trigger: connectError != nil)
+		.sensoryFeedback(.error, trigger: connectError) { _, error in
+			error != nil
+		}
 		.task {
 			await session.refreshSubAgentMcpServers()
+		}
+		.sheet(item: $inspectedServer) { server in
+			NavigationStack {
+				ScrollView {
+					HareAIMCPServerCard(
+						server: server,
+						initiallyExpanded: true,
+						onReconnect: { target in
+							inspectedServer = nil
+							reconnect(target, subAgent: nil)
+						}
+					)
+					.equatable()
+					.padding(HareSpacing.lg)
+				}
+				.navigationTitle(server.name)
+				#if os(iOS)
+					.navigationBarTitleDisplayMode(.inline)
+				#endif
+				.toolbar {
+					ToolbarItem(placement: .cancellationAction) {
+						HareDismissButton { inspectedServer = nil }
+					}
+				}
+				.duoDisablesVerticalToolbar()
+			}
+			#if os(macOS)
+				.frame(minWidth: 420, minHeight: 360)
+			#endif
 		}
 	}
 
@@ -168,105 +208,32 @@ struct ConnectedAppsListContent: View {
 	}
 
 	private func row(for server: McpServerStatus, subAgent: SubAgentRef?) -> some View {
-		HStack(alignment: .top, spacing: HareSpacing.sm) {
-			VStack(alignment: .leading, spacing: 2) {
-				HStack(spacing: HareSpacing.xs) {
-					Text(server.name)
-						.font(HareTypography.body)
-					if let toolCount = server.toolCount, toolCount > 0 {
-						HareBadge("\(toolCount) tools", tone: .neutral)
-					}
-				}
-				Text(server.stateText)
-					.font(HareTypography.caption)
-					.foregroundStyle(.secondary)
-					.accessibilityIdentifier(identifier("state", server: server, subAgent: subAgent))
-				if let transport = server.transport {
-					Text(transport)
-						.font(HareTypography.caption2)
-						.foregroundStyle(.tertiary)
-				}
-			}
-			Spacer()
-			if busyServer == busyKey(for: server, subAgent: subAgent) {
-				ProgressView()
-					.controlSize(.small)
-					.accessibilityLabel("Updating \(accessibleName(for: server, subAgent: subAgent))")
-			}
-			control(for: server, subAgent: subAgent)
-				.buttonStyle(.bordered)
-		}
-		.frame(maxWidth: .infinity, alignment: .leading)
-	}
-
-	@ViewBuilder
-	private func control(for server: McpServerStatus, subAgent: SubAgentRef?) -> some View {
-		switch server.state {
-		case .authenticating:
-			Button("Connect") {
+		let rowBusyKey = busyKey(for: server, subAgent: subAgent)
+		return McpServerStatusRow(
+			server: server,
+			subAgentID: subAgent?.id,
+			subAgentName: subAgent?.name,
+			isBusy: busyServer == rowBusyKey,
+			isAnyBusy: busyServer != nil,
+			onInspect: subAgent == nil ? { inspectedServer = server } : nil,
+			onConnect: {
 				if let subAgent {
 					connectAndOpen(server, subAgent: subAgent)
 				} else if let url = server.signInURL {
 					openURL(url)
 				}
-			}
-			.disabled(subAgent == nil ? server.signInURL == nil : busyServer != nil)
-			.accessibilityLabel("Connect \(accessibleName(for: server, subAgent: subAgent))")
-			.accessibilityHint("Opens sign-in in your browser for this connected app.")
-			.accessibilityIdentifier(identifier("connect", server: server, subAgent: subAgent))
-		case .failed:
-			Button("Retry") { reconnect(server, subAgent: subAgent) }
-				.disabled(busyServer != nil)
-				.accessibilityLabel("Retry \(accessibleName(for: server, subAgent: subAgent))")
-				.accessibilityHint("Attempts to reconnect this MCP server.")
-				.accessibilityIdentifier(identifier("retry", server: server, subAgent: subAgent))
-		case .connected, .ready:
-			if subAgent == nil {
-				Menu("Controls") {
-					Button("Reconnect", systemImage: "arrow.clockwise") {
-						reconnect(server, subAgent: subAgent)
-					}
-					Button("Refresh Tools", systemImage: "wrench.and.screwdriver") {
-						runControl(server) { try await session.refreshMcpTools(name: server.name) }
-					}
-					Button("Disconnect", systemImage: "bolt.slash") {
-						runControl(server) { try await session.disconnectMcpServer(name: server.name) }
-					}
-					if server.authState == "authenticated" {
-						Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-							runControl(server) { try await session.signOutMcpServer(name: server.name) }
-						}
-					}
-				}
-				.disabled(busyServer != nil)
-				.accessibilityLabel("Controls \(accessibleName(for: server, subAgent: subAgent))")
-				.accessibilityIdentifier(identifier("restart", server: server, subAgent: subAgent))
-			} else {
-				Button("Restart") { reconnect(server, subAgent: subAgent) }
-					.disabled(busyServer != nil)
-					.accessibilityLabel("Restart \(accessibleName(for: server, subAgent: subAgent))")
-					.accessibilityIdentifier(identifier("restart", server: server, subAgent: subAgent))
-			}
-		case .connecting, .discovering:
-			Button("Restart") { reconnect(server, subAgent: subAgent) }
-				.disabled(busyServer != nil)
-				.accessibilityLabel("Restart \(accessibleName(for: server, subAgent: subAgent))")
-				.accessibilityIdentifier(identifier("restart", server: server, subAgent: subAgent))
-		case .rejected:
-			EmptyView()
-		}
+			},
+			onReconnect: { reconnect(server, subAgent: subAgent) },
+			onRefreshTools: { runControl(server) { try await session.refreshMcpTools(name: server.name) } },
+			onDisconnect: { runControl(server) { try await session.disconnectMcpServer(name: server.name) } },
+			onSignOut: { runControl(server) { try await session.signOutMcpServer(name: server.name) } }
+		)
+		.equatable()
 	}
 
 	private func accessibleName(for server: McpServerStatus, subAgent: SubAgentRef?) -> String {
 		if let subAgent { return "\(server.name) for \(subAgent.name)" }
 		return server.name
-	}
-
-	private func identifier(_ action: String, server: McpServerStatus, subAgent: SubAgentRef?) -> String {
-		if let subAgent {
-			return "mcpServer.subAgent.\(subAgent.id).\(server.name).\(action)"
-		}
-		return "mcpServer.\(server.name).\(action)"
 	}
 
 	private func busyKey(for server: McpServerStatus, subAgent: SubAgentRef?) -> String {
@@ -332,5 +299,155 @@ struct ConnectedAppsListContent: View {
 		let message = "\(accessibleName(for: server, subAgent: subAgent)): \(error.localizedDescription)"
 		connectError = message
 		AccessibilityNotification.Announcement(message).post()
+	}
+}
+
+private struct McpServerStatusRow: View, Equatable {
+	let server: McpServerStatus
+	let subAgentID: String?
+	let subAgentName: String?
+	let isBusy: Bool
+	let isAnyBusy: Bool
+	let onInspect: (() -> Void)?
+	let onConnect: () -> Void
+	let onReconnect: () -> Void
+	let onRefreshTools: () -> Void
+	let onDisconnect: () -> Void
+	let onSignOut: () -> Void
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.server == rhs.server
+			&& lhs.subAgentID == rhs.subAgentID
+			&& lhs.subAgentName == rhs.subAgentName
+			&& lhs.isBusy == rhs.isBusy
+			&& lhs.isAnyBusy == rhs.isAnyBusy
+	}
+
+	private var accessibleName: String {
+		if let subAgentName { return "\(server.name) for \(subAgentName)" }
+		return server.name
+	}
+
+	private var statusSymbol: String {
+		switch server.state {
+		case .connected, .ready: "checkmark.circle.fill"
+		case .connecting, .discovering: "circle.dashed"
+		case .authenticating: "key.fill"
+		case .failed: "exclamationmark.triangle.fill"
+		case .rejected: "xmark.octagon.fill"
+		}
+	}
+
+	private var statusTint: Color {
+		switch server.state {
+		case .connected, .ready: HareColors.success
+		case .connecting, .discovering: HareColors.info
+		case .authenticating: HareColors.warning
+		case .failed: HareColors.error
+		case .rejected: HareColors.secondaryLabel
+		}
+	}
+
+	private func identifier(_ action: String) -> String {
+		if let subAgentID {
+			return "mcpServer.subAgent.\(subAgentID).\(server.name).\(action)"
+		}
+		return "mcpServer.\(server.name).\(action)"
+	}
+
+	var body: some View {
+		HStack(alignment: .top, spacing: HareSpacing.sm) {
+			VStack(alignment: .leading, spacing: 2) {
+				HStack(spacing: HareSpacing.xs) {
+					Image(systemName: statusSymbol)
+						.font(HareTypography.caption)
+						.foregroundStyle(statusTint)
+						.accessibilityHidden(true)
+					Text(server.name)
+						.font(HareTypography.body)
+					if let toolCount = server.toolCount, toolCount > 0 {
+						if let onInspect, !(server.tools ?? []).isEmpty {
+							Button(action: onInspect) {
+								HareBadge("\(toolCount) tools", tone: .neutral)
+							}
+							.buttonStyle(.plain)
+							.accessibilityLabel("Inspect \(toolCount) tools for \(server.name)")
+						} else {
+							HareBadge("\(toolCount) tools", tone: .neutral)
+						}
+					}
+				}
+				Text(server.stateText)
+					.font(HareTypography.caption)
+					.foregroundStyle(.secondary)
+					.accessibilityIdentifier(identifier("state"))
+				if let transport = server.transport {
+					Text(transport)
+						.font(HareTypography.caption2)
+						.foregroundStyle(.tertiary)
+				}
+			}
+			Spacer()
+			if isBusy {
+				ProgressView()
+					.controlSize(.small)
+					.accessibilityLabel("Updating \(accessibleName)")
+			}
+			control
+				.buttonStyle(.bordered)
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+	}
+
+	@ViewBuilder
+	private var control: some View {
+		switch server.state {
+		case .authenticating:
+			Button("Connect", action: onConnect)
+				.disabled(subAgentID == nil ? server.signInURL == nil : isAnyBusy)
+				.accessibilityLabel("Connect \(accessibleName)")
+				.accessibilityHint("Opens sign-in in your browser for this connected app.")
+				.accessibilityIdentifier(identifier("connect"))
+		case .failed:
+			Button("Retry", action: onReconnect)
+				.disabled(isAnyBusy)
+				.accessibilityLabel("Retry \(accessibleName)")
+				.accessibilityHint("Attempts to reconnect this MCP server.")
+				.accessibilityIdentifier(identifier("retry"))
+		case .connected, .ready:
+			if subAgentID == nil {
+				Menu("Controls") {
+					if let onInspect {
+						Button("Inspect Server", systemImage: "info.circle", action: onInspect)
+					}
+					Button("Reconnect", systemImage: "arrow.clockwise", action: onReconnect)
+					Button("Refresh Tools", systemImage: "wrench.and.screwdriver", action: onRefreshTools)
+					Button("Disconnect", systemImage: "bolt.slash", action: onDisconnect)
+					if server.authState == "authenticated" {
+						Button(
+							"Sign Out",
+							systemImage: "rectangle.portrait.and.arrow.right",
+							role: .destructive,
+							action: onSignOut
+						)
+					}
+				}
+				.disabled(isAnyBusy)
+				.accessibilityLabel("Controls \(accessibleName)")
+				.accessibilityIdentifier(identifier("restart"))
+			} else {
+				Button("Restart", action: onReconnect)
+					.disabled(isAnyBusy)
+					.accessibilityLabel("Restart \(accessibleName)")
+					.accessibilityIdentifier(identifier("restart"))
+			}
+		case .connecting, .discovering:
+			Button("Restart", action: onReconnect)
+				.disabled(isAnyBusy)
+				.accessibilityLabel("Restart \(accessibleName)")
+				.accessibilityIdentifier(identifier("restart"))
+		case .rejected:
+			EmptyView()
+		}
 	}
 }
