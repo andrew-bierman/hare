@@ -27,6 +27,14 @@ struct AppSplitView: View {
 			if agentID != nil, !section.listsAgents { section = .agents }
 		}
 		.hareSensoryFeedback(.selection, trigger: section)
+		#if DEBUG
+			// Screenshots: `-HareSection home` opens Home, and `-HareShowSettings YES` hides both sidebars
+			// so the chat and the inspector have room.
+			.onAppear {
+				if UserDefaults.standard.string(forKey: "HareSection") == "home" { section = .home }
+				if UserDefaults.standard.bool(forKey: "HareShowSettings") { columnVisibility = .detailOnly }
+			}
+		#endif
 	}
 
 	private var sidebarSelection: Binding<AppSection?> {

@@ -35,7 +35,7 @@ capture() {
 	"$WORK/compose" "$WORK/$file" "$OUT/$file" "$title" "$appearance"
 }
 
-capture 01-home.png "Your agents at a glance" light
+capture 01-home.png "Your agents at a glance" light -HareSection home -HareSelectAgent agent_assistant
 capture 02-chat.png "Chat with tool-using agents" light -HareSelectAgent agent_assistant
 capture 03-settings.png "Models, tools and controls" light -HareSelectAgent agent_assistant -HareShowSettings YES
 capture 04-dark.png "At home in Dark Mode" dark -HareSelectAgent agent_assistant
