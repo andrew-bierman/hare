@@ -6,7 +6,7 @@ import {
 } from '@hare/kit/browser'
 import type { UIMessage } from 'ai'
 import { ClockIcon, HistoryIcon, RotateCcwIcon, SquareIcon, XIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import {
 	Context,
@@ -48,6 +48,7 @@ import { ComposerAttachButton, ComposerAttachmentsHeader } from '@/components/ch
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { joinTranscript } from '@/lib/browser-speech'
+import { formatSlashMenuHeading, summarizeComposerDraft } from '@/lib/chat-composer-ux'
 import { messageText } from '@/lib/chat-view'
 import { uploadFilePart } from '@/lib/files'
 import {
@@ -60,7 +61,7 @@ import {
 	stepPromptHistory,
 } from '@/lib/prompt-history'
 
-export function ChatQueuedMessages({
+export const ChatQueuedMessages = memo(function ChatQueuedMessages({
 	queuedMessages,
 	cancelling,
 	onCancel,
@@ -104,13 +105,13 @@ export function ChatQueuedMessages({
 			</QueueSection>
 		</Queue>
 	)
-}
+})
 
 /**
  * Saved skills matching a leading `/`. Focus stays in the message box, which owns the arrow keys, so the
  * highlighted row is controlled from there and hovering reports back.
  */
-export function ChatSlashMenu({
+export const ChatSlashMenu = memo(function ChatSlashMenu({
 	matches,
 	activeIndex,
 	onActiveIndexChange,
@@ -136,7 +137,7 @@ export function ChatSlashMenu({
 			onMouseDown={(e) => e.preventDefault()}
 		>
 			<PromptInputCommandList label="Saved skills" className="max-h-48">
-				<PromptInputCommandGroup heading="Skills: type /slug or choose one">
+				<PromptInputCommandGroup heading={formatSlashMenuHeading(matches.length)}>
 					{matches.map((skill) => (
 						<PromptInputCommandItem key={skill.slug} value={skill.slug} onSelect={onSelect}>
 							<span className="shrink-0 font-mono text-xs">{skill.command}</span>
@@ -148,9 +149,29 @@ export function ChatSlashMenu({
 					))}
 				</PromptInputCommandGroup>
 			</PromptInputCommandList>
+			<div
+				className="hidden items-center justify-between gap-2 border-t bg-muted/25 px-3 py-1 text-[11px] text-muted-foreground sm:flex"
+				data-slash-menu-hints
+			>
+				<span className="inline-flex items-center gap-1">
+					<Kbd>↑</Kbd>
+					<Kbd>↓</Kbd>
+					<span>navigate</span>
+				</span>
+				<span className="inline-flex items-center gap-2">
+					<span className="inline-flex items-center gap-1">
+						<Kbd>Tab</Kbd>
+						<span>insert</span>
+					</span>
+					<span className="inline-flex items-center gap-1">
+						<Kbd>Esc</Kbd>
+						<span>dismiss</span>
+					</span>
+				</span>
+			</div>
 		</PromptInputCommand>
 	)
-}
+})
 
 export function ChatComposer({
 	orgId,
@@ -221,6 +242,7 @@ export function ChatComposer({
 		historyState.agentId === agentId
 			? historyState
 			: { agentId, entries: [], cursor: INITIAL_PROMPT_HISTORY_CURSOR }
+	const draftStats = useMemo(() => summarizeComposerDraft(input), [input])
 
 	const restoreHistoryDraft = () => {
 		if (activeHistory.cursor.index === null) return
@@ -414,6 +436,15 @@ export function ChatComposer({
 								<ContextContentFooter />
 							</ContextContent>
 						</Context>
+					)}
+					{draftStats.showIndicator && (
+						<span
+							className="hidden text-[11px] text-muted-foreground tabular-nums sm:inline"
+							data-composer-draft-stats
+						>
+							~{draftStats.estimatedTokens.toLocaleString()} tok · {draftStats.lines}{' '}
+							{draftStats.lines === 1 ? 'line' : 'lines'}
+						</span>
 					)}
 				</PromptInputTools>
 				<div className="flex items-center gap-1">
