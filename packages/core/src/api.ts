@@ -1,5 +1,6 @@
 // Elysia HTTP API generated from @hare/core operations, targeting Cloudflare Workers (aot: false).
 import { openapi } from '@elysiajs/openapi'
+import { describeError, isTransientDbError } from '@hare/data'
 import { contentDispositionHeader, formatAttachmentSize, MAX_ATTACHMENT_BYTES } from '@hare/kit'
 import { Elysia } from 'elysia'
 import { CloudflareAdapter } from 'elysia/adapter/cloudflare-worker'
@@ -648,6 +649,16 @@ export function createApi(deps: ApiDeps) {
 			if (code === 'NOT_FOUND') {
 				set.status = 404
 				return { error: 'NOT_FOUND', message: 'No such route.' }
+			}
+			// The error's own text can span lines and carry bound values: log a one-line summary first.
+			console.error('api/v1', new URL(request.url).pathname, JSON.stringify(describeError(error)))
+			if (isTransientDbError(error)) {
+				set.status = 503
+				set.headers['retry-after'] = '1'
+				return {
+					error: 'SERVICE_UNAVAILABLE',
+					message: 'Hare is briefly unavailable. Try again in a moment.',
+				}
 			}
 			console.error('api/v1', error)
 			set.status = 500

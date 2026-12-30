@@ -1,6 +1,6 @@
 // Resolves the @hare/core Principal for `/api/v1` requests from either an OAuth bearer or a Better Auth cookie.
 import { OperationError, type Principal } from '@hare/core'
-import type { Db } from '@hare/data'
+import { type Db, retryTransient } from '@hare/data'
 import { APIError } from 'better-auth/api'
 import { requireBearer } from './api-v1.server'
 import type { Auth } from './auth'
@@ -84,7 +84,8 @@ export async function resolveApiPrincipal(options: {
 		}
 	}
 
-	const session = await auth.api.getSession({ headers: request.headers })
+	// Reading a session repeats safely: at most it moves the same expiry forward again.
+	const session = await retryTransient(() => auth.api.getSession({ headers: request.headers }))
 	if (!session) return null
 
 	if (!SAFE_METHODS.has(request.method.toUpperCase())) {

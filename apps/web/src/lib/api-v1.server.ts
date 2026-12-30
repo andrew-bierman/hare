@@ -4,7 +4,14 @@
 // sessions are not accepted: the web app uses server functions. Response shapes live in @hare/definition
 // (`apiV1*`) and are published as JSON Schema.
 
-import { type Db, type ModelKind, offeredModels } from '@hare/data'
+import {
+	type Db,
+	describeError,
+	isTransientDbError,
+	type ModelKind,
+	offeredModels,
+	retryTransient,
+} from '@hare/data'
 import { member, user } from '@hare/data/auth-schema'
 import { readJwks } from '@hare/data/connect'
 import { type CatalogModel, PUBLISHED_SCHEMAS } from '@hare/definition'
@@ -157,7 +164,9 @@ async function verifyNativeBearerSubject(ctx: ApiCtx & { request: Request }): Pr
 /** The bearer's user, or 401 for a missing, malformed, expired, foreign or banned-user token. */
 export async function requireBearer(ctx: ApiCtx & { request: Request }) {
 	const userId = await verifyNativeBearerSubject(ctx)
-	const [row] = await ctx.db.select().from(user).where(eq(user.id, userId)).limit(1)
+	const [row] = await retryTransient(() =>
+		ctx.db.select().from(user).where(eq(user.id, userId)).limit(1),
+	)
 	if (!row || row.banned) throw unauthorized('The access token is invalid or expired.')
 	return row
 }
@@ -167,12 +176,14 @@ async function requireApiMember(
 	ctx: ApiCtx & { request: Request; orgId: string; roles?: OrgRole[] },
 ) {
 	const userId = await verifyNativeBearerSubject(ctx)
-	const [row] = await ctx.db
-		.select({ user, role: member.role })
-		.from(user)
-		.leftJoin(member, and(eq(member.userId, user.id), eq(member.organizationId, ctx.orgId)))
-		.where(eq(user.id, userId))
-		.limit(1)
+	const [row] = await retryTransient(() =>
+		ctx.db
+			.select({ user, role: member.role })
+			.from(user)
+			.leftJoin(member, and(eq(member.userId, user.id), eq(member.organizationId, ctx.orgId)))
+			.where(eq(user.id, userId))
+			.limit(1),
+	)
 	if (!row || row.user.banned) throw unauthorized('The access token is invalid or expired.')
 	if (!row.role) throw new APIError('FORBIDDEN', { message: 'Not a member of this organization.' })
 	const role = row.role as OrgRole
@@ -262,6 +273,16 @@ export async function handleApiV1(ctx: ApiCtx & { request: Request }) {
 		if (error instanceof APIError) {
 			const status = typeof error.status === 'string' ? error.status : 'ERROR'
 			return errorResponse(error.statusCode, status, error.body?.message ?? status)
+		}
+		console.error('api/v1', path, JSON.stringify(describeError(error)))
+		if (isTransientDbError(error)) {
+			const response = errorResponse(
+				503,
+				'SERVICE_UNAVAILABLE',
+				'Hare is briefly unavailable. Try again in a moment.',
+			)
+			response.headers.set('retry-after', '1')
+			return response
 		}
 		console.error('api/v1', error)
 		return errorResponse(500, 'INTERNAL_SERVER_ERROR', 'Something went wrong.')

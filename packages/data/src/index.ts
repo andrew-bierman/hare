@@ -118,3 +118,4 @@ export {
 	updateWebhookEndpointStatus,
 	type WebhookDeliveryStatus,
 } from './webhooks'
+export { describeError, isTransientDbError, retryTransient } from './transient'
