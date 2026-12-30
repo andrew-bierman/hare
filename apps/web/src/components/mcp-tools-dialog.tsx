@@ -145,7 +145,7 @@ export const McpToolsInspectorView = memo(function McpToolsInspectorView({
 								className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
 							>
 								<div className="flex min-w-0 items-center gap-2">
-									<code className="truncate font-mono text-foreground">{tool.name}</code>
+									<code className="truncate font-mono text-foreground" title={tool.name}>{tool.name}</code>
 									{tool.recent && (
 										<Badge variant="secondary" className="shrink-0 text-[10px]">
 											Recent
@@ -217,7 +217,7 @@ export const McpToolsInspectorDialog = memo(function McpToolsInspectorDialog({
 							</Badge>
 						)}
 					</DialogTitle>
-					<DialogDescription className="truncate font-mono text-xs">{status.url}</DialogDescription>
+					<DialogDescription className="truncate font-mono text-xs" title={status.url}>{status.url}</DialogDescription>
 				</DialogHeader>
 				<McpToolsInspectorView
 					status={status}

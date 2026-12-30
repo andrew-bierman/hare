@@ -53,7 +53,9 @@ export function AgentTitleMenu({
 					ref={triggerRef}
 					className="flex max-w-full items-center gap-1 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
 				>
-					<span className="truncate">{agentName}</span>
+					<span className="truncate" title={agentName}>
+						{agentName}
+					</span>
 					<ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="start" className="min-w-56">

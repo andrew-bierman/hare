@@ -204,6 +204,8 @@ export async function scanOverflow(page: Page): Promise<OverflowScanResult> {
 			const tag = el.tagName.toLowerCase()
 			if (tag === 'html' || tag === 'body') continue
 			if (hasPositionedOverlapExcuse(el)) continue
+			// Streamdown's mermaid canvas pans and zooms (with fullscreen); only the box itself is checked.
+			if (el.parentElement?.closest('[data-streamdown="mermaid"]')) continue
 
 			const rect = el.getBoundingClientRect()
 			if (rect.width < 1 || rect.height < 1) continue

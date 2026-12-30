@@ -151,7 +151,7 @@ export function CallDock({ agentId, agentName }: { agentId: string; agentName: s
 				<Persona state={personaState} className="size-10 shrink-0" />
 				<div className="flex min-w-0 flex-1 flex-col">
 					<div className="flex items-baseline gap-2 text-sm">
-						<span role="status" className="truncate font-medium">
+						<span role="status" className="truncate font-medium" title={label}>
 							{label}
 						</span>
 						{elapsed && (

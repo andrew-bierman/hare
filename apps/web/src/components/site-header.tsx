@@ -18,7 +18,12 @@ export function SiteHeader({
 				<SidebarTrigger className="-ml-1 shrink-0" />
 				<Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-4" />
 				{leading}
-				<h1 className="min-w-0 truncate text-base font-medium" title={title}>{title}</h1>
+				<h1
+					className="min-w-0 truncate text-base font-medium"
+					title={typeof title === 'string' ? title : undefined}
+				>
+					{title}
+				</h1>
 				<div className="ml-auto flex shrink-0 items-center gap-2">{children}</div>
 			</div>
 		</header>
