@@ -3,7 +3,7 @@ import { DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT, searchThread, snippet } from '.
 
 describe('snippet', () => {
 	it('returns the full collapsed text when it fits within the context window', () => {
-		expect(snippet('Hello\n\t  world   from   Hare', 'world')).toBe('Hello world from Hare')
+		expect(snippet('Hello\n\t\u00a0 world   from   Hare', 'world')).toBe('Hello world from Hare')
 	})
 
 	it('adds leading and trailing ellipses around a long match window', () => {
@@ -36,7 +36,7 @@ describe('snippet', () => {
 
 describe('searchThread', () => {
 	it('validates query and limit inputs', async () => {
-		const session = { search: vi.fn(async () => []) }
+		const session = { search: vi.fn(() => Promise.resolve([])) }
 		const store = { createdAt: vi.fn(() => undefined) }
 
 		await expect(searchThread(session, store, '   ')).rejects.toThrow(
@@ -60,10 +60,12 @@ describe('searchThread', () => {
 
 	it('trims query, defaults limit, and enriches createdAt and snippet', async () => {
 		const session = {
-			search: vi.fn(async () => [
-				{ id: 'm1', role: 'user', content: 'Please check the   webhook   logs' },
-				{ id: 'm2', role: 'assistant', content: 'Webhook delivery succeeded' },
-			]),
+			search: vi.fn(() =>
+				Promise.resolve([
+					{ id: 'm1', role: 'user', content: 'Please check the   webhook   logs' },
+					{ id: 'm2', role: 'assistant', content: 'Webhook delivery succeeded' },
+				]),
+			),
 		}
 		const store = {
 			createdAt: vi.fn((id: string) => (id === 'm1' ? 1_700_000_000_000 : undefined)),
@@ -90,9 +92,11 @@ describe('searchThread', () => {
 
 	it('handles already single-spaced messages and multi-word stemmed queries cleanly', async () => {
 		const session = {
-			search: vi.fn(async () => [
-				{ id: 'm1', role: 'assistant', content: 'Configured deployments are healthy now' },
-			]),
+			search: vi.fn(() =>
+				Promise.resolve([
+					{ id: 'm1', role: 'assistant', content: 'Configured deployments are healthy now' },
+				]),
+			),
 		}
 		const store = { createdAt: vi.fn(() => 1_700_000_000_500) }
 		const matches = await searchThread(session, store, 'configuring configuring', 5)

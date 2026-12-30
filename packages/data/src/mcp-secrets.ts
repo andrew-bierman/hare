@@ -127,7 +127,7 @@ export async function getMcpServerSecrets(
 	const byServer = new Map<string, McpServerSecretRecord>()
 	if (options.serverNames.length === 0) return byServer
 	const uniqueNames =
-		options.serverNames.length === 1 ? [options.serverNames[0]!] : [...new Set(options.serverNames)]
+		options.serverNames.length === 1 ? [options.serverNames[0]] : [...new Set(options.serverNames)]
 	if (uniqueNames.length === 0) return byServer
 	if (uniqueNames.length === 1) {
 		const [onlyName] = uniqueNames
@@ -144,7 +144,7 @@ export async function getMcpServerSecrets(
 			.where(
 				and(
 					eq(agentMcpServerSecrets.agentId, options.agentId),
-					eq(agentMcpServerSecrets.serverName, onlyName!),
+					eq(agentMcpServerSecrets.serverName, onlyName),
 				),
 			)
 			.limit(1)
@@ -178,7 +178,7 @@ export async function getMcpServerSecrets(
 	)
 	const results =
 		queries.length > 1 && hasBatch(db)
-			? await db.batch([queries[0]!, ...queries.slice(1)])
+			? await db.batch([queries[0], ...queries.slice(1)])
 			: await Promise.all(queries)
 	for (const rows of results) {
 		for (const { serverName, ...record } of rows) {
@@ -191,7 +191,7 @@ export async function getMcpServerSecrets(
 /** Deletes the stored secret for `(agentId, serverName)`. Returns whether a row was removed. */
 export async function clearMcpServerSecret(
 	db: Db,
-	options: { agentId: string; serverName: string; organizationId?: string },
+	options: { agentId: string; serverName: string },
 ): Promise<boolean> {
 	const result = await db
 		.delete(agentMcpServerSecrets)
@@ -199,9 +199,6 @@ export async function clearMcpServerSecret(
 			and(
 				eq(agentMcpServerSecrets.agentId, options.agentId),
 				eq(agentMcpServerSecrets.serverName, options.serverName),
-				options.organizationId !== undefined
-					? eq(agentMcpServerSecrets.organizationId, options.organizationId)
-					: undefined,
 			),
 		)
 	return ((result as { meta?: { changes?: number } }).meta?.changes ?? 0) > 0

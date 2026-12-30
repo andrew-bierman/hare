@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createApi } from '../src'
 import { searchOpenApiDocument } from '../src/openapi-search'
 
-const api = createApi({ db: {} as never, principal: async () => null })
+const api = createApi({ db: {} as never, principal: () => Promise.resolve(null) })
 
 async function search(query: string) {
 	const res = await api.handle(new Request(`https://hare.test/api/v1/openapi/search?${query}`))

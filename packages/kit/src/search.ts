@@ -12,7 +12,7 @@ export const MAX_SEARCH_LIMIT = 50
 const MAX_QUERY_CHARS = 200
 /** Characters of context kept on each side of the hit in a snippet. */
 const SNIPPET_CONTEXT = 80
-const IRREGULAR_WHITESPACE_RE = /[\t\n\r\f\v]| {2}/
+const IRREGULAR_WHITESPACE_RE = /[^\S ]| {2}/
 
 interface PreparedSnippetQuery {
 	rawLength: number
@@ -24,7 +24,6 @@ function prepareSnippetQuery(query: string): PreparedSnippetQuery {
 	const lowerQuery = query.toLowerCase()
 	const stems: string[] = []
 	for (const word of lowerQuery.split(/\s+/)) {
-		if (!word) continue
 		// A stemmed match shares at least the word's first few letters.
 		const stem = word.slice(0, Math.max(3, word.length - 3))
 		if (!stems.includes(stem)) stems.push(stem)
