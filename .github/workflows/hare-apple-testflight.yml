@@ -271,6 +271,12 @@ jobs:
         echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
         echo "Archiving Hare iOS with ${XCODE_VERSION_LINE:-$(xcodebuild -version | head -n 1)} at DEVELOPER_DIR=$DEVELOPER_DIR (iOS SDK $SDK_VERSION)"
         sed -i '' 's/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${{ needs.resolve-build-number.outputs.ios_build_number }};/' apps/apple/Hare.xcodeproj/project.pbxproj
+      # The iOS archive is unsigned, so sign the entitlements in (Sign in with Apple); export keeps only what it finds.
+      post_archive_cmd: |
+        APP="$ARCHIVE_PATH/Products/Applications/Hare.app"
+        codesign --force --sign - "$APP/Watch/HareWatch.app"
+        codesign --force --sign - --entitlements apps/apple/Config/Hare.entitlements "$APP"
+        codesign -d --entitlements - --xml "$APP" | grep -q com.apple.developer.applesignin
     secrets: inherit
 
   macos:
