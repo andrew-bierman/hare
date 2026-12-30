@@ -1,6 +1,6 @@
 import { agentPath, callApi, createAgent, expect, type SavedAgent, test } from './fixtures'
 
-test('a background sub-agent shows its progress, then its result as a task card', async ({
+test('a background sub-agent shows in the task tray, then its result as a task card', async ({
 	page,
 	member,
 }) => {
@@ -23,12 +23,14 @@ test('a background sub-agent shows its progress, then its result as a task card'
 	expect(saved.status).toBe(200)
 	await page.goto(`/chat/${lead}`)
 	const box = page.getByRole('textbox', { name: 'Message' })
-	await box.fill('call:ask_helper:{"task":"answer slowly"}')
+	await box.fill('call:delegate:{"worker":"helper","tasks":["answer slowly"]}')
 	await expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeEnabled()
 	await box.press('Enter')
 
 	const log = page.getByRole('log')
-	await expect(log.getByRole('button', { name: 'Stop' })).toBeVisible()
+	const tray = page.getByRole('region', { name: 'Running tasks' })
+	await expect(tray.getByRole('button', { name: 'Stop' })).toBeVisible()
+	await expect(box).toBeEditable()
 	await expect(log.getByText('Helper finished')).toBeVisible()
 	await expect(log.getByText(/Background task "Helper"/)).toBeHidden()
 })

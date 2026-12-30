@@ -324,6 +324,33 @@ export function call<T = unknown>(ws: WebSocket, method: string, args: unknown[]
 	})
 }
 
+/** The thread message carrying the result of a background task, once it has ended. */
+export function taskResult(ws: WebSocket, runId: string) {
+	return vi.waitFor(
+		async () => {
+			const page = await call<{
+				messages: Array<{
+					metadata?: { source?: string; runId?: string }
+					parts: Array<{ text?: string }>
+				}>
+			}>(ws, 'getHistoryPage', [{ limit: 50 }])
+			const found = page.messages.find(
+				(m) => m.metadata?.source === 'task' && m.metadata.runId === runId,
+			)
+			if (!found) throw new Error(`No result for ${runId} yet`)
+			return found.parts.map((part) => part.text ?? '').join('')
+		},
+		{ timeout: 15_000 },
+	)
+}
+
+/** The run id a delegation that went to the background answered with. */
+export function runIdIn(reply: string) {
+	const runId = /"runId":"([^"]+)"/.exec(reply)?.[1]
+	if (!runId) throw new Error(`No run id in ${reply}`)
+	return runId
+}
+
 /** Sends one message on a fresh socket and returns the reply text. */
 export async function ask(agentId: string, text: string) {
 	const { ws, frames } = await connect(agentId)

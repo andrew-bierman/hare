@@ -44,9 +44,11 @@ import {
 	seedBillingOrg,
 	seedMember,
 	seedOrg,
+	runIdIn,
 	sendChat,
 	serveFakes,
 	streamedText,
+	taskResult,
 } from './helpers'
 import { fakeMcpServer } from './mcp-server'
 import {
@@ -2200,7 +2202,7 @@ describe('client protocol fixtures', () => {
 		)
 		const { ws, frames, log } = await connect(parentId)
 		const id = request(ws, [
-			user(`${TOOL_CALL_PREFIX}ask_helper:${JSON.stringify({ task: 'hi' })}`),
+			user(`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'helper', tasks: ['hi'] })}`),
 		])
 		await done(frames, id)
 		ws.close()
@@ -2219,17 +2221,34 @@ describe('Sub-agents', () => {
 		return id
 	}
 
-	it('answers inline for a wait sub-agent and bills the child with parent_agent_id', async () => {
+	it('answers inside the turn for an API run, where nobody is in a chat to be told later', async () => {
+		const childId = await seedNamed('Helper')
+		const parentId = await seedNamed('Parent', { subAgents: { agents: [{ agentId: childId }] } })
+
+		const res = await exports.default.runAgent({
+			orgId: 'org-1',
+			agentId: parentId,
+			userId: 'user-1',
+			prompt: `${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'helper', tasks: ['say hello'] })}`,
+		})
+		expect(JSON.stringify(res)).toContain(STUB_REPLY.join(''))
+		expect(JSON.stringify(res)).not.toContain('"status":"running"')
+	})
+
+	it('runs a delegated task and bills the child with parent_agent_id', async () => {
 		const childId = await seedNamed('Helper')
 		const parentId = await seedNamed('Parent', {
 			subAgents: { agents: [{ agentId: childId, mode: 'wait' }] },
 		})
 
-		const reply = await ask(
-			parentId,
-			`${TOOL_CALL_PREFIX}ask_helper:${JSON.stringify({ task: 'say hello' })}`,
+		const { ws, frames } = await connect(parentId)
+		const { request } = sendChat(
+			ws,
+			`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'helper', tasks: ['say hello'] })}`,
 		)
-		expect(reply).toContain(STUB_REPLY.join(''))
+		const runId = runIdIn(await streamedText(frames, request))
+		expect(await taskResult(ws, runId)).toContain(STUB_REPLY.join(''))
+		ws.close()
 
 		const childCharges = await chargesOf(childId)
 		expect(childCharges.length).toBeGreaterThan(0)
@@ -2251,9 +2270,10 @@ describe('Sub-agents', () => {
 		},
 	})
 
-	const spawn = (tasks: string[]) => `${TOOL_CALL_PREFIX}spawn_scout:${JSON.stringify({ tasks })}`
+	const spawn = (tasks: string[]) =>
+		`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'scout', tasks })}`
 
-	it('files every run of a batch under its tool call, and counts the limit per turn', async () => {
+	it('files every run of a batch under its tool call, and counts the limit per message sent', async () => {
 		const parentId = await seedNamed('Lead', worker())
 		const { ws, frames } = await connect(parentId)
 
@@ -2289,7 +2309,7 @@ describe('Sub-agents', () => {
 		const { ws, frames } = await connect(parentId)
 		const req = sendChat(
 			ws,
-			`${TOOL_CALL_PREFIX}ask_worker:${JSON.stringify({ task: 'do background work' })}`,
+			`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'worker', tasks: ['do background work'] })}`,
 		)
 		const parentReply = await streamedText(frames, req.request)
 		expect(parentReply).toContain('"status":"running"')
@@ -2327,7 +2347,7 @@ describe('Sub-agents', () => {
 		const { ws, frames } = await connect(parentId)
 		const { request } = sendChat(
 			ws,
-			`${TOOL_CALL_PREFIX}ask_sleeper:${JSON.stringify({ task: `answer ${SLOW_WORD}` })}`,
+			`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'sleeper', tasks: [`answer ${SLOW_WORD}`] })}`,
 		)
 		await done(frames, request)
 		const events = () =>
@@ -2397,12 +2417,15 @@ describe('Sub-agents', () => {
 			orgId,
 		)
 
-		const reply = await ask(
-			parentId,
-			`${TOOL_CALL_PREFIX}ask_capped:${JSON.stringify({ task: 'should be refused' })}`,
+		const { ws, frames } = await connect(parentId)
+		const { request } = sendChat(
+			ws,
+			`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'capped', tasks: ['should be refused'] })}`,
 		)
-		expect(reply).toMatch(/^Error: /)
-		expect(reply.toLowerCase()).toMatch(/daily spend cap/)
+		const result = await taskResult(ws, runIdIn(await streamedText(frames, request)))
+		expect(result).toContain('failed')
+		expect(result.toLowerCase()).toMatch(/daily spend cap/)
+		ws.close()
 		expect(await chargesOf(childId)).toEqual([])
 	})
 })

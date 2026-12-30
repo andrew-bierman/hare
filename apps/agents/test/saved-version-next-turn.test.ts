@@ -14,6 +14,7 @@ import {
 	seedAgent,
 	sendChat,
 	streamedText,
+	taskResult,
 } from './helpers'
 import { STUB_REPLY, TOOL_CALL_PREFIX, TOOL_LOOP_WORD } from './stub'
 import type { HareChat as TestHareChat } from './worker'
@@ -118,8 +119,12 @@ it('gives a sub-agent its own context blocks and memory setting', async () => {
 		definition({ subAgents: { agents: [{ agentId: helper, mode: 'wait' }] } }),
 	)
 	const { ws, frames } = await connect(parent)
-	const { request } = sendChat(ws, `${TOOL_CALL_PREFIX}ask_helper:{"task":"hello"}`)
+	const { request } = sendChat(
+		ws,
+		`${TOOL_CALL_PREFIX}delegate:{"worker":"helper","tasks":["hello"]}`,
+	)
 	await done(frames, request)
+	await taskResult(ws, `agent-tool:${toolCallIdIn(frames)}`)
 	const turn = await (
 		await agent(parent)
 	).lastTurnToolsOfForTest(`agent-tool:${toolCallIdIn(frames)}`)

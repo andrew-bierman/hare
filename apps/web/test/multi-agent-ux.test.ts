@@ -41,7 +41,7 @@ describe('multi-agent delegation summary helpers', () => {
 		expect(formatCompactDurationMs(5_400_000)).toBe('1h 30m')
 	})
 
-	it('summarizes wait/background modes, paused targets, and missing targets', () => {
+	it('summarizes paused targets, and missing targets', () => {
 		const agentsById = new Map<string, DelegatedAgentInfo>([
 			['a1', { id: 'a1', name: 'Researcher', status: 'active' }],
 			['a2', { id: 'a2', name: 'Writer', status: 'suspended' }],
@@ -58,8 +58,6 @@ describe('multi-agent delegation summary helpers', () => {
 		expect(summary).toEqual({
 			total: 3,
 			max: 20,
-			waitCount: 1,
-			backgroundCount: 2,
 			pausedCount: 1,
 			missingCount: 1,
 		})
@@ -114,8 +112,6 @@ describe('Wave 2 multi-agent and artifact UI SSR markup', () => {
 				summary: {
 					total: 2,
 					max: 20,
-					waitCount: 1,
-					backgroundCount: 1,
 					pausedCount: 1,
 					missingCount: 0,
 				},
@@ -125,8 +121,6 @@ describe('Wave 2 multi-agent and artifact UI SSR markup', () => {
 		)
 		expect(html).toContain('data-sub-agent-delegation-summary')
 		expect(html).toContain('2 / 20 sub-agents')
-		expect(html).toContain('1 wait')
-		expect(html).toContain('1 background')
 		expect(html).toContain('1 paused')
 		expect(html).toContain('Max 4 concurrent')
 		expect(html).toContain('15m budget')

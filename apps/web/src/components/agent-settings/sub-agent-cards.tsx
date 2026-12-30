@@ -22,16 +22,6 @@ export function SubAgentDelegationSummary({
 				<span className="font-medium text-foreground tabular-nums">
 					{summary.total} / {summary.max} sub-agents
 				</span>
-				{summary.waitCount > 0 && (
-					<Badge variant="secondary" className="tabular-nums">
-						{summary.waitCount} wait
-					</Badge>
-				)}
-				{summary.backgroundCount > 0 && (
-					<Badge variant="secondary" className="tabular-nums">
-						{summary.backgroundCount} background
-					</Badge>
-				)}
 				{summary.pausedCount > 0 && (
 					<Badge
 						variant="outline"

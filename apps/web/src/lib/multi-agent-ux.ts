@@ -21,8 +21,6 @@ export interface DelegatedAgentInfo {
 export interface DelegationFleetSummary {
 	total: number
 	max: number
-	waitCount: number
-	backgroundCount: number
 	pausedCount: number
 	missingCount: number
 }
@@ -66,15 +64,10 @@ export function summarizeDelegationFleet(input: {
 	agentsLoaded?: boolean
 }): DelegationFleetSummary {
 	const loaded = input.agentsLoaded ?? true
-	let waitCount = 0
-	let backgroundCount = 0
 	let pausedCount = 0
 	let missingCount = 0
 
 	for (const entry of input.entries) {
-		if (entry.mode === 'background') backgroundCount += 1
-		else waitCount += 1
-
 		if (loaded) {
 			const target = input.agentsById.get(entry.agentId)
 			if (!target) missingCount += 1
@@ -85,8 +78,6 @@ export function summarizeDelegationFleet(input: {
 	return {
 		total: input.entries.length,
 		max: MAX_SUB_AGENTS,
-		waitCount,
-		backgroundCount,
 		pausedCount,
 		missingCount,
 	}
