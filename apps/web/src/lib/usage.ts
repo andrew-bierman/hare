@@ -33,6 +33,8 @@ export const dailySpendQuery = (orgId: string) =>
 		enabled: Boolean(orgId),
 	})
 
+export const USAGE_LEDGER_PAGE_SIZE = 25
+
 export const ledgerEntriesQuery = (orgId: string, options: { page: number; pageSize: number }) =>
 	queryOptions({
 		queryKey: ['usage', orgId, 'ledger', options.page, options.pageSize] as const,
@@ -43,6 +45,9 @@ export const ledgerEntriesQuery = (orgId: string, options: { page: number; pageS
 				}),
 			),
 		enabled: Boolean(orgId),
+		// Paging keeps the old rows until the new page arrives, but never shows another org's.
+		placeholderData: (previous, previousQuery) =>
+			previousQuery?.queryKey[1] === orgId ? previous : undefined,
 	})
 
 export async function saveOrgTimezoneRequest(orgId: string, input: SetOrgTimezoneInput) {

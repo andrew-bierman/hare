@@ -33,8 +33,16 @@ import {
 	roleLabel,
 } from '@/lib/member-queries'
 import { useMembersLive } from '@/lib/db'
+import { prefetchOnClient } from '@/lib/route-prefetch'
 
-export const Route = createFileRoute('/_app/members')({ component: MembersPage })
+export const Route = createFileRoute('/_app/members')({
+	loader: ({ context }) => {
+		const orgId = context.session.session.activeOrganizationId
+		if (!orgId) return null
+		return prefetchOnClient({ queryClient: context.queryClient, query: membersQuery(orgId) })
+	},
+	component: MembersPage,
+})
 
 function inviteUrl(invitationId: string) {
 	return `${window.location.origin}/invite/${invitationId}`

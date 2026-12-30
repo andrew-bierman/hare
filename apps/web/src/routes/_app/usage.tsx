@@ -6,17 +6,31 @@ import { ByokKeysCard } from '@/components/byok-keys'
 import { PushNotificationsCard } from '@/components/push-notifications'
 import { SiteHeader } from '@/components/site-header'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { USAGE_LEDGER_PAGE_SIZE, UsageLedgerCard } from '@/components/usage/usage-ledger-card'
+import { UsageLedgerCard } from '@/components/usage/usage-ledger-card'
 import { UsageSummarySection } from '@/components/usage/usage-summary-section'
 import { byokCredentialCount, isByokLedgerEntry } from '@/lib/byok-keys-ui'
+import { prefetchOnClient } from '@/lib/route-prefetch'
 import {
 	dailySpendQuery,
 	ledgerEntriesQuery,
 	saveOrgTimezoneRequest,
+	USAGE_LEDGER_PAGE_SIZE,
 	usageSummaryQuery,
 } from '@/lib/usage'
 
-export const Route = createFileRoute('/_app/usage')({ component: UsagePage })
+export const Route = createFileRoute('/_app/usage')({
+	loader: ({ context: { queryClient, session } }) => {
+		const orgId = session.session.activeOrganizationId
+		if (!orgId) return null
+		const firstPage = { page: 0, pageSize: USAGE_LEDGER_PAGE_SIZE }
+		return Promise.all([
+			prefetchOnClient({ queryClient, query: usageSummaryQuery(orgId) }),
+			prefetchOnClient({ queryClient, query: dailySpendQuery(orgId) }),
+			prefetchOnClient({ queryClient, query: ledgerEntriesQuery(orgId, firstPage) }),
+		])
+	},
+	component: UsagePage,
+})
 
 function UsagePage() {
 	const { session } = Route.useRouteContext()
