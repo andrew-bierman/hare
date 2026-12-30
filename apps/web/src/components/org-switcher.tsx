@@ -159,7 +159,9 @@ export function OrgSwitcher() {
 								<div className="flex size-6 items-center justify-center rounded-md border">
 									<Building2Icon className="size-3.5" />
 								</div>
-								<span className="truncate" title={org.name}>{org.name}</span>
+								<span className="truncate" title={org.name}>
+									{org.name}
+								</span>
 								{org.hotkey ? <span className="sr-only">Press {org.hotkey}</span> : null}
 								{org.isActive ? <CheckIcon className="ml-auto" /> : null}
 								{org.hotkey && !org.isActive ? (

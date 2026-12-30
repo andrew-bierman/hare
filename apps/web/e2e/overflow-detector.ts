@@ -86,7 +86,8 @@ export async function scanOverflow(page: Page): Promise<OverflowScanResult> {
 		}
 
 		const isHiddenOrDecorative = (el: Element): boolean => {
-			if (el.closest('.sr-only, [data-sr-only], .katex-mathml, script, style, template, head')) return true
+			if (el.closest('.sr-only, [data-sr-only], .katex-mathml, script, style, template, head'))
+				return true
 			// Ignore SVG internals (paths, circles, rects inside icons/charts)
 			if (el.namespaceURI === 'http://www.w3.org/2000/svg' && el.tagName.toLowerCase() !== 'svg') {
 				return true
@@ -142,7 +143,9 @@ export async function scanOverflow(page: Page): Promise<OverflowScanResult> {
 		}
 
 		const isInsideScrollArea = (el: Element): boolean => {
-			return Boolean(el.closest('[data-slot="scroll-area-viewport"], [data-radix-scroll-area-viewport]'))
+			return Boolean(
+				el.closest('[data-slot="scroll-area-viewport"], [data-radix-scroll-area-viewport]'),
+			)
 		}
 
 		const hasAccessibleTruncation = (el: Element): boolean => {
@@ -231,7 +234,9 @@ export async function scanOverflow(page: Page): Promise<OverflowScanResult> {
 
 			// Measure inline boxes with Range/getClientRects so multi-line or overflowing inline boxes are caught accurately
 			const rects =
-				style.display === 'inline' ? Array.from(el.getClientRects()).filter((r) => r.width >= 1 && r.height >= 1) : [rect]
+				style.display === 'inline'
+					? Array.from(el.getClientRects()).filter((r) => r.width >= 1 && r.height >= 1)
+					: [rect]
 			const effectiveLeft = rects.length > 0 ? Math.min(...rects.map((r) => r.left)) : rect.left
 			const effectiveRight = rects.length > 0 ? Math.max(...rects.map((r) => r.right)) : rect.right
 
@@ -304,11 +309,7 @@ export async function scanOverflow(page: Page): Promise<OverflowScanResult> {
 								effectiveLeft >= -TOLERANCE &&
 								effectiveRight <= vpWidth + TOLERANCE
 							const isSpinner = el.getAttribute('data-slot') === 'spinner'
-							if (
-								!isIntentionalBleed &&
-								!isSpinner &&
-								!hasAccessibleTruncation(el)
-							) {
+							if (!isIntentionalBleed && !isSpinner && !hasAccessibleTruncation(el)) {
 								push({
 									kind: 'spills-parent',
 									selector: describe(el),
@@ -423,7 +424,9 @@ export function formatOverflowReport(
 				`[FAIL] ${label} (${result.viewport.width}x${result.viewport.height}) — ${result.issues.length} issue(s)`,
 			)
 			for (const issue of result.issues) {
-				lines.push(`  - [${issue.kind}] ${issue.selector}: ${issue.detail}${issue.text ? ` | "${issue.text}"` : ''}`)
+				lines.push(
+					`  - [${issue.kind}] ${issue.selector}: ${issue.detail}${issue.text ? ` | "${issue.text}"` : ''}`,
+				)
 			}
 		}
 	}
