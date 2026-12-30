@@ -79,7 +79,8 @@ export function byokLiveApi(options: {
 	if (parseCloudflareGatewayUrl(options.baseUrl)?.unified) return null
 	switch (byokApiStyle({ provider, baseUrl: options.baseUrl })) {
 		case 'openai':
-			return /(?:^|[-/])(?:realtime|live)(?:-|$)/.test(options.modelId) ? 'openai-realtime' : null
+			// `gpt-live-*` speaks another protocol (`/v1/live/sessions`), which Hare has no adapter for.
+			return /(?:^|[-/])realtime(?:-|$)/.test(options.modelId) ? 'openai-realtime' : null
 		case 'openai-compatible':
 			return 'openai-realtime'
 		case 'google':

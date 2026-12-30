@@ -541,6 +541,33 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 		ws.close()
 	})
 
+	it('starts a live call knowing what the agent remembers and what was said', async () => {
+		const { orgId, agentId, stub } = await seedVoiceAgent(
+			definition({
+				memory: { enabled: true },
+				voice: {
+					enabled: true,
+					mode: 'live',
+					live: { model: 'google/gemini-2.5-flash-native-audio-preview-12-2025' },
+				},
+			}),
+		)
+		await addKey(orgId)
+		await runInDurableObject(stub, async (instance) => {
+			await instance.setMemory('Sam likes tea.')
+			await instance.addMessages([
+				{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Book the blue room.' }] },
+			])
+		})
+		const { ws, seen } = await startCall(agentId)
+		await seen('status', { status: 'listening' })
+		const [opened] = await stub.liveConnectionsForTest()
+		const system = JSON.stringify(JSON.parse(opened!.received[0]!).setup.systemInstruction)
+		expect(system).toContain('Sam likes tea.')
+		expect(system).toContain('user: Book the blue room.')
+		ws.close()
+	})
+
 	it('uses GA OpenAI Realtime protocol (no beta header) in dual mode and respects opt-in interruptOnSpeech', async () => {
 		const def = definition({
 			voice: {
