@@ -1,12 +1,21 @@
 // Full-duplex Live Agent settings: model/speaker, dual-model reasoner, VAD/audio, and ephemeral/hardware transport.
 import type { AgentSettings as Settings } from '@hare/core'
 import type { AgentDefinition } from '@hare/definition'
+import { memo } from 'react'
 import { FieldDescription } from '@/components/ui/field'
 import type { OrgByok } from '@/lib/byok'
 import { VoiceModelField } from './model-pickers'
 import type { SettingsForm } from './settings-form'
 
-export function LiveVoiceFields({
+const EMPTY_VOICE_MODELS: Settings['options']['tts'] = []
+
+const VAD_MODE_OPTIONS = [
+	{ value: 'server_vad', label: 'Server VAD (silence-based)' },
+	{ value: 'semantic_vad', label: 'Semantic VAD (OpenAI)' },
+	{ value: 'disabled', label: 'Disabled (manual / push-to-talk)' },
+] as const
+
+export const LiveVoiceFields = memo(function LiveVoiceFields({
 	form,
 	voiceMode,
 	compact,
@@ -29,7 +38,7 @@ export function LiveVoiceFields({
 						label="Live voice model"
 						kind="live"
 						value={field.state.value}
-						models={[]}
+						models={EMPTY_VOICE_MODELS}
 						byokModels={options.byok.live}
 						byok={byok}
 						onChange={(id) => {
@@ -88,24 +97,19 @@ export function LiveVoiceFields({
 			)}
 		</div>
 	)
-}
+})
 
-export function LiveVoiceAdvancedFields({ form }: { form: SettingsForm }) {
+export const LiveVoiceAdvancedFields = memo(function LiveVoiceAdvancedFields({
+	form,
+}: {
+	form: SettingsForm
+}) {
 	return (
 		<div className="flex flex-col gap-4">
 			<div className="flex flex-col gap-3">
 				<p className="font-medium text-sm">Turn Detection &amp; Audio</p>
 				<form.AppField name="voice.live.vad.mode">
-					{(f) => (
-						<f.SelectField
-							label="Turn detection"
-							options={[
-								{ value: 'server_vad', label: 'Server VAD (silence-based)' },
-								{ value: 'semantic_vad', label: 'Semantic VAD (OpenAI)' },
-								{ value: 'disabled', label: 'Disabled (manual / push-to-talk)' },
-							]}
-						/>
-					)}
+					{(f) => <f.SelectField label="Turn detection" options={VAD_MODE_OPTIONS} />}
 				</form.AppField>
 				<form.AppField name="voice.live.vad.interruptOnSpeech">
 					{(f) => (
@@ -159,4 +163,4 @@ export function LiveVoiceAdvancedFields({ form }: { form: SettingsForm }) {
 			</div>
 		</div>
 	)
-}
+})

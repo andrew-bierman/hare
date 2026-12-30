@@ -1,6 +1,7 @@
 // Stop sequences and the options only one model provider takes.
 import { type AgentDefinition, ModelProviderOptions } from '@hare/definition'
 import { PlusIcon, Trash2Icon } from 'lucide-react'
+import { memo, useCallback, useMemo } from 'react'
 import { SwitchFieldView } from '@/components/settings-fields'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
@@ -31,7 +32,7 @@ export interface StopSequencesFieldViewProps {
 }
 
 /** Presentational Stop sequences control, exported so its rendered markup can be tested without a form. */
-export function StopSequencesFieldView({
+export const StopSequencesFieldView = memo(function StopSequencesFieldView({
 	idPrefix,
 	value,
 	disabled = false,
@@ -39,7 +40,7 @@ export function StopSequencesFieldView({
 	onChange,
 }: StopSequencesFieldViewProps) {
 	const rowKeys = useListKeys(value.length)
-	const problems = value.map((sequence) => stopSequenceProblem(sequence))
+	const problems = useMemo(() => value.map((sequence) => stopSequenceProblem(sequence)), [value])
 
 	function replaceEntry(index: number, next: string) {
 		const copy = [...value]
@@ -119,7 +120,7 @@ export function StopSequencesFieldView({
 			{errors && errors.length > 0 && <FieldError errors={errors} />}
 		</div>
 	)
-}
+})
 
 export interface ProviderOptionsFieldViewProps {
 	modelId: string
@@ -135,7 +136,10 @@ function parseOptionalNumber(next: string): number | null {
 	return Number.isFinite(parsed) ? parsed : null
 }
 
-function AnthropicProviderOptions({
+const PROVIDER_OPTION_VENDORS = ['anthropic', 'openai', 'google'] as const
+const DEFAULT_PROVIDER_OPTIONS = ModelProviderOptions.parse({})
+
+const AnthropicProviderOptions = memo(function AnthropicProviderOptions({
 	value,
 	error,
 	disabled,
@@ -172,9 +176,9 @@ function AnthropicProviderOptions({
 			{error && <FieldError>{error}</FieldError>}
 		</Field>
 	)
-}
+})
 
-function OpenaiProviderOptions({
+const OpenaiProviderOptions = memo(function OpenaiProviderOptions({
 	value,
 	parallelToolCallsError,
 	textVerbosityError,
@@ -249,9 +253,9 @@ function OpenaiProviderOptions({
 			</Field>
 		</>
 	)
-}
+})
 
-function GoogleProviderOptions({
+const GoogleProviderOptions = memo(function GoogleProviderOptions({
 	value,
 	error,
 	disabled,
@@ -288,23 +292,42 @@ function GoogleProviderOptions({
 			{error && <FieldError>{error}</FieldError>}
 		</Field>
 	)
-}
+})
 
 /** Presentational vendor provider-options control, gated by `modelProviderOf(modelId)`. */
-export function ProviderOptionsFieldView({
+export const ProviderOptionsFieldView = memo(function ProviderOptionsFieldView({
 	modelId,
 	value,
 	disabled = false,
 	onChange,
 }: ProviderOptionsFieldViewProps) {
 	const vendor = providerOptionsVendor(modelId)
-	const errors = providerOptionsFieldErrors(value)
+	const errors = useMemo(() => providerOptionsFieldErrors(value), [value])
 	const errorFor = (path: string) => errors[`${PROVIDER_OPTIONS_FIELD_NAME}.${path}`]
 	// Options of a vendor whose controls are not shown stay stored, so a bad one still has to be fixable.
-	const hiddenVendor = (['anthropic', 'openai', 'google'] as const).find(
-		(name) =>
-			name !== vendor &&
-			Object.keys(errors).some((path) => path.startsWith(`${PROVIDER_OPTIONS_FIELD_NAME}.${name}`)),
+	const hiddenVendor = useMemo(() => {
+		const errorKeys = Object.keys(errors)
+		return PROVIDER_OPTION_VENDORS.find(
+			(name) =>
+				name !== vendor &&
+				errorKeys.some((path) => path.startsWith(`${PROVIDER_OPTIONS_FIELD_NAME}.${name}`)),
+		)
+	}, [errors, vendor])
+
+	const handleAnthropicChange = useCallback(
+		(patch: Partial<AgentDefinition['model']['providerOptions']['anthropic']>) =>
+			onChange({ ...value, anthropic: { ...value.anthropic, ...patch } }),
+		[onChange, value],
+	)
+	const handleOpenaiChange = useCallback(
+		(patch: Partial<AgentDefinition['model']['providerOptions']['openai']>) =>
+			onChange({ ...value, openai: { ...value.openai, ...patch } }),
+		[onChange, value],
+	)
+	const handleGoogleChange = useCallback(
+		(patch: Partial<AgentDefinition['model']['providerOptions']['google']>) =>
+			onChange({ ...value, google: { ...value.google, ...patch } }),
+		[onChange, value],
 	)
 
 	return (
@@ -323,7 +346,7 @@ export function ProviderOptionsFieldView({
 					value={value.anthropic}
 					error={errorFor('anthropic.thinkingBudgetTokens')}
 					disabled={disabled}
-					onChange={(patch) => onChange({ ...value, anthropic: { ...value.anthropic, ...patch } })}
+					onChange={handleAnthropicChange}
 				/>
 			)}
 			{vendor === 'openai' && (
@@ -332,7 +355,7 @@ export function ProviderOptionsFieldView({
 					parallelToolCallsError={errorFor('openai.parallelToolCalls')}
 					textVerbosityError={errorFor('openai.textVerbosity')}
 					disabled={disabled}
-					onChange={(patch) => onChange({ ...value, openai: { ...value.openai, ...patch } })}
+					onChange={handleOpenaiChange}
 				/>
 			)}
 			{vendor === 'google' && (
@@ -340,7 +363,7 @@ export function ProviderOptionsFieldView({
 					value={value.google}
 					error={errorFor('google.thinkingBudget')}
 					disabled={disabled}
-					onChange={(patch) => onChange({ ...value, google: { ...value.google, ...patch } })}
+					onChange={handleGoogleChange}
 				/>
 			)}
 			{hiddenVendor && (
@@ -356,7 +379,7 @@ export function ProviderOptionsFieldView({
 						onClick={() =>
 							onChange({
 								...value,
-								[hiddenVendor]: ModelProviderOptions.parse({})[hiddenVendor],
+								[hiddenVendor]: DEFAULT_PROVIDER_OPTIONS[hiddenVendor],
 							})
 						}
 					>
@@ -366,4 +389,4 @@ export function ProviderOptionsFieldView({
 			)}
 		</div>
 	)
-}
+})

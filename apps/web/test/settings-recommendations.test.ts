@@ -5,7 +5,7 @@ import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { MemorySection } from '../src/components/agent-settings/context-sections'
-import { AdvancedSection } from '../src/components/agent-settings/general-sections'
+import { AdvancedSection, AgentSection } from '../src/components/agent-settings/general-sections'
 import { ModelSection } from '../src/components/agent-settings/model-section'
 import {
 	type RenderAdvancedGroup,
@@ -147,5 +147,41 @@ describe('web agent settings recommendations & overflow warnings', () => {
 		expect(html).toContain('Qwen 32B does not support reasoning effort.')
 		expect(html).toContain('Recommended: 4,096 tokens (range 64–4,096 tokens).')
 		expect(html).toContain('Exceeds Qwen 32B&#x27;s max output (4,096 tokens).')
+		expect(html).toContain('Reset defaults')
+	})
+
+	it('omits sampling Reset defaults when all sampling fields use provider defaults', () => {
+		const definition = parseDefinition({
+			name: 'A',
+			model: { id: smallModel.id },
+			instructions: 'Be helpful.',
+		})
+		const html = renderWithForm(definition, (form) =>
+			createElement(ModelSection, {
+				form,
+				disabled: false,
+				compact: false,
+				options: baseOptions,
+				byok: baseByok,
+				advancedGroup,
+			}),
+		)
+		expect(html).not.toContain('Reset defaults')
+	})
+
+	it('renders standing instructions character and approximate token estimate', () => {
+		const definition = parseDefinition({
+			name: 'A',
+			model: { id: smallModel.id },
+			instructions: 'Be helpful and concise.',
+		})
+		const html = renderWithForm(definition, (form) =>
+			createElement(AgentSection, {
+				form,
+				disabled: false,
+				compact: false,
+			}),
+		)
+		expect(html).toContain('23 characters (~6 tokens)')
 	})
 })
