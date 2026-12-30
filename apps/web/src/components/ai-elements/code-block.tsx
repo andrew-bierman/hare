@@ -1,7 +1,7 @@
 'use client'
 
-import { CheckIcon, CopyIcon } from 'lucide-react'
-import type { ComponentProps, CSSProperties, HTMLAttributes } from 'react'
+import { CheckIcon, CopyIcon, WrapTextIcon } from 'lucide-react'
+import type { ComponentProps, HTMLAttributes } from 'react'
 import {
 	createContext,
 	memo,
@@ -12,7 +12,6 @@ import {
 	useRef,
 	useState,
 } from 'react'
-import type { CodeHighlighterPlugin } from '@streamdown/code'
 import type { BundledLanguage, ThemedToken } from 'shiki'
 import { Button } from '@/components/ui/button'
 import {
@@ -23,21 +22,28 @@ import {
 	SelectValue,
 } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import {
+	createRawTokens,
+	getCachedTokens,
+	highlightCode,
+	type TokenizedCode,
+} from './code-block-highlight'
+
+export { getCachedTokens, highlightCode, type TokenizedCode }
 
 // Shiki uses bitflags for font styles: 1=italic, 2=bold, 4=underline
-// oxlint-disable-next-line eslint(no-bitwise)
-const isItalic = (fontStyle: number | undefined) => fontStyle && fontStyle & 1
-// oxlint-disable-next-line eslint(no-bitwise)
-const isBold = (fontStyle: number | undefined) => fontStyle && fontStyle & 2
-const isUnderline = (fontStyle: number | undefined) =>
-	// oxlint-disable-next-line eslint(no-bitwise)
-	fontStyle && fontStyle & 4
+const isItalic = (fontStyle: number | undefined): boolean =>
+	fontStyle !== undefined && fontStyle % 2 === 1
+const isBold = (fontStyle: number | undefined): boolean =>
+	fontStyle !== undefined && Math.floor(fontStyle / 2) % 2 === 1
+const isUnderline = (fontStyle: number | undefined): boolean =>
+	fontStyle !== undefined && Math.floor(fontStyle / 4) % 2 === 1
 
-// Transform tokens to include pre-computed keys to avoid noArrayIndexKey lint
 interface KeyedToken {
 	token: ThemedToken
 	key: string
 }
+
 interface KeyedLine {
 	tokens: KeyedToken[]
 	key: string
@@ -52,26 +58,24 @@ const addKeysToTokens = (lines: ThemedToken[][]): KeyedLine[] =>
 		})),
 	}))
 
-// Token rendering component
-const TokenSpan = ({ token }: { token: ThemedToken }) => (
-	<span
-		className="dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)]"
-		style={
-			{
+const TokenSpan = memo(function TokenSpan({ token }: { token: ThemedToken }) {
+	return (
+		<span
+			className="dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)]"
+			style={{
 				backgroundColor: token.bgColor,
 				color: token.color,
 				fontStyle: isItalic(token.fontStyle) ? 'italic' : undefined,
 				fontWeight: isBold(token.fontStyle) ? 'bold' : undefined,
 				textDecoration: isUnderline(token.fontStyle) ? 'underline' : undefined,
 				...token.htmlStyle,
-			} as CSSProperties
-		}
-	>
-		{token.content}
-	</span>
-)
+			}}
+		>
+			{token.content}
+		</span>
+	)
+})
 
-// Line number styles using CSS counters
 const LINE_NUMBER_CLASSES = cn(
 	'block',
 	'before:content-[counter(line)]',
@@ -85,186 +89,53 @@ const LINE_NUMBER_CLASSES = cn(
 	'before:select-none',
 )
 
-// Line rendering component
-const LineSpan = ({
+const LineSpan = memo(function LineSpan({
 	keyedLine,
 	showLineNumbers,
 }: {
 	keyedLine: KeyedLine
 	showLineNumbers: boolean
-}) => (
-	<span className={showLineNumbers ? LINE_NUMBER_CLASSES : 'block'}>
-		{keyedLine.tokens.length === 0
-			? '\n'
-			: keyedLine.tokens.map(({ token, key }) => <TokenSpan key={key} token={token} />)}
-	</span>
-)
+}) {
+	return (
+		<span className={showLineNumbers ? LINE_NUMBER_CLASSES : 'block'}>
+			{keyedLine.tokens.length === 0
+				? '\n'
+				: keyedLine.tokens.map(({ token, key }) => <TokenSpan key={key} token={token} />)}
+		</span>
+	)
+})
 
-// Types
 type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
 	code: string
 	language: BundledLanguage
 	showLineNumbers?: boolean
-}
-
-interface TokenizedCode {
-	tokens: ThemedToken[][]
-	fg: string
-	bg: string
+	wordWrap?: boolean
 }
 
 interface CodeBlockContextType {
 	code: string
+	wordWrap: boolean
+	toggleWordWrap: () => void
 }
 
-// Context
+const noop = () => undefined
+
 const CodeBlockContext = createContext<CodeBlockContextType>({
 	code: '',
+	wordWrap: false,
+	toggleWordWrap: noop,
 })
-
-// Reuse `@streamdown/code`'s JS-regex Shiki plugin singleton so Vite does not emit a second
-// 300-grammar Shiki bundle + Oniguruma WASM alongside Streamdown's markdown code highlighter.
-let sharedCodePluginPromise: Promise<CodeHighlighterPlugin> | null = null
-
-const MAX_TOKEN_CACHE_ENTRIES = 200
-// Bounded LRU token cache (Map preserves insertion order; delete+set promotes on hit)
-const tokensCache = new Map<string, TokenizedCode>()
-
-// Subscribers for async token updates
-const subscribers = new Map<string, Set<(result: TokenizedCode) => void>>()
-
-const fnv1aHash = (input: string): string => {
-	let hash = 0x811c9dc5
-	for (let i = 0; i < input.length; i += 1) {
-		hash ^= input.charCodeAt(i)
-		hash = Math.imul(hash, 0x01000193)
-	}
-	return (hash >>> 0).toString(36)
-}
-
-const getTokensCacheKey = (code: string, language: BundledLanguage) =>
-	code.length <= 2048
-		? `${language}:${code.length}:${code}`
-		: `${language}:${code.length}:${fnv1aHash(code)}:${code.slice(0, 64)}:${code.slice(-64)}`
-
-const setCachedTokens = (key: string, value: TokenizedCode) => {
-	if (tokensCache.has(key)) {
-		tokensCache.delete(key)
-	} else if (tokensCache.size >= MAX_TOKEN_CACHE_ENTRIES) {
-		const oldestKey = tokensCache.keys().next().value
-		if (oldestKey !== undefined) {
-			tokensCache.delete(oldestKey)
-		}
-	}
-	tokensCache.set(key, value)
-}
-
-export const getCachedTokens = (code: string, language: BundledLanguage): TokenizedCode | null => {
-	const key = getTokensCacheKey(code, language)
-	const cached = tokensCache.get(key)
-	if (!cached) return null
-	// Promote on LRU hit
-	tokensCache.delete(key)
-	tokensCache.set(key, cached)
-	return cached
-}
-
-const getSharedCodePlugin = (): Promise<CodeHighlighterPlugin> => {
-	if (!sharedCodePluginPromise) {
-		sharedCodePluginPromise = import('@streamdown/code').then((m) => m.code)
-	}
-	return sharedCodePluginPromise
-}
-
-// Create raw tokens for immediate display while highlighting loads
-const createRawTokens = (code: string): TokenizedCode => ({
-	bg: 'transparent',
-	fg: 'inherit',
-	tokens: code.split('\n').map((line) =>
-		line === ''
-			? []
-			: [
-					{
-						color: 'inherit',
-						content: line,
-					} as ThemedToken,
-				],
-	),
-})
-
-// Synchronous highlight with callback for async results
-export const highlightCode = (
-	code: string,
-	language: BundledLanguage,
-	// oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-callbacks)
-	callback?: (result: TokenizedCode) => void,
-): TokenizedCode | null => {
-	const tokensCacheKey = getTokensCacheKey(code, language)
-
-	// Return cached result if available
-	const cached = getCachedTokens(code, language)
-	if (cached) {
-		return cached
-	}
-
-	// Subscribe callback if provided
-	if (callback) {
-		if (!subscribers.has(tokensCacheKey)) {
-			subscribers.set(tokensCacheKey, new Set())
-		}
-		subscribers.get(tokensCacheKey)?.add(callback)
-	}
-
-	const deliver = (result: { bg?: string; fg?: string; tokens: ThemedToken[][] }) => {
-		const tokenized: TokenizedCode = {
-			bg: result.bg ?? 'transparent',
-			fg: result.fg ?? 'inherit',
-			tokens: result.tokens,
-		}
-		setCachedTokens(tokensCacheKey, tokenized)
-		const subs = subscribers.get(tokensCacheKey)
-		if (subs) {
-			for (const sub of subs) {
-				sub(tokenized)
-			}
-			subscribers.delete(tokensCacheKey)
-		}
-	}
-
-	// Start highlighting in background using the shared lazy-loaded @streamdown/code singleton
-	getSharedCodePlugin()
-		// oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-then)
-		.then((plugin) => {
-			const immediate = plugin.highlight(
-				{
-					code,
-					language: language as never,
-					themes: ['github-light', 'github-dark'],
-				},
-				(asyncResult) =>
-					deliver(asyncResult as unknown as { bg?: string; fg?: string; tokens: ThemedToken[][] }),
-			)
-			if (immediate) {
-				deliver(immediate as unknown as { bg?: string; fg?: string; tokens: ThemedToken[][] })
-			}
-		})
-		// oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-then), eslint-plugin-promise(prefer-await-to-callbacks)
-		.catch((error) => {
-			console.error('Failed to highlight code:', error)
-			subscribers.delete(tokensCacheKey)
-		})
-
-	return null
-}
 
 const CodeBlockBody = memo(
 	({
 		tokenized,
 		showLineNumbers,
+		wordWrap,
 		className,
 	}: {
 		tokenized: TokenizedCode
 		showLineNumbers: boolean
+		wordWrap: boolean
 		className?: string
 	}) => {
 		const preStyle = useMemo(
@@ -281,8 +152,10 @@ const CodeBlockBody = memo(
 			<pre
 				className={cn(
 					'dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)] m-0 p-4 text-sm',
+					wordWrap && 'whitespace-pre-wrap break-words',
 					className,
 				)}
+				data-word-wrap={wordWrap ? 'true' : undefined}
 				style={preStyle}
 			>
 				<code
@@ -301,47 +174,57 @@ const CodeBlockBody = memo(
 	(prevProps, nextProps) =>
 		prevProps.tokenized === nextProps.tokenized &&
 		prevProps.showLineNumbers === nextProps.showLineNumbers &&
+		prevProps.wordWrap === nextProps.wordWrap &&
 		prevProps.className === nextProps.className,
 )
 
 CodeBlockBody.displayName = 'CodeBlockBody'
 
-export const CodeBlockContainer = ({
+export const CodeBlockContainer = memo(function CodeBlockContainer({
 	className,
 	language,
 	style,
 	...props
-}: HTMLAttributes<HTMLDivElement> & { language: string }) => (
-	<div
-		className={cn(
-			'group relative w-full overflow-hidden rounded-md border bg-background text-foreground',
-			className,
-		)}
-		data-language={language}
-		style={{
+}: HTMLAttributes<HTMLDivElement> & { language: string }) {
+	const mergedStyle = useMemo(
+		() => ({
 			containIntrinsicSize: 'auto 200px',
-			contentVisibility: 'auto',
+			contentVisibility: 'auto' as const,
 			...style,
-		}}
-		{...props}
-	/>
-)
+		}),
+		[style],
+	)
 
-export const CodeBlockHeader = ({
+	return (
+		<div
+			className={cn(
+				'group relative w-full overflow-hidden rounded-md border bg-background text-foreground',
+				className,
+			)}
+			data-language={language}
+			style={mergedStyle}
+			{...props}
+		/>
+	)
+})
+
+export const CodeBlockHeader = memo(function CodeBlockHeader({
 	children,
 	className,
 	...props
-}: HTMLAttributes<HTMLDivElement>) => (
-	<div
-		className={cn(
-			'flex items-center justify-between border-b bg-muted/80 px-3 py-2 text-muted-foreground text-xs',
-			className,
-		)}
-		{...props}
-	>
-		{children}
-	</div>
-)
+}: HTMLAttributes<HTMLDivElement>) {
+	return (
+		<div
+			className={cn(
+				'flex items-center justify-between border-b bg-muted/80 px-3 py-2 text-muted-foreground text-xs',
+				className,
+			)}
+			{...props}
+		>
+			{children}
+		</div>
+	)
+})
 
 export const CodeBlockTitle = ({
 	children,
@@ -368,84 +251,99 @@ export const CodeBlockActions = ({
 	className,
 	...props
 }: HTMLAttributes<HTMLDivElement>) => (
-	<div className={cn('-my-1 -mr-1 flex items-center gap-2', className)} {...props}>
+	<div className={cn('-my-1 -mr-1 flex items-center gap-1', className)} {...props}>
 		{children}
 	</div>
 )
 
-export const CodeBlockContent = memo(
-	({
-		code,
-		language,
-		showLineNumbers = false,
-	}: {
-		code: string
-		language: BundledLanguage
-		showLineNumbers?: boolean
-	}) => {
-		// Memoized raw tokens for immediate display
-		const rawTokens = useMemo(() => createRawTokens(code), [code])
-
-		// Pure synchronous cache lookup — avoids side-effecting Shiki loads during render
-		const syncTokens = useMemo(
-			() => getCachedTokens(code, language) ?? rawTokens,
-			[code, language, rawTokens],
-		)
-
-		// Async highlighting result (populated after shiki loads)
-		const [asyncTokens, setAsyncTokens] = useState<TokenizedCode | null>(null)
-		const asyncKeyRef = useRef({ code, language })
-
-		// Invalidate stale async tokens synchronously during render
-		if (asyncKeyRef.current.code !== code || asyncKeyRef.current.language !== language) {
-			asyncKeyRef.current = { code, language }
-			setAsyncTokens(null)
-		}
-
-		useEffect(() => {
-			if (getCachedTokens(code, language)) return
-			let cancelled = false
-
-			highlightCode(code, language, (result) => {
-				if (!cancelled) {
-					setAsyncTokens(result)
-				}
-			})
-
-			return () => {
-				cancelled = true
-			}
-		}, [code, language])
-
-		const tokenized = asyncTokens ?? syncTokens
-
-		return (
-			<div className="relative overflow-auto">
-				<CodeBlockBody showLineNumbers={showLineNumbers} tokenized={tokenized} />
-			</div>
-		)
-	},
-)
-
-export const CodeBlock = ({
+export const CodeBlockContent = memo(function CodeBlockContent({
 	code,
 	language,
 	showLineNumbers = false,
+	wordWrap: wordWrapProp,
+}: {
+	code: string
+	language: BundledLanguage
+	showLineNumbers?: boolean
+	wordWrap?: boolean
+}) {
+	const { wordWrap: contextWordWrap } = useContext(CodeBlockContext)
+	const wordWrap = wordWrapProp ?? contextWordWrap
+
+	const rawTokens = useMemo(() => createRawTokens(code), [code])
+	const syncTokens = useMemo(
+		() => getCachedTokens(code, language) ?? rawTokens,
+		[code, language, rawTokens],
+	)
+
+	const [asyncState, setAsyncState] = useState<{
+		code: string
+		language: BundledLanguage
+		tokens: TokenizedCode
+	} | null>(null)
+
+	useEffect(() => {
+		if (getCachedTokens(code, language)) return
+		let cancelled = false
+
+		highlightCode(code, language, (result) => {
+			if (!cancelled) {
+				setAsyncState({ code, language, tokens: result })
+			}
+		})
+
+		return () => {
+			cancelled = true
+		}
+	}, [code, language])
+
+	const tokenized =
+		asyncState && asyncState.code === code && asyncState.language === language
+			? asyncState.tokens
+			: syncTokens
+
+	return (
+		<div className="relative overflow-auto">
+			<CodeBlockBody showLineNumbers={showLineNumbers} tokenized={tokenized} wordWrap={wordWrap} />
+		</div>
+	)
+})
+
+export const CodeBlock = memo(function CodeBlock({
+	code,
+	language,
+	showLineNumbers = false,
+	wordWrap: defaultWordWrap = false,
 	className,
 	children,
 	...props
-}: CodeBlockProps) => {
-	const contextValue = useMemo(() => ({ code }), [code])
+}: CodeBlockProps) {
+	const [wrapOverride, setWrapOverride] = useState<boolean | null>(null)
+	const wordWrap = wrapOverride ?? defaultWordWrap
+
+	const toggleWordWrap = useCallback(() => {
+		setWrapOverride((prev) => !(prev ?? defaultWordWrap))
+	}, [defaultWordWrap])
+
+	const contextValue = useMemo(
+		() => ({ code, wordWrap, toggleWordWrap }),
+		[code, wordWrap, toggleWordWrap],
+	)
 
 	return (
 		<CodeBlockContext.Provider value={contextValue}>
 			<CodeBlockContainer className={className} language={language} {...props}>
 				{children}
-				<CodeBlockContent code={code} language={language} showLineNumbers={showLineNumbers} />
+				<CodeBlockContent
+					code={code}
+					language={language}
+					showLineNumbers={showLineNumbers}
+					wordWrap={wordWrap}
+				/>
 			</CodeBlockContainer>
 		</CodeBlockContext.Provider>
 	)
-}
+})
 
 export type CodeBlockCopyButtonProps = ComponentProps<typeof Button> & {
 	onCopy?: () => void
@@ -453,15 +351,16 @@ export type CodeBlockCopyButtonProps = ComponentProps<typeof Button> & {
 	timeout?: number
 }
 
-export const CodeBlockCopyButton = ({
+export const CodeBlockCopyButton = memo(function CodeBlockCopyButton({
 	onCopy,
 	onError,
 	timeout = 2000,
 	children,
 	className,
 	...props
-}: CodeBlockCopyButtonProps) => {
+}: CodeBlockCopyButtonProps) {
 	const [isCopied, setIsCopied] = useState(false)
+	const isCopiedRef = useRef(false)
 	const timeoutRef = useRef<number>(0)
 	const { code } = useContext(CodeBlockContext)
 
@@ -470,18 +369,21 @@ export const CodeBlockCopyButton = ({
 			onError?.(new Error('Clipboard API not available'))
 			return
 		}
+		if (isCopiedRef.current) return
 
 		try {
-			if (!isCopied) {
-				await navigator.clipboard.writeText(code)
-				setIsCopied(true)
-				onCopy?.()
-				timeoutRef.current = window.setTimeout(() => setIsCopied(false), timeout)
-			}
+			await navigator.clipboard.writeText(code)
+			isCopiedRef.current = true
+			setIsCopied(true)
+			onCopy?.()
+			timeoutRef.current = window.setTimeout(() => {
+				isCopiedRef.current = false
+				setIsCopied(false)
+			}, timeout)
 		} catch (error) {
 			onError?.(error as Error)
 		}
-	}, [code, onCopy, onError, timeout, isCopied])
+	}, [code, onCopy, onError, timeout])
 
 	useEffect(
 		() => () => {
@@ -494,16 +396,54 @@ export const CodeBlockCopyButton = ({
 
 	return (
 		<Button
+			aria-label={isCopied ? 'Copied code' : 'Copy code'}
 			className={cn('shrink-0', className)}
-			onClick={copyToClipboard}
+			onClick={() => void copyToClipboard()}
 			size="icon"
+			title={isCopied ? 'Copied' : 'Copy code'}
+			type="button"
 			variant="ghost"
 			{...props}
 		>
-			{children ?? <Icon size={14} />}
+			{children ?? <Icon aria-hidden="true" size={14} />}
 		</Button>
 	)
-}
+})
+
+export type CodeBlockWrapButtonProps = ComponentProps<typeof Button>
+
+export const CodeBlockWrapButton = memo(function CodeBlockWrapButton({
+	children,
+	className,
+	onClick,
+	...props
+}: CodeBlockWrapButtonProps) {
+	const { wordWrap, toggleWordWrap } = useContext(CodeBlockContext)
+
+	const handleClick = useCallback(
+		(event: React.MouseEvent<HTMLButtonElement>) => {
+			toggleWordWrap()
+			onClick?.(event)
+		},
+		[toggleWordWrap, onClick],
+	)
+
+	return (
+		<Button
+			aria-label={wordWrap ? 'Disable word wrap' : 'Enable word wrap'}
+			aria-pressed={wordWrap}
+			className={cn('shrink-0', wordWrap && 'bg-accent text-accent-foreground', className)}
+			onClick={handleClick}
+			size="icon"
+			title={wordWrap ? 'Disable word wrap' : 'Enable word wrap'}
+			type="button"
+			variant="ghost"
+			{...props}
+		>
+			{children ?? <WrapTextIcon aria-hidden="true" size={14} />}
+		</Button>
+	)
+})
 
 export type CodeBlockLanguageSelectorProps = ComponentProps<typeof Select>
 

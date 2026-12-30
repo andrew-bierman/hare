@@ -1,13 +1,94 @@
-// Workflow run progress bar and ArtifactPreview-powered structured step output card.
-import type { WorkflowStepRunView } from '@hare/definition'
+// Workflow run progress bar, live elapsed duration leaf, and ArtifactPreview-powered step output card.
+import { isRunActive, type WorkflowStepRunView } from '@hare/definition'
 import { CheckIcon, CopyIcon, SearchIcon, XIcon } from 'lucide-react'
-import { useMemo } from 'react'
+import { memo, useMemo, useSyncExternalStore } from 'react'
 import { ArtifactPreview } from '@/components/artifact-preview'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { summarizeWorkflowRunSteps, type WorkflowRunFilterStatus } from '@/lib/multi-agent-ux'
+import { formatDuration } from '@/lib/activity'
+import {
+	summarizeWorkflowRunSteps,
+	type WorkflowRunFilterStatus,
+	type WorkflowRunSummaryLike,
+} from '@/lib/multi-agent-ux'
+import { getSecondTickerSnapshot, subscribeSecondTicker } from '@/lib/tool-call-summary'
 import { cn } from '@/lib/utils'
+import { formatRunDuration } from '@/lib/workflow-runs'
+
+export interface WorkflowRunStatusCounts {
+	all: number
+	active: number
+	completed: number
+	failed: number
+}
+
+/** Single-pass status bucket counts for workflow run filter pills. */
+export function countWorkflowRunsByStatus(
+	runs: readonly Pick<WorkflowRunSummaryLike, 'status'>[],
+): WorkflowRunStatusCounts {
+	let active = 0
+	let completed = 0
+	let failed = 0
+	for (const run of runs) {
+		if (isRunActive(run.status)) {
+			active += 1
+		} else if (run.status === 'completed') {
+			completed += 1
+		} else if (run.status === 'failed' || run.status === 'cancelled') {
+			failed += 1
+		}
+	}
+	return {
+		all: runs.length,
+		active,
+		completed,
+		failed,
+	}
+}
+
+const noopSubscribe = () => () => undefined
+
+/**
+ * Isolated 1 Hz elapsed duration leaf for active workflow runs & running steps.
+ * Subscribes to the shared second ticker ONLY while `active && endedAt === null` so completed
+ * runs incur zero timers and parent cards never re-render on ticks.
+ */
+export const LiveRunDuration = memo(function LiveRunDuration({
+	startedAt,
+	endedAt,
+	active,
+	prefix,
+	className,
+}: {
+	startedAt: number | null
+	endedAt: number | null
+	active: boolean
+	prefix?: string
+	className?: string
+}) {
+	const ticking = active && startedAt !== null && endedAt === null
+	const now = useSyncExternalStore(
+		ticking ? subscribeSecondTicker : noopSubscribe,
+		getSecondTickerSnapshot,
+		getSecondTickerSnapshot,
+	)
+
+	const text =
+		endedAt !== null
+			? formatRunDuration(startedAt, endedAt)
+			: ticking
+				? formatDuration(Math.max(0, now - startedAt))
+				: null
+
+	if (!text) return null
+	return (
+		<span className={cn('tabular-nums', className)} data-live-duration={ticking ? 'true' : 'false'}>
+			{prefix}
+			{text}
+		</span>
+	)
+})
 
 const RUN_FILTER_OPTIONS: ReadonlyArray<{ value: WorkflowRunFilterStatus; label: string }> = [
 	{ value: 'all', label: 'All' },
@@ -16,17 +97,19 @@ const RUN_FILTER_OPTIONS: ReadonlyArray<{ value: WorkflowRunFilterStatus; label:
 	{ value: 'failed', label: 'Failed' },
 ]
 
-/** Status pill filters and optional search input for the workflow runs sidebar. */
-export function WorkflowRunFilterBar({
+/** Status pill filters (with optional live counts) and search input for the workflow runs sidebar. */
+export const WorkflowRunFilterBar = memo(function WorkflowRunFilterBar({
 	statusFilter,
 	searchQuery,
 	showSearch,
+	counts,
 	onStatusFilterChange,
 	onSearchQueryChange,
 }: {
 	statusFilter: WorkflowRunFilterStatus
 	searchQuery: string
 	showSearch: boolean
+	counts?: WorkflowRunStatusCounts
 	onStatusFilterChange: (next: WorkflowRunFilterStatus) => void
 	onSearchQueryChange: (next: string) => void
 }) {
@@ -37,23 +120,29 @@ export function WorkflowRunFilterBar({
 				role="group"
 				aria-label="Filter runs by status"
 			>
-				{RUN_FILTER_OPTIONS.map((option) => (
-					<Button
-						key={option.value}
-						type="button"
-						size="xs"
-						variant={statusFilter === option.value ? 'default' : 'outline'}
-						aria-pressed={statusFilter === option.value}
-						onClick={() => onStatusFilterChange(option.value)}
-					>
-						{option.label}
-					</Button>
-				))}
+				{RUN_FILTER_OPTIONS.map((option) => {
+					const count = counts?.[option.value]
+					return (
+						<Button
+							key={option.value}
+							type="button"
+							size="xs"
+							variant={statusFilter === option.value ? 'default' : 'outline'}
+							aria-pressed={statusFilter === option.value}
+							onClick={() => onStatusFilterChange(option.value)}
+						>
+							{count !== undefined ? `${option.label} (${count})` : option.label}
+						</Button>
+					)
+				})}
 			</div>
 			{showSearch && (
 				<div className="flex items-center gap-1.5">
 					<div className="relative flex-1">
-						<SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+						<SearchIcon
+							aria-hidden="true"
+							className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+						/>
 						<Input
 							value={searchQuery}
 							onChange={(e) => onSearchQueryChange(e.target.value)}
@@ -70,17 +159,21 @@ export function WorkflowRunFilterBar({
 							aria-label="Clear run search"
 							onClick={() => onSearchQueryChange('')}
 						>
-							<XIcon className="size-3.5" />
+							<XIcon aria-hidden="true" className="size-3.5" />
 						</Button>
 					)}
 				</div>
 			)}
 		</div>
 	)
-}
+})
 
 /** Visual step completion bar and live state counters for a workflow run, exported for SSR testing. */
-export function WorkflowRunProgressBar({ steps }: { steps: readonly WorkflowStepRunView[] }) {
+export const WorkflowRunProgressBar = memo(function WorkflowRunProgressBar({
+	steps,
+}: {
+	steps: readonly WorkflowStepRunView[]
+}) {
 	const progress = useMemo(() => summarizeWorkflowRunSteps(steps), [steps])
 	if (progress.total === 0) return null
 	const doneCount = progress.completed + progress.skipped
@@ -139,10 +232,10 @@ export function WorkflowRunProgressBar({ steps }: { steps: readonly WorkflowStep
 			</div>
 		</div>
 	)
-}
+})
 
 /** Structured workflow step output rendered through ArtifactPreview with copy action. */
-export function WorkflowStepOutputCard({
+export const WorkflowStepOutputCard = memo(function WorkflowStepOutputCard({
 	stepId,
 	outputJson,
 	copied,
@@ -170,4 +263,4 @@ export function WorkflowStepOutputCard({
 			/>
 		</div>
 	)
-}
+})

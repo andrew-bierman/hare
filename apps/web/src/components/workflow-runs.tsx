@@ -1,15 +1,14 @@
-// An agent's workflow runs: start one, watch its steps, answer its approvals and cancel it.
+// An agent's workflow runs: watch runs & steps, answer approvals, and cancel active runs.
 import {
 	isRunActive,
-	WORKFLOW_LIMITS,
 	type WorkflowRunStatus,
-	type WorkflowRunView,
+	type WorkflowRunSummary,
 	type WorkflowStepRunView,
 } from '@hare/definition'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { PlayIcon } from 'lucide-react'
-import { memo, useId, useMemo, useRef, useState } from 'react'
+import { CheckIcon, ChevronsDownUpIcon, ChevronsUpDownIcon, CopyIcon } from 'lucide-react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { MessageResponse } from '@/components/ai-elements/message'
 import { Task, TaskContent, TaskItem, TaskTrigger } from '@/components/ai-elements/task'
@@ -20,18 +19,14 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from '@/components/ui/select'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
+import { RunForm, useRunUpdate } from '@/components/workflow-run-form'
 import {
+	countWorkflowRunsByStatus,
+	LiveRunDuration,
 	WorkflowRunFilterBar,
 	WorkflowRunProgressBar,
 	WorkflowStepOutputCard,
@@ -44,18 +39,18 @@ import {
 	type AgentRef,
 	answerApproval,
 	cancelWorkflowRun,
-	formatRunDuration,
 	formatStepOutput,
 	isAwaitingApproval,
 	messageOf,
 	RUN_STATUS_LABEL,
-	startWorkflowRun,
 	stepStatusLabel,
 	TRIGGER_LABEL,
 	workflowRunQuery,
 	workflowRunsKey,
 	workflowRunsQuery,
 } from '@/lib/workflow-runs'
+
+export { RunForm }
 
 function RunStatus({ status }: { status: WorkflowRunStatus }) {
 	const variant =
@@ -68,117 +63,39 @@ function RunStatus({ status }: { status: WorkflowRunStatus }) {
 	)
 }
 
-/** Shows a run the server just returned at once, and refreshes the list beside it. */
-function useRunUpdate(agent: AgentRef) {
-	const queryClient = useQueryClient()
-	return async (run: WorkflowRunView) => {
-		const { queryKey } = workflowRunQuery({ ...agent, runId: run.runId })
-		// A poll sent before this answer would otherwise put the old state back when it lands.
-		await queryClient.cancelQueries({ queryKey })
-		queryClient.setQueryData(queryKey, run)
-		return queryClient.invalidateQueries({ queryKey: workflowRunsQuery(agent).queryKey })
-	}
-}
-
-export function RunForm({
-	agent,
-	workflows,
-	onStarted,
+const RunListRow = memo(function RunListRow({
+	agentId,
+	run,
+	isCurrent,
+	onPrefetch,
 }: {
-	agent: AgentRef
-	workflows: ReadonlyArray<{ name: string; description: string }>
-	onStarted: (runId: string) => void
+	agentId: string
+	run: WorkflowRunSummary
+	isCurrent: boolean
+	onPrefetch: (runId: string) => void
 }) {
-	const id = useId()
-	const [chosen, setChosen] = useState(workflows[0]?.name ?? '')
-	const workflow = workflows.find((w) => w.name === chosen) ?? workflows[0]
-	const [input, setInput] = useState('')
-	// One key per filled-in form: a double press, or a retry after a lost answer, starts one run.
-	const key = useRef<string | null>(null)
-	const queryClient = useQueryClient()
-	const update = useRunUpdate(agent)
-	const start = useMutation({
-		mutationFn: () => {
-			key.current ??= crypto.randomUUID()
-			return startWorkflowRun({
-				...agent,
-				workflow: workflow?.name ?? '',
-				input,
-				idempotencyKey: key.current,
-			})
-		},
-		onSuccess: async (run) => {
-			key.current = null
-			setInput('')
-			onStarted(run.runId)
-			await update(run)
-			await queryClient.invalidateQueries({ queryKey: workflowRunsQuery(agent).queryKey })
-		},
-	})
-	const changed = () => {
-		key.current = null
-		start.reset()
-	}
 	return (
-		<form
-			onSubmit={(e) => {
-				e.preventDefault()
-				if (!start.isPending) start.mutate()
-			}}
-		>
-			<FieldGroup>
-				<Field>
-					<FieldLabel htmlFor={`${id}-workflow`}>Workflow</FieldLabel>
-					<Select
-						value={workflow?.name}
-						disabled={start.isPending}
-						onValueChange={(name) => {
-							setChosen(name)
-							changed()
-						}}
-					>
-						<SelectTrigger id={`${id}-workflow`} className="w-full">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{workflows.map(({ name }) => (
-								<SelectItem key={name} value={name}>
-									{name}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					{workflow?.description && (
-						<p className="break-words text-muted-foreground text-sm">{workflow.description}</p>
-					)}
-				</Field>
-				<Field data-invalid={start.isError}>
-					<FieldLabel htmlFor={`${id}-input`}>Input</FieldLabel>
-					<Textarea
-						id={`${id}-input`}
-						value={input}
-						readOnly={start.isPending}
-						rows={3}
-						maxLength={WORKFLOW_LIMITS.inputChars}
-						placeholder="What the run should work on"
-						aria-describedby={start.isError ? `${id}-error` : undefined}
-						onChange={(e) => {
-							setInput(e.target.value)
-							changed()
-						}}
-					/>
-					{start.isError && (
-						<FieldError id={`${id}-error`} errors={[{ message: messageOf(start.error) }]} />
-					)}
-				</Field>
-				<Button type="submit" className="self-start" disabled={start.isPending || !workflow}>
-					{start.isPending ? <Spinner /> : <PlayIcon />}
-					Run
-				</Button>
-			</FieldGroup>
-		</form>
+		<li>
+			<Link
+				to="/workflows/$agentId"
+				params={{ agentId }}
+				search={{ run: run.runId }}
+				aria-current={isCurrent ? 'true' : undefined}
+				onMouseEnter={() => onPrefetch(run.runId)}
+				onFocus={() => onPrefetch(run.runId)}
+				className="flex items-center gap-3 rounded-lg px-3 py-2 outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current]:bg-muted"
+			>
+				<span className="flex min-w-0 flex-1 flex-col">
+					<span className="truncate font-medium text-sm">{run.workflow}</span>
+					<span className="text-muted-foreground text-xs">
+						<LocalDateTime value={run.createdAt} />
+					</span>
+				</span>
+				<RunStatus status={run.status} />
+			</Link>
+		</li>
 	)
-}
+})
 
 export function RunList({ agent, openRunId }: { agent: AgentRef; openRunId: string | undefined }) {
 	const queryClient = useQueryClient()
@@ -188,50 +105,59 @@ export function RunList({ agent, openRunId }: { agent: AgentRef; openRunId: stri
 	const [searchQuery, setSearchQuery] = useState('')
 	const { data, isPending, isError } = runs
 	const items = useMemo(() => liveRuns.data ?? data?.runs ?? [], [liveRuns.data, data?.runs])
+	const counts = useMemo(() => countWorkflowRunsByStatus(items), [items])
 	const filteredItems = useMemo(
 		() => filterWorkflowRuns(items, { status: statusFilter, query: searchQuery }),
 		[items, statusFilter, searchQuery],
 	)
-	const prefetchRun = (runId: string) => {
-		void queryClient.prefetchQuery(workflowRunQuery({ ...agent, runId }))
-	}
+	const prefetchRun = useCallback(
+		(runId: string) => {
+			void queryClient.prefetchQuery(workflowRunQuery({ ...agent, runId }))
+		},
+		[queryClient, agent],
+	)
 	if (isPending) return <Skeleton className="h-24 w-full" />
 	if (isError && !data) return <LoadError title="Could not load runs" query={runs} />
 	if (items.length === 0)
 		return <p className="text-muted-foreground text-sm">Your runs will be listed here.</p>
+	const hasActiveFilter = statusFilter !== 'all' || searchQuery.trim().length > 0
 	return (
 		<div className="flex flex-col gap-2">
 			<WorkflowRunFilterBar
 				statusFilter={statusFilter}
 				searchQuery={searchQuery}
 				showSearch={items.length > 2}
+				counts={counts}
 				onStatusFilterChange={setStatusFilter}
 				onSearchQueryChange={setSearchQuery}
 			/>
 			{filteredItems.length === 0 ? (
-				<p className="text-muted-foreground text-sm">No runs match this filter.</p>
+				<div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground text-sm">
+					<span>No runs match this filter.</span>
+					{hasActiveFilter && (
+						<Button
+							type="button"
+							size="xs"
+							variant="outline"
+							onClick={() => {
+								setStatusFilter('all')
+								setSearchQuery('')
+							}}
+						>
+							Clear filters
+						</Button>
+					)}
+				</div>
 			) : (
 				<ul className="flex flex-col gap-1" aria-label="Runs">
 					{filteredItems.map((run) => (
-						<li key={run.runId}>
-							<Link
-								to="/workflows/$agentId"
-								params={{ agentId: agent.agentId }}
-								search={{ run: run.runId }}
-								aria-current={run.runId === openRunId ? 'true' : undefined}
-								onMouseEnter={() => prefetchRun(run.runId)}
-								onFocus={() => prefetchRun(run.runId)}
-								className="flex items-center gap-3 rounded-lg px-3 py-2 outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current]:bg-muted"
-							>
-								<span className="flex min-w-0 flex-1 flex-col">
-									<span className="truncate font-medium text-sm">{run.workflow}</span>
-									<span className="text-muted-foreground text-xs">
-										<LocalDateTime value={run.createdAt} />
-									</span>
-								</span>
-								<RunStatus status={run.status} />
-							</Link>
-						</li>
+						<RunListRow
+							key={run.runId}
+							agentId={agent.agentId}
+							run={run}
+							isCurrent={run.runId === openRunId}
+							onPrefetch={prefetchRun}
+						/>
 					))}
 				</ul>
 			)}
@@ -239,11 +165,25 @@ export function RunList({ agent, openRunId }: { agent: AgentRef; openRunId: stri
 	)
 }
 
+interface BulkStepToggle {
+	open: boolean
+	version: number
+}
+
+const stepHasBody = (step: WorkflowStepRunView): boolean =>
+	Boolean(
+		step.error ||
+		(step.output !== null && step.output !== undefined) ||
+		(step.text && !isAwaitingApproval(step)),
+	)
+
 export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) {
 	const db = useHareDb()
 	const query = useQuery(workflowRunQuery({ ...agent, runId }))
 	const { data: run, isPending, error, refetch } = query
 	const update = useRunUpdate(agent)
+	const { copied: copiedField, copy } = useCopyFeedback<'input' | 'error'>()
+	const [bulkToggle, setBulkToggle] = useState<BulkStepToggle>({ open: true, version: 0 })
 	const cancel = useMutation({
 		mutationFn: async () => {
 			const runsCollection = db.workflowRuns(agent)
@@ -278,6 +218,7 @@ export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) 
 			</Empty>
 		)
 	}
+	const expandableCount = run.steps.reduce((acc, step) => acc + (stepHasBody(step) ? 1 : 0), 0)
 	return (
 		<Card role="region" aria-label={`Run of ${run.workflow}`}>
 			<CardHeader>
@@ -301,10 +242,12 @@ export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) 
 				<CardDescription>
 					{TRIGGER_LABEL[run.trigger]} · <LocalDateTime value={run.createdAt} /> ·{' '}
 					{formatMicroUsd(run.costMicroUsd)}
-					{(() => {
-						const duration = formatRunDuration(run.createdAt, run.endedAt)
-						return duration ? ` · ${duration}` : null
-					})()}
+					<LiveRunDuration
+						startedAt={run.createdAt}
+						endedAt={run.endedAt}
+						active={isRunActive(run.status)}
+						prefix=" · "
+					/>
 				</CardDescription>
 			</CardHeader>
 			<CardContent className="flex flex-col gap-5">
@@ -313,13 +256,44 @@ export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) 
 					<Approval key={step.id} agent={agent} runId={runId} step={step} />
 				))}
 				{run.error && (
-					<p role="alert" className="break-words text-destructive text-sm">
-						{run.error}
-					</p>
+					<div className="flex items-start justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3">
+						<p role="alert" className="min-w-0 flex-1 break-words text-destructive text-sm">
+							{run.error}
+						</p>
+						<Button
+							type="button"
+							size="xs"
+							variant="ghost"
+							className="shrink-0"
+							onClick={() => void copy(run.error ?? '', { key: 'error' })}
+						>
+							{copiedField === 'error' ? (
+								<CheckIcon aria-hidden="true" />
+							) : (
+								<CopyIcon aria-hidden="true" />
+							)}
+							{copiedField === 'error' ? 'Copied' : 'Copy error'}
+						</Button>
+					</div>
 				)}
 				{run.input && (
 					<section className="flex flex-col gap-1" aria-label="Run input">
-						<h3 className="font-medium text-sm">Input</h3>
+						<div className="flex items-center justify-between gap-2">
+							<h3 className="font-medium text-sm">Input</h3>
+							<Button
+								type="button"
+								size="xs"
+								variant="ghost"
+								onClick={() => void copy(run.input, { key: 'input' })}
+							>
+								{copiedField === 'input' ? (
+									<CheckIcon aria-hidden="true" />
+								) : (
+									<CopyIcon aria-hidden="true" />
+								)}
+								{copiedField === 'input' ? 'Copied' : 'Copy input'}
+							</Button>
+						</div>
 						<p className="whitespace-pre-wrap break-words text-muted-foreground text-sm">
 							{run.input}
 						</p>
@@ -328,33 +302,80 @@ export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) 
 				<p role="status" className="sr-only">
 					{run.steps.map((step) => `${step.id}: ${stepStatusLabel(step)}`).join(', ')}
 				</p>
-				<ol className="flex flex-col gap-4" aria-label="Steps">
-					{run.steps.map((step) => (
-						<RunStep key={step.id} step={step} />
-					))}
-				</ol>
+				<div className="flex flex-col gap-3">
+					{expandableCount >= 2 && (
+						<div className="flex items-center justify-between gap-2">
+							<h3 className="font-medium text-sm">Steps ({run.steps.length})</h3>
+							<Button
+								type="button"
+								size="xs"
+								variant="ghost"
+								onClick={() =>
+									setBulkToggle((prev) => ({
+										open: !prev.open,
+										version: prev.version + 1,
+									}))
+								}
+							>
+								{bulkToggle.open ? (
+									<ChevronsDownUpIcon aria-hidden="true" />
+								) : (
+									<ChevronsUpDownIcon aria-hidden="true" />
+								)}
+								{bulkToggle.open ? 'Collapse all' : 'Expand all'}
+							</Button>
+						</div>
+					)}
+					<ol className="flex flex-col gap-4" aria-label="Steps">
+						{run.steps.map((step, index) => (
+							<RunStep key={step.id} step={step} index={index} bulkToggle={bulkToggle} />
+						))}
+					</ol>
+				</div>
 			</CardContent>
 		</Card>
 	)
 }
 
-const RunStep = memo(function RunStep({ step }: { step: WorkflowStepRunView }) {
+const RunStep = memo(function RunStep({
+	step,
+	index,
+	bulkToggle,
+}: {
+	step: WorkflowStepRunView
+	index: number
+	bulkToggle: BulkStepToggle
+}) {
 	const { copied, copy } = useCopyFeedback()
+	const [openState, setOpenState] = useState<{ open: boolean; version: number }>({
+		open: bulkToggle.open,
+		version: bulkToggle.version,
+	})
+	const isOpen = openState.version === bulkToggle.version ? openState.open : bulkToggle.open
 	const outputJson = useMemo(() => formatStepOutput(step.output), [step.output])
-	const duration = formatRunDuration(step.startedAt, step.endedAt)
 	const hasBody = Boolean(
 		step.error || outputJson !== null || (step.text && !isAwaitingApproval(step)),
 	)
 	const summary = (
 		<>
+			<span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-[11px] text-muted-foreground tabular-nums">
+				{index + 1}
+			</span>
 			<span className="break-all font-medium text-sm">{step.id}</span>
 			<Badge variant={step.status === 'failed' ? 'destructive' : 'outline'}>
 				{step.status === 'running' && <Spinner aria-hidden="true" />}
 				{stepStatusLabel(step)}
 			</Badge>
-			{duration && <span className="text-muted-foreground text-xs tabular-nums">{duration}</span>}
+			<LiveRunDuration
+				startedAt={step.startedAt}
+				endedAt={step.endedAt}
+				active={step.status === 'running'}
+				className="text-muted-foreground text-xs"
+			/>
 			{step.costMicroUsd > 0 && (
-				<span className="text-muted-foreground text-xs">{formatMicroUsd(step.costMicroUsd)}</span>
+				<span className="text-muted-foreground text-xs tabular-nums">
+					{formatMicroUsd(step.costMicroUsd)}
+				</span>
 			)}
 		</>
 	)
@@ -364,7 +385,10 @@ const RunStep = memo(function RunStep({ step }: { step: WorkflowStepRunView }) {
 	return (
 		<li aria-label={`Step ${step.id}`}>
 			{hasBody ? (
-				<Task defaultOpen>
+				<Task
+					open={isOpen}
+					onOpenChange={(nextOpen) => setOpenState({ open: nextOpen, version: bulkToggle.version })}
+				>
 					<TaskTrigger title={step.id}>
 						<button
 							type="button"
