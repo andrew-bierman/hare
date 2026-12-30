@@ -11,6 +11,7 @@ import { useAgentToolEvents } from 'agents/react'
 import type { UIMessage } from 'ai'
 import { ChevronRightIcon, SquareIcon, Volume2Icon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import type { StickToBottomContext } from 'use-stick-to-bottom'
 import {
 	Conversation,
@@ -357,21 +358,42 @@ export function Chat({
 		[shown, queued],
 	)
 	const cancelQueued = useCancelQueuedMessage(agent)
-	const retry = useCallback(() => void regenerate(), [regenerate])
 	const loadOlderCallback = useCallback(() => void loadOlder(), [loadOlder])
+	// A queued message has not been asked yet: Stop ends the reply before it.
 	const lastAsked = useMemo(
-		() => shown.reduce<string | undefined>((id, m) => (m.role === 'user' ? m.id : id), undefined),
-		[shown],
+		() =>
+			shown.reduce<string | undefined>(
+				(id, m) => (m.role === 'user' && !queued.has(m.id) ? m.id : id),
+				undefined,
+			),
+		[shown, queued],
 	)
 	const [stoppedAt, setStoppedAt] = useState<string>()
+	// Every way of asking again goes through here, so none leaves the thread marked stopped.
+	const retry = useCallback(() => {
+		setStoppedAt(undefined)
+		void regenerate()
+	}, [regenerate])
 	const stop = () => {
 		setStoppedAt(lastAsked)
 		void agent.stub.stopReply()
 	}
+	const retrying = useRef(false)
+	const [isRetrying, setIsRetrying] = useState(false)
 	const tryAgain = async () => {
+		if (retrying.current) return
+		retrying.current = true
+		setIsRetrying(true)
 		setStoppedAt(undefined)
-		if (busy) await agent.stub.stopReply()
-		await regenerate()
+		try {
+			if (busy) await agent.stub.stopReply()
+			await regenerate()
+		} catch {
+			toast.error('Could not try again. Check your connection.')
+		} finally {
+			retrying.current = false
+			setIsRetrying(false)
+		}
 	}
 
 	const slash = useChatSlashMenu({ orgId, agentId, busy, input, setInput })
@@ -401,8 +423,8 @@ export function Chat({
 	useEffect(() => {
 		onPresence({ state: displayPresence.state, empty: showEmpty })
 	}, [onPresence, displayPresence.state, showEmpty])
-	const tail = last?.parts.at(-1)
-	const progress = `${lastAsked}:${last?.parts.length ?? 0}:${tail && 'text' in tail ? tail.text.length : 0}`
+	// A new token whenever the reply or a helper reports anything, including a tool part updated in place.
+	const progress = useMemo(() => ({}), [lastAsked, last, runsById])
 
 	const { state: call, voice } = useVoiceCall()
 	const onCall = isCallLive(call.phase) && call.target?.agentId === agentId
@@ -463,6 +485,7 @@ export function Chat({
 								recovering={isRecovering}
 								onStop={stop}
 								onRetry={() => void tryAgain()}
+								retrying={isRetrying}
 							/>
 						)
 					}
@@ -477,8 +500,11 @@ export function Chat({
 					getAsyncRunsForToolCall={getAsyncRunsForToolCall}
 					onCancelAsyncTool={cancelAsyncTool}
 				/>
-				<ElicitationPrompts />
-				<PostTurnErrorsNotice />
+			</div>
+			{/* Outside the hidden parts: a question or failure can arrive during a call, and must be seen. */}
+			<ElicitationPrompts />
+			<PostTurnErrorsNotice />
+			<div className={cn(stage && 'hidden')}>
 				<div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pb-4">
 					<ChatTaskTray runs={runsById} />
 					<ChatQueuedMessages

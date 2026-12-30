@@ -286,10 +286,11 @@ export const Persona: FC<PersonaProps> = memo(
 			}
 		}, [state, listeningInput, thinkingInput, speakingInput, asleepInput])
 
-		// HARE PATCH: reduced motion holds one frame of the current state
+		// HARE PATCH: a still persona holds one frame of the current state, and resumes when no longer still
 		useEffect(() => {
-			if (!(rive && still)) return
+			if (!rive) return
 			rive.play()
+			if (!still) return
 			const t = setTimeout(() => rive.pause(), 900)
 			return () => clearTimeout(t)
 		}, [rive, still, state, color])

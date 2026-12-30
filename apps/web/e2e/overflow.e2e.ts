@@ -881,10 +881,10 @@ test.describe('overflow audit', () => {
 			})
 		}
 
-		// Settings: all 4 tabs + model picker combobox + MCP tools dialog
+		// Settings: every tab + model picker combobox + MCP tools dialog
 		await page.goto(`/settings/${agentId}`)
 		await expect(page.getByRole('tablist').first()).toBeVisible()
-		for (const tabLabel of ['General', 'Capabilities', 'Voice', 'Automations']) {
+		for (const tabLabel of ['General', 'Capabilities', 'Voice', 'Automations', 'Advanced']) {
 			await page.getByRole('tab', { name: tabLabel, exact: true }).click()
 			await settle(page)
 			await checkMatrix(page, 'settings', tabLabel.toLowerCase(), {
@@ -899,16 +899,15 @@ test.describe('overflow audit', () => {
 			})
 		}
 
-		// Open model picker combobox on General tab
-		await page.getByRole('tab', { name: 'General', exact: true }).click()
+		// Open the chat model picker, on the Advanced tab
+		await page.getByRole('tab', { name: 'Advanced', exact: true }).click()
 		await settle(page)
-		const modelTrigger = page.locator('button[role="combobox"]').first()
-		if (await modelTrigger.isVisible().catch(() => false)) {
-			await modelTrigger.click()
-			await settle(page)
-			await checkMatrix(page, 'dialog', 'model-picker', { fullPage: false })
-			await page.keyboard.press('Escape')
-		}
+		const modelTrigger = page.getByLabel('Chat model')
+		await expect(modelTrigger).toBeVisible()
+		await modelTrigger.click()
+		await settle(page)
+		await checkMatrix(page, 'dialog', 'model-picker', { fullPage: false })
+		await page.keyboard.press('Escape')
 
 		// Open MCP tools dialog on Capabilities tab if inspect button is present
 		await page.getByRole('tab', { name: 'Capabilities', exact: true }).click()
@@ -928,6 +927,7 @@ test.describe('overflow audit', () => {
 		await page.setViewportSize({ width: 390, height: 844 })
 		await page.getByRole('button', { name: 'New agent' }).first().click()
 		await expect(page.getByRole('dialog')).toBeVisible()
+		await page.getByRole('dialog').getByRole('button', { name: 'Advanced' }).click()
 		await checkMatrix(page, 'dialog', 'new-agent', { fullPage: false })
 		await page.keyboard.press('Escape')
 

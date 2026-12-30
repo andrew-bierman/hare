@@ -57,17 +57,6 @@ export function shownMessages(
 	return merged
 }
 
-/**
- * Whether a turn in progress shows nothing moving: no reply yet, or the reply's last part is finished
- * (a step ended, a tool returned) while the model works on the next step.
- */
-export function awaitingOutput(last: UIMessage | undefined) {
-	if (last?.role !== 'assistant') return true
-	const part = last.parts.at(-1)
-	if (!part || part.type === 'step-start') return true
-	return isToolUIPart(part) && (part.state === 'output-available' || part.state === 'output-error')
-}
-
 const TOOL_PART_PREFIX_RE = /^tool-/
 const MCP_TOOL_PREFIX_RE = /^tool_[A-Za-z0-9]+_/
 const TOOL_TITLE_CACHE_MAX = 256

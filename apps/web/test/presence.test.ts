@@ -1,7 +1,7 @@
 import type { UIMessage } from 'ai'
 import { describe, expect, it } from 'vitest'
 import { doneLine, plainActivity } from '../src/lib/plain-activity'
-import { nextDelight, threadPresence } from '../src/lib/presence'
+import { nextDelight, presenceStatusText, threadPresence } from '../src/lib/presence'
 import { callPresence } from '../src/lib/voice-call'
 
 const reply = (...parts: unknown[]) => ({ id: 'a', role: 'assistant', parts }) as UIMessage
@@ -15,6 +15,17 @@ describe('threadPresence', () => {
 			state: 'approval',
 			activity: 'search the web',
 		})
+	})
+
+	it('treats a paused code run as waiting for the member', () => {
+		const paused = {
+			type: 'tool-execute',
+			toolCallId: 'c',
+			state: 'output-available',
+			input: {},
+			output: { status: 'paused', executionId: 'exec_1' },
+		}
+		expect(threadPresence({ ...quiet, last: reply(paused) }).state).toBe('approval')
 	})
 
 	it('follows a turn from waiting, to a tool, to the answer, to rest', () => {
@@ -70,17 +81,50 @@ describe('plain activity', () => {
 
 describe('nextDelight', () => {
 	it('celebrates only when an active reply finishes cleanly', () => {
-		expect(nextDelight('thinking', 'idle')).toBe(true)
-		expect(nextDelight('tool', 'idle')).toBe(true)
-		expect(nextDelight('speaking', 'idle')).toBe(true)
+		expect(nextDelight({ prev: 'thinking', next: 'idle' })).toBe(true)
+		expect(nextDelight({ prev: 'tool', next: 'idle' })).toBe(true)
+		expect(nextDelight({ prev: 'speaking', next: 'idle' })).toBe(true)
 	})
 
 	it('skips mount, stopped replies, errors, and non-active transitions', () => {
-		expect(nextDelight(undefined, 'idle')).toBe(false)
-		expect(nextDelight('speaking', 'idle', true)).toBe(false)
-		expect(nextDelight('speaking', 'error')).toBe(false)
-		expect(nextDelight('asleep', 'idle')).toBe(false)
-		expect(nextDelight('idle', 'idle')).toBe(false)
-		expect(nextDelight('approval', 'idle')).toBe(false)
+		expect(nextDelight({ prev: undefined, next: 'idle' })).toBe(false)
+		expect(nextDelight({ prev: 'speaking', next: 'idle', blocked: true })).toBe(false)
+		expect(nextDelight({ prev: 'speaking', next: 'error' })).toBe(false)
+		expect(nextDelight({ prev: 'asleep', next: 'idle' })).toBe(false)
+		expect(nextDelight({ prev: 'idle', next: 'idle' })).toBe(false)
+		expect(nextDelight({ prev: 'approval', next: 'idle' })).toBe(false)
+	})
+})
+
+describe('presenceStatusText', () => {
+	const thinking = {
+		presence: { state: 'thinking' },
+		wait: 'normal',
+		stopped: false,
+		recovering: false,
+	} as const
+	const tool = { ...thinking, presence: { state: 'tool', activity: 'Searching the web' } } as const
+
+	it('says what the member did or must do before how long it has taken', () => {
+		const late = { ...thinking, wait: 'stuck', recovering: true } as const
+		expect(presenceStatusText({ ...late, stopped: true })).toBe('Stopped')
+		expect(presenceStatusText({ ...late, presence: { state: 'approval' } })).toBe(
+			'Waiting for your OK',
+		)
+		expect(presenceStatusText(late)).toBe('Picking up where it left off…')
+	})
+
+	it('lengthens with the wait and never offers to rerun a tool', () => {
+		expect(presenceStatusText(thinking)).toBe('Thinking…')
+		expect(presenceStatusText(tool)).toBe('Searching the web…')
+		expect(presenceStatusText({ ...thinking, wait: 'slow' })).toBe(
+			'This is taking longer than usual…',
+		)
+		expect(presenceStatusText({ ...thinking, wait: 'stuck' })).toContain('try again')
+		expect(presenceStatusText({ ...tool, wait: 'stuck' })).not.toContain('try again')
+	})
+
+	it('has nothing to say at rest', () => {
+		expect(presenceStatusText({ ...thinking, presence: { state: 'idle' } })).toBeNull()
 	})
 })

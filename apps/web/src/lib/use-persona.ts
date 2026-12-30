@@ -21,7 +21,7 @@ export function useDelight(
 			setHappy(false)
 			return
 		}
-		if (nextDelight(prev.state, state, blocked)) {
+		if (nextDelight({ prev: prev.state, next: state, blocked: blocked })) {
 			setHappy(true)
 			const timer = window.setTimeout(() => setHappy(false), DELIGHT_MS)
 			return () => window.clearTimeout(timer)

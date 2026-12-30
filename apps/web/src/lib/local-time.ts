@@ -68,11 +68,6 @@ export function formatUtcDateTime(value: Date | number | string): string {
 	return `${new Date(value).toISOString().slice(0, 16).replace('T', ' ')} UTC`
 }
 
-/** Deterministic UTC clock time (HH:mm UTC) used during SSR and initial hydration. */
-export function formatUtcTime(value: Date | number | string): string {
-	return `${new Date(value).toISOString().slice(11, 16)} UTC`
-}
-
 export function formatLocalTime(date: Date, timeZone?: string): string {
 	return timeZone
 		? getTimeZoneTimeFormatter(timeZone).format(date)

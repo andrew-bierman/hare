@@ -1,5 +1,6 @@
 // What the agent is doing, as one value, so every place that shows its persona agrees.
 import { isToolUIPart, type UIMessage } from 'ai'
+import { toolBadgeState } from '@/lib/chat-view'
 import { plainActivity } from '@/lib/plain-activity'
 import { toolName, toolPartDisplayTitle } from '@/lib/tool-call-summary'
 
@@ -29,11 +30,15 @@ export const PERSONA_STATE_LABELS: Record<PersonaState, string> = {
 const ACTIVE_STATES: ReadonlySet<PersonaState> = new Set(['thinking', 'tool', 'speaking'])
 
 /** Whether moving from `prev` to `next` finished a reply successfully and should show a brief happy beat. */
-export function nextDelight(
-	prev: PersonaState | undefined,
-	next: PersonaState,
+export function nextDelight({
+	prev,
+	next,
 	blocked = false,
-): boolean {
+}: {
+	prev: PersonaState | undefined
+	next: PersonaState
+	blocked?: boolean
+}): boolean {
 	return !blocked && prev !== undefined && ACTIVE_STATES.has(prev) && next === 'idle'
 }
 
@@ -44,14 +49,16 @@ export interface Presence {
 }
 
 /** The last reply's tool call that is waiting for the member, or still running. */
-export function openToolCall(message: UIMessage | undefined) {
+function openToolCall(message: UIMessage | undefined) {
 	if (message?.role !== 'assistant') return undefined
 	let running: { activity: string; approval: boolean } | undefined
 	for (const part of message.parts) {
 		if (!isToolUIPart(part)) continue
 		const words = plainActivity({ name: toolName(part), title: toolPartDisplayTitle(part) })
-		if (part.state === 'approval-requested') return { activity: words.ask, approval: true }
-		if (part.state === 'input-streaming' || part.state === 'input-available') {
+		// A paused code run reads as finished on its part; its badge state says it waits for the member.
+		const state = toolBadgeState(part)
+		if (state === 'approval-requested') return { activity: words.ask, approval: true }
+		if (state === 'input-streaming' || state === 'input-available') {
 			running = { activity: words.doing, approval: false }
 		}
 	}
@@ -85,4 +92,35 @@ export function threadPresence({
 		return { state: answering ? 'speaking' : 'thinking' }
 	}
 	return { state: readingAloud ? 'speaking' : 'idle' }
+}
+
+/** How long the agent has been silent while busy. */
+export type Wait = 'normal' | 'slow' | 'stuck'
+
+/** The one line under the thread. What the member did or must do comes before how long it has taken. */
+export function presenceStatusText({
+	presence,
+	wait,
+	stopped,
+	recovering,
+}: {
+	presence: Presence
+	wait: Wait
+	stopped: boolean
+	recovering: boolean
+}): string | null {
+	if (stopped) return 'Stopped'
+	if (presence.state === 'approval') return 'Waiting for your OK'
+	if (recovering) return 'Picking up where it left off…'
+	// A running tool is not offered a retry: that would run its effects again.
+	if (wait === 'stuck') {
+		return presence.state === 'tool'
+			? 'Still working. You can keep waiting or stop it.'
+			: 'Still nothing. You can keep waiting or try again.'
+	}
+	if (wait === 'slow') return 'This is taking longer than usual…'
+	if (presence.state === 'thinking') return 'Thinking…'
+	if (presence.state === 'tool') return `${presence.activity}…`
+	if (presence.state === 'speaking') return 'Replying…'
+	return null
 }

@@ -215,18 +215,18 @@ export function CallStage({
 			className="@container flex min-h-0 flex-1 flex-col items-center gap-6 overflow-y-auto p-6"
 		>
 			<div className="flex flex-1 flex-col items-center justify-center gap-8 text-center">
-				{speaking ? (
-					<button
-						type="button"
-						onClick={interrupt}
-						className="rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-						aria-label="Interrupt"
-					>
-						{persona}
-					</button>
-				) : (
-					persona
-				)}
+				{/* The button lies over the persona, so speaking never remounts its animation. */}
+				<div className="relative">
+					{persona}
+					{speaking && (
+						<button
+							type="button"
+							onClick={interrupt}
+							className="absolute inset-0 rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+							aria-label="Interrupt"
+						/>
+					)}
+				</div>
 				<div className="flex min-h-28 flex-col items-center gap-2">
 					<p role="status" className="text-balance font-medium text-xl tracking-tight">
 						{words}

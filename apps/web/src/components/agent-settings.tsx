@@ -150,6 +150,8 @@ function VersionForm({
 	})
 	const formRef = useRef<HTMLFormElement>(null)
 	const [openGroups, setOpenGroups] = useState<ReadonlySet<AdvancedGroupId>>(new Set())
+	// The side panel folds most settings under one Advanced heading.
+	const [advancedOpen, setAdvancedOpen] = useState(false)
 	const form = useSettingsForm({
 		definition,
 		save: save.mutateAsync,
@@ -160,6 +162,7 @@ function VersionForm({
 				form: formRef.current,
 				reveal: () => {
 					onTabChange(target.tab)
+					setAdvancedOpen(true)
 					setOpenGroups((open) => new Set([...open, ...target.groups]))
 				},
 			})
@@ -351,6 +354,8 @@ function VersionForm({
 			)}
 			<VersionFormBody
 				compact={compact}
+				advancedOpen={advancedOpen}
+				onAdvancedOpenChange={setAdvancedOpen}
 				tab={tab}
 				onTabChange={onTabChange}
 				sections={sections}
@@ -390,6 +395,8 @@ interface VersionFormSections {
 
 const VersionFormBody = memo(function VersionFormBody({
 	compact,
+	advancedOpen,
+	onAdvancedOpenChange,
 	tab,
 	onTabChange,
 	sections,
@@ -400,6 +407,8 @@ const VersionFormBody = memo(function VersionFormBody({
 	definition,
 }: {
 	compact: boolean
+	advancedOpen: boolean
+	onAdvancedOpenChange: (open: boolean) => void
 	tab: SettingsTabId
 	onTabChange: (tab: SettingsTabId) => void
 	sections: VersionFormSections
@@ -415,7 +424,7 @@ const VersionFormBody = memo(function VersionFormBody({
 				{sections.agent}
 				<FieldSeparator />
 				{sections.persona}
-				<Collapsible>
+				<Collapsible open={advancedOpen} onOpenChange={onAdvancedOpenChange}>
 					<CollapsibleTrigger asChild>
 						<Button type="button" variant="ghost" className="group -ml-2 self-start">
 							Advanced
