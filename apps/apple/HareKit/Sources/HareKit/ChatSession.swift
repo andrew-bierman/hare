@@ -966,13 +966,13 @@ public final class ChatSession {
 		return try decode([UIMessage].self, from: value)
 	}
 
-	nonisolated static func decode<T: Decodable>(_ type: T.Type, from value: JSONValue) throws -> T {
+	nonisolated static func decode<T: Decodable & Sendable>(_ type: T.Type, from value: JSONValue) throws -> T {
 		let data = try sharedEncoder.withLock { try $0.encode(value) }
 		return try sharedDecoder.withLock { try $0.decode(type, from: data) }
 	}
 
 	/// Encodes an RPC argument into the `JSONValue` shape `call` sends.
-	private nonisolated static func jsonArgument<T: Encodable>(_ value: T) throws -> JSONValue {
+	private nonisolated static func jsonArgument<T: Encodable & Sendable>(_ value: T) throws -> JSONValue {
 		let data = try sharedEncoder.withLock { try $0.encode(value) }
 		return try sharedDecoder.withLock { try $0.decode(JSONValue.self, from: data) }
 	}

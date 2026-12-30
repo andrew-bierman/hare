@@ -123,20 +123,20 @@ public struct OAuthFlow: Sendable {
 	/// Verifies a native Apple identity token with hare-web and starts a browser session for the
 	/// `hare-apple` OAuth client. The nonce is the raw value; the Apple request hashed it.
 	public func appleSignInRequest(_ credential: AppleSignInCredential) throws -> URLRequest {
-		struct AppleUserName: Encodable {
+		struct AppleUserName: Encodable, Sendable {
 			let firstName: String?
 			let lastName: String?
 		}
-		struct AppleUser: Encodable {
+		struct AppleUser: Encodable, Sendable {
 			let name: AppleUserName?
 			let email: String?
 		}
-		struct IdToken: Encodable {
+		struct IdToken: Encodable, Sendable {
 			let token: String
 			let nonce: String?
 			let user: AppleUser?
 		}
-		struct Body: Encodable {
+		struct Body: Encodable, Sendable {
 			let provider: String
 			let idToken: IdToken
 		}
@@ -240,7 +240,7 @@ public struct OAuthFlow: Sendable {
 
 	/// Parses a token response body.
 	public static func tokens(from data: Data, now: Date = .now) throws -> TokenSet {
-		struct Body: Decodable {
+		struct Body: Decodable, Sendable {
 			let access_token: String
 			let refresh_token: String?
 			let expires_in: Double?
