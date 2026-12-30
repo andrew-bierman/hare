@@ -60,17 +60,60 @@ enum AttachmentPlatformHelper {
 		return (filename, "image/jpeg", mutable as Data)
 	}
 
-	/// Decodes a downscaled, EXIF-oriented `CGImage` off the main thread via ImageIO so staging or
-	/// scrolling multi-megapixel photos never stalls keystrokes or scroll frame pacing.
-	nonisolated static func thumbnailCGImage(from data: Data, maxPixelSize: Int) -> CGImage? {
-		guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+	/// Decodes a downscaled, EXIF-oriented `CGImage` and reads oriented pixel dimensions in a single
+	/// off-main-thread ImageIO pass so multi-megapixel photos never stall keystrokes or scroll pacing.
+	nonisolated static func thumbnailAndDimensions(
+		from data: Data, maxPixelSize: Int
+	) -> (cgImage: CGImage?, width: Int?, height: Int?) {
+		guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+			return (nil, nil, nil)
+		}
+		var pixelWidth: Int?
+		var pixelHeight: Int?
+		if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+			let rawW = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+			let rawH = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+			rawW > 0, rawH > 0
+		{
+			let orientation = (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+			if (5...8).contains(orientation) {
+				pixelWidth = rawH
+				pixelHeight = rawW
+			} else {
+				pixelWidth = rawW
+				pixelHeight = rawH
+			}
+		}
 		let options: [CFString: Any] = [
 			kCGImageSourceCreateThumbnailFromImageAlways: true,
 			kCGImageSourceCreateThumbnailWithTransform: true,
 			kCGImageSourceShouldCacheImmediately: true,
 			kCGImageSourceThumbnailMaxPixelSize: max(1, maxPixelSize),
 		]
-		return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+		let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+		return (cgImage, pixelWidth, pixelHeight)
+	}
+
+	/// Decodes a downscaled, EXIF-oriented `CGImage` off the main thread via ImageIO.
+	nonisolated static func thumbnailCGImage(from data: Data, maxPixelSize: Int) -> CGImage? {
+		thumbnailAndDimensions(from: data, maxPixelSize: maxPixelSize).cgImage
+	}
+
+	/// Copies decoded image data onto the system clipboard.
+	@MainActor
+	static func copyImageToClipboard(data: Data) -> Bool {
+		#if canImport(UIKit) && !os(watchOS) && !os(tvOS)
+			guard let uiImage = UIImage(data: data) else { return false }
+			UIPasteboard.general.image = uiImage
+			return true
+		#elseif canImport(AppKit)
+			guard let nsImage = NSImage(data: data) else { return false }
+			let pasteboard = NSPasteboard.general
+			pasteboard.clearContents()
+			return pasteboard.writeObjects([nsImage])
+		#else
+			return false
+		#endif
 	}
 
 	static func swiftUIImage(from data: Data) -> Image? {
@@ -119,12 +162,19 @@ enum AttachmentPlatformHelper {
 	}
 }
 
-/// Bounded `@MainActor` cache of decoded SwiftUI attachment thumbnails keyed by pending UUID or remote URL.
+/// Bounded `@MainActor` cache of decoded SwiftUI attachment thumbnails and metadata keyed by pending UUID or remote URL.
 @MainActor
 private enum AttachmentImageCache {
-	private final class ImageBox: NSObject {
+	struct Entry {
 		let image: Image
-		init(_ image: Image) { self.image = image }
+		let pixelWidth: Int?
+		let pixelHeight: Int?
+		let byteCount: Int?
+	}
+
+	private final class ImageBox: NSObject {
+		let entry: Entry
+		init(_ entry: Entry) { self.entry = entry }
 	}
 
 	private static let cache: NSCache<NSString, ImageBox> = {
@@ -133,12 +183,23 @@ private enum AttachmentImageCache {
 		return cache
 	}()
 
-	static func image(forKey key: String) -> Image? {
-		cache.object(forKey: key as NSString)?.image
+	static func entry(forKey key: String) -> Entry? {
+		cache.object(forKey: key as NSString)?.entry
 	}
 
-	static func insert(_ image: Image, forKey key: String) {
-		cache.setObject(ImageBox(image), forKey: key as NSString)
+	static func image(forKey key: String) -> Image? {
+		entry(forKey: key)?.image
+	}
+
+	static func insert(
+		_ image: Image,
+		pixelWidth: Int? = nil,
+		pixelHeight: Int? = nil,
+		byteCount: Int? = nil,
+		forKey key: String
+	) {
+		let entry = Entry(image: image, pixelWidth: pixelWidth, pixelHeight: pixelHeight, byteCount: byteCount)
+		cache.setObject(ImageBox(entry), forKey: key as NSString)
 	}
 
 	static func pendingThumbnail(for item: PendingAttachment) -> Image? {
@@ -153,7 +214,7 @@ private enum AttachmentImageCache {
 			built = AttachmentPlatformHelper.swiftUIImage(from: item.data)
 		}
 		if let built {
-			insert(built, forKey: key)
+			insert(built, byteCount: item.size, forKey: key)
 		}
 		return built
 	}
@@ -236,7 +297,11 @@ struct AttachmentPillView: View, Equatable {
 	@Environment(AppModel.self) private var model
 	@State private var imageData: Data?
 	@State private var previewImage: Image?
+	@State private var pixelWidth: Int?
+	@State private var pixelHeight: Int?
+	@State private var byteCount: Int?
 	@State private var imageLoadFailed = false
+	@State private var reloadToken = 0
 	@State private var isOpening = false
 	@State private var previewURL: URL?
 	@State private var openError: String?
@@ -280,10 +345,14 @@ struct AttachmentPillView: View, Equatable {
 		} message: {
 			Text(openError ?? "")
 		}
-		.task(id: url) {
+		.hareSensoryFeedback(.error, trigger: openError != nil)
+		.task(id: "\(url)#\(reloadToken)") {
 			guard isImage else { return }
-			if let cached = AttachmentImageCache.image(forKey: url) {
-				previewImage = cached
+			if reloadToken == 0, let cached = AttachmentImageCache.entry(forKey: url) {
+				previewImage = cached.image
+				pixelWidth = cached.pixelWidth
+				pixelHeight = cached.pixelHeight
+				byteCount = cached.byteCount
 				imageLoadFailed = false
 				return
 			}
@@ -292,17 +361,32 @@ struct AttachmentPillView: View, Equatable {
 				let (data, _) = try await model.downloadAttachment(urlString: url)
 				guard !Task.isCancelled else { return }
 				imageData = data
-				let cgImage = await Task.detached(priority: .userInitiated) {
-					AttachmentPlatformHelper.thumbnailCGImage(from: data, maxPixelSize: 560)
+				byteCount = data.count
+				let decoded = await Task.detached(priority: .userInitiated) {
+					AttachmentPlatformHelper.thumbnailAndDimensions(from: data, maxPixelSize: 560)
 				}.value
 				guard !Task.isCancelled else { return }
-				if let cgImage {
+				pixelWidth = decoded.width
+				pixelHeight = decoded.height
+				if let cgImage = decoded.cgImage {
 					let rendered = Image(decorative: cgImage, scale: 1.0)
-					AttachmentImageCache.insert(rendered, forKey: url)
+					AttachmentImageCache.insert(
+						rendered,
+						pixelWidth: decoded.width,
+						pixelHeight: decoded.height,
+						byteCount: data.count,
+						forKey: url
+					)
 					previewImage = rendered
 					imageLoadFailed = false
 				} else if let fallback = AttachmentPlatformHelper.swiftUIImage(from: data) {
-					AttachmentImageCache.insert(fallback, forKey: url)
+					AttachmentImageCache.insert(
+						fallback,
+						pixelWidth: decoded.width,
+						pixelHeight: decoded.height,
+						byteCount: data.count,
+						forKey: url
+					)
 					previewImage = fallback
 					imageLoadFailed = false
 				} else {
@@ -317,55 +401,54 @@ struct AttachmentPillView: View, Equatable {
 	}
 
 	private var imageCard: some View {
-		Button {
-			Task { await openInQuickLook() }
-		} label: {
-			VStack(alignment: .leading, spacing: 0) {
-				if let preview = previewImage ?? AttachmentImageCache.image(forKey: url) {
-					preview
-						.resizable()
-						.scaledToFit()
-						.frame(maxWidth: 260, maxHeight: 200)
-						.clipped()
-				} else if imageLoadFailed {
-					Label(label, systemImage: "photo")
-						.font(HareTypography.caption)
-						.foregroundStyle(.secondary)
-						.padding(.horizontal, HareSpacing.lg)
-						.padding(.vertical, 28)
-						.frame(minWidth: 160, minHeight: 88)
-				} else {
-					ProgressView()
-						.frame(width: 180, height: 100)
-				}
-
-				HStack(spacing: HareSpacing.xs) {
-					Text(label)
-						.font(HareTypography.caption.weight(.medium))
-						.lineLimit(1)
-					Spacer(minLength: HareSpacing.xs)
-					if isOpening {
-						ProgressView().controlSize(.mini)
-					} else {
-						Image(systemName: "arrow.up.left.and.arrow.down.right")
-							.font(HareTypography.caption2)
-							.foregroundStyle(.secondary)
-							.accessibilityHidden(true)
-					}
-				}
-				.padding(.horizontal, HareSpacing.sm)
-				.padding(.vertical, HareSpacing.xs)
-				.background(.background.secondary)
+		let cached = AttachmentImageCache.entry(forKey: url)
+		let resolvedPreview = previewImage ?? cached?.image
+		let resolvedWidth = pixelWidth ?? cached?.pixelWidth
+		let resolvedHeight = pixelHeight ?? cached?.pixelHeight
+		let resolvedBytes = byteCount ?? cached?.byteCount
+		let previewState: HareImagePreviewState =
+			if resolvedPreview != nil {
+				.ready
+			} else if imageLoadFailed {
+				.failed(message: "Could not load image")
+			} else {
+				.loading(message: "Loading image…")
 			}
-			.clipShape(RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous))
-			.overlay(
-				RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
-					.strokeBorder(HareColors.separator.opacity(0.4))
-			)
+		let metadata = HareImagePreviewMetadata(
+			fileName: label,
+			mediaType: mediaType,
+			pixelWidth: resolvedWidth,
+			pixelHeight: resolvedHeight,
+			byteCount: resolvedBytes
+		)
+
+		return HareAIImagePreview(
+			state: previewState,
+			metadata: metadata,
+			onCopy: {
+				Task { await copyImage() }
+			},
+			onExpand: {
+				Task { await openInQuickLook() }
+			},
+			onRetry: {
+				imageData = nil
+				previewImage = nil
+				imageLoadFailed = false
+				reloadToken += 1
+			}
+		) {
+			if let preview = resolvedPreview {
+				preview
+					.resizable()
+					.scaledToFit()
+					.contentShape(Rectangle())
+					.onTapGesture {
+						Task { await openInQuickLook() }
+					}
+			}
 		}
-		.buttonStyle(.plain)
-		.accessibilityLabel("\(label), image")
-		.accessibilityHint("Opens image attachment in Quick Look")
+		.frame(maxWidth: 280)
 	}
 
 	private var fileCard: some View {
@@ -413,6 +496,24 @@ struct AttachmentPillView: View, Equatable {
 		.disabled(isOpening)
 		.accessibilityLabel("\(label), \(mediaType)")
 		.accessibilityHint("Opens attachment in Quick Look")
+	}
+
+	private func copyImage() async {
+		do {
+			let data: Data
+			if let imageData {
+				data = imageData
+			} else {
+				let downloaded = try await model.downloadAttachment(urlString: url)
+				data = downloaded.data
+				imageData = data
+			}
+			if !AttachmentPlatformHelper.copyImageToClipboard(data: data) {
+				openError = "Could not copy image to clipboard."
+			}
+		} catch {
+			openError = error.localizedDescription
+		}
 	}
 
 	private func openInQuickLook() async {
