@@ -1,10 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BellIcon, BellOffIcon } from 'lucide-react'
-import { useState, useSyncExternalStore } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
+import { summarizePushDevices } from '@/lib/ops-triage-ux'
 import {
 	getBrowserPushEndpoint,
 	getPushStatus,
@@ -23,9 +26,23 @@ function useBrowserPushSupported(): boolean {
 	return useSyncExternalStore(noopSubscribe, isBrowserPushSupported, () => false)
 }
 
+function getBrowserNotificationPermission(): NotificationPermission | 'unsupported' {
+	if (typeof Notification === 'undefined') return 'unsupported'
+	return Notification.permission
+}
+
+function useBrowserNotificationPermission(): NotificationPermission | 'unsupported' {
+	return useSyncExternalStore(
+		noopSubscribe,
+		getBrowserNotificationPermission,
+		() => 'unsupported' as const,
+	)
+}
+
 export function PushNotificationsCard() {
 	const queryClient = useQueryClient()
 	const pushSupported = useBrowserPushSupported()
+	const browserPermission = useBrowserNotificationPermission()
 	const [busy, setBusy] = useState(false)
 	const status = useQuery({ queryKey: pushQueryKey, queryFn: getPushStatus })
 	const publicKey = status.data?.publicKey ?? null
@@ -35,11 +52,20 @@ export function PushNotificationsCard() {
 		enabled: Boolean(publicKey),
 	})
 
+	const subscriptions = useMemo(
+		() => status.data?.subscriptions ?? [],
+		[status.data?.subscriptions],
+	)
+	const deviceSummary = useMemo(
+		() => summarizePushDevices(subscriptions, browserEndpoint.data),
+		[subscriptions, browserEndpoint.data],
+	)
 	const subscription = browserEndpoint.data
-		? status.data?.subscriptions.find((s) => s.endpoint === browserEndpoint.data)
+		? subscriptions.find((s) => s.endpoint === browserEndpoint.data)
 		: undefined
 	const enabled = subscription?.enabled ?? false
 	const preview = subscription?.preview ?? false
+	const permissionDenied = pushSupported && browserPermission === 'denied'
 
 	const invalidatePush = async () => {
 		await Promise.all([
@@ -95,12 +121,29 @@ export function PushNotificationsCard() {
 
 	return (
 		<Card>
-			<CardHeader>
-				<CardTitle>Push notifications</CardTitle>
-				<CardDescription>
-					Get notified when an agent finishes a background turn while no tab is connected.
-					Notifications never include message content unless you turn on previews.
-				</CardDescription>
+			<CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+				<div className="space-y-1">
+					<CardTitle>Push notifications</CardTitle>
+					<CardDescription>
+						Get notified when an agent finishes a background turn while no tab is connected.
+						Notifications never include message content unless you turn on previews.
+					</CardDescription>
+				</div>
+				<div className="flex flex-wrap items-center gap-1.5 text-xs">
+					{subscription ? (
+						<Badge variant={enabled ? 'secondary' : 'outline'}>
+							{enabled ? 'Active on this device' : 'Paused on this device'}
+						</Badge>
+					) : permissionDenied ? (
+						<Badge variant="destructive">Blocked in browser</Badge>
+					) : null}
+					{deviceSummary.totalDevices > 0 && (
+						<Badge variant="outline" className="tabular-nums">
+							{deviceSummary.activeDevices}/{deviceSummary.totalDevices}{' '}
+							{deviceSummary.totalDevices === 1 ? 'device' : 'devices'}
+						</Badge>
+					)}
+				</div>
 			</CardHeader>
 			<CardContent className="flex flex-col gap-4">
 				{!pushSupported ? (
@@ -108,15 +151,33 @@ export function PushNotificationsCard() {
 						Push notifications are not supported in this browser.
 					</p>
 				) : !subscription ? (
-					<div>
-						<Button
-							disabled={busy}
-							onClick={() => {
-								void enable()
-							}}
-						>
-							<BellIcon /> Enable push notifications
-						</Button>
+					<div className="space-y-3">
+						{permissionDenied && (
+							<Alert variant="destructive">
+								<BellOffIcon />
+								<AlertTitle>Notifications are blocked in your browser</AlertTitle>
+								<AlertDescription>
+									Allow notifications for this site in your browser settings, then try enabling
+									again.
+								</AlertDescription>
+							</Alert>
+						)}
+						<div className="space-y-2">
+							<Button
+								disabled={busy}
+								onClick={() => {
+									void enable()
+								}}
+							>
+								<BellIcon /> Enable push notifications
+							</Button>
+							{deviceSummary.otherDevices > 0 && (
+								<p className="text-xs text-muted-foreground">
+									Already registered on {deviceSummary.otherDevices} other{' '}
+									{deviceSummary.otherDevices === 1 ? 'device' : 'devices'}.
+								</p>
+							)}
+						</div>
 					</div>
 				) : (
 					<>
@@ -142,7 +203,7 @@ export function PushNotificationsCard() {
 								aria-label="Include message previews in notifications"
 							/>
 						</div>
-						<div>
+						<div className="flex flex-wrap items-center justify-between gap-2">
 							<Button
 								variant="outline"
 								disabled={busy || togglePreference.isPending}
@@ -152,6 +213,12 @@ export function PushNotificationsCard() {
 							>
 								<BellOffIcon /> Remove this device
 							</Button>
+							{deviceSummary.otherDevices > 0 && (
+								<span className="text-xs text-muted-foreground">
+									+{deviceSummary.otherDevices} other{' '}
+									{deviceSummary.otherDevices === 1 ? 'device' : 'devices'} registered
+								</span>
+							)}
 						</div>
 					</>
 				)}
