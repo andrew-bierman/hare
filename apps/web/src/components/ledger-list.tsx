@@ -1,6 +1,7 @@
 // The usage ledger on a phone: one row per entry with the amount beside what it paid for. The full table is
 // nine columns wide, which hides the amount off-screen.
 import { formatMicroUsd, microUsdToUsd } from '@hare/kit/browser'
+import { memo } from 'react'
 import { LocalDateTime } from '@/components/local-time'
 import { Item, ItemContent, ItemGroup } from '@/components/ui/item'
 import { credentialLabel, ledgerEntryLabel } from '@/lib/ledger-labels'
@@ -42,37 +43,60 @@ export function Money({ microUsd }: { microUsd: number | null }) {
 	)
 }
 
-export function LedgerList({ rows, mode }: { rows: LedgerRow[]; mode: string | undefined }) {
+const LedgerRowItem = memo(function LedgerRowItem({
+	row,
+	mode,
+}: {
+	row: LedgerRow
+	mode: string | undefined
+}) {
+	const credential = credentialLabel({ credential: row.credential, mode })
+	const isPositiveGrant = row.kind === 'grant' && row.microUsd > 0
+	return (
+		<Item variant="outline" size="sm">
+			<ItemContent className="min-w-0">
+				<div className="flex items-baseline justify-between gap-2 text-sm font-medium">
+					<span className="min-w-0 truncate">{ledgerEntryLabel(row)}</span>
+					<span
+						className={
+							isPositiveGrant
+								? 'shrink-0 text-emerald-600 tabular-nums dark:text-emerald-400'
+								: 'shrink-0 tabular-nums'
+						}
+					>
+						<Money microUsd={row.microUsd} />
+					</span>
+				</div>
+				<div className="flex flex-col gap-0.5 break-words text-xs text-muted-foreground">
+					<span>
+						<LocalDateTime value={row.at} />
+						{row.agentName ? ` · ${row.agentName}` : null}
+					</span>
+					{row.model ? (
+						<span className="break-all font-mono">
+							{row.model}
+							{row.fallback ? ' (fallback)' : null}
+						</span>
+					) : null}
+					{credential ? <span>Paid with {credential}</span> : null}
+				</div>
+			</ItemContent>
+		</Item>
+	)
+})
+
+export const LedgerList = memo(function LedgerList({
+	rows,
+	mode,
+}: {
+	rows: LedgerRow[]
+	mode: string | undefined
+}) {
 	return (
 		<ItemGroup className="gap-2">
-			{rows.map((row) => {
-				const credential = credentialLabel({ credential: row.credential, mode })
-				return (
-					<Item key={row.id} variant="outline" size="sm">
-						<ItemContent className="min-w-0">
-							<div className="flex items-baseline justify-between gap-2 text-sm font-medium">
-								<span className="min-w-0 truncate">{ledgerEntryLabel(row)}</span>
-								<span className="shrink-0 tabular-nums">
-									<Money microUsd={row.microUsd} />
-								</span>
-							</div>
-							<div className="flex flex-col gap-0.5 break-words text-xs text-muted-foreground">
-								<span>
-									<LocalDateTime value={row.at} />
-									{row.agentName ? ` · ${row.agentName}` : null}
-								</span>
-								{row.model ? (
-									<span className="break-all font-mono">
-										{row.model}
-										{row.fallback ? ' (fallback)' : null}
-									</span>
-								) : null}
-								{credential ? <span>Paid with {credential}</span> : null}
-							</div>
-						</ItemContent>
-					</Item>
-				)
-			})}
+			{rows.map((row) => (
+				<LedgerRowItem key={row.id} row={row} mode={mode} />
+			))}
 		</ItemGroup>
 	)
-}
+})
