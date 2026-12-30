@@ -48,7 +48,10 @@ export function PostTurnErrorsView({
 
 	return (
 		<div className="mx-auto w-full max-w-3xl px-4 pb-2">
-			<Alert variant="destructive">
+			<Alert
+				variant="destructive"
+				className="has-data-[slot=alert-action]:pr-28 sm:has-data-[slot=alert-action]:pr-40"
+			>
 				<AlertTriangleIcon />
 				<AlertTitle className="flex flex-wrap items-center gap-2">
 					<span>Background task failed</span>
@@ -111,7 +114,7 @@ export function PostTurnErrorsView({
 						type="button"
 						size="xs"
 						variant="ghost"
-						aria-label="Copy background error details"
+						aria-label="Copy background error"
 						onClick={onCopy}
 					>
 						{copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}

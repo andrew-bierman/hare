@@ -37,7 +37,7 @@ describe('PostTurnErrorsView and error report formatting', () => {
 		)
 		expect(collapsed).toContain('Token limit reached')
 		expect(collapsed).toContain('+1 more')
-		expect(collapsed).toContain('Copy background error details')
+		expect(collapsed).toContain('aria-label="Copy background error"')
 		expect(collapsed).not.toContain('410 subscription expired')
 
 		const expanded = renderToStaticMarkup(
@@ -83,7 +83,7 @@ describe('ChatErrorAlert and formatChatErrorDetails', () => {
 			}),
 		)
 		expect(html).toContain('Atlas could not answer')
-		expect(html).toContain('Copy error details')
+		expect(html).toContain('aria-label="Copy error"')
 		expect(html).toContain('Retry')
 	})
 })

@@ -150,31 +150,34 @@ export function PushNotificationsCard() {
 					<p className="text-sm text-muted-foreground">
 						Push notifications are not supported in this browser.
 					</p>
-				) : permissionDenied && !subscription ? (
-					<Alert variant="destructive">
-						<BellOffIcon />
-						<AlertTitle>Notifications are blocked in your browser</AlertTitle>
-						<AlertDescription>
-							Allow notifications for this site in your browser settings, then reload this page to
-							enable push notifications on this device.
-						</AlertDescription>
-					</Alert>
 				) : !subscription ? (
-					<div className="space-y-2">
-						<Button
-							disabled={busy}
-							onClick={() => {
-								void enable()
-							}}
-						>
-							<BellIcon /> Enable push notifications
-						</Button>
-						{deviceSummary.otherDevices > 0 && (
-							<p className="text-xs text-muted-foreground">
-								Already registered on {deviceSummary.otherDevices} other{' '}
-								{deviceSummary.otherDevices === 1 ? 'device' : 'devices'}.
-							</p>
+					<div className="space-y-3">
+						{permissionDenied && (
+							<Alert variant="destructive">
+								<BellOffIcon />
+								<AlertTitle>Notifications are blocked in your browser</AlertTitle>
+								<AlertDescription>
+									Allow notifications for this site in your browser settings, then try enabling
+									again.
+								</AlertDescription>
+							</Alert>
 						)}
+						<div className="space-y-2">
+							<Button
+								disabled={busy}
+								onClick={() => {
+									void enable()
+								}}
+							>
+								<BellIcon /> Enable push notifications
+							</Button>
+							{deviceSummary.otherDevices > 0 && (
+								<p className="text-xs text-muted-foreground">
+									Already registered on {deviceSummary.otherDevices} other{' '}
+									{deviceSummary.otherDevices === 1 ? 'device' : 'devices'}.
+								</p>
+							)}
+						</div>
 					</div>
 				) : (
 					<>

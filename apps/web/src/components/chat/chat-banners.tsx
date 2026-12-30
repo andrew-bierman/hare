@@ -61,7 +61,10 @@ export const ChatErrorAlert = memo(function ChatErrorAlert({
 		})
 	}
 	return (
-		<Alert variant="destructive">
+		<Alert
+			variant="destructive"
+			className="has-data-[slot=alert-action]:pr-24 sm:has-data-[slot=alert-action]:pr-36"
+		>
 			<TriangleAlertIcon />
 			<AlertTitle>{agentName} could not answer</AlertTitle>
 			<AlertDescription>
@@ -84,7 +87,7 @@ export const ChatErrorAlert = memo(function ChatErrorAlert({
 					type="button"
 					size="xs"
 					variant="ghost"
-					aria-label="Copy error details"
+					aria-label="Copy error"
 					onClick={handleCopy}
 				>
 					{copied === true ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
