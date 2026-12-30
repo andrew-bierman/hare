@@ -10,12 +10,7 @@ import {
 } from '@/components/ui/dialog'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import {
-	evaluateCapsMarkupPreview,
-	evaluateGrantPreview,
-	GRANT_AMOUNT_PRESETS,
-	MARKUP_BPS_PRESETS,
-} from '@/lib/admin-dialogs-ux'
+import { evaluateCapsMarkupPreview, evaluateGrantPreview } from '@/lib/admin-dialogs-ux'
 import type { AdminOrg } from './admin-types'
 
 export const GrantCreditsDialog = memo(function GrantCreditsDialog({
@@ -41,7 +36,6 @@ export const GrantCreditsDialog = memo(function GrantCreditsDialog({
 			}),
 		[amount, target?.org.balanceMicroUsd],
 	)
-	const trimmedAmount = amount.trim()
 	const canSubmit = !pending && preview.error === null && preview.deltaMicroUsd !== null
 
 	return (
@@ -62,28 +56,6 @@ export const GrantCreditsDialog = memo(function GrantCreditsDialog({
 				>
 					<Field data-invalid={Boolean(preview.error)}>
 						<FieldLabel htmlFor="grant-amount">Amount (USD)</FieldLabel>
-						<div
-							className="flex flex-wrap items-center gap-1.5"
-							role="group"
-							aria-label="Quick grant amounts"
-						>
-							{GRANT_AMOUNT_PRESETS.map((preset) => {
-								const active = trimmedAmount === preset
-								return (
-									<Button
-										key={preset}
-										type="button"
-										size="xs"
-										variant={active ? 'secondary' : 'outline'}
-										aria-pressed={active}
-										disabled={pending}
-										onClick={() => onAmountChange(preset)}
-									>
-										${preset.replace(/\.00$/, '')}
-									</Button>
-								)
-							})}
-						</div>
 						<Input
 							id="grant-amount"
 							inputMode="decimal"
@@ -142,7 +114,6 @@ export const CapsMarkupDialog = memo(function CapsMarkupDialog({
 		() => evaluateCapsMarkupPreview({ rawCapUsd: capUsd, rawMarkupBps: markupBps }),
 		[capUsd, markupBps],
 	)
-	const trimmedBps = markupBps.trim()
 	const canSubmit =
 		!pending &&
 		preview.capError === null &&
@@ -183,28 +154,6 @@ export const CapsMarkupDialog = memo(function CapsMarkupDialog({
 					</Field>
 					<Field data-invalid={Boolean(preview.markupError)}>
 						<FieldLabel htmlFor="markup-bps">Markup (basis points)</FieldLabel>
-						<div
-							className="flex flex-wrap items-center gap-1.5"
-							role="group"
-							aria-label="Markup presets"
-						>
-							{MARKUP_BPS_PRESETS.map((preset) => {
-								const active = trimmedBps === preset.bps
-								return (
-									<Button
-										key={preset.bps}
-										type="button"
-										size="xs"
-										variant={active ? 'secondary' : 'outline'}
-										aria-pressed={active}
-										disabled={pending}
-										onClick={() => onMarkupBpsChange(preset.bps)}
-									>
-										{preset.label}
-									</Button>
-								)
-							})}
-						</div>
 						<Input
 							id="markup-bps"
 							inputMode="numeric"

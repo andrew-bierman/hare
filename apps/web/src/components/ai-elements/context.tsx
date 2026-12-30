@@ -1,7 +1,6 @@
 'use client'
 
 import { formatMicroUsd } from '@hare/kit/browser'
-import type { LanguageModelUsage } from 'ai'
 import { type ComponentProps, createContext, memo, useContext, useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
@@ -41,7 +40,6 @@ const TONE_TEXT_CLASS: Record<ContextFillTone, string> = {
 type ContextSchema = {
 	usedTokens: number
 	maxTokens: number
-	usage?: LanguageModelUsage
 	modelLabel?: string
 	costMicroUsd?: number
 	compactAfterTokens?: number | null
@@ -62,15 +60,14 @@ export type ContextProps = ComponentProps<typeof HoverCard> & ContextSchema
 export const Context = ({
 	usedTokens,
 	maxTokens,
-	usage,
 	modelLabel,
 	costMicroUsd,
 	compactAfterTokens,
 	...props
 }: ContextProps) => {
 	const value = useMemo<ContextSchema>(
-		() => ({ usedTokens, maxTokens, usage, modelLabel, costMicroUsd, compactAfterTokens }),
-		[usedTokens, maxTokens, usage, modelLabel, costMicroUsd, compactAfterTokens],
+		() => ({ usedTokens, maxTokens, modelLabel, costMicroUsd, compactAfterTokens }),
+		[usedTokens, maxTokens, modelLabel, costMicroUsd, compactAfterTokens],
 	)
 	return (
 		<ContextContext.Provider value={value}>
@@ -259,16 +256,8 @@ export const ContextModelInfo = memo(function ContextModelInfo({
 	className,
 	...props
 }: ComponentProps<'div'>) {
-	const { modelLabel, compactAfterTokens, usage } = useContextValue()
-	const cacheReadTokens = usage?.inputTokenDetails.cacheReadTokens
-	const reasoningTokens = usage?.outputTokenDetails.reasoningTokens
-	const hasUsageDetails =
-		usage !== undefined &&
-		(usage.inputTokens !== undefined ||
-			usage.outputTokens !== undefined ||
-			(cacheReadTokens ?? 0) > 0 ||
-			(reasoningTokens ?? 0) > 0)
-	if (!modelLabel && !compactAfterTokens && !hasUsageDetails) return null
+	const { modelLabel, compactAfterTokens } = useContextValue()
+	if (!modelLabel && !compactAfterTokens) return null
 
 	return (
 		<div className={cn('space-y-1.5', className)} {...props}>
@@ -283,38 +272,6 @@ export const ContextModelInfo = memo(function ContextModelInfo({
 					<span className="text-muted-foreground">Auto-compact</span>
 					<span className="font-mono tabular-nums">
 						{COMPACT_FORMATTER.format(compactAfterTokens)}
-					</span>
-				</div>
-			)}
-			{usage?.inputTokens !== undefined && (
-				<div className="flex items-center justify-between gap-3">
-					<span className="text-muted-foreground">Last input</span>
-					<span className="font-mono tabular-nums">
-						{COMPACT_FORMATTER.format(usage.inputTokens)}
-					</span>
-				</div>
-			)}
-			{usage?.outputTokens !== undefined && (
-				<div className="flex items-center justify-between gap-3">
-					<span className="text-muted-foreground">Last output</span>
-					<span className="font-mono tabular-nums">
-						{COMPACT_FORMATTER.format(usage.outputTokens)}
-					</span>
-				</div>
-			)}
-			{cacheReadTokens !== undefined && cacheReadTokens > 0 && (
-				<div className="flex items-center justify-between gap-3">
-					<span className="text-muted-foreground">Cached input</span>
-					<span className="font-mono text-emerald-700 tabular-nums dark:text-emerald-400">
-						{COMPACT_FORMATTER.format(cacheReadTokens)}
-					</span>
-				</div>
-			)}
-			{reasoningTokens !== undefined && reasoningTokens > 0 && (
-				<div className="flex items-center justify-between gap-3">
-					<span className="text-muted-foreground">Reasoning</span>
-					<span className="font-mono tabular-nums">
-						{COMPACT_FORMATTER.format(reasoningTokens)}
 					</span>
 				</div>
 			)}

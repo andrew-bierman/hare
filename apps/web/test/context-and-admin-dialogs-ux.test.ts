@@ -15,7 +15,7 @@ import {
 	parseUsdToMicroUsd,
 } from '../src/lib/admin-dialogs-ux'
 
-describe('Context meter tones, headroom, and usage breakdown', () => {
+describe('Context meter tones and headroom', () => {
 	it('classifies normal, warning, and critical utilization thresholds accurately', () => {
 		expect(contextFillTone(0, 100_000)).toBe('normal')
 		expect(contextFillTone(74_999, 100_000)).toBe('normal')
@@ -24,7 +24,7 @@ describe('Context meter tones, headroom, and usage breakdown', () => {
 		expect(contextFillTone(500, 0)).toBe('normal')
 	})
 
-	it('renders warning/critical tone, remaining tokens, compaction headroom, and usage breakdown', () => {
+	it('renders warning tone, remaining tokens, and compaction headroom', () => {
 		const html = renderToStaticMarkup(
 			createElement(
 				Context,
@@ -33,20 +33,6 @@ describe('Context meter tones, headroom, and usage breakdown', () => {
 					maxTokens: 100_000,
 					modelLabel: 'anthropic/claude-sonnet-4',
 					compactAfterTokens: 90_000,
-					usage: {
-						inputTokens: 12_000,
-						inputTokenDetails: {
-							noCacheTokens: 4_000,
-							cacheReadTokens: 8_000,
-							cacheWriteTokens: 0,
-						},
-						outputTokens: 1_500,
-						outputTokenDetails: {
-							textTokens: 1_000,
-							reasoningTokens: 2_000,
-						},
-						totalTokens: 13_500,
-					},
 				},
 				createElement(ContextTrigger),
 				createElement(ContextContentHeader),
@@ -57,10 +43,6 @@ describe('Context meter tones, headroom, and usage breakdown', () => {
 		expect(html).toContain('80%')
 		expect(html).toContain('20K left')
 		expect(html).toContain('Compacts in 10K')
-		expect(html).toContain('Cached input')
-		expect(html).toContain('8K')
-		expect(html).toContain('Reasoning')
-		expect(html).toContain('2K')
 	})
 })
 
@@ -90,7 +72,7 @@ describe('admin dialogs validation and live previews', () => {
 		).toContain('6 decimal places')
 	})
 
-	it('evaluates caps & markup presets and catches out-of-range basis points', () => {
+	it('evaluates caps & markup and catches out-of-range basis points', () => {
 		expect(evaluateCapsMarkupPreview({ rawCapUsd: '', rawMarkupBps: '10000' })).toEqual({
 			capError: null,
 			markupError: null,

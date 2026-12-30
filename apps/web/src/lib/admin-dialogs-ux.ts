@@ -1,14 +1,5 @@
-// Pure validation, preset, and live preview helpers for Admin Grant Credits and Caps & Markup dialogs.
+// Pure validation and live preview helpers for Admin Grant Credits and Caps & Markup dialogs.
 import { formatMicroUsd } from '@hare/kit/browser'
-
-export const GRANT_AMOUNT_PRESETS = ['5.00', '10.00', '25.00', '100.00'] as const
-
-export const MARKUP_BPS_PRESETS = [
-	{ label: '1.00×', bps: '10000' },
-	{ label: '1.15×', bps: '11500' },
-	{ label: '1.25×', bps: '12500' },
-	{ label: '1.50×', bps: '15000' },
-] as const
 
 const USD_AMOUNT_RE = /^\d+(?:\.\d{1,6})?$/
 const NON_NEG_INT_RE = /^\d+$/
