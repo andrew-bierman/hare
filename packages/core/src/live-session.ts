@@ -81,9 +81,19 @@ export const createLiveSessionOp = defineOperation({
 				organizationId: agents.organizationId,
 				activeVersionId: agents.activeVersionId,
 				voiceEnabled: orgBilling.voiceEnabled,
+				memberRole: member.role,
+				definition: agentVersions.definition,
 			})
 			.from(agents)
 			.leftJoin(orgBilling, eq(orgBilling.organizationId, agents.organizationId))
+			.leftJoin(
+				member,
+				and(
+					eq(member.organizationId, agents.organizationId),
+					eq(member.userId, ctx.principal.user.id),
+				),
+			)
+			.leftJoin(agentVersions, eq(agentVersions.id, agents.activeVersionId))
 			.where(eq(agents.id, input.agentId))
 			.limit(1)
 		if (!row) throw new OperationError('NOT_FOUND', 'No such agent in this organization.')
@@ -96,29 +106,13 @@ export const createLiveSessionOp = defineOperation({
 		const organizationId = row.organizationId
 		assertOrganizationScope(ctx.principal, organizationId)
 
-		const [membership] = await ctx.db
-			.select({ role: member.role })
-			.from(member)
-			.where(
-				and(eq(member.userId, ctx.principal.user.id), eq(member.organizationId, organizationId)),
-			)
-			.limit(1)
-		if (!membership) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		if (!row.memberRole) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
 
 		if (row.voiceEnabled === false) {
 			throw new OperationError('FORBIDDEN', 'Voice is disabled for this organization.')
 		}
 
-		let rawDef: unknown = {}
-		if (row.activeVersionId) {
-			const [ver] = await ctx.db
-				.select({ definition: agentVersions.definition })
-				.from(agentVersions)
-				.where(eq(agentVersions.id, row.activeVersionId))
-				.limit(1)
-			if (ver) rawDef = ver.definition
-		}
-		const def = AgentDefinitionV1.parse(rawDef)
+		const def = AgentDefinitionV1.parse(row.definition ?? {})
 		if (!def.voice.enabled) {
 			throw new OperationError('FORBIDDEN', 'Voice is disabled for this agent.')
 		}

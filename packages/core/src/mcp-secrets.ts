@@ -76,11 +76,13 @@ export const getMcpServerSecretStatusOp = defineOperation({
 	run: async (ctx, input) => {
 		const orgId = ctx.org?.id
 		if (!orgId) throw new OperationError('FORBIDDEN', 'Organization required.')
-		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
-		const status = await getMcpServerSecretStatus(ctx.db, {
-			agentId: input.agentId,
-			serverName: input.serverName,
-		})
+		const [, status] = await Promise.all([
+			requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId }),
+			getMcpServerSecretStatus(ctx.db, {
+				agentId: input.agentId,
+				serverName: input.serverName,
+			}),
+		])
 		return toOutput(status)
 	},
 })
@@ -106,18 +108,22 @@ export const setMcpServerSecretOp = defineOperation({
 				'MCP header secrets are not configured on this deployment (missing MCP_SECRET_KEK or WEBHOOK_KEK).',
 			)
 		}
-		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
-
 		const aad = mcpHeaderSecretAad({
 			organizationId: orgId,
 			agentId: input.agentId,
 			serverName: input.serverName,
 		})
-		const { ciphertext, iv } = await encryptMcpHeaderSecret({
-			kek,
-			plaintext: input.secret,
-			aad,
-		})
+		const [agentResult, encryptedResult] = await Promise.allSettled([
+			requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId }),
+			encryptMcpHeaderSecret({
+				kek,
+				plaintext: input.secret,
+				aad,
+			}),
+		])
+		if (agentResult.status === 'rejected') throw agentResult.reason
+		if (encryptedResult.status === 'rejected') throw encryptedResult.reason
+		const { ciphertext, iv } = encryptedResult.value
 		const now = new Date(ctx.now?.() ?? Date.now())
 		const status = await setMcpServerSecret(ctx.db, {
 			agentId: input.agentId,

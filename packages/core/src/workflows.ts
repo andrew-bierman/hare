@@ -2,6 +2,7 @@
 // Run state lives in the calling member's own agent instance, reached through `ctx.workflows`, so the
 // member always comes from the principal and never from input.
 import { evaluateSpendGate, loadAgentTurn } from '@hare/data'
+import { agents } from '@hare/data/schema'
 import {
 	byokProviderOf,
 	DecideWorkflowApprovalRpc,
@@ -12,6 +13,7 @@ import {
 	WorkflowRunView,
 } from '@hare/definition'
 import { effectiveEventCeilingUsd, estimateToMicroUsd } from '@hare/kit'
+import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { byokProvidersForOrg } from './byok-models'
 import { defineOperation, type OperationContext, OperationError } from './operation'
@@ -52,6 +54,20 @@ async function loadOrgAgent(ctx: OperationContext, agentId: string) {
 	return { agent, owner }
 }
 
+/** Lightweight ownership check for workflow read/control operations that do not need the agent definition or billing state. */
+async function requireWorkflowOrgAgent(ctx: OperationContext, agentId: string) {
+	if (!ctx.org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+	const [agent] = await ctx.db
+		.select({ id: agents.id })
+		.from(agents)
+		.where(and(eq(agents.id, agentId), eq(agents.organizationId, ctx.org.id)))
+		.limit(1)
+	if (!agent) {
+		throw new OperationError('NOT_FOUND', 'Agent not found.')
+	}
+	return { orgId: ctx.org.id, agentId: agent.id, userId: ctx.principal.user.id }
+}
+
 function workflowRunner(ctx: OperationContext) {
 	if (!ctx.workflows) {
 		throw new OperationError('BAD_REQUEST', 'Workflow runner is not configured.')
@@ -80,26 +96,28 @@ export const startWorkflowRunOp = defineOperation({
 			throw new OperationError('NOT_FOUND', `This agent has no workflow named "${input.workflow}".`)
 		}
 
-		// A model on the org's own provider key or gateway is not billed, so the run is not gated on spend.
-		const provider = byokProviderOf(def.model.id)
-		const unbilled =
-			provider !== null &&
-			(await byokProvidersForOrg(ctx.db, owner.orgId)).activeProviders.has(provider)
-		const decision = await evaluateSpendGate(ctx.db, {
-			unbilled,
-			orgId: owner.orgId,
-			agentId: owner.agentId,
-			agentCapMicroUsd: estimateToMicroUsd(def.limits.dailyCapUsd),
-			capMode: def.limits.capMode,
-			eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(def.limits)),
-			origin: 'api',
-			mode: ctx.mode,
-			...(ctx.now ? { now: ctx.now() } : {}),
-		})
 		// As in runAgent: a keyed start may be a retry, which must find its run even once the balance is spent.
-		// Every step is gated again before it spends.
-		if (decision.action === 'refuse' && !input.idempotencyKey) {
-			throw new OperationError(REFUSAL_STATUS[decision.refusal.code], decision.refusal.message)
+		// Every step is gated again before it spends, so skip the spend-gate D1 reads when an idempotency key is set.
+		if (!input.idempotencyKey) {
+			// A model on the org's own provider key or gateway is not billed, so the run is not gated on spend.
+			const provider = byokProviderOf(def.model.id)
+			const unbilled =
+				provider !== null &&
+				(await byokProvidersForOrg(ctx.db, owner.orgId)).activeProviders.has(provider)
+			const decision = await evaluateSpendGate(ctx.db, {
+				unbilled,
+				orgId: owner.orgId,
+				agentId: owner.agentId,
+				agentCapMicroUsd: estimateToMicroUsd(def.limits.dailyCapUsd),
+				capMode: def.limits.capMode,
+				eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(def.limits)),
+				origin: 'api',
+				mode: ctx.mode,
+				...(ctx.now ? { now: ctx.now() } : {}),
+			})
+			if (decision.action === 'refuse') {
+				throw new OperationError(REFUSAL_STATUS[decision.refusal.code], decision.refusal.message)
+			}
 		}
 
 		return workflowRunner(ctx).start({
@@ -120,7 +138,7 @@ export const listWorkflowRunsOp = defineOperation({
 	input: ListWorkflowRunsInput,
 	output: WorkflowRunsOutput,
 	run: async (ctx, input) => {
-		const { owner } = await loadOrgAgent(ctx, input.agentId)
+		const owner = await requireWorkflowOrgAgent(ctx, input.agentId)
 		return { runs: await workflowRunner(ctx).list({ ...owner, limit: input.limit }) }
 	},
 })
@@ -134,7 +152,7 @@ export const getWorkflowRunOp = defineOperation({
 	input: WorkflowRunInput,
 	output: WorkflowRunView,
 	run: async (ctx, input) => {
-		const { owner } = await loadOrgAgent(ctx, input.agentId)
+		const owner = await requireWorkflowOrgAgent(ctx, input.agentId)
 		return workflowRunner(ctx).get({ ...owner, runId: input.runId })
 	},
 })
@@ -148,7 +166,7 @@ export const cancelWorkflowRunOp = defineOperation({
 	input: WorkflowRunInput,
 	output: WorkflowRunView,
 	run: async (ctx, input) => {
-		const { owner } = await loadOrgAgent(ctx, input.agentId)
+		const owner = await requireWorkflowOrgAgent(ctx, input.agentId)
 		return workflowRunner(ctx).cancel({ ...owner, runId: input.runId })
 	},
 })
@@ -165,7 +183,7 @@ export const decideWorkflowApprovalOp = defineOperation({
 	input: DecideWorkflowApprovalInput,
 	output: WorkflowRunView,
 	run: async (ctx, input) => {
-		const { owner } = await loadOrgAgent(ctx, input.agentId)
+		const owner = await requireWorkflowOrgAgent(ctx, input.agentId)
 		return workflowRunner(ctx).decideApproval({
 			...owner,
 			runId: input.runId,

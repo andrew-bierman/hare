@@ -248,4 +248,53 @@ describe('POST /agents/:agentId/live/session', () => {
 		)
 		expect(sdpRes.status).toBe(403)
 	})
+
+	it('loads agent, org billing, membership, and active version in a single joined D1 query', async () => {
+		const { userId, orgId, agentId } = await seed({
+			voiceMode: 'live',
+			liveModel: 'google/gemini-2.5-flash-native-audio-preview-12-2025',
+			provider: 'google',
+		})
+		const queries: string[] = []
+		const wrappedD1 = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === 'prepare') {
+					return (sql: string) => {
+						queries.push(sql)
+						return target.prepare(sql)
+					}
+				}
+				const value = Reflect.get(target, prop, target)
+				return typeof value === 'function' ? value.bind(target) : value
+			},
+		})
+		const api = createApi({
+			db: createDb(wrappedD1),
+			mode: 'hosted',
+			byokKek: KEK,
+			signConnectToken: async ({ agentId: id }) => ({
+				token: 'hare-connect-tok',
+				agent: 'hare-chat',
+				name: id,
+			}),
+			principal: async () => ({
+				user: { id: userId, name: 'L', email: 'l@example.test', image: null },
+				activeOrganizationId: orgId,
+				isPlatformAdmin: async () => false,
+			}),
+		})
+		const res = await api.fetch(
+			new Request(`http://localhost/api/v1/agents/${agentId}/live/session`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({}),
+			}),
+		)
+		expect(res.status).toBe(200)
+		// 1 joined query for agents + org_billing + member + agent_versions, plus 1 for org_provider_keys.
+		expect(queries).toHaveLength(2)
+		expect(queries[0]).toContain('member')
+		expect(queries[0]).toContain('agent_versions')
+		expect(queries[1]).toContain('org_provider_keys')
+	})
 })

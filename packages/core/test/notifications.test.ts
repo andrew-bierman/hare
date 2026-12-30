@@ -169,37 +169,41 @@ describe('notification preferences operations', () => {
 		).resolves.toEqual(DEFAULT_NOTIFICATION_PREFERENCES)
 	})
 
-	it('updateNotificationPreferencesOp merges partial updates with existing preferences', async () => {
+	it('updateNotificationPreferencesOp atomically upserts partial updates in a single D1 query', async () => {
 		const upsertValues: unknown[] = []
-		const onConflictSpy = vi.fn(async () => undefined)
+		const conflictConfigs: unknown[] = []
+		const selectSpy = vi.fn()
 		const db = {
-			select: () => ({
-				from: () => ({
-					where: () => ({
-						limit: async () => [
-							{
-								runCompleted: false,
-								approvalRequired: true,
-								scheduledTaskFailed: false,
-								quietHoursEnabled: true,
-							},
-						],
-					}),
-				}),
-			}),
+			select: selectSpy,
 			insert: () => ({
 				values: (val: unknown) => {
 					upsertValues.push(val)
-					return { onConflictDoUpdate: onConflictSpy }
+					return {
+						onConflictDoUpdate: (config: unknown) => {
+							conflictConfigs.push(config)
+							return {
+								returning: async () => [
+									{
+										runCompleted: true,
+										approvalRequired: true,
+										scheduledTaskFailed: false,
+										quietHoursEnabled: false,
+									},
+								],
+							}
+						},
+					}
 				},
 			}),
 		} as unknown as Db
 
+		const nowMs = 1_700_000_000_000
 		const out = await updateNotificationPreferencesOp.run(
-			{ db, principal: makePrincipal() },
+			{ db, principal: makePrincipal(), now: () => nowMs },
 			{ runCompleted: true, quietHoursEnabled: false },
 		)
 
+		expect(selectSpy).not.toHaveBeenCalled()
 		expect(out).toEqual({
 			runCompleted: true,
 			approvalRequired: true,
@@ -209,10 +213,20 @@ describe('notification preferences operations', () => {
 		expect(upsertValues[0]).toMatchObject({
 			userId: 'user-1',
 			runCompleted: true,
-			approvalRequired: true,
-			scheduledTaskFailed: false,
+			approvalRequired: DEFAULT_NOTIFICATION_PREFERENCES.approvalRequired,
+			scheduledTaskFailed: DEFAULT_NOTIFICATION_PREFERENCES.scheduledTaskFailed,
 			quietHoursEnabled: false,
+			updatedAt: new Date(nowMs),
 		})
-		expect(onConflictSpy).toHaveBeenCalledTimes(1)
+		expect(conflictConfigs[0]).toMatchObject({
+			set: {
+				runCompleted: true,
+				quietHoursEnabled: false,
+				updatedAt: new Date(nowMs),
+			},
+		})
+		const setKeys = Object.keys((conflictConfigs[0] as { set: Record<string, unknown> }).set)
+		expect(setKeys).not.toContain('approvalRequired')
+		expect(setKeys).not.toContain('scheduledTaskFailed')
 	})
 })

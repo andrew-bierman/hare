@@ -242,6 +242,60 @@ describe('startWorkflowRun', () => {
 		expect((await send({ fx, path: '/run-1' })).status).toBe(200)
 		expect((await send({ fx, path: '/run-1/cancel', body: {} })).status).toBe(200)
 	})
+
+	it('avoids agent_versions/org_billing joins for read/control ops and skips spend-gate queries for keyed starts', async () => {
+		const fx = await seed({ balanceMicroUsd: 0 })
+		const queries: string[] = []
+		const wrappedD1 = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === 'prepare') {
+					return (sql: string) => {
+						queries.push(sql)
+						return target.prepare(sql)
+					}
+				}
+				const value = Reflect.get(target, prop, target)
+				return typeof value === 'function' ? value.bind(target) : value
+			},
+		})
+		const runner = makeRunner()
+		const api = createApi({
+			db: createDb(wrappedD1),
+			mode: 'hosted',
+			principal: async () => principalOf(fx.userId),
+			workflows: runner,
+		})
+		const base = `https://hare.test/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/workflow-runs`
+
+		for (const req of [
+			new Request(base),
+			new Request(`${base}/run-1`),
+			new Request(`${base}/run-1/cancel`, { method: 'POST', body: '{}' }),
+			new Request(`${base}/run-1/approvals/review`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ approved: true }),
+			}),
+		]) {
+			queries.length = 0
+			const res = await api.handle(req)
+			expect(res.status).toBe(200)
+			expect(queries.some((sql) => sql.includes('agent_versions'))).toBe(false)
+			expect(queries.some((sql) => sql.includes('org_billing'))).toBe(false)
+		}
+
+		queries.length = 0
+		const startRes = await api.handle(
+			new Request(base, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ workflow: 'digest', idempotencyKey: 'idem-wf-1' }),
+			}),
+		)
+		expect(startRes.status).toBe(200)
+		expect(queries.some((sql) => sql.includes('ledger_entries'))).toBe(false)
+		expect(queries.some((sql) => sql.includes('org_provider_keys'))).toBe(false)
+	})
 })
 
 describe('workflow run inputs and hints', () => {
