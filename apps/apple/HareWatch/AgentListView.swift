@@ -28,6 +28,7 @@ struct AgentListView: View {
 					ForEach(agents) { agent in
 						NavigationLink(value: agent.id) {
 							AgentRow(agent: agent)
+								.equatable()
 						}
 					}
 				} else if loadFailed {
@@ -76,6 +77,9 @@ struct AgentListView: View {
 		.onChange(of: model.errorMessage, initial: true) { _, message in
 			if message != nil { loadFailed = true }
 		}
+		.sensoryFeedback(.selection, trigger: model.selectedOrgID) { old, new in
+			old != nil && new != nil && old != new
+		}
 	}
 
 	private func refresh() async {
@@ -94,8 +98,12 @@ struct AgentListView: View {
 	}
 }
 
-private struct AgentRow: View {
+private struct AgentRow: View, Equatable {
 	let agent: Agent
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.agent == rhs.agent
+	}
 
 	private var isActive: Bool { agent.status == .active }
 
