@@ -17,6 +17,8 @@ import {
 import { getActivityOp } from './activity'
 import {
 	createAgentOp,
+	DuplicateAgentBody,
+	duplicateAgentOp,
 	listAgentsOp,
 	newAgentOptionsOp,
 	SetAgentPausedBody,
@@ -252,6 +254,14 @@ export function createApi(deps: ApiDeps) {
 	const list = opRoute(deps, listAgentsOp, { hasBody: false })
 	const options = opRoute(deps, newAgentOptionsOp, { hasBody: false })
 	const create = opRoute(deps, createAgentOp, { hasBody: true })
+	const duplicate = opRoute(deps, duplicateAgentOp, {
+		hasBody: true,
+		bodySchema: DuplicateAgentBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			agentId: params.agentId,
+		}),
+	})
 	const setPaused = opRoute(deps, setAgentPausedOp, {
 		hasBody: true,
 		bodySchema: SetAgentPausedBody,
@@ -654,6 +664,7 @@ export function createApi(deps: ApiDeps) {
 		.get('/orgs/:orgId/agents', list.handler, list.hook)
 		.get('/orgs/:orgId/agents/options', options.handler, options.hook)
 		.post('/orgs/:orgId/agents', create.handler, create.hook)
+		.post('/orgs/:orgId/agents/:agentId/duplicate', duplicate.handler, duplicate.hook)
 		.put('/orgs/:orgId/agents/:agentId/paused', setPaused.handler, setPaused.hook)
 		.get('/orgs/:orgId/agents/:agentId/settings', agentSettings.handler, agentSettings.hook)
 		.get('/orgs/:orgId/agents/:agentId/definition', agentDefinition.handler, agentDefinition.hook)

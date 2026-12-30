@@ -9,6 +9,7 @@ export {
 export {
 	CreateAgentOutput,
 	createAgentOp,
+	duplicateAgentOp,
 	ensureCatalogFresh,
 	listAgentsIn,
 	listAgentsOp,
