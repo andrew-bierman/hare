@@ -15,7 +15,14 @@ import { Badge } from '@/components/ui/badge'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { cn } from '@/lib/utils'
 
-import { CodeBlock } from './code-block'
+import {
+	CodeBlock,
+	CodeBlockActions,
+	CodeBlockCopyButton,
+	CodeBlockHeader,
+	CodeBlockTitle,
+	CodeBlockWrapButton,
+} from './code-block'
 
 export type ToolProps = ComponentProps<typeof Collapsible>
 
@@ -104,6 +111,20 @@ export const ToolContent = ({ className, ...props }: ToolContentProps) => (
 	/>
 )
 
+function ToolCodeBlock({ code }: { code: string }) {
+	return (
+		<CodeBlock code={code} language="json">
+			<CodeBlockHeader>
+				<CodeBlockTitle className="font-mono">json</CodeBlockTitle>
+				<CodeBlockActions>
+					<CodeBlockWrapButton />
+					<CodeBlockCopyButton />
+				</CodeBlockActions>
+			</CodeBlockHeader>
+		</CodeBlock>
+	)
+}
+
 export type ToolInputProps = ComponentProps<'div'> & {
 	input: ToolPart['input']
 }
@@ -114,7 +135,7 @@ export const ToolInput = ({ className, input, ...props }: ToolInputProps) => (
 			Parameters
 		</h4>
 		<div className="rounded-md bg-muted/50">
-			<CodeBlock code={JSON.stringify(input, null, 2)} language="json" />
+			<ToolCodeBlock code={JSON.stringify(input, null, 2)} />
 		</div>
 	</div>
 )
@@ -132,9 +153,9 @@ export const ToolOutput = ({ className, output, errorText, ...props }: ToolOutpu
 	let Output = <div>{output as ReactNode}</div>
 
 	if (typeof output === 'object' && !isValidElement(output)) {
-		Output = <CodeBlock code={JSON.stringify(output, null, 2)} language="json" />
+		Output = <ToolCodeBlock code={JSON.stringify(output, null, 2)} />
 	} else if (typeof output === 'string') {
-		Output = <CodeBlock code={output} language="json" />
+		Output = <ToolCodeBlock code={output} />
 	}
 
 	return (

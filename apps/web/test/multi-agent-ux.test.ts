@@ -107,10 +107,7 @@ describe('workflow run observability helpers', () => {
 			'run_101',
 		])
 		expect(filterWorkflowRuns(runs, { status: 'active' }).map((r) => r.runId)).toEqual(['run_202'])
-		expect(filterWorkflowRuns(runs, { status: 'failed' }).map((r) => r.runId)).toEqual([
-			'run_303',
-			'run_404',
-		])
+		expect(filterWorkflowRuns(runs, { status: 'failed' }).map((r) => r.runId)).toEqual(['run_303'])
 		expect(
 			filterWorkflowRuns(runs, { status: 'all', query: 'triage' }).map((r) => r.runId),
 		).toEqual(['run_202'])

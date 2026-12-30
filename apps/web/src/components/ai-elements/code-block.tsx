@@ -26,6 +26,7 @@ import {
 	createRawTokens,
 	getCachedTokens,
 	highlightCode,
+	subscribeHighlight,
 	type TokenizedCode,
 } from './code-block-highlight'
 
@@ -282,20 +283,13 @@ export const CodeBlockContent = memo(function CodeBlockContent({
 		tokens: TokenizedCode
 	} | null>(null)
 
-	useEffect(() => {
-		if (getCachedTokens(code, language)) return
-		let cancelled = false
-
-		highlightCode(code, language, (result) => {
-			if (!cancelled) {
+	useEffect(
+		() =>
+			subscribeHighlight(code, language, (result) => {
 				setAsyncState({ code, language, tokens: result })
-			}
-		})
-
-		return () => {
-			cancelled = true
-		}
-	}, [code, language])
+			}),
+		[code, language],
+	)
 
 	const tokenized =
 		asyncState && asyncState.code === code && asyncState.language === language

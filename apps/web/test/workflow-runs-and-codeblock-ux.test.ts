@@ -15,8 +15,10 @@ import {
 	configureCodeBlockHighlightForTests,
 	getCachedTokens,
 	highlightCode,
+	subscribeHighlight,
 	type TokenizedCode,
 } from '../src/components/ai-elements/code-block-highlight'
+import { ToolInput, ToolOutput } from '../src/components/ai-elements/tool'
 import {
 	countWorkflowRunsByStatus,
 	LiveRunDuration,
@@ -58,6 +60,13 @@ describe('CodeBlock highlighting deduplication and UX controls', () => {
 		expect(highlightCalls).toBe(1)
 		expect(received).toHaveLength(2)
 		expect(getCachedTokens('const x = 1', 'typescript')?.bg).toBe('#fff')
+
+		// A component effect that runs after the cache is filled must still receive tokens.
+		const late: TokenizedCode[] = []
+		const unsubscribe = subscribeHighlight('const x = 1', 'typescript', (r) => late.push(r))
+		unsubscribe()
+		expect(late).toHaveLength(1)
+		expect(late[0]?.bg).toBe('#fff')
 	})
 
 	it('renders accessible CodeBlockCopyButton and word-wrap controls in SSR', () => {
@@ -88,6 +97,20 @@ describe('CodeBlock highlighting deduplication and UX controls', () => {
 		expect(html).toContain('data-word-wrap="true"')
 		expect(html).toContain('whitespace-pre-wrap')
 	})
+
+	it('wires word-wrap and copy controls into production tool code blocks', () => {
+		const inputHtml = renderToStaticMarkup(
+			createElement(ToolInput, { input: { query: 'hello world' } }),
+		)
+		expect(inputHtml).toContain('aria-label="Enable word wrap"')
+		expect(inputHtml).toContain('aria-label="Copy code"')
+
+		const outputHtml = renderToStaticMarkup(
+			createElement(ToolOutput, { output: { ok: true }, errorText: undefined }),
+		)
+		expect(outputHtml).toContain('aria-label="Enable word wrap"')
+		expect(outputHtml).toContain('aria-label="Copy code"')
+	})
 })
 
 describe('Workflow run observability status counts and live duration leaf', () => {
@@ -106,7 +129,7 @@ describe('Workflow run observability status counts and live duration leaf', () =
 			all: 7,
 			active: 3,
 			completed: 2,
-			failed: 2,
+			failed: 1,
 		})
 	})
 
@@ -116,7 +139,7 @@ describe('Workflow run observability status counts and live duration leaf', () =
 				statusFilter: 'active',
 				searchQuery: '',
 				showSearch: true,
-				counts: { all: 7, active: 3, completed: 2, failed: 2 },
+				counts: { all: 7, active: 3, completed: 2, failed: 1 },
 				onStatusFilterChange: () => undefined,
 				onSearchQueryChange: () => undefined,
 			}),
@@ -124,7 +147,7 @@ describe('Workflow run observability status counts and live duration leaf', () =
 		expect(html).toContain('All (7)')
 		expect(html).toContain('Active (3)')
 		expect(html).toContain('Completed (2)')
-		expect(html).toContain('Failed (2)')
+		expect(html).toContain('Failed (1)')
 	})
 
 	it('renders static completed duration and active live duration appropriately', () => {
@@ -146,9 +169,8 @@ describe('Workflow run observability status counts and live duration leaf', () =
 				active: true,
 			}),
 		)
-		expect(activeHtml).toContain('data-live-duration="true"')
-		// SSR uses a deterministic snapshot so hydration cannot mismatch.
-		expect(activeHtml).toContain('0ms')
+		// Renders nothing until hydration, like `Elapsed`, so SSR never shows a fake 0ms.
+		expect(activeHtml).toBe('')
 
 		const inactiveWithoutEnd = renderToStaticMarkup(
 			createElement(LiveRunDuration, {

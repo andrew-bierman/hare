@@ -1,7 +1,7 @@
 // Workflow run progress bar, live elapsed duration leaf, and ArtifactPreview-powered step output card.
 import { isRunActive, type WorkflowStepRunView } from '@hare/definition'
 import { CheckIcon, CopyIcon, SearchIcon, XIcon } from 'lucide-react'
-import { memo, useCallback, useMemo, useSyncExternalStore } from 'react'
+import { memo, useMemo, useSyncExternalStore } from 'react'
 import { ArtifactPreview } from '@/components/artifact-preview'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -35,7 +35,7 @@ export function countWorkflowRunsByStatus(
 			active += 1
 		} else if (run.status === 'completed') {
 			completed += 1
-		} else if (run.status === 'failed' || run.status === 'cancelled') {
+		} else if (run.status === 'failed') {
 			failed += 1
 		}
 	}
@@ -48,6 +48,7 @@ export function countWorkflowRunsByStatus(
 }
 
 const noopSubscribe = () => () => undefined
+const getLiveServerSnapshot = (): number | null => null
 
 /**
  * Isolated 1 Hz elapsed duration leaf for active workflow runs & running steps.
@@ -68,18 +69,17 @@ export const LiveRunDuration = memo(function LiveRunDuration({
 	className?: string
 }) {
 	const ticking = active && startedAt !== null && endedAt === null
-	// Deterministic server snapshot (0 elapsed at `startedAt`) avoids hydration mismatches.
-	const getServerSnapshot = useCallback(() => startedAt ?? 0, [startedAt])
+	// Return null until hydrated, matching `Elapsed`, so server markup never shows a fake 0ms.
 	const now = useSyncExternalStore(
 		ticking ? subscribeSecondTicker : noopSubscribe,
 		getSecondTickerSnapshot,
-		getServerSnapshot,
+		getLiveServerSnapshot,
 	)
 
 	const text =
 		endedAt !== null
 			? formatRunDuration(startedAt, endedAt)
-			: ticking
+			: ticking && now !== null && startedAt !== null
 				? formatDuration(Math.max(0, now - startedAt))
 				: null
 

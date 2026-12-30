@@ -162,6 +162,29 @@ export const highlightCode = (
 	return null
 }
 
+/**
+ * Subscribe to highlighted tokens, resolving immediately when the cache already has them.
+ * This closes the render-to-effect race where another mount fills the cache before this effect runs.
+ */
+export const subscribeHighlight = (
+	code: string,
+	language: BundledLanguage,
+	onResult: HighlightListener,
+): (() => void) => {
+	const cached = getCachedTokens(code, language)
+	if (cached) {
+		onResult(cached)
+		return () => undefined
+	}
+	let cancelled = false
+	highlightCode(code, language, (result) => {
+		if (!cancelled) onResult(result)
+	})
+	return () => {
+		cancelled = true
+	}
+}
+
 /** Test-only hook to inject a stub highlighter and clear cached state between tests. */
 export const configureCodeBlockHighlightForTests = (loader?: CodePluginLoader): void => {
 	tokensCache.clear()
