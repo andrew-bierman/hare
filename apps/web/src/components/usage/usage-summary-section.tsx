@@ -93,7 +93,7 @@ function UsageSummaryCards({
 											capProgress.tone === 'critical'
 												? 'font-medium text-destructive'
 												: capProgress.tone === 'warning'
-													? 'font-medium text-amber-600 dark:text-amber-400'
+													? 'font-medium text-amber-700 dark:text-amber-400'
 													: undefined
 										}
 									>

@@ -60,7 +60,7 @@ const LedgerRowItem = memo(function LedgerRowItem({
 					<span
 						className={
 							isPositiveGrant
-								? 'shrink-0 text-emerald-600 tabular-nums dark:text-emerald-400'
+								? 'shrink-0 text-emerald-700 tabular-nums dark:text-emerald-400'
 								: 'shrink-0 tabular-nums'
 						}
 					>
