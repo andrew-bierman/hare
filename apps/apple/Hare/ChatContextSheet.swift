@@ -16,6 +16,7 @@ struct ChatContextSheet: View {
 	@State private var selectedTab: Tab = .memory
 	@State private var isRefreshingApps = false
 	@State private var didPickInitialTab = false
+	@State private var refreshFeedbackCount = 0
 
 	private var appsTabLabel: String {
 		let count = session.mcpServersNeedingActionCount
@@ -36,6 +37,8 @@ struct ChatContextSheet: View {
 			#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
 			#endif
+			.hareSensoryFeedback(.selection, trigger: selectedTab)
+			.hareSensoryFeedback(.impact, trigger: refreshFeedbackCount)
 			.onAppear {
 				guard !didPickInitialTab else { return }
 				didPickInitialTab = true
@@ -58,6 +61,7 @@ struct ChatContextSheet: View {
 						Button("Refresh", systemImage: "arrow.clockwise") {
 							guard !isRefreshingApps else { return }
 							isRefreshingApps = true
+							refreshFeedbackCount += 1
 							Task {
 								defer { isRefreshingApps = false }
 								async let mcp: Void = session.refreshMcpServers()
