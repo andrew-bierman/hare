@@ -2,15 +2,19 @@
 // webhook secret envelope pattern in ./webhooks.ts.
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
+const BASE64_RE = /^[A-Za-z0-9+/]+=*$/
+const BINARY_CHUNK_SIZE = 0x4000
 
 function bytesToBase64(bytes: Uint8Array): string {
 	let binary = ''
-	for (const byte of bytes) binary += String.fromCharCode(byte)
+	for (let i = 0; i < bytes.length; i += BINARY_CHUNK_SIZE) {
+		binary += String.fromCharCode(...bytes.subarray(i, i + BINARY_CHUNK_SIZE))
+	}
 	return btoa(binary)
 }
 
 function base64ToBytes(value: string): Uint8Array<ArrayBuffer> | null {
-	if (!value || !/^[A-Za-z0-9+/]+=*$/.test(value)) return null
+	if (!value || !BASE64_RE.test(value)) return null
 	try {
 		const binary = atob(value)
 		const out = new Uint8Array(binary.length)
@@ -28,7 +32,13 @@ const kekCache = new Map<string, Promise<CryptoKey>>()
 function importKek(kek: string): Promise<CryptoKey> {
 	const trimmed = kek.trim()
 	const cached = kekCache.get(trimmed)
-	if (cached) return cached
+	if (cached) {
+		if (kekCache.size > 1) {
+			kekCache.delete(trimmed)
+			kekCache.set(trimmed, cached)
+		}
+		return cached
+	}
 	const raw = base64ToBytes(trimmed)
 	if (!raw || raw.length !== 32) {
 		return Promise.reject(new Error('MCP_SECRET_KEK must be a base64-encoded 32-byte key.'))

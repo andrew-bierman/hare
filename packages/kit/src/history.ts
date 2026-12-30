@@ -120,9 +120,17 @@ function materializeWindowRows(
 	sessionId: string,
 	rawRows: readonly RawSessionMessageRow[],
 ): Map<string, HistoryRow> {
-	const chunkedIds = rawRows.filter((row) => row.content_chunks > 0).map((row) => row.id)
-	const chunksById = new Map<string, string[]>()
-	if (chunkedIds.length > 0) {
+	let chunkedIds: string[] | undefined
+	for (const row of rawRows) {
+		if (row.content_chunks > 0) {
+			if (!chunkedIds) chunkedIds = []
+			chunkedIds.push(row.id)
+		}
+	}
+
+	let chunksById: Map<string, string[]> | undefined
+	if (chunkedIds) {
+		chunksById = new Map<string, string[]>()
 		const chunkRows = sql<{ id: string; content: string }>`
 			SELECT id, content FROM cf_agents_session_message_chunks
 			WHERE session_id = ${sessionId}
@@ -137,7 +145,7 @@ function materializeWindowRows(
 
 	const rows = new Map<string, HistoryRow>()
 	for (const row of rawRows) {
-		const extra = chunksById.get(row.id)
+		const extra = chunksById?.get(row.id)
 		rows.set(row.id, {
 			id: row.id,
 			parentId: row.parent_id,
