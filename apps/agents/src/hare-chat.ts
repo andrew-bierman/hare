@@ -79,6 +79,10 @@ import {
 	answeringModel,
 	applySessionCompaction,
 	boundSummaryRound,
+	capSummaryPrompt,
+	midTurnSummaryTimeoutMs,
+	planSummaryRound,
+	summarySpeedAfter,
 	attachToolOutputHandleToModelOutput,
 	buildStructuredOutput,
 	chargeMicroUsd,
@@ -415,6 +419,14 @@ interface CompactionControl {
 	rawCompact: ThinkSession['compact']
 	allowed: Set<symbol>
 	background?: Promise<void>
+	/** The one compaction of this session in flight, which every other path joins or waits for. */
+	running?: CompactionRun
+}
+
+interface CompactionRun {
+	result: ReturnType<ThinkSession['compact']>
+	/** Abort for this run's summary call: shorter for one a turn is waiting on. */
+	timeoutMs: number
 }
 
 const LAST_STEP_NOTE =
@@ -545,6 +557,8 @@ export class HareChat extends VoiceThink<Env> {
 	#compactionControls = new WeakMap<ThinkSession, CompactionControl>()
 	/** The turn whose compaction summary failed; no other is tried until the next turn. */
 	#summaryFailedTurn: string | undefined
+	/** Output speed of the last timed compaction summary, which sizes the next round. */
+	#summaryTokensPerSecond: number | undefined
 	/** DO SQLite store for post-turn background failures (`hare_post_turn_errors`). */
 	readonly #postTurnErrors = new HarePostTurnErrorStore({
 		sql: this.sql.bind(this),
@@ -2087,8 +2101,9 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
-	 * Installs one wrapper per session: explicit `compact()` calls (overflow/proactive/background) are let
-	 * through to the compaction function; auto-compaction from an append is deferred instead.
+	 * Installs one wrapper per session: explicit `compact()` calls (Think's overflow layers, in the middle
+	 * of a turn) are let through to the compaction function; auto-compaction from an append is deferred
+	 * instead. One compaction runs per session at a time, so two paths never summarize the same span.
 	 */
 	#compactionControlFor(session: ThinkSession): CompactionControl {
 		const existing = this.#compactionControls.get(session)
@@ -2097,15 +2112,47 @@ export class HareChat extends VoiceThink<Env> {
 		const control: CompactionControl = { rawCompact, allowed: new Set<symbol>() }
 		this.#compactionControls.set(session, control)
 		session.compact = async (leafId?: string | null) => {
-			const token = Symbol('compact')
-			control.allowed.add(token)
+			const settings = (this.#loaded?.def ?? DEFAULTS).session
+			// Nothing streams while a turn waits here, so the wait ends well inside the stall limit.
+			const timeoutMs = this.activeTurn
+				? midTurnSummaryTimeoutMs({
+						summaryTimeoutMs: settings.summaryTimeoutMs,
+						stallTimeoutMs: this.chatStreamStallTimeoutMs,
+					})
+				: settings.summaryTimeoutMs
+			const running = control.running
+			if (!running) return await this.#startCompaction(control, { leafId, timeoutMs })
+			// The compaction in flight covers the same thread; take its result, or go on without one.
+			let timer: ReturnType<typeof setTimeout> | undefined
 			try {
-				return await rawCompact(leafId)
+				return await Promise.race([
+					running.result,
+					new Promise<null>((resolve) => {
+						timer = setTimeout(() => resolve(null), timeoutMs)
+					}),
+				])
 			} finally {
-				control.allowed.delete(token)
+				clearTimeout(timer)
 			}
 		}
 		return control
+	}
+
+	/** Starts the session's one compaction; callers check `control.running` first. */
+	#startCompaction(
+		control: CompactionControl,
+		options: { leafId?: string | null; timeoutMs: number },
+	): CompactionRun['result'] {
+		const token = Symbol('compact')
+		control.allowed.add(token)
+		// Registered before the call, so the compaction function finds its timeout however soon it runs.
+		const run = { timeoutMs: options.timeoutMs } as CompactionRun
+		control.running = run
+		run.result = control.rawCompact(options.leafId).finally(() => {
+			control.allowed.delete(token)
+			if (control.running === run) control.running = undefined
+		})
+		return run.result
 	}
 
 	/**
@@ -2130,12 +2177,26 @@ export class HareChat extends VoiceThink<Env> {
 				// A summary that just failed would stall each later step of the same turn the same way.
 				const turn = this.activeTurn?.requestId
 				if (turn && turn === this.#summaryFailedTurn) return Promise.resolve(null)
-				// Built per compaction, so changed sizes apply to the next one.
+				// Built per compaction, so changed sizes and the summary model's last speed apply to the next one.
 				const settings = (this.#loaded?.def ?? DEFAULTS).session
+				const timeoutMs = control.running?.timeoutMs ?? settings.summaryTimeoutMs
+				const plan = planSummaryRound({
+					summaryRoundTokens: settings.summaryRoundTokens,
+					timeoutMs,
+					...(this.#summaryTokensPerSecond !== undefined && {
+						tokensPerSecond: this.#summaryTokensPerSecond,
+					}),
+				})
 				return createCompactFunction({
-					summarize: (prompt) => this.#summarize(prompt),
+					summarize: (prompt) =>
+						this.#summarize({ prompt, timeoutMs, maxOutputTokens: plan.maxOutputTokens }),
 					keepRecentTokens: settings.keepRecentTokens,
-				})(boundSummaryRound(messages, settings))
+				})(
+					boundSummaryRound(messages, {
+						summaryRoundTokens: plan.roundTokens,
+						keepRecentTokens: settings.keepRecentTokens,
+					}),
+				)
 			},
 			onError: (error) => this.#reportPostTurnFailure('compaction', error),
 		})
@@ -2166,20 +2227,28 @@ export class HareChat extends VoiceThink<Env> {
 		await new Promise<void>((resolve) => setTimeout(resolve, 0))
 		let summarizedTo: string | undefined
 		for (;;) {
-			const token = Symbol('background-compact')
-			control.allowed.add(token)
-			try {
-				const result = await control.rawCompact()
-				if (!result || result.toMessageId === summarizedTo) return
-				summarizedTo = result.toMessageId
-			} finally {
-				control.allowed.delete(token)
+			const running = control.running
+			if (running) {
+				// A turn is compacting the same thread; its failure is reported there.
+				await running.result.catch(() => undefined)
+				continue
 			}
+			const timeoutMs = (this.#loaded?.def ?? DEFAULTS).session.summaryTimeoutMs
+			const result = await this.#startCompaction(control, { timeoutMs })
+			if (!result || result.toMessageId === summarizedTo) return
+			summarizedTo = result.toMessageId
 		}
 	}
 
 	/** Writes a compaction summary with the fallback model and charges it on the `compaction` meter. */
-	async #summarize(prompt: string): Promise<string> {
+	async #summarize(options: {
+		prompt: string
+		timeoutMs: number
+		/** Bounds how long the call can run; the prompt is told, so the summary is written to fit. */
+		maxOutputTokens: number
+	}): Promise<string> {
+		const { timeoutMs, maxOutputTokens } = options
+		const prompt = capSummaryPrompt(options.prompt, maxOutputTokens)
 		const loaded = this.#loaded
 		const fallback = (loaded?.def ?? DEFAULTS).model.fallbackId
 		const tracing = this.#tracingInstance
@@ -2198,9 +2267,8 @@ export class HareChat extends VoiceThink<Env> {
 				)
 			}
 		}
-		const timeoutMs = (loaded?.def ?? DEFAULTS).session.summaryTimeoutMs
 		const started = Date.now()
-		const call = { model: fallback, promptChars: prompt.length, timeoutMs }
+		const call = { model: fallback, promptChars: prompt.length, timeoutMs, maxOutputTokens }
 		const result = await generateText({
 			// Sampling shapes the agent's replies. A summary must not end at a user's stop sequence or output cap.
 			model: this.languageModel({
@@ -2216,6 +2284,7 @@ export class HareChat extends VoiceThink<Env> {
 				requestTimeoutMs: timeoutMs,
 			}),
 			prompt,
+			maxOutputTokens,
 			abortSignal: AbortSignal.timeout(timeoutMs),
 			...(tracing && {
 				telemetry: {
@@ -2228,6 +2297,18 @@ export class HareChat extends VoiceThink<Env> {
 			}),
 		}).catch((error: unknown) => {
 			this.#summaryFailedTurn = this.activeTurn?.requestId
+			// A summary that ran out of time gets a smaller round next; any other failure says nothing of speed.
+			if (
+				error instanceof Error &&
+				(error.name === 'TimeoutError' || error.name === 'AbortError')
+			) {
+				this.#summaryTokensPerSecond = summarySpeedAfter({
+					...(this.#summaryTokensPerSecond !== undefined && {
+						previous: this.#summaryTokensPerSecond,
+					}),
+					outcome: 'failed',
+				})
+			}
 			console.error('Session compaction summary failed', {
 				...call,
 				durationMs: Date.now() - started,
@@ -2235,12 +2316,26 @@ export class HareChat extends VoiceThink<Env> {
 			})
 			throw error
 		})
+		const durationMs = Date.now() - started
+		const outputTokens = result.usage.outputTokens ?? Math.ceil(result.text.length / 4)
+		this.#summaryTokensPerSecond = summarySpeedAfter({
+			...(this.#summaryTokensPerSecond !== undefined && { previous: this.#summaryTokensPerSecond }),
+			outcome: { outputTokens, durationMs },
+		})
 		console.warn('Session compaction summarized', {
 			...call,
-			durationMs: Date.now() - started,
+			durationMs,
 			summaryChars: result.text.length,
+			outputTokens,
+			finishReason: result.finishReason,
 		})
 		await this.#chargeCompaction(fallback, result)
+		if (!result.text.trim() && result.finishReason === 'length') {
+			// An empty summary compacts nothing and says nothing; this one is reported.
+			throw new Error(
+				`Compaction summary used its ${maxOutputTokens} output tokens before writing any text.`,
+			)
+		}
 		return result.text
 	}
 

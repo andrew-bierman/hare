@@ -71,6 +71,76 @@ export function boundSummaryRound(
 	return messages
 }
 
+/** Summary output speed assumed until a summary of this session has been timed. */
+export const ASSUMED_SUMMARY_TOKENS_PER_SECOND = 100
+/** The share of its timeout one summary is sized to take, so a slow call still finishes inside it. */
+const SUMMARY_TIME_SHARE = 0.5
+const MIN_SUMMARY_OUTPUT_TOKENS = 512
+const MIN_SUMMARY_TOKENS_PER_SECOND = 5
+/** `createCompactFunction()` asks for a summary a fifth the size of what it covers. */
+const ROUND_TOKENS_PER_OUTPUT_TOKEN = 5
+/** Fewer output tokens than this time the wait for the first one, not the writing speed. */
+const MIN_TIMED_OUTPUT_TOKENS = 256
+
+/**
+ * Sizes one summary call so it finishes in about half its timeout at the speed the summary model last
+ * wrote at. The summary is rewritten whole each round and a model treats the size the prompt asks for
+ * as a suggestion, so without a cap on its output it grows with the thread until no timeout outlasts
+ * it. `summaryRoundTokens` stays the most a round covers; a slow model gets smaller rounds.
+ */
+export function planSummaryRound(options: {
+	summaryRoundTokens: number
+	timeoutMs: number
+	tokensPerSecond?: number
+}): { roundTokens: number; maxOutputTokens: number } {
+	const rate = options.tokensPerSecond ?? ASSUMED_SUMMARY_TOKENS_PER_SECOND
+	const affordable = Math.floor((rate * options.timeoutMs * SUMMARY_TIME_SHARE) / 1000)
+	const maxOutputTokens = Math.max(
+		MIN_SUMMARY_OUTPUT_TOKENS,
+		Math.min(Math.floor(options.summaryRoundTokens / 4), affordable),
+	)
+	return {
+		roundTokens: Math.min(
+			options.summaryRoundTokens,
+			maxOutputTokens * ROUND_TOKENS_PER_OUTPUT_TOKEN,
+		),
+		maxOutputTokens,
+	}
+}
+
+/**
+ * The summary model's speed after one more call: what a finished call measured, or half the previous
+ * estimate after one that failed or timed out, so the next round is smaller.
+ */
+export function summarySpeedAfter(options: {
+	previous?: number
+	outcome: { outputTokens: number; durationMs: number } | 'failed'
+}): number {
+	const previous = options.previous ?? ASSUMED_SUMMARY_TOKENS_PER_SECOND
+	if (options.outcome === 'failed') return Math.max(MIN_SUMMARY_TOKENS_PER_SECOND, previous / 2)
+	const { outputTokens, durationMs } = options.outcome
+	if (outputTokens < MIN_TIMED_OUTPUT_TOKENS || durationMs <= 0) return previous
+	return Math.max(MIN_SUMMARY_TOKENS_PER_SECOND, (outputTokens * 1000) / durationMs)
+}
+
+/** Tells the summary model its output cap, which the SDK's prompt does not know about. */
+export function capSummaryPrompt(prompt: string, maxOutputTokens: number): string {
+	const limit = Math.floor(maxOutputTokens * 0.8)
+	return `${prompt}\n\nHard limit: ${limit} tokens for the whole summary, including what you keep from a previous one. Condense older details to fit; output past the limit is cut off.`
+}
+
+/**
+ * How long a summary may take in the middle of a turn. Nothing streams while it runs, so it has to end
+ * well inside the stream's stall limit or the watchdog aborts the turn it was meant to save.
+ */
+export function midTurnSummaryTimeoutMs(options: {
+	summaryTimeoutMs: number
+	stallTimeoutMs: number
+}): number {
+	if (options.stallTimeoutMs <= 0) return options.summaryTimeoutMs
+	return Math.min(options.summaryTimeoutMs, Math.floor(options.stallTimeoutMs / 2))
+}
+
 /**
  * Arms the session's native compaction, or disarms every layer when the agent's kill switch is off.
  * `compaction` is the definition's effective settings (`effectiveCompaction`), so what a settings screen
