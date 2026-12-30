@@ -70,6 +70,19 @@ public struct HareAIInlineCitation: View, Equatable {
 		self.onOpen = onOpen
 	}
 
+	/// Convenience initializer accepting pure Swift types so app targets do not need `import AIElementsSwift`.
+	public init(
+		number: Int = 1,
+		title: String,
+		url: URL,
+		snippet: String = "",
+		onOpen: ((URL) -> Void)? = nil
+	) {
+		self.number = number
+		self.source = AICitationSource(title: title, url: url, snippet: snippet)
+		self.onOpen = onOpen
+	}
+
 	nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
 		lhs.number == rhs.number && lhs.source == rhs.source
 	}
@@ -106,6 +119,25 @@ public struct HareAIStreamingIndicator: View, Equatable {
 		detail: String? = nil
 	) {
 		self.phase = phase
+		self.startedAt = startedAt
+		self.finishedAt = finishedAt
+		self.detail = detail
+	}
+
+	/// Convenience initializer mapping Hare activity booleans without requiring `import AIElementsSwift`.
+	public init(
+		isWorking: Bool,
+		isStreaming: Bool,
+		hasActiveTool: Bool = false,
+		startedAt: Date,
+		finishedAt: Date? = nil,
+		detail: String? = nil
+	) {
+		self.phase = hareStreamingPhase(
+			isWorking: isWorking,
+			isStreaming: isStreaming,
+			hasActiveTool: hasActiveTool
+		)
 		self.startedAt = startedAt
 		self.finishedAt = finishedAt
 		self.detail = detail

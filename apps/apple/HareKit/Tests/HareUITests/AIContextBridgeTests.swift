@@ -41,12 +41,24 @@ struct AIContextBridgeTests {
 		let source = AICitationSource(title: "Docs", url: url, snippet: "Reference guide")
 		#expect(HareAIInlineCitation(number: 1, source: source) == HareAIInlineCitation(number: 1, source: source))
 		#expect(HareAIInlineCitation(number: 1, source: source) != HareAIInlineCitation(number: 2, source: source))
+		#expect(
+			HareAIInlineCitation(number: 1, title: "Docs", url: url, snippet: "Reference guide")
+				== HareAIInlineCitation(number: 1, source: source)
+		)
 
 		let started = Date(timeIntervalSince1970: 1_700_000_000)
 		let indicatorA = HareAIStreamingIndicator(phase: .streaming, startedAt: started, detail: "Drafting")
 		let indicatorB = HareAIStreamingIndicator(phase: .streaming, startedAt: started, detail: "Drafting")
 		let indicatorC = HareAIStreamingIndicator(phase: .usingTool, startedAt: started, detail: "Searching")
+		let indicatorFromFlags = HareAIStreamingIndicator(
+			isWorking: true,
+			isStreaming: true,
+			hasActiveTool: false,
+			startedAt: started,
+			detail: "Drafting"
+		)
 		#expect(indicatorA == indicatorB)
+		#expect(indicatorA == indicatorFromFlags)
 		#expect(indicatorA != indicatorC)
 	}
 }

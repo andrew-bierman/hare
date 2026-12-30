@@ -190,7 +190,7 @@ struct RetryAction {
 
 struct ChatThinkingRow: View, Equatable {
 	let isWorking: Bool
-	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	@State private var startedAt = Date()
 
 	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
 		lhs.isWorking == rhs.isWorking
@@ -198,18 +198,14 @@ struct ChatThinkingRow: View, Equatable {
 
 	var body: some View {
 		HStack {
-			HStack(spacing: HareSpacing.sm) {
-				Image(systemName: "ellipsis")
-					.symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
-					.foregroundStyle(.secondary)
-					.accessibilityHidden(true)
-				HareShimmer(isWorking ? "Working…" : "Thinking…")
-					.font(HareTypography.callout)
-			}
-			.padding(.horizontal, HareSpacing.md)
-			.padding(.vertical, HareSpacing.sm)
-			.hareGlassSurface(style: .regular, cornerRadius: HareRadius.lg)
-			.accessibilityElement(children: .combine)
+			HareAIStreamingIndicator(
+				isWorking: isWorking,
+				isStreaming: false,
+				hasActiveTool: isWorking,
+				startedAt: startedAt,
+				detail: isWorking ? "Working…" : "Thinking…"
+			)
+			.equatable()
 			.accessibilityLabel(isWorking ? "Working" : "Thinking")
 			Spacer(minLength: 40)
 		}
