@@ -657,6 +657,36 @@ describe('lifecycle', () => {
 		expect((await (await env.HARE_WORKFLOW.get(runId)).status()).status).toBe('terminated')
 	})
 
+	it('should not show a cancelled run before what its stopped turn spent', async () => {
+		const prompt = `${SLOW_WORD} ${crypto.randomUUID()}`
+		const owner = await seedFlow([agentStep('long', prompt)])
+		const { runId } = await start(owner)
+		await vi.waitFor(async () => expect(await prompts(owner)).toContain(prompt), { timeout: 5000 })
+		// A slow stop holds open the gap between the run ending and its turn's cost arriving.
+		const restore = await patchMethod(memberStub(owner), 'stopIsolatedRun', async (original) => {
+			await new Promise((resolve) => setTimeout(resolve, 500))
+			return ((await original()) as number) + 7
+		})
+		const cancelling = rpc.cancelWorkflowRun({ ...owner, runId })
+		const [first, listed] = await Promise.all([
+			until({ owner, runId }, ended),
+			vi.waitFor(
+				async () => {
+					const run = unwrap<WorkflowRunSummary[]>(await rpc.listWorkflowRuns(owner)).find(
+						(r) => r.runId === runId,
+					)
+					if (run?.status !== 'cancelled') throw new Error('Not cancelled yet')
+					return run
+				},
+				{ timeout: 20_000, interval: 50 },
+			),
+		]).finally(restore)
+		expect(first.status).toBe('cancelled')
+		expect(first.costMicroUsd).toBe(7)
+		expect(listed.costMicroUsd).toBe(7)
+		expect(unwrap(await cancelling).costMicroUsd).toBe(7)
+	})
+
 	it('should try again to stop a turn it could not reach', async () => {
 		const prompt = `${SLOW_WORD} ${crypto.randomUUID()}`
 		const owner = await seedFlow([agentStep('long', prompt)])

@@ -74,6 +74,8 @@ export class MemberWorkflowRuns {
 	readonly #onApprovalNeeded: (approval: ApprovalNeeded) => void
 	/** Runs whose instance this object is creating right now. */
 	readonly #creating = new Map<string, Promise<unknown>>()
+	/** Runs that have ended while their turns are still being stopped, which is what records their cost. */
+	readonly #settling = new Map<string, Promise<unknown>>()
 
 	constructor(options: {
 		agent: Agent<Env>
@@ -200,11 +202,14 @@ export class MemberWorkflowRuns {
 	async get(runId: string): Promise<WorkflowRpcResponse<WorkflowRunView>> {
 		const run = this.#store.run(runId)
 		if (run) await this.#check(run)
+		// A client stops polling a run it reads as ended, so it must not read one short of its cost.
+		await this.#settling.get(runId)
 		return this.#view(runId)
 	}
 
 	async list(limit: number): Promise<WorkflowRpcResponse<WorkflowRunSummary[]>> {
 		await Promise.all(this.#store.active().map((run) => this.#check(run)))
+		await Promise.all(this.#settling.values())
 		return answer(this.#store.recentSummaries(limit))
 	}
 
@@ -380,8 +385,15 @@ export class MemberWorkflowRuns {
 		const { terminate = false, ...end } = options
 		const running = this.#store.steps(runId).filter((s) => s.status === 'running')
 		if (!this.#store.endRun({ runId, ...end })) return false
+		// Ended first so nothing new starts; reads wait for the stops below, which never reject.
+		const stops = Promise.all(running.map((step) => this.#stopTurn(run, step.stepId))).finally(
+			() => {
+				if (this.#settling.get(runId) === stops) this.#settling.delete(runId)
+			},
+		)
+		this.#settling.set(runId, stops)
 		await Promise.all([
-			...running.map((step) => this.#stopTurn(run, step.stepId)),
+			stops,
 			terminate &&
 				this.#agent.terminateWorkflow(runId).catch((error: unknown) => {
 					console.warn(`Terminating workflow run ${runId} failed; it stops at its next step`, error)
