@@ -107,8 +107,8 @@ export function SubAgentsSettings({
 								<form.AppField name="subAgents.threadMaxSpawns">
 									{(f) => (
 										<f.NumberField
-											label="Max sub-agent runs per turn"
-											hint="How many sub-agent runs one turn may start, 1–200. 0 means no limit."
+											label="Max sub-agent runs per request"
+											hint="How many sub-agent runs one message may start, follow-ups included, 1–200. 0 means no limit."
 											min={0}
 											max={200}
 											step={1}

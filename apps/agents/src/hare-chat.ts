@@ -504,8 +504,8 @@ export class HareChat extends VoiceThink<Env> {
 	/** DO SQLite vault holding full large tool outputs for `read_tool_output` across turns. */
 	readonly #toolVault = sqlToolOutputVault(this.sql.bind(this))
 	/** DO SQLite store for background (async) tool runs (`#706`). */
-	/** Runs started by the current turn, for `subAgents.threadMaxSpawns`. */
-	#turnSpawns = { turn: '', used: 0 }
+	/** Runs started for the current request, for `subAgents.threadMaxSpawns`. */
+	#spawns = { request: '', used: 0 }
 	readonly #asyncTools = new AsyncToolStore(this.sql.bind(this))
 	/** Active in-memory abort controllers for running async tools, keyed by handleId. */
 	#asyncToolAborts = new Map<string, AbortController>()
@@ -3145,17 +3145,25 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
-	 * Counts this turn's runs against `maxSpawns` (0 is no cap), before they start. Give back with
-	 * `count < 0` the ones that never ran.
+	 * Counts the runs started for one request against `maxSpawns` (0 is no cap), before they start. Give
+	 * back with `count < 0` the ones that never ran. A task result's follow-up turn is part of the request
+	 * that started the task, so results cannot chain new runs past the cap.
 	 */
 	#countSpawns(count: number, maxSpawns: number) {
-		const turn = this.activeTurn?.requestId ?? ''
-		if (this.#turnSpawns.turn !== turn) this.#turnSpawns = { turn, used: 0 }
-		if (maxSpawns > 0 && this.#turnSpawns.used + count > maxSpawns)
+		const request =
+			this.messages
+				.filter(
+					(m) =>
+						m.role === 'user' &&
+						(m.metadata as { source?: unknown } | undefined)?.source !== TASK_MESSAGE_SOURCE,
+				)
+				.at(-1)?.id ?? ''
+		if (this.#spawns.request !== request) this.#spawns = { request, used: 0 }
+		if (maxSpawns > 0 && this.#spawns.used + count > maxSpawns)
 			throw new Error(
-				`Sub-agent limit reached for this turn (${this.#turnSpawns.used}/${maxSpawns}). Answer with what you have.`,
+				`Sub-agent limit reached for this request (${this.#spawns.used}/${maxSpawns}). Answer with what you have.`,
 			)
-		this.#turnSpawns.used += count
+		this.#spawns.used += count
 	}
 
 	/**

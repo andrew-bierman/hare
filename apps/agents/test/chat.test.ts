@@ -2242,7 +2242,7 @@ describe('Sub-agents', () => {
 	const spawn = (tasks: string[]) =>
 		`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'scout', tasks })}`
 
-	it('files every run of a batch under its tool call, and counts the limit per turn', async () => {
+	it('files every run of a batch under its tool call, and counts the limit per message sent', async () => {
 		const parentId = await seedNamed('Lead', worker())
 		const { ws, frames } = await connect(parentId)
 
