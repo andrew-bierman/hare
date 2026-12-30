@@ -1,4 +1,5 @@
 // Global command palette provider, navigation chords, and lazy on-demand dialogs.
+import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from '@tanstack/react-router'
 import {
 	createContext,
@@ -12,6 +13,7 @@ import {
 	useState,
 } from 'react'
 import { useSidebar } from '@/components/ui/sidebar'
+import { agentsQuery } from '@/lib/agent-queries'
 import {
 	CHORD_TIMEOUT_MS,
 	extractRouteAgentId,
@@ -57,6 +59,7 @@ export function CommandPaletteProvider({
 	isPlatformAdmin: boolean
 	children: React.ReactNode
 }) {
+	const queryClient = useQueryClient()
 	const navigate = useNavigate()
 	const pathname = useLocation({ select: (location) => location.pathname })
 	const { isMobile, setOpenMobile } = useSidebar()
@@ -82,7 +85,8 @@ export function CommandPaletteProvider({
 
 	const preloadCommandPalette = useCallback(() => {
 		void loadCommandPaletteDialog()
-	}, [])
+		if (orgId) void queryClient.prefetchQuery(agentsQuery(orgId))
+	}, [orgId, queryClient])
 
 	const openCommandPalette = useCallback(() => {
 		clearChord()

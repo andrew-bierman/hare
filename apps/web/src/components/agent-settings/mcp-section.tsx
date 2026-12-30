@@ -1,23 +1,18 @@
 // Remote MCP servers: fleet health summary, labeled server policy cards with live connections, catalog browser, and custom server form.
 import type { AgentSettings as Settings } from '@hare/core'
-import {
-	type AgentDefinition,
-	mcpApprovalHint,
-	type McpApprovalMode,
-	type McpElicitationMode,
-	type McpServerStatus,
-	type McpTransportType,
+import type {
+	AgentDefinition,
+	McpApprovalMode,
+	McpElicitationMode,
+	McpTransportType,
 } from '@hare/definition'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly } from '@tanstack/react-router'
-import { CheckIcon, CopyIcon, PlusIcon, SparklesIcon, Trash2Icon } from 'lucide-react'
-import { Suspense, useId, useMemo, useState } from 'react'
+import { PlusIcon, SparklesIcon } from 'lucide-react'
+import { memo, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { McpConnection } from '@/components/mcp-connections'
-import { McpHeaderSecretControl } from '@/components/mcp-header-secrets'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
 import { SettingsSection } from '@/components/settings-groups'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
 	Field,
@@ -28,47 +23,39 @@ import {
 	FieldTitle,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import {
-	Item,
-	ItemActions,
-	ItemContent,
-	ItemDescription,
-	ItemGroup,
-	ItemTitle,
-} from '@/components/ui/item'
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from '@/components/ui/select'
+import { ItemGroup } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { mcpConnectTimeoutEffective } from '@/lib/format'
 import { HareAgentProvider, useHareAgent } from '@/lib/hare-chat'
 import { callQuery } from '@/lib/hare-chat-helpers'
 import { type McpCatalogHeaderHint, uniqueMcpServerName } from '@/lib/mcp-catalog'
-import {
-	type McpFleetSummary,
-	suggestMcpServerNameFromUrl,
-	summarizeMcpFleet,
-} from '@/lib/mcp-management'
+import { suggestMcpServerNameFromUrl, summarizeMcpFleet } from '@/lib/mcp-management'
 import {
 	MCP_CONNECT_TIMEOUT_FIELD,
 	MCP_TRANSPORT_HINT,
-	MCP_TRANSPORT_OPTIONS,
 	mcpServerFieldPath,
 	newMcpServer,
 } from '@/lib/mcp-section'
 import { problemMessage } from '@/lib/settings-groups'
-import { cn } from '@/lib/utils'
 import { McpCatalogBrowser, McpCatalogBrowserView } from './mcp-catalog-browser'
+import {
+	MAX_MCP_SERVERS,
+	McpElicitationSelectView,
+	McpFleetSummaryBar,
+	type McpServer,
+	McpServerCard,
+	McpTransportSelectView,
+} from './mcp-server-card'
 import type { RenderAdvancedGroup, SettingsForm } from './settings-form'
 
-export { McpCatalogBrowserView }
+export {
+	McpCatalogBrowserView,
+	McpElicitationSelectView,
+	McpFleetSummaryBar,
+	McpTransportSelectView,
+}
 
-export function McpSection({
+export const McpSection = memo(function McpSection({
 	form,
 	disabled,
 	agent,
@@ -91,6 +78,21 @@ export function McpSection({
 	const [suggestedHeaders, setSuggestedHeaders] = useState<
 		Record<string, readonly McpCatalogHeaderHint[]>
 	>({})
+	const handleApprovalChange = useCallback(
+		(index: number, approval: McpApprovalMode) =>
+			form.setFieldValue(mcpServerFieldPath(index, 'approval'), approval),
+		[form],
+	)
+	const handleElicitationChange = useCallback(
+		(index: number, elicitation: McpElicitationMode) =>
+			form.setFieldValue(mcpServerFieldPath(index, 'elicitation'), elicitation),
+		[form],
+	)
+	const handleTransportChange = useCallback(
+		(index: number, transport: McpTransportType) =>
+			form.setFieldValue(mcpServerFieldPath(index, 'transport'), transport),
+		[form],
+	)
 	return (
 		<SettingsSection
 			title="MCP servers"
@@ -144,16 +146,10 @@ export function McpSection({
 														saved={definition.mcp.servers}
 														suggestedHeaders={suggestedHeaders}
 														disabled={disabled}
-														onApprovalChange={(i, approval) =>
-															form.setFieldValue(mcpServerFieldPath(i, 'approval'), approval)
-														}
-														onElicitationChange={(i, elicitation) =>
-															form.setFieldValue(mcpServerFieldPath(i, 'elicitation'), elicitation)
-														}
-														onTransportChange={(i, transport) =>
-															form.setFieldValue(mcpServerFieldPath(i, 'transport'), transport)
-														}
-														onRemove={(i) => field.removeValue(i)}
+														onApprovalChange={handleApprovalChange}
+														onElicitationChange={handleElicitationChange}
+														onTransportChange={handleTransportChange}
+														onRemove={field.removeValue}
 													/>
 												)}
 											</form.Subscribe>
@@ -194,181 +190,12 @@ export function McpSection({
 			</form.Field>
 		</SettingsSection>
 	)
-}
+})
 
-type McpServer = AgentDefinition['mcp']['servers'][number]
-
-const MAX_MCP_SERVERS = 10
 const MCP_NAME = /^[a-z][a-z0-9-]{0,31}$/
 
-/** Live health summary bar for an agent's configured MCP servers, exported for SSR/unit testing. */
-export function McpFleetSummaryBar({
-	summary,
-	loading = false,
-	maxServers = MAX_MCP_SERVERS,
-}: {
-	summary: McpFleetSummary
-	loading?: boolean
-	maxServers?: number
-}) {
-	if (summary.total === 0) return null
-	return (
-		<div
-			className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs"
-			data-mcp-fleet-summary
-		>
-			<div className="flex flex-wrap items-center gap-1.5">
-				<span className="font-medium text-foreground tabular-nums">
-					{summary.total} / {maxServers} servers
-				</span>
-				{loading ? (
-					<Badge variant="outline" className="gap-1">
-						<Spinner className="size-3" />
-						Checking status
-					</Badge>
-				) : (
-					<>
-						{summary.saved > 0 && (
-							<Badge
-								variant="secondary"
-								className="gap-1.5 tabular-nums"
-								data-mcp-fleet-connected={summary.connected}
-							>
-								<span
-									className={cn(
-										'size-1.5 rounded-full',
-										summary.connected === summary.saved
-											? 'bg-emerald-500'
-											: summary.connected > 0
-												? 'bg-amber-500'
-												: 'bg-muted-foreground/60',
-									)}
-									aria-hidden="true"
-								/>
-								{summary.connected}/{summary.saved} connected
-							</Badge>
-						)}
-						{summary.totalTools > 0 && (
-							<Badge variant="outline" className="tabular-nums">
-								{summary.totalTools} {summary.totalTools === 1 ? 'tool' : 'tools'}
-							</Badge>
-						)}
-						{summary.needsAuth > 0 && (
-							<Badge
-								variant="outline"
-								className="border-amber-500/50 text-amber-700 tabular-nums dark:text-amber-300"
-							>
-								{summary.needsAuth} needs sign-in
-							</Badge>
-						)}
-						{summary.failed > 0 && (
-							<Badge variant="destructive" className="tabular-nums">
-								{summary.failed} failed
-							</Badge>
-						)}
-						{summary.connecting > 0 && (
-							<Badge variant="outline" className="tabular-nums">
-								{summary.connecting} connecting
-							</Badge>
-						)}
-					</>
-				)}
-				{summary.unsaved > 0 && (
-					<Badge variant="outline" className="tabular-nums">
-						{summary.unsaved} unsaved
-					</Badge>
-				)}
-			</div>
-		</div>
-	)
-}
-
-function serverStatusDotClass(isSaved: boolean, status?: McpServerStatus): string {
-	if (!isSaved) return 'bg-muted-foreground/50'
-	if (!status) return 'bg-muted-foreground/40'
-	switch (status.state) {
-		case 'ready':
-		case 'connected':
-			return 'bg-emerald-500'
-		case 'authenticating':
-			return 'bg-amber-500'
-		case 'failed':
-		case 'rejected':
-			return 'bg-destructive'
-		default:
-			return 'bg-sky-500 animate-pulse'
-	}
-}
-
-/** Presentational transport picker, exported so its rendered markup can be tested without a form. */
-export function McpTransportSelectView({
-	id,
-	value,
-	disabled = false,
-	ariaLabel,
-	onChange,
-}: {
-	id?: string
-	value: McpTransportType
-	disabled?: boolean
-	ariaLabel?: string
-	onChange?: (next: McpTransportType) => void
-}) {
-	return (
-		<select
-			id={id}
-			aria-label={ariaLabel}
-			className="h-8 w-full min-w-32 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30"
-			value={value}
-			disabled={disabled}
-			onChange={(e) => onChange?.(e.target.value as McpTransportType)}
-		>
-			{MCP_TRANSPORT_OPTIONS.map((option) => (
-				<option key={option.value} value={option.value}>
-					{option.label}
-				</option>
-			))}
-		</select>
-	)
-}
-
-const MCP_ELICITATION_HINT: Record<McpElicitationMode, string> = {
-	off: 'No prompts: the server cannot ask you anything in chat.',
-	form: 'May ask you to fill in a form in chat.',
-	url: 'May ask you in chat to open a web page.',
-	all: 'May ask you in chat to fill in a form or open a web page.',
-}
-
-/** Which prompts a server may show in chat, exported so its markup can be tested without a form. */
-export function McpElicitationSelectView({
-	value,
-	disabled = false,
-	ariaLabel,
-	onChange,
-}: {
-	value: McpElicitationMode
-	disabled?: boolean
-	ariaLabel: string
-	onChange?: (next: McpElicitationMode) => void
-}) {
-	return (
-		<select
-			aria-label={ariaLabel}
-			className="h-8 w-full min-w-32 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30"
-			value={value}
-			disabled={disabled}
-			onChange={(e) => onChange?.(e.target.value as McpElicitationMode)}
-		>
-			<option value="off">No prompts</option>
-			<option value="form">Forms</option>
-			<option value="url">Links</option>
-			<option value="all">Both</option>
-		</select>
-	)
-}
-
 /** The form's servers, each with fleet diagnostics, labeled policy controls, and live connection actions. */
-function McpServerList({
+const McpServerList = memo(function McpServerList({
 	orgId,
 	agentId,
 	canEdit,
@@ -399,180 +226,92 @@ function McpServerList({
 	const hare = useHareAgent()
 	const statuses = useQuery(callQuery(hare, 'getMcpStatus'))
 	const [copiedUrlFor, setCopiedUrlFor] = useState<string | null>(null)
+	const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+	useEffect(
+		() => () => {
+			if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
+		},
+		[],
+	)
+
 	const summary = useMemo(
 		() => summarizeMcpFleet({ servers, saved, statuses: statuses.data }),
 		[servers, saved, statuses.data],
 	)
+	const savedByName = useMemo(() => new Map(saved.map((s) => [s.name, s])), [saved])
+	const statusByName = useMemo(
+		() => new Map((statuses.data ?? []).map((s) => [s.name, s])),
+		[statuses.data],
+	)
 
-	const copyServerUrl = (server: McpServer) => {
+	const copyServerUrl = useCallback((server: McpServer) => {
 		void navigator.clipboard
 			.writeText(server.url)
 			.then(() => {
 				setCopiedUrlFor(server.name)
-				setTimeout(() => setCopiedUrlFor((cur) => (cur === server.name ? null : cur)), 1500)
+				if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
+				copyTimerRef.current = setTimeout(() => {
+					copyTimerRef.current = null
+					setCopiedUrlFor((cur) => (cur === server.name ? null : cur))
+				}, 1500)
 			})
 			.catch(() => {
 				toast.error('Could not copy server URL.')
 			})
-	}
+	}, [])
+
+	const { refetch: refetchStatuses } = statuses
+	const handleRefresh = useCallback(() => {
+		void refetchStatuses()
+	}, [refetchStatuses])
 
 	return (
 		<div className="flex flex-col gap-3">
-			<McpFleetSummaryBar summary={summary} loading={statuses.isPending && summary.saved > 0} />
+			<McpFleetSummaryBar
+				summary={summary}
+				loading={statuses.isPending && summary.saved > 0}
+				refreshing={statuses.isFetching && !statuses.isPending}
+				onRefresh={handleRefresh}
+			/>
 			<ItemGroup className="gap-3">
 				{servers.map((server, i) => {
-					const isSaved = saved.some(
-						(s) =>
-							s.name === server.name && s.url === server.url && s.transport === server.transport,
-					)
-					const status = isSaved ? statuses.data?.find((s) => s.name === server.name) : undefined
-					const approval = server.approval ?? 'auto'
-					const elicitation = server.elicitation ?? 'off'
+					const savedMatch = savedByName.get(server.name)
+					const isSaved =
+						savedMatch !== undefined &&
+						savedMatch.url === server.url &&
+						savedMatch.transport === server.transport
+					const status = isSaved ? statusByName.get(server.name) : undefined
 					return (
-						<div key={server.name} className="flex flex-col">
-							<Item variant="outline" size="sm" className="flex-col items-stretch gap-3">
-								<div className="flex flex-wrap items-start justify-between gap-2">
-									<ItemContent className="min-w-0 flex-1">
-										<ItemTitle className="flex flex-wrap items-center gap-2">
-											<span
-												className={cn(
-													'size-2 shrink-0 rounded-full',
-													serverStatusDotClass(isSaved, status),
-												)}
-												aria-hidden="true"
-											/>
-											<span className="font-mono text-sm">{server.name}</span>
-											{!isSaved && <Badge variant="outline">Not saved</Badge>}
-										</ItemTitle>
-										<div className="flex items-center gap-1">
-											<ItemDescription
-												className={
-													status?.error
-														? 'line-clamp-none text-destructive'
-														: 'truncate font-mono text-xs'
-												}
-											>
-												{status?.error ?? server.url}
-											</ItemDescription>
-											<Button
-												type="button"
-												variant="ghost"
-												size="icon-xs"
-												className="shrink-0"
-												aria-label={`Copy URL for ${server.name}`}
-												onClick={() => copyServerUrl(server)}
-											>
-												{copiedUrlFor === server.name ? (
-													<CheckIcon className="size-3" />
-												) : (
-													<CopyIcon className="size-3" />
-												)}
-											</Button>
-										</div>
-										{problems[i] && <FieldError>{problems[i]}</FieldError>}
-									</ItemContent>
-									<ItemActions className="shrink-0">
-										{isSaved ? (
-											status ? (
-												<McpConnection status={status} />
-											) : statuses.isError ? (
-												<Badge variant="destructive">Unavailable</Badge>
-											) : (
-												<Spinner />
-											)
-										) : null}
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-sm"
-											disabled={disabled}
-											aria-label={`Remove ${server.name}`}
-											data-problem={!!problems[i] || undefined}
-											onClick={() => onRemove(i)}
-										>
-											<Trash2Icon className="size-4" />
-										</Button>
-									</ItemActions>
-								</div>
-
-								<div className="grid gap-2.5 border-t pt-2.5 sm:grid-cols-3">
-									<div className="flex flex-col gap-1">
-										<span className="text-[11px] font-medium text-muted-foreground">Transport</span>
-										<McpTransportSelectView
-											value={server.transport ?? 'auto'}
-											disabled={disabled}
-											ariaLabel={`Transport for ${server.name}`}
-											onChange={(transport) => onTransportChange(i, transport)}
-										/>
-									</div>
-									<div className="flex flex-col gap-1">
-										<span className="text-[11px] font-medium text-muted-foreground">
-											Tool approval
-										</span>
-										<Select
-											disabled={disabled}
-											value={approval}
-											onValueChange={(value) => onApprovalChange(i, value as McpApprovalMode)}
-										>
-											<SelectTrigger
-												className="h-8 w-full"
-												aria-label={`Approval for ${server.name}`}
-											>
-												<SelectValue />
-											</SelectTrigger>
-											<SelectContent>
-												<SelectItem value="auto">Auto</SelectItem>
-												<SelectItem value="always">Always</SelectItem>
-												<SelectItem value="ask">Ask</SelectItem>
-												<SelectItem value="never">Never</SelectItem>
-											</SelectContent>
-										</Select>
-										<span className="text-[11px] text-muted-foreground">
-											{mcpApprovalHint(approval)}
-										</span>
-									</div>
-									<div className="flex flex-col gap-1">
-										<span className="text-[11px] font-medium text-muted-foreground">
-											Chat prompts
-										</span>
-										<McpElicitationSelectView
-											value={elicitation}
-											disabled={disabled}
-											ariaLabel={`Prompts for ${server.name}`}
-											onChange={(nextElicitation) => onElicitationChange(i, nextElicitation)}
-										/>
-										<span className="text-[11px] text-muted-foreground">
-											{MCP_ELICITATION_HINT[elicitation]}
-										</span>
-									</div>
-								</div>
-							</Item>
-							{isSaved ? (
-								<McpHeaderSecretControl
-									orgId={orgId}
-									agentId={agentId}
-									serverName={server.name}
-									editable={canEdit}
-									disabled={disabled}
-									suggestedHeaderName={suggestedHeaders[server.name]?.[0]?.name}
-								/>
-							) : (
-								<p className="mt-2 text-xs text-muted-foreground">
-									{suggestedHeaders[server.name]?.length
-										? `Save this server to configure its static HTTP header secret (${suggestedHeaders[server.name].map((h) => h.name).join(', ')}).`
-										: 'Save this server to configure a static HTTP header secret.'}
-								</p>
-							)}
-						</div>
+						<McpServerCard
+							key={server.name}
+							index={i}
+							orgId={orgId}
+							agentId={agentId}
+							canEdit={canEdit}
+							server={server}
+							isSaved={isSaved}
+							status={status}
+							statusesError={statuses.isError}
+							problem={problems[i] ?? null}
+							copiedUrl={copiedUrlFor === server.name}
+							suggestedHeaders={suggestedHeaders[server.name]}
+							disabled={disabled}
+							onCopyUrl={copyServerUrl}
+							onApprovalChange={onApprovalChange}
+							onElicitationChange={onElicitationChange}
+							onTransportChange={onTransportChange}
+							onRemove={onRemove}
+						/>
 					)
 				})}
 			</ItemGroup>
 		</div>
 	)
-}
+})
 
 /** Name and URL for a new server; offers a one-click slug suggestion derived from the HTTPS URL. */
-export function AddMcpServer({
+export const AddMcpServer = memo(function AddMcpServer({
 	taken,
 	disabled,
 	onAdd,
@@ -671,4 +410,4 @@ export function AddMcpServer({
 			</Field>
 		</FieldGroup>
 	)
-}
+})

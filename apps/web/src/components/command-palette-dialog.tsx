@@ -4,6 +4,7 @@ import { useNavigate } from '@tanstack/react-router'
 import {
 	BotIcon,
 	Building2Icon,
+	CopyIcon,
 	HomeIcon,
 	KeyboardIcon,
 	MessageSquareIcon,
@@ -105,6 +106,15 @@ const ADMIN_NAV_ITEM: WorkspaceNavItem = {
 	icon: ShieldIcon,
 }
 
+const ADMIN_WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItem[] = [
+	...WORKSPACE_NAV_ITEMS,
+	ADMIN_NAV_ITEM,
+]
+const THEME_KEYWORDS = ['appearance', 'color', 'mode']
+const THEME_SYSTEM_KEYWORDS = ['appearance', 'color', 'mode', 'auto']
+const SHORTCUTS_KEYWORDS = ['help', 'hotkeys', 'keys']
+const COPY_ID_KEYWORDS = ['id', 'clipboard', 'identifier']
+
 export function CommandPaletteDialog({
 	open,
 	onOpenChange,
@@ -147,7 +157,14 @@ export function CommandPaletteDialog({
 			liveAgents.data && liveAgents.data.length > 0
 				? liveAgents.data
 				: (agentsQueryResult.data?.agents ?? [])
-		return orderAgentsForSwitcher(rawAgents, recentIds, routeAgentId)
+		return orderAgentsForSwitcher(rawAgents, recentIds, routeAgentId).map((agent) => {
+			const modelLabel = compactModelLabel(agent.modelId)
+			return {
+				...agent,
+				modelLabel,
+				keywords: [agent.name, agent.status, modelLabel ?? ''],
+			}
+		})
 	}, [agentsQueryResult.data?.agents, liveAgents.data, recentIds, routeAgentId])
 
 	const currentAgent = useMemo(
@@ -155,10 +172,7 @@ export function CommandPaletteDialog({
 		[orderedAgents, routeAgentId],
 	)
 
-	const navItems = useMemo(
-		() => (isPlatformAdmin ? [...WORKSPACE_NAV_ITEMS, ADMIN_NAV_ITEM] : WORKSPACE_NAV_ITEMS),
-		[isPlatformAdmin],
-	)
+	const navItems = isPlatformAdmin ? ADMIN_WORKSPACE_NAV_ITEMS : WORKSPACE_NAV_ITEMS
 
 	const runAndClose = (action: () => void) => {
 		onOpenChange(false)
@@ -215,12 +229,12 @@ export function CommandPaletteDialog({
 									</CommandItem>
 								) : (
 									orderedAgents.map((agent) => {
-										const modelLabel = compactModelLabel(agent.modelId)
+										const { modelLabel } = agent
 										return (
 											<CommandItem
 												key={agent.id}
 												value={`${agent.name} ${agent.id}`}
-												keywords={[agent.name, agent.status, modelLabel ?? '']}
+												keywords={agent.keywords}
 												onSelect={() =>
 													runAndClose(() => {
 														recordRecentAgentId(orgId, agent.id)
@@ -326,6 +340,21 @@ export function CommandPaletteDialog({
 											<span>Open settings</span>
 										</CommandItem>
 									) : null}
+									<CommandItem
+										value={`Copy agent ID ${currentAgent?.name ?? routeAgentId}`}
+										keywords={COPY_ID_KEYWORDS}
+										onSelect={() =>
+											runAndClose(() => {
+												void navigator.clipboard
+													.writeText(routeAgentId)
+													.then(() => toast.success('Copied agent ID'))
+													.catch(() => toast.error('Could not copy agent ID.'))
+											})
+										}
+									>
+										<CopyIcon />
+										<span>Copy agent ID</span>
+									</CommandItem>
 								</CommandGroup>
 							</>
 						) : null}
@@ -386,7 +415,7 @@ export function CommandPaletteDialog({
 							</CommandItem>
 							<CommandItem
 								value="Theme: Light"
-								keywords={['appearance', 'color', 'mode']}
+								keywords={THEME_KEYWORDS}
 								data-checked={theme === 'light'}
 								onSelect={() => runAndClose(() => setTheme('light'))}
 							>
@@ -395,7 +424,7 @@ export function CommandPaletteDialog({
 							</CommandItem>
 							<CommandItem
 								value="Theme: Dark"
-								keywords={['appearance', 'color', 'mode']}
+								keywords={THEME_KEYWORDS}
 								data-checked={theme === 'dark'}
 								onSelect={() => runAndClose(() => setTheme('dark'))}
 							>
@@ -404,7 +433,7 @@ export function CommandPaletteDialog({
 							</CommandItem>
 							<CommandItem
 								value="Theme: System"
-								keywords={['appearance', 'color', 'mode', 'auto']}
+								keywords={THEME_SYSTEM_KEYWORDS}
 								data-checked={theme === 'system'}
 								onSelect={() => runAndClose(() => setTheme('system'))}
 							>
@@ -413,7 +442,7 @@ export function CommandPaletteDialog({
 							</CommandItem>
 							<CommandItem
 								value="Keyboard shortcuts"
-								keywords={['help', 'hotkeys', 'keys']}
+								keywords={SHORTCUTS_KEYWORDS}
 								onSelect={onOpenShortcuts}
 							>
 								<KeyboardIcon />
