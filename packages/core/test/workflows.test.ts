@@ -21,7 +21,12 @@ const MODEL = '@cf/test/chat'
 beforeAll(() => applyD1Migrations(env.DB, env.TEST_MIGRATIONS))
 
 async function seed(
-	options: { balanceMicroUsd?: number; status?: 'active' | 'suspended'; saved?: boolean } = {},
+	options: {
+		balanceMicroUsd?: number
+		dailyCapUsd?: number
+		status?: 'active' | 'suspended'
+		saved?: boolean
+	} = {},
 ) {
 	const id = crypto.randomUUID()
 	const [userId, orgId, agentId] = [`user-${id}`, `org-${id}`, `agent-${id}`]
@@ -56,6 +61,9 @@ async function seed(
 			instructions: 'Run.',
 			model: { id: MODEL, fallbackId: MODEL },
 			workflows: [{ name: 'digest', steps: [{ id: 'draft', type: 'agent', prompt: 'Draft.' }] }],
+			...(options.dailyCapUsd === undefined
+				? {}
+				: { limits: { dailyCapUsd: options.dailyCapUsd } }),
 		}),
 		createdBy: userId,
 	})
@@ -175,6 +183,20 @@ describe('workflow run access', () => {
 				body: { message: 'Workflow runner is not configured.' },
 			})
 		}
+	})
+
+	it('should report spend refusals before a missing runner', async () => {
+		const noBalance = await seed({ balanceMicroUsd: 0 })
+		const noBalanceSend = client({ principal: principalOf(noBalance.userId) })
+		expect(await noBalanceSend({ fx: noBalance, body: { workflow: 'digest' } })).toMatchObject({
+			status: 402,
+		})
+
+		const capped = await seed({ balanceMicroUsd: 1_000_000, dailyCapUsd: 0 })
+		const cappedSend = client({ principal: principalOf(capped.userId) })
+		expect(await cappedSend({ fx: capped, body: { workflow: 'digest' } })).toMatchObject({
+			status: 429,
+		})
 	})
 
 	it('should take the member and ids from the session and path, never from the body', async () => {
