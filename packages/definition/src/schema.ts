@@ -320,6 +320,8 @@ export const AgentDefinitionV1 = z
 				minTranscriptChars: z.number().int().min(0).max(50).default(2),
 				/** Strip markdown and emoji before speaking. */
 				plainSpeech: z.boolean().default(true),
+				/** Speak each sentence as the model writes it, or wait until the whole reply is written. */
+				replySpeech: z.enum(['sentence', 'reply']).default('sentence'),
 				turnInstructions: z.string().max(2_000).default(VOICE_TURN_INSTRUCTIONS),
 			})
 			.prefault({}),

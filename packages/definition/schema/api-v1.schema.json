@@ -1039,6 +1039,11 @@
 									"default": true,
 									"type": "boolean"
 								},
+								"replySpeech": {
+									"default": "sentence",
+									"type": "string",
+									"enum": ["sentence", "reply"]
+								},
 								"turnInstructions": {
 									"default": "This turn is a voice call: your reply is spoken aloud. Answer in a few short, plain sentences, as you would say them. Use no markdown, lists, tables, code, links or emoji. If the answer needs any of those, say so briefly and offer to put the details in the chat instead.",
 									"type": "string",
@@ -1054,6 +1059,7 @@
 								"keyterms",
 								"minTranscriptChars",
 								"plainSpeech",
+								"replySpeech",
 								"turnInstructions"
 							],
 							"additionalProperties": false
@@ -2586,6 +2592,11 @@
 													"default": true,
 													"type": "boolean"
 												},
+												"replySpeech": {
+													"default": "sentence",
+													"type": "string",
+													"enum": ["sentence", "reply"]
+												},
 												"turnInstructions": {
 													"default": "This turn is a voice call: your reply is spoken aloud. Answer in a few short, plain sentences, as you would say them. Use no markdown, lists, tables, code, links or emoji. If the answer needs any of those, say so briefly and offer to put the details in the chat instead.",
 													"type": "string",
@@ -2601,6 +2612,7 @@
 												"keyterms",
 												"minTranscriptChars",
 												"plainSpeech",
+												"replySpeech",
 												"turnInstructions"
 											],
 											"additionalProperties": false
