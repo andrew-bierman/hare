@@ -15,6 +15,7 @@ struct AgentMemoryEditorForm: View {
 	@State private var draft = ""
 	@State private var error: String?
 	@State private var saveCount = 0
+	@State private var copyCount = 0
 
 	init(
 		session: ChatSession?,
@@ -113,6 +114,9 @@ struct AgentMemoryEditorForm: View {
 			}
 		}
 		.hareSensoryFeedback(.success, trigger: saveCount)
+		.hareSensoryFeedback(.success, trigger: copyCount)
+		.hareSensoryFeedback(.warning, trigger: budget.status)
+		.hareSensoryFeedback(.error, trigger: error != nil)
 	}
 
 	@ViewBuilder
@@ -163,6 +167,15 @@ struct AgentMemoryEditorForm: View {
 			Spacer()
 
 			if !draft.isEmpty {
+				Button("Copy", systemImage: "doc.on.doc") {
+					Pasteboard.copy(draft)
+					copyCount += 1
+				}
+				.labelStyle(.iconOnly)
+				.accessibilityLabel("Copy memory")
+				.accessibilityHint("Copies your memory draft to the clipboard.")
+				.accessibilityIdentifier("memoryCopyButton")
+
 				ShareLink(item: draft) {
 					Label("Share", systemImage: "square.and.arrow.up")
 						.labelStyle(.iconOnly)

@@ -44,9 +44,7 @@ struct McpSecretsSheet: View {
 			#endif
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Done", systemImage: "xmark") { dismiss() }
-						.labelStyle(.iconOnly)
-						.accessibilityLabel("Done")
+					HareDismissButton { dismiss() }
 				}
 			}
 			// Single dismissal button in a form sheet: horizontal chrome costs less space than a vertical rail.
@@ -77,6 +75,8 @@ private struct McpServerSecretSection: View {
 	@State private var showsProblems = false
 	@State private var confirmsClear = false
 	@State private var feedback: Feedback?
+	@State private var successFeedbackCount = 0
+	@State private var errorFeedbackCount = 0
 
 	private struct Feedback: Equatable {
 		enum Kind: Equatable {
@@ -205,15 +205,18 @@ private struct McpServerSecretSection: View {
 		.task(id: serverName) {
 			await loadStatus()
 		}
+		.hareSensoryFeedback(.success, trigger: successFeedbackCount)
+		.hareSensoryFeedback(.error, trigger: errorFeedbackCount)
 	}
 
 	@ViewBuilder
 	private var statusSummary: some View {
 		HStack(spacing: HareSpacing.sm) {
-			Image(systemName: configured ? "checkmark.circle.fill" : "circle")
-				.foregroundStyle(configured ? Color.green : Color.secondary)
-			Text(configured ? "Configured" : "Not configured")
-				.font(HareTypography.subheadline)
+			HareBadge(
+				configured ? "Configured" : "Not configured",
+				systemImage: configured ? "checkmark.circle.fill" : "circle",
+				tone: configured ? .success : .neutral
+			)
 			Spacer(minLength: HareSpacing.sm)
 			if let configuredHeaderName {
 				Text(configuredHeaderName)
@@ -262,6 +265,7 @@ private struct McpServerSecretSection: View {
 			status = next
 			headerName = next.configured ? (next.headerName ?? trimmedHeaderName) : ""
 			showsProblems = false
+			successFeedbackCount += 1
 			feedback = Feedback(
 				kind: .success,
 				message:
@@ -269,6 +273,7 @@ private struct McpServerSecretSection: View {
 			)
 		} catch {
 			showsProblems = false
+			errorFeedbackCount += 1
 			feedback = Feedback(
 				kind: .error,
 				message: McpHeaderSecretRules.redact(error.localizedDescription, secret: submittedSecret)
@@ -287,11 +292,13 @@ private struct McpServerSecretSection: View {
 				orgId: orgID, agentId: agentID, serverName: serverName)
 			apply(next)
 			showsProblems = false
+			successFeedbackCount += 1
 			feedback = Feedback(
 				kind: .success,
 				message: "Cleared static HTTP header secret for \(serverName)."
 			)
 		} catch {
+			errorFeedbackCount += 1
 			feedback = Feedback(
 				kind: .error,
 				message: McpHeaderSecretRules.redact(error.localizedDescription, secret: secret)
