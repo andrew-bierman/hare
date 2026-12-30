@@ -126,98 +126,7 @@ struct AgentSettingsView: View {
 				}
 			}
 			.interactiveDismissDisabled(model?.isDirty == true)
-			.alert("Discard Changes?", isPresented: $confirmsDiscard) {
-				Button("Discard Changes", role: .destructive) { finish() }
-				Button("Keep Editing", role: .cancel) {}
-			} message: {
-				Text("Your changes to this agent's settings haven't been saved.")
-			}
-			.alert("Couldn't Save Settings", isPresented: $showsSaveError) {
-				Button("OK", role: .cancel) {}
-			} message: {
-				Text(model?.saveError ?? "")
-			}
-			.alert(
-				"Couldn't Update Agent",
-				isPresented: Binding(
-					get: { pauseError != nil },
-					set: { if !$0 { pauseError = nil } }
-				)
-			) {
-				Button("OK", role: .cancel) {}
-			} message: {
-				Text(pauseError ?? "")
-			}
-			.sheet(isPresented: $showsConnectedApps) {
-				if let session { ConnectedAppsView(session: session) }
-			}
-			.sheet(isPresented: $showsMemory) {
-				MemorySheet(
-					session: session,
-					enabled: model?.draft["memory"]?["enabled"]?.bool ?? true,
-					maxTokens: model?.draft["memory"]?["maxTokens"]?.int
-				)
-			}
-			.sheet(isPresented: $showsMcpCatalog) {
-				if let model {
-					McpCatalogSheet(client: app.client, model: model)
-				}
-			}
-			.sheet(isPresented: $showsMcpSecrets) {
-				if let model, let orgID = app.selectedOrgID {
-					McpSecretsSheet(
-						orgID: orgID,
-						agentID: agent.id,
-						serverNames: model.savedMcpServerNames,
-						canEdit: model.canEdit
-					)
-				}
-			}
-			.sheet(isPresented: $showsSkills) {
-				if let orgID = app.selectedOrgID {
-					SkillsSheet(orgID: orgID, agent: agent, canEdit: canManage)
-				}
-			}
-			.sheet(isPresented: $showsWorkflows) {
-				if let orgID = app.selectedOrgID {
-					WorkflowsSheet(
-						orgID: orgID,
-						agent: agent,
-						initialWorkflows: AgentWorkflowOption.extract(from: model?.draft ?? [:])
-					)
-				}
-			}
-			.sheet(isPresented: $showsWebhook) {
-				if let orgID = app.selectedOrgID {
-					AgentWebhookSheet(
-						orgID: orgID,
-						agent: agent,
-						canEdit: canManage,
-						workflow: webhookWorkflow
-					)
-				}
-			}
-			.sheet(isPresented: $showsExportImport) {
-				if let orgID = app.selectedOrgID {
-					AgentExportImportSheet(orgID: orgID, agent: agent)
-				}
-			}
-			.sheet(isPresented: $showsScheduledTasks) {
-				if let model {
-					ScheduledTasksSheet(
-						agent: agent,
-						session: session,
-						enabled: model.draft["schedules"]?["enabled"]?.bool ?? true,
-						canEdit: app.selectedOrg?.role == .owner,
-						defaultTimezone: model.draft["timezone"]?.string ?? agent.timezone,
-						maxPerAgent: model.draft["schedules"]?["maxPerAgent"]?.number.map { Int($0) }
-							?? 10,
-						minIntervalMinutes: model.draft["schedules"]?["minIntervalMinutes"]?.number
-							.map { Int($0) } ?? 5,
-						workflows: model.draft["workflows"]?.array?.compactMap { $0["name"]?.string } ?? []
-					)
-				}
-			}
+			.applying(presentations)
 		}
 		.task(id: agent.id) {
 			isPaused = agent.status == .suspended
@@ -229,6 +138,103 @@ struct AgentSettingsView: View {
 		.hareSensoryFeedback(.success, trigger: saveSuccessCount)
 		.hareSensoryFeedback(.success, trigger: pauseFeedbackCount)
 		.hareSensoryFeedback(.error, trigger: showsSaveError)
+	}
+
+	/// The alerts and sheets, apart from `body` so the type checker can solve each in time.
+	private func presentations(_ content: some View) -> some View {
+		content
+		.alert("Discard Changes?", isPresented: $confirmsDiscard) {
+			Button("Discard Changes", role: .destructive) { finish() }
+			Button("Keep Editing", role: .cancel) {}
+		} message: {
+			Text("Your changes to this agent's settings haven't been saved.")
+		}
+		.alert("Couldn't Save Settings", isPresented: $showsSaveError) {
+			Button("OK", role: .cancel) {}
+		} message: {
+			Text(model?.saveError ?? "")
+		}
+		.alert(
+			"Couldn't Update Agent",
+			isPresented: Binding(
+				get: { pauseError != nil },
+				set: { if !$0 { pauseError = nil } }
+			)
+		) {
+			Button("OK", role: .cancel) {}
+		} message: {
+			Text(pauseError ?? "")
+		}
+		.sheet(isPresented: $showsConnectedApps) {
+			if let session { ConnectedAppsView(session: session) }
+		}
+		.sheet(isPresented: $showsMemory) {
+			MemorySheet(
+				session: session,
+				enabled: model?.draft["memory"]?["enabled"]?.bool ?? true,
+				maxTokens: model?.draft["memory"]?["maxTokens"]?.number.map { Int($0) }
+			)
+		}
+		.sheet(isPresented: $showsMcpCatalog) {
+			if let model {
+				McpCatalogSheet(client: app.client, model: model)
+			}
+		}
+		.sheet(isPresented: $showsMcpSecrets) {
+			if let model, let orgID = app.selectedOrgID {
+				McpSecretsSheet(
+					orgID: orgID,
+					agentID: agent.id,
+					serverNames: model.savedMcpServerNames,
+					canEdit: model.canEdit
+				)
+			}
+		}
+		.sheet(isPresented: $showsSkills) {
+			if let orgID = app.selectedOrgID {
+				SkillsSheet(orgID: orgID, agent: agent, canEdit: canManage)
+			}
+		}
+		.sheet(isPresented: $showsWorkflows) {
+			if let orgID = app.selectedOrgID {
+				WorkflowsSheet(
+					orgID: orgID,
+					agent: agent,
+					initialWorkflows: AgentWorkflowOption.extract(from: model?.draft ?? [:])
+				)
+			}
+		}
+		.sheet(isPresented: $showsWebhook) {
+			if let orgID = app.selectedOrgID {
+				AgentWebhookSheet(
+					orgID: orgID,
+					agent: agent,
+					canEdit: canManage,
+					workflow: webhookWorkflow
+				)
+			}
+		}
+		.sheet(isPresented: $showsExportImport) {
+			if let orgID = app.selectedOrgID {
+				AgentExportImportSheet(orgID: orgID, agent: agent)
+			}
+		}
+		.sheet(isPresented: $showsScheduledTasks) {
+			if let model {
+				ScheduledTasksSheet(
+					agent: agent,
+					session: session,
+					enabled: model.draft["schedules"]?["enabled"]?.bool ?? true,
+					canEdit: app.selectedOrg?.role == .owner,
+					defaultTimezone: model.draft["timezone"]?.string ?? agent.timezone,
+					maxPerAgent: model.draft["schedules"]?["maxPerAgent"]?.number.map { Int($0) }
+						?? 10,
+					minIntervalMinutes: model.draft["schedules"]?["minIntervalMinutes"]?.number
+						.map { Int($0) } ?? 5,
+					workflows: model.draft["workflows"]?.array?.compactMap { $0["name"]?.string } ?? []
+				)
+			}
+		}
 	}
 
 	private var webhookWorkflow: String? {
@@ -350,5 +356,11 @@ private struct MemorySheet: View {
 					}
 				}
 		}
+	}
+}
+
+extension View {
+	fileprivate func applying(_ transform: (Self) -> some View) -> some View {
+		transform(self)
 	}
 }

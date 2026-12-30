@@ -91,7 +91,7 @@ struct AccountView: View {
 						.foregroundStyle(.red)
 				}
 				Button("Manage or Link on Web", systemImage: "safari") {
-					openURL(model.serverURL.appending(path: "account"))
+					openURL(model.webURL.appending(path: "account"))
 				}
 				.accessibilityIdentifier("manageLinkedAccountsWebButton")
 			} header: {
@@ -208,5 +208,18 @@ struct AccountView: View {
 		} catch {
 			linkedAccountError = error.localizedDescription
 		}
+	}
+}
+
+private struct LoadingRow: View {
+	let title: LocalizedStringKey
+
+	var body: some View {
+		HStack(spacing: 8) {
+			ProgressView().controlSize(.small)
+			Text(title).foregroundStyle(.secondary)
+		}
+		.frame(maxWidth: .infinity, alignment: .center)
+		.padding(.vertical, 4)
 	}
 }
