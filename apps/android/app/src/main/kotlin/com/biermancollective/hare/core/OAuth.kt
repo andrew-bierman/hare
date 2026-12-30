@@ -208,8 +208,8 @@ class OAuthFlow(baseUrlString: String) {
             for (pair in rawQuery.split('&')) {
                 val idx = pair.indexOf('=')
                 if (idx <= 0) continue
-                val key = URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8)
-                val value = URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8)
+                val key = URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8.name())
+                val value = URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8.name())
                 result.putIfAbsent(key, value)
             }
             return result
