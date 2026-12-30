@@ -4,6 +4,7 @@ import Foundation
 /// and MCP callables; any other call goes unanswered.
 public actor StubChatSocket: ChatSocket {
 	private var inbox: [String] = []
+	private var inboxHead = 0
 	private var waiter: CheckedContinuation<String, any Error>?
 	private var closed = false
 	private var memory = ""
@@ -92,7 +93,19 @@ public actor StubChatSocket: ChatSocket {
 	}
 
 	public func receive() async throws -> String {
-		if !inbox.isEmpty { return inbox.removeFirst() }
+		if inboxHead < inbox.count {
+			let next = inbox[inboxHead]
+			inbox[inboxHead] = ""
+			inboxHead += 1
+			if inboxHead == inbox.count {
+				inbox.removeAll(keepingCapacity: true)
+				inboxHead = 0
+			} else if inboxHead >= 32, inboxHead * 2 >= inbox.count {
+				inbox.removeFirst(inboxHead)
+				inboxHead = 0
+			}
+			return next
+		}
 		if closed { throw URLError(.networkConnectionLost) }
 		return try await withCheckedThrowingContinuation { waiter = $0 }
 	}

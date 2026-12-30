@@ -60,9 +60,16 @@ extension ChatSession {
 			return connectionError.map(AgentRunState.unreachable) ?? .connecting
 		}
 		if isBusy { return .working(Self.activity(of: streaming)) }
-		let last = shown.last
-		for case .tool(let tool) in last?.uiParts ?? [] where tool.needsApproval {
-			return .needsApproval(UIPart.toolTitle(tool.name))
+		let last: UIMessage? = (older.isEmpty && streaming == nil) ? messages.last : shown.last
+		if let parts = last?.parts {
+			for raw in parts {
+				guard let type = raw["type"]?.string, type == "dynamic-tool" || type.hasPrefix("tool-") else {
+					continue
+				}
+				if case .tool(let tool) = UIPart(raw), tool.needsApproval {
+					return .needsApproval(UIPart.toolTitle(tool.name))
+				}
+			}
 		}
 		if let errorText { return .failed(errorText) }
 		return last?.role == .user ? .awaitingReply : .idle
@@ -70,8 +77,9 @@ extension ChatSession {
 
 	/// What the reply in progress is doing now, from its newest part.
 	private static func activity(of reply: UIMessage?) -> String {
-		for part in (reply?.uiParts ?? []).reversed() {
-			switch part {
+		guard let parts = reply?.parts else { return "Thinking" }
+		for raw in parts.reversed() {
+			switch UIPart(raw) {
 			case .text: return "Replying"
 			case .tool(let tool) where !tool.isFinished: return "Using \(UIPart.toolTitle(tool.name))"
 			case .data("agent-progress", let data): return AgentProgress(data).text

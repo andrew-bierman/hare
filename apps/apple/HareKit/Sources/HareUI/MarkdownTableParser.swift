@@ -25,13 +25,24 @@ public struct HareMarkdownTable: Equatable, Hashable, Sendable {
 
 	/// Stable structural summary key used for deterministic diffing and block identity.
 	public var contentKey: String {
-		var parts: [String] = []
-		parts.reserveCapacity(1 + rows.count)
-		parts.append(headers.joined(separator: "\u{1F}"))
+		var result = ""
+		var estimated = headers.reduce(headers.count) { $0 + $1.utf8.count }
 		for row in rows {
-			parts.append(row.joined(separator: "\u{1F}"))
+			estimated += row.reduce(row.count + 1) { $0 + $1.utf8.count }
 		}
-		return parts.joined(separator: "\u{1E}")
+		result.reserveCapacity(estimated)
+		for (index, cell) in headers.enumerated() {
+			if index > 0 { result.append("\u{1F}") }
+			result.append(cell)
+		}
+		for row in rows {
+			result.append("\u{1E}")
+			for (index, cell) in row.enumerated() {
+				if index > 0 { result.append("\u{1F}") }
+				result.append(cell)
+			}
+		}
+		return result
 	}
 }
 
@@ -65,15 +76,15 @@ public enum HareMarkdownTableParser {
 		var index = startIndex + 2
 
 		while index < lines.count {
-			let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
-			guard !trimmed.isEmpty, let rawCells = parseRow(lines[index]) else {
+			let line = lines[index]
+			guard line.utf8.contains(0x7C), let rawCells = parseRow(line) else {
 				break
 			}
 			var normalized = rawCells
 			if normalized.count < columnCount {
 				normalized.append(contentsOf: repeatElement("", count: columnCount - normalized.count))
 			} else if normalized.count > columnCount {
-				normalized = Array(normalized.prefix(columnCount))
+				normalized.removeLast(normalized.count - columnCount)
 			}
 			rows.append(normalized)
 			index += 1
@@ -84,8 +95,10 @@ public enum HareMarkdownTableParser {
 
 	/// Splits a single Markdown pipe-table row into trimmed cells, preserving escaped pipes and inline code spans.
 	public static func parseRow(_ line: String) -> [String]? {
-		let trimmed = line.trimmingCharacters(in: .whitespaces)
-		guard trimmed.contains("|") else { return nil }
+		// Fast-reject non-table lines before trimming or scanning characters.
+		guard line.utf8.contains(0x7C) else { return nil }
+		let trimmed = trimHorizontalWhitespace(line)
+		guard !trimmed.isEmpty else { return nil }
 
 		var cells: [String] = []
 		var current = ""
@@ -127,7 +140,7 @@ public enum HareMarkdownTableParser {
 			}
 
 			if ch == "|", inlineFenceLength == nil {
-				cells.append(current.trimmingCharacters(in: .whitespaces))
+				cells.append(trimHorizontalWhitespaceString(current))
 				current.removeAll(keepingCapacity: true)
 				delimiters += 1
 			} else {
@@ -136,7 +149,7 @@ public enum HareMarkdownTableParser {
 			index = trimmed.index(after: index)
 		}
 
-		cells.append(current.trimmingCharacters(in: .whitespaces))
+		cells.append(trimHorizontalWhitespaceString(current))
 		guard delimiters > 0 else { return nil }
 
 		if trimmed.hasPrefix("|"), cells.first == "" {
@@ -159,20 +172,31 @@ public enum HareMarkdownTableParser {
 		var alignments: [HareMarkdownTableAlignment] = []
 		alignments.reserveCapacity(expectedColumns)
 
-		for raw in cells {
-			let cell = raw.trimmingCharacters(in: .whitespaces)
-			guard !cell.isEmpty else { return nil }
-
-			let startsColon = cell.hasPrefix(":")
-			let endsColon = cell.hasSuffix(":")
-			var body = cell[...]
-			if startsColon { body = body.dropFirst() }
-			if endsColon, !body.isEmpty { body = body.dropLast() }
-
-			guard !body.isEmpty, body.allSatisfy({ $0 == "-" }) else {
-				return nil
+		for cell in cells {
+			let utf8 = cell.utf8
+			guard !utf8.isEmpty else { return nil }
+			var start = utf8.startIndex
+			var end = utf8.endIndex
+			let startsColon = utf8[start] == 0x3A
+			if startsColon { start = utf8.index(after: start) }
+			let endsColon: Bool
+			if end > start {
+				let lastIdx = utf8.index(before: end)
+				if utf8[lastIdx] == 0x3A {
+					endsColon = true
+					end = lastIdx
+				} else {
+					endsColon = false
+				}
+			} else {
+				endsColon = false
 			}
-
+			guard start < end else { return nil }
+			var probe = start
+			while probe < end {
+				guard utf8[probe] == 0x2D else { return nil }
+				probe = utf8.index(after: probe)
+			}
 			switch (startsColon, endsColon) {
 			case (true, true):
 				alignments.append(.center)
@@ -184,5 +208,35 @@ public enum HareMarkdownTableParser {
 		}
 
 		return alignments
+	}
+
+	private static func trimHorizontalWhitespace(_ raw: String) -> Substring {
+		let utf8 = raw.utf8
+		guard let first = utf8.first, let last = utf8.last else { return raw[...] }
+		if first > 0x20 && first < 0x7F && last > 0x20 && last < 0x7F {
+			return raw[...]
+		}
+		var start = raw.startIndex
+		var end = raw.endIndex
+		while start < end, isHorizontalWhitespace(raw[start]) {
+			start = raw.index(after: start)
+		}
+		while end > start {
+			let prev = raw.index(before: end)
+			guard isHorizontalWhitespace(raw[prev]) else { break }
+			end = prev
+		}
+		return raw[start..<end]
+	}
+
+	private static func trimHorizontalWhitespaceString(_ raw: String) -> String {
+		let trimmed = trimHorizontalWhitespace(raw)
+		return (trimmed.startIndex == raw.startIndex && trimmed.endIndex == raw.endIndex) ? raw : String(trimmed)
+	}
+
+	private static func isHorizontalWhitespace(_ ch: Character) -> Bool {
+		ch == " " || ch == "\t"
+			|| (ch.unicodeScalars.count == 1
+				&& CharacterSet.whitespaces.contains(ch.unicodeScalars.first!))
 	}
 }
