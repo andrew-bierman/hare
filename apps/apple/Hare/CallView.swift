@@ -47,6 +47,7 @@ struct CallSheet: View {
 	@State private var scrollPosition = ScrollPosition(idType: String.self)
 	/// Set once the measured width crosses the split threshold, so resizing does not update it every step.
 	@State private var measuredSplitLayout: Bool?
+	@State private var showsTranscriptExport = false
 	#if os(iOS)
 		@Environment(\.horizontalSizeClass) private var sizeClass
 	#endif
@@ -70,8 +71,43 @@ struct CallSheet: View {
 				ToolbarItem(placement: .cancellationAction) {
 					HareMinimizeButton { dismiss() }
 				}
+				if !voice.transcript.isEmpty {
+					ToolbarItem(placement: .primaryAction) {
+						Button("Search & Export Transcript", systemImage: "doc.text.magnifyingglass") {
+							showsTranscriptExport = true
+						}
+						.labelStyle(.iconOnly)
+						.accessibilityLabel("Search and Export Transcript")
+						.accessibilityIdentifier("callTranscriptExportButton")
+					}
+				}
 			}
-			// Single-button call sheet: keep vertical bar chrome off the transcript.
+			.sheet(isPresented: $showsTranscriptExport) {
+				NavigationStack {
+					ScrollView {
+						HareAICallTranscriptionView(
+							lines: voice.transcript,
+							agentName: agentName,
+							title: "\(agentName) Call Transcript"
+						)
+						.equatable()
+						.padding(HareSpacing.lg)
+					}
+					.navigationTitle("Call Transcript")
+					#if os(iOS)
+						.navigationBarTitleDisplayMode(.inline)
+					#endif
+					.toolbar {
+						ToolbarItem(placement: .cancellationAction) {
+							HareDismissButton { showsTranscriptExport = false }
+						}
+					}
+				}
+				#if os(macOS)
+					.frame(minWidth: 460, minHeight: 420)
+				#endif
+			}
+			// Keep vertical bar chrome off the transcript.
 			.duoDisablesVerticalToolbar()
 		}
 		.presentationDetents([.medium, .large])
@@ -175,6 +211,7 @@ struct CallSheet: View {
 	private var statusRows: some View {
 		HStack(spacing: HareSpacing.sm) {
 			PersonaView(state: personaState, size: 32)
+				.equatable()
 			Text(statusText)
 				.font(HareTypography.headline)
 		}
