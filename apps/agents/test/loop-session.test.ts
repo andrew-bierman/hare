@@ -86,6 +86,7 @@ describe('loop settings', () => {
 		expect(await (await agent(agentId)).loopSettingsForTest()).toMatchObject({
 			maxSteps: 7,
 			stallTimeoutMs: 45_000,
+			recoveryNoProgressTimeoutMs: 45_000,
 			messageConcurrency: { strategy: 'debounce' },
 		})
 	})
