@@ -8,6 +8,8 @@ export interface PushNotification {
 }
 
 const POST_TURN_PUSH_TIMEOUT_MS = 10_000
+/** Maximum retained post-turn error rows per DO SQLite table (matches `list()` max limit). */
+export const MAX_STORED_POST_TURN_ERRORS = 100
 
 export type PostTurnErrorKind = 'compaction' | 'push' | 'hook'
 
@@ -53,6 +55,8 @@ export class HarePostTurnErrorStore {
 			this.ensureTable()
 			this.#sql`INSERT INTO hare_post_turn_errors (kind, message, created_at)
 				VALUES (${kind}, ${message}, ${createdAt})`
+			this.#sql`DELETE FROM hare_post_turn_errors
+				WHERE id <= (SELECT COALESCE(MAX(id), 0) - ${MAX_STORED_POST_TURN_ERRORS} FROM hare_post_turn_errors)`
 		} catch (recordError) {
 			console.error('Post-turn failure could not be recorded', recordError)
 		}

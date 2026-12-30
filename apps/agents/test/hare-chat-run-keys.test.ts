@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { HareRunKeyStore, type SqlExec } from '../src/hare-chat-run-keys'
+import {
+	HareRunKeyStore,
+	MAX_STORED_RUN_KEYS,
+	RUN_KEY_RETENTION_MS,
+	type SqlExec,
+} from '../src/hare-chat-run-keys'
 
 function createFakeRunKeyStore() {
+	let hasCreatedAtIndex = false
 	const rows = new Map<
 		string,
 		{ key: string; prompt: string; result: string | null; created_at: number }
@@ -9,6 +15,10 @@ function createFakeRunKeyStore() {
 
 	const sql: SqlExec = ((strings: TemplateStringsArray, ...values: unknown[]) => {
 		const query = strings.join('?')
+		if (query.includes('CREATE INDEX IF NOT EXISTS hare_run_keys_created_at_idx')) {
+			hasCreatedAtIndex = true
+			return []
+		}
 		if (query.includes('CREATE TABLE')) return []
 		if (query.includes('SELECT prompt, result FROM hare_run_keys')) {
 			const row = rows.get(values[0] as string)
@@ -25,20 +35,41 @@ function createFakeRunKeyStore() {
 			if (row) row.result = result
 			return []
 		}
-		if (query.includes('DELETE FROM hare_run_keys')) {
+		if (query.includes('DELETE FROM hare_run_keys') && query.includes('created_at <')) {
+			const cutoff = values[0] as number
+			for (const [key, row] of rows) {
+				if (row.result !== null && row.created_at < cutoff) rows.delete(key)
+			}
+			return []
+		}
+		if (query.includes('DELETE FROM hare_run_keys') && query.includes('OFFSET')) {
+			const offset = values[0] as number
+			const overflow = [...rows.values()]
+				.filter((row) => row.result !== null)
+				.sort((a, b) => b.created_at - a.created_at)
+				.slice(offset)
+			for (const row of overflow) rows.delete(row.key)
+			return []
+		}
+		if (query.includes('DELETE FROM hare_run_keys WHERE key =')) {
 			rows.delete(values[0] as string)
 			return []
 		}
 		return []
 	}) as SqlExec
 
-	return new HareRunKeyStore<{ ok: boolean; value?: string }>(sql)
+	return {
+		store: new HareRunKeyStore<{ ok: boolean; value?: string }>(sql),
+		rows,
+		hasCreatedAtIndex: () => hasCreatedAtIndex,
+	}
 }
 
 describe('HareRunKeyStore', () => {
-	it('deduplicates in-flight and cached runs, rejects prompt conflicts, and supports release', async () => {
-		const store = createFakeRunKeyStore()
+	it('deduplicates in-flight and cached runs, creates created_at index, rejects prompt conflicts, and supports release', async () => {
+		const { store, hasCreatedAtIndex } = createFakeRunKeyStore()
 		expect(store.lookupOrReserve('k1', 'prompt-a', 1)).toEqual({ kind: 'new' })
+		expect(hasCreatedAtIndex()).toBe(true)
 		expect(store.lookupOrReserve('k1', 'prompt-b', 2)).toEqual({ kind: 'conflict' })
 
 		let resolveRun!: (v: { ok: boolean; value?: string }) => void
@@ -63,6 +94,33 @@ describe('HareRunKeyStore', () => {
 		expect(store.lookupOrReserve('k1', 'prompt-a', 5)).toEqual({ kind: 'new' })
 	})
 
+	it('prunes expired completed keys and caps stored completed keys while keeping in-flight reservations', () => {
+		const { store, rows } = createFakeRunKeyStore()
+		const t0 = 1_000_000
+
+		// Expired completed key vs pending reservation (`result = null`) at the same timestamp.
+		store.lookupOrReserve('expired-done', 'p1', t0)
+		store.saveResult('expired-done', { ok: true })
+		store.lookupOrReserve('still-pending', 'p2', t0)
+
+		const t1 = t0 + RUN_KEY_RETENTION_MS + 1
+		store.lookupOrReserve('fresh', 'p3', t1)
+		expect(rows.has('expired-done')).toBe(false)
+		expect(rows.has('still-pending')).toBe(true)
+
+		// Overflow completed keys beyond MAX_STORED_RUN_KEYS.
+		for (let i = 0; i < MAX_STORED_RUN_KEYS + 5; i += 1) {
+			const key = `cap-${i}`
+			store.lookupOrReserve(key, key, t1 + i + 1)
+			store.saveResult(key, { ok: true })
+		}
+		store.lookupOrReserve('trigger-cap', 'trigger-cap', t1 + MAX_STORED_RUN_KEYS + 10)
+		const completedCount = [...rows.values()].filter((r) => r.result !== null).length
+		expect(completedCount).toBe(MAX_STORED_RUN_KEYS)
+		expect(rows.has('cap-0')).toBe(false)
+		expect(rows.has(`cap-${MAX_STORED_RUN_KEYS + 4}`)).toBe(true)
+	})
+
 	it('recovers cleanly when a cached result row contains corrupted JSON', () => {
 		const rows = new Map<
 			string,
@@ -81,7 +139,7 @@ describe('HareRunKeyStore', () => {
 				if (!rows.has(key)) rows.set(key, { key, prompt, result: null, created_at })
 				return []
 			}
-			if (query.includes('DELETE FROM hare_run_keys')) {
+			if (query.includes('DELETE FROM hare_run_keys WHERE key =')) {
 				rows.delete(values[0] as string)
 				return []
 			}

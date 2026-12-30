@@ -9,6 +9,10 @@ export type RunKeyLookup<TOutcome> =
 	| { kind: 'running'; promise: Promise<TOutcome> }
 	| { kind: 'new' }
 
+/** Retain completed idempotency keys for 24 hours, capped at 500 rows per DO SQLite table. */
+export const RUN_KEY_RETENTION_MS = 24 * 60 * 60 * 1_000
+export const MAX_STORED_RUN_KEYS = 500
+
 /**
  * Durable Object SQLite + in-memory store for idempotent API run keys (`hare_run_keys`).
  */
@@ -25,7 +29,22 @@ export class HareRunKeyStore<TOutcome> {
 		if (this.#ready) return
 		this.#sql`CREATE TABLE IF NOT EXISTS hare_run_keys (
 			key TEXT PRIMARY KEY, prompt TEXT NOT NULL, result TEXT, created_at INTEGER NOT NULL)`
+		this.#sql`CREATE INDEX IF NOT EXISTS hare_run_keys_created_at_idx
+			ON hare_run_keys (created_at)`
 		this.#ready = true
+	}
+
+	prune(now = Date.now()) {
+		this.ensureTable()
+		this.#sql`DELETE FROM hare_run_keys
+			WHERE result IS NOT NULL AND created_at < ${now - RUN_KEY_RETENTION_MS}`
+		this.#sql`DELETE FROM hare_run_keys
+			WHERE key IN (
+				SELECT key FROM hare_run_keys
+				WHERE result IS NOT NULL
+				ORDER BY created_at DESC
+				LIMIT -1 OFFSET ${MAX_STORED_RUN_KEYS}
+			)`
 	}
 
 	lookupOrReserve(key: string, fingerprint: string, now = Date.now()): RunKeyLookup<TOutcome> {
@@ -47,6 +66,7 @@ export class HareRunKeyStore<TOutcome> {
 		if (running) {
 			return { kind: 'running', promise: running }
 		}
+		this.prune(now)
 		this.#sql`INSERT OR IGNORE INTO hare_run_keys (key, prompt, created_at)
 			VALUES (${key}, ${fingerprint}, ${now})`
 		return { kind: 'new' }
