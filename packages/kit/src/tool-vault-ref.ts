@@ -67,25 +67,31 @@ export function extractToolOutputMeta(output: unknown): ToolOutputHandleMeta | n
 
 const SPILLED_STRING_HANDLE_RE =
 	/\[truncated (\d+) chars\] \((?:full output saved as |id: )(to_[a-zA-Z0-9_-]+)(?:; call read_tool_output)?\)$/
+/** Maximum length of the spilled tool-output suffix; slicing avoids scanning multi-KB payloads. */
+const MAX_SPILLED_SUFFIX_CHARS = 160
 
 /** Extracts a vaulted tool output handle from either structured `_toolOutput` metadata or a truncated string preview. */
 export function extractVaultedToolOutputRef(output: unknown): VaultedToolOutputRef | null {
-	const meta = extractToolOutputMeta(output)
-	if (meta) {
-		return {
-			id: meta.id,
-			totalChars: meta.totalChars,
-			totalLines: meta.totalLines,
-		}
-	}
 	if (typeof output === 'string') {
-		const match = SPILLED_STRING_HANDLE_RE.exec(output)
+		if (!output.endsWith(')')) return null
+		const tail =
+			output.length > MAX_SPILLED_SUFFIX_CHARS ? output.slice(-MAX_SPILLED_SUFFIX_CHARS) : output
+		const match = SPILLED_STRING_HANDLE_RE.exec(tail)
 		if (match?.[2]) {
 			const totalChars = Number(match[1])
 			return {
 				id: match[2],
 				...(Number.isFinite(totalChars) ? { totalChars } : {}),
 			}
+		}
+		return null
+	}
+	const meta = extractToolOutputMeta(output)
+	if (meta) {
+		return {
+			id: meta.id,
+			totalChars: meta.totalChars,
+			totalLines: meta.totalLines,
 		}
 	}
 	return null

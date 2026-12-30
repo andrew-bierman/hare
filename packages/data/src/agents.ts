@@ -1,5 +1,5 @@
 import type { ReasoningEffort } from '@hare/kit'
-import { and, eq, inArray, max } from 'drizzle-orm'
+import { and, eq, inArray, max, sql } from 'drizzle-orm'
 import { member } from './auth-schema'
 import type { Db } from './index'
 import { type Refusal, REFUSALS } from './refusals'
@@ -151,7 +151,7 @@ export async function loadSubAgentSummaries(
 					name: agents.name,
 					status: agents.status,
 					orgStatus: orgBilling.status,
-					definition: agentVersions.definition,
+					description: sql<unknown>`CASE WHEN json_type(${agentVersions.definition}, '$.description') = 'text' THEN json_extract(${agentVersions.definition}, '$.description') ELSE '' END`,
 				})
 				.from(agents)
 				.leftJoin(agentVersions, eq(agentVersions.id, agents.activeVersionId))
@@ -160,14 +160,13 @@ export async function loadSubAgentSummaries(
 		),
 	)
 	return batches.flat().map((row) => {
-		const def = row.definition as { description?: unknown } | null
 		const suspended = row.status === 'suspended' || row.orgStatus === 'suspended'
 		return {
 			agentId: row.agentId,
 			organizationId: row.organizationId,
 			name: row.name,
 			status: suspended ? 'suspended' : 'active',
-			description: typeof def?.description === 'string' ? def.description : '',
+			description: typeof row.description === 'string' ? row.description : '',
 		}
 	})
 }

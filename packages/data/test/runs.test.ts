@@ -35,7 +35,7 @@ describe('data/runs', () => {
 		)
 	})
 
-	it('updateAgentRun batches the run update and per-tool upserts', async () => {
+	it('updateAgentRun aggregates duplicate tools into a single multi-row upsert batch', async () => {
 		const batch = vi.fn(async () => [])
 		const setRun = vi.fn(() => ({ where: vi.fn(() => 'run-update') }))
 		const onConflictTool = vi.fn(() => 'tool-upsert')
@@ -56,6 +56,7 @@ describe('data/runs', () => {
 			tools: [
 				{ server: '', tool: 'search_web', calls: 2, failures: 0 },
 				{ server: 'github', tool: 'get_issue', calls: 1, failures: 1 },
+				{ server: '', tool: 'search_web', calls: 1, failures: 1 },
 			],
 			status: 'completed',
 		})
@@ -67,8 +68,37 @@ describe('data/runs', () => {
 				endedAt: at,
 			}),
 		)
-		expect(valuesTool).toHaveBeenCalledTimes(2)
-		expect(batch).toHaveBeenCalledWith(['run-update', 'tool-upsert', 'tool-upsert'])
+		expect(valuesTool).toHaveBeenCalledTimes(1)
+		expect(valuesTool).toHaveBeenCalledWith([
+			{ runId: 'run-1', server: '', tool: 'search_web', calls: 3, failures: 1 },
+			{ runId: 'run-1', server: 'github', tool: 'get_issue', calls: 1, failures: 1 },
+		])
+		expect(batch).toHaveBeenCalledWith(['run-update', 'tool-upsert'])
+	})
+
+	it('updateAgentRun runs a single direct update without batching when tools is empty', async () => {
+		const batch = vi.fn(async () => [])
+		const where = vi.fn(async () => {})
+		const setRun = vi.fn(() => ({ where }))
+		const insert = vi.fn()
+
+		const db = {
+			update: vi.fn(() => ({ set: setRun })),
+			insert,
+			batch,
+		} as unknown as Db
+
+		const at = new Date(1_700_000_009_000)
+		await updateAgentRun(db, {
+			id: 'run-2',
+			at,
+			inputTokens: 50,
+			outputTokens: 20,
+		})
+
+		expect(where).toHaveBeenCalledTimes(1)
+		expect(insert).not.toHaveBeenCalled()
+		expect(batch).not.toHaveBeenCalled()
 	})
 
 	it('tidyAgentRuns batches stale-run interruption and expired-run deletion', async () => {

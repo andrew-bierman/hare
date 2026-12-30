@@ -62,5 +62,14 @@ describe('extractVaultedToolOutputRef', () => {
 	it('returns null for strings without a spilled tool output suffix', () => {
 		expect(extractVaultedToolOutputRef('normal output')).toBeNull()
 		expect(extractVaultedToolOutputRef('[truncated 10 chars] (id: invalid_prefix)')).toBeNull()
+		expect(extractVaultedToolOutputRef('x'.repeat(200_000))).toBeNull()
+		expect(
+			extractVaultedToolOutputRef(
+				`${'x'.repeat(200_000)} [truncated 200000 chars] (full output saved as to_big_payload_1; call read_tool_output)`,
+			),
+		).toEqual({
+			id: 'to_big_payload_1',
+			totalChars: 200_000,
+		})
 	})
 })
