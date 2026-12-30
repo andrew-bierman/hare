@@ -11,10 +11,14 @@ import {
 	MonitorIcon,
 	MoonIcon,
 	PanelLeftIcon,
+	PanelRightIcon,
+	PinIcon,
+	PinOffIcon,
 	PlugIcon,
 	ReceiptTextIcon,
+	SearchIcon,
 	ShieldIcon,
-	SlidersHorizontalIcon,
+	SettingsIcon,
 	SunIcon,
 	UserIcon,
 	UsersIcon,
@@ -45,7 +49,9 @@ import {
 import { Kbd, KbdGroup } from '@/components/ui/kbd'
 import { useSidebar } from '@/components/ui/sidebar'
 import { Skeleton } from '@/components/ui/skeleton'
+import { requestAgentAction } from '@/lib/agent-actions'
 import { agentsQuery } from '@/lib/agent-queries'
+import { usePinnedAgents } from '@/lib/pinned-agents'
 import { authClient } from '@/lib/auth-client'
 import {
 	compactModelLabel,
@@ -113,6 +119,8 @@ const ADMIN_WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItem[] = [
 const THEME_KEYWORDS = ['appearance', 'color', 'mode']
 const THEME_SYSTEM_KEYWORDS = ['appearance', 'color', 'mode', 'auto']
 const SHORTCUTS_KEYWORDS = ['help', 'hotkeys', 'keys']
+const DETAILS_KEYWORDS = ['panel', 'activity', 'apps', 'memory']
+const PIN_KEYWORDS = ['unpin', 'favorite', 'keep']
 const COPY_ID_KEYWORDS = ['id', 'clipboard', 'identifier']
 
 export function CommandPaletteDialog({
@@ -136,6 +144,7 @@ export function CommandPaletteDialog({
 	const { toggleSidebar } = useSidebar()
 	const { theme, setTheme } = useTheme()
 	const showActiveOrg = useShowActiveOrg()
+	const pins = usePinnedAgents(orgId)
 
 	const agentsQueryResult = useQuery(agentsQuery(orgId))
 	const liveAgents = useAgentsLive(orgId)
@@ -336,10 +345,41 @@ export function CommandPaletteDialog({
 												)
 											}
 										>
-											<SlidersHorizontalIcon />
+											<SettingsIcon />
 											<span>Open settings</span>
 										</CommandItem>
 									) : null}
+									{pathname.startsWith('/chat/') ? (
+										<>
+											<CommandItem
+												value={`Search conversation ${currentAgent?.name ?? routeAgentId}`}
+												onSelect={() => runAndClose(() => requestAgentAction('search'))}
+											>
+												<SearchIcon />
+												<span>Search conversation</span>
+												<CommandShortcut>⌘K</CommandShortcut>
+											</CommandItem>
+											<CommandItem
+												value={`Agent details ${currentAgent?.name ?? routeAgentId}`}
+												keywords={DETAILS_KEYWORDS}
+												onSelect={() => runAndClose(() => requestAgentAction('details'))}
+											>
+												<PanelRightIcon />
+												<span>Details</span>
+												<CommandShortcut>⌘.</CommandShortcut>
+											</CommandItem>
+										</>
+									) : null}
+									<CommandItem
+										value={`Pin to sidebar ${currentAgent?.name ?? routeAgentId}`}
+										keywords={PIN_KEYWORDS}
+										onSelect={() => runAndClose(() => pins.toggle(routeAgentId))}
+									>
+										{pins.ids.includes(routeAgentId) ? <PinOffIcon /> : <PinIcon />}
+										<span>
+											{pins.ids.includes(routeAgentId) ? 'Unpin from sidebar' : 'Pin to sidebar'}
+										</span>
+									</CommandItem>
 									<CommandItem
 										value={`Copy agent ID ${currentAgent?.name ?? routeAgentId}`}
 										keywords={COPY_ID_KEYWORDS}

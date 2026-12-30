@@ -5,6 +5,7 @@ import * as React from 'react'
 import { useCommandPalette } from '@/components/command-palette'
 import { NavUser } from '@/components/nav-user'
 import { OrgSwitcher } from '@/components/org-switcher'
+import { PinnedAgents } from '@/components/pinned-agents'
 import {
 	Sidebar,
 	SidebarContent,
@@ -26,10 +27,12 @@ const items = [
 
 export const AppSidebar = React.memo(function AppSidebar({
 	user,
+	orgId,
 	isPlatformAdmin = false,
 	...props
 }: React.ComponentProps<typeof Sidebar> & {
 	user: { name: string; email: string; image?: string | null }
+	orgId: string
 	isPlatformAdmin?: boolean
 }) {
 	const pathname = useLocation({ select: (location) => location.pathname })
@@ -79,6 +82,7 @@ export const AppSidebar = React.memo(function AppSidebar({
 						))}
 					</SidebarMenu>
 				</SidebarGroup>
+				{orgId ? <PinnedAgents orgId={orgId} /> : null}
 			</SidebarContent>
 			<SidebarFooter>
 				<NavUser user={user} isPlatformAdmin={isPlatformAdmin} />

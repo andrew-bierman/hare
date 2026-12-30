@@ -1,9 +1,13 @@
 // The chat header besides Call: the agent's name, which opens everything else that can be done with it.
+import { AGENT_ACTION_EVENT, type AgentAction } from '@/lib/agent-actions'
+import { usePinnedAgents } from '@/lib/pinned-agents'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
 	ChevronDownIcon,
 	PanelRightIcon,
+	PinIcon,
+	PinOffIcon,
 	SearchIcon,
 	SettingsIcon,
 	WorkflowIcon,
@@ -46,6 +50,18 @@ export function AgentTitleMenu({
 	const { data } = useQuery(agentDefinitionQuery(orgId, agentId))
 	const [searching, setSearching] = useState(false)
 	const attention = useAppsNeedingAttention()
+	const pins = usePinnedAgents(orgId)
+	const pinned = pins.ids.includes(agentId)
+
+	useEffect(() => {
+		const onAction = (event: Event) => {
+			const { detail } = event as CustomEvent<AgentAction>
+			if (detail === 'details') onOpenDetails()
+			else if (connected) setSearching(true)
+		}
+		window.addEventListener(AGENT_ACTION_EVENT, onAction)
+		return () => window.removeEventListener(AGENT_ACTION_EVENT, onAction)
+	}, [connected, onOpenDetails])
 
 	useEffect(() => {
 		if (!connected) return
@@ -83,6 +99,10 @@ export function AgentTitleMenu({
 						<PanelRightIcon />
 						Details
 						<DropdownMenuShortcut>⌘.</DropdownMenuShortcut>
+					</DropdownMenuItem>
+					<DropdownMenuItem onSelect={() => pins.toggle(agentId)}>
+						{pinned ? <PinOffIcon /> : <PinIcon />}
+						{pinned ? 'Unpin from sidebar' : 'Pin to sidebar'}
 					</DropdownMenuItem>
 					{Boolean(data?.definition.workflows.length) && (
 						<DropdownMenuItem asChild>
