@@ -2531,7 +2531,7 @@
 			"voice.live.dual.thinkTimeoutMs": {
 				"type": "Stepper",
 				"props": {
-					"label": "Think timeout (ms)",
+					"label": "Wait for the answer (ms)",
 					"hint": null,
 					"disabled": false,
 					"value": {
