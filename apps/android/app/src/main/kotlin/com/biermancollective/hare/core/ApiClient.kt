@@ -22,7 +22,7 @@ class ApiException(
 /**
  * Talks to hare-web's `/api/v1` with Bearer tokens managed by [TokenStore].
  * Refreshes stale tokens proactively and retries once after a 401; a refused refresh signs out.
- * Never attaches the Bearer token to requests whose origin differs from [baseUrl].
+ * Only ever builds requests for [baseUrl]; OkHttp drops `Authorization` when a redirect leaves that origin.
  */
 class ApiClient(
     baseUrlString: String,
@@ -61,27 +61,6 @@ class ApiClient(
             "orgs/${escapePathSegment(orgId)}/agents/${escapePathSegment(agentId)}/connect-token",
             body = null,
         ) { HareJson.decodeFromString(ConnectToken.serializer(), it) }
-
-    /**
-     * Fetches an arbitrary URL, attaching the Bearer token ONLY if the target matches [baseUrl]'s
-     * scheme, host, and port.
-     */
-    suspend fun fetchUrl(url: HttpUrl): Pair<Int, String> {
-        val request = if (isSameOrigin(url)) {
-            sendAuthorized { token ->
-                Request.Builder()
-                    .url(url)
-                    .get()
-                    .header("Authorization", "Bearer $token")
-                    .header("Accept", "application/json")
-                    .build()
-            }
-        } else {
-            val req = Request.Builder().url(url).get().build()
-            execute(req)
-        }
-        return request
-    }
 
     internal fun isSameOrigin(url: HttpUrl): Boolean =
         url.scheme.equals(baseUrl.scheme, ignoreCase = true) &&
