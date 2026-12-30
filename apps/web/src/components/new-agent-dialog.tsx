@@ -3,8 +3,8 @@ import { CreateAgentInput } from '@hare/core/schemas'
 import { useForm } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { BotOffIcon, PlusIcon } from 'lucide-react'
-import { useState } from 'react'
+import { BotOffIcon, PlusIcon, SearchIcon } from 'lucide-react'
+import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { LoadError } from '@/components/load-error'
 import { Button } from '@/components/ui/button'
@@ -42,11 +42,17 @@ import { modelSourceLabel } from '@/lib/model-source'
 import { browserTimeZone } from '@/lib/usage'
 
 export function NewAgentDialog({ orgId }: { orgId: string }) {
+	const queryClient = useQueryClient()
 	const [open, setOpen] = useState(false)
+	const prefetch = useCallback(() => {
+		if (!orgId) return
+		void queryClient.prefetchQuery(newAgentOptionsQuery(orgId))
+		void queryClient.prefetchQuery(orgProviderKeysQuery(orgId))
+	}, [queryClient, orgId])
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
 			<DialogTrigger asChild>
-				<Button size="sm">
+				<Button size="sm" onMouseEnter={prefetch} onFocus={prefetch}>
 					<PlusIcon />
 					New agent
 				</Button>
@@ -69,7 +75,8 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 	const navigate = useNavigate()
 	const options = useQuery(newAgentOptionsQuery(orgId))
 	const providerKeys = useQuery(orgProviderKeysQuery(orgId))
-	const byok = orgByok(orgId, providerKeys.data)
+	const byok = useMemo(() => orgByok(orgId, providerKeys.data), [orgId, providerKeys.data])
+	const [templateSearch, setTemplateSearch] = useState('')
 	const create = useMutation({
 		mutationFn: (data: CreateAgentInput) => createAgentRequest(orgId, data),
 		onSuccess: async (created, data) => {
@@ -79,8 +86,24 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 			void navigate({ to: '/chat/$agentId', params: { agentId: created.id }, search: { setup: 1 } })
 		},
 	})
-	const templates = options.data?.templates ?? []
-	const models = options.data?.models ?? []
+	const templates = useMemo(() => options.data?.templates ?? [], [options.data?.templates])
+	const models = useMemo(() => options.data?.models ?? [], [options.data?.models])
+	const listedModels = useMemo(
+		() =>
+			models.map((m) => ({
+				id: m.id,
+				label: m.label,
+				detail: [modelSourceLabel(m.id), formatTokenPrice(m.price)].filter(Boolean).join(' · '),
+			})),
+		[models],
+	)
+	const filteredTemplates = useMemo(() => {
+		const q = templateSearch.trim().toLowerCase()
+		if (!q) return templates
+		return templates.filter(
+			(t) => t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q),
+		)
+	}, [templates, templateSearch])
 	const first = templates[0]
 
 	const form = useForm({
@@ -135,26 +158,45 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 						{(field) => (
 							<FieldSet>
 								<FieldLegend variant="label">Template</FieldLegend>
-								<RadioGroup
-									value={field.state.value}
-									onValueChange={(id) => {
-										field.handleChange(id)
-										const template = templates.find((t) => t.id === id)
-										if (template?.modelId) form.setFieldValue('modelId', template.modelId)
-									}}
-								>
-									{templates.map((template) => (
-										<FieldLabel key={template.id} htmlFor={`template-${template.id}`}>
-											<Field orientation="horizontal">
-												<FieldContent>
-													<FieldTitle>{template.title}</FieldTitle>
-													<FieldDescription>{template.description}</FieldDescription>
-												</FieldContent>
-												<RadioGroupItem value={template.id} id={`template-${template.id}`} />
-											</Field>
-										</FieldLabel>
-									))}
-								</RadioGroup>
+								{templates.length > 4 && (
+									<div className="relative mb-2">
+										<SearchIcon
+											aria-hidden="true"
+											className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+										/>
+										<Input
+											value={templateSearch}
+											onChange={(e) => setTemplateSearch(e.target.value)}
+											placeholder="Filter templates…"
+											aria-label="Filter templates"
+											className="pl-8"
+										/>
+									</div>
+								)}
+								{filteredTemplates.length === 0 ? (
+									<FieldDescription>No templates match this filter.</FieldDescription>
+								) : (
+									<RadioGroup
+										value={field.state.value}
+										onValueChange={(id) => {
+											field.handleChange(id)
+											const template = templates.find((t) => t.id === id)
+											if (template?.modelId) form.setFieldValue('modelId', template.modelId)
+										}}
+									>
+										{filteredTemplates.map((template) => (
+											<FieldLabel key={template.id} htmlFor={`template-${template.id}`}>
+												<Field orientation="horizontal">
+													<FieldContent>
+														<FieldTitle>{template.title}</FieldTitle>
+														<FieldDescription>{template.description}</FieldDescription>
+													</FieldContent>
+													<RadioGroupItem value={template.id} id={`template-${template.id}`} />
+												</Field>
+											</FieldLabel>
+										))}
+									</RadioGroup>
+								)}
 								<FieldError errors={field.state.meta.errors} />
 							</FieldSet>
 						)}
@@ -184,13 +226,7 @@ function NewAgentForm({ orgId, onCreated }: { orgId: string; onCreated: () => vo
 									id="agent-model"
 									kind="chat"
 									value={field.state.value}
-									models={models.map((m) => ({
-										id: m.id,
-										label: m.label,
-										detail: [modelSourceLabel(m.id), formatTokenPrice(m.price)]
-											.filter(Boolean)
-											.join(' · '),
-									}))}
+									models={listedModels}
 									byokModels={options.data.byokModels}
 									byok={byok}
 									onChange={field.handleChange}

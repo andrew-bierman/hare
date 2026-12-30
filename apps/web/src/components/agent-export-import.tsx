@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { DownloadIcon, FileUpIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { CheckIcon, CopyIcon, DownloadIcon, FileUpIcon } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,6 +22,7 @@ import {
 	loadImportPreview,
 	previewImportRequest,
 } from '@/lib/export-import'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 type Preview = {
 	definition: unknown
@@ -57,15 +58,33 @@ function slug(name: string) {
 }
 
 export function useExportAgent(orgId: string, agentId: string) {
-	const query = useQuery(exportAgentQuery(orgId, agentId))
-	const exportAgent = () => {
-		if (!query.data) return
-		downloadJson(`${slug(query.data.preview.name)}.hare-agent.json`, query.data)
-		toast.success(`Exported ${query.data.preview.name}`)
-	}
+	const queryClient = useQueryClient()
+	const [isPending, setIsPending] = useState(false)
+
+	const prefetchExport = useCallback(() => {
+		if (!orgId || !agentId) return
+		void queryClient.prefetchQuery(exportAgentQuery(orgId, agentId))
+	}, [queryClient, orgId, agentId])
+
+	const exportAgent = useCallback(() => {
+		if (!orgId || !agentId || isPending) return
+		setIsPending(true)
+		void queryClient
+			.fetchQuery(exportAgentQuery(orgId, agentId))
+			.then((data) => {
+				downloadJson(`${slug(data.preview.name)}.hare-agent.json`, data)
+				toast.success(`Exported ${data.preview.name}`)
+			})
+			.catch((error: unknown) => {
+				toast.error(error instanceof Error ? error.message : 'Could not export agent')
+			})
+			.finally(() => setIsPending(false))
+	}, [queryClient, orgId, agentId, isPending])
+
 	return {
 		exportAgent,
-		isPending: query.isPending,
+		prefetchExport,
+		isPending,
 	}
 }
 
@@ -78,13 +97,15 @@ export function ExportAgentButton({
 	agentId: string
 	disabled?: boolean
 }) {
-	const { exportAgent, isPending } = useExportAgent(orgId, agentId)
+	const { exportAgent, prefetchExport, isPending } = useExportAgent(orgId, agentId)
 	return (
 		<Button
 			type="button"
 			variant="outline"
 			size="sm"
 			disabled={disabled || isPending}
+			onMouseEnter={prefetchExport}
+			onFocus={prefetchExport}
 			onClick={exportAgent}
 		>
 			{isPending ? <Spinner /> : <DownloadIcon />}
@@ -110,6 +131,12 @@ function formatImportNotice(notice: Preview['notices'][number]): string {
 
 function ImportPreviewSummary({ preview }: { preview: Preview }) {
 	const { model, voice, tools, mcpServers, name } = preview.preview
+	const [showJson, setShowJson] = useState(false)
+	const { copied, copy } = useCopyFeedback()
+	const formattedJson = useMemo(
+		() => (showJson ? JSON.stringify(preview.definition, null, 2) : ''),
+		[showJson, preview.definition],
+	)
 	return (
 		<div className="flex flex-col gap-3 text-sm">
 			<p className="font-medium">{name}</p>
@@ -143,6 +170,36 @@ function ImportPreviewSummary({ preview }: { preview: Preview }) {
 					})}
 				</ul>
 			)}
+			<div className="flex flex-col gap-2">
+				<div className="flex items-center gap-2">
+					<Button
+						type="button"
+						variant="ghost"
+						size="xs"
+						onClick={() => setShowJson((open) => !open)}
+					>
+						{showJson ? 'Hide JSON' : 'Inspect JSON'}
+					</Button>
+					{showJson && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="xs"
+							onClick={() =>
+								void copy(formattedJson, { errorMessage: 'Could not copy JSON to clipboard.' })
+							}
+						>
+							{copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+							{copied ? 'Copied' : 'Copy JSON'}
+						</Button>
+					)}
+				</div>
+				{showJson && (
+					<pre className="max-h-48 overflow-auto rounded-md border bg-muted/40 p-2.5 font-mono text-xs">
+						{formattedJson}
+					</pre>
+				)}
+			</div>
 		</div>
 	)
 }
