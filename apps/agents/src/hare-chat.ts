@@ -3555,6 +3555,8 @@ export class HareChat extends VoiceThink<Env> {
 					error?: string
 				} = await this.runAgentTool(ChildClass, {
 					input,
+					// Clients are shown the preview, which defaults to the whole input, identity and all.
+					inputPreview: input.task,
 					runId: toolCallId ? `agent-tool:${toolCallId}${batch ? `:${index}` : ''}` : undefined,
 					parentToolCallId: toolCallId,
 					display: { name },

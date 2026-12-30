@@ -3,7 +3,7 @@
 import { env, exports } from 'cloudflare:workers'
 import { connectInstanceName } from '@hare/data/connect'
 import { getAgentByName } from 'agents'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
 	ask,
 	CATALOG,
@@ -26,6 +26,13 @@ const agent = (agentId: string) =>
 	)
 
 const delegate = (tasks: string[]) => `${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ tasks })}`
+
+interface StartedRun {
+	kind: string
+	runId: string
+	display?: { name?: string }
+	inputPreview?: unknown
+}
 
 /** The runs a turn's delegation started, and the card name of each. */
 function startedRuns(frames: Frame[]) {
@@ -68,6 +75,26 @@ describe('subagents copied from the agent', () => {
 		const charges = await chargesOf(id)
 		expect(charges.filter((charge) => charge.parentAgentId === id).length).toBeGreaterThanOrEqual(2)
 		expect(charges.every((charge) => charge.userId === 'user-1')).toBe(true)
+	})
+
+	it('shows a client the task of a run, never whose it is', async () => {
+		const id = await seedAgent(definition())
+		const live = await connect(id)
+		await done(live.frames, sendChat(live.ws, delegate(['count the ships'])).request)
+		await taskResult(live.ws, startedRuns(live.frames)[0]!.runId)
+		live.ws.close()
+		// A later socket is sent the run again, from storage.
+		const replayed = await connect(id)
+		await vi.waitFor(() => expect(startedRuns(replayed.frames)).not.toEqual([]))
+		replayed.ws.close()
+
+		for (const frames of [live.frames, replayed.frames]) {
+			const events = frames.filter((f) => f.type === 'agent-tool-event')
+			expect(startedRuns(events).map((run) => run.inputPreview)).toEqual(['count the ships'])
+			const sent = JSON.stringify(events)
+			for (const secret of [id, 'user-1', 'org-1', '__hareSubAgent', 'parentAgentId'])
+				expect(sent).not.toContain(secret)
+		}
 	})
 
 	it('answers inside the turn for an API run', async () => {
