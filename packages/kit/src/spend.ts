@@ -38,6 +38,10 @@ export interface StepUsage {
 
 const TOKENS_PER_PRICE_UNIT = 1_000_000
 
+function positiveCount(n: unknown): number {
+	return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0
+}
+
 /**
  * Token counts from the AI SDK's usage record. A provider that reports no
  * cache reads counts all input as uncached.
@@ -50,17 +54,16 @@ export function usageOf(usage: unknown): StepUsage {
 		cacheWriteTokens?: number
 		inputTokenDetails?: { cacheReadTokens?: number; cacheWriteTokens?: number }
 	}
-	const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0)
-	const input = count(given.inputTokens)
+	const input = positiveCount(given.inputTokens)
 	const cachedInput = Math.min(
 		input,
-		count(given.inputTokenDetails?.cacheReadTokens ?? given.cachedInputTokens),
+		positiveCount(given.inputTokenDetails?.cacheReadTokens ?? given.cachedInputTokens),
 	)
 	const cacheWrite = Math.min(
 		Math.max(0, input - cachedInput),
-		count(given.inputTokenDetails?.cacheWriteTokens ?? given.cacheWriteTokens),
+		positiveCount(given.inputTokenDetails?.cacheWriteTokens ?? given.cacheWriteTokens),
 	)
-	return { input, cachedInput, output: count(given.outputTokens), cacheWrite }
+	return { input, cachedInput, output: positiveCount(given.outputTokens), cacheWrite }
 }
 
 /** Estimated US dollars for a step, or null without a price. Cache writes bill at the
@@ -232,7 +235,9 @@ export function dayStart(at: number, timeZone: string) {
 		return Math.floor(at / DAY_MS) * DAY_MS
 	}
 	const targetDay = dayKey(at, timeZone)
-	const [y, m, d] = targetDay.split('-').map(Number) as [number, number, number]
+	const y = Number(targetDay.slice(0, 4))
+	const m = Number(targetDay.slice(5, 7))
+	const d = Number(targetDay.slice(8, 10))
 	const midnightUtc = Date.UTC(y, m - 1, d)
 	const guess = midnightUtc - zoneOffsetMs(midnightUtc, timeZone)
 	// The offset at the first guess can differ from the one at local midnight; one correction settles it.

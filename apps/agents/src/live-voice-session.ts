@@ -8,7 +8,6 @@ import {
 	audioFrame as googleAudioFrame,
 	audioStreamEndFrame as googleAudioStreamEndFrame,
 	clientTextFrame as googleClientTextFrame,
-	type GeminiFunctionDeclaration,
 	geminiLiveUrl,
 	liveSetupFrame as googleLiveSetupFrame,
 	parseLiveServerFrame,
@@ -38,6 +37,8 @@ const AUDIO_CONFIG_FRAME = JSON.stringify({
 })
 const PLAYBACK_INTERRUPT_FRAME = '{"type":"playback_interrupt"}'
 const TRANSCRIPT_START_ASSISTANT_FRAME = '{"type":"transcript_start","role":"assistant"}'
+const TRANSCRIPT_DELTA_PREFIX = '{"type":"transcript_delta","text":'
+const TRANSCRIPT_DELTA_SUFFIX = '}'
 const STATUS_FRAMES = {
 	idle: '{"type":"status","status":"idle"}',
 	listening: '{"type":"status","status":"listening"}',
@@ -165,8 +166,9 @@ export class LiveVoiceSession {
 		this.#ended = true
 		// Hanging up mid-reply keeps what was said.
 		this.#commitHeard(this.#heard + this.#heardDuringReply)
-		if (this.#assistantText.trim()) {
-			this.#commits.push({ role: 'assistant', text: this.#assistantText.trim() })
+		const assistantTrimmed = this.#assistantText.trim()
+		if (assistantTrimmed) {
+			this.#commits.push({ role: 'assistant', text: assistantTrimmed })
 		}
 		for (const entry of this.#commits) {
 			if (entry.text) this.#opts.onTranscriptCommit?.(entry.role, entry.text)
@@ -269,17 +271,12 @@ export class LiveVoiceSession {
 	#sendInitialSetup(): void {
 		const { api, model, speaker, instructions, tools, vad, transcription } = this.#opts
 		if (api === 'google-live') {
-			const declarations: GeminiFunctionDeclaration[] = tools.map((t) => ({
-				name: t.name,
-				description: t.description,
-				parameters: t.parameters,
-			}))
 			this.#sendRaw(
 				googleLiveSetupFrame({
 					model,
 					speaker,
 					systemInstruction: instructions,
-					tools: declarations,
+					tools,
 					...(vad
 						? {
 								vad: {
@@ -462,8 +459,8 @@ export class LiveVoiceSession {
 	}
 
 	#sendInterim(partial: string): void {
-		const text = (this.#replying ? this.#heardDuringReply : this.#heard) + partial
-		if (text.trim()) this.#sendClientJson({ type: 'transcript_interim', text: text.trim() })
+		const text = ((this.#replying ? this.#heardDuringReply : this.#heard) + partial).trim()
+		if (text) this.#sendClientJson({ type: 'transcript_interim', text })
 	}
 
 	#showHeard(late: boolean): void {
@@ -487,7 +484,8 @@ export class LiveVoiceSession {
 	}
 
 	#commitHeard(text: string): void {
-		if (text.trim()) this.#opts.onTranscriptCommit?.('user', text.trim())
+		const trimmed = text.trim()
+		if (trimmed) this.#opts.onTranscriptCommit?.('user', trimmed)
 	}
 
 	#onInputTranscript(itemId: string, text: string): void {
@@ -502,9 +500,15 @@ export class LiveVoiceSession {
 	}
 
 	#flushCommits(): void {
-		while (this.#commits[0]?.text !== undefined) {
-			const { role, text } = this.#commits.shift()!
-			if (text) this.#opts.onTranscriptCommit?.(role, text)
+		let flushed = 0
+		const len = this.#commits.length
+		while (flushed < len && this.#commits[flushed].text !== undefined) flushed++
+		if (flushed === 0) return
+		const ready = flushed === len ? this.#commits : this.#commits.slice(0, flushed)
+		if (flushed === len) this.#commits = []
+		else this.#commits.splice(0, flushed)
+		for (const entry of ready) {
+			if (entry.text) this.#opts.onTranscriptCommit?.(entry.role, entry.text)
 		}
 	}
 
@@ -527,7 +531,9 @@ export class LiveVoiceSession {
 			this.#sendClientRaw(TRANSCRIPT_START_ASSISTANT_FRAME)
 		}
 		this.#assistantText += delta
-		this.#sendClientJson({ type: 'transcript_delta', text: delta })
+		this.#sendClientRaw(
+			`${TRANSCRIPT_DELTA_PREFIX}${JSON.stringify(delta)}${TRANSCRIPT_DELTA_SUFFIX}`,
+		)
 	}
 
 	#finishAssistantTurn(): void {

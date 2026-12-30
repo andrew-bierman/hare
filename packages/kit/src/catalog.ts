@@ -97,9 +97,12 @@ type RawModel = { name?: unknown; properties?: unknown }
 
 import { amount, effortsOf, flag, priceOf, type RawProperty, structured } from './catalog-helpers'
 
+const ISO_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}/
+
 /** A readable label from an id: its last path segment. */
 export function labelFor(id: string) {
-	return id.split('/').at(-1) || id
+	const slash = id.lastIndexOf('/')
+	return slash === -1 ? id : id.slice(slash + 1) || id
 }
 
 const EMPTY_PROPERTIES: ReadonlyMap<string, unknown> = new Map()
@@ -124,6 +127,8 @@ export function parseCatalog(raw: unknown): CatalogModel[] {
 		const { efforts, mandatory } = effortsOf(props.get('reasoning_effort'))
 		const price = priceOf(props.get('price'))
 		const maxOutput = amount(props.get('max_output_tokens') ?? props.get('max_tokens'))
+		const structuredOutput =
+			props.get('structured_output') ?? props.get('supports_structured_output')
 		models.push({
 			id,
 			label: labelFor(id),
@@ -135,13 +140,11 @@ export function parseCatalog(raw: unknown): CatalogModel[] {
 			maxOutputTokens: maxOutput === undefined ? null : Math.floor(maxOutput),
 			supportsVision: flag(props.get('vision') ?? props.get('supports_vision')),
 			supportsStructuredOutput:
-				(props.get('structured_output') ?? props.get('supports_structured_output')) !== undefined
-					? flag(props.get('structured_output') ?? props.get('supports_structured_output'))
-					: supportsStructuredOutput(id),
+				structuredOutput !== undefined ? flag(structuredOutput) : supportsStructuredOutput(id),
 			supportsReasoning: flag(props.get('reasoning')) || efforts.length > 0,
 			cacheWrite: price?.cacheWrite ?? null,
 			deprecationDate:
-				typeof deprecation === 'string' && /^\d{4}-\d{2}-\d{2}/.test(deprecation)
+				typeof deprecation === 'string' && ISO_DATE_PREFIX_RE.test(deprecation)
 					? deprecation.slice(0, 10)
 					: null,
 			requiresWorkersPaid: flag(props.get('require_workers_paid')),
@@ -260,7 +263,10 @@ const UNSUPPORTED_STRUCTURED_OUTPUT_PREFIXES = ['@cf/mistralai/'] as const
 
 /** Whether the given model supports structured JSON Schema `response_format`. */
 export function supportsStructuredOutput(modelId: string): boolean {
-	return !UNSUPPORTED_STRUCTURED_OUTPUT_PREFIXES.some((prefix) => modelId.startsWith(prefix))
+	for (const prefix of UNSUPPORTED_STRUCTURED_OUTPUT_PREFIXES) {
+		if (modelId.startsWith(prefix)) return false
+	}
+	return true
 }
 
 /** Default chat model and fallback for new agents/templates (cheapest priced tool-calling pair). */
