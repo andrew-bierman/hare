@@ -36,7 +36,12 @@ import {
 	deleteWebhook,
 	setWebhookEnabled,
 } from '@/lib/agent-webhooks'
-import { buildWebhookCurlSnippet } from '@/lib/skills-webhooks-ux'
+import {
+	buildWebhookPresetCurl,
+	STANDARD_WEBHOOK_HEADERS,
+	WEBHOOK_PAYLOAD_PRESETS,
+	type WebhookPayloadPresetId,
+} from '@/lib/memory-webhooks-ux'
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 function statusBadge(status: 'accepted' | 'duplicate' | 'rejected' | null) {
@@ -50,6 +55,93 @@ function statusBadge(status: 'accepted' | 'duplicate' | 'rejected' | null) {
 		default:
 			return <Badge variant="outline">No deliveries yet</Badge>
 	}
+}
+
+/** Collapsible Standard Webhooks curl tester with sample payload presets, exported for SSR/unit testing. */
+export function WebhookCurlTester({
+	url,
+	secret,
+	workflow,
+	defaultOpen = false,
+}: {
+	url: string
+	secret: string | null
+	workflow: string | null
+	defaultOpen?: boolean
+}) {
+	const [open, setOpen] = useState(defaultOpen)
+	const [presetId, setPresetId] = useState<WebhookPayloadPresetId>('ping')
+	const { copied, copy } = useCopyFeedback()
+	const curlSnippet = useMemo(
+		() => buildWebhookPresetCurl({ url, secret, workflow, presetId }),
+		[url, secret, workflow, presetId],
+	)
+
+	return (
+		<Collapsible open={open} onOpenChange={setOpen}>
+			<div className="rounded-lg border" data-webhook-curl-tester>
+				<div className="flex items-center justify-between gap-2 px-3 py-2">
+					<CollapsibleTrigger asChild>
+						<button
+							type="button"
+							className="flex min-w-0 flex-1 items-center gap-2 text-left font-medium text-xs"
+						>
+							<TerminalIcon className="size-3.5 shrink-0 text-muted-foreground" />
+							<span>Test signed request (curl)</span>
+							<ChevronDownIcon
+								className={`ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`}
+							/>
+						</button>
+					</CollapsibleTrigger>
+					<Button
+						type="button"
+						variant="ghost"
+						size="xs"
+						onClick={() => void copy(curlSnippet, { errorMessage: 'Could not copy to clipboard.' })}
+					>
+						{copied ? <CheckIcon /> : <CopyIcon />}
+						{copied ? 'Copied' : 'Copy'}
+					</Button>
+				</div>
+				<CollapsibleContent>
+					<div className="flex flex-col gap-2 border-t bg-muted/25 px-3 py-2">
+						<div className="flex flex-wrap items-center justify-between gap-2">
+							<div
+								className="flex flex-wrap items-center gap-1"
+								role="group"
+								aria-label="Sample webhook payload presets"
+							>
+								{WEBHOOK_PAYLOAD_PRESETS.map((preset) => (
+									<Button
+										key={preset.id}
+										type="button"
+										size="xs"
+										variant={presetId === preset.id ? 'secondary' : 'outline'}
+										className="h-6 text-[11px]"
+										aria-pressed={presetId === preset.id}
+										title={preset.description}
+										onClick={() => setPresetId(preset.id)}
+									>
+										{preset.label}
+									</Button>
+								))}
+							</div>
+							<div className="flex flex-wrap items-center gap-1">
+								{STANDARD_WEBHOOK_HEADERS.map((header) => (
+									<Badge key={header} variant="outline" className="font-mono text-[10px]">
+										{header}
+									</Badge>
+								))}
+							</div>
+						</div>
+					</div>
+					<pre className="overflow-x-auto border-t bg-muted/40 p-3 font-mono text-xs leading-relaxed">
+						{curlSnippet}
+					</pre>
+				</CollapsibleContent>
+			</div>
+		</Collapsible>
+	)
 }
 
 export function AgentWebhooks({
@@ -67,25 +159,13 @@ export function AgentWebhooks({
 	const queryClient = useQueryClient()
 	const query = useQuery(agentWebhookQuery(orgId, agentId))
 	const [revealedSecret, setRevealedSecret] = useState<string | null>(null)
-	const [snippetOpen, setSnippetOpen] = useState(false)
-	const { copied, copy } = useCopyFeedback<'url' | 'secret' | 'curl'>()
+	const { copied, copy } = useCopyFeedback<'url' | 'secret'>()
 
-	const copyText = (text: string, which: 'url' | 'secret' | 'curl') => {
+	const copyText = (text: string, which: 'url' | 'secret') => {
 		void copy(text, { key: which, errorMessage: 'Could not copy to clipboard.' })
 	}
 
 	const endpointUrl = query.data?.url ?? ''
-	const curlSnippet = useMemo(
-		() =>
-			endpointUrl
-				? buildWebhookCurlSnippet({
-						url: endpointUrl,
-						secret: revealedSecret,
-						workflow,
-					})
-				: '',
-		[endpointUrl, revealedSecret, workflow],
-	)
 
 	const rotate = useMutation({
 		mutationFn: () => createOrRotateWebhook(orgId, agentId),
@@ -121,7 +201,7 @@ export function AgentWebhooks({
 
 	if (query.isPending) {
 		return (
-			<div className="flex items-center gap-2 text-sm text-muted-foreground">
+			<div className="flex items-center gap-2 text-muted-foreground text-sm">
 				<Spinner />
 				Loading webhook settings…
 			</div>
@@ -229,7 +309,7 @@ export function AgentWebhooks({
 
 					<Field>
 						<FieldLabel>Delivery summary</FieldLabel>
-						<div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+						<div className="flex flex-wrap items-center gap-2 text-muted-foreground text-sm">
 							<Badge variant={endpoint.enabled ? 'secondary' : 'outline'}>
 								{endpoint.enabled ? 'Active' : 'Paused'}
 							</Badge>
@@ -241,39 +321,8 @@ export function AgentWebhooks({
 						</div>
 					</Field>
 
-					{curlSnippet && (
-						<Collapsible open={snippetOpen} onOpenChange={setSnippetOpen}>
-							<div className="rounded-lg border">
-								<div className="flex items-center justify-between gap-2 px-3 py-2">
-									<CollapsibleTrigger asChild>
-										<button
-											type="button"
-											className="flex min-w-0 flex-1 items-center gap-2 text-left font-medium text-xs"
-										>
-											<TerminalIcon className="size-3.5 shrink-0 text-muted-foreground" />
-											<span>Test signed request (curl)</span>
-											<ChevronDownIcon
-												className={`ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform ${snippetOpen ? 'rotate-180' : ''}`}
-											/>
-										</button>
-									</CollapsibleTrigger>
-									<Button
-										type="button"
-										variant="ghost"
-										size="xs"
-										onClick={() => copyText(curlSnippet, 'curl')}
-									>
-										{copied === 'curl' ? <CheckIcon /> : <CopyIcon />}
-										{copied === 'curl' ? 'Copied' : 'Copy'}
-									</Button>
-								</div>
-								<CollapsibleContent>
-									<pre className="overflow-x-auto border-t bg-muted/40 p-3 font-mono text-xs leading-relaxed">
-										{curlSnippet}
-									</pre>
-								</CollapsibleContent>
-							</div>
-						</Collapsible>
+					{endpointUrl && (
+						<WebhookCurlTester url={endpointUrl} secret={revealedSecret} workflow={workflow} />
 					)}
 
 					{canEdit && (

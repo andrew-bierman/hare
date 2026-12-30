@@ -1,11 +1,13 @@
 // A member's own memory with an agent, read and replaced through HareChat's getMemory/setMemory callables.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly } from '@tanstack/react-router'
-import { CheckIcon, CopyIcon } from 'lucide-react'
+import { cn } from 'cn'
+import { CheckIcon, CopyIcon, DownloadIcon, EyeIcon, PencilIcon } from 'lucide-react'
 import { Suspense, useId, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { SectionErrorBoundary } from '@/components/route-fallbacks'
+import { MessageResponse } from '@/components/ai-elements/message'
 import { LoadError } from '@/components/load-error'
+import { SectionErrorBoundary } from '@/components/route-fallbacks'
 import { Button } from '@/components/ui/button'
 import {
 	Field,
@@ -18,11 +20,22 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
-import { cn } from 'cn'
-import { DEFAULT_MEMORY_MAX_TOKENS, memoryBudgetState } from '@/lib/memory-budget'
 import { HareAgentProvider, useHareAgent } from '@/lib/hare-chat'
 import { callQuery } from '@/lib/hare-chat-helpers'
+import { DEFAULT_MEMORY_MAX_TOKENS, memoryBudgetState } from '@/lib/memory-budget'
+import { buildMemoryFilename, countMemoryWords } from '@/lib/memory-webhooks-ux'
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
+
+function triggerMarkdownDownload(content: string, filename: string) {
+	if (typeof document === 'undefined' || typeof URL === 'undefined') return
+	const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' })
+	const objectUrl = URL.createObjectURL(blob)
+	const link = document.createElement('a')
+	link.href = objectUrl
+	link.download = filename
+	link.click()
+	setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+}
 
 export function AgentMemory({
 	agentId,
@@ -56,7 +69,7 @@ export function AgentMemory({
 					<ClientOnly fallback={loading}>
 						<Suspense fallback={loading}>
 							<HareAgentProvider agentId={agentId} userId={userId}>
-								<MemoryEditor maxTokens={maxTokens} />
+								<MemoryEditor agentId={agentId} maxTokens={maxTokens} />
 							</HareAgentProvider>
 						</Suspense>
 					</ClientOnly>
@@ -66,37 +79,42 @@ export function AgentMemory({
 	)
 }
 
-function MemoryEditor({ maxTokens }: { maxTokens: number }) {
+/** Presentational personal-memory editor, exported for direct SSR/unit testing. */
+export function MemoryEditorView({
+	agentId,
+	value,
+	dirty,
+	saving,
+	maxTokens,
+	onChange,
+	onSave,
+	onRevert,
+	onClear,
+}: {
+	agentId: string
+	value: string
+	dirty: boolean
+	saving: boolean
+	maxTokens: number
+	onChange: (next: string) => void
+	onSave: () => void
+	onRevert: () => void
+	onClear: () => void
+}) {
 	const id = useId()
-	const hare = useHareAgent()
-	const queryClient = useQueryClient()
-	const query = useQuery(callQuery(hare, 'getMemory'))
-	const [draft, setDraft] = useState<string | null>(null)
+	const [mode, setMode] = useState<'edit' | 'preview'>('edit')
 	const { copied, copy } = useCopyFeedback()
-	const save = useMutation({
-		mutationFn: (text: string) => hare.agent.stub.setMemory(text),
-		onSuccess: (text) => {
-			queryClient.setQueryData(callQuery(hare, 'getMemory').queryKey, text)
-			setDraft(null)
-			toast.success('Memory saved')
-		},
-		onError: (error) => toast.error(error.message),
-	})
-	const saved = query.data ?? ''
-	const value = draft ?? saved
-	const dirty = draft !== null && draft !== saved
 	const budget = useMemo(() => memoryBudgetState(value, maxTokens), [value, maxTokens])
 	const lineCount = useMemo(() => (value.length === 0 ? 0 : value.split('\n').length), [value])
-	if (query.isPending) return <Skeleton className="h-40 w-full" />
-	if (query.isError) {
-		return <LoadError title="Could not load memory" query={query} />
-	}
+	const wordCount = useMemo(() => countMemoryWords(value), [value])
+	const filename = useMemo(() => buildMemoryFilename(agentId), [agentId])
+
 	const barWidth = `${Math.min(100, budget.percent)}%`
 	const statusTone =
 		budget.status === 'over'
 			? 'text-destructive'
 			: budget.status === 'near'
-				? 'text-amber-600 dark:text-amber-400'
+				? 'text-amber-800 dark:text-amber-400'
 				: 'text-muted-foreground'
 	const barTone =
 		budget.status === 'over'
@@ -106,38 +124,85 @@ function MemoryEditor({ maxTokens }: { maxTokens: number }) {
 				: 'bg-primary'
 
 	return (
-		<FieldGroup>
+		<FieldGroup data-agent-memory-editor>
 			<Field>
-				<FieldLabel htmlFor={id} className="sr-only">
-					Memory
-				</FieldLabel>
-				<Textarea
-					id={id}
-					rows={10}
-					value={value}
-					placeholder="Nothing yet."
-					onChange={(e) => setDraft(e.target.value)}
-					onKeyDown={(e) => {
-						if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-							e.preventDefault()
-							if (dirty && !save.isPending) save.mutate(value)
-						}
-					}}
-				/>
+				<div className="mb-1.5 flex items-center justify-between gap-2">
+					<FieldLabel htmlFor={id} className="sr-only">
+						Memory
+					</FieldLabel>
+					<div
+						className="inline-flex rounded-md border bg-background p-0.5"
+						role="group"
+						aria-label="Memory editor view"
+					>
+						<button
+							type="button"
+							aria-pressed={mode === 'edit'}
+							onClick={() => setMode('edit')}
+							className={cn(
+								'inline-flex items-center gap-1 rounded-xs px-2 py-0.5 font-medium text-xs transition-colors',
+								mode === 'edit'
+									? 'bg-secondary text-secondary-foreground'
+									: 'text-muted-foreground hover:text-foreground',
+							)}
+						>
+							<PencilIcon className="size-3" aria-hidden="true" />
+							Edit
+						</button>
+						<button
+							type="button"
+							aria-pressed={mode === 'preview'}
+							disabled={value.length === 0}
+							onClick={() => setMode('preview')}
+							className={cn(
+								'inline-flex items-center gap-1 rounded-xs px-2 py-0.5 font-medium text-xs transition-colors disabled:opacity-50',
+								mode === 'preview'
+									? 'bg-secondary text-secondary-foreground'
+									: 'text-muted-foreground hover:text-foreground',
+							)}
+						>
+							<EyeIcon className="size-3" aria-hidden="true" />
+							Preview
+						</button>
+					</div>
+				</div>
+				{mode === 'preview' && value.length > 0 ? (
+					<div
+						className="min-h-40 rounded-md border bg-muted/20 p-3 text-sm"
+						data-agent-memory-preview
+					>
+						<MessageResponse>{value}</MessageResponse>
+					</div>
+				) : (
+					<Textarea
+						id={id}
+						rows={10}
+						value={value}
+						placeholder="Nothing yet."
+						onChange={(e) => onChange(e.target.value)}
+						onKeyDown={(e) => {
+							if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+								e.preventDefault()
+								if (dirty && !saving) onSave()
+							}
+						}}
+					/>
+				)}
 				<div className="mt-2 flex flex-col gap-1.5">
-					<div className="flex items-center justify-between text-xs">
+					<div className="flex flex-wrap items-center justify-between gap-2 text-xs">
 						<span className={cn('tabular-nums', statusTone)}>
 							~{budget.estimatedTokens.toLocaleString()} / {budget.maxTokens.toLocaleString()}{' '}
 							tokens ({budget.percent}%)
 						</span>
 						<span className="text-muted-foreground tabular-nums">
-							{value.length.toLocaleString()} chars · {lineCount.toLocaleString()}{' '}
+							{value.length.toLocaleString()} chars · {wordCount.toLocaleString()}{' '}
+							{wordCount === 1 ? 'word' : 'words'} · {lineCount.toLocaleString()}{' '}
 							{lineCount === 1 ? 'line' : 'lines'}
 							{dirty ? ' · Unsaved' : ''}
 						</span>
 					</div>
 					<div
-						className="bg-muted h-1.5 w-full overflow-hidden rounded-full"
+						className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
 						role="progressbar"
 						aria-label="Memory token budget"
 						aria-valuemin={0}
@@ -154,15 +219,15 @@ function MemoryEditor({ maxTokens }: { maxTokens: number }) {
 					)}
 				</div>
 			</Field>
-			<Field orientation="horizontal">
+			<Field orientation="horizontal" className="flex-wrap">
 				<Button
 					type="button"
 					variant="outline"
-					disabled={!dirty || save.isPending}
+					disabled={!dirty || saving}
 					title="Save memory (⌘S)"
-					onClick={() => save.mutate(value)}
+					onClick={onSave}
 				>
-					{save.isPending && <Spinner />}
+					{saving && <Spinner />}
 					Save memory
 				</Button>
 				<Button
@@ -177,20 +242,63 @@ function MemoryEditor({ maxTokens }: { maxTokens: number }) {
 				<Button
 					type="button"
 					variant="ghost"
-					disabled={!dirty || save.isPending}
-					onClick={() => setDraft(null)}
+					disabled={value.length === 0}
+					onClick={() => triggerMarkdownDownload(value, filename)}
 				>
+					<DownloadIcon aria-hidden="true" />
+					Download
+				</Button>
+				<Button type="button" variant="ghost" disabled={!dirty || saving} onClick={onRevert}>
 					Revert
 				</Button>
 				<Button
 					type="button"
 					variant="ghost"
-					disabled={value.length === 0 || save.isPending}
-					onClick={() => setDraft('')}
+					disabled={value.length === 0 || saving}
+					onClick={() => {
+						setMode('edit')
+						onClear()
+					}}
 				>
 					Clear
 				</Button>
 			</Field>
 		</FieldGroup>
+	)
+}
+
+function MemoryEditor({ agentId, maxTokens }: { agentId: string; maxTokens: number }) {
+	const hare = useHareAgent()
+	const queryClient = useQueryClient()
+	const query = useQuery(callQuery(hare, 'getMemory'))
+	const [draft, setDraft] = useState<string | null>(null)
+	const save = useMutation({
+		mutationFn: (text: string) => hare.agent.stub.setMemory(text),
+		onSuccess: (text) => {
+			queryClient.setQueryData(callQuery(hare, 'getMemory').queryKey, text)
+			setDraft(null)
+			toast.success('Memory saved')
+		},
+		onError: (error) => toast.error(error.message),
+	})
+	const saved = query.data ?? ''
+	const value = draft ?? saved
+	const dirty = draft !== null && draft !== saved
+	if (query.isPending) return <Skeleton className="h-40 w-full" />
+	if (query.isError) {
+		return <LoadError title="Could not load memory" query={query} />
+	}
+	return (
+		<MemoryEditorView
+			agentId={agentId}
+			value={value}
+			dirty={dirty}
+			saving={save.isPending}
+			maxTokens={maxTokens}
+			onChange={setDraft}
+			onSave={() => save.mutate(value)}
+			onRevert={() => setDraft(null)}
+			onClear={() => setDraft('')}
+		/>
 	)
 }
