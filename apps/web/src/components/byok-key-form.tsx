@@ -1,7 +1,8 @@
 // The form that adds or rotates a BYOK key: a Cloudflare AI Gateway by its account and gateway ID, or any other
 // provider or gateway by name and base URL. Secrets live only in this form's state and the request body.
 import { CLOUDFLARE_DEFAULT_GATEWAY_ID, CLOUDFLARE_GATEWAY_PROVIDER } from '@hare/definition'
-import { useId } from 'react'
+import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon } from 'lucide-react'
+import { memo, useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -15,6 +16,7 @@ import {
 	freeProviderName,
 	initialByokKeyForm,
 } from '@/lib/byok-key-form'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 interface FieldsProps {
 	form: ByokKeyFormState
@@ -49,27 +51,46 @@ function TextField({
 	children?: React.ReactNode
 }) {
 	const id = `${useId()}-${name}`
+	const [revealed, setRevealed] = useState(false)
 	const problem = problems[name]
+	const inputType = secret && !revealed ? 'password' : 'text'
 	return (
 		<Field data-invalid={!!problem}>
 			<FieldLabel htmlFor={id}>{label}</FieldLabel>
-			<Input
-				id={id}
-				type={secret ? 'password' : 'text'}
-				list={list && `${id}-list`}
-				value={form[name]}
-				placeholder={placeholder}
-				autoComplete={secret ? 'new-password' : 'off'}
-				spellCheck={false}
-				aria-invalid={!!problem}
-				disabled={disabled || locked}
-				onChange={(e) => onChange({ [name]: e.target.value })}
-				onKeyDown={(e) => {
-					if (e.key !== 'Enter') return
-					e.preventDefault()
-					onSubmit()
-				}}
-			/>
+			<div className="relative">
+				<Input
+					id={id}
+					type={inputType}
+					list={list && `${id}-list`}
+					value={form[name]}
+					placeholder={placeholder}
+					autoComplete={secret ? 'new-password' : 'off'}
+					spellCheck={false}
+					aria-invalid={!!problem}
+					disabled={disabled || locked}
+					className={secret ? 'pr-9' : undefined}
+					onChange={(e) => onChange({ [name]: e.target.value })}
+					onKeyDown={(e) => {
+						if (e.key !== 'Enter') return
+						e.preventDefault()
+						onSubmit()
+					}}
+				/>
+				{secret && (
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-xs"
+						disabled={disabled || locked}
+						aria-label={revealed ? `Hide ${label}` : `Show ${label}`}
+						aria-pressed={revealed}
+						className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground"
+						onClick={() => setRevealed((prev) => !prev)}
+					>
+						{revealed ? <EyeOffIcon className="size-3.5" /> : <EyeIcon className="size-3.5" />}
+					</Button>
+				)}
+			</div>
 			{list && (
 				<datalist id={`${id}-list`}>
 					{list.map((option) => (
@@ -80,6 +101,26 @@ function TextField({
 			{children}
 			{problem && <FieldError>{problem}</FieldError>}
 		</Field>
+	)
+}
+
+function ModelPrefixHint({ prefix, disabled }: { prefix: string; disabled: boolean }) {
+	const { copied, copy } = useCopyFeedback()
+	return (
+		<div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
+			<span>Agents use its models as</span>
+			<code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">{prefix}</code>
+			<Button
+				type="button"
+				variant="ghost"
+				size="icon-xs"
+				disabled={disabled}
+				aria-label={`Copy model prefix ${prefix}`}
+				onClick={() => void copy(prefix, { errorMessage: 'Could not copy model prefix.' })}
+			>
+				{copied === true ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+			</Button>
+		</div>
 	)
 }
 
@@ -127,13 +168,7 @@ function CloudflareFields(props: FieldsProps) {
 				</FieldDescription>
 			</TextField>
 			<TextField {...props} name="provider" label="Name in Hare" locked={rotating}>
-				<FieldDescription>
-					Agents use its models as{' '}
-					<code>
-						{name}/{'<provider>/<model>'}
-					</code>
-					.
-				</FieldDescription>
+				<ModelPrefixHint prefix={`${name}/<provider>/<model>`} disabled={props.disabled} />
 			</TextField>
 		</>
 	)
@@ -141,6 +176,7 @@ function CloudflareFields(props: FieldsProps) {
 
 function ProviderFields(props: FieldsProps) {
 	const { form, disabled, rotating, savedProviders, onChange } = props
+	const providerSlug = form.provider.trim() || '<provider>'
 	return (
 		<>
 			<TextField
@@ -165,9 +201,8 @@ function ProviderFields(props: FieldsProps) {
 						</Button>
 					))}
 				</div>
-				<FieldDescription>
-					Pick a vendor, or name your own gateway. Agents use its models as {'<provider>/<model>'}.
-				</FieldDescription>
+				<FieldDescription>Pick a vendor, or name your own gateway.</FieldDescription>
+				<ModelPrefixHint prefix={`${providerSlug}/<model>`} disabled={disabled} />
 			</TextField>
 			<TextField
 				{...props}
@@ -224,7 +259,7 @@ function ProviderFields(props: FieldsProps) {
 	)
 }
 
-export function ByokKeyFields(props: FieldsProps) {
+export const ByokKeyFields = memo(function ByokKeyFields(props: FieldsProps) {
 	const { form, disabled, rotating, savedProviders, onChange } = props
 	return (
 		<FieldGroup className="gap-3">
@@ -261,4 +296,4 @@ export function ByokKeyFields(props: FieldsProps) {
 			{form.kind === 'cloudflare' ? <CloudflareFields {...props} /> : <ProviderFields {...props} />}
 		</FieldGroup>
 	)
-}
+})

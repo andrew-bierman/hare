@@ -1,6 +1,7 @@
-// Searchable IANA timezone picker built from shadcn Popover + Command.
-import { CheckIcon, ChevronsUpDownIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+// Searchable IANA timezone picker built from shadcn Popover + Command, with UTC offsets,
+// live local clock previews, curated common zones, and one-click local timezone detection.
+import { CheckIcon, ChevronsUpDownIcon, LocateFixedIcon } from 'lucide-react'
+import { memo, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
 	Command,
@@ -11,6 +12,15 @@ import {
 	CommandList,
 } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import {
+	buildTimeZoneEntries,
+	COMMON_TIMEZONES,
+	detectBrowserTimeZone,
+	filterTimeZoneEntries,
+	formatTimeZoneLocalClock,
+	formatTimeZoneOffset,
+	type TimeZoneEntry,
+} from '@/lib/timezone-ux'
 
 function supportedTimeZones(): string[] {
 	try {
@@ -22,10 +32,10 @@ function supportedTimeZones(): string[] {
 }
 
 const TIME_ZONES = supportedTimeZones()
-const TIME_ZONE_INDEX = TIME_ZONES.map((tz) => ({ tz, lower: tz.toLowerCase() }))
+const TIME_ZONE_SET = new Set(TIME_ZONES)
 const MAX_VISIBLE_ZONES = 60
 
-export function TimeZoneCombobox({
+export const TimeZoneCombobox = memo(function TimeZoneCombobox({
 	id,
 	value,
 	onChange,
@@ -38,42 +48,64 @@ export function TimeZoneCombobox({
 }) {
 	const [open, setOpen] = useState(false)
 	const [search, setSearch] = useState('')
+	const [openedAt, setOpenedAt] = useState<Date>(() => new Date())
 
-	const { visible, totalMatched } = useMemo(() => {
-		const q = search.trim().toLowerCase()
-		if (!q) {
-			const head = TIME_ZONES.slice(0, MAX_VISIBLE_ZONES)
-			const list =
-				value && TIME_ZONES.includes(value) && !head.includes(value)
-					? [value, ...head.slice(0, MAX_VISIBLE_ZONES - 1)]
-					: head
-			return { visible: list, totalMatched: TIME_ZONES.length }
-		}
-		const exactOrPrefix: string[] = []
-		const other: string[] = []
-		for (const entry of TIME_ZONE_INDEX) {
-			if (!entry.lower.includes(q)) continue
-			if (entry.lower.startsWith(q)) {
-				exactOrPrefix.push(entry.tz)
-			} else {
-				other.push(entry.tz)
-			}
-		}
-		const matched = [...exactOrPrefix, ...other]
-		return {
-			visible: matched.slice(0, MAX_VISIBLE_ZONES),
-			totalMatched: matched.length,
-		}
-	}, [search, value])
+	const entries = useMemo(() => buildTimeZoneEntries(TIME_ZONES, openedAt), [openedAt])
+	const entryByZone = useMemo(() => new Map(entries.map((entry) => [entry.tz, entry])), [entries])
+	const commonEntries = useMemo(
+		() =>
+			COMMON_TIMEZONES.map((tz) => entryByZone.get(tz)).filter(
+				(entry): entry is TimeZoneEntry => entry !== undefined,
+			),
+		[entryByZone],
+	)
+	const browserTz = useMemo(() => (open ? detectBrowserTimeZone(TIME_ZONE_SET) : null), [open])
+	const selectedOffset = useMemo(
+		() => (value ? formatTimeZoneOffset(value, openedAt) : ''),
+		[value, openedAt],
+	)
+
+	const trimmedSearch = search.trim()
+	const { visible, totalMatched } = useMemo(
+		() =>
+			filterTimeZoneEntries(entries, {
+				query: search,
+				currentValue: value,
+				maxVisible: MAX_VISIBLE_ZONES,
+			}),
+		[entries, search, value],
+	)
 
 	const hiddenCount = Math.max(0, totalMatched - visible.length)
+	const choose = (tz: string) => {
+		onChange(tz)
+		setOpen(false)
+		setSearch('')
+	}
+
+	const renderZoneItem = (entry: TimeZoneEntry) => {
+		const clock = formatTimeZoneLocalClock(entry.tz, openedAt)
+		return (
+			<CommandItem key={entry.tz} value={entry.tz} onSelect={() => choose(entry.tz)}>
+				<span className="truncate">{entry.tz}</span>
+				<span className="ml-auto flex shrink-0 items-center gap-2 text-muted-foreground text-xs tabular-nums">
+					{entry.offset && <span>{entry.offset}</span>}
+					{clock && <span>{clock}</span>}
+					<CheckIcon
+						className={entry.tz === value ? 'size-4 text-foreground' : 'size-4 opacity-0'}
+					/>
+				</span>
+			</CommandItem>
+		)
+	}
 
 	return (
 		<Popover
 			open={open}
 			onOpenChange={(next) => {
 				setOpen(next)
-				if (!next) setSearch('')
+				if (next) setOpenedAt(new Date())
+				else setSearch('')
 			}}
 			modal
 		>
@@ -87,41 +119,54 @@ export function TimeZoneCombobox({
 					disabled={disabled}
 					className="w-full justify-between font-normal"
 				>
-					<span className="truncate">{value || 'Select a timezone'}</span>
-					<ChevronsUpDownIcon className="opacity-50" />
+					<span className="flex min-w-0 items-center gap-2 truncate">
+						<span className="truncate">{value || 'Select a timezone'}</span>
+						{selectedOffset && (
+							<span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+								{selectedOffset}
+							</span>
+						)}
+					</span>
+					<ChevronsUpDownIcon className="shrink-0 opacity-50" />
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
 				{open ? (
 					<Command shouldFilter={false}>
 						<CommandInput
-							placeholder="Search timezones..."
+							placeholder="Search timezone or UTC offset…"
 							value={search}
 							onValueChange={setSearch}
 							className="text-base md:text-sm"
 						/>
+						{browserTz && browserTz !== value && (
+							<div className="border-b p-1.5">
+								<Button
+									type="button"
+									size="xs"
+									variant="ghost"
+									className="w-full justify-start gap-1.5 text-xs"
+									onClick={() => choose(browserTz)}
+								>
+									<LocateFixedIcon className="size-3.5 text-muted-foreground" />
+									<span className="truncate">Use local timezone ({browserTz})</span>
+								</Button>
+							</div>
+						)}
 						<CommandList>
 							<CommandEmpty>No timezone found.</CommandEmpty>
-							<CommandGroup>
-								{visible.map((tz) => (
-									<CommandItem
-										key={tz}
-										value={tz}
-										onSelect={() => {
-											onChange(tz)
-											setOpen(false)
-											setSearch('')
-										}}
-									>
-										<span className="truncate">{tz}</span>
-										<CheckIcon className={tz === value ? 'ml-auto' : 'ml-auto opacity-0'} />
-									</CommandItem>
-								))}
+							{!trimmedSearch && commonEntries.length > 0 && (
+								<CommandGroup heading="Common timezones">
+									{commonEntries.map(renderZoneItem)}
+								</CommandGroup>
+							)}
+							<CommandGroup heading={trimmedSearch ? 'Matching timezones' : 'All timezones'}>
+								{visible.map(renderZoneItem)}
 							</CommandGroup>
 						</CommandList>
 						{hiddenCount > 0 && (
 							<p className="border-t px-2.5 py-1.5 text-muted-foreground text-xs">
-								{hiddenCount} more timezones — type to narrow the list.
+								{hiddenCount} more timezones — type a city, region, or UTC offset to narrow.
 							</p>
 						)}
 					</Command>
@@ -129,4 +174,4 @@ export function TimeZoneCombobox({
 			</PopoverContent>
 		</Popover>
 	)
-}
+})
