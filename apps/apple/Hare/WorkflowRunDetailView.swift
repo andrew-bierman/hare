@@ -6,6 +6,7 @@ struct WorkflowRunDetailView: View {
 	let orgID: Org.ID
 	let agent: Agent
 	let runID: String
+	var workflowDefinition: AgentWorkflowOption? = nil
 	let onUpdated: (WorkflowRunDetail) -> Void
 	@Environment(AppModel.self) private var app
 	@State private var run: WorkflowRunDetail?
@@ -15,6 +16,10 @@ struct WorkflowRunDetailView: View {
 	@State private var isCancelling = false
 	@State private var decidingStepID: String?
 	@State private var approvalReasons: [String: String] = [:]
+	@State private var selectedStepID: String?
+	@State private var copyFeedbackCount = 0
+	@State private var approvalFeedbackCount = 0
+	@State private var warningFeedbackCount = 0
 
 	private var isActive: Bool {
 		run?.status.isActive ?? false
@@ -27,6 +32,12 @@ struct WorkflowRunDetailView: View {
 					Section("Run") {
 						LabeledContent("Status") {
 							HareBadge(run.status.displayLabel, tone: workflowRunStatusTone(for: run.status))
+						}
+						.contextMenu {
+							Button("Copy Run ID", systemImage: "doc.on.doc") {
+								Pasteboard.copy(run.runId)
+								copyFeedbackCount += 1
+							}
 						}
 						LabeledContent("Trigger", value: run.trigger.displayLabel)
 						LabeledContent("Started") {
@@ -50,6 +61,20 @@ struct WorkflowRunDetailView: View {
 						}
 					}
 
+					if run.steps.count >= 2 {
+						Section("Workflow Graph") {
+							HareAIWorkflowCanvas(
+								graph: HareWorkflowGraph.from(stepRuns: run.steps, definition: workflowDefinition),
+								selectedNodeID: selectedStepID
+							) { nodeID in
+								selectedStepID = selectedStepID == nodeID ? nil : nodeID
+							}
+							.equatable()
+							.frame(minHeight: 220)
+							.listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
+						}
+					}
+
 					Section("Steps") {
 						ForEach(run.steps) { step in
 							WorkflowStepCard(
@@ -62,6 +87,9 @@ struct WorkflowRunDetailView: View {
 								onDecide: { approved in
 									Task { await decide(stepID: step.id, approved: approved) }
 								}
+							)
+							.listRowBackground(
+								selectedStepID == step.id ? HareColors.accent.opacity(0.08) : nil
 							)
 						}
 					}
@@ -85,12 +113,9 @@ struct WorkflowRunDetailView: View {
 		#endif
 		.toolbar {
 			ToolbarItemGroup(placement: .primaryAction) {
-				Button("Refresh", systemImage: "arrow.clockwise") {
+				HareRefreshButton(isDisabled: isLoading) {
 					Task { await load() }
 				}
-				.labelStyle(.iconOnly)
-				.accessibilityLabel("Refresh")
-				.disabled(isLoading)
 				if run?.status.isActive == true {
 					Button("Cancel Run", systemImage: "stop.circle", role: .destructive) {
 						Task { await cancel() }
@@ -110,7 +135,13 @@ struct WorkflowRunDetailView: View {
 		} message: {
 			Text(actionError ?? "")
 		}
-		.hareSensoryFeedback(.error, trigger: actionError)
+		.sensoryFeedback(.error, trigger: actionError) { _, error in
+			error != nil
+		}
+		.hareSensoryFeedback(.selection, trigger: copyFeedbackCount)
+		.hareSensoryFeedback(.selection, trigger: selectedStepID)
+		.hareSensoryFeedback(.success, trigger: approvalFeedbackCount)
+		.hareSensoryFeedback(.warning, trigger: warningFeedbackCount)
 		.task(id: runID) {
 			await load()
 		}
@@ -156,6 +187,7 @@ struct WorkflowRunDetailView: View {
 				orgId: orgID, agentId: agent.id, runId: runID)
 			run = updated
 			onUpdated(updated)
+			warningFeedbackCount += 1
 		} catch {
 			actionError = error.localizedDescription
 		}
@@ -176,6 +208,11 @@ struct WorkflowRunDetailView: View {
 				reason: approvalReasons[stepID])
 			run = updated
 			onUpdated(updated)
+			if approved {
+				approvalFeedbackCount += 1
+			} else {
+				warningFeedbackCount += 1
+			}
 		} catch {
 			actionError = error.localizedDescription
 		}
@@ -187,6 +224,50 @@ private struct WorkflowStepCard: View {
 	@Binding var reason: String
 	let isDeciding: Bool
 	let onDecide: (Bool) -> Void
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: HareSpacing.sm) {
+			WorkflowStepContent(step: step)
+				.equatable()
+
+			if step.isAwaitingApproval {
+				VStack(alignment: .leading, spacing: HareSpacing.sm) {
+					TextField("Optional note", text: $reason, axis: .vertical)
+						.lineLimit(1...4)
+						.textFieldStyle(.roundedBorder)
+						.disabled(isDeciding)
+					HStack(spacing: HareSpacing.sm) {
+						Button("Approve", systemImage: "checkmark.circle.fill") {
+							onDecide(true)
+						}
+						.buttonStyle(.borderedProminent)
+						.disabled(isDeciding)
+
+						Button("Reject", systemImage: "xmark.circle", role: .destructive) {
+							onDecide(false)
+						}
+						.buttonStyle(.bordered)
+						.disabled(isDeciding)
+
+						if isDeciding {
+							ProgressView()
+								.controlSize(.small)
+						}
+					}
+				}
+				.padding(.top, HareSpacing.xs)
+			}
+		}
+		.padding(.vertical, HareSpacing.xs)
+	}
+}
+
+private struct WorkflowStepContent: View, Equatable {
+	let step: WorkflowStepRun
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.step == rhs.step
+	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.sm) {
@@ -207,10 +288,16 @@ private struct WorkflowStepCard: View {
 			}
 
 			if let output = step.output, output != .null {
-				Text(output.prettyString)
-					.font(HareTypography.caption.monospaced())
-					.foregroundStyle(.secondary)
-					.textSelection(.enabled)
+				switch output {
+				case .object, .array:
+					HareAICodeBlock(code: output.prettyString, languageTag: "json", showsLineNumbers: false)
+						.equatable()
+				default:
+					Text(output.string ?? output.prettyString)
+						.font(HareTypography.caption.monospaced())
+						.foregroundStyle(.secondary)
+						.textSelection(.enabled)
+				}
 			}
 
 			if let error = step.error, !error.isEmpty {
@@ -222,31 +309,7 @@ private struct WorkflowStepCard: View {
 					.font(HareTypography.caption)
 					.foregroundStyle(.secondary)
 			}
-
-			if step.isAwaitingApproval {
-				VStack(alignment: .leading, spacing: HareSpacing.sm) {
-					TextField("Optional note", text: $reason, axis: .vertical)
-						.lineLimit(1...4)
-						.textFieldStyle(.roundedBorder)
-						.disabled(isDeciding)
-					HStack(spacing: HareSpacing.sm) {
-						Button("Approve", systemImage: "checkmark.circle.fill") {
-							onDecide(true)
-						}
-						.buttonStyle(.borderedProminent)
-						.disabled(isDeciding)
-
-						Button("Reject", systemImage: "xmark.circle", role: .destructive) {
-							onDecide(false)
-						}
-						.buttonStyle(.bordered)
-						.disabled(isDeciding)
-					}
-				}
-				.padding(.top, HareSpacing.xs)
-			}
 		}
-		.padding(.vertical, HareSpacing.xs)
 	}
 }
 

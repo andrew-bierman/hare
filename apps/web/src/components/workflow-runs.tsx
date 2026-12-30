@@ -8,7 +8,7 @@ import {
 } from '@hare/definition'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { CheckIcon, CopyIcon, PlayIcon } from 'lucide-react'
+import { PlayIcon } from 'lucide-react'
 import { memo, useId, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { MessageResponse } from '@/components/ai-elements/message'
@@ -31,7 +31,14 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
+import {
+	WorkflowRunFilterBar,
+	WorkflowRunProgressBar,
+	WorkflowStepOutputCard,
+} from '@/components/workflow-run-observability'
+import { useHareDb, useWorkflowRunsLive } from '@/lib/db'
 import { formatMicroUsd } from '@/lib/format'
+import { filterWorkflowRuns, type WorkflowRunFilterStatus } from '@/lib/multi-agent-ux'
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
 import {
 	type AgentRef,
@@ -49,7 +56,6 @@ import {
 	workflowRunsKey,
 	workflowRunsQuery,
 } from '@/lib/workflow-runs'
-import { useHareDb, useWorkflowRunsLive } from '@/lib/db'
 
 function RunStatus({ status }: { status: WorkflowRunStatus }) {
 	const variant =
@@ -174,20 +180,18 @@ export function RunForm({
 	)
 }
 
-type RunStatusFilter = 'all' | 'active' | 'failed'
-
 export function RunList({ agent, openRunId }: { agent: AgentRef; openRunId: string | undefined }) {
 	const queryClient = useQueryClient()
 	const runs = useQuery(workflowRunsQuery(agent))
 	const liveRuns = useWorkflowRunsLive(agent)
-	const [statusFilter, setStatusFilter] = useState<RunStatusFilter>('all')
+	const [statusFilter, setStatusFilter] = useState<WorkflowRunFilterStatus>('all')
+	const [searchQuery, setSearchQuery] = useState('')
 	const { data, isPending, isError } = runs
 	const items = useMemo(() => liveRuns.data ?? data?.runs ?? [], [liveRuns.data, data?.runs])
-	const filteredItems = useMemo(() => {
-		if (statusFilter === 'all') return items
-		if (statusFilter === 'active') return items.filter((r) => isRunActive(r.status))
-		return items.filter((r) => r.status === 'failed')
-	}, [items, statusFilter])
+	const filteredItems = useMemo(
+		() => filterWorkflowRuns(items, { status: statusFilter, query: searchQuery }),
+		[items, statusFilter, searchQuery],
+	)
 	const prefetchRun = (runId: string) => {
 		void queryClient.prefetchQuery(workflowRunQuery({ ...agent, runId }))
 	}
@@ -197,20 +201,13 @@ export function RunList({ agent, openRunId }: { agent: AgentRef; openRunId: stri
 		return <p className="text-muted-foreground text-sm">Your runs will be listed here.</p>
 	return (
 		<div className="flex flex-col gap-2">
-			<div className="flex items-center gap-1" role="group" aria-label="Filter runs by status">
-				{(['all', 'active', 'failed'] as const).map((filter) => (
-					<Button
-						key={filter}
-						type="button"
-						size="xs"
-						variant={statusFilter === filter ? 'default' : 'outline'}
-						aria-pressed={statusFilter === filter}
-						onClick={() => setStatusFilter(filter)}
-					>
-						{filter === 'all' ? 'All' : filter === 'active' ? 'Active' : 'Failed'}
-					</Button>
-				))}
-			</div>
+			<WorkflowRunFilterBar
+				statusFilter={statusFilter}
+				searchQuery={searchQuery}
+				showSearch={items.length > 2}
+				onStatusFilterChange={setStatusFilter}
+				onSearchQueryChange={setSearchQuery}
+			/>
 			{filteredItems.length === 0 ? (
 				<p className="text-muted-foreground text-sm">No runs match this filter.</p>
 			) : (
@@ -311,6 +308,7 @@ export function RunDetail({ agent, runId }: { agent: AgentRef; runId: string }) 
 				</CardDescription>
 			</CardHeader>
 			<CardContent className="flex flex-col gap-5">
+				<WorkflowRunProgressBar steps={run.steps} />
 				{run.steps.filter(isAwaitingApproval).map((step) => (
 					<Approval key={step.id} agent={agent} runId={runId} step={step} />
 				))}
@@ -386,21 +384,12 @@ const RunStep = memo(function RunStep({ step }: { step: WorkflowStepRunView }) {
 						)}
 						{outputJson !== null && (
 							<TaskItem className="min-w-0">
-								<div className="rounded-md border bg-muted/40">
-									<div className="flex items-center justify-between border-b px-2.5 py-1 text-muted-foreground text-xs">
-										<span>Structured output</span>
-										<Button
-											type="button"
-											variant="ghost"
-											size="xs"
-											onClick={() => handleCopy(outputJson)}
-										>
-											{copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
-											{copied ? 'Copied' : 'Copy JSON'}
-										</Button>
-									</div>
-									<pre className="max-h-64 overflow-auto p-2.5 font-mono text-xs">{outputJson}</pre>
-								</div>
+								<WorkflowStepOutputCard
+									stepId={step.id}
+									outputJson={outputJson}
+									copied={copied === true}
+									onCopy={() => handleCopy(outputJson)}
+								/>
 							</TaskItem>
 						)}
 					</TaskContent>

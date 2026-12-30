@@ -237,10 +237,23 @@ private struct ChatThread: View {
 								description: Text("\(error)\nType a message below to try again.")
 							)
 						} else if session.status == .connected, session.hasThread, !session.isBusy {
-							ContentUnavailableView(
-								"Start Talking to \(agentName)", systemImage: "bubble.left.and.text.bubble.right",
-								description: Text("Type a message below.")
-							)
+							ContentUnavailableView {
+								Label("Start Talking to \(agentName)", systemImage: "bubble.left.and.text.bubble.right")
+							} description: {
+								Text("Type a message below or pick a starter.")
+							} actions: {
+								HareAISuggestionsBar(
+									suggestions: hareDefaultPromptSuggestions(agentName: agentName),
+									layout: .wrapping
+								) { suggestion in
+									session.draft = suggestion.prompt
+									if aiConsentAcknowledged, session.canSendDraft {
+										Task { await session.send() }
+									}
+								}
+								.equatable()
+								.frame(maxWidth: ChatLayoutMetrics.readableWidth)
+							}
 						} else if session.status != .connected, let error = session.connectionError {
 							ContentUnavailableView(
 								"Can't Reach the Agent", systemImage: "wifi.exclamationmark",
@@ -447,7 +460,7 @@ private struct ChatThread: View {
 										.frame(width: jumpButtonSize, height: jumpButtonSize)
 								}
 								.buttonStyle(.plain)
-								.hareGlassSurface(cornerRadius: HareRadius.pill, interactive: true)
+								.hareGlassCapsule(style: .interactive)
 								.shadow(radius: 4, y: 2)
 								.padding()
 								.accessibilityLabel("Jump to bottom")
@@ -498,6 +511,7 @@ private struct ChatThread: View {
 			ToolbarItem(placement: .principal) {
 				HStack(spacing: HareSpacing.sm) {
 					PersonaView(state: personaState, size: 22)
+						.equatable()
 						.accessibilityHidden(true)
 					Text(agentName)
 						.font(HareTypography.headline)
@@ -542,14 +556,14 @@ private struct ChatThread: View {
 			.duoVisibilityPriority(.low)
 			if let contextWindow = session.contextWindow, contextWindow > 0 {
 				ToolbarItem {
-					let recent = ContextUsageEstimator.recentWindow(from: session.shown)
-					let used = ContextUsageEstimator.estimateTokens(in: recent)
+					let used = ContextUsageEstimator.estimateTokens(inTranscript: session.shown)
 					ContextUsageButton(
 						usedTokens: used,
 						maxTokens: contextWindow,
 						modelLabel: session.modelLabel,
 						compactAfterTokens: session.compactAfterTokens
 					)
+					.equatable()
 				}
 				.duoVisibilityPriority(.low)
 			}

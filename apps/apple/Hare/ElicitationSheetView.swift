@@ -10,6 +10,7 @@ struct ElicitationSheetView: View {
 	@Environment(\.openURL) private var openURL
 	@State private var busyPromptID: String?
 	@State private var submitError: String?
+	@State private var answerSuccessCount = 0
 
 	var body: some View {
 		NavigationStack {
@@ -41,12 +42,18 @@ struct ElicitationSheetView: View {
 				.navigationBarTitleDisplayMode(.inline)
 			#endif
 			.toolbar {
-				ToolbarItem(placement: .confirmationAction) {
+				ToolbarItemGroup(placement: .confirmationAction) {
+					if busyPromptID != nil {
+						ProgressView()
+							.controlSize(.small)
+							.accessibilityLabel("Sending answer")
+					}
 					Button("Done") { dismiss() }
 						.accessibilityHint("Closes app questions")
 				}
 			}
 			.duoDisablesVerticalToolbar()
+			.hareSensoryFeedback(.success, trigger: answerSuccessCount)
 			.hareSensoryFeedback(.error, trigger: submitError)
 			.alert(
 				"Could Not Send Answer",
@@ -76,6 +83,7 @@ struct ElicitationSheetView: View {
 			do {
 				try await session.answerElicitation(id: prompt.id, action: action, content: content)
 				submitError = nil
+				answerSuccessCount += 1
 			} catch {
 				submitError = error.localizedDescription
 				AccessibilityNotification.Announcement(error.localizedDescription).post()

@@ -4,6 +4,19 @@ import { Buffer } from 'node:buffer'
 
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com'
 const LIVE_PATH = '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent'
+const AUDIO_FRAME_PREFIX = '{"realtimeInput":{"audio":{"data":"'
+const AUDIO_FRAME_SUFFIX = '","mimeType":"audio/pcm;rate=16000"}}}'
+const AUDIO_STREAM_END_FRAME = '{"realtimeInput":{"audioStreamEnd":true}}'
+const textDecoder = new TextDecoder()
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+	if (bytes.buffer instanceof ArrayBuffer) {
+		return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+			? bytes.buffer
+			: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+	}
+	return new Uint8Array(bytes).buffer
+}
 
 /** What one server frame means to a transcription session; a frame can carry several. */
 export type GeminiLiveEvent =
@@ -66,21 +79,18 @@ export function setupFrame(options: {
 
 /** One chunk of 16 kHz mono 16-bit little-endian PCM. */
 export function audioFrame(pcm: ArrayBuffer): string {
-	return JSON.stringify({
-		realtimeInput: {
-			audio: { data: Buffer.from(pcm).toString('base64'), mimeType: 'audio/pcm;rate=16000' },
-		},
-	})
+	// Base64 output contains only [A-Za-z0-9+/=], so direct string framing avoids per-chunk JSON serialization.
+	return `${AUDIO_FRAME_PREFIX}${Buffer.from(pcm).toString('base64')}${AUDIO_FRAME_SUFFIX}`
 }
 
 /** Tells the server the microphone paused, so it finalizes what it heard. The next audio reopens the stream. */
 export function audioStreamEndFrame(): string {
-	return JSON.stringify({ realtimeInput: { audioStreamEnd: true } })
+	return AUDIO_STREAM_END_FRAME
 }
 
 /** The events in one server frame (text, or JSON in a binary frame). Unknown or malformed frames give none. */
 export function parseServerFrame(data: string | ArrayBuffer): GeminiLiveEvent[] {
-	const frame = parseJson(typeof data === 'string' ? data : new TextDecoder().decode(data))
+	const frame = parseJson(typeof data === 'string' ? data : textDecoder.decode(data))
 	if (!isRecord(frame)) return []
 	const events: GeminiLiveEvent[] = []
 	if (isRecord(frame.setupComplete)) events.push({ type: 'ready' })
@@ -302,7 +312,7 @@ export function toolResponseFrame(
 
 /** Parses one server frame for a full-duplex Gemini Live Agent session. */
 export function parseLiveServerFrame(data: string | ArrayBuffer): GeminiLiveAgentEvent[] {
-	const frame = parseJson(typeof data === 'string' ? data : new TextDecoder().decode(data))
+	const frame = parseJson(typeof data === 'string' ? data : textDecoder.decode(data))
 	if (!isRecord(frame)) return []
 	const events: GeminiLiveAgentEvent[] = []
 	if (isRecord(frame.setupComplete)) events.push({ type: 'ready' })
@@ -327,7 +337,7 @@ export function parseLiveServerFrame(data: string | ArrayBuffer): GeminiLiveAgen
 					const bytes = Buffer.from(part.inlineData.data, 'base64')
 					events.push({
 						type: 'audio',
-						data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+						data: toArrayBuffer(bytes),
 						mimeType: part.inlineData.mimeType,
 					})
 				} else if (typeof part.text === 'string' && part.text.length > 0) {

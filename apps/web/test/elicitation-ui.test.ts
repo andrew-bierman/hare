@@ -21,6 +21,7 @@ describe('ElicitationPromptView', () => {
 		expect(html).toContain('github is asking')
 		expect(html).toContain('&lt;img src=x&gt;')
 		expect(html).toContain('Name')
+		expect(html).toMatch(/<button[^>]*type="submit"[^>]*>Send</)
 		expect(html).toContain('Decline')
 	})
 

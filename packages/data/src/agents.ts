@@ -59,6 +59,61 @@ export async function loadAgentTurn(db: Db, agentId: string): Promise<AgentTurnR
 	}
 }
 
+/** Lightweight org-scoped agent lookup that avoids joining `agent_versions` or deserializing the definition JSON. */
+export interface AgentAccessRow {
+	agentId: string
+	organizationId: string
+	activeVersionId: string | null
+	blocked: Refusal | null
+}
+
+/**
+ * Checks that `agentId` belongs to `organizationId` without joining `agent_versions`.
+ * Set `checkBlocked: true` to also check org/agent suspension status via `org_billing`.
+ */
+export async function loadAgentAccess(
+	db: Db,
+	options: { agentId: string; organizationId: string; checkBlocked?: boolean },
+): Promise<AgentAccessRow | null> {
+	if (!options.checkBlocked) {
+		const [row] = await db
+			.select({
+				agentId: agents.id,
+				organizationId: agents.organizationId,
+				activeVersionId: agents.activeVersionId,
+			})
+			.from(agents)
+			.where(and(eq(agents.id, options.agentId), eq(agents.organizationId, options.organizationId)))
+			.limit(1)
+		if (!row) return null
+		return {
+			agentId: row.agentId,
+			organizationId: row.organizationId,
+			activeVersionId: row.activeVersionId,
+			blocked: null,
+		}
+	}
+	const [row] = await db
+		.select({
+			agentId: agents.id,
+			organizationId: agents.organizationId,
+			activeVersionId: agents.activeVersionId,
+			agentStatus: agents.status,
+			orgStatus: orgBilling.status,
+		})
+		.from(agents)
+		.leftJoin(orgBilling, eq(orgBilling.organizationId, agents.organizationId))
+		.where(and(eq(agents.id, options.agentId), eq(agents.organizationId, options.organizationId)))
+		.limit(1)
+	if (!row) return null
+	return {
+		agentId: row.agentId,
+		organizationId: row.organizationId,
+		activeVersionId: row.activeVersionId,
+		blocked: blockedBy(row),
+	}
+}
+
 /** Summary of an agent used by a parent agent when building sub-agent delegation tools. */
 export interface SubAgentSummary {
 	agentId: string

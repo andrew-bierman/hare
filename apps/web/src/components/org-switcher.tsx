@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { Building2Icon, CheckIcon, ChevronsUpDownIcon, PlusIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Kbd } from '@/components/ui/kbd'
 import {
 	SidebarMenu,
 	SidebarMenuButton,
@@ -31,6 +32,13 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { authClient } from '@/lib/auth-client'
 import { useHareDb, useOrgsLive } from '@/lib/db'
+import {
+	OPEN_ORG_SWITCHER_EVENT,
+	orderOrgsForSwitcher,
+	readRecentOrgIds,
+	recordRecentOrgId,
+	resolveOrgHotkey,
+} from '@/lib/org-switcher'
 import { sessionQuery } from '@/lib/session'
 
 const slugify = (name: string) =>
@@ -67,6 +75,35 @@ export function OrgSwitcher() {
 	const orgs = liveOrgs.data.length > 0 ? liveOrgs.data : betterAuthOrgs
 	const { data: active, isPending } = authClient.useActiveOrganization()
 	const [creating, setCreating] = useState(false)
+	const [menuOpen, setMenuOpen] = useState(false)
+	const [recentIds, setRecentIds] = useState<string[]>(() =>
+		typeof localStorage === 'undefined' ? [] : readRecentOrgIds(localStorage),
+	)
+	const ordered = useMemo(
+		() => orderOrgsForSwitcher<{ id: string; name: string }>(orgs ?? [], recentIds, active?.id),
+		[orgs, recentIds, active?.id],
+	)
+
+	// Track the org in use so the switcher can list recently used orgs first.
+	useEffect(() => {
+		if (active?.id) setRecentIds(recordRecentOrgId(active.id, localStorage))
+	}, [active?.id])
+
+	// `g o` opens the switcher from anywhere in the workspace.
+	useEffect(() => {
+		const open = () => setMenuOpen(true)
+		window.addEventListener(OPEN_ORG_SWITCHER_EVENT, open)
+		return () => window.removeEventListener(OPEN_ORG_SWITCHER_EVENT, open)
+	}, [])
+
+	function onMenuKeyDown(event: React.KeyboardEvent) {
+		if (event.metaKey || event.ctrlKey || event.altKey) return
+		const org = resolveOrgHotkey(event.key, ordered)
+		if (!org) return
+		event.preventDefault()
+		setMenuOpen(false)
+		if (org.id !== active?.id) void switchTo(org.id)
+	}
 
 	async function switchTo(organizationId: string) {
 		try {
@@ -81,7 +118,7 @@ export function OrgSwitcher() {
 	return (
 		<SidebarMenu>
 			<SidebarMenuItem>
-				<DropdownMenu>
+				<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
 					<DropdownMenuTrigger asChild>
 						<SidebarMenuButton
 							size="lg"
@@ -108,11 +145,12 @@ export function OrgSwitcher() {
 						align="start"
 						side={isMobile ? 'bottom' : 'right'}
 						sideOffset={4}
+						onKeyDown={onMenuKeyDown}
 					>
 						<DropdownMenuLabel className="text-xs text-muted-foreground">
 							Organizations
 						</DropdownMenuLabel>
-						{orgs?.map((org) => (
+						{ordered.map((org) => (
 							<DropdownMenuItem
 								key={org.id}
 								onSelect={() => switchTo(org.id)}
@@ -122,7 +160,13 @@ export function OrgSwitcher() {
 									<Building2Icon className="size-3.5" />
 								</div>
 								<span className="truncate">{org.name}</span>
-								{org.id === active?.id ? <CheckIcon className="ml-auto" /> : null}
+								{org.hotkey ? <span className="sr-only">Press {org.hotkey}</span> : null}
+								{org.isActive ? <CheckIcon className="ml-auto" /> : null}
+								{org.hotkey && !org.isActive ? (
+									<Kbd className="ml-auto" aria-hidden>
+										{org.hotkey}
+									</Kbd>
+								) : null}
 							</DropdownMenuItem>
 						))}
 						<DropdownMenuSeparator />

@@ -19,28 +19,52 @@ public struct LinearResampler: Sendable {
 
 	public mutating func process(_ input: [Float]) -> [Float] {
 		var output: [Float] = []
-		output.reserveCapacity(Int(Double(input.count) / step) + 1)
+		input.withUnsafeBufferPointer { process($0, into: &output) }
+		return output
+	}
+
+	/// Resamples directly from an audio buffer pointer into a reusable scratch buffer, avoiding
+	/// intermediate input/output heap allocations on the real-time CoreAudio capture callback.
+	public mutating func process(_ input: UnsafeBufferPointer<Float>, into output: inout [Float]) {
+		output.removeAll(keepingCapacity: true)
+		let count = input.count
+		guard count > 0 else { return }
+		let expected = Int(Double(count) / step) + 1
+		if output.capacity < expected { output.reserveCapacity(expected) }
 		while true {
 			let index = Int(position.rounded(.down))
-			guard index + 1 < input.count else { break }
+			guard index + 1 < count else { break }
 			let a = index < 0 ? (previous ?? input[0]) : input[index]
 			let b = input[index + 1]
 			output.append(a + (b - a) * Float(position - Double(index)))
 			position += step
 		}
-		position -= Double(input.count)
-		if let last = input.last { previous = last }
-		return output
+		position -= Double(count)
+		previous = input[count - 1]
 	}
 
 	/// Float samples in -1...1 as little-endian PCM16, the frames the agent's transcriber reads.
 	public static func pcm16(_ samples: [Float]) -> Data {
-		var data = Data(capacity: samples.count * 2)
-		for sample in samples {
-			let value = Int16(max(-1, min(1, sample)) * Float(Int16.max)).littleEndian
-			withUnsafeBytes(of: value) { data.append(contentsOf: $0) }
+		pcm16AndLevel(samples).pcm
+	}
+
+	/// Encodes little-endian PCM16 and computes RMS level in a single pass without per-sample `Data.append`.
+	public static func pcm16AndLevel(_ samples: [Float]) -> (pcm: Data, level: Float) {
+		guard !samples.isEmpty else { return (Data(), 0) }
+		var data = Data(count: samples.count * 2)
+		var sumSquares: Float = 0
+		data.withUnsafeMutableBytes { raw in
+			guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+			for i in samples.indices {
+				let sample = samples[i]
+				sumSquares += sample * sample
+				let bits = UInt16(bitPattern: Int16(max(-1, min(1, sample)) * Float(Int16.max)))
+				let offset = i &* 2
+				base[offset] = UInt8(truncatingIfNeeded: bits)
+				base[offset &+ 1] = UInt8(truncatingIfNeeded: bits >> 8)
+			}
 		}
-		return data
+		return (data, (sumSquares / Float(samples.count)).squareRoot())
 	}
 
 	/// Root mean square level, 0...1.

@@ -177,8 +177,11 @@ export function useChatThreadHistory({
 		}
 	}, [agentId, threadCacheKey, userId])
 
-	const activeMessages = messages.length > 0 ? messages : (cachedThread?.messages ?? [])
-	const recent = recentWindow(activeMessages)
+	const activeMessages = useMemo(
+		() => (messages.length > 0 ? messages : (cachedThread?.messages ?? [])),
+		[messages, cachedThread],
+	)
+	const recent = useMemo(() => recentWindow(activeMessages), [activeMessages])
 	const windowStart = messages.length > 0 ? recent[0]?.id : undefined
 	const history = useInfiniteQuery({
 		queryKey: ['hare-chat', agentId, 'getHistoryPage', windowStart],
@@ -187,9 +190,15 @@ export function useChatThreadHistory({
 		getNextPageParam: (page) => page.nextBefore ?? undefined,
 		enabled: false,
 	})
-	const older = history.data?.pages.flatMap((page) => page.messages).reverse() ?? []
+	const older = useMemo(
+		() => history.data?.pages.flatMap((page) => page.messages).reverse() ?? [],
+		[history.data],
+	)
 	const atStart = history.data !== undefined && !history.hasNextPage
-	const shown = shownMessages(activeMessages, recent, older)
+	const shown = useMemo(
+		() => shownMessages(activeMessages, recent, older),
+		[activeMessages, recent, older],
+	)
 
 	useLayoutEffect(() => {
 		const el = conversation.current?.scrollRef.current
@@ -217,7 +226,9 @@ export function useChatThreadHistory({
 		return () => el.removeEventListener('scroll', onScroll)
 	}, [conversation])
 
-	const liveTimes = useMessageTimes(messages.length > 0 ? shown : [], busy)
+	const hasLiveMessages = messages.length > 0
+	const shownForTimes = useMemo(() => (hasLiveMessages ? shown : []), [hasLiveMessages, shown])
+	const liveTimes = useMessageTimes(shownForTimes, busy)
 	const times = useMemo(
 		() => (cachedThread ? { ...cachedThread.times, ...liveTimes } : liveTimes),
 		[cachedThread, liveTimes],
@@ -339,6 +350,7 @@ export function useCancelQueuedMessage(agent: HareAgent) {
 export function useReadAloud() {
 	const supported = useSyncExternalStore(noopSubscribe, isSpeechSynthesisSupported, () => false)
 	const [speakingId, setSpeakingId] = useState<string | null>(null)
+	const speakingIdRef = useRef<string | null>(null)
 	const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null)
 
 	const stop = useCallback(() => {
@@ -346,13 +358,14 @@ export function useReadAloud() {
 			window.speechSynthesis.cancel()
 		}
 		utteranceRef.current = null
+		speakingIdRef.current = null
 		setSpeakingId(null)
 	}, [])
 
 	const toggle = useCallback(
 		(messageId: string, text: string) => {
 			if (!supported) return
-			if (speakingId === messageId) {
+			if (speakingIdRef.current === messageId) {
 				stop()
 				return
 			}
@@ -363,20 +376,23 @@ export function useReadAloud() {
 			utterance.onend = () => {
 				if (utteranceRef.current === utterance) {
 					utteranceRef.current = null
+					speakingIdRef.current = null
 					setSpeakingId(null)
 				}
 			}
 			utterance.onerror = () => {
 				if (utteranceRef.current === utterance) {
 					utteranceRef.current = null
+					speakingIdRef.current = null
 					setSpeakingId(null)
 				}
 			}
 			utteranceRef.current = utterance
+			speakingIdRef.current = messageId
 			setSpeakingId(messageId)
 			window.speechSynthesis.speak(utterance)
 		},
-		[supported, speakingId, stop],
+		[supported, stop],
 	)
 
 	useEffect(() => stop, [stop])
@@ -390,7 +406,11 @@ export function useQueuedMessageIds(agent: HareAgent) {
 	useEffect(() => {
 		const onMessage = (event: MessageEvent) => {
 			const queued = queuedIdsFromFrame(event.data)
-			if (queued) setIds(new Set(queued))
+			if (!queued) return
+			setIds((prev) => {
+				if (prev.size === queued.length && queued.every((id) => prev.has(id))) return prev
+				return new Set(queued)
+			})
 		}
 		agent.addEventListener('message', onMessage)
 		return () => agent.removeEventListener('message', onMessage)
@@ -400,7 +420,7 @@ export function useQueuedMessageIds(agent: HareAgent) {
 
 /** When the shown messages were written, by id; refreshed whenever no reply is streaming. */
 export function useMessageTimes(shown: readonly UIMessage[], busy: boolean) {
-	const ids = shown.map((m) => m.id)
+	const ids = useMemo(() => shown.map((m) => m.id), [shown])
 	const { data = {} } = useQuery({
 		...callQuery(useHareAgent(), 'getMessageTimes', ids),
 		enabled: !busy && ids.length > 0,

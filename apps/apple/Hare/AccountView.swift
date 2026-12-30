@@ -65,8 +65,9 @@ struct AccountView: View {
 			}
 			Section {
 				if let error = model.linkedAccountsError, model.linkedAccounts.isEmpty {
-					Label(error, systemImage: "exclamationmark.triangle")
-						.foregroundStyle(.red)
+					HareInlineErrorView(error) {
+						Task { await model.loadLinkedAccounts() }
+					}
 				} else if !model.hasLoadedLinkedAccounts && model.linkedAccounts.isEmpty {
 					LoadingRow(title: "Loading linked sign-in methods…")
 				} else if model.linkedAccounts.isEmpty {
@@ -76,22 +77,27 @@ struct AccountView: View {
 					let isLastMethod = model.linkedAccounts.count <= 1
 					ForEach(model.linkedAccounts) { account in
 						LabeledContent {
-							Button("Unlink") {
-								Task { await unlink(account) }
+							if unlinkingAccountID == account.id {
+								ProgressView()
+									.controlSize(.small)
+									.accessibilityLabel("Unlinking \(account.providerDisplayName)")
+							} else {
+								Button("Unlink") {
+									Task { await unlink(account) }
+								}
+								.disabled(isLastMethod || unlinkingAccountID != nil)
+								.accessibilityIdentifier("unlinkAccountButton-\(account.providerId)")
 							}
-							.disabled(isLastMethod || unlinkingAccountID != nil)
-							.accessibilityIdentifier("unlinkAccountButton-\(account.providerId)")
 						} label: {
 							Label(account.providerDisplayName, systemImage: account.providerSystemImage)
 						}
 					}
 				}
 				if let linkedAccountError {
-					Label(linkedAccountError, systemImage: "exclamationmark.triangle")
-						.foregroundStyle(.red)
+					HareInlineErrorView(linkedAccountError)
 				}
 				Button("Manage or Link on Web", systemImage: "safari") {
-					openURL(model.serverURL.appending(path: "account"))
+					openURL(model.webURL.appending(path: "account"))
 				}
 				.accessibilityIdentifier("manageLinkedAccountsWebButton")
 			} header: {
@@ -182,6 +188,12 @@ struct AccountView: View {
 		} message: {
 			Text("This permanently deletes your account and cannot be undone. Organizations you own personally, with their data, will be deleted; shared organizations remain available to their other members.")
 		}
+		.sensoryFeedback(.error, trigger: deleteError) { _, error in
+			error != nil
+		}
+		.sensoryFeedback(.error, trigger: linkedAccountError) { _, error in
+			error != nil
+		}
 	}
 
 	@MainActor
@@ -208,5 +220,18 @@ struct AccountView: View {
 		} catch {
 			linkedAccountError = error.localizedDescription
 		}
+	}
+}
+
+private struct LoadingRow: View {
+	let title: LocalizedStringKey
+
+	var body: some View {
+		HStack(spacing: 8) {
+			ProgressView().controlSize(.small)
+			Text(title).foregroundStyle(.secondary)
+		}
+		.frame(maxWidth: .infinity, alignment: .center)
+		.padding(.vertical, 4)
 	}
 }

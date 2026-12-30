@@ -93,26 +93,46 @@ function descriptionOf(found: Tool): string | undefined {
 	return typeof found.description === 'string' ? found.description : undefined
 }
 
+const toolTokenCache = new WeakMap<
+	Tool,
+	{ name: string; description: string; nameWords: string[]; descriptionWords: string[] }
+>()
+
+function cachedToolWords(
+	name: string,
+	entry: Tool,
+): { nameWords: string[]; descriptionWords: string[] } {
+	const description = descriptionOf(entry) ?? ''
+	const cached = toolTokenCache.get(entry)
+	if (cached && cached.name === name && cached.description === description) {
+		return cached
+	}
+	const built = {
+		name,
+		description,
+		nameWords: tokens(name),
+		descriptionWords: tokens(description),
+	}
+	toolTokenCache.set(entry, built)
+	return built
+}
+
 /** Catalog entries ranked by how many words of `query` their name and description share. */
 export function rankTools(query: string, entries: Record<string, Tool>): Array<[string, Tool]> {
 	const words = tokens(query).filter((word) => word.length >= 2 && !STOP_WORDS.has(word))
-	return Object.entries(entries)
-		.map(([name, entry]) => {
-			const nameWords = tokens(name)
-			const descriptionWords = tokens(descriptionOf(entry) ?? '')
-			const score = words.reduce(
-				(sum, word) =>
-					sum +
-					(nameWords.some((w) => w.startsWith(word)) ? 2 : 0) +
-					(descriptionWords.some((w) => w.startsWith(word)) ? 1 : 0),
-				0,
-			)
-			return { name, entry, score }
-		})
-		.filter((match) => match.score > 0)
-		.sort((a, b) => b.score - a.score)
-		.slice(0, MAX_RESULTS)
-		.map(({ name, entry }) => [name, entry])
+	if (words.length === 0) return []
+	const matches: Array<{ name: string; entry: Tool; score: number }> = []
+	for (const [name, entry] of Object.entries(entries)) {
+		const { nameWords, descriptionWords } = cachedToolWords(name, entry)
+		let score = 0
+		for (const word of words) {
+			if (nameWords.some((w) => w.startsWith(word))) score += 2
+			if (descriptionWords.some((w) => w.startsWith(word))) score += 1
+		}
+		if (score > 0) matches.push({ name, entry, score })
+	}
+	matches.sort((a, b) => b.score - a.score)
+	return matches.slice(0, MAX_RESULTS).map(({ name, entry }) => [name, entry])
 }
 
 const STOP_WORDS = new Set([

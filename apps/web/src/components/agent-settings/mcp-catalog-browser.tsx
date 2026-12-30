@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BookOpenIcon, ExternalLinkIcon, SearchIcon, XIcon } from 'lucide-react'
-import { useEffect, useId, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -31,8 +31,10 @@ import {
 } from '@/lib/mcp-management'
 import { MCP_TRANSPORT_LABELS } from '@/lib/mcp-section'
 
+const EMPTY_CATALOG_ENTRIES: readonly McpCatalogEntry[] = []
+
 /** Presentational MCP catalog browser, exported so its markup can be tested without a query client. */
-export function McpCatalogBrowserView({
+export const McpCatalogBrowserView = memo(function McpCatalogBrowserView({
 	open,
 	query,
 	entries,
@@ -43,6 +45,7 @@ export function McpCatalogBrowserView({
 	error = null,
 	disabled = false,
 	onToggleOpen,
+	onPreload,
 	onQueryChange,
 	onFilterChange,
 	onAdd,
@@ -57,6 +60,7 @@ export function McpCatalogBrowserView({
 	error?: string | null
 	disabled?: boolean
 	onToggleOpen: () => void
+	onPreload?: () => void
 	onQueryChange: (next: string) => void
 	onFilterChange?: (next: McpCatalogFilter) => void
 	onAdd: (entry: McpCatalogEntry) => void
@@ -85,6 +89,8 @@ export function McpCatalogBrowserView({
 					variant="outline"
 					size="sm"
 					disabled={disabled}
+					onMouseEnter={onPreload}
+					onFocus={onPreload}
 					onClick={onToggleOpen}
 				>
 					<BookOpenIcon />
@@ -305,9 +311,9 @@ export function McpCatalogBrowserView({
 			)}
 		</FieldGroup>
 	)
-}
+})
 
-export function McpCatalogBrowser({
+export const McpCatalogBrowser = memo(function McpCatalogBrowser({
 	servers,
 	disabled,
 	onAddFromCatalog,
@@ -316,6 +322,7 @@ export function McpCatalogBrowser({
 	disabled: boolean
 	onAddFromCatalog: (entry: McpCatalogEntry) => void
 }) {
+	const queryClient = useQueryClient()
 	const [open, setOpen] = useState(false)
 	const [query, setQuery] = useState('')
 	const [debouncedQuery, setDebouncedQuery] = useState('')
@@ -331,22 +338,27 @@ export function McpCatalogBrowser({
 		enabled: open,
 	})
 	const configuredUrls = useMemo(() => new Set(servers.map((s) => s.url)), [servers])
+	const toggleOpen = useCallback(() => setOpen((prev) => !prev), [])
+	const preloadCatalog = useCallback(() => {
+		if (!open) void queryClient.prefetchQuery(mcpCatalogQuery(''))
+	}, [open, queryClient])
 
 	return (
 		<McpCatalogBrowserView
 			open={open}
 			query={query}
-			entries={catalog.data?.entries ?? []}
+			entries={catalog.data?.entries ?? EMPTY_CATALOG_ENTRIES}
 			configuredUrls={configuredUrls}
 			filter={filter}
 			loading={open && catalog.isPending}
 			degraded={catalog.data?.degraded ?? false}
 			error={catalog.isError ? catalog.error.message : null}
 			disabled={disabled}
-			onToggleOpen={() => setOpen((prev) => !prev)}
+			onToggleOpen={toggleOpen}
+			onPreload={preloadCatalog}
 			onQueryChange={setQuery}
 			onFilterChange={setFilter}
 			onAdd={onAddFromCatalog}
 		/>
 	)
-}
+})

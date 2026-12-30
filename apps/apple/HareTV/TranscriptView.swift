@@ -29,6 +29,7 @@ struct TranscriptView: View {
 			Spacer()
 			if agent.status == .active {
 				RunStateLabel(state: session?.runState ?? .connecting)
+					.equatable()
 					.font(.headline)
 					.fixedSize()
 			}
@@ -108,6 +109,7 @@ private struct TranscriptScroll: View {
 					}
 					ForEach(entries) { entry in
 						EntryView(entry: entry, agentName: agentName, isFocused: focus == .entry(entry.id))
+							.equatable()
 							.focusable()
 							.focused($focus, equals: .entry(entry.id))
 							.id(entry.id)
@@ -193,11 +195,15 @@ private struct TranscriptScroll: View {
 	}
 }
 
-private struct EntryView: View {
+private struct EntryView: View, Equatable {
 	let entry: TranscriptEntry
 	let agentName: String
 	let isFocused: Bool
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.entry == rhs.entry && lhs.agentName == rhs.agentName && lhs.isFocused == rhs.isFocused
+	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 12) {

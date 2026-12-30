@@ -12,7 +12,8 @@ import {
 	useRef,
 	useState,
 } from 'react'
-import type { BundledLanguage, BundledTheme, HighlighterGeneric, ThemedToken } from 'shiki'
+import type { CodeHighlighterPlugin } from '@streamdown/code'
+import type { BundledLanguage, ThemedToken } from 'shiki'
 import { Button } from '@/components/ui/button'
 import {
 	Select,
@@ -121,10 +122,9 @@ const CodeBlockContext = createContext<CodeBlockContextType>({
 	code: '',
 })
 
-// Shared Shiki highlighter singleton (lazy-loaded on first highlight request)
-let sharedHighlighterPromise: Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> | null =
-	null
-const languageLoadCache = new Map<string, Promise<boolean>>()
+// Reuse `@streamdown/code`'s JS-regex Shiki plugin singleton so Vite does not emit a second
+// 300-grammar Shiki bundle + Oniguruma WASM alongside Streamdown's markdown code highlighter.
+let sharedCodePluginPromise: Promise<CodeHighlighterPlugin> | null = null
 
 const MAX_TOKEN_CACHE_ENTRIES = 200
 // Bounded LRU token cache (Map preserves insertion order; delete+set promotes on hit)
@@ -169,35 +169,11 @@ export const getCachedTokens = (code: string, language: BundledLanguage): Tokeni
 	return cached
 }
 
-const getSharedHighlighter = (): Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> => {
-	if (!sharedHighlighterPromise) {
-		sharedHighlighterPromise = import('shiki').then(({ createHighlighter }) =>
-			createHighlighter({
-				langs: ['text'],
-				themes: ['github-light', 'github-dark'],
-			}),
-		)
+const getSharedCodePlugin = (): Promise<CodeHighlighterPlugin> => {
+	if (!sharedCodePluginPromise) {
+		sharedCodePluginPromise = import('@streamdown/code').then((m) => m.code)
 	}
-	return sharedHighlighterPromise
-}
-
-const ensureLanguageLoaded = (
-	highlighter: HighlighterGeneric<BundledLanguage, BundledTheme>,
-	language: BundledLanguage,
-): Promise<boolean> => {
-	if (highlighter.getLoadedLanguages().includes(language)) {
-		return Promise.resolve(true)
-	}
-	const inflight = languageLoadCache.get(language)
-	if (inflight) {
-		return inflight
-	}
-	const loadPromise = highlighter
-		.loadLanguage(language)
-		.then(() => true)
-		.catch(() => false)
-	languageLoadCache.set(language, loadPromise)
-	return loadPromise
+	return sharedCodePluginPromise
 }
 
 // Create raw tokens for immediate display while highlighting loads
@@ -239,37 +215,37 @@ export const highlightCode = (
 		subscribers.get(tokensCacheKey)?.add(callback)
 	}
 
-	// Start highlighting in background using the shared lazy-loaded Shiki singleton
-	getSharedHighlighter()
-		// oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-then)
-		.then(async (highlighter) => {
-			const loaded = await ensureLanguageLoaded(highlighter, language)
-			const langToUse = loaded ? language : 'text'
-
-			const result = highlighter.codeToTokens(code, {
-				lang: langToUse,
-				themes: {
-					dark: 'github-dark',
-					light: 'github-light',
-				},
-			})
-
-			const tokenized: TokenizedCode = {
-				bg: result.bg ?? 'transparent',
-				fg: result.fg ?? 'inherit',
-				tokens: result.tokens,
+	const deliver = (result: { bg?: string; fg?: string; tokens: ThemedToken[][] }) => {
+		const tokenized: TokenizedCode = {
+			bg: result.bg ?? 'transparent',
+			fg: result.fg ?? 'inherit',
+			tokens: result.tokens,
+		}
+		setCachedTokens(tokensCacheKey, tokenized)
+		const subs = subscribers.get(tokensCacheKey)
+		if (subs) {
+			for (const sub of subs) {
+				sub(tokenized)
 			}
+			subscribers.delete(tokensCacheKey)
+		}
+	}
 
-			// Cache the result in bounded LRU
-			setCachedTokens(tokensCacheKey, tokenized)
-
-			// Notify all subscribers
-			const subs = subscribers.get(tokensCacheKey)
-			if (subs) {
-				for (const sub of subs) {
-					sub(tokenized)
-				}
-				subscribers.delete(tokensCacheKey)
+	// Start highlighting in background using the shared lazy-loaded @streamdown/code singleton
+	getSharedCodePlugin()
+		// oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-then)
+		.then((plugin) => {
+			const immediate = plugin.highlight(
+				{
+					code,
+					language: language as never,
+					themes: ['github-light', 'github-dark'],
+				},
+				(asyncResult) =>
+					deliver(asyncResult as unknown as { bg?: string; fg?: string; tokens: ThemedToken[][] }),
+			)
+			if (immediate) {
+				deliver(immediate as unknown as { bg?: string; fg?: string; tokens: ThemedToken[][] })
 			}
 		})
 		// oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-then), eslint-plugin-promise(prefer-await-to-callbacks)

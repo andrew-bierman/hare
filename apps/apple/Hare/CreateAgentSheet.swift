@@ -16,6 +16,7 @@ struct CreateAgentSheet: View {
 	@Environment(AppModel.self) private var app
 	@Environment(\.dismiss) private var dismiss
 	@State private var options: AgentOptions?
+	@State private var unlistedByokModels: [AgentOptions.ByokModel] = []
 	@State private var loadError: String?
 	@State private var isLoading = false
 	@State private var templateID = ""
@@ -24,6 +25,7 @@ struct CreateAgentSheet: View {
 	@State private var isCreating = false
 	@State private var createError: String?
 	@State private var showsCreateError = false
+	@State private var createdFeedbackCount = 0
 
 	private var canCreate: Bool {
 		!templateID.isEmpty
@@ -45,19 +47,24 @@ struct CreateAgentSheet: View {
 				#endif
 				.toolbar {
 					ToolbarItem(placement: .cancellationAction) {
-						Button("Cancel", systemImage: "xmark") { dismiss() }
-							.labelStyle(.iconOnly)
-							.accessibilityLabel("Cancel")
+						HareDismissButton("Cancel") { dismiss() }
 							.accessibilityHint("Dismisses without creating an agent")
 							.disabled(isCreating)
 					}
-					ToolbarItem(placement: .confirmationAction) {
+					ToolbarItemGroup(placement: .confirmationAction) {
+						if isCreating {
+							ProgressView()
+								.controlSize(.small)
+								.accessibilityLabel("Creating agent")
+						}
 						Button("Create") { Task { await create() } }
 							.disabled(!canCreate)
 							.accessibilityHint("Creates the new agent")
 					}
 				}
 				.interactiveDismissDisabled(isCreating)
+				.hareSensoryFeedback(.selection, trigger: templateID)
+				.hareSensoryFeedback(.success, trigger: createdFeedbackCount)
 				.hareSensoryFeedback(.error, trigger: showsCreateError)
 				.alert("Couldn't Create Agent", isPresented: $showsCreateError) {
 					Button("OK", role: .cancel) {}
@@ -74,8 +81,7 @@ struct CreateAgentSheet: View {
 	@ViewBuilder
 	private var content: some View {
 		if let options {
-			let listedModelIDs = Set(options.models.map(\.id))
-			let byokModels = options.byokModels.filter { !listedModelIDs.contains($0.id) }
+			let byokModels = unlistedByokModels
 			if options.models.isEmpty, byokModels.isEmpty {
 				ContentUnavailableView {
 					Label("No Models Available", systemImage: "cpu")
@@ -201,6 +207,8 @@ struct CreateAgentSheet: View {
 	@MainActor
 	private func apply(_ loaded: AgentOptions) {
 		options = loaded
+		let listedModelIDs = Set(loaded.models.map(\.id))
+		unlistedByokModels = loaded.byokModels.filter { !listedModelIDs.contains($0.id) }
 		if templateID.isEmpty || !loaded.templates.contains(where: { $0.id == templateID }) {
 			if let first = loaded.templates.first {
 				templateID = first.id
@@ -226,6 +234,7 @@ struct CreateAgentSheet: View {
 		do {
 			_ = try await app.client.createAgent(
 				orgId: orgID, templateId: templateID, name: trimmedName, modelId: modelID)
+			createdFeedbackCount += 1
 			await app.loadAgents()
 			dismiss()
 		} catch {

@@ -78,7 +78,7 @@ everything under the next heading to App Store Connect, so keep comments out of 
 > enter Interactive Demo Mode immediately without signing in or entering credentials. Demo Mode
 > loads sample organizations, agents, activity, MCP server states, and a sample conversation thread,
 > and lets you chat with a streaming stub agent and browse all tabs and settings. Tap **Exit Demo**
-> in Account to return to the Sign In screen.
+> in Account (on Mac: **Organization > Exit Demo** in the menu bar) to return to the Sign In screen.
 >
 > Live sign-in uses Sign in with Apple (native sheet) or GitHub OAuth against
 > `https://hare.biermancollective.com`. The hosted service is invite-only, so a new Apple or GitHub

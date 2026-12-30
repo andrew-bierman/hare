@@ -3,7 +3,13 @@
 // thread, which keeps only a shortened copy: a person approves what will actually run.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { CodeBlock } from '@/components/ai-elements/code-block'
+import {
+	Confirmation,
+	ConfirmationAction,
+	ConfirmationActions,
+	ConfirmationTitle,
+} from '@/components/ai-elements/confirmation'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { decisionError, toolTitle } from '@/lib/chat-view'
@@ -29,8 +35,13 @@ export function PausedCodeRunView({
 	onRetry: () => void
 }) {
 	return (
-		<Alert className="m-3 w-auto">
-			<AlertTitle>
+		// Codemode has no AI SDK approval part; the run id stands in so the stock Confirmation can draw it.
+		<Confirmation
+			approval={{ id: 'paused-code' }}
+			state="approval-requested"
+			className="m-3 w-auto"
+		>
+			<ConfirmationTitle>
 				{action
 					? `Allow this code to run ${toolTitle(action.method)}?`
 					: loading
@@ -38,34 +49,37 @@ export function PausedCodeRunView({
 						: error
 							? 'Could not load what this code wants to do'
 							: 'This run is no longer waiting for approval'}
-			</AlertTitle>
-			<AlertDescription className="min-w-0">
-				{error && (
-					<>
-						<p>{error}</p>
-						<Button size="sm" variant="outline" disabled={deciding} onClick={onRetry}>
-							Try again
-						</Button>
-					</>
-				)}
-				{action && (
-					<>
-						<pre className="max-h-60 w-full overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/50 p-3 text-xs">
-							{JSON.stringify(action.args ?? {}, null, 2)}
-						</pre>
-						<div className="flex items-center gap-2 self-end">
-							{deciding && <Spinner />}
-							<Button size="sm" variant="outline" disabled={deciding} onClick={onDeny}>
-								Deny
-							</Button>
-							<Button size="sm" disabled={deciding} onClick={onApprove}>
-								Approve
-							</Button>
-						</div>
-					</>
-				)}
-			</AlertDescription>
-		</Alert>
+			</ConfirmationTitle>
+			{error && (
+				<div className="flex flex-col items-start gap-2 text-muted-foreground text-sm">
+					<p>{error}</p>
+					<Button size="sm" variant="outline" disabled={deciding} onClick={onRetry}>
+						Try again
+					</Button>
+				</div>
+			)}
+			{action && (
+				<>
+					<div className="max-h-60 min-w-0 overflow-auto">
+						{/* Wrapped: a person approves this, so nothing may hide off to the side. */}
+						<CodeBlock
+							className="[&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_pre]:p-3 [&_pre]:text-xs"
+							code={JSON.stringify(action.args ?? {}, null, 2)}
+							language="json"
+						/>
+					</div>
+					<ConfirmationActions>
+						{deciding && <Spinner />}
+						<ConfirmationAction variant="outline" disabled={deciding} onClick={onDeny}>
+							Deny
+						</ConfirmationAction>
+						<ConfirmationAction disabled={deciding} onClick={onApprove}>
+							Approve
+						</ConfirmationAction>
+					</ConfirmationActions>
+				</>
+			)}
+		</Confirmation>
 	)
 }
 

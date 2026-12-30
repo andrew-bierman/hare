@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// iOS shell: Home, Agents and Account tabs (Members and Usage join in the regular-width sidebar),
@@ -72,6 +73,7 @@ struct AppTabView: View {
 				AccountTab()
 			}
 		}
+		.hareSensoryFeedback(.selection, trigger: currentTab)
 		#if os(iOS)
 			.tabViewStyle(.sidebarAdaptable)
 			.sidebarFirstTabBarPlacement()

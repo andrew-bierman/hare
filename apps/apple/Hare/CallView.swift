@@ -68,11 +68,7 @@ struct CallSheet: View {
 			.navigationTitle(agentName)
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Minimize", systemImage: "chevron.down") {
-						dismiss()
-					}
-					.labelStyle(.iconOnly)
-					.accessibilityLabel("Minimize")
+					HareMinimizeButton { dismiss() }
 				}
 			}
 			// Single-button call sheet: keep vertical bar chrome off the transcript.
@@ -198,17 +194,9 @@ struct CallSheet: View {
 				.padding(.top, HareSpacing.sm)
 		} else {
 			ForEach(voice.transcript) { line in
-				VStack(alignment: .leading, spacing: HareSpacing.xs) {
-					Text(line.role == .user ? "You" : agentName)
-						.font(HareTypography.caption.weight(.semibold))
-						.foregroundStyle(line.role == .user ? HareColors.accent : .secondary)
-					Text(line.text)
-						.textSelection(.enabled)
-				}
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.padding(HareSpacing.md)
-				.hareSurface(.regular, cornerRadius: HareRadius.md)
-				.id(line.id)
+				CallTranscriptRow(line: line, agentName: agentName)
+					.equatable()
+					.id(line.id)
 			}
 
 			if let interim = voice.interim {
@@ -221,57 +209,61 @@ struct CallSheet: View {
 	}
 
 	private var controls: some View {
-		HStack(spacing: HareSpacing.md) {
-			if voice.phase == .inCall {
-				Button {
-					voice.toggleMute()
-				} label: {
-					Label(voice.isMuted ? "Unmute" : "Mute", systemImage: voice.isMuted ? "mic.slash.fill" : "mic.fill")
-						.frame(maxWidth: .infinity)
-				}
-				.buttonStyle(.bordered)
-				.controlSize(.large)
-				.tint(voice.isMuted ? .orange : .primary)
-				.accessibilityHint("Toggles your microphone during the call.")
-				.accessibilityIdentifier("callMuteButton")
-
-				if voice.isAgentSpeaking {
+		HareGlassContainer(spacing: HareSpacing.md) {
+			HStack(spacing: HareSpacing.md) {
+				if voice.phase == .inCall {
 					Button {
-						voice.interrupt()
+						voice.toggleMute()
 					} label: {
-						Label("Interrupt", systemImage: "hand.raised.fill")
+						Label(voice.isMuted ? "Unmute" : "Mute", systemImage: voice.isMuted ? "mic.slash.fill" : "mic.fill")
 							.frame(maxWidth: .infinity)
 					}
 					.buttonStyle(.bordered)
 					.controlSize(.large)
-					.accessibilityHint("Stops the agent from speaking so you can talk.")
-					.accessibilityIdentifier("callInterruptButton")
-				}
-			}
+					.tint(voice.isMuted ? .orange : .primary)
+					.accessibilityHint("Toggles your microphone during the call.")
+					.accessibilityIdentifier("callMuteButton")
 
-			if voice.phase == .idle {
-				Button {
-					dismiss()
-				} label: {
-					Label("Close", systemImage: "xmark")
-						.frame(maxWidth: .infinity)
+					if voice.isAgentSpeaking {
+						Button {
+							voice.interrupt()
+						} label: {
+							Label("Interrupt", systemImage: "hand.raised.fill")
+								.frame(maxWidth: .infinity)
+						}
+						.buttonStyle(.bordered)
+						.controlSize(.large)
+						.accessibilityHint("Stops the agent from speaking so you can talk.")
+						.accessibilityIdentifier("callInterruptButton")
+					}
 				}
-				.buttonStyle(.borderedProminent)
-				.controlSize(.large)
-			} else {
-				Button(role: .destructive) {
-					voice.hangUp()
-				} label: {
-					Label("End Call", systemImage: "phone.down.fill")
-						.frame(maxWidth: .infinity)
+
+				if voice.phase == .idle {
+					Button {
+						dismiss()
+					} label: {
+						Label("Close", systemImage: "xmark")
+							.frame(maxWidth: .infinity)
+					}
+					.buttonStyle(.borderedProminent)
+					.controlSize(.large)
+				} else {
+					Button(role: .destructive) {
+						voice.hangUp()
+					} label: {
+						Label("End Call", systemImage: "phone.down.fill")
+							.frame(maxWidth: .infinity)
+					}
+					.buttonStyle(.borderedProminent)
+					.controlSize(.large)
+					.tint(.red)
+					.accessibilityHint("Ends the active voice call.")
+					.accessibilityIdentifier("callEndButton")
 				}
-				.buttonStyle(.borderedProminent)
-				.controlSize(.large)
-				.tint(.red)
-				.accessibilityHint("Ends the active voice call.")
-				.accessibilityIdentifier("callEndButton")
 			}
 		}
+		.hareSensoryFeedback(.selection, trigger: voice.isMuted)
+		.hareSensoryFeedback(.impact, trigger: voice.phase)
 	}
 
 	private var personaState: PersonaState {
@@ -307,5 +299,27 @@ struct CallSheet: View {
 			case .listening, .idle: return "Listening"
 			}
 		}
+	}
+}
+
+private struct CallTranscriptRow: View, Equatable {
+	let line: VoiceSession.Line
+	let agentName: String
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.line == rhs.line && lhs.agentName == rhs.agentName
+	}
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: HareSpacing.xs) {
+			Text(line.role == .user ? "You" : agentName)
+				.font(HareTypography.caption.weight(.semibold))
+				.foregroundStyle(line.role == .user ? HareColors.accent : .secondary)
+			Text(line.text)
+				.textSelection(.enabled)
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.padding(HareSpacing.md)
+		.hareSurface(.regular, cornerRadius: HareRadius.md)
 	}
 }

@@ -5,7 +5,6 @@ import {
 	MAX_ATTACHMENTS_PER_MESSAGE,
 } from '@hare/kit/browser'
 import type { UIMessage } from 'ai'
-import { cn } from 'cn'
 import { ClockIcon, HistoryIcon, RotateCcwIcon, SquareIcon, XIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
@@ -21,6 +20,10 @@ import {
 import {
 	PromptInput,
 	PromptInputButton,
+	PromptInputCommand,
+	PromptInputCommandGroup,
+	PromptInputCommandItem,
+	PromptInputCommandList,
 	PromptInputFooter,
 	PromptInputSubmit,
 	PromptInputTextarea,
@@ -104,51 +107,49 @@ export function ChatQueuedMessages({
 	)
 }
 
+/**
+ * Saved skills matching a leading `/`. Focus stays in the message box, which owns the arrow keys, so the
+ * highlighted row is controlled from there and hovering reports back.
+ */
 export function ChatSlashMenu({
 	matches,
 	activeIndex,
+	onActiveIndexChange,
 	onSelect,
 }: {
 	matches: ReadonlyArray<{ slug: string; command: string; title: string; description: string }>
 	activeIndex: number
+	onActiveIndexChange: (index: number) => void
 	onSelect: (slug: string) => void
 }) {
 	if (matches.length === 0) return null
 	return (
-		<div
-			role="listbox"
-			aria-label="Saved skills"
-			className="overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-sm"
+		<PromptInputCommand
+			label="Saved skills"
+			shouldFilter={false}
+			value={matches[activeIndex]?.slug ?? ''}
+			onValueChange={(slug) => {
+				const index = matches.findIndex((skill) => skill.slug === slug)
+				if (index >= 0) onActiveIndexChange(index)
+			}}
+			className="h-auto border shadow-sm"
+			// Keeps the caret in the message box when a row is clicked.
+			onMouseDown={(e) => e.preventDefault()}
 		>
-			<div className="border-b px-3 py-1.5 text-muted-foreground text-xs">
-				Skills — type <span className="font-mono">/slug</span> or choose one
-			</div>
-			<ul className="max-h-48 overflow-y-auto py-1">
-				{matches.map((skill, index) => (
-					<li key={skill.slug}>
-						<button
-							type="button"
-							role="option"
-							aria-selected={index === activeIndex}
-							className={cn(
-								'flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-sm transition-colors',
-								index === activeIndex ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50',
-							)}
-							onMouseDown={(e) => {
-								e.preventDefault()
-								onSelect(skill.slug)
-							}}
-						>
+			<PromptInputCommandList label="Saved skills" className="max-h-48">
+				<PromptInputCommandGroup heading="Skills: type /slug or choose one">
+					{matches.map((skill) => (
+						<PromptInputCommandItem key={skill.slug} value={skill.slug} onSelect={onSelect}>
 							<span className="shrink-0 font-mono text-xs">{skill.command}</span>
 							<span className="shrink-0 font-medium text-xs">{skill.title}</span>
 							<span className="min-w-0 truncate text-muted-foreground text-xs">
 								{skill.description}
 							</span>
-						</button>
-					</li>
-				))}
-			</ul>
-		</div>
+						</PromptInputCommandItem>
+					))}
+				</PromptInputCommandGroup>
+			</PromptInputCommandList>
+		</PromptInputCommand>
 	)
 }
 

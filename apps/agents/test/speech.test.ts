@@ -277,6 +277,40 @@ describe('own-key speech', () => {
 		})
 	})
 
+	it('decodes mixed-case MiniMax hex audio and rejects malformed hex payloads', async () => {
+		const mixed = new ByokTTS({
+			modelId: 'minimax/speech-2.8-hd',
+			speaker: 'English_CalmWoman',
+			leg: leg('minimax'),
+			fetch: recorded(() =>
+				Response.json({
+					data: { audio: 'DeAdBeEf09' },
+					base_resp: { status_code: 0, status_msg: 'success' },
+				}),
+			).send,
+		})
+		expect(new Uint8Array((await mixed.synthesize('hi'))!)).toEqual(
+			new Uint8Array([0xde, 0xad, 0xbe, 0xef, 0x09]),
+		)
+
+		for (const badHex of ['abc', '49zz', '49\u00e90']) {
+			const bad = new ByokTTS({
+				modelId: 'minimax/speech-2.8-hd',
+				speaker: 'English_CalmWoman',
+				leg: leg('minimax'),
+				fetch: recorded(() =>
+					Response.json({
+						data: { audio: badHex },
+						base_resp: { status_code: 0, status_msg: 'success' },
+					}),
+				).send,
+			})
+			await expect(bad.synthesize('hi')).rejects.toMatchObject({
+				message: 'Text-to-speech with minimax/speech-2.8-hd failed',
+			})
+		}
+	})
+
 	it('refuses a provider with no speech API', () => {
 		expect(() => byokTranscription({ modelId: 'minimax/x', leg: leg('minimax') })).toThrow(
 			'cannot be used for speech-to-text',

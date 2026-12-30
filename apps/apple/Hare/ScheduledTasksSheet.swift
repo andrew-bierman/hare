@@ -69,9 +69,7 @@ struct ScheduledTasksSheet: View {
 				#endif
 				.toolbar {
 					ToolbarItem(placement: .cancellationAction) {
-						Button("Done", systemImage: "xmark") { dismiss() }
-							.labelStyle(.iconOnly)
-							.accessibilityLabel("Done")
+						HareDismissButton { dismiss() }
 					}
 					if canEdit && enabled {
 						PinnedTrailingToolbarItem {
@@ -123,7 +121,10 @@ struct ScheduledTasksSheet: View {
 				} message: {
 					Text(actionError ?? "")
 				}
-				.hareSensoryFeedback(.error, trigger: actionError)
+				.hareSensoryFeedback(.selection, trigger: statusFilter)
+				.sensoryFeedback(.error, trigger: actionError) { _, error in
+					error != nil
+				}
 				.task { await prepareSession() }
 				.onChange(of: activeSession?.status, initial: true) { _, status in
 					guard enabled, status == .connected else { return }

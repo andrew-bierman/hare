@@ -1,20 +1,31 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
 	HarePostTurnErrorStore,
+	MAX_STORED_POST_TURN_ERRORS,
 	type PostTurnErrorKind,
 	type SqlExec,
 } from '../src/hare-chat-post-turn'
 
 describe('HarePostTurnErrorStore', () => {
-	it('records, broadcasts, and lists post-turn errors bounded by limit', () => {
-		const rows: Array<{ kind: PostTurnErrorKind; message: string; created_at: number }> = []
+	it('records, broadcasts, prunes beyond MAX_STORED_POST_TURN_ERRORS, and lists post-turn errors bounded by limit', () => {
+		let nextId = 0
+		let rows: Array<{ id: number; kind: PostTurnErrorKind; message: string; created_at: number }> =
+			[]
 		const broadcasts: string[] = []
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 		const sql: SqlExec = ((strings: TemplateStringsArray, ...values: unknown[]) => {
 			const query = strings.join('?')
 			if (query.includes('CREATE TABLE')) return []
 			if (query.includes('INSERT INTO hare_post_turn_errors')) {
 				const [kind, message, created_at] = values as [PostTurnErrorKind, string, number]
-				rows.push({ kind, message, created_at })
+				rows.push({ id: ++nextId, kind, message, created_at })
+				return []
+			}
+			if (query.includes('DELETE FROM hare_post_turn_errors')) {
+				const cap = values[0] as number
+				const maxId = rows.at(-1)?.id ?? 0
+				const cutoff = maxId - cap
+				rows = rows.filter((r) => r.id > cutoff)
 				return []
 			}
 			if (query.includes('FROM hare_post_turn_errors')) {
@@ -27,24 +38,35 @@ describe('HarePostTurnErrorStore', () => {
 			return []
 		}) as SqlExec
 
-		const store = new HarePostTurnErrorStore({
-			sql,
-			broadcast: (msg) => broadcasts.push(msg),
-		})
+		try {
+			const store = new HarePostTurnErrorStore({
+				sql,
+				broadcast: (msg) => broadcasts.push(msg),
+			})
 
-		store.report('push', new Error('push failed'))
-		store.report('compaction', 'compaction failed')
+			store.report('push', new Error('push failed'))
+			store.report('compaction', 'compaction failed')
 
-		expect(broadcasts).toHaveLength(2)
-		expect(JSON.parse(broadcasts[0]!)).toMatchObject({
-			type: 'hare_post_turn_error',
-			kind: 'push',
-			message: 'push failed',
-		})
+			expect(broadcasts).toHaveLength(2)
+			expect(JSON.parse(broadcasts[0]!)).toMatchObject({
+				type: 'hare_post_turn_error',
+				kind: 'push',
+				message: 'push failed',
+			})
 
-		const listed = store.list(1)
-		expect(listed).toHaveLength(1)
-		expect(listed[0]?.kind).toBe('compaction')
-		expect(listed[0]?.message).toBe('compaction failed')
+			const listed = store.list(1)
+			expect(listed).toHaveLength(1)
+			expect(listed[0]?.kind).toBe('compaction')
+			expect(listed[0]?.message).toBe('compaction failed')
+
+			for (let i = 0; i < MAX_STORED_POST_TURN_ERRORS + 5; i += 1) {
+				store.report('hook', `err-${i}`)
+			}
+			expect(rows).toHaveLength(MAX_STORED_POST_TURN_ERRORS)
+			expect(rows[0]?.message).toBe('err-5')
+			expect(rows.at(-1)?.message).toBe(`err-${MAX_STORED_POST_TURN_ERRORS + 4}`)
+		} finally {
+			errSpy.mockRestore()
+		}
 	})
 })

@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Mac: a sidebar (Home, Agents, Organization) beside the selected section. Home and Agents get a list
@@ -25,6 +26,7 @@ struct AppSplitView: View {
 			// An agent selected from outside the lists needs a layout that shows its chat.
 			if agentID != nil, !section.listsAgents { section = .agents }
 		}
+		.hareSensoryFeedback(.selection, trigger: section)
 	}
 
 	private var sidebarSelection: Binding<AppSection?> {

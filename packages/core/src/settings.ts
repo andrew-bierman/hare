@@ -99,7 +99,12 @@ function toCatalogModel(m: Awaited<ReturnType<typeof offeredModels>>[number]): C
 
 async function getAgentInOrg(options: { db: Db; organizationId: string; agentId: string }) {
 	const [row] = await options.db
-		.select({ id: agents.id, name: agents.name, definition: agentVersions.definition })
+		.select({
+			id: agents.id,
+			name: agents.name,
+			templateId: agents.templateId,
+			definition: agentVersions.definition,
+		})
 		.from(agents)
 		.leftJoin(agentVersions, eq(agentVersions.id, agents.activeVersionId))
 		.where(and(eq(agents.id, options.agentId), eq(agents.organizationId, options.organizationId)))
@@ -145,8 +150,7 @@ export async function sentEfforts(ctx: { db: Db }, def: AgentDefinition) {
 	return { model: of(def.model.id), fallback: of(def.model.fallbackId) }
 }
 
-/** An agent's active version and effective settings; the caller has checked membership. */
-export async function readAgentDefinition(options: {
+async function loadAgentDefinition(options: {
 	db: Db
 	organizationId: string
 	agentId: string
@@ -174,11 +178,24 @@ export async function readAgentDefinition(options: {
 		sentEfforts({ db: options.db }, definition),
 	])
 	return {
-		agent: { id: row.id, name: row.name, versionNumber: version?.number ?? null },
-		canEdit: AGENT_ADMIN_ROLES.includes(options.role),
-		definition,
-		sent,
+		templateId: row.templateId,
+		result: {
+			agent: { id: row.id, name: row.name, versionNumber: version?.number ?? null },
+			canEdit: AGENT_ADMIN_ROLES.includes(options.role),
+			definition,
+			sent,
+		},
 	}
+}
+
+/** An agent's active version and effective settings; the caller has checked membership. */
+export async function readAgentDefinition(options: {
+	db: Db
+	organizationId: string
+	agentId: string
+	role: OrgRole
+}) {
+	return (await loadAgentDefinition(options)).result
 }
 
 /** The other agents a definition runs, as sub-agents and in workflow steps, each labelled for the member. */
@@ -241,6 +258,7 @@ export async function catalogProblem(options: {
 	organizationId: string
 	definition: AgentDefinition
 	catalog: Awaited<ReturnType<typeof catalogOptions>>
+	byokProviders?: ReturnType<typeof byokProvidersOf>
 }): Promise<string | null> {
 	const { definition: def, catalog } = options
 	const chat = catalog.chat.find((m) => m.id === def.model.id)
@@ -252,7 +270,7 @@ export async function catalogProblem(options: {
 	const byokProviders =
 		chat && fallback && (!isLiveMode ? tts && stt : false)
 			? byokProvidersOf([])
-			: await byokProvidersForOrg(options.db, options.organizationId)
+			: (options.byokProviders ?? (await byokProvidersForOrg(options.db, options.organizationId)))
 	const unlisted = [
 		!chat && ({ kind: 'chat', modelId: def.model.id } as const),
 		!fallback && ({ kind: 'chat', modelId: def.model.fallbackId, name: 'fallback' } as const),
@@ -345,7 +363,14 @@ export async function saveAgentVersion(options: {
 	definition: unknown
 	hareHosts: readonly string[]
 }) {
-	const existing = await getAgentInOrg(options)
+	const [existing, catalog, [last]] = await Promise.all([
+		getAgentInOrg(options),
+		catalogOptions(options),
+		options.db
+			.select({ number: max(agentVersions.number) })
+			.from(agentVersions)
+			.where(eq(agentVersions.agentId, options.agentId)),
+	])
 	const parsed = AgentDefinitionV1.safeParse(normalizeDefinitionInput(options.definition))
 	if (!parsed.success) {
 		const issue = parsed.error.issues[0]
@@ -355,7 +380,6 @@ export async function saveAgentVersion(options: {
 		)
 	}
 	const def = parsed.data
-	const catalog = await catalogOptions(options)
 	const bad = (message: string) => new OperationError('BAD_REQUEST', message)
 
 	const problem = await catalogProblem({ ...options, definition: def, catalog })
@@ -389,10 +413,6 @@ export async function saveAgentVersion(options: {
 		if (agentProblem) throw bad(agentProblem)
 	}
 
-	const [last] = await options.db
-		.select({ number: max(agentVersions.number) })
-		.from(agentVersions)
-		.where(eq(agentVersions.agentId, options.agentId))
 	const number = (last?.number ?? 0) + 1
 	const versionId = `agv_${crypto.randomUUID()}`
 	// The (agent, number) unique index makes a concurrent save fail here instead of writing a duplicate.
@@ -436,29 +456,25 @@ export const getAgentSettingsOp = defineOperation({
 	run: async (ctx, input) => {
 		const org = ctx.org
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
-		const [data, catalog, [billing], [templateRow], { activeProviders }] = await Promise.all([
-			readAgentDefinition({
-				db: ctx.db,
-				organizationId: org.id,
-				agentId: input.agentId,
-				role: org.role,
-			}),
-			catalogOptions(ctx),
-			ctx.db
-				.select({ timezone: orgBilling.timezone })
-				.from(orgBilling)
-				.where(eq(orgBilling.organizationId, org.id))
-				.limit(1),
-			ctx.db
-				.select({ templateId: agents.templateId })
-				.from(agents)
-				.where(and(eq(agents.id, input.agentId), eq(agents.organizationId, org.id)))
-				.limit(1),
-			byokProvidersForOrg(ctx.db, org.id),
-		])
+		const [{ templateId, result: data }, catalog, [billing], { activeProviders }] =
+			await Promise.all([
+				loadAgentDefinition({
+					db: ctx.db,
+					organizationId: org.id,
+					agentId: input.agentId,
+					role: org.role,
+				}),
+				catalogOptions(ctx),
+				ctx.db
+					.select({ timezone: orgBilling.timezone })
+					.from(orgBilling)
+					.where(eq(orgBilling.organizationId, org.id))
+					.limit(1),
+				byokProvidersForOrg(ctx.db, org.id),
+			])
 		const options = { ...catalog, byok: byokOptions(activeProviders) }
 		const orgTimezone = spendTimeZone(billing?.timezone)
-		const setup = templateRow ? (getTemplate(templateRow.templateId)?.setup ?? []) : []
+		const setup = getTemplate(templateId)?.setup ?? []
 		return { ...data, options, orgTimezone, setup: [...setup] }
 	},
 })

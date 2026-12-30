@@ -2,6 +2,7 @@ import CryptoKit
 import Dependencies
 import Foundation
 import Sharing
+import Synchronization
 
 /// Identifies a cached payload in `LocalCache`.
 public enum CacheKey: Hashable, Sendable {
@@ -92,6 +93,21 @@ extension CacheEnvelope: Decodable where Value: Decodable {}
 public final class SharingLocalCache: LocalCache, Sendable {
 	public static let schemaVersion = 1
 
+	private static func makeISO8601Decoder() -> JSONDecoder {
+		let decoder = JSONDecoder()
+		decoder.dateDecodingStrategy = .iso8601
+		return decoder
+	}
+
+	private static func makeISO8601Encoder() -> JSONEncoder {
+		let encoder = JSONEncoder()
+		encoder.dateEncodingStrategy = .iso8601
+		return encoder
+	}
+
+	private static let sharedDecoder = Mutex(makeISO8601Decoder())
+	private static let sharedEncoder = Mutex(makeISO8601Encoder())
+
 	private struct Entry: Sendable {
 		let shared: any Sendable
 		let clear: @Sendable () -> Void
@@ -176,9 +192,7 @@ public final class SharingLocalCache: LocalCache, Sendable {
 			let storage = fileStorage
 			let removeOnCorrupt = isFileSystem
 			let decode: @Sendable (Data) throws -> T? = { data in
-				let decoder = JSONDecoder()
-				decoder.dateDecodingStrategy = .iso8601
-				guard let envelope = try? decoder.decode(CacheEnvelope<T>.self, from: data),
+				guard let envelope = Self.sharedDecoder.withLock({ try? $0.decode(CacheEnvelope<T>.self, from: data) }),
 					envelope.schemaVersion == Self.schemaVersion
 				else {
 					if removeOnCorrupt {
@@ -193,11 +207,8 @@ public final class SharingLocalCache: LocalCache, Sendable {
 				if removeOnCorrupt {
 					try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 				}
-				let encoder = JSONEncoder()
-				encoder.dateEncodingStrategy = .iso8601
-				return try encoder.encode(
-					CacheEnvelope(schemaVersion: Self.schemaVersion, savedAt: Date(), value: value)
-				)
+				let envelope = CacheEnvelope(schemaVersion: Self.schemaVersion, savedAt: Date(), value: value)
+				return try Self.sharedEncoder.withLock { try $0.encode(envelope) }
 			}
 			let box = withDependencies {
 				$0.defaultFileStorage = storage

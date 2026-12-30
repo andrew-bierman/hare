@@ -46,7 +46,11 @@
 				"ipad-13": "APP_IPAD_PRO_3GEN_129"
 			}
 		},
-		"macos": {}
+		"macos": {
+			"screenshots": {
+				"mac": "APP_DESKTOP"
+			}
+		}
 	},
 	"content_rights": "DOES_NOT_USE_THIRD_PARTY_CONTENT"
 }

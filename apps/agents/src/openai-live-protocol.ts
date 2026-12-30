@@ -5,6 +5,20 @@ import { DEFAULT_REALTIME_TRANSCRIPTION_MODEL } from '@hare/kit/browser'
 import { BaseUrlError } from './google-live-protocol'
 
 const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1'
+const OPENAI_AUDIO_APPEND_PREFIX = '{"type":"input_audio_buffer.append","audio":"'
+const OPENAI_AUDIO_APPEND_SUFFIX = '"}'
+const RESPONSE_CREATE_FRAME = '{"type":"response.create"}'
+const RESPONSE_CANCEL_FRAME = '{"type":"response.cancel"}'
+const textDecoder = new TextDecoder()
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+	if (bytes.buffer instanceof ArrayBuffer) {
+		return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+			? bytes.buffer
+			: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+	}
+	return new Uint8Array(bytes).buffer
+}
 
 export interface OpenAIRealtimeTool {
 	type: 'function'
@@ -149,14 +163,15 @@ export function resample16kTo24k(pcm16k: ArrayBuffer): ArrayBuffer {
 	const inputSamples = Math.floor(pcm16k.byteLength / 2)
 	if (inputSamples === 0) return new ArrayBuffer(0)
 	const input = new Int16Array(pcm16k, 0, inputSamples)
+	const lastIdx = inputSamples - 1
 	const outputSamples = Math.floor((inputSamples * 3) / 2)
 	const output = new Int16Array(outputSamples)
 	for (let i = 0; i < outputSamples; i++) {
 		const pos = (i * 2) / 3
 		const idx = Math.floor(pos)
 		const frac = pos - idx
-		const s0 = input[idx] ?? 0
-		const s1 = input[Math.min(idx + 1, inputSamples - 1)] ?? s0
+		const s0 = input[idx]
+		const s1 = idx < lastIdx ? input[idx + 1] : s0
 		output[i] = Math.round(s0 + (s1 - s0) * frac)
 	}
 	return output.buffer
@@ -165,10 +180,8 @@ export function resample16kTo24k(pcm16k: ArrayBuffer): ArrayBuffer {
 /** Encodes a 16 kHz PCM16 mic chunk into OpenAI Realtime `input_audio_buffer.append` (resampled to 24 kHz). */
 export function openaiAudioAppendFrame(pcm16k: ArrayBuffer): string {
 	const resampled = resample16kTo24k(pcm16k)
-	return JSON.stringify({
-		type: 'input_audio_buffer.append',
-		audio: Buffer.from(resampled).toString('base64'),
-	})
+	// Base64 output contains only [A-Za-z0-9+/=], so direct string framing avoids per-chunk JSON serialization.
+	return `${OPENAI_AUDIO_APPEND_PREFIX}${Buffer.from(resampled).toString('base64')}${OPENAI_AUDIO_APPEND_SUFFIX}`
 }
 
 /** Sends a typed user message + triggers a response in OpenAI Realtime. */
@@ -182,13 +195,13 @@ export function openaiTextMessageFrames(text: string): [string, string] {
 				content: [{ type: 'input_text', text }],
 			},
 		}),
-		JSON.stringify({ type: 'response.create' }),
+		RESPONSE_CREATE_FRAME,
 	]
 }
 
 /** Cancels the currently streaming OpenAI Realtime response (barge-in). */
 export function openaiCancelResponseFrame(): string {
-	return JSON.stringify({ type: 'response.cancel' })
+	return RESPONSE_CANCEL_FRAME
 }
 
 /** Sends a tool execution output back to OpenAI Realtime and requests the model to continue speaking. */
@@ -207,13 +220,13 @@ export function openaiToolOutputFrames(options: {
 				output: serialized,
 			},
 		}),
-		JSON.stringify({ type: 'response.create' }),
+		RESPONSE_CREATE_FRAME,
 	]
 }
 
 /** Parses one OpenAI Realtime server frame into typed events. */
 export function parseOpenAIServerFrame(data: string | ArrayBuffer): OpenAILiveEvent[] {
-	const frame = parseJson(typeof data === 'string' ? data : new TextDecoder().decode(data))
+	const frame = parseJson(typeof data === 'string' ? data : textDecoder.decode(data))
 	if (!isRecord(frame) || typeof frame.type !== 'string') return []
 	switch (frame.type) {
 		case 'session.created':
@@ -232,7 +245,7 @@ export function parseOpenAIServerFrame(data: string | ArrayBuffer): OpenAILiveEv
 			return [
 				{
 					type: 'audio',
-					data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+					data: toArrayBuffer(bytes),
 				},
 			]
 		}

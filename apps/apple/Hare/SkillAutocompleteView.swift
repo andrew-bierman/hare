@@ -34,7 +34,12 @@ struct SkillAutocompleteMenu: View {
 						Button {
 							onSelect(skill)
 						} label: {
-							row(skill, isActive: index == activeIndex)
+							SkillAutocompleteRow(
+								skill: skill,
+								isActive: index == activeIndex,
+								rowHeight: rowHeight
+							)
+							.equatable()
 						}
 						.buttonStyle(.plain)
 						.id(skill.id)
@@ -56,16 +61,25 @@ struct SkillAutocompleteMenu: View {
 		}
 		.frame(maxWidth: .infinity)
 		.frame(height: menuHeight)
-		.background(.background, in: RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous))
-		.overlay(
-			RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
-				.strokeBorder(HareColors.separator.opacity(0.45), lineWidth: 1)
-		)
+		.hareGlassSurface(style: .regular, cornerRadius: HareRadius.lg)
+		.hareSensoryFeedback(.selection, trigger: activeIndex)
 		.accessibilityElement(children: .contain)
 		.accessibilityLabel("Saved skills")
 	}
+}
 
-	private func row(_ skill: AgentSkill, isActive: Bool) -> some View {
+private struct SkillAutocompleteRow: View, Equatable {
+	let skill: AgentSkill
+	let isActive: Bool
+	let rowHeight: CGFloat
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.skill == rhs.skill
+			&& lhs.isActive == rhs.isActive
+			&& lhs.rowHeight == rhs.rowHeight
+	}
+
+	var body: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.xxs) {
 			HStack(alignment: .firstTextBaseline, spacing: HareSpacing.sm) {
 				Text(skill.command)

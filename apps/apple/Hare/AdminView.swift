@@ -106,6 +106,7 @@ struct AdminView: View {
 										Task { await toggleSuspended(org, suspended: suspended) }
 									}
 								)
+								.equatable()
 							}
 						}
 					}
@@ -113,20 +114,8 @@ struct AdminView: View {
 					if !reconcileRuns.isEmpty {
 						Section("Recent Reconcile Runs") {
 							ForEach(reconcileRuns.prefix(20)) { run in
-								HStack {
-									VStack(alignment: .leading, spacing: HareSpacing.xxs) {
-										Text(run.organizationName)
-											.font(HareTypography.subheadline.weight(.medium))
-										HareBadge(
-											run.status == .ok ? "OK" : "Drift",
-											tone: run.status == .ok ? .neutral : .error
-										)
-									}
-									Spacer()
-									Text(Price.usd(run.balanceDriftMicroUsd))
-										.font(HareTypography.subheadline.monospacedDigit())
-										.foregroundStyle(.secondary)
-								}
+								AdminReconcileRunRow(run: run)
+									.equatable()
 							}
 						}
 					}
@@ -140,7 +129,10 @@ struct AdminView: View {
 		.navigationTitle("Platform Admin")
 		.refreshable { await load() }
 		.task { await load() }
-		.hareSensoryFeedback(.error, trigger: actionError)
+		.hareSensoryFeedback(.selection, trigger: statusFilter)
+		.sensoryFeedback(.error, trigger: actionError) { _, error in
+			error != nil
+		}
 		.sheet(item: $grantTarget) { org in
 			GrantCreditsSheet(org: org) { amountUsd in
 				try await model.client.grantOrgCredits(
@@ -205,12 +197,16 @@ struct AdminView: View {
 	}
 }
 
-private struct AdminOrgRow: View {
+private struct AdminOrgRow: View, Equatable {
 	let org: AdminOrg
 	let onGrant: () -> Void
 	let onCaps: () -> Void
 	let onToggleVoice: (Bool) -> Void
 	let onToggleSuspended: (Bool) -> Void
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.org == rhs.org
+	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.sm) {
@@ -295,14 +291,25 @@ private struct GrantCreditsSheet: View {
 			.navigationTitle("Grant Credits")
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Cancel") { dismiss() }
+					HareDismissButton("Cancel") { dismiss() }
+						.disabled(isSubmitting)
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button(isSubmitting ? "Granting…" : "Grant") {
-						Task { await submit() }
+					if isSubmitting {
+						ProgressView()
+							.controlSize(.small)
+							.accessibilityLabel("Granting Credits")
+					} else {
+						Button("Grant") {
+							Task { await submit() }
+						}
+						.disabled(amountUsd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 					}
-					.disabled(isSubmitting || amountUsd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 				}
+			}
+			.interactiveDismissDisabled(isSubmitting)
+			.sensoryFeedback(.error, trigger: errorMessage) { _, error in
+				error != nil
 			}
 		}
 	}
@@ -362,14 +369,24 @@ private struct EditOrgCapsSheet: View {
 			.navigationTitle("Caps & Markup")
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Cancel") { dismiss() }
+					HareDismissButton("Cancel") { dismiss() }
+						.disabled(isSubmitting)
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button(isSubmitting ? "Saving…" : "Save") {
-						Task { await submit() }
+					if isSubmitting {
+						ProgressView()
+							.controlSize(.small)
+							.accessibilityLabel("Saving Caps")
+					} else {
+						Button("Save") {
+							Task { await submit() }
+						}
 					}
-					.disabled(isSubmitting)
 				}
+			}
+			.interactiveDismissDisabled(isSubmitting)
+			.sensoryFeedback(.error, trigger: errorMessage) { _, error in
+				error != nil
 			}
 		}
 	}
@@ -390,6 +407,31 @@ private struct EditOrgCapsSheet: View {
 			dismiss()
 		} catch {
 			errorMessage = error.localizedDescription
+		}
+	}
+}
+
+private struct AdminReconcileRunRow: View, Equatable {
+	let run: AdminReconcileRun
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.run == rhs.run
+	}
+
+	var body: some View {
+		HStack {
+			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+				Text(run.organizationName)
+					.font(HareTypography.subheadline.weight(.medium))
+				HareBadge(
+					run.status == .ok ? "OK" : "Drift",
+					tone: run.status == .ok ? .neutral : .error
+				)
+			}
+			Spacer()
+			Text(Price.usd(run.balanceDriftMicroUsd))
+				.font(HareTypography.subheadline.monospacedDigit())
+				.foregroundStyle(.secondary)
 		}
 	}
 }

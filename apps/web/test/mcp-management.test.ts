@@ -216,6 +216,7 @@ describe('Connected Apps filtering and SSR markup', () => {
 					failed: 0,
 					totalTools: 8,
 				},
+				onRefresh: () => undefined,
 			}),
 		)
 		expect(fleetHtml).toContain('3 / 10 servers')
@@ -223,16 +224,19 @@ describe('Connected Apps filtering and SSR markup', () => {
 		expect(fleetHtml).toContain('8 tools')
 		expect(fleetHtml).toContain('1 needs sign-in')
 		expect(fleetHtml).toContain('1 unsaved')
+		expect(fleetHtml).toContain('Refresh MCP server status')
 
 		const consoleHtml = renderToStaticMarkup(
 			createElement(ConnectedAppsConsole, {
 				apps,
 				searchQuery: '',
 				selectedScope: null,
+				selectedStatus: 'all',
 				copiedClientId: null,
 				revoking: false,
 				onSearchQueryChange: () => undefined,
 				onSelectedScopeChange: () => undefined,
+				onSelectedStatusChange: () => undefined,
 				onCopyClientId: () => undefined,
 				onRevoke: () => undefined,
 			}),
@@ -240,6 +244,9 @@ describe('Connected Apps filtering and SSR markup', () => {
 		expect(consoleHtml).toContain('2 connected apps')
 		expect(consoleHtml).toContain('1 active')
 		expect(consoleHtml).toContain('1 disabled')
+		expect(consoleHtml).toContain('All (2)')
+		expect(consoleHtml).toContain('Active (1)')
+		expect(consoleHtml).toContain('Disabled (1)')
 		expect(consoleHtml).toContain('All permissions')
 		expect(consoleHtml).toContain('Trail Notes')
 		expect(consoleHtml).toContain('client_trail')

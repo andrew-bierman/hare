@@ -1,5 +1,6 @@
 // Speech for voice calls beyond Workers AI's streaming models: text-to-speech on the organization's own provider
 // key, and speech-to-text for models that take one recorded utterance at a time.
+import { Buffer } from 'node:buffer'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
 import type { SpeechModelV4, TranscriptionModelV4 } from '@ai-sdk/provider'
@@ -26,15 +27,27 @@ interface ByokSpeechOptions {
 	fetch?: typeof fetch
 }
 
+const HEX_NIBBLE = new Int8Array(128).fill(-1)
+for (let c = 48; c <= 57; c++) HEX_NIBBLE[c] = c - 48
+for (let c = 65; c <= 70; c++) HEX_NIBBLE[c] = c - 55
+for (let c = 97; c <= 102; c++) HEX_NIBBLE[c] = c - 87
+
 /** Decodes a MiniMax hex-encoded audio string into raw bytes, or throws on malformed hex. */
 function decodeHexAudio(hex: string): Uint8Array {
 	if (hex.length === 0) return new Uint8Array(0)
-	if (hex.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hex)) {
+	if ((hex.length & 1) !== 0) {
 		throw new Error('Malformed MiniMax hex audio payload')
 	}
-	const bytes = new Uint8Array(hex.length / 2)
-	for (let i = 0; i < bytes.length; i++) {
-		bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16)
+	const bytes = new Uint8Array(hex.length >>> 1)
+	for (let i = 0, j = 0; i < bytes.length; i++, j += 2) {
+		const c1 = hex.charCodeAt(j)
+		const c2 = hex.charCodeAt(j + 1)
+		const hi = c1 < 128 ? HEX_NIBBLE[c1] : -1
+		const lo = c2 < 128 ? HEX_NIBBLE[c2] : -1
+		if (hi < 0 || lo < 0) {
+			throw new Error('Malformed MiniMax hex audio payload')
+		}
+		bytes[i] = (hi << 4) | lo
 	}
 	return bytes
 }
@@ -117,9 +130,7 @@ export class ByokTTS implements TTSProvider {
 				voice: speaker,
 				abortSignal: signal,
 			})
-			return typeof audio === 'string'
-				? Uint8Array.from(atob(audio), (c) => c.charCodeAt(0))
-				: audio
+			return typeof audio === 'string' ? Buffer.from(audio, 'base64') : audio
 		}
 		switch (byokSpeechApi({ kind: 'tts', modelId, baseUrl: leg.baseUrl })) {
 			case 'openai':
@@ -143,7 +154,15 @@ export class ByokTTS implements TTSProvider {
 	async synthesize(text: string, signal?: AbortSignal): Promise<ArrayBuffer | null> {
 		try {
 			const bytes = await this.#synthesize(text, signal)
-			return bytes.byteLength > 0 ? new Uint8Array(bytes).buffer : null
+			if (bytes.byteLength === 0) return null
+			if (
+				bytes.byteOffset === 0 &&
+				bytes.byteLength === bytes.buffer.byteLength &&
+				bytes.buffer instanceof ArrayBuffer
+			) {
+				return bytes.buffer
+			}
+			return new Uint8Array(bytes).buffer
 		} catch (error) {
 			if (signal?.aborted) throw error
 			throw speechError({ label: this.#label, error })
@@ -343,11 +362,30 @@ class UtteranceSession implements TranscriberSession {
 	}
 }
 
+const INV_INT16_MAX = 1 / 32_768
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1
+const WAV_TAG_RIFF = new Uint8Array([0x52, 0x49, 0x46, 0x46])
+const WAV_TAG_WAVE_FMT = new Uint8Array([0x57, 0x41, 0x56, 0x45, 0x66, 0x6d, 0x74, 0x20])
+const WAV_TAG_DATA = new Uint8Array([0x64, 0x61, 0x74, 0x61])
+
 function loudness(pcm: Uint8Array): number {
-	const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength)
+	const sampleCount = pcm.byteLength >>> 1
+	if (sampleCount === 0) return 0
 	let sum = 0
-	for (let i = 0; i < pcm.byteLength; i += 2) sum += (view.getInt16(i, true) / 32_768) ** 2
-	return Math.sqrt(sum / (pcm.byteLength / 2))
+	if (IS_LITTLE_ENDIAN && (pcm.byteOffset & 1) === 0) {
+		const samples = new Int16Array(pcm.buffer, pcm.byteOffset, sampleCount)
+		for (let i = 0; i < sampleCount; i++) {
+			const normalized = samples[i] * INV_INT16_MAX
+			sum += normalized * normalized
+		}
+	} else {
+		const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength)
+		for (let i = 0; i < pcm.byteLength; i += 2) {
+			const normalized = view.getInt16(i, true) * INV_INT16_MAX
+			sum += normalized * normalized
+		}
+	}
+	return Math.sqrt(sum / sampleCount)
 }
 
 /** 16 kHz mono 16-bit PCM as a WAV file. */
@@ -355,10 +393,9 @@ function wavFile(chunks: readonly Uint8Array[]): Uint8Array {
 	const size = chunks.reduce((total, chunk) => total + chunk.byteLength, 0)
 	const file = new Uint8Array(44 + size)
 	const view = new DataView(file.buffer)
-	const tag = (offset: number, text: string) => file.set(new TextEncoder().encode(text), offset)
-	tag(0, 'RIFF')
+	file.set(WAV_TAG_RIFF, 0)
 	view.setUint32(4, 36 + size, true)
-	tag(8, 'WAVEfmt ')
+	file.set(WAV_TAG_WAVE_FMT, 8)
 	view.setUint32(16, 16, true)
 	view.setUint16(20, 1, true)
 	view.setUint16(22, 1, true)
@@ -366,7 +403,7 @@ function wavFile(chunks: readonly Uint8Array[]): Uint8Array {
 	view.setUint32(28, SAMPLE_RATE * 2, true)
 	view.setUint16(32, 2, true)
 	view.setUint16(34, 16, true)
-	tag(36, 'data')
+	file.set(WAV_TAG_DATA, 36)
 	view.setUint32(40, size, true)
 	let offset = 44
 	for (const chunk of chunks) {

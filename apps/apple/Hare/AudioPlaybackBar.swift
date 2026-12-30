@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreMedia
 import HareUI
 import Observation
 import SwiftUI
@@ -46,15 +47,17 @@ final class SpeechReader: NSObject, AVSpeechSynthesizerDelegate {
 	}
 }
 
-/// Compact bar shown above the composer while an assistant reply is being read aloud.
+/// Compact Liquid Glass bar shown above the composer while an assistant reply is being read aloud.
 struct ReadAloudBar: View {
 	let onStop: () -> Void
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
 	var body: some View {
 		HStack(spacing: HareSpacing.sm) {
 			Image(systemName: "speaker.wave.2.fill")
 				.font(HareTypography.caption)
 				.foregroundStyle(HareColors.accent)
+				.symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
 				.accessibilityHidden(true)
 			Text("Reading reply aloud…")
 				.font(HareTypography.caption)
@@ -67,43 +70,65 @@ struct ReadAloudBar: View {
 		}
 		.padding(.horizontal, HareSpacing.md)
 		.padding(.vertical, HareSpacing.xs)
-		.hareSurface(.regular, cornerRadius: HareRadius.md)
+		.hareGlassSurface(style: .regular, cornerRadius: HareRadius.lg)
 		.overlay(
-			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
+			RoundedRectangle(cornerRadius: HareRadius.lg, style: .continuous)
 				.strokeBorder(HareColors.separator.opacity(0.35))
 		)
 	}
 }
 
-/// Native audio player bar for `audio/*` file parts, matching AI Elements `AudioPlayer`.
-struct AudioFilePlayerView: View {
+/// Native audio player bar for `audio/*` file parts with live progress tracking and replay support.
+struct AudioFilePlayerView: View, Equatable {
 	let url: URL
 	let title: String?
 	@State private var player: AVPlayer?
 	@State private var isPlaying = false
+	@State private var toggleFeedbackCount = 0
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.url == rhs.url && lhs.title == rhs.title
+	}
 
 	var body: some View {
-		HStack(spacing: HareSpacing.sm) {
-			Button {
-				togglePlay()
-			} label: {
-				Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
-					.font(HareTypography.title3)
-			}
-			.buttonStyle(.plain)
-			.accessibilityLabel(isPlaying ? "Pause audio" : "Play audio")
-			.accessibilityHint(isPlaying ? "Pauses audio playback" : "Plays the audio attachment")
+		TimelineView(.animation(minimumInterval: 0.25, paused: !isPlaying)) { _ in
+			let timing = playbackTiming()
+			VStack(alignment: .leading, spacing: HareSpacing.xs) {
+				HStack(spacing: HareSpacing.sm) {
+					Button {
+						togglePlay()
+					} label: {
+						Image(systemName: isPlaying && !timing.reachedEnd ? "pause.circle.fill" : "play.circle.fill")
+							.font(HareTypography.title3)
+							.foregroundStyle(HareColors.accent)
+					}
+					.buttonStyle(.plain)
+					.accessibilityLabel(isPlaying && !timing.reachedEnd ? "Pause audio" : "Play audio")
+					.accessibilityHint(isPlaying && !timing.reachedEnd ? "Pauses audio playback" : "Plays the audio attachment")
 
-			VStack(alignment: .leading, spacing: HareSpacing.xxs) {
-				Text(title ?? "Audio")
-					.font(HareTypography.caption.weight(.medium))
-					.lineLimit(1)
-				Text(isPlaying ? "Playing" : "Tap to play")
-					.font(HareTypography.caption2)
-					.foregroundStyle(.secondary)
-			}
+					VStack(alignment: .leading, spacing: HareSpacing.xxs) {
+						Text(title ?? "Audio")
+							.font(HareTypography.caption.weight(.medium))
+							.lineLimit(1)
+						Text(timing.statusLabel)
+							.font(HareTypography.caption2.monospacedDigit())
+							.foregroundStyle(.secondary)
+					}
 
-			Spacer(minLength: HareSpacing.sm)
+					Spacer(minLength: HareSpacing.sm)
+				}
+
+				if let fraction = timing.fraction {
+					ProgressView(value: fraction)
+						.tint(HareColors.accent)
+						.accessibilityHidden(true)
+				}
+			}
+			.onChange(of: timing.reachedEnd) { _, ended in
+				if ended, isPlaying {
+					isPlaying = false
+				}
+			}
 		}
 		.padding(.horizontal, HareSpacing.sm)
 		.padding(.vertical, HareSpacing.xs)
@@ -112,10 +137,45 @@ struct AudioFilePlayerView: View {
 			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
 				.strokeBorder(HareColors.separator.opacity(0.35))
 		)
+		.hareSensoryFeedback(.selection, trigger: toggleFeedbackCount)
 		.onDisappear {
 			player?.pause()
 			isPlaying = false
 		}
+	}
+
+	private struct PlaybackTiming {
+		let fraction: Double?
+		let statusLabel: String
+		let reachedEnd: Bool
+	}
+
+	private func playbackTiming() -> PlaybackTiming {
+		guard let player else {
+			return PlaybackTiming(fraction: nil, statusLabel: "Tap to play", reachedEnd: false)
+		}
+		let rawCurrent = player.currentTime().seconds
+		let rawDuration = player.currentItem?.duration.seconds ?? .nan
+		let current = rawCurrent.isFinite && rawCurrent >= 0 ? rawCurrent : 0
+		let duration = rawDuration.isFinite && rawDuration > 0 ? rawDuration : nil
+		let reachedEnd = duration.map { current >= $0 - 0.15 && player.timeControlStatus == .paused } ?? false
+		if let duration {
+			let fraction = min(max(current / duration, 0), 1)
+			let label = "\(Self.formatClock(current)) / \(Self.formatClock(duration))"
+			return PlaybackTiming(fraction: fraction, statusLabel: label, reachedEnd: reachedEnd)
+		}
+		return PlaybackTiming(
+			fraction: nil,
+			statusLabel: isPlaying ? "Playing · \(Self.formatClock(current))" : "Tap to play",
+			reachedEnd: false
+		)
+	}
+
+	private static func formatClock(_ seconds: Double) -> String {
+		let total = max(0, Int(seconds.rounded(.down)))
+		let minutes = total / 60
+		let remainder = total % 60
+		return remainder < 10 ? "\(minutes):0\(remainder)" : "\(minutes):\(remainder)"
 	}
 
 	private func togglePlay() {
@@ -123,10 +183,16 @@ struct AudioFilePlayerView: View {
 			player = AVPlayer(url: url)
 		}
 		guard let player else { return }
+		toggleFeedbackCount += 1
 		if isPlaying {
 			player.pause()
 			isPlaying = false
 		} else {
+			let duration = player.currentItem?.duration.seconds ?? .nan
+			let current = player.currentTime().seconds
+			if duration.isFinite, duration > 0, current.isFinite, current >= duration - 0.15 {
+				player.seek(to: .zero)
+			}
 			player.play()
 			isPlaying = true
 		}

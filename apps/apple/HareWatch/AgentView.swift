@@ -53,6 +53,7 @@ private struct AgentThread: View {
 				// Above the thread, so asking doesn't mean scrolling past the last reply.
 				Section {
 					RunStateRow(state: state, notice: session.notice)
+						.equatable()
 					if consentAcknowledged {
 						QuickPrompt(session: session)
 					} else {
@@ -69,6 +70,7 @@ private struct AgentThread: View {
 						}
 						ForEach(entries) { entry in
 							TranscriptRow(entry: entry, agentName: agent.name)
+								.equatable()
 						}
 					}
 				}
@@ -93,13 +95,18 @@ private struct AgentThread: View {
 	}
 }
 
-private struct RunStateRow: View {
+private struct RunStateRow: View, Equatable {
 	let state: AgentRunState
 	let notice: String?
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.state == rhs.state && lhs.notice == rhs.notice
+	}
 
 	var body: some View {
 		VStack(alignment: .leading) {
 			RunStateLabel(state: state)
+				.equatable()
 			if let detail = state.detail {
 				Text(detail)
 					.font(.footnote)
@@ -161,9 +168,13 @@ private struct ConsentSheet: View {
 	}
 }
 
-private struct TranscriptRow: View {
+private struct TranscriptRow: View, Equatable {
 	let entry: TranscriptEntry
 	let agentName: String
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.entry == rhs.entry && lhs.agentName == rhs.agentName
+	}
 
 	var body: some View {
 		VStack(alignment: .leading) {

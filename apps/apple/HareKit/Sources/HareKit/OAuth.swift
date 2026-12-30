@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 
 /// The native OAuth client hare-web registers (`NATIVE_CLIENT` in apps/web/src/lib/auth.ts): public,
 /// authorization code with PKCE (S256), no client secret.
@@ -122,20 +123,20 @@ public struct OAuthFlow: Sendable {
 	/// Verifies a native Apple identity token with hare-web and starts a browser session for the
 	/// `hare-apple` OAuth client. The nonce is the raw value; the Apple request hashed it.
 	public func appleSignInRequest(_ credential: AppleSignInCredential) throws -> URLRequest {
-		struct AppleUserName: Encodable {
+		struct AppleUserName: Encodable, Sendable {
 			let firstName: String?
 			let lastName: String?
 		}
-		struct AppleUser: Encodable {
+		struct AppleUser: Encodable, Sendable {
 			let name: AppleUserName?
 			let email: String?
 		}
-		struct IdToken: Encodable {
+		struct IdToken: Encodable, Sendable {
 			let token: String
 			let nonce: String?
 			let user: AppleUser?
 		}
-		struct Body: Encodable {
+		struct Body: Encodable, Sendable {
 			let provider: String
 			let idToken: IdToken
 		}
@@ -165,9 +166,17 @@ public struct OAuthFlow: Sendable {
 		request.httpShouldHandleCookies = false
 		request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 		request.setValue("application/json", forHTTPHeaderField: "Accept")
-		request.httpBody = try JSONEncoder().encode(body)
+		request.httpBody = try Self.sharedEncoder.withLock { try $0.encode(body) }
 		return request
 	}
+
+	private static let sharedEncoder = Mutex(JSONEncoder())
+	private static let sharedDecoder = Mutex(JSONDecoder())
+	private static let cookieAttributes: Set<String> = [
+		"expires", "path", "domain", "samesite", "max-age", "secure", "httponly",
+	]
+	private static let rfc3986Unreserved = CharacterSet(
+		charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 
 	/// The `Cookie` header for a follow-up request, built from `Set-Cookie` response headers.
 	static func cookieHeader(from response: HTTPURLResponse) -> String? {
@@ -194,7 +203,6 @@ public struct OAuthFlow: Sendable {
 		}
 
 		var pairs: [String] = []
-		let attributes = ["expires", "path", "domain", "samesite", "max-age", "secure", "httponly"]
 		for raw in rawValues {
 			for line in raw.components(separatedBy: "\n") {
 				for part in line.components(separatedBy: ",") {
@@ -203,7 +211,7 @@ public struct OAuthFlow: Sendable {
 					guard let equals = pair.firstIndex(of: "=") else { continue }
 					let name = String(pair[..<equals]).trimmingCharacters(in: .whitespaces)
 					let value = String(pair[pair.index(after: equals)...]).trimmingCharacters(in: .whitespaces)
-					guard !name.isEmpty, !value.isEmpty, !attributes.contains(name.lowercased()) else { continue }
+					guard !name.isEmpty, !value.isEmpty, !Self.cookieAttributes.contains(name.lowercased()) else { continue }
 					guard !pairs.contains(where: { $0.hasPrefix(name + "=") }) else { continue }
 					pairs.append("\(name)=\(value)")
 				}
@@ -225,21 +233,19 @@ public struct OAuthFlow: Sendable {
 
 	/// `application/x-www-form-urlencoded`, escaping everything outside RFC 3986's unreserved set.
 	static func formEncode(_ fields: [String: String]) -> String {
-		let unreserved = CharacterSet(
-			charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-		let escape = { (value: String) in value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "" }
+		let escape = { (value: String) in value.addingPercentEncoding(withAllowedCharacters: Self.rfc3986Unreserved) ?? "" }
 		return fields.sorted { $0.key < $1.key }.map { "\(escape($0.key))=\(escape($0.value))" }
 			.joined(separator: "&")
 	}
 
 	/// Parses a token response body.
 	public static func tokens(from data: Data, now: Date = .now) throws -> TokenSet {
-		struct Body: Decodable {
+		struct Body: Decodable, Sendable {
 			let access_token: String
 			let refresh_token: String?
 			let expires_in: Double?
 		}
-		let body = try JSONDecoder().decode(Body.self, from: data)
+		let body = try Self.sharedDecoder.withLock { try $0.decode(Body.self, from: data) }
 		return TokenSet(
 			accessToken: body.access_token,
 			refreshToken: body.refresh_token,

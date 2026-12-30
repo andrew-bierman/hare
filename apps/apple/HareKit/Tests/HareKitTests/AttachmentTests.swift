@@ -97,13 +97,59 @@ struct AttachmentModelTests {
 		#expect(await transport.requests.count == requestCountBefore)
 	}
 
-	@Test func decodeDataURLRejectsMalformedInputsAndFormatSizeScales() {
+	@Test func decodeDataURLRejectsMalformedInputsAndFormatSizeScales() throws {
 		#expect(AttachmentLimits.decodeDataURL("https://example.com/a.txt") == nil)
-		#expect(AttachmentLimits.decodeDataURL("data:text/plain,hello") == nil)
-		#expect(AttachmentLimits.decodeDataURL("data:text/plain;base64,not!valid!") == nil)
+		#expect(AttachmentLimits.decodeDataURL("data:text/plain") == nil)
+		#expect(AttachmentLimits.decodeDataURL("data:text/plain;base64,abc") == nil)
+		#expect(AttachmentLimits.decodeDataURL("data:text/plain,%ZZ") == nil)
+
+		let plain = try #require(AttachmentLimits.decodeDataURL("data:text/plain,hello%20world"))
+		#expect(plain.mediaType == "text/plain")
+		#expect(plain.data == Data("hello world".utf8))
+
+		let defaultType = try #require(AttachmentLimits.decodeDataURL("data:,hi"))
+		#expect(defaultType.mediaType == "text/plain")
+		#expect(defaultType.data == Data("hi".utf8))
+
+		let aliasedUpper = try #require(
+			AttachmentLimits.decodeDataURL("data:Image/JPG;charset=utf-8;BASE64,aGk=")
+		)
+		#expect(aliasedUpper.mediaType == "image/jpeg")
+		#expect(aliasedUpper.data == Data("hi".utf8))
+
+		let emptyBase64 = try #require(AttachmentLimits.decodeDataURL("data:text/plain;base64,"))
+		#expect(emptyBase64.mediaType == "text/plain")
+		#expect(emptyBase64.data.isEmpty)
+
+		#expect(AttachmentLimits.formatSize(-1) == "0 B")
 		#expect(AttachmentLimits.formatSize(0) == "0 B")
 		#expect(AttachmentLimits.formatSize(512) == "512 B")
+		#expect(AttachmentLimits.formatSize(1024) == "1.0 KB")
+		#expect(AttachmentLimits.formatSize(102_400) == "100 KB")
 		#expect(AttachmentLimits.formatSize(1024 * 1024) == "1.0 MB")
+		#expect(AttachmentLimits.formatSize(100 * 1024 * 1024) == "100 MB")
+
+		#expect(AttachmentLimits.resolveMediaType(filename: ".env", declaredMediaType: nil) == nil)
+		#expect(AttachmentLimits.resolveMediaType(filename: "dir/Report.MD/", declaredMediaType: nil) == "text/markdown")
+		#expect(AttachmentLimits.sanitizeFilename("a\\b\\my \"file\"\r\n.txt", mediaType: "text/plain") == "my file.txt")
+	}
+
+	@Test func multipartFormDataEncodesFieldsFilesAndEscapesQuotes() {
+		var form = MultipartFormData(boundary: "test-boundary")
+		form.addFile(
+			name: "file",
+			filename: "a\"b\\c\r\n.txt",
+			mediaType: "text/plain",
+			data: Data("payload".utf8)
+		)
+		form.addField(name: "note", value: "hello")
+		let body = String(decoding: form.finalize(), as: UTF8.self)
+		#expect(form.contentType == "multipart/form-data; boundary=test-boundary")
+		#expect(body.contains("--test-boundary\r\n"))
+		#expect(body.contains("filename=\"a\\\"b\\\\c.txt\""))
+		#expect(body.contains("Content-Type: text/plain\r\n\r\npayload\r\n"))
+		#expect(body.contains("name=\"note\"\r\n\r\nhello\r\n"))
+		#expect(body.hasSuffix("--test-boundary--\r\n"))
 	}
 }
 

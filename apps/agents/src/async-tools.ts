@@ -139,6 +139,12 @@ export class AsyncToolStore {
 		)`
 		void this.#sql`CREATE INDEX IF NOT EXISTS hare_async_tools_thread_idx
 			ON hare_async_tools (thread_id, started_at DESC)`
+		void this.#sql`CREATE INDEX IF NOT EXISTS hare_async_tools_server_running_idx
+			ON hare_async_tools (server_id) WHERE status = 'running'`
+		void this.#sql`CREATE INDEX IF NOT EXISTS hare_async_tools_thread_running_idx
+			ON hare_async_tools (thread_id) WHERE status = 'running'`
+		void this.#sql`CREATE INDEX IF NOT EXISTS hare_async_tools_pending_delivery_idx
+			ON hare_async_tools (thread_id, ended_at ASC) WHERE delivery_pending = 1`
 		this.#ready = true
 	}
 

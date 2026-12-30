@@ -22,6 +22,7 @@ struct AgentWebhookSheet: View {
 	@State private var copiedTarget: CopyTarget?
 	@State private var confirmsRotate = false
 	@State private var confirmsDelete = false
+	@State private var actionSuccessCount = 0
 
 	private enum CopyTarget {
 		case url
@@ -51,7 +52,15 @@ struct AgentWebhookSheet: View {
 			}
 			.overlay {
 				if webhook == nil && isLoading {
-					ProgressView("Loading Webhook…")
+					List {
+						HareSkeletonPlaceholder(isLoading: true) {
+							VStack(alignment: .leading, spacing: HareSpacing.sm) {
+								HareListRow(title: "Loading webhook endpoint", subtitle: "Delivery URL and signing secret")
+								HareListRow(title: "Loading recent delivery", subtitle: "Status and timestamp")
+							}
+						}
+					}
+					.accessibilityLabel("Loading webhook")
 				}
 			}
 			.refreshable { await load() }
@@ -61,9 +70,14 @@ struct AgentWebhookSheet: View {
 			#endif
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Done", systemImage: "xmark") { dismiss() }
-						.labelStyle(.iconOnly)
-						.accessibilityLabel("Done")
+					HareDismissButton { dismiss() }
+				}
+				if isWorking {
+					ToolbarItem(placement: .primaryAction) {
+						ProgressView()
+							.controlSize(.small)
+							.accessibilityLabel("Updating webhook")
+					}
 				}
 			}
 			.confirmationDialog(
@@ -111,6 +125,8 @@ struct AgentWebhookSheet: View {
 				copiedTarget = nil
 			}
 			.hareSensoryFeedback(.selection, trigger: copiedTarget)
+			.hareSensoryFeedback(.success, trigger: actionSuccessCount)
+			.hareSensoryFeedback(.error, trigger: actionError != nil)
 		}
 		.duoDisablesVerticalToolbar()
 		#if os(macOS)
@@ -212,12 +228,11 @@ struct AgentWebhookSheet: View {
 
 		Section {
 			LabeledContent("Last delivery") {
-				HStack(spacing: HareSpacing.xs) {
-					Image(systemName: deliveryStatusSymbol(webhook.lastStatus))
-						.foregroundStyle(deliveryStatusTone(webhook.lastStatus))
-					Text(deliveryStatusLabel(webhook.lastStatus))
-						.foregroundStyle(.secondary)
-				}
+				HareBadge(
+					deliveryStatusLabel(webhook.lastStatus),
+					systemImage: deliveryStatusSymbol(webhook.lastStatus),
+					tone: deliveryStatusBadgeTone(webhook.lastStatus)
+				)
 			}
 			if let received = webhook.lastReceivedAt {
 				LabeledContent("Last received", value: HareISO8601.shortDate(fromISO: received))
@@ -307,6 +322,7 @@ struct AgentWebhookSheet: View {
 			revealedSecret = created.secret
 			copiedTarget = nil
 			loadError = nil
+			actionSuccessCount += 1
 		} catch {
 			actionError = error.localizedDescription
 		}
@@ -321,6 +337,7 @@ struct AgentWebhookSheet: View {
 		do {
 			webhook = try await app.client.setAgentWebhookEnabled(
 				orgId: orgID, agentId: agent.id, enabled: enabled)
+			actionSuccessCount += 1
 		} catch {
 			webhook = current
 			actionError = error.localizedDescription
@@ -337,6 +354,7 @@ struct AgentWebhookSheet: View {
 			webhook = .unconfigured
 			revealedSecret = nil
 			copiedTarget = nil
+			actionSuccessCount += 1
 		} catch {
 			actionError = error.localizedDescription
 		}
@@ -367,11 +385,11 @@ private func deliveryStatusSymbol(_ status: WebhookDelivery?) -> String {
 	}
 }
 
-private func deliveryStatusTone(_ status: WebhookDelivery?) -> Color {
+private func deliveryStatusBadgeTone(_ status: WebhookDelivery?) -> HareBadgeTone {
 	switch status {
-	case .accepted: .green
-	case .duplicate: .orange
-	case .rejected: .red
-	case .unknown, nil: .secondary
+	case .accepted: .success
+	case .duplicate: .warning
+	case .rejected: .error
+	case .unknown, nil: .neutral
 	}
 }

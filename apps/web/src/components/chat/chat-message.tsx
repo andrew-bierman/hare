@@ -143,7 +143,7 @@ function ChatMessageBlock({
 		return message.role === 'user' ? (
 			<p className="whitespace-pre-wrap break-words">{part.text}</p>
 		) : (
-			<MessageResponse>{part.text}</MessageResponse>
+			<MessageResponse isAnimating={streaming}>{part.text}</MessageResponse>
 		)
 	}
 	if (isToolUIPart(part)) {

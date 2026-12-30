@@ -1,4 +1,5 @@
 // Global command palette provider, navigation chords, and lazy on-demand dialogs.
+import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from '@tanstack/react-router'
 import {
 	createContext,
@@ -12,6 +13,7 @@ import {
 	useState,
 } from 'react'
 import { useSidebar } from '@/components/ui/sidebar'
+import { agentsQuery } from '@/lib/agent-queries'
 import {
 	CHORD_TIMEOUT_MS,
 	extractRouteAgentId,
@@ -20,6 +22,7 @@ import {
 	recordRecentAgentId,
 	resolveNavigationChord,
 } from '@/lib/command-palette'
+import { OPEN_ORG_SWITCHER_EVENT } from '@/lib/org-switcher'
 
 const loadCommandPaletteDialog = () =>
 	import('@/components/command-palette-dialog').then((m) => ({ default: m.CommandPaletteDialog }))
@@ -56,6 +59,7 @@ export function CommandPaletteProvider({
 	isPlatformAdmin: boolean
 	children: React.ReactNode
 }) {
+	const queryClient = useQueryClient()
 	const navigate = useNavigate()
 	const pathname = useLocation({ select: (location) => location.pathname })
 	const { isMobile, setOpenMobile } = useSidebar()
@@ -81,7 +85,8 @@ export function CommandPaletteProvider({
 
 	const preloadCommandPalette = useCallback(() => {
 		void loadCommandPaletteDialog()
-	}, [])
+		if (orgId) void queryClient.prefetchQuery(agentsQuery(orgId))
+	}, [orgId, queryClient])
 
 	const openCommandPalette = useCallback(() => {
 		clearChord()
@@ -140,6 +145,12 @@ export function CommandPaletteProvider({
 
 			if (chordArmed.current) {
 				clearChord()
+				if (event.key.toLowerCase() === 'o') {
+					event.preventDefault()
+					if (isMobile) setOpenMobile(true)
+					window.dispatchEvent(new Event(OPEN_ORG_SWITCHER_EVENT))
+					return
+				}
 				const destination = resolveNavigationChord(event.key, isPlatformAdmin)
 				if (destination) {
 					event.preventDefault()
@@ -162,7 +173,7 @@ export function CommandPaletteProvider({
 			window.removeEventListener('keydown', onKeyDown)
 			clearChord()
 		}
-	}, [clearChord, isPlatformAdmin, navigate, paletteOpen, shortcutsOpen])
+	}, [clearChord, isMobile, isPlatformAdmin, navigate, paletteOpen, setOpenMobile, shortcutsOpen])
 
 	const contextValue = useMemo<CommandPaletteContextValue>(
 		() => ({ openCommandPalette, openShortcutsDialog, preloadCommandPalette }),

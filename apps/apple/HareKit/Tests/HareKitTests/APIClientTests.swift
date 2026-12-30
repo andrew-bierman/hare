@@ -486,4 +486,49 @@ struct McpCatalogTests {
 		#expect(response.degraded)
 		#expect(response.entries.isEmpty)
 	}
+
+	@Test func concurrentOrgsAndCurrentUserCoalesceIntoSingleMeRequest() async throws {
+		let store = InMemoryTokenStore()
+		try store.save(TokenSet(accessToken: "at1", refreshToken: nil, expiresAt: .distantFuture))
+		let transport = GatedMeTransport()
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+
+		let orgsTask = Task { try await client.orgs() }
+		let userTask = Task { try await client.currentUser() }
+		while await transport.pendingCount < 1 { await Task.yield() }
+		await transport.releaseAll()
+
+		let (orgs, user) = try await (orgsTask.value, userTask.value)
+		#expect(orgs.map(\.id) == ["org_1"])
+		#expect(user?.id == "user_1")
+		#expect(await transport.calls == 1)
+
+		// A subsequent request after completion performs a fresh fetch.
+		let againTask = Task { try await client.me() }
+		while await transport.pendingCount < 1 { await Task.yield() }
+		await transport.releaseAll()
+		let again = try await againTask.value
+		#expect(again.orgs.count == 1)
+		#expect(await transport.calls == 2)
+	}
+}
+
+private actor GatedMeTransport: HTTPTransport {
+	private(set) var calls = 0
+	private var waiters: [CheckedContinuation<Void, Never>] = []
+	var pendingCount: Int { waiters.count }
+
+	func releaseAll() {
+		let current = waiters
+		waiters.removeAll()
+		for waiter in current { waiter.resume() }
+	}
+
+	func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+		calls += 1
+		await withCheckedContinuation { waiters.append($0) }
+		let body = #"{"user":{"id":"user_1","name":"Ada","email":"ada@example.com","image":null},"orgs":[{"id":"org_1","name":"Personal","slug":"personal","role":"owner"}]}"#
+		let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+		return (Data(body.utf8), response)
+	}
 }

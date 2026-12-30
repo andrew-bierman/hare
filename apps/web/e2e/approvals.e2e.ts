@@ -94,3 +94,43 @@ test('the question shows even when it arrives after the tool call', async ({ pag
 	await askToSearch(page)
 	expect(heldBack).toBeGreaterThan(0)
 })
+
+test('code that reaches an Ask tool pauses, shows its arguments, and runs once approved', async ({
+	page,
+	member: _,
+}) => {
+	const agentId = await createAgent(page)
+	await page.goto(`/settings/${agentId}`)
+	await page.getByRole('tab', { name: 'Capabilities' }).click()
+	const toolSearch = page.getByRole('switch', { name: 'Tool search' })
+	if (await toolSearch.isChecked()) await toolSearch.click()
+	await page.getByRole('combobox', { name: 'Web search', exact: true }).click()
+	await page.getByRole('option', { name: 'Ask', exact: true }).click()
+	await page.getByRole('combobox', { name: 'Code execution', exact: true }).click()
+	await page.getByRole('option', { name: 'Always', exact: true }).click()
+	await page.getByRole('button', { name: 'Save', exact: true }).click()
+	await expect(page.getByText('Version 2', { exact: true })).toBeVisible()
+	await page.reload()
+	await page.getByRole('tab', { name: 'Capabilities' }).click()
+	await expect(page.getByRole('combobox', { name: 'Code execution', exact: true })).toHaveText(
+		'Always',
+	)
+	await openChat(page, agentId)
+
+	const code = "async () => (await tools.web_search({ query: 'hare code' })).results[0]"
+	const box = page.getByRole('textbox', { name: 'Message' })
+	await box.fill(`call:execute:${JSON.stringify({ code })}`)
+	await expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeEnabled()
+	await box.press('Enter')
+
+	const ask = thread(page).getByText(/^Allow this code to run web search\?$/)
+	await expect(ask).toBeVisible()
+	await expect(thread(page).locator('pre').filter({ hasText: '"hare code"' }).first()).toBeVisible()
+	await thread(page).getByRole('button', { name: 'Approve', exact: true }).click()
+	await expect(ask).toHaveCount(0)
+	await expect(
+		thread(page)
+			.getByText(/result for hare code/)
+			.first(),
+	).toBeVisible()
+})

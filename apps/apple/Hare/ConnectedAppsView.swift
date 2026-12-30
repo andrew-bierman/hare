@@ -40,6 +40,7 @@ struct ConnectedAppsListContent: View {
 	@State private var busyServer: String?
 	/// Why the last restart, retry or connect failed.
 	@State private var connectError: String?
+	@State private var actionSuccessCount = 0
 	/// The measured list width; rows reflow into two columns on wide displays but stay one column on compact
 	/// width and at accessibility Dynamic Type sizes.
 	@State private var listWidth: CGFloat?
@@ -69,54 +70,54 @@ struct ConnectedAppsListContent: View {
 	}
 
 	var body: some View {
-		NavigationStack {
-			List {
-				if !session.mcpServers.isEmpty {
-					Section {
-						laidOutRows(session.mcpServers) { server in
-							row(for: server, subAgent: nil)
-						}
-					} footer: {
-						Text("MCP Apps are the agent's connected MCP servers. It can use their tools once each is connected.")
+		List {
+			if !session.mcpServers.isEmpty {
+				Section {
+					laidOutRows(session.mcpServers) { server in
+						row(for: server, subAgent: nil)
 					}
-				}
-				ForEach(session.subAgentMcpServers.filter { !$0.serversNeedingAction.isEmpty }) { agent in
-					Section {
-						laidOutRows(connections(for: agent)) { connection in
-							row(
-								for: connection.server,
-								subAgent: SubAgentRef(id: connection.agentId, name: connection.agentName)
-							)
-						}
-					} header: {
-						Text(agent.agentName)
-					} footer: {
-						Text("MCP Apps \(agent.agentName) needs you to connect. The sign-in is kept by \(agent.agentName).")
-					}
-				}
-				if let connectError {
-					Section {
-						HareInlineErrorView(connectError)
-							.accessibilityIdentifier("mcpConnectError")
-					}
+				} footer: {
+					Text("MCP Apps are the agent's connected MCP servers. It can use their tools once each is connected.")
 				}
 			}
-			.onGeometryChange(for: CGFloat.self) { geometry in
-				geometry.size.width
-			} action: { newWidth in
-				if listWidth == nil || abs((listWidth ?? 0) - newWidth) > 1 {
-					listWidth = newWidth
+			ForEach(session.subAgentMcpServers.filter { !$0.serversNeedingAction.isEmpty }) { agent in
+				Section {
+					laidOutRows(connections(for: agent)) { connection in
+						row(
+							for: connection.server,
+							subAgent: SubAgentRef(id: connection.agentId, name: connection.agentName)
+						)
+					}
+				} header: {
+					Text(agent.agentName)
+				} footer: {
+					Text("MCP Apps \(agent.agentName) needs you to connect. The sign-in is kept by \(agent.agentName).")
 				}
 			}
-			.overlay {
-				if session.mcpServers.isEmpty && subAgentRows.isEmpty {
-					ContentUnavailableView(
-						"No MCP Apps", systemImage: "powerplug",
-						description: Text("Add MCP servers in this agent's settings.")
-					)
+			if let connectError {
+				Section {
+					HareInlineErrorView(connectError)
+						.accessibilityIdentifier("mcpConnectError")
 				}
 			}
 		}
+		.onGeometryChange(for: CGFloat.self) { geometry in
+			geometry.size.width
+		} action: { newWidth in
+			if listWidth == nil || abs((listWidth ?? 0) - newWidth) > 1 {
+				listWidth = newWidth
+			}
+		}
+		.overlay {
+			if session.mcpServers.isEmpty && subAgentRows.isEmpty {
+				ContentUnavailableView(
+					"No MCP Apps", systemImage: "powerplug",
+					description: Text("Add MCP servers in this agent's settings.")
+				)
+			}
+		}
+		.hareSensoryFeedback(.success, trigger: actionSuccessCount)
+		.hareSensoryFeedback(.error, trigger: connectError != nil)
 		.task {
 			await session.refreshSubAgentMcpServers()
 		}
@@ -187,6 +188,11 @@ struct ConnectedAppsListContent: View {
 				}
 			}
 			Spacer()
+			if busyServer == busyKey(for: server, subAgent: subAgent) {
+				ProgressView()
+					.controlSize(.small)
+					.accessibilityLabel("Updating \(accessibleName(for: server, subAgent: subAgent))")
+			}
 			control(for: server, subAgent: subAgent)
 				.buttonStyle(.bordered)
 		}
@@ -277,6 +283,7 @@ struct ConnectedAppsListContent: View {
 			do {
 				let next = try await session.connectSubAgentMcpServer(agentId: subAgent.id, name: server.name)
 				connectError = nil
+				actionSuccessCount += 1
 				if let url = next.signInURL { openURL(url) }
 			} catch {
 				report(error, server: server, subAgent: subAgent)
@@ -296,6 +303,7 @@ struct ConnectedAppsListContent: View {
 					try await session.connectMcpServer(name: server.name)
 				}
 				connectError = nil
+				actionSuccessCount += 1
 			} catch {
 				report(error, server: server, subAgent: subAgent)
 			}
@@ -313,6 +321,7 @@ struct ConnectedAppsListContent: View {
 			do {
 				try await operation()
 				connectError = nil
+				actionSuccessCount += 1
 			} catch {
 				report(error, server: server, subAgent: nil)
 			}

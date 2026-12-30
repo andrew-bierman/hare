@@ -200,4 +200,260 @@ public struct HareAIReasoningDisclosure: View {
 		.hareAIElementsTheme()
 	}
 }
+
+/// A starter prompt suggestion pairing a concise chip label with the full prompt text sent to the agent.
+public struct HarePromptSuggestion: Identifiable, Equatable, Sendable {
+	public let id: String
+	public let title: String
+	public let prompt: String
+	public let icon: AIIconName?
+
+	public init(
+		id: String? = nil,
+		title: String,
+		prompt: String,
+		icon: AIIconName? = nil
+	) {
+		self.id = id ?? title
+		self.title = title
+		self.prompt = prompt
+		self.icon = icon
+	}
+}
+
+/// Default empty-thread starter prompts tailored to an agent name.
+public func hareDefaultPromptSuggestions(agentName: String) -> [HarePromptSuggestion] {
+	let trimmed = agentName.trimmingCharacters(in: .whitespacesAndNewlines)
+	let name = trimmed.isEmpty ? "this agent" : trimmed
+	return [
+		HarePromptSuggestion(
+			id: "capabilities",
+			title: "What can you do?",
+			prompt: "What can you help me with, \(name)?",
+			icon: .brain
+		),
+		HarePromptSuggestion(
+			id: "summarize",
+			title: "Summarize priorities",
+			prompt: "Help me organize and prioritize my tasks for today.",
+			icon: .fileText
+		),
+		HarePromptSuggestion(
+			id: "draft",
+			title: "Draft a message",
+			prompt: "Help me draft a clear, concise update.",
+			icon: .squarePen
+		),
+	]
+}
+
+/// Bridges `HarePromptSuggestion` items onto `AIElementsSwift.AISuggestions` with Liquid Glass chips
+/// and `HareAIElementsTheme.standard`.
+public struct HareAISuggestionsBar: View, Equatable {
+	private let suggestions: [HarePromptSuggestion]
+	private let layout: AISuggestionsLayout
+	private let onSelect: (HarePromptSuggestion) -> Void
+
+	public init(
+		suggestions: [HarePromptSuggestion],
+		layout: AISuggestionsLayout = .wrapping,
+		onSelect: @escaping (HarePromptSuggestion) -> Void
+	) {
+		self.suggestions = suggestions
+		self.layout = layout
+		self.onSelect = onSelect
+	}
+
+	nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.suggestions == rhs.suggestions && lhs.layout == rhs.layout
+	}
+
+	public var body: some View {
+		let items = suggestions.map { AISuggestion(id: $0.id, title: $0.title, icon: $0.icon) }
+		let byID = Dictionary(suggestions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+		AISuggestions(suggestions: items, layout: layout) { chosen in
+			if let suggestion = byID[chosen.id] {
+				onSelect(suggestion)
+			}
+		}
+		.hareAIElementsTheme()
+	}
+}
+
+/// Maps a workflow step type string onto `AIElementsSwift.AIWorkflowNodeKind`.
+public func hareWorkflowNodeKind(for stepType: String) -> AIWorkflowNodeKind {
+	switch stepType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+	case "agent": .agent
+	case "approval": .condition
+	case "sleep": .trigger
+	case "tool": .tool
+	case "output": .output
+	default: .agent
+	}
+}
+
+/// Maps a typed `HareKit.WorkflowStepType` onto `AIElementsSwift.AIWorkflowNodeKind`.
+public func hareWorkflowNodeKind(for stepType: WorkflowStepType) -> AIWorkflowNodeKind {
+	hareWorkflowNodeKind(for: stepType.rawValue)
+}
+
+/// Maps a live `HareKit.WorkflowStepStatus` onto `AIElementsSwift.AIPlanStepStatus`.
+public func hareWorkflowPlanStatus(for status: WorkflowStepStatus) -> AIPlanStepStatus {
+	switch status {
+	case .pending: .pending
+	case .running, .waiting: .running
+	case .completed: .completed
+	case .failed, .cancelled: .failed
+	case .skipped: .skipped
+	}
+}
+
+/// Pure node-and-edge graph model bridged onto `AIElementsSwift.AIWorkflowCanvas`.
+public struct HareWorkflowGraph: Equatable, Sendable {
+	public let nodes: [AIWorkflowNode]
+	public let edges: [AIWorkflowEdge]
+
+	public init(nodes: [AIWorkflowNode], edges: [AIWorkflowEdge]) {
+		self.nodes = nodes
+		self.edges = edges
+	}
+
+	/// Builds a preview DAG graph from a saved workflow definition's step summaries.
+	public static func from(steps: [AgentWorkflowStepSummary]) -> HareWorkflowGraph {
+		let nodeIDs = Set(steps.map(\.id))
+		let nodes = steps.map { step in
+			AIWorkflowNode(
+				id: step.id,
+				title: step.id,
+				subtitle: step.prompt ?? step.type,
+				kind: hareWorkflowNodeKind(for: step.type),
+				status: .pending
+			)
+		}
+		var edges: [AIWorkflowEdge] = []
+		edges.reserveCapacity(steps.count)
+		for (index, step) in steps.enumerated() {
+			if let next = step.next, nodeIDs.contains(next) {
+				edges.append(AIWorkflowEdge(sourceID: step.id, targetID: next))
+			} else if step.next == nil, index + 1 < steps.count {
+				edges.append(AIWorkflowEdge(sourceID: step.id, targetID: steps[index + 1].id))
+			}
+		}
+		return HareWorkflowGraph(nodes: nodes, edges: edges)
+	}
+
+	/// Builds a live status-colored DAG graph from an active or completed workflow run's steps.
+	public static func from(stepRuns: [WorkflowStepRun], definition: AgentWorkflowOption? = nil) -> HareWorkflowGraph {
+		let definedByID = Dictionary(
+			(definition?.steps ?? []).map { ($0.id, $0) },
+			uniquingKeysWith: { first, _ in first }
+		)
+		let nodeIDs = Set(stepRuns.map(\.id))
+		let nodes = stepRuns.map { step in
+			AIWorkflowNode(
+				id: step.id,
+				title: step.id,
+				subtitle: step.statusLabel,
+				kind: hareWorkflowNodeKind(for: step.type),
+				status: hareWorkflowPlanStatus(for: step.status)
+			)
+		}
+		var edges: [AIWorkflowEdge] = []
+		edges.reserveCapacity(stepRuns.count)
+		for (index, step) in stepRuns.enumerated() {
+			if let next = definedByID[step.id]?.next, nodeIDs.contains(next) {
+				edges.append(AIWorkflowEdge(sourceID: step.id, targetID: next))
+			} else if definedByID[step.id]?.next == nil, index + 1 < stepRuns.count {
+				edges.append(AIWorkflowEdge(sourceID: step.id, targetID: stepRuns[index + 1].id))
+			}
+		}
+		return HareWorkflowGraph(nodes: nodes, edges: edges)
+	}
+}
+
+/// Interactive pan/zoom DAG canvas bridging `HareWorkflowGraph` onto `AIElementsSwift.AIWorkflowCanvas`.
+public struct HareAIWorkflowCanvas: View, Equatable {
+	private let graph: HareWorkflowGraph
+	private let selectedNodeID: String?
+	private let onSelectNode: ((String) -> Void)?
+
+	public init(
+		graph: HareWorkflowGraph,
+		selectedNodeID: String? = nil,
+		onSelectNode: ((String) -> Void)? = nil
+	) {
+		self.graph = graph
+		self.selectedNodeID = selectedNodeID
+		self.onSelectNode = onSelectNode
+	}
+
+	nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.graph == rhs.graph && lhs.selectedNodeID == rhs.selectedNodeID
+	}
+
+	public var body: some View {
+		AIWorkflowCanvas(
+			nodes: graph.nodes,
+			edges: graph.edges,
+			selectedNodeID: selectedNodeID,
+			onSelectNode: onSelectNode.map { handler in { node in handler(node.id) } }
+		)
+		.hareAIElementsTheme()
+	}
+}
+
+/// Maps `HareKit.SubAgentRun.Status` onto `AIElementsSwift.AIAgentStatus`.
+public func hareAgentStatus(for status: SubAgentRun.Status, hasProgress: Bool = false) -> AIAgentStatus {
+	switch status {
+	case .running: hasProgress ? .working : .thinking
+	case .completed: .completed
+	case .error: .failed
+	case .aborted, .interrupted: .cancelled
+	}
+}
+
+/// Computes lightweight execution metrics for a `HareKit.SubAgentRun`.
+public func hareAgentMetrics(for run: SubAgentRun) -> AIAgentMetrics? {
+	let toolCount = run.message.uiParts.reduce(0) { count, part in
+		if case .tool = part { return count + 1 }
+		return count
+	}
+	guard toolCount > 0 else { return nil }
+	return AIAgentMetrics(toolCallCount: toolCount)
+}
+
+/// Bridges a `HareKit.SubAgentRun` onto `AIElementsSwift.AIAgentCard` with Hare theme tokens.
+public struct HareAISubAgentCard: View, Equatable {
+	private let run: SubAgentRun
+	private let onInspect: (() -> Void)?
+
+	public init(run: SubAgentRun, onInspect: (() -> Void)? = nil) {
+		self.run = run
+		self.onInspect = onInspect
+	}
+
+	nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.run == rhs.run
+	}
+
+	public var body: some View {
+		let progressText = run.progress?.text
+		let taskSummary: String? = {
+			if let error = run.error, !error.isEmpty { return error }
+			if let summary = run.summary, !summary.isEmpty { return summary }
+			if let progressText, !progressText.isEmpty { return progressText }
+			let streamed = run.text.trimmingCharacters(in: .whitespacesAndNewlines)
+			return streamed.isEmpty ? nil : streamed
+		}()
+		AIAgentCard(
+			name: run.name,
+			role: "Sub-agent",
+			status: hareAgentStatus(for: run.status, hasProgress: progressText != nil),
+			currentTask: taskSummary,
+			metrics: hareAgentMetrics(for: run),
+			onInspect: onInspect
+		)
+		.hareAIElementsTheme()
+	}
+}
 #endif

@@ -28,6 +28,7 @@ struct AgentExportImportSheet: View {
 	@State private var showsFileImporter = false
 	@State private var isImporting = false
 	@State private var importError: String?
+	@State private var importSuccessCount = 0
 
 	private var trimmedImportText: String {
 		importText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -49,13 +50,20 @@ struct AgentExportImportSheet: View {
 			#endif
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Done", systemImage: "xmark") { dismiss() }
-						.labelStyle(.iconOnly)
-						.accessibilityLabel("Done")
+					HareDismissButton { dismiss() }
 						.disabled(isImporting)
 				}
 			}
 			.interactiveDismissDisabled(isImporting)
+			.hareSensoryFeedback(.success, trigger: copiedExport)
+			.hareSensoryFeedback(.success, trigger: importSuccessCount)
+			.hareSensoryFeedback(.error, trigger: importError != nil)
+			.task(id: copiedExport) {
+				guard copiedExport else { return }
+				try? await ContinuousClock().sleep(for: .seconds(1.5))
+				guard !Task.isCancelled else { return }
+				copiedExport = false
+			}
 			.fileImporter(
 				isPresented: $showsFileImporter,
 				allowedContentTypes: [.json],
@@ -147,10 +155,8 @@ struct AgentExportImportSheet: View {
 					.accessibilityHint("Shares the exported agent JSON")
 					.accessibilityIdentifier("shareAgentExport")
 					DisclosureGroup("JSON") {
-						Text(exportJSON)
-							.font(HareTypography.caption.monospaced())
-							.textSelection(.enabled)
-							.frame(maxWidth: .infinity, alignment: .leading)
+						HareAICodeBlock(code: exportJSON, languageTag: "json")
+							.equatable()
 					}
 				}
 			} else if let exportError {
@@ -304,16 +310,22 @@ struct AgentExportImportSheet: View {
 
 	@MainActor
 	private func loadImportFile(_ url: URL) async {
-		let accessed = url.startAccessingSecurityScopedResource()
-		defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-		do {
-			let data = try Data(contentsOf: url)
-			guard let text = String(data: data, encoding: .utf8) else {
-				preview = nil
-				previewInput = nil
-				previewError = "The selected file is not UTF-8 text."
-				return
+		let result: Result<String, any Error> = await Task.detached(priority: .userInitiated) {
+			let accessed = url.startAccessingSecurityScopedResource()
+			defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+			do {
+				let data = try Data(contentsOf: url)
+				guard let text = String(data: data, encoding: .utf8) else {
+					return .failure(ImportFileError.invalidUTF8)
+				}
+				return .success(text)
+			} catch {
+				return .failure(error)
 			}
+		}.value
+
+		switch result {
+		case .success(let text):
 			previewGeneration += 1
 			isPreviewing = false
 			preview = nil
@@ -322,7 +334,7 @@ struct AgentExportImportSheet: View {
 			previewedText = text
 			importText = text
 			await requestPreview()
-		} catch {
+		case .failure(let error):
 			preview = nil
 			previewInput = nil
 			previewError = error.localizedDescription
@@ -373,10 +385,22 @@ struct AgentExportImportSheet: View {
 		defer { isImporting = false }
 		do {
 			_ = try await app.client.importAgent(orgId: orgID, definition: input)
+			importSuccessCount += 1
 			await app.loadAgents()
 			dismiss()
 		} catch {
 			importError = error.localizedDescription
+		}
+	}
+}
+
+private enum ImportFileError: LocalizedError, Sendable {
+	case invalidUTF8
+
+	var errorDescription: String? {
+		switch self {
+		case .invalidUTF8:
+			"The selected file is not UTF-8 text."
 		}
 	}
 }

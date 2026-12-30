@@ -445,3 +445,33 @@ test('a WebSocket dropped mid-stream reconnects without losing or duplicating th
 	await expect(page.getByText('could not answer')).toBeHidden()
 	await expect(page.getByTitle('Charged for this turn')).toBeVisible()
 })
+
+test('the slash menu lists saved skills and fills the message box from the keyboard or a click', async ({
+	page,
+	member: _,
+}) => {
+	const skill = (slug: string, title: string) => ({
+		slug,
+		command: `/${slug}`,
+		title,
+		description: `${title} steps`,
+	})
+	// Routed before the chat opens, so it never needs a reload (which lands a phone on Configure).
+	await page.route(/\/agents\/agent_[^/]+\/skills/, (route) =>
+		route.fulfill({ json: { skills: [skill('brief', 'Brief'), skill('bugs', 'Bug triage')] } }),
+	)
+	await openChat(page)
+
+	await messageBox(page).fill('/b')
+	const options = page.getByRole('listbox', { name: 'Saved skills' }).getByRole('option')
+	await expect(options).toHaveCount(2)
+	await messageBox(page).press('ArrowDown')
+	await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true')
+	await messageBox(page).press('Tab')
+	await expect(messageBox(page)).toHaveValue('/bugs ')
+
+	await messageBox(page).fill('/b')
+	await options.filter({ hasText: 'Brief' }).click()
+	await expect(messageBox(page)).toHaveValue('/brief ')
+	await expect(messageBox(page)).toBeFocused()
+})

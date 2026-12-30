@@ -116,4 +116,27 @@ describe('tool search', () => {
 		})
 		expect(rendered).toEqual({ type: 'json', value: handle })
 	})
+
+	it('short-circuits empty/stop-word queries and refreshes cached tokens if a tool is renamed', () => {
+		let descriptionReads = 0
+		const dynamicTool = {
+			get description() {
+				descriptionReads += 1
+				return 'Deploy workers to production'
+			},
+			inputSchema: z.object({}),
+		} as unknown as Tool
+		const catalog: Record<string, Tool> = { deploy_worker: dynamicTool }
+
+		expect(rankTools('the and of', catalog)).toEqual([])
+		expect(descriptionReads).toBe(0)
+
+		expect(rankTools('deploy', catalog).map(([name]) => name)).toEqual(['deploy_worker'])
+		expect(rankTools('production', { release_service: dynamicTool }).map(([name]) => name)).toEqual(
+			['release_service'],
+		)
+		expect(rankTools('deploy', { release_service: dynamicTool }).map(([name]) => name)).toEqual([
+			'release_service',
+		])
+	})
 })

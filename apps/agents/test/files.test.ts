@@ -7,15 +7,15 @@ import {
 	uploadAgentFileRpc,
 } from '../src/files'
 
-const { createDbMock, loadAgentTurnMock, getAgentByNameMock } = vi.hoisted(() => ({
+const { createDbMock, loadAgentAccessMock, getAgentByNameMock } = vi.hoisted(() => ({
 	createDbMock: vi.fn(() => ({})),
-	loadAgentTurnMock: vi.fn(),
+	loadAgentAccessMock: vi.fn(),
 	getAgentByNameMock: vi.fn(),
 }))
 
 vi.mock('@hare/data', () => ({
 	createDb: createDbMock,
-	loadAgentTurn: loadAgentTurnMock,
+	loadAgentAccess: loadAgentAccessMock,
 }))
 
 vi.mock('agents', () => ({
@@ -36,8 +36,9 @@ const VALID_FILE_ID = 'file_0123456789abcdef0123456789abcdef'
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])
 
 const ACTIVE_AGENT = {
-	id: 'agent_1',
+	agentId: 'agent_1',
 	organizationId: 'org_1',
+	activeVersionId: 'ver_1',
 	blocked: null,
 }
 
@@ -54,14 +55,14 @@ describe('files RPC', () => {
 		)
 		expect(res.ok).toBe(false)
 		if (!res.ok) expect(res.status).toBe('BAD_REQUEST')
-		expect(loadAgentTurnMock).not.toHaveBeenCalled()
+		expect(loadAgentAccessMock).not.toHaveBeenCalled()
 		expect(getAgentByNameMock).not.toHaveBeenCalled()
 	})
 
 	it('refuses unknown or cross-org agents with NOT_FOUND and blocked uploads with FORBIDDEN', async () => {
 		const env = { DB: {}, HareChat: {}, HARE_WEB_ORIGIN: 'https://hare.example' } as unknown as Env
 
-		loadAgentTurnMock.mockResolvedValueOnce({ ...ACTIVE_AGENT, organizationId: 'org_other' })
+		loadAgentAccessMock.mockResolvedValueOnce(null)
 		expect(
 			await listAgentFilesRpc({ ...VALID_OWNER, origin: 'https://hare.example' }, env),
 		).toEqual({
@@ -69,8 +70,13 @@ describe('files RPC', () => {
 			status: 'NOT_FOUND',
 			message: 'Agent not found.',
 		})
+		expect(loadAgentAccessMock).toHaveBeenLastCalledWith(expect.anything(), {
+			agentId: 'agent_1',
+			organizationId: 'org_1',
+			checkBlocked: false,
+		})
 
-		loadAgentTurnMock.mockResolvedValueOnce({
+		loadAgentAccessMock.mockResolvedValueOnce({
 			...ACTIVE_AGENT,
 			blocked: { code: 'agent_suspended', message: 'This agent is paused.' },
 		})
@@ -90,13 +96,18 @@ describe('files RPC', () => {
 			status: 'FORBIDDEN',
 			message: 'This agent is paused.',
 		})
+		expect(loadAgentAccessMock).toHaveBeenLastCalledWith(expect.anything(), {
+			agentId: 'agent_1',
+			organizationId: 'org_1',
+			checkBlocked: true,
+		})
 		expect(getAgentByNameMock).not.toHaveBeenCalled()
 	})
 
 	it('validates size limit, media type, and magic bytes before storing attachments', async () => {
 		const stub = makeStub()
 		getAgentByNameMock.mockResolvedValue(stub)
-		loadAgentTurnMock.mockResolvedValue(ACTIVE_AGENT)
+		loadAgentAccessMock.mockResolvedValue(ACTIVE_AGENT)
 		const env = { DB: {}, HareChat: {}, HARE_WEB_ORIGIN: 'https://hare.example' } as unknown as Env
 
 		const oversized = await uploadAgentFileRpc(
@@ -146,7 +157,7 @@ describe('files RPC', () => {
 	it('stores, lists, downloads, and deletes valid attachments and short-circuits invalid IDs', async () => {
 		const stub = makeStub()
 		getAgentByNameMock.mockResolvedValue(stub)
-		loadAgentTurnMock.mockResolvedValue(ACTIVE_AGENT)
+		loadAgentAccessMock.mockResolvedValue(ACTIVE_AGENT)
 		const env = { DB: {}, HareChat: {}, HARE_WEB_ORIGIN: 'https://hare.example' } as unknown as Env
 
 		expect(await downloadAgentFileRpc({ ...VALID_OWNER, fileId: '../bad' }, env)).toEqual({
@@ -157,7 +168,7 @@ describe('files RPC', () => {
 			ok: true,
 			result: { deleted: false, id: '../bad' },
 		})
-		expect(loadAgentTurnMock).not.toHaveBeenCalled()
+		expect(loadAgentAccessMock).not.toHaveBeenCalled()
 
 		const meta = {
 			id: VALID_FILE_ID,

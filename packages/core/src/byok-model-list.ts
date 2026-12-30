@@ -2,26 +2,11 @@
 // id can still be typed, so a provider that has none, or does not answer, returns no models and says why.
 import { isModelId } from '@hare/definition'
 import { VENDOR_MODELS } from '@hare/kit/browser'
-import { z } from 'zod'
 import { type ByokConnection, modelsEndpoint, type ProviderFetch } from './byok-endpoint'
 
 /** Longest answer read. OpenRouter's list, one of the longest, is under 1 MB. */
 const MAX_LIST_BYTES = 8 * 1024 * 1024
 const MAX_MODELS = 5000
-
-const ModelList = z.object({
-	/** OpenAI, Anthropic and every OpenAI-compatible gateway. */
-	data: z.array(z.unknown()).nullish(),
-	/** Google. */
-	models: z.array(z.unknown()).nullish(),
-})
-const ListedModel = z.object({
-	id: z.string().nullish(),
-	name: z.string().nullish(),
-	display_name: z.string().nullish(),
-	displayName: z.string().nullish(),
-	supportedGenerationMethods: z.array(z.string()).nullish(),
-})
 
 export interface ProviderModel {
 	/** The id an agent selects it by: `<provider>/<the provider's own id>`. */
@@ -45,20 +30,32 @@ function curatedChatModels(provider: string): ProviderModel[] {
 
 /** Reads at most `MAX_LIST_BYTES`; null when the answer is longer or is not JSON. */
 export async function readJson(response: Response): Promise<unknown> {
+	const contentLength = response.headers.get('content-length')
+	if (contentLength) {
+		const declared = Number.parseInt(contentLength, 10)
+		if (Number.isFinite(declared) && declared > MAX_LIST_BYTES) {
+			await response.body?.cancel().catch(() => {})
+			return null
+		}
+	}
 	const reader = response.body?.getReader()
 	if (!reader) return null
 	const decoder = new TextDecoder()
 	let text = ''
 	let size = 0
-	for (;;) {
-		const { done, value } = await reader.read()
-		if (done) break
-		size += value.byteLength
-		if (size > MAX_LIST_BYTES) {
-			await reader.cancel().catch(() => {})
-			return null
+	try {
+		for (;;) {
+			const { done, value } = await reader.read()
+			if (done) break
+			size += value.byteLength
+			if (size > MAX_LIST_BYTES) {
+				await reader.cancel().catch(() => {})
+				return null
+			}
+			text += decoder.decode(value, { stream: true })
 		}
-		text += decoder.decode(value, { stream: true })
+	} finally {
+		reader.releaseLock()
 	}
 	try {
 		return JSON.parse(text + decoder.decode())
@@ -67,22 +64,54 @@ export async function readJson(response: Response): Promise<unknown> {
 	}
 }
 
+function optionalString(value: unknown): string | null | undefined {
+	if (value === undefined || value === null || typeof value === 'string') return value
+	return null
+}
+
+function isOptionalStringField(value: unknown): boolean {
+	return value === undefined || value === null || typeof value === 'string'
+}
+
 /** The models in a provider's answer that an agent can select, or null when it is not a model list. */
 export function parseModelList(provider: string, body: unknown): ProviderModel[] | null {
-	const list = ModelList.safeParse(body)
-	const entries = list.success ? (list.data.data ?? list.data.models) : undefined
+	if (!body || typeof body !== 'object' || Array.isArray(body)) return null
+	const record = body as Record<string, unknown>
+	// OpenAI, Anthropic and every OpenAI-compatible gateway use `data`; Google uses `models`.
+	if (record.data !== undefined && record.data !== null && !Array.isArray(record.data)) return null
+	if (record.models !== undefined && record.models !== null && !Array.isArray(record.models)) {
+		return null
+	}
+	const entries = Array.isArray(record.data)
+		? record.data
+		: Array.isArray(record.models)
+			? record.models
+			: undefined
 	if (!entries) return null
 	const models = new Map<string, ProviderModel>()
 	for (const entry of entries) {
-		const parsed = ListedModel.safeParse(entry)
-		if (!parsed.success) continue
-		const model = parsed.data
-		const methods = model.supportedGenerationMethods
-		if (methods && !methods.includes('generateContent')) continue
-		const upstream = model.id ?? model.name?.replace(/^models\//, '')
+		if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+		const item = entry as Record<string, unknown>
+		if (
+			!isOptionalStringField(item.id) ||
+			!isOptionalStringField(item.name) ||
+			!isOptionalStringField(item.display_name) ||
+			!isOptionalStringField(item.displayName)
+		) {
+			continue
+		}
+		const rawMethods = item.supportedGenerationMethods
+		if (rawMethods !== undefined && rawMethods !== null) {
+			if (!Array.isArray(rawMethods) || !rawMethods.every((m) => typeof m === 'string')) continue
+			if (!rawMethods.includes('generateContent')) continue
+		}
+		const rawId = optionalString(item.id)
+		const rawName = optionalString(item.name)
+		const upstream = rawId ?? rawName?.replace(/^models\//, '')
 		const id = `${provider}/${upstream}`
 		if (!upstream || !isModelId(id)) continue
-		models.set(id, { id, label: model.display_name || model.displayName || upstream })
+		const label = optionalString(item.display_name) || optionalString(item.displayName) || upstream
+		models.set(id, { id, label })
 		if (models.size >= MAX_MODELS) break
 	}
 	return [...models.values()]

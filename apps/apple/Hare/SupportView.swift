@@ -4,7 +4,9 @@ import SwiftUI
 
 /// Native Help & Support screen matching `apps/web/src/routes/support.tsx`.
 struct SupportView: View {
-	private struct Topic: Identifiable {
+	@State private var query = ""
+
+	fileprivate struct Topic: Identifiable, Equatable, Sendable {
 		let id: String
 		let title: String
 		let description: String
@@ -15,6 +17,9 @@ struct SupportView: View {
 			self.description = description
 		}
 	}
+
+	private static let issuesURL = URL(string: "https://github.com/andrew-bierman/hare/issues")
+	private static let selfHostingURL = URL(string: "https://github.com/andrew-bierman/hare/blob/main/docs/self-hosting.md")
 
 	private static let topics: [Topic] = [
 		Topic(
@@ -39,17 +44,30 @@ struct SupportView: View {
 		),
 	]
 
+	private var filteredTopics: [Topic] {
+		let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !trimmed.isEmpty else { return Self.topics }
+		return Self.topics.filter { topic in
+			topic.title.localizedStandardContains(trimmed)
+				|| topic.description.localizedStandardContains(trimmed)
+		}
+	}
+
 	var body: some View {
 		Form {
 			Section {
-				Link(destination: URL(string: "https://github.com/andrew-bierman/hare/issues")!) {
-					Label("Open a Support Issue on GitHub", systemImage: "exclamationmark.bubble")
+				if let issuesURL = Self.issuesURL {
+					Link(destination: issuesURL) {
+						Label("Open a Support Issue on GitHub", systemImage: "exclamationmark.bubble")
+					}
+					.accessibilityHint("Opens the Hare GitHub issues page in your browser")
 				}
-				.accessibilityHint("Opens the Hare GitHub issues page in your browser")
-				Link(destination: URL(string: "https://github.com/andrew-bierman/hare/blob/main/docs/self-hosting.md")!) {
-					Label("Self-Hosting Guide", systemImage: "book")
+				if let selfHostingURL = Self.selfHostingURL {
+					Link(destination: selfHostingURL) {
+						Label("Self-Hosting Guide", systemImage: "book")
+					}
+					.accessibilityHint("Opens the Hare self-hosting guide in your browser")
 				}
-				.accessibilityHint("Opens the Hare self-hosting guide in your browser")
 			} header: {
 				Text("Contact Us")
 			} footer: {
@@ -57,21 +75,39 @@ struct SupportView: View {
 			}
 
 			Section("Topics") {
-				ForEach(Self.topics) { topic in
-					VStack(alignment: .leading, spacing: HareSpacing.xs) {
-						Text(topic.title)
-							.font(HareTypography.headline)
-						Text(topic.description)
-							.font(HareTypography.subheadline)
-							.foregroundStyle(.secondary)
+				if filteredTopics.isEmpty {
+					ContentUnavailableView.search(text: query)
+				} else {
+					ForEach(filteredTopics) { topic in
+						SupportTopicRow(topic: topic)
+							.equatable()
 					}
-					.padding(.vertical, HareSpacing.xxs)
 				}
 			}
 		}
 		.formStyle(.grouped)
+		.searchable(text: $query, prompt: "Search help topics")
 		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 		.frame(maxWidth: .infinity)
 		.navigationTitle("Help & Support")
+	}
+}
+
+private struct SupportTopicRow: View, Equatable {
+	let topic: SupportView.Topic
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.topic == rhs.topic
+	}
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: HareSpacing.xs) {
+			Text(topic.title)
+				.font(HareTypography.headline)
+			Text(topic.description)
+				.font(HareTypography.subheadline)
+				.foregroundStyle(.secondary)
+		}
+		.padding(.vertical, HareSpacing.xxs)
 	}
 }

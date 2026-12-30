@@ -1,15 +1,14 @@
-// Agents this one may hand work to, and the limits on background runs.
+// Agents this one may hand work to, fleet delegation health summary, and background run limits.
 import type { AgentSettings as Settings } from '@hare/core'
 import type { AgentDefinition } from '@hare/definition'
 import { useQuery } from '@tanstack/react-query'
-import { useRouteContext } from '@tanstack/react-router'
-import { PlusIcon, Trash2Icon } from 'lucide-react'
-import { type ReactNode, useId, useState } from 'react'
+import { Link, useRouteContext } from '@tanstack/react-router'
+import { ExternalLinkIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { type ReactNode, useMemo, useState } from 'react'
 import { SettingsSection } from '@/components/settings-groups'
-import { problemMessage } from '@/lib/settings-groups'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
+import { Field, FieldError } from '@/components/ui/field'
 import {
 	Item,
 	ItemActions,
@@ -27,15 +26,16 @@ import {
 } from '@/components/ui/select'
 import { agentsQuery } from '@/lib/agent-queries'
 import {
-	MILESTONE_MODE_OPTIONS,
-	milestoneMode,
-	type MilestoneMode,
-	milestoneNamesText,
-	setMilestoneMode,
-	setMilestoneNames,
-	type SubAgentEntry,
-} from '@/lib/sub-agent-milestones'
+	type DelegatedAgentInfo,
+	MAX_SUB_AGENTS,
+	summarizeDelegationFleet,
+} from '@/lib/multi-agent-ux'
+import { problemMessage } from '@/lib/settings-groups'
+import { cn } from '@/lib/utils'
 import type { RenderAdvancedGroup, SettingsForm } from './settings-form'
+import { SubAgentDelegationSummary, SubAgentMilestonesFields } from './sub-agent-cards'
+
+export { SubAgentDelegationSummary }
 
 export function SubAgentsSettings({
 	form,
@@ -129,71 +129,6 @@ const SUB_AGENT_MODES = [
 	{ value: 'background', label: 'Background (detached)' },
 ] as const
 
-/** Per-entry controls for detached milestone progress reports. */
-function SubAgentMilestonesFields({
-	entry,
-	name,
-	disabled,
-	onChange,
-}: {
-	entry: SubAgentEntry
-	name: string
-	disabled: boolean
-	onChange: (next: SubAgentEntry) => void
-}) {
-	const namesId = useId()
-	const modeId = useId()
-	const hintId = useId()
-	// Keep the raw text while typing so separators and trailing spaces are not swallowed by parsing.
-	const [namesDraft, setNamesDraft] = useState(() => milestoneNamesText(entry))
-	return (
-		<div className="basis-full border-t pt-2.5">
-			<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_15rem]">
-				<Field>
-					<FieldLabel htmlFor={namesId}>Milestone names for {name}</FieldLabel>
-					<Input
-						id={namesId}
-						value={namesDraft}
-						placeholder="e.g. research, draft, done"
-						disabled={disabled}
-						aria-describedby={hintId}
-						onChange={(e) => {
-							setNamesDraft(e.target.value)
-							onChange(setMilestoneNames(entry, e.target.value))
-						}}
-					/>
-					<FieldDescription id={hintId}>
-						Comma or newline separated, up to 20. Leave empty to turn milestones off; used by
-						background runs.
-					</FieldDescription>
-				</Field>
-				<Field>
-					<FieldLabel htmlFor={modeId}>Milestone mode for {name}</FieldLabel>
-					<Select
-						value={milestoneMode(entry)}
-						onValueChange={(mode) => onChange(setMilestoneMode(entry, mode as MilestoneMode))}
-						disabled={disabled}
-					>
-						<SelectTrigger id={modeId} className="w-full">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{MILESTONE_MODE_OPTIONS.map((m) => (
-								<SelectItem key={m.value} value={m.value}>
-									{m.label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<FieldDescription>
-						Narrate as a status line or react as a new turn when a milestone is reported.
-					</FieldDescription>
-				</Field>
-			</div>
-		</div>
-	)
-}
-
 /**
  * Sub-agents settings: pick other org agents to delegate to (up to 5) and choose Wait or Background mode.
  */
@@ -214,17 +149,34 @@ function SubAgentsSection({
 	onChange: (next: AgentDefinition['subAgents']) => void
 }) {
 	const { session } = useRouteContext({ from: '/_app' })
-	const { data: orgAgents } = useQuery(agentsQuery(session.session.activeOrganizationId ?? ''))
+	const orgAgentsQuery = useQuery(agentsQuery(session.session.activeOrganizationId ?? ''))
 	const [selectedId, setSelectedId] = useState('')
-	const agentsList = (orgAgents?.agents ?? []).filter(
-		(a) => a.id !== currentAgentId && a.status === 'active',
+	const allOrgAgents = useMemo(
+		() => orgAgentsQuery.data?.agents ?? [],
+		[orgAgentsQuery.data?.agents],
 	)
-	const nameById = new Map((orgAgents?.agents ?? []).map((a) => [a.id, a.name]))
+	const agentsList = useMemo(
+		() => allOrgAgents.filter((a) => a.id !== currentAgentId && a.status === 'active'),
+		[allOrgAgents, currentAgentId],
+	)
+	const agentsById = useMemo(
+		() => new Map<string, DelegatedAgentInfo>(allOrgAgents.map((a) => [a.id, a])),
+		[allOrgAgents],
+	)
 	const entries = value.agents
-	const taken = new Set(entries.map((e) => e.agentId))
-	const available = agentsList.filter((a) => !taken.has(a.id))
+	const taken = useMemo(() => new Set(entries.map((e) => e.agentId)), [entries])
+	const available = useMemo(() => agentsList.filter((a) => !taken.has(a.id)), [agentsList, taken])
+	const summary = useMemo(
+		() =>
+			summarizeDelegationFleet({
+				entries,
+				agentsById,
+				agentsLoaded: Boolean(orgAgentsQuery.data),
+			}),
+		[entries, agentsById, orgAgentsQuery.data],
+	)
 	const add = () => {
-		if (!selectedId || taken.has(selectedId) || entries.length >= 5) return
+		if (!selectedId || taken.has(selectedId) || entries.length >= MAX_SUB_AGENTS) return
 		onChange({ ...value, agents: [...entries, { agentId: selectedId, mode: 'wait' as const }] })
 		setSelectedId('')
 	}
@@ -237,76 +189,138 @@ function SubAgentsSection({
 			footer={footer}
 		>
 			<div className="flex flex-col gap-3">
+				<SubAgentDelegationSummary
+					summary={summary}
+					maxConcurrent={value.maxConcurrent}
+					maxBudgetMs={value.maxBudgetMs}
+				/>
 				{entries.length > 0 && (
-					<ItemGroup>
-						{entries.map((entry, idx) => (
-							<Item key={entry.agentId} variant="outline" size="sm">
-								<ItemContent>
-									<ItemTitle>{nameById.get(entry.agentId) ?? entry.agentId}</ItemTitle>
-									<ItemDescription>
-										{entry.mode === 'background'
-											? 'Runs detached in the background and posts back when done.'
-											: 'Returns its answer inside the current turn.'}
-									</ItemDescription>
-								</ItemContent>
-								<ItemActions>
-									<Select
-										value={entry.mode}
-										onValueChange={(mode) => {
-											const next = [...entries]
-											next[idx] = {
-												...entry,
-												mode: mode as 'wait' | 'background',
-											}
-											onChange({ ...value, agents: next })
-										}}
-										disabled={disabled}
-									>
-										<SelectTrigger
-											className="w-full sm:w-44"
-											aria-label={`Mode for ${nameById.get(entry.agentId) ?? entry.agentId}`}
+					<ItemGroup className="gap-2.5">
+						{entries.map((entry, idx) => {
+							const target = agentsById.get(entry.agentId)
+							const displayName = target?.name ?? entry.agentId
+							const isPaused = Boolean(target && target.status !== 'active')
+							const isMissing = Boolean(orgAgentsQuery.data && !target)
+							return (
+								<Item key={entry.agentId} variant="outline" size="sm">
+									<ItemContent className="min-w-0">
+										<ItemTitle className="flex flex-wrap items-center gap-1.5">
+											<span
+												className={cn(
+													'size-2 shrink-0 rounded-full',
+													isMissing
+														? 'bg-destructive'
+														: isPaused
+															? 'bg-amber-500'
+															: 'bg-emerald-500',
+												)}
+												aria-hidden="true"
+											/>
+											<span>{displayName}</span>
+											{isPaused && (
+												<Badge
+													variant="outline"
+													className="border-amber-500/50 text-[10px] text-amber-700 dark:text-amber-300"
+												>
+													Paused
+												</Badge>
+											)}
+											{isMissing && (
+												<Badge variant="destructive" className="text-[10px]">
+													Unavailable
+												</Badge>
+											)}
+											{target?.modelId && (
+												<Badge
+													variant="outline"
+													className="max-w-48 truncate font-mono text-[10px]"
+												>
+													{target.modelId}
+												</Badge>
+											)}
+										</ItemTitle>
+										<ItemDescription>
+											{isPaused
+												? 'This sub-agent is paused and cannot accept delegated work until resumed.'
+												: isMissing
+													? 'This agent is no longer available in this organization.'
+													: entry.mode === 'background'
+														? 'Runs detached in the background and posts back when done.'
+														: 'Returns its answer inside the current turn.'}
+										</ItemDescription>
+									</ItemContent>
+									<ItemActions>
+										{target && (
+											<Button
+												asChild
+												variant="ghost"
+												size="icon-sm"
+												aria-label={`Open chat with ${displayName}`}
+												title={`Open chat with ${displayName}`}
+											>
+												<Link to="/chat/$agentId" params={{ agentId: entry.agentId }}>
+													<ExternalLinkIcon className="size-3.5" />
+												</Link>
+											</Button>
+										)}
+										<Select
+											value={entry.mode}
+											onValueChange={(mode) => {
+												const next = [...entries]
+												next[idx] = {
+													...entry,
+													mode: mode as 'wait' | 'background',
+												}
+												onChange({ ...value, agents: next })
+											}}
+											disabled={disabled}
 										>
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											{SUB_AGENT_MODES.map((m) => (
-												<SelectItem key={m.value} value={m.value}>
-													{m.label}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon-sm"
+											<SelectTrigger
+												className="w-full sm:w-44"
+												aria-label={`Mode for ${displayName}`}
+											>
+												<SelectValue />
+											</SelectTrigger>
+											<SelectContent>
+												{SUB_AGENT_MODES.map((m) => (
+													<SelectItem key={m.value} value={m.value}>
+														{m.label}
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon-sm"
+											disabled={disabled}
+											aria-label={`Remove ${displayName}`}
+											onClick={() =>
+												onChange({
+													...value,
+													agents: entries.filter((e) => e.agentId !== entry.agentId),
+												})
+											}
+										>
+											<Trash2Icon />
+										</Button>
+									</ItemActions>
+									<SubAgentMilestonesFields
+										entry={entry}
+										name={displayName}
 										disabled={disabled}
-										aria-label={`Remove ${nameById.get(entry.agentId) ?? entry.agentId}`}
-										onClick={() =>
-											onChange({
-												...value,
-												agents: entries.filter((e) => e.agentId !== entry.agentId),
-											})
-										}
-									>
-										<Trash2Icon />
-									</Button>
-								</ItemActions>
-								<SubAgentMilestonesFields
-									entry={entry}
-									name={nameById.get(entry.agentId) ?? entry.agentId}
-									disabled={disabled}
-									onChange={(next) => {
-										const nextEntries = [...entries]
-										nextEntries[idx] = next
-										onChange({ ...value, agents: nextEntries })
-									}}
-								/>
-							</Item>
-						))}
+										onChange={(next) => {
+											const nextEntries = [...entries]
+											nextEntries[idx] = next
+											onChange({ ...value, agents: nextEntries })
+										}}
+									/>
+								</Item>
+							)
+						})}
 					</ItemGroup>
 				)}
-				{entries.length < 5 && (
+				{entries.length < MAX_SUB_AGENTS && (
 					<Field orientation="horizontal" className="flex-wrap">
 						<Select
 							value={selectedId}

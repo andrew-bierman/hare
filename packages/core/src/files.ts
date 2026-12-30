@@ -1,6 +1,7 @@
 // Agent chat attachment operations (`uploadAgentFile`, `listAgentFiles`, `deleteAgentFile`)
 // plus shared byte upload/download helpers used by `/api/v1` multipart and binary routes.
-import { loadAgentTurn } from '@hare/data'
+import { REFUSALS } from '@hare/data/refusals'
+import { agents, orgBilling } from '@hare/data/schema'
 import {
 	base64ToBytes,
 	buildAgentFileUrl,
@@ -10,6 +11,7 @@ import {
 	sanitizeAttachmentFilename,
 	validateAttachmentBytes,
 } from '@hare/kit'
+import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import {
 	type AgentFileMeta,
@@ -57,16 +59,41 @@ async function loadFileAgent(
 	options: { writable: boolean },
 ) {
 	if (!ctx.org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
-	const agent = await loadAgentTurn(ctx.db, agentId)
-	if (!agent || agent.organizationId !== ctx.org.id) {
+	const orgId = ctx.org.id
+	if (!options.writable) {
+		const [agent] = await ctx.db
+			.select({ id: agents.id })
+			.from(agents)
+			.where(and(eq(agents.id, agentId), eq(agents.organizationId, orgId)))
+			.limit(1)
+		if (!agent) {
+			throw new OperationError('NOT_FOUND', 'Agent not found.')
+		}
+		return {
+			owner: { orgId, agentId: agent.id, userId: ctx.principal.user.id },
+		}
+	}
+	const [row] = await ctx.db
+		.select({
+			agentId: agents.id,
+			agentStatus: agents.status,
+			orgStatus: orgBilling.status,
+		})
+		.from(agents)
+		.leftJoin(orgBilling, eq(orgBilling.organizationId, agents.organizationId))
+		.where(and(eq(agents.id, agentId), eq(agents.organizationId, orgId)))
+		.limit(1)
+	if (!row) {
 		throw new OperationError('NOT_FOUND', 'Agent not found.')
 	}
-	if (options.writable && agent.blocked) {
-		throw new OperationError('FORBIDDEN', agent.blocked.message)
+	if (row.orgStatus === 'suspended') {
+		throw new OperationError('FORBIDDEN', REFUSALS.org_suspended)
+	}
+	if (row.agentStatus === 'suspended') {
+		throw new OperationError('FORBIDDEN', REFUSALS.agent_suspended)
 	}
 	return {
-		agent,
-		owner: { orgId: ctx.org.id, agentId: agent.agentId, userId: ctx.principal.user.id },
+		owner: { orgId, agentId: row.agentId, userId: ctx.principal.user.id },
 	}
 }
 

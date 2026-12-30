@@ -14,9 +14,11 @@ export function createDb(d1: D1Database) {
 export type Db = ReturnType<typeof createDb>
 
 export {
+	type AgentAccessRow,
 	type AgentTurnRow,
 	catalogEfforts,
 	catalogFetchedAt,
+	loadAgentAccess,
 	loadAgentTurn,
 	loadSubAgentSummaries,
 	memberRoleForOrg,

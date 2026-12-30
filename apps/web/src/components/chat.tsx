@@ -10,7 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useAgentToolEvents } from 'agents/react'
 import type { UIMessage } from 'ai'
 import { SquareIcon, Volume2Icon } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { StickToBottomContext } from 'use-stick-to-bottom'
 import {
 	Conversation,
@@ -304,14 +304,18 @@ export function Chat({
 	}, [clearError, error, errorVisibility.clearError])
 
 	const queued = useQueuedMessageIds(agent)
-	const toolEvents = useAgentToolEvents({ agent })
+	// `useAgentToolEvents` returns a fresh wrapper object each render; depend on `runsByToolCallId`
+	// directly so settled `ChatMessage` rows keep referential prop equality across streaming chunks
+	// and draft keystrokes.
+	const { runsByToolCallId } = useAgentToolEvents({ agent })
 	const getRunsForToolCall = useCallback(
-		(toolCallId: string) => toolEvents.getRunsForToolCall(toolCallId),
-		[toolEvents],
+		(toolCallId: string) => runsByToolCallId[toolCallId] ?? [],
+		[runsByToolCallId],
 	)
 	const { getAsyncRunsForToolCall, cancelAsyncTool } = useAsyncToolRuns()
 	const settings = useHareSettings()
-	const models = settings?.models ?? []
+	const models = settings?.models
+	const modelsById = useMemo(() => new Map((models ?? []).map((m) => [m.id, m])), [models])
 	const { input, setInput, clearInput } = useChatDraft(userId, agentId)
 	const conversation = useRef<StickToBottomContext>(null)
 	const { recent, shown, times, isFetchingHistory, atStart, loadOlder } = useChatThreadHistory({
@@ -324,7 +328,13 @@ export function Chat({
 		conversation,
 	})
 
-	const last = shown.filter((m) => !queued.has(m.id)).at(-1)
+	const last = useMemo(() => {
+		for (let i = shown.length - 1; i >= 0; i -= 1) {
+			const msg = shown[i]
+			if (msg && !queued.has(msg.id)) return msg
+		}
+		return undefined
+	}, [shown, queued])
 	const { data: turns } = useQuery({
 		...callQuery(hare, 'getTurns', 1),
 		enabled: !busy,
@@ -332,11 +342,16 @@ export function Chat({
 	})
 	const answeredBy = turns?.[0]?.answeredBy
 	const charged = turns?.[0]?.costMicroUsd
-	const modelLabel = (id: string) => models.find((m) => m.id === id)?.label ?? id
+	const modelLabel = (id: string) => modelsById.get(id)?.label ?? id
 	const activeModelId = answeredBy ?? settings?.agent?.model
-	const contextWindow = models.find((m) => m.id === activeModelId)?.contextWindow ?? null
-	const estimatedTokens = estimateContextTokens(recent)
-	const queuedMessages = shown.filter((m) => queued.has(m.id))
+	const contextWindow = activeModelId
+		? (modelsById.get(activeModelId)?.contextWindow ?? null)
+		: null
+	const estimatedTokens = useMemo(() => estimateContextTokens(recent), [recent])
+	const queuedMessages = useMemo(
+		() => (queued.size === 0 ? [] : shown.filter((m) => queued.has(m.id))),
+		[shown, queued],
+	)
 	const cancelQueued = useCancelQueuedMessage(agent)
 	const retry = useCallback(() => void regenerate(), [regenerate])
 	const loadOlderCallback = useCallback(() => void loadOlder(), [loadOlder])
@@ -413,6 +428,7 @@ export function Chat({
 				<ChatSlashMenu
 					matches={slash.slashMatches}
 					activeIndex={slash.activeSlashIndex}
+					onActiveIndexChange={slash.setSlashIndex}
 					onSelect={slash.applySlashSkill}
 				/>
 				<ChatComposer

@@ -5,8 +5,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { MessageCircleQuestionIcon } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 import { toast } from 'sonner'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
+import {
+	Confirmation,
+	ConfirmationAction,
+	ConfirmationActions,
+	ConfirmationTitle,
+} from '@/components/ai-elements/confirmation'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { type Draft, draftContent, elicitationsFromFrame, initialDraft } from '@/lib/elicitation-ui'
@@ -140,31 +144,32 @@ export function ElicitationPromptView({
 	)
 	const url = prompt.mode === 'url' ? httpsUrl(prompt.url) : null
 	const decline = (
-		<Button
-			type="button"
-			size="sm"
+		<ConfirmationAction
 			variant="outline"
 			disabled={pending}
 			onClick={() => onAnswer({ action: 'decline' })}
 		>
 			Decline
-		</Button>
+		</ConfirmationAction>
 	)
 	return (
-		<Alert>
-			<MessageCircleQuestionIcon />
-			<AlertTitle>{prompt.server} is asking</AlertTitle>
-			<AlertDescription>
+		<Confirmation approval={{ id: prompt.id }} state="approval-requested">
+			<ConfirmationTitle>
+				<span className="flex items-center gap-2 font-medium text-foreground">
+					<MessageCircleQuestionIcon className="size-4 shrink-0" />
+					{prompt.server} is asking
+				</span>
+			</ConfirmationTitle>
+			<div className="flex min-w-0 flex-col gap-2 text-sm">
 				<p className="whitespace-pre-wrap break-words">{prompt.message}</p>
 				{prompt.mode === 'url' ? (
 					<>
 						<p className="break-all">
 							Opens <strong>{url ? new URL(url).host : 'an invalid address'}</strong>: {prompt.url}
 						</p>
-						<div className="flex gap-2">
-							<Button
-								type="button"
-								size="sm"
+						<ConfirmationActions>
+							{decline}
+							<ConfirmationAction
 								disabled={pending || !url}
 								onClick={() => {
 									if (!url) return
@@ -173,9 +178,8 @@ export function ElicitationPromptView({
 								}}
 							>
 								Open page
-							</Button>
-							{decline}
-						</div>
+							</ConfirmationAction>
+						</ConfirmationActions>
 					</>
 				) : (
 					<form
@@ -205,16 +209,16 @@ export function ElicitationPromptView({
 						<p className="text-xs">
 							Your answer goes to {prompt.server}. Don't enter passwords, keys or card numbers.
 						</p>
-						<div className="flex gap-2">
-							<Button type="submit" size="sm" disabled={pending}>
-								Send
-							</Button>
+						<ConfirmationActions>
 							{decline}
-						</div>
+							<ConfirmationAction type="submit" disabled={pending}>
+								Send
+							</ConfirmationAction>
+						</ConfirmationActions>
 					</form>
 				)}
-			</AlertDescription>
-		</Alert>
+			</div>
+		</Confirmation>
 	)
 }
 

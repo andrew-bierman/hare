@@ -23,6 +23,7 @@ struct SkillsSheet: View {
 	@State private var loadError: String?
 	@State private var actionError: String?
 	@State private var editorTarget: SkillEditorTarget?
+	@State private var copyFeedbackCount = 0
 
 	private var filteredSkills: [AgentSkill] {
 		let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -86,6 +87,10 @@ struct SkillsSheet: View {
 								}
 							}
 							.contextMenu {
+								Button("Copy Command", systemImage: "doc.on.doc") {
+									Pasteboard.copy(skill.command)
+									copyFeedbackCount += 1
+								}
 								Button("Edit", systemImage: "pencil") {
 									editorTarget = SkillEditorTarget(id: "edit-\(skill.id)", skill: skill)
 								}
@@ -138,9 +143,7 @@ struct SkillsSheet: View {
 			#endif
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Done", systemImage: "xmark") { dismiss() }
-						.labelStyle(.iconOnly)
-						.accessibilityLabel("Done")
+					HareDismissButton { dismiss() }
 				}
 				if canEdit {
 					ToolbarItem(placement: .primaryAction) {
@@ -170,7 +173,11 @@ struct SkillsSheet: View {
 			} message: {
 				Text(actionError ?? "")
 			}
-			.hareSensoryFeedback(.error, trigger: actionError)
+			.hareSensoryFeedback(.selection, trigger: authorFilter)
+			.hareSensoryFeedback(.selection, trigger: copyFeedbackCount)
+			.sensoryFeedback(.error, trigger: actionError) { _, error in
+				error != nil
+			}
 			.task { await load() }
 		}
 		.modifier(SingleButtonToolbarAdaptation(disablesVertical: !canEdit))

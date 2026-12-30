@@ -11,13 +11,74 @@ import { type CatalogModel, PUBLISHED_SCHEMAS } from '@hare/definition'
 import { enforceRateLimit, type HareMode, type ModelSearch, type RateLimitEnv } from '@hare/kit'
 import { APIError } from 'better-auth/api'
 import { and, eq } from 'drizzle-orm'
-import { createLocalJWKSet, jwtVerify } from 'jose'
+import { createLocalJWKSet, errors, jwtVerify } from 'jose'
 import { type Auth, apiAudience, NATIVE_CLIENT } from './auth'
 import type { OrgRole } from './auth-guards'
 import { ensureCatalogFresh } from './catalog.server'
 import { signConnectToken } from './connect-token'
 
 const CATALOG_KINDS = new Set<ModelKind>(['chat', 'tts', 'stt'])
+
+/** In-isolate TTL for the Better Auth public JWKS resolver on `/api/v1` bearer checks. */
+const JWKS_CACHE_TTL_MS = 5 * 60 * 1_000
+/** Minimum interval between forced D1 refreshes triggered by unknown `kid` tokens. */
+const JWKS_UNMATCHED_COOLDOWN_MS = 10_000
+
+type JwksKeyResolver = ReturnType<typeof createLocalJWKSet>
+
+interface CachedJwksEntry {
+	resolver: JwksKeyResolver
+	expiresAt: number
+	unmatchedCooldownUntil: number
+}
+
+const jwksCache = new WeakMap<object, CachedJwksEntry>()
+const jwksInFlight = new WeakMap<object, Promise<JwksKeyResolver>>()
+
+function dbCacheKey(db: Db): object {
+	return (db as { $client?: object }).$client ?? db
+}
+
+/** Clears the cached `/api/v1` JWKS verifier for a D1 client/Drizzle instance (used in tests). */
+export function clearApiV1JwksCache(db: Db) {
+	const key = dbCacheKey(db)
+	jwksCache.delete(key)
+	jwksInFlight.delete(key)
+}
+
+async function resolveJwksVerifier(
+	db: Db,
+	options: { forceRefresh?: boolean } = {},
+): Promise<{ resolver: JwksKeyResolver; fromCache: boolean }> {
+	const key = dbCacheKey(db)
+	const now = Date.now()
+	const cached = jwksCache.get(key)
+	if (!options.forceRefresh && cached && now < cached.expiresAt) {
+		return { resolver: cached.resolver, fromCache: true }
+	}
+	if (options.forceRefresh && cached && now < cached.unmatchedCooldownUntil) {
+		return { resolver: cached.resolver, fromCache: false }
+	}
+	const existing = jwksInFlight.get(key)
+	if (existing) {
+		return { resolver: await existing, fromCache: false }
+	}
+	const loadPromise = readJwks(db)
+		.then((jwksData) => {
+			const resolver = createLocalJWKSet(jwksData)
+			jwksCache.set(key, {
+				resolver,
+				expiresAt: Date.now() + JWKS_CACHE_TTL_MS,
+				unmatchedCooldownUntil: 0,
+			})
+			return resolver
+		})
+		.finally(() => {
+			jwksInFlight.delete(key)
+		})
+	jwksInFlight.set(key, loadPromise)
+	return { resolver: await loadPromise, fromCache: false }
+}
 
 function toCatalogModel(m: Awaited<ReturnType<typeof offeredModels>>[number]): CatalogModel {
 	return {
@@ -41,23 +102,42 @@ export interface ApiCtx {
 
 const unauthorized = (message: string) => new APIError('UNAUTHORIZED', { message })
 
-/** The bearer's user, or 401 for a missing, malformed, expired, foreign or banned-user token. */
-export async function requireBearer(ctx: ApiCtx & { request: Request }) {
+async function verifyNativeBearerSubject(ctx: ApiCtx & { request: Request }): Promise<string> {
 	const token = /^Bearer\s+(\S+)$/i.exec(ctx.request.headers.get('authorization') ?? '')?.[1]
 	if (!token) throw unauthorized('Send an access token as `Authorization: Bearer`.')
 	const authContext = await ctx.auth.$context
 	const baseURL = authContext.options.baseURL
 	if (typeof baseURL !== 'string') throw new APIError('INTERNAL_SERVER_ERROR')
+	const verifyOptions = {
+		issuer: authContext.baseURL,
+		audience: apiAudience(baseURL),
+		algorithms: ['EdDSA'],
+	}
 	let userId: string | undefined
 	let azp: string | undefined
-	let hasMcpScope = false
-	let hasOrgBinding = false
+	let hasMcpScope: boolean
+	let hasOrgBinding: boolean
 	try {
-		const { payload } = await jwtVerify(token, createLocalJWKSet(await readJwks(ctx.db)), {
-			issuer: authContext.baseURL,
-			audience: apiAudience(baseURL),
-			algorithms: ['EdDSA'],
-		})
+		const { resolver, fromCache } = await resolveJwksVerifier(ctx.db)
+		let payload: Awaited<ReturnType<typeof jwtVerify>>['payload']
+		try {
+			;({ payload } = await jwtVerify(token, resolver, verifyOptions))
+		} catch (error) {
+			if (fromCache && error instanceof errors.JWKSNoMatchingKey) {
+				const refreshed = await resolveJwksVerifier(ctx.db, { forceRefresh: true })
+				try {
+					;({ payload } = await jwtVerify(token, refreshed.resolver, verifyOptions))
+				} catch (retryError) {
+					if (retryError instanceof errors.JWKSNoMatchingKey) {
+						const entry = jwksCache.get(dbCacheKey(ctx.db))
+						if (entry) entry.unmatchedCooldownUntil = Date.now() + JWKS_UNMATCHED_COOLDOWN_MS
+					}
+					throw retryError
+				}
+			} else {
+				throw error
+			}
+		}
 		userId = payload.sub
 		azp = typeof payload.azp === 'string' ? payload.azp : undefined
 		const scopes = (typeof payload.scope === 'string' ? payload.scope : '')
@@ -68,29 +148,37 @@ export async function requireBearer(ctx: ApiCtx & { request: Request }) {
 	} catch {
 		throw unauthorized('The access token is invalid or expired.')
 	}
-	if (azp !== NATIVE_CLIENT.clientId || hasMcpScope || hasOrgBinding) {
+	if (!userId || azp !== NATIVE_CLIENT.clientId || hasMcpScope || hasOrgBinding) {
 		throw unauthorized('The access token is invalid or expired.')
 	}
-	const [row] = userId ? await ctx.db.select().from(user).where(eq(user.id, userId)).limit(1) : []
+	return userId
+}
+
+/** The bearer's user, or 401 for a missing, malformed, expired, foreign or banned-user token. */
+export async function requireBearer(ctx: ApiCtx & { request: Request }) {
+	const userId = await verifyNativeBearerSubject(ctx)
+	const [row] = await ctx.db.select().from(user).where(eq(user.id, userId)).limit(1)
 	if (!row || row.banned) throw unauthorized('The access token is invalid or expired.')
 	return row
 }
 
-/** The bearer's membership in `orgId`, or 403. */
+/** The bearer's membership in `orgId`, or 403 (single `user LEFT JOIN member` D1 query). */
 async function requireApiMember(
 	ctx: ApiCtx & { request: Request; orgId: string; roles?: OrgRole[] },
 ) {
-	const caller = await requireBearer(ctx)
+	const userId = await verifyNativeBearerSubject(ctx)
 	const [row] = await ctx.db
-		.select({ role: member.role })
-		.from(member)
-		.where(and(eq(member.userId, caller.id), eq(member.organizationId, ctx.orgId)))
+		.select({ user, role: member.role })
+		.from(user)
+		.leftJoin(member, and(eq(member.userId, user.id), eq(member.organizationId, ctx.orgId)))
+		.where(eq(user.id, userId))
 		.limit(1)
-	if (!row) throw new APIError('FORBIDDEN', { message: 'Not a member of this organization.' })
+	if (!row || row.user.banned) throw unauthorized('The access token is invalid or expired.')
+	if (!row.role) throw new APIError('FORBIDDEN', { message: 'Not a member of this organization.' })
 	const role = row.role as OrgRole
 	if (ctx.roles && !ctx.roles.includes(role))
 		throw new APIError('FORBIDDEN', { message: 'Your role cannot do this.' })
-	return { user: caller, role }
+	return { user: row.user, role }
 }
 
 type Route = {

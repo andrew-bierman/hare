@@ -16,6 +16,8 @@
 		"WEBHOOK_KEK": "ZTJlLXdlYmhvb2sta2VrLW9ubHktZm9yLXRlc3RzISE="
 	},
 	"version_metadata": { "binding": "CF_VERSION_METADATA" },
+	// Code execution is checked end to end too.
+	"worker_loaders": [{ "binding": "LOADER" }],
 	// Same id as hare-web's DB, so both Workers share the local E2E database.
 	"d1_databases": [
 		{ "binding": "DB", "database_name": "hare-db", "database_id": "ddeb776f-4f19-4be2-8178-0dbd8e216c5a" }

@@ -212,8 +212,19 @@ struct MembersView: View {
 		} message: {
 			Text(actionError ?? "")
 		}
-		.hareSensoryFeedback(.success, trigger: copiedInviteID)
-		.hareSensoryFeedback(.error, trigger: actionError)
+		.hareSensoryFeedback(.selection, trigger: roleFilter)
+		.sensoryFeedback(.success, trigger: copiedInviteID) { _, copied in
+			copied != nil
+		}
+		.sensoryFeedback(.error, trigger: actionError) { _, error in
+			error != nil
+		}
+		.task(id: copiedInviteID) {
+			guard copiedInviteID != nil else { return }
+			try? await ContinuousClock().sleep(for: .seconds(2))
+			guard !Task.isCancelled else { return }
+			copiedInviteID = nil
+		}
 		.confirmationDialog(
 			confirmationTitle,
 			isPresented: Binding(

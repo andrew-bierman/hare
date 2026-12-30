@@ -64,6 +64,11 @@ export const KEYBOARD_SHORTCUT_GROUPS: readonly KeyboardShortcutGroup[] = [
 				label: 'Go to Connected apps',
 				description: 'Manage connected MCP and OAuth apps',
 			},
+			{
+				keys: ['G', 'O'],
+				label: 'Switch organization',
+				description: 'Open the organization switcher, then press 1-9 to jump to one',
+			},
 			{ keys: ['G', 'S'], label: 'Go to Account', description: 'Open account preferences' },
 		],
 	},

@@ -1,4 +1,5 @@
 import HareKit
+import HareUI
 import SwiftUI
 
 /// Sign-in until there is a session, then the app's adaptive navigation shell.
@@ -118,6 +119,9 @@ struct MainView: View {
 		} message: {
 			Text(model.errorMessage ?? "")
 		}
+		.hareSensoryFeedback(.error, trigger: model.errorMessage) { _, message in
+			message != nil
+		}
 	}
 }
 
@@ -132,6 +136,9 @@ struct OrgPicker: View {
 				ForEach(model.orgs) { org in
 					Text(org.name).tag(Optional(org.id))
 				}
+			}
+			.hareSensoryFeedback(.selection, trigger: model.selectedOrgID) { old, new in
+				old != nil && new != nil && old != new
 			}
 		}
 	}

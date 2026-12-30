@@ -172,14 +172,18 @@ struct ScheduledTaskEditorSheet: View {
 			#endif
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Cancel", systemImage: "xmark") { dismiss() }
-						.labelStyle(.iconOnly)
-						.accessibilityLabel("Cancel")
+					HareDismissButton("Cancel") { dismiss() }
 						.disabled(isSaving)
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button("Save") { Task { await save() } }
-						.disabled(!canSave)
+					if isSaving {
+						ProgressView()
+							.controlSize(.small)
+							.accessibilityLabel("Saving Schedule")
+					} else {
+						Button("Save") { Task { await save() } }
+							.disabled(!canSave)
+					}
 				}
 			}
 			.interactiveDismissDisabled(isSaving)
@@ -188,7 +192,9 @@ struct ScheduledTaskEditorSheet: View {
 			} message: {
 				Text(saveError ?? "")
 			}
-			.hareSensoryFeedback(.error, trigger: showsSaveError)
+			.sensoryFeedback(.error, trigger: showsSaveError) { _, shown in
+				shown
+			}
 		}
 		#if os(macOS)
 			.frame(minWidth: 460, minHeight: 460)
