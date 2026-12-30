@@ -24,6 +24,21 @@ export interface LoginFormProps extends React.ComponentProps<'div'> {
 	emailPasswordEnabled?: boolean
 }
 
+/** Failures that a second attempt can fix; the page offers one. */
+const RETRYABLE = {
+	github_unavailable:
+		'GitHub did not answer, so we could not check your account. This is usually temporary.',
+	sign_in_check_failed: 'Hare could not check your account just now. This is usually temporary.',
+} as const
+
+/** Plain wording for the `?error=` a refused sign-in lands with. */
+export function signInErrorMessage(error: string) {
+	if (error in RETRYABLE) return RETRYABLE[error as keyof typeof RETRYABLE]
+	if (error === 'github_not_allowed')
+		return 'This GitHub account has not been invited to Hare yet. Sign in with a different GitHub account, or ask for an invite.'
+	return 'Sign-in did not finish. Please try again.'
+}
+
 function EmailPasswordForm({
 	mode,
 	name,
@@ -228,10 +243,8 @@ export function LoginForm({
 
 	const showGithub = githubConfigured || !emailPasswordEnabled
 	const showApple = appleConfigured
-	const defaultError = emailPasswordEnabled
-		? 'Sign-in failed. Please try again.'
-		: 'Sign-in failed or this GitHub account is not on the allowlist.'
-	const displayedError = formError ?? (error ? defaultError : null)
+	const displayedError = formError ?? (error ? signInErrorMessage(error) : null)
+	const canRetryGithub = !formError && showGithub && error !== undefined && error in RETRYABLE
 
 	return (
 		<div className={cn('flex flex-col gap-6', className)} {...props}>
@@ -269,8 +282,18 @@ export function LoginForm({
 							onSocialSignIn={startSocialSignIn}
 						/>
 						{displayedError ? (
-							<FieldDescription className="text-center text-destructive">
-								{displayedError}
+							<FieldDescription role="alert" className="text-center text-destructive">
+								{displayedError}{' '}
+								{canRetryGithub ? (
+									<button
+										type="button"
+										className="underline underline-offset-4"
+										disabled={pending}
+										onClick={() => startSocialSignIn('github')}
+									>
+										Try again
+									</button>
+								) : null}
 							</FieldDescription>
 						) : null}
 					</FieldGroup>
