@@ -1,5 +1,6 @@
 import { formatMicroUsd } from '@hare/kit/browser'
 import type { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { useMemo } from 'react'
 import { DailyBarChart } from '@/components/daily-bar-chart'
 import { Money } from '@/components/ledger-list'
@@ -19,6 +20,7 @@ import {
 	TableRow,
 } from '@/components/ui/table'
 import type { dailySpendQuery, usageSummaryQuery } from '@/lib/usage'
+import { computeDailyCapProgress, rankAgentSpendToday } from '@/lib/usage-insights'
 
 export type UsageSummaryData = Awaited<
 	ReturnType<NonNullable<ReturnType<typeof usageSummaryQuery>['queryFn']>>
@@ -36,6 +38,11 @@ function UsageSummaryCards({
 	updatingTimezone: boolean
 	onChangeTimezone: (tz: string) => void
 }) {
+	const capProgress = useMemo(
+		() => computeDailyCapProgress(summary.todayOrgSpendMicroUsd, summary.dailyCapMicroUsd),
+		[summary.todayOrgSpendMicroUsd, summary.dailyCapMicroUsd],
+	)
+
 	return (
 		<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
 			<Card>
@@ -73,11 +80,49 @@ function UsageSummaryCards({
 						<Money microUsd={summary.todayOrgSpendMicroUsd} />
 					</CardTitle>
 				</CardHeader>
-				<CardContent className="flex flex-col gap-1 text-muted-foreground text-xs">
+				<CardContent className="flex flex-col gap-1.5 text-muted-foreground text-xs">
 					{summary.dailyCapMicroUsd !== null ? (
-						<span>
-							Daily cap: <Money microUsd={summary.dailyCapMicroUsd} />
-						</span>
+						<>
+							<div className="flex items-center justify-between gap-2 tabular-nums">
+								<span>
+									Daily cap: <Money microUsd={summary.dailyCapMicroUsd} />
+								</span>
+								{capProgress ? (
+									<span
+										className={
+											capProgress.tone === 'critical'
+												? 'font-medium text-destructive'
+												: capProgress.tone === 'warning'
+													? 'font-medium text-amber-700 dark:text-amber-400'
+													: undefined
+										}
+									>
+										{capProgress.percent}% used
+									</span>
+								) : null}
+							</div>
+							{capProgress ? (
+								<div
+									role="progressbar"
+									aria-label="Daily spend cap usage"
+									aria-valuemin={0}
+									aria-valuemax={100}
+									aria-valuenow={capProgress.clampedPercent}
+									className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+								>
+									<div
+										className={
+											capProgress.tone === 'critical'
+												? 'h-full rounded-full bg-destructive transition-all'
+												: capProgress.tone === 'warning'
+													? 'h-full rounded-full bg-amber-500 transition-all'
+													: 'h-full rounded-full bg-primary transition-all'
+										}
+										style={{ width: `${capProgress.clampedPercent}%` }}
+									/>
+								</div>
+							) : null}
+						</>
 					) : (
 						<span>No org daily cap</span>
 					)}
@@ -149,6 +194,14 @@ export function UsageSummarySection({
 		[daily],
 	)
 
+	const rankedAgents = useMemo(
+		() =>
+			summary.data
+				? rankAgentSpendToday(summary.data.todayByAgent, summary.data.todayOrgSpendMicroUsd)
+				: [],
+		[summary.data],
+	)
+
 	if (summary.isPending) {
 		return (
 			<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -185,20 +238,41 @@ export function UsageSummarySection({
 					</CardDescription>
 				</CardHeader>
 				<CardContent>
-					{summary.data.todayByAgent.length === 0 ? (
+					{rankedAgents.length === 0 ? (
 						<p className="text-sm text-muted-foreground">No spend recorded today.</p>
 					) : (
 						<Table>
 							<TableHeader>
 								<TableRow>
 									<TableHead>Agent</TableHead>
+									<TableHead className="hidden w-36 sm:table-cell">Share</TableHead>
 									<TableHead className="text-right">Spend (USD)</TableHead>
 								</TableRow>
 							</TableHeader>
 							<TableBody>
-								{summary.data.todayByAgent.map((row) => (
+								{rankedAgents.map((row) => (
 									<TableRow key={row.agentId}>
-										<TableCell>{row.agentName}</TableCell>
+										<TableCell>
+											<Link
+												to="/chat/$agentId"
+												params={{ agentId: row.agentId }}
+												search={{ setup: undefined }}
+												className="font-medium hover:underline"
+											>
+												{row.agentName}
+											</Link>
+										</TableCell>
+										<TableCell className="hidden sm:table-cell">
+											<div className="flex items-center gap-2 text-muted-foreground text-xs tabular-nums">
+												<div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+													<div
+														className="h-full rounded-full bg-primary/80"
+														style={{ width: `${row.sharePercent}%` }}
+													/>
+												</div>
+												<span className="w-8 text-right">{row.sharePercent}%</span>
+											</div>
+										</TableCell>
 										<TableCell className="text-right tabular-nums">
 											<Money microUsd={row.spendMicroUsd} />
 										</TableCell>

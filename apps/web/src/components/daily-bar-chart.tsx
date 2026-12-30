@@ -1,5 +1,16 @@
-import { lazy, Suspense } from 'react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { CheckIcon, CopyIcon } from 'lucide-react'
+import { lazy, memo, Suspense, useMemo } from 'react'
+import { Button } from '@/components/ui/button'
+import {
+	Card,
+	CardAction,
+	CardContent,
+	CardDescription,
+	CardHeader,
+	CardTitle,
+} from '@/components/ui/card'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
+import { dailySeriesToCsv, summarizeDailySeries } from '@/lib/usage-insights'
 
 export interface DailyPoint {
 	/** `YYYY-MM-DD` in the org's timezone. */
@@ -81,7 +92,7 @@ const DailyBarChartCanvas = lazy(async () => {
 })
 
 /** One bar per day. The plot is hidden from assistive tech, which reads the same days as a table. */
-export function DailyBarChart({
+export const DailyBarChart = memo(function DailyBarChart({
 	title,
 	description,
 	valueName,
@@ -94,13 +105,54 @@ export function DailyBarChart({
 	data: DailyPoint[]
 	formatTick: (value: number) => string
 }) {
+	const summary = useMemo(() => summarizeDailySeries(data), [data])
+	const { copied, copy } = useCopyFeedback()
+
 	return (
 		<Card>
 			<CardHeader>
 				<CardTitle>{title}</CardTitle>
 				<CardDescription>{description}</CardDescription>
+				{data.length > 0 ? (
+					<CardAction>
+						<Button
+							type="button"
+							variant="ghost"
+							size="xs"
+							aria-label={`Copy ${title} CSV`}
+							onClick={() =>
+								void copy(dailySeriesToCsv(data, valueName), {
+									errorMessage: 'Could not copy chart data.',
+								})
+							}
+						>
+							{copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+							{copied ? 'Copied' : 'CSV'}
+						</Button>
+					</CardAction>
+				) : null}
 			</CardHeader>
-			<CardContent>
+			<CardContent className="space-y-3">
+				{summary.peak && summary.peak.value > 0 ? (
+					<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs tabular-nums">
+						<span>
+							Peak:{' '}
+							<strong className="font-medium text-foreground">
+								{formatDay(summary.peak.date)}
+							</strong>{' '}
+							({summary.peak.label})
+						</span>
+						<span>
+							Avg/day:{' '}
+							<strong className="font-medium text-foreground">
+								{formatTick(Math.round(summary.average))}
+							</strong>
+						</span>
+						<span>
+							Active: {summary.activeDays}/{data.length}d
+						</span>
+					</div>
+				) : null}
 				<div aria-hidden="true">
 					<Suspense fallback={<div className="h-44 w-full" />}>
 						<DailyBarChartCanvas valueName={valueName} data={data} formatTick={formatTick} />
@@ -126,4 +178,4 @@ export function DailyBarChart({
 			</CardContent>
 		</Card>
 	)
-}
+})
