@@ -1,164 +1,53 @@
 // The dashboard's activity sections. Each takes plain data, so tests render them without a server.
 import type { Activity, ActivityRun } from '@hare/definition'
-import { Link } from '@tanstack/react-router'
 import {
 	CalendarClockIcon,
 	CircleAlertIcon,
 	CircleCheckIcon,
 	CircleSlashIcon,
 	type LucideIcon,
+	SearchIcon,
 	UnplugIcon,
 	WebhookIcon,
 } from 'lucide-react'
-import { memo, type ReactNode, useMemo, useSyncExternalStore } from 'react'
-import { Badge } from '@/components/ui/badge'
+import { memo, useMemo, useState } from 'react'
 import {
-	Card,
-	CardAction,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from '@/components/ui/card'
+	AgentLink,
+	Ago,
+	Elapsed,
+	Failures,
+	Quiet,
+	Row,
+	Rows,
+	Section,
+} from '@/components/activity-card-primitives'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import {
 	type ActivityStatItem,
 	type AgentListItem,
 	areAgentListsEqual,
 	buildActivityStats,
-	formatAgo,
 	formatDuration,
-	formatElapsed,
-	formatRate,
 	formatRecentRunDetail,
 	formatTriggerDetail,
 	plural,
 	TRIGGER_LABELS,
 } from '@/lib/activity'
 import { toolTitle } from '@/lib/chat-view'
-import { formatUtcDateTime } from '@/lib/local-time'
-import { getSecondTickerSnapshot, subscribeSecondTicker } from '@/lib/tool-call-summary'
-
-const getElapsedServerSnapshot = (): string | null => null
-
-/**
- * Relative timestamp backed by the shared 1s ticker via `useSyncExternalStore`.
- * Renders deterministic UTC during SSR/hydration and skips re-renders until the label changes.
- */
-const Ago = memo(function Ago({ at }: { at: number }) {
-	const utc = formatUtcDateTime(at)
-	const label = useSyncExternalStore(
-		subscribeSecondTicker,
-		() => formatAgo(at, getSecondTickerSnapshot()),
-		() => utc,
-	)
-	return (
-		<time dateTime={new Date(at).toISOString()} title={utc}>
-			{label}
-		</time>
-	)
-})
-
-/**
- * Live elapsed counter backed by the shared 1s ticker via `useSyncExternalStore`.
- * Returns null until hydrated so server and client markup match.
- */
-const Elapsed = memo(function Elapsed({ since }: { since: number }) {
-	const label = useSyncExternalStore(
-		subscribeSecondTicker,
-		() => formatElapsed(since, getSecondTickerSnapshot()),
-		getElapsedServerSnapshot,
-	)
-	if (label === null) return null
-	return <span>{label}</span>
-})
-
-function Section({
-	title,
-	description,
-	action,
-	children,
-}: {
-	title: string
-	description?: string
-	action?: ReactNode
-	children: ReactNode
-}) {
-	return (
-		<Card role="region" aria-label={title}>
-			<CardHeader>
-				<CardTitle>{title}</CardTitle>
-				{description ? <CardDescription>{description}</CardDescription> : null}
-				{action ? <CardAction>{action}</CardAction> : null}
-			</CardHeader>
-			<CardContent>{children}</CardContent>
-		</Card>
-	)
-}
-
-const Rows = ({ children }: { children: ReactNode }) => (
-	<ul className="-my-2.5 divide-y">{children}</ul>
-)
-
-/** One line of a section: what it is, a muted line under it, and a figure at the end. */
-function Row({
-	icon,
-	title,
-	detail,
-	value,
-	note,
-}: {
-	icon?: ReactNode
-	title: ReactNode
-	detail: ReactNode
-	value?: ReactNode
-	note?: ReactNode
-}) {
-	const hasValue = value !== undefined && value !== null
-	const hasNote = note !== undefined && note !== null
-	return (
-		<li className="flex items-center gap-3 py-2.5 text-sm">
-			{icon}
-			<div className="min-w-0 flex-1">
-				<div className="truncate font-medium">{title}</div>
-				<div className="truncate text-muted-foreground">{detail}</div>
-			</div>
-			{hasValue || hasNote ? (
-				<div className="shrink-0 text-right tabular-nums">
-					{hasValue ? <div>{value}</div> : null}
-					{hasNote ? <div className="text-muted-foreground">{note}</div> : null}
-				</div>
-			) : null}
-		</li>
-	)
-}
-
-const AgentLink = memo(function AgentLink({
-	agentId,
-	agentName,
-}: {
-	agentId: string
-	agentName: string
-}) {
-	return (
-		<Link to="/chat/$agentId" params={{ agentId }} className="hover:underline">
-			{agentName}
-		</Link>
-	)
-})
-
-const Quiet = ({ children }: { children: ReactNode }) => (
-	<p className="text-sm text-muted-foreground">{children}</p>
-)
-
-/** Failures as text, red only when there are some. */
-const Failures = memo(function Failures({ failed, total }: { failed: number; total: number }) {
-	return failed > 0 ? (
-		<span className="text-destructive">{formatRate(failed, total)} failed</span>
-	) : (
-		<>No failures</>
-	)
-})
+import {
+	countFailingTools,
+	countRecentRunsByStatus,
+	extractRecentRunTriggers,
+	filterAndSortHomeAgents,
+	filterRecentRuns,
+	filterToolUse,
+	type HomeAgentSort,
+	type RecentRunStatusFilter,
+	type RecentRunTriggerFilter,
+} from '@/lib/home-dashboard'
 
 const LiveRunRow = memo(function LiveRunRow({ run }: { run: ActivityRun }) {
 	return (
@@ -244,16 +133,88 @@ const RecentRunRow = memo(function RecentRunRow({ run }: { run: ActivityRun }) {
 })
 
 export const RecentRuns = memo(function RecentRuns({ runs }: { runs: ActivityRun[] }) {
+	const [status, setStatus] = useState<RecentRunStatusFilter>('all')
+	const [trigger, setTrigger] = useState<RecentRunTriggerFilter>('all')
+	const counts = useMemo(() => countRecentRunsByStatus(runs), [runs])
+	const triggers = useMemo(() => extractRecentRunTriggers(runs), [runs])
+	const filtered = useMemo(
+		() => filterRecentRuns(runs, { status, trigger }),
+		[runs, status, trigger],
+	)
+	const showFilters = counts.failed > 0 || counts.stopped > 0 || triggers.length > 1
+	const hasActiveFilter = status !== 'all' || trigger !== 'all'
+	const statusOptions: Array<readonly [RecentRunStatusFilter, string]> = [
+		['all', `All (${counts.all})`],
+		['completed', `Completed (${counts.completed})`],
+	]
+	if (counts.failed > 0) statusOptions.push(['failed', `Failed (${counts.failed})`])
+	if (counts.stopped > 0) statusOptions.push(['stopped', `Stopped (${counts.stopped})`])
+
 	return (
 		<Section title="Recent runs" description="How the latest runs ended">
 			{runs.length === 0 ? (
 				<Quiet>No finished runs yet.</Quiet>
 			) : (
-				<Rows>
-					{runs.map((run) => (
-						<RecentRunRow key={run.id} run={run} />
-					))}
-				</Rows>
+				<div className="flex flex-col gap-3">
+					{showFilters ? (
+						<div
+							className="flex flex-wrap items-center gap-1.5"
+							role="group"
+							aria-label="Filter recent runs"
+						>
+							{statusOptions.map(([value, label]) => (
+								<Button
+									key={value}
+									type="button"
+									size="xs"
+									variant={status === value ? 'secondary' : 'outline'}
+									aria-pressed={status === value}
+									onClick={() => setStatus(value)}
+								>
+									{label}
+								</Button>
+							))}
+							{triggers.length > 1
+								? triggers.map((kind) => (
+										<Button
+											key={kind}
+											type="button"
+											size="xs"
+											variant={trigger === kind ? 'secondary' : 'ghost'}
+											aria-pressed={trigger === kind}
+											onClick={() => setTrigger((prev) => (prev === kind ? 'all' : kind))}
+										>
+											{TRIGGER_LABELS[kind]}
+										</Button>
+									))
+								: null}
+						</div>
+					) : null}
+					{filtered.length === 0 ? (
+						<div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+							<span>No runs match the current filter.</span>
+							{hasActiveFilter ? (
+								<Button
+									type="button"
+									size="xs"
+									variant="outline"
+									onClick={() => {
+										setStatus('all')
+										setTrigger('all')
+									}}
+								>
+									Clear filters
+								</Button>
+							) : null}
+						</div>
+					) : (
+						<Rows>
+							{filtered.map((run) => (
+								<RecentRunRow key={run.id} run={run} />
+							))}
+						</Rows>
+					)}
+				</div>
 			)}
 		</Section>
 	)
@@ -302,13 +263,37 @@ const ToolUseRow = memo(function ToolUseRow({ tool }: { tool: Activity['tools'][
 })
 
 export const ToolUse = memo(function ToolUse({ tools }: { tools: Activity['tools'] }) {
+	const [failuresOnly, setFailuresOnly] = useState(false)
+	const failingCount = useMemo(() => countFailingTools(tools), [tools])
+	const activeFailuresOnly = failuresOnly && failingCount > 0
+	const visibleTools = useMemo(
+		() => filterToolUse(tools, activeFailuresOnly),
+		[tools, activeFailuresOnly],
+	)
+
 	return (
-		<Section title="Tools and MCP" description="Most used, with failure rates">
-			{tools.length === 0 ? (
+		<Section
+			title="Tools and MCP"
+			description="Most used, with failure rates"
+			action={
+				failingCount > 0 ? (
+					<Button
+						type="button"
+						size="xs"
+						variant={activeFailuresOnly ? 'destructive' : 'outline'}
+						aria-pressed={activeFailuresOnly}
+						onClick={() => setFailuresOnly((prev) => !prev)}
+					>
+						Failures ({failingCount})
+					</Button>
+				) : null
+			}
+		>
+			{visibleTools.length === 0 ? (
 				<Quiet>No tool calls in this period.</Quiet>
 			) : (
 				<Rows>
-					{tools.map((tool) => (
+					{visibleTools.map((tool) => (
 						<ToolUseRow key={`${tool.server ?? ''}/${tool.tool}`} tool={tool} />
 					))}
 				</Rows>
@@ -382,19 +367,66 @@ function areAgentListPropsEqual(
 
 /** The org's agents, as a list that reads the same on a phone and a desktop. */
 export const AgentList = memo(function AgentList({ agents }: { agents: readonly AgentListItem[] }) {
+	const [query, setQuery] = useState('')
+	const [sort, setSort] = useState<HomeAgentSort>('recent')
+	const showControls = agents.length >= 6
+	const visibleAgents = useMemo(
+		() => (showControls ? filterAndSortHomeAgents(agents, { query, sort }) : agents),
+		[agents, query, showControls, sort],
+	)
+
 	return (
-		<Section title="Agents" description="Open an agent to chat">
-			<Rows>
-				{agents.map((agent) => (
-					<AgentListRow
-						key={agent.id}
-						id={agent.id}
-						name={agent.name}
-						modelLabel={agent.modelLabel}
-						lastActivityMs={agent.lastActivityMs}
+		<Section
+			title="Agents"
+			description="Open an agent to chat"
+			action={
+				showControls ? (
+					<Button
+						type="button"
+						size="xs"
+						variant="outline"
+						onClick={() => setSort((prev) => (prev === 'recent' ? 'name' : 'recent'))}
+					>
+						{sort === 'recent' ? 'Sort: Recent' : 'Sort: A–Z'}
+					</Button>
+				) : null
+			}
+		>
+			{showControls ? (
+				<div className="mb-3 relative">
+					<SearchIcon
+						aria-hidden="true"
+						className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
 					/>
-				))}
-			</Rows>
+					<Input
+						value={query}
+						onChange={(e) => setQuery(e.target.value)}
+						placeholder="Filter agents by name or model…"
+						aria-label="Filter agents"
+						className="h-8 pl-8 text-sm"
+					/>
+				</div>
+			) : null}
+			{visibleAgents.length === 0 ? (
+				<div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+					<span>No agents match &ldquo;{query.trim()}&rdquo;.</span>
+					<Button type="button" size="xs" variant="outline" onClick={() => setQuery('')}>
+						Clear filter
+					</Button>
+				</div>
+			) : (
+				<Rows>
+					{visibleAgents.map((agent) => (
+						<AgentListRow
+							key={agent.id}
+							id={agent.id}
+							name={agent.name}
+							modelLabel={agent.modelLabel}
+							lastActivityMs={agent.lastActivityMs}
+						/>
+					))}
+				</Rows>
+			)}
 		</Section>
 	)
 }, areAgentListPropsEqual)

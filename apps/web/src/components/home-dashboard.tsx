@@ -3,7 +3,7 @@ import { formatMicroUsd } from '@hare/kit/browser'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ActivityIcon, ChevronRightIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
 	ActivityStats,
 	AgentList,
@@ -32,6 +32,7 @@ import {
 } from '@/lib/activity'
 import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
 import { useActivityRunsWithAgents, useAgentsLive } from '@/lib/db'
+import { buildHomeAgentSummaries } from '@/lib/home-dashboard'
 import { dailySpendQuery, usageSummaryQuery } from '@/lib/usage'
 
 export function HomeDashboard({ orgId }: { orgId: string }) {
@@ -41,42 +42,36 @@ export function HomeDashboard({ orgId }: { orgId: string }) {
 	const options = useQuery(newAgentOptionsQuery(orgId))
 	const daily = useQuery(dailySpendQuery(orgId))
 	const activity = useQuery(activityQuery(orgId, 7))
-	const agentList = liveAgents.data ?? agents.data?.agents ?? []
 	const canCreate = agents.data ? AGENT_ADMIN_ROLES.includes(agents.data.role) : false
 
-	const modelLabel = (id: string | null) =>
-		(id && options.data?.models.find((m) => m.id === id)?.label) ?? id ?? 'No model'
-
-	/** The later of the agent's last charge and its last run; a run on the org's own keys has no charge. */
-	const lastActivity = (id: string) => {
-		const latestRun = (liveActivityRuns.data ?? []).reduce(
-			(max, run) => (run.agentId === id && run.startedAt > max ? run.startedAt : max),
-			0,
-		)
-		return (
-			Math.max(
-				daily.data?.lastActivityByAgent[id] ?? 0,
-				activity.data?.topAgents.find((agent) => agent.agentId === id)?.lastRunAt ?? 0,
-				latestRun,
-			) || null
-		)
-	}
+	const agentItems = useMemo(() => {
+		const agentList = liveAgents.data ?? agents.data?.agents ?? []
+		return buildHomeAgentSummaries({
+			agents: agentList,
+			models: options.data?.models,
+			lastActivityByAgent: daily.data?.lastActivityByAgent,
+			topAgents: activity.data?.topAgents,
+			liveRuns: liveActivityRuns.data,
+		})
+	}, [
+		liveAgents.data,
+		agents.data?.agents,
+		options.data?.models,
+		daily.data?.lastActivityByAgent,
+		activity.data?.topAgents,
+		liveActivityRuns.data,
+	])
 
 	return (
 		<>
 			<SiteHeader title="Home">
-				{canCreate && agentList.length > 0 ? <NewAgentDialog orgId={orgId} /> : null}
+				{canCreate && agentItems.length > 0 ? <NewAgentDialog orgId={orgId} /> : null}
 			</SiteHeader>
 			<div className="@container/main flex flex-1 flex-col gap-4 p-4 lg:gap-6 lg:p-6">
 				<DashboardMainSection
 					orgId={orgId}
 					agentsQueryResult={agents}
-					agentItems={agentList.map((agent) => ({
-						id: agent.id,
-						name: agent.name,
-						modelLabel: modelLabel(agent.modelId),
-						lastActivityMs: lastActivity(agent.id),
-					}))}
+					agentItems={agentItems}
 					canCreate={canCreate}
 				/>
 				<SpendSummary orgId={orgId} />
@@ -127,6 +122,16 @@ function ActivityOverview({ orgId }: { orgId: string }) {
 		placeholderData: keepPreviousData,
 	})
 	const { data, error } = activity
+	const tokenChartData = useMemo(
+		() =>
+			(data?.daily ?? []).map((day) => ({
+				date: day.date,
+				value: day.tokens,
+				label: plural(day.tokens, 'token'),
+				note: plural(day.runs, 'run'),
+			})),
+		[data?.daily],
+	)
 
 	if (!data) {
 		if (!error) return <Skeleton className="h-64 w-full" />
@@ -185,12 +190,7 @@ function ActivityOverview({ orgId }: { orgId: string }) {
 					title="Token activity"
 					description={`${formatCount(data.totals.inputTokens)} in · ${formatCount(data.totals.outputTokens)} out (${data.timeZone} days)`}
 					valueName="Tokens"
-					data={data.daily.map((day) => ({
-						date: day.date,
-						value: day.tokens,
-						label: plural(day.tokens, 'token'),
-						note: plural(day.runs, 'run'),
-					}))}
+					data={tokenChartData}
 					formatTick={formatCount}
 				/>
 			</div>

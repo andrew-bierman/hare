@@ -1,0 +1,141 @@
+// Shared memoized row, timestamp, and card-section primitives for Home dashboard activity cards.
+import { Link } from '@tanstack/react-router'
+import { memo, type ReactNode, useSyncExternalStore } from 'react'
+import {
+	Card,
+	CardAction,
+	CardContent,
+	CardDescription,
+	CardHeader,
+	CardTitle,
+} from '@/components/ui/card'
+import { formatAgo, formatElapsed, formatRate } from '@/lib/activity'
+import { formatUtcDateTime } from '@/lib/local-time'
+import { getSecondTickerSnapshot, subscribeSecondTicker } from '@/lib/tool-call-summary'
+
+const getElapsedServerSnapshot = (): string | null => null
+
+/**
+ * Relative timestamp backed by the shared 1s ticker via `useSyncExternalStore`.
+ * Renders deterministic UTC during SSR/hydration and skips re-renders until the label changes.
+ */
+export const Ago = memo(function Ago({ at }: { at: number }) {
+	const utc = formatUtcDateTime(at)
+	const label = useSyncExternalStore(
+		subscribeSecondTicker,
+		() => formatAgo(at, getSecondTickerSnapshot()),
+		() => utc,
+	)
+	return (
+		<time dateTime={new Date(at).toISOString()} title={utc}>
+			{label}
+		</time>
+	)
+})
+
+/**
+ * Live elapsed counter backed by the shared 1s ticker via `useSyncExternalStore`.
+ * Returns null until hydrated so server and client markup match.
+ */
+export const Elapsed = memo(function Elapsed({ since }: { since: number }) {
+	const label = useSyncExternalStore(
+		subscribeSecondTicker,
+		() => formatElapsed(since, getSecondTickerSnapshot()),
+		getElapsedServerSnapshot,
+	)
+	if (label === null) return null
+	return <span>{label}</span>
+})
+
+export function Section({
+	title,
+	description,
+	action,
+	children,
+}: {
+	title: string
+	description?: string
+	action?: ReactNode
+	children: ReactNode
+}) {
+	return (
+		<Card role="region" aria-label={title}>
+			<CardHeader>
+				<CardTitle>{title}</CardTitle>
+				{description ? <CardDescription>{description}</CardDescription> : null}
+				{action ? <CardAction>{action}</CardAction> : null}
+			</CardHeader>
+			<CardContent>{children}</CardContent>
+		</Card>
+	)
+}
+
+export const Rows = ({ children }: { children: ReactNode }) => (
+	<ul className="-my-2.5 divide-y">{children}</ul>
+)
+
+/** One line of a section: what it is, a muted line under it, and a figure at the end. */
+export function Row({
+	icon,
+	title,
+	detail,
+	value,
+	note,
+}: {
+	icon?: ReactNode
+	title: ReactNode
+	detail: ReactNode
+	value?: ReactNode
+	note?: ReactNode
+}) {
+	const hasValue = value !== undefined && value !== null
+	const hasNote = note !== undefined && note !== null
+	return (
+		<li className="flex items-center gap-3 py-2.5 text-sm">
+			{icon}
+			<div className="min-w-0 flex-1">
+				<div className="truncate font-medium">{title}</div>
+				<div className="truncate text-muted-foreground">{detail}</div>
+			</div>
+			{hasValue || hasNote ? (
+				<div className="shrink-0 text-right tabular-nums">
+					{hasValue ? <div>{value}</div> : null}
+					{hasNote ? <div className="text-muted-foreground">{note}</div> : null}
+				</div>
+			) : null}
+		</li>
+	)
+}
+
+export const AgentLink = memo(function AgentLink({
+	agentId,
+	agentName,
+}: {
+	agentId: string
+	agentName: string
+}) {
+	return (
+		<Link to="/chat/$agentId" params={{ agentId }} className="hover:underline">
+			{agentName}
+		</Link>
+	)
+})
+
+export const Quiet = ({ children }: { children: ReactNode }) => (
+	<p className="text-sm text-muted-foreground">{children}</p>
+)
+
+/** Failures as text, red only when there are some. */
+export const Failures = memo(function Failures({
+	failed,
+	total,
+}: {
+	failed: number
+	total: number
+}) {
+	return failed > 0 ? (
+		<span className="text-destructive">{formatRate(failed, total)} failed</span>
+	) : (
+		<>No failures</>
+	)
+})
