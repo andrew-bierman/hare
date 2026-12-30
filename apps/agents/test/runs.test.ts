@@ -1,9 +1,13 @@
 import { env, exports } from 'cloudflare:workers'
 import { addOrgProviderKey, createDb, revokeOrgProviderKey } from '@hare/data'
 import { connectInstanceName } from '@hare/data/connect'
+import { getAgentByName } from 'agents'
 import { describe, expect, it } from 'vitest'
+import { agentRunInstanceName } from '../src/runs'
 import {
 	ask,
+	call,
+	connect,
 	chargesOf,
 	connectToken,
 	definition,
@@ -79,6 +83,24 @@ describe('a member thread over HTTP', () => {
 })
 
 describe('HareAgents.runAgent Workers RPC', () => {
+	it("gives an isolated run a read-only snapshot of the member's main-thread memory", async () => {
+		const agentId = await seedAgent()
+		const { ws } = await connect(agentId)
+		await call<string>(ws, 'setMemory', ['Always answer in metric units'])
+		ws.close()
+
+		const main = await getAgentByName(env.HareChat, connectInstanceName(agentId, 'user-1'))
+		expect(await main.readContextBlock('memory')).toBe('Always answer in metric units')
+		expect(await main.readContextBlock('role')).toBeNull()
+
+		const isolated = await getAgentByName(
+			env.HareChat,
+			await agentRunInstanceName({ agentId, userId: 'user-1', idempotencyKey: 'memory-run' }),
+		)
+		expect(await isolated.getMemory()).toBe('Always answer in metric units')
+		expect(await isolated.readContextBlock('memory')).toBeNull()
+	})
+
 	it('runs an isolated turn end-to-end through HareChat.runAgentTurn and records api origin', async () => {
 		const agentId = await seedAgent()
 

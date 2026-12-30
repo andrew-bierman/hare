@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
 	checkReminderLimit,
 	minCronMinuteGap,
+	nextCronOccurrence,
 	REMINDER_MAX_COUNT,
 	REMINDER_MIN_INTERVAL_SECONDS,
 	reminderPrompt,
@@ -113,5 +114,66 @@ describe('reminders', () => {
 		expect(reminderPrompt({ description: 'Check deploys', recurring: true })).toContain(
 			'(recurring)',
 		)
+	})
+
+	it('computes next cron occurrences in an IANA timezone across DST changes', () => {
+		// America/New_York springs forward on 8 March 2026 (EST -05:00 -> EDT -04:00)
+		expect(
+			nextCronOccurrence({
+				cron: '0 8 * * 1-5',
+				timeZone: 'America/New_York',
+				after: new Date('2026-03-05T20:00:00Z'),
+			}).toISOString(),
+		).toBe('2026-03-06T13:00:00.000Z')
+		expect(
+			nextCronOccurrence({
+				cron: '0 8 * * 1-5',
+				timeZone: 'America/New_York',
+				after: new Date('2026-03-06T20:00:00Z'),
+			}).toISOString(),
+		).toBe('2026-03-09T12:00:00.000Z')
+
+		// UTC stays at 08:00Z
+		expect(
+			nextCronOccurrence({
+				cron: '0 8 * * 1-5',
+				timeZone: 'UTC',
+				after: new Date('2026-03-06T20:00:00Z'),
+			}).toISOString(),
+		).toBe('2026-03-09T08:00:00.000Z')
+
+		// Europe/London falls back on 25 October 2026 (BST +01:00 -> GMT +00:00)
+		expect(
+			nextCronOccurrence({
+				cron: '0 8 * * *',
+				timeZone: 'Europe/London',
+				after: new Date('2026-10-23T20:00:00Z'),
+			}).toISOString(),
+		).toBe('2026-10-24T07:00:00.000Z')
+		expect(
+			nextCronOccurrence({
+				cron: '0 8 * * *',
+				timeZone: 'Europe/London',
+				after: new Date('2026-10-24T20:00:00Z'),
+			}).toISOString(),
+		).toBe('2026-10-25T08:00:00.000Z')
+
+		// Normalises whitespace
+		expect(
+			nextCronOccurrence({
+				cron: '  0   8 * *  1-5 ',
+				timeZone: 'UTC',
+				after: new Date('2026-03-05T20:00:00Z'),
+			}).toISOString(),
+		).toBe('2026-03-06T08:00:00.000Z')
+
+		// Invalid cron throws
+		expect(() =>
+			nextCronOccurrence({
+				cron: 'not a cron',
+				timeZone: 'UTC',
+				after: new Date('2026-03-05T20:00:00Z'),
+			}),
+		).toThrow('Not a cron expression: not a cron')
 	})
 })
