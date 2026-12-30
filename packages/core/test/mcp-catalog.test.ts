@@ -367,10 +367,10 @@ describe('listMcpCatalogOp', () => {
 		expect(r1.entries.some((e) => e.id === 'ai.example/shared-tool')).toBe(true)
 		expect(r2.entries.some((e) => e.id === 'ai.example/shared-tool')).toBe(true)
 
-		// Cache hit avoids a second upstream fetch.
+		// Cache hit avoids a second upstream fetch, even when limit varies within the same upstreamLimit bucket (e.g. 10 vs 15 -> upstreamLimit=50).
 		const r3 = await invoke(listMcpCatalogOp, { db: {} as never }, TEST_PRINCIPAL, {
 			q: 'shared-tool',
-			limit: 10,
+			limit: 15,
 		})
 		expect(calls).toBe(1)
 		expect(r3.entries.some((e) => e.id === 'ai.example/shared-tool')).toBe(true)

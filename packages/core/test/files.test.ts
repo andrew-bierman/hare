@@ -301,5 +301,17 @@ describe('chat file attachment routes (/api/v1/orgs/:orgId/agents/:agentId/files
 			expect(queries.some((sql) => sql.includes('agent_versions'))).toBe(false)
 			expect(queries.some((sql) => sql.includes('org_billing'))).toBe(false)
 		}
+
+		// When file storage is unconfigured, file routes fail fast before querying agents/org_billing.
+		const unconfiguredApi = createApi({
+			db: createDb(wrappedD1),
+			principal: () => Promise.resolve(fx.principal),
+		})
+		queries.length = 0
+		const unconfiguredList = await unconfiguredApi.handle(
+			new Request(`${BASE}/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/files`),
+		)
+		expect(unconfiguredList.status).toBe(400)
+		expect(queries.some((sql) => sql.includes('"agents"'))).toBe(false)
 	})
 })

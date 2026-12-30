@@ -104,11 +104,20 @@ function fileStore(ctx: OperationContext) {
 	return ctx.files
 }
 
+let cachedOriginRaw: string | null = null
+let cachedOriginResolved: string | null = null
+
 function resolveOrigin(ctx: OperationContext, explicitOrigin?: string): string {
 	const candidate = explicitOrigin?.trim() || ctx.webhookBaseUrl?.trim()
 	if (candidate) {
+		if (candidate === cachedOriginRaw && cachedOriginResolved !== null) {
+			return cachedOriginResolved
+		}
 		try {
-			return new URL(candidate).origin
+			const parsedOrigin = new URL(candidate).origin
+			cachedOriginRaw = candidate
+			cachedOriginResolved = parsedOrigin
+			return parsedOrigin
 		} catch {
 			// Fall back to default origin below.
 		}
@@ -126,6 +135,8 @@ export async function uploadAgentFileBytes(options: {
 	origin?: string
 }): Promise<AgentFileMeta> {
 	const { ctx, agentId, filename, declaredMediaType, bytes, origin } = options
+	if (!ctx.org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+	const store = fileStore(ctx)
 	const { owner } = await loadFileAgent(ctx, agentId, { writable: true })
 	const mediaType = resolveAttachmentMediaType({ filename, declaredMediaType })
 	if (!mediaType) {
@@ -140,7 +151,7 @@ export async function uploadAgentFileBytes(options: {
 	}
 	const safeFilename = sanitizeAttachmentFilename(filename, mediaType)
 	const resolvedOrigin = resolveOrigin(ctx, origin)
-	const stored = await fileStore(ctx).upload({
+	const stored = await store.upload({
 		...owner,
 		filename: safeFilename,
 		mediaType,
@@ -168,8 +179,9 @@ export async function downloadAgentFileBytes(options: {
 	if (!isValidAttachmentId(fileId)) {
 		throw new OperationError('NOT_FOUND', 'File not found.')
 	}
+	const store = fileStore(ctx)
 	const { owner } = await loadFileAgent(ctx, agentId, { writable: false })
-	const found = await fileStore(ctx).download({ ...owner, fileId })
+	const found = await store.download({ ...owner, fileId })
 	if (!found) {
 		throw new OperationError('NOT_FOUND', 'File not found.')
 	}
@@ -185,6 +197,7 @@ export const uploadAgentFileOp = defineOperation({
 	input: UploadAgentFileInput,
 	output: UploadAgentFileOutput,
 	run: async (ctx, input) => {
+		fileStore(ctx)
 		let bytes: Uint8Array
 		try {
 			bytes = base64ToBytes(input.contentBase64, MAX_ATTACHMENT_BYTES)
@@ -213,9 +226,10 @@ export const listAgentFilesOp = defineOperation({
 	input: ListAgentFilesInput,
 	output: ListAgentFilesOutput,
 	run: async (ctx, input) => {
+		const store = fileStore(ctx)
 		const { owner } = await loadFileAgent(ctx, input.agentId, { writable: false })
 		const origin = resolveOrigin(ctx)
-		const files = await fileStore(ctx).list({ ...owner, origin })
+		const files = await store.list({ ...owner, origin })
 		return {
 			files: files.map((file) => ({
 				...file,
@@ -242,7 +256,8 @@ export const deleteAgentFileOp = defineOperation({
 		if (!isValidAttachmentId(input.fileId)) {
 			throw new OperationError('NOT_FOUND', 'File not found.')
 		}
+		const store = fileStore(ctx)
 		const { owner } = await loadFileAgent(ctx, input.agentId, { writable: false })
-		return fileStore(ctx).delete({ ...owner, fileId: input.fileId })
+		return store.delete({ ...owner, fileId: input.fileId })
 	},
 })

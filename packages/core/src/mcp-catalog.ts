@@ -1,6 +1,6 @@
 // Free, zero-subscription MCP Catalog backed by the Official MCP Registry plus a curated
 // fallback list of first-party and public remote MCP servers that Hare can connect to directly.
-import { mcpUrlProblem } from '@hare/definition'
+import { mcpUrlProblem, normalizeMcpHost } from '@hare/definition'
 import * as z from 'zod'
 import { CURATED_MCP_CATALOG } from './mcp-catalog-curated'
 import { defineOperation } from './operation'
@@ -25,6 +25,9 @@ const EXCLUDED_INTERMEDIARY_HOSTS = [
 ] as const
 
 const HTTP_HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+const NON_ALNUM_SPLIT_RE = /[^a-z0-9]+/
+const LEADING_ALPHA_RE = /^[a-z]/
+const HTTP_OR_HTTPS_RE = /^https?:\/\//
 
 export const McpCatalogHeaderHintSchema = z.object({
 	name: z.string(),
@@ -72,13 +75,10 @@ function trimTrailingHyphens(value: string): string {
 
 /** Converts a registry server identifier (e.g. `ac.colleague/meeting-polls`) into a valid Hare MCP name. */
 export function suggestMcpServerName(rawId: string): string {
-	const tail = rawId.includes('/') ? (rawId.split('/').pop() ?? rawId) : rawId
-	let slug = tail
-		.toLowerCase()
-		.split(/[^a-z0-9]+/)
-		.filter(Boolean)
-		.join('-')
-	if (!slug || !/^[a-z]/.test(slug)) {
+	const slash = rawId.lastIndexOf('/')
+	const tail = slash === -1 ? rawId : rawId.slice(slash + 1)
+	let slug = tail.toLowerCase().split(NON_ALNUM_SPLIT_RE).filter(Boolean).join('-')
+	if (!slug || !LEADING_ALPHA_RE.test(slug)) {
 		slug = trimTrailingHyphens(`mcp-${slug}`)
 	}
 	return trimTrailingHyphens(slug.slice(0, 32)) || 'mcp-server'
@@ -111,15 +111,31 @@ export function extractHeaderHints(rawHeaders: unknown): McpCatalogHeaderHint[] 
 	return hints
 }
 
-function isExcludedIntermediary(url: string): boolean {
-	try {
-		const host = new URL(url).hostname.toLowerCase()
-		return EXCLUDED_INTERMEDIARY_HOSTS.some(
-			(domain) => host === domain || host.endsWith(`.${domain}`),
-		)
-	} catch {
-		return true
+/** Extracts the lowercased hostname from an already-validated `https://` URL without a second `new URL()`. */
+function extractHttpsHostname(url: string): string {
+	const start = url.indexOf('://')
+	if (start === -1) return ''
+	const hostStart = start + 3
+	let hostEnd = url.length
+	for (let i = hostStart; i < url.length; i++) {
+		const code = url.charCodeAt(i)
+		// '/', ':', '?', '#'
+		if (code === 47 || code === 58 || code === 63 || code === 35) {
+			hostEnd = i
+			break
+		}
 	}
+	if (hostEnd > hostStart && url.charCodeAt(hostEnd - 1) === 46) {
+		hostEnd -= 1
+	}
+	return url.slice(hostStart, hostEnd).toLowerCase()
+}
+
+function isExcludedIntermediaryHost(host: string): boolean {
+	if (!host) return true
+	return EXCLUDED_INTERMEDIARY_HOSTS.some(
+		(domain) => host === domain || host.endsWith(`.${domain}`),
+	)
 }
 
 interface RegistryRemote {
@@ -130,24 +146,34 @@ interface RegistryRemote {
 
 function pickBestRemote(rawRemotes: unknown, hareHosts: readonly string[]): RegistryRemote | null {
 	if (!Array.isArray(rawRemotes)) return null
-	const valid: RegistryRemote[] = []
+	let fallbackSseUrl: string | null = null
+	let fallbackSseHeaders: unknown = undefined
 	for (const remote of rawRemotes) {
 		if (!remote || typeof remote !== 'object' || Array.isArray(remote)) continue
 		const rec = remote as Record<string, unknown>
 		const type = rec.type
 		if (type !== 'streamable-http' && type !== 'sse') continue
+		if (type === 'sse' && fallbackSseUrl !== null) continue
 		const url = typeof rec.url === 'string' ? rec.url.trim() : ''
 		if (!url) continue
 		if (mcpUrlProblem(url, { hareHosts }) !== null) continue
-		if (isExcludedIntermediary(url)) continue
-		valid.push({
-			type,
-			url,
-			headers: extractHeaderHints(rec.headers),
-		})
+		if (isExcludedIntermediaryHost(extractHttpsHostname(url))) continue
+		if (type === 'streamable-http') {
+			return {
+				type: 'streamable-http',
+				url,
+				headers: extractHeaderHints(rec.headers),
+			}
+		}
+		fallbackSseUrl = url
+		fallbackSseHeaders = rec.headers
 	}
-	if (valid.length === 0) return null
-	return valid.find((r) => r.type === 'streamable-http') ?? valid[0]
+	if (fallbackSseUrl === null) return null
+	return {
+		type: 'sse',
+		url: fallbackSseUrl,
+		headers: extractHeaderHints(fallbackSseHeaders),
+	}
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -175,16 +201,16 @@ export function normalizeRegistryServer(
 		typeof server.title === 'string' && server.title.trim()
 			? server.title.trim()
 			: id.includes('/')
-				? (id.split('/').pop() ?? id)
+				? id.slice(id.lastIndexOf('/') + 1) || id
 				: id
 	const description = typeof server.description === 'string' ? server.description.trim() : ''
 	const websiteUrl =
-		typeof server.websiteUrl === 'string' && /^https?:\/\//.test(server.websiteUrl)
+		typeof server.websiteUrl === 'string' && HTTP_OR_HTTPS_RE.test(server.websiteUrl)
 			? server.websiteUrl.trim()
 			: null
 	const repo = isRecord(server.repository) ? server.repository : null
 	const repositoryUrl =
-		repo && typeof repo.url === 'string' && /^https?:\/\//.test(repo.url) ? repo.url.trim() : null
+		repo && typeof repo.url === 'string' && HTTP_OR_HTTPS_RE.test(repo.url) ? repo.url.trim() : null
 
 	return {
 		entry: {
@@ -203,13 +229,25 @@ export function normalizeRegistryServer(
 	}
 }
 
-let curatedHaystacks: string[] | null = null
+interface CuratedCatalogIndexEntry {
+	readonly entry: McpCatalogEntry
+	readonly haystack: string
+	readonly hostname: string
+	readonly lowerCategory: string | undefined
+	readonly urlKey: string
+}
 
-function getCuratedHaystacks(): string[] {
-	curatedHaystacks ??= CURATED_MCP_CATALOG.map((entry) =>
-		`${entry.id} ${entry.name} ${entry.title} ${entry.description}`.toLowerCase(),
-	)
-	return curatedHaystacks
+let curatedCatalogIndex: readonly CuratedCatalogIndexEntry[] | null = null
+
+function getCuratedCatalogIndex(): readonly CuratedCatalogIndexEntry[] {
+	curatedCatalogIndex ??= CURATED_MCP_CATALOG.map((entry) => ({
+		entry,
+		haystack: `${entry.id} ${entry.name} ${entry.title} ${entry.description}`.toLowerCase(),
+		hostname: extractHttpsHostname(entry.url),
+		lowerCategory: entry.category?.toLowerCase(),
+		urlKey: normalizeUrlKey(entry.url),
+	}))
+	return curatedCatalogIndex
 }
 
 export function filterCatalogEntries(
@@ -219,10 +257,11 @@ export function filterCatalogEntries(
 	const trimmed = query?.trim().toLowerCase()
 	if (!trimmed) return [...entries]
 	if (entries === CURATED_MCP_CATALOG) {
-		const haystacks = getCuratedHaystacks()
+		const index = getCuratedCatalogIndex()
 		const matches: McpCatalogEntry[] = []
-		for (let i = 0; i < entries.length; i++) {
-			if (haystacks[i]!.includes(trimmed)) matches.push(entries[i]!)
+		for (let i = 0; i < index.length; i++) {
+			const item = index[i]!
+			if (item.haystack.includes(trimmed)) matches.push(item.entry)
 		}
 		return matches
 	}
@@ -253,27 +292,35 @@ function readCache(key: string, now: number): McpCatalogEntry[] | null {
 		catalogCache.delete(key)
 		return null
 	}
+	// Promote hit to most-recently-used position.
+	catalogCache.delete(key)
+	catalogCache.set(key, hit)
 	return hit.entries
 }
 
 function writeCache(key: string, entries: McpCatalogEntry[], now: number): void {
-	if (catalogCache.size >= CATALOG_CACHE_MAX_ENTRIES) {
+	if (catalogCache.has(key)) {
+		catalogCache.delete(key)
+	} else if (catalogCache.size >= CATALOG_CACHE_MAX_ENTRIES) {
 		const oldestKey = catalogCache.keys().next().value
 		if (oldestKey !== undefined) catalogCache.delete(oldestKey)
 	}
 	catalogCache.set(key, { expiresAt: now + CATALOG_CACHE_TTL_MS, entries })
 }
 
+function computeUpstreamLimit(limit: number): number {
+	return Math.min(100, Math.max(limit * 3, 50))
+}
+
 async function fetchRegistryServers(options: {
 	query?: string
-	limit: number
+	upstreamLimit: number
 	hareHosts: readonly string[]
 	fetchImpl: typeof fetch
 }): Promise<McpCatalogEntry[]> {
 	const url = new URL(MCP_REGISTRY_BASE_URL)
 	// Over-fetch because many registry servers are stdio/package-only or older versions.
-	const upstreamLimit = Math.min(100, Math.max(options.limit * 3, 50))
-	url.searchParams.set('limit', String(upstreamLimit))
+	url.searchParams.set('limit', String(options.upstreamLimit))
 	if (options.query) {
 		url.searchParams.set('search', options.query)
 	}
@@ -299,7 +346,7 @@ async function fetchRegistryServers(options: {
 				byId.set(normalized.entry.id, normalized)
 			}
 		}
-		return Array.from(byId.values()).map((item) => item.entry)
+		return Array.from(byId.values(), (item) => item.entry)
 	} finally {
 		clearTimeout(timer)
 	}
@@ -321,18 +368,33 @@ export const listMcpCatalogOp = defineOperation({
 	output: ListMcpCatalogOutput,
 	run: async (ctx, input) => {
 		const query = input.q?.trim() || undefined
+		const lowerQuery = query?.toLowerCase()
 		const category = input.category?.trim().toLowerCase() || undefined
 		const limit = input.limit ?? DEFAULT_LIMIT
 		const hareHosts = ctx.hareHosts ?? []
-		const curatedMatches = filterCatalogEntries(CURATED_MCP_CATALOG, query).filter(
-			(entry) =>
-				mcpUrlProblem(entry.url, { hareHosts }) === null &&
-				(!category || entry.category?.toLowerCase() === category),
-		)
+		const ownedHosts = hareHosts.length > 0 ? hareHosts.map(normalizeMcpHost).filter(Boolean) : null
+
+		const merged: McpCatalogEntry[] = []
+		const seenUrls = new Set<string>()
+		const seenIds = new Set<string>()
+		for (const item of getCuratedCatalogIndex()) {
+			if (lowerQuery && !item.haystack.includes(lowerQuery)) continue
+			if (category && item.lowerCategory !== category) continue
+			if (
+				ownedHosts &&
+				ownedHosts.some((owned) => item.hostname === owned || item.hostname.endsWith(`.${owned}`))
+			) {
+				continue
+			}
+			merged.push(item.entry)
+			seenUrls.add(item.urlKey)
+			seenIds.add(item.entry.id)
+		}
 
 		const now = ctx.now?.() ?? Date.now()
 		const customFetch = ctx.fetch as typeof fetch | undefined
-		const cacheKey = `${query ?? ''}:${limit}:${hareHosts.join(',')}`
+		const upstreamLimit = computeUpstreamLimit(limit)
+		const cacheKey = `${query ?? ''}:${upstreamLimit}:${ownedHosts ? ownedHosts.join(',') : ''}`
 		let registryEntries: McpCatalogEntry[] | null = customFetch ? null : readCache(cacheKey, now)
 		let degraded = false
 
@@ -341,7 +403,7 @@ export const listMcpCatalogOp = defineOperation({
 				if (customFetch) {
 					registryEntries = await fetchRegistryServers({
 						query,
-						limit,
+						upstreamLimit,
 						hareHosts,
 						fetchImpl: customFetch,
 					})
@@ -350,7 +412,7 @@ export const listMcpCatalogOp = defineOperation({
 					if (!pending) {
 						const request = fetchRegistryServers({
 							query,
-							limit,
+							upstreamLimit,
 							hareHosts,
 							fetchImpl: fetch,
 						}).then((fetched) => {
@@ -373,9 +435,6 @@ export const listMcpCatalogOp = defineOperation({
 		}
 
 		// Merge curated first, then registry entries deduplicated by normalized URL and id.
-		const seenUrls = new Set(curatedMatches.map((e) => normalizeUrlKey(e.url)))
-		const seenIds = new Set(curatedMatches.map((e) => e.id))
-		const merged: McpCatalogEntry[] = [...curatedMatches]
 		for (const entry of registryEntries) {
 			if (merged.length >= limit) break
 			const urlKey = normalizeUrlKey(entry.url)
@@ -386,7 +445,7 @@ export const listMcpCatalogOp = defineOperation({
 		}
 
 		return {
-			entries: merged.slice(0, limit),
+			entries: merged.length > limit ? merged.slice(0, limit) : merged,
 			degraded,
 		}
 	},
