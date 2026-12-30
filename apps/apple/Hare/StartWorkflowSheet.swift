@@ -55,17 +55,24 @@ struct StartWorkflowSheet: View {
 			#endif
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Cancel", systemImage: "xmark") { dismiss() }
-						.labelStyle(.iconOnly)
-						.accessibilityLabel("Cancel")
+					HareDismissButton("Cancel") { dismiss() }
 						.disabled(isStarting)
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button("Start", systemImage: "play.fill") { Task { await start() } }
-						.disabled(!canStart)
+					if isStarting {
+						ProgressView()
+							.controlSize(.small)
+							.accessibilityLabel("Starting Workflow")
+					} else {
+						Button("Start", systemImage: "play.fill") { Task { await start() } }
+							.disabled(!canStart)
+					}
 				}
 			}
-			.hareSensoryFeedback(.error, trigger: error)
+			.interactiveDismissDisabled(isStarting)
+			.sensoryFeedback(.error, trigger: error) { _, err in
+				err != nil
+			}
 			.onAppear {
 				if selectedWorkflow.isEmpty {
 					selectedWorkflow = workflows.first?.name ?? ""

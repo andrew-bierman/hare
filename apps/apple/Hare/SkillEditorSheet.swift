@@ -112,15 +112,19 @@ struct SkillEditorSheet: View {
 			#endif
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button(canEdit ? "Cancel" : "Done", systemImage: "xmark") { dismiss() }
-						.labelStyle(.iconOnly)
-						.accessibilityLabel(canEdit ? "Cancel" : "Done")
+					HareDismissButton(canEdit ? "Cancel" : "Done") { dismiss() }
 						.disabled(isSaving)
 				}
 				if canEdit {
 					ToolbarItem(placement: .confirmationAction) {
-						Button("Save") { Task { await save() } }
-							.disabled(!canSave)
+						if isSaving {
+							ProgressView()
+								.controlSize(.small)
+								.accessibilityLabel("Saving Skill")
+						} else {
+							Button("Save") { Task { await save() } }
+								.disabled(!canSave)
+						}
 					}
 				}
 			}
@@ -130,7 +134,9 @@ struct SkillEditorSheet: View {
 			} message: {
 				Text(saveError ?? "")
 			}
-			.hareSensoryFeedback(.error, trigger: showsSaveError)
+			.sensoryFeedback(.error, trigger: showsSaveError) { _, shown in
+				shown
+			}
 		}
 		.modifier(SingleButtonToolbarAdaptation(disablesVertical: !canEdit))
 		#if os(macOS)

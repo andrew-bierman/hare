@@ -138,7 +138,9 @@ struct AccountConnectedAppsView: View {
 		} message: {
 			Text(actionError ?? "")
 		}
-		.hareSensoryFeedback(.error, trigger: actionError)
+		.sensoryFeedback(.error, trigger: actionError) { _, error in
+			error != nil
+		}
 	}
 
 	@MainActor
@@ -267,26 +269,33 @@ struct JoinInviteSheet: View {
 			#endif
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Cancel", systemImage: "xmark") {
+					HareDismissButton("Cancel") {
 						onDismiss()
 						dismiss()
 					}
-					.labelStyle(.iconOnly)
-					.accessibilityLabel("Cancel")
 					.disabled(isAccepting)
 					.accessibilityIdentifier("joinInviteCancelButton")
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button("Join") {
-						Task { await accept() }
+					if isAccepting {
+						ProgressView()
+							.controlSize(.small)
+							.accessibilityLabel("Joining Organization")
+					} else {
+						Button("Join") {
+							Task { await accept() }
+						}
+						.disabled(resolvedInvitationID == nil)
+						.accessibilityHint("Accepts the organization invite")
+						.accessibilityIdentifier("joinInviteConfirmButton")
 					}
-					.disabled(resolvedInvitationID == nil || isAccepting)
-					.accessibilityHint("Accepts the organization invite")
-					.accessibilityIdentifier("joinInviteConfirmButton")
 				}
 			}
+			.interactiveDismissDisabled(isAccepting)
 			.duoDisablesVerticalToolbar()
-			.hareSensoryFeedback(.error, trigger: acceptError)
+			.sensoryFeedback(.error, trigger: acceptError) { _, error in
+				error != nil
+			}
 		}
 		#if os(macOS)
 			.frame(minWidth: 420, minHeight: 240)
