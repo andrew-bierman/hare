@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import { QueryClient } from '@tanstack/react-query'
 import type { UIMessage } from 'ai'
 import { describe, expect, it, vi } from 'vitest'
+import loginSrc from '../src/components/login-form.tsx?raw'
+import viewerSrc from '../src/components/tool-output-viewer.tsx?raw'
 import {
 	clearOfflineCache,
 	createMemoryOfflineStore,
@@ -11,12 +11,7 @@ import {
 	type OfflineKeyValueStore,
 	saveCachedChatThread,
 } from '../src/lib/db/offline-cache'
-
-const srcDir = path.resolve(import.meta.dirname, '../src')
-
-function readSrc(relPath: string): string {
-	return readFileSync(path.join(srcDir, relPath), 'utf8')
-}
+import routerSrc from '../src/router.tsx?raw'
 
 function makeMessage(id: string, text: string): UIMessage {
 	return {
@@ -28,17 +23,14 @@ function makeMessage(id: string, text: string): UIMessage {
 
 describe('root client bundle module isolation & offline cache startup fast paths', () => {
 	it('keeps router.tsx and login-form.tsx off the @/lib/db barrel so TanStack DB collections stay lazy', () => {
-		const routerSrc = readSrc('router.tsx')
 		expect(routerSrc).toContain("from './lib/db/offline-cache'")
 		expect(routerSrc).not.toMatch(/from\s+['"]\.\/lib\/db['"]/)
 
-		const loginSrc = readSrc('components/login-form.tsx')
 		expect(loginSrc).toContain("from '@/lib/db/offline-cache'")
 		expect(loginSrc).not.toMatch(/from\s+['"]@\/lib\/db['"]/)
 	})
 
 	it('lazy-loads VaultedToolOutputDialog on demand', () => {
-		const viewerSrc = readSrc('components/tool-output-viewer.tsx')
 		expect(viewerSrc).toContain("import('./tool-output-viewer-dialog')")
 		expect(viewerSrc).not.toContain("from '@/components/ui/dialog'")
 	})
