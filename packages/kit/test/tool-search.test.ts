@@ -139,4 +139,18 @@ describe('tool search', () => {
 			'release_service',
 		])
 	})
+
+	it('reuses cached compiled JSON Schemas across repeated search_tools and call_tool calls', async () => {
+		const { run } = searchTools()
+		const first = (await run('search_tools', { query: 'web' })) as {
+			tools: Array<{ name: string; inputSchema: object }>
+		}
+		const second = (await run('search_tools', { query: 'web' })) as {
+			tools: Array<{ name: string; inputSchema: object }>
+		}
+		expect(first.tools[0]?.inputSchema).toBe(second.tools[0]?.inputSchema)
+		expect(await run('call_tool', { name: 'web_search', input: { query: 'cached' } })).toBe(
+			'results for cached',
+		)
+	})
 })

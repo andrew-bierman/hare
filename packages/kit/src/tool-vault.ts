@@ -70,16 +70,24 @@ export interface ToolOutputVault {
 	list(limit?: number): ToolOutputSummary[]
 }
 
-/** Slices `[0, end)` without splitting a UTF-16 surrogate pair. */
-function sliceWellFormed(value: string, end: number): string {
-	if (end <= 0) return ''
-	if (end >= value.length) return value
+/** Slices `[start, start + maxLen)` without splitting a UTF-16 surrogate pair or copying the full tail. */
+function sliceRangeWellFormed(value: string, start: number, maxLen: number): string {
+	if (maxLen <= 0 || start >= value.length) return ''
+	if (start <= 0 && maxLen >= value.length) return value
+	const safeStart = Math.max(0, start)
+	const end = Math.min(value.length, safeStart + maxLen)
+	if (end >= value.length) return safeStart === 0 ? value : value.slice(safeStart)
 	const last = value.charCodeAt(end - 1)
 	if (last >= 0xd800 && last <= 0xdbff) {
 		const next = value.charCodeAt(end)
-		if (next >= 0xdc00 && next <= 0xdfff) return value.slice(0, end - 1)
+		if (next >= 0xdc00 && next <= 0xdfff) return value.slice(safeStart, end - 1)
 	}
-	return value.slice(0, end)
+	return value.slice(safeStart, end)
+}
+
+/** Slices `[0, end)` without splitting a UTF-16 surrogate pair. */
+function sliceWellFormed(value: string, end: number): string {
+	return sliceRangeWellFormed(value, 0, end)
 }
 
 /** Advances `start` past a lone trailing low surrogate so character pagination stays valid UTF-16. */
@@ -153,6 +161,8 @@ export function sqlToolOutputVault(
 	const maxStoredChars = options.maxStoredChars ?? MAX_STORED_TOOL_OUTPUT_CHARS
 	const maxRows = options.maxRows ?? MAX_STORED_TOOL_OUTPUT_ROWS
 	let ready = false
+	let knownCount: number | null = null
+	let uncountedSaves = 0
 
 	const ensureTable = () => {
 		if (ready) return
@@ -218,9 +228,24 @@ export function sqlToolOutputVault(
 			)`
 
 			if (maxRows > 0) {
-				sql`DELETE FROM hare_tool_outputs WHERE id NOT IN (
-					SELECT id FROM hare_tool_outputs ORDER BY created_at DESC, rowid DESC LIMIT ${maxRows}
-				)`
+				if (knownCount === null) {
+					const [countRow] = sql<{ count: number }>`SELECT COUNT(*) AS count FROM hare_tool_outputs`
+					if (typeof countRow?.count === 'number') {
+						knownCount = countRow.count
+					} else {
+						uncountedSaves += 1
+					}
+				} else {
+					knownCount += 1
+				}
+				const shouldPrune = knownCount !== null ? knownCount > maxRows : uncountedSaves > maxRows
+				if (shouldPrune) {
+					sql`DELETE FROM hare_tool_outputs WHERE id NOT IN (
+						SELECT id FROM hare_tool_outputs ORDER BY created_at DESC, rowid DESC LIMIT ${maxRows}
+					)`
+					if (knownCount !== null) knownCount = maxRows
+					else uncountedSaves = maxRows
+				}
 			}
 
 			return {
@@ -252,19 +277,23 @@ export function sqlToolOutputVault(
 				truncatedAtStore: number
 				createdAt: number
 			}
-			const [byId] = sql<Row>`SELECT
-				id, tool_call_id AS toolCallId, tool_name AS toolName, turn_id AS turnId,
-				content_type AS contentType, body, total_chars AS totalChars, total_lines AS totalLines,
-				truncated_at_store AS truncatedAtStore, created_at AS createdAt
-				FROM hare_tool_outputs WHERE id = ${trimmed} LIMIT 1`
-			const found =
-				byId ??
+			const selectById = () =>
+				sql<Row>`SELECT
+					id, tool_call_id AS toolCallId, tool_name AS toolName, turn_id AS turnId,
+					content_type AS contentType, body, total_chars AS totalChars, total_lines AS totalLines,
+					truncated_at_store AS truncatedAtStore, created_at AS createdAt
+					FROM hare_tool_outputs WHERE id = ${trimmed} LIMIT 1`[0]
+			const selectByToolCallId = () =>
 				sql<Row>`SELECT
 					id, tool_call_id AS toolCallId, tool_name AS toolName, turn_id AS turnId,
 					content_type AS contentType, body, total_chars AS totalChars, total_lines AS totalLines,
 					truncated_at_store AS truncatedAtStore, created_at AS createdAt
 					FROM hare_tool_outputs WHERE tool_call_id = ${trimmed}
-					ORDER BY created_at DESC, rowid DESC LIMIT 1`.at(0)
+					ORDER BY created_at DESC, rowid DESC LIMIT 1`[0]
+			// Generated artifact handles always start with `to_`; skip the PK probe for AI SDK toolCallIds.
+			const found = trimmed.startsWith('to_')
+				? (selectById() ?? selectByToolCallId())
+				: selectByToolCallId()
 			if (!found) return null
 			return { ...mapSummary(found), body: found.body }
 		},
@@ -495,22 +524,36 @@ export function readToolOutputSlice(options: ReadToolOutputSliceOptions): ToolOu
 		let hasMore = false
 		let nextStartLine: number | undefined
 		const fromLine = Math.max(1, Math.trunc(options.startLine ?? 1) || 1)
-		if (body.length > 0) {
+		if (body.length > 0 && !needle.includes('\n')) {
 			let pos = 0
-			let lineNum = 0
-			for (;;) {
-				lineNum += 1
+			let lineNum = 1
+			while (lineNum < fromLine) {
 				const nl = body.indexOf('\n', pos)
-				const hasNextLine = nl !== -1
-				if (lineNum >= fromLine) {
-					const line = body.slice(pos, hasNextLine ? nl : body.length)
-					if (line.toLowerCase().includes(needle)) {
+				if (nl === -1) {
+					pos = body.length + 1
+					break
+				}
+				pos = nl + 1
+				lineNum += 1
+			}
+			if (pos <= body.length) {
+				const lowerBody = body.toLowerCase()
+				if (lowerBody.length === body.length) {
+					for (;;) {
+						const hit = lowerBody.indexOf(needle, pos)
+						if (hit === -1) break
+						let nl = body.indexOf('\n', pos)
+						while (nl !== -1 && nl < hit) {
+							pos = nl + 1
+							lineNum += 1
+							nl = body.indexOf('\n', pos)
+						}
+						const hasNextLine = nl !== -1
+						const line = body.slice(pos, hasNextLine ? nl : body.length)
 						matchCount += 1
 						const formatted = `${lineNum}: ${line}`
 						const addition = matched.length === 0 ? formatted.length : formatted.length + 1
 						if (usedChars + addition > limit) {
-							// A first match longer than the whole page is shown cut, so the next page must start after it;
-							// pointing back at the same line would hand the caller this page again, forever.
 							const cutFirstMatch = matched.length === 0
 							if (cutFirstMatch) {
 								matched.push(sliceWellFormed(formatted, limit))
@@ -522,10 +565,37 @@ export function readToolOutputSlice(options: ReadToolOutputSliceOptions): ToolOu
 						}
 						matched.push(formatted)
 						usedChars += addition
+						if (!hasNextLine) break
+						pos = nl + 1
+						lineNum += 1
+					}
+				} else {
+					for (;;) {
+						const nl = body.indexOf('\n', pos)
+						const hasNextLine = nl !== -1
+						const line = body.slice(pos, hasNextLine ? nl : body.length)
+						if (line.toLowerCase().includes(needle)) {
+							matchCount += 1
+							const formatted = `${lineNum}: ${line}`
+							const addition = matched.length === 0 ? formatted.length : formatted.length + 1
+							if (usedChars + addition > limit) {
+								const cutFirstMatch = matched.length === 0
+								if (cutFirstMatch) {
+									matched.push(sliceWellFormed(formatted, limit))
+								}
+								const nextLine = cutFirstMatch ? lineNum + 1 : lineNum
+								hasMore = !cutFirstMatch || hasNextLine
+								if (hasMore) nextStartLine = nextLine
+								break
+							}
+							matched.push(formatted)
+							usedChars += addition
+						}
+						if (!hasNextLine) break
+						pos = nl + 1
+						lineNum += 1
 					}
 				}
-				if (!hasNextLine) break
-				pos = nl + 1
 			}
 		}
 		return {
@@ -540,7 +610,8 @@ export function readToolOutputSlice(options: ReadToolOutputSliceOptions): ToolOu
 
 	if (options.startLine !== undefined || options.endLine !== undefined) {
 		const body = record.body
-		const total = countLines(body)
+		const total =
+			body.length === 0 ? 0 : record.totalLines > 0 ? record.totalLines : countLines(body)
 		const start = Math.min(
 			Math.max(Math.trunc(options.startLine ?? 1) || 1, 1),
 			Math.max(1, total + 1),
@@ -603,8 +674,7 @@ export function readToolOutputSlice(options: ReadToolOutputSliceOptions): ToolOu
 
 	const rawOffset = Math.max(0, Math.trunc(options.offset ?? 0) || 0)
 	const startOffset = alignSliceStart(record.body, rawOffset)
-	const remaining = record.body.slice(startOffset)
-	const content = sliceWellFormed(remaining, limit)
+	const content = sliceRangeWellFormed(record.body, startOffset, limit)
 	const endOffset = startOffset + content.length
 	const hasMore = endOffset < record.body.length
 	return {

@@ -60,14 +60,12 @@ export const getUsageSummaryOp = defineOperation({
 		const canManageTimezone = AGENT_ADMIN_ROLES.includes(org.role)
 		const { detectedTimezone } = input
 
-		const [initialBillingRows, orgAgents] = await Promise.all([
-			ctx.db.select().from(orgBilling).where(eq(orgBilling.organizationId, org.id)).limit(1),
-			ctx.db
-				.select({ id: agents.id, name: agents.name })
-				.from(agents)
-				.where(eq(agents.organizationId, org.id)),
-		])
-		let billing = initialBillingRows[0]
+		const [initialBilling] = await ctx.db
+			.select()
+			.from(orgBilling)
+			.where(eq(orgBilling.organizationId, org.id))
+			.limit(1)
+		let billing = initialBilling
 
 		if (canManageTimezone && detectedTimezone && detectedTimezone !== 'UTC') {
 			if (!billing) {
@@ -101,9 +99,14 @@ export const getUsageSummaryOp = defineOperation({
 		const perAgent = await ctx.db
 			.select({
 				agentId: ledgerEntries.agentId,
+				agentName: agents.name,
 				spent: sum(ledgerEntries.microUsd),
 			})
 			.from(ledgerEntries)
+			.leftJoin(
+				agents,
+				and(eq(agents.id, ledgerEntries.agentId), eq(agents.organizationId, org.id)),
+			)
 			.where(
 				and(
 					eq(ledgerEntries.organizationId, org.id),
@@ -118,11 +121,10 @@ export const getUsageSummaryOp = defineOperation({
 			0,
 		)
 
-		const nameById = new Map(orgAgents.map((a) => [a.id, a.name]))
 		const todayByAgent = perAgent
 			.map((row) => ({
 				agentId: row.agentId ?? 'unknown',
-				agentName: (row.agentId && nameById.get(row.agentId)) || row.agentId || 'Unknown agent',
+				agentName: (row.agentId && row.agentName) || row.agentId || 'Unknown agent',
 				spendMicroUsd: -Number(row.spent ?? 0),
 			}))
 			.sort((a, b) => b.spendMicroUsd - a.spendMicroUsd)
@@ -175,7 +177,7 @@ export const getDailySpendOp = defineOperation({
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
 		const now = ctx.now ? ctx.now() : Date.now()
 		const daysCount = Math.max(1, Math.min(90, input.days ?? 30))
-		const [[billing], activityRows] = await Promise.all([
+		const [[billing], activityRows] = await ctx.db.batch([
 			ctx.db
 				.select({ timezone: orgBilling.timezone })
 				.from(orgBilling)
@@ -200,7 +202,7 @@ export const getDailySpendOp = defineOperation({
 		// 15-minute buckets keep row counts bounded while preserving exact local day boundaries for all IANA zones.
 		const bucketExpr = sql<number>`cast(${ledgerEntries.at} / 900000 as integer)`
 
-		const [bucketRows, [turnsRow]] = await Promise.all([
+		const [bucketRows, [turnsRow]] = await ctx.db.batch([
 			ctx.db
 				.select({
 					bucket: bucketExpr,
@@ -227,9 +229,11 @@ export const getDailySpendOp = defineOperation({
 				),
 		])
 
+		const isUtc = timeZone === 'UTC'
 		const spendByDay = new Map<string, number>()
 		for (const row of bucketRows) {
-			const key = dayKey(Number(row.bucket) * 900_000, timeZone)
+			const bucketMs = Number(row.bucket) * 900_000
+			const key = isUtc ? new Date(bucketMs).toISOString().slice(0, 10) : dayKey(bucketMs, timeZone)
 			spendByDay.set(key, (spendByDay.get(key) ?? 0) + -Number(row.spent ?? 0))
 		}
 
@@ -266,15 +270,11 @@ export const listLedgerEntriesOp = defineOperation({
 		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
 		const { page, pageSize } = input
 
-		const [[totalRow], orgAgents, rows] = await Promise.all([
+		const [[totalRow], rows] = await ctx.db.batch([
 			ctx.db
 				.select({ total: count() })
 				.from(ledgerEntries)
 				.where(eq(ledgerEntries.organizationId, org.id)),
-			ctx.db
-				.select({ id: agents.id, name: agents.name })
-				.from(agents)
-				.where(eq(agents.organizationId, org.id)),
 			ctx.db
 				.select({
 					id: ledgerEntries.id,
@@ -283,6 +283,7 @@ export const listLedgerEntriesOp = defineOperation({
 					baseMicroUsd: ledgerEntries.baseMicroUsd,
 					ref: ledgerEntries.ref,
 					agentId: ledgerEntries.agentId,
+					agentName: agents.name,
 					turnId: ledgerEntries.turnId,
 					step: ledgerEntries.step,
 					meter: ledgerEntries.meter,
@@ -294,19 +295,21 @@ export const listLedgerEntriesOp = defineOperation({
 					at: ledgerEntries.at,
 				})
 				.from(ledgerEntries)
+				.leftJoin(
+					agents,
+					and(eq(agents.id, ledgerEntries.agentId), eq(agents.organizationId, org.id)),
+				)
 				.where(eq(ledgerEntries.organizationId, org.id))
 				.orderBy(desc(ledgerEntries.at), desc(ledgerEntries.id))
 				.limit(pageSize)
 				.offset(page * pageSize),
 		])
 
-		const nameById = new Map(orgAgents.map((a) => [a.id, a.name]))
-
 		return {
-			items: rows.map((row) => ({
+			items: rows.map(({ agentName, ...row }) => ({
 				...row,
 				at: row.at.getTime(),
-				agentName: row.agentId ? (nameById.get(row.agentId) ?? row.agentId) : null,
+				agentName: row.agentId ? (agentName ?? row.agentId) : null,
 			})),
 			total: Number(totalRow?.total ?? 0),
 			page,
