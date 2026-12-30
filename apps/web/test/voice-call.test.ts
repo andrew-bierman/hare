@@ -373,7 +373,15 @@ describe('createBrowserVoiceAudioInput', () => {
 		holdGetUserMedia?: (constraints?: MediaStreamConstraints) => Promise<MediaStream>
 	}) {
 		const trackStop = vi.fn()
-		const fakeStream = { getTracks: () => [{ stop: trackStop }] } as unknown as MediaStream
+		const track = {
+			stop: trackStop,
+			label: 'USB microphone',
+			getSettings: () => ({ deviceId: 'usb-mic-1' }),
+		}
+		const fakeStream = {
+			getTracks: () => [track],
+			getAudioTracks: () => [track],
+		} as unknown as MediaStream
 		const getUserMedia = vi.fn(
 			options?.holdGetUserMedia ??
 				((_constraints?: MediaStreamConstraints) => Promise.resolve(fakeStream)),
@@ -432,8 +440,10 @@ describe('createBrowserVoiceAudioInput', () => {
 		let gated = true
 		const audioData: ArrayBuffer[] = []
 		const audioLevels: number[] = []
+		const onDevice = vi.fn()
 		const input = createBrowserVoiceAudioInput({
 			getDeviceId: () => 'usb-mic-1',
+			onDevice,
 			shouldGate: () => gated,
 		})
 		input.onAudioData = (pcm) => audioData.push(pcm)
@@ -443,6 +453,7 @@ describe('createBrowserVoiceAudioInput', () => {
 		expect(mock.getUserMedia).toHaveBeenCalledTimes(1)
 		const audioConstraints = mock.getUserMedia.mock.calls[0]?.[0]?.audio
 		expect(audioConstraints).toMatchObject({ deviceId: { ideal: 'usb-mic-1' } })
+		expect(onDevice).toHaveBeenCalledWith({ deviceId: 'usb-mic-1', label: 'USB microphone' })
 		expect(mock.revokeObjectURL).toHaveBeenCalledWith('blob:mock-worklet')
 
 		// While agent is speaking (gated), suppress PCM and emit 0 RMS.
