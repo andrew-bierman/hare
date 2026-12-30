@@ -83,7 +83,7 @@ public actor APIClient: HareClient {
 		self.chatTransport = chatTransport
 	}
 
-	public func setSessionInvalidatedHandler(_ handler: (@Sendable () -> Void)?) {
+	public func setSessionInvalidatedHandler(_ handler: (@Sendable () -> Void)?) async {
 		onSessionInvalidated = handler
 	}
 

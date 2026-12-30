@@ -453,7 +453,7 @@ struct StaleLoadTests {
 		await model.signIn(using: neverCalled)
 		await model.refresh()
 
-		#expect(model.user?.id == "user_1")
+		#expect(model.user?.id == "user_stub")
 		#expect(model.orgs.count == 2)
 		#expect(model.agents.count == 2)
 		#expect(model.activity?.hasRuns == true)
