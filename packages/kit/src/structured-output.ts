@@ -161,11 +161,24 @@ function rebaseItemRefs(value: unknown): unknown {
 	for (const key in record) {
 		if (!Object.hasOwn(record, key)) continue
 		const entry = record[key]
-		if (key === '$ref' && typeof entry === 'string') {
-			out[key] =
-				entry === '#/items' ? '#' : entry.startsWith('#/items/') ? `#${entry.slice(7)}` : entry
+		const rebased =
+			key === '$ref' && typeof entry === 'string'
+				? entry === '#/items'
+					? '#'
+					: entry.startsWith('#/items/')
+						? `#${entry.slice(7)}`
+						: entry
+				: rebaseItemRefs(entry)
+		// Assignment would trigger Object.prototype.__proto__ for a schema property with that name.
+		if (key === '__proto__') {
+			Object.defineProperty(out, key, {
+				value: rebased,
+				enumerable: true,
+				writable: true,
+				configurable: true,
+			})
 		} else {
-			out[key] = rebaseItemRefs(entry)
+			out[key] = rebased
 		}
 	}
 	return out
