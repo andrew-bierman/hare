@@ -156,7 +156,12 @@ async function resolveImport(options: {
 		stt: [...stt, ...runnable('stt')],
 		live: runnable('live'),
 	})
-	const problem = await catalogProblem({ ...options, definition, catalog: offered })
+	const problem = await catalogProblem({
+		...options,
+		definition,
+		catalog: offered,
+		...(unlisted.length > 0 ? { byokProviders } : {}),
+	})
 	if (problem) throw new OperationError('BAD_REQUEST', problem)
 	const problems = importMcpProblems(definition, { hareHosts: options.hareHosts })
 	if (problems.length > 0) throw new OperationError('BAD_REQUEST', problems[0])
