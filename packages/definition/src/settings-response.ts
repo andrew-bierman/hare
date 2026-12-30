@@ -35,6 +35,11 @@ export const hareSettingsResponse = baseSettingsResponse.extend({
 			voiceMode: z.enum(VOICE_MODES).default('pipeline'),
 			liveModel: z.string().nullable().default(null),
 			voiceInterruptOnSpeech: z.boolean().default(false),
+			/**
+			 * Whether the fallback model answers when the chat model fails. False when they are the same model, and
+			 * when the chat model runs on the organization's own key and the fallback would bill Hare credits.
+			 */
+			fallbackApplies: z.boolean().default(true),
 			gatewayEnabled: z.boolean().default(false),
 			gatewayLogPayloads: z.boolean().default(false),
 			gatewayMaxAttempts: z.number().int().min(1).max(5).nullable().default(null),

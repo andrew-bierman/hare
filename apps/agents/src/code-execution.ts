@@ -36,6 +36,18 @@ export type PersistCodeOutput = (options: {
 }) => unknown
 
 /**
+ * Whether a tool's result reports a failure without throwing: an MCP tool answers `isError`, and a code run
+ * that threw, timed out or was refused answers `status: "error"`.
+ */
+export function isToolErrorResult(output: unknown): boolean {
+	if (output === null || typeof output !== 'object') return false
+	const result = output as { isError?: unknown; status?: unknown; executionId?: unknown }
+	return (
+		result.isError === true || (result.status === 'error' && typeof result.executionId === 'string')
+	)
+}
+
+/**
  * A tool as sandboxed code calls it. Codemode passes only the arguments, so this supplies the call options
  * tools read, with an id unique to each call because charges are keyed on it.
  */
@@ -45,22 +57,30 @@ export function sandboxTool(options: {
 	secrets: () => readonly string[]
 	/** Runs before each call; throw to refuse it. */
 	beforeCall?: () => Promise<void>
+	/** Told how each call ended, a refused one included, so activity counts calls the model never sees. */
+	onCall?: (call: { failed: boolean }) => void
 }): Tool {
-	const { tool, needsApproval, secrets, beforeCall } = options
+	const { tool, needsApproval, secrets, beforeCall, onCall } = options
 	const execute = tool.execute
 	if (!execute) return tool
 	return {
 		...tool,
 		needsApproval,
 		execute: async (input: unknown) => {
-			await beforeCall?.()
-			const output: unknown = await execute(
-				input as never,
-				{ toolCallId: `codemode:${crypto.randomUUID()}`, messages: [] } as unknown as Parameters<
-					typeof execute
-				>[1],
-			)
-			return redactToolResult(output, secrets())
+			let failed = true
+			try {
+				await beforeCall?.()
+				const output: unknown = await execute(
+					input as never,
+					{ toolCallId: `codemode:${crypto.randomUUID()}`, messages: [] } as unknown as Parameters<
+						typeof execute
+					>[1],
+				)
+				failed = isToolErrorResult(output)
+				return redactToolResult(output, secrets())
+			} finally {
+				onCall?.({ failed })
+			}
 		},
 	} as Tool
 }

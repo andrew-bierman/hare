@@ -269,6 +269,10 @@
 							"default": false,
 							"type": "boolean"
 						},
+						"fallbackApplies": {
+							"default": true,
+							"type": "boolean"
+						},
 						"gatewayEnabled": {
 							"default": false,
 							"type": "boolean"
@@ -480,6 +484,7 @@
 						"voiceMode",
 						"liveModel",
 						"voiceInterruptOnSpeech",
+						"fallbackApplies",
 						"gatewayEnabled",
 						"gatewayLogPayloads",
 						"gatewayMaxAttempts",

@@ -132,6 +132,7 @@ import {
 	type TurnOrigin,
 	UNSET_MODEL_ID,
 	tokenCost,
+	tokenQty,
 	usageOf,
 	VOICE_TURN_INSTRUCTIONS,
 } from '@hare/kit'
@@ -198,7 +199,9 @@ import {
 	ByokError,
 	type ByokLeg,
 	byokProviderOf,
+	byokFallbackApplies,
 	byokReasoningSettings,
+	gatewayCustomProviderOf,
 	isDirectByokLeg,
 	resolveByokLeg,
 	vendorModelId,
@@ -207,11 +210,13 @@ import {
 	approvalProblem,
 	type CodeExecution,
 	createCodeExecution,
+	isToolErrorResult,
 	sandboxTool,
 } from './code-execution'
 import {
 	answeredAsMiddleware,
 	buildAIOptions,
+	customProviderFetch,
 	DEFAULT_GATEWAY_HEADERS,
 	type GatewayMetadata,
 	resolveGatewayId,
@@ -540,6 +545,8 @@ export class HareChat extends VoiceThink<Env> {
 	#byokCache = new Map<string, ByokLeg>()
 	/** Steps already charged, by `{turn}:{step}`, so the step gate does not count one twice. */
 	#chargedSteps = new Set<string>()
+	/** The gateway log id of the last answer of each BYOK model sent through a gateway custom provider. */
+	#byokLogIds = new Map<string, string>()
 	/** Turns that attached `TurnConfig.output`, keyed by requestId. */
 	#structuredTurns = new Map<string, { wait: boolean }>()
 	/** DO SQLite + in-memory store for idempotent API run keys (`hare_run_keys`). */
@@ -1138,24 +1145,40 @@ export class HareChat extends VoiceThink<Env> {
 	/** Creates the provider-native model for one leg, through the named AI Gateway. */
 	protected createModel(spec: ModelSpec, id: string): Exclude<LanguageModel, string> {
 		const byok = id === spec.id ? spec.byok : spec.fallbackByok
-		const ai = createAI(
-			buildAIOptions({
-				binding: this.getAIBinding(),
-				env: this.env,
-				gatewayId: byok?.gatewayId,
-				requestTimeoutMs: spec.requestTimeoutMs,
-				// Per leg: a credits model may fall back to one on the org's own key, whose cost is not hare's.
-				metadata: { ...spec.metadata, credential: byok ? 'byok' : 'credits' },
-				eventId: spec.eventId,
-				maxAttempts: spec.maxAttempts,
-			}),
-		)
+		const options = buildAIOptions({
+			binding: this.getAIBinding(),
+			env: this.env,
+			gatewayId: byok?.gatewayId,
+			requestTimeoutMs: spec.requestTimeoutMs,
+			// Per leg: a credits model may fall back to one on the org's own key, whose cost is not hare's.
+			metadata: { ...spec.metadata, credential: byok ? 'byok' : 'credits' },
+			eventId: spec.eventId,
+			maxAttempts: spec.maxAttempts,
+		})
+		const ai = createAI(options)
 		if (byok) {
 			// BYOK legs are vendor model objects with `vendorKey: "request"`: the org's key
 			// rides the request itself, ahead of Unified Billing in the gateway's credential order.
-			const vendor = buildVendorModel({ modelId: id, leg: byok })
-			if (isDirectByokLeg(byok)) return vendor
-			return ai(vendor, {
+			if (isDirectByokLeg(byok)) {
+				// `createAI` routes by vendor host and has none for these. MiniMax still goes through the named
+				// gateway, as its custom provider; a base URL of the org's own is called as it is.
+				const provider = gatewayCustomProviderOf(byok, this.env)
+				if (!provider || !options.gateway) return buildVendorModel({ modelId: id, leg: byok })
+				return buildVendorModel({
+					modelId: id,
+					leg: byok,
+					fetch: customProviderFetch({
+						binding: options.binding,
+						gateway: options.gateway,
+						provider,
+						onLogId: (logId) => {
+							if (logId) this.#byokLogIds.set(id, logId)
+							else this.#byokLogIds.delete(id)
+						},
+					}),
+				})
+			}
+			return ai(buildVendorModel({ modelId: id, leg: byok }), {
 				headers: DEFAULT_GATEWAY_HEADERS,
 				vendorKey: 'request',
 				...(spec.sessionAffinity && { sessionAffinity: spec.sessionAffinity }),
@@ -1209,7 +1232,7 @@ export class HareChat extends VoiceThink<Env> {
 				middleware: [
 					defaultSettingsMiddleware({ settings }),
 					...(modelProviderOf(id) === 'google' ? [geminiFileSlicingMiddleware] : []),
-					...(byok ? [answeredAsMiddleware(id)] : []),
+					...(byok ? [answeredAsMiddleware(id, () => this.#byokLogIds.get(id))] : []),
 				],
 			})
 		}
@@ -1217,8 +1240,10 @@ export class HareChat extends VoiceThink<Env> {
 		const { id, fallbackId } = spec
 		if (!fallbackId || fallbackId === id) return primaryModel
 		// A BYOK primary fails closed: a missing/revoked/invalid key already threw at resolution,
-		// and a provider failure surfaces instead of silently billing Unified Billing credits.
-		if (spec.byok) return primaryModel
+		// and a provider failure surfaces instead of silently billing Unified Billing credits. A fallback
+		// on the org's own key bills no credits either, so that one does answer.
+		if (!byokFallbackApplies({ primary: spec.byok, fallback: spec.fallbackByok }))
+			return primaryModel
 		return withReasoningFallback(primaryModel, legModel(fallbackId))
 	}
 
@@ -2387,6 +2412,7 @@ export class HareChat extends VoiceThink<Env> {
 			cost: price && !byok ? tokenCost(usageOf(result.usage), price) : exactCost([]),
 			billing,
 			model: answeredBy,
+			qty: tokenQty(usageOf(result.usage)),
 			...(gatewayLogId && { gatewayLogId }),
 			...(turn && { turn }),
 			...(byok && { credential: 'byok' as const }),
@@ -3238,6 +3264,11 @@ export class HareChat extends VoiceThink<Env> {
 				tool: found,
 				needsApproval: mode === 'ask' ? true : found.needsApproval,
 				secrets: () => this.#runtimeSecrets(),
+				// Code calls tools the model never sees: count each under its own name, beside `execute` itself.
+				onCall: ({ failed }) => {
+					const turn = this.activeTurn?.requestId
+					if (turn) this.#countToolCall({ turn, name, failed })
+				},
 				// Enforce both the subrequest budget and (for web_search) the spend gate per sandboxed call.
 				...(needsBeforeCall && {
 					beforeCall: async () => {
@@ -4205,10 +4236,8 @@ export class HareChat extends VoiceThink<Env> {
 		if (turn && answeredBy) {
 			this.#turns.recordAnsweredBy(turn, answeredBy)
 		}
-		if (turn) {
-			const { input, output } = usageOf(ctx.usage)
-			this.#updateRun(turn, { inputTokens: input, outputTokens: output })
-		}
+		const usage = usageOf(ctx.usage)
+		if (turn) this.#updateRun(turn, { inputTokens: usage.input, outputTokens: usage.output })
 		const loaded = this.#loaded
 		const billing = turn ? this.#billing.get(turn) : undefined
 		const step = (ctx as { stepNumber?: number }).stepNumber ?? 0
@@ -4222,11 +4251,13 @@ export class HareChat extends VoiceThink<Env> {
 					// A BYOK step is recorded at zero even when the catalog lists a price for its model.
 					meter,
 					ref: this.#stepChargeRef(turn, meter, gatewayLogId),
-					cost: price && !byok ? tokenCost(usageOf(ctx.usage), price) : exactCost([]),
+					cost: price && !byok ? tokenCost(usage, price) : exactCost([]),
 					billing,
 					turn,
 					step,
 					model,
+					// What the provider reported for this call, on the org's own key too, where no cost says it.
+					qty: tokenQty(usage),
 					fallback: model !== loaded.def.model.id,
 					...(gatewayLogId && { gatewayLogId }),
 					...(byok && { credential: 'byok' as const }),
@@ -4243,17 +4274,30 @@ export class HareChat extends VoiceThink<Env> {
 		return formatModelChatError(error)
 	}
 
-	/** Counts the call for the org's activity; an MCP tool is counted under its server and own name. */
+	/**
+	 * Counts the call for the org's activity; an MCP tool is counted under its server and own name. A tool that
+	 * answers an error as its result (an MCP `isError`, a code run that failed) is a failure like one that threw.
+	 */
 	override async afterToolCall(ctx: ToolCallResultContext) {
-		await super.afterToolCall(ctx)
 		const turn = ctx.requestId ?? this.activeTurn?.requestId
-		if (!turn) return
 		// `call_tool` runs a tool found by search: count the tool it ran.
 		const target = (ctx.input as { name?: unknown } | undefined)?.name
 		const name =
 			ctx.toolName === 'call_tool' && typeof target === 'string' && target in this.#reachable
 				? target
 				: ctx.toolName
+		const failed =
+			ctx.toolOutput.type === 'tool-error' ||
+			isToolErrorResult((ctx.toolOutput as { output?: unknown }).output)
+		// Counted before the base hook so a slow one cannot leave the call out of the step's flush.
+		const tool = turn ? this.#countToolCall({ turn, name, failed }) : name
+		await super.afterToolCall(ctx)
+		if (turn) await this.#reportSubAgentProgress(`Used ${tool}`)
+	}
+
+	/** Adds one call to the turn's tool counts and returns the tool's own name (an MCP tool's, without its server). */
+	#countToolCall(options: { turn: string; name: string; failed: boolean }) {
+		const { turn, name, failed } = options
 		const mcp = this.#mcpEntries().find((entry) => mcpToolKey(entry) === name)
 		const [server, tool] = mcp ? [mcp.serverId, mcp.name] : ['', name]
 		const counts = this.#toolCounts.get(turn) ?? []
@@ -4264,8 +4308,8 @@ export class HareChat extends VoiceThink<Env> {
 			counts.push(count)
 		}
 		count.calls += 1
-		if (ctx.toolOutput.type === 'tool-error') count.failures += 1
-		await this.#reportSubAgentProgress(`Used ${tool}`)
+		if (failed) count.failures += 1
+		return tool
 	}
 
 	/**
@@ -5117,6 +5161,14 @@ export class HareChat extends VoiceThink<Env> {
 		const chosen = loaded?.def.model.reasoningEffort ?? PROVIDER_DEFAULT
 		const usd = (micro: number | undefined) => (micro ?? 0) / 1_000_000
 		const version = this.env.CF_VERSION_METADATA
+		// Which legs run on the org's own key decides whether the fallback applies; a key that cannot be
+		// read leaves the legs as last resolved.
+		if (loaded) {
+			await this.#resolveByokResults(loaded.row.organizationId, [
+				loaded.def.model.id,
+				loaded.def.model.fallbackId,
+			]).catch(() => undefined)
+		}
 		return {
 			models: rows.map((m) => {
 				const efforts = (m.efforts ?? []) as ReasoningEffort[]
@@ -5162,6 +5214,12 @@ export class HareChat extends VoiceThink<Env> {
 				voiceMode: loaded.def.voice.mode,
 				liveModel: loaded.def.voice.mode === 'pipeline' ? null : loaded.def.voice.live.model,
 				voiceInterruptOnSpeech: loaded.def.voice.live.vad.interruptOnSpeech,
+				fallbackApplies:
+					loaded.def.model.fallbackId !== loaded.def.model.id &&
+					byokFallbackApplies({
+						primary: this.#cachedByok(loaded.def.model.id),
+						fallback: this.#cachedByok(loaded.def.model.fallbackId),
+					}),
 				gatewayEnabled: Boolean(resolveGatewayId(this.env)),
 				gatewayLogPayloads: false,
 				gatewayMaxAttempts:
