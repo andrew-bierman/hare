@@ -77,7 +77,7 @@ describe('data/runs', () => {
 	})
 
 	it('updateAgentRun runs a single direct update without batching when tools is empty', async () => {
-		const batch = vi.fn(async () => [])
+		const batch = vi.fn()
 		const where = vi.fn(async () => {})
 		const setRun = vi.fn(() => ({ where }))
 		const insert = vi.fn()
