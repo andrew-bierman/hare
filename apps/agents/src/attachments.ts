@@ -28,12 +28,16 @@ export type AttachmentReader = (fileId: string) => Promise<ResolvedStoredAttachm
 
 type UserPart = Exclude<Extract<ModelMessage, { role: 'user' }>['content'], string>[number]
 
+const ATTR_ESCAPE_RE = /[&"<>]/g
+const ATTR_ESCAPES: Record<string, string> = {
+	'&': '&amp;',
+	'"': '&quot;',
+	'<': '&lt;',
+	'>': '&gt;',
+}
+
 function escapeAttr(value: string): string {
-	return value
-		.replaceAll('&', '&amp;')
-		.replaceAll('"', '&quot;')
-		.replaceAll('<', '&lt;')
-		.replaceAll('>', '&gt;')
+	return value.replace(ATTR_ESCAPE_RE, (ch) => ATTR_ESCAPES[ch])
 }
 
 function extractUrlFromFileData(data: unknown): string | null {
@@ -85,12 +89,8 @@ function formatTextAttachment(options: {
 	const truncated = decoded.length > MAX_INLINE_TEXT_CHARS
 	const body = cutWellFormed(decoded, MAX_INLINE_TEXT_CHARS)
 	const cut = decoded.length - body.length
-	const attrs = [
-		`name="${escapeAttr(filename)}"`,
-		`media_type="${escapeAttr(mediaType)}"`,
-		`bytes="${bytes.byteLength}"`,
-		...(workspaceEnabled && workspacePath ? [`workspace_path="${escapeAttr(workspacePath)}"`] : []),
-	].join(' ')
+	const workspaceAttr =
+		workspaceEnabled && workspacePath ? ` workspace_path="${escapeAttr(workspacePath)}"` : ''
 	const suffix = truncated
 		? workspaceEnabled && workspacePath
 			? `\n[... truncated ${cut} characters; full file is available at ${workspacePath}.]`
@@ -98,7 +98,7 @@ function formatTextAttachment(options: {
 		: ''
 	return {
 		type: 'text',
-		text: `<attached_file ${attrs}>\n${body}${suffix}\n</attached_file>`,
+		text: `<attached_file name="${escapeAttr(filename)}" media_type="${escapeAttr(mediaType)}" bytes="${bytes.byteLength}"${workspaceAttr}>\n${body}${suffix}\n</attached_file>`,
 	}
 }
 
@@ -271,31 +271,46 @@ export async function resolveModelMessageAttachments(options: {
 
 	const nextMessages = await Promise.all(
 		messages.map(async (message): Promise<ModelMessage> => {
-			if (
-				!hasUserFilePart(message) ||
-				message.role !== 'user' ||
-				typeof message.content === 'string'
-			) {
+			if (message.role !== 'user' || typeof message.content === 'string') {
 				return message
 			}
-			let messageChanged = false
-			const resolvedParts = await Promise.all(
-				message.content.map(async (part): Promise<UserPart[]> => {
-					if (part.type !== 'file') return [part]
-					const resolved = await resolveUserFilePart({
-						part,
+			const content = message.content
+			const fileIndices: number[] = []
+			for (let i = 0; i < content.length; i++) {
+				if (content[i].type === 'file') fileIndices.push(i)
+			}
+			if (fileIndices.length === 0) return message
+			const resolvedFiles = await Promise.all(
+				fileIndices.map((idx) =>
+					resolveUserFilePart({
+						part: content[idx] as FilePart,
 						orgId,
 						agentId,
 						workspaceEnabled,
 						readFile: readFileDeduped,
-					})
-					if (resolved.changed) messageChanged = true
-					return resolved.parts
-				}),
+					}),
+				),
 			)
+			let messageChanged = false
+			for (const r of resolvedFiles) {
+				if (r.changed) {
+					messageChanged = true
+					break
+				}
+			}
 			if (!messageChanged) return message
 			anyChanged = true
-			return { ...message, content: resolvedParts.flat() }
+			const nextContent: UserPart[] = []
+			let fileCursor = 0
+			for (let i = 0; i < content.length; i++) {
+				if (fileCursor < fileIndices.length && fileIndices[fileCursor] === i) {
+					for (const part of resolvedFiles[fileCursor].parts) nextContent.push(part)
+					fileCursor++
+				} else {
+					nextContent.push(content[i])
+				}
+			}
+			return { ...message, content: nextContent }
 		}),
 	)
 
