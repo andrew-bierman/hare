@@ -5,7 +5,7 @@ on:
     branches: [main, master]
   # Every base, so each PR in a stack is checked and not only the one that targets main.
   pull_request:
-  # PRs skip the macOS jobs. Run this workflow by hand to test a branch's Apple apps.
+  # PRs skip the macOS jobs, and web E2E unless they change it. Run this workflow by hand to test a branch with both.
   workflow_dispatch:
 
 concurrency:
@@ -13,10 +13,12 @@ concurrency:
   # Only pull requests cancel, so a newer merge to main never cuts off a running one.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The pull request gate runs on GitHub's runners, which are free for this public repo. Only the slow web E2E uses
+# our pool (CI_LINUX_RUNNER).
 jobs:
   qa-lint:
     name: Release Config & Asset QA
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
@@ -31,13 +33,14 @@ jobs:
 
   changes:
     name: Detect Changes
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
       web: ${{ steps.detect.outputs.web }}
       apple: ${{ steps.detect.outputs.apple }}
+      e2e: ${{ steps.detect.outputs.e2e }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -56,6 +59,7 @@ jobs:
           set -euo pipefail
           web=false
           apple=false
+          e2e=false
 
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             web=true
@@ -93,6 +97,11 @@ jobs:
               while IFS= read -r file; do
                 [[ -z "$file" ]] && continue
                 case "$file" in
+                  apps/web/e2e/*|apps/web/playwright.config.*)
+                    e2e=true
+                    ;;
+                esac
+                case "$file" in
                   .github/workflows/ci.yml)
                     web=true
                     apple=true
@@ -108,13 +117,19 @@ jobs:
             fi
           fi
 
+          # After a merge, or by hand, web changes always get E2E. A pull request gets it only when it changes E2E.
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            e2e=$web
+          fi
+
+          echo "e2e=$e2e" >> "$GITHUB_OUTPUT"
           echo "web=$web" >> "$GITHUB_OUTPUT"
           echo "apple=$apple" >> "$GITHUB_OUTPUT"
-          echo "Detected targets: web=$web apple=$apple"
+          echo "Detected targets: web=$web apple=$apple e2e=$e2e"
 
   lint:
     name: Lint
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
@@ -158,7 +173,9 @@ jobs:
 
   typecheck:
     name: Type Check
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    needs: [changes]
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
@@ -192,7 +209,9 @@ jobs:
 
   unit-tests:
     name: Unit Tests
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    needs: [changes]
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
@@ -238,7 +257,7 @@ jobs:
   e2e-hare-web:
     name: E2E (hare-web ${{ matrix.shard }}/4)
     needs: [changes]
-    if: needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     permissions:
@@ -479,7 +498,7 @@ jobs:
 
   test-notify:
     name: Test Status
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: [changes, lint, typecheck, unit-tests, e2e-hare-web, ios-e2e, apple-platforms]
     if: always()
@@ -488,6 +507,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           WEB_CHANGED: ${{ needs.changes.outputs.web }}
+          E2E_WANTED: ${{ needs.changes.outputs.e2e }}
           APPLE_CHANGED: ${{ needs.changes.outputs.apple }}
         run: |
           failed=0
@@ -502,7 +522,11 @@ jobs:
             name="${entry%%:*}"
             result="${entry#*:}"
             if [[ "$result" == "skipped" ]]; then
-              if [[ "$name" == "e2e-hare-web" && "$WEB_CHANGED" == "false" ]]; then
+              if [[ "$name" == "e2e-hare-web" && "$E2E_WANTED" == "false" ]]; then
+                echo "$name skipped (${EVENT_NAME}; runs after merge)."
+                continue
+              fi
+              if [[ ( "$name" == "typecheck" || "$name" == "unit-tests" ) && "$WEB_CHANGED" == "false" ]]; then
                 echo "$name skipped (no web/package/config changes)."
                 continue
               fi
@@ -521,3 +545,30 @@ jobs:
             exit 1
           fi
           echo "All required jobs succeeded."
+
+  # E2E and the Apple jobs only run after a merge, so a failure on main has to be impossible to miss.
+  main-red:
+    name: Report a red main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [test-notify]
+    if: always() && github.event_name == 'push' && needs.test-notify.result == 'failure'
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="CI is failing on main"
+          body="$GITHUB_SHA failed: $RUN_URL"
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
+            --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          if [[ -n "$number" ]]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
