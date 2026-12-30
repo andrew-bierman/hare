@@ -8,10 +8,25 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouteContext } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { TriangleAlertIcon } from 'lucide-react'
-import { lazy, type ReactNode, Suspense, useRef, useState } from 'react'
+import {
+	lazy,
+	memo,
+	type ReactNode,
+	Suspense,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react'
 import { toast } from 'sonner'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { FieldSeparator } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AdvancedGroup } from '@/components/settings-groups'
+import { saveAgentRequest } from '@/lib/agent-settings'
+import { orgByok, orgProviderKeysQuery } from '@/lib/byok'
 import { useCapResetText } from '@/lib/local-time'
 import {
 	type AdvancedGroupId,
@@ -23,14 +38,6 @@ import {
 	SETTINGS_TABS,
 	type SettingsTabId,
 } from '@/lib/settings-groups'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Field, FieldSeparator } from '@/components/ui/field'
-import { Spinner } from '@/components/ui/spinner'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { saveAgentRequest } from '@/lib/agent-settings'
-import { orgByok, orgProviderKeysQuery } from '@/lib/byok'
 import { BlocksSection, MemorySection } from './agent-settings/context-sections'
 import { AdvancedSection, AgentSection, SpendingSection } from './agent-settings/general-sections'
 import { McpSection } from './agent-settings/mcp-section'
@@ -39,6 +46,7 @@ import { SchedulesSettings } from './agent-settings/schedules-settings'
 import { type RenderAdvancedGroup, useSettingsForm } from './agent-settings/settings-form'
 import { SubAgentsSettings } from './agent-settings/sub-agents-section'
 import { ToolsSection } from './agent-settings/tools-section'
+import { VersionFormSaveBar } from './agent-settings/version-form-save-bar'
 import { VoiceSection } from './agent-settings/voice-section'
 import { WorkflowsSection } from './agent-settings/workflows-section'
 
@@ -120,7 +128,7 @@ function VersionForm({
 	const { session } = useRouteContext({ from: '/_app' })
 	const orgId = session.session.activeOrganizationId ?? ''
 	const providerKeys = useQuery(orgProviderKeysQuery(orgId))
-	const byok = orgByok(orgId, providerKeys.data)
+	const byok = useMemo(() => orgByok(orgId, providerKeys.data), [orgId, providerKeys.data])
 	const capResetText = useCapResetText(settings.orgTimezone)
 	const queryClient = useQueryClient()
 	const save = useMutation({
@@ -157,34 +165,66 @@ function VersionForm({
 	const disabled = !canEdit || save.isPending
 	const compact = mode === 'compact'
 
-	const advancedGroup: RenderAdvancedGroup = ({ group, children }) => (
-		<form.Subscribe
-			selector={(s) => ({
-				customized: customizedCount({ definition: s.values, group }),
-				hasProblem: groupHasProblem({ group, problems: problemNames(s.fieldMeta) }),
-			})}
-		>
-			{({ customized, hasProblem }) => (
-				<AdvancedGroup
-					group={group}
-					open={openGroups.has(group)}
-					onOpenChange={(open) =>
-						setOpenGroups((current) => {
-							const next = new Set(current)
-							if (open) next.add(group)
-							else next.delete(group)
-							return next
-						})
-					}
-					customized={customized}
-					hasProblem={hasProblem}
-					disabled={disabled}
-				>
-					{children}
-				</AdvancedGroup>
-			)}
-		</form.Subscribe>
+	useEffect(() => {
+		if (!canEdit) return
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.defaultPrevented) return
+			if (
+				(event.metaKey || event.ctrlKey) &&
+				!event.altKey &&
+				!event.shiftKey &&
+				event.key.toLowerCase() === 's'
+			) {
+				event.preventDefault()
+				if (!form.state.isDefaultValue && !form.state.isSubmitting) {
+					void form.handleSubmit()
+				}
+			}
+		}
+		window.addEventListener('keydown', onKeyDown)
+		return () => window.removeEventListener('keydown', onKeyDown)
+	}, [canEdit, form])
+
+	const handleGroupOpenChange = useCallback((group: AdvancedGroupId, open: boolean) => {
+		setOpenGroups((current) => {
+			if (open === current.has(group)) return current
+			const next = new Set(current)
+			if (open) next.add(group)
+			else next.delete(group)
+			return next
+		})
+	}, [])
+
+	const advancedGroup: RenderAdvancedGroup = useCallback(
+		({ group, children }) => (
+			<form.Subscribe
+				selector={(s) => ({
+					customized: customizedCount({ definition: s.values, group }),
+					hasProblem: groupHasProblem({ group, problems: problemNames(s.fieldMeta) }),
+				})}
+			>
+				{({ customized, hasProblem }) => (
+					<AdvancedGroup
+						group={group}
+						open={openGroups.has(group)}
+						onOpenChange={(open) => handleGroupOpenChange(group, open)}
+						customized={customized}
+						hasProblem={hasProblem}
+						disabled={disabled}
+					>
+						{children}
+					</AdvancedGroup>
+				)}
+			</form.Subscribe>
+		),
+		[disabled, form, handleGroupOpenChange, openGroups],
 	)
+
+	const handleDiscard = useCallback(() => {
+		form.reset()
+		onDirtyChange(false)
+		setDiscards((count) => count + 1)
+	}, [form, onDirtyChange])
 
 	const sections: VersionFormSections = {
 		agent: <AgentSection form={form} disabled={disabled} compact={compact} />,
@@ -319,11 +359,7 @@ function VersionForm({
 				versionNumber={agent.versionNumber}
 				newerVersion={newerVersion}
 				saveError={save.error}
-				onDiscard={() => {
-					form.reset()
-					onDirtyChange(false)
-					setDiscards((count) => count + 1)
-				}}
+				onDiscard={handleDiscard}
 			/>
 		</form>
 	)
@@ -344,7 +380,7 @@ interface VersionFormSections {
 	workflows: ReactNode
 }
 
-function VersionFormBody({
+const VersionFormBody = memo(function VersionFormBody({
 	compact,
 	tab,
 	onTabChange,
@@ -451,71 +487,4 @@ function VersionFormBody({
 			</TabsContent>
 		</Tabs>
 	)
-}
-
-function VersionFormSaveBar({
-	form,
-	canEdit,
-	versionNumber,
-	newerVersion,
-	saveError,
-	onDiscard,
-}: {
-	form: ReturnType<typeof useSettingsForm>
-	canEdit: boolean
-	versionNumber: number | null
-	newerVersion: number | null
-	saveError: Error | null
-	onDiscard: () => void
-}) {
-	return (
-		<div className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-3 border-t bg-background px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] in-data-[slot=sheet-content]:bg-popover">
-			{newerVersion !== null && (
-				<Alert>
-					<TriangleAlertIcon />
-					<AlertDescription>
-						Version {newerVersion} was saved while you were editing. Save replaces it with your
-						copy; Discard drops your edits and loads it.
-					</AlertDescription>
-				</Alert>
-			)}
-			{saveError && (
-				<Alert variant="destructive">
-					<TriangleAlertIcon />
-					<AlertDescription className="max-h-24 overflow-y-auto">
-						{saveError.message}
-					</AlertDescription>
-				</Alert>
-			)}
-			<form.Subscribe
-				selector={(s) =>
-					[problemNames(s.fieldMeta).length, s.isDefaultValue, s.isSubmitting] as const
-				}
-			>
-				{([problems, unchanged, submitting]) => (
-					<Field orientation="horizontal" className="flex-wrap">
-						<Button type="submit" disabled={!canEdit || unchanged || submitting}>
-							{submitting && <Spinner />}
-							Save
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							disabled={unchanged || submitting}
-							onClick={onDiscard}
-						>
-							Discard
-						</Button>
-						{problems > 0 ? (
-							<span className="text-destructive text-sm">
-								{problems === 1 ? '1 setting needs' : `${problems} settings need`} fixing
-							</span>
-						) : (
-							versionNumber !== null && <Badge variant="secondary">Version {versionNumber}</Badge>
-						)}
-					</Field>
-				)}
-			</form.Subscribe>
-		</div>
-	)
-}
+})

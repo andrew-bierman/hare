@@ -11,7 +11,7 @@ import {
 	UserRoundIcon,
 } from 'lucide-react'
 import { useTheme } from 'next-themes'
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -58,7 +58,7 @@ const initials = (name: string) =>
 		.slice(0, 2)
 		.toUpperCase()
 
-export function DeleteAccountConfirmation({
+export const DeleteAccountConfirmation = memo(function DeleteAccountConfirmation({
 	pending = false,
 	error = null,
 	onCancel,
@@ -98,9 +98,9 @@ export function DeleteAccountConfirmation({
 			</DialogFooter>
 		</>
 	)
-}
+})
 
-export function NavUser({
+export const NavUser = memo(function NavUser({
 	user,
 }: {
 	user: { name: string; email: string; image?: string | null }
@@ -160,11 +160,12 @@ export function NavUser({
 		}
 	}
 
+	const userInitials = useMemo(() => initials(user.name), [user.name])
 	const identity = (
 		<>
 			<Avatar className="h-8 w-8 rounded-lg">
 				<AvatarImage src={user.image ?? undefined} alt={user.name} />
-				<AvatarFallback className="rounded-lg">{initials(user.name)}</AvatarFallback>
+				<AvatarFallback className="rounded-lg">{userInitials}</AvatarFallback>
 			</Avatar>
 			<div className="grid flex-1 text-left text-sm leading-tight">
 				<span className="truncate font-medium">{user.name}</span>
@@ -245,22 +246,24 @@ export function NavUser({
 						</DropdownMenuItem>
 					</DropdownMenuContent>
 				</DropdownMenu>
-				<Dialog
-					open={deleteOpen}
-					onOpenChange={(open) => {
-						if (!deletePending) setDeleteOpen(open)
-					}}
-				>
-					<DialogContent showCloseButton={false}>
-						<DeleteAccountConfirmation
-							pending={deletePending}
-							error={deleteError}
-							onCancel={() => setDeleteOpen(false)}
-							onConfirm={() => void confirmDeleteAccount()}
-						/>
-					</DialogContent>
-				</Dialog>
+				{deleteOpen && (
+					<Dialog
+						open={deleteOpen}
+						onOpenChange={(open) => {
+							if (!deletePending) setDeleteOpen(open)
+						}}
+					>
+						<DialogContent showCloseButton={false}>
+							<DeleteAccountConfirmation
+								pending={deletePending}
+								error={deleteError}
+								onCancel={() => setDeleteOpen(false)}
+								onConfirm={() => void confirmDeleteAccount()}
+							/>
+						</DialogContent>
+					</Dialog>
+				)}
 			</SidebarMenuItem>
 		</SidebarMenu>
 	)
-}
+})

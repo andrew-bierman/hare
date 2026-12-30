@@ -46,6 +46,11 @@ export const KEYBOARD_SHORTCUT_GROUPS: readonly KeyboardShortcutGroup[] = [
 				description: 'Expand or collapse the workspace sidebar',
 			},
 			{
+				keys: ['⌘', 'S'],
+				label: 'Save settings',
+				description: 'Save unsaved changes in agent settings or memory',
+			},
+			{
 				keys: ['?'],
 				label: 'Keyboard shortcuts',
 				description: 'Open or close this shortcuts reference',
