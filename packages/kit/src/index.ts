@@ -1,4 +1,5 @@
 // @hare/kit: Tern's agent helpers as plain functions, composed by HareChat.
+export * from './byok'
 export * from './catalog'
 export * from './compaction'
 export * from './history'

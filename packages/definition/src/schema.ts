@@ -93,6 +93,8 @@ export const AgentDefinitionV1 = z
 			requestTimeoutMs: z.number().int().min(10_000).max(300_000).default(60_000),
 			/** Prefix-cache reuse on Workers AI across replicas. */
 			sessionAffinity: z.boolean().default(true),
+			/** Zero Data Retention for gateway-routed (BYOK) requests: sent as `zdr` on the model. On by default. */
+			zdr: z.boolean().default(true),
 			/** Optional per-agent sampling overrides, applied per leg via `defaultSettingsMiddleware`. */
 			sampling: ModelSampling,
 			/** Per-vendor provider options (`cloudflare` is intentionally withheld). */

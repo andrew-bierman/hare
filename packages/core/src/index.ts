@@ -169,3 +169,13 @@ export {
 	WebhookEndpointOutput,
 	webhookEndpointUrl,
 } from './webhooks'
+export {
+	listProviderKeysOp,
+	revokeProviderKeyOp,
+	setProviderKeyOp,
+	SetProviderKeyBody,
+	SetProviderKeyInput,
+	ListProviderKeysOutput,
+	SetProviderKeyOutput,
+	RevokeProviderKeyOutput,
+} from './provider-keys'

@@ -33,6 +33,12 @@ import {
 	unsubscribePushOp,
 } from './push'
 import { RunAgentBodyInput, runAgentOp } from './runs'
+import {
+	listProviderKeysOp,
+	revokeProviderKeyOp,
+	setProviderKeyOp,
+	SetProviderKeyBody,
+} from './provider-keys'
 import { SaveAgentBodyInput } from './schemas'
 import {
 	getAgentDefinitionOp,
@@ -222,6 +228,19 @@ export function createApi(deps: ApiDeps) {
 		input: (_params, _body, query) => query,
 	})
 	const setOrgTimezone = opRoute(deps, setOrgTimezoneOp, { hasBody: true })
+	const listProviderKeys = opRoute(deps, listProviderKeysOp, {
+		hasBody: false,
+		input: (params) => ({ orgId: params.orgId }),
+	})
+	const setProviderKey = opRoute(deps, setProviderKeyOp, {
+		hasBody: true,
+		bodySchema: SetProviderKeyBody,
+		input: (params, body) => ({ ...(body as object), orgId: params.orgId }),
+	})
+	const revokeProviderKey = opRoute(deps, revokeProviderKeyOp, {
+		hasBody: false,
+		input: (params) => ({ orgId: params.orgId, provider: params.provider }),
+	})
 	const dailySpend = opRoute(deps, getDailySpendOp, {
 		hasBody: false,
 		querySchema: DailySpendInput,
@@ -352,6 +371,13 @@ export function createApi(deps: ApiDeps) {
 		.post('/orgs/:orgId/agents/import', importAgent.handler, importAgent.hook)
 		.get('/orgs/:orgId/members', listMembers.handler, listMembers.hook)
 		.get('/orgs/:orgId/usage', usageSummary.handler, usageSummary.hook)
+		.get('/orgs/:orgId/provider-keys', listProviderKeys.handler, listProviderKeys.hook)
+		.post('/orgs/:orgId/provider-keys', setProviderKey.handler, setProviderKey.hook)
+		.delete(
+			'/orgs/:orgId/provider-keys/:provider',
+			revokeProviderKey.handler,
+			revokeProviderKey.hook,
+		)
 		.patch('/orgs/:orgId/usage/timezone', setOrgTimezone.handler, setOrgTimezone.hook)
 		.get('/orgs/:orgId/usage/daily', dailySpend.handler, dailySpend.hook)
 		.get('/orgs/:orgId/usage/ledger', ledgerEntries.handler, ledgerEntries.hook)

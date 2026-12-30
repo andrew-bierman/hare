@@ -16,8 +16,10 @@ import {
 	catalogEfforts,
 	catalogFetchedAt,
 	catalogPrices,
+	byokFee,
 	charge,
 	createDb,
+	getProviderKey,
 	evaluateSpendGate,
 	loadAgentTurn,
 	loadSubAgentSummaries,
@@ -52,7 +54,11 @@ import {
 	answeringModel,
 	buildStructuredOutput,
 	capToolResult,
+	byokFeeMicroUsd,
 	chargeMicroUsd,
+	decryptProviderKey,
+	providerForModelId,
+	providerKeyAad,
 	checkReminderLimit,
 	checkScheduleMinInterval,
 	compactionDue,
@@ -141,6 +147,7 @@ import {
 import { z } from 'zod'
 import {
 	buildAIOptions,
+	byokModel,
 	DEFAULT_GATEWAY_HEADERS,
 	type GatewayMetadata,
 	resolveGatewayId,
@@ -203,6 +210,8 @@ interface TurnBilling {
 	markupBps: number
 	prices: Map<string, Record<string, number>>
 	modelId: string
+	/** BYOK fee for gateway-catalog legs, when the org has a key for the model. */
+	byok?: { provider: string; feeBps: number; floorMicroUsd: number }
 }
 
 /** Idle timeout after which an inactive voice call is ended automatically. */
@@ -309,6 +318,10 @@ export interface ModelSpec {
 	eventId?: string
 	maxAttempts?: 1 | 2 | 3 | 4 | 5
 	sessionAffinity?: string
+	/** BYOK keys resolved for this spec's model ids, keyed by model id. */
+	byok?: Record<string, { provider: string; apiKey: string }>
+	/** Whether to send `zdr` on BYOK (provider-native) legs. */
+	zdr?: boolean
 }
 
 /**
@@ -690,6 +703,33 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
+	/** Resolves BYOK keys for a spec's model ids (org-scoped, decrypted in memory only). */
+	async #withByok(spec: ModelSpec): Promise<ModelSpec> {
+		const def = this.#loaded?.def ?? DEFAULTS
+		const orgId = this.#loaded?.row.organizationId
+		const kek = this.env.BYOK_KEK?.trim()
+		if (!orgId || !kek) return spec
+		const byok: Record<string, { provider: string; apiKey: string }> = {}
+		for (const id of [spec.id, ...(spec.fallbackId ? [spec.fallbackId] : [])]) {
+			const provider = providerForModelId(id)
+			if (!provider || byok[id]) continue
+			const row = await getProviderKey(createDb(this.env.DB), { organizationId: orgId, provider })
+			if (!row || row.status !== 'active') continue
+			try {
+				const apiKey = await decryptProviderKey({
+					kek,
+					ciphertext: row.ciphertext,
+					iv: row.iv,
+					aad: providerKeyAad({ organizationId: orgId, provider }),
+				})
+				byok[id] = { provider, apiKey }
+			} catch {
+				// A bad KEK or AAD means the key is unusable; fall back to the gateway default.
+			}
+		}
+		return { ...spec, byok, zdr: def.model.zdr ?? true }
+	}
+
 	/**
 	 * The language model for a spec, through the named AI Gateway. A provider that has not started answering
 	 * within `requestTimeoutMs` fails the call, and a call that fails before any output is answered by the
@@ -707,6 +747,20 @@ export class HareChat extends VoiceThink<Env> {
 			}),
 		)
 		const model = (id: string, fallback?: FallbackLeg[]) => {
+			const byok = spec.byok?.[id]
+			if (byok) {
+				const built = byokModel({
+					provider: byok.provider as 'anthropic' | 'openai' | 'google',
+					modelId: id,
+					apiKey: byok.apiKey,
+					zdr: spec.zdr ?? true,
+				})
+				return ai(built.model as never, {
+					...(fallback && { fallback }),
+					headers: { ...DEFAULT_GATEWAY_HEADERS, 'cf-aig-no-wholesale': 'true' },
+					...built.options,
+				})
+			}
 			const effort = spec.efforts[id] ?? PROVIDER_DEFAULT
 			return ai(id as CloudflareLanguageModelId, {
 				...(fallback && { fallback }),
@@ -973,7 +1027,7 @@ export class HareChat extends VoiceThink<Env> {
 			meter: Meter
 			ref: string
 			cost: ExactCost
-			billing: { markupBps: number }
+			billing: { markupBps: number; byok?: { provider: string; feeBps: number; floorMicroUsd: number } }
 			turn?: string
 			step?: number
 			model?: string
@@ -985,7 +1039,14 @@ export class HareChat extends VoiceThink<Env> {
 		const identity = this.#identity()
 		// Stable across eviction, so a replayed child charge keeps its ref; turn and tool-call ids keep refs unique.
 		const childPrefix = identity.parentAgentId ? `sub:${loaded.row.agentId}:` : ''
-		const amount = chargeMicroUsd(input.cost, input.billing.markupBps)
+		const base = baseMicroUsd(input.cost)
+		const byok =
+			input.billing.byok && input.model && providerForModelId(input.model) === input.billing.byok.provider
+				? input.billing.byok
+				: undefined
+		const amount = byok
+			? byokFeeMicroUsd({ baseMicroUsd: base, feeBps: byok.feeBps, floorMicroUsd: byok.floorMicroUsd })
+			: chargeMicroUsd(input.cost, input.billing.markupBps)
 		const charged = await charge(createDb(this.env.DB), {
 			orgId: loaded.row.organizationId,
 			agentId: loaded.row.agentId,
@@ -1000,6 +1061,7 @@ export class HareChat extends VoiceThink<Env> {
 			...(input.turn && { turnId: input.turn }),
 			...(input.step !== undefined && { step: input.step }),
 			...(input.model && { model: input.model }),
+			...(byok && { credential: 'byok' as const }),
 			...(input.qty && { qty: input.qty }),
 		})
 		if (charged && input.turn) {
@@ -1093,7 +1155,7 @@ export class HareChat extends VoiceThink<Env> {
 						}
 						const tracing = this.#tracingInstance
 						const result = await generateText({
-							model: this.languageModel(this.#spec(fallback, null, false)),
+							model: this.languageModel(await this.#withByok(this.#spec(fallback, null, false))),
 							prompt,
 							...(tracing && {
 								telemetry: {
@@ -1255,7 +1317,7 @@ export class HareChat extends VoiceThink<Env> {
 	/** Loads the active definition (throwing when the agent may not run) and builds the turn's model. */
 	protected async turnModel(turn: string | null) {
 		const loaded = await this.#load()
-		return { loaded, model: this.languageModel(this.#spec(loaded.def.model.id, turn, true)) }
+		return { loaded, model: this.languageModel(await this.#withByok(this.#spec(loaded.def.model.id, turn, true))) }
 	}
 
 	/**
@@ -2080,11 +2142,16 @@ export class HareChat extends VoiceThink<Env> {
 			)
 		}
 		const billing: TurnBilling = { markupBps: bps, prices, modelId: turnModelId }
+		const byokProvider = providerForModelId(turnModelId)
+		if (byokProvider && this.env.BYOK_KEK?.trim()) {
+			const fee = await byokFee(createDb(this.env.DB), loaded.row.organizationId)
+			billing.byok = { provider: byokProvider, feeBps: fee.feeBps, floorMicroUsd: fee.floorMicroUsd }
+		}
 		const allowFallback =
 			!decision.downgraded &&
 			def.model.fallbackId !== turnModelId &&
 			prices.has(def.model.fallbackId)
-		const model = this.languageModel(this.#spec(turnModelId, turn, allowFallback, origin))
+		const model = this.languageModel(await this.#withByok(this.#spec(turnModelId, turn, allowFallback, origin)))
 		if (turn) {
 			this.#billing.set(turn, billing)
 			this.#ensureTurnTable()

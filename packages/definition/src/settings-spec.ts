@@ -82,6 +82,11 @@ const SETTINGS_LAYOUT: LayoutTab[] = [
 						label: 'Session affinity',
 						hint: "Route a thread's turns to the same replica so its prompt prefix stays cached.",
 					},
+					{
+						path: 'model.zdr',
+						label: 'Zero Data Retention (BYOK)',
+						hint: 'Send the request with zdr on so the gateway does not retain prompts or responses. On by default.',
+					},
 				],
 			},
 			{

@@ -32,6 +32,7 @@ export {
 } from './catalog'
 export {
 	adjust,
+	byokFee,
 	catalogPrices,
 	charge,
 	evaluateSpendGate,
@@ -51,6 +52,14 @@ export {
 } from './ledger'
 export { deliverPushNotification, notifyUser, type PushDeliveryResult } from './push'
 export { DEFAULT_MARKUP_BPS } from './schema'
+export {
+	getProviderKey,
+	listProviderKeys,
+	revokeProviderKey,
+	upsertProviderKey,
+	type ProviderKeyRow,
+	type ProviderKeyView,
+} from './provider-keys'
 export {
 	getWebhookEndpoint,
 	getWebhookEndpointById,

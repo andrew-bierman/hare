@@ -466,6 +466,17 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "type": "Toggle",
     },
+    "model.zdr": {
+      "props": {
+        "disabled": false,
+        "hint": "Send the request with zdr on so the gateway does not retain prompts or responses. On by default.",
+        "label": "Zero Data Retention (BYOK)",
+        "value": {
+          "$bindState": "/definition/model/zdr",
+        },
+      },
+      "type": "Toggle",
+    },
     "name": {
       "props": {
         "disabled": false,
@@ -599,6 +610,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "model.fallbackId",
         "model.requestTimeoutMs",
         "model.sessionAffinity",
+        "model.zdr",
       ],
       "props": {
         "footer": "Workers AI and AI Gateway catalog models that call tools, priced from the live catalog. Changes apply from the next turn.",
@@ -1038,6 +1050,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
           "topP": null,
         },
         "sessionAffinity": true,
+        "zdr": true,
       },
       "name": "A",
       "responseSchema": null,

@@ -8,6 +8,7 @@ interface __BaseEnv_Env {
 	HARE_WEB_ORIGIN?: string
 	HARE_AGENTS_ORIGIN?: string
 	AI_GATEWAY_ID?: string
+	BYOK_KEK?: string
 	HARE_ENV: 'production'
 	HARE_WEB_SEARCH_MICRO_USD?: string
 	/** VAPID public key (base64url) for Web Push; the private key is a secret, never a var. */

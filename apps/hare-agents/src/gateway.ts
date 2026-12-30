@@ -1,3 +1,8 @@
+import { createAnthropic } from '@ai-sdk/anthropic'
+import { createGoogleGenerativeAI } from '@ai-sdk/google'
+import { createOpenAI } from '@ai-sdk/openai'
+import type { LanguageModel } from 'ai'
+
 /** Scalar metadata accepted by Cloudflare AI Gateway (`cf-aig-metadata`). */
 export type GatewayMetadata = Record<string, string | number | boolean>
 
@@ -47,4 +52,32 @@ export function buildAIOptions(input: {
 			},
 		}),
 	}
+}
+
+/**
+ * Builds a provider-native model for an org's own key. `vendorKey: 'request'` forwards the
+ * key on the provider-native path (the gateway does not substitute a stored key), and
+ * `gateway.zdr` sends `cf-aig-zdr` so the gateway does not retain prompts or responses.
+ * The key is passed only to the provider factory; it never appears in logs or the ledger.
+ */
+export function byokModel(input: {
+	provider: 'anthropic' | 'openai' | 'google'
+	modelId: string
+	apiKey: string
+	zdr: boolean
+}): { model: LanguageModel; options: { vendorKey: 'request'; gateway: { zdr: boolean } } } {
+	const { provider, modelId, apiKey, zdr } = input
+	let model: LanguageModel
+	switch (provider) {
+		case 'anthropic':
+			model = createAnthropic({ apiKey }).languageModel(modelId as never)
+			break
+		case 'openai':
+			model = createOpenAI({ apiKey }).languageModel(modelId as never)
+			break
+		case 'google':
+			model = createGoogleGenerativeAI({ apiKey }).languageModel(modelId as never)
+			break
+	}
+	return { model, options: { vendorKey: 'request', gateway: { zdr } } }
 }

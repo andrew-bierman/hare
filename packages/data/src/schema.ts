@@ -81,7 +81,36 @@ export const orgBilling = sqliteTable('org_billing', {
 	updatedAt: updatedAt(),
 	/** IANA timezone for the org's daily spend boundary (both org and agent caps). */
 	timezone: text('timezone').default('UTC').notNull(),
+	/** BYOK fee: basis points of the gateway-estimated base cost, floored at `byokFeeFloorMicroUsd`. */
+	byokFeeBps: integer('byok_fee_bps').default(1000).notNull(),
+	byokFeeFloorMicroUsd: integer('byok_fee_floor_micro_usd').default(1000).notNull(),
 })
+
+/**
+ * One active provider key per org per provider, AES-256-GCM encrypted under `BYOK_KEK` with
+ * AAD `{organizationId}:{provider}`. Plaintext is never stored; only `last4` is shown in the UI.
+ */
+export const providerKeys = sqliteTable(
+	'provider_keys',
+	{
+		id: text('id').primaryKey(),
+		organizationId: text('organization_id')
+			.notNull()
+			.references(() => organization.id, { onDelete: 'cascade' }),
+		provider: text('provider', { enum: ['anthropic', 'openai', 'google'] }).notNull(),
+		ciphertext: text('ciphertext').notNull(),
+		iv: text('iv').notNull(),
+		last4: text('last4').notNull(),
+		status: text('status', { enum: ['active', 'revoked'] }).default('active').notNull(),
+		createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(t) => [
+		uniqueIndex('provider_keys_organization_provider_uidx').on(t.organizationId, t.provider),
+		index('provider_keys_organization_id_idx').on(t.organizationId),
+	],
+)
 
 /**
  * Append-only journal (triggers in migration 0000 abort UPDATE and DELETE; corrections are `adjust`
@@ -109,7 +138,7 @@ export const ledgerEntries = sqliteTable(
 		/** The model that actually answered. */
 		model: text('model'),
 		fallback: integer('fallback', { mode: 'boolean' }).default(false).notNull(),
-		credential: text('credential', { enum: ['credits'] }),
+		credential: text('credential', { enum: ['credits', 'byok'] }),
 		costSource: text('cost_source', { enum: ['catalog', 'gateway'] }),
 		gatewayLogId: text('gateway_log_id'),
 		qty: text('qty', { mode: 'json' }).$type<Record<string, number>>(),

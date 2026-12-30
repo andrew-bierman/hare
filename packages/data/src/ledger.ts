@@ -39,6 +39,7 @@ interface Posting {
 	meter?: Meter | null
 	model?: string | null
 	fallback?: boolean
+	credential?: 'credits' | 'byok'
 	gatewayLogId?: string | null
 	qty?: Record<string, number> | null
 	adjusts?: string | null
@@ -72,7 +73,7 @@ async function post(db: Db, p: Posting): Promise<boolean> {
 				model: p.model ?? null,
 				fallback: p.fallback ?? false,
 				gatewayLogId: p.gatewayLogId ?? null,
-				credential: p.kind === 'charge' ? 'credits' : null,
+				credential: p.kind === 'charge' ? (p.credential ?? 'credits') : null,
 				costSource: p.kind === 'charge' ? 'catalog' : null,
 				qty: p.qty ?? null,
 				adjusts: p.adjusts ?? null,
@@ -115,6 +116,7 @@ export async function charge(
 		step?: number
 		model?: string
 		fallback?: boolean
+		credential?: 'credits' | 'byok'
 		gatewayLogId?: string
 		qty?: Record<string, number>
 		at?: Date
@@ -347,6 +349,21 @@ export async function markupBps(db: Db, orgId: string): Promise<number> {
 		.from(orgBilling)
 		.where(eq(orgBilling.organizationId, orgId))
 	return row?.bps ?? DEFAULT_MARKUP_BPS
+}
+
+/** The org's BYOK fee: basis points of the gateway-estimated base cost, floored at `floorMicroUsd`. */
+export async function byokFee(
+	db: Db,
+	orgId: string,
+): Promise<{ feeBps: number; floorMicroUsd: number }> {
+	const [row] = await db
+		.select({ feeBps: orgBilling.byokFeeBps, floorMicroUsd: orgBilling.byokFeeFloorMicroUsd })
+		.from(orgBilling)
+		.where(eq(orgBilling.organizationId, orgId))
+	return {
+		feeBps: row?.feeBps ?? 1000,
+		floorMicroUsd: row?.floorMicroUsd ?? 1000,
+	}
 }
 
 export interface ReconcileResult {

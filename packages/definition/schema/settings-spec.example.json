@@ -169,6 +169,17 @@
 					}
 				}
 			},
+			"model.zdr": {
+				"type": "Toggle",
+				"props": {
+					"label": "Zero Data Retention (BYOK)",
+					"hint": "Send the request with zdr on so the gateway does not retain prompts or responses. On by default.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/model/zdr"
+					}
+				}
+			},
 			"section-model-0": {
 				"type": "Section",
 				"props": {
@@ -180,7 +191,8 @@
 					"model.reasoningEffort",
 					"model.fallbackId",
 					"model.requestTimeoutMs",
-					"model.sessionAffinity"
+					"model.sessionAffinity",
+					"model.zdr"
 				]
 			},
 			"model.sampling.temperature": {
@@ -964,6 +976,7 @@
 					"reasoningEffort": "provider-default",
 					"requestTimeoutMs": 60000,
 					"sessionAffinity": true,
+					"zdr": true,
 					"sampling": {
 						"temperature": null,
 						"topP": null,

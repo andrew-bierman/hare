@@ -271,6 +271,10 @@
 									"default": true,
 									"type": "boolean"
 								},
+								"zdr": {
+									"default": true,
+									"type": "boolean"
+								},
 								"sampling": {
 									"type": "object",
 									"properties": {
@@ -465,6 +469,7 @@
 								"reasoningEffort",
 								"requestTimeoutMs",
 								"sessionAffinity",
+								"zdr",
 								"sampling",
 								"providerOptions"
 							],
@@ -1143,6 +1148,10 @@
 													"default": true,
 													"type": "boolean"
 												},
+												"zdr": {
+													"default": true,
+													"type": "boolean"
+												},
 												"sampling": {
 													"type": "object",
 													"properties": {
@@ -1337,6 +1346,7 @@
 												"reasoningEffort",
 												"requestTimeoutMs",
 												"sessionAffinity",
+												"zdr",
 												"sampling",
 												"providerOptions"
 											],

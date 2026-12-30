@@ -37,6 +37,7 @@ export function getApi() {
 			mode,
 			launched: isLaunched(env),
 			webhookKek: env.WEBHOOK_KEK,
+			byokKek: env.BYOK_KEK,
 			webhookBaseUrl: env.BETTER_AUTH_URL,
 			signInConfig: {
 				mode,

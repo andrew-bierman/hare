@@ -8,6 +8,9 @@
 		"types": "wrangler types env.d.ts --include-runtime false"
 	},
 	"dependencies": {
+		"@ai-sdk/anthropic": "catalog:",
+		"@ai-sdk/google": "catalog:",
+		"@ai-sdk/openai": "catalog:",
 		"@cloudflare/codemode": "0.5.10",
 		"@cloudflare/think": "catalog:",
 		"@hare/data": "workspace:*",

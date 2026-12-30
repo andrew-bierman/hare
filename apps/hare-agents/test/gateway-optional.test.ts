@@ -2,6 +2,7 @@ import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import {
+	byokModel,
 	buildAIOptions,
 	compactGatewayMetadata,
 	DEFAULT_GATEWAY_HEADERS,
@@ -65,5 +66,20 @@ describe('AI_GATEWAY_ID optional', () => {
 	it('reconcileLastHour succeeds without calling gateway when AI_GATEWAY_ID is unset', async () => {
 		const result = await reconcileLastHour({ ...env, AI_GATEWAY_ID: undefined }, Date.now())
 		expect(Array.isArray(result)).toBe(true)
+	})
+})
+
+describe('BYOK gateway model', () => {
+	it('builds a provider-native model with vendorKey request and zdr', () => {
+		const { model, options } = byokModel({
+			provider: 'anthropic',
+			modelId: 'claude-sonnet-4-5',
+			apiKey: 'sk-ant-test',
+			zdr: true,
+		})
+		expect(model).toBeDefined()
+		expect(options).toEqual({ vendorKey: 'request', gateway: { zdr: true } })
+		const off = byokModel({ provider: 'openai', modelId: 'gpt-5', apiKey: 'sk-test', zdr: false })
+		expect(off.options).toEqual({ vendorKey: 'request', gateway: { zdr: false } })
 	})
 })
