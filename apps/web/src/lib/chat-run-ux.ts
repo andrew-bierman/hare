@@ -1,9 +1,6 @@
 // Pure UX helpers for live sub-agent runs, background tool runs, paused code approvals, and rich tool outputs.
-import type { AsyncToolRunInfo } from '@hare/definition'
 import { extractVaultedToolOutputRef } from '@hare/kit/browser'
-import { isToolUIPart } from 'ai'
 import { type ArtifactKind, detectArtifactKind, formatArtifactJson } from '@/lib/artifact-preview'
-import type { groupMessageParts } from '@/lib/chat-view'
 import type { PendingCodeAction } from '@/lib/hare-chat'
 import { formatCompactBytes } from '@/lib/tool-call-summary'
 
@@ -32,13 +29,6 @@ export interface PausedCodeActionSummary {
 export interface RichToolOutputPreview {
 	readonly content: string
 	readonly kind: ArtifactKind
-}
-
-export interface ActivitySubRunSummary {
-	readonly subAgentCount: number
-	readonly runningSubAgentCount: number
-	readonly backgroundCount: number
-	readonly runningBackgroundCount: number
 }
 
 /** Clamps a `[0, 1]` progress fraction into an integer percentage `0..100`, or `null` if unset. */
@@ -145,41 +135,5 @@ export function getRichToolOutputPreview(
 	return {
 		content,
 		kind: detectArtifactKind({ content }),
-	}
-}
-
-type ActivityEntries = Extract<
-	ReturnType<typeof groupMessageParts>[number],
-	{ kind: 'activity' }
->['entries']
-
-/** Counts sub-agent and background runs attached to tool calls inside a grouped activity block. */
-export function summarizeActivitySubRuns(
-	entries: ActivityEntries,
-	getRunsForToolCall: (toolCallId: string) => readonly { status: string }[],
-	getAsyncRunsForToolCall: (toolCallId: string) => readonly AsyncToolRunInfo[],
-): ActivitySubRunSummary {
-	let subAgentCount = 0
-	let runningSubAgentCount = 0
-	let backgroundCount = 0
-	let runningBackgroundCount = 0
-	for (const { part } of entries) {
-		if (!isToolUIPart(part)) continue
-		const subRuns = getRunsForToolCall(part.toolCallId)
-		subAgentCount += subRuns.length
-		for (const run of subRuns) {
-			if (run.status === 'running') runningSubAgentCount += 1
-		}
-		const asyncRuns = getAsyncRunsForToolCall(part.toolCallId)
-		backgroundCount += asyncRuns.length
-		for (const run of asyncRuns) {
-			if (run.status === 'running') runningBackgroundCount += 1
-		}
-	}
-	return {
-		subAgentCount,
-		runningSubAgentCount,
-		backgroundCount,
-		runningBackgroundCount,
 	}
 }

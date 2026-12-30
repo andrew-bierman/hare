@@ -1,6 +1,6 @@
 // Pure summarization, secret-safe preview, output metrics, and shared 1s ticker helpers for chat tool calls.
-import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
-import { type groupMessageParts, toolBadgeState, toolTitle } from '@/lib/chat-view'
+import type { UIMessage } from 'ai'
+import { toolTitle } from '@/lib/chat-view'
 
 const PRIORITY_INPUT_KEYS = [
 	'query',
@@ -34,7 +34,6 @@ const SAFE_PRIORITY_INPUT_KEYS = PRIORITY_INPUT_KEYS.filter(
 )
 
 const MAX_PREVIEW_CHARS = 72
-const MAX_TOOL_PREVIEW_NAMES = 3
 
 /** Counts UTF-8 byte length without allocating an encoded `Uint8Array`. */
 export function utf8ByteLength(text: string): number {
@@ -229,98 +228,6 @@ export function formatToolCopyText(value: unknown): string | null {
 	return safeJsonSerialize(value)
 }
 
-export interface ActivityEntriesSummary {
-	readonly reasoningCount: number
-	readonly toolCount: number
-	readonly runningCount: number
-	readonly approvalCount: number
-	readonly errorCount: number
-	readonly completedCount: number
-	readonly hasRunning: boolean
-	readonly headerLabel: string
-	readonly toolPreview: string | null
-}
-
-type ActivityEntries = Extract<
-	ReturnType<typeof groupMessageParts>[number],
-	{ kind: 'activity' }
->['entries']
-
-/** Single-pass status, count, and tool-name summary for a grouped `ChatActivityBlock`. */
-export function summarizeActivityEntries(
-	entries: ActivityEntries,
-	options: {
-		streaming: boolean
-		totalParts: number
-		hasRunningToolRun: (toolCallId: string) => boolean
-	},
-): ActivityEntriesSummary {
-	let reasoningCount = 0
-	let toolCount = 0
-	let runningCount = 0
-	let approvalCount = 0
-	let errorCount = 0
-	let completedCount = 0
-	let reasoningActive = false
-	const uniqueToolTitles: string[] = []
-	const seenTitles = new Set<string>()
-
-	for (const entry of entries) {
-		const { part, index } = entry
-		if (isReasoningUIPart(part)) {
-			reasoningCount += 1
-			if (options.streaming && index === options.totalParts - 1) {
-				reasoningActive = true
-			}
-			continue
-		}
-		if (isToolUIPart(part)) {
-			toolCount += 1
-			const title = part.type === 'dynamic-tool' ? toolTitle(part.toolName) : toolTitle(part.type)
-			if (!seenTitles.has(title)) {
-				seenTitles.add(title)
-				uniqueToolTitles.push(title)
-			}
-			const badge = toolBadgeState(part)
-			const runActive = options.hasRunningToolRun(part.toolCallId)
-			if (badge === 'approval-requested') {
-				approvalCount += 1
-			} else if (badge === 'output-error' || badge === 'output-denied') {
-				errorCount += 1
-			} else if (runActive || badge === 'input-streaming' || badge === 'input-available') {
-				runningCount += 1
-			} else if (badge === 'output-available') {
-				completedCount += 1
-			}
-		}
-	}
-
-	const hasRunning = reasoningActive || runningCount > 0
-	const summaryParts = [
-		reasoningCount > 0 ? (hasRunning ? 'Thinking' : 'Reasoning') : null,
-		toolCount > 0 ? `${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}` : null,
-	].filter(Boolean)
-
-	let toolPreview: string | null = null
-	if (uniqueToolTitles.length > 0) {
-		const shown = uniqueToolTitles.slice(0, MAX_TOOL_PREVIEW_NAMES).join(', ')
-		const extra = uniqueToolTitles.length - MAX_TOOL_PREVIEW_NAMES
-		toolPreview = extra > 0 ? `${shown} +${extra}` : shown
-	}
-
-	return {
-		reasoningCount,
-		toolCount,
-		runningCount,
-		approvalCount,
-		errorCount,
-		completedCount,
-		hasRunning,
-		headerLabel: summaryParts.join(' · ') || 'Activity',
-		toolPreview,
-	}
-}
-
 /** Formats elapsed milliseconds as `12s` or `2m 5s`. */
 export function formatElapsedDuration(ms: number): string {
 	const totalSeconds = Math.max(0, Math.floor(ms / 1000))
@@ -361,6 +268,13 @@ export function getActiveSecondTickerListenerCount(): number {
 }
 
 /** Returns the display title for a tool UI part (`dynamic-tool` or typed `tool-*`). */
+/** The name the tool is registered under. */
+export function toolName(
+	part: Extract<UIMessage['parts'][number], { toolCallId: string }>,
+): string {
+	return part.type === 'dynamic-tool' ? part.toolName : part.type.slice('tool-'.length)
+}
+
 export function toolPartDisplayTitle(
 	part: Extract<UIMessage['parts'][number], { toolCallId: string }>,
 ): string {

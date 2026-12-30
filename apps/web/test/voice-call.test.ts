@@ -21,8 +21,14 @@ import {
 	voiceInterruptThreshold,
 } from '../src/lib/voice-call'
 
-const agentA = { agentId: 'agent-a', userId: 'user-1', agentName: 'Alpha' }
-const agentB = { agentId: 'agent-b', userId: 'user-1', agentName: 'Beta' }
+const LOOK = { shape: 'orb', color: 'teal', temperament: 'calm' } as const
+const agentA = {
+	agentId: 'agent-a',
+	userId: 'user-1',
+	agentName: 'Alpha',
+	look: { shape: 'orb', color: 'teal', temperament: 'calm' } as const,
+}
+const agentB = { agentId: 'agent-b', userId: 'user-1', agentName: 'Beta', look: LOOK }
 
 describe('voice call state machine', () => {
 	it('moves idle -> requesting-mic -> connecting -> in-call -> idle', () => {

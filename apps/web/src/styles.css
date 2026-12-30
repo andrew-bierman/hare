@@ -4,6 +4,7 @@
 @import "@fontsource-variable/geist";
 
 @source "../node_modules/streamdown/dist/*.js";
+@import "streamdown/styles.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -129,4 +130,229 @@
   html {
     @apply font-sans;
     }
+}
+/* The agent persona (components/persona). Colour comes from data-color, the face from data-state. */
+.persona {
+	--persona-fill: oklch(0.45 0.015 285);
+	--persona-ink: oklch(0.99 0 0);
+}
+.persona[data-color='indigo'] {
+	--persona-fill: oklch(0.55 0.17 277);
+}
+.persona[data-color='teal'] {
+	--persona-fill: oklch(0.6 0.1 195);
+}
+.persona[data-color='green'] {
+	--persona-fill: oklch(0.6 0.13 150);
+}
+.persona[data-color='amber'] {
+	--persona-fill: oklch(0.76 0.15 72);
+	--persona-ink: oklch(0.25 0.04 60);
+}
+.persona[data-color='rose'] {
+	--persona-fill: oklch(0.62 0.17 10);
+}
+.dark .persona[data-color='graphite'] {
+	--persona-fill: oklch(0.68 0.012 285);
+	--persona-ink: oklch(0.17 0.01 285);
+}
+.persona-body {
+	fill: var(--persona-fill);
+}
+.persona-antenna {
+	fill: none;
+	stroke: var(--persona-fill);
+	stroke-width: 6;
+	stroke-linecap: round;
+}
+.persona[data-shape='bot'] .persona-antenna {
+	stroke-width: 7;
+}
+.persona[data-shape='bot'] .persona-face {
+	transform: translateY(4px);
+}
+.persona-face {
+	fill: var(--persona-ink);
+}
+.persona-stroke {
+	fill: none;
+	stroke: var(--persona-ink);
+	stroke-width: 4.5;
+	stroke-linecap: round;
+}
+.persona-eyes,
+.persona-eye,
+.persona-mouth {
+	transform-box: fill-box;
+	transform-origin: center;
+}
+.persona[data-state='listening'] .persona-eyes {
+	transform: scale(1.14);
+}
+.persona[data-state='thinking'] .persona-eyes {
+	transform: translate(5px, -6px);
+}
+.persona[data-state='tool'] .persona-eyes {
+	transform: translate(4px, 3px) scaleY(0.62);
+}
+.persona[data-state='approval'] .persona-eyes {
+	transform: scale(1.24);
+}
+.persona[data-state='asleep'] .persona-figure {
+	opacity: 0.6;
+}
+.persona-waves {
+	fill: none;
+	stroke: var(--persona-fill);
+	stroke-width: 4;
+	stroke-linecap: round;
+}
+.persona-dots {
+	fill: var(--persona-fill);
+}
+.persona-moon {
+	color: var(--muted-foreground);
+}
+.persona-badge circle {
+	fill: var(--background);
+	stroke: var(--border);
+	stroke-width: 2;
+}
+.persona-badge svg {
+	color: var(--foreground);
+}
+.persona[data-state='approval'] .persona-badge circle {
+	fill: oklch(0.82 0.16 80);
+	stroke: none;
+}
+.persona[data-state='approval'] .persona-badge svg {
+	color: oklch(0.25 0.05 60);
+}
+.persona[data-state='error'] .persona-badge circle {
+	fill: var(--destructive);
+	stroke: none;
+}
+.persona[data-state='error'] .persona-badge svg {
+	color: white;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.persona {
+		--persona-pace: 1;
+		--persona-lift: 2px;
+	}
+	.persona[data-temperament='cheerful'] {
+		--persona-pace: 0.75;
+		--persona-lift: 4px;
+	}
+	.persona[data-temperament='focused'] {
+		--persona-pace: 1.3;
+		--persona-lift: 1px;
+	}
+	.persona-figure {
+		transform-origin: 50px 88px;
+		animation: persona-breathe calc(4s * var(--persona-pace)) ease-in-out infinite;
+	}
+	.persona-eyes,
+	.persona-face {
+		transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+	}
+	.persona-eye {
+		animation: persona-blink calc(5s * var(--persona-pace)) infinite;
+	}
+	.persona[data-state='listening'] .persona-figure {
+		animation: none;
+		transform: scale(calc(1 + var(--persona-level, 0) * 0.14));
+		transition: transform 90ms linear;
+	}
+	.persona[data-state='thinking'] .persona-figure {
+		animation: persona-sway calc(2.2s * var(--persona-pace)) ease-in-out infinite;
+	}
+	.persona[data-state='tool'] .persona-figure {
+		animation: persona-work calc(0.9s * var(--persona-pace)) ease-in-out infinite;
+	}
+	.persona[data-state='speaking'] .persona-figure {
+		animation: persona-bounce calc(0.9s * var(--persona-pace)) ease-in-out infinite;
+	}
+	.persona[data-state='speaking'] .persona-mouth {
+		animation: persona-talk 0.42s ease-in-out infinite alternate;
+	}
+	.persona[data-state='approval'] .persona-figure {
+		animation: persona-bounce calc(1.6s * var(--persona-pace)) ease-in-out infinite;
+	}
+	.persona[data-state='error'] .persona-figure {
+		animation: persona-shake 0.4s ease-out 1;
+	}
+	.persona[data-state='asleep'] .persona-figure {
+		animation-duration: 7s;
+	}
+	.persona[data-state='asleep'] .persona-eye {
+		animation: none;
+	}
+	.persona-dots circle {
+		animation: persona-dot 1.2s ease-in-out infinite;
+	}
+	.persona-dots circle:nth-child(2) {
+		animation-delay: 0.15s;
+	}
+	.persona-dots circle:nth-child(3) {
+		animation-delay: 0.3s;
+	}
+	.persona-waves {
+		animation: persona-dot 1.6s ease-in-out infinite;
+	}
+}
+
+@keyframes persona-breathe {
+	50% {
+		transform: scale(1.025, 0.975);
+	}
+}
+@keyframes persona-blink {
+	0%,
+	94%,
+	100% {
+		transform: scaleY(1);
+	}
+	97% {
+		transform: scaleY(0.1);
+	}
+}
+@keyframes persona-sway {
+	25% {
+		transform: rotate(-4deg);
+	}
+	75% {
+		transform: rotate(4deg);
+	}
+}
+@keyframes persona-work {
+	50% {
+		transform: rotate(3deg) translateY(var(--persona-lift));
+	}
+}
+@keyframes persona-bounce {
+	50% {
+		transform: translateY(calc(var(--persona-lift) * -1.5)) scale(0.98, 1.03);
+	}
+}
+@keyframes persona-talk {
+	from {
+		transform: scaleY(0.25);
+	}
+}
+@keyframes persona-shake {
+	20%,
+	60% {
+		transform: translateX(-4px);
+	}
+	40%,
+	80% {
+		transform: translateX(4px);
+	}
+}
+@keyframes persona-dot {
+	50% {
+		opacity: 0.25;
+	}
 }

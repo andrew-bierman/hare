@@ -7,7 +7,7 @@ import type { AgentDefinition } from '@hare/definition'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouteContext } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { TriangleAlertIcon } from 'lucide-react'
+import { ChevronRightIcon, TriangleAlertIcon } from 'lucide-react'
 import {
 	lazy,
 	memo,
@@ -21,6 +21,8 @@ import {
 } from 'react'
 import { toast } from 'sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { FieldSeparator } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -42,6 +44,7 @@ import { BlocksSection, MemorySection } from './agent-settings/context-sections'
 import { AdvancedSection, AgentSection, SpendingSection } from './agent-settings/general-sections'
 import { McpSection } from './agent-settings/mcp-section'
 import { ModelSection } from './agent-settings/model-section'
+import { PersonaSection } from './agent-settings/persona-section'
 import { SchedulesSettings } from './agent-settings/schedules-settings'
 import { type RenderAdvancedGroup, useSettingsForm } from './agent-settings/settings-form'
 import { SubAgentsSettings } from './agent-settings/sub-agents-section'
@@ -228,6 +231,7 @@ function VersionForm({
 
 	const sections: VersionFormSections = {
 		agent: <AgentSection form={form} disabled={disabled} compact={compact} />,
+		persona: <PersonaSection form={form} disabled={disabled} agentId={agent.id} />,
 		model: (
 			<ModelSection
 				form={form}
@@ -368,6 +372,7 @@ function VersionForm({
 
 interface VersionFormSections {
 	agent: ReactNode
+	persona: ReactNode
 	model: ReactNode
 	spending: ReactNode
 	advanced: ReactNode
@@ -407,15 +412,30 @@ const VersionFormBody = memo(function VersionFormBody({
 			<div className={cn('flex flex-col gap-6', CLEAR_SAVE_BAR)}>
 				{sections.agent}
 				<FieldSeparator />
-				{sections.model}
-				<FieldSeparator />
-				{sections.tools}
-				<FieldSeparator />
-				{sections.mcp}
-				<FieldSeparator />
-				{sections.blocks}
-				<FieldSeparator />
-				{sections.voice}
+				{sections.persona}
+				<Collapsible>
+					<CollapsibleTrigger asChild>
+						<Button type="button" variant="ghost" className="group -ml-2 self-start">
+							Advanced
+							<ChevronRightIcon className="transition-transform group-data-[state=open]:rotate-90" />
+						</Button>
+					</CollapsibleTrigger>
+					{/* Mounted while closed, so a failed save can still find its field. */}
+					<CollapsibleContent
+						forceMount
+						className="flex flex-col gap-6 pt-4 data-[state=closed]:hidden"
+					>
+						{sections.model}
+						<FieldSeparator />
+						{sections.tools}
+						<FieldSeparator />
+						{sections.mcp}
+						<FieldSeparator />
+						{sections.blocks}
+						<FieldSeparator />
+						{sections.voice}
+					</CollapsibleContent>
+				</Collapsible>
 			</div>
 		)
 	}
@@ -440,6 +460,9 @@ const VersionFormBody = memo(function VersionFormBody({
 			<TabsContent value="general" className="flex flex-col gap-6">
 				{sections.agent}
 				<FieldSeparator />
+				{sections.persona}
+			</TabsContent>
+			<TabsContent value="advanced" className="flex flex-col gap-6">
 				{sections.model}
 				<FieldSeparator />
 				{sections.spending}

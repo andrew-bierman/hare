@@ -5,7 +5,7 @@ import {
 	CheckIcon,
 	CopyIcon,
 	FlagIcon,
-	Loader2Icon,
+	MoreHorizontalIcon,
 	RefreshCwIcon,
 	SquareIcon,
 	Volume2Icon,
@@ -33,7 +33,15 @@ import { Task, TaskContent, TaskItem, TaskTrigger } from '@/components/ai-elemen
 import { MessageFileAttachments } from '@/components/chat-attachments'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Spinner } from '@/components/ui/spinner'
 import { apiClient, unwrap } from '@/lib/api-client'
 import { contentReportPayload, groupMessageParts, messageText } from '@/lib/chat-view'
 import { useHareAgent } from '@/lib/hare-chat'
@@ -41,11 +49,11 @@ import {
 	formatLocalDateTime,
 	formatLocalTime,
 	formatUtcDateTime,
-	formatUtcTime,
 	useBrowserTimeZone,
 	useHydrated,
 } from '@/lib/local-time'
-import { type AgentToolRun, ChatActivityBlock, ChatToolPartCard } from './chat-activity'
+import { cn } from '@/lib/utils'
+import { type AgentToolRun, ChatActivityBlock } from './chat-activity'
 import { useCancelQueuedMessage } from './chat-hooks'
 
 function ChatMessageSources({
@@ -144,13 +152,18 @@ function ChatMessageBlock({
 		return message.role === 'user' ? (
 			<p className="whitespace-pre-wrap break-words">{part.text}</p>
 		) : (
-			<MessageResponse isAnimating={streaming}>{part.text}</MessageResponse>
+			<MessageResponse animated isAnimating={streaming}>
+				{part.text}
+			</MessageResponse>
 		)
 	}
 	if (isToolUIPart(part)) {
 		return (
-			<ChatToolPartCard
-				part={part}
+			<ChatActivityBlock
+				messageId={message.id}
+				totalParts={message.parts.length}
+				entries={[block.entry]}
+				streaming={streaming}
 				onApprovalResponse={onApprovalResponse}
 				getRunsForToolCall={getRunsForToolCall}
 				getAsyncRunsForToolCall={getAsyncRunsForToolCall}
@@ -284,48 +297,40 @@ export const ChatMessage = memo(function ChatMessage({
 			</MessageContent>
 			{queued && <QueuedNote messageId={message.id} />}
 			{!streaming && !queued && (
-				<MessageActions className={message.role === 'user' ? 'flex-wrap justify-end' : 'flex-wrap'}>
-					{text && <CopyAction text={text} />}
-					{text && speechSupported && onToggleSpeech && message.role === 'assistant' && (
-						<MessageAction
-							tooltip={speaking ? 'Stop reading' : 'Read aloud'}
-							aria-pressed={speaking}
-							onClick={() => onToggleSpeech(message.id, text)}
-						>
-							{speaking ? <SquareIcon /> : <Volume2Icon />}
-						</MessageAction>
+				<MessageActions
+					className={cn(
+						'transition-opacity',
+						message.role === 'user' && 'justify-end',
+						// Only the newest reply keeps its actions in view; touch screens cannot hover.
+						!onRetry &&
+							'[@media(hover:hover)]:opacity-0 focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100',
 					)}
+				>
+					{text && <CopyAction text={text} />}
 					{onRetry && (
 						<MessageAction tooltip="Retry" onClick={onRetry}>
 							<RefreshCwIcon />
 						</MessageAction>
 					)}
-					<ReportMessageAction messageId={message.id} conversationId={conversationId} />
-					{time !== undefined && <MessageTime time={time} agentTimezone={agentTimezone} />}
-					{answeredBy && (
-						<span className="max-w-full truncate px-1 text-muted-foreground text-xs">
-							{answeredBy}
-						</span>
-					)}
-					{charged !== undefined && (
-						<span
-							className="px-1 text-muted-foreground text-xs"
-							title="Charged for this turn"
-							aria-label={`Charged ${formatMicroUsd(charged)} for this turn`}
-						>
-							{formatMicroUsd(charged)}
-						</span>
-					)}
+					<MessageMenu
+						messageId={message.id}
+						conversationId={conversationId}
+						time={time}
+						agentTimezone={agentTimezone}
+						answeredBy={answeredBy}
+						charged={charged}
+						speaking={speaking}
+						onReadAloud={
+							text && speechSupported && onToggleSpeech && message.role === 'assistant'
+								? () => onToggleSpeech(message.id, text)
+								: undefined
+						}
+					/>
 				</MessageActions>
 			)}
 		</Message>
 	)
 })
-
-/**
- * A tool call's card. It opens when something in it starts to need the reader, which can be after it first
- * showed: a call streams in before its approval request does. It never closes by itself.
- */
 
 export function QueuedNote({ messageId }: { messageId: string }) {
 	const { agent } = useHareAgent()
@@ -346,38 +351,13 @@ export function QueuedNote({ messageId }: { messageId: string }) {
 	)
 }
 
-/** The report control's presentation: idle, waiting on the request, and reported. */
-export function ReportMessageActionView({
-	pending,
-	reported,
-	onReport,
-}: {
-	pending: boolean
-	reported: boolean
-	onReport: () => void
-}) {
+/** The report item's words and state: idle, waiting on the request, and reported. */
+export function reportAction({ pending, reported }: { pending: boolean; reported: boolean }) {
 	const label = pending ? 'Reporting message' : reported ? 'Message reported' : 'Report Message'
-	return (
-		<MessageAction
-			tooltip={label}
-			label={label}
-			aria-label={label}
-			aria-busy={pending}
-			disabled={pending || reported}
-			onClick={onReport}
-		>
-			{pending ? (
-				<Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
-			) : reported ? (
-				<CheckIcon aria-hidden="true" />
-			) : (
-				<FlagIcon aria-hidden="true" />
-			)}
-		</MessageAction>
-	)
+	return { label, busy: pending, disabled: pending || reported }
 }
 
-function ReportMessageAction({
+function useReportMessage({
 	messageId,
 	conversationId,
 }: {
@@ -385,7 +365,7 @@ function ReportMessageAction({
 	conversationId: string
 }) {
 	const [status, setStatus] = useState<'idle' | 'pending' | 'reported'>('idle')
-	const handleReport = async () => {
+	const report = async () => {
 		setStatus('pending')
 		try {
 			const { v1 } = await apiClient()
@@ -399,12 +379,71 @@ function ReportMessageAction({
 			)
 		}
 	}
+	const action = reportAction({ pending: status === 'pending', reported: status === 'reported' })
+	return { ...action, reported: status === 'reported', report }
+}
+
+/** Everything about a message that is not needed to read it or answer it. */
+function MessageMenu({
+	messageId,
+	conversationId,
+	time,
+	agentTimezone,
+	answeredBy,
+	charged,
+	speaking,
+	onReadAloud,
+}: {
+	messageId: string
+	conversationId: string
+	time: number | undefined
+	agentTimezone: string | undefined
+	answeredBy: string | undefined
+	charged: number | undefined
+	speaking: boolean
+	onReadAloud: (() => void) | undefined
+}) {
+	const report = useReportMessage({ messageId, conversationId })
+	const hasDetails = time !== undefined || answeredBy !== undefined || charged !== undefined
 	return (
-		<ReportMessageActionView
-			pending={status === 'pending'}
-			reported={status === 'reported'}
-			onReport={() => void handleReport()}
-		/>
+		<DropdownMenu modal={false}>
+			<DropdownMenuTrigger asChild>
+				<MessageAction label="More" aria-label="More">
+					<MoreHorizontalIcon />
+				</MessageAction>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="start" className="min-w-52">
+				{onReadAloud && (
+					<DropdownMenuItem onSelect={onReadAloud}>
+						{speaking ? <SquareIcon /> : <Volume2Icon />}
+						{speaking ? 'Stop reading' : 'Read aloud'}
+					</DropdownMenuItem>
+				)}
+				<DropdownMenuItem
+					disabled={report.disabled}
+					aria-busy={report.busy}
+					onSelect={(event) => {
+						event.preventDefault()
+						void report.report()
+					}}
+				>
+					{report.busy ? <Spinner /> : report.reported ? <CheckIcon /> : <FlagIcon />}
+					{report.label}
+				</DropdownMenuItem>
+				{hasDetails && (
+					<>
+						<DropdownMenuSeparator />
+						<DropdownMenuLabel className="flex flex-col gap-0.5 font-normal text-muted-foreground text-xs">
+							{time !== undefined && <MessageTime time={time} agentTimezone={agentTimezone} />}
+							{answeredBy && <span>Answered by {answeredBy}</span>}
+							{charged !== undefined && (
+								<span title="Charged for this turn">Cost {formatMicroUsd(charged)}</span>
+							)}
+						</DropdownMenuLabel>
+					</>
+				)}
+			</DropdownMenuContent>
+		</DropdownMenu>
 	)
 }
 
@@ -424,7 +463,7 @@ function CopyAction({ text }: { text: string }) {
 	)
 }
 
-/** The time a message was written in the viewer's local time; full date (and agent time if different) on hover. */
+/** When a message was written, in the viewer's local time, and in the agent's when that differs. */
 function MessageTime({ time, agentTimezone }: { time: number; agentTimezone?: string }) {
 	const hydrated = useHydrated()
 	const date = new Date(time)
@@ -435,16 +474,11 @@ function MessageTime({ time, agentTimezone }: { time: number; agentTimezone?: st
 		viewerTimezone !== undefined &&
 		agentTimezone !== viewerTimezone
 	return (
-		<Tooltip>
-			<TooltipTrigger asChild>
-				<time className="px-1 text-muted-foreground text-xs" dateTime={date.toISOString()}>
-					{hydrated ? formatLocalTime(date) : formatUtcTime(date)}
-				</time>
-			</TooltipTrigger>
-			<TooltipContent>
-				<div>{hydrated ? formatLocalDateTime(date) : formatUtcDateTime(date)}</div>
-				{showAgentTime && <div>{formatLocalTime(date, agentTimezone)} agent time</div>}
-			</TooltipContent>
-		</Tooltip>
+		<>
+			<time dateTime={date.toISOString()}>
+				{hydrated ? formatLocalDateTime(date) : formatUtcDateTime(date)}
+			</time>
+			{showAgentTime && <span>{formatLocalTime(date, agentTimezone)} agent time</span>}
+		</>
 	)
 }

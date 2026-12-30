@@ -16,6 +16,7 @@ import {
 } from 'react'
 import { toast } from 'sonner'
 import { connectToken } from '@/lib/connect'
+import { setVoiceLevel } from '@/lib/voice-level'
 import {
 	type ActiveCallTarget,
 	type CallEvent,
@@ -35,7 +36,7 @@ import {
 	type VoiceAgentStatus,
 	voiceInterruptThreshold,
 } from '@/lib/voice-call'
-export { ActiveCallBar, CallDock, VoiceCall } from './voice-call-controls'
+export { ActiveCallBar, CallDock, CallStage, VoiceCall } from './voice-call-controls'
 
 const PROBLEM_TOAST = { id: 'call-problem', duration: Number.POSITIVE_INFINITY, closeButton: true }
 /** Covers a socket that never opens and a server that never answers; neither reports an end by itself. */
@@ -326,6 +327,12 @@ function VoiceSocketBridge({
 		voice.connected,
 		activeMic,
 	])
+
+	// The persona follows the member's voice while it listens.
+	useEffect(() => {
+		setVoiceLevel(voice.status === 'listening' && !voice.isMuted ? voice.audioLevel : 0)
+	}, [voice.audioLevel, voice.status, voice.isMuted])
+	useEffect(() => () => setVoiceLevel(0), [])
 
 	useEffect(() => {
 		if (phase !== 'connecting' || !voice.connected || started.current) return

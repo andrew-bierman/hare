@@ -46,7 +46,6 @@ import {
 import { SpeechInput } from '@/components/ai-elements/speech-input'
 import { ComposerAttachButton, ComposerAttachmentsHeader } from '@/components/chat-attachments'
 import { Button } from '@/components/ui/button'
-import { Kbd } from '@/components/ui/kbd'
 import { joinTranscript } from '@/lib/browser-speech'
 import { messageText } from '@/lib/chat-view'
 import { uploadFilePart } from '@/lib/files'
@@ -60,6 +59,9 @@ import {
 	stepPromptHistory,
 } from '@/lib/prompt-history'
 
+/** How full the conversation is before the composer says so. */
+const CONTEXT_NOTICE_AT = 0.8
+
 export function ChatQueuedMessages({
 	queuedMessages,
 	cancelling,
@@ -72,7 +74,7 @@ export function ChatQueuedMessages({
 	if (queuedMessages.length === 0) return null
 	return (
 		<Queue>
-			<QueueSection defaultOpen>
+			<QueueSection defaultOpen={false}>
 				<QueueSectionTrigger>
 					<QueueSectionLabel
 						count={queuedMessages.length}
@@ -136,7 +138,7 @@ export function ChatSlashMenu({
 			onMouseDown={(e) => e.preventDefault()}
 		>
 			<PromptInputCommandList label="Saved skills" className="max-h-48">
-				<PromptInputCommandGroup heading="Skills: type /slug or choose one">
+				<PromptInputCommandGroup heading="Saved skills">
 					{matches.map((skill) => (
 						<PromptInputCommandItem key={skill.slug} value={skill.slug} onSelect={onSelect}>
 							<span className="shrink-0 font-mono text-xs">{skill.command}</span>
@@ -397,7 +399,8 @@ export function ChatComposer({
 			<PromptInputFooter className="justify-between">
 				<PromptInputTools>
 					<ComposerAttachButton disabled={isUploading} />
-					{contextWindow !== null && contextWindow > 0 && (
+					{/* Only worth a place once the conversation is close to what the agent can hold. */}
+					{contextWindow !== null && estimatedTokens > contextWindow * CONTEXT_NOTICE_AT && (
 						<Context
 							usedTokens={estimatedTokens}
 							maxTokens={contextWindow}
@@ -424,16 +427,12 @@ export function ChatComposer({
 							setInput((prev) => joinTranscript(prev, transcript))
 						}
 					/>
-					{busy && (
-						// Stops the reply in progress only; queued messages keep their turns.
-						<PromptInputButton onClick={stop}>
-							<SquareIcon /> Stop <Kbd className="hidden sm:inline-flex">Esc</Kbd>
-						</PromptInputButton>
-					)}
 					<ComposerSubmitButton
 						hasText={Boolean(input.trim())}
 						connected={connected}
 						uploading={isUploading}
+						busy={busy}
+						onStop={stop}
 					/>
 				</div>
 			</PromptInputFooter>
@@ -441,20 +440,41 @@ export function ChatComposer({
 	)
 }
 
+/** One button: Stop while a reply runs and nothing is typed, otherwise Send. */
 function ComposerSubmitButton({
 	hasText,
 	connected,
 	uploading,
+	busy,
+	onStop,
 }: {
 	hasText: boolean
 	connected: boolean
 	uploading: boolean
+	busy: boolean
+	onStop: () => void
 }) {
 	const attachments = usePromptInputAttachments()
+	const empty = !hasText && attachments.files.length === 0
+	if (busy && empty && !uploading) {
+		// Stops the reply in progress only; queued messages keep their turns.
+		return (
+			<PromptInputButton
+				variant="default"
+				className="rounded-full"
+				onClick={onStop}
+				title="Stop (Esc)"
+				aria-label="Stop"
+			>
+				<SquareIcon />
+			</PromptInputButton>
+		)
+	}
 	return (
 		<PromptInputSubmit
+			className="rounded-full"
 			status={uploading ? 'submitted' : undefined}
-			disabled={(!hasText && attachments.files.length === 0) || !connected || uploading}
+			disabled={empty || !connected || uploading}
 		/>
 	)
 }

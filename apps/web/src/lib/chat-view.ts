@@ -130,7 +130,8 @@ export type ChatErrorKind =
 
 const MODEL_NO_PRICE_RE = /has no catalog price and cannot run turns/i
 const CONNECTION_CLOSED_RE = /websocket closed|closed mid-(?:stream|reply)|connection closed/i
-const TIMEOUT_ERROR_RE = /cf-aig-request-timeout|\b408\b|\b504\b|timed?\s*out|gateway timeout/i
+const TIMEOUT_ERROR_RE =
+	/cf-aig-request-timeout|\b408\b|\b504\b|timed?\s*out|gateway timeout|assistant was interrupted/i
 const RATE_LIMIT_ERROR_RE = /\b429\b|rate.?limit|too many requests/i
 const PROVIDER_ERROR_RE =
 	/\b50[023]\b|bad gateway|service unavailable|ai gateway|upstream|provider.?error|model provider returned an error/i

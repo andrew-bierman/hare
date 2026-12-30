@@ -867,7 +867,11 @@ describe('agent settings groups', () => {
 	it('should open the group that holds a problem, staying on the current tab when it has one', () => {
 		const problems = ['schedules.maxPerAgent', 'model.sampling.stopSequences[1]', 'blocks[0].label']
 		expect(locateProblems({ problems, currentTab: 'voice' })).toEqual({
-			tab: 'general',
+			tab: 'capabilities',
+			groups: [],
+		})
+		expect(locateProblems({ problems, currentTab: 'advanced' })).toEqual({
+			tab: 'advanced',
 			groups: ['model'],
 		})
 		expect(locateProblems({ problems, currentTab: 'capabilities' })).toEqual({
