@@ -269,6 +269,6 @@ export function toolSubrequestCost(options: {
 	if (toolName === 'web_fetch') return { cost: 2, kind: 'web_fetch' }
 	if (toolName === 'browser') return { cost: 3, kind: 'browser' }
 	if (isMcp || toolName.startsWith('tool_')) return { cost: 2, kind: 'mcp' }
-	if (toolName.startsWith('ask_')) return { cost: 2, kind: 'sub_agent' }
+	if (toolName === 'delegate') return { cost: 2, kind: 'sub_agent' }
 	return null
 }

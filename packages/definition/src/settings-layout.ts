@@ -625,7 +625,7 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 					{
 						path: 'subAgents.agents',
 						label: 'Sub-agents',
-						hint: 'Sibling agents this agent may delegate to (up to 20). Wait returns the answer in the turn; background runs detached and notifies on completion.',
+						hint: 'Sibling agents this agent may delegate to (up to 20). Tasks run in the background from a chat, and inside the turn on calls and API runs.',
 					},
 					{
 						path: 'subAgents.workers',
@@ -645,14 +645,14 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 					{
 						path: 'subAgents.maxBudgetMs',
 						label: 'Max run budget (minutes)',
-						hint: 'Absolute safety ceiling for detached sub-agent runs (1–1440 minutes).',
+						hint: 'Absolute safety ceiling for background sub-agent runs (1–1440 minutes).',
 						scale: 60_000,
 						step: 5,
 					},
 					{
 						path: 'subAgents.noProgressBudgetMs',
 						label: 'No-progress timeout (minutes)',
-						hint: 'Cancel a detached run that makes no progress for this long (0 disables; otherwise 1–1440 minutes).',
+						hint: 'Cancel a background run that makes no progress for this long (0 disables; otherwise 1–1440 minutes).',
 						scale: 60_000,
 						step: 5,
 					},

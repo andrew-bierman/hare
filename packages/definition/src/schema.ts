@@ -328,7 +328,7 @@ export const AgentDefinitionV1 = z
 					.array(
 						z.strictObject({
 							agentId: z.string().min(1),
-							/** `wait` returns the answer inside the turn; `background` runs detached and notifies on finish. */
+							/** Accepted so saved definitions stay valid; nothing reads it. */
 							mode: z.enum(SUB_AGENT_MODES).default('wait'),
 							/** Accepted so saved definitions stay valid; nothing reads it. */
 							milestones: z
@@ -354,6 +354,7 @@ export const AgentDefinitionV1 = z
 								.array(z.string().min(1))
 								.max(10)
 								.default(['workspace', 'toolSearch']),
+							/** Accepted so saved definitions stay valid; nothing reads it. */
 							mode: z.enum(SUB_AGENT_MODES).default('wait'),
 							maxConcurrent: z.number().int().min(1).max(20).optional(),
 						}),

@@ -3217,76 +3217,47 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
-	 * One tool per declared sub-agent (depth 1). The target id, parent id, user id, and org id are bound
-	 * from the parent's loaded definition and identity — never taken from model input.
+	 * Whether the turn can end before its sub-agents do: a member is in the chat to read the result when it
+	 * arrives. A voice call, the API, a schedule and a webhook need the answer inside the turn.
 	 */
-	#subAgentTools(def: AgentDefinition): ToolSet {
-		const loaded = this.#loaded
-		if (!loaded) return {}
+	#canRunInBackground() {
+		const channel = this.activeTurn?.channel
+		if (channel === VOICE_CHANNEL || channel === API_CHANNEL || channel === API_EVENT_CHANNEL)
+			return false
+		const metadata = this.messages.filter((m) => m.role === 'user').at(-1)?.metadata as
+			{ source?: unknown; webhookId?: unknown } | undefined
+		return metadata?.source !== 'schedule' && !metadata?.webhookId
+	}
+
+	/**
+	 * Who this agent may hand work to, keyed by the name the model uses (depth 1). The target id, parent
+	 * id, user id and org id are bound from the loaded definition and identity, never taken from the model.
+	 */
+	#delegates(def: AgentDefinition, loaded: Loaded) {
 		const identity = this.#identity()
-		const inputSchema = z.object({
-			task: z.string().min(1).describe('The task to delegate to this sub-agent'),
-		})
-		const tools: ToolSet = {}
-		const used = new Set<string>()
-		const unique = (base: string) => {
-			let name = base
-			for (let n = 2; used.has(name); n++) name = `${base}_${n}`
-			used.add(name)
-			return name
+		const workers = new Map<
+			string,
+			{ name: string; description: string; wrap: (task: string) => SubAgentInput }
+		>()
+		const add = (slug: string, worker: NonNullable<ReturnType<typeof workers.get>>) => {
+			let key = slug
+			for (let n = 2; workers.has(key); n++) key = `${slug}_${n}`
+			workers.set(key, worker)
 		}
-		const detached = subAgentDetachedConfig(def)
-		const single = (options: {
-			description: string
-			name: string
-			background: boolean
-			wrap: (task: string) => SubAgentInput
-		}) =>
-			tool({
-				description: options.description,
-				inputSchema,
-				execute: async (input: { task: string }, execOptions) =>
-					this.#delegate({
-						def,
-						tasks: [{ input: options.wrap(input.task), name: options.name }],
-						batch: false,
-						detached: options.background ? detached : undefined,
-						toolCallId: execOptions.toolCallId,
-						signal: execOptions.abortSignal,
-					}),
-			})
-
-		for (const { entry, summary } of this.#usableSubAgents(loaded)) {
-			const toolName = unique(`ask_${subAgentSlug(summary.name, summary.agentId)}`)
-			const background = entry.mode === 'background'
-			tools[toolName] = single({
-				description: [
-					`Delegate a task to ${summary.name}.`,
-					summary.description,
-					background ? 'Runs in the background and posts its result back here when finished.' : '',
-				]
-					.filter(Boolean)
-					.join(' '),
+		const bound = {
+			__hareSubAgent: true as const,
+			parentAgentId: loaded.row.agentId,
+			userId: identity.userId,
+			orgId: loaded.row.organizationId,
+		}
+		for (const { summary } of this.#usableSubAgents(loaded)) {
+			add(subAgentSlug(summary.name, summary.agentId), {
 				name: summary.name,
-				background,
-				wrap: (task) => ({
-					__hareSubAgent: true,
-					task,
-					subAgentId: summary.agentId,
-					parentAgentId: loaded.row.agentId,
-					userId: identity.userId,
-					orgId: loaded.row.organizationId,
-				}),
+				description: summary.description ?? '',
+				wrap: (task) => ({ ...bound, task, subAgentId: summary.agentId }),
 			})
 		}
-
 		for (const worker of def.subAgents.workers) {
-			const slug = subAgentSlug(worker.name, 'worker')
-			// The SDK caps the runs of all workers together, so a batch cannot be larger than that cap.
-			const maxBatch = Math.min(
-				worker.maxConcurrent ?? def.subAgents.maxConcurrent,
-				def.subAgents.maxConcurrent,
-			)
 			const inlineWorker: InlineWorkerConfig = {
 				name: worker.name,
 				instructions:
@@ -3295,57 +3266,62 @@ export class HareChat extends VoiceThink<Env> {
 				...(worker.modelId && { modelId: worker.modelId }),
 				toolsAllowlist: [...worker.toolsAllowlist],
 			}
-			const wrap = (task: string): SubAgentInput => ({
-				__hareSubAgent: true,
-				task,
-				subAgentId: loaded.row.agentId,
-				parentAgentId: loaded.row.agentId,
-				userId: identity.userId,
-				orgId: loaded.row.organizationId,
-				inlineWorker,
-			})
-			const background = worker.mode === 'background'
-			tools[unique(`ask_${slug}`)] = single({
-				description: `Delegate ${background ? 'a background task' : 'a task'} to inline worker ${worker.name}. ${worker.description}`,
+			add(subAgentSlug(worker.name, 'worker'), {
 				name: worker.name,
-				background,
-				wrap,
+				description: worker.description,
+				wrap: (task) => ({ ...bound, task, subAgentId: loaded.row.agentId, inlineWorker }),
 			})
+		}
+		return workers
+	}
 
-			tools[unique(`spawn_${slug}`)] = tool({
-				description: `Spawn up to ${maxBatch} parallel "${worker.name}" workers. ${worker.description}`,
+	/** `delegate` and `stop_task`, when there is anyone to delegate to. */
+	#subAgentTools(def: AgentDefinition): ToolSet {
+		const loaded = this.#loaded
+		if (!loaded) return {}
+		const workers = this.#delegates(def, loaded)
+		const [first, ...rest] = workers.keys()
+		if (first === undefined) return {}
+		const max = def.subAgents.maxConcurrent
+		const roster = [...workers]
+			.map(([key, w]) => `- ${key}: ${[w.name, w.description].filter(Boolean).join('. ')}`)
+			.join('\n')
+		return {
+			delegate: tool({
+				description: `Hand tasks to a worker. Each task runs on its own, so give it everything it needs. In a chat the tasks run in the background: say what you started, and you will be given each result when it arrives. Workers:\n${roster}`,
 				inputSchema: z.object({
+					worker: z.enum([first, ...rest]),
 					tasks: z
 						.array(z.string().min(1))
 						.min(1)
-						.max(maxBatch)
-						.describe(`Up to ${maxBatch} independent tasks to run in parallel on ${worker.name}`),
+						.max(max)
+						.describe(`Up to ${max} independent tasks to run in parallel`),
 				}),
-				execute: async (input: { tasks: string[] }, execOptions) =>
-					this.#delegate({
+				execute: async (input, execOptions) => {
+					const worker = workers.get(input.worker)!
+					const batch = input.tasks.length > 1
+					return this.#delegate({
 						def,
 						tasks: input.tasks.map((task, index) => ({
-							input: wrap(task),
-							name: `${worker.name} #${index + 1}`,
+							input: worker.wrap(task),
+							name: batch ? `${worker.name} #${index + 1}` : worker.name,
 						})),
-						batch: true,
-						detached: background ? detached : undefined,
+						batch,
+						detached: this.#canRunInBackground() ? subAgentDetachedConfig(def) : undefined,
 						toolCallId: execOptions.toolCallId,
 						signal: execOptions.abortSignal,
-					}),
-			})
-		}
-		if (Object.keys(tools).length > 0) {
-			tools[unique('stop_task')] = tool({
+					})
+				},
+			}),
+			stop_task: tool({
 				description: 'Stop a background task that is still running, by its runId.',
 				inputSchema: z.object({ runId: z.string().min(1) }),
 				execute: async ({ runId }) => {
 					await this.cancelTask(runId)
 					return { runId, status: 'stopped' }
 				},
-			})
+			}),
 		}
-		return tools
 	}
 
 	/** The web search tool, through the named gateway when configured. */

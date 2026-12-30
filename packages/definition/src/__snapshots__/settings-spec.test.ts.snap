@@ -1364,7 +1364,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "subAgents.agents": {
       "props": {
         "disabled": false,
-        "hint": "Sibling agents this agent may delegate to (up to 20). Wait returns the answer in the turn; background runs detached and notifies on completion.",
+        "hint": "Sibling agents this agent may delegate to (up to 20). Tasks run in the background from a chat, and inside the turn on calls and API runs.",
         "itemFields": [
           {
             "key": "agentId",
@@ -1393,7 +1393,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "subAgents.maxBudgetMs": {
       "props": {
         "disabled": false,
-        "hint": "Absolute safety ceiling for detached sub-agent runs (1–1440 minutes).",
+        "hint": "Absolute safety ceiling for background sub-agent runs (1–1440 minutes).",
         "integer": true,
         "label": "Max run budget (minutes)",
         "max": 86400000,
@@ -1425,7 +1425,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "subAgents.noProgressBudgetMs": {
       "props": {
         "disabled": false,
-        "hint": "Cancel a detached run that makes no progress for this long (0 disables; otherwise 1–1440 minutes).",
+        "hint": "Cancel a background run that makes no progress for this long (0 disables; otherwise 1–1440 minutes).",
         "integer": true,
         "label": "No-progress timeout (minutes)",
         "max": 86400000,
