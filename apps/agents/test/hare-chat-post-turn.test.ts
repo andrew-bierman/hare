@@ -29,7 +29,7 @@ describe('HarePostTurnErrorStore', () => {
 				return []
 			}
 			if (query.includes('FROM hare_post_turn_errors')) {
-				const limit = values[0] as number
+				const limit = values[1] as number
 				return [...rows]
 					.reverse()
 					.slice(0, limit)
@@ -68,5 +68,33 @@ describe('HarePostTurnErrorStore', () => {
 		} finally {
 			errSpy.mockRestore()
 		}
+	})
+})
+
+describe('HarePostTurnErrorStore removal', () => {
+	it('broadcasts when a dismissal or a success removes rows, and not when there is nothing to clear', () => {
+		const queries: Array<{ query: string; values: unknown[] }> = []
+		const broadcasts: string[] = []
+		let cleared: unknown[] = []
+		const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+			const query = strings.join('?')
+			queries.push({ query, values })
+			return query.includes('RETURNING') ? cleared : []
+		}) as SqlExec
+		const store = new HarePostTurnErrorStore({ sql, broadcast: (m) => broadcasts.push(m) })
+
+		store.resolve('compaction')
+		expect(broadcasts).toHaveLength(0)
+
+		cleared = [{ id: 1 }]
+		store.resolve('compaction')
+		store.dismiss(500, 'push')
+		store.dismiss(Number.NaN)
+		expect(broadcasts).toEqual([
+			'{"type":"hare_post_turn_errors_cleared"}',
+			'{"type":"hare_post_turn_errors_cleared"}',
+		])
+		expect(queries.filter((q) => q.query.includes('created_at <='))).toHaveLength(1)
+		expect(queries.at(-1)?.values).toEqual([500, 'push', 'push'])
 	})
 })

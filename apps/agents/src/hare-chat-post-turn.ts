@@ -10,6 +10,10 @@ export interface PushNotification {
 const POST_TURN_PUSH_TIMEOUT_MS = 10_000
 /** Maximum retained post-turn error rows per DO SQLite table (matches `list()` max limit). */
 export const MAX_STORED_POST_TURN_ERRORS = 100
+/** A failure older than this is no longer news; the Worker logs keep it. */
+export const POST_TURN_ERROR_TTL_MS = 24 * 60 * 60 * 1000
+/** Tells open clients that rows were removed, so they read the list again. */
+const CLEARED_FRAME = JSON.stringify({ type: 'hare_post_turn_errors_cleared' })
 
 export type PostTurnErrorKind = 'compaction' | 'push' | 'hook'
 
@@ -71,9 +75,34 @@ export class HarePostTurnErrorStore {
 	list(limit = 20): Array<{ kind: PostTurnErrorKind; message: string; createdAt: number }> {
 		this.ensureTable()
 		const n = Math.min(Math.max(Math.trunc(Number(limit)) || 20, 1), 100)
+		const since = Date.now() - POST_TURN_ERROR_TTL_MS
 		return this.#sql<{ kind: PostTurnErrorKind; message: string; createdAt: number }>`
 			SELECT kind, message, created_at AS createdAt FROM hare_post_turn_errors
-			ORDER BY id DESC LIMIT ${n}`
+			WHERE created_at > ${since} ORDER BY id DESC LIMIT ${n}`
+	}
+
+	/**
+	 * Removes the failures recorded up to `upTo`, so one that lands after the member looked still shows.
+	 * Without a `kind` it removes every kind.
+	 */
+	dismiss(upTo: number, kind?: PostTurnErrorKind) {
+		if (!Number.isFinite(upTo)) return
+		this.ensureTable()
+		const only = kind ?? null
+		this.#sql`DELETE FROM hare_post_turn_errors
+			WHERE created_at <= ${upTo} AND (${only} IS NULL OR kind = ${only})`
+		this.#broadcast(CLEARED_FRAME)
+	}
+
+	/** A task that has now succeeded leaves nothing to report. Never throws into the task's path. */
+	resolve(kind: PostTurnErrorKind) {
+		try {
+			this.ensureTable()
+			const gone = this.#sql`DELETE FROM hare_post_turn_errors WHERE kind = ${kind} RETURNING id`
+			if (gone.length > 0) this.#broadcast(CLEARED_FRAME)
+		} catch (error) {
+			console.error('Post-turn failures could not be cleared', error)
+		}
 	}
 }
 

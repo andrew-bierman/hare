@@ -49,23 +49,29 @@ export function mergePostTurnErrors(
 	return merged.slice(0, Math.max(1, maxItems))
 }
 
-/** Filters errors to those newer than the user's last dismiss watermark. */
-export function visiblePostTurnErrors(
-	errors: readonly PostTurnErrorRow[],
-	dismissedBefore: number,
-): PostTurnErrorRow[] {
-	return errors.filter((row) => row.createdAt > dismissedBefore)
+/** True for the frame that says rows were dismissed, expired by success, or otherwise removed. */
+export function isPostTurnErrorsClearedFrame(data: unknown): boolean {
+	return typeof data === 'string' && data.startsWith('{"type":"hare_post_turn_errors_cleared"')
 }
 
-/** Human-readable label for a background post-turn error category. */
-export function postTurnErrorLabel(kind: PostTurnErrorKind): string {
+/** The newest failure of each task, so a repeating one is a single line instead of a stack. */
+export function latestPostTurnErrors(errors: readonly PostTurnErrorRow[]): PostTurnErrorRow[] {
+	const latest = new Map<PostTurnErrorKind, PostTurnErrorRow>()
+	for (const row of errors) {
+		if (row.createdAt > (latest.get(row.kind)?.createdAt ?? -1)) latest.set(row.kind, row)
+	}
+	return [...latest.values()].sort((a, b) => b.createdAt - a.createdAt)
+}
+
+/** Plain wording for each background task; the raw error stays under the notice's details. */
+export function postTurnErrorText(kind: PostTurnErrorKind): string {
 	switch (kind) {
 		case 'compaction':
-			return 'Thread compaction'
+			return 'Older messages could not be summarized. You can keep chatting.'
 		case 'push':
-			return 'Push notification'
+			return 'A notification could not be sent.'
 		case 'hook':
-			return 'Post-turn hook'
+			return 'Some record keeping for a reply did not finish.'
 	}
 }
 
