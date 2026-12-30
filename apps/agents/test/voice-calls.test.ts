@@ -233,8 +233,7 @@ describe('Gemini Live calls', () => {
 			await stub.geminiSendForTest(0, utterance(SENTENCES_WORD))
 			await vi.waitFor(() => expect(audio.length).toBeGreaterThan(0), { timeout: 15_000 })
 			const firstAudioMs = Date.now() - started
-			// biome-ignore lint/style/noConsole: the measured first-audio time is the point of this test
-			console.log(`voice.replySpeech=${mode}: first audio after ${firstAudioMs} ms`)
+			console.warn(`voice.replySpeech=${mode}: first audio after ${firstAudioMs} ms`)
 			// Sentence mode speaks the first sentence while the model is still writing; reply mode
 			// synthesizes only once the whole reply is written, so its transcript is already sent.
 			expect(frames.some((f) => f.type === 'transcript_end')).toBe(mode === 'reply')
