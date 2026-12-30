@@ -95,32 +95,36 @@ export const startWorkflowRunOp = defineOperation({
 		if (!def.workflows.some((workflow) => workflow.name === input.workflow)) {
 			throw new OperationError('NOT_FOUND', `This agent has no workflow named "${input.workflow}".`)
 		}
+		const runner = workflowRunner(ctx)
 
 		// As in runAgent: a keyed start may be a retry, which must find its run even once the balance is spent.
 		// Every step is gated again before it spends, so skip the spend-gate D1 reads when an idempotency key is set.
 		if (!input.idempotencyKey) {
-			// A model on the org's own provider key or gateway is not billed, so the run is not gated on spend.
+			// A model on the org's own provider key or gateway is not billed, and `loadAgentTurn` already
+			// verified neither the org nor the agent is suspended, so skip the redundant spend-gate D1 batch.
 			const provider = byokProviderOf(def.model.id)
 			const unbilled =
 				provider !== null &&
 				(await byokProvidersForOrg(ctx.db, owner.orgId)).activeProviders.has(provider)
-			const decision = await evaluateSpendGate(ctx.db, {
-				unbilled,
-				orgId: owner.orgId,
-				agentId: owner.agentId,
-				agentCapMicroUsd: estimateToMicroUsd(def.limits.dailyCapUsd),
-				capMode: def.limits.capMode,
-				eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(def.limits)),
-				origin: 'api',
-				mode: ctx.mode,
-				...(ctx.now ? { now: ctx.now() } : {}),
-			})
-			if (decision.action === 'refuse') {
-				throw new OperationError(REFUSAL_STATUS[decision.refusal.code], decision.refusal.message)
+			if (!unbilled) {
+				const decision = await evaluateSpendGate(ctx.db, {
+					unbilled: false,
+					orgId: owner.orgId,
+					agentId: owner.agentId,
+					agentCapMicroUsd: estimateToMicroUsd(def.limits.dailyCapUsd),
+					capMode: def.limits.capMode,
+					eventCeilingMicroUsd: estimateToMicroUsd(effectiveEventCeilingUsd(def.limits)),
+					origin: 'api',
+					mode: ctx.mode,
+					...(ctx.now ? { now: ctx.now() } : {}),
+				})
+				if (decision.action === 'refuse') {
+					throw new OperationError(REFUSAL_STATUS[decision.refusal.code], decision.refusal.message)
+				}
 			}
 		}
 
-		return workflowRunner(ctx).start({
+		return runner.start({
 			...owner,
 			workflow: input.workflow,
 			input: input.input,

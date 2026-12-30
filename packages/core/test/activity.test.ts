@@ -250,4 +250,56 @@ describe('getActivity', () => {
 		expect(activity.totals.completed).toBe(4)
 		expect(activity.totals.medianDurationMs).toBe(2_000)
 	})
+
+	it('aggregates high-density 15-minute buckets accurately across UTC and DST-aware timezones', async () => {
+		const nyOrg = await seedOrg()
+		const nyAgent = await seedAgent(nyOrg.orgId, 'HighDensityNY')
+		// Seed >7 distinct 15-minute buckets across multiple days in America/New_York to exercise the boundary binary search.
+		for (let i = 0; i < 12; i++) {
+			await seedRun({
+				orgId: nyOrg.orgId,
+				agentId: nyAgent,
+				startedAt: NOW - i * 3 * 60 * MINUTE,
+				ms: 500,
+				outputTokens: 10,
+			})
+		}
+		const nyActivity = await read(nyOrg, { days: 7 })
+		expect(nyActivity.totals.runs).toBe(12)
+		expect(nyActivity.daily.reduce((acc, d) => acc + d.runs, 0)).toBe(12)
+		expect(nyActivity.daily.reduce((acc, d) => acc + d.tokens, 0)).toBe(120)
+
+		const utcOrg = await seedOrg()
+		const utcId = crypto.randomUUID()
+		await db
+			.insert(organization)
+			.values({ id: utcId, name: 'UTC Org', slug: utcId, createdAt: new Date() })
+		await db.insert(orgBilling).values({ organizationId: utcId, timezone: 'UTC' })
+		await db.insert(member).values({
+			id: `member-${utcId}`,
+			organizationId: utcId,
+			userId: utcOrg.principal.user.id,
+			role: 'member',
+			createdAt: new Date(),
+		})
+		const utcAgent = await seedAgent(utcId, 'UtcAgent')
+		await seedRun({
+			orgId: utcId,
+			agentId: utcAgent,
+			startedAt: NOW - 30 * MINUTE,
+			ms: 500,
+			inputTokens: 25,
+		})
+		await seedRun({
+			orgId: utcId,
+			agentId: utcAgent,
+			startedAt: NOW - DAY - 30 * MINUTE,
+			ms: 500,
+			inputTokens: 15,
+		})
+		const utcActivity = await read({ orgId: utcId, principal: utcOrg.principal }, { days: 7 })
+		expect(utcActivity.timeZone).toBe('UTC')
+		expect(utcActivity.daily.reduce((acc, d) => acc + d.runs, 0)).toBe(2)
+		expect(utcActivity.daily.reduce((acc, d) => acc + d.tokens, 0)).toBe(40)
+	})
 })

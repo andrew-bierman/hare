@@ -165,6 +165,31 @@ describe('listMembersAndInvitesOp & createInviteLinkOp & revokeInviteOp', () => 
 			],
 			invitations: [{ id: 'inv-1', role: 'member', expiresAt: expiresAt.toISOString() }],
 		})
+
+		const batchSpy = vi.fn(async (queries: unknown[]) => [
+			[
+				{
+					id: 'mem-1',
+					userId: 'user-1',
+					role: 'owner',
+					name: 'Andrew',
+					email: 'a@hare.test',
+					image: null,
+				},
+			],
+			[{ id: 'inv-1', role: 'admin', expiresAt }],
+			queries.length,
+		])
+		const batchedDb = {
+			...db,
+			batch: (queries: unknown[]) => batchSpy(queries).then(([m, i]) => [m, i]),
+		} as unknown as Db
+		const batchedOut = await listMembersAndInvitesOp.run(
+			{ db: batchedDb, principal: makePrincipal(), org: { id: 'org-1', role: 'owner' } },
+			undefined,
+		)
+		expect(batchSpy).toHaveBeenCalledTimes(1)
+		expect(batchedOut.invitations[0]?.role).toBe('admin')
 	})
 
 	it('createInviteLinkOp creates a synthetic link invite with 48h expiry', async () => {
