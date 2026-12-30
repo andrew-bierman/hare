@@ -11,6 +11,7 @@ import {
 } from './byok-models'
 import { agentDefinitionJsonSchema } from './json-schema'
 import {
+	type ModelRecommendations,
 	overflowWarningForField,
 	recommendationForField,
 	recommendModelSettings,
@@ -56,15 +57,30 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+const schemaPathCache = new WeakMap<JsonSchemaNode, Map<string, JsonSchemaNode | null>>()
+
 function schemaNodeAt(root: JsonSchemaNode, path: string): JsonSchemaNode | null {
+	let cache = schemaPathCache.get(root)
+	if (!cache) {
+		cache = new Map()
+		schemaPathCache.set(root, cache)
+	}
+	if (cache.has(path)) return cache.get(path) ?? null
 	let node: JsonSchemaNode = root
 	for (const segment of path.split('.')) {
 		const props: unknown = node.properties
-		if (!isRecord(props)) return null
+		if (!isRecord(props)) {
+			cache.set(path, null)
+			return null
+		}
 		const next: unknown = props[segment]
-		if (!isRecord(next)) return null
+		if (!isRecord(next)) {
+			cache.set(path, null)
+			return null
+		}
 		node = next
 	}
+	cache.set(path, node)
 	return node
 }
 
@@ -211,10 +227,67 @@ function unlistedByokModels(options: {
 	models: readonly CatalogModel[]
 	activeByokProviders: ReadonlySet<string>
 }): ByokModelOption[] {
+	const listedIds = new Set(options.models.map((listed) => listed.id))
 	return byokModelOptions({
 		kind: options.kind,
 		activeProviders: options.activeByokProviders,
-	}).filter((m) => !options.models.some((listed) => listed.id === m.id))
+	}).filter((m) => !listedIds.has(m.id))
+}
+
+interface SpecBuildCache {
+	primary: CatalogModel | undefined
+	primaryRec: ModelRecommendations
+	recommendationsByModel: Record<string, ModelRecommendations>
+	unlistedByok: Map<CatalogKind, ByokModelOption[]>
+	baseCatalogOptions: Map<CatalogKind, PickerOption[]>
+}
+
+function getUnlistedByok(
+	kind: CatalogKind,
+	catalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: CatalogModel[] },
+	activeByokProviders: ReadonlySet<string>,
+	cache: SpecBuildCache,
+): ByokModelOption[] {
+	let hit = cache.unlistedByok.get(kind)
+	if (!hit) {
+		const models = kind === 'live' ? [] : catalog[kind]
+		hit = unlistedByokModels({ kind, models, activeByokProviders })
+		cache.unlistedByok.set(kind, hit)
+	}
+	return hit
+}
+
+function getBaseCatalogOptions(
+	kind: CatalogKind,
+	catalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: CatalogModel[] },
+	activeByokProviders: ReadonlySet<string>,
+	cache: SpecBuildCache,
+): PickerOption[] {
+	let hit = cache.baseCatalogOptions.get(kind)
+	if (!hit) {
+		const models = kind === 'live' ? [] : catalog[kind]
+		const options: PickerOption[] = models.map((m) => {
+			const price = formatPrice(kind, m.price)
+			const context = kind === 'chat' ? contextText(m.contextWindow) : null
+			// A custom provider model is priced by the gateway account's own pricing rules, not
+			// by a public catalog: say so next to the price the agent is actually charged.
+			const detail =
+				kind === 'chat' && isCustomProviderModelId(m.id)
+					? [price, context, 'AI Gateway custom provider'].filter(Boolean).join(' · ')
+					: [price, context].filter(Boolean).join(' · ')
+			return { value: m.id, label: m.label, detail: detail || null }
+		})
+		for (const m of getUnlistedByok(kind, catalog, activeByokProviders, cache)) {
+			options.push({
+				value: m.id,
+				label: m.label,
+				detail: m.hasKey ? byokBillingText(m.provider) : sentence(byokKeyNeededText(m.provider)),
+			})
+		}
+		hit = options
+		cache.baseCatalogOptions.set(kind, hit)
+	}
+	return hit
 }
 
 /** Every listed text-to-speech model's voices. */
@@ -237,8 +310,9 @@ function buildFieldElement(options: {
 	catalog: { chat: CatalogModel[]; tts: CatalogModel[]; stt: CatalogModel[] }
 	byokProviders: ByokProviders
 	context: LayoutContext
+	cache: SpecBuildCache
 }): SettingsElement {
-	const { field, schema, definition, canEdit, sent, catalog, byokProviders } = options
+	const { field, schema, definition, canEdit, sent, catalog, byokProviders, cache } = options
 	const { activeProviders: activeByokProviders } = byokProviders
 	const source = field.source ?? { kind: 'schema' }
 	const hint = resolveText(field.hint, options.context)
@@ -250,7 +324,7 @@ function buildFieldElement(options: {
 	}
 	// Capabilities from the live catalog: a model that cannot do structured output
 	// disables the response schema; a known max output caps the stepper.
-	const primary = catalog.chat.find((m) => m.id === (definition.model as { id?: string }).id)
+	const { primary, primaryRec } = cache
 	if (field.path === 'responseSchema' && primary?.supportsStructuredOutput === false) {
 		return {
 			type: 'TextField',
@@ -273,25 +347,10 @@ function buildFieldElement(options: {
 	if (source.kind === 'catalog') {
 		const kind = source.catalog
 		const models = kind === 'live' ? [] : catalog[kind]
-		const pickerOptions: PickerOption[] = models.map((m) => {
-			const price = formatPrice(kind, m.price)
-			const context = kind === 'chat' ? contextText(m.contextWindow) : null
-			// A custom provider model is priced by the gateway account's own pricing rules, not
-			// by a public catalog: say so next to the price the agent is actually charged.
-			const detail =
-				kind === 'chat' && isCustomProviderModelId(m.id)
-					? [price, context, 'AI Gateway custom provider'].filter(Boolean).join(' · ')
-					: [price, context].filter(Boolean).join(' · ')
-			return { value: m.id, label: m.label, detail: detail || null }
-		})
-		const byok = unlistedByokModels({ kind, models, activeByokProviders })
-		for (const m of byok) {
-			pickerOptions.push({
-				value: m.id,
-				label: m.label,
-				detail: m.hasKey ? byokBillingText(m.provider) : sentence(byokKeyNeededText(m.provider)),
-			})
-		}
+		const pickerOptions: PickerOption[] = [
+			...getBaseCatalogOptions(kind, catalog, activeByokProviders, cache),
+		]
+		const byok = getUnlistedByok(kind, catalog, activeByokProviders, cache)
 		const current = valueAt(definition, field.path)
 		if (typeof current === 'string' && !pickerOptions.some((o) => o.value === current)) {
 			const provider = byokProviderOf(current)
@@ -335,10 +394,9 @@ function buildFieldElement(options: {
 
 	if (source.kind === 'effort') {
 		const node = schemaNodeAt(schema, field.path)
-		const primaryRec = recommendModelSettings(primary)
 		const byModel: Record<string, PickerOption[]> = {}
 		for (const m of catalog.chat) {
-			const modelRec = recommendModelSettings(m)
+			const modelRec = cache.recommendationsByModel[m.id] ?? recommendModelSettings(m)
 			byModel[m.id] = modelRec.model.reasoningEffort.disabled
 				? []
 				: m.efforts.map((effort) => ({ value: effort, label: effort, detail: null }))
@@ -359,7 +417,7 @@ function buildFieldElement(options: {
 	if (source.kind === 'speaker') {
 		const kind = source.catalog ?? 'tts'
 		const models = kind === 'live' ? [] : catalog.tts
-		const byok = unlistedByokModels({ kind, models, activeByokProviders })
+		const byok = getUnlistedByok(kind, catalog, activeByokProviders, cache)
 		const byModel = Object.entries(speakersByModel({ models, byok })).map(([id, voices]) => [
 			id,
 			voices.map((voice): PickerOption => ({ value: voice, label: voice, detail: null })),
@@ -394,7 +452,6 @@ function buildFieldElement(options: {
 
 	const num = parseNumberSchema(node)
 	if (num) {
-		const primaryRec = recommendModelSettings(primary)
 		const fieldRec = field.recommendation
 			? field.recommendation(options.context)
 			: recommendationForField(primaryRec, field.path)
@@ -529,6 +586,23 @@ export function buildSettingsSpec(input: {
 		orgTimezone: input.orgTimezone,
 		availableSubAgents: input.availableSubAgents,
 	}
+	const byokProviders = input.byokProviders ?? byokProvidersOf([])
+	const recommendationsByModel: Record<string, ModelRecommendations> = {}
+	let primary: CatalogModel | undefined
+	const primaryModelId = (input.definition.model as { id?: string }).id
+	for (const m of input.catalog.chat) {
+		recommendationsByModel[m.id] = recommendModelSettings(m)
+		if (primary === undefined && m.id === primaryModelId) primary = m
+	}
+	const primaryRec =
+		(primary ? recommendationsByModel[primary.id] : undefined) ?? recommendModelSettings(primary)
+	const cache: SpecBuildCache = {
+		primary,
+		primaryRec,
+		recommendationsByModel,
+		unlistedByok: new Map(),
+		baseCatalogOptions: new Map(),
+	}
 
 	if (!input.canEdit) {
 		elements['notice-readonly'] = {
@@ -557,8 +631,9 @@ export function buildSettingsSpec(input: {
 					canEdit: input.canEdit,
 					sent: input.sent,
 					catalog: input.catalog,
-					byokProviders: input.byokProviders ?? byokProvidersOf([]),
+					byokProviders,
 					context,
+					cache,
 				})
 				fieldIds.push(field.path)
 			}
@@ -587,9 +662,7 @@ export function buildSettingsSpec(input: {
 			title: 'Settings',
 			canEdit: input.canEdit,
 			pages: SETTINGS_LAYOUT.map((tab) => ({ id: `page-${tab.id}`, title: tab.title })),
-			recommendationsByModel: Object.fromEntries(
-				input.catalog.chat.map((m) => [m.id, recommendModelSettings(m)]),
-			),
+			recommendationsByModel,
 			modelStatsByModel: Object.fromEntries(
 				input.catalog.chat.map((m) => [
 					m.id,

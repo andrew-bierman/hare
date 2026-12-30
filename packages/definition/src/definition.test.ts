@@ -655,6 +655,10 @@ describe('JSON Schema', () => {
 		expect(agentDefinitionJsonSchema('input')).toEqual(inputSchemaFile)
 		expect(hareSettingsResponseJsonSchema()).toEqual(settingsSchemaFile)
 		expect(apiV1JsonSchema()).toEqual(apiV1SchemaFile)
+		expect(agentDefinitionJsonSchema('input')).toBe(agentDefinitionJsonSchema('input'))
+		expect(agentDefinitionJsonSchema('output')).toBe(agentDefinitionJsonSchema('output'))
+		expect(hareSettingsResponseJsonSchema()).toBe(hareSettingsResponseJsonSchema())
+		expect(apiV1JsonSchema()).toBe(apiV1JsonSchema())
 	})
 
 	it('makes defaulted fields optional for input and required for output', () => {

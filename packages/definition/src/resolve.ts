@@ -49,6 +49,12 @@ function at(value: unknown, pointer: JsonPointer): unknown {
 	return node
 }
 
+function hasOwnKeys(obj: unknown): boolean {
+	if (!isPlainObject(obj)) return obj !== undefined
+	for (const _ in obj) return true
+	return false
+}
+
 /**
  * Template ⊕ overrides, validated. Throws `LockedOverrideError` when an override changes a locked path
  * (sending the template's own value back is allowed), and a `ZodError` when the result doesn't parse.
@@ -57,11 +63,19 @@ export function resolve(
 	template: TemplateDefinition,
 	overrides: DeepPartial<AgentDefinitionInput> = {},
 ): AgentDefinition {
+	if (template.locked.length === 0) {
+		return AgentDefinitionV1.parse(deepMerge(template.definition, overrides))
+	}
+	if (!hasOwnKeys(overrides)) {
+		return AgentDefinitionV1.parse(template.definition)
+	}
 	const base = AgentDefinitionV1.parse(template.definition)
 	const merged = AgentDefinitionV1.parse(deepMerge(template.definition, overrides))
-	const changed = template.locked.filter(
-		(pointer) => JSON.stringify(at(base, pointer)) !== JSON.stringify(at(merged, pointer)),
-	)
+	const changed = template.locked.filter((pointer) => {
+		const before = at(base, pointer)
+		const after = at(merged, pointer)
+		return before !== after && JSON.stringify(before) !== JSON.stringify(after)
+	})
 	if (changed.length > 0) throw new LockedOverrideError(changed)
 	return merged
 }

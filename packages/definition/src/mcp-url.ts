@@ -10,15 +10,11 @@ const EXTRA_PRIVATE_SUFFIXES = ['.local', '.lan', '.home.arpa']
 const CLOUDFLARE_API_HOSTS = ['api.cloudflare.com']
 const SECRET_QUERY_KEY =
 	/^(?:api[_-]?key|apikey|access[_-]?token|auth(?:orization)?|bearer|credential(?:s)?|ingest[_-]?key|key|license[_-]?key|otlp[_-]?token|pass(?:wd|word)?|pwd|secret|sig(?:nature)?|token|x-api-key)$/i
+const SECRET_QUERY_SUBSTRING =
+	/(?:api[_-]?key|token|secret|password|passwd|credential|(?:^|[_-])auth(?:[_-]|$)|(?:^|[_-])sig(?:nature)?(?:[_-]|$))/i
 
 function isSecretQueryParam(key: string, value: string): boolean {
-	return (
-		SECRET_QUERY_KEY.test(key) ||
-		/(?:api[_-]?key|token|secret|password|passwd|credential|(?:^|[_-])auth(?:[_-]|$)|(?:^|[_-])sig(?:nature)?(?:[_-]|$))/i.test(
-			key,
-		) ||
-		redact(value) !== value
-	)
+	return SECRET_QUERY_KEY.test(key) || SECRET_QUERY_SUBSTRING.test(key) || redact(value) !== value
 }
 
 const within = (host: string, owned: string) => host === owned || host.endsWith(`.${owned}`)
@@ -37,6 +33,45 @@ export function normalizeMcpHost(input: string): string {
 	return trimmed.split(':')[0].replace(/\.$/, '')
 }
 
+function validateMcpUrl(
+	url: string,
+	options: { hareHosts: readonly string[] },
+): { parsed: URL; problem: null } | { parsed: null; problem: string } {
+	let parsed: URL
+	try {
+		parsed = new URL(url)
+	} catch {
+		return { parsed: null, problem: 'Not a URL' }
+	}
+	if (parsed.protocol !== 'https:') return { parsed: null, problem: 'Use https' }
+	if (parsed.username || parsed.password) {
+		return { parsed: null, problem: 'URL cannot contain credentials' }
+	}
+	const host = parsed.hostname.toLowerCase().replace(/\.$/, '')
+	if (IPV4.test(host) || host.startsWith('[')) {
+		return { parsed: null, problem: 'Use a host name, not an IP address' }
+	}
+	if (
+		!host.includes('.') ||
+		isPrivateOrLocalHost(host) ||
+		EXTRA_PRIVATE_SUFFIXES.some((s) => host.endsWith(s))
+	) {
+		return { parsed: null, problem: 'Use a public host name' }
+	}
+	for (const owned of CLOUDFLARE_API_HOSTS) {
+		if (within(host, owned)) {
+			return { parsed: null, problem: 'An MCP server cannot be hare itself' }
+		}
+	}
+	for (const rawOwned of options.hareHosts) {
+		const owned = normalizeMcpHost(rawOwned)
+		if (owned && within(host, owned)) {
+			return { parsed: null, problem: 'An MCP server cannot be hare itself' }
+		}
+	}
+	return { parsed, problem: null }
+}
+
 /**
  * Why an MCP server URL is refused, or null: https to a public DNS name, never an IP, a private name,
  * `api.cloudflare.com`, or any configured host hare owns (e.g. hare-web and hare-agents).
@@ -45,28 +80,7 @@ export function mcpUrlProblem(
 	url: string,
 	options: { hareHosts: readonly string[] },
 ): string | null {
-	let parsed: URL
-	try {
-		parsed = new URL(url)
-	} catch {
-		return 'Not a URL'
-	}
-	if (parsed.protocol !== 'https:') return 'Use https'
-	if (parsed.username || parsed.password) return 'URL cannot contain credentials'
-	const host = parsed.hostname.toLowerCase().replace(/\.$/, '')
-	if (IPV4.test(host) || host.startsWith('[')) return 'Use a host name, not an IP address'
-	if (
-		!host.includes('.') ||
-		isPrivateOrLocalHost(host) ||
-		EXTRA_PRIVATE_SUFFIXES.some((s) => host.endsWith(s))
-	)
-		return 'Use a public host name'
-	const owned = [
-		...CLOUDFLARE_API_HOSTS,
-		...options.hareHosts.map(normalizeMcpHost).filter(Boolean),
-	]
-	if (owned.some((h) => within(host, h))) return 'An MCP server cannot be hare itself'
-	return null
+	return validateMcpUrl(url, options).problem
 }
 
 /**
@@ -77,9 +91,9 @@ export function otlpEndpointProblem(
 	url: string,
 	options: { hareHosts: readonly string[] },
 ): string | null {
-	const problem = mcpUrlProblem(url, options)
-	if (problem) return problem
-	const parsed = new URL(url)
+	const checked = validateMcpUrl(url, options)
+	if (checked.problem !== null) return checked.problem
+	const { parsed } = checked
 	if (parsed.hash || url.includes('#')) return 'Remove fragments from the OTLP endpoint URL'
 	for (const [key, value] of parsed.searchParams.entries()) {
 		if (isSecretQueryParam(key, value)) {
