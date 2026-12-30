@@ -154,7 +154,8 @@ describe('sampling', () => {
 				(call) => call.call === 'generate',
 			)
 			expect(summaries.length).toBeGreaterThan(0)
-			for (const summary of summaries) expect(summary.sampling).toEqual({})
+			// Only the summary's own output cap is set, not the agent's 64 tokens or its stop sequence.
+			for (const summary of summaries) expect(summary.sampling).toEqual({ maxOutputTokens: 6_000 })
 		})
 		ws.close()
 	})

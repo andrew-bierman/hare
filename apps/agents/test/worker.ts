@@ -676,6 +676,12 @@ export class HareChat extends ProductionHareChat {
 		}
 	}
 
+	/** Asks for the session's compaction twice at once, as a turn and a background round can. */
+	async compactTwiceAtOnceForTest() {
+		const results = await Promise.all([this.session.compact(), this.session.compact()])
+		return results.map((result) => result?.toMessageId ?? null)
+	}
+
 	/** The output size each compaction summary prompt asked for, oldest first. */
 	summaryTargetsForTest() {
 		return [...(summaryTargets.get(this.name) ?? [])]
