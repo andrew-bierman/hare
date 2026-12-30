@@ -1,4 +1,4 @@
-import type { AgentDefinition, MilestoneMode, SubAgentMode } from '@hare/definition'
+import type { AgentDefinition } from '@hare/definition'
 
 export interface InlineWorkerConfig {
 	name: string
@@ -43,6 +43,31 @@ export function applyInlineWorkerOverrides(
 	}
 }
 
+/**
+ * The definition a sub-agent run uses. It ends with its answer, so it gets nothing that reports later
+ * (reminders, background tools). An inline worker also gets only its allowlist: no MCP servers.
+ */
+export function asSubAgentDefinition(
+	def: AgentDefinition,
+	worker: InlineWorkerConfig | undefined,
+): AgentDefinition {
+	const base = worker ? applyInlineWorkerOverrides(def, worker) : def
+	return {
+		...base,
+		tools: {
+			...base.tools,
+			reminders: false,
+			async: { ...base.tools.async, enabled: false, tools: [] },
+		},
+		...(worker && { mcp: { ...base.mcp, servers: [] } }),
+	}
+}
+
+/** Whether the SDK turned a run away because `maxConcurrentAgentTools` runs were already going. */
+export function isRefusedForSlots(result: { status: string; error?: string }) {
+	return result.status === 'error' && !!result.error?.startsWith('maxConcurrentAgentTools')
+}
+
 /** Trusted identity persisted inside a sub-agent child facet's own SQLite table. */
 export interface SubAgentIdentity {
 	subAgentId: string
@@ -85,32 +110,12 @@ export function subAgentSlug(name: string, fallback: string) {
 	return slug || fallback.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 24)
 }
 
-/**
- * Detached config for a background sub-agent. `onMilestones` is sent only when the entry opts in
- * (background mode and non-empty names); wait entries and empty names omit the field entirely.
- */
-export function subAgentDetachedConfig(
-	def: AgentDefinition,
-	entry: {
-		mode: SubAgentMode
-		milestones?: { names: string[]; mode?: MilestoneMode }
-	},
-): {
-	notify: true
-	maxBudgetMs: number
-	noProgressBudgetMs: number
-	onMilestones?: { names: string[]; mode: MilestoneMode }
-} {
-	const names = entry.milestones?.names
-	const onMilestones =
-		entry.mode === 'background' && names && names.length > 0
-			? { names, mode: entry.milestones?.mode ?? 'narrate' }
-			: undefined
+/** The detached run options of a background sub-agent; `onTaskFinished` reports how it ended. */
+export function subAgentDetachedConfig(def: AgentDefinition) {
 	return {
-		notify: true,
+		onFinish: 'onTaskFinished',
 		maxBudgetMs: def.subAgents.maxBudgetMs,
 		noProgressBudgetMs: def.subAgents.noProgressBudgetMs,
-		...(onMilestones && { onMilestones }),
 	}
 }
 
@@ -120,7 +125,7 @@ export type SqlExec = <T = Record<string, unknown>>(
 ) => T[]
 
 /**
- * Durable Object SQLite store for sub-agent facet identity, inline worker config, and spawn budget.
+ * Durable Object SQLite store for sub-agent facet identity and inline worker config.
  */
 export class HareSubAgentStore {
 	readonly #sql: SqlExec
@@ -142,24 +147,7 @@ export class HareSubAgentStore {
 		this.#sql`CREATE TABLE IF NOT EXISTS hare_sub_agent_inline (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
 			config_json TEXT NOT NULL)`
-		this.#sql`CREATE TABLE IF NOT EXISTS hare_sub_agent_budget (
-			id INTEGER PRIMARY KEY CHECK (id = 1),
-			spawns INTEGER NOT NULL DEFAULT 0)`
 		this.#tableReady = true
-	}
-
-	consumeSpawns(count: number, maxSpawns: number): { allowed: boolean; used: number } {
-		this.ensureTable()
-		const [row] = this.#sql<{
-			spawns: number
-		}>`SELECT spawns FROM hare_sub_agent_budget WHERE id = 1`
-		const used = row?.spawns ?? 0
-		if (maxSpawns > 0 && used + count > maxSpawns) {
-			return { allowed: false, used }
-		}
-		const next = used + count
-		this.#sql`INSERT OR REPLACE INTO hare_sub_agent_budget (id, spawns) VALUES (1, ${next})`
-		return { allowed: true, used: next }
 	}
 
 	readIdentity(hasParent: boolean): SubAgentIdentity | undefined {

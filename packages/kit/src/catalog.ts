@@ -102,6 +102,8 @@ export function labelFor(id: string) {
 	return id.split('/').at(-1) || id
 }
 
+const EMPTY_PROPERTIES: ReadonlyMap<string, unknown> = new Map()
+
 /** Catalog entries from the model search response; entries without a usable id are skipped. */
 export function parseCatalog(raw: unknown): CatalogModel[] {
 	if (!Array.isArray(raw)) return []
@@ -109,9 +111,13 @@ export function parseCatalog(raw: unknown): CatalogModel[] {
 	for (const entry of raw as RawModel[]) {
 		const id = typeof entry?.name === 'string' ? entry.name : ''
 		if (!id.startsWith('@cf/')) continue
-		const props = new Map<string, unknown>()
-		for (const p of (Array.isArray(entry.properties) ? entry.properties : []) as RawProperty[]) {
-			if (typeof p?.property_id === 'string') props.set(p.property_id, p.value)
+		let props = EMPTY_PROPERTIES
+		if (Array.isArray(entry.properties) && entry.properties.length > 0) {
+			const map = new Map<string, unknown>()
+			for (const p of entry.properties as RawProperty[]) {
+				if (typeof p?.property_id === 'string') map.set(p.property_id, p.value)
+			}
+			props = map
 		}
 		const contextWindow = amount(props.get('context_window'))
 		const deprecation = props.get('planned_deprecation_date')
@@ -150,22 +156,37 @@ export function parseCatalog(raw: unknown): CatalogModel[] {
  */
 export function parseVoiceCatalog(raw: unknown): VoiceModel[] {
 	if (!Array.isArray(raw)) return []
-	return (raw as RawModel[]).flatMap((entry) => {
+	const models: VoiceModel[] = []
+	for (const entry of raw as RawModel[]) {
 		const id = typeof entry?.name === 'string' ? entry.name : ''
-		if (!id.startsWith('@cf/')) return []
+		if (!id.startsWith('@cf/')) continue
 		const props = (Array.isArray(entry.properties) ? entry.properties : []) as RawProperty[]
-		const listed = structured(props.find((p) => p?.property_id === 'price')?.value)
-		const prices = (Array.isArray(listed) ? listed : []).flatMap(
-			(e: { unit?: unknown; price?: unknown; currency?: unknown }) => {
+		let priceValue: unknown
+		for (const p of props) {
+			if (p?.property_id === 'price') {
+				priceValue = p.value
+				break
+			}
+		}
+		const listed = structured(priceValue)
+		let firstPrice: VoicePrice | null = null
+		let websocketPrice: VoicePrice | null = null
+		if (Array.isArray(listed)) {
+			for (const e of listed as Array<{ unit?: unknown; price?: unknown; currency?: unknown }>) {
 				const usd = amount(e?.price)
-				return typeof e?.unit === 'string' && usd !== undefined && (e.currency ?? 'USD') === 'USD'
-					? [{ usd, unit: e.unit }]
-					: []
-			},
-		)
-		const price = prices.find((p) => p.unit.includes('websocket')) ?? prices[0] ?? null
-		return [{ id, label: labelFor(id), price }]
-	})
+				if (typeof e?.unit === 'string' && usd !== undefined && (e.currency ?? 'USD') === 'USD') {
+					const item: VoicePrice = { usd, unit: e.unit }
+					if (!firstPrice) firstPrice = item
+					if (!websocketPrice && e.unit.includes('websocket')) {
+						websocketPrice = item
+						break
+					}
+				}
+			}
+		}
+		models.push({ id, label: labelFor(id), price: websocketPrice ?? firstPrice })
+	}
+	return models
 }
 
 /**
@@ -210,10 +231,15 @@ export interface FetchedCatalog {
 }
 
 export async function fetchCatalog(ai: ModelSearch): Promise<FetchedCatalog> {
-	const models = parseCatalog(await search(ai, 'Text Generation'))
+	const [rawText, rawTts, rawStt] = await Promise.all([
+		search(ai, 'Text Generation'),
+		search(ai, 'Text-to-Speech'),
+		search(ai, 'Automatic Speech Recognition'),
+	])
+	const models = parseCatalog(rawText)
 	if (models.length === 0) throw new Error('The model search returned no text models')
-	const tts = parseVoiceCatalog(await search(ai, 'Text-to-Speech'))
-	const stt = parseVoiceCatalog(await search(ai, 'Automatic Speech Recognition'))
+	const tts = parseVoiceCatalog(rawTts)
+	const stt = parseVoiceCatalog(rawStt)
 	if (tts.length === 0 || stt.length === 0) {
 		throw new Error('The model search returned no speech models')
 	}

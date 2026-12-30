@@ -262,10 +262,10 @@ function subAgentsFooter(context: LayoutContext): string {
 		'Delegate tasks to up to 20 sibling agents or inline workers in this organization (depth 1).'
 	const siblings = context.availableSubAgents ?? []
 	if (siblings.length === 0) {
-		return `${base} Create another agent in this organization to delegate to it. Milestones are configured on the web.`
+		return `${base} Create another agent in this organization to delegate to it.`
 	}
 	const roster = siblings.map((agent) => `${agent.name} (${agent.id})`).join(', ')
-	return `${base} Available agents: ${roster}. Milestones are configured on the web.`
+	return `${base} Available agents: ${roster}.`
 }
 
 /** OTLP tracing section footer: states the effective tracing target and payload mode. */
@@ -496,6 +496,18 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 						step: 1000,
 					},
 					{
+						path: 'session.summaryRoundTokens',
+						label: 'Summary round (tokens)',
+						hint: 'Most older history one summary call covers. A long thread compacts in several rounds.',
+						step: 1000,
+					},
+					{
+						path: 'session.summaryTimeoutMs',
+						label: 'Summary timeout (ms)',
+						hint: 'A summary still running after this is abandoned and the thread stays as it was.',
+						step: 1000,
+					},
+					{
 						path: 'session.overflowGuardTokens',
 						label: 'Overflow guard (tokens)',
 						hint: 'Compact before a step whose reported input would pass this. 0 turns it off.',
@@ -625,7 +637,7 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 					{
 						path: 'subAgents.agents',
 						label: 'Sub-agents',
-						hint: 'Sibling agents this agent may delegate to (up to 20). Wait returns the answer in the turn; background runs detached and notifies on completion.',
+						hint: 'Sibling agents this agent may delegate to (up to 20). Tasks run in the background from a chat, and inside the turn on calls and API runs.',
 					},
 					{
 						path: 'subAgents.workers',
@@ -639,26 +651,20 @@ export const SETTINGS_LAYOUT: LayoutTab[] = [
 					},
 					{
 						path: 'subAgents.threadMaxSpawns',
-						label: 'Max spawns per thread',
-						hint: 'Maximum total sub-agent spawns allowed per parent thread (0 disables; 1–200).',
-					},
-					{
-						path: 'subAgents.threadBudgetUsd',
-						label: 'Thread sub-agent budget (USD)',
-						hint: 'Optional per-thread USD ceiling for sub-agent fan-out. Leave empty for no separate cap.',
-						step: 0.5,
+						label: 'Max sub-agent runs per request',
+						hint: 'How many sub-agent runs one message may start, follow-ups included (0 means no limit; 1–200).',
 					},
 					{
 						path: 'subAgents.maxBudgetMs',
 						label: 'Max run budget (minutes)',
-						hint: 'Absolute safety ceiling for detached sub-agent runs (1–1440 minutes).',
+						hint: 'Absolute safety ceiling for background sub-agent runs (1–1440 minutes).',
 						scale: 60_000,
 						step: 5,
 					},
 					{
 						path: 'subAgents.noProgressBudgetMs',
 						label: 'No-progress timeout (minutes)',
-						hint: 'Cancel a detached run that makes no progress for this long (0 disables; otherwise 1–1440 minutes).',
+						hint: 'Cancel a background run that makes no progress for this long (0 disables; otherwise 1–1440 minutes).',
 						scale: 60_000,
 						step: 5,
 					},

@@ -1,12 +1,7 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { connectInstanceName } from '@hare/data/connect'
-import {
-	BROWSER_ENGINES,
-	type HareSettingsResponse,
-	type McpServerStatus,
-	parseDefinition,
-} from '@hare/definition'
+import { BROWSER_ENGINES, type HareSettingsResponse, type McpServerStatus } from '@hare/definition'
 import {
 	base64UrlDecode,
 	decryptPushPayload,
@@ -26,12 +21,7 @@ import {
 	voiceAssistantTemplate,
 	webResearcherTemplate,
 } from '../../../packages/templates/src'
-import {
-	formatModelChatError,
-	subAgentDetachedConfig,
-	turnOriginFor,
-	withReasoningFallback,
-} from '../src/hare-chat'
+import { formatModelChatError, turnOriginFor, withReasoningFallback } from '../src/hare-chat'
 import {
 	ask,
 	CATALOG,
@@ -54,9 +44,11 @@ import {
 	seedBillingOrg,
 	seedMember,
 	seedOrg,
+	runIdIn,
 	sendChat,
 	serveFakes,
 	streamedText,
+	taskResult,
 } from './helpers'
 import { fakeMcpServer } from './mcp-server'
 import {
@@ -505,6 +497,31 @@ describe('HareChat', () => {
 		}
 	})
 
+	it('compacts a long thread in rounds small enough for each summary to finish', async () => {
+		const agentId = await seedAgent(definition({ session: { compactAfterTokens: 140_000 } }))
+		const stub = await agent(agentId)
+		const { ws } = await connect(agentId)
+		try {
+			// A model that writes 1,000 summary tokens a second.
+			await stub.configureCompactionStubForTest({ msPerTargetToken: 1 })
+			await stub.seedThreadForTest(200)
+			await vi.waitFor(
+				async () => {
+					const targets = await stub.summaryTargetsForTest()
+					expect(targets.length).toBeGreaterThan(1)
+					expect(Math.max(...targets)).toBeLessThanOrEqual(8_000)
+					expect(
+						(await chargesOf(agentId)).filter((c) => c.meter === 'compaction').length,
+					).toBeGreaterThan(1)
+				},
+				{ timeout: 60_000, interval: 500 },
+			)
+		} finally {
+			await stub.configureCompactionStubForTest(null)
+			ws.close()
+		}
+	}, 90_000)
+
 	it('never compacts when the kill switch is off, and Settings says so', async () => {
 		const agentId = await seedAgent(
 			definition({
@@ -512,6 +529,8 @@ describe('HareChat', () => {
 					compaction: { enabled: false },
 					compactAfterTokens: 4_000,
 					keepRecentTokens: 1_000,
+					summaryRoundTokens: 32_000,
+					summaryTimeoutMs: 120_000,
 					overflowGuardTokens: 8_000,
 				},
 			}),
@@ -537,6 +556,8 @@ describe('HareChat', () => {
 			enabled: false,
 			compactAfterTokens: null,
 			keepRecentTokens: null,
+			summaryRoundTokens: null,
+			summaryTimeoutMs: null,
 			overflowGuardTokens: null,
 		})
 		ws.close()
@@ -553,6 +574,8 @@ describe('HareChat', () => {
 				enabled: true,
 				compactAfterTokens: 64_000,
 				keepRecentTokens: 1_000,
+				summaryRoundTokens: 32_000,
+				summaryTimeoutMs: 120_000,
 				overflowGuardTokens: 100_000,
 			}),
 		)
@@ -2179,7 +2202,7 @@ describe('client protocol fixtures', () => {
 		)
 		const { ws, frames, log } = await connect(parentId)
 		const id = request(ws, [
-			user(`${TOOL_CALL_PREFIX}ask_helper:${JSON.stringify({ task: 'hi' })}`),
+			user(`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'helper', tasks: ['hi'] })}`),
 		])
 		await done(frames, id)
 		ws.close()
@@ -2198,17 +2221,34 @@ describe('Sub-agents', () => {
 		return id
 	}
 
-	it('answers inline for a wait sub-agent and bills the child with parent_agent_id', async () => {
+	it('answers inside the turn for an API run, where nobody is in a chat to be told later', async () => {
+		const childId = await seedNamed('Helper')
+		const parentId = await seedNamed('Parent', { subAgents: { agents: [{ agentId: childId }] } })
+
+		const res = await exports.default.runAgent({
+			orgId: 'org-1',
+			agentId: parentId,
+			userId: 'user-1',
+			prompt: `${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'helper', tasks: ['say hello'] })}`,
+		})
+		expect(JSON.stringify(res)).toContain(STUB_REPLY.join(''))
+		expect(JSON.stringify(res)).not.toContain('"status":"running"')
+	})
+
+	it('runs a delegated task and bills the child with parent_agent_id', async () => {
 		const childId = await seedNamed('Helper')
 		const parentId = await seedNamed('Parent', {
 			subAgents: { agents: [{ agentId: childId, mode: 'wait' }] },
 		})
 
-		const reply = await ask(
-			parentId,
-			`${TOOL_CALL_PREFIX}ask_helper:${JSON.stringify({ task: 'say hello' })}`,
+		const { ws, frames } = await connect(parentId)
+		const { request } = sendChat(
+			ws,
+			`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'helper', tasks: ['say hello'] })}`,
 		)
-		expect(reply).toContain(STUB_REPLY.join(''))
+		const runId = runIdIn(await streamedText(frames, request))
+		expect(await taskResult(ws, runId)).toContain(STUB_REPLY.join(''))
+		ws.close()
 
 		const childCharges = await chargesOf(childId)
 		expect(childCharges.length).toBeGreaterThan(0)
@@ -2222,6 +2262,44 @@ describe('Sub-agents', () => {
 		expect(parentCharges[0].parentAgentId).toBeNull()
 	})
 
+	const worker = (overrides: Record<string, unknown> = {}) => ({
+		subAgents: {
+			workers: [{ name: 'scout', description: 'Looks things up', ...overrides }],
+			maxConcurrent: 2,
+			threadMaxSpawns: 2,
+		},
+	})
+
+	const spawn = (tasks: string[]) =>
+		`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'scout', tasks })}`
+
+	it('files every run of a batch under its tool call, and counts the limit per message sent', async () => {
+		const parentId = await seedNamed('Lead', worker())
+		const { ws, frames } = await connect(parentId)
+
+		for (let turn = 0; turn < 2; turn++) {
+			frames.length = 0
+			await done(frames, sendChat(ws, spawn(['one', 'two'])).request)
+			const started = frames
+				.filter((f) => f.type === 'agent-tool-event')
+				.map((f) => f as { parentToolCallId?: string; event: { kind: string; runId: string } })
+				.filter((f) => f.event.kind === 'started')
+			expect(started).toHaveLength(2)
+			const [call] = new Set(started.map((f) => f.parentToolCallId))
+			expect(started.map((f) => f.event.runId).sort()).toEqual([
+				`agent-tool:${call}:0`,
+				`agent-tool:${call}:1`,
+			])
+		}
+		ws.close()
+	})
+
+	it('refuses a batch larger than the concurrency limit', async () => {
+		const parentId = await seedNamed('Lead', worker({ maxConcurrent: 5 }))
+		const reply = await ask(parentId, spawn(['one', 'two', 'three']))
+		expect(reply).not.toContain('"status":"completed"')
+	})
+
 	it('dispatches a background sub-agent, finishes parent turn first, and posts completion once', async () => {
 		const childId = await seedNamed('Worker')
 		const parentId = await seedNamed('Boss', {
@@ -2231,7 +2309,7 @@ describe('Sub-agents', () => {
 		const { ws, frames } = await connect(parentId)
 		const req = sendChat(
 			ws,
-			`${TOOL_CALL_PREFIX}ask_worker:${JSON.stringify({ task: 'do background work' })}`,
+			`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'worker', tasks: ['do background work'] })}`,
 		)
 		const parentReply = await streamedText(frames, req.request)
 		expect(parentReply).toContain('"status":"running"')
@@ -2239,14 +2317,14 @@ describe('Sub-agents', () => {
 		await vi.waitFor(
 			async () => {
 				const page = await call<{
-					messages: Array<{ role: string; parts: Array<{ text?: string }> }>
+					messages: Array<{ metadata?: unknown }>
 				}>(ws, 'getHistoryPage', [{ limit: 20 }])
 				const notices = page.messages.filter(
-					(m) =>
-						m.role === 'user' &&
-						m.parts.some((p) => p.text?.includes('Background sub-agent "Worker"')),
+					(m) => (m.metadata as { source?: string } | undefined)?.source === 'task',
 				)
-				expect(notices.length).toBe(1)
+				expect(notices.map((m) => m.metadata)).toMatchObject([
+					{ name: 'Worker', status: 'completed' },
+				])
 			},
 			{ timeout: 10_000 },
 		)
@@ -2259,6 +2337,32 @@ describe('Sub-agents', () => {
 			parentAgentId: parentId,
 			userId: 'user-1',
 		})
+	})
+
+	it('stops a background task on request and refuses one it never started', async () => {
+		const childId = await seedNamed('Sleeper')
+		const parentId = await seedNamed('Manager', {
+			subAgents: { agents: [{ agentId: childId, mode: 'background' }] },
+		})
+		const { ws, frames } = await connect(parentId)
+		const { request } = sendChat(
+			ws,
+			`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'sleeper', tasks: [`answer ${SLOW_WORD}`] })}`,
+		)
+		await done(frames, request)
+		const events = () =>
+			frames
+				.filter((f) => f.type === 'agent-tool-event')
+				.map((f) => (f as { event: { kind: string; runId: string } }).event)
+		const { runId } = events().find((e) => e.kind === 'started')!
+
+		await expect(call(ws, 'cancelTask', ['agent-tool:none'])).rejects.toThrow('No such task')
+		await call(ws, 'cancelTask', [runId])
+
+		await vi.waitFor(() => expect(events().map((e) => e.kind)).toContain('aborted'), {
+			timeout: 10_000,
+		})
+		ws.close()
 	})
 
 	it('posts one give-up notice when a detached run hits budget-exceeded', async () => {
@@ -2303,95 +2407,6 @@ describe('Sub-agents', () => {
 		ws.close()
 	})
 
-	it('passes onMilestones names and mode in detached config for a background sub-agent', () => {
-		const def = parseDefinition(
-			definition({
-				subAgents: {
-					agents: [
-						{
-							agentId: 'worker-1',
-							mode: 'background',
-							milestones: { names: ['plan', 'report'], mode: 'react' },
-						},
-					],
-				},
-			}),
-		)
-		const entry = def.subAgents.agents[0]!
-		expect(subAgentDetachedConfig(def, entry)).toEqual({
-			notify: true,
-			maxBudgetMs: def.subAgents.maxBudgetMs,
-			noProgressBudgetMs: def.subAgents.noProgressBudgetMs,
-			onMilestones: { names: ['plan', 'report'], mode: 'react' },
-		})
-	})
-
-	it('defaults sub-agent milestone mode to narrate when omitted', () => {
-		const def = parseDefinition(
-			definition({
-				subAgents: {
-					agents: [{ agentId: 'worker-1', mode: 'background', milestones: { names: ['plan'] } }],
-				},
-			}),
-		)
-		const entry = def.subAgents.agents[0]!
-		expect(subAgentDetachedConfig(def, entry).onMilestones).toEqual({
-			names: ['plan'],
-			mode: 'narrate',
-		})
-		// Even a raw entry whose mode was omitted defaults to narrate at runtime.
-		const raw = { ...entry, milestones: { names: ['plan'] } }
-		expect(subAgentDetachedConfig(def, raw).onMilestones).toEqual({
-			names: ['plan'],
-			mode: 'narrate',
-		})
-	})
-
-	it('omits onMilestones for wait sub-agents and empty or missing milestone names', () => {
-		const wait = parseDefinition(
-			definition({
-				subAgents: {
-					agents: [
-						{
-							agentId: 'worker-1',
-							mode: 'wait',
-							milestones: { names: ['plan'], mode: 'react' },
-						},
-					],
-				},
-			}),
-		)
-		expect(subAgentDetachedConfig(wait, wait.subAgents.agents[0]!)).not.toHaveProperty(
-			'onMilestones',
-		)
-
-		const empty = parseDefinition(
-			definition({
-				subAgents: {
-					agents: [
-						{
-							agentId: 'worker-1',
-							mode: 'background',
-							milestones: { names: [], mode: 'react' },
-						},
-					],
-				},
-			}),
-		)
-		expect(subAgentDetachedConfig(empty, empty.subAgents.agents[0]!)).not.toHaveProperty(
-			'onMilestones',
-		)
-
-		const omitted = parseDefinition(
-			definition({
-				subAgents: { agents: [{ agentId: 'worker-1', mode: 'background' }] },
-			}),
-		)
-		expect(subAgentDetachedConfig(omitted, omitted.subAgents.agents[0]!)).not.toHaveProperty(
-			'onMilestones',
-		)
-	})
-
 	it('refuses a child run when the ledger refuses and charges nothing for the child', async () => {
 		const orgId = await seedBillingOrg({ balance: 1_000_000 })
 		// Child daily cap of 0 forces the ledger gate to refuse the child turn.
@@ -2402,12 +2417,15 @@ describe('Sub-agents', () => {
 			orgId,
 		)
 
-		const reply = await ask(
-			parentId,
-			`${TOOL_CALL_PREFIX}ask_capped:${JSON.stringify({ task: 'should be refused' })}`,
+		const { ws, frames } = await connect(parentId)
+		const { request } = sendChat(
+			ws,
+			`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'capped', tasks: ['should be refused'] })}`,
 		)
-		expect(reply).toContain('"ok":false')
-		expect(reply.toLowerCase()).toMatch(/daily spend cap/)
+		const result = await taskResult(ws, runIdIn(await streamedText(frames, request)))
+		expect(result).toContain('failed')
+		expect(result.toLowerCase()).toMatch(/daily spend cap/)
+		ws.close()
 		expect(await chargesOf(childId)).toEqual([])
 	})
 })

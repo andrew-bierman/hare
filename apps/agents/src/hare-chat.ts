@@ -78,6 +78,7 @@ import {
 	API_CHANNEL,
 	answeringModel,
 	applySessionCompaction,
+	boundSummaryRound,
 	attachToolOutputHandleToModelOutput,
 	buildStructuredOutput,
 	chargeMicroUsd,
@@ -141,7 +142,6 @@ import {
 	type AgentToolLifecycleResult,
 	type AgentToolRunInfo,
 	type AgentToolRunInspection,
-	agentTool,
 	type ChatCapableAgentClass,
 } from 'agents/agent-tools'
 import { Browser, browserRun } from 'agents/browser'
@@ -260,7 +260,9 @@ import {
 } from './hare-chat-model-helpers'
 import {
 	applyInlineWorkerOverrides,
+	asSubAgentDefinition,
 	type InlineWorkerConfig,
+	isRefusedForSlots,
 	isSubAgentInput,
 	HareSubAgentStore,
 	subAgentDetachedConfig,
@@ -330,6 +332,10 @@ function voiceRate(price: Record<string, number> | undefined, kind: 'stt' | 'tts
 /** The schedule callback reminders run; platform schedules use others and stay out of the model's reach. */
 const REMINDER_CALLBACK = 'runReminder'
 const VOICE_CHANNEL = 'voice'
+/** `metadata.source` of the message that carries a background task's result. */
+const TASK_MESSAGE_SOURCE = 'task'
+/** How long a finished sub-agent run (and its facet) is kept for the transcript. */
+const TASK_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 /** An isolated run that a schedule or webhook started. A channel is stored with its turn, so recovery keeps it. */
 const isApiChannel = (channel: string | undefined) =>
 	channel === API_CHANNEL || channel === API_EVENT_CHANNEL
@@ -411,10 +417,6 @@ interface CompactionControl {
 	background?: Promise<void>
 }
 
-/** Compaction summary model calls are bounded so a stuck provider cannot hold a Durable Object open. */
-const COMPACTION_SUMMARY_TIMEOUT_MS = 25_000
-const POST_TURN_COMPACTION_TIMEOUT_MS = 30_000
-
 const LAST_STEP_NOTE =
 	'No more tools can run in this turn, so do not call one. Write your final reply now from the results above, in the format this conversation asks for. If something is still left to do, say what.'
 
@@ -435,6 +437,12 @@ const VoiceThink = withVoice(Think)
 
 /** Storage key of the context block versions the thread's prompt was last rendered from. */
 const RENDERED_BLOCKS_KEY = 'hare:rendered-context-blocks'
+
+/** The sub-agent or worker a run was started for. */
+function taskName(run: AgentToolRunInfo) {
+	const name = (run.display as { name?: unknown } | undefined)?.name
+	return typeof name === 'string' ? name : 'sub-agent'
+}
 
 export class HareChat extends VoiceThink<Env> {
 	// A provider's context-window rejection compacts the thread and retries the turn.
@@ -493,6 +501,8 @@ export class HareChat extends VoiceThink<Env> {
 	/** DO SQLite vault holding full large tool outputs for `read_tool_output` across turns. */
 	readonly #toolVault = sqlToolOutputVault(this.sql.bind(this))
 	/** DO SQLite store for background (async) tool runs (`#706`). */
+	/** Runs started for the current request, for `subAgents.threadMaxSpawns`. */
+	#spawns = { request: '', used: 0 }
 	readonly #asyncTools = new AsyncToolStore(this.sql.bind(this))
 	/** Active in-memory abort controllers for running async tools, keyed by handleId. */
 	#asyncToolAborts = new Map<string, AbortController>()
@@ -518,6 +528,8 @@ export class HareChat extends VoiceThink<Env> {
 	/** DO SQLite store for webhook events held during an active voice call (`hare_pending_events`). */
 	readonly #pendingEvents = new HarePendingEventStore(this.sql.bind(this))
 	#compactionControls = new WeakMap<ThinkSession, CompactionControl>()
+	/** The turn whose compaction summary failed; no other is tried until the next turn. */
+	#summaryFailedTurn: string | undefined
 	/** DO SQLite store for post-turn background failures (`hare_post_turn_errors`). */
 	readonly #postTurnErrors = new HarePostTurnErrorStore({
 		sql: this.sql.bind(this),
@@ -654,10 +666,6 @@ export class HareChat extends VoiceThink<Env> {
 		}
 	}
 
-	#consumeSubAgentSpawns(count: number, maxSpawns: number): { allowed: boolean; used: number } {
-		return this.#subAgentStore.consumeSpawns(count, maxSpawns)
-	}
-
 	#readSubAgentIdentity(): SubAgentIdentity | undefined {
 		return this.#subAgentStore.readIdentity(this.parentPath.length > 0)
 	}
@@ -683,6 +691,8 @@ export class HareChat extends VoiceThink<Env> {
 				inlineWorker: sub.inlineWorker,
 			}
 		}
+		// A facet's name comes from its caller, so identity is only what `startAgentToolRun` saved.
+		if (this.parentPath.length > 0) throw new AgentUnavailableError('Unknown sub-agent run')
 		const dot = this.name.lastIndexOf('.')
 		if (dot <= 0) throw new AgentUnavailableError('Not a HareChat instance name')
 		const left = this.name.slice(0, dot)
@@ -690,6 +700,21 @@ export class HareChat extends VoiceThink<Env> {
 		const apiMarker = left.indexOf('.api:')
 		const agentId = apiMarker > 0 ? left.slice(0, apiMarker) : left
 		return { agentId, userId }
+	}
+
+	/**
+	 * Only a run this instance started is reachable under `/sub/`: the SDK allows any name by default,
+	 * and the connect token names the parent alone.
+	 */
+	override async onBeforeSubAgent(_request: Request, child: { className: string; name: string }) {
+		let started = false
+		try {
+			started = this.hasAgentToolRun(child.className, child.name)
+		} catch (error) {
+			// The SDK's run table does not exist until the first run, and reading it then throws.
+			console.warn('Refusing a sub-agent route: its run could not be read', error)
+		}
+		if (!started) return new Response('Forbidden', { status: 403 })
 	}
 
 	/** Captures the parent-bound identity before starting a sub-agent run. */
@@ -715,24 +740,59 @@ export class HareChat extends VoiceThink<Env> {
 		return super.formatAgentToolInput(input)
 	}
 
-	/** Clear completion and budget give-up notices injected into the parent thread by `detached.notify`. */
+	/** What the model and the task card read when a background run ends. */
 	protected override formatDetachedCompletion(
 		run: AgentToolRunInfo,
 		result: AgentToolLifecycleResult,
 	): string {
-		const name = run.display?.name ?? run.agentType
-		if (result.status === 'interrupted' && result.reason === 'budget-exceeded') {
-			return `Background sub-agent "${name}" (run ${run.runId}) gave up after reaching its time budget and was stopped.`
+		const task = `Background task "${taskName(run)}" (run ${run.runId})`
+		switch (result.status) {
+			case 'completed':
+				return result.summary
+					? `${task} finished:\n\n${result.summary}`
+					: `${task} finished successfully.`
+			case 'error':
+				return `${task} failed${result.error ? `: ${result.error}` : '.'}`
+			case 'aborted':
+				return `${task} was stopped.`
+			default:
+				return result.reason === 'budget-exceeded'
+					? `${task} gave up after reaching its time budget and was stopped.`
+					: `${task} was interrupted before it finished.`
 		}
-		if (result.status === 'completed') {
-			return result.summary
-				? `Background sub-agent "${name}" (run ${run.runId}) finished:\n\n${result.summary}`
-				: `Background sub-agent "${name}" (run ${run.runId}) finished successfully.`
+	}
+
+	/**
+	 * A background run ended: submits its result so the model can react. The message is tagged so clients
+	 * show a task card rather than something the member typed.
+	 */
+	async onTaskFinished(run: AgentToolRunInfo, result: AgentToolLifecycleResult) {
+		const metadata = {
+			source: TASK_MESSAGE_SOURCE,
+			runId: run.runId,
+			name: taskName(run),
+			status: result.status,
 		}
-		if (result.status === 'error') {
-			return `Background sub-agent "${name}" (run ${run.runId}) failed${result.error ? `: ${result.error}` : '.'}`
-		}
-		return super.formatDetachedCompletion(run, result)
+		await this.submitMessages(
+			[
+				{
+					id: crypto.randomUUID(),
+					role: 'user',
+					metadata,
+					parts: [{ type: 'text', text: this.formatDetachedCompletion(run, result) }],
+				},
+			],
+			{ idempotencyKey: `detached-finish:${run.runId}:${result.status}`, metadata },
+		)
+	}
+
+	/** Stops a sub-agent run this instance started. */
+	@callable()
+	async cancelTask(runId: string) {
+		const agentType = this.constructor.name
+		if (typeof runId !== 'string' || !this.hasAgentToolRun(agentType, runId))
+			throw new Error('No such task')
+		await this.cancelAgentTool(runId, 'Stopped')
 	}
 
 	/** Reads the active version from D1; parses the definition only when the version changed. */
@@ -759,8 +819,8 @@ export class HareChat extends VoiceThink<Env> {
 			this.#loaded?.row.versionId === row.versionId
 				? this.#loaded.def
 				: parseDefinition(row.definition)
-		const def = identity.inlineWorker
-			? applyInlineWorkerOverrides(baseDef, identity.inlineWorker)
+		const def = identity.parentAgentId
+			? asSubAgentDefinition(baseDef, identity.inlineWorker)
 			: baseDef
 		const { id, fallbackId } = def.model
 		const wantSubAgents = !identity.parentAgentId && def.subAgents.agents.length > 0
@@ -1156,6 +1216,8 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** Default timezone for wall-clock schedules, following the active definition. */
 	override async getDefaultTimezone() {
+		// A new facet wakes before `startAgentToolRun` says whose it is, so it has no definition yet.
+		if (this.parentPath.length > 0 && !this.#readSubAgentIdentity()) return DEFAULTS.timezone
 		return (await this.#load()).def.timezone
 	}
 
@@ -1955,69 +2017,58 @@ export class HareChat extends VoiceThink<Env> {
 				if (allowed === undefined) {
 					// Auto-compaction runs inside Session.appendMessage before the reply commit settles. Returning
 					// null now and summarizing on waitUntil lets the reply finalize and its done frame go out first.
-					this.#scheduleBackgroundCompaction(session, control)
+					this.#scheduleBackgroundCompaction(control)
 					return Promise.resolve(null)
 				}
 				control.allowed.delete(allowed)
-				// Built per compaction, so a changed keep-recent size applies to the next one.
+				// A summary that just failed would stall each later step of the same turn the same way.
+				const turn = this.activeTurn?.requestId
+				if (turn && turn === this.#summaryFailedTurn) return Promise.resolve(null)
+				// Built per compaction, so changed sizes apply to the next one.
+				const settings = (this.#loaded?.def ?? DEFAULTS).session
 				return createCompactFunction({
 					summarize: (prompt) => this.#summarize(prompt),
-					keepRecentTokens: (this.#loaded?.def ?? DEFAULTS).session.keepRecentTokens,
-				})(messages)
+					keepRecentTokens: settings.keepRecentTokens,
+				})(boundSummaryRound(messages, settings))
 			},
 			onError: (error) => this.#reportPostTurnFailure('compaction', error),
 		})
 	}
 
-	/** Runs an append-triggered compaction after the turn's reply is committed, bounded and visibly reported. */
-	#scheduleBackgroundCompaction(session: ThinkSession, control: CompactionControl) {
+	/** Runs an append-triggered compaction after the turn's reply is committed, visibly reported. */
+	#scheduleBackgroundCompaction(control: CompactionControl) {
 		if (control.background) return
-		const task = (async () => {
-			// Yield a task so the reply's commit and done frame settle before the summary model call starts.
-			await new Promise<void>((resolve) => setTimeout(resolve, 0))
-			const token = Symbol('background-compact')
-			control.allowed.add(token)
-			let run: Promise<unknown>
-			try {
-				run = control.rawCompact()
-			} catch (error) {
-				control.allowed.delete(token)
+		const task = this.#compactInRounds(control)
+			.catch((error: unknown) => this.#reportPostTurnFailure('compaction', error))
+			.finally(() => {
 				control.background = undefined
-				this.#reportPostTurnFailure('compaction', error)
-				return
-			}
-			const settled = run
-				.then(
-					() => undefined,
-					(error: unknown) => this.#reportPostTurnFailure('compaction', error),
-				)
-				.finally(() => {
-					control.allowed.delete(token)
-					if (control.background === settled) control.background = undefined
-				})
-			control.background = settled
-			let timer: ReturnType<typeof setTimeout> | undefined
-			try {
-				const timeout = new Promise<'timeout'>((resolve) => {
-					timer = setTimeout(() => resolve('timeout'), POST_TURN_COMPACTION_TIMEOUT_MS)
-				})
-				const outcome = await Promise.race([settled.then(() => 'done' as const), timeout])
-				if (outcome === 'timeout') {
-					control.allowed.delete(token)
-					this.#reportPostTurnFailure(
-						'compaction',
-						new Error(`Session compaction timed out after ${POST_TURN_COMPACTION_TIMEOUT_MS}ms`),
-					)
-				}
-			} finally {
-				if (timer !== undefined) clearTimeout(timer)
-			}
-		})()
+			})
 		control.background = task
 		try {
 			this.ctx.waitUntil(task)
 		} catch (error) {
 			this.#reportPostTurnFailure('hook', error)
+		}
+	}
+
+	/**
+	 * Summarizes a round at a time until nothing is left before the recent tail. Each round is stored as
+	 * it lands and is bounded by the summary timeout, so a failure keeps the progress made before it.
+	 */
+	async #compactInRounds(control: CompactionControl) {
+		// Yield a task so the reply's commit and done frame settle before the summary model call starts.
+		await new Promise<void>((resolve) => setTimeout(resolve, 0))
+		let summarizedTo: string | undefined
+		for (;;) {
+			const token = Symbol('background-compact')
+			control.allowed.add(token)
+			try {
+				const result = await control.rawCompact()
+				if (!result || result.toMessageId === summarizedTo) return
+				summarizedTo = result.toMessageId
+			} finally {
+				control.allowed.delete(token)
+			}
 		}
 	}
 
@@ -2041,6 +2092,9 @@ export class HareChat extends VoiceThink<Env> {
 				)
 			}
 		}
+		const timeoutMs = (loaded?.def ?? DEFAULTS).session.summaryTimeoutMs
+		const started = Date.now()
+		const call = { model: fallback, promptChars: prompt.length, timeoutMs }
 		const result = await generateText({
 			// Sampling shapes the agent's replies. A summary must not end at a user's stop sequence or output cap.
 			model: this.languageModel({
@@ -2052,9 +2106,11 @@ export class HareChat extends VoiceThink<Env> {
 					fallbackByok?.kind === 'byok' ? fallbackByok : undefined,
 				),
 				sampling: undefined,
+				// The summary has its own limit; the chat request timeout must not cut it short.
+				requestTimeoutMs: timeoutMs,
 			}),
 			prompt,
-			abortSignal: AbortSignal.timeout(COMPACTION_SUMMARY_TIMEOUT_MS),
+			abortSignal: AbortSignal.timeout(timeoutMs),
 			...(tracing && {
 				telemetry: {
 					isEnabled: true,
@@ -2064,6 +2120,19 @@ export class HareChat extends VoiceThink<Env> {
 					}),
 				},
 			}),
+		}).catch((error: unknown) => {
+			this.#summaryFailedTurn = this.activeTurn?.requestId
+			console.error('Session compaction summary failed', {
+				...call,
+				durationMs: Date.now() - started,
+				error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+			})
+			throw error
+		})
+		console.warn('Session compaction summarized', {
+			...call,
+			durationMs: Date.now() - started,
+			summaryChars: result.text.length,
 		})
 		await this.#chargeCompaction(fallback, result)
 		return result.text
@@ -3082,89 +3151,127 @@ export class HareChat extends VoiceThink<Env> {
 	}
 
 	/**
-	 * One tool per declared sub-agent (depth 1). The target id, parent id, user id, and org id are bound
-	 * from the parent's loaded definition and identity — never taken from model input.
+	 * Counts the runs started for one request against `maxSpawns` (0 is no cap), before they start. Give
+	 * back with `count < 0` the ones that never ran. A task result's follow-up turn is part of the request
+	 * that started the task, so results cannot chain new runs past the cap.
 	 */
-	#subAgentTools(def: AgentDefinition): ToolSet {
-		const loaded = this.#loaded
-		if (!loaded) return {}
-		const identity = this.#identity()
-		const ChildClass = this.constructor as ChatCapableAgentClass
-		const inputSchema = z.object({
-			task: z.string().min(1).describe('The task to delegate to this sub-agent'),
-		})
-		const tools: ToolSet = {}
-		const used = new Set<string>()
-		for (const { entry, summary } of this.#usableSubAgents(loaded)) {
-			const baseName = `ask_${subAgentSlug(summary.name, summary.agentId)}`
-			let toolName = baseName
-			for (let n = 2; used.has(toolName); n++) toolName = `${baseName}_${n}`
-			used.add(toolName)
-			const description = [
-				`Delegate a task to ${summary.name}.`,
-				summary.description,
-				entry.mode === 'background'
-					? 'Runs in the background and posts its result back here when finished.'
-					: '',
-			]
-				.filter(Boolean)
-				.join(' ')
-			const wrapInput = (task: string): SubAgentInput => ({
-				__hareSubAgent: true,
-				task,
-				subAgentId: summary.agentId,
-				parentAgentId: loaded.row.agentId,
-				userId: identity.userId,
-				orgId: loaded.row.organizationId,
-			})
-			if (entry.mode === 'wait') {
-				const base = agentTool(ChildClass, {
-					description,
-					displayName: summary.name,
-					inputSchema,
-				})
-				const baseExecute = base.execute
-				if (!baseExecute) throw new Error(`Sub-agent tool ${toolName} has no execute handler`)
-				tools[toolName] = {
-					...base,
-					execute: async (
-						input: { task: string },
-						execOptions: Parameters<typeof baseExecute>[1],
-					) => {
-						const budget = this.#consumeSubAgentSpawns(1, def.subAgents.threadMaxSpawns)
-						if (!budget.allowed) {
-							return `Sub-agent spawn budget exceeded for this thread (${budget.used}/${def.subAgents.threadMaxSpawns}).`
-						}
-						return baseExecute(wrapInput(input.task), execOptions)
-					},
-				}
-			} else {
-				tools[toolName] = tool({
-					description,
-					inputSchema,
-					execute: async (input: { task: string }, execOptions) => {
-						const budget = this.#consumeSubAgentSpawns(1, def.subAgents.threadMaxSpawns)
-						if (!budget.allowed) {
-							return `Sub-agent spawn budget exceeded for this thread (${budget.used}/${def.subAgents.threadMaxSpawns}).`
-						}
-						const runId = execOptions.toolCallId
-							? `agent-tool:${execOptions.toolCallId}`
-							: undefined
-						return this.runAgentTool(ChildClass, {
-							input: wrapInput(input.task),
-							runId,
-							parentToolCallId: execOptions.toolCallId,
-							display: { name: summary.name },
-							detached: subAgentDetachedConfig(def, entry),
-						})
-					},
-				})
-			}
-		}
+	#countSpawns(count: number, maxSpawns: number) {
+		const request =
+			this.messages
+				.filter(
+					(m) =>
+						m.role === 'user' &&
+						(m.metadata as { source?: unknown } | undefined)?.source !== TASK_MESSAGE_SOURCE,
+				)
+				.at(-1)?.id ?? ''
+		if (this.#spawns.request !== request) this.#spawns = { request, used: 0 }
+		if (maxSpawns > 0 && this.#spawns.used + count > maxSpawns)
+			throw new Error(
+				`Sub-agent limit reached for this request (${this.#spawns.used}/${maxSpawns}). Answer with what you have.`,
+			)
+		this.#spawns.used += count
+	}
 
+	/**
+	 * Starts one run per task under one tool call, so every run shows on that call's card. A run that fails
+	 * throws, which marks the call as an error; a batch throws only when all of its runs failed.
+	 */
+	async #delegate(options: {
+		def: AgentDefinition
+		tasks: { input: SubAgentInput; name: string }[]
+		batch: boolean
+		detached?: ReturnType<typeof subAgentDetachedConfig>
+		toolCallId: string | undefined
+		signal: AbortSignal | undefined
+	}) {
+		const { def, tasks, batch, detached, toolCallId, signal } = options
+		const maxSpawns = def.subAgents.threadMaxSpawns
+		this.#countSpawns(tasks.length, maxSpawns)
+		const ChildClass = this.constructor as ChatCapableAgentClass
+		const results = await Promise.all(
+			tasks.map(async ({ input, name }, index) => {
+				const result: {
+					runId: string
+					status: string
+					summary?: string
+					error?: string
+				} = await this.runAgentTool(ChildClass, {
+					input,
+					runId: toolCallId ? `agent-tool:${toolCallId}${batch ? `:${index}` : ''}` : undefined,
+					parentToolCallId: toolCallId,
+					display: { name },
+					...(detached ? { detached } : { signal }),
+				})
+				if (isRefusedForSlots(result)) this.#countSpawns(-1, maxSpawns)
+				const ok = result.status === 'completed' || result.status === 'running'
+				return {
+					ok,
+					name,
+					task: input.task,
+					runId: result.runId,
+					status: result.status,
+					...(result.summary && { summary: result.summary }),
+					...(!ok && { error: result.error || `The run ended as ${result.status}` }),
+				}
+			}),
+		)
+		this.ctx.waitUntil(
+			this.clearAgentToolRuns({
+				olderThan: Date.now() - TASK_RETENTION_MS,
+				status: ['completed', 'error', 'aborted', 'interrupted'],
+			}).catch((error: unknown) => console.warn('Clearing old sub-agent runs failed', error)),
+		)
+		const failed = results.filter((r) => !r.ok)
+		if (failed.length === results.length)
+			throw new Error(failed.map((r) => `${r.name}: ${r.error}`).join('\n'))
+		if (batch) return results
+		const [only] = results
+		if (detached) return { runId: only!.runId, status: only!.status }
+		return only!.summary ?? ''
+	}
+
+	/**
+	 * Whether the turn can end before its sub-agents do: a member is in the chat to read the result when it
+	 * arrives. A voice call, the API, a schedule and a webhook need the answer inside the turn.
+	 */
+	#canRunInBackground() {
+		const channel = this.activeTurn?.channel
+		if (channel === VOICE_CHANNEL || channel === API_CHANNEL || channel === API_EVENT_CHANNEL)
+			return false
+		const metadata = this.messages.filter((m) => m.role === 'user').at(-1)?.metadata as
+			{ source?: unknown; webhookId?: unknown } | undefined
+		return metadata?.source !== 'schedule' && !metadata?.webhookId
+	}
+
+	/**
+	 * Who this agent may hand work to, keyed by the name the model uses (depth 1). The target id, parent
+	 * id, user id and org id are bound from the loaded definition and identity, never taken from the model.
+	 */
+	#delegates(def: AgentDefinition, loaded: Loaded) {
+		const identity = this.#identity()
+		const workers = new Map<
+			string,
+			{ name: string; description: string; wrap: (task: string) => SubAgentInput }
+		>()
+		const add = (slug: string, worker: NonNullable<ReturnType<typeof workers.get>>) => {
+			let key = slug
+			for (let n = 2; workers.has(key); n++) key = `${slug}_${n}`
+			workers.set(key, worker)
+		}
+		const bound = {
+			__hareSubAgent: true as const,
+			parentAgentId: loaded.row.agentId,
+			userId: identity.userId,
+			orgId: loaded.row.organizationId,
+		}
+		for (const { summary } of this.#usableSubAgents(loaded)) {
+			add(subAgentSlug(summary.name, summary.agentId), {
+				name: summary.name,
+				description: summary.description ?? '',
+				wrap: (task) => ({ ...bound, task, subAgentId: summary.agentId }),
+			})
+		}
 		for (const worker of def.subAgents.workers) {
-			const slug = subAgentSlug(worker.name, 'worker')
-			const perKindMax = worker.maxConcurrent ?? def.subAgents.maxConcurrent
 			const inlineWorker: InlineWorkerConfig = {
 				name: worker.name,
 				instructions:
@@ -3173,115 +3280,62 @@ export class HareChat extends VoiceThink<Env> {
 				...(worker.modelId && { modelId: worker.modelId }),
 				toolsAllowlist: [...worker.toolsAllowlist],
 			}
-			const wrapWorkerInput = (task: string): SubAgentInput => ({
-				__hareSubAgent: true,
-				task,
-				subAgentId: loaded.row.agentId,
-				parentAgentId: loaded.row.agentId,
-				userId: identity.userId,
-				orgId: loaded.row.organizationId,
-				inlineWorker,
-			})
-
-			let askName = `ask_${slug}`
-			for (let n = 2; used.has(askName); n++) askName = `ask_${slug}_${n}`
-			used.add(askName)
-
-			let spawnName = `spawn_${slug}`
-			for (let n = 2; used.has(spawnName); n++) spawnName = `spawn_${slug}_${n}`
-			used.add(spawnName)
-
-			const singleBase = agentTool(ChildClass, {
-				description: `Delegate a task to inline worker ${worker.name}. ${worker.description}`,
-				displayName: worker.name,
-				inputSchema,
-			})
-			const singleExecute = singleBase.execute
-			if (!singleExecute) throw new Error(`Inline worker tool ${askName} has no execute handler`)
-
-			tools[askName] =
-				worker.mode === 'wait'
-					? {
-							...singleBase,
-							execute: async (
-								input: { task: string },
-								execOptions: Parameters<typeof singleExecute>[1],
-							) => {
-								const budget = this.#consumeSubAgentSpawns(1, def.subAgents.threadMaxSpawns)
-								if (!budget.allowed) {
-									return `Sub-agent spawn budget exceeded for this thread (${budget.used}/${def.subAgents.threadMaxSpawns}).`
-								}
-								return singleExecute(wrapWorkerInput(input.task), execOptions)
-							},
-						}
-					: tool({
-							description: `Delegate a background task to inline worker ${worker.name}. ${worker.description}`,
-							inputSchema,
-							execute: async (input: { task: string }, execOptions) => {
-								const budget = this.#consumeSubAgentSpawns(1, def.subAgents.threadMaxSpawns)
-								if (!budget.allowed) {
-									return `Sub-agent spawn budget exceeded for this thread (${budget.used}/${def.subAgents.threadMaxSpawns}).`
-								}
-								const runId = execOptions.toolCallId
-									? `agent-tool:${execOptions.toolCallId}`
-									: undefined
-								return this.runAgentTool(ChildClass, {
-									input: wrapWorkerInput(input.task),
-									runId,
-									parentToolCallId: execOptions.toolCallId,
-									display: { name: worker.name },
-									detached: subAgentDetachedConfig(def, { mode: 'background' }),
-								})
-							},
-						})
-
-			const batchSchema = z.object({
-				tasks: z
-					.array(z.string().min(1))
-					.min(1)
-					.max(perKindMax)
-					.describe(`Up to ${perKindMax} independent tasks to run in parallel on ${worker.name}`),
-			})
-			tools[spawnName] = tool({
-				description: `Spawn up to ${perKindMax} parallel "${worker.name}" workers. ${worker.description}`,
-				inputSchema: batchSchema,
-				execute: async (input: { tasks: string[] }, execOptions) => {
-					const budget = this.#consumeSubAgentSpawns(
-						input.tasks.length,
-						def.subAgents.threadMaxSpawns,
-					)
-					if (!budget.allowed) {
-						return `Sub-agent spawn budget exceeded for this thread (${budget.used}/${def.subAgents.threadMaxSpawns}).`
-					}
-					if (worker.mode === 'background') {
-						return Promise.all(
-							input.tasks.map((task, idx) =>
-								this.runAgentTool(ChildClass, {
-									input: wrapWorkerInput(task),
-									runId: execOptions.toolCallId
-										? `agent-tool:${execOptions.toolCallId}:${idx}`
-										: undefined,
-									parentToolCallId: execOptions.toolCallId,
-									display: { name: `${worker.name} #${idx + 1}` },
-									detached: subAgentDetachedConfig(def, { mode: 'background' }),
-								}),
-							),
-						)
-					}
-					return Promise.all(
-						input.tasks.map((task, idx) =>
-							singleExecute(wrapWorkerInput(task), {
-								...execOptions,
-								toolCallId: execOptions.toolCallId
-									? `${execOptions.toolCallId}:${idx}`
-									: `worker:${idx}`,
-							}),
-						),
-					)
-				},
+			add(subAgentSlug(worker.name, 'worker'), {
+				name: worker.name,
+				description: worker.description,
+				wrap: (task) => ({ ...bound, task, subAgentId: loaded.row.agentId, inlineWorker }),
 			})
 		}
-		return tools
+		return workers
+	}
+
+	/** `delegate` and `stop_task`, when there is anyone to delegate to. */
+	#subAgentTools(def: AgentDefinition): ToolSet {
+		const loaded = this.#loaded
+		if (!loaded) return {}
+		const workers = this.#delegates(def, loaded)
+		const [first, ...rest] = workers.keys()
+		if (first === undefined) return {}
+		const max = def.subAgents.maxConcurrent
+		const roster = [...workers]
+			.map(([key, w]) => `- ${key}: ${[w.name, w.description].filter(Boolean).join('. ')}`)
+			.join('\n')
+		return {
+			delegate: tool({
+				description: `Hand tasks to a worker. Each task runs on its own, so give it everything it needs. In a chat the tasks run in the background: say what you started, and you will be given each result when it arrives. Workers:\n${roster}`,
+				inputSchema: z.object({
+					worker: z.enum([first, ...rest]),
+					tasks: z
+						.array(z.string().min(1))
+						.min(1)
+						.max(max)
+						.describe(`Up to ${max} independent tasks to run in parallel`),
+				}),
+				execute: async (input, execOptions) => {
+					const worker = workers.get(input.worker)!
+					const batch = input.tasks.length > 1
+					return this.#delegate({
+						def,
+						tasks: input.tasks.map((task, index) => ({
+							input: worker.wrap(task),
+							name: batch ? `${worker.name} #${index + 1}` : worker.name,
+						})),
+						batch,
+						detached: this.#canRunInBackground() ? subAgentDetachedConfig(def) : undefined,
+						toolCallId: execOptions.toolCallId,
+						signal: execOptions.abortSignal,
+					})
+				},
+			}),
+			stop_task: tool({
+				description: 'Stop a background task that is still running, by its runId.',
+				inputSchema: z.object({ runId: z.string().min(1) }),
+				execute: async ({ runId }) => {
+					await this.cancelTask(runId)
+					return { runId, status: 'stopped' }
+				},
+			}),
+		}
 	}
 
 	/** The web search tool, through the named gateway when configured. */
@@ -3883,6 +3937,7 @@ export class HareChat extends VoiceThink<Env> {
 		// A recovered or retried turn starts its model calls again at step 0: forget the charges of the attempt
 		// that was cut off so the step gate does not count this attempt's first step as already charged.
 		if (ctx.stepNumber === 0) this.#forgetChargedSteps(this.activeTurn?.requestId)
+		await this.#reportSubAgentProgress(`Step ${ctx.stepNumber + 1}`)
 		const maxSteps = this.#turnMaxSteps ?? this.maxSteps
 		const budget = this.#currentBudget()
 		const atStepLimit = maxSteps > 0 && ctx.stepNumber >= maxSteps - 1
@@ -3984,6 +4039,15 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		count.calls += 1
 		if (ctx.toolOutput.type === 'tool-error') count.failures += 1
+		await this.#reportSubAgentProgress(`Used ${tool}`)
+	}
+
+	/**
+	 * A run with no reported progress for `subAgents.noProgressBudgetMs` is stopped, and the SDK counts
+	 * only this as progress.
+	 */
+	async #reportSubAgentProgress(message: string) {
+		if (this.#readSubAgentIdentity()) await this.reportProgress({ message })
 	}
 
 	/** A run's id in `agent_runs`. */

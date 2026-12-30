@@ -62,7 +62,7 @@ export type McpElicitationMode = (typeof MCP_ELICITATION_MODES)[number]
 export const SUB_AGENT_MODES = ['wait', 'background'] as const
 export type SubAgentMode = (typeof SUB_AGENT_MODES)[number]
 
-/** How a detached sub-agent surfaces `reportProgress` milestones: narrate as a status line or react as a turn. */
+/** Values of the unused `subAgents.agents[].milestones.mode`. */
 export const MILESTONE_MODES = ['narrate', 'react'] as const
 export type MilestoneMode = (typeof MILESTONE_MODES)[number]
 
@@ -171,6 +171,13 @@ export const AgentDefinitionV1 = z
 				/** Think's own token estimate for the thread, checked after each stored message. */
 				compactAfterTokens: tokens(4_000, 2_000_000, 80_000),
 				keepRecentTokens: tokens(1_000, 1_000_000, 20_000),
+				/**
+				 * Most older-message tokens one summary call covers, so a long thread compacts in rounds. The
+				 * summary asks for a fifth of this as output, which is what has to finish inside the timeout.
+				 */
+				summaryRoundTokens: tokens(4_000, 1_000_000, 32_000),
+				/** A summary call still running after this is abandoned and the thread stays as it was. */
+				summaryTimeoutMs: z.number().int().min(10_000).max(600_000).default(120_000),
 				/** Think's proactive guard on the model's reported input tokens. 0 turns the guard off. */
 				overflowGuardTokens: z
 					.union([z.literal(0), z.number().int().min(8_000).max(2_000_000)])
@@ -328,9 +335,9 @@ export const AgentDefinitionV1 = z
 					.array(
 						z.strictObject({
 							agentId: z.string().min(1),
-							/** `wait` returns the answer inside the turn; `background` runs detached and notifies on finish. */
+							/** Accepted so saved definitions stay valid; nothing reads it. */
 							mode: z.enum(SUB_AGENT_MODES).default('wait'),
-							/** Milestone notifications for detached runs; omitted or empty `names` turns them off. */
+							/** Accepted so saved definitions stay valid; nothing reads it. */
 							milestones: z
 								.strictObject({
 									names: z.array(z.string().min(1)).max(20),
@@ -354,6 +361,7 @@ export const AgentDefinitionV1 = z
 								.array(z.string().min(1))
 								.max(10)
 								.default(['workspace', 'toolSearch']),
+							/** Accepted so saved definitions stay valid; nothing reads it. */
 							mode: z.enum(SUB_AGENT_MODES).default('wait'),
 							maxConcurrent: z.number().int().min(1).max(20).optional(),
 						}),
@@ -368,9 +376,9 @@ export const AgentDefinitionV1 = z
 					.default(600_000),
 				/** Max concurrent sub-agent runs from one parent thread. */
 				maxConcurrent: z.number().int().min(1).max(20).default(2),
-				/** Max total sub-agent spawns allowed per parent thread (0 disables cap). */
+				/** Max sub-agent runs one turn may start (0 disables the cap). */
 				threadMaxSpawns: z.number().int().min(0).max(200).default(20),
-				/** Optional per-thread USD ceiling for sub-agent fan-out; null disables separate cap. */
+				/** Accepted so saved definitions stay valid; nothing reads it. */
 				threadBudgetUsd: z.number().min(0).max(1_000).nullable().default(null),
 			})
 			.prefault({}),

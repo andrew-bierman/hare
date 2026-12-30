@@ -61,7 +61,10 @@ const browserBinding = { fake: false }
 const browserEngines = new Map<string, BrowserEngine>()
 
 /** Controls the next compaction summary calls, set per test through the stub agent. */
-const summaryStub = { delayMs: 0, fail: false }
+const summaryStub = { delayMs: 0, msPerTargetToken: 0, fail: false }
+
+/** Every compaction summary call, by agent instance: the output size its prompt asked for. */
+const summaryTargets = new Map<string, number[]>()
 
 /** The AI Gateway log id the stub models report, set per test through the stub agent. */
 const gatewayLogStub = { logId: '' }
@@ -221,13 +224,30 @@ function stubModel(
 		provider: 'test',
 		modelId: legId,
 		supportedUrls: {},
-		async doGenerate(options: { providerOptions?: LegProviderOptions }) {
+		async doGenerate(options: {
+			prompt: PromptMessage[]
+			abortSignal?: AbortSignal
+			providerOptions?: LegProviderOptions
+		}) {
 			recordProviderOptions(instanceName, 'generate', legId, options?.providerOptions)
 			recordSampling({ instanceName, call: 'generate', modelId: legId, settings: { ...options } })
 			stubCalls.summaries++
-			const delayMs = summaryStub.delayMs
+			const target = Number(/Target ~(\d+) tokens/.exec(JSON.stringify(options.prompt))?.[1] ?? 0)
+			if (target) {
+				summaryTargets.set(instanceName, [...(summaryTargets.get(instanceName) ?? []), target])
+			}
+			const delayMs = summaryStub.delayMs + target * summaryStub.msPerTargetToken
 			const fail = summaryStub.fail
-			if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs))
+			if (delayMs > 0) {
+				await new Promise<void>((resolve, reject) => {
+					const timer = setTimeout(resolve, delayMs)
+					options.abortSignal?.addEventListener('abort', () => {
+						clearTimeout(timer)
+						stubCalls.summariesFailed++
+						reject(options.abortSignal?.reason)
+					})
+				})
+			}
 			if (fail) {
 				stubCalls.summariesFailed++
 				throw new Error('stub summary failure')
@@ -637,9 +657,28 @@ export class HareChat extends ProductionHareChat {
 	}
 
 	/** Makes the next compaction summary slow or failing; call with null to restore. */
-	configureCompactionStubForTest(options: { delayMs?: number; fail?: boolean } | null) {
+	configureCompactionStubForTest(
+		options: { delayMs?: number; msPerTargetToken?: number; fail?: boolean } | null,
+	) {
 		summaryStub.delayMs = options?.delayMs ?? 0
+		summaryStub.msPerTargetToken = options?.msPerTargetToken ?? 0
 		summaryStub.fail = options?.fail ?? false
+	}
+
+	/** Appends a long thread of roughly 1,000 estimated tokens per message, as past turns would have. */
+	async seedThreadForTest(messages: number) {
+		for (let i = 0; i < messages; i++) {
+			await this.session.appendMessage({
+				id: `seed-${i}`,
+				role: i % 2 === 0 ? 'user' : 'assistant',
+				parts: [{ type: 'text', text: `${i} ${'filler '.repeat(570)}` }],
+			})
+		}
+	}
+
+	/** The output size each compaction summary prompt asked for, oldest first. */
+	summaryTargetsForTest() {
+		return [...(summaryTargets.get(this.name) ?? [])]
 	}
 
 	/** Every stub stream call this instance made, with the tool choice passed to the provider. */
@@ -1086,10 +1125,10 @@ export class HareChat extends ProductionHareChat {
 
 	/** Delivers a detached run finish event through the SDK notify hook, for idempotency and give-up tests. */
 	async triggerDetachedNotifyForTest(
-		run: Parameters<ProductionHareChat['_cfDetachedNotifyFinish']>[0],
-		result: Parameters<ProductionHareChat['_cfDetachedNotifyFinish']>[1],
+		run: Parameters<ProductionHareChat['onTaskFinished']>[0],
+		result: Parameters<ProductionHareChat['onTaskFinished']>[1],
 	) {
-		await this._cfDetachedNotifyFinish(run, result)
+		await this.onTaskFinished(run, result)
 	}
 
 	/** Configures VAPID keys and per-endpoint HTTP response statuses for push delivery tests. */

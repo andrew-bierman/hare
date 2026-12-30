@@ -60,9 +60,13 @@ export function droppedSubAgentCount(definition: AgentDefinition): number {
 
 /** How many workflow steps name an agent, which an export or import clears (it is org-specific). */
 export function droppedWorkflowAgentCount(definition: AgentDefinition): number {
-	return definition.workflows
-		.flatMap((workflow) => workflow.steps)
-		.filter((step) => step.type === 'agent' && step.agentId !== undefined).length
+	let count = 0
+	for (const workflow of definition.workflows) {
+		for (const step of workflow.steps) {
+			if (step.type === 'agent' && step.agentId !== undefined) count += 1
+		}
+	}
+	return count
 }
 
 function clearWorkflowAgents(
@@ -127,8 +131,16 @@ export function previewImport(
 	catalog: ImportCatalog,
 ): { definition: AgentDefinition; notices: ImportNotice[] } {
 	const notices: ImportNotice[] = []
-	const swap = (field: string, current: string, offered: readonly { id: string }[]) => {
-		if (offered.length === 0 || offered.some((m) => m.id === current)) return current
+	const chatById = new Map(catalog.chat.map((m) => [m.id, m]))
+	const ttsById = new Map(catalog.tts.map((m) => [m.id, m]))
+	const sttIds = new Set(catalog.stt.map((m) => m.id))
+	const swap = (
+		field: string,
+		current: string,
+		offered: readonly { id: string }[],
+		hasId: (id: string) => boolean,
+	) => {
+		if (offered.length === 0 || hasId(current)) return current
 		notices.push({ kind: 'model-swapped', field, from: current, to: offered[0].id })
 		return offered[0].id
 	}
@@ -136,35 +148,31 @@ export function previewImport(
 		...definition,
 		model: {
 			...definition.model,
-			id: swap('model.id', definition.model.id, catalog.chat) as AgentDefinition['model']['id'],
-			fallbackId: swap(
-				'model.fallbackId',
-				definition.model.fallbackId,
-				catalog.chat,
+			id: swap('model.id', definition.model.id, catalog.chat, (id) =>
+				chatById.has(id),
+			) as AgentDefinition['model']['id'],
+			fallbackId: swap('model.fallbackId', definition.model.fallbackId, catalog.chat, (id) =>
+				chatById.has(id),
 			) as AgentDefinition['model']['fallbackId'],
 		},
 		voice: {
 			...definition.voice,
 			tts: {
 				...definition.voice.tts,
-				model: swap(
-					'voice.tts.model',
-					definition.voice.tts.model,
-					catalog.tts,
+				model: swap('voice.tts.model', definition.voice.tts.model, catalog.tts, (id) =>
+					ttsById.has(id),
 				) as AgentDefinition['voice']['tts']['model'],
 			},
 			stt: {
 				...definition.voice.stt,
-				model: swap(
-					'voice.stt.model',
-					definition.voice.stt.model,
-					catalog.stt,
+				model: swap('voice.stt.model', definition.voice.stt.model, catalog.stt, (id) =>
+					sttIds.has(id),
 				) as AgentDefinition['voice']['stt']['model'],
 			},
 		},
 	}
 	const effort = def.model.reasoningEffort
-	const efforts = catalog.chat.find((m) => m.id === def.model.id)?.efforts
+	const efforts = chatById.get(def.model.id)?.efforts
 	if (effort !== PROVIDER_DEFAULT && efforts && !efforts.includes(effort)) {
 		notices.push({
 			kind: 'setting-reset',
@@ -176,15 +184,14 @@ export function previewImport(
 	}
 	const isLiveMode = def.voice.mode === 'live' || def.voice.mode === 'dual'
 	if (isLiveMode && catalog.live && catalog.live.length > 0) {
+		const liveById = new Map(catalog.live.map((m) => [m.id, m]))
 		def.voice.live = {
 			...def.voice.live,
-			model: swap(
-				'voice.live.model',
-				def.voice.live.model,
-				catalog.live,
+			model: swap('voice.live.model', def.voice.live.model, catalog.live, (id) =>
+				liveById.has(id),
 			) as AgentDefinition['voice']['live']['model'],
 		}
-		const liveSpeakers = catalog.live.find((m) => m.id === def.voice.live.model)?.speakers ?? []
+		const liveSpeakers = liveById.get(def.voice.live.model)?.speakers ?? []
 		if (liveSpeakers.length > 0 && !liveSpeakers.includes(def.voice.live.speaker)) {
 			notices.push({
 				kind: 'setting-reset',
@@ -196,7 +203,7 @@ export function previewImport(
 		}
 	}
 	const { speaker } = def.voice.tts
-	const speakers = catalog.tts.find((m) => m.id === def.voice.tts.model)?.speakers ?? []
+	const speakers = ttsById.get(def.voice.tts.model)?.speakers ?? []
 	if (speakers.length > 0 && !speakers.includes(speaker)) {
 		notices.push({
 			kind: 'setting-reset',

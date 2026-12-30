@@ -1,9 +1,33 @@
-// Rich artifact previewer for vaulted tool outputs and uploaded files:
-// auto-detects unified diffs, JSON, code, and plain text with line numbers, wrap, highlight, and download.
-import { DownloadIcon, HashIcon, WrapTextIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+// Rich artifact previewer for vaulted tool outputs, attachments, and uploaded files:
+// auto-detects unified diffs (with file jumps), JSON, CSV/TSV tables, severity-colored logs, and
+// plain text with line numbers, wrap, jump-to-match highlights, copy, and download.
+import {
+	CheckIcon,
+	ChevronDownIcon,
+	ChevronUpIcon,
+	CopyIcon,
+	DownloadIcon,
+	HashIcon,
+	WrapTextIcon,
+} from 'lucide-react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { LogArtifactView, TableArtifactView } from '@/components/artifact-preview-structured'
+import {
+	DiffArtifactView,
+	JsonArtifactView,
+	PlainLinesArtifactView,
+} from '@/components/artifact-preview-views'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+	analyzeLogArtifact,
+	collectMatchingLineIndices,
+	extractDiffFiles,
+	filterLogLines,
+	type LogLevelFilter,
+	parseTabularArtifact,
+	stepMatchIndex,
+} from '@/lib/artifact-inspector'
 import {
 	type ArtifactKind,
 	countQueryMatches,
@@ -11,245 +35,10 @@ import {
 	formatArtifactJson,
 	inferArtifactLanguage,
 	inferDownloadFilename,
-	type JsonTokenKind,
-	type ParsedDiffLine,
 	parseUnifiedDiff,
-	splitHighlightSegments,
-	tokenizeJsonLine,
 } from '@/lib/artifact-preview'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 import { cn } from '@/lib/utils'
-
-const JSON_TOKEN_CLASSES: Record<JsonTokenKind, string> = {
-	key: 'text-sky-700 dark:text-sky-300',
-	string: 'text-emerald-700 dark:text-emerald-300',
-	number: 'text-amber-700 dark:text-amber-300',
-	boolean: 'text-purple-700 dark:text-purple-300',
-	null: 'text-purple-700 italic dark:text-purple-300',
-	punctuation: 'text-muted-foreground',
-	plain: '',
-}
-
-function HighlightedText({ text, query }: { text: string; query: string }) {
-	if (!query.trim()) return <>{text}</>
-	const segments = splitHighlightSegments(text, query)
-	let offset = 0
-	return (
-		<>
-			{segments.map((seg) => {
-				const key = `${offset}-${seg.match ? 'm' : 'p'}`
-				offset += seg.text.length
-				return seg.match ? (
-					<mark
-						key={key}
-						className="rounded-xs bg-amber-300/70 px-0.5 text-foreground dark:bg-amber-500/40"
-					>
-						{seg.text}
-					</mark>
-				) : (
-					<span key={key}>{seg.text}</span>
-				)
-			})}
-		</>
-	)
-}
-
-function diffRowClasses(kind: ParsedDiffLine['kind']): string {
-	switch (kind) {
-		case 'add':
-			return 'bg-emerald-500/12 text-emerald-950 dark:bg-emerald-500/15 dark:text-emerald-100'
-		case 'remove':
-			return 'bg-rose-500/12 text-rose-950 dark:bg-rose-500/15 dark:text-rose-100'
-		case 'hunk':
-			return 'bg-sky-500/10 text-sky-900 dark:bg-sky-500/15 dark:text-sky-200'
-		case 'file-header':
-			return 'bg-muted/80 font-semibold text-foreground'
-		case 'meta':
-			return 'text-muted-foreground italic'
-		default:
-			return ''
-	}
-}
-
-function diffSignClasses(kind: ParsedDiffLine['kind']): string {
-	if (kind === 'add') return 'text-emerald-700 dark:text-emerald-400'
-	if (kind === 'remove') return 'text-rose-700 dark:text-rose-400'
-	if (kind === 'hunk') return 'text-sky-700 dark:text-sky-400'
-	return 'text-muted-foreground/60'
-}
-
-function DiffArtifactView({
-	lines,
-	showLineNumbers,
-	wrapLines,
-	highlightQuery,
-}: {
-	lines: readonly ParsedDiffLine[]
-	showLineNumbers: boolean
-	wrapLines: boolean
-	highlightQuery: string
-}) {
-	return (
-		<div
-			className="font-mono text-xs leading-relaxed"
-			data-artifact-mode="diff"
-			role="region"
-			aria-label="Unified diff preview"
-		>
-			{lines.map((line, index) => (
-				<div
-					key={`diff-${index + 1}-${line.kind}-${line.oldLine ?? 'x'}-${line.newLine ?? 'x'}`}
-					data-diff-line-kind={line.kind}
-					className={cn(
-						'flex items-stretch gap-0 px-2 py-px hover:bg-foreground/[0.03]',
-						diffRowClasses(line.kind),
-					)}
-				>
-					{showLineNumbers && (
-						<>
-							<span className="w-10 shrink-0 select-none pr-2 text-right text-[11px] text-muted-foreground/60 tabular-nums">
-								{line.oldLine ?? ''}
-							</span>
-							<span className="w-10 shrink-0 select-none border-r border-border/50 pr-2 text-right text-[11px] text-muted-foreground/60 tabular-nums">
-								{line.newLine ?? ''}
-							</span>
-						</>
-					)}
-					<span
-						className={cn(
-							'w-5 shrink-0 select-none pl-1.5 text-center font-semibold',
-							diffSignClasses(line.kind),
-						)}
-					>
-						{line.kind === 'add' || line.kind === 'remove' ? line.prefix : ''}
-					</span>
-					<span
-						className={cn(
-							'min-w-0 flex-1 pl-1',
-							wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
-						)}
-					>
-						<HighlightedText text={line.text || ' '} query={highlightQuery} />
-					</span>
-				</div>
-			))}
-		</div>
-	)
-}
-
-function JsonArtifactView({
-	formatted,
-	showLineNumbers,
-	wrapLines,
-	highlightQuery,
-}: {
-	formatted: string
-	showLineNumbers: boolean
-	wrapLines: boolean
-	highlightQuery: string
-}) {
-	const lines = useMemo(() => formatted.split('\n'), [formatted])
-	const queryTrimmed = highlightQuery.trim()
-	return (
-		<div
-			className="font-mono text-xs leading-relaxed"
-			data-artifact-mode="json"
-			role="region"
-			aria-label="Formatted JSON preview"
-		>
-			{lines.map((line, index) => {
-				const tokens = tokenizeJsonLine(line)
-				let tokenOffset = 0
-				return (
-					<div
-						key={`json-${index + 1}`}
-						className="flex items-stretch px-2 py-px hover:bg-foreground/[0.03]"
-					>
-						{showLineNumbers && (
-							<span className="mr-3 w-10 shrink-0 select-none border-r border-border/50 pr-2 text-right text-[11px] text-muted-foreground/60 tabular-nums">
-								{index + 1}
-							</span>
-						)}
-						<span
-							className={cn(
-								'min-w-0 flex-1',
-								wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
-							)}
-						>
-							{tokens.length === 0
-								? ' '
-								: tokens.map((tok) => {
-										const tokKey = `${index + 1}-${tokenOffset}-${tok.kind}`
-										tokenOffset += tok.text.length
-										return (
-											<span key={tokKey} className={JSON_TOKEN_CLASSES[tok.kind]}>
-												{queryTrimmed ? (
-													<HighlightedText text={tok.text} query={queryTrimmed} />
-												) : (
-													tok.text
-												)}
-											</span>
-										)
-									})}
-						</span>
-					</div>
-				)
-			})}
-		</div>
-	)
-}
-
-function PlainLinesArtifactView({
-	content,
-	startLine,
-	showLineNumbers,
-	wrapLines,
-	highlightQuery,
-}: {
-	content: string
-	startLine: number
-	showLineNumbers: boolean
-	wrapLines: boolean
-	highlightQuery: string
-}) {
-	const lines = useMemo(() => content.split('\n'), [content])
-	if (!showLineNumbers && !highlightQuery.trim()) {
-		return (
-			<pre
-				data-artifact-mode="raw"
-				className={cn(
-					'p-3 font-mono text-xs leading-relaxed',
-					wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
-				)}
-			>
-				{content}
-			</pre>
-		)
-	}
-	return (
-		<div className="py-1 font-mono text-xs leading-relaxed" data-artifact-mode="raw">
-			{lines.map((line, index) => (
-				<div
-					key={`line-${startLine + index}`}
-					className="flex items-stretch px-2 py-px hover:bg-foreground/[0.03]"
-				>
-					{showLineNumbers && (
-						<span className="mr-3 w-10 shrink-0 select-none border-r border-border/50 pr-2 text-right text-[11px] text-muted-foreground/60 tabular-nums">
-							{startLine + index}
-						</span>
-					)}
-					<span
-						className={cn(
-							'min-w-0 flex-1',
-							wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
-						)}
-					>
-						<HighlightedText text={line || ' '} query={highlightQuery} />
-					</span>
-				</div>
-			))}
-		</div>
-	)
-}
 
 function triggerTextDownload(content: string, filename: string) {
 	if (typeof document === 'undefined' || typeof URL === 'undefined') return
@@ -260,6 +49,21 @@ function triggerTextDownload(content: string, filename: string) {
 	link.download = filename
 	link.click()
 	setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+}
+
+type RichPreviewMode = 'diff' | 'json' | 'table' | 'log'
+
+function richModeLabel(mode: RichPreviewMode): string {
+	switch (mode) {
+		case 'diff':
+			return 'Diff'
+		case 'json':
+			return 'Formatted'
+		case 'table':
+			return 'Table'
+		case 'log':
+			return 'Logs'
+	}
 }
 
 export interface ArtifactPreviewProps {
@@ -277,10 +81,10 @@ export interface ArtifactPreviewProps {
 }
 
 /**
- * Rich artifact preview with auto-detected Unified Diff and pretty-printed JSON rendering,
- * optional line numbers, word wrap toggle, live query highlighting, and one-click download.
+ * Rich artifact preview with auto-detected Unified Diff, pretty-printed JSON, CSV/TSV tables,
+ * severity-filtered Logs, line numbers, word wrap, jump-to-match highlights, copy, and download.
  */
-export function ArtifactPreview({
+export const ArtifactPreview = memo(function ArtifactPreview({
 	content,
 	contentType,
 	filename,
@@ -301,24 +105,108 @@ export function ArtifactPreview({
 		() => (detectedKind === 'diff' ? parseUnifiedDiff(content) : null),
 		[detectedKind, content],
 	)
+	const diffFiles = useMemo(
+		() => (parsedDiff ? extractDiffFiles(parsedDiff.lines) : []),
+		[parsedDiff],
+	)
 	const formattedJson = useMemo(
 		() => (detectedKind === 'json' ? formatArtifactJson(content) : null),
 		[detectedKind, content],
 	)
-	const canUseRichView =
-		(detectedKind === 'diff' && parsedDiff !== null) ||
-		(detectedKind === 'json' && Boolean(formattedJson?.valid))
+	const parsedTable = useMemo(
+		() =>
+			detectedKind === 'text' || detectedKind === 'code'
+				? parseTabularArtifact({ content, filename, mediaType })
+				: null,
+		[detectedKind, content, filename, mediaType],
+	)
+	const analyzedLog = useMemo(
+		() =>
+			!parsedTable && (detectedKind === 'text' || detectedKind === 'code')
+				? analyzeLogArtifact({ content, filename, mediaType, startLine })
+				: null,
+		[parsedTable, detectedKind, content, filename, mediaType, startLine],
+	)
+
+	const richKind: RichPreviewMode | null =
+		detectedKind === 'diff' && parsedDiff !== null
+			? 'diff'
+			: detectedKind === 'json' && Boolean(formattedJson?.valid)
+				? 'json'
+				: parsedTable !== null
+					? 'table'
+					: analyzedLog !== null
+						? 'log'
+						: null
 
 	const [viewMode, setViewMode] = useState<'rich' | 'raw'>('rich')
 	const [showLineNumbers, setShowLineNumbers] = useState(true)
 	const [wrapLines, setWrapLines] = useState(true)
+	const [logFilter, setLogFilter] = useState<LogLevelFilter>('all')
+	const [matchState, setMatchState] = useState<{ query: string; index: number }>({
+		query: '',
+		index: 0,
+	})
+	const { copied, copy } = useCopyFeedback()
+	const rowRefs = useRef(new Map<number, HTMLDivElement>())
 
-	const activeRich = canUseRichView && viewMode === 'rich'
-	const languageLabel = useMemo(
-		() => inferArtifactLanguage({ kind: detectedKind, filename, mediaType, content }),
-		[detectedKind, filename, mediaType, content],
+	const registerRowRef = useCallback((index: number, el: HTMLDivElement | null) => {
+		if (el) rowRefs.current.set(index, el)
+		else rowRefs.current.delete(index)
+	}, [])
+
+	const scrollToRow = useCallback((index: number) => {
+		rowRefs.current.get(index)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+	}, [])
+
+	const activeRich = richKind !== null && viewMode === 'rich'
+	const activeMode: RichPreviewMode | 'raw' = activeRich && richKind ? richKind : 'raw'
+
+	const languageLabel = useMemo(() => {
+		if (parsedTable && !filename) return parsedTable.delimiter === '\t' ? 'TSV' : 'CSV'
+		if (analyzedLog && !filename) return 'Logs'
+		return inferArtifactLanguage({ kind: detectedKind, filename, mediaType, content })
+	}, [parsedTable, analyzedLog, detectedKind, filename, mediaType, content])
+
+	const visibleText =
+		activeMode === 'json' && formattedJson?.valid ? formattedJson.formatted : content
+	const plainLines = useMemo(() => content.split('\n'), [content])
+
+	const searchableLines = useMemo<readonly string[]>(() => {
+		if (!highlightQuery.trim()) return []
+		if (activeMode === 'diff' && parsedDiff) return parsedDiff.lines.map((l) => l.text)
+		if (activeMode === 'json' && formattedJson?.valid) return formattedJson.formatted.split('\n')
+		if (activeMode === 'log' && analyzedLog) {
+			return filterLogLines(analyzedLog.lines, logFilter).map((l) => l.text)
+		}
+		if (activeMode === 'table') return []
+		return plainLines
+	}, [highlightQuery, activeMode, parsedDiff, formattedJson, analyzedLog, logFilter, plainLines])
+
+	const matchingLineIndices = useMemo(
+		() => collectMatchingLineIndices(searchableLines, highlightQuery),
+		[searchableLines, highlightQuery],
 	)
-	const visibleText = activeRich && formattedJson?.valid ? formattedJson.formatted : content
+	const activeMatchPos =
+		matchingLineIndices.length === 0
+			? 0
+			: matchState.query === highlightQuery
+				? Math.min(matchState.index, matchingLineIndices.length - 1)
+				: 0
+	const activeMatchLineIndex =
+		matchingLineIndices.length > 0 ? (matchingLineIndices[activeMatchPos] ?? null) : null
+
+	const stepMatch = useCallback(
+		(direction: 'next' | 'prev') => {
+			if (matchingLineIndices.length === 0) return
+			const nextPos = stepMatchIndex(activeMatchPos, matchingLineIndices.length, direction)
+			setMatchState({ query: highlightQuery, index: nextPos })
+			const targetRow = matchingLineIndices[nextPos]
+			if (targetRow !== undefined) scrollToRow(targetRow)
+		},
+		[matchingLineIndices, activeMatchPos, highlightQuery, scrollToRow],
+	)
+
 	const highlightCount = useMemo(
 		() => (highlightQuery.trim() ? countQueryMatches(visibleText, highlightQuery) : 0),
 		[visibleText, highlightQuery],
@@ -375,14 +263,71 @@ export function ArtifactPreview({
 										: 'keys'}
 							</Badge>
 						)}
-						{highlightQuery.trim() && (
+						{parsedTable && (
 							<Badge variant="secondary" className="text-[10px] tabular-nums">
-								{highlightCount} {highlightCount === 1 ? 'highlight' : 'highlights'}
+								{parsedTable.totalRows.toLocaleString()}{' '}
+								{parsedTable.totalRows === 1 ? 'row' : 'rows'} · {parsedTable.headers.length} cols
 							</Badge>
+						)}
+						{analyzedLog && (
+							<>
+								{analyzedLog.summary.errors > 0 && (
+									<Badge
+										variant="outline"
+										className="border-rose-500/40 text-[10px] text-rose-700 tabular-nums dark:text-rose-300"
+									>
+										{analyzedLog.summary.errors}{' '}
+										{analyzedLog.summary.errors === 1 ? 'error' : 'errors'}
+									</Badge>
+								)}
+								{analyzedLog.summary.warnings > 0 && (
+									<Badge
+										variant="outline"
+										className="border-amber-500/40 text-[10px] text-amber-700 tabular-nums dark:text-amber-300"
+									>
+										{analyzedLog.summary.warnings}{' '}
+										{analyzedLog.summary.warnings === 1 ? 'warning' : 'warnings'}
+									</Badge>
+								)}
+							</>
+						)}
+						{highlightQuery.trim() && (
+							<div className="inline-flex items-center gap-1">
+								<Badge variant="secondary" className="text-[10px] tabular-nums">
+									{highlightCount} {highlightCount === 1 ? 'highlight' : 'highlights'}
+								</Badge>
+								{matchingLineIndices.length > 0 && (
+									<div
+										className="inline-flex items-center rounded border bg-background px-1 text-[10px] text-muted-foreground tabular-nums"
+										role="group"
+										aria-label="Jump between highlighted lines"
+									>
+										<span className="px-1">
+											{activeMatchPos + 1}/{matchingLineIndices.length}
+										</span>
+										<button
+											type="button"
+											aria-label="Previous matching line"
+											className="p-0.5 hover:text-foreground"
+											onClick={() => stepMatch('prev')}
+										>
+											<ChevronUpIcon className="size-3" />
+										</button>
+										<button
+											type="button"
+											aria-label="Next matching line"
+											className="p-0.5 hover:text-foreground"
+											onClick={() => stepMatch('next')}
+										>
+											<ChevronDownIcon className="size-3" />
+										</button>
+									</div>
+								)}
+							</div>
 						)}
 					</div>
 					<div className="flex flex-wrap items-center gap-1">
-						{canUseRichView && (
+						{richKind && (
 							<div
 								className="inline-flex rounded-md border bg-background p-0.5"
 								role="group"
@@ -399,7 +344,7 @@ export function ArtifactPreview({
 											: 'text-muted-foreground hover:text-foreground',
 									)}
 								>
-									{detectedKind === 'diff' ? 'Diff' : 'Formatted'}
+									{richModeLabel(richKind)}
 								</button>
 								<button
 									type="button"
@@ -416,27 +361,51 @@ export function ArtifactPreview({
 								</button>
 							</div>
 						)}
+						{activeMode !== 'table' && (
+							<>
+								<Button
+									type="button"
+									size="sm"
+									variant={showLineNumbers ? 'secondary' : 'ghost'}
+									className="h-6 px-2 text-[11px]"
+									aria-pressed={showLineNumbers}
+									onClick={() => setShowLineNumbers((prev) => !prev)}
+								>
+									<HashIcon className="mr-1 size-3" />
+									Lines
+								</Button>
+								<Button
+									type="button"
+									size="sm"
+									variant={wrapLines ? 'secondary' : 'ghost'}
+									className="h-6 px-2 text-[11px]"
+									aria-pressed={wrapLines}
+									onClick={() => setWrapLines((prev) => !prev)}
+								>
+									<WrapTextIcon className="mr-1 size-3" />
+									Wrap
+								</Button>
+							</>
+						)}
 						<Button
 							type="button"
 							size="sm"
-							variant={showLineNumbers ? 'secondary' : 'ghost'}
+							variant="ghost"
 							className="h-6 px-2 text-[11px]"
-							aria-pressed={showLineNumbers}
-							onClick={() => setShowLineNumbers((prev) => !prev)}
+							aria-label="Copy artifact content"
+							onClick={() => void copy(visibleText, { errorMessage: 'Could not copy artifact.' })}
 						>
-							<HashIcon className="mr-1 size-3" />
-							Lines
-						</Button>
-						<Button
-							type="button"
-							size="sm"
-							variant={wrapLines ? 'secondary' : 'ghost'}
-							className="h-6 px-2 text-[11px]"
-							aria-pressed={wrapLines}
-							onClick={() => setWrapLines((prev) => !prev)}
-						>
-							<WrapTextIcon className="mr-1 size-3" />
-							Wrap
+							{copied === true ? (
+								<>
+									<CheckIcon className="mr-1 size-3" />
+									Copied
+								</>
+							) : (
+								<>
+									<CopyIcon className="mr-1 size-3" />
+									Copy
+								</>
+							)}
 						</Button>
 						<Button
 							type="button"
@@ -454,30 +423,53 @@ export function ArtifactPreview({
 			)}
 
 			<div className="min-h-0 flex-1 overflow-auto">
-				{activeRich && detectedKind === 'diff' && parsedDiff ? (
+				{activeMode === 'diff' && parsedDiff ? (
 					<DiffArtifactView
 						lines={parsedDiff.lines}
+						diffFiles={diffFiles}
 						showLineNumbers={showLineNumbers}
 						wrapLines={wrapLines}
 						highlightQuery={highlightQuery}
+						activeMatchLineIndex={activeMatchLineIndex}
+						onJumpToLine={scrollToRow}
+						registerRowRef={registerRowRef}
 					/>
-				) : activeRich && detectedKind === 'json' && formattedJson?.valid ? (
+				) : activeMode === 'json' && formattedJson?.valid ? (
 					<JsonArtifactView
 						formatted={formattedJson.formatted}
 						showLineNumbers={showLineNumbers}
 						wrapLines={wrapLines}
 						highlightQuery={highlightQuery}
+						activeMatchLineIndex={activeMatchLineIndex}
+						registerRowRef={registerRowRef}
+					/>
+				) : activeMode === 'table' && parsedTable ? (
+					<TableArtifactView table={parsedTable} highlightQuery={highlightQuery} />
+				) : activeMode === 'log' && analyzedLog ? (
+					<LogArtifactView
+						lines={analyzedLog.lines}
+						summary={analyzedLog.summary}
+						logFilter={logFilter}
+						onLogFilterChange={setLogFilter}
+						showLineNumbers={showLineNumbers}
+						wrapLines={wrapLines}
+						highlightQuery={highlightQuery}
+						activeMatchLineIndex={activeMatchLineIndex}
+						registerRowRef={registerRowRef}
 					/>
 				) : (
 					<PlainLinesArtifactView
+						lines={plainLines}
 						content={content}
 						startLine={startLine}
 						showLineNumbers={showLineNumbers}
 						wrapLines={wrapLines}
 						highlightQuery={highlightQuery}
+						activeMatchLineIndex={activeMatchLineIndex}
+						registerRowRef={registerRowRef}
 					/>
 				)}
 			</div>
 		</div>
 	)
-}
+})

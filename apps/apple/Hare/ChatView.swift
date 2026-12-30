@@ -169,6 +169,7 @@ private struct ChatThread: View {
 	@State private var showsConnectedApps = false
 	@State private var showsContext = false
 	@State private var showsElicitations = false
+	@State private var showsExport = false
 	@State private var speechReader = SpeechReader()
 	@State private var replyCompletedTrigger = 0
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
@@ -507,6 +508,18 @@ private struct ChatThread: View {
 		.sheet(isPresented: $showsElicitations) {
 			ElicitationSheetView(session: session)
 		}
+		.sheet(isPresented: $showsExport) {
+			HareAIConversationExportSheet(
+				messages: shown,
+				times: session.times,
+				title: agentName
+			) {
+				showsExport = false
+			}
+			#if os(macOS)
+				.frame(minWidth: 480, minHeight: 460)
+			#endif
+		}
 		.toolbar {
 			ToolbarItem(placement: .principal) {
 				HStack(spacing: HareSpacing.sm) {
@@ -554,6 +567,14 @@ private struct ChatThread: View {
 					.accessibilityIdentifier("contextToolbarButton")
 			}
 			.duoVisibilityPriority(.low)
+			if !shown.isEmpty {
+				ToolbarItem {
+					Button("Export", systemImage: "square.and.arrow.up") { showsExport = true }
+						.help("Export Conversation")
+						.accessibilityIdentifier("exportConversationToolbarButton")
+				}
+				.duoVisibilityPriority(.low)
+			}
 			if let contextWindow = session.contextWindow, contextWindow > 0 {
 				ToolbarItem {
 					let used = ContextUsageEstimator.estimateTokens(inTranscript: session.shown)

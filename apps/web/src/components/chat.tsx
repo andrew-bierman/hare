@@ -39,7 +39,7 @@ import {
 	useHareSettings,
 } from '@/lib/hare-chat'
 import { callQuery } from '@/lib/hare-chat-helpers'
-import { type AgentToolRun, Note } from './chat/chat-activity'
+import { type AgentToolRun, Note, SubAgentRunRow } from './chat/chat-activity'
 import { ChatConnectionBanner, ChatEmptyState, ChatErrorAlert } from './chat/chat-banners'
 import { ChatComposer, ChatQueuedMessages, ChatSlashMenu } from './chat/chat-composer'
 import {
@@ -308,7 +308,7 @@ export function Chat({
 	// `useAgentToolEvents` returns a fresh wrapper object each render; depend on `runsByToolCallId`
 	// directly so settled `ChatMessage` rows keep referential prop equality across streaming chunks
 	// and draft keystrokes.
-	const { runsByToolCallId } = useAgentToolEvents({ agent })
+	const { runsById, runsByToolCallId } = useAgentToolEvents({ agent })
 	const getRunsForToolCall = useCallback(
 		(toolCallId: string) => runsByToolCallId[toolCallId] ?? [],
 		[runsByToolCallId],
@@ -410,6 +410,7 @@ export function Chat({
 			<ElicitationPrompts />
 			<PostTurnErrorsNotice />
 			<div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pb-4">
+				<ChatTaskTray runs={runsById} />
 				<ChatQueuedMessages
 					queuedMessages={queuedMessages}
 					cancelling={cancelQueued.isPending}
@@ -463,3 +464,16 @@ export function Chat({
 }
 
 /** Free browser speechSynthesis reader; speaks one assistant message at a time. */
+
+/** The sub-agent tasks running now, each with its progress and a Stop button. */
+function ChatTaskTray({ runs }: { runs: Record<string, AgentToolRun> }) {
+	const running = Object.values(runs).filter((run) => run.status === 'running')
+	if (running.length === 0) return null
+	return (
+		<section aria-label="Running tasks" className="max-h-48 overflow-y-auto rounded-lg border">
+			{running.map((run) => (
+				<SubAgentRunRow key={run.runId} run={run} />
+			))}
+		</section>
+	)
+}

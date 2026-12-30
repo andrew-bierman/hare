@@ -243,14 +243,25 @@ describe('buildStructuredOutput & runtime validation', () => {
 		})
 	})
 
-	it('validateStructuredValue reports invalid paths', () => {
+	it('validateStructuredValue reports invalid paths and reuses compiled validators across calls', () => {
 		const schema = {
 			type: 'object',
-			properties: { age: { type: 'integer', minimum: 0 } },
+			properties: {
+				age: { type: 'integer', minimum: 0 },
+				primaryTag: { $ref: '#/$defs/tag' },
+				secondaryTag: { $ref: '#/$defs/tag' },
+			},
 			required: ['age'],
+			$defs: { tag: { type: 'string', pattern: '^[a-z]+$' } },
 		}
-		expect(validateStructuredValue(schema, { age: 10 })).toEqual({ valid: true })
+		expect(validateResponseSchema(schema).ok).toBe(true)
+		expect(
+			validateStructuredValue(schema, { age: 10, primaryTag: 'ok', secondaryTag: 'go' }),
+		).toEqual({
+			valid: true,
+		})
 		const bad = validateStructuredValue(schema, { age: -1 })
 		expect(bad.valid).toBe(false)
+		expect(validateStructuredValue(schema, { age: 5, secondaryTag: 'BAD!' }).valid).toBe(false)
 	})
 })

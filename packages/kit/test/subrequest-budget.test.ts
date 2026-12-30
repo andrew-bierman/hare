@@ -131,7 +131,7 @@ describe('parseSubrequestBudgetConfig & toolSubrequestCost', () => {
 			cost: 2,
 			kind: 'mcp',
 		})
-		expect(toolSubrequestCost({ toolName: 'ask_researcher' })).toEqual({
+		expect(toolSubrequestCost({ toolName: 'delegate' })).toEqual({
 			cost: 2,
 			kind: 'sub_agent',
 		})

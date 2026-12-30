@@ -66,6 +66,7 @@ export interface HareChatCallables {
 		query?: string
 	}): Promise<ToolOutputSlice | null>
 	stopReply(): Promise<boolean>
+	cancelTask(runId: string): Promise<void>
 	cancelQueued(messageId: string): Promise<boolean>
 	getMcpStatus(): Promise<McpServerStatus[]>
 	connectMcpServer(name: string): Promise<McpServerStatus>

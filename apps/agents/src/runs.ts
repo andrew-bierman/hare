@@ -1,5 +1,5 @@
 // Internal Workers RPC handler for `HareAgents.runAgent` (unreachable over HTTP).
-import { createDb, loadAgentTurn, type RefusalCode } from '@hare/data'
+import { createDb, loadAgentAccess, type RefusalCode } from '@hare/data'
 import { MAX_ATTACHMENTS_PER_MESSAGE } from '@hare/kit'
 import { z } from 'zod'
 
@@ -102,18 +102,18 @@ export async function executeAgentRun(
 
 	const db = createDb(env.DB)
 	const [agent, doName] = await Promise.all([
-		loadAgentTurn(db, agentId),
+		loadAgentAccess(db, { agentId, organizationId: orgId, checkBlocked: true }),
 		thread === 'main'
 			? Promise.resolve(`${agentId}.${userId}`)
 			: agentRunInstanceName({ agentId, userId, idempotencyKey }),
 	])
-	if (!agent || agent.organizationId !== orgId) {
+	if (!agent) {
 		return { ok: false, status: 'NOT_FOUND', message: 'Agent not found.' }
 	}
 	if (agent.blocked) {
 		return { ok: false, status: 'FORBIDDEN', message: agent.blocked.message }
 	}
-	if (!agent.versionId || agent.versionNumber === null) {
+	if (!agent.activeVersionId) {
 		return { ok: false, status: 'BAD_REQUEST', message: 'This agent has no saved version.' }
 	}
 

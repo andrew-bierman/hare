@@ -1,8 +1,10 @@
 // Sub-agent and background tool run rows with a shared 1-second elapsed ticker.
 import type { AsyncToolRunInfo } from '@hare/definition'
 import type { useAgentToolEvents } from 'agents/react'
-import { XIcon } from 'lucide-react'
+import { SquareIcon, XIcon } from 'lucide-react'
 import { memo, useState, useSyncExternalStore } from 'react'
+import { toast } from 'sonner'
+import { MessageResponse } from '@/components/ai-elements/message'
 import { Task, TaskContent, TaskItem, TaskTrigger } from '@/components/ai-elements/task'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -12,6 +14,7 @@ import {
 	getSecondTickerSnapshot,
 	subscribeSecondTicker,
 } from '@/lib/tool-call-summary'
+import { useHareAgent } from '@/lib/hare-chat'
 
 export type AgentToolRun = ReturnType<
 	ReturnType<typeof useAgentToolEvents>['getRunsForToolCall']
@@ -19,41 +22,69 @@ export type AgentToolRun = ReturnType<
 
 const noopSubscribe = () => () => {}
 
-/** Status, live progress, and outcome of a sub-agent run attached to a parent tool call. */
+const RUN_STATUS_LABELS: Record<AgentToolRun['status'], string> = {
+	running: 'Working',
+	completed: 'Done',
+	error: 'Failed',
+	aborted: 'Stopped',
+	interrupted: 'Interrupted',
+}
+
+/** Status, live progress, text so far and outcome of a sub-agent run, with a Stop button while it runs. */
 export const SubAgentRunRow = memo(function SubAgentRunRow({ run }: { run: AgentToolRun }) {
+	const { agent } = useHareAgent()
+	const [stopping, setStopping] = useState(false)
 	const name = typeof run.display?.name === 'string' ? run.display.name : run.agentType
-	const progressText = [
-		run.progress?.phase,
-		run.progress?.message,
-		typeof run.progress?.fraction === 'number'
-			? `${Math.round(run.progress.fraction * 100)}%`
-			: undefined,
-	]
-		.filter(Boolean)
-		.join(' · ')
+	const running = run.status === 'running'
+	const text = run.parts
+		.flatMap((part) => ('text' in part && part.type === 'text' ? [String(part.text)] : []))
+		.join('\n\n')
+		.trim()
+	const answer = text || run.summary
+	const stop = () => {
+		setStopping(true)
+		void agent.stub
+			.cancelTask(run.runId)
+			.catch(() => toast.error(`Could not stop ${name}`))
+			.finally(() => setStopping(false))
+	}
 	return (
-		<Task defaultOpen={run.status === 'running' || Boolean(run.error)} className="border-t pt-2">
-			<TaskTrigger title={name}>
-				<div className="flex w-full cursor-pointer items-center gap-2 text-xs">
-					<span className="font-medium">{name}</span>
-					<Badge
-						variant={
-							run.status === 'error' || run.status === 'interrupted' ? 'destructive' : 'secondary'
-						}
+		<Task defaultOpen={running || Boolean(run.error)} className="border-t px-3 py-2">
+			<div className="flex items-center gap-2">
+				<TaskTrigger title={name}>
+					<button
+						type="button"
+						className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs"
 					>
-						{run.status === 'running' && <Spinner className="mr-1 size-3" />}
-						{run.status}
-						{run.reason ? ` (${run.reason})` : ''}
-					</Badge>
-				</div>
-			</TaskTrigger>
+						<span className="truncate font-medium">{name}</span>
+						<Badge
+							variant={
+								run.status === 'error' || run.status === 'interrupted' ? 'destructive' : 'secondary'
+							}
+						>
+							{running && <Spinner className="mr-1 size-3" />}
+							{RUN_STATUS_LABELS[run.status]}
+						</Badge>
+						{running && run.progress?.message && (
+							<span className="truncate text-muted-foreground">{run.progress.message}</span>
+						)}
+					</button>
+				</TaskTrigger>
+				{running && (
+					<Button type="button" variant="ghost" size="xs" disabled={stopping} onClick={stop}>
+						<SquareIcon className="mr-1 size-3" />
+						Stop
+					</Button>
+				)}
+			</div>
 			<TaskContent className="mt-1">
-				{progressText && <TaskItem className="text-xs">{progressText}</TaskItem>}
 				{run.error && (
 					<TaskItem className="break-words text-destructive text-xs">{run.error}</TaskItem>
 				)}
-				{run.status === 'completed' && run.summary && (
-					<TaskItem className="whitespace-pre-wrap break-words text-xs">{run.summary}</TaskItem>
+				{answer && (
+					<TaskItem className="max-h-64 overflow-auto break-words text-xs">
+						<MessageResponse isAnimating={running}>{answer}</MessageResponse>
+					</TaskItem>
 				)}
 			</TaskContent>
 		</Task>

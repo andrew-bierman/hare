@@ -10,7 +10,7 @@ export interface OfflineKeyValueStore {
 	get<T>(key: string): Promise<T | undefined>
 	set<T>(key: string, value: T): Promise<void>
 	delete(key: string): Promise<void>
-	entries<T>(): Promise<Array<[string, T]>>
+	entries<T>(prefix?: string): Promise<Array<[string, T]>>
 	clear(): Promise<void>
 }
 
@@ -29,10 +29,13 @@ export function createMemoryOfflineStore(): OfflineKeyValueStore {
 			map.delete(key)
 			return Promise.resolve()
 		},
-		entries<T>() {
-			return Promise.resolve(
-				Array.from(map.entries()).map(([k, v]) => [k, structuredClone(v) as T]),
-			)
+		entries<T>(prefix?: string) {
+			const result: Array<[string, T]> = []
+			for (const [k, v] of map.entries()) {
+				if (prefix && !k.startsWith(prefix)) continue
+				result.push([k, structuredClone(v) as T])
+			}
+			return Promise.resolve(result)
 		},
 		clear() {
 			map.clear()
@@ -121,7 +124,7 @@ function createIndexedDbStore(dbName = OFFLINE_CACHE_DB_NAME): OfflineKeyValueSt
 		async delete(key: string) {
 			await runRequest('readwrite', (store) => store.delete(key))
 		},
-		async entries<T>() {
+		async entries<T>(prefix?: string) {
 			const db = await openDb()
 			if (!db) return []
 			return new Promise<Array<[string, T]>>((resolve) => {
@@ -129,14 +132,18 @@ function createIndexedDbStore(dbName = OFFLINE_CACHE_DB_NAME): OfflineKeyValueSt
 					const tx = db.transaction(OFFLINE_CACHE_STORE_NAME, 'readonly')
 					const store = tx.objectStore(OFFLINE_CACHE_STORE_NAME)
 					const result: Array<[string, T]> = []
-					const req = store.openCursor()
+					const range =
+						prefix && typeof IDBKeyRange !== 'undefined'
+							? IDBKeyRange.bound(prefix, `${prefix}\uffff`)
+							: undefined
+					const req = store.openCursor(range)
 					req.onsuccess = () => {
 						const cursor = req.result
 						if (!cursor) {
 							resolve(result)
 							return
 						}
-						if (typeof cursor.key === 'string') {
+						if (typeof cursor.key === 'string' && (!prefix || cursor.key.startsWith(prefix))) {
 							result.push([cursor.key, cursor.value as T])
 						}
 						cursor.continue()

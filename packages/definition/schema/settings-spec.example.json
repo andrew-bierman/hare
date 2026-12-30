@@ -847,6 +847,38 @@
 					"integer": true
 				}
 			},
+			"session.summaryRoundTokens": {
+				"type": "Stepper",
+				"props": {
+					"label": "Summary round (tokens)",
+					"hint": "Most older history one summary call covers. A long thread compacts in several rounds.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/session/summaryRoundTokens"
+					},
+					"min": 4000,
+					"max": 1000000,
+					"step": 1000,
+					"scale": 1,
+					"integer": true
+				}
+			},
+			"session.summaryTimeoutMs": {
+				"type": "Stepper",
+				"props": {
+					"label": "Summary timeout (ms)",
+					"hint": "A summary still running after this is abandoned and the thread stays as it was.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/session/summaryTimeoutMs"
+					},
+					"min": 10000,
+					"max": 600000,
+					"step": 1000,
+					"scale": 1,
+					"integer": true
+				}
+			},
 			"session.overflowGuardTokens": {
 				"type": "Stepper",
 				"props": {
@@ -879,12 +911,14 @@
 				"type": "Section",
 				"props": {
 					"title": "Compaction",
-					"footer": "Effective: on. Summarizes after 80,000 tokens by Think's estimate, keeps the newest 20,000 tokens verbatim. A step whose input passes 100,000 tokens compacts first."
+					"footer": "Effective: on. Summarizes after 80,000 tokens by Think's estimate, keeps the newest 20,000 tokens verbatim. Each summary covers up to 32,000 tokens and is abandoned after 120 s. A step whose input passes 100,000 tokens compacts first."
 				},
 				"children": [
 					"session.compaction.enabled",
 					"session.compactAfterTokens",
 					"session.keepRecentTokens",
+					"session.summaryRoundTokens",
+					"session.summaryTimeoutMs",
 					"session.overflowGuardTokens",
 					"session.mediaEviction"
 				]
@@ -1363,7 +1397,7 @@
 				"type": "ListEditor",
 				"props": {
 					"label": "Sub-agents",
-					"hint": "Sibling agents this agent may delegate to (up to 20). Wait returns the answer in the turn; background runs detached and notifies on completion.",
+					"hint": "Sibling agents this agent may delegate to (up to 20). Tasks run in the background from a chat, and inside the turn on calls and API runs.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/subAgents/agents"
@@ -1455,8 +1489,8 @@
 			"subAgents.threadMaxSpawns": {
 				"type": "Stepper",
 				"props": {
-					"label": "Max spawns per thread",
-					"hint": "Maximum total sub-agent spawns allowed per parent thread (0 disables; 1–200).",
+					"label": "Max sub-agent runs per request",
+					"hint": "How many sub-agent runs one message may start, follow-ups included (0 means no limit; 1–200).",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/subAgents/threadMaxSpawns"
@@ -1468,27 +1502,11 @@
 					"integer": true
 				}
 			},
-			"subAgents.threadBudgetUsd": {
-				"type": "Stepper",
-				"props": {
-					"label": "Thread sub-agent budget (USD)",
-					"hint": "Optional per-thread USD ceiling for sub-agent fan-out. Leave empty for no separate cap.",
-					"disabled": false,
-					"value": {
-						"$bindState": "/definition/subAgents/threadBudgetUsd"
-					},
-					"min": 0,
-					"max": 1000,
-					"step": 0.5,
-					"scale": 1,
-					"integer": false
-				}
-			},
 			"subAgents.maxBudgetMs": {
 				"type": "Stepper",
 				"props": {
 					"label": "Max run budget (minutes)",
-					"hint": "Absolute safety ceiling for detached sub-agent runs (1–1440 minutes).",
+					"hint": "Absolute safety ceiling for background sub-agent runs (1–1440 minutes).",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/subAgents/maxBudgetMs"
@@ -1504,7 +1522,7 @@
 				"type": "Stepper",
 				"props": {
 					"label": "No-progress timeout (minutes)",
-					"hint": "Cancel a detached run that makes no progress for this long (0 disables; otherwise 1–1440 minutes).",
+					"hint": "Cancel a background run that makes no progress for this long (0 disables; otherwise 1–1440 minutes).",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/subAgents/noProgressBudgetMs"
@@ -1520,14 +1538,13 @@
 				"type": "Section",
 				"props": {
 					"title": "Sub-agents",
-					"footer": "Delegate tasks to up to 20 sibling agents or inline workers in this organization (depth 1). Create another agent in this organization to delegate to it. Milestones are configured on the web."
+					"footer": "Delegate tasks to up to 20 sibling agents or inline workers in this organization (depth 1). Create another agent in this organization to delegate to it."
 				},
 				"children": [
 					"subAgents.agents",
 					"subAgents.workers",
 					"subAgents.maxConcurrent",
 					"subAgents.threadMaxSpawns",
-					"subAgents.threadBudgetUsd",
 					"subAgents.maxBudgetMs",
 					"subAgents.noProgressBudgetMs"
 				]
@@ -3941,6 +3958,8 @@
 					},
 					"compactAfterTokens": 80000,
 					"keepRecentTokens": 20000,
+					"summaryRoundTokens": 32000,
+					"summaryTimeoutMs": 120000,
 					"overflowGuardTokens": 100000,
 					"mediaEviction": true
 				},

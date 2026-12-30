@@ -257,6 +257,31 @@ describe('fetchCatalog', () => {
 		expect(search.calls).toBe(4)
 	})
 
+	it('fetches text, TTS, and STT catalog tasks concurrently', async () => {
+		let inFlight = 0
+		let maxInFlight = 0
+		let release!: () => void
+		const gate = new Promise<void>((resolve) => {
+			release = resolve
+		})
+		const all = fixture()
+		const concurrentSearch: ModelSearch = {
+			async models({ task, per_page, page }) {
+				inFlight += 1
+				maxInFlight = Math.max(maxInFlight, inFlight)
+				if (inFlight === 3) release()
+				await gate
+				inFlight -= 1
+				return all.filter((m) => m.task.name === task).slice((page - 1) * per_page, page * per_page)
+			},
+		}
+		const fetched = await fetchCatalog(concurrentSearch)
+		expect(maxInFlight).toBe(3)
+		expect(fetched.models.map((m) => m.id)).toContain(DEEPSEEK)
+		expect(fetched.tts).toHaveLength(3)
+		expect(fetched.stt).toHaveLength(4)
+	})
+
 	it('throws on a failed or empty answer so the caller keeps its last good catalog', async () => {
 		await expect(fetchCatalog(modelSearch('fail'))).rejects.toThrow('model search is down')
 		await expect(fetchCatalog(modelSearch([]))).rejects.toThrow('no text models')

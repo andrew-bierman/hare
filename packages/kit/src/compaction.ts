@@ -5,7 +5,7 @@
  * layers, which reuse the same function. Nothing here reads usage or trims history; this only arms or
  * disarms the session for the definition as it stands.
  */
-import type { CompactionFunction } from 'agents/sessions'
+import { type CompactionFunction, isCompactionMessage } from 'agents/sessions'
 
 /** The part of `ThinkSession` (or `Session`) that compaction uses. */
 export interface CompactableSession {
@@ -19,6 +19,57 @@ export const COMPACTION_OFF = Number.POSITIVE_INFINITY
 
 /** Summarizes nothing: `compact()` stores no overlay and returns null, whichever layer asked. */
 const noCompaction: CompactionFunction = async () => null
+
+type Message = Parameters<CompactionFunction>[0][number]
+
+/** The messages `createCompactFunction()` never summarizes, at the start of a thread. */
+const HEAD_MESSAGES = 3
+/** The fewest newest messages it keeps verbatim. */
+const MIN_TAIL_MESSAGES = 2
+
+/** The SDK's per-message estimate (`estimateMessageTokens`, which `agents/sessions` does not export). */
+function estimateTokens(message: Message): number {
+	let total = 4
+	for (const part of message.parts) {
+		const { type, text, input, output } = part as {
+			type: string
+			text?: unknown
+			input?: unknown
+			output?: unknown
+		}
+		const tool = type.startsWith('tool-') || type === 'dynamic-tool'
+		for (const value of tool ? [input, output] : [text]) {
+			if (value === undefined || value === null) continue
+			const string = typeof value === 'string' ? value : JSON.stringify(value)
+			const words = string.split(/\s+/).filter(Boolean).length
+			total += Math.ceil(Math.max(string.length / 4, words * 1.3))
+		}
+	}
+	return total
+}
+
+/**
+ * The oldest part of a thread that one summary call should see: about `summaryRoundTokens` of messages to
+ * summarize, plus the recent tail `createCompactFunction()` will keep verbatim out of them. Without this
+ * it summarizes everything older than the tail at once — `Session.compact()` hands it up to 4 MiB, with
+ * no option to lower that — and asks for a summary a fifth that size, which no timeout outlasts on a long
+ * thread. A later `compact()` extends the summary over the next part.
+ */
+export function boundSummaryRound(
+	messages: Message[],
+	options: { summaryRoundTokens: number; keepRecentTokens: number },
+): Message[] {
+	const budget = options.summaryRoundTokens + options.keepRecentTokens
+	let total = 0
+	for (let i = HEAD_MESSAGES; i < messages.length; i++) {
+		const message = messages[i]!
+		// An earlier summary is carried into the prompt, not summarized again.
+		if (!isCompactionMessage(message)) total += estimateTokens(message)
+		if (total >= budget) return messages.slice(0, i + 1 + MIN_TAIL_MESSAGES)
+	}
+	// The whole thread fits, so hand it over as it came: the SDK marks a partial read on the array.
+	return messages
+}
 
 /**
  * Arms the session's native compaction, or disarms every layer when the agent's kill switch is off.

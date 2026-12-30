@@ -923,11 +923,13 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "session.compaction.enabled",
         "session.compactAfterTokens",
         "session.keepRecentTokens",
+        "session.summaryRoundTokens",
+        "session.summaryTimeoutMs",
         "session.overflowGuardTokens",
         "session.mediaEviction",
       ],
       "props": {
-        "footer": "Effective: on. Summarizes after 80,000 tokens by Think's estimate, keeps the newest 20,000 tokens verbatim. A step whose input passes 100,000 tokens compacts first.",
+        "footer": "Effective: on. Summarizes after 80,000 tokens by Think's estimate, keeps the newest 20,000 tokens verbatim. Each summary covers up to 32,000 tokens and is abandoned after 120 s. A step whose input passes 100,000 tokens compacts first.",
         "title": "Compaction",
       },
       "type": "Section",
@@ -1054,12 +1056,11 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "subAgents.workers",
         "subAgents.maxConcurrent",
         "subAgents.threadMaxSpawns",
-        "subAgents.threadBudgetUsd",
         "subAgents.maxBudgetMs",
         "subAgents.noProgressBudgetMs",
       ],
       "props": {
-        "footer": "Delegate tasks to up to 20 sibling agents or inline workers in this organization (depth 1). Create another agent in this organization to delegate to it. Milestones are configured on the web.",
+        "footer": "Delegate tasks to up to 20 sibling agents or inline workers in this organization (depth 1). Create another agent in this organization to delegate to it.",
         "title": "Sub-agents",
       },
       "type": "Section",
@@ -1209,6 +1210,38 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "step": 1000,
         "value": {
           "$bindState": "/definition/session/overflowGuardTokens",
+        },
+      },
+      "type": "Stepper",
+    },
+    "session.summaryRoundTokens": {
+      "props": {
+        "disabled": false,
+        "hint": "Most older history one summary call covers. A long thread compacts in several rounds.",
+        "integer": true,
+        "label": "Summary round (tokens)",
+        "max": 1000000,
+        "min": 4000,
+        "scale": 1,
+        "step": 1000,
+        "value": {
+          "$bindState": "/definition/session/summaryRoundTokens",
+        },
+      },
+      "type": "Stepper",
+    },
+    "session.summaryTimeoutMs": {
+      "props": {
+        "disabled": false,
+        "hint": "A summary still running after this is abandoned and the thread stays as it was.",
+        "integer": true,
+        "label": "Summary timeout (ms)",
+        "max": 600000,
+        "min": 10000,
+        "scale": 1,
+        "step": 1000,
+        "value": {
+          "$bindState": "/definition/session/summaryTimeoutMs",
         },
       },
       "type": "Stepper",
@@ -1365,7 +1398,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "subAgents.agents": {
       "props": {
         "disabled": false,
-        "hint": "Sibling agents this agent may delegate to (up to 20). Wait returns the answer in the turn; background runs detached and notifies on completion.",
+        "hint": "Sibling agents this agent may delegate to (up to 20). Tasks run in the background from a chat, and inside the turn on calls and API runs.",
         "itemFields": [
           {
             "key": "agentId",
@@ -1394,7 +1427,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "subAgents.maxBudgetMs": {
       "props": {
         "disabled": false,
-        "hint": "Absolute safety ceiling for detached sub-agent runs (1–1440 minutes).",
+        "hint": "Absolute safety ceiling for background sub-agent runs (1–1440 minutes).",
         "integer": true,
         "label": "Max run budget (minutes)",
         "max": 86400000,
@@ -1426,7 +1459,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "subAgents.noProgressBudgetMs": {
       "props": {
         "disabled": false,
-        "hint": "Cancel a detached run that makes no progress for this long (0 disables; otherwise 1–1440 minutes).",
+        "hint": "Cancel a background run that makes no progress for this long (0 disables; otherwise 1–1440 minutes).",
         "integer": true,
         "label": "No-progress timeout (minutes)",
         "max": 86400000,
@@ -1439,28 +1472,12 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "type": "Stepper",
     },
-    "subAgents.threadBudgetUsd": {
-      "props": {
-        "disabled": false,
-        "hint": "Optional per-thread USD ceiling for sub-agent fan-out. Leave empty for no separate cap.",
-        "integer": false,
-        "label": "Thread sub-agent budget (USD)",
-        "max": 1000,
-        "min": 0,
-        "scale": 1,
-        "step": 0.5,
-        "value": {
-          "$bindState": "/definition/subAgents/threadBudgetUsd",
-        },
-      },
-      "type": "Stepper",
-    },
     "subAgents.threadMaxSpawns": {
       "props": {
         "disabled": false,
-        "hint": "Maximum total sub-agent spawns allowed per parent thread (0 disables; 1–200).",
+        "hint": "How many sub-agent runs one message may start, follow-ups included (0 means no limit; 1–200).",
         "integer": true,
-        "label": "Max spawns per thread",
+        "label": "Max sub-agent runs per request",
         "max": 200,
         "min": 0,
         "scale": 1,
@@ -4036,6 +4053,8 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "keepRecentTokens": 20000,
         "mediaEviction": true,
         "overflowGuardTokens": 100000,
+        "summaryRoundTokens": 32000,
+        "summaryTimeoutMs": 120000,
       },
       "subAgents": {
         "agents": [],

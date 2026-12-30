@@ -15,6 +15,7 @@ import {
 	seedAgent,
 	sendChat,
 	serveFakes,
+	taskResult,
 } from './helpers'
 import { fakeMcpServer } from './mcp-server'
 import { TOOL_CALL_PREFIX } from './stub'
@@ -77,12 +78,12 @@ async function delegate(options: {
 	const { parent, socket, task } = options
 	const { request } = sendChat(
 		socket.ws,
-		`${TOOL_CALL_PREFIX}ask_helper:${JSON.stringify({ task })}`,
+		`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ worker: 'helper', tasks: [task] })}`,
 	)
 	await done(socket.frames, request)
-	const turn = await (
-		await agent(parent)
-	).lastTurnToolsOfForTest(`agent-tool:${toolCallIdIn(socket.frames, request)}`)
+	const runId = `agent-tool:${toolCallIdIn(socket.frames, request)}`
+	await taskResult(socket.ws, runId)
+	const turn = await (await agent(parent)).lastTurnToolsOfForTest(runId)
 	return turn?.tools ?? []
 }
 

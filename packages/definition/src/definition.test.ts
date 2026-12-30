@@ -43,6 +43,8 @@ describe('AgentDefinitionV1', () => {
 			compaction: { enabled: true },
 			compactAfterTokens: 80_000,
 			keepRecentTokens: 20_000,
+			summaryRoundTokens: 32_000,
+			summaryTimeoutMs: 120_000,
 			overflowGuardTokens: 100_000,
 			mediaEviction: true,
 		})
@@ -655,6 +657,10 @@ describe('JSON Schema', () => {
 		expect(agentDefinitionJsonSchema('input')).toEqual(inputSchemaFile)
 		expect(hareSettingsResponseJsonSchema()).toEqual(settingsSchemaFile)
 		expect(apiV1JsonSchema()).toEqual(apiV1SchemaFile)
+		expect(agentDefinitionJsonSchema('input')).toBe(agentDefinitionJsonSchema('input'))
+		expect(agentDefinitionJsonSchema('output')).toBe(agentDefinitionJsonSchema('output'))
+		expect(hareSettingsResponseJsonSchema()).toBe(hareSettingsResponseJsonSchema())
+		expect(apiV1JsonSchema()).toBe(apiV1JsonSchema())
 	})
 
 	it('makes defaulted fields optional for input and required for output', () => {

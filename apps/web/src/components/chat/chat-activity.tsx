@@ -49,7 +49,7 @@ import {
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
 import { type AgentToolRun, BackgroundRunRow, SubAgentRunRow } from './chat-run-rows'
 
-export { type AgentToolRun, BackgroundRunRow }
+export { type AgentToolRun, BackgroundRunRow, SubAgentRunRow }
 
 export interface BulkExpandSignal {
 	readonly open: boolean
@@ -133,6 +133,12 @@ export const ChatToolPartCard = memo(function ChatToolPartCard({
 				</div>
 			)}
 			{code?.status === 'paused' && <PausedCodeRun executionId={code.executionId} />}
+			{runs
+				// Running ones are in the task tray above the composer.
+				.filter((run) => run.status !== 'running')
+				.map((run) => (
+					<SubAgentRunRow key={run.runId} run={run} />
+				))}
 			<ToolContent>
 				{(inputCopyText || outputSummary?.copyText) && (
 					<div className="flex flex-wrap items-center justify-end gap-1">
@@ -146,9 +152,6 @@ export const ChatToolPartCard = memo(function ChatToolPartCard({
 					</div>
 				)}
 				<ToolInput input={part.input} />
-				{runs.map((run) => (
-					<SubAgentRunRow key={run.runId} run={run} />
-				))}
 				{asyncRuns.map((run) => (
 					<BackgroundRunRow key={run.handleId} run={run} onCancel={onCancelAsyncTool} />
 				))}

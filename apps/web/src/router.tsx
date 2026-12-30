@@ -3,7 +3,7 @@ import { createRouter } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import { ErrorPage, NotFoundPage, PendingPage } from './components/route-fallbacks'
 import { installStaleDeployListeners, isUpdatePending, reloadApp } from './lib/app-version-client'
-import { attachOfflineQueryPersistence } from './lib/db'
+import { attachOfflineQueryPersistence } from './lib/db/offline-cache'
 import { routeTree } from './routeTree.gen'
 
 if (typeof window !== 'undefined') {

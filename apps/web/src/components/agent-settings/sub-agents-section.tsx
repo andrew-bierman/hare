@@ -33,7 +33,7 @@ import {
 import { problemMessage } from '@/lib/settings-groups'
 import { cn } from '@/lib/utils'
 import type { RenderAdvancedGroup, SettingsForm } from './settings-form'
-import { SubAgentDelegationSummary, SubAgentMilestonesFields } from './sub-agent-cards'
+import { SubAgentDelegationSummary } from './sub-agent-cards'
 
 export { SubAgentDelegationSummary }
 
@@ -72,8 +72,8 @@ export function SubAgentsSettings({
 								<form.AppField name="subAgents.maxBudgetMs">
 									{(f) => (
 										<f.NumberField
-											label="Background time limit (minutes)"
-											hint="A background run is stopped after this long, 1–1,440."
+											label="Task time limit (minutes)"
+											hint="A background task is stopped after this long, 1–1,440."
 											scale={60_000}
 											min={60_000}
 											max={86_400_000}
@@ -107,8 +107,8 @@ export function SubAgentsSettings({
 								<form.AppField name="subAgents.threadMaxSpawns">
 									{(f) => (
 										<f.NumberField
-											label="Max spawns per thread"
-											hint="Maximum total sub-agent spawns allowed per thread (0 disables; 1–200)."
+											label="Max sub-agent runs per request"
+											hint="How many sub-agent runs one message may start, follow-ups included, 1–200. 0 means no limit."
 											min={0}
 											max={200}
 											step={1}
@@ -124,13 +124,8 @@ export function SubAgentsSettings({
 	)
 }
 
-const SUB_AGENT_MODES = [
-	{ value: 'wait', label: 'Wait (in turn)' },
-	{ value: 'background', label: 'Background (detached)' },
-] as const
-
 /**
- * Sub-agents settings: pick other org agents to delegate to (up to 5) and choose Wait or Background mode.
+ * Sub-agents settings: pick other org agents to delegate to (up to 20).
  */
 function SubAgentsSection({
 	currentAgentId,
@@ -143,7 +138,7 @@ function SubAgentsSection({
 	currentAgentId: string
 	disabled: boolean
 	value: AgentDefinition['subAgents']
-	/** Why the list of agents cannot be saved, e.g. too many milestone names. */
+	/** Why the list of agents cannot be saved. */
 	problem: string | null
 	footer: ReactNode
 	onChange: (next: AgentDefinition['subAgents']) => void
@@ -196,7 +191,7 @@ function SubAgentsSection({
 				/>
 				{entries.length > 0 && (
 					<ItemGroup className="gap-2.5">
-						{entries.map((entry, idx) => {
+						{entries.map((entry) => {
 							const target = agentsById.get(entry.agentId)
 							const displayName = target?.name ?? entry.agentId
 							const isPaused = Boolean(target && target.status !== 'active')
@@ -244,9 +239,7 @@ function SubAgentsSection({
 												? 'This sub-agent is paused and cannot accept delegated work until resumed.'
 												: isMissing
 													? 'This agent is no longer available in this organization.'
-													: entry.mode === 'background'
-														? 'Runs detached in the background and posts back when done.'
-														: 'Returns its answer inside the current turn.'}
+													: 'Works in the background from the chat, and answers inside calls and API runs.'}
 										</ItemDescription>
 									</ItemContent>
 									<ItemActions>
@@ -263,32 +256,6 @@ function SubAgentsSection({
 												</Link>
 											</Button>
 										)}
-										<Select
-											value={entry.mode}
-											onValueChange={(mode) => {
-												const next = [...entries]
-												next[idx] = {
-													...entry,
-													mode: mode as 'wait' | 'background',
-												}
-												onChange({ ...value, agents: next })
-											}}
-											disabled={disabled}
-										>
-											<SelectTrigger
-												className="w-full sm:w-44"
-												aria-label={`Mode for ${displayName}`}
-											>
-												<SelectValue />
-											</SelectTrigger>
-											<SelectContent>
-												{SUB_AGENT_MODES.map((m) => (
-													<SelectItem key={m.value} value={m.value}>
-														{m.label}
-													</SelectItem>
-												))}
-											</SelectContent>
-										</Select>
 										<Button
 											type="button"
 											variant="ghost"
@@ -305,16 +272,6 @@ function SubAgentsSection({
 											<Trash2Icon />
 										</Button>
 									</ItemActions>
-									<SubAgentMilestonesFields
-										entry={entry}
-										name={displayName}
-										disabled={disabled}
-										onChange={(next) => {
-											const nextEntries = [...entries]
-											nextEntries[idx] = next
-											onChange({ ...value, agents: nextEntries })
-										}}
-									/>
 								</Item>
 							)
 						})}
