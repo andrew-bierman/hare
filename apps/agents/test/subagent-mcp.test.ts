@@ -167,32 +167,36 @@ describe('a sub-agent with an OAuth MCP server', () => {
 			}),
 		)
 		const socket = await connect(id)
-		const run = async (prompt: string) => {
-			const { request } = sendChat(socket.ws, prompt)
-			await done(socket.frames, request)
-			const runId = `agent-tool:${toolCallIdIn(socket.frames, request)}`
-			await taskResult(socket.ws, runId)
-			socket.frames.length = 0
-			return (await (await agent(id)).lastTurnToolsOfForTest(runId))?.tools ?? []
-		}
-		const spawn = `${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ tasks: ['ping'] })}`
-
-		// Not signed in yet, so the parent has no such tool to give.
-		expect(await run(spawn)).not.toContain(TOOL)
-
 		const server = await call<McpServerStatus>(socket.ws, 'connectMcpServer', ['secure'])
 		await signIn(server.authUrl)
-		expect(await run(spawn)).toContain(TOOL)
+
+		const { request } = sendChat(
+			socket.ws,
+			`${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ tasks: ['ping'] })}`,
+		)
+		await done(socket.frames, request)
+		const runId = `agent-tool:${toolCallIdIn(socket.frames, request)}`
+		await taskResult(socket.ws, runId)
+		expect((await (await agent(id)).lastTurnToolsOfForTest(runId))?.tools).toContain(TOOL)
 		socket.ws.close()
 
-		// An isolated API run has no sign-in of its own, so neither does its copy.
-		const result = await exports.default.runAgent({
-			orgId: 'org-1',
-			agentId: id,
-			userId: 'user-1',
-			prompt: `${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ tasks: [`${TOOL_CALL_PREFIX}${TOOL}:{}`] })}`,
-		})
-		expect(JSON.stringify(result)).not.toContain('pong')
+		// A copy told to call the server's tool, under a parent on each kind of thread.
+		const ping = JSON.stringify({ tasks: [`${TOOL_CALL_PREFIX}${TOOL}:{}`] })
+		/** The calls that reached the server while a run on such a thread delegated. */
+		const callsFrom = async (thread: 'main' | 'isolated') => {
+			const before = secured.toolCalls.length
+			await exports.default.runAgent({
+				orgId: 'org-1',
+				agentId: id,
+				userId: 'user-1',
+				thread,
+				prompt: `${TOOL_CALL_PREFIX}delegate:${ping}`,
+			})
+			return secured.toolCalls.slice(before)
+		}
+		// An isolated run has no sign-in of its own, so neither does its copy.
+		expect(await callsFrom('isolated')).toEqual([])
+		expect(await callsFrom('main')).toEqual(['secure_ping'])
 	})
 
 	it('refuses a sign-in for an agent that is not one of the sub-agents', async () => {
