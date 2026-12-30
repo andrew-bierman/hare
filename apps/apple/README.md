@@ -60,6 +60,15 @@ microphone as PCM16 mono 16 kHz (`AVAudioEngine` with voice processing for echo 
 through `AVAudioFile`), and interrupts the agent when you talk over it. `VoiceFixtureTests` replays the
 recorded call in `fixtures/protocol/voice.json`.
 
+## Persona and activity orbs
+
+An agent's colour is `persona.color` in its definition, picked from its id when unset, as on the web. The persona
+is the AI Elements `obsidian` animation through [rive-ios](https://github.com/rive-app/rive-ios) (MIT). The `.riv`
+file has no published licence ([vercel/ai-elements#471](https://github.com/vercel/ai-elements/issues/471)), so
+`PersonaAsset` fetches it from upstream at run time: never commit or bundle it. A dot in the agent's colour stands
+in when it can't load. Activity is [ThinkingOrbs](https://github.com/haplollc/ThinkingOrbs) (MIT), pinned by
+revision. Only the `Hare` target links either; the Watch and TV apps show no persona.
+
 ## Apple Watch and Apple TV
 
 `HareWatch/` (watchOS 11) and `HareTV/` (tvOS 18) hold only views; `HareCompanion/` has the sign-in and run-state
