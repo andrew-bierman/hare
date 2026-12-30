@@ -291,3 +291,4 @@ public actor APIClient: HareClient {
 			message: body?.message ?? HTTPURLResponse.localizedString(forStatusCode: response.statusCode)
 		)
 	}
+}

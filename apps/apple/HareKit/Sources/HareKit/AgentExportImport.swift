@@ -218,7 +218,11 @@ public struct AgentExportResponse: Codable, Hashable, Sendable {
 
 	/// The export file text, suitable for copying, sharing or writing to disk.
 	public func encodedJSONString(pretty: Bool = true) throws -> String {
-		let data = try (pretty ? Self.prettyEncoder : Self.compactEncoder).withLock { try $0.encode(self) }
+		// `Mutex` cannot be copied, so each branch locks its own.
+		let data =
+			try pretty
+			? Self.prettyEncoder.withLock { try $0.encode(self) }
+			: Self.compactEncoder.withLock { try $0.encode(self) }
 		return String(decoding: data, as: UTF8.self)
 	}
 }
