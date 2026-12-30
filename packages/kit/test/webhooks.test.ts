@@ -184,6 +184,44 @@ describe('Standard Webhooks verification', () => {
 		expect(timingSafeEqualBytes(new Uint8Array([1, 2, 3]), new Uint8Array([1, 2, 4]))).toBe(false)
 		expect(timingSafeEqualBytes(new Uint8Array([1, 2, 3]), new Uint8Array([1, 2]))).toBe(false)
 	})
+
+	it('signs and verifies max-size 256 KiB UTF-8 payloads and reuses cached HMAC CryptoKeys across rotating secrets', async () => {
+		const largeBody = JSON.stringify({
+			event: 'large.batch',
+			bom: '\uFEFF',
+			unicode: '🐇⚡',
+			data: 'x'.repeat(250 * 1024),
+		})
+		const rotatingSecrets = Array.from({ length: 70 }, () => generateWebhookSecret())
+		const activeSecret = rotatingSecrets[69]!
+		const headers = await signedHeaders({
+			secret: activeSecret,
+			id: 'msg_256k',
+			timestamp: nowSec,
+			body: largeBody,
+		})
+		// Exercise bounded 64-entry LRU cache population and eviction without dropping valid keys.
+		for (const candidate of rotatingSecrets.slice(0, 68)) {
+			const res = await verifyStandardWebhook({
+				headers,
+				body: largeBody,
+				secrets: [candidate],
+				nowSec,
+			})
+			expect(res).toEqual({ ok: false, reason: 'signature_mismatch' })
+		}
+		// Repeated verification with the active secret hits the cached WebCrypto HMAC key.
+		for (let i = 0; i < 3; i++) {
+			expect(
+				await verifyStandardWebhook({
+					headers,
+					body: largeBody,
+					secrets: [rotatingSecrets[0]!, activeSecret],
+					nowSec,
+				}),
+			).toEqual({ ok: true, webhookId: 'msg_256k', timestamp: nowSec })
+		}
+	})
 })
 
 describe('webhook secret envelope encryption', () => {

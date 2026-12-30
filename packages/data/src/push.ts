@@ -1,6 +1,6 @@
 // Web Push delivery against D1 `push_subscriptions`. Shared by HareChat (`hare-agents`) and `@hare/core`.
 import { buildPushPayload, encryptPushPayload, signVapidJwt } from '@hare/kit'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import type { Db } from './index'
 import { pushSubscriptions } from './schema'
 
@@ -60,7 +60,10 @@ export async function deliverPushNotification(options: {
 		.select()
 		.from(pushSubscriptions)
 		.where(and(eq(pushSubscriptions.userId, options.userId), eq(pushSubscriptions.enabled, true)))
-	if (rows.length === 0) return { delivered: 0, pruned: 0 }
+	const targets = options.allowEndpoint
+		? rows.filter((row) => options.allowEndpoint!(row.endpoint))
+		: rows
+	if (targets.length === 0) return { delivered: 0, pruned: 0 }
 	const send = options.fetch ?? fetch
 	// The payload only depends on whether the subscriber asked for a preview, so it is built once per flag.
 	const payloads = new Map<boolean, string>()
@@ -97,7 +100,7 @@ export async function deliverPushNotification(options: {
 	}
 
 	let delivered = 0
-	let pruned = 0
+	const expiredIds: string[] = []
 	const deliver = async (row: (typeof rows)[number]) => {
 		try {
 			const payload = payloadFor(row.preview)
@@ -118,8 +121,7 @@ export async function deliverPushNotification(options: {
 				body: body as unknown as BodyInit,
 			})
 			if (response.status === 404 || response.status === 410) {
-				await options.db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, row.id))
-				pruned++
+				expiredIds.push(row.id)
 			} else if (response.ok) {
 				delivered++
 			}
@@ -127,10 +129,23 @@ export async function deliverPushNotification(options: {
 			console.warn(`Web Push delivery failed for subscription ${row.id}`, error)
 		}
 	}
-	const targets = rows.filter(
-		(row) => !options.allowEndpoint || options.allowEndpoint(row.endpoint),
-	)
 	await runWithConcurrency(targets, MAX_CONCURRENT_DELIVERIES, deliver)
+	let pruned = 0
+	if (expiredIds.length === 1) {
+		try {
+			await options.db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, expiredIds[0]!))
+			pruned = 1
+		} catch (error) {
+			console.warn(`Web Push expired subscription prune failed for ${expiredIds[0]}`, error)
+		}
+	} else if (expiredIds.length > 1) {
+		try {
+			await options.db.delete(pushSubscriptions).where(inArray(pushSubscriptions.id, expiredIds))
+			pruned = expiredIds.length
+		} catch (error) {
+			console.warn('Web Push expired subscription batch prune failed', error)
+		}
+	}
 	return { delivered, pruned }
 }
 

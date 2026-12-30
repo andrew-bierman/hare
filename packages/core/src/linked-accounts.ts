@@ -1,5 +1,6 @@
 import { account } from '@hare/data/auth-schema'
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, exists, ne } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/sqlite-core'
 import * as z from 'zod'
 import { defineOperation, OperationError } from './operation'
 
@@ -66,29 +67,43 @@ export const unlinkAccountOp = defineOperation({
 	input: UnlinkAccountInput,
 	output: UnlinkedAccountOutput,
 	run: async ({ db, principal }, input) => {
-		const rows = await db
+		const sibling = alias(account, 'sibling')
+		const deleted = await db
+			.delete(account)
+			.where(
+				and(
+					eq(account.id, input.accountId),
+					eq(account.userId, principal.user.id),
+					exists(
+						db
+							.select({ id: sibling.id })
+							.from(sibling)
+							.where(and(eq(sibling.userId, principal.user.id), ne(sibling.id, input.accountId))),
+					),
+				),
+			)
+			.returning({ id: account.id })
+
+		if (deleted.length > 0) {
+			return {
+				unlinked: true as const,
+				accountId: input.accountId,
+			}
+		}
+
+		// Distinguish missing account from refusing to delete the user's sole remaining sign-in method.
+		const [existing] = await db
 			.select({ id: account.id })
 			.from(account)
-			.where(eq(account.userId, principal.user.id))
+			.where(and(eq(account.id, input.accountId), eq(account.userId, principal.user.id)))
+			.limit(1)
 
-		const target = rows.find((row) => row.id === input.accountId)
-		if (!target) {
+		if (!existing) {
 			throw new OperationError('NOT_FOUND', 'Linked sign-in method not found.')
 		}
-		if (rows.length <= 1) {
-			throw new OperationError(
-				'BAD_REQUEST',
-				'Keep at least one sign-in method linked so you can sign back in.',
-			)
-		}
-
-		await db
-			.delete(account)
-			.where(and(eq(account.id, input.accountId), eq(account.userId, principal.user.id)))
-
-		return {
-			unlinked: true as const,
-			accountId: input.accountId,
-		}
+		throw new OperationError(
+			'BAD_REQUEST',
+			'Keep at least one sign-in method linked so you can sign back in.',
+		)
 	},
 })

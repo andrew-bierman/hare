@@ -1,5 +1,5 @@
 import { type FetchedCatalog, ttsSpeakers } from '@hare/kit'
-import { and, asc, eq, gte, isNotNull, isNull, lt, ne, or } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm'
 import { catalogFetchedAt } from './agents'
 import type { Db } from './index'
 import { modelCatalog, type modelKinds } from './schema'
@@ -249,31 +249,56 @@ export async function validateVoiceConfig(options: {
 	ttsSpeaker: string
 	now?: Date
 }): Promise<string | null> {
-	const { db, sttModel, ttsModel, ttsSpeaker, now } = options
+	const { db, sttModel, ttsModel, ttsSpeaker, now = new Date() } = options
 	const sttIsWorkersAi = WORKERS_AI_PREFIX_RE.test(sttModel)
 	const ttsIsWorkersAi = WORKERS_AI_PREFIX_RE.test(ttsModel)
-	const [stt, tts] = await Promise.all([
-		sttIsWorkersAi ? offeredModels(db, 'stt', now) : Promise.resolve([]),
-		ttsIsWorkersAi ? offeredModels(db, 'tts', now) : Promise.resolve([]),
-	])
-	if (sttIsWorkersAi) {
-		if (!stt.some((m) => m.id === sttModel)) return `STT model ${sttModel} is not offered.`
-	} else if (!CUSTOM_MODEL_ID_RE.test(sttModel)) {
+
+	// Fail fast on malformed custom model IDs before querying D1.
+	if (!sttIsWorkersAi && !CUSTOM_MODEL_ID_RE.test(sttModel)) {
 		return `STT model ${sttModel} is not offered.`
 	}
+	if (!ttsIsWorkersAi && !CUSTOM_MODEL_ID_RE.test(ttsModel)) {
+		return `TTS model ${ttsModel} is not offered.`
+	}
+
+	const neededKinds: Array<'stt' | 'tts'> = []
+	if (sttIsWorkersAi) neededKinds.push('stt')
+	if (ttsIsWorkersAi) neededKinds.push('tts')
+
+	if (neededKinds.length > 0) {
+		const today = now.toISOString().slice(0, 10)
+		const kindFilter =
+			neededKinds.length === 1
+				? eq(modelCatalog.kind, neededKinds[0]!)
+				: inArray(modelCatalog.kind, neededKinds)
+		const offered = await db
+			.select({ id: modelCatalog.id, kind: modelCatalog.kind })
+			.from(modelCatalog)
+			.where(
+				and(
+					kindFilter,
+					isNotNull(modelCatalog.price),
+					or(isNull(modelCatalog.deprecationDate), gte(modelCatalog.deprecationDate, today)),
+				),
+			)
+
+		if (sttIsWorkersAi && !offered.some((m) => m.kind === 'stt' && m.id === sttModel)) {
+			return `STT model ${sttModel} is not offered.`
+		}
+		if (ttsIsWorkersAi && !offered.some((m) => m.kind === 'tts' && m.id === ttsModel)) {
+			return `TTS model ${ttsModel} is not offered.`
+		}
+	}
+
+	const speakers = ttsSpeakers(ttsModel)
 	if (ttsIsWorkersAi) {
-		if (!tts.some((m) => m.id === ttsModel)) return `TTS model ${ttsModel} is not offered.`
-		const speakers = ttsSpeakers(ttsModel)
 		if (!speakers.includes(ttsSpeaker)) {
 			return `Speaker ${ttsSpeaker} is not supported for TTS model ${ttsModel}.`
 		}
-	} else if (CUSTOM_MODEL_ID_RE.test(ttsModel)) {
-		const speakers = ttsSpeakers(ttsModel)
-		if (speakers.length > 0 ? !speakers.includes(ttsSpeaker) : ttsSpeaker.trim().length === 0) {
-			return `Speaker ${ttsSpeaker} is not supported for TTS model ${ttsModel}.`
-		}
-	} else {
-		return `TTS model ${ttsModel} is not offered.`
+	} else if (
+		speakers.length > 0 ? !speakers.includes(ttsSpeaker) : ttsSpeaker.trim().length === 0
+	) {
+		return `Speaker ${ttsSpeaker} is not supported for TTS model ${ttsModel}.`
 	}
 	return null
 }

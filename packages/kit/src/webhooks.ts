@@ -1,6 +1,5 @@
-// Standard Webhooks signing/verification (via standardwebhooks), AES-256-GCM envelope encryption for
+// Standard Webhooks signing/verification (WebCrypto HMAC-SHA256), AES-256-GCM envelope encryption for
 // endpoint secrets, and untrusted-data prompt framing for inbound webhook events.
-import { Webhook } from 'standardwebhooks'
 import { redact } from './redact'
 
 /** Standard Webhooks headers (https://www.standardwebhooks.com/). */
@@ -24,11 +23,17 @@ export const WEBHOOK_REPLAY_RETENTION_MS = 24 * 60 * 60 * 1000
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
+const BASE64_CHUNK_BYTES = 0x8000
 
 function bytesToBase64(bytes: Uint8Array): string {
-	let binary = ''
-	for (const byte of bytes) binary += String.fromCharCode(byte)
-	return btoa(binary)
+	if (bytes.length <= BASE64_CHUNK_BYTES) {
+		return btoa(String.fromCharCode(...bytes))
+	}
+	const chunks: string[] = []
+	for (let i = 0; i < bytes.length; i += BASE64_CHUNK_BYTES) {
+		chunks.push(String.fromCharCode(...bytes.subarray(i, i + BASE64_CHUNK_BYTES)))
+	}
+	return btoa(chunks.join(''))
 }
 
 function base64ToBytes(value: string): Uint8Array<ArrayBuffer> | null {
@@ -69,18 +74,36 @@ function decodeWebhookSecret(secret: string): Uint8Array<ArrayBuffer> | null {
 	return raw
 }
 
-/** Computes the raw HMAC-SHA256 signature bytes over `${id}.${timestamp}.${body}`. */
-async function computeHmacBytes(options: {
-	secretBytes: Uint8Array<ArrayBuffer>
-	id: string
-	timestamp: string
-	body: string
-}): Promise<Uint8Array> {
-	const signer = new Webhook(options.secretBytes, { format: 'raw' })
-	const signed = signer.sign(options.id, new Date(Number(options.timestamp) * 1000), options.body)
-	const decoded = base64ToBytes(signed.slice('v1,'.length))
-	if (!decoded) throw new Error('Failed to encode Standard Webhooks signature.')
-	return decoded
+const MAX_HMAC_KEY_CACHE_SIZE = 64
+const hmacKeyCache = new Map<string, Promise<CryptoKey>>()
+
+/**
+ * Imports and LRU-caches a non-extractable WebCrypto HMAC-SHA256 key for a `whsec_<base64>` secret.
+ * Returns `null` synchronously when `secret` is not a valid `whsec_<base64>` string.
+ */
+function tryImportHmacKey(secret: string): Promise<CryptoKey> | null {
+	const trimmed = secret.trim()
+	const cached = hmacKeyCache.get(trimmed)
+	if (cached) {
+		// Refresh LRU recency.
+		hmacKeyCache.delete(trimmed)
+		hmacKeyCache.set(trimmed, cached)
+		return cached
+	}
+	const raw = decodeWebhookSecret(trimmed)
+	if (!raw) return null
+	const pending = crypto.subtle
+		.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+		.catch((error: unknown) => {
+			hmacKeyCache.delete(trimmed)
+			throw error
+		})
+	if (hmacKeyCache.size >= MAX_HMAC_KEY_CACHE_SIZE) {
+		const oldest = hmacKeyCache.keys().next().value
+		if (oldest !== undefined) hmacKeyCache.delete(oldest)
+	}
+	hmacKeyCache.set(trimmed, pending)
+	return pending
 }
 
 /** Signs a payload using Standard Webhooks (`v1,<base64>` HMAC-SHA256 over `${id}.${timestamp}.${body}`). */
@@ -90,14 +113,11 @@ export async function signStandardWebhook(options: {
 	timestamp: number
 	body: string
 }): Promise<string> {
-	const secretBytes = decodeWebhookSecret(options.secret)
-	if (!secretBytes) throw new Error('Webhook secret must be a valid whsec_<base64> value.')
-	const sig = await computeHmacBytes({
-		secretBytes,
-		id: options.id,
-		timestamp: String(options.timestamp),
-		body: options.body,
-	})
+	const keyPromise = tryImportHmacKey(options.secret)
+	if (!keyPromise) throw new Error('Webhook secret must be a valid whsec_<base64> value.')
+	const key = await keyPromise
+	const payload = encoder.encode(`${options.id}.${options.timestamp}.${options.body}`)
+	const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, payload))
 	return `v1,${bytesToBase64(sig)}`
 }
 
@@ -130,7 +150,7 @@ export type WebhookVerifyResult =
  * - requires `webhook-id`, `webhook-timestamp` (integer Unix seconds), `webhook-signature`
  * - enforces ±`toleranceSec` (default 300s) replay window
  * - accepts space-separated `v1,<base64>` signatures (for secret rotation)
- * - uses constant-time byte comparison
+ * - uses WebCrypto HMAC-SHA256 with cached CryptoKeys and constant-time byte comparison
  */
 export async function verifyStandardWebhook(options: {
 	headers: Headers
@@ -163,21 +183,18 @@ export async function verifyStandardWebhook(options: {
 		return { ok: false, reason: 'no_v1_signature' }
 	}
 
-	const secretKeys = options.secrets
-		.map((s) => decodeWebhookSecret(s))
-		.filter((k): k is Uint8Array<ArrayBuffer> => k !== null)
-	if (secretKeys.length === 0) {
+	const keyPromises = options.secrets
+		.map((s) => tryImportHmacKey(s))
+		.filter((k): k is Promise<CryptoKey> => k !== null)
+	if (keyPromises.length === 0) {
 		return { ok: false, reason: 'invalid_secret' }
 	}
 
+	const signedPayload = encoder.encode(`${webhookId}.${timestampHeader}.${options.body}`)
+	const keys = await Promise.all(keyPromises)
 	let matched = false
-	for (const secretBytes of secretKeys) {
-		const expected = await computeHmacBytes({
-			secretBytes,
-			id: webhookId,
-			timestamp: timestampHeader,
-			body: options.body,
-		})
+	for (const key of keys) {
+		const expected = new Uint8Array(await crypto.subtle.sign('HMAC', key, signedPayload))
 		for (const candidate of candidates) {
 			if (timingSafeEqualBytes(expected, candidate)) {
 				matched = true
