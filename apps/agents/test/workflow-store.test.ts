@@ -29,11 +29,16 @@ function approvalStep(id: string, message = 'Approve?'): WorkflowStep {
 function createFakeWorkflowSql() {
 	const runs = new Map<string, Record<string, string | number | null>>()
 	const steps = new Map<string, Record<string, string | number | null>>()
+	const createdIndexes: string[] = []
 	let rowSeq = 0
 
 	const sql: Sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
 		const q = strings.join('?')
 		if (q.includes('CREATE TABLE')) return []
+		if (q.includes('CREATE INDEX')) {
+			createdIndexes.push(q.replace(/\s+/g, ' ').trim())
+			return []
+		}
 
 		if (q.includes('INSERT INTO hare_workflow_runs')) {
 			const [
@@ -334,7 +339,7 @@ function createFakeWorkflowSql() {
 		return []
 	}) as Sql
 
-	return { store: new WorkflowRunStore(sql) }
+	return { store: new WorkflowRunStore(sql), createdIndexes }
 }
 
 describe('WorkflowRunStore', () => {
@@ -428,7 +433,7 @@ describe('WorkflowRunStore', () => {
 	})
 
 	it('recentSummaries returns aggregated cost and waiting status in one query and step() filters by stepId', () => {
-		const { store } = createFakeWorkflowSql()
+		const { store, createdIndexes } = createFakeWorkflowSql()
 		const owner = { orgId: 'org_1', agentId: 'agent_1', userId: 'user_1' }
 		store.insert({
 			runId: 'run_wait',
@@ -455,6 +460,11 @@ describe('WorkflowRunStore', () => {
 				status: 'waiting',
 				costMicroUsd: 250,
 			}),
+		])
+		expect(createdIndexes).toEqual([
+			expect.stringContaining('hare_workflow_runs_active_idx'),
+			expect.stringContaining('hare_workflow_runs_created_idx'),
+			expect.stringContaining('hare_workflow_runs_ended_idx'),
 		])
 	})
 })

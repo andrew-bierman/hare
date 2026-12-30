@@ -122,18 +122,22 @@ export async function saveAgentSkill(
 		)
 	}
 
-	const existing = await getAgentSkill(db, { agentId: options.agentId, slug })
-	const needsNewActiveSlot = !existing || existing.status === 'archived'
-	if (needsNewActiveSlot) {
-		const [activeCount] = await db
+	const [[existing], [activeCount]] = await db.batch([
+		db
+			.select()
+			.from(agentSkills)
+			.where(and(eq(agentSkills.agentId, options.agentId), eq(agentSkills.slug, slug)))
+			.limit(1),
+		db
 			.select({ total: count() })
 			.from(agentSkills)
-			.where(and(eq(agentSkills.agentId, options.agentId), eq(agentSkills.status, 'active')))
-		if ((activeCount?.total ?? 0) >= SKILL_LIMITS.maxActivePerAgent) {
-			throw new SkillLimitError(
-				`This agent already has ${SKILL_LIMITS.maxActivePerAgent} active skills. Archive an unused skill before saving a new one.`,
-			)
-		}
+			.where(and(eq(agentSkills.agentId, options.agentId), eq(agentSkills.status, 'active'))),
+	])
+	const needsNewActiveSlot = !existing || existing.status === 'archived'
+	if (needsNewActiveSlot && (activeCount?.total ?? 0) >= SKILL_LIMITS.maxActivePerAgent) {
+		throw new SkillLimitError(
+			`This agent already has ${SKILL_LIMITS.maxActivePerAgent} active skills. Archive an unused skill before saving a new one.`,
+		)
 	}
 
 	const at = new Date(options.now ?? Date.now())

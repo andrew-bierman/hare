@@ -214,9 +214,14 @@ describe('async tool calls (#706)', () => {
 			}
 		>()
 
+		const createdIndexes: string[] = []
 		const sql: SqlExec = ((strings: TemplateStringsArray, ...values: SqlValue[]) => {
 			const q = strings.join('?').replace(/\s+/g, ' ').trim()
-			if (q.startsWith('CREATE TABLE') || q.startsWith('CREATE INDEX')) return []
+			if (q.startsWith('CREATE TABLE')) return []
+			if (q.startsWith('CREATE INDEX')) {
+				createdIndexes.push(q)
+				return []
+			}
 			if (q.startsWith('INSERT INTO hare_async_tools')) {
 				const [
 					handleId,
@@ -346,5 +351,11 @@ describe('async tool calls (#706)', () => {
 		])
 		store.clearPendingDelivery('tool_a')
 		expect(store.listPendingDeliveries('t1')).toEqual([])
+		expect(createdIndexes).toEqual([
+			expect.stringContaining('hare_async_tools_thread_idx'),
+			expect.stringContaining('hare_async_tools_server_running_idx'),
+			expect.stringContaining('hare_async_tools_thread_running_idx'),
+			expect.stringContaining('hare_async_tools_pending_delivery_idx'),
+		])
 	})
 })

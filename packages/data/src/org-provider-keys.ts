@@ -27,13 +27,28 @@ function base64ToBytes(value: string): Uint8Array<ArrayBuffer> | null {
 	}
 }
 
-/** Imports a base64-encoded 32-byte AES-256-GCM key-encryption key (`BYOK_KEK`). */
+const MAX_CACHED_KEKS = 16
+const kekCache = new Map<string, CryptoKey>()
+
+/** Imports a base64-encoded 32-byte AES-256-GCM key-encryption key (`BYOK_KEK`), caching resolved CryptoKeys. */
 async function importKek(kek: string): Promise<CryptoKey> {
-	const raw = base64ToBytes(kek.trim())
+	const trimmed = kek.trim()
+	const cached = kekCache.get(trimmed)
+	if (cached) return cached
+	const raw = base64ToBytes(trimmed)
 	if (!raw || raw.length !== 32) {
 		throw new Error('BYOK_KEK must be a base64-encoded 32-byte key.')
 	}
-	return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
+	const key = await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, [
+		'encrypt',
+		'decrypt',
+	])
+	if (kekCache.size >= MAX_CACHED_KEKS) {
+		const oldest = kekCache.keys().next().value
+		if (oldest !== undefined) kekCache.delete(oldest)
+	}
+	kekCache.set(trimmed, key)
+	return key
 }
 
 /** AAD binding a stored key to its org and provider, so a row copied to another org fails to decrypt. */
@@ -198,7 +213,7 @@ export async function addOrgProviderKey(
 		byokKeyAad(options.organizationId, provider),
 	)
 	const id = crypto.randomUUID()
-	await db
+	const [row] = await db
 		.insert(orgProviderKeys)
 		.values({
 			id,
@@ -230,7 +245,7 @@ export async function addOrgProviderKey(
 				updatedAt: now,
 			},
 		})
-	const row = await findRow(db, options.organizationId, provider)
+		.returning()
 	if (!row) throw new Error('Failed to store BYOK key')
 	return toMetadata(row)
 }
@@ -277,15 +292,13 @@ export async function rotateOrgProviderKey(
 ): Promise<OrgProviderKeyMetadata> {
 	const provider = assertProvider(options.provider)
 	const { secret, last4 } = packCredential(options)
-	const existing = await findRow(db, options.organizationId, provider)
-	if (!existing) throw new Error(`No BYOK key for ${provider} to rotate`)
 	const now = options.now ?? new Date()
 	const { ciphertext, iv } = await encryptKey(
 		options.kek,
 		secret,
 		byokKeyAad(options.organizationId, provider),
 	)
-	await db
+	const [row] = await db
 		.update(orgProviderKeys)
 		.set({
 			ciphertext,
@@ -308,8 +321,8 @@ export async function rotateOrgProviderKey(
 				eq(orgProviderKeys.provider, provider),
 			),
 		)
-	const row = await findRow(db, options.organizationId, provider)
-	if (!row) throw new Error('Failed to rotate BYOK key')
+		.returning()
+	if (!row) throw new Error(`No BYOK key for ${provider} to rotate`)
 	return toMetadata(row)
 }
 
