@@ -17,7 +17,7 @@ Character counts follow App Store Connect limits.
 | App name | `Hare` | 4 / 30 |
 | Subtitle | `Build and chat with AI agents` | 29 / 30 |
 | Promotional text | `Create custom AI agents in minutes: pick a template, choose a model, connect tools and voice, and track live per-turn spend on iPhone, iPad, and Mac.` | 149 / 170 |
-| Keywords | `AI agent,assistant,agents,chat,voice,automation,workflows,templates,teams,productivity,tools` | 92 / 100, comma-separated, no spaces |
+| Keywords | `assistant,voice,automation,workflows,templates,teams,tools,MCP,LLM,bot,memory,schedule` | 87 / 100, comma-separated, no spaces |
 | Primary category | `Productivity` | Secondary option: `Developer Tools` |
 | Support URL | `https://hare.biermancollective.com/support` | Public, no account required; links to GitHub issues for contact |
 | Privacy Policy URL | `https://hare.biermancollective.com/privacy` | Public, no account required |
@@ -50,7 +50,7 @@ clean workspace, with full version history so you can roll back any change anyti
   links.
 
 Try Hare immediately with the built-in Interactive Demo—no account required. Live cloud sync
-requires a Hare account.
+requires a Hare account; the hosted service is currently invite-only.
 
 ### Public page references
 
@@ -80,11 +80,12 @@ everything under the next heading to App Store Connect, so keep comments out of 
 > and lets you chat with a streaming stub agent and browse all tabs and settings. Tap **Exit Demo**
 > in Account to return to the Sign In screen.
 >
-> Live sign-in on the hosted service uses Sign in with Apple or GitHub OAuth through
-> `https://hare.biermancollective.com`. While the hosted service is invite-only, live reviewer
-> access uses a single-use invite link or a reviewer GitHub account added to the allowlist; request
-> either through Resolution Center if you also want to test live cloud sync. No credentials are
-> embedded in this build.
+> Live sign-in uses Sign in with Apple (native sheet) or GitHub OAuth against
+> `https://hare.biermancollective.com`. The hosted service is invite-only, so a new Apple or GitHub
+> account is refused until it is invited. Use **Try Demo** to review the app, or request a single-use
+> invite link through Resolution Center to test live cloud sync. No credentials are embedded in this
+> build. Account deletion is in the app under **Account > Delete Account**. Before the first chat or
+> voice call, the app asks for consent to send that data to third-party AI providers.
 >
 > To reach the public privacy and support pages without an account:
 >
@@ -94,16 +95,14 @@ everything under the next heading to App Store Connect, so keep comments out of 
 >    Support links shown on the sign-in page or the site footer.
 >
 > Support requests go through the support page and the public GitHub issue tracker
-> (`https://github.com/andrew-bierman/hare/issues`). The native app signs in with GitHub through
-> `ASWebAuthenticationSession` against the same web origin. Billing and in-app purchases are not
-> part of this build.
+> (`https://github.com/andrew-bierman/hare/issues`). Billing and in-app purchases are not part of
+> this build.
 
 ### What reviewers need
 
-- A device or simulator signed in to a test Apple ID; no special entitlements are required.
-- A GitHub account that can complete OAuth in the system browser sheet, plus reviewer access as
-  described below. The hosted service signs in with GitHub; email/password or Apple sign-in is
-  only shown when configured on the instance.
+- Nothing for Demo Mode: tap **Try Demo** on the sign-in screen.
+- For live cloud sync, an invite to the hosted service (below) and either an Apple ID (native app)
+  or a GitHub account (web and native app).
 - Network access to `https://hare.biermancollective.com` (and its WebSocket endpoints for chat and
   voice).
 - Optional: microphone permission to try voice calls. Chat and the public legal/support pages work

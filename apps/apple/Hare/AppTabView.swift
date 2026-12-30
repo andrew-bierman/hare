@@ -17,6 +17,7 @@ struct AppTabView: View {
 	/// selection survives the upgrade and each layout keeps its old default (Home vs. Agents).
 	@SceneStorage("tab") private var compactTab: AppSection = .home
 	@SceneStorage("section") private var regularSection: AppSection = .home
+	@State private var agentsPath = NavigationPath()
 
 	private var tabSelection: Binding<AppSection> {
 		#if os(iOS)
@@ -50,7 +51,7 @@ struct AppTabView: View {
 				}
 			}
 			Tab(AppSection.agents.title, systemImage: AppSection.agents.systemImage, value: .agents) {
-				NavigationStack {
+				NavigationStack(path: $agentsPath) {
 					AgentsList(selection: nil)
 						.agentDestination()
 				}
@@ -78,6 +79,16 @@ struct AppTabView: View {
 			.tabViewSidebarHeader {
 				Text("Hare").font(.headline)
 			}
+			#if DEBUG
+				// Screenshots: compact width has no detail column, so `-HareSelectAgent <id>` pushes the chat.
+				.onChange(of: model.selectedAgentID, initial: true) { _, agentID in
+					guard sizeClass == .compact, agentsPath.isEmpty, let agentID,
+						agentID == UserDefaults.standard.string(forKey: "HareSelectAgent")
+					else { return }
+					compactTab = .agents
+					agentsPath.append(agentID)
+				}
+			#endif
 			.onChange(of: model.selectedAgentID) { _, agentID in
 				// An agent selected from outside the lists needs a tab that shows its chat.
 				if agentID != nil, !currentTab.listsAgents, sizeClass != .compact {
