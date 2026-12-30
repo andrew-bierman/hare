@@ -159,10 +159,10 @@ interface CompiledGroupField {
 	readonly defaultJson: string | undefined
 }
 
-const COMPILED_GROUP_FIELDS = Object.fromEntries(
-	GROUP_IDS.map((group) => [
-		group,
-		ADVANCED_GROUPS[group].fields.map((path): CompiledGroupField => {
+function compileGroupFields(): Record<AdvancedGroupId, readonly CompiledGroupField[]> {
+	const result = {} as Record<AdvancedGroupId, readonly CompiledGroupField[]>
+	for (const group of GROUP_IDS) {
+		result[group] = ADVANCED_GROUPS[group].fields.map((path): CompiledGroupField => {
 			const segments = path.split('.')
 			const defaultValue = readSegments(DEFAULTS, segments)
 			return {
@@ -170,9 +170,12 @@ const COMPILED_GROUP_FIELDS = Object.fromEntries(
 				defaultValue,
 				defaultJson: JSON.stringify(defaultValue),
 			}
-		}),
-	]),
-) as Record<AdvancedGroupId, readonly CompiledGroupField[]>
+		})
+	}
+	return result
+}
+
+const COMPILED_GROUP_FIELDS = compileGroupFields()
 
 /** How many of a group's settings differ from their defaults. */
 export function customizedCount(options: { definition: AgentDefinition; group: AdvancedGroupId }) {
