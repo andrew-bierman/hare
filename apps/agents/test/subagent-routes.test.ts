@@ -51,7 +51,10 @@ describe('sub-agent routes', () => {
 			definition({ subAgents: { agents: [{ agentId: childId, mode: 'wait' }] } }),
 		)
 		const { ws, frames } = await connect(agentId)
-		const { request } = sendChat(ws, `${TOOL_CALL_PREFIX}ask_helper:{"task":"hi"}`)
+		const { request } = sendChat(
+			ws,
+			`${TOOL_CALL_PREFIX}delegate:{"worker":"helper","tasks":["hi"]}`,
+		)
 		await done(frames, request)
 		const runId = await vi.waitFor(() => {
 			const found = JSON.stringify(frames).match(/"runId":"([^"]+)"/)?.[1]
