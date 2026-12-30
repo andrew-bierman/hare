@@ -232,7 +232,7 @@ export function MessageFileAttachments({
 			)}
 
 			{files.length > 0 && (
-				<Attachments variant="inline" className={cn(alignEnd && 'justify-end')}>
+				<Attachments variant="inline" className={cn('max-w-full', alignEnd && 'justify-end')}>
 					{files.map(({ part, index }) => {
 						const key = `${messageId}-file-${index}`
 						const data = { ...part, id: key }
@@ -247,7 +247,11 @@ export function MessageFileAttachments({
 								size: 0,
 							}).mode === 'text'
 						return (
-							<Attachment key={key} data={data} className="h-auto max-w-xs py-1.5 pr-1.5 pl-2.5">
+							<Attachment
+								key={key}
+								data={data}
+								className="h-auto min-w-0 max-w-[min(20rem,100%)] py-1.5 pr-1.5 pl-2.5"
+							>
 								<AttachmentPreview fallbackIcon={fileIconFor(part.mediaType, part.filename)} />
 								<AttachmentInfo showMediaType />
 								<div className="flex shrink-0 items-center gap-0.5">

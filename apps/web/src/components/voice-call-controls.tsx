@@ -133,7 +133,7 @@ function CallStrip({ target }: { target: ActiveCallTarget }) {
 function CallMoreMenu({
 	value,
 	onValueChange,
-	className = 'size-14',
+	className = 'size-12',
 }: {
 	className?: string
 	value: string | undefined
@@ -204,7 +204,7 @@ export function CallStage({
 			state={presence.state}
 			animated
 			live
-			className="size-48 sm:size-64"
+			className="size-48 @sm:size-64"
 			label={agentName}
 		/>
 	)
@@ -212,7 +212,7 @@ export function CallStage({
 		<div
 			role="region"
 			aria-label="Call"
-			className="flex min-h-0 flex-1 flex-col items-center gap-6 overflow-y-auto p-6"
+			className="@container flex min-h-0 flex-1 flex-col items-center gap-6 overflow-y-auto p-6"
 		>
 			<div className="flex flex-1 flex-col items-center justify-center gap-8 text-center">
 				{speaking ? (
@@ -248,13 +248,13 @@ export function CallStage({
 					)}
 				</div>
 			</div>
-			<div className="flex items-center gap-4">
-				{inCall && <MuteButton className="size-14" />}
-				<EndButton className="size-14" />
+			<div className="flex max-w-full flex-wrap items-center justify-center gap-3">
+				{inCall && <MuteButton className="size-12" />}
+				<EndButton className="size-12" />
 				<Button
 					variant="secondary"
 					size="icon"
-					className="size-14 rounded-full"
+					className="size-12 rounded-full"
 					onClick={onShowTranscript}
 					title="Show messages"
 					aria-label="Show messages"

@@ -88,10 +88,10 @@ export function ChatEmptyState({
 	return (
 		// The conversation's content box has no fixed height, so the state takes its own.
 		<div className="flex min-h-[55vh] flex-col items-center justify-center gap-8 text-center">
-			<div className="flex flex-col items-center gap-5">
+			<div className="flex w-full min-w-0 flex-col items-center gap-5">
 				<AgentPersona look={look} state={state} label={agentName} animated className="size-36" />
-				<div className="flex flex-col gap-2">
-					<h2 className="text-balance font-semibold text-2xl tracking-tight">
+				<div className="flex w-full min-w-0 flex-col gap-2">
+					<h2 className="wrap-anywhere text-balance font-semibold text-2xl tracking-tight">
 						Hi, I'm {agentName}
 					</h2>
 					<p className="mx-auto max-w-sm text-balance text-muted-foreground">

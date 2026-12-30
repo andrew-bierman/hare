@@ -40,9 +40,13 @@ export const PersonaSection = memo(function PersonaSection({
 					return (
 						<Collapsible>
 							<CollapsibleTrigger asChild>
-								<Button type="button" variant="ghost" className="group w-full justify-start">
+								<Button
+									type="button"
+									variant="ghost"
+									className="group h-auto w-full justify-start whitespace-normal py-2 text-left"
+								>
 									<PersonaDot look={look} />
-									<span>Colour: {chosen}</span>
+									<span className="min-w-0">Colour: {chosen}</span>
 									<ChevronRightIcon className="ml-auto group-data-[state=open]:rotate-90" />
 								</Button>
 							</CollapsibleTrigger>
