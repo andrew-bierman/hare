@@ -1,45 +1,43 @@
 // Agent-authored (and admin-curated) `/slug` markdown skills manager in Agent Settings.
 import type { AgentSkillDto } from '@hare/core'
-import {
-	isValidSkillSlug,
-	normalizeSkillSlug,
-	SKILL_ARCHIVE_AFTER_DAYS,
-	type SkillStatus,
-} from '@hare/kit/browser'
+import { SKILL_ARCHIVE_AFTER_DAYS, type SkillStatus } from '@hare/kit/browser'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
 	ArchiveIcon,
+	CheckIcon,
 	ChevronDownIcon,
+	CopyIcon,
+	PencilIcon,
 	PlusIcon,
 	RotateCcwIcon,
 	SearchIcon,
 	SparklesIcon,
 } from 'lucide-react'
-import { memo, useCallback, useId, useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { SkillEditorCard } from '@/components/agent-skill-editor'
 import { LoadError } from '@/components/load-error'
-import { formatLocalDate } from '@/lib/local-time'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import {
-	Field,
-	FieldDescription,
-	FieldGroup,
-	FieldLabel,
-	FieldLegend,
-	FieldSet,
-} from '@/components/ui/field'
+import { FieldDescription, FieldLegend, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { Textarea } from '@/components/ui/textarea'
 import {
 	agentSkillsQuery,
 	archiveAgentSkillRequest,
 	saveAgentSkillRequest,
 } from '@/lib/agent-skills'
+import { formatLocalDate } from '@/lib/local-time'
+import {
+	countSkillsByAuthor,
+	filterSkills,
+	type SkillAuthorFilter,
+	skillBodyStats,
+} from '@/lib/skills-webhooks-ux'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 export function AgentSkills({
 	orgId,
@@ -51,23 +49,19 @@ export function AgentSkills({
 	canEdit: boolean
 }) {
 	const [filter, setFilter] = useState<SkillStatus>('active')
-	const [authorFilter, setAuthorFilter] = useState<'all' | 'agent' | 'admin'>('all')
-	const [search, setSearch] = useState('')
+	const [authorFilter, setAuthorFilter] = useState<SkillAuthorFilter>('all')
+	const [searchQuery, setSearchQuery] = useState('')
 	const [creating, setCreating] = useState(false)
+	const [editingSlug, setEditingSlug] = useState<string | null>(null)
 	const queryClient = useQueryClient()
 	const query = useQuery(agentSkillsQuery(orgId, agentId, filter))
 	const invalidate = () =>
 		queryClient.invalidateQueries({ queryKey: ['agents', orgId, agentId, 'skills'] })
-	const prefetchTab = useCallback(
-		(status: SkillStatus) => {
-			void queryClient.prefetchQuery(agentSkillsQuery(orgId, agentId, status))
-		},
-		[queryClient, orgId, agentId],
-	)
 
 	const archive = useMutation({
 		mutationFn: (slug: string) => archiveAgentSkillRequest({ orgId, agentId, slug }),
 		onSuccess: async ({ slug }) => {
+			if (editingSlug === slug) setEditingSlug(null)
 			toast.success(`Archived /${slug}`)
 			await invalidate()
 		},
@@ -90,22 +84,12 @@ export function AgentSkills({
 	})
 
 	const skills = useMemo(() => query.data?.skills ?? [], [query.data?.skills])
-	const filteredSkills = useMemo(() => {
-		const q = search.trim().toLowerCase()
-		return skills.filter((skill) => {
-			if (authorFilter === 'agent' && skill.authoredBy !== 'agent') return false
-			if (authorFilter === 'admin' && skill.authoredBy === 'agent') return false
-			if (!q) return true
-			return (
-				skill.command.toLowerCase().includes(q) ||
-				skill.title.toLowerCase().includes(q) ||
-				skill.description.toLowerCase().includes(q)
-			)
-		})
-	}, [skills, authorFilter, search])
-
-	const handleArchive = useCallback((slug: string) => archive.mutate(slug), [archive])
-	const handleRestore = useCallback((skill: AgentSkillDto) => restore.mutate(skill), [restore])
+	const authorCounts = useMemo(() => countSkillsByAuthor(skills), [skills])
+	const visibleSkills = useMemo(
+		() => filterSkills(skills, { query: searchQuery, author: authorFilter }),
+		[skills, searchQuery, authorFilter],
+	)
+	const hasActiveFilters = searchQuery.trim().length > 0 || authorFilter !== 'all'
 
 	return (
 		<FieldSet>
@@ -121,9 +105,10 @@ export function AgentSkills({
 						type="button"
 						size="xs"
 						variant={filter === 'active' ? 'secondary' : 'ghost'}
-						onMouseEnter={() => prefetchTab('active')}
-						onFocus={() => prefetchTab('active')}
-						onClick={() => setFilter('active')}
+						onClick={() => {
+							setFilter('active')
+							setEditingSlug(null)
+						}}
 					>
 						Active
 					</Button>
@@ -131,23 +116,76 @@ export function AgentSkills({
 						type="button"
 						size="xs"
 						variant={filter === 'archived' ? 'secondary' : 'ghost'}
-						onMouseEnter={() => prefetchTab('archived')}
-						onFocus={() => prefetchTab('archived')}
-						onClick={() => setFilter('archived')}
+						onClick={() => {
+							setFilter('archived')
+							setEditingSlug(null)
+						}}
 					>
 						Archived
 					</Button>
 				</div>
 				{canEdit && !creating && (
-					<Button type="button" size="xs" variant="outline" onClick={() => setCreating(true)}>
+					<Button
+						type="button"
+						size="xs"
+						variant="outline"
+						onClick={() => {
+							setEditingSlug(null)
+							setCreating(true)
+						}}
+					>
 						<PlusIcon />
 						New skill
 					</Button>
 				)}
 			</div>
 
+			{skills.length > 0 && (
+				<div className="flex flex-wrap items-center gap-2">
+					<div className="relative min-w-44 flex-1">
+						<SearchIcon
+							aria-hidden="true"
+							className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+						/>
+						<Input
+							value={searchQuery}
+							onChange={(e) => setSearchQuery(e.target.value)}
+							placeholder="Search skills by /slug, title, or body…"
+							aria-label="Search skills"
+							className="h-8 pl-8 text-sm"
+						/>
+					</div>
+					{authorCounts.agent > 0 && authorCounts.user > 0 && (
+						<div
+							className="flex items-center gap-1"
+							role="group"
+							aria-label="Filter skills by author"
+						>
+							{(
+								[
+									['all', `All (${authorCounts.all})`],
+									['agent', `Agent (${authorCounts.agent})`],
+									['user', `Admin (${authorCounts.user})`],
+								] as const
+							).map(([value, label]) => (
+								<Button
+									key={value}
+									type="button"
+									size="xs"
+									variant={authorFilter === value ? 'secondary' : 'outline'}
+									aria-pressed={authorFilter === value}
+									onClick={() => setAuthorFilter(value)}
+								>
+									{label}
+								</Button>
+							))}
+						</div>
+					)}
+				</div>
+			)}
+
 			{creating && canEdit && (
-				<NewSkillCard
+				<SkillEditorCard
 					orgId={orgId}
 					agentId={agentId}
 					onCancel={() => setCreating(false)}
@@ -169,59 +207,53 @@ export function AgentSkills({
 						? 'No active skills yet. Ask this agent to save a reusable workflow, or create one here.'
 						: 'No archived skills.'}
 				</FieldDescription>
-			) : (
-				<div className="flex flex-col gap-3">
-					{skills.length > 1 && (
-						<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-							<div className="relative max-w-xs flex-1">
-								<SearchIcon
-									aria-hidden="true"
-									className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-								/>
-								<Input
-									value={search}
-									onChange={(e) => setSearch(e.target.value)}
-									placeholder="Filter skills by /slug, title, or description…"
-									aria-label="Filter skills"
-									className="pl-8"
-								/>
-							</div>
-							<div
-								className="flex items-center gap-1"
-								role="group"
-								aria-label="Filter skills by author"
-							>
-								{(['all', 'agent', 'admin'] as const).map((author) => (
-									<Button
-										key={author}
-										type="button"
-										size="xs"
-										variant={authorFilter === author ? 'default' : 'outline'}
-										aria-pressed={authorFilter === author}
-										onClick={() => setAuthorFilter(author)}
-									>
-										{author === 'all' ? 'All' : author === 'agent' ? 'Agent' : 'Admin'}
-									</Button>
-								))}
-							</div>
-						</div>
+			) : visibleSkills.length === 0 ? (
+				<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2 text-muted-foreground text-xs">
+					<span>No skills match your search or author filter.</span>
+					{hasActiveFilters && (
+						<Button
+							type="button"
+							size="xs"
+							variant="outline"
+							onClick={() => {
+								setSearchQuery('')
+								setAuthorFilter('all')
+							}}
+						>
+							Clear filters
+						</Button>
 					)}
-					{filteredSkills.length === 0 ? (
-						<FieldDescription>No skills match this filter.</FieldDescription>
-					) : (
-						<div className="flex flex-col gap-2">
-							{filteredSkills.map((skill) => (
-								<SkillRowCard
-									key={skill.id}
-									skill={skill}
-									canEdit={canEdit}
-									archiving={archive.isPending && archive.variables === skill.slug}
-									restoring={restore.isPending && restore.variables?.slug === skill.slug}
-									onArchive={handleArchive}
-									onRestore={handleRestore}
-								/>
-							))}
-						</div>
+				</div>
+			) : (
+				<div className="flex flex-col gap-2">
+					{visibleSkills.map((skill) =>
+						editingSlug === skill.slug && canEdit ? (
+							<SkillEditorCard
+								key={skill.id}
+								orgId={orgId}
+								agentId={agentId}
+								existing={skill}
+								onCancel={() => setEditingSlug(null)}
+								onSaved={async () => {
+									setEditingSlug(null)
+									await invalidate()
+								}}
+							/>
+						) : (
+							<SkillRowCard
+								key={skill.id}
+								skill={skill}
+								canEdit={canEdit}
+								archiving={archive.isPending && archive.variables === skill.slug}
+								restoring={restore.isPending && restore.variables?.slug === skill.slug}
+								onEdit={() => {
+									setCreating(false)
+									setEditingSlug(skill.slug)
+								}}
+								onArchive={() => archive.mutate(skill.slug)}
+								onRestore={() => restore.mutate(skill)}
+							/>
+						),
 					)}
 				</div>
 			)}
@@ -234,6 +266,7 @@ const SkillRowCard = memo(function SkillRowCard({
 	canEdit,
 	archiving,
 	restoring,
+	onEdit,
 	onArchive,
 	onRestore,
 }: {
@@ -241,11 +274,15 @@ const SkillRowCard = memo(function SkillRowCard({
 	canEdit: boolean
 	archiving: boolean
 	restoring: boolean
-	onArchive: (slug: string) => void
-	onRestore: (skill: AgentSkillDto) => void
+	onEdit: () => void
+	onArchive: () => void
+	onRestore: () => void
 }) {
 	const [open, setOpen] = useState(false)
+	const { copied, copy } = useCopyFeedback<'cmd' | 'body'>()
 	const lastUsed = skill.lastUsedAt ? formatLocalDate(new Date(skill.lastUsedAt)) : 'Never used'
+	const stats = useMemo(() => skillBodyStats(skill.body), [skill.body])
+
 	return (
 		<Card size="sm">
 			<Collapsible open={open} onOpenChange={setOpen}>
@@ -261,30 +298,53 @@ const SkillRowCard = memo(function SkillRowCard({
 								/>
 							</button>
 						</CollapsibleTrigger>
-						{canEdit &&
-							(skill.status === 'active' ? (
-								<Button
-									type="button"
-									size="xs"
-									variant="ghost"
-									disabled={archiving}
-									onClick={() => onArchive(skill.slug)}
-								>
-									{archiving ? <Spinner /> : <ArchiveIcon />}
-									Archive
+						<div className="flex shrink-0 items-center gap-1">
+							<Button
+								type="button"
+								size="xs"
+								variant="ghost"
+								aria-label={`Copy ${skill.command}`}
+								onClick={() =>
+									void copy(`${skill.command} `, {
+										key: 'cmd',
+										errorMessage: 'Could not copy skill command.',
+									})
+								}
+							>
+								{copied === 'cmd' ? <CheckIcon /> : <CopyIcon />}
+								<span className="hidden sm:inline">{copied === 'cmd' ? 'Copied' : 'Copy'}</span>
+							</Button>
+							{canEdit && skill.status === 'active' && (
+								<Button type="button" size="xs" variant="ghost" onClick={onEdit}>
+									<PencilIcon />
+									<span className="hidden sm:inline">Edit</span>
 								</Button>
-							) : (
-								<Button
-									type="button"
-									size="xs"
-									variant="outline"
-									disabled={restoring}
-									onClick={() => onRestore(skill)}
-								>
-									{restoring ? <Spinner /> : <RotateCcwIcon />}
-									Restore
-								</Button>
-							))}
+							)}
+							{canEdit &&
+								(skill.status === 'active' ? (
+									<Button
+										type="button"
+										size="xs"
+										variant="ghost"
+										disabled={archiving}
+										onClick={onArchive}
+									>
+										{archiving ? <Spinner /> : <ArchiveIcon />}
+										Archive
+									</Button>
+								) : (
+									<Button
+										type="button"
+										size="xs"
+										variant="outline"
+										disabled={restoring}
+										onClick={onRestore}
+									>
+										{restoring ? <Spinner /> : <RotateCcwIcon />}
+										Restore
+									</Button>
+								))}
+						</div>
 					</div>
 					<CardDescription className="flex flex-wrap items-center gap-2 text-xs">
 						<span>{skill.description}</span>
@@ -295,7 +355,26 @@ const SkillRowCard = memo(function SkillRowCard({
 					</CardDescription>
 				</CardHeader>
 				<CollapsibleContent>
-					<CardContent className="pt-2">
+					<CardContent className="space-y-2 pt-2">
+						<div className="flex items-center justify-between gap-2 text-muted-foreground text-xs">
+							<span className="tabular-nums">
+								{stats.lines} {stats.lines === 1 ? 'line' : 'lines'} · {stats.chars} chars
+							</span>
+							<Button
+								type="button"
+								size="xs"
+								variant="ghost"
+								onClick={() =>
+									void copy(skill.body, {
+										key: 'body',
+										errorMessage: 'Could not copy skill instructions.',
+									})
+								}
+							>
+								{copied === 'body' ? <CheckIcon /> : <CopyIcon />}
+								{copied === 'body' ? 'Copied' : 'Copy instructions'}
+							</Button>
+						</div>
 						<pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-3 font-mono text-xs">
 							{skill.body}
 						</pre>
@@ -305,112 +384,3 @@ const SkillRowCard = memo(function SkillRowCard({
 		</Card>
 	)
 })
-
-function NewSkillCard({
-	orgId,
-	agentId,
-	onCancel,
-	onSaved,
-}: {
-	orgId: string
-	agentId: string
-	onCancel: () => void
-	onSaved: () => Promise<void>
-}) {
-	const id = useId()
-	const [slug, setSlug] = useState('')
-	const [title, setTitle] = useState('')
-	const [description, setDescription] = useState('')
-	const [body, setBody] = useState('')
-	const normalized = normalizeSkillSlug(slug)
-	const valid =
-		isValidSkillSlug(normalized) &&
-		title.trim().length > 0 &&
-		description.trim().length > 0 &&
-		body.trim().length > 0
-
-	const save = useMutation({
-		mutationFn: () =>
-			saveAgentSkillRequest({
-				orgId,
-				agentId,
-				slug: normalized,
-				body: {
-					title: title.trim(),
-					description: description.trim(),
-					body: body.trim(),
-				},
-			}),
-		onSuccess: async ({ skill }) => {
-			toast.success(`Saved /${skill.slug}`)
-			await onSaved()
-		},
-		onError: (error) => toast.error(error.message),
-	})
-
-	return (
-		<Card size="sm">
-			<CardHeader>
-				<CardTitle className="text-sm">New skill</CardTitle>
-			</CardHeader>
-			<CardContent>
-				<FieldGroup>
-					<Field>
-						<FieldLabel htmlFor={`${id}-slug`}>Slash command slug</FieldLabel>
-						<Input
-							id={`${id}-slug`}
-							value={slug}
-							placeholder="weekly-status"
-							onChange={(e) => setSlug(e.target.value)}
-						/>
-						<FieldDescription>
-							Invoked as <span className="font-mono">/{normalized || 'slug'}</span> in chat.
-						</FieldDescription>
-					</Field>
-					<Field>
-						<FieldLabel htmlFor={`${id}-title`}>Title</FieldLabel>
-						<Input
-							id={`${id}-title`}
-							value={title}
-							placeholder="Weekly Status"
-							onChange={(e) => setTitle(e.target.value)}
-						/>
-					</Field>
-					<Field>
-						<FieldLabel htmlFor={`${id}-desc`}>Description</FieldLabel>
-						<Input
-							id={`${id}-desc`}
-							value={description}
-							placeholder="Draft a concise weekly status update."
-							onChange={(e) => setDescription(e.target.value)}
-						/>
-					</Field>
-					<Field>
-						<FieldLabel htmlFor={`${id}-body`}>Markdown instructions</FieldLabel>
-						<Textarea
-							id={`${id}-body`}
-							rows={6}
-							value={body}
-							placeholder="1. Summarize shipped work&#10;2. List blockers&#10;3. List next priorities"
-							onChange={(e) => setBody(e.target.value)}
-						/>
-					</Field>
-					<Field orientation="horizontal">
-						<Button
-							type="button"
-							size="sm"
-							disabled={!valid || save.isPending}
-							onClick={() => save.mutate()}
-						>
-							{save.isPending && <Spinner />}
-							Save skill
-						</Button>
-						<Button type="button" size="sm" variant="ghost" onClick={onCancel}>
-							Cancel
-						</Button>
-					</Field>
-				</FieldGroup>
-			</CardContent>
-		</Card>
-	)
-}
