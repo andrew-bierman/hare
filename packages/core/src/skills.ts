@@ -160,12 +160,19 @@ export const saveAgentSkillOp = defineOperation({
 	run: async (ctx, input) => {
 		const orgId = ctx.org?.id
 		if (!orgId) throw new OperationError('FORBIDDEN', 'Organization required.')
+		const normalized = normalizeSkillSlug(input.slug)
+		if (!isValidSkillSlug(normalized)) {
+			throw new OperationError(
+				'BAD_REQUEST',
+				`Invalid skill slug "${input.slug}". Use lowercase letters, numbers, and hyphens starting with a letter (1–${SKILL_LIMITS.maxSlugChars} chars).`,
+			)
+		}
 		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
 		try {
 			const result = await saveAgentSkill(ctx.db, {
 				organizationId: orgId,
 				agentId: input.agentId,
-				slug: input.slug,
+				slug: normalized,
 				title: input.title,
 				description: input.description,
 				body: input.body,
@@ -198,11 +205,11 @@ export const archiveAgentSkillOp = defineOperation({
 	run: async (ctx, input) => {
 		const orgId = ctx.org?.id
 		if (!orgId) throw new OperationError('FORBIDDEN', 'Organization required.')
-		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
 		const normalized = normalizeSkillSlug(input.slug)
 		if (!isValidSkillSlug(normalized)) {
 			throw new OperationError('BAD_REQUEST', `Invalid skill slug "${input.slug}".`)
 		}
+		await requireAgentInOrg({ db: ctx.db, agentId: input.agentId, organizationId: orgId })
 		const { archived } = await archiveAgentSkill(ctx.db, {
 			agentId: input.agentId,
 			slug: normalized,

@@ -291,4 +291,67 @@ describe('data/push', () => {
 			warnSpy.mockRestore()
 		}
 	})
+
+	it('coalesces multiple 404/410 expired subscriptions into a single D1 delete', async () => {
+		const deleteWhereMock = vi.fn(() => Promise.resolve())
+		const rows = [
+			{
+				id: 'sub-gone-1',
+				endpoint: 'https://push.example/gone1',
+				p256dh: 'p1',
+				auth: 'a1',
+				preview: false,
+			},
+			{
+				id: 'sub-gone-2',
+				endpoint: 'https://push.example/gone2',
+				p256dh: 'p2',
+				auth: 'a2',
+				preview: false,
+			},
+			{
+				id: 'sub-gone-3',
+				endpoint: 'https://push.example/gone3',
+				p256dh: 'p3',
+				auth: 'a3',
+				preview: false,
+			},
+		]
+		const fakeDb = {
+			select: () => ({
+				from: () => ({
+					where: () => Promise.resolve(rows),
+				}),
+			}),
+			delete: () => ({
+				where: deleteWhereMock,
+			}),
+		} as unknown as Db
+
+		const encryptSpy = vi.spyOn(kit, 'encryptPushPayload').mockResolvedValue({
+			body: new Uint8Array([1, 2, 3]),
+			headers: { 'Content-Encoding': 'aes128gcm' },
+		})
+		const jwtSpy = vi.spyOn(kit, 'signVapidJwt').mockResolvedValue('jwt-token')
+		const fetchMock: PushFetch = vi.fn((input) =>
+			Promise.resolve(new Response(null, { status: String(input).endsWith('gone1') ? 404 : 410 })),
+		)
+
+		try {
+			const result = await deliverPushNotification({
+				db: fakeDb,
+				userId: 'user-1',
+				title: 'Done',
+				vapidPublicKey: 'pub-key',
+				vapidPrivateKey: 'priv-key',
+				vapidSubject: 'mailto:ops@hare.test',
+				fetch: fetchMock,
+			})
+			expect(result).toEqual({ delivered: 0, pruned: 3 })
+			expect(deleteWhereMock).toHaveBeenCalledTimes(1)
+		} finally {
+			encryptSpy.mockRestore()
+			jwtSpy.mockRestore()
+		}
+	})
 })
