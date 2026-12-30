@@ -177,12 +177,15 @@ export function workflowProblems(workflow: { steps: WorkflowStep[] }): WorkflowP
 
 	const problems: WorkflowProblem[] = []
 	const indexOf = new Map<string, number>()
+	const needsOf = new Map<string, string[]>()
 	for (const [index, step] of steps.entries()) {
 		if (indexOf.has(step.id))
 			problems.push({ path: ['steps', index, 'id'], message: `Duplicate step id "${step.id}"` })
-		else indexOf.set(step.id, index)
+		else {
+			indexOf.set(step.id, index)
+			needsOf.set(step.id, step.needs)
+		}
 	}
-	const needsOf = new Map([...indexOf].map(([id, index]) => [id, steps[index].needs]))
 
 	for (const [index, step] of steps.entries()) {
 		const seen = new Set<string>()
@@ -197,10 +200,15 @@ export function workflowProblems(workflow: { steps: WorkflowStep[] }): WorkflowP
 	problems.push(...cycleProblems(steps, indexOf))
 
 	for (const [index, step] of steps.entries()) {
-		const upstream = upstreamSteps(needsOf.get(step.id) ?? [], needsOf)
+		const text = step.type === 'sleep' ? null : step.type === 'agent' ? step.prompt : step.message
+		const hasTemplates = text !== null && text.includes('{{')
+		if (!step.when && !hasTemplates) continue
+
+		let upstream: Set<string> | undefined
 		const referenceProblem = (id: string): string | null => {
 			if (id === step.id) return 'A step cannot use its own result'
 			if (!indexOf.has(id)) return `No step has the id "${id}"`
+			upstream ??= upstreamSteps(needsOf.get(step.id) ?? [], needsOf)
 			if (!upstream.has(id))
 				return `"${id}" may not have run yet: add it to this step's needs, directly or through another step`
 			return null
@@ -216,9 +224,8 @@ export function workflowProblems(workflow: { steps: WorkflowStep[] }): WorkflowP
 				})
 		}
 
-		if (step.type === 'sleep') continue
+		if (!hasTemplates || text === null) continue
 		const field = step.type === 'agent' ? 'prompt' : 'message'
-		const text = step.type === 'agent' ? step.prompt : step.message
 		// The first bad reference per text is enough, and bounds the issues a hostile text can produce.
 		for (const ref of workflowTemplateRefs(text)) {
 			let message: string | null = null

@@ -45,9 +45,12 @@ export interface CloudflareGatewayUrl {
 export function parseCloudflareGatewayUrl(
 	baseUrl: string | null | undefined,
 ): CloudflareGatewayUrl | null {
+	const trimmed = baseUrl?.trim()
+	// Fast-path: avoid throwing `new URL('')` or parsing non-gateway URLs on every BYOK check.
+	if (!trimmed || !trimmed.includes(GATEWAY_HOST)) return null
 	let url: URL
 	try {
-		url = new URL(baseUrl?.trim() ?? '')
+		url = new URL(trimmed)
 	} catch {
 		return null
 	}

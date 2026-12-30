@@ -50,7 +50,8 @@ export function effectiveCompaction(session: AgentDefinition['session']): Effect
 	}
 }
 
-const tokens = (n: number) => `${n.toLocaleString('en-US')} tokens`
+const US_INTEGER_FORMAT = new Intl.NumberFormat('en-US')
+const tokens = (n: number) => `${US_INTEGER_FORMAT.format(n)} tokens`
 
 /** The sentence the settings screens show for the compaction an agent actually runs (L1). */
 export function compactionSummary(effective: EffectiveCompaction): string {

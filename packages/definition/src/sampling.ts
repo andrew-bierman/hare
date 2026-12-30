@@ -30,7 +30,7 @@ export type ByokProvider = 'anthropic' | 'openai' | 'google' | 'minimax' | (stri
 
 /** The provider a model id takes a BYOK key for, or null for Workers AI / unprefixed models. */
 export function byokProviderOf(modelId: string): ByokProvider | null {
-	if (modelProviderOf(modelId) === 'workers-ai') return null
+	if (modelId.startsWith('@cf/') || modelId.startsWith('@hf/')) return null
 	const slash = modelId.indexOf('/')
 	if (slash <= 0) return null
 	const author = modelId.slice(0, slash).toLowerCase()
@@ -81,11 +81,10 @@ export type ByokApiStyle = 'anthropic' | 'openai' | 'google' | 'openai-compatibl
  */
 export function byokApiStyle(options: { provider: string; baseUrl?: string | null }): ByokApiStyle {
 	const { provider } = options
-	if (parseCloudflareGatewayUrl(options.baseUrl)?.unified) return 'openai-compatible'
-	if (provider === 'anthropic' || provider === 'openai' || provider === 'google') return provider
-	if (provider === 'minimax') return 'openai-compatible'
 	const baseUrl = options.baseUrl?.trim()
-	if (!baseUrl) return 'openai-compatible'
+	if (baseUrl && parseCloudflareGatewayUrl(baseUrl)?.unified) return 'openai-compatible'
+	if (provider === 'anthropic' || provider === 'openai' || provider === 'google') return provider
+	if (provider === 'minimax' || !baseUrl) return 'openai-compatible'
 	let url: URL
 	try {
 		url = new URL(baseUrl)
