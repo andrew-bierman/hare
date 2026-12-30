@@ -1,3 +1,4 @@
+import Foundation
 import HareKit
 import HareUI
 import SwiftUI
@@ -21,6 +22,26 @@ extension UIMessage {
 				partID = "\(id)-part-\(index)-\(part.kindKey)"
 			}
 			return IdentifiedPart(id: partID, part: part)
+		}
+	}
+
+	fileprivate static func isGroupableSourceURL(_ rawURL: String?) -> Bool {
+		guard let trimmed = rawURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+			let url = URL(string: trimmed),
+			let scheme = url.scheme?.lowercased(),
+			scheme == "http" || scheme == "https",
+			url.host != nil
+		else {
+			return false
+		}
+		return true
+	}
+
+	/// Valid source parts eligible for grouped `HareAISourcesDisclosure` rendering.
+	var validSourceParts: [UIPart] {
+		uiParts.filter { part in
+			guard case .source(let rawURL, _) = part else { return false }
+			return Self.isGroupableSourceURL(rawURL)
 		}
 	}
 
@@ -333,15 +354,27 @@ struct MessageRow: View, Equatable {
 					Text(message.text)
 				}
 			} else {
+				let groupedSources = message.validSourceParts
+				let groupsSources = groupedSources.count >= 2
 				ForEach(message.displayItems) { item in
 					switch item {
 					case .part(let partItem):
-						PartView(part: partItem.part)
-							.equatable()
+						if groupsSources, case .source(let rawURL, _) = partItem.part,
+							UIMessage.isGroupableSourceURL(rawURL)
+						{
+							EmptyView()
+						} else {
+							PartView(part: partItem.part)
+								.equatable()
+						}
 					case .activity(let group):
 						ActivityGroupRow(group: group)
 							.equatable()
 					}
+				}
+				if groupsSources {
+					HareAISourcesDisclosure(parts: groupedSources)
+						.equatable()
 				}
 			}
 
