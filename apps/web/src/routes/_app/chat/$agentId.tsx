@@ -2,10 +2,13 @@ import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { useQuery } from '@tanstack/react-query'
 import { ClientOnly, createFileRoute, type ErrorComponentProps, Link } from '@tanstack/react-router'
 import { PauseIcon, PlayIcon, SlidersHorizontalIcon, TriangleAlertIcon } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 const loadAgentConfigurePane = () =>
 	import('@/components/agent-configure-pane').then((m) => ({ default: m.AgentConfigurePane }))
 const AgentConfigurePane = lazy(loadAgentConfigurePane)
+const preloadConfigurePane = () => {
+	void loadAgentConfigurePane()
+}
 import { Persona, type PersonaState } from '@/components/ai-elements/persona'
 import { AgentInspector } from '@/components/agent-inspector'
 import { Chat } from '@/components/chat'
@@ -28,7 +31,7 @@ import { useVoiceCall, VoiceCall } from '@/components/voice-call'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSetAgentPaused } from '@/lib/agent-pause'
 import { agentsQuery } from '@/lib/agent-queries'
-import { useAgentsLive } from '@/lib/db'
+import { useAgentsLive } from '@/lib/db/hooks'
 import { isStaleDeployError } from '@/lib/app-version'
 import { HareAgentProvider, useConnectionStatus } from '@/lib/hare-chat'
 import { isCallLive, voiceStatusToPersonaState } from '@/lib/voice-call'
@@ -71,6 +74,7 @@ function AgentChatPage() {
 	const { agentId } = Route.useParams()
 	const search = Route.useSearch()
 	const { session } = Route.useRouteContext()
+	const orgId = session.session.activeOrganizationId ?? ''
 	const { name, timezone, checking, paused, canManage } = useAgentInfo()
 	const isMobile = useIsMobile()
 	// A just-created agent (?setup=1) shows configure and chat together for that visit. Every other
@@ -120,37 +124,40 @@ function AgentChatPage() {
 	useEffect(() => {
 		if (onCall) setMobileTab('chat')
 	}, [onCall])
+	const handleMobileTabChange = useCallback((value: string) => {
+		setMobileTab(value as 'chat' | 'configure')
+	}, [])
 	const loading = <Spinner className="m-auto" />
-	const configurePane = (
-		<Suspense fallback={<div className="flex flex-1 p-6">{loading}</div>}>
-			<AgentConfigurePane
-				agentId={agentId}
-				userId={session.user.id}
-				showSetup={settingUp}
-				showHeader={settingUp}
-				onSetupComplete={handleSetupComplete}
-			/>
-		</Suspense>
+	const configurePane = useMemo(
+		() => (
+			<Suspense
+				fallback={
+					<div className="flex flex-1 p-6">
+						<Spinner className="m-auto" />
+					</div>
+				}
+			>
+				<AgentConfigurePane
+					agentId={agentId}
+					userId={session.user.id}
+					showSetup={settingUp}
+					showHeader={settingUp}
+					onSetupComplete={handleSetupComplete}
+				/>
+			</Suspense>
+		),
+		[agentId, session.user.id, settingUp, handleSetupComplete],
 	)
-	const chatPane = (
-		<div ref={chatContainerRef} className="flex h-full min-h-0 flex-col">
-			<Chat
-				orgId={session.session.activeOrganizationId ?? ''}
-				agentName={name}
-				agentTimezone={timezone}
-				userId={session.user.id}
-			/>
-		</div>
+	const chatPane = useMemo(
+		() => (
+			<div ref={chatContainerRef} className="flex h-full min-h-0 flex-col">
+				<Chat orgId={orgId} agentName={name} agentTimezone={timezone} userId={session.user.id} />
+			</div>
+		),
+		[orgId, name, timezone, session.user.id],
 	)
 	if (paused)
-		return (
-			<PausedAgent
-				orgId={session.session.activeOrganizationId ?? ''}
-				agentId={agentId}
-				name={name}
-				canManage={canManage}
-			/>
-		)
+		return <PausedAgent orgId={orgId} agentId={agentId} name={name} canManage={canManage} />
 	if (checking)
 		return (
 			<SiteHeader title={name} leading={<Persona state="thinking" className="size-6 shrink-0" />}>
@@ -185,26 +192,20 @@ function AgentChatPage() {
 					}
 				>
 					<SiteHeader
-						title={
-							<AgentTitleMenu
-								orgId={session.session.activeOrganizationId ?? ''}
-								agentId={agentId}
-								agentName={name}
-							/>
-						}
+						title={<AgentTitleMenu orgId={orgId} agentId={agentId} agentName={name} />}
 						leading={<AgentHeaderPersona agentId={agentId} />}
 					>
 						<ConnectionBadge />
 						<VoiceCall agentId={agentId} userId={session.user.id} agentName={name} />
 						<AgentInspector
-							orgId={session.session.activeOrganizationId ?? ''}
+							orgId={orgId}
 							agentId={agentId}
 							userId={session.user.id}
 							agentName={name}
 							open={inspectorOpen}
 							onOpenChange={setInspectorOpen}
 							triggerRef={inspectorRef}
-							onPrepare={() => void loadAgentConfigurePane()}
+							onPrepare={preloadConfigurePane}
 							setup={settingUp ? undefined : configurePane}
 						/>
 					</SiteHeader>
@@ -213,7 +214,7 @@ function AgentChatPage() {
 					) : isMobile ? (
 						<Tabs
 							value={mobileTab}
-							onValueChange={(value) => setMobileTab(value as 'chat' | 'configure')}
+							onValueChange={handleMobileTabChange}
 							className="flex min-h-0 flex-1 flex-col gap-0"
 						>
 							<div className="shrink-0 border-b px-4 py-2">
@@ -254,7 +255,7 @@ function AgentChatPage() {
 	)
 }
 
-function AgentHeaderPersona({ agentId }: { agentId: string }) {
+const AgentHeaderPersona = memo(function AgentHeaderPersona({ agentId }: { agentId: string }) {
 	const connection = useConnectionStatus()
 	const { state: callState, voice } = useVoiceCall()
 	const isThisCall = isCallLive(callState.phase) && callState.target?.agentId === agentId
@@ -279,9 +280,14 @@ function AgentHeaderPersona({ agentId }: { agentId: string }) {
 	})()
 
 	return <Persona state={personaState} className="size-6 shrink-0" />
-}
+})
 
-function PausedAgent(props: { orgId: string; agentId: string; name: string; canManage: boolean }) {
+const PausedAgent = memo(function PausedAgent(props: {
+	orgId: string
+	agentId: string
+	name: string
+	canManage: boolean
+}) {
 	const { orgId, agentId, name, canManage } = props
 	const setPaused = useSetAgentPaused({ orgId, agentId })
 	return (
@@ -317,7 +323,7 @@ function PausedAgent(props: { orgId: string; agentId: string; name: string; canM
 			</Empty>
 		</>
 	)
-}
+})
 
 function ChatError({ error, reset }: ErrorComponentProps) {
 	const { name } = useAgentInfo()

@@ -19,6 +19,7 @@ import type { UIMessage } from 'ai'
 import {
 	createContext,
 	use,
+	useCallback,
 	useEffect,
 	useMemo,
 	useRef,
@@ -205,6 +206,9 @@ function HareAgentTokenProvider({
 		refetchInterval: false,
 		networkMode: 'online',
 	})
+	const handleClose = useCallback(() => {
+		void queryClient.invalidateQueries({ queryKey: ['connect-token', agentId] })
+	}, [queryClient, agentId])
 	if (tokenQuery.error && !tokenQuery.data) throw tokenQuery.error
 	if (!tokenQuery.data) return fallback
 	return (
@@ -212,7 +216,7 @@ function HareAgentTokenProvider({
 			agentId={agentId}
 			userId={userId}
 			token={tokenQuery.data}
-			onClose={() => void queryClient.invalidateQueries({ queryKey: ['connect-token', agentId] })}
+			onClose={handleClose}
 		>
 			{children}
 		</HareAgentSocketProvider>
@@ -268,17 +272,30 @@ function HareAgentSocketProvider({
 		onMcpUpdate: ({ servers }) =>
 			queryClient.setQueryData<McpServerStatus[]>(
 				['hare-chat', agentId, 'getMcpStatus'],
-				(statuses) =>
-					statuses?.map((status) => {
+				(statuses) => {
+					if (!statuses) return statuses
+					let changed = false
+					const next = statuses.map((status) => {
 						const server = servers[status.name]
 						if (!server || status.state === 'rejected') return status
+						const nextAuthUrl = server.state === 'authenticating' ? httpsUrl(server.auth_url) : null
+						if (
+							status.state === server.state &&
+							status.authUrl === nextAuthUrl &&
+							status.error === server.error
+						) {
+							return status
+						}
+						changed = true
 						return {
 							...status,
 							state: server.state,
-							authUrl: server.state === 'authenticating' ? httpsUrl(server.auth_url) : null,
+							authUrl: nextAuthUrl,
 							error: server.error,
 						}
-					}),
+					})
+					return changed ? next : statuses
+				},
 			),
 	}) as unknown as HareAgent
 	useEffect(() => {
@@ -319,7 +336,16 @@ function subscribeOnline(onChange: () => void) {
 	}
 }
 
+function getOnlineSnapshot() {
+	return navigator.onLine
+}
+
+function getServerOnlineSnapshot() {
+	return true
+}
+
 const EMPTY_ASYNC_RUNS: AsyncToolRunInfo[] = []
+const returnEmptyAsyncRuns = () => EMPTY_ASYNC_RUNS
 
 /**
  * Parses a `hare_async_tool_event` WebSocket broadcast frame into an `AsyncToolRunInfo`,
@@ -362,7 +388,7 @@ export function parseAsyncToolEventFrame(data: unknown): AsyncToolRunInfo | null
 export function useAsyncToolRuns() {
 	const { agent, agentId, identified } = useHareAgent()
 	const queryClient = useQueryClient()
-	const queryKey = ['hare-chat', agentId, 'listAsyncTools', 50] as const
+	const queryKey = useMemo(() => ['hare-chat', agentId, 'listAsyncTools', 50] as const, [agentId])
 	const { data: runs = EMPTY_ASYNC_RUNS } = useQuery({
 		queryKey,
 		queryFn: () => agent.stub.listAsyncTools(50),
@@ -373,7 +399,7 @@ export function useAsyncToolRuns() {
 		const handleMessage = (event: MessageEvent) => {
 			const next = parseAsyncToolEventFrame(event.data)
 			if (!next) return
-			queryClient.setQueryData<AsyncToolRunInfo[]>(queryKey, (prev = []) => {
+			queryClient.setQueryData<AsyncToolRunInfo[]>(queryKey, (prev = EMPTY_ASYNC_RUNS) => {
 				const idx = prev.findIndex((r) => r.handleId === next.handleId)
 				if (idx === -1) return [next, ...prev]
 				const current = prev[idx]
@@ -394,10 +420,10 @@ export function useAsyncToolRuns() {
 		}
 		agent.addEventListener('message', handleMessage)
 		return () => agent.removeEventListener('message', handleMessage)
-	}, [agent, agentId, queryClient])
+	}, [agent, queryClient, queryKey])
 
 	const getAsyncRunsForToolCall = useMemo(() => {
-		if (runs.length === 0) return () => EMPTY_ASYNC_RUNS
+		if (runs.length === 0) return returnEmptyAsyncRuns
 		const byToolCall = new Map<string, AsyncToolRunInfo[]>()
 		for (const run of runs) {
 			const list = byToolCall.get(run.toolCallId)
@@ -418,11 +444,7 @@ export function useAsyncToolRuns() {
 /** Whether the socket is up, coming up, coming back, or the device is offline. */
 export function useConnectionStatus() {
 	const { identified } = useHareAgent()
-	const online = useSyncExternalStore(
-		subscribeOnline,
-		() => navigator.onLine,
-		() => true,
-	)
+	const online = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, getServerOnlineSnapshot)
 	const [connectedBefore, setConnectedBefore] = useState(false)
 	if (identified && !connectedBefore) setConnectedBefore(true)
 	return connectionStatus({ online, identified, connectedBefore })

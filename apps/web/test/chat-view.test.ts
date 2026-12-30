@@ -1,6 +1,7 @@
 import type { UIMessage } from 'ai'
 import { describe, expect, it, vi } from 'vitest'
 import {
+	attachmentDisplayKind,
 	awaitingOutput,
 	chatBusy,
 	chatErrorKind,
@@ -343,5 +344,39 @@ describe('context tokens and activity grouping', () => {
 		expect(blocks[1]?.kind).toBe('part')
 		expect(blocks[2]?.kind).toBe('part')
 		expect(blocks[3]?.kind).toBe('part')
+	})
+
+	it('groups interleaved file and activity blocks and handles empty tool parts', () => {
+		const emptyTool = {
+			type: 'tool-ping',
+			toolCallId: 't0',
+			state: 'input-streaming',
+		} as UIMessage['parts'][number]
+		const message = msg('a2', 'assistant', [
+			{ type: 'file', mediaType: 'image/png', url: 'https://example.com/a.png' },
+			{ type: 'file', mediaType: 'application/pdf', url: 'https://example.com/b.pdf' },
+			emptyTool,
+			{ type: 'text', text: 'Done' },
+		])
+		expect(estimateContextTokens([msg('a3', 'assistant', [emptyTool])])).toBe(0)
+		const blocks = groupMessageParts(message)
+		expect(blocks.map((b) => b.kind)).toEqual(['files', 'activity', 'part'])
+		if (blocks[0]?.kind === 'files') {
+			expect(blocks[0].id).toBe('a2-files-0')
+			expect(blocks[0].entries).toHaveLength(2)
+		}
+		if (blocks[1]?.kind === 'activity') {
+			expect(blocks[1].id).toBe('a2-activity-2')
+		}
+	})
+
+	it('classifies attachment display kinds across media types and filename extensions', () => {
+		expect(attachmentDisplayKind('image/png; charset=utf-8')).toBe('image')
+		expect(attachmentDisplayKind('audio/mpeg')).toBe('audio')
+		expect(attachmentDisplayKind(undefined, 'REPORT.PDF')).toBe('pdf')
+		expect(attachmentDisplayKind('text/csv')).toBe('spreadsheet')
+		expect(attachmentDisplayKind('application/octet-stream', 'App.TSX')).toBe('code')
+		expect(attachmentDisplayKind('text/plain')).toBe('document')
+		expect(attachmentDisplayKind('application/octet-stream')).toBe('file')
 	})
 })

@@ -251,7 +251,11 @@ export function chatErrorText(message: string | undefined): string {
 	return 'Something went wrong on our side. Try again in a moment.'
 }
 
-const CODE_RUN_STATUSES = ['paused', 'rejected', 'error', 'completed'] as const
+type CodeRunStatus = 'paused' | 'rejected' | 'error' | 'completed'
+
+function isCodeRunStatus(value: unknown): value is CodeRunStatus {
+	return value === 'paused' || value === 'rejected' || value === 'error' || value === 'completed'
+}
 
 /** The status in a code run's output (`tools.codeExecution`), or null when the part is not a finished code run. */
 export function codeRun(part: UIMessage['parts'][number]) {
@@ -259,8 +263,8 @@ export function codeRun(part: UIMessage['parts'][number]) {
 	const name = part.type === 'dynamic-tool' ? part.toolName : part.type.slice('tool-'.length)
 	if (name !== CODE_EXECUTION_TOOL_NAME) return null
 	const output = part.output as { status?: unknown; executionId?: unknown } | null | undefined
-	const status = CODE_RUN_STATUSES.find((known) => known === output?.status)
-	if (!status || typeof output?.executionId !== 'string') return null
+	const status = output?.status
+	if (!isCodeRunStatus(status) || typeof output?.executionId !== 'string') return null
 	return { status, executionId: output.executionId }
 }
 
@@ -298,6 +302,7 @@ function partChars(part: UIMessage['parts'][number]): number {
 	if (part.type === 'text' || part.type === 'reasoning') return part.text.length
 	if (part.type === 'file') return 1_024
 	if (!isToolUIPart(part)) return 0
+	if (part.input === undefined && part.output === undefined && !part.errorText) return 0
 	const cached = partCharsCache.get(part)
 	if (
 		cached &&
@@ -373,9 +378,9 @@ export function attachmentDisplayKind(
 	const rawType = mediaType ?? ''
 	const semi = rawType.indexOf(';')
 	const type = (semi === -1 ? rawType : rawType.slice(0, semi)).trim().toLowerCase()
-	const lowerName = (filename ?? '').toLowerCase()
 	if (type.startsWith('image/')) return 'image'
 	if (type.startsWith('audio/')) return 'audio'
+	const lowerName = filename ? filename.toLowerCase() : ''
 	if (type === 'application/pdf' || lowerName.endsWith('.pdf')) return 'pdf'
 	if (
 		type === 'text/csv' ||
@@ -385,7 +390,7 @@ export function attachmentDisplayKind(
 	) {
 		return 'spreadsheet'
 	}
-	if (CODE_MEDIA_TYPES.has(type) || CODE_FILENAME_RE.test(lowerName)) {
+	if (CODE_MEDIA_TYPES.has(type) || (lowerName.length > 0 && CODE_FILENAME_RE.test(lowerName))) {
 		return 'code'
 	}
 	if (type.startsWith('text/') || lowerName.endsWith('.md') || lowerName.endsWith('.txt')) {
@@ -410,41 +415,45 @@ export type MessageDisplayBlock =
  */
 export function groupMessageParts(message: UIMessage): MessageDisplayBlock[] {
 	const blocks: MessageDisplayBlock[] = []
-	let activity: MessagePartEntry[] = []
-	let files: MessagePartEntry[] = []
+	let activity: MessagePartEntry[] | null = null
+	let files: MessagePartEntry[] | null = null
 
 	const flushActivity = () => {
-		if (activity.length === 0) return
+		if (!activity) return
 		blocks.push({
 			kind: 'activity',
 			id: `${message.id}-activity-${activity[0]?.index ?? 0}`,
 			entries: activity,
 		})
-		activity = []
+		activity = null
 	}
 
 	const flushFiles = () => {
-		if (files.length === 0) return
+		if (!files) return
 		blocks.push({
 			kind: 'files',
 			id: `${message.id}-files-${files[0]?.index ?? 0}`,
 			entries: files,
 		})
-		files = []
+		files = null
 	}
 
-	message.parts.forEach((part, index) => {
+	const parts = message.parts
+	for (let index = 0; index < parts.length; index += 1) {
+		const part = parts[index]
 		if (
+			!part ||
 			part.type === 'step-start' ||
 			part.type === 'source-url' ||
 			part.type === 'source-document'
 		) {
-			return
+			continue
 		}
 		if (part.type === 'file') {
 			flushActivity()
-			files.push({ part, index })
-			return
+			if (files === null) files = [{ part, index }]
+			else files.push({ part, index })
+			continue
 		}
 		const isCollapsible =
 			part.type === 'reasoning' ||
@@ -452,13 +461,14 @@ export function groupMessageParts(message: UIMessage): MessageDisplayBlock[] {
 			(isToolUIPart(part) && !part.approval && codeRun(part)?.status !== 'paused')
 		if (isCollapsible) {
 			flushFiles()
-			activity.push({ part, index })
+			if (activity === null) activity = [{ part, index }]
+			else activity.push({ part, index })
 		} else {
 			flushActivity()
 			flushFiles()
 			blocks.push({ kind: 'part', entry: { part, index } })
 		}
-	})
+	}
 	flushActivity()
 	flushFiles()
 	return blocks

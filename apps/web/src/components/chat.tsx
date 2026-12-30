@@ -10,7 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useAgentToolEvents } from 'agents/react'
 import type { UIMessage } from 'ai'
 import { SquareIcon, Volume2Icon } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { StickToBottomContext } from 'use-stick-to-bottom'
 import {
 	Conversation,
@@ -57,7 +57,10 @@ import { ChatMessage, ReportMessageActionView } from './chat/chat-message'
 
 export { ReportMessageActionView }
 
-function ChatMessageList({
+const EMPTY_AGENT_TOOL_RUNS: AgentToolRun[] = []
+const EMPTY_QUEUED_MESSAGES: readonly UIMessage[] = []
+
+const ChatMessageList = memo(function ChatMessageList({
 	shown,
 	agentId,
 	agentTimezone,
@@ -70,7 +73,9 @@ function ChatMessageList({
 	charged,
 	onLoadOlder,
 	onRetry,
-	speech,
+	speechSupported,
+	speakingId,
+	onToggleSpeech,
 	onApprovalResponse,
 	getRunsForToolCall,
 	getAsyncRunsForToolCall,
@@ -88,7 +93,9 @@ function ChatMessageList({
 	charged: number | undefined
 	onLoadOlder: () => void
 	onRetry: () => void
-	speech: ReturnType<typeof useReadAloud>
+	speechSupported: boolean
+	speakingId: string | null
+	onToggleSpeech: (id: string, text: string) => void
 	onApprovalResponse: (response: { id: string; approved: boolean }) => void
 	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
 	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
@@ -121,9 +128,9 @@ function ChatMessageList({
 						answeredBy={isSettledLastAssistant ? answeredByLabel : undefined}
 						charged={isSettledLastAssistant ? charged : undefined}
 						onRetry={isSettledLastAssistant ? onRetry : undefined}
-						speechSupported={isAssistant && speech.supported}
-						speaking={isAssistant && speech.speakingId === message.id}
-						onToggleSpeech={isAssistant && speech.supported ? speech.toggle : undefined}
+						speechSupported={isAssistant && speechSupported}
+						speaking={isAssistant && speakingId === message.id}
+						onToggleSpeech={isAssistant && speechSupported ? onToggleSpeech : undefined}
 						onApprovalResponse={onApprovalResponse}
 						getRunsForToolCall={getRunsForToolCall}
 						getAsyncRunsForToolCall={getAsyncRunsForToolCall}
@@ -133,9 +140,9 @@ function ChatMessageList({
 			})}
 		</>
 	)
-}
+})
 
-function ChatConversationArea({
+const ChatConversationArea = memo(function ChatConversationArea({
 	conversation,
 	agentId,
 	agentName,
@@ -158,7 +165,9 @@ function ChatConversationArea({
 	onSendStarter,
 	onLoadOlder,
 	onRetry,
-	speech,
+	speechSupported,
+	speakingId,
+	onToggleSpeech,
 	onApprovalResponse,
 	getRunsForToolCall,
 	getAsyncRunsForToolCall,
@@ -186,7 +195,9 @@ function ChatConversationArea({
 	onSendStarter: (text: string) => void
 	onLoadOlder: () => void
 	onRetry: () => void
-	speech: ReturnType<typeof useReadAloud>
+	speechSupported: boolean
+	speakingId: string | null
+	onToggleSpeech: (id: string, text: string) => void
 	onApprovalResponse: (response: { id: string; approved: boolean }) => void
 	getRunsForToolCall: (toolCallId: string) => AgentToolRun[]
 	getAsyncRunsForToolCall: (toolCallId: string) => AsyncToolRunInfo[]
@@ -217,7 +228,9 @@ function ChatConversationArea({
 					charged={charged}
 					onLoadOlder={onLoadOlder}
 					onRetry={onRetry}
-					speech={speech}
+					speechSupported={speechSupported}
+					speakingId={speakingId}
+					onToggleSpeech={onToggleSpeech}
 					onApprovalResponse={onApprovalResponse}
 					getRunsForToolCall={getRunsForToolCall}
 					getAsyncRunsForToolCall={getAsyncRunsForToolCall}
@@ -240,9 +253,78 @@ function ChatConversationArea({
 			<ConversationScrollButton />
 		</Conversation>
 	)
-}
+})
 
-export function Chat({
+/** Isolates draft text, slash-menu matching, and upload state so typing never re-renders the chat thread. */
+const ChatComposerDock = memo(function ChatComposerDock({
+	orgId,
+	agentId,
+	agentName,
+	userId,
+	connected,
+	busy,
+	sendMessage,
+	stop,
+	contextWindow,
+	estimatedTokens,
+	activeModelLabel,
+	charged,
+	compactAfterTokens,
+}: {
+	orgId: string
+	agentId: string
+	agentName: string
+	userId: string
+	connected: boolean
+	busy: boolean
+	sendMessage: ReturnType<typeof useAgentChat>['sendMessage']
+	stop: () => void
+	contextWindow: number | null
+	estimatedTokens: number
+	activeModelLabel: string
+	charged: number | undefined
+	compactAfterTokens: number | null
+}) {
+	const { input, setInput, clearInput } = useChatDraft(userId, agentId)
+	const slash = useChatSlashMenu({ orgId, agentId, busy, input, setInput })
+	const [isUploading, setIsUploading] = useState(false)
+	return (
+		<>
+			<ChatSlashMenu
+				matches={slash.slashMatches}
+				activeIndex={slash.activeSlashIndex}
+				onActiveIndexChange={slash.setSlashIndex}
+				onSelect={slash.applySlashSkill}
+			/>
+			<ChatComposer
+				orgId={orgId}
+				agentId={agentId}
+				agentName={agentName}
+				input={input}
+				setInput={setInput}
+				clearInput={clearInput}
+				connected={connected}
+				busy={busy}
+				isUploading={isUploading}
+				setIsUploading={setIsUploading}
+				sendMessage={sendMessage}
+				stop={stop}
+				slashMatches={slash.slashMatches}
+				activeSlashIndex={slash.activeSlashIndex}
+				setSlashIndex={slash.setSlashIndex}
+				setSlashDismissedInput={slash.setSlashDismissedInput}
+				applySlashSkill={slash.applySlashSkill}
+				contextWindow={contextWindow}
+				estimatedTokens={estimatedTokens}
+				activeModelLabel={activeModelLabel}
+				charged={charged}
+				compactAfterTokens={compactAfterTokens}
+			/>
+		</>
+	)
+})
+
+export const Chat = memo(function Chat({
 	orgId,
 	agentName,
 	agentTimezone,
@@ -310,14 +392,13 @@ export function Chat({
 	// and draft keystrokes.
 	const { runsById, runsByToolCallId } = useAgentToolEvents({ agent })
 	const getRunsForToolCall = useCallback(
-		(toolCallId: string) => runsByToolCallId[toolCallId] ?? [],
+		(toolCallId: string) => runsByToolCallId[toolCallId] ?? EMPTY_AGENT_TOOL_RUNS,
 		[runsByToolCallId],
 	)
 	const { getAsyncRunsForToolCall, cancelAsyncTool } = useAsyncToolRuns()
 	const settings = useHareSettings()
 	const models = settings?.models
 	const modelsById = useMemo(() => new Map((models ?? []).map((m) => [m.id, m])), [models])
-	const { input, setInput, clearInput } = useChatDraft(userId, agentId)
 	const conversation = useRef<StickToBottomContext>(null)
 	const { recent, shown, times, isFetchingHistory, atStart, loadOlder } = useChatThreadHistory({
 		userId,
@@ -343,22 +424,38 @@ export function Chat({
 	})
 	const answeredBy = turns?.[0]?.answeredBy
 	const charged = turns?.[0]?.costMicroUsd
-	const modelLabel = (id: string) => modelsById.get(id)?.label ?? id
+	const answeredByLabel = answeredBy ? (modelsById.get(answeredBy)?.label ?? answeredBy) : undefined
 	const activeModelId = answeredBy ?? settings?.agent?.model
+	const activeModelLabel = activeModelId
+		? (modelsById.get(activeModelId)?.label ?? activeModelId)
+		: ''
 	const contextWindow = activeModelId
 		? (modelsById.get(activeModelId)?.contextWindow ?? null)
 		: null
 	const estimatedTokens = useMemo(() => estimateContextTokens(recent), [recent])
 	const queuedMessages = useMemo(
-		() => (queued.size === 0 ? [] : shown.filter((m) => queued.has(m.id))),
+		() => (queued.size === 0 ? EMPTY_QUEUED_MESSAGES : shown.filter((m) => queued.has(m.id))),
 		[shown, queued],
 	)
 	const cancelQueued = useCancelQueuedMessage(agent)
+	const onCancelQueued = useCallback(
+		(id: string) => {
+			void cancelQueued.cancel(id)
+		},
+		[cancelQueued.cancel],
+	)
+	const onSendStarter = useCallback(
+		(text: string) => {
+			void sendMessage({ text })
+		},
+		[sendMessage],
+	)
 	const retry = useCallback(() => void regenerate(), [regenerate])
 	const loadOlderCallback = useCallback(() => void loadOlder(), [loadOlder])
-	const stop = () => void agent.stub.stopReply()
+	const stop = useCallback(() => {
+		void agent.stub.stopReply()
+	}, [agent])
 
-	const slash = useChatSlashMenu({ orgId, agentId, busy, input, setInput })
 	const speech = useReadAloud()
 	const announcement = useChatAnnouncements({
 		agentName,
@@ -366,7 +463,6 @@ export function Chat({
 		last,
 		visibleErrorText: errorVisibility.showError ? errorText : undefined,
 	})
-	const [isUploading, setIsUploading] = useState(false)
 	const isDraggingFiles = useFileDragOverlay()
 	const showEmpty =
 		shown.length === 0 && connected && status === 'ready' && !busy && !errorVisibility.showError
@@ -390,7 +486,7 @@ export function Chat({
 				isRecovering={isRecovering}
 				queued={queued}
 				times={times}
-				answeredByLabel={answeredBy ? modelLabel(answeredBy) : undefined}
+				answeredByLabel={answeredByLabel}
 				charged={charged}
 				isFetchingHistory={isFetchingHistory}
 				atStart={atStart}
@@ -398,10 +494,12 @@ export function Chat({
 				error={error}
 				showError={errorVisibility.showError}
 				errorText={errorText}
-				onSendStarter={(text) => void sendMessage({ text })}
+				onSendStarter={onSendStarter}
 				onLoadOlder={loadOlderCallback}
 				onRetry={retry}
-				speech={speech}
+				speechSupported={speech.supported}
+				speakingId={speech.speakingId}
+				onToggleSpeech={speech.toggle}
 				onApprovalResponse={addToolApprovalResponse}
 				getRunsForToolCall={getRunsForToolCall}
 				getAsyncRunsForToolCall={getAsyncRunsForToolCall}
@@ -414,7 +512,7 @@ export function Chat({
 				<ChatQueuedMessages
 					queuedMessages={queuedMessages}
 					cancelling={cancelQueued.isPending}
-					onCancel={(id) => void cancelQueued.cancel(id)}
+					onCancel={onCancelQueued}
 				/>
 				{speech.speakingId && (
 					<div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-1.5 text-xs">
@@ -428,47 +526,41 @@ export function Chat({
 					</div>
 				)}
 				<CallDock agentId={agentId} agentName={agentName} />
-				<ChatSlashMenu
-					matches={slash.slashMatches}
-					activeIndex={slash.activeSlashIndex}
-					onActiveIndexChange={slash.setSlashIndex}
-					onSelect={slash.applySlashSkill}
-				/>
-				<ChatComposer
+				<ChatComposerDock
 					orgId={orgId}
 					agentId={agentId}
 					agentName={agentName}
-					input={input}
-					setInput={setInput}
-					clearInput={clearInput}
+					userId={userId}
 					connected={connected}
 					busy={busy}
-					isUploading={isUploading}
-					setIsUploading={setIsUploading}
 					sendMessage={sendMessage}
 					stop={stop}
-					slashMatches={slash.slashMatches}
-					activeSlashIndex={slash.activeSlashIndex}
-					setSlashIndex={slash.setSlashIndex}
-					setSlashDismissedInput={slash.setSlashDismissedInput}
-					applySlashSkill={slash.applySlashSkill}
 					contextWindow={contextWindow}
 					estimatedTokens={estimatedTokens}
-					activeModelLabel={modelLabel(activeModelId ?? '')}
+					activeModelLabel={activeModelLabel}
 					charged={charged}
 					compactAfterTokens={settings?.agent?.compaction?.compactAfterTokens ?? null}
 				/>
 			</div>
 		</div>
 	)
-}
-
-/** Free browser speechSynthesis reader; speaks one assistant message at a time. */
+})
 
 /** The sub-agent tasks running now, each with its progress and a Stop button. */
-function ChatTaskTray({ runs }: { runs: Record<string, AgentToolRun> }) {
-	const running = Object.values(runs).filter((run) => run.status === 'running')
-	if (running.length === 0) return null
+const ChatTaskTray = memo(function ChatTaskTray({ runs }: { runs: Record<string, AgentToolRun> }) {
+	const running = useMemo(() => {
+		let list: AgentToolRun[] | null = null
+		for (const key in runs) {
+			if (!Object.hasOwn(runs, key)) continue
+			const run = runs[key]
+			if (run && run.status === 'running') {
+				if (list === null) list = [run]
+				else list.push(run)
+			}
+		}
+		return list
+	}, [runs])
+	if (!running) return null
 	return (
 		<section aria-label="Running tasks" className="max-h-48 overflow-y-auto rounded-lg border">
 			{running.map((run) => (
@@ -476,4 +568,4 @@ function ChatTaskTray({ runs }: { runs: Record<string, AgentToolRun> }) {
 			))}
 		</section>
 	)
-}
+})
