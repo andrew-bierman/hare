@@ -208,13 +208,21 @@ export const CHAT_FILE_ACCEPT = [
 /** Normalizes a MIME type string (lowercase, strips parameters like `; charset=utf-8`). */
 export function normalizeMediaType(raw: string | null | undefined): string {
 	if (!raw) return ''
-	const base = raw.split(';', 1)[0]?.trim().toLowerCase() ?? ''
+	const semi = raw.indexOf(';')
+	const base = (semi === -1 ? raw : raw.slice(0, semi)).trim().toLowerCase()
 	return MEDIA_TYPE_ALIASES[base] ?? base
+}
+
+function leafSegmentOf(raw: string): string {
+	const slash = raw.lastIndexOf('/')
+	const backslash = raw.lastIndexOf('\\')
+	const sep = slash > backslash ? slash : backslash
+	return sep === -1 ? raw : raw.slice(sep + 1)
 }
 
 function fileExtensionOf(filename: string | null | undefined): string {
 	if (!filename) return ''
-	const base = filename.split(/[\\/]/).at(-1) ?? ''
+	const base = leafSegmentOf(filename)
 	const dot = base.lastIndexOf('.')
 	if (dot <= 0 || dot === base.length - 1) return ''
 	return base.slice(dot).toLowerCase()
@@ -261,6 +269,32 @@ export function isValidAttachmentId(id: string): boolean {
 	return ATTACHMENT_ID_PATTERN.test(id)
 }
 
+const UNSAFE_FILENAME_CHARS_RE = /["'<>:|?*]/g
+const WHITESPACE_RUN_RE = /\s+/g
+
+function isControlOrBidiCode(code: number): boolean {
+	return (
+		code <= 0x1f ||
+		code === 0x7f ||
+		code === 0x200e ||
+		code === 0x200f ||
+		(code >= 0x202a && code <= 0x202e) ||
+		(code >= 0x2066 && code <= 0x2069)
+	)
+}
+
+function stripControlAndBidi(text: string): string {
+	let out = ''
+	let copied = 0
+	for (let i = 0; i < text.length; i++) {
+		if (isControlOrBidiCode(text.charCodeAt(i))) {
+			out += text.slice(copied, i)
+			copied = i + 1
+		}
+	}
+	return copied === 0 ? text : out + text.slice(copied)
+}
+
 /**
  * Produces a safe, single-segment filename with no path traversal, control characters, or quotes.
  */
@@ -269,12 +303,9 @@ export function sanitizeAttachmentFilename(
 	mediaType: string,
 ): string {
 	const fallbackExt = MEDIA_TYPE_DEFAULT_EXT[normalizeMediaType(mediaType)] ?? '.bin'
-	const leaf = (raw ?? '')
-		.split(/[\\/]/)
-		.at(-1)
-		?.replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
-		.replace(/["'<>:|?*]/g, '')
-		.replace(/\s+/g, ' ')
+	const leaf = stripControlAndBidi(leafSegmentOf(raw ?? ''))
+		.replace(UNSAFE_FILENAME_CHARS_RE, '')
+		.replace(WHITESPACE_RUN_RE, ' ')
 		.trim()
 
 	if (!leaf || leaf === '.' || leaf === '..') {
@@ -304,29 +335,37 @@ function startsWithBytes(bytes: Uint8Array, prefix: readonly number[]): boolean 
 const FATAL_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false })
 const UTF8_ENCODER = new TextEncoder()
 const BASE64_WHITESPACE_RE = /\s/
+const BASE64_WHITESPACE_G_RE = /\s+/g
+const BASE64_VALID_RE = /^[A-Za-z0-9+/]+={0,2}$/
+const DATA_URL_BASE64_RE = /;base64$/i
+const RFC5987_ESCAPE_RE = /[!'()*]/g
+
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const
+const JPEG_MAGIC = [0xff, 0xd8, 0xff] as const
+const GIF87_MAGIC = [0x47, 0x49, 0x46, 0x38, 0x37, 0x61] as const
+const GIF89_MAGIC = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61] as const
+const RIFF_MAGIC = [0x52, 0x49, 0x46, 0x46] as const
+const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d] as const
 
 function matchesBinarySignature(bytes: Uint8Array, mediaType: string): boolean {
 	switch (mediaType) {
 		case 'image/png':
-			return startsWithBytes(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+			return startsWithBytes(bytes, PNG_MAGIC)
 		case 'image/jpeg':
-			return startsWithBytes(bytes, [0xff, 0xd8, 0xff])
+			return startsWithBytes(bytes, JPEG_MAGIC)
 		case 'image/gif':
-			return (
-				startsWithBytes(bytes, [0x47, 0x49, 0x46, 0x38, 0x37, 0x61]) ||
-				startsWithBytes(bytes, [0x47, 0x49, 0x46, 0x38, 0x39, 0x61])
-			)
+			return startsWithBytes(bytes, GIF87_MAGIC) || startsWithBytes(bytes, GIF89_MAGIC)
 		case 'image/webp':
 			return (
 				bytes.byteLength >= 12 &&
-				startsWithBytes(bytes, [0x52, 0x49, 0x46, 0x46]) &&
+				startsWithBytes(bytes, RIFF_MAGIC) &&
 				bytes[8] === 0x57 &&
 				bytes[9] === 0x45 &&
 				bytes[10] === 0x42 &&
 				bytes[11] === 0x50
 			)
 		case 'application/pdf':
-			return startsWithBytes(bytes, [0x25, 0x50, 0x44, 0x46, 0x2d])
+			return startsWithBytes(bytes, PDF_MAGIC)
 		default:
 			return true
 	}
@@ -360,10 +399,8 @@ export function validateAttachmentBytes(options: {
 		}
 	}
 	if (isTextAttachmentMediaType(mediaType)) {
-		for (let i = 0; i < bytes.byteLength; i++) {
-			if (bytes[i] === 0x00) {
-				return { ok: false, message: 'Text file appears to contain binary data.' }
-			}
+		if (bytes.indexOf(0x00) !== -1) {
+			return { ok: false, message: 'Text file appears to contain binary data.' }
 		}
 		try {
 			FATAL_UTF8_DECODER.decode(bytes)
@@ -372,6 +409,20 @@ export function validateAttachmentBytes(options: {
 		}
 	}
 	return { ok: true }
+}
+
+function toAsciiDispositionFallback(name: string): string {
+	let out = ''
+	let copied = 0
+	for (let i = 0; i < name.length; i++) {
+		const code = name.charCodeAt(i)
+		if (code < 0x20 || code > 0x7e || code === 0x22 || code === 0x5c || code === 0x3b) {
+			out += `${name.slice(copied, i)}_`
+			copied = i + 1
+		}
+	}
+	const replaced = copied === 0 ? name : out + name.slice(copied)
+	return replaced.trim()
 }
 
 /**
@@ -386,12 +437,9 @@ export function contentDispositionHeader(options: {
 	const safeName = sanitizeAttachmentFilename(options.filename, options.mediaType)
 	const disposition =
 		!options.forceDownload && isInlineSafeMediaType(options.mediaType) ? 'inline' : 'attachment'
-	const asciiFallback = safeName
-		.replace(/[^\x20-\x7e]/g, '_')
-		.replace(/["\\;]/g, '_')
-		.trim()
+	const asciiFallback = toAsciiDispositionFallback(safeName)
 	const encoded = encodeURIComponent(safeName).replace(
-		/[!'()*]/g,
+		RFC5987_ESCAPE_RE,
 		(ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
 	)
 	return `${disposition}; filename="${asciiFallback || 'attachment'}"; filename*=UTF-8''${encoded}`
@@ -425,9 +473,11 @@ const AGENT_FILE_PATH_RE = /^\/api\/v1\/orgs\/([^/]+)\/agents\/([^/]+)\/files\/(
 export function parseAgentFileUrl(
 	rawUrl: string,
 ): { orgId: string; agentId: string; fileId: string } | null {
+	if (!rawUrl.includes('/files/')) return null
 	let pathname: string
 	if (rawUrl.startsWith('/')) {
-		pathname = rawUrl.split('?', 1)[0] ?? ''
+		const query = rawUrl.indexOf('?')
+		pathname = query === -1 ? rawUrl : rawUrl.slice(0, query)
 	} else {
 		try {
 			const parsed = new URL(rawUrl)
@@ -476,9 +526,11 @@ export function bytesToBase64(bytes: Uint8Array): string {
 
 /** Decodes a standard base64 string into bytes, rejecting payloads over `maxBytes` before decoding. */
 export function base64ToBytes(base64: string, maxBytes = MAX_ATTACHMENT_BYTES): Uint8Array {
-	const compact = BASE64_WHITESPACE_RE.test(base64) ? base64.replace(/\s+/g, '') : base64
+	const compact = BASE64_WHITESPACE_RE.test(base64)
+		? base64.replace(BASE64_WHITESPACE_G_RE, '')
+		: base64
 	if (compact.length === 0) return new Uint8Array(0)
-	if (compact.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(compact)) {
+	if (compact.length % 4 !== 0 || !BASE64_VALID_RE.test(compact)) {
 		throw new Error('Invalid base64 file content.')
 	}
 	const padding = compact.endsWith('==') ? 2 : compact.endsWith('=') ? 1 : 0
@@ -503,8 +555,8 @@ export function decodeDataUrl(
 	const comma = url.indexOf(',')
 	if (comma === -1) return null
 	const header = url.slice(5, comma)
-	const isBase64 = /;base64$/i.test(header)
-	const mediaType = normalizeMediaType(header.replace(/;base64$/i, '')) || 'text/plain'
+	const isBase64 = DATA_URL_BASE64_RE.test(header)
+	const mediaType = normalizeMediaType(header.replace(DATA_URL_BASE64_RE, '')) || 'text/plain'
 	const payload = url.slice(comma + 1)
 	try {
 		if (isBase64) {

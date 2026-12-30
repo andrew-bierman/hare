@@ -137,6 +137,20 @@ describe('UtteranceSTT', () => {
 		await settle()
 		expect(events).toEqual(['start'])
 	})
+
+	it('compacts long pre-speech silence without dropping pre-roll audio', async () => {
+		const { feed, sent, events, settle } = session(async () => 'after long silence')
+		// >64 silent chunks exercises head-indexed ring compaction before speech begins.
+		feed(SILENCE, 90)
+		feed(SPEECH, 5)
+		feed(SILENCE, 7)
+		await settle()
+		expect(events).toEqual(['start', 'after long silence'])
+		expect(sent).toHaveLength(1)
+		const seconds = (sent[0]!.byteLength - 44) / 32_000
+		expect(seconds).toBeGreaterThan(1.4)
+		expect(seconds).toBeLessThan(2.0)
+	})
 })
 
 describe('own-key speech', () => {

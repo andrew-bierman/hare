@@ -186,6 +186,15 @@ export class HareScheduleStore {
 		return map
 	}
 
+	#armedFor(id: string): { nextRunAt: number; timezone?: string } | undefined {
+		for (const info of listDeclaredSchedules(this.#getScheduler())) {
+			if (info.group === SCHEDULE_GROUP && info.name === id) {
+				return { nextRunAt: info.nextRunAt, timezone: info.timezone }
+			}
+		}
+		return undefined
+	}
+
 	list(): ScheduledTaskSummary[] {
 		this.ensureTable()
 		const armedById = this.#armedById()
@@ -203,29 +212,33 @@ export class HareScheduleStore {
 		}>`SELECT id, name, prompt, schedule, timezone, enabled, workflow,
 			last_run_at AS lastRunAt, last_error AS lastError, created_at AS createdAt
 			FROM hare_schedules`
-		rows.sort((a, b) => {
-			const nextA = a.enabled === 1 ? (armedById.get(a.id)?.nextRunAt ?? null) : null
-			const nextB = b.enabled === 1 ? (armedById.get(b.id)?.nextRunAt ?? null) : null
+		const entries = rows.map((r) => {
+			const armed = r.enabled === 1 ? armedById.get(r.id) : undefined
+			return {
+				createdAt: r.createdAt,
+				summary: {
+					id: r.id,
+					name: r.name,
+					prompt: r.prompt,
+					schedule: r.schedule,
+					timezone: armed?.timezone ?? r.timezone,
+					enabled: r.enabled === 1,
+					nextRunAt: armed?.nextRunAt ?? null,
+					lastRunAt: r.lastRunAt,
+					lastError: r.lastError,
+					workflow: r.workflow,
+				},
+			}
+		})
+		entries.sort((a, b) => {
+			const nextA = a.summary.nextRunAt
+			const nextB = b.summary.nextRunAt
 			if (nextA === null && nextB !== null) return 1
 			if (nextA !== null && nextB === null) return -1
 			if (nextA !== null && nextB !== null && nextA !== nextB) return nextA - nextB
 			return a.createdAt - b.createdAt
 		})
-		return rows.map((r) => {
-			const armed = r.enabled === 1 ? armedById.get(r.id) : undefined
-			return {
-				id: r.id,
-				name: r.name,
-				prompt: r.prompt,
-				schedule: r.schedule,
-				timezone: armed?.timezone ?? r.timezone,
-				enabled: r.enabled === 1,
-				nextRunAt: armed?.nextRunAt ?? null,
-				lastRunAt: r.lastRunAt,
-				lastError: r.lastError,
-				workflow: r.workflow,
-			}
-		})
+		return entries.map((e) => e.summary)
 	}
 
 	async create(
@@ -272,7 +285,7 @@ export class HareScheduleStore {
 			this.#sql`DELETE FROM hare_schedules WHERE id = ${id}`
 			throw error
 		}
-		const armed = this.#armedById().get(id)
+		const armed = this.#armedFor(id)
 		return {
 			id,
 			name,
@@ -359,7 +372,7 @@ export class HareScheduleStore {
 			throw error
 		}
 		if (rearmed) this.#sql`UPDATE hare_schedules SET last_error = NULL WHERE id = ${row.id}`
-		const armed = enabled ? this.#armedById().get(row.id) : undefined
+		const armed = enabled ? this.#armedFor(row.id) : undefined
 		return {
 			id: row.id,
 			name,
@@ -377,9 +390,10 @@ export class HareScheduleStore {
 	async delete(input: { id: string }, defaultTimezone: string, role: string | null) {
 		if (role !== 'owner') throw new Error('Only the organization owner can delete scheduled tasks.')
 		this.ensureTable()
-		const [row] = this.#sql<{ id: string }>`SELECT id FROM hare_schedules WHERE id = ${input.id}`
-		if (!row) throw new Error('No such scheduled task.')
-		this.#sql`DELETE FROM hare_schedules WHERE id = ${row.id}`
+		const deleted = this.#sql<{
+			id: string
+		}>`DELETE FROM hare_schedules WHERE id = ${input.id} RETURNING id`
+		if (deleted.length === 0) throw new Error('No such scheduled task.')
 		await this.reconcile(defaultTimezone)
 		return { deleted: true }
 	}

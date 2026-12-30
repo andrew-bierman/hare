@@ -175,6 +175,30 @@ export class WorkflowRunStore {
 			FROM hare_workflow_steps WHERE run_id = ${runId} AND step_id = ${stepId} LIMIT 1`[0]
 	}
 
+	/** Narrow projection of running steps (avoids reading text/output_json blobs when stopping a run). */
+	runningSteps(runId: string): Array<{ stepId: string; agentId: string | null }> {
+		return this.#sql<{ stepId: string; agentId: string | null }>`SELECT step_id AS stepId,
+			agent_id AS agentId FROM hare_workflow_steps
+			WHERE run_id = ${runId} AND status = 'running'`
+	}
+
+	/** Narrow projection of steps whose turn may still need stopping after failure/cancellation. */
+	unfinishedStoppedSteps(
+		runId: string,
+		since: number,
+	): Array<{ stepId: string; agentId: string | null }> {
+		return this.#sql<{ stepId: string; agentId: string | null }>`SELECT step_id AS stepId,
+			agent_id AS agentId FROM hare_workflow_steps
+			WHERE run_id = ${runId} AND started_at IS NOT NULL AND ended_at IS NOT NULL
+			AND ended_at >= ${since} AND status != 'completed'`
+	}
+
+	/** Narrow projection of approval steps with undelivered decision events. */
+	pendingEventStepIds(runId: string): string[] {
+		return this.#sql<{ stepId: string }>`SELECT step_id AS stepId FROM hare_workflow_steps
+			WHERE run_id = ${runId} AND event_pending = 1`.map((r) => r.stepId)
+	}
+
 	/** Marks a step under way. The caller has checked that its run is active. */
 	begin(options: {
 		runId: string
@@ -245,6 +269,13 @@ export class WorkflowRunStore {
 		const old = this.#sql<{ run_id: string }>`SELECT run_id FROM hare_workflow_runs
 			WHERE ended_at IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ${FINISHED_RUNS_KEPT}`
 		if (old.length === 0) return []
+		// Common case: prune() runs on each insert, so at most one finished run ages out at a time.
+		if (old.length === 1) {
+			const id = old[0]!.run_id
+			this.#sql`DELETE FROM hare_workflow_steps WHERE run_id = ${id}`
+			this.#sql`DELETE FROM hare_workflow_runs WHERE run_id = ${id}`
+			return [id]
+		}
 		this.#sql`DELETE FROM hare_workflow_steps WHERE run_id IN (
 			SELECT run_id FROM hare_workflow_runs
 			WHERE ended_at IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ${FINISHED_RUNS_KEPT}
@@ -299,16 +330,22 @@ export class WorkflowRunStore {
 	}
 
 	summary(run: RunRow, steps = this.steps(run.runId)): WorkflowRunSummary {
-		const has = (status: WorkflowStepStatus) => steps.some((s) => s.status === status)
+		let hasWaiting = false
+		let hasRunning = false
+		let costMicroUsd = 0
+		for (const s of steps) {
+			if (s.status === 'waiting') hasWaiting = true
+			else if (s.status === 'running') hasRunning = true
+			costMicroUsd += s.costMicroUsd
+		}
 		return {
 			runId: run.runId,
 			agentId: run.agentId,
 			workflow: run.workflow,
 			trigger: run.trigger,
-			status:
-				run.status === 'running' && has('waiting') && !has('running') ? 'waiting' : run.status,
+			status: run.status === 'running' && hasWaiting && !hasRunning ? 'waiting' : run.status,
 			error: run.error,
-			costMicroUsd: steps.reduce((sum, s) => sum + s.costMicroUsd, 0),
+			costMicroUsd,
 			createdAt: run.createdAt,
 			endedAt: run.endedAt,
 		}
