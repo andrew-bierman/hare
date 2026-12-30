@@ -115,6 +115,8 @@ export const AgentPersona = memo(function AgentPersona({
 				{mounted && !failed ? (
 					<Suspense fallback={dot}>
 						<Persona
+							// Upstream does not repaint a mounted orb on a colour change, so remount.
+							key={look.color}
 							variant="obsidian"
 							state={ORB_STATE[state]}
 							color={RGB[look.color]}
