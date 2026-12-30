@@ -61,22 +61,30 @@ public struct AsyncToolRun: Identifiable, Hashable, Sendable, Decodable {
 /// Every background tool run in a thread, by parent tool call, newest first.
 public struct AsyncToolRuns: Sendable {
 	private var runs: [String: AsyncToolRun] = [:]
-	private var order: [String] = []
+	private var runIDsByToolCall: [String: [String]] = [:]
 
 	public init() {}
 
 	public func runs(forToolCall toolCallId: String) -> [AsyncToolRun] {
-		order.compactMap { runs[$0] }.filter { $0.toolCallId == toolCallId }
+		guard let ids = runIDsByToolCall[toolCallId] else { return [] }
+		return ids.compactMap { runs[$0] }
 	}
 
 	public var isEmpty: Bool { runs.isEmpty }
 
 	public mutating func replaceAll(_ items: [AsyncToolRun]) {
-		runs = [:]
-		order = []
+		runs.removeAll(keepingCapacity: true)
+		runIDsByToolCall.removeAll(keepingCapacity: true)
+		runs.reserveCapacity(items.count)
 		for item in items {
-			runs[item.handleId] = item
-			order.append(item.handleId)
+			if let previous = runs.updateValue(item, forKey: item.handleId) {
+				if previous.toolCallId != item.toolCallId {
+					runIDsByToolCall[previous.toolCallId]?.removeAll { $0 == item.handleId }
+					runIDsByToolCall[item.toolCallId, default: []].append(item.handleId)
+				}
+			} else {
+				runIDsByToolCall[item.toolCallId, default: []].append(item.handleId)
+			}
 		}
 	}
 
@@ -105,8 +113,13 @@ public struct AsyncToolRuns: Sendable {
 			summary: event["summary"]?.string,
 			error: event["error"]?.string
 		)
-		if runs[handleId] == nil {
-			order.insert(handleId, at: 0)
+		if let existing = runs[handleId] {
+			if existing.toolCallId != toolCallId {
+				runIDsByToolCall[existing.toolCallId]?.removeAll { $0 == handleId }
+				runIDsByToolCall[toolCallId, default: []].insert(handleId, at: 0)
+			}
+		} else {
+			runIDsByToolCall[toolCallId, default: []].insert(handleId, at: 0)
 		}
 		runs[handleId] = item
 	}

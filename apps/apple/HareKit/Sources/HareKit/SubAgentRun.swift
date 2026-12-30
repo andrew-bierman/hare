@@ -26,8 +26,10 @@ public struct SubAgentRun: Identifiable, Hashable, Sendable {
 
 	/// The latest `data-agent-progress` the child reported: phase, message and fraction (0…1).
 	public var progress: AgentProgress? {
-		for part in message.uiParts.reversed() {
-			if case .data("agent-progress", let data) = part { return AgentProgress(data) }
+		for raw in message.parts.reversed() {
+			if raw["type"]?.string == "data-agent-progress" {
+				return AgentProgress(raw["data"] ?? .null)
+			}
 		}
 		return nil
 	}
@@ -87,21 +89,32 @@ public struct AgentProgress: Hashable, Sendable {
 
 	/// "Searching · 3 of 5 · 60%", as the web chat shows it.
 	public var text: String {
-		let percent = fraction.map { "\(Int(($0 * 100).rounded()))%" }
-		let parts = [phase, message, percent].compactMap(\.self).filter { !$0.isEmpty }
-		return parts.isEmpty ? "Working…" : parts.joined(separator: " · ")
+		var result = ""
+		if let phase, !phase.isEmpty {
+			result = phase
+		}
+		if let message, !message.isEmpty {
+			if !result.isEmpty { result.append(" · ") }
+			result.append(message)
+		}
+		if let fraction {
+			if !result.isEmpty { result.append(" · ") }
+			result.append("\(Int((fraction * 100).rounded()))%")
+		}
+		return result.isEmpty ? "Working…" : result
 	}
 }
 
 /// Every sub-agent run in a thread, by parent tool call, in the order they started.
 public struct SubAgentRuns: Sendable {
 	private var runs: [String: SubAgentRun] = [:]
-	private var order: [String] = []
+	private var runIDsByParent: [String: [String]] = [:]
 
 	public init() {}
 
 	public func runs(forToolCall toolCallId: String) -> [SubAgentRun] {
-		order.compactMap { runs[$0] }.filter { $0.parentToolCallId == toolCallId }
+		guard let ids = runIDsByParent[toolCallId] else { return [] }
+		return ids.compactMap { runs[$0] }
 	}
 
 	public var isEmpty: Bool { runs.isEmpty }
@@ -112,7 +125,7 @@ public struct SubAgentRuns: Sendable {
 		if runs[runId] == nil {
 			guard let parent = frame["parentToolCallId"]?.string else { return }
 			runs[runId] = SubAgentRun(id: runId, parentToolCallId: parent, name: event["agentType"]?.string ?? "Sub-agent")
-			order.append(runId)
+			runIDsByParent[parent, default: []].append(runId)
 		}
 		runs[runId]?.apply(event)
 	}
