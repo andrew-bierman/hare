@@ -27,11 +27,12 @@ struct ActivityGroupRow: View, Equatable {
 		}
 		.padding(.horizontal, HareSpacing.sm)
 		.padding(.vertical, HareSpacing.sm)
-		.hareSurface(.thin, cornerRadius: HareRadius.md)
+		.hareGlassSurface(style: .regular, cornerRadius: HareRadius.md)
 		.overlay(
 			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
 				.strokeBorder(HareColors.separator.opacity(0.3))
 		)
+		.hareSensoryFeedback(.selection, trigger: isExpanded)
 	}
 
 	/// Cards reflow into two columns on regular-width displays. Accessibility Dynamic Type stays in
@@ -45,11 +46,11 @@ struct ActivityGroupRow: View, Equatable {
 				layoutDirection: layoutDirection
 			))
 		return layout {
-			ForEach(group.items) { item in
+			ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
 				PartView(part: item.part)
 					.equatable()
 					.frame(maxHeight: .infinity, alignment: .topLeading)
-					.cardColumn(group.cardColumn(for: item))
+					.cardColumn(index % 2)
 			}
 		}
 	}
@@ -181,10 +182,15 @@ struct ActivityCardLayout: Layout {
 }
 
 /// A tool call: its input and output, and Approve / Deny while it waits for the member.
-struct ChatToolRow: View {
+struct ChatToolRow: View, Equatable {
 	let tool: UIPart.ToolPart
 	@Environment(ChatSession.self) private var session: ChatSession?
 	@State private var answered = false
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.tool == rhs.tool
+	}
+
 	var body: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.sm) {
 			HareAIToolCard(
@@ -196,10 +202,12 @@ struct ChatToolRow: View {
 
 			ForEach(session?.subAgents.runs(forToolCall: tool.toolCallId) ?? []) { run in
 				SubAgentRow(run: run)
+					.equatable()
 			}
 
 			ForEach(session?.asyncTools.runs(forToolCall: tool.toolCallId) ?? []) { run in
 				BackgroundRunRow(run: run)
+					.equatable()
 			}
 
 			if tool.needsApproval {
@@ -223,7 +231,10 @@ struct ChatToolRow: View {
 			}
 		}
 		.frame(maxHeight: .infinity, alignment: .topLeading)
-		.hareSensoryFeedback(.selection, trigger: tool.approved)
+		.sensoryFeedback(trigger: tool.approved) { _, approved in
+			guard let approved else { return nil }
+			return approved ? .success : .warning
+		}
 		.onChange(of: tool.toolCallId) { _, _ in
 			answered = false
 		}
@@ -302,6 +313,12 @@ struct PausedCodeRunView: View {
 		}
 		.padding(.top, HareSpacing.xs)
 		.accessibilityIdentifier("pausedCodeRun.\(executionId)")
+		.sensoryFeedback(.error, trigger: decisionError) { _, error in
+			error != nil
+		}
+		.sensoryFeedback(.error, trigger: loadError) { _, error in
+			error != nil
+		}
 		.task(id: "\(executionId)-\(reloadToken)-\(session?.status == .connected)") {
 			await loadPending()
 		}
@@ -365,11 +382,13 @@ struct PartView: View, Equatable {
 		switch part {
 		case .text(let text, _):
 			MarkdownBlockView(text: text)
+				.equatable()
 		case .reasoning(let text, let streaming):
 			HareAIReasoningDisclosure(summary: text, isStreaming: streaming)
 				.hareAIElementsTheme()
 		case .tool(let tool):
 			ChatToolRow(tool: tool)
+				.equatable()
 		case .stepStart:
 			EmptyView()
 		case .data("agent-progress", let data):
@@ -385,14 +404,18 @@ struct PartView: View, Equatable {
 		case .file(let url, let mediaType, let filename):
 			if mediaType.hasPrefix("audio/"), let audioURL = URL(string: url), !url.hasPrefix("data:") {
 				AudioFilePlayerView(url: audioURL, title: filename)
+					.equatable()
 			} else {
 				AttachmentPillView(url: url, mediaType: mediaType, filename: filename)
+					.equatable()
 			}
 		case .source(let url, let title):
 			InlineCitationChip(url: url, title: title)
+				.equatable()
 		case .unknown(let type, let raw):
 			DisclosureGroup("Unsupported content (\(type.isEmpty ? "untyped" : type))") {
 				JSONBlock(title: nil, value: raw)
+					.equatable()
 			}
 		}
 	}
@@ -407,13 +430,19 @@ struct JSONBlock: View, Equatable {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading) {
+		VStack(alignment: .leading, spacing: HareSpacing.xs) {
 			if let title {
 				Text(title).font(HareTypography.caption).foregroundStyle(.secondary)
 			}
-			Text(value.string ?? value.prettyString)
-				.font(HareTypography.caption.monospaced())
-				.textSelection(.enabled)
+			switch value {
+			case .object, .array:
+				HareAICodeBlock(code: value.prettyString, languageTag: "json", showsLineNumbers: false)
+					.equatable()
+			default:
+				Text(value.string ?? value.prettyString)
+					.font(HareTypography.caption.monospaced())
+					.textSelection(.enabled)
+			}
 		}
 	}
 }

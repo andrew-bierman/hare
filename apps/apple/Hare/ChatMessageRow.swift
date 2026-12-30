@@ -101,18 +101,23 @@ struct ActivityGroup: Identifiable, Equatable {
 		self.items = items
 		// Keyed on the first part so the pill keeps its identity while more activity streams in.
 		self.id = "activity-\(items.first?.id ?? "empty")"
-		self.reasoningCount = items.reduce(0) { count, item in
-			if case .reasoning = item.part { return count + 1 }
-			return count
+		var reasoning = 0
+		var tools = 0
+		var streamingReasoning = false
+		for item in items {
+			switch item.part {
+			case .reasoning(_, let streaming):
+				reasoning += 1
+				if streaming { streamingReasoning = true }
+			case .tool:
+				tools += 1
+			default:
+				break
+			}
 		}
-		self.toolCount = items.reduce(0) { count, item in
-			if case .tool = item.part { return count + 1 }
-			return count
-		}
-		self.hasStreamingReasoning = items.contains { item in
-			if case .reasoning(_, let streaming) = item.part { return streaming }
-			return false
-		}
+		self.reasoningCount = reasoning
+		self.toolCount = tools
+		self.hasStreamingReasoning = streamingReasoning
 	}
 
 	var hasTools: Bool { toolCount > 0 }
@@ -162,9 +167,13 @@ struct RetryAction {
 	let run: () -> Void
 }
 
-struct ChatThinkingRow: View {
+struct ChatThinkingRow: View, Equatable {
 	let isWorking: Bool
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.isWorking == rhs.isWorking
+	}
 
 	var body: some View {
 		HStack {
@@ -173,13 +182,12 @@ struct ChatThinkingRow: View {
 					.symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
 					.foregroundStyle(.secondary)
 					.accessibilityHidden(true)
-				Text(isWorking ? "Working…" : "Thinking…")
+				HareShimmer(isWorking ? "Working…" : "Thinking…")
 					.font(HareTypography.callout)
-					.foregroundStyle(.secondary)
 			}
 			.padding(.horizontal, HareSpacing.md)
 			.padding(.vertical, HareSpacing.sm)
-			.hareSurface(.regular, cornerRadius: HareRadius.lg)
+			.hareGlassSurface(style: .regular, cornerRadius: HareRadius.lg)
 			.accessibilityElement(children: .combine)
 			.accessibilityLabel(isWorking ? "Working" : "Thinking")
 			Spacer(minLength: 40)
@@ -203,6 +211,7 @@ struct MessageRow: View, Equatable {
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var reportState: ReportState = .idle
 	@State private var showsTimestamp = false
+	@State private var copyFeedbackCount = 0
 
 	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
 		lhs.message == rhs.message
@@ -258,8 +267,11 @@ struct MessageRow: View, Equatable {
 			}
 		}
 		.contextMenu {
-			Button("Copy", systemImage: "doc.on.doc") { Pasteboard.copy(message.text) }
-				.disabled(message.text.isEmpty)
+			Button("Copy", systemImage: "doc.on.doc") {
+				Pasteboard.copy(message.text)
+				copyFeedbackCount += 1
+			}
+			.disabled(message.text.isEmpty)
 			if !isUser, !message.text.isEmpty {
 				let isSpeaking = speechReader.speakingMessageID == message.id
 				Button(isSpeaking ? "Stop Reading" : "Read Aloud", systemImage: isSpeaking ? "stop.fill" : "speaker.wave.2") {
@@ -281,6 +293,14 @@ struct MessageRow: View, Equatable {
 			}
 			.disabled(reportState == .reporting || reportState == .reported)
 			.accessibilityLabel(reportAccessibilityLabel)
+		}
+		.hareSensoryFeedback(.selection, trigger: copyFeedbackCount)
+		.sensoryFeedback(trigger: reportState) { _, newState in
+			switch newState {
+			case .reported: .success
+			case .failed: .error
+			case .idle, .reporting: nil
+			}
 		}
 	}
 
