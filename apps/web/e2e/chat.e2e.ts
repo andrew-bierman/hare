@@ -17,7 +17,7 @@ const SLOW_REPLY = Array(30).fill('word').join(' ')
 /** At least one word of the slow reply, and not all of it. */
 const PARTIAL_SLOW_REPLY = /^\s*word(\s+word){0,28}\s*$/
 /** A dollar amount as @hare/kit's formatMicroUsd writes it: up to six decimals for a stub-sized charge. */
-const COST = /^\$\d+\.\d{2,6}$/
+const COST = /\$\d+\.\d{2,6}$/
 /** The thread's socket; Vite's HMR has one of its own. */
 const CHAT_SOCKET = /\/agents\/hare-chat\//
 
@@ -29,7 +29,13 @@ const badge = (page: Page, label: 'Connected' | 'Reconnecting') =>
 const said = (page: Page, text: string) => page.getByRole('log').getByText(text, { exact: true })
 /** Slow replies in the thread, whole or not. */
 const slowReplies = (page: Page) => page.getByRole('log').getByText(/^\s*(word\s*)+$/)
-const charge = (page: Page) => page.getByRole('log').getByTitle('Charged for this turn')
+/** What the newest reply cost, in its More menu. Opens the menu, checks, and closes it. */
+async function expectCharge(page: Page) {
+	const more = page.getByRole('log').getByRole('button', { name: 'More' }).last()
+	await more.click()
+	await expect(page.getByTitle('Charged for this turn')).toContainText(COST)
+	await page.keyboard.press('Escape')
+}
 /** The chat's own alerts; the Configure pane beside it may show others. */
 const chatAlerts = (page: Page) =>
 	page.getByRole('alert').filter({ hasText: /Reconnecting|could not answer/ })
@@ -149,7 +155,7 @@ test('send, stream a reply, see its cost, and retry it', async ({ page, member: 
 	await expect(said(page, 'hi there')).toHaveCount(1)
 	await expect(said(page, REPLY)).toHaveCount(1)
 	// The turn's charge and answering model show under the newest reply.
-	await expect(charge(page)).toHaveText(COST)
+	await expectCharge(page)
 	expect(regenerates.sent).toEqual([])
 
 	await page.getByRole('log').getByRole('button', { name: 'Retry' }).click()
@@ -158,7 +164,7 @@ test('send, stream a reply, see its cost, and retry it', async ({ page, member: 
 	await expect.poll(() => regenerates.finished).toContain(regenerates.sent[0])
 	await expect(said(page, 'hi there')).toHaveCount(1)
 	await expect(said(page, REPLY)).toHaveCount(1)
-	await expect(charge(page)).toHaveText(COST)
+	await expectCharge(page)
 })
 
 test('stop a reply mid-stream, and queue a message behind one', async ({ page, member: _ }) => {
@@ -181,7 +187,7 @@ test('stop a reply mid-stream, and queue a message behind one', async ({ page, m
 	// The thread takes the next message, so the stop left it healthy.
 	await send(page, 'still there?')
 	await expect(said(page, REPLY)).toHaveCount(1)
-	await expect(charge(page)).toHaveText(COST)
+	await expectCharge(page)
 	await expect(chatAlerts(page)).toHaveCount(0)
 
 	await send(page, 'slowly again')
@@ -330,7 +336,7 @@ test('an idle connection that drops comes back with a new token and the same thr
 	await send(page, 'hi there')
 	await expect(said(page, REPLY)).toHaveCount(1)
 	// The charge shows once the turn is over.
-	await expect(charge(page)).toHaveText(COST)
+	await expectCharge(page)
 
 	const before = socket.accepted()
 	const token = connectTokenResponse(page)
@@ -443,7 +449,7 @@ test('a WebSocket dropped mid-stream reconnects without losing or duplicating th
 	await expect(page.getByText('answer slowly')).toHaveCount(1)
 	await expect(page.getByRole('button', { name: /Stop/ })).toBeHidden()
 	await expect(page.getByText('could not answer')).toBeHidden()
-	await expect(page.getByTitle('Charged for this turn')).toBeVisible()
+	await expectCharge(page)
 })
 
 test('the slash menu lists saved skills and fills the message box from the keyboard or a click', async ({

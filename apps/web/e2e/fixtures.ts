@@ -210,6 +210,12 @@ export async function openSidebar(page: Page, isMobile: boolean) {
 	}).toPass()
 }
 
+/** The agent's side panel, opened from the menu under its name. */
+export async function openAgentDetails(page: Page) {
+	await page.getByRole('heading', { level: 1 }).getByRole('button').click()
+	await page.getByRole('menuitem', { name: /^Details/ }).click()
+}
+
 /** The API path of an agent in the signed-in member's organization. */
 export const agentPath = async (page: Page, agentId: string) => {
 	const session = await callApi<{ session: { activeOrganizationId: string } }>({

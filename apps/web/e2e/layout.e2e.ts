@@ -8,6 +8,7 @@ import {
 	pauseAgent,
 	saveWorkflows,
 	test,
+	openAgentDetails,
 } from './fixtures'
 
 // Every signed-in screen must fit its viewport: no sideways scroll and no element sticking out. Also
@@ -278,7 +279,7 @@ test.describe('layout fits every viewport', () => {
 			}
 			// The agent panel over a chat.
 			await page.goto(`/chat/${agentId}`)
-			await page.getByRole('button', { name: 'Agent panel' }).click()
+			await openAgentDetails(page)
 			const sheet = page.getByRole('dialog', { name: 'Layout check' })
 			await expect(sheet).toBeVisible()
 			await sheet.evaluate((el) =>
@@ -382,16 +383,16 @@ test.describe('layout fits every viewport', () => {
 			const headerControls = header.locator('button, a, h1:not(:has(button)), [data-slot="badge"]')
 
 			await page.goto(`/chat/${agentId}`)
-			const panel = header.getByRole('button', { name: 'Agent panel' })
+			const agentMenu = header.getByRole('button', { name: 'Controls check' })
 			await expectReachable('chat', {
 				'sidebar trigger': trigger,
 				call: header.getByRole('button', { name: 'Call' }),
-				panel,
+				'agent menu': agentMenu,
 				composer: page.getByRole('textbox', { name: 'Message' }),
 			})
 			await expectApart('chat header', headerControls)
 
-			await panel.click()
+			await openAgentDetails(page)
 			const sheet = page.getByRole('dialog', { name: 'Controls check' })
 			const close = sheet.getByRole('button', { name: 'Close' })
 			const allSettings = sheet.getByRole('link', { name: 'All settings' }).first()
@@ -409,9 +410,6 @@ test.describe('layout fits every viewport', () => {
 				'org switcher': sidebar.getByRole('button', { name: /Organization$/ }),
 				home: link('Home'),
 				agents: link('Agents'),
-				members: link('Members'),
-				usage: link('Usage'),
-				'connected apps': link('Connected apps'),
 				'user menu': sidebar.getByRole('button', { name: member.user.email }),
 			})
 			await expectApart('sidebar', sidebar.locator('button, a'))
@@ -425,7 +423,7 @@ test.describe('layout fits every viewport', () => {
 			await expectApart('settings header', headerControls)
 
 			const tabs = page.getByRole('tab')
-			await expect(tabs).toHaveCount(4)
+			await expect(tabs).toHaveCount(5)
 			for (const [i, tab] of (await tabs.all()).entries()) {
 				await expectReachable('settings tabs', { [`tab ${i + 1}`]: tab })
 			}
@@ -509,12 +507,12 @@ test.describe('keyboard focus navigation', () => {
 				`every focused control must show a focus indicator: ${stops.map((s) => `${s.name}(${s.visible ? 'visible' : 'no indicator'})`).join(' -> ')}`,
 			).toBe(true)
 			expect(
-				names.some((n) => /Toggle Sidebar|Home|Agents|Members/.test(n)),
-				`Tab should reach a shell control (Toggle Sidebar / Home / Agents / Members): ${names.join(' -> ')}`,
+				names.some((n) => /Toggle Sidebar|Home|Agents/.test(n)),
+				`Tab should reach a shell control (Toggle Sidebar / Home / Agents): ${names.join(' -> ')}`,
 			).toBe(true)
 			// On phones the sidebar is closed, so its links are not in the Tab order yet: open it
 			// from the keyboard and confirm the nav links then appear in a sane order.
-			if (!names.some((n) => ['Home', 'Agents', 'Members'].includes(n))) {
+			if (!names.some((n) => ['Home', 'Agents'].includes(n))) {
 				await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
 				let opened = false
 				for (let i = 0; i < 8 && !opened; i++) {
@@ -532,13 +530,12 @@ test.describe('keyboard focus navigation', () => {
 				).toBe(true)
 				const navStops = await tabStops(page, 12)
 				const navNames = navStops.map((s) => s.name)
-				const order = ['Home', 'Agents', 'Members'].map((n) => navNames.indexOf(n))
+				const order = ['Home', 'Agents'].map((n) => navNames.indexOf(n))
 				expect(
 					order.every((i) => i >= 0),
-					`opened sidebar should expose Home/Agents/Members: ${navNames.join(' -> ')}`,
+					`opened sidebar should expose Home/Agents: ${navNames.join(' -> ')}`,
 				).toBe(true)
 				expect(order[0]).toBeLessThan(order[1])
-				expect(order[1]).toBeLessThan(order[2])
 				expect(
 					navStops.every((s) => s.visible),
 					'opened sidebar controls must show a focus indicator',

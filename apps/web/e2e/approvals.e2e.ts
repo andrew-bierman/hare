@@ -6,7 +6,7 @@ const ASK_TO_SEARCH = 'call:web_search:{"query":"hare"}'
 const RESULT = 'result for hare'
 
 const thread = (page: Page) => page.getByRole('log')
-const question = (page: Page) => thread(page).getByText(/^Allow .* to run\?$/)
+const question = (page: Page) => thread(page).getByText(/^Can I .*\?$/)
 
 /** An agent whose web search waits for approval, saved through the settings page, with its chat open. */
 async function openAskingChat(page: Page) {
@@ -55,9 +55,9 @@ test('an approved tool call runs once, and a reload keeps the question until the
 	await expect(thread(page).getByText(RESULT).first()).toBeVisible()
 
 	// One call and one answer, and still so once the thread is read back.
-	await expect(thread(page).getByText('Completed', { exact: true })).toHaveCount(1)
+	await expect(thread(page).getByText('Searched the web', { exact: true })).toHaveCount(1)
 	await openChat(page, agentId)
-	await expect(thread(page).getByText('Completed', { exact: true })).toHaveCount(1)
+	await expect(thread(page).getByText('Searched the web', { exact: true })).toHaveCount(1)
 	await expect(question(page)).toHaveCount(0)
 })
 
@@ -66,7 +66,7 @@ test('a denied tool call does not run', async ({ page, member: _ }) => {
 	await askToSearch(page)
 	await thread(page).getByRole('button', { name: 'Deny', exact: true }).click()
 	// The page says "Denied" at once; the call's own status changes only when the agent has refused it.
-	const denied = thread(page).getByRole('button', { name: /web search Denied/ })
+	const denied = thread(page).getByRole('button', { name: 'Did not search the web' })
 	await expect(denied).toBeVisible()
 	await openChat(page, agentId)
 	await expect(denied).toBeVisible()

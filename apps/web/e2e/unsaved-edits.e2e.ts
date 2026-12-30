@@ -1,5 +1,13 @@
 import type { Page } from '@playwright/test'
-import { callApi, createAgent, expect, openSidebar, type SavedAgent, test } from './fixtures'
+import {
+	callApi,
+	createAgent,
+	expect,
+	openSidebar,
+	type SavedAgent,
+	test,
+	openAgentDetails,
+} from './fixtures'
 
 const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true })
 const discard = (page: Page) => page.getByRole('button', { name: 'Discard', exact: true })
@@ -65,7 +73,7 @@ test("going back to another agent's settings does not carry edits over", async (
 	// The phone sidebar stays open over the page after a link in it is followed.
 	if (isMobile) await page.keyboard.press('Escape')
 	await page.getByRole('link', { name: `Beta ${run}` }).click()
-	await page.getByRole('button', { name: 'Agent panel' }).click()
+	await openAgentDetails(page)
 	await page.getByRole('link', { name: 'All settings' }).first().click()
 	await expect(page.getByRole('heading', { name: `Beta ${run} settings` })).toBeVisible()
 	await description(page).fill('for Beta only')
@@ -80,6 +88,7 @@ test("going back to another agent's settings does not carry edits over", async (
 test('discard also drops the response schema text', async ({ page, member: _ }) => {
 	const agentId = await createAgent(page)
 	await page.goto(`/settings/${agentId}`)
+	await page.getByRole('tab', { name: 'Advanced' }).click()
 	await page.getByRole('button', { name: /^Structured output/ }).click()
 	const schema = page.getByLabel('Response schema (JSON Schema)')
 	await schema.fill('{"type":"object","properties":{}}')

@@ -36,6 +36,7 @@ test('a Cloudflare AI Gateway is added by its IDs, and any of its models can be 
 	await page.goto('/agents')
 	await page.getByRole('button', { name: 'New agent' }).first().click()
 	const dialog = page.getByRole('dialog').first()
+	await dialog.getByRole('button', { name: 'Advanced' }).click()
 	const picker = dialog.getByRole('combobox')
 	await picker.click()
 	const search = page.getByPlaceholder('Search models or type a custom provider/model ID...')
