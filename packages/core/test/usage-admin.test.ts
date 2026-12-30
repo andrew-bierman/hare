@@ -492,7 +492,7 @@ describe('daily spend and paginated ledger entries', () => {
 			at: new Date(NOW),
 		})
 
-		const api = apiFor({ userId: fx.userId })
+		const api = apiFor({ userId: fx.userId, now: () => NOW })
 		const page0 = await callJson<{
 			items: Array<{
 				ref: string
