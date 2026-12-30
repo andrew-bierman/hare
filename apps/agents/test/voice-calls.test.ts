@@ -250,9 +250,14 @@ describe('Gemini Live calls', () => {
 		const audio = audioFrames(ws)
 		await stub.geminiSendForTest(0, utterance(SENTENCES_WORD))
 		await vi.waitFor(() => expect(audio.length).toBeGreaterThan(0), { timeout: 15_000 })
+		// Counted as the frame lands: the new reply's audio can follow before a poll would notice it.
+		let atInterrupt = -1
+		ws.addEventListener('message', (event) => {
+			if (typeof event.data === 'string' && event.data.includes('"playback_interrupt"'))
+				atInterrupt = audio.length
+		})
 		await stub.geminiSendForTest(0, utterance('never mind'))
 		await seen('playback_interrupt')
-		const atInterrupt = audio.length
 		await vi.waitFor(
 			() => expect(frames.filter((f) => f.type === 'transcript_end')).toHaveLength(2),
 			{ timeout: 15_000 },
