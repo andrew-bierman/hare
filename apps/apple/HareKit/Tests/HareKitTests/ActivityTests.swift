@@ -125,6 +125,9 @@ struct ActivityFormatTests {
 		let date = try #require(ActivityFormat.day("2026-12-25", calendar: calendar))
 		#expect(calendar.dateComponents([.year, .month, .day], from: date) == DateComponents(year: 2026, month: 12, day: 25))
 		#expect(ActivityFormat.day("soon", calendar: calendar) == nil)
+		#expect(ActivityFormat.day("2026--25", calendar: calendar) == nil)
+		#expect(ActivityFormat.day("2026-12-25-01", calendar: calendar) == nil)
+		#expect(ActivityFormat.day("", calendar: calendar) == nil)
 	}
 
 	@Test func zeroCountsAndCompactBoundariesFormatCleanly() {

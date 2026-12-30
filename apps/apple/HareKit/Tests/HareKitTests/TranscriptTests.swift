@@ -41,6 +41,19 @@ struct TranscriptEntryTests {
 	@Test func emptyAndWhitespaceOnlyTextEmitsNoEntries() {
 		#expect(entries("").isEmpty)
 		#expect(entries("   \n\n\t  ").isEmpty)
+
+		let tilde = entries("Intro\n~~~\nalpha\nbeta\n~~~\nOutro\n")
+		#expect(tilde.map(\.text) == ["Intro", "alpha\nbeta", "Outro"])
+		#expect(tilde.map(\.kind) == [.text, .code, .text])
+
+		let summarized = TranscriptEntry.entries(for: [
+			UIMessage(id: "\(ChatSession.summaryPrefix)1", role: .assistant, parts: [["type": "text", "text": "Recap"]]),
+		])
+		#expect(summarized.count == 2)
+		#expect(summarized[0].text == "Earlier conversation, summarized")
+		#expect(summarized[0].startsMessage)
+		#expect(summarized[1].text == "Recap")
+		#expect(!summarized[1].startsMessage)
 	}
 
 	@Test func uiMessageTextFilePartsAndToolTitleSkipIrrelevantParts() {
