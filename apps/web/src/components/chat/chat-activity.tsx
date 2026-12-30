@@ -7,7 +7,6 @@ import {
 	ChevronsUpDownIcon,
 	CopyIcon,
 	FileCode2Icon,
-	WrenchIcon,
 } from 'lucide-react'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { ArtifactPreview } from '@/components/artifact-preview'
@@ -41,6 +40,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { getRichToolOutputPreview, summarizeActivitySubRuns } from '@/lib/chat-run-ux'
+import { plainActivity } from '@/lib/plain-activity'
+import { plainError } from '@/lib/plain-error'
+import { activityLabel, stepSentence } from '@/lib/activity-label'
 import type { groupMessageParts } from '@/lib/chat-view'
 import { codeRun, toolBadgeState } from '@/lib/chat-view'
 import {
@@ -48,6 +50,7 @@ import {
 	summarizeActivityEntries,
 	summarizeToolInput,
 	summarizeToolOutput,
+	toolName,
 	toolPartDisplayTitle,
 } from '@/lib/tool-call-summary'
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
@@ -95,11 +98,13 @@ export const ChatToolPartCard = memo(function ChatToolPartCard({
 	onCancelAsyncTool: (handleId: string) => Promise<unknown>
 }) {
 	const title = toolPartDisplayTitle(part)
+	const words = plainActivity({ name: toolName(part), title })
 	const approval = part.approval
 	const runs = getRunsForToolCall(part.toolCallId)
 	const asyncRuns = getAsyncRunsForToolCall(part.toolCallId)
 	const code = codeRun(part)
 	const badge = toolBadgeState(part)
+	const sentence = stepSentence(badge, words)
 	const inputPreview = useMemo(() => summarizeToolInput(part.input), [part.input])
 	const outputSummary = useMemo(
 		() => summarizeToolOutput(part.output, part.errorText),
@@ -114,33 +119,89 @@ export const ChatToolPartCard = memo(function ChatToolPartCard({
 	const [showRichOutput, setShowRichOutput] = useState(false)
 
 	return (
-		<ToolCard
-			needsAttention={
-				part.state === 'approval-requested' ||
-				runs.some((r) => r.status === 'running') ||
-				asyncRuns.some((r) => r.status === 'running')
-			}
-			bulkExpand={bulkExpand}
-		>
-			{part.type === 'dynamic-tool' ? (
-				<ToolHeader type={part.type} state={badge} toolName={part.toolName} title={title} />
-			) : (
-				<ToolHeader type={part.type} state={badge} title={title} />
-			)}
-			{(inputPreview || outputSummary) && (
-				<div className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/20 px-3 py-1.5 text-xs">
-					<span className="min-w-0 truncate font-mono text-muted-foreground">
-						{inputPreview ?? ''}
-					</span>
-					{outputSummary && (
-						<Badge
-							variant={outputSummary.kind === 'error' ? 'destructive' : 'outline'}
-							className="shrink-0 font-normal text-[11px] tabular-nums"
-						>
-							{outputSummary.label}
-						</Badge>
+		<div className="flex w-full flex-col gap-2">
+			<ToolCard bulkExpand={bulkExpand}>
+				{part.type === 'dynamic-tool' ? (
+					<ToolHeader type={part.type} state={badge} toolName={part.toolName} title={sentence} />
+				) : (
+					<ToolHeader type={part.type} state={badge} title={sentence} />
+				)}
+				<ToolContent>
+					{(inputCopyText || outputSummary?.copyText || richOutput) && (
+						<div className="flex flex-wrap items-center justify-end gap-1">
+							{richOutput && (
+								<Button
+									type="button"
+									variant={showRichOutput ? 'secondary' : 'ghost'}
+									size="xs"
+									aria-pressed={showRichOutput}
+									onClick={() => setShowRichOutput((prev) => !prev)}
+								>
+									<FileCode2Icon className="size-3" />
+									<span>
+										{showRichOutput
+											? 'Default view'
+											: richOutput.kind === 'diff'
+												? 'Inspect diff'
+												: 'Rich preview'}
+									</span>
+								</Button>
+							)}
+							{inputCopyText && <CopyToolPayloadButton label="Copy input" text={inputCopyText} />}
+							{outputSummary?.copyText && (
+								<CopyToolPayloadButton
+									label={outputSummary.kind === 'error' ? 'Copy error' : 'Copy result'}
+									text={outputSummary.copyText}
+								/>
+							)}
+						</div>
 					)}
-				</div>
+					<ToolInput input={part.input} />
+					{code?.status !== 'paused' && (
+						<>
+							{showRichOutput && richOutput ? (
+								<ArtifactPreview
+									content={richOutput.content}
+									toolName={title}
+									id={part.toolCallId}
+									className="max-h-96 overflow-hidden rounded-md border bg-muted/30"
+								/>
+							) : (
+								<ToolOutput output={part.output} errorText={part.errorText} />
+							)}
+							<VaultedToolOutputControl output={part.output} />
+						</>
+					)}
+				</ToolContent>
+			</ToolCard>
+			{badge === 'output-error' && (
+				<p className="text-muted-foreground text-xs">{plainError(part.errorText)}</p>
+			)}
+			{approval && (
+				<Confirmation approval={approval} state={part.state}>
+					<ConfirmationTitle>
+						<ConfirmationRequest>
+							<span className="font-medium text-foreground">Can I {words.ask}?</span>
+							{inputPreview && <span className="mt-1 block wrap-anywhere">{inputPreview}</span>}
+						</ConfirmationRequest>
+						<ConfirmationAccepted>Approved</ConfirmationAccepted>
+						<ConfirmationRejected>Denied</ConfirmationRejected>
+					</ConfirmationTitle>
+					<ConfirmationActions>
+						<ConfirmationAction
+							variant="outline"
+							onClick={() => onApprovalResponse({ id: approval.id, approved: false })}
+						>
+							Deny
+						</ConfirmationAction>
+						<ConfirmationAction
+							variant="default"
+							onClick={() => onApprovalResponse({ id: approval.id, approved: true })}
+						>
+							Approve
+						</ConfirmationAction>
+					</ConfirmationActions>
+				</Confirmation>
 			)}
 			{code?.status === 'paused' && <PausedCodeRun executionId={code.executionId} />}
 			{runs
@@ -149,80 +210,10 @@ export const ChatToolPartCard = memo(function ChatToolPartCard({
 				.map((run) => (
 					<SubAgentRunRow key={run.runId} run={run} />
 				))}
-			<ToolContent>
-				{(inputCopyText || outputSummary?.copyText || richOutput) && (
-					<div className="flex flex-wrap items-center justify-end gap-1">
-						{richOutput && (
-							<Button
-								type="button"
-								variant={showRichOutput ? 'secondary' : 'ghost'}
-								size="xs"
-								aria-pressed={showRichOutput}
-								onClick={() => setShowRichOutput((prev) => !prev)}
-							>
-								<FileCode2Icon className="size-3" />
-								<span>
-									{showRichOutput
-										? 'Default view'
-										: richOutput.kind === 'diff'
-											? 'Inspect diff'
-											: 'Rich preview'}
-								</span>
-							</Button>
-						)}
-						{inputCopyText && <CopyToolPayloadButton label="Copy input" text={inputCopyText} />}
-						{outputSummary?.copyText && (
-							<CopyToolPayloadButton
-								label={outputSummary.kind === 'error' ? 'Copy error' : 'Copy result'}
-								text={outputSummary.copyText}
-							/>
-						)}
-					</div>
-				)}
-				<ToolInput input={part.input} />
-				{asyncRuns.map((run) => (
-					<BackgroundRunRow key={run.handleId} run={run} onCancel={onCancelAsyncTool} />
-				))}
-				{approval && (
-					<Confirmation approval={approval} state={part.state}>
-						<ConfirmationTitle>
-							<ConfirmationRequest>Allow {title} to run?</ConfirmationRequest>
-							<ConfirmationAccepted>Approved</ConfirmationAccepted>
-							<ConfirmationRejected>Denied</ConfirmationRejected>
-						</ConfirmationTitle>
-						<ConfirmationActions>
-							<ConfirmationAction
-								variant="outline"
-								onClick={() => onApprovalResponse({ id: approval.id, approved: false })}
-							>
-								Deny
-							</ConfirmationAction>
-							<ConfirmationAction
-								variant="default"
-								onClick={() => onApprovalResponse({ id: approval.id, approved: true })}
-							>
-								Approve
-							</ConfirmationAction>
-						</ConfirmationActions>
-					</Confirmation>
-				)}
-				{code?.status !== 'paused' && (
-					<>
-						{showRichOutput && richOutput ? (
-							<ArtifactPreview
-								content={richOutput.content}
-								toolName={title}
-								id={part.toolCallId}
-								className="max-h-96 overflow-hidden rounded-md border bg-muted/30"
-							/>
-						) : (
-							<ToolOutput output={part.output} errorText={part.errorText} />
-						)}
-						<VaultedToolOutputControl output={part.output} />
-					</>
-				)}
-			</ToolContent>
-		</ToolCard>
+			{asyncRuns.map((run) => (
+				<BackgroundRunRow key={run.handleId} run={run} onCancel={onCancelAsyncTool} />
+			))}
+		</div>
 	)
 })
 
@@ -269,43 +260,37 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 		[entries, getAsyncRunsForToolCall, getRunsForToolCall],
 	)
 
+	// One step needs no group around it: its card already says what happened.
+	const only = entries.length === 1 ? entries[0]?.part : undefined
+	if (only && isToolUIPart(only)) {
+		return (
+			<ChatToolPartCard
+				part={only}
+				onApprovalResponse={onApprovalResponse}
+				getRunsForToolCall={getRunsForToolCall}
+				getAsyncRunsForToolCall={getAsyncRunsForToolCall}
+				onCancelAsyncTool={onCancelAsyncTool}
+			/>
+		)
+	}
+
 	return (
 		<ChainOfThought defaultOpen={summary.hasRunning || summary.approvalCount > 0}>
 			<ChainOfThoughtHeader>
 				<span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-					<span>{summary.headerLabel}</span>
-					{summary.toolPreview && (
-						<span className="max-w-56 truncate font-normal text-muted-foreground text-xs">
-							({summary.toolPreview})
-						</span>
-					)}
+					<span>{activityLabel(entries, summary)}</span>
 					{subRuns.subAgentCount > 0 && (
 						<Badge variant="outline" className="gap-1 font-normal text-[11px] tabular-nums">
 							<BotIcon className="size-3" />
-							{subRuns.subAgentCount} {subRuns.subAgentCount === 1 ? 'sub-agent' : 'sub-agents'}
+							{subRuns.subAgentCount} {subRuns.subAgentCount === 1 ? 'helper' : 'helpers'}
 						</Badge>
 					)}
 					{subRuns.backgroundCount > 0 && (
 						<Badge variant="outline" className="font-normal text-[11px] tabular-nums">
-							{subRuns.backgroundCount} background
+							{subRuns.backgroundCount} in the background
 						</Badge>
 					)}
-					{summary.runningCount > 0 && (
-						<Badge variant="secondary" className="gap-1 font-normal text-[11px]">
-							<Spinner className="size-2.5" />
-							{summary.runningCount} running
-						</Badge>
-					)}
-					{summary.approvalCount > 0 && (
-						<Badge variant="outline" className="font-normal text-[11px]">
-							{summary.approvalCount} awaiting approval
-						</Badge>
-					)}
-					{summary.errorCount > 0 && (
-						<Badge variant="destructive" className="font-normal text-[11px]">
-							{summary.errorCount} failed
-						</Badge>
-					)}
+					{summary.hasRunning && <Spinner className="size-3" />}
 				</span>
 			</ChainOfThoughtHeader>
 			<ChainOfThoughtContent>
@@ -325,12 +310,12 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 							{allExpanded ? (
 								<>
 									<ChevronsDownUpIcon className="size-3.5" />
-									Collapse all tools
+									Hide all details
 								</>
 							) : (
 								<>
 									<ChevronsUpDownIcon className="size-3.5" />
-									Expand all tools
+									Show all details
 								</>
 							)}
 						</Button>
@@ -350,7 +335,6 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 						return (
 							<ChainOfThoughtStep
 								key={key}
-								icon={WrenchIcon}
 								label={
 									<ChatToolPartCard
 										part={part}
@@ -392,28 +376,18 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 	)
 })
 
-function ToolCard({
-	needsAttention,
-	bulkExpand,
-	...props
-}: ToolProps & { needsAttention: boolean; bulkExpand?: BulkExpandSignal }) {
+/** Closed until asked: the header says what happened, the technical details are inside. */
+function ToolCard({ bulkExpand, ...props }: ToolProps & { bulkExpand?: BulkExpandSignal }) {
 	const [state, setState] = useState(() => ({
-		open: bulkExpand ? bulkExpand.open || needsAttention : needsAttention,
-		needed: needsAttention,
+		open: bulkExpand?.open ?? false,
 		bulkVersion: bulkExpand?.version ?? 0,
 	}))
-	const incomingVersion = bulkExpand?.version ?? 0
-	if (state.needed !== needsAttention || state.bulkVersion !== incomingVersion) {
-		const nextOpen =
-			state.bulkVersion !== incomingVersion && bulkExpand
-				? bulkExpand.open || needsAttention
-				: needsAttention
-					? true
-					: state.open
-		setState({ open: nextOpen, needed: needsAttention, bulkVersion: incomingVersion })
+	if (bulkExpand && state.bulkVersion !== bulkExpand.version) {
+		setState({ open: bulkExpand.open, bulkVersion: bulkExpand.version })
 	}
 	return (
 		<Tool
+			className="mb-0"
 			open={state.open}
 			onOpenChange={(next) => setState((prev) => ({ ...prev, open: next }))}
 			{...props}

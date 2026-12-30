@@ -360,6 +360,13 @@ export function getActiveSecondTickerListenerCount(): number {
 	return secondListeners.size
 }
 
+/** The name the tool is registered under. */
+export function toolName(
+	part: Extract<UIMessage['parts'][number], { toolCallId: string }>,
+): string {
+	return part.type === 'dynamic-tool' ? part.toolName : part.type.slice('tool-'.length)
+}
+
 /** Returns the display title for a tool UI part (`dynamic-tool` or typed `tool-*`). */
 export function toolPartDisplayTitle(
 	part: Extract<UIMessage['parts'][number], { toolCallId: string }>,

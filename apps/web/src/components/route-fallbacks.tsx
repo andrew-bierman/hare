@@ -158,7 +158,13 @@ export class SectionErrorBoundary extends Component<
 				<TriangleAlertIcon />
 				<AlertTitle>{this.props.title}</AlertTitle>
 				<AlertDescription className="flex flex-col items-start gap-2">
-					<span>{this.state.error.message || 'Something went wrong.'}</span>
+					<span>Something went wrong. Try again.</span>
+					{this.state.error.message && (
+						<details className="max-w-full">
+							<summary className="cursor-pointer text-xs">Details</summary>
+							<p className="mt-1 text-xs wrap-anywhere">{this.state.error.message}</p>
+						</details>
+					)}
 					<Button
 						type="button"
 						variant="outline"

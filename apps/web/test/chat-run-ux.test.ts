@@ -149,7 +149,7 @@ describe('SubAgentRunRow, BackgroundRunRow, and PausedCodeRunView markup', () =>
 		expect(html).toContain('data-subagent-milestones')
 		expect(html).toContain('search-complete')
 		expect(html).toContain('draft-ready')
-		expect(html).toContain('1 tool call')
+		expect(html).toContain('1 step')
 		expect(html).toContain('Synthesizing benchmark notes')
 		expect(html).toContain('query: cloudflare agents')
 	})
@@ -188,7 +188,7 @@ describe('SubAgentRunRow, BackgroundRunRow, and PausedCodeRunView markup', () =>
 		const html = renderToStaticMarkup(
 			createElement(BackgroundRunRow, { run, onCancel: () => Promise.resolve(undefined) }),
 		)
-		expect(html).toContain('git_diff')
+		expect(html).toContain('git diff')
 		expect(html).toContain('4s')
 	})
 
