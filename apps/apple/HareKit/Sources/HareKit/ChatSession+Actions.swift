@@ -73,7 +73,7 @@ extension ChatSession {
 
 	/// Asks for a new answer to the last user message, replacing the reply after it.
 	public func retry() async {
-		guard status == .connected, !isBusy, let lastUser = messages.lastIndex(where: { $0.countsAsUserMessage }) else { return }
+		guard status == .connected, !isBusy, let lastUser = messages.lastIndex(where: { $0.role == .user }) else { return }
 		errorText = nil
 		notice = nil
 		let replaced = Array(messages[(lastUser + 1)...])

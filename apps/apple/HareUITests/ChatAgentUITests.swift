@@ -107,9 +107,10 @@ final class ChatAgentUITests: XCTestCase {
 		openAgentChat(named: "Assistant", in: app)
 		let bar = app.navigationBars["Assistant"]
 		// The servers have loaded, so a banner would be showing by now.
+		let attention = bar.buttons["chatMoreMenu"]
 		XCTAssertTrue(
-			bar.buttons["3 Connected Apps Need You"].waitForExistence(timeout: 8),
-			"The navigation bar should say which apps need the member")
+			waitForLabel("More, needs attention", of: attention),
+			"The More menu should flag that something needs the member")
 		assertNoConnectedAppsBanner(in: app)
 
 		let composer = waitForMessageComposer(in: app)
@@ -184,9 +185,9 @@ final class ChatAgentUITests: XCTestCase {
 		openAgentsTab(in: app)
 		openAgentChat(named: "Assistant", in: app)
 
-		let more = app.navigationBars["Assistant"].buttons["chatMoreMenu"]
-		XCTAssertTrue(more.waitForExistence(timeout: 8), "Chat should expose the More menu")
-		more.tap()
+		let chatMore = app.navigationBars["Assistant"].buttons["chatMoreMenu"]
+		XCTAssertTrue(chatMore.waitForExistence(timeout: 8), "Chat should expose the More menu")
+		chatMore.tap()
 		let settingsButton = app.buttons["Settings"]
 		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8), "More menu should expose the Settings action")
 		settingsButton.tap()
@@ -325,4 +326,10 @@ final class ChatAgentUITests: XCTestCase {
 		let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
 		start.press(forDuration: 0.02, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: 0)
 	}
+}
+
+@MainActor
+private func waitForLabel(_ label: String, of element: XCUIElement, timeout: TimeInterval = 8) -> Bool {
+	let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
+	return XCTWaiter.wait(for: [matches], timeout: timeout) == .completed
 }
