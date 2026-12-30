@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
 	computeDailyCapProgress,
 	dailySeriesToCsv,
+	formatCompactUsdTick,
 	rankAgentSpendToday,
 	summarizeDailySeries,
 } from '../src/lib/usage-insights'
@@ -60,6 +61,18 @@ describe('computeDailyCapProgress', () => {
 			remainingMicroUsd: 0,
 			tone: 'critical',
 		})
+	})
+})
+
+describe('formatCompactUsdTick', () => {
+	it('formats micro-USD values as compact axis ticks', () => {
+		expect(formatCompactUsdTick(0)).toBe('$0')
+		expect(formatCompactUsdTick(50)).toBe('<$0.0001')
+		expect(formatCompactUsdTick(2_500)).toBe('$0.0025')
+		expect(formatCompactUsdTick(50_000)).toBe('$0.05')
+		expect(formatCompactUsdTick(12_340_000)).toBe('$12.34')
+		expect(formatCompactUsdTick(5_000_000)).toBe('$5')
+		expect(formatCompactUsdTick(1_250_000_000)).toBe('$1.25K')
 	})
 })
 

@@ -627,7 +627,7 @@ describe('voice model pickers', () => {
 		expect(onGateway).toContain('Custom model, routed through your Cloudflare AI Gateway')
 
 		const noKeys = renderList({ kind: 'chat' })
-		expect(noKeys).toContain('add one under Provider keys (BYOK) on the Usage page')
+		expect(noKeys).toContain('add one on the Provider keys page (BYOK)')
 
 		const unsupported = renderList({
 			kind: 'tts',

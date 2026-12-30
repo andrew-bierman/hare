@@ -5,6 +5,9 @@ import { memo } from 'react'
 import { LocalDateTime } from '@/components/local-time'
 import { Item, ItemContent, ItemGroup } from '@/components/ui/item'
 import { credentialLabel, ledgerEntryLabel } from '@/lib/ledger-labels'
+import { type ModelLabelMap, modelLabel } from '@/lib/model-labels'
+
+const EMPTY_MODEL_LABELS: ModelLabelMap = new Map()
 
 export interface LedgerRow {
 	id: string
@@ -46,9 +49,11 @@ export function Money({ microUsd }: { microUsd: number | null }) {
 const LedgerRowItem = memo(function LedgerRowItem({
 	row,
 	mode,
+	label,
 }: {
 	row: LedgerRow
 	mode: string | undefined
+	label: string | null
 }) {
 	const credential = credentialLabel({ credential: row.credential, mode })
 	const isPositiveGrant = row.kind === 'grant' && row.microUsd > 0
@@ -72,9 +77,9 @@ const LedgerRowItem = memo(function LedgerRowItem({
 						<LocalDateTime value={row.at} />
 						{row.agentName ? ` · ${row.agentName}` : null}
 					</span>
-					{row.model ? (
-						<span className="break-all font-mono">
-							{row.model}
+					{row.model && label ? (
+						<span className="break-words" title={row.model}>
+							{label}
 							{row.fallback ? ' (fallback)' : null}
 						</span>
 					) : null}
@@ -88,14 +93,21 @@ const LedgerRowItem = memo(function LedgerRowItem({
 export const LedgerList = memo(function LedgerList({
 	rows,
 	mode,
+	modelLabels = EMPTY_MODEL_LABELS,
 }: {
 	rows: LedgerRow[]
 	mode: string | undefined
+	modelLabels?: ModelLabelMap
 }) {
 	return (
 		<ItemGroup className="gap-2">
 			{rows.map((row) => (
-				<LedgerRowItem key={row.id} row={row} mode={mode} />
+				<LedgerRowItem
+					key={row.id}
+					row={row}
+					mode={mode}
+					label={row.model ? modelLabel(modelLabels, row.model) : null}
+				/>
 			))}
 		</ItemGroup>
 	)

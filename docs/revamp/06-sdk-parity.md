@@ -224,7 +224,7 @@ the workspace `/mcp` server (`apps/web/src/lib/mcp.server.ts`), and the settings
 | `createSFUSession` (`agents/voice/sfu`) | — | — | planned C-telephony (Cloudflare Realtime SFU / WebRTC telephony transport, T12) |
 | `createAI` (`settings.binding` / `accountId` / `apiToken`) | — | — | platform (withheld in `WITHHELD_KEYS`; always `env.AI` binding) |
 | `createAI` (`settings.gateway`) | — | — | platform (withheld in `WITHHELD_KEYS`; named `env.AI_GATEWAY_ID` rejecting `"default"` #448 + tenant metadata when set, omitted in self-host when unset #425) |
-| `VendorKeyOptions.vendorKey` (`agents/models/ai-sdk`) | — | Usage → Provider keys (BYOK) | platform (A9 slice 2 #532/#557: org-level, outside `AgentDefinitionV1` because it is secret-bearing; `"request"` when the org has an active key for the model's provider in D1 `org_provider_keys`, else the SDK default `"gateway"` on Unified Billing credits #448; a revoked or undecryptable key fails the turn instead of billing credits; `minimax` and custom `baseUrl` keys call the vendor directly, outside `createAI`) |
+| `VendorKeyOptions.vendorKey` (`agents/models/ai-sdk`) | — | Provider keys (BYOK) | platform (A9 slice 2 #532/#557: org-level, outside `AgentDefinitionV1` because it is secret-bearing; `"request"` when the org has an active key for the model's provider in D1 `org_provider_keys`, else the SDK default `"gateway"` on Unified Billing credits #448; a revoked or undecryptable key fails the turn instead of billing credits; `minimax` and custom `baseUrl` keys call the vendor directly, outside `createAI`) |
 | `ModelOptions.fallback` | `model.fallbackId` | General tab → Fallback model | exposed (single fallback leg in `AgentDefinitionV1`; multi-leg array not needed yet) |
 | `ModelOptions.headers` | — | — | platform (gateway/auth headers owned by hare) |
 | `ModelOptions.sessionAffinity` | `model.sessionAffinity` | General tab → Session affinity | exposed (sends `x-session-affinity` for prefix-cache reuse) |
@@ -289,7 +289,7 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `Think.CHAT_FIBER_NAME` | `platform` | `none yet` | Read-only static fiber identifier on `Think`. |
 | `Think.getOnStartDegradations` | `platform` | `none yet` | Internal Think startup degradation diagnostic getter. |
 | `Think.getAIBinding` | `platform` | `none yet` | Withheld Worker `env.AI` binding accessor. |
-| `Think.getGateway` | `platform` | `none yet` | Withheld platform AI Gateway routing hook; an org's BYOK key can name its own gateway (Usage → Provider keys). |
+| `Think.getGateway` | `platform` | `none yet` | Withheld platform AI Gateway routing hook; an org's BYOK key can name its own gateway (Provider keys). |
 | `Think.resolveModel` | `platform` | `none yet` | Internal Think helper converting model IDs or `LanguageModel` instances. |
 | `Think.configure` | `excluded` | `user's own worker via hare-connect` | Use per-DO `configure()` state in a BYO `Think` Worker if desired. |
 | `Think.getConfig` | `excluded` | `user's own worker via hare-connect` | Read per-DO `getConfig()` in a BYO `Think` Worker. |
@@ -397,7 +397,7 @@ Every row in `## SDK option matrix` whose status is not `exposed` maps to the ea
 | `createSFUSession` (`agents/voice/sfu`) | `planned` | `user's own worker via hare-connect` | Bridge WebRTC SFU or telephony trunks on a BYO Worker. |
 | `createAI` (`settings.binding` / `accountId` / `apiToken`) | `platform` | `user's own worker via hare-connect` | Bind the user's own Cloudflare `env.AI` or REST credentials in a BYO Worker. |
 | `createAI` (`settings.gateway`) | `platform` | `user's own worker via hare-connect` | Route through a user-owned AI Gateway in a BYO Worker (on hosted Hare an org's BYOK key can name a gateway ID, #557). |
-| `VendorKeyOptions.vendorKey` (`agents/models/ai-sdk`) | `platform` | `declarative` | Add the organization's provider key at Usage → Provider keys (BYOK) and pick that provider's model in `model.id`; a BYO Worker can pass `vendorKey` itself. |
+| `VendorKeyOptions.vendorKey` (`agents/models/ai-sdk`) | `platform` | `declarative` | Add the organization's provider key at Provider keys (BYOK) and pick that provider's model in `model.id`; a BYO Worker can pass `vendorKey` itself. |
 | `ModelOptions.headers` | `platform` | `user's own worker via hare-connect` | Pass custom per-model headers in a BYO Worker. |
 | `ModelOptions.chatTemplateKwargs` | `excluded` | `user's own worker via hare-connect` | Pass raw `chatTemplateKwargs` in a BYO Worker. |
 | `webSearchTool` (`options.gateway`) | `platform` | `user's own worker via hare-connect` | Route `webSearchTool` through a user-owned gateway in a BYO Worker. |

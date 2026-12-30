@@ -33,6 +33,7 @@ import {
 import { agentsQuery, newAgentOptionsQuery } from '@/lib/agent-queries'
 import { useActivityRunsWithAgents, useAgentsLive } from '@/lib/db'
 import { buildHomeAgentSummaries } from '@/lib/home-dashboard'
+import { useModelLabels } from '@/lib/model-labels'
 import { dailySpendQuery, usageSummaryQuery } from '@/lib/usage'
 
 export function HomeDashboard({ orgId }: { orgId: string }) {
@@ -118,6 +119,7 @@ const DashboardMainSection = memo(function DashboardMainSection({
 const ActivityOverview = memo(function ActivityOverview({ orgId }: { orgId: string }) {
 	const queryClient = useQueryClient()
 	const [days, setDays] = useState<ActivityRange>(7)
+	const modelLabels = useModelLabels(orgId)
 	const activity = useQuery({
 		...activityQuery(orgId, days),
 		placeholderData: keepPreviousData,
@@ -165,7 +167,7 @@ const ActivityOverview = memo(function ActivityOverview({ orgId }: { orgId: stri
 
 	return (
 		<>
-			<LiveRuns runs={data.live} />
+			<LiveRuns runs={data.live} modelLabels={modelLabels} />
 			<div className="flex items-center justify-between gap-2">
 				<h2 className="text-base font-medium">Activity</h2>
 				<ToggleGroup

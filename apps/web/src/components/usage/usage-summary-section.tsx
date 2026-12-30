@@ -20,7 +20,11 @@ import {
 	TableRow,
 } from '@/components/ui/table'
 import type { dailySpendQuery, usageSummaryQuery } from '@/lib/usage'
-import { computeDailyCapProgress, rankAgentSpendToday } from '@/lib/usage-insights'
+import {
+	computeDailyCapProgress,
+	formatCompactUsdTick,
+	rankAgentSpendToday,
+} from '@/lib/usage-insights'
 
 export type UsageSummaryData = Awaited<
 	ReturnType<NonNullable<ReturnType<typeof usageSummaryQuery>['queryFn']>>
@@ -227,7 +231,7 @@ export function UsageSummarySection({
 					description={`Last ${daily.days.length} days (${daily.timeZone}, USD)`}
 					valueName="Spend"
 					data={chartData}
-					formatTick={formatMicroUsd}
+					formatTick={formatCompactUsdTick}
 				/>
 			) : null}
 			<Card>

@@ -116,7 +116,7 @@ function modelProblemText(options: {
 	if (!provider) return `${modelId} is no longer offered. Pick another model.`
 	return byok.activeProviders.has(provider)
 		? `${problem} Pick another model.`
-		: `${problem} Add one under Provider keys (BYOK) on the Usage page, or pick another model.`
+		: `${problem} Add one on the Provider keys page (BYOK), or pick another model.`
 }
 
 /** A chat model picker with the chosen model's price and context window, or whose key it runs on. */

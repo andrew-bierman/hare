@@ -12,16 +12,20 @@ export function SubAgentDelegationSummary({
 	maxConcurrent?: number
 	maxBudgetMs?: number
 }) {
-	if (summary.total === 0) return null
+	if (summary.total === 0 && summary.workerCount === 0) return null
+	const countsLabel =
+		summary.total > 0 && summary.workerCount > 0
+			? `${summary.total} / ${summary.max} sub-agents · ${summary.workerCount} / ${summary.maxWorkers} workers`
+			: summary.total > 0
+				? `${summary.total} / ${summary.max} sub-agents`
+				: `${summary.workerCount} / ${summary.maxWorkers} workers`
 	return (
 		<div
 			className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs"
 			data-sub-agent-delegation-summary
 		>
 			<div className="flex flex-wrap items-center gap-1.5">
-				<span className="font-medium text-foreground tabular-nums">
-					{summary.total} / {summary.max} sub-agents
-				</span>
+				<span className="font-medium text-foreground tabular-nums">{countsLabel}</span>
 				{summary.pausedCount > 0 && (
 					<Badge
 						variant="outline"

@@ -25,6 +25,9 @@ import {
 	SelectValue,
 } from '@/components/ui/select'
 import { agentsQuery } from '@/lib/agent-queries'
+import { agentSettingsQuery } from '@/lib/agent-settings'
+import { orgByok, orgProviderKeysQuery } from '@/lib/byok'
+import { modelLabel, useModelLabels } from '@/lib/model-labels'
 import {
 	type DelegatedAgentInfo,
 	MAX_SUB_AGENTS,
@@ -32,6 +35,7 @@ import {
 } from '@/lib/multi-agent-ux'
 import { problemMessage } from '@/lib/settings-groups'
 import { cn } from '@/lib/utils'
+import { InlineWorkersEditor } from './inline-workers-editor'
 import type { RenderAdvancedGroup, SettingsForm } from './settings-form'
 import { SubAgentDelegationSummary } from './sub-agent-cards'
 
@@ -54,16 +58,20 @@ export function SubAgentsSettings({
 		<form.Subscribe
 			selector={(s) => ({
 				subAgents: s.values.subAgents,
+				parentModelId: s.values.model.id,
 				problem: problemMessage({ fieldMeta: s.fieldMeta, name: 'subAgents.agents' }),
+				workersProblem: problemMessage({ fieldMeta: s.fieldMeta, name: 'subAgents.workers' }),
 			})}
 		>
-			{({ subAgents, problem }) => (
+			{({ subAgents, parentModelId, problem, workersProblem }) => (
 				<SubAgentsSection
 					key={discards}
 					currentAgentId={agent.id}
+					parentModelId={parentModelId}
 					disabled={disabled}
 					value={subAgents}
 					problem={problem}
+					workersProblem={workersProblem}
 					onChange={(next) => form.setFieldValue('subAgents', next)}
 					footer={advancedGroup({
 						group: 'subAgents',
@@ -129,22 +137,32 @@ export function SubAgentsSettings({
  */
 function SubAgentsSection({
 	currentAgentId,
+	parentModelId,
 	disabled,
 	value,
 	problem,
+	workersProblem,
 	footer,
 	onChange,
 }: {
 	currentAgentId: string
+	parentModelId: string
 	disabled: boolean
 	value: AgentDefinition['subAgents']
 	/** Why the list of agents cannot be saved. */
 	problem: string | null
+	/** Why the list of inline workers cannot be saved. */
+	workersProblem: string | null
 	footer: ReactNode
 	onChange: (next: AgentDefinition['subAgents']) => void
 }) {
 	const { session } = useRouteContext({ from: '/_app' })
-	const orgAgentsQuery = useQuery(agentsQuery(session.session.activeOrganizationId ?? ''))
+	const orgId = session.session.activeOrganizationId ?? ''
+	const orgAgentsQuery = useQuery(agentsQuery(orgId))
+	const settingsData = useQuery(agentSettingsQuery(orgId, currentAgentId))
+	const providerKeys = useQuery(orgProviderKeysQuery(orgId))
+	const labels = useModelLabels(orgId)
+	const byok = useMemo(() => orgByok(orgId, providerKeys.data), [orgId, providerKeys.data])
 	const [selectedId, setSelectedId] = useState('')
 	const allOrgAgents = useMemo(
 		() => orgAgentsQuery.data?.agents ?? [],
@@ -167,8 +185,9 @@ function SubAgentsSection({
 				entries,
 				agentsById,
 				agentsLoaded: Boolean(orgAgentsQuery.data),
+				workerCount: value.workers.length,
 			}),
-		[entries, agentsById, orgAgentsQuery.data],
+		[entries, agentsById, orgAgentsQuery.data, value.workers.length],
 	)
 	const add = () => {
 		if (!selectedId || taken.has(selectedId) || entries.length >= MAX_SUB_AGENTS) return
@@ -228,17 +247,18 @@ function SubAgentsSection({
 											{target?.modelId && (
 												<Badge
 													variant="outline"
-													className="max-w-48 truncate font-mono text-[10px]"
+													title={target.modelId}
+													className="max-w-48 truncate text-[10px]"
 												>
-													{target.modelId}
+													{modelLabel(labels, target.modelId)}
 												</Badge>
 											)}
 										</ItemTitle>
 										<ItemDescription>
 											{isPaused
-												? 'This sub-agent is paused and cannot accept delegated work until resumed.'
+												? 'Paused. This agent is not offered to the model until resumed.'
 												: isMissing
-													? 'This agent is no longer available in this organization.'
+													? 'No longer in this organization. This agent is not offered to the model.'
 													: 'Works in the background from the chat, and answers inside calls and API runs.'}
 										</ItemDescription>
 									</ItemContent>
@@ -315,6 +335,20 @@ function SubAgentsSection({
 				)}
 			</div>
 			{problem && <FieldError>{problem}</FieldError>}
+			<InlineWorkersEditor
+				value={value.workers}
+				parent={{
+					orgId,
+					modelId: parentModelId,
+					maxConcurrent: value.maxConcurrent,
+					models: settingsData.data?.options.chat ?? [],
+					byokModels: settingsData.data?.options.byok.chat ?? [],
+					byok,
+				}}
+				disabled={disabled}
+				problem={workersProblem}
+				onChange={(workers) => onChange({ ...value, workers })}
+			/>
 		</SettingsSection>
 	)
 }

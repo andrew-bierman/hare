@@ -49,18 +49,32 @@ import {
 	type RecentRunTriggerFilter,
 } from '@/lib/home-dashboard'
 
-const LiveRunRow = memo(function LiveRunRow({ run }: { run: ActivityRun }) {
+import { type ModelLabelMap, modelLabel } from '@/lib/model-labels'
+
+const EMPTY_MODEL_LABELS: ModelLabelMap = new Map()
+
+const LiveRunRow = memo(function LiveRunRow({ run, label }: { run: ActivityRun; label: string }) {
 	return (
 		<Row
 			title={<AgentLink agentId={run.agentId} agentName={run.agentName} />}
-			detail={`${TRIGGER_LABELS[run.trigger]} · ${run.model}`}
+			detail={
+				<>
+					{TRIGGER_LABELS[run.trigger]} · <span title={run.model}>{label}</span>
+				</>
+			}
 			value={<Elapsed since={run.startedAt} />}
 			note={plural(run.toolCalls, 'tool call')}
 		/>
 	)
 })
 
-export const LiveRuns = memo(function LiveRuns({ runs }: { runs: ActivityRun[] }) {
+export const LiveRuns = memo(function LiveRuns({
+	runs,
+	modelLabels = EMPTY_MODEL_LABELS,
+}: {
+	runs: ActivityRun[]
+	modelLabels?: ModelLabelMap
+}) {
 	return (
 		<Section
 			title="Running now"
@@ -78,7 +92,7 @@ export const LiveRuns = memo(function LiveRuns({ runs }: { runs: ActivityRun[] }
 			) : (
 				<Rows>
 					{runs.map((run) => (
-						<LiveRunRow key={run.id} run={run} />
+						<LiveRunRow key={run.id} run={run} label={modelLabel(modelLabels, run.model)} />
 					))}
 				</Rows>
 			)}

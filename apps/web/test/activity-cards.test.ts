@@ -196,7 +196,7 @@ describe('activity cards SSR and memoization', () => {
 		expect(activeHtml).toContain('1 live')
 		expect(activeHtml).toContain('href="/chat/agent-1"')
 		expect(activeHtml).toContain('Scout')
-		expect(activeHtml).toContain('Chat · default-model')
+		expect(activeHtml).toContain('Chat · <span title="default-model">default-model</span>')
 		expect(activeHtml).toContain('2 tool calls')
 		expect(getActiveSecondTickerListenerCount()).toBe(listenersBefore)
 	})

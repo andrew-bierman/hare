@@ -16,6 +16,11 @@ export interface McpFleetSummary {
 	totalTools: number
 }
 
+export interface FailedMcpServer {
+	name: string
+	error: string | null
+}
+
 export type McpCatalogSourceFilter = 'all' | 'curated' | 'registry'
 export type McpCatalogAuthFilter = 'all' | 'no-auth' | 'requires-auth'
 export type McpCatalogTransportFilter = 'all' | McpTransportType
@@ -267,4 +272,25 @@ export function filterConnectedApps<T extends ConnectedAppLike>(
 		)
 		return nameMatch || idMatch || orgMatch || scopeMatch
 	})
+}
+
+/** Saved MCP servers whose live status is failed or rejected, paired with any saved error text. */
+export function deriveFailedMcpServers(options: {
+	saved: readonly McpServerConfig[]
+	statuses?: readonly McpServerStatus[]
+}): FailedMcpServer[] {
+	if (!options.statuses || options.statuses.length === 0) return []
+	const statusByName = new Map(options.statuses.map((s) => [s.name, s]))
+	const failed: FailedMcpServer[] = []
+	for (const server of options.saved) {
+		const status = statusByName.get(server.name)
+		if (!status) continue
+		if (status.state === 'failed' || status.state === 'rejected') {
+			failed.push({
+				name: server.name,
+				error: status.error ?? null,
+			})
+		}
+	}
+	return failed
 }

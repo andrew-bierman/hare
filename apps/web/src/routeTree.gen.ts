@@ -22,6 +22,7 @@ import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppAgentsRouteImport } from './routes/_app/agents'
 import { Route as AppConnectedAppsRouteImport } from './routes/_app/connected-apps'
 import { Route as AppMembersRouteImport } from './routes/_app/members'
+import { Route as AppProviderKeysRouteImport } from './routes/_app/provider-keys'
 import { Route as AppUsageRouteImport } from './routes/_app/usage'
 import { Route as ApiVersionRouteImport } from './routes/api/version'
 import { Route as InviteInvitationIdRouteImport } from './routes/invite/$invitationId'
@@ -99,6 +100,11 @@ const AppMembersRoute = AppMembersRouteImport.update({
   path: '/members',
   getParentRoute: () => AppRoute,
 } as any)
+const AppProviderKeysRoute = AppProviderKeysRouteImport.update({
+  id: '/provider-keys',
+  path: '/provider-keys',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppUsageRoute = AppUsageRouteImport.update({
   id: '/usage',
   path: '/usage',
@@ -164,6 +170,7 @@ export interface FileRoutesByFullPath {
   '/agents': typeof AppAgentsRoute
   '/connected-apps': typeof AppConnectedAppsRoute
   '/members': typeof AppMembersRoute
+  '/provider-keys': typeof AppProviderKeysRoute
   '/usage': typeof AppUsageRoute
   '/api/version': typeof ApiVersionRoute
   '/invite/$invitationId': typeof InviteInvitationIdRoute
@@ -188,6 +195,7 @@ export interface FileRoutesByTo {
   '/agents': typeof AppAgentsRoute
   '/connected-apps': typeof AppConnectedAppsRoute
   '/members': typeof AppMembersRoute
+  '/provider-keys': typeof AppProviderKeysRoute
   '/usage': typeof AppUsageRoute
   '/api/version': typeof ApiVersionRoute
   '/invite/$invitationId': typeof InviteInvitationIdRoute
@@ -214,6 +222,7 @@ export interface FileRoutesById {
   '/_app/agents': typeof AppAgentsRoute
   '/_app/connected-apps': typeof AppConnectedAppsRoute
   '/_app/members': typeof AppMembersRoute
+  '/_app/provider-keys': typeof AppProviderKeysRoute
   '/_app/usage': typeof AppUsageRoute
   '/api/version': typeof ApiVersionRoute
   '/invite/$invitationId': typeof InviteInvitationIdRoute
@@ -240,6 +249,7 @@ export interface FileRouteTypes {
     | '/agents'
     | '/connected-apps'
     | '/members'
+    | '/provider-keys'
     | '/usage'
     | '/api/version'
     | '/invite/$invitationId'
@@ -264,6 +274,7 @@ export interface FileRouteTypes {
     | '/agents'
     | '/connected-apps'
     | '/members'
+    | '/provider-keys'
     | '/usage'
     | '/api/version'
     | '/invite/$invitationId'
@@ -289,6 +300,7 @@ export interface FileRouteTypes {
     | '/_app/agents'
     | '/_app/connected-apps'
     | '/_app/members'
+    | '/_app/provider-keys'
     | '/_app/usage'
     | '/api/version'
     | '/invite/$invitationId'
@@ -410,6 +422,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMembersRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/provider-keys': {
+      id: '/_app/provider-keys'
+      path: '/provider-keys'
+      fullPath: '/provider-keys'
+      preLoaderRoute: typeof AppProviderKeysRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/usage': {
       id: '/_app/usage'
       path: '/usage'
@@ -489,6 +508,7 @@ interface AppRouteChildren {
   AppAgentsRoute: typeof AppAgentsRoute
   AppConnectedAppsRoute: typeof AppConnectedAppsRoute
   AppMembersRoute: typeof AppMembersRoute
+  AppProviderKeysRoute: typeof AppProviderKeysRoute
   AppUsageRoute: typeof AppUsageRoute
   AppChatAgentIdRoute: typeof AppChatAgentIdRoute
   AppSettingsAgentIdRoute: typeof AppSettingsAgentIdRoute
@@ -501,6 +521,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAgentsRoute: AppAgentsRoute,
   AppConnectedAppsRoute: AppConnectedAppsRoute,
   AppMembersRoute: AppMembersRoute,
+  AppProviderKeysRoute: AppProviderKeysRoute,
   AppUsageRoute: AppUsageRoute,
   AppChatAgentIdRoute: AppChatAgentIdRoute,
   AppSettingsAgentIdRoute: AppSettingsAgentIdRoute,

@@ -63,6 +63,17 @@
 				"native": ["Members", "Pending invites"]
 			}
 		},
+		"_app/provider-keys.tsx": {
+			"nativeViews": [
+				"apps/apple/Hare/UsageView.swift",
+				"apps/apple/Hare/ProviderKeyEditorSheet.swift"
+			],
+			"notes": "BYOK provider keys live in UsageView + ProviderKeyEditorSheet",
+			"sections": {
+				"web": ["Provider keys"],
+				"native": ["Provider keys"]
+			}
+		},
 		"_app/settings/$agentId.tsx": {
 			"nativeViews": ["apps/apple/Hare/AgentSettingsView.swift"],
 			"sections": {
