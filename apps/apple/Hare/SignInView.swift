@@ -23,12 +23,25 @@ struct SignInView: View {
 		ContentUnavailableView {
 			Label("Hare", systemImage: "hare")
 		} description: {
-			Text("Sign in to chat with your organization's agents.")
-			if let error = model.errorMessage {
-				Text(error).foregroundStyle(.red)
+			VStack(spacing: HareSpacing.sm) {
+				Text("Sign in to chat with your organization's agents.")
+				if let error = model.errorMessage {
+					HareInlineErrorView(error)
+						.frame(maxWidth: 360)
+				}
 			}
 		} actions: {
 			VStack(spacing: 12) {
+				if model.isSigningIn {
+					HStack(spacing: HareSpacing.xs) {
+						ProgressView()
+							.controlSize(.small)
+						Text("Signing in…")
+							.font(HareTypography.footnote)
+							.foregroundStyle(.secondary)
+					}
+					.accessibilityElement(children: .combine)
+				}
 				AppleSignInButton { result in
 					switch result {
 					case .success(let credential):
@@ -76,6 +89,12 @@ struct SignInView: View {
 		}
 		.frame(maxWidth: AdaptiveLayoutMetrics.defaultReadableWidth)
 		.frame(maxWidth: .infinity)
+		.sensoryFeedback(.error, trigger: model.errorMessage) { _, message in
+			message != nil
+		}
+		.sensoryFeedback(.selection, trigger: model.isSigningIn) { _, isSigningIn in
+			isSigningIn
+		}
 	}
 }
 
