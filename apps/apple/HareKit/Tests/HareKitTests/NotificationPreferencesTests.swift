@@ -233,7 +233,7 @@ struct NotificationPreferencesTests {
 	}
 
 	@Test func pushDevicePlatformMetadataAndShortToken() {
-		let platforms: [PushDevicePlatform] = [.ios, .ipados, .macos, .watchos, .tvos]
+		let platforms = PushDevicePlatform.allCases
 		#expect(Set(platforms.map(\.displayName)).count == platforms.count)
 		#expect(Set(platforms.map(\.systemImage)).count == platforms.count)
 
