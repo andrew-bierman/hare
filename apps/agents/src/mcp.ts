@@ -94,17 +94,22 @@ export type SqlExec = <T = Record<string, unknown>>(
 /** Keeps secret values out of MCP connection-error logs. */
 export function redactMcpSecrets(error: unknown, secrets: string[]): string {
 	let message = error instanceof Error ? error.message : String(error)
+	if (secrets.length === 0) return message
 	for (const secret of secrets) {
-		if (secret) message = message.split(secret).join('[redacted]')
+		if (secret && message.includes(secret)) {
+			message = message.replaceAll(secret, '[redacted]')
+		}
 	}
 	return message
 }
 
 /**
  * Durable Object SQLite store for MCP header secret fingerprints (`hare_mcp_secret_state`).
+ * Memoizes fingerprints per server in memory to avoid repeated SQLite reads/no-op writes during sync.
  */
 export class HareMcpSecretStateStore {
 	readonly #sql: SqlExec
+	readonly #cache = new Map<string, string | null>()
 	#ready = false
 
 	constructor(sql: SqlExec) {
@@ -119,21 +124,29 @@ export class HareMcpSecretStateStore {
 	}
 
 	get(serverId: string): string | null {
+		const cached = this.#cache.get(serverId)
+		if (cached !== undefined) return cached
 		this.ensureTable()
 		const [row] = this.#sql<{ fingerprint: string }>`SELECT fingerprint FROM hare_mcp_secret_state
 			WHERE server_id = ${serverId}`
-		return row?.fingerprint ?? null
+		const value = row?.fingerprint ?? null
+		this.#cache.set(serverId, value)
+		return value
 	}
 
 	set(serverId: string, fingerprint: string) {
+		if (this.#cache.get(serverId) === fingerprint) return
 		this.ensureTable()
 		this
 			.#sql`INSERT INTO hare_mcp_secret_state (server_id, fingerprint) VALUES (${serverId}, ${fingerprint})
 			ON CONFLICT(server_id) DO UPDATE SET fingerprint = excluded.fingerprint`
+		this.#cache.set(serverId, fingerprint)
 	}
 
 	clear(serverId: string) {
+		if (this.#cache.has(serverId) && this.#cache.get(serverId) === null) return
 		this.ensureTable()
 		this.#sql`DELETE FROM hare_mcp_secret_state WHERE server_id = ${serverId}`
+		this.#cache.set(serverId, null)
 	}
 }
