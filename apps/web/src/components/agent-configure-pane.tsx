@@ -5,7 +5,7 @@ import type { SetupStep } from '@hare/templates'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
 import { CheckCircle2Icon, ChevronDownIcon, CircleIcon, SettingsIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AgentSettingsForm } from '@/components/agent-settings'
 import { LoadError } from '@/components/load-error'
 import { Badge } from '@/components/ui/badge'
@@ -23,7 +23,9 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { agentSettingsQuery } from '@/lib/agent-settings'
+import { setupProgressPercent } from '@/lib/agent-setup-import-ux'
 import { setupStepSummary } from '@/lib/setup-steps'
+import { cn } from '@/lib/utils'
 
 export function AgentConfigurePane({
 	agentId,
@@ -47,7 +49,14 @@ export function AgentConfigurePane({
 		<div className="flex h-full min-h-0 flex-col">
 			{showHeader && (
 				<div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
-					<span className="font-medium text-sm">Configure</span>
+					<div className="flex items-center gap-2">
+						<span className="font-medium text-sm">Configure</span>
+						{data && (
+							<Badge variant="outline" className="text-[11px] tabular-nums">
+								v{data.agent.versionNumber}
+							</Badge>
+						)}
+					</div>
 					<Button variant="outline" size="sm" asChild>
 						<Link to="/settings/$agentId" params={{ agentId }}>
 							<SettingsIcon />
@@ -84,7 +93,8 @@ export function AgentConfigurePane({
 	)
 }
 
-function SetupChecklist({
+/** Template setup checklist card with visual progress bar, exported for direct SSR/unit testing. */
+export function SetupChecklist({
 	steps,
 	definition,
 	focusOnInitialComplete,
@@ -95,7 +105,9 @@ function SetupChecklist({
 	focusOnInitialComplete: boolean
 	onComplete?: () => void
 }) {
-	const summary = setupStepSummary(steps, definition)
+	const summary = useMemo(() => setupStepSummary(steps, definition), [steps, definition])
+	const percent = setupProgressPercent(summary.doneCount, summary.total)
+	const remaining = summary.total - summary.doneCount
 	const [openOverride, setOpenOverride] = useState<{ forAllDone: boolean; open: boolean } | null>(
 		null,
 	)
@@ -124,28 +136,54 @@ function SetupChecklist({
 	}, [summary.allDone, focusOnInitialComplete])
 
 	return (
-		<Card size="sm">
+		<Card size="sm" data-setup-checklist>
 			<Collapsible
 				open={open}
 				onOpenChange={(next) => setOpenOverride({ forAllDone: summary.allDone, open: next })}
 			>
-				<CardHeader>
+				<CardHeader className="space-y-2">
 					<CollapsibleTrigger asChild>
 						<button
 							type="button"
 							className="flex w-full items-center justify-between gap-2 text-left"
 						>
-							<div className="flex items-center gap-2">
+							<div className="flex flex-wrap items-center gap-2">
 								<CardTitle>Setup</CardTitle>
-								<Badge variant={summary.allDone ? 'secondary' : 'outline'}>
+								<Badge variant={summary.allDone ? 'secondary' : 'outline'} className="tabular-nums">
 									{summary.doneCount}/{summary.total}
 								</Badge>
+								<span
+									className={cn(
+										'text-xs',
+										summary.allDone
+											? 'font-medium text-emerald-700 dark:text-emerald-400'
+											: 'text-muted-foreground tabular-nums',
+									)}
+								>
+									{summary.allDone ? 'Ready' : `${remaining} remaining`}
+								</span>
 							</div>
 							<ChevronDownIcon
 								className={`size-4 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`}
 							/>
 						</button>
 					</CollapsibleTrigger>
+					<div
+						role="progressbar"
+						aria-label="Agent setup progress"
+						aria-valuemin={0}
+						aria-valuemax={100}
+						aria-valuenow={percent}
+						className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+					>
+						<div
+							className={cn(
+								'h-full rounded-full transition-[width] duration-300',
+								summary.allDone ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-primary',
+							)}
+							style={{ width: `${percent}%` }}
+						/>
+					</div>
 				</CardHeader>
 				<CollapsibleContent>
 					<CardContent className="pt-3">
@@ -154,13 +192,15 @@ function SetupChecklist({
 								<Item key={item.step} variant="muted" size="sm">
 									<ItemMedia variant="icon">
 										{item.done ? (
-											<CheckCircle2Icon className="text-foreground" />
+											<CheckCircle2Icon className="text-emerald-700 dark:text-emerald-400" />
 										) : (
 											<CircleIcon className="text-muted-foreground" />
 										)}
 									</ItemMedia>
 									<ItemContent>
-										<ItemTitle>{item.title}</ItemTitle>
+										<ItemTitle className={cn(item.done && 'text-muted-foreground line-through')}>
+											{item.title}
+										</ItemTitle>
 										<ItemDescription>{item.description}</ItemDescription>
 									</ItemContent>
 								</Item>

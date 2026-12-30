@@ -3,7 +3,7 @@ import type { McpServerStatus, SubAgentMcpStatus } from '@hare/definition'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { PanelRightIcon, SearchIcon, XIcon } from 'lucide-react'
-import { type ReactNode, type RefObject, useMemo, useState } from 'react'
+import { memo, type ReactNode, type RefObject, useMemo, useState } from 'react'
 import { AgentFiles } from '@/components/agent-files'
 import { AgentMemory } from '@/components/agent-memory'
 import { LocalDateTime } from '@/components/local-time'
@@ -40,6 +40,9 @@ import {
 } from '@/lib/mcp-inspector'
 import { cn } from '@/lib/utils'
 
+const EMPTY_OWN_SERVERS: readonly McpServerStatus[] = []
+const EMPTY_SUBAGENT_SERVERS: readonly SubAgentMcpStatus[] = []
+
 function statusDotClass(status: McpServerStatus): string {
 	const diag = inspectMcpServer(status)
 	if (diag.isConnected) return 'bg-emerald-500'
@@ -48,7 +51,7 @@ function statusDotClass(status: McpServerStatus): string {
 	return 'bg-sky-500 animate-pulse'
 }
 
-function ContextMcpServerRow({
+const ContextMcpServerRow = memo(function ContextMcpServerRow({
 	status,
 	subAgentId,
 	renderActions,
@@ -96,7 +99,7 @@ function ContextMcpServerRow({
 			</div>
 		</Item>
 	)
-}
+})
 
 /** Presentational MCP Apps tab body for the chat context drawer, exported for direct SSR/unit testing. */
 export function ChatContextMcpPanel({
@@ -190,6 +193,13 @@ export function ChatContextMcpPanel({
 							<Input
 								value={searchQuery}
 								onChange={(e) => onSearchQueryChange(e.target.value)}
+								onKeyDown={(e) => {
+									if (e.key === 'Escape' && searchQuery) {
+										e.preventDefault()
+										e.stopPropagation()
+										onSearchQueryChange('')
+									}
+								}}
 								placeholder="Filter servers or tools…"
 								className="h-8 pl-8 text-xs"
 								aria-label="Filter MCP apps and tools"
@@ -336,9 +346,9 @@ export function AgentInspector({
 		enabled: open && Boolean(orgId),
 	})
 
-	const own = ownQuery.data ?? []
-	const subAgents = subAgentsQuery.data ?? []
-	const summary = summarizeMcpConnections({ own, subAgents })
+	const own = ownQuery.data ?? EMPTY_OWN_SERVERS
+	const subAgents = subAgentsQuery.data ?? EMPTY_SUBAGENT_SERVERS
+	const summary = useMemo(() => summarizeMcpConnections({ own, subAgents }), [own, subAgents])
 	const memoryEnabled = settingsQuery.data?.definition.memory.enabled ?? true
 	const [chosen, setChosen] = useState<InspectorTab>('setup')
 	const tab = chosen === 'setup' && !setup ? 'apps' : chosen
