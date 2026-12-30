@@ -98,24 +98,45 @@ export async function generatePushSubscriptionKeys(): Promise<{
 	}
 }
 
-async function normalizeVapidPrivateKey(options: {
+const MAX_VAPID_KEY_CACHE_SIZE = 16
+const normalizedVapidPrivateKeyCache = new Map<string, Promise<string>>()
+
+function normalizeVapidPrivateKey(options: {
 	privateKeyB64: string
 	publicKeyB64: string
 }): Promise<string> {
-	const priv = base64UrlDecode(options.privateKeyB64)
-	if (priv.byteLength === 32) {
-		const pub = base64UrlDecode(options.publicKeyB64)
-		if (pub.byteLength !== 65 || pub[0] !== 0x04) {
-			throw new Error('Invalid VAPID public key: expected 65-byte uncompressed P-256 point.')
+	const cacheKey = `${options.publicKeyB64}\0${options.privateKeyB64}`
+	const cached = normalizedVapidPrivateKeyCache.get(cacheKey)
+	if (cached) return cached
+	const pending = (async () => {
+		const priv = base64UrlDecode(options.privateKeyB64)
+		if (priv.byteLength === 32) {
+			const pub = base64UrlDecode(options.publicKeyB64)
+			if (pub.byteLength !== 65 || pub[0] !== 0x04) {
+				throw new Error('Invalid VAPID public key: expected 65-byte uncompressed P-256 point.')
+			}
+			return base64UrlEncode(priv)
 		}
-		return base64UrlEncode(priv)
+		const key = await subtle.importKey(
+			'pkcs8',
+			priv,
+			{ name: 'ECDSA', namedCurve: 'P-256' },
+			true,
+			['sign'],
+		)
+		const jwk = (await subtle.exportKey('jwk', key)) as JsonWebKey
+		if (!jwk.d) throw new Error('Failed to export VAPID private scalar.')
+		return jwk.d
+	})().catch((error: unknown) => {
+		normalizedVapidPrivateKeyCache.delete(cacheKey)
+		throw error
+	})
+	if (normalizedVapidPrivateKeyCache.size >= MAX_VAPID_KEY_CACHE_SIZE) {
+		const oldest = normalizedVapidPrivateKeyCache.keys().next().value
+		if (oldest !== undefined) normalizedVapidPrivateKeyCache.delete(oldest)
 	}
-	const key = await subtle.importKey('pkcs8', priv, { name: 'ECDSA', namedCurve: 'P-256' }, true, [
-		'sign',
-	])
-	const jwk = (await subtle.exportKey('jwk', key)) as JsonWebKey
-	if (!jwk.d) throw new Error('Failed to export VAPID private scalar.')
-	return jwk.d
+	normalizedVapidPrivateKeyCache.set(cacheKey, pending)
+	return pending
 }
 
 /** Derives a valid RFC 8292 VAPID `sub` (`https:` origin or `mailto:`) from a configured URL. */

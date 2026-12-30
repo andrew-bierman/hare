@@ -68,26 +68,43 @@ export interface SubAgentSummary {
 	description: string
 }
 
-/** Loads summaries for the given sub-agent ids in one query. */
+/** D1 caps bound parameters at 100 per SQL statement. */
+const IN_QUERY_CHUNK_SIZE = 90
+
+function chunkUnique(ids: readonly string[]): string[][] {
+	const unique = [...new Set(ids)]
+	const chunks: string[][] = []
+	for (let i = 0; i < unique.length; i += IN_QUERY_CHUNK_SIZE) {
+		chunks.push(unique.slice(i, i + IN_QUERY_CHUNK_SIZE))
+	}
+	return chunks
+}
+
+/** Loads summaries for the given sub-agent ids in deduplicated, D1-safe parallel chunks. */
 export async function loadSubAgentSummaries(
 	db: Db,
 	agentIds: readonly string[],
 ): Promise<SubAgentSummary[]> {
-	if (agentIds.length === 0) return []
-	const rows = await db
-		.select({
-			agentId: agents.id,
-			organizationId: agents.organizationId,
-			name: agents.name,
-			status: agents.status,
-			orgStatus: orgBilling.status,
-			definition: agentVersions.definition,
-		})
-		.from(agents)
-		.leftJoin(agentVersions, eq(agentVersions.id, agents.activeVersionId))
-		.leftJoin(orgBilling, eq(orgBilling.organizationId, agents.organizationId))
-		.where(inArray(agents.id, [...agentIds]))
-	return rows.map((row) => {
+	const chunks = chunkUnique(agentIds)
+	if (chunks.length === 0) return []
+	const batches = await Promise.all(
+		chunks.map((chunk) =>
+			db
+				.select({
+					agentId: agents.id,
+					organizationId: agents.organizationId,
+					name: agents.name,
+					status: agents.status,
+					orgStatus: orgBilling.status,
+					definition: agentVersions.definition,
+				})
+				.from(agents)
+				.leftJoin(agentVersions, eq(agentVersions.id, agents.activeVersionId))
+				.leftJoin(orgBilling, eq(orgBilling.organizationId, agents.organizationId))
+				.where(inArray(agents.id, chunk)),
+		),
+	)
+	return batches.flat().map((row) => {
 		const def = row.definition as { description?: unknown } | null
 		const suspended = row.status === 'suspended' || row.orgStatus === 'suspended'
 		return {
@@ -102,16 +119,21 @@ export async function loadSubAgentSummaries(
 
 /** The catalog's reasoning efforts and context window for the given model ids; unknown ids are absent. */
 export async function catalogEfforts(db: Db, ids: readonly string[]) {
-	if (ids.length === 0) return []
-	const rows = await db
-		.select({
-			id: modelCatalog.id,
-			efforts: modelCatalog.efforts,
-			contextWindow: modelCatalog.contextWindow,
-		})
-		.from(modelCatalog)
-		.where(inArray(modelCatalog.id, [...ids]))
-	return rows.map((r) => ({
+	const chunks = chunkUnique(ids)
+	if (chunks.length === 0) return []
+	const batches = await Promise.all(
+		chunks.map((chunk) =>
+			db
+				.select({
+					id: modelCatalog.id,
+					efforts: modelCatalog.efforts,
+					contextWindow: modelCatalog.contextWindow,
+				})
+				.from(modelCatalog)
+				.where(inArray(modelCatalog.id, chunk)),
+		),
+	)
+	return batches.flat().map((r) => ({
 		id: r.id,
 		efforts: (r.efforts ?? []) as ReasoningEffort[],
 		contextWindow: r.contextWindow,
