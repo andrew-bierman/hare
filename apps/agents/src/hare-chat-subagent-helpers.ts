@@ -166,21 +166,29 @@ export class HareSubAgentStore {
 		if (this.#identity) return this.#identity
 		if (!hasParent) return undefined
 		this.ensureTable()
-		const [row] = this.#sql<SubAgentIdentity>`SELECT sub_agent_id AS subAgentId,
-			parent_agent_id AS parentAgentId, user_id AS userId, org_id AS orgId
-			FROM hare_sub_agent WHERE id = 1`
+		const [row] = this.#sql<
+			Omit<SubAgentIdentity, 'inlineWorker'> & { configJson: string | null }
+		>`SELECT s.sub_agent_id AS subAgentId, s.parent_agent_id AS parentAgentId,
+			s.user_id AS userId, s.org_id AS orgId, i.config_json AS configJson
+			FROM hare_sub_agent s
+			LEFT JOIN hare_sub_agent_inline i ON i.id = s.id
+			WHERE s.id = 1`
 		if (!row) return undefined
-		const [inlineRow] = this.#sql<{ configJson: string }>`SELECT config_json AS configJson
-			FROM hare_sub_agent_inline WHERE id = 1`
 		let inlineWorker: InlineWorkerConfig | undefined
-		if (inlineRow?.configJson) {
+		if (row.configJson) {
 			try {
-				inlineWorker = JSON.parse(inlineRow.configJson) as InlineWorkerConfig
+				inlineWorker = JSON.parse(row.configJson) as InlineWorkerConfig
 			} catch {
 				// Ignore malformed inline config
 			}
 		}
-		const resolved: SubAgentIdentity = { ...row, ...(inlineWorker && { inlineWorker }) }
+		const resolved: SubAgentIdentity = {
+			subAgentId: row.subAgentId,
+			parentAgentId: row.parentAgentId,
+			userId: row.userId,
+			orgId: row.orgId,
+			...(inlineWorker && { inlineWorker }),
+		}
 		this.#identity = resolved
 		return resolved
 	}

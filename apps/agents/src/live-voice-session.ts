@@ -30,6 +30,19 @@ const SETUP_TIMEOUT_MS = 10_000
 const MIC_IDLE_MS = 1_000
 const NORMAL_CLOSURE = 1000
 const OUTPUT_SAMPLE_RATE = 24_000
+const AUDIO_CONFIG_FRAME = JSON.stringify({
+	type: 'audio_config',
+	format: 'pcm16',
+	sampleRate: OUTPUT_SAMPLE_RATE,
+})
+const PLAYBACK_INTERRUPT_FRAME = '{"type":"playback_interrupt"}'
+const TRANSCRIPT_START_ASSISTANT_FRAME = '{"type":"transcript_start","role":"assistant"}'
+const STATUS_FRAMES = {
+	idle: '{"type":"status","status":"idle"}',
+	listening: '{"type":"status","status":"listening"}',
+	thinking: '{"type":"status","status":"thinking"}',
+	speaking: '{"type":"status","status":"speaking"}',
+} as const
 
 export const DELEGATE_TOOL_NAME = 'delegate_to_think'
 
@@ -129,7 +142,7 @@ export class LiveVoiceSession {
 			this.#sendRaw(openaiCancelResponseFrame())
 		}
 		this.#finishAssistantTurn()
-		this.#sendClientJson({ type: 'playback_interrupt' })
+		this.#sendClientRaw(PLAYBACK_INTERRUPT_FRAME)
 		this.#setStatus('listening')
 	}
 
@@ -363,27 +376,35 @@ export class LiveVoiceSession {
 		if (this.#ready) return
 		this.#ready = true
 		clearTimeout(this.#setupTimer)
-		this.#sendClientJson({
-			type: 'audio_config',
-			format: 'pcm16',
-			sampleRate: OUTPUT_SAMPLE_RATE,
-		})
+		this.#sendClientRaw(AUDIO_CONFIG_FRAME)
 		this.#setStatus('listening')
 		const buffered = this.#pendingAudio
 		this.#pendingAudio = []
-		for (const chunk of buffered) this.#forwardAudio(chunk)
+		if (buffered.length === 0) return
+		let sentAny = false
+		for (const chunk of buffered) {
+			if (!this.#forwardAudio(chunk, { armIdleTimer: false })) break
+			sentAny = true
+		}
+		if (sentAny && this.#opts.api === 'google-live' && !this.#ended && this.#ready) {
+			this.#armIdleTimer()
+		}
 	}
 
-	#forwardAudio(pcm16k: ArrayBuffer): void {
+	#armIdleTimer(): void {
+		clearTimeout(this.#idleTimer)
+		this.#idleTimer = setTimeout(() => {
+			if (!this.#ended && this.#ready) this.#sendRaw(googleAudioStreamEndFrame())
+		}, MIC_IDLE_MS)
+	}
+
+	#forwardAudio(pcm16k: ArrayBuffer, options?: { armIdleTimer?: boolean }): boolean {
 		if (this.#opts.api === 'google-live') {
-			if (!this.#sendRaw(googleAudioFrame(pcm16k))) return
-			clearTimeout(this.#idleTimer)
-			this.#idleTimer = setTimeout(() => {
-				if (!this.#ended && this.#ready) this.#sendRaw(googleAudioStreamEndFrame())
-			}, MIC_IDLE_MS)
-		} else {
-			this.#sendRaw(openaiAudioAppendFrame(pcm16k))
+			if (!this.#sendRaw(googleAudioFrame(pcm16k))) return false
+			if (options?.armIdleTimer !== false) this.#armIdleTimer()
+			return true
 		}
+		return this.#sendRaw(openaiAudioAppendFrame(pcm16k))
 	}
 
 	#onOutputAudio(data: ArrayBuffer): void {
@@ -401,7 +422,7 @@ export class LiveVoiceSession {
 		if (!delta) return
 		if (!this.#assistantTurnOpen) {
 			this.#assistantTurnOpen = true
-			this.#sendClientJson({ type: 'transcript_start', role: 'assistant' })
+			this.#sendClientRaw(TRANSCRIPT_START_ASSISTANT_FRAME)
 		}
 		this.#assistantText += delta
 		this.#sendClientJson({ type: 'transcript_delta', text: delta })
@@ -418,7 +439,7 @@ export class LiveVoiceSession {
 
 	#onBargeIn(): void {
 		this.#finishAssistantTurn()
-		this.#sendClientJson({ type: 'playback_interrupt' })
+		this.#sendClientRaw(PLAYBACK_INTERRUPT_FRAME)
 		this.#setStatus('listening')
 	}
 
@@ -456,15 +477,19 @@ export class LiveVoiceSession {
 	#setStatus(status: 'idle' | 'listening' | 'thinking' | 'speaking'): void {
 		if (this.#status === status) return
 		this.#status = status
-		this.#sendClientJson({ type: 'status', status })
+		this.#sendClientRaw(STATUS_FRAMES[status])
 	}
 
-	#sendClientJson(payload: Record<string, unknown>): void {
+	#sendClientRaw(frame: string): void {
 		try {
-			this.#opts.connection.send(JSON.stringify(payload))
+			this.#opts.connection.send(frame)
 		} catch {
 			// Ignore closed client sockets.
 		}
+	}
+
+	#sendClientJson(payload: Record<string, unknown>): void {
+		this.#sendClientRaw(JSON.stringify(payload))
 	}
 
 	#sendRaw(frame: string): boolean {

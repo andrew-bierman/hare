@@ -12,7 +12,7 @@ import {
 	wrapLanguageModel,
 } from 'ai'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { geminiFileSlicingMiddleware } from '../src/google-file-slicing'
+import { applyGeminiFileSlicing, geminiFileSlicingMiddleware } from '../src/google-file-slicing'
 import { definition, seedAgent, seedOrg } from './helpers'
 import type { HareChat as TestHareChat } from './worker'
 
@@ -184,6 +184,11 @@ describe('Gemini file slicing requests', () => {
 			documentMetadata: { startPage: 9 },
 			mediaResolution: { level: 'MEDIA_RESOLUTION_LOW' },
 		})
+	})
+
+	it('returns the original prompt reference unchanged when no file part requests slicing', () => {
+		const prompt = [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'hello' }] }]
+		expect(applyGeminiFileSlicing(prompt)).toBe(prompt)
 	})
 })
 

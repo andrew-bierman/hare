@@ -12,14 +12,22 @@ export interface TemplateScope {
 	steps: ReadonlyMap<string, StepValues>
 }
 
+const ARRAY_INDEX_RE = /^\d+$/
+
+function readOwnSegment(current: unknown, key: string): unknown {
+	if (typeof current !== 'object' || current === null) return undefined
+	if (Array.isArray(current) && !ARRAY_INDEX_RE.test(key)) return undefined
+	if (!Object.hasOwn(current, key)) return undefined
+	return (current as Record<string, unknown>)[key]
+}
+
 /** Reads a dot path from JSON-like data. Own properties and array indexes only, so prototypes stay out of reach. */
 export function getPath({ value, path }: { value: unknown; path: string }): unknown {
+	if (!path.includes('.')) return readOwnSegment(value, path)
 	let current = value
 	for (const key of path.split('.')) {
-		if (typeof current !== 'object' || current === null) return undefined
-		if (Array.isArray(current) && !/^\d+$/.test(key)) return undefined
-		if (!Object.hasOwn(current, key)) return undefined
-		current = (current as Record<string, unknown>)[key]
+		current = readOwnSegment(current, key)
+		if (current === undefined) return undefined
 	}
 	return current
 }
@@ -28,7 +36,9 @@ export function getPath({ value, path }: { value: unknown; path: string }): unkn
 export function truncateText({ text, limit }: { text: string; limit: number }): string {
 	if (limit <= 0) return ''
 	if (text.length <= limit) return text
-	const splitsPair = /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(text.slice(limit - 1, limit + 1))
+	const last = text.charCodeAt(limit - 1)
+	const next = text.charCodeAt(limit)
+	const splitsPair = last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff
 	return text.slice(0, splitsPair ? limit - 1 : limit)
 }
 
@@ -62,6 +72,7 @@ export function renderTemplate({
 	scope: TemplateScope
 }): string {
 	const limit = WORKFLOW_LIMITS.promptChars
+	if (!template.includes('{{')) return truncateText({ text: template, limit })
 	let text = ''
 	let end = 0
 	for (const ref of workflowTemplateRefs(template)) {

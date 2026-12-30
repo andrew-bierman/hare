@@ -10,6 +10,7 @@ function createFakeSubAgentStore() {
 	} | null = null
 	let inlineConfig: string | null = null
 	let spawns = 0
+	let identityReadQueries = 0
 
 	const sql: SqlExec = ((strings: TemplateStringsArray, ...values: unknown[]) => {
 		const query = strings.join('?')
@@ -28,21 +29,19 @@ function createFakeSubAgentStore() {
 			subAgent = { subAgentId, parentAgentId, userId, orgId }
 			return []
 		}
-		if (query.includes('FROM hare_sub_agent_inline')) {
-			return inlineConfig ? [{ configJson: inlineConfig }] : []
-		}
 		if (query.includes('FROM hare_sub_agent')) {
-			return subAgent ? [subAgent] : []
+			identityReadQueries += 1
+			return subAgent ? [{ ...subAgent, configJson: inlineConfig }] : []
 		}
 		return []
 	}) as SqlExec
 
-	return new HareSubAgentStore(sql)
+	return { store: new HareSubAgentStore(sql), sql, identityReadQueries: () => identityReadQueries }
 }
 
 describe('HareSubAgentStore', () => {
 	it('enforces spawn budgets and persists sub-agent identity with inline worker config', () => {
-		const store = createFakeSubAgentStore()
+		const { store, sql, identityReadQueries } = createFakeSubAgentStore()
 		expect(store.consumeSpawns(1, 2)).toEqual({ allowed: true, used: 1 })
 		expect(store.consumeSpawns(2, 2)).toEqual({ allowed: false, used: 1 })
 		expect(store.consumeSpawns(1, 2)).toEqual({ allowed: true, used: 2 })
@@ -65,5 +64,15 @@ describe('HareSubAgentStore', () => {
 			parentAgentId: 'parent-1',
 			inlineWorker: { name: 'helper' },
 		})
+
+		// Cold read loads identity + inline worker config in one LEFT JOIN query.
+		const cold = new HareSubAgentStore(sql)
+		const beforeCold = identityReadQueries()
+		expect(cold.readIdentity(true)).toMatchObject({
+			subAgentId: 'sub-1',
+			parentAgentId: 'parent-1',
+			inlineWorker: { name: 'helper' },
+		})
+		expect(identityReadQueries() - beforeCold).toBe(1)
 	})
 })
