@@ -274,7 +274,8 @@ struct ChatScrollStateTests {
 		#expect(controller.scrollTargetsEnabled)
 	}
 
-	@Test("jumpToBottomTapped re-engages following and clears scrollTargetsEnabled")
+	@MainActor
+	@Test("jumpToBottom re-engages following and clears scrollTargetsEnabled")
 	func jumpToBottomReengagesFollowing() {
 		let controller = ChatScrollController()
 		let bottom = ChatScrollMetrics(contentHeight: 5000, visibleMaxY: 5000, visibleHeight: 700)
@@ -286,7 +287,7 @@ struct ChatScrollStateTests {
 		#expect(!controller.following)
 		#expect(controller.scrollTargetsEnabled)
 
-		controller.jumpToBottomTapped()
+		controller.jumpToBottom()
 		#expect(controller.following)
 		#expect(!controller.scrollTargetsEnabled)
 	}
