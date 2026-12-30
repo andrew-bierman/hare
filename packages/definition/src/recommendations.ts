@@ -263,16 +263,19 @@ export function recommendationForField(
 	}
 }
 
+const US_NUMBER_FORMAT = new Intl.NumberFormat('en-US')
+
 /** Formats a concise recommendation + range hint shared by web and native settings UIs. */
 export function recommendationHint(
 	rec: NumericRecommendation,
 	options?: { unit?: string },
 ): string {
-	const fmt = (n: number) => n.toLocaleString('en-US')
 	const suffix = options?.unit ? ` ${options.unit}` : ''
 	const recommendedText =
-		rec.recommended === null ? 'provider default' : `${fmt(rec.recommended)}${suffix}`
-	return `Recommended: ${recommendedText} (range ${fmt(rec.min)}–${fmt(rec.max)}${suffix}).`
+		rec.recommended === null
+			? 'provider default'
+			: `${US_NUMBER_FORMAT.format(rec.recommended)}${suffix}`
+	return `Recommended: ${recommendedText} (range ${US_NUMBER_FORMAT.format(rec.min)}–${US_NUMBER_FORMAT.format(rec.max)}${suffix}).`
 }
 
 /**
@@ -297,14 +300,13 @@ export function overflowWarningForField(options: {
 	const modelName = model.label ?? model.id
 	const contextWindow = positiveInt(model.contextWindow)
 	const maxOutput = positiveInt(model.maxOutputTokens)
-	const fmt = (n: number) => n.toLocaleString('en-US')
 
 	if (path === 'model.sampling.maxOutputTokens') {
 		if (maxOutput !== null && value > maxOutput) {
-			return `Exceeds ${modelName}'s max output (${fmt(maxOutput)} tokens).`
+			return `Exceeds ${modelName}'s max output (${US_NUMBER_FORMAT.format(maxOutput)} tokens).`
 		}
 		if (contextWindow !== null && value > contextWindow) {
-			return `Exceeds ${modelName}'s context window (${fmt(contextWindow)} tokens).`
+			return `Exceeds ${modelName}'s context window (${US_NUMBER_FORMAT.format(contextWindow)} tokens).`
 		}
 		return null
 	}
@@ -317,10 +319,10 @@ export function overflowWarningForField(options: {
 	}
 
 	if (contextWindow !== null && value > contextWindow) {
-		return `Exceeds ${modelName}'s context window (${fmt(contextWindow)} tokens).`
+		return `Exceeds ${modelName}'s context window (${US_NUMBER_FORMAT.format(contextWindow)} tokens).`
 	}
 	if (value > rec.max) {
-		return `Exceeds recommended maximum (${fmt(rec.max)} tokens) for ${modelName}.`
+		return `Exceeds recommended maximum (${US_NUMBER_FORMAT.format(rec.max)} tokens) for ${modelName}.`
 	}
 	return null
 }
@@ -363,14 +365,18 @@ export function hasRecommendationDiff(
 	definition: AgentDefinition,
 	model: CatalogModelStats | null | undefined,
 ): boolean {
-	const next = applyModelRecommendations(definition, model)
+	const rec = recommendModelSettings(model)
 	return (
-		next.memory.maxTokens !== definition.memory.maxTokens ||
-		next.session.compactAfterTokens !== definition.session.compactAfterTokens ||
-		next.session.keepRecentTokens !== definition.session.keepRecentTokens ||
-		next.session.overflowGuardTokens !== definition.session.overflowGuardTokens ||
-		next.model.sampling.maxOutputTokens !== definition.model.sampling.maxOutputTokens ||
-		next.model.sampling.temperature !== definition.model.sampling.temperature ||
-		next.model.reasoningEffort !== definition.model.reasoningEffort
+		(rec.memory.maxTokens.recommended ?? definition.memory.maxTokens) !==
+			definition.memory.maxTokens ||
+		(rec.session.compactAfterTokens.recommended ?? definition.session.compactAfterTokens) !==
+			definition.session.compactAfterTokens ||
+		(rec.session.keepRecentTokens.recommended ?? definition.session.keepRecentTokens) !==
+			definition.session.keepRecentTokens ||
+		(rec.session.overflowGuardTokens.recommended ?? definition.session.overflowGuardTokens) !==
+			definition.session.overflowGuardTokens ||
+		rec.model.sampling.maxOutputTokens.recommended !== definition.model.sampling.maxOutputTokens ||
+		rec.model.sampling.temperature.recommended !== definition.model.sampling.temperature ||
+		rec.model.reasoningEffort.recommended !== definition.model.reasoningEffort
 	)
 }
