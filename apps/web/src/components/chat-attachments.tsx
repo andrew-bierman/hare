@@ -4,6 +4,7 @@ import type { FileUIPart } from 'ai'
 import {
 	DownloadIcon,
 	ExternalLinkIcon,
+	EyeIcon,
 	FileCodeIcon,
 	FileSpreadsheetIcon,
 	FileTextIcon,
@@ -35,6 +36,7 @@ import {
 	PromptInputHeader,
 	usePromptInputAttachments,
 } from '@/components/ai-elements/prompt-input'
+import { ChatAttachmentPreviewDialog } from '@/components/chat-attachment-preview-dialog'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -43,6 +45,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@/components/ui/dialog'
+import { getFilePreviewCapability } from '@/lib/artifact-preview'
 import { attachmentDisplayKind, type MessagePartEntry } from '@/lib/chat-view'
 import { fileDownloadUrl } from '@/lib/files'
 import { cn } from '@/lib/utils'
@@ -184,6 +187,7 @@ export function MessageFileAttachments({
 	alignEnd: boolean
 }) {
 	const [previewImage, setPreviewImage] = useState<FileUIPart | null>(null)
+	const [previewTextFile, setPreviewTextFile] = useState<FileUIPart | null>(null)
 	const fileEntries = entries.filter(
 		(entry): entry is { part: FileUIPart; index: number } => entry.part.type === 'file',
 	)
@@ -235,11 +239,30 @@ export function MessageFileAttachments({
 						const label = getAttachmentLabel(data)
 						const kind = attachmentDisplayKind(part.mediaType, part.filename)
 						const downloadHref = fileDownloadUrl(part.url)
+						const canPreviewText =
+							Boolean(part.url) &&
+							getFilePreviewCapability({
+								mediaType: part.mediaType ?? '',
+								filename: part.filename ?? label,
+								size: 0,
+							}).mode === 'text'
 						return (
 							<Attachment key={key} data={data} className="h-auto max-w-xs py-1.5 pr-1.5 pl-2.5">
 								<AttachmentPreview fallbackIcon={fileIconFor(part.mediaType, part.filename)} />
 								<AttachmentInfo showMediaType />
 								<div className="flex shrink-0 items-center gap-0.5">
+									{canPreviewText && (
+										<Button
+											type="button"
+											size="icon-xs"
+											variant="ghost"
+											aria-label={`Preview ${label}`}
+											title={`Preview ${label}`}
+											onClick={() => setPreviewTextFile(part)}
+										>
+											<EyeIcon className="size-3.5" />
+										</Button>
+									)}
 									{kind === 'pdf' && part.url && (
 										<Button asChild size="icon-xs" variant="ghost">
 											<a
@@ -306,6 +329,16 @@ export function MessageFileAttachments({
 					)}
 				</DialogContent>
 			</Dialog>
+			{previewTextFile && (
+				<ChatAttachmentPreviewDialog
+					key={previewTextFile.url}
+					part={previewTextFile}
+					open
+					onOpenChange={(next) => {
+						if (!next) setPreviewTextFile(null)
+					}}
+				/>
+			)}
 		</div>
 	)
 }
