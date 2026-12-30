@@ -46,8 +46,8 @@ export function parseCloudflareGatewayUrl(
 	baseUrl: string | null | undefined,
 ): CloudflareGatewayUrl | null {
 	const trimmed = baseUrl?.trim()
-	// Fast-path: avoid throwing `new URL('')` or parsing non-gateway URLs on every BYOK check.
-	if (!trimmed || !trimmed.includes(GATEWAY_HOST)) return null
+	// Fast-path: `https://gateway.ai.cloudflare.com/v1/<a>/<g>` is at least 40 chars with `://` at index 5.
+	if (!trimmed || trimmed.length < 40 || trimmed.indexOf('://') !== 5) return null
 	let url: URL
 	try {
 		url = new URL(trimmed)
