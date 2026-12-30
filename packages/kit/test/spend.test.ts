@@ -144,7 +144,7 @@ describe('recentDays', () => {
 })
 
 describe('tokenQty', () => {
-	it('names a step\'s token counts for the ledger', () => {
+	it("names a step's token counts for the ledger", () => {
 		expect(
 			tokenQty(
 				usageOf({

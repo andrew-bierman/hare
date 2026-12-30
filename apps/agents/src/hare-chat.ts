@@ -1242,7 +1242,8 @@ export class HareChat extends VoiceThink<Env> {
 		// A BYOK primary fails closed: a missing/revoked/invalid key already threw at resolution,
 		// and a provider failure surfaces instead of silently billing Unified Billing credits. A fallback
 		// on the org's own key bills no credits either, so that one does answer.
-		if (!byokFallbackApplies({ primary: spec.byok, fallback: spec.fallbackByok })) return primaryModel
+		if (!byokFallbackApplies({ primary: spec.byok, fallback: spec.fallbackByok }))
+			return primaryModel
 		return withReasoningFallback(primaryModel, legModel(fallbackId))
 	}
 

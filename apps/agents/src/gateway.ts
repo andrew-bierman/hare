@@ -115,7 +115,8 @@ export function customProviderFetch(options: {
 		const url = new URL(input instanceof Request ? input.url : String(input))
 		const endpoint = `${url.pathname.replace(/^\/+/, '')}${url.search}`
 		const headers = new Headers(init?.headers)
-		for (const [name, value] of Object.entries(gatewayRequestHeaders(gateway))) headers.set(name, value)
+		for (const [name, value] of Object.entries(gatewayRequestHeaders(gateway)))
+			headers.set(name, value)
 		let response: Response
 		try {
 			response = await binding.fetch(
