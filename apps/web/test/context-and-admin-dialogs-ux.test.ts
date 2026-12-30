@@ -101,8 +101,16 @@ describe('admin dialogs validation and live previews', () => {
 			markupError: null,
 			markupMultiplierText: '1.25× (+25% markup)',
 		})
+		expect(evaluateCapsMarkupPreview({ rawCapUsd: '', rawMarkupBps: '1000000' })).toEqual({
+			capError: null,
+			markupError: null,
+			markupMultiplierText: '100.00× (+9900% markup)',
+		})
 		const invalid = evaluateCapsMarkupPreview({ rawCapUsd: '-1', rawMarkupBps: '9000' })
 		expect(invalid.capError).toContain('non-negative')
 		expect(invalid.markupError).toContain('between 10,000')
+		expect(
+			evaluateCapsMarkupPreview({ rawCapUsd: '', rawMarkupBps: '1000001' }).markupError,
+		).toContain('1,000,000')
 	})
 })
