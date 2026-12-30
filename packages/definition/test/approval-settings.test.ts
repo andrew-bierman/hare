@@ -215,7 +215,7 @@ describe('tools.approval.* settings controls', () => {
 		expect(
 			approvalFor({
 				def: definition,
-				toolName: 'write',
+				toolName: 'create_doc',
 				mcpServerId: 'my-docs',
 			}),
 		).toBe('ask')
