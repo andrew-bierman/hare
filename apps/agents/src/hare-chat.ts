@@ -448,6 +448,9 @@ function briefly(text: string) {
 	return `${cut.slice(0, end > 0 ? end + 1 : SPOKEN_LIMIT)} The rest is in the chat.`
 }
 
+/** Recent thread text a live call starts with, roughly 4k tokens. */
+const LIVE_HISTORY_CHARS = 16_000
+
 /** The sub-agent or worker a run was started for. */
 function taskName(run: AgentToolRunInfo) {
 	const name = (run.display as { name?: unknown } | undefined)?.name
@@ -1403,9 +1406,14 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		const tools = await this.#buildLiveTools(mode)
 		if (this.#liveStartGen.get(connection.id) !== gen) return
-		const baseInstructions = [loaded.def.instructions, turnInstructions]
+		const baseInstructions = [
+			loaded.def.instructions,
+			turnInstructions,
+			await this.#liveContext(loaded.def),
+		]
 			.filter(Boolean)
 			.join('\n\n')
+		if (this.#liveStartGen.get(connection.id) !== gen) return
 		const instructions =
 			mode === 'dual'
 				? [baseInstructions, live.dual.delegationInstructions].filter(Boolean).join('\n\n')
@@ -1505,6 +1513,33 @@ export class HareChat extends VoiceThink<Env> {
 			for (const text of pending.pendingText) session.sendText(text)
 			if (pending.interrupted) session.interrupt()
 		}
+	}
+
+	/** What a live model, which keeps no thread of its own, needs to know: what the agent remembers and said. */
+	async #liveContext(def: AgentDefinition) {
+		await this.#syncContextBlocks()
+		const remembered = ['memory', ...def.blocks.map((b) => b.label)].flatMap((label) => {
+			const content = this.context.getBlock(label)?.content.trim()
+			return content ? [`## ${label}\n${content}`] : []
+		})
+		const lines: string[] = []
+		let room = LIVE_HISTORY_CHARS
+		for (let i = this.messages.length - 1; i >= 0 && room > 0; i--) {
+			const { role, parts } = this.messages[i]!
+			const text = parts
+				.map((p) => (p.type === 'text' ? p.text : ''))
+				.join(' ')
+				.trim()
+			if (!text) continue
+			lines.unshift(`${role}: ${text.slice(0, room)}`)
+			room -= text.length
+		}
+		return [
+			...remembered,
+			...(lines.length
+				? [`## The conversation so far, before this call\n${lines.join('\n')}`]
+				: []),
+		].join('\n\n')
 	}
 
 	async #buildLiveTools(mode: 'live' | 'dual'): Promise<LiveToolDeclaration[]> {
