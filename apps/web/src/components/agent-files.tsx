@@ -1,4 +1,5 @@
-// Uploaded files manager for an agent: lists, searches, previews, uploads (click or drag-drop), downloads, and deletes thread attachments.
+// Uploaded files manager for an agent: lists, categorizes, sorts, searches, previews, uploads
+// (click or drag-drop), downloads, and deletes thread attachments.
 import { CHAT_FILE_ACCEPT, formatAttachmentSize } from '@hare/kit/browser'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -7,31 +8,36 @@ import {
 	DownloadIcon,
 	EyeIcon,
 	FileIcon,
-	Loader2Icon,
 	SearchIcon,
 	Trash2Icon,
 	UploadIcon,
 	XIcon,
 } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { ArtifactPreview } from '@/components/artifact-preview'
+import { AgentFilePreviewDialog } from '@/components/agent-file-preview'
 import { ConfirmButton } from '@/components/confirm-button'
 import { LoadError } from '@/components/load-error'
 import { LocalDateTime } from '@/components/local-time'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogHeader,
-	DialogTitle,
-} from '@/components/ui/dialog'
 import { FieldDescription, FieldLegend, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
-import { filterAgentFiles, getFilePreviewCapability } from '@/lib/artifact-preview'
+import {
+	type AgentFileCategory,
+	type AgentFileSort,
+	filterAndSortAgentFiles,
+	summarizeAgentFileCategories,
+} from '@/lib/artifact-inspector'
+import { getFilePreviewCapability } from '@/lib/artifact-preview'
 import {
 	agentFilesQuery,
 	deleteAgentFile,
@@ -44,211 +50,93 @@ import {
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
 import { cn } from '@/lib/utils'
 
-/** Pure preview body for an uploaded agent file, exported so its markup can be tested directly. */
-export function AgentFilePreviewView({
+export { AgentFilePreviewView } from '@/components/agent-file-preview'
+
+const CATEGORY_LABELS: Record<AgentFileCategory, string> = {
+	all: 'All',
+	image: 'Images',
+	code: 'Code & data',
+	document: 'Docs',
+}
+
+const AgentFileRow = memo(function AgentFileRow({
 	file,
-	mode,
-	content,
-	loading,
-	error,
-	searchQuery,
-	copied,
-	onSearchQueryChange,
-	onCopyContent,
-	onRetry,
+	isCopied,
+	isDeleting,
+	onPreview,
+	onCopyPath,
+	onDelete,
 }: {
 	file: UploadedChatFile
-	mode: 'image' | 'text'
-	content?: string
-	loading: boolean
-	error?: string
-	searchQuery: string
-	copied: boolean
-	onSearchQueryChange: (next: string) => void
-	onCopyContent: () => void
-	onRetry: () => void
+	isCopied: boolean
+	isDeleting: boolean
+	onPreview: (file: UploadedChatFile, mode: 'image' | 'text') => void
+	onCopyPath: (file: UploadedChatFile) => void
+	onDelete: (file: UploadedChatFile) => void
 }) {
-	if (mode === 'image') {
-		return (
-			<div className="flex min-h-0 flex-1 flex-col gap-3">
-				<div className="flex min-h-0 flex-1 items-center justify-center overflow-auto rounded-md border bg-muted/40 p-4">
-					<img
-						src={file.url}
-						alt={file.filename}
-						className="max-h-[60vh] max-w-full rounded object-contain"
-					/>
+	const capability = useMemo(() => getFilePreviewCapability(file), [file])
+	return (
+		<li className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm">
+			<div className="min-w-0 flex-1 space-y-1">
+				<div className="flex flex-wrap items-center gap-2">
+					<span className="truncate font-medium">{file.filename}</span>
+					<Badge variant="outline" className="text-[11px]">
+						{file.mediaType}
+					</Badge>
+					<span className="text-muted-foreground text-xs tabular-nums">
+						{formatAttachmentSize(file.size)}
+					</span>
 				</div>
-				<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
 					<span className="truncate font-mono">{file.workspacePath}</span>
-					<Button asChild size="sm" variant="outline" className="h-7 text-xs">
-						<a href={fileDownloadUrl(file.url)} download={file.filename}>
-							<DownloadIcon className="mr-1 size-3.5" />
-							Download
-						</a>
-					</Button>
+					<LocalDateTime value={file.createdAt} />
 				</div>
 			</div>
-		)
-	}
-
-	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-3">
-			<div className="flex flex-wrap items-center gap-2">
-				<div className="relative min-w-0 flex-1">
-					<SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-					<Input
-						value={searchQuery}
-						onChange={(e) => onSearchQueryChange(e.target.value)}
-						placeholder="Highlight text in file…"
-						className="h-8 pl-8 text-xs"
-						aria-label={`Search within ${file.filename}`}
-					/>
-				</div>
-				{searchQuery && (
+			<div className="flex shrink-0 items-center gap-1">
+				{capability.previewable && capability.mode && (
 					<Button
 						type="button"
-						size="sm"
 						variant="ghost"
-						className="h-8 px-2 text-xs"
-						onClick={() => onSearchQueryChange('')}
+						size="icon-sm"
+						aria-label={`Preview ${file.filename}`}
+						title={`Preview ${file.filename}`}
+						onClick={() => onPreview(file, capability.mode as 'image' | 'text')}
 					>
-						<XIcon className="mr-1 size-3.5" />
-						Clear
+						<EyeIcon className="size-3.5" />
 					</Button>
 				)}
 				<Button
 					type="button"
-					size="sm"
-					variant="outline"
-					className="h-8 px-2.5 text-xs"
-					disabled={!content}
-					onClick={onCopyContent}
+					variant="ghost"
+					size="icon-sm"
+					aria-label={`Copy workspace path for ${file.filename}`}
+					onClick={() => onCopyPath(file)}
 				>
-					{copied ? (
-						<>
-							<CheckIcon className="mr-1 size-3.5" />
-							Copied
-						</>
-					) : (
-						<>
-							<CopyIcon className="mr-1 size-3.5" />
-							Copy file
-						</>
-					)}
+					{isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
 				</Button>
-				<Button asChild size="sm" variant="outline" className="h-8 px-2.5 text-xs">
-					<a href={fileDownloadUrl(file.url)} download={file.filename}>
-						<DownloadIcon className="mr-1 size-3.5" />
-						Download
+				<Button asChild variant="ghost" size="icon-sm" aria-label={`Download ${file.filename}`}>
+					<a
+						href={fileDownloadUrl(file.url)}
+						download={file.filename}
+						aria-label={`Download ${file.filename}`}
+					>
+						<DownloadIcon className="size-3.5" />
 					</a>
 				</Button>
-			</div>
-
-			<div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border bg-muted/40">
-				{loading ? (
-					<div className="flex items-center gap-2 p-4 text-xs text-muted-foreground">
-						<Loader2Icon className="size-3.5 animate-spin" />
-						<span>Loading file preview…</span>
-					</div>
-				) : error ? (
-					<div className="flex items-center justify-between gap-2 p-4 text-xs text-destructive">
-						<span>Could not load file preview: {error}</span>
-						<Button
-							type="button"
-							size="sm"
-							variant="outline"
-							className="h-7 text-xs"
-							onClick={onRetry}
-						>
-							Retry
-						</Button>
-					</div>
-				) : (
-					<ArtifactPreview
-						content={content ?? ''}
-						filename={file.filename}
-						mediaType={file.mediaType}
-						highlightQuery={searchQuery}
-						emptyLabel="(empty file)"
-						className="min-h-0 flex-1"
-					/>
-				)}
-			</div>
-		</div>
-	)
-}
-
-function AgentFilePreviewDialog({
-	file,
-	mode,
-	open,
-	onOpenChange,
-}: {
-	file: UploadedChatFile
-	mode: 'image' | 'text'
-	open: boolean
-	onOpenChange: (open: boolean) => void
-}) {
-	const [searchQuery, setSearchQuery] = useState('')
-	const { copied, copy } = useCopyFeedback()
-
-	const textQuery = useQuery({
-		queryKey: ['agent-file-preview', file.id, file.url],
-		enabled: open && mode === 'text',
-		staleTime: 60_000,
-		queryFn: async () => {
-			const response = await fetch(file.url, { credentials: 'same-origin' })
-			if (!response.ok) {
-				throw new Error(`HTTP ${response.status}`)
-			}
-			return response.text()
-		},
-	})
-
-	const handleCopyContent = () => {
-		if (!textQuery.data) return
-		void copy(textQuery.data, { errorMessage: 'Could not copy file contents.' })
-	}
-
-	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="flex max-h-[85vh] flex-col sm:max-w-4xl">
-				<DialogHeader>
-					<DialogTitle className="flex flex-wrap items-center gap-2 text-base">
-						<span className="truncate">{file.filename}</span>
-						<Badge variant="outline" className="text-[11px] font-normal">
-							{file.mediaType}
-						</Badge>
-						<Badge variant="secondary" className="text-[11px] font-normal">
-							{formatAttachmentSize(file.size)}
-						</Badge>
-					</DialogTitle>
-					<DialogDescription className="truncate font-mono text-xs">
-						{file.workspacePath}
-					</DialogDescription>
-				</DialogHeader>
-				<AgentFilePreviewView
-					file={file}
-					mode={mode}
-					content={textQuery.data}
-					loading={mode === 'text' && textQuery.isPending}
-					error={
-						textQuery.error instanceof Error
-							? textQuery.error.message
-							: textQuery.error
-								? String(textQuery.error)
-								: undefined
-					}
-					searchQuery={searchQuery}
-					copied={copied === true}
-					onSearchQueryChange={setSearchQuery}
-					onCopyContent={handleCopyContent}
-					onRetry={() => void textQuery.refetch()}
+				<ConfirmButton
+					label="Delete"
+					icon={<Trash2Icon className="size-3.5" />}
+					variant="outline"
+					size="sm"
+					title={`Delete "${file.filename}"?`}
+					description="This removes the file from your thread storage and workspace."
+					pending={isDeleting}
+					onConfirm={() => onDelete(file)}
 				/>
-			</DialogContent>
-		</Dialog>
+			</div>
+		</li>
 	)
-}
+})
 
 export function AgentFiles({ orgId, agentId }: { orgId: string; agentId: string }) {
 	const queryClient = useQueryClient()
@@ -256,6 +144,8 @@ export function AgentFiles({ orgId, agentId }: { orgId: string; agentId: string 
 	const query = useQuery(agentFilesQuery(orgId, agentId))
 	const { copied: copiedId, copy } = useCopyFeedback<string>()
 	const [filterQuery, setFilterQuery] = useState('')
+	const [category, setCategory] = useState<AgentFileCategory>('all')
+	const [sort, setSort] = useState<AgentFileSort>('newest')
 	const [dragActive, setDragActive] = useState(false)
 	const [previewTarget, setPreviewTarget] = useState<{
 		file: UploadedChatFile
@@ -287,22 +177,41 @@ export function AgentFiles({ orgId, agentId }: { orgId: string; agentId: string 
 		onError: (error) => toast.error(error.message),
 	})
 
-	const copyWorkspacePath = (file: UploadedChatFile) => {
-		void copy(file.workspacePath, {
-			key: file.id,
-			errorMessage: 'Could not copy workspace path.',
-		})
-	}
+	const handleCopyPath = useCallback(
+		(file: UploadedChatFile) => {
+			void copy(file.workspacePath, {
+				key: file.id,
+				errorMessage: 'Could not copy workspace path.',
+			})
+		},
+		[copy],
+	)
+
+	const handlePreview = useCallback((file: UploadedChatFile, mode: 'image' | 'text') => {
+		setPreviewTarget({ file, mode })
+	}, [])
+
+	const handleDelete = useCallback((file: UploadedChatFile) => remove.mutate(file), [remove])
 
 	const files = useMemo(() => sortAgentFilesNewestFirst(query.data ?? []), [query.data])
-	const filteredFiles = useMemo(() => filterAgentFiles(files, filterQuery), [files, filterQuery])
+	const categoryCounts = useMemo(() => summarizeAgentFileCategories(files), [files])
+	const distinctCategories = useMemo(
+		() =>
+			(['image', 'code', 'document'] as const).filter((kind) => categoryCounts[kind] > 0).length,
+		[categoryCounts],
+	)
+	const filteredFiles = useMemo(
+		() => filterAndSortAgentFiles(files, { query: filterQuery, category, sort }),
+		[files, filterQuery, category, sort],
+	)
 	const totalBytes = useMemo(() => totalAgentFilesBytes(files), [files])
+	const hasActiveFilters = filterQuery.trim() !== '' || category !== 'all'
 
 	return (
 		<FieldSet
 			className={cn(
 				'rounded-lg transition-colors',
-				dragActive && 'ring-2 ring-primary/50 ring-offset-2',
+				dragActive && 'bg-primary/[0.03] ring-2 ring-primary/50 ring-offset-2',
 			)}
 			onDragOver={(event) => {
 				event.preventDefault()
@@ -324,9 +233,11 @@ export function AgentFiles({ orgId, agentId }: { orgId: string; agentId: string 
 				<FieldLegend className="mb-0">Uploaded files</FieldLegend>
 				<div className="flex items-center gap-2">
 					{files.length > 0 && (
-						<Badge variant="secondary">
-							{files.length} {files.length === 1 ? 'file' : 'files'} ·{' '}
-							{formatAttachmentSize(totalBytes)}
+						<Badge variant="secondary" className="tabular-nums">
+							{hasActiveFilters
+								? `${filteredFiles.length} of ${files.length} files`
+								: `${files.length} ${files.length === 1 ? 'file' : 'files'}`}{' '}
+							· {formatAttachmentSize(totalBytes)}
 						</Badge>
 					)}
 					<input
@@ -359,29 +270,78 @@ export function AgentFiles({ orgId, agentId }: { orgId: string; agentId: string 
 				agent. Drag and drop a file here or click Upload file.
 			</FieldDescription>
 
+			{dragActive && (
+				<div className="rounded-md border border-dashed border-primary/60 bg-primary/5 px-3 py-2 text-center font-medium text-primary text-xs">
+					Drop file to upload to /workspace/uploads/
+				</div>
+			)}
+
 			{files.length > 1 && (
-				<div className="flex items-center gap-2">
-					<div className="relative flex-1">
-						<SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-						<Input
-							value={filterQuery}
-							onChange={(e) => setFilterQuery(e.target.value)}
-							placeholder="Filter files by name, type, or workspace path…"
-							className="h-8 pl-8 text-xs"
-							aria-label="Filter uploaded files"
-						/>
+				<div className="space-y-2">
+					<div className="flex flex-wrap items-center gap-2">
+						<div className="relative min-w-44 flex-1">
+							<SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+							<Input
+								value={filterQuery}
+								onChange={(e) => setFilterQuery(e.target.value)}
+								placeholder="Filter files by name, type, or workspace path…"
+								className="h-8 pl-8 text-xs"
+								aria-label="Filter uploaded files"
+							/>
+						</div>
+						<Select value={sort} onValueChange={(next) => setSort(next as AgentFileSort)}>
+							<SelectTrigger
+								size="sm"
+								className="h-8 w-32 text-xs"
+								aria-label="Sort uploaded files"
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="newest">Newest</SelectItem>
+								<SelectItem value="largest">Largest</SelectItem>
+								<SelectItem value="name">Name (A–Z)</SelectItem>
+							</SelectContent>
+						</Select>
+						{hasActiveFilters && (
+							<Button
+								type="button"
+								size="sm"
+								variant="ghost"
+								className="h-8 px-2 text-xs"
+								onClick={() => {
+									setFilterQuery('')
+									setCategory('all')
+								}}
+							>
+								<XIcon className="mr-1 size-3.5" />
+								Clear
+							</Button>
+						)}
 					</div>
-					{filterQuery && (
-						<Button
-							type="button"
-							size="sm"
-							variant="ghost"
-							className="h-8 px-2 text-xs"
-							onClick={() => setFilterQuery('')}
+					{distinctCategories > 1 && (
+						<div
+							className="flex flex-wrap items-center gap-1.5"
+							role="group"
+							aria-label="Filter files by category"
 						>
-							<XIcon className="mr-1 size-3.5" />
-							Clear
-						</Button>
+							{(['all', 'image', 'code', 'document'] as const).map((kind) => {
+								const count = categoryCounts[kind]
+								if (kind !== 'all' && count === 0) return null
+								return (
+									<Button
+										key={kind}
+										type="button"
+										size="xs"
+										variant={category === kind ? 'default' : 'outline'}
+										aria-pressed={category === kind}
+										onClick={() => setCategory(kind)}
+									>
+										{CATEGORY_LABELS[kind]} ({count})
+									</Button>
+								)
+							})}
+						</div>
 					)}
 				</div>
 			)}
@@ -400,97 +360,36 @@ export function AgentFiles({ orgId, agentId }: { orgId: string; agentId: string 
 				</div>
 			) : filteredFiles.length === 0 ? (
 				<div className="flex items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-4 text-muted-foreground text-xs">
-					<span>No files matching &ldquo;{filterQuery}&rdquo;.</span>
+					<span>
+						No files match
+						{filterQuery.trim() ? ` "${filterQuery}"` : ` ${CATEGORY_LABELS[category]}`}.
+					</span>
 					<Button
 						type="button"
 						size="sm"
 						variant="outline"
 						className="h-7 text-xs"
-						onClick={() => setFilterQuery('')}
+						onClick={() => {
+							setFilterQuery('')
+							setCategory('all')
+						}}
 					>
 						Clear filter
 					</Button>
 				</div>
 			) : (
 				<ul className="divide-y rounded-lg border">
-					{filteredFiles.map((file) => {
-						const capability = getFilePreviewCapability(file)
-						return (
-							<li
-								key={file.id}
-								className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm"
-							>
-								<div className="min-w-0 flex-1 space-y-1">
-									<div className="flex flex-wrap items-center gap-2">
-										<span className="truncate font-medium">{file.filename}</span>
-										<Badge variant="outline" className="text-[11px]">
-											{file.mediaType}
-										</Badge>
-										<span className="text-muted-foreground text-xs">
-											{formatAttachmentSize(file.size)}
-										</span>
-									</div>
-									<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
-										<span className="truncate font-mono">{file.workspacePath}</span>
-										<LocalDateTime value={file.createdAt} />
-									</div>
-								</div>
-								<div className="flex shrink-0 items-center gap-1">
-									{capability.previewable && capability.mode && (
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-sm"
-											aria-label={`Preview ${file.filename}`}
-											title={`Preview ${file.filename}`}
-											onClick={() =>
-												setPreviewTarget({ file, mode: capability.mode as 'image' | 'text' })
-											}
-										>
-											<EyeIcon className="size-3.5" />
-										</Button>
-									)}
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon-sm"
-										aria-label={`Copy workspace path for ${file.filename}`}
-										onClick={() => void copyWorkspacePath(file)}
-									>
-										{copiedId === file.id ? (
-											<CheckIcon className="size-3.5" />
-										) : (
-											<CopyIcon className="size-3.5" />
-										)}
-									</Button>
-									<Button
-										asChild
-										variant="ghost"
-										size="icon-sm"
-										aria-label={`Download ${file.filename}`}
-									>
-										<a
-											href={fileDownloadUrl(file.url)}
-											download={file.filename}
-											aria-label={`Download ${file.filename}`}
-										>
-											<DownloadIcon className="size-3.5" />
-										</a>
-									</Button>
-									<ConfirmButton
-										label="Delete"
-										icon={<Trash2Icon className="size-3.5" />}
-										variant="outline"
-										size="sm"
-										title={`Delete "${file.filename}"?`}
-										description="This removes the file from your thread storage and workspace."
-										pending={remove.isPending && remove.variables?.id === file.id}
-										onConfirm={() => remove.mutate(file)}
-									/>
-								</div>
-							</li>
-						)
-					})}
+					{filteredFiles.map((file) => (
+						<AgentFileRow
+							key={file.id}
+							file={file}
+							isCopied={copiedId === file.id}
+							isDeleting={remove.isPending && remove.variables?.id === file.id}
+							onPreview={handlePreview}
+							onCopyPath={handleCopyPath}
+							onDelete={handleDelete}
+						/>
+					))}
 				</ul>
 			)}
 
