@@ -157,6 +157,36 @@ describe('GitHub sign-in gate', () => {
 		warn.mockRestore()
 	})
 
+	it('does not log an uninvited account as an error, and still logs an unexplained failure', async () => {
+		vi.stubGlobal('fetch', (input: string) =>
+			Promise.resolve(input.endsWith('/user/emails') ? json(emails) : json(profile(1234))),
+		)
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const auth = gatedAuth()
+		const github = auth.options.socialProviders.github
+		const getUserInfo = typeof github === 'function' ? undefined : github?.getUserInfo
+		if (!getUserInfo) throw new Error('GitHub is not configured')
+		const { logger } = await auth.$context
+		await handleAuthRequest({
+			invitationId: undefined,
+			handler: async () => {
+				await getUserInfo({ accessToken: 'tok' })
+				// What Better Auth's callback logs when the provider returns no user.
+				logger.error('Unable to get user info')
+				return new Response(null, { status: 302, headers: { location: '/sign-in' } })
+			},
+		})
+		expect(error).not.toHaveBeenCalled()
+		expect(warn).toHaveBeenCalledWith('GitHub sign-in refused: account not allowed', {
+			githubId: 1234,
+		})
+		logger.error('Unable to get user info')
+		expect(error).toHaveBeenCalledWith('[Better Auth]: Unable to get user info')
+		warn.mockRestore()
+		error.mockRestore()
+	})
+
 	it('reports a GitHub failure as temporary, with the status in the log', async () => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {})
 		const { info, location } = await signIn(() =>
