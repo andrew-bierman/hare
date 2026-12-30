@@ -117,9 +117,8 @@ struct UsageView: View {
 			await load()
 			refreshFeedbackCount += 1
 		}
-		.hareSensoryFeedback(.impact, trigger: refreshFeedbackCount)
-		.sensoryFeedback(trigger: feedbackMessage) { _, message in message == nil ? nil : .success }
-		.sensoryFeedback(trigger: actionError) { _, message in message == nil ? nil : .error }
+		.modifier(
+			UsageHaptics(refreshes: refreshFeedbackCount, message: feedbackMessage, error: actionError))
 		.task(id: model.selectedOrgID) {
 			await load()
 		}
@@ -244,6 +243,20 @@ private struct OverviewSection: View {
 				LabeledContent("Spend-Day Timezone", value: summary.timezone)
 			}
 		}
+	}
+}
+
+/// A modifier of its own: these inline made `UsageView.body` too slow to type-check.
+private struct UsageHaptics: ViewModifier {
+	let refreshes: Int
+	let message: String?
+	let error: String?
+
+	func body(content: Content) -> some View {
+		content
+			.hareSensoryFeedback(.impact, trigger: refreshes)
+			.sensoryFeedback(trigger: message) { _, new in new == nil ? nil : .success }
+			.sensoryFeedback(trigger: error) { _, new in new == nil ? nil : .error }
 	}
 }
 
