@@ -215,6 +215,42 @@ struct VoiceAudioDecodeTests {
 		#expect(buffer.frameLength == 2_400)
 		#expect(buffer.format.sampleRate == 24_000)
 	}
+
+	@Test func resamplerScratchBufferAndSinglePassPCM16MatchDirectEncoding() {
+		let input: [Float] = (0..<480).map { Float(sin(Double($0) * 0.1)) }
+		var direct = LinearResampler(from: 48_000)
+		let resampled = direct.process(input)
+
+		var buffered = LinearResampler(from: 48_000)
+		var scratch: [Float] = []
+		input.withUnsafeBufferPointer { buffered.process($0, into: &scratch) }
+		#expect(scratch == resampled)
+
+		let (pcm, level) = LinearResampler.pcm16AndLevel(scratch)
+		#expect(pcm == LinearResampler.pcm16(resampled))
+		#expect(abs(level - LinearResampler.level(resampled)) < 0.0001)
+		#expect(LinearResampler.pcm16AndLevel([]).pcm.isEmpty)
+		#expect(LinearResampler.pcm16AndLevel([]).level == 0)
+	}
+
+	@Test func voiceClientMessageEncodedJSONMatchesJSONString() {
+		let cases: [VoiceClientMessage] = [
+			.hello,
+			.startCall(preferredFormat: nil),
+			.startCall(preferredFormat: .mp3),
+			.startCall(preferredFormat: .pcm16),
+			.startCall(preferredFormat: .wav),
+			.startCall(preferredFormat: .opus),
+			.endCall,
+			.startOfSpeech,
+			.endOfSpeech,
+			.interrupt,
+			.textMessage("Hello \"world\"\nline 2"),
+		]
+		for message in cases {
+			#expect(message.encodedJSON == message.json.jsonString)
+		}
+	}
 }
 
 @MainActor

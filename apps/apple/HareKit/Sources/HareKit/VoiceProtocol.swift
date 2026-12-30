@@ -40,6 +40,23 @@ public enum VoiceClientMessage: Equatable, Sendable {
 		case .textMessage(let text): ["type": "text_message", "text": .string(text)]
 		}
 	}
+
+	/// Pre-serialized compact JSON for static control frames (matching `json.jsonString` exactly).
+	public var encodedJSON: String {
+		switch self {
+		case .hello: #"{"protocol_version":1,"type":"hello"}"#
+		case .startCall(.mp3): #"{"preferred_format":"mp3","type":"start_call"}"#
+		case .startCall(.pcm16): #"{"preferred_format":"pcm16","type":"start_call"}"#
+		case .startCall(.wav): #"{"preferred_format":"wav","type":"start_call"}"#
+		case .startCall(.opus): #"{"preferred_format":"opus","type":"start_call"}"#
+		case .startCall(nil): #"{"type":"start_call"}"#
+		case .endCall: #"{"type":"end_call"}"#
+		case .startOfSpeech: #"{"type":"start_of_speech"}"#
+		case .endOfSpeech: #"{"type":"end_of_speech"}"#
+		case .interrupt: #"{"type":"interrupt"}"#
+		case .textMessage: json.jsonString
+		}
+	}
 }
 
 /// What the agent sends on the voice socket. The socket is a full agent connection, so chat frames
