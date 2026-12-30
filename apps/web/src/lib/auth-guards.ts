@@ -5,6 +5,7 @@ import {
 	classifyRateLimitBucket,
 	enforceRateLimit,
 	isRateLimitActive,
+	isRateLimitEnabled,
 	type RateLimitEnv,
 } from '@hare/kit'
 import { APIError } from 'better-auth/api'
@@ -24,6 +25,7 @@ export async function enforceAuthRateLimit(options: {
 	rateLimitEnv?: RateLimitEnv
 }): Promise<Response | null> {
 	const rlEnv = options.rateLimitEnv ?? env
+	if (!isRateLimitEnabled(rlEnv)) return null
 	const bucket = classifyRateLimitBucket(options.request)
 	if (!bucket || !isRateLimitActive({ env: rlEnv, bucket })) return null
 

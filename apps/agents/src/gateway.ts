@@ -9,7 +9,9 @@ export function compactGatewayMetadata(
 	raw: Record<string, string | number | boolean | null | undefined>,
 ): GatewayMetadata {
 	const out: GatewayMetadata = {}
-	for (const [k, v] of Object.entries(raw)) {
+	for (const k in raw) {
+		if (!Object.hasOwn(raw, k)) continue
+		const v = raw[k]
 		if (v !== null && v !== undefined) out[k] = v
 	}
 	return out

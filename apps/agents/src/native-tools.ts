@@ -31,6 +31,71 @@ import { z } from 'zod'
 
 export const SKILL_TOOL_NAMES = ['save_skill', 'list_skills', 'archive_skill'] as const
 
+const READ_TOOL_OUTPUT_INPUT_SCHEMA = z.object({
+	id: z.string().min(1).describe('Saved output handle (e.g. "to_...") or toolCallId'),
+	offset: z.number().int().min(0).optional().describe('0-based character offset'),
+	limit: z
+		.number()
+		.int()
+		.min(1)
+		.max(MAX_READ_TOOL_OUTPUT_CHARS)
+		.optional()
+		.describe(`Maximum characters to return (default ${DEFAULT_READ_TOOL_OUTPUT_CHARS})`),
+	startLine: z.number().int().min(1).optional().describe('1-based starting line number'),
+	endLine: z.number().int().min(1).optional().describe('1-based inclusive ending line number'),
+	query: z
+		.string()
+		.min(1)
+		.max(200)
+		.optional()
+		.describe('Case-insensitive substring to filter matching lines'),
+})
+
+const SAVE_SKILL_INPUT_SCHEMA = z.object({
+	slug: z
+		.string()
+		.min(1)
+		.max(SKILL_LIMITS.maxSlugChars + 1)
+		.describe('Kebab-case slash command slug without leading /, e.g. "weekly-status"'),
+	title: z
+		.string()
+		.min(1)
+		.max(SKILL_LIMITS.maxTitleChars)
+		.describe('Short human-readable skill title'),
+	description: z
+		.string()
+		.min(1)
+		.max(SKILL_LIMITS.maxDescriptionChars)
+		.describe('Concise one-line summary shown in the system prompt and /slug picker'),
+	body: z
+		.string()
+		.min(1)
+		.max(SKILL_LIMITS.maxBodyChars)
+		.describe('Full markdown instructions for running the skill'),
+})
+
+const LIST_SKILLS_INPUT_SCHEMA = z.object({
+	slug: z
+		.string()
+		.min(1)
+		.max(SKILL_LIMITS.maxSlugChars + 1)
+		.optional()
+		.describe('Optional slug (with or without leading /) to read the full markdown body'),
+	includeArchived: z
+		.boolean()
+		.optional()
+		.default(false)
+		.describe('Include archived skills when listing'),
+})
+
+const ARCHIVE_SKILL_INPUT_SCHEMA = z.object({
+	slug: z
+		.string()
+		.min(1)
+		.max(SKILL_LIMITS.maxSlugChars + 1)
+		.describe('Skill slug to archive (with or without leading /)'),
+})
+
 export interface SkillToolOwner {
 	organizationId: string
 	agentId: string
@@ -46,30 +111,7 @@ export function createReadToolOutputTool(options: {
 		[READ_TOOL_OUTPUT_TOOL_NAME]: tool({
 			description:
 				'Read part of a large tool output that was saved to durable storage when truncated. Pass the saved handle `id` (e.g. "to_...") or `toolCallId` from the truncated preview, with either character `offset`/`limit`, 1-based `startLine`/`endLine`, or a `query` substring filter.',
-			inputSchema: z.object({
-				id: z.string().min(1).describe('Saved output handle (e.g. "to_...") or toolCallId'),
-				offset: z.number().int().min(0).optional().describe('0-based character offset'),
-				limit: z
-					.number()
-					.int()
-					.min(1)
-					.max(MAX_READ_TOOL_OUTPUT_CHARS)
-					.optional()
-					.describe(`Maximum characters to return (default ${DEFAULT_READ_TOOL_OUTPUT_CHARS})`),
-				startLine: z.number().int().min(1).optional().describe('1-based starting line number'),
-				endLine: z
-					.number()
-					.int()
-					.min(1)
-					.optional()
-					.describe('1-based inclusive ending line number'),
-				query: z
-					.string()
-					.min(1)
-					.max(200)
-					.optional()
-					.describe('Case-insensitive substring to filter matching lines'),
-			}),
+			inputSchema: READ_TOOL_OUTPUT_INPUT_SCHEMA,
 			execute: async ({ id, offset, limit, startLine, endLine, query }) => {
 				const record = options.vault.get(id)
 				if (!record) {
@@ -103,28 +145,7 @@ export function createSkillTools(options: {
 		save_skill: tool({
 			description:
 				'Save or update a reusable markdown skill for this agent, invocable in chat via `/slug`. Use when you establish a repeatable procedure or output template worth reusing across conversations. Re-saving an archived slug reactivates it.',
-			inputSchema: z.object({
-				slug: z
-					.string()
-					.min(1)
-					.max(SKILL_LIMITS.maxSlugChars + 1)
-					.describe('Kebab-case slash command slug without leading /, e.g. "weekly-status"'),
-				title: z
-					.string()
-					.min(1)
-					.max(SKILL_LIMITS.maxTitleChars)
-					.describe('Short human-readable skill title'),
-				description: z
-					.string()
-					.min(1)
-					.max(SKILL_LIMITS.maxDescriptionChars)
-					.describe('Concise one-line summary shown in the system prompt and /slug picker'),
-				body: z
-					.string()
-					.min(1)
-					.max(SKILL_LIMITS.maxBodyChars)
-					.describe('Full markdown instructions for running the skill'),
-			}),
+			inputSchema: SAVE_SKILL_INPUT_SCHEMA,
 			execute: async ({ slug, title, description, body }) => {
 				const owner = await options.owner()
 				const secrets = options.secrets()
@@ -154,19 +175,7 @@ export function createSkillTools(options: {
 		list_skills: tool({
 			description:
 				'List this agent’s saved markdown skills, or pass `slug` to read a specific skill’s full markdown body.',
-			inputSchema: z.object({
-				slug: z
-					.string()
-					.min(1)
-					.max(SKILL_LIMITS.maxSlugChars + 1)
-					.optional()
-					.describe('Optional slug (with or without leading /) to read the full markdown body'),
-				includeArchived: z
-					.boolean()
-					.optional()
-					.default(false)
-					.describe('Include archived skills when listing'),
-			}),
+			inputSchema: LIST_SKILLS_INPUT_SCHEMA,
 			execute: async ({ slug, includeArchived }) => {
 				const owner = await options.owner()
 				const db = options.db()
@@ -225,13 +234,7 @@ export function createSkillTools(options: {
 		archive_skill: tool({
 			description:
 				'Archive a saved skill by slug so it is removed from the system prompt and `/slug` invocation. Unused skills are also archived automatically after 90 days.',
-			inputSchema: z.object({
-				slug: z
-					.string()
-					.min(1)
-					.max(SKILL_LIMITS.maxSlugChars + 1)
-					.describe('Skill slug to archive (with or without leading /)'),
-			}),
+			inputSchema: ARCHIVE_SKILL_INPUT_SCHEMA,
 			execute: async ({ slug }) => {
 				const owner = await options.owner()
 				const { skill, archived } = await archiveAgentSkill(options.db(), {
@@ -282,9 +285,8 @@ export async function applyInvokedSkillToTurnMessages(options: {
 
 	const now = options.now ?? Date.now()
 	if (typeof target.content === 'string') {
-		if (target.content.includes('<invoked_skill ')) return null
 		const parsed = parseSkillInvocation(target.content)
-		if (!parsed) return null
+		if (!parsed || target.content.includes('<invoked_skill ')) return null
 		const skill = activeSkills.find((s) => s.slug === parsed.slug)
 		if (!skill) return null
 		await touchAgentSkillUsed(db, { agentId, slug: skill.slug, now })
@@ -303,10 +305,9 @@ export async function applyInvokedSkillToTurnMessages(options: {
 	if (textIndex === -1) return null
 	const textPart = target.content[textIndex]
 	if (!textPart || textPart.type !== 'text') return null
-	if (textPart.text.includes('<invoked_skill ')) return null
 
 	const parsed = parseSkillInvocation(textPart.text)
-	if (!parsed) return null
+	if (!parsed || textPart.text.includes('<invoked_skill ')) return null
 	const skill = activeSkills.find((s) => s.slug === parsed.slug)
 	if (!skill) return null
 	await touchAgentSkillUsed(db, { agentId, slug: skill.slug, now })

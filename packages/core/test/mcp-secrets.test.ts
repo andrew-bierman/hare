@@ -16,15 +16,41 @@ function makePrincipal(): Principal {
 	}
 }
 
-function makeAgentLookupDb(found: boolean) {
+function makeAgentLookupDb(
+	found: boolean,
+	options?: {
+		secret?: { headerName: string; updatedAt: Date } | null
+		onBatch?: (queries: readonly unknown[]) => void
+	},
+) {
+	const selectResult = found
+		? [
+				{
+					id: 'ag-1',
+					agentId: 'ag-1',
+					organizationId: 'org-1',
+					headerName: options?.secret?.headerName ?? null,
+					updatedAt: options?.secret?.updatedAt ?? null,
+				},
+			]
+		: []
+	const whereClause = () => ({
+		limit: async () => selectResult,
+	})
 	return {
 		select: () => ({
 			from: () => ({
-				where: () => ({
-					limit: async () => (found ? [{ id: 'ag-1', organizationId: 'org-1' }] : []),
-				}),
+				leftJoin: () => ({ where: whereClause }),
+				where: whereClause,
 			}),
 		}),
+		delete: () => ({
+			where: async () => ({ meta: { changes: found ? 1 : 0 } }),
+		}),
+		batch: async (queries: readonly unknown[]) => {
+			options?.onBatch?.(queries)
+			return Promise.all(queries)
+		},
 	} as unknown as data.Db
 }
 
@@ -71,29 +97,37 @@ describe('mcp-secrets operations', () => {
 		).rejects.toMatchObject({ status: 'NOT_FOUND' })
 
 		const updatedAt = new Date(1_700_000_000_000)
-		const statusSpy = vi.spyOn(data, 'getMcpServerSecretStatus').mockResolvedValueOnce({
+		await expect(
+			getMcpServerSecretStatusOp.run(
+				{
+					db: makeAgentLookupDb(true, {
+						secret: { headerName: 'Authorization', updatedAt },
+					}),
+					principal: makePrincipal(),
+					org: { id: 'org-1', role: 'member' },
+				},
+				{ agentId: 'ag-1', serverName: 'github' },
+			),
+		).resolves.toEqual({
 			configured: true,
 			headerName: 'Authorization',
-			updatedAt,
+			updatedAt: updatedAt.toISOString(),
 		})
-		try {
-			await expect(
-				getMcpServerSecretStatusOp.run(
-					{
-						db: makeAgentLookupDb(true),
-						principal: makePrincipal(),
-						org: { id: 'org-1', role: 'member' },
-					},
-					{ agentId: 'ag-1', serverName: 'github' },
-				),
-			).resolves.toEqual({
-				configured: true,
-				headerName: 'Authorization',
-				updatedAt: updatedAt.toISOString(),
-			})
-		} finally {
-			statusSpy.mockRestore()
-		}
+
+		await expect(
+			getMcpServerSecretStatusOp.run(
+				{
+					db: makeAgentLookupDb(true),
+					principal: makePrincipal(),
+					org: { id: 'org-1', role: 'member' },
+				},
+				{ agentId: 'ag-1', serverName: 'github' },
+			),
+		).resolves.toEqual({
+			configured: false,
+			headerName: null,
+			updatedAt: null,
+		})
 	})
 
 	it('setMcpServerSecretOp requires a KEK, encrypts with AAD, and stores metadata', async () => {
@@ -180,26 +214,35 @@ describe('mcp-secrets operations', () => {
 		}
 	})
 
-	it('clearMcpServerSecretOp clears the secret and returns unconfigured status', async () => {
-		const clearSpy = vi.spyOn(data, 'clearMcpServerSecret').mockResolvedValueOnce(true)
-		try {
-			await expect(
-				clearMcpServerSecretOp.run(
-					{
-						db: makeAgentLookupDb(true),
-						principal: makePrincipal(),
-						org: { id: 'org-1', role: 'admin' },
-					},
-					{ agentId: 'ag-1', serverName: 'github' },
-				),
-			).resolves.toEqual({
-				configured: false,
-				headerName: null,
-				updatedAt: null,
-			})
-			expect(clearSpy).toHaveBeenCalledOnce()
-		} finally {
-			clearSpy.mockRestore()
-		}
+	it('clearMcpServerSecretOp clears the secret in one batch and enforces NOT_FOUND', async () => {
+		const batchSizes: number[] = []
+		await expect(
+			clearMcpServerSecretOp.run(
+				{
+					db: makeAgentLookupDb(true, {
+						onBatch: (queries) => batchSizes.push(queries.length),
+					}),
+					principal: makePrincipal(),
+					org: { id: 'org-1', role: 'admin' },
+				},
+				{ agentId: 'ag-1', serverName: 'github' },
+			),
+		).resolves.toEqual({
+			configured: false,
+			headerName: null,
+			updatedAt: null,
+		})
+		expect(batchSizes).toEqual([2])
+
+		await expect(
+			clearMcpServerSecretOp.run(
+				{
+					db: makeAgentLookupDb(false),
+					principal: makePrincipal(),
+					org: { id: 'org-1', role: 'admin' },
+				},
+				{ agentId: 'missing', serverName: 'github' },
+			),
+		).rejects.toMatchObject({ status: 'NOT_FOUND' })
 	})
 })

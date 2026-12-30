@@ -45,14 +45,16 @@ export class HareTurnStore {
 			started_at INTEGER NOT NULL, ended_at INTEGER, cost_micro_usd INTEGER NOT NULL DEFAULT 0,
 			origin TEXT NOT NULL DEFAULT 'user', structured_output TEXT, charge_seq INTEGER NOT NULL DEFAULT 0)`
 		// Tables made before the ledger lack the cost column.
-		const columns = this.#sql<{ name: string }>`PRAGMA table_info(hare_turns)`
-		if (!columns.some((c) => c.name === 'cost_micro_usd'))
+		const columns = new Set(
+			this.#sql<{ name: string }>`PRAGMA table_info(hare_turns)`.map((c) => c.name),
+		)
+		if (!columns.has('cost_micro_usd'))
 			this.#sql`ALTER TABLE hare_turns ADD COLUMN cost_micro_usd INTEGER NOT NULL DEFAULT 0`
-		if (!columns.some((c) => c.name === 'origin'))
+		if (!columns.has('origin'))
 			this.#sql`ALTER TABLE hare_turns ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'`
-		if (!columns.some((c) => c.name === 'structured_output'))
+		if (!columns.has('structured_output'))
 			this.#sql`ALTER TABLE hare_turns ADD COLUMN structured_output TEXT`
-		if (!columns.some((c) => c.name === 'charge_seq'))
+		if (!columns.has('charge_seq'))
 			this.#sql`ALTER TABLE hare_turns ADD COLUMN charge_seq INTEGER NOT NULL DEFAULT 0`
 		this.#sql`CREATE INDEX IF NOT EXISTS hare_turns_started_at_idx
 			ON hare_turns (started_at DESC)`

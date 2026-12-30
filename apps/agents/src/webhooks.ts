@@ -51,7 +51,8 @@ async function readBoundedBody(request: Request, maxBytes: number): Promise<stri
 	}
 	if (!request.body) return ''
 	const reader = request.body.getReader()
-	const chunks: Uint8Array[] = []
+	let firstChunk: Uint8Array | undefined
+	let chunks: Uint8Array[] | undefined
 	let total = 0
 	try {
 		while (true) {
@@ -62,12 +63,19 @@ async function readBoundedBody(request: Request, maxBytes: number): Promise<stri
 				await reader.cancel().catch(() => undefined)
 				return null
 			}
-			chunks.push(value)
+			if (chunks) {
+				chunks.push(value)
+			} else if (firstChunk) {
+				chunks = [firstChunk, value]
+			} else {
+				firstChunk = value
+			}
 		}
 	} finally {
 		reader.releaseLock()
 	}
-	if (chunks.length === 1 && chunks[0]) return decoder.decode(chunks[0])
+	if (!firstChunk) return ''
+	if (!chunks) return decoder.decode(firstChunk)
 	const combined = new Uint8Array(total)
 	let offset = 0
 	for (const chunk of chunks) {
@@ -83,6 +91,8 @@ export async function handleWebhookRequest(
 	env: Env & WebhookSecrets,
 	options?: { nowMs?: number },
 ): Promise<Response | null> {
+	// Skip URL allocation and regex execution on the 99.9% of HareAgents requests that are not webhooks.
+	if (!request.url.includes('/hooks/agents/')) return null
 	const pathname = new URL(request.url).pathname
 	const match = HOOK_PATH.exec(pathname)
 	if (!match) return null

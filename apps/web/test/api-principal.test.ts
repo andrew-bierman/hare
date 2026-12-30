@@ -229,4 +229,29 @@ describe('resolveApiPrincipal', () => {
 			}),
 		).rejects.toMatchObject({ status: 'FORBIDDEN', message: 'Invalid origin.' })
 	})
+
+	it('memoizes repeated isPlatformAdmin checks on the same principal', async () => {
+		const { auth, userHasPermission } = fakeAuth({
+			session: {
+				user: { id: 'user-5', name: 'Ada', email: 'ada@example.test' },
+				session: {},
+			},
+			allowed: true,
+		})
+
+		const principal = await resolveApiPrincipal({
+			auth,
+			db,
+			request: new Request('https://hare.test/api/v1/admin', { method: 'GET' }),
+		})
+		expect(principal).not.toBeNull()
+		if (!principal) throw new Error('Expected principal')
+		const [first, second] = await Promise.all([
+			principal.isPlatformAdmin(),
+			principal.isPlatformAdmin(),
+		])
+		expect(first).toBe(true)
+		expect(second).toBe(true)
+		expect(userHasPermission).toHaveBeenCalledTimes(1)
+	})
 })
