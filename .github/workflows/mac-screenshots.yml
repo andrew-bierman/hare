@@ -5,8 +5,6 @@ name: Mac App Store screenshots
 
 on:
   workflow_dispatch:
-  push:
-    branches: [asc-mac-screenshots]
 
 permissions:
   contents: read
