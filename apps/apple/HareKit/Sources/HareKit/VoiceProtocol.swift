@@ -1,3 +1,6 @@
+#if canImport(CoreFoundation)
+import CoreFoundation
+#endif
 import Foundation
 
 // `agents/voice` protocol v1, pinned to agents 0.37.1 (`VoiceClientMessage` and `VoiceServerMessage` in
@@ -85,34 +88,129 @@ public enum VoiceServerMessage: Equatable, Sendable {
 	]
 
 	public init?(_ text: String) {
-		guard let frame = JSONValue.parse(text), let type = frame["type"]?.string else { return nil }
-		self.init(type: type, frame: frame)
+		guard !text.isEmpty else { return nil }
+		let raw: Any?
+		if let parsed = text.utf8.withContiguousStorageIfAvailable({ buffer -> Any? in
+			guard let base = buffer.baseAddress else { return nil }
+			let slice = Data(
+				bytesNoCopy: UnsafeMutableRawPointer(mutating: base),
+				count: buffer.count,
+				deallocator: .none
+			)
+			return try? JSONSerialization.jsonObject(with: slice, options: [])
+		}) {
+			raw = parsed
+		} else {
+			raw = try? JSONSerialization.jsonObject(with: Data(text.utf8), options: [])
+		}
+		guard let dict = raw as? [String: Any], let type = dict["type"] as? String else { return nil }
+		self.init(type: type, dictionary: dict)
+	}
+
+	private init(type: String, dictionary dict: [String: Any]) {
+		switch type {
+		case "welcome":
+			self = .welcome(protocolVersion: Self.jsonInt(dict["protocol_version"]) ?? 0)
+		case "status":
+			self = (dict["status"] as? String).flatMap(VoiceStatus.init).map(Self.status) ?? .other(type: type)
+		case "audio_config":
+			let rate = Self.jsonInt(dict["sampleRate"]) ?? 16_000
+			self = .audioConfig(
+				format: (dict["format"] as? String).flatMap(VoiceAudioFormat.init) ?? .mp3,
+				sampleRate: rate > 0 ? rate : 16_000
+			)
+		case "transcript":
+			let text = dict["text"] as? String ?? ""
+			if Self.jsonBool(dict["late"]) == true {
+				self = .lateTranscript(text)
+			} else {
+				let role = (dict["role"] as? String).flatMap(VoiceRole.init) ?? .assistant
+				self = .transcript(role: role, text: text)
+			}
+		case "transcript_start":
+			let role = (dict["role"] as? String).flatMap(VoiceRole.init) ?? .assistant
+			self = .transcriptStart(role: role)
+		case "transcript_delta":
+			self = .transcriptDelta(dict["text"] as? String ?? "")
+		case "transcript_end":
+			self = .transcriptEnd(dict["text"] as? String ?? "")
+		case "transcript_interim":
+			self = .transcriptInterim(dict["text"] as? String ?? "")
+		case "playback_interrupt":
+			self = .playbackInterrupt
+		case "completion_outcome":
+			self = .completionOutcome(
+				code: dict["code"] as? String ?? "",
+				partialOutput: Self.jsonBool(dict["partialOutput"]) ?? false
+			)
+		case "error":
+			self = .error(
+				message: dict["message"] as? String ?? "The call failed.",
+				retryable: Self.jsonBool(dict["retryable"]) ?? false
+			)
+		default:
+			self = .other(type: type)
+		}
 	}
 
 	init(type: String, frame: JSONValue) {
-		let text = frame["text"]?.string ?? ""
-		let role = frame["role"]?.string.flatMap(VoiceRole.init) ?? .assistant
 		switch type {
 		case "welcome":
-			self = .welcome(protocolVersion: Int(frame["protocol_version"]?.number ?? 0))
+			self = .welcome(protocolVersion: Self.safeInt(frame["protocol_version"]?.number) ?? 0)
 		case "status":
 			self = frame["status"]?.string.flatMap(VoiceStatus.init).map(Self.status) ?? .other(type: type)
 		case "audio_config":
-			let rate = frame["sampleRate"]?.number.map(Int.init) ?? 16_000
+			let rate = Self.safeInt(frame["sampleRate"]?.number) ?? 16_000
 			self = .audioConfig(format: frame["format"]?.string.flatMap(VoiceAudioFormat.init) ?? .mp3, sampleRate: rate > 0 ? rate : 16_000)
 		case "transcript":
-			self = frame["late"]?.bool == true ? .lateTranscript(text) : .transcript(role: role, text: text)
-		case "transcript_start": self = .transcriptStart(role: role)
-		case "transcript_delta": self = .transcriptDelta(text)
-		case "transcript_end": self = .transcriptEnd(text)
-		case "transcript_interim": self = .transcriptInterim(text)
-		case "playback_interrupt": self = .playbackInterrupt
+			let text = frame["text"]?.string ?? ""
+			if frame["late"]?.bool == true {
+				self = .lateTranscript(text)
+			} else {
+				let role = frame["role"]?.string.flatMap(VoiceRole.init) ?? .assistant
+				self = .transcript(role: role, text: text)
+			}
+		case "transcript_start":
+			let role = frame["role"]?.string.flatMap(VoiceRole.init) ?? .assistant
+			self = .transcriptStart(role: role)
+		case "transcript_delta":
+			self = .transcriptDelta(frame["text"]?.string ?? "")
+		case "transcript_end":
+			self = .transcriptEnd(frame["text"]?.string ?? "")
+		case "transcript_interim":
+			self = .transcriptInterim(frame["text"]?.string ?? "")
+		case "playback_interrupt":
+			self = .playbackInterrupt
 		case "completion_outcome":
 			self = .completionOutcome(code: frame["code"]?.string ?? "", partialOutput: frame["partialOutput"]?.bool ?? false)
 		case "error":
 			self = .error(message: frame["message"]?.string ?? "The call failed.", retryable: frame["retryable"]?.bool ?? false)
-		default: self = .other(type: type)
+		default:
+			self = .other(type: type)
 		}
+	}
+
+	private static func isNSBoolean(_ number: NSNumber) -> Bool {
+		#if canImport(CoreFoundation)
+			return CFGetTypeID(number) == CFBooleanGetTypeID()
+		#else
+			return type(of: number) == type(of: NSNumber(value: true))
+		#endif
+	}
+
+	private static func jsonBool(_ value: Any?) -> Bool? {
+		guard let number = value as? NSNumber, isNSBoolean(number) else { return nil }
+		return number.boolValue
+	}
+
+	private static func jsonInt(_ value: Any?) -> Int? {
+		guard let number = value as? NSNumber, !isNSBoolean(number) else { return nil }
+		return safeInt(number.doubleValue)
+	}
+
+	private static func safeInt(_ value: Double?) -> Int? {
+		guard let value, value.isFinite, value >= Double(Int.min), value < Double(Int.max) else { return nil }
+		return Int(value)
 	}
 }
 

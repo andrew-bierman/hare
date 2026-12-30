@@ -29,12 +29,18 @@ public struct LinearResampler: Sendable {
 		output.removeAll(keepingCapacity: true)
 		let count = input.count
 		guard count > 0 else { return }
+		if step == 1.0 && position == 0.0 {
+			output.append(contentsOf: input)
+			previous = input[count - 1]
+			return
+		}
 		let expected = Int(Double(count) / step) + 1
 		if output.capacity < expected { output.reserveCapacity(expected) }
+		let prev = previous ?? input[0]
 		while true {
-			let index = Int(position.rounded(.down))
+			let index = position < 0 ? -1 : Int(position)
 			guard index + 1 < count else { break }
-			let a = index < 0 ? (previous ?? input[0]) : input[index]
+			let a = index < 0 ? prev : input[index]
 			let b = input[index + 1]
 			output.append(a + (b - a) * Float(position - Double(index)))
 			position += step
@@ -50,27 +56,42 @@ public struct LinearResampler: Sendable {
 
 	/// Encodes little-endian PCM16 and computes RMS level in a single pass without per-sample `Data.append`.
 	public static func pcm16AndLevel(_ samples: [Float]) -> (pcm: Data, level: Float) {
-		guard !samples.isEmpty else { return (Data(), 0) }
-		var data = Data(count: samples.count * 2)
+		let count = samples.count
+		guard count > 0 else { return (Data(), 0) }
+		var data = Data(count: count * 2)
 		var sumSquares: Float = 0
-		data.withUnsafeMutableBytes { raw in
-			guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
-			for i in samples.indices {
-				let sample = samples[i]
-				sumSquares += sample * sample
-				let bits = UInt16(bitPattern: Int16(max(-1, min(1, sample)) * Float(Int16.max)))
-				let offset = i &* 2
-				base[offset] = UInt8(truncatingIfNeeded: bits)
-				base[offset &+ 1] = UInt8(truncatingIfNeeded: bits >> 8)
+		let scale = Float(Int16.max)
+		samples.withUnsafeBufferPointer { src in
+			guard let srcBase = src.baseAddress else { return }
+			data.withUnsafeMutableBytes { raw in
+				guard let dstBase = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+				for i in 0..<count {
+					let sample = srcBase[i]
+					sumSquares += sample * sample
+					let clamped = sample < -1 ? -1 : (sample > 1 ? 1 : sample)
+					let bits = UInt16(bitPattern: Int16(clamped * scale))
+					let offset = i &* 2
+					dstBase[offset] = UInt8(truncatingIfNeeded: bits)
+					dstBase[offset &+ 1] = UInt8(truncatingIfNeeded: bits >> 8)
+				}
 			}
 		}
-		return (data, (sumSquares / Float(samples.count)).squareRoot())
+		return (data, (sumSquares / Float(count)).squareRoot())
 	}
 
 	/// Root mean square level, 0...1.
 	public static func level(_ samples: [Float]) -> Float {
-		guard !samples.isEmpty else { return 0 }
-		return (samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)).squareRoot()
+		let count = samples.count
+		guard count > 0 else { return 0 }
+		var sumSquares: Float = 0
+		samples.withUnsafeBufferPointer { src in
+			guard let base = src.baseAddress else { return }
+			for i in 0..<count {
+				let sample = base[i]
+				sumSquares += sample * sample
+			}
+		}
+		return (sumSquares / Float(count)).squareRoot()
 	}
 }
 

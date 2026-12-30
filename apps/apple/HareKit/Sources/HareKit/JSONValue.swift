@@ -55,10 +55,22 @@ public enum JSONValue: Hashable, Sendable, Codable {
 
 	/// Parses JSON text; nil when it isn't JSON.
 	public static func parse(_ text: String) -> JSONValue? {
-		let data = Data(text.utf8)
-		guard let raw = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) else {
-			return nil
+		guard !text.isEmpty else { return nil }
+		let raw: Any?
+		if let parsed = text.utf8.withContiguousStorageIfAvailable({ buffer -> Any? in
+			guard let base = buffer.baseAddress else { return nil }
+			let slice = Data(
+				bytesNoCopy: UnsafeMutableRawPointer(mutating: base),
+				count: buffer.count,
+				deallocator: .none
+			)
+			return try? JSONSerialization.jsonObject(with: slice, options: .fragmentsAllowed)
+		}) {
+			raw = parsed
+		} else {
+			raw = try? JSONSerialization.jsonObject(with: Data(text.utf8), options: .fragmentsAllowed)
 		}
+		guard let raw else { return nil }
 		return JSONValue(jsonObject: raw)
 	}
 

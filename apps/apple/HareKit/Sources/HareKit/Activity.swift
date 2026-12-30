@@ -88,7 +88,21 @@ public enum WebhookDelivery: RawRepresentable, Codable, Hashable, Sendable {
 /// Identifies an activity row in a list. Not a plain string on purpose: a `List` that selects agents by their
 /// string ID would otherwise take a run's or a tool's ID for an agent's.
 public struct ActivityRowID: Hashable, Sendable {
-	let parts: [String]
+	private enum Storage: Hashable, Sendable {
+		case run(String)
+		case agent(String)
+		case tool(server: String, tool: String)
+		case trigger(kind: String, agentID: String)
+	}
+
+	private let storage: Storage
+
+	static func run(_ id: String) -> Self { Self(storage: .run(id)) }
+	static func agent(_ id: String) -> Self { Self(storage: .agent(id)) }
+	static func tool(server: String?, tool: String) -> Self { Self(storage: .tool(server: server ?? "", tool: tool)) }
+	static func trigger(kind: RunTrigger, agentID: String) -> Self {
+		Self(storage: .trigger(kind: kind.rawValue, agentID: agentID))
+	}
 }
 
 /// One run of an agent.
@@ -130,7 +144,7 @@ public struct ActivityRun: Codable, Hashable, Sendable {
 		self.toolFailures = toolFailures
 	}
 
-	public var rowID: ActivityRowID { ActivityRowID(parts: ["run", id]) }
+	public var rowID: ActivityRowID { .run(id) }
 	public var startDate: Date { Date(epochMilliseconds: startedAt) }
 }
 
@@ -189,7 +203,7 @@ public struct Activity: Codable, Hashable, Sendable {
 			self.lastRunAt = lastRunAt
 		}
 
-		public var rowID: ActivityRowID { ActivityRowID(parts: ["agent", agentId]) }
+		public var rowID: ActivityRowID { .agent(agentId) }
 		public var lastRunDate: Date { Date(epochMilliseconds: lastRunAt) }
 	}
 
@@ -207,7 +221,7 @@ public struct Activity: Codable, Hashable, Sendable {
 			self.failures = failures
 		}
 
-		public var rowID: ActivityRowID { ActivityRowID(parts: ["tool", server ?? "", tool]) }
+		public var rowID: ActivityRowID { .tool(server: server, tool: tool) }
 		public var failureRate: Double? { ActivityFormat.rate(failures, of: calls) }
 	}
 
@@ -239,7 +253,7 @@ public struct Activity: Codable, Hashable, Sendable {
 			self.lastDelivery = lastDelivery
 		}
 
-		public var rowID: ActivityRowID { ActivityRowID(parts: ["trigger", kind.rawValue, agentId]) }
+		public var rowID: ActivityRowID { .trigger(kind: kind, agentID: agentId) }
 		public var isOff: Bool { enabled == false }
 		public var lastRunDate: Date? { lastRunAt.map { Date(epochMilliseconds: $0) } }
 	}

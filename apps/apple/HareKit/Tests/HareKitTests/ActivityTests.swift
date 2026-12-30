@@ -46,6 +46,24 @@ struct ActivityDecodingTests {
 		#expect(sample.daily.count == sample.days)
 		#expect(sample.hasDailyTokens)
 	}
+
+	@Test func rowIDsDistinguishCategoriesSharingSameIdentifier() {
+		let run = ActivityRun(
+			id: "same", agentId: "same", agentName: "n", trigger: .chat, status: .completed, model: "m", startedAt: 0
+		).rowID
+		let agent = Activity.TopAgent(
+			agentId: "same", agentName: "n", runs: 1, failed: 0, tokens: 0, lastRunAt: 0
+		).rowID
+		let tool = Activity.Tool(tool: "same", server: nil, calls: 1, failures: 0).rowID
+		let serverTool = Activity.Tool(tool: "same", server: "mcp", calls: 1, failures: 0).rowID
+		let trigger = Activity.Trigger(
+			agentId: "same", agentName: "n", kind: .chat, runs: 1, failed: 0, lastRunAt: 0
+		).rowID
+		let webhookTrigger = Activity.Trigger(
+			agentId: "same", agentName: "n", kind: .webhook, runs: 1, failed: 0, lastRunAt: 0
+		).rowID
+		#expect(Set([run, agent, tool, serverTool, trigger, webhookTrigger]).count == 6)
+	}
 }
 
 struct ActivityFormatTests {

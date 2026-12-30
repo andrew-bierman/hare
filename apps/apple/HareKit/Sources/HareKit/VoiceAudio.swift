@@ -53,6 +53,8 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 	/// Accessed exclusively on `queue` to reuse CoreAudio resampler state across speech chunks.
 	private var cachedConverterKey: ConverterKey?
 	private var cachedConverter: AVAudioConverter?
+	private var cachedPCMFormatRate = 0
+	private var cachedPCMFormat: AVAudioFormat?
 	private let lock = NSLock()
 	private var pending = 0
 	/// Bumped by `stopPlayback`, so speech decoded or finishing after it is dropped.
@@ -145,11 +147,16 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 			return self.generation
 		}
 		queue.async { [self] in
-			guard let buffer = Self.decode(audio, format: format, sampleRate: sampleRate).flatMap(convert) else {
+			guard lock.withLock({ generation == self.generation }) else { return }
+			guard let buffer = decodeOnQueue(audio, format: format, sampleRate: sampleRate).flatMap(convert) else {
 				finished(generation)
 				return
 			}
-			guard lock.withLock({ generation == self.generation }), engine.isRunning else { return }
+			guard lock.withLock({ generation == self.generation }) else { return }
+			guard engine.isRunning else {
+				finished(generation)
+				return
+			}
 			player.scheduleBuffer(buffer) { [weak self] in self?.finished(generation) }
 			if !player.isPlaying { player.play() }
 		}
@@ -180,6 +187,8 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 		queue.async { [weak self] in
 			self?.cachedConverter = nil
 			self?.cachedConverterKey = nil
+			self?.cachedPCMFormat = nil
+			self?.cachedPCMFormatRate = 0
 		}
 		continuation?.finish()
 		continuation = nil
@@ -194,25 +203,39 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 		}
 	}
 
-	/// pcm16 is read directly; mp3, wav and opus go through `AVAudioFile`, which trusts the file's extension. Speech
-	/// from the organization's own provider can be WAV whatever format the call announced, so its header decides.
+	private func decodeOnQueue(_ audio: Data, format: VoiceAudioFormat, sampleRate: Int) -> AVAudioPCMBuffer? {
+		if format == .pcm16 {
+			let pcmFormat: AVAudioFormat
+			if cachedPCMFormatRate == sampleRate, let existing = cachedPCMFormat {
+				pcmFormat = existing
+			} else {
+				guard let created = AVAudioFormat(
+					commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate), channels: 1, interleaved: false
+				) else { return nil }
+				cachedPCMFormatRate = sampleRate
+				cachedPCMFormat = created
+				pcmFormat = created
+			}
+			return Self.decodePCM16(audio, format: pcmFormat)
+		}
+		return Self.decode(audio, format: format, sampleRate: sampleRate)
+	}
+
+	/// pcm16 and uncompressed PCM16 WAV are decoded directly in memory without temp files; compressed WAV,
+	/// mp3 and opus fall back to `AVAudioFile`, which trusts the file's extension. Speech from the
+	/// organization's own provider can be WAV whatever format the call announced, so its header decides.
 	static func decode(_ audio: Data, format: VoiceAudioFormat, sampleRate: Int) -> AVAudioPCMBuffer? {
 		if format == .pcm16 {
-			let count = audio.count / 2
-			guard count > 0,
-				let pcmFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate), channels: 1, interleaved: false),
-				let buffer = AVAudioPCMBuffer(pcmFormat: pcmFormat, frameCapacity: AVAudioFrameCount(count)),
-				let channel = buffer.floatChannelData?[0]
-			else { return nil }
-			audio.withUnsafeBytes { raw in
-				for i in 0..<count {
-					channel[i] = Float(Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))) / 32_768
-				}
-			}
-			buffer.frameLength = AVAudioFrameCount(count)
-			return buffer
+			guard let pcmFormat = AVAudioFormat(
+				commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate), channels: 1, interleaved: false
+			) else { return nil }
+			return decodePCM16(audio, format: pcmFormat)
 		}
-		let container = audio.starts(with: Self.riffHeader) ? VoiceAudioFormat.wav : format
+		let isRIFF = audio.starts(with: Self.riffHeader)
+		if isRIFF, let decoded = decodePCM16WAV(audio) {
+			return decoded
+		}
+		let container = isRIFF ? VoiceAudioFormat.wav : format
 		let url = FileManager.default.temporaryDirectory
 			.appending(path: "hare-voice-\(UUID().uuidString).\(container.rawValue)")
 		defer { try? FileManager.default.removeItem(at: url) }
@@ -221,6 +244,109 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 			(try? file.read(into: buffer)) != nil
 		else { return nil }
 		return buffer
+	}
+
+	private static func decodePCM16(_ audio: Data, format pcmFormat: AVAudioFormat) -> AVAudioPCMBuffer? {
+		let count = audio.count / 2
+		guard count > 0,
+			let buffer = AVAudioPCMBuffer(pcmFormat: pcmFormat, frameCapacity: AVAudioFrameCount(count)),
+			let channel = buffer.floatChannelData?[0]
+		else { return nil }
+		let scale: Float = 1.0 / 32_768.0
+		audio.withUnsafeBytes { raw in
+			for i in 0..<count {
+				channel[i] = Float(Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i &* 2, as: Int16.self))) * scale
+			}
+		}
+		buffer.frameLength = AVAudioFrameCount(count)
+		return buffer
+	}
+
+	/// Decodes uncompressed PCM16 RIFF/WAVE audio directly in memory, skipping temp-file disk I/O and `AVAudioFile`.
+	/// Returns `nil` for compressed/non-16-bit/malformed WAV so callers fall back to `AVAudioFile`.
+	private static func decodePCM16WAV(_ audio: Data) -> AVAudioPCMBuffer? {
+		let total = audio.count
+		guard total >= 44 else { return nil }
+		return audio.withUnsafeBytes { raw -> AVAudioPCMBuffer? in
+			guard raw[0] == 0x52, raw[1] == 0x49, raw[2] == 0x46, raw[3] == 0x46, // "RIFF"
+				raw[8] == 0x57, raw[9] == 0x41, raw[10] == 0x56, raw[11] == 0x45 // "WAVE"
+			else { return nil }
+
+			var channels = 0
+			var sampleRate = 0
+			var foundFmt = false
+			var dataOffset = 0
+			var dataLength = 0
+			var foundData = false
+
+			var offset = 12
+			while offset + 8 <= total {
+				let c0 = raw[offset]
+				let c1 = raw[offset &+ 1]
+				let c2 = raw[offset &+ 2]
+				let c3 = raw[offset &+ 3]
+				let chunkSize = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: offset &+ 4, as: UInt32.self)))
+				let payloadStart = offset &+ 8
+				guard chunkSize >= 0, chunkSize <= total - payloadStart else { return nil }
+
+				if c0 == 0x66, c1 == 0x6D, c2 == 0x74, c3 == 0x20 { // "fmt "
+					guard chunkSize >= 16 else { return nil }
+					let audioFormat = UInt16(littleEndian: raw.loadUnaligned(fromByteOffset: payloadStart, as: UInt16.self))
+					let numChannels = UInt16(littleEndian: raw.loadUnaligned(fromByteOffset: payloadStart &+ 2, as: UInt16.self))
+					let rate = UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: payloadStart &+ 4, as: UInt32.self))
+					let bitsPerSample = UInt16(littleEndian: raw.loadUnaligned(fromByteOffset: payloadStart &+ 14, as: UInt16.self))
+					guard audioFormat == 1, bitsPerSample == 16, numChannels >= 1, numChannels <= 8, rate > 0 else {
+						return nil
+					}
+					channels = Int(numChannels)
+					sampleRate = Int(rate)
+					foundFmt = true
+					if foundData { break }
+				} else if c0 == 0x64, c1 == 0x61, c2 == 0x74, c3 == 0x61 { // "data"
+					dataOffset = payloadStart
+					dataLength = chunkSize
+					foundData = true
+					if foundFmt { break }
+				}
+
+				let padded = chunkSize + (chunkSize & 1)
+				if padded > total - payloadStart { break }
+				offset = payloadStart + padded
+			}
+
+			guard foundFmt, foundData else { return nil }
+			let bytesPerFrame = channels * 2
+			let frameCount = dataLength / bytesPerFrame
+			guard frameCount > 0,
+				let pcmFormat = AVAudioFormat(
+					commonFormat: .pcmFormatFloat32,
+					sampleRate: Double(sampleRate),
+					channels: AVAudioChannelCount(channels),
+					interleaved: false
+				),
+				let buffer = AVAudioPCMBuffer(pcmFormat: pcmFormat, frameCapacity: AVAudioFrameCount(frameCount)),
+				let channelData = buffer.floatChannelData
+			else { return nil }
+
+			let scale: Float = 1.0 / 32_768.0
+			if channels == 1 {
+				let dst = channelData[0]
+				for i in 0..<frameCount {
+					let sample = Int16(littleEndian: raw.loadUnaligned(fromByteOffset: dataOffset &+ i &* 2, as: Int16.self))
+					dst[i] = Float(sample) * scale
+				}
+			} else {
+				for frame in 0..<frameCount {
+					let frameBase = dataOffset &+ frame &* bytesPerFrame
+					for ch in 0..<channels {
+						let sample = Int16(littleEndian: raw.loadUnaligned(fromByteOffset: frameBase &+ ch &* 2, as: Int16.self))
+						channelData[ch][frame] = Float(sample) * scale
+					}
+				}
+			}
+			buffer.frameLength = AVAudioFrameCount(frameCount)
+			return buffer
+		}
 	}
 
 	private func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {

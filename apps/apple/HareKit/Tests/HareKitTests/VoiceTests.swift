@@ -251,6 +251,87 @@ struct VoiceAudioDecodeTests {
 			#expect(message.encodedJSON == message.json.jsonString)
 		}
 	}
+
+	@Test func inMemoryPCM16WAVDecodesStereoWithOddPaddedChunk() throws {
+		func le<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+		// 2 stereo frames: frame 0 = (16384, -16384), frame 1 = (32767, 0)
+		let samples = le(Int16(16_384)) + le(Int16(-16_384)) + le(Int16(32_767)) + le(Int16(0))
+		// Odd-sized JUNK chunk (3 bytes + 1 pad byte per RIFF spec) before fmt and data
+		let junk = Data("JUNK".utf8) + le(UInt32(3)) + Data([0xAA, 0xBB, 0xCC, 0x00])
+		let fmt = Data("fmt ".utf8) + le(UInt32(16))
+			+ le(UInt16(1)) + le(UInt16(2)) + le(UInt32(24_000)) + le(UInt32(96_000)) + le(UInt16(4)) + le(UInt16(16))
+		let dataChunk = Data("data".utf8) + le(UInt32(samples.count)) + samples
+		let payload = Data("WAVE".utf8) + junk + fmt + dataChunk
+		let wav = Data("RIFF".utf8) + le(UInt32(payload.count)) + payload
+
+		let buffer = try #require(EngineVoiceAudio.decode(wav, format: .wav, sampleRate: 16_000))
+		#expect(buffer.frameLength == 2)
+		#expect(buffer.format.channelCount == 2)
+		#expect(buffer.format.sampleRate == 24_000)
+		let ch = try #require(buffer.floatChannelData)
+		#expect(abs(ch[0][0] - 0.5) < 1e-5)
+		#expect(abs(ch[1][0] - (-0.5)) < 1e-5)
+		#expect(abs(ch[0][1] - (32_767.0 / 32_768.0)) < 1e-5)
+		#expect(ch[1][1] == 0)
+	}
+
+	@Test func playReleasesPendingCountWhenEngineIsNotRunning() async {
+		let audio = EngineVoiceAudio()
+		let pcm = Data(repeating: 0, count: 640)
+		audio.play(pcm, format: .pcm16, sampleRate: 16_000)
+		await eventually { !audio.isPlaying }
+		#expect(!audio.isPlaying)
+	}
+
+	@Test func resampler16kPassThroughPreservesSamples() {
+		let chunk1: [Float] = [0.0, 0.25, -0.5, 0.75]
+		let chunk2: [Float] = [-1.0, 0.125, 0.5]
+		var resampler = LinearResampler(from: 16_000)
+		#expect(resampler.process(chunk1) == chunk1)
+		#expect(resampler.process(chunk2) == chunk2)
+	}
+
+	@Test func voiceServerMessageDirectParseMatchesJSONValueParityAndStrictTypes() throws {
+		#expect(VoiceServerMessage("") == nil)
+		#expect(VoiceServerMessage("not json") == nil)
+		#expect(VoiceServerMessage("[]") == nil)
+		#expect(VoiceServerMessage(#"{"no_type":1}"#) == nil)
+
+		let samples = [
+			#"{"type":"welcome","protocol_version":1}"#,
+			#"{"type":"welcome","protocol_version":true}"#,
+			#"{"type":"welcome","protocol_version":1e30}"#,
+			#"{"type":"status","status":"listening"}"#,
+			#"{"type":"status","status":"unknown_status"}"#,
+			#"{"type":"audio_config","format":"pcm16","sampleRate":24000}"#,
+			#"{"type":"audio_config","format":"opus","sampleRate":true}"#,
+			#"{"type":"transcript","role":"user","text":"hi"}"#,
+			#"{"type":"transcript","role":"user","text":"hi","late":true}"#,
+			#"{"type":"transcript","role":"user","text":"hi","late":1}"#,
+			#"{"type":"transcript_start","role":"assistant"}"#,
+			#"{"type":"transcript_delta","text":"chunk"}"#,
+			#"{"type":"transcript_end","text":"done"}"#,
+			#"{"type":"transcript_interim","text":"par"}"#,
+			#"{"type":"playback_interrupt"}"#,
+			#"{"type":"completion_outcome","code":"ok","partialOutput":true}"#,
+			#"{"type":"completion_outcome","code":"ok","partialOutput":1}"#,
+			#"{"type":"error","message":"boom","retryable":true}"#,
+			#"{"type":"error","message":"boom","retryable":1}"#,
+			#"{"type":"cf_agent_chat_messages","messages":[{"id":"m1","parts":[{"type":"text","text":"big"}]}]}"#,
+		]
+		for text in samples {
+			let direct = try #require(VoiceServerMessage(text))
+			let parsed = try #require(JSONValue.parse(text))
+			let type = try #require(parsed["type"]?.string)
+			let viaJSONValue = VoiceServerMessage(type: type, frame: parsed)
+			#expect(direct == viaJSONValue, "Mismatch for: \(text)")
+		}
+		// Strict boolean/int distinction: numeric 1 is not bool true, bool true is not int 1.
+		#expect(VoiceServerMessage(#"{"type":"welcome","protocol_version":true}"#) == .welcome(protocolVersion: 0))
+		#expect(VoiceServerMessage(#"{"type":"error","message":"boom","retryable":1}"#) == .error(message: "boom", retryable: false))
+		#expect(VoiceServerMessage(#"{"type":"transcript","role":"user","text":"hi","late":1}"#) == .transcript(role: .user, text: "hi"))
+		#expect(VoiceServerMessage(#"{"type":"cf_agent_chat_messages","messages":[]}"#) == .other(type: "cf_agent_chat_messages"))
+	}
 }
 
 @MainActor

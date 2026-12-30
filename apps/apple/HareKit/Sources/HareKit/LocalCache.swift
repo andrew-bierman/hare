@@ -28,7 +28,10 @@ public enum CacheKey: Hashable, Sendable {
 private let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
 
 func sha256Hex(_ input: String) -> String {
-	let digest = SHA256.hash(data: Data(input.utf8))
+	let digest: SHA256.Digest =
+		input.utf8.withContiguousStorageIfAvailable { buffer in
+			SHA256.hash(data: UnsafeRawBufferPointer(buffer))
+		} ?? SHA256.hash(data: Data(input.utf8))
 	return String(unsafeUninitializedCapacity: 64) { buffer in
 		var index = 0
 		for byte in digest {
@@ -95,13 +98,26 @@ public final class SharingLocalCache: LocalCache, Sendable {
 
 	private static func makeISO8601Decoder() -> JSONDecoder {
 		let decoder = JSONDecoder()
-		decoder.dateDecodingStrategy = .iso8601
+		decoder.dateDecodingStrategy = .custom { decoder in
+			let container = try decoder.singleValueContainer()
+			let raw = try container.decode(String.self)
+			guard let date = HareISO8601.parseDateTime(raw) else {
+				throw DecodingError.dataCorruptedError(
+					in: container,
+					debugDescription: "Invalid ISO-8601 date: \(raw)"
+				)
+			}
+			return date
+		}
 		return decoder
 	}
 
 	private static func makeISO8601Encoder() -> JSONEncoder {
 		let encoder = JSONEncoder()
-		encoder.dateEncodingStrategy = .iso8601
+		encoder.dateEncodingStrategy = .custom { date, encoder in
+			var container = encoder.singleValueContainer()
+			try container.encode(HareISO8601.formatDateTime(date))
+		}
 		return encoder
 	}
 
