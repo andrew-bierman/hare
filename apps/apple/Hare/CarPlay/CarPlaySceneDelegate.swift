@@ -3,9 +3,12 @@
 	import HareKit
 	import Observation
 
-	/// The car's screen: the selected org's agents, each a voice call away. Named in Info-CarPlay.plist.
+	/// The car's screen: the agents called last, then all of the selected org's, each a voice call away. Opening
+	/// Hare in the car calls the last agent again, so voice comes first. Named in Info-CarPlay.plist.
 	@available(iOS 26.4, *)
 	final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
+		/// The scene on the car's screen, for a call asked of Siri while Hare is open there.
+		private(set) static weak var connected: CarPlaySceneDelegate?
 		/// Shared with the phone's window: a second API client would race it on refresh-token rotation.
 		private let model = HareApp.model
 		private let list = CPListTemplate(title: "Hare", sections: [])
@@ -18,8 +21,9 @@
 			_ templateApplicationScene: CPTemplateApplicationScene,
 			didConnect interfaceController: CPInterfaceController
 		) {
-			let call = CarPlayCall(interface: interfaceController, model: model)
+			let call = CarPlayCall(interface: interfaceController, model: model) { [weak self] in self?.render() }
 			self.call = call
+			Self.connected = self
 			interfaceController.delegate = call
 			isLoading = true
 			render()
@@ -37,6 +41,13 @@
 			call?.hangUp()
 			call = nil
 			lastRenderSignature = nil
+			if Self.connected === self { Self.connected = nil }
+		}
+
+		/// Calls `agent` on the car's screen.
+		func startCall(with agent: Agent) {
+			guard let call else { return }
+			Task { await call.start(agent) }
 		}
 
 		/// The car can launch the app without its phone window, so the sign-in may not be restored yet.
@@ -49,6 +60,13 @@
 			guard !Task.isCancelled else { return }
 			isLoading = false
 			render()
+			// Voice first: back to the agent called last, unless the driver has already picked one. Someone who
+			// has never placed a call gets the list instead of an open microphone.
+			if let last = menu.recent.first, call?.isBusy == false { await call?.start(last) }
+		}
+
+		private var menu: HandsFreeCall.Menu {
+			model.handsFreeMenu(limit: CPListTemplate.maximumItemCount)
 		}
 
 		private func follow() async {
@@ -67,40 +85,50 @@
 		}
 
 		private func render() {
-			let title = model.selectedOrg?.name ?? "Hare"
+			// A list template's title is fixed once made, so the organization names the section of its agents.
+			let title = model.selectedOrg?.name ?? "All Agents"
 			let emptyText =
 				if isLoading { "Loading agents…" }
-				else if !model.isSignedIn { "Sign in on iPhone" }
+				else if !model.isSignedIn { "Not signed in" }
 				else if model.errorMessage != nil { "Couldn’t load agents" }
 				else { "No agents" }
-			let visibleAgents = Array(model.agents.prefix(CPListTemplate.maximumItemCount))
+			let menu = menu
 			let signature = CarPlayListRenderSignature(
 				title: title,
 				emptyText: emptyText,
 				isLoading: isLoading,
-				rows: visibleAgents.map {
-					CarPlayAgentRowSignature(id: $0.id, name: $0.name, isSuspended: $0.status == .suspended)
+				recent: menu.recent.map(\.id),
+				rows: menu.all.map {
+					CarPlayAgentRowSignature(id: $0.id, name: $0.name, isSuspended: !$0.isCallable)
 				}
 			)
 			guard signature != lastRenderSignature else { return }
 			lastRenderSignature = signature
 
-			list.title = title
 			list.emptyViewTitleVariants = [emptyText]
 			list.showsSpinnerWhileEmpty = isLoading
-			let items = visibleAgents.map { item(for: $0) }
-			list.updateSections(items.isEmpty ? [] : [CPListSection(items: items)])
+			var sections: [CPListSection] = []
+			if !menu.recent.isEmpty {
+				sections.append(
+					CPListSection(items: menu.recent.map { item(for: $0) }, header: "Recent", sectionIndexTitle: nil))
+			}
+			if !menu.all.isEmpty {
+				sections.append(
+					CPListSection(
+						items: menu.all.map { item(for: $0) }, header: title,
+						sectionIndexTitle: nil))
+			}
+			list.updateSections(sections)
 		}
 
 		private func item(for agent: Agent) -> CPListItem {
-			let isSuspended = agent.status == .suspended
+			let isSuspended = !agent.isCallable
 			let item = CPListItem(text: agent.name, detailText: isSuspended ? "Paused" : nil)
 			item.isEnabled = !isSuspended
 			item.handler = { [weak self] _, completion in
 				// Completed at once: the call's own template shows the progress from here.
 				completion()
-				guard let call = self?.call else { return }
-				Task { await call.start(agent) }
+				self?.startCall(with: agent)
 			}
 			return item
 		}
@@ -116,6 +144,7 @@
 		let title: String
 		let emptyText: String
 		let isLoading: Bool
+		let recent: [Agent.ID]
 		let rows: [CarPlayAgentRowSignature]
 	}
 #endif
