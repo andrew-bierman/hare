@@ -5,13 +5,13 @@ import Observation
 @MainActor
 @Observable
 public final class AppModel {
-	public private(set) var isSignedIn = false
-	public private(set) var isSigningIn = false
-	public private(set) var isDemoMode = false
-	public private(set) var orgs: [Org] = []
+	public internal(set) var isSignedIn = false
+	public internal(set) var isSigningIn = false
+	public internal(set) var isDemoMode = false
+	public internal(set) var orgs: [Org] = []
 	/// The signed-in user, for the Account screen; nil until loaded.
-	public private(set) var user: Me.User?
-	public private(set) var agents: [Agent] = []
+	public internal(set) var user: Me.User?
+	public internal(set) var agents: [Agent] = []
 	public var selectedOrgID: Org.ID? {
 		didSet {
 			// The old org's agents must not show under the new one while its own load.
@@ -29,16 +29,16 @@ public final class AppModel {
 	public var errorMessage: String?
 	/// Active voice call, owned by the app model so dismissing the call sheet, switching views,
 	/// folding iPhone Duo, or locking the screen keeps the call running until explicitly ended.
-	public private(set) var activeCall: ActiveCall?
+	public internal(set) var activeCall: ActiveCall?
 	public var isCallSheetPresented = false
 	/// OAuth apps authorized by the signed-in account (`GET /api/v1/me/connected-apps`).
-	public private(set) var connectedApps: [ConnectedOAuthApp] = []
-	public private(set) var hasLoadedConnectedApps = false
-	public private(set) var connectedAppsError: String?
+	public internal(set) var connectedApps: [ConnectedOAuthApp] = []
+	public internal(set) var hasLoadedConnectedApps = false
+	public internal(set) var connectedAppsError: String?
 	/// Sign-in methods linked to the signed-in account (`GET /api/v1/me/linked-accounts`).
-	public private(set) var linkedAccounts: [LinkedAccount] = []
-	public private(set) var hasLoadedLinkedAccounts = false
-	public private(set) var linkedAccountsError: String?
+	public internal(set) var linkedAccounts: [LinkedAccount] = []
+	public internal(set) var hasLoadedLinkedAccounts = false
+	public internal(set) var linkedAccountsError: String?
 	/// Invitation ID captured from an incoming `hare://invite/<id>` or universal invite URL.
 	/// Preserved across sign-in so an invite tapped while signed out can be accepted once signed in.
 	public var pendingInviteID: String?
@@ -69,38 +69,45 @@ public final class AppModel {
 	}
 
 	/// Something loaded for one org, so it is never shown for another.
-	private struct Loaded<Value> {
+	struct Loaded<Value> {
 		let orgID: Org.ID?
 		let value: Value
 	}
 
-	private var loadedActivity: Loaded<Activity>?
-	private var failedActivity: Loaded<ActivityFailure>?
-	private var loadedMembers: Loaded<MembersAndInvitesResponse>?
-	private var failedMembers: Loaded<String>?
-	private var loadedUsageSummary: Loaded<UsageSummary>?
-	private var loadedDailySpend: Loaded<DailySpendResponse>?
-	private var loadedLedger: Loaded<LedgerEntriesResponse>?
-	private var failedUsage: Loaded<String>?
-	private var loadedProviderKeys: Loaded<[OrgProviderKey]>?
-	private var failedProviderKeys: Loaded<String>?
+	var loadedActivity: Loaded<Activity>?
+	var failedActivity: Loaded<ActivityFailure>?
+	var loadedMembers: Loaded<MembersAndInvitesResponse>?
+	var failedMembers: Loaded<String>?
+	var loadedUsageSummary: Loaded<UsageSummary>?
+	var loadedDailySpend: Loaded<DailySpendResponse>?
+	var loadedLedger: Loaded<LedgerEntriesResponse>?
+	var failedUsage: Loaded<String>?
+	var loadedProviderKeys: Loaded<[OrgProviderKey]>?
+	var failedProviderKeys: Loaded<String>?
 	/// Numbers activity requests, so a slow older response can't replace a newer one.
 	private var activityRequest = 0
 	private var latestActivityResponse = 0
 	/// The org whose agents have loaded, or failed to.
-	private var settledAgents: Loaded<Void>?
+	var settledAgents: Loaded<Void>?
 
-	/// In-memory cache of downloaded attachment bytes keyed by URL string, bounded and cleared on sign-out.
+	/// In-memory LRU cache of downloaded attachment bytes keyed by URL string, bounded and cleared on sign-out.
 	private var attachmentCache: [String: (data: Data, contentType: String?)] = [:]
 	private var attachmentCacheOrder: [String] = []
+	private var inFlightAttachmentDownloads: [String: Task<(data: Data, contentType: String?), any Error>] = [:]
 	private static let maxCachedAttachments = 32
 
-	public private(set) var client: any HareClient
-	private let liveClient: any HareClient
-	private let liveCache: any LocalCache
-	private var cache: any LocalCache { isDemoMode ? NoOpLocalCache() : liveCache }
+	public internal(set) var client: any HareClient
+	let liveClient: any HareClient
+	let liveCache: any LocalCache
+	var cache: any LocalCache { isDemoMode ? NoOpLocalCache() : liveCache }
 	/// Bumped on sign-out, so a load that started before it drops its result.
-	private var session = 0
+	var session = 0
+
+	/// Whether the signed-in user is a platform admin (`/api/v1/admin/me`).
+	public internal(set) var isPlatformAdmin = false
+
+	/// The web app, for what `/api/v1` doesn't serve yet (members, usage).
+	public let webURL: URL
 
 	public init(
 		client: any HareClient,
@@ -116,7 +123,7 @@ public final class AppModel {
 		}
 	}
 
-	private func registerSessionInvalidationHandler() async {
+	func registerSessionInvalidationHandler() async {
 		await liveClient.setSessionInvalidatedHandler { [weak self] in
 			Task { @MainActor [weak self] in
 				self?.handleSessionInvalidated()
@@ -130,46 +137,9 @@ public final class AppModel {
 		clear()
 	}
 
-	private func performAuthenticated<T>(_ operation: () async throws -> T) async throws -> T {
+	func performAuthenticated<T>(_ operation: () async throws -> T) async throws -> T {
 		do {
 			return try await operation()
-		} catch {
-			if error as? SignInError == .notSignedIn {
-				clear()
-			}
-			throw error
-		}
-	}
-
-	/// Loads sign-in methods linked to the signed-in user (`GET /api/v1/me/linked-accounts`).
-	public func loadLinkedAccounts() async {
-		guard isSignedIn else { return }
-		let session = session
-		linkedAccountsError = nil
-		do {
-			let accounts = try await client.linkedAccounts()
-			guard isSignedIn, session == self.session else { return }
-			linkedAccounts = accounts
-			hasLoadedLinkedAccounts = true
-			linkedAccountsError = nil
-		} catch {
-			guard isSignedIn, session == self.session, !Self.isCancellation(error) else { return }
-			if error as? SignInError == .notSignedIn {
-				clear()
-				return
-			}
-			linkedAccountsError = error.localizedDescription
-		}
-	}
-
-	/// Unlinks a sign-in method from the signed-in user (`DELETE /api/v1/me/linked-accounts/:accountId`).
-	public func unlinkAccount(accountId: String) async throws {
-		let session = session
-		do {
-			_ = try await client.unlinkAccount(accountId: accountId)
-			guard isSignedIn, session == self.session else { return }
-			linkedAccounts.removeAll { $0.id == accountId }
-			hasLoadedLinkedAccounts = true
 		} catch {
 			if error as? SignInError == .notSignedIn {
 				clear()
@@ -185,12 +155,6 @@ public final class AppModel {
 	public var selectedOrg: Org? {
 		orgs.first { $0.id == selectedOrgID }
 	}
-
-	/// Whether the signed-in user is a platform admin (`/api/v1/admin/me`).
-	public private(set) var isPlatformAdmin = false
-
-	/// The web app, for what `/api/v1` doesn't serve yet (members, usage).
-	public let webURL: URL
 
 	/// Whether the selected org's agents (or the orgs themselves) are still on their way for the first time.
 	public var isLoadingAgents: Bool {
@@ -248,80 +212,6 @@ public final class AppModel {
 		failedProviderKeys.flatMap { $0.orgID == selectedOrgID ? $0.value : nil }
 	}
 
-	/// Invite URL for an invitation id on the configured web origin.
-	public func inviteURL(for invitationId: String) -> URL {
-		webURL.appending(path: "invite").appending(path: invitationId)
-	}
-
-	/// Handles an incoming custom-scheme or universal link, queuing invite links for confirmation.
-	@discardableResult
-	public func handleIncomingURL(_ url: URL) -> Bool {
-		guard let invitationId = InviteDeepLink.invitationID(from: url) else { return false }
-		pendingInviteID = invitationId
-		return true
-	}
-
-	/// Loads OAuth applications authorized for the signed-in user (`GET /api/v1/me/connected-apps`).
-	public func loadConnectedApps() async {
-		guard isSignedIn else { return }
-		let session = session
-		connectedAppsError = nil
-		do {
-			let apps = try await client.connectedApps()
-			guard isSignedIn, session == self.session else { return }
-			connectedApps = apps
-			hasLoadedConnectedApps = true
-			connectedAppsError = nil
-		} catch {
-			guard isSignedIn, session == self.session, !Self.isCancellation(error) else { return }
-			if error as? SignInError == .notSignedIn {
-				clear()
-				return
-			}
-			connectedAppsError = error.localizedDescription
-		}
-	}
-
-	/// Revokes a connected OAuth application (`DELETE /api/v1/me/connected-apps/:consentId`).
-	public func revokeConnectedApp(consentId: String) async throws {
-		let session = session
-		do {
-			_ = try await client.revokeConnectedApp(consentId: consentId)
-			guard isSignedIn, session == self.session else { return }
-			connectedApps.removeAll { $0.consentId == consentId }
-			hasLoadedConnectedApps = true
-		} catch {
-			if error as? SignInError == .notSignedIn {
-				clear()
-			}
-			throw error
-		}
-	}
-
-	/// Accepts an organization invite link (`POST /api/v1/invites/:invitationId/accept`), refreshes orgs,
-	/// and switches to the joined organization.
-	@discardableResult
-	public func acceptInvite(invitationId: String) async throws -> AcceptedInviteResponse {
-		let session = session
-		do {
-			let accepted = try await client.acceptInvite(invitationId: invitationId)
-			guard isSignedIn, session == self.session else { return accepted }
-			if pendingInviteID == invitationId {
-				pendingInviteID = nil
-			}
-			await loadOrgs()
-			if orgs.contains(where: { $0.id == accepted.organizationId }) {
-				selectedOrgID = accepted.organizationId
-			}
-			return accepted
-		} catch {
-			if error as? SignInError == .notSignedIn {
-				clear()
-			}
-			throw error
-		}
-	}
-
 	/// Pull to refresh: orgs (with the selected org's agents) and the user in parallel, then activity and usage in parallel.
 	public func refresh() async {
 		async let orgsTask: Void = loadOrgs()
@@ -360,30 +250,6 @@ public final class AppModel {
 		}
 	}
 
-	public func loadUser() async {
-		let session = session
-		do {
-			let user = try await client.currentUser()
-			guard isSignedIn, session == self.session else { return }
-			if let user {
-				if let cachedUser = cache.load(Me.User.self, for: .user), cachedUser.id != user.id {
-					cache.clearAll()
-					if !orgs.isEmpty { cache.save(orgs, for: .orgs) }
-					if let selectedOrgID {
-						cache.save(selectedOrgID, for: .selectedOrgID)
-						if !agents.isEmpty { cache.save(agents, for: .agents(orgID: selectedOrgID)) }
-					}
-				}
-				cache.save(user, for: .user)
-			} else {
-				cache.remove(for: .user)
-			}
-			self.user = user
-		} catch {
-			handle(error, session: session)
-		}
-	}
-
 	/// A chat session with an agent in the selected org; it opens its socket when run.
 	public func chatSession(for agent: Agent) -> ChatSession? {
 		guard let orgID = selectedOrgID else { return nil }
@@ -415,9 +281,11 @@ public final class AppModel {
 		)
 	}
 
-	/// Downloads a file attachment using the authenticated API client, caching small downloads in memory.
+	/// Downloads a file attachment using the authenticated API client, coalescing concurrent
+	/// requests for the same URL and caching small downloads in memory with LRU eviction.
 	public func downloadAttachment(urlString: String) async throws -> (data: Data, contentType: String?) {
 		if let cached = attachmentCache[urlString] {
+			touchAttachmentCacheKey(urlString)
 			return cached
 		}
 		if let decoded = AttachmentLimits.decodeDataURL(urlString) {
@@ -426,18 +294,55 @@ public final class AppModel {
 		guard let url = URL(string: urlString) else {
 			throw AttachmentError.invalidURL
 		}
-		let result = try await performAuthenticated { try await client.downloadFile(url: url) }
-		if result.data.count <= 4 * 1024 * 1024 {
-			if attachmentCache[urlString] == nil {
-				attachmentCacheOrder.append(urlString)
-				if attachmentCacheOrder.count > Self.maxCachedAttachments {
-					let evicted = attachmentCacheOrder.removeFirst()
-					attachmentCache.removeValue(forKey: evicted)
-				}
+		let downloadSession = session
+		let task: Task<(data: Data, contentType: String?), any Error>
+		let isOwner: Bool
+		if let existing = inFlightAttachmentDownloads[urlString] {
+			task = existing
+			isOwner = false
+		} else {
+			let client = client
+			let created = Task<(data: Data, contentType: String?), any Error> {
+				try await client.downloadFile(url: url)
 			}
-			attachmentCache[urlString] = result
+			inFlightAttachmentDownloads[urlString] = created
+			task = created
+			isOwner = true
 		}
-		return result
+		defer {
+			if isOwner, inFlightAttachmentDownloads[urlString] == task {
+				inFlightAttachmentDownloads.removeValue(forKey: urlString)
+			}
+		}
+		do {
+			let result = try await task.value
+			if downloadSession == self.session {
+				storeAttachmentInCache(result, for: urlString)
+			}
+			return result
+		} catch {
+			if error as? SignInError == .notSignedIn {
+				clear()
+			}
+			throw error
+		}
+	}
+
+	private func touchAttachmentCacheKey(_ key: String) {
+		if let idx = attachmentCacheOrder.firstIndex(of: key) {
+			attachmentCacheOrder.remove(at: idx)
+		}
+		attachmentCacheOrder.append(key)
+	}
+
+	private func storeAttachmentInCache(_ result: (data: Data, contentType: String?), for key: String) {
+		guard result.data.count <= 4 * 1024 * 1024 else { return }
+		touchAttachmentCacheKey(key)
+		attachmentCache[key] = result
+		while attachmentCacheOrder.count > Self.maxCachedAttachments {
+			let evicted = attachmentCacheOrder.removeFirst()
+			attachmentCache.removeValue(forKey: evicted)
+		}
 	}
 
 	/// A voice call with an agent in the selected org; it opens its socket when called.
@@ -499,250 +404,6 @@ public final class AppModel {
 		}
 	}
 
-	// MARK: - Members & Invites
-
-	public func loadMembers() async {
-		guard isSignedIn, let orgID = selectedOrgID else { return }
-		let session = session
-		do {
-			let data = try await client.membersAndInvites(orgId: orgID)
-			guard isSignedIn, session == self.session, selectedOrgID == orgID else { return }
-			loadedMembers = Loaded(orgID: orgID, value: data)
-			failedMembers = nil
-		} catch {
-			guard session == self.session, !Self.isCancellation(error) else { return }
-			if error as? SignInError == .notSignedIn {
-				clear()
-				return
-			}
-			guard selectedOrgID == orgID else { return }
-			failedMembers = Loaded(orgID: orgID, value: error.localizedDescription)
-		}
-	}
-
-	public func createInviteLink() async throws -> CreatedInviteResponse {
-		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		let created = try await performAuthenticated { try await client.createInviteLink(orgId: orgID) }
-		await loadMembers()
-		return created
-	}
-
-	public func revokeInvite(id: String) async throws {
-		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		_ = try await performAuthenticated { try await client.revokeInvite(orgId: orgID, invitationId: id) }
-		await loadMembers()
-	}
-
-	// MARK: - Usage & Ledger
-
-	public func loadUsage(page: Int = 0, pageSize: Int = 25) async {
-		guard isSignedIn, let orgID = selectedOrgID else { return }
-		let session = session
-		let detectedTimezone = TimeZone.current.identifier
-		do {
-			async let summaryTask = client.usageSummary(orgId: orgID, detectedTimezone: detectedTimezone)
-			async let dailyTask = client.dailySpend(orgId: orgID, days: 14)
-			async let ledgerTask = client.ledgerEntries(orgId: orgID, page: page, pageSize: pageSize)
-			let (summary, daily, ledger) = try await (summaryTask, dailyTask, ledgerTask)
-			guard isSignedIn, session == self.session, selectedOrgID == orgID else { return }
-			loadedUsageSummary = Loaded(orgID: orgID, value: summary)
-			loadedDailySpend = Loaded(orgID: orgID, value: daily)
-			loadedLedger = Loaded(orgID: orgID, value: ledger)
-			failedUsage = nil
-		} catch {
-			guard session == self.session, !Self.isCancellation(error) else { return }
-			if error as? SignInError == .notSignedIn {
-				clear()
-				return
-			}
-			guard selectedOrgID == orgID else { return }
-			failedUsage = Loaded(orgID: orgID, value: error.localizedDescription)
-		}
-	}
-
-	public func checkPlatformAdmin() async {
-		guard isSignedIn, !isDemoMode else {
-			isPlatformAdmin = false
-			return
-		}
-		let session = session
-		let result = (try? await client.isPlatformAdmin()) ?? false
-		guard isSignedIn, session == self.session else { return }
-		isPlatformAdmin = result
-	}
-
-	public func setOrgTimezone(_ timezone: String) async throws {
-		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		_ = try await performAuthenticated { try await client.setOrgTimezone(orgId: orgID, timezone: timezone) }
-		await loadUsage()
-	}
-
-	// MARK: - BYOK Provider Keys
-
-	public func loadProviderKeys() async {
-		guard isSignedIn, let orgID = selectedOrgID else { return }
-		let session = session
-		do {
-			let keys = try await client.providerKeys(orgId: orgID)
-			guard isSignedIn, session == self.session, selectedOrgID == orgID else { return }
-			loadedProviderKeys = Loaded(orgID: orgID, value: keys)
-			failedProviderKeys = nil
-		} catch {
-			guard session == self.session, !Self.isCancellation(error) else { return }
-			if error as? SignInError == .notSignedIn {
-				clear()
-				return
-			}
-			guard selectedOrgID == orgID else { return }
-			failedProviderKeys = Loaded(orgID: orgID, value: error.localizedDescription)
-		}
-	}
-
-	public func addProviderKey(provider: String, input: OrgProviderKeyInput) async throws -> OrgProviderKey {
-		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		let saved = try await performAuthenticated {
-			try await client.addProviderKey(orgId: orgID, provider: provider, input: input)
-		}
-		await loadProviderKeys()
-		return saved
-	}
-
-	public func rotateProviderKey(provider: String, input: OrgProviderKeyInput) async throws -> OrgProviderKey {
-		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		let updated = try await performAuthenticated {
-			try await client.rotateProviderKey(orgId: orgID, provider: provider, input: input)
-		}
-		await loadProviderKeys()
-		return updated
-	}
-
-	public func testProviderKey(provider: String) async throws -> TestOrgProviderKeyResult {
-		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		let result = try await performAuthenticated {
-			try await client.testProviderKey(orgId: orgID, provider: provider)
-		}
-		await loadProviderKeys()
-		return result
-	}
-
-	public func checkProviderConnection(provider: String, input: OrgProviderKeyInput) async throws -> TestOrgProviderKeyResult {
-		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		return try await performAuthenticated {
-			try await client.checkProviderConnection(orgId: orgID, provider: provider, input: input)
-		}
-	}
-
-	public func deleteProviderKey(provider: String) async throws {
-		guard let orgID = selectedOrgID else { throw SignInError.notSignedIn }
-		_ = try await performAuthenticated {
-			try await client.deleteProviderKey(orgId: orgID, provider: provider)
-		}
-		await loadProviderKeys()
-	}
-
-	/// On launch: resume a sign-in stored in the Keychain, hydrating cached data immediately.
-	public func restore() async {
-		await registerSessionInvalidationHandler()
-		guard !isSignedIn, await client.hasSession() else { return }
-		isSignedIn = true
-		hydrateLaunchFromCache()
-		async let orgsTask: Void = loadOrgs()
-		async let userTask: Void = loadUser()
-		async let activityTask: Void = loadActivity()
-		_ = await (orgsTask, userTask, activityTask)
-	}
-
-	/// GitHub sign-in through hare-web (`ASWebAuthenticationSession` via `authenticate`).
-	public func signIn(using authenticate: @escaping WebAuthenticate) async {
-		await runSignIn { try await client.signIn(using: authenticate) }
-	}
-
-	/// Native Sign in with Apple: the system sheet returns an identity token that hare-web verifies
-	/// and exchanges for the app's bearer tokens.
-	public func signInWithApple(_ credential: AppleSignInCredential) async {
-		await runSignIn { try await client.signInWithApple(credential) }
-	}
-
-	/// A failure from the system Apple sheet before there is a credential to exchange.
-	public func signInWithAppleFailed(_ error: any Error) {
-		guard !Self.isCancellation(error) else { return }
-		errorMessage = error.localizedDescription
-	}
-
-	private func runSignIn(_ operation: () async throws -> Void) async {
-		await registerSessionInvalidationHandler()
-		errorMessage = nil
-		isSigningIn = true
-		defer { isSigningIn = false }
-		do {
-			try await operation()
-		} catch {
-			if !Self.isCancellation(error) { errorMessage = error.localizedDescription }
-			return
-		}
-		errorMessage = nil
-		isSignedIn = true
-		async let orgsTask: Void = loadOrgs()
-		async let userTask: Void = loadUser()
-		_ = await (orgsTask, userTask)
-	}
-
-	/// Switches to an interactive local demo using `StubHareClient` without touching Keychain or credentials.
-	public func enterDemoMode() async {
-		clear(wipeCache: false)
-		errorMessage = nil
-		client = StubHareClient(
-			signedIn: true,
-			mcpServers: StubHareClient.sampleMcpServers,
-			activity: .sample,
-			thread: StubHareClient.sampleThread
-		)
-		isDemoMode = true
-		isSignedIn = true
-		async let orgsTask: Void = loadOrgs()
-		async let userTask: Void = loadUser()
-		_ = await (orgsTask, userTask)
-		async let activityTask: Void = loadActivity()
-		async let usageTask: Void = loadUsage()
-		_ = await (activityTask, usageTask)
-	}
-
-	/// Exits demo mode, clears sample state, and restores the live `HareClient` without touching stored credentials.
-	public func exitDemoMode() {
-		clear(wipeCache: false)
-		errorMessage = nil
-		isDemoMode = false
-		client = liveClient
-	}
-
-	public func signOut() async {
-		if isDemoMode {
-			exitDemoMode()
-			return
-		}
-		errorMessage = nil
-		clear()
-		await client.signOut()
-	}
-
-	/// Deletes the account on the server, then clears local state and stored credentials on success.
-	/// Throws when the server refuses, keeping the session signed in, for the Account screen to show in place.
-	/// An expired sign-in goes back to the sign-in screen, which says the account was not deleted.
-	public func deleteAccount() async throws {
-		do {
-			try await client.deleteAccount()
-		} catch {
-			if error as? SignInError == .notSignedIn {
-				clear()
-				errorMessage = "Your account was not deleted because your sign-in expired. Sign in and try again."
-			}
-			throw error
-		}
-		errorMessage = nil
-		clear()
-		await client.signOut()
-	}
-
 	public func loadOrgs() async {
 		let session = session
 		do {
@@ -788,7 +449,7 @@ public final class AppModel {
 		settledAgents = Loaded(orgID: orgID, value: ())
 	}
 
-	private func hydrateLaunchFromCache() {
+	func hydrateLaunchFromCache() {
 		if let cachedUser = cache.load(Me.User.self, for: .user) {
 			user = cachedUser
 		}
@@ -826,7 +487,7 @@ public final class AppModel {
 		}
 	}
 
-	private func clear(wipeCache: Bool = true) {
+	func clear(wipeCache: Bool = true) {
 		endActiveCall()
 		session += 1
 		isSignedIn = false
@@ -856,11 +517,15 @@ public final class AppModel {
 		linkedAccountsError = nil
 		selectedOrgID = nil
 		selectedAgentID = nil
+		for task in inFlightAttachmentDownloads.values {
+			task.cancel()
+		}
+		inFlightAttachmentDownloads = [:]
 		attachmentCache = [:]
 		attachmentCacheOrder = []
 	}
 
-	private func handle(_ error: any Error, session: Int) {
+	func handle(_ error: any Error, session: Int) {
 		guard session == self.session, !Self.isCancellation(error) else { return }
 		// The stored sign-in is gone or was refused: back to the sign-in screen.
 		if error as? SignInError == .notSignedIn {
@@ -870,7 +535,7 @@ public final class AppModel {
 		errorMessage = error.localizedDescription
 	}
 
-	private static func isCancellation(_ error: any Error) -> Bool {
+	static func isCancellation(_ error: any Error) -> Bool {
 		if error is CancellationError { return true }
 		if (error as? URLError)?.code == .cancelled { return true }
 		let ns = error as NSError
