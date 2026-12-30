@@ -674,7 +674,7 @@ hare-agents keeps the default DO code-update behavior. Gradual deploys come afte
 - The no-code builder, and templates whose capabilities are not in M1 (`04-templates.md` lists them).
 - The task host, messenger channels, and the credential vault. (MCP Events and inbound webhooks are A10.)
 - MCP server exposure (`createMcpHandler`) and the OAuth provider for third-party clients.
-- Multi-thread conversations, version rollback UI, gradual deploys, and the upgrade sweeper.
+- Multi-thread conversations, gradual deploys, and the upgrade sweeper. (Version history and rollback are in.)
 - Per-tenant analytics (Tail Worker/AE) and email. (Gateway reconciliation is now in A5.)
 
 ## 12. Decisions (Andrew, 2026-12-21)

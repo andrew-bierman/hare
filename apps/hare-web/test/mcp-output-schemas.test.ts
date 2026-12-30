@@ -249,6 +249,20 @@ describe('MCP output schemas', () => {
 			},
 			organizationId,
 		)
+		// Version 1 names a fallback model this test's catalog does not offer, so it cannot be restored;
+		// save version 2 again as version 3 and restore version 2.
+		const saved = z.object({ versionId: z.string() }).parse(samples.get('saveAgentVersion'))
+		const savedDefinition = z
+			.object({ definition: z.unknown() })
+			.parse(await invoke(op('getAgentDefinition'), deps, principal, { agentId }, organizationId))
+		await sample(
+			'saveAgentVersion',
+			{ agentId, definition: savedDefinition.definition },
+			organizationId,
+		)
+		await sample('listAgentVersions', { agentId }, organizationId)
+		await sample('getAgentVersion', { agentId, versionId: saved.versionId }, organizationId)
+		await sample('restoreAgentVersion', { agentId, versionId: saved.versionId }, organizationId)
 
 		// MCP connections.
 		await sample('getMcpConnections', { agentId }, organizationId)

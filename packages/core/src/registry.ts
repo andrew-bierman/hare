@@ -1,5 +1,6 @@
 // Single registry of every @hare/core operation. Surfaces (HTTP/OpenAPI, MCP, CLI, SDK) read
 // from here so new operations stay visible across all of them.
+import { getAgentVersionOp, listAgentVersionsOp, restoreAgentVersionOp } from './agent-versions'
 import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 import { getMcpConnectionsOp } from './mcp'
@@ -74,6 +75,9 @@ export const operations: readonly Operation[] = [
 	getAgentDefinitionOp,
 	getAgentSettingsSpecOp,
 	saveAgentVersionOp,
+	listAgentVersionsOp,
+	getAgentVersionOp,
+	restoreAgentVersionOp,
 	// Webhooks
 	getWebhookEndpointOp,
 	createOrRotateWebhookEndpointOp,

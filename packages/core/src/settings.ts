@@ -87,7 +87,7 @@ function toCatalogModel(m: Awaited<ReturnType<typeof offeredModels>>[number]): C
 	}
 }
 
-async function getAgentInOrg(options: { db: Db; organizationId: string; agentId: string }) {
+export async function getAgentInOrg(options: { db: Db; organizationId: string; agentId: string }) {
 	const [row] = await options.db
 		.select({ id: agents.id, name: agents.name, definition: agentVersions.definition })
 		.from(agents)
@@ -137,6 +137,15 @@ export async function sentEfforts(ctx: { db: Db }, def: AgentDefinition) {
 	return { model: of(def.model.id), fallback: of(def.model.fallbackId) }
 }
 
+/** The definition as any member may read it: credentials in the OTLP endpoint are masked. */
+export function maskTracingEndpoint(def: AgentDefinition): AgentDefinition {
+	if (!def.tracing.endpoint) return def
+	return {
+		...def,
+		tracing: { ...def.tracing, endpoint: maskEndpointCredentials(def.tracing.endpoint) },
+	}
+}
+
 /** An agent's active version and effective settings; the caller has checked membership. */
 export async function readAgentDefinition(options: {
 	db: Db
@@ -152,16 +161,7 @@ export async function readAgentDefinition(options: {
 		.select({ number: max(agentVersions.number) })
 		.from(agentVersions)
 		.where(eq(agentVersions.agentId, row.id))
-	const parsed = AgentDefinitionV1.parse(row.definition)
-	const definition = parsed.tracing.endpoint
-		? {
-				...parsed,
-				tracing: {
-					...parsed.tracing,
-					endpoint: maskEndpointCredentials(parsed.tracing.endpoint),
-				},
-			}
-		: parsed
+	const definition = maskTracingEndpoint(AgentDefinitionV1.parse(row.definition))
 	return {
 		agent: { id: row.id, name: row.name, versionNumber: version?.number ?? null },
 		canEdit: AGENT_ADMIN_ROLES.includes(options.role),

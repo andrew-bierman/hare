@@ -29,6 +29,26 @@ export type SaveAgentBodyInput = z.infer<typeof SaveAgentBodyInput>
 /** Save takes the whole definition; the server parses it with `AgentDefinitionV1` and checks the catalog. */
 export const SaveAgentInput = z.object({ agentId: z.string().min(1), definition: z.unknown() })
 export type SaveAgentInput = z.infer<typeof SaveAgentInput>
+
+/** Query for listing an agent's versions (`agentId` comes from the route path). */
+export const ListAgentVersionsQueryInput = z.object({
+	limit: z.coerce.number().int().min(1).max(100).default(25),
+	/** Only versions numbered below this; the previous page's `nextBefore`. */
+	before: z.coerce.number().int().min(1).optional(),
+})
+export type ListAgentVersionsQueryInput = z.infer<typeof ListAgentVersionsQueryInput>
+
+export const ListAgentVersionsInput = ListAgentVersionsQueryInput.extend({
+	agentId: z.string().min(1),
+})
+export type ListAgentVersionsInput = z.infer<typeof ListAgentVersionsInput>
+
+export const AgentVersionIdInput = z.object({
+	agentId: z.string().min(1),
+	versionId: z.string().min(1),
+})
+export type AgentVersionIdInput = z.infer<typeof AgentVersionIdInput>
+
 export const UsageSummaryInput = z.object({
 	detectedTimezone: z.string().refine(isTimeZone, 'Not an IANA time zone').optional(),
 })

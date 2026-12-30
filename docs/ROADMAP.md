@@ -20,6 +20,7 @@ Hare is a hosted AI agent platform on Cloudflare Workers, Durable Objects, and t
 - Agents/Think SDK parity audit (`docs/revamp/06-sdk-parity.md`) with drift test — A12 (#403)
 - Per-tool and per-MCP-server approval (`always` / `ask` / `never` / `auto`) via `needsApproval` — A14 (#407)
 - Timezone-aware scheduled tasks: recurring prompts the organization owner manages per agent, each run a gated, metered turn — A16 (#452); `schedules.*` limits in the shared settings spec
+- Agent version history and rollback: list and read earlier versions, and restore one as a new active version (`listAgentVersions`, `getAgentVersion`, `restoreAgentVersion`) over the API and MCP, with a history view in agent settings
 
 ### Voice
 - Voice calls in `HareChat` with definition-chosen Workers AI STT and TTS — A8 (#364)

@@ -11,6 +11,7 @@ import {
 	rotateOrgProviderKeyOp,
 	testOrgProviderKeyOp,
 } from './byok'
+import { getAgentVersionOp, listAgentVersionsOp, restoreAgentVersionOp } from './agent-versions'
 import { createAgentOp, listAgentsOp, newAgentOptionsOp } from './agents'
 import { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
 import {
@@ -55,7 +56,7 @@ import {
 } from './push'
 import { reportMessageOp } from './reports'
 import { RunAgentBodyInput, runAgentOp } from './runs'
-import { ReportMessageInput, SaveAgentBodyInput } from './schemas'
+import { ListAgentVersionsQueryInput, ReportMessageInput, SaveAgentBodyInput } from './schemas'
 import {
 	getAgentDefinitionOp,
 	getAgentSettingsOp,
@@ -129,6 +130,7 @@ function opRoute<
 			params: {
 				orgId?: string
 				agentId?: string
+				versionId?: string
 				serverName?: string
 				provider?: string
 				invitationId?: string
@@ -198,6 +200,19 @@ export function createApi(deps: ApiDeps) {
 					? (body as { definition: unknown }).definition
 					: undefined,
 		}),
+	})
+	const listVersions = opRoute(deps, listAgentVersionsOp, {
+		hasBody: false,
+		querySchema: ListAgentVersionsQueryInput,
+		input: (params, _body, query) => ({ ...query, agentId: params.agentId }),
+	})
+	const agentVersion = opRoute(deps, getAgentVersionOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId, versionId: params.versionId }),
+	})
+	const restoreVersion = opRoute(deps, restoreAgentVersionOp, {
+		hasBody: false,
+		input: (params) => ({ agentId: params.agentId, versionId: params.versionId }),
 	})
 	const runAgent = opRoute(deps, runAgentOp, {
 		hasBody: true,
@@ -433,6 +448,17 @@ export function createApi(deps: ApiDeps) {
 			agentSettingsSpec.hook,
 		)
 		.post('/orgs/:orgId/agents/:agentId/versions', saveVersion.handler, saveVersion.hook)
+		.get('/orgs/:orgId/agents/:agentId/versions', listVersions.handler, listVersions.hook)
+		.get(
+			'/orgs/:orgId/agents/:agentId/versions/:versionId',
+			agentVersion.handler,
+			agentVersion.hook,
+		)
+		.post(
+			'/orgs/:orgId/agents/:agentId/versions/:versionId/restore',
+			restoreVersion.handler,
+			restoreVersion.hook,
+		)
 		.post('/orgs/:orgId/agents/:agentId/runs', runAgent.handler, runAgent.hook)
 		.get(
 			'/orgs/:orgId/agents/:agentId/mcp-connections',

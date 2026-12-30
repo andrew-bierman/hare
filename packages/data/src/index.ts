@@ -13,6 +13,7 @@ export function createDb(d1: D1Database) {
 
 export type Db = ReturnType<typeof createDb>
 
+export { getAgentVersion, listAgentVersions } from './agent-versions'
 export {
 	type AgentTurnRow,
 	catalogEfforts,

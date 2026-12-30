@@ -86,6 +86,7 @@ export {
 	runAgentOp,
 } from './runs'
 export { exportAgentOp, importAgentOp, previewImportOp } from './export-import'
+export { getAgentVersionOp, listAgentVersionsOp, restoreAgentVersionOp } from './agent-versions'
 export {
 	type AgentSettings,
 	AgentSettingsOutput,
@@ -135,11 +136,14 @@ export {
 export {
 	AGENT_ADMIN_ROLES,
 	AgentIdInput,
+	AgentVersionIdInput,
 	CreateAgentInput,
 	DailySpendInput,
 	GrantCreditsBody,
 	GrantCreditsInput,
 	InviteIdInput,
+	ListAgentVersionsInput,
+	ListAgentVersionsQueryInput,
 	type LandingData,
 	LandingDataOutput,
 	type PricedChatModel,

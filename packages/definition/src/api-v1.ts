@@ -96,6 +96,44 @@ export const apiV1SaveVersion = z.object({
 	versionNumber: z.number().int(),
 })
 
+/** One saved version of an agent, without its definition. */
+export const apiV1AgentVersionSummary = z.object({
+	id: z.string(),
+	number: z.number().int(),
+	/** ISO 8601. */
+	createdAt: z.string(),
+	/** Who saved it; null when unrecorded, and `name` is null once that account is deleted. */
+	createdBy: z.object({ id: z.string(), name: z.string().nullable() }).nullable(),
+	active: z.boolean(),
+})
+
+/**
+ * `GET /api/v1/orgs/{orgId}/agents/{agentId}/versions`: the agent's versions, newest first. Pass
+ * `nextBefore` as `before` for the next page; it is null on the last page.
+ */
+export const apiV1AgentVersions = z.object({
+	versions: z.array(apiV1AgentVersionSummary),
+	nextBefore: z.number().int().nullable(),
+})
+
+/**
+ * `GET /api/v1/orgs/{orgId}/agents/{agentId}/versions/{versionId}`: one version and its definition.
+ * `definition` is null, and `problem` says why, when the stored definition no longer parses.
+ */
+export const apiV1AgentVersion = z.object({
+	version: apiV1AgentVersionSummary,
+	definition: AgentDefinitionV1.nullable(),
+	problem: z.string().nullable(),
+})
+
+/**
+ * `POST /api/v1/orgs/{orgId}/agents/{agentId}/versions/{versionId}/restore`: the new active version,
+ * a copy of version `restoredFromNumber`.
+ */
+export const apiV1RestoreVersion = apiV1SaveVersion.extend({
+	restoredFromNumber: z.number().int(),
+})
+
 /** `GET /api/v1/orgs/{orgId}/agents/{agentId}/settings-spec`: the server-built json-render settings form. */
 export const apiV1SettingsSpec = z.object({
 	agent: z.object({
@@ -128,6 +166,9 @@ export const API_V1_SCHEMAS = {
 	catalog: apiV1Catalog,
 	agentDefinition: apiV1AgentDefinition,
 	saveVersion: apiV1SaveVersion,
+	agentVersions: apiV1AgentVersions,
+	agentVersion: apiV1AgentVersion,
+	restoreVersion: apiV1RestoreVersion,
 	settingsSpec: apiV1SettingsSpec,
 	error: apiV1Error,
 } as const

@@ -36,6 +36,7 @@ import {
 import { Suspense, useId, useState } from 'react'
 import { toast } from 'sonner'
 import { AgentMemory } from '@/components/agent-memory'
+import { AgentVersions } from '@/components/agent-versions'
 import { AgentWebhooks } from '@/components/agent-webhooks'
 import { McpConnection } from '@/components/mcp-connections'
 import { McpHeaderSecretControl } from '@/components/mcp-header-secrets'
@@ -1273,6 +1274,7 @@ export function AgentSettingsForm({
 									['schedules', 'Schedules'],
 									['memory', 'Memory'],
 									['webhooks', 'Webhooks'],
+									['history', 'History'],
 								] as const
 							).map(([value, label]) => (
 								<TabsTrigger
@@ -1684,6 +1686,10 @@ export function AgentSettingsForm({
 
 					<TabsContent value="webhooks">
 						<AgentWebhooks orgId={orgId} agentId={agent.id} canEdit={canEdit} />
+					</TabsContent>
+
+					<TabsContent value="history">
+						<AgentVersions orgId={orgId} agentId={agent.id} canEdit={canEdit} />
 					</TabsContent>
 				</Tabs>
 			)}

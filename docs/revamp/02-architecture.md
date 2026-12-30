@@ -621,7 +621,8 @@ The stack is TanStack Start on `hare-web` (Router, Query, Form, Table), shadcn, 
 4. **Agent → Config.**
    - A form generated from `AgentDefinition`'s JSON Schema with TanStack Form. Groups follow the schema sections.
    - Locked template paths are read-only.
-   - Shows the diff against the active version. Publish creates a version.
+   - Shows the diff against the active version (still open). Publish creates a version; version history lists
+     earlier ones, and restoring one saves a copy as the new active version.
    - Also covers memory and context-block editors and MCP servers with OAuth status (Tern's settings screen,
      generalized).
 5. **Agent → Usage.** Turn table (TanStack Table), daily chart, cap setting.
