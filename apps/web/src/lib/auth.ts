@@ -12,10 +12,11 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { type BetterAuthOptions, betterAuth } from 'better-auth/minimal'
 import { admin, jwt, organization } from 'better-auth/plugins'
-import { apple, github } from 'better-auth/social-providers'
+import { apple } from 'better-auth/social-providers'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { and, asc, count, eq, isNull, notExists, or, sql } from 'drizzle-orm'
 import { createAppleClientSecret } from './apple-client-secret'
+import { fetchGithubUserInfo } from './github-user-info'
 
 export type AuthEnv = Cloudflare.Env
 
@@ -83,11 +84,44 @@ function ensureNativeClient(db: Db) {
 const AUTH_BASE_PATH = '/api/auth'
 export const INVITE_COOKIE = 'hare_invite'
 
-const inviteContext = new AsyncLocalStorage<string | undefined>()
+/**
+ * Why a GitHub sign-in was refused, as the sign-in page's `?error=` value. Better Auth reports every
+ * refusal as `unable_to_get_user_info`, which cannot tell a wrong account from a GitHub outage.
+ */
+export type SignInFailure = 'github_not_allowed' | 'github_unavailable' | 'sign_in_check_failed'
+
+const signInContext = new AsyncLocalStorage<{ invitationId?: string; failure?: SignInFailure }>()
 
 /** Runs an auth handler with the request's invite id available to social sign-in checks. */
 export function withInviteContext<T>(invitationId: string | undefined, fn: () => T): T {
-	return inviteContext.run(invitationId, fn)
+	return signInContext.run({ invitationId }, fn)
+}
+
+/**
+ * Runs Better Auth for one request. When a social sign-in was refused, the redirect back to the
+ * sign-in page carries the precise reason instead of Better Auth's catch-all code.
+ */
+export async function handleAuthRequest(options: {
+	invitationId: string | undefined
+	handler: () => Promise<Response>
+}) {
+	const store: { invitationId?: string; failure?: SignInFailure } = {
+		invitationId: options.invitationId,
+	}
+	const response = await signInContext.run(store, options.handler)
+	const location = response.headers.get('location')
+	if (!store.failure || !location) return response
+	const marker = 'error=unable_to_get_user_info'
+	if (!location.includes(marker)) return response
+	const headers = new Headers(response.headers)
+	headers.set('location', location.replace(marker, `error=${store.failure}`))
+	return new Response(null, { status: response.status, headers })
+}
+
+function refuseSignIn(failure: SignInFailure) {
+	const store = signInContext.getStore()
+	if (store) store.failure = failure
+	return null
 }
 
 const list = (value: string | undefined) =>
@@ -220,14 +254,39 @@ export function createAuth(env: AuthEnv) {
 			clientSecret,
 			// Returning null refuses the sign-in before any user or session is written.
 			getUserInfo: async (token) => {
-				const info = await github({ clientId, clientSecret }).getUserInfo(token)
-				if (!info?.user.id) return null
-				const allowed = await canSignInWithGithub({
-					env,
-					githubId: info.user.id,
-					invitationId: inviteContext.getStore(),
-				})
-				return allowed ? info : null
+				if (!token.accessToken) {
+					console.error('GitHub sign-in failed: the token exchange returned no access token')
+					return refuseSignIn('github_unavailable')
+				}
+				const result = await fetchGithubUserInfo({ accessToken: token.accessToken })
+				if (!result.ok) {
+					console.error('GitHub sign-in failed: could not read the GitHub profile', result.failure)
+					return refuseSignIn('github_unavailable')
+				}
+				if (result.emailsFailure)
+					console.warn('GitHub sign-in: could not read the email list', result.emailsFailure)
+				// The GitHub id is on the raw profile; Better Auth 1.7 dropped it from the mapped user.
+				const githubId = result.info.data.id
+				if (!githubId) {
+					console.error('GitHub sign-in failed: the GitHub profile has no id')
+					return refuseSignIn('github_unavailable')
+				}
+				let allowed: boolean
+				try {
+					allowed = await canSignInWithGithub({
+						env,
+						githubId,
+						invitationId: signInContext.getStore()?.invitationId,
+					})
+				} catch (error) {
+					console.error('GitHub sign-in failed: the allow check threw', { githubId, error })
+					return refuseSignIn('sign_in_check_failed')
+				}
+				if (!allowed) {
+					console.warn('GitHub sign-in refused: account not allowed', { githubId })
+					return refuseSignIn('github_not_allowed')
+				}
+				return result.info
 			},
 		}
 	}
@@ -275,7 +334,7 @@ export function createAuth(env: AuthEnv) {
 					const allowed = await canSignInWithApple({
 						env,
 						appleId: info.data.sub,
-						invitationId: inviteContext.getStore(),
+						invitationId: signInContext.getStore()?.invitationId,
 					})
 					return allowed ? info : null
 				},

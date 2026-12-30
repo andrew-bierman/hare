@@ -90,13 +90,11 @@ test('Continue with Apple is shown when configured and starts Apple sign-in', as
 })
 
 test('a GitHub account off the allowlist is told so', async ({ page }) => {
-	// Better Auth lands a refused sign-in (getUserInfo returned null) back here with ?error=.
-	await page.goto('/sign-in?error=unable_to_get_user_info')
+	// A refused sign-in lands back here with the reason in ?error= (handleAuthRequest).
+	await page.goto('/sign-in?error=github_not_allowed')
 	await expect(page.getByText('Sign in to Hare', { exact: true })).toBeVisible()
 	await expect(
-		page.getByText('Sign-in failed or this GitHub account is not on the allowlist.', {
-			exact: true,
-		}),
+		page.getByText('This GitHub account has not been invited to Hare yet.', { exact: false }),
 	).toBeVisible()
 	await expect(page.getByRole('button', { name: 'Continue with GitHub' })).toBeVisible()
 })
