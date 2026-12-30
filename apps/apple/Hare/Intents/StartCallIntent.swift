@@ -46,7 +46,7 @@ struct AgentEntity: AppEntity {
 	let id: String
 	let name: String
 
-	var displayRepresentation: DisplayRepresentation { "\(name)" }
+	var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
 
 	init(_ agent: Agent) {
 		id = agent.id

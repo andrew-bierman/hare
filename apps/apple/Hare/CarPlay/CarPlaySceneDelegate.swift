@@ -85,7 +85,8 @@
 		}
 
 		private func render() {
-			let title = model.selectedOrg?.name ?? "Hare"
+			// A list template's title is fixed once made, so the organization names the section of its agents.
+			let title = model.selectedOrg?.name ?? "All Agents"
 			let emptyText =
 				if isLoading { "Loading agents…" }
 				else if !model.isSignedIn { "Not signed in" }
@@ -104,7 +105,6 @@
 			guard signature != lastRenderSignature else { return }
 			lastRenderSignature = signature
 
-			list.title = title
 			list.emptyViewTitleVariants = [emptyText]
 			list.showsSpinnerWhileEmpty = isLoading
 			var sections: [CPListSection] = []
@@ -115,7 +115,7 @@
 			if !menu.all.isEmpty {
 				sections.append(
 					CPListSection(
-						items: menu.all.map { item(for: $0) }, header: menu.recent.isEmpty ? nil : "All Agents",
+						items: menu.all.map { item(for: $0) }, header: title,
 						sectionIndexTitle: nil))
 			}
 			list.updateSections(sections)
