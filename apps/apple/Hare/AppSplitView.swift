@@ -28,11 +28,9 @@ struct AppSplitView: View {
 		}
 		.hareSensoryFeedback(.selection, trigger: section)
 		#if DEBUG
-			// Screenshots: `-HareSection home` opens Home, and `-HareShowSettings YES` hides both sidebars
-			// so the chat and the inspector have room.
+			// Screenshots: `-HareSection home` opens Home.
 			.onAppear {
 				if UserDefaults.standard.string(forKey: "HareSection") == "home" { section = .home }
-				if UserDefaults.standard.bool(forKey: "HareShowSettings") { columnVisibility = .detailOnly }
 			}
 		#endif
 	}
