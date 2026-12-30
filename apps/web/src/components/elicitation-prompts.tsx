@@ -267,7 +267,7 @@ export function ElicitationPromptView({
 						<FieldGroup className="max-h-64 min-w-0 gap-3 overflow-y-auto">
 							{prompt.fields.map((field) => (
 								<Field key={field.key} className="min-w-0">
-									<FieldLabel htmlFor={`${id}-${field.key}`} className="min-w-0 break-all">
+									<FieldLabel htmlFor={`${id}-${field.key}`} className="min-w-0 wrap-anywhere">
 										{field.label}
 										{!field.required && ' (optional)'}
 									</FieldLabel>
@@ -278,7 +278,7 @@ export function ElicitationPromptView({
 										onChange={(value) => setDraft((all) => ({ ...all, [field.key]: value }))}
 									/>
 									{field.description && (
-										<FieldDescription className="min-w-0 break-all">
+										<FieldDescription className="min-w-0 wrap-anywhere">
 											{field.description}
 										</FieldDescription>
 									)}
@@ -326,7 +326,7 @@ export function ElicitationPrompts() {
 	})
 	if (!data?.length) return null
 	return (
-		<div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pb-2">
+		<div className="mx-auto flex max-h-[35vh] w-full max-w-3xl flex-col gap-2 overflow-y-auto px-4 pb-2">
 			{data.map((prompt, index) => (
 				<ElicitationPromptView
 					key={prompt.id}

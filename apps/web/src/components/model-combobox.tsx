@@ -287,7 +287,10 @@ export function ModelCombobox({
 					<ChevronsUpDownIcon className="shrink-0 opacity-50" />
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
+			<PopoverContent
+				className="w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] min-w-0 p-0"
+				align="start"
+			>
 				<ModelList
 					kind={kind}
 					value={value}

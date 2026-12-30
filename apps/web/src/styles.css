@@ -129,4 +129,18 @@
   html {
     @apply font-sans;
     }
+  [data-streamdown="inline-code"],
+  [data-streamdown="heading-1"],
+  [data-streamdown="heading-2"],
+  [data-streamdown="heading-3"],
+  [data-streamdown="heading-4"],
+  [data-streamdown="heading-5"],
+  [data-streamdown="heading-6"],
+  [data-streamdown="list-item"] {
+    overflow-wrap: anywhere;
+    }
+  .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    }
 }

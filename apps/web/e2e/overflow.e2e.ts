@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Page, WebSocketRoute } from '@playwright/test'
+import type { Locator, Page, WebSocketRoute } from '@playwright/test'
 import {
 	agentPath,
 	callApi,
@@ -18,14 +18,15 @@ import {
 import { adminMember, busyMember, crowdedMember } from './seed'
 
 // Worst-case horizontal overflow audit across widths, themes, and content-heavy states.
-// - When SHOTS=<dir> is set, saves full-page PNGs named `<page>-<state>-<width>-<theme>.png` into $SHOTS
-//   and writes the detector report to $SHOTS/report.txt.
+// - When SHOTS=<dir> is set, saves PNGs named `<page>-<state>-<width>-<theme>.png` (and `-partN`
+//   for scrollable chat threads) into $SHOTS and writes the detector report to $SHOTS/report.txt.
 // - When OVERFLOW_COLLECT_ONLY=1 is set, collects all issues across the entire matrix without failing
-//   on the first violation (used for Phase 1 reproduction / reporting).
+//   on the first violation (used for before2 reproduction / reporting).
 // - In CI (default), asserts zero issues on every scanned state so regressions fail fast.
 
 const SHOTS_DIR = process.env.SHOTS?.trim() || ''
-const REPORT_FILE = process.env.OVERFLOW_REPORT?.trim() || (SHOTS_DIR ? join(SHOTS_DIR, 'report.txt') : '')
+const REPORT_FILE =
+	process.env.OVERFLOW_REPORT?.trim() || (SHOTS_DIR ? join(SHOTS_DIR, 'report.txt') : '')
 const PARTS_FILE = REPORT_FILE ? `${REPORT_FILE}.jsonl` : ''
 const COLLECT_ONLY = process.env.OVERFLOW_COLLECT_ONLY === '1'
 
@@ -41,6 +42,7 @@ const THEMES = ['light', 'dark'] as const
 type Theme = (typeof THEMES)[number]
 
 const CHAT_SOCKET = /\/agents\/hare-chat\//
+const VOICE_SOCKET = /\/agents\/hare-voice|voice/i
 
 // Worst-case text payloads
 const LONG_UNBROKEN = 'Supercalifragilisticexpialidocious'.repeat(13) // 442 chars unbroken
@@ -50,7 +52,8 @@ const LONG_INLINE_CODE = `very_long_inline_code_identifier_${'segment_'.repeat(1
 const LONG_CODE_LINE = `const result = await fetch("${LONG_URL}", { headers: { Authorization: "Bearer ${'x'.repeat(120)}" } }).then((res) => res.json());`
 const LONG_AGENT_NAME =
 	'EnterpriseProductionMultiRegionAnalyticsOrchestrationAssistantAlphaBetaGammaDelta'
-const LONG_TOOL_NAME = `mcp_enterprise_analytics_server__execute_deeply_nested_diagnostic_query_with_extended_metadata_payload`
+const LONG_TOOL_NAME =
+	'mcp_enterprise_analytics_server__execute_deeply_nested_diagnostic_query_with_extended_metadata_payload'
 const LONG_FILENAME = `Q4_2026_consolidated_financial_audit_and_infrastructure_telemetry_report_final_v12_${'segment'.repeat(8)}.txt`
 const LONG_MODEL_ID =
 	'@cf/meta/llama-4-maverick-17b-128e-instruct-fp8-experimental-ultra-long-provider-model-identifier-v2'
@@ -81,9 +84,9 @@ const RICH_MARKDOWN_REPLY = [
 	'',
 	WIDE_MARKDOWN_TABLE,
 	'',
-	'- Top-level list item with an unbroken token ' + LONG_UNBROKEN.slice(0, 120),
-	'  - Nested list item with a long URL ' + LONG_URL,
-	'    - Deeply nested list item with inline code `' + LONG_INLINE_CODE.slice(0, 80) + '`',
+	`- Top-level list item with an unbroken token ${LONG_UNBROKEN.slice(0, 120)}`,
+	`  - Nested list item with a long URL ${LONG_URL}`,
+	`    - Deeply nested list item with inline code \`${LONG_INLINE_CODE.slice(0, 80)}\``,
 	'',
 	'$$',
 	'\\int_{-\\infty}^{\\infty} e^{-x^2} \\, dx = \\sqrt{\\pi} + \\sum_{n=0}^{\\infty} \\frac{f^{(n)}(a)}{n!}(x-a)^n + \\lim_{k \\to \\infty} \\left(1 + \\frac{1}{k}\\right)^k',
@@ -108,9 +111,7 @@ async function setTheme(page: Page, theme: Theme) {
 		root.classList.add(t)
 		root.style.colorScheme = t
 	}, theme)
-	await page.evaluate(
-		() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
-	)
+	await settle(page)
 }
 
 async function settle(page: Page) {
@@ -119,10 +120,59 @@ async function settle(page: Page) {
 	)
 }
 
+async function dismissToasts(page: Page) {
+	const closeButtons = page.locator('[data-sonner-toast] [data-close-button]')
+	const count = await closeButtons.count()
+	for (let i = 0; i < count; i++) {
+		await closeButtons.nth(i).click({ timeout: 500 }).catch(() => {})
+	}
+	// Hide remaining persistent toasts via CSS without mutating React-owned DOM nodes (calling
+	// .remove() triggers NotFoundError in React commitDeletionEffects).
+	await page.evaluate(() => {
+		if (!document.getElementById('overflow-hide-toasts')) {
+			const style = document.createElement('style')
+			style.id = 'overflow-hide-toasts'
+			style.textContent = '[data-sonner-toaster] { display: none !important; }'
+			document.head.appendChild(style)
+		}
+	})
+}
+
+async function ensureChatTab(page: Page, width?: number) {
+	const chatTab = page.getByRole('tab', { name: 'Chat', exact: true })
+	// When resizing below md, React's useIsMobile() updates after a render tick; wait briefly for the tab.
+	if (width !== undefined && width < 768) {
+		await chatTab.waitFor({ state: 'visible', timeout: 2_000 }).catch(() => {})
+	}
+	if (await chatTab.isVisible().catch(() => false)) {
+		const selected = await chatTab.getAttribute('aria-selected')
+		if (selected !== 'true') {
+			await chatTab.click()
+			await settle(page)
+		}
+	}
+}
+
 function recordEntry(label: string, result: OverflowScanResult) {
 	if (!PARTS_FILE) return
 	mkdirSync(SHOTS_DIR || '.', { recursive: true })
 	appendFileSync(PARTS_FILE, `${JSON.stringify({ label, result })}\n`)
+}
+
+async function saveShot(page: Page, filename: string, fullPage: boolean) {
+	if (!SHOTS_DIR) return
+	mkdirSync(SHOTS_DIR, { recursive: true })
+	try {
+		await page.screenshot({
+			path: join(SHOTS_DIR, filename),
+			fullPage,
+		})
+	} catch {
+		await page.screenshot({
+			path: join(SHOTS_DIR, filename),
+			fullPage: false,
+		})
+	}
 }
 
 async function checkState(
@@ -134,32 +184,85 @@ async function checkState(
 	options?: { fullPage?: boolean },
 ) {
 	const label = `${pageName}-${stateName}-${width}-${theme}`
+	await dismissToasts(page)
 	await settle(page)
 	const result = await scanOverflow(page)
 	recordEntry(label, result)
 
-	if (SHOTS_DIR) {
-		mkdirSync(SHOTS_DIR, { recursive: true })
-		const filename = `${sanitizeName(pageName)}-${sanitizeName(stateName)}-${width}-${theme}.png`
-		try {
-			await page.screenshot({
-				path: join(SHOTS_DIR, filename),
-				fullPage: options?.fullPage ?? true,
-			})
-		} catch {
-			// Fall back to viewport capture when accumulated local state exceeds Chromium's max PNG height
-			await page.screenshot({
-				path: join(SHOTS_DIR, filename),
-				fullPage: false,
-			})
-		}
-	}
+	const filename = `${sanitizeName(pageName)}-${sanitizeName(stateName)}-${width}-${theme}.png`
+	await saveShot(page, filename, options?.fullPage ?? true)
 
 	if (!COLLECT_ONLY && result.issues.length > 0) {
 		const formatted = formatOverflowReport([{ label, result }])
 		expect(result.issues, formatted).toEqual([])
 	}
 	return result
+}
+
+async function checkChatScrollParts(
+	page: Page,
+	pageName: string,
+	stateName: string,
+	width: number,
+	theme: Theme,
+	maxParts = 6,
+) {
+	await dismissToasts(page)
+	await settle(page)
+
+	const scrollInfo = await page.evaluate(() => {
+		const log = document.querySelector('[role="log"]')
+		if (!log) return null
+		// StickToBottom puts the scrollable container INSIDE [role="log"]. Check descendants first, then ancestors.
+		let best: Element | null = null
+		let bestOverflow = 0
+		const candidates: Element[] = [log, ...Array.from(log.querySelectorAll('*'))]
+		for (let p = log.parentElement; p && p !== document.body; p = p.parentElement) {
+			candidates.push(p)
+		}
+		for (const el of candidates) {
+			const s = getComputedStyle(el)
+			if (s.overflowY === 'auto' || s.overflowY === 'scroll') {
+				const over = el.scrollHeight - el.clientHeight
+				if (over > 20 && over > bestOverflow) {
+					best = el
+					bestOverflow = over
+				}
+			}
+		}
+		if (!best) return null
+		best.setAttribute('data-overflow-scroll-target', '1')
+		return { scrollHeight: best.scrollHeight, clientHeight: best.clientHeight }
+	})
+
+	if (!scrollInfo) {
+		await checkState(page, pageName, stateName, width, theme, { fullPage: false })
+		return
+	}
+
+	const step = Math.max(200, scrollInfo.clientHeight - 80)
+	const maxTop = Math.max(0, scrollInfo.scrollHeight - scrollInfo.clientHeight)
+	const positions: number[] = []
+	for (let top = 0; top < maxTop && positions.length < maxParts - 1; top += step) {
+		positions.push(top)
+	}
+	positions.push(maxTop)
+
+	for (let i = 0; i < positions.length; i++) {
+		const top = positions[i]
+		await page.evaluate((scrollTop) => {
+			const el = document.querySelector('[data-overflow-scroll-target="1"]')
+			if (el) el.scrollTop = scrollTop
+		}, top)
+		await settle(page)
+		const partLabel = positions.length > 1 ? `${stateName}-part${i + 1}` : stateName
+		await checkState(page, pageName, partLabel, width, theme, { fullPage: false })
+	}
+
+	await page.evaluate(() => {
+		const el = document.querySelector('[data-overflow-scroll-target="1"]')
+		if (el) el.removeAttribute('data-overflow-scroll-target')
+	})
 }
 
 async function checkMatrix(
@@ -170,6 +273,9 @@ async function checkMatrix(
 		themes?: readonly Theme[]
 		widths?: readonly { width: number; height: number }[]
 		beforeScan?: (width: number) => Promise<void>
+		assertInViewport?: () => Locator
+		scrollChatParts?: boolean
+		maxParts?: number
 		fullPage?: boolean
 	},
 ) {
@@ -179,8 +285,21 @@ async function checkMatrix(
 		await setTheme(page, theme)
 		for (const vp of widths) {
 			await page.setViewportSize(vp)
+			await settle(page)
 			if (options?.beforeScan) await options.beforeScan(vp.width)
-			await checkState(page, pageName, stateName, vp.width, theme, { fullPage: options?.fullPage })
+			if (options?.assertInViewport) {
+				const target = options.assertInViewport()
+				await target.scrollIntoViewIfNeeded().catch(() => {})
+				await expect(target).toBeVisible()
+				await expect(target).toBeInViewport()
+			}
+			if (options?.scrollChatParts) {
+				await checkChatScrollParts(page, pageName, stateName, vp.width, theme, options.maxParts)
+			} else {
+				await checkState(page, pageName, stateName, vp.width, theme, {
+					fullPage: options?.fullPage,
+				})
+			}
 		}
 	}
 }
@@ -199,7 +318,9 @@ function buildInjectedMessages() {
 				},
 				{
 					type: 'file',
-					url: 'data:text/plain;base64,' + Buffer.from(`File preview content\n${LONG_UNBROKEN}\n${LONG_URL}`).toString('base64'),
+					url:
+						'data:text/plain;base64,' +
+						Buffer.from(`File preview content\n${LONG_UNBROKEN}\n${LONG_URL}`).toString('base64'),
 					mediaType: 'text/plain',
 					filename: LONG_FILENAME,
 				},
@@ -225,14 +346,23 @@ function buildInjectedMessages() {
 					type: `tool-${LONG_TOOL_NAME}`,
 					toolCallId: 'tc-done-1',
 					state: 'output-available',
-					input: { query: LONG_UNBROKEN.slice(0, 100) },
-					output: { summary: LONG_UNBROKEN.slice(0, 260), url: LONG_URL },
+					input: { query: LONG_UNBROKEN.slice(0, 120) },
+					output: {
+						summary: LONG_UNBROKEN.slice(0, 260),
+						url: LONG_URL,
+						_toolOutput: {
+							id: 'to_overflow_test_1',
+							totalChars: 245000,
+							totalLines: 4820,
+							hint: 'Call read_tool_output to inspect the rest.',
+						},
+					},
 				},
 				{
 					type: `tool-${LONG_TOOL_NAME}`,
 					toolCallId: 'tc-error-1',
 					state: 'output-error',
-					input: { query: 'fail-overflow' },
+					input: { query: 'fail-overflow', endpoint: LONG_URL },
 					errorText: `Error executing ${LONG_TOOL_NAME}: ${LONG_UNBROKEN.slice(0, 220)} at ${LONG_URL}`,
 				},
 				{
@@ -340,16 +470,58 @@ function buildInjectedElicitations() {
 	]
 }
 
-test.describe('overflow audit', () => {
-	test.setTimeout(240_000)
-	test.skip(({ isMobile }) => isMobile, 'overflow audit drives its own 320-1440 width matrix')
+function buildSubAgentFrames() {
+	return [
+		{
+			type: 'agent-tool-event',
+			parentToolCallId: 'tc-running-1',
+			sequence: 1,
+			event: {
+				kind: 'started',
+				runId: 'subrun-running-1',
+				agentType: LONG_AGENT_NAME,
+				inputPreview: { query: LONG_URL, note: LONG_UNBROKEN.slice(0, 120) },
+				order: 1,
+			},
+		},
+		{
+			type: 'agent-tool-event',
+			parentToolCallId: 'tc-running-1',
+			sequence: 2,
+			event: {
+				kind: 'chunk',
+				runId: 'subrun-running-1',
+				body: `Streaming sub-agent output ${LONG_UNBROKEN.slice(0, 160)} ${LONG_URL}`,
+			},
+		},
+		{
+			type: 'agent-tool-event',
+			parentToolCallId: 'tc-done-1',
+			sequence: 3,
+			event: {
+				kind: 'started',
+				runId: 'subrun-done-1',
+				agentType: `${LONG_AGENT_NAME}_CompletedWorker`,
+				inputPreview: { query: LONG_UNBROKEN.slice(0, 80) },
+				order: 2,
+			},
+		},
+		{
+			type: 'agent-tool-event',
+			parentToolCallId: 'tc-done-1',
+			sequence: 4,
+			event: {
+				kind: 'finished',
+				runId: 'subrun-done-1',
+				summary: `Finished sub-agent run: ${LONG_UNBROKEN.slice(0, 140)} ${LONG_URL}`,
+			},
+		},
+	]
+}
 
-	test.beforeAll(() => {
-		if (PARTS_FILE) {
-			mkdirSync(SHOTS_DIR || '.', { recursive: true })
-			// Do not truncate on Playwright worker restart after a test failure.
-		}
-	})
+test.describe('overflow audit', () => {
+	test.setTimeout(360_000)
+	test.skip(({ isMobile }) => isMobile, 'overflow audit drives its own 320-1440 width matrix')
 
 	test.afterAll(() => {
 		if (!PARTS_FILE || !REPORT_FILE) return
@@ -366,88 +538,155 @@ test.describe('overflow audit', () => {
 		}
 	})
 
-	test('chat renders worst-case markdown reply without overflow', async ({ page, member: _member }) => {
+	test('overflow detector self-test catches clipped inline code and clipped text node', async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 390, height: 600 })
+		await page.setContent(`<!doctype html>
+<html>
+  <body style="margin:0; padding:16px; font-family: monospace;">
+    <div id="box-code" data-slot="message-content" style="width:200px; overflow:hidden; border:1px solid #ccc;">
+      <p style="margin:0;">Prefix <code id="clipped-code" style="white-space:nowrap;">very_long_inline_code_identifier_that_definitely_overflows_the_box()</code></p>
+    </div>
+    <div id="box-text" style="width:200px; overflow:hidden; border:1px solid #ccc; margin-top:16px;">
+      <p id="clipped-text" style="margin:0; white-space:nowrap;">very_long_raw_text_node_without_wrapping_that_definitely_overflows_the_box</p>
+    </div>
+  </body>
+</html>`)
+
+		const result = await scanOverflow(page)
+		const codeIssue = result.issues.find(
+			(i) => i.selector.includes('#clipped-code') || i.text.includes('very_long_inline_code'),
+		)
+		const textIssue = result.issues.find(
+			(i) =>
+				i.kind === 'clipped-text' &&
+				(i.selector.includes('#clipped-text') || i.text.includes('very_long_raw_text_node')),
+		)
+		expect(
+			codeIssue,
+			`Expected clipped inline <code> to be reported. Got: ${JSON.stringify(result.issues)}`,
+		).toBeTruthy()
+		expect(
+			textIssue,
+			`Expected clipped raw text node to be reported. Got: ${JSON.stringify(result.issues)}`,
+		).toBeTruthy()
+	})
+
+	test('chat renders worst-case markdown reply without overflow (all widths on Chat tab, full scroll)', async ({
+		page,
+		member: _member,
+	}) => {
 		const agentId = await createAgent(page, 'Assistant', LONG_AGENT_NAME)
 		await expect(page.getByText('Connected', { exact: true })).toBeVisible()
 
-		// Send real prompt through stub worker's ECHO_PREFIX so a real assistant reply renders
 		const box = page.getByRole('textbox', { name: 'Message' })
 		const submit = page.getByRole('button', { name: 'Submit', exact: true })
 		await box.fill(`echo:${RICH_MARKDOWN_REPLY}`)
 		await expect(submit).toBeEnabled()
 		await box.press('Enter')
 
-		// Confirm worst-case content actually rendered in the DOM before measuring
+		// Wait for worst-case markdown elements to render
 		const log = page.getByRole('log')
 		await expect(log.getByText(LONG_UNBROKEN.slice(0, 40))).toBeVisible()
 		await expect(log.locator('table').first()).toBeVisible()
 		await expect(log.locator('pre').first()).toBeVisible()
-		await expect(log.locator('a, button').filter({ hasText: 'subdomain.example-very-long' }).first()).toBeVisible()
+		await expect(log.locator('code').filter({ hasText: 'very_long_inline_code' }).first()).toBeVisible()
 		await expect(log.locator('.katex, math').first()).toBeVisible()
-		await expect(log.getByText('VeryLongNodeNameForOverflowTestingStart').first()).toBeVisible()
+		await expect(log.locator('[data-streamdown="mermaid-block"]').first()).toBeVisible()
 
-		// Wait for Shiki / KaTeX / Mermaid async hydration to settle via animation frames
-		await settle(page)
+		// Scroll the mermaid block into view so Streamdown's IntersectionObserver + debounce + idleCallback
+		// actually triggers rendering, then assert the SVG appears before scanning.
+		const mermaidBlock = log.locator('[data-streamdown="mermaid-block"]').first()
+		await mermaidBlock.scrollIntoViewIfNeeded()
+		await mermaidBlock
+			.locator('svg')
+			.first()
+			.waitFor({ state: 'visible', timeout: 10_000 })
+			.catch(() => {})
 		await settle(page)
 
 		await checkMatrix(page, 'chat', 'markdown', {
-			// Keep desktop+tablet+mobile full matrix across both themes
+			beforeScan: async (width) => {
+				await ensureChatTab(page, width)
+			},
+			assertInViewport: () => page.getByRole('log'),
+			scrollChatParts: true,
+			maxParts: 6,
 		})
 
-		// Open side panel (inspector) and measure again across widths
+		// Side panel (inspector) tabs at ALL widths (including mobile sheet)
 		await page.setViewportSize({ width: 1440, height: 900 })
 		await page.keyboard.press('Control+.')
-		const inspectorTabs = page.getByRole('tablist')
-		await expect(inspectorTabs.first()).toBeVisible()
+		await expect(page.getByRole('tab', { name: /^Apps/ }).first()).toBeVisible()
 
 		await checkMatrix(page, 'chat', 'inspector-open', {
-			widths: [
-				{ width: 390, height: 844 },
-				{ width: 768, height: 1024 },
-				{ width: 1024, height: 800 },
-				{ width: 1440, height: 900 },
-			],
+			beforeScan: async () => {
+				const appsTab = page.getByRole('tab', { name: /^Apps/ }).first()
+				if (!(await appsTab.isVisible().catch(() => false))) {
+					await page.keyboard.press('Control+.')
+				}
+			},
+			assertInViewport: () => page.getByRole('tab', { name: /^Apps/ }).first(),
+			fullPage: false,
 		})
 
-		// Check inspector tabs individually at 390 and 1280
-		for (const tabName of ['Apps', 'Memory', 'Files']) {
+		for (const tabName of ['Setup', 'Apps', 'Memory', 'Files']) {
 			const tab = page.getByRole('tab', { name: new RegExp(`^${tabName}`) }).first()
-			if (await tab.isVisible()) {
+			if (await tab.isVisible().catch(() => false)) {
 				await tab.click()
 				await settle(page)
 				await checkMatrix(page, 'inspector', tabName.toLowerCase(), {
-					widths: [
-						{ width: 320, height: 740 },
-						{ width: 390, height: 844 },
-						{ width: 1024, height: 800 },
-					],
-					themes: ['light'],
+					fullPage: false,
 				})
 			}
 		}
 
-		// Open Configure pane via ?setup=1
+		// Configure pane via ?setup=1
 		await page.goto(`/chat/${agentId}?setup=1`)
 		await expect(page.getByText('Connected', { exact: true })).toBeVisible()
 		await checkMatrix(page, 'chat', 'configure-open', {
 			widths: [
 				{ width: 320, height: 740 },
 				{ width: 390, height: 844 },
+				{ width: 768, height: 1024 },
 				{ width: 1024, height: 800 },
 				{ width: 1440, height: 900 },
 			],
-			themes: ['light'],
 		})
 	})
 
-	test('chat renders injected tools, approval, elicitation, paused code, reasoning, sources, tasks, queued, attachments', async ({
+	test('chat renders injected tools (expanded), sub-agents, task tray, queued, attachments, elicitation, dialogs, voice dock', async ({
 		page,
 		member: _member,
 	}) => {
 		const injectedMessages = buildInjectedMessages()
 		const injectedElicitations = buildInjectedElicitations()
+		const subAgentFrames = buildSubAgentFrames()
 
-		// Intercept chat socket to inject worst-case message & elicitation frames
+		// Mock getUserMedia so voice call dock can start headless without hardware
+		await page.addInitScript(() => {
+			if (!navigator.mediaDevices) {
+				Object.defineProperty(navigator, 'mediaDevices', { value: {}, configurable: true })
+			}
+			const fakeStream = () => {
+				const ctx = new AudioContext()
+				const dest = ctx.createMediaStreamDestination()
+				return dest.stream
+			}
+			navigator.mediaDevices.getUserMedia = async () => fakeStream()
+			navigator.mediaDevices.enumerateDevices = async () =>
+				[
+					{
+						deviceId: 'mic-overflow-1',
+						kind: 'audioinput',
+						label: 'Enterprise_Ultra_Long_Microphone_Device_Identifier_USB_Audio_Interface_Channel_1',
+						groupId: 'grp-1',
+						toJSON: () => ({}),
+					},
+				] as MediaDeviceInfo[]
+		})
+
 		let liveWs: WebSocketRoute | undefined
 		await page.routeWebSocket(CHAT_SOCKET, (ws) => {
 			liveWs = ws
@@ -457,13 +696,14 @@ test.describe('overflow audit', () => {
 			})
 		})
 
+		await page.routeWebSocket(VOICE_SOCKET, (ws) => {
+			ws.onMessage(() => {})
+		})
+
 		const agentId = await createAgent(page, 'Assistant', LONG_AGENT_NAME)
 		await expect(page.getByText('Connected', { exact: true })).toBeVisible()
-
-		// Wait until socket is captured
 		await expect.poll(() => Boolean(liveWs)).toBe(true)
 
-		// Inject worst-case messages (with queuedMessageIds) + elicitations
 		liveWs!.send(
 			JSON.stringify({
 				type: 'cf_agent_chat_messages',
@@ -477,55 +717,115 @@ test.describe('overflow audit', () => {
 				pending: injectedElicitations,
 			}),
 		)
+		for (const frame of subAgentFrames) {
+			liveWs!.send(JSON.stringify(frame))
+		}
 
-		// Assert injected elements are actually visible before measuring!
+		// Always be on Chat tab
+		await ensureChatTab(page)
+
 		const log = page.getByRole('log')
 		await expect(log.getByText(LONG_FILENAME.slice(0, 24))).toBeVisible()
 		await expect(page.locator('[data-elicitation-prompt="elicit-form-1"]')).toBeVisible()
 		await expect(page.locator('[data-elicitation-prompt="elicit-url-1"]')).toBeVisible()
-		await expect(log.getByText(/Background task|failed/i).first()).toBeVisible()
+		await expect(log.getByText(/Queued/i).first()).toBeVisible()
+		await expect(page.getByRole('region', { name: 'Running tasks' })).toBeVisible()
 
-		await checkMatrix(page, 'chat', 'injected-states')
+		// Expand tool rows so running/done/error long names/args/output are visible and scanned
+		const toolButtons = log.locator('button').filter({ hasText: /mcp_enterprise|diagnostic_query/i })
+		const tbCount = await toolButtons.count()
+		for (let i = 0; i < Math.min(tbCount, 6); i++) {
+			await toolButtons.nth(i).click().catch(() => {})
+		}
+		await settle(page)
 
-		// Open attachment preview dialog and measure
-		await page.setViewportSize({ width: 390, height: 844 })
+		await checkMatrix(page, 'chat', 'injected-states', {
+			beforeScan: async (width) => {
+				await ensureChatTab(page, width)
+			},
+			assertInViewport: () => page.getByRole('log'),
+			scrollChatParts: true,
+			maxParts: 6,
+		})
+
+		// Attachment preview dialog
+		await ensureChatTab(page)
 		const attachmentBtn = log.getByRole('button', { name: new RegExp(LONG_FILENAME.slice(0, 16)) }).first()
-		if (await attachmentBtn.isVisible()) {
+		if (await attachmentBtn.isVisible().catch(() => false)) {
 			await attachmentBtn.click()
 			const dialog = page.getByRole('dialog')
 			await expect(dialog).toBeVisible()
-			await checkMatrix(page, 'dialog', 'attachment-preview', {
-				widths: [
-					{ width: 320, height: 740 },
-					{ width: 390, height: 844 },
-					{ width: 768, height: 1024 },
-					{ width: 1440, height: 900 },
-				],
-			})
+			await checkMatrix(page, 'dialog', 'attachment-preview', { fullPage: false })
 			await page.keyboard.press('Escape')
 			await expect(dialog).toBeHidden()
 		}
 
-		// Also trigger a real turn error from the stub model
+		// Tool output viewer dialog (via _toolOutput handle on tc-done-1)
+		const inspectOutputBtn = log.getByRole('button', { name: /Inspect|View full|Open output/i }).first()
+		if (await inspectOutputBtn.isVisible().catch(() => false)) {
+			await inspectOutputBtn.click()
+			const dialog = page.getByRole('dialog')
+			if (await dialog.isVisible({ timeout: 2000 }).catch(() => false)) {
+				await checkMatrix(page, 'dialog', 'tool-output-viewer', { fullPage: false })
+				await page.keyboard.press('Escape')
+			}
+		}
+
+		// Thread search dialog (Ctrl+K inside chat)
 		await page.setViewportSize({ width: 1024, height: 800 })
+		await page.keyboard.press('Control+k')
+		const searchDialog = page.getByRole('dialog').filter({ hasText: /Search/i })
+		if (await searchDialog.isVisible({ timeout: 2000 }).catch(() => false)) {
+			await searchDialog.getByPlaceholder('Search messages…').fill('Supercalifragilistic')
+			await settle(page)
+			await checkMatrix(page, 'dialog', 'thread-search', { fullPage: false })
+			await page.keyboard.press('Escape')
+		}
+
+		// Voice call dock (mocked getUserMedia + routeWebSocket)
+		await page.setViewportSize({ width: 1024, height: 800 })
+		await ensureChatTab(page)
+		const callBtn = page.getByRole('button', { name: /^Call$/i }).first()
+		if (await callBtn.isVisible().catch(() => false)) {
+			await callBtn.click()
+			const dock = page.getByRole('region', { name: /call/i }).first()
+			if (await dock.isVisible({ timeout: 3000 }).catch(() => false)) {
+				await checkMatrix(page, 'chat', 'voice-dock', {
+					beforeScan: async (width) => {
+						await ensureChatTab(page, width)
+					},
+					fullPage: false,
+				})
+				const endBtn = page.getByRole('button', { name: /End|Hang up/i }).first()
+				await endBtn.click().catch(() => {})
+			}
+		}
+
+		// Real turn error from stub model
+		await page.setViewportSize({ width: 1024, height: 800 })
+		await ensureChatTab(page)
 		const box = page.getByRole('textbox', { name: 'Message' })
 		await box.fill('fail this turn')
 		await box.press('Enter')
-		await expect(page.getByRole('alert').filter({ hasText: /could not answer|went wrong/i }).first()).toBeVisible()
+		await expect(
+			page.getByRole('alert').filter({ hasText: /could not answer|went wrong/i }).first(),
+		).toBeVisible()
 		await checkMatrix(page, 'chat', 'turn-error', {
-			widths: [
-				{ width: 320, height: 740 },
-				{ width: 390, height: 844 },
-				{ width: 1024, height: 800 },
-			],
-			themes: ['light'],
+			beforeScan: async (width) => {
+				await ensureChatTab(page, width)
+			},
+			assertInViewport: () =>
+				page.getByRole('alert').filter({ hasText: /could not answer|went wrong/i }).first(),
+			fullPage: false,
 		})
 
-		// Keep unused variable check happy
 		expect(agentId).toBeTruthy()
 	})
 
-	test('app pages and sidebar do not overflow', async ({ page, member: _member }) => {
+	test('app pages, populated states, model picker, MCP tools dialog, members dialogs, and sidebar do not overflow', async ({
+		page,
+		member: _member,
+	}) => {
 		const agentId = await createAgent(page, 'Assistant', LONG_AGENT_NAME)
 		await saveMcpServer({
 			request: page.request,
@@ -533,23 +833,35 @@ test.describe('overflow audit', () => {
 			name: 'enterprise-mcp-server-long-name1',
 		})
 
-		// Pages for standard member
-		const pages = [
-			{ name: 'home', url: '/' },
-			{ name: 'agents', url: '/agents' },
-			{ name: 'usage', url: '/usage' },
+		// Standard member pages
+		for (const p of [
 			{ name: 'account', url: '/account' },
 			{ name: 'connected-apps', url: '/connected-apps' },
 			{ name: 'members', url: '/members' },
-		]
-
-		for (const p of pages) {
+		]) {
 			await page.goto(p.url)
 			await settle(page)
 			await checkMatrix(page, p.name, 'default')
 		}
 
-		// Settings: all 4 tabs
+		// Members invite action + revoke confirmation dialog if rendered
+		await page.goto('/members')
+		const inviteBtn = page.getByRole('button', { name: /Create invite|Invite/i }).first()
+		if (await inviteBtn.isVisible().catch(() => false)) {
+			await inviteBtn.click()
+			await settle(page)
+			await checkMatrix(page, 'members', 'with-invite', {
+				widths: [
+					{ width: 320, height: 740 },
+					{ width: 390, height: 844 },
+					{ width: 768, height: 1024 },
+					{ width: 1024, height: 800 },
+					{ width: 1440, height: 900 },
+				],
+			})
+		}
+
+		// Settings: all 4 tabs + model picker combobox + MCP tools dialog
 		await page.goto(`/settings/${agentId}`)
 		await expect(page.getByRole('tablist').first()).toBeVisible()
 		for (const tabLabel of ['General', 'Capabilities', 'Voice', 'Automations']) {
@@ -567,35 +879,39 @@ test.describe('overflow audit', () => {
 			})
 		}
 
-		// Dialogs: New agent, Command palette, Thread search
+		// Open model picker combobox on General tab
+		await page.getByRole('tab', { name: 'General', exact: true }).click()
+		await settle(page)
+		const modelTrigger = page.locator('button[role="combobox"]').first()
+		if (await modelTrigger.isVisible().catch(() => false)) {
+			await modelTrigger.click()
+			await settle(page)
+			await checkMatrix(page, 'dialog', 'model-picker', { fullPage: false })
+			await page.keyboard.press('Escape')
+		}
+
+		// Open MCP tools dialog on Capabilities tab if inspect button is present
+		await page.getByRole('tab', { name: 'Capabilities', exact: true }).click()
+		await settle(page)
+		const mcpInspectBtn = page.getByRole('button', { name: /Inspect live MCP tools/i }).first()
+		if (await mcpInspectBtn.isVisible().catch(() => false)) {
+			await mcpInspectBtn.click()
+			const dialog = page.getByRole('dialog')
+			if (await dialog.isVisible({ timeout: 3000 }).catch(() => false)) {
+				await checkMatrix(page, 'dialog', 'mcp-tools', { fullPage: false })
+				await page.keyboard.press('Escape')
+			}
+		}
+
+		// New agent dialog
 		await page.goto('/agents')
 		await page.setViewportSize({ width: 390, height: 844 })
 		await page.getByRole('button', { name: 'New agent' }).first().click()
 		await expect(page.getByRole('dialog')).toBeVisible()
-		await checkMatrix(page, 'dialog', 'new-agent', {
-			widths: [
-				{ width: 320, height: 740 },
-				{ width: 390, height: 844 },
-				{ width: 1024, height: 800 },
-			],
-		})
+		await checkMatrix(page, 'dialog', 'new-agent', { fullPage: false })
 		await page.keyboard.press('Escape')
 
-		// Command palette (Cmd/Ctrl+K)
-		await page.keyboard.press('Control+k')
-		const palette = page.getByRole('dialog')
-		if (await palette.isVisible().catch(() => false)) {
-			await checkMatrix(page, 'dialog', 'command-palette', {
-				widths: [
-					{ width: 320, height: 740 },
-					{ width: 390, height: 844 },
-					{ width: 1024, height: 800 },
-				],
-			})
-			await page.keyboard.press('Escape')
-		}
-
-		// Open mobile sidebar sheet, wait for slide-in animation to settle, and measure
+		// Mobile sidebar sheet
 		await page.setViewportSize({ width: 320, height: 740 })
 		await openSidebar(page, true)
 		await expect
@@ -605,54 +921,42 @@ test.describe('overflow audit', () => {
 					.evaluate((el) => Math.round(el.getBoundingClientRect().left)),
 			)
 			.toBeGreaterThanOrEqual(0)
-		await checkState(page, 'sidebar', 'mobile-open', 320, 'light')
+		await checkState(page, 'sidebar', 'mobile-open', 320, 'light', { fullPage: false })
 		await page.keyboard.press('Escape')
 	})
 
-	test('admin and crowded/busy views do not overflow', async ({ page, context }) => {
-		const admin = await adminMember()
-		await context.addCookies([admin.cookie])
-		await page.goto('/admin')
-		await expect(page.getByText('Organizations', { exact: true }).first()).toBeVisible()
-		await checkMatrix(page, 'admin', 'default', {
-			widths: [
-				{ width: 320, height: 740 },
-				{ width: 390, height: 844 },
-				{ width: 768, height: 1024 },
-				{ width: 1024, height: 800 },
-				{ width: 1440, height: 900 },
-			],
-		})
-
+	test('populated home, usage, agents list, and admin views do not overflow', async ({
+		page,
+		context,
+	}) => {
+		// Busy member has seeded runs -> populated home & usage pages
 		const busy = await busyMember()
-		await context.clearCookies()
 		await context.addCookies([busy.cookie])
-		await page.goto('/')
-		await settle(page)
-		await checkMatrix(page, 'home', 'busy', {
-			widths: [
-				{ width: 320, height: 740 },
-				{ width: 390, height: 844 },
-				{ width: 1024, height: 800 },
-			],
-			themes: ['light'],
-		})
+		for (const p of [
+			{ name: 'home', url: '/' },
+			{ name: 'usage', url: '/usage' },
+		]) {
+			await page.goto(p.url)
+			await settle(page)
+			await checkMatrix(page, p.name, 'populated')
+		}
 
+		// Crowded member has 30 agents -> populated agents list
 		const crowded = await crowdedMember()
 		await context.clearCookies()
 		await context.addCookies([crowded.cookie])
 		await page.goto('/agents')
 		await settle(page)
-		await checkMatrix(page, 'agents', 'crowded', {
-			widths: [
-				{ width: 320, height: 740 },
-				{ width: 390, height: 844 },
-				{ width: 1024, height: 800 },
-			],
-			themes: ['light'],
-		})
+		await checkMatrix(page, 'agents', 'populated')
 
-		// Verify API helper import stays used cleanly
+		// Admin
+		const admin = await adminMember()
+		await context.clearCookies()
+		await context.addCookies([admin.cookie])
+		await page.goto('/admin')
+		await expect(page.getByText('Organizations', { exact: true }).first()).toBeVisible()
+		await checkMatrix(page, 'admin', 'default')
+
 		expect(typeof callApi).toBe('function')
 	})
 })

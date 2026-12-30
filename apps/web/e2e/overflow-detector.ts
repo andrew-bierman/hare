@@ -6,6 +6,7 @@ export type OverflowKind =
 	| 'clipped-by-ancestor'
 	| 'spills-parent'
 	| 'unexpected-scroller'
+	| 'clipped-text'
 
 export interface OverflowIssue {
 	kind: OverflowKind
@@ -85,7 +86,7 @@ export async function scanOverflow(page: Page): Promise<OverflowScanResult> {
 		}
 
 		const isHiddenOrDecorative = (el: Element): boolean => {
-			if (el.closest('.sr-only, [data-sr-only], script, style, template, head')) return true
+			if (el.closest('.sr-only, [data-sr-only], .katex-mathml, script, style, template, head')) return true
 			// Ignore SVG internals (paths, circles, rects inside icons/charts)
 			if (el.namespaceURI === 'http://www.w3.org/2000/svg' && el.tagName.toLowerCase() !== 'svg') {
 				return true
@@ -176,6 +177,15 @@ export async function scanOverflow(page: Page): Promise<OverflowScanResult> {
 			return false
 		}
 
+		const isInCollapsedSidebar = (el: Element): boolean => {
+			const sidebar = el.closest('[data-slot="sidebar-container"], [data-slot="sidebar"]')
+			if (!sidebar) return false
+			return (
+				sidebar.getAttribute('data-state') === 'collapsed' ||
+				sidebar.closest('[data-state="collapsed"]') !== null
+			)
+		}
+
 		// (a) Document horizontal scroll
 		if (docScrollWidth > docClientWidth + TOLERANCE || scrollEl.scrollWidth > vpWidth + TOLERANCE) {
 			push({
@@ -186,7 +196,7 @@ export async function scanOverflow(page: Page): Promise<OverflowScanResult> {
 			})
 		}
 
-		// Find active clipping ancestors for every element (without letting them silence failures).
+		// Check every non-empty visible element (including display:inline)
 		const all = Array.from(document.body.querySelectorAll('*'))
 		for (const el of all) {
 			if (issues.length >= MAX_ISSUES) break
@@ -198,8 +208,6 @@ export async function scanOverflow(page: Page): Promise<OverflowScanResult> {
 			const rect = el.getBoundingClientRect()
 			if (rect.width < 1 || rect.height < 1) continue
 
-			// Skip elements far off-screen vertically? No, full-page layouts may have content below the fold;
-			// we only care about horizontal overflow (x axis).
 			const style = getComputedStyle(el)
 
 			// (d) Unexpected horizontal scroll containers
@@ -219,54 +227,46 @@ export async function scanOverflow(page: Page): Promise<OverflowScanResult> {
 			// Skip content intentionally scrolled inside an allowlisted scroller (table / code / math / mermaid)
 			if (isInsideAllowlistedScroller(el)) continue
 
+			// Measure inline boxes with Range/getClientRects so multi-line or overflowing inline boxes are caught accurately
+			const rects =
+				style.display === 'inline' ? Array.from(el.getClientRects()).filter((r) => r.width >= 1 && r.height >= 1) : [rect]
+			const effectiveLeft = rects.length > 0 ? Math.min(...rects.map((r) => r.left)) : rect.left
+			const effectiveRight = rects.length > 0 ? Math.max(...rects.map((r) => r.right)) : rect.right
+
 			// (b) Elements extending past the viewport
 			const clippedAncestor = findOverflowHiddenAncestor(el)
 			const insideViewportScroller = isInsideScrollArea(el) && !clippedAncestor
 			if (!insideViewportScroller && !isFloatingOverlay(el)) {
-				const overRight = rect.right - vpWidth
-				const overLeft = -rect.left
+				const overRight = effectiveRight - vpWidth
+				const overLeft = -effectiveLeft
 				if (overRight > TOLERANCE || overLeft > TOLERANCE) {
-					// If an element is truncated with accessible full value and only its *text* is wider, its rect won't exceed parent.
-					// If its rect itself exceeds the viewport, that is a real bug even if an ancestor has overflow-x: hidden!
 					if (!hasAccessibleTruncation(el)) {
-						// Avoid noise from a visually-collapsed desktop sidebar rail shifting offscreen via transform
-						const sidebar = el.closest('[data-slot="sidebar-container"], [data-slot="sidebar"]')
-						const isCollapsedSidebar =
-							sidebar?.getAttribute('data-state') === 'collapsed' ||
-							sidebar?.closest('[data-state="collapsed"]') !== null
-						if (!isCollapsedSidebar) {
+						if (!isInCollapsedSidebar(el)) {
 							push({
 								kind: 'past-viewport',
 								selector: describe(el),
 								text: snippet(el),
-								detail: `rect=[${Math.round(rect.left)}, ${Math.round(rect.right)}] viewport=[0, ${vpWidth}]${clippedAncestor ? ` (masked by ${describe(clippedAncestor)})` : ''}`,
+								detail: `rect=[${Math.round(effectiveLeft)}, ${Math.round(effectiveRight)}] viewport=[0, ${vpWidth}]${clippedAncestor ? ` (masked by ${describe(clippedAncestor)})` : ''}`,
 							})
 						}
 					}
 				}
 			}
 
-			// (c) Clipped by an overflow: hidden | clip ancestor OR spilling out of parent box
+			// (c) Clipped by an overflow: hidden | clip ancestor OR spilling out of parent/message box
 			if (clippedAncestor && !isFloatingOverlay(el)) {
 				const cRect = clippedAncestor.getBoundingClientRect()
 				const cStyle = getComputedStyle(clippedAncestor)
-				// Account for horizontal border width of the clipping ancestor
 				const bLeft = Number.parseFloat(cStyle.borderLeftWidth) || 0
 				const bRight = Number.parseFloat(cStyle.borderRightWidth) || 0
 				const innerLeft = cRect.left + bLeft
 				const innerRight = cRect.right - bRight
 				if (
 					cRect.width > 0 &&
-					(rect.right > innerRight + TOLERANCE || rect.left < innerLeft - TOLERANCE)
+					(effectiveRight > innerRight + TOLERANCE || effectiveLeft < innerLeft - TOLERANCE)
 				) {
-					const sidebar = el.closest('[data-slot="sidebar-container"], [data-slot="sidebar"]')
-					const isCollapsedSidebar =
-						sidebar?.getAttribute('data-state') === 'collapsed' ||
-						sidebar?.closest('[data-state="collapsed"]') !== null
-					// Ignore decorative background/blur blobs or switch thumbs during transitions
 					const isSwitchThumb = el.getAttribute('data-slot') === 'switch-thumb'
-					if (!isCollapsedSidebar && !isSwitchThumb && !hasAccessibleTruncation(el)) {
-						// If the element's parent is a scroll container, it's scrolled, not clipped.
+					if (!isInCollapsedSidebar(el) && !isSwitchThumb && !hasAccessibleTruncation(el)) {
 						let insideAnyScroller = false
 						for (let p = el.parentElement; p && p !== clippedAncestor; p = p.parentElement) {
 							const po = getComputedStyle(p).overflowX
@@ -280,7 +280,7 @@ export async function scanOverflow(page: Page): Promise<OverflowScanResult> {
 								kind: 'clipped-by-ancestor',
 								selector: describe(el),
 								text: snippet(el),
-								detail: `rect=[${Math.round(rect.left)}, ${Math.round(rect.right)}] clippedBy=${describe(clippedAncestor)}[${Math.round(innerLeft)}, ${Math.round(innerRight)}] (overflowX=${cStyle.overflowX})`,
+								detail: `rect=[${Math.round(effectiveLeft)}, ${Math.round(effectiveRight)}] clippedBy=${describe(clippedAncestor)}[${Math.round(innerLeft)}, ${Math.round(innerRight)}] (overflowX=${cStyle.overflowX})`,
 							})
 						}
 					}
@@ -293,20 +293,16 @@ export async function scanOverflow(page: Page): Promise<OverflowScanResult> {
 						const pRect = parent.getBoundingClientRect()
 						if (
 							pRect.width > 0 &&
-							(rect.right > pRect.right + TOLERANCE || rect.left < pRect.left - TOLERANCE)
+							(effectiveRight > pRect.right + TOLERANCE || effectiveLeft < pRect.left - TOLERANCE)
 						) {
-							// Allow intentional full-bleed negative horizontal margins (e.g. -mx-4 sticky bar / dialog footer)
-							// as long as the element stays within its grandparent and viewport.
 							const mLeft = Number.parseFloat(style.marginLeft) || 0
 							const mRight = Number.parseFloat(style.marginRight) || 0
 							const isIntentionalBleed =
 								(mLeft < -0.5 || mRight < -0.5) &&
-								rect.left >= -TOLERANCE &&
-								rect.right <= vpWidth + TOLERANCE
+								effectiveLeft >= -TOLERANCE &&
+								effectiveRight <= vpWidth + TOLERANCE
 							const isSpinner = el.getAttribute('data-slot') === 'spinner'
-							// Ignore inline elements that wrap across lines, rotating spinners, or intentional full-bleed bars
 							if (
-								style.display !== 'inline' &&
 								!isIntentionalBleed &&
 								!isSpinner &&
 								!hasAccessibleTruncation(el)
@@ -315,11 +311,79 @@ export async function scanOverflow(page: Page): Promise<OverflowScanResult> {
 									kind: 'spills-parent',
 									selector: describe(el),
 									text: snippet(el),
-									detail: `rect=[${Math.round(rect.left)}, ${Math.round(rect.right)}] parent=${describe(parent)}[${Math.round(pRect.left)}, ${Math.round(pRect.right)}]`,
+									detail: `rect=[${Math.round(effectiveLeft)}, ${Math.round(effectiveRight)}] parent=${describe(parent)}[${Math.round(pRect.left)}, ${Math.round(pRect.right)}]`,
 								})
 							}
 						}
 					}
+				}
+			}
+		}
+
+		// (e) Text runs checked via Range.getClientRects() against nearest clipping ancestor, message box, and parent
+		const range = document.createRange()
+		const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+		let node: Node | null
+		while ((node = walker.nextNode()) !== null && issues.length < MAX_ISSUES) {
+			const text = node.textContent ?? ''
+			if (!text.trim()) continue
+			const el = node.parentElement
+			if (!el) continue
+			if (isHiddenOrDecorative(el)) continue
+			if (isInsideAllowlistedScroller(el)) continue
+			if (hasPositionedOverlapExcuse(el) || isFloatingOverlay(el)) continue
+			if (hasAccessibleTruncation(el)) continue
+
+			if (isInCollapsedSidebar(el)) continue
+
+			// Ignore text inside elements that already have intentional scrolling
+			let insideAnyScroller = false
+			const clippedAncestor = findOverflowHiddenAncestor(el)
+			for (let p: Element | null = el; p && p !== document.body; p = p.parentElement) {
+				const po = getComputedStyle(p).overflowX
+				if (po === 'auto' || po === 'scroll') {
+					insideAnyScroller = true
+					break
+				}
+			}
+			if (insideAnyScroller) continue
+
+			// Ignore text inside elements with accessible truncation on an ancestor
+			let ancestorTruncated = false
+			for (let p: Element | null = el; p && p !== document.body; p = p.parentElement) {
+				if (hasAccessibleTruncation(p)) {
+					ancestorTruncated = true
+					break
+				}
+			}
+			if (ancestorTruncated) continue
+
+			// Find the nearest clipping boundary or message content box
+			const messageBox = el.closest('[data-slot="message-content"], .is-assistant, .is-user')
+			const boundary = clippedAncestor ?? messageBox ?? el.parentElement
+			if (!boundary || boundary === document.body || boundary === document.documentElement) continue
+			const bRect = boundary.getBoundingClientRect()
+			if (bRect.width < 1) continue
+			const bStyle = getComputedStyle(boundary)
+			const bLeft = Number.parseFloat(bStyle.borderLeftWidth) || 0
+			const bRight = Number.parseFloat(bStyle.borderRightWidth) || 0
+			const innerLeft = bRect.left + bLeft
+			const innerRight = bRect.right - bRight
+
+			range.selectNodeContents(node)
+			const clientRects = range.getClientRects()
+			for (let i = 0; i < clientRects.length; i++) {
+				const r = clientRects[i]
+				if (r.width < 1 || r.height < 1) continue
+				if (r.right > innerRight + TOLERANCE || r.left < innerLeft - TOLERANCE) {
+					const trimmed = text.replace(/\s+/g, ' ').trim()
+					push({
+						kind: 'clipped-text',
+						selector: describe(el),
+						text: trimmed.length > 60 ? `${trimmed.slice(0, 57)}…` : trimmed,
+						detail: `textRect=[${Math.round(r.left)}, ${Math.round(r.right)}] boundary=${describe(boundary)}[${Math.round(innerLeft)}, ${Math.round(innerRight)}] (overflowX=${bStyle.overflowX})`,
+					})
+					break
 				}
 			}
 		}
