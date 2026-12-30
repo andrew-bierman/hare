@@ -54,6 +54,8 @@ export class HarePendingEventStore {
 			prompt TEXT NOT NULL,
 			metadata TEXT NOT NULL,
 			received_at INTEGER NOT NULL)`
+		this.#sql`CREATE INDEX IF NOT EXISTS hare_pending_events_received_at_idx
+			ON hare_pending_events (received_at ASC)`
 		this.#ready = true
 	}
 

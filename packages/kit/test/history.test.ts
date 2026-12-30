@@ -125,9 +125,11 @@ describe('sqlHistoryStore', () => {
 		content: string
 	}
 
-	function fakeSql(rows: Row[], chunks: Chunk[] = []): Sql {
-		return ((strings: TemplateStringsArray, ...values: unknown[]) => {
+	function fakeSql(rows: Row[], chunks: Chunk[] = []) {
+		const queries: string[] = []
+		const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
 			const query = strings.join('?').replace(/\s+/g, ' ').trim()
+			queries.push(query)
 			if (query.startsWith('SELECT id FROM cf_agents_session_messages')) {
 				const sessionId = values[0]
 				return rows
@@ -138,11 +140,48 @@ describe('sqlHistoryStore', () => {
 			}
 			if (
 				query.startsWith(
+					'SELECT id, parent_id, content, content_chunks FROM cf_agents_session_messages WHERE session_id = ? ORDER BY seq DESC LIMIT ?',
+				)
+			) {
+				const [sessionId, limit] = values as [string, number]
+				return rows
+					.filter((r) => r.session_id === sessionId)
+					.sort((a, b) => b.seq - a.seq)
+					.slice(0, limit)
+			}
+			if (
+				query.startsWith(
+					'SELECT id, parent_id, content, content_chunks FROM cf_agents_session_messages WHERE session_id = ? AND seq <=',
+				)
+			) {
+				const [sessionId, subSessionId, beforeId, limit] = values as [
+					string,
+					string,
+					string,
+					number,
+				]
+				const target = rows.find((r) => r.session_id === subSessionId && r.id === beforeId)
+				if (!target) return []
+				return rows
+					.filter((r) => r.session_id === sessionId && r.seq <= target.seq)
+					.sort((a, b) => b.seq - a.seq)
+					.slice(0, limit)
+			}
+			if (
+				query.startsWith(
 					'SELECT id, parent_id, content, content_chunks FROM cf_agents_session_messages',
 				)
 			) {
 				const [sessionId, id] = values
 				return rows.filter((r) => r.session_id === sessionId && r.id === id)
+			}
+			if (query.startsWith('SELECT id, content FROM cf_agents_session_message_chunks')) {
+				const [sessionId, idsJson] = values as [string, string]
+				const idSet = new Set(JSON.parse(idsJson) as string[])
+				return chunks
+					.filter((c) => c.session_id === sessionId && idSet.has(c.id))
+					.sort((a, b) => a.id.localeCompare(b.id) || a.idx - b.idx)
+					.map((c) => ({ id: c.id, content: c.content }))
 			}
 			if (query.startsWith('SELECT content FROM cf_agents_session_message_chunks')) {
 				const [sessionId, id] = values
@@ -150,6 +189,17 @@ describe('sqlHistoryStore', () => {
 					.filter((c) => c.session_id === sessionId && c.id === id)
 					.sort((a, b) => a.idx - b.idx)
 					.map((c) => ({ content: c.content }))
+			}
+			if (
+				query.startsWith(
+					'SELECT id, created_at FROM cf_agents_session_messages WHERE session_id = ? AND id IN',
+				)
+			) {
+				const [sessionId, idsJson] = values as [string, string]
+				const idSet = new Set(JSON.parse(idsJson) as string[])
+				return rows
+					.filter((r) => r.session_id === sessionId && idSet.has(r.id))
+					.map((r) => ({ id: r.id, created_at: r.created_at }))
 			}
 			if (query.startsWith('SELECT created_at FROM cf_agents_session_messages')) {
 				const [sessionId, id] = values
@@ -159,6 +209,7 @@ describe('sqlHistoryStore', () => {
 			}
 			throw new Error(`Unexpected query: ${query}`)
 		}) as Sql
+		return Object.assign(sql, { queries })
 	}
 
 	it('scopes leaf, row, chunk, and createdAt reads to the requested session', () => {
@@ -215,5 +266,99 @@ describe('sqlHistoryStore', () => {
 				],
 			},
 		])
+	})
+
+	it('batches pageRawHistory, messageTimes, and searchThread timestamps to avoid N+1 SQLite reads', async () => {
+		const chain: Row[] = Array.from({ length: 30 }, (_, idx) => {
+			const n = idx + 1
+			const id = `m${n}`
+			return {
+				session_id: 's1',
+				id,
+				seq: n,
+				parent_id: idx === 0 ? null : `m${idx}`,
+				content: JSON.stringify(message(id, `msg-${n}`)),
+				content_chunks: 0,
+				created_at: 10_000 + n,
+			}
+		})
+		const sql = fakeSql(chain)
+		const store = sqlHistoryStore(sql, 's1')
+
+		const firstPage = pageRawHistory(store, { limit: 20 })
+		expect(ids(firstPage)).toEqual(Array.from({ length: 20 }, (_, i) => `m${30 - i}`))
+		expect(firstPage.nextBefore).toBe('m11')
+		// Entire 20-message page resolved in 1 single SQLite query.
+		expect(sql.queries).toHaveLength(1)
+
+		sql.queries.length = 0
+		const secondPage = pageRawHistory(store, { before: 'm11', limit: 20 })
+		expect(ids(secondPage)).toEqual(Array.from({ length: 10 }, (_, i) => `m${10 - i}`))
+		expect(secondPage.nextBefore).toBeNull()
+		expect(sql.queries).toHaveLength(1)
+
+		sql.queries.length = 0
+		const times = messageTimes(
+			store,
+			chain.map((r) => r.id),
+		)
+		expect(Object.keys(times)).toHaveLength(30)
+		expect(times.m1).toBe(10_001)
+		expect(times.m30).toBe(10_030)
+		expect(sql.queries).toHaveLength(1)
+
+		sql.queries.length = 0
+		const hits = await searchThread(
+			{
+				async search() {
+					return [
+						{ id: 'm5', role: 'user', content: 'msg-5 match' },
+						{ id: 'm25', role: 'assistant', content: 'msg-25 match' },
+						{ id: 'missing', role: 'user', content: 'missing match' },
+					]
+				},
+			},
+			store,
+			'match',
+		)
+		expect(hits.map((h) => h.createdAt)).toEqual([10_005, 10_025, null])
+		expect(sql.queries).toHaveLength(1)
+	})
+
+	it('falls back to row() when a branch parent jumps past intermediate sibling rows', () => {
+		const branchRows: Row[] = [
+			{
+				session_id: 's1',
+				id: 'root',
+				seq: 1,
+				parent_id: null,
+				content: JSON.stringify(message('root')),
+				content_chunks: 0,
+				created_at: 1000,
+			},
+			...Array.from({ length: 15 }, (_, idx) => ({
+				session_id: 's1',
+				id: `abandoned-${idx}`,
+				seq: idx + 2,
+				parent_id: 'root',
+				content: JSON.stringify(message(`abandoned-${idx}`)),
+				content_chunks: 0,
+				created_at: 2000 + idx,
+			})),
+			{
+				session_id: 's1',
+				id: 'leaf',
+				seq: 20,
+				parent_id: 'root',
+				content: JSON.stringify(message('leaf')),
+				content_chunks: 0,
+				created_at: 3000,
+			},
+		]
+		const sql = fakeSql(branchRows)
+		const store = sqlHistoryStore(sql, 's1')
+		const page = pageRawHistory(store, { limit: 2 })
+		expect(ids(page)).toEqual(['leaf', 'root'])
+		expect(page.nextBefore).toBeNull()
 	})
 })

@@ -1,7 +1,8 @@
 import { env, exports } from 'cloudflare:workers'
-import { generateKeyPair } from 'jose'
+import { CONNECT_AUDIENCE, connectInstanceName } from '@hare/data/connect'
+import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { describe, expect, it } from 'vitest'
-import { authorize } from '../src/authorize'
+import { authorize, clearAuthorizeJwksCache } from '../src/authorize'
 import { connectToken, ORIGIN } from './helpers'
 
 const NAME = 'agent-1.user-1'
@@ -63,5 +64,88 @@ describe('connect token', () => {
 		expect(headers.get('x-hare-org')).toBe('org-1')
 		expect(headers.get('x-hare-agent')).toBe('agent-1')
 		expect(headers.has('x-hare-admin')).toBe(false)
+	})
+
+	it('reads the JWKS from D1 once, serves warm verifies from cache, and refreshes once on key rotation', async () => {
+		const initialToken = await connectToken()
+		let jwksReads = 0
+		const countingDb = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === 'prepare') {
+					return (sql: string) => {
+						if (sql.toLowerCase().includes('jwks')) jwksReads += 1
+						return target.prepare(sql)
+					}
+				}
+				const value: unknown = Reflect.get(target, prop)
+				return typeof value === 'function'
+					? (value as (...args: unknown[]) => unknown).bind(target)
+					: value
+			},
+		})
+		clearAuthorizeJwksCache(countingDb)
+		const countingEnv = { ...env, DB: countingDb }
+
+		const makeReq = (tok: string) =>
+			new Request(`https://hare-agents.test/agents/hare-chat/${NAME}?hare_token=${tok}`)
+
+		const cold = await authorize(makeReq(initialToken), ROUTE, countingEnv)
+		expect(cold).toBeInstanceOf(Request)
+		expect(jwksReads).toBe(1)
+
+		// Later verifications hit 0 D1 queries.
+		const warm = await Promise.all(
+			Array.from({ length: 6 }, () => authorize(makeReq(initialToken), ROUTE, countingEnv)),
+		)
+		for (const res of warm) expect(res).toBeInstanceOf(Request)
+		expect(jwksReads).toBe(1)
+
+		// Rotate key in D1 without clearing the isolate cache: authorize refreshes once on JWKSNoMatchingKey.
+		const rotated = await generateKeyPair('EdDSA', { crv: 'Ed25519' })
+		const rotatedKid = crypto.randomUUID()
+		await env.DB.prepare(
+			'insert into jwks (id, public_key, private_key, created_at) values (?, ?, ?, ?)',
+		)
+			.bind(rotatedKid, JSON.stringify(await exportJWK(rotated.publicKey)), 'unused', Date.now())
+			.run()
+		const rotatedToken = await new SignJWT({
+			sub: 'user-1',
+			oid: 'org-1',
+			aid: 'agent-1',
+			cls: 'hare-chat',
+			do: connectInstanceName('agent-1', 'user-1'),
+		})
+			.setProtectedHeader({ alg: 'EdDSA', kid: rotatedKid })
+			.setIssuedAt()
+			.setIssuer(ORIGIN)
+			.setAudience(CONNECT_AUDIENCE)
+			.setExpirationTime('5m')
+			.sign(rotated.privateKey)
+
+		const afterRotation = await authorize(makeReq(rotatedToken), ROUTE, countingEnv)
+		expect(afterRotation).toBeInstanceOf(Request)
+		expect(jwksReads).toBe(2)
+
+		// Forged unknown-kid tokens trigger at most 1 refresh before cooldown blocks repeat D1 hits.
+		const unknown = await generateKeyPair('EdDSA', { crv: 'Ed25519' })
+		const unknownToken = await new SignJWT({
+			sub: 'user-1',
+			oid: 'org-1',
+			aid: 'agent-1',
+			cls: 'hare-chat',
+			do: connectInstanceName('agent-1', 'user-1'),
+		})
+			.setProtectedHeader({ alg: 'EdDSA', kid: 'unknown-kid-flood' })
+			.setIssuedAt()
+			.setIssuer(ORIGIN)
+			.setAudience(CONNECT_AUDIENCE)
+			.setExpirationTime('5m')
+			.sign(unknown.privateKey)
+
+		const denied1 = await authorize(makeReq(unknownToken), ROUTE, countingEnv)
+		const denied2 = await authorize(makeReq(unknownToken), ROUTE, countingEnv)
+		expect((denied1 as Response).status).toBe(403)
+		expect((denied2 as Response).status).toBe(403)
+		expect(jwksReads).toBe(3)
 	})
 })

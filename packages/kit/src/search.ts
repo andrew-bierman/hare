@@ -5,7 +5,7 @@
  * The session matches the query as one phrase. Ported from Tern
  * `src/agent/search.ts`; message times come through a `HistoryStore`.
  */
-import type { HistoryStore } from './history'
+import { type HistoryStore, messageTimes } from './history'
 
 export const DEFAULT_SEARCH_LIMIT = 10
 export const MAX_SEARCH_LIMIT = 50
@@ -32,7 +32,7 @@ export interface HistoryMatch {
 /** Best match first. Throws on an empty or overlong query and an invalid limit. */
 export async function searchThread(
 	session: SearchableSession,
-	store: Pick<HistoryStore, 'createdAt'>,
+	store: Pick<HistoryStore, 'createdAt' | 'createdAtBatch'>,
 	query: unknown,
 	limit: unknown = DEFAULT_SEARCH_LIMIT,
 ): Promise<HistoryMatch[]> {
@@ -51,12 +51,16 @@ export async function searchThread(
 		throw new Error(`The limit must be a whole number from 1 to ${MAX_SEARCH_LIMIT}`)
 	}
 	const results = await session.search(text, { limit: count })
+	const times = messageTimes(
+		store,
+		results.map((result) => result.id),
+	)
 	return results.map((result) => {
 		// The stored row's time; the search result itself does not carry one.
 		return {
 			id: result.id,
 			role: result.role,
-			createdAt: store.createdAt(result.id) ?? null,
+			createdAt: times[result.id] ?? null,
 			snippet: snippet(result.content, text),
 		}
 	})

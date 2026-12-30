@@ -25,12 +25,23 @@ export interface HistoryRow {
 	content: string
 }
 
+export interface HistoryWindow {
+	/** The starting row id (`before`'s parent when `before` is passed, or `leaf()` when omitted). */
+	startId: string | null
+	/** Prefetched rows keyed by message id, with continuation chunks already joined. */
+	rows: ReadonlyMap<string, HistoryRow>
+}
+
 export interface HistoryStore {
 	/** The newest row's id, or null for an empty thread. */
 	leaf(): string | null
 	row(id: string): HistoryRow | undefined
 	/** When a row was written, in epoch milliseconds. */
 	createdAt(id: string): number | undefined
+	/** Optional batched timestamp lookup to avoid N+1 SQLite queries. */
+	createdAtBatch?(ids: readonly string[]): Record<string, number>
+	/** Optional single-query window prefetch to avoid N+1 SQLite parent-walk queries. */
+	prefetchWindow?(request: { before?: string; limit: number }): HistoryWindow
 }
 
 export interface HistoryPageRequest {
@@ -49,11 +60,18 @@ export interface HistoryPage {
 
 export function pageRawHistory(store: HistoryStore, request: HistoryPageRequest = {}): HistoryPage {
 	const limit = Math.min(Math.max(Math.floor(request.limit ?? DEFAULT_PAGE_SIZE), 1), MAX_PAGE_SIZE)
-	let next = request.before ? (store.row(request.before)?.parentId ?? null) : store.leaf()
+	const prefetched = store.prefetchWindow?.({ before: request.before, limit })
+	let next = prefetched
+		? prefetched.startId
+		: request.before
+			? (store.row(request.before)?.parentId ?? null)
+			: store.leaf()
+
+	const readRow = (id: string): HistoryRow | undefined => prefetched?.rows.get(id) ?? store.row(id)
 
 	const messages: UIMessage[] = []
 	while (next && messages.length < limit) {
-		const row = store.row(next)
+		const row = readRow(next)
 		if (!row) break
 		next = row.parentId
 		// A summary row stored by an earlier release stands in for others; skip it.
@@ -76,13 +94,57 @@ function parse(json: string): UIMessage | null {
 }
 
 /** When each of the given stored messages was written; unknown ids are left out. */
-export function messageTimes(store: HistoryStore, ids: readonly string[]) {
+export function messageTimes(
+	store: Pick<HistoryStore, 'createdAt' | 'createdAtBatch'>,
+	ids: readonly string[],
+) {
+	if (ids.length === 0) return {}
+	if (store.createdAtBatch) return store.createdAtBatch(ids)
 	const times: Record<string, number> = {}
 	for (const id of ids) {
 		const at = store.createdAt(id)
 		if (typeof at === 'number') times[id] = at
 	}
 	return times
+}
+
+interface RawSessionMessageRow {
+	id: string
+	parent_id: string | null
+	content: string
+	content_chunks: number
+}
+
+function materializeWindowRows(
+	sql: Sql,
+	sessionId: string,
+	rawRows: readonly RawSessionMessageRow[],
+): Map<string, HistoryRow> {
+	const chunkedIds = rawRows.filter((row) => row.content_chunks > 0).map((row) => row.id)
+	const chunksById = new Map<string, string[]>()
+	if (chunkedIds.length > 0) {
+		const chunkRows = sql<{ id: string; content: string }>`
+			SELECT id, content FROM cf_agents_session_message_chunks
+			WHERE session_id = ${sessionId}
+				AND id IN (SELECT value FROM json_each(${JSON.stringify(chunkedIds)}))
+			ORDER BY id ASC, idx ASC`
+		for (const chunk of chunkRows) {
+			const list = chunksById.get(chunk.id)
+			if (list) list.push(chunk.content)
+			else chunksById.set(chunk.id, [chunk.content])
+		}
+	}
+
+	const rows = new Map<string, HistoryRow>()
+	for (const row of rawRows) {
+		const extra = chunksById.get(row.id)
+		rows.set(row.id, {
+			id: row.id,
+			parentId: row.parent_id,
+			content: extra ? row.content + extra.join('') : row.content,
+		})
+	}
+	return rows
 }
 
 /**
@@ -100,12 +162,7 @@ export function sqlHistoryStore(sql: Sql, sessionId: string): HistoryStore {
 			return leaf?.id ?? null
 		},
 		row(id) {
-			const [row] = sql<{
-				id: string
-				parent_id: string | null
-				content: string
-				content_chunks: number
-			}>`
+			const [row] = sql<RawSessionMessageRow>`
 				SELECT id, parent_id, content, content_chunks FROM cf_agents_session_messages
 				WHERE session_id = ${sessionId} AND id = ${id}`
 			if (!row) return undefined
@@ -124,6 +181,45 @@ export function sqlHistoryStore(sql: Sql, sessionId: string): HistoryStore {
 				SELECT created_at FROM cf_agents_session_messages
 				WHERE session_id = ${sessionId} AND id = ${id}`
 			return typeof row?.created_at === 'number' ? row.created_at : undefined
+		},
+		createdAtBatch(ids) {
+			const uniqueIds = [...new Set(ids)]
+			if (uniqueIds.length === 0) return {}
+			const found = sql<{ id: string; created_at: number }>`
+				SELECT id, created_at FROM cf_agents_session_messages
+				WHERE session_id = ${sessionId}
+					AND id IN (SELECT value FROM json_each(${JSON.stringify(uniqueIds)}))`
+			const times: Record<string, number> = {}
+			for (const row of found) {
+				if (typeof row.created_at === 'number') times[row.id] = row.created_at
+			}
+			return times
+		},
+		prefetchWindow({ before, limit }) {
+			// Over-fetch slightly so skipped compaction rows or minor branches stay within one query.
+			const fetchLimit = Math.min(limit + 8, MAX_PAGE_SIZE + 8)
+			if (before === undefined) {
+				const rawRows = sql<RawSessionMessageRow>`
+					SELECT id, parent_id, content, content_chunks FROM cf_agents_session_messages
+					WHERE session_id = ${sessionId} ORDER BY seq DESC LIMIT ${fetchLimit}`
+				return {
+					startId: rawRows[0]?.id ?? null,
+					rows: materializeWindowRows(sql, sessionId, rawRows),
+				}
+			}
+			const rawRows = sql<RawSessionMessageRow>`
+				SELECT id, parent_id, content, content_chunks FROM cf_agents_session_messages
+				WHERE session_id = ${sessionId}
+					AND seq <= (
+						SELECT seq FROM cf_agents_session_messages
+						WHERE session_id = ${sessionId} AND id = ${before}
+					)
+				ORDER BY seq DESC LIMIT ${fetchLimit}`
+			const rows = materializeWindowRows(sql, sessionId, rawRows)
+			return {
+				startId: rows.get(before)?.parentId ?? null,
+				rows,
+			}
 		},
 	}
 }
