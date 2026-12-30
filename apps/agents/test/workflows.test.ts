@@ -372,6 +372,21 @@ describe('billing and retries', () => {
 		expect(run.costMicroUsd).toBe(-charges[0]!.microUsd)
 	})
 
+	it('should not report a failed run as ended before its cost is recorded', async () => {
+		const owner = await seedFlow([agentStep('big', BIG_JSON_WORD)], {
+			def: { responseSchema: CITY_SCHEMA },
+		})
+		// A slow stop holds open the gap between the step failing and its cost arriving.
+		const restore = await patchMethod(memberStub(owner), 'stopIsolatedRun', async (original) => {
+			await new Promise((resolve) => setTimeout(resolve, 500))
+			return original()
+		})
+		const run = await finish(owner).finally(restore)
+		expect(run.status).toBe('failed')
+		const { charges } = await ledgerOf(owner.orgId)
+		expect(run.costMicroUsd).toBe(-charges[0]!.microUsd)
+	})
+
 	it('should fail a step that times out', async () => {
 		await using introspector = await introspectWorkflow(env.HARE_WORKFLOW)
 		await introspector.modifyAll(async (m) => {

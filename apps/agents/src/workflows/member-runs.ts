@@ -299,14 +299,9 @@ export class MemberWorkflowRuns {
 		this.#store.endStep({ runId, stepId, end: { status: 'failed', error } })
 		const run = this.#store.run(runId)
 		if (!run) return 0
-		if (fatal) {
-			await Promise.all([
-				this.#stopTurn(run, stepId),
-				this.#endRun(run, { status: 'failed', error: `Step "${stepId}": ${error}` }),
-			])
-		} else {
-			await this.#stopTurn(run, stepId)
-		}
+		// Stopping the turn records what it spent, so it comes first: a run read as ended is not polled again.
+		await this.#stopTurn(run, stepId)
+		if (fatal) await this.#endRun(run, { status: 'failed', error: `Step "${stepId}": ${error}` })
 		return this.#store.step(runId, stepId)?.costMicroUsd ?? 0
 	}
 
