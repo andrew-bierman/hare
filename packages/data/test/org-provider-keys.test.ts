@@ -1,7 +1,7 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { eq } from 'drizzle-orm'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
 	addOrgProviderKey,
 	ByokKeyError,
@@ -544,5 +544,56 @@ describe('BYOK usage is recorded, never billed', () => {
 			kek: makeKek(),
 		})
 		expect(wrongKek.get('anthropic')).toEqual({ status: 'invalid' })
+	})
+
+	it('uses single-query RETURNING for add/rotate and caches imported KEK CryptoKeys', async () => {
+		const orgId = await newOrg()
+		const freshKek = makeKek()
+		const queries: string[] = []
+		const wrappedD1 = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === 'prepare') {
+					return (sql: string) => {
+						queries.push(sql)
+						return target.prepare(sql)
+					}
+				}
+				const value = Reflect.get(target, prop, target)
+				return typeof value === 'function' ? value.bind(target) : value
+			},
+		})
+		const countedDb = createDb(wrappedD1)
+		const importSpy = vi.spyOn(crypto.subtle, 'importKey')
+		try {
+			await addOrgProviderKey(countedDb, {
+				organizationId: orgId,
+				provider: 'anthropic',
+				plaintext: SECRET,
+				kek: freshKek,
+			})
+			expect(queries).toHaveLength(1)
+
+			queries.length = 0
+			const rotated = await rotateOrgProviderKey(countedDb, {
+				organizationId: orgId,
+				provider: 'anthropic',
+				plaintext: ROTATED,
+				kek: freshKek,
+			})
+			expect(queries).toHaveLength(1)
+			expect(rotated.last4).toBe('efgh')
+
+			expect(
+				await getOrgProviderKeyForRequest(countedDb, {
+					organizationId: orgId,
+					provider: 'anthropic',
+					kek: freshKek,
+				}),
+			).toMatchObject({ status: 'ok', apiKey: ROTATED })
+			// Fresh KEK was imported once and reused across add, rotate, and decrypt.
+			expect(importSpy).toHaveBeenCalledTimes(1)
+		} finally {
+			importSpy.mockRestore()
+		}
 	})
 })

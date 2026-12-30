@@ -1,7 +1,7 @@
 // Internal Workers RPC handlers for chat file attachments (unreachable over HTTP).
 // Files live in the calling member's own `HareChat` Durable Object workspace (`/workspace/uploads/...`),
 // with metadata indexed in the DO's SQLite `hare_files` table.
-import { createDb, loadAgentTurn } from '@hare/data'
+import { createDb, loadAgentAccess } from '@hare/data'
 import { connectInstanceName } from '@hare/data/connect'
 import {
 	buildAgentFileUrl,
@@ -93,8 +93,12 @@ async function resolveOwnerStub(
 		}
 	}
 	const { orgId, agentId, userId } = parsed.data
-	const agent = await loadAgentTurn(createDb(env.DB), agentId)
-	if (!agent || agent.organizationId !== orgId) {
+	const agent = await loadAgentAccess(createDb(env.DB), {
+		agentId,
+		organizationId: orgId,
+		checkBlocked: options.writable,
+	})
+	if (!agent) {
 		return { ok: false as const, status: 'NOT_FOUND' as const, message: 'Agent not found.' }
 	}
 	if (options.writable && agent.blocked) {

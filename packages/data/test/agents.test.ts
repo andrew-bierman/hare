@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { loadAgentTurn, loadSubAgentSummaries } from '../src/agents'
+import { loadAgentAccess, loadAgentTurn, loadSubAgentSummaries } from '../src/agents'
 import type { Db } from '../src/index'
 import { REFUSALS } from '../src/refusals'
 
@@ -87,6 +87,78 @@ describe('data/agents', () => {
 			'ag-3',
 		)
 		expect(active?.blocked).toBeNull()
+	})
+
+	it('loadAgentAccess skips joins when checkBlocked is false and reports blocked status when true', async () => {
+		const leftJoin = vi.fn()
+		const lightDb = {
+			select: () => ({
+				from: () => ({
+					leftJoin,
+					where: () => ({
+						limit: async () => [
+							{ agentId: 'ag-1', organizationId: 'org-1', activeVersionId: 'v-1' },
+						],
+					}),
+				}),
+			}),
+		} as unknown as Db
+
+		await expect(
+			loadAgentAccess(lightDb, { agentId: 'ag-1', organizationId: 'org-1' }),
+		).resolves.toEqual({
+			agentId: 'ag-1',
+			organizationId: 'org-1',
+			activeVersionId: 'v-1',
+			blocked: null,
+		})
+		expect(leftJoin).not.toHaveBeenCalled()
+
+		const blockedDb = {
+			select: () => ({
+				from: () => ({
+					leftJoin: () => ({
+						where: () => ({
+							limit: async () => [
+								{
+									agentId: 'ag-2',
+									organizationId: 'org-1',
+									activeVersionId: null,
+									agentStatus: 'suspended',
+									orgStatus: 'active',
+								},
+							],
+						}),
+					}),
+				}),
+			}),
+		} as unknown as Db
+
+		await expect(
+			loadAgentAccess(blockedDb, {
+				agentId: 'ag-2',
+				organizationId: 'org-1',
+				checkBlocked: true,
+			}),
+		).resolves.toEqual({
+			agentId: 'ag-2',
+			organizationId: 'org-1',
+			activeVersionId: null,
+			blocked: { code: 'agent_suspended', message: REFUSALS.agent_suspended },
+		})
+
+		const missingDb = {
+			select: () => ({
+				from: () => ({
+					where: () => ({
+						limit: async () => [],
+					}),
+				}),
+			}),
+		} as unknown as Db
+		await expect(
+			loadAgentAccess(missingDb, { agentId: 'missing', organizationId: 'org-1' }),
+		).resolves.toBeNull()
 	})
 
 	it('loadSubAgentSummaries short-circuits on empty input and maps status and description', async () => {

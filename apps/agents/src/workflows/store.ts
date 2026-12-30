@@ -90,6 +90,12 @@ export class WorkflowRunStore {
 				agent_id TEXT, status TEXT NOT NULL, text TEXT, output_json TEXT, error TEXT,
 				cost_micro_usd INTEGER NOT NULL DEFAULT 0, started_at INTEGER, ended_at INTEGER,
 				event_pending INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (run_id, step_id))`
+			this.#rawSql`CREATE INDEX IF NOT EXISTS hare_workflow_runs_active_idx
+				ON hare_workflow_runs (created_at DESC) WHERE ended_at IS NULL`
+			this.#rawSql`CREATE INDEX IF NOT EXISTS hare_workflow_runs_created_idx
+				ON hare_workflow_runs (created_at DESC)`
+			this.#rawSql`CREATE INDEX IF NOT EXISTS hare_workflow_runs_ended_idx
+				ON hare_workflow_runs (created_at DESC) WHERE ended_at IS NOT NULL`
 			this.#ready = true
 		}
 		return this.#rawSql

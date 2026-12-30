@@ -1,6 +1,6 @@
 // The agent turn behind one workflow step. Its idempotency key comes from the run and step ids alone, so a
 // Workflow replay or retry rejoins the turn it already started instead of paying for another.
-import { createDb, loadAgentTurn } from '@hare/data'
+import { createDb, loadAgentAccess } from '@hare/data'
 import { redact } from '@hare/kit'
 import { agentRunInstanceName } from '../runs'
 import type { RunOwner } from './store'
@@ -53,8 +53,11 @@ export async function stopStepTurn(options: {
 	stepId: string
 }): Promise<number> {
 	const { env, owner, agentId, runId, stepId } = options
-	const agent = await loadAgentTurn(createDb(env.DB), agentId)
-	if (!agent || agent.organizationId !== owner.orgId) return 0
+	const agent = await loadAgentAccess(createDb(env.DB), {
+		agentId,
+		organizationId: owner.orgId,
+	})
+	if (!agent) return 0
 	const name = await agentRunInstanceName({
 		agentId,
 		userId: owner.userId,

@@ -14,14 +14,14 @@ function mcpStatus(overrides: Partial<McpServerStatus> = {}): McpServerStatus {
 	}
 }
 
-const { createDbMock, loadAgentTurnMock } = vi.hoisted(() => ({
+const { createDbMock, loadAgentAccessMock } = vi.hoisted(() => ({
 	createDbMock: vi.fn(() => ({})),
-	loadAgentTurnMock: vi.fn(),
+	loadAgentAccessMock: vi.fn(),
 }))
 
 vi.mock('@hare/data', () => ({
 	createDb: createDbMock,
-	loadAgentTurn: loadAgentTurnMock,
+	loadAgentAccess: loadAgentAccessMock,
 }))
 
 function makeEnv(getMcpStatus = vi.fn()) {
@@ -37,11 +37,10 @@ function makeEnv(getMcpStatus = vi.fn()) {
 const VALID_OWNER = { orgId: 'org_1', agentId: 'agent_1', userId: 'user_1' }
 
 const VALID_AGENT = {
-	id: 'agent_1',
+	agentId: 'agent_1',
 	organizationId: 'org_1',
+	activeVersionId: 'ver_1',
 	blocked: null,
-	versionId: 'ver_1',
-	versionNumber: 1,
 }
 
 describe('mcpToolRefusalReason', () => {
@@ -71,16 +70,16 @@ describe('readMcpConnections', () => {
 		const bad = await readMcpConnections({ orgId: '', agentId: 'agent_1', userId: 'user_1' }, env)
 		expect(bad.ok).toBe(false)
 		if (!bad.ok) expect(bad.status).toBe('BAD_REQUEST')
-		expect(loadAgentTurnMock).not.toHaveBeenCalled()
+		expect(loadAgentAccessMock).not.toHaveBeenCalled()
 
-		loadAgentTurnMock.mockResolvedValueOnce({ ...VALID_AGENT, organizationId: 'org_other' })
+		loadAgentAccessMock.mockResolvedValueOnce(null)
 		expect(await readMcpConnections(VALID_OWNER, env)).toEqual({
 			ok: false,
 			status: 'NOT_FOUND',
 			message: 'Agent not found.',
 		})
 
-		loadAgentTurnMock.mockResolvedValueOnce({
+		loadAgentAccessMock.mockResolvedValueOnce({
 			...VALID_AGENT,
 			blocked: { code: 'org_suspended', message: 'Suspended.' },
 		})
@@ -90,10 +89,9 @@ describe('readMcpConnections', () => {
 			message: 'Suspended.',
 		})
 
-		loadAgentTurnMock.mockResolvedValueOnce({
+		loadAgentAccessMock.mockResolvedValueOnce({
 			...VALID_AGENT,
-			versionId: null,
-			versionNumber: null,
+			activeVersionId: null,
 		})
 		expect(await readMcpConnections(VALID_OWNER, env)).toEqual({
 			ok: false,
@@ -115,7 +113,7 @@ describe('readMcpConnections', () => {
 			},
 		])
 		const { env, idFromName } = makeEnv(getMcpStatus)
-		loadAgentTurnMock.mockResolvedValueOnce(VALID_AGENT)
+		loadAgentAccessMock.mockResolvedValueOnce(VALID_AGENT)
 
 		const res = await readMcpConnections(VALID_OWNER, env)
 		expect(idFromName).toHaveBeenCalledWith(connectInstanceName('agent_1', 'user_1'))
