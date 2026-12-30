@@ -40,6 +40,19 @@ export function effectiveEffort(
 }
 
 /**
+ * The effort a compaction summary is sent: reasoning off where the model takes "none", else its lowest
+ * listed level, and `provider-default` for a model that lists none. A summary is written under a small
+ * output cap (512 tokens at the least) that the agent's own effort setting has nothing to do with, and a
+ * provider that counts reasoning against that cap can spend all of it before any summary text is written.
+ */
+export function summaryEffort(model: { id: string; efforts: readonly string[] }): EffortSetting {
+	const efforts = REASONING_EFFORTS.filter((effort) => model.efforts.includes(effort))
+	return effectiveEffort({ model: { id: model.id, reasoningEffort: 'none' } }, [
+		{ id: model.id, efforts },
+	])
+}
+
+/**
  * The effort sent to a fallback leg: caps chosen levels above `medium` (`high`, `xhigh`, `max`) to
  * `medium` (or the fallback model's default effort if it does not list `medium`) so a timed-out
  * primary does not force slow max reasoning onto the fallback. No cap applies when `fallbackId === id`.
