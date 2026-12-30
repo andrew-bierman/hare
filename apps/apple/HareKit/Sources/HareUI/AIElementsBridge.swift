@@ -200,4 +200,83 @@ public struct HareAIReasoningDisclosure: View {
 		.hareAIElementsTheme()
 	}
 }
+
+/// A starter prompt suggestion pairing a concise chip label with the full prompt text sent to the agent.
+public struct HarePromptSuggestion: Identifiable, Equatable, Sendable {
+	public let id: String
+	public let title: String
+	public let prompt: String
+	public let icon: AIIconName?
+
+	public init(
+		id: String? = nil,
+		title: String,
+		prompt: String,
+		icon: AIIconName? = nil
+	) {
+		self.id = id ?? title
+		self.title = title
+		self.prompt = prompt
+		self.icon = icon
+	}
+}
+
+/// Default empty-thread starter prompts tailored to an agent name.
+public func hareDefaultPromptSuggestions(agentName: String) -> [HarePromptSuggestion] {
+	let trimmed = agentName.trimmingCharacters(in: .whitespacesAndNewlines)
+	let name = trimmed.isEmpty ? "this agent" : trimmed
+	return [
+		HarePromptSuggestion(
+			id: "capabilities",
+			title: "What can you do?",
+			prompt: "What can you help me with, \(name)?",
+			icon: .brain
+		),
+		HarePromptSuggestion(
+			id: "summarize",
+			title: "Summarize priorities",
+			prompt: "Help me organize and prioritize my tasks for today.",
+			icon: .fileText
+		),
+		HarePromptSuggestion(
+			id: "draft",
+			title: "Draft a message",
+			prompt: "Help me draft a clear, concise update.",
+			icon: .squarePen
+		),
+	]
+}
+
+/// Bridges `HarePromptSuggestion` items onto `AIElementsSwift.AISuggestions` with Liquid Glass chips
+/// and `HareAIElementsTheme.standard`.
+public struct HareAISuggestionsBar: View, Equatable {
+	private let suggestions: [HarePromptSuggestion]
+	private let layout: AISuggestionsLayout
+	private let onSelect: (HarePromptSuggestion) -> Void
+
+	public init(
+		suggestions: [HarePromptSuggestion],
+		layout: AISuggestionsLayout = .wrapping,
+		onSelect: @escaping (HarePromptSuggestion) -> Void
+	) {
+		self.suggestions = suggestions
+		self.layout = layout
+		self.onSelect = onSelect
+	}
+
+	nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.suggestions == rhs.suggestions && lhs.layout == rhs.layout
+	}
+
+	public var body: some View {
+		let items = suggestions.map { AISuggestion(id: $0.id, title: $0.title, icon: $0.icon) }
+		let byID = Dictionary(suggestions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+		AISuggestions(suggestions: items, layout: layout) { chosen in
+			if let suggestion = byID[chosen.id] {
+				onSelect(suggestion)
+			}
+		}
+		.hareAIElementsTheme()
+	}
+}
 #endif

@@ -20,23 +20,36 @@ enum PersonaVariant: String, Sendable, Equatable, CaseIterable {
 
 /// Animated organic orb reflecting an agent's live conversational state (`idle`, `listening`,
 /// `thinking`, `speaking`, `asleep`), built with pure SwiftUI `TimelineView` and `Canvas`.
-struct PersonaView: View {
+/// Pauses its animation loop while `.idle`, `.asleep`, backgrounded, or under Reduce Motion to avoid
+/// continuous GPU redraws when no active turn is in flight.
+struct PersonaView: View, Equatable {
 	let state: PersonaState
 	var variant: PersonaVariant = .obsidian
+	private let baseSize: CGFloat
 	@ScaledMetric private var scaledSize: CGFloat
 
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@Environment(\.colorScheme) private var colorScheme
+	@Environment(\.scenePhase) private var scenePhase
 
 	init(state: PersonaState, variant: PersonaVariant = .obsidian, size: CGFloat = 28) {
 		self.state = state
 		self.variant = variant
+		self.baseSize = size
 		_scaledSize = ScaledMetric(wrappedValue: size, relativeTo: .title3)
 	}
 
+	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+		lhs.state == rhs.state && lhs.variant == rhs.variant && lhs.baseSize == rhs.baseSize
+	}
+
+	private var isPaused: Bool {
+		reduceMotion || scenePhase != .active || state == .idle || state == .asleep
+	}
+
 	var body: some View {
-		TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || state == .asleep)) { context in
-			let elapsed = reduceMotion || state == .asleep ? 0 : context.date.timeIntervalSinceReferenceDate
+		TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isPaused)) { context in
+			let elapsed = isPaused ? 0 : context.date.timeIntervalSinceReferenceDate
 			Canvas { graphics, canvasSize in
 				drawPersona(in: &graphics, size: canvasSize, time: elapsed)
 			}
