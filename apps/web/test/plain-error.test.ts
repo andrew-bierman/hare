@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PLAIN_ERROR, plainError, stripErrorNoise } from '../src/lib/plain-error'
+import { DEFAULT_PLAIN_ERROR, plainError } from '../src/lib/plain-error'
 
 describe('plainError', () => {
 	it('maps unavailable tool errors', () => {
@@ -49,16 +49,3 @@ describe('plainError', () => {
 	})
 })
 
-describe('stripErrorNoise', () => {
-	it('strips class prefixes, JSON blobs, and stack traces', () => {
-		const raw = [
-			'AI_APICallError: failed {"code":500,"detail":"boom"}',
-			'    at runTool (/app/src/tools.ts:42:9)',
-			'    at async main (/app/src/index.ts:10:5)',
-		].join('\n')
-		expect(stripErrorNoise(raw)).toBe('failed')
-		expect(stripErrorNoise('TypeError: Cannot read properties of undefined')).toBe(
-			'Cannot read properties of undefined',
-		)
-	})
-})

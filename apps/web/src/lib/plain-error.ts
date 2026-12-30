@@ -44,20 +44,6 @@ const ERROR_PATTERNS: ReadonlyArray<{ pattern: RegExp; message: string }> = [
 	},
 ]
 
-const STACK_FRAME_RE = /^\s*at\s+/
-const ERROR_PREFIX_RE = /^(?:AI_[A-Za-z0-9_]+|[A-Za-z]+Error|Error|DOMException)\s*:\s*/i
-const JSON_OBJECT_RE = /\{[\s\S]*\}/
-
-/** Removes error class prefixes, JSON blobs, and stack traces from a raw error string. */
-export function stripErrorNoise(raw: string): string {
-	const lines = raw
-		.split('\n')
-		.filter((line) => !STACK_FRAME_RE.test(line))
-		.join('\n')
-	const withoutJson = lines.replace(JSON_OBJECT_RE, ' ')
-	return withoutJson.replace(ERROR_PREFIX_RE, '').replace(/\s+/g, ' ').trim()
-}
-
 /** Returns a short, calm everyday sentence for a raw technical error string. */
 export function plainError(raw: string | undefined): string {
 	if (!raw) return DEFAULT_PLAIN_ERROR
