@@ -221,7 +221,7 @@ public final class VoiceSession: Identifiable {
 	}
 
 	private func send(_ message: VoiceClientMessage) {
-		socket?.send(.text(message.json.jsonString))
+		socket?.send(.text(message.encodedJSON))
 	}
 
 	private func reset() {

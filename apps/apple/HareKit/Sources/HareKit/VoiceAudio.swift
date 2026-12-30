@@ -36,11 +36,23 @@ public enum VoicePermission {
 /// on iOS the session is in voice-chat mode, so the agent's speech from the speaker doesn't reach the
 /// microphone and barge-in works without headphones.
 public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
+	private static let riffHeader: [UInt8] = [0x52, 0x49, 0x46, 0x46]
+
+	private struct ConverterKey: Equatable {
+		let sampleRate: Double
+		let channelCount: AVAudioChannelCount
+		let commonFormat: AVAudioCommonFormat
+		let isInterleaved: Bool
+	}
+
 	private let engine = AVAudioEngine()
 	private let player = AVAudioPlayerNode()
 	private let playbackFormat = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
 	/// Decodes speech off the main thread, in arrival order.
 	private let queue = DispatchQueue(label: "hare.voice.playback")
+	/// Accessed exclusively on `queue` to reuse CoreAudio resampler state across speech chunks.
+	private var cachedConverterKey: ConverterKey?
+	private var cachedConverter: AVAudioConverter?
 	private let lock = NSLock()
 	private var pending = 0
 	/// Bumped by `stopPlayback`, so speech decoded or finishing after it is dropped.
@@ -75,8 +87,8 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 		// About 100 ms per chunk at 48 kHz, as the web client sends.
 		input.installTap(onBus: 0, bufferSize: 4_800, format: format) { buffer, _ in
 			guard let channel = buffer.floatChannelData?[0] else { return }
-			let samples = capture.resample(Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))))
-			continuation.yield(VoiceChunk(pcm: LinearResampler.pcm16(samples), level: LinearResampler.level(samples)))
+			let ptr = UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))
+			continuation.yield(capture.processChunk(ptr))
 		}
 		engine.prepare()
 		try engine.start()
@@ -165,6 +177,10 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 		stopPlayback()
 		engine.inputNode.removeTap(onBus: 0)
 		engine.stop()
+		queue.async { [weak self] in
+			self?.cachedConverter = nil
+			self?.cachedConverterKey = nil
+		}
 		continuation?.finish()
 		continuation = nil
 		#if os(iOS)
@@ -196,7 +212,7 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 			buffer.frameLength = AVAudioFrameCount(count)
 			return buffer
 		}
-		let container = audio.starts(with: Data("RIFF".utf8)) ? VoiceAudioFormat.wav : format
+		let container = audio.starts(with: Self.riffHeader) ? VoiceAudioFormat.wav : format
 		let url = FileManager.default.temporaryDirectory
 			.appending(path: "hare-voice-\(UUID().uuidString).\(container.rawValue)")
 		defer { try? FileManager.default.removeItem(at: url) }
@@ -209,8 +225,23 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 
 	private func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
 		if buffer.format == playbackFormat { return buffer }
-		guard let converter = AVAudioConverter(from: buffer.format, to: playbackFormat) else { return nil }
-		converter.downmix = true
+		let key = ConverterKey(
+			sampleRate: buffer.format.sampleRate,
+			channelCount: buffer.format.channelCount,
+			commonFormat: buffer.format.commonFormat,
+			isInterleaved: buffer.format.isInterleaved
+		)
+		let converter: AVAudioConverter
+		if cachedConverterKey == key, let existing = cachedConverter {
+			existing.reset()
+			converter = existing
+		} else {
+			guard let created = AVAudioConverter(from: buffer.format, to: playbackFormat) else { return nil }
+			created.downmix = true
+			cachedConverterKey = key
+			cachedConverter = created
+			converter = created
+		}
 		let capacity = AVAudioFrameCount(Double(buffer.frameLength) * playbackFormat.sampleRate / buffer.format.sampleRate) + 1
 		guard let output = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: capacity) else { return nil }
 		nonisolated(unsafe) var fed = false
@@ -228,15 +259,18 @@ public final class EngineVoiceAudio: VoiceAudio, @unchecked Sendable {
 	}
 }
 
-/// The resampler's state, touched only by the input tap, which runs serially.
+/// The resampler's state and reusable scratch buffer, touched only by the input tap, which runs serially.
 private final class CaptureState: @unchecked Sendable {
 	private var resampler: LinearResampler
+	private var scratch: [Float] = []
 
 	init(resampler: LinearResampler) {
 		self.resampler = resampler
 	}
 
-	func resample(_ samples: [Float]) -> [Float] {
-		resampler.process(samples)
+	func processChunk(_ input: UnsafeBufferPointer<Float>) -> VoiceChunk {
+		resampler.process(input, into: &scratch)
+		let (pcm, level) = LinearResampler.pcm16AndLevel(scratch)
+		return VoiceChunk(pcm: pcm, level: level)
 	}
 }
