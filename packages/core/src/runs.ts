@@ -84,9 +84,6 @@ export const runAgentOp = defineOperation({
 			if (!access.activeVersionId) {
 				throw new OperationError('BAD_REQUEST', 'This agent has no saved version.')
 			}
-			if (!ctx.runAgent) {
-				throw new OperationError('BAD_REQUEST', 'Agent runner is not configured.')
-			}
 			resolvedAgentId = access.agentId
 		} else {
 			const row = await loadAgentTurn(ctx.db, input.agentId)
@@ -98,9 +95,6 @@ export const runAgentOp = defineOperation({
 			}
 			if (!row.versionId || row.versionNumber === null) {
 				throw new OperationError('BAD_REQUEST', 'This agent has no saved version.')
-			}
-			if (!ctx.runAgent) {
-				throw new OperationError('BAD_REQUEST', 'Agent runner is not configured.')
 			}
 			const def = parseDefinition(row.definition)
 			// A model on the org's own provider key or gateway is not billed, and `loadAgentTurn` already
@@ -126,6 +120,9 @@ export const runAgentOp = defineOperation({
 				}
 			}
 			resolvedAgentId = row.agentId
+		}
+		if (!ctx.runAgent) {
+			throw new OperationError('BAD_REQUEST', 'Agent runner is not configured.')
 		}
 
 		return ctx.runAgent({

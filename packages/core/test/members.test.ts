@@ -173,7 +173,7 @@ describe('listMembersAndInvitesOp & createInviteLinkOp & revokeInviteOp', () => 
 			],
 		})
 
-		const batchSpy = vi.fn(async (queries: unknown[]) => [
+		const batchSpy = vi.fn(async () => [
 			[
 				{
 					id: 'mem-1',
@@ -185,12 +185,9 @@ describe('listMembersAndInvitesOp & createInviteLinkOp & revokeInviteOp', () => 
 				},
 			],
 			[{ id: 'inv-1', role: 'admin', expiresAt, email: 'b@hare.test' }],
-			queries.length,
 		])
-		const batchedDb = {
-			...db,
-			batch: (queries: unknown[]) => batchSpy(queries).then(([m, i]) => [m, i]),
-		} as unknown as Db
+		const batchedDb = { ...db, batch: batchSpy } as unknown as Db
+		selectCall = 0
 		const batchedOut = await listMembersAndInvitesOp.run(
 			{ db: batchedDb, principal: makePrincipal(), org: { id: 'org-1', role: 'owner' } },
 			undefined,
