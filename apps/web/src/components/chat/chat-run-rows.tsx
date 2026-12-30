@@ -1,20 +1,38 @@
-// Sub-agent and background tool run rows with a shared 1-second elapsed ticker.
+// Sub-agent and background tool run rows with live progress bars, durable milestone chips,
+// streamed activity previews, Stop/Cancel controls, rich artifact inspection, and a shared 1-second elapsed ticker.
 import type { AsyncToolRunInfo } from '@hare/definition'
 import type { useAgentToolEvents } from 'agents/react'
-import { SquareIcon, XIcon } from 'lucide-react'
-import { memo, useState, useSyncExternalStore } from 'react'
+import {
+	CheckCircle2Icon,
+	CheckIcon,
+	CopyIcon,
+	FileCode2Icon,
+	SquareIcon,
+	WrenchIcon,
+	XIcon,
+} from 'lucide-react'
+import { memo, useMemo, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { MessageResponse } from '@/components/ai-elements/message'
 import { Task, TaskContent, TaskItem, TaskTrigger } from '@/components/ai-elements/task'
+import { ArtifactPreview } from '@/components/artifact-preview'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import {
+	extractSubAgentStreamPreview,
+	formatProgressPercent,
+	isRichPreviewableText,
+	sortedRunMilestones,
+} from '@/lib/chat-run-ux'
+import { useHareAgent } from '@/lib/hare-chat'
+import {
 	formatElapsedDuration,
 	getSecondTickerSnapshot,
+	summarizeToolInput,
 	subscribeSecondTicker,
 } from '@/lib/tool-call-summary'
-import { useHareAgent } from '@/lib/hare-chat'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 export type AgentToolRun = ReturnType<
 	ReturnType<typeof useAgentToolEvents>['getRunsForToolCall']
@@ -30,10 +48,114 @@ const RUN_STATUS_LABELS: Record<AgentToolRun['status'], string> = {
 	interrupted: 'Interrupted',
 }
 
-/** Status, live progress, text so far and outcome of a sub-agent run, with a Stop button while it runs. */
-export const SubAgentRunRow = memo(function SubAgentRunRow({ run }: { run: AgentToolRun }) {
-	const { agent } = useHareAgent()
-	const [stopping, setStopping] = useState(false)
+function RunOutputBody({
+	text,
+	error,
+	toolName,
+	id,
+	markdown = false,
+	animating = false,
+}: {
+	text?: string | null
+	error?: string | null
+	toolName: string
+	id: string
+	markdown?: boolean
+	animating?: boolean
+}) {
+	const { copied, copy } = useCopyFeedback<'summary' | 'error'>()
+	const canInspectRich = useMemo(
+		() => (!animating ? isRichPreviewableText(text) : false),
+		[animating, text],
+	)
+	const [inspectRich, setInspectRich] = useState(false)
+
+	return (
+		<>
+			{error && (
+				<TaskItem className="flex flex-col gap-1.5 text-destructive text-xs">
+					<div className="flex items-start justify-between gap-2">
+						<span className="min-w-0 break-words">{error}</span>
+						<Button
+							type="button"
+							variant="ghost"
+							size="xs"
+							className="h-6 shrink-0 px-1.5 text-[11px]"
+							onClick={() => void copy(error, { key: 'error' })}
+						>
+							{copied === 'error' ? (
+								<CheckIcon className="size-3" />
+							) : (
+								<CopyIcon className="size-3" />
+							)}
+							<span>{copied === 'error' ? 'Copied' : 'Copy error'}</span>
+						</Button>
+					</div>
+				</TaskItem>
+			)}
+			{text && (
+				<TaskItem className="flex flex-col gap-1.5 text-xs">
+					{!animating && (
+						<div className="flex flex-wrap items-center justify-end gap-1">
+							{canInspectRich && (
+								<Button
+									type="button"
+									variant={inspectRich ? 'secondary' : 'ghost'}
+									size="xs"
+									className="h-6 px-1.5 text-[11px]"
+									aria-pressed={inspectRich}
+									onClick={() => setInspectRich((prev) => !prev)}
+								>
+									<FileCode2Icon className="size-3" />
+									<span>{inspectRich ? 'Plain text' : 'Inspect'}</span>
+								</Button>
+							)}
+							<Button
+								type="button"
+								variant="ghost"
+								size="xs"
+								className="h-6 px-1.5 text-[11px]"
+								onClick={() => void copy(text, { key: 'summary' })}
+							>
+								{copied === 'summary' ? (
+									<CheckIcon className="size-3" />
+								) : (
+									<CopyIcon className="size-3" />
+								)}
+								<span>{copied === 'summary' ? 'Copied' : 'Copy result'}</span>
+							</Button>
+						</div>
+					)}
+					{inspectRich && canInspectRich ? (
+						<ArtifactPreview
+							content={text}
+							toolName={toolName}
+							id={id}
+							className="max-h-72 overflow-hidden rounded-md border bg-muted/30"
+						/>
+					) : markdown ? (
+						<div className="max-h-64 overflow-auto break-words">
+							<MessageResponse isAnimating={animating}>{text}</MessageResponse>
+						</div>
+					) : (
+						<div className="whitespace-pre-wrap break-words">{text}</div>
+					)}
+				</TaskItem>
+			)}
+		</>
+	)
+}
+
+/** Presentational sub-agent row exported for unit tests without a live HareAgentProvider. */
+export const SubAgentRunRowView = memo(function SubAgentRunRowView({
+	run,
+	stopping = false,
+	onStop,
+}: {
+	run: AgentToolRun
+	stopping?: boolean
+	onStop?: () => void
+}) {
 	const name = typeof run.display?.name === 'string' ? run.display.name : run.agentType
 	const running = run.status === 'running'
 	const text = run.parts
@@ -41,20 +163,28 @@ export const SubAgentRunRow = memo(function SubAgentRunRow({ run }: { run: Agent
 		.join('\n\n')
 		.trim()
 	const answer = text || run.summary
-	const stop = () => {
-		setStopping(true)
-		void agent.stub
-			.cancelTask(run.runId)
-			.catch(() => toast.error(`Could not stop ${name}`))
-			.finally(() => setStopping(false))
-	}
+	const percent = formatProgressPercent(run.progress?.fraction)
+	const progressLabel = [
+		run.progress?.phase,
+		run.progress?.message,
+		percent !== null ? `${percent}%` : undefined,
+	]
+		.filter(Boolean)
+		.join(' · ')
+	const milestones = useMemo(() => sortedRunMilestones(run.milestones), [run.milestones])
+	const streamPreview = useMemo(
+		() => (running ? extractSubAgentStreamPreview(run.parts) : null),
+		[run.parts, running],
+	)
+	const inputSummary = useMemo(() => summarizeToolInput(run.inputPreview), [run.inputPreview])
+
 	return (
 		<Task defaultOpen={running || Boolean(run.error)} className="border-t px-3 py-2">
 			<div className="flex items-center gap-2">
 				<TaskTrigger title={name}>
 					<button
 						type="button"
-						className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs"
+						className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-left text-xs"
 					>
 						<span className="truncate font-medium">{name}</span>
 						<Badge
@@ -65,30 +195,106 @@ export const SubAgentRunRow = memo(function SubAgentRunRow({ run }: { run: Agent
 							{running && <Spinner className="mr-1 size-3" />}
 							{RUN_STATUS_LABELS[run.status]}
 						</Badge>
+						{run.status === 'interrupted' && run.childStillRunning && (
+							<Badge variant="outline" className="font-normal text-[10px]">
+								Still running in background
+							</Badge>
+						)}
+						{percent !== null && running && (
+							<span className="text-muted-foreground tabular-nums">{percent}%</span>
+						)}
+						{milestones.length > 0 && (
+							<Badge variant="outline" className="font-normal text-[10px] tabular-nums">
+								{milestones.length} {milestones.length === 1 ? 'milestone' : 'milestones'}
+							</Badge>
+						)}
 						{running && run.progress?.message && (
 							<span className="truncate text-muted-foreground">{run.progress.message}</span>
 						)}
 					</button>
 				</TaskTrigger>
-				{running && (
-					<Button type="button" variant="ghost" size="xs" disabled={stopping} onClick={stop}>
+				{running && onStop && (
+					<Button type="button" variant="ghost" size="xs" disabled={stopping} onClick={onStop}>
 						<SquareIcon className="mr-1 size-3" />
 						Stop
 					</Button>
 				)}
 			</div>
-			<TaskContent className="mt-1">
-				{run.error && (
-					<TaskItem className="break-words text-destructive text-xs">{run.error}</TaskItem>
-				)}
-				{answer && (
-					<TaskItem className="max-h-64 overflow-auto break-words text-xs">
-						<MessageResponse isAnimating={running}>{answer}</MessageResponse>
+			<TaskContent className="mt-1.5 space-y-1.5">
+				{inputSummary && (
+					<TaskItem className="truncate font-mono text-[11px] text-muted-foreground">
+						{inputSummary}
 					</TaskItem>
 				)}
+				{(progressLabel || percent !== null) && (
+					<TaskItem className="flex flex-col gap-1 text-xs">
+						{progressLabel && <span className="text-muted-foreground">{progressLabel}</span>}
+						{percent !== null && (
+							<div
+								role="progressbar"
+								aria-label={`${name} progress`}
+								aria-valuemin={0}
+								aria-valuemax={100}
+								aria-valuenow={percent}
+								className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+							>
+								<div
+									className="h-full rounded-full bg-primary transition-[width] duration-300"
+									style={{ width: `${percent}%` }}
+								/>
+							</div>
+						)}
+					</TaskItem>
+				)}
+				{milestones.length > 0 && (
+					<TaskItem className="flex flex-wrap items-center gap-1 text-xs" data-subagent-milestones>
+						{milestones.map((milestone) => (
+							<Badge
+								key={`${milestone.sequence}-${milestone.name}`}
+								variant="secondary"
+								className="gap-1 font-normal text-[11px]"
+							>
+								<CheckCircle2Icon className="size-3 text-emerald-700 dark:text-emerald-400" />
+								<span>{milestone.name}</span>
+							</Badge>
+						))}
+					</TaskItem>
+				)}
+				{streamPreview && streamPreview.toolCallCount > 0 && (
+					<TaskItem className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+						<WrenchIcon className="size-3" />
+						<span>
+							{streamPreview.toolCallCount}{' '}
+							{streamPreview.toolCallCount === 1 ? 'tool call' : 'tool calls'}
+						</span>
+					</TaskItem>
+				)}
+				<RunOutputBody
+					text={answer}
+					error={run.error}
+					toolName={name}
+					id={run.runId}
+					markdown
+					animating={running}
+				/>
 			</TaskContent>
 		</Task>
 	)
+})
+
+/** Status, live progress, milestones, text so far and outcome of a sub-agent run, with a Stop button while it runs. */
+export const SubAgentRunRow = memo(function SubAgentRunRow({ run }: { run: AgentToolRun }) {
+	const { agent } = useHareAgent()
+	const [stopping, setStopping] = useState(false)
+	const name = typeof run.display?.name === 'string' ? run.display.name : run.agentType
+	const stop = () => {
+		setStopping(true)
+		void agent.stub
+			.cancelTask(run.runId)
+			.catch(() => toast.error(`Could not stop ${name}`))
+			.finally(() => setStopping(false))
+	}
+	return <SubAgentRunRowView run={run} stopping={stopping} onStop={stop} />
 })
 
 /** Status, elapsed timer, cancel action, and late result/error of a background tool run (`#706`). */
@@ -140,12 +346,12 @@ export const BackgroundRunRow = memo(function BackgroundRunRow({
 				</div>
 			</TaskTrigger>
 			<TaskContent className="mt-1">
-				{run.error && (
-					<TaskItem className="break-words text-destructive text-xs">{run.error}</TaskItem>
-				)}
-				{run.status === 'completed' && run.summary && (
-					<TaskItem className="whitespace-pre-wrap break-words text-xs">{run.summary}</TaskItem>
-				)}
+				<RunOutputBody
+					text={run.status === 'completed' ? run.summary : undefined}
+					error={run.error}
+					toolName={run.toolName}
+					id={run.handleId}
+				/>
 				{run.status === 'timed_out' && !run.error && (
 					<TaskItem className="text-destructive text-xs">
 						Timed out after reaching its budget.

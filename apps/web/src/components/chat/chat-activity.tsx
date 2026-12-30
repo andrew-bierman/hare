@@ -1,13 +1,16 @@
 import type { AsyncToolRunInfo } from '@hare/definition'
 import { isReasoningUIPart, isToolUIPart, type UIMessage } from 'ai'
 import {
+	BotIcon,
 	CheckIcon,
 	ChevronsDownUpIcon,
 	ChevronsUpDownIcon,
 	CopyIcon,
+	FileCode2Icon,
 	WrenchIcon,
 } from 'lucide-react'
 import { memo, useCallback, useMemo, useState } from 'react'
+import { ArtifactPreview } from '@/components/artifact-preview'
 import {
 	ChainOfThought,
 	ChainOfThoughtContent,
@@ -37,6 +40,7 @@ import { VaultedToolOutputControl } from '@/components/tool-output-viewer'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
+import { getRichToolOutputPreview, summarizeActivitySubRuns } from '@/lib/chat-run-ux'
 import type { groupMessageParts } from '@/lib/chat-view'
 import { codeRun, toolBadgeState } from '@/lib/chat-view'
 import {
@@ -102,6 +106,12 @@ export const ChatToolPartCard = memo(function ChatToolPartCard({
 		[part.output, part.errorText],
 	)
 	const inputCopyText = useMemo(() => formatToolCopyText(part.input), [part.input])
+	const richOutput = useMemo(
+		() =>
+			code?.status === 'paused' ? null : getRichToolOutputPreview(part.output, part.errorText),
+		[code?.status, part.output, part.errorText],
+	)
+	const [showRichOutput, setShowRichOutput] = useState(false)
 
 	return (
 		<ToolCard
@@ -140,8 +150,26 @@ export const ChatToolPartCard = memo(function ChatToolPartCard({
 					<SubAgentRunRow key={run.runId} run={run} />
 				))}
 			<ToolContent>
-				{(inputCopyText || outputSummary?.copyText) && (
+				{(inputCopyText || outputSummary?.copyText || richOutput) && (
 					<div className="flex flex-wrap items-center justify-end gap-1">
+						{richOutput && (
+							<Button
+								type="button"
+								variant={showRichOutput ? 'secondary' : 'ghost'}
+								size="xs"
+								aria-pressed={showRichOutput}
+								onClick={() => setShowRichOutput((prev) => !prev)}
+							>
+								<FileCode2Icon className="size-3" />
+								<span>
+									{showRichOutput
+										? 'Default view'
+										: richOutput.kind === 'diff'
+											? 'Inspect diff'
+											: 'Rich preview'}
+								</span>
+							</Button>
+						)}
 						{inputCopyText && <CopyToolPayloadButton label="Copy input" text={inputCopyText} />}
 						{outputSummary?.copyText && (
 							<CopyToolPayloadButton
@@ -180,7 +208,16 @@ export const ChatToolPartCard = memo(function ChatToolPartCard({
 				)}
 				{code?.status !== 'paused' && (
 					<>
-						<ToolOutput output={part.output} errorText={part.errorText} />
+						{showRichOutput && richOutput ? (
+							<ArtifactPreview
+								content={richOutput.content}
+								toolName={title}
+								id={part.toolCallId}
+								className="max-h-96 overflow-hidden rounded-md border bg-muted/30"
+							/>
+						) : (
+							<ToolOutput output={part.output} errorText={part.errorText} />
+						)}
 						<VaultedToolOutputControl output={part.output} />
 					</>
 				)}
@@ -227,6 +264,10 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 			}),
 		[entries, hasRunningToolRun, streaming, totalParts],
 	)
+	const subRuns = useMemo(
+		() => summarizeActivitySubRuns(entries, getRunsForToolCall, getAsyncRunsForToolCall),
+		[entries, getAsyncRunsForToolCall, getRunsForToolCall],
+	)
 
 	return (
 		<ChainOfThought defaultOpen={summary.hasRunning || summary.approvalCount > 0}>
@@ -237,6 +278,17 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 						<span className="max-w-56 truncate font-normal text-muted-foreground text-xs">
 							({summary.toolPreview})
 						</span>
+					)}
+					{subRuns.subAgentCount > 0 && (
+						<Badge variant="outline" className="gap-1 font-normal text-[11px] tabular-nums">
+							<BotIcon className="size-3" />
+							{subRuns.subAgentCount} {subRuns.subAgentCount === 1 ? 'sub-agent' : 'sub-agents'}
+						</Badge>
+					)}
+					{subRuns.backgroundCount > 0 && (
+						<Badge variant="outline" className="font-normal text-[11px] tabular-nums">
+							{subRuns.backgroundCount} background
+						</Badge>
 					)}
 					{summary.runningCount > 0 && (
 						<Badge variant="secondary" className="gap-1 font-normal text-[11px]">
