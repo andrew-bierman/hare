@@ -16,7 +16,7 @@ import {
 	seedBillingOrg,
 	seedOrg,
 } from './helpers'
-import { SLOW_WORD, STUB_REPLY } from './stub'
+import { SLOW_WORD, STUB_REPLY, TOOL_CALL_PREFIX } from './stub'
 import type { HareChat as TestHareChat } from './worker'
 
 const KEK = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8='
@@ -191,6 +191,24 @@ describe('Gemini Live calls', () => {
 			timeout: 10_000,
 		})
 		expect(frames).toContainEqual({ type: 'transcript', role: 'user', text: 'never mind' })
+		ws.close()
+	})
+
+	it('runs a delegated task in the background, and says its result when it lands', async () => {
+		const { orgId, agentId, stub } = await seedVoiceAgent({
+			...voice(),
+			subAgents: { workers: [{ name: 'scout', description: 'Looks things up' }] },
+		})
+		await addKey(orgId)
+		const { ws, frames, seen } = await startCall(agentId)
+		await seen('status', { status: 'listening' })
+		const task = JSON.stringify({ worker: 'scout', tasks: [`answer ${SLOW_WORD}`] })
+		await stub.geminiSendForTest(0, utterance(`${TOOL_CALL_PREFIX}delegate:${task}`))
+
+		// One reply to what was said, while the task is still running, and one with its result.
+		await seen('transcript_end', { times: 2 })
+		const replies = frames.filter((f) => f.type === 'transcript_end').map((f) => String(f.text))
+		expect(replies[0]).toContain('running')
 		ws.close()
 	})
 
