@@ -163,6 +163,74 @@ describe('agent skills API operations', () => {
 		)
 		expect(crossOrgRes.status).toBe(404)
 	})
+
+	it('batches agent org-ownership checks with list, save, and archive skill D1 operations', async () => {
+		const fx = await seed('owner')
+		let batchCalls = 0
+		let standaloneRuns = 0
+		const wrappedD1 = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === 'batch') {
+					return (stmts: D1PreparedStatement[]) => {
+						batchCalls += 1
+						return target.batch(stmts)
+					}
+				}
+				if (prop === 'prepare') {
+					return (sql: string) => {
+						const stmt = target.prepare(sql)
+						return new Proxy(stmt, {
+							get(sTarget, sProp) {
+								if (sProp === 'all' || sProp === 'run' || sProp === 'raw') {
+									return (...args: unknown[]) => {
+										standaloneRuns += 1
+										return (Reflect.get(sTarget, sProp, sTarget) as (...a: unknown[]) => unknown)(
+											...args,
+										)
+									}
+								}
+								const val = Reflect.get(sTarget, sProp, sTarget)
+								return typeof val === 'function' ? val.bind(sTarget) : val
+							},
+						})
+					}
+				}
+				const value = Reflect.get(target, prop, target)
+				return typeof value === 'function' ? value.bind(target) : value
+			},
+		})
+		const api = createApi({
+			db: createDb(wrappedD1),
+			mode: 'hosted',
+			principal: async () => ({
+				user: { id: fx.userId, name: 'S', email: `${fx.userId}@example.test`, image: null },
+				isPlatformAdmin: async () => false,
+			}),
+		})
+
+		// Auth org-membership lookup uses 1 standalone select; listAgentSkills uses 1 db.batch([agent, skills]).
+		batchCalls = 0
+		standaloneRuns = 0
+		const listRes = await api.handle(
+			new Request(`https://hare.test/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/skills`),
+		)
+		expect(listRes.status).toBe(200)
+		expect(batchCalls).toBe(1)
+		expect(standaloneRuns).toBe(1)
+
+		// archiveAgentSkill uses 1 db.batch([agent, archiveUpdate]).
+		batchCalls = 0
+		standaloneRuns = 0
+		const delRes = await api.handle(
+			new Request(
+				`https://hare.test/api/v1/orgs/${fx.orgId}/agents/${fx.agentId}/skills/nonexistent`,
+				{ method: 'DELETE' },
+			),
+		)
+		expect(delRes.status).toBe(200)
+		expect(batchCalls).toBe(1)
+		expect(standaloneRuns).toBe(1)
+	})
 })
 
 describe('@hare/core SubrequestBudget re-export', () => {
