@@ -78,6 +78,7 @@ Each `hare-web` build embeds a build ID (`WORKERS_CI_COMMIT_SHA`, `GITHUB_SHA`, 
 | --- | --- |
 | `apps/web` | TanStack Start web app, Better Auth, OAuth provider, `/api/v1` |
 | `apps/agents` | Durable Object host (`HareChat`: Think and `agents/voice`) and cron triggers |
+| `apps/cli` | `hare` command-line client of `/mcp` ([docs/cli.md](cli.md)) |
 | `apps/apple` | Universal SwiftUI app for iOS, iPadOS and macOS, Watch and TV apps, plus `HareKit` |
 | `packages/core` | `@hare/core`: operations layer and Elysia `/api/v1` API |
 | `packages/data` | `@hare/data`: Drizzle schema, migrations and queries |

@@ -99,7 +99,7 @@ jobs:
                   apps/apple/*)
                     apple=true
                     ;;
-                  apps/web/*|apps/agents/*|packages/*|templates/*|scripts/*|package.json|bun.lock|bun.lockb|bunfig.toml|.nvmrc|tsconfig.json|tsconfig.*.json|turbo.json|vitest.config.*|wrangler.*|biome.json|biome.jsonc)
+                  apps/web/*|apps/agents/*|apps/cli/*|packages/*|templates/*|scripts/*|package.json|bun.lock|bun.lockb|bunfig.toml|.nvmrc|tsconfig.json|tsconfig.*.json|turbo.json|vitest.config.*|wrangler.*|biome.json|biome.jsonc)
                     web=true
                     ;;
                 esac

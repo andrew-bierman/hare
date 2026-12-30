@@ -1,0 +1,23 @@
+{
+	"name": "@hare/cli",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Hare from the terminal: run agents, follow workflows and call any operation",
+	"license": "AGPL-3.0-or-later",
+	"bin": {
+		"hare": "./src/main.ts"
+	},
+	"type": "module",
+	"scripts": {
+		"build": "bun build src/main.ts --target=node --outfile=dist/hare.js",
+		"start": "bun src/main.ts",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@modelcontextprotocol/client": "2.4.0"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:",
+		"vitest": "catalog:"
+	}
+}

@@ -39,6 +39,7 @@ Every setting shows the value that is actually used, and every turn shows what i
 - **Voice.** Talk to an agent in a live call on web or native.
 - **Sub-agents.** An agent can hand work to other agents in your org, in the background, with progress streamed back.
 - **Spend you can see.** Per-turn cost in the chat, daily caps per agent and per org, and an append-only ledger behind it.
+- **Command line.** Run agents and workflows from scripts with the [`hare` CLI](docs/cli.md).
 - **Teams.** Organizations with Owner, Manager and Member roles, and invite links.
 
 <p align="center">
