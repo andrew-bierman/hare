@@ -330,6 +330,124 @@ struct APIClientTests {
 		#expect(body["details"] == .string("spam link"))
 	}
 
+	@Test func a401UsesTheRotatedTokensAlreadyInTheStore() async throws {
+		let store = InMemoryTokenStore(TokenSet(accessToken: "old", refreshToken: "rt1", expiresAt: .distantFuture))
+		let transport = FakeTransport { request in
+			if request.url?.path == "/api/auth/oauth2/token" {
+				return (200, #"{"access_token":"from-network","refresh_token":"rt-network","expires_in":3600}"#)
+			}
+			if request.value(forHTTPHeaderField: "Authorization") == "Bearer old" {
+				// Another call already refreshed and saved while this one was in flight.
+				try? store.save(TokenSet(accessToken: "fresh", refreshToken: "rt2", expiresAt: .distantFuture))
+				return (401, #"{"error":"UNAUTHORIZED","message":"expired"}"#)
+			}
+			return (200, meBody)
+		}
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		#expect(try await client.orgs().count == 1)
+		let requests = await transport.requests
+		#expect(requests.filter { $0.url?.path == "/api/auth/oauth2/token" }.count == 0)
+		#expect(requests.count == 2)
+		#expect(requests[1].value(forHTTPHeaderField: "Authorization") == "Bearer fresh")
+	}
+
+	@Test func aRefusedRefreshKeepsTokensRotatedByAnotherProcess() async throws {
+		let store = InMemoryTokenStore(TokenSet(accessToken: "old", refreshToken: "rt1", expiresAt: .now))
+		let transport = FakeTransport { request in
+			if request.url?.path == "/api/auth/oauth2/token" {
+				// Another process rotated before the refusal was handled.
+				try? store.save(TokenSet(accessToken: "fresh", refreshToken: "rt2", expiresAt: .distantFuture))
+				return (400, #"{"error":"invalid_grant"}"#)
+			}
+			return (200, meBody)
+		}
+		let invalidated = ClientFlag()
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		await client.setSessionInvalidatedHandler { Task { await invalidated.set() } }
+		#expect(try await client.orgs().count == 1)
+		let requests = await transport.requests
+		#expect(requests.filter { $0.url?.path == "/api/auth/oauth2/token" }.count == 1)
+		#expect(requests.last?.value(forHTTPHeaderField: "Authorization") == "Bearer fresh")
+		#expect(try store.load()?.refreshToken == "rt2")
+		await Task.yield()
+		#expect(await !invalidated.value)
+	}
+
+	@Test func aRefusedRefreshRetriesOnceWithTheRotatedToken() async throws {
+		let store = InMemoryTokenStore(TokenSet(accessToken: "old", refreshToken: "rt1", expiresAt: .now))
+		let transport = FakeTransport { request in
+			guard request.url?.path == "/api/auth/oauth2/token" else { return (200, meBody) }
+			if form(request)["refresh_token"] == "rt1" {
+				try? store.save(TokenSet(accessToken: "mid", refreshToken: "rt2", expiresAt: .now))
+				return (400, #"{"error":"invalid_grant"}"#)
+			}
+			return (200, #"{"access_token":"new","refresh_token":"rt3","expires_in":3600}"#)
+		}
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		#expect(try await client.orgs().count == 1)
+		let requests = await transport.requests
+		let tokenRequests = requests.filter { $0.url?.path == "/api/auth/oauth2/token" }
+		#expect(tokenRequests.count == 2)
+		#expect(form(tokenRequests[1])["refresh_token"] == "rt2")
+		#expect(requests.last?.value(forHTTPHeaderField: "Authorization") == "Bearer new")
+		#expect(try store.load()?.refreshToken == "rt3")
+	}
+
+	@Test func aRefusedRetryWithTheRotatedTokenSignsOut() async throws {
+		let store = InMemoryTokenStore(TokenSet(accessToken: "old", refreshToken: "rt1", expiresAt: .now))
+		let transport = FakeTransport { request in
+			guard request.url?.path == "/api/auth/oauth2/token" else { return (200, meBody) }
+			if form(request)["refresh_token"] == "rt1" {
+				try? store.save(TokenSet(accessToken: "mid", refreshToken: "rt2", expiresAt: .now))
+			}
+			return (400, #"{"error":"invalid_grant"}"#)
+		}
+		let invalidated = ClientFlag()
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		await client.setSessionInvalidatedHandler { Task { await invalidated.set() } }
+		await #expect(throws: SignInError.notSignedIn) { try await client.orgs() }
+		let requests = await transport.requests
+		#expect(requests.filter { $0.url?.path == "/api/auth/oauth2/token" }.count == 2)
+		#expect(try store.load() == nil)
+		for _ in 0..<200 {
+			if await invalidated.value { break }
+			try await Task.sleep(for: .milliseconds(5))
+		}
+		#expect(await invalidated.value)
+	}
+
+	@Test func aFailedSaveKeepsTheRenewedTokensInMemory() async throws {
+		let store = FlakyTokenStore(TokenSet(accessToken: "old", refreshToken: "rt1", expiresAt: .now), saveFailures: 1)
+		let transport = FakeTransport { request in
+			request.url?.path == "/api/auth/oauth2/token"
+				? (200, #"{"access_token":"new","refresh_token":"rt2","expires_in":3600}"#)
+				: (200, meBody)
+		}
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		#expect(try await client.orgs().count == 1)
+		// The save failed, so the store still holds the old set.
+		#expect(try store.load()?.refreshToken == "rt1")
+		#expect(try await client.orgs().count == 1)
+		let requests = await transport.requests
+		#expect(requests.filter { $0.url?.path == "/api/auth/oauth2/token" }.count == 1)
+		#expect(requests.last?.value(forHTTPHeaderField: "Authorization") == "Bearer new")
+		#expect(try store.load()?.refreshToken == "rt2")
+	}
+
+	@Test func aFailedClearKeepsTheSessionSignedOut() async throws {
+		let store = FlakyTokenStore(TokenSet(accessToken: "old", refreshToken: "rt1", expiresAt: .now), clearFailures: 1)
+		let transport = FakeTransport { _ in (400, #"{"error":"invalid_grant"}"#) }
+		let client = APIClient(baseURL: base, store: store, transport: transport)
+		await #expect(throws: SignInError.notSignedIn) { try await client.orgs() }
+		// The clear failed, so the dead token is still in the store.
+		#expect(try store.load() != nil)
+		await #expect(throws: SignInError.notSignedIn) { try await client.orgs() }
+		#expect(!(await client.hasSession()))
+		let requests = await transport.requests
+		#expect(requests.filter { $0.url?.path == "/api/auth/oauth2/token" }.count == 1)
+		#expect(requests.count == 1)
+	}
+
 	@Test func signOutClearsTheStore() async throws {
 		let store = InMemoryTokenStore(TokenSet(accessToken: "at", refreshToken: "rt", expiresAt: .distantFuture))
 		let client = APIClient(baseURL: base, store: store, transport: FakeTransport { _ in (200, "{}") })
@@ -432,6 +550,48 @@ struct APIClientTests {
 		#expect(
 			AppleSignIn.mappedError(notInteractive) as? SignInError
 				== .tokenRequestFailed("Sign in with Apple requires user interaction."))
+	}
+}
+
+private enum FlakyStoreError: Error { case save, clear }
+
+/// An `InMemoryTokenStore` whose next saves/clears can be made to throw.
+private final class FlakyTokenStore: TokenStore, @unchecked Sendable {
+	private let lock = NSLock()
+	private var tokens: TokenSet?
+	private var saveFailuresRemaining: Int
+	private var clearFailuresRemaining: Int
+
+	init(_ tokens: TokenSet? = nil, saveFailures: Int = 0, clearFailures: Int = 0) {
+		self.tokens = tokens
+		saveFailuresRemaining = saveFailures
+		clearFailuresRemaining = clearFailures
+	}
+
+	func load() throws -> TokenSet? {
+		lock.lock()
+		defer { lock.unlock() }
+		return tokens
+	}
+
+	func save(_ tokens: TokenSet) throws {
+		lock.lock()
+		defer { lock.unlock() }
+		if saveFailuresRemaining > 0 {
+			saveFailuresRemaining -= 1
+			throw FlakyStoreError.save
+		}
+		self.tokens = tokens
+	}
+
+	func clear() throws {
+		lock.lock()
+		defer { lock.unlock() }
+		if clearFailuresRemaining > 0 {
+			clearFailuresRemaining -= 1
+			throw FlakyStoreError.clear
+		}
+		tokens = nil
 	}
 }
 

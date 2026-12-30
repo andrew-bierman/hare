@@ -66,6 +66,8 @@ public actor APIClient: HareClient {
 	let encoder = JSONEncoder()
 	let decoder = JSONDecoder()
 	private var refreshing: Task<TokenSet, any Error>?
+	private var unsavedTokens: TokenSet?
+	private var signedOut = false
 	private var inFlightMe: Task<Me, any Error>?
 	private var onSessionInvalidated: (@Sendable () -> Void)?
 	/// Connect tokens for reading threads over HTTP, by agent, reused until shortly before they expire.
@@ -88,7 +90,8 @@ public actor APIClient: HareClient {
 	}
 
 	public func hasSession() async -> Bool {
-		(try? store.load()) != nil
+		if signedOut { return false }
+		return (try? loadCurrentTokens()) != nil
 	}
 
 	public func signIn(using authenticate: WebAuthenticate) async throws {
@@ -97,7 +100,8 @@ public actor APIClient: HareClient {
 		let callback = try await authenticate(flow.authorizeURL(pkce: pkce, state: state), OAuthClient.callbackScheme)
 		let code = try flow.code(from: callback, expectedState: state)
 		let tokens = try await tokenRequest(flow.codeExchangeRequest(code: code, pkce: pkce))
-		try store.save(tokens)
+		signedOut = false
+		persist(tokens)
 	}
 
 	/// Native Sign in with Apple: hare-web verifies the identity token and starts a browser session,
@@ -145,7 +149,8 @@ public actor APIClient: HareClient {
 		}
 		let code = try flow.code(from: callback, expectedState: state)
 		let tokens = try await tokenRequest(flow.codeExchangeRequest(code: code, pkce: pkce))
-		try store.save(tokens)
+		signedOut = false
+		persist(tokens)
 	}
 
 	public func signOut() async {
@@ -154,6 +159,8 @@ public actor APIClient: HareClient {
 		inFlightMe?.cancel()
 		inFlightMe = nil
 		threadTokens = [:]
+		signedOut = true
+		unsavedTokens = nil
 		try? store.clear()
 	}
 
@@ -165,6 +172,8 @@ public actor APIClient: HareClient {
 		inFlightMe?.cancel()
 		inFlightMe = nil
 		threadTokens = [:]
+		signedOut = true
+		unsavedTokens = nil
 		try? store.clear()
 	}
 
@@ -239,19 +248,56 @@ public actor APIClient: HareClient {
 	}
 
 	private func validTokens() async throws -> TokenSet {
-		guard let tokens = try store.load() else {
-			onSessionInvalidated?()
+		if signedOut { throw SignInError.notSignedIn }
+		guard let tokens = try loadCurrentTokens() else {
+			invalidateSession()
 			throw SignInError.notSignedIn
 		}
 		return tokens.isStale() ? try await refresh(from: tokens) : tokens
 	}
 
+	/// The newest tokens: an unsaved rotation first (retrying its save), then the store.
+	private func loadCurrentTokens() throws -> TokenSet? {
+		if let unsaved = unsavedTokens {
+			do {
+				try store.save(unsaved)
+				unsavedTokens = nil
+			} catch {
+				// Keep the in-memory copy; the next use retries the save.
+			}
+			return unsaved
+		}
+		return try store.load()
+	}
+
+	private func persist(_ tokens: TokenSet) {
+		do {
+			try store.save(tokens)
+			unsavedTokens = nil
+		} catch {
+			unsavedTokens = tokens
+		}
+	}
+
+	private func invalidateSession() {
+		signedOut = true
+		unsavedTokens = nil
+		try? store.clear()
+		onSessionInvalidated?()
+	}
+
 	/// One refresh at a time; concurrent callers share it.
 	private func refresh(from tokens: TokenSet) async throws -> TokenSet {
 		if let refreshing { return try await refreshing.value }
-		guard let refreshToken = tokens.refreshToken else {
-			try? store.clear()
-			onSessionInvalidated?()
+		guard let stored = try loadCurrentTokens() else {
+			invalidateSession()
+			throw SignInError.notSignedIn
+		}
+		if stored.accessToken != tokens.accessToken && !stored.isStale() {
+			return stored
+		}
+		guard let refreshToken = stored.refreshToken else {
+			invalidateSession()
 			throw SignInError.notSignedIn
 		}
 		let task = Task { try await tokenRequest(flow.refreshRequest(refreshToken: refreshToken)) }
@@ -259,15 +305,25 @@ public actor APIClient: HareClient {
 		defer { refreshing = nil }
 		do {
 			let renewed = try await task.value
-			try store.save(renewed)
+			persist(renewed)
 			return renewed
 		} catch let error as SignInError {
-			// The refresh token was refused: the sign-in is over.
-			try? store.clear()
-			onSessionInvalidated?()
-			throw error == .notSignedIn ? error : SignInError.notSignedIn
+			// Another process may have rotated while this refresh was in flight.
+			guard let reloaded = try? loadCurrentTokens(),
+				let reloadedRefresh = reloaded.refreshToken, reloadedRefresh != refreshToken else {
+				invalidateSession()
+				throw error == .notSignedIn ? error : SignInError.notSignedIn
+			}
+			if !reloaded.isStale() { return reloaded }
+			do {
+				let renewed = try await tokenRequest(flow.refreshRequest(refreshToken: reloadedRefresh))
+				persist(renewed)
+				return renewed
+			} catch let retryError as SignInError {
+				invalidateSession()
+				throw retryError == .notSignedIn ? retryError : SignInError.notSignedIn
+			}
 		}
-	}
 
 	private func tokenRequest(_ request: URLRequest) async throws -> TokenSet {
 		let (data, response) = try await transport.send(request)

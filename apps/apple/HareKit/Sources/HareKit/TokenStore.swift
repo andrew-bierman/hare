@@ -50,6 +50,9 @@ public struct KeychainTokenStore: TokenStore {
 		var status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
 		if status == errSecItemNotFound {
 			status = SecItemAdd(query.merging(update) { $1 } as CFDictionary, nil)
+		} else if status != errSecSuccess {
+			SecItemDelete(query as CFDictionary)
+			status = SecItemAdd(query.merging(update) { $1 } as CFDictionary, nil)
 		}
 		guard status == errSecSuccess else { throw KeychainError(status: status) }
 	}
