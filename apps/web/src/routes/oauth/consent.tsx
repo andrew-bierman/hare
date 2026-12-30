@@ -1,9 +1,10 @@
 import { isMcpScope, MCP_SCOPE_CATALOG } from '@hare/core/schemas'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { ShieldAlertIcon, ShieldCheckIcon } from 'lucide-react'
+import { CheckIcon, CopyIcon, ShieldAlertIcon, ShieldCheckIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
 	Card,
@@ -23,7 +24,9 @@ import {
 } from '@/components/ui/select'
 import { apiClient, unwrap } from '@/lib/api-client'
 import { authClient } from '@/lib/auth-client'
+import { classifyMcpScopeRisk, type ScopeRiskLevel } from '@/lib/mcp-consent-ux'
 import { getSession } from '@/lib/session'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 export const Route = createFileRoute('/oauth/consent')({
 	validateSearch: (search: Record<string, unknown>) => ({
@@ -42,6 +45,21 @@ export const Route = createFileRoute('/oauth/consent')({
 	},
 	component: ConsentPage,
 })
+
+function scopeRiskBadgeProps(level: ScopeRiskLevel): {
+	variant: 'destructive' | 'secondary' | 'outline'
+	className: string
+} {
+	if (level === 'admin') return { variant: 'destructive', className: 'text-[10px]' }
+	if (level === 'write') {
+		return {
+			variant: 'outline',
+			className: 'border-amber-500/50 text-[10px] text-amber-700 dark:text-amber-300',
+		}
+	}
+	if (level === 'read') return { variant: 'secondary', className: 'text-[10px]' }
+	return { variant: 'outline', className: 'text-[10px]' }
+}
 
 function ConsentOrgSection({
 	needsOrgSelection,
@@ -84,24 +102,40 @@ function ConsentOrgSection({
 	)
 }
 
-function ConsentScopeList({ requestedScopes }: { requestedScopes: readonly string[] }) {
+/** Permission review list with semantic Read/Write/Admin risk badges, exported for SSR testing. */
+export function ConsentScopeList({ requestedScopes }: { requestedScopes: readonly string[] }) {
 	return (
-		<div className="space-y-2.5">
-			<p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-				Requested permissions
-			</p>
+		<div className="space-y-2.5" data-consent-scope-list>
+			<div className="flex items-center justify-between gap-2">
+				<p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+					Requested permissions
+				</p>
+				{requestedScopes.length > 0 && (
+					<Badge variant="outline" className="text-[10px] tabular-nums">
+						{requestedScopes.length} {requestedScopes.length === 1 ? 'scope' : 'scopes'}
+					</Badge>
+				)}
+			</div>
 			{requestedScopes.length === 0 ? (
 				<p className="text-sm text-muted-foreground">Basic account access</p>
 			) : (
 				<ul className="space-y-2">
 					{requestedScopes.map((scope) => {
 						const info = isMcpScope(scope) ? MCP_SCOPE_CATALOG[scope] : null
+						const risk = classifyMcpScopeRisk(scope)
+						const badge = scopeRiskBadgeProps(risk.level)
 						return (
 							<li key={scope} className="rounded-md border p-3 text-sm">
-								<div className="font-medium">{info ? info.label : scope}</div>
+								<div className="flex flex-wrap items-center justify-between gap-1.5">
+									<span className="font-medium">{info ? info.label : scope}</span>
+									<Badge variant={badge.variant} className={badge.className}>
+										{risk.badgeLabel}
+									</Badge>
+								</div>
 								{info ? (
-									<p className="mt-0.5 text-xs text-muted-foreground">{info.description}</p>
+									<p className="mt-1 text-xs text-muted-foreground">{info.description}</p>
 								) : null}
+								<p className="mt-1 font-mono text-[11px] text-muted-foreground">{scope}</p>
 							</li>
 						)
 					})}
@@ -193,6 +227,7 @@ function ConsentPage() {
 	const [submitting, setSubmitting] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const [selectedOrgId, setSelectedOrgId] = useState<string | undefined>(undefined)
+	const { copied, copy } = useCopyFeedback()
 
 	const {
 		requestedScopes,
@@ -238,6 +273,25 @@ function ConsentPage() {
 							? `This will grant access restricted to the "${activeOrg.name}" organization.`
 							: 'Review the permissions requested by this application.'}
 					</CardDescription>
+					{search.client_id && (
+						<div className="flex items-center gap-1 pt-1 text-xs text-muted-foreground">
+							<span>Client ID:</span>
+							<code className="max-w-52 truncate rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
+								{search.client_id}
+							</code>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-xs"
+								aria-label="Copy client ID"
+								onClick={() =>
+									void copy(search.client_id ?? '', { errorMessage: 'Could not copy client ID.' })
+								}
+							>
+								{copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+							</Button>
+						</div>
+					)}
 				</CardHeader>
 				<CardContent className="space-y-4">
 					<ConsentOrgSection
