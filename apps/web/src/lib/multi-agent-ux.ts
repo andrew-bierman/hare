@@ -10,6 +10,33 @@ import { isAwaitingApproval } from '@/lib/workflow-runs'
 /** The schema's limit on declared sub-agents. */
 export const MAX_SUB_AGENTS = 20
 
+/** The schema's limit on inline workers. */
+export const MAX_INLINE_WORKERS = 20
+
+/** The schema's limit on tools in one worker's allowlist. */
+export const MAX_WORKER_TOOLS = 10
+
+/** The schema's regex for an inline worker name. */
+export const INLINE_WORKER_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/
+
+/** Default allowlist when creating a new inline worker. */
+export const DEFAULT_INLINE_WORKER_TOOLS = ['workspace', 'toolSearch'] as const
+
+/** Tool names that inline worker overrides enable at runtime. */
+export const INLINE_WORKER_TOOL_OPTIONS = [
+	{ id: 'workspace', label: 'Workspace' },
+	{ id: 'toolSearch', label: 'Tool search' },
+	{ id: 'webSearch', label: 'Web search' },
+	{ id: 'webFetch', label: 'Web fetch' },
+	{ id: 'historySearch', label: 'History search' },
+	{ id: 'codeExecution', label: 'Code execution' },
+	{ id: 'browser', label: 'Browser' },
+] as const
+
+const KNOWN_INLINE_WORKER_TOOLS = new Set<string>(INLINE_WORKER_TOOL_OPTIONS.map((t) => t.id))
+
+export type InlineWorker = AgentDefinition['subAgents']['workers'][number]
+
 export interface DelegatedAgentInfo {
 	id: string
 	name: string
@@ -23,6 +50,14 @@ export interface DelegationFleetSummary {
 	max: number
 	pausedCount: number
 	missingCount: number
+	workerCount: number
+	maxWorkers: number
+}
+
+export interface SkippedSubAgent {
+	agentId: string
+	name: string
+	reason: 'paused' | 'unavailable'
 }
 
 export interface WorkflowRunProgress {
@@ -62,6 +97,7 @@ export function summarizeDelegationFleet(input: {
 	entries: readonly AgentDefinition['subAgents']['agents'][number][]
 	agentsById: ReadonlyMap<string, DelegatedAgentInfo>
 	agentsLoaded?: boolean
+	workerCount?: number
 }): DelegationFleetSummary {
 	const loaded = input.agentsLoaded ?? true
 	let pausedCount = 0
@@ -80,7 +116,98 @@ export function summarizeDelegationFleet(input: {
 		max: MAX_SUB_AGENTS,
 		pausedCount,
 		missingCount,
+		workerCount: input.workerCount ?? 0,
+		maxWorkers: MAX_INLINE_WORKERS,
 	}
+}
+
+/** Sub-agents that the runtime skips when building the delegate roster. */
+export function deriveSkippedSubAgents(options: {
+	entries: readonly AgentDefinition['subAgents']['agents'][number][]
+	currentAgentId?: string
+	agentsById: ReadonlyMap<string, DelegatedAgentInfo>
+	agentsLoaded?: boolean
+}): SkippedSubAgent[] {
+	if (options.agentsLoaded === false) return []
+	const skipped: SkippedSubAgent[] = []
+	for (const entry of options.entries) {
+		if (options.currentAgentId && entry.agentId === options.currentAgentId) continue
+		const target = options.agentsById.get(entry.agentId)
+		if (!target) {
+			skipped.push({ agentId: entry.agentId, name: entry.agentId, reason: 'unavailable' })
+		} else if (target.status !== 'active') {
+			skipped.push({ agentId: entry.agentId, name: target.name, reason: 'paused' })
+		}
+	}
+	return skipped
+}
+
+/** The instructions the runtime gives an inline worker when none are saved. */
+export function defaultWorkerInstructions(name: string): string {
+	return `You are worker "${name || 'worker'}". Complete the delegated task concisely and report the result.`
+}
+
+/** Picks the next unused slug: `worker`, `worker-2`, `worker-3`, ... */
+export function uniqueInlineWorkerName(existingNames: readonly string[]): string {
+	const taken = new Set(existingNames)
+	if (!taken.has('worker')) return 'worker'
+	let n = 2
+	while (taken.has(`worker-${n}`)) n += 1
+	return `worker-${n}`
+}
+
+/** Validates an inline worker name against the schema pattern and sibling uniqueness. */
+export function inlineWorkerNameProblem(options: {
+	name: string
+	index: number
+	workers: readonly { name: string }[]
+}): string | null {
+	const { name, index, workers } = options
+	if (!name) return 'Enter a worker name.'
+	if (!INLINE_WORKER_NAME_PATTERN.test(name)) {
+		return 'Start with a lowercase letter and use only lowercase letters, numbers, hyphens, or underscores (up to 32 characters).'
+	}
+	const duplicate = workers.some((worker, i) => i !== index && worker.name === name)
+	if (duplicate) return `Another worker is already named "${name}".`
+	return null
+}
+
+/** Builds a new inline worker entry with schema defaults. */
+export function createDefaultInlineWorker(
+	existingWorkers: readonly { name: string }[],
+): InlineWorker {
+	return {
+		name: uniqueInlineWorkerName(existingWorkers.map((w) => w.name)),
+		templateId: 'worker',
+		description: 'General worker',
+		toolsAllowlist: [...DEFAULT_INLINE_WORKER_TOOLS],
+		mode: 'wait',
+	}
+}
+
+/** Splits a saved allowlist into tools the runtime understands and unknown saved names to preserve. */
+export function splitWorkerTools(toolsAllowlist: readonly string[]): {
+	known: string[]
+	unknown: string[]
+} {
+	const known: string[] = []
+	const unknown: string[] = []
+	for (const tool of toolsAllowlist) {
+		if (KNOWN_INLINE_WORKER_TOOLS.has(tool)) known.push(tool)
+		else unknown.push(tool)
+	}
+	return { known, unknown }
+}
+
+/** One-line summary of the model a worker effectively uses. */
+export function summarizeInlineWorkerEffective(options: {
+	worker: Pick<InlineWorker, 'modelId'>
+	parentModelLabel: string
+	modelLabelForId: (id: string) => string
+}): string {
+	return options.worker.modelId
+		? options.modelLabelForId(options.worker.modelId)
+		: `${options.parentModelLabel} (same as this agent)`
 }
 
 /** Aggregates step states in a workflow run to render an accurate progress bar and breakdown badges. */

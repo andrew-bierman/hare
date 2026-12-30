@@ -13,7 +13,14 @@ export type OrderedSwitcherAgent<T extends SwitcherAgent = SwitcherAgent> = T & 
 }
 
 export type NavigationDestination =
-	'/' | '/agents' | '/members' | '/usage' | '/connected-apps' | '/account' | '/admin'
+	| '/'
+	| '/agents'
+	| '/members'
+	| '/provider-keys'
+	| '/usage'
+	| '/connected-apps'
+	| '/account'
+	| '/admin'
 
 export interface KeyboardShortcutEntry {
 	readonly keys: readonly string[]
@@ -63,7 +70,7 @@ export const KEYBOARD_SHORTCUT_GROUPS: readonly KeyboardShortcutGroup[] = [
 			{ keys: ['G', 'H'], label: 'Go to Home', description: 'Open the home overview dashboard' },
 			{ keys: ['G', 'A'], label: 'Go to Agents', description: 'View all workspace agents' },
 			{ keys: ['G', 'M'], label: 'Go to Members', description: 'Manage organization members' },
-			{ keys: ['G', 'U'], label: 'Go to Usage', description: 'Inspect spend and provider keys' },
+			{ keys: ['G', 'U'], label: 'Go to Usage', description: 'Inspect spend and the ledger' },
 			{
 				keys: ['G', 'C'],
 				label: 'Go to Connected apps',

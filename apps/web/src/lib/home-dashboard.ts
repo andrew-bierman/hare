@@ -1,6 +1,7 @@
 // Pure O(N) indexing, filtering, and sorting helpers for the Home dashboard and activity cards.
 import type { Activity, ActivityRun } from '@hare/definition'
 import type { AgentListItem } from '@/lib/activity'
+import { buildModelLabelMap, modelLabel } from '@/lib/model-labels'
 
 export interface HomeAgentInput {
 	readonly id: string
@@ -34,12 +35,7 @@ export function buildHomeAgentSummaries(input: {
 	topAgents?: readonly HomeTopAgentRef[]
 	liveRuns?: readonly HomeLiveRunRef[]
 }): AgentListItem[] {
-	const modelLabels = new Map<string, string>()
-	if (input.models) {
-		for (const model of input.models) {
-			modelLabels.set(model.id, model.label)
-		}
-	}
+	const modelLabels = buildModelLabelMap(input.models)
 
 	const topLastRunByAgent = new Map<string, number>()
 	if (input.topAgents) {
@@ -59,8 +55,6 @@ export function buildHomeAgentSummaries(input: {
 
 	const spendActivity = input.lastActivityByAgent
 	return input.agents.map((agent) => {
-		const modelLabel =
-			(agent.modelId ? modelLabels.get(agent.modelId) : undefined) ?? agent.modelId ?? 'No model'
 		const lastActivity = Math.max(
 			spendActivity?.[agent.id] ?? 0,
 			topLastRunByAgent.get(agent.id) ?? 0,
@@ -69,7 +63,7 @@ export function buildHomeAgentSummaries(input: {
 		return {
 			id: agent.id,
 			name: agent.name,
-			modelLabel,
+			modelLabel: modelLabel(modelLabels, agent.modelId),
 			lastActivityMs: lastActivity > 0 ? lastActivity : null,
 		}
 	})

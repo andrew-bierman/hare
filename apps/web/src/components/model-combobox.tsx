@@ -81,10 +81,7 @@ function ModelListStatusFooter({
 				<p>Could not list models for {withoutList.join(', ')}. Type the model ID instead.</p>
 			)}
 			{!hasActiveProviders && (
-				<p>
-					To use your own provider key or gateway, add one under Provider keys (BYOK) on the Usage
-					page.
-				</p>
+				<p>To use your own provider key or gateway, add one on the Provider keys page (BYOK).</p>
 			)}
 		</div>
 	)

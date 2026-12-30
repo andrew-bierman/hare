@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import { AgentSettingsForm } from '@/components/agent-settings'
+import { SettingsAttention } from '@/components/agent-settings/settings-attention'
 import { ImportAgentDialog, useExportAgent } from '@/components/agent-export-import'
 import { ConfirmDialog } from '@/components/confirm-button'
 import { StaleUpdateFallback } from '@/components/route-fallbacks'
@@ -247,6 +248,12 @@ function AgentSettingsPage() {
 							agentId={agentId}
 							canManage={data.canEdit}
 							onResumed={() => actionsRef.current?.focus()}
+						/>
+						<SettingsAttention
+							orgId={orgId}
+							agentId={agentId}
+							userId={session.user.id}
+							definition={data.definition}
 						/>
 						<AgentSettingsForm key={agentId} settings={data} userId={session.user.id} />
 					</>
