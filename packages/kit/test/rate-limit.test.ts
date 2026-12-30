@@ -161,6 +161,13 @@ describe('rate-limit', () => {
 					}),
 				),
 			).toBe('2001:db8::1')
+			expect(
+				extractClientIp(
+					makeRequest('/mcp', {
+						headers: { 'cf-connecting-ip': '[]' },
+					}),
+				),
+			).toBe('unknown')
 		})
 
 		it('always keys on IP first and appends user/resource keys when provided', () => {

@@ -14,6 +14,9 @@ const textDecoder = new TextDecoder()
 type Bytes = Uint8Array<ArrayBuffer>
 
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+={0,2}$/
+const VAPID_TOKEN_RE = /^vapid t=([^,]+), k=/
+const COLLAPSE_WHITESPACE_RE = /\s+/g
+const BINARY_CHUNK_SIZE = 0x4000
 const AES128GCM_HEADER_BYTES = 86
 const AES128GCM_TAG_BYTES = 16
 const PADDING_DELIMITER_BYTES = 1
@@ -26,7 +29,9 @@ const PREVIEW_MAX_CHARS = 140
 
 export function base64UrlEncode(bytes: Uint8Array): string {
 	let binary = ''
-	for (const byte of bytes) binary += String.fromCharCode(byte)
+	for (let i = 0; i < bytes.length; i += BINARY_CHUNK_SIZE) {
+		binary += String.fromCharCode(...bytes.subarray(i, i + BINARY_CHUNK_SIZE))
+	}
 	return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
@@ -40,7 +45,12 @@ export function base64UrlDecode(value: string): Bytes {
 	}
 	const padded =
 		stripped.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (stripped.length % 4)) % 4)
-	return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0)) as Bytes
+	const binary = atob(padded)
+	const out = new Uint8Array(binary.length)
+	for (let i = 0; i < binary.length; i++) {
+		out[i] = binary.charCodeAt(i)
+	}
+	return out
 }
 
 /** Validates a browser PushSubscription's `p256dh` (65-byte P-256 point) and `auth` (16-byte secret). */
@@ -182,7 +192,7 @@ export async function signVapidJwt(options: {
 		},
 		{ lifetime: ttl, now: nowSec * 1000 },
 	)
-	const match = /^vapid t=([^,]+), k=/.exec(authorization)
+	const match = VAPID_TOKEN_RE.exec(authorization)
 	if (!match?.[1]) throw new Error('Failed to build VAPID authorization header.')
 	return match[1]
 }
@@ -220,7 +230,11 @@ export async function encryptPushPayload(options: {
 	}
 	const salt = options.salt ? (new Uint8Array(options.salt) as Bytes) : undefined
 	if (salt && salt.byteLength !== 16) throw new Error('Salt must be 16 bytes.')
-	if (textEncoder.encode(options.payload).byteLength > MAX_PAYLOAD_BYTES) {
+	// UTF-8 emits at most 3 bytes per UTF-16 code unit, so short payloads skip the throwaway encode.
+	if (
+		options.payload.length * 3 > MAX_PAYLOAD_BYTES &&
+		textEncoder.encode(options.payload).byteLength > MAX_PAYLOAD_BYTES
+	) {
 		throw new Error('Encrypted Web Push payload exceeds 4096-byte RFC 8291 limit.')
 	}
 	const sender = options.ephemeralKeyPair
@@ -283,13 +297,19 @@ export function buildPushPayload(options: {
 	url?: string
 }): string {
 	const payload: Record<string, string> = { title: options.title }
-	const collapsed = options.previewText?.replace(/\s+/g, ' ').trim()
-	if (options.previewEnabled && collapsed) {
-		payload.body =
-			collapsed.length > PREVIEW_MAX_CHARS
-				? // Drops the first half of an emoji the cut would split in two.
-					`${collapsed.slice(0, PREVIEW_MAX_CHARS - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
-				: collapsed
+	if (options.previewEnabled && options.previewText) {
+		const collapsed = options.previewText.replace(COLLAPSE_WHITESPACE_RE, ' ').trim()
+		if (collapsed) {
+			if (collapsed.length > PREVIEW_MAX_CHARS) {
+				// Drops the first half of an emoji the cut would split in two.
+				let end = PREVIEW_MAX_CHARS - 1
+				const lastCode = collapsed.charCodeAt(end - 1)
+				if (lastCode >= 0xd800 && lastCode <= 0xdbff) end -= 1
+				payload.body = `${collapsed.slice(0, end)}…`
+			} else {
+				payload.body = collapsed
+			}
+		}
 	}
 	if (options.url) payload.url = options.url
 	return JSON.stringify(payload)

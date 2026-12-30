@@ -112,6 +112,7 @@ export const RATE_LIMIT_MESSAGE = 'Rate limit exceeded. Please try again later.'
 
 const MAX_IP_LENGTH = 64
 const MAX_RETRY_AFTER_SECONDS = 86_400
+const POSITIVE_INT_RE = /^\d+$/
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const CONNECT_TOKEN_PATH =
 	/^\/api\/v1\/(?:agents\/[^/]+|orgs\/[^/]+\/agents\/[^/]+)\/connect-token$/
@@ -123,7 +124,7 @@ const checkedKeysByRequest = new WeakMap<Request, Set<string>>()
 function parsePositiveInt(raw: string | undefined): number | null {
 	if (!raw) return null
 	const trimmed = raw.trim()
-	if (!/^\d+$/.test(trimmed)) return null
+	if (!POSITIVE_INT_RE.test(trimmed)) return null
 	const parsed = Number.parseInt(trimmed, 10)
 	if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > MAX_RETRY_AFTER_SECONDS) return null
 	return parsed
@@ -193,11 +194,15 @@ export function resolveEffectiveRateLimits(env: RateLimitEnv): {
 export function extractClientIp(request: Request): string {
 	const raw = request.headers.get('cf-connecting-ip')?.trim()
 	if (!raw) return 'unknown'
-	const normalized = raw
-		.replace(/^\[|\]$/g, '')
-		.toLowerCase()
-		.slice(0, MAX_IP_LENGTH)
-	return normalized || 'unknown'
+	let start = 0
+	let end = raw.length
+	if (raw.charCodeAt(0) === 91) start = 1
+	if (end > start && raw.charCodeAt(end - 1) === 93) end -= 1
+	const stripped = start === 0 && end === raw.length ? raw : raw.slice(start, end)
+	if (!stripped) return 'unknown'
+	return (
+		stripped.length > MAX_IP_LENGTH ? stripped.slice(0, MAX_IP_LENGTH) : stripped
+	).toLowerCase()
 }
 
 /** Maps an HTTP request to its rate-limit bucket, or `null` if the route is not rate-limited. */
@@ -210,28 +215,34 @@ export function classifyRateLimitBucket(request: Request): RateLimitBucket | nul
 		return null
 	}
 
-	if (pathname === '/mcp' || pathname.startsWith('/mcp/')) {
-		return 'mcp'
-	}
-
-	if (pathname.startsWith('/api/auth/oauth2/')) {
-		return 'oauth'
-	}
-
-	if (pathname.startsWith('/api/auth/')) {
-		if (method !== 'GET' && method !== 'HEAD') return 'auth'
-		for (const prefix of AUTH_GET_PREFIXES) {
-			if (pathname === prefix || pathname.startsWith(`${prefix}/`)) return 'auth'
+	if (pathname.startsWith('/api/')) {
+		if (pathname.startsWith('/api/auth/')) {
+			if (pathname.startsWith('/api/auth/oauth2/')) {
+				return 'oauth'
+			}
+			if (method !== 'GET' && method !== 'HEAD') return 'auth'
+			for (const prefix of AUTH_GET_PREFIXES) {
+				if (pathname === prefix || pathname.startsWith(`${prefix}/`)) return 'auth'
+			}
+			return null
+		}
+		if (pathname.startsWith('/api/v1/')) {
+			if (
+				method === 'POST' &&
+				pathname.endsWith('/connect-token') &&
+				CONNECT_TOKEN_PATH.test(pathname)
+			) {
+				return 'connect_token'
+			}
+			if (WRITE_METHODS.has(method)) {
+				return 'api_write'
+			}
 		}
 		return null
 	}
 
-	if (method === 'POST' && CONNECT_TOKEN_PATH.test(pathname)) {
-		return 'connect_token'
-	}
-
-	if (pathname.startsWith('/api/v1/') && WRITE_METHODS.has(method)) {
-		return 'api_write'
+	if (pathname === '/mcp' || pathname.startsWith('/mcp/')) {
+		return 'mcp'
 	}
 
 	if (pathname.startsWith('/hooks/agents/')) {
@@ -305,9 +316,9 @@ export async function enforceRateLimit(options: {
 	userId?: string | null
 	resourceId?: string | null
 }): Promise<Response | null> {
+	if (!isRateLimitEnabled(options.env)) return null
 	const bucket = options.bucket ?? classifyRateLimitBucket(options.request)
 	if (!bucket) return null
-	if (!isRateLimitEnabled(options.env)) return null
 
 	const spec = RATE_LIMIT_BUCKETS[bucket]
 	const binding = options.env[spec.binding]
@@ -319,15 +330,8 @@ export async function enforceRateLimit(options: {
 		checkedKeysByRequest.set(options.request, checked)
 	}
 
-	const keys = deriveRateLimitKeys({
-		bucket,
-		request: options.request,
-		userId: options.userId,
-		resourceId: options.resourceId,
-	})
-
-	for (const key of keys) {
-		if (checked.has(key)) continue
+	const checkKey = async (key: string): Promise<Response | null> => {
+		if (checked.has(key)) return null
 		const outcome = await binding.limit({ key })
 		checked.add(key)
 		if (!outcome.success) {
@@ -335,6 +339,22 @@ export async function enforceRateLimit(options: {
 				retryAfterSeconds: resolveRetryAfterSeconds({ env: options.env, bucket }),
 			})
 		}
+		return null
+	}
+
+	const ipBlocked = await checkKey(`ip:${bucket}:${extractClientIp(options.request)}`)
+	if (ipBlocked) return ipBlocked
+
+	const userId = options.userId?.trim()
+	if (userId) {
+		const userBlocked = await checkKey(`user:${bucket}:${userId}`)
+		if (userBlocked) return userBlocked
+	}
+
+	const resourceId = options.resourceId?.trim()
+	if (resourceId) {
+		const resourceBlocked = await checkKey(`resource:${bucket}:${resourceId}`)
+		if (resourceBlocked) return resourceBlocked
 	}
 
 	return null

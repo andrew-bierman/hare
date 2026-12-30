@@ -84,6 +84,23 @@ describe('streamTurnText', () => {
 		})
 		expect(await collect(text)).toEqual([])
 	})
+
+	it('preserves high-volume delta ordering, skips non-text events, and handles unicode-escaped types', async () => {
+		const expected: string[] = []
+		const text = streamTurnText(async (callback) => {
+			for (let i = 0; i < 150; i++) {
+				await callback.onEvent(chunk({ type: 'reasoning-delta', delta: `think-${i}` }))
+				const piece = `t${i} `
+				expected.push(piece)
+				await callback.onEvent(chunk({ type: 'text-delta', id: 't', delta: piece }))
+			}
+			// Unicode-escaped `"text-delta"` must still be parsed.
+			expected.push('escaped')
+			await callback.onEvent('{"type":"\\u0074ext-delta","delta":"escaped"}')
+			await callback.onDone()
+		})
+		expect(await collect(text)).toEqual(expected)
+	})
 })
 
 describe('speakable', () => {
@@ -149,5 +166,26 @@ describe('speakable', () => {
 	it('keeps the spoken-turn instructions free of markdown', () => {
 		expect(VOICE_TURN_INSTRUCTIONS).toContain('voice call')
 		expect(speakable(VOICE_TURN_INSTRUCTIONS)).toBe(VOICE_TURN_INSTRUCTIONS)
+	})
+
+	it('handles plain-text fast path, keycap emoji, setext headers, and ordered lists identically', () => {
+		expect(speakable('I checked your calendar and you have two meetings today.')).toBe(
+			'I checked your calendar and you have two meetings today.',
+		)
+		expect(speakable('  Multiple   spaces\tand\n\nparagraphs  ')).toBe(
+			'Multiple spaces and\nparagraphs',
+		)
+		expect(speakable('Step 1️⃣ done')).toBe('Step done')
+		expect(speakable('Title\n=====\nBody')).toBe('Title\nBody')
+		expect(speakable('1. First item\n2. Second item')).toBe('First item\nSecond item')
+	})
+
+	it('strips table pipes and line-edge commas/spaces in linear time without backtracking', () => {
+		expect(speakable(' , a , \n\t, b | | c , \n , d')).toBe('a\nb, , c\nd')
+		const manyTabs = '\t'.repeat(20_000)
+		expect(speakable(`| ${manyTabs}hello`)).toBe('hello')
+		expect(speakable(`a${manyTabs} | b`)).toBe('a, b')
+		expect(speakable(`a${manyTabs}b`)).toBe('a b')
+		expect(speakable(`${manyTabs}hello${manyTabs}`)).toBe('hello')
 	})
 })

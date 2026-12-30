@@ -341,4 +341,12 @@ describe('Web Push RFC 8291 (aes128gcm) & RFC 8292 (VAPID)', () => {
 		expect(defaultVapidSubject('mailto:ops@hare.example')).toBe('mailto:ops@hare.example')
 		expect(defaultVapidSubject('http://localhost:5173')).toBeUndefined()
 	})
+
+	it('round-trips multi-kilobyte base64url buffers cleanly', () => {
+		const bytes = new Uint8Array(4096)
+		for (let i = 0; i < bytes.length; i++) bytes[i] = i & 0xff
+		const encoded = base64UrlEncode(bytes)
+		expect(encoded).not.toMatch(/[+/=]/)
+		expect(base64UrlDecode(encoded)).toEqual(bytes)
+	})
 })
