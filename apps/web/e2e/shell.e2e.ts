@@ -245,7 +245,7 @@ test.describe('keyboard', () => {
 			await expect(palette.getByRole('option', { name: /Zephyr Navigator/ })).toBeVisible()
 			await page.keyboard.press('Enter')
 			await expect(page).toHaveURL(new RegExp(`/chat/${targetId}$`))
-			await expect(page.getByRole('heading', { name: 'Zephyr Navigator' })).toBeVisible()
+			await expect(page.getByRole('heading', { name: 'Zephyr Navigator', exact: true })).toBeVisible()
 
 			await page.locator('h1').click()
 			await page.keyboard.press('g')
