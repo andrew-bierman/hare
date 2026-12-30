@@ -450,18 +450,17 @@ test('the slash menu lists saved skills and fills the message box from the keybo
 	page,
 	member: _,
 }) => {
-	const agentId = await createAgent(page)
 	const skill = (slug: string, title: string) => ({
 		slug,
 		command: `/${slug}`,
 		title,
 		description: `${title} steps`,
 	})
-	await page.route(new RegExp(`/agents/${agentId}/skills`), (route) =>
+	// Routed before the chat opens, so it never needs a reload (which lands a phone on Configure).
+	await page.route(/\/agents\/agent_[^/]+\/skills/, (route) =>
 		route.fulfill({ json: { skills: [skill('brief', 'Brief'), skill('bugs', 'Bug triage')] } }),
 	)
-	await page.reload()
-	await expect(badge(page, 'Connected')).toBeVisible()
+	await openChat(page)
 
 	await messageBox(page).fill('/b')
 	const options = page.getByRole('listbox', { name: 'Saved skills' }).getByRole('option')
