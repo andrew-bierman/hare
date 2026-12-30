@@ -295,8 +295,22 @@ export async function scanOverflow(page: Page): Promise<OverflowScanResult> {
 							pRect.width > 0 &&
 							(rect.right > pRect.right + TOLERANCE || rect.left < pRect.left - TOLERANCE)
 						) {
-							// Ignore inline elements that wrap across lines or icons with negative optical margins
-							if (style.display !== 'inline' && !hasAccessibleTruncation(el)) {
+							// Allow intentional full-bleed negative horizontal margins (e.g. -mx-4 sticky bar / dialog footer)
+							// as long as the element stays within its grandparent and viewport.
+							const mLeft = Number.parseFloat(style.marginLeft) || 0
+							const mRight = Number.parseFloat(style.marginRight) || 0
+							const isIntentionalBleed =
+								(mLeft < -0.5 || mRight < -0.5) &&
+								rect.left >= -TOLERANCE &&
+								rect.right <= vpWidth + TOLERANCE
+							const isSpinner = el.getAttribute('data-slot') === 'spinner'
+							// Ignore inline elements that wrap across lines, rotating spinners, or intentional full-bleed bars
+							if (
+								style.display !== 'inline' &&
+								!isIntentionalBleed &&
+								!isSpinner &&
+								!hasAccessibleTruncation(el)
+							) {
 								push({
 									kind: 'spills-parent',
 									selector: describe(el),

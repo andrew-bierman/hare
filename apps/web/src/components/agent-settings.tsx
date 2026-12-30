@@ -425,7 +425,7 @@ const VersionFormBody = memo(function VersionFormBody({
 			onValueChange={(next) => onTabChange(next as SettingsTabId)}
 			className={cn('gap-6', CLEAR_SAVE_BAR)}
 		>
-			<TabsList className="w-full">
+			<TabsList className="h-auto w-full flex-wrap">
 				{SETTINGS_TABS.map(({ id, label }) => (
 					<TabsTrigger
 						key={id}

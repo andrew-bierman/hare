@@ -141,10 +141,18 @@ async function checkState(
 	if (SHOTS_DIR) {
 		mkdirSync(SHOTS_DIR, { recursive: true })
 		const filename = `${sanitizeName(pageName)}-${sanitizeName(stateName)}-${width}-${theme}.png`
-		await page.screenshot({
-			path: join(SHOTS_DIR, filename),
-			fullPage: options?.fullPage ?? true,
-		})
+		try {
+			await page.screenshot({
+				path: join(SHOTS_DIR, filename),
+				fullPage: options?.fullPage ?? true,
+			})
+		} catch {
+			// Fall back to viewport capture when accumulated local state exceeds Chromium's max PNG height
+			await page.screenshot({
+				path: join(SHOTS_DIR, filename),
+				fullPage: false,
+			})
+		}
 	}
 
 	if (!COLLECT_ONLY && result.issues.length > 0) {
@@ -334,6 +342,7 @@ function buildInjectedElicitations() {
 
 test.describe('overflow audit', () => {
 	test.setTimeout(240_000)
+	test.skip(({ isMobile }) => isMobile, 'overflow audit drives its own 320-1440 width matrix')
 
 	test.beforeAll(() => {
 		if (PARTS_FILE) {
@@ -377,8 +386,9 @@ test.describe('overflow audit', () => {
 		await expect(log.locator('.katex, math').first()).toBeVisible()
 		await expect(log.getByText('VeryLongNodeNameForOverflowTestingStart').first()).toBeVisible()
 
-		// Wait briefly for Shiki / KaTeX / Mermaid async hydration if present
-		await page.waitForTimeout(800)
+		// Wait for Shiki / KaTeX / Mermaid async hydration to settle via animation frames
+		await settle(page)
+		await settle(page)
 
 		await checkMatrix(page, 'chat', 'markdown', {
 			// Keep desktop+tablet+mobile full matrix across both themes
@@ -439,7 +449,7 @@ test.describe('overflow audit', () => {
 
 		// Intercept chat socket to inject worst-case message & elicitation frames
 		let liveWs: WebSocketRoute | undefined
-		await page.routeWebSocket(CHAT_SOCKET, async (ws) => {
+		await page.routeWebSocket(CHAT_SOCKET, (ws) => {
 			liveWs = ws
 			const server = ws.connectToServer()
 			server.onMessage((frame) => {
@@ -585,9 +595,16 @@ test.describe('overflow audit', () => {
 			await page.keyboard.press('Escape')
 		}
 
-		// Open mobile sidebar sheet and measure
+		// Open mobile sidebar sheet, wait for slide-in animation to settle, and measure
 		await page.setViewportSize({ width: 320, height: 740 })
 		await openSidebar(page, true)
+		await expect
+			.poll(() =>
+				page
+					.getByRole('dialog', { name: 'Sidebar' })
+					.evaluate((el) => Math.round(el.getBoundingClientRect().left)),
+			)
+			.toBeGreaterThanOrEqual(0)
 		await checkState(page, 'sidebar', 'mobile-open', 320, 'light')
 		await page.keyboard.press('Escape')
 	})

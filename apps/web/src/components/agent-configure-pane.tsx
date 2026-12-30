@@ -46,7 +46,7 @@ export function AgentConfigurePane({
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			{showHeader && (
-				<div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
+				<div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
 					<span className="font-medium text-sm">Configure</span>
 					<Button variant="outline" size="sm" asChild>
 						<Link to="/settings/$agentId" params={{ agentId }}>
