@@ -190,9 +190,9 @@ export function ChatContextMcpPanel({
 							<Input
 								value={searchQuery}
 								onChange={(e) => onSearchQueryChange(e.target.value)}
-								placeholder="Filter servers or tools…"
+								placeholder="Filter connected apps…"
 								className="h-8 pl-8 text-xs"
-								aria-label="Filter MCP apps and tools"
+								aria-label="Filter connected apps"
 							/>
 						</div>
 						{hasActiveFilter && (
@@ -214,7 +214,7 @@ export function ChatContextMcpPanel({
 					<div
 						className="flex flex-wrap items-center gap-1.5"
 						role="group"
-						aria-label="Filter MCP apps by status"
+						aria-label="Filter connected apps by status"
 					>
 						<Button
 							type="button"
@@ -251,7 +251,7 @@ export function ChatContextMcpPanel({
 
 			{filtered.matchedCount === 0 ? (
 				<div className="flex items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-4 text-xs text-muted-foreground">
-					<span>No MCP servers match your filter.</span>
+					<span>No connected apps match your filter.</span>
 					<Button
 						type="button"
 						variant="outline"
@@ -280,7 +280,7 @@ export function ChatContextMcpPanel({
 					{filtered.subAgents.map((sub) => (
 						<div key={sub.agentId} className="flex flex-col gap-2">
 							<p className="font-medium text-muted-foreground text-xs">
-								Sub-agent · {sub.agentName}
+								Helper · {sub.agentName}
 							</p>
 							<ItemGroup className="gap-2">
 								{sub.servers.map((status) => (

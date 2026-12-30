@@ -18,6 +18,7 @@ import { Task, TaskContent, TaskItem, TaskTrigger } from '@/components/ai-elemen
 import { ArtifactPreview } from '@/components/artifact-preview'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Spinner } from '@/components/ui/spinner'
 import {
 	extractSubAgentStreamPreview,
@@ -26,6 +27,7 @@ import {
 	sortedRunMilestones,
 } from '@/lib/chat-run-ux'
 import { useHareAgent } from '@/lib/hare-chat'
+import { plainError } from '@/lib/plain-error'
 import {
 	formatElapsedDuration,
 	getSecondTickerSnapshot,
@@ -69,13 +71,14 @@ function RunOutputBody({
 		[animating, text],
 	)
 	const [inspectRich, setInspectRich] = useState(false)
+	const errorSummary = error ? plainError(error) : null
 
 	return (
 		<>
-			{error && (
+			{error && errorSummary && (
 				<TaskItem className="flex flex-col gap-1.5 text-destructive text-xs">
 					<div className="flex items-start justify-between gap-2">
-						<span className="min-w-0 break-words">{error}</span>
+						<span className="min-w-0 break-words">{errorSummary}</span>
 						<Button
 							type="button"
 							variant="ghost"
@@ -91,6 +94,18 @@ function RunOutputBody({
 							<span>{copied === 'error' ? 'Copied' : 'Copy error'}</span>
 						</Button>
 					</div>
+					{error.trim() !== '' && error !== errorSummary && (
+						<Collapsible>
+							<CollapsibleTrigger asChild>
+								<Button size="xs" variant="link" className="h-auto px-0 text-xs">
+									Details
+								</Button>
+							</CollapsibleTrigger>
+							<CollapsibleContent>
+								<p className="mt-1 font-mono text-xs wrap-anywhere">{error}</p>
+							</CollapsibleContent>
+						</Collapsible>
+					)}
 				</TaskItem>
 			)}
 			{text && (
@@ -264,8 +279,7 @@ export const SubAgentRunRowView = memo(function SubAgentRunRowView({
 					<TaskItem className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
 						<WrenchIcon className="size-3" />
 						<span>
-							{streamPreview.toolCallCount}{' '}
-							{streamPreview.toolCallCount === 1 ? 'tool call' : 'tool calls'}
+							{streamPreview.toolCallCount} {streamPreview.toolCallCount === 1 ? 'step' : 'steps'}
 						</span>
 					</TaskItem>
 				)}

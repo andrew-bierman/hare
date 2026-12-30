@@ -109,7 +109,7 @@ describe('SubAgentRunRow, BackgroundRunRow, and PausedCodeRunView markup', () =>
 		expect(html).toContain('data-subagent-milestones')
 		expect(html).toContain('search-complete')
 		expect(html).toContain('draft-ready')
-		expect(html).toContain('1 tool call')
+		expect(html).toContain('1 step')
 		expect(html).toContain('Synthesizing benchmark notes')
 		expect(html).toContain('query: cloudflare agents')
 	})
