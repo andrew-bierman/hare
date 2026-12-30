@@ -41,7 +41,7 @@ describe('multi-agent delegation summary helpers', () => {
 		expect(formatCompactDurationMs(5_400_000)).toBe('1h 30m')
 	})
 
-	it('summarizes wait/background modes, milestones, paused targets, and missing targets', () => {
+	it('summarizes wait/background modes, paused targets, and missing targets', () => {
 		const agentsById = new Map<string, DelegatedAgentInfo>([
 			['a1', { id: 'a1', name: 'Researcher', status: 'active' }],
 			['a2', { id: 'a2', name: 'Writer', status: 'suspended' }],
@@ -49,11 +49,7 @@ describe('multi-agent delegation summary helpers', () => {
 		const summary = summarizeDelegationFleet({
 			entries: [
 				{ agentId: 'a1', mode: 'wait' },
-				{
-					agentId: 'a2',
-					mode: 'background',
-					milestones: { names: ['outline', 'draft'], mode: 'narrate' },
-				},
+				{ agentId: 'a2', mode: 'background' },
 				{ agentId: 'a3', mode: 'background' },
 			],
 			agentsById,
@@ -61,14 +57,11 @@ describe('multi-agent delegation summary helpers', () => {
 		})
 		expect(summary).toEqual({
 			total: 3,
-			max: 5,
+			max: 20,
 			waitCount: 1,
 			backgroundCount: 2,
-			withMilestonesCount: 1,
-			totalMilestones: 2,
 			pausedCount: 1,
 			missingCount: 1,
-			overMilestoneLimitCount: 0,
 		})
 	})
 })
@@ -120,24 +113,20 @@ describe('Wave 2 multi-agent and artifact UI SSR markup', () => {
 			createElement(SubAgentDelegationSummary, {
 				summary: {
 					total: 2,
-					max: 5,
+					max: 20,
 					waitCount: 1,
 					backgroundCount: 1,
-					withMilestonesCount: 1,
-					totalMilestones: 3,
 					pausedCount: 1,
 					missingCount: 0,
-					overMilestoneLimitCount: 0,
 				},
 				maxConcurrent: 4,
 				maxBudgetMs: 900_000,
 			}),
 		)
 		expect(html).toContain('data-sub-agent-delegation-summary')
-		expect(html).toContain('2 / 5 sub-agents')
+		expect(html).toContain('2 / 20 sub-agents')
 		expect(html).toContain('1 wait')
 		expect(html).toContain('1 background')
-		expect(html).toContain('3 milestones')
 		expect(html).toContain('1 paused')
 		expect(html).toContain('Max 4 concurrent')
 		expect(html).toContain('15m budget')

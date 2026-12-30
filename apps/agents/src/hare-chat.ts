@@ -331,6 +331,10 @@ function voiceRate(price: Record<string, number> | undefined, kind: 'stt' | 'tts
 /** The schedule callback reminders run; platform schedules use others and stay out of the model's reach. */
 const REMINDER_CALLBACK = 'runReminder'
 const VOICE_CHANNEL = 'voice'
+/** `metadata.source` of the message that carries a background task's result. */
+const TASK_MESSAGE_SOURCE = 'task'
+/** How long a finished sub-agent run (and its facet) is kept for the transcript. */
+const TASK_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 /** An isolated run that a schedule or webhook started. A channel is stored with its turn, so recovery keeps it. */
 const isApiChannel = (channel: string | undefined) =>
 	channel === API_CHANNEL || channel === API_EVENT_CHANNEL
@@ -436,6 +440,12 @@ const VoiceThink = withVoice(Think)
 
 /** Storage key of the context block versions the thread's prompt was last rendered from. */
 const RENDERED_BLOCKS_KEY = 'hare:rendered-context-blocks'
+
+/** The sub-agent or worker a run was started for. */
+function taskName(run: AgentToolRunInfo) {
+	const name = (run.display as { name?: unknown } | undefined)?.name
+	return typeof name === 'string' ? name : 'sub-agent'
+}
 
 export class HareChat extends VoiceThink<Env> {
 	// A provider's context-window rejection compacts the thread and retries the turn.
@@ -731,24 +741,59 @@ export class HareChat extends VoiceThink<Env> {
 		return super.formatAgentToolInput(input)
 	}
 
-	/** Clear completion and budget give-up notices injected into the parent thread by `detached.notify`. */
+	/** What the model and the task card read when a background run ends. */
 	protected override formatDetachedCompletion(
 		run: AgentToolRunInfo,
 		result: AgentToolLifecycleResult,
 	): string {
-		const name = run.display?.name ?? run.agentType
-		if (result.status === 'interrupted' && result.reason === 'budget-exceeded') {
-			return `Background sub-agent "${name}" (run ${run.runId}) gave up after reaching its time budget and was stopped.`
+		const task = `Background task "${taskName(run)}" (run ${run.runId})`
+		switch (result.status) {
+			case 'completed':
+				return result.summary
+					? `${task} finished:\n\n${result.summary}`
+					: `${task} finished successfully.`
+			case 'error':
+				return `${task} failed${result.error ? `: ${result.error}` : '.'}`
+			case 'aborted':
+				return `${task} was stopped.`
+			default:
+				return result.reason === 'budget-exceeded'
+					? `${task} gave up after reaching its time budget and was stopped.`
+					: `${task} was interrupted before it finished.`
 		}
-		if (result.status === 'completed') {
-			return result.summary
-				? `Background sub-agent "${name}" (run ${run.runId}) finished:\n\n${result.summary}`
-				: `Background sub-agent "${name}" (run ${run.runId}) finished successfully.`
+	}
+
+	/**
+	 * A background run ended: submits its result so the model can react. The message is tagged so clients
+	 * show a task card rather than something the member typed.
+	 */
+	async onTaskFinished(run: AgentToolRunInfo, result: AgentToolLifecycleResult) {
+		const metadata = {
+			source: TASK_MESSAGE_SOURCE,
+			runId: run.runId,
+			name: taskName(run),
+			status: result.status,
 		}
-		if (result.status === 'error') {
-			return `Background sub-agent "${name}" (run ${run.runId}) failed${result.error ? `: ${result.error}` : '.'}`
-		}
-		return super.formatDetachedCompletion(run, result)
+		await this.submitMessages(
+			[
+				{
+					id: crypto.randomUUID(),
+					role: 'user',
+					metadata,
+					parts: [{ type: 'text', text: this.formatDetachedCompletion(run, result) }],
+				},
+			],
+			{ idempotencyKey: `detached-finish:${run.runId}:${result.status}`, metadata },
+		)
+	}
+
+	/** Stops a sub-agent run this instance started. */
+	@callable()
+	async cancelTask(runId: string) {
+		const agentType = this.constructor.name
+		if (typeof runId !== 'string' || !this.hasAgentToolRun(agentType, runId))
+			throw new Error('No such task')
+		await this.cancelAgentTool(runId, 'Stopped')
 	}
 
 	/** Reads the active version from D1; parses the definition only when the version changed. */
@@ -1172,6 +1217,8 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** Default timezone for wall-clock schedules, following the active definition. */
 	override async getDefaultTimezone() {
+		// A new facet wakes before `startAgentToolRun` says whose it is, so it has no definition yet.
+		if (this.parentPath.length > 0 && !this.#readSubAgentIdentity()) return DEFAULTS.timezone
 		return (await this.#load()).def.timezone
 	}
 
@@ -3154,6 +3201,12 @@ export class HareChat extends VoiceThink<Env> {
 				}
 			}),
 		)
+		this.ctx.waitUntil(
+			this.clearAgentToolRuns({
+				olderThan: Date.now() - TASK_RETENTION_MS,
+				status: ['completed', 'error', 'aborted', 'interrupted'],
+			}).catch((error: unknown) => console.warn('Clearing old sub-agent runs failed', error)),
+		)
 		const failed = results.filter((r) => !r.ok)
 		if (failed.length === results.length)
 			throw new Error(failed.map((r) => `${r.name}: ${r.error}`).join('\n'))
@@ -3182,12 +3235,12 @@ export class HareChat extends VoiceThink<Env> {
 			used.add(name)
 			return name
 		}
+		const detached = subAgentDetachedConfig(def)
 		const single = (options: {
 			description: string
 			name: string
 			background: boolean
 			wrap: (task: string) => SubAgentInput
-			detached: ReturnType<typeof subAgentDetachedConfig>
 		}) =>
 			tool({
 				description: options.description,
@@ -3197,7 +3250,7 @@ export class HareChat extends VoiceThink<Env> {
 						def,
 						tasks: [{ input: options.wrap(input.task), name: options.name }],
 						batch: false,
-						detached: options.background ? options.detached : undefined,
+						detached: options.background ? detached : undefined,
 						toolCallId: execOptions.toolCallId,
 						signal: execOptions.abortSignal,
 					}),
@@ -3216,7 +3269,6 @@ export class HareChat extends VoiceThink<Env> {
 					.join(' '),
 				name: summary.name,
 				background,
-				detached: subAgentDetachedConfig(def, entry),
 				wrap: (task) => ({
 					__hareSubAgent: true,
 					task,
@@ -3253,13 +3305,10 @@ export class HareChat extends VoiceThink<Env> {
 				inlineWorker,
 			})
 			const background = worker.mode === 'background'
-			const detached = subAgentDetachedConfig(def, { mode: 'background' })
-
 			tools[unique(`ask_${slug}`)] = single({
 				description: `Delegate ${background ? 'a background task' : 'a task'} to inline worker ${worker.name}. ${worker.description}`,
 				name: worker.name,
 				background,
-				detached,
 				wrap,
 			})
 
@@ -3284,6 +3333,16 @@ export class HareChat extends VoiceThink<Env> {
 						toolCallId: execOptions.toolCallId,
 						signal: execOptions.abortSignal,
 					}),
+			})
+		}
+		if (Object.keys(tools).length > 0) {
+			tools[unique('stop_task')] = tool({
+				description: 'Stop a background task that is still running, by its runId.',
+				inputSchema: z.object({ runId: z.string().min(1) }),
+				execute: async ({ runId }) => {
+					await this.cancelTask(runId)
+					return { runId, status: 'stopped' }
+				},
 			})
 		}
 		return tools

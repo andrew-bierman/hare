@@ -29,6 +29,7 @@ import {
 	MessageResponse,
 } from '@/components/ai-elements/message'
 import { Source, Sources, SourcesContent, SourcesTrigger } from '@/components/ai-elements/sources'
+import { Task, TaskContent, TaskItem, TaskTrigger } from '@/components/ai-elements/task'
 import { MessageFileAttachments } from '@/components/chat-attachments'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -160,6 +161,45 @@ function ChatMessageBlock({
 	return <p className="text-muted-foreground text-xs">Not shown here: {part.type}</p>
 }
 
+/** The background task a message carries the result of, as `onTaskFinished` tags it. */
+function taskResult(message: UIMessage) {
+	const metadata = message.metadata as
+		{ source?: unknown; name?: unknown; status?: unknown } | undefined
+	if (metadata?.source !== 'task') return undefined
+	return { name: String(metadata.name), status: String(metadata.status) }
+}
+
+/** A finished background task: not something the member typed, so not a bubble of theirs. */
+export function TaskResultCard({
+	id,
+	task,
+	text,
+}: {
+	id: string
+	task: { name: string; status: string }
+	text: string
+}) {
+	const failed = task.status === 'error' || task.status === 'interrupted'
+	// The first paragraph is the line the model reads ("Background task ... finished:").
+	const body = text.split('\n\n').slice(1).join('\n\n')
+	const outcome =
+		task.status === 'completed' ? 'finished' : task.status === 'aborted' ? 'stopped' : 'failed'
+	return (
+		<Task
+			data-message-id={id}
+			defaultOpen={failed}
+			className="w-full rounded-lg border bg-muted/20 px-3 py-2"
+		>
+			<TaskTrigger title={`${task.name} ${outcome}`} />
+			<TaskContent className="mt-2">
+				<TaskItem className={failed ? 'break-words text-destructive' : 'break-words'}>
+					<MessageResponse>{body || text}</MessageResponse>
+				</TaskItem>
+			</TaskContent>
+		</Task>
+	)
+}
+
 /** A turn: text, the model's reasoning, its tool calls, and a line for any part the chat does not know. */
 export const ChatMessage = memo(function ChatMessage({
 	message,
@@ -222,6 +262,8 @@ export const ChatMessage = memo(function ChatMessage({
 		[message],
 	)
 	const displayBlocks = useMemo(() => groupMessageParts(message), [message])
+	const task = taskResult(message)
+	if (task) return <TaskResultCard task={task} text={text} id={message.id} />
 
 	return (
 		<Message from={message.role} data-message-id={message.id}>

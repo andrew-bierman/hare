@@ -1086,10 +1086,10 @@ export class HareChat extends ProductionHareChat {
 
 	/** Delivers a detached run finish event through the SDK notify hook, for idempotency and give-up tests. */
 	async triggerDetachedNotifyForTest(
-		run: Parameters<ProductionHareChat['_cfDetachedNotifyFinish']>[0],
-		result: Parameters<ProductionHareChat['_cfDetachedNotifyFinish']>[1],
+		run: Parameters<ProductionHareChat['onTaskFinished']>[0],
+		result: Parameters<ProductionHareChat['onTaskFinished']>[1],
 	) {
-		await this._cfDetachedNotifyFinish(run, result)
+		await this.onTaskFinished(run, result)
 	}
 
 	/** Configures VAPID keys and per-endpoint HTTP response statuses for push delivery tests. */

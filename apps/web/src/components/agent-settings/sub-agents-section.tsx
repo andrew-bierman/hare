@@ -33,7 +33,7 @@ import {
 import { problemMessage } from '@/lib/settings-groups'
 import { cn } from '@/lib/utils'
 import type { RenderAdvancedGroup, SettingsForm } from './settings-form'
-import { SubAgentDelegationSummary, SubAgentMilestonesFields } from './sub-agent-cards'
+import { SubAgentDelegationSummary } from './sub-agent-cards'
 
 export { SubAgentDelegationSummary }
 
@@ -130,7 +130,7 @@ const SUB_AGENT_MODES = [
 ] as const
 
 /**
- * Sub-agents settings: pick other org agents to delegate to (up to 5) and choose Wait or Background mode.
+ * Sub-agents settings: pick other org agents to delegate to (up to 20) and choose Wait or Background mode.
  */
 function SubAgentsSection({
 	currentAgentId,
@@ -143,7 +143,7 @@ function SubAgentsSection({
 	currentAgentId: string
 	disabled: boolean
 	value: AgentDefinition['subAgents']
-	/** Why the list of agents cannot be saved, e.g. too many milestone names. */
+	/** Why the list of agents cannot be saved. */
 	problem: string | null
 	footer: ReactNode
 	onChange: (next: AgentDefinition['subAgents']) => void
@@ -305,16 +305,6 @@ function SubAgentsSection({
 											<Trash2Icon />
 										</Button>
 									</ItemActions>
-									<SubAgentMilestonesFields
-										entry={entry}
-										name={displayName}
-										disabled={disabled}
-										onChange={(next) => {
-											const nextEntries = [...entries]
-											nextEntries[idx] = next
-											onChange({ ...value, agents: nextEntries })
-										}}
-									/>
 								</Item>
 							)
 						})}
