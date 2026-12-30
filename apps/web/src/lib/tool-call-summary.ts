@@ -29,8 +29,48 @@ const PRIORITY_INPUT_KEYS = [
 const SENSITIVE_KEY_PATTERN =
 	/(?:token|secret|password|passwd|api[-_]?key|auth|authorization|cookie|credential|private[-_]?key|bearer)/i
 
+const SAFE_PRIORITY_INPUT_KEYS = PRIORITY_INPUT_KEYS.filter(
+	(key) => !SENSITIVE_KEY_PATTERN.test(key),
+)
+
 const MAX_PREVIEW_CHARS = 72
 const MAX_TOOL_PREVIEW_NAMES = 3
+
+/** Counts UTF-8 byte length without allocating an encoded `Uint8Array`. */
+export function utf8ByteLength(text: string): number {
+	let bytes = 0
+	for (let i = 0; i < text.length; i++) {
+		const code = text.charCodeAt(i)
+		if (code < 0x80) {
+			bytes += 1
+		} else if (code < 0x800) {
+			bytes += 2
+		} else if (code >= 0xd800 && code <= 0xdbff) {
+			const next = text.charCodeAt(i + 1)
+			if (next >= 0xdc00 && next <= 0xdfff) {
+				bytes += 4
+				i += 1
+			} else {
+				// Lone surrogate encodes as U+FFFD (3 bytes) in TextEncoder.
+				bytes += 3
+			}
+		} else {
+			bytes += 3
+		}
+	}
+	return bytes
+}
+
+function countLines(text: string): number {
+	if (text.length === 0) return 0
+	let lines = 1
+	let pos = text.indexOf('\n')
+	while (pos !== -1) {
+		lines += 1
+		pos = text.indexOf('\n', pos + 1)
+	}
+	return lines
+}
 
 function collapseAndTruncate(text: string, maxChars = MAX_PREVIEW_CHARS): string {
 	const singleLine = text.replace(/\s+/g, ' ').trim()
@@ -75,8 +115,8 @@ export function summarizeToolInput(input: unknown): string | null {
 	const keys = Object.keys(record)
 	if (keys.length === 0) return null
 
-	for (const priorityKey of PRIORITY_INPUT_KEYS) {
-		if (!Object.hasOwn(record, priorityKey) || SENSITIVE_KEY_PATTERN.test(priorityKey)) continue
+	for (const priorityKey of SAFE_PRIORITY_INPUT_KEYS) {
+		if (!Object.hasOwn(record, priorityKey)) continue
 		const formatted = formatPrimitiveValue(record[priorityKey])
 		if (formatted) {
 			return `${priorityKey}: ${formatted}`
@@ -135,8 +175,8 @@ export function summarizeToolOutput(
 	if (output === null || output === undefined) return null
 
 	if (typeof output === 'string') {
-		const lineCount = output.length === 0 ? 0 : output.split('\n').length
-		const bytes = new TextEncoder().encode(output).byteLength
+		const lineCount = countLines(output)
+		const bytes = utf8ByteLength(output)
 		const label =
 			lineCount > 1
 				? `${lineCount} lines · ${formatCompactBytes(bytes)}`
@@ -149,7 +189,7 @@ export function summarizeToolOutput(
 	}
 
 	const serialized = safeJsonSerialize(output)
-	const bytes = serialized ? new TextEncoder().encode(serialized).byteLength : 0
+	const bytes = serialized ? utf8ByteLength(serialized) : 0
 
 	if (Array.isArray(output)) {
 		const countLabel = `${output.length} ${output.length === 1 ? 'item' : 'items'}`

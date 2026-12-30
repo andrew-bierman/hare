@@ -28,12 +28,13 @@ export function connectionStatus(options: {
 export const SUMMARY_ID_PREFIX = 'compaction_'
 
 /** The messages after the newest compaction summary: the window the agent keeps verbatim. */
-export function recentWindow(messages: readonly UIMessage[]) {
-	let lastSummary = -1
-	messages.forEach((m, i) => {
-		if (m.id.startsWith(SUMMARY_ID_PREFIX)) lastSummary = i
-	})
-	return messages.slice(lastSummary + 1)
+export function recentWindow(messages: readonly UIMessage[]): readonly UIMessage[] {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		if (messages[i]?.id.startsWith(SUMMARY_ID_PREFIX)) {
+			return messages.slice(i + 1)
+		}
+	}
+	return messages
 }
 
 /**
@@ -46,8 +47,14 @@ export function shownMessages(
 	older: readonly UIMessage[],
 ) {
 	if (older.length === 0) return messages
-	const live = new Set(recent.map((m) => m.id))
-	return [...older.filter((m) => !live.has(m.id)), ...recent]
+	const live = new Set<string>()
+	for (const m of recent) live.add(m.id)
+	const merged: UIMessage[] = []
+	for (const m of older) {
+		if (!live.has(m.id)) merged.push(m)
+	}
+	for (const m of recent) merged.push(m)
+	return merged
 }
 
 /**
@@ -61,12 +68,25 @@ export function awaitingOutput(last: UIMessage | undefined) {
 	return isToolUIPart(part) && (part.state === 'output-available' || part.state === 'output-error')
 }
 
+const TOOL_PART_PREFIX_RE = /^tool-/
+const MCP_TOOL_PREFIX_RE = /^tool_[A-Za-z0-9]+_/
+const TOOL_TITLE_CACHE_MAX = 256
+const toolTitleCache = new Map<string, string>()
+
 /** A tool's display name: no `tool-` part prefix, no `tool_<server id>_` MCP prefix, spaces for underscores. */
 export function toolTitle(name: string) {
-	return name
-		.replace(/^tool-/, '')
-		.replace(/^tool_[A-Za-z0-9]+_/, '')
+	const cached = toolTitleCache.get(name)
+	if (cached !== undefined) return cached
+	const formatted = name
+		.replace(TOOL_PART_PREFIX_RE, '')
+		.replace(MCP_TOOL_PREFIX_RE, '')
 		.replaceAll('_', ' ')
+	if (toolTitleCache.size >= TOOL_TITLE_CACHE_MAX) {
+		const oldest = toolTitleCache.keys().next().value
+		if (oldest !== undefined) toolTitleCache.delete(oldest)
+	}
+	toolTitleCache.set(name, formatted)
+	return formatted
 }
 
 /**
@@ -88,34 +108,56 @@ export function queuedIdsFromFrame(data: unknown): string[] | undefined {
 
 /** The text a copy action takes from a message. */
 export function messageText(message: UIMessage) {
-	return message.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n\n')
+	let first: string | null = null
+	let rest: string[] | null = null
+	for (const part of message.parts) {
+		if (part.type !== 'text') continue
+		if (first === null) {
+			first = part.text
+		} else if (rest === null) {
+			rest = [first, part.text]
+		} else {
+			rest.push(part.text)
+		}
+	}
+	if (rest !== null) return rest.join('\n\n')
+	return first ?? ''
 }
 
 /** What kind of failure a failed-turn error message describes. */
 export type ChatErrorKind =
 	'connection' | 'timeout' | 'rate-limit' | 'provider' | 'model-unavailable' | 'refusal' | 'unknown'
 
+const MODEL_NO_PRICE_RE = /has no catalog price and cannot run turns/i
+const CONNECTION_CLOSED_RE = /websocket closed|closed mid-(?:stream|reply)|connection closed/i
+const TIMEOUT_ERROR_RE = /cf-aig-request-timeout|\b408\b|\b504\b|timed?\s*out|gateway timeout/i
+const RATE_LIMIT_ERROR_RE = /\b429\b|rate.?limit|too many requests/i
+const PROVIDER_ERROR_RE =
+	/\b50[023]\b|bad gateway|service unavailable|ai gateway|upstream|provider.?error|model provider returned an error/i
+
 /** Classifies a failed-turn error message so visibility and copy agree on its bucket. */
 export function chatErrorKind(message: string | undefined): ChatErrorKind {
+	if (!message) return 'unknown'
 	if (refusalFromMessage(message)) return 'refusal'
-	if (!message?.trim()) return 'unknown'
+	if (!message.trim()) return 'unknown'
 	// First, because the model id in this message may contain anything the patterns below look for.
-	if (/has no catalog price and cannot run turns/i.test(message)) return 'model-unavailable'
-	if (/websocket closed|closed mid-(?:stream|reply)|connection closed/i.test(message)) {
-		return 'connection'
-	}
-	if (/cf-aig-request-timeout|\b408\b|\b504\b|timed?\s*out|gateway timeout/i.test(message)) {
-		return 'timeout'
-	}
-	if (/\b429\b|rate.?limit|too many requests/i.test(message)) return 'rate-limit'
-	if (
-		/\b50[023]\b|bad gateway|service unavailable|ai gateway|upstream|provider.?error|model provider returned an error/i.test(
-			message,
-		)
-	) {
-		return 'provider'
-	}
+	if (MODEL_NO_PRICE_RE.test(message)) return 'model-unavailable'
+	if (CONNECTION_CLOSED_RE.test(message)) return 'connection'
+	if (TIMEOUT_ERROR_RE.test(message)) return 'timeout'
+	if (RATE_LIMIT_ERROR_RE.test(message)) return 'rate-limit'
+	if (PROVIDER_ERROR_RE.test(message)) return 'provider'
 	return 'unknown'
+}
+
+function isChatTurnActive(input: ChatBusyInput): boolean {
+	return (
+		input.status === 'submitted' ||
+		input.status === 'streaming' ||
+		Boolean(input.isStreaming) ||
+		Boolean(input.isServerStreaming) ||
+		Boolean(input.isRecovering) ||
+		Boolean(input.isToolContinuation)
+	)
 }
 
 /** Inputs that decide whether the chat is still working on a turn. */
@@ -136,18 +178,11 @@ export interface ChatBusyInput {
  * while the socket is reconnecting, so Retry/Stop/cost/times don't flash during the gap.
  */
 export function chatBusy(input: ChatBusyInput): boolean {
-	const awaitingReconnect =
-		chatErrorKind(input.message) === 'connection' &&
-		input.connectionStatus !== undefined &&
-		input.connectionStatus !== 'connected'
+	if (isChatTurnActive(input)) return true
 	return (
-		input.status === 'submitted' ||
-		input.status === 'streaming' ||
-		Boolean(input.isStreaming) ||
-		Boolean(input.isServerStreaming) ||
-		Boolean(input.isRecovering) ||
-		Boolean(input.isToolContinuation) ||
-		awaitingReconnect
+		input.connectionStatus !== undefined &&
+		input.connectionStatus !== 'connected' &&
+		chatErrorKind(input.message) === 'connection'
 	)
 }
 
@@ -178,17 +213,12 @@ export interface ChatErrorVisibility {
  */
 export function chatErrorVisibility(input: ChatErrorInput): ChatErrorVisibility {
 	const kind = chatErrorKind(input.message)
-	const busy = chatBusy(input)
-	const active =
-		input.status === 'submitted' ||
-		input.status === 'streaming' ||
-		Boolean(input.isStreaming) ||
-		Boolean(input.isServerStreaming) ||
-		Boolean(input.isRecovering) ||
-		Boolean(input.isToolContinuation)
+	const active = isChatTurnActive(input)
 	const connection = kind === 'connection'
+	const awaitingReconnect = connection && input.connectionStatus !== 'connected'
+	const busy = active || awaitingReconnect
 	const replaced = Boolean(input.socketReplaced)
-	const hidden = connection && (input.connectionStatus !== 'connected' || active || replaced)
+	const hidden = connection && (awaitingReconnect || active || replaced)
 	return {
 		kind,
 		showError: input.message !== undefined && !busy && !hidden,
@@ -332,12 +362,17 @@ const CODE_MEDIA_TYPES = new Set([
 	'text/x-swift',
 ])
 
+const CODE_FILENAME_RE =
+	/\.(?:json|jsonl|ndjson|ts|tsx|js|jsx|mjs|py|go|rs|swift|java|c|cpp|h|sql|yaml|yml|toml|xml|sh|css|html)$/
+
 /** Classifies a `FileUIPart` for message rendering (image thumbnail, audio player, or file card). */
 export function attachmentDisplayKind(
 	mediaType: string | undefined,
 	filename?: string,
 ): AttachmentDisplayKind {
-	const type = (mediaType ?? '').split(';', 1)[0]?.trim().toLowerCase() ?? ''
+	const rawType = mediaType ?? ''
+	const semi = rawType.indexOf(';')
+	const type = (semi === -1 ? rawType : rawType.slice(0, semi)).trim().toLowerCase()
 	const lowerName = (filename ?? '').toLowerCase()
 	if (type.startsWith('image/')) return 'image'
 	if (type.startsWith('audio/')) return 'audio'
@@ -350,12 +385,7 @@ export function attachmentDisplayKind(
 	) {
 		return 'spreadsheet'
 	}
-	if (
-		CODE_MEDIA_TYPES.has(type) ||
-		/\.(json|jsonl|ndjson|ts|tsx|js|jsx|mjs|py|go|rs|swift|java|c|cpp|h|sql|yaml|yml|toml|xml|sh|css|html)$/.test(
-			lowerName,
-		)
-	) {
+	if (CODE_MEDIA_TYPES.has(type) || CODE_FILENAME_RE.test(lowerName)) {
 		return 'code'
 	}
 	if (type.startsWith('text/') || lowerName.endsWith('.md') || lowerName.endsWith('.txt')) {
