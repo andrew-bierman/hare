@@ -1,10 +1,6 @@
 'use client'
 
 import { useControllableState } from '@radix-ui/react-use-controllable-state'
-import { cjk } from '@streamdown/cjk'
-import { code } from '@streamdown/code'
-import { math } from '@streamdown/math'
-import { mermaid } from '@streamdown/mermaid'
 import { BrainIcon, ChevronDownIcon } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 import {
@@ -16,9 +12,12 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from 'react'
 import { Streamdown } from 'streamdown'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { useStreamdownPlugins } from '@/lib/streamdown-plugins'
+import { getSecondTickerSnapshot, subscribeSecondTicker } from '@/lib/tool-call-summary'
 import { cn } from '@/lib/utils'
 
 import { Shimmer } from './shimmer'
@@ -28,9 +27,11 @@ interface ReasoningContextValue {
 	isOpen: boolean
 	setIsOpen: (open: boolean) => void
 	duration: number | undefined
+	liveSeconds: number
 }
 
 const ReasoningContext = createContext<ReasoningContextValue | null>(null)
+const noopSubscribe = () => () => {}
 
 export const useReasoning = () => {
 	const context = useContext(ReasoningContext)
@@ -78,18 +79,28 @@ export const Reasoning = memo(
 
 		const hasEverStreamedRef = useRef(isStreaming)
 		const [hasAutoClosed, setHasAutoClosed] = useState(false)
+		const [startedAt, setStartedAt] = useState<number | null>(null)
 		const startTimeRef = useRef<number | null>(null)
+
+		const now = useSyncExternalStore(
+			isStreaming && startedAt !== null ? subscribeSecondTicker : noopSubscribe,
+			getSecondTickerSnapshot,
+			() => 0,
+		)
 
 		// Track when streaming starts and compute duration
 		useEffect(() => {
 			if (isStreaming) {
 				hasEverStreamedRef.current = true
 				if (startTimeRef.current === null) {
-					startTimeRef.current = Date.now()
+					const ts = Date.now()
+					startTimeRef.current = ts
+					setStartedAt(ts)
 				}
 			} else if (startTimeRef.current !== null) {
 				setDuration(Math.ceil((Date.now() - startTimeRef.current) / MS_IN_S))
 				startTimeRef.current = null
+				setStartedAt(null)
 			}
 		}, [isStreaming, setDuration])
 
@@ -119,9 +130,14 @@ export const Reasoning = memo(
 			[setIsOpen],
 		)
 
+		const liveSeconds =
+			isStreaming && startedAt !== null && now > startedAt
+				? Math.floor((now - startedAt) / MS_IN_S)
+				: 0
+
 		const contextValue = useMemo(
-			() => ({ duration, isOpen, isStreaming, setIsOpen }),
-			[duration, isOpen, isStreaming, setIsOpen],
+			() => ({ duration, isOpen, isStreaming, liveSeconds, setIsOpen }),
+			[duration, isOpen, isStreaming, liveSeconds, setIsOpen],
 		)
 
 		return (
@@ -145,12 +161,16 @@ export type ReasoningTriggerProps = ComponentProps<typeof CollapsibleTrigger> & 
 
 const defaultGetThinkingMessage = (isStreaming: boolean, duration?: number) => {
 	if (isStreaming || duration === 0) {
-		return <Shimmer duration={1}>Thinking...</Shimmer>
+		return (
+			<Shimmer duration={1}>
+				{isStreaming && duration && duration > 0 ? `Thinking… ${duration}s` : 'Thinking...'}
+			</Shimmer>
+		)
 	}
 	if (duration === undefined) {
 		return <p>Thought for a few seconds</p>
 	}
-	return <p>Thought for {duration} seconds</p>
+	return <p>{duration === 1 ? 'Thought for 1 second' : `Thought for ${duration} seconds`}</p>
 }
 
 export const ReasoningTrigger = memo(
@@ -160,7 +180,8 @@ export const ReasoningTrigger = memo(
 		getThinkingMessage = defaultGetThinkingMessage,
 		...props
 	}: ReasoningTriggerProps) => {
-		const { isStreaming, isOpen, duration } = useReasoning()
+		const { isStreaming, isOpen, duration, liveSeconds } = useReasoning()
+		const effectiveDuration = isStreaming ? (liveSeconds > 0 ? liveSeconds : undefined) : duration
 
 		return (
 			<CollapsibleTrigger
@@ -173,7 +194,7 @@ export const ReasoningTrigger = memo(
 				{children ?? (
 					<>
 						<BrainIcon className="size-4" />
-						{getThinkingMessage(isStreaming, duration)}
+						{getThinkingMessage(isStreaming, effectiveDuration)}
 						<ChevronDownIcon
 							className={cn('size-4 transition-transform', isOpen ? 'rotate-180' : 'rotate-0')}
 						/>
@@ -188,20 +209,24 @@ export type ReasoningContentProps = ComponentProps<typeof CollapsibleContent> & 
 	children: string
 }
 
-const streamdownPlugins = { cjk, code, math, mermaid }
+export const ReasoningContent = memo(({ className, children, ...props }: ReasoningContentProps) => {
+	const { isOpen } = useReasoning()
+	// Lazy-load Streamdown plugins (Shiki, KaTeX, Mermaid, CJK) only when expanded and needed.
+	const lazyPlugins = useStreamdownPlugins(isOpen ? children : undefined)
 
-export const ReasoningContent = memo(({ className, children, ...props }: ReasoningContentProps) => (
-	<CollapsibleContent
-		className={cn(
-			'mt-4 text-sm',
-			'data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-muted-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in',
-			className,
-		)}
-		{...props}
-	>
-		<Streamdown plugins={streamdownPlugins}>{children}</Streamdown>
-	</CollapsibleContent>
-))
+	return (
+		<CollapsibleContent
+			className={cn(
+				'mt-4 text-sm',
+				'data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-muted-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in',
+				className,
+			)}
+			{...props}
+		>
+			<Streamdown plugins={lazyPlugins}>{children}</Streamdown>
+		</CollapsibleContent>
+	)
+})
 
 Reasoning.displayName = 'Reasoning'
 ReasoningTrigger.displayName = 'ReasoningTrigger'
