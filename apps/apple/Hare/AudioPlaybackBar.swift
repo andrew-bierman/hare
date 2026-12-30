@@ -78,13 +78,15 @@ struct ReadAloudBar: View {
 	}
 }
 
-/// Native audio player bar for `audio/*` file parts with live progress tracking and replay support.
+/// Native Liquid Glass audio player for `audio/*` file parts with interactive scrubbing,
+/// `1x`–`2x` playback speed control, VoiceOver ±15s skip, and replay support.
 struct AudioFilePlayerView: View, Equatable {
 	let url: URL
 	let title: String?
 	@State private var player: AVPlayer?
 	@State private var isPlaying = false
-	@State private var toggleFeedbackCount = 0
+	@State private var speed: HareAudioPlaybackSpeed = .x1
+	@State private var pendingSeekTime: TimeInterval?
 
 	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
 		lhs.url == rhs.url && lhs.title == rhs.title
@@ -93,51 +95,31 @@ struct AudioFilePlayerView: View, Equatable {
 	var body: some View {
 		TimelineView(.animation(minimumInterval: 0.25, paused: !isPlaying)) { _ in
 			let timing = playbackTiming()
-			VStack(alignment: .leading, spacing: HareSpacing.xs) {
-				HStack(spacing: HareSpacing.sm) {
-					Button {
-						togglePlay()
-					} label: {
-						Image(systemName: isPlaying && !timing.reachedEnd ? "pause.circle.fill" : "play.circle.fill")
-							.font(HareTypography.title3)
-							.foregroundStyle(HareColors.accent)
-					}
-					.buttonStyle(.plain)
-					.accessibilityLabel(isPlaying && !timing.reachedEnd ? "Pause audio" : "Play audio")
-					.accessibilityHint(isPlaying && !timing.reachedEnd ? "Pauses audio playback" : "Plays the audio attachment")
-
-					VStack(alignment: .leading, spacing: HareSpacing.xxs) {
-						Text(title ?? "Audio")
-							.font(HareTypography.caption.weight(.medium))
-							.lineLimit(1)
-						Text(timing.statusLabel)
-							.font(HareTypography.caption2.monospacedDigit())
-							.foregroundStyle(.secondary)
-					}
-
-					Spacer(minLength: HareSpacing.sm)
-				}
-
-				if let fraction = timing.fraction {
-					ProgressView(value: fraction)
-						.tint(HareColors.accent)
-						.accessibilityHidden(true)
-				}
-			}
+			HareAIAudioPlayer(
+				title: HareAudioPlaybackMath.normalizedTitle(title) ?? "Audio",
+				isPlaying: isPlaying && !timing.reachedEnd,
+				elapsed: timing.elapsed,
+				duration: timing.duration,
+				speed: speed,
+				onPlayPause: togglePlay,
+				onSeek: { target in
+					seek(to: target, duration: timing.duration)
+				},
+				onSpeedChange: updateSpeed
+			)
+			.equatable()
 			.onChange(of: timing.reachedEnd) { _, ended in
 				if ended, isPlaying {
 					isPlaying = false
 				}
 			}
 		}
-		.padding(.horizontal, HareSpacing.sm)
-		.padding(.vertical, HareSpacing.xs)
-		.hareSurface(.regular, cornerRadius: HareRadius.md)
-		.overlay(
-			RoundedRectangle(cornerRadius: HareRadius.md, style: .continuous)
-				.strokeBorder(HareColors.separator.opacity(0.35))
-		)
-		.hareSensoryFeedback(.selection, trigger: toggleFeedbackCount)
+		.onChange(of: url) { _, _ in
+			player?.pause()
+			player = nil
+			isPlaying = false
+			pendingSeekTime = nil
+		}
 		.onDisappear {
 			player?.pause()
 			isPlaying = false
@@ -145,37 +127,23 @@ struct AudioFilePlayerView: View, Equatable {
 	}
 
 	private struct PlaybackTiming {
-		let fraction: Double?
-		let statusLabel: String
+		let elapsed: TimeInterval
+		let duration: TimeInterval
 		let reachedEnd: Bool
 	}
 
 	private func playbackTiming() -> PlaybackTiming {
 		guard let player else {
-			return PlaybackTiming(fraction: nil, statusLabel: "Tap to play", reachedEnd: false)
+			return PlaybackTiming(elapsed: pendingSeekTime ?? 0, duration: 0, reachedEnd: false)
 		}
-		let rawCurrent = player.currentTime().seconds
-		let rawDuration = player.currentItem?.duration.seconds ?? .nan
-		let current = rawCurrent.isFinite && rawCurrent >= 0 ? rawCurrent : 0
-		let duration = rawDuration.isFinite && rawDuration > 0 ? rawDuration : nil
-		let reachedEnd = duration.map { current >= $0 - 0.15 && player.timeControlStatus == .paused } ?? false
-		if let duration {
-			let fraction = min(max(current / duration, 0), 1)
-			let label = "\(Self.formatClock(current)) / \(Self.formatClock(duration))"
-			return PlaybackTiming(fraction: fraction, statusLabel: label, reachedEnd: reachedEnd)
-		}
-		return PlaybackTiming(
-			fraction: nil,
-			statusLabel: isPlaying ? "Playing · \(Self.formatClock(current))" : "Tap to play",
-			reachedEnd: false
+		let current = pendingSeekTime ?? HareAudioPlaybackMath.sanitized(player.currentTime().seconds)
+		let duration = HareAudioPlaybackMath.sanitized(player.currentItem?.duration.seconds ?? .nan)
+		let reachedEnd = HareAudioPlaybackMath.reachedEnd(
+			elapsed: current,
+			duration: duration,
+			isPaused: player.timeControlStatus == .paused
 		)
-	}
-
-	private static func formatClock(_ seconds: Double) -> String {
-		let total = max(0, Int(seconds.rounded(.down)))
-		let minutes = total / 60
-		let remainder = total % 60
-		return remainder < 10 ? "\(minutes):0\(remainder)" : "\(minutes):\(remainder)"
+		return PlaybackTiming(elapsed: current, duration: duration, reachedEnd: reachedEnd)
 	}
 
 	private func togglePlay() {
@@ -183,18 +151,41 @@ struct AudioFilePlayerView: View, Equatable {
 			player = AVPlayer(url: url)
 		}
 		guard let player else { return }
-		toggleFeedbackCount += 1
+		pendingSeekTime = nil
 		if isPlaying {
 			player.pause()
 			isPlaying = false
 		} else {
-			let duration = player.currentItem?.duration.seconds ?? .nan
-			let current = player.currentTime().seconds
-			if duration.isFinite, duration > 0, current.isFinite, current >= duration - 0.15 {
+			let duration = HareAudioPlaybackMath.sanitized(player.currentItem?.duration.seconds ?? .nan)
+			let current = HareAudioPlaybackMath.sanitized(player.currentTime().seconds)
+			if HareAudioPlaybackMath.reachedEnd(elapsed: current, duration: duration, isPaused: true) {
 				player.seek(to: .zero)
 			}
+			player.defaultRate = Float(speed.rate)
 			player.play()
 			isPlaying = true
+		}
+	}
+
+	private func seek(to target: TimeInterval, duration: TimeInterval) {
+		if player == nil {
+			player = AVPlayer(url: url)
+		}
+		guard let player else { return }
+		let clamped = HareAudioPlaybackMath.clampedSeekTarget(target, duration: duration)
+		pendingSeekTime = isPlaying ? nil : clamped
+		player.seek(
+			to: CMTime(seconds: clamped, preferredTimescale: 600),
+			toleranceBefore: .zero,
+			toleranceAfter: .zero
+		)
+	}
+
+	private func updateSpeed(_ newSpeed: HareAudioPlaybackSpeed) {
+		speed = newSpeed
+		player?.defaultRate = Float(newSpeed.rate)
+		if isPlaying {
+			player?.rate = Float(newSpeed.rate)
 		}
 	}
 }
