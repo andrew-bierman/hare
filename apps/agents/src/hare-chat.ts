@@ -2298,7 +2298,10 @@ export class HareChat extends VoiceThink<Env> {
 		}).catch((error: unknown) => {
 			this.#summaryFailedTurn = this.activeTurn?.requestId
 			// A summary that ran out of time gets a smaller round next; any other failure says nothing of speed.
-			if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+			if (
+				error instanceof Error &&
+				(error.name === 'TimeoutError' || error.name === 'AbortError')
+			) {
 				this.#summaryTokensPerSecond = summarySpeedAfter({
 					...(this.#summaryTokensPerSecond !== undefined && {
 						previous: this.#summaryTokensPerSecond,
