@@ -23,37 +23,56 @@ public struct TranscriptEntry: Identifiable, Hashable, Sendable {
 	static let codeLines = 12
 
 	public static func entries(for messages: [UIMessage]) -> [TranscriptEntry] {
-		messages.flatMap { message in
-			blocks(of: message).enumerated().map { index, block in
-				TranscriptEntry(
-					id: "\(message.id)-\(index)", role: message.role, kind: block.kind, text: block.text,
-					startsMessage: index == 0)
-			}
+		var result: [TranscriptEntry] = []
+		result.reserveCapacity(messages.count * 2)
+		for message in messages {
+			appendEntries(for: message, into: &result)
 		}
+		return result
 	}
 
-	private typealias Block = (kind: Kind, text: String)
+	private static func appendEntries(for message: UIMessage, into result: inout [TranscriptEntry]) {
+		var index = 0
+		func emit(_ kind: Kind, _ text: String) {
+			result.append(
+				TranscriptEntry(
+					id: "\(message.id)-\(index)",
+					role: message.role,
+					kind: kind,
+					text: text,
+					startsMessage: index == 0
+				)
+			)
+			index += 1
+		}
 
-	private static func blocks(of message: UIMessage) -> [Block] {
-		let summary: [Block] = message.id.hasPrefix(ChatSession.summaryPrefix)
-			? [(.activity(systemImage: "text.append"), "Earlier conversation, summarized")] : []
-		return summary + message.uiParts.flatMap(blocks(of:))
-	}
-
-	private static func blocks(of part: UIPart) -> [Block] {
-		func activity(_ systemImage: String, _ text: String) -> [Block] { [(.activity(systemImage: systemImage), text)] }
-		switch part {
-		case .text(let text, _): return split(text)
-		case .stepStart: return []
-		case .reasoning(_, let streaming): return activity("sparkles", streaming ? "Thinking" : "Reasoning")
-		case .tool(let tool): return activity("wrench.and.screwdriver", describe(tool))
-		case .data("agent-progress", let data): return activity("hourglass", AgentProgress(data).text)
-		case .data(let name, let data):
-			return activity("info.circle", data["text"]?.string ?? data["message"]?.string ?? name)
-		case .file(_, let mediaType, let filename): return activity("doc", filename ?? mediaType)
-		case .source(let url, let title): return activity("link", title ?? url ?? "Source")
-		case .unknown(let type, let raw):
-			return activity("questionmark.square.dashed", "Unsupported content (\(type.isEmpty ? "untyped" : type)): \(raw.jsonString)")
+		if message.id.hasPrefix(ChatSession.summaryPrefix) {
+			emit(.activity(systemImage: "text.append"), "Earlier conversation, summarized")
+		}
+		for part in message.uiParts {
+			switch part {
+			case .text(let text, _):
+				appendTextBlocks(text, emit: emit)
+			case .stepStart:
+				break
+			case .reasoning(_, let streaming):
+				emit(.activity(systemImage: "sparkles"), streaming ? "Thinking" : "Reasoning")
+			case .tool(let tool):
+				emit(.activity(systemImage: "wrench.and.screwdriver"), describe(tool))
+			case .data("agent-progress", let data):
+				emit(.activity(systemImage: "hourglass"), AgentProgress(data).text)
+			case .data(let name, let data):
+				emit(.activity(systemImage: "info.circle"), data["text"]?.string ?? data["message"]?.string ?? name)
+			case .file(_, let mediaType, let filename):
+				emit(.activity(systemImage: "doc"), filename ?? mediaType)
+			case .source(let url, let title):
+				emit(.activity(systemImage: "link"), title ?? url ?? "Source")
+			case .unknown(let type, let raw):
+				emit(
+					.activity(systemImage: "questionmark.square.dashed"),
+					"Unsupported content (\(type.isEmpty ? "untyped" : type)): \(raw.jsonString)"
+				)
+			}
 		}
 	}
 
@@ -68,27 +87,47 @@ public struct TranscriptEntry: Identifiable, Hashable, Sendable {
 		}
 	}
 
-	/// Paragraphs, and fenced code in runs of at most `codeLines`.
-	private static func split(_ text: String) -> [Block] {
-		var blocks: [Block] = []
-		var lines: [Substring] = []
+	/// Streams paragraphs and fenced code blocks (capped at `codeLines`) without allocating a split-line array.
+	private static func appendTextBlocks(_ text: String, emit: (Kind, String) -> Void) {
+		guard !text.isEmpty else { return }
+		var buffer = ""
+		var lineCount = 0
+		var hasNonWhitespace = false
 		var fence: Substring?
 
 		func flush(_ kind: Kind) {
-			let block = lines.joined(separator: "\n")
-			if !block.allSatisfy(\.isWhitespace) { blocks.append((kind, block)) }
-			lines = []
+			if hasNonWhitespace {
+				emit(kind, buffer)
+			}
+			buffer.removeAll(keepingCapacity: true)
+			lineCount = 0
+			hasNonWhitespace = false
 		}
 
-		for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+		func appendLine(_ line: Substring) {
+			if lineCount > 0 {
+				buffer.append("\n")
+			}
+			buffer.append(contentsOf: line)
+			lineCount += 1
+			if !hasNonWhitespace, !line.allSatisfy(\.isWhitespace) {
+				hasNonWhitespace = true
+			}
+		}
+
+		var lineStart = text.startIndex
+		while true {
+			let newline = text[lineStart...].firstIndex(of: "\n")
+			let lineEnd = newline ?? text.endIndex
+			let line = text[lineStart..<lineEnd]
 			let trimmed = line.drop { $0 == " " || $0 == "\t" }
 			if let open = fence {
 				if trimmed.hasPrefix(open) {
 					flush(.code)
 					fence = nil
 				} else {
-					lines.append(line)
-					if lines.count == codeLines { flush(.code) }
+					appendLine(line)
+					if lineCount == codeLines { flush(.code) }
 				}
 			} else if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
 				flush(.text)
@@ -96,10 +135,12 @@ public struct TranscriptEntry: Identifiable, Hashable, Sendable {
 			} else if trimmed.isEmpty {
 				flush(.text)
 			} else {
-				lines.append(line)
+				appendLine(line)
 			}
+
+			guard let newline else { break }
+			lineStart = text.index(after: newline)
 		}
 		flush(fence == nil ? .text : .code)
-		return blocks
 	}
 }

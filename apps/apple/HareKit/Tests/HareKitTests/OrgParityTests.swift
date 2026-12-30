@@ -288,8 +288,19 @@ struct OrgParityTests {
 
 	@Test func priceFormatsZeroAndSubCentMicroUsd() {
 		#expect(Price.usd(0) == "$0.00")
+		#expect(Price.usd(9_900) == "$0.0099")
 		#expect(Price.usd(10_000) == "$0.01")
 		#expect(Price.usd(500) == "$0.0005")
 		#expect(Price.usd(1_234_560_000) == "$1,234.56")
+
+		let millionContext = CatalogModel(
+			id: "m", label: "M", price: ["input": 600_000, "output": 2_500_000], contextWindow: 1_500_000)
+		#expect(Price.chat(millionContext) == "$0.60 in · $2.50 out / 1M tokens · 1.5M context")
+
+		let exactMillion = CatalogModel(id: "m2", label: "M2", contextWindow: 2_000_000)
+		#expect(Price.chat(exactMillion) == "2M context")
+
+		let voiceEmpty = CatalogModel(id: "v", label: "V")
+		#expect(Price.voice(voiceEmpty) == "Price not listed")
 	}
 }

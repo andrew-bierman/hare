@@ -84,12 +84,46 @@ public enum ActivityFormat {
 
 	/// The calendar day of a `YYYY-MM-DD` key, at noon so no timezone or DST change moves it to a neighbour.
 	public static func day(_ key: String, calendar: Calendar = .autoupdatingCurrent) -> Date? {
-		let parts = key.split(separator: "-").compactMap { Int($0) }
-		guard parts.count == 3 else { return nil }
+		guard let (year, month, day) = parseDayKey(key) else { return nil }
 		// The key is a Gregorian date, whatever calendar the member uses.
-		var gregorian = Calendar(identifier: .gregorian)
-		gregorian.timeZone = calendar.timeZone
-		return gregorian.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
+		let gregorian: Calendar
+		if calendar.identifier == .gregorian {
+			gregorian = calendar
+		} else {
+			var cal = Calendar(identifier: .gregorian)
+			cal.timeZone = calendar.timeZone
+			gregorian = cal
+		}
+		return gregorian.date(from: DateComponents(year: year, month: month, day: day, hour: 12))
+	}
+
+	private static func parseDayKey(_ key: String) -> (year: Int, month: Int, day: Int)? {
+		let utf8 = key.utf8
+		var idx = utf8.startIndex
+		guard let year = scanUnsignedInt(utf8, &idx),
+			idx < utf8.endIndex, utf8[idx] == 0x2D
+		else { return nil }
+		idx = utf8.index(after: idx)
+		guard let month = scanUnsignedInt(utf8, &idx),
+			idx < utf8.endIndex, utf8[idx] == 0x2D
+		else { return nil }
+		idx = utf8.index(after: idx)
+		guard let day = scanUnsignedInt(utf8, &idx), idx == utf8.endIndex else { return nil }
+		return (year, month, day)
+	}
+
+	private static func scanUnsignedInt(_ utf8: String.UTF8View, _ idx: inout String.Index) -> Int? {
+		var value = 0
+		var digits = 0
+		while idx < utf8.endIndex {
+			let b = utf8[idx]
+			guard b >= 0x30 && b <= 0x39 else { break }
+			if digits >= 9 { return nil }
+			value = value * 10 + Int(b - 0x30)
+			digits += 1
+			idx = utf8.index(after: idx)
+		}
+		return digits > 0 ? value : nil
 	}
 
 	private static func failed(_ count: Int, locale: Locale) -> String? {
@@ -97,13 +131,27 @@ public enum ActivityFormat {
 	}
 
 	private static func line(_ parts: [String?]) -> String {
-		parts.compactMap { $0 }.joined(separator: " · ")
+		var result = ""
+		var hasAny = false
+		for part in parts {
+			guard let part else { continue }
+			if hasAny { result.append(" · ") }
+			hasAny = true
+			result.append(part)
+		}
+		return result
 	}
 
 	/// A server's identifier as words: "batch_job" → "Batch job".
 	fileprivate static func words(_ identifier: String) -> String {
-		let words = identifier.replacingOccurrences(of: "_", with: " ")
-		return words.isEmpty ? "Unknown" : words.prefix(1).uppercased() + words.dropFirst()
+		guard let first = identifier.first else { return "Unknown" }
+		var out = ""
+		out.reserveCapacity(identifier.utf8.count)
+		out.append(first == "_" ? " " : first.uppercased())
+		for ch in identifier.dropFirst() {
+			out.append(ch == "_" ? " " : ch)
+		}
+		return out
 	}
 }
 
