@@ -151,7 +151,9 @@ export function OrgSwitcher() {
 								onSelect={() => switchTo(org.id)}
 								className="gap-2 p-2"
 							>
-								<span className="truncate">{org.name}</span>
+								<span className="truncate" title={org.name}>
+									{org.name}
+								</span>
 								{org.hotkey ? <span className="sr-only">Press {org.hotkey}</span> : null}
 								{org.isActive ? <CheckIcon className="ml-auto" /> : null}
 								{org.hotkey && !org.isActive ? (

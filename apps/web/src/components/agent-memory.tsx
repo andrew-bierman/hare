@@ -154,7 +154,7 @@ function MemoryEditor({ maxTokens }: { maxTokens: number }) {
 					)}
 				</div>
 			</Field>
-			<Field orientation="horizontal">
+			<Field orientation="horizontal" className="flex-wrap">
 				<Button
 					type="button"
 					variant="outline"

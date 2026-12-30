@@ -145,7 +145,7 @@ function AgentsListBody({
 									<BotIcon />
 								</ItemMedia>
 								<ItemContent>
-									<ItemTitle>{agent.name}</ItemTitle>
+									<ItemTitle title={agent.name}>{agent.name}</ItemTitle>
 									<ItemDescription>
 										{templateTitle(agent.templateId)} · {modelLabel(agent.modelId)}
 									</ItemDescription>

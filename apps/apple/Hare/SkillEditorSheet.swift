@@ -4,6 +4,12 @@ import SwiftUI
 
 /// Creates a skill from `/slug` or updates the existing skill with that slug.
 struct SkillEditorSheet: View {
+	private enum BodyMode: String, CaseIterable, Identifiable {
+		case edit = "Edit"
+		case preview = "Preview"
+		var id: String { rawValue }
+	}
+
 	let orgID: Org.ID
 	let agent: Agent
 	let canEdit: Bool
@@ -15,6 +21,7 @@ struct SkillEditorSheet: View {
 	@State private var title: String
 	@State private var summary: String
 	@State private var bodyText: String
+	@State private var bodyMode: BodyMode = .edit
 	@State private var isSaving = false
 	@State private var saveError: String?
 	@State private var showsSaveError = false
@@ -97,10 +104,27 @@ struct SkillEditorSheet: View {
 						.accessibilityIdentifier("skillDescription")
 				}
 				Section("Markdown Instructions") {
-					TextEditor(text: $bodyText)
-						.frame(minHeight: 120)
-						.disabled(!canEdit || isSaving)
-						.accessibilityIdentifier("skillBody")
+					if !trimmedBody.isEmpty {
+						Picker("Instructions View", selection: $bodyMode) {
+							ForEach(BodyMode.allCases) { option in
+								Text(option.rawValue).tag(option)
+							}
+						}
+						.pickerStyle(.segmented)
+						.accessibilityLabel("Markdown instructions view mode")
+						.accessibilityIdentifier("skillBodyModePicker")
+					}
+					if bodyMode == .preview, !trimmedBody.isEmpty {
+						MarkdownBlockView(text: bodyText)
+							.equatable()
+							.padding(.vertical, HareSpacing.xs)
+							.accessibilityIdentifier("skillBodyPreview")
+					} else {
+						TextEditor(text: $bodyText)
+							.frame(minHeight: 120)
+							.disabled(!canEdit || isSaving)
+							.accessibilityIdentifier("skillBody")
+					}
 				}
 			}
 			.formStyle(.grouped)
@@ -124,6 +148,7 @@ struct SkillEditorSheet: View {
 						} else {
 							Button("Save") { Task { await save() } }
 								.disabled(!canSave)
+								.keyboardShortcut("s", modifiers: .command)
 						}
 					}
 				}
@@ -134,6 +159,7 @@ struct SkillEditorSheet: View {
 			} message: {
 				Text(saveError ?? "")
 			}
+			.hareSensoryFeedback(.selection, trigger: bodyMode)
 			.sensoryFeedback(.error, trigger: showsSaveError) { _, shown in
 				shown
 			}
@@ -168,11 +194,28 @@ struct SkillEditorSheet: View {
 
 /// Mirrors `@hare/kit`'s `normalizeSkillSlug`: trim, lowercase, split on non-alphanumerics, join with hyphens.
 private func normalizeSkillSlug(_ raw: String) -> String {
-	let lowered = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-	let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789")
-	return lowered.components(separatedBy: allowed.inverted)
-		.filter { !$0.isEmpty }
-		.joined(separator: "-")
+	var result: [UInt8] = []
+	result.reserveCapacity(raw.utf8.count)
+	var pendingHyphen = false
+	for byte in raw.utf8 {
+		let lower: UInt8? = if byte >= 65 && byte <= 90 {
+			byte + 32
+		} else if (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57) {
+			byte
+		} else {
+			nil
+		}
+		if let lower {
+			if pendingHyphen && !result.isEmpty {
+				result.append(45)
+			}
+			pendingHyphen = false
+			result.append(lower)
+		} else if !result.isEmpty {
+			pendingHyphen = true
+		}
+	}
+	return String(decoding: result, as: UTF8.self)
 }
 
 /// Mirrors `@hare/kit`'s `SKILL_SLUG_REGEX`: lowercase letter followed by 0–47 lowercase letters, digits or hyphens.

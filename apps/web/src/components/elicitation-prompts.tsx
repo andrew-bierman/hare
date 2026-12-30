@@ -98,7 +98,7 @@ function FieldControl({
 		return (
 			<div id={id} className="flex flex-col gap-1">
 				{field.options.map((option) => (
-					<label key={option.value} className="flex items-center gap-2">
+					<label key={option.value} className="flex min-w-0 items-start gap-2">
 						<input
 							type="checkbox"
 							className="size-4"
@@ -111,7 +111,7 @@ function FieldControl({
 								)
 							}
 						/>
-						{option.label}
+						<span className="min-w-0 break-words">{option.label}</span>
 					</label>
 				))}
 			</div>
@@ -124,7 +124,7 @@ function FieldControl({
 				id={id}
 				aria-label={field.label}
 				required={field.required}
-				className="h-8 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base md:text-sm dark:bg-input/30"
+				className="h-8 w-full min-w-0 max-w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base md:text-sm dark:bg-input/30"
 				value={text}
 				onChange={(e) => onChange(e.target.value)}
 			>
@@ -190,9 +190,9 @@ export function ElicitationPromptView({
 		<Confirmation approval={{ id: prompt.id }} state="approval-requested">
 			<ConfirmationTitle>
 				<div className="flex flex-wrap items-center justify-between gap-2">
-					<span className="flex items-center gap-2 font-medium text-foreground">
+					<span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
 						<MessageCircleQuestionIcon className="size-4 shrink-0" />
-						{prompt.server} is asking
+						<span className="min-w-0 wrap-anywhere">{prompt.server} is asking</span>
 					</span>
 					<div className="flex flex-wrap items-center gap-1.5">
 						<Badge variant="outline" className="text-[10px]">
@@ -221,7 +221,7 @@ export function ElicitationPromptView({
 				</div>
 			</ConfirmationTitle>
 			<div className="flex min-w-0 flex-col gap-2 text-sm" data-elicitation-prompt={prompt.id}>
-				<p className="whitespace-pre-wrap break-words">{prompt.message}</p>
+				<p className="whitespace-pre-wrap wrap-anywhere">{prompt.message}</p>
 				{prompt.mode === 'url' ? (
 					<>
 						<div className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs">
@@ -258,16 +258,16 @@ export function ElicitationPromptView({
 					</>
 				) : (
 					<form
-						className="flex w-full flex-col gap-3"
+						className="flex w-full min-w-0 flex-col gap-3"
 						onSubmit={(e) => {
 							e.preventDefault()
 							onAnswer({ action: 'accept', content: draftContent(prompt.fields, draft) })
 						}}
 					>
-						<FieldGroup className="max-h-64 gap-3 overflow-y-auto">
+						<FieldGroup className="max-h-64 min-w-0 gap-3 overflow-y-auto">
 							{prompt.fields.map((field) => (
-								<Field key={field.key}>
-									<FieldLabel htmlFor={`${id}-${field.key}`}>
+								<Field key={field.key} className="min-w-0">
+									<FieldLabel htmlFor={`${id}-${field.key}`} className="min-w-0 wrap-anywhere">
 										{field.label}
 										{!field.required && ' (optional)'}
 									</FieldLabel>
@@ -277,11 +277,15 @@ export function ElicitationPromptView({
 										value={draft[field.key]}
 										onChange={(value) => setDraft((all) => ({ ...all, [field.key]: value }))}
 									/>
-									{field.description && <FieldDescription>{field.description}</FieldDescription>}
+									{field.description && (
+										<FieldDescription className="min-w-0 wrap-anywhere">
+											{field.description}
+										</FieldDescription>
+									)}
 								</Field>
 							))}
 						</FieldGroup>
-						<p className="text-xs">
+						<p className="wrap-anywhere text-xs">
 							Your answer goes to {prompt.server}. Don't enter passwords, keys or card numbers.
 						</p>
 						<ConfirmationActions>
@@ -322,7 +326,7 @@ export function ElicitationPrompts() {
 	})
 	if (!data?.length) return null
 	return (
-		<div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pb-2">
+		<div className="mx-auto flex max-h-[35vh] w-full max-w-3xl flex-col gap-2 overflow-y-auto px-4 pb-2">
 			{data.map((prompt, index) => (
 				<ElicitationPromptView
 					key={prompt.id}

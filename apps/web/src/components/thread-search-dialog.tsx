@@ -168,15 +168,15 @@ export function ThreadSearchDialog({
 				if (!nextOpen) setValidationError(null)
 			}}
 		>
-			<DialogContent className="sm:max-w-lg">
-				<DialogHeader>
-					<DialogTitle>Search {agentName} history</DialogTitle>
+			<DialogContent className="min-w-0 overflow-hidden sm:max-w-lg">
+				<DialogHeader className="min-w-0">
+					<DialogTitle className="wrap-anywhere pr-6">Search {agentName} history</DialogTitle>
 					<DialogDescription>
 						Full-text search across the full thread, including messages folded into compaction
 						summaries. Use ↑ ↓ to pick a result and Enter to jump to it.
 					</DialogDescription>
 				</DialogHeader>
-				<form onSubmit={handleSubmit} className="flex items-center gap-2">
+				<form onSubmit={handleSubmit} className="flex min-w-0 items-center gap-2">
 					<Input
 						value={draft}
 						onChange={(e) => {

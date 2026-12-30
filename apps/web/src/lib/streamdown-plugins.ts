@@ -110,7 +110,10 @@ function loadPlugin(key: PluginKey): Promise<void> {
 				break
 			}
 			case 'math': {
-				const { math } = await import('@streamdown/math')
+				const [{ math }] = await Promise.all([
+					import('@streamdown/math'),
+					import('katex/dist/katex.min.css'),
+				])
 				if (!currentSnapshot.math) {
 					currentSnapshot = { ...currentSnapshot, math }
 					emitChange()

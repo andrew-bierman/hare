@@ -5,6 +5,21 @@ import SwiftUI
 /// Creates a scheduled task or edits an existing one. The workflow choice only sends `workflow` when
 /// it differs from the saved task, and sends an explicit null to return to a chat turn.
 struct ScheduledTaskEditorSheet: View {
+	private struct SchedulePreset: Identifiable {
+		let label: String
+		let expression: String
+		let intervalMinutes: Int?
+		var id: String { expression }
+	}
+
+	private static let allPresets: [SchedulePreset] = [
+		SchedulePreset(label: "Every 30m", expression: "every 30 minutes", intervalMinutes: 30),
+		SchedulePreset(label: "Hourly", expression: "every 1 hour", intervalMinutes: 60),
+		SchedulePreset(label: "Daily 9 AM", expression: "every day at 09:00", intervalMinutes: nil),
+		SchedulePreset(label: "Weekdays 9 AM", expression: "every weekday at 09:00", intervalMinutes: nil),
+		SchedulePreset(label: "Weekly Mon", expression: "every week on mon at 09:00", intervalMinutes: nil),
+	]
+
 	let session: ChatSession?
 	let existing: ScheduledTask?
 	let workflows: [String]
@@ -22,6 +37,7 @@ struct ScheduledTaskEditorSheet: View {
 	@State private var isSaving = false
 	@State private var saveError: String?
 	@State private var showsSaveError = false
+	@State private var presetSelectionCount = 0
 
 	init(
 		session: ChatSession?,
@@ -65,6 +81,13 @@ struct ScheduledTaskEditorSheet: View {
 	private var nameTooLong: Bool { trimmedName.count > 80 }
 	private var promptTooLong: Bool { trimmedPrompt.count > 2000 }
 
+	private var availablePresets: [SchedulePreset] {
+		Self.allPresets.filter { preset in
+			guard let minutes = preset.intervalMinutes else { return true }
+			return minutes >= minIntervalMinutes
+		}
+	}
+
 	private var canSave: Bool {
 		!isSaving
 			&& !trimmedName.isEmpty && !nameTooLong
@@ -102,8 +125,12 @@ struct ScheduledTaskEditorSheet: View {
 					Text("Name")
 				} footer: {
 					if nameTooLong {
-						Text("Use at most 80 characters.")
-							.foregroundStyle(.red)
+						Text("Use at most 80 characters (\(trimmedName.count) / 80).")
+							.foregroundStyle(HareColors.error)
+							.monospacedDigit()
+					} else if trimmedName.count >= 60 {
+						Text("\(trimmedName.count) / 80 characters")
+							.monospacedDigit()
 					}
 				}
 				Section {
@@ -130,8 +157,12 @@ struct ScheduledTaskEditorSheet: View {
 					Text("Run")
 				} footer: {
 					if promptTooLong {
-						Text("Use at most 2000 characters.")
-							.foregroundStyle(.red)
+						Text("Use at most 2,000 characters (\(trimmedPrompt.count.formatted()) / 2,000).")
+							.foregroundStyle(HareColors.error)
+							.monospacedDigit()
+					} else if !trimmedPrompt.isEmpty {
+						Text("\(trimmedPrompt.count.formatted()) / 2,000 characters")
+							.monospacedDigit()
 					}
 				}
 				Section {
@@ -142,6 +173,37 @@ struct ScheduledTaskEditorSheet: View {
 						#endif
 						.disabled(isSaving)
 						.accessibilityIdentifier("scheduleExpression")
+					ScrollView(.horizontal, showsIndicators: false) {
+						HareGlassContainer(spacing: HareSpacing.xs) {
+							HStack(spacing: HareSpacing.xs) {
+								ForEach(availablePresets) { preset in
+									let isSelected = trimmedSchedule.caseInsensitiveCompare(preset.expression) == .orderedSame
+									Button(preset.label) {
+										schedule = preset.expression
+										presetSelectionCount += 1
+									}
+									.buttonStyle(.plain)
+									.font(HareTypography.caption.weight(.medium))
+									.foregroundStyle(isSelected ? HareColors.accent : HareColors.label)
+									.padding(.horizontal, HareSpacing.sm)
+									.padding(.vertical, HareSpacing.xs)
+									.hareGlassCapsule(style: .interactive)
+									.overlay(
+										Capsule()
+											.strokeBorder(
+												isSelected
+													? HareColors.accent.opacity(0.65)
+													: HareColors.separator.opacity(0.3)
+											)
+									)
+									.disabled(isSaving)
+									.accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+									.accessibilityHint("Sets schedule to \(preset.expression)")
+								}
+							}
+							.padding(.vertical, HareSpacing.xxs)
+						}
+					}
 				} header: {
 					Text("Schedule")
 				} footer: {
@@ -183,6 +245,7 @@ struct ScheduledTaskEditorSheet: View {
 					} else {
 						Button("Save") { Task { await save() } }
 							.disabled(!canSave)
+							.keyboardShortcut("s", modifiers: .command)
 					}
 				}
 			}
@@ -192,6 +255,7 @@ struct ScheduledTaskEditorSheet: View {
 			} message: {
 				Text(saveError ?? "")
 			}
+			.hareSensoryFeedback(.selection, trigger: presetSelectionCount)
 			.sensoryFeedback(.error, trigger: showsSaveError) { _, shown in
 				shown
 			}

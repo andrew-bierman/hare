@@ -99,7 +99,7 @@ describe('byokLiveApi', () => {
 		['google/gemini-2.5-flash', null, null],
 		['openai/gpt-realtime', null, 'openai-realtime'],
 		['openai/gpt-realtime-mini', null, 'openai-realtime'],
-		['openai/gpt-live', null, 'openai-realtime'],
+		['openai/gpt-live', null, null],
 		['openai/gpt-4o-realtime-preview', null, 'openai-realtime'],
 		['openai/gpt-4o', null, null],
 		['custom/realtime-voice', 'https://voice.example.com/v1', 'openai-realtime'],

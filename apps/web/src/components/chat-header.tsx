@@ -85,7 +85,9 @@ export function AgentTitleMenu({
 					aria-label={attention > 0 ? `${agentName}, ${attention} apps need attention` : agentName}
 				>
 					{persona}
-					<span className="truncate">{agentName}</span>
+					<span className="truncate" title={agentName}>
+						{agentName}
+					</span>
 					<ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
 					{attention > 0 && <span className="size-2 shrink-0 rounded-full bg-destructive" />}
 				</DropdownMenuTrigger>
