@@ -136,10 +136,13 @@ function isChatIndex(value: unknown): value is Record<string, number> {
 	return true
 }
 
+const verifiedOwners = new WeakMap<OfflineKeyValueStore, string>()
+
 /** Wipes all persisted queries and cached chat threads (called on sign-out, delete, or user switch). */
 export async function clearOfflineCache(
 	store: OfflineKeyValueStore = getDefaultOfflineStore(),
 ): Promise<void> {
+	verifiedOwners.delete(store)
 	try {
 		await store.clear()
 	} catch {
@@ -155,16 +158,20 @@ export async function reconcileOfflineCacheOwner(
 	userId: string,
 	store: OfflineKeyValueStore = getDefaultOfflineStore(),
 ): Promise<boolean> {
+	if (verifiedOwners.get(store) === userId) return true
 	try {
 		const previousOwner = await store.get<string>(OWNER_META_KEY)
 		if (previousOwner && previousOwner !== userId) {
+			verifiedOwners.delete(store)
 			await store.clear()
 			await store.set(OWNER_META_KEY, userId)
+			verifiedOwners.set(store, userId)
 			return false
 		}
 		if (!previousOwner) {
 			await store.set(OWNER_META_KEY, userId)
 		}
+		verifiedOwners.set(store, userId)
 		return true
 	} catch {
 		return false
@@ -193,7 +200,7 @@ export async function hydrateOfflineQueries(
 	const sameOwner = await reconcileOfflineCacheOwner(options.userId, store)
 	if (!sameOwner) return 0
 
-	const allEntries = await store.entries<unknown>()
+	const allEntries = await store.entries<unknown>(prefix)
 	const staleKeys: string[] = []
 	let hydrated = 0
 
@@ -421,7 +428,7 @@ export async function saveCachedChatThread(
 		} else {
 			// Seed index once from any legacy pre-index cached threads.
 			const prefix = `${CHAT_PREFIX}${userId}:`
-			const entries = await store.entries<unknown>()
+			const entries = await store.entries<unknown>(prefix)
 			index = {}
 			for (const [entryKey, raw] of entries) {
 				if (!entryKey.startsWith(prefix)) continue
