@@ -118,10 +118,10 @@ export class HareScheduleStore {
 				SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'hare_schedules'
 			`
 			if (!table) return
-			const count =
-				this.#sql<{ n: number }>`SELECT COUNT(*) AS n FROM hare_schedules WHERE enabled = 1`.at(0)
-					?.n ?? 0
-			if (count === 0) return
+			const hasEnabled =
+				this.#sql<{ hit: number }>`SELECT 1 AS hit FROM hare_schedules WHERE enabled = 1 LIMIT 1`
+					.length > 0
+			if (!hasEnabled) return
 			try {
 				await this.reconcile(defaultTimezone)
 			} catch (error) {
@@ -203,32 +203,29 @@ export class HareScheduleStore {
 		}>`SELECT id, name, prompt, schedule, timezone, enabled, workflow,
 			last_run_at AS lastRunAt, last_error AS lastError, created_at AS createdAt
 			FROM hare_schedules`
-		return rows
-			.map((r) => {
-				const armed = r.enabled === 1 ? armedById.get(r.id) : undefined
-				return {
-					id: r.id,
-					name: r.name,
-					prompt: r.prompt,
-					schedule: r.schedule,
-					timezone: armed?.timezone ?? r.timezone,
-					enabled: r.enabled === 1,
-					nextRunAt: armed?.nextRunAt ?? null,
-					lastRunAt: r.lastRunAt,
-					lastError: r.lastError,
-					workflow: r.workflow,
-					_createdAt: r.createdAt,
-				}
-			})
-			.sort((a, b) => {
-				if (a.nextRunAt === null && b.nextRunAt !== null) return 1
-				if (a.nextRunAt !== null && b.nextRunAt === null) return -1
-				if (a.nextRunAt !== null && b.nextRunAt !== null && a.nextRunAt !== b.nextRunAt) {
-					return a.nextRunAt - b.nextRunAt
-				}
-				return a._createdAt - b._createdAt
-			})
-			.map(({ _createdAt: _, ...rest }) => rest)
+		rows.sort((a, b) => {
+			const nextA = a.enabled === 1 ? (armedById.get(a.id)?.nextRunAt ?? null) : null
+			const nextB = b.enabled === 1 ? (armedById.get(b.id)?.nextRunAt ?? null) : null
+			if (nextA === null && nextB !== null) return 1
+			if (nextA !== null && nextB === null) return -1
+			if (nextA !== null && nextB !== null && nextA !== nextB) return nextA - nextB
+			return a.createdAt - b.createdAt
+		})
+		return rows.map((r) => {
+			const armed = r.enabled === 1 ? armedById.get(r.id) : undefined
+			return {
+				id: r.id,
+				name: r.name,
+				prompt: r.prompt,
+				schedule: r.schedule,
+				timezone: armed?.timezone ?? r.timezone,
+				enabled: r.enabled === 1,
+				nextRunAt: armed?.nextRunAt ?? null,
+				lastRunAt: r.lastRunAt,
+				lastError: r.lastError,
+				workflow: r.workflow,
+			}
+		})
 	}
 
 	async create(

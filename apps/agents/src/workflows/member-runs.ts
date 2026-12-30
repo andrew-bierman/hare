@@ -91,8 +91,7 @@ export class MemberWorkflowRuns {
 	async start(options: StartRunInput): Promise<WorkflowRpcResponse<WorkflowRunView>> {
 		const { owner, definition, trigger, input, idempotencyKey } = options
 		const key = idempotencyKey ? `${trigger}:${idempotencyKey}` : null
-		const known = () => {
-			const run = key ? this.#store.runByKey(key) : undefined
+		const evaluateKnown = (run: RunRow | undefined) => {
 			if (!run) return undefined
 			// A redelivered event is signed with a new timestamp, and a task may be edited: the key alone counts.
 			if (trigger !== 'api') return answer(this.#store.view(run))
@@ -100,10 +99,18 @@ export class MemberWorkflowRuns {
 				? answer(this.#store.view(run))
 				: refuse('CONFLICT', 'This idempotency key was used for a different run.')
 		}
+		const known = () => evaluateKnown(key ? this.#store.runByKey(key) : undefined)
 		const earlier = key ? this.#store.runByKey(key) : undefined
-		if (earlier) await this.#dropUnstarted(earlier)
-		const repeated = known()
-		if (repeated) return repeated
+		if (earlier) {
+			if (earlier.status === 'queued' && !this.#creating.has(earlier.runId)) {
+				await this.#dropUnstarted(earlier)
+				const repeated = known()
+				if (repeated) return repeated
+			} else {
+				const repeated = evaluateKnown(earlier)
+				if (repeated) return repeated
+			}
+		}
 		const activeRuns = this.#store.active()
 		if (activeRuns.length >= MAX_ACTIVE_RUNS) {
 			await Promise.all(activeRuns.map((run) => this.#check(run, { force: true })))
@@ -292,8 +299,14 @@ export class MemberWorkflowRuns {
 		this.#store.endStep({ runId, stepId, end: { status: 'failed', error } })
 		const run = this.#store.run(runId)
 		if (!run) return 0
-		await this.#stopTurn(run, stepId)
-		if (fatal) await this.#endRun(run, { status: 'failed', error: `Step "${stepId}": ${error}` })
+		if (fatal) {
+			await Promise.all([
+				this.#stopTurn(run, stepId),
+				this.#endRun(run, { status: 'failed', error: `Step "${stepId}": ${error}` }),
+			])
+		} else {
+			await this.#stopTurn(run, stepId)
+		}
 		return this.#store.step(runId, stepId)?.costMicroUsd ?? 0
 	}
 

@@ -58,12 +58,25 @@ async function resolveJwksVerifier(
 	return { resolver, fromCache: false }
 }
 
+const CLASS_TO_SEGMENT = new Map<string, string>(
+	Object.entries(CONNECT_CLASSES).map(([segment, className]) => [className, segment]),
+)
+
 const forbidden = () => new Response('Forbidden', { status: 403 })
 
 /** Drops every client-sent `x-hare-*` header. */
 function withoutHareHeaders(request: Request) {
 	const headers = new Headers(request.headers)
-	for (const key of [...headers.keys()]) if (key.startsWith('x-hare-')) headers.delete(key)
+	let toDelete: string[] | undefined
+	for (const key of headers.keys()) {
+		if (key.startsWith('x-hare-')) {
+			toDelete ??= []
+			toDelete.push(key)
+		}
+	}
+	if (toDelete) {
+		for (const key of toDelete) headers.delete(key)
+	}
 	return headers
 }
 
@@ -72,11 +85,10 @@ function withoutHareHeaders(request: Request) {
  * It is the one route without a connect token (the browser arrives from the provider, not from hare-web);
  * the SDK redeems `state` only for a sign-in this instance started, and answers anything else with an error.
  */
-function isOAuthCallback(request: Request, route: { className: string; name: string }) {
+function isOAuthCallback(request: Request, url: URL, route: { className: string; name: string }) {
 	if (request.method !== 'GET' || request.headers.get('upgrade')) return false
-	const url = new URL(request.url)
 	if (!url.searchParams.get('state')) return false
-	const cls = Object.entries(CONNECT_CLASSES).find(([, name]) => name === route.className)?.[0]
+	const cls = CLASS_TO_SEGMENT.get(route.className)
 	return !!cls && url.pathname === `/agents/${cls}/${encodeURIComponent(route.name)}/callback`
 }
 
@@ -91,14 +103,15 @@ export async function authorize(
 ): Promise<Request | Response> {
 	const issuer = env.HARE_WEB_ORIGIN
 	if (!issuer) return forbidden()
+	const url = new URL(request.url)
 	// No identity headers: the callback acts for whoever started the sign-in, which `state` already names.
-	if (isOAuthCallback(request, route))
+	if (isOAuthCallback(request, url, route))
 		return new Request(request, { headers: withoutHareHeaders(request) })
 	// Browsers always send Origin on a WebSocket upgrade; native clients and same-origin GETs may not.
 	const origin = request.headers.get('origin')
 	if (origin && origin !== issuer) return forbidden()
 
-	const token = new URL(request.url).searchParams.get(CONNECT_TOKEN_PARAM)
+	const token = url.searchParams.get(CONNECT_TOKEN_PARAM)
 	if (!token) return forbidden()
 	const verifyOptions = {
 		issuer,

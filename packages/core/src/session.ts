@@ -205,27 +205,50 @@ export const deleteAccountOp = defineOperation({
 		// Revoke every credential minted for this user before removing the user row. Removing the
 		// rows invalidates session cookies and refresh tokens; bearer JWTs also stop resolving
 		// because requireBearer checks the user row.
-		await ctx.db.batch([
-			ctx.db.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId)),
-			ctx.db.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId)),
-			ctx.db.delete(oauthConsent).where(eq(oauthConsent.userId, userId)),
-			ctx.db.delete(session).where(eq(session.userId, userId)),
-			ctx.db.delete(account).where(eq(account.userId, userId)),
-			...statements,
-			ctx.db.delete(user).where(eq(user.id, userId)),
-		])
-
 		const orgIds = memberships.map((m) => m.organizationId)
-		const kept = new Set(
-			orgIds.length === 0
-				? []
-				: (
-						await ctx.db
+		const canBatchKeptCheck = orgIds.length > 0 && orgIds.length <= 90
+		const kept = new Set<string>()
+		if (canBatchKeptCheck) {
+			const results = await ctx.db.batch([
+				ctx.db.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId)),
+				ctx.db.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId)),
+				ctx.db.delete(oauthConsent).where(eq(oauthConsent.userId, userId)),
+				ctx.db.delete(session).where(eq(session.userId, userId)),
+				ctx.db.delete(account).where(eq(account.userId, userId)),
+				...statements,
+				ctx.db.delete(user).where(eq(user.id, userId)),
+				ctx.db
+					.select({ id: organization.id })
+					.from(organization)
+					.where(inArray(organization.id, orgIds)),
+			])
+			for (const row of results.at(-1) as Array<{ id: string }>) kept.add(row.id)
+		} else {
+			await ctx.db.batch([
+				ctx.db.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId)),
+				ctx.db.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId)),
+				ctx.db.delete(oauthConsent).where(eq(oauthConsent.userId, userId)),
+				ctx.db.delete(session).where(eq(session.userId, userId)),
+				ctx.db.delete(account).where(eq(account.userId, userId)),
+				...statements,
+				ctx.db.delete(user).where(eq(user.id, userId)),
+			])
+			if (orgIds.length > 0) {
+				const chunks: string[][] = []
+				for (let i = 0; i < orgIds.length; i += 90) chunks.push(orgIds.slice(i, i + 90))
+				const rows = await Promise.all(
+					chunks.map((chunk) =>
+						ctx.db
 							.select({ id: organization.id })
 							.from(organization)
-							.where(inArray(organization.id, orgIds))
-					).map((o) => o.id),
-		)
+							.where(inArray(organization.id, chunk)),
+					),
+				)
+				for (const batch of rows) {
+					for (const row of batch) kept.add(row.id)
+				}
+			}
+		}
 		const deletedOrganizations = orgIds.filter((id) => !kept.has(id))
 		const retainedOrganizations = orgIds.filter((id) => kept.has(id))
 

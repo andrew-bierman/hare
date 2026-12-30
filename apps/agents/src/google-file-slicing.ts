@@ -81,41 +81,61 @@ function sliceFile<T extends { mediaType: string; providerOptions?: SharedV4Prov
 	}
 }
 
-/** Applies slicing to a prompt's user files and to the files in its tool results. */
+/** Applies slicing to a prompt's user files and to the files in its tool results, preserving references when unchanged. */
 export function applyGeminiFileSlicing(prompt: LanguageModelV4Prompt): LanguageModelV4Prompt {
-	return prompt.map((message) => {
+	let nextPrompt: LanguageModelV4Prompt | null = null
+	for (let i = 0; i < prompt.length; i++) {
+		const message = prompt[i]
+		let nextMessage = message
 		if (message.role === 'user') {
-			return {
-				...message,
-				content: message.content.map((part) => (part.type === 'file' ? sliceFile(part) : part)),
+			let nextContent: typeof message.content | null = null
+			for (let j = 0; j < message.content.length; j++) {
+				const part = message.content[j]
+				if (part.type !== 'file') continue
+				const sliced = sliceFile(part)
+				if (sliced !== part) {
+					nextContent ??= [...message.content]
+					nextContent[j] = sliced
+				}
 			}
-		}
-		if (message.role === 'tool') {
-			return {
-				...message,
-				content: message.content.map((part) =>
-					part.type === 'tool-result' && part.output.type === 'content'
-						? {
-								...part,
-								output: {
-									...part.output,
-									value: part.output.value.map((item) =>
-										item.type === 'file' ? sliceFile(item) : item,
-									),
-								},
-							}
-						: part,
-				),
+			if (nextContent) nextMessage = { ...message, content: nextContent }
+		} else if (message.role === 'tool') {
+			let nextContent: typeof message.content | null = null
+			for (let j = 0; j < message.content.length; j++) {
+				const part = message.content[j]
+				if (part.type !== 'tool-result' || part.output.type !== 'content') continue
+				let nextItems: typeof part.output.value | null = null
+				for (let k = 0; k < part.output.value.length; k++) {
+					const item = part.output.value[k]
+					if (item.type !== 'file') continue
+					const sliced = sliceFile(item)
+					if (sliced !== item) {
+						nextItems ??= [...part.output.value]
+						nextItems[k] = sliced
+					}
+				}
+				if (nextItems) {
+					nextContent ??= [...message.content]
+					nextContent[j] = {
+						...part,
+						output: { ...part.output, value: nextItems },
+					}
+				}
 			}
+			if (nextContent) nextMessage = { ...message, content: nextContent }
 		}
-		return message
-	})
+		if (nextMessage !== message) {
+			nextPrompt ??= [...prompt]
+			nextPrompt[i] = nextMessage
+		}
+	}
+	return nextPrompt ?? prompt
 }
 
 /** Slices files for one `google/*` model leg. */
 export const geminiFileSlicingMiddleware: LanguageModelMiddleware = {
-	transformParams: async ({ params }) => ({
-		...params,
-		prompt: applyGeminiFileSlicing(params.prompt),
-	}),
+	transformParams: async ({ params }) => {
+		const prompt = applyGeminiFileSlicing(params.prompt)
+		return prompt === params.prompt ? params : { ...params, prompt }
+	},
 }
