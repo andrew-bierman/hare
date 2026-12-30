@@ -45,7 +45,7 @@ export const TaskTrigger = ({ children, className, title, ...props }: TaskTrigge
 				className="flex w-full cursor-pointer items-center gap-2 text-left text-muted-foreground text-sm transition-colors hover:text-foreground"
 			>
 				<SearchIcon className="size-4 shrink-0" />
-				<p className="text-sm">{title}</p>
+				<p className="min-w-0 text-sm wrap-anywhere">{title}</p>
 				<ChevronDownIcon className="size-4 transition-transform group-data-[state=open]:rotate-180" />
 			</button>
 		)}

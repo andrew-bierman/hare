@@ -52,13 +52,14 @@ export const InlineCitationCardTrigger = ({
 	return (
 		<HoverCardTrigger asChild>
 			<Badge
-				className={cn('ml-1 cursor-pointer rounded-full', className)}
+				className={cn('ml-1 min-w-0 max-w-full shrink cursor-pointer rounded-full', className)}
 				variant="secondary"
+				title={sources[0]}
 				{...props}
 			>
 				{sources[0] ? (
 					<>
-						{hostLabel}
+						<span className="truncate">{hostLabel}</span>
 						{sources.length > 1 ? ` +${sources.length - 1}` : ''}
 					</>
 				) : (
