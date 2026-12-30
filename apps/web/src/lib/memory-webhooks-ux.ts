@@ -1,4 +1,5 @@
 // Pure UX helpers for AgentMemory, AgentWebhooks curl presets, and Workflow StepCard metadata.
+import { buildWebhookCurlSnippet } from '@/lib/skills-webhooks-ux'
 import type { WorkflowStep } from '@/lib/workflow-edit'
 
 export type WebhookPayloadPresetId = 'ping' | 'ticket' | 'alert'
@@ -59,10 +60,6 @@ export function buildMemoryFilename(agentId: string): string {
 	return `memory-${cleaned || 'agent'}.md`
 }
 
-function escapeSingleQuotedShell(value: string): string {
-	return value.replaceAll("'", "'\\''")
-}
-
 function buildPresetPayload(
 	presetId: WebhookPayloadPresetId,
 	workflow?: string | null,
@@ -98,27 +95,13 @@ export function buildWebhookPresetCurl(options: {
 	workflow?: string | null
 	presetId?: WebhookPayloadPresetId
 }): string {
-	const safeUrl = escapeSingleQuotedShell(options.url)
-	const secretValue = options.secret?.trim()
-		? escapeSingleQuotedShell(options.secret.trim())
-		: 'whsec_YOUR_WEBHOOK_SECRET'
 	const payload = JSON.stringify(buildPresetPayload(options.presetId ?? 'ping', options.workflow))
-	const safePayload = escapeSingleQuotedShell(payload)
-
-	return [
-		`SECRET='${secretValue}'`,
-		`BODY='${safePayload}'`,
-		'ID="msg_$(date +%s)"',
-		'TS="$(date +%s)"',
-		'RAW_KEY=$(printf "%s" "${SECRET#whsec_}" | base64 -d | xxd -p -c 256)',
-		'SIG=$(printf "%s.%s.%s" "$ID" "$TS" "$BODY" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$RAW_KEY" -binary | base64)',
-		`curl -X POST '${safeUrl}' \\`,
-		'  -H "Content-Type: application/json" \\',
-		'  -H "webhook-id: $ID" \\',
-		'  -H "webhook-timestamp: $TS" \\',
-		'  -H "webhook-signature: v1,$SIG" \\',
-		'  --data "$BODY"',
-	].join('\n')
+	return buildWebhookCurlSnippet({
+		url: options.url,
+		secret: options.secret,
+		workflow: options.workflow,
+		payload,
+	})
 }
 
 export interface StepCardMetaBadge {
