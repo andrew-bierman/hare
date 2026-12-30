@@ -214,7 +214,7 @@ struct WorkflowRunsTests {
 	func statusAndTriggerDisplayLabels() {
 		let active: [WorkflowRunStatus] = [.queued, .running, .waiting]
 		let terminal: [WorkflowRunStatus] = [.completed, .failed, .cancelled]
-		#expect(active.allSatisfy(\.isActive))
+		#expect(active.allSatisfy { $0.isActive })
 		#expect(terminal.allSatisfy { !$0.isActive })
 		#expect(Set((active + terminal).map(\.displayLabel)).count == 6)
 
