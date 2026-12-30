@@ -9,6 +9,7 @@ function createFakeSubAgentStore() {
 		orgId: string
 	} | null = null
 	let inlineConfig: string | null = null
+	let scopeJson: string | null = null
 	let identityReadQueries = 0
 
 	const sql: SqlExec = ((strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -18,6 +19,10 @@ function createFakeSubAgentStore() {
 			inlineConfig = values[0] as string
 			return []
 		}
+		if (query.includes('INSERT OR REPLACE INTO hare_sub_agent_scope')) {
+			scopeJson = values[0] as string
+			return []
+		}
 		if (query.includes('INSERT OR REPLACE INTO hare_sub_agent')) {
 			const [subAgentId, parentAgentId, userId, orgId] = values as [string, string, string, string]
 			subAgent = { subAgentId, parentAgentId, userId, orgId }
@@ -25,7 +30,7 @@ function createFakeSubAgentStore() {
 		}
 		if (query.includes('FROM hare_sub_agent')) {
 			identityReadQueries += 1
-			return subAgent ? [{ ...subAgent, configJson: inlineConfig }] : []
+			return subAgent ? [{ ...subAgent, configJson: inlineConfig, scopeJson }] : []
 		}
 		return []
 	}) as SqlExec
@@ -46,6 +51,7 @@ describe('HareSubAgentStore', () => {
 			parentAgentId: 'parent-1',
 			userId: 'u1',
 			orgId: 'o1',
+			scope: { depth: 1, maxDepth: 2, spawnAllowance: 3 },
 			inlineWorker: { name: 'helper', instructions: 'Be concise', toolsAllowlist: ['webSearch'] },
 		})
 
@@ -62,6 +68,7 @@ describe('HareSubAgentStore', () => {
 			subAgentId: 'sub-1',
 			parentAgentId: 'parent-1',
 			inlineWorker: { name: 'helper' },
+			scope: { depth: 1, maxDepth: 2, spawnAllowance: 3 },
 		})
 		expect(identityReadQueries() - beforeCold).toBe(1)
 	})

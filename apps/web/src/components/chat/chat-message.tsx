@@ -280,7 +280,8 @@ export const ChatMessage = memo(function ChatMessage({
 
 	return (
 		<Message from={message.role} data-message-id={message.id}>
-			<MessageContent>
+			{/* Upstream sizes content to fit, which squeezes tables and code into a narrow box. */}
+			<MessageContent className="group-[.is-assistant]:w-full">
 				{displayBlocks.map((block) => (
 					<ChatMessageBlock
 						key={block.kind === 'part' ? `${message.id}-${block.entry.index}` : block.id}

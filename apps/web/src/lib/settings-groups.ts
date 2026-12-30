@@ -95,8 +95,13 @@ export const ADVANCED_GROUPS = {
 	},
 	subAgents: {
 		title: 'Advanced sub-agent settings',
-		summary: 'Time limits and how many run at once.',
-		fields: ['subAgents.maxBudgetMs', 'subAgents.noProgressBudgetMs', 'subAgents.maxConcurrent'],
+		summary: 'Copies of this agent, their model and depth, time limits and how many run at once.',
+		fields: [
+			'subAgents.ephemeral',
+			'subAgents.maxBudgetMs',
+			'subAgents.noProgressBudgetMs',
+			'subAgents.maxConcurrent',
+		],
 	},
 	memory: {
 		title: 'Advanced memory settings',

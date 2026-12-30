@@ -351,6 +351,13 @@ function buildFieldElement(options: {
 			...getBaseCatalogOptions(kind, catalog, activeByokProviders, cache),
 		]
 		const byok = getUnlistedByok(kind, catalog, activeByokProviders, cache)
+		if (source.inherit) {
+			pickerOptions.unshift({
+				value: 'inherit',
+				label: 'Same as this agent',
+				detail: primary?.label ?? definition.model.id,
+			})
+		}
 		const current = valueAt(definition, field.path)
 		if (typeof current === 'string' && !pickerOptions.some((o) => o.value === current)) {
 			const provider = byokProviderOf(current)

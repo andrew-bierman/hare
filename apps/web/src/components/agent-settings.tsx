@@ -84,6 +84,8 @@ interface AgentSettingsFormProps {
 	settings: Settings
 	userId: string
 	mode?: 'full' | 'compact'
+	/** The tab to open on, when a link asked for one. */
+	initialTab?: SettingsTabId
 }
 
 /**
@@ -96,7 +98,7 @@ export function AgentSettingsForm(props: AgentSettingsFormProps) {
 	const [opened, setOpened] = useState(settings)
 	const [dirty, setDirty] = useState(false)
 	// Kept here so that a save, which opens the new version, stays on the tab.
-	const [tab, setTab] = useState<SettingsTabId>('general')
+	const [tab, setTab] = useState<SettingsTabId>(props.initialTab ?? 'general')
 	const outdated = settings.agent.versionNumber !== opened.agent.versionNumber
 	if (outdated && !dirty) setOpened(settings)
 	return (

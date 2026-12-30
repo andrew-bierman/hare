@@ -305,7 +305,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
           "placeholder": "provider/model",
         },
         "disabled": false,
-        "hint": "Answers when the chat model fails or times out, and writes compaction summaries. Reasoning effort sent: Low. A chat model on your own key (BYOK) falls back only to a model that is also on your own key, never to Hare credits.",
+        "hint": "Answers when the chat model fails or times out, and writes compaction summaries. Reasoning effort sent: Low. Compaction summary effort: Low. A chat model on your own key (BYOK) falls back only to a model that is also on your own key, never to Hare credits.",
         "label": "Fallback model",
         "options": [
           {
@@ -1101,6 +1101,9 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     },
     "section-tools-2": {
       "children": [
+        "subAgents.ephemeral.enabled",
+        "subAgents.ephemeral.model",
+        "subAgents.ephemeral.maxDepth",
         "subAgents.agents",
         "subAgents.workers",
         "subAgents.maxConcurrent",
@@ -1109,7 +1112,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "subAgents.noProgressBudgetMs",
       ],
       "props": {
-        "footer": "Delegate tasks to up to 20 sibling agents or inline workers in this organization (depth 1). Create another agent in this organization to delegate to it.",
+        "footer": "This agent starts subagents, copies of itself, whenever a task calls for one. No other agent is needed; specialists are optional.",
         "title": "Sub-agents",
       },
       "type": "Section",
@@ -1447,7 +1450,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
     "subAgents.agents": {
       "props": {
         "disabled": false,
-        "hint": "Sibling agents this agent may delegate to (up to 20). Tasks run in the background from a chat, and inside the turn on calls and API runs.",
+        "hint": "Optional: other agents in this organization to delegate to, each with its own settings (up to 20).",
         "itemFields": [
           {
             "key": "agentId",
@@ -1464,7 +1467,7 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
             ],
           },
         ],
-        "label": "Sub-agents",
+        "label": "Specialist agents",
         "maxItems": 20,
         "supportsMilestones": true,
         "value": {
@@ -1472,6 +1475,161 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         },
       },
       "type": "ListEditor",
+    },
+    "subAgents.ephemeral.enabled": {
+      "props": {
+        "disabled": false,
+        "hint": "Let this agent start copies of itself for a task, with the same model, tools, connections and limits. Tasks run in the background from a chat, and inside the turn on calls and API runs.",
+        "label": "Subagents",
+        "value": {
+          "$bindState": "/definition/subAgents/ephemeral/enabled",
+        },
+      },
+      "type": "Toggle",
+    },
+    "subAgents.ephemeral.maxDepth": {
+      "props": {
+        "disabled": false,
+        "hint": "1: subagents cannot start their own. 2: they can, one level further, within the same per-request limit.",
+        "integer": true,
+        "label": "Subagent depth",
+        "max": 2,
+        "min": 1,
+        "scale": 1,
+        "step": 1,
+        "value": {
+          "$bindState": "/definition/subAgents/ephemeral/maxDepth",
+        },
+      },
+      "type": "Stepper",
+    },
+    "subAgents.ephemeral.model": {
+      "props": {
+        "custom": {
+          "hint": "Enter any model ID as <provider>/<model>. It runs on the key your organization saved for that provider.",
+          "label": "Custom Model",
+          "placeholder": "provider/model",
+        },
+        "disabled": false,
+        "hint": null,
+        "label": "Subagent model",
+        "options": [
+          {
+            "detail": "Gemma 4 26B",
+            "label": "Same as this agent",
+            "value": "inherit",
+          },
+          {
+            "detail": "$0.50 in · $1.20 out per M tokens · 128K context",
+            "label": "Gemma 4 26B",
+            "value": "@cf/google/gemma-4-26b-a4b-it",
+          },
+          {
+            "detail": "$2.00 in · $6.00 out · $0.25 cachedInput per M tokens · 200K context",
+            "label": "llama-4-scout-17b-16e-instruct",
+            "value": "@cf/meta/llama-4-scout-17b-16e-instruct",
+          },
+          {
+            "detail": "Needs an active Anthropic key for this organization",
+            "label": "claude-opus-5-6",
+            "value": "anthropic/claude-opus-5-6",
+          },
+          {
+            "detail": "Needs an active Anthropic key for this organization",
+            "label": "claude-fable-5-2",
+            "value": "anthropic/claude-fable-5-2",
+          },
+          {
+            "detail": "Needs an active Anthropic key for this organization",
+            "label": "claude-sonnet-5-6",
+            "value": "anthropic/claude-sonnet-5-6",
+          },
+          {
+            "detail": "Needs an active Anthropic key for this organization",
+            "label": "claude-haiku-5-5",
+            "value": "anthropic/claude-haiku-5-5",
+          },
+          {
+            "detail": "Needs an active OpenAI key for this organization",
+            "label": "gpt-6.3-astra",
+            "value": "openai/gpt-6.3-astra",
+          },
+          {
+            "detail": "Needs an active OpenAI key for this organization",
+            "label": "gpt-6.2-sol",
+            "value": "openai/gpt-6.2-sol",
+          },
+          {
+            "detail": "Needs an active OpenAI key for this organization",
+            "label": "gpt-6.1-terra",
+            "value": "openai/gpt-6.1-terra",
+          },
+          {
+            "detail": "Needs an active OpenAI key for this organization",
+            "label": "gpt-6-luna",
+            "value": "openai/gpt-6-luna",
+          },
+          {
+            "detail": "Needs an active Google key for this organization",
+            "label": "gemini-4-argon",
+            "value": "google/gemini-4-argon",
+          },
+          {
+            "detail": "Needs an active Google key for this organization",
+            "label": "gemini-4-carbon",
+            "value": "google/gemini-4-carbon",
+          },
+          {
+            "detail": "Needs an active Google key for this organization",
+            "label": "gemini-4-hydrogen",
+            "value": "google/gemini-4-hydrogen",
+          },
+          {
+            "detail": "Needs an active Google key for this organization",
+            "label": "gemini-4-neon",
+            "value": "google/gemini-4-neon",
+          },
+          {
+            "detail": "Needs an active Google key for this organization",
+            "label": "gemini-3.8-flash",
+            "value": "google/gemini-3.8-flash",
+          },
+          {
+            "detail": "Needs an active Google key for this organization",
+            "label": "gemini-3.5-flash-lite",
+            "value": "google/gemini-3.5-flash-lite",
+          },
+          {
+            "detail": "Needs an active MiniMax key for this organization",
+            "label": "MiniMax-M4",
+            "value": "minimax/MiniMax-M4",
+          },
+          {
+            "detail": "Needs an active MiniMax key for this organization",
+            "label": "MiniMax-M4-Highspeed",
+            "value": "minimax/MiniMax-M4-Highspeed",
+          },
+          {
+            "detail": "Needs an active MiniMax key for this organization",
+            "label": "MiniMax-M3.1-Flash",
+            "value": "minimax/MiniMax-M3.1-Flash",
+          },
+          {
+            "detail": "Needs an active MiniMax key for this organization",
+            "label": "MiniMax-M3",
+            "value": "minimax/MiniMax-M3",
+          },
+          {
+            "detail": "Needs an active MiniMax key for this organization",
+            "label": "MiniMax-M2.5",
+            "value": "minimax/MiniMax-M2.5",
+          },
+        ],
+        "value": {
+          "$bindState": "/definition/subAgents/ephemeral/model",
+        },
+      },
+      "type": "Picker",
     },
     "subAgents.maxBudgetMs": {
       "props": {
@@ -4353,6 +4511,11 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
       },
       "subAgents": {
         "agents": [],
+        "ephemeral": {
+          "enabled": true,
+          "maxDepth": 1,
+          "model": "inherit",
+        },
         "maxBudgetMs": 1800000,
         "maxConcurrent": 2,
         "noProgressBudgetMs": 600000,

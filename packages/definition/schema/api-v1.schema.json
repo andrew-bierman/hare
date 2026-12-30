@@ -1145,6 +1145,36 @@
 										"additionalProperties": false
 									}
 								},
+								"ephemeral": {
+									"type": "object",
+									"properties": {
+										"enabled": {
+											"default": true,
+											"type": "boolean"
+										},
+										"model": {
+											"default": "inherit",
+											"anyOf": [
+												{
+													"type": "string",
+													"const": "inherit"
+												},
+												{
+													"type": "string",
+													"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/(?:@(?:cf|hf)\\/)?[A-Za-z0-9][\\w.:@-]*){1,4})$"
+												}
+											]
+										},
+										"maxDepth": {
+											"default": 1,
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 2
+										}
+									},
+									"required": ["enabled", "model", "maxDepth"],
+									"additionalProperties": false
+								},
 								"workers": {
 									"default": [],
 									"maxItems": 20,
@@ -1246,6 +1276,7 @@
 							},
 							"required": [
 								"agents",
+								"ephemeral",
 								"workers",
 								"maxBudgetMs",
 								"noProgressBudgetMs",
@@ -2674,6 +2705,36 @@
 														"additionalProperties": false
 													}
 												},
+												"ephemeral": {
+													"type": "object",
+													"properties": {
+														"enabled": {
+															"default": true,
+															"type": "boolean"
+														},
+														"model": {
+															"default": "inherit",
+															"anyOf": [
+																{
+																	"type": "string",
+																	"const": "inherit"
+																},
+																{
+																	"type": "string",
+																	"pattern": "^(?:@(?:cf|hf)\\/[A-Za-z0-9][\\w.-]*\\/[A-Za-z0-9][\\w.:@-]*|(?!dynamic\\/)[A-Za-z0-9][\\w.-]*(?:\\/(?:@(?:cf|hf)\\/)?[A-Za-z0-9][\\w.:@-]*){1,4})$"
+																}
+															]
+														},
+														"maxDepth": {
+															"default": 1,
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 2
+														}
+													},
+													"required": ["enabled", "model", "maxDepth"],
+													"additionalProperties": false
+												},
 												"workers": {
 													"default": [],
 													"maxItems": 20,
@@ -2781,6 +2842,7 @@
 											},
 											"required": [
 												"agents",
+												"ephemeral",
 												"workers",
 												"maxBudgetMs",
 												"noProgressBudgetMs",
