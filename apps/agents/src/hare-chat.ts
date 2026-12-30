@@ -1217,6 +1217,8 @@ export class HareChat extends VoiceThink<Env> {
 
 	/** Default timezone for wall-clock schedules, following the active definition. */
 	override async getDefaultTimezone() {
+		// A new facet wakes before `startAgentToolRun` says whose it is, so it has no definition yet.
+		if (this.parentPath.length > 0 && !this.#readSubAgentIdentity()) return DEFAULTS.timezone
 		return (await this.#load()).def.timezone
 	}
 
