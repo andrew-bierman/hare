@@ -253,7 +253,8 @@ describe('HareChat', () => {
 			if (isDone) break
 			parts.push(value as { type: string; delta?: string })
 		}
-		expect(parts.some((p) => p.type === 'reasoning-delta')).toBe(false)
+		expect(parts.some((p) => p.type === 'reasoning-delta')).toBe(true)
+		expect(parts.some((p) => p.type === 'reasoning-end')).toBe(true)
 		expect(parts.find((p) => p.type === 'text-delta')?.delta).toBe('from fallback')
 	})
 

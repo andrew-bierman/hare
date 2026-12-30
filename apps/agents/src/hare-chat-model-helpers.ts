@@ -82,10 +82,21 @@ function isAbortError(error: unknown): boolean {
 	return error instanceof Error && error.name === 'AbortError'
 }
 
+type StreamResult = Awaited<ReturnType<FallbackModel['doStream']>>
+type StreamPart = StreamResult['stream'] extends ReadableStream<infer Part> ? Part : never
+
+function isStreamFailure(part: StreamPart): boolean {
+	if (part.type === 'error') return true
+	if (part.type !== 'finish') return false
+	const reason = part.finishReason
+	return (typeof reason === 'string' ? reason : reason.unified) === 'error'
+}
+
 /**
- * Wraps a primary and fallback language model so that a primary stream failing or timing out
- * after `reasoning-delta` (before any `text-delta`, `tool-input-start`, `tool-call`, or non-error
- * `finish`) still falls back cleanly instead of committing on thinking tokens alone.
+ * Wraps a primary and fallback language model so that a primary stream failing or timing out before
+ * any `text-delta`, `tool-input-start`, `tool-call`, or non-error `finish` still falls back cleanly
+ * instead of committing on thinking tokens alone. Reasoning is streamed live: on failover its open
+ * blocks are closed and the fallback's reply follows.
  */
 export function withReasoningFallback(
 	primary: FallbackModel,
@@ -103,65 +114,111 @@ export function withReasoningFallback(
 			})
 		},
 		async doStream(options) {
-			let result: Awaited<ReturnType<FallbackModel['doStream']>>
+			let result: StreamResult
 			try {
 				result = await primary.doStream(options)
 			} catch (error) {
 				if (isAbortError(error) || options.abortSignal?.aborted) throw error
 				return await fallback.doStream(options)
 			}
-			const reader = result.stream.getReader()
-			const preamble: unknown[] = []
+			let reader = result.stream.getReader()
+			let cancelled = false
 			let committed = false
-			try {
+			let started = false
+			const openReasoning = new Set<string>()
+
+			/** Yields the primary's parts, and returns true if it failed before committing. */
+			async function* primaryParts(): AsyncGenerator<StreamPart, boolean> {
+				// Held back until the reply commits, so a failover leaves no empty text block.
+				const textStarts: StreamPart[] = []
+				try {
+					for (;;) {
+						const { done, value } = await reader.read()
+						if (done) {
+							yield* textStarts.splice(0)
+							return false
+						}
+						if (!committed) {
+							if (isStreamFailure(value)) return true
+							if (value.type === 'text-start') {
+								textStarts.push(value)
+								continue
+							}
+							if (value.type === 'stream-start') started = true
+							if (
+								(value.type === 'reasoning-start' || value.type === 'reasoning-delta') &&
+								typeof value.id === 'string'
+							) {
+								openReasoning.add(value.id)
+							}
+							if (value.type === 'reasoning-end' && typeof value.id === 'string') {
+								openReasoning.delete(value.id)
+							}
+							if (!STREAM_PREAMBLE_PARTS.has(value.type)) {
+								committed = true
+								yield* textStarts.splice(0)
+							}
+						}
+						yield value
+					}
+				} catch (error) {
+					if (committed || isAbortError(error) || options.abortSignal?.aborted) throw error
+					return true
+				}
+			}
+
+			const parts = primaryParts()
+			const buffered: StreamPart[] = []
+			// Nothing is visible before the first reasoning part, so a failure until then returns the fallback.
+			for (;;) {
+				const next = await parts.next()
+				if (next.done) {
+					if (!next.value) break
+					await reader.cancel().catch(() => void 0)
+					options.abortSignal?.throwIfAborted()
+					return await fallback.doStream(options)
+				}
+				buffered.push(next.value)
+				if (
+					committed ||
+					next.value.type === 'reasoning-start' ||
+					next.value.type === 'reasoning-delta'
+				) {
+					break
+				}
+			}
+
+			let cancelReason: unknown
+			async function* reply(): AsyncGenerator<StreamPart, void> {
+				yield* buffered
+				if (!(yield* parts)) return
+				await reader.cancel().catch(() => void 0)
+				options.abortSignal?.throwIfAborted()
+				if (cancelled) return
+				for (const id of openReasoning) yield { type: 'reasoning-end', id }
+				const next = await fallback.doStream(options)
+				reader = next.stream.getReader()
+				if (cancelled) return await reader.cancel(cancelReason)
 				for (;;) {
 					const { done, value } = await reader.read()
-					if (done) {
-						committed = true
-						break
-					}
-					if (value.type === 'error') {
-						break
-					}
-					if (
-						value.type === 'finish' &&
-						(typeof value.finishReason === 'string'
-							? value.finishReason === 'error'
-							: value.finishReason.unified === 'error')
-					) {
-						break
-					}
-					preamble.push(value)
-					if (!STREAM_PREAMBLE_PARTS.has(value.type)) {
-						committed = true
-						break
-					}
-				}
-			} catch (error) {
-				if (isAbortError(error) || options.abortSignal?.aborted) {
-					await reader.cancel().catch(() => void 0)
-					throw error
+					if (done) return
+					if (value.type !== 'stream-start' || !started) yield value
 				}
 			}
-			if (!committed) {
-				await reader.cancel().catch(() => void 0)
-				if (options.abortSignal?.aborted) {
-					throw options.abortSignal.reason ?? new DOMException('Aborted', 'AbortError')
-				}
-				return await fallback.doStream(options)
-			}
+
+			const output = reply()
 			return {
 				...result,
-				stream: new ReadableStream({
-					start(controller) {
-						for (const part of preamble) controller.enqueue(part as never)
-					},
+				stream: new ReadableStream<StreamPart>({
 					async pull(controller) {
-						const { done, value } = await reader.read()
+						const { done, value } = await output.next()
+						if (cancelled) return
 						if (done) controller.close()
 						else controller.enqueue(value)
 					},
 					cancel(reason) {
+						cancelled = true
+						cancelReason = reason
 						return reader.cancel(reason)
 					},
 				}),
