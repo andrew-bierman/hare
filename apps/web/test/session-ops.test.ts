@@ -117,6 +117,8 @@ describe('session, landing, sign-in config, and connect-token routes', () => {
 		const body = await res.json<Record<string, unknown>>()
 		expect(Object.keys(body).sort()).toEqual([
 			'appleConfigured',
+			'emailLinkEnabled',
+			'emailLinkMinutes',
 			'emailPasswordEnabled',
 			'githubConfigured',
 			'mode',
@@ -146,6 +148,8 @@ describe('session, landing, sign-in config, and connect-token routes', () => {
 			githubConfigured: true,
 			appleConfigured: true,
 			emailPasswordEnabled: false,
+			emailLinkEnabled: false,
+			emailLinkMinutes: 10,
 		})
 
 		const fallback = await invoke(getSignInConfigOp, { db, mode: 'self' }, null, undefined)
@@ -154,6 +158,8 @@ describe('session, landing, sign-in config, and connect-token routes', () => {
 			githubConfigured: false,
 			appleConfigured: false,
 			emailPasswordEnabled: true,
+			emailLinkEnabled: false,
+			emailLinkMinutes: 10,
 		})
 	})
 

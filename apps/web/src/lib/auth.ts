@@ -16,7 +16,7 @@ import { apple } from 'better-auth/social-providers'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { and, asc, count, eq, isNull, notExists, or, sql } from 'drizzle-orm'
 import { createAppleClientSecret } from './apple-client-secret'
-import { emailSignIn } from './email-sign-in'
+import { emailSignIn, type WaitUntil } from './email-sign-in'
 import { fetchGithubUserInfo } from './github-user-info'
 
 export type AuthEnv = Cloudflare.Env
@@ -240,7 +240,7 @@ function requireSingleRole(role: string) {
 		throw new APIError('BAD_REQUEST', { message: 'A member has one role: owner, admin or member.' })
 }
 
-export function createAuth(env: AuthEnv) {
+export function createAuth(env: AuthEnv, options: { waitUntil?: WaitUntil } = {}) {
 	const secret = env.BETTER_AUTH_SECRET?.trim()
 	if (!secret) throw new Error('BETTER_AUTH_SECRET is not configured')
 	const baseURL = env.BETTER_AUTH_URL?.replace(/\/+$/, '')
@@ -603,7 +603,7 @@ export function createAuth(env: AuthEnv) {
 				},
 			}),
 			admin({ adminUserIds }),
-			emailSignIn({ env, launched: isLaunched(env) }),
+			emailSignIn({ env, launched: isLaunched(env), waitUntil: options.waitUntil }),
 			jwt(),
 			// Native app (S0) and MCP clients (K2 slice 2): authorization code + PKCE, JWT access tokens
 			// bound to `resource` (RFC 8707): `/api/v1` for native, `/mcp` for MCP.
