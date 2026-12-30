@@ -1,9 +1,14 @@
-// Pure helpers for multi-agent delegation topology summaries, milestone validation, and workflow run observability.
-import { isRunActive, type WorkflowRunStatus, type WorkflowStepRunView } from '@hare/definition'
-import { MAX_MILESTONE_NAMES, type SubAgentEntry } from '@/lib/sub-agent-milestones'
+// Pure helpers for multi-agent delegation topology summaries and workflow run observability.
+import {
+	type AgentDefinition,
+	isRunActive,
+	type WorkflowRunStatus,
+	type WorkflowStepRunView,
+} from '@hare/definition'
 import { isAwaitingApproval } from '@/lib/workflow-runs'
 
-export const MAX_SUB_AGENTS = 5
+/** The schema's limit on declared sub-agents. */
+export const MAX_SUB_AGENTS = 20
 
 export interface DelegatedAgentInfo {
 	id: string
@@ -18,11 +23,8 @@ export interface DelegationFleetSummary {
 	max: number
 	waitCount: number
 	backgroundCount: number
-	withMilestonesCount: number
-	totalMilestones: number
 	pausedCount: number
 	missingCount: number
-	overMilestoneLimitCount: number
 }
 
 export interface WorkflowRunProgress {
@@ -59,31 +61,19 @@ export function formatCompactDurationMs(ms: number | undefined): string {
 
 /** Summarizes an agent's sub-agent delegation graph, highlighting paused or missing targets. */
 export function summarizeDelegationFleet(input: {
-	entries: readonly SubAgentEntry[]
+	entries: readonly AgentDefinition['subAgents']['agents'][number][]
 	agentsById: ReadonlyMap<string, DelegatedAgentInfo>
 	agentsLoaded?: boolean
 }): DelegationFleetSummary {
 	const loaded = input.agentsLoaded ?? true
 	let waitCount = 0
 	let backgroundCount = 0
-	let withMilestonesCount = 0
-	let totalMilestones = 0
 	let pausedCount = 0
 	let missingCount = 0
-	let overMilestoneLimitCount = 0
 
 	for (const entry of input.entries) {
 		if (entry.mode === 'background') backgroundCount += 1
 		else waitCount += 1
-
-		const milestoneCount = entry.milestones?.names.length ?? 0
-		if (milestoneCount > 0) {
-			withMilestonesCount += 1
-			totalMilestones += milestoneCount
-		}
-		if (milestoneCount > MAX_MILESTONE_NAMES) {
-			overMilestoneLimitCount += 1
-		}
 
 		if (loaded) {
 			const target = input.agentsById.get(entry.agentId)
@@ -97,11 +87,8 @@ export function summarizeDelegationFleet(input: {
 		max: MAX_SUB_AGENTS,
 		waitCount,
 		backgroundCount,
-		withMilestonesCount,
-		totalMilestones,
 		pausedCount,
 		missingCount,
-		overMilestoneLimitCount,
 	}
 }
 

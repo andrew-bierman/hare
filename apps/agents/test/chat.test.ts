@@ -26,12 +26,7 @@ import {
 	voiceAssistantTemplate,
 	webResearcherTemplate,
 } from '../../../packages/templates/src'
-import {
-	formatModelChatError,
-	subAgentDetachedConfig,
-	turnOriginFor,
-	withReasoningFallback,
-} from '../src/hare-chat'
+import { formatModelChatError, turnOriginFor, withReasoningFallback } from '../src/hare-chat'
 import {
 	ask,
 	CATALOG,
@@ -2276,14 +2271,14 @@ describe('Sub-agents', () => {
 		await vi.waitFor(
 			async () => {
 				const page = await call<{
-					messages: Array<{ role: string; parts: Array<{ text?: string }> }>
+					messages: Array<{ metadata?: unknown }>
 				}>(ws, 'getHistoryPage', [{ limit: 20 }])
 				const notices = page.messages.filter(
-					(m) =>
-						m.role === 'user' &&
-						m.parts.some((p) => p.text?.includes('Background sub-agent "Worker"')),
+					(m) => (m.metadata as { source?: string } | undefined)?.source === 'task',
 				)
-				expect(notices.length).toBe(1)
+				expect(notices.map((m) => m.metadata)).toMatchObject([
+					{ name: 'Worker', status: 'completed' },
+				])
 			},
 			{ timeout: 10_000 },
 		)
@@ -2296,6 +2291,32 @@ describe('Sub-agents', () => {
 			parentAgentId: parentId,
 			userId: 'user-1',
 		})
+	})
+
+	it('stops a background task on request and refuses one it never started', async () => {
+		const childId = await seedNamed('Sleeper')
+		const parentId = await seedNamed('Manager', {
+			subAgents: { agents: [{ agentId: childId, mode: 'background' }] },
+		})
+		const { ws, frames } = await connect(parentId)
+		const { request } = sendChat(
+			ws,
+			`${TOOL_CALL_PREFIX}ask_sleeper:${JSON.stringify({ task: `answer ${SLOW_WORD}` })}`,
+		)
+		await done(frames, request)
+		const events = () =>
+			frames
+				.filter((f) => f.type === 'agent-tool-event')
+				.map((f) => (f as { event: { kind: string; runId: string } }).event)
+		const { runId } = events().find((e) => e.kind === 'started')!
+
+		await expect(call(ws, 'cancelTask', ['agent-tool:none'])).rejects.toThrow('No such task')
+		await call(ws, 'cancelTask', [runId])
+
+		await vi.waitFor(() => expect(events().map((e) => e.kind)).toContain('aborted'), {
+			timeout: 10_000,
+		})
+		ws.close()
 	})
 
 	it('posts one give-up notice when a detached run hits budget-exceeded', async () => {
@@ -2338,95 +2359,6 @@ describe('Sub-agents', () => {
 			{ timeout: 5_000 },
 		)
 		ws.close()
-	})
-
-	it('passes onMilestones names and mode in detached config for a background sub-agent', () => {
-		const def = parseDefinition(
-			definition({
-				subAgents: {
-					agents: [
-						{
-							agentId: 'worker-1',
-							mode: 'background',
-							milestones: { names: ['plan', 'report'], mode: 'react' },
-						},
-					],
-				},
-			}),
-		)
-		const entry = def.subAgents.agents[0]!
-		expect(subAgentDetachedConfig(def, entry)).toEqual({
-			notify: true,
-			maxBudgetMs: def.subAgents.maxBudgetMs,
-			noProgressBudgetMs: def.subAgents.noProgressBudgetMs,
-			onMilestones: { names: ['plan', 'report'], mode: 'react' },
-		})
-	})
-
-	it('defaults sub-agent milestone mode to narrate when omitted', () => {
-		const def = parseDefinition(
-			definition({
-				subAgents: {
-					agents: [{ agentId: 'worker-1', mode: 'background', milestones: { names: ['plan'] } }],
-				},
-			}),
-		)
-		const entry = def.subAgents.agents[0]!
-		expect(subAgentDetachedConfig(def, entry).onMilestones).toEqual({
-			names: ['plan'],
-			mode: 'narrate',
-		})
-		// Even a raw entry whose mode was omitted defaults to narrate at runtime.
-		const raw = { ...entry, milestones: { names: ['plan'] } }
-		expect(subAgentDetachedConfig(def, raw).onMilestones).toEqual({
-			names: ['plan'],
-			mode: 'narrate',
-		})
-	})
-
-	it('omits onMilestones for wait sub-agents and empty or missing milestone names', () => {
-		const wait = parseDefinition(
-			definition({
-				subAgents: {
-					agents: [
-						{
-							agentId: 'worker-1',
-							mode: 'wait',
-							milestones: { names: ['plan'], mode: 'react' },
-						},
-					],
-				},
-			}),
-		)
-		expect(subAgentDetachedConfig(wait, wait.subAgents.agents[0]!)).not.toHaveProperty(
-			'onMilestones',
-		)
-
-		const empty = parseDefinition(
-			definition({
-				subAgents: {
-					agents: [
-						{
-							agentId: 'worker-1',
-							mode: 'background',
-							milestones: { names: [], mode: 'react' },
-						},
-					],
-				},
-			}),
-		)
-		expect(subAgentDetachedConfig(empty, empty.subAgents.agents[0]!)).not.toHaveProperty(
-			'onMilestones',
-		)
-
-		const omitted = parseDefinition(
-			definition({
-				subAgents: { agents: [{ agentId: 'worker-1', mode: 'background' }] },
-			}),
-		)
-		expect(subAgentDetachedConfig(omitted, omitted.subAgents.agents[0]!)).not.toHaveProperty(
-			'onMilestones',
-		)
 	})
 
 	it('refuses a child run when the ledger refuses and charges nothing for the child', async () => {

@@ -133,6 +133,9 @@ export const ChatToolPartCard = memo(function ChatToolPartCard({
 				</div>
 			)}
 			{code?.status === 'paused' && <PausedCodeRun executionId={code.executionId} />}
+			{runs.map((run) => (
+				<SubAgentRunRow key={run.runId} run={run} />
+			))}
 			<ToolContent>
 				{(inputCopyText || outputSummary?.copyText) && (
 					<div className="flex flex-wrap items-center justify-end gap-1">
@@ -146,9 +149,6 @@ export const ChatToolPartCard = memo(function ChatToolPartCard({
 					</div>
 				)}
 				<ToolInput input={part.input} />
-				{runs.map((run) => (
-					<SubAgentRunRow key={run.runId} run={run} />
-				))}
 				{asyncRuns.map((run) => (
 					<BackgroundRunRow key={run.handleId} run={run} onCancel={onCancelAsyncTool} />
 				))}

@@ -62,7 +62,7 @@ export type McpElicitationMode = (typeof MCP_ELICITATION_MODES)[number]
 export const SUB_AGENT_MODES = ['wait', 'background'] as const
 export type SubAgentMode = (typeof SUB_AGENT_MODES)[number]
 
-/** How a detached sub-agent surfaces `reportProgress` milestones: narrate as a status line or react as a turn. */
+/** Values of the unused `subAgents.agents[].milestones.mode`. */
 export const MILESTONE_MODES = ['narrate', 'react'] as const
 export type MilestoneMode = (typeof MILESTONE_MODES)[number]
 
@@ -330,7 +330,7 @@ export const AgentDefinitionV1 = z
 							agentId: z.string().min(1),
 							/** `wait` returns the answer inside the turn; `background` runs detached and notifies on finish. */
 							mode: z.enum(SUB_AGENT_MODES).default('wait'),
-							/** Milestone notifications for detached runs; omitted or empty `names` turns them off. */
+							/** Accepted so saved definitions stay valid; nothing reads it. */
 							milestones: z
 								.strictObject({
 									names: z.array(z.string().min(1)).max(20),
@@ -368,9 +368,9 @@ export const AgentDefinitionV1 = z
 					.default(600_000),
 				/** Max concurrent sub-agent runs from one parent thread. */
 				maxConcurrent: z.number().int().min(1).max(20).default(2),
-				/** Max total sub-agent spawns allowed per parent thread (0 disables cap). */
+				/** Max sub-agent runs one turn may start (0 disables the cap). */
 				threadMaxSpawns: z.number().int().min(0).max(200).default(20),
-				/** Optional per-thread USD ceiling for sub-agent fan-out; null disables separate cap. */
+				/** Accepted so saved definitions stay valid; nothing reads it. */
 				threadBudgetUsd: z.number().min(0).max(1_000).nullable().default(null),
 			})
 			.prefault({}),
