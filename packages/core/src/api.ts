@@ -1,5 +1,6 @@
 // Elysia HTTP API generated from @hare/core operations, targeting Cloudflare Workers (aot: false).
 import { openapi } from '@elysiajs/openapi'
+import { describeError, isTransientDbError } from '@hare/data'
 import { contentDispositionHeader, formatAttachmentSize, MAX_ATTACHMENT_BYTES } from '@hare/kit'
 import { Elysia } from 'elysia'
 import { CloudflareAdapter } from 'elysia/adapter/cloudflare-worker'
@@ -17,6 +18,8 @@ import {
 import { getActivityOp } from './activity'
 import {
 	createAgentOp,
+	DuplicateAgentBody,
+	duplicateAgentOp,
 	listAgentsOp,
 	newAgentOptionsOp,
 	SetAgentPausedBody,
@@ -36,6 +39,8 @@ import {
 	ChangeMemberRoleBody,
 	changeMemberRoleOp,
 	createInviteLinkOp,
+	InviteByEmailBody,
+	inviteByEmailOp,
 	getInviteInfo,
 	InviteInfoOutput,
 	leaveOrganizationOp,
@@ -43,6 +48,7 @@ import {
 	removeMemberOp,
 	revokeInviteOp,
 } from './members'
+import { getEmailSignInSettingsOp, SetEmailSignInBody, setEmailSignInOp } from './sign-in-settings'
 import { getMcpConnectionsOp } from './mcp'
 import { listMcpCatalogOp, ListMcpCatalogQuery } from './mcp-catalog'
 import {
@@ -252,6 +258,14 @@ export function createApi(deps: ApiDeps) {
 	const list = opRoute(deps, listAgentsOp, { hasBody: false })
 	const options = opRoute(deps, newAgentOptionsOp, { hasBody: false })
 	const create = opRoute(deps, createAgentOp, { hasBody: true })
+	const duplicate = opRoute(deps, duplicateAgentOp, {
+		hasBody: true,
+		bodySchema: DuplicateAgentBody,
+		input: (params, body) => ({
+			...(body && typeof body === 'object' ? body : {}),
+			agentId: params.agentId,
+		}),
+	})
 	const setPaused = opRoute(deps, setAgentPausedOp, {
 		hasBody: true,
 		bodySchema: SetAgentPausedBody,
@@ -473,6 +487,15 @@ export function createApi(deps: ApiDeps) {
 	})
 	const leaveOrganization = opRoute(deps, leaveOrganizationOp, { hasBody: false })
 	const createInvite = opRoute(deps, createInviteLinkOp, { hasBody: false })
+	const inviteByEmail = opRoute(deps, inviteByEmailOp, {
+		hasBody: true,
+		bodySchema: InviteByEmailBody,
+	})
+	const emailSignInSettings = opRoute(deps, getEmailSignInSettingsOp, { hasBody: false })
+	const setEmailSignIn = opRoute(deps, setEmailSignInOp, {
+		hasBody: true,
+		bodySchema: SetEmailSignInBody,
+	})
 	const revokeInvite = opRoute(deps, revokeInviteOp, {
 		hasBody: false,
 		input: (params) => ({ invitationId: params.invitationId }),
@@ -639,6 +662,16 @@ export function createApi(deps: ApiDeps) {
 				set.status = 404
 				return { error: 'NOT_FOUND', message: 'No such route.' }
 			}
+			// The error's own text can span lines and carry bound values: log a one-line summary first.
+			console.error('api/v1', new URL(request.url).pathname, JSON.stringify(describeError(error)))
+			if (isTransientDbError(error)) {
+				set.status = 503
+				set.headers['retry-after'] = '1'
+				return {
+					error: 'SERVICE_UNAVAILABLE',
+					message: 'Hare is briefly unavailable. Try again in a moment.',
+				}
+			}
 			console.error('api/v1', error)
 			set.status = 500
 			return { error: 'INTERNAL_SERVER_ERROR', message: 'Something went wrong.' }
@@ -654,6 +687,7 @@ export function createApi(deps: ApiDeps) {
 		.get('/orgs/:orgId/agents', list.handler, list.hook)
 		.get('/orgs/:orgId/agents/options', options.handler, options.hook)
 		.post('/orgs/:orgId/agents', create.handler, create.hook)
+		.post('/orgs/:orgId/agents/:agentId/duplicate', duplicate.handler, duplicate.hook)
 		.put('/orgs/:orgId/agents/:agentId/paused', setPaused.handler, setPaused.hook)
 		.get('/orgs/:orgId/agents/:agentId/settings', agentSettings.handler, agentSettings.hook)
 		.get('/orgs/:orgId/agents/:agentId/definition', agentDefinition.handler, agentDefinition.hook)
@@ -879,6 +913,8 @@ export function createApi(deps: ApiDeps) {
 		.patch('/admin/orgs/:orgId/caps', setOrgCaps.handler, setOrgCaps.hook)
 		.patch('/admin/orgs/:orgId/status', setOrgSuspended.handler, setOrgSuspended.hook)
 		.patch('/admin/orgs/:orgId/voice', setOrgVoice.handler, setOrgVoice.hook)
+		.get('/admin/email-sign-in', emailSignInSettings.handler, emailSignInSettings.hook)
+		.patch('/admin/email-sign-in', setEmailSignIn.handler, setEmailSignIn.hook)
 		.get('/me/push-devices', pushDevices.handler, pushDevices.hook)
 		.post('/me/push-devices', registerPushDevice.handler, registerPushDevice.hook)
 		.delete('/me/push-devices', unregisterPushDevice.handler, unregisterPushDevice.hook)
@@ -898,6 +934,7 @@ export function createApi(deps: ApiDeps) {
 		.patch('/push/preferences', pushPreference.handler, pushPreference.hook)
 		.post('/reports', reportMessage.handler, reportMessage.hook)
 		.post('/orgs/:orgId/invites', createInvite.handler, createInvite.hook)
+		.post('/orgs/:orgId/invites/email', inviteByEmail.handler, inviteByEmail.hook)
 		.delete('/orgs/:orgId/invites/:invitationId', revokeInvite.handler, revokeInvite.hook)
 		.get(
 			'/invites/:invitationId',

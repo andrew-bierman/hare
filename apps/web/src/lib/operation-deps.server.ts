@@ -11,6 +11,8 @@ import { APIError } from 'better-auth/api'
 import { type AppleConfigEnv, isAppleConfigured } from './apple-config'
 import { isLaunched } from './auth'
 import { getAuth } from './auth-guards'
+import { emailSignInStatus, writeEmailSignInSwitch } from './email-sign-in'
+import { isMailConfigured, linkMail, MailError, sendMail } from './mailer'
 import { signConnectToken } from './connect-token'
 import { agentFilesViaBinding } from './files.server'
 import { readMcpConnectionsViaBinding } from './mcp-connections.server'
@@ -66,6 +68,21 @@ export function buildOperationDeps(options: { request?: Request } = {}): Operati
 			emailPasswordEnabled: isSelfHosted(env.HARE_MODE),
 		},
 		vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim() || undefined,
+		emailSignIn: {
+			status: () => emailSignInStatus(env),
+			setSwitch: (on) => writeEmailSignInSwitch({ env, on }),
+		},
+		sendLinkMail: isMailConfigured(env)
+			? async (mail) => {
+					try {
+						await sendMail({ env, mail: linkMail(mail) })
+					} catch (error) {
+						if (error instanceof MailError && error.reason === 'rate_limited')
+							throw new OperationError('TOO_MANY_REQUESTS', error.message)
+						throw error
+					}
+				}
+			: undefined,
 		getOpenApiSpec: getHareOpenApiSpec,
 		runAgent: runAgentViaBinding,
 		files: agentFilesViaBinding,

@@ -1,6 +1,14 @@
 import { type CompactionFunction, createCompactFunction } from 'agents/sessions'
 import { describe, expect, it, vi } from 'vitest'
-import { applySessionCompaction, boundSummaryRound, COMPACTION_OFF } from '../src'
+import {
+	applySessionCompaction,
+	boundSummaryRound,
+	COMPACTION_OFF,
+	capSummaryPrompt,
+	midTurnSummaryTimeoutMs,
+	planSummaryRound,
+	summarySpeedAfter,
+} from '../src'
 
 function fakeSession() {
 	return {
@@ -113,5 +121,78 @@ describe('boundSummaryRound', () => {
 		const compacted = [...thread.slice(0, 3), summary, ...thread.slice(40)]
 		const round = boundSummaryRound(compacted, sizes)
 		expect(round.length).toBe(boundSummaryRound(thread, sizes).length + 1)
+	})
+})
+
+describe('planSummaryRound', () => {
+	const defaults = { summaryRoundTokens: 32_000, timeoutMs: 120_000 }
+
+	it('sizes an untimed summary to finish in half its timeout', () => {
+		expect(planSummaryRound(defaults)).toEqual({ roundTokens: 30_000, maxOutputTokens: 6_000 })
+	})
+
+	it('never plans a round larger than the setting, however fast the model', () => {
+		expect(planSummaryRound({ ...defaults, tokensPerSecond: 1_000 })).toEqual({
+			roundTokens: 32_000,
+			maxOutputTokens: 8_000,
+		})
+	})
+
+	it('gives a slow model a smaller round and a shorter summary', () => {
+		expect(planSummaryRound({ ...defaults, tokensPerSecond: 20 })).toEqual({
+			roundTokens: 6_000,
+			maxOutputTokens: 1_200,
+		})
+	})
+
+	it('plans for the shorter time a summary has in the middle of a turn', () => {
+		expect(planSummaryRound({ ...defaults, timeoutMs: 30_000 }).maxOutputTokens).toBe(1_500)
+	})
+
+	it('keeps enough output for a summary worth storing', () => {
+		expect(planSummaryRound({ ...defaults, tokensPerSecond: 1 }).maxOutputTokens).toBe(512)
+	})
+})
+
+describe('summarySpeedAfter', () => {
+	it('takes the speed a finished summary measured', () => {
+		expect(summarySpeedAfter({ outcome: { outputTokens: 3_000, durationMs: 60_000 } })).toBe(50)
+	})
+
+	it('keeps the estimate when a summary was too short to time', () => {
+		expect(
+			summarySpeedAfter({ previous: 80, outcome: { outputTokens: 40, durationMs: 4_000 } }),
+		).toBe(80)
+	})
+
+	it('halves the estimate after a summary that ran out of time, down to a floor', () => {
+		expect(summarySpeedAfter({ outcome: 'failed' })).toBe(50)
+		expect(summarySpeedAfter({ previous: 6, outcome: 'failed' })).toBe(5)
+	})
+})
+
+describe('midTurnSummaryTimeoutMs', () => {
+	it('ends a summary in half the stall limit, so the watchdog never fires on it', () => {
+		expect(midTurnSummaryTimeoutMs({ summaryTimeoutMs: 120_000, stallTimeoutMs: 180_000 })).toBe(
+			90_000,
+		)
+		expect(midTurnSummaryTimeoutMs({ summaryTimeoutMs: 600_000, stallTimeoutMs: 60_000 })).toBe(
+			30_000,
+		)
+	})
+
+	it('leaves a shorter summary timeout, and one with no stall limit, alone', () => {
+		expect(midTurnSummaryTimeoutMs({ summaryTimeoutMs: 20_000, stallTimeoutMs: 180_000 })).toBe(
+			20_000,
+		)
+		expect(midTurnSummaryTimeoutMs({ summaryTimeoutMs: 120_000, stallTimeoutMs: 0 })).toBe(120_000)
+	})
+})
+
+describe('capSummaryPrompt', () => {
+	it('states a limit under the cap after the SDK prompt', () => {
+		const prompt = capSummaryPrompt('Target ~6400 tokens.', 6_000)
+		expect(prompt.startsWith('Target ~6400 tokens.')).toBe(true)
+		expect(prompt).toContain('Hard limit: 4800 tokens')
 	})
 })

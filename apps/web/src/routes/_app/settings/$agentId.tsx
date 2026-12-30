@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, type ErrorComponentProps, Link, useRouter } from '@tanstack/react-router'
 import {
+	CopyIcon,
 	DownloadIcon,
 	FileUpIcon,
 	MessageSquareIcon,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react'
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import { AgentSettingsForm } from '@/components/agent-settings'
+import { SettingsAttention } from '@/components/agent-settings/settings-attention'
 import { ImportAgentDialog, useExportAgent } from '@/components/agent-export-import'
 import { ConfirmDialog } from '@/components/confirm-button'
 import { StaleUpdateFallback } from '@/components/route-fallbacks'
@@ -33,6 +35,7 @@ import {
 } from '@/components/ui/empty'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useDuplicateAgent } from '@/lib/agent-duplicate'
 import { useSetAgentPaused } from '@/lib/agent-pause'
 import { agentsQuery } from '@/lib/agent-queries'
 import { agentSettingsQuery } from '@/lib/agent-settings'
@@ -60,6 +63,7 @@ function AgentActions(props: {
 	const { orgId, agentId, canManage, triggerRef } = props
 	const [importOpen, setImportOpen] = useState(false)
 	const [pauseOpen, setPauseOpen] = useState(false)
+	const duplicate = useDuplicateAgent({ orgId, agentId })
 	const { exportAgent, prefetchExport, isPending } = useExportAgent(orgId, agentId)
 	const agent = useAgent(orgId, agentId)
 	const setPaused = useSetAgentPaused({ orgId, agentId })
@@ -86,6 +90,12 @@ function AgentActions(props: {
 						<FileUpIcon />
 						Import agent
 					</DropdownMenuItem>
+					{canManage && (
+						<DropdownMenuItem disabled={duplicate.isPending} onSelect={() => duplicate.mutate()}>
+							<CopyIcon />
+							Duplicate
+						</DropdownMenuItem>
+					)}
 					{canManage && agent && agent.status !== 'suspended' && (
 						<>
 							<DropdownMenuSeparator />
@@ -238,6 +248,12 @@ function AgentSettingsPage() {
 							agentId={agentId}
 							canManage={data.canEdit}
 							onResumed={() => actionsRef.current?.focus()}
+						/>
+						<SettingsAttention
+							orgId={orgId}
+							agentId={agentId}
+							userId={session.user.id}
+							definition={data.definition}
 						/>
 						<AgentSettingsForm key={agentId} settings={data} userId={session.user.id} />
 					</>

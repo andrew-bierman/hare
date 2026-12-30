@@ -163,6 +163,29 @@ export interface OperationDeps {
 		appleConfigured: boolean
 		emailPasswordEnabled: boolean
 	}
+	/**
+	 * Sends a short message with one link; absent when this deployment cannot send mail. Throws
+	 * OperationError when the send is refused.
+	 */
+	sendLinkMail?: (mail: {
+		to: string
+		subject: string
+		intro: string
+		linkLabel: string
+		url: string
+		outro: string
+	}) => Promise<void>
+	/** Sign-in by emailed link: its effective state, and the platform admin's switch. */
+	emailSignIn?: {
+		status: () => Promise<{
+			enabled: boolean
+			switchOn: boolean
+			available: boolean
+			canSwitch: boolean
+			linkMinutes: number
+		}>
+		setSwitch: (on: boolean) => Promise<void>
+	}
 	/** Signs a connect token for a verified org member (implemented by hare-web using Better Auth). */
 	signConnectToken?: (options: {
 		userId: string

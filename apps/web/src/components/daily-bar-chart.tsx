@@ -59,7 +59,7 @@ const DailyBarChartCanvas = lazy(async () => {
 						tickFormatter={formatDay}
 					/>
 					<YAxis
-						width={52}
+						width="auto"
 						tickLine={false}
 						axisLine={false}
 						tickCount={4}

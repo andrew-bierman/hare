@@ -29,6 +29,15 @@ export const adminReconcileRunsQuery = queryOptions({
 	queryFn: async () => unwrap(await (await apiClient()).v1.admin['reconcile-runs'].get()),
 })
 
+export const emailSignInSettingsQuery = queryOptions({
+	queryKey: ['admin', 'email-sign-in'] as const,
+	queryFn: async () => unwrap(await (await apiClient()).v1.admin['email-sign-in'].get()),
+})
+
+export async function setEmailSignInRequest(enabled: boolean) {
+	return unwrap(await (await apiClient()).v1.admin['email-sign-in'].patch({ enabled }))
+}
+
 export async function grantOrgCreditsRequest(orgId: string, input: GrantCreditsBody) {
 	return unwrap(await (await apiClient()).v1.admin.orgs({ orgId }).grant.post(input))
 }

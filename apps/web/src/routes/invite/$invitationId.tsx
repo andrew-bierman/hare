@@ -2,10 +2,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { EmailSignInForm } from '@/components/email-sign-in-form'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldDescription, FieldGroup } from '@/components/ui/field'
 import { authClient } from '@/lib/auth-client'
+import { getSignInConfig } from '@/lib/auth-config'
 import {
 	acceptInviteRequest,
 	clearInviteCookieRequest,
@@ -19,11 +21,12 @@ export const Route = createFileRoute('/invite/$invitationId')({
 		error: typeof search.error === 'string' ? search.error : undefined,
 	}),
 	loader: async ({ params }) => {
-		const [invite, session] = await Promise.all([
+		const [invite, session, signInConfig] = await Promise.all([
 			fetchInviteInfoRequest(params.invitationId),
 			getSession(),
+			getSignInConfig(),
 		])
-		return { invite, session }
+		return { invite, session, signInConfig }
 	},
 	component: AcceptInvitePage,
 })
@@ -81,7 +84,7 @@ function InviteActionButton({
 function AcceptInvitePage() {
 	const { invitationId } = Route.useParams()
 	const { error } = Route.useSearch()
-	const { invite, session } = Route.useLoaderData()
+	const { invite, session, signInConfig } = Route.useLoaderData()
 	const navigate = useNavigate()
 	const queryClient = useQueryClient()
 	const [pending, setPending] = useState(false)
@@ -150,7 +153,8 @@ function AcceptInvitePage() {
 								/>
 								{error ? (
 									<FieldDescription className="text-center text-destructive">
-										Sign-in failed. Make sure the invite link is still valid.
+										Sign-in failed. An emailed sign-in link works once and for a short time, so ask
+										for a new one.
 									</FieldDescription>
 								) : null}
 								{acceptError ? (
@@ -159,6 +163,14 @@ function AcceptInvitePage() {
 									</FieldDescription>
 								) : null}
 							</Field>
+							{!invalidReason && !session && signInConfig.emailLinkEnabled ? (
+								<EmailSignInForm
+									callbackURL={`/invite/${invitationId}`}
+									errorCallbackURL={`/invite/${invitationId}`}
+									linkMinutes={signInConfig.emailLinkMinutes}
+									disabled={pending}
+								/>
+							) : null}
 						</FieldGroup>
 					</CardContent>
 				</Card>

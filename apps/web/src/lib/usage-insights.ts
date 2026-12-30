@@ -82,6 +82,24 @@ export function computeDailyCapProgress(
 	return { percent, clampedPercent, remainingMicroUsd, tone }
 }
 
+const compactUsd = new Intl.NumberFormat('en-US', {
+	style: 'currency',
+	currency: 'USD',
+	notation: 'compact',
+	maximumFractionDigits: 2,
+})
+
+/** Short USD axis tick from micro-USD: `$0`, `$0.05`, `$12.34`, `$1.2K`. */
+export function formatCompactUsdTick(microUsd: number): string {
+	const usd = microUsd / 1_000_000
+	if (usd === 0) return '$0'
+	const abs = Math.abs(usd)
+	if (abs >= 1_000) return compactUsd.format(usd)
+	if (abs >= 0.01) return `$${usd.toFixed(2).replace(/\.00$/, '')}`
+	if (abs >= 0.0001) return `$${usd.toFixed(4).replace(/0+$/, '')}`
+	return usd > 0 ? '<$0.0001' : '>-$0.0001'
+}
+
 export interface AgentSpendRow {
 	readonly agentId: string
 	readonly agentName: string

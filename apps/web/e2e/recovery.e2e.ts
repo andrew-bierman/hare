@@ -141,7 +141,7 @@ test('Try again recovers the parts of a page that load by themselves', async ({
 	const agentId = await createAgent(page)
 	const parts = [
 		{
-			path: '/usage',
+			path: '/provider-keys',
 			api: /\/provider-keys$/,
 			title: 'Could not load provider keys',
 			shows: 'No provider keys yet.',

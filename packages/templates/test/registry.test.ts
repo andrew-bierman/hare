@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest'
 import fixture from '../../kit/test/fixtures/workers-ai-models.json'
 import {
 	agentTemplates,
+	approvalReportTemplate,
 	assistantTemplate,
+	browserAgentTemplate,
+	coderTemplate,
 	geminiDocsTemplate,
 	getTemplate,
 	hareGuideTemplate,
@@ -51,6 +54,9 @@ describe('template registry', () => {
 		expect(getTemplate('mcp-connector')).toBe(mcpConnectorTemplate)
 		expect(getTemplate('gemini-docs')).toBe(geminiDocsTemplate)
 		expect(getTemplate('voice-assistant')).toBe(voiceAssistantTemplate)
+		expect(getTemplate('coder')).toBe(coderTemplate)
+		expect(getTemplate('browser-agent')).toBe(browserAgentTemplate)
+		expect(getTemplate('approval-report')).toBe(approvalReportTemplate)
 		expect(getTemplate('worker')).toBe(workerTemplate)
 		expect(getTemplate('does-not-exist')).toBeUndefined()
 	})
@@ -285,6 +291,90 @@ describe('template registry', () => {
 		expect(() => resolve(voiceAssistantTemplate, { voice: { enabled: false } })).toThrow(
 			LockedOverrideError,
 		)
+	})
+
+	it('ships coder with sandboxed code and files that ask first', () => {
+		expect(templateKindOf(coderTemplate)).toBe('agent')
+		const coder = resolve(coderTemplate)
+		expect(coder.tools).toMatchObject({
+			codeExecution: true,
+			workspace: true,
+			browser: false,
+			webSearch: false,
+			webFetch: false,
+			reminders: false,
+			approval: { codeExecution: 'ask', workspace: 'ask' },
+		})
+
+		expect(offeredTemplates()).toContain(coderTemplate)
+		const noCode = offeredTemplates(liveCapabilities({ code: false }))
+		expect(noCode).not.toContain(coderTemplate)
+		expect(noCode).toContain(notesTemplate)
+		expect(offeredTemplates(liveCapabilities({ workspace: false }))).not.toContain(coderTemplate)
+	})
+
+	it('ships browser-agent with the browser, told to read pages without screenshots', () => {
+		expect(templateKindOf(browserAgentTemplate)).toBe('agent')
+		const browserAgent = resolve(browserAgentTemplate)
+		expect(browserAgent.tools).toMatchObject({
+			browser: true,
+			codeExecution: false,
+			workspace: false,
+			webSearch: false,
+			webFetch: false,
+			reminders: false,
+			approval: { browser: 'ask' },
+		})
+		expect(browserAgent.instructions).toContain('Runtime.evaluate')
+		expect(browserAgent.instructions).toContain('Screenshots are not available')
+
+		expect(offeredTemplates()).toContain(browserAgentTemplate)
+		const noBrowser = offeredTemplates(liveCapabilities({ browser: false }))
+		expect(noBrowser).not.toContain(browserAgentTemplate)
+		expect(noBrowser).toContain(webResearcherTemplate)
+	})
+
+	it('ships approval-report with a workflow that publishes only after approval', () => {
+		expect(templateKindOf(approvalReportTemplate)).toBe('agent')
+		const report = resolve(approvalReportTemplate)
+		expect(report.tools).toMatchObject({
+			codeExecution: false,
+			browser: false,
+			workspace: false,
+			webSearch: false,
+			webFetch: false,
+			reminders: false,
+		})
+		expect(report.workflows).toHaveLength(1)
+		expect(report.workflows[0]).toMatchObject({
+			name: 'report',
+			triggers: { webhook: false },
+			steps: [
+				{
+					id: 'draft',
+					type: 'agent',
+					needs: [],
+					prompt: expect.stringContaining('{{input}}'),
+				},
+				{
+					id: 'approve',
+					type: 'approval',
+					needs: ['draft'],
+					message: expect.stringContaining('{{steps.draft.text}}'),
+				},
+				{
+					id: 'publish',
+					type: 'agent',
+					needs: ['approve'],
+					prompt: expect.stringContaining('{{steps.draft.text}}'),
+				},
+			],
+		})
+
+		expect(offeredTemplates()).toContain(approvalReportTemplate)
+		const noWorkflows = offeredTemplates(liveCapabilities({ workflows: false }))
+		expect(noWorkflows).not.toContain(approvalReportTemplate)
+		expect(noWorkflows).toContain(plannerTemplate)
 	})
 
 	it('ships gemini-docs with the Gemini API docs MCP server connected', () => {

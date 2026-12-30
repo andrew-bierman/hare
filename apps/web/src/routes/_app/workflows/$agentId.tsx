@@ -14,11 +14,21 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/u
 import { Skeleton } from '@/components/ui/skeleton'
 import { RunDetail, RunForm, RunList } from '@/components/workflow-runs'
 import { agentSettingsQuery } from '@/lib/agent-settings'
+import { prefetchOnClient } from '@/lib/route-prefetch'
+import { workflowRunsQuery } from '@/lib/workflow-runs'
 
 export const Route = createFileRoute('/_app/workflows/$agentId')({
 	validateSearch: (search: Record<string, unknown>): { run?: string } => ({
 		run: typeof search.run === 'string' && search.run !== '' ? search.run : undefined,
 	}),
+	loader: ({ context: { queryClient, session }, params: { agentId } }) => {
+		const orgId = session.session.activeOrganizationId
+		if (!orgId) return null
+		return Promise.all([
+			prefetchOnClient({ queryClient, query: agentSettingsQuery(orgId, agentId) }),
+			prefetchOnClient({ queryClient, query: workflowRunsQuery({ orgId, agentId }) }),
+		])
+	},
 	component: WorkflowsPage,
 })
 

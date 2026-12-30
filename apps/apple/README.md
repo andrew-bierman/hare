@@ -88,19 +88,51 @@ icon by `scripts/make-tv-icon.py`. What is left is done in App Store Connect by 
 
 ## CarPlay (off by default)
 
-`Hare/CarPlay/` is a scaffold: the agents as a list, and a voice call with the chosen one. It needs iOS 26.4 and the
-`com.apple.developer.carplay-voice-based-conversation` entitlement, which Apple grants per app on request; claiming
-it without the grant breaks signing. The `ENABLE_CARPLAY` build setting is therefore `0`, and default builds have no
-CarPlay code, scene or entitlement (`scripts/check-carplay-off.sh`, run in CI). To try it in the simulator:
+`Hare/CarPlay/` is a voice-first CarPlay app: opening Hare in the car calls the agent spoken to last, and the list
+behind it has the recent agents and then all of the selected organization's. A call shows CarPlay's voice control
+template (connecting, listening, thinking, speaking, muted) with two buttons. The rules it follows, from Apple's
+CarPlay Developer Guide (2026-10-13):
+
+- The category is **voice-based conversational app**, entitlement
+  `com.apple.developer.carplay-voice-based-conversation`, iOS 26.4 or later. One app holds one CarPlay category.
+- Its templates are action sheet, alert, grid, list, tab bar, voice control, information and point of interest, at
+  most three deep. There is no Now Playing template in this category; call status is the voice control template.
+- Voice is the primary modality on launch. Replies are spoken: no transcript or imagery on the car's screen.
+- The microphone is used only with the voice control template up, and the audio session is active only during a call.
+- Nothing may tell the driver to pick up the phone, so the car says "Not signed in", never "Sign in on iPhone".
+
+Automatic barge-in is off in the car (`HandsFreeCall.allowBargeIn`): the car plays the agent through its own speakers
+and microphone, so the phone cannot cancel the echo and the agent would interrupt itself. The microphone is closed
+while the agent speaks, and the **Interrupt** button cuts in.
+
+Apple grants the entitlement per developer account on request, and claiming it without the grant breaks signing. The
+`ENABLE_CARPLAY` build setting is therefore `0`, and default builds have no CarPlay code, scene or entitlement
+(`scripts/check-carplay-off.sh`, run in CI). The account holder turns it on:
+
+1. Request it at <https://developer.apple.com/contact/carplay/>: category "Voice-based conversational", the app
+   and what it does in the car, and agree to the CarPlay Entitlement Addendum. Apple reviews the request and
+   notifies the account.
+2. In Certificates, IDs & Profiles, open the App ID `com.biermancollective.hare`, enable the CarPlay capability
+   Apple assigned, and save. Make a provisioning profile for it (cloud-managed signing does once the capability is
+   on the App ID).
+3. Set `ENABLE_CARPLAY = 1` in the `Hare` target, both configurations, and update `scripts/check-carplay-off.sh`.
+   The app then shows on every user's CarPlay home screen; it cannot be shown to some people only.
+
+`ENABLE_CARPLAY=1` defines the Swift condition of the same name and switches to `Config/Info-CarPlay.plist` and
+`Config/Hare-CarPlay.entitlements`, on iOS only. Keep those two in step with the default files. To compile it
+unsigned for the simulator:
 
 ```sh
 xcodebuild -project Hare.xcodeproj -scheme Hare -derivedDataPath ~/.cache/hare-apple/DerivedData \
   -destination 'generic/platform=iOS Simulator' ENABLE_CARPLAY=1 build
 ```
 
-`ENABLE_CARPLAY=1` defines the Swift condition of the same name and switches to `Config/Info-CarPlay.plist` and
-`Config/Hare-CarPlay.entitlements`, on iOS only. Keep those two in step with the default files. Once Apple grants the
-entitlement, change the setting in the `Hare` target.
+## Siri and Shortcuts
+
+`Hare/Intents/StartCallIntent.swift` is in every build and needs no entitlement: "Call Assistant in Hare" or "Talk
+to Hare" starts a voice call, with the agent spoken to last when none is named. It opens the app, and uses the car's
+screen instead when Hare is open in CarPlay. The logic both share (recent agents, call states, the reasons a call
+can't start) is `HandsFreeCall` in `HareKit`, tested in `HandsFreeCallTests`.
 
 ## Build and test (headless, Xcode 16+)
 

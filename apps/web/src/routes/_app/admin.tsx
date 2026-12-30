@@ -4,6 +4,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { SearchIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { AdminEmailSignInCard } from '@/components/admin-email-sign-in-card'
 import { CapsMarkupDialog, GrantCreditsDialog } from '@/components/admin/admin-dialogs'
 import { AdminReconcileRunsCard } from '@/components/admin/admin-reconcile-card'
 import { AdminMoney, type AdminOrg, formatMarkup } from '@/components/admin/admin-types'
@@ -31,11 +32,18 @@ import {
 	setOrgSuspendedRequest,
 	setOrgVoiceRequest,
 } from '@/lib/admin'
+import { prefetchOnClient } from '@/lib/route-prefetch'
 
 export const Route = createFileRoute('/_app/admin')({
+	head: () => ({ meta: [{ title: 'Admin · Hare' }] }),
 	beforeLoad: ({ context }) => {
 		if (!context.isPlatformAdmin) throw redirect({ to: '/' })
 	},
+	loader: ({ context: { queryClient } }) =>
+		Promise.all([
+			prefetchOnClient({ queryClient, query: adminOrgsQuery }),
+			prefetchOnClient({ queryClient, query: adminReconcileRunsQuery }),
+		]),
 	component: AdminPage,
 })
 
@@ -312,6 +320,7 @@ function AdminPage() {
 					onOpenCaps={openCaps}
 					onToggleSuspend={(orgId, suspended) => suspendMutation.mutate({ orgId, suspended })}
 				/>
+				<AdminEmailSignInCard />
 				<AdminReconcileRunsCard reconciles={reconciles} />
 			</div>
 			<GrantCreditsDialog

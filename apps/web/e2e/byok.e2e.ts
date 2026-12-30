@@ -18,7 +18,7 @@ test('a Cloudflare AI Gateway is added by its IDs, and any of its models can be 
 			},
 		}),
 	)
-	await page.goto('/usage')
+	await page.goto('/provider-keys')
 	const card = page.locator('[data-byok-keys]')
 	await card.getByRole('radio', { name: 'Cloudflare AI Gateway' }).click()
 	await card.getByRole('button', { name: 'Test connection' }).click()

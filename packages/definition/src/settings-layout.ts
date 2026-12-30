@@ -152,7 +152,9 @@ function fallbackHint(context: LayoutContext): string {
 	return (
 		'Answers when the chat model fails or times out, and writes compaction summaries.' +
 		` Reasoning effort sent: ${effortLabel(sent.fallback)}.` +
-		(same ? ' Same as the chat model, so no fallback leg runs.' : '')
+		(same
+			? ' Same as the chat model, so no fallback leg runs.'
+			: ' A chat model on your own key (BYOK) falls back only to a model that is also on your own key, never to Hare credits.')
 	)
 }
 

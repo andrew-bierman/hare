@@ -9,6 +9,7 @@ import type { CompactionFunction } from 'agents/sessions'
 import { defaultSettingsMiddleware, type LanguageModel, tool, wrapLanguageModel } from 'ai'
 import { z } from 'zod'
 import { GeminiLiveSTT } from '../src/google-live'
+import { FakeGptLiveServer } from './gptlive-fake-server'
 import { UtteranceSTT } from '../src/speech'
 import { type ModelSpec, HareChat as ProductionHareChat } from '../src/hare-chat'
 import {
@@ -676,6 +677,12 @@ export class HareChat extends ProductionHareChat {
 		}
 	}
 
+	/** Asks for the session's compaction twice at once, as a turn and a background round can. */
+	async compactTwiceAtOnceForTest() {
+		const results = await Promise.all([this.session.compact(), this.session.compact()])
+		return results.map((result) => result?.toMessageId ?? null)
+	}
+
 	/** The output size each compaction summary prompt asked for, oldest first. */
 	summaryTargetsForTest() {
 		return [...(summaryTargets.get(this.name) ?? [])]
@@ -978,7 +985,7 @@ export class HareChat extends ProductionHareChat {
 		for (const { server } of this.#gemini) server.close(1011, 'stub failure')
 	}
 
-	/** Plays Gemini Live or OpenAI Realtime for `LiveVoiceSession` integration tests. */
+	/** Plays Gemini Live, OpenAI Realtime or GPT-Live for live call integration tests. */
 	protected override liveSocketConnect() {
 		return async (url: string, _signal: AbortSignal, headers?: Record<string, string>) => {
 			const { 0: client, 1: server } = new WebSocketPair()
@@ -990,11 +997,17 @@ export class HareChat extends ProductionHareChat {
 				closed: false,
 			}
 			this.#live.push(connection)
+			let gptLive: FakeGptLiveServer | undefined
 			server.addEventListener('message', ({ data }) => {
 				const text = typeof data === 'string' ? data : new TextDecoder().decode(data as ArrayBuffer)
 				connection.received.push(text)
 				const parsed = JSON.parse(text) as Record<string, unknown>
-				if ('setup' in parsed) {
+				if (parsed.type === 'session.start') {
+					gptLive = new FakeGptLiveServer((frame) => server.send(frame))
+				}
+				if (gptLive) {
+					gptLive.handle(text)
+				} else if ('setup' in parsed) {
 					server.send(JSON.stringify({ setupComplete: {} }))
 				} else if (parsed.type === 'session.update') {
 					server.send(JSON.stringify({ type: 'session.created' }))

@@ -9,6 +9,7 @@ export {
 export {
 	CreateAgentOutput,
 	createAgentOp,
+	duplicateAgentOp,
 	ensureCatalogFresh,
 	listAgentsIn,
 	listAgentsOp,
@@ -106,7 +107,17 @@ export {
 	RevokedInviteOutput,
 	revokeInviteOp,
 	UpdatedMemberRoleOutput,
+	EmailInviteOutput,
+	InviteByEmailBody,
+	inviteByEmailOp,
 } from './members'
+export {
+	type EmailSignInSettings,
+	EmailSignInSettingsOutput,
+	getEmailSignInSettingsOp,
+	SetEmailSignInBody,
+	setEmailSignInOp,
+} from './sign-in-settings'
 export {
 	DEFAULT_NOTIFICATION_PREFERENCES,
 	deletePushDeviceOp,

@@ -153,4 +153,48 @@ describe('validation errors', () => {
 		})
 		expect(JSON.stringify(logged.mock.calls)).not.toContain('internal-value')
 	})
+
+	it('answer a transient database failure with a retryable 503, and log the query without its values', async () => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+		const f = await seed()
+		const failed = new Error(
+			'Failed query: select "id" from "session" where "token" = ?\nparams: s3cret-session-token',
+			{ cause: new Error('D1_ERROR: Network connection lost.') },
+		)
+		const api = createApi({
+			db,
+			principal: async () => {
+				throw failed
+			},
+		})
+		const res = await api.handle(
+			new Request(`${BASE}/api/v1/orgs/${f.a}/agents/agent-${f.a}/export`),
+		)
+		expect(res.status).toBe(503)
+		expect(res.headers.get('retry-after')).toBe('1')
+		expect(await res.json()).toEqual({
+			error: 'SERVICE_UNAVAILABLE',
+			message: 'Hare is briefly unavailable. Try again in a moment.',
+		})
+		const lines = JSON.stringify(logged.mock.calls)
+		expect(lines).toContain('Network connection lost')
+		expect(lines).toContain('Failed query: select')
+		expect(lines).not.toContain('s3cret-session-token')
+	})
+
+	it('keep any other failure a 500, with its cause in the log', async () => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+		const f = await seed()
+		const api = createApi({
+			db,
+			principal: async () => {
+				throw new Error('outer', { cause: new Error('the real reason') })
+			},
+		})
+		const res = await api.handle(
+			new Request(`${BASE}/api/v1/agents/agent-${f.a}/connect-token`, { method: 'POST' }),
+		)
+		expect(res.status).toBe(500)
+		expect(JSON.stringify(logged.mock.calls)).toContain('the real reason')
+	})
 })

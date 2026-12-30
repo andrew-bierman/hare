@@ -33,6 +33,8 @@ export const MembersAndInvitesOutput = z.object({
 			id: z.string(),
 			role: OrgRoleSchema,
 			expiresAt: z.string(),
+			/** Who an emailed invite is for; null for an invite link anyone can use. */
+			email: z.string().nullable(),
 		}),
 	),
 })
@@ -44,6 +46,9 @@ export const CreatedInviteOutput = z.object({
 	status: z.string(),
 	expiresAt: z.string(),
 })
+
+export const InviteByEmailBody = z.object({ email: z.email().max(254) })
+export const EmailInviteOutput = CreatedInviteOutput.extend({ email: z.string() })
 
 export const RevokedInviteOutput = z.object({
 	id: z.string(),
@@ -157,6 +162,7 @@ export const listMembersAndInvitesOp = defineOperation({
 					id: invitation.id,
 					role: invitation.role,
 					expiresAt: invitation.expiresAt,
+					email: invitation.email,
 				})
 				.from(invitation)
 				.where(
@@ -186,6 +192,7 @@ export const listMembersAndInvitesOp = defineOperation({
 				id: inv.id,
 				role: (inv.role || 'member') as OrgRole,
 				expiresAt: inv.expiresAt.toISOString(),
+				email: inv.email.endsWith(LINK_INVITE_DOMAIN) ? null : inv.email,
 			})),
 		}
 	},
@@ -219,6 +226,85 @@ export const createInviteLinkOp = defineOperation({
 			role: 'member' as OrgRole,
 			status: 'pending',
 			expiresAt: expiresAt.toISOString(),
+		}
+	},
+})
+
+export const inviteByEmailOp = defineOperation({
+	name: 'inviteByEmail',
+	summary: 'Email someone an invitation to join an organization',
+	permission: { kind: 'org', roles: AGENT_ADMIN_ROLES },
+	mutates: true,
+	http: { method: 'POST', path: '/orgs/:orgId/invites/email' },
+	input: InviteByEmailBody,
+	output: EmailInviteOutput,
+	run: async (ctx, input) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		if (!ctx.sendLinkMail || !ctx.webhookBaseUrl)
+			throw new OperationError(
+				'BAD_REQUEST',
+				'This server cannot send email. Create an invite link instead.',
+			)
+		const email = input.email.trim().toLowerCase()
+		const now = new Date()
+		const [[details], [alreadyMember], [pending]] = await Promise.all([
+			ctx.db
+				.select({ name: organization.name })
+				.from(organization)
+				.where(eq(organization.id, org.id))
+				.limit(1),
+			ctx.db
+				.select({ id: member.id })
+				.from(member)
+				.innerJoin(user, eq(user.id, member.userId))
+				.where(and(eq(member.organizationId, org.id), eq(sql`lower(${user.email})`, email)))
+				.limit(1),
+			ctx.db
+				.select({ id: invitation.id, role: invitation.role, expiresAt: invitation.expiresAt })
+				.from(invitation)
+				.where(
+					and(
+						eq(invitation.organizationId, org.id),
+						eq(invitation.email, email),
+						eq(invitation.status, 'pending'),
+						gt(invitation.expiresAt, now),
+					),
+				)
+				.limit(1),
+		])
+		if (alreadyMember) throw new OperationError('CONFLICT', `${email} is already a member.`)
+		// Inviting the same address again sends the invite it already has.
+		const invite = pending ?? {
+			id: crypto.randomUUID(),
+			role: 'member',
+			expiresAt: new Date(now.getTime() + INVITE_TTL_MS),
+		}
+		if (!pending)
+			await ctx.db.insert(invitation).values({
+				...invite,
+				organizationId: org.id,
+				email,
+				status: 'pending',
+				inviterId: ctx.principal.user.id,
+			})
+		const organizationName = details?.name ?? 'an organization'
+		const inviter = ctx.principal.user.name || ctx.principal.user.email
+		await ctx.sendLinkMail({
+			to: email,
+			subject: `Join ${organizationName} on Hare`,
+			intro: `${inviter} invited you to join ${organizationName} on Hare.`,
+			linkLabel: 'Accept the invitation',
+			url: `${ctx.webhookBaseUrl.replace(/\/+$/, '')}/invite/${invite.id}`,
+			outro: `Open the link and sign in with ${email}. The invitation stops working on ${invite.expiresAt.toUTCString()}.`,
+		})
+		return {
+			id: invite.id,
+			organizationId: org.id,
+			role: (invite.role || 'member') as OrgRole,
+			status: 'pending',
+			expiresAt: invite.expiresAt.toISOString(),
+			email,
 		}
 	},
 })

@@ -270,7 +270,11 @@ export const MessageResponse = memo(
 		const lazyPlugins = useStreamdownPlugins(pluginsProp ? undefined : markdown)
 		return (
 			<Streamdown
-				className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', className)}
+				className={cn(
+					// A quote holding one long unbroken token wraps instead of being clipped.
+					'size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_blockquote]:[overflow-wrap:anywhere]',
+					className,
+				)}
 				plugins={pluginsProp ?? lazyPlugins}
 				{...props}
 			>

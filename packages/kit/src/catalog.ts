@@ -318,6 +318,52 @@ const OPENAI_BASE_VOICES = [
 ] as const
 const OPENAI_VOICES = [...OPENAI_BASE_VOICES, 'ballad', 'cedar', 'marin', 'verse'] as const
 
+/**
+ * https://developers.openai.com/api/docs/guides/live-conversations: GPT-Live has its own voices, and takes
+ * none of the Realtime ones but `marin`, its default.
+ */
+const GPT_LIVE_VOICES = [
+	'marin',
+	'yomna',
+	'nader',
+	'pearl',
+	'quartz',
+	'ripple',
+	'halo',
+	'vesper',
+	'aabha',
+	'willow',
+	'stone',
+	'gleam',
+	'meridian',
+	'bossa',
+	'tempo',
+	'beacon',
+	'delta',
+	'cinder',
+	'calandria',
+	'compas',
+	'hornero',
+	'luciernaga',
+	'destello',
+	'senda',
+	'lino',
+	'nuri',
+	'juni',
+	'flitz',
+	'brise',
+	'sillage',
+	'nira',
+	'harema',
+	'shida',
+	'noeul',
+	'sandeul',
+	'bailin',
+	'tanyang',
+	'yaz',
+	'orkun',
+] as const
+
 /** https://ai.google.dev/gemini-api/docs/speech-generation: every Gemini speech model takes all of them. */
 const GEMINI_VOICES = [
 	'Kore',
@@ -420,6 +466,7 @@ export const VENDOR_MODELS: Readonly<Record<VendorModelKind, readonly VendorMode
 	live: [
 		named(DEFAULT_LIVE_MODEL_ID, GEMINI_VOICES),
 		named('google/gemini-live-2.5-flash-preview', GEMINI_VOICES),
+		named('openai/gpt-live-1.2', GPT_LIVE_VOICES),
 		named('openai/gpt-realtime', OPENAI_VOICES),
 		named('openai/gpt-realtime-mini', OPENAI_VOICES),
 		named('openai/gpt-4o-realtime-preview', OPENAI_VOICES),

@@ -1,7 +1,12 @@
 import { tool } from 'ai'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { approvalProblem, executionOutput, sandboxTool } from '../src/code-execution'
+import {
+	approvalProblem,
+	executionOutput,
+	isToolErrorResult,
+	sandboxTool,
+} from '../src/code-execution'
 
 const pendingAction = (seq: number, args: unknown = {}) => ({
 	executionId: 'exec_1',
@@ -91,5 +96,67 @@ describe('sandboxTool', () => {
 		})
 		await expect(run({})).rejects.toThrow('Out of credits')
 		expect(execute).not.toHaveBeenCalled()
+	})
+})
+
+describe('isToolErrorResult', () => {
+	it('takes an MCP error result and a failed code run as failures', () => {
+		expect(isToolErrorResult({ isError: true, content: [] })).toBe(true)
+		expect(isToolErrorResult({ status: 'error', executionId: 'exec_1', error: 'boom' })).toBe(true)
+	})
+
+	it('leaves every other result alone', () => {
+		expect(isToolErrorResult('status: error')).toBe(false)
+		expect(isToolErrorResult(null)).toBe(false)
+		expect(isToolErrorResult({ isError: false })).toBe(false)
+		expect(isToolErrorResult({ status: 'error' })).toBe(false)
+		expect(isToolErrorResult({ status: 'completed', executionId: 'exec_1' })).toBe(false)
+	})
+})
+
+describe('sandboxTool onCall', () => {
+	const wrap = (options: { execute: () => Promise<unknown>; beforeCall?: () => Promise<void> }) => {
+		const onCall = vi.fn()
+		const wrapped = sandboxTool({
+			tool: tool({ description: 'Test', inputSchema: z.object({}), execute: options.execute }),
+			needsApproval: false,
+			secrets: () => [],
+			beforeCall: options.beforeCall,
+			onCall,
+		})
+		return { onCall, run: wrapped.execute as unknown as (input: unknown) => Promise<unknown> }
+	}
+
+	it('reports a call that answered', async () => {
+		const { onCall, run } = wrap({ execute: async () => 'fine' })
+		await run({})
+		expect(onCall.mock.calls).toEqual([[{ failed: false }]])
+	})
+
+	it('reports a call that threw as failed, and still throws', async () => {
+		const { onCall, run } = wrap({
+			execute: async () => {
+				throw new Error('server down')
+			},
+		})
+		await expect(run({})).rejects.toThrow('server down')
+		expect(onCall.mock.calls).toEqual([[{ failed: true }]])
+	})
+
+	it('reports an MCP error result as failed, and still returns it', async () => {
+		const { onCall, run } = wrap({ execute: async () => ({ isError: true, content: [] }) })
+		expect(await run({})).toEqual({ isError: true, content: [] })
+		expect(onCall.mock.calls).toEqual([[{ failed: true }]])
+	})
+
+	it('reports a call refused before it ran as failed', async () => {
+		const { onCall, run } = wrap({
+			execute: async () => 'fine',
+			beforeCall: async () => {
+				throw new Error('Out of budget')
+			},
+		})
+		await expect(run({})).rejects.toThrow('Out of budget')
+		expect(onCall.mock.calls).toEqual([[{ failed: true }]])
 	})
 })

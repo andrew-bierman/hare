@@ -27,6 +27,7 @@ describe('the settings spec tells the truth', () => {
 	it('states the reasoning effort the fallback leg is sent', () => {
 		const hint = spec().elements['model.fallbackId']?.props.hint as string
 		expect(hint).toContain('Reasoning effort sent: Low.')
+		expect(hint).toContain('falls back only to a model that is also on your own key')
 		expect(hint).not.toContain('no fallback leg runs')
 	})
 

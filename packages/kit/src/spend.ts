@@ -63,6 +63,16 @@ export function usageOf(usage: unknown): StepUsage {
 	return { input, cachedInput, output: count(given.outputTokens), cacheWrite }
 }
 
+/** A step's token counts as the ledger records them (`qty`), whoever bills the call. */
+export function tokenQty(usage: StepUsage): Record<string, number> {
+	return {
+		inputTokens: usage.input,
+		cachedInputTokens: usage.cachedInput,
+		cacheWriteTokens: usage.cacheWrite,
+		outputTokens: usage.output,
+	}
+}
+
 /** Estimated US dollars for a step, or null without a price. Cache writes bill at the
  *  cache-write rate when known, else at the input rate — never the cached-input rate,
  *  which would undercharge by 10–50×. */

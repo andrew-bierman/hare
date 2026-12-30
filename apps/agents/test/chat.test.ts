@@ -490,6 +490,10 @@ describe('HareChat', () => {
 				},
 				{ timeout: 5_000 },
 			)
+			await call(ws, 'dismissPostTurnErrors', [Date.now(), 'push'])
+			expect(await call<unknown[]>(ws, 'getPostTurnErrors', [10])).not.toHaveLength(0)
+			await call(ws, 'dismissPostTurnErrors', [Date.now()])
+			expect(await call<unknown[]>(ws, 'getPostTurnErrors', [10])).toEqual([])
 		} finally {
 			await stub.configureCompactionStubForTest(null)
 			ws.close()
@@ -521,6 +525,24 @@ describe('HareChat', () => {
 			ws.close()
 		}
 	}, 90_000)
+
+	it('summarizes a thread once when two compactions are asked for at the same time', async () => {
+		const agentId = await seedAgent(definition({ session: { compactAfterTokens: 140_000 } }))
+		const stub = await agent(agentId)
+		const { ws } = await connect(agentId)
+		try {
+			await stub.seedThreadForTest(30)
+			await stub.configureCompactionStubForTest({ delayMs: 300 })
+			const before = (await stub.stubCallsForTest()).summaries
+			const [first, second] = await stub.compactTwiceAtOnceForTest()
+			expect(first).toEqual(expect.any(String))
+			expect(second).toBe(first)
+			expect((await stub.stubCallsForTest()).summaries).toBe(before + 1)
+		} finally {
+			await stub.configureCompactionStubForTest(null)
+			ws.close()
+		}
+	})
 
 	it('never compacts when the kill switch is off, and Settings says so', async () => {
 		const agentId = await seedAgent(

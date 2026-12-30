@@ -11,7 +11,7 @@
  *
  * Fail-closed: when a BYOK leg is selected and the key is missing, revoked, or invalid, the
  * turn fails with a `ByokError` naming the provider. It never falls through to Unified
- * Billing credits, and a BYOK primary never falls through to a fallback leg either.
+ * Billing credits: a BYOK primary falls back only to a fallback that is on the org's own key too.
  */
 import { createAnthropic } from '@ai-sdk/anthropic'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
@@ -122,9 +122,35 @@ export async function resolveByokLeg(modelId: string, lookup: ByokKeyLookup): Pr
 	}
 }
 
-/** Whether a BYOK leg calls its provider directly instead of through AI Gateway. */
+/**
+ * Whether a BYOK leg is outside the providers AI Gateway routes by host, so `createAI` cannot take it over:
+ * MiniMax, and any base URL of the org's own.
+ */
 export function isDirectByokLeg(leg: { provider: ByokProvider; baseUrl?: string | null }): boolean {
 	return leg.provider === 'minimax' || Boolean(leg.baseUrl)
+}
+
+/**
+ * The AI Gateway custom provider (`custom-<slug>`) a direct leg can still be sent through, or undefined when
+ * it has none. Only MiniMax at its own endpoint, with the org's key: the gateway account names that one
+ * provider in `AI_GATEWAY_MINIMAX_PROVIDER`. An org's own base URL has no provider on hare's gateway.
+ */
+export function gatewayCustomProviderOf(
+	leg: Pick<OwnKeyLeg, 'provider' | 'apiKey' | 'baseUrl'>,
+	env: { AI_GATEWAY_MINIMAX_PROVIDER?: string },
+): string | undefined {
+	if (leg.provider !== 'minimax' || leg.baseUrl?.trim() || leg.apiKey === null) return undefined
+	const slug = env.AI_GATEWAY_MINIMAX_PROVIDER?.trim()
+	if (!slug) return undefined
+	return slug.startsWith('custom-') ? slug : `custom-${slug}`
+}
+
+/**
+ * Whether the fallback model may answer for a failed chat model. A chat model on the org's own key never falls
+ * back to one that bills hare credits; a fallback on the org's own key costs hare nothing, so it applies.
+ */
+export function byokFallbackApplies(legs: { primary?: unknown; fallback?: unknown }): boolean {
+	return !legs.primary || Boolean(legs.fallback)
 }
 
 /** The vendor model id with the provider prefix stripped (`anthropic/claude-x` → `claude-x`). */

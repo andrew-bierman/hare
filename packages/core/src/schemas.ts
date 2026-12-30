@@ -144,6 +144,9 @@ export const SignInConfigOutput = z.object({
 	githubConfigured: z.boolean(),
 	appleConfigured: z.boolean(),
 	emailPasswordEnabled: z.boolean(),
+	/** Whether a sign-in link can be emailed, and how many minutes one works for. */
+	emailLinkEnabled: z.boolean(),
+	emailLinkMinutes: z.number().int().positive(),
 })
 export type SignInConfig = z.infer<typeof SignInConfigOutput>
 

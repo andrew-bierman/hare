@@ -161,6 +161,17 @@ describe('MCP output schemas', () => {
 			],
 		}
 		const deps: OperationDeps = {
+			sendLinkMail: async () => {},
+			emailSignIn: {
+				status: async () => ({
+					enabled: true,
+					switchOn: true,
+					available: true,
+					canSwitch: true,
+					linkMinutes: 10,
+				}),
+				setSwitch: async () => {},
+			},
 			db,
 			mode: 'hosted',
 			launched: true,
@@ -325,6 +336,7 @@ describe('MCP output schemas', () => {
 			organizationId,
 		)
 		const agentId = z.object({ id: z.string() }).parse(samples.get('createAgent')).id
+		await sample('duplicateAgent', { agentId }, organizationId)
 		await sample('listAgents', undefined, organizationId)
 		await sample('newAgentOptions', undefined, organizationId)
 		await sample('setAgentPaused', { agentId, paused: false }, organizationId)
@@ -486,6 +498,7 @@ describe('MCP output schemas', () => {
 		const secondInvitationId = z
 			.object({ id: z.string() })
 			.parse(samples.get('createInviteLink')).id
+		await sample('inviteByEmail', { email: 'schema-invitee@example.com' }, organizationId)
 		await sample('revokeInvite', { invitationId }, organizationId)
 		await sample('acceptInvite', { invitationId: secondInvitationId })
 		const now = new Date()
@@ -565,6 +578,8 @@ describe('MCP output schemas', () => {
 		await sample('setOrgCaps', { orgId: organizationId, dailyCapUsd: '10', markupBps: 12_500 })
 		await sample('setOrgSuspended', { orgId: organizationId, suspended: false })
 		await sample('setOrgVoice', { orgId: organizationId, enabled: true })
+		await sample('getEmailSignInSettings')
+		await sample('setEmailSignIn', { enabled: true })
 
 		// APNs devices & notification preferences.
 		await sample('listPushDevices')

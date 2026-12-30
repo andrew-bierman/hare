@@ -1,7 +1,12 @@
-// Agent operations: list, new-agent options, and create.
+// Agent operations: list, new-agent options, create, duplicate and pause.
 import { type Db, ensureFreshCatalog, offeredModels, suspend } from '@hare/data'
 import { agents, agentVersions } from '@hare/data/schema'
-import { apiV1Agents, byokModelProblem } from '@hare/definition'
+import {
+	type AgentDefinition,
+	AgentDefinitionV1,
+	apiV1Agents,
+	byokModelProblem,
+} from '@hare/definition'
 import { fetchCatalog } from '@hare/kit'
 import { offeredTemplates, resolve, TEMPLATE_KINDS, templateKindOf } from '@hare/templates'
 import { and, desc, eq } from 'drizzle-orm'
@@ -171,6 +176,103 @@ export const createAgentOp = defineOperation({
 				name: input.name,
 				templateId: template.id,
 				templateVersion: template.version,
+				activeVersionId: versionId,
+				createdBy: ctx.principal.user.id,
+			}),
+			ctx.db.insert(agentVersions).values({
+				id: versionId,
+				agentId,
+				number: 1,
+				definition,
+				createdBy: ctx.principal.user.id,
+			}),
+		])
+		return { id: agentId }
+	},
+})
+
+const AGENT_NAME_MAX = 80
+const COPY_SUFFIX = ' copy'
+
+export const DuplicateAgentBody = z.object({
+	/** The copy's name; `<source name> copy` when omitted. */
+	name: z.string().trim().min(1, 'Name is required').max(AGENT_NAME_MAX).optional(),
+})
+
+/**
+ * Shortens a long source name rather than the suffix, so the copy never has its source's name. The cut
+ * moves back one place when it would split a surrogate pair and leave half a character.
+ */
+function copyName(name: string) {
+	const cut = AGENT_NAME_MAX - COPY_SUFFIX.length
+	const last = name.charCodeAt(cut - 1)
+	const end = last >= 0xd800 && last <= 0xdbff ? cut - 1 : cut
+	return `${name.slice(0, end).trimEnd()}${COPY_SUFFIX}`
+}
+
+/** A step that names its own agent means "this agent", so in the copy it must not run the source. */
+function clearOwnWorkflowSteps(
+	workflows: AgentDefinition['workflows'],
+	ownAgentId: string,
+): AgentDefinition['workflows'] {
+	return workflows.map((workflow) => ({
+		...workflow,
+		steps: workflow.steps.map((step) => {
+			if (step.type !== 'agent' || step.agentId !== ownAgentId) return step
+			const { agentId: _, ...rest } = step
+			return rest
+		}),
+	}))
+}
+
+/**
+ * Copies the active definition only, with its links to other agents in the organization. Threads, memory,
+ * files, skills, scheduled tasks, the webhook endpoint and MCP header secrets stay with the source.
+ */
+export const duplicateAgentOp = defineOperation({
+	name: 'duplicateAgent',
+	summary: "Copy an agent's active settings into a new agent, without its history or files",
+	permission: { kind: 'org', roles: AGENT_ADMIN_ROLES },
+	mutates: true,
+	http: { method: 'POST', path: '/orgs/:orgId/agents/:agentId/duplicate' },
+	input: DuplicateAgentBody.extend(AgentIdInput.shape),
+	output: CreateAgentOutput,
+	run: async (ctx, input) => {
+		const org = ctx.org
+		if (!org) throw new OperationError('FORBIDDEN', 'Not a member of this organization.')
+		const [source] = await ctx.db
+			.select({
+				id: agents.id,
+				name: agents.name,
+				templateId: agents.templateId,
+				templateVersion: agents.templateVersion,
+				definition: agentVersions.definition,
+			})
+			.from(agents)
+			.leftJoin(agentVersions, eq(agentVersions.id, agents.activeVersionId))
+			.where(and(eq(agents.id, input.agentId), eq(agents.organizationId, org.id)))
+			.limit(1)
+		if (!source) throw new OperationError('NOT_FOUND', 'Agent not found.')
+		if (!source.definition) {
+			throw new OperationError('NOT_FOUND', 'This agent has no active definition version.')
+		}
+
+		const name = input.name ?? copyName(source.name)
+		const parsed = AgentDefinitionV1.parse(source.definition)
+		const definition: AgentDefinition = {
+			...parsed,
+			name,
+			workflows: clearOwnWorkflowSteps(parsed.workflows, source.id),
+		}
+		const agentId = `agent_${crypto.randomUUID()}`
+		const versionId = `agv_${crypto.randomUUID()}`
+		await ctx.db.batch([
+			ctx.db.insert(agents).values({
+				id: agentId,
+				organizationId: org.id,
+				name,
+				templateId: source.templateId,
+				templateVersion: source.templateVersion,
 				activeVersionId: versionId,
 				createdBy: ctx.principal.user.id,
 			}),

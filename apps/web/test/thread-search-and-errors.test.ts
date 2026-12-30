@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
 	MAX_THREAD_SEARCH_CHARS,
+	isPostTurnErrorsClearedFrame,
+	latestPostTurnErrors,
 	mergePostTurnErrors,
 	POST_TURN_ERROR_FRAME,
 	postTurnErrorFromFrame,
-	postTurnErrorLabel,
+	postTurnErrorText,
 	validateThreadSearchQuery,
-	visiblePostTurnErrors,
 } from '@/lib/post-turn-errors'
 
 describe('postTurnErrorFromFrame', () => {
@@ -62,7 +63,7 @@ describe('postTurnErrorFromFrame', () => {
 	})
 })
 
-describe('mergePostTurnErrors & visiblePostTurnErrors', () => {
+describe('mergePostTurnErrors & latestPostTurnErrors', () => {
 	it('prepends newest-first, deduplicates identical entries, and respects cap', () => {
 		const e1 = { kind: 'compaction' as const, message: 'timeout', createdAt: 100 }
 		const e2 = { kind: 'push' as const, message: '410 gone', createdAt: 200 }
@@ -75,20 +76,22 @@ describe('mergePostTurnErrors & visiblePostTurnErrors', () => {
 		expect(deduped).toEqual([e2, e1])
 	})
 
-	it('hides errors at or before the dismiss watermark and surfaces newer ones', () => {
+	it('keeps only the newest failure of each task, newest first', () => {
 		const rows = [
-			{ kind: 'push' as const, message: 'newest', createdAt: 300 },
-			{ kind: 'compaction' as const, message: 'older', createdAt: 200 },
+			{ kind: 'compaction' as const, message: 'newest', createdAt: 300 },
+			{ kind: 'push' as const, message: 'push', createdAt: 200 },
+			{ kind: 'compaction' as const, message: 'older', createdAt: 100 },
 		]
-		expect(visiblePostTurnErrors(rows, 0)).toHaveLength(2)
-		expect(visiblePostTurnErrors(rows, 200)).toEqual([rows[0]])
-		expect(visiblePostTurnErrors(rows, 300)).toEqual([])
+		expect(latestPostTurnErrors(rows)).toEqual([rows[0], rows[1]])
+		expect(latestPostTurnErrors([])).toEqual([])
 	})
 
-	it('maps every error kind to a human-readable label', () => {
-		expect(postTurnErrorLabel('compaction')).toBe('Thread compaction')
-		expect(postTurnErrorLabel('push')).toBe('Push notification')
-		expect(postTurnErrorLabel('hook')).toBe('Post-turn hook')
+	it('recognizes the cleared frame and words every kind plainly', () => {
+		expect(isPostTurnErrorsClearedFrame('{"type":"hare_post_turn_errors_cleared"}')).toBe(true)
+		expect(isPostTurnErrorsClearedFrame('{"type":"hare_post_turn_error"}')).toBe(false)
+		for (const kind of ['compaction', 'push', 'hook'] as const) {
+			expect(postTurnErrorText(kind)).not.toMatch(/compaction|hook|timeout/i)
+		}
 	})
 })
 

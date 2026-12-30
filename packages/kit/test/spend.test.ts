@@ -8,6 +8,7 @@ import {
 	nextDayStart,
 	recentDays,
 	stepCost,
+	tokenQty,
 	usageOf,
 } from '../src/spend'
 
@@ -139,5 +140,19 @@ describe('recentDays', () => {
 		} finally {
 			spy.mockRestore()
 		}
+	})
+})
+
+describe('tokenQty', () => {
+	it("names a step's token counts for the ledger", () => {
+		expect(
+			tokenQty(
+				usageOf({
+					inputTokens: 100,
+					outputTokens: 20,
+					inputTokenDetails: { cacheReadTokens: 40, cacheWriteTokens: 10 },
+				}),
+			),
+		).toEqual({ inputTokens: 100, cachedInputTokens: 40, cacheWriteTokens: 10, outputTokens: 20 })
 	})
 })

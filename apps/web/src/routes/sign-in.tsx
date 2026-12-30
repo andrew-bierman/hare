@@ -4,6 +4,7 @@ import { getSignInConfig } from '@/lib/auth-config'
 import { getSession } from '@/lib/session'
 
 export const Route = createFileRoute('/sign-in')({
+	head: () => ({ meta: [{ title: 'Sign in · Hare' }] }),
 	// The native app's authorization lands here with a signed query (client_id, sig, ...); it is kept
 	// as-is so the sign-in can carry it on.
 	validateSearch: (search: Record<string, unknown>) => ({
@@ -32,6 +33,8 @@ function SignIn() {
 					githubConfigured={config.githubConfigured}
 					appleConfigured={config.appleConfigured}
 					emailPasswordEnabled={config.emailPasswordEnabled}
+					emailLinkEnabled={config.emailLinkEnabled}
+					emailLinkMinutes={config.emailLinkMinutes}
 				/>
 				<nav
 					aria-label="Legal and help"

@@ -19,16 +19,18 @@ import {
 	TableRow,
 } from '@/components/ui/table'
 import { costSourceLabel, credentialLabel, ledgerEntryLabel } from '@/lib/ledger-labels'
-import { ledgerEntriesQuery } from '@/lib/usage'
+import { type ModelLabelMap, modelLabel, useModelLabels } from '@/lib/model-labels'
+import { ledgerEntriesQuery, USAGE_LEDGER_PAGE_SIZE } from '@/lib/usage'
 import type { UsageSummaryData } from './usage-summary-section'
-
-export const USAGE_LEDGER_PAGE_SIZE = 25
 
 export type LedgerEntriesData = Awaited<
 	ReturnType<NonNullable<ReturnType<typeof ledgerEntriesQuery>['queryFn']>>
 >
 
-function buildLedgerColumns(mode: UsageSummaryData['mode'] | undefined): ColumnDef<LedgerRow>[] {
+function buildLedgerColumns(
+	mode: UsageSummaryData['mode'] | undefined,
+	modelLabels: ModelLabelMap,
+): ColumnDef<LedgerRow>[] {
 	return [
 		{
 			accessorKey: 'at',
@@ -52,12 +54,19 @@ function buildLedgerColumns(mode: UsageSummaryData['mode'] | undefined): ColumnD
 		{
 			accessorKey: 'model',
 			header: 'Model',
-			cell: ({ row }) =>
-				row.original.model ? (
-					<span className="font-mono text-xs">{row.original.model}</span>
-				) : (
-					<span className="text-muted-foreground">—</span>
-				),
+			cell: ({ row }) => {
+				const raw = row.original.model
+				if (!raw) return <span className="text-muted-foreground">—</span>
+				const label = modelLabel(modelLabels, raw)
+				return (
+					<div className="flex flex-col" title={raw}>
+						<span>{label}</span>
+						{label !== raw ? (
+							<span className="font-mono text-xs text-muted-foreground">{raw}</span>
+						) : null}
+					</div>
+				)
+			},
 		},
 		{
 			accessorKey: 'fallback',
@@ -117,7 +126,8 @@ export function UsageLedgerCard({
 }) {
 	const queryClient = useQueryClient()
 	const [search, setSearch] = useState('')
-	const columns = useMemo(() => buildLedgerColumns(mode), [mode])
+	const modelLabels = useModelLabels(orgId)
+	const columns = useMemo(() => buildLedgerColumns(mode, modelLabels), [mode, modelLabels])
 	const total = ledger.data?.total ?? 0
 	const pageCount = Math.max(1, Math.ceil(total / USAGE_LEDGER_PAGE_SIZE))
 
@@ -136,10 +146,11 @@ export function UsageLedgerCard({
 		return items.filter((item) => {
 			const agent = item.agentName?.toLowerCase() ?? ''
 			const model = item.model?.toLowerCase() ?? ''
+			const label = item.model ? modelLabel(modelLabels, item.model).toLowerCase() : ''
 			const type = ledgerEntryLabel(item).toLowerCase()
-			return agent.includes(q) || model.includes(q) || type.includes(q)
+			return agent.includes(q) || model.includes(q) || label.includes(q) || type.includes(q)
 		})
-	}, [ledger.data?.items, search])
+	}, [ledger.data?.items, modelLabels, search])
 
 	const table = useReactTable({
 		data: filteredItems,
@@ -191,7 +202,7 @@ export function UsageLedgerCard({
 						) : (
 							<>
 								<div className="md:hidden">
-									<LedgerList rows={filteredItems} mode={mode} />
+									<LedgerList rows={filteredItems} mode={mode} modelLabels={modelLabels} />
 								</div>
 								<div className="hidden md:block">
 									<Table>

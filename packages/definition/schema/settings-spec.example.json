@@ -224,7 +224,7 @@
 				"type": "Picker",
 				"props": {
 					"label": "Fallback model",
-					"hint": "Answers when the chat model fails or times out, and writes compaction summaries. Reasoning effort sent: Low.",
+					"hint": "Answers when the chat model fails or times out, and writes compaction summaries. Reasoning effort sent: Low. A chat model on your own key (BYOK) falls back only to a model that is also on your own key, never to Hare credits.",
 					"disabled": false,
 					"value": {
 						"$bindState": "/definition/model/fallbackId"
@@ -1758,6 +1758,11 @@
 							"detail": "Needs an active Google key for this organization"
 						},
 						{
+							"value": "openai/gpt-live-1.2",
+							"label": "gpt-live-1.2",
+							"detail": "Needs an active OpenAI key for this organization"
+						},
+						{
 							"value": "openai/gpt-realtime",
 							"label": "gpt-realtime",
 							"detail": "Needs an active OpenAI key for this organization"
@@ -1849,6 +1854,47 @@
 								"Vindemiatrix",
 								"Zephyr",
 								"Zubenelgenubi"
+							],
+							"openai/gpt-live-1.2": [
+								"marin",
+								"yomna",
+								"nader",
+								"pearl",
+								"quartz",
+								"ripple",
+								"halo",
+								"vesper",
+								"aabha",
+								"willow",
+								"stone",
+								"gleam",
+								"meridian",
+								"bossa",
+								"tempo",
+								"beacon",
+								"delta",
+								"cinder",
+								"calandria",
+								"compas",
+								"hornero",
+								"luciernaga",
+								"destello",
+								"senda",
+								"lino",
+								"nuri",
+								"juni",
+								"flitz",
+								"brise",
+								"sillage",
+								"nira",
+								"harema",
+								"shida",
+								"noeul",
+								"sandeul",
+								"bailin",
+								"tanyang",
+								"yaz",
+								"orkun"
 							],
 							"openai/gpt-realtime": [
 								"alloy",
@@ -2228,6 +2274,203 @@
 								{
 									"value": "Zubenelgenubi",
 									"label": "Zubenelgenubi",
+									"detail": null
+								}
+							],
+							"openai/gpt-live-1.2": [
+								{
+									"value": "marin",
+									"label": "marin",
+									"detail": null
+								},
+								{
+									"value": "yomna",
+									"label": "yomna",
+									"detail": null
+								},
+								{
+									"value": "nader",
+									"label": "nader",
+									"detail": null
+								},
+								{
+									"value": "pearl",
+									"label": "pearl",
+									"detail": null
+								},
+								{
+									"value": "quartz",
+									"label": "quartz",
+									"detail": null
+								},
+								{
+									"value": "ripple",
+									"label": "ripple",
+									"detail": null
+								},
+								{
+									"value": "halo",
+									"label": "halo",
+									"detail": null
+								},
+								{
+									"value": "vesper",
+									"label": "vesper",
+									"detail": null
+								},
+								{
+									"value": "aabha",
+									"label": "aabha",
+									"detail": null
+								},
+								{
+									"value": "willow",
+									"label": "willow",
+									"detail": null
+								},
+								{
+									"value": "stone",
+									"label": "stone",
+									"detail": null
+								},
+								{
+									"value": "gleam",
+									"label": "gleam",
+									"detail": null
+								},
+								{
+									"value": "meridian",
+									"label": "meridian",
+									"detail": null
+								},
+								{
+									"value": "bossa",
+									"label": "bossa",
+									"detail": null
+								},
+								{
+									"value": "tempo",
+									"label": "tempo",
+									"detail": null
+								},
+								{
+									"value": "beacon",
+									"label": "beacon",
+									"detail": null
+								},
+								{
+									"value": "delta",
+									"label": "delta",
+									"detail": null
+								},
+								{
+									"value": "cinder",
+									"label": "cinder",
+									"detail": null
+								},
+								{
+									"value": "calandria",
+									"label": "calandria",
+									"detail": null
+								},
+								{
+									"value": "compas",
+									"label": "compas",
+									"detail": null
+								},
+								{
+									"value": "hornero",
+									"label": "hornero",
+									"detail": null
+								},
+								{
+									"value": "luciernaga",
+									"label": "luciernaga",
+									"detail": null
+								},
+								{
+									"value": "destello",
+									"label": "destello",
+									"detail": null
+								},
+								{
+									"value": "senda",
+									"label": "senda",
+									"detail": null
+								},
+								{
+									"value": "lino",
+									"label": "lino",
+									"detail": null
+								},
+								{
+									"value": "nuri",
+									"label": "nuri",
+									"detail": null
+								},
+								{
+									"value": "juni",
+									"label": "juni",
+									"detail": null
+								},
+								{
+									"value": "flitz",
+									"label": "flitz",
+									"detail": null
+								},
+								{
+									"value": "brise",
+									"label": "brise",
+									"detail": null
+								},
+								{
+									"value": "sillage",
+									"label": "sillage",
+									"detail": null
+								},
+								{
+									"value": "nira",
+									"label": "nira",
+									"detail": null
+								},
+								{
+									"value": "harema",
+									"label": "harema",
+									"detail": null
+								},
+								{
+									"value": "shida",
+									"label": "shida",
+									"detail": null
+								},
+								{
+									"value": "noeul",
+									"label": "noeul",
+									"detail": null
+								},
+								{
+									"value": "sandeul",
+									"label": "sandeul",
+									"detail": null
+								},
+								{
+									"value": "bailin",
+									"label": "bailin",
+									"detail": null
+								},
+								{
+									"value": "tanyang",
+									"label": "tanyang",
+									"detail": null
+								},
+								{
+									"value": "yaz",
+									"label": "yaz",
+									"detail": null
+								},
+								{
+									"value": "orkun",
+									"label": "orkun",
 									"detail": null
 								}
 							],
