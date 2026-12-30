@@ -61,6 +61,24 @@ struct TranscriptEntryTests {
 		#expect(UIPart.toolTitle("tool_a_") == "")
 		#expect(UIPart.toolTitle("web_search") == "web search")
 	}
+
+	@Test func uiMessageDirectJSONInitMatchesCodableParity() {
+		let original = UIMessage(
+			id: "m1",
+			role: .assistant,
+			metadata: ["model": "gpt-5"],
+			parts: [["type": "text", "text": "Hello"]]
+		)
+		#expect(UIMessage(json: original.json) == original)
+
+		let nullMeta = UIMessage(json: ["id": "m2", "role": "user", "metadata": .null, "parts": []])
+		#expect(nullMeta == UIMessage(id: "m2", role: .user, metadata: nil, parts: []))
+
+		#expect(UIMessage(json: ["id": "m3", "role": "unknown", "parts": []]) == nil)
+		#expect(UIMessage(json: ["role": "user", "parts": []]) == nil)
+		#expect(UIMessage(json: ["id": "m4", "role": "user"]) == nil)
+		#expect(UIMessage(json: .string("not-an-object")) == nil)
+	}
 }
 
 @MainActor

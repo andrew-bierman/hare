@@ -19,6 +19,18 @@ public struct UIMessage: Identifiable, Hashable, Sendable, Codable {
 		self.parts = parts
 	}
 
+	/// Decodes a `UIMessage` directly from an already-parsed `JSONValue` without re-serializing through JSON.
+	public init?(json: JSONValue) {
+		guard case .object(let object) = json,
+			let id = object["id"]?.string,
+			let roleRaw = object["role"]?.string,
+			let role = Role(rawValue: roleRaw),
+			let parts = object["parts"]?.array
+		else { return nil }
+		let metadata = object["metadata"].flatMap { $0 == .null ? nil : $0 }
+		self.init(id: id, role: role, metadata: metadata, parts: parts)
+	}
+
 	/// A user message with optional text and file parts, as the chat sends it.
 	public static func user(
 		_ text: String, files: [FileAttachment] = [], id: String = UUID().uuidString.lowercased()
