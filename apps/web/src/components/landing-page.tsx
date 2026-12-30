@@ -50,7 +50,7 @@ const FEATURES = [
 	{
 		title: 'Sub-agents and background runs',
 		description:
-			'Hand work to other agents in your org in the background, with progress streamed back.',
+			'An agent starts copies of itself for parallel tasks in the background, with progress streamed back.',
 		icon: WorkflowIcon,
 	},
 	{

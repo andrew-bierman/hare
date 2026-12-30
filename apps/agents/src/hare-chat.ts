@@ -282,6 +282,7 @@ import {
 	subAgentDetachedConfig,
 	type SubAgentIdentity,
 	type SubAgentInput,
+	type SubAgentScope,
 	subAgentSlug,
 } from './hare-chat-subagent-helpers'
 
@@ -484,6 +485,14 @@ function taskName(run: AgentToolRunInfo) {
 	const name = (run.display as { name?: unknown } | undefined)?.name
 	return typeof name === 'string' ? name : 'sub-agent'
 }
+
+/** What a copy of the agent is called on its card: the start of its task. */
+function taskTitle(task: string) {
+	const line = task.trim().split('\n', 1)[0] ?? ''
+	return line.length > TASK_TITLE_CHARS ? `${line.slice(0, TASK_TITLE_CHARS - 1).trimEnd()}…` : line
+}
+
+const TASK_TITLE_CHARS = 60
 
 export class HareChat extends VoiceThink<Env> {
 	// A provider's context-window rejection compacts the thread and retries the turn.
@@ -728,6 +737,7 @@ export class HareChat extends VoiceThink<Env> {
 		parentAgentId?: string
 		orgId?: string
 		inlineWorker?: InlineWorkerConfig
+		scope?: SubAgentScope
 	} {
 		const sub = this.#readSubAgentIdentity()
 		if (sub) {
@@ -737,6 +747,7 @@ export class HareChat extends VoiceThink<Env> {
 				parentAgentId: sub.parentAgentId,
 				orgId: sub.orgId,
 				inlineWorker: sub.inlineWorker,
+				scope: sub.scope,
 			}
 		}
 		// A facet's name comes from its caller, so identity is only what `startAgentToolRun` saved.
@@ -868,7 +879,7 @@ export class HareChat extends VoiceThink<Env> {
 				? this.#loaded.def
 				: parseDefinition(row.definition)
 		const def = identity.parentAgentId
-			? asSubAgentDefinition(baseDef, identity.inlineWorker)
+			? asSubAgentDefinition(baseDef, { worker: identity.inlineWorker, scope: identity.scope })
 			: baseDef
 		const { id, fallbackId } = def.model
 		const wantSubAgents = !identity.parentAgentId && def.subAgents.agents.length > 0
@@ -2100,7 +2111,11 @@ export class HareChat extends VoiceThink<Env> {
 		]
 		// An isolated run's thread is new each time, so it reads the member's memory from the main thread. It
 		// cannot write there: the blocks have no `set`.
-		const snapshot = this.parentPath.length === 0 && this.#isIsolatedRun()
+		// A copy of the agent reads the same way, from the thread it was started for.
+		const snapshot =
+			this.parentPath.length === 0
+				? this.#isIsolatedRun()
+				: !!this.#readSubAgentIdentity()?.scope.ephemeral
 		if (def.memory.enabled) {
 			blocks.push({
 				label: 'memory',
@@ -2803,7 +2818,11 @@ export class HareChat extends VoiceThink<Env> {
 		try {
 			const stub = await this.#memberInstance({ agentId: sub.subAgentId, userId: sub.userId })
 			const owner = stub as unknown as McpOwner
-			const descriptors = await owner.listMcpToolDescriptors(sub.orgId)
+			// A copy of the agent gets only the servers its parent had, not all the member instance has.
+			const allowed = new Set(def.mcp.servers.map((s) => s.name))
+			const descriptors = (await owner.listMcpToolDescriptors(sub.orgId)).filter((d) =>
+				allowed.has(d.serverId),
+			)
 			const tools = proxiedMcpTools({
 				descriptors,
 				call: (input) => owner.callMcpTool(sub.orgId, input),
@@ -3426,12 +3445,7 @@ export class HareChat extends VoiceThink<Env> {
 	/** Switchable tools built per turn according to the agent definition, and its sub-agents. */
 	#definitionTools(def: AgentDefinition): ToolSet {
 		const tools = this.#builtinTools(def)
-		if (
-			!this.#readSubAgentIdentity() &&
-			(def.subAgents.agents.length > 0 || def.subAgents.workers.length > 0)
-		) {
-			Object.assign(tools, this.#subAgentTools(def))
-		}
+		Object.assign(tools, this.#subAgentTools(def))
 		return tools
 	}
 
@@ -3487,17 +3501,19 @@ export class HareChat extends VoiceThink<Env> {
 	 * back with `count < 0` the ones that never ran. A task result's follow-up turn is part of the request
 	 * that started the task, so results cannot chain new runs past the cap.
 	 */
-	#countSpawns(count: number, maxSpawns: number) {
-		const request =
-			this.messages
-				.filter(
-					(m) =>
-						m.role === 'user' &&
-						(m.metadata as { source?: unknown } | undefined)?.source !== TASK_MESSAGE_SOURCE,
-				)
-				.at(-1)?.id ?? ''
+	#countSpawns(count: number, maxSpawns: number | null) {
+		// A sub-agent's allowance is for its whole run, however many messages reach it.
+		const request = this.#readSubAgentIdentity()
+			? ''
+			: (this.messages
+					.filter(
+						(m) =>
+							m.role === 'user' &&
+							(m.metadata as { source?: unknown } | undefined)?.source !== TASK_MESSAGE_SOURCE,
+					)
+					.at(-1)?.id ?? '')
 		if (this.#spawns.request !== request) this.#spawns = { request, used: 0 }
-		if (maxSpawns > 0 && this.#spawns.used + count > maxSpawns)
+		if (maxSpawns !== null && this.#spawns.used + count > maxSpawns)
 			throw new Error(
 				`Sub-agent limit reached for this request (${this.#spawns.used}/${maxSpawns}). Answer with what you have.`,
 			)
@@ -3517,8 +3533,18 @@ export class HareChat extends VoiceThink<Env> {
 		signal: AbortSignal | undefined
 	}) {
 		const { def, tasks, batch, detached, toolCallId, signal } = options
-		const maxSpawns = def.subAgents.threadMaxSpawns
+		const maxSpawns = this.#spawnLimit(def)
 		this.#countSpawns(tasks.length, maxSpawns)
+		// A run that may start its own takes them out of this request's limit, split between the tasks,
+		// so depth cannot multiply it.
+		const [first] = tasks
+		if (first && first.input.scope.depth < first.input.scope.maxDepth) {
+			// One share is kept for this instance.
+			const share =
+				maxSpawns === null ? null : Math.floor((maxSpawns - this.#spawns.used) / (tasks.length + 1))
+			this.#spawns.used += (share ?? 0) * tasks.length
+			for (const { input } of tasks) input.scope = { ...input.scope, spawnAllowance: share }
+		}
 		const ChildClass = this.constructor as ChatCapableAgentClass
 		const results = await Promise.all(
 			tasks.map(async ({ input, name }, index) => {
@@ -3529,6 +3555,8 @@ export class HareChat extends VoiceThink<Env> {
 					error?: string
 				} = await this.runAgentTool(ChildClass, {
 					input,
+					// Clients are shown the preview, which defaults to the whole input, identity and all.
+					inputPreview: input.task,
 					runId: toolCallId ? `agent-tool:${toolCallId}${batch ? `:${index}` : ''}` : undefined,
 					parentToolCallId: toolCallId,
 					display: { name },
@@ -3564,9 +3592,10 @@ export class HareChat extends VoiceThink<Env> {
 
 	/**
 	 * Whether the turn can end before its sub-agents do: a member is in the chat, or on a call, to get the
-	 * result when it arrives. The API, a schedule and a webhook need the answer inside the turn.
+	 * result when it arrives. The API, a schedule, a webhook and a sub-agent need the answer inside the turn.
 	 */
 	#canRunInBackground() {
+		if (this.#readSubAgentIdentity()) return false
 		const channel = this.activeTurn?.channel
 		if (channel === API_CHANNEL || channel === API_EVENT_CHANNEL) return false
 		const metadata = this.messages.filter((m) => m.role === 'user').at(-1)?.metadata as
@@ -3574,16 +3603,31 @@ export class HareChat extends VoiceThink<Env> {
 		return metadata?.source !== 'schedule' && !metadata?.webhookId
 	}
 
+	/** Runs this instance may start for one request; null is no cap. */
+	#spawnLimit(def: AgentDefinition): number | null {
+		const scope = this.#readSubAgentIdentity()?.scope
+		if (scope) return scope.spawnAllowance
+		return def.subAgents.threadMaxSpawns || null
+	}
+
+	/** The MCP servers this instance has connected, which is all a copy of it may use. */
+	#connectedMcpServers(def: AgentDefinition) {
+		const connected = new Set(this.#mcpEntries().map((entry) => entry.serverId))
+		return def.mcp.servers.map((s) => s.name).filter((name) => connected.has(name))
+	}
+
 	/**
-	 * Who this agent may hand work to, keyed by the name the model uses (depth 1). The target id, parent
-	 * id, user id and org id are bound from the loaded definition and identity, never taken from the model.
+	 * Who this agent may hand work to. `self` is a copy of the agent, and `workers` are the declared
+	 * agents and inline workers, keyed by the name the model uses. The target id, parent id, user id, org
+	 * id and depth are bound from the loaded definition and identity, never taken from the model.
 	 */
 	#delegates(def: AgentDefinition, loaded: Loaded) {
+		type Wrap = (task: string) => SubAgentInput
 		const identity = this.#identity()
-		const workers = new Map<
-			string,
-			{ name: string; description: string; wrap: (task: string) => SubAgentInput }
-		>()
+		const depth = (identity.scope?.depth ?? 0) + 1
+		const maxDepth = identity.scope?.maxDepth ?? def.subAgents.ephemeral.maxDepth
+		const workers = new Map<string, { name: string; description: string; wrap: Wrap }>()
+		if (depth > maxDepth) return { self: undefined, workers }
 		const add = (slug: string, worker: NonNullable<ReturnType<typeof workers.get>>) => {
 			let key = slug
 			for (let n = 2; workers.has(key); n++) key = `${slug}_${n}`
@@ -3591,15 +3635,17 @@ export class HareChat extends VoiceThink<Env> {
 		}
 		const bound = {
 			__hareSubAgent: true as const,
-			parentAgentId: loaded.row.agentId,
+			// Always the agent in the member's thread, so its caps cover every level.
+			parentAgentId: identity.parentAgentId ?? loaded.row.agentId,
 			userId: identity.userId,
 			orgId: loaded.row.organizationId,
 		}
+		const scope = { depth, maxDepth, spawnAllowance: 0 }
 		for (const { summary } of this.#usableSubAgents(loaded)) {
 			add(subAgentSlug(summary.name, summary.agentId), {
 				name: summary.name,
 				description: summary.description ?? '',
-				wrap: (task) => ({ ...bound, task, subAgentId: summary.agentId }),
+				wrap: (task) => ({ ...bound, task, scope, subAgentId: summary.agentId }),
 			})
 		}
 		for (const worker of def.subAgents.workers) {
@@ -3614,42 +3660,78 @@ export class HareChat extends VoiceThink<Env> {
 			add(subAgentSlug(worker.name, 'worker'), {
 				name: worker.name,
 				description: worker.description,
-				wrap: (task) => ({ ...bound, task, subAgentId: loaded.row.agentId, inlineWorker }),
+				wrap: (task) => ({
+					...bound,
+					task,
+					scope,
+					subAgentId: loaded.row.agentId,
+					inlineWorker,
+				}),
 			})
 		}
-		return workers
+		if (!def.subAgents.ephemeral.enabled) return { self: undefined, workers }
+		const self: Wrap = (task) => ({
+			...bound,
+			task,
+			subAgentId: loaded.row.agentId,
+			scope: { ...scope, ephemeral: { mcpServers: this.#connectedMcpServers(def) } },
+		})
+		return { self, workers }
 	}
 
-	/** `delegate` and `stop_task`, when there is anyone to delegate to. */
+	/** `delegate`, and `stop_task` where runs can outlive the turn, when there is anyone to delegate to. */
 	#subAgentTools(def: AgentDefinition): ToolSet {
 		const loaded = this.#loaded
 		if (!loaded) return {}
-		const workers = this.#delegates(def, loaded)
+		const { self, workers } = this.#delegates(def, loaded)
 		const [first, ...rest] = workers.keys()
-		if (first === undefined) return {}
+		if (!self && first === undefined) return {}
 		const max = def.subAgents.maxConcurrent
 		const roster = [...workers]
 			.map(([key, w]) => `- ${key}: ${[w.name, w.description].filter(Boolean).join('. ')}`)
 			.join('\n')
+		const description = [
+			self
+				? 'Start subagents. Each is a fresh copy of you, with your tools and connections but none of this conversation, so its task must say everything it needs. Use it for independent or parallel work, or work whose intermediate steps you do not need to see.'
+				: 'Hand tasks to a worker. Each task runs on its own, so give it everything it needs.',
+			'In a chat the tasks run in the background: say what you started, and you will be given each result when it arrives.',
+			roster &&
+				(self
+					? `Set worker only when one of these specialists fits better than a copy of you:\n${roster}`
+					: `Workers:\n${roster}`),
+		]
+			.filter(Boolean)
+			.join(' ')
+		const tasks = z
+			.array(z.string().min(1))
+			.min(1)
+			.max(max)
+			.describe(`Up to ${max} independent tasks to run in parallel`)
+		const inputSchema: z.ZodType<{ worker?: string; tasks: string[] }> =
+			first === undefined
+				? z.object({ tasks })
+				: z.object({
+						worker: self ? z.enum([first, ...rest]).optional() : z.enum([first, ...rest]),
+						tasks,
+					})
 		return {
 			delegate: tool({
-				description: `Hand tasks to a worker. Each task runs on its own, so give it everything it needs. In a chat the tasks run in the background: say what you started, and you will be given each result when it arrives. Workers:\n${roster}`,
-				inputSchema: z.object({
-					worker: z.enum([first, ...rest]),
-					tasks: z
-						.array(z.string().min(1))
-						.min(1)
-						.max(max)
-						.describe(`Up to ${max} independent tasks to run in parallel`),
-				}),
+				description,
+				inputSchema,
 				execute: async (input, execOptions) => {
-					const worker = workers.get(input.worker)!
+					const worker = input.worker === undefined ? undefined : workers.get(input.worker)
+					const wrap = worker?.wrap ?? self
+					if (!wrap) throw new Error('Name a worker to delegate to')
 					const batch = input.tasks.length > 1
 					return this.#delegate({
 						def,
 						tasks: input.tasks.map((task, index) => ({
-							input: worker.wrap(task),
-							name: batch ? `${worker.name} #${index + 1}` : worker.name,
+							input: wrap(task),
+							name: worker
+								? batch
+									? `${worker.name} #${index + 1}`
+									: worker.name
+								: taskTitle(task),
 						})),
 						batch,
 						detached: this.#canRunInBackground() ? subAgentDetachedConfig(def) : undefined,
@@ -3658,13 +3740,15 @@ export class HareChat extends VoiceThink<Env> {
 					})
 				},
 			}),
-			stop_task: tool({
-				description: 'Stop a background task that is still running, by its runId.',
-				inputSchema: z.object({ runId: z.string().min(1) }),
-				execute: async ({ runId }) => {
-					await this.cancelTask(runId)
-					return { runId, status: 'stopped' }
-				},
+			...(!this.#readSubAgentIdentity() && {
+				stop_task: tool({
+					description: 'Stop a background task that is still running, by its runId.',
+					inputSchema: z.object({ runId: z.string().min(1) }),
+					execute: async ({ runId }) => {
+						await this.cancelTask(runId)
+						return { runId, status: 'stopped' }
+					},
+				}),
 			}),
 		}
 	}

@@ -146,6 +146,13 @@ function RunOutputBody({
 	)
 }
 
+/** A run stored before previews held only the task has the whole envelope, IDs included. */
+function taskPreview(preview: unknown) {
+	return preview && typeof preview === 'object' && '__hareSubAgent' in preview && 'task' in preview
+		? preview.task
+		: preview
+}
+
 /** Presentational sub-agent row exported for unit tests without a live HareAgentProvider. */
 export const SubAgentRunRowView = memo(function SubAgentRunRowView({
 	run,
@@ -176,7 +183,10 @@ export const SubAgentRunRowView = memo(function SubAgentRunRowView({
 		() => (running ? extractSubAgentStreamPreview(run.parts) : null),
 		[run.parts, running],
 	)
-	const inputSummary = useMemo(() => summarizeToolInput(run.inputPreview), [run.inputPreview])
+	const inputSummary = useMemo(
+		() => summarizeToolInput(taskPreview(run.inputPreview)),
+		[run.inputPreview],
+	)
 
 	return (
 		<Task defaultOpen={running || Boolean(run.error)} className="border-t px-3 py-2">
