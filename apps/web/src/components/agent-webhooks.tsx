@@ -1,15 +1,24 @@
 // Inbound Standard Webhooks endpoint settings for an agent.
 // Shows the effective URL, enabled state, and last delivery status; reveals the signing secret once on creation/rotation.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckIcon, CopyIcon, RefreshCwIcon, Trash2Icon, WebhookIcon } from 'lucide-react'
-import { useState } from 'react'
+import {
+	CheckIcon,
+	ChevronDownIcon,
+	CopyIcon,
+	RefreshCwIcon,
+	TerminalIcon,
+	Trash2Icon,
+	WebhookIcon,
+} from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { ConfirmButton } from '@/components/confirm-button'
 import { LoadError } from '@/components/load-error'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { LocalDateTime } from '@/components/local-time'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
 	Field,
 	FieldDescription,
@@ -27,6 +36,7 @@ import {
 	deleteWebhook,
 	setWebhookEnabled,
 } from '@/lib/agent-webhooks'
+import { buildWebhookCurlSnippet } from '@/lib/skills-webhooks-ux'
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 function statusBadge(status: 'accepted' | 'duplicate' | 'rejected' | null) {
@@ -57,11 +67,25 @@ export function AgentWebhooks({
 	const queryClient = useQueryClient()
 	const query = useQuery(agentWebhookQuery(orgId, agentId))
 	const [revealedSecret, setRevealedSecret] = useState<string | null>(null)
-	const { copied, copy } = useCopyFeedback<'url' | 'secret'>()
+	const [snippetOpen, setSnippetOpen] = useState(false)
+	const { copied, copy } = useCopyFeedback<'url' | 'secret' | 'curl'>()
 
-	const copyText = (text: string, which: 'url' | 'secret') => {
+	const copyText = (text: string, which: 'url' | 'secret' | 'curl') => {
 		void copy(text, { key: which, errorMessage: 'Could not copy to clipboard.' })
 	}
+
+	const endpointUrl = query.data?.url ?? ''
+	const curlSnippet = useMemo(
+		() =>
+			endpointUrl
+				? buildWebhookCurlSnippet({
+						url: endpointUrl,
+						secret: revealedSecret,
+						workflow,
+					})
+				: '',
+		[endpointUrl, revealedSecret, workflow],
+	)
 
 	const rotate = useMutation({
 		mutationFn: () => createOrRotateWebhook(orgId, agentId),
@@ -204,12 +228,53 @@ export function AgentWebhooks({
 					</Field>
 
 					<Field>
-						<FieldLabel>Last delivery</FieldLabel>
+						<FieldLabel>Delivery summary</FieldLabel>
 						<div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+							<Badge variant={endpoint.enabled ? 'secondary' : 'outline'}>
+								{endpoint.enabled ? 'Active' : 'Paused'}
+							</Badge>
+							<Badge variant="outline">
+								{workflow === null ? 'Target: Main thread' : `Target: ${workflow}`}
+							</Badge>
 							{statusBadge(endpoint.lastStatus)}
 							{endpoint.lastReceivedAt && <LocalDateTime value={endpoint.lastReceivedAt} />}
 						</div>
 					</Field>
+
+					{curlSnippet && (
+						<Collapsible open={snippetOpen} onOpenChange={setSnippetOpen}>
+							<div className="rounded-lg border">
+								<div className="flex items-center justify-between gap-2 px-3 py-2">
+									<CollapsibleTrigger asChild>
+										<button
+											type="button"
+											className="flex min-w-0 flex-1 items-center gap-2 text-left font-medium text-xs"
+										>
+											<TerminalIcon className="size-3.5 shrink-0 text-muted-foreground" />
+											<span>Test signed request (curl)</span>
+											<ChevronDownIcon
+												className={`ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform ${snippetOpen ? 'rotate-180' : ''}`}
+											/>
+										</button>
+									</CollapsibleTrigger>
+									<Button
+										type="button"
+										variant="ghost"
+										size="xs"
+										onClick={() => copyText(curlSnippet, 'curl')}
+									>
+										{copied === 'curl' ? <CheckIcon /> : <CopyIcon />}
+										{copied === 'curl' ? 'Copied' : 'Copy'}
+									</Button>
+								</div>
+								<CollapsibleContent>
+									<pre className="overflow-x-auto border-t bg-muted/40 p-3 font-mono text-xs leading-relaxed">
+										{curlSnippet}
+									</pre>
+								</CollapsibleContent>
+							</div>
+						</Collapsible>
+					)}
 
 					{canEdit && (
 						<div className="flex flex-wrap items-center gap-2">
