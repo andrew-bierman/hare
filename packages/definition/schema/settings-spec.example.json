@@ -847,6 +847,38 @@
 					"integer": true
 				}
 			},
+			"session.summaryRoundTokens": {
+				"type": "Stepper",
+				"props": {
+					"label": "Summary round (tokens)",
+					"hint": "Most older history one summary call covers. A long thread compacts in several rounds.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/session/summaryRoundTokens"
+					},
+					"min": 4000,
+					"max": 1000000,
+					"step": 1000,
+					"scale": 1,
+					"integer": true
+				}
+			},
+			"session.summaryTimeoutMs": {
+				"type": "Stepper",
+				"props": {
+					"label": "Summary timeout (ms)",
+					"hint": "A summary still running after this is abandoned and the thread stays as it was.",
+					"disabled": false,
+					"value": {
+						"$bindState": "/definition/session/summaryTimeoutMs"
+					},
+					"min": 10000,
+					"max": 600000,
+					"step": 1000,
+					"scale": 1,
+					"integer": true
+				}
+			},
 			"session.overflowGuardTokens": {
 				"type": "Stepper",
 				"props": {
@@ -879,12 +911,14 @@
 				"type": "Section",
 				"props": {
 					"title": "Compaction",
-					"footer": "Effective: on. Summarizes after 80,000 tokens by Think's estimate, keeps the newest 20,000 tokens verbatim. A step whose input passes 100,000 tokens compacts first."
+					"footer": "Effective: on. Summarizes after 80,000 tokens by Think's estimate, keeps the newest 20,000 tokens verbatim. Each summary covers up to 32,000 tokens and is abandoned after 120 s. A step whose input passes 100,000 tokens compacts first."
 				},
 				"children": [
 					"session.compaction.enabled",
 					"session.compactAfterTokens",
 					"session.keepRecentTokens",
+					"session.summaryRoundTokens",
+					"session.summaryTimeoutMs",
 					"session.overflowGuardTokens",
 					"session.mediaEviction"
 				]
@@ -3924,6 +3958,8 @@
 					},
 					"compactAfterTokens": 80000,
 					"keepRecentTokens": 20000,
+					"summaryRoundTokens": 32000,
+					"summaryTimeoutMs": 120000,
 					"overflowGuardTokens": 100000,
 					"mediaEviction": true
 				},

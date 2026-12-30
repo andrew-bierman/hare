@@ -588,6 +588,18 @@
 									"minimum": 1000,
 									"maximum": 1000000
 								},
+								"summaryRoundTokens": {
+									"default": 32000,
+									"type": "integer",
+									"minimum": 4000,
+									"maximum": 1000000
+								},
+								"summaryTimeoutMs": {
+									"default": 120000,
+									"type": "integer",
+									"minimum": 10000,
+									"maximum": 600000
+								},
 								"overflowGuardTokens": {
 									"default": 100000,
 									"anyOf": [
@@ -615,6 +627,8 @@
 								"compaction",
 								"compactAfterTokens",
 								"keepRecentTokens",
+								"summaryRoundTokens",
+								"summaryTimeoutMs",
 								"overflowGuardTokens",
 								"mediaEviction"
 							],
@@ -2083,6 +2097,18 @@
 													"minimum": 1000,
 													"maximum": 1000000
 												},
+												"summaryRoundTokens": {
+													"default": 32000,
+													"type": "integer",
+													"minimum": 4000,
+													"maximum": 1000000
+												},
+												"summaryTimeoutMs": {
+													"default": 120000,
+													"type": "integer",
+													"minimum": 10000,
+													"maximum": 600000
+												},
 												"overflowGuardTokens": {
 													"default": 100000,
 													"anyOf": [
@@ -2110,6 +2136,8 @@
 												"compaction",
 												"compactAfterTokens",
 												"keepRecentTokens",
+												"summaryRoundTokens",
+												"summaryTimeoutMs",
 												"overflowGuardTokens",
 												"mediaEviction"
 											],

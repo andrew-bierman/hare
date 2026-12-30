@@ -47,7 +47,8 @@ export class HarePostTurnErrorStore {
 
 	report(kind: PostTurnErrorKind, error: unknown) {
 		const message = error instanceof Error ? error.message : String(error)
-		if (kind === 'compaction') console.error('Session compaction failed', error)
+		// The name and message as their own argument: an error object alone logs only its stack.
+		if (kind === 'compaction') console.error('Session compaction failed', message, error)
 		else if (kind === 'push') console.error('Push notification failed', error)
 		else console.error('Post-turn hook failed', error)
 		const createdAt = Date.now()

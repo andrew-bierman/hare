@@ -171,6 +171,13 @@ export const AgentDefinitionV1 = z
 				/** Think's own token estimate for the thread, checked after each stored message. */
 				compactAfterTokens: tokens(4_000, 2_000_000, 80_000),
 				keepRecentTokens: tokens(1_000, 1_000_000, 20_000),
+				/**
+				 * Most older-message tokens one summary call covers, so a long thread compacts in rounds. The
+				 * summary asks for a fifth of this as output, which is what has to finish inside the timeout.
+				 */
+				summaryRoundTokens: tokens(4_000, 1_000_000, 32_000),
+				/** A summary call still running after this is abandoned and the thread stays as it was. */
+				summaryTimeoutMs: z.number().int().min(10_000).max(600_000).default(120_000),
 				/** Think's proactive guard on the model's reported input tokens. 0 turns the guard off. */
 				overflowGuardTokens: z
 					.union([z.literal(0), z.number().int().min(8_000).max(2_000_000)])

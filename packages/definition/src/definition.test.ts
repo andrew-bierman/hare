@@ -43,6 +43,8 @@ describe('AgentDefinitionV1', () => {
 			compaction: { enabled: true },
 			compactAfterTokens: 80_000,
 			keepRecentTokens: 20_000,
+			summaryRoundTokens: 32_000,
+			summaryTimeoutMs: 120_000,
 			overflowGuardTokens: 100_000,
 			mediaEviction: true,
 		})

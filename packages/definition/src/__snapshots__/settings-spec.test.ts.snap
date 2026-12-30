@@ -923,11 +923,13 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "session.compaction.enabled",
         "session.compactAfterTokens",
         "session.keepRecentTokens",
+        "session.summaryRoundTokens",
+        "session.summaryTimeoutMs",
         "session.overflowGuardTokens",
         "session.mediaEviction",
       ],
       "props": {
-        "footer": "Effective: on. Summarizes after 80,000 tokens by Think's estimate, keeps the newest 20,000 tokens verbatim. A step whose input passes 100,000 tokens compacts first.",
+        "footer": "Effective: on. Summarizes after 80,000 tokens by Think's estimate, keeps the newest 20,000 tokens verbatim. Each summary covers up to 32,000 tokens and is abandoned after 120 s. A step whose input passes 100,000 tokens compacts first.",
         "title": "Compaction",
       },
       "type": "Section",
@@ -1208,6 +1210,38 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "step": 1000,
         "value": {
           "$bindState": "/definition/session/overflowGuardTokens",
+        },
+      },
+      "type": "Stepper",
+    },
+    "session.summaryRoundTokens": {
+      "props": {
+        "disabled": false,
+        "hint": "Most older history one summary call covers. A long thread compacts in several rounds.",
+        "integer": true,
+        "label": "Summary round (tokens)",
+        "max": 1000000,
+        "min": 4000,
+        "scale": 1,
+        "step": 1000,
+        "value": {
+          "$bindState": "/definition/session/summaryRoundTokens",
+        },
+      },
+      "type": "Stepper",
+    },
+    "session.summaryTimeoutMs": {
+      "props": {
+        "disabled": false,
+        "hint": "A summary still running after this is abandoned and the thread stays as it was.",
+        "integer": true,
+        "label": "Summary timeout (ms)",
+        "max": 600000,
+        "min": 10000,
+        "scale": 1,
+        "step": 1000,
+        "value": {
+          "$bindState": "/definition/session/summaryTimeoutMs",
         },
       },
       "type": "Stepper",
@@ -4019,6 +4053,8 @@ exports[`buildSettingsSpec > matches the settings spec snapshot 1`] = `
         "keepRecentTokens": 20000,
         "mediaEviction": true,
         "overflowGuardTokens": 100000,
+        "summaryRoundTokens": 32000,
+        "summaryTimeoutMs": 120000,
       },
       "subAgents": {
         "agents": [],

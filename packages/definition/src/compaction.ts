@@ -10,6 +10,8 @@ export type EffectiveCompaction =
 			enabled: false
 			compactAfterTokens: null
 			keepRecentTokens: null
+			summaryRoundTokens: null
+			summaryTimeoutMs: null
 			overflowGuardTokens: null
 	  }
 	| {
@@ -18,6 +20,10 @@ export type EffectiveCompaction =
 			compactAfterTokens: number
 			/** Tail budget `createCompactFunction()` keeps verbatim around the summary. */
 			keepRecentTokens: number
+			/** Older-message tokens one summary call covers at most. */
+			summaryRoundTokens: number
+			/** Abort for one summary call. */
+			summaryTimeoutMs: number
 			/** `contextOverflow.proactive.maxInputTokens`, keyed on the model's reported input tokens. */
 			overflowGuardTokens: number | null
 	  }
@@ -29,6 +35,8 @@ export function effectiveCompaction(session: AgentDefinition['session']): Effect
 			enabled: false,
 			compactAfterTokens: null,
 			keepRecentTokens: null,
+			summaryRoundTokens: null,
+			summaryTimeoutMs: null,
 			overflowGuardTokens: null,
 		}
 	}
@@ -36,6 +44,8 @@ export function effectiveCompaction(session: AgentDefinition['session']): Effect
 		enabled: true,
 		compactAfterTokens: session.compactAfterTokens,
 		keepRecentTokens: session.keepRecentTokens,
+		summaryRoundTokens: session.summaryRoundTokens,
+		summaryTimeoutMs: session.summaryTimeoutMs,
 		overflowGuardTokens: session.overflowGuardTokens > 0 ? session.overflowGuardTokens : null,
 	}
 }
@@ -51,5 +61,5 @@ export function compactionSummary(effective: EffectiveCompaction): string {
 		effective.overflowGuardTokens === null
 			? 'The overflow guard is off.'
 			: `A step whose input passes ${tokens(effective.overflowGuardTokens)} compacts first.`
-	return `Effective: on. Summarizes after ${tokens(effective.compactAfterTokens)} by Think's estimate, keeps the newest ${tokens(effective.keepRecentTokens)} verbatim. ${guard}`
+	return `Effective: on. Summarizes after ${tokens(effective.compactAfterTokens)} by Think's estimate, keeps the newest ${tokens(effective.keepRecentTokens)} verbatim. Each summary covers up to ${tokens(effective.summaryRoundTokens)} and is abandoned after ${effective.summaryTimeoutMs / 1000} s. ${guard}`
 }

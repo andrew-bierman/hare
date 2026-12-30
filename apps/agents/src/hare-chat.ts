@@ -78,6 +78,7 @@ import {
 	API_CHANNEL,
 	answeringModel,
 	applySessionCompaction,
+	boundSummaryRound,
 	attachToolOutputHandleToModelOutput,
 	buildStructuredOutput,
 	chargeMicroUsd,
@@ -416,10 +417,6 @@ interface CompactionControl {
 	background?: Promise<void>
 }
 
-/** Compaction summary model calls are bounded so a stuck provider cannot hold a Durable Object open. */
-const COMPACTION_SUMMARY_TIMEOUT_MS = 25_000
-const POST_TURN_COMPACTION_TIMEOUT_MS = 30_000
-
 const LAST_STEP_NOTE =
 	'No more tools can run in this turn, so do not call one. Write your final reply now from the results above, in the format this conversation asks for. If something is still left to do, say what.'
 
@@ -531,6 +528,8 @@ export class HareChat extends VoiceThink<Env> {
 	/** DO SQLite store for webhook events held during an active voice call (`hare_pending_events`). */
 	readonly #pendingEvents = new HarePendingEventStore(this.sql.bind(this))
 	#compactionControls = new WeakMap<ThinkSession, CompactionControl>()
+	/** The turn whose compaction summary failed; no other is tried until the next turn. */
+	#summaryFailedTurn: string | undefined
 	/** DO SQLite store for post-turn background failures (`hare_post_turn_errors`). */
 	readonly #postTurnErrors = new HarePostTurnErrorStore({
 		sql: this.sql.bind(this),
@@ -2018,69 +2017,58 @@ export class HareChat extends VoiceThink<Env> {
 				if (allowed === undefined) {
 					// Auto-compaction runs inside Session.appendMessage before the reply commit settles. Returning
 					// null now and summarizing on waitUntil lets the reply finalize and its done frame go out first.
-					this.#scheduleBackgroundCompaction(session, control)
+					this.#scheduleBackgroundCompaction(control)
 					return Promise.resolve(null)
 				}
 				control.allowed.delete(allowed)
-				// Built per compaction, so a changed keep-recent size applies to the next one.
+				// A summary that just failed would stall each later step of the same turn the same way.
+				const turn = this.activeTurn?.requestId
+				if (turn && turn === this.#summaryFailedTurn) return Promise.resolve(null)
+				// Built per compaction, so changed sizes apply to the next one.
+				const settings = (this.#loaded?.def ?? DEFAULTS).session
 				return createCompactFunction({
 					summarize: (prompt) => this.#summarize(prompt),
-					keepRecentTokens: (this.#loaded?.def ?? DEFAULTS).session.keepRecentTokens,
-				})(messages)
+					keepRecentTokens: settings.keepRecentTokens,
+				})(boundSummaryRound(messages, settings))
 			},
 			onError: (error) => this.#reportPostTurnFailure('compaction', error),
 		})
 	}
 
-	/** Runs an append-triggered compaction after the turn's reply is committed, bounded and visibly reported. */
-	#scheduleBackgroundCompaction(session: ThinkSession, control: CompactionControl) {
+	/** Runs an append-triggered compaction after the turn's reply is committed, visibly reported. */
+	#scheduleBackgroundCompaction(control: CompactionControl) {
 		if (control.background) return
-		const task = (async () => {
-			// Yield a task so the reply's commit and done frame settle before the summary model call starts.
-			await new Promise<void>((resolve) => setTimeout(resolve, 0))
-			const token = Symbol('background-compact')
-			control.allowed.add(token)
-			let run: Promise<unknown>
-			try {
-				run = control.rawCompact()
-			} catch (error) {
-				control.allowed.delete(token)
+		const task = this.#compactInRounds(control)
+			.catch((error: unknown) => this.#reportPostTurnFailure('compaction', error))
+			.finally(() => {
 				control.background = undefined
-				this.#reportPostTurnFailure('compaction', error)
-				return
-			}
-			const settled = run
-				.then(
-					() => undefined,
-					(error: unknown) => this.#reportPostTurnFailure('compaction', error),
-				)
-				.finally(() => {
-					control.allowed.delete(token)
-					if (control.background === settled) control.background = undefined
-				})
-			control.background = settled
-			let timer: ReturnType<typeof setTimeout> | undefined
-			try {
-				const timeout = new Promise<'timeout'>((resolve) => {
-					timer = setTimeout(() => resolve('timeout'), POST_TURN_COMPACTION_TIMEOUT_MS)
-				})
-				const outcome = await Promise.race([settled.then(() => 'done' as const), timeout])
-				if (outcome === 'timeout') {
-					control.allowed.delete(token)
-					this.#reportPostTurnFailure(
-						'compaction',
-						new Error(`Session compaction timed out after ${POST_TURN_COMPACTION_TIMEOUT_MS}ms`),
-					)
-				}
-			} finally {
-				if (timer !== undefined) clearTimeout(timer)
-			}
-		})()
+			})
 		control.background = task
 		try {
 			this.ctx.waitUntil(task)
 		} catch (error) {
 			this.#reportPostTurnFailure('hook', error)
+		}
+	}
+
+	/**
+	 * Summarizes a round at a time until nothing is left before the recent tail. Each round is stored as
+	 * it lands and is bounded by the summary timeout, so a failure keeps the progress made before it.
+	 */
+	async #compactInRounds(control: CompactionControl) {
+		// Yield a task so the reply's commit and done frame settle before the summary model call starts.
+		await new Promise<void>((resolve) => setTimeout(resolve, 0))
+		let summarizedTo: string | undefined
+		for (;;) {
+			const token = Symbol('background-compact')
+			control.allowed.add(token)
+			try {
+				const result = await control.rawCompact()
+				if (!result || result.toMessageId === summarizedTo) return
+				summarizedTo = result.toMessageId
+			} finally {
+				control.allowed.delete(token)
+			}
 		}
 	}
 
@@ -2104,6 +2092,9 @@ export class HareChat extends VoiceThink<Env> {
 				)
 			}
 		}
+		const timeoutMs = (loaded?.def ?? DEFAULTS).session.summaryTimeoutMs
+		const started = Date.now()
+		const call = { model: fallback, promptChars: prompt.length, timeoutMs }
 		const result = await generateText({
 			// Sampling shapes the agent's replies. A summary must not end at a user's stop sequence or output cap.
 			model: this.languageModel({
@@ -2115,9 +2106,11 @@ export class HareChat extends VoiceThink<Env> {
 					fallbackByok?.kind === 'byok' ? fallbackByok : undefined,
 				),
 				sampling: undefined,
+				// The summary has its own limit; the chat request timeout must not cut it short.
+				requestTimeoutMs: timeoutMs,
 			}),
 			prompt,
-			abortSignal: AbortSignal.timeout(COMPACTION_SUMMARY_TIMEOUT_MS),
+			abortSignal: AbortSignal.timeout(timeoutMs),
 			...(tracing && {
 				telemetry: {
 					isEnabled: true,
@@ -2127,6 +2120,19 @@ export class HareChat extends VoiceThink<Env> {
 					}),
 				},
 			}),
+		}).catch((error: unknown) => {
+			this.#summaryFailedTurn = this.activeTurn?.requestId
+			console.error('Session compaction summary failed', {
+				...call,
+				durationMs: Date.now() - started,
+				error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+			})
+			throw error
+		})
+		console.warn('Session compaction summarized', {
+			...call,
+			durationMs: Date.now() - started,
+			summaryChars: result.text.length,
 		})
 		await this.#chargeCompaction(fallback, result)
 		return result.text

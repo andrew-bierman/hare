@@ -8,6 +8,8 @@ const EffectiveCompactionSchema = z.object({
 	enabled: z.boolean(),
 	compactAfterTokens: z.number().nullable(),
 	keepRecentTokens: z.number().nullable(),
+	summaryRoundTokens: z.number().nullable(),
+	summaryTimeoutMs: z.number().nullable(),
 	overflowGuardTokens: z.number().nullable(),
 })
 
