@@ -1,4 +1,8 @@
+#if canImport(CoreFoundation)
+import CoreFoundation
+#endif
 import Foundation
+import Synchronization
 
 /// Any JSON value. Chat frames, message parts and tool payloads are open-ended, so they are kept as JSON
 /// and read through typed views (`UIPart`) instead of being decoded into fixed types that drop what they
@@ -40,10 +44,61 @@ public enum JSONValue: Hashable, Sendable, Codable {
 		}
 	}
 
+	private static func makeEncoder(pretty: Bool) -> JSONEncoder {
+		let encoder = JSONEncoder()
+		encoder.outputFormatting = pretty ? [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes] : [.sortedKeys, .withoutEscapingSlashes]
+		return encoder
+	}
+
+	private static let compactEncoder = Mutex(makeEncoder(pretty: false))
+	private static let prettyEncoder = Mutex(makeEncoder(pretty: true))
+
 	/// Parses JSON text; nil when it isn't JSON.
 	public static func parse(_ text: String) -> JSONValue? {
-		guard let data = text.data(using: .utf8) else { return nil }
-		return try? JSONDecoder().decode(JSONValue.self, from: data)
+		let data = Data(text.utf8)
+		guard let raw = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) else {
+			return nil
+		}
+		return JSONValue(jsonObject: raw)
+	}
+
+	private init?(jsonObject raw: Any) {
+		if raw is NSNull {
+			self = .null
+		} else if let string = raw as? String {
+			self = .string(string)
+		} else if let number = raw as? NSNumber {
+			#if canImport(CoreFoundation)
+				if CFGetTypeID(number) == CFBooleanGetTypeID() {
+					self = .bool(number.boolValue)
+				} else {
+					self = .number(number.doubleValue)
+				}
+			#else
+				if type(of: number) == type(of: NSNumber(value: true)) {
+					self = .bool(number.boolValue)
+				} else {
+					self = .number(number.doubleValue)
+				}
+			#endif
+		} else if let array = raw as? [Any] {
+			var result: [JSONValue] = []
+			result.reserveCapacity(array.count)
+			for item in array {
+				guard let converted = JSONValue(jsonObject: item) else { return nil }
+				result.append(converted)
+			}
+			self = .array(result)
+		} else if let dict = raw as? [String: Any] {
+			var result: [String: JSONValue] = Dictionary(minimumCapacity: dict.count)
+			for (key, value) in dict {
+				guard let converted = JSONValue(jsonObject: value) else { return nil }
+				result[key] = converted
+			}
+			self = .object(result)
+		} else {
+			return nil
+		}
 	}
 
 	/// Compact JSON text, keys sorted.
@@ -57,9 +112,12 @@ public enum JSONValue: Hashable, Sendable, Codable {
 	}
 
 	private func encoded(pretty: Bool) -> String {
-		let encoder = JSONEncoder()
-		encoder.outputFormatting = pretty ? [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes] : [.sortedKeys, .withoutEscapingSlashes]
-		return (try? encoder.encode(self)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"
+		let data: Data? = if pretty {
+			Self.prettyEncoder.withLock { try? $0.encode(self) }
+		} else {
+			Self.compactEncoder.withLock { try? $0.encode(self) }
+		}
+		return data.map { String(decoding: $0, as: UTF8.self) } ?? "null"
 	}
 
 	/// The value under `key` of an object; setting nil removes the key.
@@ -70,9 +128,24 @@ public enum JSONValue: Hashable, Sendable, Codable {
 		}
 		set {
 			guard case .object(var object) = self else { return }
+			self = .null
 			object[key] = newValue
 			self = .object(object)
 		}
+	}
+
+	/// Appends `delta` in place to the string value stored under `key` (or initializes it if absent),
+	/// avoiding copy-on-write dictionary and string reallocations during token streaming.
+	public mutating func appendString(_ delta: String, forKey key: String) {
+		guard !delta.isEmpty, case .object(var object) = self else { return }
+		self = .null
+		if case .string(var existing) = object.removeValue(forKey: key) {
+			existing.append(delta)
+			object[key] = .string(existing)
+		} else {
+			object[key] = .string(delta)
+		}
+		self = .object(object)
 	}
 
 	public var string: String? {
