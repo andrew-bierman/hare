@@ -170,15 +170,14 @@ export function filterSkillsForSlashQuery<T extends SkillSummary>(
 ): { query: string; matches: T[] } | null {
 	if (!input.startsWith('/')) return null
 	// Close autocomplete once the user has typed whitespace or a nested path slash.
-	if (/\s/.test(input) || input.slice(1).includes('/')) return null
+	if (/\s/.test(input) || input.indexOf('/', 1) !== -1) return null
 	const query = input.slice(1).toLowerCase()
-	const matches = skills.filter((skill) => {
-		if (!query) return true
-		return (
+	if (!query) return { query, matches: [...skills] }
+	const matches = skills.filter(
+		(skill) =>
 			skill.slug.toLowerCase().includes(query) ||
 			skill.title.toLowerCase().includes(query) ||
-			skill.description.toLowerCase().includes(query)
-		)
-	})
+			skill.description.toLowerCase().includes(query),
+	)
 	return { query, matches }
 }
