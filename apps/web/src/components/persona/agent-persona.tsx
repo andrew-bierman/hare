@@ -55,15 +55,15 @@ function Eyes({ state, temperament }: { state: PersonaState; temperament: Person
 	return (
 		<g className="persona-eyes">
 			{[38, 62].map((x) => (
-				<rect
-					key={x}
-					className="persona-eye"
-					x={x - width / 2}
-					y={48 - height / 2}
-					width={width}
-					height={height}
-					rx={radius}
-				/>
+				<g key={x} className="persona-eye">
+					<rect x={x - width / 2} y={48 - height / 2} width={width} height={height} rx={radius} />
+					<circle
+						className="persona-glint"
+						cx={x + width / 6}
+						cy={48 - height / 5}
+						r={height / 6}
+					/>
+				</g>
 			))}
 		</g>
 	)
@@ -147,7 +147,9 @@ export const AgentPersona = memo(function AgentPersona({
 				<g className="persona-figure">
 					{look.shape === 'bot' && <path className="persona-antenna" d="M50 19V6m0 0h.01" />}
 					<path className="persona-body" d={BODY[look.shape]} />
+					<ellipse className="persona-sheen" cx="36" cy="29" rx="13" ry="7" />
 					<g className="persona-face">
+						{state !== 'error' && <path className="persona-cheeks" d="M23 61h7M70 61h7" />}
 						<Eyes state={state} temperament={look.temperament} />
 						<Mouth state={state} temperament={look.temperament} />
 					</g>

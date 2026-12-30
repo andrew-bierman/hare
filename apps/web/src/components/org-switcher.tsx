@@ -131,6 +131,7 @@ export function OrgSwitcher() {
 									{active?.name ?? 'Select organization'}
 								</span>
 							)}
+							<span className="sr-only">, Organization</span>
 							<ChevronsUpDownIcon className="ml-auto" />
 						</SidebarMenuButton>
 					</DropdownMenuTrigger>

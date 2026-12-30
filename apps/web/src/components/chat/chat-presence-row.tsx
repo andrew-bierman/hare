@@ -76,6 +76,11 @@ export function ChatPresenceRow({
 	const waiting = presence.state === 'thinking' || presence.state === 'tool'
 	const wait = useWait({ waiting, progress })
 	const text = statusText({ presence, wait, stopped, recovering })
+	// At rest the header already shows the character, and a failure has its own box with a way to retry:
+	// the thread has one only while there is news it alone can tell.
+	const quiet =
+		presence.state === 'idle' || presence.state === 'asleep' || presence.state === 'error'
+	if (!stopped && quiet) return null
 	return (
 		<div className="flex min-h-10 items-center gap-3 text-muted-foreground text-sm">
 			<AgentPersona look={look} state={presence.state} label={agentName} className="size-9" />

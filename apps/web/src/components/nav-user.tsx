@@ -191,6 +191,7 @@ export const NavUser = memo(function NavUser({
 								<AvatarFallback className="rounded-lg">{userInitials}</AvatarFallback>
 							</Avatar>
 							<span className="truncate font-medium">{user.name}</span>
+							<span className="sr-only">, {user.email}</span>
 						</SidebarMenuButton>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent

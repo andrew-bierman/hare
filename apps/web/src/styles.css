@@ -133,28 +133,24 @@
 }
 /* The agent persona (components/persona). Colour comes from data-color, the face from data-state. */
 .persona {
-	--persona-fill: oklch(0.45 0.015 285);
-	--persona-ink: oklch(0.99 0 0);
+	--persona-fill: oklch(0.72 0.015 285);
+	/* A dark face on every colour, lit by a white glint in each eye. */
+	--persona-ink: oklch(0.2 0.03 285);
 }
 .persona[data-color='indigo'] {
-	--persona-fill: oklch(0.55 0.17 277);
+	--persona-fill: oklch(0.68 0.14 277);
 }
 .persona[data-color='teal'] {
-	--persona-fill: oklch(0.6 0.1 195);
+	--persona-fill: oklch(0.74 0.11 195);
 }
 .persona[data-color='green'] {
-	--persona-fill: oklch(0.6 0.13 150);
+	--persona-fill: oklch(0.74 0.13 150);
 }
 .persona[data-color='amber'] {
-	--persona-fill: oklch(0.76 0.15 72);
-	--persona-ink: oklch(0.25 0.04 60);
+	--persona-fill: oklch(0.8 0.15 72);
 }
 .persona[data-color='rose'] {
-	--persona-fill: oklch(0.62 0.17 10);
-}
-.dark .persona[data-color='graphite'] {
-	--persona-fill: oklch(0.68 0.012 285);
-	--persona-ink: oklch(0.17 0.01 285);
+	--persona-fill: oklch(0.73 0.14 10);
 }
 .persona-body {
 	fill: var(--persona-fill);
@@ -173,6 +169,18 @@
 }
 .persona-face {
 	fill: var(--persona-ink);
+}
+/* The details that make it a character: a light on its head, a glint in each eye, warm cheeks. */
+.persona-sheen {
+	fill: oklch(1 0 0 / 0.2);
+}
+.persona-glint {
+	fill: oklch(1 0 0);
+}
+.persona-cheeks {
+	stroke: oklch(0.62 0.2 15 / 0.35);
+	stroke-width: 7;
+	stroke-linecap: round;
 }
 .persona-stroke {
 	fill: none;

@@ -184,17 +184,21 @@ function words(part: ToolPart) {
 	return plainActivity({ name: toolName(part), title: toolPartDisplayTitle(part) })
 }
 
+function stepLabel(part: ToolPart) {
+	const { ask, doing, done } = words(part)
+	if (part.state === 'output-error') return `Could not ${ask}`
+	if (part.state === 'output-denied') return `Did not ${ask}`
+	return part.state === 'output-available' ? done : doing
+}
+
 /** One step in plain words; its technical name, input and output open on request. */
 function ActivityStep({ part, ...handlers }: ToolRunHandlers & { part: ToolPart }) {
 	const [open, setOpen] = useState(false)
 	const failed = part.state === 'output-error'
-	const settled = failed || part.state === 'output-available' || part.state === 'output-denied'
 	return (
 		<Collapsible open={open} onOpenChange={setOpen}>
 			<CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-md py-1 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-				<span className={failed ? 'text-destructive' : undefined}>
-					{failed ? `Could not ${words(part).ask}` : settled ? words(part).done : words(part).doing}
-				</span>
+				<span className={failed ? 'text-destructive' : undefined}>{stepLabel(part)}</span>
 				<span className="text-xs underline-offset-4 group-hover:underline">
 					{open ? 'Hide details' : 'Details'}
 				</span>
@@ -262,10 +266,9 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 	streaming: boolean
 }) {
 	const tools = entries.flatMap(({ part }) => (isToolUIPart(part) ? [part] : []))
+	// A step still running, or waiting for an answer, is told elsewhere.
 	const finished = entries.filter(({ part, index }) => {
-		if (isToolUIPart(part)) {
-			return part.state !== 'input-streaming' && part.state !== 'input-available'
-		}
+		if (isToolUIPart(part)) return part.state.startsWith('output-')
 		return isReasoningUIPart(part) && (!streaming || index < totalParts - 1)
 	})
 	const failures = tools.filter((part) => part.state === 'output-error').length
@@ -275,12 +278,20 @@ export const ChatActivityBlock = memo(function ChatActivityBlock({
 	const done = tools
 		.filter((part) => part.state === 'output-available')
 		.map((part) => words(part).done)
+	const denied = tools.filter((part) => part.state === 'output-denied').map(stepLabel)
+	// With tools, say only what really ran: a refused or failed step is never summed up as done.
+	const ran = done.length > 0 || tools.length === 0 ? doneLine(done) : null
 	const summary = [
-		background ? 'Working in the background' : doneLine(done),
+		background ? 'Working in the background' : ran,
+		...denied,
 		failures > 0 ? `${failures} ${failures === 1 ? 'step' : 'steps'} did not work` : null,
 	]
 		.filter(Boolean)
 		.join(' · ')
+
+	// Nothing to say yet: an empty box would still take the thread's gap.
+	const asks = tools.some((part) => part.approval || codeRun(part)?.status === 'paused')
+	if (finished.length === 0 && !asks) return null
 
 	return (
 		<div className="flex w-full flex-col gap-2">
