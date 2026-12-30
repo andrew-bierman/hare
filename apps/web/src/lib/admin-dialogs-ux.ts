@@ -86,10 +86,10 @@ export function evaluateCapsMarkupPreview(options: { rawCapUsd: string; rawMarku
 		}
 	}
 	const bps = Number(trimmedBps)
-	if (!Number.isSafeInteger(bps) || bps < 10_000 || bps > 100_000) {
+	if (!Number.isSafeInteger(bps) || bps < 10_000 || bps > 1_000_000) {
 		return {
 			capError,
-			markupError: 'Markup must be between 10,000 bps (1.00×) and 100,000 bps (10.00×).',
+			markupError: 'Markup must be between 10,000 bps (1.00×) and 1,000,000 bps (100.00×).',
 			markupMultiplierText: null,
 		}
 	}
