@@ -1,6 +1,7 @@
 import type { TurnOrigin } from '@hare/kit'
 import { describe, expect, it } from 'vitest'
 import { HareTurnStore, type SqlExec } from '../src/hare-chat-turns'
+import { proxiedMcpTools } from '../src/subagent-mcp'
 
 function createFakeTurnStore() {
 	const rows = new Map<
@@ -22,6 +23,7 @@ function createFakeTurnStore() {
 	>()
 
 	const indexes: string[] = []
+	let sweepSqlCount = 0
 	const sql: SqlExec = ((strings: TemplateStringsArray, ...values: unknown[]) => {
 		const query = strings.join('?')
 		if (query.includes('CREATE INDEX')) {
@@ -63,6 +65,18 @@ function createFakeTurnStore() {
 			}
 			return []
 		}
+		if (query.includes('SET status = ?') && query.includes('ended_at = ?')) {
+			const [status, ended_at, id] =
+				values.length === 4
+					? [values[0] as string, values[1] as number, values[3] as string]
+					: [values[0] as string, values[1] as number, values[2] as string]
+			const r = rows.get(id)
+			if (r) {
+				r.status = status
+				r.ended_at = ended_at
+			}
+			return []
+		}
 		if (query.includes('SET cost_micro_usd = cost_micro_usd +')) {
 			const [amount, id] = values as [number, string]
 			const r = rows.get(id)
@@ -77,6 +91,7 @@ function createFakeTurnStore() {
 			return [{ charge_seq: r.charge_seq }]
 		}
 		if (query.includes("SET status = 'interrupted'")) {
+			sweepSqlCount += 1
 			const ended_at = values[0] as number
 			const swept: Array<{ requestId: string }> = []
 			for (const r of rows.values()) {
@@ -114,7 +129,7 @@ function createFakeTurnStore() {
 		return []
 	}) as SqlExec
 
-	return { store: new HareTurnStore(sql), indexes }
+	return { store: new HareTurnStore(sql), indexes, getSweepSqlCount: () => sweepSqlCount }
 }
 
 describe('HareTurnStore', () => {
@@ -146,5 +161,47 @@ describe('HareTurnStore', () => {
 			'CREATE INDEX IF NOT EXISTS hare_turns_started_at_idx ON hare_turns (started_at DESC)',
 			'CREATE INDEX IF NOT EXISTS hare_turns_incomplete_idx ON hare_turns (request_id) WHERE ended_at IS NULL',
 		])
+	})
+
+	it('short-circuits sweepIncomplete SQLite writes after cold sweep when no turns are active', () => {
+		const { store, getSweepSqlCount } = createFakeTurnStore()
+		// Cold wake sweeps once.
+		expect(store.sweepIncomplete(100)).toEqual([])
+		expect(getSweepSqlCount()).toBe(1)
+
+		// Idle subsequent sweeps skip SQLite completely.
+		expect(store.sweepIncomplete(200)).toEqual([])
+		expect(getSweepSqlCount()).toBe(1)
+
+		// Completed turns also leave active set empty so idle sweep still skips SQLite.
+		store.recordStart({
+			requestId: 'req-done',
+			versionId: 'v1',
+			model: 'm1',
+			origin: 'user',
+			startedAt: 250,
+		})
+		store.recordEnd({
+			requestId: 'req-done',
+			status: 'completed',
+			structuredJson: null,
+			endedAt: 300,
+		})
+		expect(store.sweepIncomplete(350)).toEqual([])
+		expect(getSweepSqlCount()).toBe(1)
+	})
+
+	it('reuses cached jsonSchema wrappers across proxiedMcpTools calls', () => {
+		const sharedSchema = { type: 'object', properties: { q: { type: 'string' } } }
+		const call = async () => ({ ok: true })
+		const first = proxiedMcpTools({
+			descriptors: [{ serverId: 'gh-main', name: 'search', inputSchema: sharedSchema }],
+			call,
+		})
+		const second = proxiedMcpTools({
+			descriptors: [{ serverId: 'gh-main', name: 'search', inputSchema: sharedSchema }],
+			call,
+		})
+		expect(first.tool_ghmain_search?.inputSchema).toBe(second.tool_ghmain_search?.inputSchema)
 	})
 })
