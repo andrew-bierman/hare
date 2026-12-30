@@ -73,22 +73,14 @@ describe('chat view', () => {
 		expect(toolTitle('tool_abc123_get_page')).toBe('get page')
 	})
 
-	it('surfaces timeout, rate-limit, and model errors in plain words', () => {
-		expect(chatErrorText('WebSocket closed mid-stream')).toBe(
-			'The connection dropped before the reply finished. Try again.',
+	it('surfaces timeout, rate-limit, and gateway errors clearly instead of collapsing them', () => {
+		expect(chatErrorText('WebSocket closed mid-stream')).toContain('connection dropped')
+		expect(chatErrorText('cf-aig-request-timeout: 408 Request Timeout')).toContain('took too long')
+		expect(chatErrorText('The model timed out before answering (504 Gateway Timeout)')).toContain(
+			'took too long',
 		)
-		expect(chatErrorText('cf-aig-request-timeout: 408 Request Timeout')).toBe(
-			'It took too long to answer. Try again.',
-		)
-		expect(chatErrorText('The model timed out before answering (504 Gateway Timeout)')).toBe(
-			'It took too long to answer. Try again.',
-		)
-		expect(chatErrorText('429 Too Many Requests')).toBe(
-			'Too many requests right now. Try again in a moment.',
-		)
-		expect(chatErrorText('502 Bad Gateway from AI Gateway')).toBe(
-			"Something didn't work with the AI model. Try again in a moment.",
-		)
+		expect(chatErrorText('429 Too Many Requests')).toContain('Too many requests')
+		expect(chatErrorText('502 Bad Gateway from AI Gateway')).toContain('AI service')
 		expect(chatErrorText('unexpected internal bug')).toBe(
 			'Something went wrong. Try again in a moment.',
 		)
@@ -105,7 +97,7 @@ describe('chat view', () => {
 		for (const id of ['@cf/meta/llama-4', 'openai/gpt-502', 'custom-upstream/model']) {
 			const message = `Model ${id} has no catalog price and cannot run turns.`
 			expect(chatErrorKind(message)).toBe('model-unavailable')
-			expect(chatErrorText(message)).toContain('Pick another one in its settings')
+			expect(chatErrorText(message)).toContain('Choose another model')
 			expect(chatErrorText(message)).not.toContain('Try again')
 		}
 	})

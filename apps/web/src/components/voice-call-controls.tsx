@@ -133,7 +133,9 @@ function CallStrip({ target }: { target: ActiveCallTarget }) {
 function CallMoreMenu({
 	value,
 	onValueChange,
+	className = 'size-14',
 }: {
+	className?: string
 	value: string | undefined
 	onValueChange: (deviceId: string) => void
 }) {
@@ -144,14 +146,14 @@ function CallMoreMenu({
 				<Button
 					variant="secondary"
 					size="icon"
-					className="size-14 rounded-full"
+					className={cn('rounded-full', className)}
 					title="More"
 					aria-label="More"
 				>
 					<EllipsisIcon />
 				</Button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" side="top" className="max-w-[min(20rem,calc(100vw-2rem))]">
+			<DropdownMenuContent align="end" side="top" className="w-72 max-w-[calc(100vw-2rem)]">
 				<DropdownMenuLabel>Microphone</DropdownMenuLabel>
 				<DropdownMenuRadioGroup value={value} onValueChange={onValueChange}>
 					{devices.length === 0 ? (
@@ -281,7 +283,7 @@ export function CallDock({
 	look: PersonaLook
 	onShowCall: () => void
 }) {
-	const { state, voice, label, inCall } = useCallView(agentName)
+	const { state, voice, setMicDeviceId, label, inCall } = useCallView(agentName)
 	if (!isCallLive(state.phase) || state.target?.agentId !== agentId) return null
 	const presence = callPresence({ phase: state.phase, voice })
 	return (
@@ -296,6 +298,13 @@ export function CallDock({
 				<span className="truncate font-medium">{label}</span>
 			</button>
 			{inCall && <MuteButton />}
+			{inCall && (
+				<CallMoreMenu
+					value={voice.activeMic?.deviceId}
+					onValueChange={setMicDeviceId}
+					className="size-9"
+				/>
+			)}
 			<EndButton />
 		</div>
 	)

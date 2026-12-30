@@ -139,7 +139,10 @@ describe('listMembersAndInvitesOp & createInviteLinkOp & revokeInviteOp', () => 
 				}
 				return {
 					from: () => ({
-						where: async () => [{ id: 'inv-1', role: null, expiresAt }],
+						where: async () => [
+							{ id: 'inv-1', role: null, expiresAt, email: 'abc@invite.hare.invalid' },
+							{ id: 'inv-2', role: 'admin', expiresAt, email: 'b@hare.test' },
+						],
 					}),
 				}
 			},
@@ -163,7 +166,11 @@ describe('listMembersAndInvitesOp & createInviteLinkOp & revokeInviteOp', () => 
 					image: null,
 				},
 			],
-			invitations: [{ id: 'inv-1', role: 'member', expiresAt: expiresAt.toISOString() }],
+			invitations: [
+				// A link invite's placeholder address is not shown; an emailed invite's is.
+				{ id: 'inv-1', role: 'member', expiresAt: expiresAt.toISOString(), email: null },
+				{ id: 'inv-2', role: 'admin', expiresAt: expiresAt.toISOString(), email: 'b@hare.test' },
+			],
 		})
 	})
 

@@ -1,4 +1,5 @@
 import type { AsyncToolRunInfo } from '@hare/definition'
+import type { UIMessage } from 'ai'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -14,8 +15,10 @@ import {
 	getRichToolOutputPreview,
 	isRichPreviewableText,
 	sortedRunMilestones,
+	summarizeActivitySubRuns,
 	summarizePausedCodeAction,
 } from '../src/lib/chat-run-ux'
+import { groupMessageParts } from '../src/lib/chat-view'
 
 describe('chat-run-ux pure helpers', () => {
 	it('clamps and formats progress fractions cleanly', () => {
@@ -77,6 +80,43 @@ describe('chat-run-ux pure helpers', () => {
 		expect(getRichToolOutputPreview({ a: 1, b: 2 }, undefined)?.kind).toBe('json')
 		expect(getRichToolOutputPreview('ok', undefined)).toBeNull()
 		expect(getRichToolOutputPreview('line1\nline2\nline3\nline4', 'boom')).toBeNull()
+	})
+
+	it('counts sub-agent and background runs across grouped activity entries', () => {
+		const message = {
+			id: 'm1',
+			role: 'assistant',
+			parts: [
+				{
+					type: 'tool-delegate',
+					toolCallId: 'tc-1',
+					state: 'input-available',
+					input: { task: 'research' },
+				},
+			],
+		} as unknown as UIMessage
+		const activity = groupMessageParts(message).find((b) => b.kind === 'activity')
+		expect(activity?.kind).toBe('activity')
+		if (!activity || activity.kind !== 'activity') return
+
+		const counts = summarizeActivitySubRuns(
+			activity.entries,
+			() => [{ status: 'running' }, { status: 'completed' }],
+			() => [
+				{
+					handleId: 'h1',
+					toolName: 'crawl',
+					status: 'running',
+					startedAt: 1000,
+				} as AsyncToolRunInfo,
+			],
+		)
+		expect(counts).toEqual({
+			subAgentCount: 2,
+			runningSubAgentCount: 1,
+			backgroundCount: 1,
+			runningBackgroundCount: 1,
+		})
 	})
 })
 
@@ -148,7 +188,7 @@ describe('SubAgentRunRow, BackgroundRunRow, and PausedCodeRunView markup', () =>
 		const html = renderToStaticMarkup(
 			createElement(BackgroundRunRow, { run, onCancel: () => Promise.resolve(undefined) }),
 		)
-		expect(html).toContain('git_diff')
+		expect(html).toContain('git diff')
 		expect(html).toContain('4s')
 	})
 

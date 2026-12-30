@@ -66,7 +66,7 @@ test('a denied tool call does not run', async ({ page, member: _ }) => {
 	await askToSearch(page)
 	await thread(page).getByRole('button', { name: 'Deny', exact: true }).click()
 	// The page says "Denied" at once; the call's own status changes only when the agent has refused it.
-	const denied = thread(page).getByRole('button', { name: 'Did not search the web' })
+	const denied = thread(page).getByRole('button', { name: /Did not search the web/ })
 	await expect(denied).toBeVisible()
 	await openChat(page, agentId)
 	await expect(denied).toBeVisible()

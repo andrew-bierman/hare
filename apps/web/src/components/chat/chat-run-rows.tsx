@@ -26,6 +26,7 @@ import {
 	isRichPreviewableText,
 	sortedRunMilestones,
 } from '@/lib/chat-run-ux'
+import { toolTitle } from '@/lib/chat-view'
 import { useHareAgent } from '@/lib/hare-chat'
 import { plainError } from '@/lib/plain-error'
 import {
@@ -39,6 +40,14 @@ import { useCopyFeedback } from '@/lib/use-copy-feedback'
 export type AgentToolRun = ReturnType<
 	ReturnType<typeof useAgentToolEvents>['getRunsForToolCall']
 >[number]
+
+const BACKGROUND_STATUS_LABELS: Record<AsyncToolRunInfo['status'], string> = {
+	running: 'Working',
+	completed: 'Done',
+	failed: 'Failed',
+	timed_out: 'Took too long',
+	cancelled: 'Stopped',
+}
 
 const noopSubscribe = () => () => {}
 
@@ -246,10 +255,8 @@ export const SubAgentRunRowView = memo(function SubAgentRunRowView({
 				)}
 			</div>
 			<TaskContent className="mt-1.5 space-y-1.5">
-				{inputSummary && (
-					<TaskItem className="truncate font-mono text-[11px] text-muted-foreground">
-						{inputSummary}
-					</TaskItem>
+				{inputSummary && inputSummary !== name && (
+					<TaskItem className="truncate text-muted-foreground text-xs">{inputSummary}</TaskItem>
 				)}
 				{(progressLabel || percent !== null) && (
 					<TaskItem className="flex flex-col gap-1 text-xs">
@@ -336,18 +343,19 @@ export const BackgroundRunRow = memo(function BackgroundRunRow({
 		() => run.startedAt,
 	)
 	const [cancelling, setCancelling] = useState(false)
+	const taskName = toolTitle(run.toolName)
 	const elapsed = formatElapsedDuration((run.endedAt ?? now) - run.startedAt)
 	const isError =
 		run.status === 'failed' || run.status === 'timed_out' || run.status === 'cancelled'
 	return (
 		<Task defaultOpen={running || Boolean(run.error)} className="border-t pt-2">
-			<TaskTrigger title={run.toolName}>
+			<TaskTrigger title={taskName}>
 				<div className="flex w-full cursor-pointer items-center justify-between gap-2 text-xs">
 					<div className="flex min-w-0 items-center gap-2">
-						<span className="truncate font-medium">{run.toolName}</span>
+						<span className="truncate font-medium">{taskName}</span>
 						<Badge variant={isError ? 'destructive' : 'secondary'}>
 							{running && <Spinner className="mr-1 size-3" />}
-							{run.status}
+							{BACKGROUND_STATUS_LABELS[run.status]}
 						</Badge>
 						<span className="text-muted-foreground tabular-nums">{elapsed}</span>
 					</div>
@@ -377,9 +385,7 @@ export const BackgroundRunRow = memo(function BackgroundRunRow({
 					id={run.handleId}
 				/>
 				{run.status === 'timed_out' && !run.error && (
-					<TaskItem className="text-destructive text-xs">
-						Timed out after reaching its budget.
-					</TaskItem>
+					<TaskItem className="text-destructive text-xs">It ran out of time.</TaskItem>
 				)}
 			</TaskContent>
 		</Task>

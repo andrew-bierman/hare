@@ -237,15 +237,15 @@ export function chatErrorText(message: string | undefined): string {
 			break
 		}
 		case 'connection':
-			return 'The connection dropped before the reply finished. Try again.'
+			return 'The connection dropped before the reply finished. Click Retry to try again.'
 		case 'timeout':
-			return 'It took too long to answer. Try again.'
+			return "The reply took too long. Try again, or allow more time in this agent's settings."
 		case 'rate-limit':
 			return 'Too many requests right now. Try again in a moment.'
 		case 'provider':
-			return "Something didn't work with the AI model. Try again in a moment."
+			return 'The AI service had a problem. Try again in a moment.'
 		case 'model-unavailable':
-			return "This agent's AI model isn't available right now. Pick another one in its settings."
+			return "This agent's model is not available. Choose another model in the agent's settings, or add your own provider key for it on the Usage page."
 		case 'unknown':
 			break
 	}

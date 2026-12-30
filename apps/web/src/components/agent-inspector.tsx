@@ -279,9 +279,7 @@ export function ChatContextMcpPanel({
 					)}
 					{filtered.subAgents.map((sub) => (
 						<div key={sub.agentId} className="flex flex-col gap-2">
-							<p className="font-medium text-muted-foreground text-xs">
-								Helper · {sub.agentName}
-							</p>
+							<p className="font-medium text-muted-foreground text-xs">Helper · {sub.agentName}</p>
 							<ItemGroup className="gap-2">
 								{sub.servers.map((status) => (
 									<ContextMcpServerRow

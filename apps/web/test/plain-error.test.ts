@@ -48,4 +48,3 @@ describe('plainError', () => {
 		expect(plainError('Some bizarre internal failure 0xDEAD')).toBe(DEFAULT_PLAIN_ERROR)
 	})
 })
-

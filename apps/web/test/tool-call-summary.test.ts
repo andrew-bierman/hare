@@ -1,10 +1,13 @@
+import type { UIMessage } from 'ai'
 import { describe, expect, it } from 'vitest'
+import { groupMessageParts } from '../src/lib/chat-view'
 import {
 	formatCompactBytes,
 	formatElapsedDuration,
 	formatToolCopyText,
 	getActiveSecondTickerListenerCount,
 	subscribeSecondTicker,
+	summarizeActivityEntries,
 	summarizeToolInput,
 	summarizeToolOutput,
 } from '../src/lib/tool-call-summary'
@@ -74,6 +77,72 @@ describe('summarizeToolOutput and formatCompactBytes', () => {
 
 		expect(summarizeToolOutput(null, undefined)).toBeNull()
 		expect(formatToolCopyText({ a: 1 })).toContain('"a": 1')
+	})
+})
+
+describe('summarizeActivityEntries', () => {
+	it('counts reasoning, tool states, and unique tool preview names in one pass', () => {
+		const message = {
+			id: 'msg-1',
+			role: 'assistant',
+			parts: [
+				{ type: 'reasoning', text: 'Planning steps' },
+				{
+					type: 'tool-web_search',
+					toolCallId: 'tc-1',
+					state: 'output-available',
+					input: { query: 'hare' },
+					output: 'ok',
+				},
+				{
+					type: 'tool-read_file',
+					toolCallId: 'tc-2',
+					state: 'output-error',
+					input: { path: 'a.ts' },
+					errorText: 'not found',
+				},
+				{
+					type: 'tool-web_search',
+					toolCallId: 'tc-3',
+					state: 'input-available',
+					input: { query: 'cf' },
+				},
+				{
+					type: 'tool-run_sql',
+					toolCallId: 'tc-4',
+					state: 'output-available',
+					input: { sql: 'SELECT 1' },
+					output: [],
+				},
+				{
+					type: 'tool-send_email',
+					toolCallId: 'tc-5',
+					state: 'output-available',
+					input: { subject: 'hi' },
+					output: { sent: true },
+				},
+			],
+		} as unknown as UIMessage
+
+		const blocks = groupMessageParts(message)
+		const activity = blocks.find((b) => b.kind === 'activity')
+		expect(activity?.kind).toBe('activity')
+		if (!activity || activity.kind !== 'activity') return
+
+		const summary = summarizeActivityEntries(activity.entries, {
+			streaming: true,
+			totalParts: message.parts.length,
+			hasRunningToolRun: () => false,
+		})
+
+		expect(summary.reasoningCount).toBe(1)
+		expect(summary.toolCount).toBe(5)
+		expect(summary.completedCount).toBe(3)
+		expect(summary.errorCount).toBe(1)
+		expect(summary.runningCount).toBe(1)
+		expect(summary.hasRunning).toBe(true)
+		expect(summary.headerLabel).toBe('Thinking · 5 tools')
+		expect(summary.toolPreview).toBe('web search, read file, run sql +1')
 	})
 })
 
