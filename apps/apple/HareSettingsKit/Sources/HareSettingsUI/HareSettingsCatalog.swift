@@ -31,22 +31,22 @@ public enum HareSettingsCatalog {
 	}
 }
 
-private typealias Value = JSONRenderCore.JSONValue
-private typealias Context = HareSettingsCatalog.Context
+typealias SettingsValue = JSONRenderCore.JSONValue
+typealias SettingsContext = HareSettingsCatalog.Context
 
 extension ComponentRenderContext {
-	fileprivate func string(_ name: String) -> String? { prop(name)?.stringValue }
-	fileprivate var label: String { string("label") ?? element.type }
-	fileprivate var hint: String? { string("hint") }
-	fileprivate var isDisabled: Bool { prop("disabled")?.boolValue ?? false }
+	func string(_ name: String) -> String? { prop(name)?.stringValue }
+	var label: String { string("label") ?? element.type }
+	var hint: String? { string("hint") }
+	var isDisabled: Bool { prop("disabled")?.boolValue ?? false }
 
 	/// The value the field's `$bindState` points at.
-	fileprivate var boundValue: Value? {
+	var boundValue: SettingsValue? {
 		if let path = binding("value") { return stateValue(at: path) }
 		return prop("value")
 	}
 
-	fileprivate func bound<T>(_ read: @escaping (Value?) -> T, _ write: @escaping (T) -> Value) -> Binding<T> {
+	func bound<T>(_ read: @escaping (SettingsValue?) -> T, _ write: @escaping (T) -> SettingsValue) -> Binding<T> {
 		let path = binding("value")
 		let ctx = self
 		return Binding(
@@ -57,7 +57,7 @@ extension ComponentRenderContext {
 }
 
 /// The field's hint under its control, as the settings form has always shown it.
-private struct Hinted<Content: View>: View {
+struct Hinted<Content: View>: View {
 	let hint: String?
 	@ViewBuilder let content: Content
 
@@ -73,7 +73,7 @@ private struct Hinted<Content: View>: View {
 
 /// The root: a segmented picker of the spec's pages over a grouped `Form`.
 private struct FormRoot: View {
-	let ctx: Context
+	let ctx: SettingsContext
 	@State private var page: String?
 	@State private var initialModelID: String?
 	@State private var offeredForModel: String?
@@ -90,44 +90,37 @@ private struct FormRoot: View {
 		ctx.stateValue(at: "/definition/model/id")?.stringValue
 	}
 
-	private var pendingOffer: (modelID: String, label: String, rec: [String: Value])? {
+	private static func recommendationUpdates(from rec: [String: SettingsValue]) -> [(path: String, value: SettingsValue)] {
+		let raw: [(String, SettingsValue?)] = [
+			("/definition/memory/maxTokens", rec["memory"]?.objectValue?["maxTokens"]?.objectValue?["recommended"]),
+			("/definition/session/compactAfterTokens", rec["session"]?.objectValue?["compactAfterTokens"]?.objectValue?["recommended"]),
+			("/definition/session/keepRecentTokens", rec["session"]?.objectValue?["keepRecentTokens"]?.objectValue?["recommended"]),
+			("/definition/session/overflowGuardTokens", rec["session"]?.objectValue?["overflowGuardTokens"]?.objectValue?["recommended"]),
+			("/definition/model/sampling/maxOutputTokens", rec["model"]?.objectValue?["sampling"]?.objectValue?["maxOutputTokens"]?.objectValue?["recommended"]),
+			("/definition/model/sampling/temperature", rec["model"]?.objectValue?["sampling"]?.objectValue?["temperature"]?.objectValue?["recommended"]),
+			("/definition/model/reasoningEffort", rec["model"]?.objectValue?["reasoningEffort"]?.objectValue?["recommended"]),
+		]
+		var result: [(path: String, value: SettingsValue)] = []
+		result.reserveCapacity(raw.count)
+		for (path, value) in raw {
+			if let value { result.append((path, value)) }
+		}
+		return result
+	}
+
+	private var pendingOffer: (modelID: String, label: String, updates: [(path: String, value: SettingsValue)])? {
 		guard let modelID = offeredForModel,
 			modelID == currentModelID,
-			let rec = ctx.prop("recommendationsByModel")?.objectValue?[modelID]?.objectValue,
-			hasRecommendationDiff(rec)
+			let rec = ctx.prop("recommendationsByModel")?.objectValue?[modelID]?.objectValue
 		else { return nil }
+		let updates = Self.recommendationUpdates(from: rec)
+		guard updates.contains(where: { ctx.stateValue(at: $0.path) != $0.value }) else { return nil }
 		let label = ctx.prop("modelStatsByModel")?.objectValue?[modelID]?.objectValue?["label"]?.stringValue ?? modelID
-		return (modelID, label, rec)
+		return (modelID, label, updates)
 	}
 
-	private func hasRecommendationDiff(_ rec: [String: Value]) -> Bool {
-		let checks: [(path: String, recommended: Value?)] = [
-			("/definition/memory/maxTokens", rec["memory"]?.objectValue?["maxTokens"]?.objectValue?["recommended"]),
-			("/definition/session/compactAfterTokens", rec["session"]?.objectValue?["compactAfterTokens"]?.objectValue?["recommended"]),
-			("/definition/session/keepRecentTokens", rec["session"]?.objectValue?["keepRecentTokens"]?.objectValue?["recommended"]),
-			("/definition/session/overflowGuardTokens", rec["session"]?.objectValue?["overflowGuardTokens"]?.objectValue?["recommended"]),
-			("/definition/model/sampling/maxOutputTokens", rec["model"]?.objectValue?["sampling"]?.objectValue?["maxOutputTokens"]?.objectValue?["recommended"]),
-			("/definition/model/sampling/temperature", rec["model"]?.objectValue?["sampling"]?.objectValue?["temperature"]?.objectValue?["recommended"]),
-			("/definition/model/reasoningEffort", rec["model"]?.objectValue?["reasoningEffort"]?.objectValue?["recommended"]),
-		]
-		return checks.contains { path, recommended in
-			guard let recommended else { return false }
-			return ctx.stateValue(at: path) != recommended
-		}
-	}
-
-	private func applyRecommendations(_ rec: [String: Value]) {
-		let updates: [(String, Value?)] = [
-			("/definition/memory/maxTokens", rec["memory"]?.objectValue?["maxTokens"]?.objectValue?["recommended"]),
-			("/definition/session/compactAfterTokens", rec["session"]?.objectValue?["compactAfterTokens"]?.objectValue?["recommended"]),
-			("/definition/session/keepRecentTokens", rec["session"]?.objectValue?["keepRecentTokens"]?.objectValue?["recommended"]),
-			("/definition/session/overflowGuardTokens", rec["session"]?.objectValue?["overflowGuardTokens"]?.objectValue?["recommended"]),
-			("/definition/model/sampling/maxOutputTokens", rec["model"]?.objectValue?["sampling"]?.objectValue?["maxOutputTokens"]?.objectValue?["recommended"]),
-			("/definition/model/sampling/temperature", rec["model"]?.objectValue?["sampling"]?.objectValue?["temperature"]?.objectValue?["recommended"]),
-			("/definition/model/reasoningEffort", rec["model"]?.objectValue?["reasoningEffort"]?.objectValue?["recommended"]),
-		]
+	private func applyRecommendations(_ updates: [(path: String, value: SettingsValue)]) {
 		for (path, value) in updates {
-			guard let value else { continue }
 			ctx.setState(at: path, to: value)
 		}
 		appliedRecommendationsCount += 1
@@ -153,7 +146,7 @@ private struct FormRoot: View {
 							.font(.subheadline)
 						HStack {
 							Button("Apply recommendations") {
-								applyRecommendations(offer.rec)
+								applyRecommendations(offer.updates)
 							}
 							.buttonStyle(.borderedProminent)
 							Button("Dismiss") {
@@ -185,7 +178,7 @@ private struct FormRoot: View {
 }
 
 private struct SectionView: View {
-	let ctx: Context
+	let ctx: SettingsContext
 
 	var body: some View {
 		Section {
@@ -220,7 +213,7 @@ private struct FooterText: View {
 /// Advanced settings, closed until asked for. `SettingsArrangement` in HareKit adds these; the server's own
 /// spec has none.
 private struct DisclosureView: View {
-	let ctx: Context
+	let ctx: SettingsContext
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var isExpanded = false
 
@@ -243,418 +236,8 @@ private struct DisclosureView: View {
 	}
 }
 
-private struct ToggleRow: View {
-	let ctx: Context
-
-	var body: some View {
-		Toggle(isOn: ctx.bound({ $0?.boolValue ?? false }, { .bool($0) })) {
-			Text(ctx.label)
-			if let hint = ctx.hint { Text(hint) }
-		}
-		.disabled(ctx.isDisabled)
-	}
-}
-
-private struct StepperRow: View {
-	let ctx: Context
-
-	private var recommendationText: String? {
-		guard let recProp = ctx.prop("recommended") else { return nil }
-		let scale = ctx.prop("scale")?.doubleValue ?? 1
-		let minVal = ctx.prop("min")?.doubleValue.map { ($0 / scale).formatted() }
-		let maxVal = ctx.prop("max")?.doubleValue.map { ($0 / scale).formatted() }
-		let recStr: String
-		if let num = recProp.doubleValue {
-			recStr = (num / scale).formatted()
-		} else {
-			recStr = "provider default"
-		}
-		if let minVal, let maxVal {
-			return "Recommended: \(recStr) (range \(minVal)–\(maxVal))."
-		}
-		return "Recommended: \(recStr)."
-	}
-
-	var body: some View {
-		let scale = ctx.prop("scale")?.doubleValue ?? 1
-		let step = ctx.prop("step")?.doubleValue ?? 1
-		let integer = ctx.prop("integer")?.boolValue ?? false
-		let lower = ctx.prop("min")?.doubleValue.map { $0 / scale } ?? -Double.greatestFiniteMagnitude
-		let upper = ctx.prop("max")?.doubleValue.map { $0 / scale } ?? Double.greatestFiniteMagnitude
-		let value = ctx.bound(
-			{ ($0?.doubleValue ?? 0) / scale },
-			{ shown in
-				let stored = shown * scale
-				return .number(integer ? stored.rounded() : stored)
-			}
-		)
-		let combinedHint = [ctx.hint, recommendationText].compactMap(\.self).joined(separator: " ").nilIfEmpty
-		let warning = ctx.string("warning")
-			?? (ctx.prop("max")?.doubleValue != nil && value.wrappedValue > upper
-				? "Exceeds recommended maximum (\((upper).formatted()))."
-				: nil)
-		VStack(alignment: .leading, spacing: 4) {
-			Hinted(hint: combinedHint) {
-				Stepper(value: value, in: lower...upper, step: step) {
-					LabeledContent(ctx.label, value: value.wrappedValue.formatted())
-				}
-			}
-			if let warning {
-				Label(warning, systemImage: "exclamationmark.triangle")
-					.font(.caption)
-					.foregroundStyle(.orange)
-					.accessibilityLabel("Warning: \(warning)")
-			}
-		}
-		.disabled(ctx.isDisabled)
-	}
-}
-
-private struct PickerRow: View {
-	let ctx: Context
-
-	private struct Option: Identifiable {
-		let value: String
-		let label: String
-		let detail: String?
-		var id: String { value }
-	}
-
-	private func options(_ list: Value?) -> [Option] {
-		(list?.arrayValue ?? []).compactMap { item in
-			let object = item.objectValue
-			guard let value = object?["value"]?.stringValue else { return nil }
-			return Option(
-				value: value, label: object?["label"]?.stringValue ?? value, detail: object?["detail"]?.stringValue)
-		}
-	}
-
-	/// The list for the current value of the field this one depends on (efforts for the chat model, speakers for the
-	/// voice model); nil when it depends on none, or that value has no list.
-	private var dependentOptions: [Option]? {
-		guard let by = ctx.prop("optionsBy")?.objectValue, let path = by["path"]?.stringValue,
-			let key = ctx.stateValue(at: path)?.stringValue, let list = by["options"]?.objectValue?[key]
-		else { return nil }
-		return options(list)
-	}
-
-	var body: some View {
-		let selection = Binding(
-			get: { ctx.boundValue?.stringValue ?? "" },
-			set: { choose($0) })
-		let currentOptions = dependentOptions ?? options(ctx.prop("options"))
-		let selectedDetail = currentOptions.first(where: { $0.value == selection.wrappedValue })?.detail
-		let sent = ctx.string("sentValue").map { "Sent: \($0)" }
-		let recommended = ctx.string("recommended").map { "Recommended: \($0)." }
-		let isEmptyDependent = dependentOptions?.isEmpty == true
-		let disabledHint = isEmptyDependent ? "Not supported by the selected model." : nil
-		let hint = [selectedDetail, ctx.hint, recommended, sent, disabledHint].compactMap(\.self).joined(separator: " ").nilIfEmpty
-		if dependentOptions == nil, ctx.prop("textWhenUnlisted")?.boolValue == true {
-			Hinted(hint: hint) {
-				TextField(ctx.label, text: selection)
-					.verbatimEntry(true, isURL: false)
-					.accessibilityIdentifier("settings.\(ctx.key)")
-			}
-			.disabled(ctx.isDisabled)
-		} else if let custom = CustomEntry(ctx.prop("custom")) {
-			// Every provider's models make a long list: it gets a screen of its own rather than a menu.
-			Hinted(hint: hint) {
-				picker(selection, options: currentOptions).listPickerStyle()
-					.accessibilityIdentifier("settings.\(ctx.key)")
-			}
-			.disabled(ctx.isDisabled)
-			if !ctx.isDisabled {
-				CustomEntryRow(entry: custom, key: ctx.key, choose: choose)
-			}
-		} else {
-			Hinted(hint: hint) { picker(selection, options: currentOptions) }
-				.disabled(ctx.isDisabled || isEmptyDependent)
-		}
-	}
-
-	private func picker(_ selection: Binding<String>, options baseOptions: [Option]) -> some View {
-		var shown = baseOptions
-		let current = selection.wrappedValue
-		if !current.isEmpty, !shown.contains(where: { $0.value == current }) {
-			shown.append(Option(value: current, label: current, detail: nil))
-		}
-		return Picker(ctx.label, selection: selection) {
-			ForEach(shown) { option in
-				(Text(option.label) + Text(option.detail.map { " · \($0)" } ?? "").foregroundStyle(.secondary))
-					.tag(option.value)
-			}
-		}
-	}
-
-	/// Writes the choice and, when the field it `resets` holds a value the choice does not take, that field's first one.
-	private func choose(_ value: String) {
-		guard let path = ctx.binding("value") else { return }
-		ctx.setState(at: path, to: .string(value))
-		guard let resets = ctx.prop("resets")?.objectValue, let target = resets["path"]?.stringValue,
-			let allowed = resets["options"]?.objectValue?[value]?.arrayValue?.compactMap(\.stringValue),
-			let first = allowed.first, !allowed.contains(ctx.stateValue(at: target)?.stringValue ?? "")
-		else { return }
-		ctx.setState(at: target, to: .string(first))
-	}
-}
-
-/// What a picker that also takes a value it does not list says about typing one.
-private struct CustomEntry {
-	let label: String
-	let placeholder: String
-	let hint: String?
-
-	init?(_ prop: Value?) {
-		guard let object = prop?.objectValue, let label = object["label"]?.stringValue else { return nil }
-		self.label = label
-		placeholder = object["placeholder"]?.stringValue ?? label
-		hint = object["hint"]?.stringValue
-	}
-}
-
-/// The row under a picker that asks for a value the picker does not list.
-private struct CustomEntryRow: View {
-	let entry: CustomEntry
-	let key: String
-	let choose: (String) -> Void
-	@State private var isAsking = false
-	@State private var draft = ""
-
-	var body: some View {
-		Button("\(entry.label)…", systemImage: "square.and.pencil") {
-			draft = ""
-			isAsking = true
-		}
-		.accessibilityIdentifier("settings.\(key).custom")
-		.alert(entry.label, isPresented: $isAsking) {
-			TextField(entry.placeholder, text: $draft)
-				.verbatimEntry(true, isURL: false)
-			Button("Cancel", role: .cancel) {}
-			Button("Use") {
-				let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-				if !value.isEmpty { choose(value) }
-			}
-		} message: {
-			if let hint = entry.hint { Text(hint) }
-		}
-	}
-}
-
-private struct TextRow: View {
-	let ctx: Context
-
-	var body: some View {
-		let text = ctx.bound({ $0?.stringValue ?? "" }, { .string($0) })
-		Hinted(hint: ctx.hint) {
-			if ctx.prop("multiline")?.boolValue == true {
-				TextField(ctx.label, text: text, axis: .vertical)
-					.lineLimit(3...12)
-			} else {
-				TextField(ctx.label, text: text)
-			}
-		}
-		.disabled(ctx.isDisabled)
-	}
-}
-
-/// An array of strings (key terms) or objects (MCP servers): one row per item, add and delete.
-private struct ListEditorRow: View {
-	let ctx: Context
-
-	/// A list of plain strings rather than a list of objects with `itemFields`.
-	private var isStringList: Bool { ctx.string("itemKind") == "string" }
-
-	private struct ItemField: Identifiable {
-		let key: String
-		let label: String
-		let kind: String
-		let options: [String]
-		var id: String { key }
-	}
-
-	private var fields: [ItemField] {
-		(ctx.prop("itemFields")?.arrayValue ?? []).compactMap { item in
-			let object = item.objectValue
-			guard let key = object?["key"]?.stringValue else { return nil }
-			return ItemField(
-				key: key, label: object?["label"]?.stringValue ?? key, kind: object?["kind"]?.stringValue ?? "text",
-				options: object?["options"]?.arrayValue?.compactMap(\.stringValue) ?? [])
-		}
-	}
-
-	var body: some View {
-		let items = ctx.bound({ $0?.arrayValue ?? [] }, { .array($0) })
-		let maxItems = ctx.prop("maxItems")?.intValue
-		let fields = fields
-		ForEach(items.wrappedValue.indices, id: \.self) { index in
-			VStack(alignment: .leading) {
-				if isStringList {
-					stringItemControl(index: index, items: items)
-				} else {
-					ForEach(fields) { field in
-						itemControl(field, index: index, items: items)
-							.accessibilityIdentifier("settings.\(ctx.key).\(index).\(field.key)")
-					}
-					if ctx.prop("supportsMilestones")?.boolValue == true {
-						milestonesControl(index: index, items: items)
-					}
-					if ctx.prop("supportsToolsAllowlist")?.boolValue == true {
-						toolsAllowlistControl(index: index, items: items)
-					}
-				}
-			}
-			.swipeActions {
-				Button("Delete", systemImage: "trash", role: .destructive) {
-					items.wrappedValue.remove(at: index)
-				}
-				.accessibilityLabel("Delete \(ctx.label.singular) \(index + 1)")
-			}
-			.contextMenu {
-				Button("Delete", systemImage: "trash", role: .destructive) {
-					items.wrappedValue.remove(at: index)
-				}
-				.accessibilityLabel("Delete \(ctx.label.singular) \(index + 1)")
-			}
-		}
-		.disabled(ctx.isDisabled)
-		if items.wrappedValue.isEmpty {
-			Text("None").foregroundStyle(.secondary)
-		}
-		if !ctx.isDisabled, maxItems.map({ items.wrappedValue.count < $0 }) ?? true {
-			Button("Add \(ctx.label.singular)", systemImage: "plus") {
-				if isStringList {
-					items.wrappedValue.append(.string(""))
-				} else {
-					var item: [String: Value] = [:]
-					for field in fields {
-						switch field.kind {
-						case "toggle": item[field.key] = .bool(false)
-						case "choice": item[field.key] = field.options.first.map(Value.string) ?? .null
-						default: item[field.key] = .string("")
-						}
-					}
-					items.wrappedValue.append(.object(item))
-				}
-			}
-			.accessibilityIdentifier("settings.\(ctx.key).add")
-		}
-	}
-
-	@ViewBuilder
-	private func stringItemControl(index: Int, items: Binding<[Value]>) -> some View {
-		let value = Binding<String>(
-			get: {
-				items.wrappedValue.indices.contains(index)
-					? (items.wrappedValue[index].stringValue ?? "") : ""
-			},
-			set: { newValue in
-				guard items.wrappedValue.indices.contains(index) else { return }
-				items.wrappedValue[index] = .string(newValue)
-			}
-		)
-		TextField("\(ctx.label.singular) \(index + 1)", text: value)
-	}
-
-	@ViewBuilder
-	private func itemControl(_ field: ItemField, index: Int, items: Binding<[Value]>) -> some View {
-		let value = Binding<Value?>(
-			get: { items.wrappedValue.indices.contains(index) ? items.wrappedValue[index].objectValue?[field.key] : nil },
-			set: { newValue in
-				guard items.wrappedValue.indices.contains(index) else { return }
-				var object = items.wrappedValue[index].objectValue ?? [:]
-				object[field.key] = newValue
-				items.wrappedValue[index] = .object(object)
-			}
-		)
-		switch field.kind {
-		case "toggle":
-			Toggle(field.label, isOn: Binding(get: { value.wrappedValue?.boolValue ?? false }, set: { value.wrappedValue = .bool($0) }))
-		case "choice":
-			Picker(field.label, selection: Binding(get: { value.wrappedValue?.stringValue ?? "" }, set: { value.wrappedValue = .string($0) })) {
-				ForEach(field.options, id: \.self) { Text($0).tag($0) }
-			}
-		default:
-			TextField(field.label, text: Binding(get: { value.wrappedValue?.stringValue ?? "" }, set: { value.wrappedValue = .string($0) }))
-				.verbatimEntry(["name", "label", "url"].contains(field.key), isURL: field.key == "url")
-		}
-	}
-
-	@ViewBuilder
-	private func milestonesControl(index: Int, items: Binding<[Value]>) -> some View {
-		let namesBinding = Binding<String>(
-			get: {
-				guard items.wrappedValue.indices.contains(index),
-					let names = items.wrappedValue[index].objectValue?["milestones"]?.objectValue?["names"]?.arrayValue
-				else { return "" }
-				return names.compactMap(\.stringValue).joined(separator: ", ")
-			},
-			set: { raw in
-				guard items.wrappedValue.indices.contains(index) else { return }
-				var object = items.wrappedValue[index].objectValue ?? [:]
-				let parsed = raw
-					.split(separator: ",")
-					.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-					.filter { !$0.isEmpty }
-				if parsed.isEmpty {
-					object.removeValue(forKey: "milestones")
-				} else {
-					var milestones = object["milestones"]?.objectValue ?? [:]
-					milestones["names"] = .array(parsed.map(Value.string))
-					if milestones["mode"] == nil { milestones["mode"] = .string("narrate") }
-					object["milestones"] = .object(milestones)
-				}
-				items.wrappedValue[index] = .object(object)
-			}
-		)
-		let modeBinding = Binding<String>(
-			get: {
-				guard items.wrappedValue.indices.contains(index) else { return "narrate" }
-				return items.wrappedValue[index].objectValue?["milestones"]?.objectValue?["mode"]?.stringValue ?? "narrate"
-			},
-			set: { newMode in
-				guard items.wrappedValue.indices.contains(index) else { return }
-				var object = items.wrappedValue[index].objectValue ?? [:]
-				var milestones = object["milestones"]?.objectValue ?? ["names": .array([])]
-				milestones["mode"] = .string(newMode)
-				object["milestones"] = .object(milestones)
-				items.wrappedValue[index] = .object(object)
-			}
-		)
-		TextField("Milestone names (comma-separated)", text: namesBinding)
-			.verbatimEntry(true, isURL: false)
-		Picker("Milestone mode", selection: modeBinding) {
-			Text("Narrate").tag("narrate")
-			Text("React").tag("react")
-		}
-	}
-
-	@ViewBuilder
-	private func toolsAllowlistControl(index: Int, items: Binding<[Value]>) -> some View {
-		let binding = Binding<String>(
-			get: {
-				guard items.wrappedValue.indices.contains(index),
-					let list = items.wrappedValue[index].objectValue?["toolsAllowlist"]?.arrayValue
-				else { return "" }
-				return list.compactMap(\.stringValue).joined(separator: ", ")
-			},
-			set: { raw in
-				guard items.wrappedValue.indices.contains(index) else { return }
-				var object = items.wrappedValue[index].objectValue ?? [:]
-				let parsed = raw
-					.split(separator: ",")
-					.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-					.filter { !$0.isEmpty }
-				object["toolsAllowlist"] = .array(parsed.map(Value.string))
-				items.wrappedValue[index] = .object(object)
-			}
-		)
-		TextField("Tools allowlist (comma-separated)", text: binding)
-			.verbatimEntry(true, isURL: false)
-	}
-}
-
 private struct NoticeRow: View {
-	let ctx: Context
+	let ctx: SettingsContext
 
 	var body: some View {
 		let text = ctx.string("text") ?? ""
@@ -667,7 +250,7 @@ private struct NoticeRow: View {
 
 /// A component this app version doesn't know: shown, never dropped, and not editable here.
 private struct UnknownRow: View {
-	let ctx: Context
+	let ctx: SettingsContext
 
 	var body: some View {
 		LabeledContent(ctx.label) {
@@ -680,7 +263,7 @@ private struct UnknownRow: View {
 extension View {
 	/// A picker whose options open as a pushed list; macOS has no such style and keeps its menu.
 	@ViewBuilder
-	fileprivate func listPickerStyle() -> some View {
+	func listPickerStyle() -> some View {
 		#if os(iOS)
 			pickerStyle(.navigationLink)
 		#else
@@ -690,7 +273,7 @@ extension View {
 
 	/// Names, block labels and URLs are lowercase identifiers: the keyboard must not capitalize or correct them.
 	@ViewBuilder
-	fileprivate func verbatimEntry(_ isVerbatim: Bool, isURL: Bool) -> some View {
+	func verbatimEntry(_ isVerbatim: Bool, isURL: Bool) -> some View {
 		#if os(iOS)
 			autocorrectionDisabled(isVerbatim)
 				.textInputAutocapitalization(isVerbatim ? .never : nil)
@@ -702,9 +285,9 @@ extension View {
 }
 
 extension String {
-	fileprivate var nilIfEmpty: String? { isEmpty ? nil : self }
+	var nilIfEmpty: String? { isEmpty ? nil : self }
 	/// "Servers" → "Server", for the list editor's Add button.
-	fileprivate var singular: String { hasSuffix("s") ? String(dropLast()) : self }
+	var singular: String { hasSuffix("s") ? String(dropLast()) : self }
 }
 
 /// Renders a loaded settings spec with `HareSettingsCatalog`.
