@@ -1,7 +1,8 @@
 // A member's own memory with an agent, read and replaced through HareChat's getMemory/setMemory callables.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClientOnly } from '@tanstack/react-router'
-import { Suspense, useId, useState } from 'react'
+import { CheckIcon, CopyIcon } from 'lucide-react'
+import { Suspense, useId, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { SectionErrorBoundary } from '@/components/route-fallbacks'
 import { LoadError } from '@/components/load-error'
@@ -21,6 +22,7 @@ import { cn } from 'cn'
 import { DEFAULT_MEMORY_MAX_TOKENS, memoryBudgetState } from '@/lib/memory-budget'
 import { HareAgentProvider, useHareAgent } from '@/lib/hare-chat'
 import { callQuery } from '@/lib/hare-chat-helpers'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 export function AgentMemory({
 	agentId,
@@ -70,6 +72,7 @@ function MemoryEditor({ maxTokens }: { maxTokens: number }) {
 	const queryClient = useQueryClient()
 	const query = useQuery(callQuery(hare, 'getMemory'))
 	const [draft, setDraft] = useState<string | null>(null)
+	const { copied, copy } = useCopyFeedback()
 	const save = useMutation({
 		mutationFn: (text: string) => hare.agent.stub.setMemory(text),
 		onSuccess: (text) => {
@@ -79,14 +82,15 @@ function MemoryEditor({ maxTokens }: { maxTokens: number }) {
 		},
 		onError: (error) => toast.error(error.message),
 	})
+	const saved = query.data ?? ''
+	const value = draft ?? saved
+	const dirty = draft !== null && draft !== saved
+	const budget = useMemo(() => memoryBudgetState(value, maxTokens), [value, maxTokens])
+	const lineCount = useMemo(() => (value.length === 0 ? 0 : value.split('\n').length), [value])
 	if (query.isPending) return <Skeleton className="h-40 w-full" />
 	if (query.isError) {
 		return <LoadError title="Could not load memory" query={query} />
 	}
-	const saved = query.data ?? ''
-	const value = draft ?? saved
-	const dirty = draft !== null && draft !== saved
-	const budget = memoryBudgetState(value, maxTokens)
 	const barWidth = `${Math.min(100, budget.percent)}%`
 	const statusTone =
 		budget.status === 'over'
@@ -113,6 +117,12 @@ function MemoryEditor({ maxTokens }: { maxTokens: number }) {
 					value={value}
 					placeholder="Nothing yet."
 					onChange={(e) => setDraft(e.target.value)}
+					onKeyDown={(e) => {
+						if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+							e.preventDefault()
+							if (dirty && !save.isPending) save.mutate(value)
+						}
+					}}
 				/>
 				<div className="mt-2 flex flex-col gap-1.5">
 					<div className="flex items-center justify-between text-xs">
@@ -121,7 +131,9 @@ function MemoryEditor({ maxTokens }: { maxTokens: number }) {
 							tokens ({budget.percent}%)
 						</span>
 						<span className="text-muted-foreground tabular-nums">
-							{value.length.toLocaleString()} chars{dirty ? ' · Unsaved' : ''}
+							{value.length.toLocaleString()} chars · {lineCount.toLocaleString()}{' '}
+							{lineCount === 1 ? 'line' : 'lines'}
+							{dirty ? ' · Unsaved' : ''}
 						</span>
 					</div>
 					<div
@@ -147,10 +159,20 @@ function MemoryEditor({ maxTokens }: { maxTokens: number }) {
 					type="button"
 					variant="outline"
 					disabled={!dirty || save.isPending}
+					title="Save memory (⌘S)"
 					onClick={() => save.mutate(value)}
 				>
 					{save.isPending && <Spinner />}
 					Save memory
+				</Button>
+				<Button
+					type="button"
+					variant="ghost"
+					disabled={value.length === 0}
+					onClick={() => void copy(value, { errorMessage: 'Could not copy memory to clipboard.' })}
+				>
+					{copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+					{copied ? 'Copied' : 'Copy'}
 				</Button>
 				<Button
 					type="button"
