@@ -1,7 +1,7 @@
 // On-demand inspector dialog for an MCP server's live discovered tools, recently used tools, and connection diagnostics.
 import type { McpServerStatus } from '@hare/definition'
 import { CheckIcon, CopyIcon, SearchIcon, WrenchIcon, XIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { LocalDateTime } from '@/components/local-time'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,24 +13,30 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { filterMcpTools, inspectMcpServer } from '@/lib/mcp-inspector'
+import { filterMcpTools, inspectMcpServer, type McpServerDiagnostics } from '@/lib/mcp-inspector'
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 /** Presentational MCP tool & diagnostics inspector body, exported for direct SSR/unit testing. */
-export function McpToolsInspectorView({
+export const McpToolsInspectorView = memo(function McpToolsInspectorView({
 	status,
+	diagnostics,
 	searchQuery,
 	copiedTool,
+	copiedAll = false,
 	onSearchQueryChange,
 	onCopyTool,
+	onCopyAllTools,
 }: {
 	status: McpServerStatus
+	diagnostics?: McpServerDiagnostics
 	searchQuery: string
 	copiedTool: string | null
+	copiedAll?: boolean
 	onSearchQueryChange: (next: string) => void
 	onCopyTool: (toolName: string) => void
+	onCopyAllTools?: (toolNames: readonly string[]) => void
 }) {
-	const diag = useMemo(() => inspectMcpServer(status), [status])
+	const diag = useMemo(() => diagnostics ?? inspectMcpServer(status), [diagnostics, status])
 	const filteredTools = useMemo(
 		() => filterMcpTools(diag.tools, searchQuery, diag.recentTools),
 		[diag.tools, searchQuery, diag.recentTools],
@@ -90,6 +96,27 @@ export function McpToolsInspectorView({
 							Clear
 						</Button>
 					)}
+					{onCopyAllTools && filteredTools.length > 1 && (
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							className="h-8 shrink-0 px-2.5 text-xs"
+							onClick={() => onCopyAllTools(filteredTools.map((t) => t.name))}
+						>
+							{copiedAll ? (
+								<>
+									<CheckIcon className="mr-1 size-3.5" />
+									Copied
+								</>
+							) : (
+								<>
+									<CopyIcon className="mr-1 size-3.5" />
+									Copy all ({filteredTools.length})
+								</>
+							)}
+						</Button>
+					)}
 				</div>
 			)}
 
@@ -145,9 +172,11 @@ export function McpToolsInspectorView({
 			)}
 		</div>
 	)
-}
+})
 
-export function McpToolsInspectorDialog({
+const COPY_ALL_KEY = '__all__'
+
+export const McpToolsInspectorDialog = memo(function McpToolsInspectorDialog({
 	status,
 	open,
 	onOpenChange,
@@ -158,7 +187,23 @@ export function McpToolsInspectorDialog({
 }) {
 	const [searchQuery, setSearchQuery] = useState('')
 	const { copied, copy } = useCopyFeedback<string>()
-	const diag = inspectMcpServer(status)
+	const diag = useMemo(() => inspectMcpServer(status), [status])
+	const handleCopyTool = useCallback(
+		(toolName: string) =>
+			void copy(toolName, {
+				key: toolName,
+				errorMessage: 'Could not copy tool name.',
+			}),
+		[copy],
+	)
+	const handleCopyAllTools = useCallback(
+		(toolNames: readonly string[]) =>
+			void copy(toolNames.join('\n'), {
+				key: COPY_ALL_KEY,
+				errorMessage: 'Could not copy tool names.',
+			}),
+		[copy],
+	)
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -176,17 +221,15 @@ export function McpToolsInspectorDialog({
 				</DialogHeader>
 				<McpToolsInspectorView
 					status={status}
+					diagnostics={diag}
 					searchQuery={searchQuery}
-					copiedTool={copied}
+					copiedTool={copied === COPY_ALL_KEY ? null : copied}
+					copiedAll={copied === COPY_ALL_KEY}
 					onSearchQueryChange={setSearchQuery}
-					onCopyTool={(toolName) =>
-						void copy(toolName, {
-							key: toolName,
-							errorMessage: 'Could not copy tool name.',
-						})
-					}
+					onCopyTool={handleCopyTool}
+					onCopyAllTools={handleCopyAllTools}
 				/>
 			</DialogContent>
 		</Dialog>
 	)
-}
+})

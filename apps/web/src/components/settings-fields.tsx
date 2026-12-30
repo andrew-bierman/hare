@@ -1,7 +1,7 @@
 // TanStack Form composition for the settings forms: labelled shadcn Field controls that show their hint and
 // validation message. Ported from Tern `src/client/settings/form.tsx`.
 import { createFormHook, createFormHookContexts } from '@tanstack/react-form'
-import { useId } from 'react'
+import { memo, useId, useMemo } from 'react'
 import {
 	Field,
 	FieldContent,
@@ -23,11 +23,22 @@ import { scaledNumberInput } from '@/lib/settings-number'
 
 const { fieldContext, formContext, useFieldContext } = createFormHookContexts()
 
+const EMPTY_FIELD_ERRORS: Array<{ message?: string }> = []
+
 function useFieldState<T>() {
 	const field = useFieldContext<T>()
 	const invalid = !field.state.meta.isValid
-	const errors = field.state.meta.errors.map((e) => (typeof e === 'string' ? { message: e } : e))
-	return { field, invalid, errors: errors as Array<{ message?: string }> }
+	const rawErrors = field.state.meta.errors
+	const errors = useMemo(
+		() =>
+			rawErrors.length === 0
+				? EMPTY_FIELD_ERRORS
+				: (rawErrors.map((e) => (typeof e === 'string' ? { message: e } : e)) as Array<{
+						message?: string
+					}>),
+		[rawErrors],
+	)
+	return { field, invalid, errors }
 }
 
 /** The id of a control's error message. `data-problem` marks the control a failed save focuses. */
@@ -101,6 +112,10 @@ function NumberField({
 }) {
 	const { field, invalid, errors } = useFieldState<number>()
 	const id = useId()
+	const bounds = useMemo(
+		() => scaledNumberInput({ min, max, step, scale }),
+		[max, min, scale, step],
+	)
 	return (
 		<Field data-invalid={invalid}>
 			<FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -108,7 +123,7 @@ function NumberField({
 				id={id}
 				type="number"
 				inputMode={inputMode}
-				{...scaledNumberInput({ min, max, step, scale })}
+				{...bounds}
 				value={
 					field.state.value === undefined || Number.isNaN(field.state.value)
 						? ''
@@ -144,7 +159,7 @@ export interface SwitchFieldViewProps extends Labelled {
 }
 
 /** Presentational switch field, exported so its rendered markup can be tested without a form. */
-export function SwitchFieldView({
+export const SwitchFieldView = memo(function SwitchFieldView({
 	id,
 	label,
 	hint,
@@ -172,7 +187,7 @@ export function SwitchFieldView({
 			/>
 		</Field>
 	)
-}
+})
 
 function SwitchField({ label, hint }: Labelled) {
 	const { field, invalid, errors } = useFieldState<boolean>()
@@ -197,6 +212,15 @@ function SelectField({
 }: Labelled & { options: ReadonlyArray<{ value: string; label: string }> }) {
 	const { field, invalid, errors } = useFieldState<string>()
 	const id = useId()
+	const items = useMemo(
+		() =>
+			options.map((o) => (
+				<SelectItem key={o.value} value={o.value}>
+					{o.label}
+				</SelectItem>
+			)),
+		[options],
+	)
 	return (
 		<Field data-invalid={invalid}>
 			<FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -210,13 +234,7 @@ function SelectField({
 				>
 					<SelectValue />
 				</SelectTrigger>
-				<SelectContent>
-					{options.map((o) => (
-						<SelectItem key={o.value} value={o.value}>
-							{o.label}
-						</SelectItem>
-					))}
-				</SelectContent>
+				<SelectContent>{items}</SelectContent>
 			</Select>
 			{hint && <FieldDescription>{hint}</FieldDescription>}
 			{invalid && <FieldError id={errorId(id)} errors={errors} />}

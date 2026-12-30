@@ -8,6 +8,13 @@ export interface NeededStreamdownPlugins {
 	mermaid: boolean
 }
 
+const NO_PLUGINS: NeededStreamdownPlugins = {
+	cjk: false,
+	code: false,
+	math: false,
+	mermaid: false,
+}
+
 const MERMAID_FENCE_RE = /(?:`{3,}|~{3,})[ \t]*mermaid\b/i
 const MATH_FENCE_RE = /(?:`{3,}|~{3,})[ \t]*math\b/i
 // Covers CJK Symbols/Punctuation, Hiragana, Katakana, Unified Ideographs, and Halfwidth/Fullwidth Forms.
@@ -21,9 +28,7 @@ const CJK_CHAR_RE = /[\u3000-\u303F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uFF00
  * `$$...$$` (inline/block double-dollar) or a ```` ```math ```` / `~~~math` fenced block.
  */
 export function detectNeededStreamdownPlugins(markdown: string): NeededStreamdownPlugins {
-	if (!markdown) {
-		return { cjk: false, code: false, math: false, mermaid: false }
-	}
+	if (!markdown) return NO_PLUGINS
 	const hasBacktickFence = markdown.includes('```')
 	const hasTildeFence = markdown.includes('~~~')
 	const hasAnyFence = hasBacktickFence || hasTildeFence
@@ -33,6 +38,32 @@ export function detectNeededStreamdownPlugins(markdown: string): NeededStreamdow
 		math: markdown.includes('$$') || (hasAnyFence && MATH_FENCE_RE.test(markdown)),
 		cjk: CJK_CHAR_RE.test(markdown),
 	}
+}
+
+/**
+ * Detects only capabilities that are not yet present in `loaded`, returning `null` when nothing
+ * new needs to be fetched. Skips regex/substring scans for already-loaded plugins during streaming.
+ */
+export function detectMissingStreamdownPlugins(
+	markdown: string,
+	loaded: PluginConfig,
+): NeededStreamdownPlugins | null {
+	if (!markdown) return null
+	const needCode = !loaded.code
+	const needMermaid = !loaded.mermaid
+	const needMath = !loaded.math
+	const needCjk = !loaded.cjk
+	if (!needCode && !needMermaid && !needMath && !needCjk) return null
+
+	const scanFences = needCode || needMermaid || needMath
+	const hasAnyFence = scanFences && (markdown.includes('```') || markdown.includes('~~~'))
+	const code = needCode && hasAnyFence
+	const mermaid = needMermaid && hasAnyFence && MERMAID_FENCE_RE.test(markdown)
+	const math =
+		needMath && (markdown.includes('$$') || (hasAnyFence && MATH_FENCE_RE.test(markdown)))
+	const cjk = needCjk && CJK_CHAR_RE.test(markdown)
+	if (!code && !mermaid && !math && !cjk) return null
+	return { cjk, code, math, mermaid }
 }
 
 type PluginKey = keyof NeededStreamdownPlugins
@@ -131,14 +162,9 @@ export function useStreamdownPlugins(markdown: string | undefined): PluginConfig
 
 	useEffect(() => {
 		if (!markdown) return
-		const needed = detectNeededStreamdownPlugins(markdown)
-		if (
-			(needed.cjk && !snapshot.cjk) ||
-			(needed.code && !snapshot.code) ||
-			(needed.math && !snapshot.math) ||
-			(needed.mermaid && !snapshot.mermaid)
-		) {
-			void ensureStreamdownPlugins(needed)
+		const missing = detectMissingStreamdownPlugins(markdown, snapshot)
+		if (missing) {
+			void ensureStreamdownPlugins(missing)
 		}
 	}, [markdown, snapshot])
 

@@ -1,6 +1,6 @@
 // Shared memoized row, timestamp, and card-section primitives for Home dashboard activity cards.
 import { Link } from '@tanstack/react-router'
-import { memo, type ReactNode, useSyncExternalStore } from 'react'
+import { memo, type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react'
 import {
 	Card,
 	CardAction,
@@ -20,14 +20,15 @@ const getElapsedServerSnapshot = (): string | null => null
  * Renders deterministic UTC during SSR/hydration and skips re-renders until the label changes.
  */
 export const Ago = memo(function Ago({ at }: { at: number }) {
-	const utc = formatUtcDateTime(at)
-	const label = useSyncExternalStore(
-		subscribeSecondTicker,
-		() => formatAgo(at, getSecondTickerSnapshot()),
-		() => utc,
+	const { utc, iso } = useMemo(
+		() => ({ utc: formatUtcDateTime(at), iso: new Date(at).toISOString() }),
+		[at],
 	)
+	const getSnapshot = useCallback(() => formatAgo(at, getSecondTickerSnapshot()), [at])
+	const getServerSnapshot = useCallback(() => utc, [utc])
+	const label = useSyncExternalStore(subscribeSecondTicker, getSnapshot, getServerSnapshot)
 	return (
-		<time dateTime={new Date(at).toISOString()} title={utc}>
+		<time dateTime={iso} title={utc}>
 			{label}
 		</time>
 	)
@@ -38,11 +39,8 @@ export const Ago = memo(function Ago({ at }: { at: number }) {
  * Returns null until hydrated so server and client markup match.
  */
 export const Elapsed = memo(function Elapsed({ since }: { since: number }) {
-	const label = useSyncExternalStore(
-		subscribeSecondTicker,
-		() => formatElapsed(since, getSecondTickerSnapshot()),
-		getElapsedServerSnapshot,
-	)
+	const getSnapshot = useCallback(() => formatElapsed(since, getSecondTickerSnapshot()), [since])
+	const label = useSyncExternalStore(subscribeSecondTicker, getSnapshot, getElapsedServerSnapshot)
 	if (label === null) return null
 	return <span>{label}</span>
 })
