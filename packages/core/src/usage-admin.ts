@@ -71,15 +71,20 @@ export const getUsageSummaryOp = defineOperation({
 
 		if (canManageTimezone && detectedTimezone && detectedTimezone !== 'UTC') {
 			if (!billing) {
-				await ctx.db
+				const [inserted] = await ctx.db
 					.insert(orgBilling)
 					.values({ organizationId: org.id, timezone: detectedTimezone })
 					.onConflictDoNothing()
-				;[billing] = await ctx.db
-					.select()
-					.from(orgBilling)
-					.where(eq(orgBilling.organizationId, org.id))
-					.limit(1)
+					.returning()
+				billing =
+					inserted ??
+					(
+						await ctx.db
+							.select()
+							.from(orgBilling)
+							.where(eq(orgBilling.organizationId, org.id))
+							.limit(1)
+					)[0]
 			} else if (billing.timezone === 'UTC') {
 				await ctx.db
 					.update(orgBilling)

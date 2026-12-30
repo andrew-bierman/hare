@@ -251,4 +251,106 @@ describe('the OpenAPI search', () => {
 		expect(openApiIndexOf(other)).toHaveLength(1)
 		expect(openApiIndexOf(spec)[0]?.operationId).toBe('a')
 	})
+
+	it('memoizes shared cycle-free $refs across endpoints within a single build', () => {
+		clearOpenApiIndexCache()
+		let reads = 0
+		const sharedSchema = {
+			get description() {
+				reads++
+				return 'Shared entity schema'
+			},
+			type: 'object',
+			properties: { id: { type: 'string' } },
+		}
+		const spec: JsonRecord = {
+			paths: {
+				'/a': {
+					get: {
+						operationId: 'getA',
+						responses: {
+							'200': {
+								content: {
+									'application/json': { schema: { $ref: '#/components/schemas/Shared' } },
+								},
+							},
+						},
+					},
+				},
+				'/b': {
+					post: {
+						operationId: 'postB',
+						requestBody: {
+							content: { 'application/json': { schema: { $ref: '#/components/schemas/Shared' } } },
+						},
+						responses: {
+							'200': {
+								content: {
+									'application/json': { schema: { $ref: '#/components/schemas/Shared' } },
+								},
+							},
+						},
+					},
+				},
+			},
+			components: { schemas: { Shared: sharedSchema } },
+		}
+
+		const index = openApiIndexOf(spec)
+		expect(index).toHaveLength(2)
+		expect(reads).toBe(1)
+		expect(
+			searchOpenApiDocument(
+				spec,
+				SearchOpenApiQuery.parse({ query: 'shared', includeSchemas: true }),
+			),
+		).toEqual(
+			legacySearch(spec, SearchOpenApiQuery.parse({ query: 'shared', includeSchemas: true })),
+		)
+	})
+
+	it('matches legacySearch for mutually cyclic $refs referenced from multiple endpoints', () => {
+		clearOpenApiIndexCache()
+		const spec: JsonRecord = {
+			paths: {
+				'/a': {
+					get: {
+						operationId: 'getA',
+						responses: {
+							'200': {
+								content: { 'application/json': { schema: { $ref: '#/components/schemas/NodeA' } } },
+							},
+						},
+					},
+				},
+				'/b': {
+					get: {
+						operationId: 'getB',
+						responses: {
+							'200': {
+								content: { 'application/json': { schema: { $ref: '#/components/schemas/NodeB' } } },
+							},
+						},
+					},
+				},
+			},
+			components: {
+				schemas: {
+					NodeA: {
+						type: 'object',
+						description: 'Alpha node',
+						properties: { next: { $ref: '#/components/schemas/NodeB' } },
+					},
+					NodeB: {
+						type: 'object',
+						description: 'Beta node',
+						properties: { prev: { $ref: '#/components/schemas/NodeA' } },
+					},
+				},
+			},
+		}
+
+		const input = SearchOpenApiQuery.parse({ query: 'node', includeSchemas: true })
+		expect(searchOpenApiDocument(spec, input)).toEqual(legacySearch(spec, input))
+	})
 })

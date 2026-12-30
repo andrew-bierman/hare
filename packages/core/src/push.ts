@@ -54,12 +54,10 @@ export function pushEndpointProblem(
 	return `Invalid push endpoint: ${problem}`
 }
 
-async function loadPushStatus(ctx: OperationContext): Promise<PushStatus> {
-	const rows = await ctx.db
-		.select()
-		.from(pushSubscriptions)
-		.where(eq(pushSubscriptions.userId, ctx.principal.user.id))
-		.orderBy(asc(pushSubscriptions.createdAt))
+function formatPushStatus(
+	ctx: OperationContext,
+	rows: ReadonlyArray<typeof pushSubscriptions.$inferSelect>,
+): PushStatus {
 	return {
 		publicKey: ctx.vapidPublicKey ?? null,
 		subscriptions: rows.map((row) => ({
@@ -69,6 +67,18 @@ async function loadPushStatus(ctx: OperationContext): Promise<PushStatus> {
 			updatedAt: row.updatedAt.getTime(),
 		})),
 	}
+}
+
+function selectUserPushSubscriptions(ctx: OperationContext) {
+	return ctx.db
+		.select()
+		.from(pushSubscriptions)
+		.where(eq(pushSubscriptions.userId, ctx.principal.user.id))
+		.orderBy(asc(pushSubscriptions.createdAt))
+}
+
+async function loadPushStatus(ctx: OperationContext): Promise<PushStatus> {
+	return formatPushStatus(ctx, await selectUserPushSubscriptions(ctx))
 }
 
 export const getPushStatusOp = defineOperation({
@@ -99,33 +109,36 @@ export const subscribePushOp = defineOperation({
 		})
 		if (keyProblem) throw new OperationError('BAD_REQUEST', keyProblem)
 
-		const [saved] = await ctx.db
-			.insert(pushSubscriptions)
-			.values({
-				id: crypto.randomUUID(),
-				userId: ctx.principal.user.id,
-				endpoint: input.endpoint,
-				p256dh: input.p256dh,
-				auth: input.auth,
-			})
-			.onConflictDoUpdate({
-				target: pushSubscriptions.endpoint,
-				set: {
+		const [savedRows, allRows] = await ctx.db.batch([
+			ctx.db
+				.insert(pushSubscriptions)
+				.values({
+					id: crypto.randomUUID(),
+					userId: ctx.principal.user.id,
+					endpoint: input.endpoint,
 					p256dh: input.p256dh,
 					auth: input.auth,
-					enabled: true,
-					updatedAt: new Date(),
-				},
-				setWhere: eq(pushSubscriptions.userId, ctx.principal.user.id),
-			})
-			.returning({ id: pushSubscriptions.id })
-		if (!saved) {
+				})
+				.onConflictDoUpdate({
+					target: pushSubscriptions.endpoint,
+					set: {
+						p256dh: input.p256dh,
+						auth: input.auth,
+						enabled: true,
+						updatedAt: new Date(),
+					},
+					setWhere: eq(pushSubscriptions.userId, ctx.principal.user.id),
+				})
+				.returning({ id: pushSubscriptions.id }),
+			selectUserPushSubscriptions(ctx),
+		])
+		if (savedRows.length === 0) {
 			throw new OperationError(
 				'CONFLICT',
 				'This push endpoint is already registered to another user.',
 			)
 		}
-		return loadPushStatus(ctx)
+		return formatPushStatus(ctx, allRows)
 	},
 })
 
@@ -138,17 +151,20 @@ export const unsubscribePushOp = defineOperation({
 	input: UnsubscribePushInput,
 	output: PushStatusOutput,
 	run: async (ctx, input) => {
-		const deleted = await ctx.db
-			.delete(pushSubscriptions)
-			.where(
-				and(
-					eq(pushSubscriptions.endpoint, input.endpoint),
-					eq(pushSubscriptions.userId, ctx.principal.user.id),
-				),
-			)
-			.returning()
+		const [deleted, remaining] = await ctx.db.batch([
+			ctx.db
+				.delete(pushSubscriptions)
+				.where(
+					and(
+						eq(pushSubscriptions.endpoint, input.endpoint),
+						eq(pushSubscriptions.userId, ctx.principal.user.id),
+					),
+				)
+				.returning({ id: pushSubscriptions.id }),
+			selectUserPushSubscriptions(ctx),
+		])
 		if (deleted.length === 0) throw new OperationError('NOT_FOUND', 'No such push subscription.')
-		return loadPushStatus(ctx)
+		return formatPushStatus(ctx, remaining)
 	},
 })
 
@@ -171,25 +187,30 @@ export const setPushPreferenceOp = defineOperation({
 		if (input.preview !== undefined) patch.preview = input.preview
 
 		if (input.endpoint !== undefined) {
-			const updated = await ctx.db
-				.update(pushSubscriptions)
-				.set(patch)
-				.where(
-					and(
-						eq(pushSubscriptions.userId, ctx.principal.user.id),
-						eq(pushSubscriptions.endpoint, input.endpoint),
-					),
-				)
-				.returning()
+			const [updated, allRows] = await ctx.db.batch([
+				ctx.db
+					.update(pushSubscriptions)
+					.set(patch)
+					.where(
+						and(
+							eq(pushSubscriptions.userId, ctx.principal.user.id),
+							eq(pushSubscriptions.endpoint, input.endpoint),
+						),
+					)
+					.returning({ id: pushSubscriptions.id }),
+				selectUserPushSubscriptions(ctx),
+			])
 			if (updated.length === 0) {
 				throw new OperationError('NOT_FOUND', 'No such push subscription.')
 			}
-		} else {
-			await ctx.db
-				.update(pushSubscriptions)
-				.set(patch)
-				.where(eq(pushSubscriptions.userId, ctx.principal.user.id))
+			return formatPushStatus(ctx, allRows)
 		}
-		return loadPushStatus(ctx)
+		const updatedRows = await ctx.db
+			.update(pushSubscriptions)
+			.set(patch)
+			.where(eq(pushSubscriptions.userId, ctx.principal.user.id))
+			.returning()
+		updatedRows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+		return formatPushStatus(ctx, updatedRows)
 	},
 })
