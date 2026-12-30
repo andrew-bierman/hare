@@ -159,12 +159,9 @@ struct WorkflowsSheet: View {
 					HareDismissButton { dismiss() }
 				}
 				ToolbarItemGroup(placement: .primaryAction) {
-					Button("Refresh", systemImage: "arrow.clockwise") {
+					HareRefreshButton(isDisabled: isLoading) {
 						Task { await load() }
 					}
-					.labelStyle(.iconOnly)
-					.accessibilityLabel("Refresh")
-					.disabled(isLoading)
 					if !workflows.isEmpty {
 						Button("Run", systemImage: "play") {
 							showsStartSheet = true
@@ -183,7 +180,9 @@ struct WorkflowsSheet: View {
 				}
 			}
 			.hareSensoryFeedback(.selection, trigger: runStatusFilter)
-			.hareSensoryFeedback(.error, trigger: loadError)
+			.sensoryFeedback(.error, trigger: loadError) { _, error in
+				error != nil
+			}
 			.task {
 				workflows = initialWorkflows
 				await load()

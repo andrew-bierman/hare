@@ -152,20 +152,31 @@ struct ProviderKeyEditorSheet: View {
 			.navigationTitle(isRotating ? "Rotate Key" : "Add Provider Key")
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Cancel", systemImage: "xmark") { dismiss() }
-						.labelStyle(.iconOnly)
-						.accessibilityLabel("Cancel")
+					HareDismissButton("Cancel") { dismiss() }
+						.disabled(isBusy)
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button(isRotating ? "Rotate" : "Save") {
-						Task { await save() }
+					if isSaving {
+						ProgressView()
+							.controlSize(.small)
+							.accessibilityLabel(isRotating ? "Rotating Key" : "Saving Key")
+					} else {
+						Button(isRotating ? "Rotate" : "Save") {
+							Task { await save() }
+						}
+						.disabled(isBusy)
+						.accessibilityIdentifier("byokSaveButton")
 					}
-					.disabled(isBusy)
-					.accessibilityIdentifier("byokSaveButton")
 				}
 			}
-			.hareSensoryFeedback(.success, trigger: checkFeedback != nil)
-			.hareSensoryFeedback(.error, trigger: errorMessage != nil)
+			.interactiveDismissDisabled(isSaving)
+			.hareSensoryFeedback(.selection, trigger: form.kind)
+			.sensoryFeedback(.success, trigger: checkFeedback) { _, feedback in
+				feedback != nil
+			}
+			.sensoryFeedback(.error, trigger: errorMessage) { _, error in
+				error != nil
+			}
 		}
 	}
 
