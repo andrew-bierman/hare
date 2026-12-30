@@ -41,7 +41,7 @@ export class HareTurnStore {
 
 	ensureTable() {
 		if (this.#ready) return
-		this.#sql`CREATE TABLE IF NOT EXISTS hare_turns (
+		void this.#sql`CREATE TABLE IF NOT EXISTS hare_turns (
 			request_id TEXT PRIMARY KEY, version_id TEXT NOT NULL, model TEXT NOT NULL,
 			answered_by TEXT, fallback INTEGER NOT NULL DEFAULT 0, status TEXT,
 			started_at INTEGER NOT NULL, ended_at INTEGER, cost_micro_usd INTEGER NOT NULL DEFAULT 0,
@@ -51,16 +51,16 @@ export class HareTurnStore {
 			this.#sql<{ name: string }>`PRAGMA table_info(hare_turns)`.map((c) => c.name),
 		)
 		if (!columns.has('cost_micro_usd'))
-			this.#sql`ALTER TABLE hare_turns ADD COLUMN cost_micro_usd INTEGER NOT NULL DEFAULT 0`
+			void this.#sql`ALTER TABLE hare_turns ADD COLUMN cost_micro_usd INTEGER NOT NULL DEFAULT 0`
 		if (!columns.has('origin'))
-			this.#sql`ALTER TABLE hare_turns ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'`
+			void this.#sql`ALTER TABLE hare_turns ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'`
 		if (!columns.has('structured_output'))
-			this.#sql`ALTER TABLE hare_turns ADD COLUMN structured_output TEXT`
+			void this.#sql`ALTER TABLE hare_turns ADD COLUMN structured_output TEXT`
 		if (!columns.has('charge_seq'))
-			this.#sql`ALTER TABLE hare_turns ADD COLUMN charge_seq INTEGER NOT NULL DEFAULT 0`
-		this.#sql`CREATE INDEX IF NOT EXISTS hare_turns_started_at_idx
+			void this.#sql`ALTER TABLE hare_turns ADD COLUMN charge_seq INTEGER NOT NULL DEFAULT 0`
+		void this.#sql`CREATE INDEX IF NOT EXISTS hare_turns_started_at_idx
 			ON hare_turns (started_at DESC)`
-		this.#sql`CREATE INDEX IF NOT EXISTS hare_turns_incomplete_idx
+		void this.#sql`CREATE INDEX IF NOT EXISTS hare_turns_incomplete_idx
 			ON hare_turns (request_id) WHERE ended_at IS NULL`
 		this.#ready = true
 	}
@@ -74,13 +74,14 @@ export class HareTurnStore {
 	}) {
 		this.ensureTable()
 		this.#activeRequests.add(input.requestId)
-		this.#sql`INSERT OR IGNORE INTO hare_turns (request_id, version_id, model, origin, started_at)
+		void this
+			.#sql`INSERT OR IGNORE INTO hare_turns (request_id, version_id, model, origin, started_at)
 			VALUES (${input.requestId}, ${input.versionId}, ${input.model}, ${input.origin}, ${input.startedAt ?? Date.now()})`
 	}
 
 	recordAnsweredBy(requestId: string, answeredBy: string) {
 		this.ensureTable()
-		this.#sql`UPDATE hare_turns SET answered_by = ${answeredBy},
+		void this.#sql`UPDATE hare_turns SET answered_by = ${answeredBy},
 			fallback = CASE WHEN model = ${answeredBy} THEN 0 ELSE 1 END
 			WHERE request_id = ${requestId}`
 	}
@@ -94,11 +95,11 @@ export class HareTurnStore {
 		this.ensureTable()
 		const endedAt = input.endedAt ?? Date.now()
 		if (input.structuredJson !== null) {
-			this.#sql`UPDATE hare_turns SET status = ${input.status}, ended_at = ${endedAt},
+			void this.#sql`UPDATE hare_turns SET status = ${input.status}, ended_at = ${endedAt},
 				structured_output = ${input.structuredJson}
 				WHERE request_id = ${input.requestId}`
 		} else {
-			this.#sql`UPDATE hare_turns SET status = ${input.status}, ended_at = ${endedAt}
+			void this.#sql`UPDATE hare_turns SET status = ${input.status}, ended_at = ${endedAt}
 				WHERE request_id = ${input.requestId}`
 		}
 		this.#activeRequests.delete(input.requestId)
@@ -106,7 +107,7 @@ export class HareTurnStore {
 
 	addCost(requestId: string, amountMicroUsd: number) {
 		this.ensureTable()
-		this.#sql`UPDATE hare_turns SET cost_micro_usd = cost_micro_usd + ${amountMicroUsd}
+		void this.#sql`UPDATE hare_turns SET cost_micro_usd = cost_micro_usd + ${amountMicroUsd}
 			WHERE request_id = ${requestId}`
 	}
 
@@ -129,7 +130,7 @@ export class HareTurnStore {
 
 	setStructuredOutput(requestId: string, outputJson: string) {
 		this.ensureTable()
-		this.#sql`UPDATE hare_turns SET structured_output = ${outputJson}
+		void this.#sql`UPDATE hare_turns SET structured_output = ${outputJson}
 			WHERE request_id = ${requestId}`
 	}
 

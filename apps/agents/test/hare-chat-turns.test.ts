@@ -193,7 +193,7 @@ describe('HareTurnStore', () => {
 
 	it('reuses cached jsonSchema wrappers across proxiedMcpTools calls', () => {
 		const sharedSchema = { type: 'object', properties: { q: { type: 'string' } } }
-		const call = async () => ({ ok: true })
+		const call = () => Promise.resolve({ ok: true })
 		const first = proxiedMcpTools({
 			descriptors: [{ serverId: 'gh-main', name: 'search', inputSchema: sharedSchema }],
 			call,
