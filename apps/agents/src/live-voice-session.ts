@@ -60,7 +60,8 @@ export type LiveSocketConnect = (
 ) => Promise<WebSocket>
 
 export interface LiveVoiceSessionOptions {
-	api: ByokLiveApi
+	/** GPT-Live (`openai-live`) is another protocol altogether, run by `GptLiveSession`. */
+	api: Exclude<ByokLiveApi, 'openai-live'>
 	/** Vendor model id without the `<provider>/` prefix. */
 	model: string
 	speaker: string

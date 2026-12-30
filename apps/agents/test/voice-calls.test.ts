@@ -630,6 +630,77 @@ describe('Full-duplex Live Agent calls (HareChat live & dual modes)', () => {
 		ws.close()
 	})
 
+	it('runs a GPT-Live call: its own protocol, and delegations answered by Think', async () => {
+		const def = definition({
+			voice: {
+				enabled: true,
+				mode: 'live',
+				live: { model: 'openai/gpt-live-1.2', speaker: 'marin' },
+			},
+		})
+		const { orgId, agentId, stub } = await seedVoiceAgent(def)
+		await addOrgProviderKey(createDb(env.DB), {
+			organizationId: orgId,
+			provider: 'openai',
+			plaintext: 'sk-live-openai-secret',
+			kek: KEK,
+		})
+
+		const { ws, seen, send } = await startCall(agentId)
+		await seen('status', { status: 'listening' })
+
+		const upstream = async () => (await stub.liveConnectionsForTest())[0]!
+		const sent = async (type: string) =>
+			(await upstream()).received
+				.map((f) => JSON.parse(f) as Record<string, unknown>)
+				.filter((f) => f.type === type)
+		const opened = await upstream()
+		expect(opened.url).toBe('https://api.openai.com/v1/live/sessions')
+		expect(opened.headers.authorization).toBe('Bearer sk-live-openai-secret')
+		const [start] = (await sent('session.start')) as [
+			{ session: { model: string; instructions: string; delegation: unknown; audio: unknown } },
+		]
+		expect(start.session.model).toBe('gpt-live-1.2')
+		expect(start.session.delegation).toEqual({ type: 'client' })
+		expect(start.session.audio).toEqual({
+			format: { type: 'audio/pcm', rate: 24_000 },
+			output: { voice: 'marin' },
+		})
+		expect(start.session.instructions).toContain('delegate to the backend')
+
+		// The caller asks for something; GPT-Live hands it over without saying what it was.
+		await stub.liveSendForTest(0, {
+			type: 'session.input_transcript.delta',
+			delta: 'echo: the blue room is booked',
+			start_ms: 0,
+			end_ms: 900,
+		})
+		await stub.liveSendForTest(0, {
+			type: 'session.delegation.created',
+			offset_ms: 900,
+			delegation: { id: 'item_1', type: 'delegation', target: 'client' },
+		})
+		await vi.waitFor(
+			async () =>
+				expect(await sent('session.commentary.append')).toEqual([
+					{
+						type: 'session.commentary.append',
+						delegation_id: 'item_1',
+						content: 'the blue room is booked',
+					},
+				]),
+			{ timeout: 15_000 },
+		)
+
+		send('end_call')
+		await vi.waitFor(async () => expect((await upstream()).closed).toBe(true))
+		expect(await sent('session.close')).toHaveLength(1)
+		// Nothing of Realtime's was sent along the way.
+		expect(await sent('session.update')).toEqual([])
+		expect(await sent('input_audio_buffer.append')).toEqual([])
+		ws.close()
+	})
+
 	it('connects Google Live via Cloudflare AI Gateway with gatewayToken and no provider apiKey', async () => {
 		const gwBase =
 			'https://gateway.ai.cloudflare.com/v1/0123456789abcdef0123456789abcdef/hare/google-ai-studio'

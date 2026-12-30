@@ -152,12 +152,13 @@ export const createLiveSessionOp = defineOperation({
 		}
 
 		const ttlMs = def.voice.live.ephemeral.ttlSeconds * 1_000
-		if (liveApi === 'google-live' || !def.voice.live.ephemeral.allowWebRtc) {
+		// Only Realtime has a direct WebRTC path here; Gemini Live and GPT-Live go through Hare's relay.
+		if (liveApi !== 'openai-realtime' || !def.voice.live.ephemeral.allowWebRtc) {
 			if (input.sdp) {
 				throw new OperationError(
-					liveApi === 'google-live' ? 'BAD_REQUEST' : 'FORBIDDEN',
-					liveApi === 'google-live'
-						? 'WebRTC SDP exchange is only supported for OpenAI Realtime models. Use hare-websocket transport for Gemini Live.'
+					liveApi !== 'openai-realtime' ? 'BAD_REQUEST' : 'FORBIDDEN',
+					liveApi !== 'openai-realtime'
+						? 'WebRTC SDP exchange is only supported for OpenAI Realtime models. Use hare-websocket transport for Gemini Live and GPT-Live.'
 						: 'Direct WebRTC / ephemeral sessions are disabled for this agent; connect via hare-websocket.',
 				)
 			}

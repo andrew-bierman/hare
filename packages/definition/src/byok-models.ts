@@ -104,11 +104,12 @@ export function byokModelOptions(options: {
 }
 
 /** The API that runs a full-duplex live voice model on the organization's own key. */
-export type ByokLiveApi = 'openai-realtime' | 'google-live'
+export type ByokLiveApi = 'openai-realtime' | 'openai-live' | 'google-live'
 
 /**
  * The live realtime API a BYOK live voice model is reached through, or null when its provider has none Hare
- * can call. Google uses BidiGenerateContent (`google-live`), OpenAI uses Realtime (`openai-realtime`), and
+ * can call. Google uses BidiGenerateContent (`google-live`), OpenAI uses Realtime (`openai-realtime`) or, for its
+ * `gpt-live-*` models, the GPT-Live session protocol at `/v1/live/sessions` (`openai-live`), and
  * Cloudflare AI Gateway unified endpoints have chat only.
  */
 export function byokLiveApi(options: {
@@ -120,7 +121,7 @@ export function byokLiveApi(options: {
 	if (parseCloudflareGatewayUrl(options.baseUrl)?.unified) return null
 	switch (byokApiStyle({ provider, baseUrl: options.baseUrl })) {
 		case 'openai':
-			// `gpt-live-*` speaks another protocol (`/v1/live/sessions`), which Hare has no adapter for.
+			if (/(?:^|[-/])gpt-live(?:-|$)/.test(options.modelId)) return 'openai-live'
 			return /(?:^|[-/])realtime(?:-|$)/.test(options.modelId) ? 'openai-realtime' : null
 		case 'openai-compatible':
 			return 'openai-realtime'
