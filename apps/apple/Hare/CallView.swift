@@ -42,6 +42,7 @@ private enum CallLayoutMetrics {
 struct CallSheet: View {
 	let voice: VoiceSession
 	let agentName: String
+	@Environment(AppModel.self) private var app
 	@Environment(\.dismiss) private var dismiss
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var scrollPosition = ScrollPosition(idType: String.self)
@@ -210,8 +211,7 @@ struct CallSheet: View {
 	@ViewBuilder
 	private var statusRows: some View {
 		HStack(spacing: HareSpacing.sm) {
-			PersonaView(state: personaState, size: 32)
-				.equatable()
+			AgentPersonaView(agentID: app.activeCall?.agent.id ?? agentName, state: personaState, size: 36, label: agentName)
 			Text(statusText)
 				.font(HareTypography.headline)
 		}

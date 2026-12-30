@@ -184,8 +184,11 @@ final class ChatAgentUITests: XCTestCase {
 		openAgentsTab(in: app)
 		openAgentChat(named: "Assistant", in: app)
 
-		let settingsButton = app.navigationBars["Assistant"].buttons["Settings"]
-		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8), "Chat should expose the Settings action")
+		let more = app.navigationBars["Assistant"].buttons["chatMoreMenu"]
+		XCTAssertTrue(more.waitForExistence(timeout: 8), "Chat should expose the More menu")
+		more.tap()
+		let settingsButton = app.buttons["Settings"]
+		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8), "More menu should expose the Settings action")
 		settingsButton.tap()
 
 		let settingsNav = app.navigationBars["Assistant Settings"]

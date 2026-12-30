@@ -168,6 +168,9 @@ public final class ChatSession {
 		activeRequestID != nil || !openRequests.isEmpty
 	}
 
+	/// Sub-agent runs still working, in start order: what the task tray above the composer shows.
+	public var runningSubAgentRuns: [SubAgentRun] { subAgents.runningRuns }
+
 	/// The thread to draw: paged-in older messages ahead of the live window, the reply in progress ahead
 	/// of the messages queued behind it.
 	public var shown: [UIMessage] {
@@ -207,7 +210,7 @@ public final class ChatSession {
 				}
 			guard lastRole == .assistant else { return false }
 		}
-		return messages.contains { $0.role == .user }
+		return messages.contains { $0.countsAsUserMessage }
 	}
 
 	/// The newest message that is not waiting for its turn: the one Retry belongs to.

@@ -66,8 +66,11 @@ final class AdaptiveLayoutUITests: XCTestCase {
 
 		sidebarItem("Agents", in: app).tap()
 		openAgentChat(named: "Assistant", in: app)
-		let needYou = app.navigationBars["Assistant"].buttons["3 Connected Apps Need You"]
-		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The toolbar should count the servers that need the member")
+		let more = app.navigationBars["Assistant"].buttons["chatMoreMenu"]
+		XCTAssertTrue(more.waitForExistence(timeout: 8), "Chat should offer the More menu")
+		more.tap()
+		let needYou = app.buttons["3 Connected Apps Need You"]
+		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The More menu should count the servers that need the member")
 		needYou.tap()
 		let connectedApps = app.navigationBars["MCP Apps"]
 		XCTAssertTrue(connectedApps.waitForExistence(timeout: 10), "The toolbar button should open MCP Apps")
@@ -97,8 +100,11 @@ final class AdaptiveLayoutUITests: XCTestCase {
 
 		sidebarItem("Agents", in: app).tap()
 		openAgentChat(named: "Assistant", in: app)
-		let settingsButton = app.navigationBars["Assistant"].buttons["Settings"]
-		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8), "Chat should offer Settings in a wide layout")
+		let more = app.navigationBars["Assistant"].buttons["chatMoreMenu"]
+		XCTAssertTrue(more.waitForExistence(timeout: 8), "Chat should offer the More menu in a wide layout")
+		more.tap()
+		let settingsButton = app.buttons["Settings"]
+		XCTAssertTrue(settingsButton.waitForExistence(timeout: 8), "More menu should offer Settings in a wide layout")
 		settingsButton.tap()
 		XCTAssertTrue(
 			app.navigationBars["Assistant Settings"].waitForExistence(timeout: 10),

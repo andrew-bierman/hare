@@ -160,7 +160,7 @@ struct ChatComposer: View {
 									.foregroundStyle(.red)
 									.frame(minWidth: composerButtonSize, minHeight: composerButtonSize)
 							}
-							.buttonStyle(.plain)
+							.buttonStyle(canSend ? AnyButtonStyle(.plain) : AnyButtonStyle(.borderedProminent))
 							.keyboardShortcut(.escape, modifiers: [])
 							.disabled(session.status != .connected)
 							.accessibilityLabel("Stop")
@@ -181,8 +181,10 @@ struct ChatComposer: View {
 							}
 						}
 
-						// Sending while a reply runs queues the message.
-						Button(action: send) {
+						// Sending while a reply runs queues the message. With an empty draft Stop
+						// above is the only primary button, so Send stays hidden until there is one.
+						if !session.isBusy || canSend {
+							Button(action: send) {
 							if session.isUploadingAttachments {
 								ProgressView()
 									.controlSize(.small)
@@ -202,8 +204,9 @@ struct ChatComposer: View {
 								? "Uploading"
 								: (session.isBusy ? "Queue message" : "Send")
 						)
-						.accessibilityHint(session.isBusy ? "Queues message behind the active reply" : "Sends message")
-						.help(session.isBusy ? "Queue message" : "Send message")
+							.accessibilityHint(session.isBusy ? "Queues message behind the active reply" : "Sends message")
+							.help(session.isBusy ? "Queue message" : "Send message")
+						}
 					}
 				}
 			}

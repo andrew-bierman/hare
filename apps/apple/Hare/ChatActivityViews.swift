@@ -208,7 +208,8 @@ struct ChatToolRow: View, Equatable {
 				)
 			}
 
-			ForEach(session?.subAgents.runs(forToolCall: tool.toolCallId) ?? []) { run in
+			// Running runs live in the task tray above the composer, not duplicated here.
+			ForEach(session?.subAgents.runs(forToolCall: tool.toolCallId).filter { $0.status != .running } ?? []) { run in
 				SubAgentRow(run: run)
 					.equatable()
 			}

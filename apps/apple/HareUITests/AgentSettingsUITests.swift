@@ -124,8 +124,11 @@ final class AgentSettingsUITests: XCTestCase {
 
 		openAgentsTab(in: app)
 		openAgentChat(named: "Assistant", in: app)
-		let needYou = app.navigationBars["Assistant"].buttons["3 Connected Apps Need You"]
-		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The toolbar should count the servers that need the member")
+		let more = app.navigationBars["Assistant"].buttons["chatMoreMenu"]
+		XCTAssertTrue(more.waitForExistence(timeout: 8), "Chat should offer the More menu")
+		more.tap()
+		let needYou = app.buttons["3 Connected Apps Need You"]
+		XCTAssertTrue(needYou.waitForExistence(timeout: 8), "The More menu should count the servers that need the member")
 		needYou.tap()
 		let connectedApps = app.navigationBars["MCP Apps"]
 		XCTAssertTrue(connectedApps.waitForExistence(timeout: 10), "The toolbar button should open MCP Apps")
