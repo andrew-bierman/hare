@@ -683,6 +683,8 @@ export class HareChat extends VoiceThink<Env> {
 				inlineWorker: sub.inlineWorker,
 			}
 		}
+		// A facet's name comes from its caller, so identity is only what `startAgentToolRun` saved.
+		if (this.parentPath.length > 0) throw new AgentUnavailableError('Unknown sub-agent run')
 		const dot = this.name.lastIndexOf('.')
 		if (dot <= 0) throw new AgentUnavailableError('Not a HareChat instance name')
 		const left = this.name.slice(0, dot)
@@ -690,6 +692,21 @@ export class HareChat extends VoiceThink<Env> {
 		const apiMarker = left.indexOf('.api:')
 		const agentId = apiMarker > 0 ? left.slice(0, apiMarker) : left
 		return { agentId, userId }
+	}
+
+	/**
+	 * Only a run this instance started is reachable under `/sub/`: the SDK allows any name by default,
+	 * and the connect token names the parent alone.
+	 */
+	override async onBeforeSubAgent(_request: Request, child: { className: string; name: string }) {
+		let started = false
+		try {
+			started = this.hasAgentToolRun(child.className, child.name)
+		} catch (error) {
+			// The SDK's run table does not exist until the first run, and reading it then throws.
+			console.warn('Refusing a sub-agent route: its run could not be read', error)
+		}
+		if (!started) return new Response('Forbidden', { status: 403 })
 	}
 
 	/** Captures the parent-bound identity before starting a sub-agent run. */
