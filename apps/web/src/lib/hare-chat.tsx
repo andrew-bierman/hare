@@ -318,12 +318,51 @@ function subscribeOnline(onChange: () => void) {
 	}
 }
 
+const EMPTY_ASYNC_RUNS: AsyncToolRunInfo[] = []
+
+/**
+ * Parses a `hare_async_tool_event` WebSocket broadcast frame into an `AsyncToolRunInfo`,
+ * fast-rejecting non-matching frames (such as high-frequency streaming token deltas and
+ * history frames) before `JSON.parse`.
+ */
+export function parseAsyncToolEventFrame(data: unknown): AsyncToolRunInfo | null {
+	if (typeof data !== 'string' || !data.includes('hare_async_tool_event')) return null
+	let parsed: unknown
+	try {
+		parsed = JSON.parse(data)
+	} catch {
+		return null
+	}
+	if (
+		!parsed ||
+		typeof parsed !== 'object' ||
+		(parsed as { type?: unknown }).type !== 'hare_async_tool_event'
+	) {
+		return null
+	}
+	const { event } = parsed as Partial<AsyncToolEventFrame>
+	if (!event || typeof event !== 'object' || typeof event.handleId !== 'string') return null
+	return {
+		handleId: event.handleId,
+		threadId: event.threadId,
+		toolCallId: event.toolCallId,
+		toolName: event.toolName,
+		serverId: event.serverId ?? null,
+		status: event.status,
+		startedAt: event.startedAt,
+		deadlineAt: event.deadlineAt,
+		endedAt: event.endedAt ?? null,
+		summary: event.summary ?? null,
+		error: event.error ?? null,
+	}
+}
+
 /** Live and persisted background tool runs for the active thread (`#706`). */
 export function useAsyncToolRuns() {
 	const { agent, agentId, identified } = useHareAgent()
 	const queryClient = useQueryClient()
 	const queryKey = ['hare-chat', agentId, 'listAsyncTools', 50] as const
-	const { data: runs = [] } = useQuery({
+	const { data: runs = EMPTY_ASYNC_RUNS } = useQuery({
 		queryKey,
 		queryFn: () => agent.stub.listAsyncTools(50),
 		enabled: identified,
@@ -331,37 +370,22 @@ export function useAsyncToolRuns() {
 
 	useEffect(() => {
 		const handleMessage = (event: MessageEvent) => {
-			if (typeof event.data !== 'string') return
-			let parsed: unknown
-			try {
-				parsed = JSON.parse(event.data)
-			} catch {
-				return
-			}
-			if (
-				!parsed ||
-				typeof parsed !== 'object' ||
-				(parsed as { type?: unknown }).type !== 'hare_async_tool_event'
-			) {
-				return
-			}
-			const frame = parsed as AsyncToolEventFrame
-			const next: AsyncToolRunInfo = {
-				handleId: frame.event.handleId,
-				threadId: frame.event.threadId,
-				toolCallId: frame.event.toolCallId,
-				toolName: frame.event.toolName,
-				serverId: frame.event.serverId ?? null,
-				status: frame.event.status,
-				startedAt: frame.event.startedAt,
-				deadlineAt: frame.event.deadlineAt,
-				endedAt: frame.event.endedAt ?? null,
-				summary: frame.event.summary ?? null,
-				error: frame.event.error ?? null,
-			}
+			const next = parseAsyncToolEventFrame(event.data)
+			if (!next) return
 			queryClient.setQueryData<AsyncToolRunInfo[]>(queryKey, (prev = []) => {
 				const idx = prev.findIndex((r) => r.handleId === next.handleId)
 				if (idx === -1) return [next, ...prev]
+				const current = prev[idx]
+				if (
+					current &&
+					current.status === next.status &&
+					current.endedAt === next.endedAt &&
+					current.summary === next.summary &&
+					current.error === next.error &&
+					current.deadlineAt === next.deadlineAt
+				) {
+					return prev
+				}
 				const copy = [...prev]
 				copy[idx] = next
 				return copy
@@ -372,13 +396,14 @@ export function useAsyncToolRuns() {
 	}, [agent, agentId, queryClient])
 
 	const getAsyncRunsForToolCall = useMemo(() => {
+		if (runs.length === 0) return () => EMPTY_ASYNC_RUNS
 		const byToolCall = new Map<string, AsyncToolRunInfo[]>()
 		for (const run of runs) {
 			const list = byToolCall.get(run.toolCallId)
 			if (list) list.push(run)
 			else byToolCall.set(run.toolCallId, [run])
 		}
-		return (toolCallId: string) => byToolCall.get(toolCallId) ?? []
+		return (toolCallId: string) => byToolCall.get(toolCallId) ?? EMPTY_ASYNC_RUNS
 	}, [runs])
 
 	const cancelAsyncTool = useMemo(
