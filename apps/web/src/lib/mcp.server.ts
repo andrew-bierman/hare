@@ -18,15 +18,18 @@ import {
 } from '@hare/core'
 import { createDb, type Db } from '@hare/data'
 import { oauthClient, oauthConsent, user } from '@hare/data/auth-schema'
-import { readJwks } from '@hare/data/connect'
 import { enforceRateLimit, type RateLimitEnv } from '@hare/kit'
-import { getOAuthProtectedResourceMetadataUrl, McpServer } from '@modelcontextprotocol/server'
+import {
+	getOAuthProtectedResourceMetadataUrl,
+	McpServer,
+	type StandardSchemaWithJSON,
+} from '@modelcontextprotocol/server'
 import { createMcpHandler } from 'agents/mcp/server'
 import { and, eq } from 'drizzle-orm'
-import { createLocalJWKSet, jwtVerify } from 'jose'
 import { z } from 'zod'
 import { type Auth, mcpAudience } from './auth'
 import { getAuth } from './auth-guards'
+import { verifyHareJwt } from './jwks.server'
 import { buildOperationDeps } from './operation-deps.server'
 
 const MCP_ROUTE = '/mcp'
@@ -246,7 +249,7 @@ async function verifyMcpBearer(options: {
 	let scopedOrganizationId: string | null = null
 
 	try {
-		const { payload } = await jwtVerify(token, createLocalJWKSet(await readJwks(db)), {
+		const { payload } = await verifyHareJwt(db, token, {
 			issuer: authContext.baseURL,
 			audience: mcpAudience(baseURL.replace(/\/+$/, '')),
 			algorithms: ['EdDSA'],
@@ -264,55 +267,52 @@ async function verifyMcpBearer(options: {
 		throw new OperationError('UNAUTHORIZED', 'The access token is invalid or expired.')
 	}
 
-	const [userRow] = await db.select().from(user).where(eq(user.id, userId)).limit(1)
-	if (!userRow || userRow.banned) {
-		throw new OperationError('UNAUTHORIZED', 'The access token is invalid or expired.')
-	}
+	const consentJoin = scopedOrganizationId
+		? and(
+				eq(oauthConsent.clientId, oauthClient.clientId),
+				eq(oauthConsent.userId, user.id),
+				eq(oauthConsent.referenceId, scopedOrganizationId),
+			)
+		: and(eq(oauthConsent.clientId, oauthClient.clientId), eq(oauthConsent.userId, user.id))
 
-	const [clientRow] = await db
+	const [row] = await db
 		.select({
+			userId: user.id,
+			userName: user.name,
+			userEmail: user.email,
+			userImage: user.image,
+			userBanned: user.banned,
 			clientId: oauthClient.clientId,
-			disabled: oauthClient.disabled,
-			skipConsent: oauthClient.skipConsent,
+			clientDisabled: oauthClient.disabled,
+			clientSkipConsent: oauthClient.skipConsent,
+			consentId: oauthConsent.id,
 		})
-		.from(oauthClient)
-		.where(eq(oauthClient.clientId, clientId))
+		.from(user)
+		.leftJoin(oauthClient, eq(oauthClient.clientId, clientId))
+		.leftJoin(oauthConsent, consentJoin)
+		.where(eq(user.id, userId))
 		.limit(1)
 
-	if (!clientRow || clientRow.disabled) {
+	if (!row || row.userBanned) {
+		throw new OperationError('UNAUTHORIZED', 'The access token is invalid or expired.')
+	}
+	if (!row.clientId || row.clientDisabled) {
 		throw new OperationError('UNAUTHORIZED', 'This client is disabled or has been removed.')
 	}
-
-	if (!clientRow.skipConsent) {
-		const consentWhere = scopedOrganizationId
-			? and(
-					eq(oauthConsent.clientId, clientId),
-					eq(oauthConsent.userId, userId),
-					eq(oauthConsent.referenceId, scopedOrganizationId),
-				)
-			: and(eq(oauthConsent.clientId, clientId), eq(oauthConsent.userId, userId))
-
-		const [consentRow] = await db
-			.select({ id: oauthConsent.id })
-			.from(oauthConsent)
-			.where(consentWhere)
-			.limit(1)
-
-		if (!consentRow) {
-			throw new OperationError('UNAUTHORIZED', 'Access for this client has been revoked.')
-		}
+	if (!row.clientSkipConsent && !row.consentId) {
+		throw new OperationError('UNAUTHORIZED', 'Access for this client has been revoked.')
 	}
 
 	return {
 		user: {
-			id: userRow.id,
-			name: userRow.name,
-			email: userRow.email,
-			image: userRow.image ?? null,
+			id: row.userId,
+			name: row.userName,
+			email: row.userEmail,
+			image: row.userImage ?? null,
 		},
 		scopes,
 		scopedOrganizationId,
-		isPlatformAdmin: () => isPlatformAdmin(auth, userRow.id),
+		isPlatformAdmin: () => isPlatformAdmin(auth, row.userId),
 	}
 }
 
@@ -376,6 +376,52 @@ async function peekToolCalls(request: Request): Promise<Array<{ name: string; id
 	}
 }
 
+/**
+ * Wraps a Standard Schema so the SDK's JSON Schema conversion runs once per process instead of
+ * on every `tools/list` / `tools/call`. Validation still delegates to the original schema.
+ */
+export function withCachedJsonSchema<T extends StandardSchemaWithJSON>(schema: T): T {
+	const standard = schema['~standard']
+	const converter = standard.jsonSchema
+	let input: Record<string, unknown> | undefined
+	let output: Record<string, unknown> | undefined
+	return {
+		'~standard': {
+			...standard,
+			jsonSchema: {
+				input: (options) => (input ??= converter.input(options)),
+				output: (options) => (output ??= converter.output(options)),
+			},
+		},
+	} as T
+}
+
+interface McpToolDescriptor {
+	objectInput: z.ZodObject | null
+	inputSchema: ReturnType<typeof buildMcpInputSchema>
+	outputSchema?: NonNullable<Operation['output']>
+	requiredScope: McpScope
+	annotations: ReturnType<typeof mcpAnnotationsForOperation>
+}
+
+const toolDescriptors = new WeakMap<Operation, McpToolDescriptor>()
+
+function toolDescriptorFor(op: Operation): McpToolDescriptor {
+	let descriptor = toolDescriptors.get(op)
+	if (!descriptor) {
+		const outputSchema = mcpOutputSchemaFor(op)
+		descriptor = {
+			objectInput: op.input instanceof z.ZodObject ? op.input : null,
+			inputSchema: withCachedJsonSchema(buildMcpInputSchema(op)),
+			...(outputSchema ? { outputSchema: withCachedJsonSchema(outputSchema) } : {}),
+			requiredScope: mcpScopeForOperation(op),
+			annotations: mcpAnnotationsForOperation(op),
+		}
+		toolDescriptors.set(op, descriptor)
+	}
+	return descriptor
+}
+
 export function createHareMcpServer(options: { deps: OperationDeps; principal: Principal }) {
 	const { deps, principal } = options
 	const server = new McpServer({ name: 'hare', version: '2.0.0' })
@@ -383,10 +429,8 @@ export function createHareMcpServer(options: { deps: OperationDeps; principal: P
 	for (const op of operations) {
 		if (isMcpExcludedOperation(op)) continue
 
-		const objectInput = op.input instanceof z.ZodObject ? op.input : null
-		const inputSchema = buildMcpInputSchema(op)
-		const outputSchema = mcpOutputSchemaFor(op)
-		const requiredScope = mcpScopeForOperation(op)
+		const { objectInput, inputSchema, outputSchema, requiredScope, annotations } =
+			toolDescriptorFor(op)
 
 		server.registerTool(
 			op.name,
@@ -395,7 +439,7 @@ export function createHareMcpServer(options: { deps: OperationDeps; principal: P
 				description: op.summary,
 				inputSchema,
 				...(outputSchema ? { outputSchema } : {}),
-				annotations: mcpAnnotationsForOperation(op),
+				annotations,
 			},
 			async (args: Record<string, unknown>) => {
 				if (principal.scopes && !principal.scopes.has(requiredScope)) {
