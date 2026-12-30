@@ -2,15 +2,14 @@
 // local input state and the PUT request body; the API never returns it, it is never written into
 // AgentDefinitionV1, and status/header fields render only the configured metadata.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckIcon, TriangleAlertIcon } from 'lucide-react'
+import { CheckIcon, CopyIcon, TriangleAlertIcon } from 'lucide-react'
 import { useId, useState } from 'react'
-import { ConfirmButton } from '@/components/confirm-button'
 import { type FailedQuery, LoadError } from '@/components/load-error'
+import { McpHeaderSecretFields } from '@/components/mcp-header-secret-fields'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
+import { FieldDescription } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
 import {
 	afterMcpSecretSaved,
@@ -21,12 +20,13 @@ import {
 	MCP_HEADER_SECRET_TITLE,
 	type McpHeaderSecretFeedback,
 	type McpHeaderSecretFormState,
-	type McpHeaderSecretProblems,
 	type McpHeaderSecretStatus,
 	mcpHeaderSecretQuery,
 	putMcpHeaderSecret,
 	redactHeaderSecret,
 } from '@/lib/mcp-header-secrets'
+import { formatSecretUpdatedDate } from '@/lib/mcp-secret-ux'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 export interface McpHeaderSecretControlViewProps {
 	serverName: string
@@ -47,101 +47,6 @@ export interface McpHeaderSecretControlViewProps {
 	feedback?: McpHeaderSecretFeedback | null
 }
 
-function McpHeaderSecretFields({
-	id,
-	serverName,
-	headerName,
-	secret,
-	configured,
-	shownHeaderName,
-	locked,
-	saving,
-	clearing,
-	visibleProblems,
-	onHeaderNameChange,
-	onSecretChange,
-	onSubmit,
-	onClear,
-	submitOnEnter,
-}: {
-	id: string
-	serverName: string
-	headerName: string
-	secret: string
-	configured: boolean
-	shownHeaderName: string | null | undefined
-	locked: boolean
-	saving: boolean
-	clearing: boolean
-	visibleProblems: McpHeaderSecretProblems
-	onHeaderNameChange?: (next: string) => void
-	onSecretChange?: (next: string) => void
-	onSubmit?: () => void
-	onClear?: () => void
-	submitOnEnter: (e: React.KeyboardEvent) => void
-}) {
-	return (
-		<FieldGroup className="gap-3">
-			<Field data-invalid={!!visibleProblems.headerName}>
-				<FieldLabel htmlFor={`${id}-header-name`}>Header name</FieldLabel>
-				<Input
-					id={`${id}-header-name`}
-					name={`mcp-header-secret-name-${serverName}`}
-					value={headerName}
-					placeholder="Authorization"
-					autoComplete="off"
-					autoCapitalize="none"
-					spellCheck={false}
-					disabled={locked}
-					aria-invalid={!!visibleProblems.headerName}
-					onChange={(e) => onHeaderNameChange?.(e.target.value)}
-					onKeyDown={submitOnEnter}
-				/>
-				<FieldDescription>
-					HTTP header the secret is sent in, for example Authorization or X-Api-Key.
-				</FieldDescription>
-				{visibleProblems.headerName && <FieldError>{visibleProblems.headerName}</FieldError>}
-			</Field>
-			<Field data-invalid={!!visibleProblems.secret}>
-				<FieldLabel htmlFor={`${id}-secret`}>Header secret</FieldLabel>
-				<Input
-					id={`${id}-secret`}
-					name={`mcp-header-secret-value-${serverName}`}
-					type="password"
-					value={secret}
-					placeholder={configured ? 'Enter a new secret to replace it' : 'Enter the secret value'}
-					autoComplete="new-password"
-					spellCheck={false}
-					disabled={locked}
-					aria-invalid={!!visibleProblems.secret}
-					onChange={(e) => onSecretChange?.(e.target.value)}
-					onKeyDown={submitOnEnter}
-				/>
-				<FieldDescription>
-					Masked, cleared after submit, and never stored in the agent definition.
-				</FieldDescription>
-				{visibleProblems.secret && <FieldError>{visibleProblems.secret}</FieldError>}
-			</Field>
-			<Field orientation="horizontal" className="flex-wrap">
-				<Button type="button" disabled={locked} aria-busy={saving} onClick={() => onSubmit?.()}>
-					{saving && <Spinner />}
-					{configured ? 'Update secret' : 'Set secret'}
-				</Button>
-				{configured && (
-					<ConfirmButton
-						label="Clear secret"
-						title={`Clear the secret for ${serverName}?`}
-						description={`Requests to this server will no longer send ${shownHeaderName ?? 'the header'}. The stored value cannot be recovered.`}
-						pending={clearing}
-						disabled={locked}
-						onConfirm={() => onClear?.()}
-					/>
-				)}
-			</Field>
-		</FieldGroup>
-	)
-}
-
 function McpHeaderSecretHeader({
 	loading,
 	status,
@@ -153,9 +58,11 @@ function McpHeaderSecretHeader({
 	configured: boolean
 	shownHeaderName: string | null | undefined
 }) {
+	const { copied, copy } = useCopyFeedback()
+	const updatedDate = configured ? formatSecretUpdatedDate(status?.updatedAt) : null
 	return (
 		<div className="flex flex-wrap items-center gap-2" aria-live="polite">
-			<span className="text-sm font-medium">{MCP_HEADER_SECRET_TITLE}</span>
+			<span className="font-medium text-sm">{MCP_HEADER_SECRET_TITLE}</span>
 			{loading ? (
 				<Spinner />
 			) : status ? (
@@ -164,11 +71,28 @@ function McpHeaderSecretHeader({
 				</Badge>
 			) : null}
 			{shownHeaderName && (
-				<span
-					className="font-mono text-xs text-muted-foreground"
-					data-mcp-header-secret-header-name
-				>
-					{shownHeaderName}
+				<span className="inline-flex items-center gap-1">
+					<span
+						className="font-mono text-muted-foreground text-xs"
+						data-mcp-header-secret-header-name
+					>
+						{shownHeaderName}
+					</span>
+					<Button
+						type="button"
+						size="xs"
+						variant="ghost"
+						className="h-5 px-1 text-[11px] text-muted-foreground"
+						aria-label={`Copy header name ${shownHeaderName}`}
+						onClick={() => void copy(shownHeaderName)}
+					>
+						{copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+					</Button>
+				</span>
+			)}
+			{updatedDate && (
+				<span className="text-[11px] text-muted-foreground tabular-nums">
+					Updated {updatedDate}
 				</span>
 			)}
 		</div>
@@ -239,7 +163,7 @@ export function McpHeaderSecretControlView({
 			{failed ? (
 				<LoadError title="Could not load static HTTP header secret" query={failed} />
 			) : loading ? (
-				<p className="text-sm text-muted-foreground">Loading static HTTP header secret…</p>
+				<p className="text-muted-foreground text-sm">Loading static HTTP header secret…</p>
 			) : (
 				<McpHeaderSecretFields
 					id={id}
