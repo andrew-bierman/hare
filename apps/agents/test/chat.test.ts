@@ -1,12 +1,7 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { connectInstanceName } from '@hare/data/connect'
-import {
-	BROWSER_ENGINES,
-	type HareSettingsResponse,
-	type McpServerStatus,
-	parseDefinition,
-} from '@hare/definition'
+import { BROWSER_ENGINES, type HareSettingsResponse, type McpServerStatus } from '@hare/definition'
 import {
 	base64UrlDecode,
 	decryptPushPayload,
