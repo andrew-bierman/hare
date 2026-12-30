@@ -83,7 +83,7 @@ function McpHeaderSecretHeader({
 						size="xs"
 						variant="ghost"
 						className="h-5 px-1 text-[11px] text-muted-foreground"
-						aria-label={`Copy header name ${shownHeaderName}`}
+						aria-label={`Copy ${shownHeaderName}`}
 						onClick={() => void copy(shownHeaderName)}
 					>
 						{copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}

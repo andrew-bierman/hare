@@ -80,7 +80,7 @@ export function McpHeaderSecretFields({
 				<div
 					className="flex flex-wrap items-center gap-1.5"
 					role="group"
-					aria-label="Common HTTP header names"
+					aria-label="Common HTTP header presets"
 				>
 					{MCP_HEADER_NAME_PRESETS.map((preset) => {
 						const selected = activePreset === preset.name.toLowerCase()

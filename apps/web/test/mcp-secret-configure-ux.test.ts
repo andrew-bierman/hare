@@ -47,7 +47,14 @@ describe('McpHeaderSecretControlView UX markup', () => {
 		expect(html).toContain('aria-label="Show secret"')
 		expect(html).toContain('type="password"')
 		expect(html).toContain('data-mcp-header-auth-hint')
-		expect(html).toContain('Copy header name Authorization')
+		expect(html).toContain('aria-label="Copy Authorization"')
 		expect(html).toContain('Updated 2026-12-23')
+		// Keep aria-labels disjoint from the input labels ("Header name" / "Header secret") so
+		// getByLabel('Header name') and getByLabel('Header secret') stay unambiguous.
+		const ariaLabels = [...html.matchAll(/aria-label="([^"]+)"/g)].map((m) =>
+			(m[1] ?? '').toLowerCase(),
+		)
+		expect(ariaLabels.some((label) => label.includes('header name'))).toBe(false)
+		expect(ariaLabels.some((label) => label.includes('header secret'))).toBe(false)
 	})
 })
