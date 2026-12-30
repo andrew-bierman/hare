@@ -44,5 +44,9 @@ bunx wrangler secret put APPLE_PRIVATE_KEY < /path/to/AuthKey_<KEY_ID>.p8
 `vars` in `apps/web/wrangler.jsonc` (with `.dev.vars` overrides for local dev). Use either
 `APPLE_CLIENT_SECRET` or `APPLE_TEAM_ID` + `APPLE_KEY_ID` + `APPLE_PRIVATE_KEY`.
 
-**Optional provider.** When the Apple variables are unset, `hare-web` registers no Apple provider and
-sign-in stays GitHub-only. Apple sign-in is not required for a deployment unless you want it enabled.
+**Native only.** With just `APPLE_APP_BUNDLE_IDENTIFIER` set (the default in `wrangler.jsonc`), the
+native app can sign in with Apple, because its identity token needs no client secret. The web sign-in
+page offers Apple only when the client ID and secret are set too. Apple asks apps that offer Sign in
+with Apple to revoke the user's tokens on account deletion, which needs the `.p8` key.
+
+**Optional provider.** Remove `APPLE_APP_BUNDLE_IDENTIFIER` as well to keep sign-in GitHub-only.

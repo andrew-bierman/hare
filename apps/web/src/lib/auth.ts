@@ -237,11 +237,13 @@ export function createAuth(env: AuthEnv) {
 	const appleKeyId = env.APPLE_KEY_ID?.trim()
 	const applePrivateKey = env.APPLE_PRIVATE_KEY?.trim()
 	const appleBundleId = env.APPLE_APP_BUNDLE_IDENTIFIER?.trim()
-	if (appleClientId) {
+	// The native app signs in with an ID token issued to its bundle id, which needs no client secret.
+	// Web OAuth needs the Services ID and a secret as well.
+	if (appleClientId || appleBundleId) {
 		// Prefer an explicit secret; otherwise derive the ES256 client-secret JWT from the .p8 key.
 		const appleClientSecret =
 			appleStaticSecret ||
-			(appleTeamId && appleKeyId && applePrivateKey
+			(appleClientId && appleTeamId && appleKeyId && applePrivateKey
 				? createAppleClientSecret({
 						clientId: appleClientId,
 						teamId: appleTeamId,
@@ -249,13 +251,17 @@ export function createAuth(env: AuthEnv) {
 						privateKey: applePrivateKey,
 					})
 				: undefined)
-		if (appleClientSecret) {
-			const appleAudiences = [appleClientId, appleBundleId].filter(
+		const appleWeb =
+			appleClientId && appleClientSecret
+				? { clientId: appleClientId, clientSecret: appleClientSecret }
+				: undefined
+		const appleClient = appleWeb ?? (appleBundleId ? { clientId: appleBundleId } : undefined)
+		if (appleClient) {
+			const appleAudiences = [appleClient.clientId, appleBundleId].filter(
 				(value, index, all): value is string => Boolean(value) && all.indexOf(value) === index,
 			)
 			const appleProviderOptions = {
-				clientId: appleClientId,
-				clientSecret: appleClientSecret,
+				...appleClient,
 				...(appleBundleId ? { appBundleIdentifier: appleBundleId } : {}),
 				// Better Auth defaults idToken.audience to appBundleIdentifier alone when set; include
 				// clientId too so both native bundle-id tokens and web Services-ID tokens verify.

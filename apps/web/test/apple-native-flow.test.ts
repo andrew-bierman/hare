@@ -189,6 +189,33 @@ describe('native Sign in with Apple contract (hare-apple app payload)', () => {
 		expect(meRes.status).toBe(200)
 	}, 120_000)
 
+	it('signs in without a Services ID or client secret, on the bundle identifier alone', async () => {
+		const testAuth = createAuth(
+			appleTestEnv({
+				APPLE_CLIENT_ID: undefined,
+				APPLE_CLIENT_SECRET: undefined,
+				HARE_LAUNCHED: 'true',
+			}),
+		)
+		const rawNonce = 'c'.repeat(64)
+		const { token, jwk } = await makeAppleIdToken({
+			sub: `001234.native.apple.only.${crypto.randomUUID()}`,
+			email: `native-apple-only-${crypto.randomUUID()}@privaterelay.appleid.com`,
+			auditor: 'com.example.hare',
+			hashedNonce: await sha256Hex(rawNonce),
+		})
+		const res = await withAppleJwks(jwk, () =>
+			testAuth.handler(
+				new Request(`${BASE}/api/auth/sign-in/social`, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ provider: 'apple', idToken: { token, nonce: rawNonce } }),
+				}),
+			),
+		)
+		expect(res.status).toBe(200)
+	}, 120_000)
+
 	it('refuses a raw nonce when the token carries a different Apple nonce', async () => {
 		const testAuth = createAuth(appleTestEnv({ HARE_LAUNCHED: 'true' }))
 		const rawNonce = 'b'.repeat(64)

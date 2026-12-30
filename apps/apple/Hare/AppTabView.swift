@@ -18,6 +18,7 @@ struct AppTabView: View {
 	/// selection survives the upgrade and each layout keeps its old default (Home vs. Agents).
 	@SceneStorage("tab") private var compactTab: AppSection = .home
 	@SceneStorage("section") private var regularSection: AppSection = .home
+	@State private var agentsPath = NavigationPath()
 
 	private var tabSelection: Binding<AppSection> {
 		#if os(iOS)
@@ -51,7 +52,7 @@ struct AppTabView: View {
 				}
 			}
 			Tab(AppSection.agents.title, systemImage: AppSection.agents.systemImage, value: .agents) {
-				NavigationStack {
+				NavigationStack(path: $agentsPath) {
 					AgentsList(selection: nil)
 						.agentDestination()
 				}
@@ -80,6 +81,16 @@ struct AppTabView: View {
 			.tabViewSidebarHeader {
 				Text("Hare").font(.headline)
 			}
+			#if DEBUG
+				// Screenshots: `-HareSelectAgent <id>` pushes that agent's chat on the Agents tab.
+				.onChange(of: model.selectedAgentID, initial: true) { _, agentID in
+					guard agentsPath.isEmpty, let agentID,
+						agentID == UserDefaults.standard.string(forKey: "HareSelectAgent")
+					else { return }
+					select(.agents)
+					agentsPath.append(agentID)
+				}
+			#endif
 			.onChange(of: model.selectedAgentID) { _, agentID in
 				// An agent selected from outside the lists needs a tab that shows its chat.
 				if agentID != nil, !currentTab.listsAgents, sizeClass != .compact {
@@ -145,6 +156,20 @@ private struct AccountTab: View {
 		/// start with the adaptable sidebar visible rather than a floating top tab bar.
 		@ViewBuilder
 		func sidebarFirstTabBarPlacement() -> some View {
+			#if DEBUG
+				// Screenshots of one chat keep the top tab bar, so the sidebar does not cover it in portrait.
+				if UserDefaults.standard.string(forKey: "HareSelectAgent") != nil {
+					self.defaultAdaptableTabBarPlacement(.tabBar)
+				} else {
+					sidebarPlacement()
+				}
+			#else
+				sidebarPlacement()
+			#endif
+		}
+
+		@ViewBuilder
+		private func sidebarPlacement() -> some View {
 			#if compiler(>=6.4)
 				if #available(iOS 27.0, *) {
 					self

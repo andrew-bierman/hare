@@ -592,7 +592,16 @@ describe('apple social provider', () => {
 		expect((payload.exp ?? 0) - now).toBeLessThanOrEqual(6 * 30 * 24 * 60 * 60)
 	})
 
-	it('omits apple when APPLE_CLIENT_ID is missing even if the other vars are set', async () => {
+	it('adds a native-only apple provider from the bundle identifier alone', async () => {
+		const { ids, apple } = await authProviders({
+			APPLE_APP_BUNDLE_IDENTIFIER: 'com.example.hare',
+		})
+		expect(ids).toContain('apple')
+		expect(apple?.options.clientId).toBe('com.example.hare')
+		expect(apple?.options.clientSecret).toBeUndefined()
+	})
+
+	it('omits apple when APPLE_CLIENT_ID and the bundle identifier are both missing', async () => {
 		const keys = await appleClientSecretKeyPair()
 		for (const overrides of [
 			{ APPLE_CLIENT_SECRET: 'test-apple-client-secret' },
@@ -601,7 +610,6 @@ describe('apple social provider', () => {
 				APPLE_KEY_ID: 'KEY1234567',
 				APPLE_PRIVATE_KEY: keys.privateKeyPem,
 			},
-			{ APPLE_APP_BUNDLE_IDENTIFIER: 'com.example.hare' },
 		]) {
 			const { ids, optionKeys } = await authProviders(overrides)
 			expect(ids).not.toContain('apple')
