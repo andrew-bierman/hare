@@ -189,28 +189,50 @@ struct RetryAction {
 }
 
 struct ChatThinkingRow: View, Equatable {
-	let agentID: Agent.ID
-	let isWorking: Bool
+	let color: PersonaColor
+	let state: PersonaState
 
 	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-		lhs.agentID == rhs.agentID && lhs.isWorking == rhs.isWorking
+		lhs.color == rhs.color && lhs.state == rhs.state
+	}
+
+	private var line: String {
+		switch state {
+		case .tool: "Working…"
+		case .speaking: "Replying…"
+		default: "Thinking…"
+		}
 	}
 
 	var body: some View {
-		HStack {
-			HStack(spacing: HareSpacing.sm) {
-				AgentPersonaView(agentID: agentID, state: isWorking ? .tool : .thinking, size: 28)
-					.accessibilityHidden(true)
-				HareShimmer(isWorking ? "Working…" : "Thinking…")
-					.font(HareTypography.callout)
-			}
-			.padding(.horizontal, HareSpacing.md)
-			.padding(.vertical, HareSpacing.sm)
-			.hareGlassSurface(style: .regular, cornerRadius: HareRadius.lg)
-			.accessibilityElement(children: .combine)
-			.accessibilityLabel(isWorking ? "Working" : "Thinking")
-			Spacer(minLength: 40)
+		HStack(spacing: HareSpacing.sm) {
+			ActivityOrb(color: color, state: state)
+			Text(line)
+				.font(HareTypography.callout)
+				.foregroundStyle(.secondary)
+			Spacer(minLength: 0)
 		}
+		.accessibilityElement(children: .combine)
+		.accessibilityIdentifier("chatActivity")
+	}
+}
+
+/// Why the reply under it failed, with Retry when it is the newest message.
+struct ReplyFailureView: View {
+	let message: String
+	let retry: RetryAction?
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: HareSpacing.sm) {
+			HareInlineErrorView(message)
+			if let retry {
+				Button("Retry", systemImage: "arrow.clockwise", action: retry.run)
+					.buttonStyle(.borderless)
+					.disabled(!retry.isEnabled)
+			}
+		}
+		.font(HareTypography.callout)
+		.frame(maxWidth: .infinity, alignment: .leading)
 	}
 }
 
@@ -248,16 +270,7 @@ struct MessageRow: View, Equatable {
 		VStack(alignment: .leading, spacing: HareSpacing.sm) {
 			bubble
 			if let failure {
-				VStack(alignment: .leading, spacing: HareSpacing.sm) {
-					HareInlineErrorView(failure)
-					if let retry {
-						Button("Retry", systemImage: "arrow.clockwise", action: retry.run)
-							.buttonStyle(.borderless)
-							.disabled(!retry.isEnabled)
-					}
-				}
-				.font(HareTypography.callout)
-				.frame(maxWidth: .infinity, alignment: .leading)
+				ReplyFailureView(message: failure, retry: retry)
 			}
 		}
 	}

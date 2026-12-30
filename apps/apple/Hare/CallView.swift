@@ -210,11 +210,14 @@ struct CallSheet: View {
 
 	@ViewBuilder
 	private var statusRows: some View {
-		HStack(spacing: HareSpacing.sm) {
-			AgentPersonaView(agentID: app.activeCall?.agent.id ?? agentName, state: personaState, size: 36, label: agentName)
+		VStack(spacing: HareSpacing.sm) {
+			AgentPersonaView(
+				agentID: app.activeCall?.agent.id ?? agentName, state: personaState, size: 140, animated: true,
+				label: agentName)
 			Text(statusText)
 				.font(HareTypography.headline)
 		}
+		.frame(maxWidth: .infinity)
 		.accessibilityElement(children: .combine)
 
 		if let error = voice.errorText {

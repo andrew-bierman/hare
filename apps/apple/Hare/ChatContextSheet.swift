@@ -34,7 +34,9 @@ struct ChatContextSheet: View {
 								breakdown: ContextUsageEstimator.estimateBreakdown(
 									inTranscript: session.shown,
 									capacity: capacity
-								)
+								),
+								modelLabel: session.modelLabel,
+								compactAfterTokens: session.compactAfterTokens
 							)
 							.equatable()
 						}
@@ -86,7 +88,7 @@ struct ChatContextSheet: View {
 					}
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button("Done") { dismiss() }
+					Button("Done", systemImage: "xmark") { dismiss() }
 						.accessibilityHint("Closes the context sheet.")
 				}
 			}
@@ -99,9 +101,12 @@ struct ChatContextSheet: View {
 
 private struct ChatContextWindowBar: View, Equatable {
 	let breakdown: ContextUsageBreakdown
+	let modelLabel: String?
+	let compactAfterTokens: Int?
 
 	nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-		lhs.breakdown == rhs.breakdown
+		lhs.breakdown == rhs.breakdown && lhs.modelLabel == rhs.modelLabel
+			&& lhs.compactAfterTokens == rhs.compactAfterTokens
 	}
 
 	var body: some View {
@@ -112,6 +117,16 @@ private struct ChatContextWindowBar: View, Equatable {
 				Text("Tap meter for category breakdown")
 					.font(HareTypography.caption2)
 					.foregroundStyle(.secondary)
+				if let modelLabel {
+					Text("Model: \(modelLabel)")
+						.font(HareTypography.caption2)
+						.foregroundStyle(.secondary)
+				}
+				if let compactAfterTokens {
+					Text("Auto-compact at \(compactAfterTokens.formatted(.number.notation(.compactName))) tokens")
+						.font(HareTypography.caption2)
+						.foregroundStyle(.secondary)
+				}
 			}
 			Spacer(minLength: HareSpacing.sm)
 			HareAIContextMeter(

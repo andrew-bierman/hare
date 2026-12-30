@@ -12,6 +12,8 @@ public final class AppModel {
 	/// The signed-in user, for the Account screen; nil until loaded.
 	public internal(set) var user: Me.User?
 	public internal(set) var agents: [Agent] = []
+	/// `persona.color` by agent, for the agents whose definition has been read; see `personaColor(for:)`.
+	public internal(set) var personaColors: [Agent.ID: PersonaColor] = [:]
 	public var selectedOrgID: Org.ID? {
 		didSet {
 			// The old org's agents must not show under the new one while its own load.
@@ -499,6 +501,7 @@ public final class AppModel {
 		orgs = []
 		user = nil
 		agents = []
+		personaColors = [:]
 		settledAgents = nil
 		loadedActivity = nil
 		failedActivity = nil

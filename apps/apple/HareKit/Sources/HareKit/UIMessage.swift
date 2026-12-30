@@ -89,9 +89,8 @@ public struct UIMessage: Identifiable, Hashable, Sendable, Codable {
 		return TaskResult(name: name, status: status)
 	}
 
-	/// Whether this message counts as a member-typed message for scroll and retry logic: a task
-	/// result is stored with role `user` but was not typed, so it must not pull the thread to the bottom
-	/// or be treated as the last question.
+	/// Whether the member typed this message, for scrolling: a task result is stored with role `user`
+	/// but was not typed, so it must not pull the thread to the bottom.
 	public var countsAsUserMessage: Bool {
 		role == .user && taskResult == nil
 	}

@@ -119,7 +119,7 @@ public struct SubAgentRuns: Sendable {
 		return ids.compactMap { runs[$0] }
 	}
 
-	/// Runs still working, in the order they started: the ones the task tray shows.
+	/// Runs still working, in the order they started: the ones the thread shows with Stop.
 	public var runningRuns: [SubAgentRun] {
 		startOrder.compactMap { runs[$0] }.filter { $0.status == .running }
 	}

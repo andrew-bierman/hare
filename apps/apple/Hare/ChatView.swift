@@ -68,7 +68,7 @@ struct ChatView: View {
 				ChatThread(
 					session: session, agent: agent, aiConsentAcknowledged: aiConsentAcknowledged,
 					onReviewConsent: { showsAIConsent = true },
-					onShowSettings: { showsSettings = true }
+					onShowSettings: { showsSettings.toggle() }
 				)
 				.id(agent.id)
 			} else if noOrganization {
@@ -77,7 +77,7 @@ struct ChatView: View {
 					description: Text("Select an organization to open this agent.")
 				)
 			} else {
-				ChatLoadingMascot(agentID: agent.id, state: .asleep, line: "Connecting…")
+				ChatLoadingMascot(agentID: agent.id, line: "Connecting…")
 			}
 		}
 		.navigationTitle(agent.name)
@@ -92,6 +92,7 @@ struct ChatView: View {
 				noOrganization = false
 				self.session = session
 				offerAIConsentIfNeeded()
+				Task { await model.loadPersona(for: agent.id, refresh: true) }
 				await session.run()
 			} else {
 				noOrganization = true
@@ -152,8 +153,6 @@ private struct ChatThread: View {
 	@State private var showsContext = false
 	@State private var showsElicitations = false
 	@State private var showsExport = false
-	/// Debug screenshots: `-HareShowAppearance YES` opens the mascot picker.
-	@State private var showsAppearance = UserDefaults.standard.bool(forKey: "HareShowAppearance")
 	@State private var speechReader = SpeechReader()
 	@State private var replyCompletedTrigger = 0
 	/// Whether the thread keeps up with the reply: on at the bottom, off once the member scrolls up.
@@ -190,6 +189,8 @@ private struct ChatThread: View {
 		return .idle
 	}
 
+	private var personaColor: PersonaColor { model.personaColor(for: agent.id) }
+
 	private var hasRunningTool: Bool {
 		guard let message = session.shown.last, message.role == .assistant else { return false }
 		return message.uiParts.contains { part in
@@ -217,6 +218,10 @@ private struct ChatThread: View {
 		return Int((Double(used) / Double(window) * 100).rounded())
 	}
 
+	private var retryAction: RetryAction {
+		RetryAction(isEnabled: session.canRetry && aiConsentAcknowledged) { Task { await session.retry() } }
+	}
+
 	private func scrollToBottomWithoutAnimation(_ action: () -> Void) {
 		var transaction = Transaction()
 		transaction.disablesAnimations = true
@@ -230,7 +235,7 @@ private struct ChatThread: View {
 		// Concrete opaque container so `.safeAreaInset` (Composer), `.toolbar`, and `.sheet` stay
 		// attached to a stable host view and never flash the underlying window when `shown` updates.
 		ZStack {
-			if shown.isEmpty {
+			if shown.isEmpty, session.runningSubAgentRuns.isEmpty {
 				Color.clear
 					.frame(maxWidth: .infinity, maxHeight: .infinity)
 					.overlay {
@@ -249,29 +254,31 @@ private struct ChatThread: View {
 								description: Text("\(error)\nType a message below to try again.")
 							)
 						} else if session.status == .connected, session.hasThread, !session.isBusy {
-							VStack(spacing: HareSpacing.md) {
-								AgentPersonaView(agentID: agent.id, state: .idle, size: 96)
-									.accessibilityHidden(true)
-								Text("Say hi to \(agentName)")
-									.font(HareTypography.title3.weight(.semibold))
-								Text("Type a message below or pick a starter.")
-									.font(HareTypography.callout)
-									.foregroundStyle(.secondary)
-								HareAISuggestionsBar(
-									suggestions: hareDefaultPromptSuggestions(agentName: agentName),
-									layout: .wrapping
-								) { suggestion in
-									session.draft = suggestion.prompt
-									if aiConsentAcknowledged, session.canSendDraft {
-										Task { await session.send() }
+							// Scrolls when large text or a short window leaves no room.
+							ScrollView {
+								ContentUnavailableView {
+									Label {
+										Text("Say hi to \(agentName)")
+									} icon: {
+										AgentPersonaView(agentID: agent.id, size: 128, animated: true)
 									}
+								} description: {
+									Text("Type a message below or pick a starter.")
+								} actions: {
+									HareAISuggestionsBar(
+										suggestions: hareDefaultPromptSuggestions(agentName: agentName),
+										layout: .wrapping
+									) { suggestion in
+										session.draft = suggestion.prompt
+										if aiConsentAcknowledged, session.canSendDraft {
+											Task { await session.send() }
+										}
+									}
+									.equatable()
+									.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 								}
-								.equatable()
-								.frame(maxWidth: ChatLayoutMetrics.readableWidth)
 							}
-							.padding(.horizontal, HareSpacing.lg)
-							.frame(maxWidth: .infinity, maxHeight: .infinity)
-
+							.defaultScrollAnchor(.center, for: .alignment)
 						} else if session.status != .connected, let error = session.connectionError {
 							ContentUnavailableView(
 								"Can't Reach the Agent", systemImage: "wifi.exclamationmark",
@@ -279,7 +286,7 @@ private struct ChatThread: View {
 							)
 						} else if !session.isBusy {
 							ChatLoadingMascot(
-								agentID: agent.id, state: .thinking,
+								agentID: agent.id,
 								line: session.status == .connected ? "Loading Conversation…" : "Connecting…")
 						}
 					}
@@ -325,9 +332,17 @@ private struct ChatThread: View {
 							ForEach(shown) { message in
 								if let task = message.taskResult {
 									// A task result is a left-aligned card, never a user bubble.
-									TaskResultCard(task: task, text: message.text)
-										.equatable()
-										.id(message.id)
+									VStack(alignment: .leading, spacing: HareSpacing.sm) {
+										TaskResultCard(task: task, text: message.text)
+											.equatable()
+										// The reply to a task result can fail before anything is stored.
+										if message.id == failedID, let error = session.errorText {
+											ReplyFailureView(
+												message: error,
+												retry: message.id == latestID ? retryAction : nil)
+										}
+									}
+									.id(message.id)
 								} else {
 									MessageRow(
 										message: message,
@@ -335,9 +350,7 @@ private struct ChatThread: View {
 										queued: session.queuedIDs.contains(message.id),
 										streaming: session.streaming?.id == message.id,
 										failure: message.id == failedID ? session.errorText : nil,
-										retry: message.id == latestID
-											? RetryAction(isEnabled: session.canRetry && aiConsentAcknowledged) { Task { await session.retry() } }
-											: nil,
+										retry: message.id == latestID ? retryAction : nil,
 										speechReader: speechReader,
 										onCancel: { Task { try? await session.cancelQueued(message.id) } },
 										onSteer: { Task { await session.steerQueued(message.id) } },
@@ -348,8 +361,14 @@ private struct ChatThread: View {
 								}
 							}
 
-							if session.isBusy, session.streaming == nil {
-								ChatThinkingRow(agentID: agent.id, isWorking: shown.last?.role == .assistant)
+							ChatRunningTasks(session: session, color: personaColor)
+
+							// An approval card asks for itself, so it needs no activity line.
+							if session.isBusy, !hasPendingApproval {
+								ChatThinkingRow(
+									color: personaColor,
+									state: session.streaming != nil
+										? .speaking : shown.last?.role == .assistant ? .tool : .thinking)
 							}
 
 							if let notice = session.notice {
@@ -461,15 +480,6 @@ private struct ChatThread: View {
 							}
 						}
 					}
-					// The task tray grows the bottom inset after this change, so scroll once it has laid out.
-					.task(id: session.runningSubAgentRuns.map(\.id)) {
-						guard !session.runningSubAgentRuns.isEmpty, scrollPolicy.following else { return }
-						try? await Task.sleep(for: .milliseconds(300))
-						guard !Task.isCancelled, !scrollPolicy.isUserScrolling else { return }
-						scrollToBottomWithoutAnimation {
-							proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
-						}
-					}
 					.overlay(alignment: .bottomTrailing) {
 						Group {
 							if !scrollPolicy.isNearBottom {
@@ -504,10 +514,6 @@ private struct ChatThread: View {
 					ReadAloudBar { speechReader.stop() }
 						.padding(.horizontal)
 				}
-				if !session.runningSubAgentRuns.isEmpty {
-					ChatTaskTray(session: session)
-						.padding(.horizontal)
-				}
 				ChatComposer(session: session, aiConsentAcknowledged: aiConsentAcknowledged)
 					.environment(\.skillAutocompleteAgentID, agent.id)
 			}
@@ -535,9 +541,6 @@ private struct ChatThread: View {
 		.sheet(isPresented: $showsElicitations) {
 			ElicitationSheetView(session: session)
 		}
-		.sheet(isPresented: $showsAppearance) {
-			PersonaCustomiseView(agentID: agent.id, agentName: agentName)
-		}
 		.sheet(isPresented: $showsExport) {
 			HareAIConversationExportSheet(
 				messages: shown,
@@ -554,11 +557,21 @@ private struct ChatThread: View {
 			ToolbarItem(placement: .principal) {
 				HStack(spacing: HareSpacing.sm) {
 					AgentPersonaView(agentID: agent.id, state: personaState, size: 24)
-						.accessibilityHidden(true)
 					Text(agentName)
 						.font(HareTypography.headline)
 						.lineLimit(1)
 				}
+			}
+			if session.status != .connected {
+				ToolbarItem {
+					if session.status == .reconnecting {
+						Label("Reconnecting", systemImage: "wifi.exclamationmark")
+							.help("Reconnecting. You can keep typing.")
+					} else {
+						Label("Connecting", systemImage: "wifi")
+					}
+				}
+				.duoVisibilityPriority(.high)
 			}
 			// Only agents with voice on (definition and org) take calls, and only after consent.
 			if session.voiceEnabled {
@@ -573,7 +586,6 @@ private struct ChatThread: View {
 					Button("Settings", systemImage: "gearshape") { onShowSettings() }
 						.keyboardShortcut("i", modifiers: [.command, .option])
 						.help("Agent Settings")
-					Button("Appearance", systemImage: "face.smiling") { showsAppearance = true }
 					Divider()
 					Button(
 						contextUsagePercent.map { "Context \($0)% Full" } ?? "Context",
