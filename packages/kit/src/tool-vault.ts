@@ -97,8 +97,10 @@ function alignSliceStart(value: string, start: number): number {
 function countLines(text: string): number {
 	if (text.length === 0) return 0
 	let lines = 1
-	for (let i = 0; i < text.length; i++) {
-		if (text.charCodeAt(i) === 10) lines += 1
+	let pos = text.indexOf('\n')
+	while (pos !== -1) {
+		lines += 1
+		pos = text.indexOf('\n', pos + 1)
 	}
 	return lines
 }
@@ -124,26 +126,22 @@ function safeJsonStringify(value: unknown, space?: number): string | undefined {
 	)
 }
 
-/** Safe JSON serialization producing both compact (size check) and pretty-printed (line readable) forms. */
-function serializeToolOutput(value: unknown): {
+/** Safe compact serialization for size checks without pretty-printing unless the result actually spills. */
+function serializeToolOutputCompact(value: unknown): {
 	contentType: ToolOutputContentType
 	compact: string
-	stored: string
 } {
 	if (typeof value === 'string') {
-		return { contentType: 'text', compact: value, stored: value }
+		return { contentType: 'text', compact: value }
 	}
 	try {
 		const compact = safeJsonStringify(value)
 		if (compact === undefined) {
-			const fallback = String(value)
-			return { contentType: 'text', compact: fallback, stored: fallback }
+			return { contentType: 'text', compact: String(value) }
 		}
-		const stored = safeJsonStringify(value, 2) ?? compact
-		return { contentType: 'json', compact, stored }
+		return { contentType: 'json', compact }
 	} catch {
-		const fallback = String(value)
-		return { contentType: 'text', compact: fallback, stored: fallback }
+		return { contentType: 'text', compact: String(value) }
 	}
 }
 
@@ -354,30 +352,50 @@ export function persistAndCapToolResult(options: {
 	}
 	if (typeof redacted === 'number') return { output: redacted, persisted: null }
 
-	const serialized = serializeToolOutput(redacted)
-	const cappedDirect = capToolResult(redacted, maxChars)
-	const cappedCompact = serializeToolOutput(cappedDirect).compact
-	const spilled = serialized.compact.length > maxChars || cappedCompact !== serialized.compact
+	if (typeof redacted === 'string') {
+		if (redacted.length <= maxChars) {
+			return { output: redacted, persisted: null }
+		}
+		const saved = vault.save({
+			toolCallId,
+			toolName,
+			turnId,
+			contentType: 'text',
+			body: redacted,
+			now,
+		})
+		return {
+			output: formatSpilledStringPreview({ value: redacted, maxChars, saved }),
+			persisted: saved,
+		}
+	}
+
+	const serialized = serializeToolOutputCompact(redacted)
+	let spilled = serialized.compact.length > maxChars
+	if (!spilled) {
+		const cappedDirect = capToolResult(redacted, maxChars)
+		if (cappedDirect !== redacted) {
+			spilled = serializeToolOutputCompact(cappedDirect).compact !== serialized.compact
+		}
+	}
 
 	if (!spilled) {
 		return { output: redacted, persisted: null }
 	}
+
+	const storedBody =
+		serialized.contentType === 'json'
+			? (safeJsonStringify(redacted, 2) ?? serialized.compact)
+			: serialized.compact
 
 	const saved = vault.save({
 		toolCallId,
 		toolName,
 		turnId,
 		contentType: serialized.contentType,
-		body: serialized.stored,
+		body: storedBody,
 		now,
 	})
-
-	if (typeof redacted === 'string') {
-		return {
-			output: formatSpilledStringPreview({ value: redacted, maxChars, saved }),
-			persisted: saved,
-		}
-	}
 
 	const meta = makeHandleMeta(saved)
 	const metaSize = JSON.stringify({ _toolOutput: meta }).length + 16
@@ -470,33 +488,45 @@ export function readToolOutputSlice(options: ReadToolOutputSliceOptions): ToolOu
 	const query = options.query?.trim()
 	if (query) {
 		const needle = query.toLowerCase()
-		const lines = record.body.length === 0 ? [] : record.body.split('\n')
+		const body = record.body
 		const matched: string[] = []
 		let usedChars = 0
 		let matchCount = 0
 		let hasMore = false
 		let nextStartLine: number | undefined
 		const fromLine = Math.max(1, Math.trunc(options.startLine ?? 1) || 1)
-		for (let i = fromLine - 1; i < lines.length; i++) {
-			const line = lines[i] ?? ''
-			if (!line.toLowerCase().includes(needle)) continue
-			matchCount += 1
-			const formatted = `${i + 1}: ${line}`
-			const addition = matched.length === 0 ? formatted.length : formatted.length + 1
-			if (usedChars + addition > limit) {
-				// A first match longer than the whole page is shown cut, so the next page must start after it;
-				// pointing back at the same line would hand the caller this page again, forever.
-				const cutFirstMatch = matched.length === 0
-				if (cutFirstMatch) {
-					matched.push(sliceWellFormed(formatted, limit))
+		if (body.length > 0) {
+			let pos = 0
+			let lineNum = 0
+			for (;;) {
+				lineNum += 1
+				const nl = body.indexOf('\n', pos)
+				const hasNextLine = nl !== -1
+				if (lineNum >= fromLine) {
+					const line = body.slice(pos, hasNextLine ? nl : body.length)
+					if (line.toLowerCase().includes(needle)) {
+						matchCount += 1
+						const formatted = `${lineNum}: ${line}`
+						const addition = matched.length === 0 ? formatted.length : formatted.length + 1
+						if (usedChars + addition > limit) {
+							// A first match longer than the whole page is shown cut, so the next page must start after it;
+							// pointing back at the same line would hand the caller this page again, forever.
+							const cutFirstMatch = matched.length === 0
+							if (cutFirstMatch) {
+								matched.push(sliceWellFormed(formatted, limit))
+							}
+							const nextLine = cutFirstMatch ? lineNum + 1 : lineNum
+							hasMore = !cutFirstMatch || hasNextLine
+							if (hasMore) nextStartLine = nextLine
+							break
+						}
+						matched.push(formatted)
+						usedChars += addition
+					}
 				}
-				const nextLine = cutFirstMatch ? i + 2 : i + 1
-				hasMore = nextLine <= lines.length
-				if (hasMore) nextStartLine = nextLine
-				break
+				if (!hasNextLine) break
+				pos = nl + 1
 			}
-			matched.push(formatted)
-			usedChars += addition
 		}
 		return {
 			...base,
@@ -509,8 +539,8 @@ export function readToolOutputSlice(options: ReadToolOutputSliceOptions): ToolOu
 	}
 
 	if (options.startLine !== undefined || options.endLine !== undefined) {
-		const lines = record.body.length === 0 ? [] : record.body.split('\n')
-		const total = lines.length
+		const body = record.body
+		const total = countLines(body)
 		const start = Math.min(
 			Math.max(Math.trunc(options.startLine ?? 1) || 1, 1),
 			Math.max(1, total + 1),
@@ -523,20 +553,36 @@ export function readToolOutputSlice(options: ReadToolOutputSliceOptions): ToolOu
 		let usedChars = 0
 		let actualEnd = start - 1
 		let cutByCharLimit = false
-		for (let lineNum = start; lineNum <= requestedEnd; lineNum++) {
-			const line = lines[lineNum - 1] ?? ''
-			const addition = picked.length === 0 ? line.length : line.length + 1
-			if (usedChars + addition > limit) {
-				if (picked.length === 0) {
-					picked.push(sliceWellFormed(line, limit))
-					actualEnd = lineNum
+		if (start <= requestedEnd) {
+			let pos = 0
+			let currentLine = 1
+			while (currentLine < start) {
+				const nl = body.indexOf('\n', pos)
+				if (nl === -1) {
+					pos = body.length + 1
+					break
 				}
-				cutByCharLimit = true
-				break
+				pos = nl + 1
+				currentLine += 1
 			}
-			picked.push(line)
-			usedChars += addition
-			actualEnd = lineNum
+			for (let lineNum = start; lineNum <= requestedEnd && pos <= body.length; lineNum++) {
+				const nl = body.indexOf('\n', pos)
+				const line = body.slice(pos, nl === -1 ? body.length : nl)
+				const addition = picked.length === 0 ? line.length : line.length + 1
+				if (usedChars + addition > limit) {
+					if (picked.length === 0) {
+						picked.push(sliceWellFormed(line, limit))
+						actualEnd = lineNum
+					}
+					cutByCharLimit = true
+					break
+				}
+				picked.push(line)
+				usedChars += addition
+				actualEnd = lineNum
+				if (nl === -1) break
+				pos = nl + 1
+			}
 		}
 		const hasMore = cutByCharLimit || actualEnd < total
 		const nextStartLine = hasMore

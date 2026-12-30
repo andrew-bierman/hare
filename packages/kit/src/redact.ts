@@ -34,17 +34,8 @@ function redactPemBlocks(text: string): string {
 	return out + text.slice(cursor)
 }
 
-const PATTERNS: readonly RegExp[] = [
-	// OpenAI- and Anthropic-style API keys (sk-..., sk-ant-..., sk-proj-...).
-	/\bsk-[A-Za-z0-9_-]{16,}/g,
-	// Slack tokens.
-	/\bxox[abposr]-[A-Za-z0-9-]{10,}/g,
-	// GitHub tokens: classic, OAuth, app, refresh, and fine-grained.
-	/\bgh[pousr]_[A-Za-z0-9]{20,}/g,
-	/\bgithub_pat_[A-Za-z0-9_]{20,}/g,
-	// AWS access key ids.
-	/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
-]
+const TOKEN_PATTERNS =
+	/\b(?:sk-[A-Za-z0-9_-]{16,}|xox[abposr]-[A-Za-z0-9-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}\b)/g
 
 /** `Bearer <token>` keeps the scheme so the text still reads. */
 const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi
@@ -53,19 +44,24 @@ const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi
 const MIN_SECRET_LENGTH = 6
 
 export function redact(text: string, secrets: readonly (string | undefined)[] = []) {
+	if (!text) return text
 	let out = text
-	// Longest first: masking a value that is part of a longer one would leave the rest of the longer one readable.
-	const values = secrets
-		.map((secret) => secret?.trim() ?? '')
-		.filter((value) => value.length >= MIN_SECRET_LENGTH)
-		.sort((a, b) => b.length - a.length)
-	for (const value of values) {
-		// The value as written, and as it appears inside a JSON string.
-		for (const form of new Set([value, JSON.stringify(value).slice(1, -1)])) {
-			out = out.split(form).join(REDACTED)
+	if (secrets.length > 0) {
+		const values: string[] = []
+		for (const secret of secrets) {
+			const trimmed = secret?.trim()
+			if (trimmed && trimmed.length >= MIN_SECRET_LENGTH) values.push(trimmed)
+		}
+		// Longest first: masking a value that is part of a longer one would leave the rest of the longer one readable.
+		if (values.length > 1) values.sort((a, b) => b.length - a.length)
+		for (const value of values) {
+			// The value as written, and as it appears inside a JSON string.
+			if (out.includes(value)) out = out.replaceAll(value, REDACTED)
+			const jsonForm = JSON.stringify(value).slice(1, -1)
+			if (jsonForm !== value && out.includes(jsonForm)) out = out.replaceAll(jsonForm, REDACTED)
 		}
 	}
-	out = redactPemBlocks(out)
-	for (const pattern of PATTERNS) out = out.replace(pattern, REDACTED)
+	if (out.includes('-----BEGIN ')) out = redactPemBlocks(out)
+	out = out.replace(TOKEN_PATTERNS, REDACTED)
 	return out.replace(BEARER, `$1${REDACTED}`)
 }
