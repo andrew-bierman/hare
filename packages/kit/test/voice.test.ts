@@ -179,4 +179,13 @@ describe('speakable', () => {
 		expect(speakable('Title\n=====\nBody')).toBe('Title\nBody')
 		expect(speakable('1. First item\n2. Second item')).toBe('First item\nSecond item')
 	})
+
+	it('strips table pipes and line-edge commas/spaces in linear time without backtracking', () => {
+		expect(speakable(' , a , \n\t, b | | c , \n , d')).toBe('a\nb, , c\nd')
+		const manyTabs = '\t'.repeat(20_000)
+		expect(speakable(`| ${manyTabs}hello`)).toBe('hello')
+		expect(speakable(`a${manyTabs} | b`)).toBe('a, b')
+		expect(speakable(`a${manyTabs}b`)).toBe('a b')
+		expect(speakable(`${manyTabs}hello${manyTabs}`)).toBe('hello')
+	})
 })

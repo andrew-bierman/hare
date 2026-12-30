@@ -37,13 +37,62 @@ const FENCE_LINE_RE = /^[ \t]*(?:`{3,}|~{3,})[^`\n]*$/gm
 const URL_RE = /https?:\/\/\S*[^\s.,;:!?'")\]}]/g
 const ORPHAN_BOLD_RE = /(?<![\p{L}\p{N}*)\]])\*\*(?=[^\s*])|(?<=[^\s*])\*\*(?![\p{L}\p{N}*(])/gu
 const TABLE_RULE_RE = /^[ \t|:]*---[ \t|:-]*$/gm
-const TABLE_PIPE_RE = /[ \t]*\|[ \t]*/g
-const HAS_EDGE_COMMA_SPACE_RE = /^[, \t]|[, \t]$/m
-const EDGE_COMMA_SPACE_RE = /^[, \t]+|[, \t]+$/gm
 const MULTI_NEWLINE_RE = /\n{2,}/g
 const MULTI_HSPACE_OR_TAB_RE = / {2,}|\t/
 const HORIZONTAL_WS_RE = /[ \t]+/g
 const SPEAKABLE_CHAR_RE = /[\p{L}\p{N}]/u
+
+function isHorizontalSpace(code: number): boolean {
+	return code === 32 || code === 9
+}
+
+function isEdgeCommaSpace(code: number): boolean {
+	return code === 44 || code === 32 || code === 9
+}
+
+function isLineTerminator(code: number): boolean {
+	return code === 10 || code === 13 || code === 8232 || code === 8233
+}
+
+// Linear-time replacement for table pipes and surrounding spaces/tabs (avoids regex backtracking).
+function replaceTablePipes(text: string): string {
+	let idx = text.indexOf('|')
+	if (idx === -1) return text
+	let out = ''
+	let cursor = 0
+	while (idx !== -1) {
+		let start = idx
+		while (start > cursor && isHorizontalSpace(text.charCodeAt(start - 1))) start--
+		let end = idx + 1
+		while (end < text.length && isHorizontalSpace(text.charCodeAt(end))) end++
+		out += `${text.slice(cursor, start)}, `
+		cursor = end
+		idx = text.indexOf('|', cursor)
+	}
+	return out + text.slice(cursor)
+}
+
+// Linear-time replacement for leading/trailing commas, spaces, and tabs per line (avoids regex backtracking).
+function stripLineEdgeCommaSpace(text: string): string {
+	const len = text.length
+	let out = ''
+	let copied = 0
+	let lineStart = 0
+	while (lineStart < len) {
+		let lineEnd = lineStart
+		while (lineEnd < len && !isLineTerminator(text.charCodeAt(lineEnd))) lineEnd++
+		let start = lineStart
+		while (start < lineEnd && isEdgeCommaSpace(text.charCodeAt(start))) start++
+		let end = lineEnd
+		while (end > start && isEdgeCommaSpace(text.charCodeAt(end - 1))) end--
+		if (start !== lineStart || end !== lineEnd) {
+			out += text.slice(copied, lineStart) + text.slice(start, end)
+			copied = lineEnd
+		}
+		lineStart = lineEnd + 1
+	}
+	return copied === 0 ? text : out + text.slice(copied)
+}
 
 /**
  * Runs one turn through a streaming turn API and returns its reply text as it
@@ -169,8 +218,8 @@ export function speakable(text: string): string | null {
 	if (spoken.includes('http')) spoken = spoken.replace(URL_RE, 'link')
 	if (spoken.includes('**')) spoken = spoken.replace(ORPHAN_BOLD_RE, '')
 	if (spoken.includes('---')) spoken = spoken.replace(TABLE_RULE_RE, '')
-	if (spoken.includes('|')) spoken = spoken.replace(TABLE_PIPE_RE, ', ')
-	if (HAS_EDGE_COMMA_SPACE_RE.test(spoken)) spoken = spoken.replace(EDGE_COMMA_SPACE_RE, '')
+	if (spoken.includes('|')) spoken = replaceTablePipes(spoken)
+	spoken = stripLineEdgeCommaSpace(spoken)
 	if (spoken.includes('\n\n')) spoken = spoken.replace(MULTI_NEWLINE_RE, '\n')
 	if (MULTI_HSPACE_OR_TAB_RE.test(spoken)) spoken = spoken.replace(HORIZONTAL_WS_RE, ' ')
 	spoken = spoken.trim()
