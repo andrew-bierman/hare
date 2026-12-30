@@ -1,9 +1,9 @@
 import { AGENT_ADMIN_ROLES } from '@hare/core/schemas'
 import { formatMicroUsd } from '@hare/kit/browser'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ActivityIcon, ChevronRightIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import {
 	ActivityStats,
 	AgentList,
@@ -80,7 +80,7 @@ export function HomeDashboard({ orgId }: { orgId: string }) {
 	)
 }
 
-function DashboardMainSection({
+const DashboardMainSection = memo(function DashboardMainSection({
 	orgId,
 	agentsQueryResult,
 	agentItems,
@@ -113,14 +113,22 @@ function DashboardMainSection({
 			<AgentList agents={agentItems} />
 		</>
 	)
-}
+})
 
-function ActivityOverview({ orgId }: { orgId: string }) {
+const ActivityOverview = memo(function ActivityOverview({ orgId }: { orgId: string }) {
+	const queryClient = useQueryClient()
 	const [days, setDays] = useState<ActivityRange>(7)
 	const activity = useQuery({
 		...activityQuery(orgId, days),
 		placeholderData: keepPreviousData,
 	})
+	const prefetchRange = useCallback(
+		(range: ActivityRange) => {
+			if (range === days) return
+			void queryClient.prefetchQuery(activityQuery(orgId, range))
+		},
+		[days, orgId, queryClient],
+	)
 	const { data, error } = activity
 	const tokenChartData = useMemo(
 		() =>
@@ -172,7 +180,12 @@ function ActivityOverview({ orgId }: { orgId: string }) {
 					}}
 				>
 					{ACTIVITY_RANGES.map((range) => (
-						<ToggleGroupItem key={range} value={String(range)}>
+						<ToggleGroupItem
+							key={range}
+							value={String(range)}
+							onMouseEnter={() => prefetchRange(range)}
+							onFocus={() => prefetchRange(range)}
+						>
 							{range} days
 						</ToggleGroupItem>
 					))}
@@ -196,14 +209,17 @@ function ActivityOverview({ orgId }: { orgId: string }) {
 			</div>
 		</>
 	)
-}
+})
 
 /** One line of billing, left out when the org runs on its own keys and pays Hare nothing. */
-function SpendSummary({ orgId }: { orgId: string }) {
+const SpendSummary = memo(function SpendSummary({ orgId }: { orgId: string }) {
 	const { data: summary } = useQuery(usageSummaryQuery(orgId))
 	const { data: daily } = useQuery(dailySpendQuery(orgId))
+	const recentSpendMicroUsd = useMemo(
+		() => (daily ? daily.days.reduce((total, day) => total + day.spendMicroUsd, 0) : 0),
+		[daily],
+	)
 	if (!summary || !daily) return null
-	const recentSpendMicroUsd = daily.days.reduce((total, day) => total + day.spendMicroUsd, 0)
 	if (!isBilled({ ...summary, recentSpendMicroUsd })) return null
 	const cap = summary.dailyCapMicroUsd
 	return (
@@ -226,4 +242,4 @@ function SpendSummary({ orgId }: { orgId: string }) {
 			<ChevronRightIcon aria-hidden="true" className="size-4 shrink-0" />
 		</Link>
 	)
-}
+})

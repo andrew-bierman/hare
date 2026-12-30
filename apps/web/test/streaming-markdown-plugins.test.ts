@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+	detectMissingStreamdownPlugins,
 	detectNeededStreamdownPlugins,
 	ensureStreamdownPlugins,
 	getLoadedStreamdownPlugins,
@@ -87,5 +88,27 @@ describe('streamdown lazy plugin detection & store', () => {
 		} finally {
 			unsubscribe()
 		}
+	})
+
+	it('skips scanning already-loaded capabilities in detectMissingStreamdownPlugins', async () => {
+		const richMarkdown = '```mermaid\ngraph TD\n```\n$$x^2$$\n中文'
+		expect(detectMissingStreamdownPlugins(richMarkdown, {})).toEqual({
+			cjk: true,
+			code: true,
+			math: true,
+			mermaid: true,
+		})
+
+		await ensureStreamdownPlugins({ cjk: false, code: true, math: true, mermaid: false })
+		const partial = getLoadedStreamdownPlugins()
+		expect(detectMissingStreamdownPlugins(richMarkdown, partial)).toEqual({
+			cjk: true,
+			code: false,
+			math: false,
+			mermaid: true,
+		})
+
+		await ensureStreamdownPlugins({ cjk: true, code: true, math: true, mermaid: true })
+		expect(detectMissingStreamdownPlugins(richMarkdown, getLoadedStreamdownPlugins())).toBeNull()
 	})
 })

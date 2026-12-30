@@ -1,10 +1,10 @@
 // This member's connection to an agent's MCP servers, live tool inspector trigger, and notice for servers needing action.
 // The sign-in URL comes from the Agents SDK's own client state (`getMcpServers().servers[].auth_url`),
 // which the SDK broadcasts to writable sockets only; the result of a sign-in arrives as an MCP update.
-import type { McpServerStatus } from '@hare/definition'
+import type { McpServerStatus, SubAgentMcpStatus } from '@hare/definition'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { PlugIcon, WrenchIcon, XIcon } from 'lucide-react'
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { McpToolsInspectorDialog, McpToolsInspectorView } from '@/components/mcp-tools-dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -44,13 +44,16 @@ function stateText(status: McpServerStatus) {
 	}
 }
 
+const EMPTY_MCP_STATUSES: McpServerStatus[] = []
+const EMPTY_SUB_AGENT_MCP: SubAgentMcpStatus[] = []
+
 /**
  * A saved server's state for this member, with Connect while it waits for sign-in and a clickable
  * tool-count badge to inspect discovered tools. The sign-in opens in a popup that closes itself;
  * the result arrives as an MCP update broadcast. `subAgentId` marks a sub-agent's server, which
  * is retried on that sub-agent and re-read rather than broadcast here.
  */
-export function McpConnection({
+export const McpConnection = memo(function McpConnection({
 	status,
 	subAgentId,
 }: {
@@ -91,7 +94,7 @@ export function McpConnection({
 		onError: (error) => toast.error(error.message),
 	})
 	const isBusy = retry.isPending || control.isPending
-	const diag = inspectMcpServer(status)
+	const diag = useMemo(() => inspectMcpServer(status), [status])
 	const toolLabel =
 		diag.toolCount !== null ? `${diag.toolCount} tool${diag.toolCount === 1 ? '' : 's'}` : null
 
@@ -218,7 +221,7 @@ export function McpConnection({
 				</div>
 			)
 	}
-}
+})
 
 const dismissedKey = (agentId: string) => `hare:mcp-notice-dismissed:${agentId}`
 
@@ -243,18 +246,36 @@ function writeDismissed(options: { agentId: string; signature: string }) {
  * The chat's MCP row: one line per server this member still has to act on (sign in, retry, fix a
  * refused URL), and nothing at all while every server is connected or still connecting.
  */
-export function McpConnectionsNotice() {
+export const McpConnectionsNotice = memo(function McpConnectionsNotice() {
 	const hare = useHareAgent()
 	const { data } = useQuery(callQuery(hare, 'getMcpStatus'))
 	const { data: subAgents } = useQuery({
 		...callQuery(hare, 'getSubAgentMcpStatus'),
 		refetchInterval: (query) => subAgentMcpRefetchInterval(query.state.data),
 	})
-	const [dismissed, setDismissed] = useState<string | null>(null)
-	const needing = mcpNoticeRows({ own: data ?? [], subAgents: subAgents ?? [] })
+	// Cache the sessionStorage dismissal per agentId so chat renders do not do synchronous
+	// storage I/O on every streamed chunk.
+	const [dismissedEntry, setDismissedEntry] = useState<{
+		agentId: string
+		signature: string | null
+	}>(() => ({ agentId: hare.agentId, signature: readDismissed(hare.agentId) }))
+	let activeDismissed = dismissedEntry
+	if (dismissedEntry.agentId !== hare.agentId) {
+		activeDismissed = { agentId: hare.agentId, signature: readDismissed(hare.agentId) }
+		setDismissedEntry(activeDismissed)
+	}
+	const ownStatuses = data ?? EMPTY_MCP_STATUSES
+	const subAgentStatuses = subAgents ?? EMPTY_SUB_AGENT_MCP
+	const needing = useMemo(
+		() => mcpNoticeRows({ own: ownStatuses, subAgents: subAgentStatuses }),
+		[ownStatuses, subAgentStatuses],
+	)
+	const signature = useMemo(
+		() => (needing.length > 0 ? mcpNoticeSignature(needing) : ''),
+		[needing],
+	)
 	if (needing.length === 0) return null
-	const signature = mcpNoticeSignature(needing)
-	if (signature === (dismissed ?? readDismissed(hare.agentId))) return null
+	if (signature === activeDismissed.signature) return null
 	return (
 		<Alert data-mcp-connections-notice>
 			<PlugIcon />
@@ -272,7 +293,7 @@ export function McpConnectionsNotice() {
 					aria-label="Dismiss connected apps notice"
 					onClick={() => {
 						writeDismissed({ agentId: hare.agentId, signature })
-						setDismissed(signature)
+						setDismissedEntry({ agentId: hare.agentId, signature })
 					}}
 				>
 					<XIcon />
@@ -297,4 +318,4 @@ export function McpConnectionsNotice() {
 			</AlertDescription>
 		</Alert>
 	)
-}
+})
