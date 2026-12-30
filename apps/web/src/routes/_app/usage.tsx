@@ -16,7 +16,8 @@ import {
 	usageSummaryQuery,
 } from '@/lib/usage'
 
-export const Route = createFileRoute('/_app/usage')({ component: UsagePage })
+export const Route = createFileRoute('/_app/usage')({
+	head: () => ({ meta: [{ title: 'Usage · Hare' }] }), component: UsagePage })
 
 function UsagePage() {
 	const { session } = Route.useRouteContext()

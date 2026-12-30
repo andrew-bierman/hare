@@ -28,6 +28,7 @@ import {
 } from '@/lib/mcp-management'
 
 export const Route = createFileRoute('/_app/connected-apps')({
+	head: () => ({ meta: [{ title: 'Connected apps · Hare' }] }),
 	component: ConnectedAppsPage,
 })
 

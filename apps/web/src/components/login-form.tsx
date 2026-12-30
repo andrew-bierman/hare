@@ -230,7 +230,7 @@ export function LoginForm({
 	const showApple = appleConfigured
 	const defaultError = emailPasswordEnabled
 		? 'Sign-in failed. Please try again.'
-		: 'Sign-in failed or this GitHub account is not on the allowlist.'
+		: "We couldn't sign you in. Hare is invite-only for now: open your invite link to join, or try again."
 	const displayedError = formError ?? (error ? defaultError : null)
 
 	return (

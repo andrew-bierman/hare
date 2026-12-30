@@ -33,6 +33,7 @@ import {
 } from '@/lib/admin'
 
 export const Route = createFileRoute('/_app/admin')({
+	head: () => ({ meta: [{ title: 'Admin · Hare' }] }),
 	beforeLoad: ({ context }) => {
 		if (!context.isPlatformAdmin) throw redirect({ to: '/' })
 	},

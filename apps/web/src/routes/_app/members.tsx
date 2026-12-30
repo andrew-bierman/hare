@@ -34,7 +34,8 @@ import {
 } from '@/lib/member-queries'
 import { useMembersLive } from '@/lib/db'
 
-export const Route = createFileRoute('/_app/members')({ component: MembersPage })
+export const Route = createFileRoute('/_app/members')({
+	head: () => ({ meta: [{ title: 'Members · Hare' }] }), component: MembersPage })
 
 function inviteUrl(invitationId: string) {
 	return `${window.location.origin}/invite/${invitationId}`
