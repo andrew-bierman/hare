@@ -193,12 +193,20 @@ struct ChatToolRow: View, Equatable {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: HareSpacing.sm) {
-			HareAIToolCard(
-				part: tool,
-				inputText: tool.input?.string ?? tool.input?.prettyString,
-				outputText: tool.output?.string ?? tool.output?.prettyString,
-				initiallyExpanded: tool.needsApproval || tool.isPausedCodeRun
-			)
+			if let sandbox = hareSandboxSnapshot(for: tool) {
+				HareAISandboxOutputCard(snapshot: sandbox)
+					.equatable()
+			} else if let terminal = hareTerminalSnapshot(for: tool) {
+				HareAITerminalOutputCard(snapshot: terminal)
+					.equatable()
+			} else {
+				HareAIToolCard(
+					part: tool,
+					inputText: tool.input?.string ?? tool.input?.prettyString,
+					outputText: tool.output?.string ?? tool.output?.prettyString,
+					initiallyExpanded: tool.needsApproval || tool.isPausedCodeRun
+				)
+			}
 
 			ForEach(session?.subAgents.runs(forToolCall: tool.toolCallId) ?? []) { run in
 				SubAgentRow(run: run)
