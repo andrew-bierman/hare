@@ -36,12 +36,7 @@ import {
 	deleteWebhook,
 	setWebhookEnabled,
 } from '@/lib/agent-webhooks'
-import {
-	buildWebhookPresetCurl,
-	STANDARD_WEBHOOK_HEADERS,
-	WEBHOOK_PAYLOAD_PRESETS,
-	type WebhookPayloadPresetId,
-} from '@/lib/memory-webhooks-ux'
+import { buildWebhookCurl } from '@/lib/memory-webhooks-ux'
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 function statusBadge(status: 'accepted' | 'duplicate' | 'rejected' | null) {
@@ -57,7 +52,7 @@ function statusBadge(status: 'accepted' | 'duplicate' | 'rejected' | null) {
 	}
 }
 
-/** Collapsible Standard Webhooks curl tester with sample payload presets, exported for SSR/unit testing. */
+/** Collapsible Standard Webhooks curl tester, exported for SSR/unit testing. */
 export function WebhookCurlTester({
 	url,
 	secret,
@@ -70,11 +65,10 @@ export function WebhookCurlTester({
 	defaultOpen?: boolean
 }) {
 	const [open, setOpen] = useState(defaultOpen)
-	const [presetId, setPresetId] = useState<WebhookPayloadPresetId>('ping')
 	const { copied, copy } = useCopyFeedback()
 	const curlSnippet = useMemo(
-		() => buildWebhookPresetCurl({ url, secret, workflow, presetId }),
-		[url, secret, workflow, presetId],
+		() => buildWebhookCurl({ url, secret, workflow }),
+		[url, secret, workflow],
 	)
 
 	return (
@@ -104,37 +98,6 @@ export function WebhookCurlTester({
 					</Button>
 				</div>
 				<CollapsibleContent>
-					<div className="flex flex-col gap-2 border-t bg-muted/25 px-3 py-2">
-						<div className="flex flex-wrap items-center justify-between gap-2">
-							<div
-								className="flex flex-wrap items-center gap-1"
-								role="group"
-								aria-label="Sample webhook payload presets"
-							>
-								{WEBHOOK_PAYLOAD_PRESETS.map((preset) => (
-									<Button
-										key={preset.id}
-										type="button"
-										size="xs"
-										variant={presetId === preset.id ? 'secondary' : 'outline'}
-										className="h-6 text-[11px]"
-										aria-pressed={presetId === preset.id}
-										title={preset.description}
-										onClick={() => setPresetId(preset.id)}
-									>
-										{preset.label}
-									</Button>
-								))}
-							</div>
-							<div className="flex flex-wrap items-center gap-1">
-								{STANDARD_WEBHOOK_HEADERS.map((header) => (
-									<Badge key={header} variant="outline" className="font-mono text-[10px]">
-										{header}
-									</Badge>
-								))}
-							</div>
-						</div>
-					</div>
 					<pre className="overflow-x-auto border-t bg-muted/40 p-3 font-mono text-xs leading-relaxed">
 						{curlSnippet}
 					</pre>

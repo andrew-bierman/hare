@@ -1,38 +1,63 @@
-// Pure UX helpers for AgentMemory, AgentWebhooks curl presets, and Workflow StepCard metadata.
+// Pure UX helpers for AgentMemory, AgentWebhooks curl, and Workflow StepCard metadata.
 import { buildWebhookCurlSnippet } from '@/lib/skills-webhooks-ux'
 import type { WorkflowStep } from '@/lib/workflow-edit'
 
-export type WebhookPayloadPresetId = 'ping' | 'ticket' | 'alert'
+export type MemoryEditorMode = 'edit' | 'preview'
 
-export interface WebhookPayloadPreset {
-	readonly id: WebhookPayloadPresetId
-	readonly label: string
-	readonly description: string
+/** Typing always returns the memory editor to the textarea, never the preview. */
+export function memoryModeAfterChange(): MemoryEditorMode {
+	return 'edit'
 }
 
-export const WEBHOOK_PAYLOAD_PRESETS: readonly WebhookPayloadPreset[] = [
-	{
-		id: 'ping',
-		label: 'Ping',
-		description: 'Minimal connectivity check payload',
-	},
-	{
-		id: 'ticket',
-		label: 'Support ticket',
-		description: 'Customer issue payload with priority & sender',
-	},
-	{
-		id: 'alert',
-		label: 'Alert',
-		description: 'Operational incident payload with severity & service',
-	},
-]
+/** Reverting restores the saved text in the textarea, never the preview. */
+export function memoryModeAfterRevert(): MemoryEditorMode {
+	return 'edit'
+}
 
-export const STANDARD_WEBHOOK_HEADERS = [
-	'webhook-id',
-	'webhook-timestamp',
-	'webhook-signature',
-] as const
+/** Whether the preview pane (rather than the textarea) should be shown. */
+export function shouldShowMemoryPreview(mode: MemoryEditorMode, value: string): boolean {
+	return mode === 'preview' && value.length > 0
+}
+
+/** Cmd/Ctrl+S, regardless of key casing or which modifier was used. */
+export function isMemorySaveShortcut(event: {
+	metaKey: boolean
+	ctrlKey: boolean
+	key: string
+}): boolean {
+	return (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's'
+}
+
+/**
+ * Draft to keep after a save succeeds: clear it only when it still holds the
+ * text just saved, so edits typed while the save was in flight survive.
+ */
+export function draftAfterSave(draft: string | null, savedText: string): string | null {
+	return draft === savedText ? null : draft
+}
+
+/** The one sample payload used by the webhook curl tester. */
+export function buildWebhookSamplePayload(workflow?: string | null): Record<string, unknown> {
+	return {
+		event: workflow ? `workflow.${workflow}.test` : 'agent.ping',
+		message: 'Hello from webhook test',
+	}
+}
+
+/** Builds a Standard Webhooks HMAC-SHA256 `curl` test command for the sample payload. */
+export function buildWebhookCurl(options: {
+	url: string
+	secret?: string | null
+	workflow?: string | null
+}): string {
+	const payload = JSON.stringify(buildWebhookSamplePayload(options.workflow))
+	return buildWebhookCurlSnippet({
+		url: options.url,
+		secret: options.secret,
+		workflow: options.workflow,
+		payload,
+	})
+}
 
 /** Zero-regex single-pass word count for AgentMemory editor stats. */
 export function countMemoryWords(text: string): number {
@@ -60,91 +85,14 @@ export function buildMemoryFilename(agentId: string): string {
 	return `memory-${cleaned || 'agent'}.md`
 }
 
-function buildPresetPayload(
-	presetId: WebhookPayloadPresetId,
-	workflow?: string | null,
-): Record<string, unknown> {
-	const eventPrefix = workflow ? `workflow.${workflow}` : 'agent'
-	switch (presetId) {
-		case 'ticket':
-			return {
-				event: `${eventPrefix}.ticket_opened`,
-				ticketId: 'SUP-1042',
-				priority: 'high',
-				summary: 'Customer unable to complete SSO sign-in',
-			}
-		case 'alert':
-			return {
-				event: `${eventPrefix}.alert_fired`,
-				service: 'checkout-api',
-				severity: 'critical',
-				summary: 'Error rate exceeded 5% over 5 minutes',
-			}
-		default:
-			return {
-				event: workflow ? `workflow.${workflow}.test` : 'agent.ping',
-				message: 'Hello from webhook test',
-			}
-	}
-}
-
-/** Builds a Standard Webhooks HMAC-SHA256 `curl` test command for the selected payload preset. */
-export function buildWebhookPresetCurl(options: {
-	url: string
-	secret?: string | null
-	workflow?: string | null
-	presetId?: WebhookPayloadPresetId
-}): string {
-	const payload = JSON.stringify(buildPresetPayload(options.presetId ?? 'ping', options.workflow))
-	return buildWebhookCurlSnippet({
-		url: options.url,
-		secret: options.secret,
-		workflow: options.workflow,
-		payload,
-	})
-}
-
 export interface StepCardMetaBadge {
 	readonly key: string
 	readonly label: string
 }
 
-/** Extracts concise scannable metadata badges for a workflow StepCard header. */
+/** Step-card badges: only the conditional marker; other options live in the form fields. */
 export function summarizeStepCardMeta(step: WorkflowStep): StepCardMetaBadge[] {
-	const badges: StepCardMetaBadge[] = []
-	if (step.needs.length > 0) {
-		badges.push({
-			key: 'needs',
-			label: `After ${step.needs.length}`,
-		})
-	}
-	if (step.when) {
-		badges.push({
-			key: 'when',
-			label: 'Conditional',
-		})
-	}
-	if (step.type === 'agent') {
-		if (step.agentId) {
-			badges.push({
-				key: 'agent',
-				label: 'Delegated',
-			})
-		}
-		if (typeof step.retries === 'number' && step.retries > 0) {
-			badges.push({
-				key: 'retries',
-				label: `${step.retries} ${step.retries === 1 ? 'retry' : 'retries'}`,
-			})
-		}
-		if (step.onError === 'continue') {
-			badges.push({
-				key: 'onError',
-				label: 'Continue on error',
-			})
-		}
-	}
-	return badges
+	return step.when ? [{ key: 'when', label: 'Conditional' }] : []
 }
 
 /** Appends a workflow template token (e.g. `{{input}}`) to a prompt with smart whitespace. */

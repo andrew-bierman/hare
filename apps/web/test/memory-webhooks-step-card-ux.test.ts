@@ -7,11 +7,15 @@ import { WebhookCurlTester } from '../src/components/agent-webhooks'
 import {
 	appendTemplateVariable,
 	buildMemoryFilename,
-	buildWebhookPresetCurl,
+	buildWebhookCurl,
+	buildWebhookSamplePayload,
 	countMemoryWords,
-	STANDARD_WEBHOOK_HEADERS,
+	draftAfterSave,
+	isMemorySaveShortcut,
+	memoryModeAfterChange,
+	memoryModeAfterRevert,
+	shouldShowMemoryPreview,
 	summarizeStepCardMeta,
-	WEBHOOK_PAYLOAD_PRESETS,
 } from '../src/lib/memory-webhooks-ux'
 
 describe('memory-webhooks-ux pure helpers', () => {
@@ -23,27 +27,29 @@ describe('memory-webhooks-ux pure helpers', () => {
 		expect(buildMemoryFilename('!!!')).toBe('memory-agent.md')
 	})
 
-	it('builds signed Standard Webhooks curl presets safely', () => {
-		const ticketCurl = buildWebhookPresetCurl({
+	it('builds one signed Standard Webhooks curl from the single sample payload', () => {
+		const curl = buildWebhookCurl({
 			url: 'https://hare.example.com/webhooks/abc',
 			secret: 'whsec_test123',
 			workflow: 'triage',
-			presetId: 'ticket',
 		})
-		expect(ticketCurl).toContain("SECRET='whsec_test123'")
-		expect(ticketCurl).toContain('workflow.triage.ticket_opened')
-		expect(ticketCurl).toContain('SUP-1042')
-		expect(ticketCurl).toContain('webhook-signature: v1,$SIG')
-
-		const alertCurl = buildWebhookPresetCurl({
-			url: 'https://hare.example.com/webhooks/abc',
-			presetId: 'alert',
+		expect(curl).toContain("SECRET='whsec_test123'")
+		expect(curl).toContain('workflow.triage.test')
+		expect(curl).toContain('webhook-signature: v1,$SIG')
+		expect(buildWebhookSamplePayload('triage')).toEqual({
+			event: 'workflow.triage.test',
+			message: 'Hello from webhook test',
 		})
-		expect(alertCurl).toContain("SECRET='whsec_YOUR_WEBHOOK_SECRET'")
-		expect(alertCurl).toContain('agent.alert_fired')
+		expect(buildWebhookSamplePayload(null)).toEqual({
+			event: 'agent.ping',
+			message: 'Hello from webhook test',
+		})
+		const noSecret = buildWebhookCurl({ url: 'https://hare.example.com/webhooks/abc' })
+		expect(noSecret).toContain("SECRET='whsec_YOUR_WEBHOOK_SECRET'")
+		expect(noSecret).toContain('agent.ping')
 	})
 
-	it('summarizes workflow step metadata badges and appends template tokens cleanly', () => {
+	it('keeps only the Conditional badge on step cards', () => {
 		const badges = summarizeStepCardMeta({
 			id: 'review',
 			type: 'agent',
@@ -56,24 +62,54 @@ describe('memory-webhooks-ux pure helpers', () => {
 			onError: 'continue',
 			when: { step: 'draft', op: 'exists' },
 		})
-		expect(badges.map((b) => b.label)).toEqual([
-			'After 2',
-			'Conditional',
-			'Delegated',
-			'2 retries',
-			'Continue on error',
-		])
-
+		expect(badges.map((b) => b.label)).toEqual(['Conditional'])
+		// The default retries: 2 (and delegation / continue-on-error) show no badge.
+		expect(
+			summarizeStepCardMeta({
+				id: 'plain',
+				type: 'agent',
+				prompt: 'Hi',
+				needs: [],
+				join: 'all',
+				agentId: 'agent_reviewer',
+				retries: 2,
+				timeoutMinutes: 5,
+				onError: 'continue',
+			}),
+		).toEqual([])
 		expect(appendTemplateVariable('', '{{input}}')).toBe('{{input}}')
 		expect(appendTemplateVariable('Summarize', '{{input}}')).toBe('Summarize {{input}}')
 		expect(appendTemplateVariable('Summarize\n', '{{steps.draft.text}}')).toBe(
 			'Summarize\n{{steps.draft.text}}',
 		)
 	})
+
+	it('never switches to preview while typing or after revert (fix 1)', () => {
+		expect(memoryModeAfterChange()).toBe('edit')
+		expect(memoryModeAfterRevert()).toBe('edit')
+		// Empty saved memory in preview: the textarea must stay visible so the
+		// first typed character lands in it instead of flipping to preview.
+		expect(shouldShowMemoryPreview('preview', '')).toBe(false)
+		expect(shouldShowMemoryPreview('preview', 'x')).toBe(true)
+		expect(shouldShowMemoryPreview('edit', 'x')).toBe(false)
+	})
+
+	it('treats Cmd/Ctrl+S as the save shortcut (fix 2)', () => {
+		expect(isMemorySaveShortcut({ metaKey: true, ctrlKey: false, key: 's' })).toBe(true)
+		expect(isMemorySaveShortcut({ metaKey: false, ctrlKey: true, key: 'S' })).toBe(true)
+		expect(isMemorySaveShortcut({ metaKey: false, ctrlKey: false, key: 's' })).toBe(false)
+		expect(isMemorySaveShortcut({ metaKey: true, ctrlKey: false, key: 'x' })).toBe(false)
+	})
+
+	it('keeps text typed while a save is in flight (fix 3)', () => {
+		expect(draftAfterSave('saved text', 'saved text')).toBeNull()
+		expect(draftAfterSave('newer text', 'saved text')).toBe('newer text')
+		expect(draftAfterSave(null, 'saved text')).toBeNull()
+	})
 })
 
 describe('MemoryEditorView, WebhookCurlTester, and TemplateHint SSR markup', () => {
-	it('renders Edit/Preview toggle, word count, budget progress bar, and Download button', () => {
+	it('renders Edit/Preview toggle, word count, budget progress bar, and Save/Revert actions', () => {
 		const html = renderToStaticMarkup(
 			createElement(MemoryEditorView, {
 				agentId: 'helper-1',
@@ -91,11 +127,12 @@ describe('MemoryEditorView, WebhookCurlTester, and TemplateHint SSR markup', () 
 		expect(html).toContain('aria-label="Memory editor view"')
 		expect(html).toContain('4 words')
 		expect(html).toContain('Unsaved')
-		expect(html).toContain('Download')
 		expect(html).toContain('Save memory')
+		expect(html).toContain('Revert')
+		expect(html).toContain('aria-label="More memory actions"')
 	})
 
-	it('renders webhook payload presets and Standard Webhooks header badges when open', () => {
+	it('renders the single webhook curl sample without preset buttons or header badges', () => {
 		const html = renderToStaticMarkup(
 			createElement(WebhookCurlTester, {
 				url: 'https://hare.example.com/webhooks/hook-1',
@@ -105,13 +142,8 @@ describe('MemoryEditorView, WebhookCurlTester, and TemplateHint SSR markup', () 
 			}),
 		)
 		expect(html).toContain('data-webhook-curl-tester')
-		for (const preset of WEBHOOK_PAYLOAD_PRESETS) {
-			expect(html).toContain(preset.label)
-		}
-		for (const header of STANDARD_WEBHOOK_HEADERS) {
-			expect(html).toContain(header)
-		}
 		expect(html).toContain('agent.ping')
+		expect(html).not.toContain('Support ticket')
 	})
 
 	it('renders clickable template insertion chips with code variables', () => {

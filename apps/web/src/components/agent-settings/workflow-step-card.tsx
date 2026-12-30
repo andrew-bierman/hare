@@ -91,9 +91,6 @@ export const StepCard = memo(function StepCard({
 	return (
 		<div className="rounded-lg bg-muted/40 p-3" role="group" aria-label={`Step ${title}`}>
 			<div className="mb-3 flex flex-wrap items-center gap-1.5">
-				<Badge variant="outline" className="text-[11px] tabular-nums">
-					#{index + 1}
-				</Badge>
 				<Badge variant="secondary">
 					<Icon />
 					{label}
