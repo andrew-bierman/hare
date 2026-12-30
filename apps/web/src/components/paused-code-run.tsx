@@ -2,19 +2,24 @@
 // as an AI SDK approval request, so the chat draws it here. The arguments come from the agent rather than the
 // thread, which keeps only a shortened copy: a person approves what will actually run.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CheckIcon, CopyIcon, ShieldAlertIcon } from 'lucide-react'
+import { useMemo } from 'react'
 import { toast } from 'sonner'
-import { CodeBlock } from '@/components/ai-elements/code-block'
 import {
 	Confirmation,
 	ConfirmationAction,
 	ConfirmationActions,
 	ConfirmationTitle,
 } from '@/components/ai-elements/confirmation'
+import { ArtifactPreview } from '@/components/artifact-preview'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
+import { summarizePausedCodeAction } from '@/lib/chat-run-ux'
 import { decisionError, toolTitle } from '@/lib/chat-view'
 import { type PendingCodeAction, useHareAgent } from '@/lib/hare-chat'
 import { callQuery } from '@/lib/hare-chat-helpers'
+import { useCopyFeedback } from '@/lib/use-copy-feedback'
 
 export function PausedCodeRunView({
 	action,
@@ -34,6 +39,9 @@ export function PausedCodeRunView({
 	onDeny: () => void
 	onRetry: () => void
 }) {
+	const { copied, copy } = useCopyFeedback()
+	const payload = useMemo(() => (action ? summarizePausedCodeAction(action) : null), [action])
+
 	return (
 		// Codemode has no AI SDK approval part; the run id stands in so the stock Confirmation can draw it.
 		<Confirmation
@@ -42,13 +50,32 @@ export function PausedCodeRunView({
 			className="m-3 w-auto"
 		>
 			<ConfirmationTitle>
-				{action
-					? `Allow this code to run ${toolTitle(action.method)}?`
-					: loading
-						? 'Loading what this code wants to do…'
-						: error
-							? 'Could not load what this code wants to do'
-							: 'This run is no longer waiting for approval'}
+				<div className="flex flex-wrap items-center gap-2">
+					<ShieldAlertIcon className="size-4 shrink-0" />
+					<span>
+						{action
+							? `Allow this code to run ${toolTitle(action.method)}?`
+							: loading
+								? 'Loading what this code wants to do…'
+								: error
+									? 'Could not load what this code wants to do'
+									: 'This run is no longer waiting for approval'}
+					</span>
+					{action && (
+						<>
+							{action.connector && (
+								<Badge variant="outline" className="font-mono text-[10px]">
+									{action.connector}
+								</Badge>
+							)}
+							{action.seq > 0 && (
+								<Badge variant="secondary" className="text-[10px] tabular-nums">
+									Step #{action.seq + 1}
+								</Badge>
+							)}
+						</>
+					)}
+				</div>
 			</ConfirmationTitle>
 			{error && (
 				<div className="flex flex-col items-start gap-2 text-muted-foreground text-sm">
@@ -58,14 +85,31 @@ export function PausedCodeRunView({
 					</Button>
 				</div>
 			)}
-			{action && (
+			{action && payload && (
 				<>
-					<div className="max-h-60 min-w-0 overflow-auto">
-						{/* Wrapped: a person approves this, so nothing may hide off to the side. */}
-						<CodeBlock
-							className="[&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_pre]:p-3 [&_pre]:text-xs"
-							code={JSON.stringify(action.args ?? {}, null, 2)}
-							language="json"
+					<div className="flex w-full flex-wrap items-center justify-between gap-2 text-muted-foreground text-xs">
+						<span className="tabular-nums">
+							{payload.argSummary} · {payload.byteLabel}
+						</span>
+						<Button
+							type="button"
+							size="xs"
+							variant="ghost"
+							className="h-6 px-2 text-[11px]"
+							onClick={() => void copy(payload.jsonText)}
+						>
+							{copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+							<span>{copied ? 'Copied' : 'Copy args'}</span>
+						</Button>
+					</div>
+					{/* Wrapped by default in ArtifactPreview: a person approves this, so nothing hides off to the side. */}
+					<div className="flex max-h-64 min-w-0 flex-col overflow-hidden rounded-md border bg-muted/40">
+						<ArtifactPreview
+							content={payload.jsonText}
+							contentType="json"
+							toolName={action.method}
+							id={action.executionId}
+							className="min-h-0 flex-1"
 						/>
 					</div>
 					<ConfirmationActions>
