@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { authClient } from '@/lib/auth-client'
-import { clearOfflineCache } from '@/lib/db'
+import { clearOfflineCache } from '@/lib/db/offline-cache'
 import { signInWithSocial, type SocialSignInProvider } from '@/lib/social-sign-in'
 
 export interface LoginFormProps extends React.ComponentProps<'div'> {
