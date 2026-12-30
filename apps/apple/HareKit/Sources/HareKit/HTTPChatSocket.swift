@@ -48,6 +48,7 @@ actor HTTPChatSocket: ChatSocket {
 	private var poller: Task<Void, Never>?
 	private var runs: [String: Task<Void, Never>] = [:]
 	private var inbox: [String] = []
+	private var inboxHead = 0
 	private var waiter: CheckedContinuation<String, any Error>?
 	private var failure: (any Error)?
 	/// The thread last delivered; an unchanged one isn't sent again, which would drop a message just sent.
@@ -103,7 +104,19 @@ actor HTTPChatSocket: ChatSocket {
 
 	func receive() async throws -> String {
 		if poller == nil, failure == nil { poller = Task { await poll() } }
-		if !inbox.isEmpty { return inbox.removeFirst() }
+		if inboxHead < inbox.count {
+			let next = inbox[inboxHead]
+			inbox[inboxHead] = ""
+			inboxHead += 1
+			if inboxHead == inbox.count {
+				inbox.removeAll(keepingCapacity: true)
+				inboxHead = 0
+			} else if inboxHead >= 32, inboxHead * 2 >= inbox.count {
+				inbox.removeFirst(inboxHead)
+				inboxHead = 0
+			}
+			return next
+		}
 		if let failure { throw failure }
 		return try await withCheckedThrowingContinuation { waiter = $0 }
 	}

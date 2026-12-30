@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Constants and helpers for Hare's portable agent export format.
 public enum AgentExportFormat {
@@ -7,9 +8,26 @@ public enum AgentExportFormat {
 
 	/// Lowercase, hyphenated filename stem matching the web export filename.
 	public static func slug(_ name: String) -> String {
-		let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789")
-		let pieces = name.lowercased().split { !allowed.contains($0) }
-		return pieces.isEmpty ? "agent" : pieces.joined(separator: "-")
+		var bytes: [UInt8] = []
+		bytes.reserveCapacity(name.utf8.count)
+		var needsHyphen = false
+		for byte in name.utf8 {
+			let lower: UInt8
+			if (byte >= 0x61 && byte <= 0x7A) || (byte >= 0x30 && byte <= 0x39) {
+				lower = byte
+			} else if byte >= 0x41 && byte <= 0x5A {
+				lower = byte + 0x20
+			} else {
+				needsHyphen = true
+				continue
+			}
+			if needsHyphen, !bytes.isEmpty {
+				bytes.append(0x2D)
+			}
+			needsHyphen = false
+			bytes.append(lower)
+		}
+		return bytes.isEmpty ? "agent" : String(decoding: bytes, as: UTF8.self)
 	}
 }
 
@@ -186,14 +204,22 @@ public struct AgentExportResponse: Codable, Hashable, Sendable {
 		"\(AgentExportFormat.slug(preview.name)).hare-agent.json"
 	}
 
-	/// The export file text, suitable for copying, sharing or writing to disk.
-	public func encodedJSONString(pretty: Bool = true) throws -> String {
+	private static func makeEncoder(pretty: Bool) -> JSONEncoder {
 		let encoder = JSONEncoder()
 		encoder.outputFormatting =
 			pretty
 			? [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
 			: [.sortedKeys, .withoutEscapingSlashes]
-		return String(decoding: try encoder.encode(self), as: UTF8.self)
+		return encoder
+	}
+
+	private static let prettyEncoder = Mutex(makeEncoder(pretty: true))
+	private static let compactEncoder = Mutex(makeEncoder(pretty: false))
+
+	/// The export file text, suitable for copying, sharing or writing to disk.
+	public func encodedJSONString(pretty: Bool = true) throws -> String {
+		let data = try (pretty ? Self.prettyEncoder : Self.compactEncoder).withLock { try $0.encode(self) }
+		return String(decoding: data, as: UTF8.self)
 	}
 }
 
