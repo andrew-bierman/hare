@@ -159,6 +159,42 @@ describe('a sub-agent with an OAuth MCP server', () => {
 		socket.ws.close()
 	}, 30_000)
 
+	it('gives a copy of the agent the signed-in server its parent has, and no more', async () => {
+		const id = await seedAgent(
+			definition({
+				tools: { toolSearch: false },
+				mcp: { servers: [{ name: 'secure', url: secured.url, approval: 'always' }] },
+			}),
+		)
+		const socket = await connect(id)
+		const run = async (prompt: string) => {
+			const { request } = sendChat(socket.ws, prompt)
+			await done(socket.frames, request)
+			const runId = `agent-tool:${toolCallIdIn(socket.frames, request)}`
+			await taskResult(socket.ws, runId)
+			socket.frames.length = 0
+			return (await (await agent(id)).lastTurnToolsOfForTest(runId))?.tools ?? []
+		}
+		const spawn = `${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ tasks: ['ping'] })}`
+
+		// Not signed in yet, so the parent has no such tool to give.
+		expect(await run(spawn)).not.toContain(TOOL)
+
+		const server = await call<McpServerStatus>(socket.ws, 'connectMcpServer', ['secure'])
+		await signIn(server.authUrl)
+		expect(await run(spawn)).toContain(TOOL)
+		socket.ws.close()
+
+		// An isolated API run has no sign-in of its own, so neither does its copy.
+		const result = await exports.default.runAgent({
+			orgId: 'org-1',
+			agentId: id,
+			userId: 'user-1',
+			prompt: `${TOOL_CALL_PREFIX}delegate:${JSON.stringify({ tasks: [`${TOOL_CALL_PREFIX}${TOOL}:{}`] })}`,
+		})
+		expect(JSON.stringify(result)).not.toContain('pong')
+	})
+
 	it('refuses a sign-in for an agent that is not one of the sub-agents', async () => {
 		const { parent } = await seedPair()
 		const stranger = await seedAgent(

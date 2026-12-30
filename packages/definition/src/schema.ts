@@ -62,6 +62,9 @@ export type McpElicitationMode = (typeof MCP_ELICITATION_MODES)[number]
 export const SUB_AGENT_MODES = ['wait', 'background'] as const
 export type SubAgentMode = (typeof SUB_AGENT_MODES)[number]
 
+/** The deepest `subAgents.ephemeral.maxDepth` accepted. */
+export const MAX_SUB_AGENT_DEPTH = 2
+
 /** Values of the unused `subAgents.agents[].milestones.mode`. */
 export const MILESTONE_MODES = ['narrate', 'react'] as const
 export type MilestoneMode = (typeof MILESTONE_MODES)[number]
@@ -348,6 +351,19 @@ export const AgentDefinitionV1 = z
 					)
 					.max(20)
 					.default([]),
+				/**
+				 * Subagents spawned on demand as copies of this agent: a fresh context with the same model,
+				 * tools and connectors, and no authority the agent itself lacks. No other agent is needed.
+				 */
+				ephemeral: z
+					.strictObject({
+						enabled: z.boolean().default(true),
+						/** The model a copy runs on; `inherit` is the agent's own. */
+						model: z.union([z.literal('inherit'), ModelId]).default('inherit'),
+						/** How many levels deep subagents may go: 1 means a subagent cannot start its own. */
+						maxDepth: z.number().int().min(1).max(MAX_SUB_AGENT_DEPTH).default(1),
+					})
+					.prefault({}),
 				/** Inline worker subagents that a parent can spawn N-in-parallel without separate org agents. */
 				workers: z
 					.array(

@@ -78,6 +78,7 @@ describe('AgentDefinitionV1', () => {
 		expect(def.mcp.servers).toEqual([])
 		expect(def.subAgents).toEqual({
 			agents: [],
+			ephemeral: { enabled: true, model: 'inherit', maxDepth: 1 },
 			workers: [],
 			maxBudgetMs: 1_800_000,
 			noProgressBudgetMs: 600_000,
@@ -141,6 +142,7 @@ describe('AgentDefinitionV1', () => {
 		})
 		expect(def.subAgents).toEqual({
 			agents: [{ agentId: 'ag_1', mode: 'wait' }],
+			ephemeral: { enabled: true, model: 'inherit', maxDepth: 1 },
 			workers: [],
 			maxBudgetMs: 1_800_000,
 			noProgressBudgetMs: 0,
