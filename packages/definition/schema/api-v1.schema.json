@@ -274,23 +274,13 @@
 						"persona": {
 							"type": "object",
 							"properties": {
-								"shape": {
-									"default": "auto",
-									"type": "string",
-									"enum": ["auto", "orb", "pebble", "ghost", "bot"]
-								},
 								"color": {
 									"default": "auto",
 									"type": "string",
 									"enum": ["auto", "graphite", "indigo", "teal", "green", "amber", "rose"]
-								},
-								"temperament": {
-									"default": "auto",
-									"type": "string",
-									"enum": ["auto", "calm", "cheerful", "focused"]
 								}
 							},
-							"required": ["shape", "color", "temperament"],
+							"required": ["color"],
 							"additionalProperties": false
 						},
 						"model": {
@@ -1806,23 +1796,13 @@
 										"persona": {
 											"type": "object",
 											"properties": {
-												"shape": {
-													"default": "auto",
-													"type": "string",
-													"enum": ["auto", "orb", "pebble", "ghost", "bot"]
-												},
 												"color": {
 													"default": "auto",
 													"type": "string",
 													"enum": ["auto", "graphite", "indigo", "teal", "green", "amber", "rose"]
-												},
-												"temperament": {
-													"default": "auto",
-													"type": "string",
-													"enum": ["auto", "calm", "cheerful", "focused"]
 												}
 											},
-											"required": ["shape", "color", "temperament"],
+											"required": ["color"],
 											"additionalProperties": false
 										},
 										"model": {

@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from '@tanstack/react-router'
 import { PinOffIcon } from 'lucide-react'
-import { AgentPersona } from '@/components/persona/agent-persona'
+import { PersonaDot } from '@/components/persona/agent-persona'
 import {
 	SidebarGroup,
 	SidebarGroupLabel,
@@ -55,7 +55,7 @@ function PinnedAgent({
 		<SidebarMenuItem>
 			<SidebarMenuButton asChild tooltip={name} isActive={pathname === `/chat/${agentId}`}>
 				<Link to="/chat/$agentId" params={{ agentId }} search={{ setup: undefined }}>
-					<AgentPersona look={look} className="size-4" />
+					<PersonaDot look={look} />
 					<span>{name}</span>
 				</Link>
 			</SidebarMenuButton>

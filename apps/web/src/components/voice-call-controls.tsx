@@ -151,11 +151,7 @@ function CallMoreMenu({
 					<EllipsisIcon />
 				</Button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent
-				align="end"
-				side="top"
-				className="max-w-[min(20rem,calc(100vw-2rem))]"
-			>
+			<DropdownMenuContent align="end" side="top" className="max-w-[min(20rem,calc(100vw-2rem))]">
 				<DropdownMenuLabel>Microphone</DropdownMenuLabel>
 				<DropdownMenuRadioGroup value={value} onValueChange={onValueChange}>
 					{devices.length === 0 ? (
@@ -204,6 +200,7 @@ export function CallStage({
 		<AgentPersona
 			look={look}
 			state={presence.state}
+			animated
 			live
 			className="size-48 sm:size-64"
 			label={agentName}
@@ -263,7 +260,9 @@ export function CallStage({
 					<MessageSquareTextIcon />
 				</Button>
 				{/* Mounted once capture runs: before permission the browser lists devices without names. */}
-				{inCall && <CallMoreMenu value={voice.activeMic?.deviceId} onValueChange={setMicDeviceId} />}
+				{inCall && (
+					<CallMoreMenu value={voice.activeMic?.deviceId} onValueChange={setMicDeviceId} />
+				)}
 			</div>
 			{elapsed && <p className="text-muted-foreground text-xs tabular-nums">{elapsed}</p>}
 		</div>

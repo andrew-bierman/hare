@@ -14,10 +14,7 @@ export function NoAgentsEmpty({ orgId, canCreate }: { orgId: string; canCreate: 
 		<Empty className="border border-dashed">
 			<EmptyHeader>
 				<EmptyMedia>
-					<AgentPersona
-						look={{ shape: 'ghost', color: 'indigo', temperament: 'cheerful' }}
-						className="size-28"
-					/>
+					<AgentPersona look={{ color: 'indigo' }} animated className="size-28" />
 				</EmptyMedia>
 				<EmptyTitle>No agents yet</EmptyTitle>
 				<EmptyDescription>

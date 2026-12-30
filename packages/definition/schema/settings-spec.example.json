@@ -537,44 +537,6 @@
 					"multiline": true
 				}
 			},
-			"persona.shape": {
-				"type": "Picker",
-				"props": {
-					"label": "Persona shape",
-					"hint": null,
-					"disabled": false,
-					"value": {
-						"$bindState": "/definition/persona/shape"
-					},
-					"options": [
-						{
-							"value": "auto",
-							"label": "Automatic: picked for this agent",
-							"detail": null
-						},
-						{
-							"value": "orb",
-							"label": "Orb",
-							"detail": null
-						},
-						{
-							"value": "pebble",
-							"label": "Pebble",
-							"detail": null
-						},
-						{
-							"value": "ghost",
-							"label": "Ghost",
-							"detail": null
-						},
-						{
-							"value": "bot",
-							"label": "Bot",
-							"detail": null
-						}
-					]
-				}
-			},
 			"persona.color": {
 				"type": "Picker",
 				"props": {
@@ -618,39 +580,6 @@
 						{
 							"value": "rose",
 							"label": "Rose",
-							"detail": null
-						}
-					]
-				}
-			},
-			"persona.temperament": {
-				"type": "Picker",
-				"props": {
-					"label": "Persona temperament",
-					"hint": null,
-					"disabled": false,
-					"value": {
-						"$bindState": "/definition/persona/temperament"
-					},
-					"options": [
-						{
-							"value": "auto",
-							"label": "Automatic: picked for this agent",
-							"detail": null
-						},
-						{
-							"value": "calm",
-							"label": "Calm: round eyes, slow movement",
-							"detail": null
-						},
-						{
-							"value": "cheerful",
-							"label": "Cheerful: wide eyes, a bit of bounce",
-							"detail": null
-						},
-						{
-							"value": "focused",
-							"label": "Focused: narrow eyes, very still",
 							"detail": null
 						}
 					]
@@ -732,9 +661,7 @@
 				"children": [
 					"name",
 					"description",
-					"persona.shape",
 					"persona.color",
-					"persona.temperament",
 					"limits.dailyCapUsd",
 					"limits.capMode",
 					"limits.eventHardCeilingUsd",
@@ -4283,9 +4210,7 @@
 				"name": "A",
 				"description": "",
 				"persona": {
-					"shape": "auto",
-					"color": "auto",
-					"temperament": "auto"
+					"color": "auto"
 				},
 				"model": {
 					"id": "@cf/google/gemma-4-26b-a4b-it",
