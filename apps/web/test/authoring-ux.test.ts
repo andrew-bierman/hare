@@ -6,7 +6,12 @@ import {
 	ProviderOptionsFieldView,
 	StopSequencesFieldView,
 } from '../src/components/agent-settings/sampling-fields'
-import { countCustomizedSamplingFields, matchingSamplingPreset } from '../src/lib/authoring-ux'
+import {
+	countCustomizedSamplingFields,
+	matchingSamplingPreset,
+	SAMPLING_PRESETS,
+	samplingPresetValues,
+} from '../src/lib/authoring-ux'
 
 describe('sampling presets and customized counter', () => {
 	const defaults = {
@@ -36,6 +41,35 @@ describe('sampling presets and customized counter', () => {
 
 		const custom = { ...defaults, temperature: 0.4, topP: 0.9 }
 		expect(matchingSamplingPreset(custom)).toBeNull()
+	})
+
+	it('applies presets without violating Anthropic temperature and topP rules', () => {
+		const anthropicModel = 'anthropic/claude-sonnet-4'
+		const creative = SAMPLING_PRESETS.find((preset) => preset.id === 'creative')
+		const balanced = SAMPLING_PRESETS.find((preset) => preset.id === 'balanced')
+		expect(creative).toBeDefined()
+		expect(balanced).toBeDefined()
+		if (!creative || !balanced) return
+
+		expect(samplingPresetValues(creative, anthropicModel)).toEqual({
+			temperature: 1,
+			topP: null,
+		})
+		expect(samplingPresetValues(balanced, anthropicModel)).toEqual({
+			temperature: 0.7,
+			topP: null,
+		})
+		expect(samplingPresetValues(creative, 'openai/gpt-5')).toEqual({
+			temperature: 1.1,
+			topP: 0.95,
+		})
+
+		expect(
+			matchingSamplingPreset({ ...defaults, temperature: 1, topP: null }, anthropicModel),
+		).toBe('creative')
+		expect(
+			matchingSamplingPreset({ ...defaults, temperature: 0.7, topP: null }, anthropicModel),
+		).toBe('balanced')
 	})
 })
 

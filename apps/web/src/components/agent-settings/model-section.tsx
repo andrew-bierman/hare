@@ -7,6 +7,7 @@ import {
 	effectivePromptCaching,
 	effectiveSampling,
 	effortLabel,
+	modelProviderOf,
 	hasRecommendationDiff,
 	overflowWarningForField,
 	promptCachingLabel,
@@ -33,6 +34,7 @@ import {
 	countCustomizedSamplingFields,
 	matchingSamplingPreset,
 	SAMPLING_PRESETS,
+	samplingPresetValues,
 	type SamplingPreset,
 } from '@/lib/authoring-ux'
 import type { OrgByok } from '@/lib/byok'
@@ -151,8 +153,9 @@ export const ModelSection = memo(function ModelSection({
 	}, [form])
 	const applySamplingPreset = useCallback(
 		(preset: SamplingPreset) => {
-			form.setFieldValue('model.sampling.temperature', preset.temperature)
-			form.setFieldValue('model.sampling.topP', preset.topP)
+			const values = samplingPresetValues(preset, form.getFieldValue('model.id'))
+			form.setFieldValue('model.sampling.temperature', values.temperature)
+			form.setFieldValue('model.sampling.topP', values.topP)
 		},
 		[form],
 	)
@@ -251,7 +254,7 @@ export const ModelSection = memo(function ModelSection({
 										sampling,
 									}).effective
 									const customSamplingCount = countCustomizedSamplingFields(sampling)
-									const activePresetId = matchingSamplingPreset(sampling)
+									const activePresetId = matchingSamplingPreset(sampling, modelId)
 									return (
 										<>
 											<FieldSeparator />
@@ -291,7 +294,11 @@ export const ModelSection = memo(function ModelSection({
 																size="xs"
 																variant={active ? 'secondary' : 'outline'}
 																aria-pressed={active}
-																title={preset.description}
+																title={
+																	modelProviderOf(modelId) === 'anthropic'
+																		? `${preset.description} (Anthropic uses temperature only, up to 1)`
+																		: preset.description
+																}
 																disabled={disabled}
 																onClick={() => applySamplingPreset(preset)}
 															>

@@ -1,4 +1,5 @@
 // Pure helpers and preset catalogs for model sampling and provider thinking budgets.
+import { modelProviderOf } from '@hare/definition'
 
 export interface ThinkingBudgetPreset {
 	readonly value: number | null
@@ -74,10 +75,28 @@ export function countCustomizedSamplingFields(sampling: SamplingNumbers): number
 	return count
 }
 
+/**
+ * Sampling values to store for a preset on a model. Anthropic accepts temperature up to 1 and
+ * rejects setting both temperature and topP, so presets keep temperature only there.
+ */
+export function samplingPresetValues(
+	preset: SamplingPreset,
+	modelId: string,
+): { temperature: number; topP: number | null } {
+	if (modelProviderOf(modelId) === 'anthropic') {
+		return { temperature: Math.min(preset.temperature, 1), topP: null }
+	}
+	return { temperature: preset.temperature, topP: preset.topP }
+}
+
 /** Returns the active sampling preset id when temperature and topP match a preset cleanly. */
-export function matchingSamplingPreset(sampling: SamplingNumbers): SamplingPreset['id'] | null {
+export function matchingSamplingPreset(
+	sampling: SamplingNumbers,
+	modelId = '',
+): SamplingPreset['id'] | null {
 	for (const preset of SAMPLING_PRESETS) {
-		if (sampling.temperature === preset.temperature && sampling.topP === preset.topP) {
+		const expected = samplingPresetValues(preset, modelId)
+		if (sampling.temperature === expected.temperature && sampling.topP === expected.topP) {
 			return preset.id
 		}
 	}
