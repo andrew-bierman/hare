@@ -132,7 +132,7 @@ export const AgentPersona = memo(function AgentPersona({
 			{Mark && (
 				<span
 					className={cn(
-						'absolute right-0 bottom-0 grid size-2/5 place-items-center rounded-full bg-background text-foreground shadow-sm ring-1 ring-border',
+						'absolute right-[4%] bottom-[4%] grid size-[38%] place-items-center rounded-full bg-background text-foreground shadow-sm ring-1 ring-border',
 						state === 'error' && 'text-destructive',
 					)}
 				>
